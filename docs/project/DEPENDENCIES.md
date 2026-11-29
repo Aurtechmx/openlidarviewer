@@ -68,7 +68,7 @@ Build, test, docs, and mutation tooling. None reaches the deployed app.
 |---|---|---|---|
 | @axe-core/playwright | 4.14.0 | 4.14.0 | MPL-2.0 |
 | @loaders.gl/las | ^4.5.5 | 4.5.5 | MIT |
-| @playwright/test | ^1.65.0 | 1.65.0 | Apache-2.0 |
+| @playwright/test | ^1.65.1 | 1.65.1 | Apache-2.0 |
 | @stryker-mutator/core | ^10.1.1 | 10.1.1 | Apache-2.0 |
 | @stryker-mutator/vitest-runner | ^10.1.1 | 10.1.1 | Apache-2.0 |
 | @types/proj4 | ^2.19.0 | 2.19.0 | MIT |
