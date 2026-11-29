@@ -3,15 +3,15 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
   "version": 1,
-  "serialNumber": "urn:uuid:5297028f-96bf-44ff-905a-3b4592b6c489",
+  "serialNumber": "urn:uuid:39b6ccab-1f65-48a4-85f9-599476f770fe",
   "metadata": {
-    "timestamp": "2026-10-14T18:41:45.152Z",
+    "timestamp": "2026-11-29T16:24:28.126Z",
     "tools": {
       "components": [
         {
           "type": "application",
           "name": "npm",
-          "version": "11.19.0"
+          "version": "10.9.3"
         },
         {
           "type": "application",
@@ -59,7 +59,7 @@
           "type": "library",
           "name": "cyclonedx-library",
           "group": "@cyclonedx",
-          "version": "10.3.0",
+          "version": "10.5.1",
           "author": "Jan Kowalleck",
           "description": "Core functionality of CycloneDX for JavaScript (Node.js or WebBrowser).",
           "licenses": [
@@ -101,7 +101,7 @@
       "version": "0.7.2-alpha.1",
       "bom-ref": "openlidarviewer@0.7.2-alpha.1",
       "author": "A. Urias",
-      "description": "View supported LiDAR and point-cloud datasets locally in a browser. No installation or account required; local files are not uploaded.",
+      "description": "LiDAR and point-cloud viewer that runs in the browser. Open LAS, LAZ, E57, PLY, OBJ, glTF and PCD files, or stream COPC, EPT and 3D Tiles. Measure, classify, cut profiles, build terrain models and contours, compare epochs and export reports. Renders on WebGPU with a WebGL 2 fallback. Local files stay on your device.",
       "licenses": [
         {
           "license": {
@@ -249,8 +249,8 @@
       "type": "library",
       "name": "core",
       "group": "@loaders.gl",
-      "version": "4.5.4",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.4",
+      "version": "4.5.5",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
       "description": "The core API for working with loaders.gl loaders and writers",
       "licenses": [
         {
@@ -260,7 +260,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40loaders.gl/core@4.5.4",
+      "purl": "pkg:npm/%40loaders.gl/core@4.5.5",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/loaders.gl.git",
@@ -278,12 +278,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@loaders.gl/core/-/core-4.5.4.tgz",
+          "url": "https://registry.npmjs.org/@loaders.gl/core/-/core-4.5.5.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "9a13b64d3e4a594dc66c561243bf273c08687829e851f4d88f3c31ce11c085deb9e94e0c5bf46ae42c59c4cea588a93426dd7574243c553e275eef37df80a6a9"
+              "content": "ae699874f841eb686d296603a363aff3245c646dbf3700469e889d40c12755319fc7a157ff5aa44d4e3cfb40d3a319cb8494e70e3cc3c3ed49eba6de916759fc"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -300,8 +300,8 @@
       "type": "library",
       "name": "gltf",
       "group": "@loaders.gl",
-      "version": "4.5.4",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.4",
+      "version": "4.5.5",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.5",
       "description": "Framework-independent loader for the glTF format",
       "licenses": [
         {
@@ -311,7 +311,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40loaders.gl/gltf@4.5.4",
+      "purl": "pkg:npm/%40loaders.gl/gltf@4.5.5",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/loaders.gl.git",
@@ -329,12 +329,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@loaders.gl/gltf/-/gltf-4.5.4.tgz",
+          "url": "https://registry.npmjs.org/@loaders.gl/gltf/-/gltf-4.5.5.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "c64032c95cd75777640207f41d4e05b75ea5beefad6513b1aa3fb88e678847129bd00823f669a64b6db37c879b3c60d087aae3efe030a66690558947c4bf071a"
+              "content": "72690701f3ca78fd7496ae91ab69ff616c779515ff937de6f9309d2312f67ff38294d4d54a0bfca00bd848b8d4e6588112c07ba42b0ecd9fd879ce64333ca69c"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -351,7 +351,7 @@
           "type": "library",
           "name": "meshoptimizer",
           "version": "1.2.0",
-          "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.2|meshoptimizer@1.2.0",
+          "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.5|meshoptimizer@1.2.0",
           "author": "Arseny Kapoulkine",
           "description": "Mesh optimization library that makes meshes smaller and faster to render",
           "licenses": [
@@ -404,8 +404,8 @@
       "type": "library",
       "name": "obj",
       "group": "@loaders.gl",
-      "version": "4.5.4",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/obj@4.5.4",
+      "version": "4.5.5",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/obj@4.5.5",
       "description": "Framework-independent loader for the OBJ format",
       "licenses": [
         {
@@ -415,7 +415,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40loaders.gl/obj@4.5.4",
+      "purl": "pkg:npm/%40loaders.gl/obj@4.5.5",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/loaders.gl.git",
@@ -433,12 +433,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@loaders.gl/obj/-/obj-4.5.4.tgz",
+          "url": "https://registry.npmjs.org/@loaders.gl/obj/-/obj-4.5.5.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "25ef4d3d378cd574c92e5590a4591324f0805fd12ad307ad0f70c2a82dc57603e9e0affc6274925344e09f5c59ca55b010f214165588f4ee66e7a5e8792da37d"
+              "content": "ffd2e64f0ce728187aab9f858474a87d64baaa9408fa15964909a963e568fd177a1f8021a08e58ce1d474c6e63c41129efcf539cb98d24a6284f7f5b8617b56b"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -455,8 +455,8 @@
       "type": "library",
       "name": "ply",
       "group": "@loaders.gl",
-      "version": "4.5.4",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/ply@4.5.4",
+      "version": "4.5.5",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/ply@4.5.5",
       "description": "Framework-independent loader for the PLY format",
       "licenses": [
         {
@@ -466,7 +466,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40loaders.gl/ply@4.5.4",
+      "purl": "pkg:npm/%40loaders.gl/ply@4.5.5",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/loaders.gl.git",
@@ -484,12 +484,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@loaders.gl/ply/-/ply-4.5.4.tgz",
+          "url": "https://registry.npmjs.org/@loaders.gl/ply/-/ply-4.5.5.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "69a2646e1053141fbc9cdee7ce9b8952b3ae66c6b5f2f2a847e846cbf3730a335cc0697d4a22f56d59bed19efa03572437cf6d146b437757834e634be4fb06c0"
+              "content": "9c76399be1cdfbf6cb1b04e3f9e78bf57364f824d4f1154805e2a6ec9d2a04013903d26d9f1c576e6873cfaa87be632ea06105a1f08ef859085d361a789dd7e3"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -521,7 +521,7 @@
       "purl": "pkg:npm/%40pdf-lib/fontkit@1.1.1",
       "externalReferences": [
         {
-          "url": "git+https://github.com/Hopding/fontkit.git",
+          "url": "git://github.com/Hopding/fontkit.git",
           "type": "vcs",
           "comment": "as detected from PackageJson property \"repository.url\""
         },
@@ -803,8 +803,8 @@
       "type": "library",
       "name": "loader-utils",
       "group": "@loaders.gl",
-      "version": "4.5.4",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.4",
+      "version": "4.5.5",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
       "description": "Framework-independent loaders for 3D graphics formats",
       "licenses": [
         {
@@ -814,7 +814,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40loaders.gl/loader-utils@4.5.4",
+      "purl": "pkg:npm/%40loaders.gl/loader-utils@4.5.5",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/loaders.gl.git",
@@ -832,12 +832,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@loaders.gl/loader-utils/-/loader-utils-4.5.4.tgz",
+          "url": "https://registry.npmjs.org/@loaders.gl/loader-utils/-/loader-utils-4.5.5.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "654367ff8f83127f324ca19429d8e56c0ee893627236b89c6bf2ef7f577c770c7bbc251267ce0f041f5c36daf1f150d79958e4202950ce69eb8b3d7a4078d331"
+              "content": "d61ee14f74703af342b491a5924ea296f9f876b69c5e00e2bf84b6a43b1b78d310e0cc679ce8ccf86a97377997498b0aab5c73e20de3d67e374c2439323c49b2"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -854,8 +854,8 @@
       "type": "library",
       "name": "schema-utils",
       "group": "@loaders.gl",
-      "version": "4.5.4",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.4",
+      "version": "4.5.5",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.5",
       "description": "Schema-related utilities for loaders.gl...",
       "licenses": [
         {
@@ -865,7 +865,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40loaders.gl/schema-utils@4.5.4",
+      "purl": "pkg:npm/%40loaders.gl/schema-utils@4.5.5",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/loaders.gl.git",
@@ -883,12 +883,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@loaders.gl/schema-utils/-/schema-utils-4.5.4.tgz",
+          "url": "https://registry.npmjs.org/@loaders.gl/schema-utils/-/schema-utils-4.5.5.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "bd5e76693e112621f3cdb1e5c1d917db9e1dfee6dd37373126e15fadf0dec946642836bffd83e15458c2c5f365c57812fbba52d1319a91f341d7cbf262493714"
+              "content": "0f8387709c7a4a1d0c9fd8dc8f09602886314877f6f186e337e3ce13ef153ab236ecd95470e7366f095f6fc8a79833b04adb9769d5a1da1931502596f50d6a64"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -905,8 +905,8 @@
       "type": "library",
       "name": "schema",
       "group": "@loaders.gl",
-      "version": "4.5.4",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.4",
+      "version": "4.5.5",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
       "description": "Table format APIs for JSON, CSV, etc...",
       "licenses": [
         {
@@ -916,7 +916,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40loaders.gl/schema@4.5.4",
+      "purl": "pkg:npm/%40loaders.gl/schema@4.5.5",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/loaders.gl.git",
@@ -934,12 +934,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@loaders.gl/schema/-/schema-4.5.4.tgz",
+          "url": "https://registry.npmjs.org/@loaders.gl/schema/-/schema-4.5.5.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "e423bf4d8d8e926339dfea9f4afcccb75ecbc1526105ab6a8bf41a3b8e553a7f29a132b58eac99be7234aaf285a8eb0c5b31e1e32a105549f1696895e02678d7"
+              "content": "93ae3c08451fd25c13b9873b5b12d7840d511d80a8d794b919e588436418ab9964290982016738289678964c41a0f3ee9d5363d4f5b402de652ca910afbbcd1d"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -956,8 +956,8 @@
       "type": "library",
       "name": "worker-utils",
       "group": "@loaders.gl",
-      "version": "4.5.4",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.4",
+      "version": "4.5.5",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.5",
       "description": "Utilities for running tasks on worker threads",
       "licenses": [
         {
@@ -967,7 +967,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40loaders.gl/worker-utils@4.5.4",
+      "purl": "pkg:npm/%40loaders.gl/worker-utils@4.5.5",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/loaders.gl.git",
@@ -985,12 +985,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@loaders.gl/worker-utils/-/worker-utils-4.5.4.tgz",
+          "url": "https://registry.npmjs.org/@loaders.gl/worker-utils/-/worker-utils-4.5.5.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "3af54c30b879e90741420c8c0f1ba1a3d7685aaea88b3ee96aa3f7af089d6fe2ea8090791af76a7282fe19b51c92ed97f24d19c4295dbe8fa5e3a621a6fd1b7d"
+              "content": "2215692e7b1ccbca9bf7a28fe4c4daa8ae48ff93e0a1fc3c1f9f99b33a36fe197d2b538cd2728e61a614c9b7bd95ab044102cdc30b525817bc3d4e3c45938550"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -1058,8 +1058,8 @@
       "type": "library",
       "name": "draco",
       "group": "@loaders.gl",
-      "version": "4.5.4",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/draco@4.5.4",
+      "version": "4.5.5",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/draco@4.5.5",
       "description": "Framework-independent loader and writer for Draco compressed meshes and point clouds",
       "licenses": [
         {
@@ -1069,7 +1069,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40loaders.gl/draco@4.5.4",
+      "purl": "pkg:npm/%40loaders.gl/draco@4.5.5",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/loaders.gl.git",
@@ -1087,12 +1087,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@loaders.gl/draco/-/draco-4.5.4.tgz",
+          "url": "https://registry.npmjs.org/@loaders.gl/draco/-/draco-4.5.5.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "08ad00807c520be828cb2221e2b1327a637778eb4836d4df5dc7723b7f74fbc9919f7cc615c7084d2c25ede2874bc3ca9058d07c90be13807c3140d545266f84"
+              "content": "ed47e64affce50aa97d00cf7f0ed2320bc4f933c64c705c89e04552459dc5070a3d95c8f2918457f2678a3796c943417c47470ee910be4d30812985b8dacbb1d"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -1109,8 +1109,8 @@
       "type": "library",
       "name": "images",
       "group": "@loaders.gl",
-      "version": "4.5.4",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/images@4.5.4",
+      "version": "4.5.5",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/images@4.5.5",
       "description": "Framework-independent loaders and writers for images (PNG, JPG, ...)",
       "licenses": [
         {
@@ -1120,7 +1120,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40loaders.gl/images@4.5.4",
+      "purl": "pkg:npm/%40loaders.gl/images@4.5.5",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/loaders.gl.git",
@@ -1138,12 +1138,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@loaders.gl/images/-/images-4.5.4.tgz",
+          "url": "https://registry.npmjs.org/@loaders.gl/images/-/images-4.5.5.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "67fed2482f6ffa241d729c24afb9d29680a9800444b8edbfdf20f89e202193e6abee7ae0441c9a8811f5e8be7533926eb1ef0c1b7a02ebb81a3bce55b946f78c"
+              "content": "8f9bc8ba155309b5d67708b111f169e75b4866454b36684c0e982a913f616a9fbb94aac35d99f0c2ea25b8939100138321b94ba4da1071d1e127337e6a6bbaa7"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -1160,8 +1160,8 @@
       "type": "library",
       "name": "textures",
       "group": "@loaders.gl",
-      "version": "4.5.4",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/textures@4.5.4",
+      "version": "4.5.5",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/textures@4.5.5",
       "description": "Framework-independent loaders for compressed and super compressed (basis) textures ",
       "licenses": [
         {
@@ -1171,7 +1171,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40loaders.gl/textures@4.5.4",
+      "purl": "pkg:npm/%40loaders.gl/textures@4.5.5",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/loaders.gl.git",
@@ -1189,12 +1189,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@loaders.gl/textures/-/textures-4.5.4.tgz",
+          "url": "https://registry.npmjs.org/@loaders.gl/textures/-/textures-4.5.5.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "adf2d67a3668d102a54c749484f0e16674430bb16e93e770fac0688e08111b634b2c0a35500cffb8deec33fffb8b2c5f7744772e1367b5560a4a2e35c5b60aad"
+              "content": "93778f993f815d55dd7e25eab5c30d0127039f4b180b711f7d52634996f52f424beea8472231c25e0f38957b9b87891d3d785a7e08dd04be862b903c84bbc6a1"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -1211,8 +1211,8 @@
       "type": "library",
       "name": "core",
       "group": "@math.gl",
-      "version": "4.1.0",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@math.gl/core@4.1.0",
+      "version": "4.1.1",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@math.gl/core@4.1.1",
       "description": "Array-based 3D Math Classes optimized for WebGL applications",
       "licenses": [
         {
@@ -1222,7 +1222,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40math.gl/core@4.1.0",
+      "purl": "pkg:npm/%40math.gl/core@4.1.1",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/math.gl.git",
@@ -1240,12 +1240,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@math.gl/core/-/core-4.1.0.tgz",
+          "url": "https://registry.npmjs.org/@math.gl/core/-/core-4.1.1.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "16b747042546dd076bc28af0ad44b35c868afbff4e0912ec731236394cbab0b387c878013327e7106b3df7f9b728dbecfbde41b2740b5a49557e929f4337f028"
+              "content": "f27e83faa1f1c9d21fc12f7ee1deaf89bef429fce30636e1e57b640aefcd4c5d6ce2d028333f9634d6c4c6970b853e7a37341bbeabca6f9e2e777c36fa843e98"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -1255,6 +1255,54 @@
         {
           "name": "cdx:npm:package:path",
           "value": "node_modules/@math.gl/core"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "pako",
+      "version": "1.0.11",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|pako@1.0.11",
+      "description": "zlib port to javascript - fast, modularized, with browser support",
+      "licenses": [
+        {
+          "expression": "(MIT AND Zlib)",
+          "acknowledgement": "declared"
+        }
+      ],
+      "purl": "pkg:npm/pako@1.0.11",
+      "externalReferences": [
+        {
+          "url": "git+https://github.com/nodeca/pako.git",
+          "type": "vcs",
+          "comment": "as detected from PackageJson property \"repository.url\""
+        },
+        {
+          "url": "https://github.com/nodeca/pako",
+          "type": "website",
+          "comment": "as detected from PackageJson property \"homepage\""
+        },
+        {
+          "url": "https://github.com/nodeca/pako/issues",
+          "type": "issue-tracker",
+          "comment": "as detected from PackageJson property \"bugs.url\""
+        },
+        {
+          "url": "https://registry.npmjs.org/pako/-/pako-1.0.11.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "e212c1f0fcb8cd971ee6ce3277d5f3a29ab056fff218d855d4197c353982ab5efadc778adbe130553bfe95e19e2f5dc39e1db07dbaa8c153d70883b4cf8b5a63"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/pako"
         }
       ]
     },
@@ -1359,54 +1407,6 @@
         {
           "name": "cdx:npm:package:path",
           "value": "node_modules/@pdf-lib/upng"
-        }
-      ]
-    },
-    {
-      "type": "library",
-      "name": "pako",
-      "version": "1.0.11",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|pako@1.0.11",
-      "description": "zlib port to javascript - fast, modularized, with browser support",
-      "licenses": [
-        {
-          "expression": "(MIT AND Zlib)",
-          "acknowledgement": "declared"
-        }
-      ],
-      "purl": "pkg:npm/pako@1.0.11",
-      "externalReferences": [
-        {
-          "url": "git+https://github.com/nodeca/pako.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/nodeca/pako",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/nodeca/pako/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
-        {
-          "url": "https://registry.npmjs.org/pako/-/pako-1.0.11.tgz",
-          "type": "distribution",
-          "hashes": [
-            {
-              "alg": "SHA-512",
-              "content": "e212c1f0fcb8cd971ee6ce3277d5f3a29ab056fff218d855d4197c353982ab5efadc778adbe130553bfe95e19e2f5dc39e1db07dbaa8c153d70883b4cf8b5a63"
-            }
-          ],
-          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
-        }
-      ],
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/pako"
         }
       ]
     },
@@ -1566,8 +1566,8 @@
       "type": "library",
       "name": "types",
       "group": "@math.gl",
-      "version": "4.1.0",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.0",
+      "version": "4.1.1",
+      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.1",
       "description": "TypeScript types for math.gl",
       "licenses": [
         {
@@ -1577,7 +1577,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40math.gl/types@4.1.0",
+      "purl": "pkg:npm/%40math.gl/types@4.1.1",
       "externalReferences": [
         {
           "url": "git+https://github.com/visgl/math.gl.git",
@@ -1595,12 +1595,12 @@
           "comment": "as detected from PackageJson property \"bugs.url\""
         },
         {
-          "url": "https://registry.npmjs.org/@math.gl/types/-/types-4.1.0.tgz",
+          "url": "https://registry.npmjs.org/@math.gl/types/-/types-4.1.1.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "72561974772646f33354ae5f8de0e44251d4cd741235d67bb38c4ea82de724f833e02fd366451e713a3d612e0faee66ab4375afda8387ab9dd3f43089f8d1d18"
+              "content": "d219a90a16be6b9297ebd53ae362f9371360c350a77ad7ef87332292d217e0126933dba77ac6d4f2fd935af11af4632b86e31db875b0f49a0f5af8f24384ff75"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -2129,12 +2129,12 @@
       "dependsOn": [
         "openlidarviewer@0.7.2-alpha.1|@fontsource-variable/inter@5.3.0",
         "openlidarviewer@0.7.2-alpha.1|@fontsource/jetbrains-mono@5.3.0",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/obj@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/ply@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|laz-perf@0.0.7",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/obj@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/ply@4.5.5",
         "openlidarviewer@0.7.2-alpha.1|@pdf-lib/fontkit@1.1.1",
+        "openlidarviewer@0.7.2-alpha.1|laz-perf@0.0.7",
         "openlidarviewer@0.7.2-alpha.1|pdf-lib@1.17.1",
         "openlidarviewer@0.7.2-alpha.1|proj4@2.23.0",
         "openlidarviewer@0.7.2-alpha.1|three@0.187.0"
@@ -2147,47 +2147,53 @@
       "ref": "openlidarviewer@0.7.2-alpha.1|@fontsource/jetbrains-mono@5.3.0"
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.4",
+      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.4",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.5",
         "openlidarviewer@0.7.2-alpha.1|@probe.gl/log@4.1.1"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.4",
+      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/draco@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/images@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/textures@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@math.gl/core@4.1.0",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.2|meshoptimizer@1.2.0"
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/draco@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/images@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/textures@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@math.gl/core@4.1.1",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.5|meshoptimizer@1.2.0"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.2|meshoptimizer@1.2.0"
+      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.5|meshoptimizer@1.2.0"
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/obj@4.5.4",
+      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/obj@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.4"
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/ply@4.5.4",
+      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/ply@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.4"
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5"
+      ]
+    },
+    {
+      "ref": "openlidarviewer@0.7.2-alpha.1|@pdf-lib/fontkit@1.1.1",
+      "dependsOn": [
+        "openlidarviewer@0.7.2-alpha.1|pako@1.0.11"
       ]
     },
     {
@@ -2216,35 +2222,35 @@
       "ref": "openlidarviewer@0.7.2-alpha.1|three@0.187.0"
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.4",
+      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.4",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.5",
         "openlidarviewer@0.7.2-alpha.1|@probe.gl/log@4.1.1",
         "openlidarviewer@0.7.2-alpha.1|@probe.gl/stats@4.1.2"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.4",
+      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.0",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.1",
         "openlidarviewer@0.7.2-alpha.1|@types/geojson@7946.0.16",
         "openlidarviewer@0.7.2-alpha.1|apache-arrow@21.2.0"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.4",
+      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
       "dependsOn": [
         "openlidarviewer@0.7.2-alpha.1|@types/geojson@7946.0.16",
         "openlidarviewer@0.7.2-alpha.1|apache-arrow@21.2.0"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.4",
+      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.4"
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5"
       ]
     },
     {
@@ -2254,46 +2260,43 @@
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/draco@4.5.4",
+      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/draco@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.4",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.5",
         "openlidarviewer@0.7.2-alpha.1|draco3d@1.5.7"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/images@4.5.4",
+      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/images@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.4"
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/textures@4.5.4",
+      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/textures@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/images@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.4",
-        "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.0",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/images@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.5",
+        "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.1",
         "openlidarviewer@0.7.2-alpha.1|ktx-parse@0.7.1"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@math.gl/core@4.1.0",
+      "ref": "openlidarviewer@0.7.2-alpha.1|@math.gl/core@4.1.1",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.0"
+        "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.1"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@pdf-lib/fontkit@1.1.1",
-      "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|pako@1.0.11"
-      ]
+      "ref": "openlidarviewer@0.7.2-alpha.1|pako@1.0.11"
     },
     {
       "ref": "openlidarviewer@0.7.2-alpha.1|@pdf-lib/standard-fonts@1.0.0",
@@ -2308,9 +2311,6 @@
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|pako@1.0.11"
-    },
-    {
       "ref": "openlidarviewer@0.7.2-alpha.1|mgrs@1.0.0"
     },
     {
@@ -2320,7 +2320,7 @@
       "ref": "openlidarviewer@0.7.2-alpha.1|@probe.gl/stats@4.1.2"
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.0"
+      "ref": "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.1"
     },
     {
       "ref": "openlidarviewer@0.7.2-alpha.1|@types/geojson@7946.0.16"
