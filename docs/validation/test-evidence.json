@@ -5,11 +5,11 @@
   "releaseChannel": "development",
   "releaseAuthoritative": false,
   "tag": null,
-  "commit": "c6d9b55af272bfff9b537405b0ceaab2c34d053a",
+  "commit": "d86aeb97f30e7b3a741ec2be6d51a0fb73fe7e5e",
   "source": "git",
   "identityFrom": "git",
   "repository": null,
-  "generatedAt": "2026-11-24T18:47:48.640Z",
+  "generatedAt": "2026-11-29T17:17:30.321Z",
   "nodeVersion": "v26.13.0",
   "npmVersion": "11.20.0",
   "platform": "darwin-arm64",
@@ -19,7 +19,7 @@
   "workflowSha": null,
   "gateExit": 0,
   "gateLog": "release/gate.log",
-  "gateLogSha256": "4b42ace0f2ac4a32de33e27eb18df64e35fd6b3cdd2792692a1f67479c60c981",
+  "gateLogSha256": "681ff804a254eaa6cc1d75a1ba31b2c3415de2a204df583aefc55f1de162c884",
   "stages": {
     "mutation": "not-executed"
   },
@@ -54,7 +54,7 @@
   },
   "buckets": {
     "unit": {
-      "passed": 17174,
+      "passed": 17176,
       "skipped": 44,
       "runs": 3
     },
@@ -80,16 +80,16 @@
     }
   },
   "total": {
-    "passed": 27728,
+    "passed": 27730,
     "skipped": 52
   },
   "bundle": {
     "liveEntryKiB": 447,
     "ceilingKiB": 795
   },
-  "packageLockSha256": "9823c56397c2ae14dfde69de4156d5869d8b978c9bff227311a099afc9932591",
+  "packageLockSha256": "e1d5811a0c16243e50dd11048662a6cdecac8c0a7aa45c8152432eedcebdaf97",
   "sbom": {
-    "sha256": "135a0af1ffec27c04ec9d7af09c0ae674572094cf22310c661aaa8a86d39f289",
+    "sha256": "bfa71c19c656a05de938d964e19b10b9d1ae1218492434bc4fccb203377ff54f",
     "rootName": "openlidarviewer",
     "rootVersion": "0.7.2-alpha.1",
     "bomRef": "openlidarviewer@0.7.2-alpha.1",

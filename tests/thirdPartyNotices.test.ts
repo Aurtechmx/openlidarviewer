@@ -2,8 +2,12 @@
  * thirdPartyNotices.test.ts: the generated copyright and licence-text section.
  */
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 // @ts-expect-error plain .mjs script, no types
-import { buildBlock, copyrightLines, spliceBlock, BEGIN, END } from '../scripts/gen-third-party-notices.mjs';
+import { buildBlock, copyrightLines, spliceBlock, UPSTREAM_LICENCE, BEGIN, END } from '../scripts/gen-third-party-notices.mjs';
+
+const ROOT = resolve(__dirname, '..');
 
 const MIT = 'MIT License\n\nCopyright (c) 2020 Someone\n\nPermission is hereby granted, free of charge.\nThe above copyright notice and this permission notice shall be included.';
 const APACHE = 'Apache License\n                           Version 2.0, January 2004\n\n"Licensor" shall mean the copyright owner.\n(c) You must retain';
@@ -37,6 +41,26 @@ describe('gen-third-party-notices', () => {
     expect(block).toContain('- Copyright 2024 C Org');
     // A package with no licence file gets the standard text of its licence.
     expect(block).toMatch(/#### d 4\.0\.0\n\nLicence: Apache-2\.0\. Text: T2\. The published package ships no licence file/);
+  });
+
+  it('names the upstream licence file and keeps its copyright lines', () => {
+    const { block } = buildBlock([{ name: '@scope/e', version: '5.0.0', licence: 'MIT' }], () => ({
+      licences: [{ file: 'docs/project/upstream-licences/scope-LICENSE.txt', text: MIT }],
+      notices: [],
+      upstream: 'docs/project/upstream-licences/scope-LICENSE.txt',
+    }));
+    expect(block).toContain(
+      'Licence: MIT. Text: T1. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/scope-LICENSE.txt.',
+    );
+    expect(block).toContain('- Copyright (c) 2020 Someone');
+  });
+
+  it('keeps a committed upstream licence file, with a copyright line, for every listed scope', () => {
+    for (const u of UPSTREAM_LICENCE as { scope: string; file: string }[]) {
+      expect(u.scope).toMatch(/^@[a-z0-9.-]+\/$/);
+      const text = readFileSync(join(ROOT, u.file), 'utf8');
+      expect(copyrightLines(text).length, u.file).toBeGreaterThan(0);
+    }
   });
 
   it('reports a package that is not installed', () => {

@@ -11,9 +11,10 @@
  * `generated:licence-texts` markers; everything outside the markers is curated
  * by hand and left alone.
  *
- * A package that ships no licence file gets the standard text of its declared
- * licence and a copyright line from FALLBACK_COPYRIGHT below, both marked as
- * such in the output.
+ * A package that ships no licence file gets the LICENSE of its upstream
+ * repository when its scope is in UPSTREAM_LICENCE below. Otherwise it gets the
+ * standard text of its declared licence and a copyright line from
+ * FALLBACK_COPYRIGHT below. The output marks both cases.
  *
  * Usage:
  *   node scripts/gen-third-party-notices.mjs          rewrite the block
@@ -41,6 +42,16 @@ const FALLBACK_COPYRIGHT = {
   '@pdf-lib/fontkit': 'Copyright Devon Govett (foliojs/fontkit) and Andrew Dillon (Hopding/fontkit fork), the authors named in the package.json files of both repositories',
   flatbuffers: 'Copyright Google Inc. and the FlatBuffers authors (https://github.com/google/flatbuffers)',
 };
+
+/**
+ * Upstream licence files for packages whose published tarball ships none. Each
+ * file is a copy of the LICENSE in the package's own repository; a package that
+ * ships its own licence file keeps using that file.
+ */
+export const UPSTREAM_LICENCE = [
+  { scope: '@loaders.gl/', file: 'docs/project/upstream-licences/loaders.gl-LICENSE.txt' },
+  { scope: '@math.gl/', file: 'docs/project/upstream-licences/math.gl-LICENSE.txt' },
+];
 
 /** Standard texts for licences a package declares but whose text it does not ship. */
 const ZLIB_TEXT = `This software is provided 'as-is', without any express or implied
@@ -144,7 +155,8 @@ export function copyrightLines(text) {
 /**
  * Build the generated block. `components` is [{name, version, licence}];
  * `readPkg(name)` returns {licences: [{file, text}], notices: [{file, text}]}
- * or null when the package is not installed.
+ * or null when the package is not installed. `upstream` is set when the
+ * licence comes from UPSTREAM_LICENCE rather than the package.
  */
 export function buildBlock(components, readPkg) {
   const missing = [];
@@ -183,7 +195,9 @@ export function buildBlock(components, readPkg) {
       for (const c of copyrightLines(l.text)) copyright.add(c);
     }
     let note = '';
-    if (!p.files.licences.length) {
+    if (p.files.upstream) {
+      note = ` The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in ${p.files.upstream}.`;
+    } else if (!p.files.licences.length) {
       note = ' The published package ships no licence file; the standard text of its declared licence applies.';
       if (/Apache-2\.0/.test(p.licence) && apacheCanonical) refs.push(addText('Apache-2.0', apacheCanonical, user));
     }
@@ -249,10 +263,14 @@ function readFromDisk(searchRoots) {
     if (!dir) return null;
     const files = readdirSync(dir).sort();
     const read = (f) => ({ file: f, text: readFileSync(join(dir, f), 'utf8') });
-    return {
-      licences: files.filter((f) => LICENCE_FILE.test(f)).map(read),
-      notices: files.filter((f) => NOTICE_FILE.test(f)).map(read),
-    };
+    const licences = files.filter((f) => LICENCE_FILE.test(f)).map(read);
+    const notices = files.filter((f) => NOTICE_FILE.test(f)).map(read);
+    const upstream = licences.length ? null : UPSTREAM_LICENCE.find((u) => name.startsWith(u.scope));
+    if (upstream) {
+      const text = readFileSync(join(ROOT, upstream.file), 'utf8');
+      return { licences: [{ file: upstream.file, text }], notices, upstream: upstream.file };
+    }
+    return { licences, notices };
   };
 }
 

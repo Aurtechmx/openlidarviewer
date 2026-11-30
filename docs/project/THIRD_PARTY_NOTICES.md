@@ -27,10 +27,10 @@ only the direct entry points.
 | Package | Declared range | Resolved | License | Upstream |
 | --- | --- | --- | --- | --- |
 | three | ^0.187.0 | 0.187.0 | MIT | https://github.com/mrdoob/three.js |
-| @loaders.gl/core | ^4.5.4 | 4.5.4 | MIT | https://github.com/visgl/loaders.gl |
-| @loaders.gl/gltf | ^4.5.4 | 4.5.4 | MIT | https://github.com/visgl/loaders.gl |
-| @loaders.gl/obj | ^4.5.4 | 4.5.4 | MIT | https://github.com/visgl/loaders.gl |
-| @loaders.gl/ply | ^4.5.4 | 4.5.4 | MIT | https://github.com/visgl/loaders.gl |
+| @loaders.gl/core | ^4.5.5 | 4.5.5 | MIT | https://github.com/visgl/loaders.gl |
+| @loaders.gl/gltf | ^4.5.5 | 4.5.5 | MIT | https://github.com/visgl/loaders.gl |
+| @loaders.gl/obj | ^4.5.5 | 4.5.5 | MIT | https://github.com/visgl/loaders.gl |
+| @loaders.gl/ply | ^4.5.5 | 4.5.5 | MIT | https://github.com/visgl/loaders.gl |
 | laz-perf | ^0.0.7 | 0.0.7 | Apache-2.0 | https://github.com/hobuinc/laz-perf |
 | pdf-lib | ^1.17.1 | 1.17.1 | MIT | https://github.com/Hopding/pdf-lib |
 | @pdf-lib/fontkit | 1.1.1 | 1.1.1 | MIT | https://github.com/Hopding/fontkit |
@@ -51,19 +51,19 @@ AGPL-3.0-only distribution; none require the distributor to relicense.
 
 MIT (28 packages):
 
-- @loaders.gl/core 4.5.4
-- @loaders.gl/draco 4.5.4
-- @loaders.gl/gltf 4.5.4
-- @loaders.gl/images 4.5.4
-- @loaders.gl/loader-utils 4.5.4
-- @loaders.gl/obj 4.5.4
-- @loaders.gl/ply 4.5.4
-- @loaders.gl/schema 4.5.4
-- @loaders.gl/schema-utils 4.5.4
-- @loaders.gl/textures 4.5.4
-- @loaders.gl/worker-utils 4.5.4
-- @math.gl/core 4.1.0
-- @math.gl/types 4.1.0
+- @loaders.gl/core 4.5.5
+- @loaders.gl/draco 4.5.5
+- @loaders.gl/gltf 4.5.5
+- @loaders.gl/images 4.5.5
+- @loaders.gl/loader-utils 4.5.5
+- @loaders.gl/obj 4.5.5
+- @loaders.gl/ply 4.5.5
+- @loaders.gl/schema 4.5.5
+- @loaders.gl/schema-utils 4.5.5
+- @loaders.gl/textures 4.5.5
+- @loaders.gl/worker-utils 4.5.5
+- @math.gl/core 4.1.1
+- @math.gl/types 4.1.1
 - @pdf-lib/fontkit 1.1.1
 - @pdf-lib/standard-fonts 1.0.0
 - @pdf-lib/upng 1.0.1
@@ -173,7 +173,7 @@ notices are included below.
 | @stryker-mutator/core | ^10.1.1 | 10.1.1 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
 | @stryker-mutator/vitest-runner | ^10.1.1 | 10.1.1 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
 | @types/proj4 | ^2.19.0 | 2.19.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
-| @loaders.gl/las | ^4.5.4 | 4.5.4 | MIT | https://github.com/visgl/loaders.gl |
+| @loaders.gl/las | ^4.5.5 | 4.5.5 | MIT | https://github.com/visgl/loaders.gl |
 | @axe-core/playwright | 4.14.0 | 4.14.0 | MPL-2.0 | https://github.com/dequelabs/axe-core-npm |
 
 ## Notices for emitted runtime helpers and PDF font metrics
@@ -286,6 +286,12 @@ installed packages. Points it cannot read from the packages themselves:
   published packages ship no LICENSE or NOTICE file; the standard Apache-2.0
   text is reproduced for them and their copyright holders are taken from their
   upstream repositories.
+- The @loaders.gl packages from 4.5.5 (except @loaders.gl/schema) and the
+  @math.gl packages from 4.1.1 ship no LICENSE file. The LICENSE of each
+  upstream repository, at tags v4.5.5 (visgl/loaders.gl) and v4.1.1
+  (visgl/math.gl), is kept in `docs/project/upstream-licences/` and reproduced
+  with its copyright lines. Copy it again when either package moves to a release
+  with a different LICENSE.
 - pako is distributed under `(MIT AND Zlib)`. Its own code is Copyright (C)
   2014-2017 Vitaly Puzrin and Andrei Tuputcyn; the zlib algorithms it ports are
   (C) 1995-2017 Jean-loup Gailly and Mark Adler. Both texts are reproduced.
@@ -634,7 +640,63 @@ Licence: OFL-1.1. Text: T2.
 
 - Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 
-#### @loaders.gl/core 4.5.4
+#### @loaders.gl/core 4.5.5
+
+Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+
+- Copyright (c) vis.gl contributors
+- Copyright (c) 2015 Uber Technologies, Inc.
+- Copyright 2011-2018 CesiumJS Contributors
+
+#### @loaders.gl/draco 4.5.5
+
+Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+
+- Copyright (c) vis.gl contributors
+- Copyright (c) 2015 Uber Technologies, Inc.
+- Copyright 2011-2018 CesiumJS Contributors
+
+#### @loaders.gl/gltf 4.5.5
+
+Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+
+- Copyright (c) vis.gl contributors
+- Copyright (c) 2015 Uber Technologies, Inc.
+- Copyright 2011-2018 CesiumJS Contributors
+
+#### @loaders.gl/images 4.5.5
+
+Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+
+- Copyright (c) vis.gl contributors
+- Copyright (c) 2015 Uber Technologies, Inc.
+- Copyright 2011-2018 CesiumJS Contributors
+
+#### @loaders.gl/loader-utils 4.5.5
+
+Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+
+- Copyright (c) vis.gl contributors
+- Copyright (c) 2015 Uber Technologies, Inc.
+- Copyright 2011-2018 CesiumJS Contributors
+
+#### @loaders.gl/obj 4.5.5
+
+Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+
+- Copyright (c) vis.gl contributors
+- Copyright (c) 2015 Uber Technologies, Inc.
+- Copyright 2011-2018 CesiumJS Contributors
+
+#### @loaders.gl/ply 4.5.5
+
+Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+
+- Copyright (c) vis.gl contributors
+- Copyright (c) 2015 Uber Technologies, Inc.
+- Copyright 2011-2018 CesiumJS Contributors
+
+#### @loaders.gl/schema 4.5.5
 
 Licence: MIT. Text: T3.
 
@@ -642,98 +704,42 @@ Licence: MIT. Text: T3.
 - Copyright (c) 2015 Uber Technologies, Inc.
 - Copyright 2011-2018 CesiumJS Contributors
 
-#### @loaders.gl/draco 4.5.4
+#### @loaders.gl/schema-utils 4.5.5
 
-Licence: MIT. Text: T3.
-
-- Copyright (c) vis.gl contributors
-- Copyright (c) 2015 Uber Technologies, Inc.
-- Copyright 2011-2018 CesiumJS Contributors
-
-#### @loaders.gl/gltf 4.5.4
-
-Licence: MIT. Text: T3.
+Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
 - Copyright 2011-2018 CesiumJS Contributors
 
-#### @loaders.gl/images 4.5.4
+#### @loaders.gl/textures 4.5.5
 
-Licence: MIT. Text: T3.
-
-- Copyright (c) vis.gl contributors
-- Copyright (c) 2015 Uber Technologies, Inc.
-- Copyright 2011-2018 CesiumJS Contributors
-
-#### @loaders.gl/loader-utils 4.5.4
-
-Licence: MIT. Text: T3.
+Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
 - Copyright 2011-2018 CesiumJS Contributors
 
-#### @loaders.gl/obj 4.5.4
+#### @loaders.gl/worker-utils 4.5.5
 
-Licence: MIT. Text: T3.
-
-- Copyright (c) vis.gl contributors
-- Copyright (c) 2015 Uber Technologies, Inc.
-- Copyright 2011-2018 CesiumJS Contributors
-
-#### @loaders.gl/ply 4.5.4
-
-Licence: MIT. Text: T3.
+Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
 - Copyright 2011-2018 CesiumJS Contributors
 
-#### @loaders.gl/schema 4.5.4
+#### @math.gl/core 4.1.1
 
-Licence: MIT. Text: T3.
-
-- Copyright (c) vis.gl contributors
-- Copyright (c) 2015 Uber Technologies, Inc.
-- Copyright 2011-2018 CesiumJS Contributors
-
-#### @loaders.gl/schema-utils 4.5.4
-
-Licence: MIT. Text: T3.
-
-- Copyright (c) vis.gl contributors
-- Copyright (c) 2015 Uber Technologies, Inc.
-- Copyright 2011-2018 CesiumJS Contributors
-
-#### @loaders.gl/textures 4.5.4
-
-Licence: MIT. Text: T3.
-
-- Copyright (c) vis.gl contributors
-- Copyright (c) 2015 Uber Technologies, Inc.
-- Copyright 2011-2018 CesiumJS Contributors
-
-#### @loaders.gl/worker-utils 4.5.4
-
-Licence: MIT. Text: T3.
-
-- Copyright (c) vis.gl contributors
-- Copyright (c) 2015 Uber Technologies, Inc.
-- Copyright 2011-2018 CesiumJS Contributors
-
-#### @math.gl/core 4.1.0
-
-Licence: MIT. Text: T4.
+Licence: MIT. Text: T4. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/math.gl-LICENSE.txt.
 
 - Copyright (c) 2017 Uber Technologies, Inc.
 - Copyright (c) 2015, Brandon Jones, Colin MacKenzie IV.
 - Copyright © 2010-2017 three.js authors
 - Copyright 2011-2018 CesiumJS Contributors
 
-#### @math.gl/types 4.1.0
+#### @math.gl/types 4.1.1
 
-Licence: MIT. Text: T4.
+Licence: MIT. Text: T4. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/math.gl-LICENSE.txt.
 
 - Copyright (c) 2017 Uber Technologies, Inc.
 - Copyright (c) 2015, Brandon Jones, Colin MacKenzie IV.
@@ -1115,7 +1121,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 #### T3: MIT
 
-Applies to: @loaders.gl/core 4.5.4, @loaders.gl/draco 4.5.4, @loaders.gl/gltf 4.5.4, @loaders.gl/images 4.5.4, @loaders.gl/loader-utils 4.5.4, @loaders.gl/obj 4.5.4, @loaders.gl/ply 4.5.4, @loaders.gl/schema 4.5.4, @loaders.gl/schema-utils 4.5.4, @loaders.gl/textures 4.5.4, @loaders.gl/worker-utils 4.5.4.
+Applies to: @loaders.gl/core 4.5.5, @loaders.gl/draco 4.5.5, @loaders.gl/gltf 4.5.5, @loaders.gl/images 4.5.5, @loaders.gl/loader-utils 4.5.5, @loaders.gl/obj 4.5.5, @loaders.gl/ply 4.5.5, @loaders.gl/schema 4.5.5, @loaders.gl/schema-utils 4.5.5, @loaders.gl/textures 4.5.5, @loaders.gl/worker-utils 4.5.5.
 
 ```
 loaders.gl is licensed under the MIT license
@@ -1162,7 +1168,7 @@ See the License for the specific language governing permissions and limitations 
 
 #### T4: MIT
 
-Applies to: @math.gl/core 4.1.0, @math.gl/types 4.1.0.
+Applies to: @math.gl/core 4.1.1, @math.gl/types 4.1.1.
 
 ```
 MIT License
