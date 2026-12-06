@@ -162,19 +162,19 @@ notices are included below.
 | Package | Declared range | Resolved | License | Upstream |
 | --- | --- | --- | --- | --- |
 | typescript | ~7.0.2 | 7.0.2 | Apache-2.0 | https://github.com/microsoft/TypeScript |
-| vite | ^8.3.8 | 8.3.8 | MIT | https://github.com/vitejs/vite |
-| vitest | ^5.0.5 | 5.0.5 | MIT | https://github.com/vitest-dev/vitest |
+| vite | ^8.4.0 | 8.4.0 | MIT | https://github.com/vitejs/vite |
+| vitest | ^5.0.5 | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
 | vitepress | 1.6.4 | 1.6.4 | MIT | https://github.com/vuejs/vitepress |
 | vite-plugin-javascript-obfuscator | ^3.1.0 | 3.1.0 | MIT | https://github.com/elmesutupu/vite-plugin-javascript-obfuscator |
 | @playwright/test | ^1.65.1 | 1.65.1 | Apache-2.0 | https://github.com/microsoft/playwright |
 | @types/three | ^0.187.0 | 0.187.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
-| rollup-plugin-visualizer | ^7.1.3 | 7.1.3 | MIT | https://github.com/btd/rollup-plugin-visualizer |
-| @vitest/coverage-v8 | ^5.0.5 | 5.0.5 | MIT | https://github.com/vitest-dev/vitest |
+| rollup-plugin-visualizer | ^7.3.0 | 7.3.0 | MIT | https://github.com/btd/rollup-plugin-visualizer |
+| @vitest/coverage-v8 | ^5.1.2 | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
 | @stryker-mutator/core | ^10.1.1 | 10.1.1 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
 | @stryker-mutator/vitest-runner | ^10.1.1 | 10.1.1 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
 | @types/proj4 | ^2.19.0 | 2.19.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @loaders.gl/las | ^4.5.5 | 4.5.5 | MIT | https://github.com/visgl/loaders.gl |
-| @axe-core/playwright | 4.14.0 | 4.14.0 | MPL-2.0 | https://github.com/dequelabs/axe-core-npm |
+| @axe-core/playwright | 4.14.1 | 4.14.1 | MPL-2.0 | https://github.com/dequelabs/axe-core-npm |
 
 ## Notices for emitted runtime helpers and PDF font metrics
 The production chunks named `preload-helper-*.js` and `rolldown-runtime-*.js`
