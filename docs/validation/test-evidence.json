@@ -5,11 +5,11 @@
   "releaseChannel": "development",
   "releaseAuthoritative": false,
   "tag": null,
-  "commit": "29067a538cdc4d24c8b953ea19a93f628e24f70b",
+  "commit": "05bf54265dedea24090a12efae7e257ed3a153d7",
   "source": "git",
   "identityFrom": "git",
   "repository": null,
-  "generatedAt": "2026-12-08T22:17:18.844Z",
+  "generatedAt": "2026-12-08T23:39:20.671Z",
   "nodeVersion": "v22.18.0",
   "npmVersion": "10.9.3",
   "platform": "darwin-arm64",
@@ -19,7 +19,7 @@
   "workflowSha": null,
   "gateExit": 0,
   "gateLog": "release/gate.log",
-  "gateLogSha256": "90c7aac5502db740e1865bcc79eab52cb80d43c44e01484742e670fc409ada6a",
+  "gateLogSha256": "ad23720efa12b108db495f66cf914cbfa6907719bb8135b8ec637e685eddfcc3",
   "stages": {
     "mutation": "not-executed"
   },
@@ -87,7 +87,7 @@
     "liveEntryKiB": 447,
     "ceilingKiB": 795
   },
-  "packageLockSha256": "55bde1f5fd729e2e6decd92f20840b6d454853053a6fd4841a048bfdcc80c50a",
+  "packageLockSha256": "2624d7df40e9f8615f63c5bc1181531fdaa6cb0c3216cf062209b0972a5b090c",
   "sbom": {
     "sha256": "bfa71c19c656a05de938d964e19b10b9d1ae1218492434bc4fccb203377ff54f",
     "rootName": "openlidarviewer",
