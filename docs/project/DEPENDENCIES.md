@@ -25,8 +25,8 @@ Since v0.6.0 the three bundled font packages moved from 5.2.8 to 5.3.0. No
 package was added or removed, and no other bundled package changed.
 
 The accessibility audit added one development dependency,
-`@axe-core/playwright` 4.14.0 (MPL-2.0), pinned exactly, with `axe-core`
-4.14.0 (MPL-2.0) under it. It runs only in `tests/e2e/ceA11y.spec.ts` and does
+`@axe-core/playwright` 4.14.1 (MPL-2.0), pinned exactly, with `axe-core`
+4.14.1 (MPL-2.0) under it. It runs only in `tests/e2e/ceA11y.spec.ts` and does
 not reach the deployed app or the production component set.
 
 | Field | Value |
@@ -66,20 +66,20 @@ Build, test, docs, and mutation tooling. None reaches the deployed app.
 
 | Package | Declared range | Resolved | License |
 |---|---|---|---|
-| @axe-core/playwright | 4.14.0 | 4.14.0 | MPL-2.0 |
+| @axe-core/playwright | 4.14.1 | 4.14.1 | MPL-2.0 |
 | @loaders.gl/las | ^4.5.5 | 4.5.5 | MIT |
 | @playwright/test | ^1.65.1 | 1.65.1 | Apache-2.0 |
 | @stryker-mutator/core | ^10.1.1 | 10.1.1 | Apache-2.0 |
 | @stryker-mutator/vitest-runner | ^10.1.1 | 10.1.1 | Apache-2.0 |
 | @types/proj4 | ^2.19.0 | 2.19.0 | MIT |
 | @types/three | ^0.187.0 | 0.187.0 | MIT |
-| @vitest/coverage-v8 | ^5.0.5 | 5.0.5 | MIT |
-| rollup-plugin-visualizer | ^7.1.3 | 7.1.3 | MIT |
+| @vitest/coverage-v8 | ^5.1.2 | 5.1.2 | MIT |
+| rollup-plugin-visualizer | ^7.3.0 | 7.3.0 | MIT |
 | typescript | ~7.0.2 | 7.0.2 | Apache-2.0 |
-| vite | ^8.3.8 | 8.3.8 | MIT |
+| vite | ^8.4.0 | 8.4.0 | MIT |
 | vite-plugin-javascript-obfuscator | ^3.1.0 | 3.1.0 | MIT |
 | vitepress | 1.6.4 | 1.6.4 | MIT |
-| vitest | ^5.0.5 | 5.0.5 | MIT |
+| vitest | ^5.0.5 | 5.1.2 | MIT |
 
 ## Production security status
 
