@@ -401,7 +401,7 @@ jobs:
         run: test -f "assets/RELEASE_NOTES_${TAG}.md"
 
       - name: Create the draft release
-        uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           draft: true
           # A prerelease tag carries a hyphen (v0.6.0-alpha.3); a stable one
