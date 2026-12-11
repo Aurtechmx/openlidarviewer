@@ -162,11 +162,11 @@ notices are included below.
 | Package | Declared range | Resolved | License | Upstream |
 | --- | --- | --- | --- | --- |
 | typescript | ~7.0.2 | 7.0.2 | Apache-2.0 | https://github.com/microsoft/TypeScript |
-| vite | ^8.4.0 | 8.4.0 | MIT | https://github.com/vitejs/vite |
+| vite | ^8.4.1 | 8.4.1 | MIT | https://github.com/vitejs/vite |
 | vitest | ^5.0.5 | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
 | vitepress | 1.6.4 | 1.6.4 | MIT | https://github.com/vuejs/vitepress |
 | vite-plugin-javascript-obfuscator | ^3.1.0 | 3.1.0 | MIT | https://github.com/elmesutupu/vite-plugin-javascript-obfuscator |
-| @playwright/test | ^1.65.1 | 1.65.1 | Apache-2.0 | https://github.com/microsoft/playwright |
+| @playwright/test | ^1.65.2 | 1.65.2 | Apache-2.0 | https://github.com/microsoft/playwright |
 | @types/three | ^0.187.0 | 0.187.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | rollup-plugin-visualizer | ^7.3.0 | 7.3.0 | MIT | https://github.com/btd/rollup-plugin-visualizer |
 | @vitest/coverage-v8 | ^5.1.2 | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |

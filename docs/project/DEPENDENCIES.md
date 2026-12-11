@@ -68,7 +68,7 @@ Build, test, docs, and mutation tooling. None reaches the deployed app.
 |---|---|---|---|
 | @axe-core/playwright | 4.14.1 | 4.14.1 | MPL-2.0 |
 | @loaders.gl/las | ^4.5.5 | 4.5.5 | MIT |
-| @playwright/test | ^1.65.1 | 1.65.1 | Apache-2.0 |
+| @playwright/test | ^1.65.2 | 1.65.2 | Apache-2.0 |
 | @stryker-mutator/core | ^10.1.1 | 10.1.1 | Apache-2.0 |
 | @stryker-mutator/vitest-runner | ^10.1.1 | 10.1.1 | Apache-2.0 |
 | @types/proj4 | ^2.19.0 | 2.19.0 | MIT |
@@ -76,7 +76,7 @@ Build, test, docs, and mutation tooling. None reaches the deployed app.
 | @vitest/coverage-v8 | ^5.1.2 | 5.1.2 | MIT |
 | rollup-plugin-visualizer | ^7.3.0 | 7.3.0 | MIT |
 | typescript | ~7.0.2 | 7.0.2 | Apache-2.0 |
-| vite | ^8.4.0 | 8.4.0 | MIT |
+| vite | ^8.4.1 | 8.4.1 | MIT |
 | vite-plugin-javascript-obfuscator | ^3.1.0 | 3.1.0 | MIT |
 | vitepress | 1.6.4 | 1.6.4 | MIT |
 | vitest | ^5.0.5 | 5.1.2 | MIT |
@@ -139,12 +139,12 @@ reaches the deploy archive:
 | source-map-js (under @vue/compiler-core) | 1.2.1 | 1.2.2 | event-loop denial of service through indexed source-map section offsets |
 | fast-uri (under ajv) | 3.1.7 | 3.1.8 | inconsistent host case normalization through percent-encoded octets |
 
-One further override is not an advisory. `rolldown` is pinned to 1.2.3, the
-bundler Vite builds with. Vite accepts any 1.2.x, and 1.2.7 emits an entry chunk
-14 KiB larger from identical source, which exceeds the 812 KiB ceiling in
-`scripts/check-bundle-budget.mjs`. The pin holds until the entry chunk has
-headroom again, and the lazy report seam that would provide it is recorded in
-that file as a refactor of its own.
+One further override is not an advisory. `rolldown` is pinned to 1.3.4, the
+bundler Vite builds with. Vite 8.4.1 passes rolldown build options that 1.2.x
+does not accept, so the pin moved from 1.2.3 to the release Vite asks for
+(`~1.3.4`). It stays exact so a rolldown patch cannot change the entry chunk
+size without a reviewed lockfile change; `scripts/check-bundle-budget.mjs`
+holds the ceiling.
 
 For the size itself, read `bundle.liveEntryKiB` in
 `docs/validation/test-evidence.json`, which the gate writes from the build it
