@@ -588,14 +588,23 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       # scripts/verify-release-assets.mjs needs `unzip`, and its unit test
-      # imports that script. Git for Windows ships unzip in usr\bin, which the
-      # runner does not always put on PATH, so add it here and fail early if
-      # it is still missing.
-      - name: Put Git for Windows usr\bin (unzip) on PATH
-        shell: bash
+      # imports that script. Runner image 20261207 no longer puts an unzip on
+      # PATH, so take Git for Windows' copy if it has one, else install it.
+      - name: Make unzip available
+        shell: pwsh
         run: |
-          echo 'C:\Program Files\Git\usr\bin' >> "$GITHUB_PATH"
-          PATH="/c/Program Files/Git/usr/bin:$PATH" unzip -v > /dev/null && echo "unzip found"
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            $git = 'C:\Program Files\Git\usr\bin'
+            if (Test-Path (Join-Path $git 'unzip.exe')) {
+              Add-Content -Path $env:GITHUB_PATH -Value $git
+            } else {
+              choco install unzip -y --no-progress
+              if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            }
+          }
+      - name: unzip is on PATH
+        shell: pwsh
+        run: unzip -v | Select-Object -First 1
 
       # ── The viewport-width leg ────────────────────────────────────────────
       # First, because a failed step skips the rest of the job, and this
