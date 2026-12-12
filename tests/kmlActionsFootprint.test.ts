@@ -225,7 +225,7 @@ describe('site KML with no measurement or annotation', () => {
     await exportSiteKml(r.deps);
     expect(r.errors).toEqual([]);
     expect(r.files).toHaveLength(1);
-    expect(r.files[0].text).toContain('<name>Scan outline</name>');
+    expect(r.files[0].text).toContain('<name>Scan bounding rectangle</name>');
     expect(r.files[0].text).toContain('<Polygon>');
     expect(r.files[0].text).toContain('the resident points');
   });

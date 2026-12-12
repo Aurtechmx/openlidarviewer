@@ -176,7 +176,7 @@ export interface FloorPlanModel {
   readonly wallThicknessM: number | null;
   /** True when the centerline pass actually removed echo/clutter wall mass. */
   readonly thicknessNormalized: boolean;
-  /** Overall extents of the wall geometry, metres. */
+  /** Extent of the traced walls along the plan axes, metres. */
   readonly widthM: number;
   readonly depthM: number;
   /** Bounding box of the plan [minX, minY, maxX, maxY], metres. */
@@ -297,9 +297,9 @@ export interface FloorPlanParams {
 }
 
 export const SUITABILITY_NOTE =
-  'Derived from the point cloud — suitable for orientation and layout reference, not for construction, survey, or legal use.';
+  'Derived from the point cloud: suitable for orientation and layout reference, not for construction, survey, or legal use.';
 export const OPENINGS_NOTE =
-  'Wall gaps are where the scan has no wall returns — doorways or unscanned runs; gaps wider than the door-keep threshold are never bridged.';
+  'Wall gaps are where the scan has no wall returns: doorways or unscanned runs; gaps wider than the door-keep threshold are never bridged.';
 
 /** Simplification tolerance in cells — recovers straight runs from the raster. */
 const SIMPLIFY_CELLS = 1.25;
@@ -527,7 +527,7 @@ export function extractFloorPlan(
   const n = Math.floor(positions.length / 3);
   if (n < minPoints) {
     return emptyModel([
-      `Too few points (${n.toLocaleString('en-US')} < ${minPoints.toLocaleString('en-US')}) to trace walls — no plan extracted.`,
+      `Too few points (${n.toLocaleString('en-US')} < ${minPoints.toLocaleString('en-US')}) to trace walls: no plan extracted.`,
       SUITABILITY_NOTE,
     ], [{ code: 'too-few', n, min: minPoints }, { code: 'suitability' }]);
   }
@@ -757,11 +757,11 @@ export function extractFloorPlan(
   const adaptedNote = bandAdapted ? ' (band re-centred on the densest wall-return height)' : '';
   let wallBandReason: string;
   if (!slice.usedWallBand) {
-    wallBandReason = 'No floor-anchored wall band could be cut — walls traced from the full-height point density instead.';
+    wallBandReason = 'No floor-anchored wall band could be cut: walls traced from the full-height point density instead.';
   } else if (slice.floorBasis === 'histogram') {
     wallBandReason = `Walls traced from the point slice ${slice.bandLowUsedM.toFixed(1)}–${slice.bandHighUsedM.toFixed(1)} m above the detected floor${adaptedNote}.`;
   } else {
-    wallBandReason = `No dominant floor plane — floor level estimated from the lowest dense returns; walls traced from the ${slice.bandLowUsedM.toFixed(1)}–${slice.bandHighUsedM.toFixed(1)} m slice above it${adaptedNote}.`;
+    wallBandReason = `No dominant floor plane: floor level estimated from the lowest dense returns; walls traced from the ${slice.bandLowUsedM.toFixed(1)}–${slice.bandHighUsedM.toFixed(1)} m slice above it${adaptedNote}.`;
   }
   reasons.push(wallBandReason);
   notes.push(
@@ -777,13 +777,13 @@ export function extractFloorPlan(
   }
   let snapReason: string;
   if (snap.mode === 'off') {
-    snapReason = 'Axis snapping disabled (SNAP_MODE off) — wall directions left exactly as traced.';
+    snapReason = 'Axis snapping disabled (SNAP_MODE off): wall directions left exactly as traced.';
   } else if (snap.forced && axes) {
-    snapReason = 'Wall directions FORCED onto the strongest axis pair (SNAP_MODE strong) — the auto bimodal gates did not pass, so right angles may be assumed where the scan shows none.';
+    snapReason = 'Wall directions forced onto the strongest axis pair (SNAP_MODE strong): the automatic bimodal checks did not pass, so right angles may be assumed where the scan shows none.';
   } else if (axes) {
     snapReason = 'Wall directions snapped to the two dominant perpendicular axes (within ±7°).';
   } else {
-    snapReason = 'Wall directions left as traced — no two dominant perpendicular directions found, so no right angles were assumed.';
+    snapReason = 'Wall directions left as traced: no two dominant perpendicular directions found, so no right angles were assumed.';
   }
   reasons.push(snapReason);
   notes.push({ code: snap.mode === 'off' ? 'snap-off' : snap.forced && axes ? 'snap-forced' : axes ? 'snap-axes' : 'snap-none' });
@@ -806,7 +806,7 @@ export function extractFloorPlan(
   if (fromWallGraph) {
     notes.push({ code: 'wall-graph', nodes: graph.nodes.length, edges: graph.edges.length });
     reasons.push(
-      `Walls reconstructed from the centerline wall graph (${graph.nodes.length} node(s), ${graph.edges.length} edge(s)) — one measured thickness per wall run, corners joined at junctions; no run was added that the skeleton did not trace.`,
+      `Walls reconstructed from the centerline wall graph (${graph.nodes.length} node(s), ${graph.edges.length} edge(s)): one measured thickness per wall run, corners joined at junctions; only runs the skeleton traced are drawn.`,
     );
   }
   if (rooms.length > 0) {
@@ -814,14 +814,14 @@ export function extractFloorPlan(
       roomsDet.closedDoorways > 0 ? ` and ${roomsDet.closedDoorways} closed doorway span(s)` : '';
     notes.push({ code: 'rooms', count: rooms.length, doorways: roomsDet.closedDoorways });
     reasons.push(
-      `${rooms.length} room(s) segmented by flood fill bounded by the walls${doorwayNote}; unknown gaps are never closed, so an unscanned divider merges its regions instead of fabricating a wall. Room areas are measured on the region mask.`,
+      `${rooms.length} room(s) segmented by flood fill bounded by the walls${doorwayNote}. Gaps of unknown type are left open, so an unscanned divider merges its regions and no wall is drawn for it. Room areas are measured on the region mask.`,
     );
   } else if (roomsDet.segmentation === 'open-space') {
     // HONESTY: one connected interior region dominates the floor — present it
     // as a single open space, NOT a numbered room schedule of flood pockets.
     notes.push({ code: 'open-plan', area: roomsDet.dominantRegionAreaM2 });
     reasons.push(
-      `Open-plan interior: the free space floods into one connected region (~${roomsDet.dominantRegionAreaM2.toFixed(0)} m²) — no interior partitions were reliably segmented, so the plan is presented as a single open space rather than numbered rooms.`,
+      `Open-plan interior: the free space floods into one connected region (~${roomsDet.dominantRegionAreaM2.toFixed(0)} m²). No interior partitions were reliably segmented, so the plan shows a single open space with no numbered rooms.`,
     );
   } else if (roomsDet.segmentation === 'unsegmented') {
     // HONESTY: the flood found only micro-pockets between wall fragments that
@@ -829,13 +829,13 @@ export function extractFloorPlan(
     // those as "rooms" would fabricate partitions the scan never saw.
     notes.push({ code: 'unsegmented' });
     reasons.push(
-      'Rooms could not be reliably segmented from the wall returns — the open floor leaks past unscanned boundary runs, leaving only wall-fragment pockets too small to be rooms. No room schedule is claimed; the wall poché, overall dimensions, and floor area still stand.',
+      'Rooms could not be reliably segmented from the wall returns: the open floor leaks past unscanned boundary runs, leaving only wall-fragment pockets too small to be rooms. The sheet gives no room schedule; the wall poché, the extent of the traced walls and the floor area are unaffected.',
     );
   }
   if (doorways.length > 0 || unknownGapsAll.length > 0) {
     notes.push({ code: 'gaps', doorways: doorways.length, unknown: unknownGapsAll.length, shown: unknownGaps.length });
     reasons.push(
-      `Of the wall gaps, ${doorways.length} show squared jamb evidence on both sides and read as doorways (left open); ${unknownGapsAll.length} other facing gap(s) lack that evidence — unscanned or unclassifiable, drawn as dashed lines` +
+      `Of the wall gaps, ${doorways.length} show squared jamb evidence on both sides and read as doorways (left open); ${unknownGapsAll.length} other facing gap(s) lack that evidence: unscanned or unclassifiable, drawn as dashed lines` +
         (unknownGaps.length < unknownGapsAll.length
           ? ` (the ${unknownGaps.length} widest are shown).`
           : '.'),

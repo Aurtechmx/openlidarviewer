@@ -74,6 +74,21 @@ describe('tool launcher: a running clip box shows on its row', () => {
 });
 
 describe('tool launcher', () => {
+  it('draws each row with a round glyph and the shared key cap, both outside the row name', async () => {
+    const h = await make();
+    for (const row of h.rows()) {
+      const glyph = row.findAll((e) => e.hasClass('olv-tl-glyph'))[0];
+      expect(glyph, row.textContent).toBeDefined();
+      expect(glyph.attrs['aria-hidden']).toBe('true');
+      expect((glyph as unknown as { innerHTML?: string }).innerHTML ?? '').toContain('<svg');
+    }
+    const glyphs = h.rows().map((r) => (r.findAll((e) => e.hasClass('olv-tl-glyph'))[0] as unknown as { innerHTML: string }).innerHTML);
+    expect(new Set(glyphs).size).toBe(glyphs.length);
+    const key = h.rows()[0].findAll((e) => e.tagName === 'kbd')[0];
+    expect(key.hasClass('olv-key')).toBe(true);
+    expect(key.hasClass('olv-tl-key')).toBe(true);
+  });
+
   it('lists the registry tools in the card order, skipping ids the build has not got', async () => {
     const h = await make();
     // tool.probe is not a registry action, so the card lists the four that are.
@@ -84,7 +99,7 @@ describe('tool launcher', () => {
     const h = await make();
     const measure = h.rows()[0];
     expect(measure.findAll((e) => e.hasClass('olv-tl-hint'))[0].ownText)
-      .toBe('Activate the measurement toolbar.');
+      .toBe('Distance, area, height, volume, profile.');
     expect(measure.findAll((e) => e.tagName === 'kbd')[0].ownText).toBe('M');
   });
 

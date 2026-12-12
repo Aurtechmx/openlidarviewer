@@ -25,11 +25,15 @@
  * Per-class COUNTS (the Classes page, Solo, hide) always describe the held
  * points; this module is only about shares.
  *
+ * A truncated file holds only the records read. When every one of them is
+ * held, no display sample exists: the shares are of all the points read.
+ *
  * Pure data: no DOM, no three.js.
  */
 
 import type { ClassSample } from './PointCloud';
 import type { PointCloud } from './PointCloud';
+import { truncationOf, type Truncation } from '../io/truncation';
 
 export type { ClassSample };
 
@@ -40,21 +44,69 @@ export interface ClassShareBasis {
   /** Sum of {@link counts}. */
   readonly total: number;
   /**
-   * What the shares are of, e.g. "an even sample of 8,786,971 points" or
-   * "the loaded display sample"; null when the held points are the whole file.
+   * What the shares are of, e.g. "an even sample of 8,786,971 points", "all
+   * 120,000 points read" or "the loaded display sample"; null when the held
+   * points are the whole file.
    */
   readonly phrase: string | null;
   /** True when the shares come from the pre-reduction histogram. */
   readonly fromSample: boolean;
 }
 
+/**
+ * What the held points are of their file: all of it, a display sample of it,
+ * or every point read from a truncated file.
+ */
+export type HeldPoints = 'whole' | 'sample' | 'read';
+
+/**
+ * What `loaded` held points are of a file that declares `declared` points. A
+ * truncated file holds only its `read` records, so the load is set against
+ * those, not the declared total, as readScansOf does: holding all of them is
+ * no display sample.
+ */
+export function heldPointsOf(loaded: number, declared?: number, read?: number): HeldPoints {
+  const inFile = read ?? declared;
+  if (inFile !== undefined && Number.isFinite(inFile) && inFile > loaded) return 'sample';
+  return read !== undefined ? 'read' : 'whole';
+}
+
+/** {@link heldPointsOf} for a cloud: its loaded and declared counts, and its points read when truncated. */
+export function cloudHeldPoints(cloud: {
+  readonly pointCount: number;
+  readonly declaredPointCount?: number;
+  readonly metadata?: { readonly truncation?: Truncation } | null;
+}): HeldPoints {
+  return heldPointsOf(cloud.pointCount, cloud.declaredPointCount, truncationOf(cloud)?.read);
+}
+
 /** Wording for the loaded points when they are a sample of the file. */
 export const LOADED_SAMPLE_PHRASE = 'the loaded display sample';
 
-/** Per-code counts of a classification buffer, as a byte histogram. */
+/** "all 120,000 points read". */
+function allPointsRead(n: number): string {
+  return `all ${n.toLocaleString('en-US')} points read`;
+}
+
+/**
+ * Caption for the shares of a streamed scan: they are counted over the nodes
+ * decoded so far, which depend on the view and the memory budget.
+ */
+export const STREAMED_SHARE_NOTE =
+  'Shares of the points in the nodes streamed in so far. They can differ from the whole file.';
+
+/**
+ * Per-code counts of a classification buffer, as a byte histogram: the one
+ * histogram the legend, the share basis and the streaming ledger use. A float
+ * buffer's codes are floored first; every code is masked to a byte.
+ */
 export function heldClassCounts(classification: ArrayLike<number>): Map<number, number> {
-  const bins = new Float64Array(256);
-  for (let i = 0; i < classification.length; i++) bins[classification[i] & 0xff]++;
+  const bins = new Uint32Array(256);
+  if (classification instanceof Float32Array || classification instanceof Float64Array) {
+    for (let i = 0; i < classification.length; i++) bins[Math.floor(classification[i]) & 0xff]++;
+  } else {
+    for (let i = 0; i < classification.length; i++) bins[classification[i] & 0xff]++;
+  }
   const out = new Map<number, number>();
   for (let c = 0; c < 256; c++) if (bins[c] > 0) out.set(c, bins[c]);
   return out;
@@ -101,20 +153,18 @@ function sameCounts(a: ReadonlyMap<number, number>, b: ReadonlyMap<number, numbe
 
 /** Plain words for the records a {@link ClassSample} counted. */
 export function classSamplePhrase(sample: ClassSample): string {
-  const n = sample.total.toLocaleString('en-US');
-  return sample.stride > 1 ? `an even sample of ${n} points` : `all ${n} points read`;
+  return sample.stride > 1 ? `an even sample of ${sample.total.toLocaleString('en-US')} points` : allPointsRead(sample.total);
 }
 
 /**
  * The share basis from the held per-class counts. `sample` is used only while
  * `held` still equals the counts taken at load and `heldDigest` (the
  * {@link classDigest} of the held codes) equals the one taken at load (see the
- * module comment); `sampled` says whether the held points are a sample of the
- * file.
+ * module comment); `of` says what the held points are of the file.
  */
 export function classShareBasis(
   held: ReadonlyMap<number, number>,
-  sampled: boolean,
+  of: HeldPoints,
   sample?: ClassSample | null,
   heldDigest?: number,
 ): ClassShareBasis {
@@ -124,7 +174,8 @@ export function classShareBasis(
   }
   let total = 0;
   for (const n of held.values()) total += n;
-  return { counts: held, total, phrase: sampled ? LOADED_SAMPLE_PHRASE : null, fromSample: false };
+  const phrase = of === 'sample' ? LOADED_SAMPLE_PHRASE : of === 'read' ? allPointsRead(total) : null;
+  return { counts: held, total, phrase, fromSample: false };
 }
 
 /** The share basis for a cloud's live classes, or null when it has none. */
@@ -134,15 +185,24 @@ export function cloudClassShareBasis(cloud: {
   readonly classificationProvenance?: string;
   readonly pointCount: number;
   readonly declaredPointCount?: number;
+  readonly metadata?: { readonly truncation?: Truncation } | null;
 }): ClassShareBasis | null {
   const cls = cloud.classification;
   if (!cls || cls.length === 0) return null;
-  const sampled = cloud.declaredPointCount !== undefined && cloud.declaredPointCount > cloud.pointCount;
   // A cleared or derived classification is not the source the histogram counted.
   const sample = cloud.classificationProvenance === undefined || cloud.classificationProvenance === 'source'
     ? cloud.classSample
     : undefined;
-  return classShareBasis(heldClassCounts(cls), sampled, sample, sample ? classDigest(cls) : undefined);
+  return classShareBasis(heldClassCounts(cls), cloudHeldPoints(cloud), sample, sample ? classDigest(cls) : undefined);
+}
+
+/**
+ * Whether a basis names the points it counts: the decoded records, or all the
+ * points read of a truncated file. A share is then stated over its counts,
+ * with its phrase. The loaded display sample is flagged as such instead.
+ */
+export function namesItsPoints(b: ClassShareBasis | null | undefined): b is ClassShareBasis & { readonly phrase: string } {
+  return !!b?.phrase && b.phrase !== LOADED_SAMPLE_PHRASE;
 }
 
 /** Share of codes 0 and 1 (Created, Unclassified) in a basis, 0 to 1. */

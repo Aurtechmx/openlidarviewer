@@ -183,7 +183,7 @@ export class StreamingOctree {
         }
         if (this._loadedPageOffsets.has(ref.pageOffset)) continue;
         if (pagesLoaded >= MAX_HIERARCHY_PAGES) {
-          this._errors.push(`hierarchy exceeded ${MAX_HIERARCHY_PAGES} pages — stopped`);
+          this._errors.push(`hierarchy exceeded ${MAX_HIERARCHY_PAGES} pages: stopped`);
           frontier = [];
           break;
         }

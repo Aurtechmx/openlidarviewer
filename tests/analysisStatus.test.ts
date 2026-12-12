@@ -22,6 +22,7 @@ import {
   type AnalysisStatusInput,
 } from '../src/process/analysisStatus';
 import type { PreflightView } from '../src/app/toolPreflightRuntime';
+import { FRESHNESS_STANDING } from '../src/science/analysisFreshness';
 import type { ToolPreflight } from '../src/process/toolPreflight';
 
 const metreCrs = { source: 'epsg', linearUnit: 'metre', linearUnitToMetres: 1, verticalDatum: 'NAVD88' } as unknown as CrsInfo;
@@ -208,5 +209,118 @@ describe('routine prerequisites read as what the step needs', () => {
     for (const r of analysisRows(input({ produced: new Set<ProductId>(['dtm', 'contours']) }))) {
       if (r.status !== 'blocked') expect(r.needs).toBeUndefined();
     }
+  });
+});
+
+describe('a stale run caps the live verdict', () => {
+  const REVIEW = { readiness: 'review' as const, reason: "Ground is not confirmed as the producer's class 2 as delivered." };
+  const produced = new Set<ProductId>(['dtm', 'contours']);
+  const cleared = { ...facts, classification: 'none', classificationProvenance: 'none', groundClassified: false } as ScanFacts;
+
+  it('a stale Review run is not raised to Ready by the live scan', () => {
+    // The live producer facts read Ready; the run that built the DTM rated it Review.
+    const i = input({ produced, runCapabilities: { dtm: REVIEW, contours: REVIEW, stale: true } });
+    const t = byId(analysisRows(i), 'terrain');
+    expect(t.status).toBe('review');
+    expect(t.reason).toBe(REVIEW.reason);
+    expect(contoursStatus(i).status).toBe('review');
+  });
+
+  it('a stale Ready run drops with the live scan', () => {
+    const i = input({ facts: cleared, produced, runCapabilities: { dtm: { readiness: 'ready', reason: 'r' }, contours: { readiness: 'ready', reason: 'r' }, stale: true } });
+    expect(byId(analysisRows(i), 'terrain').status).not.toBe('ready');
+    expect(byId(analysisRows(i), 'terrain').reason).not.toBe('The latest run produced a DTM.');
+  });
+
+  it('a current run still reads its own verdict over the live scan', () => {
+    const i = input({ facts: cleared, produced, runCapabilities: { dtm: { readiness: 'ready', reason: 'r' } } });
+    expect(byId(analysisRows(i), 'terrain').status).toBe('ready');
+  });
+});
+
+describe('an out-of-date run on this scan', () => {
+  const produced = new Set<ProductId>(['dtm', 'contours']);
+  const READY = { readiness: 'ready' as const, reason: 'Producer ground.' };
+  const good = { tier: 'Good' as const, verdict: 'Ready for terrain products.' };
+  const staleReason = FRESHNESS_STANDING.clip;
+
+  it('a Good run on an unchanged scan reads Review with the out-of-date reason, never Ready', () => {
+    const fresh = input({ produced, terrainRun: good, runCapabilities: { dtm: READY, contours: READY } });
+    expect(byId(analysisRows(fresh), 'terrain')).toMatchObject({ status: 'ready', reason: 'The latest run produced a DTM.' });
+    expect(contoursStatus(fresh).status).toBe('ready');
+    const i = input({ produced, terrainRun: good, runCapabilities: { dtm: READY, contours: READY, stale: true }, staleReason });
+    const t = byId(analysisRows(i), 'terrain');
+    expect(t).toMatchObject({ status: 'review', reason: staleReason, remedy: null });
+    expect(t.needs).toBeUndefined();
+    expect(contoursStatus(i)).toMatchObject({ status: 'review', reason: staleReason, remedy: null });
+  });
+
+  it('a stale Review run reads the out-of-date reason too', () => {
+    const REVIEW = { readiness: 'review' as const, reason: 'Derived ground.' };
+    const i = input({ produced, runCapabilities: { dtm: REVIEW, contours: REVIEW, stale: true }, staleReason });
+    expect(byId(analysisRows(i), 'terrain')).toMatchObject({ status: 'review', reason: staleReason });
+    expect(contoursStatus(i)).toMatchObject({ status: 'review', reason: staleReason });
+  });
+
+  it('a Blocked run keeps its own Blocked reason', () => {
+    const run = { tier: 'Blocked' as const, verdict: 'Not usable for terrain products as-is.' };
+    const i = input({ produced, terrainRun: run, runCapabilities: { dtm: READY, contours: READY, stale: true }, staleReason });
+    expect(byId(analysisRows(i), 'terrain')).toMatchObject({ status: 'blocked', reason: run.verdict });
+    expect(contoursStatus(i)).toMatchObject({ status: 'blocked', reason: run.verdict });
+    for (const id of ['flow-pulse', 'terrain-access'] as const) {
+      expect(byId(analysisRows(i), id)).toMatchObject({ status: 'blocked', reason: `Terrain run: ${run.verdict}` });
+    }
+  });
+
+  it('the labs that read its DTM read Review with the out-of-date reason, never Ready', () => {
+    const fresh = input({ produced, terrainRun: good, runCapabilities: { dtm: READY, contours: READY } });
+    for (const id of ['flow-pulse', 'terrain-access'] as const) {
+      expect(byId(analysisRows(fresh), id)).toMatchObject({ status: 'ready', reason: 'Reads the DTM from the latest terrain run.' });
+    }
+    const i = input({ produced, terrainRun: good, runCapabilities: { dtm: READY, contours: READY, stale: true }, staleReason });
+    for (const id of ['flow-pulse', 'terrain-access'] as const) {
+      const r = byId(analysisRows(i), id);
+      expect(r).toMatchObject({ status: 'review', reason: `Terrain run: ${staleReason}`, remedy: null });
+      expect(r.needs).toBeUndefined();
+    }
+    // A Review run that went out of date reads the out-of-date reason too.
+    const preview = { tier: 'Preview' as const, verdict: 'Terrain was built from a sample of the points, not every point.' };
+    const p = input({ produced, terrainRun: preview, runCapabilities: { dtm: READY, contours: READY, stale: true }, staleReason });
+    expect(byId(analysisRows(p), 'flow-pulse')).toMatchObject({ status: 'review', reason: `Terrain run: ${staleReason}` });
+  });
+
+  it('a run that drew no lines keeps its no-lines reason on Contours', () => {
+    const reason = 'The relief (0.3 m) is too small for the finest contour interval offered (0.5 m), so no contours are drawn.';
+    const i = input({ produced: new Set<ProductId>(['dtm']), terrainRun: good, noContourReason: reason, runCapabilities: { dtm: READY, stale: true }, staleReason });
+    expect(contoursStatus(i)).toMatchObject({ status: 'blocked', reason });
+    expect(byId(analysisRows(i), 'terrain')).toMatchObject({ status: 'review', reason: staleReason });
+  });
+
+  it('with no run held the reason changes nothing', () => {
+    const i = input({ staleReason });
+    expect(byId(analysisRows(i), 'terrain').reason).not.toBe(staleReason);
+    expect(contoursStatus(i).status).toBe('blocked');
+  });
+});
+
+describe('contours after a terrain run that drew no lines', () => {
+  const dtmOnly = new Set<ProductId>(['dtm']);
+  const reason = 'The relief (0.3 m) is too small for the finest contour interval offered (0.5 m), so no contours are drawn.';
+
+  it('gives the run\'s reason and never asks for terrain again', () => {
+    const c = contoursStatus(input({ produced: dtmOnly, noContourReason: reason }));
+    expect(c).toEqual({ status: 'blocked', reason, remedy: null });
+    expect(c.reason).not.toMatch(/Run terrain analysis first/);
+  });
+
+  it('says no lines were drawn when the run gives no reason', () => {
+    const c = contoursStatus(input({ produced: dtmOnly }));
+    expect(c).toMatchObject({ status: 'blocked', reason: 'The latest terrain run drew no contour lines.', remedy: null });
+    expect(c.needs).toBeUndefined();
+    expect(c.remedy).not.toBe(PREPARE_TERRAIN);
+  });
+
+  it('still asks for a terrain run before any run', () => {
+    expect(contoursStatus(input())).toMatchObject({ remedy: PREPARE_TERRAIN, needs: 'Needs terrain' });
   });
 });

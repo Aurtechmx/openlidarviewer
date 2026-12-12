@@ -8,9 +8,12 @@
  * appended (`catalog-tile (swisstopo LV95)`). Every field is `'unknown'` when no CRS was
  * resolved.
  *
- * Pure data and a leaf: no DOM, no I/O and no imports, so only the lazy export
- * paths that write provenance load it.
+ * Pure data: no DOM and no I/O. Its one import is the vertical CRS name table,
+ * so the origin line can name a vertical datum it records by EPSG code.
  */
+
+import { knownVerticalCrs } from '../geo/height';
+import type { CrsSource } from '../geo/CoordinateTypes';
 
 export interface CrsOriginRecord {
   readonly source: string;
@@ -64,17 +67,115 @@ export function crsOriginOf(resolved: CrsOriginInput | null | undefined): CrsOri
 }
 
 /**
- * The vertical half of the origin line: "vertical datum NAVD88 from las-vlr",
- * or "vertical datum not declared" when the record names no datum. Text only;
- * the record keeps its 'unknown' fields.
+ * Plain words for each CRS source token: every `CrsSource` in
+ * `geo/CoordinateTypes.ts`, and the `file-<kind>` tokens of a CRS the file
+ * declared to the batch converter (`declaredCrsOrigin`).
  */
-export function crsOriginVerticalPhrase(o: CrsOriginRecord): string {
-  return o.verticalDatum === 'unknown'
-    ? 'vertical datum not declared'
-    : `vertical datum ${o.verticalDatum} from ${o.verticalSource}`;
+const RESOLVED_SOURCE_WORDS: Readonly<Record<CrsSource, string>> = {
+  'las-vlr': 'the georeference record in the file (LAS VLR)',
+  'las-evlr': 'the extended georeference record in the file (LAS EVLR)',
+  'copc-meta': 'the COPC metadata in the file',
+  'ept-srs': 'the EPT manifest',
+  'tileset-region': 'the region bounding volume of the 3D Tiles tileset',
+  'catalog-tile': 'the catalogue entry',
+  'text-header': 'the crs header line of the file',
+  'e57-header': 'the coordinate metadata in the E57 file',
+  'user-override': 'the CRS set in the app',
+  'format-specification': 'the format specification (local metres, no georeference)',
+  'default-assumption': 'the default for the format',
+};
+/** Every source kind a record can carry: a resolved `CrsSource`, or a `file-<kind>` the file declared. */
+export type CrsSourceKind = CrsSource | 'file-wkt' | 'file-geotiff' | 'file-epsg';
+
+const SOURCE_WORDS: Readonly<Record<CrsSourceKind, string>> = {
+  ...RESOLVED_SOURCE_WORDS,
+  'file-wkt': 'the WKT in the file',
+  'file-geotiff': 'the GeoTIFF keys in the file',
+  'file-epsg': 'the EPSG code in the file',
+};
+
+/** True when `kind` is a source kind with plain words. */
+export function isCrsSourceKind(kind: string): kind is CrsSourceKind {
+  return Object.prototype.hasOwnProperty.call(SOURCE_WORDS, kind);
 }
 
-/** One README / description line naming the CRS origin. */
-export function crsOriginLine(o: CrsOriginRecord): string {
-  return `CRS source ${o.source} (${o.name}, ${o.epsg}); ${crsOriginVerticalPhrase(o)}`;
+/** A source token split into its kind and the catalogue label it carries, if any. */
+export function splitCrsSource(source: string): { kind: string; label: string | null } {
+  const m = /^(\S+) \((.*)\)$/.exec(source);
+  return m ? { kind: m[1]!, label: m[2]! } : { kind: source, label: null };
 }
+
+/** "the catalogue entry (swisstopo LV95), not the file" or "the georeference record in the file (LAS VLR)". */
+function sourcePhrase(source: string): string {
+  const { kind, label } = splitCrsSource(source);
+  const words = isCrsSourceKind(kind) ? SOURCE_WORDS[kind] : kind;
+  if (kind === 'catalog-tile') return `${words}${label ? ` (${label})` : ''}, not the file`;
+  return label ? `${words} (${label})` : words;
+}
+
+/** "CH1903+ / LV95 (EPSG:2056)", "EPSG:2056", or null when neither is known. */
+export function crsNameAndCode(name: string, code: string): string | null {
+  const n = name === 'unknown' ? null : name;
+  const c = code === 'unknown' ? null : code;
+  // A resolved name can already carry its code ("UTM 15N (EPSG:6344)").
+  if (n && c && n !== c) return n.includes(c) ? n : `${n} (${c})`;
+  return n ?? c;
+}
+const crsNamed = (name: string, code: string): string => crsNameAndCode(name, code) ?? 'unknown';
+
+/** A CRS named as the source of a local-frame file, not the frame it is placed in. */
+export function sourceCrsNotPlacedText(v: string): string {
+  return `source CRS ${v}, not placed (local frame)`;
+}
+
+/** A vertical datum named as the source of recentred local-frame heights, as the Contour_Report says it. */
+export function datumNotPlacedText(v: string): string {
+  return `heights recentred in the local frame (source: ${v})`;
+}
+
+/** The recorded vertical datum with its known name: "LN02 height (EPSG:5728)", or the record's text as it is. */
+export function verticalDatumNamed(verticalDatum: string): string {
+  const code = /^EPSG:(\d+)$/.exec(verticalDatum);
+  const label = code ? knownVerticalCrs(Number(code[1]))?.label : undefined;
+  return label ? `${label} (${verticalDatum})` : verticalDatum;
+}
+
+/**
+ * Where an export's CRS came from, as one plain sentence without a key:
+ * "CH1903+ / LV95 (EPSG:2056) from the catalogue entry (swisstopo LV95), not
+ * the file; vertical datum LN02 height (EPSG:5728) from the same entry".
+ *
+ * The one wording every writer that prints a CRS source uses; `crsOriginLine`
+ * adds the "CRS origin:" key. The record's fields stay as they are for the
+ * machine-readable copies (JSON, PNG keywords).
+ */
+export function crsSourceSentence(o: CrsOriginRecord): string {
+  return `${crsHorizontalPhrase(o)}; ${crsOriginVerticalPhrase(o)}`;
+}
+
+/** The horizontal half of {@link crsSourceSentence}: "CH1903+ / LV95 (EPSG:2056) from the catalogue entry (swisstopo LV95), not the file". */
+export function crsHorizontalPhrase(o: CrsOriginRecord): string {
+  if (o.source !== 'unknown') return `${crsNamed(o.name, o.epsg)} from ${sourcePhrase(o.source)}`;
+  return o.name === 'unknown' && o.epsg === 'unknown' ? 'unknown' : `${crsNamed(o.name, o.epsg)}, source not recorded`;
+}
+
+/**
+ * The vertical half of the origin line: "vertical datum NAVD88 (EPSG:5703)
+ * from the same source", or "vertical datum not declared" when the record
+ * names no datum. Text only; the record keeps its 'unknown' fields.
+ */
+export function crsOriginVerticalPhrase(o: CrsOriginRecord): string {
+  if (o.verticalDatum === 'unknown') return 'vertical datum not declared';
+  const datum = verticalDatumNamed(o.verticalDatum);
+  const same = o.verticalSource === o.source;
+  const from = same
+    ? (splitCrsSource(o.source).kind === 'catalog-tile' ? 'the same entry' : 'the same source')
+    : o.verticalSource === 'unknown' ? 'a source not recorded' : sourcePhrase(o.verticalSource);
+  return `vertical datum ${datum} from ${from}`;
+}
+
+/** One README / description line naming the CRS origin: "CRS origin: <crsSourceSentence>". */
+export function crsOriginLine(o: CrsOriginRecord): string {
+  return `CRS origin: ${crsSourceSentence(o)}`;
+}
+

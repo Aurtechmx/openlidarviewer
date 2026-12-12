@@ -56,8 +56,9 @@ describe('live volume headline matches the PDF row', () => {
 
   it('interpolated, left-out, noise and reduced-sample clauses read the same', async () => {
     const m = volume({
+      // A hand-drawn polygon record: a lasso grid record this far outside the
+      // scan would be a PREVIEW, as the live grid makes it.
       fill: 68.465, cut: 0, net: 68.465, interpolatedFraction: 0.3, excludedFraction: 0.36,
-      gridAuthority: 'measured', gridAuthorityReason: '',
       withheld: { source: 100, excluded: 0, noiseExcluded: 12, exclusionUnavailable: 'reduced-sample' } as never,
     });
     const v = await live(m);

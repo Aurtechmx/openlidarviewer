@@ -1,10 +1,10 @@
 /**
  * exportPanelPillsAria.test.ts
  *
- * The Export panel's format (LAS 1.4 / LAS / LAZ / XYZ / ASC) and CRS
+ * The Export panel's format (LAS 1.4 / LAS 1.2 / XYZ / ASC) and CRS
  * (Keep / Assign EPSG / Reproject) pill rows signalled the selected option
- * only through the `is-active` CSS class — no `aria-pressed` (v0.7 audit,
- * finding OUTPUT-F3), unlike every other single-choice toggle-button group
+ * only through the `is-active` CSS class — no `aria-pressed`,
+ * unlike every other single-choice toggle-button group
  * in this codebase (NavBar, Inspector, AnalysePanel, contourStudioWorkspace,
  * WorkflowConfigPanel…). Pins that `_renderFormatPills`/`_renderCrsPills`
  * now set `aria-pressed` alongside `is-active`, both on the initial render
@@ -54,7 +54,7 @@ async function makePanel() {
   return { panel, root };
 }
 
-describe('ExportPanel — format pills expose aria-pressed (OUTPUT-F3)', () => {
+describe('ExportPanel: format pills expose aria-pressed', () => {
   it('the default format (LAS 1.4) is pressed; the rest are not', async () => {
     const { root } = await makePanel();
     const las14 = root.findOwnText('LAS 1.4')[0];
@@ -72,15 +72,13 @@ describe('ExportPanel — format pills expose aria-pressed (OUTPUT-F3)', () => {
     expect(las14.attrs['aria-pressed']).toBe('false');
   });
 
-  it('the disabled LAZ pill (unavailable in-browser) is aria-pressed="false" and never clickable-active', async () => {
+  it('offers no LAZ pill, since LAZ cannot be written in the browser', async () => {
     const { root } = await makePanel();
-    const laz = root.findOwnText('LAZ')[0];
-    expect(laz.attrs['aria-pressed']).toBe('false');
-    expect(laz.disabled).toBe(true);
+    expect(root.findOwnText('LAZ')).toHaveLength(0);
   });
 });
 
-describe('ExportPanel — CRS pills expose aria-pressed (OUTPUT-F3)', () => {
+describe('ExportPanel: CRS pills expose aria-pressed', () => {
   it('the default mode (Keep) is pressed; the rest are not', async () => {
     const { root } = await makePanel();
     const keep = root.findOwnText('Keep')[0];

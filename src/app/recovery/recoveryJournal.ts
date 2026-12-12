@@ -43,6 +43,12 @@ export interface RecoveryEntry {
   readonly views: number;
   /** The serialised session, exactly as Save session writes it. */
   readonly json: string;
+  /**
+   * True for session work held for a scan that was not open (`buildHeldWorkEntry`).
+   * Its `json` is a session document with no scan summary, so it is never
+   * matched by fingerprint: the session code decides which open scan it names.
+   */
+  readonly heldWork?: true;
 }
 
 export interface RecoveryStore {
@@ -130,6 +136,42 @@ export function buildEntry(json: string, now: number, maxBytes = MAX_ENTRY_BYTES
   };
 }
 
+/** The ids of the measurements and annotations a held-work document carries. */
+export function heldWorkItemIds(json: string): string[] {
+  try {
+    const doc = JSON.parse(json) as { measurements?: Array<{ id?: unknown }>; annotations?: Array<{ id?: unknown }> };
+    return [...(doc.measurements ?? []), ...(doc.annotations ?? [])].map((x) => x?.id).filter((id): id is string => typeof id === 'string');
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Turn a held-work document (`app/heldWorkDoc.ts`) into a journal entry under
+ * `key`, or say why it is not kept. The same size cap as a live entry applies.
+ * The entry is named after every scan the work names: all of them must be
+ * open for it to be placed.
+ */
+export function buildHeldWorkEntry(json: string, now: number, key = `held-work#${now}`, maxBytes = MAX_ENTRY_BYTES): BuildResult {
+  if (json.length > maxBytes || (json.length * 3 > maxBytes && new TextEncoder().encode(json).length > maxBytes)) {
+    return { skip: 'too-large' };
+  }
+  let doc: { measurements?: unknown[]; annotations?: unknown[]; projectFrame?: { layers?: Array<{ sourceName?: unknown }> } };
+  try {
+    doc = JSON.parse(json);
+  } catch {
+    return { skip: 'unreadable' };
+  }
+  const measurements = doc.measurements?.length ?? 0;
+  const annotations = doc.annotations?.length ?? 0;
+  if (measurements + annotations === 0) return { skip: 'no-work' };
+  const names = [...new Set((doc.projectFrame?.layers ?? []).map((l) => l?.sourceName).filter((n): n is string => typeof n === 'string' && n !== ''))];
+  const fileName = (names.join(' and ') || 'a scan that is not open').slice(0, 200);
+  // The summary holds a name only, so `fingerprintKey` reads it as no source.
+  const summary = { fileName } as SessionScanSummary;
+  return { entry: { v: 1, key, savedAt: now, fileName, summary, measurements, annotations, views: 0, json, heldWork: true } };
+}
+
 /**
  * Whether a journal entry may be restored onto the source that is open now.
  * Both the key and the full scan match must agree; anything short of a strong
@@ -140,6 +182,7 @@ export function entryMatchesSource(
   loaded: SessionScanSummary | undefined,
   match: (summary: SessionScanSummary, loaded: SessionScanSummary) => ScanMatch,
 ): boolean {
+  if (entry.heldWork) return false;
   const key = fingerprintKey(loaded);
   if (!loaded || key === null || key !== fingerprintKey(entry.summary)) return false;
   return match(entry.summary, loaded).verdict === 'strong';

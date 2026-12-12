@@ -9,6 +9,7 @@
  * types only so this module stays tree-shakeable.
  */
 
+import { sourceRecordText } from '../model/sourceRecord';
 import type { Annotation } from '../render/annotate/types';
 import type { ReportAnnotationRow } from './types';
 
@@ -30,7 +31,7 @@ function toRow(a: Annotation): ReportAnnotationRow {
   const row: ReportAnnotationRow = {
     title: a.title,
     type: a.type,
-    note: a.note,
+    note: a.sourceRecord ? [a.note, sourceRecordText(a.sourceRecord)].filter(Boolean).join(' ') : a.note,
     position: { x: pos.x, y: pos.y, z: pos.z },
     frame: world ? 'world' : 'local',
     createdAt: a.createdAt,

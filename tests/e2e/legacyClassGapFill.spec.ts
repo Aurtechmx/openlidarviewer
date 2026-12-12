@@ -46,7 +46,7 @@ test('Fill unclassified keeps legacy key-point and overlap meaning in a LAS 1.4 
   await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
 
   await runPaletteAction(page, 'Fill unclassified', 'Fill unclassified points');
-  await expect(page.getByText(/Fill unclassified · filled/)).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.olv-lasso-toast')).toContainText('Fill unclassified done (derived, heuristic)', { timeout: 30_000 });
 
   await assignScanCrs(page);
   await showWorkspaceMode(page, 'output');

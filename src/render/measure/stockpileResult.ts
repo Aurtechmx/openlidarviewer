@@ -42,6 +42,8 @@ export interface StockpileGridFigure {
   readonly supportFraction?: number;
   readonly interpolatedFraction?: number;
   readonly excludedFraction?: number;
+  /** Spread of the lowest-ground base, native vertical units. */
+  readonly baseUncertaintyNative?: number;
 }
 
 /**
@@ -83,6 +85,7 @@ export function withStockpileGrid(
   if (grid.supportFraction !== undefined) enriched.coverageFraction = grid.supportFraction;
   if (grid.interpolatedFraction !== undefined) enriched.interpolatedFraction = grid.interpolatedFraction;
   if (grid.excludedFraction !== undefined) enriched.excludedFraction = grid.excludedFraction;
+  if (grid.baseUncertaintyNative !== undefined && Number.isFinite(grid.baseUncertaintyNative)) enriched.baseUncertainty = grid.baseUncertaintyNative;
   // The confidence tier answers to the shares the record now reports: the
   // same coverage caps the point-sample record had, re-applied to the grid's.
   enriched.confidence = capConfidenceByCoverage(enriched.confidence, enriched);

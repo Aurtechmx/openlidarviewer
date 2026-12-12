@@ -79,7 +79,7 @@ export function describeRemoteCopcError(err: unknown, url: string): string {
       return `${err.message} This usually means a proxy or CDN ignored the byte-range request.`;
     }
     if (err.code === 'server-error') {
-      return `${err.message} The host returned a server-side error — wait a moment and try again.`;
+      return `${err.message} The host returned a server-side error: wait a moment and try again.`;
     }
     if (err.code === 'resource-changed') {
       // The message already says what happened and what to do; nothing to add.
@@ -90,5 +90,5 @@ export function describeRemoteCopcError(err: unknown, url: string): string {
   const detail = err instanceof Error ? err.message : 'unknown error';
   // The app failed to load its own code; the host was not at fault.
   if (classifyLoadError(detail) === 'resource-load') return messageForCategory('resource-load');
-  return `${shortHost(safeUrl)} was reached, but it could not be read as a COPC scan — ${detail}.`;
+  return `${shortHost(safeUrl)} was reached, but it could not be read as a COPC scan: ${detail}.`;
 }

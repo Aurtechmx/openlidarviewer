@@ -129,6 +129,12 @@ export interface E57Scan {
   indexBounds: E57IndexBounds | null;
   /** Which structured fields this scan's prototype declares. */
   structuredFields: E57StructuredFields;
+  /**
+   * The scan's declared `acquisitionStart` as GPS seconds (seconds since
+   * 1980-01-06T00:00Z), the base a `timeStamp` field counts from; null when
+   * absent, empty, zero or not a finite number.
+   */
+  acquisitionStart?: number | null;
 }
 
 /** File-level provenance metadata. */
@@ -207,7 +213,7 @@ function bitWidthFor(min: number, max: number): number {
   if (!Number.isFinite(range) || range <= 0) return 0;
   if (!Number.isSafeInteger(range)) {
     throw new Error(
-      `E57: integer field range ${range} exceeds the safe-integer limit — unsupported.`,
+      `E57: integer field range ${range} exceeds the safe-integer limit: unsupported.`,
     );
   }
   let bits = 0;
@@ -410,7 +416,7 @@ function readPose(scan: XmlNode, scanName: string, warnings: string[]): PoseRead
   if (Math.abs(norm - 1) > QUAT_NORM_TOLERANCE) {
     warnings.push(
       `Scan "${scanName}": pose rotation quaternion has norm ` +
-        `${norm.toFixed(6)} (expected 1) — normalised before use.`,
+        `${norm.toFixed(6)} (expected 1): normalised before use.`,
     );
     rotation = [
       rotation[0] / norm,
@@ -433,7 +439,7 @@ function readPose(scan: XmlNode, scanName: string, warnings: string[]): PoseRead
 function readRecordCount(points: XmlNode): number {
   const count = attrNum(points, 'recordCount', 0);
   if (!Number.isSafeInteger(count) || count < 0) {
-    throw new Error(`E57: invalid recordCount "${count}" — expected a non-negative integer.`);
+    throw new Error(`E57: invalid recordCount "${count}": expected a non-negative integer.`);
   }
   return count;
 }
@@ -584,7 +590,19 @@ function readScan(scan: XmlNode, warnings: string[]): E57Scan {
     ...(placed.refused ? { poseRefused: placed.refused } : {}),
     colorLimits: readColorLimits(child(scan, 'colorLimits'), prototype),
     intensityLimits: readRange(child(scan, 'intensityLimits'), 'intensityMinimum', 'intensityMaximum'),
+    acquisitionStart: readDateTimeSeconds(child(scan, 'acquisitionStart')),
   };
+}
+
+/**
+ * A dateTime structure's `dateTimeValue` in GPS seconds, or null when the
+ * element is absent, empty, zero (the empty-element default) or not finite.
+ */
+function readDateTimeSeconds(node: XmlNode | undefined): number | null {
+  const t = node ? child(node, 'dateTimeValue')?.text.trim() : undefined;
+  if (!t) return null;
+  const v = Number(t);
+  return Number.isFinite(v) && v !== 0 ? v : null;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -806,7 +824,7 @@ export function readE57Document(root: XmlNode): E57DocumentSchema {
   } catch {
     sourceMetadata = null;
     warnings.push(
-      'The file\'s declared source metadata could not be interpreted — it is omitted.',
+      'The file\'s declared source metadata could not be interpreted: it is omitted.',
     );
   }
   return {

@@ -7,30 +7,29 @@
  * exactly as it was. A line with no row stays in English and is reported to
  * `onMiss`, which a test turns into a failure.
  */
-import { DRAINAGE_SHEET_ROWS } from '../i18n/deliverables/drainageSheet';
-import { fill } from '../i18n/message';
+import { DRAINAGE_SHEET_COLUMN, DRAINAGE_SHEET_ROWS } from '../i18n/deliverables/drainageSheet';
+import { escapeRe, fill, type TemplateMatcher } from '../i18n/message';
 import { restyleNumbers } from '../i18n/numberStyle';
 import type { ReportLocale } from '../simulation/flowPulse/watershed/watershedReportModel';
 
-interface Matcher {
-  readonly row: readonly [en: string, es: string];
-  readonly names: readonly string[];
+type Row = (typeof DRAINAGE_SHEET_ROWS)[number];
+
+interface Matcher extends TemplateMatcher {
+  readonly row: Row;
   /** Shortest-first, then longest-first phrases: a phrase can hold its neighbour's separator. */
   readonly res: readonly RegExp[];
-  readonly weight: number;
   readonly copied: number;
 }
 
 const PARAM = /\{(\w+)\}/g;
 const FIGURE = '(-?\\d[\\d,]*(?:\\.\\d+)?(?:e[-+]?\\d+)?)';
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const isPhrase = (name: string): boolean => /^[tuw]_/.test(name);
 
-const EXACT = new Map<string, string>();
+const EXACT = new Map<string, Row>();
 const MATCHERS: Matcher[] = [];
 for (const row of DRAINAGE_SHEET_ROWS) {
   const names = [...row[0].matchAll(PARAM)].map((m) => m[1]!);
-  if (names.length === 0) { EXACT.set(row[0], row[1]); continue; }
+  if (names.length === 0) { EXACT.set(row[0], row); continue; }
   const source = (phrase: string): string => row[0].split(/(\{\w+\})/)
     .map((part, i) => (i % 2 === 0 ? escapeRe(part) : isPhrase(part.slice(1, -1)) ? phrase : FIGURE)).join('');
   MATCHERS.push({
@@ -53,15 +52,16 @@ export interface DrainageWords {
 export function drainageWords(loc: ReportLocale, onMiss?: (text: string) => void): DrainageWords {
   const num = (s: string): string => restyleNumbers(s, loc.numberStyle);
   if (loc.lang === 'en' && loc.numberStyle === 'point') return { line: (s) => s, num };
-  const pick = (row: readonly [string, string]): string => row[loc.lang === 'es' ? 1 : 0];
+  const pick = (row: Row): string => row[DRAINAGE_SHEET_COLUMN[loc.lang]];
   /** The template with its own constants restyled; figures in a list are separated by "; " where a comma is the decimal mark. */
-  const template = (row: readonly [string, string]): string => {
+  const template = (row: Row): string => {
     const text = pick(row);
     if (loc.numberStyle === 'point') return text;
     return num(text.replace(/(\{[a-z]\}[^{},;.:]*), (?=(?:C )?\{[a-z]\})/g, '$1; ').replace('(0, 0)', '(0; 0)'));
   };
   function find(text: string): string | null {
-    if (EXACT.has(text)) return template([text, EXACT.get(text)!]);
+    const exact = EXACT.get(text);
+    if (exact) return template(exact);
     for (const m of MATCHERS) for (const re of m.res) {
       const got = re.exec(text);
       if (!got) break;

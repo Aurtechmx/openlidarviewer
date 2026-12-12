@@ -55,8 +55,8 @@ the app's own source.
 
 ## The larger option: remove obfuscation from the official live build
 
-The audit raised a broader question this ADR does not decide: whether the
-official live build should obfuscate at all.
+A broader question this ADR does not decide is whether the official live build
+should obfuscate at all.
 
 The obfuscation is source-hiding, not a security control. The readable source
 lives on GitHub under the project's licence, so the transform hides nothing an

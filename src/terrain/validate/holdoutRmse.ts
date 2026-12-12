@@ -70,6 +70,8 @@ export interface HoldoutParams {
   readonly despike?: boolean;
   /** Void-fill method of the delivered surface, so the hold-out rebuild fills voids the same way. Omitted → the builder's default. */
   readonly interpolation?: 'idw' | 'geodesic';
+  /** Search-step ceiling of the delivered surface's geodesic pass. */
+  readonly geodesicNodeBudget?: number;
   /** Vertical axis of the source frame. Default `'z'`. */
   readonly verticalAxis?: VerticalAxis;
   /** Density (returns/cell) earning full confidence; default = scene median. */
@@ -140,6 +142,13 @@ export interface HoldoutParams {
    * caller knows which it is, so the caller states it.
    */
   readonly reclassificationKind?: Exclude<ClassificationScope, 'whole-cloud'>;
+  /**
+   * The grid the delivered surface was built on, margin included, so the
+   * residuals are read on that raster. Omitted = the ground returns' bounds.
+   */
+  readonly grid?: { readonly originH1: number; readonly originH2: number; readonly cols: number; readonly rows: number };
+  /** Per point, 1 where it may be withheld. The rest always train. Default all. */
+  readonly mayHoldOut?: Uint8Array;
 }
 
 /**
@@ -255,7 +264,7 @@ export function holdoutValidateDtm(
   const testIdx: number[] = [];
   for (let j = 0; j < ground.length; j++) {
     const p = ground[j];
-    if (rng() < holdoutFraction) {
+    if (rng() < holdoutFraction && params.mayHoldOut?.[groundIdx[j]] !== 0) {
       test.push(p);
       testIdx.push(groundIdx[j]);
     } else {
@@ -331,7 +340,7 @@ export function holdoutValidateDtm(
     warnings.push(FULL_CLOUD_CLASSIFICATION_WARNING);
   }
 
-  // Grid covering ALL ground returns so test points map into it.
+  // The delivered grid, or one covering ALL ground returns so test points map into it.
   let minH1 = Infinity;
   let minH2 = Infinity;
   let maxH1 = -Infinity;
@@ -346,8 +355,10 @@ export function holdoutValidateDtm(
   }
   // Validated at entry — a non-positive or non-finite cell size refused there.
   const cellSizeM = params.cellSizeM;
-  const cols = Math.max(1, Math.floor((maxH1 - minH1) / cellSizeM) + 1);
-  const rows = Math.max(1, Math.floor((maxH2 - minH2) / cellSizeM) + 1);
+  const grid = params.grid;
+  if (grid) ({ originH1: minH1, originH2: minH2 } = grid);
+  const cols = grid ? grid.cols : Math.max(1, Math.floor((maxH1 - minH1) / cellSizeM) + 1);
+  const rows = grid ? grid.rows : Math.max(1, Math.floor((maxH2 - minH2) / cellSizeM) + 1);
 
   // Build the DTM from TRAIN only — through the SAME shared raster→grid
   // constructor the live pipeline uses (despike + extrapolation guard + unit
@@ -364,6 +375,7 @@ export function holdoutValidateDtm(
     targetCount: params.targetCount,
     despike: params.despike,
     interpolation: params.interpolation,
+    geodesicNodeBudget: params.geodesicNodeBudget,
     isGeographic: params.isGeographic,
     latitudeDeg: params.latitudeDeg,
     horizontalUnitToMetres: params.horizontalUnitToMetres,
@@ -455,6 +467,10 @@ export function holdoutValidateDtm(
   for (const p of test) {
     const fx = (getH1(p) - minH1) / cellSizeM - 0.5;
     const fy = (getH2(p) - minH2) / cellSizeM - 0.5;
+    if (grid && (fx < -0.5 || fy < -0.5 || fx >= cols - 0.5 || fy >= rows - 0.5)) {
+      uncovered++;
+      continue;
+    }
     const col0 = Math.floor(fx);
     const row0 = Math.floor(fy);
     const tx = fx - col0;
@@ -497,7 +513,7 @@ export function holdoutValidateDtm(
     // Stratify by the CONTAINING cell's slope band and surface zone — floor
     // binning, the same convention the raster was built with. `Math.round`
     // here attributed points in the right/upper half of each cell to the
-    // NEXT cell over (audit finding: half-cell misattribution in the
+    // NEXT cell over (half-cell misattribution in the
     // per-slope/zone RMSE tables).
     const ncol = clampCol(Math.floor((getH1(p) - minH1) / cellSizeM));
     const nrow = clampRow(Math.floor((getH2(p) - minH2) / cellSizeM));
@@ -522,8 +538,7 @@ export function holdoutValidateDtm(
   const rmse = Math.sqrt(sumSqAcc.total / covered);
   const mae = sumAbsAcc.total / covered;
   allAbs.sort((a, b) => a - b);
-  // Project-wide type-7 quantile (was nearest-rank — one of the three
-  // conventions the v0.4.3 audit flagged; see src/terrain/quantile.ts).
+  // Project-wide type-7 quantile (see src/terrain/quantile.ts).
   const p95 = quantileSorted(allAbs, 0.95);
 
   const perBand: BandError[] = GRADE_ORDER.map((grade) => {
@@ -580,6 +595,7 @@ export function holdoutValidateDtm(
     sampleSize: covered,
     uncoveredCount: uncovered,
     holdoutFraction,
+    ...(dtm.fill ? { fillExecuted: dtm.fill.executed } : {}),
     perBand,
     perSlopeBand,
     perZone,
@@ -587,6 +603,7 @@ export function holdoutValidateDtm(
     coverageMode: raster.coverage,
     ...(samples ? { samples } : {}),
     warnings: [...warnings, ...dtm.warnings],
+    refitWarnings: [...dtm.warnings],
   };
 }
 

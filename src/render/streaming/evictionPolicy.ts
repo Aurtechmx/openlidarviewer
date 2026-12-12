@@ -24,12 +24,11 @@
  * finer detail already arriving, and only last the nodes the user is looking at
  * with nothing waiting on them.
  *
- * WHY THIS CANNOT FREEZE THE LEVEL OF DETAIL. An earlier attempt at the same
- * flicker worked on the ADMISSION side: it gave an already-resident node a
- * score bonus so boundary noise could not bump it out of the selection. When it
- * was enabled the scene stopped refining, because a node that should have been
- * refined away kept its bonus and never yielded its slot. The protection had
- * become a veto. Two properties here keep that from happening again:
+ * WHY THIS CANNOT FREEZE THE LEVEL OF DETAIL. Protection on the ADMISSION
+ * side (a score bonus for an already-resident node, so boundary noise cannot
+ * bump it out of the selection) stops the scene refining: a node that should
+ * be refined away keeps its bonus and never yields its slot, so the protection
+ * becomes a veto. Two properties here prevent that:
  *
  *   • The refined-away exemption. A node with finer detail arriving below it
  *     (`supersededByFiner`) gets NO dwell protection and is ranked FIRST for

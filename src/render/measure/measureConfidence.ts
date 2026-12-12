@@ -101,7 +101,7 @@ export function measureConfidence(ctx: MeasureConfidenceContext): MeasureConfide
     return {
       level: 'unavailable',
       label: 'No shared basis',
-      reason: 'layers are in incomparable frames — a combined figure has no defined meaning',
+      reason: 'layers are in incomparable frames: a combined figure has no defined meaning',
     };
   }
 
@@ -110,10 +110,10 @@ export function measureConfidence(ctx: MeasureConfidenceContext): MeasureConfide
     reasons.push('unit unverified (source units, not metres)');
   }
   if (!ctx.datumResolved) {
-    reasons.push('shared datum unresolved — coordinates are scene-local');
+    reasons.push('shared datum unresolved: coordinates are scene-local');
   }
   if (ctx.layers === 'mixed') {
-    reasons.push('layer frames are not all verified — the combined context is unproven');
+    reasons.push('layer frames are not all verified: the combined context is unproven');
   }
   if (ctx.dependsOnHeight && !ctx.verticalReferenceKnown) {
     reasons.push('vertical reference unknown');
@@ -165,7 +165,7 @@ export function layerContextOf(
 
 /** The one-line text a context state is shown with: the label, then why. */
 export function confidenceText(conf: MeasureConfidence): string {
-  return conf.level === 'verified' ? conf.label : `${conf.label} — ${conf.reason}`;
+  return conf.level === 'verified' ? conf.label : `${conf.label}: ${conf.reason}`;
 }
 
 /** Whether a measurement's figures include a height, a rise, a slant or a grade. */

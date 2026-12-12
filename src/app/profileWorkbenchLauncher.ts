@@ -30,6 +30,7 @@ import type {
   ProfileWorkbenchOptions,
 } from '../ui/ProfileWorkbench';
 import type { ProfileRawScope } from '../render/measure/profileRawFilter';
+import type { GroundComparison } from '../render/measure/groundComparisonDisplay';
 
 /** The shape the lazy chunk resolves to. Only the mount function is used. */
 export interface ProfileWorkbenchModule {
@@ -125,10 +126,17 @@ export interface ProfileWorkbenchLauncherDeps {
    * selector and draws every corridor return.
    */
   onRawScope?: (scope: ProfileRawScope) => void;
+  /**
+   * Show or hide the ground comparison. Resolves to whether it is shown now; a
+   * refusal has been stated on the panel. Absent renders no control.
+   */
+  onToggleGroundCompare?: (on: boolean, request: ProfileWorkbenchLaunchRequest) => Promise<boolean>;
   /** Told about a rejected import, so a silent fallback still leaves a trace. */
   onLoadFailure?: (error: unknown) => void;
   /** The window is too narrow to dock, so the caller falls back to the focus view. */
   onCannotDock?: () => void;
+  /** The live dock closed itself (its Close button or Esc), not through `close()`. */
+  onClosed?: () => void;
   /** Told about a `present` that threw, for the same reason. */
   onPresentFailure?: (error: unknown) => void;
 }
@@ -145,6 +153,10 @@ export interface ProfileWorkbenchLauncher {
   readonly handle: ProfileWorkbenchHandle | null;
   /** Close the mounted dock, if any. Idempotent. */
   close(): void;
+  /** The ground comparison the dock still holds for profile `id`, checked against its inputs first; null otherwise. */
+  groundComparisonFor?(id: string): GroundComparison | null;
+  /** True when the dock plots profile `id` along a line or corridor that has changed since it was read. */
+  sectionStale?(id: string): boolean;
 }
 
 /** The one measurement kind that has a cross-section to inspect. */
@@ -199,6 +211,7 @@ export function createProfileWorkbenchLauncher(
     const exportReturns = deps.exportReturns;
     const onToggleCorridor = deps.onToggleCorridor;
     const onRawScope = deps.onRawScope;
+    const onToggleGroundCompare = deps.onToggleGroundCompare;
     let mounted: ProfileWorkbenchHandle;
     try {
       mounted = module.mountProfileWorkbench(host, {
@@ -212,6 +225,7 @@ export function createProfileWorkbenchLauncher(
         : {}),
       ...(onToggleCorridor ? { onToggleCorridor } : {}),
       ...(onRawScope ? { onRawScope } : {}),
+      ...(onToggleGroundCompare ? { onToggleGroundCompare: (on: boolean) => onToggleGroundCompare(on, request) } : {}),
       onClose: () => {
         // Only for the dock that is still the live one: a panel closed by the
         // mount that replaced it must not hand back the successor's height.
@@ -220,6 +234,7 @@ export function createProfileWorkbenchLauncher(
         release?.();
         release = null;
         deps.stage.release();
+        deps.onClosed?.();
       },
       });
     } catch (error) {

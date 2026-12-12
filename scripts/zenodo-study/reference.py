@@ -10,7 +10,8 @@ file. Writes, for each input:
                        canonical.mjs (integer X, Y, Z and the per-point
                        attributes), so OLV's decodes can be compared to it
   <name>.json          header facts, VLR/EVLR inventory, extra dimensions,
-                       attribute ranges, and the input's SHA-256
+                       attribute ranges, native-value digests and the
+                       input's SHA-256
 
 Usage (run with python -I from the study's venv):
   reference.py las <file.las|laz> <out-dir> <name>
@@ -60,6 +61,39 @@ def summary(a):
     a = np.asarray(a)
     return {'dtype': str(a.dtype), 'min': a.min().item(), 'max': a.max().item(),
             'distinct': int(len(np.unique(a)))}
+
+
+def multiset_digest(columns):
+    """SHA-256 of the rows formed from `columns` (name, array) pairs, sorted.
+
+    Each row is the raw little-endian bytes of its values, so two files agree
+    only when they hold the same rows with the same multiplicity, whatever
+    their point order. Float values compare by their bytes.
+    """
+    arrays = [(name, np.ascontiguousarray(a)) for name, a in columns]
+    n = len(arrays[0][1])
+    dt = np.dtype([(name, a.dtype.newbyteorder('<'), a.shape[1:]) for name, a in arrays])
+    rows = np.empty(n, dtype=dt)
+    for name, a in arrays:
+        rows[name] = a
+    keyed = np.sort(rows.view(np.dtype((np.void, dt.itemsize))))
+    return hashlib.sha256(keyed.tobytes()).hexdigest()
+
+
+def native_digests(las, rec, extra_names):
+    """Digests of the native values, each tied to the point's integer XYZ."""
+    raw = las.points.array
+    xyz = [('X', rec['X']), ('Y', rec['Y']), ('Z', rec['Z'])]
+    rgb = [(c, raw[c]) for c in ('red', 'green', 'blue')] if 'red' in raw.dtype.names else []
+    extra = [(f'extra:{d}', raw[d]) for d in extra_names]
+    out = {'xyz': multiset_digest(xyz)}
+    if rgb:
+        out['xyzRgb16'] = multiset_digest(xyz + rgb)
+    if extra:
+        out['xyzExtra'] = multiset_digest(xyz + extra)
+    if rgb and extra:
+        out['xyzRgb16Extra'] = multiset_digest(xyz + rgb + extra)
+    return out
 
 
 def read_las(path, out_dir, name):
@@ -167,6 +201,7 @@ def read_las(path, out_dir, name):
         'wkt': wkt, 'textArea': text_area,
         'extraDimensions': extra, 'extraDimensionStats': extra_stats, 'normalLength': norm_len,
         'standardDimensions': standard, 'rgb': rgb,
+        'native': native_digests(las, rec, [d['name'] for d in extra]),
         'integerBounds': {'min': [int(rec[a].min()) for a in 'XYZ'], 'max': [int(rec[a].max()) for a in 'XYZ']},
         'distinctXyz': distinct_xyz, 'distinctRecords': distinct_records,
         'canonical': {'file': f'{name}.records.bin', 'count': n, 'fields': fields},

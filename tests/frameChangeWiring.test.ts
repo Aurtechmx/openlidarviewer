@@ -49,4 +49,50 @@ describe('wireFrameChange', () => {
     svc.fire(); // rev 2 again: the SAME new frame, no second cascade
     expect(cancel).toHaveBeenCalledTimes(1);
   });
+
+  it('reads the frame after the change, so the notice names no run that would refuse in it', () => {
+    const svc = service([1, 2]);
+    const noteStale = vi.fn();
+    wireFrameChange({
+      crsService: svc, onResolved: () => {}, cancelFullCloudGrade: () => {}, invalidate: () => ['f'],
+      clearTerrainCache: () => {}, noteStale, filled: () => true,
+      frame: () => ({ isGeographic: true, verticalScaleState: 'valid' }),
+    });
+    svc.fire();
+    expect(String(noteStale.mock.calls[0]![0])).toMatch(/Fill unclassified points cannot run here: this scan\u2019s coordinates are in degrees/);
+    expect(String(noteStale.mock.calls[0]![0])).not.toMatch(/Restore earlier classes/);
+  });
+
+  it('restates the held result\'s caveat on a frame change, with or without derived classes', () => {
+    const svc = service([1, 1, 2]);
+    const restate = vi.fn();
+    wireFrameChange({
+      crsService: svc, onResolved: () => {}, cancelFullCloudGrade: () => {}, invalidate: () => [],
+      clearTerrainCache: () => {}, noteStale: () => {}, restate,
+    });
+    svc.fire();
+    expect(restate).not.toHaveBeenCalled();
+    svc.fire();
+    expect(restate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a frame change with no derived classes caveats the held result', async () => {
+    const { installAnalysePanelDom } = await import('./helpers/analysePanelDom');
+    installAnalysePanelDom({ ns: true });
+    const { AnalysePanel } = await import('../src/ui/AnalysePanel');
+    const { analyseContours } = await import('../src/terrain/contour/analyseContours');
+    const { FRESHNESS_STANDING } = await import('../src/science/analysisFreshness');
+    const svc = service([0, 1]);
+    const panel = new AnalysePanel({ getActiveScanId: () => 'a', crsRevision: () => svc.crsRevision() });
+    const pts = [];
+    for (let x = 0; x <= 20; x++) for (let y = 0; y <= 20; y++) pts.push({ x, y, z: Math.sin(x / 4) + Math.cos(y / 5) });
+    panel.update(analyseContours(pts, { cellSizeM: 2, intervalM: 0.5 }), { targetId: 'a', crsRevision: 0 });
+    wireFrameChange({
+      crsService: svc, onResolved: () => {}, cancelFullCloudGrade: () => {}, invalidate: () => [],
+      clearTerrainCache: () => {}, noteStale: () => {}, restate: () => panel.restateStaleNotice(),
+    });
+    svc.fire();
+    const notice = (panel.element as unknown as { findByClass(c: string): Array<{ textContent: string }> }).findByClass('olv-analyse-stale-notice')[0]!;
+    expect(notice.textContent).toBe(FRESHNESS_STANDING.frame);
+  });
 });

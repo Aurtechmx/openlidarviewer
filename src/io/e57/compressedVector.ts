@@ -80,7 +80,7 @@ const DATA_PACKET = 1;
 function safeUint64(view: DataView, offset: number, what: string): number {
   const raw = view.getBigUint64(offset, true);
   if (raw > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new Error(`E57: ${what} ${raw} exceeds the safe-integer range — unsupported.`);
+    throw new Error(`E57: ${what} ${raw} exceeds the safe-integer range: unsupported.`);
   }
   return Number(raw);
 }
@@ -390,7 +390,7 @@ function decodeField(
   const requiredBits = count * bitWidth;
   if (requiredBits > buffer.length * 8) {
     throw new Error(
-      `E57: truncated ${field.type} bytestream — ` +
+      `E57: truncated ${field.type} bytestream, ` +
         `need ${requiredBits} bits for ${count} values at ${bitWidth} bpp, ` +
         `have ${buffer.length * 8}.`,
     );
@@ -456,7 +456,7 @@ function decodeStructuredField(
   const requiredBits = count * bitWidth;
   if (requiredBits > buffer.length * 8) {
     throw new Error(
-      `E57: truncated ${field.type} bytestream — ` +
+      `E57: truncated ${field.type} bytestream, ` +
         `need ${requiredBits} bits for ${count} values at ${bitWidth} bpp, ` +
         `have ${buffer.length * 8}.`,
     );

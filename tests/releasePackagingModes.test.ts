@@ -61,4 +61,29 @@ describe('package.sh mode normalisation', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it('restores 0755 in the source tree for files git records as 100755, and only those', () => {
+    const sh = readFileSync(join(ROOT, 'scripts/package.sh'), 'utf8');
+    const fn = /restore_exec_modes\(\)\s*\{[\s\S]*?\n\}/.exec(sh);
+    expect(fn, 'package.sh defines restore_exec_modes').not.toBeNull();
+    // The list comes from git's index, filtered to mode 100755.
+    expect(sh).toMatch(/git -C "\$ROOT" ls-files -s \| awk '\$1 == "100755"/);
+    // The deploy staging copy is never passed to it.
+    expect(sh).not.toMatch(/restore_exec_modes "\$TMP\/deploy/);
+    const dir = mkdtempSync(join(tmpdir(), 'olv-exec-'));
+    try {
+      mkdirSync(join(dir, 'scripts'));
+      const tool = join(dir, 'scripts', 'tool');
+      const plain = join(dir, 'scripts', 'notes.md');
+      writeFileSync(tool, 'x');
+      writeFileSync(plain, 'x');
+      chmodSync(tool, 0o4755);
+      chmodSync(plain, 0o755);
+      execFileSync('bash', ['-c', `${shippedNormaliser()}\n${fn![0]}\nnormalise_modes "${dir}"\nprintf '%s\\n' scripts/tool missing.sh "" | restore_exec_modes "${dir}"`]);
+      expect(mode(tool)).toBe('0755');
+      expect(mode(plain)).toBe('0644');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

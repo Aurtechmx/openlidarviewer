@@ -43,6 +43,8 @@ jobs:
   install-and-build:
     name: Install and build from a fresh checkout
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 45
     steps:
       # No `path:`, no `fetch-depth` tricks, no restored workspace. This is the
@@ -52,7 +54,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: '.nvmrc'
           # No `cache: npm`. See the header.
       - name: Nothing untracked is present in a fresh checkout
         run: |
@@ -84,6 +86,8 @@ jobs:
   publication-suites:
     name: Publication battery from a fresh checkout
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     needs: install-and-build
     timeout-minutes: 90
     steps:
@@ -92,7 +96,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: '.nvmrc'
           # No `cache: npm`. See the header.
       - run: npm ci --ignore-scripts
       - name: The install did not rewrite the lockfile
@@ -123,6 +127,8 @@ jobs:
   negative-control:
     name: A missing file fails the check
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -130,7 +136,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: '.nvmrc'
       # Without this job the check above could pass because it can never fail.
       # Each path is removed from the materialised tree and the verifier must
       # exit non-zero; a zero exit here means the check is decorative.

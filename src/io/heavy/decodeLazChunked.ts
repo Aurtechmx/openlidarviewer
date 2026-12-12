@@ -44,6 +44,8 @@ import {
   allocRawPoints,
   decodingUpdate,
   finalizeRawColors,
+  recordsNotFlagOf,
+  validityFields,
   type DecodeContext,
   type RawPoints,
 } from '../lasDecodeShared';
@@ -131,11 +133,19 @@ export function decodeLazChunkLocal(lazPerf: LazPerfModule, job: LazChunkJob): R
     job.ctx.gpsTimeOffset !== null,
     job.ctx.rgbOffset !== null,
     job.ctx.extended,
-    { pointSemantics: job.pointSemantics },
+    {
+      pointSemantics: job.pointSemantics, hasNir: job.ctx.nirOffset !== null, extraBytes: job.ctx.extraWidth, validity: job.ctx.validity,
+    },
   );
   for (let j = 0; j < kept; j++) {
     const record = keep ? keep[j] : j;
     decodeRecord(view, record * job.pointRecordLength, j, job.ctx, local);
+  }
+  // A strided decode keeps a sample but holds every record of the chunk here,
+  // so it notes which validity fields hold a value that is not a flag in any.
+  // A chunk that came back short brings no evidence.
+  if (keep && records.byteLength >= job.pointCount * job.pointRecordLength) {
+    local.recordsNotFlag = recordsNotFlagOf(records, 0, job.pointCount, job.pointRecordLength, validityFields(job.ctx.validity));
   }
   return local;
 }
@@ -170,6 +180,15 @@ export function placeChunk(out: RawPoints, local: RawPoints, at: number): Float3
   out.pointSourceId.set(local.pointSourceId, p);
   if (out.gpsTime && local.gpsTime) out.gpsTime.set(local.gpsTime, p);
   if (out.colors16 && local.colors16) out.colors16.set(local.colors16, p * 3);
+  if (out.nir && local.nir) out.nir.set(local.nir, p);
+  if (out.extraBytes && local.extraBytes) out.extraBytes.set(local.extraBytes, p * (local.extraBytes.length / local.intensity.length));
+  if (out.intensityValid && local.intensityValid) out.intensityValid.set(local.intensityValid, p);
+  if (out.rgbValid && local.rgbValid) out.rgbValid.set(local.rgbValid, p);
+  if (out.timeValid && local.timeValid) out.timeValid.set(local.timeValid, p);
+  // The whole-file evidence holds only while every chunk brought its own.
+  if (out.recordsNotFlag !== undefined) {
+    out.recordsNotFlag = local.recordsNotFlag === undefined ? undefined : out.recordsNotFlag | local.recordsNotFlag;
+  }
   return positions;
 }
 
@@ -227,7 +246,7 @@ export function partitionSample(
 }
 
 /** Build the per-chunk job for `planned`, slicing its bytes out of the file. */
-async function jobFor(
+export async function jobFor(
   source: RangeSource,
   header: LasHeader,
   ctx: DecodeContext,
@@ -305,9 +324,20 @@ async function planChunked(
   // the 9 M-record sample, not the file.
   const total = step > 1 ? Math.ceil(header.pointCount / step) : header.pointCount;
   const out = allocRawPoints(total, ctx.gpsTimeOffset !== null, ctx.rgbOffset !== null, ctx.extended, {
-    pointSemantics,
+    pointSemantics, hasNir: ctx.nirOffset !== null, extraBytes: ctx.extraWidth, validity: ctx.validity,
   });
+  // A strided decode gathers the validity evidence of every record, chunk by chunk.
+  if (step > 1) out.recordsNotFlag = 0;
   return { chunks, out, ctx, total };
+}
+
+/**
+ * Whether a planned chunk must be decoded. A chunk the sample skips entirely
+ * holds no output record, but its records still count as validity evidence
+ * when the file declares a validity field.
+ */
+function mustDecode(planned: PlannedChunk, ctx: DecodeContext): boolean {
+  return planned.keep?.length !== 0 || validityFields(ctx.validity).length > 0;
 }
 
 /**
@@ -349,8 +379,8 @@ export async function decodeLazChunkedSequential(
   for (const planned of plan.chunks) {
     signal?.throwIfAborted();
     // A chunk the sample skips entirely holds no output record, so decompressing
-    // it could not change one. Every other chunk is decoded in full.
-    if (planned.keep && planned.keep.length === 0) continue;
+    // it could not change one, unless its records are needed as validity evidence.
+    if (!mustDecode(planned, plan.ctx)) continue;
     const job = await jobFor(source, header, plan.ctx, planned, signal, options.pointSemantics);
     placeChunk(plan.out, decodeLazChunkLocal(lazPerf, job), planned.outIndex);
     done += planned.keep ? planned.keep.length : planned.range.pointCount;
@@ -479,7 +509,7 @@ export async function decodeLazParallelFromSource(
       signal?.throwIfAborted();
       const planned = chunks[i];
       // A chunk the sample skips entirely holds no output record.
-      if (planned.keep?.length !== 0) {
+      if (mustDecode(planned, plan.ctx)) {
         const job = await jobFor(source, header, plan.ctx, planned, signal, options.pointSemantics);
         const decoded = await decodeChunk(job, signal);
         const placed = placeChunk(plan.out, decoded, planned.outIndex);

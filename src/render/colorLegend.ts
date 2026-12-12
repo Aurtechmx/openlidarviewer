@@ -55,23 +55,51 @@ export interface ColorLegendHost {
   elevationUnitLabel(): string | null;
   worldUpIsZ(): boolean;
   /** Resident streaming intensity buffers, non-empty only, for the extent scan. */
-  residentIntensityBuffers(): readonly ArrayLike<number>[];
+  residentIntensityBuffers(): readonly ResidentIntensity[];
+  /**
+   * The static clouds currently shown, in any order. The intensity filter is
+   * one window over every layer, so its extent is read across these. When
+   * absent, the extent falls back to {@link firstStaticCloud}.
+   */
+  visibleStaticClouds?(): Iterable<PointCloud>;
+}
+
+/**
+ * An intensity-filter extent. `layers` counts the visible static layers with
+ * intensity the range was read from; absent for a streaming source.
+ */
+export interface IntensityExtent {
+  readonly min: number;
+  readonly max: number;
+  readonly layers?: number;
 }
 
 export interface ColorLegend {
   activeColorbar(): ActiveColorbar | null;
   elevationExtent(): { min: number; max: number } | null;
-  intensityExtent(): { min: number; max: number } | null;
+  intensityExtent(): IntensityExtent | null;
 }
+
+/**
+ * One resident node's intensity: the buffer alone, or the buffer with the
+ * node's missing-sample mask, whose flagged points the extent leaves out.
+ */
+export type ResidentIntensity =
+  | ArrayLike<number>
+  | { readonly intensity: ArrayLike<number>; readonly invalid: ArrayLike<number> };
 
 /** Min/max over one or more intensity buffers, or null when none are finite. */
 function intensityRange(
-  buffers: readonly ArrayLike<number>[],
-  invalid?: ArrayLike<number>,
+  buffers: readonly ResidentIntensity[],
+  shared?: ArrayLike<number>,
 ): { min: number; max: number } | null {
   let min = Infinity;
   let max = -Infinity;
-  for (const buf of buffers) {
+  for (const entry of buffers) {
+    // A typed array has no `invalid` key (it does have `values`, the iterator).
+    const masked = 'invalid' in entry;
+    const buf = masked ? entry.intensity : entry;
+    const invalid = masked ? entry.invalid : shared;
     for (let i = 0; i < buf.length; i++) {
       if (invalid && (invalid[i] & ATTR_INTENSITY_INVALID) !== 0) continue;
       const v = buf[i];
@@ -84,6 +112,16 @@ function intensityRange(
 
 /** Build the colour-legend / range reads the Viewer delegates to. */
 export function buildColorLegend(host: ColorLegendHost): ColorLegend {
+  // A cloud's intensity and invalid mask never change after load, so each
+  // cloud's valid range is scanned once and reused on every refresh.
+  const rangeCache = new WeakMap<PointCloud, { min: number; max: number } | null>();
+  const cloudIntensityRange = (cloud: PointCloud): { min: number; max: number } | null => {
+    if (rangeCache.has(cloud)) return rangeCache.get(cloud) ?? null;
+    const inten = cloud.intensity;
+    const r = inten && inten.length > 0 ? intensityRange([inten], cloud.attributeInvalid) : null;
+    rangeCache.set(cloud, r);
+    return r;
+  };
   return {
     /**
      * The colorbar for the ACTIVE colour mode, or null when the mode carries
@@ -212,14 +250,29 @@ export function buildColorLegend(host: ColorLegendHost): ColorLegend {
     },
 
     /**
-     * The first static cloud's intensity min/max, for seeding the intensity-
-     * filter control. Null when nothing is loaded or the cloud has no intensity
-     * channel. O(n) over the intensity array — run once on load.
+     * The intensity-filter extent: the union of the valid intensity ranges of
+     * every visible static cloud that carries intensity. The filter is one
+     * window over all layers, so the extent does not depend on which layer is
+     * active or on the order the layers were opened. Null when no visible
+     * static cloud has intensity and no stream is open. Each cloud is scanned
+     * once (cached), so a refresh costs one pass over the visible layers.
      */
-    intensityExtent(): { min: number; max: number } | null {
-      const first = host.firstStaticCloud();
-      const inten = first?.intensity;
-      if (inten && inten.length > 0) return intensityRange([inten], first.attributeInvalid);
+    intensityExtent(): IntensityExtent | null {
+      const shown = host.visibleStaticClouds?.();
+      const first = shown ? null : host.firstStaticCloud();
+      const clouds = shown ?? (first ? [first] : []);
+      let min = Infinity;
+      let max = -Infinity;
+      let layers = 0;
+      for (const cloud of clouds) {
+        const r = cloudIntensityRange(cloud);
+        if (!r) continue;
+        if (r.min < min) min = r.min;
+        if (r.max > max) max = r.max;
+        layers++;
+      }
+      // The layer count names the scope only when the host reports visibility.
+      if (layers > 0) return shown ? { min, max, layers } : { min, max };
       // Streaming: LAS headers carry no intensity range, so scan the resident
       // chunks' intensity buffers. Called once when the streaming scan seeds
       // its control, so the O(resident) pass is paid a single time and the

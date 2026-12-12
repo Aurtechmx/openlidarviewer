@@ -1,11 +1,10 @@
 /**
  * dxfContours.ts
  *
- * the CAD path, done last because DXF is the format tax. Each
- * contour run is emitted as an LWPOLYLINE with its elevation carried in
- * group code 38 (constant elevation), which CAD software imports as
- * the polyline's Z — so contours arrive at the right height without the
- * 3D-POLYLINE/VERTEX verbosity.
+ * The CAD path. Each contour run is an LWPOLYLINE in the drawing unit (the
+ * horizontal unit), with its elevation converted to that unit in group 38.
+ * When either unit is unknown the drawing is 2D and says so: no elevation in
+ * Z, the source elevation in the label text and in the line's extended data.
  *
  * Honesty by layer: index contours → CONTOUR_INDEX, confident measured
  * intermediate → CONTOUR_INTER, measured but sparse intermediate ground →
@@ -15,18 +14,10 @@
  * the layer is the DXF form of the per-feature basis the GeoJSON carries; index
  * contours stay on CONTOUR_INDEX whatever their basis. Elevation labels (when
  * supplied) land on their own CONTOUR_TEXT layer as TEXT entities, so they can
- * be frozen / restyled independently of the linework. A minimal LAYER table is
- * emitted so the layers exist on import.
+ * be frozen / restyled independently of the linework. The text is the source
+ * elevation with its unit; the text sits at the converted height.
  *
- * Units: a minimal HEADER section declares `$INSUNITS` so CAD imports stop
- * prompting for (or silently assuming) drawing units — the v0.4.4 file had
- * no HEADER at all, leaving every import unit-ambiguous.
- *
- * Scope (documented, no overclaim): this writes a minimal, widely-
- * accepted ASCII DXF (HEADER + TABLES + ENTITIES; LWPOLYLINE + TEXT
- * entities). It does not emit linetype definitions or extended data. That
- * is sufficient for contour interchange; richer DXF is a later cycle if
- * a real CAD round-trip demands it.
+ * The surrounding R2010 structure is dxfDocument.ts. No extra linetypes.
  *
  * Pure data: no DOM, no three.js, no I/O. Returns a DXF string.
  */
@@ -36,19 +27,18 @@ import { contourShapeStyleLabel } from './contourShapeStyle';
 import { decimalsForInterval, type ContourLabel } from './labelPlacement';
 import { provenanceLines, type ExportProvenance } from '../export/exportProvenance';
 import { singleLine } from '../../export/safeText';
+import { UNIT_FACTORS } from '../../units/units';
+import { DXF_APPID, dxfDocument, type DxfLayer } from './dxfDocument';
 
-interface LayerDef {
-  readonly name: string;
-  readonly color: number; // AutoCAD Color Index
-}
-
-const LAYERS: ReadonlyArray<LayerDef> = [
+const LAYERS: ReadonlyArray<DxfLayer> = [
   { name: 'CONTOUR_INDEX', color: 1 }, // red
   { name: 'CONTOUR_INTER', color: 3 }, // green
   { name: 'CONTOUR_SPARSE', color: 9 }, // light grey — measured, below the solid threshold
   { name: 'CONTOUR_UNCERTAIN', color: 8 }, // dark grey
   { name: 'CONTOUR_TEXT', color: 7 }, // white/black — elevation labels
 ];
+/** Present only in a 2D drawing. */
+const NOTE_LAYER: DxfLayer = { name: 'CONTOUR_NOTE', color: 7 };
 
 function layerFor(f: ContourFeature): string {
   if (f.isIndex) return 'CONTOUR_INDEX';
@@ -90,115 +80,159 @@ export interface DxfContourOptions {
    * `unitToMetres` to 1); callers that resolve a feet CRS pass it explicitly.
    */
   readonly linearUnit?: DxfLinearUnit;
+  /** Metres per horizontal unit for a unit the token cannot name ('unknown'). */
+  readonly linearUnitToMetres?: number | null;
+  /** The horizontal frame is degrees, so there is no drawing length unit. */
+  readonly isGeographic?: boolean;
+  /** False when the vertical unit is only read from the horizontal one; the drawing is then 2D. */
+  readonly verticalUnitDeclared?: boolean;
+}
+
+/** INSUNITS codes for units that arrive as a factor. */
+const INSUNITS_BY_FACTOR: ReadonlyArray<readonly [number, number, string]> = [
+  [0.001, 4, 'mm'], [0.01, 5, 'cm'], [0.1, 14, 'dm'], [1000, 7, 'km'], [0.9144, 10, 'yd'],
+];
+
+const usable = (v: number | null | undefined): v is number => v != null && Number.isFinite(v) && v > 0;
+const near = (a: number, b: number): boolean => Math.abs(a - b) <= b * 1e-9;
+
+function unitName(toMetres: number): string {
+  if (near(toMetres, 1)) return 'm';
+  if (near(toMetres, UNIT_FACTORS.M_PER_FT)) return 'ft';
+  if (near(toMetres, UNIT_FACTORS.M_PER_US_FT)) return 'ftUS';
+  return INSUNITS_BY_FACTOR.find(([f]) => near(toMetres, f))?.[2] ?? `x ${toMetres} m`;
+}
+
+/** The units of one drawing. `scale` takes a source elevation to the drawing unit; null means 2D. */
+interface DxfUnits {
+  readonly insUnits: number;
+  readonly drawingUnit: string;
+  readonly elevationUnit: string;
+  readonly scale: number | null;
+  /** Why the drawing is 2D, or null. */
+  readonly twoDReason: string | null;
+}
+
+export function dxfUnits(
+  verticalUnitToMetres: number | null | undefined,
+  opts: Pick<DxfContourOptions, 'linearUnit' | 'linearUnitToMetres' | 'isGeographic' | 'verticalUnitDeclared'> = {},
+): DxfUnits {
+  const token = opts.linearUnit ?? 'metre';
+  let h: number | null = null;
+  if (opts.isGeographic !== true) {
+    if (token === 'metre') h = 1;
+    else if (token === 'foot') h = UNIT_FACTORS.M_PER_FT;
+    else if (token === 'us-survey-foot') h = UNIT_FACTORS.M_PER_US_FT;
+    else if (usable(opts.linearUnitToMetres)) h = opts.linearUnitToMetres;
+  }
+  const declared = opts.verticalUnitDeclared !== false;
+  const v = declared && usable(verticalUnitToMetres) ? verticalUnitToMetres : null;
+  let insUnits = 0;
+  if (h !== null) insUnits = token === 'unknown' ? INSUNITS_BY_FACTOR.find(([f]) => near(h, f))?.[1] ?? 0 : INSUNITS[token];
+  let twoDReason: string | null = null;
+  if (!declared) twoDReason = 'the vertical unit is not declared';
+  else if (v === null) twoDReason = 'the vertical unit is unknown';
+  else if (opts.isGeographic === true) twoDReason = 'the horizontal coordinates are degrees';
+  else if (h === null) twoDReason = 'the horizontal unit is unknown';
+  return {
+    insUnits,
+    drawingUnit: opts.isGeographic === true ? 'degrees' : h === null ? 'unknown' : unitName(h),
+    elevationUnit: v === null ? 'unit unknown' : unitName(v),
+    scale: v === null || h === null ? null : near(v, h) ? 1 : v / h,
+    twoDReason,
+  };
 }
 
 /**
- * Serialise the model to a minimal ASCII DXF string. When the unified
- * {@link ExportProvenance} is supplied, the full provenance block is emitted as
- * leading group-code-999 comments (ignored by CAD readers) so the file is
- * self-describing with the SAME provenance every other export carries. Without
- * provenance it falls back to the lone shape-style comment (back-compat).
+ * Serialise the model to an ASCII DXF string. The provenance block, when
+ * supplied, is emitted as leading group-999 comments, which CAD readers ignore.
  *
- * Accepts a bare `ExportProvenance` as the second argument for back-compat
- * with pre-v0.4.5 callers; new callers pass {@link DxfContourOptions}.
+ * Accepts a bare `ExportProvenance` as the second argument for older callers.
  */
 export function dxfContours(
   model: ContourFeatureModel,
   optsOrProvenance?: ExportProvenance | DxfContourOptions,
 ): string {
-  // Back-compat shim: the legacy second argument was the provenance object
-  // itself; tell the two shapes apart by the provenance-only `software` field.
   const opts: DxfContourOptions =
     optsOrProvenance && 'software' in optsOrProvenance
       ? { provenance: optsOrProvenance as ExportProvenance }
       : ((optsOrProvenance as DxfContourOptions | undefined) ?? {});
-  const provenance = opts.provenance;
+  const units = dxfUnits(model.verticalUnitToMetres, opts);
+  const toDrawing = (v: number): number =>
+    units.scale === null ? 0 : units.scale === 1 ? v : Number((v * units.scale).toFixed(9));
+  const decimals = decimalsForInterval(model.intervalM);
+  const elevationText = (v: number, d: number): string =>
+    units.elevationUnit === 'unit unknown' ? `${v.toFixed(d)} (unit unknown)` : `${v.toFixed(d)} ${units.elevationUnit}`;
 
-  const out: string[] = [];
-  const pair = (code: number, value: string | number) => {
-    out.push(String(code), String(value));
-  };
+  // A source or CRS name can carry a line break; in DXF that would start a
+  // new group code, so each comment is kept on one line.
+  const comments = opts.provenance
+    ? provenanceLines(opts.provenance).map((line) => singleLine(line))
+    : [`OpenLiDARViewer contour style: ${contourShapeStyleLabel(model.contourStyle)}`];
+  const note = units.twoDReason === null ? null : `2D contours: ${units.twoDReason}, so no elevation is written to Z.`;
+  comments.push(note ?? `Drawing unit ${units.drawingUnit}; Z in ${units.drawingUnit}; label elevations in ${units.elevationUnit}.`);
 
-  // Provenance comments (group code 999 — ignored by CAD readers) so the file is
-  // self-describing. With the unified provenance every line is stamped; without
-  // it, the lone shape-style comment is kept for back-compat.
-  if (provenance) {
-    // A source or CRS name can carry a line break; in DXF that would start a
-    // new group code, so each comment is kept on one line.
-    for (const line of provenanceLines(provenance)) pair(999, singleLine(line));
-  } else {
-    pair(999, `OpenLiDARViewer contour style: ${contourShapeStyleLabel(model.contourStyle)}`);
-  }
-
-  // HEADER → $INSUNITS, so CAD knows the drawing unit instead of prompting.
-  pair(0, 'SECTION');
-  pair(2, 'HEADER');
-  pair(9, '$INSUNITS');
-  pair(70, INSUNITS[opts.linearUnit ?? 'metre']);
-  pair(0, 'ENDSEC');
-
-  // TABLES → LAYER
-  pair(0, 'SECTION');
-  pair(2, 'TABLES');
-  pair(0, 'TABLE');
-  pair(2, 'LAYER');
-  pair(70, LAYERS.length);
-  for (const l of LAYERS) {
-    pair(0, 'LAYER');
-    pair(2, l.name);
-    pair(70, 0);
-    pair(62, l.color);
-    pair(6, 'CONTINUOUS');
-  }
-  pair(0, 'ENDTAB');
-  pair(0, 'ENDSEC');
-
-  // ENTITIES
-  pair(0, 'SECTION');
-  pair(2, 'ENTITIES');
-  for (const f of model.features) {
-    if (f.coordinates.length < 2) continue;
-    pair(0, 'LWPOLYLINE');
-    pair(8, layerFor(f));
-    pair(90, f.coordinates.length);
-    pair(70, f.closed ? 1 : 0); // bit 1 = closed
-    pair(38, f.value); // constant elevation → Z
+  const features = model.features.filter((f) => f.coordinates.length >= 2);
+  let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (const f of features) {
+    const z = toDrawing(f.value);
+    minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
     for (const [x, y] of f.coordinates) {
-      pair(10, x);
-      pair(20, y);
+      minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y); maxY = Math.max(maxY, y);
     }
   }
+  if (features.length === 0) { minX = minY = minZ = 0; maxX = maxY = maxZ = 1; }
+  // About 1/100 of the long side, clamped, so labels read on a room and a site.
+  const extent = model.bbox ? Math.max(model.bbox.maxX - model.bbox.minX, model.bbox.maxY - model.bbox.minY) : 0;
+  const textHeight = Math.max(0.2, Math.min(5, extent / 100));
 
-  // Elevation labels — TEXT entities on their own layer, at the same placed
-  // positions the SVG/PDF labels use. Text height scales with the drawing
-  // extent (≈ 1/100th of the long side, clamped) so labels are legible on a
-  // 30 m room and a 3 km site alike, deterministically.
-  const labels = opts.labels ?? [];
-  if (labels.length > 0 && model.bbox) {
-    const extent = Math.max(
-      model.bbox.maxX - model.bbox.minX,
-      model.bbox.maxY - model.bbox.minY,
-    );
-    const textHeight = Math.max(0.2, Math.min(5, extent / 100));
-    const decimals = decimalsForInterval(model.intervalM);
-    for (const lab of labels) {
-      // Keep labels readable: DXF rotation (code 50) is degrees CCW; fold the
-      // tangent into (−90°, 90°] so no label imports upside-down.
-      let deg = (lab.angleRad * 180) / Math.PI;
-      if (deg > 90) deg -= 180;
-      else if (deg < -90) deg += 180;
-      pair(0, 'TEXT');
-      pair(8, 'CONTOUR_TEXT');
-      pair(10, lab.x);
-      pair(20, lab.y);
-      pair(30, lab.value); // sit the label at its contour's elevation
-      pair(40, textHeight);
-      pair(50, Number(deg.toFixed(2)));
-      pair(1, lab.value.toFixed(decimals));
-    }
-  }
-  pair(0, 'ENDSEC');
-  pair(0, 'EOF');
-
-  return out.join('\n') + '\n';
+  return dxfDocument({
+    comments,
+    insUnits: units.insUnits,
+    // Inches, feet, yards and US survey feet are imperial. A unitless
+    // drawing (0) states no measurement system.
+    metric: units.insUnits === 0 ? null : ![1, 2, 10, 21].includes(units.insUnits),
+    extMin: [minX, minY, minZ],
+    extMax: [maxX, maxY, maxZ],
+    layers: note === null ? LAYERS : [...LAYERS, NOTE_LAYER],
+    entities: (pair, begin) => {
+      const text = (layer: string, x: number, y: number, z: number, height: number, deg: number, value: string): void => {
+        begin('TEXT', layer);
+        pair(100, 'AcDbText');
+        pair(10, x);
+        pair(20, y);
+        pair(30, z);
+        pair(40, height);
+        pair(1, value);
+        pair(50, deg);
+        pair(7, 'Standard');
+        pair(100, 'AcDbText');
+      };
+      for (const f of features) {
+        begin('LWPOLYLINE', layerFor(f));
+        pair(100, 'AcDbPolyline');
+        pair(90, f.coordinates.length);
+        pair(70, f.closed ? 1 : 0); // bit 1 = closed
+        if (units.scale !== null) pair(38, toDrawing(f.value));
+        for (const [x, y] of f.coordinates) {
+          pair(10, x);
+          pair(20, y);
+        }
+        // The source elevation, which the 2D drawing has nowhere else.
+        pair(1001, DXF_APPID);
+        pair(1000, `elevation ${elevationText(f.value, Math.max(decimals, 3))}`);
+      }
+      if (model.bbox) {
+        for (const lab of opts.labels ?? []) {
+          // DXF rotation is degrees CCW; folded into (-90, 90] so no label is upside-down.
+          let deg = (lab.angleRad * 180) / Math.PI;
+          if (deg > 90) deg -= 180;
+          else if (deg < -90) deg += 180;
+          text('CONTOUR_TEXT', lab.x, lab.y, toDrawing(lab.value), textHeight, Number(deg.toFixed(2)), elevationText(lab.value, decimals));
+        }
+      }
+      if (note !== null) text(NOTE_LAYER.name, minX, minY - textHeight * 3, 0, textHeight, 0, note);
+    },
+  });
 }

@@ -15,6 +15,7 @@
 import { openConfirmChoice, type ConfirmChoice, type ConfirmOptions } from '../ui/Modal';
 import { describeDiscardableWork, hasDiscardableWork, type DiscardableWork } from './closeScanGuard';
 import { keepClassEditsLine } from './classEditLayers';
+import { classChangesLeftOutLine, classChangesLeftOutOfLastSave } from './session/classChanges';
 
 /** What is replacing the work: a scan opened over the current one, or a session file imported. */
 export interface ReplaceRequest {
@@ -77,7 +78,7 @@ export function requestReplace(req: ReplaceRequest, deps: ReplaceGuardDeps): Pro
   const run = async (): Promise<ReplaceOutcome> => {
     const work = requestedWork(deps.work(), req);
     if (!wouldLoseWork(deps.work(), req)) return 'none';
-    const storable = work.measurements > 0 || work.annotations > 0 || work.views > 0;
+    const storable = work.measurements > 0 || work.annotations > 0 || work.views > 0 || work.classEdits;
     const save = storable ? deps.saveSession : undefined;
     const what = describeDiscardableWork(work);
     const lines = [
@@ -85,8 +86,10 @@ export function requestReplace(req: ReplaceRequest, deps: ReplaceGuardDeps): Pro
         ? `Opening ${req.name} replaces the open scan and discards ${what}.`
         : `Importing ${req.name} replaces ${what} in the viewer.`,
     ];
-    if (save) lines.push(work.classEdits ? 'Save the current session first to keep the measurements, annotations and views.' : 'Save the current session first to keep it.');
-    else lines.push('This cannot be undone from the viewer.');
+    const counted = work.measurements > 0 || work.annotations > 0 || work.views > 0;
+    if (!save) lines.push('This cannot be undone from the viewer.');
+    else if (!work.classEdits) lines.push('Save the current session first to keep it.');
+    else if (counted) lines.push('Save the current session first to keep the measurements, annotations and views.');
     if (work.classEdits) lines.push(keepClassEditsLine(work.classEditLayers ?? []));
     const choice = await (deps.confirm ?? openConfirmChoice)({
       title: req.kind === 'scan' ? 'Replace the open scan?' : 'Replace the current work?',
@@ -95,6 +98,7 @@ export function requestReplace(req: ReplaceRequest, deps: ReplaceGuardDeps): Pro
       confirmTip: 'Discard the current work and continue.',
       cancelLabel: 'Cancel',
       cancelTip: 'Keep the current scan and work as they are.',
+      risk: true,
       ...(save ? { alternateLabel: 'Save session, then replace', alternateTip: 'Download the current session file, then continue.' } : {}),
     });
     if (choice === 'cancel') return 'cancel';
@@ -103,6 +107,12 @@ export function requestReplace(req: ReplaceRequest, deps: ReplaceGuardDeps): Pro
       try { saved = (await save()) === true; } catch { saved = false; }
       if (!saved) {
         deps.notify?.('Session not saved. The current scan and work are unchanged.');
+        return 'cancel';
+      }
+      // The save was meant to keep the class changes; when it could not hold them, nothing is replaced.
+      const leftOut = work.classEdits ? classChangesLeftOutOfLastSave() : [];
+      if (leftOut.length > 0) {
+        deps.notify?.(classChangesLeftOutLine(leftOut));
         return 'cancel';
       }
       return 'replace';

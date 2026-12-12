@@ -251,10 +251,7 @@ describe('consumeOnce', () => {
 });
 
 // Which of these reasons production actually raises, checked rather than
-// assumed. Two independent readers of this file — an outside audit and a
-// later pass over the render loop — both took the vocabulary below for live
-// wiring and proposed building on it, because a declared reason reads exactly
-// like a used one. The file-level unreachable register cannot help: this
+// assumed. A declared reason reads exactly like a used one. The file-level unreachable register cannot help: this
 // module IS imported, and that register says plainly it "cannot see an unused
 // export". So the fact lives here, where wiring one makes the test say so.
 describe('what production raises', () => {

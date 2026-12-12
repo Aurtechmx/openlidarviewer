@@ -1,9 +1,12 @@
 import type { SourceFormat } from '../io/sniffFormat';
 import type { InterpretationLevel } from '../io/probe/formatProbes';
 import type { CrsInfo } from '../io/crs';
+import type { ClassLookupEntry } from '../io/lasClassLookup';
+import type { SourceField, SourceSpectral } from '../io/sourceSpectral';
 import type { CloudFrameProvenance } from '../geo/frame/frameProvenance';
 import type { OrganizedRangeSet } from './OrganizedRange';
 import type { AcquisitionStationSet } from './AcquisitionStations';
+import type { InheritedSelection } from '../io/olvSelection';
 
 /** Provenance of a cloud's live classification codes. */
 export type ClassState = 'source' | 'cleared' | 'derived';
@@ -41,7 +44,103 @@ export interface ClassMark {
   readonly state: ClassState;
   readonly frame: number;
   readonly method?: string;
+  /**
+   * Derived codes from Fill unclassified: the producer classes were kept and
+   * only the class 0 and 1 gaps were derived. Auto-classify then treats the
+   * scan as producer-classified, so it does not replace those classes.
+   */
+  readonly filled?: boolean;
+  /** The run's 0..1 support figure (a heuristic rule fit, not a probability). */
+  readonly support?: number;
+  /** Derived codes a session file put back: the run's caveats were not stored with them. */
+  readonly restored?: boolean;
+  /**
+   * The codes were read from an OLV point list that says they were edited by
+   * hand in the viewer (`classification_origin` `edited` or `<base>+edited`,
+   * or the XYZ `# classification: EDITED` line). Edits made in this session
+   * are held by {@link PointCloud.classHandEdits}, not here. A gap fill sets it
+   * when the codes it kept held hand edits, and a session restore sets it on
+   * derived codes that held hand edits when saved ({@link DerivedRunMark.edited}).
+   */
+  readonly edited?: boolean;
+  /**
+   * Source codes whose origin is unknown: the file says they were changed in
+   * an earlier OpenLiDARViewer build without saying how (cleared, derived or
+   * edited by hand). They are never read as the producer's classes, and never
+   * as hand edits. Only with state `source`.
+   */
+  readonly originUnknown?: boolean;
 }
+
+/** The cloud facts the hand-edit rules read (a {@link PointCloud} has them all). */
+export interface ClassOriginFacts {
+  readonly classificationProvenance?: string;
+  readonly classMark?: { readonly edited?: boolean; readonly originUnknown?: boolean };
+  /** Hand edits made in this session that are still applied (`PointCloud.classHandEdits`). */
+  readonly classHandEdits?: boolean;
+}
+
+const hasCodes = (cloud: ClassOriginFacts): boolean =>
+  cloud.classificationProvenance !== undefined && cloud.classificationProvenance !== 'none';
+
+/**
+ * Whether the live codes hold hand edits made in this session (lasso, swap or
+ * any per-point reclassify) that are still applied: read from the class edit
+ * history, so Auto-classify, Clear, Restore, Undo and Redo leave it true only
+ * while such an edit is in the codes.
+ */
+export function classesHandEditedInSession(cloud: ClassOriginFacts | null | undefined): boolean {
+  return !!cloud && hasCodes(cloud) && cloud.classHandEdits === true;
+}
+
+/**
+ * Whether the live codes hold hand edits made in the app: in this session
+ * ({@link classesHandEditedInSession}), or in an earlier one as the file or
+ * the session records (`classMark.edited`, also set on a gap fill whose kept
+ * codes held hand edits). Codes of unknown origin are never read as earlier
+ * hand edits. The one rule every export, panel and report reads.
+ */
+export function classesHandEdited(cloud: ClassOriginFacts | null | undefined): boolean {
+  if (!cloud || !hasCodes(cloud)) return false;
+  if (cloud.classHandEdits === true) return true;
+  return cloud.classMark?.edited === true && cloud.classMark.originUnknown !== true;
+}
+
+/**
+ * Whether the live codes are the producer's classes with hand edits: source
+ * codes (not of unknown origin) that {@link classesHandEdited} reads as
+ * edited. Such codes are no longer the producer's classes as delivered.
+ */
+export function producerClassesEditedInViewer(cloud: ClassOriginFacts | null | undefined): boolean {
+  if (!cloud || cloud.classificationProvenance !== 'source' || cloud.classMark?.originUnknown === true) return false;
+  return classesHandEdited(cloud);
+}
+
+/**
+ * Whether the live codes are the producer's classes as delivered: read from
+ * the source file, not of unknown origin, and not edited by hand. Only these
+ * may be read as the producer's ground or classes.
+ */
+export function producerClassesIntact(cloud: ClassOriginFacts | null | undefined): boolean {
+  return !!cloud && cloud.classificationProvenance === 'source' && cloud.classMark?.originUnknown !== true && !classesHandEdited(cloud);
+}
+
+/**
+ * Whether the classes differ from the file's own in a way a provenance line
+ * calls "edited in app": cleared or derived codes, or source codes with hand
+ * edits still applied from this session.
+ */
+export function classesChangedInApp(cloud: ClassOriginFacts | null | undefined): boolean {
+  if (!cloud || !hasCodes(cloud)) return false;
+  return cloud.classificationProvenance !== 'source' || classesHandEditedInSession(cloud);
+}
+
+/**
+ * What a derive run adds to its {@link ClassMark} beyond state, frame and
+ * method. `edited`: the codes hold hand edits, either kept by a gap fill or
+ * stored with derived codes in a session file.
+ */
+export type DerivedRunMark = Pick<ClassMark, 'filled' | 'support' | 'restored' | 'edited'>;
 
 /**
  * One source-metadata field exactly as the file declared it. `value` is
@@ -74,7 +173,7 @@ export interface SourceMetadata {
  *    scan's declared `intensityLimits`, or, when those are absent, from the
  *    declared minimum and maximum of an Integer or ScaledInteger intensity field;
  *  - `observed-unit-range`: v · 65535, because no usable limits were declared
- *    and the largest valid value (`maximum`) was at most 1;
+ *    and every valid value lay in 0 to 1 (`maximum` is the largest);
  *  - `raw`: rounded and clamped only.
  */
 export interface IntensityScanMapping {
@@ -86,7 +185,9 @@ export interface IntensityScanMapping {
 
 /**
  * E57 intensity as loaded: a per-scan display normalisation onto 0–65535, not
- * calibrated reflectance. The source values are not retained.
+ * calibrated reflectance. The measured values are retained only when the
+ * 16-bit store does not hold every one of them (`PointCloud.sourceIntensity`,
+ * with `spectral.intensity` in the metadata).
  */
 export interface IntensityNormalisation {
   /** True when at least one scan's values were rescaled (not only rounded and clamped). */
@@ -114,9 +215,16 @@ export function intensityNormalisationLine(meta: CloudMetadata | undefined): str
   if (!n || !n.rescaled) return null;
   const listed = n.scans.slice(0, NORMALISATION_SCANS_LISTED).map(describeMapping);
   const more = n.scans.length - listed.length;
+  // Measured values kept at load are written by ASC, CSV and LAS 1.4.
+  const kept = meta?.spectral?.intensity !== undefined;
+  // No scans: a reopened point list named the column normalised but not its mapping.
+  const mapping = listed.length > 0
+    ? `${listed.join('; ')}${more > 0 ? `; ${more} more scan(s)` : ''}`
+    : 'per-scan mapping not stated in the source file';
   return (
     'intensity: normalised to 0–65535 per scan for display, not calibrated reflectance; ' +
-    `source values not retained (${listed.join('; ')}${more > 0 ? `; ${more} more scan(s)` : ''})`
+    `${kept ? 'measured values retained where the output format holds them' : 'source values not retained'} ` +
+    `(${mapping})`
   );
 }
 
@@ -124,6 +232,8 @@ export function intensityNormalisationLine(meta: CloudMetadata | undefined): str
 export const ATTR_COLOUR_INVALID = 1;
 /** {@link PointCloud.attributeInvalid} bit: the point's intensity is flagged invalid. */
 export const ATTR_INTENSITY_INVALID = 2;
+/** {@link PointCloud.attributeInvalid} bit: the point's GPS time is flagged invalid. */
+export const ATTR_TIME_INVALID = 4;
 
 /** How many points of `mask` carry `bit` among the first `count`. */
 export function countAttributeInvalid(mask: Uint8Array | undefined, bit: number, count: number): number {
@@ -165,6 +275,26 @@ export interface CloudMetadata {
    */
   gpsTimeType?: 'adjusted-standard' | 'week';
   /**
+   * The source declared its return numbers generated rather than measured
+   * (LAS Global Encoding bit 3). A LAS 1.4 export carries the declaration on;
+   * LAS 1.2 has no field for it and says so.
+   */
+  syntheticReturnNumbers?: true;
+  /**
+   * The source's Classification Lookup (LAS `LASF_Spec` record 0): what the
+   * producer's class numbers mean. A LAS export writes the entries that still
+   * describe the written classes (`convert/classLookupPlan.ts`).
+   */
+  classLookup?: readonly ClassLookupEntry[];
+  /** Source values the 8-bit display colours cannot hold (`io/sourceSpectral.ts`). */
+  spectral?: SourceSpectral;
+  /**
+   * Every per-point field the source declares, in declared order, and whether
+   * the cloud keeps its values (PLY vertex properties; `io/plyFields.ts`).
+   * The fields it does not keep are named in `spectral.fieldsNotKept`.
+   */
+  sourceFields?: readonly SourceField[];
+  /**
    * The LAS header scale and offset the coordinates were stored with. Present
    * only on a cloud whose positions are the file's own decoded values; a step
    * that moves or merges points (voxel reduction) drops it. A LAS export keeps
@@ -205,6 +335,18 @@ export interface CloudMetadata {
    */
   crs?: CrsInfo | null;
   /**
+   * The unit of x and y when the source states it apart from any CRS: a point
+   * list whose header names a longitude and latitude pair holding values in
+   * degree range. A unit only, never a CRS or a datum: {@link crs} stays as
+   * read. The writers that choose decimals or a LAS scale for degrees honour
+   * it, so the angles are not rounded as if they were metres.
+   */
+  horizontalUnit?: {
+    readonly unit: 'degree';
+    readonly basis: 'column-names';
+    readonly columns: readonly [string, string];
+  };
+  /**
    * What the source declared about the frame these coordinates sit in, and
    * therefore whether a height taken from them is measured along a known up.
    *
@@ -236,9 +378,17 @@ export interface CloudMetadata {
   /**
    * Set when the body holds fewer point records than the header declares: the
    * records read and the declared count. The cloud then covers part of the
-   * source, and coverage reads partial (`io/truncation.ts`).
+   * source, and coverage reads partial (`io/truncation.ts`). `headerCut`
+   * marks a PTX that ends inside a block header before the block's size.
    */
-  truncation?: { readonly read: number; readonly declared: number };
+  truncation?: { readonly read: number; readonly declared: number; readonly headerCut?: boolean };
+  /**
+   * Set when the cloud was reopened from an OLV CSV that held part of its
+   * source: the counts and selection text that file stated
+   * (`io/olvSelection.ts`). The reopened file is the current basis; later
+   * exports state this earlier selection next to it.
+   */
+  inheritedSelection?: InheritedSelection;
   /**
    * The interpretation level the content probe chose the format at, set only
    * when the file was opened by content rather than by `sniffFormat`
@@ -280,6 +430,13 @@ export interface PointCloudOptions {
   colors?: Uint8Array;
   /** Optional per-point intensity. */
   intensity?: Uint16Array;
+  /**
+   * Optional per-point intensity as the source measured it, NaN where missing.
+   * Present only when the 16-bit `intensity` store changes a measured value
+   * (PCD: negative, above 65535 or fractional); exports that can write the
+   * measurement write this instead of the store.
+   */
+  sourceIntensity?: Float64Array;
   /** Optional per-point ASPRS classification code. */
   classification?: Uint8Array;
   /**
@@ -307,7 +464,8 @@ export interface PointCloudOptions {
   edgeOfFlightLine?: Uint8Array;
   /**
    * Optional per-point attribute validity mask: bit 0 = colour invalid,
-   * bit 1 = intensity invalid (see {@link ATTR_COLOUR_INVALID}). Absent means
+   * bit 1 = intensity invalid, bit 2 = GPS time invalid (see
+   * {@link ATTR_COLOUR_INVALID}). Absent means
    * every value is valid. The point keeps its geometry; the flagged value is
    * not a measurement and must not be displayed, summarised or exported as one.
    */
@@ -316,6 +474,14 @@ export interface PointCloudOptions {
   pointSourceId?: Uint16Array;
   /** Optional per-point LAS GPS time, in the file's GPS-time encoding. */
   gpsTime?: Float64Array;
+  /** Optional interleaved 16-bit rgb as the source stored it (full-fidelity decodes). */
+  rgb16?: Uint16Array;
+  /** Optional per-point near-infrared (full-fidelity decodes). */
+  nir?: Uint16Array;
+  /** Optional LAS Extra Bytes, the same width per point, as stored (full-fidelity decodes). */
+  extraBytes?: Uint8Array;
+  /** The LASF_Spec record 4 payload describing `extraBytes`, when the source had one. */
+  extraBytesRecord?: Uint8Array;
   /**
    * Source acquisition topology, when the format carried one.
    *
@@ -376,6 +542,13 @@ export interface PointCloudOptions {
   pointReduction?: PointReduction;
   /** Class counts of the decoded records before the voxel pass; see {@link ClassSample}. */
   classSample?: ClassSample;
+  /**
+   * Where the codes came from, for a cloud rebuilt from another one (the parse
+   * worker's reply, a voxel pass). Applied only with `classification`, and
+   * current under the new cloud's frame: a caller copying stale derived codes
+   * marks them stale after construction.
+   */
+  classMark?: ClassMark;
   /** Provenance metadata read from the file header, when available. */
   metadata?: CloudMetadata;
 }
@@ -390,6 +563,8 @@ export class PointCloud {
   readonly positions: Float32Array;
   readonly colors?: Uint8Array;
   readonly intensity?: Uint16Array;
+  /** Intensity as measured. See {@link PointCloudOptions.sourceIntensity}. */
+  readonly sourceIntensity?: Float64Array;
   /**
    * Per-point ASPRS classification, backed privately so the only way to set it
    * after construction is {@link attachDerivedClassification} — which also
@@ -404,6 +579,21 @@ export class PointCloud {
   private _classMark: ClassMark = { state: 'source', frame: 0 };
   /** Copy of the codes held before the first whole-scan replace (clear / derive). */
   private _originalClassification?: Uint8Array;
+  /** Whether the codes in `_originalClassification` were marked edited. */
+  private _originalEdited = false;
+  /** Whether the codes in `_originalClassification` held hand edits made in this session. */
+  private _originalHandEdits = false;
+  /** Whether the codes in `_originalClassification` were of unknown origin. */
+  private _originalOriginUnknown = false;
+  /**
+   * Whether the live codes hold hand edits made in this session (lasso, swap,
+   * polygon or any per-point reclassify) that no load, Restore or Undo has
+   * taken back. Kept by the class edit history (`classEditHistory.ts`): each
+   * recorded step stores the value before and after it, so Undo and Redo put
+   * it back exactly. A whole-scan clear or derive sets it false; a gap fill
+   * moves it into `classMark.edited`.
+   */
+  classHandEdits = false;
   /** Frame changes this cloud has seen; derived codes from an earlier count are stale. */
   private _frameChanges = 0;
   readonly normals?: Float32Array;
@@ -417,6 +607,10 @@ export class PointCloud {
   readonly attributeInvalid?: Uint8Array;
   readonly pointSourceId?: Uint16Array;
   readonly gpsTime?: Float64Array;
+  readonly rgb16?: Uint16Array;
+  readonly nir?: Uint16Array;
+  readonly extraBytes?: Uint8Array;
+  readonly extraBytesRecord?: Uint8Array;
   /** Source acquisition topology. See {@link PointCloudOptions.organizedRange}. */
   readonly organizedRange?: OrganizedRangeSet;
   /** Scanner-setup sidecar. See {@link PointCloudOptions.acquisitionStations}. */
@@ -501,7 +695,7 @@ export class PointCloud {
       if (value && value.length !== expected) {
         throw new Error(
           `PointCloud: ${attr} length ${value.length} does not match ${expected} ` +
-            `(${count} points) — attribute arrays would misalign to points.`,
+            `(${count} points): attribute arrays would misalign to points.`,
         );
       }
     };
@@ -520,12 +714,17 @@ export class PointCloud {
     expectLength('attributeInvalid', options.attributeInvalid, count);
     expectLength('pointSourceId', options.pointSourceId, count);
     expectLength('gpsTime', options.gpsTime, count);
+    expectLength('rgb16', options.rgb16, count * 3);
+    expectLength('nir', options.nir, count);
+    expectLength('sourceIntensity', options.sourceIntensity, count);
 
     this.positions = options.positions;
     this.colors = options.colors;
     this.intensity = options.intensity;
+    this.sourceIntensity = options.sourceIntensity;
     this._classification = options.classification;
     this._classificationFlags = options.classificationFlags;
+    if (options.classMark && options.classification) this._classMark = { ...options.classMark, frame: 0 };
     this.normals = options.normals;
     this.returnNumber = options.returnNumber;
     this.returnCount = options.returnCount;
@@ -537,6 +736,14 @@ export class PointCloud {
     this.attributeInvalid = options.attributeInvalid;
     this.pointSourceId = options.pointSourceId;
     this.gpsTime = options.gpsTime;
+    this.rgb16 = options.rgb16;
+    this.nir = options.nir;
+    // An empty cloud (a clip that keeps nothing) carries an empty run, which is consistent.
+    if (options.extraBytes && (count === 0 ? options.extraBytes.length !== 0 : options.extraBytes.length % count !== 0)) {
+      throw new Error(`PointCloud: extraBytes has ${options.extraBytes.length} bytes for ${count} points`);
+    }
+    this.extraBytes = options.extraBytes;
+    this.extraBytesRecord = options.extraBytesRecord;
     this.organizedRange = options.organizedRange;
     this.acquisitionStations = options.acquisitionStations;
     this.origin = options.origin;
@@ -626,11 +833,46 @@ export class PointCloud {
    * of them as {@link originalClassification}. Undo and redo assign a
    * recorded {@link classMark} instead.
    */
-  setClassificationState(state: ClassState, method?: string, before?: Uint8Array): void {
+  setClassificationState(state: ClassState, method?: string, before?: Uint8Array, run?: DerivedRunMark): void {
     if (before && !this._originalClassification && this._classMark.state === 'source' && state !== 'source') {
       this._originalClassification = before.slice();
+      this._originalEdited = this._classMark.edited === true;
+      this._originalHandEdits = this.classHandEdits;
+      this._originalOriginUnknown = this._classMark.originUnknown === true;
     }
-    this._classMark = { state, frame: this._frameChanges, method };
+    // The edited mark stays with codes that keep the edited ones: a restore
+    // of the original, and a gap fill that keeps the producer classes (or
+    // kept codes edited by hand in this session, `classHandEdits`). A run
+    // that says its codes hold hand edits (`run.edited`) is marked edited.
+    const { edited: runEdited, ...runMark } = run ?? {};
+    const edited = state === 'source'
+      ? (this._originalClassification ? this._originalEdited : this._classMark.edited === true)
+      : state === 'derived' && (runEdited === true || (run?.filled === true && (this._classMark.edited === true || this.classHandEdits)));
+    // An unknown origin comes back only with the codes it was read with.
+    const originUnknown = state === 'source' && (this._originalClassification ? this._originalOriginUnknown : this._classMark.originUnknown === true);
+    this._classMark = { state, frame: this._frameChanges, method, ...(state === 'derived' ? runMark : undefined), ...(edited ? { edited: true } : {}), ...(originUnknown ? { originUnknown: true } : {}) };
+    // A restore brings back the hand edits the kept codes held; a clear or derive replaces them.
+    this.classHandEdits = state === 'source' && (this._originalClassification ? this._originalHandEdits : this.classHandEdits);
+  }
+
+  /** Mark the live codes as edited by hand before they were read (see {@link ClassMark.edited}). */
+  markClassesEdited(): void {
+    this._classMark = { ...this._classMark, edited: true };
+  }
+
+  /** Mark the live source codes as of unknown origin (see {@link ClassMark.originUnknown}). */
+  markClassOriginUnknown(): void {
+    if (this._classMark.state === 'source') this._classMark = { ...this._classMark, originUnknown: true };
+  }
+
+  /** Whether the live codes are the producer's classes as delivered (see {@link producerClassesIntact}). */
+  get producerClassesIntact(): boolean {
+    return producerClassesIntact(this);
+  }
+
+  /** Whether the codes a restore would bring back, or the live source codes, are of unknown origin. */
+  get sourceClassOriginUnknown(): boolean {
+    return this._originalClassification ? this._originalOriginUnknown : this._classMark.state === 'source' && this._classMark.originUnknown === true;
   }
 
   /**
@@ -638,11 +880,11 @@ export class PointCloud {
    * replace a prior derived one). Marks the cloud as carrying DERIVED codes.
    * Rejects a length mismatch rather than silently misaligning codes to points.
    */
-  attachDerivedClassification(codes: Uint8Array, method?: string): void {
+  attachDerivedClassification(codes: Uint8Array, method?: string, run?: DerivedRunMark): void {
     if (codes.length !== this.pointCount) {
       throw new Error(
         `attachDerivedClassification: ${codes.length} codes for ` +
-          `${this.pointCount} points — length mismatch.`,
+          `${this.pointCount} points: length mismatch.`,
       );
     }
     // Replacing the source codes keeps a copy of them, as an in-place replace
@@ -651,7 +893,7 @@ export class PointCloud {
     this._classification = codes;
     // A fresh derive is BY DEFINITION current: it ran under the frame in force
     // now, so whatever invalidated the previous codes no longer applies.
-    this.setClassificationState('derived', method, before !== codes ? before : undefined);
+    this.setClassificationState('derived', method, before !== codes ? before : undefined, run);
   }
 
   /** Undo of a first attach: drop the codes and return them for a Redo. */

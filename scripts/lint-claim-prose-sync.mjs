@@ -5,8 +5,8 @@
  * Keep the PROSE truth documents in step with the machine-readable claim
  * register. `lint:release-truth` catches a fixed set of obsolete absolutes, but
  * it does not derive the current E4 count/list from the register and compare it
- * to every truth doc — which is how "three E4 products" survived in six places
- * after CONTOURS reached E4 (see the RC audit).
+ * to every truth doc, so "three E4 products" can survive after a fourth
+ * product reaches E4.
  *
  * This lint reads the authoritative E4 set from `docs/validation/claim-register.yaml`
  * and refuses a truth document that:
@@ -16,11 +16,10 @@
  *      ("every reference slot ships pending" once any slot is supplied), or
  *   3. states a DIFFERENT TOTAL of registered claims ("Of the 28 registered
  *      claims" while the register holds 29). Rule 1 counts claims AT a rung and
- *      never reads how many are registered at all, which is how that sentence
- *      sat in EVIDENCE_MODEL.md unnoticed.
+ *      never reads how many are registered at all.
  *
- * It does not try to rewrite prose or parse arbitrary sentences; it pins the two
- * concrete drift classes the audit found. The durable fix — generating the E4
+ * It does not try to rewrite prose or parse arbitrary sentences; it pins these
+ * concrete drift classes. The durable fix — generating the E4
  * block from the register — can subsume this later; until then the register is
  * the single source and this refuses the contradiction.
  *
@@ -74,7 +73,7 @@ export const TRUTH_DOCS = [
   'docs/validation/cross-implementation.md',
   'docs/validation/terrain-validation-matrix.md',
   'docs/validation/EVIDENCE_MODEL.md',
-  'ARTIFACT_EVALUATION.md',
+  'docs/governance/ARTIFACT_EVALUATION.md',
   // Two of the most-read statements of the total were not scanned at all, which
   // is why each still said 33 after a claim was added. The README is the first
   // place a reader meets the number and the docs-site page is the one the

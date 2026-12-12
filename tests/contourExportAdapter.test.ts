@@ -1,7 +1,7 @@
 /**
  * contourExportAdapter.test.ts
  *
- * Integration test for the export ORCHESTRATION (audit follow-up): drive the
+ * Integration test for the export ORCHESTRATION: drive the
  * ContourExportAdapter with a fake host + button and assert that a click routes
  * through the §19 permit to the RIGHT exporter — a granted product mints a
  * permit and calls its exporter (stamped where the writer takes a stamp), and a
@@ -258,7 +258,7 @@ describe('ContourExportAdapter — gated dispatch', () => {
     });
   });
 
-  it('flashes "Export failed" and restores the button when the host rejects a vector export (ANALYSIS-F3 / OUTPUT-F2)', async () => {
+  it('flashes "Export failed" and restores the button when the host rejects a vector export', async () => {
     await expectExportFailureFlash(
       'geojson',
       (host) => ({ ...host, exportVector: async () => { throw new Error('chunk load failed'); } }),

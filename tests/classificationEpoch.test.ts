@@ -25,12 +25,34 @@ describe('ClassificationEpochs', () => {
     expect(e.isStale('a', fresh)).toBe(true);
   });
 
-  test('forget drops a cloud (and resets it to epoch 0)', () => {
+  test('a closed cloud keeps the epoch it closed at', () => {
     const e = new ClassificationEpochs();
     e.bump('a');
     e.bump('a');
     expect(e.current('a')).toBe(2);
     e.forget('a');
+    expect(e.current('a')).toBe(2);
+    // A cloud closed without edits reads 0, as it did while open.
+    e.forget('b');
+    expect(e.current('b')).toBe(0);
+    e.clear();
     expect(e.current('a')).toBe(0);
+  });
+
+  test('a frame change makes results stale but does not count as a code change', () => {
+    const e = new ClassificationEpochs();
+    const stamp = e.current('a');
+    expect(e.bumpForFrame('a')).toBe(1);
+    expect(e.isStale('a', stamp)).toBe(true);
+    expect(e.codeChanges('a')).toBe(0);
+    e.bump('a'); // a derive or hand edit after it
+    expect(e.codeChanges('a')).toBe(1);
+    e.forget('a');
+    // Closing keeps the counts as they were.
+    expect(e.current('a')).toBe(2);
+    expect(e.codeChanges('a')).toBe(1);
+    e.clear();
+    e.bumpForFrame('a');
+    expect(e.codeChanges('a')).toBe(0);
   });
 });

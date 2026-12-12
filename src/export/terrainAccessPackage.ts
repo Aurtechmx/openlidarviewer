@@ -31,12 +31,13 @@
  * Pure-data: returns ZIP bytes; no DOM.
  */
 
+import { creditLines, type SourceCredit } from '../model/sourceCredit';
 import { rasterHorizontalWkt } from '../io/crs';
 import { wktForEpsg } from '../io/epsgWkt';
 import { epsgFromCrsLabel } from '../export/crsIdentifier';
 import { safeEntryName, singleLine } from './safeText';
 import { SOURCE_NOT_SUPPLIED_NOTE, sourceSha256Text, type ExportDigests } from '../science/exportDigestRecord';
-import { crsOriginLine } from '../science/crsOrigin';
+import { crsOriginLine, verticalDatumNamed, type CrsOriginRecord } from '../science/crsOrigin';
 import { writeAsciiGrid } from '../terrain/export/demAsciiGrid';
 import { buildZip, type ZipEntry } from '../convert/zipStore';
 import { sourceInterpretationLines, sourceInterpretationOf, type SourceInterpretationRecord } from '../science/sourceInterpretation';
@@ -48,9 +49,10 @@ import {
   type PassportEvidence,
 } from '../science/scientificArtifactPassport';
 import { methodRef, methodTag } from '../science/methodRegistry';
-import { BUILD_IDENTITY, buildIdentityProvenance, type BuildIdentity } from '../build/buildIdentity';
+import { BUILD_IDENTITY, buildIdentityProvenance, treeMarker, type BuildIdentity } from '../build/buildIdentity';
 import type { TerrainAccessResult } from '../simulation/terrainAccess/terrainAccessRunner';
 import { TERRAIN_ACCESS_CONSTRAINT_LABEL } from '../simulation/terrainAccess/terrainAccessExplain';
+import { tangentToDegrees } from '../process/labGuideCopy';
 
 /** No CRS is known for the raster/GeoJSON; every coordinate is local grid metres. */
 export interface TerrainAccessPackageOptions {
@@ -260,13 +262,13 @@ export function routeFrameLines(frame: TerrainAccessCoordinateFrame, crsName: st
 function crsLine(crsName: string | null, frame: TerrainAccessCoordinateFrame, hasWkt = false): string {
   if (frame === 'local-planar-metres') {
     return crsName == null
-      ? 'not georeferenced — the raster uses a local (0, 0) origin'
+      ? 'not georeferenced: the raster uses a local (0, 0) origin'
       : `${crsName} (not applied: local metres)`;
   }
   if (crsName != null) return crsName;
   return hasWkt
-    ? 'not named — the raster uses the scan\'s source coordinates; the .prj carries the source CRS definition'
-    : 'not resolved — the raster uses the scan\'s source coordinates';
+    ? 'not named: the raster uses the scan\'s source coordinates; the .prj carries the source CRS definition'
+    : 'not resolved: the raster uses the scan\'s source coordinates';
 }
 
 /** The raster cell size as written in the .asc, with the unit it is in. */
@@ -295,11 +297,17 @@ function profileLines(profile: unknown): string[] {
   return [`  Name           ${name}`, `  Started from   ${origin}`];
 }
 
+/** A tangent grade as the form takes it, in degrees, with the tangent beside it. */
+function gradeText(tangent: number): string {
+  return `${tangentToDegrees(tangent)} (tangent ${tangent.toFixed(3)})`;
+}
+
 /** The reproduction steps and honest limitations a reader needs, per §22/§23. */
 function buildTerrainAccessReadme(result: TerrainAccessResult, opts: {
   readonly basename: string;
   readonly generationDateIso: string;
   readonly build: BuildIdentity;
+  readonly credits?: readonly SourceCredit[];
   readonly crsName: string | null;
   readonly hasWkt: boolean;
   readonly rasterCellSize: number;
@@ -311,7 +319,7 @@ function buildTerrainAccessReadme(result: TerrainAccessResult, opts: {
   const d = result.diagnostics;
   const grid = result.grid;
   const lines: (string | null)[] = [
-    'OpenLiDARViewer — Terrain Access export',
+    'OpenLiDARViewer: Terrain Access export',
     '',
     'A geometry-based traversability screening over the declared terrain and mobility',
     'limits. This is NOT a safety assessment, a guaranteed-passable route, or a vehicle',
@@ -331,15 +339,16 @@ function buildTerrainAccessReadme(result: TerrainAccessResult, opts: {
     '  SHA256SUMS.txt                        SHA-256 of every file above',
     '',
     'Identity',
-    `  OLV version    ${opts.build.version} (${opts.build.commit}${opts.build.dirty ? '+dirty' : ''})`,
+    `  OLV version    ${opts.build.version} (${opts.build.commit}${treeMarker(opts.build)})`,
     `  Generated      ${opts.generationDateIso}`,
     ...sourceInterpretationLines(opts.sourceInterpretation),
     `  Layer          ${r.source.layerId ?? 'unknown'}`,
     `  Source file    ${r.source.filename ?? 'unknown'}`,
+    ...creditLines(opts.credits).map((c) => `  Source credit  ${c}`),
     `  Source SHA-256 ${opts.sourceSha256Text}`,
     `  Input digest   ${r.source.analysisInputDigest}`,
     `  Input coverage ${r.source.basis.coverage} (${r.source.basis.complete ? 'complete' : 'partial'})`,
-    `  Cells read     ${r.source.basis.measuredCells} of ${r.source.basis.totalCells}`,
+    `  Cells read     ${r.source.basis.readableCells} of ${r.source.basis.totalCells}`,
     `  CRS            ${crsLine(opts.crsName, opts.frame, opts.hasWkt)}`,
     ...(opts.sourceInterpretation.crsOrigin ? [`  ${crsOriginLine(opts.sourceInterpretation.crsOrigin)}`] : []),
     '',
@@ -368,8 +377,8 @@ function buildTerrainAccessReadme(result: TerrainAccessResult, opts: {
     `  Horizontal length      ${d.horizontalLengthM.toFixed(1)} m`,
     `  3D length              ${d.length3dM.toFixed(1)} m`,
     `  Total ascent/descent   ${d.totalAscentM.toFixed(1)} m / ${d.totalDescentM.toFixed(1)} m`,
-    `  Max longitudinal grade ${d.maxLongitudinalGrade.toFixed(3)} (tangent)`,
-    `  Max cross slope        ${d.maxCrossSlope.toFixed(3)} (tangent)`,
+    `  Max longitudinal grade ${gradeText(d.maxLongitudinalGrade)}`,
+    `  Max cross slope        ${gradeText(d.maxCrossSlope)}`,
     `  Max step (limit applies here)   ${d.maxEdgeStepM.toFixed(3)} m`,
     `  Terrain relief within the footprint window   ${d.maxLocalReliefM.toFixed(3)} m`,
     `  Min terrain confidence ${Number.isFinite(d.minTerrainConfidence) ? d.minTerrainConfidence.toFixed(0) : 'n/a'}`,
@@ -391,7 +400,7 @@ function buildTerrainAccessReadme(result: TerrainAccessResult, opts: {
     `     (input digest ${r.source.analysisInputDigest}).`,
     `  2. Re-run. The result's resultDigest must equal ${r.result.resultDigest}.`,
     '  3. A different digest means the terrain, the profile or the method version',
-    '     changed — the config or the README says which was declared.',
+    '     changed: the config or the README says which was declared.',
     '',
     'route.geojson coordinates',
     ...routeFrameLines(opts.frame, opts.crsName),
@@ -486,7 +495,7 @@ export function buildTerrainAccessPackage(
   });
 
   const readme = buildTerrainAccessReadme(result, {
-    basename, generationDateIso, build, crsName: options.crsName ?? null, hasWkt: placed && !!wkt, rasterCellSize: place.cellX, sourceInterpretation,
+    basename, generationDateIso, build, credits: options.digests?.credits, crsName: options.crsName ?? null, hasWkt: placed && !!wkt, rasterCellSize: place.cellX, sourceInterpretation,
     frame: place.frame,
     sourceSha256Text: options.sourceSha256 ?? (options.digests ? sourceSha256Text(options.digests) : (result.record.source.sourceDigest ?? SOURCE_NOT_SUPPLIED_NOTE)),
   });
@@ -512,8 +521,8 @@ export function buildTerrainAccessPackage(
       crs: {
         horizontal: options.crsName ?? 'not georeferenced',
         horizontalKnown: options.crsName != null,
-        verticalDatum: 'unknown',
-        verticalDatumKnown: false,
+        // The datum the README and the .prj of this package state.
+        ...passportVerticalDatum(sourceInterpretation.crsOrigin),
       },
       methodIds: [...result.record.methods],
       // A geometric screening is never a scored evidence claim; see the module doc.
@@ -562,3 +571,13 @@ export function buildTerrainAccessPackage(
 
 export { sha256Hex } from '../terrain/export/sha256';
 
+/**
+ * The vertical datum the passport states: the one the README's CRS origin
+ * line names ("vertical datum NAVD88 (EPSG:5703)"), or 'unknown' when the
+ * record declares none, as the README then says "vertical datum not declared".
+ */
+function passportVerticalDatum(origin: CrsOriginRecord | undefined): { verticalDatum: string; verticalDatumKnown: boolean } {
+  const datum = origin?.verticalDatum;
+  if (!datum || datum === 'unknown') return { verticalDatum: 'unknown', verticalDatumKnown: false };
+  return { verticalDatum: verticalDatumNamed(datum), verticalDatumKnown: true };
+}

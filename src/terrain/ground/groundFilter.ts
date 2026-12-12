@@ -136,8 +136,28 @@ export type GroundOpeningMode = 'cut-surface' | 'object-mask';
  */
 export type GroundStructuringElement = 'square' | 'diamond';
 
+/**
+ * The horizontal extent a grid is laid over, in the points' own coordinates.
+ * A run over a fixed area states it, so the grid origin and size come from the
+ * area and not from whichever points were read.
+ */
+export interface GridExtent {
+  readonly minH1: number;
+  readonly minH2: number;
+  readonly maxH1: number;
+  readonly maxH2: number;
+}
+
+/** Carried by every stage that lays out the grid. */
+export interface GridExtentOption {
+  /** Fixed grid extent of a drawn-area run; absent, the grid spans the points. */
+  readonly gridExtent?: GridExtent;
+}
+
+export { DEFAULT_MAX_WINDOW_CELLS } from './groundReach';
+
 /** Tunable parameters for {@link classifyGroundSmrf}. */
-export interface GroundFilterParams {
+export interface GroundFilterParams extends GridExtentOption {
   /** Grid cell size, in source linear units. Must be > 0. */
   readonly cellSizeM: number;
   /**
@@ -190,7 +210,7 @@ export interface GroundFilterParams {
    * that would otherwise seed a false low ground surface. `0` (default)
    * keeps the strict minimum.
    *
-   * GUARANTEE (v0.4.3 audit fix): any value > 0 excludes AT LEAST the single
+   * GUARANTEE: any value > 0 excludes AT LEAST the single
    * lowest return once a cell has ≥ 3 returns. The bare nearest-rank formula
    * alone made small percentiles a silent no-op — `ceil(0.05·n)−1 = 0` for
    * every n ≤ 20, i.e. essentially always at auto cell sizing — so the
@@ -336,11 +356,11 @@ export function classifyGroundSmrf(
 
   const sourcePointCount = points.length;
   if (sourcePointCount === 0) {
-    warnings.push('no points — nothing to classify');
+    warnings.push('no points: nothing to classify');
     return emptyResult(cellSizeM, warnings);
   }
 
-  const frame = finiteGridFrame(points, vertical, cellSizeM, warnings);
+  const frame = finiteGridFrame(points, vertical, cellSizeM, warnings, params.gridExtent);
   if (frame === null) return emptyResult(cellSizeM, warnings);
   const { minH1, minH2, cols, rows, nCells, analyzed, cellOf } = frame;
 
@@ -376,7 +396,7 @@ export function classifyGroundSmrf(
       // has ≥ 3 returns, skip at least the single lowest one. Without the
       // floor, ceil(q·n)−1 is 0 for n ≤ ceil(1/q)·… (n ≤ 20 at q = 0.05),
       // so the despike the pipeline enables by default never fired — the
-      // strict minimum (and any blunder) still won (v0.4.3 audit finding).
+      // strict minimum (and any blunder) still won.
       const rankIdx = Math.ceil(q * arr.length) - 1;
       const minSkip = arr.length >= 3 ? 1 : 0;
       const idx = Math.min(arr.length - 1, Math.max(rankIdx, minSkip));
@@ -514,6 +534,7 @@ function finiteGridFrame(
   vertical: VerticalAxis,
   cellSizeM: number,
   warnings: string[],
+  extent?: GridExtent,
 ): {
   minH1: number;
   minH2: number;
@@ -539,13 +560,14 @@ function finiteGridFrame(
     if (h2 > maxH2) maxH2 = h2;
   }
   if (analyzed === 0) {
-    warnings.push('all points non-finite — nothing to classify');
+    warnings.push('all points non-finite: nothing to classify');
     return null;
   }
   if (analyzed < sourcePointCount) {
     warnings.push(`${sourcePointCount - analyzed} non-finite points skipped`);
   }
 
+  if (extent) ({ minH1, minH2, maxH1, maxH2 } = extent);
   const cols = Math.max(1, Math.floor((maxH1 - minH1) / cellSizeM) + 1);
   const rows = Math.max(1, Math.floor((maxH2 - minH2) / cellSizeM) + 1);
   const nCells = cols * rows;
@@ -582,7 +604,7 @@ function finiteGridFrame(
  */
 export function groundFromTrustedClassification(
   points: ReadonlyArray<TerrainPoint>,
-  params: { readonly cellSizeM: number; readonly verticalAxis?: VerticalAxis },
+  params: { readonly cellSizeM: number; readonly verticalAxis?: VerticalAxis; readonly gridExtent?: GridExtent },
 ): GroundFilterResult {
   const warnings: string[] = [];
   const vertical: VerticalAxis = params.verticalAxis ?? 'z';
@@ -590,11 +612,11 @@ export function groundFromTrustedClassification(
 
   const sourcePointCount = points.length;
   if (sourcePointCount === 0) {
-    warnings.push('no points — nothing to classify');
+    warnings.push('no points: nothing to classify');
     return emptyResult(cellSizeM, warnings);
   }
 
-  const frame = finiteGridFrame(points, vertical, cellSizeM, warnings);
+  const frame = finiteGridFrame(points, vertical, cellSizeM, warnings, params.gridExtent);
   if (frame === null) return emptyResult(cellSizeM, warnings);
   const { minH1, minH2, cols, rows, nCells, analyzed, cellOf } = frame;
 

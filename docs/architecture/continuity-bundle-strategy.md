@@ -17,11 +17,10 @@ The decision modules are `continuityField`, `continuityTier`, `historyBudget`
 and `mobilePolicy`: the four that answer which rung a device can carry, before
 any pass runs.
 
-## The estimate was wrong, which is why it was measured
+## Measured size
 
-Those four are 8 KB of source, and 29 per cent of the subsystem's source is
-code rather than documentation, so the expectation was three or four kilobytes
-minified. The measurement is nine, and it fails the ceiling.
+The four modules add nine kilobytes minified to the entry, which fails the
+ceiling.
 
 Two kilobytes of the nine are not the modules at all. `mobilePolicy` imports
 two numeric constants from `adaptiveDpr`, which is a runtime import of a module
@@ -35,7 +34,7 @@ The remaining seven kilobytes are the four modules, which is the whole margin.
 
 ## Everything is lazy, including the tier decision
 
-The reason this is available is that the Continuity Field ships switched off. A
+The whole subsystem can be lazy because the Continuity Field ships switched off. A
 device that cannot carry the field renders exactly as it does today, so there is
 no rung to choose before the first frame, and nothing to load before it either.
 
@@ -47,7 +46,7 @@ to add something on top of a renderer that is already correct.
 
 So the whole subsystem, decision half included, loads on first enable. Warming
 it during an idle period after startup is then a scheduling question rather than
-a bundling one, and it is what the phase suggests. The seam already exists:
+a bundling one, and it is the suggested approach. The seam already exists:
 `lazyChunks.ts` holds every dynamic import in one module that the live source
 transform excludes, because that transform rewrites string literals and a
 rewritten specifier stops Vite emitting the chunk at all. A continuity loader
@@ -61,6 +60,6 @@ On the lazy side of the seam the hoist does not happen.
 ## What this does not answer
 
 Startup time was not measured, only startup payload. A chunk that does not load
-cannot slow a start, so the payload figure settles the phase's constraint about
-not trading application start for parked rendering, but it says nothing about
+cannot slow a start, so the payload figure settles the constraint that parked
+rendering must not slow application start, but it says nothing about
 what the field costs once a viewer turns it on.

@@ -14,7 +14,9 @@ import { EPT_FIXTURE_NODES, openEptFixture, routeEptFixture } from './streamingF
  * them in.
  */
 
-const PARTIAL = 'coverage: resident-only';
+/** The run's Scan scope chip: `resident-only` while the grid covers the resident set only. */
+const scopeChip = (page: Page) =>
+  page.locator('.olv-analyse-assess-metrics.is-primary .olv-analyse-assess-metric', { hasText: 'Scan scope' });
 
 /** Open the EPT fixture with its children held; resolves once the root is resident. */
 async function openPartialStream(page: Page): Promise<() => void> {
@@ -52,10 +54,9 @@ test.describe('streaming caveats', () => {
     const verdict = page.locator('.olv-fit-verdict-text');
     await page.locator('.olv-analyse-run').click();
     await expect(verdict).toBeVisible({ timeout: 120_000 });
-    // The DEM caveat sits on the Contours page, under Terrain; the Analyse mode
-    // host holds both pages, as the one panel used to.
-    const analyseMode = page.locator('#olv-ws-mode-analyse');
-    await expect(analyseMode).toContainText(PARTIAL, { timeout: 120_000 });
+    await expect(scopeChip(page)).toContainText('resident-only', { timeout: 120_000 });
+    // The DEM note, in Contour Studio's Claim on the Contours page, names the loaded points.
+    await expect(page.locator('.olv-cs-ladder-claim .olv-analyse-dem-note')).toContainText('Only the loaded points were analysed');
 
     release();
     await expectFullyResident(page);
@@ -69,18 +70,19 @@ test.describe('streaming caveats', () => {
     // Each re-run is started only after the previous one has finished: a
     // click while a run is in flight restarts the run, and a
     // software renderer can need more than a minute per run.
-    // The scope line is matched, not the word alone: the panel's Why section
-    // lists every product, and Footprints there is rightly blocked for any
-    // streaming view, resident-only in its own reason.
-    const panel = page.locator('.olv-analyse-panel');
+    // The Scan scope chip is matched, not the word anywhere: the panel's Why
+    // section lists every product, and Footprints there is rightly blocked for
+    // any streaming view, resident-only in its own reason.
     let scopeFull = false;
     for (let attempt = 0; attempt < 3 && !scopeFull; attempt++) {
       await run.click();
       // The button is disabled while a run is in flight.
       await expect(run).toBeEnabled({ timeout: 180_000 });
-      scopeFull = !((await panel.textContent()) ?? '').includes(PARTIAL);
+      scopeFull = !((await scopeChip(page).textContent()) ?? '').includes('resident-only');
     }
     expect(scopeFull, 'scan scope still reads resident-only after three full re-runs').toBe(true);
+    // The DEM note keeps naming the analysed basis: a streamed scan's basis is
+    // the loaded points (Data's Basis control says so), whatever the grid covers.
     await expect(page.locator('.olv-analyse-dem-note', { hasText: 'resident-only' })).toHaveCount(0);
     await expect(run).toHaveText('Re-run analysis');
     await expect(verdict).toBeVisible();

@@ -372,6 +372,25 @@ export interface WithheldFilteredEpoch<T extends { readonly positions: Float32Ar
 }
 
 /**
+ * One epoch's points as the comparison read them: every point in the epoch,
+ * the points the ground filter and DTM read, the Withheld points left out
+ * ('unknown' without flags), and the noise-class points left out that were not
+ * also Withheld. A point both Withheld and noise counts once, as Withheld, so
+ * analysed + Withheld + noise only = source when the flags are known.
+ */
+export interface EpochPointCounts {
+  readonly source: number;
+  readonly analysed: number;
+  readonly withheld: number | 'unknown';
+  readonly noiseOnly: number;
+}
+
+/** The {@link EpochPointCounts} of one filtered epoch. */
+export function epochPointCounts(e: { readonly withheld: WithheldReadCounts; readonly noiseExcluded: number }): EpochPointCounts {
+  return { source: e.withheld.sourcePoints, analysed: e.withheld.analysedPoints, withheld: e.withheld.withheldExcluded, noiseOnly: e.noiseExcluded };
+}
+
+/**
  * Leave the points the producer marked Withheld out of one epoch, as the
  * terrain gather and the lasso volume do (`withheldPolicy.ts`). Change detection
  * is scientific processing, so the alignment, both ground filters and the
@@ -451,13 +470,15 @@ export function withheldEpochs<T extends PlacedEpoch, P extends { readonly befor
   prepared: P,
   a: { readonly classificationFlags?: ArrayLike<number>; readonly classification?: ArrayLike<number> },
   b: { readonly classificationFlags?: ArrayLike<number>; readonly classification?: ArrayLike<number> },
-): P & { readonly lines: string[]; readonly span: number } {
+): P & { readonly lines: string[]; readonly span: number; readonly beforePoints: EpochPointCounts; readonly afterPoints: EpochPointCounts } {
   const before = excludeWithheldEpoch(prepared.beforeCloud, a.classificationFlags, a.classification);
   const after = excludeWithheldEpoch(prepared.afterCloud, b.classificationFlags, b.classification);
   return {
     ...prepared,
     beforeCloud: before.cloud,
     afterCloud: after.cloud,
+    beforePoints: epochPointCounts(before),
+    afterPoints: epochPointCounts(after),
     lines: [
       ...epochWithheldLines(before.withheld, after.withheld),
       ...epochNoiseLines(before.noiseExcluded, after.noiseExcluded),

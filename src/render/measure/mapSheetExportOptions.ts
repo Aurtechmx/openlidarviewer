@@ -12,7 +12,8 @@
  * heavy module at runtime.
  */
 
-import type { SheetSize, SheetOrientation } from './mapSheetPdf';
+import type { SheetSize, SheetOrientationChoice } from './mapSheetPdf';
+import type { SheetBackground } from '../../export/sheetKit/tokens';
 import { verticalUnitSuffix } from '../../units/units';
 import { made } from '../../i18n/generatedText';
 import { companyDetails, isEmptyFields, type CompanyDetails } from '../../model/deliverableFields';
@@ -34,11 +35,29 @@ export const STYLE_OPTIONS: ReadonlyArray<{ value: 'light' | 'dark' | 'classic';
   { value: 'classic', label: 'Classic, lines only' },
 ];
 
+/**
+ * Page backgrounds of the Light sheet. Tinted is the style's own paper. White
+ * fills nothing, so a large print spends no ink on the page; "lines only" also
+ * leaves off the shaded relief and the elevation tint.
+ */
+export const BACKGROUND_OPTIONS: ReadonlyArray<{ value: SheetBackground; label: string }> = [
+  { value: 'tinted', label: 'Tinted' },
+  { value: 'white', label: 'White' },
+  { value: 'white-lines', label: 'White, lines only' },
+];
+
+/** The line under the dialog's Background choice. */
+export const BACKGROUND_HINT = 'White uses less ink on a large print. Light style only.';
+
 /** The sheet style chosen in this tab; it lives in the sheet kit so the export layer can read it. */
 export { sheetStyle, setSheetStyle, type SheetStyleChoice } from '../../export/sheetKit/sessionStyle';
 
-/** Orientation choices offered in the dialog. */
-export const ORIENTATION_OPTIONS: ReadonlyArray<{ value: SheetOrientation; label: string }> = [
+/**
+ * Orientation choices offered in the dialog. Auto, the default, turns the page
+ * the way that draws the larger map.
+ */
+export const ORIENTATION_OPTIONS: ReadonlyArray<{ value: SheetOrientationChoice; label: string }> = [
+  { value: 'auto', label: 'Auto' },
   { value: 'portrait', label: 'Portrait' },
   { value: 'landscape', label: 'Landscape' },
 ];
@@ -70,7 +89,7 @@ export function ensurePdfExtension(name: string): string {
   return /\.pdf$/i.test(name) ? name.replace(/\.pdf$/i, '.pdf') : `${name}.pdf`;
 }
 
-const TITLE_SUFFIX = ' — Contours';
+const TITLE_SUFFIX = ': Contours';
 
 /**
  * Default sheet title — the host's map context title when present (the

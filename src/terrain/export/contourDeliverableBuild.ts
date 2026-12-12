@@ -22,28 +22,36 @@
 import type { SheetStyle } from '../../export/sheetKit/tokens';
 import type { ExportLocale } from '../../i18n/exportLocale';
 import { safeEntryName } from '../../export/safeText';
+import { crsUrn } from '../../export/crsIdentifier';
+import { LONLAT_LOCAL_FRAME, LONLAT_NO_CRS } from '../../export/lonLatMapper';
 import type { ExportDigests } from '../../science/exportDigestRecord';
-import type { AnalysedBasis } from './analysedBasis';
+import { upAxisLine, type AnalysedBasis } from './analysedBasis';
 import type { AnalyseContoursResult } from '../contour/analyseContours';
-import type { ExportPermitStamp } from './exportProvenance';
+import type { ExportPermitStamp, ExportProvenance } from './exportProvenance';
+import type { PackageAnalysis } from '../contourStudio/contourPackageManifest';
 import type { ScientificExportDecision } from '../../export/exportManifest';
 import type { ContourWorldOrigin } from '../contour/contourFeatureModel';
 import type { DxfLinearUnit } from '../contour/dxfContours';
 import {
   buildExportProvenance,
   provenanceJson,
+  notPlacedProvenance,
   analysisRecordFromProvenance,
   contourArtifactClaims,
+  contourIntervalText,
 } from './exportProvenance';
 import { buildContourPdfModel } from '../contourStudio/contourDeliverablePdfModel';
 import { buildContourStudioPdf } from './contourStudioPdf';
 import { serializeContours } from '../contour/contourDownload';
+import type { ToLonLat } from '../contour/geojsonContours';
+import { dxfUnits } from '../contour/dxfContours';
 import { sourceSha256Text } from '../../science/exportDigestRecord';
 import { validationDeliverableJson, contourStudioDeliverableJson } from './contourDeliverableJson';
 import { verticalUnitLabel, horizontalUnitLabel } from '../../units/units';
 import { writeGeoTiff, writeGeoTiffDroppingVerticalConflict, verticalUnitGeoKeyCode, rasterVerticalGeoKeys } from './demGeoTiff';
-import { parseEpsg, verticalCrsReadmeLines } from './demPackage';
-import { outsideCoverageMask } from '../ground/coverageFootprint';
+import { parseEpsg, verticalCrsReadmeLines, LOCAL_FRAME_REASON, LOCAL_FRAME_STATE } from './demPackage';
+export { localFrameReasonFor } from './demPackage';
+import { outsideReportMask } from '../ground/coverageFootprint';
 import {
   buildContourPackageManifest,
   type PackageRole,
@@ -70,6 +78,10 @@ export interface DeliverableBuildOptions {
   readonly worldOrigin?: ContourWorldOrigin | null;
   /** Resolved horizontal linear unit ('metre' | 'foot' | …). */
   readonly linearUnit?: DxfLinearUnit;
+  /** Metres per horizontal unit, for a unit the token cannot name. */
+  readonly linearUnitToMetres?: number | null;
+  /** False when the vertical unit is only read from the horizontal one; the drawing (DXF) is then 2D. */
+  readonly verticalUnitDeclared?: boolean;
   /**
    * Metres-per-unit of the Z (elevation) axis, ONLY when the source declares a
    * vertical unit separately from the horizontal one. Absent/null ⇒ the
@@ -78,7 +90,11 @@ export interface DeliverableBuildOptions {
    */
   readonly verticalUnitToMetres?: number | null;
   /** Source frame → WGS 84 lon/lat, for the RFC 7946 contour GeoJSON. */
-  readonly toLonLat?: (p: readonly [number, number, number]) => [number, number, number];
+  readonly toLonLat?: ToLonLat;
+  /** Why `toLonLat` is absent, when a reason is known. */
+  readonly lonLatRefusal?: string;
+  /** Why a package with no world origin is in a local frame. Default {@link LOCAL_FRAME_REASON}. */
+  readonly localFrameReason?: string;
   /** True when the horizontal CRS is geographic. */
   readonly isGeographic?: boolean;
   readonly softwareVersion: string;
@@ -100,6 +116,8 @@ export interface DeliverableBuildOptions {
   readonly deliverablePurpose?: string | null;
   /** The analysed basis the frame recorded; see `ExportProvenanceOptions.analysedBasis`. */
   readonly analysedBasis?: AnalysedBasis | null;
+  /** The frame's `groundIsDerived`; see `ExportProvenanceOptions.groundIsDerived`. */
+  readonly groundIsDerived?: boolean;
 }
 
 /** Honest one-line reasons for the products this package omits. */
@@ -135,8 +153,18 @@ interface GatheredDeliverable {
     readonly measuredPct: number;
     readonly interpolatedPct: number;
     readonly unsupportedPct: number;
+    readonly ofSelection?: boolean;
   } | null;
   readonly bytes: Map<PackageRole, Uint8Array>;
+  /** Why the WGS 84 GeoJSON was not written, or null. */
+  readonly geojsonOmission: string | null;
+  readonly geojsonCaveat: string | null;
+  /** Why the DXF is 2D, or null. */
+  readonly dxfTwoDReason: string | null;
+  /** True when no world origin was given: every file is at project-frame offsets with no CRS. */
+  readonly localFrame: boolean;
+  /** True when the native GeoJSON carries a crs member (the CRS has an EPSG code). */
+  readonly nativeCrsMember: boolean;
 }
 
 /**
@@ -171,6 +199,7 @@ function gatherDeliverable(
     contourMethod: opts.contourMethod ?? null,
     deliverablePurpose: opts.deliverablePurpose ?? null,
     analysedBasis: opts.analysedBasis ?? null,
+    groundIsDerived: opts.groundIsDerived === true,
     // Label the contour interval in the real vertical unit, not a hard-coded metre.
     verticalUnitToMetres: opts.verticalUnitToMetres ?? null,
     // A bundle is never stronger than its weakest file. It carries the DTM
@@ -204,35 +233,37 @@ function gatherDeliverable(
   const verticalUnit =
     vScale != null && Number.isFinite(vScale) && vScale > 0 ? verticalUnitLabel(vScale) : 'unknown';
 
+  // With no world origin (open layers whose origins disagree) the surface and
+  // lines sit at project-frame offsets with recentred heights, so no file is
+  // stamped with a CRS, as in the DEM package.
+  const localFrame = opts.worldOrigin == null;
   const bytes = new Map<PackageRole, Uint8Array>();
   let supportPct: GatheredDeliverable['supportPct'] = null;
+  let geojsonOmission: string | null = null;
+  let geojsonCaveat: string | null = null;
+  let dxfTwoDReason: string | null = null;
 
   if (hasContours && model) {
-    // A `.geojson` in the package makes the same promise as one on disk: RFC
-    // 7946, WGS 84 degrees. Written that way whenever the CRS can be
-    // converted; otherwise the native frame ships instead, since projected
-    // numbers in a degrees field would be worse than an unconverted file.
-    const gj = serializeContours(model, opts.toLonLat ? 'geojson' : 'geojson-native', {
-      basename,
-      labels: result.labels,
-      provenance,
-      worldOrigin: opts.worldOrigin ?? null,
-      linearUnit: opts.linearUnit,
-      toLonLat: opts.toLonLat,
-    });
-    bytes.set(geojsonRole, enc(gj.content));
+    // The primary GeoJSON is WGS 84 degrees, or it is not written: the
+    // source-CRS file always ships, and the manifest records the omission.
+    const common = { basename, labels: result.labels, provenance, worldOrigin: opts.worldOrigin ?? null, linearUnit: opts.linearUnit };
+    bytes.set(nativeGeojsonRole, enc(serializeContours(model, 'geojson-native', common).content));
     if (opts.toLonLat) {
-      // The survey grid ships alongside, for GIS that wants it.
-      const native = serializeContours(model, 'geojson-native', {
-        basename, labels: result.labels, provenance,
-        worldOrigin: opts.worldOrigin ?? null, linearUnit: opts.linearUnit,
-      });
-      bytes.set(nativeGeojsonRole, enc(native.content));
+      try {
+        bytes.set(geojsonRole, enc(serializeContours(model, 'geojson', { ...common, toLonLat: opts.toLonLat }).content));
+        geojsonCaveat = opts.toLonLat.datumCaveat ?? null;
+      } catch (err) {
+        geojsonOmission = `The longitude/latitude conversion failed: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    } else {
+      geojsonOmission = opts.lonLatRefusal
+        ?? (localFrame ? (opts.localFrameReason ?? LOCAL_FRAME_REASON) : 'No conversion to WGS 84 longitude/latitude is available for this CRS.');
     }
     // Cartographic DXF for CAD — the CAD sibling of the cartographic line, so it
     // ships only when the bundled geometry IS cartographic. An analytical export
     // has no generalized line to honestly label 'cartographic'.
     if (!isAnalytical) {
+      dxfTwoDReason = dxfUnits(model.verticalUnitToMetres, opts).twoDReason;
       bytes.set(
         'contours-cartographic-dxf',
         // Through serializeContours, as the standalone DXF: it adds the origin the
@@ -240,12 +271,14 @@ function gatherDeliverable(
         enc(serializeContours(model, 'dxf', {
           basename, labels: result.labels, provenance,
           worldOrigin: opts.worldOrigin ?? null, linearUnit: opts.linearUnit,
+          linearUnitToMetres: opts.linearUnitToMetres, isGeographic: opts.isGeographic, verticalUnitDeclared: opts.verticalUnitDeclared,
         }).content),
       );
     }
   }
 
   if (dtm != null) {
+    const horizontalEpsg = localFrame ? null : (dtm.horizontalEpsg ?? parseEpsg(dtm.crs));
     const ox = opts.worldOrigin?.x ?? 0;
     const oy = opts.worldOrigin?.y ?? 0;
     // Add the dropped vertical origin back so the packaged DTM raster reads real
@@ -272,9 +305,9 @@ function gatherDeliverable(
         xllCorner: ox + dtm.originH1,
         yllCorner: oy + dtm.originH2,
         // NoData is left to the writer: -9999 unless a height equals it.
-        epsg: dtm.horizontalEpsg ?? parseEpsg(dtm.crs),
+        epsg: horizontalEpsg,
         isGeographic: opts.isGeographic ?? false,
-        verticalEpsg: dtm.verticalEpsg ?? parseEpsg(dtm.verticalDatum),
+        verticalEpsg: localFrame ? null : (dtm.verticalEpsg ?? parseEpsg(dtm.verticalDatum)),
         // Same grid, same vertical unit key as the standalone DEM package
         // writes: without 4099 a foot-height raster read as ambiguous between
         // metres and feet depending only on which product emitted it.
@@ -290,7 +323,8 @@ function gatherDeliverable(
     // outside {0,1,2} and is never written. No vertical CRS/unit — it is a
     // classification grid, not an elevation.
     const cov = dtm.coverage;
-    const supportMask = new Uint8Array(cov.length).fill(1);
+    // A drawn area's own cells only: beyond the polygon is NODATA, not unsupported.
+    const supportMask = dtm.selection ?? new Uint8Array(cov.length).fill(1);
     bytes.set(
       'support-raster',
       writeGeoTiff({
@@ -302,7 +336,7 @@ function gatherDeliverable(
         xllCorner: ox + dtm.originH1,
         yllCorner: oy + dtm.originH2,
         noData: 255,
-        epsg: dtm.horizontalEpsg ?? parseEpsg(dtm.crs),
+        epsg: horizontalEpsg,
         isGeographic: opts.isGeographic ?? false,
         band: 'uint8',
       }),
@@ -310,9 +344,9 @@ function gatherDeliverable(
 
     // Coverage percentages for the README, tallied from the SAME array the
     // raster serializes, so the two never disagree. Shares are of the surveyed
-    // area: no-data reaching the grid border lies outside the survey and is
-    // not unsupported surface.
-    const outside = outsideCoverageMask(cov, dtm.cols, dtm.rows);
+    // area, or of the drawn area: no-data reaching the grid border lies outside
+    // an inferred survey, and cells past the polygon outside a drawn area.
+    const outside = outsideReportMask(dtm);
     let measured = 0;
     let interpolated = 0;
     let surveyed = 0;
@@ -329,10 +363,19 @@ function gatherDeliverable(
       measuredPct,
       interpolatedPct,
       unsupportedPct: Math.max(0, 100 - measuredPct - interpolatedPct),
+      ...(dtm.selection ? { ofSelection: true } : {}),
     };
   }
 
-  bytes.set('provenance-json', enc(JSON.stringify(provenanceJson(provenance), null, 2)));
+  bytes.set('provenance-json', enc(JSON.stringify({
+    ...provenanceJson(localFrame ? notPlacedProvenance(provenance) : provenance),
+    contourFiles: {
+      geographicGeojson: bytes.has(geojsonRole) ? 'included' : `omitted: ${geojsonOmission ?? 'no contours'}`,
+      ...(geojsonCaveat ? { geographicGeojsonNote: geojsonCaveat } : {}),
+      sourceCrsGeojson: !bytes.has(nativeGeojsonRole) ? 'omitted: no contours' : localFrame ? `included, in a ${LOCAL_FRAME_STATE}` : 'included',
+      dxf: !bytes.has('contours-cartographic-dxf') ? 'omitted' : dxfTwoDReason ? `2D: ${dxfTwoDReason}` : '3D',
+    },
+  }, null, 2)));
 
   // Validation.json — the hold-out figures + their scope. A real analysis always
   // validates, so this ships whenever the report is present; non-finite
@@ -371,7 +414,17 @@ function gatherDeliverable(
     );
   }
 
-  return { basename, provenance, isAnalytical, hasContours, dtm, horizontalUnit, verticalUnit, supportPct, bytes };
+  return { basename, provenance, isAnalytical, hasContours, dtm, horizontalUnit, verticalUnit, supportPct, bytes, geojsonOmission, geojsonCaveat, dxfTwoDReason, localFrame,
+    nativeCrsMember: !localFrame && crsUrn(model?.crs) != null };
+}
+
+/** Basis, readiness and interval for the README and PDF, from the same record as Provenance.json. */
+function analysisOf(p: ExportProvenance): PackageAnalysis {
+  return {
+    basis: p.analysedBasisLine, readiness: p.exportReadiness, readinessReason: p.exportReason, interval: contourIntervalText(p),
+    ...(p.analysedBasis?.area ? { area: p.analysedBasis.area } : {}),
+    ...((u) => (u ? { upAxis: u } : {}))(upAxisLine(p.analysedBasis)),
+  };
 }
 
 /** Assemble the package manifest for a gathered deliverable. `pdf` flips when
@@ -399,18 +452,36 @@ function manifestFor(g: GatheredDeliverable, opts: DeliverableBuildOptions, pdf:
       studioJson: g.bytes.has('contour-studio-json'),
     },
     supportCoverage: g.supportPct ?? undefined,
-    omissionReasons: OMISSION_REASONS,
+    analysis: analysisOf(g.provenance),
+    omissionReasons: {
+      ...OMISSION_REASONS,
+      [g.isAnalytical ? 'contours-cartographic-geojson' : 'contours-analytical-geojson']:
+        g.isAnalytical ? 'This package holds the analytical contours.' : 'This package holds the cartographic contours.',
+      ...(g.geojsonOmission
+        ? { [g.isAnalytical ? 'contours-analytical-geojson' : 'contours-cartographic-geojson']: `${g.geojsonOmission} ${geojsonPointer(g.geojsonOmission, g.localFrame)}` }
+        : {}),
+    },
+    // The native GeoJSON of a scan with no CRS or a declared local frame is in
+    // the file's own coordinates, not a projected CRS.
+    ...((d) => (d ? { descriptions: { 'contours-native-geojson': d } } : {}))(nativeGeojsonDesc(g.localFrame, g.provenance.crsKnown, opts.lonLatRefusal, g.nativeCrsMember)),
+    descriptionNotes: {
+      ...(g.geojsonCaveat ? { [g.isAnalytical ? 'contours-analytical-geojson' : 'contours-cartographic-geojson']: g.geojsonCaveat } : {}),
+      ...(g.dxfTwoDReason ? { 'contours-cartographic-dxf': `2D: ${g.dxfTwoDReason}, so no elevation is written to Z. Elevations are in the labels.` } : {}),
+    },
     provenance: {
       crs: g.provenance.horizontalCrs,
+      // No file of a local-frame package carries a CRS: the map is in the project frame.
+      ...(g.localFrame ? { localFrame: true } : {}),
       verticalDatum: g.provenance.verticalDatum,
       horizontalUnit: opts.isGeographic ? 'degrees' : g.horizontalUnit,
       verticalUnit: g.verticalUnit,
       software: g.provenance.software,
       softwareVersion: g.provenance.softwareVersion,
     },
+    ...(g.localFrame ? { localFrame: { state: LOCAL_FRAME_STATE, reason: opts.localFrameReason ?? LOCAL_FRAME_REASON } } : {}),
     citation: `${g.provenance.software} ${g.provenance.softwareVersion}, ${g.basename} contour deliverable.`,
     // The same decision the DTM GeoTIFF writer makes from the same inputs.
-    verticalCrsLines: g.dtm && g.bytes.has('dtm-raster')
+    verticalCrsLines: g.dtm && g.bytes.has('dtm-raster') && !g.localFrame
       ? verticalCrsReadmeLines(
           rasterVerticalGeoKeys(g.dtm.verticalEpsg ?? parseEpsg(g.dtm.verticalDatum), verticalUnitGeoKeyCode(g.dtm.verticalUnitToMetres)),
           { files: 'the DTM GeoTIFF', holders: 'The DTM' },
@@ -468,6 +539,8 @@ export async function buildContourDeliverableFromResultAsync(
       gitCommit: g.provenance.build,
       generated: g.provenance.generated,
       crs: g.provenance.horizontalCrs,
+      // No file of a local-frame package carries a CRS: the map is in the project frame.
+      ...(g.localFrame ? { localFrame: true } : {}),
       verticalDatum: g.provenance.verticalDatum,
       horizontalUnit: opts.isGeographic ? 'degrees' : g.horizontalUnit,
       verticalUnit: g.verticalUnit,
@@ -479,6 +552,7 @@ export async function buildContourDeliverableFromResultAsync(
       recordHash: record.contentHash,
     },
     support,
+    analysis: analysisOf(g.provenance),
     validation: {
       mode: validation.method,
       // A field named M holds metres. `holdoutRmse` scales residuals by
@@ -502,4 +576,40 @@ export async function buildContourDeliverableFromResultAsync(
   g.bytes.set('contour-map-pdf', pdfBytes);
 
   return assembleContourDeliverable(manifestFor(g, opts, true), g.bytes);
+}
+
+/** The native GeoJSON on a scan with no coordinate system. */
+export const NATIVE_GEOJSON_NO_CRS_DESC =
+  'The contours in the file\'s own coordinates. The scan has no coordinate system, so no crs member is written. Not georeferenced; not RFC 7946.';
+
+/** The native GeoJSON on a scan whose CRS could not be identified (an unsupported code). */
+export const NATIVE_GEOJSON_UNIDENTIFIED_CRS_DESC =
+  'The contours in the file\'s own coordinates. The CRS could not be identified, so no crs member is written. Not RFC 7946.';
+
+/** The native GeoJSON on a scan that declares a local frame. */
+export const NATIVE_GEOJSON_LOCAL_FRAME_DESC =
+  'The contours in the scan\'s local frame, in the file\'s own coordinates. The frame has no tie to the Earth, so no crs member is written. Not RFC 7946.';
+
+/**
+ * The README description of the native GeoJSON when the default (the scan's
+ * own projected CRS) is not true, or null to keep it. A package in a shared
+ * project frame has its own local-frame description.
+ */
+export function nativeGeojsonDesc(
+  localFrame: boolean, crsKnown: boolean, lonLatRefusal: string | undefined, crsMemberWritten = true,
+): string | null {
+  if (localFrame) return null;
+  if (lonLatRefusal === LONLAT_LOCAL_FRAME) return NATIVE_GEOJSON_LOCAL_FRAME_DESC;
+  if (lonLatRefusal === LONLAT_NO_CRS || (!crsKnown && lonLatRefusal === undefined)) return NATIVE_GEOJSON_NO_CRS_DESC;
+  // Another refusal (a CRS the app cannot resolve) does not mean the scan has none.
+  // A named CRS with no EPSG code gets no crs member, so the default text would be false.
+  if (!crsKnown || !crsMemberWritten) return NATIVE_GEOJSON_UNIDENTIFIED_CRS_DESC;
+  return null;
+}
+
+/** Where the README points for the contours when the lon/lat GeoJSON is left out. */
+export function geojsonPointer(omission: string, localFrame: boolean): string {
+  if (omission === LONLAT_NO_CRS) return 'The contours are in the GeoJSON in the file\'s own coordinates, with no CRS.';
+  if (omission === LONLAT_LOCAL_FRAME) return 'The contours are in the GeoJSON in the scan\'s local frame.';
+  return `The contours are in the ${localFrame ? 'local-frame' : 'source-CRS'} GeoJSON.`;
 }

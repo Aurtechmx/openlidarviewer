@@ -167,8 +167,8 @@ export default defineConfig({
   // `firefox` and `webkit` run the same deterministic set on the other two
   // engines. A viewer that renders through WebGPU with a WebGL2 fallback cannot
   // claim to work in a browser nobody ran it in, and this project tested one.
-  // They are ADVISORY in CI, not required: a new leg that goes red would
-  // otherwise block every unrelated change while its failures are triaged.
+  // Both are BLOCKING in CI: the e2e-firefox and e2e-webkit jobs are listed in
+  // `ci-green`'s `needs` in .github/workflows/ci.yml.
   projects: [
     { name: 'deterministic', use: { ...devices['Desktop Chrome'] }, grepInvert: /@gpu|@bench|@soak/, testIgnore: NOT_BLOCKING },
     { name: 'gpu', use: { ...devices['Desktop Chrome'] }, grep: /@gpu/, grepInvert: /@bench|@soak/, testIgnore: /firefoxWebglPreflight/ },

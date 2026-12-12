@@ -192,7 +192,7 @@ describe('alignEpochClouds', () => {
     expect(r.alignment.applied).toBe(false);
     expect(r.alignment.appliedDof).toBe('none');
     expect(r.after).toBe(after);
-    expect(summarizeAlignment(r.alignment)).toMatch(/only \d+% of the sampled points registered/);
+    expect(summarizeAlignment(r.alignment)).toMatch(/Only \d+% of the sampled points registered/);
   });
 
   test('a georeferenced (UTM-scale origin) cloud keeps centimetre precision through alignment', () => {
@@ -223,7 +223,7 @@ describe('alignEpochClouds', () => {
     expect(maxErr).toBeLessThan(0.02); // cm-level, not the ~0.25–0.5 m f32 step
   });
 
-  test('geographic (degree) clouds are never planar-ICP aligned — skipped, untouched', () => {
+  test('geographic (degree) clouds are never planar-ICP aligned: skipped, untouched', () => {
     // In lon/lat space 1° of longitude ≠ 1° of latitude (cos φ), so a yaw
     // solved in degree space is a SHEAR in metres — the "rigid" transform is
     // geometrically invalid there, and the convergence tolerance/gate are in
@@ -344,7 +344,7 @@ describe('spatial preflight precedes the fit', () => {
     expect(r.alignment.applied).toBe(false);
   });
 
-  test('reports no residual for a refused pair — there is no fit to score', () => {
+  test('reports no residual for a refused pair: there is no fit to score', () => {
     const r = alignEpochClouds(cloud(), cloud({ crs: 'EPSG:25829' }));
     // Infinity, never 0 — a zero residual reads as a PERFECT fit, which is
     // the opposite of what "no fit was attempted" means.
@@ -362,7 +362,7 @@ describe('spatial preflight precedes the fit', () => {
     expect(r.alignment.frameIncompatible).not.toBe(true);
   });
 
-  test('still compares two UNDECLARED scans — silence is not contradiction', () => {
+  test('still compares two UNDECLARED scans: silence is not contradiction', () => {
     // Two local scans with no CRS is a real workflow. The comparison path
     // already treats that pair as indicative rather than measured; refusing
     // it here would forbid the case instead of qualifying it, and would put
@@ -503,5 +503,20 @@ describe('unknown projected linear unit withholds the metre figures', () => {
     expect(s).toMatch(/linear unit is unknown/i);
     expect(s).not.toMatch(/m shift/i);
     expect(s).not.toMatch(/m residual/i);
+  });
+});
+
+describe('summarizeAlignment near the 50% overlap limit', () => {
+  const lowOverlap = (overlapFraction: number): string =>
+    summarizeAlignment({ attempted: true, lowOverlap: true, overlapFraction } as unknown as Parameters<typeof summarizeAlignment>[0]);
+
+  test('an overlap just under 50% is never printed as 50%', () => {
+    expect(lowOverlap(0.4999)).toContain('Only <50% of the sampled points registered (below 50%)');
+    expect(lowOverlap(0.4996)).toContain('Only <50% of the sampled points registered (below 50%)');
+    expect(lowOverlap(0.4952)).toContain('Only 49.5% of the sampled points registered (below 50%)');
+  });
+
+  test('away from the limit the whole percent is printed', () => {
+    expect(lowOverlap(0.4)).toContain('Only 40% of the sampled points registered (below 50%)');
   });
 });

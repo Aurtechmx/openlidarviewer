@@ -70,3 +70,17 @@ describe('ExportPanel full-resolution shortfall', () => {
     expect(cap.converted).toBe(1);
   });
 });
+
+describe('ExportPanel full-resolution hint', () => {
+  it.each([['voxel-centroids', true], [undefined, false]] as const)('a view reduced by %s says whether its points are averages', async (pointReduction, averaged) => {
+    const { ExportPanel } = await import('../src/ui/ExportPanel');
+    const panel = new ExportPanel({
+      getCloud: () => ({ pointCount: 10, declaredPointCount: 100, sourceOrigin: [0, 0, 0], sourceFormat: 'las', metadata: {}, pointReduction }),
+      hasFullSource: () => true, isReduced: () => true, getFullCloud: async () => null, exportMeasurements: async () => {}, measurementCount: () => 0,
+    } as never) as unknown as { _fullResRow: FakeEl; _renderFullResRow(): void };
+    panel._renderFullResRow();
+    const text = panel._fullResRow.children.map((c) => c.textContent).join(' ');
+    expect(text).toContain('tick this to convert every point');
+    expect(text.includes('average of the points near it')).toBe(averaged);
+  });
+});

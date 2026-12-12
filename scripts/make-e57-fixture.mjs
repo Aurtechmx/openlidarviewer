@@ -97,7 +97,7 @@ const SCAN_NAME = 'synthetic-grid';
 function buildXml(pointsFileOffset) {
   return (
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
-    '<e57Root type="Structure">\n' +
+    '<e57Root type="Structure" xmlns="http://www.astm.org/COMMIT/E57/2010-e57-v1.0">\n' +
     '  <formatName type="String">ASTM E57 3D Imaging Data File</formatName>\n' +
     '  <guid type="String">synthetic-grid-fixture-0000-0000-000000000001</guid>\n' +
     '  <versionMajor type="Integer">1</versionMajor>\n' +
@@ -156,14 +156,18 @@ function buildBytestreams() {
  *   +2  u16le : packetLength - 1  (total packet byte length minus one)
  *   +4  u16le : bytestream count  (= prototype field count)
  *   +6  u16le[count] : per-bytestream lengths
- *   then the bytestream buffers, concatenated.
+ *   then the bytestream buffers, concatenated, then zero padding up to a
+ *   multiple of 4 bytes (ASTM E2807 packet length rule).
  */
 function buildCompressedVectorSection(sectionLogicalStart) {
   const streams = buildBytestreams();
   const count = streams.length;
   const streamsBytes = streams.reduce((a, s) => a + s.length, 0);
   const packetHeaderLen = 6 + count * 2; // type/flags/len/count + length table
-  const packetLength = packetHeaderLen + streamsBytes;
+  // ASTM E2807 requires a data packet's length to be a multiple of 4; the
+  // bytes after the last bytestream are zero padding. Readers take each
+  // bytestream's length from the table, so the padding is never decoded.
+  const packetLength = Math.ceil((packetHeaderLen + streamsBytes) / 4) * 4;
   const sectionLength = 32 + packetLength;
 
   const section = new Uint8Array(sectionLength);

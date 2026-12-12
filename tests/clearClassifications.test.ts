@@ -352,8 +352,8 @@ describe('terrain never reads cleared or derived ground as producer ground', () 
 // ── Auto-classify gate: the explicit 'cleared' check ─────────────────────────
 
 const derive = vi.hoisted(() => vi.fn());
-vi.mock('../src/render/class/deriveClassificationAsync', () => ({ deriveClassificationAsync: derive }));
-vi.mock('../src/render/class/classifierCues', () => ({ classifierOptions: () => ({}), classifierVerticalRefusal: () => null }));
+vi.mock('../src/render/class/deriveClassificationAsync', async (importOriginal) => ({ ...(await importOriginal<object>()), deriveClassificationAsync: derive }));
+vi.mock('../src/render/class/classifierCues', () => ({ classifierOptions: () => ({}), classifierVerticalRefusal: () => null, classifierHorizontalRefusal: () => null }));
 
 describe('runDeriveClassification', () => {
   beforeEach(() => derive.mockReset());
@@ -366,6 +366,7 @@ describe('runDeriveClassification', () => {
       viewer: {
         getCloud: (id: string) => (id === 'a' ? pc : undefined),
         classificationEpoch: () => epoch(),
+        applyClassVisibility: () => {},
         applyDerivedClassification: (_id: string, codes: Uint8Array, method?: string) => {
           applied.push({ codes, method });
           return true;
@@ -374,8 +375,7 @@ describe('runDeriveClassification', () => {
       activeId: () => (streaming ? 'stream' : 'a'),
       crsService: { crsRevision: () => 1, context: () => ({}) as never },
       toast: (m) => toasts.push(m),
-      legend: { setClasses: vi.fn(), setDerivedProvenance: vi.fn(), setUnavailableNotice: vi.fn(), show: vi.fn() },
-      setDerivedConfidence: vi.fn(),
+      legend: { getVisibility: vi.fn(), setClasses: vi.fn(), setDerivedProvenance: vi.fn(), setUnavailableNotice: vi.fn(), show: vi.fn() },
       afterDerive: vi.fn(),
     });
     return { toasts, applied };
@@ -393,7 +393,7 @@ describe('runDeriveClassification', () => {
     const { toasts, applied } = await run(cloud());
     expect(derive).not.toHaveBeenCalled();
     expect(applied).toHaveLength(0);
-    expect(toasts.join(' ')).toMatch(/Auto-classify · this scan carries producer classes, so they stay as they are\. Press Clear classes first/);
+    expect(toasts.join(' ')).toMatch(/Auto-classify · this scan already has classes from the file, so they stay\. Use Fill unclassified points/);
   });
 
   it('runs on a cleared scan and stamps the registry method id@version', async () => {
@@ -404,9 +404,9 @@ describe('runDeriveClassification', () => {
     expect(derive).toHaveBeenCalledTimes(1);
     expect(applied[0].method).toBe('olv.class.derived-heuristic@3');
     const done = toasts.at(-1)!;
-    expect(done).toMatch(/heuristic, not survey-grade/);
-    expect(done).toMatch(/no wires, poles, water, bridges or noise/);
-    expect(done).toMatch(/buildings by a heuristic/);
+    // Short and still labelled derived; the limits stay in view on the panel.
+    expect(done).toMatch(/^Auto-classify done \(derived, heuristic\): /);
+    expect(done).toMatch(/Details are on the Classes page\.$/);
   });
 
   it('says a streaming scan needs a fully loaded scan', async () => {

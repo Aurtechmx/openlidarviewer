@@ -192,6 +192,14 @@ describe('classifyCoverage + streaming warning', () => {
     expect(classifyCoverage(undefined)).toBe('sampled');
   });
 
+  it('drops the streaming callout when the terrain verdict on screen states it, and only that one', () => {
+    const stream = { pointCount: 1000, coverageMeta: baseMeta('resident-only') };
+    expect(summariseDataset(stream)?.coverage.streamingWarning).toBeDefined();
+    expect(summariseDataset({ ...stream, scopeStatedByBanner: true })?.coverage.streamingWarning).toBeUndefined();
+    const sample = { pointCount: 1000, coverageMeta: { ...baseMeta('full'), coverage: 'display-sample' as const } };
+    expect(summariseDataset({ ...sample, scopeStatedByBanner: true })?.coverage.streamingWarning).toBeDefined();
+  });
+
   it('full coverage has no streaming warning', () => {
     expect(coverageStreamingWarning('full')).toBeUndefined();
   });
@@ -294,11 +302,11 @@ describe('summariseDataset — empty state', () => {
     });
     expect(out).not.toBeNull();
     if (out) {
-      expect(out.coverage.label).toBe('Full Dataset');
+      expect(out.coverage.label).toBe('Full dataset');
       expect(out.confidence.band).toBe('green');
       expect(out.confidence.label).toBe('92/100 on measured cells');
       expect(out.coverage.streamingWarning).toBeUndefined();
-      expect(out.details.coverageMode).toBe('Full Dataset');
+      expect(out.details.coverageMode).toBe('Full dataset');
       expect(out.details.engineStatus).toBe('active');
     }
   });
@@ -350,17 +358,31 @@ describe('summariseDataset — engine-derived complexity (VRM/TPI) override, v0.
   });
 });
 
-describe('ground visibility states its basis when read from a terrain run', () => {
-  it('names the class exclusion behind a run-measured ground share', () => {
-    const out = summariseDataset({ pointCount: 1_000_000, groundPointRatio: 0.86 })!;
-    expect(out.groundVisibility.bucket).toBe('excellent');
-    expect(out.groundVisibility.afterClassExclusion).toBe(true);
+describe('ground visibility reads measured ground evidence', () => {
+  const evidence = { returns: 10_000, class2Returns: 100, unclassifiedReturns: 0, occupiedCells: 100, groundCells: 1, cellSize: 1, cellMetres: 1, sampled: false };
+  it('has no rating before a terrain run has measured ground', () => {
+    expect(summariseDataset({ pointCount: 1_000_000, engineRan: true })!.groundVisibility.bucket).toBe('unknown');
   });
-  it('carries no basis note for a load-time classification histogram', () => {
-    const out = summariseDataset({
-      pointCount: 1_000_000,
-      terrainSuggestion: { groundFraction: 0.8, vegetationFraction: 0 } as never,
-    })!;
-    expect(out.groundVisibility.afterClassExclusion).toBeUndefined();
+  it('rates the lower of the class 2 share and the supported cells, and states both', () => {
+    const out = summariseDataset({ pointCount: 10_000, groundEvidence: evidence })!;
+    expect(out.groundVisibility.bucket).toBe('poor');
+    expect(out.groundVisibility.detail).toBe('Class 2: 100 of 10,000 returns (1%). Ground in 1 of 100 occupied 1 m cells (1%).');
+    const spread = summariseDataset({ pointCount: 10_000, groundEvidence: { ...evidence, groundCells: 100 } })!;
+    expect(spread.groundVisibility.bucket).toBe('poor');
+    const clustered = summariseDataset({ pointCount: 10_000, groundEvidence: { ...evidence, class2Returns: 9000 } })!;
+    expect(clustered.groundVisibility.bucket).toBe('poor');
+  });
+  it('replaces the load-time classes once a run has measured', () => {
+    const out = summariseDataset({ pointCount: 10_000, terrainSuggestion: { groundFraction: 0.9, vegetationFraction: 0 } as never, groundEvidence: evidence })!;
+    expect(out.groundVisibility.bucket).toBe('poor');
+  });
+  it('discloses sampling and unclassified returns', () => {
+    const out = summariseDataset({ pointCount: 10_000, groundEvidence: { ...evidence, class2Returns: null, unclassifiedReturns: 10_000, groundCells: 80, cellMetres: null, sampled: true } })!;
+    expect(out.groundVisibility.bucket).toBe('excellent');
+    expect(out.groundVisibility.detail).toBe('No class 2 returns. Ground in 80 of 100 occupied 1 unit cells (80%). Unclassified: 10,000 returns. Counted on a sample of the points.');
+  });
+  it('carries no counts for a load-time classification histogram', () => {
+    const out = summariseDataset({ pointCount: 1_000_000, terrainSuggestion: { groundFraction: 0.8, vegetationFraction: 0 } as never })!;
+    expect(out.groundVisibility.detail).toBeUndefined();
   });
 });

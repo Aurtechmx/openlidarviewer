@@ -229,8 +229,55 @@ describe('clip readout with the scan hidden', () => {
   it('says the scan is hidden and does not call the box whole-scan', async () => {
     const { clipReadoutText } = await import('../src/ui/ClipPanel');
     const text = clipReadoutText({ kept: 3600, total: 3600, scansHidden: true }, 'keep-inside');
-    expect(text).toMatch(/^This scan is hidden, so nothing is drawn\. Figures are for the hidden scan, which a point-cloud export writes\./);
+    expect(text).toMatch(/^This scan is hidden, so nothing is drawn\. The figures describe this hidden scan\. A file export writes it; Points on screen does not\./);
     expect(text).toContain('3,600 of 3,600 points kept.');
     expect(text).not.toMatch(/covers/);
+  });
+});
+
+describe('clip readout with only the active scan hidden', () => {
+  it('flags the hidden active scan from the viewer', async () => {
+    const { clipCountFor } = await import('../src/app/clipMount');
+    const v = {
+      clouds: () => ['a', 'b'],
+      isCloudVisible: (id: string) => id === 'b',
+      getCloud: (id: string) => ({ name: `${id}.las`, pointCount: 10 }),
+      clipKeptCounts: () => [{ id: 'a', visible: false, kept: 4, total: 10 }, { id: 'b', visible: true, kept: 2, total: 10 }],
+    };
+    expect(clipCountFor(v as never, 'a')).toMatchObject({ activeHidden: true, scansHidden: false });
+  });
+
+  it('says the figures are for the hidden active scan and gives no box hint about it', async () => {
+    const { clipReadoutText } = await import('../src/ui/ClipPanel');
+    const text = clipReadoutText({ kept: 3600, total: 3600, activeHidden: true, name: 'a.las' }, 'keep-inside');
+    expect(text).toMatch(/^The active scan \(a\.las\) is hidden\. The figures describe this hidden scan\. A file export writes it; Points on screen does not\./);
+    expect(text).toContain('3,600 of 3,600 points kept.');
+    expect(text).not.toMatch(/covers/);
+  });
+});
+
+describe('clip count follows the active scan', () => {
+  it('is taken again when another scan becomes active, with no frame drawn', async () => {
+    const { watchClipData } = await import('../src/app/clipMount');
+    let active = 'b';
+    const activeFns = new Set<() => void>();
+    const frames = new Set<() => void>();
+    const v = {
+      clouds: () => ['a', 'b'],
+      isCloudVisible: () => true,
+      getCloud: (id: string) => ({ pointCount: id === 'a' ? 247_843 : 257_863 }),
+      layerProjectOffset: () => null,
+      onDrawnFrame: (fn: () => void) => { frames.add(fn); return () => { frames.delete(fn); }; },
+    };
+    let recounts = 0;
+    const stop = watchClipData(v as never, () => active, (fn) => { activeFns.add(fn); return () => { activeFns.delete(fn); }; }, () => { recounts += 1; });
+    active = 'a';
+    for (const fn of [...activeFns]) fn();
+    expect(recounts).toBe(1);
+    // The next drawn frame finds nothing new to count.
+    for (const fn of [...frames]) fn();
+    expect(recounts).toBe(1);
+    stop();
+    expect(activeFns.size + frames.size).toBe(0);
   });
 });

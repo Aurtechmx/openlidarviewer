@@ -338,3 +338,11 @@ describe('evaluateDtmQuality — threshold boundaries', () => {
     expect(below.reasons.join(' ')).toMatch(/confidence/i);
   });
 });
+
+describe('evaluateDtmQuality: blocked reason wording', () => {
+  it('says too little measured ground gives no reliable contours', () => {
+    const r = evaluateDtmQuality(baseInput({ tally: baseTally({ measured: 10, interpolated: 90, total: 100 }) }));
+    expect(r.readiness).toBe('blocked');
+    expect(r.reasons[0]).toBe('Only 10% of the surface is measured ground: too little for reliable contours.');
+  });
+});

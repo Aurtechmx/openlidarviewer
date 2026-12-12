@@ -46,6 +46,8 @@ const STATIC_DEFS: Record<number, string> = {
     '+proj=lcc +lat_1=49 +lat_2=44 +lat_0=46.5 +lon_0=3 +x_0=700000 +y_0=6600000 +ellps=GRS80 +towgs84=0,0,0 +units=m +no_defs', // RGF93 / Lambert-93 (France)
   2056:
     '+proj=somerc +lat_0=46.9524055555556 +lon_0=7.43958333333333 +k_0=1 +x_0=2600000 +y_0=1200000 +ellps=bessel +towgs84=674.374,15.056,405.346,0,0,0,0 +units=m +no_defs', // CH1903+ / LV95 (Switzerland)
+  3794:
+    '+proj=tmerc +lat_0=0 +lon_0=15 +k=0.9999 +x_0=500000 +y_0=-5000000 +ellps=GRS80 +towgs84=0,0,0 +units=m +no_defs', // Slovenia 1996 / Slovene National Grid (D96/TM), on an ETRS89 realization
   2193:
     '+proj=tmerc +lat_0=0 +lon_0=173 +k=0.9996 +x_0=1600000 +y_0=10000000 +ellps=GRS80 +towgs84=0,0,0 +units=m +no_defs', // NZGD2000 / NZTM
   3035:
@@ -222,7 +224,7 @@ export function epsgDatumFamily(epsg: number): DatumFamily | null {
   // 6318; it has no proj4 definition here either.
   if (epsg === 4269 || epsg === 6318 || epsg === 6349 || epsg === 5070) return 'NAD83';
   if (epsg === 4267) return 'NAD27';
-  if (epsg === 4258 || epsg === 3035) return 'ETRS89';
+  if (epsg === 4258 || epsg === 3035 || epsg === 3794) return 'ETRS89';
   if (epsg === 4283 || epsg === 3577) return 'GDA94';
   if (epsg === 7844) return 'GDA2020';
   if (epsg === 4167 || epsg === 2193) return 'NZGD2000';
@@ -319,7 +321,7 @@ export function datumShiftCaveat(srcEpsg: number, dstEpsg: number): string | nul
     case 'gda94-gda2020-identity':
       return (
         'GDA94 and GDA2020 are both defined as identity shifts to WGS84 here, so no real ' +
-        'datum shift was applied — the true GDA94→GDA2020 difference is ≈ 1.8 m (plate motion)'
+        'datum shift was applied: the true GDA94→GDA2020 difference is ≈ 1.8 m (plate motion)'
       );
     case 'nad83-wgs84-identity':
       return (

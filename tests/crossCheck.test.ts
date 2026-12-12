@@ -78,7 +78,7 @@ describe('crossCheck comparison maths', () => {
   });
 });
 
-describe('crossCheck cannot be tricked into a false AGREE (audit hardening)', () => {
+describe('crossCheck cannot be tricked into a false AGREE', () => {
   it('refuses to agree on a grid length mismatch (not aligned)', () => {
     const r = crossCheck([1, 2, 3, 4, 5, 6, 7, 8, 9], [1, 2, 3, 4, 5, 6, 7, 8], {
       toleranceAbs: 0.01,

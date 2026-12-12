@@ -45,9 +45,14 @@ test('Export on the second of two profiles previews and downloads that profile',
   await expect(dialog).toBeVisible({ timeout: 20_000 });
   const what = dialog.locator('.olv-pe-what');
   await expect(what).toHaveText(/^Profile: Profile 2 · Survey: \S+ · Units: metres · Page: A3$/);
+  // Output is folded under one line that names the style, paper and units.
+  const output = dialog.locator('summary', { hasText: /^Output/ });
+  await expect(output).toHaveText('Output: Light · A3 · metres');
+  await output.click();
   await dialog.getByLabel('Paper').selectOption('tabloid');
   await dialog.getByLabel('Units').selectOption('imperial');
   await expect(what).toHaveText(/Units: feet · Page: Tabloid$/);
+  await expect(output).toHaveText('Output: Light · Tabloid · feet');
   await dialog.getByLabel('Paper').selectOption('a3');
   const [download] = await Promise.all([
     page.waitForEvent('download', { timeout: 60_000 }),

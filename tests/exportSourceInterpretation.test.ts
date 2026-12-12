@@ -45,7 +45,7 @@ describe('sourceInterpretationOf', () => {
 
   it('prints two fixed README lines', () => {
     expect(sourceInterpretationLines(SAMPLED_PROBABLE)).toEqual([
-      '  Interpretation level  PROBABLE',
+      '  Interpretation level  probable',
       '  Data basis            sampled',
     ]);
   });
@@ -87,12 +87,12 @@ describe('Flow Pulse package', () => {
     const m = jsonOf<ProcessingManifest>(zip, 'f-processing-manifest.json');
     expect(interpretationOp(m)?.params).toEqual({ interpretationLevel: 'PROBABLE', dataBasis: 'sampled' });
     expect(verifyProcessingManifest(m).ok).toBe(true);
-    expect(textOf(zip, 'f-README.txt')).toContain('Interpretation level  PROBABLE');
+    expect(textOf(zip, 'f-README.txt')).toContain('Interpretation level  probable');
   });
 
-  it('states "not-recorded" when the caller supplies nothing', () => {
+  it('states "not recorded" when the caller supplies nothing', () => {
     const zip = buildFlowPulsePackage(run, { basename: 'f' });
-    expect(textOf(zip, 'f-README.txt')).toContain('Interpretation level  not-recorded');
+    expect(textOf(zip, 'f-README.txt')).toContain('Interpretation level  not recorded');
   });
 });
 
@@ -139,7 +139,7 @@ describe('Observatory package', () => {
     const zip = buildObservatoryPackage(out.record, out.rows, [], { basename: 'o', interpretationLevel: 'COMPATIBLE' });
     const m = jsonOf<ProcessingManifest>(zip, 'o/processing-manifest.json');
     expect(interpretationOp(m)?.params).toEqual({ interpretationLevel: 'COMPATIBLE', dataBasis: 'resident-only' });
-    expect(textOf(zip, 'o/README.md')).toContain('Interpretation level  COMPATIBLE');
+    expect(textOf(zip, 'o/README.md')).toContain('Interpretation level  compatible');
   });
 });
 
@@ -183,7 +183,17 @@ describe('single-file vector exports', () => {
       up: [0, 0, 1], unitToMetres: 1, toLonLat: (p) => [p[0], p[1], p[2]], notSurveyGradeNote: 'n',
       verticalDatum: null, provenance: PROV_IN,
     });
-    expect(kml).toContain('interpretation level PROBABLE; data basis sampled.');
+    expect(kml).toContain('interpretation level probable; data basis sampled.');
+  });
+
+  it('KML provenance line names an unprobed level in words', () => {
+    const kml = buildKml({
+      annotations: [], measurements: [], viewpoints: [], crsName: 'EPSG:32612', unitLabel: 'm',
+      up: [0, 0, 1], unitToMetres: 1, toLonLat: (p) => [p[0], p[1], p[2]], notSurveyGradeNote: 'n',
+      verticalDatum: null, provenance: { ...PROV_IN, interpretation: sourceInterpretationOf('not-probed', 'full') },
+    });
+    expect(kml).toContain('interpretation level not probed; data basis full.');
+    expect(kml).not.toMatch(/interpretation level not-probed/);
   });
 
   it('PNG figure chunks carry the level and basis when known', () => {

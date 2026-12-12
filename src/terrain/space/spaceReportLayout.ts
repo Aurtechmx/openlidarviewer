@@ -30,6 +30,7 @@ import {
   fineDecimals,
 } from '../spaceMetrics';
 import type { ObjectMetrics } from '../objectMetrics';
+import type { Truncation } from '../../io/truncation';
 import { SOFTWARE_NAME } from '../export/exportProvenance';
 import { type LinearUnitScale, UNIT_FACTORS } from '../../units/units';
 import { SPACE_REPORT_TEXT, type SpaceReportKey } from '../../i18n/deliverables/spaceReport';
@@ -88,6 +89,8 @@ export interface SpaceReportProvenance {
   readonly loadedPointCount: number | null;
   /** Truncation note for a truncated source file; null for a complete read. */
   readonly coverage?: string | null;
+  /** The truncated file's counts; when present they are written in place of {@link coverage}. */
+  readonly truncation?: Truncation | null;
   readonly notSurveyGrade: string;
 }
 
@@ -108,12 +111,16 @@ export interface SpaceReportInput {
    * 2,601 points read". Printed as a Coverage row; absent for a complete read.
    */
   readonly coverageNote?: string | null;
+  /** The points read and declared of a truncated file; written in the report's language in place of {@link coverageNote}. */
+  readonly truncation?: Truncation | null;
   /** Interior / object space metrics (capture quality + reasons live here). */
   readonly space: SpaceMetrics | null;
   /** Object metrics — required for the object branch; ignored for interior. */
   readonly object?: ObjectMetrics | null;
   /** Scan name (the export basename). */
   readonly name?: string | null;
+  /** The other shown scans the figures combine, by name; empty or absent for one scan. */
+  readonly combinedWith?: readonly string[] | null;
   /** Producing software version (`__APP_VERSION__`). */
   readonly softwareVersion?: string | null;
   /** Terrain metric version. */
@@ -442,12 +449,15 @@ function assemble(
     softwareVersion: input.softwareVersion ?? t('unknown'),
     metricVersion: input.metricVersion ?? t('unknown'),
     generated: toIso(input.generatedAt),
-    source: input.name ?? null,
+    source: input.combinedWith?.length && input.name
+      ? t('sourceCombined', { name: input.name, others: input.combinedWith.join(', ') })
+      : input.name ?? null,
     scanType,
     units: unitsLabel(scale, w),
     measuredPointCount: space?.quality.sampledPointCount ?? null,
     loadedPointCount: space?.quality.sourcePointCount ?? null,
     coverage: input.coverageNote?.trim() || null,
+    ...(input.truncation ? { truncation: input.truncation } : {}),
     notSurveyGrade: t('notSurveyGrade'),
   };
   return {
@@ -480,16 +490,24 @@ export function noteText(n: SpaceNote, w: ReportWords): string {
     case 'unit-unverified': return w.t('noteUnitUnverified');
     case 'too-few-points': return w.t('noteTooFewPoints');
     case 'stray-excluded': return w.t('noteStrayExcluded', { count: w.i0(n.count) });
-    case 'density-scaled': return w.t('noteDensityScaled', { measured: w.i0(n.measured), loaded: w.i0(n.loaded) });
+    case 'density-scaled':
+      return n.scaled == null
+        ? w.t('noteDensityScaled', { measured: w.i0(n.measured), loaded: w.i0(n.loaded) })
+        : w.t(n.clipped ? 'noteDensityScaledClip' : 'noteDensityScaledWithheld', {
+          measured: w.i0(n.measured), scaled: w.i0(n.scaled), loaded: w.i0(n.loaded),
+        });
     case 'ceiling-approximate': return w.t('noteCeilingApproximate');
     case 'ceiling-missing': return w.t('noteCeilingMissing');
     case 'walls-estimate': return w.t('noteWallsEstimate');
     case 'open-object': return w.t('noteOpenObject');
+    case 'angular-subset': return w.t('noteAngularSubset');
   }
 }
 
-/**
- * The evidence stamp for the space / object report.
+/*
+ * The evidence stamp for the space / object report: the `evidence` sentence of
+ * SPACE_REPORT_TEXT, printed in the footer under an Evidence key, so the
+ * sentence does not repeat the word.
  *
  * This footer used to print `evidenceNote('MEAS-AREA')`. MEAS-AREA is at
  * E4_CROSS_IMPLEMENTATION_VALIDATED, so the note took the strong branch and
@@ -505,16 +523,13 @@ export function noteText(n: SpaceNote, w: ReportWords): string {
  * report makes NO cross-validation claim and states what its figures actually
  * are. Registering a claim for these products is the way to change this line.
  */
-// The footer prints this under an "Evidence" key, so the sentence does not
-// repeat the word: the line read "Evidence   Evidence: unvalidated ...".
-export const SPACE_REPORT_EVIDENCE_NOTE = SPACE_REPORT_TEXT.en.evidence;
 
 /**
  * Plain `Key  Value` provenance lines for the report footer. A report in a
  * language other than English adds a Language line, which says when the
  * translation has not been reviewed yet.
  */
-export function spaceProvenanceLines(p: SpaceReportProvenance, locale: ExportLocale = ENGLISH): string[] {
+function spaceProvenanceLines(p: SpaceReportProvenance, locale: ExportLocale = ENGLISH): string[] {
   const w = reportWords(locale);
   const { t, i0 } = w;
   const KEY_W = 16;
@@ -531,7 +546,9 @@ export function spaceProvenanceLines(p: SpaceReportProvenance, locale: ExportLoc
     kv(t('kUnits'), p.units),
     ...(locale.lang === 'en' ? [] : [kv(t('kLanguage'), info.reviewed ? info.name : t('languageDraft', { name: info.name }))]),
     kv(t('kPoints'), t('pointsLine', { measured: i0(p.measuredPointCount), loaded: i0(p.loadedPointCount) })),
-    ...(p.coverage ? [kv(t('kCoverage'), t('coverageLine', { coverage: restyleNumbers(p.coverage, w.style) }))] : []),
+    ...(p.truncation
+      ? [kv(t('kCoverage'), t('coverageLine', { coverage: t('truncated', { read: i0(p.truncation.read), declared: i0(p.truncation.declared) }) }))]
+      : p.coverage ? [kv(t('kCoverage'), t('coverageLine', { coverage: restyleNumbers(p.coverage, w.style) }))] : []),
     kv(t('kNote'), p.notSurveyGrade),
     kv(t('kEvidence'), t('evidence')),
   ];

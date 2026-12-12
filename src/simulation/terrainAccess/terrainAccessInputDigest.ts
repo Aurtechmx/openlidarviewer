@@ -56,6 +56,7 @@ import { resolveEvidenceGapPolicy, type EvidenceGapPolicy, type TerrainAccessPro
 import { DEFAULT_COST_WEIGHTS, type CostWeights } from './traversabilityCost';
 import type { InterpolatedPolicy } from './dtmTerrainAccessGrid';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
+import type { SimulationCoverage } from '../simulationInputBasis';
 
 /**
  * The model a run record names, at the version the registry declares. Kept
@@ -160,6 +161,7 @@ export interface TerrainAccessPreparationParams {
   readonly interpolated: InterpolatedPolicy;
   readonly maxCells: number;
   readonly withheldExcluded: boolean | null;
+  readonly inputCoverage?: SimulationCoverage;
   readonly dsm?: AboveGroundSurface | null;
   readonly roi?: Uint8Array | null;
   readonly weights?: CostWeights;
@@ -207,6 +209,8 @@ export function terrainAccessPreparationDigest(
     interpolated: params.interpolated,
     maxCells: params.maxCells,
     withheldExcluded: params.withheldExcluded,
+    // Absent on a full read, so an unchanged run keeps its digest.
+    inputCoverage: params.inputCoverage,
   });
   return sha256Hex(new TextEncoder().encode(body));
 }

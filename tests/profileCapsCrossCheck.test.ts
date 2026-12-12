@@ -18,9 +18,10 @@
  * carried at CAPS_REJECT_LIFT below the ground, so admitting one moves the
  * station's p25 by tens of metres.
  *
- * PER-STATION COUNTS ARE COMPARED EXACTLY. That is where the cap rule shows:
- * the two end stations hold eight interior returns plus the five admitted
- * probes, and a corridor gate with square ends would report nineteen.
+ * PER-STATION COUNTS ARE COMPARED EXACTLY. Only points between the line ends
+ * feed a station, so the two end stations hold their eight interior returns
+ * and no probe. A rule that clamped cap points into the end stations would
+ * report thirteen, and a square-ended gate nineteen.
  *
  * The reference is produced by scripts/run-profile-reference.mjs and recorded
  * in reference-runs-profile-caps.json, separate from the study's own record.
@@ -119,22 +120,21 @@ describe('section profile cross-implementation: end caps', () => {
     for (const [past, t] of disputed) expect(Math.hypot(past, t)).toBeGreaterThan(CAPS_BAND);
   });
 
-  it('admits the cap probes and no others, at both ends', () => {
+  it('keeps every cap probe out of the end stations', () => {
+    // The probes lie past the line ends. They are inside the capsule corridor
+    // but on ground before the start or beyond the end, so no station counts
+    // them and the end stations hold only their own interior returns.
     const ours = capsProfile(PERCENTILE_PRIMARY);
     expect(ours).toHaveLength(CAPS_SAMPLES);
-    expect(ours[0].count, 'first station').toBe(CAPS_T_COUNT + ADMITTED_PROBES);
-    expect(ours[LAST].count, 'last station').toBe(CAPS_T_COUNT + ADMITTED_PROBES);
-    for (let i = 1; i < LAST; i++) {
-      expect(ours[i].count, `interior station ${i}`).toBe(CAPS_T_COUNT);
+    for (let i = 0; i <= LAST; i++) {
+      expect(ours[i].count, `station ${i}`).toBe(CAPS_T_COUNT);
     }
   });
 
-  it('matches the closed form at every interior station', () => {
-    // The end stations are outside its reach: the admitted probes join their
-    // corridors, so those two are no longer an arithmetic progression.
+  it('matches the closed form at every station, the end stations included', () => {
     for (const p of [PERCENTILE_PRIMARY, PERCENTILE_SECONDARY]) {
-      const ours = capsProfile(p).slice(1, LAST).map((s) => s.height);
-      const truth = Array.from({ length: LAST - 1 }, (_, k) => capsExpected(k + 1, p));
+      const ours = capsProfile(p).map((s) => s.height);
+      const truth = Array.from({ length: LAST + 1 }, (_, k) => capsExpected(k, p));
       const report = crossCheck(ours, truth, { toleranceAbs: TOL, minCells: 30 });
       expect(report.verdict, `p=${p} vs closed form: ${report.summary}`).toBe('agree');
     }

@@ -65,6 +65,7 @@ const HAS_ZIP = binaryOnPath('zip') !== null;
 const describeZip = describe.skipIf(!HAS_ZIP);
 
 function makeZip(zipPath: string, files: Record<string, string>) {
+  rmSync(zipPath, { force: true });
   const staging = mkdtempSync(join(tmpdir(), 'zipsrc-'));
   for (const [rel, body] of Object.entries(files)) {
     const full = join(staging, rel);
@@ -90,6 +91,13 @@ const SOURCE_FILES: Record<string, string> = {
   [`docs/releases/VALIDATION_REPORT_v${VERSION}.md`]: 'validation',
   [`docs/releases/REPRODUCIBILITY_v${VERSION}.md`]: 'repro',
 };
+
+/** The two files that bind a source tree to its commit. */
+function withIdentity(files: Record<string, string>, commit = COMMIT): Record<string, string> {
+  const hash = (t: string): string => createHash('sha256').update(t).digest('hex');
+  const list = Object.keys(files).sort().map((p) => `${hash(files[p]!)}  ${p}\n`).join('');
+  return { ...files, 'SOURCE_FILES.sha256': list, 'source-identity.json': JSON.stringify({ version: VERSION, commit, fileListSha256: hash(list) }) };
+}
 
 const ALL_STAGES = [
   'staticGate', 'e2e', 'docsBuild', 'productionAudit',
@@ -117,6 +125,7 @@ const DEPLOY_FILES: Record<string, string> = {
   LICENSE: 'GNU AFFERO GENERAL PUBLIC LICENSE',
   'THIRD_PARTY_NOTICES.md': '# Third-Party Notices',
   'assets/app.js': 'code',
+  'build-identity.json': JSON.stringify({ version: VERSION, commitFull: COMMIT, dirty: false }),
 };
 
 function evidenceRecord(over: Record<string, unknown> = {}) {
@@ -146,12 +155,14 @@ function stageRelease(opts: {
   extraFiles?: Record<string, string>;
   deployFiles?: Record<string, string>;
   sourceFiles?: Record<string, string>;
+  /** The source tree exactly as given, with no identity added. */
+  rawSource?: Record<string, string>;
   /** Overrides merged into the smoke result; `null` stages none at all. */
   smoke?: Record<string, unknown> | null;
 } = {}) {
   const srcZip = join(dir, `openlidarviewer-v${VERSION}-source-20260722-1346.zip`);
   const depZip = join(dir, `openlidarviewer-v${VERSION}-deploy-20260722-1346-root.zip`);
-  makeZip(srcZip, opts.sourceFiles ?? SOURCE_FILES);
+  makeZip(srcZip, opts.rawSource ?? withIdentity(opts.sourceFiles ?? SOURCE_FILES));
   makeZip(depZip, opts.deployFiles ?? DEPLOY_FILES);
 
   writeFileSync(join(dir, 'sbom.json'), JSON.stringify({ metadata: { component: { version: VERSION } } }));
@@ -275,6 +286,28 @@ describeZip('release:verify — provenance', () => {
     };
     expect(r.ok).toBe(false);
     expect(r.problems.some((p) => p.includes('not the tag target'))).toBe(true);
+  });
+
+  it('says, without failing, that the tag binding was not checked when the tag is not local', () => {
+    // A shallow clone or a checkout without tags resolves no tag commit. The
+    // other checks still run, but the manifest commit is then only compared
+    // with itself, and the run must say so rather than print a bare OK.
+    stageRelease();
+    const r = verifyStagedRelease(dir, {
+      version: VERSION, expectedE4Claims: EXPECTED_E4, tagCommit: null,
+    }) as { ok: boolean; problems: string[]; advisories: string[] };
+    expect(r.problems).toEqual([]);
+    expect(r.ok).toBe(true);
+    expect(r.advisories).toContain(`tag ${TAG} not found locally; tag-to-commit binding not checked`);
+  });
+
+  it('gives no tag advisory when the tag commit is known', () => {
+    stageRelease();
+    const r = verifyStagedRelease(dir, {
+      version: VERSION, expectedE4Claims: EXPECTED_E4, tagCommit: COMMIT,
+    }) as { ok: boolean; advisories: string[] };
+    expect(r.ok).toBe(true);
+    expect(r.advisories.some((a) => a.includes('not found locally'))).toBe(false);
   });
 
   it('rejects evidence that is not release-authoritative', () => {
@@ -614,5 +647,39 @@ describeZip('the deploy archive must have been started', () => {
     const r = verifySmoke();
     expect(r.ok).toBe(false);
     expect(r.problems.some((p: string) => /deploy-smoke tag/.test(p))).toBe(true);
+  });
+});
+
+describeZip('release:verify: one commit across the source, the build and the record', () => {
+  it('rejects a source zip with no identity, or one cut from another commit', () => {
+    stageRelease({ rawSource: SOURCE_FILES });
+    failsWith('source zip carries no source-identity.json');
+    stageRelease({ rawSource: withIdentity(SOURCE_FILES, 'd'.repeat(40)) });
+    failsWith('not the release commit');
+  });
+  it('rejects a source zip holding a file its identity does not list, or missing one', () => {
+    stageRelease({ rawSource: { ...withIdentity(SOURCE_FILES), 'src/added.ts': 'x' } });
+    failsWith('does not list: src/added.ts');
+    const short: Record<string, string> = withIdentity(SOURCE_FILES);
+    delete short['CITATION.cff'];
+    stageRelease({ rawSource: short });
+    failsWith('missing files its identity lists');
+  });
+  it('rejects a deploy zip built from another commit, from a changed tree or from an unchecked one', () => {
+    for (const [over, why] of [
+      [{ commitFull: 'd'.repeat(40) }, 'not the release commit'],
+      [{ dirty: true }, 'verified clean tree'],
+      [{ dirty: null }, 'verified clean tree'],
+    ] as const) {
+      stageRelease({ deployFiles: { ...DEPLOY_FILES, 'build-identity.json': JSON.stringify({ version: VERSION, commitFull: COMMIT, dirty: false, ...over }) } });
+      failsWith(why);
+    }
+    const { 'build-identity.json': _, ...none } = DEPLOY_FILES;
+    stageRelease({ deployFiles: none });
+    failsWith('carries no build-identity.json');
+  });
+  it('rejects a manifest that does not name the staged archives', () => {
+    stageRelease({ manifest: (m) => { delete m.artifacts.deployZip; } });
+    failsWith('manifest binds deployZip to nothing');
   });
 });

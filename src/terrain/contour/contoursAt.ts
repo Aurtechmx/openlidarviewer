@@ -229,6 +229,16 @@ function saddlePairs(
 }
 
 /**
+ * An elevation for a warning, in the levels' frame: two decimals, more when
+ * the range is narrower than that shows, comma grouping, and no negative zero.
+ */
+function elevationText(z: number, range: number): string {
+  const decimals = range > 0 ? Math.min(6, Math.max(2, Math.ceil(-Math.log10(range)) + 1)) : 2;
+  const text = z.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  return /^-[0.,]+$/.test(text) ? text.slice(1) : text;
+}
+
+/**
  * Compute graded contour segments from a DTM. Deterministic. Cells that
  * touch a no-data corner (coverage 0 or non-finite height) are skipped
  * so contours break across gaps rather than being faked through them.
@@ -275,7 +285,7 @@ export function contoursAt(dtm: DtmGrid, params: ContoursAtParams): ContourSet {
   } else {
     const interval = params.intervalM;
     if (!Number.isFinite(interval) || interval <= 0) {
-      warnings.push('intervalM invalid — no contours produced');
+      warnings.push('intervalM invalid: no contours produced');
       return {
         levels: [],
         intervalM: null,
@@ -345,7 +355,7 @@ export function contoursAt(dtm: DtmGrid, params: ContoursAtParams): ContourSet {
         : `; the top level is kept as the summit contour, so the highest gap is ` +
           `${Math.round(topGap / params.intervalM)}× the requested interval instead of ${k}×`;
     warnings.push(
-      `level count ${n} exceeds cap ${maxLevels} — ${n} levels thinned to ` +
+      `level count ${n} exceeds cap ${maxLevels}: ${n} levels thinned to ` +
         `${thinned.length} (one level in every ${k} kept; the effective ` +
         `interval is ${k}× the requested one${topGapNote})`,
     );
@@ -457,15 +467,15 @@ export function contoursAt(dtm: DtmGrid, params: ContoursAtParams): ContourSet {
   // z-range sits between two adjacent levels, so there is nothing to cross.
   if (levels.every((l) => l.segments.length === 0)) {
     if (levelValues.length === 0) {
-      warnings.push('no levels to trace — no contours');
+      warnings.push('no levels to trace: no contours');
     } else if (minZ === maxZ) {
-      warnings.push(`flat surface (z = ${minZ}) — no contours`);
+      warnings.push(`flat surface (z = ${elevationText(minZ + oz, 0)}): no contours`);
     } else if (!levelValues.some((v) => v > minZ && v < maxZ)) {
       warnings.push(
-        `elevation range ${minZ}…${maxZ} falls between adjacent levels — no contours`,
+        `elevation range ${elevationText(minZ + oz, maxZ - minZ)}…${elevationText(maxZ + oz, maxZ - minZ)} falls between adjacent levels: no contours`,
       );
     } else {
-      warnings.push('no cell crosses any level — no contours');
+      warnings.push('no cell crosses any level: no contours');
     }
   }
 

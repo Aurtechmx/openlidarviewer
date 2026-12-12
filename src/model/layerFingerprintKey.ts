@@ -59,3 +59,34 @@ export function legacyFingerprintKey(f: LayerFingerprint): string {
   ].join('\0');
 }
 
+
+/** The scan facts a key was built from, read back for a comparison that tolerates rounding. */
+export interface FingerprintKeyFacts {
+  readonly fileName: string;
+  readonly sourcePoints?: number;
+  readonly width?: number;
+  readonly depth?: number;
+  readonly height?: number;
+  readonly epsg?: number;
+  readonly crs?: string;
+}
+
+/**
+ * Read the facts back out of a key {@link fingerprintKey} or
+ * {@link legacyFingerprintKey} built. Null for any other string. A fact the
+ * key left empty is absent, never zero.
+ */
+export function factsOfFingerprintKey(key: string): FingerprintKeyFacts | null {
+  const p = key.split('\0');
+  if (p[0] !== 'f' || p.length < 8) return null;
+  const num = (v: string | undefined): number | undefined => (v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
+  const out: { -readonly [K in keyof FingerprintKeyFacts]: FingerprintKeyFacts[K] } = { fileName: p[1] ?? '' };
+  const [sourcePoints, width, depth, height, epsg] = [num(p[2]), num(p[3]), num(p[4]), num(p[5]), num(p[6])];
+  if (sourcePoints !== undefined) out.sourcePoints = sourcePoints;
+  if (width !== undefined) out.width = width;
+  if (depth !== undefined) out.depth = depth;
+  if (height !== undefined) out.height = height;
+  if (epsg !== undefined) out.epsg = epsg;
+  if (p[7]) out.crs = p[7];
+  return out;
+}

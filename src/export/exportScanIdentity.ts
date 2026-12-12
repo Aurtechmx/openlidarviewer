@@ -51,7 +51,7 @@ export function sameExportTarget(a: string | null, b: string | null): boolean {
  */
 export const EXPORT_SCAN_CHANGED_REFUSAL =
   'The active scan changed while this export was being prepared, so nothing was '
-  + 'written — the file would have carried one scan\'s points under another scan\'s '
+  + 'written: the file would have carried one scan\'s points under another scan\'s '
   + 'coordinate system and name. Select the scan you want and export again.';
 
 /**
@@ -63,14 +63,14 @@ export const EXPORT_SCAN_CHANGED_REFUSAL =
  */
 export const TERRAIN_RESULT_FOREIGN_SCAN_REFUSAL =
   'This terrain analysis was computed on a different scan than the one now '
-  + 'active, so nothing was written — the contours, rasters and report would have '
+  + 'active, so nothing was written: the contours, rasters and report would have '
   + 'been stamped with the active scan\'s origin, coordinate system and name. '
   + 'Re-run the analysis on this scan to export it.';
 
 /**
- * Said after Save session when the active scan carries class edits. A session
- * file stores the class filter, not per-point classes, so the edits would be
- * gone after a restore unless the scan itself is exported.
+ * Said after a session save that did not collect class changes while a loaded
+ * scan carries some (the save's own sentence, from
+ * `app/session/classChanges.ts`, replaces it when the save did collect them).
  */
 export const SESSION_CLASS_EDITS_NOT_STORED =
   'Class edits are not stored in the session file. To keep them, export the scan as LAS at display resolution.';
@@ -80,20 +80,28 @@ export interface SessionSavedWork {
   readonly measurements: number;
   readonly annotations: number;
   readonly views: number;
+  /**
+   * What the save did with class changes, as a sentence, or null when there
+   * were none. Absent when the save did not collect them.
+   */
+  readonly classNote?: string | null;
 }
 
 const count = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 /**
  * The toast after every session save: what the file holds, that it holds no
- * points, and, when the scan carries class edits, that those are not in it.
+ * points, and what became of class changes: the save's own sentence when it
+ * collected them, else, when the scan carries class edits, that those are not
+ * in it.
  */
 export function sessionSavedNotice(work: SessionSavedWork, hasClassEdits: boolean, withheld?: string | null): string {
   const saved =
     `Session saved: ${count(work.measurements, 'measurement')}, ${count(work.annotations, 'annotation')}, `
     + `${count(work.views, 'saved view')}. It holds no points; open it with the same scan file.`;
   // Work left out of the file is said on the same toast: a second toast would replace this one.
-  return [saved, hasClassEdits ? SESSION_CLASS_EDITS_NOT_STORED : null, withheld || null].filter(Boolean).join(' ');
+  const classes = work.classNote !== undefined ? work.classNote : hasClassEdits ? SESSION_CLASS_EDITS_NOT_STORED : null;
+  return [saved, classes, withheld || null].filter(Boolean).join(' ');
 }
 
 /** What a serialised session holds, counted from the text that is written. */
@@ -173,30 +181,35 @@ export async function writeScanScopedExport<D>(io: ScanScopedExportIo<D>): Promi
  * metrics, unit factor and up-axis still come from the captured one.
  *
  * The frame counts for the same reason: every dimension in the captured metrics
- * was scaled by the unit factor resolved when they ran.
+ * was scaled by the unit factor resolved when they ran. So does the clip box:
+ * the metrics were measured on the points it kept, and the floor-plan gather
+ * reads the clip in force when it runs.
  */
 
 /** The identity a captured space/object context carries. */
 export interface SpaceContextStamp {
   readonly targetId: string | null;
   readonly crsRevision: number;
+  /** The clip box as a key (empty with none); absent reads as no clip. */
+  readonly clipKey?: string;
 }
 
-/** Refusal when the scan or the frame moved while the export's chunk loaded. */
+/** Refusal when the scan, the frame or the clip box moved while the export was preparing. */
 export const SPACE_CONTEXT_MOVED =
-  'The scan or its coordinate system changed while this export was preparing, so the '
-  + 'measurements and the geometry would come from different states. Re-run the analysis.';
+  'The scan, its coordinate system or the clip box changed while this export was preparing, so the '
+  + 'measurements and the geometry would come from different states. Export again.';
 
 /**
- * True when the capture still matches live state. Compared on the same two facts
- * every other export boundary uses, so one rule governs them all.
+ * True when the capture still matches live state: the same scan and CRS
+ * revision every other export boundary compares, and the same clip box.
  */
 export function spaceContextStillCurrent(
   stamp: SpaceContextStamp,
   now: SpaceContextStamp,
 ): boolean {
   return sameExportTarget(stamp.targetId, now.targetId)
-    && stamp.crsRevision === now.crsRevision;
+    && stamp.crsRevision === now.crsRevision
+    && (stamp.clipKey ?? '') === (now.clipKey ?? '');
 }
 
 /**
@@ -243,6 +256,45 @@ export async function runFindingsExport<D extends PinnableExportDeps, F>(
   if (!isCurrent()) return 'stale';
   await actions.exportFindingsReport(pinned, copy);
   return 'done';
+}
+
+/**
+ * The Measurements GeoJSON button's ready state, read synchronously while the
+ * Export panel draws. The check lives in the lazy measurement-export chunk, so
+ * the first read starts that chunk loading and counts as ready (the click then
+ * runs the export, which says why if it refuses); `onLoaded` redraws the panel.
+ * From then on the button runs the steps the export runs at click time.
+ */
+export function measurementGeoJsonButton<D>(
+  load: () => Promise<{ measurementGeoJsonStatus(deps: D): { ready: boolean; reason: string } }>,
+  onLoaded: () => void = () => undefined,
+): (deps: D | null) => { ready: boolean; reason: string } {
+  const ready = { ready: true, reason: '' };
+  let actions: { measurementGeoJsonStatus(deps: D): { ready: boolean; reason: string } } | null = null;
+  let loading = false;
+  return (deps) => {
+    if (deps === null) return ready;
+    if (!actions) {
+      if (!loading) {
+        loading = true;
+        load().then(
+          (m) => {
+            actions = m;
+            onLoaded();
+          },
+          () => {
+            loading = false;
+          },
+        );
+      }
+      return ready;
+    }
+    try {
+      return actions.measurementGeoJsonStatus(deps);
+    } catch {
+      return ready;
+    }
+  };
 }
 
 /**

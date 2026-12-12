@@ -14,8 +14,8 @@
  * (loadStride; see strideSample.ts), and the loader compacts out non-finite
  * points in sanitizeCloud.ts AFTER decoding. Because the display cloud carries
  * no stable source-record index, a display index cannot be mapped back to its
- * source record once any point has been excluded — and the audit forbids
- * substituting a coordinate-proximity remapping for that lost identity
+ * source record once any point has been excluded, and a
+ * coordinate-proximity remapping cannot stand in for that lost identity
  * (duplicate coordinates would make it ambiguous). Since an exact index
  * identity cannot be proven, the honest behaviour is to REFUSE the lossy
  * export and steer the user to the two paths that keep every edit:
@@ -50,6 +50,16 @@ export function classificationDiffersFromSource(provenance: string, editEpoch: n
   return provenance !== 'source' || editEpoch > 0;
 }
 
+// The hand-edit rules live with the cloud they read; every caller imports them from here.
+export {
+  classesChangedInApp,
+  classesHandEdited,
+  classesHandEditedInSession,
+  producerClassesEditedInViewer,
+  producerClassesIntact,
+  type ClassOriginFacts,
+} from '../model/PointCloud';
+
 /** Whether this exact combination would silently drop in-session class edits. */
 export function fullResWouldDropClassEdits(input: FullResClassExportInput): boolean {
   return input.fullRes && input.includeClassification && input.hasClassEdits;
@@ -79,7 +89,7 @@ export const FULL_RES_CLASS_EDITS_REFUSAL =
  */
 export const FULL_RES_CLASS_EDITS_MID_EXPORT_REFUSAL =
   'Points were reclassified while the full-resolution re-decode was running, so '
-  + 'nothing was written — the file would have carried the re-decoded classes and '
+  + 'nothing was written: the file would have carried the re-decoded classes and '
   + 'silently dropped those edits. Untick "convert at full resolution" to export '
   + 'them at display resolution, or untick "Include classification" to export the '
   + 'full scan without them.';

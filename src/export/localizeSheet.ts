@@ -15,12 +15,12 @@
 import { languageInfo, type ExportLanguage } from '../i18n/languages';
 import { ENGLISH, type ExportLocale } from '../i18n/exportLocale';
 import { restyleNumbers } from '../i18n/numberStyle';
-import { fill } from '../i18n/message';
+import { escapeRe, fill, type TemplateMatcher } from '../i18n/message';
 
 /** One phrase in each export language, in the order of `EXPORT_LANGUAGES`. */
-export type SheetTextRow = readonly [en: string, es: string, pt: string, fr: string, de: string];
+type SheetTextRow = readonly [en: string, es: string, pt: string, fr: string, de: string];
 
-export const SHEET_TEXT_COLUMN: Readonly<Record<ExportLanguage, 0 | 1 | 2 | 3 | 4>> = { en: 0, es: 1, pt: 2, fr: 3, de: 4 };
+const SHEET_TEXT_COLUMN: Readonly<Record<ExportLanguage, 0 | 1 | 2 | 3 | 4>> = { en: 0, es: 1, pt: 2, fr: 3, de: 4 };
 
 export interface SheetWords<K extends string> {
   readonly locale: ExportLocale;
@@ -37,7 +37,7 @@ export interface SheetWords<K extends string> {
 }
 
 /** The rows with a part in the machinery itself. */
-export interface SheetTextRoles<K extends string> {
+interface SheetTextRoles<K extends string> {
   /** The "(unit unverified)" a figure can carry. */
   readonly unverified: K;
   /** The footer's draft note, with the language's name as `{u_name}`. */
@@ -47,9 +47,8 @@ export interface SheetTextRoles<K extends string> {
   readonly listAnd?: K;
 }
 
-interface Matcher<K> { readonly key: K; readonly res: readonly RegExp[]; readonly names: string[]; readonly weight: number }
+interface Matcher<K> extends TemplateMatcher { readonly key: K }
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** The localizer of one catalog. The matchers are built once, when the sheet's chunk loads. */
 export function sheetLocalizer<K extends string>(

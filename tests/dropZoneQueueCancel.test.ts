@@ -53,7 +53,7 @@ describe('multi-file drop cancel scope', () => {
     const t = await setup(cancellable);
     t.drop('a.las', 'b.las', 'c.las');
     await t.flush();
-    expect(t.toast.find('olv-toast-queue')[0].textContent).toBe('Opening 1 of 3 —');
+    expect(t.toast.find('olv-toast-queue')[0].textContent).toBe('Opening 1 of 3:');
     expect(t.cancel.cls.has('olv-hidden')).toBe(false);
     expect(t.cancel.textContent).toBe('Cancel this file');
     expect(t.cancel.attrs['aria-label']).toBe('Cancel loading this file');
@@ -70,7 +70,7 @@ describe('multi-file drop cancel scope', () => {
     t.cancel.fire('click');
     await t.flush();
     expect(t.opened).toEqual(['a.las', 'b.las']);
-    expect(t.toast.find('olv-toast-queue')[0].textContent).toBe('Opening 2 of 3 —');
+    expect(t.toast.find('olv-toast-queue')[0].textContent).toBe('Opening 2 of 3:');
   });
 
   it('Cancel remaining files stops the current file and starts no other', async () => {

@@ -12,7 +12,7 @@
   display: flex; align-items: center; gap: var(--space-sm);
   min-height: 24px; padding: 0;
   cursor: pointer; list-style: none; user-select: none;
-  font-family: var(--font); font-size: var(--text-xs); font-weight: 600;
+  font-family: var(--font); font-size: var(--text-sm); font-weight: 600;
   letter-spacing: 0.01em; text-transform: none; color: var(--text-faint);
   transition: color var(--dur-fast) var(--ease-standard);
 }
@@ -67,9 +67,9 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
 }
 /* The hero word — large, the unmistakable focal point of the panel. */
 .olv-analyse-assess-verdict { font-size: var(--text-2xl); font-weight: 600; line-height: 1.05; letter-spacing: -0.01em; }
-.olv-analyse-assess-reason { font-size: var(--text-xs); color: var(--text-dim); margin-top: var(--space-sm); overflow-wrap: anywhere; }
-.olv-analyse-assess-use { font-size: var(--text-xs); color: var(--text-faint); margin-top: 3px; }
-.olv-analyse-assess-caution { font-size: var(--text-xs); color: var(--text-faint); margin-top: var(--space-2xs); }
+.olv-analyse-assess-reason { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim); margin-top: var(--space-sm); overflow-wrap: anywhere; }
+.olv-analyse-assess-use { font-size: var(--text-sm); color: var(--text-faint); margin-top: 3px; }
+.olv-analyse-assess-caution { font-size: var(--text-sm); color: var(--text-faint); margin-top: var(--space-2xs); }
 .olv-analyse-assessment.is-good .olv-analyse-assess-verdict { color: var(--rating-excellent); }
 .olv-analyse-assessment.is-preview .olv-analyse-assess-verdict { color: var(--caution); }
 .olv-analyse-assessment.is-preview .olv-analyse-assess-caution { color: var(--caution); }
@@ -79,7 +79,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
    Limited". The gate stopped this surface; the colour says so unambiguously. */
 .olv-analyse-assessment.is-blocked .olv-analyse-assess-verdict { color: var(--rating-blocked); }
 .olv-analyse-assessment.is-blocked .olv-analyse-assess-caution { color: var(--rating-blocked); }
-.olv-analyse-assess-not { font-size: var(--text-xs); color: var(--text-faint); margin-top: var(--space-2xs); }
+.olv-analyse-assess-not { font-size: var(--text-sm); color: var(--text-faint); margin-top: var(--space-2xs); }
 
 /* Export readiness — the SECOND axis, distinct from surface quality. Its colour
    reuses the rating tokens so it never introduces a new hardcoded hue. */
@@ -90,20 +90,23 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
 .olv-analyse-assess-export-label {
   font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.02em; color: var(--text-faint);
 }
-.olv-analyse-assess-export-verdict { font-size: var(--text-sm); font-weight: 600; }
-.olv-analyse-assess-export-reason { font-size: var(--text-xs); color: var(--text-dim); overflow-wrap: anywhere; }
+.olv-analyse-assess-export-verdict { font-size: var(--text-body); line-height: var(--leading-body); font-weight: 600; }
+.olv-analyse-assess-export-reason { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim); overflow-wrap: anywhere; }
 .olv-analyse-assess-export.is-good .olv-analyse-assess-export-verdict { color: var(--rating-excellent); }
 .olv-analyse-assess-export.is-preview .olv-analyse-assess-export-verdict { color: var(--caution); }
 .olv-analyse-assess-export.is-blocked .olv-analyse-assess-export-verdict { color: var(--rating-blocked); }
 
-/* Derived complexity: the VRM/TPI figures with window and units, in Surface
-   model stats. Descriptive (never a good/bad colour); its density caveat sits
-   outside that disclosure and reuses the .olv-caveat primitive. */
-.olv-analyse-derived-value {
-  font-size: var(--text-body); color: var(--text-dim); overflow-wrap: anywhere;
+/* Derived complexity: one block with the plain result and its density caveat
+   (the .olv-caveat primitive) at rest; the VRM/TPI figures with window and
+   units sit in a closed disclosure under it. Descriptive, never a good/bad
+   colour. */
+.olv-analyse-derived-value,
+.olv-analyse-derived-detail {
+  font-size: var(--text-sm); color: var(--text-dim); overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums; margin-top: var(--space-xs);
 }
-.olv-analyse-derived-caveat { margin-top: var(--space-xs); }
+.olv-analyse-derived-caveat,
+.olv-analyse-derived-stats { margin-top: var(--space-xs); }
 
 /* Supporting metrics — compact pills under the hero; colour from each metric's
    own rating, not the overall status, so one weak signal stays visible. */
@@ -115,7 +118,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
   padding: var(--space-2xs) 7px; border-radius: var(--radius-pill);
   border: 0.5px solid var(--hairline); background: rgba(255, 255, 255, 0.03);
 }
-/* v0.4.6 (design audit 2.1): metric sublabel demoted from uppercase-mono to
+/* Metric sublabel in
    calm sentence-case sans — it's a caption, not a section header. The VALUE
    keeps its tabular treatment + rating colour (real numeric readout). */
 .olv-analyse-assess-metric-label {
@@ -131,7 +134,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
 .olv-analyse-assess-metric.is-poor .olv-analyse-assess-metric-value { color: var(--rating-weak); }
 .olv-analyse-assess-metric.is-unknown .olv-analyse-assess-metric-value { color: var(--text-faint); font-style: italic; }
 
-/* Density reduction (v0.4.6 saturation audit): the nine chips are tiered. A
+/* Density reduction: the nine chips are tiered. A
    PRIMARY row of the decisive few stays always-visible; the full grouped set
    lives in an "All metrics" disclosure (default open on desktop, collapsed on
    mobile, set imperatively). Nothing is hidden from a trust decision — only the
@@ -159,7 +162,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
   margin-top: var(--space-md); padding-top: var(--space-sm);
   border-top: 0.5px solid var(--hairline);
 }
-/* v0.4.6 (design audit 2.1): in-card sub-group eyebrow → sentence-case sans. */
+/* In-card sub-group eyebrow in sentence-case sans. */
 .olv-analyse-workflow-head {
   font-family: var(--font); font-size: var(--text-2xs); font-weight: 600;
   text-transform: none; letter-spacing: 0; color: var(--text-faint);
@@ -174,13 +177,13 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
   display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs); min-width: 0;
 }
 .olv-analyse-workflow-label { font-size: var(--text-xs); color: var(--text-dim); }
-.olv-analyse-workflow-note { font-size: var(--text-2xs); color: var(--text-faint); overflow-wrap: anywhere; }
+.olv-analyse-workflow-note { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); overflow-wrap: anywhere; }
 .olv-analyse-workflow-row.is-good .olv-analyse-workflow-glyph { color: var(--rating-excellent); }
 .olv-analyse-workflow-row.is-caution .olv-analyse-workflow-glyph { color: var(--caution); }
 .olv-analyse-workflow-row.is-blocked .olv-analyse-workflow-glyph { color: var(--rating-blocked); }
 .olv-analyse-workflow-row.is-blocked .olv-analyse-workflow-label { color: var(--text-faint); }
 
-/* Terrain Products (v0.4.5) — the compact per-product status list rendered
+/* Terrain Products: the compact per-product status list rendered
    ABOVE the workflow checklist. Real <ul>/<li> semantics (the reset below
    strips the marker, not the role); the verdict is carried by the status
    WORD next to the glyph, so colour is reinforcement, never the message. */
@@ -188,7 +191,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
   margin-top: var(--space-md); padding-top: var(--space-sm);
   border-top: 0.5px solid var(--hairline);
 }
-/* v0.4.6 (design audit 2.1): in-card sub-group eyebrow → sentence-case sans. */
+/* In-card sub-group eyebrow in sentence-case sans. */
 .olv-analyse-products-head {
   font-family: var(--font); font-size: var(--text-2xs); font-weight: 600;
   text-transform: none; letter-spacing: 0; color: var(--text-faint);
@@ -214,12 +217,12 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
 /* Line two: the engine-selected reason, IN FULL — it wraps, never ellipsizes,
    and indents under the label so the glyph column stays a clean rail. Absent
    on Ready rows (a ready product needs no excuse). */
-/* v0.4.6: the per-product reason is an honest limit — it rides the
+/* The per-product reason is an honest limit, so it rides the
    caveat primitive (tinted bg + left-rule), keeping its indent under
    the glyph rail. The rule hue is set per status below (preview amber,
    blocked violet). */
 .olv-analyse-product-reason {
-  font-size: var(--text-2xs); color: var(--text-dim); line-height: 1.45;
+  font-size: var(--text-sm); color: var(--text-dim); line-height: 1.45;
   margin-left: calc(1em + var(--space-sm)); margin-top: var(--space-2xs);
   white-space: normal; overflow-wrap: break-word; min-width: 0;
   padding: var(--space-xs) var(--space-md);
@@ -231,8 +234,8 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
   --caveat-rule: var(--rating-blocked);
   background: color-mix(in srgb, var(--rating-blocked) 9%, transparent);
 }
-/* v0.4.6 (design audit 2.1): "Reason" → quiet sentence-case sans.
-   The reason is now a collapsed <details> toggle (a product whose reason simply
+/* "Reason" in quiet sentence-case sans.
+   The reason is a collapsed <details> toggle (a product whose reason simply
    repeats the verdict is suppressed entirely; only a product-specific reason
    renders, collapsed). The <summary> is the clickable label. */
 .olv-analyse-product-reason > summary.olv-analyse-product-reason-label {
@@ -282,15 +285,15 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
 .olv-analyse-why { margin-top: var(--space-sm); }
 /* The cause line keeps its caution hue: it names what holds the verdict back. */
 .olv-analyse-why-summary { color: var(--caution); }
-/* v0.4.6 (design audit 2.1): cause/fix sub-eyebrow → sentence-case sans. */
+/* Cause/fix sub-eyebrow in sentence-case sans. */
 .olv-analyse-why-subhead {
-  font-family: var(--font); font-size: var(--text-2xs); font-weight: 600;
+  font-family: var(--font); font-size: var(--text-sm); line-height: var(--leading-body); font-weight: 600;
   text-transform: none; letter-spacing: 0; color: var(--text-faint);
   margin-top: var(--space-sm);
 }
 .olv-analyse-why-list { margin: var(--space-2xs) 0 0; padding-left: var(--space-lg); }
 .olv-analyse-why-cause, .olv-analyse-why-fix {
-  font-size: var(--text-xs); color: var(--text-dim); margin-bottom: var(--space-2xs);
+  font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim); margin-bottom: var(--space-2xs);
   overflow-wrap: anywhere;
 }
 .olv-analyse-why-cause { color: var(--text-faint); }
@@ -329,7 +332,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
 .olv-analyse-sublabel {
   font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.02em; color: var(--text-faint);
 }
-.olv-analyse-caption { font-size: var(--text-2xs); color: var(--text-faint); font-variant-numeric: tabular-nums; text-wrap: pretty; }
+.olv-analyse-caption { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); font-variant-numeric: tabular-nums; text-wrap: pretty; }
 /* Colour-ramp legend under a raster tile. */
 .olv-analyse-legend { display: flex; flex-direction: column; gap: var(--space-2xs); }
 .olv-analyse-legend-bar { height: 6px; border-radius: var(--radius-xs); border: 0.5px solid var(--hairline); }
@@ -339,6 +342,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
 }
 /* Discrete 3-stop coverage legend (green/yellow/red = strong/moderate/weak). */
 .olv-analyse-coverage-legend { display: flex; flex-direction: column; gap: var(--space-2xs); }
+.olv-analyse-coverage-legend[hidden] { display: none; }
 .olv-analyse-coverage-legend-item {
   display: flex; align-items: center; gap: var(--space-2xs);
   font-size: var(--text-2xs); color: var(--text-faint);
@@ -404,7 +408,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
 /* Click-to-sample readout under a raster tile. */
 .olv-analyse-raster.is-samplable { cursor: crosshair; }
 .olv-analyse-sample {
-  font-size: var(--text-2xs); color: var(--text-dim);
+  font-size: var(--text-sm); color: var(--text-dim);
   font-variant-numeric: tabular-nums; padding: var(--space-2xs) 0;
   border-top: 0.5px dashed var(--hairline);
 }
@@ -461,7 +465,7 @@ details[open] > :is(.olv-why-summary, .olv-fit-caveats-summary, .olv-analyse-wor
 }
 
 /* Stratified RMSE breakdown (by slope band / surface zone). */
-.olv-analyse-strata { font-size: var(--text-xs); color: var(--text-faint); margin-top: var(--space-2xs); }
+.olv-analyse-strata { font-size: var(--text-sm); color: var(--text-faint); margin-top: var(--space-2xs); }
 
 /* USGS 3DEP Quality Level badge in the Analyse panel validation section. */
 .olv-analyse-ql {

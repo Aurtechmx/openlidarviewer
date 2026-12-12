@@ -80,7 +80,9 @@ describe('lint:known-limitations', () => {
     it('fails when a leg outside ci-green is said to block', () => {
       const ci = realRead(CI)!.replace(/(needs: \[[^\]]*), e2e-firefox/, '$1');
       expect(ciGreenNeeds(ci)).not.toContain('e2e-firefox');
-      const p = problemsFor(withOverride(CI, ci));
+      const doc = `${realRead(DOC)}\n\nFirefox blocks a merge.\n`;
+      const read = (q: string): string | null => (q === CI ? ci : q === DOC ? doc : realRead(q));
+      const p = problemsFor(read);
       expect(p.some((x) => x.includes('says Firefox blocks'))).toBe(true);
     });
   });

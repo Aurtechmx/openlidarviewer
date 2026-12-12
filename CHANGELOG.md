@@ -4,91 +4,396 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ## [Unreleased]
 
+## [0.7.2-alpha.1] - 2026-12-12
+
+A development cut on the way to v0.7.2, archived with the version DOI
+https://doi.org/10.5281/zenodo.25102988. v0.7.1 is the latest full release.
+The limits of this build are in
+[KNOWN_LIMITATIONS_v0.7.2-alpha.1.md](docs/releases/KNOWN_LIMITATIONS_v0.7.2-alpha.1.md),
+and methods and test results are in
+[VALIDATION_REPORT_v0.7.2-alpha.1.md](docs/releases/VALIDATION_REPORT_v0.7.2-alpha.1.md).
+
 ### Added
 
-- Height colours of a loaded scan can be sun shaded, with a strength, direction and height for the sun. It is off by default and changes the display only; the colour legend and exported colourbar say when it is on.
-- The Profile Workbench can export every return a section accepted, as a CSV with a JSON receipt in one ZIP. The receipt states the sources and their digests, class provenance, Withheld counts, display filter and units.
-- Light and Dark profile sheets print the measurement's support grade and its caption at the head of sheet one and on the technical notes. Classic prints them on the technical notes.
-- Focus clipped region, on the Clip page and in the command palette, moves the view to what a Keep inside clip keeps.
-- Typing a kind of measurement in the command palette arms it.
-- Closing the profile export dialog without exporting keeps what you typed, in memory, until you export, discard it or close the scan. The paper is remembered for the session.
-- The Light and Dark contour map sheets, the Terrain Intelligence report and the Contour Studio PDF can be written in Spanish (Mexico), Portuguese (Brazil), French or German, with either number style. The Flow Pulse drainage sheet can be written in Spanish (Mexico). The translations are drafts until reviewed, and every sheet or report says so. A terrain report or Contour Studio PDF holding a sentence with no translation is written entirely in English and says so. Data files stay in English.
-- The PDF report, site KML, findings and integrity report carry each measurement's support grade and the Measure panel's caption for it. A chain total says how many of its members are graded red.
-- Export PDF on a profile opens a dialog for what the sheets should carry: title, subtitle, project, client, location, company, your own logo (PNG, JPEG, WebP or SVG, on every Light and Dark sheet), the people who prepared, checked and approved it, drawing number, revision, date, status (Preliminary, For review or Issued), an issues table, names for the two ends, up to eight marked points on the section, notes, language, numbers, units, paper (A3 or Tabloid) and file name. Every field is optional. The job is saved with the session and the rest of a profile's words with its measurement; the company, logo and people are kept on the device only when asked for, and never in a session file. Measured figures, sources and the suitability and general notes cannot be edited or left out. Classic prints the fields its title block has.
-- The Light and Dark profile sheets can be written in Spanish (Mexico), Portuguese (Brazil), French or German, with either number style. The translations are drafts until reviewed, and every sheet's footer says so. Text the user types is printed as typed.
-- Export languages: the space and object report, the floor plan preview and the Studio image card can be written in Spanish (Mexico), Portuguese (Brazil), French or German, chosen under Language next to the Report PDF button, apart from the app's language. A Numbers choice writes figures as 1,234.5 or 1 234,5, defaulting to the language's usual style. Reports, plans and cards in a language not yet reviewed say so. English output with point decimals is unchanged.
-- Light and Dark styles for the contour map sheet PDF, chosen in the export dialog with Light as the default. The sheet draws shaded relief from four lights with a faint elevation tint under the contours, cut to the scan footprint; areas inside the footprint without ground are hatched; the footprint is outlined; and the highest and lowest measured ground are marked. A side panel (right of the map on a landscape sheet, below it on a portrait one) carries the legend, an elevation ramp with a histogram, the scale, the north arrow, a data block, the hold-out accuracy rows and the readiness and evidence lines. Classic draws the earlier sheet, byte for byte.
-- A true-north arrow on the Light and Dark map sheets of a projected CRS, turned by the angle between grid north and true north at the map centre and labelled with it. A georeferenced sheet whose CRS has no projection definition here keeps the Grid N arrow, and a local frame says that north is unknown.
-- The contour SVG download uses the style last chosen for the map sheet, with the relief embedded as an image.
-- The contour deliverable README states which vertical CRS its DTM GeoTIFF carries, or why it carries none, as the DEM package README does.
-- Light and Dark styles for the profile sheet, following the sheet style chosen for the session (Light by default). Sheet one draws a plan strip along the line from the terrain analysis of the same scan (left out, with the reason, when there is none), the corridor's returns under the ground line, the gaps in ground returns as dashed links, the points where an index contour meets the line, the station band with accepted returns per metre, and a grade chart over 10 m of chainage, beside a panel with the length, relief, endpoint gradient and steepest grade over 10 m, the legend, a data block and every general note. The notes, method and schedule sheets take the style's type and colours with their content unchanged. Returns are drawn only when they sit on the ground line they were sampled into. Classic draws the earlier set, byte for byte. The profile section image takes the same style.
-- Measurements and annotations on the Light and Dark map sheets. The map dialog has an Include measurements option, on by default when the analysed scan has measurements. Each measurement is drawn and lettered on the map and listed in the side panel with the Measure panel's figure, its support grade and the caveats the panel prints (a volume's base level, a partial read, an unverified unit). Annotations are numbered on the map and listed in the panel grouped by type, issues first.
-- The measurement CSV and GeoJSON exports carry each measurement's support grade and the panel's caption for it, as `support_grade` and `support`.
-- The terrain report, the space report, the Contour Studio PDF, the floor plan SVG, the scan report PDF and the Studio image card follow the sheet style chosen for the session. In Light and Dark the reports take the style's paper, ink and typefaces with the same content, and the floor plan and the Studio card take the style's colours. Classic draws each one as before, byte for byte.
-- A Sheet style choice (Light, Dark, Classic) on the Export tab and under the report buttons of a room or object scan, so those scans can pick a style without a terrain run. It shows the same session choice as the map sheet dialog.
-- A contour map PNG: "Contour map (PNG)" in the Export mode's terrain lane and a PNG button beside the map sheet PDF in Contour Studio. It is the contour SVG sheet in the style last chosen, drawn at twice its size, with the export provenance in the PNG's text chunks. It passes the same evidence permit as the other contour files.
+- A sheet style for exports: Light (the default), Dark or Classic, the earlier layout. It is chosen on the Export tab, in the map sheet dialog and under the report buttons of a room or object scan. The terrain report, space report, Contour Studio PDF, floor plan SVG, scan report PDF and Studio image card follow it; Classic draws each one as v0.7.1 did, byte for byte.
+- Light and Dark contour map sheets: shaded relief with a faint elevation tint under the contours, cut to the scan footprint, the footprint outlined, gaps hatched and the highest and lowest ground marked, with a side panel for the legend, elevation ramp, scale, north arrow, data block and hold-out figures.
+- A true-north arrow on Light and Dark map sheets of a projected CRS, labelled with its angle from grid north. A CRS with no projection definition keeps the Grid N arrow, and a local frame says north is unknown.
+- Measurements and annotations on the Light and Dark map sheets, under an Include measurements option. Each measurement is lettered on the map and listed with its figure, support grade and caveats; annotations are numbered and listed by type, issues first.
+- Light and Dark profile sheets: the ground as a filled cut face, the corridor returns, gaps as dashed links, index contour crossings, the station band with return density, a grade chart over 10 m, the section at true proportion and a plan strip from the terrain run. Nothing is set below 9.5 pt, and horizontal scales add 1:125, 150, 300, 400, 600 and 750. The section image takes the same style.
+- Title block details for profile sheets: title, subtitle, project, client, location, company, logo, the people who prepared, checked and approved it, drawing number, revision, date, status, an issues table, end names, up to eight marked points and notes. All are optional. The job is saved with the session; company, logo and people stay on the device only when asked, never in a session file. Measured figures, sources and the suitability notes cannot be edited or left out.
+- A live preview in the profile and contour map export dialogs, drawn from the PDF itself, with zoom and pages; on a phone it sits under a Preview tab. Export saves the page shown, and waits while a change is being drawn. A sheet that shortens typed text says which field. If the page cannot be drawn in the browser, Export still saves the sheet and says so.
+- Orientation choices: Auto, Portrait or Landscape for profile and contour map sheets (Auto picks the larger drawing), Portrait or Landscape for the drainage sheet, and Landscape for the scan report.
+- A Background choice for Light profile and contour map sheets: Tinted, White, or White with lines only. White fills no page background, and lines only also leaves off the relief and tint and says so on the sheet.
+- Export languages: Spanish (Mexico), Portuguese (Brazil), French and German for the Light and Dark sheets, the terrain report, the Contour Studio PDF, the space and object report, the floor plan preview, the Studio image card and the drainage sheet, with 1,234.5 or 1 234,5 numbers. The language is chosen at export, apart from the app's language. The translations have not yet been reviewed, and each sheet says so; a report holding an untranslated sentence is written in English and says so. Text you type is printed as typed, and data files stay in English.
+- The drainage sheet carries a scale bar, a north arrow and the sheet's coordinate system.
+- A contour map PNG, from the Export tab or Contour Studio, with the export provenance in the PNG text. The contour SVG uses the last sheet style, with the relief embedded.
+- Light and Dark sheets set figures in Figtree with tabular numerals and embed every font. The offline copy includes the sheet typefaces and the browser check script.
+- Each measurement's support grade is printed on the profile sheets, the PDF report, site KML and the integrity report, and written to the measurement CSV and GeoJSON as `support_grade` and `support`. A chain total says how many of its members are graded red.
+- Export of a LAS or LAZ file streamed from disk: the export reads the file again in parts and writes every point the clip box keeps, or the whole file, with every attribute, flag and the file's CRS, in any point-cloud format the Export tab offers. More points than fit in 1 GiB of records are refused, and the read can be cancelled.
+- A streamed COPC scan can be cropped to a Keep inside clip box and exported at full resolution, read from the file with its stored values and counted as "Clipped: k of n points", with progress and Cancel. A box that keeps no points or too many is refused with the reason.
+- Analyse the clip box from the file, for a Keep inside clip box over a streamed COPC scan, builds the surface inside the box at full density.
+- Analyse this area reads every point inside a closed Area measurement of an open COPC scan, whatever the display budget holds, and reports only the inside. The DEM package carries a JSON receipt of the polygon, settings, counts and digests, and Check a receipt repeats a receipt against the open scan. Ground density from a drawn area is stated, not graded.
+- Show ground support on the relief map marks cells with ground returns, cells filled from neighbours and gaps. A click reads the returns in the cell and the distance to the nearest measured cell. Light and Dark profile sheets mark the same along the line.
+- Compare ground methods in the Profile Workbench draws the file's class 2 ground beside the ground OLV's SMRF filter finds, with the signed difference, in the section PNG, returns ZIP and profile sheet.
+- The Profile Workbench exports every accepted return as CSV with a JSON receipt that states sources, digests, class provenance, Withheld counts and units. It offers Re-read section when its section no longer matches the line.
+- Height colours can be sun shaded, with strength, direction and height for the sun. It is off by default, changes the display only, and the legend says when it is on.
+- Flow Pulse depressions carry their storage to spill in m³ in the depression CSV and the watershed study, empty with the reason in raw mode or with units not in metres.
+- The main-channel profile draws the ground beside the filled surface, and the Flow Pulse package lists the channel stations with both heights.
+- A snapped Flow Pulse outlet shows the contributing area at the clicked cell and at the outlet, and the rainfall section compares the peak flow at three intensities.
+- Draco-compressed glTF and GLB files open, decoded in the parse worker with no download, so it works offline. A file whose Draco data cannot be read is refused with the reason.
+- LAS 1.4 exports keep 16-bit RGB, near-infrared, extra bytes, and 16-bit colour from PLY and E57. An output that cannot hold them names what is lost and needs a tick, and the file records it.
+- E57 scans stored in spherical coordinates open, placed by their pose. A scan with no usable coordinates is skipped with a warning and its records stay in the declared total.
+- Files from a public dataset carry its credit (publisher, survey, tile, period, address and terms) into KML, PDFs, images, GIS packages, point files and the session.
+- Point list headers may name heights and horizontal columns by common names (elevation, alt, easting, lon and others), use semicolons or quoted names, and hold names with spaces when tab-separated. See [supported-formats.md](docs/supported-formats.md).
+- A point list read by position under a header the viewer does not know carries a load warning naming the line.
+- Local coordinates in metres, US survey feet or feet for a file with no unit of its own. An E57 with no coordinate metadata opens as local metres.
+- Save session stores the class changes of a loaded scan (hand edits, Clear classes, Auto-classify and Fill unclassified points) and puts them back when the same file is open, as undo steps. Class data past 32 MiB, or a file past 64 MiB, is left out and the scans are named. Sessions keep version 8 with one optional field, `classChanges`, which v0.7.1 ignores.
+- Move view, on the active-tool pill or by holding Space, moves the camera without ending a measurement or lasso.
+- Clip box face handles with Undo resize, plus and minus buttons on touch screens, and Focus clipped region.
+- Vertices of an open shape can be dragged, annotation pins can be moved, and an Issue can carry an Observed date.
+- The command palette arms a measurement by name and adds Open from URL and Open public dataset. The notice of a session waiting for its scan offers Open scan.
+- Browsers older than Safari 16.4, Chrome 98 or Firefox 114 get a message saying so. [FEATURES.md](docs/FEATURES.md) lists the minimum and full-layout versions.
+- The profile export dialog keeps what you typed, in memory, until you export, discard it or close the scan.
+- The report verifier can compare a source file you choose with the source digest the report records, and says whether the file's bytes match.
 
 ### Changed
 
-- Export on a profile in the Results list opens that profile's PDF export, and the dialog states the profile, survey, units and page. Other measurements and findings export together from Export all. A result that is deleted, hidden, or from a closed or different scan is refused with the reason.
-- The streaming panel states point counts in one format, and closes its Nodes, Points and Cache rows when the view is ready.
-- The Analyse panel no longer repeats the contour Show and Opacity controls, the canopy height figures, the sample hint, the PNG button and the Validation detail heading. The contour key states what sparse ground, interpolated and gap mean, and the derived complexity density caveat is visible without opening a section.
-- A profile in the Measurements list has one remove button, Clear profile, and no corner icon on its chart; the chart and Open in Profile Workbench still open the larger view. A distance row says in the headline tooltip that the length is the slant, instead of repeating it.
-- Names: Full-cloud grade is now Full-cloud check, Classify (derive) is Auto-classify scan (derive), Classify gaps is Fill unclassified, and Save view state is Save current view.
-- Messages that ask for a page reload say that it closes open scans. Help says that a session file holds no points and no class edits. The batch converter and the Export panel give the same reason LAZ output is unavailable.
-- The Light and Dark profile set is redrawn. Sheet one gives the drawing the full width, with the ground as a filled cut face, the station figures on its base, the headline figures marked on the section, and the same section at true proportion. The technical notes are grouped, the station schedule draws each grade, and the method sheet shows the returns of one station with the height kept for them when that height can be reproduced. Nothing is set below 9.5 pt. General notes are printed in full once, on the method sheet, and the issues table once; every sheet's footer carries the status and the suitability note. Horizontal scales step through 1:125, 150, 300, 400, 600 and 750 as well, and below 1:100 for a short line. Classic is unchanged.
-- The 3D view uses a reversed floating-point depth buffer where the graphics backend supports it (WebGPU, and WebGL 2 with EXT_clip_control), and keeps the logarithmic buffer elsewhere. On a 3-million-point test the point pass took 10 to 14 ms per frame with reversed depth against 15 to 31 ms with the logarithmic buffer, on both backends, and the reversed buffer separated surfaces ten times closer together (one part in ten million of the distance). The eye-dome lighting pass now reads the depth encoding when its shader is built. Eye-dome shading now has the right strength in orthographic views, where depth is linear, and a lasso on WebGPU no longer selects points behind an orthographic camera. `scripts/bench-depth-mode.mjs` reruns the measurement; the record is in `validation/performance/depth-mode`.
-- Light and Dark sheets set figures, ticks and data values in Figtree with tabular numerals in place of Courier, so every font is embedded. Data keys are printed as written (RMSEz, not RMSEZ), section labels are letterspaced, and negative headline figures take a minus sign. The terrain and space reports set their provenance as a two-column table. The styled profile set's continuation pages are set at 1.08 times Classic, which saves two nearly empty pages on a typical profile.
+- The sheet style is remembered on this device and is not saved in a session file. A stored value that is not a style reads as Light.
+- The Light and Dark contour map sheet is two pages: the map with title, legend, scale bar and north arrow first, and the data, lists, accuracy figures, notes, credit and appendix on the second. A 1000 m tile on Letter portrait is drawn 182 mm on a side, where it was 77 mm.
+- The Light and Dark contour map sheet labels only index contours and draws three line styles: index and intermediate solid on measured ground, and a light dash over filled cells or low-confidence gaps.
+- Light and Dark map sheets print a rounded scale (the fit-to-frame ratio rounded up to two significant figures) and set coordinate labels inside the frame. The watershed study and drainage sheet maps do the same and hatch the area outside the scanned grid.
+- The Light and Dark profile drawing, plan strip, station band and grade chart span the full width between the page margins.
+- Contour intervals are offered only when they draw at least one line, in feet on a foot scan, or marked "(vertical unit unverified)" when the unit is not known.
+- When Contour Studio exports are previews, the line under the map sheet button names the step that would make them Ready, such as adding a vertical datum or analysing the whole scan.
+- Contour Studio reads top to bottom: purpose, map sheet, other exports, review, then settings. On a phone the Contours page opens at full height. Include sensitivity and Include attention sit under the DEM (ZIP) button they change.
+- The map sheet dialog folds the scan's measured figures under Technical details, says beside Export what limits the sheet, remembers paper and orientation on this device and starts on Letter or A4 by region.
+- Export dialogs say "Updating the page…" while a change is drawn. A refused profile PDF or Contour Studio export says why beside its button.
+- Panels share one look: one bright button for the next step, quiet text buttons for the rest, amber for notices and destructive choices, and a gradient button only for a final export. Text follows one type scale, and the workspace tabs are a step track.
+- The Analyse home shows Terrain first, with Contours, Flow Pulse and Terrain Access as its branches. A Preview or Limited run is marked with a notice.
+- The Terrain and Analyse panels show each figure once, and fold the holding-back reasons and complexity statistics.
+- A running analysis shows a card with its stages and elapsed time; Flow Pulse and Terrain Access keep Cancel on it.
+- Flow Pulse and Terrain Access compute in a background worker with Cancel. Results, run records and packages are unchanged.
+- An idle scene wakes every 1.75 seconds instead of four times a second.
+- The 3D view uses a reversed depth buffer where the backend supports it (WebGPU, and WebGL 2 with EXT_clip_control), and the logarithmic one elsewhere.
+- With a clip box on, terrain analysis reads only the loaded points the clip keeps, and the outputs and analysed basis describe that region. A clip that keeps no point is refused.
+- The Contours in 3D controls are one card with a show switch, a line style preview, Opacity, Lift and Index lines (Same or Bolder).
+- Results rows are slimmer, and a finished profile opens in the Profile Workbench in one click. Export on a profile in Results opens its PDF export.
+- While the Profile Workbench is docked, the action bar and status line sit at the foot of the window, and the workbench top edge has a grip.
+- The clip box page is one card, and a drawn box's result card leads with its two sides.
+- Frame all is first in the dock and on the R key. The view cube starts off on a desktop, and a clip left on shows in the state strip with Turn off.
+- The Export tab lays the point-cloud export out as check, format, options and export, and has a Session row. The LAZ pill is gone; Compress shows for LAS only.
+- Renamed controls: Full-cloud check, Auto-classify scan, Fill unclassified points and Save current view. Each sheet and report has one name across the app.
+- The Classes page has two sections. Auto-classify offers the one run that fits the scan, can be cancelled and leaves a result card with counts, ground support and Restore earlier classes. Fix by hand offers only the classes the point format defines, can limit edits to points of one class, and has Keep drawing.
+- A scan with no classes reads "No classes in this file", with an Auto-classify scan button on the Data tab.
+- The classifier's figure is named Ground support and reads "(heuristic, not accuracy)". Auto-classify and Fill unclassified points refuse a scan in degrees.
+- Bridge deck has its own colour in both class palettes.
+- A terrain run calls its DTM ground classified only when the producer's class 2, as delivered, built it. A tile that still holds unclassified points reads Review after a run, because the ground filter built its DTM.
+- A terrain run whose ground came from the SMRF filter is graded Preview, not Good, in the terrain report, the Dataset Story and the exports. Runs on the producer's class 2 keep Good.
+- RMSEz rows are labelled "Random hold-out RMSEz" everywhere, with units and two decimals, and defined as the error at held-out scan points, not at independent check points. The English Contour Report names the mode "hold-out cross-validation".
+- Hold-out error is scored on the delivered raster's own grid (`olv.validation.holdout-rmse@3`); figures can differ from v0.7.1 on the same scan.
+- Ground Visibility rates the share of class 2 returns and the cells that hold ground.
+- Contour DXF files are complete R2010 drawings with elevations in the drawing unit; with no declared vertical unit the drawing is 2D and says so.
+- The main GeoJSON in Complete (ZIP) is in longitude and latitude, or left out with the reason. The WGS 84 contour GeoJSON splits lines that cross 180° longitude.
+- Exports name where the CRS came from in plain words, for example "from the catalogue entry, not the file".
+- Credits read "Source:" and "Terms:" once, and sheets print addresses as host and path.
+- Scan reports name the linear unit in words, such as "US survey foot (1200/3937 m)", and add the height unit when it differs.
+- A scan that declares a named local frame has that frame named across the Dataset Story, Export and load prompt.
+- Imperial profile outputs state that they use the international foot (1 ft = 0.3048 m). On a US survey foot scan the profile's highest and lowest elevations read in US survey feet.
+- The profile headline labels its length as 3D, with the horizontal length under it, and shows a "Picked endpoints rise" row only when it differs from the surface rise by 1 cm or more.
+- The Measure panel adds a "Max grade over 10.00 m or more" row beside the station-pair maximum, the figure the profile PDF prints.
+- Slope grades read with two decimals in the Measure panel and 3D labels.
+- Terrain Access gives route grades in degrees with the tangent beside them, and says No route found when a search finds none.
+- Flow Pulse and Terrain Access state whether the terrain run read a sample or a drawn area, and grade the run Preview on that basis, naming the cause.
+- The sink count is taken on the raw terrain on every run and labelled "Sinks on raw terrain", so filled and raw runs give the same count.
+- A hollow is listed for a catchment when any of its filled cells lies in it, and Ends at gives the cell's position in scan coordinates.
+- The space and object report follows the clip box and the active scan, names every scan it combines, and says why when it has nothing to measure.
+- Space and object reports scale density by the same rule as terrain, leave Withheld points out of it, and say when dimensions come from a subset.
+- The Object panel shows one spacing, "Spacing from density", the figure the report prints. The space report calls the occupied plan area "Footprint area".
+- Cloud quality calls its spacing a "Point spacing estimate" and names the method.
+- Restoring a session checks the SHA-256 of the whole file and asks first when it differs or cannot be confirmed. A remote COPC restores without asking when its address, header and strong ETag match.
+- Session work held for a scan that is not open is kept across a reload while recovery is on, and a stream that matches held work is asked about before anything is placed.
+- A session dropped while another scan is open waits for its own scan; a session imported later wins.
+- The Save session notice says whether class changes were stored. Close scan and Replace offer Save session when class changes are the only work.
+- The U.S. search reads every page and lists the tiles whose survey outline covers the point, newest survey first. Records without an outline are labelled unverified.
+- A pasted latitude and longitude fills both fields, and a decimal comma such as 52,52 reads as one number.
+- In Measure, Undo with no point placed reopens the last saved measurement, and the first Esc clears an open shape.
+- Snapping shows where a click will land and works in the orthographic view. A finger searches 24 px and closes a shape within 28 px.
+- The dot beside a measurement opens its caption and reasons, so a touch screen shows them.
+- The Inspect card shows the height once, and Copy point includes the coordinate system. The live probe has the E key.
+- The lasso volume result offers Measure again and Top view, and a self-crossing stroke uses the outline of the selected points.
+- An annotation opens on a double-click or long press. An untitled annotation is named after its category and number.
+- XYZ and ASC exports save a `.prj` beside the points when the CRS has one.
+- An ASC file that is an ESRI or GRASS raster grid is refused with that reason.
+- A stored terrain result unused for 30 days is dropped from the device cache.
+- The command palette finds labs and Contour Studio by the files they make. Help has a Sheets and reports topic and says that opened files stay on the device.
+- Messages that ask for a page reload say that it closes open scans.
+- The streamed-scan reasons say the resident set changes with the view, so a whole-dataset product is withheld.
+- The Compress (.las.gz) hint says to extract the LAS before opening it again.
+- Dependencies: three 0.187.0, proj4 2.23.0 and loaders.gl 4.5.5. pdfjs-dist 6.5.438 is added for the export preview, draco3d 1.5.7 is pinned for the Draco decoder, and the unused Inter font package is removed.
 
 ### Fixed
 
-- A map sheet's own title and note are written in the sheet's language; text you type is printed as typed.
-- The map sheet's notes are made again for each scan and state the interval drawn; they could carry an earlier scan's name, interval and coordinate system. Notes you type stay with their scan. Prepared by is suggested from your company details.
-- A profile's sources record derived and edited classes as derived; they were recorded as the producer's.
-- An error message with two controls keeps a readable width. The streaming panel leaves out its Scan heading when it has no rows.
-- Point counts just under a million read 1.0M instead of 1000.0K.
-- An elevation difference is dropped when a compared scan's coordinate system is reassigned or its classes are edited. It stayed on screen and could still be downloaded.
-- Grouped numbers use a comma for thousands in every browser, on screen and in exports, instead of following the browser's language; an export written with a decimal comma keeps its chosen style.
-- The drainage sheet is made when the report fonts cannot be loaded and a name holds a character Helvetica lacks; the character is replaced.
-- Elevation labels on the profile sheets have the decimals their step needs. At a step of 0.25 they were rounded to one, so a line at 605.75 read 605.8.
-- A dialog no longer closes when text selected in it is dragged outside.
-- With several scans open, the contour map sheet offers only measurements picked on the analysed scan and annotations placed on it, by the ownership rule the other scan-specific exports use. The layer that was active while the work was drawn no longer decides. The annotation checkbox, list and markers read one list. The scan report leaves out annotations placed on another scan and states why.
-- Light and Dark profile sheets draw the returns of the recorded sources only, matched by stable layer id; a scan shown since adds none, and returns that cannot be matched are left out with the reason. Profile sources are recorded by stable layer id in place of the file name, so two scans of one name are told apart. The plan strip is drawn from the scan the profile was picked on.
-- Index contour marks on the profile sheet are where the contour meets the line in plan; a contour elsewhere on the scan at the same height is no longer marked.
-- The profile sheet's station band counts accepted returns, per metre or per unit when the unit is unverified; it was labelled ground returns per m. The first station has no bar, because it also holds returns from beyond the line's end. The band's height heading stays inside the margin.
-- Contour SVG and PNG sheets of a long, narrow site are widened to hold the legend, scale bar and title.
-- The offline copy includes the browser check script.
-- A box can clip from any scan its corners were picked on, and a saved profile or volume takes a session's recorded up axis only when every point was picked on the recorded scan.
-- The complete contour package's DXF is written at its real coordinates. It left out the scan's origin, so the lines landed near 0, 0 in CAD while the file named the CRS; the standalone DXF export was not affected. The package's PDF gives the same measured, interpolated and unsupported shares as its README and Support.tif, names the source file's SHA-256 apart from the analysis record's hash, and rounds the cell size. Validation.json no longer says the CRS is unknown when the package states one.
-- Classic profile sheet: the series key moves to the scale line when the station band caption needs its room; the two printed over each other. Classic map sheet: grid labels and the footer sit between the frame and the outer border, 7 mm from the paper edge; they crossed the border and reached within 2 mm of the edge.
-- The technical report labels width, depth and height with the display sample they were read from. The profile method sheet no longer says it read the full sources on a display sample, and a fully loaded room or object report no longer says its values change as more data streams in.
-- A browser older than the build supports (below Safari 16.4, Chrome 98 or Firefox 114) shows a message saying so, instead of a page that never loads a scan, and its failure is no longer treated as a stale deploy to reload. The README lists the minimum and full-layout versions.
-- A figure export is held to 16.7 million pixels as well as 8192 px on an edge, so a wide request on a portrait phone no longer exceeds what the browser allocates for one canvas.
-- File pickers for sessions, workflows and the batch converter no longer filter by extension on iPhone and iPad, where custom extensions such as .olvsession or .laz were greyed out.
+- Switching the active scan, editing classes on a scan a run read, changing the coordinate system or moving the clip box marks the terrain result out of date. Its exports, contours and lab results are held until Analyse runs again, and the Terrain page, the Analyse rows, Contour Studio, the Export review, the Dataset Story, Process Studio and the Inspector name the cause. A class edit on a scan the run did not read leaves the result current.
+- Making the analysed scan active again brings its result back, current if nothing it read has changed. While another scan is active, the Analyse pages treat it as not analysed.
+- Flow Pulse runs and Terrain Access routes belong to the terrain surface they were built on. Results lists them as Out of date, and hides them in 3D, while that surface is not current; they come back when it is. A class edit, a coordinate system change or a new terrain run removes them.
+- Run Flow Pulse or Run Terrain Access on an out-of-date result runs terrain analysis again first, then opens the lab on the new result.
+- There is one contour layer. A terrain run on another scan replaces it, and closing the scan it was drawn from ends it.
+- A terrain run on a streamed COPC or EPT scan draws its contours in the 3D scene and lists them in Results.
+- Feature candidates and Range frames follow the active scan.
+- The latest terrain request is the one shown; a slow area read no longer replaces a newer result.
+- A terrain result saved on the device by an earlier version is run again.
+- Exports of a scan that shares a project frame with other scans at different origins, and exports of a scan other than the active one that terrain analysis read, are written in the local frame with no CRS. They name the source CRS as "not placed (local frame)", give heights as recentred, and say how to export them placed.
+- When terrain analysis read a scan other than the active one, its DEM, Complete and sheet files are named after that scan and carry its SHA-256 and credit.
+- A terrain run is refused when it would not read the active scan and the scans it would read differ in CRS, unit or vertical datum. The reason gives the step.
+- With every open scan hidden or locked, Run terrain analysis says which scan to show or unlock, not "Load a scan first".
+- Contour Studio's GeoJSON button and the Measurements GeoJSON button are off, with the reason, when the scan's frame cannot be converted to longitude and latitude. Complete (ZIP) then holds the contours in the scan's own frame.
+- A truncated file is named as such in coverage rows, the Dataset Story, Export health, Contour Studio, the terrain report and every export's point basis, for example "truncated file (4 of 10 declared points read)", and a run on it is held at Preview. This covers PTS, PCD and PTX files that hold fewer points than they declare. Earlier exports called such files "full file".
+- A PTX block with fewer records than its grid declares ends where the next block's header starts. Earlier versions read the header lines as points.
+- A PTX file that ends inside a block opens as truncated and keeps the blocks before it. A final newline no longer counts as a grid record.
+- On a truncated file, the class shares are of all the points read, and Contour Studio says whether every point read or a sample was analysed.
+- A run on a streamed scan or a drawn area is held at Preview and names that basis; a run on every resident point of a stream is no longer called a sample.
+- Withheld points left out of a run do not make it a sample and no longer scale up the ground density.
+- A run that draws no contours says why, offers the DEM on its own, and removes earlier contours. A surface with less than 0.5 of relief gets no contours and is Blocked for relief, not sparse data.
+- After a run that drew no contours, the Export review reads "Terrain products: DEM only" with the reason.
+- The Export tab no longer calls a run analysed from a sample of a fully loaded scan export-ready, and a ground density measured on a sample is not graded.
+- On a streamed scan, ground density reads "in loaded points" and is not rated, and the class shares say they are of the points streamed in so far.
+- With Convert at full resolution ticked on a streamed COPC scan, the Export panel and review describe only the full-resolution read.
+- With a clip on a streamed scan, the Export summary says the kept count is known once the file is written.
+- The export review reads Full cloud once every point of a stream is resident, and a large LAS preview reads Resident preview.
+- On a LAS or LAZ streamed from disk whose source is gone, the Export panel says to open the file again and writes nothing.
+- The Scan QA report on a streamed scan says when it leaves out the Scan quality section.
+- When the quality gate alone holds a surface at Preview, the Terrain panel and the Dataset Story name the same cause as the terrain report.
+- When a clip box, drawn area or resident set holds a run at Preview, the Dataset Story names that basis and the next step.
+- The DEM package, contour deliverable and terrain report state the analysed basis, the coverage over several scans, the vertical CRS or why there is none, and the contour interval with its unit, in all five export languages.
+- Terrain exports state the up axis the analysis used and whether it came from metadata, the point layout or the glTF specification.
+- Contour Studio says to set the CRS for scans in a declared local frame.
+- The DEM package surface digest now identifies the DTM as delivered, including its Z origin and vertical datum (`olv-dem-surface/2`). Digests in packages from earlier exports are wrong; their per-file checksums are right. Re-export to get a correct digest.
+- A DEM package with an unknown height unit no longer labels its GeoTIFFs as metres. Packages from earlier exports did; re-export them.
+- The CHM GeoTIFF records its height unit as the band unit.
+- The DSM holds the highest return of each cell, also where no ground was found.
+- The DEM package names the methods the run executed. DEM, Complete, terrain report, contour and map sheet exports are built from the result on screen, so they work while the layer is hidden or locked.
+- The DEM package README gives coverage shares "of grid" on a whole-scan run and "of the selected area" on a drawn-area run, as the panel does.
+- The DEM package README says what a sensitivity range of 0 from one member means, and rounds SMRF settings to six decimals.
+- A contour export names an exploratory permit once, as "Exploratory".
+- The Integrity row and class-share basis describe the points the run read, including both scans of a two-scan run and the points a clip box kept.
+- With two or more scans analysed together, the Dataset Story headline gives the active scan's bounding box, then the data area of the scans read.
+- The complete contour package's DXF is written at real coordinates; v0.7.1 left out the scan's origin, so its lines landed near 0, 0. Re-export packages from v0.7.1. The standalone DXF was not affected.
+- The contour package README lists the Support.tif codes (2 measured, 1 interpolated, 0 no surface), and its PDF gives the same shares as the README.
+- The contour GeoJSON `intervalM` and provenance `contourIntervalM` keys hold metres, with the scan's own unit under `interval` and `contourInterval`. In v0.7.1 `intervalM` held the scan's own unit.
+- Validation.json states the run's coverage and a `unit` for its error figures (schema 4), and no longer calls the CRS unknown when the package states one.
+- Unsigned GeoTIFF bands default NoData to the type's largest value. Earlier exports used -9999, which these types cannot hold, so GIS read missing cells as data.
+- Index contours over filled cells are labelled on the SVG, DXF and PDF map sheets.
+- With several scans open, the map sheet lists only the analysed scan's measurements and annotations, and its notes are made again for each scan.
+- The scan report leaves out annotations placed on another scan and says why.
+- Closing the contour map sheet dialog while Export checks the sheet saves nothing.
+- A map PNG export shows its progress and errors and can be retried at native size, and a coverage PNG keeps its class colours and transparent gaps.
+- The elevation read on the relief map is the height the terrain files hold, named local when the height origin is not known.
+- Arrow keys on the terrain maps move from the clicked cell, and the maps show one selected cell.
+- The DEM package README prints the cell size as the .asc header does, and reads "full (analysis subsample)" when the run read a subsample.
+- A long contour map sheet title or note that does not fit ends in "...". SVG and PNG sheets of a long, narrow site are widened to hold the legend.
+- The SVG map sheet gives its generated time in UTC, and a control character in a CRS name no longer breaks it.
+- The Classic map sheet turns its north arrow to true north on a projected CRS, as the Light and Dark sheets do, and keeps grid labels inside the border.
+- On Classic profile sheets the series key no longer overlaps the station band caption.
+- Process Studio lists the DTM and Contours as produced only while the result is current.
+- The Analyse panel's contour interval follows the interval in use, and the recommended grid is worked out from the ground returns.
+- The Contour Studio Grid row shows the cell size the deliverable is built on.
+- Lasso volumes measure every point over the footprint in plan. v0.7.1 used the on-screen outline. Lasso volumes on sloped ground come out larger; saved volumes keep their saved figure.
+- A saved lasso volume names its own base rule (lowest ground, fitted at the 5th percentile of the heights inside the footprint) instead of the polygon rule.
+- The measurement CSV and GeoJSON write a polygon volume's base level in metres as `base_level_m`; v0.7.1 wrote `base_level` in the source unit.
+- On US survey foot scans the imperial volume base level reads in US survey feet.
+- A restored volume whose saved coverage cannot be true, or that has a missing share, is withheld or shown as a preview by the same limits as a new one. v0.7.1 could export such a record as measured.
+- A volume with a self-crossing footprint reports no area, with the reason; the record and its stored figures are kept.
+- A volume grid counts its thin last column and row as covered when they lie inside the scan.
+- On a drawn, locked scan, a Measure, Annotate or Inspect click says the scan is locked and how to unlock it.
+- A lasso volume drawn around a locked scan's points says the scan is locked.
+- Measurement CSV and GeoJSON with an unverified scale write source-unit values under the `_source` keys. Earlier exports wrote metres there; re-export them.
+- In a degree frame, a height no longer writes a horizontal distance in degrees.
+- Measurement labels in the 3D view and in screenshots show the same support grade as the Measure panel, for example "12.4 m · Unverified".
+- A room's ceiling height no longer reads a bed or table top as the floor on a floor that is not quite level.
+- glTF, GLB and E57 heights are reported in metres, as those formats specify. A session saved earlier gets the metre heights back.
+- Polygons in the GeoJSON and Site KML are simple rings. A self-crossing parcel is written with no geometry and keeps its record and the reason.
+- A measurement that crosses 180° longitude is written with no geometry and keeps its values. Earlier exports drew it the long way around the Earth.
+- Small Area measurements keep their polygon in the GeoJSON.
+- A simple parcel with two sides closer than the usual 8-decimal step is written at 9 or 10 decimals so its sides stay apart.
+- A scan in EPSG:4979 writes its ellipsoidal heights as the third GeoJSON coordinate.
+- A box can clip from any scan its corners were picked on.
+- Default measurement names continue from the numbers a loaded session already uses.
+- A pin placed on a streamed scan keeps a survey coordinate, and annotation areas are counted along every axis on Y-up scans.
+- Site KML writes every polygon counterclockwise and carries `altitudeMode` on the `<Polygon>`. Earlier site KML area and volume polygons were clamped to the ground; re-export them.
+- Profile stations read only returns between the line ends. In v0.7.1 returns past the ends fed the end stations, so steepest grades near the line ends come out lower now. Profiles saved earlier keep their old method version.
+- The profile PDF's accepted-returns total leaves out excluded classes, so it equals the sum of the station counts.
+- A profile's provenance records the scan's linear unit and vertical reference, which v0.7.1 recorded as unknown.
+- "Max grade over 10.00 m or more" takes the steepest grade over every station pair at least 10 m apart.
+- The profile sheet prints no grade across missing stations, counts accepted returns in the station band, and gives elevation labels the decimals their step needs.
+- A scan whose corridor returns are all in excluded classes is listed as not used by the profile.
+- A falling profile prints its grade with a minus sign.
+- Profile sources are recorded by layer id, so two scans of one name are told apart, and the plan strip comes from the scan the profile was picked on.
+- The profile returns CSV keeps measured intensity for PTS and PTX scans and every digit of GPS time.
+- A depth profile is titled as depth and its sheet is withheld with the reason.
+- The Profile Workbench names each axis's unit and a streamed return's scan.
+- An imperial profile sheet gives the corridor half width in feet.
+- Derived, filled, cleared, hand-edited and unknown-origin classes are labelled as such in the app, in sessions and in LAS, CSV and XYZ exports, and keep that label when the file is reopened. LAS, XYZ and ASC exports name the classifier.
+- LAS files written by v0.7.0 and v0.7.1 that say classes were edited in the app reopen as of unknown origin.
+- Only hand edits still applied count as edits; Auto-classify, Clear classes, Restore, Undo and Redo do not.
+- Terrain, Analyse, profiles and Process Studio treat class 2 as the producer's ground only when it is the producer's class 2 as delivered; otherwise the reports say "not confirmed as the producer's". A run over several scans takes its DTM verdict from the ground it used.
+- A streamed scan's class 2 counts as provided by the file.
+- A reload at full resolution is not offered while a layer holds derived classes read back from a file.
+- When building points are present but not trusted, Process Studio says why.
+- The Save session tooltips and palette hint say the session stores class changes when they fit.
+- When a terrain run reads no classes, the Inspector's Ground visibility detail says so.
+- Fill unclassified points keeps noise and Withheld points out of its ground surface, and Process Studio shows the fill's own reason when it is blocked.
+- Auto-classify and Fill unclassified points say why they applied nothing, and stop when their scan is hidden.
+- Clear classes is available again after hand edits, and Undo then Redo of a first Auto-classify brings back its ground support figure.
+- The QA Classification check says why edited, derived, filled, cleared or unknown-origin classes need review.
+- Class names are exact wherever the source declares its point format.
+- Appended OLV CSV and XYZ files are marked as a mixed selection, and their class origin is read part by part.
+- The selection history of an export is kept in LAS and XYZ and restored on reopening.
+- A profile's sources record derived and hand-edited classes as such.
+- A renamed file is matched by its SHA-256, and layer groups keep their members in a new browser session.
+- Session class changes for two layers of the same file go back to the right layer, and an entry for a layer that is not open stays waiting.
+- A reopened annotation on a layer that is not the active one reports the right elevation.
+- Save session refuses a file that could not be opened again, for example one with more than 20,000 measurements, and Save session first leaves the scan open.
+- Notes and titles are not cut on reopening; the note editor refuses more than 1,000,000 characters.
+- A saved session keeps a CRS taken from a 3D Tiles region, and an E57 CRS is recorded as from the E57 header.
+- A CRS override set on a local file applies only to that file, matched by its whole-file SHA-256. Two files with the same name no longer share an override. An override saved by an earlier version is offered as a suggestion to confirm.
+- Each open layer is judged in its own CRS, including a correction stored for its file. Terrain and Compare refuse layers in different CRS, and wait while a stored correction is still being matched. Earlier versions could merge two UTM zones into one DEM, or tag a Compare raster with the wrong zone.
+- A CRS override on a local COPC file is kept across reopening. The Inspector says when an override is not saved yet, offers Retry checksum and Confirm header CRS, and says when a choice applies to this visit only.
+- After Assign or Reproject, XYZ and ASC exports keep the height unit of a source that declares none, and heights with no known unit are refused, not relabelled as metres.
+- XYZ and ASC exports keep a declared height unit on a `# vertical-unit:` line, and an OLV ASC or XYZ reopens with its CRS and intensity.
+- Longitude and latitude columns keep 7 decimals when the file states no CRS, and a point list never pairs an angle with a projected coordinate.
+- LAS 1.4 can be written for EPSG:3794 (Slovene National Grid). The built-in Slovenian survey opens on that CRS.
+- Catalog CRS codes are read from the selected file's own entry first, and a malformed code stays unresolved.
+- Find LiDAR by location handles 180° longitude and does not trust tile outlines or extents it cannot read.
+- EVRF2007 heights are recognised, and an unrecognised vertical datum is named.
+- On a Web Mercator scan the work plane and Streaming panel say the grid units are not ground metres. The Extent row names its unit.
+- Density and the Project ready card follow a change of coordinate system.
+- When the viewer rules out an airborne capture, the scan report and Inspector say the capture method is not determined instead of printing literature ranges.
+- The site KML, the Inspector and the scan report name the interpretation level in words, such as "not probed".
+- When two scans share a file name, Compare tells them apart by the SHA-256 of each whole file, shown as the shortest differing prefix. If the digests are unavailable or equal, no difference file is offered.
+- The elevation difference raster's `.prj` names the horizontal CRS only, and its metadata states the cell unit, each scan's height datum and point counts, and the change threshold. Rasters from earlier exports on NAVD88 foot scans were read as feet in GIS; re-export them.
+- Compare says when its 10 cm default floor sets the change threshold, separately from the lower bound the known terms give.
+- An elevation difference is dropped when a compared scan's CRS or classes change.
+- A `.las.gz`, including the Compress export, opens as the LAS it holds, up to 1 GiB. Other gzip files and archives are refused in one sentence that says what the file is.
+- A LAS 1.2 export counts returns by number exactly in its header, and refuses returns above 5 unless you allow clamping. LAS 1.2 files from earlier exports could carry wrong return counts. LAS 1.4 keeps every return field.
+- A LAS 1.4 export keeps the "generated" return numbers flag, and declares Extra Bytes ranges measured over the points written.
+- A LAS 1.2 export says points with no valid GPS time are written with the time value they hold.
+- A LAS export keeps scan angle, channel, edge of flight line, user data and scan direction of a source without colour. Earlier exports of such sources wrote these fields as 0.
+- LAS validity fields (`intensity_valid`, `rgb_valid`, `gps_time_valid`) mask values only when they hold flags across the whole file; otherwise the values are written as stored and the export says so. See [supported-formats.md](docs/supported-formats.md).
+- A GPS time of 0 counts as measured where the file marks the point valid.
+- A display-sample or full-resolution export of a streamed COPC names the Extra Bytes fields it does not write.
+- LAS files exported from the app carry the export date.
+- E57 per-point time and a declared projected CRS are kept. Earlier LAS exports of timed E57 scans wrote every GPS time as 0.
+- E57 intensity the 16-bit store cannot hold exactly keeps its measured values in ASC and LAS 1.4; LAS 1.2 needs the reduced copy.
+- A merged E57 keeps the intensity, colour and classification of the scans that carry them.
+- An E57 scan with no pose gets no scanner station, so Observatory traces no rays from it.
+- Observatory evidence stays inside its grid at faces, edges and corners.
+- PLY and PCD files with 32-bit integer or double coordinates keep their full precision, as do OBJ, glTF and mixed-precision PCD and PLY files. Earlier versions could reduce them to 32-bit floats, so nearby survey points opened at one place.
+- A glTF or GLB opens about its own origin, as the other formats do.
+- A PLY keeps its intensity and classification properties, and float colours are read correctly.
+- PCD files whose DATA line ends in CRLF open with the points they store. Coordinates too far apart to hold are refused.
+- PCD labels outside 0 to 255 are kept in an Extra Bytes field, not forced into a class.
+- PCD `rgba` alpha below 255 is named as lost on export and needs the reduced copy.
+- PCD `rgba` colour is read, and a missing PCD intensity no longer changes the others.
+- PCD, PTS, PTX and point list intensity outside whole 0 to 65535 keeps its measured values in ASC and LAS 1.4; LAS 1.2 needs the reduced copy.
+- Earlier ASC and LAS exports of such files rounded or shifted the measured intensity; re-export them.
+- PTS colour written as whole numbers is read as 0 to 255, and RGB 0,0,0 in PTS and PTX means no colour.
+- PTX colour is read per record, and a PTX block with an unusable registration transform is refused.
+- A missing PTS or PTX intensity, or a PTS colour with a missing channel, is marked unavailable instead of read as 0.
+- An OBJ exported by OLV opens again with its vertex colours.
+- OBJ and glTF meshes open as the vertices their faces use.
+- glTF meshes with morph targets, skinning or KHR_mesh_quantization open in their stated shape and size. An empty scene or GPU instancing is refused.
+- A glTF material's opacity counts when an export decides whether transparency is lost.
+- An export that would drop colour for the whole file because some points have none needs the reduced copy.
+- Binary EPT reads separate Withheld and other flag fields, and terrain leaves withheld points out. Earlier terrain from such datasets could include them.
+- Intensity and GPS time from a binary EPT with a scale or offset are read with that scale and offset. Earlier versions stored them unscaled.
+- An XYZ or CSV file that names its columns is read by those names or refused, never by position. A header with units in its names, or with only some of x, y and z, is refused with the columns found.
+- A point list with empty fields keeps its columns and skips records with missing coordinates with a warning.
+- A title line holding a word that is also a column name is not refused, and `# columns: 3 (x y z)` is read.
+- A whitespace header may write units as separate fields, such as `x [m] y [m] z [m]`, and `lat_deg` and `lon_deg` headers are told to rename them.
+- Two comment lines that map the columns differently are refused with both named.
+- A first line of a headerless CSV with an unreadable value is counted as a skipped record.
+- Comment-line headers such as `//X Y Z R G B` and `# id x y z` are read, and a point list is split by the separator of its first point line.
+- Colour values of only 0 and 1 are read as 0 to 255, so OLV exports of dark colours reopen unchanged.
+- With Points on screen, a point export writes only the points the height, intensity and class filters show, and names the filters.
+- A hidden scan, or filters that hide every point, is refused with a message instead of writing the whole scan.
+- A quick CSV of part of its source states the declared, read, held and written counts in their own columns.
+- Large image exports are scaled to what a phone browser can allocate, and a download link stays valid for a minute.
+- On iPhone and iPad the session, workflow and batch converter pickers accept their own file types.
+- Export dialog buttons are 44 px touch targets, and iOS no longer zooms when a field is tapped.
+- Grouped numbers no longer follow the browser's language.
+- Report signing asks the browser to keep the key and says when it cannot.
+- Copy diagnostics reports iPadOS for an iPad that asks for desktop sites.
+- Scratch canvases are freed once an image is encoded, so repeated image exports on an iPhone do not run out of canvas memory.
+- The phone sheet keeps its tabs clear of the notch in landscape, and the recovery notice on a phone is one line with Review.
 - Dropping a folder says it cannot be opened, and files dropped with it still open.
-- Copy Diagnostics reports iPadOS for an iPad that asks for desktop sites.
-- Creating a report signing key asks the browser to keep the site's storage, so the key is not cleared with best-effort data.
-- The session log download link stays valid for a minute, as other downloads do; ChromeOS uses its Arial-compatible font while the interface font loads.
-- Touch screens: the room and object Report PDF and Floor plan buttons, the profile Export PDF and CSV buttons, the map sheet dialog buttons in landscape, and the map sheet's include checkboxes are 44 px targets. Dialog fields and the report template picker use 16 px text, so iOS no longer zooms the page when one is tapped. The phone sheet keeps its tabs clear of the notch in landscape.
-- A georeferenced top-down image of a long, narrow scan scales down to fit a phone browser's canvas limit (8192 px on an edge, 16.7 million pixels in all) instead of failing.
-- A download link stays valid for a minute, long enough to answer the iOS download prompt. Scratch canvases are freed once an image is encoded, so repeated image exports on an iPhone do not run out of canvas memory.
-- The offline copy includes the sheet typefaces, so Light and Dark sheets keep their fonts without a connection.
+- ChromeOS uses its Arial-compatible font while the interface font loads.
+- Eye-dome shading has the right strength in orthographic views, and a WebGPU lasso no longer selects points behind an orthographic camera.
+- Focus in Results on a Flow Pulse run keeps its traced path, catchment and readout.
+- The Flow Pulse cell readout gives the ground height and the filled height.
+- A Flow Pulse area that reaches the survey edge reads "at least" in the README, summary.csv and drainage sheet.
+- The drainage sheet works out the D8 length limit from the grid's own cell sides, gives the vertical unit on foot scans and lists only the methods the run used.
+- The intensity filter covers every visible scan and hides points with missing intensity.
+- The Dataset Intelligence card shows the run's analysed points and drops a stale run's figures.
+- After Focus on a Flow Pulse run, the Terrain conditioning control shows that run's setting.
+- The drainage sheet is made when the report fonts cannot be loaded.
+- The space and object report names the shown scans it combines and only those the clip box keeps points of, and says when the box keeps only Withheld points.
+- The object report says when angular coverage is counted on a subset of the loaded points.
+- The floor plan note says when every furniture island is too small to draw.
+- The technical report labels width, depth and height with the display sample they were read from, and its density as a bounding-box estimate.
+- The point spacing estimate converts heights to the grid unit first.
+- A large LAS or LAZ opened as a sample states the record count of the sample the class shares come from.
+- The Contour Studio review labels its random hold-out figure as RMSEz, not "Spatial internal".
+- A dialog no longer closes when selected text is dragged outside it.
+- Clicking the first vertex of a polyline or area closes it, and in Walk and Fly the A key strafes.
+- Closing or replacing a scan asks first when an annotation card holds unsaved changes.
+- A catalog pick still waiting for its signed address no longer replaces a scan opened after it.
+- Changing the place in the U.S. search clears its results and cancels its request. The public dataset list gives each survey's own extent and file sizes in decimal MB.
+- A large local file whose index runs out of browser storage opens as an even sample that says so.
+- The Export tab says when the points of a reduced view are averages of nearby points.
+- A Results row names the survey it came from also when it is the only one open.
+- Redo while measuring says there is nothing to redo.
+- The on-device terrain cache is tried again on the next run when it fails to start.
+- Copy diagnostics reports when a recovery snapshot could not be taken.
+- After a lost WebGL context is restored, the old renderer is retired without deleting buffers of the lost context.
+- While a scan streams, the Data page rebuilds its class list at most once per frame.
+- Reload at higher density does not start when the saved items on the layer changed while its confirm was open.
+- The annotation card stays inside a short window, and deleting a report signing key asks first.
+- A tooltip on the welcome screen closes when the first scan opens, and the Project ready card's Dismiss no longer takes focus after it fades.
+- The coverage legend on the terrain tiles shows only while the coverage layer is shown.
+- The measurement name field has a name for screen readers, and the "Private · on your device" badge has a solid background.
+- An error message with two controls keeps a readable width.
+- Export translations use one term for the contour interval in Spanish, Portuguese and German, SCR in French, and the square-foot sign in room areas.
+- The PDF report keeps one unit in the station list and gives the right Loaded share for a streaming scan.
+- A footprint under 10 m² shows two significant figures.
+- Point counts just under a million read 1.0M.
+- Several badges and the Navigation button draw their borders, fill and contrast again.
+- A streamed LAS or LAZ export with a clip box refuses and writes nothing when the file reads back differently on its second pass. Earlier the export could finish with zero-filled points at the crop origin.
+- A streamed export of a LAS shorter than its header declares is refused, and the message gives both point counts. Open the file in full to export it with the shortfall recorded.
+- The export sheet preview resets when a sheet opens but its first page cannot be drawn, so it no longer shows controls for a closed sheet.
+- A LAS or LAZ streamed from disk gets its own refusal when another scan is open or its file is no longer held; earlier the message said the export was for COPC scans only.
 
-- The ceiling height of a room is measured from the lowest strong height peak (the floor) to the highest (the ceiling). Taking the fullest bin read a bed or table top as the floor when the floor was not quite level, and printed 1.9 m for a 2.45 m room. The enclosed volume follows.
-- glTF/GLB and E57 heights are in metres, as their specifications state for every axis. Reports printed them in "source units (vertical unit not declared)" beside widths in metres. A session saved earlier gets the metre heights back when it is opened.
-- The density on the technical report and the Studio card says "(bounding-box estimate)", as the Scan report panel does.
-- The Studio image card sits in the bottom-left corner, so it no longer covers the colour bar's notes on the right.
-- On a scan with no CRS, the Studio card prints Width, Depth and Density in the unit its Height uses (metres for a GLB) instead of "units".
-- The space report and the Objects & Space panel call the occupied plan area "Footprint area". It counts walls and furniture, so it can be larger than the floor plane listed under Planes.
-- The floor plan note says when every furniture island is too small to draw, instead of "the 0 largest are drawn".
-- The Light and Dark profile sheet keeps the first round chainage (for example 0+020) beside the start figure.
-- On the Light and Dark technical report, a long label wraps in its own column with its value beside it.
-- On the Light and Dark terrain report, a page that holds only the provenance stamp opens with a Provenance heading.
+### Validation
 
-## [0.7.2-alpha.1] - 2026-11-17
+- `validation:datasets:acquire` keeps a downloaded file only when its size and SHA-256 match the register, and the register says whether each source URL is a file or a page.
+- The reference check fails on a missing reference, an unparsed command or a run that executed nothing.
+- `npm run dem:package` passes every return of a crop, so the example surface and canopy rasters include vegetation, and records the crop's SHA-256 and credit.
+- `npm run dem:package` refuses an output folder outside the repository, and the Estonia example's ASCII grids get a `.prj`.
+- A file fetched by hand can be checked against the register with `--file`, and one file URL with two different hashes is rejected.
+- A CI job, `gdal`, reads every DEM package raster back with GDAL, PROJ and Python, and the GDAL tests fail when a tool is missing.
+- The Zenodo small study compares exported colour and normals with the source.
+- The profile reference figures were updated for the new station rule.
 
-A development cut on the way to v0.7.2. It carries no DOI, and its test figures
-are not release-authoritative. v0.7.1 is the current published release.
+### Security
+
+- A session's class changes are refused when the classifier id is not a plain method tag, or a file name, layer id or frame record holds a control character. Comment lines of point downloads are written on one line.
+- The release attests SHA256SUMS, which lists every other release asset, with the archives and the SBOM. `npm run release:verify` runs from a clone at the release tag.
+- The source archive names its commit and lists every file's digest; a build of a changed copy is marked `+dirty`, and the deploy archive carries `build-identity.json`.
+- Repacking an unchanged source archive gives back the same archive, and two builds of the same source give the same file names.
+- Workflows run with least-privilege tokens, and pull requests are scanned for credentials.
+- minimatch under the mutation test tool is updated to 11.0.10 (GHSA-g3hv-75wg-m249, development only), and cross-spawn is updated to 7.1.2 (GHSA-ghv9-86vm-4v8m, development only).
+- A framed viewer checks every page above it, up to the top page, against the embedding rules.
+- A session whose identifier, layer name, CRS name or annotation title passes its cap is refused with the limit named.
+- The Content-Security-Policy no longer lets a worker start from a `blob:` URL.
 
 ## [0.7.1] - 2026-11-11
 
@@ -2074,16 +2379,14 @@ Data correctness:
 
 - **E57 unit-range float intensity no longer binarizes to {0, 1}.** The
   loader stored intensity with a bare `Math.round` into the Uint16 store, so
-  a file declaring continuous float intensity (the sample declares
-  intensityLimits 0.2800009–0.7380647 over 1,564,029 points) collapsed to
-  two values — the user's CSV export contained only 0 (551,801 rows) and
-  1 (1,012,228 rows), and the intensity ramp and inspector saw the same
-  wreckage. The E57 path now follows the PTS/PCD rule it missed: a
+  a file declaring continuous float intensity collapsed to two values: a
+  CSV export contained only 0 and 1, and the intensity ramp and inspector
+  saw the same. The E57 path now follows the PTS/PCD rule it missed: a
   unit-range channel (declared intensityMaximum ≤ 1, or an observed maximum
   ≤ 1 when the file declares no limits) rescales ×65535 into the 16-bit
   store — absolute scaling, never min–max stretching — while wider ranges
-  stay raw. Exports carry the stored 0–65535 integers; against the real
-  sample the channel now spans 18350–48369, continuous. Red-green pinned:
+  stay raw. Exports carry the stored 0–65535 integers, and the channel stays
+  continuous. Red-green pinned:
   the pre-fix fixture read `[0, 1, 1]`.
 - **PLY and OBJ write geographic coordinates at 7 dp.** The v0.4.5 lat/lon
   precision fix (3 dp of a degree is ~110 m) reached only XYZ/CSV; the PLY
@@ -3138,15 +3441,14 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
 
 ### Fixed
 
-- **Streaming scheduler per-tick allocation storm — "computer got really slow
-  when I opened the project"** (`StreamingNodeStore.ts`, `StreamingScheduler.ts`).
-  On a large streamed COPC (the 125.5 M-pt interior: 28 319 known nodes, ~495
-  resident) the view-dependent scheduler runs ~10×/s for the whole session. Each
-  tick walked `octree.nodes()` — `[...map.values()]`, a throwaway **28 319-element
-  array** — THREE times: the "reconsider queued" reset pass, the full rescore,
+- **Streaming scheduler per-tick allocation storm slowed the computer after
+  opening a project** (`StreamingNodeStore.ts`, `StreamingScheduler.ts`).
+  On a large streamed COPC the view-dependent scheduler runs ~10×/s for the
+  whole session. Each tick walked `octree.nodes()` — `[...map.values()]`, a
+  throwaway full-hierarchy array — THREE times: the "reconsider queued" reset pass, the full rescore,
   and (via `store.resident()` = `all().filter(...)`) the eviction pass, which
   allocated TWO such arrays. So every idle tick allocated ~3–4 full-hierarchy
-  arrays and re-scanned all 28 k nodes just to touch a few hundred — GC churn +
+  arrays and re-scanned every node just to touch a few hundred — GC churn +
   walk cost that scaled with the WHOLE octree, not the working set, and bogged
   the main thread the entire time the cloud was open (the stable-camera fast
   path skipped the *scoring* but NOT these walks). The store now maintains
@@ -3162,11 +3464,10 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   maintained sets stay bit-identical to a ground-truth `all().filter` walk
   across every lifecycle transition.
 - **Big open interior misdetected as terrain — "Treat as" never auto-committed
-  to Interior** (`scanShape.ts`). On the real 125.5 M-pt 360 industrial-interior
-  scan the "Treat as" control would not commit to Interior automatically; the
-  user had to set it by hand. Root cause was DETECTION, not the commit mechanism:
-  `classifyScanShape` read this large open interior (≈11.8 × 15.0 m footprint,
-  ~4 m ceiling) as TERRAIN. A 360 scanner sees a HIGH ceiling only at grazing
+  to Interior** (`scanShape.ts`). On a large open interior scan the "Treat as"
+  control would not commit to Interior automatically and had to be set by
+  hand. Root cause was DETECTION, not the commit mechanism:
+  `classifyScanShape` read a large open interior as TERRAIN. A 360 scanner sees a HIGH ceiling only at grazing
   angle, so full-height `wallCoverage` AND `ceilingCoverage` both landed ~12–22%
   — under the strict `WALL_INTERIOR` (0.25) and `ENCLOSURE_COVER` (0.45) bars —
   while the densely-sampled floor (≈100%) looked like a flat field. With the
@@ -3179,12 +3480,11 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   overhang in testing). The verdict now reads `interior` (own honest 0.7
   confidence, "open interior space — high or sparsely-scanned ceiling"); the
   settle one-shot then commits the pill on its own. New test in
-  `tests/scanShape.test.ts` reproduces the scan's exact shape signature
+  `tests/scanShape.test.ts` reproduces this shape signature
   (sparse ceiling, partial walls, full floor) and pins interior, with the
   terrain/forest controls verifying no regression.
 - **Floor-plan region areas exceeded the stated floor area — incoherent sheet**
-  (`floorPlanSvg.ts`). The sheet reported "Floor area 94.4 m²" yet "Approx.
-  region areas … 106.6 m²" — the per-region breakdown summed to MORE than the
+  (`floorPlanSvg.ts`). The per-region breakdown could sum to MORE than the
   headline floor area. The two figures measured different things: `floorAreaM2`
   is the NET scanned presence mask (measured before closing), while the region
   rings are vectorised from the CLOSED, hole-healed, outward-simplified mask, so
@@ -3195,9 +3495,9 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   stay honest, no figure ever exceeds the headline. Applied to BOTH the footer
   sum and the in-plan per-region labels so the sheet never shows two areas for
   one region. New test in `tests/floorPlanQuickWins.test.ts`.
-- **Floor-plan furniture-hint clutter — 37 grey specks stippled the sheet**
+- **Floor-plan furniture-hint clutter — grey specks stippled the sheet**
   (`extractFloorPlan.ts`). The contents classifier on a cluttered 360 interior
-  lifted 37 compact islands and drew every one as a grey hint blob — noise, not
+  could lift dozens of compact islands and drew every one as a grey hint blob — noise, not
   a layout aid. The drawn set is now capped at the `MAX_CONTENTS_HINTS` (12)
   LARGEST by footprint after a sub-`MIN_CONTENTS_HINT_M2` (0.12 m²) speck filter
   — same found-vs-drawn honesty pattern as `MAX_UNKNOWN_GAPS`. The footer states
@@ -3206,11 +3506,11 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   islands classified, ≤ 12 drawn, honest footer wording).
 - **Floor-plan room segmentation calibration — no fake room schedule on an
   open plan** (`roomDetect.ts`, `extractFloorPlan.ts`, `floorPlanSvg.ts`).
-  On a real open industrial interior (96 m² floor) the open floor LEAKS to the
+  On an open interior the open floor can LEAK to the
   exterior boundary through unscanned boundary runs, so the flood fill
   classified the whole interior as exterior and the only enclosed regions were
-  tiny sealed pockets between wall fragments — the sheet then printed "Room 1…5"
-  totalling 8.3 m² (pockets of 1.0–2.8 m²), which read as broken. Three changes
+  tiny sealed pockets between wall fragments — the sheet then printed a room
+  schedule of small pockets, which read as broken. Three changes
   recalibrate it honestly: (a) the architectural **minimum room area** is raised
   from 1.0 m² to **4.0 m²** (`ROOM_MIN_AREA_M2`, parameterised — a 1–3 m² flood
   pocket is not a room; sub-threshold pockets are DROPPED, never numbered);
@@ -3419,7 +3719,7 @@ onboarding tour.
   experimental, pending visual validation against real scans). The old
   generator traced one blob around a coarse (≤48-cell) occupancy grid of the
   WHOLE cloud — floor, furniture, and ceiling smeared together — and drew
-  fabricated straight "wall" lines along the bounding-box edges; on a real
+  fabricated straight "wall" lines along the bounding-box edges; on a
   360 scan the result was an unrecognisable sketch. The new pipeline
   (`terrain/space/floorplan/`) runs: a wall-height
   point slice 0.7–1.8 m above the detected floor (full-height fallback when
@@ -3433,7 +3733,7 @@ onboarding tour.
   fill, a scale bar and overall dimensions in the measurement panel's unit
   system (metric or imperial first), the local-frame orientation note, and
   the standing suitability caveat; the Space Report PDF embeds the same
-  model. Hardened against the real-360-scan failure modes the first cut
+  model. Hardened against the 360-scan failure modes the first cut
   still tripped over: the export now re-gathers at the terrain budget
   (300 k points) instead of reusing the 60 k routing snapshot, the wall-mask
   cell GROWS (to ≤ 0.3 m, still under any doorway) when the slice is too
@@ -3447,8 +3747,8 @@ onboarding tour.
   real detected floor plane, and the sheet states which basis was used.
   A realism pass (`floorplan/regularize.ts`) then makes the honest trace
   READ like a floor plan: compact off-wall islands in the wall mask —
-  furniture, shelving, plants caught by the wall-height band (43 of the 70
-  poché subpaths on a real 360 sheet) — are lifted out of the wall
+  furniture, shelving, plants caught by the wall-height band — are lifted
+  out of the wall
   poché and drawn as light grey room-contents hints (the architectural
   convention; toggleable, and the sheet says so), with near-wall fragments
   kept as walls so a jamb return severed by a door gap is never erased;
@@ -3457,10 +3757,10 @@ onboarding tour.
   (flat-tip and V-apex) are cut back while door jambs survive by
   construction (a jamb's flanks are the wall run itself); and zero-width
   tracing slivers die a mean-thickness filter. A second realism round
-  (`floorplan/centerline.ts`), driven by the surviving artifact classes on
-  the user's next real 360 sheet (blobby double-wall mass with voids punched
-  through it, splatter-shaped contents hints, and gaps the sheet could not
-  tell apart from doorways), promotes the wall-thickness normalisation that
+  (`floorplan/centerline.ts`), aimed at the remaining artifact classes
+  (blobby double-wall mass with voids punched through it, splatter-shaped
+  contents hints, and gaps the sheet could not tell apart from doorways),
+  promotes the wall-thickness normalisation that
   was deferred: a chamfer distance transform plus Zhang-Suen thinning fit a
   centerline through every wall strip (loops and door gaps preserved by
   construction), medial-axis spurs shorter than the local half-thickness are
@@ -3483,8 +3783,7 @@ onboarding tour.
   continue here; the scan can't say"), and anything wider stays an
   undecorated hole. The sheet's footer reports the collapsed echo mass, the
   demotions, and the door/unknown gap tally. The plan sheet and
-  the Space panel also stop disagreeing about size (the real sheet read
-  12.9 × 15.0 m while the panel claimed 24.72 × 13.76 m): the panel's
+  the Space panel also stop disagreeing about size: the panel's
   dimensions now clip 360 noise arms with the SAME dense-footprint rule the
   plan uses (the model exposes the clip bbox), and both report the strays
   they excluded. Synthetic-room tests pin walls to within 5 cm + one cell,
@@ -3514,10 +3813,9 @@ onboarding tour.
   which describes the OTHER edge metric (the gate's tally of interpolated
   cells far from any measurement). The reason now reads "N% of measured
   cells sit at the edge of the data, where the surface is least supported";
-  the gate's own wording (where the phrase is true) is unchanged. A field
-  fixture pins the interior-360 case (Limited 52/100, interpolation 72%,
-  edge risk 53%) so the chips and the reason sentence provably quote the
-  same numbers.
+  the gate's own wording (where the phrase is true) is unchanged. A test
+  pins this case so the chips and the reason sentence quote the same
+  numbers.
 - Activating Measure no longer opens the Measurements panel on top of the
   measure toolbar. The centred toolbar and the left panel column both
   anchored to the same `top: 56px` band, and entering measure mode

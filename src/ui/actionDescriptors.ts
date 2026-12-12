@@ -8,7 +8,8 @@
  */
 
 import type { ActionDescriptor } from './actionRegistry';
-import { FRAME_ALL, ORTHOGRAPHIC, PLAN_VIEW, NAVIGATION_PANEL, MEASURE, INSPECT, PROBE, ANNOTATE, CLIP_BOX, SAVE_SNAPSHOT, COPY_VIEW_LINK, ANALYSE, COMMANDS, HELP, OPEN_SCAN, CLOSE_SCAN, SAVE_SESSION, OPEN_SESSION, REPORT_PDF } from './actionNames';
+import { FRAME_ALL, ORTHOGRAPHIC, PLAN_VIEW, NAVIGATION_PANEL, MEASURE, INSPECT, PROBE, ANNOTATE, CLIP_BOX, SAVE_SNAPSHOT, COPY_VIEW_LINK, ANALYSE, COMMANDS, HELP, OPEN_SCAN, OPEN_FROM_URL, OPEN_PUBLIC_DATASET, CLOSE_SCAN, SAVE_SESSION, OPEN_SESSION, REPORT_PDF } from './actionNames';
+export { SAVE_SESSION_HINT } from './actionNames';
 export const ACTION_TITLES = {
   'camera.frame-all': FRAME_ALL,
   'camera.orthographic': ORTHOGRAPHIC,
@@ -25,6 +26,8 @@ export const ACTION_TITLES = {
   'palette.open': COMMANDS,
   'help.open': HELP,
   'scan.open': OPEN_SCAN,
+  'open.url': OPEN_FROM_URL,
+  'open.catalog': OPEN_PUBLIC_DATASET,
   'scan.close': CLOSE_SCAN,
   'session.export': SAVE_SESSION,
   'session.open': OPEN_SESSION,
@@ -44,7 +47,7 @@ export function actionTitle(id: NamedActionId): string {
  * (`app/actions/exportActions.ts`), so they are not here.
  */
 export const SURFACE_DESCRIPTORS: readonly ActionDescriptor[] = [
-  { id: 'tool.probe', title: ACTION_TITLES['tool.probe'], section: 'Tools', hint: 'Hover the scan to read each point live, with no click.' },
+  { id: 'tool.probe', title: ACTION_TITLES['tool.probe'], section: 'Tools', hint: 'Hover the scan to read each point live; click one to pin it in Inspect.' },
   { id: 'tool.analyse', title: ACTION_TITLES['tool.analyse'], section: 'Analyse', hint: 'Open the Analyse tab.' },
   { id: 'palette.open', title: ACTION_TITLES['palette.open'], section: 'Help', hint: 'Search every action.' },
   { id: 'help.open', title: ACTION_TITLES['help.open'], section: 'Help', hint: 'Workflows, navigation and scientific states.' },

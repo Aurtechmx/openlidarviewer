@@ -173,7 +173,7 @@ export function detectCrsMismatch(layers: readonly LayerInfo[]): CrsMismatch {
 
   /** Plain-language note for heights that can't be put on a common reference. */
   const heightNote = (n: number): string =>
-    `${n} layer${n === 1 ? '' : 's'} without a declared vertical datum — ` +
+    `${n} layer${n === 1 ? '' : 's'} without a declared vertical datum: ` +
     `heights can't be confirmed on a common reference.`;
 
   if (known.length < 2) {
@@ -181,7 +181,7 @@ export function detectCrsMismatch(layers: readonly LayerInfo[]): CrsMismatch {
     const plural = unknown.length === 1 ? '' : 's';
     return empty(
       unknown.length > 0 && layers.length > 1
-        ? `${unknown.length} layer${plural} without a declared CRS — can't check alignment.`
+        ? `${unknown.length} layer${plural} without a declared CRS: can't check alignment.`
         : '',
     );
   }
@@ -246,7 +246,7 @@ export function detectCrsMismatch(layers: readonly LayerInfo[]): CrsMismatch {
 
   const localNote =
     localUnverified.length > 1
-      ? `${localUnverified.length} layers name the same local frame (${referenceLabel}) — ` +
+      ? `${localUnverified.length} layers name the same local frame (${referenceLabel}): ` +
         `a shared name does not confirm a shared origin, so alignment is unverified.`
       : '';
   const nameNote =
@@ -280,7 +280,7 @@ export function detectCrsMismatch(layers: readonly LayerInfo[]): CrsMismatch {
     unknown,
     verticalUnconfirmed,
     summary:
-      `${n} layer${n === 1 ? '' : 's'} don't share the reference CRS ` +
-      `(${referenceLabel}) — an overlay may be misaligned.${unknownNote}${nameNote ? ` ${nameNote}` : ''}${heightSuffix}`,
+      `${n} layer${n === 1 ? ' doesn\'t' : 's don\'t'} share the reference CRS ` +
+      `(${referenceLabel}): an overlay may be misaligned.${unknownNote}${nameNote ? ` ${nameNote}` : ''}${heightSuffix}`,
   });
 }

@@ -48,7 +48,7 @@ function row(rows: LayerHealthRow[], label: string): LayerHealthRow {
 /** Words that assert quality the app has not measured. Never produced. */
 const BANNED = /\b(accurate|precise|certified|survey-grade|professional)\b/i;
 
-describe('buildLayerHealth — compatibility explanations', () => {
+describe('buildLayerHealth: compatibility explanations', () => {
   it('verified explains that both references are shared', () => {
     const r = row(buildLayerHealth(base()), 'Compatibility');
     expect(r.value).toContain('verified');
@@ -84,7 +84,7 @@ describe('buildLayerHealth — compatibility explanations', () => {
   });
 });
 
-describe('buildLayerHealth — unknown facts fail closed', () => {
+describe('buildLayerHealth: unknown facts fail closed', () => {
   it('a missing CRS name renders "not established" even when a source tag exists', () => {
     const rows = buildLayerHealth(base({ crsName: null, crsSource: 'las-vlr' }));
     const r = row(rows, 'Coordinate system');
@@ -92,7 +92,7 @@ describe('buildLayerHealth — unknown facts fail closed', () => {
     expect(r.status).toBe('warn');
   });
 
-  it('missing units say "unknown" — the vertical never borrows the horizontal', () => {
+  it('missing units say "unknown": the vertical never borrows the horizontal', () => {
     const rows = buildLayerHealth(base({ horizontalUnit: null, verticalUnit: null }));
     expect(row(rows, 'Horizontal unit').value).toBe('unknown');
     expect(row(rows, 'Horizontal unit').status).toBe('warn');
@@ -128,7 +128,7 @@ describe('buildLayerHealth — unknown facts fail closed', () => {
   });
 });
 
-describe('buildLayerHealth — precision readout', () => {
+describe('buildLayerHealth: precision readout', () => {
   it('sub-millimetre values keep two decimals: 0.02 mm', () => {
     const r = row(buildLayerHealth(base({ precisionMm: 0.02 })), 'Mount precision');
     expect(r.value).toBe('0.02 mm');
@@ -148,7 +148,7 @@ describe('buildLayerHealth — precision readout', () => {
     expect(r.status).toBe('warn');
   });
 
-  it('a geographic basis has no linear budget — degrees are not lengths', () => {
+  it('a geographic basis has no linear budget: degrees are not lengths', () => {
     const r = row(
       buildLayerHealth(base({ precisionMm: null, precisionBasis: 'geographic' })),
       'Mount precision',
@@ -177,7 +177,7 @@ describe('buildLayerHealth — precision readout', () => {
   });
 });
 
-describe('buildLayerHealth — frame membership, origin and streaming', () => {
+describe('buildLayerHealth: frame membership, origin and streaming', () => {
   it('a mounted layer says it participates; an unmounted one names its exclusion', () => {
     const yes = row(buildLayerHealth(base({ mounted: true })), 'Project frame');
     expect(yes.value).toContain('mounted');
@@ -246,7 +246,7 @@ describe('buildCompatibilityReport', () => {
       L('b.laz', 'horizontal-only', false),
     ]);
     expect(
-      rep.lines.some((l) => l.text === '✗ Vertical datum unknown — vertical comparison disabled'),
+      rep.lines.some((l) => l.text === '✗ Vertical datum unknown: vertical comparison disabled'),
     ).toBe(true);
   });
 
@@ -288,7 +288,7 @@ describe('buildCompatibilityReport', () => {
   });
 });
 
-describe('wording ban — no unearned quality claims anywhere', () => {
+describe('wording ban: no unearned quality claims anywhere', () => {
   it('every string either builder can produce avoids the banned claims', () => {
     const inputs: LayerHealthInput[] = [
       base(),
@@ -337,7 +337,7 @@ describe('wording ban — no unearned quality claims anywhere', () => {
   });
 });
 
-describe('buildLayerHealth — the self-anchored single layer', () => {
+describe('buildLayerHealth: the self-anchored single layer', () => {
   it('an identity placement (zero offset) spends no mount precision', () => {
     // The screenshot case: one layer anchors its own frame, offset +0,+0,+0.
     // "unknown — units not declared" is misleading — there is no mount to cost.
@@ -362,7 +362,7 @@ describe('buildLayerHealth — the self-anchored single layer', () => {
       buildLayerHealth(base({ frameOffset: [100, 0, 0], precisionBasis: 'unknown', precisionMm: null })),
       'Mount precision',
     );
-    expect(r.value).toMatch(/unknown — units not declared/i);
+    expect(r.value).toMatch(/unknown: units not declared/i);
   });
 
   it('a sole verified layer is self-consistent by definition, not sharing a project frame', () => {

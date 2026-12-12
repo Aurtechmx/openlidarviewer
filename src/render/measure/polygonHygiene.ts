@@ -370,10 +370,10 @@ export function describeValidity(v: PolygonValidity): string {
     case 'non-finite-vertex':
       return 'Polygon has a missing or invalid vertex.';
     case 'zero-area':
-      return 'Polygon collapses to a line — pick non-collinear points.';
+      return 'Polygon collapses to a line: pick non-collinear points.';
     case 'degenerate-bbox':
       return 'Polygon footprint has zero width or height.';
     case 'self-intersecting':
-      return 'Polygon crosses itself — redraw without overlapping edges.';
+      return 'Polygon crosses itself: redraw without overlapping edges.';
   }
 }

@@ -17,6 +17,7 @@
 import { describe, it, expect } from 'vitest';
 import { loadGltf } from '../src/io/loadGltf';
 import { Viewer } from '../src/render/Viewer';
+import { ClassificationEpochs } from '../src/render/measure/classificationEpoch';
 import { PointCloud } from '../src/model/PointCloud';
 import type { SourceFormat } from '../src/io/sniffFormat';
 import type { CrsInfo } from '../src/io/crs';
@@ -117,6 +118,7 @@ function viewerOver(layers: Layer[]): { v: Viewer; clouds: Map<string, unknown> 
     _clouds: clouds,
     _streamingMayCombine: () => false,
     _streamingPickData: new Map(),
+    _classEpochs: new ClassificationEpochs(),
     profileSeam: { fullyResident: () => true },
     _exportCrsResolver: null,
   }) as unknown as Viewer;

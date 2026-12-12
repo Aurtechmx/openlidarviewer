@@ -146,6 +146,7 @@ describe('Inspector.setCrs — lazy renderCrs chunk', () => {
     for (const [source, label] of [
       ['las-vlr', 'Source: LAS / LAZ georeference VLR'],
       ['las-evlr', 'Source: LAS / LAZ georeference EVLR (extended VLR)'],
+      ['e57-header', 'Source: E57 file header (coordinateMetadata)'],
     ] as const) {
       state.pending.length = 0;
       const inspector = new Inspector(fakeCallbacks());

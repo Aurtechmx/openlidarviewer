@@ -26,6 +26,7 @@ import type { CloudFrameProvenance } from '../../geo/frame/frameProvenance';
 import type { SpatialFrame } from '../../geo/frame/spatialFrame';
 import type { ChunkDecodeMetadata, DecodedChunk } from '../../io/copc/copcChunkDecode';
 import type { PntsDecodeMetadata } from '../../io/tiles3d/pntsDecode';
+export { streamedSpectral } from '../../io/sourceSpectral';
 import type { StreamingNode } from './StreamingNode';
 import type { NodeCounts, StreamingNodeStore } from './StreamingNodeStore';
 
@@ -209,6 +210,12 @@ export interface StreamingSource {
    * the CRS override identity.
    */
   readonly sourceDigest?: string | null;
+  /**
+   * The LAS point data record format the source declares, which names its
+   * class codes: 6, 7 or 8 for a COPC. Absent when the source declares none
+   * (an EPT dataset, a tileset).
+   */
+  readonly pointFormat?: number;
   /** Points currently uploaded to the GPU. */
   readonly residentPointCount: number;
 
@@ -319,6 +326,12 @@ export interface StreamingSource {
    * never offers one that would resolve to a different channel underneath.
    */
   noteDecodedChannels?(chunk: DecodedChunk): void;
+  /**
+   * Record what a decoded node showed about the source's validity Extra Bytes
+   * fields (COPC). Called for every decode, kept or not, so the evidence
+   * covers every node read.
+   */
+  noteDecodedValidity?(record: StreamingNodeRecord, chunk: DecodedChunk): void;
   /**
    * Release any resource the source holds open — a file handle, a range
    * reader, a decode worker. Called by the Viewer when the streaming cloud is

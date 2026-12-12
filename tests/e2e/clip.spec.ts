@@ -29,6 +29,8 @@ test('an active clip is stated on the strip, in Export and in the written file',
   const exp = page.locator('.olv-export-panel');
   await expect(exp).toBeVisible({ timeout: 20_000 });
   if (await exp.evaluate((el) => el.classList.contains('olv-collapsed'))) await exp.locator('.olv-panel-head').click();
+  // The clipped scope shows without opening Details.
+  await expect(exp.locator('.olv-health-row', { hasText: 'Scan scope' })).toBeVisible();
   await expect(exp.locator('.olv-health-row', { hasText: 'Scan scope' })).toContainText(scope);
   await expect(exp.locator('.olv-export-summary')).toContainText(`${keptCount} points`);
 

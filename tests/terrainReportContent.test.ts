@@ -30,6 +30,7 @@ import {
   buildTerrainReportContent,
   type TerrainReportContent,
 } from '../src/terrain/export/terrainReportContent';
+import { localizeTerrainReport } from '../src/terrain/export/localizeTerrainReport';
 import { NOT_SURVEY_GRADE_NOTE } from '../src/terrain/export/exportProvenance';
 import { terrainAssessment } from '../src/terrain/contour/terrainAssessment';
 import { recommendedWorkflows } from '../src/terrain/contour/recommendedWorkflow';
@@ -83,7 +84,7 @@ function previewResult(): AnalyseContoursResult {
       crsKnown: true,
       datumKnown: false,
       coverageMode: 'resident-only',
-      reasons: ['Surface is preview-only — high interpolation.'],
+      reasons: ['Surface is preview-only: high interpolation.'],
       exportReasons: ['vertical datum unknown'],
       interpolatedCellRatio: 0.55,
       emptyCellRatio: 0.2,
@@ -113,6 +114,12 @@ function previewResult(): AnalyseContoursResult {
   } as unknown as AnalyseContoursResult;
 }
 
+/** The ready fixture with ground from the SMRF filter rather than producer class 2. */
+function smrfResult(): AnalyseContoursResult {
+  const base = readyResult();
+  return { ...base, execution: { ...base.execution!, ground: { ...base.execution!.ground, source: 'smrf', trust: null, settings: { slope: 0.2 } } } } as AnalyseContoursResult;
+}
+
 const OPTS = {
   // Stated for the same reason the horizontal frame below is: the fixture
   // asserts metre RMSEz / NVA / VVA rows, and provenance withholds those on a
@@ -133,7 +140,7 @@ function allValues(c: TerrainReportContent): string {
   return c.sections.flatMap((s) => s.rows.map((r) => `${r.label} ${r.value}`)).join(' | ');
 }
 
-describe('buildTerrainReportContent — section presence + sourcing', () => {
+describe('buildTerrainReportContent: section presence + sourcing', () => {
   it('produces every required section, leading with the Executive Summary', () => {
     const c = buildTerrainReportContent(readyResult(), OPTS);
     const titles = c.sections.map((s) => s.title);
@@ -153,8 +160,8 @@ describe('buildTerrainReportContent — section presence + sourcing', () => {
     const row = (label: string): string =>
       es.rows.find((r) => r.label === label)?.value ?? '(missing)';
     // Verdict = "<status> — <reason>" from terrainAssessment, verbatim parts.
-    expect(row('Verdict')).toBe(`${a.status} — ${a.reason}`);
-    expect(row('Verdict')).toMatch(/^Good — /); // hand-pinned for this fixture
+    expect(row('Verdict')).toBe(`${a.status}: ${a.reason}`);
+    expect(row('Verdict')).toMatch(/^Good: /); // hand-pinned for this fixture
     // Ready run carries no reason suffix — bare verdict, never " — ".
     expect(row('Export readiness')).toBe('Ready');
     // Best-for is the assessment's own suitability line.
@@ -204,14 +211,15 @@ describe('buildTerrainReportContent — section presence + sourcing', () => {
     expect(row('Ground visibility')).toBe('Good');
     expect(row('Metric stability')).toBe('82%');
 
-    // A bucket read from the run's ground share states that basis.
+    // A run-measured bucket states the counts behind it.
     const runRead = buildTerrainReportContent(readyResult(), {
       ...OPTS,
-      intelligence: { ...intelligence, groundVisibility: { ...intelligence.groundVisibility, afterClassExclusion: true } },
+      intelligence: { ...intelligence, groundVisibility: { ...intelligence.groundVisibility, evidence: { returns: 10_000, class2Returns: 100, unclassifiedReturns: 0, occupiedCells: 100, groundCells: 1, cellSize: 1, cellMetres: 1, sampled: false } } },
     });
-    expect(runRead.sections.find((s) => s.title === 'Dataset Statistics')!.rows
-      .find((r) => r.label === 'Ground visibility')?.value)
-      .toBe('Good (ground share after excluding classified vegetation and buildings)');
+    const runRow = (label: string): string => runRead.sections.find((s) => s.title === 'Dataset Statistics')!.rows.find((r) => r.label === label)?.value ?? '(missing)';
+    expect(runRow('Ground visibility')).toBe('Good');
+    expect(runRow('Class 2 returns (of returns read)')).toBe('100 of 10,000');
+    expect(runRow('Cells with ground returns (of occupied cells)')).toBe('1 of 100, cells of 1 m');
 
     // Without the summary the rows are OMITTED — never fabricated buckets.
     const without = buildTerrainReportContent(readyResult(), OPTS);
@@ -256,7 +264,7 @@ describe('buildTerrainReportContent — section presence + sourcing', () => {
   });
 });
 
-describe('buildTerrainReportContent — Good + Ready scan', () => {
+describe('buildTerrainReportContent: Good + Ready scan', () => {
   it('lists the SAME six products as the panel view, all Available', () => {
     const c = buildTerrainReportContent(readyResult(), OPTS);
     const products = c.products;
@@ -300,7 +308,7 @@ describe('buildTerrainReportContent — Good + Ready scan', () => {
   });
 });
 
-describe('buildTerrainReportContent — Preview + datum-unknown scan', () => {
+describe('buildTerrainReportContent: Preview + datum-unknown scan', () => {
   it('marks every product Preview on a partial stream, leaving the verdict reason to Terrain Assessment', () => {
     // This fixture is a resident-only PARTIAL STREAM (high interpolation, datum
     // unknown). A partial stream is preliminary, so the inspection-class rows
@@ -337,7 +345,7 @@ describe('buildTerrainReportContent — Preview + datum-unknown scan', () => {
     const c = buildTerrainReportContent(previewResult(), OPTS);
     const es = c.sections.find((s) => s.title === 'Executive Summary')!;
     const readiness = es.rows.find((r) => r.label === 'Export readiness')?.value ?? '';
-    expect(readiness).toMatch(/^Preview — /);
+    expect(readiness).toMatch(/^Preview: /);
     expect(readiness).toMatch(/datum/i);
   });
 
@@ -378,7 +386,7 @@ describe('buildTerrainReportContent — Preview + datum-unknown scan', () => {
   });
 });
 
-describe('buildTerrainReportContent — honest nulls', () => {
+describe('buildTerrainReportContent: honest nulls', () => {
   it('renders null accuracy as em-dash / unknown, never a fabricated zero', () => {
     const c = buildTerrainReportContent(previewResult(), OPTS);
     const qm = c.sections.find((s) => s.title === 'Quality Metrics')!;
@@ -400,7 +408,7 @@ describe('buildTerrainReportContent — honest nulls', () => {
   });
 });
 
-describe('buildTerrainReportContent — §19 permit stamp in provenance', () => {
+describe('buildTerrainReportContent: §19 permit stamp in provenance', () => {
   it('stamps the resolved evidence-gate permit into the provenance footer', () => {
     const c = buildTerrainReportContent(readyResult(), { ...OPTS,
       exportPermit: {
@@ -410,9 +418,10 @@ describe('buildTerrainReportContent — §19 permit stamp in provenance', () => 
         caveats: ['One or more scientific prerequisites are incomplete.'],
       },
     });
-    // The footer carries the gate decision, watermark included — the report
-    // itself records the permit that authorised it.
-    expect(c.provenanceLines.some((l) => /Export permit\s+Exploratory — EXPLORATORY/.test(l))).toBe(true);
+    // The footer carries the gate decision; the watermark word repeats the
+    // label, so it is not printed a second time.
+    expect(c.provenanceLines.some((l) => /Export permit\s+Exploratory$/.test(l))).toBe(true);
+    expect(c.provenanceLines.join('\n')).not.toMatch(/EXPLORATORY/);
     expect(c.provenance.exportPermit?.status).toBe('exploratory');
   });
 
@@ -479,7 +488,7 @@ describe('buildTerrainReportContent — §19 permit stamp in provenance', () => 
  * random RMSE sat side by side with no bridging text; "Classification
  * available Yes" said nothing about whether class 2 built the DTM.
  */
-describe('buildTerrainReportContent — every row names its basis', () => {
+describe('buildTerrainReportContent: every row names its basis', () => {
   const section = (c: TerrainReportContent, title: string) =>
     c.sections.find((s) => s.title === title)!;
   const rowValue = (c: TerrainReportContent, title: string, label: string) =>
@@ -488,7 +497,7 @@ describe('buildTerrainReportContent — every row names its basis', () => {
     section(c, title).rows.map((r) => r.label);
 
   it('#1 names the ground share as the analysed-candidate share after class exclusion', () => {
-    const c = buildTerrainReportContent(readyResult(), OPTS);
+    const c = buildTerrainReportContent(smrfResult(), OPTS);
     expect(labels(c, 'Coverage Analysis')).not.toContain('Ground returns (of all returns)');
     expect(rowValue(c, 'Coverage Analysis', 'Ground share of analysed candidates (after class exclusion)')).toBe('60%');
   });
@@ -498,6 +507,7 @@ describe('buildTerrainReportContent — every row names its basis', () => {
     const r = {
       ...base,
       generationParams: { ...base.generationParams, despike: false },
+      execution: { ...base.execution!, ground: { ...base.execution!.ground, source: 'class-2' } },
       quality: { ...base.quality, groundPointRatio: 1 },
     } as AnalyseContoursResult;
     const c = buildTerrainReportContent(r, OPTS);
@@ -562,7 +572,7 @@ describe('buildTerrainReportContent — every row names its basis', () => {
       },
     } as unknown as AnalyseContoursResult;
     const c = buildTerrainReportContent(r, OPTS);
-    expect(rowValue(c, 'Quality Metrics', 'Vertical RMSEz')).toBe(
+    expect(rowValue(c, 'Quality Metrics', 'Random hold-out RMSEz')).toBe(
       '0.66 source Z units (hold-out, not an NVA-grade accuracy)',
     );
     expect(rowValue(c, 'Quality Metrics', 'NVA-style (95%, hold-out)')).toBe('—');
@@ -678,14 +688,14 @@ describe('buildTerrainReportContent — every row names its basis', () => {
     expect(ds).not.toContain('Point density (class)');
     expect(ds).not.toContain('Ground density');
     expect(rowValue(c, 'Dataset Statistics', 'Areal point density (all returns, header footprint)')).toBe('Very Dense');
-    expect(rowValue(c, 'Dataset Statistics', 'Ground density (measured cells, stride-scaled)')).toBe('4.2 pts/m²');
+    expect(rowValue(c, 'Dataset Statistics', 'Ground density (measured and interpolated cells, stride-scaled)')).toBe('4.2 pts/m²');
     // The provenance footer names the same figure the same way.
     expect(c.provenanceLines.some((l) => /^Ground density\s+4\.2 pts\/m²/.test(l))).toBe(true);
     expect(c.provenanceLines.some((l) => /^Point density\s/.test(l))).toBe(false);
   });
 
   it('#6 separates "non-ground classes excluded" from the ground source', () => {
-    const c = buildTerrainReportContent(readyResult(), OPTS);
+    const c = buildTerrainReportContent(smrfResult(), OPTS);
     const ds = labels(c, 'Dataset Statistics');
     expect(ds).not.toContain('Classification available');
     expect(rowValue(c, 'Dataset Statistics', 'Non-ground classes excluded')).toBe('Yes');
@@ -695,6 +705,7 @@ describe('buildTerrainReportContent — every row names its basis', () => {
       ...base,
       excludedByClassification: 0,
       generationParams: { ...base.generationParams, despike: false },
+      execution: { ...base.execution!, ground: { ...base.execution!.ground, source: 'class-2' } },
     } as AnalyseContoursResult;
     const t = buildTerrainReportContent(trusted, OPTS);
     expect(rowValue(t, 'Dataset Statistics', 'Non-ground classes excluded')).toBe('No');
@@ -724,9 +735,9 @@ describe('buildTerrainReportContent — every row names its basis', () => {
     expect(byLabel['DTM/DEM export']).toBe(dtmNotCovered(readyResult()));
     expect(byLabel['DTM/DEM export']).toMatch(/^E4 \(Cross-implementation validated\) on measured cells; filled cells not covered/);
     // Smoothed contours: the cartographic claim, as the GeoJSON and DXF exports use.
-    expect(byLabel['Contours']).toBe('E2 — Analytically verified (baseline)');
-    expect(byLabel['Map sheet']).toBe('E2 — Analytically verified (baseline)');
-    expect(byLabel['Profiles']).toBe('E4 — Cross-implementation validated (baseline)');
+    expect(byLabel['Contours']).toBe('E2: Analytically verified (baseline)');
+    expect(byLabel['Map sheet']).toBe('E2: Analytically verified (baseline)');
+    expect(byLabel['Profiles']).toBe('E4: Cross-implementation validated (baseline)');
     expect(byLabel['Measurements']).toBe('no single registered claim');
     expect(byLabel['Terrain review']).toBe('no single registered claim');
   });
@@ -735,8 +746,8 @@ describe('buildTerrainReportContent — every row names its basis', () => {
     const base = readyResult();
     const r = { ...base, generationParams: { ...base.generationParams, contourStyle: 'crisp' } } as AnalyseContoursResult;
     const byLabel = Object.fromEntries(buildTerrainReportContent(r, OPTS).products.map((p) => [p.label, p.evidence]));
-    expect(byLabel['Contours']).toBe('E4 — Cross-implementation validated (baseline)');
-    expect(byLabel['Map sheet']).toBe('E4 — Cross-implementation validated (baseline)');
+    expect(byLabel['Contours']).toBe('E4: Cross-implementation validated (baseline)');
+    expect(byLabel['Map sheet']).toBe('E4: Cross-implementation validated (baseline)');
   });
 
   it('#9 carries the panel tooltips as Definitions, single-sourced', async () => {
@@ -809,3 +820,30 @@ describe('buildTerrainReportContent: export readiness on a sample', () => {
   });
 });
 
+
+describe('buildTerrainReportContent: ground from the SMRF filter', () => {
+  it('does not grade the surface Good or say it passes the quality gate', () => {
+    const c = buildTerrainReportContent(smrfResult(), OPTS);
+    const text = allValues(c);
+    expect(text).not.toContain('passes the quality gate');
+    expect(text).toContain("Ground for this run came from the SMRF filter, not the producer's class 2");
+    const summary = c.sections.find((x) => x.title === 'Executive Summary')!;
+    expect(summary.rows.find((r) => r.label === 'Verdict')?.value).toBe("Preview: Ground for this run came from the SMRF filter, not the producer's class 2, so the surface carries lower confidence than one built from producer ground.");
+  });
+});
+
+describe('buildTerrainReportContent: the Preview verdict', () => {
+  it('states the gate reason once, without a second Preview word', () => {
+    const base = readyResult();
+    const r = { ...base, quality: { ...base.quality, readiness: 'previewOnly', exportReadiness: 'previewOnly', reasons: ['Preview only: mean confidence is low.'] } } as AnalyseContoursResult;
+    const c = buildTerrainReportContent(r, OPTS);
+    const verdict = c.sections.find((x) => x.title === 'Executive Summary')!.rows.find((x) => x.label === 'Verdict')!.value;
+    expect(verdict).toBe('Preview: Mean confidence is low.');
+    const want = { es: 'Vista previa: La confianza media es baja.', pt: 'Prévia: A confiança média é baixa.', fr: 'Aperçu : La confiance moyenne est faible.', de: 'Vorschau: Das mittlere Vertrauensmaß ist niedrig.' } as const;
+    for (const lang of ['es', 'pt', 'fr', 'de'] as const) {
+      const l = localizeTerrainReport(c, { lang, numberStyle: 'point' });
+      expect(l.missed, lang).toBeNull();
+      expect(l.content.sections[0]!.rows[0]!.value.replace(/[\u00a0\u202f]/g, ' '), lang).toBe(want[lang]);
+    }
+  });
+});

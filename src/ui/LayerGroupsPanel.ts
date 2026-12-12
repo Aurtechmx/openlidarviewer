@@ -37,6 +37,7 @@ import {
   type LayerGroup,
 } from '../model/layerGroups';
 import type { SessionLayerGroup } from '../io/session';
+import type { SessionLayerSource } from '../io/sessionFrame';
 
 /** The running app's layer state, read and written through its existing owners. */
 export interface LayerGroupsPanelDeps {
@@ -64,6 +65,14 @@ export interface LayerGroupsPanelDeps {
   onSelect?: (groupId: string | null) => void;
 }
 
+/** A group member a session named whose scan is not open. */
+interface WaitingMember {
+  /** The stable id the session saved it under. */
+  readonly id: string;
+  /** The source record it is matched on in a later page, when the session had one. */
+  readonly source?: SessionLayerSource;
+}
+
 /** Default label for the nth group a user creates. */
 function defaultGroupName(existing: number): string {
   return `Group ${existing + 1}`;
@@ -79,6 +88,13 @@ export class LayerGroupsPanel {
   private _selected: string | null = null;
   /** Groups whose member picker is open. */
   private readonly _picking = new Set<string>();
+  /**
+   * Members a session named whose scans are not open here, by group id: the
+   * saved stable id and the source record it is matched on. They are not rows
+   * (there is no layer to draw) but they are written back by every save, so a
+   * scan that is closed for now does not drop out of its group for good.
+   */
+  private readonly _waiting = new Map<string, WaitingMember[]>();
 
   /**
    * @param rows the Inspector's `.olv-layers` container — the one place layer
@@ -125,6 +141,7 @@ export class LayerGroupsPanel {
   render(): void {
     const ids = this._deps.layerIds();
     this._store.reconcile(ids);
+    this._adoptWaiting(ids);
     this._headers.clear();
     const frame = document.createDocumentFragment();
     for (const node of this._store.tree(ids)) {
@@ -166,6 +183,7 @@ export class LayerGroupsPanel {
   /** Drop every group. The layers themselves are untouched. */
   reset(): void {
     for (const group of this._store.groups()) this._store.delete(group.id);
+    this._waiting.clear();
     this._headers.clear();
     this._picking.clear();
     this._select(null);
@@ -183,6 +201,7 @@ export class LayerGroupsPanel {
   groupsForSession(): SessionLayerGroup[] {
     const ids = this._deps.layerIds();
     this._store.reconcile(ids);
+    this._adoptWaiting(ids);
     const out: SessionLayerGroup[] = [];
     for (const group of this._store.groups()) {
       const memberIds: string[] = [];
@@ -190,11 +209,40 @@ export class LayerGroupsPanel {
         const stable = this._deps.stableIdOf(layerId);
         if (stable !== null && stable !== '') memberIds.push(stable);
       }
+      // Members waiting for their scans follow the open ones, with their records.
+      const waiting = this._waiting.get(group.id) ?? [];
+      for (const w of waiting) memberIds.push(w.id);
       const record: SessionLayerGroup = { id: group.id, name: group.name, memberIds };
       if (group.collapsed) record.collapsed = true;
+      const sources = waiting.flatMap((w) => (w.source ? [w.source] : []));
+      if (sources.length > 0) record.memberSources = sources;
       out.push(record);
     }
     return out;
+  }
+
+  /**
+   * A waiting member whose stable id an open layer now carries is that layer:
+   * it joins the group, unless the user has since put that layer in another
+   * group, which then stands.
+   */
+  private _adoptWaiting(ids: readonly string[]): void {
+    if (this._waiting.size === 0) return;
+    const byStable = new Map<string, string>();
+    for (const layerId of ids) {
+      const stable = this._deps.stableIdOf(layerId);
+      if (stable !== null && stable !== '' && !byStable.has(stable)) byStable.set(stable, layerId);
+    }
+    for (const [groupId, waiting] of this._waiting) {
+      const still = waiting.filter((w) => {
+        const layerId = byStable.get(w.id);
+        if (layerId === undefined) return true;
+        if (this._store.groupOf(layerId) === null) this._store.addMember(groupId, layerId);
+        return false;
+      });
+      if (still.length > 0) this._waiting.set(groupId, still);
+      else this._waiting.delete(groupId);
+    }
   }
 
   /**
@@ -206,9 +254,10 @@ export class LayerGroupsPanel {
    * so the handle is free to change, and minting locally is what guarantees an
    * imported file can never hand two groups the same id.
    *
-   * A member whose scan is not open is dropped: the group is restored around
-   * the layers actually loaded, and re-importing after opening the rest of the
-   * project restores the rest.
+   * A member whose scan is not open is kept as waiting, with the source
+   * record its group stores: the group shows the layers actually loaded, every
+   * save writes the waiting members back, and re-importing after opening the
+   * rest of the project restores the rest.
    */
   restoreFromSession(records: readonly SessionLayerGroup[]): void {
     this.reset();
@@ -221,10 +270,14 @@ export class LayerGroupsPanel {
       const name = typeof record.name === 'string' ? record.name.trim() : '';
       if (name === '') continue;
       const group = this._store.create(name);
+      const sources = new Map((record.memberSources ?? []).map((s) => [s.layerId, s]));
+      const waiting: WaitingMember[] = [];
       for (const stable of record.memberIds ?? []) {
         const layerId = byStable.get(stable);
         if (layerId !== undefined) this._store.addMember(group.id, layerId);
+        else waiting.push({ id: stable, ...(sources.has(stable) ? { source: sources.get(stable)! } : {}) });
       }
+      if (waiting.length > 0) this._waiting.set(group.id, waiting);
       if (record.collapsed) this._store.setCollapsed(group.id, true);
     }
     this.render();
@@ -310,6 +363,7 @@ export class LayerGroupsPanel {
         // The members stay loaded and become ungrouped; a container going away
         // must not take the scans inside it out of the scene.
         this._store.delete(group.id);
+        this._waiting.delete(group.id);
         this._picking.delete(group.id);
         if (this._selected === group.id) this._select(null);
         this.render();
@@ -458,7 +512,7 @@ class GroupHeader {
     const remove = iconButton({
       className: 'olv-layer-x olv-group-x',
       text: '×',
-      title: `Delete ${group.name} — its layers stay loaded`,
+      title: `Delete ${group.name}: its layers stay loaded`,
       ariaLabel: `Delete the group ${group.name}`,
       onClick: () => this._actions.onDelete(),
     });

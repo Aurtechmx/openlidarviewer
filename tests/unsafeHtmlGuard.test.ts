@@ -136,6 +136,16 @@ const ALLOWLIST: readonly string[] = [
   // (mode labels, palette ids, formatted numbers) — no file name, CRS/WKT,
   // annotation text, or any other user-derived string can reach it.
   'src/ui/ColorbarOverlay.ts::buildLegendRampSvg(s, h, summary)',
+  // Step track dots. `glyph` is read from the module-level `GLYPH` table of
+  // literal SVG strings, keyed by the step state; `icon` is documented as
+  // trusted static SVG written in the source, and its callers pass the tab
+  // icons of src/ui/tablist.ts, which are literals. No user text reaches either.
+  'src/ui/litTrack.ts::unsafeHtml: glyph',
+  'src/ui/litTrack.ts::unsafeHtml: icon',
+  // Tools tab row glyphs: `TOOL_GLYPH` is a module-level table of literal SVG
+  // strings (the dock icons and one cube), keyed by the fixed tool ids; an id
+  // with no entry yields the empty string. The action title is set as text.
+  'src/ui/toolLauncher.ts::TOOL_GLYPH[action.id]',
 ];
 
 /**

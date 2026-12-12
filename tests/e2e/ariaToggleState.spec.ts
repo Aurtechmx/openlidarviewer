@@ -3,7 +3,7 @@ import { dropDenseGridPly, openExpandedPanel, railChromeSettled, expectHittable,
 import { COPC_FIXTURE } from './streamingFixtures';
 
 /**
- * v0.7 accessibility-audit fixes (fe/aria lane): keyboard/focus/visible-state
+ * v0.7 accessibility fixes: keyboard/focus/visible-state
  * coverage for the ARIA wiring added across StreamingPanel, CatalogPanel,
  * ClipPanel, reclassifyUi and ExportPanel's format/CRS pills. The DOM-free
  * behaviour (attribute flips on every code path, including the ones no UI
@@ -147,7 +147,7 @@ test.describe('StreamingPanel: collapse toggle, chip and grade-result a11y state
 
     // The mobile collapse chevron: aria-expanded=true/label "Collapse panel"
     // at rest, and it flips on click. It is a real <button> the whole time —
-    // CSS only hides it above the 767px breakpoint (83-mobile-audit.css), and
+    // CSS only hides it above the 767px breakpoint (83-mobile.css), and
     // this desktop-width session's boot-time mobile/desktop layout split
     // (owned by main.ts, outside this lane) does not reliably re-derive from
     // a mid-test viewport resize, and a `display:none` element has no click

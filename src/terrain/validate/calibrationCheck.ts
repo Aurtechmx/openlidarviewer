@@ -64,7 +64,7 @@ export function checkConfidenceOrdering(
       orderingConsistent: false,
       assessable: false,
       score: Number.NaN,
-      reason: `not assessable — need >=2 bands with >=${minSamples} samples, have ${considered.length}`,
+      reason: `not assessable: need >=2 bands with >=${minSamples} samples, have ${considered.length}`,
       consideredBands: considered,
     };
   }
@@ -90,8 +90,8 @@ export function checkConfidenceOrdering(
   const score = total > 0 ? satisfied / total : Number.NaN;
   const orderingConsistent = satisfied === total;
   const reason = orderingConsistent
-    ? `ordering holds — error is non-increasing with confidence across ${total} band pair(s)`
-    : `ordering violated — ${violations.join('; ')}`;
+    ? `ordering holds: error is non-increasing with confidence across ${total} band pair(s)`
+    : `ordering violated: ${violations.join('; ')}`;
 
   return { orderingConsistent, assessable: true, score, reason, consideredBands: considered };
 }

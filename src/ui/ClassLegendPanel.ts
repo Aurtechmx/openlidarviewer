@@ -39,11 +39,11 @@ function announce(message: string): void {
 }
 
 /**
- * "Solo" / isolate glyph — three stacked layers with the top one solid and the
- * lower two faint, reading as "show only this layer". Paired with the visible
- * word "Solo" (there is no universal icon for solo, so the label carries the
- * meaning; the glyph just reinforces it and matches the app-wide icon+label
- * vocabulary).
+ * "Solo" / isolate glyph: three stacked layers with the top one solid and the
+ * lower two faint, reading as "show only this layer". The word "Solo" rides
+ * with it: it is the button's text for assistive tech, and on touch, where no
+ * hover reveals the glyph or a title, it shows in the glyph's place (there is
+ * no universal icon for solo, so the word carries the meaning).
  */
 const ICON_SOLO =
   '<svg viewBox="0 0 24 24" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" ' +
@@ -56,9 +56,23 @@ import {
   setColorblindSafeClasses,
   colorblindSafeClasses,
 } from '../render/colorModes';
-import { CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
+import { CLASS_ORIGIN_UNKNOWN_NOTE, CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
 import { classificationLabel } from '../render/pointInfo';
-import { classShareBasis, type ClassSample } from '../model/classShareBasis';
+import {
+  AUTO_CLASSIFY_NAME,
+  DERIVED_CLASSES_LINE,
+  FRAME_STALE_CLASSES_LINE,
+  EMPTY_CLASSES_LINE,
+  EMPTY_CLASSES_TITLE,
+  FILLED_CLASSES_LINE,
+  FILLED_EDITED_CLASSES_LINE,
+  FILL_UNCLASSIFIED_NAME,
+  RESTORED_CLASSES_LINE,
+  RESTORED_FILLED_CLASSES_LINE,
+  SESSION_KEEP_LINE,
+  derivedSupportText,
+} from '../render/class/classifyCopy';
+import { classShareBasis, heldPointsOf, STREAMED_SHARE_NOTE, type ClassSample, type HeldPoints } from '../model/classShareBasis';
 
 /** Shown under class 1 when it holds more than half the counted points. */
 export const UNCLASSIFIED_MAJORITY_HINT =
@@ -70,23 +84,60 @@ export type ClassLegendChange = (visibility: ClassVisibility) => void;
 /**
  * The basis of the per-class counts: how many points are loaded, and how many
  * the source file declares. `declared > loaded` means the counts describe a
- * display sample rather than the whole scan.
+ * display sample rather than the whole scan, unless the file is truncated and
+ * every point read is loaded.
  */
 export interface ClassCountSample {
   /** Points actually held in memory and counted. */
   readonly loaded: number;
   /** The source header's own total, when the format declares one. */
   readonly declared?: number;
+  /** The points read, when the file is truncated: all it holds, whatever its header declares. */
+  readonly read?: number;
   /** Class counts of the decoded records before the voxel pass, for shares. */
   readonly shares?: ClassSample;
   /** classDigest of the held codes the counts were taken from. */
   readonly heldDigest?: number;
   /** The scan the codes belong to, so a derive caption stays with its own scan. */
   readonly scan?: string;
+  /**
+   * The point data record format the scan's file declares, which names its
+   * class codes. Absent when the source declares none (PLY, E57, XYZ, EPT).
+   */
+  readonly pointFormat?: number;
 }
 
 /** Fired after the user toggles the colourblind-safe class palette. */
 export type ClassPaletteChange = (colorblindSafe: boolean) => void;
+
+/**
+ * Where the shown classes came from: the file, a whole-scan derive, a fill of
+ * the gaps, a clear, or codes of unknown origin (an earlier OpenLiDARViewer
+ * build changed them without recording how).
+ */
+export type ClassesProvenance = 'source' | 'derived' | 'filled' | 'filledEdited' | 'cleared' | 'unknown';
+
+/** The whole-scan classify runs the legend can start (its hint, the Data tab). */
+export interface ClassifyEntryActions {
+  autoClassify(): void;
+  fillUnclassified(): void;
+}
+
+/** The classify run the legend offers for the shown classes. */
+export interface ClassifyEntryOffer {
+  readonly kind: 'auto' | 'fill';
+  readonly label: string;
+  run(): void;
+}
+
+/** A derive run's caption: what the codes are, its support figure and caveats. */
+interface DerivedCaption {
+  readonly filled: boolean;
+  /** With `filled`: the classes the fill kept held hand edits. */
+  readonly edited?: boolean;
+  readonly support?: number;
+  readonly warnings: readonly string[];
+}
 
 export class ClassLegendPanel {
   /** The panel element — append to the left-panels column (see main.ts). */
@@ -125,16 +176,22 @@ export class ClassLegendPanel {
 
   /** True when the shown classification was OLV-derived, not producer-carried. */
   private _derived = false;
+  private _prov: ClassesProvenance = 'source';
+  private _actions: ClassifyEntryActions | null = null;
+  /** The host's reading of whether the shown classes hold hand edits made in the app. */
+  private _handEdited: (() => boolean) | null = null;
 
   /**
    * The one counts-basis caption: "unique decoded nodes" while streaming, "the
    * loaded display sample" when the loader strided the cloud, both in one line
-   * when both hold. Hidden otherwise.
+   * when both hold, and "the points read" for a truncated file held whole.
+   * Hidden otherwise.
    */
   private readonly _countsNote: HTMLElement;
   private readonly _streamingEditNote: HTMLElement;
   private _streaming = false;
-  private _sampled = false;
+  /** What the held points are of the file: a display sample, every point read from a truncated file, or the whole file. */
+  private _held: HeldPoints = 'whole';
   /** Pre-reduction class counts; shares use them while the counts are unedited. */
   private _shareSample: ClassSample | undefined;
   private _heldDigest: number | undefined;
@@ -146,7 +203,7 @@ export class ClassLegendPanel {
    * part of the key because two scans can hold identical codes, and one run's
    * support figure says nothing about the other scan.
    */
-  private readonly _derivedCaptions = new Map<string, string>();
+  private readonly _derivedCaptions = new Map<string, DerivedCaption>();
   /**
    * Whether the held codes are still the source file's. Derived or cleared
    * codes never take the load's histogram, even when they match the loaded
@@ -156,14 +213,28 @@ export class ClassLegendPanel {
 
   /** Caption for a classification run that produced nothing (hidden when empty). */
   private readonly _unavailableNote: HTMLElement;
+  /** The frame-stale caption over derived classes (see {@link refreshFrameStale}). */
+  private readonly _frameStaleNote: HTMLElement;
+  private _frameStale: (() => boolean) | null = null;
 
   /** The "Show all" reset button. */
   private readonly _showAllBtn: HTMLButtonElement;
 
   /** The empty / disabled state shown when there's no classification channel. */
   private readonly _empty: HTMLElement;
+  /** What Auto-classify can do, under the empty-state heading; only when it can run. */
+  private readonly _emptyLine: HTMLElement;
+  /** Show all and the palette option; hidden when there are no class rows to act on. */
+  private readonly _footer: HTMLElement;
 
   private _pointFormat?: number;
+
+  /**
+   * The name of a class code under the format of the scan the legend shows:
+   * exact when its source declares a format, both readings of an ambiguous
+   * code when it does not. For the class filter stamp on copies and exports.
+   */
+  readonly nameOf = (code: number): string => classificationLabel(code, this._pointFormat);
 
   /** Last banner text announced, so an unrelated re-render (palette toggle,
    *  a late-merged class) doesn't repeat an announcement nothing changed. */
@@ -182,9 +253,12 @@ export class ClassLegendPanel {
       title: 'Collapse this panel',
     });
     collapseBtn.append(el('span', { className: 'olv-chevron', text: '▾' }));
+    collapseBtn.setAttribute('aria-expanded', 'true');
     const head = el('div', { className: 'olv-panel-head' }, [title, collapseBtn]);
     const toggleCollapsed = (): void => {
-      this.element.classList.toggle('olv-collapsed');
+      const collapsed = this.element.classList.toggle('olv-collapsed');
+      collapseBtn.setAttribute('aria-expanded', String(!collapsed));
+      collapseBtn.setAttribute('aria-label', collapsed ? 'Expand Classes panel' : 'Collapse Classes panel');
     };
     collapseBtn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -197,10 +271,7 @@ export class ClassLegendPanel {
     // Honest "derived" caption — shown only when the classification was
     // produced by the viewer's heuristic classifier, so the legend never
     // reads as a producer's authoritative classification. Hidden by default.
-    this._provenance = el('div', {
-      className: 'olv-cl-derived olv-hidden',
-      text: 'Derived (heuristic) — not survey-grade. Validate before relying on it.',
-    });
+    this._provenance = el('div', { className: 'olv-cl-derived olv-hidden' });
     this._provenance.setAttribute('role', 'note');
 
     // Counts-basis caption. For a COPC/EPT scan the per-class counts are a
@@ -234,6 +305,7 @@ export class ClassLegendPanel {
     // announced through the app's one shared live region instead, via
     // `announce()` below.
     this._unavailableNote = el('div', { className: 'olv-cl-unavailable olv-hidden' });
+    this._frameStaleNote = el('div', { className: 'olv-cl-unavailable olv-cl-frame-stale olv-hidden' });
 
     this._banner = el('div', { className: 'olv-cl-banner olv-hidden' });
 
@@ -252,10 +324,13 @@ export class ClassLegendPanel {
       this._emit();
     });
 
-    this._empty = el('div', {
-      className: 'olv-cl-empty',
-      text: 'This scan has no classification data.',
-    });
+    // No class channel: a heading, then what Auto-classify can do. The
+    // Auto-classify section mounts right under it (the footer is hidden).
+    this._emptyLine = el('p', { className: 'olv-cl-empty-line olv-hidden', text: EMPTY_CLASSES_LINE });
+    this._empty = el('div', { className: 'olv-cl-empty' }, [
+      el('p', { className: 'olv-cl-empty-title', text: EMPTY_CLASSES_TITLE }),
+      this._emptyLine,
+    ]);
 
     // Colourblind-safe palette toggle. The class WORD and the count stay on
     // every row, so colour is supplementary — but the default ASPRS palette
@@ -275,17 +350,19 @@ export class ClassLegendPanel {
       el('span', { text: 'Colourblind-safe colours' }),
     ]);
     cvLabel.title = 'Recolour the classes with a colourblind-safe (Okabe-Ito) palette';
+    this._footer = el('div', { className: 'olv-cl-footer' }, [this._showAllBtn, cvLabel]);
 
     this.element = el('aside', { className: 'olv-class-panel olv-hidden' }, [
       head,
       this._provenance,
+      this._frameStaleNote,
       this._countsNote,
       this._streamingEditNote,
       this._unavailableNote,
       this._banner,
       this._list,
       this._empty,
-      el('div', { className: 'olv-cl-footer' }, [this._showAllBtn, cvLabel]),
+      this._footer,
     ]);
   }
 
@@ -372,9 +449,11 @@ export class ClassLegendPanel {
     pointFormat?: number,
   ): void {
     // Class names depend on the record format: code 12 is Overlap Points under
-    // formats 0 to 5 and reserved from 6. A streaming source carries no format
-    // here, and the row then reports both readings rather than picking one.
-    this._pointFormat = pointFormat;
+    // formats 0 to 5 and reserved from 6. The format comes with the scan's
+    // sample facts, or directly for a stream. A source that declares none
+    // (EPT's -1 included) reports both readings rather than picking one.
+    const format = pointFormat ?? sample?.pointFormat;
+    this._pointFormat = format !== undefined && format >= 0 ? format : undefined;
     this._counts = new Map(counts);
     this._hasChannel = this._presentCodes().length > 0;
     this._visibility = new ClassVisibility();
@@ -387,43 +466,119 @@ export class ClassLegendPanel {
     this._render();
   }
 
-  /**
-   * Show or hide the "Derived (heuristic) — not survey-grade" caption. The host
-   * calls this with `true` right after applying a derived classification, so
-   * the legend honestly reads as heuristic rather than authoritative.
-   *
-   * Optional `info` enriches the caption with the run's confidence and its top
-   * caveat, so the user sees not just THAT it is derived but how much to trust
-   * it. Omit `info` (or pass nothing) for the plain caption.
-   */
   /** Whether the shown classification was OLV-derived (heuristic), not from the
    *  producer. Read by the capability model so derived ground is not trusted. */
   classificationIsDerived(): boolean {
     return this._derived;
   }
 
+  /** Where the shown classes came from, for surfaces that must label derived classes. */
+  classesProvenance(): ClassesProvenance {
+    return this._prov;
+  }
+
+  /**
+   * Wire the whole-scan classify runs the legend can offer: the next step
+   * under the unclassified-majority hint, and the Data tab's Auto-classify.
+   * The host owns the runs; null takes the offers away.
+   */
+  setClassifyActions(actions: ClassifyEntryActions | null): void {
+    this._actions = actions;
+    this._render();
+  }
+
+  /**
+   * Wire the host's reading of whether the shown classes hold hand edits made
+   * in the app (the class edit history, or a file or session that records
+   * them). The Data tab states it beside the class count. Null: never edited.
+   */
+  setHandEditedQuery(fn: (() => boolean) | null): void {
+    this._handEdited = fn;
+  }
+
+  /**
+   * Wire the host's reading of whether the active scan's derived classes were
+   * derived under a coordinate system that has since changed. Null: never.
+   */
+  setFrameStaleQuery(fn: (() => boolean) | null): void {
+    this._frameStale = fn;
+    this.refreshFrameStale();
+  }
+
+  /** Whether the shown classes are derived and out of date for the frame now in force. */
+  classesFrameStale(): boolean {
+    if (!this._derived || !this._frameStale) return false;
+    try {
+      return this._frameStale() === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Show or hide the out-of-date caption. A new Classify run clears it. */
+  refreshFrameStale(): void {
+    const stale = this.classesFrameStale();
+    if ((this._frameStaleNote.textContent !== '') === stale) return;
+    this._frameStaleNote.textContent = stale ? FRAME_STALE_CLASSES_LINE : '';
+    this._frameStaleNote.classList.toggle('olv-hidden', !stale);
+  }
+
+  /** Whether the shown classes hold hand edits made in the app. False while streaming. */
+  classesHandEdited(): boolean {
+    if (this._streaming || !this._handEdited) return false;
+    try {
+      return this._handEdited() === true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * The run to offer for the shown classes: Auto-classify scan where the file
+   * has no classes of its own (none, only 0 and 1, or cleared), Fill
+   * unclassified points where it has its own and some gaps, else none. Never
+   * on derived classes or a streaming scan. The run makes the full check.
+   */
+  classifyOffer(): ClassifyEntryOffer | null {
+    const actions = this._actions;
+    if (!actions || this._streaming || this._derived) return null;
+    const auto: ClassifyEntryOffer = { kind: 'auto', label: AUTO_CLASSIFY_NAME, run: () => actions.autoClassify() };
+    // Codes of unknown origin are not known to be the file producer's: a fill could not say it kept them.
+    if (this._prov === 'cleared' || this._prov === 'unknown') return auto;
+    const codes = this._presentCodes();
+    if (!codes.some((c) => c >= 2)) return auto;
+    if (codes.some((c) => c === 0 || c === 1)) return { kind: 'fill', label: FILL_UNCLASSIFIED_NAME, run: () => actions.fillUnclassified() };
+    return null;
+  }
+
+  /**
+   * Show or hide the derived caption. The host calls this with `true` right
+   * after applying a derived classification, so the legend honestly reads as
+   * derived rather than as the file's own.
+   *
+   * Optional `info` adds the run's support figure and every caveat, so the
+   * user sees not just THAT it is derived but how much to trust it, and says
+   * whether the run was a fill that kept the file's own classes. Omit `info`
+   * for the plain caption.
+   */
   setDerivedProvenance(
     on: boolean,
-    info?: { confidencePct?: number | null; warnings?: readonly string[] },
+    info?: { confidencePct?: number | null; warnings?: readonly string[]; filled?: boolean; edited?: boolean },
   ): void {
-    this._derived = on;
-    this._sourceCodes = !on;
-    // A classification landed, so any standing "unavailable" caption from an
-    // earlier refused run no longer describes this scan.
-    if (on) this.setUnavailableNotice(null);
-    this._provenance.classList.toggle('olv-hidden', !on);
-    let text = 'Derived (heuristic) — not survey-grade. Validate before relying on it.';
-    if (on && info) {
-      if (typeof info.confidencePct === 'number') {
-        text += ` Support ${(info.confidencePct / 100).toFixed(2)} (heuristic, not a probability).`;
+    const caption: DerivedCaption | null = on
+      ? {
+        filled: !!info?.filled,
+        ...(info?.filled && info.edited ? { edited: true } : {}),
+        ...(typeof info?.confidencePct === 'number' ? { support: info.confidencePct / 100 } : {}),
+        warnings: [...(info?.warnings ?? [])],
       }
-      if (info.warnings && info.warnings.length > 0) {
-        text += ` ⚠ ${info.warnings[0]}`;
-      }
+      : null;
+    if (caption && info) {
       const key = this._captionKey();
-      if (key !== undefined) this._derivedCaptions.set(key, text);
+      if (key !== undefined) this._derivedCaptions.set(key, caption);
     }
-    this._provenance.textContent = text;
+    this._applyProvenance(caption ? (caption.filled ? (caption.edited ? 'filledEdited' : 'filled') : 'derived') : 'source', caption);
+    this._sourceCodes = !on;
   }
 
   /**
@@ -431,27 +586,49 @@ export class ClassLegendPanel {
    * edit or its undo/redo: plain "Derived" when the codes became derived (a
    * richer derive caption already shown is kept), the cleared line when the
    * source classes were cleared, hidden for the source's own classes.
+   * `filled` is a derive that kept the file's own classes (Fill unclassified).
+   * `mark` is read only for derived codes a session put back: they get the
+   * stored support figure and a line saying the run's caveats were not kept.
    */
-  syncProvenance(state: string): void {
-    if (state !== 'derived' || !this._derived) {
-      this.setDerivedProvenance(state === 'derived');
-      const key = this._captionKey();
-      const caption = state === 'derived' && key !== undefined ? this._derivedCaptions.get(key) : undefined;
-      if (caption) this._provenance.textContent = caption;
+  syncProvenance(state: string, mark?: { readonly support?: number; readonly restored?: boolean }): void {
+    const derived = state === 'derived' || state === 'filled' || state === 'filledEdited';
+    const next: ClassesProvenance = derived ? (state as ClassesProvenance) : state === 'cleared' || state === 'unknown' ? state : 'source';
+    const key = this._captionKey();
+    if (derived && mark?.restored) {
+      const caption: DerivedCaption = { filled: next !== 'derived', ...(next === 'filledEdited' ? { edited: true } : {}), ...(mark.support !== undefined ? { support: mark.support } : {}), warnings: [next === 'derived' ? RESTORED_CLASSES_LINE : RESTORED_FILLED_CLASSES_LINE] };
+      if (key !== undefined) this._derivedCaptions.set(key, caption);
+      this._applyProvenance(next, caption);
+    } else if (!(derived && this._prov === next)) {
+      const cached = derived && key !== undefined ? this._derivedCaptions.get(key) : undefined;
+      // The edited mark follows the codes (an undo or redo moves it), not the cached run.
+      const edited = next === 'filledEdited' ? { edited: true } : {};
+      this._applyProvenance(next, derived ? (cached ? { ...cached, edited: next === 'filledEdited' } : { filled: next !== 'derived', ...edited, warnings: [] }) : null);
     }
-    this._sourceCodes = state === 'source';
-    if (state === 'cleared') {
-      this._provenance.textContent = `Classification: ${CLEARED_CLASS_NOTE}.`;
-      this._provenance.classList.remove('olv-hidden');
-    }
+    this._sourceCodes = state === 'source' || state === 'unknown';
   }
 
-  /**
-   * Show or hide the "Counts from unique decoded nodes" caption. The host calls
-   * this with `true` for a streaming COPC/EPT scan, so the per-class counts (a
-   * running tally over the unique nodes the session decoded) never read as
-   * full-source totals.
-   */
+  /** Set where the classes came from, paint its caption, and redraw the rows the hint depends on. */
+  private _applyProvenance(state: ClassesProvenance, caption: DerivedCaption | null): void {
+    const before = this._prov;
+    this._prov = state;
+    this._derived = state === 'derived' || state === 'filled' || state === 'filledEdited';
+    // A classification landed, so any standing "unavailable" caption from an
+    // earlier refused run no longer describes this scan.
+    if (this._derived) this.setUnavailableNotice(null);
+    const lines: string[] = [];
+    if (state === 'cleared') lines.push(`Classification: ${CLEARED_CLASS_NOTE}.`);
+    else if (state === 'unknown') lines.push(CLASS_ORIGIN_UNKNOWN_NOTE);
+    else if (caption) {
+      lines.push(caption.filled ? (caption.edited ? FILLED_EDITED_CLASSES_LINE : FILLED_CLASSES_LINE) : DERIVED_CLASSES_LINE);
+      if (caption.support !== undefined) lines.push(`${derivedSupportText(caption.support)}.`);
+      lines.push(...caption.warnings, SESSION_KEEP_LINE);
+    }
+    this._provenance.replaceChildren(...lines.map((text) => el('span', { className: 'olv-cl-derived-line', text })));
+    this._provenance.classList.toggle('olv-hidden', lines.length === 0);
+    if (state !== before) this._render();
+    this.refreshFrameStale();
+  }
+
   /**
    * Show a persistent caption explaining that no classification was produced
    * (the classifier worker failed and the cloud was too large to rescue on the
@@ -466,10 +643,19 @@ export class ClassLegendPanel {
     if (message) announce(message);
   }
 
+  /**
+   * Show or hide the "Counts from unique decoded nodes" caption. The host calls
+   * this with `true` for a streaming COPC/EPT scan, so the per-class counts (a
+   * running tally over the unique nodes the session decoded) never read as
+   * full-source totals.
+   */
   setStreamingMode(on: boolean): void {
+    const changed = this._streaming !== on;
     this._streaming = on;
     this._streamingEditNote.classList.toggle('olv-hidden', !on);
     this._syncCountsNote();
+    // The empty-state line and the hint's next step are not offered while streaming.
+    if (changed) this._render();
   }
 
   /**
@@ -478,34 +664,37 @@ export class ClassLegendPanel {
    * MORE points than are loaded (the loader strided the cloud for display), so
    * the counts are honestly scoped to the sample. A fully resident scan — no
    * declared total, or a declared total the load matched — shows nothing, so
-   * the caveat keeps its meaning where it does apply.
+   * the caveat keeps its meaning where it does apply. A truncated file holding
+   * every point read is no sample: its caption names the points read.
    */
   setSampledMode(sample?: ClassCountSample): void {
-    const declared = sample?.declared;
-    const sampled =
-      sample !== undefined &&
-      typeof declared === 'number' &&
-      Number.isFinite(declared) &&
-      declared > sample.loaded;
-    this._sampled = sampled;
+    this._held = sample ? heldPointsOf(sample.loaded, sample.declared, sample.read) : 'whole';
     this._shareSample = sample?.shares;
     this._heldDigest = sample?.heldDigest;
     this._scan = sample?.scan;
     this._syncCountsNote();
+    for (const [code, span] of this._countSpans) span.title = this._countTitle(this._counts.get(code) ?? 0);
+  }
+
+  /** The count's tooltip: loaded points, or the display sample only when the counts are one. */
+  private _countTitle(n: number): string {
+    const text = n.toLocaleString('en-US');
+    return this._held === 'sample' ? `${text} points in the loaded display sample` : `${text} loaded points`;
   }
 
   /**
-   * Paint the one counts-basis caption from the streaming and sampled flags.
-   * Each statement that applies is written whole, with its own denominator;
-   * when both apply, both sentences share the line.
+   * Paint the one counts-basis caption from the streaming flag and what the
+   * held points are of the file. Each statement that applies is written whole,
+   * with its own denominator; when both apply, both sentences share the line.
    */
   private _syncCountsNote(): void {
     const streaming = this._streaming;
-    const sampled = this._sampled;
-    this._countsNote.classList.toggle('olv-hidden', !streaming && !sampled);
+    const held = this._held;
+    this._countsNote.classList.toggle('olv-hidden', !streaming && held === 'whole');
     const parts: string[] = [];
     if (streaming) parts.push('Counts from unique decoded nodes seen so far, not full-source totals.');
-    if (sampled) parts.push('Counts, Solo and hide act on the loaded display sample — not the full cloud.');
+    if (held === 'sample') parts.push('Counts, Solo and hide act on the loaded display sample: not the full cloud.');
+    if (held === 'read') parts.push('The file is truncated: counts are of the points read, not the whole file.');
     this._countsNote.textContent = parts.join(' ');
   }
 
@@ -516,7 +705,7 @@ export class ClassLegendPanel {
 
   /** Whether the counts describe a display sample, not the whole file. */
   isSampled(): boolean {
-    return this._sampled;
+    return this._held === 'sample';
   }
 
   /**
@@ -534,17 +723,33 @@ export class ClassLegendPanel {
     if (this._presentCodes().length > 0) this._hasChannel = true;
     // Same rows, new counts: the nodes survive, so a press and focus do too.
     if (this._rowShape() === this._renderedShape) {
-      for (const [code, span] of this._countSpans) span.textContent = (this._counts.get(code) ?? 0).toLocaleString('en-US');
+      // Write only the counts that moved: each write is a DOM change the page's observers wake for.
+      for (const [code, span] of this._countSpans) {
+        const n = this._counts.get(code) ?? 0;
+        const text = n.toLocaleString('en-US');
+        if (span.textContent !== text) { span.textContent = text; span.title = this._countTitle(n); }
+      }
       return;
     }
     this._listPress.run(() => this._render());
   }
 
-  /** What decides which rows the list holds: the codes and the unclassified hint. */
+  /** What decides which rows the list holds: the codes, the unclassified hint and its next step. */
   private _rowShape(): string {
+    return `${this._presentCodes().join(',')}|${this._majorityUnclassified()}|${this._hasChannel}|${this.classifyOffer()?.kind ?? ''}`;
+  }
+
+  /**
+   * Codes 0 (never classified) and 1 (unclassified) holding more than half the
+   * counted points of the file's own classes: the "nothing is classified yet"
+   * case. Derived and cleared codes are not the file's, so they never qualify.
+   */
+  private _majorityUnclassified(): boolean {
+    if (this._prov !== 'source') return false;
     let total = 0;
     for (const [, n] of this._counts) total += n;
-    return `${this._presentCodes().join(',')}|${(this._counts.get(1) ?? 0) * 2 > total}|${this._hasChannel}`;
+    const unclassified = (this._counts.get(0) ?? 0) + (this._counts.get(1) ?? 0);
+    return total > 0 && unclassified * 2 > total;
   }
 
   /**
@@ -560,9 +765,12 @@ export class ClassLegendPanel {
    * classes instead of adding new ones. Does NOT emit `onChange`: visibility
    * is untouched.
    */
-  replaceCounts(counts: Map<number, number>, heldDigest?: number): void {
+  replaceCounts(counts: Map<number, number>, heldDigest?: number, scan?: string): void {
     this._counts = new Map(counts);
     this._heldDigest = heldDigest;
+    // The edited scan keys the run's caption: a redo after the legend emptied
+    // (undo of a first Auto-classify) finds the caption the run wrote.
+    if (scan !== undefined) this._scan = scan;
     if (this._presentCodes().length > 0) this._hasChannel = true;
     this._render();
   }
@@ -592,7 +800,7 @@ export class ClassLegendPanel {
     const codes = this._presentCodes();
     // Shares come from the pre-reduction counts while the classes are unedited,
     // else from the loaded points (classShareBasis.ts); the rows stay the loaded codes.
-    const basis = classShareBasis(this._counts, this._sampled, this._shareBasisSample(), this._heldDigest);
+    const basis = classShareBasis(this._counts, this._held, this._shareBasisSample(), this._heldDigest);
     return codes.map((code) => ({
       code,
       name: classificationLabel(code, this._pointFormat),
@@ -601,9 +809,14 @@ export class ClassLegendPanel {
     }));
   }
 
-  /** What the shares in {@link classSummary} are of, as a caption; null when the whole file is loaded. */
+  /**
+   * What the shares in {@link classSummary} are of, as a caption; null when the
+   * whole file is loaded. A streamed scan's shares are over the decoded nodes,
+   * which change with the view, so they never read as the file's composition.
+   */
   shareNote(): string | null {
-    const phrase = classShareBasis(this._counts, this._sampled, this._shareBasisSample(), this._heldDigest).phrase;
+    if (this._streaming) return STREAMED_SHARE_NOTE;
+    const phrase = classShareBasis(this._counts, this._held, this._shareBasisSample(), this._heldDigest).phrase;
     return phrase ? `Shares of ${phrase}.` : null;
   }
 
@@ -628,12 +841,17 @@ export class ClassLegendPanel {
 
   /** Rebuild the list, banner, and empty state from the current model. */
   private _render(): void {
+    this.refreshFrameStale();
     this._listPress.cancel();
     this._countSpans.clear();
     this._renderedShape = this._rowShape();
     const codes = this._presentCodes();
 
-    // Empty / disabled state — no classification channel on this cloud.
+    // Empty / disabled state: no classification channel on this cloud. The
+    // footer acts on class rows, so it goes too; the line says what
+    // Auto-classify can do only where it can run.
+    this._emptyLine.classList.toggle('olv-hidden', !this._actions || this._streaming);
+    this._footer.classList.toggle('olv-hidden', codes.length === 0);
     if (codes.length === 0) {
       this._list.replaceChildren();
       this._list.classList.add('olv-hidden');
@@ -649,17 +867,32 @@ export class ClassLegendPanel {
     // FROM — with a single class, "Solo" would just flip the panel into a
     // filtered state with no visible change, so it's disabled.
     const soloUseful = codes.length > 1;
-    // Code 1 dominating the file is the common "nothing is classified yet"
-    // case; say where the missing canopy and buildings actually are.
-    let total = 0;
-    for (const [, n] of this._counts) total += n;
-    const unclassified = this._counts.get(1) ?? 0;
-    const majorityUnclassified = total > 0 && unclassified * 2 > total;
+    // The class shown on its own, whose Solo reads as pressed.
+    const visible = codes.filter((c) => this._visibility.isVisible(c));
+    const soloed = soloUseful && visible.length === 1 ? visible[0] : undefined;
+    // Codes 0 and 1 dominating the file is the common "nothing is classified
+    // yet" case; say where the missing canopy and buildings actually are, under
+    // the last of the two, and offer the run that would find them.
+    const hintAfter = (this._counts.get(1) ?? 0) > 0 ? 1 : 0;
+    const majorityUnclassified = this._majorityUnclassified();
+    const offer = this.classifyOffer();
     const children: HTMLElement[] = [];
     for (const code of codes) {
-      children.push(this._row(code, soloUseful));
-      if (code === 1 && majorityUnclassified) {
+      children.push(this._row(code, soloUseful, code === soloed));
+      if (code === hintAfter && majorityUnclassified) {
         children.push(el('p', { className: 'olv-cl-row-hint', text: UNCLASSIFIED_MAJORITY_HINT }));
+        if (offer) {
+          const act = el('button', {
+            className: 'olv-cl-hint-action',
+            type: 'button',
+            text: offer.kind === 'auto' ? 'Auto-classify these points' : FILL_UNCLASSIFIED_NAME,
+            title: offer.kind === 'auto'
+              ? 'Estimate ground, vegetation and buildings for this scan. The result is labelled derived.'
+              : "Classify only the unclassified points, and keep the file's own classes.",
+          });
+          act.addEventListener('click', () => offer.run());
+          children.push(act);
+        }
       }
     }
     this._list.replaceChildren(...children);
@@ -667,7 +900,7 @@ export class ClassLegendPanel {
     // Persistent banner — only while a filter is active.
     if (this._visibility.isFiltered()) {
       const shown = codes.filter((c) => this._visibility.isVisible(c)).length;
-      const text = `Filtered — showing ${shown} of ${codes.length} classes`;
+      const text = `Filtered: showing ${shown} of ${codes.length} classes`;
       this._banner.textContent = text;
       this._banner.classList.remove('olv-hidden');
       if (text !== this._bannerAnnounced) {
@@ -683,7 +916,7 @@ export class ClassLegendPanel {
   }
 
   /** Build one class row: swatch · name · count · solo · checkbox. */
-  private _row(code: number, soloUseful = true): HTMLElement {
+  private _row(code: number, soloUseful = true, soloed = false): HTMLElement {
     const on = this._visibility.isVisible(code);
     const name = classificationLabel(code, this._pointFormat);
 
@@ -693,24 +926,29 @@ export class ClassLegendPanel {
 
     const label = el('span', { className: 'olv-cl-name', text: name, title: name });
 
+    const n = this._counts.get(code) ?? 0;
     const count = el('span', {
       className: 'olv-cl-count',
-      text: (this._counts.get(code) ?? 0).toLocaleString('en-US'),
-      title: 'Loaded points (display sample)',
+      text: n.toLocaleString('en-US'),
+      title: this._countTitle(n),
     });
     this._countSpans.set(code, count);
 
     // Solo — isolate this one class. ClassVisibility.isolate hides every other
     // code, so any later-arriving class stays hidden until the user shows all.
+    // On the soloed class it reads as pressed, and a second press shows all.
     const solo = iconButton({
       className: 'olv-cl-solo olv-cl-solo-ico',
       unsafeHtml: ICON_SOLO + '<span class="olv-cl-solo-label">Solo</span>',
-      title: soloUseful ? `Show only ${name}` : 'Only one class — nothing to isolate from',
+      title: !soloUseful ? 'Only one class, so there is nothing to isolate it from' : soloed ? 'Show all classes again' : `Show only ${name}`,
+      // A toggle keeps one name; aria-pressed says whether it is on.
       ariaLabel: `Show only ${name}`,
+      ariaPressed: soloed,
       disabled: !soloUseful,
       onClick: () => {
         solo.blur();
-        this._visibility.isolate(code);
+        if (soloed) this._visibility.showAll();
+        else this._visibility.isolate(code);
         this._render();
         this._emit();
       },
@@ -719,7 +957,7 @@ export class ClassLegendPanel {
     const check = el('input', {
       className: 'olv-cl-check',
       type: 'checkbox',
-      ariaLabel: `Toggle visibility of ${name}`,
+      ariaLabel: `Show ${name}`,
     }) as HTMLInputElement;
     check.checked = on;
     check.addEventListener('change', () => {
@@ -728,10 +966,10 @@ export class ClassLegendPanel {
       this._emit();
     });
 
+    // One label holds the checkbox, swatch and name, so a press on the name
+    // toggles the class too. Solo stays outside it: it is its own control.
     const row = el('div', { className: `olv-cl-row${on ? '' : ' is-hidden'}` }, [
-      el('label', { className: 'olv-check-hit' }, [check]),
-      swatch,
-      label,
+      el('label', { className: 'olv-cl-toggle' }, [el('span', { className: 'olv-check-hit' }, [check]), swatch, label]),
       count,
       solo,
     ]);

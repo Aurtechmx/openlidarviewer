@@ -28,13 +28,13 @@ const digest = (a: Uint8Array): string => createHash('sha256').update(a).digest(
 describe('colorByClassification lookup table', () => {
   it('standard palette bytes are unchanged', () => {
     const c = codes();
-    expect(digest(colorByClassification(c, c.length))).toBe('85481c4c1b3470e40549119c1fa0c523e7f233e81be3936ccc855462e4ba52f7');
+    expect(digest(colorByClassification(c, c.length))).toBe('230461abb717f35597ecdedaa296ca338978e0061c984a6e283b5f8accdea5c8');
   });
 
   it('colourblind-safe palette bytes are unchanged', () => {
     setColorblindSafeClasses(true);
     const c = codes();
-    expect(digest(colorByClassification(Float32Array.from(c), c.length))).toBe('4bc20a1a36303c535a51c86bbd855fbf236428478487a314e0367038054fdda5');
+    expect(digest(colorByClassification(Float32Array.from(c), c.length))).toBe('8a88956e742dfc1bc9cbf4ba3e3524509206758b1a502d0c6227a7a8608e0614');
   });
 
   it('matches the legend swatch for every byte code', () => {

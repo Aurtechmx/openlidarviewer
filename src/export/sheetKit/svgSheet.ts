@@ -11,7 +11,7 @@ import { sheetTokens, type SheetStyle, type SheetTokens } from './tokens';
 /** Longest side of the raster embedded in an SVG, pixels. Smaller than the PDF's, as the SVG carries it as base64 text. */
 const SVG_RASTER_SIDE = 1200;
 
-export interface SvgSheet {
+interface SvgSheet {
   readonly tokens: SheetTokens;
   readonly relief: {
     readonly href: string;

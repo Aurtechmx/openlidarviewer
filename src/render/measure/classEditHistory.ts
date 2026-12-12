@@ -21,7 +21,7 @@
  * calls these helpers to capture an edit and to replay prev/next on undo/redo.
  */
 
-import type { ClassMark, ClassState } from '../../model/PointCloud';
+import type { ClassMark, ClassState, DerivedRunMark } from '../../model/PointCloud';
 
 /** Bytes the undo history of one cloud may hold before its oldest steps drop. */
 export const CLASS_HISTORY_MAX_BYTES = 128e6;
@@ -52,6 +52,12 @@ export interface ClassDelta {
    * holds the attached buffer itself: undo detaches it, redo attaches it again.
    */
   readonly attached?: true;
+  /**
+   * The cloud's {@link ClassEditTarget.classHandEdits} before and after the
+   * step, so undo puts back [0] and redo [1]. Absent on a step recorded
+   * without a cloud ({@link recordEdit}).
+   */
+  readonly hand?: readonly [boolean, boolean];
 }
 
 const deltaBytes = (d: ClassDelta): number => d.indices.byteLength + d.prev.byteLength + d.next.byteLength;
@@ -205,8 +211,10 @@ export function recordEdit(
 export interface ClassEditTarget {
   readonly classification?: Uint8Array;
   classMark: ClassMark;
-  setClassificationState(state: ClassState, method?: string, before?: Uint8Array): void;
-  attachDerivedClassification(codes: Uint8Array, method?: string): void;
+  /** Whether the live codes hold hand edits made in this session (see `PointCloud.classHandEdits`). */
+  classHandEdits: boolean;
+  setClassificationState(state: ClassState, method?: string, before?: Uint8Array, run?: DerivedRunMark): void;
+  attachDerivedClassification(codes: Uint8Array, method?: string, run?: DerivedRunMark): void;
   detachClassification(): Uint8Array | undefined;
 }
 
@@ -227,17 +235,28 @@ export function recordClassEdit(
   edit: (buf: Uint8Array) => void,
   to?: ClassState,
   method?: string,
+  run?: DerivedRunMark,
 ): ClassDelta | null {
   const buf = cloud.classification;
   if (!buf) return null;
-  if (!to) return recordEdit(history, buf, () => edit(buf));
-  const from = cloud.classMark;
+  const hand = cloud.classHandEdits;
   const before = buf.slice();
+  if (!to) {
+    // A per-point edit: the codes now hold a hand edit.
+    edit(buf);
+    const diff = diffClassification(before, buf);
+    if (!diff) return null;
+    const delta: ClassDelta = { ...diff, hand: [hand, true] };
+    history.push(delta);
+    cloud.classHandEdits = true;
+    return delta;
+  }
+  const from = cloud.classMark;
   edit(buf);
-  cloud.setClassificationState(to, method, before);
+  cloud.setClassificationState(to, method, before, run);
   // Recorded even when no code changed (clearing a scan that was already all
   // class 1): the provenance moved, and Undo has to step back over that.
-  const delta: ClassDelta = { indices: NO_INDICES, prev: before, next: NO_CODES, prov: [from, cloud.classMark] };
+  const delta: ClassDelta = { indices: NO_INDICES, prev: before, next: NO_CODES, prov: [from, cloud.classMark], hand: [hand, cloud.classHandEdits] };
   history.push(delta);
   return delta;
 }
@@ -252,12 +271,23 @@ export function recordClassAttach(
   cloud: ClassEditTarget,
   codes: Uint8Array,
   method?: string,
+  run?: DerivedRunMark,
 ): ClassDelta {
   const from = cloud.classMark;
-  cloud.attachDerivedClassification(codes, method);
-  const delta: ClassDelta = { indices: NO_INDICES, prev: codes, next: NO_CODES, prov: [from, cloud.classMark], attached: true };
+  const hand = cloud.classHandEdits;
+  cloud.attachDerivedClassification(codes, method, run);
+  const delta: ClassDelta = { indices: NO_INDICES, prev: codes, next: NO_CODES, prov: [from, cloud.classMark], attached: true, hand: [hand, cloud.classHandEdits] };
   history.push(delta);
   return delta;
+}
+
+/**
+ * Whether the newest step is a hand edit, so the codes have moved since the
+ * last whole-scan step (a clear after which points were lassoed to a class).
+ */
+export function handEditedSinceWholeScan(history: ClassEditHistory | undefined): boolean {
+  const top = history?.peek('undo');
+  return !!top && !top.prov;
 }
 
 /** Undo or redo one recorded edit on `cloud`, codes and provenance together. */
@@ -268,10 +298,37 @@ export function stepClassEdit(history: ClassEditHistory, cloud: ClassEditTarget,
     if (dir === 'undo') cloud.detachClassification();
     else cloud.attachDerivedClassification(top.prev);
     cloud.classMark = top.prov[dir === 'undo' ? 0 : 1];
+    if (top.hand) cloud.classHandEdits = top.hand[dir === 'undo' ? 0 : 1];
     return top;
   }
   const buf = cloud.classification;
   const d = buf ? history[dir](buf) : null;
   if (d?.prov) cloud.classMark = d.prov[dir === 'undo' ? 0 : 1];
+  if (d?.hand) cloud.classHandEdits = d.hand[dir === 'undo' ? 0 : 1];
   return d;
+}
+
+/** What one undo or redo step moved: a point count, or a whole-scan change. */
+export interface ClassStepSummary {
+  readonly points: number | 'whole scan';
+}
+
+/** Summarise a step from {@link stepClassEdit}. */
+export function classStepSummary(d: ClassDelta): ClassStepSummary {
+  return { points: d.prov ? 'whole scan' : d.indices.length };
+}
+
+/**
+ * The toast after a class undo or redo, shared by the panel buttons and the
+ * Ctrl/Cmd+Z keys so both say the same thing. Without a summary (an older
+ * caller) it falls back to the plain line.
+ */
+export function classStepMessage(dir: 'undo' | 'redo', s: ClassStepSummary | null | undefined): string {
+  const verb = dir === 'undo' ? 'Undid' : 'Redid';
+  if (!s) return `${verb} class edit.`;
+  if (s.points === 'whole scan') return `${verb} a whole-scan class change.`;
+  const n = s.points, pts = `${n.toLocaleString('en-US')} ${n === 1 ? 'point' : 'points'}`;
+  return dir === 'undo'
+    ? `Undid: ${pts} back to ${n === 1 ? 'its earlier class' : 'their earlier classes'}.`
+    : `Redid: ${pts} set again.`;
 }

@@ -1,115 +1,91 @@
 # The Float64 transform: removing the destructive rebase
 
-Status: steps 1 to 5 landed. The destructive rebase is gone:
-`PointCloud.rebaseOrigin`, `restoreSourceFrame` and `isRebased` are removed,
-mounting is a Float64 placement (`Viewer.setLayerPlacement`), and the
-immutability test suite proves there is no writer left. The estimator/accumulator
-fold has landed: terrain gather (`terrainStreamSample.ts`), lasso
+Status: steps 1 to 6 landed. `PointCloud.rebaseOrigin`, `restoreSourceFrame`
+and `isRebased` are removed, and mounting is a Float64 placement
+(`Viewer.setLayerPlacement`). The immutability suite shows that no writer of
+`positions` remains. Terrain gather (`terrainStreamSample.ts`), lasso
 (`measure/lassoVolumeCompute.ts`), profiles (`measure/profileSampler.ts`) and
-volumes (`measure/volume.ts`) each add the layer translation through the fold
-toolbox (`accumulatorOffset` / `placeBufferInto`) before writing into the shared
-grid/accumulator. Identity placement stays byte-identical while mounting is off.
-Step 6 (browser verification of two-layer placement, then revisiting
-`MULTI_LAYER_MOUNT_ENABLED`) remains and is now the only prerequisite left before
-the mount can be verified, let alone enabled.
+volumes (`measure/volume.ts`) add the layer translation through the fold
+toolbox (`accumulatorOffset` / `placeBufferInto`) before writing into the
+shared grid or accumulator. Identity placement stays byte-identical for a
+single layer. `tests/e2e/twoScanMount.spec.ts` verifies two-layer placement in
+the browser, and multi-layer mounting is on (`MULTI_LAYER_MOUNT_ENABLED` in
+`src/app/LayerService.ts`).
 
-## The problem, stated exactly
+## The problem this solved
 
-Mounting a layer into the shared project frame currently calls
-`PointCloud.rebaseOrigin`, which rewrites every Float32 position in place and
-moves `origin` so `local + origin` is preserved. That choice was deliberate:
-the first implementation translated the three.js mesh instead, and the scene
-split in two: rendering saw project space while picking, terrain gather,
-lasso, profiles, volumes and export bounds read cloud-local data. Rebasing the
-data kept every consumer coherent for free.
+Mounting previously called `PointCloud.rebaseOrigin`, which rewrote every
+Float32 position in place and moved `origin` so that `local + origin` was
+preserved. This had two defects, both disclosed in the earlier alpha releases:
+the source geometry was not immutable, and the round trip was not exact,
+because the rewrite re-quantised to the Float32 lattice at the new origin
+(measured at ~0.06 mm per km of separation, saturating after the first cycle).
+Both errors were bounded, but neither is compatible with deterministic,
+non-destructive spatial operations.
 
-The price is the two defects the alpha releases disclose: the source geometry
-is not immutable (a mount rewrites it), and the round trip is not exact (the
-rewrite re-quantises to the Float32 lattice at the new origin: measured at
-~0.06 mm per km of separation, saturating after the first cycle). Both are
-bounded; neither is acceptable in a stable release whose defining claim is
-deterministic, non-destructive spatial operations.
+## Invariants
 
-## Invariants after the flip
-
-1. `positions` is written exactly once, by the loader. Byte-identical
-   afterwards through mount, unmount, hide, session restore, removal and
-   export. Pinned by `tests/sourceGeometryImmutable.test.ts`, whose
-   "documents the defect" case must be flipped to expect identity in the
-   same change that removes the rewrite.
-2. `positions[i] + sourceOrigin` is the source-frame world coordinate,
-   always. `worldXYZ()` and `cloudToGlobal()` already promise this and
-   survive the flip unchanged.
-3. A layer's placement in the project frame is a per-layer **Float64
-   translation** (`LayerSpatialTransform.sourceToProject`, which already
-   exists as a tested value type). It is data ABOUT the layer, never applied
-   INTO the layer's buffer.
+1. `positions` is written exactly once, by the loader, and stays
+   byte-identical through mount, unmount, hide, session restore, removal and
+   export. Pinned by `tests/sourceGeometryImmutable.test.ts`.
+2. `positions[i] + sourceOrigin` is always the source-frame world coordinate,
+   as `worldXYZ()` and `cloudToGlobal()` state.
+3. A layer's placement in the project frame is a per-layer Float64
+   translation (`LayerSpatialTransform.sourceToProject`). It is data about the
+   layer and is never applied into the layer's buffer.
 4. Mount and unmount are exact inverses: setting and clearing a translation
-   cannot lose precision, because nothing is re-quantised. `rebaseQuantum`
-   stops describing a cost and starts describing the (unchanged) resolution
-   a layer's own frame gives it.
+   re-quantises nothing. `rebaseQuantum` now describes the resolution a
+   layer's own frame gives it, and the admission gate uses it to model the
+   retired mechanism's cost.
 
-## Where each consumer class lands
+## Coordinate space by consumer class
 
-The alpha.3 accessor migration (f389a51 + the exporter batch) already moved
-every source-frame consumer onto `sourceOrigin`; those need nothing. The
-remaining classes and their coordinate space:
+Source-frame consumers read `sourceOrigin` since the alpha.3 accessor
+migration. The remaining classes:
 
-| Consumer class | Space needed | Change at flip time |
+| Consumer class | Space needed | How the placement is applied |
 |---|---|---|
-| Renderer (mesh placement) | render | mesh position = `sourceToProject − renderOrigin`, Float64 folded on CPU per mesh (three values per layer per frame, not per point), GPU stays Float32 |
-| Picking (`nearestPointAlongRay`) | project | fold the layer translation into the ray, not the points: transform the ray into the layer's source frame, pick, transform the hit back |
-| Terrain gather, lasso, profiles, volumes | project | combined estimators iterate per layer; add the layer's translation when writing into the shared grid/accumulator |
-| Camera framing / orbit clamp (`_visibleBoundingBox`) | project | translate each layer's cached bounds by its transform before merging |
-| Measurement datum (`_refreshMeasureDatum`) | project | today: unanimity over literal origins; after: unanimity over `sourceOrigin + transform`, same rule, computed values |
-| `exportGeoContext` (measurements, inspect context, session rebase) | source | switch `c.origin` → `c.sourceOrigin`; measurement geometry is captured in layer-local coordinates, and layer-local IS source-local once nothing rewrites positions |
-| crsCoordinator inspector descriptor | source | widen the descriptor to carry `sourceOrigin` |
-| Sessions | source | geometry is already stored layer-local + origin; origin recorded becomes `sourceOrigin` (equal today, so old sessions stay valid) |
-| Renderer origin collection (`Viewer.ts:2062`) | render | unchanged: placement is exactly its job |
+| Renderer (mesh placement) | render | mesh position = `sourceToProject − renderOrigin`, folded in Float64 on the CPU per mesh (three values per layer per frame, not per point); the GPU stays Float32 |
+| Picking (`nearestPointAlongRay`) | project | the ray is transformed into the layer's source frame, picked, and the hit transformed back; the points are not moved |
+| Terrain gather, lasso, profiles, volumes | project | combined estimators iterate per layer and add the layer's translation when writing into the shared grid or accumulator |
+| Camera framing / orbit clamp (`_visibleBoundingBox`) | project | each layer's cached bounds are translated by its transform before merging |
+| Measurement datum (`_refreshMeasureDatum`) | project | unanimity over `sourceOrigin + transform` |
+| `exportGeoContext` (measurements, inspect context, session rebase) | source | reads `sourceOrigin`; measurement geometry is captured in layer-local coordinates, which are source-local |
+| crsCoordinator inspector descriptor | source | the descriptor carries `sourceOrigin` |
+| Sessions | source | geometry is stored layer-local plus origin, and the recorded origin is `sourceOrigin` (equal to the old value, so old sessions stay valid) |
+| Renderer origin collection | render | unchanged |
 
-The columns show that after the flip there are only two lifts
-(source, `sourceOrigin`; project, `sourceOrigin` then translation) and
-each site names which one it means. No site may add a bare `origin` again;
-`lint:position-access` holds the surface and `origin` itself is removed.
+There are therefore two lifts: to source (`sourceOrigin`) and to project
+(`sourceOrigin`, then the translation). Each site names the lift it uses.
+`origin` remains as a read-only field equal to `sourceOrigin`, and no new site
+should read it.
 
 ## The flip sequence (each step gated, in order)
 
-1. DONE: Widen the seams. Add the project-space accessor next to
-   `worldXYZ` (`projectXYZ(index, transform, out)`), and the per-layer
-   transform lookup on the Viewer entry. Pure additions; no behaviour change.
-2. DONE: Migrate the four deferred sites (`exportGeoContext`,
-   measurement datum, crsCoordinator descriptor, sessions) to the source
-   frame. Each was a no-op at the time: same property as every earlier
-   batch.
-3. DONE (boundary): Teach the cross-layer consumers the translation
-   (picking, terrain gather, lasso, profiles, volumes, camera bounds), each
-   behind the existing single-layer identity: with one layer the transform
-   is zero, so every change is provably a no-op in the shipped
-   configuration. The fold toolbox, the scene-bounds/picking adoption, and the
-   estimator/accumulator consumers (terrain gather, lasso, profiles, volumes)
-   have all adopted it.
-4. DONE: Flip the renderer to mesh-level placement with the
-   render-origin fold (`Viewer.setLayerPlacement`).
-5. DONE: Remove `rebaseOrigin`. Mounting sets the transform instead;
-   `restoreSourceFrame` and `isRebased` went with it (a cloud no longer
-   knows or cares whether it is placed: placement state lives with the
-   frame, not the data). The "documents the defect" test flipped to a pinned
-   read-only API surface plus byte-identity, and `rebaseQuantum` stays as
-   the admission-gate model of the retired mechanism's cost.
-6. REMAINING (Browser verification of two-layer placement) the step
-   the roadmap has always said cannot be skipped, and only then may
-   `MULTI_LAYER_MOUNT_ENABLED` be revisited. Its prerequisite, the
-   estimator/accumulator fold (terrain gather, lasso, profiles, volumes), has
-   landed; browser verification is now the only work left in this sequence.
+1. DONE: Add the project-space accessor next to `worldXYZ`
+   (`projectXYZ(index, transform, out)`) and the per-layer transform lookup on
+   the Viewer entry. No behaviour change.
+2. DONE: Move `exportGeoContext`, the measurement datum, the crsCoordinator
+   descriptor and sessions to the source frame. Each was a no-op at the time.
+3. DONE: Add the translation to the cross-layer consumers (picking, terrain
+   gather, lasso, profiles, volumes, camera bounds) through the fold toolbox.
+   With one layer the transform is zero, so each change was a no-op in the
+   shipped configuration.
+4. DONE: Move the renderer to mesh-level placement with the render-origin fold
+   (`Viewer.setLayerPlacement`).
+5. DONE: Remove `rebaseOrigin`, `restoreSourceFrame` and `isRebased`. Mounting
+   sets the transform, and placement state lives with the frame, not the data.
+   The test that documented the defect now pins a read-only API surface and
+   byte identity.
+6. DONE: Verify two-layer placement in the browser
+   (`tests/e2e/twoScanMount.spec.ts`: real separation, source untouched,
+   add and remove without movement), then enable `MULTI_LAYER_MOUNT_ENABLED`.
 
-Steps 1 to 4 were individually shippable no-ops. Step 5 was the point of no
-return; it has landed, and 6 is what stands between the placement
-architecture and enabling multi-layer mounting.
+Steps 1 to 4 were individually shippable no-ops; step 5 was not reversible.
 
 ## What this does not change
 
-Frame compatibility gating (the verified / horizontal-only / unknown /
-incompatible ladder) is orthogonal and already fails closed; the transform
-only changes HOW a permitted mount is applied, never WHETHER it is
-permitted. Streaming sources keep their own render origin and remain
-unmergeable with static clouds in this cycle.
+Frame-compatibility gating (the verified / horizontal-only / unknown /
+incompatible ladder) is independent and fails closed: the transform changes
+how a permitted mount is applied, never whether it is permitted. Streaming
+sources keep their own render origin and cannot be merged with static clouds.

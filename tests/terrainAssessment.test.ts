@@ -224,6 +224,23 @@ describe('terrainAssessment', () => {
     expect(cov?.rating).not.toBe('good');
   });
 
+  it('states a resident-only density as of the loaded points and does not grade it', () => {
+    const d = findMetric(terrainAssessment(fixture({ coverageMode: 'resident-only', meanDensity: 0.4 })).supportingMetrics, 'Ground density');
+    expect(d?.value).toBe('0.4 pts/m² in loaded points');
+    expect(d?.rating).toBe('unknown');
+    const full = findMetric(terrainAssessment(fixture({ meanDensity: 0.4 })).supportingMetrics, 'Ground density');
+    expect(full?.value).toBe('0.4 pts/m²');
+    expect(full?.rating).toBe('poor');
+  });
+
+  it('says sparse ground of a resident-only run is sparse in the loaded points', () => {
+    const partial = terrainAssessment(fixture({ coverageMode: 'resident-only', meanDensity: 0.4 }));
+    expect(partial.limiters).toContain('ground returns are sparse in the loaded points');
+    expect(partial.limiters).not.toContain('ground returns are sparse');
+    const full = terrainAssessment(fixture({ meanDensity: 0.4 }));
+    expect(full.limiters).toContain('ground returns are sparse');
+  });
+
   it('makes sampled coverage visible and never reads as Good', () => {
     const a = terrainAssessment(fixture({ coverageMode: 'sampled', score: 90 }));
     expect(a.status).not.toBe('Good');

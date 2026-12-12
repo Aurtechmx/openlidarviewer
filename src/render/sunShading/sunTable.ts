@@ -10,7 +10,7 @@
 import { unpackComponent } from './surfaceNormals';
 
 /** A sun position over the scene, in cartographic convention. */
-export interface SunPosition {
+interface SunPosition {
   /** Degrees clockwise from the layer's north axis. */
   readonly azimuthDeg: number;
   /** Degrees above the horizon. */
@@ -24,10 +24,10 @@ export interface SunSettings extends SunPosition {
 
 /** Off, with the usual map light: north-west, 45 degrees up. */
 export const DEFAULT_SUN: SunSettings = { strength: 0, azimuthDeg: 315, altitudeDeg: 45 };
-export const SUN_ALTITUDE = { min: 5, max: 85 } as const;
+const SUN_ALTITUDE = { min: 5, max: 85 } as const;
 
 /** Gentle ground is what the light is for: slopes are lit as if this much steeper. */
-export const RELIEF_FACTOR = 2;
+const RELIEF_FACTOR = 2;
 /** The darkest a face gets, so it keeps some of its hue. */
 const DARK_FLOOR = 0.1;
 

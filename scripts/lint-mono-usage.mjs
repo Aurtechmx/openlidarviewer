@@ -7,7 +7,8 @@
  * convention that the panels applied inconsistently, so two panels side by side
  * rendered in different fonts. The fix was to make every UI panel use the sans
  * body font (with tabular-nums for numeric alignment) and keep monospace only
- * where it is a real convention: keyboard keycaps and the raw debug overlay.
+ * where it is a real convention: keyboard keycaps, the raw debug overlay, and
+ * the one-line fact a settled choice folds to on a step track.
  *
  * This guard keeps it that way. `var(--mono)` is allowed ONLY inside the
  * allowlisted selectors below; anywhere else fails the release gate. The typo'd
@@ -24,7 +25,8 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STYLES = resolve(ROOT, 'src/styles');
 
 // Selectors permitted to use the monospace token: keyboard keycaps (a standard
-// convention) and the developer debug overlay (raw JSON is verbatim data).
+// convention), the developer debug overlay (raw JSON is verbatim data), and the
+// step track's fact line (99y6-lit-track.css), which is one role with one class.
 const ALLOWED = [
   '.olv-palette-row-key',
   '.olv-palette-hint-key',
@@ -33,6 +35,7 @@ const ALLOWED = [
   '.olv-shortcuts-row-key',
   '.olv-shortcuts-hint-key',
   '.olv-debug-block',
+  '.olv-lt-fact',
 ];
 
 const MONO_TOKEN = /var\(\s*--mono\s*\)/;
@@ -65,10 +68,10 @@ if (bannedHits.length || violations.length) {
     for (const h of bannedHits) console.error(`  • ${h}`);
   }
   if (violations.length) {
-    console.error(`lint:mono-usage FAILED — var(--mono) used outside the keycap / debug allowlist. UI panel text is the sans body font with tabular-nums; only keycaps and the debug overlay may be monospace:`);
+    console.error(`lint:mono-usage FAILED: var(--mono) used outside the allowlist. UI panel text is the sans body font with tabular-nums; only keycaps, the debug overlay and the step track's fact line may be monospace:`);
     for (const v of violations) console.error(`  • ${v}`);
   }
   process.exit(1);
 }
 
-console.log(`lint:mono-usage OK — var(--mono) confined to ${ALLOWED.length} keycap/debug selectors; every panel uses the sans body font.`);
+console.log(`lint:mono-usage OK: var(--mono) confined to ${ALLOWED.length} allowlisted selectors (keycaps, the debug overlay, the step track's fact line); all other panel text uses the sans body font.`);

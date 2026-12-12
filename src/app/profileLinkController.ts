@@ -124,6 +124,8 @@ export interface ProfileLinkController {
   pointerLeave(): void;
   /** A click. Locks the return under it, or clears the lock when it misses. */
   click(xPx: number, yPx: number): void;
+  /** Lock section return `i` without a hit test, as a keyboard step does. */
+  lockIndex(i: number): void;
   /** Drop the locked selection. */
   clearSelection(): void;
   /** The locked selection, or null. */
@@ -299,6 +301,15 @@ export function createProfileLinkController(
       detail = picked ? deps.detail(picked.identity.sectionIndex) : null;
       hover = picked ?? hover;
       pending = null;
+      emit();
+    },
+
+    lockIndex(i: number): void {
+      if (disposed) return;
+      const identity = deps.identify(i);
+      if (!identity) return;
+      locked = viewOf(identity, locateProfileReturn(identity, deps.locate, scratch));
+      detail = deps.detail(i);
       emit();
     },
 

@@ -162,11 +162,12 @@ describe('the remaining partial-coverage codes split the same way', () => {
     expect(a).toContain('continue-resident-only');
   });
 
-  it('classify-gaps keeps the resident-only code and the wait when streaming', () => {
+  it('classify-gaps on a streaming scan names the refusal the fill gives, and offers no wait', () => {
     const v = verdict(scan({ kind: 'streaming', coverage: 'resident-only', classification: 'partial' }), 'classify-gaps');
-    expect(v.reasonCode).toBe('PARTIAL_COVERAGE');
+    expect(v.reasonCode).toBe('STREAMING_SCAN');
+    expect(v.reason).toMatch(/streaming/);
     expect(actions(preflightFor('classify', input([scan({ kind: 'streaming', coverage: 'resident-only', classification: 'partial' })]))))
-      .toContain('await-full-coverage');
+      .not.toContain('await-full-coverage');
   });
 
   it('a two-scan product over two samples offers no wait', () => {
@@ -211,5 +212,36 @@ describe('the contour launcher names the frame it actually has', () => {
 
   it('raises nothing about the frame once it is projected', () => {
     expect(reasonsOf(launch({ crsKind: 'projected' }))).toHaveLength(0);
+  });
+});
+
+describe('a streamed scan\'s coverage reasons hold when every record is resident', () => {
+  // The resident set can be the whole file (the Export panel then reads the
+  // point basis as "full file"), so no reason may say only part is loaded, or
+  // promise a product once the full cloud is graded: nothing unlocks it.
+  const partialClaim = /\bOnly the resident\b|until the full cloud is graded/i;
+
+  it('the surface and classification verdicts', () => {
+    const s = scan({ kind: 'streaming', coverage: 'resident-only', classification: 'partial' });
+    for (const product of ['dtm', 'dsm'] as const) {
+      const v = verdict(s, product);
+      expect(v.reason, product).toMatch(/resident streaming set/i);
+      expect(v.reason, product).not.toMatch(partialClaim);
+    }
+    expect(verdict(s, 'classify-gaps').reason).not.toMatch(partialClaim);
+  });
+
+  it('the QA coverage check', async () => {
+    const { runQaChecks } = await import('../src/qa/qaChecks');
+    const c = runQaChecks(scan({ kind: 'streaming', coverage: 'resident-only' })).find((x) => x.id === 'COVERAGE')!;
+    expect(c.status).toBe('review');
+    expect(c.reason).not.toMatch(partialClaim);
+  });
+
+  it('the Contour Studio launcher', () => {
+    const reasons = reasonsOf(launch({ coverage: 'resident-only' }));
+    const r = reasons.find((x) => /resident streaming set/i.test(x));
+    expect(r).toBeDefined();
+    expect(r).not.toMatch(partialClaim);
   });
 });

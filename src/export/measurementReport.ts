@@ -18,7 +18,7 @@
 import type { ExportDigests } from '../science/exportDigestRecord';
 import { formatGroupedInt } from '../science/withheldCounts';
 import type { Measurement, Vec3 } from '../render/measure/types';
-import { areaWithheldNote, boxVolumeWithheldNote, formatVolumeNumber, measurementMetrics, refusalNote, roundMeasured, reducedSampleCaveat, supportVerdict, unresolvedMetricKeys, unresolvedNote, type AxisSteps } from './measurementExport';
+import { volumeMethodHasShares, areaWithheldNote, boxVolumeWithheldNote, footprintWithheldNote, formatVolumeNumber, measurementMetrics, withCheckedVolumes, refusalNote, roundMeasured, reducedSampleCaveat, sharePercent, interpolatedSharePercent, outsideSharePercent, supportVerdict, unresolvedMetricKeys, unresolvedNote, type AxisSteps } from './measurementExport';
 import {
   buildReportManifest,
   canonicalize,
@@ -153,6 +153,10 @@ function unitLabel(unit: string, unitsVerified: boolean): string {
   return unit;
 }
 
+/** A saved footprint share as a percentage with its phrase, or `missing` when the record has none. */
+const shareText = (x: number | undefined, phrase: string, missing: string, percent: (f: number) => string = sharePercent): string =>
+  (x === undefined ? missing : `${percent(x)} ${phrase}`);
+
 /** One report finding per measurement, using its primary metric. */
 export function measurementsToFindings(
   measurements: readonly Measurement[],
@@ -169,7 +173,7 @@ export function measurementsToFindings(
   const verified = frame.unitsVerified ?? true;
   const u = (unit: string): string => unitLabel(unit, verified);
   const findings: ReportFinding[] = [];
-  measurements.forEach((m, i) => {
+  withCheckedVolumes(measurements, up, unitToMetres, verticalToMetres).forEach((m, i) => {
     // The panel's support grade rides as the last caveat, under a figure and
     // under a withheld one alike; an ungraded measurement adds none.
     const support = supportVerdict(m);
@@ -228,7 +232,10 @@ export function measurementsToFindings(
         }
       }
     }
-    if (value === null) return; // an incomplete measurement contributes nothing
+    // An incomplete measurement contributes nothing. A Volume with a record
+    // is reported below even with no figure: a footprint with no area still
+    // states why its volume is withheld.
+    if (value === null && !(m.kind === 'volume' && m.volume)) return;
     const label = m.name?.trim() || `${m.kind} ${i + 1}`;
     // Volume measurements carry the cut/fill split, a confidence tier, and the
     // streaming-resident caveat. The headline value is the NET (fill − cut); the
@@ -246,8 +253,12 @@ export function measurementsToFindings(
       // Plain L³ applied the HORIZONTAL unit to the vertical axis, overstating
       // a metre/US-foot compound volume by 3.28×.
       const V = L * L * Vv; // native render units³ → m³
+      // A footprint that is no simple plan ring has no area: its stored
+      // footprint figure is not quoted, and the reason is stated instead.
+      const footprintNote = footprintWithheldNote(m, up, unitToMetres, verticalToMetres);
       const footprint = `${(vol.footprintArea * L * L).toFixed(2)} ${u('m²')}`;
-      const caveats: string[] = [];
+      const over = footprintNote ? '' : ` over the ${footprint} footprint`;
+      const caveats: string[] = footprintNote ? [footprintNote] : [];
       // A grid-owned lasso record's estimator is the area-weighted grid;
       // an unswitched record (the polygon tool, or one saved before the grid became its figure) keeps
       // its point-sample cut/fill as the only figure and needs none of this.
@@ -255,7 +266,7 @@ export function measurementsToFindings(
         caveats.push(
           vol.gridAuthority === 'withheld'
             ? `Area-weighted grid volume withheld (${vol.gridAuthorityReason || 'insufficient observations'}).`
-            : `Area-weighted grid integration over the ${footprint} footprint${vol.gridAuthority === 'preview' ? ` (PREVIEW: ${vol.gridAuthorityReason})` : ''}. Cells with too little support reduce the reported footprint rather than reading as zero.`,
+            : `Area-weighted grid integration${over}${vol.gridAuthority === 'preview' ? ` (PREVIEW: ${vol.gridAuthorityReason})` : ''}. Cells with too little support reduce the reported footprint rather than reading as zero.`,
         );
         if (vol.crossCheck && vol.gridAuthority !== 'withheld') {
           caveats.push(
@@ -265,9 +276,9 @@ export function measurementsToFindings(
         caveats.push(GRID_KNOWN_LIMITATIONS, GRID_ACCURACY_EVIDENCE);
       } else {
         caveats.push(
-          `Cut ${formatVolumeNumber(((vol.cut ?? 0) * V))} ${u('m³')} / fill ${formatVolumeNumber(((vol.fill ?? 0) * V))} ${u('m³')} over ${footprint} footprint${vol.method ? ` (${vol.method})` : ''}.`,
-          vol.coverageFraction !== undefined
-            ? `Area-weighted grid integration: ${(vol.coverageFraction * 100).toFixed(0)}% of the footprint measured from points, ${((vol.interpolatedFraction ?? 0) * 100).toFixed(0)}% interpolated from neighbouring cells, ${((vol.excludedFraction ?? 0) * 100).toFixed(0)}% outside the scanned extent and left out. Above 25% interpolated the volume is low-confidence; above 50% it is withheld.`
+          `Cut ${formatVolumeNumber(((vol.cut ?? 0) * V))} ${u('m³')} / fill ${formatVolumeNumber(((vol.fill ?? 0) * V))} ${u('m³')}${footprintNote ? '' : ` over ${footprint} footprint`}${vol.method ? ` (${vol.method})` : ''}.`,
+          vol.coverageFraction !== undefined || vol.interpolatedFraction !== undefined || vol.excludedFraction !== undefined || volumeMethodHasShares(vol.method)
+            ? `Area-weighted grid integration: ${shareText(vol.coverageFraction, 'of the footprint measured from points', 'measured share not recorded')}, ${shareText(vol.interpolatedFraction, 'interpolated from neighbouring cells', 'interpolated share not recorded', interpolatedSharePercent)}, ${shareText(vol.excludedFraction, 'outside the scanned extent and left out', 'share outside the scanned extent not recorded', outsideSharePercent)}. Above 25% interpolated the volume is low-confidence; above 50% it is withheld.`
             : 'Point-sample integration (method before olv.volume.stockpile@3) assumes uniform coverage inside the polygon.',
         );
       }
@@ -276,7 +287,7 @@ export function measurementsToFindings(
       const rc = reducedSampleCaveat(vol.withheld);
       if (rc) caveats.push(rc);
       if (m.volumeResidentOnly) {
-        caveats.push('Sampled from streaming resident points only — may refine as more nodes load.');
+        caveats.push('Sampled from streaming resident points only: may refine as more nodes load.');
       }
       // Rounded to the same 3 dp every other finding passes through in
       // `measurementMetrics`. The raw product went out as a full float, so a
@@ -290,7 +301,7 @@ export function measurementsToFindings(
         push({ label, value: roundTo3(vol.net * V), unit: u('m³'), confidence: vol.confidence, caveats });
       } else if (vol.crossCheck && vol.gridAuthority !== 'withheld') {
         push({
-          label: `${label} (cut-fill cross-check — grid volume withheld)`,
+          label: `${label} (cut-fill cross-check: grid volume withheld)`,
           value: roundTo3(vol.crossCheck.net * V),
           unit: u('m³'),
           confidence: vol.confidence,

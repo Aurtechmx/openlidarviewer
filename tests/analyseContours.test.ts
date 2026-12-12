@@ -45,6 +45,11 @@ describe('analyseContours', () => {
     });
     expect(streamed.dtm.coverageMode).toBe('resident-only');
     expect(streamed.quality.coverageMode).toBe('resident-only');
+    // The hold-out record says the same, so Validation.json does not claim a full walk.
+    expect(r.validation.coverageMode).toBe('full');
+    expect(streamed.validation.coverageMode).toBe('resident-only');
+    const sampled = analyseContours(pts, { cellSizeM: 2, crs: 'EPSG:32610', verticalDatum: 'EPSG:5703', sampled: true });
+    expect(sampled.validation.coverageMode).toBe('sampled');
   });
 
   it('validates the surface and gates an interval against the RMSE', () => {

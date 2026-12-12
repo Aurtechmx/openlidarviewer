@@ -11,12 +11,18 @@
  * `derivedLayerHost()` satisfies, so nothing here names the Viewer.
  */
 
-import * as THREE from 'three/webgpu';
+import {
+  BufferGeometry,
+  LineBasicMaterial,
+  type LineBasicMaterialParameters,
+  LineSegments,
+  Object3D,
+} from 'three/webgpu';
 
 /** Scene membership and redraw, and nothing more. */
 export interface SceneOverlayHost {
-  add(object: THREE.Object3D): void;
-  remove(object: THREE.Object3D): void;
+  add(object: Object3D): void;
+  remove(object: Object3D): void;
   requestFrame(): void;
 }
 
@@ -29,21 +35,21 @@ export interface SceneLineOverlayOptions {
 
 export abstract class SceneLineOverlay {
   protected readonly host: SceneOverlayHost;
-  protected readonly geometry: THREE.BufferGeometry;
-  protected readonly material: THREE.LineBasicMaterial;
-  protected readonly lines: THREE.LineSegments;
+  protected readonly geometry: BufferGeometry;
+  protected readonly material: LineBasicMaterial;
+  protected readonly lines: LineSegments;
   private _attached = false;
   private _disposed = false;
 
   protected constructor(
     host: SceneOverlayHost,
-    material: THREE.LineBasicMaterialParameters,
+    material: LineBasicMaterialParameters,
     options: SceneLineOverlayOptions,
   ) {
     this.host = host;
-    this.geometry = new THREE.BufferGeometry();
-    this.material = new THREE.LineBasicMaterial(material);
-    this.lines = new THREE.LineSegments(this.geometry, this.material);
+    this.geometry = new BufferGeometry();
+    this.material = new LineBasicMaterial(material);
+    this.lines = new LineSegments(this.geometry, this.material);
     this.lines.name = options.name;
     this.lines.frustumCulled = false;
     this.lines.renderOrder = options.renderOrder;

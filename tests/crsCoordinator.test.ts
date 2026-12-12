@@ -659,4 +659,9 @@ describe('main.ts hands every frame change to the three scan summaries', () => {
     expect(list![1]).toContain('routeCoordinator.remeasureForFrame()');
     expect(list![1]).toContain('projectCard.remeasure(src)');
   });
+  it('an active-layer change re-measures a space report whose clip moved while another layer was active', () => {
+    const body = /scans\.onActiveChange\(\(\) => \{([^}]*)\}\)/.exec(main);
+    expect(body, 'main.ts subscribes to active-layer changes').not.toBeNull();
+    expect(body![1]).toContain('routeCoordinator.remeasureForClip()');
+  });
 });

@@ -32,7 +32,7 @@ describe('buildScanQuality', () => {
       'This is a data-quality summary, not a survey-grade acceptance certificate.',
     );
     expect(q.caveats).toContain(
-      'Vertical accuracy is not established — no checkpoint comparison was run.',
+      'Vertical accuracy is not established: no checkpoint comparison was run.',
     );
   });
 
@@ -50,7 +50,7 @@ describe('buildScanQuality', () => {
       ...base,
       positionKnown: false,
       heightKnown: false,
-      coordinateHeadline: 'Floating scan — not placed on Earth',
+      coordinateHeadline: 'Floating scan: not placed on Earth',
     });
     expect(q.caveats.some((c) => c.includes('no horizontal CRS'))).toBe(true);
     expect(q.caveats.some((c) => c.includes('No vertical datum'))).toBe(true);

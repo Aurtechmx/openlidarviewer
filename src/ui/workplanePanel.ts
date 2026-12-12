@@ -25,8 +25,7 @@ function numberField(label: string, tip: string): { row: HTMLElement; input: HTM
   const id = `olv-refplane-field-${++fieldSeq}`;
   const input = el('input', { className: 'olv-refplane-input', type: 'number', title: tip }) as HTMLInputElement;
   input.id = id;
-  input.step = 'any';
-  input.inputMode = 'decimal';
+  input.step = 'any'; // no decimal pad: on iOS it has no minus key
   const lab = el('label', { className: 'olv-render-label', text: label });
   lab.htmlFor = id;
   const unit = el('span', { className: 'olv-refplane-unit' });

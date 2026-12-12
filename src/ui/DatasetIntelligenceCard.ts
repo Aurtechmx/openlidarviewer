@@ -4,11 +4,11 @@
  * Compact Inspector card that surfaces the Terrain Foundation's
  * summarised view of a loaded dataset:
  *
- *   - Point Density            (Sparse / Moderate / Dense / Very Dense)
- *   - Terrain Complexity       (Low / Moderate / High / Very High)
- *   - Ground Visibility        (Poor / Fair / Good / Excellent)
- *   - Coverage                 (Full / Resident Nodes / Sampled / Display sample)
- *   - Metric Stability         (0–100% with green/yellow/red band)
+ *   - All-point density        (Sparse / Moderate / Dense / Very Dense)
+ *   - Terrain complexity       (Low / Moderate / High / Very High)
+ *   - Ground visibility        (Poor / Fair / Good / Excellent)
+ *   - Coverage                 (Full dataset / Resident nodes / Sampled / Display sample)
+ *   - Metric stability         (0–100 with green/yellow/red band)
  *
  * Plus an expandable Details panel for coverage mode, source point
  * count, analyzed point count, metric version, and engine status.
@@ -71,19 +71,18 @@ export const DENSITY_UNKNOWN_REASON =
 
 export const DENSITY_ROW = {
   volumetric: {
-    label: 'Volumetric point density',
+    label: 'All-point density (per m³)',
     tooltip:
       'Points per cubic metre (pts/m³), derived from the loader-declared point ' +
-      'count and the bounding-box volume — not areal pts/m². Bucket label: ' +
+      'count and the bounding-box volume: not areal pts/m². Bucket label: ' +
       'sparse / moderate / dense / very dense.',
   },
   areal: {
-    label: 'Areal point density',
+    label: 'All-point density (per m²)',
     tooltip:
       'Points per square metre (pts/m²) of bounding-box footprint, derived from ' +
-      'the loader-declared point count. Used instead of pts/m³ because this ' +
-      'scan is flat: its bounding box is mostly empty air, which understates a ' +
-      'per-volume reading. Bands follow the USGS 3DEP density floors ' +
+      'the loader-declared point count. Shown for a flat scan, where a ' +
+      'per-volume figure would understate the density. Bands follow the USGS 3DEP density floors ' +
       '(QL2 2 pts/m², QL1 8 pts/m²); the bucket is a density word, not a ' +
       'quality level.',
   },
@@ -98,10 +97,13 @@ export const DENSITY_ROW = {
  * disclaimer explicit so a screen reader / hover lookup carries the
  * same disambiguation a label-only redesign would have lost.
  */
+/** Hover on the 0 to 100 figure itself: what it scores. */
+const METRIC_STABILITY_VALUE_TIP = 'Metric stability (0 to 100): how stable the terrain metrics are across the measured cells.';
+
 const TOOLTIP_METRIC_STABILITY =
-  'Metric Stability — how stable the dataset-level terrain signals ' +
+  'How stable the dataset-level terrain signals ' +
   'are given coverage and analysed point count. This is NOT ground-' +
-  'classification accuracy. Renders "—" until a terrain run has produced ' +
+  'classification accuracy. Shows "—" until a terrain run has produced ' +
   'its mean cell confidence.';
 
 /**
@@ -135,6 +137,7 @@ export class DatasetIntelligenceCard {
   private readonly _descs: HTMLElement[] = [];
   private readonly _complexityValue: HTMLElement;
   private readonly _groundValue: HTMLElement;
+  private readonly _groundDetail: HTMLElement;
   private readonly _coverageValue: HTMLElement;
   private readonly _coverageWarning: HTMLElement;
   private readonly _confidenceValue: HTMLElement;
@@ -170,7 +173,8 @@ export class DatasetIntelligenceCard {
     // child `<span>` inherits all three. v0.3.10 phantom-class sweep
     // caught a stray `.olv-di-confidence-value` here that had no
     // matching CSS rule.
-    this._confidenceValue = el('span', {});
+    // The figure's own hover says what the 0 to 100 scores.
+    this._confidenceValue = el('span', { title: METRIC_STABILITY_VALUE_TIP });
     this._confidenceChip = el('span', {
       className: 'olv-di-confidence-chip',
       title: TOOLTIP_METRIC_STABILITY,
@@ -191,24 +195,23 @@ export class DatasetIntelligenceCard {
     // to a first-time user; the tooltips disambiguate without adding
     // visible clutter to the panel.
     this._complexityRow = this._row(
-      'Terrain Complexity',
+      'Terrain complexity',
       this._complexityValue,
       'How varied the underlying surface is. After a terrain run this is ' +
         'the vector ruggedness measure (VRM, slope-independent) banded ' +
-        'over its median — hover the value for the numbers, window and ' +
-        'units. Renders "—" until a measurement is available.',
+        'over its median: hover the value for the numbers, window and ' +
+        'units. Shows "—" until a measurement is available.',
     );
     this._groundRow = this._row(
-      'Ground Visibility',
+      'Ground visibility',
       this._groundValue,
-      'How clearly the terrain surface can be inferred from the ' +
-        'points — combines roughness, density, and any classification ' +
-        'signal in the source file. Renders "—" until a terrain run has ' +
-        'measured the ground-return share. This is NOT ground-' +
-        'classification accuracy.',
+      'How much ground a terrain run measured: the lower of the class 2 ' +
+        'share of all returns and the share of occupied grid cells that ' +
+        'hold a ground return. Shows "—" until a run has measured it. ' +
+        'This is NOT ground-classification accuracy.',
     );
     this._stabilityRow = this._row(
-      'Metric Stability',
+      'Metric stability',
       el('dd', { className: 'olv-di-row-value olv-di-confidence-cell' }, [
         this._confidenceChip,
         this._confidenceValue,
@@ -221,6 +224,8 @@ export class DatasetIntelligenceCard {
       className: 'olv-di-pending olv-hidden',
       text: 'Terrain signals appear after a terrain analysis run.',
     });
+    this._groundDetail = el('div', { className: 'olv-di-pending olv-hidden' });
+    this._groundDetail.setAttribute('role', 'note');
     this._rows = el('dl', { className: 'olv-di-rows' }, [
       el('div', { className: 'olv-di-row' }, [this._densityName, this._densityValue]),
       this._complexityRow,
@@ -231,7 +236,7 @@ export class DatasetIntelligenceCard {
         'Whether every source point is in memory (static load), a strided ' +
           'display sample of the file (large static loads), only the nodes ' +
           'resident in memory (streaming clouds mid-load), or a sampled ' +
-          'subset. Drives the note below.',
+          'subset.',
       ),
       this._stabilityRow,
     ]);
@@ -257,6 +262,7 @@ export class DatasetIntelligenceCard {
     this._body = el('div', { className: 'olv-di-body' }, [
       this._rows,
       this._pending,
+      this._groundDetail,
       this._densityDesc,
       ...this._descs,
       this._coverageWarning,
@@ -389,6 +395,8 @@ export class DatasetIntelligenceCard {
     else this._complexityValue.removeAttribute('title');
 
     this._groundValue.textContent = intel.groundVisibility.label;
+    this._groundDetail.textContent = intel.groundVisibility.detail ?? '';
+    this._groundDetail.classList.toggle('olv-hidden', !intel.groundVisibility.detail);
     this._groundValue.dataset.bucket = intel.groundVisibility.bucket;
     this._groundValue.dataset.tier = signalTier('groundVisibility', intel.groundVisibility.bucket);
 
@@ -427,18 +435,18 @@ export class DatasetIntelligenceCard {
       n === null || !Number.isFinite(n) ? '—' : formatCount(n);
     const rows = [
       this._detailRow('Coverage', intel.details.coverageMode),
-      this._detailRow('Source Points', formatPoints(intel.details.sourcePointCount)),
-      this._detailRow('Analysed Points', formatPoints(intel.details.analyzedPointCount)),
+      this._detailRow('Source points', formatPoints(intel.details.sourcePointCount)),
+      this._detailRow('Analysed points', formatPoints(intel.details.analyzedPointCount)),
       this._detailRow(
-        'Terrain Engine',
+        'Terrain engine',
         intel.details.engineStatus === 'active' ? 'Active' : 'Idle',
       ),
-      this._detailRow('Metric Version', intel.details.metricVersion),
+      this._detailRow('Metric version', intel.details.metricVersion),
     ];
     // Engine-derived complexity numbers (VRM median [IQR] + window, TPI
     // dominant class + radius, units) — only when a run measured them.
     if (intel.complexity.detail) {
-      rows.splice(4, 0, this._detailRow('Complexity Metrics', intel.complexity.detail));
+      rows.splice(4, 0, this._detailRow('Complexity metrics', intel.complexity.detail));
     }
     this._detailsBody.replaceChildren(...rows);
   }

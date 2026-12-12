@@ -1,8 +1,9 @@
 /**
- * LAS 1.2 holds the return number and number of returns in 3 bits each, so a
- * value above 7 cannot be written. Writing it clamped changes which return a
- * point is (return 8 of 12 reads back as 7 of 7), so the write is refused
- * unless the request opts in. Bytes are read back with the project's decoder.
+ * LAS 1.2 defines a pulse of at most five returns, so a return number or
+ * number of returns above 5 cannot be written as it is. Writing it clamped
+ * changes which return a point is (return 6 of 7 reads back as 5 of 5), so
+ * the write is refused unless the request opts in. Bytes are read back with
+ * the project's decoder.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -43,9 +44,9 @@ describe('LAS 1.2 return clamp', () => {
     expect(report.ok).toBe(true);
     expect(report.log.some((e) => e.level === 'warn' && /3 points/.test(e.message))).toBe(true);
     const out = await decode(file!.bytes);
-    expect(Array.from(out.returnNumber ?? [])).toEqual([1, 7, 3]);
-    expect(Array.from(out.returnCount ?? [])).toEqual([7, 7, 7]);
-    expect(new TextDecoder().decode(file!.bytes)).toMatch(/returns above 7 clamped/);
+    expect(Array.from(out.returnNumber ?? [])).toEqual([1, 5, 3]);
+    expect(Array.from(out.returnCount ?? [])).toEqual([5, 5, 5]);
+    expect(new TextDecoder().decode(file!.bytes)).toMatch(/returns above 5 clamped to 5 on 3 points, so return 6 of 7 reads as 5 of 5/);
   });
 
   it('LAS 1.4 keeps returns up to 15 and needs no opt-in', async () => {
@@ -56,15 +57,17 @@ describe('LAS 1.2 return clamp', () => {
     expect(Array.from(out.returnCount ?? [])).toEqual([12, 12, 9]);
   });
 
-  it('writes returns of 7 or fewer with no refusal', () => {
-    const cloud = new PointCloud({
+  it('writes returns of 5 or fewer with no refusal, and refuses either field at 6', () => {
+    const make = (rn: number, rc: number) => new PointCloud({
       positions: Float32Array.from([0, 0, 0]),
-      returnNumber: Uint8Array.from([7]),
-      returnCount: Uint8Array.from([7]),
+      returnNumber: Uint8Array.from([rn]),
+      returnCount: Uint8Array.from([rc]),
       origin: [0, 0, 0],
       sourceFormat: 'las',
       name: 'ok.las',
     });
-    expect(convertCloud(cloud, { format: 'las' }).report.ok).toBe(true);
+    expect(convertCloud(make(5, 5), { format: 'las' }).report.ok).toBe(true);
+    expect(convertCloud(make(1, 6), { format: 'las' }).report.ok).toBe(false);
+    expect(convertCloud(make(6, 6), { format: 'las' }).report.ok).toBe(false);
   });
 });

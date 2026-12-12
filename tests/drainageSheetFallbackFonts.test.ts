@@ -11,7 +11,7 @@ import { buildValley } from './support/watershedValley';
 import { encodeStoredPng } from './support/storedPng';
 
 describe('the drainage sheet without its fonts', () => {
-  it.each(['en', 'es'] as const)('is still made in %s with a title Helvetica cannot write', async (lang) => {
+  it.each(['en', 'es', 'pt', 'fr', 'de'] as const)('is still made in %s with a title Helvetica cannot write', async (lang) => {
     const v = buildValley();
     const outlet = v.model.sections[0]!.outlet;
     const bytes = await buildFlowDrainageSheetPdf(v.result, {

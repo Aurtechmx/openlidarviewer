@@ -18,7 +18,7 @@ function warns(input: ExportSummaryInput): string[] {
   return buildExportSummary(input).warnings.map((w) => `${w.level}:${w.message}`);
 }
 
-describe('buildExportSummary — size model', () => {
+describe('buildExportSummary: size model', () => {
   it('LAS 1.4 without RGB is 375 + 30/pt', () => {
     expect(buildExportSummary(base).sizeBytesEst).toBe(375 + 1_000_000 * 30);
   });
@@ -75,10 +75,15 @@ describe('buildExportSummary — size model', () => {
   });
 });
 
-describe('buildExportSummary — classification note', () => {
-  it('derived + included names it heuristic with confidence', () => {
-    const s = buildExportSummary({ ...base, classification: 'derived', derivedConfidencePct: 80 });
-    expect(s.classificationLabel).toBe('Classification included (derived, 80% confidence)');
+describe('buildExportSummary: classification note', () => {
+  it('derived + included names it derived and never states a confidence', () => {
+    const s = buildExportSummary({ ...base, classification: 'derived' });
+    expect(s.classificationLabel).toBe('Classification included (derived by the viewer)');
+    // The support figure is a heuristic rule fit, not a probability: no export
+    // label turns it into a percentage confidence.
+    expect(s.classificationLabel).not.toMatch(/confidence/);
+    expect(Object.keys(base)).not.toContain('derivedConfidencePct');
+    expect(warns({ ...base, classification: 'derived' }).join(' ')).not.toMatch(/\u2014/);
     expect(warns({ ...base, classification: 'derived' })).toEqual(
       expect.arrayContaining([expect.stringMatching(/warn:.*derived \(heuristic\)/i)]),
     );
@@ -102,7 +107,7 @@ describe('buildExportSummary — classification note', () => {
   });
 });
 
-describe('buildExportSummary — warnings', () => {
+describe('buildExportSummary: warnings', () => {
   it('reproject without a target EPSG is a blocking error', () => {
     expect(warns({ ...base, crsMode: 'reproject' })).toEqual(
       expect.arrayContaining([expect.stringMatching(/^error:.*target EPSG/i)]),
@@ -122,8 +127,15 @@ describe('buildExportSummary — warnings', () => {
   });
 
   it('a decimated view is flagged unless full-res is ticked', () => {
-    expect(warns({ ...base, viewDecimated: true })).toEqual(
+    expect(warns({ ...base, viewDecimated: true, wholeFileReread: true })).toEqual(
       expect.arrayContaining([expect.stringMatching(/info:.*full resolution/i)]),
+    );
+    // With no file to read in full (a stream), the note states the reduced view only.
+    expect(warns({ ...base, viewDecimated: true })).toEqual(
+      expect.arrayContaining(['info:Exporting the reduced display view, not every point.']),
+    );
+    expect(warns({ ...base, viewDecimated: true })).not.toEqual(
+      expect.arrayContaining([expect.stringMatching(/full resolution/i)]),
     );
     expect(warns({ ...base, viewDecimated: true, fullRes: true })).not.toEqual(
       expect.arrayContaining([expect.stringMatching(/full resolution/i)]),
@@ -144,9 +156,9 @@ describe('buildExportSummary — warnings', () => {
   });
 });
 
-describe('buildExportSummary — CRS label + line', () => {
+describe('buildExportSummary: CRS label + line', () => {
   it('keep with no CRS reads Local', () => {
-    expect(buildExportSummary(base).crsLabel).toBe('Local — no CRS');
+    expect(buildExportSummary(base).crsLabel).toBe('Local: no CRS');
   });
 
   it('reproject shows the destination', () => {
@@ -164,7 +176,7 @@ describe('buildExportSummary — CRS label + line', () => {
   });
 });
 
-describe('buildExportSummary — full-res drops in-session class edits', () => {
+describe('buildExportSummary: full-res drops in-session class edits', () => {
   const dropRe = /cannot carry your in-session classification edits/i;
 
   it('refuses (error) when a full-res export would drop in-session class edits', () => {
@@ -196,7 +208,7 @@ describe('buildExportSummary — full-res drops in-session class edits', () => {
   });
 });
 
-describe('buildExportSummary — LAS 1.2 classes above 31', () => {
+describe('buildExportSummary: LAS 1.2 classes above 31', () => {
   // The note is the write gate's own sentence (legacyClassGuard), so the
   // preview and the refusal cannot say different things.
   const classes = Uint8Array.from([2, 33, 64, 255, 64]);
@@ -238,5 +250,45 @@ describe('buildExportSummary — LAS 1.2 classes above 31', () => {
   it('says nothing when the classification is omitted (written as class 0)', () => {
     const w = buildExportSummary({ ...las12, includeClassification: false, legacyClassWrap: note }).warnings;
     expect(w.filter((x) => x.message === note.refusal || x.message === note.warning)).toEqual([]);
+  });
+});
+
+describe('buildExportSummary: one fact per line', () => {
+  it('gives points and size, format, CRS action, what is not written and the point basis', () => {
+    const s = buildExportSummary({
+      ...base, pointCount: 2_276_133, format: 'xyz', crsMode: 'keep', crsLabel: 'CH1903+ / LV95',
+      classification: 'source', viewDecimated: true, sourcePointCount: 15_680_312,
+    });
+    expect(s.lines).toEqual([
+      `2,276,133 points, ${s.sizeLabel}`,
+      'Format: XYZ',
+      'CRS: CH1903+ / LV95, kept',
+      'Classification not written (XYZ has no class column)',
+      'Point basis: display sample (2,276,133 of 15,680,312 points)',
+    ]);
+    // The joined line keeps the same facts for the batch converter.
+    for (const part of [s.pointCountLabel, s.sizeLabel, 'Classification not written']) expect(s.line).toContain(part);
+  });
+
+  it('names the CRS action for assign and reproject, with or without a code', () => {
+    expect(buildExportSummary({ ...base, crsMode: 'reproject' }).lines).toContain('CRS: reproject (no target chosen)');
+    expect(buildExportSummary({ ...base, crsMode: 'reproject', targetEpsg: 4326 }).lines).toContain('CRS: reproject to EPSG:4326');
+    expect(buildExportSummary({ ...base, crsMode: 'assign' }).lines).toContain('CRS: assign an EPSG code (none entered)');
+    expect(buildExportSummary({ ...base, crsMode: 'assign', targetEpsg: 2056 }).lines).toContain('CRS: assign EPSG:2056, coordinates unchanged');
+  });
+
+  it('has no lines when there is nothing to write', () => {
+    expect(buildExportSummary({ ...base, pointCount: 0 }).lines).toEqual([]);
+    expect(buildExportSummary({ ...base, clip: { kept: 0, total: 10 } }).lines).toEqual([]);
+  });
+});
+
+describe('buildExportSummary: clip on with no kept count', () => {
+  const clipped: ExportSummaryInput = { ...base, clipNotCounted: true };
+  it('calls a reduced view a display sample', () => {
+    expect(buildExportSummary({ ...clipped, viewDecimated: true }).basisLabel).toBe('Point basis: display sample, clipped');
+  });
+  it('calls a view holding every point the full file', () => {
+    expect(buildExportSummary({ ...clipped, viewDecimated: false }).basisLabel).toBe('Point basis: full file, clipped');
   });
 });

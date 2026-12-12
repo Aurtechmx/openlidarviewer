@@ -75,7 +75,7 @@ export function georefStatus(
     headline = 'Placed in the real world';
   } else if (!crsKnown && !datumKnown) {
     tone = 'floating';
-    headline = 'Floating scan — not placed on Earth';
+    headline = 'Floating scan: not placed on Earth';
   } else if (crsKnown) {
     tone = 'partial';
     headline = 'On the map · elevation datum not declared';
@@ -94,7 +94,7 @@ export function georefStatus(
   } else if (!crsKnown && !datumKnown) {
     consequence = 'The scan can’t be placed on a map and its heights are relative only.';
   } else if (crsKnown) {
-    consequence = 'The scan is georeferenced horizontally, but its vertical datum isn’t declared — heights aren’t tied to a known reference.';
+    consequence = 'The scan is georeferenced horizontally, but its vertical datum isn’t declared: heights aren’t tied to a known reference.';
   } else {
     consequence = 'Heights are referenced, but the scan can’t be placed on a map (no CRS).';
   }

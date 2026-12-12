@@ -41,6 +41,13 @@ const CACHE_PREFIX = 'olv-shell-';
 // with CACHE_PREFIX's value; `lint:release-sync` enforces the version part on
 // release.
 const VERSION = 'olv-shell-0.7.2-alpha.1';
+// The build replaces this empty value with a digest of the build's
+// sw-precache.json (scripts/lib/swBuildStamp.mjs). Two builds of one version
+// with different files then ship different workers and different cache names,
+// so a browser installs the newer build instead of keeping the older offline
+// copy. Identical builds get the same value. Empty in the source file.
+const BUILD_ID = '';
+const CACHE_VERSION = BUILD_ID ? VERSION + '+' + BUILD_ID : VERSION;
 const SHELL = [
   './',
   './index.html',
@@ -60,11 +67,13 @@ const SHELL = [
 // persisted opt-in: a worker cannot read the page's localStorage, so an
 // updated worker re-precaches on activate when any OLV offline cache exists.
 const OFFLINE_SUFFIX = '-offline';
-// Cache names end with '@' and the scope path: 'olv-shell-0.7.2-alpha.1@/a/' and
-// 'olv-shell-0.7.2-alpha.1@/a/-offline'. Names without '@' come from workers before
-// this scheme; any scope may read them as a fallback and retire them.
+// Cache names end with '@' and the scope path: 'olv-shell-0.7.2-alpha.1+<build>@/a/'
+// and 'olv-shell-0.7.2-alpha.1+<build>@/a/-offline'. Names without '@' come from
+// workers before this scheme; any scope may read them as a fallback and retire them.
+// The previous build's caches stay until this build's offline copy is complete
+// (see precacheBuild and activate).
 const SCOPE_TAG = '@' + scopeRoot();
-const SHELL_CACHE = VERSION + SCOPE_TAG;
+const SHELL_CACHE = CACHE_VERSION + SCOPE_TAG;
 const OFFLINE_CACHE = SHELL_CACHE + OFFLINE_SUFFIX;
 // The manifest of the committed offline copy, stored beside it. Its digests
 // check background refreshes of the same files.

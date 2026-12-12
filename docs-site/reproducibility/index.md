@@ -2,4 +2,4 @@
 title: Reproducibility
 ---
 
-<!--@include: ../../REPRODUCIBILITY.md-->
+<!--@include: ../../docs/governance/REPRODUCIBILITY.md-->

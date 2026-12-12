@@ -52,7 +52,8 @@ describe('launcher', () => {
 describe('a section read that throws', () => {
   it('replaces the working status with a reason', () => {
     const status: string[] = [];
-    const handle = { canvas: {}, setScope: () => {}, setGroundBasis: () => {}, setStatus: (t: string) => status.push(t), setDetail: () => {} };
+    const tones: (string | undefined)[] = [];
+    const handle = { canvas: {}, setScope: () => {}, setGroundBasis: () => {}, setStatus: (t: string, tone?: string) => { status.push(t); tones.push(tone); }, setDetail: () => {} };
     const scene = {
       profile: () => ({ a: [0, 0, 0], b: [1, 0, 0] }),
       sectionChunks: function* () { yield 1; throw new Error('boom'); },
@@ -62,6 +63,9 @@ describe('a section read that throws', () => {
     (globalThis as unknown as { window: unknown }).window = { requestAnimationFrame: raf, setTimeout: (f: () => void) => { f(); return 1; } };
     presentWorkbenchSection(handle as never, 'p', scene as never);
     expect(status.at(-1)).toBe('The section could not be read. Close the workbench and open it again.');
+    // The working line is plain; the reason is a notice.
+    expect(tones[0]).toBeUndefined();
+    expect(tones.at(-1)).toBe('note');
   });
 });
 
@@ -69,7 +73,15 @@ describe('wiring', () => {
   const mount = readFileSync(new URL('../src/app/measurePanelMount.ts', import.meta.url), 'utf8');
   it('turns a load failure and a narrow window into a toast', () => {
     expect(mount).toContain('`The Profile Workbench could not open, so this shows the focus view. ${RELOAD_ADVICE}`');
-    expect(mount).toContain("'The Profile Workbench needs a wider window, so this shows the focus view.'");
+    expect(mount).toContain("'The Profile Workbench needs a wider window. Showing the chart and station table instead.'");
+  });
+  it('a refusal toast says the chart opens instead', () => {
+    expect(mount).toContain('if (refusal) { deps.toast?.(withFallback(refusal)); return false; }');
+    expect(mount).toContain('if (changed) { closeWorkbench(); deps.toast?.(withFallback(changed)); return false; }');
+  });
+  it('the ground comparison tip names both lines in plain words', () => {
+    const panel = readFileSync(new URL('../src/ui/ProfileWorkbench.ts', import.meta.url), 'utf8');
+    expect(panel).toContain("'Draw two ground lines along this section: the ground class stored in the file, and a ground line this app computes with SMRF without using those classes.'");
   });
   it('the shelf says why a profile has nothing to open', () => {
     expect(readFileSync(new URL('../src/app/results/resultsShelf.ts', import.meta.url), 'utf8')).toContain('it has no chart. Its row on the Measure page says why.');

@@ -91,4 +91,4 @@ external:
   note: >-
     Only datasets with lawful redistribution or a DOI, a stated license, CRS,
     vertical datum, and a reference DTM or checkpoints would be included. None
-    are bundled; see DATA_AVAILABILITY.md.
+    are bundled; see docs/governance/DATA_AVAILABILITY.md.

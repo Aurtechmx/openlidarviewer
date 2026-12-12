@@ -1,15 +1,15 @@
 /**
  * inspectorNewGroup.test.ts
  *
- * INSPECT-INSP-3 / INSPECT-INSP-6: "+ New group" loads the LayerGroupsPanel
+ * "+ New group" loads the LayerGroupsPanel
  * chunk lazily on first click. Two bugs shared that path:
  *
- *   - INSP-6: `_ensureGroups()` only short-circuited once `_groups` was
+ *   - `_ensureGroups()` only short-circuited once `_groups` was
  *     already built, so a second click before the first import settled
  *     started a second `import()` and both `.then` callbacks ran
  *     `createGroup()` against the one instance the second resolution found
  *     already built — two groups from one action.
- *   - INSP-3: a failed chunk load only logged `console.warn`; the click
+ *   - A failed chunk load only logged `console.warn`; the click
  *     handler's `.then((groups) => groups?.createGroup())` was then a
  *     silent no-op with no toast, no message, no retry affordance.
  *

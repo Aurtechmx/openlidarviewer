@@ -62,8 +62,9 @@ fixture_checksums() {
 production_audit() {
   npm audit --omit=dev --audit-level=high
   audit_code=$?
-  # The JSON report is a release artifact; the human-readable run above is the
-  # pass/fail signal.
+  # The human-readable run above is the pass/fail signal, and its output is in
+  # gate.log. The JSON report is a local copy for reading the advisories; the
+  # release workflow does not publish it.
   npm audit --omit=dev --json > release/production-audit.json 2>/dev/null || true
   return $audit_code
 }

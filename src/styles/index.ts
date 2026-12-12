@@ -31,7 +31,8 @@ import './76-classification.css'; // Classification legend and manual classifica
 import './78-shortcuts-recorder-tour.css'; // Keyboard shortcut sheet, workflow-recorder settings popup, onboarding tour overlay.
 import './79-annotations-panel.css'; // Annotations panel.
 import './80-modal-system.css'; // Help overlay, reusable accessible modal, result-focus surface, styled confirm dialog, live-probe readout.
-import './83-mobile-audit.css'; // Mobile collapsible side panels, desktop-audit additions, and the mobile design-audit plus error-handling batch.
+import './80b-sheet-preview.css'; // Export dialogs' page preview: settings beside the PDF on a desktop, Settings and Preview tabs on a phone.
+import './83-mobile.css'; // Mobile collapsible side panels, desktop additions, and mobile and error-handling styles.
 import './86-dataset-intel-analyse.css'; // Dataset Intelligence card, Get-Started stepper, Analyse panel.
 import './89-data-fitness.css'; // Data Fitness scorecard.
 import './90-converter-export.css'; // Batch format converter, in-project Export/Convert panel, clip-box panel.
@@ -53,4 +54,14 @@ import './99y2b-focus-mode.css'; // Focus mode: the header control, and the chro
 import './99y3-workspace-polish.css'; // Left-rail polish: one task surface per mode, hairline sections, task title type, route transitions.
 import './99y4-tablet-touch.css'; // Tablet touch targets: 44 px floor and 48 px close and Frame all on large touch screens, outside the rails, dock and dialogs.
 import './99y5-active-tool.css'; // Active-tool pill: the pointer tool in use, its Finish and Cancel, and the clip chip.
+import './99y6-lit-track.css'; // Step track: dots and lines, the workspace tab bar as a track, the go and beam pills, quiet buttons, chips, fact lines and wells.
+import './99y6b-lit-tools.css'; // Tools tab in the step-track look: tool rows, the measure bar and list, the active-tool pill, the annotation card and list, the clip box, the inspect card.
+import './99y6d-lit-data.css'; // Data tab, Classes page, Field Simulation labs and streaming panel on the step track: heading and fact lines, share bar, link rows, result card, lab stages, go pills.
+import './99y6e-lit-shell.css'; // Step track look on the shell: start screen and load status, top bar and scene controls, command palette, confirm dialogs and notices, batch converter, shortcut sheet and help.
+import './99y6c-lit-export.css'; // Export surfaces on the step track: the Export tab rail, the sheet dialog footers and Contour Studio, each with one beam export.
+import './99y6a-lit-analyse.css'; // Analyse tab on the step track: the home rail and its branch rows, the terrain result, the classifier run track.
+import './99y6f-lit-workbench.css'; // Profile Workbench on the step track: one bright button that follows the section's state, chips, quiet buttons, the figures in a well, notices with the amber dot.
+import './99y6g-lit-run-card.css'; // Run card for a running analysis (emblem, title, elapsed time, stage track) and the Contours in 3D layer card.
+import './99y6g-lit-shelf.css'; // Results shelf rows, the measure result card, the Clip box card, the streaming panel's quiet actions and the navigation toggle in the step-track look.
+import './99y7-reading-space.css'; // Room around explanatory text: gaps between paragraphs and groups, and a readable line length for prose.
 import './99z-forced-colors.css'; // Windows High Contrast / forced-colors — the final override block.

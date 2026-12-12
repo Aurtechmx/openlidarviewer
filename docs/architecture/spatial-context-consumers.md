@@ -10,8 +10,7 @@ exposes the single fail-closed gate `metricClaimsPermitted`. It is a façade ove
 `src/geo/frameCompatibility.ts` is its two-dataset companion. It answers the two
 questions a comparison needs SEPARATELY: may these frames be compared in plan,
 and may their heights be compared. A single "compatible" boolean cannot state
-either case honestly, and the epoch comparison used to apply one answer to both
-axes.
+either case.
 
 This file is the inventory of every consumer that reads a unit, datum, axis or
 frame fact, and whether it now routes through the context. It is machine
@@ -59,16 +58,16 @@ has re-opened the divergence this closes.
 | 3 | Space / object report | migrated | `src/main.ts`, `src/app/scanRouteCoordinator.ts` | `linearUnitToMetres`, `linearUnitKnown` |
 | 4 | Stockpile and cut/fill volume | migrated | `src/main.ts` | `linearUnitToMetres`, `linearUnitKnown`, `verticalMetresPerUnit` |
 | 5 | Density and fitness grades | migrated | `src/render/streaming/runFullCloudGradeAction.ts`, `src/app/streamingUiCoordinator.ts` | `linearUnitKnown`, `linearUnitToMetres`, `verticalMetresPerUnit` |
-| 6 | Terrain analysis | migrated | `src/app/terrainAnalysisRunner.ts` | `isGeographic`, `linearUnitToMetres`, `epsg`, `verticalEpsg`, `verticalDatum`, `crsName`, `kind`, `verticalMetresPerUnit` |
-| 7 | Epoch comparison | migrated | `src/app/epochFramePrep.ts`, `src/geo/frameCompatibility.ts`, `src/main.ts`, `src/terrain/change/epochComparison.ts` | `isGeographic`, `linearUnitKnown`, `linearUnitToMetres`, `verticalReference`, `verticalUnitToMetres`, `verticalScaleKnown` |
+| 6 | Terrain analysis and ground comparison | migrated | `src/app/terrainAnalysisRunner.ts`, `src/app/profileGroundCompare.ts`, `src/app/profileWorkbenchSection.ts` | `isGeographic`, `linearUnitToMetres`, `epsg`, `verticalEpsg`, `verticalDatum`, `crsName`, `kind`, `verticalAxisDown`, `verticalMetresPerUnit` |
+| 7 | Epoch comparison | migrated | `src/app/epochFramePrep.ts`, `src/app/compareExport.ts`, `src/geo/frameCompatibility.ts`, `src/main.ts`, `src/terrain/change/epochComparison.ts` | `isGeographic`, `linearUnitKnown`, `linearUnitToMetres`, `verticalReference`, `verticalUnitToMetres`, `verticalScaleKnown` |
 | 8 | Contours | carrier | `src/terrain/contour/geojsonContours.ts` | `verticalReference`, carried on `ContourFeatureModel` |
 | 9 | PDF reports | migrated | `src/app/reportExport.ts` | `linearUnitKnown`, `linearUnitToMetres`, `verticalUnitToMetres` |
-| 10 | LAS export | migrated | `src/convert/convertCloud.ts` | `linearUnit`, `verticalLinearUnit`, `verticalEpsg` |
+| 10 | LAS and point-list export | migrated | `src/convert/convertCloud.ts`, `src/convert/writeAscii.ts`, `src/convert/lasVerticalIdentity.ts` | `linearUnit`, `verticalLinearUnit`, `verticalEpsg`, `kind`, `isGeographic`, `verticalScaleState`, `verticalMetresPerUnit` |
 | 11 | GeoJSON / KML / DXF export | migrated | `src/main.ts`, `src/app/kmlActions.ts`, `src/app/measurementExportActions.ts`, `src/app/measurementExportFrame.ts`, `src/export/scanFootprint.ts`, `src/ui/featureCandidatesMount.ts`, `src/app/layerUpFrames.ts`, `src/geo/frame/layerUpFrame.ts` | `isGeographic`, `verticalDatum`, `verticalMetresPerUnit`, `upAxis` (from the per-layer up frame: format, then the layer's own CRS), `kind`, `epsg`, `crsName` |
 | 12 | Measurement labels | migrated | `src/app/measureLayerUnits.ts`, `src/main.ts` | `linearUnitToMetres`, `linearUnitKnown`, `isGeographic`, `verticalMetresPerUnit` |
 | 13 | Elevation colorbars | migrated | `src/main.ts`, `src/app/terrainAnalysisRunner.ts` | `verticalMetresPerUnit`, `kind` |
 | 14 | Classification | migrated | `src/render/class/classifierCues.ts` | `linearUnitToMetres`, `verticalMetresPerUnit` |
-| 15 | Streaming scan report | migrated | `src/analysis/streamingExtentRows.ts`, `src/app/streamingScanReport.ts`, `src/app/streamingReportSeam.ts` | `linearUnitKnown`, `linearUnitToMetres`, `verticalMetresPerUnit`, `isGeographic` |
+| 15 | Streaming scan report | migrated | `src/analysis/streamingExtentRows.ts`, `src/app/streamingScanReport.ts`, `src/app/streamingReportSeam.ts`, `src/ui/StreamingPanel.ts` (Extent row) | `linearUnitKnown`, `linearUnitToMetres`, `verticalMetresPerUnit`, `isGeographic` |
 | 16 | Tool preflight | migrated | `src/process/toolPreflight.ts` | `metricClaimsPermitted`, `verticalReferenceKnown`, `crsName` |
 | 17 | Cross-CRS project placement | migrated | `src/geo/projectPlacement.ts` | vertical verdict delegated to `src/geo/frameCompatibility.ts` |
 | 18 | State strip providers | migrated | `src/process/stateProviders.ts`, `src/app/stateStrip/stripReads.ts`, `src/app/stateStrip/stateStripMount.ts` | `crsName`, `epsg`, `linearUnit`, `linearUnitKnown`, `metricSeverity`, `verticalReference`, `verticalReferenceKnown`, `verticalDatum`, `verticalEpsg` |
@@ -96,8 +95,7 @@ consumers. The façade is built on top of them, so they are not checked.
 
 ## The vertical-fallback policies
 
-A missing vertical unit has three defensible answers, and the tree used to spell
-all three as `??` chains that look alike. `verticalMetresPerUnit(ctx, policy)`
+A missing vertical unit has three defensible answers. `verticalMetresPerUnit(ctx, policy)`
 names them:
 
 - `'none'`: no fallback. Correct wherever the output states a metre value for a
@@ -116,12 +114,12 @@ factor would answer a question the file already answered wrongly.
 ## Seams inside routed consumers that still derive
 
 Every row above is routed. Two seams inside those consumers still hold their
-own derivation, and they are named here rather than hidden:
+own derivation:
 
 - `src/main.ts`'s contour-export `linearUnit` still reads
   `crsService.current()?.linearUnit`, because "no scan open yet" and "a scan
   whose CRS is unknown" are two different answers there and the context
-  deliberately collapses both to the unknown frame. Routing it would flip the
+  collapses both to the unknown frame. Routing it would flip the
   DXF `$INSUNITS` default for an export taken before the CRS resolves.
 - `src/render/measure/volume.ts` and `stockpileVolume.ts` are pure geometry
   over source-local coordinates and hold no CRS at all. Their unit gate lives at

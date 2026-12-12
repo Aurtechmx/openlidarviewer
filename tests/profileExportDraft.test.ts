@@ -17,6 +17,8 @@ vi.mock('../src/ui/Modal', async () => {
     },
   };
 });
+// No PDF renderer in a test DOM: the preview falls back to Export saving the sheet built.
+vi.mock('../src/lazyChunks', async (orig) => ({ ...(await orig<typeof import('../src/lazyChunks')>()), loadPdfPreviewPane: () => Promise.reject(new Error('no renderer in tests')) }));
 vi.mock('../src/ui/companyStore', () => ({ rememberedCompany: () => null, rememberCompany: () => { h.writes++; return true; } }));
 vi.mock('../src/ui/exportLanguageControl', async () => {
   const { FakeEl } = await import('./helpers/liveFakeDom');
@@ -43,7 +45,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
 function open(owner: object, over: Partial<ProfileExportDialogInput> = {}, run: (c: ProfileExportChoice) => Promise<void> = async () => {}) {
   void openProfileExportDialog({
     profileName: 'Profile 1', scanName: 'scan', lengthM: 50, unitSystem: 'metric', fields: {}, defaultFileName: 'a.pdf', draftOwner: owner, ...over,
-  }, run);
+  }, { build: async () => ({ bytes: new Uint8Array([1]), notes: [] }), save: async (_b, c) => run(c) });
   const m = h.modals.at(-1)!;
   const body = m.body as FakeEl, footer = m.footer as FakeEl;
   const byLabel = (label: string): Box => {
@@ -62,7 +64,16 @@ function open(owner: object, over: Partial<ProfileExportDialogInput> = {}, run: 
       (body.find((e) => e.attrs['aria-label'] === `Chainage, marked point ${rows}`) as Box).value = chainage;
       (body.find((e) => e.attrs['aria-label'] === `Text, marked point ${rows}`) as Box).value = text;
     },
-    export: async (): Promise<void> => { button('Export PDF').fire('click'); for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); },
+    /** Export once the preview holds a sheet of the settings typed. */
+    export: async (): Promise<void> => {
+      const go = button('Export PDF');
+      // The settings were typed straight into the boxes, so tell the preview, then let it build.
+      body.querySelector('.olv-modal-form')!.fire('input');
+      await new Promise((r) => setTimeout(r, 10));
+      for (let i = 0; i < 100 && (go as FakeEl & { disabled: boolean }).disabled; i++) await new Promise((r) => setTimeout(r, 20));
+      go.fire('click');
+      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0));
+    },
   };
 }
 

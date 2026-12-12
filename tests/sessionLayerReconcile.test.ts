@@ -27,7 +27,7 @@ import { fingerprintKey } from '../src/model/layerIdentity';
 import { importSession, restoreHeldSessionWork, type SessionIoDeps, type SessionModule } from '../src/app/sessionIo';
 import { serializeActiveSession, type SessionSnapshotDeps } from '../src/app/sessionSnapshot';
 import { projectFrameInputFrom, sceneOriginFor } from '../src/app/projectFrame';
-import { clearPendingSessionRestore, heldSessionWork } from '../src/app/pendingSessionRestore';
+import { clearPendingSessionRestore, heldSessionWork, markSessionWorkPlaced, offerSessionAwaitingScan, replaceWaitingSessions, sessionRestoreQuestionOpen } from '../src/app/pendingSessionRestore';
 import { ownershipOf, partitionSessionWork, relabelWorkLayer } from '../src/app/measurementOwnership';
 import { createLayerIdentityService } from '../src/app/layerIdentityService';
 import { exportLayerHooks } from '../src/ui/ExportPanel';
@@ -105,20 +105,26 @@ class Page {
   get activeIndex(): number { return this.scans.length - 1; }
 
   importDeps(): SessionIoDeps {
-    const clouds = this.scans.map((s) => ({
-      name: s.name,
-      pointCount: s.points,
-      declaredPointCount: s.points,
-      sourceFormat: 'las',
-      sourceOrigin: s.so,
-      bounds: () => ({ min: [0, 0, 0], max: s.span }),
-      metadata: { crs: UTM13 },
-    }));
+    // Read live, one object per scan, so a scan opened after these deps were made is seen.
+    const made: object[] = [];
+    const cloudAt = (i: number): object | undefined => {
+      const s = this.scans[i];
+      if (!s) return undefined;
+      return (made[i] ??= {
+        name: s.name,
+        pointCount: s.points,
+        declaredPointCount: s.points,
+        sourceFormat: 'las',
+        sourceOrigin: s.so,
+        bounds: () => ({ min: [0, 0, 0], max: s.span }),
+        metadata: { crs: UTM13 },
+      });
+    };
     const viewer = {
-      clouds: () => clouds.map((_, i) => this.viewerId(i)),
+      clouds: () => this.scans.map((_, i) => this.viewerId(i)),
       hasStreamingCloud: false,
       streamingCloud: null,
-      getCloud: (id: string) => clouds[Number(id.slice(6))],
+      getCloud: (id: string) => cloudAt(Number(id.slice(6))),
       measure: { loadMeasurements: (m: Measurement[]) => { this.measurements = m; }, getMeasurements: () => this.measurements },
       annotate: { loadAnnotations: (a: Annotation[]) => { this.annotations = a; }, getAnnotations: () => this.annotations },
     };
@@ -130,7 +136,7 @@ class Page {
       appVersion: 'test',
       getActiveScanId: () => this.viewerId(this.activeIndex),
       getActiveLayerId: () => this.ids[this.activeIndex]!,
-      getActiveCloud: () => clouds[this.activeIndex] as never,
+      getActiveCloud: () => cloudAt(this.activeIndex) as never,
       exportOrigin: () => this.layerOrigin(this.ids[this.activeIndex]!)!,
       layerOrigin: (id) => this.layerOrigin(id),
       projectOrigin: () => this.frameOrigin,
@@ -494,7 +500,7 @@ describe('density reload hands the layer identity and its work to the replacemen
     let active = 'old';
     const hooks = exportLayerHooks({
       scans: { get activeId() { return active; }, setActive: (id) => { active = id; } },
-      viewer: () => ({ getCloud: (id) => clouds.get(id), classificationEpoch: () => 0, clouds: () => [...clouds.keys()] }),
+      viewer: () => ({ getCloud: (id) => clouds.get(id), classificationEpoch: () => 0, classCodeChanges: () => 0, clouds: () => [...clouds.keys()] }),
       sourceFiles: files, reduced: new Map(), notify: () => {},
       reopen: async (f) => {
         const prior = [...clouds.keys()];
@@ -644,6 +650,196 @@ describe('held work is restored when its scan opens later in the same page', () 
   });
 });
 
+describe('the whole-file source check on several scans', () => {
+  const DIGEST = { a: 'a'.repeat(64), b: 'b'.repeat(64), other: 'c'.repeat(64) };
+  /** The saved file with a digest on each record, and deps whose open files digest as given. */
+  const withRecords = (s: InspectionSession): InspectionSession => ({
+    ...s,
+    projectFrame: {
+      ...s.projectFrame!,
+      layers: s.projectFrame!.layers.map((l) => ({ ...l, sha256: l.sourceName === A.name ? DIGEST.a : l.sourceName === B.name ? DIGEST.b : undefined })),
+    },
+  });
+  const checked = (p: Page, digests: Record<string, string | null>, answer: boolean) => {
+    const confirm = vi.fn(async () => answer);
+    const digest = vi.fn(async (id: string | null) => ({ sha256: digests[id ?? ''] ?? null, note: 'not computed' }));
+    const deps: SessionIoDeps = {
+      ...p.importDeps(),
+      sourceIdentity: { digest, hashForSave: async () => null, confirm },
+    };
+    return { deps, confirm, digest };
+  };
+  const run = (s: InspectionSession, deps: SessionIoDeps): Promise<boolean> => {
+    const text = JSON.stringify(s);
+    return importSession({ text: async () => text, size: text.length, name: 's.olvsession' } as unknown as File, {}, deps);
+  };
+
+  it('restores directly when every file matches', async () => {
+    const p = new Page([A, B, C]);
+    const [a, b, c] = p.ids as [string, string, string];
+    const saved = withRecords(threeScanSave());
+    const { deps, confirm } = checked(p, { [a]: DIGEST.a, [b]: DIGEST.b, [c]: DIGEST.other }, false);
+    // C carries no saved digest, so only the item that names it is asked about.
+    expect(await run(saved, deps)).toBe(false);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect((confirm.mock.calls[0] as unknown as [{ items: Array<{ id: string }> }])[0].items.map((x) => x.id)).toEqual(['mAC']);
+    const noC = { ...saved, measurements: saved.measurements.filter((m) => m.id !== 'mAC') };
+    expect(await run(noC, deps)).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(p.measurements.every((m) => !m.sourceRecord)).toBe(true);
+  });
+
+  it('labels only the work of the revised layer when reapplied', async () => {
+    const p = new Page([A, B, C]);
+    const [a, b] = p.ids as [string, string, string];
+    const saved = withRecords(threeScanSave());
+    const { deps, confirm } = checked(p, { [a]: DIGEST.other, [b]: DIGEST.b }, true);
+    expect(await run({ ...saved, measurements: saved.measurements.filter((m) => m.id !== 'mAC') }, deps)).toBe(true);
+    expect(confirm).toHaveBeenCalledTimes(1);
+    expect(p.measurements.find((m) => m.id === 'mA')!.sourceRecord).toMatchObject({ basis: 'differs', sha256: DIGEST.a, elevation: ON_A[0]![2] });
+    expect(p.measurements.find((m) => m.id === 'mB')!.sourceRecord).toBeUndefined();
+    expect(p.annotations[0]!.sourceRecord).toMatchObject({ basis: 'differs', sha256: DIGEST.a });
+    expect(p.world().mA).toEqual(ON_A);
+  });
+
+  // Saved with B active, reopened with A active: the summary scan is not the
+  // active one, so the frame alone places the work.
+  it('checks every file when another layer is active, and restores directly when they match', async () => {
+    const p = new Page([B, A]);
+    const [b, a] = p.ids as [string, string];
+    const { deps, confirm, digest } = checked(p, { [a]: DIGEST.a, [b]: DIGEST.b }, false);
+    expect(await run(withRecords(firstSave()), deps)).toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
+    // Each open file is hashed for the layer match and again for the source check.
+    expect(digest.mock.calls.map(([id]) => id).sort()).toEqual([a, a, b, b].sort());
+    expect(p.measurements.map((m) => m.id).sort()).toEqual(['mA', 'mB']);
+    expect(p.measurements.every((m) => !m.sourceRecord)).toBe(true);
+  });
+
+  it('asks before reapplying when another layer is active and one file has changed', async () => {
+    const p = new Page([B, A]);
+    const [b, a] = p.ids as [string, string];
+    const declined = checked(p, { [a]: DIGEST.other, [b]: DIGEST.b }, false);
+    expect(await run(withRecords(firstSave()), declined.deps)).toBe(false);
+    expect(declined.confirm).toHaveBeenCalledTimes(1);
+    expect(p.measurements).toEqual([]);
+    const accepted = checked(p, { [a]: DIGEST.other, [b]: DIGEST.b }, true);
+    expect(await run(withRecords(firstSave()), accepted.deps)).toBe(true);
+    expect(p.measurements.find((m) => m.id === 'mA')!.sourceRecord).toMatchObject({ basis: 'differs', sha256: DIGEST.a });
+    expect(p.measurements.find((m) => m.id === 'mB')!.sourceRecord).toBeUndefined();
+    expect(p.world().mA).toEqual(ON_A);
+  });
+
+  it('a declined restore changes nothing', async () => {
+    const p = new Page([A, B, C]);
+    const { deps } = checked(p, {}, false);
+    expect(await run(withRecords(threeScanSave()), deps)).toBe(false);
+    expect(p.measurements).toEqual([]);
+    expect(p.annotations).toEqual([]);
+  });
+
+  it('held work stays held when its revised scan opens and the question is declined', async () => {
+    const saved = withRecords(threeScanSave());
+    const p = new Page([B, D]);
+    const first = checked(p, { [p.ids[0]!]: DIGEST.b }, false);
+    expect(await run(saved, first.deps)).toBe(true);
+    const a = p.open(A);
+    const declined = checked(p, { [a]: DIGEST.other }, false);
+    expect(await restoreHeldSessionWork(declined.deps, a)).toBe(0);
+    expect(declined.confirm).toHaveBeenCalledTimes(1);
+    expect(heldSessionWork()?.annotations.map((n) => n.id)).toEqual(['nA']);
+    const accepted = checked(p, { [a]: DIGEST.other }, true);
+    expect(await restoreHeldSessionWork(accepted.deps, a)).toBe(2);
+    expect(p.annotations.find((n) => n.id === 'nA')!.sourceRecord).toMatchObject({ basis: 'differs', sha256: DIGEST.a });
+  });
+
+  it('asks about held work as an open restore question, so an import cannot stack another over it', async () => {
+    const saved = withRecords(threeScanSave());
+    const p = new Page([B, D]);
+    expect(await run(saved, checked(p, { [p.ids[0]!]: DIGEST.b }, false).deps)).toBe(true);
+    const a = p.open(A);
+    const asked = checked(p, { [a]: DIGEST.other }, true);
+    let openWhileAsked = false;
+    asked.confirm.mockImplementation(async () => { openWhileAsked = sessionRestoreQuestionOpen(); return true; });
+    expect(await restoreHeldSessionWork(asked.deps, a)).toBe(2);
+    expect(openWhileAsked).toBe(true);
+    expect(sessionRestoreQuestionOpen()).toBe(false);
+  });
+
+  it('places nothing when a session import placed its work while the question was open', async () => {
+    const saved = withRecords(threeScanSave());
+    const p = new Page([B, D]);
+    expect(await run(saved, checked(p, { [p.ids[0]!]: DIGEST.b }, false).deps)).toBe(true);
+    const a = p.open(A);
+    const asked = checked(p, { [a]: DIGEST.other }, true);
+    asked.confirm.mockImplementation(async () => { markSessionWorkPlaced(); return true; });
+    expect(await restoreHeldSessionWork(asked.deps, a)).toBe(0);
+    expect(p.annotations.find((n) => n.id === 'nA')).toBeUndefined();
+  });
+});
+
+describe('a session refused on another scan, offered to each scan that opens', () => {
+  const DIGEST = { a: 'a'.repeat(64), b: 'b'.repeat(64) };
+  afterEach(() => replaceWaitingSessions());
+  /** Page 1's file with a digest on each record: A and B open, B active. */
+  const savedWithDigests = (): InspectionSession => {
+    const s = firstSave();
+    return { ...s, projectFrame: { ...s.projectFrame!, layers: s.projectFrame!.layers.map((l) => ({ ...l, sha256: l.sourceName === A.name ? DIGEST.a : DIGEST.b })) } };
+  };
+  /** A page with D open, the file dropped on it and refused, and a digest that can be held. */
+  async function refusedOnD() {
+    const p = new Page([D]);
+    let hold: Promise<void> | null = null;
+    const digests = new Map<string, string>();
+    const digest = vi.fn(async (id: string | null) => {
+      if (hold) { const h = hold; hold = null; await h; }
+      return { sha256: digests.get(id ?? '') ?? null, note: 'not computed' };
+    });
+    const deps: SessionIoDeps = { ...p.importDeps(), sourceIdentity: { digest, hashForSave: async () => null, confirm: vi.fn(async () => true) } };
+    const text = JSON.stringify(savedWithDigests());
+    const file = { text: async () => text, size: text.length, name: 's.olvsession' } as unknown as File;
+    expect(await importSession(file, {}, deps)).toBe(false);
+    expect(p.toasts.at(-1)).toMatch(/It will be applied when “geom-b\.las” opens\.$/);
+    p.toasts.length = 0;
+    digest.mockClear();
+    return {
+      p, digest,
+      open: (s: Scan): string => { const id = p.open(s); digests.set(id, s === A ? DIGEST.a : s === B ? DIGEST.b : 'c'.repeat(64)); return id; },
+      holdNextDigest: (): (() => void) => { let release!: () => void; hold = new Promise<void>((r) => { release = r; }); return release; },
+      offer: () => offerSessionAwaitingScan((f, o) => importSession(f, o, deps)),
+    };
+  }
+
+  it('hashes no open file until its frame or its summary matches an open scan', async () => {
+    const t = await refusedOnD();
+    t.open(C);
+    expect(await t.offer()).toBe(false);
+    expect(t.digest).not.toHaveBeenCalled();
+    expect(t.p.toasts).toEqual([]);
+    t.open(A);
+    expect(await t.offer()).toBe(true);
+    expect(t.digest).toHaveBeenCalled();
+    expect(t.p.measurements.map((m) => m.id)).toEqual(['mA']);
+  });
+
+  // Two scans dropped together: the first takes the offer and is hashed while the second opens.
+  it('is kept when the active scan changes while its files are hashed, and applies once its scans are open', async () => {
+    const t = await refusedOnD();
+    t.open(A);
+    const release = t.holdNextDigest();
+    const first = t.offer()!;
+    await vi.waitFor(() => expect(t.digest).toHaveBeenCalledTimes(1));
+    t.open(B);
+    const next = t.offer();
+    release();
+    expect(await first).toBe(false);
+    expect(await next).toBe(true);
+    expect(t.p.toasts.join(' ')).not.toMatch(/active scan changed/);
+    expect(t.p.measurements.map((m) => m.id).sort()).toEqual(['mA', 'mB']);
+    expect(t.p.world()).toEqual({ mA: ON_A, mB: ON_B });
+  });
+});
+
 describe('a session with no project frame that names several scans', () => {
   const X_WORLD: V3[] = [[500_102, 4_000_002, 51], [500_103, 4_000_003, 51]];
   /** A one-scan file over B whose work names B and a second, unrecorded scan. */
@@ -707,5 +903,513 @@ describe('layer groups in a session read in a fresh page', () => {
     const p = new Page([B, A]);
     await p.import(file);
     expect(p.groups).toEqual([{ id: 'g', name: 'Survey', memberIds: [p.ids[1]] }]);
+  });
+});
+
+// --- held work kept across a page reload, and offered to a streamed scan -----
+
+import { heldWorkFromSession, heldWorkToJson } from '../src/app/heldWorkDoc';
+import { restoreHeldWorkOntoStream, restoreStoredHeldWork, storedHeldWorkMatchesOpen, streamRecordFor } from '../src/app/heldWorkRestore';
+import type { SourceCheck } from '../src/io/sessionSourceIdentity';
+import { holdSessionWork } from '../src/app/pendingSessionRestore';
+
+/** The held work of a page that imported the three-scan save with only B and D open, as stored text. */
+async function storedHeldCopy(): Promise<string> {
+  const p = new Page([B, D]);
+  await p.import(threeScanSave());
+  const json = heldWorkToJson(heldSessionWork()!);
+  // The page is reloaded: nothing is held in memory any more.
+  clearPendingSessionRestore();
+  return json;
+}
+
+describe('held work stored as a session document', () => {
+  it('reads back through the session parser as the same work', async () => {
+    const p = new Page([B, D]);
+    await p.import(threeScanSave());
+    const held = heldSessionWork()!;
+    expect(heldWorkFromSession(parseSession(heldWorkToJson(held)))).toEqual(JSON.parse(JSON.stringify(held)));
+  });
+
+  it('a document with no project frame or no items carries no held work', () => {
+    const p = new Page([A]);
+    expect(heldWorkFromSession(p.save())).toBeNull();
+  });
+});
+
+describe('a stored copy of held work after a page reload', () => {
+  it('is not placed by a scan opening: only the restore places it, in place, and the rest moves to the page', async () => {
+    const json = await storedHeldCopy();
+    const p = new Page([B, D]);
+    p.measurements = [];
+    expect(await storedHeldWorkMatchesOpen(json, p.importDeps())).toBe(false);
+    // C alone is named only by an item that also needs A, so C opening offers nothing.
+    const withC = new Page([B, D, C]);
+    expect(await storedHeldWorkMatchesOpen(json, withC.importDeps())).toBe(false);
+    const a = p.open(A);
+    // The open alone restores nothing: the page holds no work.
+    expect(await restoreHeldSessionWork(p.importDeps(), a)).toBe(0);
+    expect(p.measurements).toEqual([]);
+    expect(await storedHeldWorkMatchesOpen(json, p.importDeps())).toBe(true);
+
+    const out = await restoreStoredHeldWork(json, p.importDeps());
+    expect(out).toEqual({ placed: 2, rest: null });
+    expect(p.measurements.map((m) => m.id)).toEqual(['mA']);
+    expect(p.annotations.map((n) => n.id)).toEqual(['nA']);
+    expect(p.world().mA).toEqual(ON_A);
+    // The item that also names C is the page's held work now, so a save writes it and C opening places it.
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['mAC']);
+    const c = p.open(C);
+    expect(await restoreHeldSessionWork(p.importDeps(), c)).toBe(1);
+    expect(p.world().mAC).toEqual([ON_A[0], ON_C[0]]);
+  });
+
+  it('leaves work the page already holds alone and returns what is left as a document', async () => {
+    const json = await storedHeldCopy();
+    // This page holds other work, for a scan called elsewhere.las.
+    const mine = {
+      upAxis: 'z' as const, projectOrigin: D.so,
+      layers: [{ layerId: 'else', sourceFingerprint: keyOf({ ...D, name: 'elsewhere.las' }), sourceName: 'elsewhere.las', sourceOrigin: D.so, sourceToProject: [0, 0, 0] as V3, upAxis: 'z' as const }],
+      measurements: [takenOn('mE', 'else', D.so, [[499_001, 3_999_001, 0]])], annotations: [],
+    };
+    holdSessionWork(mine);
+    const p = new Page([B, D]);
+    p.open(A);
+    const out = await restoreStoredHeldWork(json, p.importDeps());
+    expect(out.placed).toBe(2);
+    expect(heldSessionWork()).toBe(mine);
+    expect(heldWorkFromSession(parseSession(out.rest!))!.measurements.map((m) => m.id)).toEqual(['mAC']);
+  });
+
+  it('places nothing on scans it does not name, says so, and keeps the copy', async () => {
+    const json = await storedHeldCopy();
+    const p = new Page([B, D]);
+    const out = await restoreStoredHeldWork(json, p.importDeps());
+    expect(out).toEqual({ placed: 0, rest: json });
+    expect(p.toasts.at(-1)).toBe('No session work was placed on the open scan. It stays saved in this browser.');
+    expect(heldSessionWork()).toBeNull();
+  });
+
+  it('asks before placing on a file whose SHA-256 differs, and a refusal keeps the copy', async () => {
+    const json = await storedHeldCopy();
+    const p = new Page([B, D]);
+    p.open(A);
+    const asked: SourceCheck[][] = [];
+    let answer = false;
+    const deps = (): SessionIoDeps => ({
+      ...p.importDeps(),
+      sourceIdentity: {
+        digest: async () => ({ sha256: null, note: 'not computed' }),
+        hashForSave: async () => null,
+        confirm: async (req) => { asked.push([...req.checks]); return answer; },
+      },
+    });
+    expect(await restoreStoredHeldWork(json, deps())).toEqual({ placed: 0, rest: json });
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.every((c) => c.verdict === 'unconfirmed')).toBe(true);
+    expect(p.measurements).toEqual([]);
+    answer = true;
+    expect((await restoreStoredHeldWork(json, deps())).placed).toBe(2);
+    expect(p.measurements.find((m) => m.id === 'mA')!.sourceRecord).toMatchObject({ basis: 'unconfirmed', fileName: 'geom-a.las' });
+  });
+
+  it('a copy that does not read as a session is kept and places nothing', async () => {
+    const p = new Page([A]);
+    expect(await restoreStoredHeldWork('{"not":"a session"}', p.importDeps())).toEqual({ placed: 0, rest: '{"not":"a session"}' });
+    expect(await storedHeldWorkMatchesOpen('nonsense', p.importDeps())).toBe(false);
+  });
+});
+
+/** A page with one streamed scan open and no static layer. */
+function streamPage(s: Scan, over: { kind?: string; name?: string; points?: number | null; span?: V3; sha?: string | null; epsg?: number } = {}) {
+  const p = new Page([]);
+  // The stream's scene origin: where its local bounds start.
+  const origin: V3 = [s.so[0] - 2, s.so[1] - 3, s.so[2]];
+  const span = over.span ?? s.span;
+  const stream = {
+    kind: over.kind ?? 'copc',
+    name: over.name ?? s.name,
+    sourcePointCount: over.points === undefined ? s.points : over.points,
+    dataBounds: () => [2, 3, 0, 2 + span[0], 3 + span[1], span[2]] as const,
+    crs: () => ({ ...UTM13, epsg: over.epsg ?? 32613 }),
+  };
+  const asked: SourceCheck[][] = [];
+  const state = { answer: true, statics: 0 };
+  const deps = (): SessionIoDeps => {
+    const base = p.importDeps();
+    const viewer = base.getViewer() as unknown as Record<string, unknown>;
+    return {
+      ...base,
+      getViewer: () => ({ ...viewer, clouds: () => Array.from({ length: state.statics }, (_, i) => `cloud_${i}`), hasStreamingCloud: true, streamingCloud: stream }) as never,
+      getActiveScanId: () => 'stream',
+      getActiveLayerId: () => null,
+      getActiveCloud: () => null,
+      exportOrigin: () => origin,
+      layerOrigin: () => null,
+      projectOrigin: () => null,
+      liveLayers: () => [],
+      sourceIdentity: {
+        digest: async () => ({ sha256: over.sha ?? null, note: over.sha ? null : 'not available for streamed sources', name: stream.name }),
+        hashForSave: async () => null,
+        confirm: async (req) => { asked.push([...req.checks]); return state.answer; },
+      },
+    };
+  };
+  /** World points of a placed measurement: stream work is local to the stream's scene origin. */
+  const world = (id: string): number[][] => p.measurements.find((m) => m.id === id)!.points.map((q) => q.map((c, k) => c + origin[k]!));
+  return { p, deps, asked, state, world, origin };
+}
+
+/** The page holds the three-scan save's work on A (mA, mAC, nA), imported with only B and D open. */
+async function holdWorkOnA(): Promise<void> {
+  const p = new Page([B, D]);
+  await p.import(threeScanSave());
+}
+
+describe('held work and a streamed COPC or EPT scan', () => {
+  it('is offered to the stream: asked first, then placed where it was with its original source recorded', async () => {
+    await holdWorkOnA();
+    const s = streamPage(A);
+    expect(await restoreHeldWorkOntoStream(s.deps())).toBe(2);
+    // No whole-file SHA-256 on either side: the question was asked before anything was placed.
+    expect(s.asked).toHaveLength(1);
+    expect(s.asked[0]![0]).toMatchObject({ verdict: 'unconfirmed', savedName: 'geom-a.las', openName: 'geom-a.las' });
+    expect(s.p.measurements.map((m) => m.id)).toEqual(['mA']);
+    expect(s.world('mA')).toEqual(ON_A);
+    // Work on a stream has no owning layer; each item keeps where it came from.
+    expect(s.p.measurements[0]!.owner).toBeUndefined();
+    expect(s.p.measurements[0]!.pickLayers).toBeUndefined();
+    expect(s.p.measurements[0]!.sourceRecord).toMatchObject({ basis: 'unconfirmed', fileName: 'geom-a.las' });
+    expect(s.p.annotations.map((n) => n.id)).toEqual(['nA']);
+    expect(s.p.annotations[0]!.owner).toBeUndefined();
+    const at = s.p.annotations[0]!.localPosition;
+    expect([at.x + s.origin[0], at.y + s.origin[1], at.z + s.origin[2]]).toEqual([500_005, 4_000_003, 100]);
+    expect(s.p.toasts.at(-1)).toBe(
+      'Restored 1 measurement and 1 annotation from the session onto the streamed scan “geom-a.las”. '
+        + 'Its source is not confirmed as the same file, so each item records its original source. 1 item is still waiting for another scan.',
+    );
+    // The item that also names C cannot be placed on one stream.
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['mAC']);
+  });
+
+  it('a refusal at the question places nothing and keeps the work held', async () => {
+    await holdWorkOnA();
+    const s = streamPage(A);
+    s.state.answer = false;
+    expect(await restoreHeldWorkOntoStream(s.deps())).toBe(0);
+    expect(s.asked).toHaveLength(1);
+    expect(s.p.measurements).toEqual([]);
+    expect(heldSessionWork()?.measurements.map((m) => m.id).sort()).toEqual(['mA', 'mAC']);
+  });
+
+  it('does not ask when the stream is a local file whose SHA-256 equals the recorded one', async () => {
+    await holdWorkOnA();
+    const sha = 'ab'.repeat(32);
+    const held = heldSessionWork()!;
+    // The session recorded the whole-file digest of A.
+    const withSha = { ...held, layers: held.layers.map((l) => (l.sourceName === A.name ? { ...l, sha256: sha } : l)) };
+    const s = streamPage(A, { sha });
+    const slot = { work: withSha as typeof held | null, get() { return this.work; }, set(w: typeof held | null) { this.work = w; } };
+    expect(await restoreHeldWorkOntoStream(s.deps(), slot)).toBe(2);
+    expect(s.asked).toEqual([]);
+    expect(s.p.measurements[0]!.sourceRecord).toBeUndefined();
+    expect(s.world('mA')).toEqual(ON_A);
+  });
+
+  const noMatch: Array<[string, Parameters<typeof streamPage>[1]]> = [
+    ['another file name', { name: 'other.copc.laz' }],
+    ['a point count more than 0.5 % apart', { points: Math.round(A.points * 1.02) }],
+    ['no declared point count', { points: null }],
+    ['extents more than 1 % apart', { span: [A.span[0] * 1.03, A.span[1], A.span[2]] }],
+    ['another EPSG code', { epsg: 32614 }],
+    ['a 3D Tiles stream', { kind: '3dtiles' }],
+    ['an out-of-core tile store', { kind: 'tiles' }],
+  ];
+  for (const [name, over] of noMatch) {
+    it(`leaves the work held, without a question, for ${name}`, async () => {
+      await holdWorkOnA();
+      const s = streamPage(A, over);
+      expect(await restoreHeldWorkOntoStream(s.deps())).toBe(0);
+      expect(s.asked).toEqual([]);
+      expect(s.p.toasts).toEqual([]);
+      expect(heldSessionWork()?.measurements.map((m) => m.id).sort()).toEqual(['mA', 'mAC']);
+    });
+  }
+
+  it('leaves the work held for a stream somewhere else, or with a static layer open beside it', async () => {
+    await holdWorkOnA();
+    const far = streamPage({ ...A, so: [A.so[0] + 5000, A.so[1], A.so[2]] });
+    expect(await restoreHeldWorkOntoStream(far.deps())).toBe(0);
+    const beside = streamPage(A);
+    beside.state.statics = 1;
+    expect(await restoreHeldWorkOntoStream(beside.deps())).toBe(0);
+    expect(far.asked.length + beside.asked.length).toBe(0);
+  });
+
+  it('places nothing with no way to ask about the source, and nothing when no work is held', async () => {
+    const s = streamPage(A);
+    expect(await restoreHeldWorkOntoStream(s.deps())).toBe(0);
+    await holdWorkOnA();
+    expect(await restoreHeldWorkOntoStream({ ...s.deps(), sourceIdentity: undefined })).toBe(0);
+    expect(s.p.measurements).toEqual([]);
+  });
+
+  it('a stored copy is matched to the stream and restored through the same question', async () => {
+    const json = await storedHeldCopy();
+    const s = streamPage(A);
+    expect(await storedHeldWorkMatchesOpen(json, s.deps())).toBe(true);
+    expect(await storedHeldWorkMatchesOpen(json, streamPage(A, { name: 'other.copc.laz' }).deps())).toBe(false);
+    const out = await restoreStoredHeldWork(json, s.deps());
+    expect(out.placed).toBe(2);
+    expect(s.asked).toHaveLength(1);
+    expect(s.world('mA')).toEqual(ON_A);
+  });
+
+  it('two held records answering one stream is no match', () => {
+    const rec = (id: string): SessionLayerRecord => ({ layerId: id, sourceFingerprint: keyOf(A), sourceName: A.name, sourceOrigin: A.so, sourceToProject: [0, 0, 0], upAxis: 'z' });
+    const stream = { kind: 'copc', name: A.name, sourcePointCount: A.points, dataBounds: () => [0, 0, 0, ...A.span] as never, crs: () => ({ name: 'UTM 13N', epsg: 32613 }) };
+    const held = { upAxis: 'z' as const, projectOrigin: A.so, layers: [rec('one')], measurements: [], annotations: [] };
+    expect(streamRecordFor(held, stream, A.so, matchSessionToScan)?.layerId).toBe('one');
+    expect(streamRecordFor({ ...held, layers: [rec('one'), rec('two')] }, stream, A.so, matchSessionToScan)).toBeNull();
+    expect(streamRecordFor({ ...held, upAxis: 'y' }, stream, A.so, matchSessionToScan)).toBeNull();
+  });
+});
+
+describe('a renamed source file in a session with several scans', () => {
+  const SHA = { a: 'd'.repeat(64), b: 'e'.repeat(64) };
+  const renamedA: Scan = { ...A, name: 'renamed-a.las' };
+  const renamedB: Scan = { ...B, name: 'renamed-b.las' };
+  /** The digest of a scan's bytes: a renamed copy has the bytes, and so the digest, of the original. */
+  const shaOf = (s: Scan): string | undefined => (s.points === A.points ? SHA.a : s.points === B.points ? SHA.b : undefined);
+  const recordsOf = (layers: Array<[string, Scan, string?]>): SessionProjectFrame => ({
+    projectOrigin: A_SO,
+    layers: layers.map(([id, s, sha]) => ({
+      layerId: id, sourceFingerprint: keyOf(s), sourceName: s.name, sourceOrigin: s.so, sourceToProject: [0, 0, 0], upAxis: 'z',
+      ...(sha ? { sha256: sha } : {}),
+    })),
+  });
+  const hashed = (id: string, s: Scan, sha = shaOf(s)): LiveLayerEvidence => ({ ...evidence(id, s), ...(sha ? { sha256: sha } : {}) });
+  /** A saved file whose records carry each file's SHA-256, as a save that hashed its sources writes them. */
+  const stamped = (s: InspectionSession, scans: readonly Scan[]): InspectionSession => ({
+    ...s,
+    projectFrame: {
+      ...s.projectFrame!,
+      layers: s.projectFrame!.layers.map((l) => {
+        const scan = scans.find((x) => x.name === l.sourceName);
+        const sha = scan ? shaOf(scan) : undefined;
+        return sha ? { ...l, sha256: sha } : l;
+      }),
+    },
+  });
+  const hashedDeps = (p: Page): SessionIoDeps => ({
+    ...p.importDeps(),
+    sourceIdentity: {
+      digest: async (id: string | null) => {
+        const i = id ? p.ids.indexOf(id) : p.activeIndex;
+        return { sha256: (i >= 0 ? shaOf(p.scans[i]!) : undefined) ?? null, note: 'not computed' };
+      },
+      hashForSave: async () => null,
+      confirm: async () => false,
+    },
+  });
+  const importHashed = (p: Page, s: InspectionSession): Promise<boolean> => {
+    const text = JSON.stringify(s);
+    return importSession({ text: async () => text, size: text.length, name: 's.olvsession' } as unknown as File, {}, hashedDeps(p));
+  };
+
+  it('matches the renamed file by its digest and frame, in either direction', () => {
+    const f = recordsOf([['old-a', A, SHA.a], ['old-b', B, SHA.b]]);
+    const ra = mapSessionLayers(f, [hashed('new-a', renamedA), hashed('new-b', B)]);
+    expect(ra.byId.get('old-a')).toEqual({ kind: 'resolved', liveId: 'new-a' });
+    expect(ra.byId.get('old-b')).toEqual({ kind: 'resolved', liveId: 'new-b' });
+    const rb = mapSessionLayers(f, [hashed('new-b', renamedB), hashed('new-a', A)]);
+    expect(rb.byId.get('old-a')).toEqual({ kind: 'resolved', liveId: 'new-a' });
+    expect(rb.byId.get('old-b')).toEqual({ kind: 'resolved', liveId: 'new-b' });
+  });
+
+  it('keeps the unchanged pair and a single renamed layer resolved', () => {
+    const f = recordsOf([['old-a', A, SHA.a], ['old-b', B, SHA.b]]);
+    const same = mapSessionLayers(f, [hashed('new-a', A), hashed('new-b', B)]);
+    expect([...same.byId.values()]).toEqual([{ kind: 'resolved', liveId: 'new-a' }, { kind: 'resolved', liveId: 'new-b' }]);
+    const one = mapSessionLayers(recordsOf([['old-a', A, SHA.a]]), [hashed('new-a', renamedA)]);
+    expect(one.byId.get('old-a')).toEqual({ kind: 'resolved', liveId: 'new-a' });
+  });
+
+  it('is ambiguous when the same bytes are open twice under other names', () => {
+    const f = recordsOf([['old-a', A, SHA.a], ['old-b', B, SHA.b]]);
+    const m = mapSessionLayers(f, [hashed('n1', renamedA), hashed('n2', { ...A, name: 'copy-a.las' }), hashed('new-b', B)]);
+    expect(m.byId.get('old-a')).toEqual({ kind: 'ambiguous' });
+    expect(m.byId.get('old-b')).toEqual({ kind: 'resolved', liveId: 'new-b' });
+  });
+
+  it('is ambiguous when two saved records with one digest claim one renamed layer', () => {
+    const f = recordsOf([['old-1', A, SHA.a], ['old-2', { ...A, name: 'twin.las' }, SHA.a]]);
+    const m = mapSessionLayers(f, [hashed('n1', renamedA)]);
+    expect(m.byId.get('old-1')).toEqual({ kind: 'ambiguous' });
+    expect(m.byId.get('old-2')).toEqual({ kind: 'ambiguous' });
+  });
+
+  it('does not take a layer already matched by name and content for a second record with its digest', () => {
+    const f = recordsOf([['old-1', A, SHA.a], ['old-2', { ...A, name: 'twin.las' }, SHA.a]]);
+    const m = mapSessionLayers(f, [hashed('n1', A)]);
+    expect(m.byId.get('old-1')).toEqual({ kind: 'resolved', liveId: 'n1' });
+    expect(m.byId.get('old-2')).toEqual({ kind: 'missing' });
+  });
+
+  it('does not match an equal digest at another origin or in another EPSG', () => {
+    const f = recordsOf([['old-a', A, SHA.a]]);
+    expect(mapSessionLayers(f, [{ ...hashed('n', renamedA), sourceOrigin: [1, 2, 3] }]).byId.get('old-a')).toEqual({ kind: 'missing' });
+    expect(mapSessionLayers(f, [{ ...hashed('n', renamedA), upAxis: 'y' }]).byId.get('old-a')).toEqual({ kind: 'missing' });
+    const withCrs: SessionProjectFrame = { ...f, layers: [{ ...f.layers[0]!, crs: { kind: 'projected', name: 'x', epsg: 32612, linearUnit: 'metre', linearUnitToMetres: 1, source: 'las-vlr', confidence: 'high', userConfirmed: false } as never }] };
+    expect(mapSessionLayers(withCrs, [hashed('n', renamedA)]).byId.get('old-a')).toEqual({ kind: 'missing' });
+    const otherContent = { ...f, layers: [{ ...f.layers[0]!, contentFingerprint: `olvsrc1-file:${'1'.repeat(64)}` }] };
+    expect(mapSessionLayers(otherContent, [{ ...hashed('n', renamedA), contentFingerprint: `olvsrc1-file:${'2'.repeat(64)}` }]).byId.get('old-a')).toEqual({ kind: 'missing' });
+  });
+
+  it('leaves a renamed layer with no digest on either side missing, as before', () => {
+    const noSaved = recordsOf([['old-a', A], ['old-b', B, SHA.b]]);
+    expect(mapSessionLayers(noSaved, [hashed('n', renamedA), hashed('nb', B)]).byId.get('old-a')).toEqual({ kind: 'missing' });
+    const noLive = recordsOf([['old-a', A, SHA.a], ['old-b', B, SHA.b]]);
+    expect(mapSessionLayers(noLive, [evidence('n', renamedA), hashed('nb', B)]).byId.get('old-a')).toEqual({ kind: 'missing' });
+  });
+
+  it('restores both measurements with either file renamed, and a re-save records the current names once', async () => {
+    const saved = stamped(firstSave(), [A, B]);
+    for (const scans of [[renamedA, B], [A, renamedB], [A, B]] as const) {
+      clearPendingSessionRestore();
+      const p = new Page(scans);
+      expect(await importHashed(p, saved)).toBe(true);
+      expect(p.measurements.map((m) => m.id).sort()).toEqual(['mA', 'mB']);
+      for (const m of p.measurements) expect(p.ids).toContain(m.owner!.layerId);
+      expect(p.world()).toEqual({ mA: ON_A, mB: ON_B });
+      expect(p.toasts.join(' ')).not.toMatch(/not restored|waiting|more than one open scan/);
+      expect(heldSessionWork()).toBeNull();
+      const again = p.save();
+      expect(fileWorld(again)).toEqual({ mA: ON_A, mB: ON_B });
+      expect(again.projectFrame!.layers.map((l) => l.sourceName).sort()).toEqual(scans.map((s) => s.name).sort());
+
+      // The re-saved file opens again over the original names.
+      clearPendingSessionRestore();
+      const back = new Page([A, B]);
+      expect(await importHashed(back, stamped(again, scans))).toBe(true);
+      expect(back.measurements.map((m) => m.id).sort()).toEqual(['mA', 'mB']);
+      expect(back.world()).toEqual({ mA: ON_A, mB: ON_B });
+    }
+  });
+
+  it('holds the work when the renamed bytes are open twice', async () => {
+    const saved = stamped(firstSave(), [A, B]);
+    const p = new Page([renamedA, { ...A, name: 'copy-a.las' }, B]);
+    await importHashed(p, saved);
+    expect(p.measurements.map((m) => m.id)).toEqual(['mB']);
+    expect(p.toasts.join(' ')).toMatch(/1 item names a scan that more than one open scan matches/);
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['mA']);
+  });
+
+  it('held work is restored when its renamed file opens later in the same page', async () => {
+    const saved = stamped(firstSave(), [A, B]);
+    const p = new Page([B]);
+    await importHashed(p, saved);
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['mA']);
+    const a = p.open(renamedA);
+    expect(await restoreHeldSessionWork(hashedDeps(p), a)).toBe(1);
+    expect(p.measurements.map((m) => m.id).sort()).toEqual(['mA', 'mB']);
+    expect(p.measurements.find((m) => m.id === 'mA')!.owner!.layerId).toBe(a);
+    expect(p.world().mA).toEqual(ON_A);
+    expect(heldSessionWork()).toBeNull();
+  });
+
+  it('single-scan control: a renamed lone file restores its measurement', async () => {
+    const one = new Page([A]);
+    one.measurements = [{ ...takenOn('mA', one.ids[0]!, one.layerOrigin(one.ids[0]!)!, ON_A), owner: { layerId: one.ids[0]!, frame: 'source-local' } } as Measurement];
+    const saved = one.save();
+    expect(saved.projectFrame).toBeUndefined();
+    const p = new Page([renamedA]);
+    expect(await importHashed(p, { ...saved, scanSummary: { ...saved.scanSummary!, sha256: SHA.a } })).toBe(true);
+    expect(p.measurements.map((m) => m.id)).toEqual(['mA']);
+    expect(p.world()).toEqual({ mA: ON_A });
+  });
+});
+
+describe('every scan of a session renamed', () => {
+  const SHA = { a: '7'.repeat(64), b: '8'.repeat(64), changed: '9'.repeat(64), other: '6'.repeat(64) };
+  const renamedA: Scan = { ...A, name: 'site-a.las' };
+  const renamedB: Scan = { ...B, name: 'site-b.las' };
+  /** A, renamed and with other bytes: same frame and facts, another digest. */
+  const changedA: Scan = { ...A, name: 'site-a-v2.las' };
+  afterEach(() => replaceWaitingSessions());
+  const saved = (): InspectionSession => {
+    const s = firstSave();
+    return { ...s, projectFrame: { ...s.projectFrame!, layers: s.projectFrame!.layers.map((l) => ({ ...l, sha256: l.sourceName === A.name ? SHA.a : SHA.b })) } };
+  };
+  /** A page whose open files digest by their bytes, with a spy on every hash. */
+  const hashing = (scans: readonly Scan[]) => {
+    const p = new Page(scans);
+    const shaOf = (s: Scan): string => (s === changedA ? SHA.changed : s.points === A.points ? SHA.a : s.points === B.points ? SHA.b : SHA.other);
+    const digest = vi.fn(async (id: string | null) => {
+      const i = id ? p.ids.indexOf(id) : p.activeIndex;
+      return { sha256: i >= 0 ? shaOf(p.scans[i]!) : null, note: 'not computed' };
+    });
+    const deps: SessionIoDeps = { ...p.importDeps(), sourceIdentity: { digest, hashForSave: async () => null, confirm: vi.fn(async () => false) } };
+    return { p, digest, deps };
+  };
+  const fileOf = (s: InspectionSession): File => {
+    const text = JSON.stringify(s);
+    return { text: async () => text, size: text.length, name: 's.olvsession' } as unknown as File;
+  };
+  const hashedIds = (digest: ReturnType<typeof vi.fn>): Array<string | null> => digest.mock.calls.map(([id]) => id as string | null);
+
+  it('restores both measurements, and never hashes an open scan in another frame', async () => {
+    const { p, digest, deps } = hashing([renamedA, renamedB, D]);
+    expect(await importSession(fileOf(saved()), {}, deps)).toBe(true);
+    expect(p.measurements.map((m) => m.id).sort()).toEqual(['mA', 'mB']);
+    expect(p.world()).toEqual({ mA: ON_A, mB: ON_B });
+    expect(heldSessionWork()).toBeNull();
+    expect(hashedIds(digest)).not.toContain(p.ids[2]);
+    expect(hashedIds(digest)).not.toContain(null);
+    expect(new Set(hashedIds(digest))).toEqual(new Set([p.ids[0], p.ids[1]]));
+  });
+
+  it('a session waiting for its scans is restored when both renamed files open', async () => {
+    const { p, digest, deps } = hashing([D]);
+    const offer = () => offerSessionAwaitingScan((f, o) => importSession(f, o, deps));
+    expect(await importSession(fileOf(saved()), {}, deps)).toBe(false);
+    digest.mockClear();
+    p.toasts.length = 0;
+    p.open(renamedA);
+    p.open(renamedB);
+    expect(await offer()).toBe(true);
+    expect(p.measurements.map((m) => m.id).sort()).toEqual(['mA', 'mB']);
+    expect(p.world()).toEqual({ mA: ON_A, mB: ON_B });
+    expect(hashedIds(digest)).not.toContain(p.ids[0]);
+    expect(hashedIds(digest)).not.toContain(null);
+  });
+
+  it('a waiting session is not offered to, or hashed by, a scan in another frame', async () => {
+    const { p, digest, deps } = hashing([D]);
+    expect(await importSession(fileOf(saved()), {}, deps)).toBe(false);
+    digest.mockClear();
+    p.toasts.length = 0;
+    p.open(C);
+    expect(await offerSessionAwaitingScan((f, o) => importSession(f, o, deps))).toBe(false);
+    expect(digest).not.toHaveBeenCalled();
+    expect(p.toasts).toEqual([]);
+  });
+
+  it('keeps the work of a renamed file whose bytes changed held', async () => {
+    const { p, deps } = hashing([changedA, renamedB]);
+    expect(await importSession(fileOf(saved()), {}, deps)).toBe(true);
+    expect(p.measurements.map((m) => m.id)).toEqual(['mB']);
+    expect(p.world()).toEqual({ mB: ON_B });
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['mA']);
+    expect(p.toasts.join(' ')).toMatch(/1 item is waiting for its scan \(“geom-a\.las”\)/);
+  });
+
+  it('holds the work when both renamed copies of one file are open', async () => {
+    const { p, deps } = hashing([renamedA, { ...A, name: 'site-a-copy.las' }, renamedB]);
+    await importSession(fileOf(saved()), {}, deps);
+    expect(p.measurements.map((m) => m.id)).toEqual(['mB']);
+    expect(heldSessionWork()?.measurements.map((m) => m.id)).toEqual(['mA']);
+    expect(p.toasts.join(' ')).toMatch(/more than one open scan matches/);
   });
 });

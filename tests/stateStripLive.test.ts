@@ -237,7 +237,7 @@ describe('strip UI', () => {
 
   it('keeps the clip item itself at full width: no shrink, no cap, outranking the phone item rule', async () => {
     // A text-level check only: it reads the rules, it does not lay the strip out.
-    // Real overlap is for the packaged-build walkthrough to confirm.
+    // Real overlap needs a layout engine, which this test does not have.
     const css = (await import('node:fs')).readFileSync(new URL('../src/ui/stateStrip.css', import.meta.url), 'utf8');
     const rule = /(^|\n)\s*([^{}@]*\.olv-ss-clip(?![\w-])[^{}]*)\{([^}]*)\}/g;
     let clipItem: { selector: string; body: string } | null = null;

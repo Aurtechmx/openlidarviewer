@@ -4,7 +4,9 @@
  * The Analyse mode as a home and its task pages. The home lists one row per
  * analysis with its status (ready, review or blocked) and a one-line reason,
  * read from the verdicts Process Studio already renders
- * (`process/analysisStatus.ts`). A blocked row that something can lift shows
+ * (`process/analysisStatus.ts`). It is drawn as a step track
+ * (`analyseHomeTrack.ts`): Terrain is the first stop, the analyses that read
+ * its ground surface branch off the second, and the rest sit under the rail. A blocked row that something can lift shows
  * that fix as a button. Terrain, its Contours, Objects & Space and the
  * scan-dependent Feature candidates and Range frames are router pages. The
  * Flow Pulse and Terrain Access labs are pages under Terrain and Observatory
@@ -47,6 +49,10 @@ import type { WorkspacePage, WorkspaceRouter } from './workspaceRouter';
 import { LAB_NAME, LAB_PURPOSE, type LabId } from '../../process/labGuideCopy';
 import { setLabPageHost, setLabPageStatus } from '../../ui/labSurface';
 import { publishAnalysisRows } from '../../process/analysisRowsFeed';
+import { announceTerrainSurfaces, restateLabRuns } from '../results/resultSignals';
+import { goMark } from '../../ui/litGo';
+import { syncStaleContourLauncher } from '../../ui/contourStudioLauncher';
+import { addPlayMark, addStatusDot, asGoButton, branchRow, miniTrack, surfaceStop, terrainStepState, terrainStop } from './analyseHomeTrack';
 
 /** The slice of the mounted Process Studio the home reads. */
 export interface AnalyseStudio {
@@ -64,9 +70,25 @@ export interface AnalyseHostPanel {
   restoreParts(): void;
   /** The slot under the run's verdict, shown only while the panel holds a result. */
   linksHost(): HTMLElement;
+  /** Where the run's causes and fixes go, inside the page's own "What's holding this back". */
+  hostWhy?(): HTMLElement;
   setPartsListener(fn: (() => void) | null): void;
   /** The last run's own usability, or null before a run. */
   runUsability(): TerrainRunUsability | null;
+  /** The verdicts the last run was built on, or undefined before a run. */
+  runCapabilities?(): AnalysisStatusInput['runCapabilities'];
+  /** True when the last run was built on a scan other than the active one. */
+  runIsForOtherScan?(): boolean;
+  /** Hide the held result while it belongs to another scan; it shows again when its scan is active. */
+  syncForeignScan?(): void;
+  /** The run the panel holds now, fresh or not, or null before a run. */
+  currentResult?(): { readonly dtm: unknown } | null;
+  /** Why the last run on this scan drew no contour lines, or null. */
+  runNoContourReason?(): string | null;
+  /** Why the last run on this scan is out of date (classes, CRS or clip changed), or null. */
+  runStaleReason?(): string | null;
+  /** Whether a terrain run is computing now. */
+  busy?(): boolean;
 }
 
 export interface AnalyseWorkspaceDeps {
@@ -85,6 +107,12 @@ export interface AnalyseWorkspaceDeps {
   readonly isMobile: () => boolean;
   /** Whether the active scan declares scanner setups; absent when not known. */
   readonly hasStations?: () => boolean | undefined;
+  /**
+   * Why a terrain run would read nothing: scans are open but none is shown and
+   * unlocked. Null or absent when one is. The host refreshes the home when a
+   * layer is shown, hidden, locked or unlocked.
+   */
+  readonly noShownScanReason?: () => string | null;
   /** Whether a scan is open; without one the labs have no page to show. */
   readonly hasScan?: () => boolean;
   /** Bring the Analyse pages on screen (the phone sheet, when lowered). */
@@ -142,7 +170,9 @@ function pageShell(page: AnalysePage, extra: HTMLElement | null = null): PageShe
   const verdict = el('div', { className: 'olv-at-verdict' });
   verdict.setAttribute('role', 'status');
   const whyBody = el('div', { className: 'olv-why-body' });
-  const why = el('details', { className: 'olv-why' }, [el('summary', { className: 'olv-why-summary', text: 'Why?' }), whyBody]);
+  // Terrain's disclosure also holds the run's causes and fixes, so it is named for them.
+  const whyText = page === 'terrain' ? "What's holding this back" : 'Why?';
+  const why = el('details', { className: 'olv-why' }, [el('summary', { className: 'olv-why-summary', text: whyText }), whyBody]);
   const body = el('div', { className: 'olv-at-body' });
   const root = el('section', { className: 'olv-analyse-page' }, extra ? [verdict, extra, why, body] : [verdict, why, body]);
   root.dataset.page = page;
@@ -175,14 +205,14 @@ function statusLine(): { element: HTMLElement; set: (v: Pick<AnalysisRow, 'statu
 
 export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspace {
   let router: WorkspaceRouter | null = null;
-  const list = el('ul', { className: 'olv-ah-list' });
+  const list = el('ul', { className: 'olv-ah-list olv-lt-rail' });
   const listPress = createPressGuard(list);
   const home = el('section', { className: 'olv-analyse-home', ariaLabel: 'Analyses' }, [list]);
   // The Terrain page's next step once a run has produced a result: Make
   // contours (Contour Studio open), or the Contours page when they are blocked.
   // It sits in the panel's slot under the run's verdict, which the panel shows
   // only while it holds a result.
-  const contoursLink = el('button', { className: 'olv-at-link is-primary', type: 'button', tip: 'Contour lines from this run: open Contour Studio, or see what blocks it.' });
+  const contoursLink = el('button', { className: 'olv-at-link is-primary olv-lt-go', type: 'button', tip: 'Contour lines from this run: open Contour Studio, or see what blocks it.' });
   const nextStep = el('div', { className: 'olv-at-next' }, [contoursLink]);
   const contoursLine = statusLine();
   const shells: Record<AnalysePage, PageShell> = {
@@ -196,8 +226,22 @@ export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspac
     observatory: pageShell('observatory'),
   };
   const scanOpen = (): boolean => (d.hasScan ? d.hasScan() : !!d.studio.state().facts);
+  // A run on another scan says nothing about this one. Every surface here
+  // reads the active scan as unanalysed: no products, no lab result from that
+  // run, no Contour Studio. They come back when the run's scan is active again.
+  const runIsForeign = (): boolean => d.analysePanel()?.runIsForOtherScan?.() === true;
+  // A run on this scan whose classes, CRS or clip changed since: its products wait for a new run.
+  const runIsStale = (): boolean => !!d.analysePanel()?.runStaleReason?.();
   // Each open lab's close, run when the lab is replaced or closed.
   const labClose: Partial<Record<LabId, () => void>> = {};
+  // The ground surface each lab's body was built on. A later terrain run (on
+  // this scan or another) hands the panel a new grid, and the body then shows
+  // a surface the panel no longer holds, so the lab is run again.
+  const labBuiltOn: Partial<Record<LabId, unknown>> = {};
+  const heldRun = (): unknown => d.analysePanel()?.currentResult?.()?.dtm;
+  // A lab result's 3D layers and its Results entry follow the same surface.
+  const heldSurface = (): object | null => { const g = heldRun(); return typeof g === 'object' ? g : null; };
+  announceTerrainSurfaces(() => ({ held: heldSurface(), current: runIsForeign() || runIsStale() ? null : heldSurface() }));
   setLabPageHost((lab, body, onClose) => {
     // With no scan the workspace is not on screen: the lab takes a dialog.
     if (!scanOpen()) return null;
@@ -208,11 +252,12 @@ export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspac
     const quiet = !!shell.body.querySelector('.olv-lab-preparing') && !(route?.mode === 'analyse' && route.page === lab);
     labClose[lab]?.();
     shell.body.replaceChildren(body);
+    labBuiltOn[lab] = heldRun();
     let closed = false;
     const close = (): void => {
       if (closed) return;
       closed = true;
-      if (labClose[lab] === close) delete labClose[lab];
+      if (labClose[lab] === close) { delete labClose[lab]; delete labBuiltOn[lab]; }
       body.remove();
       onClose?.();
       api.refresh();
@@ -236,10 +281,12 @@ export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspac
   /**
    * Contours, straight into Contour Studio: the launcher on the Contours page
    * opens it, as the palette's Go to does. A blocked launcher, or none, leaves
-   * the Contours page, which says why.
+   * the Contours page, which says why. So does a run on another scan, or an
+   * out-of-date one, whose exports wait for a new run.
    */
   async function openContours(): Promise<void> {
     await api.open('contours');
+    if (runIsForeign() || runIsStale()) return;
     const launch = await launcherAction();
     const route = router?.route();
     if (launch && !launch.disabled && route?.mode === 'analyse' && route.page === 'contours') launch.click();
@@ -261,12 +308,19 @@ export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspac
   const input = (): AnalysisStatusInput => {
     const s = d.studio.state();
     const panel = d.analysePanel();
+    // Its products, tier and verdict all drop together, so no row claims a run on this scan.
+    const foreign = runIsForeign();
     return {
       ...s,
+      produced: foreign ? new Set<never>() : s.produced,
       hasRange: panel?.hasPart('range') ?? false,
       hasFeatures: panel?.hasPart('features') ?? false,
-      terrainRun: panel?.runUsability() ?? null,
+      terrainRun: foreign ? null : panel?.runUsability() ?? null,
+      noContourReason: foreign ? null : panel?.runNoContourReason?.() ?? null,
+      staleReason: foreign ? null : panel?.runStaleReason?.() ?? null,
+      runCapabilities: panel?.runCapabilities?.(),
       hasStations: d.hasStations?.(),
+      noShownScanReason: d.noShownScanReason?.() ?? null,
       canRemediate: (a, t) => d.studio.canRemediate(a, t),
     };
   };
@@ -281,7 +335,20 @@ export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspac
       case 'objects': return shown(d.objectPanel()?.element);
       case 'features': return !!panel?.hasPart('features');
       case 'range': return !!panel?.hasPart('range');
-      default: return !!shells[page].body.firstChild;
+      default: {
+        const body = shells[page].body;
+        // A Flow Pulse or Terrain Access result counts as this scan's only when
+        // it was built on the surface of the run the panel holds now and that
+        // run is on this scan and still current. Otherwise its row runs the
+        // lab here (terrain first). One still preparing counts. A result held
+        // back while out of date shows again once the run is current.
+        if (!body.firstChild) return false;
+        if (!CHIP_LABS.has(page) || body.querySelector('.olv-lab-preparing')) return true;
+        // The notice that the lab needs a ground surface is no result: it
+        // counts only while no run is held, so a held run's row runs the lab.
+        if (body.querySelector('.olv-lab-needs')) return heldRun() == null;
+        return !runIsForeign() && !runIsStale() && labBuiltOn[page as LabId] === heldRun();
+      }
     }
   }
 
@@ -296,19 +363,21 @@ export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspac
 
   /**
    * A lab row's primary action: open the lab's page when it is already
-   * showing a result, else run it (terrain first when there is none). None
-   * when the row is blocked before any terrain run by something else.
+   * showing a result, else run it (terrain first when there is none, or when
+   * the one held is out of date). None when the row is blocked before any
+   * terrain run by something else.
    */
-  function labRunButton(row: AnalysisRow, hasDtm: boolean): HTMLElement | null {
+  function labRunButton(row: AnalysisRow, hasDtm: boolean, current: boolean): HTMLElement | null {
     if (row.status === 'blocked' && row.needs !== TERRAIN_FIRST && !hasDtm) return null;
     const page = row.id as AnalysePage;
     const shown = available(page);
     const name = LAB_NAME[row.id as LabId];
     const b = el('button', {
       className: 'olv-ah-run', type: 'button', text: `${shown ? 'Open' : 'Run'} ${name}`,
-      tip: shown ? `Show the ${name} result.` : hasDtm ? `Run ${name} on the latest ground surface.` : `Run terrain analysis, then ${name}.`,
+      tip: shown ? `Show the ${name} result.` : hasDtm && current ? `Run ${name} on the latest ground surface.` : `Run terrain analysis, then ${name}.`,
     });
     b.addEventListener('click', () => { void api.open(page); });
+    addPlayMark(b);
     return b;
   }
 
@@ -317,9 +386,10 @@ export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspac
     void api.open(id as AnalysePage);
   }
 
-  function renderVerdict(shell: PageShell, v: Pick<AnalysisRow, 'status' | 'reason' | 'remedy' | 'needs'>): void {
+  function renderVerdict(shell: PageShell, v: Pick<AnalysisRow, 'status' | 'reason' | 'remedy' | 'needs'>, badgeOnly = false): void {
     shell.verdict.className = `olv-at-verdict is-${tone(v)}`;
-    shell.verdict.replaceChildren(badge(v), el('span', { className: 'olv-at-reason', text: v.reason }));
+    shell.verdict.replaceChildren(badge(v));
+    if (!badgeOnly) shell.verdict.append(el('span', { className: 'olv-at-reason', text: v.reason }));
     if (v.remedy) shell.verdict.append(remedyButton(v.remedy));
   }
 
@@ -356,6 +426,9 @@ export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspac
         shells.features.body.append(panel.part('features'));
         shells.range.body.append(panel.part('range'));
       }
+      // One disclosure on Terrain: the run's causes and fixes, then Process Studio.
+      const hostedWhy = panel?.hostWhy?.();
+      if (hostedWhy) shells.terrain.whyBody.append(hostedWhy);
       shells.terrain.whyBody.append(d.processStudio);
       const object = d.objectPanel();
       if (object) {
@@ -376,21 +449,33 @@ export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspac
     refresh() {
       // Closing the scan ends every open lab; a new scan starts them afresh.
       if (!scanOpen()) for (const close of Object.values(labClose)) close?.();
+      restateLabRuns();
       const inp = input();
       const rows = analysisRows(inp);
       publishAnalysisRows(rows);
-      const items = rows.map((row) => {
+      const hasDtm = inp.produced.has('dtm');
+      const busy = d.analysePanel()?.busy?.() ?? false;
+      // The rail: Terrain, then the stop its dependants branch off, then the
+      // analyses that need no terrain. The rows keep the order of the statuses.
+      let terrainRow: HTMLElement | null = null;
+      let surfaceOpen = false;
+      const branches: HTMLElement[] = [];
+      const rest: HTMLElement[] = [];
+      for (const row of rows) {
         const lab = CHIP_LABS.has(row.id as AnalysePage);
+        const terrain = row.id === 'terrain';
         // One action per card. A lab's is its Run (or Open) button, so its
         // heading is a title, not a second control for the same thing. Before
         // a run the Terrain card's is the run itself, one click from home, and
         // its heading opens the page without running. Every other card's
         // heading is its one way in.
         let action: HTMLElement | null = null;
-        if (lab) action = labRunButton(row, inp.produced.has('dtm'));
-        else if (row.id === 'terrain' && !inp.produced.has('dtm') && row.status !== 'blocked') {
+        if (lab) action = labRunButton(row, hasDtm, !inp.staleReason);
+        else if (terrain && !hasDtm && row.status !== 'blocked') {
           action = el('button', { className: 'olv-ah-run', type: 'button', text: 'Run terrain analysis', tip: 'Build the ground surface and check it for terrain products.' });
           action.addEventListener('click', () => d.runAction('analyse.run'));
+          // The home's one bright button: the step every other one waits on.
+          asGoButton(action);
         }
         const title = [el('span', { className: 'olv-ah-name', text: row.label }), badge(row)];
         // A lab's heading is never a control: when its card offers no Run (a
@@ -402,21 +487,40 @@ export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspac
           head = el('button', { className: 'olv-ah-open', type: 'button' }, title);
           head.addEventListener('click', () => openRow(row.id));
         }
+        // A finished Terrain step folds to its one fact with a quiet way back in.
+        // A surface held at Review is not finished: its reason stays a notice.
+        const done = terrain && hasDtm && row.status === 'ready';
+        const reason = el('p', { className: done ? 'olv-ah-reason olv-lt-fact' : 'olv-ah-reason', text: row.reason, title: row.reason });
         // A lab with nothing to review shows its purpose alone; the badge says the rest.
         const quiet = lab && (row.status === 'ready' || row.needs === TERRAIN_FIRST);
-        const li = el('li', { className: `olv-ah-row is-${tone(row)}` }, quiet ? [head] : [
-          head,
-          el('p', { className: 'olv-ah-reason', text: row.reason, title: row.reason }),
-        ]);
+        const parts: HTMLElement[] = quiet ? [head] : [head, reason];
+        const li = el('li', { className: `olv-ah-row is-${tone(row)}` });
         li.dataset.analysis = row.id;
         const purpose = LAB_PURPOSE[row.id as LabId];
-        if (purpose) li.append(el('p', { className: 'olv-ah-hint', text: purpose }));
-        if (row.remedy) li.append(remedyButton(row.remedy));
-        if (action) li.append(action);
-        return li;
-      });
-      // With contours produced, Contours is a child row under Terrain, one click
-      // from home; it opens straight into Contour Studio, as Make contours does.
+        if (purpose) parts.push(el('p', { className: 'olv-ah-hint', text: purpose }));
+        if (terrain && (busy || action)) parts.push(miniTrack(busy));
+        if (row.remedy) parts.push(remedyButton(row.remedy));
+        if (action) parts.push(action);
+        if (done) {
+          const change = el('button', { className: 'olv-lt-quiet olv-ah-change', type: 'button', text: 'Change', ariaLabel: 'Change the terrain run', tip: 'Open the Terrain page.' });
+          change.addEventListener('click', () => openRow(row.id));
+          parts.push(change);
+        }
+        if (terrain) {
+          const state = terrainStepState({ hasScan: !!inp.facts, hasDtm, blocked: row.status === 'blocked', review: row.status === 'review', offered: !!action });
+          surfaceOpen = state === 'done';
+          terrainRow = terrainStop(li, state, busy ? 'running' : state === 'done' ? 'lit' : 'plain', parts);
+        } else if (lab) {
+          branches.push(branchRow(li, row.id as 'flow-pulse' | 'terrain-access', parts));
+        } else {
+          addStatusDot(head, tone(row));
+          li.classList.add('olv-ah-off');
+          li.append(...parts);
+          rest.push(li);
+        }
+      }
+      // With contours produced, Contours is the first branch, one click from
+      // home; it opens straight into Contour Studio, as Make contours does.
       const contours = contoursStatus(inp);
       if (inp.produced.has('contours')) {
         const open = el('button', { className: 'olv-ah-open', type: 'button' }, [
@@ -424,24 +528,38 @@ export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspac
           badge(contours),
         ]);
         open.addEventListener('click', () => { void openContours(); });
-        const child = el('li', { className: `olv-ah-row is-child is-${tone(contours)}` }, [
+        addPlayMark(open, true);
+        const child = el('li', { className: `olv-ah-row is-child is-${tone(contours)}` });
+        child.dataset.analysis = 'contours';
+        branches.unshift(branchRow(child, 'contours', [
           open,
           el('p', { className: 'olv-ah-reason', text: contours.reason, title: contours.reason }),
-        ]);
-        child.dataset.analysis = 'contours';
-        items.splice(1, 0, child);
+        ]));
       }
+      const items: HTMLElement[] = [];
+      if (terrainRow) items.push(terrainRow);
+      if (branches.length > 0) items.push(surfaceStop(surfaceOpen, branches));
+      items.push(...rest);
       listPress.run(() => list.replaceChildren(...items));
       // The Terrain page's next step: Make contours, which opens Contour
-      // Studio; a blocked result keeps a quiet link to the page that says why.
+      // Studio; a blocked or out-of-date result keeps a quiet link to the
+      // page that says why.
       const made = inp.produced.has('contours');
-      const blocked = contours.status === 'blocked';
-      contoursLink.className = blocked ? 'olv-at-link' : 'olv-at-link is-primary';
+      const blocked = contours.status === 'blocked' || !!inp.staleReason;
+      // Make contours is the Terrain page's one bright button after a run.
+      contoursLink.className = blocked ? 'olv-at-link' : 'olv-at-link is-primary olv-lt-go';
       contoursLink.replaceChildren(...(blocked
         ? [el('span', { className: 'olv-ah-name', text: 'Contours' }), badge(contours)]
-        : [el('span', { className: 'olv-ah-name', text: 'Make contours' })]));
+        : [goMark('arrow'), el('span', { className: 'olv-ah-name', text: 'Make contours' })]));
       contoursLink.dataset.made = String(made);
       contoursLine.set(contours);
+      // Contour Studio for a run on another scan stays out of view under that
+      // line, and the Terrain page's result body with it. An out-of-date run
+      // shows why in place of its launcher, whose exports are refused.
+      const contoursPart = d.analysePanel()?.part('contours');
+      contoursPart?.classList.toggle('olv-hidden', runIsForeign());
+      if (contoursPart) syncStaleContourLauncher(contoursPart, inp.staleReason ?? null);
+      d.analysePanel()?.syncForeignScan?.();
       // Whether the Terrain page's own verdict says more than the run's: a
       // sampled scan is held at Review whatever the run found, and that must
       // stay in view above "Ready for terrain products".
@@ -456,9 +574,13 @@ export function createAnalyseWorkspace(d: AnalyseWorkspaceDeps): AnalyseWorkspac
         // The Terrain page shows the run's verdict in full just below, so its
         // header points there instead of repeating the same sentence.
         const repeatsRun = page === 'terrain' && row.status === 'review' && !!inp.terrainRun && row.reason === inp.terrainRun.verdict;
-        renderVerdict(shells[page], repeatsRun ? { ...row, reason: 'The terrain verdict and what to do next are below.' } : row);
+        // A stricter header (Blocked) keeps its badge in view but not a
+        // second copy of the run's sentence, which is shown in full below.
+        // The same holds for an out-of-date run: the panel's stale notice states it.
+        const sameSentence = page === 'terrain' && row.status !== 'ready' && !repeatsRun && !!inp.terrainRun && (row.reason === inp.terrainRun.verdict || (!!inp.staleReason && row.reason === inp.staleReason)) && !!d.analysePanel()?.linksHost();
+        renderVerdict(shells[page], repeatsRun ? { ...row, reason: 'The terrain verdict and what to do next are below.' } : row, sameSentence);
         if (page === 'terrain') terrainHeaderAdds = row.status !== 'ready' && !repeatsRun;
-        // Terrain's Why? is the Process Studio panel; the others carry the full reason.
+        // Terrain's disclosure holds the run's causes and Process Studio; the others carry the full reason.
         if (page !== 'terrain') shells[page].whyBody.replaceChildren(el('p', { className: 'olv-why-reason', text: row.reason }));
       }
       // After a run the panel's verdict is the Terrain page's status line, with

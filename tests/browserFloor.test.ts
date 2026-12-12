@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { browserBelowFloor, classifyLoadError } from '../src/app/staleChunkReload';
+import { browserBelowFloor, classifyLoadError, FIREFOX_FLOOR } from '../src/app/staleChunkReload';
 
 describe('the browser floor', () => {
   it('marks a browser without CompressionStream or structuredClone as below the floor', () => {
@@ -15,6 +15,18 @@ describe('the browser floor', () => {
     expect(browserBelowFloor({ structuredClone: () => 0 })).toBe(true);
     expect(browserBelowFloor({ CompressionStream: function () {} })).toBe(true);
     expect(browserBelowFloor()).toBe(false);
+  });
+
+  it('puts Firefox 113 below the floor and Firefox 114 above it', () => {
+    const features = { CompressionStream: function () {}, structuredClone: () => 0 };
+    const firefox = (v: number) => ({ ...features, navigator: { userAgent: `Mozilla/5.0 (X11; Linux x86_64; rv:${v}.0) Gecko/20100101 Firefox/${v}.0` } });
+    expect(FIREFOX_FLOOR).toBe(114);
+    expect(browserBelowFloor(firefox(113))).toBe(true);
+    expect(browserBelowFloor(firefox(114))).toBe(false);
+    expect(browserBelowFloor(firefox(140))).toBe(false);
+    // Firefox on iOS is WebKit and carries no Firefox/ token.
+    expect(browserBelowFloor({ ...features, navigator: { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) FxiOS/113.0 Mobile/15E148 Safari/605.1.15' } })).toBe(false);
+    expect(browserBelowFloor({ ...features, navigator: { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/98.0.0.0 Safari/537.36' } })).toBe(false);
   });
 
   it('still classifies a missing chunk as stale in a supported browser', () => {
@@ -26,6 +38,8 @@ describe('the browser floor', () => {
     expect(check).toContain("typeof window.CompressionStream === 'function'");
     expect(check).toContain("typeof window.structuredClone === 'function'");
     expect(check).toContain("typeof window.WebGL2RenderingContext === 'function'");
+    expect(check).toContain('/\\bFirefox\\/(\\d+)/');
+    expect(check).toContain(`Number(firefox[1]) < ${FIREFOX_FLOOR}`);
     // Classic script syntax only: an old browser must be able to parse it.
     expect(check).not.toMatch(/=>|\blet\b|\bconst\b|`|\?\.|\?\?/);
     const html = readFileSync(join(process.cwd(), 'index.html'), 'utf8');

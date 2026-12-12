@@ -41,7 +41,7 @@
  *   HEAD + range read (for COPC URLs) — the same requests the
  *   open-from-URL field has always made.
  * - The location search sends a bbox query to Planetary Computer's
- *   public STAC, only when the user runs it. Opening a result sends one
+ *   public STAC, and one request per further result page, only when the user runs it. Opening a result sends one
  *   more request, to Planetary Computer's SAS `/sign` endpoint with that
  *   asset's blob URL, before the streaming open.
  * - The `?notelemetry=1` URL flag disables the whole lookup — curated
@@ -59,6 +59,8 @@ import {
 import type { PcStacItem } from '../io/catalog/planetaryComputer';
 import type { Sample } from './Stage';
 import { loadPlanetaryComputerCatalog } from '../lazyChunks';
+import { watchNextAlert } from './alertWatch';
+import { parseLatLonPair } from './coordinatePair';
 
 /**
  * The default hint under the dropdown, shown until a location is picked.
@@ -109,6 +111,12 @@ export function buildCuratedDemoSample(): Sample | undefined {
   };
 }
 
+/** A distance that is not zero is never shown as 0 km. */
+function kmText(km: number): string {
+  if (km > 0 && km < 0.1) return 'under 0.1 km';
+  return `${km < 10 ? km.toFixed(1) : Math.round(km)} km`;
+}
+
 export interface CatalogPanelOptions {
   /**
    * Called when the user picks a curated dataset. The caller is
@@ -120,7 +128,7 @@ export interface CatalogPanelOptions {
    * previous arrangement had it guess, filing every pick — European
    * COPC tiles included — as a US EPT dataset.
    */
-  readonly onPickUrl: (url: string, displayName: string, usageCategory: string) => void;
+  readonly onPickUrl: (url: string, displayName: string, usageCategory: string) => void | Promise<unknown>;
   /**
    * Optional pre-warm hook. Fired when the user changes the dropdown
    * selection (signalling intent), letting main.ts kick off the lazy
@@ -133,15 +141,37 @@ export interface CatalogPanelOptions {
    * from the "Search by location" panel. main.ts uses the item's
    * EPSG to short-circuit CRS resolution (skipping a ~500-700 ms LAS
    * VLR probe), then dispatches the assetUrl through handleRemoteUrl.
-   * Falls back to onPickUrl when omitted.
+   * Falls back to onPickUrl when omitted. A returned promise is the open:
+   * the tapped row says so until it settles (see `_openResult`). It must
+   * reject when the tile did not open, a refused "already loading" included.
    */
-  readonly onPickPcItem?: (item: PcStacItem) => void;
+  readonly onPickPcItem?: (item: PcStacItem) => void | Promise<unknown>;
   /**
    * True when the user opted out of remote queries via
    * `?notelemetry=1`. The panel renders a kind explanation instead of
    * its picker surface.
    */
   readonly suppressed?: boolean;
+}
+
+/** A search result being opened: its row, where its outcome is shown, and how to stop listening for it. */
+interface OpeningResult {
+  readonly row: HTMLButtonElement;
+  readonly status: HTMLElement;
+  /** Show (true) or clear (false) "Opening…" on the row. */
+  readonly mark: (on: boolean) => void;
+  /** True when the handoff returned a promise: only that promise settles this open. */
+  owned: boolean;
+  stop: () => void;
+}
+
+/**
+ * The words for a handoff that threw or rejected, or null for an open the host
+ * dropped because a newer open took over (an AbortError): that row just frees.
+ */
+function openFailureText(err: unknown): string | null {
+  if ((err as { name?: unknown } | null)?.name === 'AbortError') return null;
+  return err instanceof Error && err.message ? err.message : 'The tile could not be opened.';
 }
 
 /**
@@ -156,12 +186,14 @@ export class CatalogPanel {
   private readonly _hint: HTMLElement;
   private readonly _status: HTMLElement;
   private readonly _results: HTMLElement;
-  private readonly _onPickUrl: (url: string, displayName: string, usageCategory: string) => void;
+  private readonly _onPickUrl: (url: string, displayName: string, usageCategory: string) => void | Promise<unknown>;
   private readonly _onPickIntent?: (url: string) => void;
-  private readonly _onPickPcItem?: (item: PcStacItem) => void;
+  private readonly _onPickPcItem?: (item: PcStacItem) => void | Promise<unknown>;
   private readonly _suppressed: boolean;
   /** In-flight STAC search controller, if any — supports user cancel. */
   private _pcAbort: AbortController | null = null;
+  /** The search result being opened, until that open settles. */
+  private _opening: OpeningResult | null = null;
 
   constructor(options: CatalogPanelOptions) {
     this._onPickUrl = options.onPickUrl;
@@ -202,7 +234,7 @@ export class CatalogPanel {
     this._submit = el('button', {
       className: 'olv-catalog-btn',
       text: 'Open',
-      title: 'Find a public LiDAR tile at the selected location',
+      title: 'Open the selected public LiDAR dataset',
     });
     this._submit.type = 'submit';
     this._submit.disabled = true;
@@ -279,9 +311,9 @@ export class CatalogPanel {
   private _buildPcSearch(): HTMLElement {
     const summary = el('summary', {
       className: 'olv-empty-formats-summary',
-      text: 'Search by location (US only — Planetary Computer)',
+      text: 'Search by location (US only: Planetary Computer)',
     });
-    // v0.3.6 desktop-audit fix: discoverability. The previous helper didn't
+    // Discoverability. The previous helper didn't
     // explain what to type or that PC 3DEP only covers the US. The new
     // helper states the constraint up front; quick-pick city chips below
     // fill the lat/lon for users who don't carry coordinates in their head.
@@ -297,7 +329,7 @@ export class CatalogPanel {
       type: 'number',
       ariaLabel: 'Latitude',
     });
-    latInput.placeholder = 'Latitude — e.g. 40.0';
+    latInput.placeholder = 'Latitude: e.g. 40.0';
     latInput.step = 'any';
     latInput.min = '-90';
     latInput.max = '90';
@@ -307,7 +339,7 @@ export class CatalogPanel {
       type: 'number',
       ariaLabel: 'Longitude',
     });
-    lonInput.placeholder = 'Longitude — e.g. -105.27';
+    lonInput.placeholder = 'Longitude: e.g. -105.27';
     lonInput.step = 'any';
     lonInput.min = '-180';
     lonInput.max = '180';
@@ -337,6 +369,7 @@ export class CatalogPanel {
         title: `Auto-fill coordinates for ${c.name} (${c.lat}, ${c.lon})`,
       });
       chip.addEventListener('click', () => {
+        clearResults();
         latInput.value = String(c.lat);
         lonInput.value = String(c.lon);
         // Move focus to the Search button so Enter fires the search.
@@ -349,6 +382,30 @@ export class CatalogPanel {
     status.setAttribute('role', 'status');
     status.setAttribute('aria-live', 'polite');
     const results = el('div', { className: 'olv-catalog-results' });
+    // A result belongs to the place it was searched for: another place drops it and its request.
+    const clearResults = (): void => {
+      this.cancel();
+      this._dropOpening();
+      results.replaceChildren();
+      status.textContent = '';
+      status.classList.remove('is-error');
+      submit.disabled = false;
+      submit.textContent = 'Search';
+    };
+    latInput.addEventListener('input', clearResults);
+    lonInput.addEventListener('input', clearResults);
+    // A copied map point is one line ("39.74, -104.99"). A number field refuses
+    // it whole, so a pair pasted into either field fills both.
+    const pastePair = (event: Event): void => {
+      const pair = parseLatLonPair((event as ClipboardEvent).clipboardData?.getData('text') ?? '');
+      if (!pair) return;
+      event.preventDefault();
+      clearResults();
+      latInput.value = String(pair.lat);
+      lonInput.value = String(pair.lon);
+    };
+    latInput.addEventListener('paste', pastePair);
+    lonInput.addEventListener('paste', pastePair);
 
     const form = el('form', { className: 'olv-catalog-form' }, [
       el('div', { className: 'olv-catalog-controls' }, [latInput, lonInput, submit]),
@@ -394,64 +451,175 @@ export class CatalogPanel {
     status: HTMLElement,
     results: HTMLElement,
   ): Promise<void> {
-    if (this._pcAbort) this._pcAbort.abort();
-    this._pcAbort = new AbortController();
+    this._pcAbort?.abort();
+    const abort = (this._pcAbort = new AbortController());
+    const current = (): boolean => this._pcAbort === abort && !abort.signal.aborted;
     submit.disabled = true;
     submit.textContent = 'Searching…';
     status.textContent = '';
+    status.classList.remove('is-error');
+    this._dropOpening();
     results.replaceChildren();
     try {
       // Reached through lazyChunks so the live transform can't scramble
       // the import specifier (see lazyChunks.ts).
       const mod = await loadPlanetaryComputerCatalog();
-      const items = await mod.searchByLatLon(
-        { lat, lon, signal: this._pcAbort.signal },
-      );
-      this._pcAbort = null;
-      if (items.length === 0) {
-        status.textContent = 'No PC tiles cover this point. Try a larger US metro.';
-        return;
-      }
-      status.textContent = `Found ${items.length} tile${items.length === 1 ? '' : 's'}.`;
-      for (const item of items) {
-        const title = item.title ?? item.id;
-        const date = item.datetime?.start?.slice(0, 10);
-        const bbox = `${item.bbox[1].toFixed(2)}°N ${item.bbox[0].toFixed(2)}°E → ` +
-          `${item.bbox[3].toFixed(2)}°N ${item.bbox[2].toFixed(2)}°E`;
-        const detail = [
-          item.source.toUpperCase(),
-          item.epsg ? `EPSG:${item.epsg}` : null,
-          date,
-          bbox,
-        ].filter(Boolean).join(' · ');
-        const btn = el('button', {
-          className: 'olv-catalog-result',
-          type: 'button',
-          tip: 'Load this catalogue dataset into the viewer.',
-        }, [
-          el('div', { className: 'olv-catalog-result-main' }, [
-            el('span', { className: 'olv-catalog-result-name', text: title }),
-          ]),
-          el('span', { className: 'olv-catalog-result-detail', text: detail }),
-        ]);
-        btn.addEventListener('click', () => {
-          if (this._onPickPcItem) {
-            this._onPickPcItem(item);
-          } else {
-            this._onPickUrl(item.assetUrl, title, 'pc-stac');
-          }
-        });
-        results.append(btn);
+      const found = await mod.searchCovering({ lat, lon, signal: abort.signal });
+      if (!current()) return;
+      const { items } = found;
+      const unfinished = found.complete ? '' : ` The search did not finish: ${found.problem}.`;
+      const extents = items.filter((i) => !i.footprint).length;
+      const covering = items.length - extents;
+      const tiles = (n: number): string => `${n} tile${n === 1 ? '' : 's'}`;
+      if (items.length > 0) {
+        const sure = covering > 0 ? `Found ${tiles(covering)} covering this point${found.complete ? ', newest survey first' : ''}.` : 'No tile is confirmed to cover this point.';
+        const maybe = extents > 0 ? ` ${tiles(extents)} ${extents === 1 ? 'states' : 'state'} only an extent around it, so coverage is unverified.` : '';
+        status.textContent = `${sure}${maybe}${unfinished}`;
+        for (const item of items) results.append(this._pcResult(item, null, status));
+      } else {
+        status.textContent = found.complete
+          ? 'No survey tile in this catalog covers this point.'
+          : `No covering tile in the results read so far.${unfinished} This is not a confirmed gap.`;
+        const near = el('button', { className: 'olv-catalog-btn', type: 'button', text: 'Show nearby tiles', tip: 'List tiles around the point that do not cover it.' });
+        near.addEventListener('click', () => void this._showNearby(lat, lon, near, status, results));
+        results.append(near);
       }
     } catch (err) {
-      this._pcAbort = null;
-      if ((err as { name?: string })?.name === 'AbortError') return;
-      const raw = err instanceof Error ? err.message : String(err ?? '');
-      status.textContent = this._friendlyPcError(raw);
+      if (!current()) return;
+      status.textContent = this._friendlyPcError(err instanceof Error ? err.message : String(err ?? ''));
     } finally {
-      submit.disabled = false;
-      submit.textContent = 'Search';
+      // Only the current search owns the button.
+      if (current()) {
+        this._pcAbort = null;
+        submit.disabled = false;
+        submit.textContent = 'Search';
+      }
     }
+  }
+
+  /** Tiles that do not cover the point, with their distance, only when asked for. */
+  private async _showNearby(lat: number, lon: number, near: HTMLButtonElement, status: HTMLElement, results: HTMLElement): Promise<void> {
+    this._pcAbort?.abort();
+    const abort = (this._pcAbort = new AbortController());
+    near.disabled = true;
+    status.classList.remove('is-error');
+    try {
+      const mod = await loadPlanetaryComputerCatalog();
+      const { items, total, complete, problem } = await mod.searchNearby({ lat, lon, signal: abort.signal });
+      if (this._pcAbort !== abort) return;
+      results.replaceChildren(...items.map((i) => this._pcResult(i, mod.itemDistanceKm(i, lat, lon), status)));
+      const unfinished = complete ? '' : ` The search did not finish: ${problem}.`;
+      const shown = total > items.length ? `Nearest ${items.length} of ${total} tiles` : `${items.length} tile${items.length === 1 ? '' : 's'}`;
+      status.textContent = (items.length > 0
+        ? `${shown} near this point. None is confirmed to cover it.`
+        : complete ? 'No survey tile within about 5 km of this point.' : 'No nearby tile in the results read so far.') + unfinished;
+    } catch (err) {
+      near.disabled = false;
+      if (this._pcAbort !== abort) return;
+      status.textContent = this._friendlyPcError(err instanceof Error ? err.message : String(err ?? ''));
+    } finally {
+      if (this._pcAbort === abort) this._pcAbort = null;
+    }
+  }
+
+  /** One result row. `km` is its distance when it does not cover the searched point. */
+  private _pcResult(item: PcStacItem, km: number | null, status: HTMLElement): HTMLButtonElement {
+    const title = item.title ?? item.id;
+    const start = item.datetime?.start?.slice(0, 10), end = item.datetime?.end?.slice(0, 10);
+    const bbox = `${item.bbox[1].toFixed(2)}°N ${item.bbox[0].toFixed(2)}°E → ` +
+      `${item.bbox[3].toFixed(2)}°N ${item.bbox[2].toFixed(2)}°E`;
+    const detail = [
+      km === null ? null : `${kmText(km)} away`,
+      item.footprint ? null : 'Extent only, unverified',
+      start ? `Surveyed ${start}${end && end !== start ? ` to ${end}` : ''}` : 'Survey date not stated',
+      item.source.toUpperCase(),
+      item.epsg ? `EPSG:${item.epsg}` : null,
+      bbox,
+    ].filter(Boolean).join(' · ');
+    const detailLine = el('span', { className: 'olv-catalog-result-detail', text: detail });
+    const btn = el('button', {
+      className: 'olv-catalog-result',
+      type: 'button',
+      tip: 'Load this catalogue dataset into the viewer.',
+    }, [
+      el('div', { className: 'olv-catalog-result-main' }, [
+        el('span', { className: 'olv-catalog-result-name', text: title }),
+      ]),
+      detailLine,
+    ]);
+    btn.addEventListener('click', () => this._openResult(btn, item, title, status, (on) => {
+      detailLine.textContent = on ? 'Opening…' : detail;
+    }));
+    return btn;
+  }
+
+  /**
+   * Hand a result's tile to the host, and say so on its row until that open
+   * settles. A repeat tap on that row is ignored, so it does not start the
+   * same open twice.
+   *
+   * The open runs in the host. When the handoff returns a promise, the open
+   * settles on that promise and nothing else, so another open's outcome can
+   * never end it. The host can return nothing; that open settles on what the
+   * panel is told anyway: `markLoaded()` when the scan attaches (or the open
+   * is cancelled), `showOpenError()` for a failure the host routes here, and
+   * the drop zone's alert node, which is where the host writes a failed
+   * result open. A failure is shown in the search's own status line.
+   *
+   * An open can also never report back (a host that does not answer), so
+   * nothing else is held: the other rows stay usable, and a tap on one of
+   * them, or a new search, takes over from the open that went quiet. The
+   * open taken over from is no longer followed: its late outcome is dropped.
+   */
+  private _openResult(row: HTMLButtonElement, item: PcStacItem, title: string, status: HTMLElement, mark: (on: boolean) => void): void {
+    if (this._opening?.row === row) return;
+    this._dropOpening();
+    const opening: OpeningResult = { row, status, mark, owned: false, stop: () => {} };
+    this._opening = opening;
+    mark(true);
+    row.setAttribute('aria-disabled', 'true');
+    status.classList.remove('is-error');
+    // Armed before the handoff, which may write the alert before it returns.
+    opening.stop = watchNextAlert((text) => this._settleOpen(text, opening));
+    let handed: unknown;
+    try {
+      handed = this._onPickPcItem ? this._onPickPcItem(item) : this._onPickUrl(item.assetUrl, title, 'pc-stac');
+    } catch (err) {
+      this._settleOpen(openFailureText(err), opening);
+      return;
+    }
+    if (handed instanceof Promise) {
+      // This open has its own outcome: stop hearing the page-wide alert node.
+      opening.stop();
+      opening.stop = () => {};
+      opening.owned = true;
+      handed.then(() => this._settleOpen(null, opening), (err) => this._settleOpen(openFailureText(err), opening));
+    }
+  }
+
+  /**
+   * End `which` open: free its row, and say a failure. False when it is not the
+   * open in progress. With no `which`, only an open without its own promise is
+   * ended: that is the call from `markLoaded()` and `showOpenError()`.
+   */
+  private _settleOpen(failure: string | null, which: OpeningResult | null = this._opening?.owned ? null : this._opening): boolean {
+    if (!which || which !== this._opening) return false;
+    this._dropOpening();
+    if (failure !== null) {
+      which.status.textContent = failure;
+      which.status.classList.add('is-error');
+    }
+    return true;
+  }
+
+  /** Stop following the open in progress, if any, and free its row. */
+  private _dropOpening(): void {
+    const o = this._opening;
+    if (!o) return;
+    this._opening = null;
+    o.stop();
+    o.mark(false);
+    o.row.setAttribute('aria-disabled', 'false');
   }
 
   /** Map raw PC STAC errors to a one-line plain-English status message. */
@@ -461,7 +629,10 @@ export class CatalogPanel {
       return 'Couldn\'t reach Planetary Computer (CORS).';
     }
     if (lower.includes('failed to fetch') || lower.includes('networkerror')) {
-      return 'Couldn\'t reach Planetary Computer — check your connection.';
+      return 'Couldn\'t reach Planetary Computer: check your connection.';
+    }
+    if (lower.includes('malformed collection') || lower.includes('invalid json')) {
+      return 'Planetary Computer sent a reply that is not a result list, so the search cannot tell whether any tiles match.';
     }
     if (lower.includes('http 4') || lower.includes('http 5')) {
       return 'Planetary Computer returned an error. Try again in a moment.';
@@ -497,6 +668,7 @@ export class CatalogPanel {
   /** Free DOM event listeners (the form's listener is removed with the node). */
   dispose(): void {
     this.cancel();
+    this._dropOpening();
     this.root.remove();
   }
 
@@ -524,6 +696,8 @@ export class CatalogPanel {
    * the current origin) looked like a silent hang.
    */
   showOpenError(message: string): void {
+    // A search result opening without its own promise reports in the search's own line.
+    if (this._settleOpen(message)) return;
     this._setStatus(message, 'error');
   }
 
@@ -531,9 +705,11 @@ export class CatalogPanel {
    * Clear the "Opening …" pulse once a dataset has successfully attached.
    * Without a success transition the panel kept pulsing "Opening …" after the
    * scan was already loaded (it only had opening + error states). Clears the
-   * text and both state classes so the status returns to neutral/idle.
+   * text and both state classes so the status returns to neutral/idle. A
+   * search result opening on its own promise is left to that promise.
    */
   markLoaded(): void {
+    this._settleOpen(null);
     this._setStatus('', 'info');
   }
 

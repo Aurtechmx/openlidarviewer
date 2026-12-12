@@ -36,7 +36,7 @@ export type SchedulerFactory = (hooks: {
   nowMs: () => number;
   needsFrame: (nowMs: number) => boolean;
   runFrame: () => void;
-  idleWake?: (kind: 'heartbeat' | 'wake') => void;
+  idleWake?: (kind: 'heartbeat' | 'wake', slow?: boolean) => void;
 }) => FrameScheduler;
 import { RenderActivityGate } from './renderActivityGate';
 import { navDrive, navSink } from '../perf/navProbeHook';
@@ -118,6 +118,14 @@ export class FrameDemand {
    * see the note there.
    */
   private _paintOwed = false;
+  /**
+   * The frame now running is a heartbeat on the long idle interval.
+   *
+   * The scheduler has backed off to waking once per idle draw, so this frame
+   * is the only one of its period: the gate draws it instead of counting it
+   * toward a draw that no later frame would come to make.
+   */
+  private _idleDrawDue = false;
 
   private readonly _makeScheduler: SchedulerFactory;
 
@@ -290,6 +298,7 @@ export class FrameDemand {
       commitWork: this._sampleCommitWork(),
       fading: this._signals.fading(),
       invalidated: (this._served?.reasons.length ?? 0) > 0,
+      idleDue: this._idleDrawDue,
     });
     if (draw) this._paintOwed = false;
     return draw;
@@ -314,10 +323,15 @@ export class FrameDemand {
           frame();
         } finally {
           this._served = null;
+          this._idleDrawDue = false;
         }
       },
+      // A slow heartbeat is the one idle frame of its period, so it draws.
       // `?benchmark=nav`: tell the probe the next frame's delta spans a sleep.
-      idleWake: (kind) => navSink()?.idleWake?.(kind),
+      idleWake: (kind, slow) => {
+        this._idleDrawDue = kind === 'heartbeat' && slow === true;
+        navSink()?.idleWake?.(kind);
+      },
     });
     this._scheduler.start();
   }

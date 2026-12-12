@@ -130,7 +130,7 @@
   padding: var(--space-sm) var(--space-md);
   max-width: 360px;
 }
-/* v0.3.10 — Header row carries the title + X close button.
+/* Header row carries the title + X close button.
    Flex layout keeps the title flush-left and the X flush-right so the
    panel reads as a normal closable card. */
 /* Collapsed: the legend is hidden, so the panel shrinks to the title row plus
@@ -194,7 +194,7 @@
 }
 
 /*
- * v0.3.9 Smart camera presets — Top / Iso / Oblique / Planar.
+ * Smart camera presets: Top / Iso / Oblique / Planar.
  * Mounted below the navigation legend so the user reads them as
  * sibling navigation surfaces. The eyebrow + chip row mirrors the
  * Gestalt typography used by other section labels.
@@ -279,7 +279,7 @@
     background: var(--panel); border: 0.5px solid var(--hairline);
     -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
     border-radius: var(--radius-md); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-xl);
-    font-size: var(--text-xs); color: var(--text); white-space: nowrap;
+    font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text); white-space: nowrap;
     z-index: var(--z-hud); opacity: 0; pointer-events: none;
     transition: opacity var(--dur-slow) var(--ease-standard);
   }
@@ -291,7 +291,7 @@
   .olv-touch-hint.olv-first-hint .olv-touch-hint-x:hover { color: var(--text); }
 }
 @media (prefers-reduced-motion: reduce) { .olv-touch-hint.olv-first-hint { transition: none; } }
-.olv-nav-prompt-sub { font-size: var(--text-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.olv-nav-prompt-sub { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); font-variant-numeric: tabular-nums; }
 
 @keyframes olv-prompt-breathe {
   0%, 100% { border-color: var(--ui-accent-a0p22); }

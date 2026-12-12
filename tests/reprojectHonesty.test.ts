@@ -1,18 +1,18 @@
 /**
  * reprojectHonesty.test.ts — datum-shift honesty for the converter.
  *
- * Two defect classes from the v0.4.3 audit / v0.4.5 workplan:
+ * Two checks:
  *
  *   1. "Reprojected ✓" on transforms whose datum leg is missing/degenerate:
  *      GDA94→GDA2020 resolves to an IDENTITY shift (true difference ≈ 1.8 m),
- *      and NAD27 has no NADCON grids in proj4js — both used to log a clean
- *      success. They must now carry an explicit caveat/warning, and the
- *      report's CRS status must say "approximate".
+ *      and NAD27 has no NADCON grids in proj4js. Neither may log a clean
+ *      success: both carry an explicit caveat/warning, and the report's CRS
+ *      status says "approximate".
  *
- *   2. The metre GeoKey (9001) was stamped whenever the MODE was 'reproject',
- *      even when the transform was SKIPPED (unresolvable CRS) and the file
- *      stayed in its source (possibly foot) CRS — convertCloud.ts:139-141.
- *      A skipped reproject must keep the source linear unit.
+ *   2. The metre GeoKey (9001) is not stamped just because the MODE is
+ *      'reproject': when the transform is SKIPPED (unresolvable CRS) the file
+ *      stays in its source (possibly foot) CRS and keeps the source linear
+ *      unit.
  */
 
 import { describe, it, expect } from 'vitest';

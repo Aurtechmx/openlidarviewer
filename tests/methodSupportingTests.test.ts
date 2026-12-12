@@ -93,6 +93,8 @@ const SUPPORTING_TESTS: Readonly<Record<string, readonly string[]>> = {
     'tests/groundFilterPdalAgreement.test.ts',
     'tests/groundFilterEstoniaAgreement.test.ts',
   ],
+  'olv.ground.asprs-class2': ['tests/terrainExecution.test.ts'],
+  'olv.dtm.idw-void-fill': ['tests/terrainExecution.test.ts', 'tests/geodesicFillAccuracy.test.ts'],
   'olv.class.derived-heuristic': [
     'tests/deriveClassification.test.ts',
     'tests/invariantClassification.test.ts',

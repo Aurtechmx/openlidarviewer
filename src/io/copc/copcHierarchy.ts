@@ -84,7 +84,7 @@ export function parseHierarchyPage(
 
   if (pageBuffer.byteLength % HIERARCHY_ENTRY_SIZE !== 0) {
     errors.push(
-      `hierarchy page length ${pageBuffer.byteLength} is not a multiple of 32 — trailing bytes ignored`,
+      `hierarchy page length ${pageBuffer.byteLength} is not a multiple of 32: trailing bytes ignored`,
     );
   }
 

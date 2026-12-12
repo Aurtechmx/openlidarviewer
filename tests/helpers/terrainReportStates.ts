@@ -30,6 +30,11 @@ const READY = {
   cellStatusTally: { measured: 90, interpolated: 5, lowConfidence: 0, edgeRisk: 0, empty: 5, total: 100 },
   excludedByClassification: 1200,
   generationParams: { interpolation: 'geodesic', contourStyle: 'smooth', smoothing: true, despike: true, aggregation: 'median' },
+  execution: {
+    ground: { source: 'class-2', trust: 'requested', settings: null, excludedByClassification: 1200, groundReturns: 900_000, marginGroundReturns: 0 },
+    surface: { cellSize: 1, aggregation: 'median', despike: true, despikedCells: 0, coverageMode: 'full', fill: { requested: 'geodesic', executed: 'geodesic', voidCells: 5 } },
+    validations: { holdout: { seed: 1, fraction: 0.2, sampleSize: 900 }, spatialBlock: null, reliability: null },
+  },
   warnings: [] as string[],
 };
 /** The ready result with the named parts replaced; nested objects are merged. */
@@ -58,7 +63,7 @@ const none = { accuracyStandards: { rmseZM: null, nvaM: null, vvaM: null, pointD
 export const REPORT_STATES: Record<string, { r: AnalyseContoursResult; o?: Partial<TerrainReportContentOptions> }> = {
   ready: { r: terrainState() },
   full: { r: terrainState({ complexity: complexity(), reliabilitySplit: reliability, blockedAccuracy: blocked(), validation: { rmse: 0.14, method: 'holdout-cross-validation', classificationScope: 'train-only', sampleSize: 900 } }) },
-  trusted: { r: terrainState({ generationParams: { despike: false, contourStyle: 'crisp' }, excludedByClassification: 0, blockedAccuracy: blocked({ classificationScope: 'fixed-source-classification' }), validation: { rmse: 0.14, classificationScope: 'fixed-source-classification' } }) },
+  trusted: { r: terrainState({ execution: { ...READY.execution, ground: { ...READY.execution.ground, source: 'class-2', trust: 'automatic', settings: null } }, generationParams: { despike: false, contourStyle: 'crisp' }, excludedByClassification: 0, blockedAccuracy: blocked({ classificationScope: 'fixed-source-classification' }), validation: { rmse: 0.14, classificationScope: 'fixed-source-classification' } }) },
   wholeCloud: { r: terrainState({ generationParams: { contourStyle: 'rounded' }, blockedAccuracy: blocked({ classificationScope: 'whole-cloud', ciStatus: 'unavailable', ciUnavailableReason: 'one-scored-block', ciLow: null, ciHigh: null }), validation: { rmse: 0.14, classificationScope: 'train-only' } }) },
   scopesB: { r: terrainState({ generationParams: { contourStyle: 'generalized' }, blockedAccuracy: blocked({ classificationScope: 'fixed-source-classification', ciStatus: 'unavailable', ciUnavailableReason: 'bootstrap-disabled', ciLow: null, ciHigh: null }), validation: { rmse: 0.14, classificationScope: 'whole-cloud' } }) },
   scopesC: { r: terrainState({ generationParams: { contourStyle: 'semi-geometric' }, blockedAccuracy: blocked({ n: 0, ciStatus: 'unavailable', ciUnavailableReason: 'no-residuals' }), validation: { rmse: 0.14, classificationScope: 'fixed-source-classification' } }) },
@@ -90,10 +95,13 @@ export const REPORT_STATES: Record<string, { r: AnalyseContoursResult; o?: Parti
   capsOne: { r: terrainState({ quality: { groundPointRatio: 0.05 } }) },
   capsDensity: { r: terrainState({ cellMetrics: { meanDensity: 0.8 } }) },
   gatePreview: { r: terrainState({ quality: { readiness: 'previewOnly', reasons: ['Preview only: 45% of the surface is interpolated, 44% of the surveyed area has no data, 20% of cells are a long interpolation from real returns, vertical accuracy could not be validated, and mean confidence is low.'] } }) },
-  blockedGate: { r: terrainState({ quality: { readiness: 'blocked', reasons: ['Only 8% of the surface is measured ground — too little to contour honestly.'] } }) },
+  blockedGate: { r: terrainState({ quality: { readiness: 'blocked', reasons: ['Only 8% of the surface is measured ground: too little for reliable contours.'] } }) },
   blockedInterval: { r: terrainState({ intervalM: null, model: { intervalM: null }, quality: { readiness: 'blocked', reasons: ['No contour interval is reliable for this scan (too sparse or vertical error too high).'] } }) },
   blockedPlain: { r: terrainState({ quality: { readiness: 'blocked', reasons: [] } }) },
-  blockedEmpty: { r: terrainState({ ...none, qualityScore: null, dtm: { cols: 0, rows: Number.NaN, cellSizeM: Number.NaN, sourcePointCount: Number.NaN, analyzedPointCount: Number.NaN }, cellStatusTally: { measured: 0, interpolated: 0, lowConfidence: 0, edgeRisk: 0, empty: 100, total: 100 }, quality: { readiness: 'blocked', reasons: ['No measured or interpolated ground cells — no surface to contour.'], measuredCellRatio: Number.NaN } }) },
+  blockedEmpty: { r: terrainState({ ...none, qualityScore: null, dtm: { cols: 0, rows: Number.NaN, cellSizeM: Number.NaN, sourcePointCount: Number.NaN, analyzedPointCount: Number.NaN }, cellStatusTally: { measured: 0, interpolated: 0, lowConfidence: 0, edgeRisk: 0, empty: 100, total: 100 }, quality: { readiness: 'blocked', reasons: ['No measured or interpolated ground cells: no surface to contour.'], measuredCellRatio: Number.NaN } }) },
+  noExecution: { r: terrainState({ execution: undefined }) },
+  noGround: { r: terrainState({ execution: { ...READY.execution, ground: { ...READY.execution.ground, source: 'none', settings: null }, surface: { ...READY.execution.surface, fill: null }, validations: { holdout: null, spatialBlock: null, reliability: null } } }) },
+  selectedArea: { r: terrainState({ quality: { emptySelectionRatio: 0.61, emptySurveyRatio: 0, emptyCellRatio: 0.61, readiness: 'previewOnly', exportReadiness: 'previewOnly', reasons: ['Preview only: 61% of the selected area has no data.'] }, cellStatusTally: { domain: 'selection', measured: 1464, empty: 2257, interpolated: 0, total: 3721, outsideCoverage: 0, missingOutsideSurvey: 2257 } }) },
   noStyle: { r: terrainState({ generationParams: { contourStyle: null }, model: { contourStyle: null } }), o: { basename: null } },
   geographic: { r: terrainState({ dtm: { cellSizeM: 1e-5, cols: 200, rows: 150, cellUnitToMetres: null }, complexity: complexity({ vrmText: 'median — [IQR —], 3×3-cell window (ground size unknown), dimensionless', tpiText: 'dominant class not derived, median — [IQR —] source Z units, radius 2 cells (ground size unknown)' }) }), o: { isGeographic: true } },
   feet: { r: terrainState({ dtm: { cellSizeM: 3, cellUnitToMetres: 0.3048 } }), o: { linearUnit: 'foot', verticalUnitToMetres: 0.3048 } },
@@ -107,8 +115,8 @@ export const REPORT_STATES: Record<string, { r: AnalyseContoursResult; o?: Parti
   scopedStudy: { r: terrainState(), o: { methodDigest: 'abc', scopedRecords: [{ claimId: 'DTM', evidenceLevel: 'E5_EXTERNALLY_VALIDATED', studyId: 'ST-1', applicabilityEnvelope: { methodDigest: 'abc' } }] } },
   scopedOutside: { r: terrainState(), o: { methodDigest: 'abc', scopedRecords: [{ claimId: 'DTM', evidenceLevel: 'E5_EXTERNALLY_VALIDATED', studyId: 'ST-1', applicabilityEnvelope: { methodDigest: 'zzz' } }] } },
   scopedUnknown: { r: terrainState(), o: { methodDigest: 'abc', scopedRecords: [{ claimId: 'DTM', evidenceLevel: 'E5_EXTERNALLY_VALIDATED', studyId: 'ST-1', applicabilityEnvelope: { horizontalEpsg: 32610 } }] } },
-  intelLow: { r: terrainState(), o: { intelligence: summariseDataset({ residentDensity: 1, meanSlopeDeg: 1, groundPointRatio: 0.1, coverageMeta: { coverage: 'full', confidence: 40 } } as never) } },
-  intelHigh: { r: terrainState(), o: { intelligence: summariseDataset({ residentDensity: 9000, meanSlopeDeg: 44, meanRoughness: 0.5, elevationVariance: 25, terrainSuggestion: { groundFraction: 0.9, vegetationFraction: 0 }, coverageMeta: { coverage: 'full', confidence: 88 } } as never) } },
+  intelLow: { r: terrainState(), o: { intelligence: summariseDataset({ residentDensity: 1, meanSlopeDeg: 1, groundEvidence: { returns: 10_000, class2Returns: 100, unclassifiedReturns: 50, occupiedCells: 100, groundCells: 1, cellSize: 1, cellMetres: 1, sampled: true }, coverageMeta: { coverage: 'full', confidence: 40 } } as never) } },
+  intelHigh: { r: terrainState(), o: { intelligence: summariseDataset({ residentDensity: 9000, meanSlopeDeg: 44, meanRoughness: 0.5, elevationVariance: 25, groundEvidence: { returns: 10_000, class2Returns: null, unclassifiedReturns: null, occupiedCells: 100, groundCells: 90, cellSize: 1, cellMetres: null, sampled: false }, terrainSuggestion: { groundFraction: 0.9, vegetationFraction: 0 }, coverageMeta: { coverage: 'full', confidence: 88 } } as never) } },
   unresolvedXY: { r: terrainState({ horizontalScaleResolved: false }) },
 };
 

@@ -7,10 +7,8 @@
  * option is off. This asserts the call site still exists, so that wiring it later
  * is a decision rather than an archaeology exercise.
  *
- * `GpuUploadQueue` and `pipelineLimits` were written, tested, and then left
- * unconnected: a v0.6.3 audit of the shipped v0.6.2 source found no live
- * runtime import at all. The work was done and bought nothing, and nothing in
- * the repository noticed for a release.
+ * `GpuUploadQueue` and `pipelineLimits` were written and tested, and the shipped
+ * v0.6.2 source had no live runtime import of either.
  *
  * A test cannot catch that. The queue's own suite passes whether or not
  * anything uses it, which is precisely how it stayed dormant. This checks the

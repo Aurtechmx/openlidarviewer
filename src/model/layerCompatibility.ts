@@ -289,6 +289,6 @@ export function compatibilityNote(c: LayerCompatibility): string {
     case 'unknown':
       return 'No declared CRS, or a local frame whose origin cannot be confirmed. This layer keeps its own frame and is excluded from combined results. To combine it, set the same CRS on each layer in the CRS panel.';
     case 'incompatible':
-      return 'A different coordinate reference system — kept in its own frame and excluded from combined results.';
+      return 'A different coordinate reference system: kept in its own frame and excluded from combined results.';
   }
 }

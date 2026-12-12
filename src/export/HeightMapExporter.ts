@@ -69,7 +69,7 @@ export const heightMapExporter: ExportFactory = {
   ): Promise<ExportResult> {
     const h = heightExtent(context);
     if (h === null) {
-      throw new Error('HeightMap: no cloud loaded — cannot describe the export.');
+      throw new Error('HeightMap: no cloud loaded. Cannot describe the export.');
     }
     // Honesty: `options.ramp` is accepted for API / preset compatibility but is
     // NOT applied to the raster. The export forces the runtime into its fixed

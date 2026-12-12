@@ -10,10 +10,9 @@ tests and pull requests refer to them. The community wayfinding requirements in
 > At every moment the screen says where you are, how to get back, and what is
 > true about the data. Every action has one name.
 
-A point cloud viewer is used for long, spatial work. The user looks at the
-scene most of the time and at controls some of the time. Controls exist to
-serve the scene, and the interface is judged by how rarely the user has to
-stop and work out where they are or whether a number can be trusted.
+The user looks at the scene most of the time and at controls some of the
+time. The interface is judged by how rarely the user has to stop and work out
+where they are or whether a number can be trusted.
 
 ## Surface roles
 
@@ -46,43 +45,43 @@ A surface people keep open while looking at the point cloud is not a modal.
 
 ## The five laws
 
-1. **The sidebar selects the task; it does not become the task.** When work
+1. The sidebar selects the task; it does not become the task. When work
    outgrows the rail, it moves to a workspace page.
-2. **Show controls when they are relevant.** Controls for a task appear when
+2. Show controls when they are relevant. Controls for a task appear when
    the task is active and leave when it ends.
-3. **Results belong to the workspace, not the tool.** Closing a tool never
+3. Results belong to the workspace, not the tool. Closing a tool never
    loses what it produced.
-4. **Never make the user remember what the interface can keep visible.**
+4. Never make the user remember what the interface can keep visible.
    Location, units, reference and active state stay on screen.
-5. **Hide complexity, never validity.** Advanced settings may be one step
+5. Hide complexity, never validity. Advanced settings may be one step
    away. A fact that changes whether a number can be trusted may not.
 
 ## House rules
 
 ### Density and disclosure
 
-- **UX-D1 One dominant purpose per panel.** A panel that answers two
+- UX-D1 One dominant purpose per panel. A panel that answers two
   questions is split or one question moves elsewhere.
-- **UX-D2 One primary action per task state.** At most one primary button is
+- UX-D2 One primary action per task state. At most one primary button is
   visible in any state of a task.
-- **UX-D3 Common visible, advanced one step, expert elsewhere.** Required and
+- UX-D3 Common visible, advanced one step, expert elsewhere. Required and
   common controls are visible. Advanced controls sit behind one disclosure.
   Expert and method controls live on a workspace page or a methods view.
-- **UX-D4 No nested accordions.**
-- **UX-D5 Two disclosure levels at most** in any normal workflow.
-- **UX-D6 Long homogeneous results become tables.** A list of more than a
+- UX-D4 No nested accordions.
+- UX-D5 Two disclosure levels at most in any normal workflow.
+- UX-D6 Long homogeneous results become tables. A list of more than a
   handful of rows of the same kind is a sortable table, not a stack of cards.
-- **UX-D7 Comparison is simultaneous.** Things being compared are visible at
+- UX-D7 Comparison is simultaneous. Things being compared are visible at
   the same time, not in alternating tabs.
 
 ### State and feedback
 
-- **UX-D8 Selection, active tool and next click are unmistakable.** At any
+- UX-D8 Selection, active tool and next click are unmistakable. At any
   moment the user can tell what is selected, which tool is active, and what the
   next click in the viewport will do.
-- **UX-D9 Tooltips never carry validity.** A caveat, warning or unit that
+- UX-D9 Tooltips never carry validity. A caveat, warning or unit that
   affects interpretation is visible without hover.
-- **UX-D10 Warning severity sets the surface.**
+- UX-D10 Warning severity sets the surface.
 
   | Level | Meaning | Example | Surface |
   | --- | --- | --- | --- |
@@ -92,56 +91,80 @@ A surface people keep open while looking at the point cloud is not a modal.
   | 3 | Blocking scientific condition | No defensible result with the current data | Inline blocker; primary action disabled with its reason and a recovery step |
   | 4 | Irreversible or destructive | Discard saved work with no undo | Confirmation modal |
 
-- **UX-D11 Microcopy follows task state.** Before the first click, one line
+- UX-D11 Microcopy follows task state. Before the first click, one line
   on what the tool does. During capture, the next step only. After completion,
   the result and what to do with it.
-- **UX-D12 Empty states name the next action.** An empty surface says what
+- UX-D12 Empty states name the next action. An empty surface says what
   fills it and offers the one action that does. "No data" alone is not an
   empty state.
-- **UX-D13 Preview and committed look different.** A provisional result is
+- UX-D13 Preview and committed look different. A provisional result is
   visually distinct from a committed one, and the difference does not rely on
   colour alone.
 
 ### Numbers
 
-- **UX-D14 Display precision is not computed precision.** Formatters round for
+- UX-D14 Display precision is not computed precision. Formatters round for
   reading; computed and exported values keep their precision.
-- **UX-D15 Units sit beside values**, joined by a non-breaking space, never
+- UX-D15 Units sit beside values, joined by a non-breaking space, never
   only in a column header far away or a tooltip.
-- **UX-D16 Comparable numbers use tabular figures** and align.
+- UX-D16 Comparable numbers use tabular figures and align.
 
 ### Words and icons
 
-- **UX-D17 Every action has one name.** Every surface that offers an action
+- UX-D17 Every action has one name. Every surface that offers an action
   uses the same label, taken from the action registry.
-- **UX-D18 Icons supplement labels.** An icon alone is acceptable only for a
+- UX-D18 Icons supplement labels. An icon alone is acceptable only for a
   universally known action, and it still has an accessible name.
-- **UX-D19 Text escalation ladder.** When copy grows, it moves up a step:
+- UX-D19 Text escalation ladder. When copy grows, it moves up a step:
   label, then one line of helper text, then a details disclosure, then a help
   or methods view. Panels do not accumulate paragraphs.
 
 ### Structure
 
-- **UX-D20 Separate mode from parameter.** Choosing what a tool does (mode)
+- UX-D20 Separate mode from parameter. Choosing what a tool does (mode)
   and tuning how it does it (parameter) are separate controls.
-- **UX-D21 Separate source, view and analysis state.** What the data is
+- UX-D21 Separate source, view and analysis state. What the data is
   (source), how it is drawn (view), and what was computed from it (analysis)
   live in different places and never alter each other silently.
-- **UX-D22 Closing a panel never destroys state.** Panel open or closed is a
+- UX-D22 Closing a panel never destroys state. Panel open or closed is a
   layout choice; work survives it.
-- **UX-D23 Motion only explains change.** Animation shows where something came
+- UX-D23 Motion only explains change. Animation shows where something came
   from or went, or what a change caused. It is removed under
   `prefers-reduced-motion`.
 
+### Buttons, tracks and notices
+
+- UX-D27 One bright button per panel. The bright button is the usual
+  next step. Every other action is a quiet text button or a chip. The
+  gradient button is kept for a final export.
+- UX-D28 A track only where a real order exists. Steps that follow one
+  another are drawn as a row or column of dots joined by a line. Choices with
+  no order are never drawn as a track. On the tab track every tab stays
+  selectable; the track shows where the reader is.
+- UX-D29 A settled choice is a fact line. A choice that has been made
+  folds to one line that states it, with a quiet way back to change it.
+- UX-D30 Amber is for notices and risky choices. A caution is an amber
+  notice with an exclamation mark. In a confirm dialog the safe choice is the
+  bright button and the choice that discards work is amber text.
+- UX-D31 Two nested bordered boxes at most in a rail. A mark inside the
+  second box is drawn with a fill or a shadow, not a border of its own.
+- UX-D32 Three motions on a panel. The next dot pulses, the line into a
+  running step shows moving dashes, and a hovered export button shows a sheen.
+  Buttons, chips and notices do not animate, and all three motions stop under
+  `prefers-reduced-motion`.
+- UX-D33 Decorative dots are hidden from assistive technology. Dots,
+  lines and marks carry `aria-hidden`. The state they show is also available
+  as text or as the ARIA state of the element beside them.
+
 ### Novelty
 
-- **UX-D24 Novelty budget.** A workflow introduces at most one unfamiliar
+- UX-D24 Novelty budget. A workflow introduces at most one unfamiliar
   concept. The entry and exit of a workflow are familiar (open, select, export,
   undo); the new idea sits in the core.
-- **UX-D25 Innovate in domain verbs, not standard controls.** Buttons, menus,
+- UX-D25 Innovate in domain verbs, not standard controls. Buttons, menus,
   text fields, scroll and focus behave as the platform does. New interaction
   belongs in point-cloud work: measuring, sectioning, comparing, checking.
-- **UX-D26 No uncertainty display without a defensible quantity.** A shading,
+- UX-D26 No uncertainty display without a defensible quantity. A shading,
   band or badge that suggests uncertainty is shown only when a stated method
   backs the number behind it.
 
@@ -166,6 +189,7 @@ Before a change to a surface merges, check:
 
 - [ ] Each new control sits on the surface whose question it answers.
 - [ ] The panel still has one dominant purpose and at most one primary action per state.
+- [ ] The panel has one bright button, a track is drawn only for ordered steps, and no rail nests a third bordered box.
 - [ ] Nothing that affects validity moved behind hover or an extra disclosure.
 - [ ] Every new label matches the action registry.
 - [ ] Units sit beside values; numbers use tabular figures.
@@ -189,29 +213,27 @@ what the next step is.
 
 ## Direction for later editions
 
-**Not in 0.7.** The items below are directions, not commitments. None is
-scheduled. Any claim that one of them is academically or legally novel needs a
-prior-art review first.
+The items below are directions, not commitments. None is scheduled.
 
-- **Results as selectable objects.** A measurement, profile or contour set is
+- Results as selectable objects. A measurement, profile or contour set is
   an object in the scene with a name, a source, and a stale state when its
   inputs change.
-- **Selection-driven inspector.** The right side shows the selected object's
+- Selection-driven inspector. The right side shows the selected object's
   properties and validity; view settings move to their own surface.
-- **Local truth lens.** A movable region in the viewport that shows density,
+- Local truth lens. A movable region in the viewport that shows density,
   classification or validity for the points under it, without changing the
   global view.
-- **Linked selection.** Selecting in 3D, a profile, a histogram or a table
+- Linked selection. Selecting in 3D, a profile, a histogram or a table
   highlights the same points in the others.
-- **Sensitivity preview as interaction.** Dragging a parameter shows how the
+- Sensitivity preview as interaction. Dragging a parameter shows how the
   result would change before it is committed.
-- **Spatial provenance.** Where a result came from is shown in space: the
+- Spatial provenance. Where a result came from is shown in space: the
   points, extent and filters it used.
-- **Compare everywhere.** Comparison as a verb available on any pair of
+- Compare everywhere. Comparison as a verb available on any pair of
   compatible results.
-- **Spatial history and ghost states.** Earlier states of a result stay
+- Spatial history and ghost states. Earlier states of a result stay
   visible as faint outlines, so change is seen rather than remembered.
-- **Command palette aliases.** The palette accepts the words people use for an
+- Command palette aliases. The palette accepts the words people use for an
   action, not only its registry name.
 
 ## Sources

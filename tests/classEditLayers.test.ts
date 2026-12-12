@@ -8,6 +8,7 @@ import {
   editedLayerNames, editedStaticLayerNames, keepClassEditsLine, layerHasClassEdits, staticClassEditWork,
   type ClassEditLayerReader,
 } from '../src/app/classEditLayers';
+import { noteClassChangeSave } from '../src/app/session/classChanges';
 import { createCloseScanGuard, describeDiscardableWork, type DiscardableWork } from '../src/app/closeScanGuard';
 import { requestReplace } from '../src/app/discardGuard';
 import type { ConfirmChoice, ConfirmOptions } from '../src/ui/Modal';
@@ -78,10 +79,11 @@ describe('class edits over a layer set', () => {
     expect(editedLayerNames(['a'], v)).toEqual(['a.las']);
   });
 
-  it('names the layers and points to the LAS export, not the session', () => {
+  it('names the layers, says Save session stores them when they fit, and points to the LAS export', () => {
     const one = keepClassEditsLine(['a.las']);
     expect(one).toContain('export a.las as LAS');
-    expect(one).toContain('does not store class edits');
+    expect(one).toContain('Save session stores class changes when they fit in the file');
+    expect(keepClassEditsLine([])).toContain('export the scan as LAS');
     expect(keepClassEditsLine(['a.las', 'c.las'])).toContain('each of these layers as LAS');
     expect(describeDiscardableWork({ ...NO_WORK, classEdits: true, classEditLayers: ['a.las', 'c.las', 'd.laz'] }))
       .toBe('class edits on a.las, c.las and d.laz');
@@ -100,7 +102,7 @@ describe('guards see edits on a layer that is not active', () => {
     const o = confirm.mock.calls[0]![0];
     expect(o.message).toContain('class edits on a.las');
     expect(o.message).toContain('export a.las as LAS');
-    expect(o.alternateLabel).toBeUndefined(); // a session save would not keep class edits
+    expect(o.alternateLabel).toBe('Save session first'); // a session save keeps class changes
     expect(close).not.toHaveBeenCalled();
     expect(saveSession).not.toHaveBeenCalled();
   });
@@ -118,12 +120,12 @@ describe('guards see edits on a layer that is not active', () => {
     const o = confirm.mock.calls[0]![0];
     expect(o.message).toContain('class edits on a.las');
     expect(o.message).toContain('export a.las as LAS');
-    expect(o.alternateLabel).toBeUndefined();
+    expect(o.alternateLabel).toBe('Save session, then replace');
     expect(snapshot).not.toHaveBeenCalled();
     expect(saveSession).not.toHaveBeenCalled();
   });
 
-  it('does not offer the session as the way to keep class edits when other work is saved with it', async () => {
+  it('says what the session keeps when other work is saved with class edits', async () => {
     const v = editedThenClean();
     const confirm = vi.fn(async (_o: ConfirmOptions): Promise<ConfirmChoice> => 'cancel');
     await requestReplace(
@@ -132,6 +134,24 @@ describe('guards see edits on a layer that is not active', () => {
     );
     const msg = confirm.mock.calls[0]![0].message;
     expect(msg).toContain('Save the current session first to keep the measurements, annotations and views.');
-    expect(msg).toContain('does not store class edits');
+    expect(msg).toContain('Save session stores class changes when they fit in the file');
+  });
+
+  it('closes nothing when the save had to leave the class changes out for their size', async () => {
+    const v = editedThenClean();
+    const close = vi.fn();
+    const notify = vi.fn();
+    const work = () => ({ ...NO_WORK, ...staticClassEditWork(v) });
+    const saveSession = vi.fn(async () => { noteClassChangeSave({ stored: [], tooLarge: ['a.las'] }); return true; });
+    const guard = createCloseScanGuard({ work, close, saveSession, notify, confirm: async () => 'alternate' });
+    expect(await guard()).toBe(false);
+    expect(close).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/saved without the class changes on a\.las.*still open.*export a\.las as LAS/));
+    expect(await requestReplace({ kind: 'scan', name: 'b.las' }, { work, saveSession, notify, confirm: async () => 'alternate' })).toBe('cancel');
+    // A save that held them lets the close go ahead.
+    saveSession.mockImplementation(async () => { noteClassChangeSave({ stored: ['a.las'], tooLarge: [] }); return true; });
+    expect(await guard()).toBe(true);
+    expect(close).toHaveBeenCalledTimes(1);
+    noteClassChangeSave(null);
   });
 });

@@ -19,6 +19,7 @@
  * Pure data: no DOM, no three.js, no I/O. Returns an SVG string.
  */
 
+import { shortCredit } from '../../model/sourceCredit';
 import {
   contourBasis,
   contourLineKind,
@@ -30,7 +31,7 @@ import {
 import { contourShareLine } from './evidenceGrade';
 import { decimalsForInterval, type ContourLabel } from './labelPlacement';
 import { contourShapeStyleLabel } from './contourShapeStyle';
-import { provenanceLines, type ExportProvenance } from '../export/exportProvenance';
+import { horizontalCrsText, provenanceLines, verticalDatumText, type ExportProvenance } from '../export/exportProvenance';
 import { NOT_SURVEY_GRADE_NOTE } from '../export/exportNotes';
 import { formatScaleTick } from './mapSheetLayout';
 import { scaleBarSpan, svgSheetLayout } from './svgSheetLayout';
@@ -66,9 +67,15 @@ export interface SvgContourParams {
 /** Target pixel size for the map panel's longer dimension. */
 export const MAP_TARGET_PX = 880;
 
-/** Escape the three XML-significant characters for safe text / `<metadata>`. */
+/**
+ * Escape the three XML-significant characters for safe text / `<metadata>`.
+ * Control characters XML 1.0 forbids even when escaped (a stray byte in a CRS
+ * citation or a file name) are removed first, so the SVG stays readable.
+ */
 export function xmlEscape(s: string): string {
-  return s.replaceAll(/&/g, '&amp;').replaceAll(/</g, '&lt;').replaceAll(/>/g, '&gt;');
+  return s
+    .replaceAll(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, '')
+    .replaceAll(/&/g, '&amp;').replaceAll(/</g, '&lt;').replaceAll(/>/g, '&gt;');
 }
 
 /**
@@ -175,13 +182,14 @@ export function titleLines(model: ContourFeatureModel, prov: ExportProvenance | 
   const lines: string[] = [];
   const src = prov?.source ?? null;
   if (src) lines.push(`Source: ${src}`);
+  if (prov?.sourceCredit) lines.push(shortCredit(prov.sourceCredit));
   if (Number.isFinite(model.intervalM) && model.intervalM > 0) {
     lines.push(`Contour interval ${model.intervalM.toFixed(intervalDec)} ${unit}`);
   }
   if (prov) {
     lines.push(
-      `Vertical datum: ${prov.datumKnown ? prov.verticalDatum : 'unknown'}`,
-      `Horizontal CRS: ${prov.crsKnown ? prov.horizontalCrs : 'not georeferenced'}`,
+      `Vertical datum: ${prov.datumKnown ? verticalDatumText(prov) : 'unknown'}`,
+      `Horizontal CRS: ${prov.crsKnown ? horizontalCrsText(prov) : 'not georeferenced'}`,
     );
     if (prov.accuracy?.rmseZM != null) {
       // rmseZM is metre-denominated (the *M contract) whatever the sheet's
@@ -189,10 +197,11 @@ export function titleLines(model: ContourFeatureModel, prov: ExportProvenance | 
       // with — so stamp it 'm', matching the <metadata> block. Labelling a
       // 0.10 m figure "0.10 ft" on a foot-CRS sheet would overstate the
       // deliverable's accuracy 3.28×.
-      lines.push(`Vertical RMSEz: ${prov.accuracy.rmseZM.toFixed(2)} m`);
+      lines.push(`Random hold-out RMSEz: ${prov.accuracy.rmseZM.toFixed(2)} m`);
     }
     lines.push(`Surface quality: ${prov.surfaceQuality}`, prov.notSurveyGrade);
-    if (prov.generated) lines.push(`Generated: ${prov.generated.slice(0, 10)}`);
+    // In UTC, said so, as on the PDF sheet: a bare date can be a day off the reader's own.
+    if (prov.generated) lines.push(`Generated: ${prov.generated.slice(0, 16).replace('T', ' ')} UTC`);
   } else {
     lines.push(NOT_SURVEY_GRADE_NOTE);
   }

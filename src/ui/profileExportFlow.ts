@@ -11,10 +11,12 @@ import type { ProfileSheetFields } from '../model/deliverableFields';
 import type { DisplayUnits } from '../render/measure/format';
 import type { MeasurementSummary } from '../render/measure/MeasureController';
 import type { ProfileSheetExtras } from '../render/measure/profileSheetStyled';
+import type { GroundComparison } from '../render/measure/groundComparisonDisplay';
 import { safeEntryName } from '../export/safeText';
 import { profileExportFileName, safeFileStem } from '../render/measure/profileSummary';
 import { profilePdfInputFor, withSheetStyle, type ProfileExportContext } from './profilePdfInput';
-import { openProfileExportDialog } from './profileExportDialog';
+import { openProfileExportDialog, type ProfileExportChoice } from './profileExportDialog';
+import { sameBytes, type SheetBuild } from './sheetPreview';
 
 /** What the sheet is made from, read together at one moment. */
 export interface ProfileExportSource {
@@ -37,6 +39,8 @@ export interface ProfileExportRequest {
    */
   readonly capture: () => ProfileExportSource;
   readonly extras: (s: MeasurementSummary) => Promise<ProfileSheetExtras | null>;
+  /** The profile's current ground comparison from the workbench, or null when none is drawn or it was taken down. */
+  readonly groundComparison?: (s: MeasurementSummary) => GroundComparison | null;
   readonly fields: ProfileSheetFields | undefined;
   /** The measurement itself: unexported details are held against it and go when it does. */
   readonly draftOwner?: object;
@@ -52,26 +56,63 @@ export function pdfFileName(typed: string, fallback: string): string {
   return stem === '' ? fallback : safeEntryName(`${stem}.pdf`, fallback);
 }
 
-/** Ask, build and download. Resolves false when the user closed the dialog. */
+/**
+ * Ask, preview, then save the previewed sheet. Resolves false when the user
+ * closed the dialog without exporting.
+ *
+ * Every preview of one dialog carries the same generated time, read as it
+ * opens, so the same settings make the same bytes. Export builds the sheet
+ * once more from the profile as it is then: the same bytes save the file the
+ * user reviewed; different bytes mean the profile changed, and the new page is
+ * shown for review instead of saved unseen.
+ */
 export async function exportProfileSheet(r: ProfileExportRequest): Promise<boolean> {
   const { summary: s, context, unitSystem } = r.capture();
   const fallback = profileExportFileName(context?.scanName, s.name, 'pdf') ?? `${safeFileStem(s.name) || 'profile'}-profile.pdf`;
   const chart = s.profileChart ?? [];
-  return openProfileExportDialog({
-    profileName: s.name, scanName: context?.scanName ?? null, lengthM: chart[chart.length - 1]?.distance ?? 0,
-    unitSystem, fields: r.fields ?? {}, defaultFileName: fallback, returnFocusTo: r.returnFocusTo, draftOwner: r.draftOwner,
-  }, async (c, closed) => {
+  // The clock is read HERE, at the app boundary. The builder takes the stamp
+  // as a parameter so the same sheet is the same bytes.
+  const generatedAt = new Date();
+  // Pages made without the returns, plan strip and crossings because reading
+  // them failed. Export makes such a page the same way, so a read that works
+  // again later does not pass for a changed profile.
+  const extrasFailed = new WeakSet<Uint8Array>();
+  const buildWith = async (c: ProfileExportChoice, skipExtras: boolean): Promise<SheetBuild> => {
     const now = r.capture();
     // The choice between metres and feet stands only while the unit is known.
     const units = now.unitSystem === 'unverified' || c.unitSystem === 'unverified' ? now.unitSystem : c.unitSystem;
     const { buildProfilePdf } = await loadProfilePdf();
-    // The clock is read HERE, at the app boundary. The builder takes the
-    // stamp as a parameter so the same sheet is the same bytes.
-    const input = await withSheetStyle(profilePdfInputFor(now.summary, { context: now.context, unitSystem: units, generatedAt: new Date() }), () => r.extras(now.summary));
-    const bytes = await buildProfilePdf({ ...input, deliverable: c.deliverable, locale: exportLocale(), paper: c.paper });
-    // Closed while the sheet was being made: the user changed their mind.
-    if (closed()) return;
-    r.saveFields?.(c.fields);
-    r.download(new Blob([bytes as BlobPart], { type: 'application/pdf' }), pdfFileName(c.fileName, fallback));
+    let failed = false;
+    const input = await withSheetStyle(
+      profilePdfInputFor(now.summary, { context: now.context, unitSystem: units, generatedAt }),
+      skipExtras ? async () => null : () => r.extras(now.summary),
+      () => { failed = true; },
+    );
+    const ground = r.groundComparison?.(now.summary) ?? null;
+    const fitNotes: string[] = [];
+    const bytes = await buildProfilePdf({ ...input, groundComparison: ground, deliverable: c.deliverable, locale: exportLocale(), paper: c.paper, orientation: c.orientation, background: c.background, fitNotes });
+    // The same rule as the PNG and the returns: a comparison taken down or replaced mid-build is not printed.
+    if (ground && r.groundComparison?.(now.summary) !== ground) throw new ProfileExportRefusal('The ground comparison changed while this page was made. Change any setting to make it again.');
+    if (failed || skipExtras) extrasFailed.add(bytes);
+    return { bytes, notes: fitNotes };
+  };
+  const build = (c: ProfileExportChoice): Promise<SheetBuild> => buildWith(c, false);
+  return openProfileExportDialog({
+    profileName: s.name, scanName: context?.scanName ?? null, lengthM: chart[chart.length - 1]?.distance ?? 0,
+    unitSystem, fields: r.fields ?? {}, defaultFileName: fallback, returnFocusTo: r.returnFocusTo, draftOwner: r.draftOwner,
+  }, {
+    build,
+    save: async (shown, c, closed) => {
+      const shownFailed = extrasFailed.has(shown.bytes);
+      const again = await buildWith(c, shownFailed);
+      // Closed while the sheet was checked: the user changed their mind.
+      if (closed()) return;
+      if (!sameBytes(again.bytes, shown.bytes)) {
+        if (!shownFailed && extrasFailed.has(again.bytes)) throw new ProfileExportRefusal('The returns, plan strip and crossings could not be read this time. Check the new page, then export.');
+        throw new ProfileExportRefusal('The profile changed since this page was made. Check the new page, then export.');
+      }
+      r.saveFields?.(c.fields);
+      r.download(new Blob([shown.bytes as BlobPart], { type: 'application/pdf' }), pdfFileName(c.fileName, fallback));
+    },
   });
 }

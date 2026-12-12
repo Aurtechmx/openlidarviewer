@@ -105,17 +105,56 @@ export function profileCorridorAccepts(
 }
 
 /**
+ * How far past a line end a chainage may round and still count as on it.
+ *
+ * Point positions are float32. A return that sits on an end station reads a
+ * chainage a few float32 ulps either side of 0 or the length, the more so
+ * after a rotation or a translation of the scene. Eight ulps of the largest
+ * coordinate the section works at keeps such a return on its station without
+ * letting ground from before the start or past the end in: at 1 km from the
+ * origin it is 1 mm.
+ */
+export function profileEndSlack(frame: ProfileFrame): number {
+  let m = Math.max(1, frame.horizontalLength);
+  for (const v of [frame.a, frame.b]) {
+    for (let i = 0; i < 3; i++) {
+      const c = Math.abs(v[i]!);
+      if (c > m) m = c;
+    }
+  }
+  return m * 2 ** -20;
+}
+
+/**
+ * Whether an accepted chainage feeds a station: it lies between the line
+ * ends. The corridor is a capsule, but a point in an end cap lies on ground
+ * before the start or past the end. On a slope it would bias the first and
+ * last stations and invent a steep end segment, so it feeds none.
+ */
+export function profileChainageFeedsStation(
+  chainage: number,
+  horizontalLength: number,
+  slack: number,
+): boolean {
+  return chainage >= -slack && chainage <= horizontalLength + slack;
+}
+
+/**
  * The bin an accepted chainage falls in, for a series of `samples` stations.
  *
- * Clamped at both ends so the capsule caps report into the end bins, matching
- * the sampler. Returns 0 when the section is horizontally degenerate.
+ * Returns -1 for a chainage before the start or past the end (beyond
+ * `slack`): a cap point is inside the corridor but feeds no station,
+ * matching the sampler. Returns 0 when the section is horizontally
+ * degenerate.
  */
 export function profileCorridorBin(
   chainage: number,
   horizontalLength: number,
   samples: number,
+  slack = 0,
 ): number {
   if (!(horizontalLength > 0) || samples < 2) return 0;
+  if (!profileChainageFeedsStation(chainage, horizontalLength, slack)) return -1;
   const binStep = horizontalLength / (samples - 1);
   let binIndex = Math.round(chainage / binStep);
   if (binIndex < 0) binIndex = 0;

@@ -11,7 +11,7 @@
  * discard it before the next window. Peak residency is a window of chunks, never
  * the cloud.
  *
- * Scope is deliberate and matches the two format audits. Only a LAZ whose chunk
+ * Scope is deliberate. Only a LAZ whose chunk
  * table {@link readLazChunkTable} can randomly address is supported; a pointwise
  * (pre-chunking) LAZ, an interrupted writer, or any table defect throws
  * {@link ChunkedLazUnsupportedError} rather than falling back to a whole-file

@@ -1,0 +1,292 @@
+/* 99y6f-lit-workbench.css: the Profile Workbench (src/ui/ProfileWorkbench.ts,
+   laid out in 74-inspector-profile.css) in the step track's terms
+   (99y6-lit-track.css).
+
+   The panel has one bright button, and which one follows the section's state:
+   Re-read section, a go pill, while the plot is of a line that has since
+   changed; otherwise Export PDF, the beam, the one sheet the panel makes. The
+   two toggles are chips, every other action is a quiet button, the scope is
+   the mono fact line, the figures sit in a well and every caution is amber
+   text beside the amber ring.
+
+   No track: the panel reads a section in one pass and is told no stages.
+
+   The buttons keep `.olv-workbench-btn` and the panel writes a button's text
+   again while it works, so the round marks are drawn by ::before, where a text
+   write cannot remove them. Nothing here moves; the beam's sheen is the
+   track's own and stops under prefers-reduced-motion there. Every colour is a
+   token, so Field and High contrast follow; forced colours are at the end. */
+
+/* ── Splitter ─────────────────────────────────────────────────────────────
+   The top edge is the resize handle. A short grip marks it; the grip lights
+   and the handle takes the focus ring when it is reached. */
+.olv-workbench-splitter::after {
+  content: "";
+  position: absolute; left: 50%; top: calc(50% - 1px);
+  width: 40px; height: 2px;
+  margin-left: -20px;
+  border-radius: 2px;
+  background: var(--lt-ring);
+}
+.olv-workbench-splitter:hover::after,
+.olv-workbench-splitter:focus-visible::after,
+.olv-workbench-dragging > .olv-workbench-splitter::after { background: var(--cyan); }
+.olv-workbench-splitter:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* ── Header ───────────────────────────────────────────────────────────────
+   The name, the scope as a fact line, then any caution about the heights. */
+.olv-workbench-head { justify-content: flex-start; gap: var(--space-sm) var(--space-xl); }
+.olv-workbench-titles { flex: 1 1 220px; min-width: 160px; }
+.olv-workbench-title { font-weight: 600; }
+.olv-workbench-title-input {
+  box-sizing: border-box;
+  max-width: 420px;
+  border: 1px dashed var(--lt-ring);
+  border-radius: var(--radius-md);
+  color: var(--text);
+  font: 600 var(--text-sm) / 1.3 var(--font);
+}
+.olv-workbench-title-input:hover,
+.olv-workbench-title-input:focus-visible { border-style: solid; border-color: var(--cyan); }
+.olv-workbench-title-input:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+.olv-workbench-scope.olv-lt-fact { margin-top: var(--space-xs); }
+
+/* ── Notices ──────────────────────────────────────────────────────────────
+   The caution about the heights, a status line that is a caution or a
+   refusal, and a caveat among the figures: amber text beside the amber ring.
+   The ring is drawn here because the panel writes these lines as text. */
+.olv-workbench-basis.olv-lt-note,
+.olv-workbench-status.is-note,
+.olv-workbench-detail-row.is-note {
+  position: relative;
+  color: var(--lt-note-ink);
+}
+.olv-workbench-basis.olv-lt-note::before,
+.olv-workbench-status.is-note::before,
+.olv-workbench-detail-row.is-note::before {
+  content: "!";
+  content: "!" / "";
+  box-sizing: border-box;
+  position: absolute; left: 0; top: 0;
+  display: flex; align-items: center; justify-content: center;
+  width: 18px; height: 18px;
+  border: 1.5px solid var(--caution);
+  border-radius: 50%;
+  background: var(--well);
+  color: var(--caution);
+  font: 700 var(--text-xs) / 1 var(--font);
+}
+.olv-workbench-basis.olv-lt-note {
+  margin: var(--space-sm) 0 0;
+  padding: var(--space-2xs) 0 var(--space-2xs) calc(18px + var(--space-md));
+  border-left: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--text-sm);
+  line-height: 1.3;
+}
+.olv-workbench-status { color: var(--text-dim); }
+.olv-workbench-status.is-note {
+  min-height: 18px;
+  padding-left: calc(var(--space-md) + 18px + var(--space-md));
+  padding-top: var(--space-2xs);
+  line-height: 1.3;
+}
+.olv-workbench-status.is-note::before { left: var(--space-md); }
+
+/* ── Actions ──────────────────────────────────────────────────────────────
+   The section's tools: one bright button, two chips, a select and quiet
+   buttons on a compact row that wraps. Collapse and Close are a group of
+   their own at the end of the first row, so a wrapped tool row never moves
+   them and they stay in reach while the dock is collapsed to its title bar. */
+.olv-workbench-actions {
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+.olv-workbench-panel-actions {
+  flex: none;
+  display: flex; align-items: center;
+  gap: var(--space-xs);
+}
+:is(.olv-workbench-actions, .olv-workbench-panel-actions) > :is(.olv-lt-go, .olv-lt-beam, .olv-lt-quiet, .olv-lt-chip, .olv-workbench-select) {
+  align-self: center;
+  min-height: 28px;
+  white-space: nowrap;
+}
+.olv-workbench-btn:is(.olv-lt-go, .olv-lt-beam) {
+  gap: var(--space-sm);
+  padding: var(--space-2xs) var(--space-xl) var(--space-2xs) 3px;
+  font: 600 var(--text-sm) / 1.2 var(--font);
+}
+.olv-workbench-btn.olv-lt-go,
+.olv-workbench-btn.olv-lt-go:hover { color: var(--text); }
+.olv-workbench-btn.olv-lt-beam,
+.olv-workbench-btn.olv-lt-beam:hover { color: var(--on-accent); }
+.olv-workbench-btn:is(.olv-lt-go, .olv-lt-beam)::before {
+  content: "";
+  flex: none;
+  width: 22px; height: 22px;
+  border-radius: 50%;
+}
+/* Go: a play mark on the gradient disc. */
+.olv-workbench-btn.olv-lt-go::before {
+  background:
+    conic-gradient(from 240deg at 100% 50%, var(--on-accent) 60deg, transparent 0) 58% 50% / 8px 10px no-repeat,
+    linear-gradient(135deg, var(--accent), var(--cyan));
+}
+/* Beam: an arrow down on the dark disc. */
+.olv-workbench-btn.olv-lt-beam::before {
+  background:
+    conic-gradient(from -45deg at 50% 100%, var(--cyan) 90deg, transparent 0) 50% 12px / 10px 5px no-repeat,
+    linear-gradient(var(--cyan), var(--cyan)) 50% 5px / 2px 8px no-repeat,
+    var(--well);
+}
+/* A pressed chip: the fill of the chip, not the tint the button had before. */
+.olv-workbench-btn.olv-lt-chip.is-active { border-color: transparent; color: var(--on-accent); }
+.olv-workbench-btn.olv-lt-chip[aria-pressed="true"]:hover { color: var(--on-accent); }
+.olv-workbench-btn:is(.olv-lt-go, .olv-lt-beam, .olv-lt-quiet, .olv-lt-chip):disabled { opacity: 0.4; cursor: not-allowed; }
+/* Which returns the plot draws: a choice among three, edged like a chip. */
+.olv-workbench-select {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: 0 var(--space-md);
+  border: 1px solid var(--lt-ring);
+  border-radius: var(--radius-md);
+  background-color: var(--well);
+  color: var(--text);
+  font: 600 var(--text-sm) / 1.2 var(--font);
+}
+.olv-workbench-select:hover { border-color: var(--cyan); }
+.olv-workbench-select:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* ── Plot frame and figures ───────────────────────────────────────────────
+   The plot sits in a well; so do the figures beside it, one label and value
+   to a row. A short value is a figure: it stays on one line with its unit, at
+   the right. A long one reads as a sentence under its label. A caveat row is
+   a notice. */
+.olv-workbench-plot {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--well);
+  overflow: hidden;
+}
+.olv-workbench-detail {
+  box-sizing: border-box;
+  width: 248px;
+  padding: var(--space-xs) var(--space-lg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--well);
+}
+.olv-workbench-detail-row {
+  flex-wrap: wrap; align-items: baseline;
+  gap: 0 var(--space-md);
+  padding: var(--space-xs) 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.olv-workbench-detail-row:last-child { border-bottom: 0; }
+.olv-workbench-detail-key { color: var(--text-dim); }
+.olv-workbench-detail-value {
+  min-width: 0;
+  margin-left: auto;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+.olv-workbench-detail-row.is-figure > .olv-workbench-detail-value { white-space: nowrap; }
+.olv-workbench-detail-row:not(.is-figure) { flex-direction: column; align-items: stretch; }
+.olv-workbench-detail-row:not(.is-figure) > .olv-workbench-detail-value {
+  margin-left: 0;
+  line-height: 1.4;
+  text-align: start;
+}
+.olv-workbench-detail-row.is-note { padding-left: calc(18px + var(--space-md)); }
+.olv-workbench-detail-row.is-note::before { top: var(--space-xs); }
+.olv-workbench-detail-row.is-note > .olv-workbench-detail-key { color: var(--lt-note-ink); font-weight: 600; }
+.olv-workbench-detail-row.is-note > .olv-workbench-detail-value {
+  color: var(--lt-note-ink);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+.olv-workbench-detail-empty { color: var(--text-dim); line-height: 1.45; }
+.olv-workbench-readout { color: var(--lt-ink); }
+
+/* ── Phone and touch ──────────────────────────────────────────────────────
+   A 44 px target for every control of the header. */
+@media (pointer: coarse), (max-width: 767px) {
+  :is(.olv-workbench-actions, .olv-workbench-panel-actions) > :is(.olv-lt-go, .olv-lt-beam, .olv-lt-quiet, .olv-lt-chip, .olv-workbench-select),
+  .olv-workbench-title-input { min-height: var(--target-touch); }
+}
+/* A tablet keeps its 48 px close button (99y4-tablet-touch.css). */
+@media (pointer: coarse) and (hover: none) and (min-width: 768px) and (min-height: 600px) {
+  .olv-workbench-panel-actions > .olv-workbench-close.olv-lt-quiet { min-height: 48px; }
+}
+/* A window narrowed to a phone's width while the dock is open (it does not
+   open at that width): the name and scope take the first row and the actions
+   the rows under it, from the left. The figures go under the plot and scroll. */
+@media (max-width: 767px) {
+  .olv-workbench-head { flex-direction: column; align-items: stretch; }
+  .olv-workbench-titles { flex: none; min-width: 0; }
+  .olv-workbench-title-input { max-width: none; }
+  .olv-workbench-actions { justify-content: flex-start; }
+  .olv-workbench-panel-actions { justify-content: flex-end; }
+  .olv-workbench-body { flex-direction: column; gap: var(--space-sm); }
+  .olv-workbench-plotwrap { min-height: 96px; }
+  .olv-workbench-detail { width: auto; max-height: 30%; min-height: 64px; }
+}
+
+/* High contrast: the bright button's glow is dropped by the track; here the
+   wells take a full edge. */
+@media (forced-colors: none) {
+  body.olv-theme-high-contrast :is(.olv-workbench-plot, .olv-workbench-detail, .olv-workbench-detail-row) { border-color: var(--hairline-strong); }
+}
+
+/* Forced colours: the marks and rings are fills and gradients, which this
+   mode drops, so each is drawn again in system colours. */
+@media (forced-colors: active) {
+  .olv-workbench-splitter::after { forced-color-adjust: none; background: CanvasText; }
+  .olv-workbench-splitter:hover::after,
+  .olv-workbench-splitter:focus-visible::after { background: Highlight; }
+  .olv-workbench-btn:is(.olv-lt-go, .olv-lt-beam)::before {
+    forced-color-adjust: none;
+    box-sizing: border-box;
+    border: 1px solid ButtonText;
+  }
+  .olv-workbench-btn.olv-lt-go::before {
+    background:
+      conic-gradient(from 240deg at 100% 50%, ButtonText 60deg, transparent 0) 58% 50% / 8px 10px no-repeat,
+      ButtonFace;
+  }
+  .olv-workbench-btn.olv-lt-beam::before {
+    background:
+      conic-gradient(from -45deg at 50% 100%, ButtonText 90deg, transparent 0) 50% 11px / 10px 5px no-repeat,
+      linear-gradient(ButtonText, ButtonText) 50% 4px / 2px 8px no-repeat,
+      ButtonFace;
+  }
+  .olv-workbench-btn:is(.olv-lt-go, .olv-lt-beam) { border: 2px solid ButtonText; color: ButtonText; }
+  .olv-workbench-select,
+  .olv-workbench-title-input { border-color: ButtonText; }
+  .olv-workbench-plot,
+  .olv-workbench-detail { border-color: CanvasText; }
+  .olv-workbench-basis.olv-lt-note,
+  .olv-workbench-status.is-note,
+  .olv-workbench-detail-row.is-note,
+  .olv-workbench-detail-row.is-note > :is(.olv-workbench-detail-key, .olv-workbench-detail-value),
+  .olv-workbench-readout { color: CanvasText; }
+  .olv-workbench-basis.olv-lt-note::before,
+  .olv-workbench-status.is-note::before,
+  .olv-workbench-detail-row.is-note::before {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}

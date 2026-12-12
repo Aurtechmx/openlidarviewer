@@ -139,7 +139,7 @@ test('Export mode: the contour map sheet button downloads the PDF', async ({ pag
   // The Contour Studio PDF of the same scan, with the Studio's starting
   // purpose, is the same sheet: only the generated time differs.
   await openAnalysePage(page, 'contours'); // Make contours: Contour Studio opens
-  await page.locator('.olv-cs-export-btn', { hasText: /^PDF$/ }).click({ timeout: 20_000 });
+  await page.locator('.olv-cs-export-btn', { hasText: /^Contour map sheet \(PDF\)$/ }).click({ timeout: 20_000 });
   await expect(dialog).toBeVisible({ timeout: 20_000 });
   const [studio] = await Promise.all([
     page.waitForEvent('download', { timeout: 60_000 }),
@@ -231,7 +231,11 @@ test('Export mode: the map sheet offers the scan\'s measurements, checked', asyn
   await group.getByRole('button', { name: 'Contour map sheet (PDF)' }).click();
   const dialog = page.locator('.olv-modal[role="dialog"]');
   await expect(dialog).toBeVisible({ timeout: 20_000 });
+  // The include boxes fold under More options, closed until asked for.
   const option = dialog.getByLabel('Include measurements');
+  await expect(option).toBeHidden();
+  await dialog.getByText('More options', { exact: true }).click();
+  await expect(option).toBeVisible();
   await expect(option).toBeChecked();
   await expect(option).toBeEnabled();
   await expect(dialog.getByText(/^1 measurement\. Light and Dark draw them lettered/)).toBeVisible();
@@ -272,18 +276,21 @@ test('Export mode: the map sheet offers no work picked on another open scan', as
     return dialog;
   };
   let dialog = await openDialog();
-  const boxes = dialog.locator('input[type="checkbox"]');
-  await expect(boxes).toHaveCount(2);
-  await expect(boxes.nth(1)).toBeDisabled();
-  await expect(boxes.nth(1)).not.toBeChecked();
+  // Remember under Prepared by, then the two include boxes under More options.
+  await expect(dialog.locator('input[type="checkbox"]')).toHaveCount(3);
+  await dialog.getByText('More options', { exact: true }).click();
+  const measurements = dialog.getByLabel('Include measurements');
+  await expect(measurements).toBeDisabled();
+  await expect(measurements).not.toBeChecked();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
   // A's own distance is offered.
   await distanceOn('survey-a.las');
   expect(await taken()).toBe(2);
   dialog = await openDialog();
-  await expect(boxes.nth(1)).toBeEnabled();
-  await expect(boxes.nth(1)).toBeChecked();
+  await dialog.getByText('More options', { exact: true }).click();
+  await expect(measurements).toBeEnabled();
+  await expect(measurements).toBeChecked();
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), dialog.getByRole('button', { name: 'Export PDF' }).click()]);
   expect(readFileSync((await download.path())!).subarray(0, 5).toString('latin1')).toBe('%PDF-');
 });

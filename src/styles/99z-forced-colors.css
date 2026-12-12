@@ -70,9 +70,98 @@
   /* 4 · Disabled controls must stay distinguishable without opacity, which
      forced-colors ignores. */
   .olv-tool:disabled,
-  .olv-btn:disabled,
+  :is(.olv-export-btn, .olv-analyse-dl, .olv-analyse-run, .olv-bc-convert, .olv-bc-dlall, .olv-bc-row-dl,
+    .olv-url-btn, .olv-view-save, .olv-view-go, .olv-cl-solo, .olv-cl-showall, .olv-mp-profile-pdf,
+    .olv-object-run-anyway, .olv-modal-btn, .olv-primary-action):disabled,
   button:disabled {
     color: GrayText;
     border-color: GrayText;
+  }
+
+  /* 5 · Class swatches. Each one is the class's colour and nothing else, so
+     the system palette would blank it. Keep the colour, and outline it so
+     it still reads against the forced background. */
+  .olv-cl-swatch,
+  .olv-data-class-swatch {
+    forced-color-adjust: none;
+    outline: 1px solid CanvasText;
+  }
+
+  /* 6 · Step track (99y6-lit-track.css). Its dots and lines are fills,
+     gradients and glows, which this mode drops. Each state gets a system
+     colour and a shape of its own: a filled dot for done, a thick ring for
+     next and for the current tab, a thin ring for the rest; a thick line for
+     the finished part, dashes for the running part. */
+  .olv-lt-dot,
+  .olv-lt-line,
+  .olv-lt-tab > .olv-lt-dot::before,
+  .olv-lt-tab > .olv-lt-dot::after {
+    forced-color-adjust: none;
+    box-shadow: none;
+  }
+  .olv-lt-dot {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .olv-lt-dot.is-done,
+  .olv-lt-tab.is-lit > .olv-lt-dot {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .olv-lt-dot.is-next,
+  .olv-lt-dot.is-here,
+  .olv-lt-tab.is-active > .olv-lt-dot {
+    border: 3px solid Highlight;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .olv-lt-dot.is-note { border: 2px solid CanvasText; }
+  .olv-lt-line,
+  .olv-lt-tab > .olv-lt-dot::before,
+  .olv-lt-tab > .olv-lt-dot::after { background: GrayText; }
+  .olv-lt-line.is-lit,
+  .olv-lt-tab.is-lit > .olv-lt-dot::before,
+  .olv-lt-tab.is-lit > .olv-lt-dot::after,
+  .olv-lt-tab.is-active > .olv-lt-dot::before {
+    background: Highlight;
+    outline: 1px solid Highlight;
+  }
+  .olv-lt-line.is-running { background: repeating-linear-gradient(90deg, Highlight 0 6px, Canvas 6px 16px); }
+  .olv-lt-stop-mark > .olv-lt-line.is-running { background: repeating-linear-gradient(180deg, Highlight 0 6px, Canvas 6px 16px); }
+  .olv-lt-step,
+  .olv-lt-fact,
+  .olv-lt-note { color: CanvasText; }
+  .olv-lt-well { border-color: CanvasText; }
+  .olv-lt-go-mark { border: 1px solid ButtonText; }
+  /* The quiet buttons have no fill and an unseen border, so the border is
+     their only edge here. */
+  .olv-lt-quiet:not(:disabled),
+  .olv-export-panel .olv-export-product-btn:not(:disabled),
+  .olv-sp-modal .olv-modal-actions > .olv-modal-cancel:not(:disabled),
+  .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-cancel:not(:disabled) { border-color: ButtonBorder; }
+  .olv-lt-beam::after { display: none; }
+  /* The switch says on with a filled track and the thumb at the far end; the
+     chosen option of a pick keeps its line. */
+  .olv-lt-switch { forced-color-adjust: none; border-color: ButtonText; background: Canvas; }
+  .olv-lt-switch::before { background: ButtonText; }
+  .olv-lt-switch:checked,
+  .olv-lt-switch[aria-checked='true'],
+  .olv-lt-switch[aria-pressed='true'] { border-color: Highlight; background: Highlight; }
+  .olv-lt-switch:checked::before,
+  .olv-lt-switch[aria-checked='true']::before,
+  .olv-lt-switch[aria-pressed='true']::before { background: HighlightText; }
+  .olv-lt-pick-option { color: ButtonText; }
+  .olv-lt-pick-option[aria-pressed='true'],
+  .olv-lt-pick-option[aria-checked='true'],
+  .olv-lt-pick-option.is-active { border-bottom-color: Highlight; color: CanvasText; }
+  .olv-lt-chip[aria-pressed='true'],
+  .olv-lt-chip[aria-checked='true'],
+  .olv-lt-chip.is-on {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
   }
 }

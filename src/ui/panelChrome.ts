@@ -340,15 +340,27 @@ export function containPanelWheel(panel: HTMLElement): void {
 export interface ToastAction {
   readonly label: string;
   readonly onClick: () => void;
+  /**
+   * The bright button of the toast. With none named the first action is the
+   * bright one. Naming one changes the look only: the buttons keep their
+   * order, so the focus order is the caller's.
+   */
+  readonly primary?: boolean;
 }
 
 export interface ToastHost {
   /**
    * Show `message`, replacing whatever the toast showed before. With `action`
-   * a button follows the text and the toast stays 8 s instead of 6, since an
-   * action needs reading and reaching.
+   * (one, or a short list) buttons follow the text and the toast stays 8 s
+   * instead of 6, since an action needs reading and reaching.
    */
-  readonly show: (message: string, action?: ToastAction) => void;
+  readonly show: (message: string, action?: ToastAction | readonly ToastAction[]) => void;
+  /**
+   * Show the guidance for a tool the user just chose. On the phone layout it
+   * goes to the front of the transient lane instead of waiting behind passive
+   * notices; the cards it passes keep their order and show after it.
+   */
+  readonly hint: (message: string) => void;
   /**
    * Hide the toast now if it is offering an action (a suggestion such as
    * "Terrain scan ready"); a plain message is left to its timer.
@@ -414,47 +426,60 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
       appTransientLane().release(root);
     },
     show(message, action) {
-      if (timer !== null) clearTimeout(timer);
-      offersAction = !!action;
-      if (root === null) {
-        root = el('div', { className: 'olv-lasso-toast' });
-        // The toast is the only feedback channel for several flows (tool
-        // hints, rejected opens), so assistive tech hears it.
-        root.setAttribute('role', 'status');
-        root.setAttribute('aria-live', 'polite');
-        host().append(root);
-      }
-      root.replaceChildren(el('span', { className: 'olv-lasso-toast-msg', text: message }));
-      if (action) {
-        const btn = el('button', { className: 'olv-lasso-toast-action', text: action.label, tip: action.label });
-        btn.type = 'button';
-        btn.addEventListener('click', () => {
-          btn.blur();
-          action.onClick();
-        });
-        root.append(btn);
-      }
-      root.classList.add('olv-visible');
-      const shown = root;
-      // On a phone the toast waits its turn behind another transient card, and
-      // its timer starts only once it is on screen (transientLane.ts).
-      appTransientLane().claim(shown, () => {
-        if (timer !== null) clearTimeout(timer);
-        liftAboveNavbar(shown);
-        timer = setTimeout(() => {
-          shown.classList.remove('olv-visible');
-          appTransientLane().release(shown);
-        }, action ? 8000 : 6000);
-      }, {
-        // Sent back behind the Project card: the timer stops, so the toast is
-        // not dropped while it waits, and restarts when it returns.
-        onBack: () => {
-          if (timer !== null) clearTimeout(timer);
-          timer = null;
-        },
-      });
+      present(message, action, false);
+    },
+    hint(message) {
+      present(message, undefined, true);
     },
   };
+
+  function present(message: string, action: ToastAction | readonly ToastAction[] | undefined, first: boolean): void {
+    if (timer !== null) clearTimeout(timer);
+    const actions: readonly ToastAction[] = action === undefined ? [] : 'label' in action ? [action] : action;
+    offersAction = actions.length > 0;
+    if (root === null) {
+      root = el('div', { className: 'olv-lasso-toast' });
+      // The toast is the only feedback channel for several flows (tool
+      // hints, rejected opens), so assistive tech hears it.
+      root.setAttribute('role', 'status');
+      root.setAttribute('aria-live', 'polite');
+      host().append(root);
+    }
+    root.replaceChildren(el('span', { className: 'olv-lasso-toast-msg', text: message }));
+    const named = actions.some((a) => a.primary);
+    for (const a of actions) {
+      const role = !named ? '' : a.primary ? ' is-primary' : ' is-quiet';
+      const btn = el('button', { className: `olv-lasso-toast-action${role}`, text: a.label, tip: a.label });
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        btn.blur();
+        a.onClick();
+      });
+      root.append(btn);
+    }
+    root.classList.add('olv-visible');
+    const shown = root;
+    // On a phone the toast waits its turn behind another transient card, and
+    // its timer starts only once it is on screen (transientLane.ts).
+    appTransientLane().claim(shown, () => {
+      if (timer !== null) clearTimeout(timer);
+      liftAboveNavbar(shown);
+      timer = setTimeout(() => {
+        shown.classList.remove('olv-visible');
+        appTransientLane().release(shown);
+      }, actions.length > 0 ? 8000 : 6000);
+    }, {
+      // A tool hint the user asked for takes the front; a passive notice
+      // waits its turn.
+      first,
+      // Sent back behind the Project card: the timer stops, so the toast is
+      // not dropped while it waits, and restarts when it returns.
+      onBack: () => {
+        if (timer !== null) clearTimeout(timer);
+        timer = null;
+      },
+    });
+  }
 }
 
 let sharedToast: ToastHost | null = null;

@@ -7,7 +7,7 @@
  * as one ArrayBuffer. These cases pin the bridge that routes a `buildThenStream`
  * LAS to worker → OPFS → OlvTileSource → streaming attach instead.
  *
- * The INSTRUMENTED case is the one the audit asked for: a range source that
+ * The INSTRUMENTED case uses a range source that
  * counts every read and records the largest single one, and a File whose
  * whole-file `arrayBuffer()` is a spy, so the test can prove the open never
  * materialises the file — the largest read is a bounded batch, far smaller than
@@ -201,7 +201,7 @@ describe('openLocalHeavyLas — the out-of-core local LAS bridge', () => {
     // The resulting cloud reports the right point count.
     expect(attached.sourcePointCount).toBe(n);
 
-    // THE AUDIT'S ASSERTION. No whole-file read happened: File.arrayBuffer was
+    // THE KEY ASSERTION. No whole-file read happened: File.arrayBuffer was
     // never called, and the largest single ranged read is bounded — the sliced
     // reader's fixed header cap plus one batch — so it does NOT scale with the
     // file and is far smaller than it.

@@ -25,6 +25,16 @@ export const KEY_CREATION_EXPLANATION =
   'Every report you sign carries this key\'s id, so anyone holding two of them can tell the same key signed both. ' +
   'A signature shows that the holder of this key signed the report. It does not show who that person is.';
 
+// The status line of the last block built. The Export panel rebuilds this block
+// when it refreshes, and the new block shows the same status, so a refresh does
+// not replace the line the user just read.
+let lastStatus = '';
+const CREATED = 'Signing key created. Reports will be signed.';
+// The newest block's resync. A key created on a block that a refresh has since
+// replaced must show on the replacement, or its box would read off while
+// reports are signed.
+let resyncLatest: (() => void) | null = null;
+
 export function buildReportSigningControls(backend: SigningKeyBackend = indexedDbBackend): HTMLElement {
   const root = el('div', { className: 'olv-sign' });
   root.setAttribute('data-testid', 'report-signing');
@@ -47,7 +57,7 @@ export function buildReportSigningControls(backend: SigningKeyBackend = indexedD
   status.setAttribute('data-testid', 'report-sign-status');
   root.append(row, body, status);
 
-  const say = (t: string): void => { status.textContent = t; };
+  const say = (t: string): void => { status.textContent = t; lastStatus = t; };
   // Each toggle starts a new run. A run that finds it is no longer the latest, or
   // finds the box unchecked, stops without touching the signing choice.
   let run = 0;
@@ -154,9 +164,11 @@ export function buildReportSigningControls(backend: SigningKeyBackend = indexedD
           box.checked = true;
           setReportSigningRequested(true);
           showKeyControls(key);
-          say('Signing key created. Reports will be signed.');
-        } catch {
-          say('The key could not be created in this browser. Reports stay unsigned.');
+          say(CREATED);
+          if (resyncLatest !== resync) resyncLatest?.();
+        } catch (e) {
+          // A SigningError names the cause, such as a browser that cannot store the key.
+          say(e instanceof SigningError ? e.message : 'The key could not be created in this browser. Reports stay unsigned.');
         }
       })();
     });
@@ -180,7 +192,8 @@ export function buildReportSigningControls(backend: SigningKeyBackend = indexedD
         if (key) {
           setReportSigningRequested(true);
           showKeyControls(key);
-          say('Reports will be signed with your key.');
+          // Keep a creation notice across a panel refresh; it says the same and more.
+          say(lastStatus === CREATED ? CREATED : 'Reports will be signed with your key.');
         } else {
           box.checked = false;
           setReportSigningRequested(false);
@@ -197,6 +210,13 @@ export function buildReportSigningControls(backend: SigningKeyBackend = indexedD
     })();
   };
   box.addEventListener('change', apply);
+  const resync = (): void => {
+    if (reportSigningRequested() && !box.checked) {
+      box.checked = true;
+      apply();
+    }
+  };
+  resyncLatest = resync;
   // The panel rebuilds this block when its measurements change. A choice made
   // earlier must show as made, or the file would be signed while the box reads off.
   if (reportSigningRequested()) {

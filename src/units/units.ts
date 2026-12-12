@@ -132,6 +132,62 @@ export function toMetresIfKnown(v: SourceUnits, scale: LinearUnitScale): Metres 
   return scale.known ? metres(raw(v) * scale.metresPerUnit) : null;
 }
 
+/**
+ * The name of a linear-unit code for report text: "US survey foot (1200/3937 m)"
+ * for `us-survey-foot`, "international foot (0.3048 m)" for `foot`. `metre`
+ * and `unknown` read as themselves; any other text passes through unchanged.
+ */
+export function linearUnitName(unit: string): string {
+  switch (unit) {
+    case 'us-survey-foot': return 'US survey foot (1200/3937 m)';
+    case 'foot': return 'international foot (0.3048 m)';
+    default: return unit;
+  }
+}
+
+/**
+ * The report phrase for heights held in another unit than the grid: "heights
+ * in metres", "heights in US survey feet (1200/3937 m)".
+ */
+export function heightsInPhrase(unit: string): string {
+  const plural: Record<string, string> = {
+    metre: 'metres',
+    foot: 'international feet (0.3048 m)',
+    'us-survey-foot': 'US survey feet (1200/3937 m)',
+  };
+  return `heights in ${plural[unit] ?? unit}`;
+}
+
+/**
+ * Median nearest-neighbour spacing in horizontal source units for a scan whose
+ * heights are in another unit (a US survey foot grid with metre heights). The
+ * probe points are gathered with the estimator's own stride (every n/2000th)
+ * and each height times `zScale` (vertical metres-per-unit over horizontal),
+ * so the 3-D distance is in one unit. The third coordinate is the height, so
+ * a caller passes a `zScale` other than 1 only for a layer whose up axis is Z.
+ * Memoised per buffer, scale and declared total; 0 when nothing is measured.
+ */
+export function spacingInHorizontalUnits(
+  xyz: Float32Array,
+  declaredPointCount: number | null | undefined,
+  zScale: number,
+  estimate: (probe: number[], p: { probeSamples: number; sourcePointCount: number }) => number,
+): number {
+  const declared = Number.isFinite(declaredPointCount) && (declaredPointCount as number) > 0 ? Math.floor(declaredPointCount as number) : 0;
+  const hit = spacingMemo.get(xyz);
+  if (hit && hit.zScale === zScale && hit.declared === declared) return hit.value;
+  const n = Math.floor(xyz.length / 3);
+  const stride = Math.max(1, Math.floor(n / Math.min(n, 2000)));
+  const probe: number[] = [];
+  for (let i = 0; n >= 4 && i < n; i += stride) probe.push(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2] * zScale);
+  const value = probe.length > 0 && Number.isFinite(zScale) && zScale > 0
+    ? estimate(probe, { probeSamples: probe.length / 3, sourcePointCount: Math.max(n, declared) })
+    : 0;
+  spacingMemo.set(xyz, { zScale, declared, value });
+  return value;
+}
+const spacingMemo = new WeakMap<Float32Array, { zScale: number; declared: number; value: number }>();
+
 // ── Angular conversions. ─────────────────────────────────────────────────────
 export const radToDeg = (r: Radians): Degrees => degrees(raw(r) * DEG_PER_RAD);
 export const degToRad = (d: Degrees): Radians => radians(raw(d) / DEG_PER_RAD);

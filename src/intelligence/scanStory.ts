@@ -31,6 +31,11 @@ import type {
   CoverageBucket,
 } from '../terrain/datasetIntelligence';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
+import { derivedSupportText } from '../render/class/classifyCopy';
+import { producerClassesEditedInViewer, type ClassOriginFacts } from '../model/PointCloud';
+import { CLASSES_EDITED_IN_VIEWER_LABEL } from '../export/clearedClassNote';
+import { RESIDENT_SET_REASON, type BasisHold } from '../terrain/export/analysedBasis';
+import { truncationOf } from '../io/truncation';
 
 /** Surface-quality / fitness tier, mirroring terrainAssessment's axis. */
 export type FitnessTier = 'Good' | 'Preview' | 'Limited' | 'Blocked' | 'Unknown';
@@ -56,6 +61,12 @@ export interface ScanStoryInputs {
    * bounding box alone.
    */
   readonly dataAreaM2?: number;
+  /**
+   * Scans the terrain run read together, when more than one. The data area
+   * then covers all of them, while the point count and bounding box are the
+   * active scan's, so the headline states the two apart.
+   */
+  readonly dataAreaScanCount?: number;
   /** Surface-quality verdict from terrainAssessment. */
   readonly surfaceTier?: FitnessTier;
   /** The terrain/inspection product grades (the bestFor / caution / not split). */
@@ -70,19 +81,101 @@ export interface ScanStoryInputs {
   readonly densityBasis?: DensityBasis;
   readonly groundVisibility?: GroundVisibilityBucket;
   readonly coverageMode?: CoverageBucket | 'unknown';
+  /**
+   * The streamed source's hierarchy is whole and every record it declares is
+   * now resident while the coverage is still 'resident-only': the terrain
+   * result read part of the stream and the rest loaded after it. The items then ask for a re-run, not
+   * for more streaming (see {@link storyCoverageFields}).
+   */
+  readonly streamComplete?: boolean;
+  /**
+   * The point export reads every point inside a Keep inside clip box from the
+   * streamed file (Convert at full resolution ticked): the point export is not
+   * limited to the streamed-in part, though terrain products still are.
+   */
+  readonly pointExportFullRead?: boolean;
+  /**
+   * The active scan is a truncated file: it holds fewer records than its header
+   * declares. Its figures describe the points read, not a sample, so the scope
+   * names the truncated file (see {@link storyCoverageFields}).
+   */
+  readonly coverageTruncated?: boolean;
   /** Georeferencing knowledge. */
   readonly crsKnown?: boolean;
   readonly datumKnown?: boolean;
-  /** Classification provenance + (for derived) its 0..1 confidence. */
-  readonly classification?: 'none' | 'source' | 'cleared' | 'derived';
+  /**
+   * The local frame the scan declares (a WKT LOCAL_CS or ENGCRS name), read
+   * only when `crsKnown` is false: the coordinate system is then a local frame
+   * with no tie to the Earth, not unknown.
+   */
+  readonly localFrameName?: string | null;
+  /**
+   * Classification provenance + (for derived) its 0..1 confidence. `edited`:
+   * the producer's classes with hand edits made in the viewer (see
+   * {@link storyClassification}).
+   */
+  readonly classification?: 'none' | 'source' | 'edited' | 'cleared' | 'derived' | 'unknown';
   readonly classConfidence?: number | null;
+  /**
+   * Export readiness of the latest terrain run, as the Analyse panel states it
+   * on the analysed basis. Absent before a run. Terrain products are not
+   * export-ready here while the panel says Preview.
+   */
+  readonly terrainExportReadiness?: 'Ready' | 'Preview' | 'Blocked';
+  /**
+   * The panel's reason when the analysed basis alone (a sample, a drawn area)
+   * holds an otherwise Ready run at Preview. Listed as an item to review.
+   */
+  readonly terrainBasisNote?: string;
+  /** What part of the scan that basis read (a drawn area, a clip box, a truncated file, a sample). */
+  readonly terrainBasisHold?: BasisHold;
+  /**
+   * The truncated scans the latest terrain run read, by name. When the active
+   * scan is complete, a truncated basis is another scan's, so the story names
+   * it as the run's basis and the active scan keeps its own scope.
+   */
+  readonly terrainBasisTruncatedScans?: readonly string[];
+  /**
+   * The analysed scan is streamed: 'copc' when Export can read every point
+   * inside a clip box from it at full resolution, 'other' for any other
+   * stream. Absent for a loaded scan. See {@link basisStreamOf}.
+   */
+  readonly terrainBasisStream?: 'copc' | 'other';
+  /**
+   * Why the latest terrain run is out of date (the classes, the coordinate
+   * system or the clip box changed after it ran), or absent while it is
+   * current. Its exports wait for a new run, so the Story recommends none of
+   * its products and the review lists this on any scope.
+   */
+  readonly terrainStaleNote?: string;
+  /**
+   * Why the latest run's terrain verdict sits below Good when the panel names
+   * one cause for it: ground from the SMRF filter, not the producer's class 2,
+   * or the quality gate's own Preview cause. The same wording the Terrain panel
+   * and the report give; absent otherwise.
+   */
+  readonly terrainVerdictNote?: string;
+  /**
+   * Why the latest current terrain run drew no contour lines, or absent when it
+   * drew some. Its contour sheet and PNG are refused, so the review names the
+   * DEM as the only terrain product ready and lists this reason.
+   */
+  readonly noContourReason?: string;
 }
+
+/** The terrain report's Best for uses on a Preview surface, as Story labels. */
+export const PREVIEW_BEST_FOR: readonly string[] = ['Profile review', 'Measurement', 'Terrain inspection'];
+
+/** The terrain report's Best for use on a Limited surface, as a Story label. */
+export const LIMITED_BEST_FOR: readonly string[] = ['Visual inspection only'];
 
 /** The Dataset Story — render-ready. */
 export interface ScanStory {
   readonly headline: string;
   readonly assessment: FitnessTier;
   readonly primaryLimiter: string;
+  /** Why the terrain verdict sits where it does, as the Terrain panel states it; absent when there is none. */
+  readonly verdictCause?: string;
   readonly bestFor: readonly string[];
   readonly useCaution: readonly string[];
   readonly notRecommended: readonly string[];
@@ -98,6 +191,8 @@ export interface ExportHealthRow {
   readonly label: string;
   readonly value: string;
   readonly tier: HealthTier;
+  /** An item's sentence already states this row's fact, so the panel leaves the row out. */
+  readonly restatesItem?: boolean;
 }
 
 /**
@@ -121,8 +216,117 @@ export interface ExportHealth {
   readonly items: readonly ExportHealthItem[];
 }
 
+/** What the story reads off a stream: its point counts, and whether its hierarchy is whole. */
+export type StreamCounts = {
+  readonly residentPointCount: number;
+  readonly sourcePointCount: number | null;
+  readonly octree: { readonly isComplete: boolean };
+};
+
+/**
+ * The coverage a streamed scan's story states. The dataset summary marks a
+ * stream 'resident-only' when it attaches and does not revisit it. Once its
+ * hierarchy is whole and every record the source declares is resident
+ * ({@link streamFullyLoaded}), the scope is the full cloud. The export
+ * panel's reduced-view check ({@link streamIsReducedView}) uses the same test,
+ * so its point basis reads "full file" only then.
+ */
+export function storyCoverage(
+  bucket: CoverageBucket | undefined,
+  stream: StreamCounts | null | undefined,
+): CoverageBucket | undefined {
+  if (bucket !== 'resident-only' || !stream) return bucket;
+  return streamFullyLoaded(stream) ? 'full' : bucket;
+}
+
+/**
+ * The stream's hierarchy is whole and every record it declares is resident.
+ * A terrain run is stamped 'resident-only' unless its hierarchy is whole, so a
+ * re-run can only clear that stamp when this is true. A preview sample shown
+ * while a file's index builds is never whole. False when the total is unknown.
+ */
+export function streamFullyLoaded(stream: StreamCounts | null | undefined): boolean {
+  if (!stream || !stream.octree.isComplete) return false;
+  const total = stream.sourcePointCount;
+  return total !== null && Number.isFinite(total) && total > 0 && stream.residentPointCount >= total;
+}
+
+/**
+ * The export panel's reduced-view check for a streamed scan with no active
+ * static cloud. A stream is reduced until {@link streamFullyLoaded}, so a
+ * preview sample or a partly streamed cloud reads "display sample", as the
+ * story's scope does. False when no stream is attached.
+ */
+export function streamIsReducedView(stream: StreamCounts | null | undefined): boolean {
+  return stream != null && !streamFullyLoaded(stream);
+}
+
+/**
+ * The story coverage for the scan in view. An active static cloud keeps the
+ * summary's bucket as it is; only a streamed scan is read by its resident count.
+ * A terrain result computed on part of a stream (`runCoverage` 'resident-only')
+ * keeps the scope at 'resident-only' after the rest streams in, so the story
+ * still says the result needs a re-run.
+ */
+export function storyCoverageFor(
+  bucket: CoverageBucket | undefined,
+  activeCloud: object | null | undefined,
+  stream: StreamCounts | null | undefined,
+  runCoverage?: CoverageBucket,
+): CoverageBucket | undefined {
+  if (activeCloud) return bucket;
+  return runCoverage === 'resident-only' ? 'resident-only' : storyCoverage(bucket, stream);
+}
+
+/**
+ * The story's coverage fields for the scan in view: {@link storyCoverageFor},
+ * plus `streamComplete` when a terrain run on part of a stream is still on
+ * screen after the whole stream has loaded ({@link streamFullyLoaded}).
+ */
+export function storyCoverageFields(
+  bucket: CoverageBucket | undefined,
+  activeCloud: object | null | undefined,
+  stream: StreamCounts | null | undefined,
+  runCoverage?: CoverageBucket,
+): Pick<ScanStoryInputs, 'coverageMode' | 'streamComplete' | 'coverageTruncated'> {
+  const coverageMode = storyCoverageFor(bucket, activeCloud, stream, runCoverage);
+  const complete = !activeCloud && coverageMode === 'resident-only' && streamFullyLoaded(stream);
+  // The summary files a truncated file under 'sampled' (or 'display-sample'
+  // when also reduced for display); the cloud itself says it is truncated.
+  const truncated = activeCloud ? truncationOf(activeCloud as Parameters<typeof truncationOf>[0]) !== null : false;
+  return { coverageMode, ...(complete ? { streamComplete: true } : {}), ...(truncated ? { coverageTruncated: true } : {}) };
+}
+
+/**
+ * The active scan is a truncated file, from its load. The basis of the latest
+ * run does not decide it: that run may have read a truncated scan beside the
+ * active one, or in its place (see {@link runReadTruncatedScan}).
+ */
+function truncatedScan(i: ScanStoryInputs): boolean {
+  return i.coverageMode !== 'resident-only' && i.coverageTruncated === true;
+}
+
+/** The latest run's basis is a truncated file and the active scan is not: the run read another, truncated scan. */
+function runReadTruncatedScan(i: ScanStoryInputs): boolean {
+  return i.terrainBasisHold === 'truncated' && i.coverageTruncated !== true;
+}
+
+/** The run's truncated basis, naming the truncated scans it read when they are known. */
+function truncatedRunNote(names: readonly string[] = []): string {
+  const what = names.length > 1 ? `truncated files, ${names.join(' and ')}` : names.length === 1 ? `a truncated file, ${names[0]}` : 'a truncated file';
+  return `The latest terrain run read ${what}: only the points read from ${names.length > 1 ? 'them' : 'it'} are available, so a whole-dataset result is not claimed.`;
+}
+
+/** A truncated file reduced for display: a sample of the points read. */
+const TRUNCATED_DISPLAY_SAMPLE = 'Truncated file, display sample';
+
 /** The scope line by what the source really is: only a stream "streams". */
-export function scopeItem(mode: ScanStoryInputs['coverageMode']): string {
+export function scopeItem(mode: ScanStoryInputs['coverageMode'], streamComplete?: boolean, truncated = false): string {
+  if (truncated && mode === 'display-sample') return `${TRUNCATED_DISPLAY_SAMPLE}: tick Convert at full resolution to write every point read.`;
+  if (truncated) return 'Truncated file: only the points read are written. Open the complete file for the whole dataset.';
+  if (mode === 'resident-only' && streamComplete) {
+    return 'Terrain result covers the streamed-in part only: run Analyse again now that the full cloud is loaded.';
+  }
   if (mode === 'resident-only') return 'Streamed-in part only: let the full cloud stream in before hand-off.';
   if (mode === 'display-sample') return 'Display sample: tick Convert at full resolution to write every point.';
   return 'Sampled analysis: figures describe a sample of the points, not every point.';
@@ -175,42 +379,123 @@ export function footprintAreaM2(
  * then ground/density (terrain reliability), then georeferencing (export only).
  */
 function primaryLimiter(i: ScanStoryInputs): string {
-  if (i.surfaceTier === 'Blocked') return 'Surface quality — no usable bare-earth model';
+  if (i.terrainStaleNote) return i.terrainStaleNote;
+  if (i.surfaceTier === 'Blocked') return 'Surface quality: no usable bare-earth model';
+  // A drawn-area run read every point inside the area from the source: the
+  // area is its limit, and more streaming does not change it.
+  if (i.coverageMode === 'resident-only' && i.terrainBasisHold === 'area') return i.terrainBasisNote ?? DRAWN_AREA_LIMITER;
   if (i.coverageMode === 'resident-only') return 'Partial coverage: the analysis is a streaming preview';
+  if (truncatedScan(i)) {
+    return i.coverageMode === 'display-sample'
+      ? `${TRUNCATED_DISPLAY_SAMPLE}: figures describe a sample of the points read`
+      : 'Truncated file: figures describe the points read, not the whole file';
+  }
   if (i.coverageMode === 'sampled') return 'Sampled analysis: figures describe a sample of the points';
   if (i.coverageMode === 'display-sample') return 'Display sample: figures describe a sample of the file';
+  // Another scan the run read is truncated: the run's basis, named, not the active scan's.
+  if (runReadTruncatedScan(i)) return truncatedRunNote(i.terrainBasisTruncatedScans);
+  // The analysed basis (a clip box, a drawn area, a resident streaming set) holds the run at Preview.
+  if (i.terrainBasisNote) return i.terrainBasisNote;
   if (i.groundVisibility === 'poor' || i.groundVisibility === 'fair') {
-    return 'Ground visibility — bare earth is partly obscured';
+    return 'Ground visibility: bare earth is partly obscured';
   }
   if (i.density === 'sparse') return 'Low point density';
+  if (i.terrainVerdictNote && i.surfaceTier !== undefined && i.surfaceTier !== 'Unknown') return i.terrainVerdictNote;
   if (i.surfaceTier === 'Limited' || i.surfaceTier === 'Preview') {
-    return 'Surface quality — below export grade';
+    return 'Surface quality: below export grade';
   }
-  if (i.crsKnown === false) return 'No coordinate system — exports cannot be georeferenced';
+  if (i.crsKnown === false) return localFrame(i) ? `Local frame ${localFrame(i)}: exports cannot be georeferenced` : 'No coordinate system: exports cannot be georeferenced';
   if (i.datumKnown === false) return 'Vertical datum unknown';
-  if (i.surfaceTier === 'Good') return 'None — full quality within its capture limits';
+  if (i.surfaceTier === 'Good') return 'None: full quality within its capture limits';
   return 'Not yet analysed';
+}
+
+/** The limiter when a drawn-area run on a streamed scan states no basis reason of its own. */
+const DRAWN_AREA_LIMITER = 'Drawn area only: the analysis read the drawn area, not the whole scan';
+
+/** The region a drawn-area or clip-box run measured, as the headline names it. */
+function drawnRegion(i: ScanStoryInputs): string | null {
+  if (i.terrainBasisHold === 'area') return 'drawn area';
+  return i.terrainBasisHold === 'clip' ? 'clip box' : null;
+}
+
+/** On a streamed scan a drawn-area run read every point in the area: streaming limits only point exports. */
+const DRAWN_AREA_EXPORT_ITEM = 'Drawn area only: the terrain products cover the drawn area, not the whole scan.';
+const STREAMED_TERRAIN_ITEM = 'Terrain products cover the streamed-in part only: let the full cloud stream in and run Analyse again before hand-off.';
+const STREAMED_POINT_EXPORT_ITEM = 'Point exports of this scan hold the streamed-in points only: let the full cloud stream in before a point export.';
+
+/** The step that lifts a truncated file: the missing records are not in it. */
+const TRUNCATED_NEXT_STEP = 'Open the complete file, then run Analyse on it for a whole-dataset result.';
+
+/** The step that lifts a run held by another scan's truncated file, naming that scan when it is known. */
+function truncatedRunStep(names: readonly string[] = []): string {
+  return `Open the complete ${names.length > 0 ? names.join(' and ') : 'file'}, then run Analyse again for a whole-dataset result.`;
 }
 
 /** The one most-useful next action, derived from the primary limiter. */
 function nextStep(i: ScanStoryInputs): string {
-  if (i.surfaceTier === 'Blocked') return 'Re-capture or densify — the current surface has too little bare earth.';
+  if (i.terrainStaleNote) return 'Run Analyse again to bring the terrain result up to date.';
+  if (i.surfaceTier === 'Blocked') return 'Re-capture or densify: the current surface has too little bare earth.';
+  if (i.coverageMode === 'resident-only' && i.terrainBasisHold === 'area') return basisNextStep(i);
+  if (i.coverageMode === 'resident-only' && i.streamComplete) return 'Run Analyse again now that the full cloud is loaded.';
   if (i.coverageMode === 'resident-only') return 'Let the full cloud stream in, then re-run the analysis for a settled result.';
+  if (truncatedScan(i)) return TRUNCATED_NEXT_STEP;
   if (i.coverageMode === 'sampled') return 'Run terrain on a smaller tile so every point is read.';
   if (i.coverageMode === 'display-sample') return 'Convert to COPC/EPT, or open a smaller tile, so every point is read.';
+  if (runReadTruncatedScan(i)) return truncatedRunStep(i.terrainBasisTruncatedScans);
+  if (i.terrainBasisNote) return basisNextStep(i);
   if (i.groundVisibility === 'poor' || i.groundVisibility === 'fair') {
     return 'Capture more exposed ground, or validate the surface against control points.';
   }
   if (i.density === 'sparse') return 'Use a denser capture if you need reliable terrain products.';
-  if (i.crsKnown === false) return 'Set the coordinate system to enable georeferenced export.';
+  if (i.crsKnown === false) {
+    return localFrame(i)
+      ? 'Assign a coordinate system tied to the Earth to enable georeferenced export.'
+      : 'Set the coordinate system to enable georeferenced export.';
+  }
   if (i.datumKnown === false) return 'Provide the vertical datum before any survey hand-off.';
   return 'Validate against ground control before any survey-grade use.';
+}
+
+/**
+ * The step that lifts a run held at Preview by its analysed basis. A streamed
+ * scan stays a resident set on any re-run, so only a file read whole lifts it.
+ * A loaded scan is lifted by a run with no clip box. A truncated basis has its
+ * own step before this: the active scan's file, or another scan the run read.
+ */
+function basisNextStep(i: ScanStoryInputs): string {
+  const stream = i.terrainBasisStream
+    ?? (i.terrainBasisHold === 'area' ? 'copc' : i.terrainBasisNote === RESIDENT_SET_REASON ? 'other' : undefined);
+  if (stream === 'copc') return 'Export the area you need at full resolution, then open that file and run Analyse on it for a result on every point.';
+  if (stream === 'other') return 'Open a tile small enough to load whole, then run Analyse on it for a result on every point.';
+  if (i.terrainBasisHold === 'clip') return 'Run Analyse on the whole scan, with no clip box, for a whole-dataset result.';
+  return 'Run terrain on a smaller tile so every point is read.';
+}
+
+/**
+ * {@link ScanStoryInputs.terrainBasisStream} for the scan in view: undefined
+ * when a loaded scan is active or nothing streams. `fullResolutionRead`: the
+ * stream's decoder is open and no loaded scan sits beside it, as the Export
+ * tab requires for a full-resolution read.
+ */
+export function basisStreamOf(
+  activeCloud: object | null | undefined,
+  stream: { readonly kind: string } | null | undefined,
+  fullResolutionRead: boolean,
+): ScanStoryInputs['terrainBasisStream'] {
+  if (activeCloud || !stream) return undefined;
+  return stream.kind === 'copc' && fullResolutionRead ? 'copc' : 'other';
+}
+
+/** The declared local frame's name when the coordinate system is not known, else null. */
+function localFrame(i: ScanStoryInputs): string | null {
+  return i.crsKnown === false && i.localFrameName ? i.localFrameName : null;
 }
 
 /** Things this viewer never establishes, named so they are not assumed. */
 function notEstablished(i: ScanStoryInputs): string[] {
   const out = ['Vertical accuracy (never measured in-app)'];
-  if (i.crsKnown === false) out.push('Coordinate system (CRS)');
+  if (i.crsKnown === false) out.push(localFrame(i) ? `Georeferencing (local frame ${localFrame(i)})` : 'Coordinate system (CRS)');
   if (i.datumKnown === false) out.push('Vertical datum');
   return out;
 }
@@ -233,28 +518,63 @@ export function buildScanStory(i: ScanStoryInputs): ScanStory {
   const box = formatArea(i.areaM2);
   const data = formatArea(i.dataAreaM2);
   const captureLabel = i.captureLabel ?? 'Point cloud';
-  const area = data
+  // A run over several scans measured its data area over all of them; the box
+  // and count are the active scan's, so the two are stated apart and labelled.
+  const together = data && (i.dataAreaScanCount ?? 1) > 1;
+  // A run on a drawn area or a clip box measured that region only: stated apart too.
+  const region = data && !together ? drawnRegion(i) : null;
+  const area = data && !together && !region
     ? `${data} data area${box ? ` (${box} bounding box)` : ''}`
     : box ? `${box} bounding box` : null;
-  const headline = area
-    ? `${captureLabel} — ${area}, ${formatCount(i.pointCount)}`
-    : `${captureLabel} — ${formatCount(i.pointCount)}`;
+  const label = together ? `${captureLabel} (active scan)` : captureLabel;
+  const own = area
+    ? `${label}: ${area}, ${formatCount(i.pointCount)}`
+    : `${label}: ${formatCount(i.pointCount)}`;
+  const headline = together ? `${own}; ${data} data area across the ${i.dataAreaScanCount} scans analysed together`
+    : region ? `${own}; ${data} data area in the ${region} analysed` : own;
 
   const products = i.products ?? [];
-  const bestFor = products.filter((p) => p.status === 'Ready').map((p) => p.label);
-  const useCaution = products.filter((p) => p.status === 'Preview').map((p) => p.label);
+  // An out-of-date run's grades describe the scan as it was, and its exports
+  // wait for a new run, so none of its products is recommended.
+  const stale = !!i.terrainStaleNote;
+  const ready = stale ? [] : products.filter((p) => p.status === 'Ready').map((p) => p.label);
+  // With no Ready product, a Preview or Limited surface still has the uses the
+  // terrain report's Best for row names, so the Story and the report give one
+  // answer. Use with caution still lists the products as preliminary, as the
+  // report does.
+  const reportBestFor = i.surfaceTier === 'Preview' ? PREVIEW_BEST_FOR : i.surfaceTier === 'Limited' ? LIMITED_BEST_FOR : null;
+  const bestFor = ready.length === 0 && !stale && reportBestFor && products.length > 0
+    ? reportBestFor
+    : ready;
+  const useCaution = stale ? [] : products.filter((p) => p.status === 'Preview').map((p) => p.label);
   const notRecommended = products.filter((p) => p.status === 'Blocked').map((p) => p.label);
+  // A failed surface stays Blocked; any other verdict is not known until the run is current.
+  const assessment = stale && i.surfaceTier !== 'Blocked' ? 'Unknown' : i.surfaceTier ?? 'Unknown';
 
   return {
     headline,
-    assessment: i.surfaceTier ?? 'Unknown',
+    assessment,
     primaryLimiter: primaryLimiter(i),
+    ...(i.terrainVerdictNote && !stale && assessment !== 'Unknown' && assessment !== 'Good' ? { verdictCause: i.terrainVerdictNote } : {}),
     bestFor,
     useCaution,
     notRecommended,
     notEstablished: notEstablished(i),
     nextStep: nextStep(i),
   };
+}
+
+/**
+ * A loaded cloud's classification as the Story and Health read it: source
+ * codes of unknown origin are `unknown`, and the producer's classes edited by
+ * hand in the viewer (this session, or an earlier one the file records) are
+ * `edited`, never `source`.
+ */
+export function storyClassification(
+  cloud: ClassOriginFacts & { readonly classificationProvenance: 'none' | 'source' | 'cleared' | 'derived' },
+): NonNullable<ScanStoryInputs['classification']> {
+  if (cloud.classificationProvenance === 'source' && cloud.classMark?.originUnknown === true) return 'unknown';
+  return producerClassesEditedInViewer(cloud) ? 'edited' : cloud.classificationProvenance;
 }
 
 // ── Export Health Check ───────────────────────────────────────────────────────
@@ -271,10 +591,19 @@ export function buildExportHealth(i: ScanStoryInputs): ExportHealth {
 
   // Scope — what slice of the cloud the figures describe.
   let scope: { value: string; tier: HealthTier };
-  if (i.coverageMode === 'full') {
+  const truncated = truncatedScan(i);
+  // A clipped full-resolution read of a stream: the point export holds every point in the box.
+  const pointFullRead = !truncated && i.coverageMode === 'resident-only' && !i.streamComplete
+    && i.pointExportFullRead === true && i.terrainBasisHold !== 'area';
+  if (truncated) {
+    scope = { value: i.coverageMode === 'display-sample' ? TRUNCATED_DISPLAY_SAMPLE : 'Truncated file', tier: 'caution' };
+  } else if (i.coverageMode === 'full') {
     scope = { value: 'Full cloud', tier: 'good' };
+  } else if (pointFullRead) {
+    scope = { value: 'Full file, clipped', tier: 'good' };
   } else if (i.coverageMode === 'resident-only') {
-    scope = { value: 'Resident preview', tier: 'caution' };
+    // Once the rest has loaded, only the terrain run is partial.
+    scope = { value: i.streamComplete ? 'Terrain run on part of the stream' : 'Resident preview', tier: 'caution' };
   } else if (i.coverageMode === 'sampled') {
     scope = { value: 'Sampled', tier: 'caution' };
   } else if (i.coverageMode === 'display-sample') {
@@ -288,13 +617,19 @@ export function buildExportHealth(i: ScanStoryInputs): ExportHealth {
   if (i.classification === 'derived') {
     const pct =
       typeof i.classConfidence === 'number' && Number.isFinite(i.classConfidence)
-        ? ` · support ${i.classConfidence.toFixed(2)}`
+        ? ` · ${derivedSupportText(i.classConfidence)}`
         : '';
-    rows.push({ label: 'Classification', value: `Derived (heuristic)${pct}`, tier: 'caution' });
+    rows.push({ label: 'Classification', value: `Derived${pct || ' (heuristic)'}`, tier: 'caution' });
   } else if (i.classification === 'source') {
     rows.push({ label: 'Classification', value: 'Source (producer)', tier: 'good' });
+  } else if (i.classification === 'edited') {
+    // No longer the producer's classes as delivered: the report and the written file say the same.
+    rows.push({ label: 'Classification', value: CLASSES_EDITED_IN_VIEWER_LABEL, tier: 'caution' });
   } else if (i.classification === 'cleared') {
     rows.push({ label: 'Classification', value: 'Cleared in viewer', tier: 'caution' });
+  } else if (i.classification === 'unknown') {
+    // Changed in an earlier OpenLiDARViewer build without saying how: not the producer's.
+    rows.push({ label: 'Classification', value: 'Origin unknown (changed in OpenLiDARViewer)', tier: 'caution' });
   } else {
     rows.push({ label: 'Classification', value: 'None', tier: 'info' });
   }
@@ -302,7 +637,7 @@ export function buildExportHealth(i: ScanStoryInputs): ExportHealth {
   // Georeferencing.
   let crsRow: ExportHealthRow;
   if (i.crsKnown === false) {
-    crsRow = { label: 'Coordinate system', value: 'Unknown', tier: 'caution' };
+    crsRow = { label: 'Coordinate system', value: localFrame(i) ? `Local frame (${localFrame(i)})` : 'Unknown', tier: 'caution' };
   } else if (i.crsKnown === true) {
     crsRow = { label: 'Coordinate system', value: 'Known', tier: 'good' };
   } else {
@@ -322,7 +657,7 @@ export function buildExportHealth(i: ScanStoryInputs): ExportHealth {
   if (i.density && i.density !== 'unknown') {
     const label = i.density.replace('-', ' ');
     rows.push({
-      label: i.densityBasis === 'areal' ? 'Areal point density' : 'Volumetric point density',
+      label: i.densityBasis === 'areal' ? 'All-point density (per m²)' : 'All-point density (per m³)',
       value: label.charAt(0).toUpperCase() + label.slice(1),
       tier: i.density === 'sparse' ? 'caution' : 'good',
     });
@@ -330,10 +665,20 @@ export function buildExportHealth(i: ScanStoryInputs): ExportHealth {
 
   // Terrain-product readiness — the surface verdict in export terms.
   // A good surface on part of the scan is still not a whole-dataset product.
-  const partial = i.coverageMode === 'resident-only' || i.coverageMode === 'sampled' || i.coverageMode === 'display-sample';
-  const exportReady = i.surfaceTier === 'Good' && !partial;
+  const partial = truncated || i.coverageMode === 'resident-only' || i.coverageMode === 'sampled' || i.coverageMode === 'display-sample';
+  // The run's own readiness: a run on a sample of a fully loaded scan is a
+  // preview, as the Analyse panel says, though the scope above reads full.
+  const runPreview = i.terrainExportReadiness !== undefined && i.terrainExportReadiness !== 'Ready';
+  const exportReady = i.surfaceTier === 'Good' && !partial && !runPreview;
+  // An out-of-date run is neither export-ready nor a preview: its exports wait for a new run.
+  const stale = !!i.terrainStaleNote && i.surfaceTier !== 'Blocked';
+  // A run that drew no contour lines has no contour sheet or PNG to export: only its DEM is ready.
+  const noLines = !stale && i.surfaceTier !== 'Blocked' ? i.noContourReason : undefined;
+  const demOnly = exportReady && !!noLines;
   let tprTier: HealthTier;
-  if (exportReady) {
+  if (stale || demOnly) {
+    tprTier = 'caution';
+  } else if (exportReady) {
     tprTier = 'good';
   } else if (i.surfaceTier === 'Blocked') {
     tprTier = 'blocked';
@@ -343,7 +688,11 @@ export function buildExportHealth(i: ScanStoryInputs): ExportHealth {
     tprTier = 'caution';
   }
   let tprValue: string;
-  if (exportReady) {
+  if (stale) {
+    tprValue = 'Out of date';
+  } else if (demOnly) {
+    tprValue = 'DEM only';
+  } else if (exportReady) {
     tprValue = 'Export-ready';
   } else if (i.surfaceTier === 'Blocked') {
     tprValue = 'Blocked';
@@ -358,20 +707,49 @@ export function buildExportHealth(i: ScanStoryInputs): ExportHealth {
   // with its fix. Only a failed gate makes the export wrong; the rest limit it.
   const items: ExportHealthItem[] = [];
   const limit = (text: string): void => { items.push({ text, wrong: false }); };
-  if (scope.tier === 'caution') {
+  // A drawn-area run on a streamed scan: the area, not streaming, limits the terrain products.
+  const areaRun = i.coverageMode === 'resident-only' && i.terrainBasisHold === 'area';
+  if (areaRun) {
+    if (!i.streamComplete) limit(STREAMED_POINT_EXPORT_ITEM);
+    limit(i.terrainBasisNote ?? DRAWN_AREA_EXPORT_ITEM);
+  } else if (pointFullRead) {
+    // Only a terrain run on the streamed-in part is still partial.
+    if (i.surfaceTier !== undefined && i.surfaceTier !== 'Unknown' && i.surfaceTier !== 'Blocked') limit(STREAMED_TERRAIN_ITEM);
+  } else if (scope.tier === 'caution') {
     items.push({
-      text: scopeItem(i.coverageMode),
+      text: scopeItem(i.coverageMode, i.streamComplete, truncated),
       wrong: false,
       ...(i.coverageMode === 'display-sample' ? { remedy: 'full-resolution' as const } : {}),
     });
   }
+  // A different fact from the scope, so it is listed on any scope.
+  if (i.terrainStaleNote) limit(i.terrainStaleNote);
+  if (runReadTruncatedScan(i)) {
+    // Another scan the run read is truncated: a fact about that scan, so it is named on any scope.
+    limit(truncatedRunNote(i.terrainBasisTruncatedScans));
+  } else if (i.terrainBasisNote && scope.tier !== 'caution') {
+    // The scope item already names a partial load; the basis note names a sample of a full one.
+    limit(i.terrainBasisNote);
+  }
+  if (i.terrainVerdictNote && !stale) limit(i.terrainVerdictNote);
+  if (noLines) limit(noLines);
   if (i.classification === 'derived') limit('Classification is heuristic: validate it before relying on it.');
-  if (i.crsKnown === false) limit('No coordinate system: the file keeps its coordinates but cannot be georeferenced.');
+  if (i.crsKnown === false) limit(`${localFrame(i) ? `Local frame ${localFrame(i)}` : 'No coordinate system'}: the file keeps its coordinates but cannot be georeferenced.`);
   if (i.datumKnown === false) limit('Vertical datum unknown: heights are not tied to a datum.');
   if (i.density === 'sparse') limit('Sparse points: terrain products will be coarse.');
   if (i.surfaceTier === 'Blocked') {
     items.push({ text: 'Surface quality gate failed: terrain products cannot be exported.', wrong: true });
   }
 
-  return { verdict: verdictOf(rows), rows, blockers: items.map((x) => x.text), items };
+  // The scope item states a partial scope, and with it that the terrain
+  // products describe only that part; those rows add nothing to the sentence.
+  const scopeStated = scope.tier === 'caution' && !(areaRun && i.streamComplete);
+  // The items above already say there is no coordinate system or no vertical
+  // datum, so the matching Unknown rows would say it a second time.
+  const restated = (r: ExportHealthRow): boolean =>
+    (scopeStated && (r.label === 'Scan scope' || (r.label === 'Terrain products' && partial && !areaRun && r.value === 'Preview only')))
+    || (r === crsRow && i.crsKnown === false)
+    || (r === datumRow && i.datumKnown === false);
+  const shownRows = rows.map((r) => (restated(r) ? { ...r, restatesItem: true } : r));
+  return { verdict: verdictOf(rows), rows: shownRows, blockers: items.map((x) => x.text), items };
 }

@@ -24,9 +24,11 @@ on:
   # inputs to dispatch.
   workflow_dispatch:
 
-# Least privilege, declared per job rather than once for the workflow, so a job
-# added later starts with nothing until someone names what it needs. Only the
-# publication job is granted write, and only after every blocking job passed.
+# Least privilege, declared per job rather than once for the workflow. The top
+# level grants nothing, so a job added later starts with no token until someone
+# names what it needs. Only the publication job is granted write, and only
+# after every blocking job passed.
+permissions: {}
 
 # A release run must never be replaced mid-flight: cancelling one during
 # packaging would leave half a staged asset set behind.
@@ -96,9 +98,10 @@ jobs:
     # Measured basis: on a hosted runner the static gate takes about 11 minutes
     # and the deterministic e2e suite (651 tests on two workers, one retry)
     # takes more than 50, before the docs build, audit, coverage and packaging.
-    # 150 minutes covers that with room for a slow runner. The scheduled
+    # Hosted coverage alone took about 30 minutes. The suite has since grown to
+    # 842 tests, so 200 minutes keeps room for a slow runner. The scheduled
     # mutation workflow carries its own, larger budget.
-    timeout-minutes: 150
+    timeout-minutes: 200
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -115,6 +118,14 @@ jobs:
         run: git diff --exit-code -- package-lock.json
       - name: Install Playwright Chromium
         run: ./node_modules/.bin/playwright install --with-deps chromium
+
+      # The reference check re-runs each committed GDAL reference. In release
+      # mode a missing tool is an error, so the release stops here if GDAL is
+      # absent rather than passing with references skipped.
+      - name: Install GDAL for the reference check
+        run: scripts/install-reference-gdal.sh "$RUNNER_TEMP/gdal"
+      - name: Reference outputs reproduce (release mode)
+        run: npm run verify:reference-reproducibility -- --release
 
       # The committer time of the tagged commit, so the build, the archives and
       # the manifest carry one reproducible timestamp instead of the wall clock.
@@ -167,7 +178,6 @@ jobs:
           cp release/gate.log release/gate.log.sha256 release/payload/
           cp "release/test-evidence-v${V}.json" release/payload/
           cp "release/smoke-deploy-v${V}.json" release/payload/
-          cp release/production-audit.json release/payload/
           cp sbom.json release/payload/
           cp "docs/releases/RELEASE_NOTES_v${V}.md" release/payload/
           ls -la release/payload
@@ -382,15 +392,20 @@ jobs:
       # establish that an archive was produced by this workflow at this commit
       # without trusting anything published alongside it.
       #
-      # Only the archives and the SBOM are attested. SHA256SUMS and the
-      # manifest are statements ABOUT those files; attesting a checksum of an
-      # attested file establishes nothing further.
+      # The archives, the SBOM and SHA256SUMS are attested. SHA256SUMS lists
+      # every other asset, so attesting it also covers the files that carry no
+      # attestation of their own: the gate log and its checksum, the test
+      # evidence, the deploy smoke result, the release notes and the manifest.
+      # The stage job wrote and checked SHA256SUMS before uploading, and
+      # nothing in this job writes to assets/, so the attested bytes are the
+      # published bytes.
       - name: Attest build provenance
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: |
             assets/**/openlidarviewer-*.zip
             assets/**/sbom.json
+            assets/**/SHA256SUMS
 
       # action-gh-release only WARNS when body_path is missing and publishes an
       # empty body. v0.6.8 was tagged that way: every asset uploaded, the job

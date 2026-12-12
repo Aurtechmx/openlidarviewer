@@ -40,6 +40,8 @@ export interface InstantAnswerInput {
    * the units were known.
    */
   readonly crsKnown?: boolean;
+  /** The local frame the scan declares (LOCAL_CS / ENGCRS) when `crsKnown` is false. */
+  readonly localFrameName?: string | null;
   /**
    * True only when the two loaded scans can support a change comparison: a
    * shared, resolvable frame and linear unit, and neither a truncated load.
@@ -62,6 +64,11 @@ export function sameSourcePair(layers: readonly string[], sourceOf: ReadonlyMap<
 /** The terrain prompt for a scan whose CRS is unknown. */
 export const TERRAIN_UNKNOWN_CRS_MESSAGE =
   'Terrain scan ready, CRS unknown: results in source units. Nothing uploaded.';
+
+/** The terrain prompt for a scan in a declared local frame with no tie to the Earth. */
+export function terrainLocalFrameMessage(name: string): string {
+  return `Terrain scan ready, local frame ${name}: not georeferenced. Nothing uploaded.`;
+}
 
 export interface InstantAnswer {
   /** One-line prompt shown the instant the scan lands. */
@@ -87,7 +94,7 @@ export function planInstantAnswer(input: InstantAnswerInput): InstantAnswer | nu
       ? `“${input.priorScanLabel}” vs “${input.scanLabel ?? 'this scan'}”`
       : 'the two scans';
     return {
-      message: `Two scans loaded — compute the before/after change between ${pair}? Nothing leaves your device.`,
+      message: `Two scans loaded: compute the before/after change between ${pair}? Nothing leaves your device.`,
       action: 'compare',
       actionLabel: 'Compare →',
     };
@@ -96,23 +103,24 @@ export function planInstantAnswer(input: InstantAnswerInput): InstantAnswer | nu
   switch (input.scanShape) {
     case 'object':
       return {
-        message: 'Object scan ready — measure its volume? Nothing uploaded.',
+        message: 'Object scan ready: measure its volume? Nothing uploaded.',
         action: 'volume',
         actionLabel: 'Measure volume →',
       };
     case 'interior':
       return {
-        message: 'Interior scan ready — extract the floor plan? Nothing uploaded.',
+        message: 'Interior scan ready: extract the floor plan? Nothing uploaded.',
         action: 'floorplan',
         actionLabel: 'Floor plan →',
       };
     case 'terrain':
     default:
       if (input.crsKnown === false) {
-        return { message: TERRAIN_UNKNOWN_CRS_MESSAGE, action: 'terrain', actionLabel: 'Analyse terrain →' };
+        const message = input.localFrameName ? terrainLocalFrameMessage(input.localFrameName) : TERRAIN_UNKNOWN_CRS_MESSAGE;
+        return { message, action: 'terrain', actionLabel: 'Analyse terrain →' };
       }
       return {
-        message: 'Terrain scan ready — grade the surface and build contours? Nothing uploaded.',
+        message: 'Terrain scan ready: grade the surface and build contours? Nothing uploaded.',
         action: 'terrain',
         actionLabel: 'Analyse terrain →',
       };

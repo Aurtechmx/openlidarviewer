@@ -11,6 +11,9 @@
  * The figures are the ones the Flow Pulse package writes, from the same
  * helpers, and the sheet states the same limits: it is a routing graph, not
  * a flood model, and a sampled or Preview surface marks every page PREVIEW.
+ * Each warning is printed once: the PREVIEW line on the cover and in the
+ * footers, the run's limits under Limitations, the source and its credit
+ * under Source and frame, the digests in the method record.
  * Placement follows `flowPulsePackage.ts`: real coordinates only with both a
  * world origin and the DTM raster frame, otherwise local grid metres.
  *
@@ -19,6 +22,7 @@
  * own lazy chunk (`loadFlowDrainageSheet` in `lazyChunks.ts`).
  */
 
+import { creditLine, type SourceCredit } from '../model/sourceCredit';
 import {
   PDFDocument, type PDFFont, StandardFonts, rgb, concatTransformationMatrix, drawObject, lineTo, moveTo, popGraphicsState,
   pushGraphicsState, setLineCap, setLineWidth, setStrokingRgbColor, stroke, LineCapStyle,
@@ -28,25 +32,26 @@ import { renderWatershedReport } from './watershedReport/watershedReportPdf';
 import { encodePng } from './sheetKit/png';
 import type { ReportFonts } from './sheetKit/fonts';
 import {
-  PALETTE, drawRuns, heading, paragraph, sectionTitle, table, widthOf, type PageCursor, type PageSize,
+  PALETTE, drawRuns, heading, pageAfter, paragraph, sectionTitle, table, widthOf, type PageCursor, type PageOrientation, type PageSize,
 } from './watershedReport/pageKit';
 import { drainageWords, type DrainageWords } from './localizeDrainage';
 import { SOURCE_NOT_SUPPLIED_NOTE, sourceSha256Text } from '../science/exportDigestRecord';
-import { crsOriginLine } from '../science/crsOrigin';
-import { sourceInterpretationLines, sourceInterpretationOf } from '../science/sourceInterpretation';
+import type { CrsOriginRecord } from '../science/crsOrigin';
+import { knownVerticalCrs } from '../geo/height';
+import { sourceInterpretationOf } from '../science/sourceInterpretation';
 import { BUILD_IDENTITY, buildIdentityProvenance } from '../build/buildIdentity';
 import type { FlowPulseResult } from '../simulation/flowPulse/flowPulseRunner';
 import { catchmentFrom } from '../simulation/flowPulse/flowPulseRunner';
 import { CELL_NODATA, CELL_OUTLET } from '../simulation/flowPulse/flowTypes';
 import { statusLabel } from '../simulation/flowPulse/flowGridCursor';
 import { hillshade } from '../simulation/flowPulse/flowHillshade';
-import { edgeContamination } from '../simulation/flowPulse/edgeContamination';
+import { edgeContamination, largestDrainageCell, largestDrainageReachesEdge } from '../simulation/flowPulse/edgeContamination';
 import {
   DISPLAY_THRESHOLD_M3S, minAreaForFlowM2, areaLimitWarning, flowDisplayField, formatRunoffC, peakFlowEstimate, peakFlowText, presetOf,
   rationalAssumptions, settingText, type PeakFlowEstimate,
 } from '../simulation/flowPulse/rationalDischarge';
 import { mayReportMetricArea } from '../simulation/simulationInputBasis';
-import { FLOW_TERRAIN_BANNER, interpolatedShareText } from '../process/flowTerrainCaveat';
+import { flowTerrainBannerText } from '../process/flowTerrainCaveat';
 import { channelMinCount, isChannel, logScale } from '../render/flowOverlayGeometry';
 import {
   fitTransform, gridTicks, mapScaleRatio, niceStep, scaleBar, tickDecimals,
@@ -57,12 +62,13 @@ import { winAnsiSafe } from '../winAnsiText';
 import type { FlowPulsePackageOptions } from './flowPulsePackage';
 import type { DtmGrid } from '../terrain/ground/cellConfidence';
 import { buildWatershedReportModel, chooseOutlets, watershedReportGate, type ReportLocale, type ReportOutlet, type WatershedReportModel } from '../simulation/flowPulse/watershed/watershedReportModel';
-import { t } from '../simulation/flowPulse/watershed/watershedStrings';
+import { t, t as t_ } from '../simulation/flowPulse/watershed/watershedStrings';
 import { partitionWatersheds } from '../simulation/flowPulse/watershed/watershedPartition';
 import { DEFAULT_NETWORK_THRESHOLD_M2 } from '../simulation/flowPulse/watershed/flowNetwork';
 import { traceDivide, type TracedDivide } from '../simulation/flowPulse/watershed/divideTrace';
 import { catchmentStudyGateText } from './flowDrainageSheetUnits';
 import { UNIT_TO_METRES, type DrainageLinearUnit } from './flowDrainageSheetUnits';
+import { cellPlacement } from '../simulation/flowPulse/cellPlacement';
 
 export { linearUnitOf, type DrainageLinearUnit } from './flowDrainageSheetUnits';
 
@@ -93,6 +99,8 @@ export interface FlowDrainageSheetOptions extends Pick<FlowPulsePackageOptions,
   readonly title?: string;
   /** Metres per vertical unit; null withholds every height, slope and relief in the study. */
   readonly verticalToMetres?: number | null;
+  /** Source points per analysed point of the terrain run, so the study's ground density reads on the terrain report's basis. Omitted: the analysed count. */
+  readonly groundCountScale?: number | null;
 }
 
 /** The catchment study: the watershed model and the network threshold it was built at. */
@@ -122,8 +130,13 @@ export interface DrainageMapModel {
   readonly outlets: readonly number[];
   readonly catchment: { readonly mask: Uint8Array; readonly kind: 'user' | 'largest'; readonly outletCell: number; readonly divide: TracedDivide } | null;
   readonly path: Int32Array | null;
+  /** The map's title: what it shows besides the flow lines and outlets. */
+  readonly title: string;
   readonly crsText: string;
+  /** The coordinate system and unit of the frame, one line under the map. */
   readonly gridText: string;
+  /** Placed in a known coordinate system: the north mark says grid north, as the site map's does. */
+  readonly georef: boolean;
 }
 
 export interface DrainageTable {
@@ -138,7 +151,7 @@ export interface DrainageSheetModel {
   readonly generated: string;
   readonly build: string;
   readonly preview: boolean;
-  /** Printed in every title block. */
+  /** The status line: on the cover and in every footer of a preview, above the summary otherwise. */
   readonly statusLines: readonly string[];
   readonly sections: readonly DrainageSheetSection[];
   readonly map: DrainageMapModel | null;
@@ -148,6 +161,10 @@ export interface DrainageSheetModel {
   readonly catchmentStudy: DrainageCatchmentStudy | null;
   /** Why the catchment study was asked for and not printed, or null. */
   readonly catchmentStudyWithheld: string | null;
+  /** Where the coordinate system came from, when the export path read it. */
+  readonly crsOrigin: CrsOriginRecord | null;
+  /** The grid placed in its coordinate system, so the site map is labelled as the drainage map is; null when not placed. */
+  readonly world: { readonly ox: number; readonly oy: number; readonly kx: number; readonly ky: number } | null;
 }
 
 /** Why the traced section cannot be included, or null when it can. */
@@ -168,6 +185,114 @@ function verticalSuffix(label: 'm' | 'ft' | 'units'): string {
   return label === 'units' ? ' source units' : ` ${label}`;
 }
 
+/** An area in words: hectares with two decimals from 1 ha, whole square metres below. */
+export function areaWords(m2: number, lowerBound = false): string {
+  const body = m2 >= 10_000 ? `${num(m2 / 10_000, 2)} ha` : `${num(m2, 0)} m²`;
+  return `${lowerBound ? 'at least ' : ''}${body}`;
+}
+
+/** Whole numbers of four digits or more grouped in thousands; decimals and grouped numbers are left alone. */
+function groupCounts(s: string): string {
+  return s.replace(/(?<![\d.,])\d{4,}(?![\d.,])/g, (d) => Number(d).toLocaleString('en-US'));
+}
+
+/**
+ * A limitation of the run as the sheet prints it: counts grouped, no "cell(s)",
+ * and the fill stated once, on the Conditioning line. Other lines are kept.
+ */
+export function sheetLimitation(line: string): string {
+  const g = (n: string): string => Number(n).toLocaleString('en-US');
+  let m: RegExpExecArray | null;
+  if (/^Routed over a conditioned drainage surface, not the terrain: \d+ cell\(s\) in depressions were filled, /.test(line)) {
+    return 'Routed over a conditioned drainage surface, not the terrain: depressions were filled (see Conditioning). The canonical DTM is unchanged.';
+  }
+  if ((m = /^(\d+) cell\(s\) have no lower neighbour and keep their flow\. (.*)$/s.exec(line))) {
+    return `Sink cells have no lower neighbour and keep their flow (${g(m[1]!)} in this run). ${m[2]}`;
+  }
+  if ((m = /^(\d+) cell\(s\) sit level with a neighbour and are reported unresolved\. (.*)$/s.exec(line))) {
+    return `Flat cells sit level with a neighbour and are reported unresolved (${g(m[1]!)} in this run). ${m[2]}`;
+  }
+  if ((m = /^(\d+) filled cell\(s\) could not be raised above their spill level at this precision, so part of the surface is still flat\.$/.exec(line))) {
+    return `Some filled cells could not be raised above their spill level at this precision, so part of the surface is still flat (${g(m[1]!)} in this run).`;
+  }
+  if ((m = /^(\d+) cell\(s\) are enclosed by NoData with no route to the grid edge through cells with an elevation\. /.exec(line))) {
+    return `Cells enclosed by NoData with no route to the grid edge through cells with an elevation were left as they are, so any depression among them is still a sink (${g(m[1]!)} in this run).`;
+  }
+  return groupCounts(line);
+}
+
+/** The rational-method assumptions as the sheet prints them; the routing-graph limit is stated once, under Limitations. */
+export function sheetAssumptions(conditioning: 'raw' | 'priority-flood'): string[] {
+  return rationalAssumptions(conditioning).map((a) => a.replace(/; not a flood or water-depth prediction\.$/, '.'));
+}
+
+/** "CH1903+ / LV95 (EPSG:2056)" when the CRS origin names the code the run carries, else the name as given. */
+export function crsLabel(crsName: string | null, origin: CrsOriginRecord | undefined): string | null {
+  if (crsName == null) return null;
+  if (!origin || origin.name === 'unknown' || origin.epsg === 'unknown') return crsName;
+  const full = `${origin.name} (${origin.epsg})`;
+  return crsName === origin.epsg || crsName === origin.name || crsName === full ? full : crsName;
+}
+
+/** The vertical datum in words, "LN02 (EPSG:5728)", or null when the origin names none. */
+export function verticalDatumText(origin: CrsOriginRecord | undefined): string | null {
+  const d = origin?.verticalDatum;
+  if (!d || d === 'unknown') return null;
+  const code = /^EPSG:(\d+)$/.exec(d);
+  if (!code) return d;
+  const known = knownVerticalCrs(Number(code[1]));
+  return known ? `${known.label.replace(/ height\b/, '')} (${d})` : d;
+}
+
+/** Where the CRS came from, in plain words. */
+function crsOriginWords(origin: CrsOriginRecord): string {
+  const [, token, label] = /^(\S+)(?: \((.*)\))?$/.exec(origin.source) ?? [];
+  switch (token) {
+    case 'catalog-tile': return `from the catalogue entry (${label ?? 'catalogue'}), not the file`;
+    case 'user-override': return 'set by the user';
+    case 'format-specification': return 'from the format specification';
+    case 'default-assumption': return 'assumed by default';
+    case 'unknown': case undefined: return 'not recorded';
+    default: return 'from the file';
+  }
+}
+
+/** The CRS origin line of the Source and frame section. */
+function crsOriginText(origin: CrsOriginRecord): string {
+  const datum = verticalDatumText(origin);
+  return `CRS origin: ${crsOriginWords(origin)}; vertical datum ${datum ?? 'not declared'}`;
+}
+
+const DATA_BASIS_WORDS: Readonly<Record<string, string>> = {
+  full: 'every point that was read',
+  sampled: 'a sample of the source (partial)',
+  'resident-only': 'the streamed part of the source that was loaded (partial)',
+  partial: 'part of a truncated source file (partial)',
+  area: 'every point of a drawn area',
+};
+
+/** The format probe's verdict in words, or null when the export path did not record it. */
+function interpretationWords(level: string): string | null {
+  if (level === 'not-recorded') return null;
+  if (level === 'not-probed') return 'opened on its file signature, not probed';
+  if (/^(VERIFIED|COMPATIBLE|PROBABLE|RECOVERED|PREVIEW_ONLY)$/.test(level)) return `${level.toLowerCase().replace('_', ' ')} (format probe)`;
+  return level;
+}
+
+/** A web address as host, "…" and file name, so it fits one line and breaks only between its parts. */
+export function shortSource(address: string): string {
+  let u: URL;
+  try { u = new URL(address); } catch { return address; }
+  const parts = u.pathname.split('/').filter(Boolean);
+  if (parts.length === 0) return u.host;
+  return parts.length === 1 ? `${u.host}/${parts[0]}` : `${u.host}/…/${parts[parts.length - 1]}`;
+}
+
+/** The source credit on one compact line: the provider's credit, the survey, a short address and the terms. */
+export function sheetCreditLine(c: SourceCredit): string {
+  return `Credit: ${creditLine({ ...c, source: shortSource(c.source), termsUrl: null })}`;
+}
+
 /**
  * The cells drawn as flow lines: those whose estimated peak flow reaches the
  * Lab's 1 L/s line threshold at the rainfall setting, or, without square
@@ -181,7 +306,8 @@ export function drainageChannelMask(result: FlowPulseResult, rainfall: FlowDrain
     const field = flowDisplayField(area, rainfall);
     return {
       mask: field.channel, cells: field.channelCells,
-      basis: `Estimated peak flow of at least ${DISPLAY_THRESHOLD_M3S * 1000} L/s at ${settingText(rainfall)}`,
+      // The line threshold as an area: no peak flow is estimated for a line.
+      basis: `each drains at least ${num(minAreaForFlowM2(rainfall), 0)} m², the ${DISPLAY_THRESHOLD_M3S * 1000} L/s line threshold at ${settingText(rainfall)}`,
     };
   }
   const up = result.accumulation.upstreamCells;
@@ -193,13 +319,6 @@ export function drainageChannelMask(result: FlowPulseResult, rainfall: FlowDrain
     if (result.routed.status[i] !== CELL_NODATA && isChannel(logScale(up[i]!, max))) { mask[i] = 1; cells++; }
   }
   return { mask, cells, basis: `Upstream count of at least ${channelMinCount(max).toLocaleString('en-US')} cells (log scale); counts cells, not water` };
-}
-
-function largestCell(result: FlowPulseResult): number {
-  const up = result.accumulation.upstreamCells;
-  let best = 0;
-  for (let i = 1; i < up.length; i++) if (up[i]! > up[best]!) best = i;
-  return best;
 }
 
 function maskCount(mask: Uint8Array): number {
@@ -234,6 +353,14 @@ export function buildDrainageSheetModel(result: FlowPulseResult, options: FlowDr
   const hasPath = !!options.path && options.path.cells.length > 0;
   const hasCatchment = !!options.catchment;
   const want = (s: DrainageSheetSection): boolean => options.sections?.[s] !== false;
+  const sourceInterpretation = {
+    ...(options.sourceInterpretation ?? sourceInterpretationOf(undefined, undefined)),
+    ...(options.digests ? { crsOrigin: options.digests.crsOrigin } : {}),
+  };
+  const crsName = crsLabel(options.crsName ?? null, sourceInterpretation.crsOrigin);
+  // Read for the largest drainage on every sheet, and for a drawn path or catchment.
+  const edge = edgeContamination(grid, result.routed);
+  const contaminated = edge.contaminated;
   // The watershed model drives the cover, site map and quality pages, so it is
   // built whenever the DTM is supplied. Catchment pages are printed only for a
   // complete, metre-scaled, conditioned run: otherwise the study is withheld.
@@ -250,7 +377,7 @@ export function buildDrainageSheetModel(result: FlowPulseResult, options: FlowDr
     const outlets: ReportOutlet[] = [];
     if (studied) {
       if (options.catchment) outlets.push({ cell: options.catchment.outletCell, label: 'C1', snappedFromCell: options.catchment.snappedFrom ?? null });
-      const partition = partitionWatersheds(grid, result.routed, result.accumulation, edgeContamination(grid, result.routed));
+      const partition = partitionWatersheds(grid, result.routed, result.accumulation, edge);
       for (const auto of chooseOutlets(partition, [])) {
         if (outlets.length >= (options.catchment ? 3 : 2)) break;
         // Skip a watershed that holds the drawn catchment, or lies inside it.
@@ -262,14 +389,15 @@ export function buildDrainageSheetModel(result: FlowPulseResult, options: FlowDr
       result, dtm: options.dtm!, outlets,
       language: locale.lang, numberStyle: locale.numberStyle, title: options.title ?? basename, thresholdM2,
       verticalToMetres: vToM, originZ: vToM == null ? null : options.elevationOrigin ?? null,
-      crsName: options.crsName ?? null, generatedAt: new Date(options.generationDateIso ?? Date.now()),
+      crsName, generatedAt: new Date(options.generationDateIso ?? Date.now()),
       software: buildIdentityProvenance(build), sourceSha256: options.sourceSha256 ?? options.digests?.sourceSha256 ?? null,
+      groundCountScale: options.groundCountScale ?? null,
     });
     catchmentStudy = {
       thresholdM2,
       thresholdText: rainfall
-        ? `Flow lines: cells whose estimated peak flow reaches ${DISPLAY_THRESHOLD_M3S * 1000} L/s at ${settingText(rainfall)} (at least ${num(thresholdM2, 0)} m2 draining), the Lab's line threshold.`
-        : `Flow lines: cells with at least ${num(thresholdM2, 0)} m2 draining to them.`,
+        ? `Flow lines: cells whose estimated peak flow reaches ${DISPLAY_THRESHOLD_M3S * 1000} L/s at ${settingText(rainfall)} (at least ${num(thresholdM2, 0)} m² draining), the Lab's line threshold.`
+        : `Flow lines: cells with at least ${num(thresholdM2, 0)} m² draining to them.`,
       model: studied ? model : { ...model, sections: [] },
       names: options.catchment && studied ? { C1: t(locale.lang, 'catchment.yours') } : {},
     };
@@ -280,47 +408,35 @@ export function buildDrainageSheetModel(result: FlowPulseResult, options: FlowDr
   const sections = DRAINAGE_SHEET_SECTIONS.filter((s) => want(s) && (s !== 'traced' || hasPath || hasCatchment) && (s !== 'catchment' || (catchmentStudy?.model.sections.length ?? 0) > 0));
 
   // Placement, as the package places its rasters.
-  const placedOrigin = options.worldOrigin && options.gridFrame ? options.worldOrigin : null;
-  const frame = placedOrigin ? options.gridFrame ?? null : null;
-  const ox = (placedOrigin?.x ?? 0) + (frame?.originH1 ?? 0);
-  const oy = (placedOrigin?.y ?? 0) + (frame?.originH2 ?? 0);
-  const cellX = frame?.cellSize ?? grid.cellMetresX;
-  const cellY = frame?.cellSize ?? grid.cellMetresY;
-  const placed = placedOrigin != null;
+  const placement = cellPlacement(options.worldOrigin, options.gridFrame, grid.cellMetresX, grid.cellMetresY);
+  const { ox, oy, cellX, cellY, placed } = placement;
   const linearUnit: DrainageLinearUnit = placed ? options.linearUnit ?? 'unknown' : metric ? 'metre' : 'unknown';
-  const crsName = options.crsName ?? null;
   const crsText = crsName == null
     ? 'not georeferenced; local grid coordinates from (0, 0)'
     : placed ? crsName : `${crsName} (not applied: local grid coordinates from (0, 0))`;
   const placeCell = (c: number): [number, number] => {
-    const col = c % cols, row = (c - col) / cols;
-    return [ox + (col + 0.5) * cellX, oy + (row + 0.5) * cellY];
+    const col = c % cols;
+    return placement.place(col, (c - col) / cols);
   };
   const cellName = (c: number): string => `col ${c % cols} from the west, row ${Math.floor(c / cols)} from the south`;
   const posName = (c: number): string => {
     const [x, y] = placeCell(c);
-    return `${num(x, 2)}, ${num(y, 2)} ${placed ? (crsName ?? 'source coordinates') : 'local grid'}`;
+    // The CRS name without its code, so the position does not nest brackets.
+    return `${num(x, 2)}, ${num(y, 2)} ${placed ? (crsName?.replace(/ \(EPSG:\d+\)$/, '') ?? 'source coordinates') : 'local grid'}`;
   };
 
-  const contaminated = hasPath || hasCatchment ? edgeContamination(grid, result.routed).contaminated : null;
   const areaOf = (cells: number): number | null => (metric && result.contributingAreaM2 != null ? cells * grid.cellMetresX * grid.cellMetresY : null);
   const areaText = (cells: number, lowerBound: boolean): string => {
     const a = areaOf(cells);
-    return a == null ? 'area withheld (horizontal scale not resolved)' : `${lowerBound ? 'at least ' : ''}${num(a, 1)} m2`;
-  };
-  const sourceInterpretation = {
-    ...(options.sourceInterpretation ?? sourceInterpretationOf(undefined, undefined)),
-    ...(options.digests ? { crsOrigin: options.digests.crsOrigin } : {}),
+    return a == null ? 'area withheld (horizontal scale not resolved)' : areaWords(a, lowerBound);
   };
 
   const caveat = options.terrainCaveat ?? null;
   const preview = caveat != null || !result.basis.complete;
-  const statusLines = [
-    ...(preview ? [readinessNote('previewOnly')] : ['Simulated result; not survey-grade.']),
-    ...(caveat ? [`${FLOW_TERRAIN_BANNER}. Terrain verdict: ${caveat.verdict}; ${interpolatedShareText(caveat)}.`] : []),
-    ...(!result.basis.complete ? [`Input coverage: ${result.basis.coverage} (partial).`] : []),
-    'A topographic routing graph: not rainfall-runoff, hydraulic or flood modelling.',
-  ];
+  // The terrain caveat, the input coverage, the routing-graph limit and the
+  // source credit each have one place in the summary: Limitations or Source
+  // and frame.
+  const statusLines = [preview ? readinessNote('previewOnly') : 'Simulated result; not survey-grade.'];
 
   // ── map ──
   let map: DrainageMapModel | null = null;
@@ -331,18 +447,23 @@ export function buildDrainageSheetModel(result: FlowPulseResult, options: FlowDr
     for (let i = 0; i < up.length; i++) if (result.routed.status[i] === CELL_OUTLET && ch.mask[i] === 1) outlets.push(i);
     outlets.sort((a, b) => up[b]! - up[a]! || a - b);
     const userCatchment = options.catchment ?? null;
-    const outletCell = userCatchment ? userCatchment.outletCell : largestCell(result);
+    const outletCell = userCatchment ? userCatchment.outletCell : largestDrainageCell(result);
     const catchMask = userCatchment ? userCatchment.mask : catchmentFrom(result, outletCell);
+    const shown = maskCount(catchMask) > 0;
+    const traced = sections.includes('traced') && hasPath;
     map = {
       placed, ox, oy, cellX, cellY, linearUnit, unitToMetres: UNIT_TO_METRES[linearUnit],
       channel: ch.mask, channelCells: ch.cells, channelBasis: ch.basis,
       outlets: outlets.slice(0, 200),
-      catchment: maskCount(catchMask) > 0 ? { mask: catchMask, kind: userCatchment ? 'user' : 'largest', outletCell, divide: traceDivide(grid, catchMask) } : null,
-      path: sections.includes('traced') && hasPath ? options.path!.cells : null,
+      catchment: shown ? { mask: catchMask, kind: userCatchment ? 'user' : 'largest', outletCell, divide: traceDivide(grid, catchMask) } : null,
+      path: traced ? options.path!.cells : null,
+      title: (shown && userCatchment) || traced ? 'Flow lines, outlets and your selection'
+        : shown ? 'Flow lines, outlets and the largest catchment' : 'Flow lines and outlets',
       crsText,
+      georef: placed && crsName != null,
       gridText: placed
-        ? `Grid: ${crsName ?? 'source coordinates (no CRS resolved)'}, in ${mapLinearUnitLabel(linearUnit)}`
-        : `Grid: local grid ${metric ? 'metres' : 'units'} from the grid's (0, 0) corner; not placed`,
+        ? `Coordinate system: ${crsName ?? 'source coordinates (no CRS resolved)'}, in ${mapLinearUnitLabel(linearUnit)}`
+        : `Coordinate system: ${crsName == null ? 'none' : `${crsName} (not applied)`}; local grid ${metric ? 'metres' : 'units'} from the grid's (0, 0) corner`,
     };
   }
 
@@ -352,8 +473,11 @@ export function buildDrainageSheetModel(result: FlowPulseResult, options: FlowDr
     const s = result.summary;
     const r = result.record;
     const preset = rainfall ? presetOf(rainfall) : null;
+    const interpretation = interpretationWords(sourceInterpretation.interpretationLevel);
+    // The source record's basis when it names one, else the run's own coverage.
+    const basis = sourceInterpretation.dataBasis !== 'unknown' ? sourceInterpretation.dataBasis : r.source.basis.coverage;
     const peaks: string[] = [];
-    if (rainfall && contaminated) {
+    if (rainfall) {
       if (options.catchment) {
         const cells = maskCount(options.catchment.mask);
         const lb = contaminated[options.catchment.outletCell] === 1;
@@ -370,8 +494,9 @@ export function buildDrainageSheetModel(result: FlowPulseResult, options: FlowDr
       `Surface cells: ${s.cells.toLocaleString('en-US')} (${cols} x ${grid.rows}, cell ${num(grid.cellMetresX, 3)} x ${num(grid.cellMetresY, 3)} m)`,
       `Readable cells: ${s.readableCells.toLocaleString('en-US')}`,
       `Outlets: ${s.outletCount.toLocaleString('en-US')}`,
-      `Sinks: ${s.sinkCount.toLocaleString('en-US')}; flats (unresolved): ${s.flatCount.toLocaleString('en-US')}`,
-      `Largest drainage: ${s.maxUpstreamCells.toLocaleString('en-US')} cells, ${metric && s.maxContributingAreaM2 != null ? `${num(s.maxContributingAreaM2, 1)} m2` : 'area withheld (horizontal scale not resolved)'}`,
+      `Sinks on raw terrain: ${s.sinkCount.toLocaleString('en-US')}; flats (unresolved): ${s.flatCount.toLocaleString('en-US')}`,
+      `Largest drainage: ${s.maxUpstreamCells.toLocaleString('en-US')} cells, ${metric && s.maxContributingAreaM2 != null
+        ? areaWords(s.maxContributingAreaM2, largestDrainageReachesEdge(result, contaminated)) : 'area withheld (horizontal scale not resolved)'}`,
       conditioning === 'raw'
         ? 'Conditioning: raw terrain (no depression filling)'
         : `Conditioning: Priority-Flood; ${(s.cellsRaised ?? 0).toLocaleString('en-US')} cells raised, max fill depth ${s.maxFillDepth == null ? 'not recorded' : `${num(s.maxFillDepth, 3)}${verticalSuffix(vLabel)}`}`,
@@ -379,31 +504,32 @@ export function buildDrainageSheetModel(result: FlowPulseResult, options: FlowDr
       ...(rainfall ? [
         `Rainfall intensity: ${rainfall.intensityMmH} mm/h, uniform over the catchment`,
         `Runoff coefficient C: ${formatRunoffC(rainfall.runoffC)}${preset ? `, ${preset.label}, midpoint of ${preset.range[0]} to ${preset.range[1]} (${preset.source})` : ', set by hand'}`,
-        ...(peaks.length > 0 ? peaks : ['No path or catchment was drawn, so no peak flow was estimated.']),
-        'Assumptions:',
-        ...rationalAssumptions(conditioning).map((a) => `- ${a}`),
+        // The assumptions go with an estimate; with none, one line says what it needs.
+        ...(peaks.length > 0
+          ? [...peaks, 'Assumptions:', ...sheetAssumptions(conditioning).map((a) => `- ${a}`)]
+          : ['No path or catchment was drawn, so no peak flow was estimated.']),
       ] : ['Not estimated: the horizontal scale is not resolved, so there are no square metres to apply it to.']),
       ...(catchmentStudyWithheld ? ['# Catchment study', `Not included: ${catchmentStudyWithheld}`] : []),
       '# Limitations',
-      ...result.limitations.map((l) => `- ${l}`),
-      ...(caveat ? [`- ${FLOW_TERRAIN_BANNER}. Terrain verdict: ${caveat.verdict}; ${interpolatedShareText(caveat)}.`] : []),
+      ...result.limitations.map((l) => `- ${sheetLimitation(l)}`),
+      ...(caveat ? [`- ${flowTerrainBannerText(caveat)}`] : []),
+      // The digests are printed once, in the method record of the data quality page.
       '# Source and frame',
-      ...sourceInterpretationLines(sourceInterpretation, '').map((l) => l.replace(/^(\S.*?)\s{2,}/, '$1: ')),
+      ...(interpretation ? [`Interpretation level: ${interpretation}`] : []),
+      `Data basis: ${DATA_BASIS_WORDS[basis] ?? 'not recorded'}`,
       `Source file: ${r.source.filename ?? 'unknown'}`,
       `Source SHA-256: ${options.sourceSha256 ?? (options.digests ? sourceSha256Text(options.digests) : (r.source.sourceDigest ?? SOURCE_NOT_SUPPLIED_NOTE))}`,
-      `Input coverage: ${r.source.basis.coverage} (${r.source.basis.complete ? 'complete' : 'partial'})`,
       `CRS: ${crsText}`,
-      ...(sourceInterpretation.crsOrigin ? [crsOriginLine(sourceInterpretation.crsOrigin)] : []),
+      ...(sourceInterpretation.crsOrigin ? [crsOriginText(sourceInterpretation.crsOrigin)] : []),
       `Vertical unit: ${vLabel === 'units' ? 'unresolved; depths are in source units' : vLabel}`,
       `Method: ${r.model.id}@${r.model.version}, D8 single-flow-direction routing`,
-      `Field digest: ${String(r.result.fieldDigest)}`,
-      `Run record digest: ${r.digest}`,
+      ...[...new Set((options.digests?.credits ?? []).map(sheetCreditLine))],
     ];
   }
 
   // ── traced path and catchment ──
   let traced: string[] | null = null;
-  if (sections.includes('traced') && contaminated) {
+  if (sections.includes('traced')) {
     traced = [];
     if (hasPath) {
       const cells = options.path!.cells;
@@ -446,16 +572,19 @@ export function buildDrainageSheetModel(result: FlowPulseResult, options: FlowDr
     const limit = Math.max(0, options.depressionRows ?? DRAINAGE_DEPRESSION_ROWS);
     const shown = all.slice(0, limit);
     const vs = verticalSuffix(vLabel).trim();
+    // One precision for the area column: whole square metres when the cell area is whole or a shown depression reaches 100 m².
+    const cellArea = grid.cellMetresX * grid.cellMetresY;
+    const areaDigits = Math.abs(cellArea - Math.round(cellArea)) < 1e-9 || shown.some((d) => (d.areaM2 ?? 0) >= 100) ? 0 : 1;
     depressions = {
-      header: ['Rank', 'Cells', 'Area (m2)', `Max fill depth (${vs})`, elevationOrigin == null ? `Outlet elev. local (${vs})` : `Outlet elev. (${vs})`, 'Seed col', 'Seed row'],
+      header: ['Rank', 'Cells', 'Area (m²)', `Max fill depth (${vs})`, elevationOrigin == null ? `Outlet elev. local (${vs})` : `Outlet elev. (${vs})`, ...(placed ? ['Easting', 'Northing'] : ['X (local)', 'Y (local)'])],
       rows: shown.map((d) => {
-        const col = d.seedCell % cols;
         return [
           String(d.rank), d.cells.toLocaleString('en-US'),
-          d.areaM2 == null ? '' : num(d.areaM2, 1),
+          d.areaM2 == null ? '' : num(d.areaM2, areaDigits),
           d.maxFillDepth == null ? '' : num(d.maxFillDepth, 3),
           d.outletElevation == null ? '' : num(d.outletElevation + (elevationOrigin ?? 0), 3),
-          String(col), String((d.seedCell - col) / cols),
+          // Where the depression's seed cell lies, in the map's coordinates.
+          ...placeCell(d.seedCell).map((v) => num(v, 1)),
         ];
       }),
       note: all.length === 0
@@ -478,6 +607,8 @@ export function buildDrainageSheetModel(result: FlowPulseResult, options: FlowDr
     depressions,
     catchmentStudy,
     catchmentStudyWithheld,
+    crsOrigin: sourceInterpretation.crsOrigin ?? null,
+    world: placed && crsName != null ? { ox, oy, kx: cellX / grid.cellMetresX, ky: cellY / grid.cellMetresY } : null,
   };
 }
 
@@ -505,10 +636,15 @@ function scaleLabel(scaleN: number, unit: DrainageLinearUnit): string {
   return unit !== 'unknown' && scaleN > 0 ? `1:${num(scaleN, 0)}` : mapScaleLabel(scaleN, unit);
 }
 
+/** The scale line under the map; a missing ratio is shown as the "—" placeholder. */
+function scaleSentence(label: string): string {
+  return label === '—' ? 'Scale on the printed page: —.' : `Scale ${label} on the printed page.`;
+}
+
 /** The plan-view drainage map, full text width, with its legend and frame notes below. */
-function drawDrainageMap(c: PageCursor, doc: PDFDocument, result: FlowPulseResult, map: DrainageMapModel, fonts: ReportFonts, w: DrainageWords, roomBelow = 0): PageCursor {
+function drawDrainageMap(c: PageCursor, doc: PDFDocument, result: FlowPulseResult, map: DrainageMapModel, fonts: ReportFonts, w: DrainageWords, lang: ReportLocale['lang'], roomBelow = 0): PageCursor {
   const page = c.page;
-  let cur = heading(c, w.line(SECTION_LABEL.map), w.line('Flow lines, outlets and your selection'), null, fonts);
+  let cur = heading(c, w.line(SECTION_LABEL.map), w.line(map.title), null, fonts);
   const g = result.grid;
   const cols = g.cols, rows = g.rows;
   const box = { minX: map.ox, minY: map.oy, maxX: map.ox + cols * map.cellX, maxY: map.oy + rows * map.cellY };
@@ -522,6 +658,7 @@ function drawDrainageMap(c: PageCursor, doc: PDFDocument, result: FlowPulseResul
   const oy = frame.y + frame.h - t.drawnH;
   const px = (wx: number): number => t.ox + (wx - box.minX) * t.scale;
   const py = (wy: number): number => oy + (wy - box.minY) * t.scale;
+  // The map frame is the grid's own extent, centred in the text width: nothing past the scan is drawn.
   const cellCentre = (cell: number): [number, number] => {
     const col = cell % cols, row = (cell - col) / cols;
     return [px(map.ox + (col + 0.5) * map.cellX), py(map.oy + (row + 0.5) * map.cellY)];
@@ -624,14 +761,19 @@ function drawDrainageMap(c: PageCursor, doc: PDFDocument, result: FlowPulseResul
     const y = py(v);
     page.drawLine({ start: { x: t.ox, y }, end: { x: t.ox + t.drawnW, y }, thickness: 0.3, color: PALETTE.rule, opacity: 0.9 });
     const s = w.num(num(v, dec));
-    text(page, s, t.ox - 4 - widthOf(s, fonts.body, 7, fonts), y - 2.5, 7, fonts, false, PALETTE.mute);
+    // Beside the frame's left edge, on the line the grid's own edge carries.
+    const lx = t.ox - 4 - widthOf(s, fonts.body, 7, fonts);
+    text(page, s, lx, y - 2.5, 7, fonts, false, PALETTE.mute);
   }
   page.drawRectangle({ x: t.ox, y: oy, width: t.drawnW, height: t.drawnH, borderColor: PALETTE.ink, borderWidth: 0.6 });
-  // Grid north in the map corner.
-  const nx = t.ox + t.drawnW - 14, ny = oy + t.drawnH - 8;
-  page.drawRectangle({ x: nx - 10, y: ny - 30, width: 20, height: 28, color: rgb(1, 1, 1), opacity: 0.85 });
-  page.drawSvgPath('M 0 0 L 5 13 L 0 10 L -5 13 Z', { x: nx, y: ny - 4, color: PALETTE.ink });
-  text(page, w.line('N'), nx - 3.5, ny - 27, 8, fonts, true);
+  // The north mark in the map corner, worded as the site map's: grid north when placed, local grid up otherwise.
+  const north = map.georef ? [t_(lang, 'map.north.grid')] : [t_(lang, 'map.north.local'), t_(lang, 'map.north.unknown')];
+  const nw = Math.max(20, ...north.map((l) => widthOf(l, fonts.bodyBold, 7, fonts) + 8));
+  const nh = 20 + 9 * north.length;
+  const nx = t.ox + t.drawnW - 4 - nw / 2, ny = oy + t.drawnH - 4;
+  page.drawRectangle({ x: nx - nw / 2, y: ny - nh, width: nw, height: nh, color: rgb(1, 1, 1), opacity: 0.85 });
+  page.drawSvgPath('M 0 0 L 5 13 L 0 10 L -5 13 Z', { x: nx, y: ny - 3, color: map.georef ? PALETTE.ink : PALETTE.mute });
+  north.forEach((l, k) => text(page, l, nx - widthOf(l, fonts.bodyBold, 7, fonts) / 2, ny - 26 - k * 9, 7, fonts, k === 0));
 
   // Below the map: scale, frame notes on the left; the legend on the right.
   let ly = oy - 30;
@@ -650,7 +792,7 @@ function drawDrainageMap(c: PageCursor, doc: PDFDocument, result: FlowPulseResul
   }
   const scaleN = map.unitToMetres != null ? Math.round(mapScaleRatio(t.scale, map.unitToMetres)) : 0;
   let left: PageCursor = { ...cur, right: cur.left + colW, y: leftY + 6 };
-  for (const line of [`Scale ${scaleLabel(scaleN, map.linearUnit)} on the printed page.`, `Coordinate system: ${map.crsText}.`, `${map.gridText}.`, 'Grey shading: hillshade of the analysed DTM, sun from the north-west.']) {
+  for (const line of [scaleSentence(scaleLabel(scaleN, map.linearUnit)), `${map.gridText}.`, 'Grey shading: hillshade of the analysed DTM, sun from the north-west.']) {
     left = paragraph(left, w.line(line), fonts, { size: 9 });
   }
   let right: PageCursor = { ...cur, left: cur.left + colW + 20, y: ly + 10 };
@@ -684,7 +826,13 @@ function drawLines(c: PageCursor, lines: readonly string[], fonts: ReportFonts, 
   for (const english of lines) {
     const raw = w.line(english);
     if (raw.startsWith('# ')) { cur = sectionTitle(cur, safe(raw.slice(2)), fonts); continue; }
-    if (raw.startsWith('- ')) { cur = paragraph({ ...cur, left: cur.left + 10 }, safe(`- ${raw.slice(2)}`), fonts, { size: 9 }); cur = { ...cur, left: c.left }; continue; }
+    if (raw.startsWith('- ')) {
+      // A list item: a bullet in the margin and the text hung beside it, as the report's numbered lists are set.
+      if (cur.y - 9 * 1.4 < cur.bottom) cur = pageAfter(cur.ctx, fonts);
+      drawRuns(cur.page, '•', cur.left + 3, cur.y - 9, { font: fonts.body, size: 9, color: PALETTE.water }, fonts);
+      cur = { ...paragraph({ ...cur, left: cur.left + 13 }, safe(raw.slice(2)), fonts, { size: 9 }), left: c.left };
+      continue;
+    }
     const k = raw.indexOf(': ');
     const lead = k > 0 && k < 48 ? safe(raw.slice(0, k + 1)) : undefined;
     cur = paragraph(cur, safe(lead ? raw.slice(k + 2) : raw.trim()), fonts, { size: 9, ...(lead ? { lead } : {}) });
@@ -692,8 +840,12 @@ function drawLines(c: PageCursor, lines: readonly string[], fonts: ReportFonts, 
   return cur;
 }
 
+/** Room for the depression table's title, note, header and first rows, kept on one page. */
+const DEPRESSION_TABLE_START = 120;
+
 function drawDepressionTable(c: PageCursor, table_: DrainageTable, fonts: ReportFonts, w: DrainageWords): PageCursor {
-  let cur = sectionTitle(c, w.line('Depressions, largest first'), fonts);
+  const start = table_.rows.length > 0 && c.ctx && c.y - DEPRESSION_TABLE_START < c.bottom ? pageAfter(c.ctx, fonts) : c;
+  let cur = sectionTitle(start, w.line('Depressions, largest first'), fonts);
   cur = paragraph(cur, safe(w.line(table_.note)), fonts, { size: 9.5 });
   if (table_.rows.length === 0) return cur;
   const width = cur.right - cur.left;
@@ -722,6 +874,8 @@ export interface DrainageSheetRenderOptions {
   /** PNG encoder for the map rasters. Default the platform-zlib encoder. */
   readonly encodePng?: (rgba: Uint8Array, w: number, h: number) => Promise<Uint8Array>;
   readonly size?: PageSize;
+  /** Portrait, the default, or landscape on the same paper. */
+  readonly orientation?: PageOrientation;
   /** Told of a line the export language has no wording for, which is printed in English. */
   readonly onMiss?: (text: string) => void;
 }
@@ -737,6 +891,7 @@ export async function buildFlowDrainageSheetPdf(
   const status = w.line(model.statusLines[0] ?? '');
   const { bytes } = await renderWatershedReport(study.model, {
     size: render.size ?? 'letter',
+    ...(render.orientation ? { orientation: render.orientation } : {}),
     encodePng: render.encodePng ?? encodePng,
     loadFont: render.loadFont,
     fallbackFonts,
@@ -744,11 +899,14 @@ export async function buildFlowDrainageSheetPdf(
     sourceName: result.record.source.filename ?? null,
     catchmentNames: study.names,
     status: model.preview ? status : null,
+    verticalDatum: verticalDatumText(model.crsOrigin ?? undefined),
+    sourceVerticalUnit: options.verticalUnitLabel ?? null,
+    world: model.world,
     afterSiteMap: async (h) => {
       // The map page carries the traced path and catchment under its legend; the
       // summary page carries the depression table after the hydrology figures.
       if (model.map) {
-        let c = drawDrainageMap(h.start('M', w.line(SECTION_LABEL.map)), h.doc, result, model.map, h.fonts, w, model.traced ? 15 * model.traced.length : 0);
+        let c = drawDrainageMap(h.start('M', w.line(SECTION_LABEL.map)), h.doc, result, model.map, h.fonts, w, (options.locale ?? ENGLISH_SHEET).lang, model.traced ? 15 * model.traced.length : 0);
         if (model.traced) c = drawLines(c, model.traced, h.fonts, w);
         h.tag('map');
       }
@@ -757,7 +915,8 @@ export async function buildFlowDrainageSheetPdf(
         const title = model.summary ? 'What the run found' : 'Your selection';
         let c = heading(h.start('H', w.line(model.summary ? SECTION_LABEL.summary : SECTION_LABEL.traced)), w.line(model.summary ? SECTION_LABEL.summary : 'Traced path and depressions'), w.line(title), null, h.fonts);
         if (model.summary) {
-          c = paragraph(c, safe(model.statusLines.map(w.line).join(' ')), h.fonts, { size: 9 });
+          // A preview says so on the cover and in every footer; a sheet that is not one says what it is here.
+          if (!model.preview) c = paragraph(c, safe(model.statusLines.map(w.line).join(' ')), h.fonts, { size: 9 });
           c = drawLines(c, model.summary, h.fonts, w);
         }
         if (traced) c = drawLines(c, traced, h.fonts, w);

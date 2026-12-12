@@ -6,6 +6,7 @@
  * state through {@link SessionSnapshotDeps}. The provenance builders are
  * optional: the recovery journal loads them only after an analysis exists.
  */
+import { openLayersOf, sessionCreditsOf } from '../io/sessionCredits';
 import { jobDetails } from '../model/deliverableFields';
 import type { Viewer } from '../render/Viewer';
 import type { PointCloud } from '../model/PointCloud';
@@ -15,12 +16,17 @@ import type { SessionLayerGroup, SessionScanSummary } from '../io/session';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 import type { StoredView } from './appContext';
 import type { WorkplaneSettings } from '../model/workplaneSettings';
+import { knownSha256Field } from '../io/sourceFiles';
+import { sourceAddressOf } from '../model/sourceCredit';
+import { strongEtagOf } from '../io/remoteSourceIdentity';
 import { isZUpFormat } from '../io/sniffFormat';
 import { resolveLayerUpFrame } from '../geo/frame/layerUpFrame';
 import { TERRAIN_METRIC_VERSION } from '../terrain/datasetIntelligence';
 import { partitionSessionWork, type OwnershipView } from './measurementOwnership';
-import { buildSessionProjectFrame, carryHeldSessionWork, type HeldSessionWork, type SessionFrameInput, type SessionProjectFrame } from '../io/sessionFrame';
+import { buildSessionProjectFrame, carryHeldSessionWork, type HeldSessionWork, type SessionFrameInput, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
 import { overlayRegistry } from './overlayRegistry';
+import { classChangesSavedSentence, classFrameKey, collectClassChanges, fitClassChangesToFile, noteClassChangeSave, type ClassChangeSaveOutcome } from './session/classChanges';
+import type { SessionClassChange, SessionClassChanges } from '../io/sessionClassChanges';
 
 export type SessionWriterModules = typeof import('../io/session') &
   Partial<typeof import('../terrain/export/exportProvenance')>;
@@ -45,16 +51,17 @@ export interface SessionSnapshotDeps {
    * input. Null for a single unplaced scan, a streaming scene, or a layer with
    * no proven identity, where the single-origin reading applies exactly as before.
    * `force` asks for a frame of one for a lone layer in its own frame, so held
-   * work has records to be read back through.
+   * work has records to be read back through. `'sources'` asks for every open
+   * layer's source identity whatever the frame, for the layer groups' members.
    */
-  projectFrame?(force?: boolean): SessionFrameInput | null;
+  projectFrame?(force?: boolean | 'sources'): SessionFrameInput | null;
   /**
    * Work a session import could not place because its scan is not open (or is
    * open more than once). Written back with the records it is read through.
    */
   heldWork?(): HeldSessionWork | null;
-  /** SHA-256 of the active scan's source bytes, when already computed. */
-  sourceSha256?(): string | null;
+  /** Class changes an import holds for a scan that is not open; written back while they wait. */
+  heldClassChanges?(): readonly SessionClassChange[];
   /**
    * The open layers, for checking that saved work belongs to the scan being
    * saved. Absent: every item is written as recorded.
@@ -62,8 +69,15 @@ export interface SessionSnapshotDeps {
   ownershipView?(): OwnershipView;
   /** Told when work was left out of the file, with the reason. */
   onWithheld?(message: string): void;
-  /** What the file holds, counted as it is written. */
-  onWritten?(work: { measurements: number; annotations: number; views: number }): void;
+  /** What the file holds, counted as it is written; `classNote` only when class changes were collected. */
+  onWritten?(work: { measurements: number; annotations: number; views: number; classNote?: string | null }): void;
+  /**
+   * Write the class changes of the loaded scans into the file. Set by Save
+   * session; the recovery journal leaves it off, because it rewrites its entry
+   * after every interaction and refuses an entry past its own size cap whole.
+   * The object form narrows the two size limits, for tests.
+   */
+  readonly classChanges?: boolean | { readonly budgetChars?: number; readonly maxFileBytes?: number };
   readonly appVersion: string;
 }
 
@@ -84,16 +98,53 @@ function liveProjectFrame(deps: SessionSnapshotDeps, force = false): SessionProj
   }
 }
 
+/**
+ * The groups with each member's source identity, so a fresh page can find the
+ * same scans: the stable ids in `memberIds` are minted per page. A member
+ * waiting for its scan keeps the record it came with; an open one gets its
+ * layer's. A session with no grouped member is returned as it is, so its
+ * shape does not change.
+ */
+function withMemberSources(groups: SessionLayerGroup[], deps: SessionSnapshotDeps): SessionLayerGroup[] {
+  if (!groups.some((g) => g.memberIds.length > 0)) return groups;
+  const open = new Map((deps.projectFrame?.('sources')?.layers ?? []).map((l) => [l.layerId, l]));
+  return groups.map((g) => {
+    const have = new Set((g.memberSources ?? []).map((s) => s.layerId));
+    const added = g.memberIds.filter((id) => !have.has(id) && open.has(id)).map((id): SessionLayerSource => {
+      const l = open.get(id)!;
+      return {
+        layerId: l.layerId,
+        sourceFingerprint: l.sourceFingerprint,
+        ...(l.contentFingerprint ? { contentFingerprint: l.contentFingerprint } : {}),
+        ...(l.sha256 ? { sha256: l.sha256 } : {}),
+        sourceName: l.sourceName,
+        sourceOrigin: [l.sourceOrigin[0], l.sourceOrigin[1], l.sourceOrigin[2]],
+        ...(l.crs ? { crs: l.crs } : {}),
+        upAxis: l.upAxis,
+      };
+    });
+    if (added.length === 0) return g;
+    const at = new Map(g.memberIds.map((id, i) => [id, i]));
+    const memberSources = [...(g.memberSources ?? []), ...added].sort((a, b) => at.get(a.layerId)! - at.get(b.layerId)!);
+    return { ...g, memberSources };
+  });
+}
+
 function baseName(name: string): string {
   const dot = name.lastIndexOf('.');
   return dot > 0 ? name.slice(0, dot) : name;
 }
 
 export function serializeActiveSession(
-  { serializeSession, buildExportProvenance, processingManifestFromProvenance }: SessionWriterModules,
+  { serializeSession, sessionReopenProblem, buildExportProvenance, processingManifestFromProvenance }: SessionWriterModules,
   deps: SessionSnapshotDeps,
 ): string {
   const viewer = deps.getViewer();
+  const remoteSummary = (stream: object): { sourceAddress?: string; strongEtag?: string } => {
+    const address = sourceAddressOf(stream);
+    const etag = strongEtagOf(stream);
+    return address && /^https?:/i.test(address) ? { sourceAddress: address, ...(etag ? { strongEtag: etag } : {}) } : {};
+  };
   const cloud = deps.activeCloud() ?? undefined;
   // Streaming-only: no static cloud, but COPC/EPT are LAS-derived (Z-up) with a
   // renderOrigin frame; [0,0,0] + Y-up reopened the session displaced and mis-oriented.
@@ -115,6 +166,8 @@ export function serializeActiveSession(
     scanSummary = {
       fileName: streamingCloud.name,
       ...(streamingCloud.sourceDigest ? { contentFingerprint: streamingCloud.sourceDigest } : {}),
+      ...knownSha256Field(streamingCloud),
+      ...remoteSummary(streamingCloud),
       sourcePoints: streamingCloud.sourcePointCount,
       width: b[3] - b[0],
       depth: b[4] - b[1],
@@ -133,7 +186,7 @@ export function serializeActiveSession(
       height: b.max[2] - b.min[2],
       ...(crs ? { crs: crs.name, crsUnit: crs.linearUnit, ...(crs.epsg != null ? { epsg: crs.epsg } : {}) } : {}),
       boundsMin: [cloud.sourceOrigin[0] + b.min[0], cloud.sourceOrigin[1] + b.min[1], cloud.sourceOrigin[2] + b.min[2]],
-      ...(deps.sourceSha256?.() ? { sha256: deps.sourceSha256()! } : {}),
+      ...knownSha256Field(cloud),
     };
   }
 
@@ -191,8 +244,13 @@ export function serializeActiveSession(
     }
   }
   const views = deps.savedViews().map((v) => ({ name: v.name, camera: v.pose, ...(v.state ?? {}) }));
-  deps.onWritten?.({ measurements: measurements.length, annotations: annotations.length, views: views.length });
-  return serializeSession({
+  const layerGroups = withMemberSources(deps.layerGroups(), deps);
+  const limits = typeof deps.classChanges === 'object' ? deps.classChanges : {};
+  // The stable layer id tells two open copies of one file apart on a restore.
+  const stableIds = new Map((deps.ownershipView?.().layers ?? []).map((l) => [l.viewerId, l.stableId]));
+  const classes = deps.classChanges ? collectClassChanges(viewer, { frame: classFrameKey(deps.crs()), budgetChars: limits.budgetChars, stableIdFor: (id) => stableIds.get(id), held: deps.heldClassChanges?.() }) : null;
+  const write = (block: SessionClassChanges | undefined): string => serializeSession({
+    ...(block ? { classChanges: block } : {}),
     upAxis,
     ...(upFrame ? { upFrame } : {}),
     // The frame every saved coordinate is local to. With two or more scans, or
@@ -228,9 +286,26 @@ export function serializeActiveSession(
     // to the file's declared CRS (C4). The v4 schema already carries this
     // field; the exporter simply never populated it.
     crs: deps.crs() ?? undefined,
-    layerGroups: deps.layerGroups(),
+    layerGroups,
     referencePlane: deps.referencePlane?.(),
     job: jobDetails(),
     overlayVisibility: overlayRegistry.snapshot(),
+    sourceCredits: sessionCreditsOf(openLayersOf(viewer)),
   });
+  // Class data that would take the file past the size the reader opens is
+  // left out, the fewest scans that have to go, and the save says which: the
+  // rest of the session is still written.
+  const fitted = classes ? fitClassChangesToFile(classes, write, limits.maxFileBytes) : null;
+  const json = fitted ? fitted.json : write(undefined);
+  const outcome: ClassChangeSaveOutcome | null = fitted ? fitted.outcome : null;
+  // A file the reader would refuse is not written: the save fails with the
+  // reader's reason before anything reports success.
+  const reopen = sessionReopenProblem(json);
+  if (reopen) throw new Error(`This session could not be saved, because it would not open again. ${reopen}`);
+  if (deps.classChanges) noteClassChangeSave(outcome);
+  deps.onWritten?.({
+    measurements: measurements.length, annotations: annotations.length, views: views.length,
+    ...(outcome ? { classNote: classChangesSavedSentence(outcome, false) } : {}),
+  });
+  return json;
 }

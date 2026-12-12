@@ -131,7 +131,7 @@ describe('noise returns do not feed the obstruction surface', () => {
     const ptsOut: TerrainPoint[] = [];
     for (let i = 0; i < p.length; i += 3) ptsOut.push({ x: p[i], y: p[i + 1], z: p[i + 2] });
     const rw = analyseContours(ptsOut, {
-      cellSizeM: 1, crs: 'EPSG:32610', verticalUnitToMetres: 1, withheldExcluded: true, withheldExcludedCount: 1, samplePointScale: (g.length + 1) / g.length,
+      cellSizeM: 1, crs: 'EPSG:32610', verticalUnitToMetres: 1, withheldExcluded: true, withheldExcludedCount: 1, samplePointScale: 1,
     });
     const surface = panelSurface(rw);
     expect(surface?.z[cellOf(rw.dtm, 5.5, 10.5)]).toBeCloseTo(10, 5);

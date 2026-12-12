@@ -16,6 +16,7 @@
  */
 
 import { el } from './dom';
+import { sourceRecordText } from '../model/sourceRecord';
 import type { AnnotationSummary } from '../render/annotate/AnnotationController';
 import type { AnnotationType } from '../render/annotate/types';
 import { describeAnnotationGroups, groupByCategory } from '../render/annotate/annotationClustering';
@@ -104,7 +105,7 @@ function sortSummaries(list: AnnotationSummary[], mode: AnnotationSort): Annotat
   const out = list.slice();
   if (mode === 'created') out.sort((a, b) => a.createdAt - b.createdAt);
   else if (mode === 'updated') out.sort((a, b) => b.updatedAt - a.updatedAt);
-  else if (mode === 'title') out.sort((a, b) => a.title.localeCompare(b.title));
+  else if (mode === 'title') out.sort((a, b) => a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' }));
   else out.sort((a, b) => TYPE_RANK[a.type] - TYPE_RANK[b.type] || a.createdAt - b.createdAt);
   return out;
 }
@@ -350,7 +351,7 @@ export class AnnotationPanel {
     if (total === 0) {
       this._disarmClear();
       this._list.replaceChildren(
-        el('div', { className: 'olv-ap-empty', text: 'No annotations yet. Mark a point or region to note it here.' }),
+        el('div', { className: 'olv-ap-empty', text: 'No annotations yet. Choose Annotate (A), then click or tap a point on the scan.' }),
       );
       return;
     }
@@ -574,7 +575,13 @@ export class AnnotationPanel {
     edit.type = 'button';
     edit.tabIndex = 0; // see the view-button loop above for why
     edit.dataset.focusKey = `row:${s.id}:edit`;
-    edit.addEventListener('click', (e) => this._cb.onEdit(s.id, e.clientX, e.clientY));
+    edit.addEventListener('click', (e) => {
+      // A keyboard press (detail 0) has no pointer position: open the card beside the button instead.
+      if (e.detail === 0) {
+        const r = edit.getBoundingClientRect();
+        this._cb.onEdit(s.id, r.right, r.top + r.height / 2);
+      } else this._cb.onEdit(s.id, e.clientX, e.clientY);
+    });
 
     const del = el('button', {
       className: 'olv-ap-del',
@@ -610,6 +617,10 @@ export class AnnotationPanel {
           title: `Linked to measurement "${s.linkedMeasurement}"`,
         }),
       );
+    }
+    if (s.sourceRecord) {
+      const text = sourceRecordText(s.sourceRecord);
+      cells.push(el('span', { className: 'olv-ap-link', text: s.sourceRecord.basis === 'differs' ? 'Other revision' : 'Source not confirmed', title: text, ariaLabel: text }));
     }
     cells.push(time);
     if (s.issue) cells.push(this._statusButton(s.id, s.title, s.issue.status));
@@ -671,7 +682,7 @@ export class AnnotationPanel {
       return;
     }
     this._clearArmed = true;
-    this._clearBtn.textContent = 'Confirm — clear all?';
+    this._clearBtn.textContent = 'Confirm: clear all?';
     this._clearBtn.classList.add('olv-ap-action-armed');
     this._clearTimer = window.setTimeout(() => this._disarmClear(), 3500);
   }

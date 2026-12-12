@@ -88,7 +88,7 @@ describe('the styled sheet one', () => {
   it('prints the headline figures, the scale statement and every general note', async () => {
     const { texts } = await drawn(base({ style: 'light', extras: { returns: returns(), plan: plan(), indexCrossings: [{ chainage: 30, height: 110 }, { chainage: 95, height: 130 }] } }));
     const all = texts.join('\n');
-    for (const want of ['Profile A - B', 'Preliminary', 'm relief', 'long, measured along the line', 'End to end ', 'Steepest over 10 m: ', 'Highest ', 'Lowest ', 'Vertical ', 'Chainage', 'Grade %', 'True shape']) {
+    for (const want of ['Profile A - B', 'Preliminary', 'm relief', 'long, measured along the line', 'Steepest over 10 m: ', 'Highest ', 'Lowest ', 'Vertical ', 'Chainage', 'Grade %', 'True shape']) {
       expect(all, want).toContain(want);
     }
     expect(all).toMatch(/Estimated, not measured/);
@@ -366,4 +366,68 @@ describe('station band labels', () => {
       expect(texts).toContain('Across a gap with no accepted returns');
     }, 120_000);
   }
+});
+
+describe('grades and missing ground', () => {
+  const flat = (missing: boolean): ProfileChartSample[] => Array.from({ length: 101 }, (_, i) => {
+    const gap = missing && i > 40 && i < 45;
+    const height = missing ? (i <= 40 ? 100 : 110) : 100 + (i <= 40 ? 0 : i >= 45 ? 10 : (i - 40) * 2);
+    return { distance: i, height: gap ? Number.NaN : height, count: gap ? 0 : 10 };
+  });
+  const sheet = async (samples: ProfileChartSample[]) => (await drawn(base({ samples, style: 'light', loadFont }))).texts;
+
+  it('prints no grade between two heights with missing stations between them, and keeps both heights', async () => {
+    const texts = await sheet(flat(true));
+    expect(texts.join('\n')).not.toContain('200.0');
+    expect(texts).toEqual(expect.arrayContaining(['100.00', '110.00']));
+    expect(texts.some((t) => t.startsWith('End to end'))).toBe(false);
+  });
+
+  it('prints the grade of the same steep ramp when every station is measured', async () => {
+    const texts = await sheet(flat(false));
+    expect(texts.some((t) => /^(200|100)\.0$/.test(t))).toBe(true);
+    expect(texts.some((t) => t.startsWith('End to end 10'))).toBe(true);
+  });
+
+  it.each([
+    [[0, 80, 100, 120], [0, 0, 10, 10], '20 m'],
+    [[0, 10, 20, 30], [0, 0, 5, 5], '10 m'],
+    [[0, 4, 8, 12, 16], [0, 2, 4, 6, 6], '12 m'],
+  ])('names the distance the steepest grade was measured over (%j)', async (ch, hs, over) => {
+    const texts = await sheet(ch.map((distance, i) => ({ distance, height: hs[i]!, count: 10 })));
+    const call = texts.find((t) => t.startsWith('Steepest over '))!;
+    expect(call).toBe(`Steepest over ${over}: 50.00 %`);
+    expect(texts.join(' ')).toContain(`${Number.parseInt(over, 10)}.00 m)`);
+  });
+});
+
+it('marks what the terrain grid rests on along the section', async () => {
+  const support = [{ from: 0, to: 0.5, support: 'measured' as const, partial: false }, { from: 0.5, to: 0.7, support: 'filled' as const, partial: false }, { from: 0.7, to: 1, support: 'gap' as const, partial: false }];
+  const { texts } = await drawn(base({ style: 'light', loadFont, extras: { support } }));
+  expect(texts).toEqual(expect.arrayContaining(['Terrain grid', 'solid measured, hatched filled']));
+  vi.restoreAllMocks();
+  expect((await drawn(base({ style: 'light', loadFont, extras: {} }))).texts).not.toContain('Terrain grid');
+}, 120_000);
+
+describe('typed text that does not fit the profile sheet', () => {
+  const LONG = 'North embankment stability review for the eastern access road between the culvert outfalls and the quarry gate haul road crossing, survey of record';
+  it('says which fields a Light sheet shortened', async () => {
+    const fitNotes: string[] = [];
+    await drawn(base({ style: 'light', fitNotes, deliverable: { title: LONG, company: `${LONG} ${LONG}`, project: LONG } } as never));
+    expect(fitNotes.some((n) => n.startsWith('Title is shortened to fit: “'))).toBe(true);
+    expect(fitNotes.some((n) => n.startsWith('Company is shortened to fit: “'))).toBe(true);
+    expect(fitNotes.some((n) => n.startsWith('Project is shortened to fit: “'))).toBe(true);
+    // Each field is said once, however many sheets print it.
+    expect(new Set(fitNotes).size).toBe(fitNotes.length);
+  });
+  it('says which fields a Classic sheet shortened', async () => {
+    const fitNotes: string[] = [];
+    await buildProfilePdf(base({ fitNotes, project: LONG }));
+    expect(fitNotes).toEqual([expect.stringMatching(/^Project is shortened to fit: “.+\.\.\.”$/)]);
+  });
+  it('reports nothing when everything fits', async () => {
+    const fitNotes: string[] = [];
+    await drawn(base({ style: 'light', fitNotes }));
+    expect(fitNotes).toEqual([]);
+  });
 });

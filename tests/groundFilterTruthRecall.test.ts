@@ -16,10 +16,13 @@
  * truth labels come from this project's own generator, so this is E3.
  * Output: validation/cross-implementation/pdal-pipeline/results-ground-filter-truth.json,
  * pinned as a derived artifact in the GROUND-FILTER-PDAL-SMRF study manifest.
+ * An ordinary run compares its result with the committed file and fails when
+ * it is missing or differs; only `npm run validation:pdal:update` writes it.
  */
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { evidenceFiles } from './support/evidenceFiles';
 import { resolve } from 'node:path';
 import { classifyGroundSmrf } from '../src/terrain/ground/groundFilter';
 import type { GroundFilterParams } from '../src/terrain/ground/groundFilter';
@@ -108,7 +111,12 @@ const NOT_SURVEY_DATA =
 const COUNT_WORDS = ['No', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'];
 const sceneCaveat = (n: number): string => `${COUNT_WORDS[n] ?? n} ${NOT_SURVEY_DATA}`;
 
-writeFileSync(
+const evidence = evidenceFiles({
+  write: process.env.PDAL_STUDY_WRITE === '1',
+  updateCommand: 'npm run validation:pdal:update',
+});
+
+evidence.writeOrVerify(
   resolve(PIPELINE_DIR, OUT),
   JSON.stringify(
     {
@@ -138,10 +146,14 @@ writeFileSync(
     null,
     2,
   ) + '\n',
-  'utf8',
+  OUT,
 );
 
 describe('ground filter against generator truth labels', () => {
+  it('the committed results file is what this run produces', () => {
+    expect(evidence.drift, evidence.drift.join('\n')).toEqual([]);
+  });
+
   it('scores every scene for all three label sources', () => {
     expect(scenes.length).toBeGreaterThan(0);
     const pct = (v: number | null): string => (v === null ? 'n/a' : (v * 100).toFixed(1));

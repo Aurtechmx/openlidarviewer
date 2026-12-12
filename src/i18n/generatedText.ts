@@ -3,7 +3,7 @@
  * told apart from text the user typed, so a sheet can write them in its language.
  */
 /** What a default title or note was made from, so a sheet can write it in its own language. */
-export interface GeneratedText {
+interface GeneratedText {
   readonly base: string;
   /** Present for a note. */
   readonly interval?: string;

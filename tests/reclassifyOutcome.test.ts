@@ -35,6 +35,12 @@ describe('reclassify lasso outcome message', () => {
     expect(msg).not.toMatch(/no points inside/i);
   });
 
+  it('says a scan with no classes has nothing to edit, not that the lasso was empty', () => {
+    expect(reclassifyOutcome({ changedCount: 0, pointCount: 0, noClassification: true }, 2)).toBe(
+      'Reclassify · this scan has no classes to edit. Run Auto-classify scan first.',
+    );
+  });
+
   it('separates "already that class" from an empty lasso', () => {
     const already = reclassifyOutcome(
       { changedCount: 0, pointCount: 1_888_921, selectedCount: 500, hiddenByFilters: 0 },

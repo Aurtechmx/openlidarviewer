@@ -1,6 +1,6 @@
 # Field studies (E5)
 
-**This container is empty. No field study has been run.**
+This container is empty. No field study has been run.
 
 `studies/` holds one record, `EXAMPLE-DTM-FIELD-CHECK.field.json`, prefixed
 `EXAMPLE-` and marked `example: true`. It is a filled-in template. No instrument
@@ -27,13 +27,12 @@ went to the site, and an explicit list of what the study does not cover.
 
 ## What the verifier refuses
 
-The one that matters is checkpoint leakage. `src/validation/checkpointAccuracy.ts`
-refuses a checkpoint set whose members were used as control, in registration, for
-parameter tuning or for manual correction: an accuracy figure over them measures
-the fit, not the error. That protects a function call. `verify-field-study.mjs`
-applies the same refusal to a whole record, which is the half that was missing:
-a record can carry leaked checkpoints and an RMSE without ever passing through
-that function.
+The main refusal is checkpoint leakage. `src/validation/checkpointAccuracy.ts`
+refuses a checkpoint set whose members were used as control, in registration,
+for parameter tuning or for manual correction, since an accuracy figure over
+them measures the fit, not the error. `verify-field-study.mjs` applies the same
+refusal to a whole record, which can carry leaked checkpoints and an RMSE
+without passing through that function.
 
 It also refuses a protocol registered after fieldwork started, a tolerance edited
 after the fact (the protocol digest stops matching), an operator affiliated with
@@ -53,9 +52,7 @@ occur less than 1% of the time if the reference errors alone had standard
 deviation σ. The record format does not say whether a figure is presented as
 product accuracy, so a null `uncertaintyCombinationId` is not checked on its own.
 
-## Why it stays empty until it is not
+## When it fills
 
-E5 needs real instruments, real ground and real surveyors. None of that can be
-produced from inside a repository, and inventing it would destroy the only thing
-this project is actually claiming: that its evidence statements can be checked.
-An empty verified container is a true statement.
+E5 needs real instruments, ground and surveyors. The container stays empty
+until a record meets the verifier.

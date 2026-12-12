@@ -31,8 +31,8 @@ describe('reproduction scripts', () => {
     expect(pkg.scripts['repro']).toBe('npm run repro:metrics && npm run repro:figures');
   });
 
-  it('the figure environment is pinned in requirements-repro.txt', () => {
-    const req = readFileSync(resolve(ROOT, 'requirements-repro.txt'), 'utf8');
+  it('the figure environment is pinned in validation/requirements-repro.txt', () => {
+    const req = readFileSync(resolve(ROOT, 'validation/requirements-repro.txt'), 'utf8');
     expect(req).toMatch(/^matplotlib==\d+\.\d+/m);
   });
 });

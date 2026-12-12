@@ -25,17 +25,22 @@ import { positionStepsResolver } from './measurementPositionSteps';
 import type { AxisSteps } from '../render/measure/geometry';
 import type { Measurement } from '../render/measure/types';
 import { layerUpFrameOf, layerUpVectorResolver } from './layerUpFrames';
+import { profileVerticalScale } from './measurementExportFrame';
+export { verticalUnitDeclared } from './measurementExportFrame';
 import { upVectorOf } from '../geo/frame/layerUpFrame';
 import { cloudUpAxisMoved, setCloudUpResolver } from '../render/layerUpRegistry';
 import { bindMeasureUnitFrames, chainUnitFrame, type LayerUnitSource, type MeasureUnitFrames } from './measureLayerUnits';
 import { buildMeasureConfidenceContext } from './measureConfidenceContext';
 import { profileExportContext, profileWorkbenchSource, type ProfileExportContext, type ProfileSourceDeps, type ProfileSourcePurpose } from './profileExportSource';
 import { datasetIdentity } from '../geo/CrsService';
+import { profileToFollow } from './profileDockFollow';
 import { buildResultModel } from './measureResultModel';
 import type { OwnedItem } from './measurementOwnership';
+import { AREA_COPC_ONLY } from '../terrain/export/analysedBasis';
 import { isEmptyFields } from '../model/deliverableFields';
+export { clearJobDetails } from '../model/deliverableFields';
 import { copyToClipboard } from '../ui/clipboard';
-import { loadMeasurePanel, loadProfileWorkbenchRuntime, loadProfileSheetExtras } from '../lazyChunks';
+import { loadAreaAnalysis, loadAreaReceiptCheck, loadMeasurePanel, loadProfileWorkbenchRuntime, loadProfileSheetExtras } from '../lazyChunks';
 import { retryableOnce, mountPanelOnce } from './lazySurfaceLoad';
 import { browserOnline, chunkReloadAction, markChunkFailureReported } from './staleChunkReload';
 
@@ -50,6 +55,7 @@ export type {
   AnalyseProfileVisibilityDeps,
 } from './analyseProfileVisibility';
 
+import type { AreaAnalysisDeps } from './areaAnalysis';
 import type { MeasurePanel } from '../ui/MeasurePanel';
 import type { Viewer } from '../render/Viewer';
 import type { CrsService } from '../geo/CrsService';
@@ -96,6 +102,8 @@ export interface MeasurePanelMountDeps {
   onRenamed?: () => void;
   /** "Use as clipping region" on a Box row; absent hides the action. */
   onUseAsClip?: (id: string) => void;
+  /** The Analyse side of "Analyse this area"; absent hides the action. */
+  areaAnalysis?: Pick<AreaAnalysisDeps, 'runner' | 'showPanel'>;
 }
 
 /** The Measurements-panel mount controller `main.ts` drives. */
@@ -120,6 +128,8 @@ export interface MeasurePanelMount {
   showDesired(): void;
   /** Hide the panel and drop the tracked desired-visible intent. */
   hide(): void;
+  /** The user left the Profile kind or Measure: with no dock open, hand back what the profile hid. */
+  leftProfile(): void;
   /**
    * Feed the controller the active scan's unit frame and every other open
    * layer's, so work reads out in the units of the layer it was taken on.
@@ -152,6 +162,7 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
       activeId: () => src?.activeId() ?? null,
       clouds: () => src?.clouds() ?? [],
       hasStreamingCloud: () => v.hasStreamingCloud,
+      streamingCloud: () => v.streamingCloud,
       cloud: (vid) => src?.cloud(vid),
       stableIdFor: (vid) => src?.stableIdFor(vid) ?? null,
       activeCrs: () => deps.crsService.current() ?? null,
@@ -181,6 +192,8 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
   let verticalNotice = false;
   // High-water mark for measurement count — used to detect new placements.
   let lastMeasurementCount = 0;
+  // The results the last refresh listed, so a profile finished since then can be told from the rest.
+  let knownIds: ReadonlySet<string> = new Set();
 
   /**
    * The live scene, as the section presenter reads it.
@@ -198,11 +211,17 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
         const b = m?.points[1];
         return m && a && b ? { a, b, corridorWidth: measure.profileCorridorOf(m) } : null;
       },
+      terrain: (id) => {
+        const m = deps.getViewer().measure.getMeasurements().find((x) => x.id === id);
+        return m ? deps.terrainFor?.(m) ?? null : null;
+      },
       // The generator, never the run-to-completion `section()`: the walk tests
       // every point of every eligible layer, and the presenter spreads it
       // across frames so the dock stays usable while a dense cloud is read.
       sectionChunks: (request) => deps.getViewer().profileSeam.sectionChunks(request),
       metresPerUnit: () => profileMetresPerUnit(deps.crsService.context()),
+      unitSystem: () => deps.getViewer().measure.unitSystem,
+      verticalScale: () => profileVerticalScale(deps.crsService.context()),
       devicePixelRatio: () => (typeof window === 'undefined' ? 1 : window.devicePixelRatio),
       // The scene NOW, for a section that is a snapshot. A return is followed
       // back by the identity it was recorded under, never by matching
@@ -226,6 +245,11 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
     deps.toast?.(`The Profile Workbench could not open, so this shows the focus view. ${RELOAD_ADVICE}`);
   }
 
+  /** The dock's notice for a section read along a line or corridor that has since changed. */
+  const STALE_SECTION = 'This section was read before the line or corridor changed. Re-read it to see the section as it is now.';
+  /** A refusal toast for Expand: the focus view opens next, so say so. */
+  const withFallback = (refusal: string): string => `${refusal.replace(/\.?\s*$/, '.')} Showing the chart instead.`;
+
   function closeWorkbench(): void {
     dockedId = null;
     launcher?.close();
@@ -239,12 +263,14 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
       launcher = createProfileWorkbenchRuntime({
         stage: workbenchStage,
         onLoadFailure: workbenchFailed,
-        onCannotDock: () => deps.toast?.('The Profile Workbench needs a wider window, so this shows the focus view.'),
+        onCannotDock: () => deps.toast?.('The Profile Workbench needs a wider window. Showing the chart and station table instead.'),
+        onClosed: () => { dockedId = null; deps.onWorkbenchClose?.(); }, // its own Close: nothing is docked now
         scene: workbenchScene(),
         // The PNG names the scan the profile was measured on; one that cannot be settled is not written.
+        currentName: (id) => deps.getViewer().measure.getMeasurements().find((m) => m.id === id)?.name ?? null,
         scanBaseName: (id) => {
           const src = profileSource(id, true, 'export');
-          if (src.refused) throw new Error(src.refused);
+          if (src.refused) throw Object.assign(new Error(src.refused), { name: 'ProfileExportRefusal' }); // said on the dock's status line
           return src.scanName;
         },
         // The returns export reads the live scene at each press; one whose source cannot be settled is not written.
@@ -256,6 +282,10 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
           returnReaders: () => deps.getViewer().profileSeam.returnReaders(),
           crs: () => deps.crsService.current() ?? null,
           metresPerUnit: () => profileMetresPerUnit(deps.crsService.context()),
+          streamed: () => {
+            const v = deps.getViewer();
+            return v.streamingCloud ? { cloud: v.streamingCloud, decoder: v.streamingDecoder, statics: v.clouds().length } : null;
+          },
         },
         markerHost: () => deps.getViewer().derivedLayerHost(),
         // The pose pair, not a focus call: the workbench composes the move so
@@ -287,11 +317,11 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
     return workbench.then(
       async (live) => {
         const refusal = profileSource(summary.id, true).refused;
-        if (refusal) { deps.toast?.(refusal); return false; }
+        if (refusal) { deps.toast?.(withFallback(refusal)); return false; }
         const opened = await live.open({ id: summary.id, kind: summary.kind, name: summary.name });
         if (opened) {
           const changed = profileSource(summary.id, true, 'closed').refused;
-          if (changed) { closeWorkbench(); deps.toast?.(changed); return false; }
+          if (changed) { closeWorkbench(); deps.toast?.(withFallback(changed)); return false; }
           dockedId = summary.id;
         }
         return opened;
@@ -392,7 +422,7 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
           f.unitToMetres,
           // The vertical axis keeps its OWN unit factor: a compound CRS (metre
           // grid + US-foot heights) must scale a height sum and volume by feet,
-          // not by the horizontal metre factor (audit #8).
+          // not by the horizontal metre factor.
           f.verticalUnitToMetres ?? f.unitToMetres,
           // The same frame verdicts the live grade and the exports read: a
           // geographic frame refuses all but height, and an unconfirmed scale
@@ -408,7 +438,7 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
       // image, resolved at export time from the scan the profile was measured
       // on, so a late confirmation or override lands on the sheet and another
       // scan's selection does not relabel it. Local and unknown frames return
-      // nulls and the PDF keeps its "— (not georeferenced)" fallback.
+      // nulls and the PDF keeps its "not georeferenced" fallback.
       getProfileExportContext: profileSource,
       getProfileOwner: (id) => viewer.measure.getMeasurements().find((m) => m.id === id),
       onProfileSheet: (id, fields) => {
@@ -417,6 +447,8 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
         if (isEmptyFields(fields)) delete m.sheet; else m.sheet = fields;
         deps.onRenamed?.(); // a change to saved work that redraws nothing
       },
+      // Only the docked profile's comparison, and only while it still stands.
+      getProfileGroundComparison: (id) => launcher?.groundComparisonFor?.(id) ?? null,
       getProfileSheetExtras: async (id, s) =>
         (await loadProfileSheetExtras()).profileSheetExtras(viewer, id, s, deps.terrainFor ?? (() => null)),
       getProfileExportFrame: (id) => {
@@ -435,6 +467,29 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
       // panel is told only true or false, so it never learns what a dock is.
       openProfileWorkbench: workbenchStage ? openWorkbench : undefined,
       onUseAsClip: deps.onUseAsClip,
+      // Read per row: the action belongs to a streamed scan, and says itself when this one cannot take it.
+      get analyseAreaOff() { return deps.getViewer().streamingCloud?.kind === 'copc' ? undefined : AREA_COPC_ONLY; },
+      get onAnalyseArea() {
+        const area = deps.areaAnalysis;
+        if (!area || !deps.getViewer().hasStreamingCloud) return undefined;
+        const toast = (m: string): void => deps.toast?.(m);
+        return (id: string): void => {
+          const ticket = area.runner().ticket();
+          void loadAreaAnalysis()
+            .then(({ analyseArea }) => analyseArea(id, { ...area, getViewer: deps.getViewer, crsService: deps.crsService, toast }, ticket))
+            .catch(() => { markChunkFailureReported(); toast(`The area analysis could not load. ${RELOAD_ADVICE}`); });
+        };
+      },
+      get onCheckAreaReceipt() {
+        const area = deps.areaAnalysis;
+        if (!area || deps.getViewer().streamingCloud?.kind !== 'copc') return undefined;
+        const toast = (m: string): void => deps.toast?.(m);
+        return (): void => {
+          void loadAreaReceiptCheck()
+            .then(({ checkAreaReceipt }) => checkAreaReceipt({ getViewer: deps.getViewer, showPanel: area.showPanel, toast }))
+            .catch(() => { markChunkFailureReported(); toast(`The receipt check could not load. ${RELOAD_ADVICE}`); });
+        };
+      },
     });
   }
 
@@ -442,7 +497,8 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
   function refresh(): void {
     if (panel) {
       const viewer = deps.getViewer();
-      panel.update(viewer.measure.getSummaries());
+      const summaries = viewer.measure.getSummaries();
+      panel.update(summaries);
       panel.setConfidenceContext(buildMeasureConfidenceContext(viewer, deps.crsService.current(), deps.crsService.context()));
       const measurements = viewer.measure.getMeasurements();
       const hasMeasurements = measurements.length > 0;
@@ -453,6 +509,11 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
         if (newest) deps.recordUsage('measurement', newest.kind);
       }
       lastMeasurementCount = measurements.length;
+      // A profile finished while the dock is open is the one being worked on: the dock shows it.
+      const follow = profileToFollow(knownIds, summaries, dockedId);
+      knownIds = new Set(summaries.map((s) => s.id));
+      const next = follow ? summaries.find((s) => s.id === follow) : undefined;
+      if (next) void openWorkbench(next);
       // A rename made in the Measurements list belongs on the open dock's
       // title too: one name, two views of it. Pushed rather than polled, and
       // the panel drops the write while its field has focus, so a refresh
@@ -461,7 +522,12 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
         const docked = measurements.find((m) => m.id === dockedId);
         const refusal = profileSource(dockedId, true, 'closed').refused;
         if (refusal) { closeWorkbench(); deps.toast?.(refusal); }
-        else if (docked) launcher?.handle?.setTitle?.(docked.name);
+        else if (docked) {
+          launcher?.handle?.setTitle?.(docked.name);
+          // A line dragged or a corridor changed under the open dock: say so, and offer to read it again.
+          const stale = launcher?.sectionStale?.(docked.id) ?? false;
+          launcher?.handle?.setStale?.(stale ? STALE_SECTION : null, () => void openWorkbench({ id: docked.id, kind: docked.kind, name: docked.name } as MeasurementSummary));
+        }
       }
     } else {
       // Panel not mounted yet (pre-first-scan, or the chunk is still loading) —
@@ -544,6 +610,9 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
       desiredVisible = true;
       panel?.setVisible(true);
     },
+    leftProfile() {
+      if (dockedId === null) deps.onWorkbenchClose?.();
+    },
     hide() {
       // The reset-to-empty-state path: no scan is open, so there is no scene
       // for a docked section to be a section OF.
@@ -590,4 +659,3 @@ export function profileMetresPerUnit(ctx: { readonly linearUnitKnown: boolean; r
   if (ctx.isGeographic) return null;
   return ctx.linearUnitKnown === true ? ctx.linearUnitToMetres : null;
 }
-

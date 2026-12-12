@@ -52,3 +52,14 @@ describe('MeasurePanel row actions', () => {
     expect(deleted).toEqual(['a']);
   });
 });
+
+describe('MeasurePanel Save session', () => {
+  it('says the session stores class changes, as the save does', async () => {
+    const { SAVE_SESSION_HINT, actionTitle } = await import('../src/ui/actionDescriptors');
+    const { root } = mount();
+    const save = root.querySelectorAll('.olv-mp-action').find((b) => b.textContent === actionTitle('session.export'));
+    expect(save, 'no Save session button').toBeDefined();
+    expect(save!.title).toBe(SAVE_SESSION_HINT);
+    expect(save!.title).not.toMatch(/not stored/);
+  });
+});

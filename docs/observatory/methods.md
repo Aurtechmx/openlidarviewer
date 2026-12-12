@@ -1,12 +1,11 @@
 # Observatory methods
 
 One section per `olv.observation.*` id in `src/science/methodRegistry.ts`
-(OB-INT-04). These seven ids are registered early, ahead of most of their
-code, to reserve their names and version
-numbers before the phases that build them
-(`validation/protocols/v070-decision-rules.md`). Each section states plainly
-whether the method has an implementation behind it today and, when it does
-not, which phase of `docs/observatory/SPEC.md` §10 will add one.
+(OB-INT-04). The seven ids were registered ahead of their code to reserve
+their names and version numbers
+(`validation/protocols/v070-decision-rules.md`). Each section states whether
+the method has an implementation behind it and names the phase of
+`docs/observatory/SPEC.md` §10 that built it.
 `tests/observatoryMethodDocs.test.ts` (OB-INT-04) checks that every registered
 `observation`-category id has a section here with a Phase heading.
 
@@ -22,13 +21,14 @@ one.
 
 `buildGriddedSourceRays` and `buildUnstructuredSourceRays`
 (`src/observation/rays.ts`) are implemented and tested against the F5, F6
-and F16 ray-level fixtures (phase O3). Neither is yet reachable from a live
-scene: nothing in the production graph builds an evidence ledger to traverse
-their output with, which is traversal (O4).
+and F16 ray-level fixtures. On a live scene the Observatory coordinator
+(`src/app/observatoryFromCloud.ts`) calls `buildUnstructuredSourceRays` over
+the scan's resident records and declared stations; `buildGriddedSourceRays`
+runs in the fixture tests.
 
 #### Phase
 
-O3 built the ray builder. O4 wires it to a live ledger.
+O3 (ray builder); wired to a live scene in O9.
 
 Builds one ray per grid cell for a gridded source (PTX, structured E57,
 organized PCD with an origin), direction from the source's fitted angular
@@ -41,8 +41,7 @@ E57, organized PCD), a range derived in Float64 from the record's position
 and the station's own origin, the same recipe OB-RAY-02 uses. A `NO_RETURN`
 cell gives a returned ray with `NaN` range. A `NOT_DECODED` cell gives a
 not-read ray, which is how a strided or streamed load's gaps reach the state
-table as `NOT_READ` rather than as missing evidence (O4's job; O3 only builds
-the ray). `SOURCE_INVALID` and `SOURCE_RECORD_MISSING` cells give no ray at
+table as `NOT_READ` rather than as missing evidence. `SOURCE_INVALID` and `SOURCE_RECORD_MISSING` cells give no ray at
 all, though both are still counted (OB-RAY-01). A posed unstructured E57
 point instead gets one ray with direction `normalize(hit - origin)` and range
 `||hit - origin||`, computed in Float64 in the station's own frame before any
@@ -54,7 +53,7 @@ touching loader output. `acquisitionCoverage.ts`'s `AcquisitionCoverageOptions`
 gained an optional `poseForFrame` callback, and `AcquisitionStations.ts`
 gained `stationForRecord`, a `[start, end)` record-range lookup, to back it.
 This joins by record-range containment rather than by matching a frame's own
-scan identifier against a station id, which desyncs from it (L162: the grid
+scan identifier against a station id, which desyncs from it (the grid
 builder counts only the scans that earned a grid, the station sidecar counts
 every merged scan).
 
@@ -90,20 +89,16 @@ subsampled field carries basis `sampled`.
 #### Status
 
 The traversal and ledger accumulation (`src/observation/ledger.ts`) are
-implemented and tested against F8, F9 and a dedicated budget-refusal test
-(phase O4). Phase O5 adds an optional per-entry `RayPartitionChunkEntry.
-maxRange`, bounding a no-return ray's own traversal (needed for F7's
+implemented and tested against F8, F9 and a dedicated budget-refusal test (phase O4). An optional per-entry `RayPartitionChunkEntry.maxRange` bounds a no-return ray's own traversal (needed for F7's
 unaddressed pocket; see this section's "declared maximum range" note below),
 and `tests/observatoryFixturesO5EndToEnd.test.ts` drives real
 `buildGriddedSourceRays` output through this traversal for F1, F2, F3 and
-F7. Not yet reachable from a live scene: nothing in the production graph
-wires `rays.ts`'s builders to this traversal on a real scan, which is a
-coordinator (O9).
+F7. On a live scene, `src/app/observatoryFromCloud.ts` runs
+`runObservationLedger` over the scan's resident rays.
 
 #### Phase
 
-O4 built traversal and the ledger. O5 adds `maxRange` and consumes real
-ledger output end to end for its own fixtures. O9 wires it to a live scene.
+O4 (traversal and ledger); `maxRange` added in O5; wired to a live scene in O9.
 
 Traverses every built ray against a sparse voxel table by 3D DDA (Amanatides
 and Woo, 1987), accumulating `hit`, `pass`, `behind` and `noReturn` per
@@ -115,7 +110,7 @@ Cheap rejection runs before traversal: clip to the domain AABB, skip an
 empty-after-clip ray (OB-LED-02). The range-sphere station skip is a proven
 no-op performance optimisation (a station whose range sphere misses the
 domain can only produce empty clips for every one of its rays) and is not
-implemented in this phase, since it changes no counter; this is recorded at
+implemented, since it changes no counter; this is recorded at
 the clip site in `ledger.ts` itself, not only here. OB-LED-02's rejection
 ratio IS implemented: `traverseRayChunks` returns it on `PartialLedger.
 telemetry` (total rays considered against rays a degenerate direction or an
@@ -123,8 +118,14 @@ empty clip discarded before any voxel step ran), `mergeRejectionTelemetry`
 sums it across partitions, and `runObservationLedger`'s `'ok'` result exposes
 it as `rejectionRatio`. The tie rule for a ray running exactly along a voxel
 face is written down and tested with axis-aligned and grazing cases (F8,
-scored directly against the frozen Python oracle this phase, on the
-exact-rational fixture coordinates phase O1 wrote).
+scored directly against the frozen Python oracle, on the
+exact-rational fixture coordinates from O1). The same half-open rule
+bounds the grid: only indices in `[0, n)` are cells, so the domain's own max
+faces belong to no cell. A ray entering on a max face is credited only from
+the first cell inside, a ray lying on a max face is credited nothing, and the
+walk stops when an index leaves the grid. `packVoxelKeyInGrid` refuses any
+index outside the grid before packing, since an out-of-range index would
+otherwise pack onto another cell's key.
 
 `τ(r) = tau_abs + tau_rel·r` is evaluated per source per ray at traversal
 time, both formulas preregistered in
@@ -140,19 +141,17 @@ counter AND no row at all, a deliberate reading: `ObservationLedgerRow.
 presence`'s own doc comment defines "touched" as hit, pass, behind, noReturn
 or notDecoded, and a gap voxel is none of those, unlike a not-read ray, which
 always gets a presence-only row because `notDecoded` is on that list. SPEC's
-"declared maximum range" (§5.2, twice) was read at O4 as the domain bound
-itself, since no source declared a range cap anywhere in O1-O4's types. O5
-corrects this for a station that DOES declare one (`maxRange` on
-`ObservationFieldStation`/`StationAngularDomain`, needed for F7's own
-scenario, a pocket squarely inside a station's angular band but beyond its
-declared range): `RayPartitionChunkEntry.maxRange`, when supplied, clips a
+"declared maximum range" (§5.2) is the domain bound unless a station declares
+its own (`maxRange` on `ObservationFieldStation`/`StationAngularDomain`, needed
+for F7, a pocket inside a station's angular band but beyond its declared
+range). When a station declares a maximum range,
+`RayPartitionChunkEntry.maxRange` clips a
 no-return ray's own traversal to `min(domain exit, maxRange)` instead of the
 domain bound, matching "a real instrument that never listens past its own
 declared range" rather than the domain's own, usually larger, extent. A
 returned ray needs no such clip: its own finite range already bounds its hit
-and behind windows. The field is optional and additive: every entry before
-F7 omits it, so F8's, F9's and every prior test's original domain-bound
-reading is unaffected.
+and behind windows. The field is optional: an entry that omits it keeps the
+domain bound, as F8 and F9 do.
 
 The voxel row's open-addressing table is accumulated by `LedgerBuilder`, a
 typed-array-column table over the packed voxel key: the storage style
@@ -161,16 +160,12 @@ OB-LED-03 names as precedent, matching `voxelDownsample.ts`'s
 never renumbers a slot, row and per-source counters held in flat
 `Uint16Array`/`Uint8Array` columns indexed by slot (per-source columns by
 `slot*sourceCount + sourceIndex`). `finish()` walks slots in first-touched
-order, the same determinism a `Map`'s insertion-ordered iteration gave the
-phase's original correctness pass.
+order.
 
 `checkVoxelDomainBudget`'s `estimatedBytes` is grounded in this table's own
-WORST-CASE cost, not a single favourable sample of it. Sampling
-`measureLedgerBuilderBytesPerVoxel` at one occupancy (1.5 million) first gave
-~77 B/voxel at one source per occupied voxel, ~119 at four, but that point
-sits deep into a capacity-doubling cycle, where every column is amortized
-over a near-full table. Sweeping occupancy across doubling boundaries shows
-the true worst case sits right AFTER a doubling, when only `capacity/2 + 1`
+worst-case cost, not a single favourable sample of it. A sample taken late
+in a capacity-doubling cycle amortizes every column over a near-full table
+and understates the cost. The worst case sits just after a doubling, when only `capacity/2 + 1`
 of the new, twice-as-large columns are occupied: 110 B/voxel at one source,
 170 at four. `ledgerBuilderWorstCaseBytesPerVoxel(sourceCount)` computes this
 analytically from the column byte widths and that ~50% just-after-growth
@@ -251,7 +246,13 @@ Cross-machine reproducibility (OB-INV-07's third axis) is satisfied by
 construction (IEEE-754 deterministic float ops, integer saturating
 counters, no `Math.random`, no object-iteration-order dependence after the
 canonicalisation fixes above), rather than by a cross-host test, which this
-phase does not run.
+phase does not run. The resident-point ray builder, the traversal and the
+strength sampler use only basic IEEE-754 operations and `Math.sqrt`, which
+are exact on every engine; `Math.hypot` is not used there because engines
+round it differently. Each axis's next plane crossing is recomputed from its
+boundary index every step rather than accumulated, so equal crossings stay
+bit-equal. The gridded ray builder still derives directions with
+`Math.sin`/`Math.cos`, which engines may round differently in the last bit.
 
 ## `olv.observation.states`
 
@@ -260,21 +261,19 @@ phase does not run.
 The pure per-voxel decision function (`deriveObservationState`,
 `src/observation/stateTable.ts`) is implemented and tested against an
 independent oracle over 7,504 preregistered lattice rows (phase O1,
-`tests/observatoryStateTable.test.ts`). Phase O5 adds
-`src/observation/observationField.ts`, which wires it to a real ledger:
+`tests/observatoryStateTable.test.ts`). `src/observation/observationField.ts` applies it to a real ledger:
 `isVoxelAddressed` (a closed-form spherical-coordinate test against a
 station's declared azimuth/elevation band and optional range window) and
 `classifyObservationField` (assembling `deriveObservationState`'s
 `SourceObservationRecord[]` input, per voxel, over the ledger's own
 domain grid). Scored against F1 through F4, plus F7 and F17
-(`tests/observatoryFixturesO5.test.ts`). It is not yet reachable from a live
-scan: nothing in the production graph runs `runObservationLedger` against a
-loaded scene and classifies the result, which is a coordinator (O9).
+(`tests/observatoryFixturesO5.test.ts`). On a live scene,
+`src/app/observatoryFromCloud.ts` runs `classifyObservationField` over the
+ledger it builds from the scan.
 
 #### Phase
 
-O1 built the function. O5 wires it to a real (fixture-scale) ledger. O9
-wires it to a live scene.
+O1 (state function); applied to a ledger in O5; wired to a live scene in O9.
 
 Maps one voxel's per-source counters to one of nine states by the precedence
 table SPEC §2.4 gives as the whole rule (`NOT_READ` first, then `CONFLICT`,
@@ -300,7 +299,7 @@ lookup. A voxel exactly at a station's own origin is treated as addressed by
 definition (no azimuth/elevation is defined there). `classifyObservationField`
 classifies every cell of the declared domain grid, not only the ledger's
 touched rows, so `insideDomain` is always `true` for it; `OUTSIDE_DOMAIN` is
-never produced by this phase's code, only by the exhaustive lattice test.
+never produced by `classifyObservationField`, only by the exhaustive lattice test.
 
 #### Parameters
 
@@ -324,8 +323,8 @@ Pure function. No floating-point reduction order to fix.
 #### Status
 
 Implemented in v0.7 (phase O6): `strength.ts` computes all five §2.5
-components and the OB-STR-02 composite. Not yet wired into a run record, the
-panel or any presentation surface (O7/O9).
+components and the OB-STR-02 composite. Nothing in the production graph
+computes it for a run record, the panel or a presentation surface yet.
 
 #### Phase
 
@@ -345,11 +344,10 @@ the declared useful range band, the same `minRange`/`maxRange` concept
 `angularSpread`, `incidence` and `rangeFit` need per-hitting-ray direction
 and range, which the ledger's own counters do not retain (only counts).
 `accumulateStrengthHitSamples` re-walks a chunk's rays with the SAME
-clip/DDA/hit-window primitives O4's `accumulateReturnedRay` uses
+clip/DDA/hit-window primitives `accumulateReturnedRay` uses
 (`clipRayToDomain`, `traverseVoxelSteps`, `computeHitWindows`/
-`stepOverlapsAnyWindow`, extracted from `ledger.ts` in this phase for exactly
-this reuse, a behaviour-preserving extraction, not a second, independently
-derived hit rule) and records ONE sample per voxel step that overlaps ANY of
+`stepOverlapsAnyWindow`, shared with `ledger.ts`, so there is no second,
+independently derived hit rule) and records ONE sample per voxel step that overlaps ANY of
 the ray's own return windows, mirroring `accumulateReturnedRay`'s own
 one-hit-per-step rule exactly, over every declared return, not only the
 ray's first one. A voxel hit only by a pulse's 2nd (or later) return, the
@@ -388,7 +386,7 @@ worked example, `min(sources, 3) / 3`, is `SOURCES_SATURATION_CAP_EXAMPLE` /
 `saturatedSources()` in `strength.ts`, overridable per caller and recorded
 beside the composite's weights when it is. `computeStrengthComposite`
 excludes a `NaN` component from both the weighted sum and the weight total,
-so a partially-evidenced voxel still yields a mean over what is actually
+so a partially-evidenced voxel still yields a mean over what is
 known, not a mean that silently treats missing evidence as zero. A composite
 index is only ever returned bundled with its own weights and the raw
 components (OB-STR-02, falsification checklist §9.3's last item):
@@ -570,7 +568,7 @@ field whose basis is not `full`, that has any `NOT_READ` voxel, or that uses
 an assumed or reconstructed origin carries authority `preview`, and every
 reason is named in the panel and in `candidates.csv` (OB-GAIN-05,
 OB-INV-04). A field with no level, clear `SURFACE` voxel produces no
-candidates, and the panel says so.
+candidates, and the panel reports that no candidate was produced.
 
 #### Determinism
 

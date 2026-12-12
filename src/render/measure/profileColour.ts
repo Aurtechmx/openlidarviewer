@@ -520,6 +520,51 @@ export interface ProfileColourResult {
   readonly legend: ProfileColourLegend;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Class names
+// ─────────────────────────────────────────────────────────────────────────────
+//
+// Class names depend on the format of the source that holds the code: 12 is
+// Overlap Points under formats 0 to 5 and reserved from 6, and 13 to 22 are
+// named only from 6. A section can read several sources, so the format is
+// kept per source slot. A return is named by its own source's format; a
+// legend entry that stands for a code across sources is named exactly only
+// when every source in use declares a format of the same family, and with
+// both readings otherwise.
+
+/** The declared point data record format of each source slot that has one. */
+export type ProfileClassFormats = ReadonlyMap<number, number>;
+
+/** First format of the extended family (LAS 1.4 formats 6 to 10). */
+const FIRST_EXTENDED = 6;
+
+/** The formats of a section's sources, by slot. A source that declares none is left out. */
+export function profileClassFormats(
+  sources: ReadonlyArray<{ readonly slot: number; readonly pointFormat?: number }>,
+): ProfileClassFormats {
+  const out = new Map<number, number>();
+  for (const s of sources) {
+    if (typeof s.pointFormat === 'number' && Number.isInteger(s.pointFormat) && s.pointFormat >= 0) out.set(s.slot, s.pointFormat);
+  }
+  return out;
+}
+
+/**
+ * One format that names the codes of every slot in `slots`, or undefined:
+ * when a slot declares none, when the slots mix formats 0 to 5 with 6 to 10,
+ * or when there is no slot.
+ */
+export function sharedClassFormat(formats: ProfileClassFormats | undefined, slots: Iterable<number>): number | undefined {
+  let shared: number | undefined;
+  for (const slot of slots) {
+    const f = formats?.get(slot);
+    if (f === undefined) return undefined;
+    if (shared === undefined) shared = f;
+    else if ((shared >= FIRST_EXTENDED) !== (f >= FIRST_EXTENDED)) return undefined;
+  }
+  return shared;
+}
+
 /** A colouring request. */
 export interface ProfileColourRequest {
   readonly points: ProfileSectionPoints;
@@ -534,6 +579,12 @@ export interface ProfileColourRequest {
   readonly heightRange?: ProfileHeightRangeRequest;
   /** Layer names by source slot, for the `sourceLayer` legend. */
   readonly sourceLabels?: ReadonlyMap<number, string>;
+  /**
+   * The declared format of each source slot. A class is named exactly when
+   * every source that drew a classified point shares one name table, and with
+   * both readings otherwise.
+   */
+  readonly classFormats?: ProfileClassFormats;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -708,10 +759,13 @@ function colourCategorical(
       out[k * 3 + 1] = bytes[j * 3 + 1];
       out[k * 3 + 2] = bytes[j * 3 + 2];
     }
+    const drawnSlots = new Set<number>();
+    for (let j = 0; j < m; j++) drawnSlots.add(points.sourceSlot[indices[slots[j]!]!]!);
+    const format = sharedClassFormat(request.classFormats, drawnSlots);
     for (const code of ordered) {
       categories.push({
         value: code,
-        label: classificationLabel(code),
+        label: classificationLabel(code, format),
         colour: classColor(code),
         count: counts.get(code)!,
       });

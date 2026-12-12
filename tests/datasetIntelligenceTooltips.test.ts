@@ -1,7 +1,7 @@
 /**
  * datasetIntelligenceTooltips.test.ts
  *
- * INSPECT-INSP-7: every Dataset Intelligence row term set `aria-describedby`
+ * Every Dataset Intelligence row term set `aria-describedby`
  * to an empty string — not a valid ID reference, so it pointed at nothing —
  * leaving the term's explanation reachable only through the native `title`
  * hover tooltip. That is unavailable to keyboard-only users, most

@@ -128,6 +128,11 @@ export class HttpRangeSource implements RangeSource {
     return this._url;
   }
 
+  /** The strong `ETag` pinned at probe time, or null when the server sent none or a weak one. */
+  strongEtag(): string | null {
+    return this._etagIsStrong ? this._etag : null;
+  }
+
   kind(): RangeSourceKind {
     return 'http-range';
   }
@@ -211,7 +216,7 @@ export class HttpRangeSource implements RangeSource {
       if (err instanceof RangeReadError) throw err;
       throw new RangeReadError(
         'transport',
-        `Could not reach ${sanitizeUrlForDisplay(this._url)} — check the URL and that the server allows cross-origin requests.`,
+        `Could not reach ${sanitizeUrlForDisplay(this._url)}: check the URL and that the server allows cross-origin requests.`,
       );
     }
   }
@@ -504,7 +509,7 @@ export class HttpRangeSource implements RangeSource {
         if (lastError instanceof RangeReadError) throw lastError;
         throw new RangeReadError(
           'transport',
-          `Could not reach ${sanitizeUrlForDisplay(this._url)} — check the URL and that the server allows cross-origin requests.`,
+          `Could not reach ${sanitizeUrlForDisplay(this._url)}: check the URL and that the server allows cross-origin requests.`,
         );
       }
       clearTimeout(timer);

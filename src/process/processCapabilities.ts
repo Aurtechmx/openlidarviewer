@@ -27,6 +27,8 @@ import type {
 } from './ProcessPlan';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
 import { TRUNCATED_REASON } from '../io/truncation';
+import { untrustedClassesSentence } from './scanFacts';
+import { autoClassifyRefusal, fillUnclassifiedRefusal, type ClassActionRefusal, type ClassifyOfferCloud } from '../render/class/classifyOffer';
 
 /** Build one capability verdict. */
 function cap(
@@ -137,28 +139,66 @@ function compareVerticalReference(a: ScanFacts, b: ScanFacts): VerticalReference
 }
 
 /**
- * Classification of unclassified points. The classifier is geometry-driven but
- * its thresholds are PHYSICAL (a 20 m object size, a 1 m structural
- * neighbourhood, 0.5/2/5 m height bands), so a known source unit is needed to
- * normalize them. With the unit unconfirmed the classifier falls back to a
- * factor of 1, treating one source unit as one metre, and the same physical
- * geometry expressed in feet or metres can classify differently. Classification
- * for inspection is still allowed; the confirmed-unit result is what a graded
- * product needs.
+ * A stand-in cloud for the class state the facts alone settle, so the
+ * fallback below asks the actions' own gates rather than restating them.
+ * Null where the facts cannot settle it (some codes may be the file's).
+ */
+function settledClassCloud(scan: ScanFacts): ClassifyOfferCloud | null {
+  const prov = scan.classificationProvenance;
+  if (scan.classification === 'none' || prov === 'none') return { pointCount: 0, classificationProvenance: 'none' };
+  if (prov === 'cleared' || prov === 'derived') return { pointCount: 0, classificationProvenance: prov };
+  if (prov === 'unknown') return { pointCount: 1, classification: [2], classificationProvenance: 'source', classMark: { originUnknown: true } };
+  // Every point carries a class from the file.
+  if (scan.classification === 'full') return { pointCount: 1, classification: [2], classificationProvenance: 'source' };
+  return null;
+}
+
+/**
+ * Why Fill unclassified does not run on this scan, or null when it runs. The
+ * action's own gate on the live cloud when the shell read it; otherwise the
+ * same gate asked about what the facts settle (a streaming scan, no classes,
+ * cleared, derived, of unknown origin, or every point classified).
+ */
+export function fillUnclassifiedRefusalOf(scan: ScanFacts): ClassActionRefusal | null {
+  if (scan.classActions) return scan.classActions.fill;
+  if (scan.kind === 'streaming') return fillUnclassifiedRefusal(null, { streaming: true });
+  const settled = settledClassCloud(scan);
+  return settled ? fillUnclassifiedRefusal(settled) : null;
+}
+
+/** Why Auto-classify does not run on this scan, or null; read as {@link fillUnclassifiedRefusalOf} is. */
+export function autoClassifyRefusalOf(scan: ScanFacts): ClassActionRefusal | null {
+  if (scan.classActions) return scan.classActions.auto;
+  if (scan.kind === 'streaming') return autoClassifyRefusal(null, { streaming: true });
+  const settled = settledClassCloud(scan);
+  return settled ? autoClassifyRefusal(settled) : null;
+}
+
+/**
+ * Fill unclassified: classification of the unclassified points, keeping the
+ * file's classes. The action's own gate decides whether it runs at all (see
+ * {@link fillUnclassifiedRefusalOf}), so this row never reads ready where the
+ * action refuses. The classifier is geometry-driven but its thresholds are
+ * PHYSICAL (a 20 m object size, a 1 m structural neighbourhood, 0.5/2/5 m
+ * height bands), so a known source unit is needed to normalize them. With the
+ * unit unconfirmed the classifier falls back to a factor of 1, treating one
+ * source unit as one metre, and the same physical geometry expressed in feet
+ * or metres can classify differently. Classification for inspection is still
+ * allowed; the confirmed-unit result is what a graded product needs.
  */
 function classifyGaps(scan: ScanFacts): ProductCapability {
   const p: ProductId = 'classify-gaps';
   const points = pointTotalCondition(scan, p, 'classify');
+  if (points !== null && points.readiness === 'blocked') return points;
+  const refused = fillUnclassifiedRefusalOf(scan);
+  if (refused) return cap(p, 'blocked', refused.code, refused.reason);
   if (points !== null) return points;
-  if (scan.classification === 'full') {
-    return cap(p, 'review', 'ALREADY_CLASSIFIED', 'Every point already carries a class; reclassifying would overwrite producer values, so it is an explicit action rather than a default.');
-  }
   if (!isFullCoverage(scan)) {
     return partialCoverage(
       p,
       scan,
       'review',
-      'Only the resident streaming set is loaded, so classification would cover part of the scan; it is labelled as such.',
+      'Classification would cover the resident streaming set, which changes with the view; it is labelled as such.',
       'Only a sample of the scan was read, so classification would cover part of the scan; it is labelled as such.',
       'PARTIAL_COVERAGE',
     );
@@ -166,7 +206,14 @@ function classifyGaps(scan: ScanFacts): ProductCapability {
   if (!isLinearUnitKnown(scan.crs)) {
     return cap(p, 'review', 'UNIT_UNKNOWN', 'Classification can be derived for inspection, but its physical neighbourhood and height thresholds cannot be normalized until the source unit is confirmed, so the same geometry in another unit may classify differently.');
   }
-  return cap(p, 'ready', 'GAPS_CLASSIFIABLE', 'Unclassified points can be classified from geometry while producer classes are preserved.');
+  return cap(p, 'ready', 'GAPS_CLASSIFIABLE', `Unclassified points can be classified from geometry while ${keptClassesPhrase(scan)} are preserved.`);
+}
+
+/** The classes a gap fill keeps, named only as far as their origin is known. */
+function keptClassesPhrase(scan: ScanFacts): string {
+  if (scan.classificationProvenance === 'producer') return 'producer classes';
+  if (scan.classificationProvenance === 'manual') return "the producer's classes, edited in the viewer,";
+  return 'the existing classes';
 }
 
 /**
@@ -194,8 +241,20 @@ function partialCoverage(
   }
   return scan.coverage === 'resident-only'
     ? cap(p, status, residentCode, residentMessage)
-    : cap(p, status, 'SAMPLED', sampledMessage);
+    : cap(p, status, 'SAMPLED', scan.drawnArea ? sampledMessage.replace(SAMPLE_LEAD, AREA_LEAD) : sampledMessage);
 }
+
+/** How a sampled-coverage verdict opens, and how it opens for a drawn-area run instead. */
+const SAMPLE_LEAD = 'Only a sample of the scan was read';
+const AREA_LEAD = 'Only the drawn area was analysed';
+
+/**
+ * The surface verdict on a streamed scan. It does not say part of the scan is
+ * missing: every record can be resident, and the export panel then reads the
+ * point basis as the full file. The resident set still moves with the view.
+ */
+const RESIDENT_SURFACE_REASON =
+  'A surface can be built from the resident streaming set for inspection. A whole-dataset product is withheld, because the resident set of a streamed scan changes with the view.';
 
 /** Bare-earth DTM — needs ground and full coverage; unit gates georeferenced use. */
 function dtm(scan: ScanFacts): ProductCapability {
@@ -207,7 +266,7 @@ function dtm(scan: ScanFacts): ProductCapability {
       p,
       scan,
       'review',
-      'Only the resident streaming set is loaded, so a surface can be built for inspection but a whole-dataset product is withheld until the full cloud is graded.',
+      RESIDENT_SURFACE_REASON,
       'Only a sample of the scan was read, so a surface can be built for inspection but a whole-dataset product is withheld until the full cloud is analysed.',
     );
   }
@@ -215,7 +274,10 @@ function dtm(scan: ScanFacts): ProductCapability {
     return cap(p, 'review', 'UNIT_UNKNOWN', 'The linear unit is unconfirmed, so the surface can be built for inspection but its georeferenced export is withheld.');
   }
   if (!scan.groundClassified) {
-    return cap(p, 'review', 'GROUND_DERIVED', 'No trusted ground class is present, so ground is derived by the filter; the surface carries lower confidence than one built from classified ground.');
+    if (scan.groundSource === 'smrf') {
+      return cap(p, 'review', 'GROUND_DERIVED', "Ground for this run came from the SMRF filter, not the producer's class 2, so the surface carries lower confidence than one built from producer ground.");
+    }
+    return cap(p, 'review', 'GROUND_DERIVED', "Ground is not confirmed as the producer's class 2 as delivered, so the surface carries lower confidence than one built from producer ground.");
   }
   return cap(p, 'ready', 'GROUND_TRUSTED', 'Trusted ground points and a known unit support a bare-earth DTM.');
 }
@@ -230,7 +292,7 @@ function dsm(scan: ScanFacts): ProductCapability {
       p,
       scan,
       'review',
-      'Only the resident streaming set is loaded, so a surface can be built for inspection but a whole-dataset product is withheld until the full cloud is graded.',
+      RESIDENT_SURFACE_REASON,
       'Only a sample of the scan was read, so a surface can be built for inspection but a whole-dataset product is withheld until the full cloud is analysed.',
     );
   }
@@ -247,7 +309,7 @@ function contours(scan: ScanFacts, dtmVerdict: ProductCapability): ProductCapabi
     return cap(p, 'blocked', 'NO_DTM', 'Contours derive from a DTM, which is not available for this scan.');
   }
   if (!isLinearUnitKnown(scan.crs)) {
-    return cap(p, 'review', 'UNIT_UNKNOWN', 'The linear unit is unconfirmed, so a validated metric interval cannot be claimed; exploratory contours can still be produced for inspection with the deliverable withheld — the same output the Contour Studio launcher offers.');
+    return cap(p, 'review', 'UNIT_UNKNOWN', 'The linear unit is unconfirmed, so a validated metric interval cannot be claimed; exploratory contours can still be produced for inspection with the deliverable withheld: the same output the Contour Studio launcher offers.');
   }
   if (dtmVerdict.readiness === 'review') {
     return cap(p, 'review', 'DTM_REVIEW', 'The underlying DTM is for review, so its contours carry the same caveat.');
@@ -276,6 +338,9 @@ function buildingFootprints(scan: ScanFacts): ProductCapability {
   if (scan.classification === 'none') {
     return cap(p, 'review', 'NEEDS_CLASSIFICATION', 'No building class is present; classifying first would supply the candidates, so extraction is offered for review.');
   }
+  if (scan.untrustedBuildingClass) {
+    return cap(p, 'review', 'NO_BUILDING_CLASS', `Building points are present but not trusted. ${untrustedClassesSentence(scan)} Any footprints need review.`);
+  }
   return cap(p, 'review', 'NO_BUILDING_CLASS', 'The scan is classified but carries no building class, so any footprints come from derived candidates and need review.');
 }
 
@@ -295,7 +360,7 @@ function twoScanProduct(product: ProductId, inputs: ProcessInputs, noun: string)
   const vref = compareVerticalReference(a, b);
   if (!vref.ok) {
     return vref.code === 'VERTICAL_UNIT_CONFLICT'
-      ? cap(product, 'blocked', 'VERTICAL_UNIT_CONFLICT', `${noun} compares heights, and the two scans share a vertical datum but declare different vertical units — one factor cannot convert both, so it is blocked.`)
+      ? cap(product, 'blocked', 'VERTICAL_UNIT_CONFLICT', `${noun} compares heights, and the two scans share a vertical datum but declare different vertical units: one factor cannot convert both, so it is blocked.`)
       : cap(product, 'blocked', 'VERTICAL_REF_DIFFERS', `${noun} compares heights, so a missing or differing vertical reference between the two scans blocks it.`);
   }
   if (inputs.projectFrameCompatible !== true) {

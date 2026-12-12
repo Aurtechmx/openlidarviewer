@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { exportLayerHooks } from '../src/ui/ExportPanel';
 import { SessionFindings } from '../src/render/measure/sessionFindings';
+import { ClassificationEpochs } from '../src/render/measure/classificationEpoch';
 
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -243,13 +244,20 @@ describe('reload at higher density', () => {
     const lead = (f: FullFileLayerFacts) => `${compactPointCount(f.resident)} of ${compactPointCount(f.declared!)} points are loaded. A reload reads the original file, so it is unavailable while this layer's classes differ from the file: `;
     const edited = synth('strided', { hasClassEdits: true, classCauses: { edited: true, derived: false } });
     expect(assessReload(edited, high).allowed).toBe(false);
-    expect(assessReload(edited, high).reason).toBe(`${lead(edited)}it has manual class edits. Exporting with classification keeps them; a saved session does not.`);
+    expect(assessReload(edited, high).reason).toBe(`${lead(edited)}it has manual class edits. Exporting with classification keeps them, and Save session stores them when they fit in the file.`);
     const derived = synth('strided', { hasClassEdits: true, classCauses: { edited: false, derived: true } });
     expect(assessReload(derived, high).allowed).toBe(false);
-    expect(assessReload(derived, high).reason).toBe(`${lead(derived)}its classes were derived or cleared in the app, not read from the file. Exporting with classification keeps them; a saved session does not.`);
+    expect(assessReload(derived, high).reason).toBe(`${lead(derived)}its classes were derived or cleared, not the producer's. Exporting with classification keeps them, and Save session stores them when they fit in the file.`);
     const both = synth('strided', { hasClassEdits: true, classCauses: { edited: true, derived: true } });
-    expect(assessReload(both, high).reason).toBe(`${lead(both)}its classes were derived or cleared in the app, not read from the file. Exporting with classification keeps them; a saved session does not.`);
+    expect(assessReload(both, high).reason).toBe(`${lead(both)}its classes were derived or cleared, not the producer's. Exporting with classification keeps them, and Save session stores them when they fit in the file.`);
     expect(assessReload(both, high).reason).not.toMatch(/save the session first|unsaved/i);
+    // Derived codes the file records, unchanged since it was opened: not said to differ from the file.
+    const reopened = synth('strided', { hasClassEdits: true, classCauses: { edited: false, derived: true, readFromFile: true } });
+    expect(assessReload(reopened, high).allowed).toBe(false);
+    expect(assessReload(reopened, high).reason).toBe(`${compactPointCount(reopened.resident)} of ${compactPointCount(reopened.declared!)} points are loaded. A reload is not offered while this layer holds derived classes, even when they were read from the file. Exporting with classification keeps them, and Save session stores them when they fit in the file.`);
+    expect(assessReload(reopened, high).reason).not.toMatch(/differ from the file|not read from the file/);
+    const undone = synth('strided', { hasClassEdits: true, classCauses: { edited: false, derived: false } });
+    expect(assessReload(undone, high).reason).toBe(`${lead(undone)}its classes were changed in the app since it was opened. Exporting with classification keeps them, and Save session stores them when they fit in the file.`);
   });
 
   it('names the findings and compare difference a reload clears', () => {
@@ -281,6 +289,22 @@ describe('reload at higher density', () => {
     });
     expect(reload).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledWith(expect.stringContaining('classes differ from the file'));
+  });
+
+  it('does not start when a finding was added while the dialog was open, so none is cleared unnamed', async () => {
+    const f = { ...synth('strided', { id: 'r', findings: 1 }) } as { -readonly [K in keyof FullFileLayerFacts]: FullFileLayerFacts[K] };
+    const reload = vi.fn(async () => {});
+    const notify = vi.fn();
+    bindFullFile({ facts: () => f, activeId: () => 'r', openExport: vi.fn(), reload, notify });
+    const asked: string[] = [];
+    await useReload('r', high, async (message) => {
+      asked.push(message);
+      f.findings = 2;
+      return true;
+    });
+    expect(asked[0]).toMatch(/clears its 1 saved finding\./);
+    expect(reload).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith('The layer changed while you confirmed, so the reload did not start. Nothing was cleared.');
   });
 
   it('says the layer changed when it is no longer reloadable after the confirmation', async () => {
@@ -322,7 +346,7 @@ describe('exportLayerHooks reload', () => {
     const notify = vi.fn();
     const hooks = exportLayerHooks({
       scans: { activeId: 'other', setActive: () => {} },
-      viewer: () => ({ getCloud: () => null, classificationEpoch: () => 0, clouds: () => clouds }),
+      viewer: () => ({ getCloud: () => null, classificationEpoch: () => 0, classCodeChanges: () => 0, clouds: () => clouds }),
       sourceFiles, reduced: new Map(),
       reopen: async (f) => {
         if (outcome === 'fail') throw new Error('decode failed');
@@ -366,22 +390,42 @@ describe('exportLayerHooks reload', () => {
 });
 
 describe('exportLayerHooks class causes', () => {
-  const hooksFor = (provenance: string, epoch: number) => exportLayerHooks({
+  const hooksFor = (provenance: string, epoch: number, classHandEdits = epoch > 0, codeChanges = epoch) => exportLayerHooks({
     scans: { activeId: 'a', setActive: () => {} },
     viewer: () => ({
-      getCloud: () => ({ classificationProvenance: provenance, pointCount: 1 }) as never,
+      getCloud: () => ({ classificationProvenance: provenance, pointCount: 1, classHandEdits }) as never,
       classificationEpoch: () => epoch,
+      classCodeChanges: () => codeChanges,
       clouds: () => ['a'],
     }),
     sourceFiles: new Map(), reduced: new Map(),
     reopen: async () => {}, removeLayer: () => {}, notify: () => {},
   });
 
-  it('counts an epoch as a hand edit only on source classes', () => {
+  it('names hand edits still applied only on source classes', () => {
     expect(hooksFor('source', 2).layerSource!('a')!.classCauses).toEqual({ edited: true, derived: false });
+    // A clear and its Undo move the epoch but leave no hand edit: the classes still differ for the reload guard.
+    const undone = hooksFor('source', 2, false).layerSource!('a')!;
+    expect(undone.hasClassEdits).toBe(true);
+    expect(undone.classCauses).toEqual({ edited: false, derived: false });
     expect(hooksFor('derived', 3).layerSource!('a')!.classCauses).toEqual({ edited: false, derived: true });
+    // Derived codes as the file records them, unchanged since it was opened.
+    expect(hooksFor('derived', 0).layerSource!('a')!.classCauses).toEqual({ edited: false, derived: true, readFromFile: true });
     expect(hooksFor('cleared', 1).layerSource!('a')!.classCauses).toEqual({ edited: false, derived: true });
     expect(hooksFor('source', 0).layerSource!('a')!.classCauses).toEqual({ edited: false, derived: false });
+  });
+
+  it('keeps file-recorded derived classes read from the file after a coordinate system change', () => {
+    const epochs = new ClassificationEpochs();
+    epochs.bumpForFrame('a');
+    const facts = hooksFor('derived', epochs.current('a'), false, epochs.codeChanges('a')).layerSource!('a')!;
+    expect(facts.classCauses).toEqual({ edited: false, derived: true, readFromFile: true });
+    const reason = assessReload({ ...synth('strided'), hasClassEdits: facts.hasClassEdits, classCauses: facts.classCauses }, { deviceMemoryGB: 16, isMobile: false, tier: 'high' }).reason;
+    expect(reason).toContain('even when they were read from the file');
+    expect(reason).not.toContain('differ from the file');
+    // A derive after the frame change does change the codes.
+    epochs.bump('a');
+    expect(hooksFor('derived', epochs.current('a'), false, epochs.codeChanges('a')).layerSource!('a')!.classCauses).toEqual({ edited: false, derived: true });
   });
 });
 
@@ -480,6 +524,7 @@ describe('reload commit guard', () => {
       viewer: () => ({
         getCloud: (id: string) => (layers.get(id) ?? null) as never,
         classificationEpoch: (id: string) => epochs.get(id) ?? 0,
+        classCodeChanges: (id: string) => epochs.get(id) ?? 0,
         clouds: () => [...layers.keys()],
       }),
       sourceFiles, reduced: new Map(),
@@ -540,6 +585,14 @@ describe('reload commit guard', () => {
       expect(w.notify.mock.calls[0][0]).toMatch(/original layer and its edits are kept/);
     });
   }
+
+  it('keeps a finding added on the reloaded copy while it loads, after the copy replaces the original', async () => {
+    const w = scene((world) => { world.ledger.retarget('new'); world.ledger.add({ label: 'Stockpile volume', value: 1, unit: 'm³' }); });
+    await w.hooks.reloadLayer!('old', 5);
+    expect(w.removeLayer).toHaveBeenCalledWith('old');
+    expect(w.layers.has('new')).toBe(true);
+    expect(w.ledger.countFor('new')).toBe(1);
+  });
 
   const finding = { label: 'Stockpile volume', value: 1, unit: 'm³' };
   const findingRefusals: Array<[string, (w: ReturnType<typeof scene>) => void]> = [

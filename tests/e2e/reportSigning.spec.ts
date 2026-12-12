@@ -45,11 +45,35 @@ async function exportText(page: Page, panel: Locator): Promise<string> {
   return readFileSync(path, 'utf8');
 }
 
+/**
+ * Wait for the create step to settle and check that it made a key. The status
+ * line names the cause when it did not, so a failure here says why.
+ */
+async function expectKeyCreated(panel: Locator): Promise<void> {
+  const status = panel.locator('[data-testid="report-sign-status"]');
+  await expect(status).not.toHaveText('Create a signing key to sign reports.', { timeout: 10_000 });
+  await expect(status).toHaveText('Signing key created. Reports will be signed.');
+  await expect(panel.locator('[data-testid="report-sign-key-id"]')).toBeVisible();
+}
+
 async function createKey(panel: Locator): Promise<void> {
   await panel.locator('[data-testid="report-sign-toggle"]').click();
   await expect(panel.locator('[data-testid="report-sign-create"]')).toBeVisible();
   await panel.locator('[data-testid="report-sign-create"]').click();
-  await expect(panel.locator('[data-testid="report-sign-key-id"]')).toBeVisible({ timeout: 10_000 });
+  await expectKeyCreated(panel);
+}
+
+/**
+ * WebKit on macOS cannot store a CryptoKey in IndexedDB: the add blocks the
+ * page, then throws DataCloneError, or never returns, so no key is created and
+ * the test cannot settle either way. WebKit on Linux, Chromium and Firefox
+ * store it; the tests that create a key are skipped on macOS WebKit only.
+ */
+function skipOnMacWebKit(browserName: string): void {
+  test.skip(
+    browserName === 'webkit' && process.platform === 'darwin',
+    'WebKit on macOS cannot store a CryptoKey in IndexedDB (DataCloneError, or the add never returns).',
+  );
 }
 
 async function verify(page: Page, file: string): Promise<void> {
@@ -67,7 +91,8 @@ test('signing is off by default and an unsigned export carries no signature', as
   expect(report.reportSignature).toBeUndefined();
 });
 
-test('first use explains the key, then signs; the key survives a reload', async ({ page }) => {
+test('first use explains the key, then signs; the key survives a reload', async ({ page, browserName }) => {
+  skipOnMacWebKit(browserName);
   let panel = await prepare(page);
   await panel.locator('[data-testid="report-sign-toggle"]').click();
   const intro = panel.getByRole('group', { name: 'Create a signing key' });
@@ -77,6 +102,7 @@ test('first use explains the key, then signs; the key survives a reload', async 
   // Until the key exists the choice is not applied.
   await expect(panel.locator('[data-testid="report-sign-toggle"]')).not.toBeChecked();
   await panel.locator('[data-testid="report-sign-create"]').click();
+  await expectKeyCreated(panel);
   await expect(panel.locator('[data-testid="report-sign-toggle"]')).toBeChecked();
   const keyId = (await panel.locator('[data-testid="report-sign-key-id"]').textContent())!.replace('Key id: ', '');
   await panel.locator('[data-testid="report-sign-label"]').fill('Field team');
@@ -96,7 +122,8 @@ test('first use explains the key, then signs; the key survives a reload', async 
   expect(again.reportSignature.keyId).toBe(keyId);
 });
 
-test('Show and Copy expose only the public key', async ({ page, context }) => {
+test('Show and Copy expose only the public key', async ({ page, context, browserName }) => {
+  skipOnMacWebKit(browserName);
   await context.grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => undefined);
   const panel = await prepare(page);
   await createKey(panel);
@@ -111,6 +138,7 @@ test('Show and Copy expose only the public key', async ({ page, context }) => {
 });
 
 test('the verifier reads signer, supplied key and tampering plainly', async ({ page, browserName }) => {
+  skipOnMacWebKit(browserName);
   const panel = await prepare(page);
   await createKey(panel);
   await panel.locator('[data-testid="report-sign-show"]').click();
@@ -153,7 +181,8 @@ test('the verifier reads signer, supplied key and tampering plainly', async ({ p
   await expect(page.locator('[data-testid="report-verify-sig-invalid"]')).toHaveText('Signature does not verify');
 });
 
-test('the signing controls work from the keyboard and fit a 343 px column', async ({ page }) => {
+test('the signing controls work from the keyboard and fit a 343 px column', async ({ page, browserName }) => {
+  skipOnMacWebKit(browserName);
   const panel = await prepare(page);
   const toggle = panel.locator('[data-testid="report-sign-toggle"]');
   await toggle.focus();
@@ -161,7 +190,7 @@ test('the signing controls work from the keyboard and fit a 343 px column', asyn
   await expect(panel.locator('[data-testid="report-sign-create"]')).toBeVisible();
   await panel.locator('[data-testid="report-sign-create"]').focus();
   await page.keyboard.press('Enter');
-  await expect(panel.locator('[data-testid="report-sign-key-id"]')).toBeVisible({ timeout: 10_000 });
+  await expectKeyCreated(panel);
   await panel.locator('[data-testid="report-sign-show"]').focus();
   await page.keyboard.press('Enter');
   await expect(panel.locator('[data-testid="report-sign-public-key"]')).toBeVisible();
@@ -177,7 +206,8 @@ test('the signing controls work from the keyboard and fit a 343 px column', asyn
   expect(axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious')).toEqual([]);
 });
 
-test('two clicks in one tick leave signing off, and the next export is unsigned', async ({ page }) => {
+test('two clicks in one tick leave signing off, and the next export is unsigned', async ({ page, browserName }) => {
+  skipOnMacWebKit(browserName);
   const panel = await prepare(page);
   await createKey(panel);
   const toggle = panel.locator('[data-testid="report-sign-toggle"]');
@@ -214,7 +244,8 @@ test('two clicks in one tick leave signing off, and the next export is unsigned'
   expect(report.reportSignature).toBeUndefined();
 });
 
-test('a key file over 4 KB is refused with a message', async ({ page }) => {
+test('a key file over 4 KB is refused with a message', async ({ page, browserName }) => {
+  skipOnMacWebKit(browserName);
   const panel = await prepare(page);
   await createKey(panel);
   const dir = mkdtempSync(join(tmpdir(), 'olv-big-key-'));
@@ -233,7 +264,8 @@ test('a key file over 4 KB is refused with a message', async ({ page }) => {
   }
 });
 
-test('loading a key file replaces a verdict shown for the typed key', async ({ page }) => {
+test('loading a key file replaces a verdict shown for the typed key', async ({ page, browserName }) => {
+  skipOnMacWebKit(browserName);
   const panel = await prepare(page);
   await createKey(panel);
   await panel.locator('[data-testid="report-sign-show"]').click();
@@ -275,7 +307,8 @@ test('loading a key file replaces a verdict shown for the typed key', async ({ p
   }
 });
 
-test('a key can be deleted after confirming, and signing then stops', async ({ page }) => {
+test('a key can be deleted after confirming, and signing then stops', async ({ page, browserName }) => {
+  skipOnMacWebKit(browserName);
   const panel = await prepare(page);
   await createKey(panel);
   await panel.locator('[data-testid="report-sign-delete"]').click();
@@ -313,7 +346,8 @@ test('a hostile report opens the dialog with a reason instead of failing silentl
   }
 });
 
-test('a signed report with a repeated member name fails in the dialog', async ({ page }) => {
+test('a signed report with a repeated member name fails in the dialog', async ({ page, browserName }) => {
+  skipOnMacWebKit(browserName);
   const panel = await prepare(page);
   await createKey(panel);
   const text = await exportText(page, panel);
@@ -324,7 +358,8 @@ test('a signed report with a repeated member name fails in the dialog', async ({
   await expect(page.locator('[data-testid="report-verify"]')).toContainText(/repeats a member name/i);
 });
 
-test('a tab that loses the key-creation race adopts the winning key', async ({ page, context }) => {
+test('a tab that loses the key-creation race adopts the winning key', async ({ page, context, browserName }) => {
+  skipOnMacWebKit(browserName);
   const panelA = await prepare(page);
   const second = await context.newPage();
   const panelB = await prepare(second);

@@ -24,6 +24,7 @@ import {
 } from '../src/report';
 import type { Annotation } from '../src/render/annotate/types';
 import type { Measurement } from '../src/render/measure/types';
+import { formatLengthsInSharedUnit } from '../src/render/measure/format';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Templates
@@ -647,10 +648,8 @@ describe('buildMeasurementRows', () => {
 
         // The live per-quantity truths, from the SAME shared engine every other
         // surface uses: a height along +Y for Δh, a slope for the grade.
-        const dh = buildMeasurementRows(
-          [{ id: 'h', kind: 'height', name: '', points: [[0, 0, 0], [0, 3, 0]] }],
-          'metric', 1, [0, 1, 0],
-        )[0].value; // '3.0000 m'
+        // Δh is signed and shares the 3D length's unit and decimals, as the headline does.
+        const dh = `+${formatLengthsInSharedUnit([Math.hypot(10, 3), 3], 'metric')[1]}`; // '+3.000 m'
         const grade = buildMeasurementRows(
           [{ id: 's', kind: 'slope', name: '', points: [[0, 0, 0], [10, 3, 0]] }],
           'metric', 1, [0, 1, 0],
@@ -672,18 +671,25 @@ describe('buildMeasurementRows', () => {
         const extras = rows[0].profileExtras;
         expect(extras).toBeDefined();
 
-        const dh = buildMeasurementRows(
-          [{ id: 'h', kind: 'height', name: '', points: [[0, 0, 0], [0, 0, 3]] }],
-          'metric', 1, [0, 0, 1], 0.3048,
-        )[0].value; // '91.440 cm'
+        const dh = `+${formatLengthsInSharedUnit([Math.hypot(10, 0.9144), 0.9144], 'metric')[1]}`; // '+0.914 m'
         const grade = buildMeasurementRows(
           [{ id: 's', kind: 'slope', name: '', points: [[0, 0, 0], [10, 0, 3]] }],
           'metric', 1, [0, 0, 1], 0.3048,
         )[0].value; // '9.14%'
 
         expect(extras!.summary).toContain(`3D ${rows[0].value}`);
-        expect(extras!.summary).toContain(`Δh ${dh}`);      // 91.440 cm, NOT 3.000 m
+        expect(extras!.summary).toContain(`Δh ${dh}`);      // 0.914 m, NOT 3.000 m
         expect(extras!.summary).toContain(`${grade} grade`); // ~9.14%, NOT 30%
+      });
+
+      it('a falling profile keeps the minus sign on Δh, as its headline and grade do', () => {
+        const profile: Measurement[] = [
+          { id: 'p', kind: 'profile', name: 'Section', points: [[0, 0, 0], [731.588, 0, -4.1301]] },
+        ];
+        const extras = buildMeasurementRows(profile, 'metric', 1, [0, 0, 1])[0].profileExtras;
+        expect(extras!.summary).toContain('Δh −4.13 m');
+        expect(extras!.summary).toContain('−0.56% grade');
+        expect(extras!.summary).not.toMatch(/Δh 4\.13/);
       });
     });
   });

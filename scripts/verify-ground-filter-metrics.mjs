@@ -22,7 +22,8 @@
  * src/validation/classificationAgreement.ts. That test is the recompute; this
  * gate reads its committed record and refuses a regression against the frozen
  * baseline below, the same division of labour verify-cross-implementation-study
- * uses. Run the terrain bucket to refresh the record before trusting a pass.
+ * uses. The terrain bucket fails when the committed record differs from what
+ * the test computes; `npm run validation:pdal:update` rewrites it.
  *
  * WHAT THE BASELINE IS, AND WHY IT IS NOT A TARGET. The frozen numbers are the
  * measured metrics as of this commit, low ones included. pc-04-plane-lowblunders

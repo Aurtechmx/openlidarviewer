@@ -4,7 +4,7 @@
  * DOM-stub coverage for the two new render surfaces in the Analyse panel:
  *   - the "Recommended workflow" card (one row per workflow, with a status
  *     class + glyph + label + optional note), and
- *   - the "Why? — what's holding this back" <details>, which renders ONLY when
+ *   - the "What's holding this back" <details>, which renders ONLY when
  *     the surface is not fully-good (i.e. there are causes to explain).
  *
  * Runs in the node environment with the same minimal recording DOM stub used by
@@ -107,7 +107,7 @@ describe('renderTerrainProducts', () => {
   // A deliberately long, figure-quoting reason — the render must carry it
   // byte-identical (full text, wrapping handled by CSS, never an ellipsis).
   const LONG_REASON =
-    'Insufficient quality for reliable terrain products — only resident streaming nodes were walked, 72% of the surface is interpolated, and ground returns are sparse.';
+    'Insufficient quality for reliable terrain products: only resident streaming nodes were walked, 72% of the surface is interpolated, and ground returns are sparse.';
   const PRODUCTS: TerrainProduct[] = [
     { label: 'Profiles', status: 'ready', statusWord: 'Ready', glyph: '✓' },
     { label: 'DTM/DEM export', status: 'preview', statusWord: 'Preview', glyph: '⚠', reason: LONG_REASON },
@@ -169,7 +169,7 @@ describe('renderTerrainProducts', () => {
     expect(items[2].find('olv-analyse-product-reason')).not.toBeNull();
   });
 
-  it('carries the FULL reason text — byte-identical, never truncated', async () => {
+  it('carries the FULL reason text: byte-identical, never truncated', async () => {
     const { renderTerrainProducts } = await load();
     const card = renderTerrainProducts(PRODUCTS) as unknown as FakeEl;
     const texts = card.findAll('olv-analyse-product-reason-text');
@@ -211,7 +211,7 @@ describe('renderWhyDetails', () => {
   });
 });
 
-describe('renderTerrainProducts — grouped under two shared-grade headings', () => {
+describe('renderTerrainProducts: grouped under two shared-grade headings', () => {
   const GROUPED: TerrainProduct[] = [
     { label: 'Profiles', status: 'preview', statusWord: 'Preview', displayWord: 'Limited', glyph: '⚠', productClass: 'inspection' },
     { label: 'Measurements', status: 'preview', statusWord: 'Preview', displayWord: 'Limited', glyph: '⚠', productClass: 'inspection' },
@@ -224,8 +224,8 @@ describe('renderTerrainProducts — grouped under two shared-grade headings', ()
     expect(card.findTag('ul')).toHaveLength(2);
     const heads = card.findAll('olv-analyse-products-group-head');
     expect(heads.map((h) => h.textContent)).toEqual([
-      'Inspection products — one shared grade',
-      'Deliverable products — one shared grade',
+      'Inspection products: one shared grade',
+      'Deliverable products: one shared grade',
     ]);
     expect(card.findTag('li')).toHaveLength(GROUPED.length);
     const words = card.findAll('olv-analyse-product-status');

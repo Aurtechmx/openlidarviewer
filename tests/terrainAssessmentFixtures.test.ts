@@ -240,9 +240,11 @@ describe('terrain VERDICT truth — Surface-Quality vs Export-Readiness separati
   // This proves the two axes move independently: dropping the datum changes the
   // export verdict WITHOUT touching surface quality.
   const SCENE = { nx: 96, ny: 96, spacing: 1, gradient: 0.1, z0: 50 } as const;
-  const georeferenced = analyseContours(uniformSlope(SCENE), KNOWN);
+  // Producer class 2 on every point, so the surface is built on trusted ground.
+  const producerGround = new Uint8Array(SCENE.nx * SCENE.ny).fill(2);
+  const georeferenced = analyseContours(uniformSlope(SCENE), { ...KNOWN, classification: producerGround });
   const aGeo = terrainAssessment(georeferenced);
-  const datumless = analyseContours(uniformSlope(SCENE), { ...KNOWN, verticalDatum: null });
+  const datumless = analyseContours(uniformSlope(SCENE), { ...KNOWN, verticalDatum: null, classification: producerGround });
   const aNull = terrainAssessment(datumless);
 
   it('georeferenced: Surface Quality Good AND Export Readiness Ready', () => {

@@ -1,6 +1,6 @@
 /**
- * helpOverlayLazyFailure.test.ts — the Help overlay's chunk-load failure path
- * (LAZY-1: OVERLAYS-LAZY-1). Companion to the happy-path coverage in
+ * helpOverlayLazyFailure.test.ts — the Help overlay's chunk-load failure path.
+ * Companion to the happy-path coverage in
  * `tests/e2e/helpOverlay.spec.ts`; this pins the DOM-free contract that a
  * failed `loadHelpOverlay()` reports through the bound toast, with a "Try
  * again" action, instead of an unhandled rejection — and that "Try again"

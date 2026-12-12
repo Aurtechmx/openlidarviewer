@@ -436,4 +436,53 @@ describe('installTipLayer', () => {
     expect(env.layer().textContent).toBe('Styled.');
     expect(anchor.getAttribute('title')).toBe('Native.');
   });
+
+  describe('hideTipWithin: a panel that goes away takes its tip with it', () => {
+    // The welcome panel hides when the first scan opens, under a pointer that
+    // has not moved. Firefox then sends no pointer-exit event, so a tip shown
+    // for "Take the tour" stayed up over RGB and Height and took their clicks.
+    let hideTipWithin: typeof import('../src/ui/tipLayer').hideTipWithin;
+    beforeEach(async () => {
+      ({ hideTipWithin } = await import('../src/ui/tipLayer'));
+    });
+
+    function panelWith(child: FakeElement): FakeElement {
+      const panel = new FakeElement('div');
+      child.parent = panel;
+      return panel;
+    }
+
+    it('hides a tip whose control is inside the panel and restores its title', () => {
+      const chip = anchorWithTitle('A quick guided tour of the main tools');
+      const panel = panelWith(chip);
+      env.fire('pointerover', { target: chip, pointerType: 'mouse' });
+      expect(env.layer().hasClass('olv-tip-layer--visible')).toBe(true);
+      expect(chip.hasAttribute('title')).toBe(false);
+      hideTipWithin(panel as unknown as Node);
+      expect(env.layer().hasClass('olv-tip-layer--visible')).toBe(false);
+      expect(chip.getAttribute('title')).toBe('A quick guided tour of the main tools');
+    });
+
+    it('leaves a tip on a control in another panel showing', () => {
+      const chip = anchorWithTitle('Tour.');
+      const welcome = panelWith(chip);
+      const other = anchorWithTip('Colour by height.');
+      panelWith(other);
+      env.fire('pointerover', { target: other, pointerType: 'mouse' });
+      hideTipWithin(welcome as unknown as Node);
+      expect(env.layer().hasClass('olv-tip-layer--visible')).toBe(true);
+      expect(env.layer().textContent).toBe('Colour by height.');
+    });
+
+    it('still shows hover tips afterwards', () => {
+      const chip = anchorWithTip('Tour.');
+      const panel = panelWith(chip);
+      env.fire('pointerover', { target: chip, pointerType: 'mouse' });
+      hideTipWithin(panel as unknown as Node);
+      const rgb = anchorWithTip('Colour by RGB.');
+      env.fire('pointerover', { target: rgb, pointerType: 'mouse' });
+      expect(env.layer().hasClass('olv-tip-layer--visible')).toBe(true);
+      expect(env.layer().textContent).toBe('Colour by RGB.');
+    });
+  });
 });

@@ -124,7 +124,7 @@ export function buildZip(entries: ReadonlyArray<ZipEntry>): Uint8Array {
 }
 
 /** One entry whose bytes are held in pieces, so an archive of it is never one buffer. */
-export interface ZipPartsEntry<P> {
+interface ZipPartsEntry<P> {
   readonly name: string;
   /** The byte length of `parts` together. */
   readonly size: number;
@@ -142,7 +142,7 @@ export interface ZipPartsEntry<P> {
 export function zipStoreParts<P>(entries: ReadonlyArray<ZipPartsEntry<P>>): Array<P | Uint8Array<ArrayBuffer>> {
   if (entries.length > ZIP_MAX_ENTRIES) {
     throw new Error(
-      `Cannot build a ZIP of ${entries.length.toLocaleString('en-US')} files — the format allows at most ${ZIP_MAX_ENTRIES.toLocaleString('en-US')}.`,
+      `Cannot build a ZIP of ${entries.length.toLocaleString('en-US')} files: the format allows at most ${ZIP_MAX_ENTRIES.toLocaleString('en-US')}.`,
     );
   }
   for (const e of entries) {

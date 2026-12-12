@@ -27,8 +27,16 @@ const INTERVAL_LADDER_M: ReadonlyArray<number> = [0.1, 0.2, 0.25, 0.5, 1, 2, 2.5
 
 /** Inputs to {@link recommendGrid}. */
 export interface GridRecommendationInput {
-  /** Total analysed point count. */
+  /**
+   * Point count for the density. On a strided run this is the analysed count
+   * scaled back to the scan, so a subsample does not read as sparse ground.
+   */
   readonly pointCount: number;
+  /**
+   * Area the points cover, m² (the surface footprint). Absent: the full
+   * width x depth rectangle, which overstates the spacing of an irregular site.
+   */
+  readonly dataAreaM2?: number;
   /** Horizontal extent along the first axis, metres. */
   readonly widthM: number;
   /** Horizontal extent along the second axis, metres. */
@@ -77,9 +85,12 @@ export function recommendGrid(input: GridRecommendationInput): GridRecommendatio
   const area = width * depth;
   const budget = Math.max(10_000, input.memoryBudgetCells ?? 4_000_000);
 
-  // Average point spacing from density (√(area / points)).
+  // Average point spacing from density (√(area / points)), over the area the
+  // points cover. The rectangle is only for the memory budget below.
+  const dataArea = input.dataAreaM2 != null && Number.isFinite(input.dataAreaM2) && input.dataAreaM2 > 0
+    ? input.dataAreaM2 : area;
   const spacing =
-    input.pointCount > 0 && area > 0 ? Math.sqrt(area / input.pointCount) : Number.NaN;
+    input.pointCount > 0 && dataArea > 0 ? Math.sqrt(dataArea / input.pointCount) : Number.NaN;
 
   // A DTM cell wants a few returns; ~2.5× the point spacing is a good
   // density-aware starting size.
@@ -93,16 +104,16 @@ export function recommendGrid(input: GridRecommendationInput): GridRecommendatio
   let cellSizeM = densityCell;
   if (!feasible) {
     cellSizeM = GRID_LADDER_M.at(-1)!;
-    reasons.push(`No ladder grid fits the ${Math.round(area)} m² extent in memory — even a ${cellSizeM} m cell exceeds the ${budget.toLocaleString('en-US')}-cell budget. Coarsen further, tile the extent, or refuse; do not allocate this grid as-is.`);
+    reasons.push(`No ladder grid fits the ${Math.round(area)} m² extent in memory, even a ${cellSizeM} m cell exceeds the ${budget.toLocaleString('en-US')}-cell budget. Coarsen further, tile the extent, or refuse; do not allocate this grid as-is.`);
   } else if (!cellFits(cellSizeM)) {
     cellSizeM = cellOptionsM[0];
     reasons.push(`Grid coarsened to ${cellSizeM} m so the ${Math.round(area)} m² extent fits in memory.`);
   } else if (Number.isFinite(spacing)) {
     reasons.push(
-      `Recommended grid ${cellSizeM} m — point spacing ≈ ${spacing.toFixed(2)} m (a cell holds a few returns).`,
+      `Recommended grid ${cellSizeM} m: ground point spacing ≈ ${spacing.toFixed(2)} m (a cell holds a few ground returns).`,
     );
   } else {
-    reasons.push(`Recommended grid ${cellSizeM} m (point density unknown; conservative default).`);
+    reasons.push(`Recommended grid ${cellSizeM} m (ground point density unknown; conservative default).`);
   }
 
   // Contour interval: aim for ~15 contours across the relief, snapped to a
@@ -110,14 +121,14 @@ export function recommendGrid(input: GridRecommendationInput): GridRecommendatio
   let contourIntervalM: number;
   if (input.requestedIntervalM != null && Number.isFinite(input.requestedIntervalM) && input.requestedIntervalM > 0) {
     contourIntervalM = input.requestedIntervalM;
-    reasons.push(`Using your requested ${contourIntervalM} m contour interval.`);
   } else if (input.reliefM > 0) {
     contourIntervalM = snapUp(input.reliefM / 15, INTERVAL_LADDER_M);
-    reasons.push(`Recommended contour interval ${contourIntervalM} m for ${input.reliefM.toFixed(1)} m of relief.`);
   } else {
     contourIntervalM = INTERVAL_LADDER_M[4]; // 1 m fallback
-    reasons.push('Recommended contour interval 1 m (relief unknown).');
   }
+  // No interval reason: these reasons are shown as the grid's rationale, and
+  // the interval the app recommends is the interval gate's (in the scan's
+  // vertical unit). A second, metre-ladder interval here contradicted it.
 
   return { cellSizeM, contourIntervalM, cellOptionsM, pointSpacingM: spacing, feasible, reasons };
 }

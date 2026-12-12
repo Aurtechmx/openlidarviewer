@@ -30,6 +30,7 @@ import { LAB_OPEN_FALLBACK_MS, mountResultsShelf, poseAt } from '../src/app/resu
 import { createScanService } from '../src/app/ScanService';
 import {
   announceObservatoryRunner,
+  announceTerrainSurfaces,
   labRun,
   observatoryRunnerView,
   observatorySceneTransform,
@@ -92,7 +93,7 @@ function owners(active: () => string | null = () => 'a') {
   const index = createResultsIndex([
     measurementSource(() => measure, (id) => id, active),
     terrainSource(() => terrain),
-    contourSource(() => runner, () => scanIds),
+    contourSource(() => runner, () => scanIds, () => terrain),
     signalSources({ observatory: observatoryRunnerView, observatoryToScene: observatorySceneTransform, lab: labRun, subscribe: subscribeResultSignals }, active, () => null),
     findingsSource(() => exp),
   ], () => (t += 1000));
@@ -148,6 +149,56 @@ describe('results index: one test per owner, pushed with no timer', () => {
     expect(o.index.entries()[0]!.status).toBe('hidden');
     o.runner.clear();
     expect(o.index.entries()).toHaveLength(0);
+  });
+
+  it('contours read out of date while the terrain result they came from is', () => {
+    const o = owners();
+    o.terrain.set({ result: { dtm: grid() }, scanId: 'a', fresh: true, filename: 'site.laz', sceneUpAxis: 'z' });
+    o.runner.put('a', { name: 'Contours', visible: true, sourceScanIds: ['a'], bounds: null });
+    o.runner.put('b', { name: 'Contours, b', visible: true, sourceScanIds: ['b'], bounds: null });
+    const status = (id: string) => o.index.entries().find((e) => e.id === id)!.status;
+    expect(status('contours:a')).toBe('ready');
+    o.terrain.set({ ...o.terrain.ref!, fresh: false });
+    expect(status('contours:a')).toBe('stale');
+    // Another scan's layer was not drawn from this result.
+    expect(status('contours:b')).toBe('ready');
+    o.terrain.set({ ...o.terrain.ref!, fresh: true });
+    expect(status('contours:a')).toBe('ready');
+  });
+
+  it('a terrain run again, or contours drawn again, take the new run time', () => {
+    const o = owners();
+    o.terrain.set({ result: { dtm: grid() }, scanId: 'a', fresh: true, filename: null, sceneUpAxis: 'z' });
+    o.runner.put('a', { name: 'Contours', visible: true, sourceScanIds: ['a'], bounds: null, generation: 1 });
+    const at = (id: string) => o.index.entries().find((e) => e.id === id)!.createdAt;
+    const terrainAt = at('terrain:a');
+    const contoursAt = at('contours:a');
+    // Same result, new freshness or visibility: the time stays.
+    o.terrain.set({ ...o.terrain.ref!, fresh: false });
+    o.runner.put('a', { name: 'Contours', visible: false, sourceScanIds: ['a'], bounds: null, generation: 1 });
+    expect(at('terrain:a')).toBe(terrainAt);
+    expect(at('contours:a')).toBe(contoursAt);
+    o.terrain.set({ result: { dtm: grid() }, scanId: 'a', fresh: true, filename: null, sceneUpAxis: 'z' });
+    expect(at('terrain:a')).toBeGreaterThan(terrainAt);
+    o.runner.put('a', { name: 'Contours', visible: true, sourceScanIds: ['a'], bounds: null, generation: 2 });
+    expect(at('contours:a')).toBeGreaterThan(contoursAt);
+    expect(o.index.entries()[0]!.id).toBe('contours:a');
+  });
+
+  it('a Flow Pulse or Terrain Access re-run under the same id takes the new run time', () => {
+    const o = owners();
+    const at = (id: string) => o.index.entries().find((e) => e.id === id)!.createdAt;
+    for (const kind of ['flow-pulse', 'terrain-access'] as const) {
+      const first = { layerId: 'a', filename: 'a.laz', outcome: { run: 1 } };
+      publishLabRun(kind, first);
+      const firstAt = at(`${kind}:a`);
+      // The same run published again keeps its time.
+      publishLabRun(kind, { ...first });
+      expect(at(`${kind}:a`)).toBe(firstAt);
+      // A re-run publishes a new outcome under the same id, with no null between.
+      publishLabRun(kind, { layerId: 'a', filename: 'a.laz', outcome: { run: 2 } });
+      expect(at(`${kind}:a`)).toBeGreaterThan(firstAt);
+    }
   });
 
   it('an Observatory run arrives when the runner commits and leaves when it resets', () => {
@@ -573,7 +624,7 @@ describe('results shelf actions', () => {
 });
 
 describe('shelf Focus on a lab or Observatory result opens its modal', () => {
-  function mountWith(runAction: (id: string) => void) {
+  function mountWith(runAction: (id: string) => void, notify?: (message: string) => void) {
     installLiveFakeDom();
     resetResultSignalsForTest();
     const context = { scan: { activeId: 'a' } } as unknown as Parameters<typeof createScanService>[0]['context'];
@@ -585,7 +636,7 @@ describe('shelf Focus on a lab or Observatory result opens its modal', () => {
       identity: { stableIdFor: (id) => id },
       scans,
       terrainRunner: new FakeRunner(),
-    }, () => null, null, navigate, runAction);
+    }, () => null, null, navigate, runAction, undefined, undefined, notify);
     return { mounted, navigate };
   }
 
@@ -687,6 +738,61 @@ describe('shelf Focus on a lab or Observatory result opens its modal', () => {
     }
   });
 
+  for (const [kind, title] of [['flow-pulse', 'Flow Pulse run, b.laz'], ['terrain-access', 'Terrain Access route, b.laz']] as const) {
+    it(`a ${kind} run from another scan runs nothing, keeps the run and names the scan to make active`, () => {
+      vi.useFakeTimers();
+      try {
+        const ids: string[] = [];
+        const { mounted, navigate } = mountWith((id) => { ids.push(id); });
+        const outcome = { ok: true };
+        publishLabRun(kind, { outcome, layerId: 'b', filename: 'b.laz' });
+        mounted.refresh();
+        expect(mounted.focusResult(`${kind}:b`)).toBe(true);
+        vi.advanceTimersByTime(LAB_OPEN_FALLBACK_MS);
+        expect(ids).toEqual([]);
+        expect(navigate).not.toHaveBeenCalled();
+        expect(resultReopenPending(kind)).toBe(false);
+        expect(labRun(kind)!.outcome).toBe(outcome);
+        const live = (mounted.element as unknown as FakeEl).find((e) => e.hasClass('olv-results-live'))!;
+        expect(live.ownText).toBe(`${title} was not opened: it is from b.laz. Make that scan active, then press Focus again.`);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  }
+
+  for (const [kind, title] of [['flow-pulse', 'Flow Pulse run, a.laz'], ['terrain-access', 'Terrain Access route, a.laz']] as const) {
+    it(`an out-of-date ${kind} run from the active scan says terrain runs again, not that the run is shown`, () => {
+      const ids: string[] = [];
+      const notify = vi.fn();
+      const { mounted } = mountWith((id) => { ids.push(id); }, notify);
+      const surface = {};
+      // The clip box moved: the result the run was built on is held but out of date.
+      announceTerrainSurfaces(() => ({ held: surface, current: null }));
+      publishLabRun(kind, { outcome: { ok: true }, layerId: 'a', filename: 'a.laz', surface });
+      mounted.refresh();
+      expect(mounted.focusResult(`${kind}:a`)).toBe(true);
+      expect(ids).toHaveLength(1);
+      const live = (mounted.element as unknown as FakeEl).find((e) => e.hasClass('olv-results-live'))!;
+      expect(live.ownText).toBe(`${title} is out of date. Terrain analysis runs again on the Terrain page.`);
+      // Sighted users see it too: the same text goes to the app toast.
+      expect(notify).toHaveBeenCalledWith(`${title} is out of date. Terrain analysis runs again on the Terrain page.`);
+      mounted.dispose();
+    });
+  }
+
+  it('a current lab run from the active scan is announced as shown', () => {
+    const { mounted } = mountWith(() => {});
+    const surface = {};
+    announceTerrainSurfaces(() => ({ held: surface, current: surface }));
+    publishLabRun('flow-pulse', { outcome: { ok: true }, layerId: 'a', filename: 'a.laz', surface });
+    mounted.refresh();
+    mounted.focusResult('flow-pulse:a');
+    const live = (mounted.element as unknown as FakeEl).find((e) => e.hasClass('olv-results-live'))!;
+    expect(live.ownText).toBe('Showing Flow Pulse run, a.laz.');
+    mounted.dispose();
+  });
+
   it('a request is taken once', () => {
     resetResultSignalsForTest();
     requestResultReopen('observatory');
@@ -729,6 +835,25 @@ describe('Export terrain lane follows the active scan', () => {
     expect(seen.at(-1)).toBe('ready');
   });
 
+  it('lists the streamed scan\'s contour layer, which the loaded-scan list leaves out', () => {
+    installLiveFakeDom();
+    const runner = new FakeRunner();
+    runner.put('streaming-scan_1', { name: 'Contours', visible: true, sourceScanIds: ['streaming-scan_1'], bounds: null });
+    const mounted = mountResultsShelf({
+      viewer: {
+        measure: { getMeasurements: () => [] }, clouds: () => [], getCloud: () => undefined,
+        streamingCloud: { id: 'streaming-scan_1', name: 'autzen.copc.laz' },
+        getCameraPose: () => ({ position: [0, 0, 1], target: [0, 0, 0] }), applyCameraPose: vi.fn(),
+      },
+      identity: { stableIdFor: (id: string) => id },
+      scans: { activeExportTargetId: () => 'streaming-scan_1', onActiveChange: () => () => {} },
+      terrainRunner: runner,
+    } as never, () => null, null, vi.fn());
+    const row = (mounted.element as unknown as FakeEl).find((e) => e.dataset.resultId === 'contours:streaming-scan_1');
+    expect(row).toBeTruthy();
+    mounted.dispose();
+  });
+
   it('names the layer a measurement was picked on, not the layer active when it was drawn', () => {
     const ms = [{ id: 'm1', name: 'Box', points: [], pickLayers: ['stable-a'], owner: { layerId: 'stable-b' } }];
     let open = new Map([['stable-a', 'a'], ['stable-b', 'b']]);
@@ -761,5 +886,47 @@ describe('Export terrain lane follows the active scan', () => {
     )]);
     index.refresh();
     expect(index.entries()[0]!.sourceIdentity).toBe('b');
+  });
+
+  describe('the row names the survey with one layer open', () => {
+    type Owned = { id: string; name: string; points: []; owner?: { layerId: string } };
+    function shelfOver(ms: Owned[], active: () => string | null, names: Record<string, string>) {
+      const index = createResultsIndex([measurementSource(
+        () => ({ getMeasurements: () => ms }),
+        (stable) => (stable in names ? stable : null),
+        active,
+      )]);
+      index.refresh();
+      const shelf = createResultsShelf({
+        index, navigate: vi.fn(), aim: vi.fn(), exportTo: vi.fn(() => true),
+        activeLayerId: active, layerName: (id) => names[id] ?? null,
+      });
+      const meta = (id: string) => (shelf.element as unknown as FakeEl)
+        .find((e) => e.dataset.resultId === `measurement:${id}`)!
+        .find((e) => e.hasClass('olv-results-meta'))!.ownText;
+      return { index, shelf, meta };
+    }
+
+    it('labels an unrecorded layer as the active one, by its file name', () => {
+      const { meta } = shelfOver([{ id: 'm1', name: 'Distance 1', points: [] }], () => 'a', { a: 'survey-14.las' });
+      expect(meta('m1')).toMatch(/· Ready · Active layer: survey-14\.las$/);
+    });
+
+    it('names a recorded layer, and refreshes when ownership is recorded for the same layer', () => {
+      const ms: Owned[] = [{ id: 'm1', name: 'Distance 1', points: [] }];
+      const { index, meta } = shelfOver(ms, () => 'a', { a: 'survey-14.las' });
+      expect(meta('m1')).toContain('Active layer: survey-14.las');
+      ms[0] = { ...ms[0]!, owner: { layerId: 'a' } };
+      index.refresh();
+      expect(index.entries()[0]!.sourceIdentity).toBe('a');
+      expect(meta('m1')).toMatch(/· Ready · From survey-14\.las$/);
+    });
+
+    it('still says nothing when no layer is known, and "a closed layer" when its layer closed', () => {
+      const none = shelfOver([{ id: 'm1', name: 'Distance 1', points: [] }], () => null, {});
+      expect(none.meta('m1')).toMatch(/· Ready$/);
+      const closed = shelfOver([{ id: 'm2', name: 'Distance 2', points: [], owner: { layerId: 'gone' } }], () => 'a', { a: 'survey-14.las' });
+      expect(closed.meta('m2')).toMatch(/· Ready · From a closed layer$/);
+    });
   });
 });

@@ -9,7 +9,7 @@ import { analyseContours, type AnalyseContoursResult } from '../src/terrain/cont
 import type { TerrainPoint } from '../src/terrain/TerrainContracts';
 import type { ContourShapeStyle } from '../src/terrain/contour/contourShapeStyle';
 
-const hoisted = vi.hoisted(() => ({ reportStyles: [] as (string | undefined)[], locales: [] as unknown[] }));
+const hoisted = vi.hoisted(() => ({ reportStyles: [] as (string | undefined)[], locales: [] as unknown[], demStyles: [] as (string | undefined)[] }));
 
 vi.mock('../src/io/download', () => ({ triggerDownload: () => {}, downloadBytes: () => {} }));
 vi.mock('../src/render/measure/terrainReportPdf', () => ({
@@ -19,6 +19,12 @@ vi.mock('../src/render/measure/terrainReportPdf', () => ({
     return new Uint8Array([1]);
   },
   exportLocale: () => ({ lang: 'es', numberStyle: 'point' }),
+}));
+
+vi.mock('../src/terrain/export/demPackage', () => ({
+  buildDemPackage: (r: AnalyseContoursResult) => { hoisted.demStyles.push(r.generationParams?.contourStyle); return new Uint8Array([1]); },
+  runDemSensitivity: async () => [],
+  localFrameReasonFor: () => undefined,
 }));
 
 import { FakeEl, installAnalysePanelDom } from './helpers/analysePanelDom';
@@ -52,5 +58,20 @@ describe('terrain report contour style', () => {
     await internals._exportTerrainReport(new FakeEl('button'));
     expect(hoisted.reportStyles).toEqual(['generalized']);
     expect(hoisted.locales).toEqual([{ lang: 'es', numberStyle: 'point' }]);
+  });
+
+  it('stamps the DEM package with the selected export style too', async () => {
+    const { AnalysePanel } = await import('../src/ui/AnalysePanel');
+    const base = { cellSizeM: 2, crs: 'EPSG:32610', verticalDatum: 'EPSG:5703' };
+    const panel = new AnalysePanel({
+      getActiveScanId: () => 'a',
+      buildResultForExport: async (o: { shapeStyle: ContourShapeStyle }) =>
+        analyseContours(hill(), { ...base, shapeStyle: o.shapeStyle }),
+    });
+    panel.update(analyseContours(hill(), base));
+    const internals = panel as unknown as { _contourStyle: string; _exportDemPackage(btn: unknown): Promise<void> };
+    internals._contourStyle = 'generalized';
+    await internals._exportDemPackage(new FakeEl('button'));
+    expect(hoisted.demStyles).toEqual(['generalized']);
   });
 });

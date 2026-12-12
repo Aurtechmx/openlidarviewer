@@ -7,12 +7,58 @@
  * the rebase, instead of clearing the restored annotations and views. Kept out
  * of `sessionIo.ts` so the eager scan-open path does not load the session
  * importer.
+ *
+ * A session refused because another scan is open waits too, in a slot of its
+ * own: nothing of it was applied, so it is not cleared with the scene, and each
+ * scan that opens is offered it, beside other scans or alone, streamed or
+ * static, until its own scan opens and it applies once.
+ *
+ * Both are automatic restores, older than anything the user imports later. A
+ * session the user imports replaces either waiting one once it is past its
+ * replace question, and an automatic restore still running then does nothing.
+ * One session question is open at a time: an automatic restore waits for the
+ * user's imports to finish before it asks, and a user import that would ask
+ * while an automatic restore's question is open is refused, so no answer the
+ * user gives is ignored.
  */
 
 import type { HeldSessionWork } from '../io/sessionFrame';
+import type { SessionClassChange } from '../io/sessionClassChanges';
 import { overlayRegistry } from './overlayRegistry';
 
 let pending: File | null = null;
+
+/** Imports a waiting session again, matched against the scan now open. */
+type SessionOffer = (file: File, opts: { awaiting: number }) => Promise<unknown>;
+
+/**
+ * A session refused on another scan, waiting for its own, with the import that
+ * refused it, so a scan opened by a path that has no importer of its own (a
+ * streamed open) can still be offered it.
+ */
+let awaiting: { readonly file: File; readonly retry?: SessionOffer } | null = null;
+
+/** The offer still being checked against a scan, so a scan opened meanwhile waits for it. */
+let offering: Promise<boolean> | null = null;
+
+/**
+ * The order of session events. Each event takes the next number: the waiting
+ * slot changing (a session kept for its scan, or the waiting sessions
+ * replaced) sets `slotChanged`, an import placing its work in the scene sets
+ * `sceneTaken`. An automatic restore records the number it started at, so an
+ * older retry cannot put its session back, and a restore a newer import
+ * overtook can tell.
+ */
+let seq = 0;
+let slotChanged = 0;
+let sceneTaken = 0;
+
+/** Session imports the user started that have not finished, and their end. */
+let userImports = 0;
+let userImportsDone: { readonly done: Promise<void>; readonly resolve: () => void } | null = null;
+
+/** Questions an automatic restore has open. */
+let restoreQuestions = 0;
 
 /**
  * Restored work whose scan is not open (or is open more than once). It is not
@@ -23,9 +69,57 @@ let pending: File | null = null;
  */
 let held: HeldSessionWork | null = null;
 
+/** Told each time the held work changes, so a copy can be kept past a page reload. */
+let heldWatcher: ((work: HeldSessionWork | null) => void) | null = null;
+
+function setHeld(next: HeldSessionWork | null): void {
+  if (next === held) return;
+  held = next;
+  try {
+    heldWatcher?.(held);
+  } catch {
+    // A failed copy never blocks the restore that changed the held work.
+  }
+}
+
+/**
+ * Watch the held work. The watcher is told the work held now, then every
+ * change. One watcher at a time; null stops it.
+ */
+export function watchHeldSessionWork(fn: ((work: HeldSessionWork | null) => void) | null): void {
+  heldWatcher = fn;
+  if (fn && held) fn(held);
+}
+
+/**
+ * Class changes of a restored session whose scan is not open. They ride with
+ * the held work: not applied to anything, written back by the next session
+ * save, offered to each scan that opens (through the same match a session
+ * import makes: file SHA-256, loaded point count, load basis and loaded
+ * points), and forgotten with the held work when the scene is closed. Unlike
+ * the held work they are not copied to the recovery journal, whose entry size
+ * cap class data would not fit, so they do not survive a page reload.
+ */
+let heldClasses: readonly SessionClassChange[] = [];
+
+/** Record the class changes an import could not apply because their scan is not open. */
+export function holdSessionClassChanges(entries: readonly SessionClassChange[]): void {
+  heldClasses = [...entries];
+}
+
+/** The class changes waiting for their scan; empty when none. */
+export function heldSessionClassChanges(): readonly SessionClassChange[] {
+  return heldClasses;
+}
+
+/** Whether anything is held for a scan that is not open: work, or class changes. */
+export function sessionWorkWaits(): boolean {
+  return held !== null || heldClasses.length > 0;
+}
+
 /** Record (or with null, forget) the work an import could not place. */
 export function holdSessionWork(work: HeldSessionWork | null): void {
-  held = work && work.measurements.length + work.annotations.length > 0 ? work : null;
+  setHeld(work && work.measurements.length + work.annotations.length > 0 ? work : null);
 }
 
 /** The work an import could not place, or null. */
@@ -38,7 +132,10 @@ export function markPendingSessionRestore(file: File | null): void {
   pending = file;
 }
 
-/** The session waiting for its scan, removed so it is applied once. */
+/**
+ * The session waiting for its scan, removed so it is applied once. Its
+ * reapply passes {@link sessionRestoreSince}, read when it is taken.
+ */
 export function takePendingSessionRestore(): File | null {
   const file = pending;
   pending = null;
@@ -48,18 +145,131 @@ export function takePendingSessionRestore(): File | null {
 /**
  * Forget the waiting session, any held work and any Created layers
  * preference not yet applied: the scene was reset or closed, so they belonged
- * to a scan that is gone.
+ * to a scan that is gone. A session waiting for its own scan is kept: it was
+ * never applied to the scan that closed.
  */
 export function clearPendingSessionRestore(): void {
   pending = null;
-  held = null;
+  setHeld(null);
+  heldClasses = [];
   overlayRegistry.restore(null);
 }
 
 /**
- * A streamed scan opened while a session waited. The streamed path does not
- * run the session match, so the session is dropped, the work it restored in
- * its own frame is cleared (as on a refused match), and the user is told.
+ * A session the user imported is placing its work: it replaces any session
+ * still waiting, of either kind, and overtakes every automatic restore still
+ * running.
+ */
+export function replaceWaitingSessions(): void {
+  pending = null;
+  awaiting = null;
+  slotChanged = sceneTaken = ++seq;
+}
+
+/** An automatic restore is placing its work: an older one still running is overtaken. */
+export function markSessionWorkPlaced(): void {
+  sceneTaken = ++seq;
+}
+
+/**
+ * Keep `file`, refused because another scan is open, for its own scan. A retry
+ * passes the `since` it was offered with: when a newer import changed the
+ * waiting slot meanwhile, the retry's session is not put back. `retry` is the
+ * import to run it through when a scan opens.
+ */
+export function keepSessionForItsScan(file: File, since?: number, retry?: SessionOffer): void {
+  if (since !== undefined && slotChanged > since) return;
+  pending = null;
+  awaiting = { file, retry };
+  slotChanged = ++seq;
+}
+
+/** The place an automatic restore starting now takes in the order of session events. */
+export function sessionRestoreSince(): number {
+  return seq;
+}
+
+/**
+ * Whether an import placed its work in the scene after an automatic restore
+ * that started at `since`. Such a restore changes nothing and says nothing.
+ * The restore's own placement counts too, so this is read before it places
+ * its work, or after it was refused.
+ */
+export function sessionRestoreOvertaken(since: number): boolean {
+  return sceneTaken > since;
+}
+
+/** A session import the user started; call the result when it has finished. */
+export function beginUserSessionImport(): () => void {
+  userImports++;
+  let ended = false;
+  return () => {
+    if (ended) return;
+    ended = true;
+    if (--userImports > 0 || !userImportsDone) return;
+    const { resolve } = userImportsDone;
+    userImportsDone = null;
+    resolve();
+  };
+}
+
+function userImportsFinished(): Promise<void> {
+  if (userImports === 0) return Promise.resolve();
+  if (!userImportsDone) {
+    let resolve!: () => void;
+    const done = new Promise<void>((r) => { resolve = r; });
+    userImportsDone = { done, resolve };
+  }
+  return userImportsDone.done;
+}
+
+/** Whether an automatic restore has a question open, which a user import must not stack over. */
+export function sessionRestoreQuestionOpen(): boolean {
+  return restoreQuestions > 0;
+}
+
+/**
+ * Ask an automatic restore's question. It is asked only once every import the
+ * user started has finished, and it is marked open while it is asked. Resolves
+ * null, without asking, when an import placed its work since `since`.
+ */
+export async function askForSessionRestore<T>(since: number | undefined, question: () => Promise<T>): Promise<T | null> {
+  while (userImports > 0) await userImportsFinished();
+  if (since !== undefined && sessionRestoreOvertaken(since)) return null;
+  restoreQuestions++;
+  try {
+    return await question();
+  } finally {
+    restoreQuestions--;
+  }
+}
+
+/**
+ * Offer the session waiting for its own scan to the scan that has just opened,
+ * through `apply`, or with none through the import that kept it. It is taken
+ * first, so it applies at most once; the import keeps it again when the scan
+ * is not its own. A scan that opens while an earlier offer is still being
+ * checked is offered it once that check ends. Resolves true when it applied;
+ * null when no session waits.
+ */
+export function offerSessionAwaitingScan(apply?: SessionOffer): Promise<boolean> | null {
+  if (offering) return offering.then(() => offerSessionAwaitingScan(apply) ?? false);
+  const waiting = awaiting;
+  const run = apply ?? waiting?.retry;
+  if (!waiting || !run) return null;
+  awaiting = null;
+  const offer = run(waiting.file, { awaiting: seq }).then((ok) => ok === true, () => false);
+  offering = offer;
+  void offer.then(() => { if (offering === offer) offering = null; });
+  return offer;
+}
+
+/**
+ * A streamed scan opened while a session imported with no scan open waited.
+ * The streamed path does not run that session's match, so the session is
+ * dropped, the work it restored in its own frame is cleared (as on a refused
+ * match), and the user is told. A session waiting for its own scan is not
+ * dropped here: it is offered to the stream like any other scan.
  */
 export function dropPendingSessionForStream(showToast: (message: string) => void, clearRestoredWork: () => void): void {
   if (!takePendingSessionRestore()) return;

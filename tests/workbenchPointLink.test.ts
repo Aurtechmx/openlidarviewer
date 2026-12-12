@@ -43,12 +43,14 @@ import { drawProfileLinkOverlay, MARK_HALF_PX } from '../src/render/measure/prof
 import { createProfileLinkController } from '../src/app/profileLinkController';
 import {
   attachSectionPointLink,
+  TOUCH_HIT_RADIUS_PX,
   prepareWorkbenchSection,
   HIT_RADIUS_PX,
   LINK_ROW_LABEL,
 } from '../src/app/profileWorkbenchSection';
 import { createProfileSectionSeam } from '../src/render/measure/profileSectionSeam';
 import { profileDataToScreen } from '../src/render/measure/profileViewTransform';
+import { formatStation } from '../src/render/measure/profileSummary';
 
 import type { ProfileSectionPoints } from '../src/render/measure/profileSectionBuilder';
 import type {
@@ -880,12 +882,14 @@ describe('the hover readout', () => {
 });
 
 describe('the card sources', () => {
-  it('names a streaming slot by its node key and a static slot by its layer', () => {
+  it('names a streaming slot by its scan and node key, and a static slot by its layer', () => {
     const section = fixtureSection();
-    const built = profileDetailSources(section.sources);
+    const built = profileDetailSources(section.sources, undefined, 'streaming:tile.copc.laz');
     expect(built[0]!.layerId).toBe(STATIC_ID);
     expect(built[0]!.streamingNodeKey).toBeUndefined();
     expect(built[1]!.streamingNodeKey).toBe(NODE_KEY);
+    expect(built[1]!.layerId).toBe('streaming:tile.copc.laz');
+    expect(built[1]!.layerName).toBe('tile.copc.laz');
   });
 
   it('reads coordinates through the SAME locator the marker uses', () => {
@@ -931,6 +935,7 @@ function endToEnd(
     evicted?: Set<string>;
     watch?: Set<string>;
     sceneOrigin?: readonly [number, number, number];
+    unitSystem?: 'metric' | 'imperial' | (() => 'metric' | 'imperial');
   } = {},
 ): EndToEndRig {
   const section = fixtureSection();
@@ -954,6 +959,7 @@ function endToEnd(
       return null;
     },
     metresPerUnit: () => 1,
+    verticalScale: () => ({ toMetres: 1, assumed: false }),
     devicePixelRatio: () => 1,
     locateReturn: (ref, out) => locate(ref, out),
     markLinkedReturn: (marker) => {
@@ -988,6 +994,7 @@ function endToEnd(
     scene: watched,
     unitToMetres: 1,
     devicePixelRatio: 1,
+    ...(options.unitSystem ? { unitSystem: options.unitSystem } : {}),
   })!;
 
   const frame = plot.frame()!;
@@ -1037,6 +1044,35 @@ describe('the plot, end to end', () => {
       size: profileMarkerSize(2),
     });
     expect(rig.readouts.at(-1)).toContain('Station');
+  });
+
+  it('states the station in the unit system the Measurements panel uses', () => {
+    const rig = endToEnd({ unitSystem: 'imperial' });
+    const p = rig.pixelOf(3);
+    rig.canvas.fire('pointermove', { offsetX: p.x, offsetY: p.y });
+    rig.frames.shift()!();
+    const chainage = fixtureSection().points.chainage[3]!;
+    expect(rig.readouts.at(-1)).toContain(`Station ${formatStation(chainage, 'imperial')}`);
+    rig.canvas.fire('click', { offsetX: p.x, offsetY: p.y });
+    expect(rig.detail.at(-1)!.some((r) => r.label === 'Station' && r.value === formatStation(chainage, 'imperial'))).toBe(true);
+  });
+
+  it('follows a unit system switched while the dock is open', () => {
+    let system: 'metric' | 'imperial' = 'metric';
+    const rig = endToEnd({ unitSystem: () => system });
+    const p = rig.pixelOf(3);
+    const chainage = fixtureSection().points.chainage[3]!;
+    rig.canvas.fire('pointermove', { offsetX: p.x, offsetY: p.y });
+    rig.frames.shift()!();
+    expect(rig.readouts.at(-1)).toContain(`Station ${formatStation(chainage, 'metric')}`);
+    system = 'imperial';
+    const q = rig.pixelOf(4);
+    const next = fixtureSection().points.chainage[4]!;
+    rig.canvas.fire('pointermove', { offsetX: q.x, offsetY: q.y });
+    rig.frames.shift()!();
+    expect(rig.readouts.at(-1)).toContain(`Station ${formatStation(next, 'imperial')}`);
+    rig.canvas.fire('click', { offsetX: q.x, offsetY: q.y });
+    expect(rig.detail.at(-1)!.some((r) => r.label === 'Station' && r.value === formatStation(next, 'imperial'))).toBe(true);
   });
 
   it('misses cleanly well outside the hit radius', () => {
@@ -1137,6 +1173,7 @@ describe('the plot, end to end', () => {
           return null;
         },
         metresPerUnit: () => null,
+        verticalScale: () => ({ toMetres: null, assumed: false }),
         devicePixelRatio: () => 1,
       },
       unitToMetres: null,
@@ -1144,5 +1181,112 @@ describe('the plot, end to end', () => {
     });
     expect(attached).toBeNull();
     expect(canvas.bound('pointermove')).toBe(0);
+  });
+});
+
+describe('the plot, from the keyboard', () => {
+  const key = (k: string, shiftKey = false) => {
+    const ev = {
+      key: k,
+      shiftKey,
+      prevented: false,
+      stopped: false,
+      preventDefault(): void { ev.prevented = true; },
+      stopPropagation(): void { ev.stopped = true; },
+    };
+    return ev;
+  };
+  const lockedIndex = (rig: EndToEndRig): number | null =>
+    rig.link.controller.selection()?.identity.sectionIndex ?? null;
+
+  it('binds keydown and releases it', () => {
+    const rig = endToEnd();
+    expect(rig.canvas.bound('keydown')).toBe(1);
+    rig.link.release();
+    expect(rig.canvas.bound('keydown')).toBe(0);
+  });
+
+  it('steps through the returns by station with the arrow keys', () => {
+    const rig = endToEnd();
+    const right = key('ArrowRight');
+    rig.canvas.fire('keydown', right);
+    expect(right.prevented).toBe(true);
+    expect(lockedIndex(rig)).toBe(0);
+    rig.canvas.fire('keydown', key('ArrowRight'));
+    expect(lockedIndex(rig)).toBe(1);
+    rig.canvas.fire('keydown', key('ArrowLeft'));
+    expect(lockedIndex(rig)).toBe(0);
+    rig.canvas.fire('keydown', key('ArrowLeft'));
+    expect(lockedIndex(rig)).toBe(0);
+    expect(rig.detail.at(-1)!.some((r) => r.label === LINK_ROW_LABEL)).toBe(true);
+  });
+
+  it('jumps ten returns with Shift, stopping at the last one', () => {
+    const rig = endToEnd();
+    rig.canvas.fire('keydown', key('ArrowRight'));
+    rig.canvas.fire('keydown', key('ArrowRight', true));
+    expect(lockedIndex(rig)).toBe(4);
+    rig.canvas.fire('keydown', key('ArrowLeft', true));
+    expect(lockedIndex(rig)).toBe(0);
+  });
+
+  it('ArrowLeft with nothing selected starts from the last return', () => {
+    const rig = endToEnd();
+    rig.canvas.fire('keydown', key('ArrowLeft'));
+    expect(lockedIndex(rig)).toBe(4);
+  });
+
+  it('Escape drops a selection first and leaves the panel alone', () => {
+    const rig = endToEnd();
+    rig.canvas.fire('keydown', key('ArrowRight'));
+    const esc = key('Escape');
+    rig.canvas.fire('keydown', esc);
+    expect(esc.stopped).toBe(true);
+    expect(lockedIndex(rig)).toBeNull();
+    const again = key('Escape');
+    rig.canvas.fire('keydown', again);
+    expect(again.stopped).toBe(false);
+  });
+
+  it('Enter centres the 3D view on the selection when the host can', () => {
+    const rig = endToEnd();
+    const enter = key('Enter');
+    rig.canvas.fire('keydown', enter);
+    expect(enter.prevented).toBe(false);
+    rig.canvas.fire('keydown', key('ArrowRight'));
+    rig.canvas.fire('keydown', key('Enter'));
+    expect(rig.link.controller.stats().focuses).toBe(0); // this rig has no camera
+  });
+
+  it('leaves other keys to the page', () => {
+    const rig = endToEnd();
+    const tab = key('Tab');
+    rig.canvas.fire('keydown', tab);
+    expect(tab.prevented).toBe(false);
+    expect(lockedIndex(rig)).toBeNull();
+  });
+});
+
+describe('the plot, under a finger', () => {
+  it('a touch or pen reaches further than a mouse', () => {
+    expect(TOUCH_HIT_RADIUS_PX).toBeGreaterThan(HIT_RADIUS_PX);
+    const rig = endToEnd();
+    const p = rig.pixelOf(2);
+    const off = { offsetX: p.x + HIT_RADIUS_PX * 2, offsetY: p.y };
+    rig.canvas.fire('click', { ...off, pointerType: 'mouse' });
+    expect(rig.link.controller.selection()).toBeNull();
+    rig.canvas.fire('click', { ...off, pointerType: 'touch' });
+    expect(rig.link.controller.selection()?.identity.sectionIndex).toBe(2);
+    rig.canvas.fire('click', { offsetX: -500, offsetY: -500 });
+    rig.canvas.fire('click', { ...off, pointerType: 'pen' });
+    expect(rig.link.controller.selection()?.identity.sectionIndex).toBe(2);
+    // An event with no pointer type is read as a mouse.
+    rig.canvas.fire('click', { ...off });
+    expect(rig.link.controller.selection()).toBeNull();
+  });
+
+  it('the plot keeps double-tap for the camera instead of a page zoom', () => {
+    const css = readSource('src/styles/74-inspector-profile.css');
+    expect(css).toMatch(/\.olv-workbench-canvas \{[^}]*touch-action: manipulation/);
   });
 });

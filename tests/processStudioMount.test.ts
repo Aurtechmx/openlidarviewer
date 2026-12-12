@@ -74,8 +74,11 @@ describe('signalsFromLive', () => {
   });
 
   it('maps a static cloud, reading ground/building from class codes 2/6', () => {
-    const sig = signalsFromLive({ ...noScan, getActivePointCount: () => 2000, getPresentClassCodes: () => [1, 2, 6] });
-    expect(sig).toMatchObject({ kind: 'static', pointCount: 2000, classification: 'partial', groundClassified: true, hasBuildingClass: true });
+    const sig = signalsFromLive({ ...noScan, getActivePointCount: () => 2000, getPresentClassCodes: () => [2, 6] });
+    expect(sig).toMatchObject({ kind: 'static', pointCount: 2000, classification: 'full', groundClassified: true, hasBuildingClass: true });
+    // Class 1 beside class 2 is a ground candidate that is not class 2: the run would not trust class 2.
+    const mixed = signalsFromLive({ ...noScan, getActivePointCount: () => 2000, getPresentClassCodes: () => [1, 2, 6] });
+    expect(mixed).toMatchObject({ classification: 'partial', groundClassified: false, hasBuildingClass: true });
   });
 
   it('reports no ground/building when those codes are absent', () => {
@@ -176,12 +179,16 @@ describe('a streaming source with no stated point total', () => {
     // has no points to grid."
     const facts = resolveActiveScanFacts({ getSignals: () => signalsFromLive(tilesetScan) })!;
     const plan = evaluateCapabilities({ scans: [facts] });
-    for (const product of ['classify-gaps', 'dtm', 'dsm'] as const) {
+    for (const product of ['dtm', 'dsm'] as const) {
       const v = capabilityFor(plan, product)!;
       expect(v.reasonCode, product).toBe('POINT_TOTAL_UNSTATED');
       expect(v.reason, product).not.toMatch(/no points/i);
       expect(v.readiness, product).toBe('review');
     }
+    // Fill unclassified does not run on a streaming scan, and says that, not "no points".
+    const gaps = capabilityFor(plan, 'classify-gaps')!;
+    expect(gaps.reasonCode).toBe('STREAMING_SCAN');
+    expect(gaps.reason).not.toMatch(/no points/i);
     expect(capabilityFor(plan, 'contours')!.readiness).not.toBe('blocked');
   });
 
@@ -245,6 +252,8 @@ describe('signalsFromLive measures median spacing for the QA cloud-quality check
     const quality = checks.find((c) => c.id === 'CLOUD_QUALITY')!;
     expect(quality.status).toBe('pass');
     expect(quality.reason).toContain('1.00 m');
+    // Names its method, so it is not read against the areal spacing elsewhere.
+    expect(quality.reason).toContain('nearest-neighbour');
   });
 
   it('converts a foot-unit CRS into metres rather than stamping source units', () => {

@@ -62,7 +62,9 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { requireGdalTools } from './helpers/requireGdal';
+import { readFileSync, existsSync } from 'node:fs';
+import { evidenceFiles } from './support/evidenceFiles';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { hornSlopeAspect } from '../src/terrain/ground/terrainDerivatives';
@@ -90,6 +92,9 @@ import {
 } from '../scripts/generate-raster-fixtures.mjs';
 import type { FixtureSpec, FixtureSun } from '../scripts/generate-raster-fixtures.mjs';
 
+// GDAL and PROJ are required here: a missing tool fails this file (tests/helpers/requireGdal.ts).
+requireGdalTools();
+
 /**
  * Write a committed evidence artifact, or in verify mode prove the committed
  * one is what this run produces.
@@ -109,6 +114,12 @@ import type { FixtureSpec, FixtureSun } from '../scripts/generate-raster-fixture
  * existed to say the record was checked. A guard that is off unless you
  * remember a variable is a guard that is off.
  *
+ * The grids under `olv/` are compared as well, not only their hash list. They
+ * were still written on every run and then hashed from disk, so an edited or
+ * deleted grid was restored and the hash list matched. The comparison itself
+ * lives in tests/support/evidenceFiles.ts, shared with the other scientific
+ * suites.
+ *
  * `MATRIX_WRITE=1` regenerates, for the one case that needs it: a deliberate
  * change to the OLV side, reviewed as a diff to the committed evidence.
  *
@@ -126,72 +137,10 @@ import type { FixtureSpec, FixtureSun } from '../scripts/generate-raster-fixture
  */
 const MATRIX_WRITE = process.env.MATRIX_WRITE === '1';
 
+const evidence = evidenceFiles({ write: MATRIX_WRITE, updateCommand: 'npm run validation:matrix:update' });
+const writeOrVerify = evidence.writeOrVerify;
 /** Drift found during the run, asserted inside a test at the end of the file. */
-const evidenceDrift: string[] = [];
-
-const NUM_REL_EPS = 1e-9;
-const NUM_ABS_EPS = 1e-12;
-
-/** Deep equality where numbers are compared within a tolerance. */
-function sameValue(a: unknown, b: unknown, path: string, out: string[]): void {
-  if (typeof a === 'number' && typeof b === 'number') {
-    if (Number.isNaN(a) && Number.isNaN(b)) return;
-    const tol = Math.max(NUM_ABS_EPS, NUM_REL_EPS * Math.max(Math.abs(a), Math.abs(b)));
-    if (!(Math.abs(a - b) <= tol)) out.push(`${path}: ${b} committed, ${a} produced`);
-    return;
-  }
-  if (Array.isArray(a) && Array.isArray(b)) {
-    if (a.length !== b.length) { out.push(`${path}: ${b.length} entries committed, ${a.length} produced`); return; }
-    for (let i = 0; i < a.length; i++) sameValue(a[i], b[i], `${path}[${i}]`, out);
-    return;
-  }
-  if (a && b && typeof a === 'object' && typeof b === 'object') {
-    const ka = Object.keys(a as object).sort();
-    const kb = Object.keys(b as object).sort();
-    if (ka.join() !== kb.join()) { out.push(`${path}: key set differs`); return; }
-    for (const k of ka) {
-      sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], `${path}.${k}`, out);
-    }
-    return;
-  }
-  if (a !== b) out.push(`${path}: ${JSON.stringify(b)} committed, ${JSON.stringify(a)} produced`);
-}
-
-function writeOrVerify(path: string, content: string, what: string): void {
-  if (MATRIX_WRITE) {
-    writeFileSync(path, content, 'utf8');
-    return;
-  }
-  if (!existsSync(path)) {
-    evidenceDrift.push(`${what} is missing. Run with MATRIX_WRITE=1 to generate it, then commit it.`);
-    return;
-  }
-  const committed = readFileSync(path, 'utf8');
-  if (committed === content) return;
-
-  if (what.endsWith('.json')) {
-    const diffs: string[] = [];
-    try {
-      sameValue(JSON.parse(content), JSON.parse(committed), what, diffs);
-    } catch {
-      diffs.push(`${what}: committed file is not parseable JSON`);
-    }
-    // Byte-different but numerically equal is the platform case, not a change.
-    if (diffs.length === 0) return;
-    evidenceDrift.push(...diffs.slice(0, 12));
-    if (diffs.length > 12) evidenceDrift.push(`${what}: ${diffs.length - 12} further differences`);
-    return;
-  }
-
-  // Line-oriented artifacts (the hash list). Name the lines, not the blob.
-  const cl = committed.split('\n');
-  const nl = content.split('\n');
-  const changed = nl.filter((l, i) => l !== cl[i]).slice(0, 8);
-  evidenceDrift.push(
-    `${what} differs on ${changed.length} line(s): ${changed.join(', ')}`
-    + '. If the change is intended, re-run with MATRIX_WRITE=1 and commit the diff.',
-  );
-}
+const evidenceDrift = evidence.drift;
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════
@@ -393,8 +342,8 @@ function readAsciiGrid(path: string): AsciiGrid {
   return { ncols, nrows, cellsize: header.cellsize, nodata: header.nodata_value ?? NODATA, values };
 }
 
-/** Write an OLV product grid so the two sides of every comparison are both on disk. */
-function writeAsciiGrid(path: string, spec: FixtureSpec, values: ArrayLike<number>, decimals: number): void {
+/** An OLV product grid as ASCII Grid text, so the two sides of every comparison are both on disk. */
+function asciiGridText(spec: FixtureSpec, values: ArrayLike<number>, decimals: number): string {
   const lines = [
     `ncols ${spec.cols}`,
     `nrows ${spec.rows}`,
@@ -411,7 +360,7 @@ function writeAsciiGrid(path: string, spec: FixtureSpec, values: ArrayLike<numbe
     }
     lines.push(row.join(' '));
   }
-  writeFileSync(path, lines.join('\n') + '\n', 'utf8');
+  return lines.join('\n') + '\n';
 }
 
 // ── the OLV side ────────────────────────────────────────────────────────────
@@ -954,13 +903,12 @@ function analyticIndices(spec: FixtureSpec): { idx: number[]; excluded: Record<s
 // Build every leg once, up front, so all tests read the same numbers and the
 // results record cannot describe a different run than the assertions did.
 if (REF_RECORD) {
-  mkdirSync(OLV_DIR, { recursive: true });
   const olvHashes: string[] = [];
 
   const writeOlv = (name: string, spec: FixtureSpec, values: ArrayLike<number>, decimals: number): void => {
-    const path = resolve(OLV_DIR, `${name}.asc`);
-    writeAsciiGrid(path, spec, values, decimals);
-    olvHashes.push(`${createHash('sha256').update(readFileSync(path)).digest('hex')}  olv/${name}.asc`);
+    const text = asciiGridText(spec, values, decimals);
+    writeOrVerify(resolve(OLV_DIR, `${name}.asc`), text, `olv/${name}.asc`);
+    olvHashes.push(`${createHash('sha256').update(text).digest('hex')}  olv/${name}.asc`);
   };
 
   for (const run of REF_RECORD.runs) {
@@ -2075,7 +2023,6 @@ describe('raster agreement matrix', () => {
       legs,
       boundaries,
     };
-    mkdirSync(MATRIX_DIR, { recursive: true });
     writeOrVerify(resolve(MATRIX_DIR, 'results.json'), JSON.stringify(record, null, 2) + '\n', 'results.json');
 
     // The record has to describe a real run: every ok leg carries measured

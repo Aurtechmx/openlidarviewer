@@ -46,6 +46,8 @@ function lassoOf(positions: Float32Array, options: StockpileBandInputs['options'
     selected: Array.from({ length: n }, (_, i) => i),
     referencePercentile: 0.05,
     up: UP,
+    // The drawn lasso is the footprint the record is saved with, as on the app's path.
+    footprint: (z) => RECT.map(([x, y]) => [x, y, z] as Vec3),
   });
   const ps = deriveVolumeRecord(lo.result, lo.referenceZ, CUT_FILL_VOLUME_METHOD);
   const inputs: StockpileBandInputs = {
@@ -207,8 +209,10 @@ describe('one lasso result on every surface', () => {
       host: {
         project: (x, y) => ({ x, y }), integrable: [['p', { cloud }]], streamingParts: [],
         wasReduced: () => false, visibilityFor: () => null, worldUp: UP,
+        // The drawn lasso is the saved footprint, RECT, as on the app's path.
+        unprojectToHeight: (x, y, z) => [x, y, z],
       },
-      lasso: [{ x: -1, y: -1 }, { x: 21, y: -1 }, { x: 21, y: 11 }, { x: -1, y: 11 }],
+      lasso: RECT.map(([x, y]) => ({ x, y })),
       referencePercentile: 0.05,
     })!;
     expect(walk.withheld).toEqual({ source: n, excluded: withheld, analysed: n - withheld });
@@ -232,7 +236,7 @@ describe('one lasso result on every surface', () => {
 
   it('a record saved before the grid became the lasso figure is read as saved', () => {
     const old: VolumeRecord = {
-      fill: 120, cut: 30, net: 90, referenceZ: 0, footprintArea: 50,
+      fill: 120, cut: 30, net: 90, referenceZ: 0, footprintArea: 200,
       pointsInPolygon: 800, densityNative: 16, confidence: 'medium', method: 'olv.volume.stockpile@1', // method-literal-ok: a record stored at an earlier version
     };
     const back = roundTrip(old);
@@ -255,5 +259,48 @@ describe('one lasso result on every surface', () => {
     expect(back).toEqual(v2);
     expect(back.method).toBe('olv.volume.stockpile-area-grid@2'); // method-literal-ok: a record stored at an earlier version
     expect(back.withheld).toBeUndefined();
+  });
+});
+
+/** The figures a line prints, in order: `fill 1,234.5 m³` reads as 1234.5. */
+const figures = (line: string): number[] => [...line.matchAll(/([\d,]+(?:\.\d+)?) m³/g)].map((m) => Number(m[1].replaceAll(',', '')));
+
+describe('the short lasso line', () => {
+  it('a measured grid prints fill, cut and net once, with the exploratory wording', () => {
+    const { ps, inputs } = lassoOf(Float32Array.from([...prism(3, 0.5, 0.5), ...prism(0, 0.5, 0.5)]));
+    const out = lassoStockpileResult(ps, inputs, 1);
+    expect(out.brief).toMatch(/^Lasso volume: fill /);
+    expect(out.brief).toContain('exploratory volume preview');
+    expect(out.brief).not.toMatch(/cross-check|surface term|footprint support|base /);
+    expect(figures(out.brief)).toHaveLength(3);
+    expect(figures(out.brief)[0]).toBeCloseTo(out.record.fill!, 1);
+    expect(out.oblique).toBe(false);
+  });
+
+  it('a preview grid keeps PREVIEW and its reason', () => {
+    const { ps, inputs } = lassoOf(Float32Array.from([...prism(3, 0.5, 0.5), ...prism(0, 0.5, 0.5)]), { walkSampled: true });
+    const out = lassoStockpileResult(ps, inputs, 1);
+    expect(out.brief).toContain('PREVIEW (display sample)');
+    expect(out.brief).toContain('can change between runs');
+  });
+
+  it('a withheld grid prints no number', () => {
+    const { ps, inputs } = lassoOf(Float32Array.from(prism(3, 0.5, 0.5, 0, 9)));
+    const out = lassoStockpileResult(ps, inputs, 1);
+    expect(out.brief).toMatch(/^Lasso volume withheld \(/);
+    expect(figures(out.brief)).toHaveLength(0);
+  });
+
+  it('keeps the units, Withheld and oblique caveats', () => {
+    const { ps, inputs } = lassoOf(
+      Float32Array.from([...prism(3, 0.5, 0.5), ...prism(0, 0.5, 0.5)]),
+      { densityUnitKnown: false, viewOffNadirDeg: 45 },
+    );
+    const n = inputs.positions.length / 3;
+    const out = lassoStockpileResult(ps, { ...inputs, withheld: { source: n + 5, excluded: 5, analysed: n } }, 1);
+    expect(out.brief).toContain('units unverified (assumes metres)');
+    expect(out.brief).toContain('5 Withheld points excluded');
+    expect(out.brief).toMatch(/draw in plan view/);
+    expect(out.oblique).toBe(true);
   });
 });

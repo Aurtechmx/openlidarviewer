@@ -62,7 +62,7 @@ const SAMPLE_STATEMENT = 'Counts, Solo and hide act on the loaded display sample
 const STREAM_DENOMINATOR = 'not full-source totals';
 const SAMPLE_DENOMINATOR = 'not the full cloud';
 
-describe('Classes legend — the protected count statements render exactly', () => {
+describe('Classes legend: the protected count statements render exactly', () => {
   const streamed = (): ClassLegendPanel => {
     const panel = new ClassLegendPanel();
     panel.setClasses(COUNTS, { loaded: LOADED, declared: LOADED });
@@ -169,7 +169,15 @@ describe('Classes legend — every figure names the loaded sample', () => {
     const panel = new ClassLegendPanel();
     panel.setClasses(COUNTS, { loaded: LOADED, declared: LOADED });
     const count = (panel.element as unknown as FakeEl).querySelector('span.olv-cl-count');
-    expect(count?.title).toBe('Loaded points (display sample)');
+    // The whole file is loaded: no display sample to name.
+    expect(count?.title).toBe(`${count?.textContent} loaded points`);
+  });
+
+  it('the count tooltip names the display sample only when the counts are one', () => {
+    const panel = new ClassLegendPanel();
+    panel.setClasses(COUNTS, { loaded: LOADED, declared: 47_900_000 });
+    const count = (panel.element as unknown as FakeEl).querySelector('span.olv-cl-count');
+    expect(count?.title).toBe(`${count?.textContent} points in the loaded display sample`);
   });
 
   it('the sample caption says Solo and hide scope the loaded sample', () => {
@@ -202,5 +210,11 @@ describe('Classes legend: an unclassified majority says where the rest went', ()
     const panel = new ClassLegendPanel();
     panel.setClasses(new Map([[1, 500], [2, 500]]));
     expect(hint(panel)).toBeNull();
+  });
+
+  it('counts Created (0) with Unclassified (1), so an all-class-0 file gets the hint', () => {
+    const panel = new ClassLegendPanel();
+    panel.setClasses(new Map([[0, 600], [1, 100], [2, 300]]));
+    expect(hint(panel)?.textContent).toBe(UNCLASSIFIED_MAJORITY_HINT);
   });
 });

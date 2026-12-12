@@ -1,7 +1,7 @@
 /**
  * inspectorLayerLock.test.ts
  *
- * INSPECT-INSP-4: the layer lock button's `aria-label` was set once at row
+ * The layer lock button's `aria-label` was set once at row
  * build time ("Lock X out of picking") and never updated, so a screen reader
  * kept announcing that name forever, even after the layer was actually
  * locked and the button's real function had become "unlock".
@@ -60,7 +60,7 @@ function fakeCallbacks(): InspectorCallbacks {
   };
 }
 
-describe('Inspector — layer lock button', () => {
+describe('Inspector: layer lock button', () => {
   it('flips its accessible name and aria-pressed with the locked state', () => {
     const inspector = new Inspector(fakeCallbacks());
     inspector.addCloud('layer-1', 'campus.laz', 1_000);
@@ -77,7 +77,7 @@ describe('Inspector — layer lock button', () => {
     expect(lock!.getAttribute('aria-pressed')).toBe('false');
 
     lock!.click();
-    expect(lock!.getAttribute('aria-label')).toBe('campus.laz is locked — unlock to pick or measure it');
+    expect(lock!.getAttribute('aria-label')).toBe('campus.laz is locked: unlock to pick or measure it');
     expect(lock!.getAttribute('aria-pressed')).toBe('true');
 
     lock!.click();

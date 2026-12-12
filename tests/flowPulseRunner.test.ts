@@ -255,7 +255,12 @@ describe('conditioning is declared, and leaves the DTM alone', () => {
     const r = runFlowPulse(dtm, projected, params({ conditioning: 'priority-flood' }), identity);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.summary.sinkCount).toBe(0);
+    // Sinks are counted on the raw terrain, as docs/terrain-flow-pulse.md
+    // defines them: the pit is still there in the ground, filled or not.
+    expect(r.summary.sinkCount).toBe(1);
+    expect(r.summary.sinkCount).toBe(r.depressions.sinkCount);
+    expect(r.record.result.sinkCount).toBe(1);
+    expect(r.routed.sinkCount).toBe(0);
     expect(r.summary.cellsRaised).toBeGreaterThan(0);
     expect(r.limitations.join(' ')).toMatch(/conditioned drainage surface/);
     expect(r.limitations.join(' ')).toMatch(/canonical DTM is unchanged/);
@@ -321,7 +326,9 @@ describe('conditioning reads NoData as routing does, unless told otherwise', () 
     const r = runFlowPulse(holeSlope(), projected, flood(), identity);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.summary.sinkCount).toBe(0);
+    // No sink is left on the routed surface; the summary counts the raw pit.
+    expect(r.routed.sinkCount).toBe(0);
+    expect(r.summary.sinkCount).toBe(1);
     expect(r.summary.cellsRaised).toBe(2);
     expect(r.summary.cellsUnreachable).toBe(0);
     expect(r.record.parameters.fillNoData).toBe('wall');

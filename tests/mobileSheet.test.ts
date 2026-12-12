@@ -43,6 +43,31 @@ describe('MobileSheet', () => {
     }
   });
 
+  it('draws the tabs as a step track, with View beside it', async () => {
+    const { sheet, root, tab } = await makeSheet({ initialTab: 'analyse' });
+    const tablist = root.find((e) => e.attrs['role'] === 'tablist')!;
+    expect(tablist.hasClass('olv-msheet-tabs')).toBe(true);
+    expect(tablist.hasClass('olv-lt-tabs')).toBe(true);
+    const ids = ['data', 'work', 'analyse', 'output', 'view'];
+    const icons = new Set<string>();
+    for (const id of ids) {
+      const t = tab(id);
+      expect(t.hasClass('olv-msheet-tab')).toBe(true);
+      expect(t.hasClass('olv-lt-tab')).toBe(true);
+      const dot = t.children[0];
+      expect(dot.hasClass('olv-lt-dot')).toBe(true);
+      expect(dot.attrs['aria-hidden']).toBe('true');
+      icons.add((dot as unknown as { innerHTML: string }).innerHTML);
+    }
+    expect(icons.size).toBe(5);
+    expect(tab('view').textContent).toBe('View');
+    expect(ids.map((id) => tab(id).hasClass('is-off-track'))).toEqual([false, false, false, false, true]);
+    const lit = (): boolean[] => ids.map((id) => tab(id).hasClass('is-lit'));
+    expect(lit()).toEqual([true, true, false, false, false]);
+    sheet.setActive('view');
+    expect(lit()).toEqual([false, false, false, false, false]);
+  });
+
   it('defaults to the Analyse tab when the host passes it', async () => {
     const { sheet, tab, slot } = await makeSheet({ initialTab: 'analyse' });
     expect(sheet.getActive()).toBe('analyse');

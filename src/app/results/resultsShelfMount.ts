@@ -20,6 +20,7 @@ import {
   createResultsIndex,
   findingsSource,
   measurementSource,
+  openScanIds,
   signalSources,
   terrainSource,
   type ContourReader,
@@ -30,8 +31,10 @@ import {
   type TerrainReader,
 } from './resultsIndex';
 import { createResultsShelf, type ResultsShelf } from './resultsShelf';
+import { onOpenExportRequest } from './openExportRequest';
 import {
   labRun,
+  labSurfaceStanding,
   observatoryRunnerView,
   observatorySceneTransform,
   onResultReopenTaken,
@@ -47,6 +50,14 @@ const LAB_PAGE_ACTION: Readonly<Record<ModalResultKind, string>> = {
   'flow-pulse': 'analyse.flowPulse',
   'terrain-access': 'analyse.terrainAccess',
   observatory: 'analyse.observatory',
+};
+
+/** What an Export request from outside the shelf names, in the shelf's "no export here yet" line. */
+const EXPORT_REQUEST_NAMES: Readonly<Record<ResultExportProduct, string>> = {
+  measurements: 'Measurements',
+  findings: 'Saved findings',
+  'terrain-dem': 'The DEM package',
+  contours: 'Contours',
 };
 
 /** How long a lab has to take its reopen request before the shelf shows its route. */
@@ -87,8 +98,13 @@ export interface ResultsShelfSources {
     getCloud(id: string): { readonly name: string; readonly acquisitionStations?: { readonly stations: readonly unknown[] } } | undefined;
     getCameraPose(): Pose;
     applyCameraPose(pose: Pose): void;
-    /** The mounted streaming source, read by the state strip for its name. */
-    readonly streamingCloud?: { readonly name: string } | null;
+    /** The mounted streaming source: its name for the state strip, its id for its contour row. */
+    readonly streamingCloud?: { readonly id?: string; readonly name: string } | null;
+    /** The pointer tool modes, read by the Tools home for its on marker and Continue row. */
+    readonly measureMode?: boolean;
+    readonly inspectMode?: boolean;
+    readonly annotateMode?: boolean;
+    readonly probeMode?: boolean;
     /** The annotation store, read by the Session log. */
     readonly annotate?: { getSummaries(): readonly { readonly id: string; readonly title: string }[] };
   };
@@ -156,8 +172,9 @@ export function mountResultsShelf(
       src.activeLayerId,
     ),
     terrainSource(src.terrain),
-    contourSource(() => host.terrainRunner, () => src.viewer.clouds()),
-    signalSources({ observatory: observatoryRunnerView, observatoryToScene: observatorySceneTransform, lab: labRun, subscribe: subscribeResultSignals }, src.activeLayerId, terrainAim),
+    // The streamed scan is not in the loaded-scan list, and its contour layer is keyed by its id.
+    contourSource(() => host.terrainRunner, () => openScanIds(src.viewer), src.terrain),
+    signalSources({ observatory: observatoryRunnerView, observatoryToScene: observatorySceneTransform, lab: labRun, standing: labSurfaceStanding, subscribe: subscribeResultSignals }, src.activeLayerId, terrainAim),
     findingsSource(() => exportPanel),
   ]);
 
@@ -179,14 +196,21 @@ export function mountResultsShelf(
     if (t !== undefined) { clearTimeout(t); fallbacks.delete(kind); }
   };
   const offTaken = onResultReopenTaken(clearFallback);
+  /** Open the Export mode with `product` marked; false when it is not offered there now. */
+  const exportTo = (product: ResultExportProduct | undefined): boolean => {
+    navigate({ mode: 'output', page: null });
+    return !!product && !!exportPanel?.select(product);
+  };
+  // Contour Studio's blocked card asks for the DEM package here, through the
+  // shelf's own path, and hears when Export has no such product yet.
+  const offOpenExport = onOpenExportRequest((product) => {
+    if (!exportTo(product)) notify?.(`Export opened. ${EXPORT_REQUEST_NAMES[product]}: no export here yet.`);
+  });
   const shelf = createResultsShelf({
     index,
     navigate,
     aim: (anchor, fit) => src.viewer.applyCameraPose(poseAt(src.viewer.getCameraPose(), anchor, fit)),
-    exportTo: (product) => {
-      navigate({ mode: 'output', page: null });
-      return !!product && !!exportPanel?.select(product);
-    },
+    exportTo,
     activeLayerId: src.activeLayerId,
     // Labs and the Observatory are Analyse pages: Focus opens the page on the
     // run it holds, with nothing recomputed. When the lab never takes the
@@ -214,6 +238,11 @@ export function mountResultsShelf(
       }
       : undefined,
     layerName: (id) => src.viewer.getCloud(id)?.name ?? null,
+    scanNames: () => {
+      const names = src.viewer.clouds().map((id) => src.viewer.getCloud(id)?.name ?? '');
+      const stream = src.viewer.streamingCloud?.name;
+      return stream ? [...names, stream] : names;
+    },
     layerHidden: (id) => src.viewer.clouds().includes(id) && src.viewer.isCloudVisible?.(id) === false,
     ...(notify ? { notify } : {}),
     ...(openWorkbench ? { openWorkbench } : {}),
@@ -250,7 +279,7 @@ export function mountResultsShelf(
     index,
     refresh,
     dispose: () => {
-      offIndex(); offActive(); offTaken();
+      offIndex(); offActive(); offTaken(); offOpenExport();
       for (const t of fallbacks.values()) clearTimeout(t);
       fallbacks.clear();
       toggle?.removeEventListener('click', refresh, { capture: true });

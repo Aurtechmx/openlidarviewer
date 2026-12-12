@@ -267,7 +267,7 @@ describe('scanReport module', () => {
     });
   });
 
-  describe('vertical reference of the absolute corners (roadmap P1 #6)', () => {
+  describe('vertical reference of the absolute corners', () => {
     // The advanced "Min/Max corner" rows are absolute georeferenced Z, so the
     // report must state what that Z is measured from — not let it pass as a
     // sea-level elevation. Mirrors the Inspector's datum-honest Z label (#229).

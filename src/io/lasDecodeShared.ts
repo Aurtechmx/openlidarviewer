@@ -12,6 +12,8 @@
  */
 
 import type { LasHeader } from './lasHeader';
+import { minimumRecordLength } from '../lasSemantics';
+import { FLAG_NOT_A_FLAG, flagOf, validityColumns, type ValidityColumns } from './lasExtraBytes';
 import { formatPointCount } from './loadPlan';
 import type { ProgressUpdate } from './loadProgress';
 
@@ -109,11 +111,23 @@ export const FIRST_EXTENDED_FORMAT = 6;
 const LEGACY_GPS_FORMATS: ReadonlySet<number> = new Set([1, 3, 4, 5]);
 
 /**
- * Mask isolating the classification value within the LAS classification byte.
- * Re-exported via loadLas.ts for external consumers (analysis modules).
+ * True when a legacy record's classification byte packs Synthetic, Key-Point
+ * and Withheld into bits 5 to 7. LAS 1.1 introduced that split; in LAS 1.0 the
+ * whole byte is the class code ("Classification: unsigned char"), so a 1.0
+ * file has no flag bits there. An unknown version keeps the 1.1 layout.
  */
-export function classificationMaskFor(pointFormat: number): number {
-  return pointFormat >= FIRST_EXTENDED_FORMAT ? 0xff : 0x1f;
+export function legacyClassByteHasFlags(versionMinor: number | undefined): boolean {
+  return versionMinor !== 0;
+}
+
+/**
+ * Mask isolating the classification value within the LAS classification byte.
+ * Legacy formats keep the class in bits 0 to 4, except LAS 1.0, whose whole
+ * byte is the class. Re-exported via loadLas.ts for external consumers.
+ */
+export function classificationMaskFor(pointFormat: number, versionMinor?: number): number {
+  if (pointFormat >= FIRST_EXTENDED_FORMAT) return 0xff;
+  return legacyClassByteHasFlags(versionMinor) ? 0x1f : 0xff;
 }
 
 function classificationOffsetFor(pointFormat: number): number {
@@ -146,6 +160,15 @@ function rgbOffsetFor(header: LasHeader): number | null {
     default: return null;
   }
   return header.pointDataRecordLength >= offset + 6 ? offset : null;
+}
+
+/**
+ * Byte offset of the near-infrared uint16, or null for formats without it.
+ * Formats 8 and 10 store it after the RGB triple (LAS 1.4 R15, Tables 16 and 18).
+ */
+function nirOffsetFor(header: LasHeader): number | null {
+  if (!NIR_FORMATS.has(header.pointFormat)) return null;
+  return header.pointDataRecordLength >= RECORD_NIR + 2 ? RECORD_NIR : null;
 }
 
 /** Decoded local-coordinate positions plus per-point attributes. */
@@ -192,7 +215,84 @@ export interface RawPoints {
    *  the 8-bit-vs-16-bit narrowing decision is made ONCE per file (not per
    *  record). Cleared by {@link finalizeRawColors}. Null when no colour. */
   colors16: Uint16Array | null;
+  /** Near-infrared, as stored; decoded only with `pointSemantics`. */
+  nir?: Uint16Array | null;
+  /**
+   * The stored 16-bit rgb, kept by {@link finalizeRawColors} when
+   * `pointSemantics` is on and the 8-bit `colors` cannot restore it.
+   */
+  rgb16?: Uint16Array | null;
+  /** How the stored rgb relates to `colors`; null without colour. */
+  rgbDepth?: RgbDepth | null;
+  /** The bytes past the format's own fields, `extraWidth` per point; only with `pointSemantics`. */
+  extraBytes?: Uint8Array | null;
+  /** The stored `intensity_valid` byte per point, when the Extra Bytes declare it; decoded on every path. */
+  intensityValid?: Uint8Array | null;
+  /** The stored `rgb_valid` byte per point, when the Extra Bytes declare it; decoded on every path. */
+  rgbValid?: Uint8Array | null;
+  /** The stored `gps_time_valid` byte per point, when the Extra Bytes declare it; decoded on every path. */
+  timeValid?: Uint8Array | null;
+  /**
+   * Set by a strided decode that read every record of the file: the validity
+   * fields ({@link NOT_FLAG_INTENSITY} and its siblings) that hold a value
+   * other than a flag in any record, kept or not. Absent when the decode kept
+   * every record, or did not read them all.
+   */
+  recordsNotFlag?: number;
 }
+
+/** Bits of {@link RawPoints.recordsNotFlag}. */
+export const NOT_FLAG_INTENSITY = 1;
+export const NOT_FLAG_RGB = 2;
+export const NOT_FLAG_TIME = 4;
+
+/** The flag each stored byte stands for when a field declares no codes: 0 and 1, nothing else. */
+const PLAIN_FLAGS: Uint8Array = (() => {
+  const t = new Uint8Array(256).fill(FLAG_NOT_A_FLAG);
+  t[0] = 0;
+  t[1] = 1;
+  return t;
+})();
+
+/** One declared validity field: its record offset, the flag of each stored byte, and its {@link RawPoints.recordsNotFlag} bit. */
+export interface ValidityField {
+  readonly at: number;
+  readonly flags: Uint8Array;
+  readonly bit: number;
+}
+
+/** The validity fields `validity` declares, each with the flag table it is read under. */
+export function validityFields(validity: ValidityColumns | null | undefined): ValidityField[] {
+  if (!validity) return [];
+  const codes = validity.codes;
+  const fields: ValidityField[] = [];
+  if (validity.intensity !== null) fields.push({ at: validity.intensity, flags: codes?.intensity ?? PLAIN_FLAGS, bit: NOT_FLAG_INTENSITY });
+  if (validity.rgb !== null) fields.push({ at: validity.rgb, flags: codes?.rgb ?? PLAIN_FLAGS, bit: NOT_FLAG_RGB });
+  if (validity.time !== undefined) fields.push({ at: validity.time, flags: codes?.time ?? PLAIN_FLAGS, bit: NOT_FLAG_TIME });
+  return fields;
+}
+
+/**
+ * The validity fields that hold a value that is not a flag in any of `count`
+ * records of `recordLength` bytes starting at `start` in `bytes`. Each field
+ * stops at its first such value.
+ */
+export function recordsNotFlagOf(bytes: Uint8Array, start: number, count: number, recordLength: number, fields: readonly ValidityField[]): number {
+  let notFlag = 0;
+  for (const { at, flags, bit } of fields) {
+    const end = start + count * recordLength;
+    for (let p = start + at; p < end; p += recordLength) {
+      if (flags[bytes[p]] === FLAG_NOT_A_FLAG) { notFlag |= bit; break; }
+    }
+  }
+  return notFlag;
+}
+
+/**
+ * `exact`: every stored value is `byte * 257`, which the writers restore.
+ * `low-byte`: 8-bit values stored unscaled. `full`: anything else.
+ */
+export type RgbDepth = 'exact' | 'low-byte' | 'full';
 
 /** Per-file constants reused across every record of one decode. */
 export interface DecodeContext {
@@ -203,12 +303,42 @@ export interface DecodeContext {
   classMask: number;
   /** Byte holding the flags: its own byte when extended, the class byte when not. */
   classificationFlagsOffset: number;
+  /** False for a LAS 1.0 record, whose class byte holds no flags. */
+  classificationFlags: boolean;
   extended: boolean;
   scanAngleOffset: number;
   userDataOffset: number;
   pointSourceIdOffset: number;
   gpsTimeOffset: number | null;
   rgbOffset: number | null;
+  nirOffset: number | null;
+  /** Where the Extra Bytes start in a record, and how many there are (0 for none). */
+  extraOffset: number;
+  extraWidth: number;
+  /** Record offsets of the `intensity_valid` and `rgb_valid` Extra Bytes fields, or null without either. */
+  validity: ValidityColumns | null;
+}
+
+/**
+ * The record offsets of the `intensity_valid`, `rgb_valid` and
+ * `gps_time_valid` Extra Bytes fields that `record` declares for records of
+ * point format `pdrf` and `recordLength` bytes, with each field's declared
+ * scale, offset and no-data codes. Null when none is declared. The static
+ * LAS/LAZ decode and the COPC node decode both read the fields from here.
+ */
+export function recordValidityColumns(
+  record: Uint8Array | null | undefined,
+  pdrf: number,
+  recordLength: number,
+): ValidityColumns | null {
+  const core = minimumRecordLength(pdrf) ?? recordLength;
+  const columns = validityColumns(record, Math.max(0, recordLength - core));
+  return columns && {
+    intensity: columns.intensity === null ? null : core + columns.intensity,
+    rgb: columns.rgb === null ? null : core + columns.rgb,
+    ...(columns.time !== undefined ? { time: core + columns.time } : {}),
+    ...(columns.codes ? { codes: columns.codes } : {}),
+  };
 }
 
 export function decodeContext(
@@ -216,13 +346,19 @@ export function decodeContext(
   origin: [number, number, number],
 ): DecodeContext {
   const extended = header.pointFormat >= FIRST_EXTENDED_FORMAT;
+  const core = minimumRecordLength(header.pointFormat) ?? header.pointDataRecordLength;
+  const extraWidth = Math.max(0, header.pointDataRecordLength - core);
   return {
+    extraOffset: core,
+    extraWidth,
+    validity: recordValidityColumns(header.extraBytesRecord, header.pointFormat, header.pointDataRecordLength),
     scale: header.scale,
     offset: header.offset,
     origin,
     classificationOffset: classificationOffsetFor(header.pointFormat),
-    classMask: classificationMaskFor(header.pointFormat),
+    classMask: classificationMaskFor(header.pointFormat, header.versionMinor),
     classificationFlagsOffset: RECORD_CLASSIFICATION_FLAGS_OFFSET,
+    classificationFlags: extended || legacyClassByteHasFlags(header.versionMinor),
     extended,
     scanAngleOffset: extended ? RECORD_SCAN_ANGLE_EXT : RECORD_SCAN_ANGLE_LEGACY,
     userDataOffset: RECORD_USER_DATA_OFFSET,
@@ -231,6 +367,7 @@ export function decodeContext(
       : RECORD_POINT_SOURCE_ID_LEGACY,
     gpsTimeOffset: gpsTimeOffsetFor(header),
     rgbOffset: rgbOffsetFor(header),
+    nirOffset: nirOffsetFor(header),
   };
 }
 
@@ -259,7 +396,7 @@ export function decodeRecord(
   out.intensity[i] = view.getUint16(base + RECORD_INTENSITY, true);
   out.classification[i] = view.getUint8(base + ctx.classificationOffset) & ctx.classMask;
   const flagByte = view.getUint8(base + ctx.classificationFlagsOffset);
-  out.classificationFlags[i] = normalizeClassificationFlagsByte(flagByte, ctx.extended);
+  out.classificationFlags[i] = ctx.classificationFlags ? normalizeClassificationFlagsByte(flagByte, ctx.extended) : 0;
   const returnBits = view.getUint8(base + RECORD_RETURN_BITS);
   if (ctx.extended) {
     out.returnNumber[i] = returnBits & 0x0f;
@@ -301,6 +438,16 @@ export function decodeRecord(
     out.colors16[i * 3 + 1] = view.getUint16(o + 2, true);
     out.colors16[i * 3 + 2] = view.getUint16(o + 4, true);
   }
+  if (ctx.nirOffset !== null && out.nir) out.nir[i] = view.getUint16(base + ctx.nirOffset, true);
+  if (out.extraBytes) {
+    const at = i * ctx.extraWidth;
+    for (let k = 0; k < ctx.extraWidth; k++) out.extraBytes[at + k] = view.getUint8(base + ctx.extraOffset + k);
+  }
+  // The stored byte is turned into the flag it stands for under the field's declared scale, offset and no-data value.
+  const codes = ctx.validity?.codes;
+  if (out.intensityValid && ctx.validity?.intensity != null) out.intensityValid[i] = flagOf(view.getUint8(base + ctx.validity.intensity), codes?.intensity);
+  if (out.rgbValid && ctx.validity?.rgb != null) out.rgbValid[i] = flagOf(view.getUint8(base + ctx.validity.rgb), codes?.rgb);
+  if (out.timeValid && ctx.validity?.time != null) out.timeValid[i] = flagOf(view.getUint8(base + ctx.validity.time), codes?.time);
 }
 
 /**
@@ -317,6 +464,12 @@ export function decodeRecord(
  */
 export interface AllocRawPointsOptions {
   pointSemantics?: boolean;
+  /** The record carries near-infrared; allocated only with `pointSemantics`. */
+  hasNir?: boolean;
+  /** Extra Bytes per record; allocated only with `pointSemantics`. */
+  extraBytes?: number;
+  /** The validity fields the records carry ({@link DecodeContext.validity}); allocated whenever present. */
+  validity?: ValidityColumns | null;
 }
 
 export function allocRawPoints(
@@ -348,11 +501,19 @@ export function allocRawPoints(
     // `colors` (the 8-bit render buffer) is allocated there.
     colors: null,
     colors16: hasColor ? new Uint16Array(count * 3) : null,
+    nir: pointSemantics && options.hasNir ? new Uint16Array(count) : null,
+    extraBytes: pointSemantics && (options.extraBytes ?? 0) > 0 ? new Uint8Array(count * options.extraBytes!) : null,
+    intensityValid: options.validity?.intensity != null ? new Uint8Array(count) : null,
+    rgbValid: options.validity?.rgb != null ? new Uint8Array(count) : null,
+    timeValid: options.validity?.time != null ? new Uint8Array(count) : null,
   };
 }
 
 /** Legacy point formats (0-5) whose record carries an RGB triple. */
 const LEGACY_RGB_FORMATS: ReadonlySet<number> = new Set([2, 3, 5]);
+/** Point formats whose record carries near-infrared, and its byte offset. */
+const NIR_FORMATS: ReadonlySet<number> = new Set([8, 10]);
+const RECORD_NIR = 36;
 /** Extended point formats (6-10) whose record carries an RGB triple. */
 const EXTENDED_RGB_FORMATS: ReadonlySet<number> = new Set([7, 8, 10]);
 
@@ -396,6 +557,8 @@ export function rawPointsBytesPerPoint(
     bytes += 4 /* scanAngle: Float32 */ + 1 /* userData: Uint8 */;
     bytes += 1 /* scanDirection: Uint8 */ + 1 /* edgeOfFlightLine: Uint8 */;
     if (extended) bytes += 1; /* scannerChannel: Uint8 */
+    if (NIR_FORMATS.has(pointFormat)) bytes += 2; /* nir: Uint16 */
+    bytes += options.extraBytes ?? 0;
   }
   if (hasGpsTime) bytes += 8; /* Float64 */
   if (hasColor) bytes += 6 + 3; /* colors16 staging + narrowed colors, coexisting */
@@ -416,8 +579,10 @@ export function finalizeRawColors(raw: RawPoints): void {
   const src = raw.colors16;
   if (!src) return;
   let maxRgb = 0;
+  let exact = true;
   for (const v of src) {
     if (v > maxRgb) maxRgb = v;
+    if (v >> 8 !== (v & 0xff)) exact = false;
   }
   const eightBit = maxRgb <= 255;
   const out = new Uint8Array(src.length);
@@ -427,6 +592,8 @@ export function finalizeRawColors(raw: RawPoints): void {
     for (let i = 0; i < src.length; i++) out[i] = src[i] >> 8;
   }
   raw.colors = out;
+  raw.rgbDepth = exact ? 'exact' : eightBit ? 'low-byte' : 'full';
+  raw.rgb16 = raw.scanAngle !== null && !exact ? src : null;
   raw.colors16 = null;
 }
 
@@ -457,6 +624,11 @@ export function rawPointsTransferables(raw: RawPoints): ArrayBuffer[] {
   if (raw.scannerChannel) buffers.push(raw.scannerChannel.buffer as ArrayBuffer);
   if (raw.gpsTime) buffers.push(raw.gpsTime.buffer as ArrayBuffer);
   if (raw.colors16) buffers.push(raw.colors16.buffer as ArrayBuffer);
+  if (raw.nir) buffers.push(raw.nir.buffer as ArrayBuffer);
+  if (raw.extraBytes) buffers.push(raw.extraBytes.buffer as ArrayBuffer);
+  if (raw.intensityValid) buffers.push(raw.intensityValid.buffer as ArrayBuffer);
+  if (raw.rgbValid) buffers.push(raw.rgbValid.buffer as ArrayBuffer);
+  if (raw.timeValid) buffers.push(raw.timeValid.buffer as ArrayBuffer);
   return buffers;
 }
 

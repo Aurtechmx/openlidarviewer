@@ -1,70 +1,61 @@
 # Validation report: OpenLiDARViewer v0.7.2-alpha.1
 
-**This is a development cut on the way to v0.7.2.** It has no tag, no DOI
-and no publication date. It starts as a copy of the v0.7.1 document and
-carries the live figures of the tree; the published record of v0.7.1 is
-[VALIDATION_REPORT_v0.7.1.md](VALIDATION_REPORT_v0.7.1.md) and does not change.
+This is a development cut on the way to v0.7.2, released on 2026-12-12. Its
+version DOI is https://doi.org/10.5281/zenodo.25102988. v0.7.1 report:
+[VALIDATION_REPORT_v0.7.1.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.1/docs/releases/VALIDATION_REPORT_v0.7.1.md).
 
-The walkthrough of every workflow in the packaged build was done on the public
-Virginia Tech StREAM Lab Spring 2026 drone lidar scans (OpenTopography,
+Workflows were checked in the packaged build on the public Virginia Tech
+StREAM Lab Spring 2026 drone lidar scans (OpenTopography,
 https://doi.org/10.5069/G9NZ85W7).
-The published record of v0.7.0 is
-[VALIDATION_REPORT_v0.7.0.md](VALIDATION_REPORT_v0.7.0.md) and does not change.
 
 ## Baseline
 
-v0.7.1 develops from v0.7.0, tag `v0.7.0`. The v0.7.0 evidence record
-is unchanged and remains the authority for that release.
+v0.7.2-alpha.1 develops from v0.7.1, tag `v0.7.1`, commit
+`1efd64f6703abcc81b7e9c6e8ebd67ff2e43a3a2`.
 
 ## Test record
 
-The test counts, the live entry size, the browser matrix and the packaging
-digests for this release are not typed into this document. They come from the
-release-authoritative record, `test-evidence-v0.7.1.json`, which the exact-tag
-workflow generates under `OLV_GATE_MODE=release` and attaches to the release
-with `gate.log`, `gate.log.sha256`, the SBOM, the release manifest and
-`SHA256SUMS`. The record names the commit it measured, and that commit is the
-tagged commit. The committed
-`docs/validation/test-evidence.json` is a development record and is marked
-`releaseAuthoritative: false`.
+Test counts, the browser matrix and package digests are in
+`test-evidence-v0.7.2-alpha.1.json`, the test record for this release. It is
+attached to the GitHub release with `gate.log`, `SHA256SUMS` and the SBOM.
 
-## What was compared since v0.7.0
+## What was compared since v0.7.1
 
-Terrain Flow Pulse was compared with TauDEM 5.3.8 and GRASS GIS 8.3.2 on public
-DEMs, under a protocol committed before Flow Pulse was run on the data. The
-conditioned elevation matched TauDEM on all 119,119 distinct cells. Against
-GRASS, 99.21% of D8 directions agreed (gate 98%), the catchment Jaccard index
-was 0.9990 (gate 0.99) and 95.2% of accumulations were within 5% (gate 90%).
-Six RichDEM test grids agree as corroboration.
+No new cross-implementation comparison was added. The comparisons recorded for
+v0.7.1 (Terrain Flow Pulse against TauDEM 5.3.8 and GRASS GIS 8.3.2, the
+depression inventory against TauDEM, the live DTM's median gridding against
+R terra and SciPy, and the loader corpus) are carried forward and were not
+re-run for this build.
+[VALIDATION_REPORT_v0.7.1.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.1/docs/releases/VALIDATION_REPORT_v0.7.1.md)
+holds their figures.
 
-The depression inventory matched TauDEM's filled depressions on the two Bear
-Creek crops, and a synthetic suite of eight fixtures and five constructed grids
-matched hand-derived values.
+New in this build:
 
-The live DTM's median gridding on measured cells was compared with R terra and
-SciPy. Under protocol v5, all 37,012 compared cells over 50 seeded draws from
-0.1 to 10 m agreed within 1e-6 m after float32 rounding. Protocol v4 failed on
-reference rounding and is kept as recorded.
-
-The file loaders were run against a pinned corpus of upstream test files from
-LASzip, laspy, libE57Format, PROJ and the Point Cloud Library.
+- The StREAM Lab DEM package reads all 16,791 returns of its crop with their
+  classes, 2,595 of them ground. The 40 × 40 canopy raster reaches 16.33 m and
+  has 617 cells more than 3 m above ground; three independent raster readers
+  read the package.
+- A terrain record names the ground path that ran, class 2 taken as ground or
+  the filter, in `docs/validation/METHOD_VERSIONS.md`.
+- The depth-buffer record in `validation/performance/depth-mode` is one run on
+  one laptop. It is not a performance claim for other hardware.
+- The Zenodo small study's export checks compare digests of the stored
+  16-bit colour and the extra-bytes values. The Zenodo study was not re-run
+  after this change.
+- Point lists keep CSV field positions, report every skipped record with its
+  line, and reopen OLV's ASC and XYZ exports with their intensity, colour and
+  CRS. Catalog footprints that cross 180° and malformed catalog extents are
+  covered by unit tests on controlled records, not by a live survey.
+- The contour package's `Validation.json` states the run's coverage
+  (resident-only or sampled) instead of `full`. Index contour labels and a
+  footprint's distance from a search point changed with this build; both are
+  covered by unit tests. No figure in the claim register changed.
 
 ## Evidence levels
 
-The register holds 41 claims, 18 of them at E4 and none at E5. Changes since
-v0.7.0:
-
-| Claim | Change |
-| --- | --- |
-| TERRAIN-FLOW-PULSE | E3 to E4 |
-| TERRAIN-FLOW-DEPRESSION-INVENTORY | E2 to E3 |
-| MEAS-BOX | new, E3 |
-| STORAGE-HISTORY | new, E2 |
-
-The live DTM is E4 on measured cells only for cell sizes from 0.1 to 10 m with
-the grid origin at the data minimum. Other sizes, other origins and filled
-cells are not covered. A terrain product whose method matches none of a claim's
-studies is reported as not covered.
+The [claim register](../validation/claim-register.yaml) holds 41 claims, 18 of
+them at E4 (agreement with an independent program) and none at E5 (field
+validation against ground truth). No claim changed level since v0.7.1.
 
 ## What was not tested, and is not claimed
 
@@ -82,10 +73,12 @@ studies is reported as not covered.
   result.
 - Touch gestures were not exercised on a real device. CI drives them as
   synthesized pointer events.
-- The registration stack has unit tests and no user path, so nothing here
-  validates it as a feature.
+- Registration has no user-facing tool and is not validated.
 - Analyses on a sampled or partly resident source were not validated against the
   full file.
+- Native Windows and physical phones and tablets were not part of this build's
+  checks. Speed and memory figures come from one machine and do not apply to
+  other hardware.
 
-[KNOWN_LIMITATIONS_v0.7.1.md](KNOWN_LIMITATIONS_v0.7.1.md) lists
+[KNOWN_LIMITATIONS_v0.7.2-alpha.1.md](KNOWN_LIMITATIONS_v0.7.2-alpha.1.md) lists
 each limit with what it discloses.

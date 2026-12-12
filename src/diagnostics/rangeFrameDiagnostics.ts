@@ -213,8 +213,8 @@ function bandsAlong(
  * Order statistics over the finite ranges, or null when the frame has none.
  *
  * PERCENTILE CONVENTION: type 7, the interpolating quantile, reused from
- * src/terrain/quantile.ts. That module is already declared THE convention for
- * this project after the v0.4.3 audit found three of them coexisting, and it
+ * src/terrain/quantile.ts. That module is THE convention for
+ * this project, and it
  * matches the default of NumPy, R and Excel's PERCENTILE.INC, so a reported p95
  * reproduces against standard tools. The nearest-rank form in
  * src/validation/checkpointAccuracy.ts is the other survivor and disagrees by

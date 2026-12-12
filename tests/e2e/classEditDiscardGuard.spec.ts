@@ -1,12 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { dropDenseGridPly, dropTinyPly, showWorkspaceMode } from './helpers';
 import { COPC_FIXTURE } from './streamingFixtures';
 
 /**
  * Class edits on a layer that is not active.
  *
- * Per-point class edits are kept by neither the session file nor the recovery
- * journal. Close scan and an exclusive streaming open remove every static
+ * Per-point class edits are kept by Save session when they fit in the file,
+ * and not by the recovery journal. Close scan and an exclusive streaming open remove every static
  * layer, so both must ask about class edits on any of them, named, and Cancel
  * must leave every layer, class buffer and undo history as it was. The layer
  * row's remove control removes one layer and asks only about that layer.
@@ -64,9 +65,24 @@ test('Close scan asks about class edits on a layer that is not active, and Cance
   await expect(dialog).toBeVisible({ timeout: 10_000 });
   await expect(dialog).toContainText('class edits on dense-grid.ply');
   await expect(dialog).toContainText('export dense-grid.ply as LAS');
-  await expect(dialog.locator('.olv-confirm-alternate')).toHaveCount(0);
+  await expect(dialog).toContainText('Save session stores class changes when they fit in the file');
+  await expect(dialog.locator('.olv-confirm-alternate')).toHaveText('Save session first');
   await cancelButton(page).click();
   await expectUnchanged(page, a);
+});
+
+test('Save session first stores the class edits of the layer that is not active, then closes', async ({ page }) => {
+  await editedAThenCleanB(page);
+  await page.locator('.olv-tool-close').click();
+  await expect(confirmDialog(page)).toBeVisible({ timeout: 10_000 });
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    page.locator('.olv-modal .olv-confirm-alternate').click(),
+  ]);
+  const saved = JSON.parse(readFileSync((await download.path())!, 'utf8')) as { classChanges?: { layers: Array<{ fileName: string; state: string; points: number }> } };
+  expect(saved.classChanges?.layers.map((l) => l.fileName)).toEqual(['dense-grid.ply']);
+  expect(saved.classChanges?.layers[0]?.state).toBe('derived');
+  await expect(page.locator('.olv-layer')).toHaveCount(0, { timeout: 10_000 });
 });
 
 test('a hidden, locked edited layer still counts before Close scan', async ({ page }) => {

@@ -9,8 +9,7 @@
  * The SCIENCE / CORE layers must never import UI or three.js — otherwise a pure,
  * worker-safe, deterministic scientific module quietly gains a DOM/render
  * dependency and can no longer run off the main thread or be reasoned about in
- * isolation. An audit confirmed these layers are clean today; this lint keeps
- * them that way (the boundary was previously self-discipline, not a gate).
+ * isolation. This lint keeps these layers clean.
  *
  * Scanned layers (must stay UI/three-free):
  *   src/terrain, src/validation, src/analysis, src/science, src/geo/frame,
@@ -41,6 +40,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isCliEntry } from './lib/isCliEntry.mjs';
 
 // `new URL(...).pathname` is a URL path, not a filesystem path. On Windows it
 // is `/C:/…` with percent-encoded spaces, which `readdirSync` cannot open —
@@ -48,7 +48,7 @@ import { fileURLToPath } from 'node:url';
 // to exist), so the lint would print success having read zero files. A gate
 // that passes vacuously is worse than one that fails, hence fileURLToPath.
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
-const LAYERS = ['src/terrain', 'src/validation', 'src/analysis', 'src/science', 'src/geo/frame', 'src/observation', 'src/simulation'];
+export const LAYERS = ['src/terrain', 'src/validation', 'src/analysis', 'src/science', 'src/geo/frame', 'src/observation', 'src/simulation'];
 
 /** A specifier that reaches into the UI layer or pulls in three.js. */
 function isBanned(spec) {
@@ -83,63 +83,66 @@ function walk(dir, out) {
 // is a real change and should fail here rather than quietly shrink the gate.
 const POPULATED_LAYERS = ['src/terrain', 'src/validation', 'src/analysis', 'src/science', 'src/geo/frame', 'src/observation', 'src/simulation'];
 
-const files = [];
-const perLayer = new Map();
-for (const layer of LAYERS) {
-  const found = [];
-  walk(join(ROOT, layer), found);
-  perLayer.set(layer, found.length);
-  files.push(...found);
+// A whole `import ... from '<spec>'` or `export ... from '<spec>'` statement,
+// over as many lines as it takes (no `;` or quote before `from`), a bare
+// `import '<spec>'`, and a dynamic `import('<spec>')`.
+const IMPORT_RE = /\b(?:import|export)\s[^'";]*?\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]\s*\)/g;
+
+/** Banned imports in a source text, each at the line its statement starts on. */
+export function importViolations(text) {
+  const out = [];
+  for (const m of text.matchAll(IMPORT_RE)) {
+    const spec = m[1] ?? m[2] ?? m[3];
+    const why = isBanned(spec);
+    if (why) out.push({ line: text.slice(0, m.index).split('\n').length, spec, why });
+  }
+  return out;
 }
 
-const unread = POPULATED_LAYERS.filter((layer) => (perLayer.get(layer) ?? 0) === 0);
-if (unread.length > 0) {
-  console.error('lint:layer-boundaries FAILED — read no files in a layer that has them');
+function main() {
+  const files = [];
+  const perLayer = new Map();
+  for (const layer of LAYERS) {
+    const found = [];
+    walk(join(ROOT, layer), found);
+    perLayer.set(layer, found.length);
+    files.push(...found);
+  }
+
+  const unread = POPULATED_LAYERS.filter((layer) => (perLayer.get(layer) ?? 0) === 0);
+  if (unread.length > 0) {
+    console.error('lint:layer-boundaries FAILED — read no files in a layer that has them');
+    console.error('');
+    for (const layer of unread) console.error(`  ${layer} contributed 0 files`);
+    console.error('');
+    console.error('This lint inspects import specifiers, so a layer it cannot read is a layer it');
+    console.error('cannot check. Either the path resolution is broken or the layer was removed.');
+    console.error('If a layer is genuinely gone, drop it from POPULATED_LAYERS in this script.');
+    process.exit(1);
+  }
+
+  const violations = [];
+  for (const file of files) {
+    for (const v of importViolations(readFileSync(file, 'utf8'))) violations.push({ file: relative(ROOT, file), ...v });
+  }
+
+  if (violations.length === 0) {
+    console.log(
+      `lint:layer-boundaries OK — ${files.length} science/core files import no UI or three.js`,
+    );
+    process.exit(0);
+  }
+
+  console.error('lint:layer-boundaries FAILED');
   console.error('');
-  for (const layer of unread) console.error(`  ${layer} contributed 0 files`);
+  console.error(`Science/core modules (${LAYERS.join(', ')}) must not import`);
+  console.error('the UI layer or three.js. Move the boundary crossing to an application service:');
   console.error('');
-  console.error('This lint inspects import specifiers, so a layer it cannot read is a layer it');
-  console.error('cannot check. Either the path resolution is broken or the layer was removed.');
-  console.error('If a layer is genuinely gone, drop it from POPULATED_LAYERS in this script.');
+  for (const v of violations) {
+    console.error(`  • ${v.file}:${v.line} imports "${v.spec}" (${v.why})`);
+  }
+  console.error('');
   process.exit(1);
 }
 
-// Match `import ... from '<spec>'`, `export ... from '<spec>'`, and dynamic
-// `import('<spec>')`.
-const IMPORT_RE = /(?:import|export)[^'"]*?from\s*['"]([^'"]+)['"]|import\(\s*['"]([^'"]+)['"]\s*\)/g;
-
-const violations = [];
-for (const file of files) {
-  const text = readFileSync(file, 'utf8');
-  const lines = text.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    IMPORT_RE.lastIndex = 0;
-    let m;
-    while ((m = IMPORT_RE.exec(lines[i])) !== null) {
-      const spec = m[1] ?? m[2];
-      if (!spec) continue;
-      const why = isBanned(spec);
-      if (why) {
-        violations.push({ file: relative(ROOT, file), line: i + 1, spec, why });
-      }
-    }
-  }
-}
-
-if (violations.length === 0) {
-  console.log(
-    `lint:layer-boundaries OK — ${files.length} science/core files import no UI or three.js`,
-  );
-  process.exit(0);
-}
-
-console.error('lint:layer-boundaries FAILED');
-console.error('');
-console.error('Science/core modules (terrain, validation, analysis, science) must not import');
-console.error('the UI layer or three.js. Move the boundary crossing to an application service:');
-console.error('');
-for (const v of violations) {
-  console.error(`  • ${v.file}:${v.line} imports "${v.spec}" (${v.why})`);
-}
-console.error('');
-process.exit(1);
+if (isCliEntry(import.meta.url)) main();

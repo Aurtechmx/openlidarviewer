@@ -109,9 +109,11 @@ const WARNING_THRESHOLD = 532 * 1024;
  * Chunks allowed past the warning threshold. vendor-fontkit is @pdf-lib/fontkit
  * (about 740 KiB), loaded only by the watershed report's font embedding. It is
  * budgeted in scripts/check-bundle-budget.mjs and is not required to exist until
- * the report is wired in.
+ * the report is wired in. pdfPreviewWorker is pdf.js's own worker (about 1.2
+ * MiB), started only when an export dialog shows its page; it is budgeted there
+ * too.
  */
-const OVERSIZE_ALLOWED = ['vendor-three-webgpu', 'vendor-fontkit'];
+const OVERSIZE_ALLOWED = ['vendor-three-webgpu', 'vendor-fontkit', 'pdfPreviewWorker'];
 
 /**
  * Required chunk-name prefixes — substring-matched against the filename.

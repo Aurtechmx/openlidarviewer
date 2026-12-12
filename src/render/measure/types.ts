@@ -12,15 +12,31 @@
  */
 
 import type { LayerUpBasis } from '../../geo/frame/layerUpFrame';
+import type { VerticalReference } from '../../geo/height';
 import type { Vec3 } from '../navMath';
 import type { MeasurementTrust } from './measurementTrust';
 import type { ProfileProvenance } from './profileProvenance';
 import type { ProfileSheetFields } from '../../model/deliverableFields';
 import type { WithheldReadCounts } from '../../science/withheldCounts';
+import type { SourceRecord } from '../../model/sourceRecord';
 import type { WorkOwnership } from '../../model/workOwnership';
 
 export type { Vec3 };
+/** The restore check on a stored volume record lives beside the record's type. */
+export {
+  checkedVolumeFigures,
+  checkedVolumeRecord,
+  footprintVolumeReason,
+  savedVolumeFigures,
+  volumeFieldsProblem,
+  volumeFiguresProblem,
+  volumeFootprintPlanVerdict,
+  volumeMethodHasShares,
+  withheldVolumeRecord,
+} from './volumeRecordCheck';
 export type { MeasurementTrust };
+/** How a footprint share is printed, for the exports that print one. */
+export { interpolatedSharePercent, outsideSharePercent, sharePercent } from './volumeSupportRules';
 
 /** The measurement kinds the toolkit supports. */
 export type MeasurementKind =
@@ -83,17 +99,10 @@ export function verticalRefusesKind(kind: MeasurementKind): boolean {
 
 /**
  * THE kind refusal, from the frame's two canonical permissions
- * (`SpatialContext.horizontalMetricRefused` / `verticalMetricRefused`). The
- * live grade, the overlay labels and every export call this one rule, so a
- * figure the panel withholds never leaves in a file.
- */
-export function frameRefusesKind(kind: MeasurementKind, horizontalRefused: boolean, verticalRefused = false, verticalScaleInvalid = false): boolean {
-  return frameRefusalText(kind, horizontalRefused, verticalRefused, verticalScaleInvalid) !== null;
-}
-
-/**
- * The sentence a refused figure prints in place of its number, or null when it
- * is allowed. `verticalScaleInvalid` is a declared vertical unit that cannot be
+ * (`SpatialContext.horizontalMetricRefused` / `verticalMetricRefused`): the
+ * sentence a refused figure prints in place of its number, or null when it is
+ * allowed. The live grade, the overlay labels and the exports share this one
+ * rule, so a figure the panel withholds never leaves in a file. `verticalScaleInvalid` is a declared vertical unit that cannot be
  * read (`SpatialContext.verticalScaleState === 'invalid'`): every kind's
  * headline reads Z at that scale (a height directly; a 3D length, tilted area,
  * angle, grade, profile, box or volume through it), so every kind is refused.
@@ -166,6 +175,20 @@ export interface ProfileChartSample {
  * branch all do this). For a metre-based CRS native³ == m³; for a foot CRS it is
  * ft³. Storing native keeps one conversion seam at the boundary.
  */
+/** The saved figures a withheld record keeps for recovery only. See `VolumeRecord.withheldFigures`. */
+export interface WithheldVolumeFigures {
+  readonly fill?: number;
+  readonly cut?: number;
+  readonly net?: number;
+  readonly coverageFraction?: number;
+  readonly interpolatedFraction?: number;
+  readonly excludedFraction?: number;
+  readonly gridAuthority?: 'measured' | 'preview' | 'withheld';
+  readonly crossCheck?: { readonly fill: number; readonly cut: number; readonly net: number; readonly method: string };
+  /** The saved footprint area, kept only when it did not match the footprint ring. */
+  readonly footprintArea?: number;
+}
+
 export interface VolumeRecord {
   /**
    * Fill above the reference plane, native render units³ (×unitToMetres³ →
@@ -278,8 +301,25 @@ export interface VolumeRecord {
    * polygon Volume tool; such a record is read as saved, never rebuilt.
    */
   resultSchema?: number;
+  /**
+   * The figures a saved record carried when it failed the restore check
+   * (`volumeRecordCheck.ts`): cut or fill below zero, a net that is not fill
+   * minus cut, a share outside 0..1, shares that do not partition the
+   * footprint, no observed support, more interpolation than the live rule
+   * allows, a saved footprint area that is not its ring's, or a footprint
+   * that is no simple plan ring. The record is then withheld (`gridAuthority: 'withheld'`, with the
+   * reason) and these values are kept only so the file's own numbers can be
+   * recovered. No display, export or report reads them.
+   */
+  withheldFigures?: WithheldVolumeFigures;
   /** Lasso only: how many points the volume read, and how many were Withheld. */
   withheld?: VolumeWithheldCounts;
+  /**
+   * Lasso only: the spread of the lowest-ground base, native vertical units,
+   * as the lasso result shows it. Absent on the polygon Volume tool and on a
+   * record saved before it was kept.
+   */
+  baseUncertainty?: number;
 }
 
 /**
@@ -443,6 +483,8 @@ export interface Measurement {
    * through these layers rather than the owner.
    */
   pickLayers?: string[];
+  /** The source this was recorded on, when reapplied to a file not confirmed to be it. */
+  sourceRecord?: SourceRecord;
   /** Profile only: the words the user gave its exported sheets (see `model/deliverableFields.ts`). */
   sheet?: ProfileSheetFields;
 }
@@ -576,6 +618,12 @@ export interface MeasureUnitFrame {
   /** Projected with an EPSG code, so +Y is grid north. */
   readonly projected: boolean;
   /**
+   * The surface the layer's heights are measured from, resolved from its
+   * vertical datum (`verticalReferenceFromDatum`). Absent: unknown. Recorded
+   * on a profile; no readout is converted by it.
+   */
+  readonly verticalReference?: VerticalReference;
+  /**
    * The layer's own up axis: Z for a survey format, Y for a mesh format.
    * Absent: the scene's up. Layers share one render space but not one up, so
    * a height, grade, profile, box or cut/fill reads along this vector.
@@ -652,7 +700,10 @@ export function pickedUnitFrame(own: readonly MeasureUnitFrame[], hasDistinctLay
       return { ...UNRESOLVED_UNIT_FRAME, up: worldUp, upRefusal: CROSS_FRAME_MEASUREMENT, crossFrameRefusal: true, ...(upConflict ? { upConflict } : {}) };
     }
   }
-  const units = own.every((f) => sameUnitFrame(f, own[0]!)) ? own[0]! : UNRESOLVED_UNIT_FRAME;
+  const same = own.every((f) => sameUnitFrame(f, own[0]!)) ? own[0]! : UNRESOLVED_UNIT_FRAME;
+  // A reference holds across picks only when every layer names the same one.
+  const { verticalReference: ref0, ...sameRest } = same;
+  const units: MeasureUnitFrame = ref0 !== undefined && own.every((f) => f.verticalReference === ref0) ? same : sameRest;
   // The up axis is the layers' own, never the scene's: a Z-up survey keeps Z
   // while a Y-up scan drives navigation. Layers that disagree share no vertical.
   // A layer with no resolved up axis withholds every axis-dependent figure.

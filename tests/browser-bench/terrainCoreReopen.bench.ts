@@ -15,6 +15,7 @@
  * skips it. Numbers go to stdout so they survive a pass. Fresh is best-of-3
  * and first-run; restore is the median and max of 5.
  */
+import { createHash } from 'node:crypto';
 import { test, expect } from '@playwright/test';
 import { makeTerrainBenchCloud } from '../helpers/terrainBenchCloud';
 
@@ -41,6 +42,7 @@ type Row = {
   speedup: number;
   gridsIdentical: boolean;
   recordIdentical: boolean;
+  cloudDigest: string;
 };
 
 test.describe('TerrainCore restore from OPFS vs fresh compute', () => {
@@ -50,16 +52,24 @@ test.describe('TerrainCore restore from OPFS vs fresh compute', () => {
     test.setTimeout(900_000);
     await page.goto('/');
 
-    // The clouds are generated in Node with the gate benchmark's generator and
-    // handed to the page as plain arrays; the page rebuilds the Float32Array.
-    const clouds = SIZES.map((n) => ({ n, xyz: Array.from(makeTerrainBenchCloud(n)) }));
-    const rows: Row[] = await page.evaluate(async (clouds: Array<{ n: number; xyz: number[] }>) => {
+    // Only the sizes cross into the page: the page builds each cloud with the
+    // gate benchmark's own generator. Sending the coordinates as a plain array
+    // (millions of numbers through page.evaluate) crashed the renderer. The
+    // SHA-256 of each cloud is taken on both sides so a drift between the
+    // Node and browser generators fails the run.
+    const nodeDigests = new Map(SIZES.map((n) => {
+      const xyz = makeTerrainBenchCloud(n);
+      return [n, createHash('sha256').update(new Uint8Array(xyz.buffer, xyz.byteOffset, xyz.byteLength)).digest('hex')];
+    }));
+    const rows: Row[] = await page.evaluate(async (sizes: number[]) => {
       const now = () => performance.now();
       const imp = (spec: string): Promise<any> => import(/* @vite-ignore */ spec);
-      const [{ computeTerrainCore }, keys] = await Promise.all([
+      const [{ computeTerrainCore }, keys, { makeTerrainBenchCloud: makeCloud }] = await Promise.all([
         imp('/src/terrain/contour/analyseContours.ts'),
         imp('/src/terrain/contour/persistentCoreKey.ts'),
-      ]);
+        imp('/tests/helpers/terrainBenchCloud.ts'),
+      ]) as [any, any, { makeTerrainBenchCloud: (n: number) => Float32Array<ArrayBuffer> }];
+      const hex = (buf: ArrayBuffer) => Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, '0')).join('');
       const { persistentCoreKey, integrityDigest, verifyIntegrity } = keys as {
         persistentCoreKey: (p: Float32Array, params: unknown) => Promise<string>;
         integrityDigest: (b: Uint8Array) => Promise<string>;
@@ -132,8 +142,9 @@ test.describe('TerrainCore restore from OPFS vs fresh compute', () => {
       const root = await navigator.storage.getDirectory();
       const DIR = 'olv-terrain-core-bench';
       const out: Row[] = [];
-      for (const { n, xyz } of clouds) {
-        const positions = Float32Array.from(xyz);
+      for (const n of sizes) {
+        const positions = makeCloud(n);
+        const cloudDigest = hex(await crypto.subtle.digest('SHA-256', positions));
         let freshFirst = 0, freshBest = Infinity, core: any = null;
         for (let r = 0; r < 3; r++) {
           const t0 = now();
@@ -178,11 +189,11 @@ test.describe('TerrainCore restore from OPFS vs fresh compute', () => {
           freshFirstMs: Math.round(freshFirst), freshBestMs: Math.round(freshBest),
           keyMs: Math.round(keyMs / 5), readMs: Math.round(readMs / 5), hashMs: Math.round(hashMs / 5), parseMs: Math.round(parseMs / 5),
           restoreMedianMs: Math.round(restoreMedian), restoreMaxMs: Math.round(Math.max(...restores)),
-          speedup: +(freshBest / restoreMedian).toFixed(1), gridsIdentical, recordIdentical,
+          speedup: +(freshBest / restoreMedian).toFixed(1), gridsIdentical, recordIdentical, cloudDigest,
         });
       }
       return out;
-    }, clouds);
+    }, SIZES);
 
     print(`\nTerrainCore restore — real OPFS, Chromium, fresh best-of-3, restore median-of-5, sizes=${SIZES.join(',')}`);
     print('  points | cells | payload MB | fresh first/best ms | key | read | hash | parse | restore median/max ms | speedup | parity');
@@ -194,6 +205,7 @@ test.describe('TerrainCore restore from OPFS vs fresh compute', () => {
           `${r.restoreMedianMs.toString().padStart(6)}/${r.restoreMaxMs.toString().padStart(6)} | ${r.speedup.toString().padStart(6)}x | ` +
           `grids ${r.gridsIdentical ? 'identical' : 'DIFFER'}, record ${r.recordIdentical ? 'identical' : 'DIFFER'}`,
       );
+      expect(r.cloudDigest, `the page's cloud must equal the Node generator's at ${r.n}`).toBe(nodeDigests.get(r.n));
       expect(r.gridsIdentical, `restored grids must equal the fresh grids at ${r.n}`).toBe(true);
       expect(r.recordIdentical, `restored record must equal the fresh record at ${r.n}`).toBe(true);
     }

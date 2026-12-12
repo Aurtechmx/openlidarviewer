@@ -35,7 +35,7 @@ const runLint = (docRoot: string) =>
 function copyReleaseDocs(): string {
   const dir = mkdtempSync(resolve(tmpdir(), 'olv-release-docs-'));
   const docs = releaseDocsFor(VERSION) as Record<string, string>;
-  for (const rel of [...Object.values(docs), `READINESS_REPORT_v${VERSION}.md`, 'ARTIFACT_EVALUATION.md']) {
+  for (const rel of [...Object.values(docs), `READINESS_REPORT_v${VERSION}.md`, 'docs/governance/ARTIFACT_EVALUATION.md']) {
     const src = resolve(ROOT, rel);
     if (!existsSync(src)) continue;
     mkdirSync(dirname(resolve(dir, rel)), { recursive: true });

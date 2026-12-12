@@ -66,7 +66,20 @@ export interface SheetTokens {
   };
   /** Dash pattern for contour runs over filled cells, points. */
   readonly filledDash: readonly number[];
+  /** True when no page or panel background is filled: the paper shows through. */
+  readonly blankPaper?: boolean;
+  /** True when no shaded relief or elevation tint is drawn: lines only. */
+  readonly reliefOff?: boolean;
 }
+
+/**
+ * The page background of a Light sheet. Tinted is the style's own paper
+ * colour. White fills nothing, so a printer lays down no ink there; with
+ * `white-lines` the shaded relief and the elevation tint are left off too.
+ */
+export type SheetBackground = 'tinted' | 'white' | 'white-lines';
+
+export const SHEET_BACKGROUNDS: readonly SheetBackground[] = ['tinted', 'white', 'white-lines'];
 
 /**
  * The type scale, points: four steps and nothing between them. Small (7) for
@@ -192,6 +205,18 @@ export function sheetTokens(style: SheetStyle | string | null | undefined): Shee
   return TOKENS[style as SheetStyle] ?? TOKENS[DEFAULT_SHEET_STYLE];
 }
 
+/**
+ * The token set for `style` on `background`. Only Light has a white variant: a
+ * Dark page is dark by definition, and Classic already fills nothing.
+ */
+export function sheetTokensFor(style: SheetStyle | string | null | undefined, background: SheetBackground | null | undefined): SheetTokens {
+  const t = sheetTokens(style);
+  if (t.style !== 'light' || !background || background === 'tinted') return t;
+  const white: SheetTokens = { ...t, paper: [1, 1, 1], panel: [1, 1, 1], blankPaper: true };
+  // Without relief under them, the hatch lines over ground-free cells are drawn in the text grey so they still read.
+  return background === 'white-lines' ? { ...white, reliefOff: true, tintAlpha: 0, nodata: [1, 1, 1], hatch: t.dim } : white;
+}
+
 /** True when `s` names a sheet style. */
 export function isSheetStyle(s: unknown): s is SheetStyle {
   return typeof s === 'string' && (SHEET_STYLES as readonly string[]).includes(s);
@@ -203,7 +228,7 @@ export function cssColor(c: SheetRgb): string {
 }
 
 /** WCAG 2 relative luminance of a token colour. */
-export function relativeLuminance(c: SheetRgb): number {
+function relativeLuminance(c: SheetRgb): number {
   const lin = (v: number): number => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
   return 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
 }

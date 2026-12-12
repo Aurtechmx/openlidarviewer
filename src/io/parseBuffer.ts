@@ -59,7 +59,7 @@ function assertNonEmptyCloud(cloud: PointCloud): void {
   if (cloud.pointCount === 0) {
     throw new LoadError(
       'malformed-file',
-      'This file is empty — it contains no points to display.',
+      'This file is empty: it contains no points to display.',
     );
   }
 }

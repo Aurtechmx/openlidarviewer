@@ -55,8 +55,12 @@ VERSION="$(node -p "require('./package.json').version")"
 # SOURCE_DATE_EPOCH (the reproducible-builds convention) is honoured when set;
 # otherwise it defaults to the commit's own timestamp. Both `date` dialects are
 # handled because this runs on macOS locally and GNU/Linux in CI.
+#
+# A tree with no git uses the time its verified archive identity records, so a
+# rebuild from an unmodified source archive carries the original stamp.
 if [[ -z "${SOURCE_DATE_EPOCH:-}" ]]; then
-  SOURCE_DATE_EPOCH="$(git -C "$ROOT" show -s --format=%ct HEAD 2>/dev/null || date +%s)"
+  SOURCE_DATE_EPOCH="$(git -C "$ROOT" show -s --format=%ct HEAD 2>/dev/null \
+    || node "$ROOT/scripts/source-identity.mjs" field "$ROOT" sourceDateEpoch 2>/dev/null || date +%s)"
 fi
 export SOURCE_DATE_EPOCH
 epoch_fmt() { # $1 = strftime format
@@ -74,6 +78,20 @@ TOUCH_STAMP="$(epoch_fmt +%Y%m%d%H%M.%S)"
 normalise_modes() {
   find "$1" -type d -exec chmod a-s,u=rwx,go=rx {} +
   find "$1" -type f -exec chmod a-s,u=rw,go=r {} +
+}
+
+# The source archive keeps the executable bit git records: a script tracked as
+# 100755 (scripts/install-reference-gdal.sh) must run straight from the
+# extracted tree. Only regular files on the list are touched, each set to
+# exactly 0755, so the result is the same on every host. The deploy archive
+# does not call this.
+# $1 = staged tree root, stdin = paths relative to it, one per line.
+restore_exec_modes() {
+  local rel
+  while IFS= read -r rel; do
+    if [[ -n "$rel" && -f "$1/$rel" && ! -L "$1/$rel" ]]; then chmod 0755 "$1/$rel"; fi
+  done
+  return 0
 }
 
 # Zip a directory deterministically: every entry stamped at SOURCE_DATE_EPOCH,
@@ -148,6 +166,14 @@ if [[ "$SOURCE_ONLY" != "1" ]]; then
   echo "→ Checking the staged deploy output (test seam, dev flags, CSP)…"
   node "$ROOT/scripts/check-deploy-output.mjs" "$TMP/deploy"
 
+  # What the built bundle says it was built from, recorded beside the archive
+  # and held to HEAD by the release gate below.
+  if [[ ! -f "$TMP/deploy/build-identity.json" ]]; then
+    echo "✗ dist/build-identity.json is missing; the deploy archive could not be matched to its source." >&2
+    exit 1
+  fi
+  DEPLOY_BUILD="$(node -e "const b=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));console.log(JSON.stringify({commit:b.commitFull,dirty:b.dirty,sourceKind:b.sourceKind}))" "$TMP/deploy/build-identity.json")"
+
   DEPLOY="openlidarviewer-v${VERSION}-deploy-${TS}-root.zip"
   zip_deterministic "$TMP/deploy" "$TMP/$DEPLOY"
   cp "$TMP/$DEPLOY" "$OUT_DIR/$DEPLOY"
@@ -163,6 +189,18 @@ mkdir -p "$TMP/source/$SRC_PREFIX"
 # Use git to enumerate tracked files when available; fall back to rsync.
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   git archive --format=tar --prefix="$SRC_PREFIX/" HEAD | tar -x -C "$TMP/source"
+  # A build of this archive has no git. It reads its commit from here, and calls
+  # the tree clean only while every file still has the digest listed.
+  node "$ROOT/scripts/source-identity.mjs" write "$TMP/source/$SRC_PREFIX" \
+    --version "$VERSION" --commit "$(git rev-parse HEAD)" --short "$(git rev-parse --short HEAD)" \
+    --epoch "$(git show -s --format=%ct HEAD)"
+elif node "$ROOT/scripts/source-identity.mjs" check "$ROOT" >/dev/null 2>&1; then
+  # No git, and the tree is still the archive it was extracted from: copy
+  # exactly the files its verified inventory lists, plus the two identity
+  # files. Reports, witnesses and other output that a local test run left
+  # beside them do not reach the repacked archive.
+  { cut -c67- "$ROOT/SOURCE_FILES.sha256"; printf '%s\n' SOURCE_FILES.sha256 source-identity.json; } \
+    | rsync -a --files-from=- ./ "$TMP/source/$SRC_PREFIX/"
 else
   # No git: enumerate with rsync. Exclude build/vcs/deps AND any generated
   # test/coverage output that a prior local run may have produced — otherwise a
@@ -171,8 +209,10 @@ else
   # `/release/` is anchored to the transfer root: unanchored, rsync matches the
   # pattern against every path segment, and the tracked docs/release/ documents
   # and the snapshot evidence stored under .../release/ were dropped with the
-  # generated zips. The remaining patterns stay unanchored on purpose — nested
-  # dist/ and coverage/ (docs-site/.vitepress/dist) are generated too.
+  # generated zips. Local reports, benchmark output and reachability witnesses
+  # are anchored the same way. The remaining patterns stay unanchored on
+  # purpose: nested dist/ and coverage/ (docs-site/.vitepress/dist) are
+  # generated too.
   rsync -a \
         --exclude node_modules --exclude dist --exclude .git \
         --exclude '/release/' --exclude '*.log' \
@@ -180,10 +220,27 @@ else
         --exclude 'coverage' --exclude '.tmp' --exclude '.cache' \
         --exclude '.stryker-tmp' --exclude 'stryker.log' \
         --exclude '.nyc_output' --exclude '.vitest' \
+        --exclude '/reports/' --exclude '/validation-results/' \
+        --exclude '/benchmark-results/' --exclude '/benchmarks/out/' \
+        --exclude '/validation/reachability/ledger/' \
+        --exclude '/validation/reachability/summary.json' \
         --exclude '.DS_Store' \
         ./ "$TMP/source/$SRC_PREFIX/"
+  # A changed tree does not pass on the identity of the archive it came from.
+  if ! node "$ROOT/scripts/source-identity.mjs" check "$TMP/source/$SRC_PREFIX" >/dev/null 2>&1; then
+    rm -f "$TMP/source/$SRC_PREFIX/source-identity.json" "$TMP/source/$SRC_PREFIX/SOURCE_FILES.sha256"
+  fi
+fi
+# Executable files, listed before modes are normalised. With git the list is
+# what git records (mode 100755); without git it is what the copied tree
+# carries, which for a verified source archive is what that archive recorded.
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  EXEC_LIST="$(git -C "$ROOT" ls-files -s | awk '$1 == "100755" { sub(/^[^\t]*\t/, ""); print }')"
+else
+  EXEC_LIST="$(cd "$TMP/source/$SRC_PREFIX" && find . -type f -perm -u+x | sed 's|^\./||' | LC_ALL=C sort)"
 fi
 normalise_modes "$TMP/source"
+printf '%s\n' "$EXEC_LIST" | restore_exec_modes "$TMP/source/$SRC_PREFIX"
 
 # ── Internal-material guard ────────────────────────────────────────────────
 # The archive must carry what the release IS, not the reasoning about whether
@@ -206,10 +263,16 @@ fi
 # Superseded per-release reports: the archive should not accumulate evidence
 # documents for versions this is not. Checked by comparing against the version
 # being packaged rather than by listing old ones, so it stays true next release.
-STALE="$(cd "$TMP/source" && ls 2>/dev/null \
-  | grep -E '^(VALIDATION_REPORT|REPRODUCIBILITY)_v' \
-  | grep -v -- "_v${VERSION}\.md$" \
-  | grep -v '^VALIDATION_REPORT_v0\.5\.9\.md$' || true)"
+# The reports live in docs/releases inside the archive's top-level folder; a
+# tree without that folder carries no reports to check.
+RELEASES_DIR="$TMP/source/$SRC_PREFIX/docs/releases"
+STALE=""
+if [[ -d "$RELEASES_DIR" ]]; then
+  STALE="$(cd "$RELEASES_DIR" && ls \
+    | grep -E '^(VALIDATION_REPORT|REPRODUCIBILITY)_v' \
+    | grep -v -- "_v${VERSION}\.md$" \
+    | grep -v '^VALIDATION_REPORT_v0\.5\.9\.md$' || true)"
+fi
 if [[ -n "$STALE" ]]; then
   echo "✗ superseded release reports in the source archive:" >&2
   echo "$STALE" | sed 's/^/    /' >&2
@@ -245,6 +308,10 @@ else
   COMMIT=null
   DIRTY=null
   SOURCE_KIND="source-archive"
+  if ARCHIVE_COMMIT="$(node "$ROOT/scripts/source-identity.mjs" field "$ROOT" commit 2>/dev/null)"; then
+    COMMIT="\"$ARCHIVE_COMMIT\""
+    DIRTY=false
+  fi
 fi
 # ── Release-integrity gate ────────────────────────────────────────────────
 #
@@ -292,6 +359,10 @@ if [[ "${OLV_RELEASE_GATE:-0}" = "1" ]]; then
       if (probs.length) { console.error(probs.map((p) => '✗ release gate: ' + p).join('\n')); process.exit(1); }
     "; then fail=1; fi
   fi
+  if [[ "$SOURCE_ONLY" != "1" ]] && ! node -e "
+    const b = JSON.parse(process.argv[1]);
+    if (b.commit !== process.argv[2] || b.dirty !== false) { console.error('✗ release gate: the built bundle identifies itself as ' + b.commit + ', dirty ' + b.dirty + '; HEAD is ' + process.argv[2]); process.exit(1); }
+  " "$DEPLOY_BUILD" "$(git rev-parse HEAD)"; then fail=1; fi
   [[ "$fail" = "0" ]] || { echo "Release gate failed. Unset OLV_RELEASE_GATE for a development cut." >&2; exit 1; }
   echo "→ Release gate: clean tree, HEAD is tagged, authoritative evidence names this exact commit."
 fi
@@ -308,11 +379,17 @@ NODE_V="$(node -v 2>/dev/null || echo unknown)"
   else
     shasum -a 256 "$DEPLOY" "$SOURCE" > SHA256SUMS
     DEPLOY_SHA="$(shasum -a 256 "$DEPLOY" | cut -d' ' -f1)"
-    DEPLOY_ENTRY="{ \"file\": \"${DEPLOY}\", \"sha256\": \"${DEPLOY_SHA}\" }"
+    DEPLOY_ENTRY="{ \"file\": \"${DEPLOY}\", \"sha256\": \"${DEPLOY_SHA}\", \"build\": ${DEPLOY_BUILD} }"
   fi
   # Build metadata, not the release manifest. The published manifest is the
   # one create-release-manifest.mjs binds over the staged asset set; keeping a
   # second file under the same name invited the two to drift apart.
+  ID_FILE="$TMP/source/$SRC_PREFIX/source-identity.json"
+  if [[ -f "$ID_FILE" ]]; then
+    SOURCE_LIST="\"$(node -p "JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).fileListSha256" "$ID_FILE")\""
+  else
+    SOURCE_LIST=null
+  fi
   cat > "package-build-metadata-v${VERSION}.json" <<JSON
 {
   "project": "openlidarviewer",
@@ -326,7 +403,7 @@ NODE_V="$(node -v 2>/dev/null || echo unknown)"
   "packagedArtifacts": $([[ "$SOURCE_ONLY" = "1" ]] && echo '"source-only"' || echo '"deploy+source"'),
   "artifacts": {
     "deploy": ${DEPLOY_ENTRY},
-    "source": { "file": "${SOURCE}", "sha256": "${SOURCE_SHA}" }
+    "source": { "file": "${SOURCE}", "sha256": "${SOURCE_SHA}", "fileListSha256": ${SOURCE_LIST} }
   }
 }
 JSON

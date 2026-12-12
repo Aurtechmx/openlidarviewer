@@ -8,11 +8,16 @@
  * recentred through the coordinate bridge, with attributes normalised to the
  * viewer's typed-array conventions.
  *
- * One exception: `PCDLoader` parses positions into a Float32Array, which
- * truncates double-precision sources (ascii bodies, binary bodies with 8-byte
- * float x/y/z) before the origin could be subtracted. For those encodings the
- * x/y/z columns are re-read here in f64 so the coordinate bridge gets full
- * precision — see the position paths in {@link loadPcd}.
+ * Two exceptions. `PCDLoader` parses positions into a Float32Array, which
+ * rounds ascii bodies and binary or compressed bodies with an 8-byte float or
+ * a 32-bit integer axis before the origin could be subtracted. For those the
+ * x/y/z columns are re-read in f64, each axis at its declared type and width
+ * (`pcdColumns.ts`), and a file that cannot be re-read is refused. It also
+ * stores labels as int32, so the label field is re-read the same way and
+ * placed by `pcdLabels.ts`. It reads colour only from a field named `rgb`, so
+ * a packed `rgba` field is read by `pcdRgba.ts`. And it starts a body one
+ * character after the DATA encoding word, so it is given a copy whose DATA
+ * line ends in a single LF (`pcdDataLine.ts`).
  *
  * `PCDLoader.parse` builds only data (no DOM), so this runs in the parse worker.
  */
@@ -20,6 +25,7 @@
 import { Color, SRGBColorSpace } from 'three';
 import { PCDLoader } from 'three/addons/loaders/PCDLoader.js';
 import { PointCloud } from '../model/PointCloud';
+import { sourcePositions } from '../model/pointFrames';
 import { LoadError } from './loadErrors';
 import type { CloudMetadata } from '../model/PointCloud';
 import {
@@ -41,18 +47,19 @@ import {
   type OrganizedRangeSet,
 } from '../model/OrganizedRange';
 import type { AcquisitionStationSet } from '../model/AcquisitionStations';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID } from '../model/PointCloud';
+import { pcdFieldWiderThanFloat32, readPcdColumns, type PcdBodyLayout } from './pcdColumns';
+import { pcdLabelChannel } from './pcdLabels';
+import { pcdIntensityStore, pcdLoaderIntensity } from './pcdIntensity';
+import type { SourceIntensityFacts, SourceSpectral } from './sourceSpectral';
+import { pcdDataLine, pcdLoaderInput } from './pcdDataLine';
+import { pcdAlphaWarning, readPcdRgba } from './pcdRgba';
+import { truncationText, type Truncation } from './truncation';
 
 /** Round and clamp a value into the 0–255 byte range. */
 function clampByte(v: number): number {
   if (v < 0) return 0;
   if (v > 255) return 255;
-  return Math.round(v);
-}
-
-/** Round and clamp a value into the 0–65535 Uint16 range. */
-function clampU16(v: number): number {
-  if (v < 0) return 0;
-  if (v > 65535) return 65535;
   return Math.round(v);
 }
 
@@ -75,7 +82,7 @@ interface PcdViewpoint {
 }
 
 /** The subset of PCD header facts the f64 position path needs. */
-interface PcdHeaderFacts {
+interface PcdHeaderFacts extends PcdBodyLayout {
   /** Body encoding — `ascii`, `binary` or `binary_compressed`. */
   data: string;
   /** Field names in record order, lower-cased. */
@@ -95,48 +102,16 @@ interface PcdHeaderFacts {
    * saying nothing.
    */
   viewpoint?: PcdViewpoint;
-  /** Offset of the first body byte (matches PCDLoader's `headerLen`). */
+  /** Offset of the first body byte: just past the whole DATA line. */
   bodyOffset: number;
+  /** Offset just past the encoding word on the DATA line. */
+  tokenEnd: number;
   /** Why the header cannot be read the same way by every reader, or undefined. */
   ambiguity?: string;
 }
 
 /** The header keys PCDLoader reads, each by an anchored regex. */
 const HEADER_KEYS = ['VERSION', 'FIELDS', 'SIZE', 'TYPE', 'COUNT', 'WIDTH', 'HEIGHT', 'VIEWPOINT', 'POINTS'] as const;
-
-/**
- * Byte length of the PCD header — the offset just past the newline that closes
- * the DATA line. The header is ASCII and DATA is always its last line, so a
- * byte scan locates it without decoding the (possibly binary, possibly huge)
- * body as text. Returns the whole buffer length when no DATA line is found, so
- * the regex in {@link parsePcdHeaderFacts} still gets its chance to fail.
- */
-function pcdHeaderByteLength(buffer: ArrayBuffer): number {
-  const bytes = new Uint8Array(buffer);
-  const n = bytes.length;
-  for (let i = 1; i + 3 < n; i++) {
-    // DATA must OPEN a line — the body regex requires a newline right before
-    // it, which also rules out a FIELDS/comment token that merely spells "data".
-    const prev = bytes[i - 1];
-    if (prev !== 10 && prev !== 13) continue;
-    if (
-      (bytes[i] === 0x44 || bytes[i] === 0x64) && // D d
-      (bytes[i + 1] === 0x41 || bytes[i + 1] === 0x61) && // A a
-      (bytes[i + 2] === 0x54 || bytes[i + 2] === 0x74) && // T t
-      (bytes[i + 3] === 0x41 || bytes[i + 3] === 0x61) // A a
-    ) {
-      // Consume the encoding token and the line's terminator (LF, or CRLF) so
-      // the decoded prefix carries the whitespace the DATA regex needs after
-      // the token — then stop, one line short of any body byte.
-      let j = i + 4;
-      while (j < n && bytes[j] !== 10 && bytes[j] !== 13) j++;
-      if (j < n && bytes[j] === 13) j++; // CR of a CRLF pair
-      if (j < n && bytes[j] === 10) j++; // LF
-      return j;
-    }
-  }
-  return n;
-}
 
 /**
  * Parse the PCD text header. The header is ASCII by spec, so character
@@ -152,11 +127,12 @@ function parsePcdHeaderFacts(buffer: ArrayBuffer): PcdHeaderFacts | null {
   // through with no warning — quantising a UTM easting to a few centimetres.
   // PCDLoader scans the WHOLE buffer for DATA, so matching that is what keeps
   // the two parsers agreeing on every file both accept.
-  const probe = new TextDecoder().decode(
-    new Uint8Array(buffer, 0, pcdHeaderByteLength(buffer)),
-  );
-  // The same pattern PCDLoader uses to locate the body, so `bodyOffset`
-  // agrees with its `headerLen` on every file both parsers accept.
+  const line = pcdDataLine(buffer);
+  const probe = new TextDecoder().decode(new Uint8Array(buffer, 0, line.bodyOffset));
+  // The pattern PCDLoader uses to find the encoding word. The body does NOT
+  // start where its match ends: the match takes one character after the word,
+  // and a CRLF or a trailing space leaves the rest of the line in front of the
+  // payload. The body starts after the whole DATA line (pcdDataLine.ts).
   const m = /[\r\n]DATA\s(\S*)\s/i.exec(probe);
   if (!m) return null;
 
@@ -169,8 +145,13 @@ function parsePcdHeaderFacts(buffer: ArrayBuffer): PcdHeaderFacts | null {
     points: 0,
     width: 0,
     height: 0,
-    bodyOffset: m.index + m[0].length,
+    bodyOffset: line.bodyOffset,
+    tokenEnd: m.index + m[0].length - 1,
   };
+  if (line.ending === 'lone-cr' && facts.data !== 'ascii') {
+    facts.ambiguity =
+      'the DATA line ends with a carriage return and no line feed, so readers would start the points at different bytes.';
+  }
   // Read the header with PCDLoader's own rules. Its header string runs through
   // the DATA line, has the lines that start with `#` blanked, and each key is
   // found by an anchored, case-insensitive, non-global regex: the key at the
@@ -178,7 +159,7 @@ function parsePcdHeaderFacts(buffer: ArrayBuffer): PcdHeaderFacts | null {
   // line counts, and a value is split on single spaces and read with parseInt.
   // Reading the same facts the same way is what keeps this guard and the loader
   // looking at one POINTS, SIZE and COUNT.
-  const header = probe.slice(0, m.index + m[0].length).replace(/^#.*/gm, '');
+  const header = probe.slice(0, facts.tokenEnd + 1).replace(/^#.*/gm, '');
   const value = (key: string): string | null => new RegExp(`^${key} (.*)`, 'im').exec(header)?.[1] ?? null;
   const ints = (v: string, radix?: number): number[] => v.split(' ').map((x) => parseInt(x, radix ?? 10));
 
@@ -234,110 +215,17 @@ function parsePcdHeaderFacts(buffer: ArrayBuffer): PcdHeaderFacts | null {
 }
 
 /**
- * Re-read the x/y/z columns of a PCD body in double precision, for the
- * encodings that actually carry it: ascii text, and binary records whose
- * x/y/z are 8-byte floats. Returns interleaved global coordinates, or `null`
- * when the source is single-precision (nothing to save) — the caller then uses
- * PCDLoader's positions.
- *
- * Returning a non-null array is also the ONLY evidence in this module that OLV
- * walked the record stream itself. {@link loadPcd} reads it that way when it
- * decides whether cell-to-record identity can be claimed.
+ * The encodings whose record walk is tested record for record, so a grid cell
+ * can name the record it came from: ascii, and binary with x, y and z all
+ * 8-byte floats. docs/acquisition-grid.md lists the others as not claimed.
  */
-function extractPcdPositionsF64(buffer: ArrayBuffer, facts: PcdHeaderFacts): Float64Array | null {
-  const { fields, sizes, types, counts } = facts;
-  if (sizes.length !== fields.length || counts.length !== fields.length) return null;
-  const xi = fields.indexOf('x');
-  const yi = fields.indexOf('y');
-  const zi = fields.indexOf('z');
-  if (xi < 0 || yi < 0 || zi < 0) return null;
-
-  if (facts.data === 'ascii') {
-    // Token column of a field = the COUNT-widths of the fields before it.
-    const colOf = (fi: number): number => {
-      let col = 0;
-      for (let i = 0; i < fi; i++) col += counts[i];
-      return col;
-    };
-    const cx = colOf(xi);
-    const cy = colOf(yi);
-    const cz = colOf(zi);
-    const body = new TextDecoder().decode(buffer).slice(facts.bodyOffset);
-    // Walk the body once into a preallocated buffer. Splitting it into lines and
-    // each line into tokens held one string per line plus a growing number[]
-    // that was then copied again into the typed array — four live copies of the
-    // cloud at the peak, to read three columns per row.
-    // Bound the row count by what the body can physically hold before sizing
-    // the buffer. A row needs at least a coordinate token and a separator, so
-    // the body cannot contain more rows than half its length. Without this, a
-    // header that lies about POINTS (or WIDTH×HEIGHT) sizes this Float64Array
-    // from an unchecked number — and because this runs OUTSIDE loadPcd's
-    // try/finally, a wild count throws a raw RangeError (or crashes the
-    // allocator) rather than degrading to the clean "could not be read" path.
-    // The binary branch already cross-checks POINTS against the byte length;
-    // this is the ascii equivalent. The honest row count can never exceed this
-    // ceiling, so a well-formed file reads exactly as before.
-    const rowCeiling = Math.floor(body.length / 2) + 1;
-    const declaredRows = facts.points > 0 ? facts.points : countPcdRows(body);
-    const maxRows = Math.min(declaredRows, rowCeiling);
-    const out = new Float64Array(maxRows * 3);
-    const n = body.length;
-    let pos = 0;
-    let row = 0;
-    while (pos < n && row < maxRows) {
-      // Skip blank lines, then read the row's fields in place.
-      while (pos < n && isPcdSpace(body.charCodeAt(pos))) pos++;
-      if (pos >= n) break;
-      let col = 0;
-      let wrote = false;
-      while (pos < n) {
-        const c = body.charCodeAt(pos);
-        if (c === 10 || c === 13) break; // end of row
-        if (c === 32 || c === 9) {
-          pos++;
-          continue;
-        }
-        const start = pos;
-        while (pos < n && !isPcdSpace(body.charCodeAt(pos))) pos++;
-        if (col === cx) {
-          out[row * 3] = Number(body.slice(start, pos));
-          wrote = true;
-        } else if (col === cy) out[row * 3 + 1] = Number(body.slice(start, pos));
-        else if (col === cz) out[row * 3 + 2] = Number(body.slice(start, pos));
-        col++;
-      }
-      if (wrote) row++;
-    }
-    return row * 3 === out.length ? out : out.subarray(0, row * 3);
-  }
-
-  if (facts.data === 'binary') {
-    if (types.length !== fields.length) return null;
-    // Only 8-byte float fields hold precision beyond what PCDLoader keeps.
-    const isF64 = (i: number): boolean => types[i] === 'F' && sizes[i] === 8;
-    if (!isF64(xi) || !isF64(yi) || !isF64(zi)) return null;
-    let rowSize = 0;
-    const byteOffsets: number[] = [];
-    for (let i = 0; i < fields.length; i++) {
-      byteOffsets.push(rowSize);
-      rowSize += sizes[i] * counts[i];
-    }
-    const points = facts.points;
-    if (!(points > 0) || facts.bodyOffset + points * rowSize > buffer.byteLength) return null;
-    const view = new DataView(buffer);
-    const out = new Float64Array(points * 3);
-    for (let i = 0; i < points; i++) {
-      const base = facts.bodyOffset + i * rowSize;
-      out[i * 3] = view.getFloat64(base + byteOffsets[xi], true);
-      out[i * 3 + 1] = view.getFloat64(base + byteOffsets[yi], true);
-      out[i * 3 + 2] = view.getFloat64(base + byteOffsets[zi], true);
-    }
-    return out;
-  }
-
-  // binary_compressed — the LZF-packed source is f32; PCDLoader's output
-  // already carries everything the file had.
-  return null;
+function identityEncoding(facts: PcdHeaderFacts): boolean {
+  if (facts.data === 'ascii') return true;
+  if (facts.data !== 'binary') return false;
+  return ['x', 'y', 'z'].every((name) => {
+    const i = facts.fields.indexOf(name);
+    return i >= 0 && facts.types[i] === 'F' && facts.sizes[i] === 8;
+  });
 }
 
 /** What the header claims about organization, once the records have their say. */
@@ -521,9 +409,10 @@ function assertPcdSizesPlausible(buffer: ArrayBuffer, facts: PcdHeaderFacts | nu
     fail('the header declares no positive SIZE for each of its fields, so no record size can be derived.');
   }
   // An ascii body is deliberately NOT refused on POINTS: PCDLoader walks the
-  // text lines, never POINTS, and the f64 re-read clamps its buffer to the body
-  // length, so a lying POINTS degrades to the rows present at a cost bounded by
-  // the file. (Only the binary encodings loop POINTS times.)
+  // text lines, never POINTS, and the f64 re-read sizes its buffers from the
+  // rows it counts, so a lying POINTS degrades to the rows present at a cost
+  // bounded by the file, recorded as a truncation when POINTS is the larger.
+  // (Only the binary encodings loop POINTS times.)
   if (facts.data === 'binary') {
     if (points * rowSize > remaining) {
       fail(`POINTS ${points} × ${rowSize}-byte records exceed the ${remaining}-byte body.`);
@@ -571,9 +460,10 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
     if (isBoundingRadiusNaN(args)) return;
     originalError.apply(console, args as []);
   };
-  assertPcdSizesPlausible(buffer, parsePcdHeaderFacts(buffer));
+  const facts = parsePcdHeaderFacts(buffer);
+  assertPcdSizesPlausible(buffer, facts);
   try {
-    points = new PCDLoader().parse(buffer);
+    points = new PCDLoader().parse(facts ? pcdLoaderInput(buffer, facts.tokenEnd, facts.bodyOffset) : buffer);
   } catch (err) {
     const detail = err instanceof Error ? `: ${err.message}` : '';
     throw new Error(`This PCD file could not be read${detail}`);
@@ -590,34 +480,89 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
   const count = posAttr.count;
 
   // Positions, split on what precision the source actually carries:
-  //  - ascii bodies and binary bodies with 8-byte float x/y/z hold full
-  //    doubles, but PCDLoader parses them into a Float32Array — a UTM-scale
-  //    easting snaps to a centimetre grid before the origin could ever be
-  //    subtracted. For those the x/y/z columns are re-read in f64 and the
-  //    origin subtraction happens in double precision; `recenter` narrows to
-  //    f32 only on the small local residuals.
-  //  - f32 binary and binary_compressed bodies have no extra precision to
-  //    save, so PCDLoader's values are widened verbatim — nothing is gained or
-  //    lost by staging them, and both encodings then share one recentring path.
-  // The row-count guard keeps the f64 re-read honest: if it ever disagrees
-  // with what PCDLoader decoded, PCDLoader's rows win.
-  const facts = parsePcdHeaderFacts(buffer);
-  const reread = facts ? extractPcdPositionsF64(buffer, facts) : null;
-  // True only when OLV walked the record stream itself and reached the same
-  // record count PCDLoader did. Cell-to-record identity is claimed on this and
+  //  - ascii bodies, and binary or compressed bodies with an 8-byte float or a
+  //    32-bit integer axis, hold more than a float32 keeps, but PCDLoader
+  //    parses them into a Float32Array: a UTM-scale easting snaps to a
+  //    centimetre grid, and integers 500000000 and 500000001 become one value,
+  //    before the origin could ever be subtracted. For those the x/y/z columns
+  //    are re-read in f64 and the origin subtraction happens in double
+  //    precision; `recenter` narrows to f32 only on the small local residuals.
+  //    When that re-read fails, or reaches a different record count than
+  //    PCDLoader, the file is refused rather than loaded rounded.
+  //  - binary and binary_compressed bodies with no such axis have no extra
+  //    precision to save, so PCDLoader's values are widened verbatim.
+  // The label field is re-read in the same pass, at its declared type.
+  const axes = facts ? (['x', 'y', 'z'] as const).map((a) => facts.fields.indexOf(a)) : [];
+  const needsPrecise =
+    facts !== null &&
+    axes.every((i) => i >= 0) &&
+    (facts.data === 'ascii' || axes.some((i) => pcdFieldWiderThanFloat32(facts, i)));
+  const labelAttr = geometry.getAttribute('label');
+  const labelIndex = facts && labelAttr ? facts.fields.indexOf('label') : -1;
+  // Intensity is read again at its declared type when PCDLoader's float32
+  // would change it: an ascii decimal, an 8-byte float, or a 32- or 64-bit
+  // integer (PCDLoader reads an 8-byte integer as 32 bits).
+  const intensityAttr = geometry.getAttribute('intensity');
+  const intensityIndex = facts && intensityAttr ? facts.fields.indexOf('intensity') : -1;
+  const rereadIntensity =
+    facts !== null && intensityIndex >= 0 && (facts.data === 'ascii' || pcdFieldWiderThanFloat32(facts, intensityIndex));
+  const wanted = [
+    ...(needsPrecise ? axes : []),
+    ...(labelIndex >= 0 ? [labelIndex] : []),
+    ...(rereadIntensity ? [intensityIndex] : []),
+  ];
+  const unsafe: number[] = [];
+  const columns = facts && wanted.length > 0 ? readPcdColumns(buffer, facts, wanted, unsafe) : null;
+  // A column is used only when it reached the same record count PCDLoader did.
+  const usable = columns !== null && columns.every((c) => c.length === count) ? columns : null;
+  if (needsPrecise && usable === null) {
+    throw new LoadError(
+      'malformed-file',
+      'This PCD file was not opened: its coordinates hold more precision than a 32-bit float, ' +
+        'and they could not be read again at full precision, so they would be rounded.',
+      undefined,
+      { userFacing: true },
+    );
+  }
+  const columnOf = (fi: number): { values: Float64Array; unsafe: number } | null => {
+    const k = fi >= 0 && usable ? wanted.indexOf(fi, needsPrecise ? 3 : 0) : -1;
+    return k >= 0 && usable ? { values: usable[k], unsafe: unsafe[k] ?? 0 } : null;
+  };
+  if (needsPrecise && facts) {
+    const beyond = [0, 1, 2].reduce((sum, k) => sum + (unsafe[k] ?? 0), 0);
+    if (beyond > 0) {
+      throw new LoadError(
+        'malformed-file',
+        `This PCD file was not opened: ${beyond.toLocaleString('en-US')} of its integer coordinates ` +
+          `${beyond === 1 ? 'is' : 'are'} larger than ${Number.MAX_SAFE_INTEGER.toLocaleString('en-US')}, ` +
+          'the largest whole number the viewer holds exactly, so they would be moved.',
+        undefined,
+        { userFacing: true },
+      );
+    }
+  }
+  // True only when OLV walked the record stream itself, reached the same
+  // record count PCDLoader did, and the encoding is one whose record order is
+  // tested record for record. Cell-to-record identity is claimed on this and
   // nothing else.
-  const walkedRecords = reread?.length === count * 3;
-  let global: Float64Array;
-  if (walkedRecords && reread) {
-    global = reread;
+  const walkedRecords = needsPrecise && facts !== null && identityEncoding(facts);
+  const global = new Float64Array(count * 3);
+  if (needsPrecise && usable) {
+    const [xs, ys, zs] = usable;
+    for (let i = 0; i < count; i++) {
+      global[i * 3] = xs[i];
+      global[i * 3 + 1] = ys[i];
+      global[i * 3 + 2] = zs[i];
+    }
   } else {
-    global = new Float64Array(count * 3);
     for (let i = 0; i < count; i++) {
       global[i * 3] = posAttr.getX(i);
       global[i * 3 + 1] = posAttr.getY(i);
       global[i * 3 + 2] = posAttr.getZ(i);
     }
   }
+  const labelColumn = columnOf(labelIndex);
+  const labels = labelColumn && labelColumn.unsafe === 0 ? labelColumn.values : null;
 
   // Colour — PCDLoader yields 0–1 floats; the viewer stores 0–255 bytes.
   // PCDLoader stores each colour through `Color.setRGB(r, g, b, SRGBColorSpace)`,
@@ -640,6 +585,24 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
     }
   }
 
+  // A packed `rgba` field, which PCDLoader does not read, gives the same r, g,
+  // b bytes an `rgb` field does. Its alpha is counted and named, not kept.
+  let attributeInvalid: Uint8Array | undefined;
+  const colourWarnings: string[] = [];
+  const fieldWarnings: string[] = [];
+  let translucent = 0;
+  const rgba = !colorAttr && facts ? readPcdRgba(buffer, facts, count) : null;
+  if (rgba?.warning) colourWarnings.push(rgba.warning);
+  if (rgba?.colors) {
+    colors = rgba.colors;
+    if (rgba.invalid) {
+      attributeInvalid = new Uint8Array(count);
+      for (let i = 0; i < count; i++) if (rgba.invalid[i]) attributeInvalid[i] = ATTR_COLOUR_INVALID;
+    }
+    translucent = rgba.translucent;
+    if (translucent > 0) colourWarnings.push(pcdAlphaWarning(translucent, count));
+  }
+
   // Normals — carried through unchanged when the file provides them.
   let normals: Float32Array | undefined;
   const normalAttr = geometry.getAttribute('normal');
@@ -652,25 +615,63 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
     }
   }
 
-  // Intensity — PCD intensity is a float of no fixed range. The viewer stores
-  // a Uint16: a 0–1 file is rescaled to the full range so the colour ramp and
-  // the inspector stay meaningful; a larger range is taken as a raw value.
+  // Intensity: PCD intensity is a number of no fixed range. The viewer stores
+  // a Uint16 for display: a 0–1 file is rescaled to the full range so the
+  // colour ramp and the inspector stay meaningful; a larger range is taken as
+  // a raw value. A missing sample (`nan`, or any non-finite value) is not a
+  // measurement: it takes no part in choosing the range, is stored as 0 and is
+  // flagged in `attributeInvalid`, so exports write it as missing rather than
+  // as 0. The store is exact for whole numbers 0 to 65535 and, by the
+  // documented ×65535 rule, for a 0–1 file. Any other value (negative, above
+  // 65535, fractional) is also kept as read in `sourceIntensity`, so exports
+  // write the measurement and not its display encoding (see pcdIntensity.ts).
   let intensity: Uint16Array | undefined;
-  const intensityAttr = geometry.getAttribute('intensity');
+  let sourceIntensity: Float64Array | undefined;
+  let intensitySpectral: SourceIntensityFacts | undefined;
   if (intensityAttr) {
-    let maxI = 0;
-    for (let i = 0; i < count; i++) maxI = Math.max(maxI, intensityAttr.getX(i));
-    const scale = maxI > 0 && maxI <= 1 ? 65535 : 1;
-    intensity = new Uint16Array(count);
-    for (let i = 0; i < count; i++) intensity[i] = clampU16(intensityAttr.getX(i) * scale);
+    const column = rereadIntensity ? columnOf(intensityIndex) : null;
+    const measured = column ? column.values : pcdLoaderIntensity(intensityAttr, count);
+    // PCDLoader's values are float32, so they are tidied as a 4-byte float.
+    const store = column && facts
+      ? pcdIntensityStore(measured, facts.types[intensityIndex], facts.sizes[intensityIndex])
+      : pcdIntensityStore(measured, 'F', 4);
+    intensity = store.intensity;
+    if (store.invalid) {
+      attributeInvalid ??= new Uint8Array(count);
+      for (let i = 0; i < count; i++) if (store.invalid[i]) attributeInvalid[i] |= ATTR_INTENSITY_INVALID;
+    }
+    sourceIntensity = store.sourceIntensity;
+    intensitySpectral = store.facts;
+    if (column && column.unsafe > 0) {
+      fieldWarnings.push(
+        `${column.unsafe.toLocaleString('en-US')} PCD intensity value${column.unsafe === 1 ? ' is' : 's are'} larger than ` +
+          `${Number.MAX_SAFE_INTEGER.toLocaleString('en-US')}, the largest whole number the viewer holds exactly, ` +
+          `so ${column.unsafe === 1 ? 'it is' : 'they are'} treated as missing.`,
+      );
+    }
   }
 
-  // Labels — PCD's per-point label maps to the classification slot.
+  // Labels: read at their declared type and width. Labels of 0 to 255 are
+  // the classification; any other label keeps every label out of
+  // classification and in an Extra Bytes field (see pcdLabels.ts).
   let classification: Uint8Array | undefined;
-  const labelAttr = geometry.getAttribute('label');
+  let labelExtra: ReturnType<typeof pcdLabelChannel> | undefined;
   if (labelAttr) {
-    classification = new Uint8Array(count);
-    for (let i = 0; i < count; i++) classification[i] = clampByte(labelAttr.getX(i));
+    if (labels && facts && labelIndex >= 0) {
+      labelExtra = pcdLabelChannel(labels, facts.types[labelIndex] ?? 'F', facts.sizes[labelIndex] ?? 4);
+      classification = labelExtra.classification;
+      if (labelExtra.warning) fieldWarnings.push(labelExtra.warning);
+    } else if (labelColumn && labelColumn.unsafe > 0) {
+      fieldWarnings.push(
+        `${labelColumn.unsafe.toLocaleString('en-US')} PCD label${labelColumn.unsafe === 1 ? ' is' : 's are'} larger than ` +
+          `${Number.MAX_SAFE_INTEGER.toLocaleString('en-US')}, the largest whole number the viewer holds exactly, ` +
+          'so the label field is not used.',
+      );
+    } else {
+      fieldWarnings.push(
+        'The PCD label field could not be read at its declared type, so it is not used as classification.',
+      );
+    }
   }
 
   // Drop unplaceable points — a binary body can carry a NaN bit pattern, an
@@ -684,18 +685,35 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
   if (organization.kind === 'refused') {
     metadata = withLoadWarning(metadata, organization.warning);
   }
+  for (const w of [...colourWarnings, ...fieldWarnings]) metadata = withLoadWarning(metadata, w);
   const frame =
     organization.kind === 'grid'
       ? buildPcdFrame(organization, global, facts?.viewpoint, walkedRecords)
       : undefined;
 
+  const extraBytes = labelExtra?.extraBytes;
   const clean = sanitizeAndRecenter(
     global,
-    { colors, intensity, classification, normals },
+    { colors, intensity, sourceIntensity, classification, normals, attributeInvalid },
     // The witness costs an Int32Array only when something was actually
-    // dropped, and it is the only way a linked grid survives compaction.
-    { witness: frame !== undefined && walkedRecords },
+    // dropped. It is the only way a linked grid survives compaction, and how
+    // the label Extra Bytes follow the surviving points.
+    { witness: (frame !== undefined && walkedRecords) || extraBytes !== undefined },
   );
+  const keptExtraBytes =
+    extraBytes && labelExtra ? compactExtraBytes(extraBytes, labelExtra.width, count, clean.witness) : undefined;
+
+  // An ascii body with fewer records than its header declares is a partial
+  // source. Binary bodies that fall short are refused above. Like PTX, both
+  // counts leave out the records read that hold no placeable point.
+  const declaredTotal = facts && facts.data === 'ascii' ? facts.points : 0;
+  if (Number.isSafeInteger(declaredTotal) && declaredTotal > count) {
+    const truncation: Truncation = {
+      read: count - clean.excludedCount,
+      declared: declaredTotal - clean.excludedCount,
+    };
+    metadata = { ...withLoadWarning(metadata, truncationText(truncation)), truncation };
+  }
 
   // Sanitation compacts survivors, so any drop shifts every record index after
   // the first casualty. The witness turns that shift into an answerable
@@ -754,43 +772,71 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
       }
     : undefined;
 
-  return new PointCloud({
+  // What the display channels do not hold, for the exports that name it.
+  const spectralFacts: SourceSpectral = {
+    ...(keptExtraBytes && labelExtra ? { extraBytes: labelExtra.width } : {}),
+    ...(translucent > 0 ? { alpha: true as const } : {}),
+    ...(intensitySpectral && clean.attributes.sourceIntensity ? { intensity: intensitySpectral } : {}),
+  };
+  const spectral = Object.keys(spectralFacts).length > 0 ? spectralFacts : undefined;
+
+  const cloud = new PointCloud({
     positions: clean.positions,
     colors: clean.attributes.colors,
     intensity: clean.attributes.intensity,
+    sourceIntensity: clean.attributes.sourceIntensity,
     classification: clean.attributes.classification,
     normals: clean.attributes.normals,
+    attributeInvalid: clean.attributes.attributeInvalid,
+    ...(keptExtraBytes && labelExtra?.extraBytesRecord
+      ? { extraBytes: keptExtraBytes, extraBytesRecord: labelExtra.extraBytesRecord }
+      : {}),
     organizedRange,
     acquisitionStations,
     origin: clean.origin,
     sourceFormat: 'pcd',
     name,
     decodedPointCount: count,
-    metadata: withLoadWarning(metadata, clean.warning),
+    metadata: withLoadWarning(spectral ? { ...metadata, spectral } : metadata, clean.warning),
   });
-}
-
-/** Space, tab, LF, VT, FF, CR — the whitespace an ASCII PCD row separates on. */
-function isPcdSpace(c: number): boolean {
-  return c === 32 || (c >= 9 && c <= 13);
-}
-
-/**
- * Count non-blank rows in an ASCII PCD body. Only used when the header's POINTS
- * is missing or zero — the scanner needs a size to preallocate, and counting
- * newlines is far cheaper than materialising every line as a string.
- */
-function countPcdRows(body: string): number {
-  let rows = 0;
-  let inRow = false;
-  for (let i = 0; i < body.length; i++) {
-    const c = body.charCodeAt(i);
-    if (c === 10 || c === 13) {
-      if (inRow) rows++;
-      inRow = false;
-    } else if (!isPcdSpace(c)) {
-      inRow = true;
-    }
+  // The viewer holds each position as a 32-bit offset from the origin. One
+  // that overflows it would be drawn and exported as infinity, so the file is
+  // refused instead. A body read from the wrong byte can give such values, so
+  // this is a second guard behind the DATA line handling; it does not catch a
+  // misread that stays finite.
+  if (!allFinite(sourcePositions(cloud))) {
+    throw new LoadError(
+      'malformed-file',
+      'This PCD file was not opened: some of its coordinates are too far from the others for the viewer to hold, ' +
+        'so they would be shown and exported wrong.',
+      undefined,
+      { userFacing: true },
+    );
   }
-  return inRow ? rows + 1 : rows;
+  return cloud;
+}
+
+/** True when every value is finite. */
+function allFinite(values: Float32Array): boolean {
+  for (let i = 0; i < values.length; i++) if (!Number.isFinite(values[i])) return false;
+  return true;
+}
+
+/** Keep the Extra Bytes of the records sanitation kept, in order. */
+function compactExtraBytes(
+  extra: Uint8Array,
+  width: number,
+  count: number,
+  witness: CompactionWitness | undefined,
+): Uint8Array | undefined {
+  if (!witness || witness.sourceCount !== count) return undefined;
+  if (witness.kind === 'identity') return extra;
+  let kept = 0;
+  for (let i = 0; i < count; i++) if (outputRecordFor(witness, i) >= 0) kept++;
+  const out = new Uint8Array(kept * width);
+  for (let i = 0; i < count; i++) {
+    const o = outputRecordFor(witness, i);
+    if (o >= 0) out.set(extra.subarray(i * width, (i + 1) * width), o * width);
+  }
+  return out;
 }

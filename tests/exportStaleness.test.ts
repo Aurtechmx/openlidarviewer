@@ -61,3 +61,26 @@ describe('staleExportReason', () => {
     expect(staleExportReason('', '0.5.2')).toMatch(/an earlier version/);
   });
 });
+
+describe('pre-release versions', () => {
+  test('the numeric core ignores the pre-release suffix', () => {
+    expect(parseVersion('0.7.2-alpha.1')).toEqual([0, 7, 2]);
+    expect(parseVersion('v0.7.2+abc')).toEqual([0, 7, 2]);
+  });
+  test('a pre-release is lower than its release and ordered by its identifiers', () => {
+    expect(compareVersions('0.7.2-alpha.1', '0.7.2')).toBe(-1);
+    expect(compareVersions('0.7.2', '0.7.2-alpha.1')).toBe(1);
+    expect(compareVersions('0.7.2-alpha.1', '0.7.2-alpha.2')).toBe(-1);
+    expect(compareVersions('0.7.2-alpha.2', '0.7.2-beta.1')).toBe(-1);
+    expect(compareVersions('0.7.2-alpha.1', '0.7.2-alpha.1')).toBe(0);
+    expect(compareVersions('0.7.1', '0.7.2-alpha.1')).toBe(-1);
+  });
+  test('the note names each version as written', () => {
+    const msg = staleExportReason('0.7.1', '0.7.2-alpha.1');
+    expect(msg).toContain('v0.7.1;');
+    expect(msg).toContain('(v0.7.2-alpha.1)');
+    expect(msg).not.toContain('0.7.2.1');
+    expect(staleExportReason('0.7.2-alpha.1', '0.7.2-alpha.1')).toBeNull();
+    expect(isExportStale('0.7.2-alpha.1', '0.7.2')).toBe(true);
+  });
+});

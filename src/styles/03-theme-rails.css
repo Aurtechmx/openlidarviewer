@@ -29,6 +29,11 @@ body.olv-theme-field {
   --teal: var(--accent);
   --ice: #d1e8e2;
   --brand-gradient: linear-gradient(90deg, var(--accent), var(--ice));
+  --well: var(--bg);
+  --lt-glow: color-mix(in srgb, var(--accent) 45%, transparent);
+  --lt-ring: color-mix(in srgb, var(--text-faint) 75%, transparent);
+  --lt-ink: var(--accent);
+  --lt-note-ink: var(--warn);
   --warn: #ffcb9a;
   --rating-excellent: #a6d86d;
   --rating-strong: #a1dfb8;
@@ -127,6 +132,12 @@ body.olv-theme-high-contrast {
   --teal: var(--accent);
   --ice: var(--text);
   --brand-gradient: linear-gradient(90deg, var(--accent), var(--accent));
+  --well: var(--bg);
+  --lt-glow: transparent;
+  --lt-ring: var(--hairline-strong);
+  --lt-ink: var(--accent);
+  --lt-note-ink: var(--warn);
+  --lt-quiet-edge: 0px;
   --warn: #ffd34d;
   --rating-excellent: #6ff0a8;
   --rating-strong: #b4f5d4;

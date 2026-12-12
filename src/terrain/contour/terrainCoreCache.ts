@@ -52,6 +52,7 @@ import {
   type TerrainPointInput,
 } from './analyseContours';
 import { recordDtmRebuild } from '../ground/cellConfidence';
+export { recordDtmRebuild };
 
 // Re-export the interval stage through this module so a caller that has the
 // cache chunk loaded can run the cheap contour stage WITHOUT a second dynamic
@@ -259,6 +260,7 @@ export function paramsKey(params: TerrainCoreParams): string {
   return [
     `cs=${params.cellSizeM}`,
     `crs=${params.crs ?? ''}`,
+    `lf=${params.localFrameName ?? ''}`,
     `geo=${params.isGeographic ? 1 : 0}`,
     // Grid-centre latitude feeds the cos φ E–W corrections inside the core
     // (slope/aspect/hillshade, densities), so a changed latitude must MISS.
@@ -293,6 +295,10 @@ export function paramsKey(params: TerrainCoreParams): string {
     // Set only by the DEM sensitivity ensemble; keyed only when set, so every
     // key written without it stays the same.
     ...(params.interpolation ? [`interp=${params.interpolation}`] : []),
+    ...(params.geodesicNodeBudget !== undefined ? [`gnb=${params.geodesicNodeBudget}`] : []),
+    // Set only by a drawn-area run, under the same rule.
+    ...(params.gridExtent ? [`ext=${params.gridExtent.minH1},${params.gridExtent.minH2},${params.gridExtent.maxH1},${params.gridExtent.maxH2}`] : []),
+    ...(params.areaReport ? [`area=${params.areaReport.marginCells},${params.areaReport.edgeTolerance},${params.areaReport.ring.join(',')}`] : []),
   ].join('|');
 }
 
@@ -344,7 +350,7 @@ function remember(
   registerCoreInputs(core, positions);
   const dtm: unknown = core?.dtm;
   if (dtm !== null && typeof dtm === 'object') {
-    recordDtmRebuild(dtm, { params, run: async (p) => (await compute(positions, p)).dtm });
+    recordDtmRebuild(dtm, { params, run: async (p, s) => (await compute(positions, p, s)).dtm });
   }
   return core;
 }
@@ -390,6 +396,8 @@ export function getOrComputeCore(
 export type ComputeCoreAsyncFn = (
   input: TerrainPointInput,
   params: TerrainCoreParams,
+  /** A repeat run's own cancel. */
+  signal?: AbortSignal,
 ) => Promise<TerrainCore>;
 
 // In-flight computes keyed by fingerprint, so two near-simultaneous misses for

@@ -31,7 +31,7 @@
  *   paint radius is (meanDist − 0.5) cells, which together reproduce the
  *   measured width exactly for both parities: the reconstruction neither
  *   fattens a wall beyond the evidence nor recedes its faces (the sheet's
- *   overall W × D must keep agreeing with the Space panel).
+ *   traced-wall extent W × D must stay true to the walls it draws).
  *
  * WHY a graph instead of more mask passes: per-edge thickness, straight wall
  * lines, and clean corner joins are properties OF the wall network's

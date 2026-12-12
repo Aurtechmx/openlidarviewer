@@ -135,17 +135,29 @@ describe('streaming class ledger — session reset', () => {
   });
 });
 
+/**
+ * A buffer whose read of point `failAt` throws, standing in for a decode whose
+ * classification population was never validly processed. The count reads by
+ * index, so the failure is on an indexed read.
+ */
+function brokenBuffer(length: number, failAt: number): Uint8Array {
+  return new Proxy({ length }, {
+    get(target, key) {
+      if (key === 'length') return target.length;
+      if (typeof key === 'string' && /^\d+$/.test(key)) {
+        if (Number(key) >= failAt) throw new Error('decode failed');
+        return 2;
+      }
+      return undefined;
+    },
+  }) as unknown as Uint8Array;
+}
+
 describe('streaming class ledger — failed decodes', () => {
   it('does not mark a node seen when counting its population throws', () => {
     const ledger = createStreamingClassLedger();
-    // A buffer that fails part-way through the count stands in for a decode
-    // whose classification population was never validly processed.
-    const broken = {
-      *[Symbol.iterator](): Generator<number> {
-        yield 2;
-        throw new Error('decode failed');
-      },
-    } as unknown as Uint8Array;
+    // A buffer that fails part-way through the count.
+    const broken = brokenBuffer(2, 1);
     expect(() => ledger.record('0-0-0-0', broken)).toThrow('decode failed');
     expect(ledger.size()).toBe(0);
     expect(asObject(ledger.aggregate())).toEqual({});
@@ -153,11 +165,7 @@ describe('streaming class ledger — failed decodes', () => {
 
   it('counts a node exactly once when a later decode of it succeeds', () => {
     const ledger = createStreamingClassLedger();
-    const broken = {
-      *[Symbol.iterator](): Generator<number> {
-        throw new Error('decode failed');
-      },
-    } as unknown as Uint8Array;
+    const broken = brokenBuffer(1, 0);
     expect(() => ledger.record('0-0-0-0', broken)).toThrow();
     expect(ledger.record('0-0-0-0', NODE_A)).not.toBeNull();
     expect(ledger.record('0-0-0-0', NODE_A)).toBeNull();

@@ -25,13 +25,22 @@ import { buildFlowNetwork, networkWithin, type FlowNetwork } from './flowNetwork
 import { traceDivide, type TracedDivide } from './divideTrace';
 import { catchmentMorphometrics, type Figure, type Morphometrics } from './catchmentMorphometrics';
 import { mainChannel, type MainChannel } from './mainChannel';
-import { languageInfo } from '../../../i18n/languages';
+import { languageInfo, type ExportLanguage } from '../../../i18n/languages';
 import type { NumberStyle } from '../../../i18n/numberStyle';
 import { catchmentQuality, type CatchmentQuality } from './catchmentQuality';
 
-export type ReportLanguage = 'en' | 'es';
+/** The languages the watershed study and the drainage sheet are written in: every export language. */
+export type ReportLanguage = ExportLanguage;
 
 /** The language a report is written in and, apart from it, how its numbers are. */
+/**
+ * A hollow in a catchment. `maxFillDepthM` is its depth in metres; null in raw
+ * mode or when the vertical unit is not known in metres. `onMainChannel`: a
+ * member cell lies on the main channel. `onFlowLine`: one lies on the main
+ * channel or a flow line inside the catchment.
+ */
+export type CatchmentHollow = DepressionEntry & { readonly maxFillDepthM: number | null; readonly onMainChannel: boolean; readonly onFlowLine: boolean };
+
 export interface ReportLocale {
   readonly lang: ReportLanguage;
   readonly numberStyle: NumberStyle;
@@ -74,16 +83,24 @@ export interface CatchmentSection {
   readonly outlet: number;
   readonly mask: Uint8Array;
   readonly divide: TracedDivide;
+  /** Read from the filled drainage surface the run routed over, as the main channel is. */
   readonly morph: Morphometrics;
+  /** The profile and slopes are read from the filled drainage surface; the profile also carries the ground. */
   readonly channel: MainChannel;
+  /**
+   * Largest fill depth on the main channel in metres: how far the profile
+   * there can sit above the ground. 0 when no channel cell was filled; null
+   * when the vertical unit is not known in metres.
+   */
+  readonly channelFillDepthM: number | null;
   readonly network: ReturnType<typeof networkWithin>;
   /**
    * `onMainChannel`: a member cell lies on the main channel. `onFlowLine`: a
    * member cell lies on the main channel or on a flow line inside the catchment.
    */
-  readonly depressions: readonly (DepressionEntry & { readonly onMainChannel: boolean; readonly onFlowLine: boolean })[];
+  readonly depressions: readonly CatchmentHollow[];
   /** Largest depression on the main channel; null when none sits on it. */
-  readonly checkOnSite: DepressionEntry | null;
+  readonly checkOnSite: CatchmentHollow | null;
   readonly quality: CatchmentQuality;
   /**
    * Share of the catchment's boundary cells that lie on the survey edge and
@@ -153,6 +170,24 @@ function sectionGeometry(
     down = { lengthM, ...offset(downstream[downstream.length - 1]) };
   }
   return { highPoint: offset(high), channelHead, channelDropM, downstream: down };
+}
+
+/** Largest filled height minus ground height over the filled channel cells, in metres. */
+function mainChannelFillDepthM(
+  cells: Int32Array,
+  filledZ: ArrayLike<number>,
+  groundZ: ArrayLike<number>,
+  filled: Uint8Array | null,
+  verticalToMetres: number | null,
+): number | null {
+  if (verticalToMetres == null || !Number.isFinite(verticalToMetres) || !(verticalToMetres > 0)) return null;
+  let deepest = 0;
+  if (filled) {
+    for (const c of cells) {
+      if (filled[c] === 1) deepest = Math.max(deepest, (filledZ[c] - groundZ[c]) * verticalToMetres);
+    }
+  }
+  return deepest;
 }
 
 /** Boundary cells of the mask on the survey edge that route inward, over all its boundary cells. */
@@ -241,6 +276,12 @@ export function buildWatershedReportModel(input: {
   generatedAt: Date;
   software: string;
   sourceSha256: string | null;
+  /**
+   * Scan points per analysed point of the terrain run behind the DTM (its
+   * sample scale), so ground density is on the terrain report's basis. Absent
+   * or null: the density is the analysed sample's own, and the sheet says so.
+   */
+  groundCountScale?: number | null;
 }): WatershedReportModel {
   const { result, dtm } = input;
   const { grid, routed, basis } = result;
@@ -274,29 +315,36 @@ export function buildWatershedReportModel(input: {
     const channel = mainChannel({
       grid, routed, outlet, mask, complete,
       verticalToMetres: input.verticalToMetres, coverage: dtm.coverage,
+      ground: { z: dtm.z, spill: result.conditioned?.spillLevel ?? null },
     });
     const within = networkWithin(network, mask);
+    const channelFillDepthM = mainChannelFillDepthM(channel.cells, grid.z, dtm.z, result.filled, input.verticalToMetres);
     const quality = catchmentQuality({
       dtm, mask, channel, divide, complete, flowGrid: grid,
       horizontalScaleResolved: basis.horizontalScaleResolved,
+      groundCountScale: input.groundCountScale ?? null,
     });
 
+    const verticalM = input.verticalToMetres != null && Number.isFinite(input.verticalToMetres) && input.verticalToMetres > 0 ? input.verticalToMetres : null;
     const channelSet = new Set<number>(channel.cells);
+    // A hollow belongs to the catchment when any of its cells does: an outlet
+    // picked inside a hollow leaves its seed cell, the lowest index, outside.
     const depressions = result.depressions.depressions
-      .filter((d) => mask[d.seedCell] === 1)
-      .map((d) => {
-        const members = depressionMembers(result.filled, grid.cols, grid.rows, d.seedCell);
+      .map((d) => ({ d, members: depressionMembers(result.filled, grid.cols, grid.rows, d.seedCell) }))
+      .filter(({ members }) => members.some((i) => mask[i] === 1))
+      .map(({ d, members }) => {
         const onMainChannel = members.some((i) => channelSet.has(i));
         const onFlowLine = onMainChannel || members.some((i) => network.onNetwork[i] === 1 && mask[i] === 1);
-        return { ...d, onMainChannel, onFlowLine };
+        const maxFillDepthM = d.maxFillDepth === null || verticalM === null ? null : d.maxFillDepth * verticalM;
+        return { ...d, maxFillDepthM, onMainChannel, onFlowLine };
       });
     const checkOnSite = depressions
       .filter((d) => d.onMainChannel)
-      .reduce<DepressionEntry | null>((best, d) => (best === null || d.cells > best.cells ? d : best), null);
+      .reduce<CatchmentHollow | null>((best, d) => (best === null || d.cells > best.cells ? d : best), null);
 
     const downstreamPathCells = traceDownstream(routed, outlet);
     return {
-      label: pick.label, automatic: pick.automatic, outlet, mask, divide, morph, channel,
+      label: pick.label, automatic: pick.automatic, outlet, mask, divide, morph, channel, channelFillDepthM,
       network: within, depressions, checkOnSite, quality, downstreamPathCells,
       edgeInflowShare: maskEdgeInflowShare(grid, routed.receiver, mask, surveyEdge),
       geometry: sectionGeometry(grid, outlet, mask, channel, network.onNetwork, downstreamPathCells),

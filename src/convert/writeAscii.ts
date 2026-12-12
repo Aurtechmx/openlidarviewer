@@ -5,7 +5,11 @@
  * round-trippable with the existing `loadXyz` reader (3 or 6 columns: x y z
  * and optional r g b). ASC writes x y z plus intensity when present, with a
  * short comment header that records the CRS so the georeference travels with
- * the file even though ASCII has no formal CRS slot.
+ * the file even though ASCII has no formal CRS slot. `loadXyz` reads that
+ * header back: the `# crs:` and `# vertical-crs:` codes, the
+ * `# vertical-unit:` line (see `src/io/textVerticalUnit.ts`), the `# columns:`
+ * list that places the intensity, and the `# colour: 0-255` line that marks
+ * XYZ colour as whole byte values.
  *
  * Pure data — no DOM.
  */
@@ -14,6 +18,10 @@ import type { GlobalPoints } from './globalPoints';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID } from '../model/PointCloud';
 import { singleLine } from '../export/safeText';
 import { StringLineSink, Utf8ChunkSink, type LineSink } from '../io/textChunks';
+import { verticalUnitComment } from '../io/textVerticalUnit';
+import type { ResolvedCrs } from '../geo/CoordinateTypes';
+import { spatialContextFrom, verticalMetresPerUnit } from '../geo/SpatialContext';
+import { knownVerticalCrs } from '../geo/height';
 
 function fmt(v: number, precision: number): string {
   return v.toFixed(precision);
@@ -57,7 +65,60 @@ export function crsComment(epsg: number | null | undefined, crsName: string | nu
   return '# crs: none recorded';
 }
 
-type XyzCrs = { readonly epsg?: number | null; readonly crsName?: string | null };
+/**
+ * The `# vertical-crs:` comment, or null with no code. Written only for a code
+ * whose unit is the unit the heights are in, so a reader can take it as stated.
+ */
+function verticalCrsComment(verticalEpsg: number | null | undefined): string | null {
+  return verticalEpsg != null ? `# vertical-crs: EPSG:${verticalEpsg}` : null;
+}
+
+/** The CRS facts an OLV XYZ header states. */
+export type XyzCrs = {
+  readonly epsg?: number | null;
+  readonly crsName?: string | null;
+  readonly verticalEpsg?: number | null;
+  /** Metres per unit of the heights when the source declares their unit; see {@link AscOptions.verticalUnitToMetres}. */
+  readonly verticalUnitToMetres?: number | null;
+  /** True when that unit was assumed from the source horizontal unit, not declared. */
+  readonly verticalUnitAssumed?: boolean;
+};
+
+/**
+ * The machine-readable header of an OLV XYZ file: the product line, the
+ * `# crs:` line, and the `# vertical-crs:` and `# vertical-unit:` lines when
+ * known. `loadXyz` reads the CRS back only under the product line.
+ */
+export function xyzCrsHeaderLines(crs: XyzCrs): string[] {
+  const lines = ['# OpenLiDARViewer XYZ export', crsComment(crs.epsg, crs.crsName)];
+  const vertical = verticalCrsComment(crs.verticalEpsg);
+  if (vertical) lines.push(vertical);
+  const unit = verticalUnitComment(crs.verticalUnitToMetres, crs.verticalUnitAssumed === true);
+  if (unit) lines.push(unit);
+  return lines;
+}
+
+/**
+ * The {@link XyzCrs} for a source CRS whose coordinates are written as they
+ * are. The vertical code is written only when the code's own unit is the unit
+ * the heights are in, and only beside a horizontal code. The height unit line
+ * is written only when the source declares the unit: a unit borrowed from the
+ * horizontal one stays unwritten, so the reopened file says it is assumed. A
+ * CRS that is unknown or local with no name gives `none recorded`.
+ */
+export function xyzCrsOf(crs: ResolvedCrs | null | undefined): XyzCrs {
+  if (!crs) return { epsg: null, crsName: null };
+  const ctx = spatialContextFrom(crs);
+  const known = ctx.kind === 'projected' || ctx.isGeographic || ctx.kind === 'geocentric';
+  const epsg = known ? crs.epsg ?? null : null;
+  const crsName = epsg != null ? null : known ? crs.name : crs.localFrameName ?? null;
+  const vCode = epsg != null ? crs.verticalEpsg : undefined;
+  const vCodeUnit = knownVerticalCrs(vCode)?.metresPerUnit;
+  const zUnit = verticalMetresPerUnit(ctx, 'horizontal-when-known');
+  const verticalEpsg = vCode != null && vCodeUnit !== undefined && zUnit !== undefined && Math.abs(vCodeUnit - zUnit) < 1e-12 ? vCode : null;
+  const verticalUnitToMetres = ctx.verticalScaleState === 'invalid' ? Number.NaN : verticalMetresPerUnit(ctx, 'none') ?? null;
+  return { epsg, crsName, verticalEpsg, verticalUnitToMetres };
+}
 
 /** Emit the XYZ file, one line at a time, to `sink`. The single place its rows are formatted. */
 function emitXyz(
@@ -69,14 +130,14 @@ function emitXyz(
   provenance: readonly string[] | null | undefined,
   crs: XyzCrs | undefined,
 ): void {
-  if (crs) {
-    sink.line('# OpenLiDARViewer XYZ export');
-    sink.line(crsComment(crs.epsg, crs.crsName));
-  }
+  if (crs) for (const l of xyzCrsHeaderLines(crs)) sink.line(l);
   const note = datumTransformComment(datumNote);
   if (note) sink.line(note);
   for (const l of provenance ?? []) sink.line(`# ${singleLine(l)}`);
   const c = g.colors;
+  // Colour is written as whole 0-255 values. Saying so keeps a file whose
+  // values are all 0 or 1 from being read back as 0-1 colour.
+  if (c) sink.line('# colour: 0-255');
   const h = horizontalPrecision(precision, geographic);
   for (let i = 0; i < g.count; i++) {
     const base = `${fmt(g.x[i], h)} ${fmt(g.y[i], h)} ${fmt(g.z[i], precision)}`;
@@ -130,6 +191,17 @@ export interface AscOptions {
   precision?: number;
   crsName?: string | null;
   epsg?: number | null;
+  /** Vertical CRS code of the heights, written as a `# vertical-crs:` comment. */
+  verticalEpsg?: number | null;
+  /**
+   * Metres per unit of the heights, only when the source declares their unit
+   * (with or without a vertical CRS), written as a `# vertical-unit:` line.
+   * Null or absent: no unit was declared, and no line is written. Not finite
+   * and positive: a declared unit that cannot be read, and the line says so.
+   */
+  verticalUnitToMetres?: number | null;
+  /** True when that unit was assumed from the source horizontal unit, not declared. */
+  verticalUnitAssumed?: boolean;
   /** True when the output frame is geographic (lon/lat degrees). */
   geographic?: boolean;
   /**
@@ -150,15 +222,27 @@ function emitAsc(sink: LineSink, g: GlobalPoints, opts: AscOptions): void {
   const hasI = g.intensity != null;
   sink.line('# OpenLiDARViewer ASC export');
   sink.line(crsComment(opts.epsg, opts.crsName));
+  const verticalComment = verticalCrsComment(opts.verticalEpsg);
+  if (verticalComment) sink.line(verticalComment);
+  const unitComment = verticalUnitComment(opts.verticalUnitToMetres, opts.verticalUnitAssumed === true);
+  if (unitComment) sink.line(unitComment);
   const datumComment = datumTransformComment(opts.datumNote);
   if (datumComment) sink.line(datumComment);
   for (const l of opts.provenance ?? []) sink.line(`# ${singleLine(l)}`);
   sink.line(`# columns: x y z${hasI ? ' intensity' : ''}`);
 
   const it = g.intensity;
+  // The measured values, when the 16-bit store changes one; written in the
+  // shortest form that reads back as the same number.
+  const measured = it && g.sourceIntensity && g.sourceIntensity.length >= g.count ? g.sourceIntensity : undefined;
   for (let i = 0; i < g.count; i++) {
     const base = `${fmt(g.x[i], h)} ${fmt(g.y[i], h)} ${fmt(g.z[i], precision)}`;
-    sink.line(it ? `${base} ${g.attributeInvalid && (g.attributeInvalid[i] & ATTR_INTENSITY_INVALID) !== 0 ? 'nan' : it[i]}` : base);
+    if (!it) {
+      sink.line(base);
+      continue;
+    }
+    const missing = (g.attributeInvalid && (g.attributeInvalid[i] & ATTR_INTENSITY_INVALID) !== 0) || (measured && !Number.isFinite(measured[i]));
+    sink.line(`${base} ${missing ? 'nan' : measured ? String(measured[i]) : it[i]}`);
   }
 }
 

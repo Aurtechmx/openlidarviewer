@@ -6,14 +6,11 @@
  * default of NumPy, R and Excel's PERCENTILE.INC — so every reported
  * percentile is reproducible against standard tools.
  *
- * WHY one shared helper. The v0.5.3 audit found THREE percentile
- * conventions coexisting: nearest-rank (`ceil(q·n)−1`) in holdoutRmse /
- * buildDsm / hillshade vs type-7 in rasterizeDtm / lassoVolume /
- * profileSampler. The two disagree by up to one order-statistic gap — a
- * p95 residual, a p95 slope and a p95 canopy height would each round
- * differently depending on which file computed them. The terrain, validation
- * and diagnostics modules now route through here, and so do the render,
- * validation and perf call sites that used to carry private copies.
+ * WHY one shared helper. Nearest-rank (`ceil(q·n)−1`) and type-7 disagree
+ * by up to one order-statistic gap, so a p95 residual, a p95 slope and a p95
+ * canopy height would each round differently depending on which file
+ * computed them. The terrain, validation, diagnostics, render and perf call
+ * sites all route through here.
  *
  * NAMED VARIANTS. Some call sites deliberately use a different convention,
  * and changing one would move a published or claimed number. Each lives here

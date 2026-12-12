@@ -348,13 +348,9 @@
 
   /* Inspector becomes a peek-and-expand bottom sheet on phones.
    *
-   * v0.3.9 mobile UX fix: previously the sheet was fully hidden
-   * (transform: translateY(110%)) and only a floating "Scan Info"
-   * launcher button could open it. That left users staring at a
-   * canvas with no obvious entry into the dataset card. The fix:
-   * peek the head bar at the bottom of the viewport so the title
+   * The head bar peeks at the bottom of the viewport so the title
    * ("Scan Intelligence") + chevron read as a tappable handle,
-   * and wire a tap-toggle in Inspector.ts. The user can now expand
+   * and Inspector.ts wires a tap-toggle. The user can expand
    * the panel by tapping anywhere on the bar — the chevron flips,
    * the sheet glides up. Tapping × or the bar again collapses.
    *

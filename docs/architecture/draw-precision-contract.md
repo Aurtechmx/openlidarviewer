@@ -16,9 +16,9 @@ encoding and survey accuracy are outside it. A draw path is mapped to
 expression; any other path is passed `olv-unverified-point-path` and reports
 NOT_TESTED.
 
-It is a diagnostic. The render loop never calls it.
+The bound is a diagnostic, and the render loop never calls it.
 
-## Paths and findings
+## Draw paths and their evidence
 
 Read in three.js 0.186.0 and again in 0.187.0, the version the lockfile
 resolves; three.js line numbers below are for 0.187.0. Every quoted excerpt is
@@ -57,7 +57,7 @@ version not listed in it, and on a change to the OLV side.
    `modelViewMatrix` resolves to `builder.context.modelViewMatrix` when it is
    set (`three/src/nodes/accessors/ModelNode.js:130`); otherwise to
    `cameraViewMatrix.mul( modelWorldMatrix )`, a product on the GPU in binary32
-   (`ModelNode.js:142`), which would NOT match. OLV creates the renderer with
+   (`ModelNode.js:142`), which would not match. OLV creates the renderer with
    `renderer.highPrecision = true` (`src/render/viewerRenderBootstrap.ts:111`),
    whose setter assigns `highpModelViewMatrix` to the context
    (`three/src/renderers/common/Renderer.js:1545`). That uniform is computed per

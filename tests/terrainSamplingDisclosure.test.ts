@@ -41,7 +41,8 @@ it('the DEM rail and export agree on a sampled grid that passes the raw quality 
   expect(result.quality.exportReadiness).toBe('available');
   const panel = new AnalysePanel({});
   panel.update(result);
-  const note = (panel.element as unknown as FakeEl).findContaining('Preliminary DEM')[0].ownText;
-  expect(note).toContain('export readiness: preview');
+  const note = (panel.element as unknown as FakeEl).findContaining('exports are previews')[0].ownText;
+  expect(note).toContain('exports are previews, not survey-grade.');
+  expect(note).toContain('Only a sample of the scan was analysed.');
   expect(buildExportProvenance(result, {verticalUnitToMetres: 1}).exportReadiness).toBe('Preview');
 });

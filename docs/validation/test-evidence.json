@@ -5,11 +5,11 @@
   "releaseChannel": "development",
   "releaseAuthoritative": false,
   "tag": null,
-  "commit": "0c6d5f6b1960f857631de79c33a396d02702941f",
+  "commit": "ca9aaad23789f69eb03cbefb9a14b0b144384b98",
   "source": "git",
   "identityFrom": "git",
   "repository": null,
-  "generatedAt": "2026-12-11T16:06:01.456Z",
+  "generatedAt": "2026-12-12T14:09:21.458Z",
   "nodeVersion": "v22.18.0",
   "npmVersion": "10.9.3",
   "platform": "darwin-arm64",
@@ -19,7 +19,7 @@
   "workflowSha": null,
   "gateExit": 0,
   "gateLog": "release/gate.log",
-  "gateLogSha256": "112b5c807085940a21d5253f8ae5da26da97773e9e18e95b1fca398393288a96",
+  "gateLogSha256": "8edfbec8ca83d4a177a1ce42d6fd40e92ba85bbc4c87a48969a7d412fee34350",
   "stages": {
     "mutation": "not-executed"
   },
@@ -54,46 +54,46 @@
   },
   "buckets": {
     "unit": {
-      "passed": 17176,
+      "passed": 21543,
       "skipped": 44,
       "runs": 3
     },
     "export": {
-      "passed": 1815,
+      "passed": 1995,
       "skipped": 0,
       "runs": 1
     },
     "terrain": {
-      "passed": 5313,
-      "skipped": 1,
+      "passed": 6431,
+      "skipped": 3,
       "runs": 2
     },
     "ui": {
-      "passed": 1778,
-      "skipped": 0,
+      "passed": 2184,
+      "skipped": 1,
       "runs": 1
     },
     "slow": {
-      "passed": 1648,
+      "passed": 1808,
       "skipped": 7,
       "runs": 2
     }
   },
   "total": {
-    "passed": 27730,
-    "skipped": 52
+    "passed": 33961,
+    "skipped": 55
   },
   "bundle": {
-    "liveEntryKiB": 447,
+    "liveEntryKiB": 500,
     "ceilingKiB": 795
   },
-  "packageLockSha256": "6176971e87df4cd6d82750e5b01eb82fda9ee21d34d1c0989aa67986787e2c17",
+  "packageLockSha256": "c1a3eccceeef294f1ed776326242dfc5b7d6022e03681a06d025f1abec84af61",
   "sbom": {
-    "sha256": "bfa71c19c656a05de938d964e19b10b9d1ae1218492434bc4fccb203377ff54f",
+    "sha256": "b7c575f18602f76d4848925b5ee606fcfd8c8941a798f7136551144104cfb4ae",
     "rootName": "openlidarviewer",
     "rootVersion": "0.7.2-alpha.1",
     "bomRef": "openlidarviewer@0.7.2-alpha.1",
-    "components": 37
+    "components": 49
   },
   "science": {
     "e4ClaimCount": 18,

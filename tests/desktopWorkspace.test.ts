@@ -57,6 +57,36 @@ describe('DesktopWorkspace', () => {
     expect(tab('data').hasClass('is-active')).toBe(true);
   });
 
+  it('draws the tab bar as a step track: an icon dot per tab, the tabs before the current one lit', async () => {
+    const { ws, root, tab } = await make({ initialMode: 'analyse' });
+    const tablist = root.find((e) => e.attrs['role'] === 'tablist')!;
+    expect(tablist.hasClass('olv-ws-tabs')).toBe(true);
+    expect(tablist.hasClass('olv-lt-tabs')).toBe(true);
+    expect(tablist.attrs['aria-label']).toBe('Workspace');
+    const icons = new Set<string>();
+    for (const [id, label] of [['data', 'Data'], ['work', 'Tools'], ['analyse', 'Analyse'], ['output', 'Export']]) {
+      const t = tab(id);
+      expect(t.hasClass('olv-ws-tab')).toBe(true);
+      expect(t.hasClass('olv-lt-tab')).toBe(true);
+      expect(t.hasClass('is-off-track')).toBe(false);
+      expect(t.textContent).toBe(label);
+      const dot = t.children[0];
+      expect(dot.hasClass('olv-lt-dot')).toBe(true);
+      expect(dot.attrs['aria-hidden']).toBe('true');
+      const icon = (dot as unknown as { innerHTML: string }).innerHTML;
+      expect(icon).toContain('<svg');
+      expect(icon).toContain('aria-hidden="true"');
+      icons.add(icon);
+    }
+    expect(icons.size).toBe(4);
+    const lit = (): boolean[] => ['data', 'work', 'analyse', 'output'].map((id) => tab(id).hasClass('is-lit'));
+    expect(lit()).toEqual([true, true, false, false]);
+    ws.setMode('output');
+    expect(lit()).toEqual([true, true, true, false]);
+    ws.setMode('data');
+    expect(lit()).toEqual([false, false, false, false]);
+  });
+
   it('honours an explicit initial mode', async () => {
     const { ws } = await make({ initialMode: 'analyse' });
     expect(ws.getMode()).toBe('analyse');

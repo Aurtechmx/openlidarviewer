@@ -30,7 +30,11 @@
  * inside the convex extent of the covered cell centres takes a surface
  * interpolated from the nearest covered cells (inverse-distance weighting);
  * a cell outside that extent is never extrapolated and is left out, its area
- * reported as `excludedFraction`. The interpolated share is reported as
+ * reported as `excludedFraction`. A sliver of the grid's last column or row,
+ * cut by the footprint's bounding box thinner than the point spacing, is
+ * tested at the centroid of its part inside the footprint, within one cell of
+ * that extent, so a sliver too thin to hold a point inside dense coverage is
+ * not counted as outside the scan. The interpolated share is reported as
  * `interpolatedFraction` with every volume: above 25 % the volume is
  * low-confidence, above 50 % it is withheld (`interpolationVerdict`).
  *
@@ -54,6 +58,7 @@ import { accumulatorOffset, placeBufferInto } from '../layerPlacement';
 import { isWithheld } from '../../science/withheldPolicy';
 import { alignedClasses, isNoiseClass } from '../../terrain/ground/classificationFilter';
 import { stockpileAreaGrid } from './stockpileAreaGrid';
+import { INTERPOLATED_WITHHOLD, interpolationVerdict, type InterpolationVerdict } from './volumeSupportRules';
 import {
   type PolygonValidity,
   validatePolygon,
@@ -358,23 +363,9 @@ export interface VolumeResult {
   withheldReason?: string;
 }
 
-/** The verdict the interpolated share of a footprint puts on its volume. */
-export type InterpolationVerdict = 'ok' | 'low-confidence' | 'withheld';
-
-/** Interpolated share above which a volume is low-confidence. */
-export const INTERPOLATED_LOW_CONFIDENCE = 0.25;
-/** Interpolated share above which a volume is withheld. */
-export const INTERPOLATED_WITHHOLD = 0.5;
-
-/** The verdict and, when withheld, the reason, for an interpolated share. */
-export function interpolationVerdict(fraction: number): { verdict: InterpolationVerdict; reason?: string } {
-  const pct = `${(fraction * 100).toFixed(0)}%`;
-  if (fraction > INTERPOLATED_WITHHOLD) {
-    return { verdict: 'withheld', reason: `${pct} of the footprint interpolated, above the 50% limit` };
-  }
-  if (fraction > INTERPOLATED_LOW_CONFIDENCE) return { verdict: 'low-confidence' };
-  return { verdict: 'ok' };
-}
+// The thresholds and the verdict live in a dependency-free module the stored
+// record check shares; re-exported so existing importers keep working.
+export { INTERPOLATED_LOW_CONFIDENCE, INTERPOLATED_WITHHOLD, interpolationVerdict, type InterpolationVerdict } from './volumeSupportRules';
 
 /**
  * Inputs to `volumeCutFill`. The polygon is given as an array of 3D

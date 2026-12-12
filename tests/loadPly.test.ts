@@ -325,7 +325,7 @@ describe('loadPly — binary double body decodes at full precision (v0.7 D5 Part
     expect(pc.origin).toEqual(golden.origin);
   });
 
-  test('a list property inside the vertex element falls back to the float32 values (ambiguous stride)', async () => {
+  test('a list property inside the vertex element is stepped over by its length', async () => {
     const header = [
       'ply',
       'format binary_little_endian 1.0',
@@ -344,14 +344,11 @@ describe('loadPly — binary double body decodes at full precision (v0.7 D5 Part
     for (let i = 0; i < 2; i++) view.setUint8(i * 25 + 24, 0); // list count
     const pc = await loadPly(body);
     expect(pc.pointCount).toBe(2);
-    // The fallback quantised the coordinates onto the float32 grid: the
-    // world error is far above the double-precision bound this suite
-    // otherwise asserts, proving the ambiguous-stride bail-out fired rather
-    // than reading through the list property by accident.
-    expect(firstPointWorldError(pc)).toBeGreaterThan(WORLD_ERROR_BOUND_M);
+    // Read at full precision: each list is walked by its stored length.
+    expect(firstPointWorldError(pc)).toBeLessThanOrEqual(WORLD_ERROR_BOUND_M);
   });
 
-  test('an element declared before vertex falls back to the float32 values', async () => {
+  test('an element declared before vertex is walked first', async () => {
     const header = [
       'ply',
       'format binary_little_endian 1.0',
@@ -369,7 +366,7 @@ describe('loadPly — binary double body decodes at full precision (v0.7 D5 Part
     writeSeedDoubles(body, headerBytes, 24);
     const pc = await loadPly(body);
     expect(pc.pointCount).toBe(2);
-    expect(firstPointWorldError(pc)).toBeGreaterThan(WORLD_ERROR_BOUND_M);
+    expect(firstPointWorldError(pc)).toBeLessThanOrEqual(WORLD_ERROR_BOUND_M);
   });
 });
 
@@ -456,13 +453,13 @@ describe('loadPly — colour narrowed by its declared property type', () => {
     expect([...pc.colors!]).toEqual([255, 128, 64, 0, 255, 0]);
   });
 
-  test('a wide colour in a layout that cannot be re-read is refused, not shown wrong', async () => {
+  test('a wide colour next to a list property is read by its type', async () => {
     const ply = enc(
       'ply\nformat ascii 1.0\nelement vertex 1\n' +
         'property float x\nproperty float y\nproperty float z\n' +
         'property ushort red\nproperty ushort green\nproperty ushort blue\n' +
         'property list uchar int extra\nend_header\n0 0 0 65535 32768 1000 0\n',
     );
-    await expect(loadPly(ply)).rejects.toThrow(/colour declared as ushort/);
+    expect([...(await loadPly(ply)).colors!]).toEqual([255, 128, 3]);
   });
 });

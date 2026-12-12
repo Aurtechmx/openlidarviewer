@@ -63,10 +63,13 @@ export function getLastClassifyComputePath(): ClassifyComputePath | null {
   return lastComputePath;
 }
 
-function isAbortError(err: unknown): boolean {
-  if (err instanceof DOMException && err.name === 'AbortError') return true;
-  const msg = err instanceof Error ? err.message : String(err);
-  return /abort/i.test(msg);
+/**
+ * Whether a rejection is a deliberate abort. Read from the error's name, which
+ * every abort path sets to 'AbortError'; never from its text, so a genuine
+ * worker error that mentions "abort" still falls back and is still reported.
+ */
+export function isAbortError(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { name?: unknown }).name === 'AbortError';
 }
 
 function debugEnabled(): boolean {
@@ -118,7 +121,7 @@ export async function deriveClassificationAsync(
   options: DeriveClassificationOptions = {},
   signal?: AbortSignal,
   client?: DeriveClassificationClientLike,
-  onProgress?: (phase: string) => void,
+  onProgress?: (phase: string, fraction?: number) => void,
   opts?: ClassifyFallbackLimits,
 ): Promise<DeriveClassificationResult> {
   if (signal?.aborted) {
@@ -154,6 +157,10 @@ export async function deriveClassificationAsync(
     // shell bundle. Same-origin chunk load, orthogonal to the worker failures
     // this fallback exists for.
     const { deriveClassification } = await import('./deriveClassification');
+    // A Cancel pressed while the chunk loaded still stops the run.
+    if (signal?.aborted) {
+      throw new DOMException('Classification aborted', 'AbortError');
+    }
     const result = deriveClassification(positions, n, options, onProgress);
     lastComputePath = 'fallback';
     if (debugEnabled()) console.info('[classify] derived via main thread (fallback)');

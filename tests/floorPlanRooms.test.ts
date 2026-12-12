@@ -59,7 +59,7 @@ const door = (a: readonly [number, number], b: readonly [number, number]): PlanG
   kind: 'door',
 });
 
-describe('detectRooms — flood fill against walls + closed doorway spans', () => {
+describe('detectRooms: flood fill against walls + closed doorway spans', () => {
   /** 42×22 grid, 0.1 m cells: outer 2-cell walls, 2-cell divider at cols
    * 20–21 with a 4-cell door gap at rows 9–12. Rooms are 18×18 cells. */
   function twoRoomGrid(): OccupancyGrid {
@@ -94,7 +94,7 @@ describe('detectRooms — flood fill against walls + closed doorway spans', () =
     expect(xs[1]).toBeGreaterThan(2.1);
   });
 
-  it('open-plan (no classified door): ONE merged region — no fake wall', () => {
+  it('open-plan (no classified door): ONE merged region. No fake wall', () => {
     const res = detectRooms(twoRoomGrid(), []);
     expect(res.rooms).toHaveLength(1);
     // 324 + 324 + the 2×4-cell gap corridor = 656 cells = 6.56 m².
@@ -163,7 +163,7 @@ function twoRoomCloud(gapY: readonly [number, number]): Float32Array {
   return Float32Array.from(t);
 }
 
-describe('extractFloorPlan — rooms end-to-end', () => {
+describe('extractFloorPlan: rooms end-to-end', () => {
   it('two rooms + 0.9 m door: 2 rooms within ±2% of the hand-computed areas', () => {
     const model = extractFloorPlan(twoRoomCloud([3.5, 4.4]), { upAxis: 'z' });
     expect(model.doorways.length).toBeGreaterThanOrEqual(1); // door classified
@@ -215,7 +215,7 @@ describe('extractFloorPlan — rooms end-to-end', () => {
   });
 });
 
-describe('floorPlanSvg — rooms on the sheet', () => {
+describe('floorPlanSvg: rooms on the sheet', () => {
   const model = extractFloorPlan(twoRoomCloud([3.5, 4.4]), { upAxis: 'z' });
   const svg = floorPlanSvg(model, { title: 'two rooms', unitSystem: 'metric' });
 
@@ -235,14 +235,14 @@ describe('floorPlanSvg — rooms on the sheet', () => {
   });
 
   it('keeps the standing preview / experimental caveats', () => {
-    expect(svg).toContain('Experimental — requires visual validation.');
+    expect(svg).toContain('Experimental: requires visual validation.');
     expect(svg).toMatch(/not for construction, survey, or legal use/);
   });
 });
 
 // ── FIX 1: the honesty guard — no fake room schedule on a leaking open plan ──
 
-describe('detectRooms — architectural min-room-area floor (ROOM_MIN_AREA_M2)', () => {
+describe('detectRooms: architectural min-room-area floor (ROOM_MIN_AREA_M2)', () => {
   it(`drops sub-${ROOM_MIN_AREA_M2} m² flood pockets instead of numbering them`, () => {
     // Threshold is architecturally honest: a 1–3 m² pocket is not a room.
     expect(ROOM_MIN_AREA_M2).toBeGreaterThanOrEqual(4);
@@ -261,7 +261,7 @@ describe('detectRooms — architectural min-room-area floor (ROOM_MIN_AREA_M2)',
   });
 });
 
-describe('detectRooms — coverage guard (open-space vs unsegmented)', () => {
+describe('detectRooms: coverage guard (open-space vs unsegmented)', () => {
   /**
    * A real-world sheet pathology, in miniature: a large open floor whose
    * boundary LEAKS to the grid border (one wall run missing), so the flood

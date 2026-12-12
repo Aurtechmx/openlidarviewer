@@ -57,16 +57,11 @@ function eventFamily(type: WorkflowEvent['type']): 'camera' | 'theme' | 'tools' 
 }
 
 /**
- * WHY this flag exists (product call, v0.4.5): the workflow recorder ships
- * DISABLED this release rather than rebound. The Cmd/Ctrl+Shift+R → U rebind
- * fixed the hard-refresh collision, but shipping a chord swap mid-cycle risks
- * exactly the shortcut-collision confusion it was meant to cure, and the
- * "Replay a workflow file…" UX (recipient must already have the same scan
- * open) needs a design pass before we stand behind it. The module and its
- * pure-logic unit tests stay in the tree; flipping this to `true` restores
- * the Cmd/Ctrl+Shift+U shortcut, the three palette/shortcut-sheet actions,
- * and the on-screen badge in one place. Keep the mirror constant in
- * tests/e2e/workflowRecorder.spec.ts in sync when flipping.
+ * The workflow recorder is enabled. The flag stays as one kill switch: setting
+ * it to `false` removes the Cmd/Ctrl+Shift+U shortcut, the three palette and
+ * shortcut-sheet actions, and the on-screen badge in one place, while the
+ * module and its unit tests stay in the tree. Keep the mirror constant in
+ * tests/e2e/workflowRecorder.spec.ts in sync when changing it.
  */
 export const WORKFLOW_RECORDER_ENABLED: boolean = true;
 

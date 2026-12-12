@@ -32,14 +32,18 @@
  * store into the Float32Array narrows the small local residual.
  */
 
-import { PointCloud } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, PointCloud } from '../model/PointCloud';
 import type { CloudMetadata } from '../model/PointCloud';
 import { assertReadableLaszipVlr, parseLasHeader } from './lasHeader';
 import { bufferRangeReader, MAX_RANGE_VLR_BLOCK_BYTES, resolveLasCrs, type ByteRangeReader } from './crs';
 import { LoadError } from './loadErrors';
 import { compressedBytesPerPointFloor, validateDeclaredPointCount } from './validateCount';
 import type { LasHeader } from './lasHeader';
+import type { OlvDeclaration } from './olvDeclaration';
 import { lasOriginFor, lasRecord0, type LasOriginChoice } from './lasDataOrigin';
+import { holdsPointTime, lasSpectral } from './sourceSpectral';
+import { FLAG_NOT_A_FLAG, GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD, flagOf, flaggedMeasured, maskFromFlags } from './lasExtraBytes';
+import { minimumRecordLength } from '../lasSemantics';
 import { sanitizeLocalCloud, withLoadWarning } from './sanitizeCloud';
 import { truncationText, type Truncation } from './truncation';
 import { exceedsWholeFileCap } from './loadPlan';
@@ -54,7 +58,12 @@ import {
   decodeRecord,
   decodingUpdate,
   finalizeRawColors,
+  NOT_FLAG_INTENSITY,
+  NOT_FLAG_RGB,
+  NOT_FLAG_TIME,
+  recordValidityColumns,
   type RawPoints,
+  type RgbDepth,
 } from './lasDecodeShared';
 
 // Re-export so external callers (analysis modules) keep their existing import path.
@@ -100,7 +109,7 @@ function decodeLas(
   const step = Math.max(1, Math.floor(stride));
   const total = Math.ceil(count / step);
   const out = allocRawPoints(total, ctx.gpsTimeOffset !== null, ctx.rgbOffset !== null, ctx.extended, {
-    pointSemantics,
+    pointSemantics, hasNir: ctx.nirOffset !== null, extraBytes: ctx.extraWidth, validity: ctx.validity,
   });
   const reportEvery = Math.max(1, Math.floor(total / 20));
   const rand = step > 1 ? makePrng(STRIDE_SAMPLE_SEED) : undefined;
@@ -156,12 +165,20 @@ function formatCreationDate(year: number, day: number): string | undefined {
  * software that wrote the file, and the creation date — keeping only the
  * fields the header actually filled in.
  */
-function lasMetadata(header: LasHeader): CloudMetadata | undefined {
+/** Bytes past the point format's own fields in each record. */
+function extraWidth(header: LasHeader): number {
+  return Math.max(0, header.pointDataRecordLength - (minimumRecordLength(header.pointFormat) ?? header.pointDataRecordLength));
+}
+
+function lasMetadata(header: LasHeader, rgbDepth: RgbDepth | null, extraBytes = 0, pointTime = false): CloudMetadata | undefined {
   const metadata: CloudMetadata = {};
   if (header.systemIdentifier) metadata.captureSensor = header.systemIdentifier;
   if (header.generatingSoftware) metadata.sourceSoftware = header.generatingSoftware;
   metadata.pointFormat = header.pointFormat;
+  const spectral = lasSpectral(header.pointFormat, rgbDepth, extraBytes, pointTime, header.extraBytesRecord ?? null);
+  if (spectral) metadata.spectral = spectral;
   if (header.gpsTimeType !== null) metadata.gpsTimeType = header.gpsTimeType;
+  if (header.syntheticReturnNumbers) metadata.syntheticReturnNumbers = true;
   metadata.sourceQuantisation = {
     scale: [header.scale[0], header.scale[1], header.scale[2]],
     offset: [header.offset[0], header.offset[1], header.offset[2]],
@@ -173,6 +190,7 @@ function lasMetadata(header: LasHeader): CloudMetadata | undefined {
   // the source datum and convert measurements from feet to metres when the
   // CRS declares a non-metric linear unit.
   if (header.crs) metadata.crs = header.crs;
+  if (header.classLookup) metadata.classLookup = header.classLookup;
   return Object.keys(metadata).length > 0 ? metadata : undefined;
 }
 
@@ -204,8 +222,9 @@ export async function loadLas(
   await attachEvlrCrs(header, buffer, bufferRangeReader(buffer), buffer.byteLength);
   let truncation: Truncation | undefined;
   let choice: LasOriginChoice;
+  let fileValidity: FileValidity | undefined;
   const toCloud = (raw: RawPoints): PointCloud =>
-    cloudFromRaw(raw, header, choice.origin, sourceFormat, name, stride, truncation, choice.warning);
+    cloudFromRaw(raw, header, choice.origin, sourceFormat, name, stride, truncation, choice.warning, fileValidity);
 
   let raw: RawPoints;
   if (sourceFormat === 'laz') {
@@ -240,11 +259,14 @@ export async function loadLas(
       await import('./heavy/worker/lazChunkWorkerClient')
     ).decodeLazPooled(buffer, header, origin, { stride, onProgress, pointSemantics });
     raw = pooled ?? (await decodeLaz(buffer, header, origin, stride, onProgress, pointSemantics));
+    fileValidity = walkedValidity(raw);
   } else {
     choice = lasOriginFor(header, lasRecord0(buffer, header));
     raw = decodeLas(buffer, header, choice.origin, stride, onProgress, pointSemantics);
     const held = recordsHeld(buffer, header);
     if (held < header.pointCount) truncation = { read: held, declared: header.pointCount };
+    // A sample cannot show a validity field is a flag; the whole body is here, so read it.
+    if (Math.floor(stride) > 1) fileValidity = fileValidityOf(buffer, header, held);
   }
   return toCloud(raw);
 }
@@ -303,7 +325,7 @@ function vlrsFitIn(head: ArrayBuffer): boolean {
  * themselves run past that budget are refused by name rather than dropped,
  * since the CRS or the compression record may be among them.
  */
-async function readLasHead(file: File, name: string): Promise<ArrayBuffer> {
+export async function readLasHead(file: File, name: string): Promise<ArrayBuffer> {
   const head = await file.slice(0, LAZ_HEAD_PEEK_BYTES).arrayBuffer();
   if (head.byteLength < OFFSET_NUM_VLR + 4) return head;
   const toPoints = new DataView(head).getUint32(OFFSET_TO_POINT_DATA, true);
@@ -412,8 +434,9 @@ export async function loadLazFromFile(
   const { lazRecord0 } = await import('./heavy/lazRecord0');
   const choice = lasOriginFor(header, await lazRecord0(counted, header, head));
   const origin = choice.origin;
+  // Both decodes below read every record, so a sample carries the whole file's validity evidence.
   const toCloud = (raw: RawPoints): PointCloud =>
-    cloudFromRaw(raw, header, origin, 'laz', name, stride, undefined, choice.warning);
+    cloudFromRaw(raw, header, origin, 'laz', name, stride, undefined, choice.warning, walkedValidity(raw));
   // Untrusted bounds cannot frame the preview either.
   const frame = choice.boundsTrusted ? previewFrame(header, origin) : undefined;
   let expectedPoints = header.pointCount;
@@ -514,7 +537,7 @@ export async function loadLasFromFile(
   const step = Math.max(1, Math.floor(stride));
   const total = Math.ceil(count / step);
   const out = allocRawPoints(total, ctx.gpsTimeOffset !== null, ctx.rgbOffset !== null, ctx.extended, {
-    pointSemantics,
+    pointSemantics, hasNir: ctx.nirOffset !== null, extraBytes: ctx.extraWidth, validity: ctx.validity,
   });
   const windowRecords = Math.max(1, Math.floor(LAS_RANGE_WINDOW_BYTES / recordLength));
   // Buckets wider than a window would read a window to keep one record; read the record alone.
@@ -615,6 +638,100 @@ export function previewFrame(header: LasHeader, origin: [number, number, number]
   return flat > 1 ? undefined : { min, max };
 }
 
+/**
+ * For a sampled load, the validity fields that hold a value other than a flag
+ * in some record of the whole file. Null when the load could not read every
+ * record's field.
+ */
+type FileValidity = { readonly notFlag: readonly string[] } | null;
+
+/**
+ * The validity fields of an uncompressed LAS held whole in `buffer` that hold
+ * a value other than a flag in any of its first `count` records. One byte per
+ * record is read for each declared field.
+ */
+function fileValidityOf(buffer: ArrayBuffer, header: LasHeader, count: number): FileValidity {
+  const columns = recordValidityColumns(header.extraBytesRecord, header.pointFormat, header.pointDataRecordLength);
+  const notFlag: string[] = [];
+  if (!columns) return { notFlag };
+  const bytes = new Uint8Array(buffer);
+  const base = header.offsetToPointData;
+  const len = header.pointDataRecordLength;
+  const scan = (name: string, at: number | null | undefined, codes: Uint8Array | undefined): void => {
+    if (at == null) return;
+    for (let i = 0; i < count; i++) {
+      if (flagOf(bytes[base + i * len + at], codes) === FLAG_NOT_A_FLAG) { notFlag.push(name); return; }
+    }
+  };
+  scan(INTENSITY_VALID_FIELD, columns.intensity, columns.codes?.intensity);
+  scan(RGB_VALID_FIELD, columns.rgb, columns.codes?.rgb);
+  scan(GPS_TIME_VALID_FIELD, columns.time, columns.codes?.time);
+  return { notFlag };
+}
+
+/**
+ * The validity evidence a LAZ decode gathered from every record while keeping
+ * a sample (laz-perf reads every record at any stride). Null when the decode
+ * did not report it.
+ */
+function walkedValidity(raw: RawPoints): FileValidity {
+  const bits = raw.recordsNotFlag;
+  if (bits === undefined) return null;
+  const notFlag: string[] = [];
+  if ((bits & NOT_FLAG_INTENSITY) !== 0) notFlag.push(INTENSITY_VALID_FIELD);
+  if ((bits & NOT_FLAG_RGB) !== 0) notFlag.push(RGB_VALID_FIELD);
+  if ((bits & NOT_FLAG_TIME) !== 0) notFlag.push(GPS_TIME_VALID_FIELD);
+  return { notFlag };
+}
+
+/** What the validity fields of a LAS load mean: the mask they record, and the fields not read as flags. */
+interface ValidityMeaning {
+  readonly mask: Uint8Array | undefined;
+  readonly notFlag: readonly string[];
+  readonly unconfirmed: readonly string[];
+  /** The unconfirmed fields only because the load read a sample: a full decode reads them as flags. */
+  readonly bySample: readonly string[];
+}
+
+/**
+ * The missing-sample mask the `intensity_valid`, `rgb_valid` and
+ * `gps_time_valid` Extra Bytes fields record: 0 marks the point's intensity,
+ * colour or GPS time missing, 1 measured. The decode has already applied each
+ * field's declared scale, offset and no-data value. A field holding any other
+ * value is not one of these and is ignored, as is `rgb_valid` on records
+ * without colour and `gps_time_valid` on records without GPS time. Undefined
+ * when no point is marked.
+ *
+ * A LAS this viewer wrote may declare a field not a flag, or not settled, for
+ * the source its points came from (`olvDeclaration.ts`). Such a field masks
+ * nothing even where its kept values are only 0 and 1, and the meaning is
+ * kept for the next export.
+ *
+ * `file` is given for a load that decoded only a sample of the records. A
+ * field it names holds a value that is not a flag elsewhere in the file. When
+ * it is null the rest of the file was not read, so a field the sample shows
+ * only flags in is not settled: it masks nothing and is named unconfirmed.
+ */
+function validityOf(raw: RawPoints, declared: OlvDeclaration | undefined, file?: FileValidity): ValidityMeaning {
+  const fields = [
+    [INTENSITY_VALID_FIELD, raw.intensityValid, ATTR_INTENSITY_INVALID],
+    [RGB_VALID_FIELD, raw.colors ? raw.rgbValid : null, ATTR_COLOUR_INVALID],
+    [GPS_TIME_VALID_FIELD, raw.gpsTime ? raw.timeValid : null, ATTR_TIME_INVALID],
+  ] as const;
+  const notFlag: string[] = [];
+  const unconfirmed: string[] = [];
+  const bySample: string[] = [];
+  const read: [Uint8Array | null | undefined, number][] = [];
+  for (const [name, values, bit] of fields) {
+    if (!values) continue;
+    if (declared?.validityNotFlag?.includes(name) || values.includes(FLAG_NOT_A_FLAG) || file?.notFlag.includes(name)) notFlag.push(name);
+    else if (declared?.validityUnconfirmed?.includes(name)) unconfirmed.push(name);
+    else if (file === null) { unconfirmed.push(name); bySample.push(name); }
+    else read.push([values, bit]);
+  }
+  return { mask: maskFromFlags(read), notFlag, unconfirmed, bySample };
+}
+
 /** Sanitise decoded records and wrap them as a cloud with the header's facts. */
 function cloudFromRaw(
   raw: RawPoints,
@@ -625,8 +742,17 @@ function cloudFromRaw(
   stride: number,
   truncation?: Truncation,
   originWarning?: string,
+  fileValidity?: FileValidity,
+  crop = false,
 ): PointCloud {
   const decodedPointCount = raw.positions.length / 3;
+  const declared = header.olvDeclaration;
+  // A strided load holds a sample of the records. Its validity fields are read
+  // as flags only where the whole file was checked; a full decode reads them
+  // from its own records as before. A crop read every record, so the whole
+  // file's evidence decides, as for the full load the crop is part of.
+  const sampled = Math.floor(stride) > 1 && decodedPointCount < header.pointCount;
+  const validity = validityOf(raw, declared, sampled || crop ? fileValidity ?? null : undefined);
 
   // A LAS coordinate is `int * scale + offset`, and the header guard already
   // refuses a non-finite scale or offset — but a finite, astronomically large
@@ -649,8 +775,19 @@ function cloudFromRaw(
     edgeOfFlightLine: raw.edgeOfFlightLine ?? undefined,
     pointSourceId: raw.pointSourceId,
     gpsTime: raw.gpsTime ?? undefined,
+    rgb16: raw.rgb16 ?? undefined,
+    nir: raw.nir ?? undefined,
+    attributeInvalid: validity.mask,
   });
 
+  // Time an output without a GPS time field would drop, named as a loss.
+  // An OpenLiDARViewer LAS may declare the field measured, where a valid 0 is a time.
+  // So may a producer's own `gps_time_valid` flag, when the field is read as
+  // one: a point it marks measured holds a time even where the stored value is 0.
+  const timeFlagRead = !validity.notFlag.includes(GPS_TIME_VALID_FIELD) && !validity.unconfirmed.includes(GPS_TIME_VALID_FIELD);
+  const pointTime = holdsPointTime(clean.attributes.gpsTime, clean.attributes.attributeInvalid, ATTR_TIME_INVALID, declared?.gpsTimeMeasured === true)
+    || (timeFlagRead && flaggedMeasured(raw.gpsTime ?? undefined, raw.timeValid));
+  const classOrigin = declared?.classOrigin;
   return new PointCloud({
     positions: clean.positions,
     colors: clean.attributes.colors,
@@ -666,19 +803,72 @@ function cloudFromRaw(
     edgeOfFlightLine: clean.attributes.edgeOfFlightLine,
     pointSourceId: clean.attributes.pointSourceId,
     gpsTime: clean.attributes.gpsTime,
+    rgb16: clean.attributes.rgb16,
+    nir: clean.attributes.nir,
+    attributeInvalid: clean.attributes.attributeInvalid,
+    // Kept only while every record survived, so byte runs stay with their points.
+    ...(raw.extraBytes && clean.excludedCount === 0
+      ? { extraBytes: raw.extraBytes, ...(header.extraBytesRecord ? { extraBytesRecord: header.extraBytesRecord } : {}) }
+      : {}),
     origin,
     sourceFormat,
     name,
-    declaredPointCount: header.pointCount,
+    // A crop holds the records it kept: no count of the file is missing from it.
+    declaredPointCount: crop ? decodedPointCount : header.pointCount,
     decodedPointCount,
     // Record the DELIBERATE decode stride (the display-sample cap) so the
     // Health Check can tell a capped load from genuine decode loss.
     loadStride: Math.max(1, Math.floor(stride)),
-    metadata: truncated(
-      withLoadWarning(withLoadWarning(lasMetadata(header), originWarning), clean.warning),
+    // Codes this viewer wrote as cleared, derived, edited or of unknown origin say so again.
+    ...(classOrigin && clean.attributes.classification
+      ? { classMark: { state: classOrigin.state, frame: 0, ...(classOrigin.method ? { method: classOrigin.method } : {}), ...(classOrigin.filled ? { filled: true } : {}), ...(classOrigin.edited ? { edited: true } : {}), ...(classOrigin.state === 'source' && classOrigin.originUnknown ? { originUnknown: true } : {}) } }
+      : {}),
+    metadata: withDeclaredHistory(truncated(
+      withLoadWarning(withLoadWarning(withValidityMeaning(lasMetadata(header, raw.rgbDepth ?? null, extraWidth(header), pointTime), validity), originWarning), clean.warning),
       truncation,
-    ),
+    ), declared, clean.attributes.classification !== undefined),
   });
+}
+
+/**
+ * The cloud a crop of a LAS or LAZ file builds from the records it kept, with
+ * the same sanitising, metadata and declarations as a full load of the file.
+ * `notFlag` names the validity fields that hold a value other than a flag in
+ * any record of the whole file.
+ */
+export function lasCropCloud(
+  raw: RawPoints, header: LasHeader, origin: [number, number, number], sourceFormat: 'las' | 'laz', name: string,
+  notFlag: readonly string[],
+): PointCloud {
+  return cloudFromRaw(raw, header, origin, sourceFormat, name, 1, undefined, undefined, { notFlag }, true);
+}
+
+/** Metadata naming the validity fields not read as flags, so an export declares them again. */
+function withValidityMeaning(metadata: CloudMetadata | undefined, v: ValidityMeaning): CloudMetadata | undefined {
+  if (v.notFlag.length === 0 && v.unconfirmed.length === 0) return metadata;
+  return {
+    ...metadata,
+    spectral: {
+      ...metadata?.spectral,
+      ...(v.unconfirmed.length > 0 ? { validityUnconfirmed: v.unconfirmed } : {}),
+      ...(v.bySample.length > 0 ? { validityUnconfirmedBySample: v.bySample } : {}),
+      ...(v.notFlag.length > 0 ? { validityNotFlag: v.notFlag } : {}),
+    },
+  };
+}
+
+/**
+ * Metadata with what an OpenLiDARViewer LAS declares about its history: the
+ * selection it holds and the source fields it renamed, kept so the next
+ * export states them again, and the note for an earlier file whose class
+ * origin is unknown.
+ */
+function withDeclaredHistory(metadata: CloudMetadata | undefined, d: OlvDeclaration | undefined, classes: boolean): CloudMetadata | undefined {
+  let m = metadata;
+  if (d?.classOriginNote && classes) m = withLoadWarning(m, d.classOriginNote);
+  if (d?.selection) m = { ...m, inheritedSelection: d.selection };
+  if (d?.validityRenamed) m = { ...m, spectral: { ...m?.spectral, validityRenamed: d.validityRenamed } };
+  return m;
 }
 
 /** Metadata with the truncation and its warning, when the body fell short. */

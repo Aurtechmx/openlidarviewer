@@ -178,3 +178,27 @@ describe('explainLimitations', () => {
     expect(all).not.toMatch(/survey.?grade|certified|guaranteed/i);
   });
 });
+
+describe('a declared local frame', () => {
+  it('is named as a local frame with no tie to the Earth, not an unknown CRS', () => {
+    const r = fixture({ crs: null });
+    const lim = explainLimitations(r, { localFrameName: 'Site grid 7' });
+    const crs = lim.causes.find((c) => c.key === 'crs')!;
+    expect(crs.text).toBe('The coordinate system is the local frame Site grid 7, with no tie to the Earth.');
+    expect(crs.text).not.toMatch(/unknown/);
+    expect(lim.fixes.find((f) => f.key === 'crs')!.text).toBe('Assign or provide the CRS so the surface is georeferenced.');
+  });
+
+  it('a result with no frame named keeps the unknown sentence', () => {
+    expect(explainLimitations(fixture({ crs: null })).causes.find((c) => c.key === 'crs')!.text).toBe('The coordinate system (CRS) is unknown.');
+  });
+
+  it('the local-frame sentence has a row in every report language', async () => {
+    const { reportWords } = await import('../src/terrain/export/reportWords');
+    for (const lang of ['es', 'pt', 'fr', 'de'] as const) {
+      const got = reportWords({ lang, numberStyle: 'point' } as never).translate('The coordinate system is the local frame Site grid 7, with no tie to the Earth.');
+      expect(got, lang).not.toBeNull();
+      expect(got).toContain('Site grid 7');
+    }
+  });
+});

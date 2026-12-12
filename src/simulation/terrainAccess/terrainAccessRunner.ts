@@ -66,7 +66,7 @@ import { sealRunRecord, type FieldSimulationRunRecord } from '../simulationRunRe
 import {
   resolveEvidenceGapPolicy, type EvidenceGapPolicy, type TerrainAccessGrid, type TerrainAccessProfile,
 } from './terrainAccessTypes';
-import type { SimulationInputBasis } from '../simulationInputBasis';
+import type { SimulationCoverage, SimulationInputBasis } from '../simulationInputBasis';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
 
 /** Why a run could not happen (§30). */
@@ -105,6 +105,8 @@ export interface TerrainAccessParams {
   readonly interpolated: InterpolatedPolicy;
   readonly maxCells: number;
   readonly withheldExcluded: boolean | null;
+  /** The input coverage to state when the terrain run analysed less than its grid says (a sample or a drawn area). */
+  readonly inputCoverage?: SimulationCoverage;
   /** Above-ground surface, when available; optional per §12.4, and checked for alignment. */
   readonly dsm?: AboveGroundSurface | null;
   /** Region-of-interest mask, when the caller has declared one. */

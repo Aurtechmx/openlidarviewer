@@ -8,7 +8,7 @@
  * four, the budgets are written into the record file, and only then is the
  * instancing arm measured. The verdict is applied by scripts/lib/observatoryO11.mjs.
  *
- *   OLV_O11_MACHINE=mbp-local node scripts/bench-observatory-o11.mjs
+ *   OLV_O11_MACHINE=dev-machine node scripts/bench-observatory-o11.mjs
  *
  * Runs headed Chromium through Playwright against a Vite dev server of the
  * benchmark page (scripts/bench/observatory-o11/), never the app build.

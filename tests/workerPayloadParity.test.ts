@@ -123,7 +123,7 @@ describe('every attribute survives the worker boundary', () => {
  * numbers, `AcquisitionPose.rotation` a plain object).
  */
 describe('the non-typed-array sidecars also survive the worker boundary', () => {
-  it.each(['organizedRange', 'acquisitionStations'])(
+  it.each(['organizedRange', 'acquisitionStations', 'classMark'])(
     '%s is declared on PointCloudOptions, posted by the worker, and declared on CloudPayload',
     (field) => {
       expect(read('model/PointCloud.ts'), 'PointCloudOptions').toMatch(

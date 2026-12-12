@@ -62,8 +62,8 @@ describe('CRS origin in export provenance', () => {
     expect(geojson.provenance.crsOrigin).toEqual({
       source: 'las-evlr', name: rc!.name, epsg: 'EPSG:6344', verticalDatum: 'EPSG:5703', verticalSource: 'las-evlr',
     });
-    expect(kml).toContain('CRS source las-evlr (');
-    expect(kml).toContain('vertical datum EPSG:5703 from las-evlr');
+    expect(kml).toContain(`CRS origin: ${rc!.name} from the extended georeference record in the file (LAS EVLR)`);
+    expect(kml).toContain('vertical datum NAVD88 (EPSG:5703) from the same source');
   });
 
   it('VLR: records las-vlr', async () => {
@@ -72,7 +72,7 @@ describe('CRS origin in export provenance', () => {
     const { geojson, kml } = exportsFor(rc);
     expect(geojson.provenance.crsOrigin.source).toBe('las-vlr');
     expect(geojson.provenance.crsOrigin.epsg).toBe(rc!.epsg != null ? `EPSG:${rc!.epsg}` : 'unknown');
-    expect(kml).toContain('CRS source las-vlr (');
+    expect(kml).toContain("from the georeference record in the file (LAS VLR)");
   });
 
   it('unknown: a file with no CRS records "unknown" everywhere', async () => {
@@ -81,7 +81,7 @@ describe('CRS origin in export provenance', () => {
     const { geojson, kml } = exportsFor(rc);
     expect(geojson.provenance.crsOrigin).toEqual(crsOriginOf(null));
     expect(Object.values(geojson.provenance.crsOrigin)).toEqual(['unknown', 'unknown', 'unknown', 'unknown', 'unknown']);
-    expect(kml).toContain('CRS source unknown (unknown, unknown); vertical datum not declared');
+    expect(kml).toContain('CRS origin: unknown; vertical datum not declared');
   });
 
   it('manifest op params and README lines carry the origin; verification still passes', async () => {
@@ -107,7 +107,7 @@ describe('CRS origin in export provenance', () => {
     const m = jsonOf<ProcessingManifest>(known, 'o/processing-manifest.json');
     const op = m.ops.find((o) => o.method === 'olv.provenance.source-interpretation@1');
     expect(op?.params).toMatchObject({ crsOrigin: { source: 'las-evlr' } });
-    expect(textOf(known, 'o/README.md')).toContain('CRS source las-evlr');
-    expect(textOf(zipOf(null), 'o/README.md')).toContain('CRS source unknown');
+    expect(textOf(known, 'o/README.md')).toContain("CRS origin: NAD83(2011) / UTM zone 15N (EPSG:6344) from the extended georeference record in the file (LAS EVLR)");
+    expect(textOf(zipOf(null), 'o/README.md')).toContain('CRS origin: unknown');
   });
 });

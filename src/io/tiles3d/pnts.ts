@@ -638,7 +638,7 @@ export function parsePnts(buffer: ArrayBuffer, options: ParsePntsOptions = {}): 
   }
   const view = new DataView(buffer);
   if (view.getUint32(0, true) !== MAGIC) {
-    throw new LoadError('malformed-file', 'PNTS: bad magic — not a pnts tile.');
+    throw new LoadError('malformed-file', 'PNTS: bad magic. Not a pnts tile.');
   }
   const version = view.getUint32(4, true);
   if (version !== SUPPORTED_VERSION) {

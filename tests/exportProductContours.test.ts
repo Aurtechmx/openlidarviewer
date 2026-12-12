@@ -17,10 +17,11 @@ vi.mock('../src/io/download', async () =>
   (await import('./helpers/mapSheetDialogHarness')).downloadModuleMock());
 vi.mock('../src/ui/Modal', async () =>
   (await import('./helpers/mapSheetDialogHarness')).modalModuleMock());
+vi.mock('../src/lazyChunks', async (orig) => (await import('./helpers/mapSheetDialogHarness')).lazyChunksWithoutPreview(orig as never));
 
 import { readFileSync } from 'node:fs';
 import { FakeEl } from './helpers/analysePanelDom';
-import { fire, installDialogListeners, recorded as hoisted, slopePositions } from './helpers/mapSheetDialogHarness';
+import { enabled, fire, installDialogListeners, recorded as hoisted, slopePositions } from './helpers/mapSheetDialogHarness';
 
 beforeAll(installDialogListeners);
 beforeEach(() => {
@@ -101,16 +102,19 @@ describe('exportProduct(contours) through the export adapter', () => {
     await settle();
     expect(outcome).toEqual({ ok: true });
     expect(hoisted.modals).toHaveLength(1);
+    // Export saves the page in the preview, so it waits for the first one.
+    await enabled(dialog().exportBtn);
     fire(dialog().exportBtn, 'click');
     await exported(dialog().errLine, 0);
-    expect(dialog().errLine.textContent).toBe('');
+    // The harness has no renderer, so the line beside Export says the sheet is saved unseen; nothing failed.
+    expect(dialog().errLine.textContent).toBe('The preview could not load. Export still saves the sheet with these settings.');
     expect(hoisted.downloads).toHaveLength(1);
     expect(hoisted.downloads[0].blob.type).toBe('application/pdf');
   });
 
   it('says the PDF was not made, with a next step, when the dialog build throws', () => {
     const src = readFileSync(new URL('../src/ui/AnalysePanel.ts', import.meta.url), 'utf8');
-    expect(src).toContain('errLine.textContent = `The PDF could not be made, so nothing was saved. ${RELOAD_ADVICE}`;');
+    expect(src).toContain("stop(err instanceof Error && err.name === 'TerrainRefusalError' ? err.message : `The PDF could not be made, so nothing was saved. ${RELOAD_ADVICE}`);");
     expect(src).not.toContain('see the console');
   });
 

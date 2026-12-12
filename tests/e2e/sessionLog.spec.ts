@@ -60,6 +60,36 @@ test.describe('profile workbench button', () => {
     const wb = page.locator('.olv-results-row[data-result-type="measurement"] .olv-results-workbench');
     await expect(wb).toHaveCount(1);
     await expect(wb).toHaveAccessibleName(/^Workbench: /);
+    // The profile's next step leads the row.
+    await expect(page.locator('.olv-results-row[data-result-type="measurement"] .olv-results-actions > button').first()).toHaveText('Workbench');
+    await wb.click();
+    await expect(page.locator('.olv-workbench')).toBeVisible({ timeout: 10_000 });
+  });
+
+  test('the result card of a finished profile opens the Profile Workbench in one click', async ({ page }) => {
+    await placeProfile(page);
+    const card = page.locator('.olv-result-card');
+    await expect(card).toBeVisible({ timeout: 10_000 });
+    const actions = card.locator('.olv-result-btn:visible');
+    await expect(actions.first()).toHaveText('Open in Profile Workbench');
+    await expect(actions.first()).toHaveAccessibleName(/^Open in Profile Workbench: /);
+    // One bright action on the card; Delete is the amber quiet one.
+    await expect(card.locator('.olv-lt-go:visible')).toHaveCount(1);
+    await expect(card.locator('.olv-result-delete')).toHaveClass(/olv-lt-quiet/);
+    await expect(card.locator('.olv-result-delete')).toHaveClass(/is-risk/);
+    await shot(page, 'profile-card', card);
+    await actions.first().click();
+    await expect(page.locator('.olv-workbench')).toBeVisible({ timeout: 10_000 });
+  });
+
+  test('the profile row in the Measurements list has its own Workbench action', async ({ page }) => {
+    await placeProfile(page);
+    const row = page.locator('.olv-measure-panel .olv-mp-row').first();
+    const wb = row.locator('.olv-mp-row-workbench');
+    await expect(wb).toBeVisible();
+    await expect(wb).toHaveText('Workbench');
+    await expect(wb).toHaveAccessibleName(/^Workbench: /);
+    await shot(page, 'profile-row', page.locator('.olv-measure-panel'));
     await wb.click();
     await expect(page.locator('.olv-workbench')).toBeVisible({ timeout: 10_000 });
   });

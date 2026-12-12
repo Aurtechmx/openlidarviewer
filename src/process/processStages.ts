@@ -9,7 +9,7 @@
  */
 
 import type { ProcessInputs } from './ProcessPlan';
-import { evaluateCapabilities, capabilityFor } from './processCapabilities';
+import { evaluateCapabilities, capabilityFor, fillUnclassifiedRefusalOf, autoClassifyRefusalOf } from './processCapabilities';
 
 export type StageId = 'prepare' | 'classify' | 'surface' | 'align' | 'extract' | 'validate-export';
 
@@ -34,7 +34,18 @@ export function adaptiveStages(inputs: ProcessInputs): Stage[] {
   const notBlocked = (p: Parameters<typeof capabilityFor>[1]): boolean =>
     (capabilityFor(plan, p)?.readiness ?? 'blocked') !== 'blocked';
 
-  const classifyRelevant = one !== undefined && one.classification !== 'full';
+  // Classify is shown when one of the two class actions would run: the same
+  // gates the actions refuse by, so the stage never offers a run that refuses.
+  const fillRefused = one !== undefined ? fillUnclassifiedRefusalOf(one) : null;
+  const autoRefused = one !== undefined ? autoClassifyRefusalOf(one) : null;
+  const classifyRelevant = one !== undefined && (fillRefused === null || autoRefused === null);
+  const classifyReason = one === undefined
+    ? 'No scan is loaded.'
+    : fillRefused === null
+      ? "Some points are unclassified; Fill unclassified points can classify them and keep the file's classes."
+      : autoRefused === null
+        ? 'Auto-classify scan can derive classes for the whole scan.'
+        : fillRefused.reason;
   const surfaceRelevant = notBlocked('dtm') || notBlocked('dsm') || notBlocked('contours');
   const alignRelevant = scans.length >= 2;
   const extractRelevant = notBlocked('building-footprints');
@@ -43,7 +54,7 @@ export function adaptiveStages(inputs: ProcessInputs): Stage[] {
     { id: 'prepare', title: 'Prepare', relevant: true, reason: 'Every dataset is inspected and prepared first.' },
     {
       id: 'classify', title: 'Classify', relevant: classifyRelevant,
-      reason: classifyRelevant ? 'Classification is missing or partial; gaps can be classified.' : 'The cloud is already fully classified.',
+      reason: classifyReason,
     },
     {
       id: 'surface', title: 'Surface', relevant: surfaceRelevant,

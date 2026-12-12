@@ -63,7 +63,7 @@ test('a point exactly AT the render origin round-trips identically — no precis
   expect(f32(-1)).toBe(-1);
 });
 
-// --- v0.3.2-Georef audit extensions ----------------------------------------
+// --- v0.3.2 georeferencing extensions ----------------------------------------
 // The bounds above (±10 km from render origin) cover most single-scan
 // surveys. The tests below pin the recenter contract at MUCH larger
 // magnitudes — UTM eastings near 800,000 m, northings near 9,000,000 m, ECEF

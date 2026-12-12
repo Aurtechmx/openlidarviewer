@@ -3,15 +3,15 @@
   "@type": "SoftwareSourceCode",
   "identifier": [
     "https://doi.org/10.5281/zenodo.21544619",
-    "https://doi.org/10.5281/zenodo.24124609",
+    "https://doi.org/10.5281/zenodo.25102988",
     "https://archive.softwareheritage.org/swh:1:snp:7b496fd207adaae61d5add4137e7d4eb781a1f83"
   ],
   "name": "OpenLiDARViewer",
   "description": "LiDAR and point-cloud viewer that runs in the browser. Open LAS, LAZ, E57, PLY, OBJ, glTF and PCD files, or stream COPC, EPT and 3D Tiles. Measure, classify, cut profiles, build terrain models and contours, compare epochs and export reports. Renders on WebGPU with a WebGL 2 fallback. Local files stay on your device.",
   "version": "0.7.2-alpha.1",
   "softwareVersion": "0.7.2-alpha.1",
-  "dateModified": "2026-11-17",
-  "datePublished": "2026-11-17",
+  "dateModified": "2026-12-12",
+  "datePublished": "2026-12-12",
   "license": "https://spdx.org/licenses/AGPL-3.0-only.html",
   "codeRepository": "https://github.com/Aurtechmx/openlidarviewer",
   "url": "https://openlidarviewer.org/",
@@ -69,18 +69,6 @@
     "email": "info@aurtech.mx"
   },
   "softwareRequirements": [
-    {
-      "@type": "SoftwareApplication",
-      "identifier": "@fontsource-variable/inter",
-      "name": "@fontsource-variable/inter",
-      "version": "^5.3.0",
-      "provider": {
-        "@type": "Organization",
-        "name": "npm",
-        "url": "https://www.npmjs.com"
-      },
-      "downloadUrl": "https://www.npmjs.com/package/@fontsource-variable/inter"
-    },
     {
       "@type": "SoftwareApplication",
       "identifier": "@fontsource/jetbrains-mono",
@@ -143,6 +131,30 @@
     },
     {
       "@type": "SoftwareApplication",
+      "identifier": "@pdf-lib/fontkit",
+      "name": "@pdf-lib/fontkit",
+      "version": "1.1.1",
+      "provider": {
+        "@type": "Organization",
+        "name": "npm",
+        "url": "https://www.npmjs.com"
+      },
+      "downloadUrl": "https://www.npmjs.com/package/@fontsource/jetbrains-mono"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "identifier": "draco3d",
+      "name": "draco3d",
+      "version": "1.5.7",
+      "provider": {
+        "@type": "Organization",
+        "name": "npm",
+        "url": "https://www.npmjs.com"
+      },
+      "downloadUrl": "https://www.npmjs.com/package/@fontsource/jetbrains-mono"
+    },
+    {
+      "@type": "SoftwareApplication",
       "identifier": "laz-perf",
       "name": "laz-perf",
       "version": "^0.0.7",
@@ -164,6 +176,18 @@
         "url": "https://www.npmjs.com"
       },
       "downloadUrl": "https://www.npmjs.com/package/pdf-lib"
+    },
+    {
+      "@type": "SoftwareApplication",
+      "identifier": "pdfjs-dist",
+      "name": "pdfjs-dist",
+      "version": "6.5.438",
+      "provider": {
+        "@type": "Organization",
+        "name": "npm",
+        "url": "https://www.npmjs.com"
+      },
+      "downloadUrl": "https://www.npmjs.com/package/@fontsource/jetbrains-mono"
     },
     {
       "@type": "SoftwareApplication",
@@ -193,7 +217,7 @@
   "isPartOf": "https://openlidarviewer.org/",
   "relatedLink": [
     "https://openlidarviewer.org/guide/",
-    "https://github.com/Aurtechmx/openlidarviewer/blob/main/DATA_AVAILABILITY.md"
+    "https://github.com/Aurtechmx/openlidarviewer/blob/main/docs/governance/DATA_AVAILABILITY.md"
   ],
   "citation": [
     {

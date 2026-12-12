@@ -65,11 +65,15 @@ interface CoverageTally {
   total: number;
 }
 
-function tallyCoverage(coverage: Uint8Array): CoverageTally {
+function tallyCoverage({ coverage, selection }: { readonly coverage: Uint8Array; readonly selection?: Uint8Array }): CoverageTally {
   let measured = 0;
   let interpolated = 0;
   let gap = 0;
-  for (const cell of coverage) {
+  let total = 0;
+  for (let i = 0; i < coverage.length; i++) {
+    if (selection && selection[i] !== 1) continue;
+    total++;
+    const cell = coverage[i];
     if (cell === 2) measured++;
     else if (cell === 1) interpolated++;
     else gap++;
@@ -79,7 +83,7 @@ function tallyCoverage(coverage: Uint8Array): CoverageTally {
     interpolated,
     gap,
     covered: measured + interpolated,
-    total: coverage.length,
+    total,
   };
 }
 
@@ -140,7 +144,7 @@ export function computeTerrainReadiness(
   const vm = opts?.verticalUnitToMetres;
   const unitKnown = vm != null && Number.isFinite(vm) && vm > 0;
   const reliefSuffix = unitKnown ? vSuffix : '';
-  const cov = tallyCoverage(result.dtm.coverage);
+  const cov = tallyCoverage(result.dtm);
   const meanConf = result.dtm.meanConfidence;
   const measuredFrac = cov.covered > 0 ? cov.measured / cov.covered : 0;
   const coverageFrac = cov.total > 0 ? cov.covered / cov.total : 0;
@@ -171,7 +175,7 @@ export function computeTerrainReadiness(
     const unit = result.verticalScaleResolved === false ? 'source Z units' : 'm';
     confidenceDetail = `Measured-cell tolerance = hold-out RMSEz ±${tol.toFixed(2)} ${unit}`;
   } else {
-    confidenceDetail = 'Heuristic estimate — not enough held-out points to calibrate.';
+    confidenceDetail = 'Heuristic estimate: not enough held-out points to calibrate.';
   }
   const groundConfidence: ReadinessIndicator = {
     label: 'Ground confidence',
@@ -198,7 +202,7 @@ export function computeTerrainReadiness(
     // detail; this card is about coverage, so it does not restate it.
     detail:
       cov.covered === 0
-        ? 'No covered cells — nothing to model.'
+        ? 'No covered cells: nothing to model.'
         : `${pct(1 - measuredFrac)} interpolated`,
   };
 
@@ -219,9 +223,50 @@ export function computeTerrainReadiness(
     rating: contourRating,
     value: contoursRecommended ? `${recommended}${reliefSuffix}` : 'Not ready',
     detail: contoursRecommended
-      ? `Coverage ${pct(coverageFrac)} · relief ${result.elevationRangeM.toFixed(1)}${reliefSuffix}`
-      : 'No reliable contour interval — the scan is too sparse or the vertical error is too high for honest contours.',
+      ? `Coverage ${pct(coverageFrac)} ${result.dtm.selection ? 'of the selected area' : 'of grid'} · relief ${result.elevationRangeM.toFixed(1)}${reliefSuffix}`
+      : (result.gate.reliefTooSmall
+        ?? 'No reliable contour interval: the scan is too sparse or the vertical error is too high for reliable contours.'),
   };
 
   return { groundConfidence, dtmQuality, contourReadiness, contoursRecommended };
+}
+
+// ── Card layout ─────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Split a formatted readiness value into a leading figure and a unit so the
+ * UI can set the number large and the unit as a small subscript. Examples:
+ *   "68%"          → { num: "68", unit: "%" }
+ *   "31% measured" → { num: "31", unit: "% measured" }
+ *   "1 m"          → { num: "1",  unit: "m" }
+ *   "Not ready"    → { num: "Not ready", unit: "" }  (no leading digit)
+ */
+export function splitReadinessValue(value: string): { num: string; unit: string } {
+  const m = /^(\d+(?:\.\d+)?)\s*(.*)$/.exec(value);
+  if (!m) return { num: value, unit: '' };
+  return { num: m[1], unit: m[2].trim() };
+}
+
+/**
+ * Decide how a readiness value + detail render across the card's two text slots.
+ * The subscript slot beside the big figure is narrow, so only a short, real unit
+ * ("m", "%", "ft", "% meas.") is allowed to sit there. A long, word-y annotation
+ * such as "(vertical unit unverified)" would collapse that slot into a
+ * one-char-per-line column, so it is kept out of the subscript and folded onto
+ * the normally-wrapping detail line instead (unless the detail already carries
+ * the same caveat, to avoid stating it twice).
+ */
+export function readinessCardParts(
+  value: string,
+  detail: string,
+): { num: string; unitText: string; detailText: string } {
+  const { num, unit } = splitReadinessValue(value);
+  const compactUnit = unit.replace(/\bmeasured\b/, 'meas.');
+  const unitIsCompact = compactUnit.length <= 8 && !compactUnit.includes('(');
+  const caveat = unitIsCompact ? '' : unit;
+  return {
+    num,
+    unitText: unitIsCompact ? compactUnit : '',
+    detailText: caveat && !detail.includes(caveat) ? `${detail} · ${caveat}` : detail,
+  };
 }

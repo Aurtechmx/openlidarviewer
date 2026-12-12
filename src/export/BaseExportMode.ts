@@ -30,8 +30,9 @@
  *     exporter is invoked once per click and resolves to a Blob.
  */
 
+import { shortCredit } from '../model/sourceCredit';
 import { BOUNDING_BOX_ESTIMATE } from '../analysis/streamingExtentRows';
-import * as THREE from 'three/webgpu';
+import { OrthographicCamera } from 'three/webgpu';
 import type { ColorMode } from '../render/colorModes';
 import type { CommonExportOptions, ExportContext, ExportMode, ExportResult, ExportSceneAdapter } from './types';
 import {
@@ -129,7 +130,7 @@ export function topDownOrthoCameraForAabb(
   aabb: readonly [number, number, number, number, number, number],
   forceWidth?: number,
   forceHeight?: number,
-): { camera: THREE.OrthographicCamera; width: number; height: number; aspect: number } {
+): { camera: OrthographicCamera; width: number; height: number; aspect: number } {
   const [minX, minY, minZ, maxX, maxY, maxZ] = aabb;
 
   // Footprint extents (X/Y) and depth (Z) of the AABB.
@@ -144,7 +145,7 @@ export function topDownOrthoCameraForAabb(
   // Camera sits directly above the AABB centre, looking straight down (-Z),
   // with `up` set to +Y so the rendered image has world-Y as the vertical
   // axis. The near/far span covers the whole AABB plus a small padding.
-  const camera = new THREE.OrthographicCamera(
+  const camera = new OrthographicCamera(
     -fpW / 2,
     fpW / 2,
     fpH / 2,
@@ -516,6 +517,7 @@ export async function runStudioExport(
   // another view's camera and another scan's CRS.
   const view = context.adapter.figureViewContext?.() ?? null;
   const crs = context.adapter.crsLabel();
+  const credits = context.adapter.sourceCredits?.() ?? [];
 
   // Class-filter scope stamp threaded from the call site (Viewer → main.ts).
   // Empty when no class is hidden, so the banner + card row are no-ops and the
@@ -529,7 +531,7 @@ export async function runStudioExport(
   // Draw the "showing N of M classes" caveat banner across the top of the
   // raster while a filter is active — the escape-hatch closure: a filtered
   // image can't leave the app without a class-scope stamp.
-  const composed = await composeClassScopeBannerOntoBlob(withReport, classScopeStamp);
+  const composed = await composeClassScopeBannerOntoBlob(withReport, classScopeStamp, credits.map(shortCredit));
 
   // Figure provenance, embedded after every canvas re-encode is done, but
   // SOURCED at capture time above. The colour mode recorded is the one this
@@ -571,6 +573,7 @@ export async function runStudioExport(
     provenanceSource: context.adapter.provenanceSource?.() ?? null,
     presentation,
     reconstructedShare: null,
+    sourceCredits: credits,
   });
 
   return {

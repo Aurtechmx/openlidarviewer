@@ -93,7 +93,7 @@ export function buildFindingsPanel(deps: FindingsPanelDeps): MountedFindingsPane
 
   const render = (): void => {
     const all = findings.all;
-    header.textContent = `Findings — ${all.length}`;
+    header.textContent = `Findings: ${all.length}`;
     list.replaceChildren();
     if (all.length === 0) {
       list.append(el('p', { className: 'olv-findings-empty', text: 'No findings yet. Add current measurements to start the ledger.' }));
@@ -183,7 +183,7 @@ export function buildFindingsPanel(deps: FindingsPanelDeps): MountedFindingsPane
     setStatus(`Cleared ${cleared.findings.length} finding(s). `);
     const undo = el('button', { className: 'olv-findings-undo', text: 'Undo' });
     undo.type = 'button';
-    undo.title = 'Restore the findings you just cleared.';
+    undo.title = 'Restore the findings from the last clear.';
     undo.addEventListener('click', () => {
       if (undoOffer !== cleared) return;
       findings.restore(cleared);

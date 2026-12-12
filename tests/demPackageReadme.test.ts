@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { buildDemReadme, type DemReadmeOptions } from '../src/terrain/export/demPackage';
+import { analysedBasisOf } from '../src/terrain/export/analysedBasis';
 import type { AnalyseContoursResult } from '../src/terrain/contour/analyseContours';
 
 const COLS = 2;
@@ -105,7 +106,7 @@ describe('buildDemReadme — always-on metadata', () => {
     // user-facing vocabulary every export uses (Good / Ready) rather than the
     // gate-internal tokens (ready / available). This is a superset, not a
     // weakening — the README now agrees word-for-word with the other exports.
-    expect(txt).toMatch(/Quality gate/i);
+    expect(txt).toMatch(/Quality check/i);
     expect(txt).toMatch(/Surface quality\s+Good/);
     expect(txt).toMatch(/Export readiness\s+Ready/);
     expect(txt).toMatch(/not survey-grade/i);
@@ -328,13 +329,14 @@ describe('the surface digest the package ships', () => {
   it('prints a digest for the emitted surface', () => {
     const txt = buildDemReadme({ result: readyResult(), ...OPTS });
     expect(txt).toContain('Surface digest');
-    expect(txt).toMatch(/Surface digest\s+[0-9a-f]{64}/);
+    expect(txt).toMatch(/Surface digest olv-dem-surface\/2 [0-9a-f]{64}/);
+    expect(txt).toContain('A digest without the olv-dem-surface/2 tag comes from an earlier export.');
   });
 
   it('gives the same surface the same digest', () => {
     const a = buildDemReadme({ result: readyResult(), ...OPTS });
     const b = buildDemReadme({ result: readyResult(), ...OPTS });
-    const digest = (s: string) => /Surface digest\s+([0-9a-f]{64})/.exec(s)?.[1];
+    const digest = (s: string) => /Surface digest olv-dem-surface\/2 ([0-9a-f]{64})/.exec(s)?.[1];
     expect(digest(a)).toBe(digest(b));
   });
 
@@ -343,7 +345,7 @@ describe('the surface digest the package ships', () => {
     // so the digest has to be read before the surface is touched and the cell
     // put back afterwards.
     const digest = (): string | undefined =>
-      /Surface digest\s+([0-9a-f]{64})/.exec(buildDemReadme({ result: readyResult(), ...OPTS }))?.[1];
+      /Surface digest olv-dem-surface\/2 ([0-9a-f]{64})/.exec(buildDemReadme({ result: readyResult(), ...OPTS }))?.[1];
 
     const before = digest();
     const original = Z[0];
@@ -444,6 +446,62 @@ describe('the evidence contract the README explains', () => {
     const { buildEvidenceContractView } = await import('../src/validation/evidenceBoundaryInspector');
     const { dtmArtifactClaims } = await import('../src/terrain/export/exportProvenance');
     const view = buildEvidenceContractView(dtmArtifactClaims(readyResult())[0]);
-    expect(txt).toContain(view.applicabilityVerdict);
+    if (view.resolutionState === 'external-evidence-out-of-scope') {
+      expect(txt).toMatch(/Resolution\s+outside the registered studies/);
+      expect(txt).toMatch(/Verdict\s+The registered studies do not cover this surface as a whole/);
+    } else {
+      expect(txt).toContain(view.applicabilityVerdict);
+    }
+  });
+
+  it('states levels and the resolution in words, and its verdict agrees with Effective', async () => {
+    const { renderEvidenceContract } = await import('../src/terrain/export/demPackage');
+    const text = renderEvidenceContract({
+      claimId: 'DTM',
+      baselineEvidence: 'E4_CROSS_IMPLEMENTATION_VALIDATED',
+      effectiveEvidence: null,
+      resolutionState: 'external-evidence-out-of-scope',
+      matchedStudy: null,
+      applicabilityVerdict: 'Not covered by the registered studies: they cover PS-DTM-MEDIAN-CELL1-ORIGIN0, and this artifact was built with PS-DTM-LIVE-MEDIAN-FILL, so no evidence level is inherited.',
+      envelopeChecks: [],
+    }, { cellSizeM: 2, origin: 'data-minimum' }).join('\n');
+    expect(text).toMatch(/Baseline\s+E4 \(Cross-implementation validated\)$/m);
+    expect(text).toMatch(/Effective\s+E4 \(Cross-implementation validated\) on measured cells/);
+    expect(text).toMatch(/Resolution\s+outside the registered studies$/m);
+    expect(text).toMatch(/Verdict\s+.*Its measured cells are covered, at the level under Effective\./);
+    expect(text).not.toMatch(/E4_|external-evidence-out-of-scope|PS-DTM-|no evidence level is inherited/);
+  });
+});
+
+describe('the passport and README in one DEM package agree on evidence', () => {
+  it('records the baseline level the README states', async () => {
+    const { buildDemPackage } = await import('../src/terrain/export/demPackage');
+    const { extractEntry } = await import('./helpers/zipReader');
+    const zip = buildDemPackage(readyResult(), { basename: 'terrain', linearUnit: 'metre' });
+    const passport = JSON.parse(new TextDecoder().decode(extractEntry(zip, 'terrain-dtm.tif.olv-passport.json')!));
+    const readme = new TextDecoder().decode(extractEntry(zip, 'terrain-README.txt')!);
+    const baseline = /Baseline\s+(E\d)/.exec(readme)?.[1];
+    expect(baseline).toBeDefined();
+    expect(String(passport.evidence.baseline)).toMatch(new RegExp(`^${baseline}(_|$)`));
+    expect(passport.evidence.effective).toBeNull();
+    expect(passport.evidence.resolutionState).not.toBe('unresolved');
+  });
+});
+
+describe('the README coverage line names its base', () => {
+  it('says the shares are of the grid', () => {
+    const txt = buildDemReadme({ result: readyResult(), ...OPTS });
+    expect(txt).toMatch(/Coverage\s+\d+% measured, \d+% interpolated \(of grid\)/);
+  });
+});
+
+describe('buildDemReadme: coverage on a sampled basis', () => {
+  it('qualifies a full grid built from the analysis subsample', () => {
+    const analysedBasis = analysedBasisOf({ coverage: 'full', pointCount: 992_580 }, 248_145, 992_580);
+    const txt = buildDemReadme({ result: readyResult(), ...OPTS, analysedBasis });
+    expect(txt).toContain('full (every point of the analysis subsample participated)');
+    expect(txt).not.toContain('every point handed to the analysis participated');
+    expect(txt).toContain('Coverage: full (analysis subsample);');
+    expect(txt).not.toMatch(/Coverage: full;/);
   });
 });

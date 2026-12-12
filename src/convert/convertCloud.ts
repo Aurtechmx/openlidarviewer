@@ -9,19 +9,27 @@
  * `reproject.ts`; everything else is dependency-free.
  */
 
+import { creditLines, sourceCreditsOf } from '../model/sourceCredit';
 import { exportDigestLines } from '../science/exportDigestRecord';
-import { DISPLAY_SAMPLE_SUFFIX, displaySampleLine, pointBasisLine } from '../export/exportSummary';
+import { DISPLAY_SAMPLE_SUFFIX, pointBasisLine } from '../export/exportSummary';
 import { truncationOf } from '../io/truncation';
-import { safeEntryName, singleLine } from '../export/safeText';
-import { classEditLine, classesEdited, pointBasisOfCloud, softwareLine, sourceFileLine } from '../export/exportProvenanceLines';
+import { exportSelection, inheritedSelectionLine, inheritedSelectionOf, inheritedSelectionText, subsetLine, xyzSelectionLine, type InheritedSelection } from '../io/olvSelection';
+import { asciiFold, safeEntryName, singleLine } from '../export/safeText';
+import { classEditLine, classesEdited, derivedClassLine, pointBasisOfCloud, softwareLine, sourceFileLine, unknownClassOriginLine } from '../export/exportProvenanceLines';
 import type { PointCloud } from '../model/PointCloud';
+import { olvDeclarationLine } from '../io/olvDeclaration';
+import { countNoDataTime, noDataTimeAt, validityColumns } from '../io/lasExtraBytes';
+import { holdsPointTime } from '../io/sourceSpectral';
 import type { CrsInfo } from '../io/crs';
-import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, countAttributeInvalid, intensityNormalisationLine } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, countAttributeInvalid, intensityNormalisationLine } from '../model/PointCloud';
 import { planAxisHandling, rotateYUpToZUp, yUpRotationEvent } from './axisHandling';
-import { cloudToGlobal } from './globalPoints';
+import { cloudToGlobal, type GlobalPoints } from './globalPoints';
+import { acquisitionMissing, acquisitionNotReadEvent } from './acquisitionFields';
+import { syntheticReturnsDroppedEvent, writesSyntheticReturns } from './returnMetadataEvents';
 import { las14Availability } from './las14Availability';
 import { describeLoss, inspectLegacyConversion } from '../lasSemantics';
 import { legacyClassReinterpretationRefusal, planClassSemantics } from './classSemantics';
+import { planClassLookup } from './classLookupPlan';
 import {
   acquisitionEvents,
   acquisitionLossRefusal,
@@ -79,11 +87,17 @@ function legacyOverlapDropRefusal(points: number): string {
     `Choose LAS 1.4 to keep it, or tick "${LEGACY_OVERLAP_DROP_OPT_IN}" to write the base class without it.`
   );
 }
+import { spectralLosses, spectralLossRefusal, spectralLossSentence, validityUnconfirmedLine } from './spectralLoss';
+import { GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD, SOURCE_INTENSITY_FIELD, extraBytesNames, withIntensityExtraBytes, type RenamedField } from './intensityExtraBytes';
+
+/** The most Extra Bytes a LAS 1.4 point record of format 8 (38 bytes) can carry. */
+const MAX_EXTRA_BYTES_14 = 0xffff - 38;
 import { planLas14Crs, writeLas, writeLas14 } from './writeLas';
 import { outputCrsKind } from './outputCrsKind';
 import { planQuantisation } from './lasQuantisation';
 import { spatialContextFrom, verticalMetresPerUnit } from '../geo/SpatialContext';
-import { planLasVertical, verifyLasVertical, verifyLasWktVertical } from './lasVerticalIdentity';
+import { knownVerticalCrs } from '../geo/height';
+import { assumedHeightScaleOf, planLasVertical, planTextVertical, verifyLasVertical, verifyLasWktVertical } from './lasVerticalIdentity';
 import { writeXyzBytes, writeAscBytes } from './writeAscii';
 import { wktForEpsg } from '../io/epsgWkt';
 import { reprojectGlobal } from './reproject';
@@ -203,17 +217,24 @@ export function convertCloud(
   const intensityLine = cloud.intensity ? intensityNormalisationLine(cloud.metadata) : null;
   const lines = [
     ...(opts.digests ? exportDigestLines(opts.digests) : []),
-    ...(opts.displaySample ? [displaySampleLine(opts.displaySample)] : []),
-    pointBasisFor(cloud, opts),
+    ...pointBasisFor(cloud, opts),
     ...(opts.scopeNote ? [opts.scopeNote] : []),
     // XYZ output carries no intensity column, so it has nothing to qualify.
     ...(intensityLine && opts.format !== 'xyz' ? [intensityLine] : []),
     classEditLine(
       opts.classesEdited ?? classesEdited({ provenance: cloud.classificationProvenance, editEpoch: 0 }),
       opts.omitClassification === true,
+      cloud.classMark.edited === true,
+      cloud.classificationProvenance === 'source' && cloud.classMark.originUnknown === true,
     ),
+    // A validity field a streamed source has not confirmed as flags is not applied, and says so.
+    ...(cloud.metadata?.spectral?.validityUnconfirmed ?? []).map((f) =>
+      validityUnconfirmedLine(f, opts.format === 'las14' && cloud.extraBytes !== undefined && cloud.extraBytesRecord !== undefined)),
+    // Derived codes say so, with the method, in every file that carries them.
+    ...[derivedClassLine({ provenance: cloud.classificationProvenance, method: cloud.derivedMethod, filled: cloud.classMark.filled }, opts.omitClassification === true),
+      unknownClassOriginLine(cloud.classificationProvenance === 'source' && cloud.classMark.originUnknown === true, opts.omitClassification === true)].filter((l): l is string => l !== null),
   ];
-  const provenance = lines.map(singleLine);
+  const provenance = [...lines, ...creditLines(sourceCreditsOf(cloud)).map((c) => `Source credit: ${c}`)].map(singleLine);
   // ASCII has no header slot for the build or the source name, so both lead its comment lines.
   const asciiProvenanceBase = [softwareLine(), sourceFileLine(cloud.name), ...provenance];
   // The RESOLVED source CRS (CrsService), when the caller supplies it, is the
@@ -278,7 +299,7 @@ export function convertCloud(
     if (sourceEpsg != null && sourceEpsg !== outEpsg) {
       log.push({
         level: 'warn',
-        message: `Overriding the file's CRS (${epsgLabel(sourceEpsg)}) without moving points — use Reproject to transform coordinates.`,
+        message: `Overriding the file's CRS (${epsgLabel(sourceEpsg)}) without moving points: use Reproject to transform coordinates.`,
       });
     }
   } else {
@@ -321,17 +342,17 @@ export function convertCloud(
       // status and log say "approximate", never a clean "reprojected ✓".
       reprojectApplied = true;
       outEpsg = opts.targetEpsg;
-      crsNote = `${r.note} — APPROXIMATE datum shift`;
+      crsNote = `${r.note}: APPROXIMATE datum shift`;
       log.push({ level: 'warn', message: `${r.note}, but ${r.datumCaveat}.` });
       // Carry that same caveat INTO the file. The UI report is not the
       // deliverable; a downstream reader only has the bytes, so the
       // approximation must be recorded there too (LAS Text Area Description
       // VLR, ASCII `# datum-transform:` header). Coordinates are untouched.
-      datumNote = `APPROXIMATE — ${r.datumCaveat}`;
+      datumNote = `APPROXIMATE: ${r.datumCaveat}`;
     } else {
       // Could not resolve a transform — keep source CRS, warn loudly.
       outEpsg = sourceEpsg;
-      crsNote = `reproject skipped — ${r.note}`;
+      crsNote = `reproject skipped: ${r.note}`;
       log.push({ level: 'warn', message: r.note });
     }
   }
@@ -341,38 +362,85 @@ export function convertCloud(
   // were a producer classification). Written as class 0 by the LAS writers.
   if (opts.omitClassification && g.classification) {
     g = { ...g, classification: undefined };
-    log.push({ level: 'info', message: 'Classification omitted at the user’s request — written as class 0.' });
+    log.push({ level: 'info', message: 'Classification omitted at the user’s request: written as class 0.' });
   }
 
-  // Colour / intensity the source flags invalid have no null value in LAS, so
-  // the attribute is left out of the whole file there; the ASCII writers write
-  // `nan` for the flagged rows instead. Either way the file says so.
+  // Colour and intensity the source marks missing have no null value in LAS.
+  // LAS 1.4 keeps the measured samples and marks the missing ones in Extra
+  // Bytes fields (see intensityExtraBytes.ts); LAS 1.2, which cannot, writes
+  // intensity 0 and leaves colour out of the whole file, as a reduced copy
+  // (see spectralLoss.ts). The ASCII writers write `nan` for the missing rows.
+  // Either way the file says so.
+  const isLasTarget = opts.format === 'las' || opts.format === 'las14';
+  const intensityMissing = (isLasTarget || opts.format === 'asc') && g.intensity
+    ? countAttributeInvalid(g.attributeInvalid, ATTR_INTENSITY_INVALID, g.count)
+    : 0;
+  let colourMissing = 0;
   {
-    const isLas = opts.format === 'las' || opts.format === 'las14';
+    const isLas = isLasTarget;
     const carriesColour = isLas || opts.format === 'xyz';
-    const carriesIntensity = isLas || opts.format === 'asc';
     const badColour = carriesColour && g.colors ? countAttributeInvalid(g.attributeInvalid, ATTR_COLOUR_INVALID, g.count) : 0;
-    const badIntensity = carriesIntensity && g.intensity ? countAttributeInvalid(g.attributeInvalid, ATTR_INTENSITY_INVALID, g.count) : 0;
+    colourMissing = isLas ? badColour : 0;
+    // LAS reports a missing intensity below, with the field that marks it.
+    const badIntensity = opts.format === 'asc' ? intensityMissing : 0;
     const pts = (k: number): string => `${k.toLocaleString('en-US')} point${k === 1 ? '' : 's'}`;
     const names = [badColour > 0 ? `colour (${pts(badColour)})` : '', badIntensity > 0 ? `intensity (${pts(badIntensity)})` : ''].filter(Boolean).join(' and ');
-    if (names) {
-      if (isLas) {
-        g = { ...g, ...(badColour > 0 ? { colors: undefined } : {}), ...(badIntensity > 0 ? { intensity: undefined } : {}) };
+    // A missing sample is written as 0 in the LAS intensity field, whatever
+    // the store holds for it.
+    if (isLas && intensityMissing > 0 && g.intensity && g.attributeInvalid) {
+      const intensity = g.intensity.slice();
+      for (let i = 0; i < g.count; i++) if ((g.attributeInvalid[i] & ATTR_INTENSITY_INVALID) !== 0) intensity[i] = 0;
+      g = { ...g, intensity };
+    }
+    // LAS 1.4 writes colour 0 for a missing sample and marks it in rgb_valid.
+    const marksColour = opts.format === 'las14';
+    if (marksColour && badColour > 0 && g.colors && g.attributeInvalid) {
+      const colors = g.colors.slice();
+      const rgb16 = g.rgb16?.slice();
+      for (let i = 0; i < g.count; i++) {
+        if ((g.attributeInvalid[i] & ATTR_COLOUR_INVALID) === 0) continue;
+        colors.fill(0, i * 3, i * 3 + 3);
+        rgb16?.fill(0, i * 3, i * 3 + 3);
       }
+      g = { ...g, colors, ...(rgb16 ? { rgb16 } : {}) };
+    }
+    if (names) {
+      if (isLas && !marksColour) g = { ...g, colors: undefined };
       record({
         id: 'attribute-invalid',
-        kind: 'dropped',
-        level: 'warn',
+        kind: marksColour ? 'translated' : 'dropped',
+        level: marksColour ? 'info' : 'warn',
         points: Math.max(badColour, badIntensity),
-        message: isLas
-          ? `The source flags ${names} as invalid and LAS has no null value, so ${[
-              badColour > 0 ? 'colour is left out of the whole file (a point format without colour is written)' : '',
-              badIntensity > 0 ? 'intensity is left out of the whole file (the field holds 0 for every point and carries no measurement)' : '',
-            ].filter(Boolean).join(' and ')}.`
+        message: marksColour
+          ? `${pts(badColour)} ${badColour === 1 ? 'has' : 'have'} no colour measurement: ${badColour === 1 ? 'it is' : 'they are'} written with colour 0, and the Extra Bytes field ${RGB_VALID_FIELD} is 0 there and 1 for every measured colour.`
+          : isLas
+          ? `The source flags ${names} as invalid and LAS has no null value, so colour is left out of the whole file (a point format without colour is written).`
           : `The source flags ${names} as invalid; those values are written as nan, meaning unavailable.`,
         acknowledged: false,
       });
     }
+  }
+
+  // Acquisition fields the source format carries and the points do not hold
+  // are written as 0. The export reads them from the source where it can; when
+  // it could not, the fields are named here and in the file.
+  const notRead = acquisitionNotReadEvent(acquisitionMissing({ ...g, metadata: cloud.metadata }, opts.format), g.count);
+  if (notRead) record(notRead);
+  // A GPS time the source marks invalid: LAS 1.4 marks it in gps_time_valid, LAS 1.2 cannot.
+  const timeMissing = isLasTarget && g.gpsTime ? countAttributeInvalid(g.attributeInvalid, ATTR_TIME_INVALID, g.count) : 0;
+  // Nor a time whose gps_time_valid flag is no-data: LAS 1.2 drops the flag.
+  const timeUnknown = opts.format === 'las' ? countNoDataTime(g, g.count, ATTR_TIME_INVALID, timeFlagNotFlag(cloud, [])) : 0;
+  const losses = spectralLosses(cloud.metadata?.spectral, { ...g, intensityMissing, colourMissing, timeMissing, timeUnknown }, opts.format);
+  if (losses.length > 0) {
+    if (!opts.allowSpectralLoss) return fail(spectralLossRefusal(losses), crsNote);
+    record({
+      id: 'spectral-reduced', kind: 'dropped', level: 'warn', points: g.count,
+      message: `Reduced copy of the source. ${spectralLossSentence(losses)}`, acknowledged: true,
+    });
+  } else if (g.rgb16 || g.nir || (g.extraBytes && opts.format === 'las14')) {
+    log.push({ level: 'info', message: g.extraBytes && opts.format === 'las14'
+      ? 'RGB, NIR and extra bytes are written as stored in the source records.'
+      : 'RGB and NIR are written as stored in the source records.' });
   }
 
   // Geographic (degrees) or not decides the GeoKey that carries the code, the
@@ -384,6 +452,10 @@ export function convertCloud(
   const kind = outputCrsKind({ mode, reprojectApplied, outEpsg, sourceEpsg, sourceCrs });
   if (!kind.ok) return fail(kind.message, crsNote);
   const geo = kind.geographic;
+  // x and y the source names as longitude and latitude, with no CRS to say so:
+  // degrees for the decimals and the LAS scale only. No CRS or datum is written.
+  const degreesWithoutCrs = !geo && outEpsg == null && !reprojectApplied && cloud.metadata?.horizontalUnit?.unit === 'degree';
+  const angularXY = geo || degreesWithoutCrs;
   if (mode === 'assign' && kind.unit != null) {
     log.push({
       level: 'info',
@@ -417,7 +489,7 @@ export function convertCloud(
     if (opts.format === 'las' && outEpsg != null && !isGeoTiffEpsgCode(outEpsg)) {
       log.push({
         level: 'warn',
-        message: `EPSG:${outEpsg} is outside 1024 to 32766, the range a LAS GeoKey records as an EPSG code — the file is written without a CRS tag.`,
+        message: `EPSG:${outEpsg} is outside 1024 to 32766, the range a LAS GeoKey records as an EPSG code: the file is written without a CRS tag.`,
       });
     }
     // Linear unit: kept files carry the source unit; output that was ACTUALLY
@@ -451,7 +523,7 @@ export function convertCloud(
         crsNote,
       );
     }
-    const vertical = planLasVertical(srcCtx, sourceCrs != null, mode);
+    const vertical = planLasVertical(srcCtx, sourceCrs != null, mode, assumedHeightScaleOf(outEpsg, geo));
     if (!vertical.ok) return fail(vertical.message, crsNote);
     if (vertical.warning) log.push({ level: 'warn', message: vertical.warning });
     // Keep the source file's own scale and offset when they can represent
@@ -464,13 +536,19 @@ export function convertCloud(
         : rotatedToZUp
           ? 'the axes were rotated into the Z-up frame'
           : null,
-      angularOutput: geo,
+      angularOutput: angularXY,
     });
     log.push({ level: 'info', message: quantPlan.line });
     if (geo && quantPlan.use == null) {
       log.push({ level: 'info', message: 'X and Y are written at 1e-7 degree steps because the output CRS is geographic.' });
+    } else if (degreesWithoutCrs && quantPlan.use == null) {
+      log.push({ level: 'info', message: 'X and Y are written at 1e-7 degree steps because the source names them longitude and latitude. No CRS is written.' });
     }
+    const degreeScale: [number, number, number] | undefined = degreesWithoutCrs ? [1e-7, 1e-7, 0.001] : undefined;
     const lasProvenance = [...provenance, quantPlan.line];
+    // The machine-readable facts this viewer reads back when it reopens the
+    // file. A LAS 1.4 write states them again below for the Extra Bytes it writes.
+    const declaration = lasDeclarationLines(cloud, g, opts, [], []);
     // Global Encoding bit 0 on the source, when it declared one. undefined
     // leaves the writer's modern default in place for a source that carries no
     // such declaration at all.
@@ -496,8 +574,14 @@ export function convertCloud(
         count: g.count,
         target: 'extended',
       });
+      const lookup14 = planClassLookup({
+        entries: cloud.metadata?.classLookup, provenance: cloud.classificationProvenance,
+        producer: cloud.originalClassification, live: g.classification, written: semantics.classification,
+        count: g.count, target: 'extended',
+      });
       g = { ...g, classification: semantics.classification, classificationFlags: semantics.classificationFlags };
       record(...semantics.events);
+      record(...lookup14.events);
       // The same options writeLas14 passes, so the writer's own plan can never
       // differ from this refusal: the horizontal unit decides whether a declared
       // height unit with no vertical datum is one a WKT reader would assume.
@@ -523,19 +607,66 @@ export function convertCloud(
             `${crsPlan.evlr ? ', in an extended VLR because it exceeds the 65,535-byte VLR limit' : ''}.`,
         });
       }
-      const record14 = fitProvenance(lasProvenance, datumNote, events);
+      // Intensity the 16-bit field does not hold exactly, and the samples the
+      // source marks missing, go in Extra Bytes fields beside it.
+      const kept = withIntensityExtraBytes(g);
+      if (kept.points !== g) {
+        const width = kept.points.extraBytes!.length / g.count;
+        if (width > MAX_EXTRA_BYTES_14) {
+          return fail(`LAS 1.4 was not written: the intensity and colour fields would make ${width} extra bytes per point, more than a LAS 1.4 record holds. Export as ASC to keep the intensity.`, crsNote);
+        }
+        g = kept.points;
+        if (kept.measured) {
+          record({
+            id: 'intensity-measured', kind: 'translated', level: 'info', points: g.count, acknowledged: false,
+            message: `The intensity field holds 16-bit integers; the measured intensity of every point is kept in the Extra Bytes field ${SOURCE_INTENSITY_FIELD} (double).`,
+          });
+        }
+        if (kept.missing > 0) {
+          record({
+            id: 'intensity-missing', kind: 'translated', level: 'info', points: kept.missing, acknowledged: false,
+            message: `${kept.missing.toLocaleString('en-US')} point${kept.missing === 1 ? ' has' : 's have'} no intensity measurement: the intensity field holds 0 there, and the Extra Bytes field ${INTENSITY_VALID_FIELD} is 0 there and 1 for every measured value.`,
+          });
+        }
+        if (kept.timeMissing > 0) {
+          record({
+            id: 'time-invalid', kind: 'translated', level: 'info', points: kept.timeMissing, acknowledged: false,
+            message: `${kept.timeMissing.toLocaleString('en-US')} point${kept.timeMissing === 1 ? ' has' : 's have'} no valid GPS time: the Extra Bytes field ${GPS_TIME_VALID_FIELD} is 0 there and 1 for every valid time.`,
+          });
+        }
+        for (const r of kept.renamed) {
+          record({
+            id: `validity-renamed-${r.from}`, kind: 'translated', level: 'info', points: g.count, acknowledged: false,
+            message: `The source's Extra Bytes field ${r.from} is not a 0/1 flag, so it is kept as stored under the name ${r.to}, and ${r.from} holds the flags.`,
+          });
+        }
+      }
+      const declaration14 = lasDeclarationLines(cloud, g, opts, kept.fromMask, kept.renamed);
+      const record14 = fitProvenance(lasProvenance, datumNote, events, declaration14);
       if (record14.trimmed) log.push({ level: 'warn', message: provenanceTrimmedMessage(record14.eventsOmitted) });
+      // Global Encoding bit 3, from the source's declaration or from the writer
+      // filling return 1 of 1; never the source's word copied whole.
+      const syntheticReturnNumbers = writesSyntheticReturns(cloud.metadata?.syntheticReturnNumbers, g);
+      if (syntheticReturnNumbers) {
+        log.push({ level: 'info', message: g.returnNumber
+          ? 'The source declares its return numbers generated; the file declares the same.'
+          : 'The source has no return numbers, so each point is written as return 1 of 1 and the file declares them generated.' });
+      }
       bytes = writeLas14(g, {
+        createdAt: opts.createdAt ?? null,
         gpsStandardTime: gpsStandardFromSource,
+        syntheticReturnNumbers,
         epsg: outEpsg ?? undefined,
         isGeographic: geo,
         linearUnitCode,
+        scale: degreeScale,
         verticalEpsg: vertical.verticalEpsg,
         verticalUnitCode: vertical.unitCode,
         wkt: crsPlan.wkt,
         description: datumNote,
         provenance: record14.lines,
         quantisation: quantPlan.use ?? undefined,
+        classLookup: lookup14.entries,
       });
     } else {
       // LAS 1.2 stores the classification in 5 bits and the writer masks
@@ -545,8 +676,9 @@ export function convertCloud(
       // ahead and the wrap is logged with its arithmetic. Only the `count`
       // records the writer emits are judged.
       const wrap = countLegacyClassWrap(g.classification?.subarray(0, g.count));
-      // Return number and number of returns are 3 bits each in LAS 1.2, and the
-      // writer clamps them to 7, which changes which return a point is.
+      // LAS 1.2 defines at most five returns per pulse, and the writer clamps
+      // the return number and number of returns to 5, which changes which
+      // return a point is.
       const clamped = countLegacyReturnClamp(g.returnNumber, g.returnCount, g.count);
       // The scan angle is clipped to 90 degrees and the scanner channel has no
       // field.
@@ -599,6 +731,9 @@ export function convertCloud(
         });
       }
       record(...acquisitionEvents(acquisition, acquisitionLoss));
+      // Global Encoding bit 3 has no LAS 1.2 equivalent.
+      const syntheticDropped = syntheticReturnsDroppedEvent(cloud.metadata?.syntheticReturnNumbers, g.count);
+      if (syntheticDropped) record(syntheticDropped);
       // Only reached when the request allowed these losses, so the record
       // says the loss was allowed.
       record(...semantics.events.map((e) => (e.kind === 'reinterpreted' ? { ...e, acknowledged: true } : e)));
@@ -606,12 +741,19 @@ export function convertCloud(
         const loss = describeLoss(inspectLegacyConversion([], true), LEGACY_PDRF_FOR_LOSS);
         record({
           id: 'overlap-dropped', kind: 'dropped', level: 'warn', points: overlapped, acknowledged: true,
-          message: `LAS 1.2 cannot record the overlap flag \u2014 ${overlapped.toLocaleString('en-US')} point${overlapped === 1 ? '' : 's'} ${overlapped === 1 ? 'carries' : 'carry'} it and ${loss}; the base class is written and the overlap mark is dropped. Use LAS 1.4 to preserve it.`,
+          message: `LAS 1.2 cannot record the overlap flag: ${overlapped.toLocaleString('en-US')} point${overlapped === 1 ? '' : 's'} ${overlapped === 1 ? 'carries' : 'carry'} it and ${loss}; the base class is written and the overlap mark is dropped. Use LAS 1.4 to preserve it.`,
         });
       }
-      const recordLegacy = fitProvenance(lasProvenance, datumNote, events);
+      const lookupLegacy = planClassLookup({
+        entries: cloud.metadata?.classLookup, provenance: cloud.classificationProvenance,
+        producer: cloud.originalClassification, live: g.classification, written: g.classification,
+        count: g.count, target: 'legacy',
+      });
+      record(...lookupLegacy.events);
+      const recordLegacy = fitProvenance(lasProvenance, datumNote, events, declaration);
       if (recordLegacy.trimmed) log.push({ level: 'warn', message: provenanceTrimmedMessage(recordLegacy.eventsOmitted) });
       bytes = writeLas(g, {
+        createdAt: opts.createdAt ?? null,
         // Declare the time the source declared. Adjusted Standard GPS Time and
         // GPS Week Time are different quantities, so carrying the values across
         // unchanged while relabelling them changes what they mean. A source
@@ -620,11 +762,13 @@ export function convertCloud(
         epsg: outEpsg ?? undefined,
         isGeographic: geo,
         linearUnitCode,
+        scale: degreeScale,
         verticalEpsg: vertical.verticalEpsg,
         verticalUnitCode: vertical.unitCode,
         description: datumNote,
         provenance: recordLegacy.lines,
         quantisation: quantPlan.use ?? undefined,
+        classLookup: lookupLegacy.entries,
       });
     }
     const z = zRange(g);
@@ -636,11 +780,29 @@ export function convertCloud(
     // and in the file's own header.
     const dropped = asciiDroppedFieldsEvent(g, opts.format === 'asc' ? 'asc' : 'xyz');
     if (dropped) record(dropped);
-    const asciiProvenance = [...asciiProvenanceBase, ...events.map(eventRecordLine)];
+    const history = selectionHistory(cloud, g.count, opts);
+    const asciiProvenance = [...asciiProvenanceBase, ...events.map(eventRecordLine), ...(history ? [xyzSelectionLine(history)] : [])];
+    // No mode moves Z, so the heights keep the source's vertical CRS. Its code
+    // is written only when the code's own unit is the unit the heights are in.
+    const vCode = outEpsg != null ? sourceCrs?.verticalEpsg : undefined;
+    const vCodeUnit = knownVerticalCrs(vCode)?.metresPerUnit;
+    const zUnit = sourceCrs ? verticalMetresPerUnit(spatialContextFrom(sourceCrs), 'horizontal-when-known') : undefined;
+    const verticalEpsg = vCode != null && vCodeUnit !== undefined && zUnit !== undefined && Math.abs(vCodeUnit - zUnit) < 1e-12 ? vCode : null;
+    // The height unit is written on its own line, apart from the datum, but
+    // only when the source declares it: a unit borrowed from the horizontal
+    // one stays unwritten, so the reopened file says it is assumed.
+    // After Assign or Reproject an undeclared unit is written and marked assumed
+    // when the output would read differently; unknown heights refuse there.
+    const srcCtx = sourceCrs ? spatialContextFrom(sourceCrs) : null;
+    const declaredUnit = !srcCtx ? null : srcCtx.verticalScaleState === 'invalid' ? Number.NaN : verticalMetresPerUnit(srcCtx, 'none') ?? null;
+    const textVertical = srcCtx ? planTextVertical(declaredUnit, zUnit, mode, assumedHeightScaleOf(outEpsg, angularXY)) : { ok: true as const, toMetres: null, assumed: false };
+    if (!textVertical.ok) return fail(textVertical.message, crsNote);
+    const verticalUnitToMetres = textVertical.toMetres;
+    const verticalUnitAssumed = textVertical.assumed;
     bytes =
       opts.format === 'asc'
-        ? writeAscBytes(g, { precision: opts.asciiPrecision, epsg: outEpsg, crsName: sourceCrs?.name ?? null, geographic: geo, datumNote, provenance: asciiProvenance })
-        : writeXyzBytes(g, opts.asciiPrecision ?? 3, geo, datumNote, asciiProvenance, { epsg: outEpsg, crsName: sourceCrs?.name ?? null });
+        ? writeAscBytes(g, { precision: opts.asciiPrecision, epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, crsName: sourceCrs?.name ?? null, geographic: angularXY, datumNote, provenance: asciiProvenance })
+        : writeXyzBytes(g, opts.asciiPrecision ?? 3, angularXY, datumNote, asciiProvenance, { epsg: outEpsg, verticalEpsg, verticalUnitToMetres, verticalUnitAssumed, crsName: sourceCrs?.name ?? null });
   }
 
   log.push({ level: 'info', message: `Wrote ${g.count.toLocaleString('en-US')} points as ${spec.label}.` });
@@ -676,17 +838,130 @@ export function convertCloud(
   }
 }
 
+/**
+ * The declaration line for a LAS write (`io/olvDeclaration.ts`), as a list of
+ * none or one. The class origin is declared for codes that are cleared,
+ * derived, edited by hand or of unknown origin; the time fact when the source holds measured time
+ * and every valid written value is 0, which a reader would otherwise take for
+ * no time at all. `g` holds the Extra Bytes the file carries, `fromMask`
+ * names the validity fields among them that hold flags written from the mask,
+ * and `renamed` the source fields this write renamed.
+ */
+function lasDeclarationLines(cloud: PointCloud, g: GlobalPoints, opts: ConvertOptions, fromMask: readonly string[], renamed: readonly RenamedField[]): string[] {
+  const prov = cloud.classificationProvenance;
+  const withClasses = opts.omitClassification !== true && prov !== 'none' && g.classification !== undefined;
+  const handEdited = opts.classesHandEdited ?? (prov === 'source' && opts.classesEdited === true);
+  const line = olvDeclarationLine({
+    ...(withClasses
+      ? { classOrigin: { state: prov, method: cloud.derivedMethod, filled: cloud.classMark.filled === true, edited: cloud.classMark.edited === true || handEdited, originUnknown: prov === 'source' && cloud.classMark.originUnknown === true } }
+      : {}),
+    gpsTimeMeasured: cloud.metadata?.spectral?.pointTime === true && g.gpsTime !== undefined
+      && !holdsPointTime(g.gpsTime.subarray(0, g.count), g.attributeInvalid?.subarray(0, g.count), ATTR_TIME_INVALID)
+      && writesMeasuredZeroTime(cloud, g, opts, fromMask),
+    ...writtenValidityMeaning(cloud, g, opts, fromMask, renamed),
+    // --- Selection history keys (sel-*) ---
+    ...((): { selection?: InheritedSelection } => { const h = selectionHistory(cloud, g.count, opts); return h ? { selection: h } : {}; })(),
+  });
+  return line ? [line] : [];
+}
+
+/**
+ * The source showed `gps_time_valid` is not a flag, so it says nothing about
+ * the time, unless the field written in its place holds the mask's flags.
+ */
+function timeFlagNotFlag(cloud: PointCloud, fromMask: readonly string[]): boolean {
+  return cloud.metadata?.spectral?.validityNotFlag?.includes(GPS_TIME_VALID_FIELD) === true && !fromMask.includes(GPS_TIME_VALID_FIELD);
+}
+
+/**
+ * Some written point holds a time of 0 that is not marked invalid and that the
+ * `gps_time_valid` field does not flag no-data. A no-data flag says the time
+ * is not known, so it is not declared measured. A field the source showed not
+ * to be a flag says nothing about the time.
+ *
+ * A LAS 1.2 write keeps neither the field nor the mask, so the declaration
+ * would cover every written 0. It is left out there when any written 0 is
+ * marked invalid or flagged no-data.
+ */
+function writesMeasuredZeroTime(cloud: PointCloud, g: GlobalPoints, opts: ConvertOptions, fromMask: readonly string[]): boolean {
+  const time = g.gpsTime;
+  const n = g.count;
+  if (!time) return false;
+  const noData = timeFlagNotFlag(cloud, fromMask) ? null : noDataTimeAt(g.extraBytes, g.extraBytesRecord, n);
+  const marksTime = opts.format === 'las14';
+  const mask = g.attributeInvalid;
+  let measured = false;
+  for (let i = 0; i < n; i++) {
+    if (time[i] !== 0) continue;
+    const unknown = (mask !== undefined && (mask[i] & ATTR_TIME_INVALID) !== 0) || (noData !== null && noData(i));
+    if (!unknown) measured = true;
+    else if (!marksTime) return false;
+    if (measured && marksTime) return true;
+  }
+  return measured;
+}
+
+/**
+ * The validity fields a LAS 1.4 write carries whose meaning is not a flag, or
+ * not settled, for the source: named in the declaration so a reload does not
+ * read kept values of only 0 and 1 as flags. Only fields the written Extra
+ * Bytes declare are named, and not one whose first declaration, the one a
+ * reader resolves, holds flags written from the mask. Source fields renamed
+ * because they had a validity name and were not flags are named with their
+ * new names, by this write or an earlier one, while the file still holds them.
+ */
+function writtenValidityMeaning(
+  cloud: PointCloud, g: GlobalPoints, opts: ConvertOptions, fromMask: readonly string[], renamedNow: readonly RenamedField[],
+): { validityNotFlag?: readonly string[]; validityUnconfirmed?: readonly string[]; validityRenamed?: readonly RenamedField[] } {
+  const spectral = cloud.metadata?.spectral;
+  if (opts.format !== 'las14' || !g.extraBytes || !g.extraBytesRecord || g.count <= 0 || g.extraBytes.length % g.count !== 0) return {};
+  const names = extraBytesNames(g.extraBytesRecord);
+  const renamed = [...(spectral?.validityRenamed ?? []), ...renamedNow].filter((r, k, all) => names.includes(r.to) && all.findIndex((o) => o.to === r.to) === k);
+  const renamedPart = renamed.length > 0 ? { validityRenamed: renamed } : {};
+  const columns = validityColumns(g.extraBytesRecord, g.extraBytes.length / g.count);
+  if (!columns) return renamedPart;
+  const declared = (f: string): boolean => !fromMask.includes(f) && (
+    f === INTENSITY_VALID_FIELD ? columns.intensity !== null : f === RGB_VALID_FIELD ? columns.rgb !== null : f === GPS_TIME_VALID_FIELD && columns.time != null);
+  const notFlag = (spectral?.validityNotFlag ?? []).filter(declared);
+  const unconfirmed = (spectral?.validityUnconfirmed ?? []).filter(declared);
+  return { ...(notFlag.length > 0 ? { validityNotFlag: notFlag } : {}), ...(unconfirmed.length > 0 ? { validityUnconfirmed: unconfirmed } : {}), ...renamedPart };
+}
+
+/**
+ * The selection a converted file holds, in the form an OLV CSV states it
+ * (`io/olvSelection.ts`): the earlier selection of a reopened file, a
+ * truncated source, the display-sample or voxel-centroid subset, and the clip
+ * or filter note, with the counts of the scan the points were taken from. The
+ * same parts as the quick exporters (`io/exporters.ts`). Null when the file
+ * holds its whole source.
+ */
+function selectionHistory(cloud: PointCloud, written: number, opts: ConvertOptions): InheritedSelection | null {
+  const basis = opts.scopeBasis ?? cloud;
+  const inherited = inheritedSelectionOf(basis);
+  const text = [
+    inherited ? inheritedSelectionText(inherited) : null,
+    truncationOf(basis) ? pointBasisOfCloud(basis, null) : null,
+    subsetLine(basis),
+    opts.scopeNote ?? null,
+  ].filter((l): l is string => l !== null && l !== '').map((l) => asciiFold(singleLine(l))).join('; ');
+  return exportSelection(basis, written, text);
+}
+
 /** Source-file digest and CRS origin for this export's provenance, resolved off the main thread. */
 export { resolveExportDigests } from '../export/exportDigests';
 
 /**
- * The point-basis line every converted file carries: the caller's own line, or
+ * The point-basis lines every converted file carries: the caller's own line, or
  * the cloud's own basis (a truncated file is named as such; a display sample
- * when `displaySample` is set or the cloud reads as strided).
+ * when `displaySample` is set or the cloud reads as strided). A cloud reopened
+ * from an OLV CSV that held part of its source adds the earlier selection, so
+ * the basis of this file and the history of its points are both stated.
  */
-function pointBasisFor(cloud: PointCloud, opts: ConvertOptions): string {
-  if (opts.pointBasis) return opts.pointBasis;
+function pointBasisFor(cloud: PointCloud, opts: ConvertOptions): string[] {
+  const inherited = inheritedSelectionOf(opts.scopeBasis ?? cloud);
+  const history = inherited ? [inheritedSelectionLine(inherited)] : [];
+  if (opts.pointBasis) return [opts.pointBasis, ...history];
   const sample = opts.displaySample;
-  if (sample && !truncationOf(cloud)) return pointBasisLine(false, sample.held, sample.source);
-  return pointBasisOfCloud(cloud, sample ? true : null);
+  if (sample && !truncationOf(cloud)) return [pointBasisLine(false, sample.held, sample.source), ...history];
+  return [pointBasisOfCloud(cloud, sample ? true : null), ...history];
 }

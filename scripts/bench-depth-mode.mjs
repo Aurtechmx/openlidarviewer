@@ -4,7 +4,7 @@
  * modes (standard, logarithmic, reversed) on the viewer's point pipeline, on
  * WebGPU and on the WebGL 2 fallback.
  *
- *   OLV_DEPTH_MACHINE=mbp-local node scripts/bench-depth-mode.mjs
+ *   OLV_DEPTH_MACHINE=dev-machine node scripts/bench-depth-mode.mjs
  *
  * Runs headed Chromium through Playwright against a Vite dev server of the
  * benchmark page (scripts/bench/depth-mode/), never the app build. Each arm

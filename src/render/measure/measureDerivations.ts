@@ -8,54 +8,17 @@
 
 import type { VolumeResult } from './volume';
 import type { VolumeRecord } from './types';
+import { NO_USABLE_COVERAGE_REASON, capConfidenceByCoverage } from './volumeSupportRules';
 export { formatVolumeNumber } from './types';
 
 /** Points inside the footprint at or above which the volume is high confidence. */
 const HIGH_CONFIDENCE_POINTS = 1000;
 /** ...and medium; below this is low. */
 const MEDIUM_CONFIDENCE_POINTS = 100;
-/**
- * Footprint coverage below which confidence is 'low' whatever the point count.
- * Coverage is the smaller of the measured share (`coverageFraction`) and the
- * share inside the scanned extent (`1 - excludedFraction`). More points packed
- * into the observed part say nothing about the unobserved part.
- */
-const LOW_CONFIDENCE_COVERAGE = 0.5;
-/** Footprint coverage below which confidence is at most 'medium'. */
-const MEDIUM_CONFIDENCE_COVERAGE = 0.8;
 /** Reason shown when no measured point supports the footprint. */
-export const NO_USABLE_COVERAGE_REASON =
-  'No usable coverage: no measured points fall inside this footprint. Redraw the footprint over scanned ground, or include more of the scan.';
-
-/** The footprint shares a confidence tier is capped by. */
-export interface CoverageShares {
-  readonly coverageFraction?: number;
-  readonly excludedFraction?: number;
-}
-
-/** Smallest observed share of the footprint reported, or undefined when none is. */
-function observedCoverage(shares: CoverageShares): number | undefined {
-  const parts: number[] = [];
-  if (shares.coverageFraction !== undefined && Number.isFinite(shares.coverageFraction)) parts.push(shares.coverageFraction);
-  if (shares.excludedFraction !== undefined && Number.isFinite(shares.excludedFraction)) parts.push(1 - shares.excludedFraction);
-  return parts.length > 0 ? Math.min(...parts) : undefined;
-}
-
-/**
- * Cap a confidence tier by the observed share of the footprint: below 50 %
- * it is low, below 80 % at most medium. Only ever lowers the tier. Every
- * record whose coverage shares are set or replaced reads this one rule.
- */
-export function capConfidenceByCoverage(
-  confidence: 'high' | 'medium' | 'low',
-  shares: CoverageShares,
-): 'high' | 'medium' | 'low' {
-  const coverage = observedCoverage(shares);
-  if (coverage === undefined) return confidence;
-  if (coverage < LOW_CONFIDENCE_COVERAGE) return 'low';
-  if (coverage < MEDIUM_CONFIDENCE_COVERAGE && confidence === 'high') return 'medium';
-  return confidence;
-}
+export { NO_USABLE_COVERAGE_REASON } from './volumeSupportRules';
+/** The coverage cap every volume record's confidence answers to. */
+export { capConfidenceByCoverage, type CoverageShares } from './volumeSupportRules';
 
 /**
  * Shape a `VolumeResult` into the stored `VolumeRecord`.

@@ -87,6 +87,17 @@ describe('raw mode lists sink candidates, not depression extents', () => {
     const inv = depressionInventory(notchedBowl(), null, null, false);
     expect(inv.depressions[0].cells).toBe(1);
     expect(inv.depressions[0].areaM2).toBeNull();
+    expect(inv.largestCells).toBe(1);
+    expect(inv.largestAreaM2).toBeNull();
+  });
+
+  it('gives the largest candidate as one cell, as the list does', () => {
+    const inv = depressionInventory(twoBowls(), null, null, true);
+    expect(inv.depressions).toHaveLength(2);
+    expect(inv.largestCells).toBe(1);
+    expect(inv.largestAreaM2).toBe(1);
+    expect(inv.largestMaxFillDepth).toBeNull();
+    expect(inv.largestOutletElevation).toBeNull();
   });
 
   it('reports no depressions on a surface with nowhere to pit', () => {
@@ -94,6 +105,8 @@ describe('raw mode lists sink candidates, not depression extents', () => {
     const inv = depressionInventory(ramp, null, null, true);
     expect(inv.sinkCount).toBe(0);
     expect(inv.depressions).toHaveLength(0);
+    expect(inv.largestCells).toBe(0);
+    expect(inv.largestAreaM2).toBeNull();
   });
 });
 

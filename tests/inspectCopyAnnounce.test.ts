@@ -1,7 +1,7 @@
 /**
  * inspectCopyAnnounce.test.ts
  *
- * CRITIC-GAP-2: the Inspect tool's "Copy" button confirmed a successful
+ * The Inspect tool's "Copy" button confirmed a successful
  * clipboard write with a purely visual fade-in note (no role/aria-live) and a
  * button label that never changed from "Copy" — so a screen-reader user had
  * no way to know whether the copy succeeded, silently failed, or did
@@ -66,7 +66,7 @@ async function pressCopy(tool: InstanceType<typeof InspectTool>): Promise<void> 
   await (tool as unknown as { _copy: () => Promise<void> })._copy();
 }
 
-describe('InspectTool — copy confirmation announcement', () => {
+describe('InspectTool: copy confirmation announcement', () => {
   it('announces success and reflects it in the button text when the clipboard write succeeds', async () => {
     const { textOf } = withLiveRegion();
     setNavigator({ clipboard: { writeText: async () => undefined } });
@@ -91,12 +91,12 @@ describe('InspectTool — copy confirmation announcement', () => {
 
     await pressCopy(tool);
 
-    expect(textOf()).toBe('Copy failed — try again');
+    expect(textOf()).toBe('Copy failed: try again');
     const btn = tool.card.querySelector('.olv-inspect-copy') as unknown as FakeEl | null;
     expect(btn?.textContent).toBe('Copy');
     const note = tool.card.querySelector('.olv-inspect-copied') as unknown as FakeEl | null;
     expect(note?.classList.contains('olv-hidden')).toBe(false);
-    expect(note?.textContent).toBe('Copy failed — try again');
+    expect(note?.textContent).toBe('Copy failed: try again');
   });
 
   it('does not throw where the DOM stub has no queryable document', async () => {

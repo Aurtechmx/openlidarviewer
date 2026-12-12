@@ -8,7 +8,7 @@
  * naming it. This guard makes the boundary enforceable instead of
  * conventional:
  *
- *   1. FORBIDDEN list — internal plans, audits, and research notes must never
+ *   1. FORBIDDEN list — internal plans, reviews, and research notes must never
  *      be included by any page. A wrapper that includes one fails here.
  *   2. Include integrity — every `@include` target must exist. VitePress
  *      leaves an unresolved include as literal text on the published page, so
@@ -32,7 +32,7 @@ import { isCliEntry } from './lib/isCliEntry.mjs';
 /**
  * Every FORBIDDEN pattern below is anchored on `/`. A path from
  * `path.relative` uses `\` on Windows, so none of them could match and the
- * publication guard would pass while an internal audit document went to the
+ * publication guard would pass while an internal review document went to the
  * site. Normalising first is a no-op on POSIX.
  */
 const posix = (p) => p.split(sep).join('/');

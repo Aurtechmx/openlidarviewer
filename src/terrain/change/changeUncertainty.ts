@@ -251,7 +251,7 @@ export function changeVolumeUncertainty(
   const caveats: string[] = [];
   if (!quantified) {
     caveats.push(
-      'No error source is quantified — per-cell σ and co-registration RMSE are both 0, ' +
+      'No error source is quantified: per-cell σ and co-registration RMSE are both 0, ' +
         'so the ±0 m³ band bounds nothing and the change is reported as not detectable ' +
         'rather than as certain. Supply a level of detection (and a registration RMSE) ' +
         'to bound it.',
@@ -259,13 +259,13 @@ export function changeVolumeUncertainty(
   } else if (!detectable) {
     caveats.push(
       `Net change (${Math.round(net)} m³) is below the ~95% level of detection ` +
-        `(1.96σ ≈ ${Math.round(1.96 * sigmaM3)} m³) — not distinguishable from ` +
+        `(1.96σ ≈ ${Math.round(1.96 * sigmaM3)} m³): not distinguishable from ` +
         `survey noise.`,
     );
   }
   if (reg === 0) {
     caveats.push(
-      'Co-registration error is not included — the band reflects random survey noise only. ' +
+      'Co-registration error is not included: the band reflects random survey noise only. ' +
         'Supply a registration RMSE to bound the systematic component.',
     );
   }

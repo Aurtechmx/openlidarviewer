@@ -38,7 +38,7 @@ const PRESETS: ReadonlyArray<EdlPreset> = [
   {
     id: 'subtle',
     label: 'Subtle',
-    description: 'Minimal enhancement — the cloud reads naturally, EDL only nudges crevice contrast.',
+    description: 'Minimal enhancement: the cloud reads naturally, EDL only nudges crevice contrast.',
     strength: 0.35,
     radius: 1.4,
     adaptive: true,
@@ -46,7 +46,7 @@ const PRESETS: ReadonlyArray<EdlPreset> = [
   {
     id: 'balanced',
     label: 'Balanced',
-    description: 'Default — clear depth response without the over-shaded "cinema look".',
+    description: 'Default: clear depth response without the over-shaded "cinema look".',
     strength: 0.7,
     radius: 1.6,
     adaptive: true,
@@ -54,7 +54,7 @@ const PRESETS: ReadonlyArray<EdlPreset> = [
   {
     id: 'inspection',
     label: 'Inspection',
-    description: 'Maximum depth perception — strong edges for fine geometry review.',
+    description: 'Maximum depth perception: strong edges for fine geometry review.',
     strength: 1.2,
     radius: 2.0,
     adaptive: false,

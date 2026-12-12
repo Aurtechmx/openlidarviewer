@@ -289,7 +289,7 @@
     },
     {
       "id": "flow-pulse-lab",
-      "title": "Flow Pulse (Field Simulation Lab)",
+      "title": "Flow Pulse: drainage paths and catchments",
       "status": "preview",
       "modules": [
         "src/ui/fieldSimulation/flowPulseLab.ts",
@@ -301,7 +301,7 @@
       ],
       "uiLabel": {
         "file": "src/app/actions/analysisActions.ts",
-        "text": "Flow Pulse (Field Simulation Lab)"
+        "text": "Flow Pulse: drainage paths and catchments"
       }
     },
     {

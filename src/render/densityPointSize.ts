@@ -12,10 +12,16 @@
  * ones smaller, so thin areas read clearly. It never alters point data or any
  * measurement.
  */
-import * as THREE from 'three/webgpu';
+import {
+  BufferGeometry,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  PointsNodeMaterial,
+} from 'three/webgpu';
 import { attribute, float, max, mix, positionView } from 'three/tsl';
 import { localDensitySizes, autoDensitySizeParams } from './localDensitySize';
 import { POINT_STYLE_DEFAULTS, type PointSizeMode } from './pointStyle';
+import type { TslNode } from './viewerRenderBootstrap';
 
 // The coarse-LOD display fold is part of the same size-graph wiring seam, so it
 // reaches the Viewer through this module rather than as a second direct import.
@@ -24,17 +30,14 @@ export { CoarseLodSizeNodes } from './streamingLodSize';
 // argument to that constructor and nothing else in the Viewer reads it.
 export { coverageSizingGranted } from './continuity/continuityRequest';
 
-// Broad TSL node type, matching how Viewer.ts bridges the three/tsl graph.
-type TslNode = any; // eslint-disable-line @typescript-eslint/no-explicit-any
-
 /** userData flag marking a material whose geometry carries the `aSize` attribute. */
 const DENSITY_SIZE_FLAG = 'olvDensitySize';
 
 /** The subset of a cloud entry this module needs. */
 export interface DensitySizeEntry {
   readonly cloud: { readonly positions: Float32Array };
-  readonly mesh: { readonly geometry: THREE.BufferGeometry };
-  readonly material: THREE.PointsNodeMaterial;
+  readonly mesh: { readonly geometry: BufferGeometry };
+  readonly material: PointsNodeMaterial;
 }
 
 /**
@@ -52,10 +55,10 @@ export function ensureDensitySizes(clouds: Iterable<DensitySizeEntry>): void {
     const positions = entry.cloud.positions;
     const n = positions.length / 3;
     const geom = entry.mesh.geometry;
-    if (n === 0 || !(geom instanceof THREE.InstancedBufferGeometry)) continue;
+    if (n === 0 || !(geom instanceof InstancedBufferGeometry)) continue;
     if (geom.instanceCount !== n) continue;
     const scales = localDensitySizes({ positions, ...autoDensitySizeParams(positions) });
-    geom.setAttribute('aSize', new THREE.InstancedBufferAttribute(scales, 1));
+    geom.setAttribute('aSize', new InstancedBufferAttribute(scales, 1));
     material.userData[DENSITY_SIZE_FLAG] = true;
   }
 }
@@ -70,7 +73,7 @@ export function ensureDensitySizes(clouds: Iterable<DensitySizeEntry>): void {
 export function pointSizeBaseNode(
   mode: PointSizeMode,
   adaptiveNode: TslNode,
-  material: THREE.PointsNodeMaterial,
+  material: PointsNodeMaterial,
 ): TslNode | null {
   const density = mode === 'density' && material.userData?.[DENSITY_SIZE_FLAG] === true;
   if (density) return adaptiveNode.mul(attribute('aSize'));

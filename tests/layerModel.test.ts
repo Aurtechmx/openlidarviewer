@@ -84,6 +84,23 @@ describe('detectCrsMismatch', () => {
     expect(r.summary).toContain('overlay may be misaligned');
   });
 
+  it('agrees in number: one layer doesn\'t share, two layers don\'t', () => {
+    const one = detectCrsMismatch([
+      layer({ id: 'a', epsg: 32612, crsName: 'UTM 12N' }),
+      layer({ id: 'b', epsg: 32612, crsName: 'UTM 12N' }),
+      layer({ id: 'c', epsg: 32613, crsName: 'UTM 13N' }),
+    ]);
+    expect(one.summary).toMatch(/^1 layer doesn't share the reference CRS \(UTM 12N\)/);
+    const two = detectCrsMismatch([
+      layer({ id: 'a', epsg: 32612, crsName: 'UTM 12N' }),
+      layer({ id: 'b', epsg: 32612, crsName: 'UTM 12N' }),
+      layer({ id: 'c', epsg: 32612, crsName: 'UTM 12N' }),
+      layer({ id: 'd', epsg: 32613, crsName: 'UTM 13N' }),
+      layer({ id: 'e', epsg: 32614, crsName: 'UTM 14N' }),
+    ]);
+    expect(two.summary).toMatch(/^2 layers don't share the reference CRS \(UTM 12N\)/);
+  });
+
   it('flags a differing vertical datum even when the horizontal CRS matches', () => {
     const r = detectCrsMismatch([
       layer({ id: 'a', epsg: 32612, verticalDatum: 'NAVD88' }),

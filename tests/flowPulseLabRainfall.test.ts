@@ -12,7 +12,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { installRecordingDom, type RecordingEl } from './helpers/recordingDom';
 import { flowDtmOfCounted as dtmOf } from './helpers/flowFixtures';
-import { edgeContamination } from '../src/simulation/flowPulse/edgeContamination';
+import { edgeContamination, largestDrainageReachesEdge } from '../src/simulation/flowPulse/edgeContamination';
 import { rationalPeakM3s } from '../src/simulation/flowPulse/rationalDischarge';
 import { catchmentClick } from '../src/simulation/flowPulse/flowClickGuard';
 import { FLOW_PULSE_DEFAULTS, runFlowPulse, type FlowPulseResult } from '../src/simulation/flowPulse/flowPulseRunner';
@@ -61,17 +61,22 @@ describe('edge contamination on screen', () => {
   it('marks the largest drainage as a lower bound in the card and the figures', () => {
     const r = run();
     const edge = edgeContamination(r.grid, r.routed);
-    expect(edge.contaminated[lab.largestDrainageCell(r)]).toBe(1);
+    expect(largestDrainageReachesEdge(r, edge.contaminated)).toBe(true);
     const card = textOf(lab.renderFlowPulseLab(r, false, edge));
-    expect(card).toContain('m² — at least: the catchment reaches the survey edge, so ground outside the survey may also drain here');
-    expect(card).toContain('Edge-contaminated cells');
+    expect(card).toMatch(/at least [\d,.]+ m² \(reaches survey edge\)/);
+    expect(card).toContain('Cells whose catchment reaches the survey edge');
+    const tips: string[] = [];
+    const walk = (n: RecordingEl): void => { if (n.dataset.tip) tips.push(n.dataset.tip); n.children.forEach(walk); };
+    walk(lab.renderFlowPulseLab(r, false, edge) as unknown as RecordingEl);
+    expect(tips).toContain(lab.EDGE_AREA_TIP);
+    expect(card).toContain('ground outside the survey may also drain through them, so their areas are lower bounds');
     expect(textOf(lab.flowPulseStats(r, edge))).toMatch(/≥ \d/);
     expect(textOf(lab.flowPulseStats(r, null))).not.toContain('≥');
   });
 
   it('writes the area plainly when the catchment is closed, and withholds it without metres', () => {
     expect(lab.contributingAreaText(3905, false)).toBe('3,905.0 m²');
-    expect(lab.contributingAreaText(3905, true)).toBe('3,905.0 m² — at least: the catchment reaches the survey edge, so ground outside the survey may also drain here');
+    expect(lab.contributingAreaText(3905, true)).toBe('at least 3,905.0 m² (reaches survey edge)');
     expect(lab.contributingAreaText(null, true)).toBe('Withheld: the horizontal scale is not resolved');
   });
 });

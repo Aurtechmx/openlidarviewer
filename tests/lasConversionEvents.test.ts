@@ -146,10 +146,10 @@ describe('one refusal names every opt-in a write needs', () => {
     expect(msg).toMatch(/scan angle that rounds beyond 90/);
     expect(msg).toMatch(/scanner channel/);
     expect(msg).toContain('"Allow classes above 31 to wrap"');
-    expect(msg).toContain('"Allow returns above 7 to be clamped"');
+    expect(msg).toContain('"Allow returns above 5 to be clamped"');
     expect(msg).toContain(`"${LEGACY_ACQUISITION_LOSS_OPT_IN}"`);
     expect(msg.match(/Choose LAS 1\.4/g)).toHaveLength(1);
-    expect(msg).toContain('"Allow returns above 7 to be clamped" and "Allow scan angles to clip and scanner channels to be dropped"');
+    expect(msg).toContain('"Allow returns above 5 to be clamped" and "Allow scan angles to clip and scanner channels to be dropped"');
   });
 
   it('names only the opt-ins still missing', async () => {
@@ -158,7 +158,7 @@ describe('one refusal names every opt-in a write needs', () => {
     const msg = report.log.at(-1)!.message;
     expect(msg).toMatch(/needs 2 opt-ins/);
     expect(msg).not.toContain('"Allow classes above 31 to wrap"');
-    expect(msg).toContain('"Allow returns above 7 to be clamped"');
+    expect(msg).toContain('"Allow returns above 5 to be clamped"');
   });
 
   it('writes the file once all three are allowed', async () => {
@@ -207,13 +207,13 @@ describe('the file records every event', () => {
     expect(result.report.log.filter((e) => e.level === 'warn')).toHaveLength(ids.length);
   });
 
-  it('writes the return clamp, with the existing wording', async () => {
+  it('writes the return clamp, with its wording', async () => {
     const src = buildLas({ version: '1.4', pdrf: 6, points: [{ cls: 2 }] });
     const cloud = await decode(src);
     cloud.returnNumber![0] = 9;
     cloud.returnCount![0] = 12;
     const { file } = convertCloud(cloud, { format: 'las', allowLegacyReturnClamp: true });
-    expect(recordLines(file!.bytes)).toContain('Conversion event return-clamp: LAS 1.2: returns above 7 clamped to 7 on 1 point. Allowed in the export request.');
+    expect(recordLines(file!.bytes)).toContain('Conversion event return-clamp: LAS 1.2: returns above 5 clamped to 5 on 1 point, so return 6 of 7 reads as 5 of 5; returns above 5 are in no header count. Allowed in the export request.');
   });
 
   it('writes a legacy-to-LAS 1.4 translation', async () => {

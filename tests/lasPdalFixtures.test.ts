@@ -55,6 +55,10 @@ function planFor(cloud: PointCloud) {
         coverage: 'full',
         crs: cloud.metadata?.crs ?? null,
         pointCount: cloud.pointCount,
+        // Classes from the file with some points unclassified, so Fill
+        // unclassified's own gate passes and the unit is the condition read.
+        classification: 'partial',
+        classificationProvenance: 'producer',
       }),
     ],
   });

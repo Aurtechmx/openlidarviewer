@@ -62,4 +62,20 @@ describe('OverlaySwitches', () => {
     expect(root.classList.contains('olv-hidden')).toBe(true);
     ui.dispose();
   });
+
+  it('a held overlay keeps the choice in its box and says under it why it is not drawn', () => {
+    const reg = createOverlayRegistry();
+    let note: string | null = 'Hidden in 3D while the terrain result is out of date.';
+    reg.register({ id: 'contours', label: 'Contours', isAvailable: () => true, get: () => true, set: () => {}, note: () => note });
+    const ui = createOverlaySwitches(reg);
+    const list = (ui.element as unknown as FakeEl).children[1];
+    expect(list.children.map((c) => c.tagName)).toEqual(['label', 'p']);
+    expect(list.children[1].textContent).toBe(note);
+    expect(checks(list)[0].checked).toBe(true);
+    expect(checks(list)[0].getAttribute('aria-describedby')).toBe((list.children[1] as unknown as { id: string }).id);
+    note = null;
+    reg.changed();
+    expect(list.children.map((c) => c.tagName)).toEqual(['label']);
+    ui.dispose();
+  });
 });

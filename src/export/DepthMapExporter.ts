@@ -63,7 +63,7 @@ export const depthMapExporter: ExportFactory = {
     // labels, not the render-local bounds.
     const h = sourceHeightExtent(context.adapter);
     if (!h) {
-      throw new Error('Depth Map: no cloud loaded — cannot describe the export.');
+      throw new Error('Depth Map: no cloud loaded. Cannot describe the export.');
     }
     const invert = options.invert === true;
     return runStudioExport(

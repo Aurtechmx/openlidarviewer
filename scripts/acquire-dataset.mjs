@@ -22,31 +22,42 @@
  *
  *   node scripts/acquire-dataset.mjs                    # every acquired record
  *   node scripts/acquire-dataset.mjs OLV-DS-019-...     # one record
- *   node scripts/acquire-dataset.mjs --out ./downloads  # keep what it fetched
+ *   node scripts/acquire-dataset.mjs --out ./downloads  # keep what passed the check
+ *   node scripts/acquire-dataset.mjs OLV-DS-046-... --file ./quick_pc.laz
+ *                                                       # check a file fetched by hand
+ *
+ * Only a record whose `sourceUrlKind` is `file` is fetched. A `page` record
+ * names a landing page or collection, not the bytes, so it is listed and not
+ * fetched; get the file from the page and check it with `--file`.
+ *
+ * With `--out`, a file is streamed to a temporary file beside its final name
+ * and renamed into place only after its length and SHA-256 match. A file that
+ * fails is deleted, and a copy verified earlier stays as it was.
  *
  * EXAMPLE- records are skipped. They document the required shape with an
  * invented host, so fetching them is expected to fail and that failure would
  * say nothing.
  */
 
-import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, mkdirSync } from 'node:fs';
 import { resolve, dirname, basename, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { checkUrl, fetchValidated } from './lib/fetchGuard.mjs';
+import { fetchAndCheck, hashLocalFile } from './lib/acquireFile.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const REGISTER = resolve(ROOT, 'validation/datasets/dataset-register.yaml');
 
 const args = process.argv.slice(2);
-const outIdx = args.indexOf('--out');
-const outDir = outIdx === -1 ? null : args[outIdx + 1];
-// `outIdx + 1` is 0 when --out is absent, and an unguarded `i !== outIdx + 1`
-// then drops argv[0] — so a mistyped id was silently read as "no filter" and
-// the run passed over every record instead of failing on the unknown one.
-const outValueIdx = outIdx === -1 ? -1 : outIdx + 1;
-const wanted = args.filter((a, i) => !a.startsWith('--') && i !== outValueIdx);
+// An option's value index is -1 when the option is absent; an unguarded
+// `i !== idx + 1` would then drop argv[0], so a mistyped id was silently read
+// as "no filter" and the run passed over every record instead of failing.
+const valueIdx = (name) => { const i = args.indexOf(name); return i === -1 ? -1 : i + 1; };
+const outValueIdx = valueIdx('--out');
+const fileValueIdx = valueIdx('--file');
+const outDir = outValueIdx === -1 ? null : args[outValueIdx];
+const localFile = fileValueIdx === -1 ? null : args[fileValueIdx];
+const wanted = args.filter((a, i) => !a.startsWith('--') && i !== outValueIdx && i !== fileValueIdx);
 
 /**
  * The acquired records, read without a YAML dependency.
@@ -86,6 +97,8 @@ function acquiredRecords() {
     out.push({
       id,
       url: field('sourceUrl'),
+      kind: field('sourceUrlKind'),
+      landingPage: field('landingPage'),
       sha256: field('sourceSha256'),
       bytes: field('sourceBytes'),
     });
@@ -116,7 +129,32 @@ if (selected.length === 0) {
 
 const problems = [];
 
-for (const rec of selected) {
+if (localFile !== null) {
+  // A file fetched by hand, checked against one record.
+  if (selected.length !== 1) {
+    console.error('acquire-dataset FAILED — --file checks one record; name exactly one datasetId.');
+    process.exit(1);
+  }
+  const [rec] = selected;
+  let got;
+  try {
+    got = await hashLocalFile(resolve(process.cwd(), localFile));
+  } catch (err) {
+    console.error(`acquire-dataset FAILED — ${localFile} could not be read: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+  if (got.bytes !== Number(rec.bytes)) problems.push(`${rec.id}: sourceBytes says ${rec.bytes}, ${localFile} is ${got.bytes}.`);
+  if (got.sha256 !== rec.sha256) problems.push(`${rec.id}: sourceSha256 says ${rec.sha256}, ${localFile} hashes to ${got.sha256}.`);
+  if (problems.length === 0) {
+    console.log(`acquire-dataset OK — ${localFile} is the file ${rec.id} records.`);
+    process.exit(0);
+  }
+}
+
+const pages = [];
+let fetched = 0;
+
+for (const rec of localFile !== null ? [] : selected) {
   if (!rec.url || !rec.sha256 || !rec.bytes) {
     problems.push(`${rec.id}: record is missing sourceUrl, sourceSha256 or sourceBytes.`);
     continue;
@@ -125,53 +163,17 @@ for (const rec of selected) {
     problems.push(`${rec.id}: sourceSha256 is "not-fetched", which is legal only for storage: restricted.`);
     continue;
   }
-
-  // Validate the URL before it reaches fetch() (SSRF sink). A private/loopback/
-  // metadata host is refused loudly rather than requested, and the validated
-  // URL object is what gets fetched.
-  const checked = checkUrl(rec.url);
-  if (checked.problem) {
-    problems.push(`${rec.id}: ${checked.problem}.`);
+  if (rec.kind !== 'file') {
+    // A landing page or collection is not the bytes. Fetching it and hashing
+    // the HTML can only fail, and kept with --out it would sit beside the data
+    // under a data file's name.
+    const note = `${rec.id}: ${rec.url} is ${rec.kind === 'page' ? 'a page' : 'not marked as a direct file'}, not the file. Get the file from ${rec.landingPage ?? rec.url} and check it with --file.`;
+    if (wanted.length > 0) problems.push(note);
+    else pages.push(rec.id);
     continue;
   }
 
-  process.stdout.write(`${rec.id} … `);
-  let buf;
-  try {
-    const fetched = await fetchValidated(checked.url);
-    if (fetched.problem) {
-      problems.push(`${rec.id}: ${fetched.problem}.`);
-      console.log('refused');
-      continue;
-    }
-    const res = fetched.res;
-    if (!res.ok) {
-      problems.push(`${rec.id}: ${rec.url} returned HTTP ${res.status}.`);
-      console.log(`HTTP ${res.status}`);
-      continue;
-    }
-    buf = Buffer.from(await res.arrayBuffer());
-  } catch (err) {
-    problems.push(`${rec.id}: fetching ${rec.url} failed — ${err instanceof Error ? err.message : String(err)}`);
-    console.log('fetch failed');
-    continue;
-  }
-
-  const gotBytes = buf.length;
-  const gotSha = createHash('sha256').update(buf).digest('hex');
-  const wantBytes = Number(rec.bytes);
-
-  // Length and hash are reported separately on purpose. A length match with a
-  // hash mismatch means the file was edited in place; a length mismatch means
-  // it was replaced. Collapsing both into "does not match" loses that.
-  if (gotBytes !== wantBytes) {
-    problems.push(`${rec.id}: sourceBytes says ${wantBytes}, the host served ${gotBytes}.`);
-  }
-  if (gotSha !== rec.sha256) {
-    problems.push(`${rec.id}: sourceSha256 says ${rec.sha256}, the fetched bytes hash to ${gotSha}.`);
-  }
-  console.log(gotBytes === wantBytes && gotSha === rec.sha256 ? 'ok' : 'MISMATCH');
-
+  let target = null;
   if (outDir) {
     const dir = resolve(ROOT, outDir);
     mkdirSync(dir, { recursive: true });
@@ -179,15 +181,26 @@ for (const rec of selected) {
     // parts to a safe charset, then resolve the target and assert it stays
     // inside `dir` — so a record id or url basename carrying `..` or a
     // separator cannot write outside the requested directory.
-    const safe = (s) => s.replace(/[^A-Za-z0-9._-]/g, '_');
+    const safe = (v) => v.replace(/[^A-Za-z0-9._-]/g, '_');
     const name = `${safe(rec.id)}__${safe(basename(new URL(rec.url).pathname))}`;
-    const target = resolve(dir, name);
-    if (target !== dir && !target.startsWith(dir + sep)) {
+    target = resolve(dir, name);
+    if (target === dir || !target.startsWith(dir + sep)) {
       problems.push(`${rec.id}: refusing to write outside ${outDir} (resolved to ${target}).`);
       continue;
     }
-    writeFileSync(target, buf);
   }
+
+  process.stdout.write(`${rec.id} … `);
+  const result = await fetchAndCheck({ url: rec.url, wantBytes: Number(rec.bytes), wantSha256: rec.sha256, target });
+  for (const p of result.problems) problems.push(`${rec.id}: ${p}`);
+  if (result.ok) fetched++;
+  const verdict = result.gotBytes === null ? 'failed' : `MISMATCH${target ? ', not saved' : ''}`;
+  console.log(result.ok ? (result.wrote ? 'ok, saved' : 'ok') : verdict);
+}
+
+if (pages.length > 0) {
+  console.log(`\nNot fetched, ${pages.length} record(s) whose sourceUrl is a page and not the file: ${pages.join(', ')}.`);
+  console.log('Get each file from its page and check it with: node scripts/acquire-dataset.mjs <datasetId> --file <path>');
 }
 
 if (problems.length > 0) {
@@ -197,7 +210,12 @@ if (problems.length > 0) {
   process.exit(1);
 }
 
+if (fetched === 0) {
+  console.error('\nacquire-dataset FAILED — no record with a direct file URL was selected, so nothing was checked.');
+  process.exit(1);
+}
+
 console.log(
-  `\nacquire-dataset OK — ${selected.length} acquired record(s) match the bytes their host serves today.`,
+  `\nacquire-dataset OK — ${fetched} acquired record(s) match the bytes their host serves today.`,
 );
 process.exit(0);

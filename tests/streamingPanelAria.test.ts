@@ -3,14 +3,13 @@
  *
  * Pins the ARIA state the streaming panel's toggle controls must expose:
  *   - the mobile collapse chevron flips aria-expanded + its accessible name
- *     with the visual collapse, mirroring MobileSheet's handle (v0.7 audit
- *     finding INTAKE-F2);
+ *     with the visual collapse, mirroring MobileSheet's handle;
  *   - the colour-mode and quality chip rows expose aria-pressed alongside
  *     the existing `olv-chip-active` CSS class, matching the codebase's
- *     established toggle-button convention (INTAKE-F4, StreamingPanel half);
+ *     established toggle-button convention;
  *   - the full-cloud grade result/error region is a role="status"
  *     aria-live="polite" live region, so an outcome reaching after the user
- *     looked away is still announced (INTAKE-F6).
+ *     looked away is still announced.
  *
  * Runs in the node environment via the same recording DOM stub the other
  * StreamingPanel tests use (FakeEl), extended with an `attrs` record so
@@ -84,7 +83,7 @@ async function panel() {
   return { panel: p, root };
 }
 
-describe('StreamingPanel — mobile collapse toggle a11y state (INTAKE-F2)', () => {
+describe('StreamingPanel: mobile collapse toggle a11y state', () => {
   it('starts expanded: aria-expanded="true", label "Collapse panel"', async () => {
     const { root } = await panel();
     const btn = root.byClass('olv-collapse-toggle')[0];
@@ -114,7 +113,7 @@ describe('StreamingPanel — mobile collapse toggle a11y state (INTAKE-F2)', () 
 
 const WITH_COLOUR: ColorMode[] = ['rgb', 'elevation'];
 
-describe('StreamingPanel — colour-mode chips expose aria-pressed (INTAKE-F4)', () => {
+describe('StreamingPanel: colour-mode chips expose aria-pressed', () => {
   it('marks the active mode pressed and the rest not pressed', async () => {
     const { panel: p, root } = await panel();
     p.setColorModes(WITH_COLOUR, 'rgb');
@@ -142,7 +141,7 @@ describe('StreamingPanel — colour-mode chips expose aria-pressed (INTAKE-F4)',
   });
 });
 
-describe('StreamingPanel — quality chips expose aria-pressed (INTAKE-F4)', () => {
+describe('StreamingPanel: quality chips expose aria-pressed', () => {
   it('every quality chip is aria-pressed="false" before any selection', async () => {
     const { root } = await panel();
     const chips = root.byClass('olv-chip').filter((c) =>
@@ -163,7 +162,7 @@ describe('StreamingPanel — quality chips expose aria-pressed (INTAKE-F4)', () 
   });
 });
 
-describe('StreamingPanel — full-cloud grade result is a live region (INTAKE-F6)', () => {
+describe('StreamingPanel: full-cloud grade result is a live region', () => {
   it('the grade-result node carries role="status" aria-live="polite" from construction', async () => {
     const { root } = await panel();
     const result = root.byClass('olv-streaming-grade-result')[0];

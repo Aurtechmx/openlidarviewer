@@ -283,4 +283,16 @@
   .olv-pc-countdown { margin-top: var(--space-sm); }
   /* While a transient card waits for its turn (transientLane.ts) it is not shown. */
   .olv-lane-wait { display: none !important; }
+  /* The recovery notice shows one line, its direct action and Review; Review
+     opens the full text and every choice (recoveryController.ts). */
+  .olv-recovery-notice.has-compact:not(.is-expanded) > .olv-recovery-full { display: none; }
+  .olv-recovery-notice.has-compact:not(.is-expanded) > .olv-recovery-compact {
+    display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-xs) var(--space-sm);
+  }
+  .olv-recovery-compact > * { flex: 0 0 auto; }
+  .olv-recovery-compact > .olv-recovery-compact-text {
+    flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .olv-recovery-compact .olv-toast-cancel { min-height: 44px; min-width: 44px; }
 }
+.olv-recovery-compact { display: none; }

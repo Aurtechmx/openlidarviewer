@@ -41,6 +41,17 @@ export interface ProfileSetContext {
 
 interface Ink { readonly page: PDFPage; readonly c: ProfileSetContext }
 
+/** A set printed on portrait pages. */
+const portrait = (c: ProfileSetContext): boolean => c.size[1] > c.size[0];
+
+/** Table columns set for an A3 landscape sheet, narrowed in proportion on a portrait one. */
+function cols(c: ProfileSetContext, x1: number, xs: readonly number[]): number[] {
+  if (!portrait(c)) return [...xs];
+  const k = (x1 - M) / (A3_LANDSCAPE_X1 - M);
+  return xs.map((x) => Math.round(M + (x - M) * k));
+}
+const A3_LANDSCAPE_X1 = 1190.55 - M;
+
 function put(i: Ink, s: string, x: number, y: number, size: number, o: { color?: SheetRgb; font?: PDFFont; right?: boolean } = {}): void {
   const a = { font: o.font ?? i.c.fonts.sans, size, color: o.color ?? i.c.tokens.ink };
   if (o.right) sheetTextRight(i.page, s, x, y, a, i.c.fonts);
@@ -60,8 +71,10 @@ function open(c: ProfileSetContext, title: string, sub: string): { i: Ink; y: nu
   put(i, sub, M, PH - 104, T.body, { color: c.tokens.dim });
   // Between the sheet's name and its mark, where a short enough name leaves the room.
   const end = M + sheetTextWidth(title, c.fonts.sansBold, T.sheet, c.fonts);
-  if (c.logo && end < 570) drawLogo(page, c.logo, 590, PH - 106, 92, 48, c.tokens);
-  drawMark(i, 700, x1, PH - 104, 44);
+  // A portrait sheet keeps the mark and the logo beside it at the right margin.
+  const markX = portrait(c) ? x1 - 82 : 700, logoX = markX - 110;
+  if (c.logo && end < logoX - 20) drawLogo(page, c.logo, logoX, PH - 106, 92, 48, c.tokens);
+  drawMark(i, markX, x1, PH - 104, 44);
   rule(i, M, x1, PH - 118, c.tokens.ink, 1.1);
   return { i, y: PH - 118, x1 };
 }
@@ -117,7 +130,7 @@ export function drawSetFooters(c: ProfileSetContext, first: number, total: numbe
 /** The lowest y content may reach, over the footer. */
 const FLOOR = 50;
 
-export interface NotesRow {
+interface NotesRow {
   readonly group: string;
   readonly item: string;
   readonly value: string;
@@ -133,11 +146,12 @@ export function drawNotesSheet(c: ProfileSetContext, all: readonly NotesRow[]): 
   const order = [...new Set(all.map((r) => r.group))];
   const rows = [...all].sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
   const f = c.fonts, t = c.tokens;
-  const xi = 160, xv = 346, xr = 668;
+  // Item, value and remark columns; a portrait sheet narrows the value column so the remark keeps its width.
+  const [xi, xv, xr, sx] = portrait(c) ? [150, 290, 500, 110] : [160, 346, 668, 170];
   const layout = (k: number, pad: number) => rows.map((r) => {
     const v = wrapWithin(r.value, f.sansBold, T.figure * k, xr - xv - 24, f);
     const m = r.second ? [] : wrapSheetText(r.remark, f.sans, T.label * k, c.size[0] - M - xr, f);
-    const s2 = r.second ? wrapSheetText(r.second[1], f.sansBold, T.figure * k, c.size[0] - M - xr - 170, f) : [];
+    const s2 = r.second ? wrapSheetText(r.second[1], f.sansBold, T.figure * k, c.size[0] - M - xr - sx, f) : [];
     const it = wrapSheetText(r.item, f.sans, T.figure * k, xv - xi - 16, f);
     return { r, v, m, it, s2, h: Math.max(s2.length * 15 * k, v.length * 15 * k, m.length * 13.5 * k, it.length * 15 * k) + pad };
   });
@@ -167,8 +181,8 @@ export function drawNotesSheet(c: ProfileSetContext, all: readonly NotesRow[]): 
     q.v.forEach((ln, n) => put(o.i, ln, xv, y - 16 * k - n * 15 * k, T.figure * k, { font: f.sansBold, color: q.r.limit ? t.warn : t.ink }));
     q.m.forEach((ln, n) => put(o.i, ln, xr, y - 16 * k - n * 13.5 * k, T.label * k, { color: t.dim }));
     if (q.r.second) {
-      put(o.i, fitLine(q.r.second[0], f.sans, T.figure * k, 160, f), xr, y - 16 * k, T.figure * k, { color: t.dim });
-      q.s2.forEach((ln, n) => put(o.i, ln, xr + 170, y - 16 * k - n * 15 * k, T.figure * k, { font: f.sansBold }));
+      put(o.i, fitLine(q.r.second[0], f.sans, T.figure * k, sx - 10, f), xr, y - 16 * k, T.figure * k, { color: t.dim });
+      q.s2.forEach((ln, n) => put(o.i, ln, xr + sx, y - 16 * k - n * 15 * k, T.figure * k, { font: f.sansBold }));
     }
     y -= q.h;
     rule(o.i, xi, o.x1, y, t.rule);
@@ -182,7 +196,8 @@ export function drawScheduleSheets(c: ProfileSetContext, p: {
   readonly unit: string;
   readonly heightHead: string;
 }): void {
-  const f = c.fonts, t = c.tokens, w = c.words, COLS = 3, GAP = 44;
+  // Two columns on a portrait sheet, so each keeps room for its three figures and the bar.
+  const f = c.fonts, t = c.tokens, w = c.words, COLS = portrait(c) ? 2 : 3, GAP = 44;
   const st = c.stations;
   const bodyTop = c.size[1] - 118 - 40, body = bodyTop - FLOOR - 22;
   // Rows as tall as one sheet allows, down to the pitch a long schedule is set at.
@@ -224,7 +239,7 @@ export function drawScheduleSheets(c: ProfileSetContext, p: {
   } while (idx < st.length);
 }
 
-export interface SourceRow {
+interface SourceRow {
   readonly name: string;
   readonly id: string;
   readonly classification: string;
@@ -235,7 +250,7 @@ export interface SourceRow {
 }
 
 /** A layer id cut in the middle to `w`, so its start and end both show. */
-export function shortId(id: string, font: PDFFont, size: number, w: number, f: SheetFonts): string {
+function shortId(id: string, font: PDFFont, size: number, w: number, f: SheetFonts): string {
   if (sheetTextWidth(id, font, size, f) <= w) return id;
   for (let keep = id.length - 1; keep > 5; keep--) {
     const a = Math.ceil(keep * 0.65);
@@ -321,7 +336,7 @@ export function drawMethodSheets(c: ProfileSetContext, p: {
     for (const ln of wrapSheetText(p.noSources, f.sans, T.figure, o.x1 - M, f)) { put(o.i, ln, M, y, T.figure); y -= step; }
     y -= 10;
   } else {
-    const xs = [M, 320, 560, 690, 780, 880, 1000], ends = [...xs.slice(1), o.x1 + 12];
+    const xs = cols(c, o.x1, [M, 320, 560, 690, 780, 880, 1000]), ends = [...xs.slice(1), o.x1 + 12];
     const head = (): void => {
       (['thScan', 'thLayer', 'thClass', 'thRead', 'thAccepted', 'thContributed', 'thResidency'] as const).forEach((h, n) => put(o.i, fitLine(w.say(h), f.sans, T.label, ends[n]! - xs[n]! - 8, f), xs[n]!, y, T.label, { color: t.dim }));
       rule(o.i, M, o.x1, y - 7, t.ink, 0.9);
@@ -347,7 +362,7 @@ export function drawMethodSheets(c: ProfileSetContext, p: {
   put(o.i, w.say('issues'), M, y, T.head, { font: f.sansBold });
   put(o.i, w.say('drawingRev', { u_d: d.drawingNo ?? w.say('notAssigned'), u_r: d.revision ?? '-' }), o.x1, y, T.label, { color: t.dim, right: true });
   y -= 24;
-  const xs = [M, 180, 760, 900, 1010];
+  const xs = cols(c, o.x1, [M, 180, 760, 900, 1010]);
   (['thIssue', 'thDescription', 'thDate', 'thBy', 'thChecked'] as const).forEach((h, n) => put(o.i, w.say(h), xs[n]!, y, T.label, { color: t.dim }));
   rule(o.i, M, o.x1, y - 7, t.ink, 0.9);
   issues.forEach((r, n) => {

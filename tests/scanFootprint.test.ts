@@ -491,7 +491,7 @@ describe('buildFootprintKml', () => {
     const coords = find(parseXml(footprintKml()), 'coordinates')!.text.trim().split(/\s+/);
     expect(coords).toHaveLength(5);
     expect(coords[4]).toBe(coords[0]);
-    expect(coords[0]).toBe('-111,39.749908');
+    expect(coords[0]).toBe('-111,39.74990752');
   });
 
   it('names the placemark after the scan', () => {

@@ -96,7 +96,7 @@ describe('buildCapabilityDescriptor -> profile end to end', () => {
       extensionFields: tikalFields,
     });
     expect(profileFor(d)).toBe('terrestrial-scan');
-    expect(profileHeadline(d)).toBe('Terrestrial laser scan — local coordinates');
+    expect(profileHeadline(d)).toBe('Terrestrial laser scan: local coordinates');
     expect(isReferenceGradeProvenance(d.provenance)).toBe(true);
   });
 
@@ -129,7 +129,7 @@ describe('buildCapabilityDescriptor -> profile end to end', () => {
       extentMetres: [0.608, 0.389, 0.544],
     });
     expect(profileFor(d)).toBe('handheld-scan');
-    expect(profileHeadline(d)).toBe('Handheld / object capture — local coordinates');
+    expect(profileHeadline(d)).toBe('Handheld / object capture: local coordinates');
   });
 
   it('a georeferenced LAS stays on the geo path', () => {
@@ -161,7 +161,7 @@ describe('provenanceCardModel', () => {
       extensionFields: tikalFields,
     });
     const card = provenanceCardModel(d)!;
-    expect(card.headline).toBe('Terrestrial laser scan — local coordinates');
+    expect(card.headline).toBe('Terrestrial laser scan: local coordinates');
     expect(card.referenceGrade).toBe(true);
     expect(card.limitations).toContain('Not photogrammetric');
     const labels = card.declaredRows.map((r) => r.label);
@@ -183,7 +183,7 @@ describe('provenanceCardModel', () => {
       extentMetres: [0.6, 0.4, 0.5],
     });
     const card = provenanceCardModel(d)!;
-    expect(card.headline).toBe('Handheld / object capture — local coordinates');
+    expect(card.headline).toBe('Handheld / object capture: local coordinates');
     expect(card.declaredRows).toEqual([]);
     expect(card.referenceGrade).toBe(false);
   });

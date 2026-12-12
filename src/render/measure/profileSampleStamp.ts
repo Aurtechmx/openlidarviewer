@@ -7,7 +7,31 @@
  */
 import type { Measurement, ProfileChartSample } from './types';
 import type { ProfileSamplerResult } from './MeasureController';
-import { buildProfileProvenance } from './profileProvenance';
+import { buildProfileProvenance, type ProfileUnitContext } from './profileProvenance';
+import type { CrsLinearUnit } from '../../io/crs';
+import type { VerticalReference } from '../../geo/height';
+import { isUsSurveyFoot } from './format';
+import { UNIT_FACTORS } from '../../units/units';
+
+/**
+ * The unit context a profile record carries, from the frame it was cut in:
+ * the linear unit of a known non-geographic CRS, and the vertical factor when
+ * the file declares a vertical unit (null otherwise, never assumed metres),
+ * and the vertical reference resolved from the datum (`unknown` when none).
+ */
+export function profileUnitContextOf(f: {
+  unitToMetres: number; verticalUnitToMetres: number; crsKnown: boolean; geographic: boolean; verticalUnitKnown: boolean;
+  verticalReference?: VerticalReference;
+}): ProfileUnitContext {
+  const u = f.unitToMetres;
+  const linearUnit: CrsLinearUnit = !f.crsKnown || f.geographic ? 'unknown'
+    : Math.abs(u - 1) < 1e-12 ? 'metre'
+      : isUsSurveyFoot(u) ? 'us-survey-foot'
+        : Math.abs(u - UNIT_FACTORS.M_PER_FT) < 1e-9 ? 'foot' : 'unknown';
+  const v = f.verticalUnitToMetres;
+  const declared = f.verticalUnitKnown && Number.isFinite(v) && v > 0;
+  return { linearUnit, verticalReference: f.verticalReference ?? 'unknown', verticalMetresPerUnit: declared ? v : null };
+}
 
 /**
  * Stamp a profile-sampler result onto a measurement record. Normalises
@@ -20,6 +44,8 @@ import { buildProfileProvenance } from './profileProvenance';
 export function stampProfileSample(
   m: Measurement,
   result: ProfileChartSample[] | ProfileSamplerResult,
+  /** The scan's unit context; replaces the sampler's `unknown` placeholder. */
+  units?: ProfileUnitContext,
 ): void {
   const samples = Array.isArray(result) ? result : result.samples;
   const residentOnly = Array.isArray(result) ? false : result.residentOnly;
@@ -37,7 +63,11 @@ export function stampProfileSample(
   // the clock.
   m.profileProvenance =
     !Array.isArray(result) && result.provenanceInput
-      ? buildProfileProvenance({ ...result.provenanceInput, capturedAt: new Date().toISOString() })
+      ? buildProfileProvenance({
+          ...result.provenanceInput,
+          ...(units ? { units } : {}),
+          capturedAt: new Date().toISOString(),
+        })
       : undefined;
   if (!Array.isArray(result)) {
     if (

@@ -29,7 +29,7 @@ import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { openScan, type OpenScanDeps } from '../src/app/openScan';
 import type { ReplaceRequest } from '../src/app/discardGuard';
 import type { DiscardableWork } from '../src/app/closeScanGuard';
-import { clearPendingSessionRestore, holdSessionWork, markPendingSessionRestore } from '../src/app/pendingSessionRestore';
+import { clearPendingSessionRestore, holdSessionWork, keepSessionForItsScan, markPendingSessionRestore, replaceWaitingSessions } from '../src/app/pendingSessionRestore';
 import * as THREE from 'three/webgpu';
 import { Viewer } from '../src/render/Viewer';
 import type { Inspector } from '../src/ui/Inspector';
@@ -330,7 +330,7 @@ describe('the attach yields between its status lines', () => {
 
     await openScan(fakeFile(), h.deps);
 
-    expect(h.calls.setProgress).toHaveBeenCalledWith('Decoding points — 2.1M of 4.0M points', 0.5);
+    expect(h.calls.setProgress).toHaveBeenCalledWith('Decoding points: 2.1M of 4.0M points', 0.5);
     expect(h.calls.setPreload).toHaveBeenCalledWith(['LAS 1.4', '4.0M points']);
   });
 });
@@ -531,6 +531,60 @@ describe('what the completed attach leaves behind', () => {
     }
   });
 
+  it('removes only the refused session\'s work, keeping what the user placed while it was checked', async () => {
+    const h = harness();
+    const retireSceneState = vi.fn();
+    type Item = { id: string };
+    const measurements: Item[] = [{ id: 'm-session' }];
+    const annotations: Item[] = [{ id: 'a-session' }];
+    const drop = (list: Item[]) => vi.fn((id: string) => { const k = list.findIndex((i) => i.id === id); if (k >= 0) list.splice(k, 1); return null; });
+    const viewer = h.deps.getViewer() as unknown as Record<string, unknown>;
+    const clear = vi.fn(() => { measurements.length = 0; });
+    viewer.measure = { setLayerResolver: () => {}, claimUnowned: () => {}, clear, getMeasurements: () => measurements, removeMeasurement: drop(measurements) };
+    viewer.annotate = { reset: h.calls.annotateClear, resetHistory: vi.fn(), getAnnotations: () => annotations, remove: drop(annotations), claimUnowned: () => {}, setLayerResolver: () => {}, setLayerPresence: () => {} };
+    markPendingSessionRestore(fakeFile('s.olvsession'));
+    const importSession = vi.fn(async () => {
+      measurements.push({ id: 'm-user' });
+      annotations.push({ id: 'a-user' });
+      return false;
+    });
+    try {
+      await openScan(fakeFile(), { ...h.deps, retireSceneState, importSession });
+      await settle();
+      expect(measurements.map((m) => m.id)).toEqual(['m-user']);
+      expect(annotations.map((a) => a.id)).toEqual(['a-user']);
+      expect(clear).not.toHaveBeenCalled();
+      expect(retireSceneState).toHaveBeenCalledTimes(1);
+    } finally {
+      clearPendingSessionRestore();
+    }
+  });
+
+  it('leaves the scene alone when a session imported meanwhile overtook the waiting session', async () => {
+    // The newer import placed its work while the reapply ran, so the work on
+    // screen is that import's, not the refused session's.
+    const h = harness();
+    const retireSceneState = vi.fn();
+    const viewer = h.deps.getViewer() as unknown as { measure: { clear?: () => void } };
+    viewer.measure.clear = vi.fn();
+    markPendingSessionRestore(fakeFile('s.olvsession'));
+    const importSession = vi.fn(async (_file: File, opts?: { since?: number }) => {
+      expect(opts?.since).toEqual(expect.any(Number));
+      replaceWaitingSessions();
+      return false;
+    });
+    try {
+      await openScan(fakeFile(), { ...h.deps, retireSceneState, importSession });
+      await settle();
+      expect(importSession).toHaveBeenCalledWith(expect.anything(), { reapply: true, since: expect.any(Number) });
+      expect(viewer.measure.clear).not.toHaveBeenCalled();
+      expect(h.calls.annotateClear).not.toHaveBeenCalled();
+      expect(retireSceneState).not.toHaveBeenCalled();
+    } finally {
+      clearPendingSessionRestore();
+    }
+  });
+
   it('keeps the session clip box when the waiting session applies', async () => {
     const h = harness();
     const retireSceneState = vi.fn();
@@ -542,6 +596,86 @@ describe('what the completed attach leaves behind', () => {
     } finally {
       clearPendingSessionRestore();
     }
+  });
+
+  describe('a session waiting for its own scan', () => {
+    const waiting = fakeFile('site.olvsession');
+
+    it('is offered to a scan opened alone, through a plain import, and the fresh reset still runs', async () => {
+      const h = harness();
+      const importSession = vi.fn(async () => true);
+      keepSessionForItsScan(waiting);
+      try {
+        await openScan(fakeFile(), { ...h.deps, importSession });
+        await settle();
+        expect(importSession).toHaveBeenCalledTimes(1);
+        expect(importSession).toHaveBeenCalledWith(waiting, { awaiting: expect.any(Number) });
+        // Nothing of it is in the scene, so the fresh project is reset as usual.
+        expect(h.calls.bookmarksClear).toHaveBeenCalledTimes(1);
+      } finally {
+        replaceWaitingSessions();
+      }
+    });
+
+    it('is offered to a scan opened beside another, and the open work is left alone', async () => {
+      const h = harness();
+      const viewer = h.deps.getViewer() as unknown as { clouds: () => unknown[]; measure: { clear?: () => void } };
+      viewer.clouds = () => ['beside', 'cloud-1'];
+      viewer.measure.clear = vi.fn();
+      const importSession = vi.fn(async () => false);
+      keepSessionForItsScan(waiting);
+      try {
+        await openScan(fakeFile(), { ...h.deps, importSession });
+        await settle();
+        expect(importSession).toHaveBeenCalledWith(waiting, { awaiting: expect.any(Number) });
+        expect(viewer.measure.clear).not.toHaveBeenCalled();
+        expect(h.calls.annotateClear).not.toHaveBeenCalled();
+        expect(h.calls.bookmarksClear).not.toHaveBeenCalled();
+      } finally {
+        replaceWaitingSessions();
+      }
+    });
+
+    it('is offered to a scan opened while an earlier offer is still checked, once that check ends', async () => {
+      const h = harness();
+      let finish!: (applied: boolean) => void;
+      const importSession = vi.fn()
+        // The first offer is still running; when it ends unapplied the import keeps the session again.
+        .mockImplementationOnce((file: File) => new Promise<boolean>((resolve) => {
+          finish = (applied) => { if (!applied) keepSessionForItsScan(file); resolve(applied); };
+        }))
+        .mockImplementation(async () => true);
+      keepSessionForItsScan(waiting);
+      try {
+        await openScan(fakeFile('first.las'), { ...h.deps, importSession });
+        await openScan(fakeFile('second.las'), { ...h.deps, importSession });
+        await settle();
+        expect(importSession).toHaveBeenCalledTimes(1);
+        finish(false);
+        await settle();
+        expect(importSession).toHaveBeenCalledTimes(2);
+        expect(importSession).toHaveBeenLastCalledWith(waiting, { awaiting: expect.any(Number) });
+      } finally {
+        replaceWaitingSessions();
+      }
+    });
+
+    it('offers held work only when the waiting session did not apply', async () => {
+      for (const applied of [true, false]) {
+        const h = harness();
+        const restoreHeldWork = vi.fn(async () => 0);
+        holdSessionWork({ upAxis: 'z', projectOrigin: [0, 0, 0], layers: [], measurements: [{ id: 'm' } as never], annotations: [] });
+        keepSessionForItsScan(waiting);
+        try {
+          await openScan(fakeFile(), { ...h.deps, restoreHeldWork, importSession: vi.fn(async () => applied) });
+          await settle();
+          expect(restoreHeldWork).toHaveBeenCalledTimes(applied ? 0 : 1);
+        } finally {
+          replaceWaitingSessions();
+          clearPendingSessionRestore();
+        }
+      }
+    });
   });
 
   it('fills the Scan Report when the main thread goes idle', async () => {

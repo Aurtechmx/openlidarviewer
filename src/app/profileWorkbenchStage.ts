@@ -54,6 +54,22 @@ export interface ProfileWorkbenchStageDeps {
   /** Persisted dock preference. Absent ⇒ the dock opens at its default. */
   storage?: ProfileWorkbenchStorage;
   prefersReducedMotion?(): boolean;
+  /**
+   * The action bar and status line at the foot of the stage. While the dock
+   * is open they move under it, to the foot of the window, so they stay in
+   * one place whatever the dock's height. Absent: they stay on the stage.
+   */
+  footer?: WorkbenchFooter;
+}
+
+/** The stage's footer (action bar and status line) as the dock moves it. */
+export interface WorkbenchFooter {
+  /** Mark the footer as under the dock, or back on the stage. */
+  setDocked(docked: boolean): void;
+  /** Its height in pixels, read after {@link setDocked}. */
+  height(): number;
+  /** The open dock's height and the footer's, for the stylesheet to place both. */
+  place(dockPx: number, footerPx: number): void;
 }
 
 /**
@@ -71,6 +87,11 @@ export function createProfileWorkbenchStage(
     return !matchesMobileLayout(width, height, coarsePointer);
   }
 
+  function footerHeight(): number {
+    const h = deps.footer?.height() ?? 0;
+    return Number.isFinite(h) && h > 0 ? Math.ceil(h) : 0;
+  }
+
   function host(): ProfileWorkbenchHost | null {
     const container = deps.container();
     const stage = deps.stage();
@@ -80,12 +101,18 @@ export function createProfileWorkbenchStage(
       // The dock's whole allowance is the shared box, not the stage's current
       // height — the stage is already shorter by whatever the dock occupies,
       // and deriving from that would shrink the allowance on every apply.
-      stageHeight: () => container.clientHeight,
+      // The footer sits under the dock, so it is not part of the allowance.
+      stageHeight: () => Math.max(0, container.clientHeight - footerHeight()),
+      footerHeight: () => footerHeight(),
       onStageResize: (callback) => deps.onContainerResize(callback),
       notifyDockHeight: (dockPx) => {
+        const footer = deps.footer;
+        footer?.setDocked(dockPx > 0);
+        const footerPx = dockPx > 0 ? footerHeight() : 0;
+        footer?.place(dockPx > 0 ? dockPx : 0, footerPx);
         // The Viewer resizes because its canvas's box changed. This is the
         // only write that makes that true.
-        stage.style.height = dockPx > 0 ? `calc(100% - ${dockPx}px)` : '';
+        stage.style.height = dockPx > 0 ? `calc(100% - ${dockPx + footerPx}px)` : '';
       },
       storage: deps.storage,
       prefersReducedMotion: deps.prefersReducedMotion
@@ -104,6 +131,8 @@ export function createProfileWorkbenchStage(
   function release(): void {
     const stage = deps.stage();
     if (stage) stage.style.height = '';
+    deps.footer?.place(0, 0);
+    deps.footer?.setDocked(false);
   }
 
   return { host, canDock, release };
@@ -142,5 +171,39 @@ export function createStageProfileWorkbench(host: { root: HTMLElement }): Profil
     // (the embed path) and in some privacy modes.
     storage: { getItem: storageGet, setItem: storageSet },
     prefersReducedMotion,
+    footer: stageFooter(host.root),
   });
+}
+
+/**
+ * The browser footer: the action bar, the backend chip and the status line on
+ * the stage's overlay. The stylesheet moves them under the dock while the root
+ * carries `olv-wb-docked` (74-inspector-profile.css).
+ */
+function stageFooter(stage: HTMLElement): WorkbenchFooter {
+  // A stand-in DOM (the unit tests) may have no root element: then nothing moves.
+  const root = (): HTMLElement | null => stage.ownerDocument?.documentElement ?? null;
+  return {
+    setDocked: (docked) => { root()?.classList.toggle('olv-wb-docked', docked); },
+    height: () => {
+      if (typeof stage.querySelector !== 'function') return 0;
+      const parts = ['.olv-overlay > .olv-dock', '.olv-overlay > .olv-backend', '.olv-overlay > .olv-state-strip']
+        .map((q) => stage.querySelector<HTMLElement>(q))
+        .filter((e): e is HTMLElement => !!e && e.offsetParent !== null);
+      if (parts.length === 0) return 0;
+      // Layout offsets in the overlay, so the span is the same before and after the move.
+      return Math.max(...parts.map((e) => e.offsetTop + e.offsetHeight)) - Math.min(...parts.map((e) => e.offsetTop));
+    },
+    place: (dockPx, footerPx) => {
+      const s = root()?.style;
+      if (!s) return;
+      if (dockPx > 0) {
+        s.setProperty('--olv-wb-h', `${dockPx}px`);
+        s.setProperty('--olv-wb-footer', `${footerPx}px`);
+      } else {
+        s.removeProperty('--olv-wb-h');
+        s.removeProperty('--olv-wb-footer');
+      }
+    },
+  };
 }

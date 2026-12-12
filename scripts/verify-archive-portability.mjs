@@ -27,11 +27,14 @@
  *   node scripts/verify-archive-portability.mjs --keep     # leave the extract
  *
  * With no repository and no archive directory (a Git-free source extraction
- * run without an argument) there is nothing to build an archive from, so the
- * run reports "skipped", writes a result with `skipped: true` and no checks,
- * and exits 0. A skip is never recorded as a pass: the publication battery
- * reads `skipped: true` from that result and records the suite as skipped with
- * this script's reason, so the decision is made here and nowhere else.
+ * run without an argument) the tree's own verified inventory is the archive:
+ * the files SOURCE_FILES.sha256 lists are copied to a temp directory, their
+ * digests are checked again there, and the checks run on that copy. The three
+ * repository checks are skipped. A Git-free tree whose files no longer match
+ * the inventory has nothing honest to check: the run writes a result with
+ * `skipped: true` and the reason, and exits 1, because zero files examined is
+ * not a pass. Check a changed tree by pointing OLV_ARCHIVE_DIR at a separate
+ * extracted archive.
  *
  * Exit code is 0 when no check reports an `error` finding. `warn` findings are
  * reported and do not fail. Machine-readable result is written to
@@ -39,7 +42,8 @@
  */
 
 import './lib/confineGit.mjs';
-import { readFileSync, writeFileSync, readdirSync, existsSync, statSync, mkdirSync, rmSync, mkdtempSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync, existsSync, statSync, mkdirSync, rmSync, mkdtempSync, copyFileSync } from 'node:fs';
+import { readSourceIdentity, IDENTITY_FILE, FILE_LIST } from './lib/sourceIdentity.mjs';
 import { escapeRegExp } from './regex-escape.mjs';
 import { compareCodeUnits } from './lib/codeUnitOrder.mjs';
 import { execFileSync } from 'node:child_process';
@@ -292,18 +296,46 @@ const hasRepo = (() => {
 
 const git = (args, opts = {}) => execFileSync(GIT, args, { cwd: REPO, encoding: 'utf8', maxBuffer: 1 << 28, ...opts });
 
-/** What the run is checked against, given the arguments and the environment. */
-export function archiveSource({ explicit, envDir, repoPresent }) {
+/**
+ * What the run is checked against, given the arguments and the environment.
+ * `inventory` is the status of the tree's own source identity
+ * (scripts/lib/sourceIdentity.mjs); only `verified` makes it usable.
+ */
+export function archiveSource({ explicit, envDir, repoPresent, inventory }) {
   if (explicit) return { mode: 'explicit', dir: explicit };
   if (envDir) return { mode: 'explicit', dir: envDir };
   if (repoPresent) return { mode: 'build' };
+  if (inventory === 'verified') return { mode: 'inventory' };
   return {
     mode: 'skip',
     reason:
-      'skipped: repository-only check. This tree has no Git repository to build the source archive from. ' +
+      'skipped: repository-only check. This tree has no Git repository to build the source archive from, ' +
+      `and its files do not match a verified source inventory (${inventory ?? 'absent'}). ` +
       'Run with --archive <extracted-dir> (or OLV_ARCHIVE_DIR=<extracted-dir>) pointing at a copy of the ' +
       'source archive extracted outside this directory.',
   };
+}
+
+/**
+ * Copy the files a verified source inventory lists, and nothing else, out of
+ * `root` into a temp directory, and check their digests again there. Reports
+ * and witnesses a local run left beside them stay behind.
+ * @returns {string} the staged directory
+ */
+export function stageInventory(root) {
+  const tmp = mkdtempSync(join(tmpdir(), 'olv-archive-'));
+  const dir = join(tmp, 'archive');
+  const listed = readFileSync(join(root, FILE_LIST), 'utf8').split('\n').filter(Boolean).map((l) => l.slice(66));
+  for (const p of [...listed, FILE_LIST, IDENTITY_FILE]) {
+    mkdirSync(dirname(join(dir, p)), { recursive: true });
+    copyFileSync(join(root, p), join(dir, p));
+  }
+  const { status, changed } = readSourceIdentity(dir);
+  if (status !== 'verified') {
+    rmSync(tmp, { recursive: true, force: true });
+    throw new Error(`the staged copy does not match its inventory (${status}): ${changed.slice(0, 5).join(', ')}`);
+  }
+  return dir;
 }
 
 /**
@@ -445,6 +477,10 @@ check('archive-self-verification', 'the archive’s own node-only verification s
     // than node alone. It is a release-pipeline stage, not a check the archive
     // can run on itself.
     'scripts/smoke-deploy-zip.mjs',
+    // run-gates.mjs is the release scheduler: builds, every test bucket and
+    // this check again. The gate and the release pipeline run it in their own
+    // stage; inside the archive it would repeat all of that as one step.
+    'scripts/run-gates.mjs',
   ]);
   const candidates = Object.entries(c.pkg.scripts)
     .filter(([, cmd]) => /^node scripts\/[\w.-]+\.mjs$/.test(cmd))
@@ -894,18 +930,37 @@ function main() {
   const keep = argv.includes('--keep');
   const only = arg('--only');
   const jsonPath = resolve(arg('--json') ?? join(REPO, 'release/archive-portability.json'));
-  const source = archiveSource({ explicit: arg('--archive'), envDir: process.env.OLV_ARCHIVE_DIR, repoPresent: hasRepo });
+  const inventory = hasRepo ? null : readSourceIdentity(REPO).status;
+  const source = archiveSource({ explicit: arg('--archive'), envDir: process.env.OLV_ARCHIVE_DIR, repoPresent: hasRepo, inventory });
   if (source.mode === 'skip') {
     console.log(`Archive portability: ${source.reason}`);
     mkdirSync(dirname(jsonPath), { recursive: true });
     writeFileSync(jsonPath, `${JSON.stringify(skipResult(source.reason, checks.length), null, 2)}\n`);
-    process.exit(0);
+    // No file was examined, which is not a pass.
+    process.exit(1);
   }
-  const { dir: A, built } = resolveArchive(source.dir, keep);
+  let A;
+  let built;
+  if (source.mode === 'inventory') {
+    try {
+      A = stageInventory(REPO);
+    } catch (e) {
+      console.error(`✗ archive portability: ${e.message}`);
+      process.exit(1);
+    }
+    built = true;
+    console.log('  staged from the verified source inventory');
+  } else {
+    ({ dir: A, built } = resolveArchive(source.dir, keep));
+  }
 
   console.log(`Archive portability — checking ${A}`);
   console.log(`  repository present: ${hasRepo ? 'yes' : 'no'}\n`);
 
+  if (listFiles(A).length === 0) {
+    console.error(`✗ archive portability: ${A} holds no files to check.`);
+    process.exit(1);
+  }
   const ctx = makeCtx(A);
   const results = [];
   for (const c of checks) {

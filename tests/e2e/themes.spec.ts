@@ -47,7 +47,7 @@ test.describe('interface themes', () => {
   test('Blue is the default with no theme class and its original tokens', async ({ page }) => {
     await page.goto('/');
     const toggle = page.locator('.olv-theme-toggle');
-    await expect(toggle).toHaveAttribute('aria-label', 'Theme: Blue — switch to Field');
+    await expect(toggle).toHaveAttribute('aria-label', 'Theme: Blue. Switch to Field');
     expect(await themeClasses(page)).toEqual([]);
     expect(await activeIcon(page)).toBe('dark');
     expect(await bodyToken(page, '--bg')).toBe('#030817');
@@ -62,14 +62,14 @@ test.describe('interface themes', () => {
     await page.keyboard.press('Enter');
     await expect(page.locator('body')).toHaveClass(/olv-theme-field/);
     await expect(toggle).toBeFocused();
-    await expect(toggle).toHaveAttribute('aria-label', 'Theme: Field — switch to High contrast');
+    await expect(toggle).toHaveAttribute('aria-label', 'Theme: Field. Switch to High contrast');
     expect(await themeClasses(page)).toEqual(['olv-theme-field']);
     expect(await bodyToken(page, '--panel')).toBe('#262e30');
 
     await page.keyboard.press('Space');
     await expect(page.locator('body')).toHaveClass(/olv-theme-high-contrast/);
     await expect(toggle).toBeFocused();
-    await expect(toggle).toHaveAttribute('aria-label', 'Theme: High contrast — switch to Blue');
+    await expect(toggle).toHaveAttribute('aria-label', 'Theme: High contrast. Switch to Blue');
     expect(await themeClasses(page)).toEqual(['olv-theme-high-contrast']);
     expect(await activeIcon(page)).toBe('high-contrast');
     // The build may shorten the hex.
@@ -84,7 +84,7 @@ test.describe('interface themes', () => {
 
     await page.keyboard.press('Enter');
     await expect(toggle).toBeFocused();
-    await expect(toggle).toHaveAttribute('aria-label', 'Theme: Blue — switch to Field');
+    await expect(toggle).toHaveAttribute('aria-label', 'Theme: Blue. Switch to Field');
     expect(await themeClasses(page)).toEqual([]);
     expect(await bodyToken(page, '--bg')).toBe('#030817');
   });

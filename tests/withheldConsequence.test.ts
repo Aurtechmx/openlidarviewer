@@ -158,7 +158,7 @@ describe('Overlap is not Withheld', () => {
 });
 
 describe('where the policy is applied', () => {
-  it('is imported under src/ by the terrain gather, both volume walks, the profile walks, density, change and feature extraction alone', () => {
+  it('is imported under src/ by the terrain gather, both volume walks, the profile walks, density, change, feature extraction, the drawn-area read and the ground comparison alone', () => {
     // Floor-plan and routing read through the terrain gather, so they inherit
     // the exclusion without importing the policy. The lasso volume walk
     // (tests/lassoVolumeWithheld.test.ts), the profile series and workbench
@@ -168,7 +168,11 @@ describe('where the policy is applied', () => {
     // apply it themselves, and so does the polygon Volume tool's buffer
     // assembly (volume.ts, tests/polygonVolumeWithheld.test.ts). Compare elevation's
     // epoch filter and feature extraction apply it too
-    // (tests/withheldChangeFeatures.test.ts). Another importer is a new product applying it,
+    // (tests/withheldChangeFeatures.test.ts), and the drawn-area COPC read
+    // (tests/copcAreaReader.test.ts) and the ground comparison
+    // (tests/groundComparison.test.ts). The classifier keeps Withheld points
+    // out of the ground surface Fill unclassified builds
+    // (tests/fillGroundSurfaceNoise.test.ts). Another importer is a new product applying it,
     // which needs its own before-and-after.
     const SRC = join(FIXTURES, '..', '..', 'src');
     const importers: string[] = [];
@@ -186,6 +190,9 @@ describe('where the policy is applied', () => {
       'src/analysis/modules/scanReport.ts',
       'src/app/featureExtractionInput.ts',
       'src/app/inspectorCardRefreshers.ts',
+      'src/app/profileGroundCompare.ts',
+      'src/io/copc/copcAreaReader.ts',
+      'src/render/class/deriveClassification.ts',
       'src/render/measure/lassoVolumeCompute.ts',
       'src/render/measure/profileSampler.ts',
       'src/render/measure/profileSectionExtract.ts',

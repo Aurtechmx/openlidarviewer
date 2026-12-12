@@ -211,7 +211,7 @@ describe('lint:capability-manifest', () => {
     expect(CURRENT_DOCS).toContain('docs/observatory/methods.md');
     expect(CURRENT_DOCS).toContain('src/observation/README.md');
     for (const d of ['docs-site/index.md', 'docs-site/guide/user-guide.md', 'docs-site/reference/limitations.md',
-      'REVIEWER_QUICKSTART.md', 'ARTIFACT_EVALUATION.md', 'docs/architecture/architecture-map.md', 'docs/ux/PRINCIPLES.md']) {
+      'docs/governance/REVIEWER_QUICKSTART.md', 'docs/governance/ARTIFACT_EVALUATION.md', 'docs/architecture/architecture-map.md', 'docs/ux/PRINCIPLES.md']) {
       expect(CURRENT_DOCS).toContain(d);
     }
     for (const d of CURRENT_DOCS) {

@@ -1,125 +1,370 @@
 # Usage
 
-How to open a scan and move around it, then measure, annotate, inspect and
-export it. To try
-it without installing anything, open the live version at
-<https://app.openlidarviewer.org/>.
+This page is the reference companion to the [user guide](USER_GUIDE.md), which walks through the tasks. It covers the screen layout, rendering, the reference plane, the details of measuring, terrain analysis, the clip box and classification, annotations, the Inspect card, saved views, exports and sessions, the phone layout, view links, embedding and the developer flags. To try the viewer without installing anything, open <https://app.openlidarviewer.org/>.
 
 ## Opening a scan
 
-Open the app in a modern WebGL/WebGPU-capable browser (Chrome or Edge work well). Drag a point-cloud file anywhere onto the page, or press "Launch a sample" on the empty state, which streams the swissSURFACE3D sample (83.8 MB) from a public bucket over the network. The sample asks for confirmation only when it is 250 MB or more on a cellular connection, or 1.2 GB or more on a phone. This one is below both, so no confirmation appears. The format is detected automatically and parsing runs in the background.
+Open the app in a WebGL 2 or WebGPU browser (Chrome or Edge work well), then drag a file onto the page or press "Launch a sample". The sample streams the swissSURFACE3D dataset (87.9 MB) from a public bucket. A sample asks for confirmation only when it is 250 MB or more on a cellular connection, or 1.2 GB or more on a phone, so this one opens directly.
 
-For LAS and LAZ files a short preload summary appears first: the format, the source point count, and how the file will be loaded. A status toast then tracks the load through its stages (reading, decoding, optimizing) and a very large file shows a live point counter and a progress bar. A Cancel control on the toast stops a load in progress; nothing is added to the scene if you cancel.
+For LAS and LAZ files a short preload summary appears first, with the format, the source point count and how the file will be loaded. A status toast then tracks the load with a Cancel control; nothing is added to the scene if you cancel. A "Project ready" card summarises the file and dismisses on its own.
 
-A "Project ready" card then summarises the file: its format, point count, bounding box and detected attributes. It dismisses on its own.
+The formats are listed in the [user guide](USER_GUIDE.md#open-a-scan) and [supported-formats.md](supported-formats.md). An `ASC` file that is an ESRI or GRASS ASCII raster grid is refused, because it holds a raster, not a list of points. Nothing is uploaded: the file is read and rendered in your browser.
 
-Supported imports are `LAS`, `LAZ`, `E57`, `PLY`, `OBJ`, `GLB`, `GLTF`, `XYZ`, `CSV`, `ASC`, `TXT`, `PCD`, `PTS`, `PTX`, and 3D Tiles (a single `.pnts` tile or a whole tileset). An `ASC` file that is an ESRI ASCII raster grid (`ncols`/`nrows` with `cellsize` or `dx`/`dy` and a corner key, in any order) or a GRASS ASCII raster grid (`north:`/`south:`/`east:`/`west:` with `rows:`/`cols:`) is refused, because it holds a raster, not a list of points. Large hierarchical-streaming formats, `COPC` (`.copc.laz`) and `EPT` (Entwine Point Tile, via an `ept.json` URL), open progressively through their octree hierarchies; see [`streaming.md`](streaming.md). Nothing is uploaded. The file is read and rendered entirely in your browser.
-
-Dropping a second file opens it as an additional layer alongside the first; the Layers list in the Data tab lists every open scan, each with a visibility toggle and a remove control. The newest scan is the active one, which the Classes list, the scan report and exports describe; press another layer's name to make it active. The active scan's name is shown in bold.
+A second file opens as another layer. The Layers list on the Data tab shows every open scan with a visibility toggle and a remove control. The newest scan is the active one, which the Classes list, the scan report and exports describe; press another layer's name to make it active. The active scan's name is shown in bold.
 
 ## Closing a scan
 
-Click Close scan in the tool dock to clear the current scan (and any additional layers) and return to the empty state. On a phone the button is under the ••• More tray, not in the primary row. From there you can drop, open, or sample another scan. Closing also clears the session's measurements, annotations, and saved views, so the next scan starts clean.
+Click Close scan in the tool dock (on a phone, under the ••• tray) to clear every open scan and return to the empty state. Closing also clears the measurements, annotations and saved views.
 
-If closing would lose work, a "Close this scan?" dialog asks first and lists what would be discarded: measurements, annotations, saved views, class edits that differ from the file, computed results (Ready results from Analyse, Observatory, the labs and saved findings), or work held for recovery in this browser. Cancel has the focus, so a reflexive Enter keeps the scan open. The other choices are Close without saving and, when the session would keep something, Save session first, which downloads the session file and then closes. The session file stores measurements, annotations and saved views only. It does not store class edits, so the dialog says to export the scan as LAS to keep them. If the save fails, the scan stays open and the message reads "Session not saved. The scan is still open." A scan with no such work closes without a dialog.
+If closing would lose work, a "Close this scan?" dialog lists what would be discarded: measurements, annotations, saved views, class edits that differ from the file, computed results, or work held for recovery in this browser. Cancel has the focus. Save session first, when offered, downloads the session file and then closes; Close without saving is amber text. If the save fails, the scan stays open and the message reads "Session not saved. The scan is still open." A scan with no such work closes without a dialog.
 
-## Styling the cloud
+## Screen layout
 
-The View panel in the right rail controls how the cloud looks:
+Data shows the open layers, how healthy each one is, and their classes: one row per class with its code, name, share of points and legend colour, and a note when the shares come from a display sample or a truncated file. Open Classes goes to the Classes page, where classes are changed. Classes the viewer derived, filled, cleared or edited by hand are labelled so, for example "5 derived" or "5 detected, edited", with a caption saying they are not the producer's. A scan with no classes shows "None · can be derived" and an Auto-classify scan button; a streaming scan reads "None detected".
 
-- Color by switches the colour mode: RGB, Height, Intensity, Class, Normal, Density, Return, GPS time, and the analysis-gated Coverage and Confidence. Only the modes the file actually contains are offered, and the best one is selected automatically. Normal shading maps each point's surface-normal direction to colour and appears for files that carry per-point normals, such as many E57 scans. Coverage and Confidence stay off until a terrain analysis has run.
-- Point size sets the base on-screen size of each point.
-- Detail shows the `shown / total` count. A cloud larger than the point budget is loaded at reduced density so the viewer stays responsive: see [performance.md](performance.md).
+The right rail sets how the scan is drawn. It opens in Basic detail, with Colour by, point size, the main rendering switches, saved views, layers and the coordinate system. The Advanced switch adds the reference plane, the filters and the scan report. If Basic hides a filter that is on, a notice names it and opens that section in one click. Inspecting a point puts its readout on a card beside the point.
+
+The bottom dock carries Frame all, Save a snapshot, Measure, Inspect, Probe, Annotate, Analyse, Copy view link, Commands and Help, with Close scan at the far right. On narrower windows a ••• button folds some of them away. Close scan asks first when closing would lose work, and offers Save session first; when a save has to leave class edits out, it says so and the scan stays open. Above the dock sits the navigation bar (see [Moving the camera](USER_GUIDE.md#moving-the-camera)).
+
+In every panel, the bright button is the usual next step and a gradient button writes a final export. Amber marks a notice or a choice that discards work. A row of dots shows ordered steps: a tick when finished, a pulsing ring on the next one, and an exclamation mark on a step with a notice to read.
+
+Measure, Annotate and Analyse from the dock switch the left rail to their tab. Each rail has a grabber on its inside edge that hides it. On a phone the panels move into a bottom sheet with Data, Tools, Analyse, Export and View tabs.
+
+To give the scan the whole window, press Focus in the header or run Focus Mode from the command palette. Both rails and the header links go; the navigation bar, view cube, dock, state strip and messages stay. Exit focus or Esc puts the rails back (Esc first closes an open dialog, palette or tool). Phones do not offer it.
+
+The theme button in the header cycles the interface through three palettes: Blue (the default), Field, with graphite panels and teal accents, and High contrast, with a black page, opaque panels, solid borders and a thicker focus ring.
 
 ## Rendering
 
-The Rendering section of the View panel and the Performance control in the header tune how the cloud is drawn:
+Colour by is described in the [user guide](USER_GUIDE.md#see-the-data). Only the modes the file contains are offered, and the best one is selected automatically. The Detail row shows the `shown / total` count; a cloud larger than the point budget is loaded at reduced density (see [performance.md](performance.md)).
 
-- Eye Dome Lighting is screen-space depth shading. It darkens depth discontinuities so edges and 3D structure stand out. It is switched on or off in the Performance control's Advanced panel, and the strength slider in the Rendering section, shown in Basic and Advanced view while it is on, sets how pronounced the effect is. It is on by default on desktop WebGPU, and off on the WebGL 2 fallback and on phones, where it can still be switched on.
-- Point size mode switches between Adaptive (points scale with camera distance, clamped so far points stay visible and near ones do not bloat) and Fixed, a constant on-screen size. A cloud opens at the smallest size in Adaptive mode and the point-size slider sets the base size for both modes. A size or mode you choose is remembered for the next session.
-- Antialiasing, the smoothing of each point's round edge, is switched on or off in the same Advanced panel.
+The Rendering section of the right rail and the Performance control in the header tune how the cloud is drawn:
+
+- Eye Dome Lighting is screen-space depth shading that darkens depth discontinuities so edges stand out. Switch it in the Performance control's Advanced panel; the strength slider in the Rendering section sets how strong it is. It is on by default on desktop WebGPU, and off on the WebGL 2 fallback and on phones.
+- Point size mode is Adaptive (points scale with camera distance, within limits) or Fixed (a constant on-screen size). A cloud opens at the smallest size in Adaptive mode, and the point-size slider sets the base size for both. Your choice is remembered for the next session.
+- Antialiasing, the smoothing of each point's round edge, is switched in the same Advanced panel.
 
 ## Reference plane
 
-The Reference plane section of the View panel (switch the panel from Basic to Advanced to see it) draws a grid at a position you choose, as a reference for reading heights and alignment by eye. It is not measured terrain. Nothing measures or snaps to it, no analysis reads it, and no data export contains it; a Save view snapshot shows it when it is on screen (see below). It is off by default. Turn it on with the Reference plane button, the `B` key, or Toggle reference plane in the command palette.
+The Reference plane section of the right rail (switch the rail from Basic to Advanced to see it) draws a grid at a position you choose, as a reference for reading heights and alignment by eye. It is not measured terrain. Nothing measures or snaps to it, no analysis reads it, and no data export contains it. It is off by default. Turn it on with the Reference plane button, the `B` key, or Toggle reference plane in the command palette.
 
 - Orientation is Horizontal (perpendicular to the scan's up axis), Vertical along X, Vertical along Y (along Z on a Y-up mesh scan), or Through 3 picked points.
-- Nothing is drawn until you set an elevation. Type the origin and elevation, use Use picked point to take both from a point you click on the scan, or use Use scan minimum, which takes the lowest point over every visible layer. That point is often noise or a pit, and it is not ground. The horizontal origin starts at the scan's centre rounded to the major spacing, and the readout says "scan centre (rounded to grid)" until you type one, pick one, or press Use scan centre to go back to it. The readout shows the elevation, its unit and how it was set.
-- Automatic spacing picks major lines on a 1, 2, 5 progression so they sit about 50 to 100 pixels apart on screen, with minor lines between them. It keeps a spacing until the zoom moves it well outside that range, so the grid does not flicker between two steps. Fixed spacing keeps the value you type, raised if needed to at least one millionth of the scan's size, and the readout says when it was raised. The readout shows the spacing, for example "Grid 5 m, minor 1 m".
-- Lengths read metres or feet only when the coordinate system resolves that unit, and "units" otherwise. Geographic coordinates are degrees, which are not a length, so a geographic scan's grid reads "units". A vertical or three-point plane names a unit only when the horizontal and vertical units agree.
-- Pick 3 points, then click three points on the scan. The plane passes through them exactly and is not fitted to the points around them, so pick noise tilts it. Points in a line, or nearly in a line, are refused and the plane stays as it was: the triangle's smallest height must be at least one thousandth of its longest side. Esc or Cancel picking stops a pick.
+- Nothing is drawn until you set an elevation. Type the origin and elevation, press Use picked point to take both from a point you click, or press Use scan minimum for the lowest point over every visible layer. That point is often noise or a pit, not ground. The horizontal origin starts at the scan's centre rounded to the major spacing, and the readout says "scan centre (rounded to grid)" until you type or pick one; Use scan centre goes back to it.
+- Automatic spacing picks major lines on a 1, 2, 5 progression about 50 to 100 pixels apart on screen, with minor lines between them, and holds a spacing until the zoom moves well past it. Fixed spacing keeps the value you type, raised if needed to at least one millionth of the scan's size, and the readout says when it was raised.
+- Lengths read metres or feet only when the coordinate system resolves that unit, and "units" otherwise, including on a geographic scan. A vertical or three-point plane names a unit only when the horizontal and vertical units agree.
+- Press Pick 3 points, then click 3 points on the scan. The plane passes through them exactly, so a picked noise point tilts it. Points in or near a line are refused, and the plane stays as it was. Esc or Cancel picking stops a pick.
 
-The grid covers the scan and one scan size around it. Lines are drawn at full strength while neighbours sit 14 pixels or more apart on screen and fade to nothing at 6 pixels, and so does the outer edge of the grid, so a low view toward the horizon ends in a fade rather than a band of stripes. Minor lines are left out when the view is within about 17 degrees of the plane. The lines test depth but do not write it, so points in front of the plane hide it and the plane never hides a point. The plane stays fixed to the scan's coordinates as the camera moves, in perspective, orthographic and Plan view. Its lines are drawn relative to a nearby anchor, so they hold still at large projected coordinates. A Save view snapshot includes the plane when it is on screen and names it in the PNG's `olv:reference-plane` text chunk. Visual Export Studio images never include it. The plane's settings are saved in the session file, and closing the scan removes the plane. When the open layers do not share a datum, the plane is not drawn and the panel says why, because there is no single coordinate frame to place it in. Coordinates, elevations and spacings beyond 1e9 are refused.
+The grid covers the scan and one scan size around it. Lines fade out as they crowd together on screen, and minor lines are left out when the view is within about 17 degrees of the plane. Points in front of the plane hide it, and the plane never hides a point. It stays fixed to the scan's coordinates in perspective, orthographic and Plan view. A snapshot from Save a snapshot includes the plane when it is on screen and names it in the PNG's `olv:reference-plane` text chunk; Visual Export Studio images never include it. The settings are saved in the session file, and closing the scan removes the plane. When the open layers do not share a datum, the plane is not drawn and the panel says why. Coordinates, elevations and spacings beyond 1e9 are refused.
 
 ## Navigating
 
-Switch modes with the Orbit | Walk | Fly | Pan control at the bottom centre, or the `1` / `2` / `3` / `4` keys. Orbit lets you drag around the scan, scroll to zoom, and double-click to focus. Walk is first-person, with WASD on the level and Space/C for height. Fly is free flight, where WASD follows where you look. Pan (`4`, or `G` from any mode) drags the scene under the pointer. The Plan chip looks straight down in parallel projection with a drag that pans, and turning it off restores the view you had.
+The camera modes, keys, view cube and Plan view are in the [user guide](USER_GUIDE.md#moving-the-camera), and every shortcut is in [navigation.md](navigation.md).
 
-In Walk and Fly, click the scan to capture the cursor for mouse-look, and press `Esc` to release it. See [navigation.md](navigation.md).
+To use the viewer with no connection, run Make available offline from the command palette or Help. It downloads the app files once (the size is shown first), each checked against the SHA-256 recorded in the build; a failed check keeps the earlier offline copy. Remove offline copy deletes them.
 
 ## The scan report
 
-The Scan report section of the View panel shows the headline metrics: point count, width, depth, height, density, spacing, and which attributes (RGB, intensity, classification) are present. When a LAS or LAZ file records them, it also shows the capture sensor, the source software, and the capture date. Open the Advanced report for the scan's georeferenced bounding box (the min and max corners in real-world coordinates) and integrity diagnostics. Those flag invalid coordinates, duplicate points and stray outliers, and compare the declared point count against the decoded one.
+The Scan report section of the right rail shows the point count, width, depth, height, density, spacing, and which attributes (RGB, intensity, classification) are present. When a LAS or LAZ file records them, it also shows the capture sensor, the source software and the capture date. The Advanced report adds the georeferenced bounding box and integrity diagnostics, which flag invalid coordinates, duplicate points and stray outliers and compare the declared point count with the decoded one.
+
+For a LAS or LAZ file opened from disk, the scan report has a Storage history row (preview). It tests whether the stored integer coordinates sit on a coarser grid, from a fixed set of candidate grids, that they were rounded to before the file was written. The row reads, for example, "coordinates supported on a 0.01 ft grid rotated 3°", "none detected", or "not tested" with the reason (a streamed source, a cloud under 2,000 points, or a load that did not keep the file's integers). Hover the value for the test statistics. A supported grid says only that the stored integers are compatible with it, not how or by whom the file was made, and a grid outside the tested set is not found.
 
 ## Measuring
 
-Click Measure in the tool dock to open the measurement toolbar. Pick a tool from it, then click points on the scan:
+Click Measure in the tool dock, pick a tool and click points on the scan. The tools and the trust badge are in the [user guide](USER_GUIDE.md#measure). A polyline or area finishes when you click the first vertex, double-click, press Enter or press Finish; Backspace removes the last vertex. The units toggle switches every readout between metric and imperial. Measurement is for visual inspection; see [limitations.md](limitations.md).
 
-- Distance takes two clicks and reports the straight-line distance between them.
-- Polyline takes any number of clicks and reports the total path length. Click the first vertex, double-click, press Enter or use the Finish polygon button to finish, and Backspace removes the last vertex.
-- Area takes three or more clicks forming a polygon and reports both the true area in the polygon's own plane and the horizontal map-projected area. It closes the same ways a polyline finishes. A polygon that crosses itself, overlaps its own edges, collapses to a line, or has vertices far from one plane is not accepted, and a saved or imported one reports no area with the reason, never 0.
-- Height takes two clicks and reports the vertical difference between them.
-- Angle takes three clicks and reports the angle at the middle vertex.
-- Slope takes two clicks and reports the rise, run, slope angle, and grade percentage.
-- Profile takes two clicks and reports the full cross-section geometry of the line: 3D length, horizontal distance, vertical drop, and grade percentage. Reads in a single compact card ("12.5 m · Δh +2.3 m · 18.4%"); the overlay draws the 3D segment plus an L-bent ghost so the run and drop are visible separately. The profile summary and its PDF also give an Endpoint gradient: the net change between the first and last stations with data, and when stations between them are missing it says how many.
-- Box takes two clicks on opposite corners of a diagonal and reports an axis-aligned width, depth, height and volume.
-- Volume takes a polygon footprint, or a freeform shape drawn with the Lasso button, and reports cut, fill and net against a reference height. It leaves out noise classes 7 and 18 and Withheld points and counts them. On a cloud the loader reduced to one point per small cube, those labels are not available, and the volume records that instead of a count.
+### Volume and lasso
 
-Snapping is off until you turn it on. The snap button cycles off, point and geometry, and needs points in memory and a perspective view.
+A volume measures cut and fill against a base level, from a polygon or a lasso. For a polygon the base level is the median of the outline's vertex heights; for a lasso it is the lowest ground inside the footprint, with its spread. The result shows the base level and its rule (marked local when the scan has no datum), and the exports carry it; the measurement CSV and GeoJSON write it in metres as `base_level_m` (`base_level_source` when the scan's unit is not verified).
 
-While placing, undo removes the last point. Once placed, drag any point to move it, and a measurement can be renamed or deleted from the Measurements panel. Clear all empties the list. The units toggle switches every readout between metric and imperial. Export saves all measurements to a JSON session file, and Import loads one back. Measurements persist for the browser session.
+The lasso volume (L, or Lasso in the Volume row) measures the points inside a shape you drag on the view; release, or lift your finger, to measure. The shape is laid flat at the base height as the footprint, and every point over the footprint counts, including raised ground just outside the drawn line. The stroke turns amber if it crosses itself, because a crossed shape is measured on the selection outline. A shape that is too small or empty says why, for example that a filter or clip box hid the points, or that only Withheld or noise points were inside. The result toast shows fill, cut and net with the footprint, the point count and every caveat. Save to session keeps it, and Measure again re-arms the lasso; after a shape drawn in an oblique view, Top view turns the camera straight down and re-arms. The tool pill names the selection basis, all depths along the ray or visible surfaces; change it with Lasso selection basis in the command palette. A lasso volume is an estimate from the point cloud, not survey-grade.
 
-When the scan is in geographic coordinates (degrees), every measurement except a height is marked as not a distance, and the exports print or write "not available: horizontal CRS units are not ground distances (geographic degrees, Web Mercator grid or geocentric frame)" in place of the figure. Heights, rises and box heights are still written. Nonzero values smaller than 0.0005 keep three significant digits in the exports, so a small segment does not export as 0. The bearing of a distance reads "grid" on a projected coordinate system with an EPSG code and "(local axes)" otherwise, and is not shown on a geographic one. The user guide describes each case in [USER_GUIDE.md](USER_GUIDE.md).
+### The Measurements panel and editing
 
-Measurement is for visual inspection. See the note in [limitations.md](limitations.md).
+Each measurement lands in the Measurements panel, which also holds the session buttons. Each row has Copy, which copies the value and its caveat, and × to delete it; Clear in the measure toolbar deletes every measurement, and a toast offers Undo for 8 seconds after either. The latest measurement also shows on a card under the toolbar. A withheld value reads "No value to report" on the card and cannot be copied.
+
+A pill near the bottom of the view names the tool that owns your clicks, such as "Measuring distance". Cancel on the pill does what Esc does, and Finish appears while a polyline or area is open. Move view pauses the tool so a drag, pinch or two-finger pan moves the camera and an open shape stays; press it again to go on. It does what holding Space does, for a phone with no key.
+
+Picking another kind while a polyline, area, volume or profile is open saves it as Finish would. A shape with too few points, or an area ring with no area, is not saved, and the toolbar says so.
+
+Backspace or Ctrl/Cmd-Z removes the last point you placed. With no point placed it takes back one step: the measurement you just saved reopens as a draft, or a dragged vertex goes back. Undo in the measure toolbar does the same. The first Esc with a shape open clears the shape and keeps Measure on, and Backspace brings it back; a second Esc leaves Measure.
+
+To fix a vertex, saved or still open, drag it. Clicking the first vertex of an open shape closes it.
+
+The snap button in the toolbar cycles off (the default), point (each click lands on the nearest real return), and geometry (also the corners and midpoints of placed measurements). A dashed ring under the pointer shows where the next click will land; on a touch screen the toolbar names the snap after the point is placed. Snapping needs a fully loaded scan, so on a streaming scan the button reads Snap: n/a.
+
+### Profiles
+
+A profile's headline gives the 3D length, the height change and the grade between the picked points. The line under it gives the horizontal distance the grade is taken over.
+
+- Stations. Each station reads the corridor returns between the line ends. Returns past either end show in the Profile Workbench but feed no station.
+- Endpoint gradient. The net change between the first and last stations that have data, with the number of missing stations between them, for example "5.00% (spans 1 missing station)".
+- Picked endpoints rise. The summary reads the derived surface, so when the picked points' rise and the surface rise differ by 1 cm or more, the summary and the PDF add this row.
+- Max grade. Max grade and Steepest section are each taken over one station pair, so one noisy station can set them. When two stations at least 10 m apart exist, the Max grade over 10.00 m or more row gives the steepest grade between stations at least that far apart, with no gap station between them, as the PDF does.
+- PDF. The profile sheet prints at standard horizontal and vertical scales, with a station band at round chainages and the steepest grade over one station pair and over a stated minimum distance.
+
+In the Profile Workbench:
+
+1. Click a return to see its figures, or double-click it to centre the 3D view on it.
+2. With the plot focused, Left and Right step through the returns by station, Shift jumps ten, Enter centres the 3D view on the selected return, and Esc clears the selection. Esc elsewhere in the panel collapses it, and Esc again closes it. In the name field, Esc cancels a rename.
+3. If the line or the corridor changes, the workbench says the section is out of date. Press Re-read section before you export its PNG or returns.
+4. Export returns saves every return the corridor accepted as a CSV and a JSON receipt in one ZIP. On a streamed scan it gives the points that were loaded when the section was read.
+
+Compare ground methods draws two ground lines for a scan with class 2 returns: the file's own class 2 ground, and OLV's SMRF ground run without class labels. It works on a fully loaded local scan and on a streamed COPC scan, where it reads every return around the line from the file; it is refused if part of the file cannot be read, and on a streamed EPT scan. Where both have a ground return, the details give OLV minus publisher; elsewhere they name the method that has ground. The figures go into the PNG, the returns ZIP and the profile sheet.
+
+### When a measurement reports no number
+
+When a figure cannot be backed up, OLV withholds it: it is left out of the Measurements panel, the totals and every export, with the reason, instead of being written as 0. The terrain workflows below are terrain analysis, contours, DEM export, Flow Pulse and Terrain Access.
+
+- Area. A polygon that crosses itself, overlaps its own edges, collapses to a line or has a vertex that is not a finite number is not committed. The check runs in the polygon's best-fit plane, so a vertical wall or tilted plane is accepted, but a ring whose vertices sit far from any single plane is refused. A saved or imported polygon like this reports no area.
+- Volume footprint. A saved or imported volume whose footprint crosses or touches itself, repeats a corner or collapses to a line in plan has no footprint area, so its cut, fill and net are withheld too. The GeoJSON and Site KML write no polygon for it.
+- Saved volume figures. Opening a session checks each volume's stored figures. A volume that fails keeps its outline and reference height, but its cut, fill, net and cross-check are withheld, and its grid authority reads withheld. Draw the volume again to measure it.
+- Volume on a reduced cloud. Polygon and lasso volumes leave out noise classes 7 and 18 and Withheld points, and count them. On a cloud reduced to one point per small cube (rather than every Nth point), noise cannot be left out: the volume records that the exclusion was unavailable, with the reduction mode and the resident and declared point counts, and the panel and exports say so.
+- Geographic coordinate systems. On a scan in degrees, every measurement except a height is marked as not a distance. The PDF report, the chain total and snapshot labels print "not available: horizontal CRS units are not ground distances (geographic degrees, Web Mercator grid or geocentric frame)". CSV cells are empty, GeoJSON values are null, and the profile sheet PDF is disabled. Heights, rises and box heights are still written.
+- Geocentric coordinate systems (EPSG:4978 and similar) have no ground plane and no elevation axis. They are refused like a geographic system, and the terrain workflows and change detection refuse to run.
+- Web Mercator (EPSG:3857 and its aliases) has a metre unit, but a grid metre is not a ground metre: at 60° N a 100-unit segment is about 50 m on the ground. Measure, the scan report and change detection refuse it. The terrain workflows run at the ground scale for the scan's latitude; the Analyse panel states that scale and the largest error it leaves, and refuses a scan so tall that one scale cannot stand for it.
+- Depth vertical references. A scan whose vertical reference points down (a depth code such as NAVD88 depth, or a WKT vertical axis declared DOWN) is refused by the terrain workflows and change detection, which read Z as a height: a depth that shrinks from 10 m to 9 m means the surface rose.
+- Unconfirmed scale. A length on a scan whose scale is not confirmed as metres is labelled in source units in the PDF and the findings report, never in metres.
+
+### Axes, units and bearings
+
+A measurement reads heights, grades, profiles, boxes and volumes along the up axis of the layer it was taken on. Survey formats (LAS, LAZ, E57, XYZ, PCD, PTX, PTS) are Z-up, and so is a PLY or OBJ with a coordinate system; a PLY or OBJ with no coordinate system is read Y-up. The Layer Health card's Up axis row shows the axis and what settled it. A glTF or GLB file is Y-up by specification, so with a coordinate system it has no up axis OLV can use: its heights and grades are withheld with the reason, and its CSV and GeoJSON exports are refused. Assigning, changing or clearing a coordinate system re-cuts the profiles and volumes already taken; their points do not move. A session reopened under a different axis re-cuts its profiles and volumes, or withholds them, and the restore message says which.
+
+A nonzero value smaller than 0.0005 keeps three significant digits in the exports, so a 0.0004 m segment reads 0.0004 and not 0. A bearing reads "042° grid" on a projected coordinate system with an EPSG code, and "042° (local axes)" with no coordinate system, a local engineering one, or a Y-up scan; a geographic one shows no bearing. Grid north differs from true north by up to about 3 degrees inside a UTM zone. When a file declares no vertical unit, heights, grades and volumes use the horizontal unit, and the Measurements panel says so. On a compound coordinate system the chain total, the PDF grades and the angles use the horizontal and the vertical unit separately.
+
+A locked scan is left out of picking: a click or lasso on its points says so, and the lock button on its row in Data unlocks it.
+
+## Terrain analysis details
+
+The tasks are in the [user guide](USER_GUIDE.md#analyse-the-terrain); the methods are in [terrain-intelligence.md](terrain-intelligence.md), [terrain-flow-pulse.md](terrain-flow-pulse.md) and [terrain-access.md](terrain-access.md).
+
+### The Analyse home
+
+Open the Analyse tab. Its home is a short track:
+
+- Step 1 is Terrain. Before a run its action is Run terrain analysis, the home's bright button, which opens Terrain and starts the run.
+- Step 2, Use the surface, holds the analyses that read the ground surface: Flow Pulse and Terrain Access, with Contours above them once a run has made contours. The Contours row opens Contour Studio in one click.
+- Observatory and Objects & Space need no terrain and sit under the track. Range frames appears when the scan carries a scanner grid (see [acquisition-grid.md](acquisition-grid.md)).
+
+Every row has its status, a one-line reason and one action. A row missing a prerequisite names it, such as Needs a loaded scan, and offers the fix. Before a terrain run, Flow Pulse and Terrain Access read Runs terrain first; their button (Run Flow Pulse, Run Terrain Access) runs terrain, then opens the lab. A terrain run held at Review (rated Preview or Limited) or Blocked (not usable, or a check that fails) shows an exclamation mark. The labs read that surface, so they are never shown as better than Terrain, and their reason starts with "Terrain run:".
+
+Each lab page shows its stages, one status line, its map and up to three key figures. Open the status line for the full verdict, the terrain caveat and the checklist; the method, the limitations and the reading notes are under Details.
+
+A lab run works in the background with Cancel. A cancelled run keeps the earlier result; a run that is refused or fails removes it from Results and from the 3D view. In a browser that cannot run background work, the run happens on the page, and a large grid can hold the page until it ends.
+
+### Flow Pulse on the page
+
+The Flow Pulse page follows the task from top to bottom:
+
+1. Choose what a selected cell does (Trace downstream path or Set catchment outlet), then click the map.
+2. Read the result.
+3. Check the optional Rainfall control and Terrain conditioning (Raw terrain or Priority-Flood conditioned). Switching the conditioning re-runs the model and clears any traced path or catchment.
+4. Export: Drainage sheet (PDF), the page's bright button, then Export package (ZIP), Drainage in 3D and, once a catchment is drawn, Export GIF. The hint under the map names the exports for what is drawn.
+
+Drainage in 3D turns the 3D drainage lines off and on.
+
+The end of a traced path reads sink (a low spot where water stops), flat area (no clear downhill) or outlet (water leaves the survey). When the scan has a single world origin, the path end and the outlet also show the cell centre in the scan's coordinates. An area whose catchment reaches the survey edge reads "at least" with "(reaches survey edge)" after it.
+
+In Set catchment outlet mode a click snaps to the strongest channel within 2 cells; Snap outlet to channel turns this off, and the keyboard is exact. When the snap moved the outlet, a line gives the area at the clicked cell and at the outlet, so a move across a divide shows.
+
+The Rainfall control sets an intensity in mm/h and a runoff coefficient C, with ground-cover presets taken from published ranges. The map then draws the cells whose rational-method peak flow (Q = C·i·A, a steady-state estimate) reaches 1 L/s, and a selected outlet or path end shows its peak flow. With an outlet set, the control also compares three intensities at it: the slider's and two you can type, which start at half and double it. When the horizontal scale is not resolved, the flows are withheld and the status line reads Areas withheld: needs known units. Assign a coordinate system with known units to the scan and run terrain analysis again.
+
+Export GIF saves an animation of the catchment revealed by flow length to the outlet.
+
+### Terrain Access on the page
+
+Apply profile and Find route work in the background with Cancel. A cancelled search keeps the earlier route. Editing the profile, or a search that finds no route or is refused, removes the route. When no route is found, move the start or goal, use Inspect a cell to see what blocks it, or edit the profile. If the scan's units are not known, set the coordinate system in the Inspector, then run terrain again.
+
+### The Terrain page
+
+Choose Terrain and run the analysis. The viewer classifies the ground, builds a bare-earth surface (a DTM), and grades how trustworthy that surface is across the site. After a run the Terrain page leads with the verdict and Make contours, which opens Contour Studio. Below it, Why? holds the processing stages, each product's verdict and the quality checks; Evidence holds the detailed figures and the surface models; Method holds the scan-type override.
+
+Contours, drawn into the scene as their own layer, at the interval the analysis judges this surface can support. On a streamed COPC or EPT scan they are drawn from the nodes loaded when the analysis ran and are not redrawn as more arrive; a note under Contours in 3D says when only the streamed-in part was analysed. Contours has its own page under Terrain, with Contour Studio and the layer controls.
+
+The grade reports gaps. A scan that only measured part of the ground says so, and the filled-in areas are not graded as survey quality.
+
+Under Evidence, the surface models include a relief map. Show ground support on it marks the cells that hold ground returns, the cells filled from their neighbours and the gaps with no estimate, with patterns that read without colour. A click on a cell gives the number of ground returns in it or, when it has none, the distance to the nearest measured cell. On a scan with a terrain run, the Light and Dark profile sheets mark the same support along the line.
+
+### What the analysis was built from
+
+A terrain run reads the points the viewer holds: a display sample on a reduced scan, the resident set on a streaming scan. The surface, the contours and every export say which. The map sheet prints an "Analysed basis" line such as "2,899,049 of 47,170,656 points (display sample); whole-dataset support not claimed". A run over several shown scans sets the points it read against the total of every scan read, and says "truncated file" when one of them is. Points flagged Withheld are left out and counted, and they do not make a full read count as a sample. When the run left a layer out, the status says why: a hidden or locked layer, which you can show and unlock, or a shown layer not combined with the others, which you can analyse alone by hiding the others.
+
+With a clip box on, a run reads only the loaded points the clip keeps, and the basis line adds "limited to the clip box: k of n loaded points kept". A clip that keeps no point is refused. On a streamed COPC scan with a Keep inside clip, Analyse the clip box from the file, under the Run button, reads every point inside the box from the file instead, as Analyse this area does for a polygon.
+
+Changing the clip or turning it off marks the result out of date. Its exports are refused, Contour Studio closes, and the lab maps, drainage lines, catchments, access maps and routes made from it are hidden and listed in Results as Out of date. Run Flow Pulse, Run Terrain Access, or Focus on the Results entry runs terrain again and opens the lab on the new result; if that run is refused, the earlier lab map is kept. Putting the clip back makes the result current again.
+
+A new terrain result, a class edit on a scan the result read, or a coordinate system change ends the earlier lab runs. Focus on a lab run from a scan that is not active asks you to make that scan active first.
+
+On a sample, a drawn area or a truncated file, the map sheet, the Analyse panel, the terrain report and the export provenance leave out the USGS density reference and say why; see [What the analysis was built from](terrain-intelligence.md#what-the-analysis-was-built-from) in the terrain intelligence notes. The hold-out figures are internal checks on withheld ground returns, not a survey accuracy statement.
+
+The blocked hold-out RMSE comes with a 95% confidence interval when two or more blocks were scored. When no interval could be computed, the Analyse panel and the report show "Confidence interval unavailable" with the reason (only one block was scored, the bootstrap was disabled, or no held-out points were scored) and keep the point RMSE.
+
+### Terrain products
+
+- DEM (ZIP): the bare-earth surface, the top surface and the canopy-height model, as ASCII Grid and GeoTIFF with a README recording the settings that produced them
+- Contour vectors: GeoJSON in the scan's own coordinates, GeoJSON in WGS 84, DXF, or SVG
+- Contour map sheet (PDF): a printable map sheet, where you also pick the contour interval from the ones this surface supports
+- Terrain report (PDF): the assessment, coverage, hold-out checks and warnings in one sheet
+- Drainage sheet (PDF), in Flow Pulse: a dialog picks the sections (drainage map, hydrology summary, catchment study, traced path and catchment, depression table), the language, the number style and the orientation (see [Sheet options](#sheet-options)). The catchment study draws the main channel's ground beside the filled drainage surface as heights above the outlet, and gives each hollow's storage to spill in m³. The method record lists only the methods the run used. Every page is marked PREVIEW.
+- Flow Pulse and Terrain Access packages (ZIP): rasters, report and README. When the scan has an EPSG code but no WKT, each placed raster gets a `.prj` with the source coordinate system. The Flow Pulse depression CSV gives each depression's storage to spill (m³), and with a catchment the package adds the main channel station by station: distance, ground and filled heights, conditioning rise and support.
+
+The DTM and DSM GeoTIFFs carry a vertical coordinate system only when the height unit is known and EPSG has a code for that reference in that unit (NAVD88 is EPSG:6360 in US survey feet, 8228 in international feet and 5703 in metres). Otherwise they carry none, keep the height unit as the band unit, and the README says why. A raster without a placed origin has no coordinate system, and the README says the frame is local. Every raster declares one NoData value, -9999 unless a height equals it, and the README states the value used.
+
+Once a run exists, the Export tab's Products list also offers DEM package (ZIP), Contour map sheet (PDF) and Contour map (PNG). The Drainage sheet and the lab packages are made in Flow Pulse and Terrain Access, the Space report, Object report and Floor plan preview in Objects & Space, and the profile sheet from a profile in Measure.
+
+To make a map sheet:
+
+1. Press the map sheet button. The dialog shows the page as it will be saved beside the settings (on a phone, under the Preview tab).
+2. Zoom in to check the legend, the contour labels, a long title or a logo, and page through the sheets. A field the sheet had to shorten is listed above the page as it prints. Orientation, contour style, the file name and the include boxes are under More options.
+3. Read the line beside Export. It says what limits the sheet, such as a scan analysed from a sample, no vertical datum or units that are not verified.
+4. Press Export. If the sheet is refused, the reason is shown in place of the page. If the page cannot be drawn in this browser, Export still saves the sheet, and the line beside Export says so.
+
+The dialog remembers the paper and orientation on this device, starting on Letter where Letter is the office paper and on A4 elsewhere; Remember on this device keeps Prepared by. The profile's Export PDF dialog works the same way. Classic is always A3 landscape. A button that cannot run is disabled and shows the reason on hover.
+
+### Sheet options
+
+Language. The Light and Dark sheets, the terrain report, the drainage sheet, the Contour Studio PDF, the space and object reports, the floor plan preview and the Studio image card can be written in English, Spanish (Mexico), Portuguese (Brazil), French or German. Choose it in the export's dialog or on the Export tab. It changes exports only, not the app. Numbers sets how figures are written, 1,234.5 or 1 234,5; a language sets its usual style, and you can change it. Machine-readable files (CSV, JSON, GeoJSON, KML coordinates) always use a point. Languages other than English are draft translations, and each page says so. The Classic sheets and the other reports are in English, and ASPRS class names in a class-filter note stay in English.
+
+Style. The sheet style is Light (the default), Dark or Classic. Set it in the map sheet dialog or under Sheet style on the Export tab; every sheet, report and image card follows it. It is remembered on this device, not in a session file. On Light and Dark sheets the map shows shaded relief cut to the scan footprint and a true-north arrow on a projected CRS. With Include measurements on, the scan's measurements are lettered on the map and listed with their support grade. Sheet one is the map at a round scale (the fit-to-frame ratio rounded up to two significant figures, such as 1:5,600), with the title, the preview notice, the legend and the scale. The data table, the lists, the accuracy figures and the notes are on sheet two. For a large print on the Light style, set Background to White to leave the page unfilled, or to White, lines only to leave off the shaded relief and the tint as well.
+
+Orientation. Auto turns the page the way that draws the larger map, unless you pick Portrait or Landscape. On the drainage sheet, Landscape sets the site map beside the reading guide and gives each catchment map a page of its own. The choice is kept for the session.
+
+### Space and object scans
+
+The panel and its report follow the active scan. On Auto, a scan made active that reads as another kind is routed as it reads, unless the first scan opened the terrain Analyse page; then pick its kind under "Treat scan as". A kind you chose there is kept.
+
+The floor plan on the space report and the Floor plan preview sheet carry "Extent of traced walls: W x D": the extent of the walls traced from the scan, along the plan's X and Y axes, not the scan's size. The report's L and W follow the footprint's own orientation, so the two pairs differ when the footprint is turned against the plan axes or walls are traced over part of the scan.
 
 ## Annotating
 
-Annotations mark points of interest for review. Click Annotate in the tool dock, then click a point on the scan: a numbered marker drops on it and a compact card opens. Give the annotation a title and pick its category (note, info, warning or issue). A free-text note is optional. Keep the "Save current camera view" checkbox ticked to store the exact viewpoint you placed it from. Save commits the annotation; Cancel discards the draft, so an abandoned card never leaves a stray marker.
+Annotations mark points of interest for review.
 
-You can also link an annotation to a measurement: when the scan has measurements, the editor offers a "Linked measurement" selector, and a linked annotation shows the measurement's name in the panel.
+1. Click Annotate in the tool dock, then click a point on the scan. A numbered marker drops on it and a card opens. Until you type or pick something, a click elsewhere moves it.
+2. Give the annotation a title and a category (note, info, warning or issue). A note saved without a title is named after its category and number, for example "Issue 4". A free-text note is optional.
+3. Keep "Save current camera view" ticked to store the viewpoint you placed it from.
+4. Press Save. Cancel discards the draft, so an abandoned card never leaves a stray marker.
 
-The Annotations panel lists every placed marker with its category badge, title, and when it was last edited. Sort the list by created time, recent edit, category, or title, and use the search box to filter by title, note, or type. Each row jumps the camera to its annotation (restoring the saved viewpoint when one was captured) and offers Edit and delete; Clear all empties the list with a confirm step. Hovering a row highlights the matching marker in the scene.
+To move a saved pin, open its Edit card with Annotate on, press Move pin, then click the new spot. The position, its survey coordinate and its layer are read again; the title, note and camera view stay, and Undo puts it back. While Annotate is on, the view stays still so a click places a note. Hold Space to move the camera, or press Move view on the pill near the bottom of the view (the way on a touch screen), and press it again to place notes.
 
-Files you open stay on your device: nothing is uploaded. Remote datasets are downloaded from their hosts. Export the session (see Exporting) to save the measurements, annotations, saved views, camera and render settings to a JSON file and reload it later. It holds no points, and class edits are not stored.
+Picking a severity tracks the annotation as an issue, with its status and an optional Observed date. Leave the date empty if you do not know the day; the viewer never fills it in. In the issue list, issues of one severity are ordered oldest first by that date, or by creation time if they have none.
+
+A pin keeps the survey coordinate of the point it was placed on, from a loaded or a streamed scan. When the scan gives none, the card says "Position kept in viewer coordinates only." and the report lists the pin in the viewer's own frame. When the scan has measurements, the editor offers a "Linked measurement" selector, and a linked annotation shows the measurement's name in the panel.
+
+The Annotations panel lists every marker with its category badge, title and last edit. Sort it by created time, recent edit, category or title, and filter it with the search box. Each row jumps the camera to its annotation, restoring the saved viewpoint, and offers Edit and delete; Clear all asks first. Hovering a row highlights its marker. In the scene, click a marker to select it, and double-click it, or press and hold it on a touch screen, to edit it.
 
 ## Inspecting a point
 
-Click Inspect in the tool dock, then click any point on the scan. A glowing marker drops on the nearest point and a compact card shows its real-world coordinates, distance from the camera, intensity, classification, RGB colour, source layer, and index, with attributes the file does not carry shown as "Not available". For a LAS or LAZ point the card also shows the return number and count, the point source ID, and the GPS time when the file records them, and the surface normal for clouds that carry one; those rows are simply omitted when the data is absent. For a georeferenced LAS or LAZ survey the coordinates are the absolute survey position, which is what engineers and topographers need. The Copy button puts the point's data on the clipboard as clean text. Clicking another point replaces the selection; Esc, Done, or clicking Inspect again exits.
+Click Inspect in the tool dock, then click a point on the scan. A marker drops on the nearest point and a card shows its real-world coordinates, distance from the camera, intensity, classification, RGB colour, source layer and index. Attributes the file does not carry read "Not available". A LAS or LAZ point also shows the return number and count, the point source ID and the GPS time when the file records them, and a cloud with normals shows the surface normal.
 
-The live probe (desktop) is Inspect without the click: turn on Probe in the tool dock and a small readout follows the cursor, showing the point under it as you hover. Navigation stays fully live, so you can orbit and probe at once. Probe is a hover affordance, so it is not offered on touch devices.
+For a georeferenced LAS or LAZ survey the coordinates are the absolute survey position. The card's title names the layer ("Point · survey.laz"). The height is shown once, with a datum-aware label such as "Height (datum unknown)". For a UTM source the derived UTM group is left out in the same zone, and named "derived" in another. The render-local coordinates, the frame the Clip page's bounds use, sit in a closed section.
 
-The picking tools (Measure, Inspect, Annotate, and Probe) are mutually exclusive; turning one on turns the others off.
+Copy, or Ctrl+C (⌘C on a Mac) with no text selected, puts the point's data on the clipboard as text with the CRS, the axis names and units, and the height label. Clicking another point replaces the selection, and a click that misses the cloud keeps it. Hold Space to orbit without leaving Inspect, or use Move view on a touch screen. Esc, Done, or clicking Inspect again exits.
+
+The live probe (desktop) reads points as you hover: turn on Probe in the tool dock, or press E, and a small readout follows the cursor with the axis names, units and height. Navigation stays live, and a pill says the probe is on. Click a point without dragging to pin it in Inspect. Probe is not offered on touch devices.
+
+Measure, Inspect, Annotate and Probe are mutually exclusive; turning one on turns the others off.
+
+## Clip box
+
+The Clip box shows only what is inside a box (Keep inside), or hides what is inside it for a cut-away (Keep outside). The box is drawn in the scene while the clip is on or the Clip page is open.
+
+1. Press Draw clipping box and pick two opposite corners on the scan. The box keeps that footprint at the scan's full height.
+2. To move a face, drag the round handle at its centre. Esc during the drag puts the face back, and Undo resize on the Clip page takes the whole drag back. A face seen end-on, or one whose centre is outside the view, has no handle until you turn or move the view.
+3. To type the bounds, open Advanced. The six extents (minimum and maximum on X, Y and Z) are in local scene coordinates, and a value applies on Enter or when you leave the field. The arrow keys step a bound by 0.1 of a linear unit (0.000001° on an axis in degrees), ten times that with Shift; on a touch screen use the − and + buttons. When the scene is offset from the CRS origin, a line names that origin, so you can add it to a bound to read the world coordinate. A blank field or a minimum above its maximum is ignored; Esc puts the fields back.
+
+Fit to scan resets the box to every visible scan. Focus clipped region moves the view to the part a Keep inside clip keeps. The panel counts the points the box keeps in every visible scan; on a display sample it counts the points shown and estimates what a full-resolution export keeps.
+
+A Box measurement can become the clip region: press Clip on its row in the Measurements panel, or Isolate this box on its result card. The corners are copied into a Keep inside clip; after that the box and the clip are separate. A box from another scan, or one that is flat on any axis, is refused with the reason.
+
+The clip leaves the scan unchanged, but it limits what analysis and exports read. Terrain analysis reads only the loaded points the clip keeps (see [Analyse the terrain](USER_GUIDE.md#analyse-the-terrain)). The converter's Export button and the quick format buttons write the clipped points; the quick buttons add `-clip` to the file name and state the kept count in the header. They also leave out the points the class, elevation and intensity filters hide, add `-filtered`, and state the filters, for example "Filtered: 1 of 4 points: intensity filter 100 to 101". A clip that keeps no points, a hidden scan, or filters that hide every point is refused with a message.
+
+## Classification
+
+If a scan carries no classification at all, Auto-classify scan estimates ground, vegetation and building classes from the shape of the scan and shows them on the Classes page of the Data tab. If the scan already carries classes from the file, Auto-classify leaves them alone and says so. Use Fill unclassified points instead, which classifies only the unclassified points and keeps every class the file shipped with.
+
+Both actions need points in memory, so neither runs on a streaming scan.
+
+The Classes page has two sections, Auto-classify and Fix by hand. On a scan with its own classes and some unclassified points the button becomes Fill unclassified points; when every point already has a class from the file, the reason shows before you press anything. The command palette (search for classify, trees, roofs, bare earth or dtm) and the Data tab open the same page.
+
+A line under the button names the step and its progress, and Cancel stops the run without changing anything. On a desktop a run takes about a fifth of a second per million points, longer on a phone. Switching to another scan, or correcting the coordinate system, stops the run and nothing is applied. When the background worker cannot run, the page classifies scans up to 1,000,000 points itself; a larger scan is refused, and reloading the page brings the worker back.
+
+A finished run leaves a result card: each derived class with its point count and share, a line saying the classes are derived, not the producer's and not survey-grade, and the ground support figure. Details lists every caveat the run raised, the cues it used, such as the RGB vegetation index, and what Auto-classify does not find. The caption at the top of the Classes page keeps the derived line, the support figure and the caveats; after a session restore it says the run's caveats were not kept.
+
+The scene keeps its colours after a run. Choose Class under Colour by, or press Show class colours on the card, to see the derived classes.
+
+The ground support figure is between 0 and 1. It is higher when more of the ground under the points was measured rather than filled in, when the points are denser, and when the grid is finer. It describes the ground surface, not the vegetation or building classes, and it is a heuristic score, not accuracy or a probability.
+
+A scan in degrees, such as one in WGS 84, is refused: reproject it to a projected coordinate system first. A scan with no coordinate system, or with an unknown unit, still runs, and the result says the metre thresholds were applied in the file's own units.
+
+Fill unclassified points builds its ground surface without the file's noise classes 7 and 18 and without Withheld points, which keep their classes. After a fill, Auto-classify scan treats the scan as classified by the file and does not replace those classes; press Clear classes first.
+
+You can solo a single class, hide several, and switch to a colourblind-safe palette. Press Solo again on the class shown alone to show every class. The count beside each class is the number of loaded points; on a display sample the counts, solo and hide act on the sample, and the Classes page says so. Hiding is a display filter: a point-cloud export still writes every class.
+
+Once a run has drawn an overlay in the 3D view, a Created layers list on the Data tab has one checkbox each for Contours, Drainage lines (Flow Pulse) and Access map (Terrain Access); clear a box to hide that overlay. There is one contour layer: running terrain on another scan replaces the earlier contours. While the terrain result is out of date or another scan is active, the contour lines are hidden and the Contours box says why. A class edit on the analysed scan removes the contour layer; run terrain again to draw it.
+
+Two kinds of point are treated apart. A point with the LAS Withheld flag is shown and exported with its flag intact, but terrain analysis, profiles, the volume tools and the Scan Report's extent, density and spacing leave it out and say how many. Points in the noise classes 7 and 18 are left out of the volume tools and the elevation comparison, which state how many, and a Height that includes them says "(includes noise classes 7 and 18)". Overlap-flagged points are never left out. The Scan Report's Density and Spacing are worked out over the bounding box of the points and say "(bounding-box estimate)", so a diagonal strip or coverage with gaps reads sparser than it is.
+
+To correct classes by hand, open Fix by hand and pick a class under Change to. Then press Draw to reclassify and draw around the points to change. On a scan with no classes, run Auto-classify scan first. The list holds the classes the scan's LAS point format defines; a PLY, XYZ or E57 scan is offered the classes every LAS format shares. Only change points that are limits the edit to one class, so the ground and trees inside the shape keep theirs. Keep drawing (on by default on touch devices) lets you draw several shapes in a row. Esc or Cancel on the tool pill stops. Undo and Redo say how many points moved, and your source file is never modified.
+
+To replace the file's classes, press Clear classes at the end of Fix by hand. Every point becomes class 1 (Unclassified) in the viewer; the file on disk keeps its classes. A note offers Undo and Restore earlier classes. Auto-classify scan then runs on the cleared scan.
+
+Restore earlier classes puts back the classes the scan held before its first clear or auto-classify since you opened it. Hand edits you made before that point come back with them.
+
+Auto-classify finds ground, vegetation and buildings. Buildings come from a height and roughness heuristic. It does not find wires, poles, water, bridges or noise.
+
+Clearing leaves the classification flags alone, so a Withheld point stays Withheld. The Export panel warns before you write cleared or derived classes. The quick XYZ header, the quick CSV's `classification_origin` column and the PDF report record the class state. LAS files and the converter's XYZ and ASC files say in their provenance text that the classes were derived by the viewer, name the classifier and its version, and, after Fill unclassified, say the producer classes were kept. Most GIS tools do not show that text, so tell anyone you send the file to. PNG image exports carry no such note.
+
+An older OLV LAS whose class changes cannot be traced to a clear, a derive or a hand edit opens with its classes marked origin unknown, and every later LAS, XYZ and CSV states it again. Fill unclassified is not offered for such a scan; Auto-classify scan is.
+
+Restore earlier classes reads a copy of the codes the first clear or auto-classify replaced, kept until the scan closes. Undo keeps up to 50 steps and 128 MB per scan and drops the oldest step first.
 
 ## Saved views
 
-In the Saved views section of the panel, click Save current view (or press `V`) to store a named saved view: the camera plus the display state you are looking at. It covers the clip box and colour mode, the class and elevation/intensity filters, and the render settings. Each saved view can be renamed in place; click Go to glide the camera back and reapply that state, or the `×` to delete it. Saved views are kept in the session file, so they survive an export and import, which means a report or paper can cite a saved view by name ("Figure 3 is the 'north-scarp' view") and a reader with the same scan regenerates it. Views saved by older versions carry only a camera and restore exactly as they always did. One honest caveat for streamed scans (COPC/EPT): a restored view reproduces the same settings over whatever detail is resident at that moment, so expect the same picture, not necessarily the same individual points.
+In the Saved views section of the right rail, click Save current view (or press `V`) to store a named view: the camera plus the clip box, colour mode, class and elevation or intensity filters, and render settings. Rename a view in place, press Go to return to it, or press `×` to delete it. Saved views are kept in the session file, so a report can cite a view by name and a reader with the same scan opens it again. Views saved by older versions carry only a camera. On a streamed COPC or EPT scan, a restored view applies the same settings over whatever detail is loaded at that moment, so expect the same picture, not necessarily the same points.
 
 ## Keyboard shortcuts
 
-Press `?` for the shortcut sheet: every action with its key, searchable, from the same table the keys are dispatched from. The Help button in the tool dock opens the searchable Help overlay, whose Keyboard topic lists the same keys and whose Scientific states topic explains the words the app uses for how far a result can be trusted. Shortcuts are suppressed while you are typing in a field.
+Press `?` for the searchable shortcut sheet. The Help button in the tool dock opens the Help overlay: its Keyboard topic lists the same keys, its Scientific states topic explains the words the app uses for how far a result can be trusted, and its Sheets and reports topic says which files the app makes and where. Shortcuts are suppressed while you type in a field.
 
 ## Exporting
 
-Save a snapshot, in the tool dock, saves the current view as a PNG; any placed measurements and annotations are burned into the image, so the snapshot works as inspection evidence. The Image export section of the Export tab adds Height map, Intensity, Class map, Normal map and View capture. The intensity, class and normal modes are disabled on a cloud without that channel, and the hover text says so. On a georeferenced scan, View capture downloads a top-down image with world file and projection sidecars, and its pixels with no drawn point are transparent. The quick Export buttons write the loaded cloud in real-world coordinates as a PLY or OBJ file, or as XYZ or CSV text; with a clip on they write only the points it keeps and add `-clip` to the file name. LAS and LAZ re-saves, with their coordinate system options, are in the Export tab's point cloud lane; see the [user guide](USER_GUIDE.md). The point cloud lane writes coordinates in the source's axis order; a local Y-up model is rotated to Z-up only when "Rotate a local Y-up model to Z-up" is ticked.
+Save a snapshot, in the tool dock, saves the current view as a PNG with the placed measurements and annotations drawn in, so it works as inspection evidence. The image, point-cloud, report and product exports are in the [user guide](USER_GUIDE.md#export). Format details, the LAS 1.2 limits and the longitude and latitude rules are in [supported-formats.md](supported-formats.md#export-targets).
 
-Report PDF. Export → Report PDF builds a multi-page report from the live working state. Pick a template first: Survey Summary is a compact handover with a cover, inspection summary, dataset summary, compact provenance, measurements and technical notes. Technical Report adds the full provenance, the file's declared source metadata, annotations and visuals. Scan QA is a data-quality summary with an explicit statement of what the report does not establish. The metric or imperial setting of the Measurements panel applies to the tables. In the dataset summary, Height reads in source units with "(vertical unit not declared)" when the file declares no vertical unit, and "(declared vertical unit is invalid)" when the declared factor is zero, negative or not a number. It carries "(includes noise classes 7 and 18)" whenever the on-screen Scan report does. The Exported stamp prints UTC with the zone named. For measurements on a geographic coordinate system, the report prints "not available: horizontal CRS units are not ground distances (geographic degrees, Web Mercator grid or geocentric frame)" in place of grades, angles, lengths, areas and volumes. The PDF engine loads only when you click the button, so the initial app payload stays unchanged for users who never need a report.
+The image exports are Height map, Intensity, Class map, Normal map and View capture. A view capture of a georeferenced scan is a top-down image with world file and projection sidecars, transparent where no point is drawn, so it overlays other layers in a GIS.
+
+For a PDF report, pick a template and press Scan report (PDF). Survey Summary is a compact handover, Technical Report adds the full provenance, annotations and visuals, and Scan QA is a data-quality summary (without its Scan quality section on a streamed scan). It prints on Letter portrait (the default) or Letter landscape and follows the Measurements panel's metric or imperial setting. Height follows the vertical unit and says when that unit is not declared or is invalid; Width and Depth follow the horizontal unit, and the Units row names both when they differ. The Exported stamp prints UTC.
+
+Imperial figures use the international foot (1 ft = 0.3048 m), which differs from the US survey foot by 2 parts per million, and the profile outputs say so. On a scan whose heights are in US survey feet, the volume Base level reads in US survey feet, labelled `US ft`, to match the file's heights.
+
+### How to reproduce a result
+
+Every export that carries provenance records the fields below. To get the same numbers again, open the same input file in the same app version and repeat the run with the recorded settings.
+
+- App version and build. `OLV version` in a package README, `version` and `commit` in the GeoJSON `provenance` member, the `olv:build` chunk of a PNG, or the `build` field of `processing-manifest.json`. A different commit, or `+dirty`, may give different numbers.
+- Input file. `Source` or `source` names the file by its base name only. `Source SHA-256` (`sourceSha256` in JSON, `olv:source-sha256` in a PNG) is the SHA-256 of the original file bytes: check your copy with `shasum -a 256`. A streamed scan records `not available for streamed sources`, because only part of the file is ever read. A terrain analysis over several layers records no single digest and says how many sources it combined.
+- Analysis input. `Input SHA-256` or `Analysis input SHA-256` (`analysisInputSha256`) is the SHA-256 of the sample the analysis read: up to 300,000 points taken at a stride, in the viewer's scene frame, after Withheld exclusion and clipping and before class exclusion. Compare it between two runs of this app; it cannot be recomputed from the file alone.
+- Interpretation level. How the file's bytes were read. `verified`, `compatible` or `probable` come from the format probe; `not probed` means the file opened on its signature; `not recorded` means the format was not checked. JSON records and the PNG chunks keep the codes `VERIFIED`, `not-probed` and so on. Open the file the same way before you compare.
+- Data basis. `full` means every point was read; `sampled` means a display sample; `resident-only` means the streaming set in memory at the time. A sampled or resident-only result can move once more of the file is read, so load the file with the same point budget and streaming state before you compare.
+- Coordinate system. `Horizontal CRS`, `Vertical datum` or `crs`. Where it is recorded, `crsOrigin` in JSON or the `CRS origin` line in text says where the CRS came from, for example "from the georeference record in the file (LAS VLR)" or "from the CRS set in the app". Open the file so the CRS resolves from the same place, or set the same override.
+- Methods and settings. The ordered `ops` in `processing-manifest.json` name each method as `id@version` with its parameters. Flow Pulse and Terrain Access packages also ship `*.olv-field-sim.json`: re-running it on the same surface gives the same `fieldDigest`. For a terrain product, use the cell size and contour interval printed in the README.
+- Time. `Generated` or `generatedAt` dates the export. It is not an input.
+
+A point re-save (LAS, XYZ, ASC) carries the source digest and CRS origin only: LAS in its Text Area Description record, XYZ and ASC as `#` lines. A point CSV and a world file do not carry this record. A measurement CSV carries it in the `.provenance.txt` file saved beside it, not in the CSV; export the GeoJSON when you need the record to travel inside the file with the numbers.
 
 <!-- #region session-reference -->
 <!-- The region markers on this page let the docs site's "Embed & session
      reference" include these sections verbatim; this file stays the single
      canonical copy. Keep the markers around their sections when editing. -->
-Session round-trip (`.olvsession`). The session Export saves the full working state to a `.olvsession` JSON file. The file holds the camera, render settings and active colour mode. It also stores the annotations, measurements and named views, along with the scan metadata. Import loads one back, restoring the camera and view exactly. Measurements and annotations are matched to open scans by source content rather than file name; work for a scan that is not open is kept, placed when that scan is opened later in the same page, and written back by the next save. Class edits are not stored in the session file. To keep a reclassification, export the scan as LAS at display resolution. Older measurement-only and v2 session files still open via the v1/v2/v3 schema back-compat in the parser.
+## Session files
+
+Session round-trip (`.olvsession`). Save session writes the working state to a `.olvsession` JSON file: the camera, render settings and colour mode, the annotations, measurements and named views, and the scan metadata. It holds no points. Open session loads one back. Work is matched to open scans by source content rather than file name, and the class changes of a loaded scan are stored when they fit in the file. The rules for matching, class changes and recovery are in [Save and share](USER_GUIDE.md#save-and-share). Session files from earlier versions still open.
+
+Class changes can make a session of a large edited scan several megabytes. Class data past 32 MiB of text, or that would take the file past 64 MiB, is left out; the save still succeeds, names the scan, and tells you to export it as LAS at display resolution, which always keeps the classes. The recovery offer after a crash does not bring class changes back.
+
+Class changes return only onto the same file, loaded the same way: the same SHA-256, the same loaded point count, and the same full load or display sample. A display sample depends on the device's point budget, so a session saved on one device may not match the sample another device loads. When something differs, no class change is applied to that scan and the restore notice says why; measurements and views still restore. Derived classes from a classifier this viewer does not have are not restored. After a restore, Undo returns the file's own classes, and a full-resolution export is refused while the classes differ from the file. v0.7.1 and earlier ignore the class changes.
+
+Use Open session, or drag the session onto the window, to restore it, including the trust grade on each measurement. Open it alongside the same scan file; if the scan is not loaded, the notice names the file and has an Open scan button. Work is matched to open scans by source content, not by file name. Work for a scan that is not open is kept and placed when you open that scan in the same page. While recovery is on it is also kept across a page reload: the recovery notice names the scans it needs and offers Restore previous work once they are open.
+
+Before it places measurements and annotations, the viewer compares the SHA-256 of the open file with the one in the session. When they differ, or the match cannot be confirmed (an older session, a cancelled check, a remote stream), it asks first and lists each recorded height beside the open file's; if you decline, nothing is applied. A remote COPC file restores without asking when its address, header and strong ETag match. When the session's scan is open but not active, the note says to make it active and import the session again.
 <!-- #endregion session-reference -->
 
 ## Mobile usage
@@ -130,14 +375,26 @@ Session round-trip (`.olvsession`). The session Export saves the full working st
 4. Use touch gestures to navigate: drag to orbit, pinch to zoom, two fingers to pan.
 5. Tap Measure to measure between points, or Annotate to mark and note a point of interest. Measure and Annotate are in the dock, and Analyse, Help, Save a snapshot and Copy view link sit under the ••• button.
 6. Open the View tab in the bottom sheet to see the Scan report with the scan metadata.
-7. Save a snapshot from the dock, or export a supported file format from the Export tab.
+7. Save a snapshot from the ••• tray, or export a supported file format from the Export tab.
 
 The annotation editor and panel use touch-sized controls on phones. The live probe is a hover tool, so it is desktop-only.
 
 <!-- #region embed-reference -->
 ## Sharing a view
 
-The Copy view link button in the bottom dock copies a link that reproduces the current view: the camera position and target, the colour mode, the point sizing, and the selected annotation. The link carries no scan data: the recipient opens the same scan themselves, and the saved view is applied on top. This keeps "share this view" working with no upload and no backend.
+The Copy view link button in the bottom dock copies a link that reproduces the current view: the camera position and target, the colour mode, the point sizing, and the selected annotation. The link carries no scan data: the recipient opens the same scan themselves, and the saved view is applied on top.
+
+## Opening a dataset by link
+
+`?copc=<url>` on the viewer's address opens a remote COPC file, EPT dataset or 3D Tiles tileset when the page loads. A dialog names the dataset's host first, and nothing is requested from it until you choose Open. The URL goes through the same checks as the Open from URL field, and a dataset URL that holds `&`, `+`, `%` or `#` must be percent-encoded. Copy view link does not carry the dataset URL. The routing rules, the checks and an encoded example are in [The `?copc=` link](streaming.md#the-copc-link).
+
+## Notebooks and embedding
+
+The hosted app at https://app.openlidarviewer.org/ sends `Content-Security-Policy: frame-ancestors 'self'`, so a browser does not show it inside a frame on another site, such as a notebook or a course page. Link to it instead, so it opens in its own tab:
+
+```text
+https://app.openlidarviewer.org/?copc=<percent-encoded dataset URL>
+```
 
 ## Embedding
 
@@ -167,9 +424,9 @@ In embed mode the viewer posts one `ready` message to the host page once the ren
 
 Who may embed the viewer is decided in two places, and a host should set both.
 
-**1. Response headers (a deployer's server).** The shipped deploy headers set `Content-Security-Policy: frame-ancestors 'self'` (which replaces the older `X-Frame-Options: SAMEORIGIN`), so out of the box a browser lets the viewer embed only in a page on the same origin. To embed it cross-origin, edit that directive to a deliberate allow-list, for example `frame-ancestors 'self' https://portal.example.org`, in both `public/.htaccess` and `public/_headers`.
+The first place is the response headers sent by the deployer's server. The shipped deploy headers set `Content-Security-Policy: frame-ancestors 'self'`, so out of the box a browser lets the viewer embed only in a page on the same origin. To embed it cross-origin, edit that directive to a deliberate allow-list, for example `frame-ancestors 'self' https://portal.example.org`, in both `public/.htaccess` and `public/_headers`.
 
-**2. The viewer itself.** A static host that cannot send headers (a static host or an object-store bucket) cannot set `frame-ancestors`, so the browser lets any page frame the viewer there. The page that frames the viewer also chooses the viewer's URL, so the URL cannot be what authorises it. The viewer therefore decides for itself:
+The second place is the viewer itself. A static host that cannot send headers (a static host or an object-store bucket) cannot set `frame-ancestors`, so the browser lets any page frame the viewer there. The page that frames the viewer also chooses its URL, so the viewer decides which parent to trust:
 
 - A parent on the viewer's own origin is always trusted, with no configuration. A page served from the same origin needs nothing.
 - A parent on another origin is trusted only if the deployer built the viewer with that origin in `OLV_EMBED_ORIGINS`, a comma-separated list of origins that is empty by default:
@@ -178,19 +435,15 @@ Who may embed the viewer is decided in two places, and a host should set both.
   OLV_EMBED_ORIGINS=https://portal.example.org,https://courses.example.edu npm run build:live
   ```
 
-  The list is compiled into the build. A visitor's URL cannot add to it. Entries that are not `http` or `https` origins are dropped, and the build prints a warning for each. Packaging (`scripts/package.sh`) refuses a build that carries a list unless `OLV_ALLOW_EMBED_ORIGINS=1` is also set, so a list left exported in the shell does not reach a release archive by accident:
-
-  ```sh
-  OLV_EMBED_ORIGINS=https://portal.example.org OLV_ALLOW_EMBED_ORIGINS=1 scripts/package.sh
-  ```
-- `?embedParent=` and `?embedOrigins=` on the viewer URL are a request, not an authorisation. They can narrow the deployer's list to the origins that embed wants (`?embedParent=https://host.example.com`, or `?embedOrigins=https://a.example.com,https://b.example.com`); an origin they name that is not on the list is ignored.
-- Where the browser reports the framing page (`location.ancestorOrigins`: Chromium and Safari, not Firefox), the viewer checks that origin against the rules and talks to it alone. Without it, a cross-origin parent can be told apart only by the origin of each message, which must be on the list.
+  The list is compiled into the build. A visitor's URL cannot add to it. Entries that are not `http` or `https` origins are dropped, and the build prints a warning for each.
+- `?embedParent=` and `?embedOrigins=` on the viewer URL can only ask; they cannot authorise an origin. They can narrow the deployer's list to the origins that embed wants (`?embedParent=https://host.example.com`, or `?embedOrigins=https://a.example.com,https://b.example.com`); an origin they name that is not on the list is ignored.
+- The rules apply to every page above the viewer, up to the top page, not only to the page that frames it directly. Every one of those pages must be trusted, and the viewer talks to its direct parent alone. Firefox does not report those pages, so there every page above a same-origin parent must also be on the viewer's origin, and a cross-origin direct parent is checked by the origin of each message.
 
 When the page is framed and nothing above allows the framing page, the viewer runs in safe mode: it does not start, sends no `ready` message, ignores every message, and shows a plain notice with a link to open the viewer in its own tab. A page that is not framed is unaffected.
 
-One case is not caught by this check. In a browser that does not report the framing page (Firefox) and with a non-empty `OLV_EMBED_ORIGINS` list, a cross-origin parent cannot be named, so the viewer starts with its full interface and an inert bridge: it answers only messages from origins on the list, but shows no notice to an unlisted framing page. To keep an unlisted site from framing the viewer at all, send `frame-ancestors` from the host (see the threat model).
+One case is not caught by this check: a browser that does not report the framing page (Firefox), with a non-empty `OLV_EMBED_ORIGINS` list. There a cross-origin direct parent and the pages above it cannot be named. The viewer starts with its full interface and an inert bridge that answers only messages from origins on the list, but it shows no notice to an unlisted framing page. To keep an unlisted site from framing the viewer at all, send `frame-ancestors` from the host (see the threat model).
 
-Once a parent is trusted, the bridge accepts commands only from that parent frame, from an origin on the rules, and sends `ready` only to those origins. Commands from any other origin are ignored. A `load-file` buffer is capped at 256 MiB and must be a plain `ArrayBuffer` (not a typed-array view or a `SharedArrayBuffer`), with a file name of 1 to 255 characters. Transfer the buffer (`postMessage(msg, '*', [buffer])` with the real target origin) rather than cloning it: a receiver cannot tell the two apart, and a clone copies the whole file into the viewer's frame before the cap applies. For a larger scan, open it in the viewer itself.
+Once a parent is trusted, the bridge accepts commands only from that parent frame, from an origin on the rules, and sends `ready` only to those origins. Commands from any other origin are ignored. A `load-file` buffer is capped at 256 MiB and must be a plain `ArrayBuffer` (not a typed-array view or a `SharedArrayBuffer`), with a file name of 1 to 255 characters. Transfer the buffer (`postMessage(msg, '*', [buffer])` with the real target origin) rather than cloning it, since a clone copies the whole file into the viewer's frame before the cap applies. For a larger scan, open it in the viewer itself.
 
 ## Developer diagnostics
 

@@ -200,7 +200,7 @@ function aborted(): DOMException {
 /**
  * Run the ensemble for a DTM the terrain core cache handed out, over the
  * points and canonical parameters recorded for it. `onMember(k, of)` is called
- * before member k (1 to 3) runs. When `signal` is set the wait on the current
+ * before member k (1 to 3) runs, and with 0 before points are read again. When `signal` is set the wait on the current
  * member ends at once and an AbortError is thrown.
  */
 export async function runDemSensitivity(
@@ -211,16 +211,28 @@ export async function runDemSensitivity(
   const rebuild = dtmRebuildFor(dtm);
   if (!rebuild) throw new SensitivityRebuildMissingError();
   const of = SENSITIVITY_ENSEMBLE.length - 1;
-  let member = 0;
-  return runSensitivityEnsemble(dtm, rebuild.params, (params, s) => {
-    onMember(++member, of);
-    if (!s) return rebuild.run(params);
-    return new Promise<SensitivityMemberGrid>((resolve, reject) => {
+  // The wait ends at once on a cancel, whatever the run itself does with it.
+  const orStop = <T>(work: Promise<T>): Promise<T> => {
+    if (!signal) return work;
+    return new Promise<T>((resolve, reject) => {
       const stop = (): void => reject(aborted());
-      if (s.aborted) return stop();
-      s.addEventListener('abort', stop, { once: true });
-      rebuild.run(params).then(resolve, reject).finally(() => s.removeEventListener('abort', stop));
+      work.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+      if (signal.aborted) return stop();
+      signal.addEventListener('abort', stop, { once: true });
     });
+  };
+  let run = rebuild.run;
+  if (rebuild.prepare) {
+    if (signal?.aborted) throw aborted();
+    onMember(0, of);
+    run = await orStop(rebuild.prepare(signal));
+  }
+  if (!run) throw new SensitivityRebuildMissingError();
+  const member = run;
+  let k = 0;
+  return runSensitivityEnsemble(dtm, rebuild.params, (params, s) => {
+    onMember(++k, of);
+    return orStop(member(params, s));
   }, signal);
 }
 
@@ -239,6 +251,8 @@ export function terrainSensitivityReadmeLines(filename: string, verticalUnit = '
     `  Band 1 sensitivity_range    Highest minus lowest member height at the`,
     `                              cell, in ${verticalUnit}.`,
     `  Band 2 sensitivity_members  Members that produced a height at the cell.`,
+    `  A range of 0 with one member means only that member had a height there,`,
+    `  so nothing was compared. A range of 0 with two or more means they agree.`,
     `  This is model sensitivity. A low value means the listed choices agree`,
     `  at the cell, not that the height there is correct.`,
     `  Method ${TERRAIN_SENSITIVITY_METHOD_ID}`,

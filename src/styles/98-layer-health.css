@@ -63,7 +63,7 @@
   font-size: var(--text-2xs); font-weight: 600; font-variant-numeric: tabular-nums;
   color: var(--text); white-space: nowrap;
 }
-.olv-colorbar-note { font-size: var(--text-2xs); color: var(--text-dim); text-wrap: pretty; }
+.olv-colorbar-note { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim); text-wrap: pretty; }
 @media (forced-colors: active) {
   .olv-colorbar-hist rect { fill: CanvasText; }
   .olv-colorbar-marker { background: Highlight; box-shadow: none; }
@@ -114,7 +114,7 @@ body:has(.olv-lasso-toast.olv-visible[data-lifted]) .olv-colorbar:not(.olv-color
 .olv-layerhealth-title { margin-bottom: var(--space-sm); }
 .olv-layerhealth-layers { display: flex; flex-direction: column; gap: var(--space-md); }
 .olv-layerhealth-layer-name {
-  font-size: var(--text-sm); font-weight: 600; color: var(--text);
+  font-size: var(--text-body); line-height: var(--leading-label); font-weight: 600; color: var(--text);
   margin-bottom: var(--space-2xs); overflow-wrap: anywhere; text-wrap: balance;
 }
 /* dl/dt/dd rows — neutralise browser defaults, keep the tight layout
@@ -124,14 +124,14 @@ body:has(.olv-lasso-toast.olv-visible[data-lifted]) .olv-colorbar:not(.olv-color
 .olv-layerhealth-row {
   display: flex; justify-content: space-between; align-items: baseline;
   gap: var(--space-md);
-  font-size: var(--text-xs); line-height: 1.45;
+  font-size: var(--text-sm); line-height: 1.45;
 }
 .olv-layerhealth-row-name { color: var(--text-dim); flex: none; }
 .olv-layerhealth-row-value {
   /* 12px against an 11px label: the fact outranks the word naming it, and the
      existing `overflow-wrap: anywhere` absorbs the extra width in the 285px
      left rail rather than pushing the row wider. */
-  font-size: var(--text-body);
+  font-size: var(--text-sm);
   color: var(--text); text-align: right; overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
@@ -171,14 +171,14 @@ body.olv-cvd .olv-layerhealth-report-line[data-status="warn"] { color: #e69f00; 
 }
 .olv-layerhealth-report-line {
   margin: 0 0 var(--space-2xs);
-  font-size: var(--text-xs); line-height: 1.45;
+  font-size: var(--text-sm); line-height: 1.45;
   overflow-wrap: anywhere;
 }
 .olv-layerhealth-report-line[data-status="ok"]   { color: var(--rating-excellent); }
 .olv-layerhealth-report-line[data-status="warn"] { color: var(--rating-good); }
 .olv-layerhealth-verdict {
   margin: var(--space-xs) 0 0;
-  font-size: var(--text-xs); line-height: 1.45;
+  font-size: var(--text-sm); line-height: 1.45;
   color: var(--text-dim); text-wrap: pretty;
 }
 .olv-layerhealth-details {
@@ -187,7 +187,7 @@ body.olv-cvd .olv-layerhealth-report-line[data-status="warn"] { color: #e69f00; 
 }
 .olv-layerhealth-details-summary {
   cursor: pointer; list-style: none;
-  font-size: var(--text-xs); color: var(--text-dim);
+  font-size: var(--text-sm); color: var(--text-dim);
   padding: var(--space-xs) 0;
 }
 .olv-layerhealth-details-summary::-webkit-details-marker { display: none; }

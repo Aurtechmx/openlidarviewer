@@ -9,7 +9,7 @@ import { stripHtmlComments } from './stripHtmlComments.mts';
  * (`npm run docs:dev` / `docs:build` / `docs:preview`), never touches
  * vite.config.ts, and ships nothing into the app bundle.
  *
- * Source strategy — opt-in by construction. The site's pages live under
+ * Source strategy: opt-in by construction. The site's pages live under
  * docs-site/ and are thin wrappers that `<!--@include: ...-->` the canonical
  * markdown from docs/ and the repo root, so there is exactly one authoritative
  * copy of every document and the site can never fork it. Because srcDir is
@@ -20,7 +20,7 @@ import { stripHtmlComments } from './stripHtmlComments.mts';
  * does, and that the built output stays clean.
  */
 
-/** Version display is derived from package.json at build time — never hardcoded. */
+/** Version display is derived from package.json at build time, never hardcoded. */
 const pkg = JSON.parse(
   readFileSync(new URL('../../package.json', import.meta.url), 'utf8'),
 ) as { version: string; description: string };
@@ -32,8 +32,8 @@ const GITHUB = 'https://github.com/Aurtechmx/openlidarviewer';
  * (e.g. `[streaming](streaming.md)`), which is correct on GitHub but does not
  * match the site's URL layout once the file is included by a wrapper page.
  * This explicit map rewrites each known target (matched by basename, anchor
- * preserved) to its published page; the map lives here — next to the sidebar
- * that defines the layout — so adding a page and its remap is one edit.
+ * preserved) to its published page; the map lives here, next to the sidebar
+ * that defines the layout, so adding a page and its remap is one edit.
  */
 const CANONICAL_LINKS: Record<string, string> = {
   'USER_GUIDE.md': '/guide/user-guide',
@@ -60,8 +60,8 @@ const CANONICAL_LINKS: Record<string, string> = {
   'CHANGELOG.md': '/releases/',
   // Documents that are deliberately NOT published (developer/internal) keep
   // working by pointing at the repository copy instead of a dead page.
-  // benchmarks.md sits here because the Reference section is a fixed set —
-  // Architecture, Performance, Embed & session, Limitations — and the
+  // benchmarks.md sits here because the Reference section is a fixed set
+  // (Architecture, Performance, Embed & session, Limitations), and the
   // benchmark figures are field observations already summarised where they
   // matter, in performance.md; readers who want the raw runs get the
   // canonical file.
@@ -69,11 +69,24 @@ const CANONICAL_LINKS: Record<string, string> = {
   'developer-manual.md': `${GITHUB}/blob/main/docs/developer-manual.md`,
   'CONTRIBUTING.md': `${GITHUB}/blob/main/.github/CONTRIBUTING.md`,
   'SECURITY.md': `${GITHUB}/blob/main/.github/SECURITY.md`,
-  'PRIVACY.md': `${GITHUB}/blob/main/PRIVACY.md`,
+  'PRIVACY.md': `${GITHUB}/blob/main/docs/governance/PRIVACY.md`,
   'coordinate-precision.md': `${GITHUB}/blob/main/docs/coordinate-precision.md`,
-  'KNOWN_LIMITATIONS_v0.7.0.md': `${GITHUB}/blob/main/docs/releases/KNOWN_LIMITATIONS_v0.7.0.md`,
   'claim-register.yaml': `${GITHUB}/blob/main/docs/validation/claim-register.yaml`,
 };
+
+/**
+ * Versioned release documents (RELEASE_NOTES_v*, KNOWN_LIMITATIONS_v*,
+ * VALIDATION_REPORT_v*, REPRODUCIBILITY_v* and the rest, current or archived)
+ * link to each other by filename, and most have no page here, so each one
+ * goes to its repository copy. The files are listed from disk: a new release
+ * needs no entry, and an archived file keeps its folder in the URL.
+ */
+const VERSIONED_RELEASE_FILE = /^[A-Z][A-Z0-9_]*_v\d[\w.-]*\.md$/;
+for (const dir of ['docs/releases', 'docs/releases/archive']) {
+  for (const f of readdirSync(new URL(`../../${dir}`, import.meta.url))) {
+    if (VERSIONED_RELEASE_FILE.test(f)) CANONICAL_LINKS[f] ??= `${GITHUB}/blob/main/${dir}/${f}`;
+  }
+}
 
 /**
  * Release pages are one wrapper per RELEASE_NOTES_v*.md; derive the sidebar
@@ -114,10 +127,10 @@ export default defineConfig({
     // prose like `"Declared: <value>"` renders as text. VitePress pages are
     // Vue templates, so an unbackticked <placeholder> would otherwise be
     // parsed as an unclosed element and fail the build. None of the included
-    // documents use raw inline HTML (verified), so raw HTML is disabled and
+    // documents use raw inline HTML, so raw HTML is disabled and
     // markdown-it escapes those angle brackets back into visible text.
-    // The one casualty of that escaping is HTML comments — region markers,
-    // the generated claim-register header — which GitHub hides but escaping
+    // The one casualty of that escaping is HTML comments (region markers,
+    // the generated claim-register header), which GitHub hides but escaping
     // would surface as visible text; stripHtmlComments removes them from the
     // pipeline, and scripts/lint-docs-site.mjs fails the build if any
     // escaped comment still reaches a published page.
@@ -134,8 +147,13 @@ export default defineConfig({
         if (href && !/^[a-z]+:/i.test(href) && !href.startsWith('/') && !href.startsWith('#')) {
           const [path, anchor] = href.split('#');
           const base = path.split('/').pop() ?? '';
+          // docs/methods/ holds the method records behind some user pages and
+          // shares their basenames, so it is matched before the basename map.
           const mapped = CANONICAL_LINKS[base];
-          if (mapped) {
+          if (/(^|\/)methods\/[^/]+\.md$/.test(path)) {
+            const repoPath = `docs/methods/${base}`;
+            tokens[idx].attrSet('href', `${GITHUB}/blob/main/${repoPath}${anchor ? `#${anchor}` : ''}`);
+          } else if (mapped) {
             tokens[idx].attrSet('href', anchor ? `${mapped}#${anchor}` : mapped);
           } else if (/(^|\/)(src|tests|scripts|benchmarks|docs)\//.test(path)) {
             // A source-tree or unpublished-doc link has no page here; send it

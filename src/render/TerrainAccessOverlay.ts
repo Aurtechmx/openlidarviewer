@@ -18,7 +18,7 @@
 
 import { SceneLineOverlay, type SceneOverlayHost } from './sceneLineOverlay';
 import { QuadLayer } from './QuadLayer';
-import * as THREE from 'three/webgpu';
+import { BufferAttribute } from 'three/webgpu';
 import type { TerrainAccessOverlayLineBuffers, TerrainAccessOverlayMeshBuffers } from './terrainAccessOverlayGeometry';
 
 export type TerrainAccessOverlayHost = SceneOverlayHost;
@@ -42,7 +42,7 @@ class RouteLayer extends SceneLineOverlay {
 
   setRoute(buffers: TerrainAccessOverlayLineBuffers): void {
     if (this.isDisposed) return;
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(buffers.verts, 3));
+    this.geometry.setAttribute('position', new BufferAttribute(buffers.verts, 3));
     if (buffers.segments > 0) this.present();
     else this.clear();
   }

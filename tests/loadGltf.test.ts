@@ -170,7 +170,7 @@ describe('loadGltf — default scene selection', () => {
       'gltf',
     );
     expect(pc.pointCount).toBe(1);
-    expect(pc.positions[0]).toBeCloseTo(20, 4);
+    expect(pc.positions[0] + pc.origin[0]).toBeCloseTo(20, 4);
   });
 
   test('scene 0 wins when the default is the first one', async () => {
@@ -183,7 +183,7 @@ describe('loadGltf — default scene selection', () => {
       'gltf',
     );
     expect(pc.pointCount).toBe(1);
-    expect(pc.positions[0]).toBeCloseTo(10, 4);
+    expect(pc.positions[0] + pc.origin[0]).toBeCloseTo(10, 4);
   });
 
   test('scenes but no `scene` property falls back to scene 0, not to all scenes', async () => {
@@ -196,7 +196,7 @@ describe('loadGltf — default scene selection', () => {
       'gltf',
     );
     expect(pc.pointCount).toBe(1);
-    expect(pc.positions[0]).toBeCloseTo(10, 4);
+    expect(pc.positions[0] + pc.origin[0]).toBeCloseTo(10, 4);
   });
 
   test('a multi-root default scene still loads all of ITS roots', async () => {
@@ -210,7 +210,7 @@ describe('loadGltf — default scene selection', () => {
       'gltf',
     );
     expect(pc.pointCount).toBe(2);
-    const xs = [pc.positions[0], pc.positions[3]].sort((a, b) => a - b);
+    const xs = [pc.positions[0] + pc.origin[0], pc.positions[3] + pc.origin[0]].sort((a, b) => a - b);
     expect(xs[0]).toBeCloseTo(10, 4);
     expect(xs[1]).toBeCloseTo(20, 4);
   });
@@ -266,7 +266,7 @@ describe('loadGltf — cyclic node graph', () => {
     nodes.push({ mesh: 0, translation: [7, 0, 0] });
     const pc = await loadGltf(gltfWithNodeGraph(nodes), 'gltf');
     expect(pc.pointCount).toBe(1);
-    expect(pc.positions[0]).toBeCloseTo(7, 4);
+    expect(pc.positions[0] + pc.origin[0]).toBeCloseTo(7, 4);
   });
 });
 

@@ -69,6 +69,11 @@
           "type": "string",
           "minLength": 1
         },
+        "sourceUrlKind": {
+          "description": "Required when sourceUrl is an http(s) URL. `file`: a GET of sourceUrl returns exactly the bytes sourceSha256 and sourceBytes describe, so it can be fetched and checked. `page`: sourceUrl is a landing page, record page or collection, and the bytes have to be found from it by hand (knownLimitations says where when it is known). A page is never fetched as data.",
+          "type": "string",
+          "enum": ["file", "page"]
+        },
         "landingPage": {
           "description": "The human-readable page or README that states the licence and provenance. Separate from sourceUrl because the licence usually is not served with the bytes.",
           "type": "string",

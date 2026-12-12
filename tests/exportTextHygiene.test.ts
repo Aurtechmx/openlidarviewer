@@ -232,14 +232,14 @@ describe('batch provenance names the CRS origin the output is tagged with', () =
     const withCrs = cloud('a.las', { metadata: { crs } });
     const [r] = await runBatch([input('a.las')], { format: 'las14' }, async () => withCrs);
     expect(r.report.ok).toBe(true);
-    const batchLine = record(r.file!.bytes).split('\n').find((l) => l.startsWith('CRS source'))!;
-    expect(batchLine).toMatch(/^CRS source file-wkt \(WGS 84 \/ UTM zone 12N, EPSG:32612\)/);
+    const batchLine = record(r.file!.bytes).split('\n').find((l) => l.startsWith('CRS origin:'))!;
+    expect(batchLine).toMatch(/^CRS origin: WGS 84 \/ UTM zone 12N \(EPSG:32612\) from the WKT in the file;/);
     // The single export records the resolved CRS; for an unchanged file CRS it
     // has the same name and code, with the resolver's own source token.
     const resolved = { source: 'las-vlr', name: 'WGS 84 / UTM zone 12N', epsg: 32612 };
     const single = convertCloud(withCrs, { format: 'las14', digests: exportDigests({ sha256: null, note: 'n' }, resolved) });
-    const singleLine_ = record(single.file!.bytes).split('\n').find((l) => l.startsWith('CRS source'))!;
-    const nameAndCode = (l: string): string => /\(([^)]*)\)/.exec(l)![1];
+    const singleLine_ = record(single.file!.bytes).split('\n').find((l) => l.startsWith('CRS origin:'))!;
+    const nameAndCode = (l: string): string => l.split(' from ')[0]!;
     expect(nameAndCode(batchLine)).toBe(nameAndCode(singleLine_));
     const wkt = (b: Uint8Array): string => text(readLas(b).vlrs.find((v) => v.recordId === 2112)!.data);
     expect(wkt(r.file!.bytes)).toBe(wkt(single.file!.bytes));
@@ -250,7 +250,7 @@ describe('batch provenance names the CRS origin the output is tagged with', () =
     expect(refused.report.ok).toBe(false);
     expect(refused.file).toBeNull();
     const [r] = await runBatch([input('b.las')], { format: 'las' }, async () => cloud('b.las'));
-    expect(record(r.file!.bytes)).toMatch(/CRS source unknown/);
+    expect(record(r.file!.bytes)).toMatch(/CRS origin: unknown/);
   });
 });
 
@@ -298,7 +298,8 @@ describe('ASCII output from a LAS 1.4 scanner-channel file', () => {
     const src = buildLas({ version: '1.4', pdrf: 6, points: [{ cls: 2, channel: 2 }, { cls: 2, channel: 1 }] });
     const decoded = await loadLas(src.buffer.slice(0) as ArrayBuffer, 'las', 'ch.las', 1, undefined, true);
     expect(decoded.scannerChannel).toBeDefined();
-    const { report } = convertCloud(decoded, { format: 'xyz' });
+    // The records carry GPS time, which XYZ drops, so the copy is a reduced one.
+    const { report } = convertCloud(decoded, { format: 'xyz', allowSpectralLoss: true });
     const msg = report.events!.find((e) => e.id === 'ascii-fields-dropped')!.message;
     expect(msg).toContain('scanner channel');
     expect(msg).toContain('user data');

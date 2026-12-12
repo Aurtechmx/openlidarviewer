@@ -111,7 +111,7 @@ export function streamingViewStatus(
   if (diagnostics.failedNodes > 0) {
     return {
       state: 'incomplete',
-      headline: `Current view incomplete — ${nodes(diagnostics.failedNodes)} could not load`,
+      headline: `Current view incomplete: ${nodes(diagnostics.failedNodes)} could not load`,
       fraction,
       determinate: true,
       detail,

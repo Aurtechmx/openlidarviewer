@@ -1,7 +1,7 @@
 /**
  * projectCardAnnounce.test.ts
  *
- * SHELL-F3: the "Project ready" card summarised a freshly opened scan with no
+ * The "Project ready" card summarised a freshly opened scan with no
  * ARIA live region at all, so a screen-reader user never learned it appeared —
  * and since the card self-dismisses in a few seconds with nothing else
  * repeating its content at that moment, the summary was lost to them entirely.

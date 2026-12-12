@@ -33,6 +33,49 @@ export interface SheetReliefInput {
   readonly z: ArrayLike<number>;
   /** 0 no ground, 1 filled from nearby measured ground, 2 measured. */
   readonly coverage: ArrayLike<number>;
+  /** 1 where a drawn area's polygon reaches the cell; absent = the footprint is inferred. */
+  readonly selection?: ArrayLike<number>;
+  /**
+   * Cell size along columns and rows in the unit of `z`, for slope and
+   * shading. A geographic grid's cell is in degrees and a foot grid's in feet,
+   * so the shading needs it converted. Omitted means `cellSize`.
+   */
+  readonly shadeCellX?: number;
+  readonly shadeCellY?: number;
+}
+
+/** The fields of an analysed DTM grid the sheet relief reads. */
+interface SheetReliefDtm {
+  readonly cols: number;
+  readonly rows: number;
+  readonly cellSizeM: number;
+  readonly originH1: number;
+  readonly originH2: number;
+  readonly z: ArrayLike<number>;
+  readonly coverage: ArrayLike<number>;
+  readonly selection?: ArrayLike<number>;
+  /** Metres per cell along columns and rows; absent on an older cached core. */
+  readonly cellMetresXY?: { readonly x: number; readonly y: number } | null;
+  /** Metres per unit of z; null or absent reads as 1. */
+  readonly verticalUnitToMetres?: number | null;
+}
+
+/**
+ * The analysed grid as sheet relief, in the contour model's own frame. The
+ * shading cell size is the cell in metres over metres per unit of z, so the
+ * slope is a true rise over run whatever the horizontal unit is.
+ */
+export function sheetReliefFromDtm(d: SheetReliefDtm): SheetReliefInput {
+  const v = d.verticalUnitToMetres;
+  const zPerMetre = typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 1;
+  const m = d.cellMetresXY;
+  const shade = m && m.x > 0 && m.y > 0 && Number.isFinite(m.x) && Number.isFinite(m.y)
+    ? { shadeCellX: m.x / zPerMetre, shadeCellY: m.y / zPerMetre }
+    : {};
+  return {
+    cols: d.cols, rows: d.rows, cellSize: d.cellSizeM, originX: d.originH1, originY: d.originH2, z: d.z, coverage: d.coverage,
+    ...(d.selection ? { selection: d.selection } : {}), ...shade,
+  };
 }
 
 /** Cell states the sheet distinguishes. */
@@ -80,8 +123,11 @@ export function classifyCells(g: SheetReliefInput): Uint8Array {
   const seed = (i: number): void => {
     if (!outside[i] && empty(i)) { outside[i] = 1; stack.push(i); }
   };
-  for (let c = 0; c < cols; c++) { seed(c); seed((rows - 1) * cols + c); }
-  for (let r = 0; r < rows; r++) { seed(r * cols); seed(r * cols + cols - 1); }
+  if (g.selection) for (let i = 0; i < n; i++) outside[i] = g.selection[i] === 1 ? 0 : 1;
+  else {
+    for (let c = 0; c < cols; c++) { seed(c); seed((rows - 1) * cols + c); }
+    for (let r = 0; r < rows; r++) { seed(r * cols); seed(r * cols + cols - 1); }
+  }
   while (stack.length > 0) {
     const i = stack.pop()!;
     const c = i % cols, r = (i - c) / cols;
@@ -103,7 +149,7 @@ export function classifyCells(g: SheetReliefInput): Uint8Array {
  * edges between footprint and outside cells. Holes are inside the footprint,
  * so they get no outline of their own; the hatch marks them.
  */
-export function footprintOutline(g: SheetReliefInput, state: Uint8Array): Array<Array<[number, number]>> {
+function footprintOutline(g: SheetReliefInput, state: Uint8Array): Array<Array<[number, number]>> {
   const { cols, rows, cellSize: s, originX: ox, originY: oy } = g;
   const inside = (c: number, r: number): boolean => c >= 0 && r >= 0 && c < cols && r < rows && state[r * cols + c] !== CELL_OUTSIDE;
   // Directed edges with the footprint on the left, keyed by start vertex.
@@ -253,7 +299,7 @@ export function contourSheetRelief(g: SheetReliefInput, bins = 40): ContourSheet
   };
 }
 
-export interface SheetRaster {
+interface SheetRaster {
   readonly width: number;
   readonly height: number;
   /** RGBA, row 0 at the top (north). Transparent outside the footprint. */
@@ -271,7 +317,8 @@ const HATCH_SPACING = 7;
  * `height` pixels. Shade and elevation are interpolated bilinearly between
  * cells with ground, so the relief does not show the grid's blocks when the
  * raster is finer than the grid. Holes are drawn as the style's no-data colour
- * with diagonal hatch lines; outside cells are transparent.
+ * with diagonal hatch lines; outside cells are transparent. A style with its
+ * relief off draws the hatch lines of the holes and nothing else.
  */
 export function contourSheetRaster(
   g: SheetReliefInput,
@@ -324,11 +371,11 @@ function reliefRaster(
   const state = classifyCells(g);
   // Shade on a grid no finer than twice the raster, so a large grid stays quick.
   const base: ReliefGrid = {
-    cols: g.cols, rows: g.rows, cellX: g.cellSize, cellY: g.cellSize, z: g.z,
+    cols: g.cols, rows: g.rows, cellX: g.shadeCellX ?? g.cellSize, cellY: g.shadeCellY ?? g.cellSize, z: g.z,
     valid: Uint8Array.from(state, (s) => (s === CELL_FILLED || s === CELL_MEASURED ? 1 : 0)),
   };
   const shadeGrid = downsampleGrid(base, 2 * Math.max(W, H));
-  const f = Math.round(shadeGrid.cellX / g.cellSize) || 1;
+  const f = Math.round(shadeGrid.cellX / base.cellX) || 1;
   const shade = multiLightHillshade(shadeGrid, undefined, reliefExaggeration(shadeGrid));
   let lo = zRange?.[0] ?? Infinity, hi = zRange?.[1] ?? -Infinity;
   if (!zRange) {
@@ -379,9 +426,12 @@ function reliefRaster(
       if (st === CELL_OUTSIDE) continue;
       const o = (py * W + px) * 4;
       if (st === CELL_HOLE) {
-        put(o, (px + py) % HATCH_SPACING === 0 ? hatch : nodata);
+        // Lines only: the hatch alone, with nothing filled between its lines.
+        if (!tokens.reliefOff) put(o, (px + py) % HATCH_SPACING === 0 ? hatch : nodata);
+        else if ((px + py) % HATCH_SPACING === 0) put(o, hatch);
         continue;
       }
+      if (tokens.reliefOff) continue;
       const s = sample(shade, gc / f, gr / f);
       const z = sample(shadeGrid.z, gc / f, gr / f);
       const grey = tokens.shadeLo + k * Math.min(1, Math.max(0, Number.isFinite(s) ? s : 1));
@@ -408,7 +458,7 @@ export function rasterSizeFor(wPt: number, hPt: number, dpi = 150): { width: num
 }
 
 /** How one contour run is drawn in a styled sheet. Shared by the map and the legend. */
-export interface StyledContourStroke {
+interface StyledContourStroke {
   readonly color: SheetRgb;
   readonly width: number;
   readonly dash: readonly number[] | null;
@@ -416,16 +466,16 @@ export interface StyledContourStroke {
 }
 
 /**
- * Stroke for a contour by index flag and line kind. Measured ground is solid;
- * sparse measured ground is solid and lighter; contour over filled cells is
- * dashed; a low-confidence gap is dotted and faint. Index lines are heavier,
- * so the kinds read in greyscale as well as in colour.
+ * Stroke for a contour by index flag and line kind: three styles. Contour on
+ * measured ground is solid, index heavier than intermediate. Sparse measured
+ * ground is measured, so it is drawn as measured. Contour that is not on
+ * measured ground, over filled cells or in a low-confidence gap, shares one
+ * light dash whatever its index flag, so a reader never takes it for a
+ * measured line.
  */
 export function styledContourStroke(t: SheetTokens, isIndex: boolean, kind: ContourLineKind): StyledContourStroke {
-  const color = isIndex ? t.index : t.minor;
-  const width = isIndex ? t.weight.index : t.weight.minor;
-  if (kind === 'measured') return { color, width, dash: null, opacity: 1 };
-  if (kind === 'sparse') return { color, width: width * 0.7, dash: null, opacity: 0.45 };
-  if (kind === 'interpolated') return { color, width: width * 0.9, dash: t.filledDash.map((d) => d * (isIndex ? 1.6 : 1)), opacity: 0.85 };
-  return { color, width: width * 0.8, dash: [0.6, 1.8], opacity: 0.6 };
+  if (kind === 'measured' || kind === 'sparse') {
+    return isIndex ? { color: t.index, width: t.weight.index, dash: null, opacity: 1 } : { color: t.minor, width: t.weight.minor, dash: null, opacity: 1 };
+  }
+  return { color: t.minor, width: t.weight.minor, dash: t.filledDash, opacity: 0.6 };
 }

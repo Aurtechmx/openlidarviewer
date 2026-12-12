@@ -48,7 +48,7 @@ const ICON_SVG: Readonly<Record<ThemeName, string>> = {
 
 /** Build the rotating per-theme aria-label / tooltip text. */
 function describeLabel(name: ThemeName): string {
-  return `Theme: ${THEME_LABEL[name]} — switch to ${THEME_LABEL[nextTheme(name)]}`;
+  return `Theme: ${THEME_LABEL[name]}. Switch to ${THEME_LABEL[nextTheme(name)]}`;
 }
 
 export class ThemeToggle {

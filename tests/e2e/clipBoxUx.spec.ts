@@ -56,7 +56,7 @@ test('typed bounds wait for Enter; arrow keys step and apply at once; the drawn 
   await expect.poll(async () => (await outline(page))?.inScene ?? false).toBe(true);
   await clip.locator('label', { hasText: 'Clip the scan to this box' }).click();
   await clip.locator('summary', { hasText: 'Advanced' }).click();
-  await expect(clip.locator('.olv-clip-frame')).toContainText('local scene coordinates');
+  await expect(clip.locator('.olv-clip-frame:not(.olv-clip-origin)')).toContainText('local scene coordinates');
   const fields = clip.locator('input.olv-clip-num');
   const xMax = fields.nth(1);
   await expect(xMax).toHaveValue(/^-?\d+\.\d{3}$/);
@@ -92,7 +92,7 @@ test('typed bounds wait for Enter; arrow keys step and apply at once; the drawn 
 
   // A blank left behind returns to the last valid bound.
   await xMax.fill('');
-  await clip.locator('.olv-clip-frame').click();
+  await clip.locator('.olv-clip-frame:not(.olv-clip-origin)').click();
   await expect(xMax).toHaveValue('1.600');
   await expect(clip.locator('.olv-clip-error')).toContainText('X is back to');
 

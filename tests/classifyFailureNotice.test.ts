@@ -7,7 +7,7 @@
  * panel caption, which only toast, and which say nothing at all.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { reportClassifyFailure } from '../src/app/classLegendRefresh';
+import { reportClassifyFailure } from '../src/app/classifyActions';
 import { SyncFallbackRefusedError } from '../src/workers/syncFallbackRefusedError';
 
 function surface() {

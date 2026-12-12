@@ -66,3 +66,22 @@ describe('mergeCounts', () => {
     expect(b.get(2)).toBe(4);
   });
 });
+
+describe('one histogram for the legend and the share basis', () => {
+  it('countClasses and heldClassCounts agree on byte, 16-bit and float buffers', async () => {
+    const { heldClassCounts } = await import('../src/model/classShareBasis');
+    const { countClasses } = await import('../src/render/class/classHistogram');
+    const codes = Array.from({ length: 5000 }, (_, i) => (i * 37) % 300);
+    for (const buf of [Uint8Array.from(codes), Uint16Array.from(codes), Float32Array.from(codes.map((c) => c + 0.6))]) {
+      expect(countClasses(buf)).toEqual(heldClassCounts(buf));
+    }
+    // A float code is floored, never rounded.
+    expect(heldClassCounts(Float32Array.from([2.9, 2.1]))).toEqual(new Map([[2, 2]]));
+  });
+
+  it('the derive path takes its legend counts from the classifier result', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../src/app/classifyActions.ts', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/countClasses\(result\.codes\)/);
+  });
+});

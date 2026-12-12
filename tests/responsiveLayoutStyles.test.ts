@@ -1,12 +1,11 @@
 /**
  * responsiveLayoutStyles.test.ts
  *
- * DOM-free regression pins for the v0.7 layout-lane audit findings. Each
- * pin reads the real stylesheet (or TourOverlay.ts) source and asserts the
- * exact rule the fix introduced, so a later edit that quietly reverts one
- * of these fails here instead of only in a slower Playwright run. The
- * corresponding e2e/visual assertions live in tests/e2e/responsiveLayout.spec.ts
- * and the other e2e specs named per finding below.
+ * DOM-free checks of responsive layout rules. Each check reads the real
+ * stylesheet (or TourOverlay.ts) source and asserts one exact rule, so an
+ * edit that drops one fails here instead of only in a slower Playwright run.
+ * The corresponding e2e/visual assertions live in
+ * tests/e2e/responsiveLayout.spec.ts and the other e2e specs named below.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -16,7 +15,7 @@ const css = (name: string): string => readFileSync(`src/styles/${name}`, 'utf8')
 const src = (path: string): string => readFileSync(path, 'utf8');
 
 /**
- * The `@media (max-width: 480px) { ... }` block in 83-mobile-audit.css that
+ * The `@media (max-width: 480px) { ... }` block in 83-mobile.css that
  * contains `needle` — the file has more than one such block, so a bare
  * first-match would silently grab the wrong one.
  */
@@ -24,7 +23,7 @@ function mobileClampBlockContaining(text: string, needle: string): string {
   let from = 0;
   for (;;) {
     const start = text.indexOf('@media (max-width: 480px)', from);
-    expect(start, `no 480px block in 83-mobile-audit.css contains ${needle}`).toBeGreaterThan(-1);
+    expect(start, `no 480px block in 83-mobile.css contains ${needle}`).toBeGreaterThan(-1);
     const braceStart = text.indexOf('{', start);
     let depth = 0;
     let end = -1;
@@ -44,10 +43,10 @@ function mobileClampBlockContaining(text: string, needle: string): string {
   }
 }
 
-// SHELL-F1: the Open-from-URL row at 320px.
-describe('SHELL-F1 — Open-from-URL row at 320px', () => {
+// The Open-from-URL row at 320px.
+describe('Open-from-URL row at 320px', () => {
   it('.olv-url-input no longer forces a column-flex-basis height blowout', () => {
-    const block = mobileClampBlockContaining(css('83-mobile-audit.css'), '.olv-url-input');
+    const block = mobileClampBlockContaining(css('83-mobile.css'), '.olv-url-input');
     expect(block).toMatch(/\.olv-url-input\s*\{[^}]*flex:\s*0 0 auto/);
     expect(block).not.toMatch(/\.olv-url-input\s*\{[^}]*flex:\s*1 1 100%/);
   });
@@ -56,8 +55,8 @@ describe('SHELL-F1 — Open-from-URL row at 320px', () => {
   });
 });
 
-// SHELL-F2: the coordinate HUD painted over by the tool dock.
-describe('SHELL-F2 — coordinate HUD vs tool dock stacking', () => {
+// The coordinate HUD painted over by the tool dock.
+describe('Coordinate HUD vs tool dock stacking', () => {
   it('the HUD z-index sits above the dock, not below it', () => {
     const rule = css('40-inspector.css').match(/\.olv-coordinate-hud\s*\{[^}]*\}/)?.[0] ?? '';
     expect(rule).toMatch(/z-index:\s*calc\(var\(--z-dock\)\s*\+\s*1\)/);
@@ -65,8 +64,8 @@ describe('SHELL-F2 — coordinate HUD vs tool dock stacking', () => {
   });
 });
 
-// OVERLAYS-TOUR-1: the onboarding tour card at 320-375px.
-describe('OVERLAYS-TOUR-1 — tour card width at phone widths', () => {
+// The onboarding tour card at 320-375px.
+describe('Tour card width at phone widths', () => {
   it('.olv-tour-card is responsive, not a fixed 360px', () => {
     const rule = css('78-shortcuts-recorder-tour.css').match(/\.olv-tour-card\s*\{[^}]*\}/)?.[0] ?? '';
     expect(rule).toMatch(/width:\s*min\(360px,\s*calc\(100vw - 32px\)\)/);
@@ -92,8 +91,8 @@ describe('SWEEP-F1 — dock width at 768px', () => {
   });
 });
 
-// OVERLAYS-TOAST-1 / INTAKE-F5: the DropZone toast text overflow.
-describe('OVERLAYS-TOAST-1 / INTAKE-F5 — toast text wraps instead of overflowing', () => {
+// The DropZone toast text overflow.
+describe('Toast text wraps instead of overflowing', () => {
   it('.olv-toast-text wraps an unbroken long filename and can shrink below content width', () => {
     const rule = css('45-dock-and-panels.css').match(/\.olv-toast-text\s*\{[^}]*\}/s)?.[0] ?? '';
     expect(rule).toMatch(/overflow-wrap:\s*anywhere/);
@@ -101,8 +100,8 @@ describe('OVERLAYS-TOAST-1 / INTAKE-F5 — toast text wraps instead of overflowi
   });
 });
 
-// INSPECT-INSP-2: the auto-detected scan-type label mid-word clip.
-describe('INSPECT-INSP-2 — scan-type segment label truncation', () => {
+// The auto-detected scan-type label mid-word clip.
+describe('Scan-type segment label truncation', () => {
   it('.olv-scan-type-opt clips with an ellipsis rather than a bare mid-word cut', () => {
     const rule = css('94-scan-type.css').match(/\.olv-scan-type-opt\s*\{[^}]*\}/s)?.[0] ?? '';
     expect(rule).toMatch(/overflow:\s*hidden/);
@@ -110,8 +109,8 @@ describe('INSPECT-INSP-2 — scan-type segment label truncation', () => {
   });
 });
 
-// SHELL-F6: the classic-scrollbar selector-list omission.
-describe('SHELL-F6 — .olv-ws-body joins the classic-scrollbar lists', () => {
+// The classic-scrollbar selector-list omission.
+describe('.olv-ws-body joins the classic-scrollbar lists', () => {
   it('appears in all five .olv-classic-scrollbars ...::-webkit-scrollbar* lists', () => {
     const text = css('72-panel-rails.css');
     for (const suffix of ['', '-track', '-thumb', '-thumb:hover', '-corner']) {
@@ -121,8 +120,8 @@ describe('SHELL-F6 — .olv-ws-body joins the classic-scrollbar lists', () => {
   });
 });
 
-// CRITIC-GAP-1: light-theme rating scale contrast.
-describe('CRITIC-GAP-1 — Field and High contrast rating scales stay readable', () => {
+// Light-theme rating scale contrast.
+describe('Field and High contrast rating scales stay readable', () => {
   function hexToRgb(hex: string): [number, number, number] {
     const h = hex.replace('#', '');
     return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)) as [number, number, number];
@@ -175,8 +174,8 @@ describe('CRITIC-GAP-1 — Field and High contrast rating scales stay readable',
   }
 });
 
-// CRITIC-GAP-3: per-layer isolate/lock phone touch targets.
-describe('CRITIC-GAP-3 — isolate/lock 44px phone touch targets', () => {
+// Per-layer isolate/lock phone touch targets.
+describe('Isolate/lock 44px phone touch targets', () => {
   it('.olv-layer-solo / .olv-layer-lock get the same 44px floor as .olv-layer-x', () => {
     const text = css('65-mobile-touch.css');
     const phoneBlockStart = text.indexOf('@media (max-width: 767px)');

@@ -104,10 +104,18 @@ async function sweep(page: Page, size: { width: number; height: number }): Promi
   if (await goTo(page, 'Contour Studio')) {
     await expect(bar(page)).toHaveAttribute('data-path', 'Analyse › Terrain › Contours › Contour Studio');
     await expect(bar(page).locator('.olv-loc-back')).toHaveText('Close Contour Studio');
-    await expect(page.locator('.olv-analyse-contour-deliverable > .olv-ws-close')).toHaveText('Close Contour Studio');
+    // Contour Studio opens from Make contours, so it has no Close of its own:
+    // on a desktop the page's Back to Terrain is the way out, on a phone the sheet's Close.
+    await expect(page.locator('.olv-analyse-contour-deliverable > .olv-ws-close')).toHaveCount(0);
     await check('Contour Studio');
-    // One Close on screen: the workspace's own on a desktop Analyse page, the bar's on a phone.
-    await page.locator('.olv-ws-close:visible, .olv-loc:not([hidden]) .olv-loc-back:visible').first().click();
+    const sheetClose = page.locator('.olv-loc:not([hidden]) .olv-loc-back:visible');
+    if (await sheetClose.count()) {
+      await sheetClose.first().click();
+    } else {
+      await expect(page.locator('.olv-ws-mode.is-active > .olv-ws-task > .olv-ws-back:visible')).toHaveAttribute('aria-label', 'Back to Terrain');
+      // The Contours crumb still closes it and stays on its page.
+      await bar(page).locator('.olv-loc-crumb', { hasText: /^Contours$/ }).click();
+    }
     await expect(bar(page)).toHaveAttribute('data-path', 'Analyse › Terrain › Contours');
   }
   // The palette itself has a visible close control.

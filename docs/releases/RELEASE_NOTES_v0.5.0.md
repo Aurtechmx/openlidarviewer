@@ -68,7 +68,7 @@ not a survey-grade certification. Treat terrain products, exports, and epoch
 comparisons as deliverable-ready only when the assessment reads **Good**, and
 validate against ground control where survey-grade accuracy is required.
 
-See [CHANGELOG.md](./CHANGELOG.md) for the full list.
+See [CHANGELOG.md](../../CHANGELOG.md) for the full list.
 
 ## Deploy
 

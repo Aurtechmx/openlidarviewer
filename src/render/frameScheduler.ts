@@ -28,13 +28,31 @@
  * frames, roughly ten times a second. It exists precisely because not
  * everything that changes the scene announces it.
  *
- * So a sleeping scheduler does not merely re-ask. It draws one frame every
+ * So a sleeping scheduler does not merely re-ask. It runs one frame every
  * `IDLE_HEARTBEAT_MS` and then decides again, which is the same heartbeat
  * expressed in time rather than in frames — the units the rest of this cluster
  * moved to for the same reason, that a frame count means different things on
- * different panels. A change nobody announced appears within a quarter of a
- * second instead of never, and the idle cost is four frames a second instead
- * of the sixty a self-scheduling loop pays.
+ * different panels. Whether a heartbeat frame draws is the render gate's
+ * decision, and the gate draws one idle frame in every
+ * `IDLE_HEARTBEAT_FRAMES + 1`: a change nobody announced appears within
+ * `IDLE_HEARTBEAT_SLOW_MS`, not within a quarter of a second.
+ *
+ * ── BACKING OFF ─────────────────────────────────────────────────────────────
+ * Six of those seven frames run the whole frame body and draw nothing. For the
+ * first `IDLE_FAST_WINDOW_MS` after the last frame something asked for, they
+ * are kept: the moments after an interaction are when a late, unannounced
+ * change is most likely, and the loop behaves exactly as it always has. Left
+ * alone longer, the scheduler wakes only as often as an idle scene draws
+ * (`IDLE_HEARTBEAT_SLOW_MS`) and tells the host the wake is a slow one, which
+ * the gate draws without counting. The pictures arrive when they always did;
+ * the six bodies between them no longer run. Any `wake`, and any frame that
+ * finds something asking, returns it to the short interval.
+ *
+ * ── A HIDDEN PAGE ───────────────────────────────────────────────────────────
+ * Nothing here watches visibility. The Viewer's visibility handler stops the
+ * scheduler when the page is hidden and starts it when it returns: a stopped
+ * scheduler holds no timer and no frame and ignores `wake`, and `start` runs
+ * one frame unconditionally.
  *
  * A prior version of this module re-asked without drawing. That is tidier and
  * it is wrong: `needsFrame` answers what has asked, so a silent change leaves
@@ -58,6 +76,22 @@
  */
 export const IDLE_HEARTBEAT_MS = 250;
 
+/**
+ * How often a scheduler that has been idle for a while wakes, and draws.
+ *
+ * The period at which an idle scene has always DRAWN: the render gate draws
+ * one heartbeat frame after skipping `IDLE_HEARTBEAT_FRAMES` (6) of them, so
+ * one in seven, every 1750 ms. Waking at that period and drawing every time
+ * puts the same pictures on the screen at the same times.
+ */
+export const IDLE_HEARTBEAT_SLOW_MS = 7 * IDLE_HEARTBEAT_MS;
+
+/**
+ * How long after the last frame something asked for the short interval is
+ * kept: two of the gate's idle draws.
+ */
+export const IDLE_FAST_WINDOW_MS = 2 * IDLE_HEARTBEAT_SLOW_MS;
+
 /** What the scheduler needs from the outside world. */
 export interface FrameSchedulerHost {
   /** Schedule a callback for the next animation frame; returns a handle. */
@@ -77,9 +111,11 @@ export interface FrameSchedulerHost {
   /**
    * Told, just before a frame runs, that the loop slept before it: woken by
    * the idle heartbeat, or by a `wake` while asleep. The frame's clock delta
-   * then spans the sleep. Optional; the navigation probe listens.
+   * then spans the sleep. `slow` is true for a heartbeat on the long interval,
+   * which is the one idle frame of its period and has to draw. Optional; the
+   * navigation probe and the frame demand listen.
    */
-  idleWake?(kind: 'heartbeat' | 'wake'): void;
+  idleWake?(kind: 'heartbeat' | 'wake', slow?: boolean): void;
 }
 
 /** What the scheduler is doing, for a trace and for the tests. */
@@ -92,6 +128,10 @@ export class FrameScheduler {
   /** The loop slept since the last frame, and whether the heartbeat woke it. */
   private _slept = false;
   private _heartbeat = false;
+  /** The heartbeat that woke the loop was on the long interval. */
+  private _slowBeat = false;
+  /** When the loop went idle after the last frame something asked for; null while something asks. */
+  private _idleSinceMs: number | null = null;
 
   private readonly _host: FrameSchedulerHost;
 
@@ -111,6 +151,7 @@ export class FrameScheduler {
   start(): void {
     if (this._running) return;
     this._running = true;
+    this._idleSinceMs = null;
     this._schedule();
   }
 
@@ -125,6 +166,8 @@ export class FrameScheduler {
     this._running = false;
     this._slept = false;
     this._heartbeat = false;
+    this._slowBeat = false;
+    this._idleSinceMs = null;
     if (this._frame !== null) {
       this._host.cancelFrame(this._frame);
       this._frame = null;
@@ -140,7 +183,10 @@ export class FrameScheduler {
    * all.
    */
   wake(): void {
-    if (!this._running || this._frame !== null) return;
+    if (!this._running) return;
+    // Something asked: the idle clock starts again from the next sleep, on the short interval.
+    this._idleSinceMs = null;
+    if (this._frame !== null) return;
     this._clearTimer();
     this._schedule();
   }
@@ -153,31 +199,41 @@ export class FrameScheduler {
     this._frame = this._host.requestFrame(() => {
       this._frame = null;
       if (this._slept) {
-        this._host.idleWake?.(this._heartbeat ? 'heartbeat' : 'wake');
+        this._host.idleWake?.(this._heartbeat ? 'heartbeat' : 'wake', this._heartbeat && this._slowBeat);
         this._slept = false;
         this._heartbeat = false;
+        this._slowBeat = false;
       }
       // The frame runs before the question is asked, so a frame that creates
       // work for the next one (a decode committed, a fade started) is already
       // reflected when the scheduler decides whether to sleep.
       this._host.runFrame();
       if (!this._running || this._frame !== null) return;
-      if (this._host.needsFrame(this._host.nowMs())) this._schedule();
-      else this._sleep();
+      if (this._host.needsFrame(this._host.nowMs())) {
+        // A change that set a reason without waking the loop counts as asking too.
+        this._idleSinceMs = null;
+        this._schedule();
+      } else this._sleep();
     });
   }
 
   private _sleep(): void {
     if (this._timer !== null) return;
     this._slept = true;
+    const now = this._host.nowMs();
+    this._idleSinceMs ??= now;
+    // Idle past the fast window: wake as often as an idle scene draws, no more.
+    const slow = now - this._idleSinceMs >= IDLE_FAST_WINDOW_MS;
     this._timer = this._host.setTimer(() => {
       this._timer = null;
       if (!this._running) return;
       this._heartbeat = true;
-      // Draw the heartbeat frame, then ask again. Whether that frame reaches
-      // the GPU is still the render gate's decision.
+      this._slowBeat = slow;
+      // Run the heartbeat frame, then ask again. On the short interval,
+      // whether it reaches the GPU is the render gate's decision; a slow
+      // heartbeat is reported as one, and the gate draws it.
       this._schedule();
-    }, IDLE_HEARTBEAT_MS);
+    }, slow ? IDLE_HEARTBEAT_SLOW_MS : IDLE_HEARTBEAT_MS);
   }
 
   private _clearTimer(): void {
@@ -198,7 +254,7 @@ export function browserFrameScheduler(hooks: {
   nowMs: () => number;
   needsFrame: (nowMs: number) => boolean;
   runFrame: () => void;
-  idleWake?: (kind: 'heartbeat' | 'wake') => void;
+  idleWake?: (kind: 'heartbeat' | 'wake', slow?: boolean) => void;
 }): FrameScheduler {
   return new FrameScheduler({
     requestFrame: (cb) => requestAnimationFrame(cb),

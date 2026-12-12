@@ -63,5 +63,9 @@ test('Box measurement on a no-CRS cloud → the scene label reads unit unverifie
   const text = (await label.textContent()) ?? '';
   expect(text).toContain('(unit unverified)');
   expect(text).not.toMatch(/ m\b|m³|cm|dm³/);
-  await expect(page.locator('.olv-mp-value').first()).toHaveText(text);
+  // The drawn label carries the panel's figure, then its support grade.
+  expect(text).toMatch(/ · Unverified$/);
+  const value = page.locator('.olv-mp-value').first();
+  await expect(value).toHaveText(text.replace(/ · Unverified$/, ''));
+  await expect(value).toHaveAttribute('title', /^Unverified:/);
 });

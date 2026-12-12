@@ -112,7 +112,7 @@ export function decideVolumeBudget(
       stride: 1,
       estimatedWalkedPoints: 0,
       coverageFraction: 1,
-      reason: 'No candidate points — nothing to walk.',
+      reason: 'No candidate points: nothing to walk.',
     };
   }
 
@@ -122,7 +122,7 @@ export function decideVolumeBudget(
   if (candidates > ceiling) {
     stride = Math.ceil(candidates / ceiling);
     reason =
-      `Cloud has ${candidates.toLocaleString('en-US')} candidate points — above the ` +
+      `Cloud has ${candidates.toLocaleString('en-US')} candidate points: above the ` +
       `${tier} ceiling of ${ceiling.toLocaleString('en-US')}. Walking every ${stride}-th point.`;
   }
 
@@ -151,7 +151,7 @@ export function decideVolumeBudget(
       stride: 1,
       estimatedWalkedPoints: candidates,
       coverageFraction: 1,
-      reason: 'Workload fits the exhaustive budget — full coverage.',
+      reason: 'Workload fits the exhaustive budget: full coverage.',
     };
   }
 
@@ -175,5 +175,5 @@ export function volumeBudgetCaption(
 ): string {
   if (!decision.downsample) return '';
   const pct = (decision.coverageFraction * 100).toFixed(1);
-  return `Estimated (sampled — ${pct}% coverage, every ${decision.stride}-th point).`;
+  return `Estimated (sampled: ${pct}% coverage, every ${decision.stride}-th point).`;
 }

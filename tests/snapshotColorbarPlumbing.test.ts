@@ -11,7 +11,7 @@
  *      fake ignores its opts, so nothing else pins this.
  *   2. The Viewer's export adapter must DELEGATE `colorbar` through to
  *      `viewer.snapshot()` (the `snapshot(options)` closure in
- *      `_buildExportAdapter`). This is the one-line hop the review flagged as
+ *      `_buildExportAdapter`). This one-line hop is
  *      the silent-drop risk — normalising `options.colorbar === true`.
  *
  * `saveSnapshot` (main.ts) is the third caller; it passes the same literal

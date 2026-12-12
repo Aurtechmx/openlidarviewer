@@ -477,7 +477,7 @@ export async function captureSnapshot(
     }
   }
 
-  // Colorbar legend burn-in — right edge, vertically centred, clear of the
+  // Colorbar legend burn-in: right edge, vertically centred, clear of the
   // scale bar (bottom-left), the Studio's scan-report card (composed
   // bottom-left after this snapshot, which draws no scale bar) and the
   // class-scope banner (top). Values and ramp come from the same
@@ -507,7 +507,7 @@ export async function captureSnapshot(
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * Draw the InspectTool's "Point Info" card directly onto a 2-D canvas next
+ * Draw the InspectTool's point card ("Point · <layer>") directly onto a 2-D canvas next
  * to the selected-point marker. Mirrors the live HTML card so the export
  * carries the same data the user saw on-screen — X/Y/Z, distance, intensity,
  * classification, RGB, optional LAS extras.
@@ -551,7 +551,8 @@ function drawInspectorInfoCard(
   const ROW_GAP = 6;
   ctx.save();
   ctx.font = `600 ${TITLE_SIZE}px system-ui, -apple-system, sans-serif`;
-  const titleW = ctx.measureText('Point Info').width;
+  const title = `Point · ${info.layer}`; // the live card's title
+  const titleW = ctx.measureText(title).width;
   ctx.font = `${ROW_SIZE}px system-ui, -apple-system, sans-serif`;
   let labelMax = 0;
   let valueMax = 0;
@@ -597,7 +598,7 @@ function drawInspectorInfoCard(
   ctx.font = `600 ${TITLE_SIZE}px system-ui, -apple-system, sans-serif`;
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
-  ctx.fillText('Point Info', x + PAD, cy);
+  ctx.fillText(title, x + PAD, cy);
 
   // Rows — label left, value right.
   cy += 8;

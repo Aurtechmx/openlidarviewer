@@ -491,6 +491,8 @@ describe('the streaming Scan Report assembler', () => {
     expect(fnBody('clearOpenStaticLayers')).toContain('resetStreamState();');
     expect(fnBody('resetStreamState')).toContain('lastStreamingReportCloud = null');
     expect(fnBody('resetStreamState')).toContain('runtime.streamingClasses.reset()');
-    expect(fnBody('resetStreamState')).toContain('lastDerivedConfidence = null');
+    // The derive support figure lives on each cloud's class mark, so there is
+    // no session-wide figure left to reset.
+    expect(shell).not.toContain('lastDerivedConfidence');
   });
 });

@@ -142,7 +142,7 @@ function utmRangeFailure(easting: number, northing: number): ConversionFailure |
  *                     about 1 to 2 m off). 26929 and up are NAD83 State
  *                     Plane zones (26929 is Alabama East), not UTM.
  */
-function decodeUtmEpsg(
+export function decodeUtmEpsg(
   epsg: number,
 ): { zone: number; hemisphere: 'N' | 'S' } | null {
   if (epsg >= 32601 && epsg <= 32660) {

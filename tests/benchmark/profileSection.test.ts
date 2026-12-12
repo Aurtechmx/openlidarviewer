@@ -651,7 +651,7 @@ function gitRevision(): string {
 const NOTES: readonly string[] = [
   'Wall-clock on the machine named in `environment`, under the Node build named there. These durations are a property of that host and will differ elsewhere; the counts, the accepted totals and the derived footprints are not.',
   'extractProfileSection drives the generator to completion without returning to its caller, so its whole duration is one uninterrupted main-thread task. It is judged against the same 100 ms target as a single chunk.',
-  'The chunked slices include the final next(), which carries builder.finish() — the copy-out that sizes the section arrays, and the largest single allocation an extraction makes.',
+  'The chunked slices include the final next(), which carries builder.finish() (the copy-out that sizes the section arrays, and the largest single allocation an extraction makes).',
   'The corridor half-width is the one a caller gets by supplying no width: AUTO_CORRIDOR_FRACTION of the section length. The accepted count therefore grows with the tile, and is not a fixed fraction of the source.',
   'Every source spans the whole tile, so the bounds pre-test skips nothing and every source point is examined. A spatially tiled scene would let the pre-test reject most of the scan.',
   'The shipped display cap is MAX_DRAWN_RETURNS in src/app/profileWorkbenchSection.ts. The cap measured here is stated in `display.capBasis`.',

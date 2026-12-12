@@ -243,6 +243,7 @@ function makeReportDeps(opts: {
   generateReject?: boolean;
   normalizeToNull?: boolean;
   crs?: unknown;
+  epoch?: number;
 }) {
   const setError = vi.fn();
   const composeReportInputs = vi.fn((x: ReportInputs) => x);
@@ -264,6 +265,7 @@ function makeReportDeps(opts: {
     },
     annotate: { getAnnotations: () => [] },
     measure: { getMeasurements: () => [], unitSystem: 'metric', unitToMetres: 1 },
+    ...(opts.epoch !== undefined ? { classificationEpoch: () => opts.epoch } : {}),
   } as unknown as Viewer;
   const deps = {
     viewerReady: Promise.resolve(),
@@ -324,6 +326,14 @@ describe('generateReportPdf — the report assembly body', () => {
     expect(summary.caveats.some((c) => c.startsWith('Truncated: 4 of 2,601 points read'))).toBe(true);
   });
 
+  it('names the interpretation level in words in the Format row', async () => {
+    const probed = { ...staticCloud, sourceFormat: 'xyz', metadata: { ...staticCloud.metadata, interpretationLevel: 'PROBABLE' } };
+    const { deps, composeReportInputs } = makeReportDeps({ staticCloud: probed as unknown as typeof staticCloud, crs: metreCrs });
+    await generateReportPdf('survey-summary', deps);
+    const md = (composeReportInputs.mock.calls[0]![0] as ReportInputs).metadata;
+    expect(md.format).toBe('XYZ (probable, read from content)');
+  });
+
   it('keeps the declared total for a strided (not truncated) file', async () => {
     const { deps, composeReportInputs } = makeReportDeps({ staticCloud, crs: metreCrs });
     await generateReportPdf('survey-summary', deps);
@@ -351,6 +361,24 @@ describe('generateReportPdf — the report assembly body', () => {
     expect(inputs.metadata.classificationDerived).toBe(true);
   });
 
+  it('says the producer\'s classes were edited in the viewer after a hand edit', async () => {
+    const classified = { ...staticCloud, classification: new Uint8Array(1000).fill(2), classificationProvenance: 'source', classMark: { state: 'source', frame: 0 } };
+    const run = async (epoch: number) => {
+      // A hand edit still applied; an epoch moved by Clear and Undo alone is not one.
+      const cloud = { ...classified, classHandEdits: epoch > 1 };
+      const { deps, composeReportInputs } = makeReportDeps({ staticCloud: cloud as unknown as typeof staticCloud, epoch });
+      await generateReportPdf('technical-report', deps);
+      return composeReportInputs.mock.calls[0]![0] as ReportInputs;
+    };
+    const edited = await run(2);
+    expect(edited.metadata.classificationHandEdited).toBe(true);
+    // The Scan QA facts carry it too, so that section never says "carried through unchanged".
+    expect((edited as unknown as { scanQualityFacts?: { classificationHandEdited?: boolean } }).scanQualityFacts?.classificationHandEdited).toBe(true);
+    const plain = await run(0);
+    expect(plain.metadata.classificationHandEdited).toBeUndefined();
+    expect((await run(1)).metadata.classificationHandEdited).toBeUndefined();
+  });
+
   it('omits the unclassified share when the cloud carries no classification', async () => {
     const { deps, composeReportInputs } = makeReportDeps({ staticCloud });
     await generateReportPdf('technical-report', deps);
@@ -372,6 +400,19 @@ describe('generateReportPdf — the report assembly body', () => {
     expect((inputs.metadata.streamingResident as { points: number }).points).toBe(1200);
     // An empty stamp discloses no class-scope note.
     expect(inputs.metadata.classScopeNote).toBeUndefined();
+  });
+
+  it('tells the Scan QA section why it has no facts on a streamed scan', async () => {
+    const streamed = makeReportDeps({ streamingCloud, classScopeStamp: '' });
+    await generateReportPdf('scan-qa', streamed.deps);
+    const sInputs = streamed.composeReportInputs.mock.calls[0]![0] as { scanQualityFacts?: unknown; scanQualityOmitted?: string };
+    expect(sInputs.scanQualityFacts).toBeUndefined();
+    expect(sInputs.scanQualityOmitted).toBe('streamed');
+    const local = makeReportDeps({ staticCloud, classScopeStamp: '' });
+    await generateReportPdf('scan-qa', local.deps);
+    const lInputs = local.composeReportInputs.mock.calls[0]![0] as { scanQualityFacts?: unknown; scanQualityOmitted?: string };
+    expect(lInputs.scanQualityFacts).toBeDefined();
+    expect(lInputs.scanQualityOmitted).toBeUndefined();
   });
 
   it('falls back to the default template id when the requested id is unknown', async () => {

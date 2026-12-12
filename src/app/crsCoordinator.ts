@@ -11,7 +11,7 @@
 // the `activeId` selection — are read through getters so the coordinator always
 // sees current values without a top-level `viewer.*` dereference in main.ts.
 import type { Viewer } from '../render/Viewer';
-import { datasetIdentity, type OverrideSuggestion } from '../geo/CrsService';
+import { datasetIdentity, resolveLayerCrs, type OverrideSuggestion } from '../geo/CrsService';
 import type { CrsInfo } from '../io/crs';
 import { type CrsSource } from '../geo/CoordinateTypes';
 import type { CrsService } from '../geo/CrsService';
@@ -21,6 +21,8 @@ import {
   type LocalLinearUnit,
 } from '../geo/CrsOverrideStore';
 import { increment as recordUsage } from '../diagnostics/usageCounters';
+import { cloudFileOf, onSourceDigestSettled } from '../io/sourceFiles';
+import { retrySourceDigest } from './sourceDigestPrefetch';
 import type { StreamingSourceKind } from '../render/streaming/StreamingSource';
 
 /**
@@ -55,6 +57,13 @@ export interface CrsCoordinatorDeps {
   /** Re-judge the open layers' shared frame after an override changes a layer's CRS. */
   onOverrideApplied?: () => void;
   /**
+   * A layer's resolved frame changed without a user override: a stored
+   * correction applied once its digest settled, or a pending one that could
+   * not be computed. Re-judges compatibility, visibility and anything held
+   * from the layers. Defaults to `onOverrideApplied`.
+   */
+  onLayerFramesChanged?: () => void;
+  /**
    * Show a message with one action (the app toast). Used to offer a CRS that
    * was remembered for a file with this name but could not be verified as
    * belonging to this file, so it was not applied.
@@ -67,6 +76,15 @@ export interface CrsCoordinatorDeps {
    */
   showSuggestion?: (suggestion: OverrideSuggestion | null, actions: CrsSuggestionActions) => void;
   /**
+   * The persistent surface for an active local layer whose file could not be
+   * identified while a stored correction could apply to it (the Inspector's
+   * Coordinate system notice). Called after every resolve and digest change;
+   * null hides it.
+   */
+  showIdentityCheck?: (check: CrsIdentityCheck | null, actions: CrsIdentityActions) => void;
+  /** Hash a layer's source again after a failed digest. Defaults to `retrySourceDigest`. */
+  retryDigest?: (cloud: object) => void;
+  /**
    * The resolved frame changed: an override or "Use detected" on the active
    * scan, or another scan resolving. Called once per change of
    * `crsService.crsRevision()`, with the cloud the frame now belongs to, as its
@@ -77,6 +95,19 @@ export interface CrsCoordinatorDeps {
    * not stop the rest.
    */
   onFrameChange?: ReadonlyArray<(source: object) => void>;
+}
+
+/** An active layer whose file could not be identified. */
+export interface CrsIdentityCheck {
+  readonly name: string;
+}
+
+/** What the identity notice can do. */
+export interface CrsIdentityActions {
+  /** Compute the file checksum again. */
+  readonly retry: () => void;
+  /** Accept the file's declared CRS for this session. */
+  readonly confirm: () => void;
 }
 
 /** What the persistent suggestion surface can do with the pending suggestion. */
@@ -138,6 +169,12 @@ export interface CrsCoordinator {
    * path so a later override can't target a closed scan.
    */
   clearDatasetKey(): void;
+  /** A static layer closed: drop what the CRS state holds for it. */
+  forgetLayer(cloud: object | null | undefined): void;
+  /** Accept `cloud`'s declared CRS although its file could not be identified. */
+  confirmHeaderCrs(cloud: object): void;
+  /** Compute `cloud`'s file checksum again after it failed. */
+  retryIdentity(cloud: object): void;
 }
 
 /**
@@ -157,6 +194,89 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
    * built from the opener's object.
    */
   let currentSource: object | null = null;
+  /** The static cloud last resolved, so a settled source digest can re-resolve it. */
+  let currentStatic: Parameters<typeof resolveStatic>[0] | null = null;
+  /** The streamed cloud last resolved (a local COPC file can carry a stored correction too). */
+  let currentStreaming: Parameters<typeof resolveStreaming>[0] | null = null;
+
+  /**
+   * Each open static layer's resolved frame as last judged, plus whether a
+   * stored correction was still pending for it. A settled digest compares
+   * against this to tell whether any layer, active or not, changed.
+   */
+  const judged = new WeakMap<object, string>();
+  function layerFrameKey(cloud: Parameters<typeof resolveLayerCrs>[1]): string {
+    const state = crsService.correctionPending(cloud) ? 'pending|' : crsService.correctionUnverified(cloud) ? 'unverified|' : '';
+    return `${state}${JSON.stringify(resolveLayerCrs(crsService, cloud))}`;
+  }
+  /** Record every open layer's frame; true when any differs from the last record. */
+  function rejudgeLayers(): boolean {
+    if (!isViewerReady()) return false;
+    const viewer = getViewer() as Partial<Pick<Viewer, 'clouds' | 'getCloud'>> | null;
+    if (typeof viewer?.clouds !== 'function' || typeof viewer.getCloud !== 'function') return false;
+    let changed = false;
+    for (const id of viewer.clouds()) {
+      const cloud = viewer.getCloud(id);
+      if (!cloud) continue;
+      const key = layerFrameKey(cloud);
+      if (judged.get(cloud) !== key) { changed = changed || judged.has(cloud); judged.set(cloud, key); }
+    }
+    return changed;
+  }
+  const layerFramesChanged = deps.onLayerFramesChanged ?? deps.onOverrideApplied;
+
+  // A source digest that settles (or fails) writes or deletes any override
+  // waiting for it, lets the active local scan pick up the override stored for
+  // exactly these bytes, and re-judges every open layer: a stored correction
+  // for a layer that is not active changes which layers share a frame too.
+  onSourceDigestSettled(() => {
+    crsService.flushPendingOverrides();
+    let changed = false;
+    overriding = true;
+    try {
+      const active = currentSource;
+      if (active && cloudFileOf(active)) {
+        if (active === currentStatic) resolveStatic(currentStatic);
+        else if (active === currentStreaming) resolveStreaming(currentStreaming);
+      }
+      changed = rejudgeLayers();
+      if (changed) {
+        // The active scan's revision may not have moved, but a result built
+        // from the layers was computed under the old frames.
+        crsService.noteLayerFramesChanged();
+        layerFramesChanged?.();
+      }
+    } finally {
+      releaseHeldFrameChange();
+    }
+    publishIdentityCheck();
+  });
+
+  /** Push the active layer's identity check (or none) to the persistent surface. */
+  function publishIdentityCheck(): void {
+    if (!deps.showIdentityCheck) return;
+    const cloud = currentSource;
+    const unverified = cloud !== null && crsService.correctionUnverified(cloud);
+    const name = (cloud as { name?: string } | null)?.name ?? 'this file';
+    deps.showIdentityCheck(unverified ? { name } : null, {
+      retry: () => { if (cloud) retryIdentity(cloud); },
+      confirm: () => { if (cloud) confirmHeaderCrs(cloud); },
+    });
+  }
+
+  function retryIdentity(cloud: object): void {
+    (deps.retryDigest ?? retrySourceDigest)(cloud);
+    publishIdentityCheck();
+  }
+
+  function confirmHeaderCrs(cloud: object): void {
+    crsService.confirmHeaderCrs(cloud);
+    if (rejudgeLayers()) {
+      crsService.noteLayerFramesChanged();
+      layerFramesChanged?.();
+    }
+    publishIdentityCheck();
+  }
 
   // One subscription for everything computed from the active scan under its
   // frame. The service broadcasts on every resolution; only a revision change
@@ -168,6 +288,13 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
   // held and handed on once the override is applied in full.
   let overriding = false;
   let heldFrameChange = false;
+  function releaseHeldFrameChange(): void {
+    overriding = false;
+    if (heldFrameChange) {
+      heldFrameChange = false;
+      runFrameHandlers();
+    }
+  }
   function runFrameHandlers(): void {
     const source = currentSource;
     if (!source || !crsService.current()) return;
@@ -238,7 +365,7 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     publishSuggestion();
     const s = crsService.overrideSuggestion();
     if (!s || !deps.notify) return;
-    const token = `${s.datasetKey}|${s.kind}|${s.epsg}|${JSON.stringify(identity ?? null)}`;
+    const token = `${s.datasetKey}|${s.kind}|${s.epsg}|${JSON.stringify(identity ? { ...identity, sha256: undefined } : null)}`;
     if (offered.has(token)) return;
     offered.add(token);
     const label = s.epsg !== null ? `EPSG:${s.epsg}` : s.localUnit ? LOCAL_UNIT_NAMES[s.localUnit] : 'Local coordinates';
@@ -254,12 +381,27 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
 
   function refreshCrsForStaticCloud(cloud: Parameters<CrsCoordinator['refreshCrsForStaticCloud']>[0]): void {
     currentSource = cloud;
+    currentStatic = cloud;
+    currentStreaming = null;
     resolveStatic(cloud);
+    afterRefresh();
   }
 
   function refreshCrsForStreamingCloud(cloud: Parameters<CrsCoordinator['refreshCrsForStreamingCloud']>[0]): void {
     currentSource = cloud;
+    currentStreaming = cloud;
+    currentStatic = null;
     resolveStreaming(cloud);
+    afterRefresh();
+  }
+
+  /**
+   * An open or a layer switch: a layer whose frame changed since it was last
+   * judged (a digest settled while it was not active) re-judges the set.
+   */
+  function afterRefresh(): void {
+    if (rejudgeLayers()) layerFramesChanged?.();
+    publishIdentityCheck();
   }
 
   function resolveStatic(cloud: {
@@ -347,11 +489,7 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     try {
       applyOverride(override);
     } finally {
-      overriding = false;
-      if (heldFrameChange) {
-        heldFrameChange = false;
-        runFrameHandlers();
-      }
+      releaseHeldFrameChange();
     }
   }
 
@@ -404,12 +542,24 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
       resolveStatic(staticCloud);
     }
     deps.onOverrideApplied?.();
+    rejudgeLayers();
+    publishIdentityCheck();
   }
 
   function clearDatasetKey(): void {
     currentCrsDatasetKey = undefined;
     currentSource = null;
+    currentStatic = null;
+    currentStreaming = null;
     deps.showSuggestion?.(null, { apply: () => {}, dismiss: () => {} });
+    deps.showIdentityCheck?.(null, { retry: () => {}, confirm: () => {} });
+  }
+
+  function forgetLayer(cloud: object | null | undefined): void {
+    if (!cloud) return;
+    crsService.forgetLayer(cloud);
+    judged.delete(cloud);
+    if (currentStatic === cloud) currentStatic = null;
   }
 
   return {
@@ -417,5 +567,8 @@ export function createCrsCoordinator(deps: CrsCoordinatorDeps): CrsCoordinator {
     refreshCrsForStreamingCloud,
     handleCrsOverride,
     clearDatasetKey,
+    forgetLayer,
+    confirmHeaderCrs,
+    retryIdentity,
   };
 }

@@ -16,6 +16,7 @@
  *                            flag are shown
  *   solo-active-layer      → isolate the active layer (`LayerService.soloOnly`)
  *   classify-scan          → run the classification derive
+ *   auto-classify-instead  → the same derive, offered in place of a refused step
  *   load-second-scan       → open the add-a-dataset file picker (the same one
  *                            the "+ Add dataset" control opens)
  *   continue-exploratory   → arm the measurement anyway. Honest because the
@@ -87,6 +88,7 @@ function handlerFor(
     case 'solo-active-layer':
       return host.soloActiveLayer && host.soloAvailable?.() !== false ? () => host.soloActiveLayer?.() : null;
     case 'classify-scan':
+    case 'auto-classify-instead':
       return host.classifyScan ? () => host.classifyScan?.() : null;
     case 'continue-exploratory':
     case 'continue-resident-only': {

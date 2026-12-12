@@ -132,3 +132,40 @@ test('under reduced motion the splash clears and the status shows with no animat
   await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
   await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
 });
+
+// A tip shown for a welcome control goes when the panel hides. Firefox sends
+// no pointer-exit event when the panel hides under a still pointer, so the
+// tour chip's tip stayed over RGB and Height and took their clicks. The hover
+// is dispatched rather than moved to, so no engine sends that event here.
+for (const height of [768, 800]) {
+  test(`the welcome panel takes its tour tip with it when a scan opens (1024 x ${height})`, async ({ page }) => {
+    await page.setViewportSize({ width: 1024, height });
+    await suppressOnboardingTour(page);
+    await page.goto('/?test=1');
+    const chip = page.locator('.olv-tour-chip');
+    await expect(chip).toBeVisible();
+    // A headed browser's real pointer can rest on the chip. Its title is then
+    // lifted off and shown as the tip, and moving the pointer away need not
+    // put it back (headed Firefox sends no exit event for a synthetic move).
+    // So the chip's title is read from the chip or, while lifted, from the tip.
+    const tip = page.locator('.olv-tip-layer');
+    const title = (await chip.getAttribute('title'))
+      || ((await tip.getAttribute('class'))?.includes('olv-tip-layer--visible') ? (await tip.innerText()).trim() : '');
+    expect(title, 'the chip states its purpose').toMatch(/\S/);
+    await chip.dispatchEvent('pointerover', { pointerType: 'mouse' });
+    await expect(tip).toHaveClass(/olv-tip-layer--visible/);
+    const box = (await tip.boundingBox())!;
+
+    await dropDenseGridPly(page);
+    await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+    await expect(page.getByText('dense-grid.ply').first()).toBeVisible({ timeout: 20_000 });
+
+    await expect(tip).not.toHaveClass(/olv-tip-layer--visible/);
+    expect(await chip.getAttribute('title')).toBe(title);
+    const hit = await page.evaluate(({ x, y }) => {
+      const e = document.elementFromPoint(x, y);
+      return e ? Boolean(e.closest('.olv-tip-layer')) : false;
+    }, { x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    expect(hit, 'nothing under the old tip is covered by it').toBe(false);
+  });
+}

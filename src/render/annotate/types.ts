@@ -13,6 +13,7 @@
 
 import type { NavMode } from '../NavController';
 import type { WorkOwnership } from '../../model/workOwnership';
+import type { SourceRecord } from '../../model/sourceRecord';
 import type { IssueDetails } from './issueWorkflow';
 
 /** The four annotation categories — each drives a distinct marker style. */
@@ -20,6 +21,19 @@ export type AnnotationType = 'note' | 'info' | 'warning' | 'issue';
 
 /** Every annotation type, in display order. */
 export const ANNOTATION_TYPES: readonly AnnotationType[] = ['note', 'info', 'warning', 'issue'];
+
+/** The category's name as the card and panel show it. */
+export const ANNOTATION_TYPE_LABEL: Record<AnnotationType, string> = {
+  note: 'Note',
+  info: 'Info',
+  warning: 'Warning',
+  issue: 'Issue',
+};
+
+/** The title a note saved with none gets: its category and marker number, e.g. "Issue 4". */
+export function defaultAnnotationTitle(type: AnnotationType, markerNumber: number): string {
+  return `${ANNOTATION_TYPE_LABEL[type]} ${markerNumber}`;
+}
 
 /** A 3-component coordinate in object form. */
 export interface Vec3Object {
@@ -99,6 +113,8 @@ export interface Annotation {
    * layer with the assignment marked inferred rather than asserted.
    */
   owner?: WorkOwnership;
+  /** The source this was recorded on, when reapplied to a file not confirmed to be it. */
+  sourceRecord?: SourceRecord;
   /** Human-readable CRS label of the world frame (e.g. `EPSG:25830`), when known. */
   crs?: string;
   /** Camera viewpoint captured at creation, for "jump to annotation". */

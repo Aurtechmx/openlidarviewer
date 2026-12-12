@@ -1,7 +1,7 @@
 /**
  * objectPanelExport.test.ts
  *
- * The non-terrain export row: a "Report PDF" button is present for BOTH object
+ * The non-terrain export row: a report button is present for BOTH object
  * and interior scans; a "Floor plan preview" button is present ONLY for interior scans.
  * Runs in the node environment via the same recording DOM stub as
  * objectPanelSpace.test.ts. The last block pins that an export's busy and
@@ -41,7 +41,7 @@ function cubeShell(): Float32Array {
 }
 
 describe('ObjectPanel — export row gating', () => {
-  it('interior scan: Report PDF + Floor plan preview buttons present', async () => {
+  it('interior scan: Space report (PDF) + Floor plan preview buttons present', async () => {
     const { ObjectPanel } = await import('../src/ui/ObjectPanel');
     const { spaceMetrics } = await import('../src/terrain/spaceMetrics');
     const { classifyScanShape } = await import('../src/terrain/scanShape');
@@ -56,11 +56,11 @@ describe('ObjectPanel — export row gating', () => {
     });
     panel.showSpace(space, shape);
     const root = panel.element as unknown as FakeEl;
-    expect(root.findByText('Report PDF')).toHaveLength(1);
+    expect(root.findByText('Space report (PDF)')).toHaveLength(1);
     expect(root.findByText('Floor plan preview')).toHaveLength(1);
   });
 
-  it('object scan: Report PDF present, Floor plan preview absent', async () => {
+  it('object scan: Object report (PDF) present, Floor plan preview absent', async () => {
     const { ObjectPanel } = await import('../src/ui/ObjectPanel');
     const { objectMetrics } = await import('../src/terrain/objectMetrics');
 
@@ -70,8 +70,27 @@ describe('ObjectPanel — export row gating', () => {
     });
     panel.showObject(objectMetrics(cubeShell()), null, null);
     const root = panel.element as unknown as FakeEl;
-    expect(root.findByText('Report PDF')).toHaveLength(1);
+    expect(root.findByText('Object report (PDF)')).toHaveLength(1);
     expect(root.findByText('Floor plan preview')).toHaveLength(0);
+  });
+});
+
+describe('ObjectPanel: the report choices come before the report button', () => {
+  const order = (root: FakeEl): FakeEl[] => [root, ...root.children.flatMap(order)];
+  it('shows Sheet style and Language above the button that uses them', async () => {
+    const { ObjectPanel } = await import('../src/ui/ObjectPanel');
+    const { objectMetrics } = await import('../src/terrain/objectMetrics');
+    const panel = new ObjectPanel({ onExportReport: async () => {} });
+    panel.showObject(objectMetrics(cubeShell()), null, null);
+    const all = order(panel.element as unknown as FakeEl);
+    const at = (hit: (e: FakeEl) => boolean): number => all.findIndex(hit);
+    const button = at((e) => e.findByText('Object report (PDF)').length > 0 && e.children.length === 0);
+    const style = at((e) => e.className.split(' ').includes('olv-sheet-style'));
+    const lang = at((e) => e.className.split(' ').includes('olv-export-lang'));
+    expect(style).toBeGreaterThan(-1);
+    expect(lang).toBeGreaterThan(-1);
+    expect(style).toBeLessThan(button);
+    expect(lang).toBeLessThan(button);
   });
 });
 
@@ -84,7 +103,7 @@ describe('ObjectPanel: an export outlives a re-render of the report', () => {
     return { promise, resolve, reject };
   }
   const reportButton = (root: FakeEl): FakeEl | undefined =>
-    root.findByText('Report PDF')[0] ?? root.findByText('…')[0] ?? root.findByText('Failed')[0];
+    root.findByText('Object report (PDF)')[0] ?? root.findByText('…')[0] ?? root.findByText('Failed')[0];
   const settle = () => new Promise((r) => setTimeout(r, 0));
 
   async function mount() {
@@ -121,7 +140,7 @@ describe('ObjectPanel: an export outlives a re-render of the report', () => {
     expect(calls()).toBe(1);
     run.resolve();
     await settle();
-    expect(reportButton(root)!.textContent).toBe('Report PDF');
+    expect(reportButton(root)!.textContent).toBe('Object report (PDF)');
   });
 
   it('an action that throws before returning a promise still settles the button', async () => {

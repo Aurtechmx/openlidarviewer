@@ -1,7 +1,7 @@
 /**
  * analyseSurfaceTilesKeyboard.test.ts
  *
- * ANALYSIS-F2: the Analyse panel's sampled raster tiles (canopy height,
+ * The Analyse panel's sampled raster tiles (canopy height,
  * coverage/trust, relief) were click-to-sample only — `_attachCoverageSampler`
  * and `_attachSampler` in `analyseSurfaceTiles.ts` wired a bare `click`
  * listener onto an unfocusable canvas, with no keyboard equivalent to the
@@ -149,6 +149,30 @@ describe('Analyse surface tiles — keyboard cell sampling', () => {
     expect(readout.textContent).toMatch(/^Sample · /);
   });
 
+  it('a move clears the last reading on every map until Enter reads the new cell', async () => {
+    const elements = await render();
+    const relief = findTile(elements, 'Relief (hillshade)'), coverage = findTile(elements, 'Coverage (trust)');
+    const c = firstCanvas(relief)!, d = firstCanvas(coverage)!;
+    const key = (on: FakeEl, k: string): void => { on.dispatchEvent({ type: 'keydown', key: k, preventDefault() {} } as never); };
+    click(c, 10, 5);
+    const first = findReadout(relief)!.textContent;
+    expect(first).toMatch(/^Sample · /);
+    key(c, 'ArrowRight');
+    expect([findReadout(relief)!.textContent, findReadout(coverage)!.textContent]).toEqual(['', '']);
+    expect(crosshair(coverage)).toBe(crosshair(relief));
+    key(d, 'Enter');
+    expect(findReadout(coverage)!.textContent).toMatch(/^Sample · /);
+    expect(findReadout(relief)!.textContent).toBe('');
+    key(c, 'Enter');
+    expect(findReadout(relief)!.textContent).not.toBe(first);
+    expect(findReadout(coverage)!.textContent).toBe('');
+    // At the grid's edge the cell does not change, so neither does its reading.
+    click(c, 0, 5);
+    const edge = findReadout(relief)!.textContent;
+    key(c, 'ArrowLeft');
+    expect(findReadout(relief)!.textContent).toBe(edge);
+  });
+
   it('the one PNG export saves the chosen map', async () => {
     const { SurfaceTiles } = await import('../src/ui/analyseSurfaceTiles');
     const saved: unknown[][] = [];
@@ -157,12 +181,41 @@ describe('Analyse surface tiles — keyboard cell sampling', () => {
       .mockImplementation((...a) => { saved.push(a); });
     const elements = await render();
     const bar = elements[elements.length - 1] as unknown as { children: (FakeEl & { value: string })[] };
-    const [select, button] = bar.children;
+    const [select, button] = (bar.children[0] as unknown as { children: (FakeEl & { value: string })[] }).children;
     button.dispatchEvent({ type: 'click' } as never);
+    await vi.waitFor(() => expect(saved).toHaveLength(1));
     select.value = 'relief';
     button.dispatchEvent({ type: 'click' } as never);
+    await vi.waitFor(() => expect(saved).toHaveLength(2));
     expect(saved.map((a) => a[3])).toEqual(['canopy-height', 'relief']);
     expect(saved[1][0]).toBe(firstCanvas(findTile(elements, 'Relief (hillshade)')));
     spy.mockRestore();
+  });
+
+  const click = (c: FakeEl, col: number, displayRow: number): void => {
+    c.boundingRect = { width: c.width, height: c.height };
+    c.dispatchEvent({ type: 'click', clientX: col + 0.5, clientY: displayRow + 0.5 } as never);
+  };
+  const crosshair = (tile: FakeEl): string => {
+    const find = (n: FakeEl): FakeEl | null => (n.className === 'olv-analyse-xhair' ? n : n.children.map(find).find(Boolean) ?? null);
+    const x = find(tile)!;
+    return `${x.style.left} ${x.style.top}`;
+  };
+
+  it('arrow keys move from the clicked cell, and every map shows the selected cell', async () => {
+    const elements = await render();
+    const relief = findTile(elements, 'Relief (hillshade)'), coverage = findTile(elements, 'Coverage (trust)');
+    const c = firstCanvas(relief)!;
+    click(c, 10, 5);
+    expect(findReadout(relief)!.textContent).toMatch(/^Sample · /);
+    const at = crosshair(relief);
+    expect(crosshair(coverage)).toBe(at);
+    c.dispatchEvent({ type: 'keydown', key: 'ArrowRight', preventDefault() {} } as never);
+    expect(crosshair(relief)).toBe(`${((11.5 / c.width) * 100).toFixed(2)}% ${at.split(' ')[1]}`);
+    expect(crosshair(coverage)).toBe(crosshair(relief));
+    // Enter on the other map reads the same cell; the first map's reading goes.
+    firstCanvas(coverage)!.dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {} } as never);
+    expect(findReadout(coverage)!.textContent).toMatch(/confidence/);
+    expect(findReadout(relief)!.textContent).toBe('');
   });
 });

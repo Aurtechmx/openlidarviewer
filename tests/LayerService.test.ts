@@ -52,6 +52,7 @@ function setup(
   // The shipped default is off in v0.6.0; `mount disabled` below pins
   // that side, so neither state is left unverified.
   multiLayerMount = true,
+  onVisibilityApplied?: () => void,
 ) {
   // A freshly loaded cloud's source origin IS its origin — the constructor
   // copies it. Defaulting here (as a COPY, so the rebase cannot reach it)
@@ -75,6 +76,7 @@ function setup(
   const context = createAppContext();
   const visibleCalls: Array<[string, boolean]> = [];
   const soloCalls: Array<string | null> = [];
+  const intensityCalls: unknown[] = [];
   const crsFlagCalls: Array<{ ids: string[]; summary: unknown }> = [];
   const compareCalls: boolean[] = [];
   const choiceCalls: string[][] = [];
@@ -138,9 +140,18 @@ function setup(
     refreshProjectSharedElevation: () => {},
     projectSharedElevationRange: () => null,
     projectSharedElevation: false,
+    // Reads the visible set the last setCloudVisible calls left behind.
+    intensityExtent: () => {
+      const shown = new Map(visibleCalls);
+      const n = Object.keys(clouds).filter((id) => shown.get(id) !== false).length;
+      return n > 0 ? { min: 0, max: 255, layers: n } : null;
+    },
   } as unknown as Viewer;
 
   const inspector = {
+    setIntensityExtent: (e: unknown) => {
+      intensityCalls.push(e);
+    },
     setLayerSolo: (s: string | null) => {
       soloCalls.push(s);
     },
@@ -171,6 +182,7 @@ function setup(
     },
     projectFrame,
     multiLayerMount,
+    onVisibilityApplied,
     resolveCrs: (_name, detected) =>
       resolvedFromCrsInfo(detected ?? undefined, 'las-vlr') ?? unknownCrs(),
   });
@@ -186,6 +198,7 @@ function setup(
     unmountedCalls,
     visibleCalls,
     soloCalls,
+    intensityCalls,
     crsFlagCalls,
     compareCalls,
     choiceCalls,
@@ -215,6 +228,25 @@ describe('LayerService — buildLayerInfos', () => {
 });
 
 describe('LayerService — applyVisibility / setVisible / toggleSolo', () => {
+  it('re-seeds the scene-wide intensity range after every visibility change', () => {
+    const { service, intensityCalls } = setup(twoClouds);
+    service.setVisible('a', false);
+    expect(intensityCalls.at(-1)).toEqual({ min: 0, max: 255, layers: 1 });
+    service.toggleSolo('b');
+    service.toggleSolo('b');
+    service.setVisible('a', true);
+    expect(intensityCalls.at(-1)).toEqual({ min: 0, max: 255, layers: 2 });
+    service.soloOnly('a');
+    expect(intensityCalls.at(-1)).toEqual({ min: 0, max: 255, layers: 1 });
+  });
+
+  it('leaves a stream-only scene to its own intensity seed', () => {
+    const { service, intensityCalls } = setup({});
+    service.applyVisibility();
+    service.refreshIntensityExtent();
+    expect(intensityCalls).toEqual([]);
+  });
+
   it('with no solo, pushes each layer intent to the viewer and clears solo on the Inspector', () => {
     const { service, visibleCalls, soloCalls } = setup(twoClouds);
     service.applyVisibility();
@@ -231,6 +263,19 @@ describe('LayerService — applyVisibility / setVisible / toggleSolo', () => {
     expect(context.layers.visible.get('a')).toBe(false);
     expect(visibleCalls).toContainEqual(['a', false]);
     expect(visibleCalls).toContainEqual(['b', true]);
+  });
+
+  it('tells the host after the viewer holds the new visibility, for every way a layer is shown or hidden', () => {
+    const seen: Array<Array<[string, boolean]>> = [];
+    const { service, visibleCalls } = setup(twoClouds, new Set(), true, () => seen.push(visibleCalls.slice(-2)));
+    service.setVisible('b', false);
+    expect(seen.at(-1)).toEqual([['a', true], ['b', false]]);
+    service.toggleSolo('b');
+    expect(seen.at(-1)).toEqual([['a', false], ['b', true]]);
+    service.soloOnly('a');
+    expect(seen.at(-1)).toEqual([['a', true], ['b', false]]);
+    service.applyVisibility();
+    expect(seen).toHaveLength(4);
   });
 
   it('toggleSolo isolates a layer, then clears it when toggled again', () => {
@@ -593,7 +638,7 @@ describe('LayerService project-frame reversibility', () => {
     t.service.refreshCrsFlags();
     expect(t.rebaseCalls.get('b')).toEqual([500_000, 4_500_000, 0]); // mounted
 
-    // The override the audit describes: B is now a different frame entirely.
+    // The override case: B is now a different frame entirely.
     clouds.b.metadata = { crs: { epsg: 25832, name: 'ETRS89 / UTM32N' } };
     t.service.refreshCrsFlags();
 

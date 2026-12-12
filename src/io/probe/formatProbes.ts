@@ -240,6 +240,7 @@ function numericTable(lines: string[], skipHead: number, min: number): { rows: n
 
 /** A recognised signature that is not a point cloud format. */
 export interface ForeignSignature {
+  /** A noun (`ZIP archive`), or for kind `compressed` an adjective (`gzip-compressed`). */
   readonly name: string;
   readonly kind: 'image' | 'archive' | 'compressed' | 'document' | 'executable' | 'database' | 'capture';
 }
@@ -257,10 +258,10 @@ const FOREIGN: ReadonlyArray<{ bytes: number[]; at?: number; sig: ForeignSignatu
   { bytes: [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c], sig: { name: '7z archive', kind: 'archive' } },
   { bytes: [0x52, 0x61, 0x72, 0x21], sig: { name: 'compressed archive', kind: 'archive' } },
   { bytes: [0x75, 0x73, 0x74, 0x61, 0x72], at: 257, sig: { name: 'TAR archive', kind: 'archive' } },
-  { bytes: [0x1f, 0x8b], sig: { name: 'gzip compressed data', kind: 'compressed' } },
-  { bytes: [0x42, 0x5a, 0x68], sig: { name: 'bzip2 compressed data', kind: 'compressed' } },
-  { bytes: [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00], sig: { name: 'xz compressed data', kind: 'compressed' } },
-  { bytes: [0x28, 0xb5, 0x2f, 0xfd], sig: { name: 'zstd compressed data', kind: 'compressed' } },
+  { bytes: [0x1f, 0x8b], sig: { name: 'gzip-compressed', kind: 'compressed' } },
+  { bytes: [0x42, 0x5a, 0x68], sig: { name: 'bzip2-compressed', kind: 'compressed' } },
+  { bytes: [0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00], sig: { name: 'xz-compressed', kind: 'compressed' } },
+  { bytes: [0x28, 0xb5, 0x2f, 0xfd], sig: { name: 'zstd-compressed', kind: 'compressed' } },
   { bytes: [0x7f, 0x45, 0x4c, 0x46], sig: { name: 'ELF executable', kind: 'executable' } },
   { bytes: [0x4d, 0x5a], sig: { name: 'executable program', kind: 'executable' } },
   { bytes: [0x53, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66], sig: { name: 'SQLite database', kind: 'database' } },

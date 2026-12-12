@@ -15,20 +15,18 @@
  * Pure data — no DOM, no three.js, no I/O.
  */
 
+import { heldClassCounts } from '../../model/classShareBasis';
+
 /**
  * Counts occurrences of each class code present in the buffer. Float
  * codes are floored to an integer; every code is masked with `& 0xff`.
  * Returns a map keyed by class code, containing only codes that appear.
+ * A 256-bin pass, shared with the share basis (see `heldClassCounts`).
  */
 export function countClasses(
   buf: Uint8Array | Uint16Array | Float32Array,
 ): Map<number, number> {
-  const counts = new Map<number, number>();
-  for (const value of buf) {
-    const code = Math.floor(value) & 0xff;
-    counts.set(code, (counts.get(code) ?? 0) + 1);
-  }
-  return counts;
+  return heldClassCounts(buf);
 }
 
 /**

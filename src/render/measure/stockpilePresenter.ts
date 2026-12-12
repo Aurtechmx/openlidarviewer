@@ -18,9 +18,11 @@ import { formatVolumeNumber } from './format';
 import { stockpileVolume, type StockpileVolumeResult, type StockpileConfidence } from './stockpileVolume';
 import { stockpileAreaGrid, type StockpileAreaGridResult } from './stockpileAreaGrid';
 import { INTERPOLATED_WITHHOLD, horizontalBasis, interpolationVerdict } from './volume';
+import { EXTENT_MEASURED_MIN, EXTENT_PREVIEW_MIN, EXTENT_PREVIEW_REASON, EXTENT_REFUSED_REASON, interpolatedPreviewReason, interpolatedSharePercent, sharePercent } from './volumeSupportRules';
 import type { Vec3 } from '../navMath';
 import { streamingIsComplete, type StreamingCoverage } from './profileSectionSnapshot';
-import { buildStockpileResult, stockpileResultHeadline } from './stockpileResult';
+import { buildStockpileResult, stockpileResultHeadline, withheldClause } from './stockpileResult';
+import { checkedVolumeRecord } from './volumeRecordCheck';
 import type { StockpileBandInputs } from './stockpileBandInputs';
 import type { VolumeRecord } from './types';
 
@@ -138,11 +140,11 @@ export function presentStockpile(
     ...(b.coverageFraction !== undefined && b.coveredArea !== undefined
       ? [{
         label: 'Footprint covered',
-        value: `${(b.coveredArea * lin2).toFixed(1)} m² (${(b.coverageFraction * 100).toFixed(0)}%, measured from points)`,
+        value: `${(b.coveredArea * lin2).toFixed(1)} m² (${sharePercent(b.coverageFraction)}, measured from points)`,
       }]
       : []),
     ...(r.interpolatedFraction !== undefined
-      ? [{ label: 'Interpolated', value: `${(r.interpolatedFraction * 100).toFixed(0)}% of footprint` }]
+      ? [{ label: 'Interpolated', value: `${interpolatedSharePercent(r.interpolatedFraction)} of footprint` }]
       : []),
     { label: 'Points in footprint', value: int(b.pointsInPolygon) },
     densityRow,
@@ -233,6 +235,8 @@ export interface StockpileAreaGridView {
   /** True when {@link baseZM} has the scan's datum added back and reads as an elevation. */
   readonly baseIsElevation: boolean;
   readonly baseUncertaintyM: number;
+  /** {@link baseUncertaintyM} in native vertical units, as the saved record keeps it. */
+  readonly baseUncertaintyNative: number;
   readonly unitVerified: boolean;
 }
 
@@ -246,7 +250,7 @@ export function stockpileAuthority(
   coverage: StockpileAreaGridResult['coverage'],
   scope: StockpileScope,
 ): { authority: StockpileAuthority; reason: string } {
-  if (coverage === 'refused') return { authority: 'withheld', reason: 'insufficient observations' };
+  if (coverage === 'refused') return { authority: 'withheld', reason: EXTENT_REFUSED_REASON };
   if (!scope.sourceComplete) {
     const reason = scope.streaming
       ? 'source is streaming and not fully resident'
@@ -254,7 +258,7 @@ export function stockpileAuthority(
     return { authority: 'preview', reason };
   }
   if (scope.sampled) return { authority: 'preview', reason: 'display sample' };
-  if (coverage === 'preview') return { authority: 'preview', reason: 'footprint gaps' };
+  if (coverage === 'preview') return { authority: 'preview', reason: EXTENT_PREVIEW_REASON };
   return { authority: 'measured', reason: '' };
 }
 
@@ -316,7 +320,7 @@ export function presentStockpileAreaGrid(
   const interp = interpolationVerdict(grid.interpolatedFraction);
   const reached = 1 - grid.excludedFraction;
   const extentCoverage: StockpileAreaGridResult['coverage'] =
-    reached >= 0.9 ? 'measured' : reached >= 0.6 ? 'preview' : 'refused';
+    reached >= EXTENT_MEASURED_MIN ? 'measured' : reached >= EXTENT_PREVIEW_MIN ? 'preview' : 'refused';
   let { authority, reason } = stockpileAuthority(extentCoverage, scope);
   const datum = options.elevationDatum != null && Number.isFinite(options.elevationDatum) ? options.elevationDatum : null;
   if (interp.verdict === 'withheld') {
@@ -324,7 +328,7 @@ export function presentStockpileAreaGrid(
     reason = interp.reason ?? 'too much of the footprint interpolated';
   } else if (interp.verdict === 'low-confidence' && authority === 'measured') {
     authority = 'preview';
-    reason = `${Math.round(grid.interpolatedFraction * 100)}% interpolated, low confidence`;
+    reason = interpolatedPreviewReason(grid.interpolatedFraction);
   }
   return {
     method: grid.method,
@@ -342,6 +346,7 @@ export function presentStockpileAreaGrid(
     baseZM: (base.z + (datum ?? 0)) * vert,
     baseIsElevation: datum != null,
     baseUncertaintyM: base.uncertainty * vert,
+    baseUncertaintyNative: base.uncertainty,
     unitVerified: options.unitVerified ?? true,
   };
 }
@@ -352,7 +357,7 @@ export function presentStockpileAreaGrid(
  * number at all.
  */
 export function stockpileAreaGridToastLine(v: StockpileAreaGridView): string {
-  const support = `${Math.round(v.supportFraction * 100)}% footprint support · ${Math.round(v.interpolatedFraction * 100)}% interpolated`;
+  const support = `${sharePercent(v.supportFraction)} footprint support · ${interpolatedSharePercent(v.interpolatedFraction)} interpolated`;
   let line: string;
   if (v.authority === 'withheld') {
     line = `Stockpile: volume withheld · ${support} · ${v.reason}`;
@@ -512,6 +517,35 @@ export interface LassoStockpileOutcome {
   readonly headline: string;
   /** The ` · Stockpile: …` band for the same grid evaluation. */
   readonly suffix: string;
+  /**
+   * The short result line: fill, cut and net once, with the grid's PREVIEW or
+   * exploratory wording and every caveat that limits the figure (Withheld and
+   * noise points, unverified units, an oblique view). The cross-check, the
+   * support, the surface term and the base stay in {@link headline} and
+   * {@link suffix}, which the toast's Details shows.
+   */
+  readonly brief: string;
+  /** The lasso was drawn in an oblique view, so a plan-view redraw is advised. */
+  readonly oblique: boolean;
+}
+
+/** {@link LassoStockpileOutcome.brief}, from the result and its grid verdict. */
+function stockpileResultBrief(r: VolumeRecord, view: StockpileAreaGridView | null, vol: number, viewOffNadirDeg: number | undefined): string {
+  const m3 = (n: number): string => `${formatVolumeNumber(n * vol)} m³`;
+  let line: string;
+  if (r.fill !== undefined && r.cut !== undefined && r.net !== undefined) {
+    line = `Lasso volume: fill ${m3(r.fill)} · cut ${m3(r.cut)} · net ${m3(r.net)}`;
+    if (view && view.authority !== 'withheld') {
+      line += view.authority === 'measured'
+        ? ' · area-weighted grid, exploratory volume preview'
+        : ` · area-weighted grid, PREVIEW (${view.reason})${view.reason === 'display sample' ? ' · can change between runs' : ''}`;
+    }
+  } else {
+    line = `Lasso volume withheld (${r.gridAuthorityReason || 'insufficient observations'})`;
+  }
+  line += withheldClause(r.withheld);
+  if (view && !view.unitVerified) line += ' · units unverified (assumes metres)';
+  return line + obliqueViewClause(viewOffNadirDeg);
 }
 
 /**
@@ -526,6 +560,13 @@ export function lassoStockpileResult(
 ): LassoStockpileOutcome {
   const { polygon, positions: sample, lin, options, withheld } = inputs;
   const { suffix, view } = computeStockpileGridForLasso(polygon, sample, lin, options);
-  const record = buildStockpileResult(pointSample, view, withheld);
-  return { record, headline: stockpileResultHeadline(record, vol), suffix };
+  // Checked against the footprint it is saved with, so the toast, Save and
+  // the exports read one verdict (`volumeRecordCheck.ts`).
+  const record = checkedVolumeRecord(buildStockpileResult(pointSample, view, withheld), polygon, options.up ?? [0, 0, 1]);
+  const deg = options.viewOffNadirDeg;
+  return {
+    record, headline: stockpileResultHeadline(record, vol), suffix,
+    brief: stockpileResultBrief(record, view, vol, deg),
+    oblique: deg !== undefined && deg > OBLIQUE_LASSO_DEG,
+  };
 }

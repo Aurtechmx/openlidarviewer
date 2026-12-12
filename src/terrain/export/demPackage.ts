@@ -11,9 +11,9 @@
  * demSensitivity.ts) is added and bound the same way. Bundled into a single
  * store-only ZIP.
  *
- * Pure-data: returns the ZIP bytes; no DOM. The DSM grid is reconstructed as
- * DTM + canopy height (= max(DTM, DSM)), so no extra grid needs threading
- * through the pipeline.
+ * Pure-data: returns the ZIP bytes; no DOM. The DSM is the result's own top
+ * surface with its own NoData cells. A result saved without one is
+ * reconstructed as DTM + canopy height, and the README says so.
  *
  * Honesty contract: the DEM export stays AVAILABLE even when the contour
  * quality gate is preview-only or the coverage is partial — the bare-earth
@@ -29,12 +29,16 @@ import {
   buildEvidenceContractView,
   type EvidenceContractView,
 } from '../../validation/evidenceBoundaryInspector';
-import { dtmCellsEvidenceText, liveDtmGridRule, type DtmGridRule } from '../../validation/scopedEvidence';
+import { dtmCellsEvidenceText, dtmMeasuredCellsEvidence, liveDtmGridRule, type DtmGridRule } from '../../validation/scopedEvidence';
+import { evidenceLabel, type EvidenceLevel } from '../../validation/evidenceLevel';
 import { buildScientificArtifactPassport } from '../../science/scientificArtifactPassport';
-import { dtmProductDigest } from '../../science/dtmProductDigest';
+import { demSurfaceDigest, DEM_SURFACE_DIGEST_VERSION, type DemSurfaceDigestInput } from './demSurfaceDigest';
+import { areaReceiptBytes, buildAreaReceipt } from './areaReceipt';
+import { areaRunOf } from './areaRunFacts';
 import type { AnalysedBasis } from './analysedBasis';
 import type { AnalyseContoursResult } from '../contour/analyseContours';
 import { epsgFromCrsLabel } from '../../export/crsIdentifier';
+import { isAnchorNotAnalysedRefusal } from '../../export/lonLatMapper';
 import {
   buildExportProvenance,
   analysisRecordFromProvenance,
@@ -42,6 +46,7 @@ import {
   provenanceLines,
   dtmArtifactClaims,
   type ExportPermitStamp,
+  coverageValue,
 } from './exportProvenance';
 import { writeAsciiGrid } from './demAsciiGrid';
 import { crsFromWkt, rasterHorizontalWkt } from '../../io/crs';
@@ -52,6 +57,7 @@ import {
   resolveVerticalGeoKeys,
   verticalUnitName,
   writeGeoTiffDroppingVerticalConflict,
+  rasterVerticalGeoKeys,
   VERTICAL_CRS_UNITS,
   type VerticalGeoKeyResolution,
 } from './demGeoTiff';
@@ -101,6 +107,10 @@ import {
 } from './demCodeTables';
 import { buildZip, type ZipEntry } from '../../convert/zipStore';
 import { buildSha256Manifest } from './sha256';
+import { executionReadmeLines } from '../ground/terrainExecution';
+import { interpretationLevelText } from '../../science/sourceInterpretation';
+import { selectedAreaReadmeLines } from './selectedArea';
+import { packageDsm, canopyMask, topsBelowTerrain, dsmReadmeLines, type PackageDsm } from '../surface/topSurface';
 import { verticalUnitLabel, horizontalUnitLabel, UNIT_FACTORS } from '../../units/units';
 
 // The integrity manifest moved beside the hash it is built from, where the
@@ -163,6 +173,8 @@ export interface DemPackageOptions {
   readonly sourceSha256?: string | null;
   /** Source-file digest and CRS origin for the README provenance and the passport. */
   readonly digests?: ExportDigests | null;
+  /** Why a package with no world origin is in a local frame ({@link localFrameReasonFor}). */
+  readonly localFrameReason?: string;
   /** Base filename (no extension) for the entries. Default 'terrain'. */
   readonly basename?: string;
   /** Metres per source vertical unit, or null when the frame resolved none. */
@@ -213,6 +225,12 @@ export interface DemPackageOptions {
    * validation/protocols/evidencedem-attention-v1.md allows for a default.
    */
   readonly attention?: boolean;
+  /**
+   * True when the run's ground is not confirmed as the producer's class 2 as
+   * delivered (the frame's `groundIsDerived`). The README warnings then do not
+   * call that class 2 trusted. Omitted keeps the trusted wording.
+   */
+  readonly groundIsDerived?: boolean;
 }
 
 /**
@@ -236,48 +254,42 @@ export function parseEpsg(id: string | null | undefined): number | null {
 }
 
 
+// Wording for an export with no world origin. The terrain gather folds every
+// shown layer into one project frame; when the contributing layers do not share
+// one source origin (or one of several carries a placement) no origin is published, and
+// the DEM and Complete packages write the surface at project-frame offsets with
+// no CRS on any file. Both state that frame and its cause in these words.
+
+/** What the files hold when no world origin was published. */
+export const LOCAL_FRAME_STATE = 'local frame, not georeferenced; elevations recentred';
+
+/** Why no world origin was published, and the step that places the export. */
+export const LOCAL_FRAME_REASON =
+  'The scan shares a project frame with another loaded layer, so this export is not placed in real coordinates. Open the scan on its own to export it placed.';
+
+/**
+ * Why a local-frame export is not placed, from the lon/lat refusal the export
+ * carries: the anchor case (the active scan is not the scan analysed) names
+ * its own cause and step; every other case is the shared project frame.
+ */
+export function localFrameReasonFor(lonLatRefusal: string | null | undefined): string {
+  return lonLatRefusal && isAnchorNotAnalysedRefusal(lonLatRefusal) ? lonLatRefusal : LOCAL_FRAME_REASON;
+}
+
+/** Why the evidence raster marks every cell unresolved in a local-frame package. */
+const LOCAL_FRAME_EVIDENCE_CAUSE = 'This package is in a local frame and carries no CRS';
+
 /** Print a numeric coordinate at full precision, or an explicit fallback. */
 function coord(v: number | null | undefined): string {
   return v != null && Number.isFinite(v) ? String(v) : 'unknown';
-}
-
-/**
- * Reconstruct the DSM (top surface) and CHM (canopy height) coverage from the
- * bare-earth DTM and the per-cell canopy height.
- *
- * DSM = DTM + canopy height, defined only where BOTH the canopy height is
- * finite AND the DTM has a ground reference at that cell (otherwise there is no
- * height to add the canopy onto). CHM coverage is wherever the canopy height is
- * finite — the above-ground figure stands on its own. NaN canopy → no DSM/CHM.
- *
- * Pure, deterministic, allocation-only; exported for direct unit testing.
- */
-export function reconstructDsmChm(
-  dtmZ: ArrayLike<number>,
-  dtmCoverage: ArrayLike<number>,
-  canopyHeight: ArrayLike<number>,
-): { dsmZ: Float32Array; dsmCov: Uint8Array; chmCov: Uint8Array } {
-  const n = dtmZ.length;
-  const dsmZ = new Float32Array(n);
-  const dsmCov = new Uint8Array(n);
-  const chmCov = new Uint8Array(n);
-  for (let i = 0; i < n; i++) {
-    const h = canopyHeight[i];
-    if (Number.isFinite(h)) {
-      chmCov[i] = 1;
-      if (dtmCoverage[i] !== 0 && Number.isFinite(dtmZ[i])) {
-        dsmZ[i] = dtmZ[i] + h;
-        dsmCov[i] = 1;
-      }
-    }
-  }
-  return { dsmZ, dsmCov, chmCov };
 }
 
 /** Options for {@link buildDemReadme}. */
 export interface DemReadmeOptions {
   /** False when the rasters carry no world origin: no CRS is written and the README says so. Default true. */
   readonly placed?: boolean;
+  /** Why the package is in a local frame, when it is. Default {@link LOCAL_FRAME_REASON}. */
+  readonly localFrameReason?: string;
   /**
    * True when placed rasters carry no CRS: no EPSG code the GeoTIFF keys can
    * hold and no horizontal WKT, so they sit at the scan's own source
@@ -310,6 +322,10 @@ export interface DemReadmeOptions {
   readonly crsInPrjOnly?: boolean;
   /** The NoData value every raster in the package declares. Default -9999. */
   readonly noData?: number;
+  /** The DTM band as the package writes it, for the surface digest. */
+  readonly surfaceDigestInput?: DemSurfaceDigestInput;
+  /** The DSM written to the package; omitted writes no line about it. */
+  readonly dsm?: PackageDsm;
   /**
    * Resolved linear unit of a projected CRS (ignored when `isGeographic`).
    * Omitted ⇒ the standing metre assumption.
@@ -328,6 +344,12 @@ export interface DemReadmeOptions {
   readonly exportPermit?: ExportPermitStamp | null;
   readonly analysedBasis?: AnalysedBasis | null;
   /**
+   * True when the run's ground is not confirmed as the producer's class 2 as
+   * delivered (the frame's `groundIsDerived`). The README warnings then do not
+   * call that class 2 trusted. Omitted keeps the trusted wording.
+   */
+  readonly groundIsDerived?: boolean;
+  /**
    * Filename of the terrain evidence raster in the same package, or null /
    * omitted when the package carries none.
    */
@@ -336,6 +358,8 @@ export interface DemReadmeOptions {
   readonly evidenceVerticalUnit?: string;
   /** False when the evidence raster marks every cell unresolved. Default true. */
   readonly evidenceFrameResolved?: boolean;
+  /** The area receipt's file name, when the surface came from a drawn area. */
+  readonly areaReceiptFilename?: string | null;
   /** Filename of the sensitivity raster in the same package, or null / omitted. */
   readonly sensitivityFilename?: string | null;
   /** Filename of the attention raster in the same package, or null / omitted. */
@@ -436,13 +460,14 @@ function wrapReadme(text: string, indent: string, width = 78): string[] {
 }
 
 /** Map a coverage mode to a one-line plain-English label. */
-function coverageLabel(mode: string): string {
+function coverageLabel(mode: string, sampledBasis = false): string {
+  if (mode === 'full' && sampledBasis) return 'full (every point of the analysis subsample participated)';
   switch (mode) {
     // "every point the analysis was handed", not every point in the file: on a
     // display sample those differ, and the Analysed basis line below says by
     // how much. The old wording read as a claim about the whole file.
     case 'full': return 'full (every point handed to the analysis participated)';
-    case 'resident-only': return 'resident-only (streaming scan — only resident nodes were walked)';
+    case 'resident-only': return 'resident-only (streaming scan: only resident nodes were walked)';
     case 'sampled': return 'sampled (a stride / random subset was analysed under budget)';
     default: return mode || 'unknown';
   }
@@ -474,6 +499,21 @@ function evidenceContractLines(result: AnalyseContoursResult): string[] {
   return renderEvidenceContract(buildEvidenceContractView(claims[0]), liveDtmGridRule(result.dtm));
 }
 
+/** Passport evidence block: the scoped decision, else the README's contract view. */
+function passportEvidence(
+  scoped: { baselineEvidence: string | null; effectiveEvidence: string | null; resolutionState: string; matchedScopedStudy: string | null; applicabilityVerdict: string } | null,
+  claims: readonly string[],
+) {
+  const view = scoped == null && claims.length > 0 ? buildEvidenceContractView(claims[0]) : null;
+  return {
+    baseline: scoped?.baselineEvidence ?? view?.baselineEvidence ?? null,
+    effective: scoped?.effectiveEvidence ?? view?.effectiveEvidence ?? null,
+    resolutionState: scoped?.resolutionState ?? view?.resolutionState ?? 'unresolved',
+    matchedStudy: scoped?.matchedScopedStudy ?? view?.matchedStudy ?? null,
+    applicabilityVerdict: scoped?.applicabilityVerdict ?? view?.applicabilityVerdict ?? 'no scoped study applies',
+  };
+}
+
 /**
  * The contract as lines, from a resolved view.
  *
@@ -490,15 +530,42 @@ function effectiveContractText(view: EvidenceContractView, grid?: DtmGridRule): 
   return view.claimId === 'DTM' ? dtmCellsEvidenceText(grid) : 'not covered by the registered studies';
 }
 
+/** A registered level in words, "E4 (Cross-implementation validated)"; anything else as given. */
+function levelText(level: string | null): string {
+  if (level == null) return 'none recorded';
+  return /^E\d_[A-Z_]+$/.test(level) ? `${level.slice(0, 2)} (${evidenceLabel(level as EvidenceLevel)})` : level;
+}
+
+const RESOLUTION_TEXT: Readonly<Record<string, string>> = {
+  'validated-in-scope': 'inside a registered study',
+  'external-evidence-out-of-scope': 'outside the registered studies',
+  'applicability-unknown': 'applicability unknown',
+};
+
+/**
+ * The verdict in words. Outside the registered studies, the resolver's
+ * sentence lists study ids and says no level is inherited, while a DTM's
+ * measured cells can still carry one (the Effective line). The README says
+ * both halves instead.
+ */
+function verdictText(view: EvidenceContractView, grid?: DtmGridRule): string {
+  if (view.resolutionState !== 'external-evidence-out-of-scope') return view.applicabilityVerdict;
+  if (view.claimId !== 'DTM') return 'The registered studies do not cover this artifact, so it inherits no level.';
+  const whole = 'The registered studies do not cover this surface as a whole, filled cells included, so it inherits no level as a whole.';
+  return view.effectiveEvidence == null && dtmMeasuredCellsEvidence(grid) != null
+    ? `${whole} Its measured cells are covered, at the level under Effective.`
+    : whole;
+}
+
 export function renderEvidenceContract(view: EvidenceContractView, grid?: DtmGridRule): string[] {
   const lines = [
     `Evidence contract`,
     `  Claim          ${view.claimId}`,
-    `  Baseline       ${view.baselineEvidence ?? 'none recorded'}`,
-    `  Effective      ${effectiveContractText(view, grid)}`,
-    `  Resolution     ${view.resolutionState}`,
+    `  Baseline       ${levelText(view.baselineEvidence)}`,
+    `  Effective      ${view.effectiveEvidence != null ? levelText(view.effectiveEvidence) : effectiveContractText(view, grid)}`,
+    `  Resolution     ${RESOLUTION_TEXT[view.resolutionState] ?? view.resolutionState}`,
     `  Matched study  ${view.matchedStudy ?? 'none applies'}`,
-    `  Verdict        ${view.applicabilityVerdict}`,
+    `  Verdict        ${verdictText(view, grid)}`,
   ];
   if (view.envelopeChecks.length > 0) {
     lines.push(`  Envelope`);
@@ -517,6 +584,13 @@ export function renderEvidenceContract(view: EvidenceContractView, grid?: DtmGri
  */
 function resolvedVerticalFactor(result: AnalyseContoursResult, claim: number | null | undefined): number | null {
   return result.verticalScaleResolved === false ? null : (claim ?? result.dtm.verticalUnitToMetres ?? null);
+}
+
+/** What the README states about the DSM beside the DTM. */
+function dsmFacts(dsm: PackageDsm, dtm: AnalyseContoursResult['dtm']): Parameters<typeof dsmReadmeLines>[0] {
+  let withoutTerrain = 0;
+  for (let i = 0; i < dsm.coverage.length; i++) if (dsm.coverage[i] === 1 && dtm.coverage[i] === 0) withoutTerrain++;
+  return { source: dsm.source, withoutTerrain, belowTerrain: topsBelowTerrain(dsm, dtm.z, dtm.coverage) };
 }
 
 export function buildDemReadme(opts: DemReadmeOptions): string {
@@ -541,31 +615,15 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
     // The raster, plus the hold-out accuracy figure when the README prints one.
     evidenceClaimIds: dtmArtifactClaims(result),
     analysedBasis: opts.analysedBasis ?? null,
+    groundIsDerived: opts.groundIsDerived === true,
   });
 
-  // Digest the surface as it ships: the emitted Z and coverage arrays, the grid
-  // geometry and the CRS codes. Bound to the method digest when the resolution
-  // supplied one, so the pair (surface, method) is what the value proves equal.
-  const surfaceDigest = dtmProductDigest(
-    {
-      z: dtm.z,
-      coverage: dtm.coverage,
-      cols: dtm.cols,
-      rows: dtm.rows,
-      cellSizeM: dtm.cellSizeM,
-      // The README prints these as the package's own bounds, so the digest is
-      // taken over the origin the deliverable declares.
-      originH1: opts.boundsMinX ?? 0,
-      originH2: opts.boundsMinY ?? 0,
-      horizontalEpsg: parseEpsg(p.horizontalCrs),
-      verticalEpsg: null,
-    },
-    p.scopedEvidence?.methodDigest ?? undefined,
-  );
-
   const cov = (() => {
-    let measured = 0; let interp = 0; const total = dtm.coverage.length;
-    for (const c of dtm.coverage) {
+    let measured = 0; let interp = 0; let total = 0;
+    for (let i = 0; i < dtm.coverage.length; i++) {
+      if (dtm.selection && dtm.selection[i] !== 1) continue;
+      total++;
+      const c = dtm.coverage[i];
       if (c === 2) measured++;
       else if (c === 1) interp++;
     }
@@ -593,9 +651,32 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
   const zUnit = zFactor == null
     ? 'unknown'
     : ELEVATION_UNIT_NAME[verticalUnitLabel(zFactor)];
+  // The surface digest: taken over the DTM band exactly as the package writes
+  // it (see demSurfaceDigest.ts for the canonical form), bound to the method
+  // digest when the resolution supplied one. A direct call without the
+  // writer's facts digests the grid as this README describes it.
+  const surfaceDigest = demSurfaceDigest(
+    opts.surfaceDigestInput ?? {
+      values: dtm.z,
+      coverage: dtm.coverage,
+      cols: dtm.cols,
+      rows: dtm.rows,
+      cellSize: dtm.cellSizeM,
+      originX: opts.boundsMinX ?? 0,
+      originY: opts.boundsMinY ?? 0,
+      horizontalEpsg: opts.placed === false ? null : parseEpsg(p.horizontalCrs),
+      isGeographic,
+      horizontalUnit: hUnit,
+      verticalEpsg: opts.placed !== false && opts.verticalGeoKeys?.status === 'written' ? opts.verticalGeoKeys.epsg : null,
+      verticalUnitCode: verticalUnitGeoKeyCode(zFactor),
+      noData: opts.noData ?? DEFAULT_NO_DATA,
+    },
+    p.scopedEvidence?.methodDigest ?? null,
+  );
   const reasons = quality?.reasons ?? [];
   const exportReasons = quality?.exportReasons ?? [];
-  const warnings = result.warnings ?? [];
+  // The provenance's warnings, so the README states the ground as the other exports do.
+  const warnings = p.warnings;
 
   // Prominent top caveat when the GEOREFERENCED export is anything short of full
   // coverage + export-ready. The DEM is the georeferenced deliverable, so its
@@ -608,20 +689,20 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
   const lines: string[] = [];
   if (!isFull || !isExportReady) {
     lines.push(
-      `*** PRELIMINARY DEM — coverage: ${p.coverageMode}; export readiness: ${p.exportReadiness}${caveatNote}. ***`,
+      `*** PRELIMINARY DEM. Coverage: ${coverageValue(p)}; export readiness: ${p.exportReadiness}${caveatNote}. ***`,
       `*** Not for reliable terrain products. Treat heights and extents as`,
-      `*** provisional and read the Quality gate + Warnings sections below.`,
+      `*** provisional and read the Quality check + Warnings sections below.`,
       ``,
     );
   }
 
   lines.push(
-    `OpenLiDARViewer — DEM export`,
+    `OpenLiDARViewer: DEM export`,
     ``,
     `Files`,
     `  ${basename}-dtm.asc / .tif   Bare-earth digital terrain model (ground)`,
     `  ${basename}-dsm.asc / .tif   Digital surface model (top surface: canopy + structures)`,
-    `  ${basename}-chm.asc / .tif   Canopy height model (above-ground height = DSM - DTM)`,
+    `  ${basename}-chm.asc / .tif   Canopy height model (above-ground height = DSM - DTM, at least 0)`,
     ...(opts.evidenceFilename
       ? [`  ${opts.evidenceFilename.padEnd(28)} Terrain evidence: per-cell support for the DTM (see below)`]
       : []),
@@ -631,6 +712,9 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
     ...(opts.attentionFilename
       ? [`  ${opts.attentionFilename.padEnd(28)} Terrain attention: where to inspect first, and why (see below)`]
       : []),
+    ...(opts.areaReceiptFilename
+      ? [`  ${opts.areaReceiptFilename.padEnd(28)} Area receipt: polygon, source, read and settings, to repeat the analysis`]
+      : []),
     ...(opts.placed === false ? [] : [`  *.prj                        Coordinate reference system (WKT), when known`]),
     `  SHA256SUMS.txt               SHA-256 of every file above (verify: sha256sum -c)`,
     ``,
@@ -638,12 +722,14 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
     `  Grid size      ${dtm.cols} x ${dtm.rows} cells`,
     `  Cell size      ${dtm.cellSizeM} ${hUnit}`,
     `  NODATA value   ${opts.noData ?? DEFAULT_NO_DATA}`,
-    `  Coverage       ${pct(cov.measured)} measured, ${pct(cov.interp)} interpolated`,
+    ...(opts.dsm ? dsmReadmeLines(dsmFacts(opts.dsm, dtm)) : []),
+    `  Coverage       ${pct(cov.measured)} measured, ${pct(cov.interp)} interpolated${dtm.selection ? ' of the selected area' : ' (of grid)'}`,
+    ...(p.selectedArea ? selectedAreaReadmeLines(p.selectedArea) : []),
     // The frame wording matches the flow package's `scan-source-coordinates`.
     // A resolved code the keys cannot hold is named by its own line instead,
     // since a CRS was resolved; the bounds below still name the source frame.
     ...(opts.placed === false
-      ? ['  Frame          local frame, not georeferenced; elevations recentred']
+      ? labelledReadmeLines('Frame', `${LOCAL_FRAME_STATE}. ${opts.localFrameReason ?? LOCAL_FRAME_REASON}`)
       : opts.unstoredEpsg
         ? unstoredEpsgReadmeLines(opts.unstoredEpsg)
         : opts.sourceCoordinates
@@ -664,19 +750,17 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
     `    max X / max Y  ${coord(opts.boundsMaxX)} / ${coord(opts.boundsMaxY)}`,
     `  Elevation unit ${zUnit}`,
     ...(opts.placed === false ? [] : verticalCrsReadmeLines(opts.verticalGeoKeys)),
-    // The DERIVED-PRODUCT digest: a hash of the surface this package emits, not
-    // of the source file and not of the analysis inputs. Two packages carrying
-    // the same grid of heights and coverage states share this value; any cell,
-    // coverage state, grid geometry or CRS code that differs moves it. It is
-    // what lets a reader check that a DTM they hold is the one a report
-    // described, which the method digest cannot answer on its own.
-    `  Surface digest ${surfaceDigest}`,
+    // The DERIVED-PRODUCT digest over the DTM band as written: heights with
+    // the Z origin restored, coverage, placement, CRS codes and height unit.
+    `  Surface digest ${DEM_SURFACE_DIGEST_VERSION} ${surfaceDigest}`,
+    `                 A digest without the ${DEM_SURFACE_DIGEST_VERSION} tag comes from an earlier export.`,
     ``,
     ...(opts.evidenceFilename ? terrainEvidenceReadmeLines(
           opts.evidenceFilename,
           hUnit,
           opts.evidenceVerticalUnit ?? 'unknown',
           opts.evidenceFrameResolved ?? true,
+          opts.placed === false ? LOCAL_FRAME_EVIDENCE_CAUSE : undefined,
         ) : []),
     ...(opts.sensitivityFilename
       ? terrainSensitivityReadmeLines(opts.sensitivityFilename, opts.evidenceVerticalUnit ?? 'unknown')
@@ -684,12 +768,12 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
     ...(opts.demEvidence ? terrainAttentionReadmeLines(opts.attentionFilename ?? null, opts.demEvidence) : []),
     ...codeTablesReadmeLines(opts.codeTables ?? []),
     `Coverage mode`,
-    `  ${coverageLabel(p.coverageMode)}`,
+    `  ${coverageLabel(p.coverageMode, p.sourceInterpretation.dataBasis === 'sampled')}`,
     `  Analysed basis: ${p.analysedBasisLine}`,
-    `  Interpretation level: ${p.sourceInterpretation.interpretationLevel}`,
+    `  Interpretation level: ${interpretationLevelText(p.sourceInterpretation.interpretationLevel)}`,
     `  Data basis: ${p.sourceInterpretation.dataBasis}`,
     ``,
-    `Quality gate`,
+    `Quality check`,
   );
 
   // Quality gate — the unified verdicts come from the provenance block below;
@@ -704,7 +788,7 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
     for (const r of exportReasons) lines.push(`    - ${r}`);
   }
   if (!reasons.length && !exportReasons.length) {
-    lines.push(`  (no gate reasons — see Export readiness in Provenance below)`);
+    lines.push(`  (no quality check reasons: see Export readiness in Provenance below)`);
   }
   lines.push(``, `Warnings`);
   if (warnings.length) {
@@ -727,14 +811,14 @@ export function buildDemReadme(opts: DemReadmeOptions): string {
   const aggStr = gp ? gp.aggregation : 'unknown';
   lines.push(
     `Generation parameters`,
-    `  Interpolation  ${interpStr}`,
+    ...(result.execution ? executionReadmeLines(result.execution) : ['  Ground source  not recorded', `  Interpolation  ${interpStr}`]),
     `  Cell aggregation ${aggStr}`,
     `  Despike        ${despikeStr}`,
     `  Grid cell size ${dtm.cellSizeM} ${hUnit}`,
     ``,
     // The unified provenance block — IDENTICAL lines to every other export.
     `Provenance`,
-    ...provenanceLines(p).map((l) => `  ${l}`),
+    ...provenanceLines(p, { notPlaced: opts.placed === false }).map((l) => `  ${l}`),
     ``,
     // A read-only explanation of the evidence decision the resolver made:
     // which claim, what it starts at, what it resolved to, and why. The view is
@@ -825,7 +909,8 @@ export function assembleDemPackage(
   const epsg = placed ? (dtm.horizontalEpsg ?? parseEpsg(dtm.crs)) : null;
   const verticalEpsg = placed ? (dtm.verticalEpsg ?? parseEpsg(dtm.verticalDatum)) : null;
   // GeoTIFF unit code for the Z values, from the factor the analysis carried.
-  const verticalUnitCode = verticalUnitGeoKeyCode(dtm.verticalUnitToMetres);
+  const evFactor = resolvedVerticalFactor(result, options.verticalUnitToMetres);
+  const verticalUnitCode = verticalUnitGeoKeyCode(evFactor);
   // The vertical CRS the DTM and DSM carry: the code in the heights' unit, or
   // none when the code and unit give no consistent one, including a code whose
   // own unit contradicts the heights. The README says which.
@@ -862,10 +947,9 @@ export function assembleDemPackage(
   const boundsMaxX = xll + dtm.cols * cellSize;
   const boundsMaxY = yll + dtm.rows * cellSize;
 
-  // Reconstruct DSM = DTM + canopy height. Covered where the canopy height is
-  // defined and the DTM carries a ground reference.
+  // Each product keeps its own mask: a top exists where the ground is unknown.
   const chm = result.surface.canopy.heightM;
-  const { dsmZ, dsmCov, chmCov } = reconstructDsmChm(dtm.z, dtm.coverage, chm);
+  const dsm = packageDsm(result.surface.dsmGrid, dtm.z, dtm.coverage, chm);
 
   // Add the dropped vertical origin back to the ABSOLUTE-elevation grids (DTM,
   // DSM) so they write real source heights. A shifted COPY of covered cells only
@@ -885,22 +969,26 @@ export function assembleDemPackage(
     values: ArrayLike<number>;
     coverage: ArrayLike<number>;
     verticalEpsg: number | null;
-    /** GeoTIFF unit code of the values; null for the CHM, a relative height. */
+    /** GeoTIFF unit code of the values; the CHM keeps it as its band unit. */
     unitCode: number | null;
   }> = [
     // CHM is DSM − DTM: a height ABOVE GROUND, not a coordinate in any absolute
     // vertical CRS. Stamping it with the DTM/DSM's VerticalCSType told a GIS
     // its canopy heights were NAVD88 elevations — a claim a reader acts on
     // (geoid corrections, benchmark comparisons). Only the absolute grids
-    // carry the stamp; the relative one states no vertical reference.
+    // carry the stamp; the relative one states no vertical reference. Its
+    // heights are still in the source unit (feet on a feet scan), so the
+    // unit code stays and is written as the band unit.
     { key: 'dtm', values: shiftZ(dtm.z, dtm.coverage), coverage: dtm.coverage, verticalEpsg, unitCode: verticalUnitCode },
-    { key: 'dsm', values: shiftZ(dsmZ, dsmCov), coverage: dsmCov, verticalEpsg, unitCode: verticalUnitCode },
-    { key: 'chm', values: chm, coverage: chmCov, verticalEpsg: null, unitCode: null },
+    { key: 'dsm', values: shiftZ(dsm.z, dsm.coverage), coverage: dsm.coverage, verticalEpsg, unitCode: verticalUnitCode },
+    { key: 'chm', values: chm, coverage: canopyMask(chm), verticalEpsg: null, unitCode: verticalUnitCode },
   ];
 
   // One NoData value for every raster and the README: -9999 unless a written
   // height reads back equal to it as a float32 or as three-place ASCII text.
   const packageNoData = chooseNoData(grids);
+  // The vertical CRS the DTM GeoTIFF carries; a conflicting code is dropped by the writer.
+  const dtmVerticalKeys = rasterVerticalGeoKeys(verticalEpsg, verticalUnitCode);
 
   const entries: ZipEntry[] = [];
   /** The code tables of the code rasters written below, for the README and its tests. */
@@ -930,7 +1018,6 @@ export function assembleDemPackage(
   const hUnit = isGeographic ? 'degrees' : projectedUnitLabel(options.linearUnit);
   // Band 5's unit and the unresolved state (cell_state 6) follow the README's
   // own elevation-unit rule, plus a horizontal CRS code.
-  const evFactor = resolvedVerticalFactor(result, options.verticalUnitToMetres);
   const evVUnit = evFactor == null || verticalUnitLabel(evFactor) === 'units' ? 'unknown' : verticalUnitLabel(evFactor);
   const evFrameResolved = evVUnit !== 'unknown' && epsg != null;
   let evidenceBytes: Uint8Array | null = null;
@@ -1071,12 +1158,29 @@ export function assembleDemPackage(
   }
   const readme = buildDemReadme({
     placed,
+    ...(options.localFrameReason ? { localFrameReason: options.localFrameReason } : {}),
     sourceCoordinates: placed && !isGeoTiffEpsgCode(epsg) && horizontalWkt == null,
     verticalUnitToMetres: options.verticalUnitToMetres ?? null,
     verticalGeoKeys,
     unstoredEpsg: unstorableEpsg ? { epsg, inPrj: horizontalWkt != null || !!options.wkt } : null,
     crsInPrjOnly: placed && !isGeoTiffEpsgCode(epsg) && horizontalWkt != null,
     noData: packageNoData,
+    surfaceDigestInput: {
+      values: grids[0].values,
+      coverage: dtm.coverage,
+      cols: dtm.cols,
+      rows: dtm.rows,
+      cellSize,
+      originX: xll,
+      originY: yll,
+      horizontalEpsg: epsg,
+      isGeographic,
+      horizontalUnit: isGeographic ? 'degrees' : projectedUnitLabel(options.linearUnit),
+      verticalEpsg: dtmVerticalKeys.status === 'written' ? dtmVerticalKeys.epsg : null,
+      verticalUnitCode,
+      noData: packageNoData,
+    },
+    dsm,
     result,
     basename,
     isGeographic,
@@ -1088,12 +1192,14 @@ export function assembleDemPackage(
     metricVersion: options.metricVersion ?? 'unknown',
     exportPermit: options.exportPermit ?? null,
     analysedBasis: options.analysedBasis ?? null,
+    groundIsDerived: options.groundIsDerived === true,
     digests: options.digests ?? null,
     evidenceFilename: evidenceBytes ? evidenceName : null,
     evidenceVerticalUnit: evVUnit,
     evidenceFrameResolved: evFrameResolved,
     sensitivityFilename: sensitivityBytes ? sensitivityName : null,
     attentionFilename: attentionBytes ? attentionName : null,
+    areaReceiptFilename: areaRunOf(dtm) ? `${basename}-area-receipt.json` : null,
     demEvidence,
     codeTables,
   });
@@ -1101,6 +1207,19 @@ export function assembleDemPackage(
     name: `${basename}-README.txt`,
     bytes: new TextEncoder().encode(readme),
   });
+
+  const areaRun = areaRunOf(dtm);
+  const areaReceiptEntry: ZipEntry | null = areaRun ? {
+    name: `${basename}-area-receipt.json`,
+    bytes: areaReceiptBytes(buildAreaReceipt({
+      run: areaRun,
+      dtm,
+      sourceSha256: options.sourceSha256 ?? options.digests?.sourceSha256 ?? null,
+      sourceSha256Note: options.digests?.sourceSha256Note ?? null,
+      software: `${options.softwareName ?? 'OpenLiDARViewer'} ${options.softwareVersion ?? 'unknown'}`,
+    })),
+  } : null;
+  if (areaReceiptEntry) entries.push(areaReceiptEntry);
 
   // A passport for the bare-earth raster, beside the raster. The artifact is
   // ONE file rather than the package: a passport digesting the ZIP it travels
@@ -1124,6 +1243,7 @@ export function assembleDemPackage(
       exportPermit: options.exportPermit ?? null,
       evidenceClaimIds: dtmArtifactClaims(result),
       analysedBasis: options.analysedBasis ?? null,
+      groundIsDerived: options.groundIsDerived === true,
     });
     const passport = buildScientificArtifactPassport({
       // The source digest is recorded when the loader verified one and left
@@ -1132,20 +1252,18 @@ export function assembleDemPackage(
       source: { name: passportProvenance.source, sha256: options.sourceSha256 ?? options.digests?.sourceSha256 ?? null },
       analysis: analysisRecordFromProvenance(passportProvenance),
       processing: processingManifestFromProvenance(passportProvenance),
-      evidence: {
-        baseline: passportProvenance.scopedEvidence?.baselineEvidence ?? null,
-        effective: passportProvenance.scopedEvidence?.effectiveEvidence ?? null,
-        resolutionState: passportProvenance.scopedEvidence?.resolutionState ?? 'unresolved',
-        matchedStudy: passportProvenance.scopedEvidence?.matchedScopedStudy ?? null,
-        applicabilityVerdict:
-          passportProvenance.scopedEvidence?.applicabilityVerdict ?? 'no scoped study applies',
-      },
+      // Same resolver route as the README's evidence contract, so the two
+      // files in one package record the same level.
+      evidence: passportEvidence(passportProvenance.scopedEvidence ?? null, dtmArtifactClaims(result)),
       artifact: {
         filename: dtmTif.name,
         mediaType: 'image/tiff',
         bytes: dtmTif.bytes,
       },
       demEvidence: demEvidence as unknown as Record<string, unknown>,
+      // The raster is in the local frame: the CRS echo names the source, not placed.
+      ...(placed ? {} : { localFrame: true }),
+      ...(areaReceiptEntry ? { areaReceipt: { filename: areaReceiptEntry.name, bytes: areaReceiptEntry.bytes } } : {}),
       ...(evidenceBytes || sensitivityBytes
         ? {
             companions: [

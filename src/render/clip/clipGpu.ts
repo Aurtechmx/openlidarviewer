@@ -21,22 +21,26 @@
  * cuts. It is a line object, not a point mesh, so the clip never hides it.
  */
 
-import * as THREE from 'three/webgpu';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Group,
+  LineBasicMaterial,
+  LineSegments,
+  Object3D,
+} from 'three/webgpu';
 import { attribute, float, mix, modelWorldMatrix, step, uniform, vec4 } from 'three/tsl';
 
 import type { ClipBox } from './clipBox';
 import type { BoxBounds } from '../measure/geometry';
 import type { SceneOverlayHost } from '../sceneLineOverlay';
+import type { TslNode } from '../viewerRenderBootstrap';
 
 // The viewer reaches the whole clip through this one module (the pure region
 // logic in `clipBox` plus the GPU fold below), keeping its import list short.
 export { clipFrameBounds, clipKeepsPoint, clipPickAccept, countKept, streamingClipBounds, verticalExtentOf } from './clipBox';
 export type { ClipBox, ClipLayerCount, VerticalExtent } from './clipBox';
 export type { BoxBounds } from '../measure/geometry';
-
-/** The dynamically-typed TSL node chain, matching the `Viewer` convention. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type TslNode = any;
 
 export class ClipBoxGpu {
   /** 0 → identity (every point shown), 1 → clip active. */
@@ -187,10 +191,10 @@ export function boxEdgeSegments(box: BoxBounds): Float32Array {
  */
 export class ClipOutline {
   private readonly _host: SceneOverlayHost;
-  private readonly _geometry = new THREE.BufferGeometry();
-  private readonly _front: THREE.LineBasicMaterial;
-  private readonly _behind: THREE.LineBasicMaterial;
-  private readonly _group = new THREE.Group();
+  private readonly _geometry = new BufferGeometry();
+  private readonly _front: LineBasicMaterial;
+  private readonly _behind: LineBasicMaterial;
+  private readonly _group = new Group();
   private _attached = false;
   private _disposed = false;
   private _hidden = 0;
@@ -198,12 +202,12 @@ export class ClipOutline {
 
   constructor(host: SceneOverlayHost) {
     this._host = host;
-    this._geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(24 * 3), 3));
-    this._front = new THREE.LineBasicMaterial({ color: OUTLINE_COLOUR, transparent: true, opacity: 1, depthTest: true, depthWrite: false });
-    this._behind = new THREE.LineBasicMaterial({ color: OUTLINE_COLOUR, transparent: true, opacity: OUTLINE_HIDDEN_OPACITY, depthTest: false, depthWrite: false });
-    const behind = new THREE.LineSegments(this._geometry, this._behind);
+    this._geometry.setAttribute('position', new BufferAttribute(new Float32Array(24 * 3), 3));
+    this._front = new LineBasicMaterial({ color: OUTLINE_COLOUR, transparent: true, opacity: 1, depthTest: true, depthWrite: false });
+    this._behind = new LineBasicMaterial({ color: OUTLINE_COLOUR, transparent: true, opacity: OUTLINE_HIDDEN_OPACITY, depthTest: false, depthWrite: false });
+    const behind = new LineSegments(this._geometry, this._behind);
     behind.renderOrder = 11;
-    const front = new THREE.LineSegments(this._geometry, this._front);
+    const front = new LineSegments(this._geometry, this._front);
     front.renderOrder = 12;
     for (const l of [behind, front]) l.frustumCulled = false;
     this._group.name = 'olv-clip-outline';
@@ -217,7 +221,7 @@ export class ClipOutline {
   }
 
   /** The scene object, for inspection. */
-  get object(): THREE.Object3D {
+  get object(): Object3D {
     return this._group;
   }
 
@@ -232,7 +236,7 @@ export class ClipOutline {
       this._host.requestFrame();
       return;
     }
-    const attr = this._geometry.getAttribute('position') as THREE.BufferAttribute;
+    const attr = this._geometry.getAttribute('position') as BufferAttribute;
     (attr.array as Float32Array).set(boxEdgeSegments(this._box));
     attr.needsUpdate = true;
     this._geometry.computeBoundingSphere();

@@ -19,7 +19,7 @@
  * page.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { inflateSync } from 'node:zlib';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -66,6 +66,9 @@ class FakeEl {
   }
   getAttribute(n: string): string | null {
     return n in this.attrs ? this.attrs[n] : null;
+  }
+  removeAttribute(n: string): void {
+    delete this.attrs[n];
   }
   append(...kids: FakeEl[]): void {
     this.children.push(...kids.filter(Boolean));
@@ -143,6 +146,7 @@ afterEach(() => {
 async function openDock(deps: {
   rename?: (id: string, name: string) => void;
   exportPdf?: (id: string) => Promise<void>;
+  exportImage?: () => Promise<void>;
   name?: string;
 }): Promise<{ root: FakeEl; handle: ProfileWorkbenchHandle }> {
   const host = new FakeHost();
@@ -152,6 +156,7 @@ async function openDock(deps: {
     stage: { host: () => host, canDock: () => true, release: () => {} },
     ...(deps.rename ? { rename: deps.rename } : {}),
     ...(deps.exportPdf ? { exportPdf: deps.exportPdf } : {}),
+    ...(deps.exportImage ? { exportImage: deps.exportImage } : {}),
   });
   const opened = await launcher.open({
     id: 'm-1',
@@ -244,6 +249,72 @@ describe('the dock exports the sheet the host builds', () => {
     await Promise.resolve();
     expect(btn.textContent).toBe('Export failed');
     expect(btn.disabled).toBe(true);
+  });
+
+  it('puts a refusal on the status line and gives the control back', async () => {
+    const why = 'Not exported: this profile is no longer available.';
+    const refusal = Object.assign(new Error(why), { name: 'ProfileExportRefusal' });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { root } = await openDock({ exportPdf: () => Promise.reject(refusal) });
+      const btn = root.byText('Export PDF')!;
+      btn.dispatch('click');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(root.byClass('olv-workbench-status')!.textContent).toBe(why);
+      expect(btn.textContent).toBe('Export PDF');
+      expect(btn.disabled).toBe(false);
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('says on the status line why a PNG was refused, and gives the control back', async () => {
+    const why = 'The section is not ready to export yet.';
+    const refusal = Object.assign(new Error(why), { name: 'ProfileExportRefusal' });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { root } = await openDock({ exportImage: () => Promise.reject(refusal) });
+      const btn = root.byText('Export PNG')!;
+      btn.dispatch('click');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(root.byClass('olv-workbench-status')!.textContent).toBe(why);
+      expect(btn.textContent).toBe('Export PNG');
+      expect(btn.disabled).toBe(false);
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('logs a PNG export that broke', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { root } = await openDock({ exportImage: () => Promise.reject(new Error('no')) });
+      root.byText('Export PNG')!.dispatch('click');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(root.byText('Export failed')).toBeTruthy();
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it('logs an export that broke, and leaves the status line alone', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { root } = await openDock({ exportPdf: () => Promise.reject(new Error('no')) });
+      root.byText('Export PDF')!.dispatch('click');
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(logged).toHaveBeenCalledTimes(1);
+      expect(root.byClass('olv-workbench-status')!.textContent).toBe('');
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
 

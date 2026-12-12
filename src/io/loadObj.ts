@@ -11,31 +11,138 @@
  * to zero points there; the `v` records are the point set in that case, and
  * they are read from the text in float64 — the loader narrows every
  * coordinate to float32 during parsing, which would quantise survey-scale
- * values onto a ~0.25 m grid before recentring could save them.
+ * values onto a ~0.25 m grid before recentring could save them. A mesh is
+ * the points its f/l/p statements emit, resolved against those float64 `v`
+ * records; a `v` record no statement references is left out.
+ *
+ * A `v x y z r g b` record carries a vertex colour, the form this app's OBJ
+ * export writes (channels 0 to 1). Colour follows its vertex, so a face that
+ * references a vertex gets that vertex's colour. A vertex whose channels are
+ * all within 0 to 1 is read as fractions; one with a channel above 1 as 0 to
+ * 255. A vertex without colour in a file where others have it is marked
+ * colour unavailable, never black.
  */
 
 import { parse } from '@loaders.gl/core';
 import { OBJLoader } from '@loaders.gl/obj';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
-import { PointCloud } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, PointCloud } from '../model/PointCloud';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
 
+/** The `v` records in float64 and the vertex references the f/l/p statements make. */
+interface ObjRecords {
+  /** Interleaved xyz of every `v` record, in file order. */
+  vertices: Float64Array;
+  /**
+   * Zero-based vertex index of every point the f/l/p statements emit, in the
+   * order the parser emits them; -1 for a reference that names no vertex.
+   */
+  refs: number[];
+  /** Interleaved rgb of every `v` record as written, NaN where it has none; null when no record has colour. */
+  colours: Float64Array | null;
+}
+
 /**
- * Parse the `v x y z` records of an OBJ in float64, in file order. Mirrors
- * the loaders.gl tokenisation so a count comparison against its de-indexed
- * output is meaningful.
+ * Read an OBJ's `v` records in float64 and its f/l/p vertex references.
+ *
+ * Mirrors the loaders.gl tokenisation and expansion, so the result can be
+ * checked point for point against its output: CRLF and line continuations are
+ * normalised first, a face is split into a fan of triangles from its first
+ * corner (one point per triangle corner, so a shared vertex repeats), `l` and
+ * `p` emit one point per listed vertex, and a negative index counts back from
+ * the vertices read so far.
  */
-function readVertexRecords(text: string): Float64Array {
-  const out: number[] = [];
+function readObjRecords(source: string): ObjRecords {
+  let text = source;
+  if (text.includes('\r\n')) text = text.replace(/\r\n/g, '\n');
+  if (text.includes('\\\n')) text = text.replace(/\\\n/g, '');
+  const vertices: number[] = [];
+  const refs: number[] = [];
+  const colours: number[] = [];
+  let anyColour = false;
+  const ref = (token: string | undefined): number => {
+    const index = parseInt(token ?? '', 10);
+    const count = vertices.length / 3;
+    const at = index >= 0 ? index - 1 : index + count;
+    return Number.isInteger(at) && at >= 0 && at < count ? at : -1;
+  };
   for (const raw of text.split('\n')) {
     const line = raw.trimStart();
-    if (line.length < 2 || !line.startsWith('v')) continue;
-    const after = line[1];
-    if (after !== ' ' && after !== '\t') continue; // vn / vt / vp records
-    const tok = line.split(/\s+/);
-    out.push(Number(tok[1]), Number(tok[2]), Number(tok[3]));
+    const first = line.charAt(0);
+    if (first === 'v') {
+      const tok = line.split(/\s+/);
+      if (tok[0] === 'v') {
+        vertices.push(Number(tok[1]), Number(tok[2]), Number(tok[3]));
+        const rgb = tok.length >= 7 ? [Number(tok[4]), Number(tok[5]), Number(tok[6])] : null;
+        if (rgb && rgb.every((c) => Number.isFinite(c))) {
+          colours.push(rgb[0]!, rgb[1]!, rgb[2]!);
+          anyColour = true;
+        } else {
+          colours.push(NaN, NaN, NaN);
+        }
+      }
+    } else if (first === 'f') {
+      const corners = line.slice(1).trim().split(/\s+/).filter((t) => t.length > 0).map((t) => t.split('/')[0]);
+      for (let j = 1; j < corners.length - 1; j++) refs.push(ref(corners[0]), ref(corners[j]), ref(corners[j + 1]));
+    } else if (first === 'l') {
+      const parts = line.slice(1).trim().split(' ');
+      for (const part of parts) {
+        const v = part.split('/')[0];
+        if (!line.includes('/') || v !== '') refs.push(ref(v));
+      }
+    } else if (first === 'p') {
+      for (const part of line.slice(1).trim().split(' ')) refs.push(ref(part));
+    }
   }
-  return Float64Array.from(out);
+  return { vertices: Float64Array.from(vertices), refs, colours: anyColour ? Float64Array.from(colours) : null };
+}
+
+/**
+ * The emitted points in float64, resolved from the `v` records, or `null` when
+ * they do not match the parser's output point for point (each float64 value
+ * must narrow to the parser's float32 value).
+ */
+function referencedVertices(records: ObjRecords, parsed: ArrayLike<number>): Float64Array | null {
+  const { vertices, refs } = records;
+  if (refs.length * 3 !== parsed.length) return null;
+  const out = new Float64Array(refs.length * 3);
+  for (let i = 0; i < refs.length; i++) {
+    const r = refs[i];
+    for (let a = 0; a < 3; a++) {
+      const v = r < 0 ? NaN : vertices[r * 3 + a];
+      const p = parsed[i * 3 + a];
+      if (!(Math.fround(v) === p || (Number.isNaN(v) && Number.isNaN(p)))) return null;
+      out[i * 3 + a] = v;
+    }
+  }
+  return out;
+}
+
+/**
+ * Per-point colour bytes and the colour-unavailable mask for `order` (vertex
+ * index per point, -1 for none), or null when the file carries no colour.
+ */
+function pointColours(colours: Float64Array | null, order: ArrayLike<number>): { colors: Uint8Array; invalid?: Uint8Array } | null {
+  if (!colours) return null;
+  const n = order.length;
+  const colors = new Uint8Array(n * 3);
+  let invalid: Uint8Array | undefined;
+  for (let i = 0; i < n; i++) {
+    const v = order[i]!;
+    const r = v < 0 ? NaN : colours[v * 3]!;
+    if (!Number.isFinite(r)) {
+      invalid ??= new Uint8Array(n);
+      invalid[i] = ATTR_COLOUR_INVALID;
+      continue;
+    }
+    // Per vertex, the common convention: channels all within 0 to 1 are
+    // fractions (this app writes them so); any channel above 1 makes the
+    // vertex 0 to 255. A fraction is never read as a byte.
+    const fraction = colours[v * 3]! <= 1 && colours[v * 3 + 1]! <= 1 && colours[v * 3 + 2]! <= 1;
+    const scale = fraction ? 255 : 1;
+    for (let a = 0; a < 3; a++) colors[i * 3 + a] = Math.max(0, Math.min(255, Math.round(colours[v * 3 + a]! * scale)));
+  }
+  return { colors, ...(invalid ? { invalid } : {}) };
 }
 
 /**
@@ -52,23 +159,29 @@ export async function loadObj(buffer: ArrayBuffer, name = 'cloud.obj'): Promise<
     throw new Error('OBJ file has no POSITION attribute');
   }
 
-  // Stage in float64. The float64 `v` records are authoritative when they
-  // ARE the point set (no faces, so the loader emitted nothing) or map 1:1
-  // onto the loader's output; a de-indexed face mesh keeps the loader's
-  // values widened (order and duplication differ from the `v` records).
+  // Stage in float64. A vertex-only OBJ (no f/l/p, so the parser emitted
+  // nothing) is its `v` records. A mesh is the points its statements emit,
+  // resolved against the float64 `v` records so survey coordinates keep their
+  // precision; a vertex no statement references is not part of it. Should the
+  // resolved points ever disagree with the parser's, the parser's points are
+  // used, widened: the right vertices at float32 precision.
   const meshPositions = positionAttr.value;
-  const vertices = readVertexRecords(new TextDecoder().decode(buffer));
-  const global =
-    meshPositions.length === 0 || meshPositions.length === vertices.length
-      ? vertices
-      : Float64Array.from(meshPositions);
+  const records = readObjRecords(new TextDecoder().decode(buffer));
+  const resolved = meshPositions.length === 0 ? records.vertices : referencedVertices(records, meshPositions);
+  const global = resolved ?? Float64Array.from(meshPositions);
+  // Colour follows the vertex each point came from; with the parser's points
+  // used as a fallback, which vertex each came from is not known.
+  const order = meshPositions.length === 0 ? Int32Array.from({ length: records.vertices.length / 3 }, (_, i) => i) : records.refs;
+  const colour = resolved ? pointColours(records.colours, order) : null;
 
   // Drop unplaceable vertices (a short or non-numeric `v` record parses to
   // NaN), then recentre about a floored-min origin.
-  const clean = sanitizeAndRecenter(global, {});
+  const clean = sanitizeAndRecenter(global, colour ? { colors: colour.colors, attributeInvalid: colour.invalid } : {});
 
   return new PointCloud({
     positions: clean.positions,
+    ...(clean.attributes.colors ? { colors: clean.attributes.colors } : {}),
+    ...(clean.attributes.attributeInvalid ? { attributeInvalid: clean.attributes.attributeInvalid } : {}),
     origin: clean.origin,
     sourceFormat: 'obj',
     name,

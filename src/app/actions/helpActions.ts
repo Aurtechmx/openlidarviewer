@@ -28,7 +28,7 @@ export function contributeHelpActions(deps: HelpActionDeps): Action[] {
       id: 'tour.replay',
       title: 'Replay onboarding tour',
       section: 'Help',
-      hint: 'Walks through the main tools — about 30 seconds.',
+      hint: 'Walks through the main tools: about 30 seconds.',
       keywords: ['onboarding', 'tour', 'help', 'tutorial', 'guide', 'walkthrough'],
       run: () => deps.getTour()?.replay(),
     },
@@ -61,7 +61,7 @@ export function contributeHelpActions(deps: HelpActionDeps): Action[] {
       id: 'help.session-log',
       title: 'Session log',
       section: 'Help',
-      hint: 'What you did to the scans in this tab and the result, with times. Copy it, or export it as JSON or CSV.',
+      hint: 'A timed list of the actions on the scans in this tab and their results. Copy it, or export it as JSON or CSV.',
       keywords: ['/actions', 'actions', 'history', 'activity', 'log', 'events', 'what happened', 'audit', 'session'],
       run: () => {
         // The workspace shell answers this event with the page's opener; the

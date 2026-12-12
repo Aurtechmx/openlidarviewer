@@ -38,6 +38,7 @@ import {
   MAX_DECODED_ALLOCATION_BYTES,
   withinDecodedByteBudget,
 } from './heavyByteBudget';
+import { minimumRecordLength } from '../../lasSemantics';
 
 /** One independently decodable compressed chunk. */
 export interface LazChunkRange {
@@ -194,7 +195,7 @@ export async function readLazChunkTable(
 
   const vlr = findLaszipVlr(head);
   if (!vlr) {
-    return unsupported('no laszip VLR in the head slice — not a LAZ file, or oversized VLRs');
+    return unsupported('no laszip VLR in the head slice: not a LAZ file, or oversized VLRs');
   }
   if (vlr.compressor === 1) {
     return unsupported('pointwise compressor (pre-chunking LAZ) has no chunk table');
@@ -244,7 +245,7 @@ export async function readLazChunkTable(
     };
   }
   if (numChunks > MAX_CHUNKS) {
-    return unsupported(`table declares ${numChunks} chunks — over the sanity cap`);
+    return unsupported(`table declares ${numChunks} chunks: over the sanity cap`);
   }
   if (!variable) {
     const expected = Math.ceil(header.pointCount / vlr.chunkSize);
@@ -328,7 +329,8 @@ export async function readLazChunkTable(
         header.pointDataRecordLength,
         MAX_DECODED_ALLOCATION_BYTES,
         header.pointFormat,
-        { pointSemantics },
+        // The Extra Bytes are copied per point too when the semantics channels are.
+        { pointSemantics, extraBytes: Math.max(0, header.pointDataRecordLength - (minimumRecordLength(header.pointFormat) ?? header.pointDataRecordLength)) },
       )
     ) {
       return unsupported(

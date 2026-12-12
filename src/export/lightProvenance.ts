@@ -12,21 +12,24 @@
  * Pure data: no DOM, no I/O.
  */
 
-import { BUILD_IDENTITY, type BuildIdentity } from '../build/buildIdentity';
+import { BUILD_IDENTITY, treeMarker, type BuildIdentity } from '../build/buildIdentity';
 import { crsOriginLine, crsOriginOf, type CrsOriginInput, type CrsOriginRecord } from '../science/crsOrigin';
 import { sourceSha256Text, SOURCE_NOT_SUPPLIED_NOTE, type ExportDigests } from '../science/exportDigestRecord';
-import { sourceInterpretationOf, type SourceInterpretationRecord } from '../science/sourceInterpretation';
+import { creditText, type SourceCredit } from '../model/sourceCredit';
+import { interpretationLevelText, sourceInterpretationOf, type SourceInterpretationRecord } from '../science/sourceInterpretation';
 
 export interface LightProvenance {
   readonly software: 'OpenLiDARViewer';
   readonly version: string;
   readonly commit: string;
-  readonly dirty: boolean;
+  readonly dirty: boolean | null;
   readonly generatedAt: string;
   readonly source: string | null;
   /** SHA-256 of the source file bytes, or null with the reason in `sourceSha256Note`. */
   readonly sourceSha256: string | null;
   readonly sourceSha256Note: string | null;
+  /** The credit the source's publisher asks for; absent when none is recorded. */
+  readonly sourceCredit?: string;
   readonly crs: string;
   /** Where the CRS came from; every field `'unknown'` when the caller did not resolve one. */
   readonly crsOrigin: CrsOriginRecord;
@@ -48,6 +51,8 @@ export interface LightProvenanceInput {
   readonly crs?: CrsOriginInput | null;
   /** Source-file digest and CRS origin (`export/exportDigests.ts`), when the export path resolved them. */
   readonly digests?: ExportDigests | null;
+  /** Credits of every scan the file draws on; the digests' own when omitted. */
+  readonly credits?: readonly SourceCredit[];
   readonly build?: BuildIdentity;
 }
 
@@ -60,6 +65,7 @@ function basenameOnly(name: string | null): string | null {
 
 export function lightProvenance(input: LightProvenanceInput): LightProvenance {
   const b = input.build ?? BUILD_IDENTITY;
+  const credit = creditText(input.credits ?? input.digests?.credits);
   const interp = input.interpretation ?? sourceInterpretationOf(undefined, undefined);
   return {
     software: 'OpenLiDARViewer',
@@ -70,6 +76,7 @@ export function lightProvenance(input: LightProvenanceInput): LightProvenance {
     source: basenameOnly(input.source),
     sourceSha256: input.digests?.sourceSha256 ?? null,
     sourceSha256Note: input.digests ? input.digests.sourceSha256Note : SOURCE_NOT_SUPPLIED_NOTE,
+    ...(credit ? { sourceCredit: credit } : {}),
     crs: input.crsName ?? 'unknown',
     crsOrigin: interp.crsOrigin ?? crsOriginOf(input.crs),
     interpretationLevel: interp.interpretationLevel,
@@ -82,6 +89,6 @@ export function lightProvenance(input: LightProvenanceInput): LightProvenance {
 
 /** One plain-text line for formats whose only slot is a description. */
 export function lightProvenanceLine(p: LightProvenance): string {
-  return `Provenance: ${p.software} ${p.version} (${p.commit}${p.dirty ? '+dirty' : ''}); generated ${p.generatedAt}; `
-    + `source ${p.source ?? 'unknown'}; source SHA-256 ${sourceSha256Text(p)}; CRS ${p.crs}; ${crsOriginLine(p.crsOrigin)}; interpretation level ${p.interpretationLevel}; data basis ${p.dataBasis}.`;
+  return `Provenance: ${p.software} ${p.version} (${p.commit}${treeMarker(p)}); generated ${p.generatedAt}; `
+    + `source ${p.source ?? 'unknown'}; source SHA-256 ${sourceSha256Text(p)}; CRS ${p.crs}; ${crsOriginLine(p.crsOrigin)}; interpretation level ${interpretationLevelText(p.interpretationLevel)}; data basis ${p.dataBasis}.${p.sourceCredit ? ` Source credit: ${p.sourceCredit}` : ''}`;
 }

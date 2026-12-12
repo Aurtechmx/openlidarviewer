@@ -56,7 +56,7 @@ describe.skipIf(!CHECKOUT)('the source archive (needs a git checkout; skipped in
     }
     expect(listing.filter((p) => /V070_/.test(p))).toEqual([]);
     // The listing is not simply empty: the shipped release documents are there.
-    expect(listing).toContain('docs/releases/KNOWN_LIMITATIONS_v0.7.0.md');
+    expect(listing).toContain('docs/releases/KNOWN_LIMITATIONS_v0.7.2-alpha.1.md');
   });
 
   it('.gitattributes marks both export-ignore, and both are still tracked', () => {

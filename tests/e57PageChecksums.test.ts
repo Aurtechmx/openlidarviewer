@@ -354,7 +354,7 @@ describe('parseE57Header — format version', () => {
 // offset could point outside the declared file and still decode.
 describe('parseE57 — content past the declared file length', () => {
   /** Where the fixture's XML states its point-section offset. */
-  const OFFSET_ATTRIBUTE = 'fileOffset="1168"';
+  const OFFSET_ATTRIBUTE = 'fileOffset="1221"';
 
   /**
    * The committed fixture with a copy of its point-section page appended after
@@ -369,7 +369,7 @@ describe('parseE57 — content past the declared file length', () => {
     expect(at).toBeGreaterThan(0);
     expect(Math.floor((at + OFFSET_ATTRIBUTE.length) / 1024)).toBe(0);
     // Same digit count, so the XML length and every offset after it are unmoved.
-    const moved = '2192';
+    const moved = '2245';
     for (let i = 0; i < moved.length; i++) {
       patched[at + 'fileOffset="'.length + i] = moved.charCodeAt(i);
     }

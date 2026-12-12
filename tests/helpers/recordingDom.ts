@@ -50,6 +50,12 @@ export class RecordingEl {
     for (const k of kids) if (k) added.push(typeof k === 'string' ? RecordingEl.text(k) : k);
     this.children.unshift(...added);
   }
+  get firstChild(): RecordingEl | null { return this.children[0] ?? null; }
+  insertBefore(node: RecordingEl, ref: RecordingEl | null): void {
+    const i = ref ? this.children.indexOf(ref) : -1;
+    if (i < 0) this.children.push(node);
+    else this.children.splice(i, 0, node);
+  }
   replaceChildren(...kids: (RecordingEl | string)[]): void {
     this._text = '';
     this.children.length = 0;

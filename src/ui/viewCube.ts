@@ -333,6 +333,8 @@ export function mountViewCube(opts: ViewCubeOptions): ViewCubeHandle {
       // inline style, and the rails and bars toggle by class.
       const mo = new MutationObserver((records) => {
         for (const r of records) {
+          // The cube restyles its own faces on every camera turn; none of that is an obstacle.
+          if (root.contains(r.target)) continue;
           if (touches(r.target) || [...r.addedNodes].some(touches) || [...r.removedNodes].some(touches)) { schedule(); return; }
         }
       });

@@ -404,7 +404,7 @@ const SPECS: readonly SceneSpec[] = Object.freeze([
   {
     id: 'walls-roofs',
     categories: ['walls-roofs'],
-    description: 'The urban buildings with their vertical faces sampled as well as their roofs — the returns a roughness cue reads as rough.',
+    description: 'The urban buildings with their vertical faces sampled as well as their roofs: the returns a roughness cue reads as rough.',
     seed: 2004, surface: 'flat', buildings: URBAN_BUILDINGS, walls: true,
     vegClumps: 8, vegMinH: 1.2, vegMaxH: 8, void: null, blunders: 0, blunderDepthM: 0,
     colors: true, returns: true, unit: 'metre',
@@ -436,7 +436,7 @@ const SPECS: readonly SceneSpec[] = Object.freeze([
   {
     id: 'low-outliers',
     categories: ['low-outliers'],
-    description: 'The urban scene plus 30 gross returns four metres below the surface — multipath, water, sensor noise.',
+    description: 'The urban scene plus 30 gross returns four metres below the surface: multipath, water, sensor noise.',
     seed: 2008, surface: 'flat', buildings: URBAN_BUILDINGS, walls: false,
     vegClumps: 18, vegMinH: 1.2, vegMaxH: 8, void: null, blunders: 30, blunderDepthM: 4,
     colors: true, returns: true, unit: 'metre',
@@ -629,7 +629,7 @@ export function scoreScene(
   // fewer points than the scene holds was scored over the points it labelled.
   if (truth.length !== predicted.length) {
     throw new RangeError(
-      `scoreScene: ${predicted.length} predicted codes against ${truth.length} truth codes — length mismatch.`,
+      `scoreScene: ${predicted.length} predicted codes against ${truth.length} truth codes: length mismatch.`,
     );
   }
   const n = truth.length;

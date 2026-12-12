@@ -22,6 +22,7 @@
 
 import { el } from './dom';
 import type { Action } from './actionRegistry';
+import { ICON_ANNOTATE, ICON_INSPECT, ICON_MEASURE, ICON_PROBE, svg } from './dockIcons';
 
 /**
  * The tool rows, in the order the card shows them. Ids absent from the
@@ -35,6 +36,15 @@ const TOOL_IDS: readonly string[] = [
   'tool.annotate',
   'tool.clip',
 ];
+
+/** The line glyph in each row's round mark. Decoration: the title names the tool. */
+const TOOL_GLYPH: Readonly<Record<string, string>> = {
+  'tool.measure': ICON_MEASURE,
+  'tool.inspect': ICON_INSPECT,
+  'tool.probe': ICON_PROBE,
+  'tool.annotate': ICON_ANNOTATE,
+  'tool.clip': svg('<path d="M12 3.5 4 7.5v9l8 4 8-4v-9z"/><path d="M4 7.5l8 4 8-4M12 11.5v9"/>'),
+};
 
 export interface ToolLauncherCounts {
   readonly measurements: number;
@@ -103,11 +113,13 @@ export function createToolLauncher(deps: ToolLauncherDeps): ToolLauncher {
   function makeRow(action: Action): Row {
     const button = el('button', { className: 'olv-tl-row', type: 'button' }) as HTMLButtonElement;
     button.title = ''; // the host's gate reason, written by render()
+    const glyph = el('span', { className: 'olv-tl-glyph', unsafeHtml: TOOL_GLYPH[action.id] ?? '' });
+    glyph.setAttribute('aria-hidden', 'true');
     const title = el('span', { className: 'olv-tl-title' });
     const hint = el('span', { className: 'olv-tl-hint' });
-    const key = el('kbd', { className: 'olv-tl-key' });
+    const key = el('kbd', { className: 'olv-tl-key olv-key' });
     const state = el('span', { className: 'olv-tl-state' });
-    button.append(title, hint, key, state);
+    button.append(glyph, title, hint, key, state);
     const row: Row = { button, title, hint, key, state, action, fn: () => {} };
     row.fn = (): void => {
       if (button.disabled) return;

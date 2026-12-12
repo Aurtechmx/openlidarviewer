@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSwPrecacheManifest } from '../scripts/lib/swPrecacheManifest.mjs';
+import { BUILD_ID_LINE, stampServiceWorker, swBuildId } from '../scripts/lib/swBuildStamp.mjs';
 
 const SW_SOURCE = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../public/sw.js'), 'utf8');
 const VERSION = /const VERSION = '([^']+)'/.exec(SW_SOURCE)![1];
@@ -48,6 +49,8 @@ interface HarnessOptions {
   scope?: string;
   /** Share CacheStorage with another harness, as two deployments on one origin do. */
   stores?: Map<string, Map<string, unknown>>;
+  /** The worker source to run; the repository's public/sw.js by default. */
+  source?: string;
 }
 
 function harness(initial: Record<string, string[]>, opts: HarnessOptions = {}) {
@@ -109,7 +112,7 @@ function harness(initial: Record<string, string[]>, opts: HarnessOptions = {}) {
     }
     return { ok: opts.manifestOk !== false, status: opts.manifestOk === false ? 404 : 200, json: async () => opts.manifest ?? MANIFEST };
   };
-  new Function('self', 'caches', 'fetch', 'URL', SW_SOURCE)(selfObj, cachesObj, fetchFn, URL);
+  new Function('self', 'caches', 'fetch', 'URL', opts.source ?? SW_SOURCE)(selfObj, cachesObj, fetchFn, URL);
   const fire = async (type: string, extra: object = {}) => {
     let done: Promise<unknown> = Promise.resolve();
     listeners.get(type)!({ waitUntil: (p: Promise<unknown>) => (done = p), ...extra });
@@ -321,6 +324,75 @@ describe('service worker opt-in offline copy', () => {
     await h.fire('activate');
     expect(h.fetched).toEqual([]);
     expect(h.stores.has(OFFLINE)).toBe(false);
+  });
+});
+
+describe('a rebuilt deploy of the same version', () => {
+  const OLD_ID = swBuildId('{"build":"earlier"}');
+  const NEW_ID = swBuildId(JSON.stringify(MANIFEST) + '\n');
+  const OLD_WORKER = stampServiceWorker(SW_SOURCE, OLD_ID);
+  const NEW_WORKER = stampServiceWorker(SW_SOURCE, NEW_ID);
+  const OLD_OFFLINE = `${VERSION}+${OLD_ID}@/-offline`;
+  const NEW_OFFLINE = `${VERSION}+${NEW_ID}@/-offline`;
+
+  it('ships a different worker with its own cache names, keeping the olv-shell- prefix', () => {
+    expect(NEW_WORKER).not.toBe(OLD_WORKER);
+    expect(NEW_WORKER).toContain(`const VERSION = '${VERSION}';`);
+    expect(NEW_WORKER).toContain(`const BUILD_ID = '${NEW_ID}';`);
+    expect(NEW_OFFLINE.startsWith('olv-shell-')).toBe(true);
+  });
+
+  it('refills the offline copy under the new build and then drops the earlier one', async () => {
+    const h = harness(
+      { [OLD_OFFLINE]: [ORIGIN + '/index.html', ORIGIN + '/assets/old-AAAAAAAA.js'], [`${VERSION}+${OLD_ID}@/`]: [ORIGIN + '/'] },
+      { source: NEW_WORKER },
+    );
+    await h.fire('install');
+    await h.fire('activate');
+    expect(h.stores.get(NEW_OFFLINE)!.has(ORIGIN + '/index.html')).toBe(true);
+    expect(h.stores.has(OLD_OFFLINE)).toBe(false);
+    expect(h.stores.has(`${VERSION}+${OLD_ID}@/`)).toBe(false);
+    expect(await h.offlineIndex()).toBe(NEW_OFFLINE + ':' + ORIGIN + '/index.html');
+  });
+
+  it('keeps the earlier offline copy serving until the new one is complete', async () => {
+    const h = harness(
+      { [OLD_OFFLINE]: [ORIGIN + '/index.html', ORIGIN + '/assets/old-AAAAAAAA.js'] },
+      { source: NEW_WORKER, failUrl: './assets/index-AAAAAAAA.js' },
+    );
+    await h.fire('activate');
+    expect(h.stores.has(OLD_OFFLINE)).toBe(true);
+    expect(h.stores.get(NEW_OFFLINE)?.has(ORIGIN + '/index.html') ?? false).toBe(false);
+    expect(await h.offlineIndex()).toBe(OLD_OFFLINE + ':' + ORIGIN + '/index.html');
+  });
+
+  it('replaces an offline copy saved by an unstamped worker of the same version', async () => {
+    const h = harness({ [OFFLINE]: [ORIGIN + '/index.html'] }, { source: NEW_WORKER });
+    await h.fire('activate');
+    expect(h.stores.has(OFFLINE)).toBe(false);
+    expect(await h.offlineIndex()).toBe(NEW_OFFLINE + ':' + ORIGIN + '/index.html');
+  });
+});
+
+describe('service worker build stamp', () => {
+  it('derives the same identifier from the same manifest and a different one otherwise', () => {
+    const text = JSON.stringify(MANIFEST) + '\n';
+    expect(swBuildId(text)).toBe(swBuildId(text));
+    expect(swBuildId(text)).toMatch(/^[0-9a-f]{16}$/);
+    expect(swBuildId(text.replace('index-AAAAAAAA', 'index-CCCCCCCC'))).not.toBe(swBuildId(text));
+  });
+
+  it('fills the one empty BUILD_ID line and leaves the version line for the release check', () => {
+    expect(SW_SOURCE.split(BUILD_ID_LINE)).toHaveLength(2);
+    const stamped = stampServiceWorker(SW_SOURCE, '0123456789abcdef');
+    expect(/const\s+VERSION\s*=\s*['"]olv-shell-([^'"]+)['"]/.exec(stamped)?.[1]).toBe(VERSION.replace('olv-shell-', ''));
+    expect(() => stampServiceWorker(stamped, '0123456789abcdef')).toThrow(/exactly once/);
+    expect(() => stampServiceWorker(SW_SOURCE, 'not-hex')).toThrow(/not a build identifier/);
+  });
+
+  it('the build writes the stamped worker beside sw-precache.json', () => {
+    const vite = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../vite.config.ts'), 'utf8');
+    expect(vite).toMatch(/stampServiceWorker\(source, swBuildId\(manifest\)\)/);
   });
 });
 

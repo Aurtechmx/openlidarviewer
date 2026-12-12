@@ -162,7 +162,7 @@ test.describe('open from URL — concurrent open rejection', () => {
     const lassoToast = page.locator('.olv-lasso-toast');
     await expect(lassoToast).toBeVisible();
     await expect(lassoToast).toHaveText(
-      'Already loading — cancel the current load first.',
+      'Already loading: cancel the current load first.',
     );
   });
 });

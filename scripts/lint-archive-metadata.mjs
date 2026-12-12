@@ -15,7 +15,7 @@
  *       is the package.json version.
  *   Z2  DOI: the concept DOI and the newest version DOI in CITATION.cff
  *       `identifiers` appear in codemeta `identifier` (a pre-release version
- *       has no version DOI and names none); .zenodo.json carries no
+ *       names a version DOI only when it was deposited); .zenodo.json carries no
  *       `doi` key, because Zenodo mints the DOI of each deposit and a stale one
  *       written there would be sent back to it.
  *   Z3  authors: the ORCIDs and family names of CITATION.cff `authors`, codemeta
@@ -143,11 +143,10 @@ export function collectMetadataProblems({ cff, codemeta, zenodo, support, pkgVer
   const codemetaDois = new Set((Array.isArray(codemeta.identifier) ? codemeta.identifier : [codemeta.identifier]).map(doiOf).filter(Boolean));
   if (!concept) fail('Z2', 'CITATION.cff names no concept DOI (an identifier whose description says "Concept DOI")');
   else if (!codemetaDois.has(doiOf(concept.value))) fail('Z2', `codemeta.json identifier lacks the concept DOI ${concept.value}`);
-  // A pre-release cut (a version with a suffix, such as 0.7.1-alpha.1) is not
-  // deposited, so it has no version DOI and must not claim one.
+  // A pre-release cut (a version with a suffix, such as 0.7.2-alpha.1) may or
+  // may not be deposited, so its version DOI is optional; a full release needs one.
   const preRelease = pkgVersion.includes('-');
-  if (preRelease && forVersion) fail('Z2', `CITATION.cff names a version DOI for the pre-release v${pkgVersion}, which is not deposited`);
-  else if (!preRelease && !forVersion) fail('Z2', `CITATION.cff names no version DOI for v${pkgVersion}`);
+  if (!preRelease && !forVersion) fail('Z2', `CITATION.cff names no version DOI for v${pkgVersion}`);
   else if (forVersion && !codemetaDois.has(doiOf(forVersion.value))) fail('Z2', `codemeta.json identifier lacks the v${pkgVersion} version DOI ${forVersion.value}`);
   if ('doi' in zenodo) fail('Z2', '.zenodo.json carries a doi key; Zenodo mints the DOI of each deposit, so a written one is stale by construction');
 

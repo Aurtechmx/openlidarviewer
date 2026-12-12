@@ -70,6 +70,8 @@ export interface FigureViewContext {
   readonly clip: FigureClipSummary | null;
   /** The rendered source and its CRS origin, for the digest chunks. */
   readonly provenanceSource?: FigureProvenanceSource | null;
+  /** Credits the rendered sources' publishers ask for. */
+  readonly sourceCredits?: readonly string[];
 }
 
 /**
@@ -237,6 +239,8 @@ export interface ExportSceneAdapter {
   }): Promise<Blob>;
   /** Display name of the loaded scan(s) — used in the scan-report card. */
   sourceName(): string;
+  /** Credits the visible sources' publishers ask for. */
+  sourceCredits?(): string[];
   /**
    * Total source point count across every loaded cloud (the on-disk count,
    * not the GPU-resident count). For streaming COPC, this is the full source

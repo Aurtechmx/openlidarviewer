@@ -46,7 +46,7 @@ describe('help catalogue', () => {
     const measure = rows.find((r) => r.id === 'tool.measure')!;
     expect(measure.title).toBe('Measure');
     expect(measure.keys).toBe('M');
-    expect(measure.hint).toMatch(/measurement/i);
+    expect(measure.hint).toMatch(/distance.*profile/i);
   });
 
   // The clip is applied to the exported cloud in ExportPanel, so a summary
@@ -63,6 +63,30 @@ describe('help catalogue', () => {
     expect(topic.actionIds).toEqual(['analyse.terrainAccess']);
     expect(helpActionRows(topic, actions).map((r) => r.id)).toEqual(['analyse.terrainAccess']);
     expect(searchHelp('traversability', actions).map((h) => h.topic.id)).toContain('terrain-access');
+  });
+
+  it('a topic says where each sheet, report and package is made', () => {
+    const topic = HELP_TOPICS.find((t) => t.id === 'deliverables')!;
+    expect(topic.title).toBe('Sheets and reports');
+    const text = topic.paragraphs.join(' ');
+    for (const name of ['Scan report (PDF)', 'DEM package (ZIP)', 'Contour map sheet (PDF)', 'Terrain report (PDF)', 'Export PDF', 'Export returns', 'Drainage sheet (PDF)', 'Export package (ZIP)', 'Space report (PDF)', 'Object report (PDF)', 'Floor plan preview']) {
+      expect(text, name).toContain(name);
+    }
+    expect(text).toContain('not a measured floor plan');
+    expect(text).toContain('None of them is a survey-grade product.');
+    for (const query of ['profile sheet', 'dem', 'map sheet', 'scan report', 'floor plan', 'sheet']) {
+      expect(searchHelp(query, actions).map((h) => h.topic.id), query).toContain('deliverables');
+    }
+  });
+
+  it('Terrain Access and Flow Pulse say what their exports write', () => {
+    const access = HELP_TOPICS.find((t) => t.id === 'terrain-access')!.paragraphs.join(' ');
+    expect(access).toContain('Export package (ZIP) saves the route, the traversability map, a diagnostics CSV, the run record, a reproducible config and a README.');
+    expect(access).toContain('never a safety or passability guarantee');
+    const flow = HELP_TOPICS.find((t) => t.id === 'flow-pulse')!.paragraphs.join(' ');
+    expect(flow).toContain('Drainage sheet (PDF) builds a printable sheet.');
+    expect(flow).toContain('Illustration only');
+    expect(searchHelp('zip', actions).map((h) => h.topic.id)).toEqual(expect.arrayContaining(['terrain-access', 'flow-pulse']));
   });
 
   it('search finds the concepts a user types', () => {

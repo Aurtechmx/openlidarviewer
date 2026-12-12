@@ -71,8 +71,10 @@ describe('the shell', () => {
 
   it('names exports after the active scan, falling back to the last opened only with none', () => {
     expect(main).toContain('const activeScanName = (): string => baseName(scans.activeCloud()?.name ?? lastCloudName);');
-    expect(main).toContain('getExportBasename: activeScanName,');
-    expect(main).toContain('title: `${activeScanName()} — Contours`,');
+    // Terrain exports name the scan the analysis read; with the active scan read, that is the active scan.
+    expect(main).toContain('getExportBasename: analysedScanName,');
+    expect(main).toContain('return read ? baseName(read) : activeScanName();');
+    expect(main).toContain('title: `${analysedScanName()}: Contours`,');
     // No export hook reads the last-opened name directly.
     expect(main).not.toMatch(/\(\)\s*=>\s*lastCloudName\b/);
     expect(main).not.toContain('${lastCloudName}');

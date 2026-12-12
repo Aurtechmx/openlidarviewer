@@ -10,7 +10,10 @@
  *   x y z r g b            (6)
  *   x y z intensity r g b  (7)
  *
- * Note the column order — PTS puts intensity *before* RGB. Malformed lines are
+ * Note the column order: PTS puts intensity *before* RGB. In a file with
+ * colour, RGB 0,0,0 is the format's marker for a point the camera did not
+ * cover ("no color" in the Leica Cyclone PTS/PTX description), not measured
+ * black. Malformed lines are
  * tolerated and skipped. Coordinates may be survey-scale, so the float64
  * coordinate bridge recentres them.
  *
@@ -20,10 +23,16 @@
  * Pure (no DOM, no three.js) — runs in the parse worker.
  */
 
-import { PointCloud } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, PointCloud } from '../model/PointCloud';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
+import { pcdIntensityStore } from './pcdIntensity';
+import type { SourceIntensityFacts } from './sourceSpectral';
 import { readTextLines } from './textChunkReader';
 import type { ProgressUpdate } from './loadProgress';
+import type { Truncation } from './truncation';
+
+/** A colour value written as a whole number: no decimal point, no exponent. */
+const WHOLE = /^[+-]?\d+$/;
 
 /** Split a line into tokens on any run of whitespace. */
 function tokenize(line: string): string[] {
@@ -55,12 +64,21 @@ function loadPtsSync(
   const zs: number[] = [];
   const intensityVals: number[] = [];
   const rgb: number[] = [];
+  // Records whose colour is 0,0,0: the format's "no colour" marker.
+  const noColour: number[] = [];
+  // Points whose colour has a missing or non-numeric channel.
+  const incompleteColour: number[] = [];
   // The column layout, fixed from the first data line.
   let hasIntensity = false;
   let hasColor = false;
   let layoutDecided = false;
   let colorIndex = 3;
   let colorMax = 0;
+  // The colour scale follows how the values are written: a value with a
+  // decimal point or an exponent is fractional. `wholeRecords` counts records
+  // whose three colour values are all written as whole numbers.
+  let fractionalColour = false;
+  let wholeRecords = 0;
   // PTS may begin with a lone integer point-count line; it is skipped once.
   let countLineConsumed = false;
   // The value of that count line, kept only to reconcile against the decoded
@@ -102,18 +120,29 @@ function loadPtsSync(
       zs.push(z);
 
       if (hasIntensity) {
-        const it = Number(tok[3]);
-        intensityVals.push(Number.isFinite(it) ? it : 0);
+        // A missing or non-numeric value stays NaN: the store marks it invalid.
+        intensityVals.push(Number(tok[3] ?? Number.NaN));
       }
       if (hasColor) {
-        const r = Number(tok[colorIndex]);
-        const g = Number(tok[colorIndex + 1]);
-        const b = Number(tok[colorIndex + 2]);
+        const r = Number(tok[colorIndex] ?? Number.NaN);
+        const g = Number(tok[colorIndex + 1] ?? Number.NaN);
+        const b = Number(tok[colorIndex + 2] ?? Number.NaN);
         const rr = Number.isFinite(r) ? r : 0;
         const gg = Number.isFinite(g) ? g : 0;
         const bb = Number.isFinite(b) ? b : 0;
         rgb.push(rr, gg, bb);
-        colorMax = Math.max(colorMax, rr, gg, bb);
+        if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) {
+          // A channel is missing: the colour is not a measurement.
+          incompleteColour.push(xs.length - 1);
+        } else if (r === 0 && g === 0 && b === 0) {
+          // No colour measurement: it takes no part in choosing the scale.
+          noColour.push(xs.length - 1);
+        } else {
+          colorMax = Math.max(colorMax, rr, gg, bb);
+          const whole = [tok[colorIndex], tok[colorIndex + 1], tok[colorIndex + 2]].every((t) => t === undefined || WHOLE.test(t));
+          if (whole) wholeRecords++;
+          else fractionalColour = true;
+        }
       }
     },
     {
@@ -135,38 +164,82 @@ function loadPtsSync(
     global[p * 3 + 2] = zs[p];
   }
 
-  // Intensity — PTS intensity has no fixed range and can be signed (some
-  // scanners write −2048…2047). Shift any negative range up to start at 0,
-  // then rescale a 0–1 range to the full Uint16 span; a wider range is taken
-  // as a raw value. This keeps both the colour ramp and the inspector honest.
+  // Intensity: PTS intensity has no fixed range and can be signed (the
+  // format's documented range is −2048…2047). The display store shifts any
+  // negative range up to start at 0 and rescales a 0–1 range to the full Uint16
+  // span; a wider range is taken as a raw value. When the store changes a
+  // measured value (a shift, a clamp, a rounding), the measured values are kept
+  // in `sourceIntensity`, so a measured zero stays zero in every export
+  // whatever else the file holds.
   let intensity: Uint16Array | undefined;
+  let sourceIntensity: Float64Array | undefined;
+  let intensityFacts: SourceIntensityFacts | undefined;
+  let intensityInvalid: Uint8Array | undefined;
   if (hasIntensity) {
-    let iMin = Infinity;
-    let iMax = -Infinity;
-    for (const v of intensityVals) {
-      if (v < iMin) iMin = v;
-      if (v > iMax) iMax = v;
-    }
-    const offset = iMin < 0 ? -iMin : 0;
-    const range = iMax + offset;
-    const scale = range > 0 && range <= 1 ? 65535 : 1;
-    intensity = new Uint16Array(count);
-    for (let p = 0; p < count; p++) {
-      const v = Math.round((intensityVals[p] + offset) * scale);
-      intensity[p] = Math.max(0, Math.min(65535, v));
-    }
+    const store = pcdIntensityStore(Float64Array.from(intensityVals), 'ascii', 0, { shiftNegative: true });
+    intensity = store.intensity;
+    sourceIntensity = store.sourceIntensity;
+    intensityFacts = store.facts;
+    intensityInvalid = store.invalid;
   }
 
-  // Colour — 0–1 floats or 0–255 bytes, decided by the observed maximum.
+  // Colour: 0–255 bytes, or 0–1 when every value is at or below 1 and some
+  // value is written with a decimal point or an exponent. Whole numbers alone
+  // are bytes, however dark, so a point keeps its colour whatever else the
+  // file holds. Where the file could mean either, the load says which was used.
   let colors: Uint8Array | undefined;
-  if (hasColor) {
-    const normalized = colorMax <= 1;
+  let attributeInvalid: Uint8Array | undefined;
+  const colourNotes: string[] = [];
+  const noColourCount = noColour.length;
+  if (hasColor && noColourCount + incompleteColour.length === count) {
+    colourNotes.push(incompleteColour.length === 0
+      ? 'Every point has colour 0,0,0, which PTS reserves for no colour, so the file is read without colour.'
+      : 'No point has a complete colour that is not 0,0,0 (PTS reserves 0,0,0 for no colour), so the file is read without colour.');
+  } else if (hasColor) {
+    const normalized = colorMax <= 1 && fractionalColour;
+    if (colorMax <= 1 && !fractionalColour) {
+      colourNotes.push('Every colour value is a whole number no higher than 1, so colour was read as 0 to 255, not as 0 to 1.');
+    } else if (normalized && wholeRecords > 0) {
+      colourNotes.push(
+        `${wholeRecords.toLocaleString('en-US')} point${wholeRecords === 1 ? ' has' : 's have'} whole-number colour values ` +
+          `no higher than 1 in a file whose other colour values are fractional, so ` +
+          `${wholeRecords === 1 ? 'it was' : 'they were'} read as 0 to 1 like the rest.`,
+      );
+    }
     colors = new Uint8Array(count * 3);
     for (let k = 0; k < count * 3; k++) {
       const v = Math.round(normalized ? rgb[k] * 255 : rgb[k]);
       colors[k] = Math.max(0, Math.min(255, v));
     }
+    if (noColourCount > 0) {
+      attributeInvalid = new Uint8Array(count);
+      for (const p of noColour) attributeInvalid[p] = ATTR_COLOUR_INVALID;
+      colourNotes.push(
+        `${noColourCount.toLocaleString('en-US')} point${noColourCount === 1 ? ' has' : 's have'} colour 0,0,0, ` +
+          `which PTS reserves for no colour, so ${noColourCount === 1 ? 'its' : 'their'} colour is marked unavailable.`,
+      );
+    }
   }
+  if (hasColor && colors && incompleteColour.length > 0) {
+    attributeInvalid ??= new Uint8Array(count);
+    for (const p of incompleteColour) attributeInvalid[p] |= ATTR_COLOUR_INVALID;
+    const n = incompleteColour.length;
+    colourNotes.push(
+      `${n.toLocaleString('en-US')} point${n === 1 ? ' has' : 's have'} a missing or non-numeric colour channel, ` +
+        `so ${n === 1 ? 'its' : 'their'} colour is marked unavailable.`,
+    );
+  }
+  if (intensityInvalid) {
+    attributeInvalid ??= new Uint8Array(count);
+    let n = 0;
+    for (let p = 0; p < count; p++) if (intensityInvalid[p]) { attributeInvalid[p] |= ATTR_INTENSITY_INVALID; n++; }
+    colourNotes.push(
+      `${n.toLocaleString('en-US')} point${n === 1 ? ' has' : 's have'} a missing or non-numeric intensity, ` +
+        `so ${n === 1 ? 'its' : 'their'} intensity is marked unavailable, not read as 0.`,
+    );
+  }
+  noColour.length = 0;
+  incompleteColour.length = 0;
 
   // Release the JS number[] accumulators now the typed outputs are built —
   // the same memory-spike trim loadXyz does (avoids holding the boxed-number
@@ -177,24 +250,33 @@ function loadPtsSync(
   // The line reader already refuses a non-numeric x/y/z, so this is the shared
   // policy standing behind it rather than a second filter: it computes the
   // floored-min origin the survivors deserve and recentres in float64.
-  const clean = sanitizeAndRecenter(global, { colors, intensity });
+  const clean = sanitizeAndRecenter(global, { colors, intensity, sourceIntensity, attributeInvalid });
 
-  // A declared count above the decoded total means point lines went missing —
-  // a truncated or partly-malformed file. The count is informational by spec,
-  // so this warns rather than refusing; every point that decoded is still shown.
+  // A declared count above the decoded total means point lines went missing:
+  // a truncated or partly-malformed file. Every point that decoded is still
+  // shown, and the shortfall is recorded as a truncation so every coverage
+  // surface (the export point basis included) says how many were read.
+  const short = declaredCount !== undefined && count < declaredCount;
+  const truncation: Truncation | undefined = short ? { read: count, declared: declaredCount! } : undefined;
   let metadata = withLoadWarning(
-    undefined,
-    declaredCount !== undefined && count < declaredCount
-      ? `PTS declared ${declaredCount} points but only ${count} were read — the ` +
+    truncation ? { truncation } : undefined,
+    short
+      ? `PTS declared ${declaredCount} points but only ${count} were read: the ` +
           `file may be truncated or contain malformed lines.`
       : undefined,
   );
+  for (const n of colourNotes) metadata = withLoadWarning(metadata, n);
   metadata = withLoadWarning(metadata, clean.warning);
+  if (intensityFacts && clean.attributes.sourceIntensity) {
+    metadata = { ...metadata, spectral: { ...metadata?.spectral, intensity: intensityFacts } };
+  }
 
   return new PointCloud({
     positions: clean.positions,
     colors: clean.attributes.colors,
     intensity: clean.attributes.intensity,
+    sourceIntensity: clean.attributes.sourceIntensity,
+    attributeInvalid: clean.attributes.attributeInvalid,
     origin: clean.origin,
     sourceFormat: 'pts',
     name,

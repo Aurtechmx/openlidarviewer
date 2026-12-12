@@ -13,7 +13,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { PointCloud } from '../src/model/PointCloud';
 import { classSampleOf, cloudClassShareBasis } from '../src/model/classShareBasis';
-import { seedClassLegend } from '../src/app/classLegendRefresh';
+import { legendProvenance, seedClassLegend } from '../src/app/classLegendRefresh';
 import { ClassLegendPanel } from '../src/ui/ClassLegendPanel';
 import { installFakeDom } from './support/measurePanelDom';
 
@@ -97,11 +97,24 @@ describe('class provenance after switching scans', () => {
     reseed(legend, a);
     legend.setDerivedProvenance(true, { confidencePct: 62, warnings: ['Sparse ground'] });
     const caption = captionOf(legend);
-    expect(caption).toContain('Support 0.62');
+    expect(caption).toContain('Ground support 0.62');
     expect(caption).toContain('Sparse ground');
     reseed(legend, cloudOf((i) => (i % 2 ? 2 : 6), 100));
     reseed(legend, a);
     expect(captionOf(legend)).toBe(caption);
+  });
+
+  it('keeps a fill labelled as a fill that kept the file\'s classes when its scan is active again', () => {
+    const a = cloudOf((i) => (i % 2 ? 2 : 1), 100);
+    const filled = a.classification!.slice().map((c) => (c === 1 ? 3 : c));
+    a.attachDerivedClassification(filled, 'm@1', { filled: true });
+    expect(legendProvenance(a)).toBe('filled');
+    expect(legendProvenance(derivedLayer())).toBe('derived');
+    expect(legendProvenance(undefined)).toBeUndefined();
+    const legend = new ClassLegendPanel();
+    seedClassLegend(legend, a.classification, { loaded: a.pointCount, declared: a.declaredPointCount, shares: a.classSample }, legendProvenance(a));
+    expect(legend.classesProvenance()).toBe('filled');
+    expect(captionOf(legend)).toContain("The other classes are the file's own");
   });
 
   it('does not give a scan another scan\'s caption when their derived codes match', () => {
@@ -113,7 +126,7 @@ describe('class provenance after switching scans', () => {
     const captionA = captionOf(legend);
     reseed(legend, b, 'b');
     expect(legend.classificationIsDerived()).toBe(true);
-    expect(captionOf(legend)).not.toContain('Support 0.62');
+    expect(captionOf(legend)).not.toContain('Ground support 0.62');
     expect(captionOf(legend)).not.toContain('Sparse ground');
     reseed(legend, a, 'a');
     expect(captionOf(legend)).toBe(captionA);

@@ -14,8 +14,26 @@
 
 import { DISPLAY_SIG_FIGS, formatVolumeNumber, reducedSampleClause, type UnitSystem, type VolumeRecord } from './types';
 import { noiseExcludedClause } from '../../terrain/ground/classificationFilter';
+import { interpolatedSharePercent, outsideSharePercent } from './volumeSupportRules';
 // Metres → feet, single-sourced: this module used to keep its own copy.
-import { FT_PER_M as FEET_PER_METRE } from '../../units/units';
+import { FT_PER_M as FEET_PER_METRE, UNIT_FACTORS } from '../../units/units';
+
+/**
+ * Which foot an imperial readout uses. A scan whose CRS is in US survey feet
+ * reads in its own foot, labelled "US ft", so a figure matches the file's
+ * native heights; every other scan reads in the international foot ("ft").
+ */
+export type FootKind = 'intl' | 'us';
+const US_FEET_PER_METRE = 1 / UNIT_FACTORS.M_PER_US_FT;
+
+/** True when a metres-per-unit factor is the US survey foot. */
+export function isUsSurveyFoot(metresPerUnit: number | null | undefined): boolean {
+  return typeof metresPerUnit === 'number' && Math.abs(metresPerUnit - UNIT_FACTORS.M_PER_US_FT) < 1e-8;
+}
+
+function footOf(foot: FootKind): { perMetre: number; label: string } {
+  return foot === 'us' ? { perMetre: US_FEET_PER_METRE, label: 'US ft' } : { perMetre: FEET_PER_METRE, label: 'ft' };
+}
 
 /**
  * The measurement stack's honest limitation on a GEOGRAPHIC (degree) CRS.
@@ -119,8 +137,8 @@ export function displayDecimals(
 }
 
 /** Format a length given in metres for the active unit system. */
-export function formatLength(metres: number, system: DisplayUnits): string {
-  return formatBanded(metres, metres, system, true);
+export function formatLength(metres: number, system: DisplayUnits, foot: FootKind = 'intl'): string {
+  return formatBanded(metres, metres, system, true, foot);
 }
 
 /**
@@ -135,7 +153,7 @@ export function formatLengthInBandOf(metres: number, bandMetres: number, system:
 }
 
 /** The banding behind both: `large` allows km and mi. */
-function formatBanded(metres: number, bandMetres: number, system: DisplayUnits, large: boolean): string {
+function formatBanded(metres: number, bandMetres: number, system: DisplayUnits, large: boolean, foot: FootKind = 'intl'): string {
   if (!Number.isFinite(metres)) return '—';
   if (system === 'unverified') return formatUnitUnverified(metres);
   const band = Number.isFinite(bandMetres) ? Math.abs(bandMetres) : Math.abs(metres);
@@ -153,13 +171,14 @@ function formatBanded(metres: number, bandMetres: number, system: DisplayUnits, 
     return `${km.toFixed(displayDecimals(km, 3, 4))} km`;
   }
 
-  const feet = metres * FEET_PER_METRE;
-  const bandFeet = band * FEET_PER_METRE;
+  const ft = footOf(foot);
+  const feet = metres * ft.perMetre;
+  const bandFeet = band * ft.perMetre;
   if (bandFeet < 1) {
     const inches = feet * 12;
     return `${inches.toFixed(displayDecimals(inches, 1, 4))} in`;
   }
-  if (bandFeet < FEET_PER_MILE || !large) return `${feet.toFixed(displayDecimals(feet, 2, 4))} ft`;
+  if (bandFeet < FEET_PER_MILE || !large) return `${feet.toFixed(displayDecimals(feet, 2, 4))} ${ft.label}`;
   const miles = feet / FEET_PER_MILE;
   return `${miles.toFixed(displayDecimals(miles, 3, 4))} mi`;
 }
@@ -175,11 +194,12 @@ function formatBanded(metres: number, bandMetres: number, system: DisplayUnits, 
  * not "40.0 cm". Holding one unit is also what makes a column of elevations
  * comparable at a glance, which is the whole point of printing them.
  */
-export function formatElevation(metres: number, system: DisplayUnits): string {
+export function formatElevation(metres: number, system: DisplayUnits, foot: FootKind = 'intl'): string {
   if (!Number.isFinite(metres)) return '—';
   if (system === 'unverified') return formatUnitUnverified(metres);
   if (system === 'metric') return `${metres.toFixed(2)} m`;
-  return `${(metres * FEET_PER_METRE).toFixed(2)} ft`;
+  const ft = footOf(foot);
+  return `${(metres * ft.perMetre).toFixed(2)} ${ft.label}`;
 }
 
 /** Format an area given in square metres for the active unit system. */
@@ -217,11 +237,12 @@ export function formatArmAngle(degrees: number): string {
 }
 
 /**
- * Format a slope grade as a percentage. A non-finite grade means the pair is
- * vertical (zero run), which reads as "vertical" rather than a number.
+ * Format a slope grade as a percentage with two decimals, as the profile sheet
+ * and the report print it. A non-finite grade means the pair is vertical (zero
+ * run), which reads as "vertical" rather than a number.
  */
 export function formatGrade(percent: number): string {
-  return Number.isFinite(percent) ? `${percent.toFixed(1)}%` : 'vertical';
+  return Number.isFinite(percent) ? `${percent.toFixed(2)}%` : 'vertical';
 }
 
 /**
@@ -264,7 +285,8 @@ export function formatFramedBearing(azimuthDeg: number, frame: BearingFrame): st
 /**
  * Format a profile measurement's headline readout — a single compact line
  * that captures the 3D length and the vertical drop with grade, matching the
- * tags an engineer reads off a paper cross-section card.
+ * tags an engineer reads off a paper cross-section card. The length is labelled
+ * 3D (the slope length); {@link formatProfileHeadlineNote} gives the horizontal one.
  */
 export function formatProfileHeadline(
   length3d: number,
@@ -278,12 +300,32 @@ export function formatProfileHeadline(
   const [len, drop] = fmtLen
     ? [fmtLen(length3d), fmtLen(Math.abs(verticalDrop))]
     : formatLengthsInSharedUnit([length3d, Math.abs(verticalDrop)], system);
-  const grade = formatGrade(gradePercent);
+  // The grade takes the same minus sign as the height change beside it.
+  const grade = formatGrade(gradePercent).replace(/^-/, '−');
   let sign: string;
   if (verticalDrop < 0) sign = '−';
   else if (verticalDrop > 0) sign = '+';
   else sign = '';
-  return `${len}  · Δh ${sign}${drop}  · ${grade}`;
+  return `3D ${len}  · Δh ${sign}${drop}  · ${grade}`;
+}
+
+/** What a profile headline is read between. */
+export const PROFILE_PICKED_POINTS = 'Between the picked points';
+
+/**
+ * The line under a profile headline: the figures are read between the picked
+ * points, and the grade is the drop over this horizontal distance. The
+ * distance shares the unit and decimals of the scene's run label.
+ */
+export function formatProfileHeadlineNote(
+  length3d: number,
+  verticalDrop: number,
+  lengthHorizontal: number,
+  system: UnitSystem,
+  fmtLen?: (v: number) => string,
+): string {
+  const run = fmtLen ? fmtLen(lengthHorizontal) : formatLengthsInSharedUnit([length3d, Math.abs(verticalDrop), lengthHorizontal], system)[2];
+  return `${PROFILE_PICKED_POINTS} · horizontal ${run}`;
 }
 
 /**
@@ -307,8 +349,9 @@ export function formatLengthRender(
   renderUnits: number,
   unitToMetres: number,
   system: UnitSystem,
+  foot: FootKind = 'intl',
 ): string {
-  return formatLength(renderUnits * safeFactor(unitToMetres), system);
+  return formatLength(renderUnits * safeFactor(unitToMetres), system, foot);
 }
 
 /** Format an area given in square render (source) units. */
@@ -353,6 +396,20 @@ export function formatVolume(cubicMetres: number, system: UnitSystem): string {
   return `${formatVolumeNumber(cubicFeet / 27)} yd³`;
 }
 
+/** What a box drawn as a clip region states in place of a height and a volume. */
+export const BOX_CLIP_REGION_NOTE = 'clip region: full scan height';
+
+/**
+ * A box headline as its sides and its clip-region statement. The result card
+ * shows the statement on a second line and the scene label leaves it out; the
+ * list, the copied text and the exports keep the one-line headline. `note` is
+ * null for every headline that is not a clip region's.
+ */
+export function splitBoxClipNote(value: string): { figure: string; note: string | null } {
+  if (!value.endsWith(BOX_CLIP_REGION_NOTE)) return { figure: value, note: null };
+  return { figure: value.slice(0, -BOX_CLIP_REGION_NOTE.length).replace(/\s*·\s*$/, ''), note: BOX_CLIP_REGION_NOTE };
+}
+
 /**
  * Format a Box measurement's headline — `W × D × H · volume`. The three
  * axis lengths read left to right, matching the per-axis order a surveyor
@@ -370,7 +427,7 @@ export function formatBoxHeadline(
   // NaN height: a clip region, footprint only. NaN volume: no height, withheld.
   if (Number.isNaN(height)) {
     const sides = fmtLen ? [fmtLen(width), fmtLen(depth)] : (() => { const u = sharedLengthUnit([width, depth], system); return [width, depth].map((x) => inSharedUnit(x, u)); })();
-    return `${sides[0]} × ${sides[1]}  · clip region: full scan height`;
+    return `${sides[0]} × ${sides[1]}  · ${BOX_CLIP_REGION_NOTE}`;
   }
   const noHeight = Number.isNaN(volume) ? 'no volume: set a height' : null;
   if (fmtLen) return `${fmtLen(width)} × ${fmtLen(depth)} × ${fmtLen(height)}  · ${noHeight ?? fmtVol(volume)}`;
@@ -497,11 +554,13 @@ const EXCLUDED_FRACTION_SHOWN = 0.005;
 export function volumeCaveatClauses(v: VolumeRecord): string[] {
   const out: string[] = [];
   if (v.interpolatedFraction !== undefined) {
-    out.push(`${(v.interpolatedFraction * 100).toFixed(0)}% interpolated` +
+    out.push(`${interpolatedSharePercent(v.interpolatedFraction)} interpolated` +
       (v.interpolatedFraction > LOW_CONFIDENCE_INTERPOLATED_FRACTION ? ' (low confidence)' : ''));
-    if (v.excludedFraction !== undefined && v.excludedFraction > EXCLUDED_FRACTION_SHOWN) {
-      out.push(`${(v.excludedFraction * 100).toFixed(0)}% outside scan, left out`);
-    }
+  }
+  // Printed whatever other share the record carries: a restored record may
+  // hold the excluded share alone.
+  if (v.excludedFraction !== undefined && v.excludedFraction > EXCLUDED_FRACTION_SHOWN) {
+    out.push(`${outsideSharePercent(v.excludedFraction)} outside scan, left out`);
   }
   if (v.gridAuthority === 'preview') {
     out.push(v.gridAuthorityReason ? `PREVIEW (${v.gridAuthorityReason})` : 'PREVIEW');
@@ -513,17 +572,22 @@ export function volumeCaveatClauses(v: VolumeRecord): string[] {
   return out;
 }
 
-/** True when the record carries no fill / cut / net (a withheld grid figure). */
 /**
- * The base-level clause a polygon volume carries under its headline, in the
- * copied text and in the PDF row. `datumKnown` false marks the level as local:
- * the scene has no shared datum, so the height is a render height, not an
- * elevation.
+ * The base-level clause a volume carries under its headline, in the copied
+ * text and in the PDF row, naming the rule the level came from. A polygon
+ * volume uses the median of its outline's vertex heights. A lasso volume
+ * (`lowestGround` given) uses the lowest ground inside its footprint, with
+ * the spread the lasso result shows when the record kept it. `datumKnown`
+ * false marks the level as local: the scene has no shared datum, so the
+ * height is a render height, not an elevation.
  */
-export function volumeBaseLevelClause(level: string, datumKnown: boolean): string {
-  return `Base level ${level}${datumKnown ? '' : ', local'} (median of the outline's vertex heights)`;
+export function volumeBaseLevelClause(level: string, datumKnown: boolean, lowestGround?: { readonly spread: string | null }): string {
+  const rule = !lowestGround ? "median of the outline's vertex heights"
+    : lowestGround.spread ? `lowest ground, ±${lowestGround.spread}` : 'lowest ground';
+  return `Base level ${level}${datumKnown ? '' : ', local'} (${rule})`;
 }
 
+/** True when the record carries no fill / cut / net (a withheld grid figure). */
 export function volumeFiguresWithheld(v: VolumeRecord): boolean {
   return v.fill === undefined || v.cut === undefined || v.net === undefined;
 }

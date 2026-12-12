@@ -11,19 +11,19 @@ import {
 } from './helpers';
 
 /**
- * Keyboard cell inspection — three findings from the v0.7.0 keyboard-audit
- * lane, all in surfaces whose whole feature was a click-to-inspect canvas:
+ * Keyboard cell inspection — three v0.7.0 keyboard fixes,
+ * all in surfaces whose whole feature was a click-to-inspect canvas:
  *
- *   ANALYSIS-F1: the Range Frame Workbench's acquisition-grid canvas had no
+ *   The Range Frame Workbench's acquisition-grid canvas had no
  *   tabIndex, no role, and no keydown handler — the hover/click cell
  *   inspection ("THE SPLIT THAT MATTERS", RangeWorkbench.ts's own words) was
  *   entirely unreachable without a pointer.
  *
- *   ANALYSIS-F2: the Analyse panel's sampled raster tiles (canopy height,
+ *   The Analyse panel's sampled raster tiles (canopy height,
  *   coverage/trust, relief) were the same shape of defect — a bare `click`
  *   listener on an unfocusable canvas.
  *
- *   ANALYSIS-F9: the profile chart's corner Expand button sat, focusable,
+ *   The profile chart's corner Expand button sat, focusable,
  *   inside a chartWrap that already carried the identical action as
  *   role="button" + tabIndex=0 — a redundant tab stop with the same
  *   accessible name.

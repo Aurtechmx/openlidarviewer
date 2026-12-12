@@ -11,7 +11,7 @@
 .olv-sl-empty {
   margin: 0;
   color: var(--text-dim);
-  font-size: var(--text-sm);
+  font-size: var(--text-body); line-height: var(--leading-body);
 }
 .olv-sl-actions {
   display: flex;
@@ -61,7 +61,7 @@
   text-align: left;
   padding-bottom: var(--space-xs);
   color: var(--text-dim);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm); line-height: var(--leading-body);
 }
 .olv-sl-table th {
   text-align: left;

@@ -12,8 +12,7 @@ The `CHANGELOG.md` records the same date under the matching version heading.
 
 The exact git commit, the tag, and a SHA-256 for every release artifact are
 recorded in `release-manifest-v0.7.2-alpha.1.json`, which ships with the release
-assets rather than inside this source tree, since a file cannot carry its own
-commit hash. `SHA256SUMS` lists a digest for each file, and `npm run
+assets rather than inside this source tree. `SHA256SUMS` lists a digest for each file, and `npm run
 release:verify` walks that chain from the tag to the commit to every artifact
 hash.
 
@@ -27,14 +26,13 @@ development runs.
 - `docs/releases/RELEASE_NOTES_v0.7.2-alpha.1.md`: what changed in this release.
 - `docs/releases/VALIDATION_REPORT_v0.7.2-alpha.1.md`: what was tested and what was not.
 - `docs/releases/KNOWN_LIMITATIONS_v0.7.2-alpha.1.md`: the documented limits.
-- `REPRODUCIBILITY.md` and `docs/releases/REPRODUCIBILITY_v0.7.2-alpha.1.md`: how to rebuild, test,
-  and regenerate the reported figures. The versioned file ties each figure to
-  the command that produces it.
+- `docs/governance/REPRODUCIBILITY.md` and `docs/releases/REPRODUCIBILITY_v0.7.2-alpha.1.md`: how to rebuild, test,
+  and regenerate the reported figures.
 - `docs/project/CLAIMS_AND_LIMITATIONS.md`: the canonical policy for what the project claims
   and the vocabulary it uses, including the E0 to E6 evidence ladder.
-- `docs/project/STABILITY_POLICY.md`: what this stable version freezes and how frozen things
+- `docs/project/STABILITY_POLICY.md`: what a stable version freezes and how frozen things
   change.
-- `ARTIFACT_EVALUATION.md`: a reviewer's quickstart.
+- `docs/governance/ARTIFACT_EVALUATION.md`: a reviewer's quickstart.
 
 ## Dependencies and attribution
 

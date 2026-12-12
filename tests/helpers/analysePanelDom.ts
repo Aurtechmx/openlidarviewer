@@ -109,8 +109,13 @@ export class FakeEl {
     t._text = v;
     return t;
   }
-  addEventListener(): void {
-    /* no-op */
+  private readonly _listeners: Record<string, Array<(event?: unknown) => void>> = {};
+  addEventListener(type?: string, fn?: (event?: unknown) => void): void {
+    if (type && fn) (this._listeners[type] ??= []).push(fn);
+  }
+  /** Run the listeners added for `type`, as a user event would. */
+  fire(type: string, event?: unknown): void {
+    for (const fn of this._listeners[type] ?? []) fn(event);
   }
   blur(): void {
     /* no-op */

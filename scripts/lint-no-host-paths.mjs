@@ -82,12 +82,10 @@ const DESCRIBES_THE_PATTERN = new Map([
 /**
  * Identifiers of the machine running the check.
  *
- * Only path-shaped values qualify. An earlier version also matched the bare
- * account name, which fails on a CI runner: the account there is `runner`, and
- * the workflows legitimately contain that word many times over. It also matched
- * a hyphenated temporary directory, and on Linux `/tmp` flattens to `tmp`,
- * which appears in .gitignore. A pattern that common reports the whole
- * repository and teaches everyone to ignore the check.
+ * Only path-shaped values qualify. The bare account name is not matched,
+ * because on a CI runner the account is `runner` and the workflows contain that
+ * word many times. A hyphenated temporary directory is not matched either: on
+ * Linux `/tmp` flattens to `tmp`, which appears in .gitignore.
  *
  * A value is used only when it is long enough and carries a separator, so it
  * names a location rather than a word. The leak this exists to catch is the

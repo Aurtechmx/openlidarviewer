@@ -1,11 +1,10 @@
 /**
- * eptBinaryDecode.test.ts — size-8 attribute decoding (the scientific-audit
- * A1 fix). The decoder used to read EVERY 8-byte attribute as Float64; an
- * int64/uint64 attribute (a layout Entwine permits, including for X/Y/Z)
- * had its two's-complement bits reinterpreted as IEEE-754 and decoded to
- * garbage. Now size-8 branches on the schema's declared type, converts
- * integers to Number only when exactly representable, and throws a typed
- * malformed-file error beyond ±(2^53 − 1).
+ * eptBinaryDecode.test.ts — size-8 attribute decoding.
+ * An 8-byte attribute is decoded by the schema's declared type, not always
+ * as Float64: an int64/uint64 attribute (a layout Entwine permits, including
+ * for X/Y/Z) read as IEEE-754 would decode to garbage. Integers convert to
+ * Number only when exactly representable; beyond ±(2^53 − 1) the decoder
+ * throws a typed malformed-file error.
  *
  * All expectations are hand-computed from the written byte values.
  */
@@ -99,7 +98,7 @@ test('a uint64 value beyond 2^53 − 1 throws; one within range converts exactly
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// RGB bit-depth: ONE dataset-level decision (the scientific-audit A2 fix).
+// RGB bit-depth: ONE dataset-level decision.
 // LAS-heritage 16-bit RGB is ambiguous — some writers stuff 8-bit values into
 // the low byte; the old unconditional >> 8 rendered those clouds black.
 // ─────────────────────────────────────────────────────────────────────────────

@@ -34,6 +34,8 @@
  *   - Lohani & Ghosh 2017 (Springer NASI A) — USGS Base Spec / ALS density.
  */
 
+import { interpretationLevelText } from '../science/sourceInterpretation';
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Public types
 // ─────────────────────────────────────────────────────────────────────────────
@@ -201,11 +203,15 @@ export function classify(signals: ScanSignals): ProvenanceFingerprint {
         ...verdict,
         signals: [
           ...verdict.signals,
-          `Format ${signals.sourceFormat.toUpperCase()} read from the file content, interpretation level ${signals.interpretationLevel}`,
+          `Format ${signals.sourceFormat.toUpperCase()} read from the file content, interpretation level ${interpretationLevelText(signals.interpretationLevel)}`,
         ],
       }
     : verdict;
 }
+
+/** Disclaimer for a verdict whose aerial ranges were ruled out. */
+const UNDETERMINED_DISCLAIMER =
+  'The capture method is not determined, so no accuracy ribbon is shown.';
 
 /** Airborne capture types the ground guards rule out. */
 const AERIAL_CAPTURE_TYPES: ReadonlySet<CaptureType> = new Set<CaptureType>([
@@ -241,11 +247,12 @@ function ruleOutAerialCapture(
     // capture type the verdict had just set to `unknown` into the headline of
     // every report the scan produced.
     label: basis === 'declaration'
-      ? 'Ground-based scan — capture method not determined'
+      ? 'Ground-based scan: capture method not determined'
       : 'Capture method not determined',
     signals: [...fp.signals, ...reasons],
     bounds: [],
-    disclaimer: fp.disclaimer,
+    // The airborne ranges are dropped, so the disclaimer written for them goes too.
+    disclaimer: UNDETERMINED_DISCLAIMER,
   };
 }
 
@@ -257,7 +264,7 @@ function ruleOutAerialCapture(
 function declaredGroundReasons(signals: ScanSignals): readonly string[] {
   if (!signals.declaredGroundInstrument) return [];
   return [
-    `File declares a ground-based instrument set-up (${signals.declaredGroundInstrument}) — ` +
+    `File declares a ground-based instrument set-up (${signals.declaredGroundInstrument}): ` +
       'airborne capture ruled out by the file\'s own declarations.',
   ];
 }
@@ -811,7 +818,7 @@ function spaceborneFingerprint(
       },
       {
         label: 'Effective ground sampling',
-        value: 'Sparse by mission design — not point clouds in the usual sense',
+        value: 'Sparse by mission design: not point clouds in the usual sense',
         source: 'Bolcek 2025 §4',
       },
     ],

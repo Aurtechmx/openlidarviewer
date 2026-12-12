@@ -86,28 +86,33 @@ export function collectReleaseTruthProblems(read) {
   if (baseText == null) {
     problems.push('docs/validation/monolith-size-baseline.json is missing — cannot check monolith counts.');
   } else {
-    const base = JSON.parse(baseText);
-    const withSep = (n) => n.toLocaleString('en-US'); // 7521 -> "7,521"
-    const expected = new Set(Object.values(base.files).map((f) => withSep(f.lines)));
-    const expectedList = [...expected].join(', ');
-    for (const doc of published ? [ARCHMAP] : [KNOWN, ARCHMAP]) {
-      const text = read(doc);
-      if (text == null) {
-        problems.push(`${doc} is missing — cannot check monolith counts.`);
-        continue;
-      }
-      for (const m of text.matchAll(/\b7,\d{3}\b/g)) {
-        if (!expected.has(m[0])) {
-          problems.push(
-            `${doc} states monolith count "${m[0]}", but the ratchet baseline ` +
-              `(docs/validation/monolith-size-baseline.json) says ${expectedList}. ` +
-              `Update the doc to the current line counts.`,
-          );
+    let base = null;
+    try { base = JSON.parse(baseText); } catch (err) {
+      problems.push(`docs/validation/monolith-size-baseline.json is not valid JSON; it may hold an unresolved merge conflict. ${err.message}`);
+    }
+    if (base) {
+      const withSep = (n) => n.toLocaleString('en-US'); // 7521 -> "7,521"
+      const expected = new Set(Object.values(base.files).map((f) => withSep(f.lines)));
+      const expectedList = [...expected].join(', ');
+      for (const doc of published ? [ARCHMAP] : [KNOWN, ARCHMAP]) {
+        const text = read(doc);
+        if (text == null) {
+          problems.push(`${doc} is missing — cannot check monolith counts.`);
+          continue;
         }
-      }
-      for (const f of Object.values(base.files)) {
-        if (!text.includes(withSep(f.lines))) {
-          problems.push(`${doc} never states the current count ${withSep(f.lines)} for a monolith.`);
+        for (const m of text.matchAll(/\b7,\d{3}\b/g)) {
+          if (!expected.has(m[0])) {
+            problems.push(
+              `${doc} states monolith count "${m[0]}", but the ratchet baseline ` +
+                `(docs/validation/monolith-size-baseline.json) says ${expectedList}. ` +
+                `Update the doc to the current line counts.`,
+            );
+          }
+        }
+        for (const f of Object.values(base.files)) {
+          if (!text.includes(withSep(f.lines))) {
+            problems.push(`${doc} never states the current count ${withSep(f.lines)} for a monolith.`);
+          }
         }
       }
     }
@@ -191,24 +196,23 @@ export function collectReleaseTruthProblems(read) {
     }
   }
 
-  // ── 4. Dependency-audit doc names the current release ─────────────────────
+  // ── 4. Dependencies doc names the current release ─────────────────────
   {
     const text = read(DEPS);
     if (text == null) problems.push(`${DEPS} is missing.`);
     else {
-      const h = text.match(/^#\s*Dependency audit\s*(?:[—-]\s*|\()v([0-9][0-9A-Za-z.\-]*)/m);
-      if (!h) problems.push(`${DEPS} has no "# Dependency audit (vX.Y.Z)" heading to check.`);
+      const h = text.match(/^#\s*Dependencies\s*(?:[—-]\s*|\()v([0-9][0-9A-Za-z.\-]*)/m);
+      if (!h) problems.push(`${DEPS} has no "# Dependencies (vX.Y.Z)" heading to check.`);
       else if (h[1] !== version) {
-        problems.push(`${DEPS} is headed "v${h[1]}", expected v${version} — it is a stale audit record.`);
+        problems.push(`${DEPS} is headed "v${h[1]}", expected v${version} — it is a stale dependencies record.`);
       }
     }
   }
 
   // ── 4b. Dependency audit names the canonical toolchain, not a stale one ──
-  // The heading check above caught a document still titled for the previous
-  // release. It did not catch one titled correctly while recording the wrong
-  // runtime: the audit shipped saying Node 26 / npm 11 after the project had
-  // pinned 22.17.1 / 10.9.2. Derive the expected strings from .nvmrc and the
+  // The heading check above catches a document still titled for the previous
+  // release. It does not catch one titled correctly while recording the wrong
+  // runtime. Derive the expected strings from .nvmrc and the
   // packageManager pin so this check moves when the pins move.
   {
     const text = read(DEPS);

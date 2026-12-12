@@ -9,7 +9,7 @@ and dataset whose precondition is not met is recorded as VOID.
 ## Why a v3
 
 v2 (`render-budget-calibration-v2.md`, records
-`validation/performance/render-budget-calibration/2026-09-27-c4101a9d-mbp-local-v2-{4x,6x}-{A,B}.json`)
+`validation/performance/render-budget-calibration/2026-09-27-c4101a9d-*-v2-{4x,6x}-{A,B}.json`)
 was VOID at 4x on both datasets, VOID at 6x on A, and FAIL at 6x on B (first
 render +135 ms on orbit and +103 ms on flythrough, flythrough p95 ratio 1.053).
 The v2 warm-up sampled the frames right after a load, while the scan streams in
@@ -38,8 +38,8 @@ drawn while the camera is moving.
   found that frame moving. Still frames are skipped and do not count toward
   either bound.
 - End: the warm-up ends at the first of N = 30 moving frames or T = 2000 ms of
-  summed moving-frame time. These are the v1 and v2 bounds, now counted over
-  moving frames only.
+  summed moving-frame time. Same bounds as v1 and v2, counted over moving
+  frames only.
 - Minimum: if the warm-up ends with fewer than 10 moving frames (the time bound
   reached first), the calibrated level is 0.
 - Pick: the p95 of the sampled moving frames (nearest rank) goes through the
@@ -92,7 +92,7 @@ As v2:
 - Order: 4x dataset A, 4x dataset B, 6x dataset A, 6x dataset B.
 - The harness selects v3 with `OLV_CAL_AB_PROTOCOL=v3`, which changes only the
   record name, state directory and protocol path.
-- Machine sharing: other agents run e2e on this Mac. Each dataset session holds
+- Machine sharing: other e2e runs share the machine. Each dataset session holds
   the shared e2e lock from its first run to its evaluation, and runs its own
   preview server on a port other than 4173. The record states that the lock was
   held for the whole session.

@@ -29,6 +29,7 @@
  * thread for more than one frame's work.
  */
 
+import { creditLines, shortCredit, type SourceCredit } from '../model/sourceCredit';
 import { GifWriter } from './gifEncoder';
 import { asciiFold } from './safeText';
 import { viridis } from '../ui/fieldSimulation/labColormaps';
@@ -257,6 +258,8 @@ export interface WatershedFacts {
   readonly outletCol: number;
   readonly outletRow: number;
   readonly sourceName: string | null;
+  /** Credits of the analysed layers. */
+  readonly sourceCredits?: readonly SourceCredit[];
   readonly conditioning: 'raw' | 'priority-flood';
   /** Cell lengths in metres, or null when the horizontal scale is not resolved. */
   readonly cellMetres: { readonly x: number; readonly y: number } | null;
@@ -323,10 +326,10 @@ export function watershedCaption(f: WatershedFacts, unit: FlowLengthUnit, downsa
     `Cells: col counts from the west, row from the south, both from 0. CRS ${f.crsName ?? 'not resolved'} · ${north} · OpenLiDARViewer ${f.version} · ${f.dateIso.slice(0, 10)}`,
   ];
   const title = `Catchment of outlet col ${f.outletCol}, row ${f.outletRow}`;
-  const subtitle = f.sourceName ?? 'Unnamed scan';
+  const subtitle = [f.sourceName ?? 'Unnamed scan', ...creditLines(f.sourceCredits).map(shortCredit)].join('  ·  ');
   const commentText = [
     'OpenLiDARViewer Flow Pulse watershed animation (SIMULATED).',
-    title, subtitle, ...footer,
+    title, subtitle, ...footer, ...creditLines(f.sourceCredits),
     `Frames reveal cells by D8 flow length to the outlet (${unit === 'm' ? 'metres' : 'cell lengths'}); the last frame holds the whole catchment.`,
   ].join('\n');
   // GIF comments are 7-bit ASCII.

@@ -35,8 +35,8 @@ const supported = (over: Partial<ContourPermitContext> = {}): ContourPermitConte
 const ready: ExportCapabilityVerdict = { readiness: 'ready', reasonCode: 'GROUND_TRUSTED', reason: 'Trusted ground.' };
 const REVIEW: readonly ExportCapabilityVerdict[] = [
   { readiness: 'review', reasonCode: 'SAMPLED', reason: 'Only a sample of the scan was read, so a surface can be built for inspection but a whole-dataset product is withheld until the full cloud is analysed.' },
-  { readiness: 'review', reasonCode: 'RESIDENT_ONLY', reason: 'Only the resident streaming set is loaded, so a surface can be built for inspection but a whole-dataset product is withheld until the full cloud is graded.' },
-  { readiness: 'review', reasonCode: 'GROUND_DERIVED', reason: 'No trusted ground class is present, so ground is derived by the filter; the surface carries lower confidence than one built from classified ground.' },
+  { readiness: 'review', reasonCode: 'RESIDENT_ONLY', reason: 'A surface can be built from the resident streaming set for inspection. A whole-dataset product is withheld, because the resident set of a streamed scan changes with the view.' },
+  { readiness: 'review', reasonCode: 'GROUND_DERIVED', reason: "Ground is not confirmed as the producer's class 2 as delivered, so the surface carries lower confidence than one built from producer ground." },
   { readiness: 'review', reasonCode: 'UNIT_UNKNOWN', reason: 'The linear unit is unconfirmed, so the surface can be built for inspection but its georeferenced export is withheld.' },
   { readiness: 'review', reasonCode: 'POINT_TOTAL_UNSTATED', reason: 'The source states no point total.' },
 ];

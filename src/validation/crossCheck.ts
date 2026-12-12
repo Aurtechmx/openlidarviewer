@@ -158,7 +158,7 @@ export function crossCheck(
   const biasSign = meanDiff >= 0 ? '+' : '';
   let summary: string;
   if (lengthMismatch && !allowPartial) {
-    summary = `Grid length mismatch (${ours.length} vs ${reference.length}); not aligned — resample onto a common grid before comparing.`;
+    summary = `Grid length mismatch (${ours.length} vs ${reference.length}); not aligned: resample onto a common grid before comparing.`;
   } else if (verdict === 'insufficient') {
     summary = `Insufficient overlap: ${count} comparable cells (< ${minCells}).`;
   } else {
@@ -189,7 +189,7 @@ export function pendingCrossCheck(): CrossCheckReport {
     meanDiff: 0,
     withinTolFraction: 0,
     toleranceAbs: 0,
-    summary: 'No independent reference output supplied — cross-check pending.',
+    summary: 'No independent reference output supplied: cross-check pending.',
   };
 }
 

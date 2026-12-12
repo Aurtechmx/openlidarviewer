@@ -55,6 +55,8 @@ export interface SessionLayerRecord {
   /** The canonical source-fingerprint key the id is anchored on. */
   readonly sourceFingerprint: string;
   readonly contentFingerprint?: string;
+  /** SHA-256 of the whole source file, when it was computed. */
+  readonly sha256?: string;
   /** The display label at export time. Disclosure only; never an identity. */
   readonly sourceName: string;
   /** The layer's own origin, as its FILE declared it, in source-CRS units (Float64). */
@@ -72,6 +74,26 @@ export interface SessionLayerRecord {
   readonly upAxis: FrameUpAxis;
 }
 
+/**
+ * A layer's source identity without a placement: what a session records for a
+ * layer it names outside any project frame (a group member), so a fresh page
+ * can find the same source among its open layers.
+ */
+export type SessionLayerSource = Omit<SessionLayerRecord, 'sourceToProject'>;
+
+/**
+ * Read one stored {@link SessionLayerSource}, or null when it is malformed.
+ * Checked by the same rules as a frame record, with no placement to check.
+ */
+export function parseSessionLayerSource(raw: unknown): SessionLayerSource | null {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
+  const layer = { ...(raw as Record<string, unknown>), sourceToProject: [0, 0, 0] };
+  const frame = { projectOrigin: [0, 0, 0], layers: [layer] };
+  if (validateSessionProjectFrame(frame).length > 0) return null;
+  const { sourceToProject: _placement, ...source } = normalizeRecord(layer);
+  return source;
+}
+
 /** The project's shared frame and every layer expressed in it. */
 export interface SessionProjectFrame {
   /** The one origin every placed layer maps into, in source-CRS units (Float64). */
@@ -84,6 +106,8 @@ export interface SessionFrameLayerInput {
   readonly layerId: string;
   readonly sourceFingerprint: string;
   readonly contentFingerprint?: string;
+  /** SHA-256 of the whole source file, when it was computed. */
+  readonly sha256?: string;
   readonly sourceName: string;
   readonly sourceOrigin: Vec3;
   readonly crs?: SerializedResolvedCrs;
@@ -222,8 +246,8 @@ export function validateSessionProjectFrame(frame: unknown): string[] {
 function refuse(reasons: readonly string[]): never {
   throw new Error(
     `Session project frame is inconsistent: ${reasons.join('; ')}. `
-      + 'Refusing rather than guessing, because the frame decides where every saved '
-      + 'measurement and annotation is read back.',
+      + 'The file is not opened: the frame decides where every saved measurement '
+      + 'and annotation is read back.',
   );
 }
 
@@ -235,6 +259,7 @@ function normalizeRecord(raw: Record<string, unknown>): SessionLayerRecord {
     layerId: raw.layerId as string,
     sourceFingerprint: raw.sourceFingerprint as string,
     ...(contentFingerprint ? { contentFingerprint } : {}),
+    ...(typeof raw.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(raw.sha256) ? { sha256: raw.sha256.toLowerCase() } : {}),
     sourceName: raw.sourceName as string,
     sourceOrigin: toVec3(raw.sourceOrigin as Vec3),
     sourceToProject: toVec3(raw.sourceToProject as Vec3),
@@ -294,6 +319,7 @@ export function buildSessionProjectFrame(input: SessionFrameInput): SessionProje
       layerId: l.layerId,
       sourceFingerprint: l.sourceFingerprint,
       ...(l.contentFingerprint ? { contentFingerprint: l.contentFingerprint } : {}),
+      ...(l.sha256 ? { sha256: l.sha256 } : {}),
       sourceName: l.sourceName,
       sourceOrigin: toVec3(l.sourceOrigin),
       sourceToProject,
@@ -407,8 +433,8 @@ export function assertOwnershipWithinFrame(
     .join(', ');
   throw new Error(
     `Session ${kind} name a layer the project frame does not contain (${named}). `
-      + 'Refusing rather than guessing, because work whose owning layer is missing would '
-      + 'otherwise be read in whatever frame happens to be open.',
+      + 'The file is not opened: work without its layer would be read in whatever '
+      + 'frame is open.',
   );
 }
 
@@ -490,7 +516,8 @@ export function carryHeldSessionWork(
   const oldRec = new Map(held.layers.map((r) => [r.layerId, r]));
   const newRec = new Map<string, SessionLayerRecord>();
   for (const r of held.layers) {
-    const same = frame.layers.filter((l) => l.sourceFingerprint === r.sourceFingerprint && !sessionContentsDiffer(l.contentFingerprint, r.contentFingerprint) && sameOrigin(l.sourceOrigin, r.sourceOrigin) && l.upAxis === r.upAxis);
+    // Work on another revision keeps its own record, so a later restore still asks.
+    const same = frame.layers.filter((l) => l.sha256 === r.sha256 && l.sourceFingerprint === r.sourceFingerprint && !sessionContentsDiffer(l.contentFingerprint, r.contentFingerprint) && sameOrigin(l.sourceOrigin, r.sourceOrigin) && l.upAxis === r.upAxis);
     if (same.length === 1) {
       idOf.set(r.layerId, same[0]!.layerId);
       newRec.set(r.layerId, same[0]!);

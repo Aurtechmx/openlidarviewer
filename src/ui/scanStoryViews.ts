@@ -44,6 +44,9 @@ export function renderDatasetStoryCard(story: ScanStory): HTMLElement {
       ]),
     ]),
     el('div', { className: 'olv-story-headline', text: story.headline }),
+    // The terrain verdict's own cause, as the Terrain panel states it, apart
+    // from the scan's primary limiter (shown once when they are the same).
+    ...(story.verdictCause && story.verdictCause !== story.primaryLimiter ? [row('Terrain verdict', story.verdictCause)] : []),
     row('Primary limiter', story.primaryLimiter),
     row('Best for', join(story.bestFor)),
   );
@@ -84,6 +87,18 @@ export function exportHealthHeader(health: ExportHealth): { readonly text: strin
   return { text: n > 0 ? `Review before hand-off · ${count}` : 'Review before hand-off', tone: 'review' };
 }
 
+/** The calm rows of each block built here, for {@link calmHealthRows}. */
+const CALM_ROWS = new WeakMap<object, HTMLElement[]>();
+
+/**
+ * The rows of a block from {@link renderExportHealthPanel} that a host may
+ * fold away: the ones in a good or info state. A caution or blocked row, and
+ * the scope row while a clip limits it, are never among them.
+ */
+export function calmHealthRows(panel: HTMLElement): HTMLElement[] {
+  return CALM_ROWS.get(panel) ?? [];
+}
+
 /**
  * The Export Health summary — the content of the pre-export confirmation. The
  * host adds the Export / Cancel controls around it.
@@ -122,16 +137,25 @@ export function renderExportHealthPanel(
     panel.append(list);
   }
 
-  const rows = el('div', { className: 'olv-health-rows' });
-  for (const r of health.rows) {
-    rows.append(
-      el('div', { className: `olv-health-row is-${r.tier}` }, [
-        renderStateGlyph(stateFromHealthTier(r.tier), r.label),
-        el('span', { className: 'olv-health-k', text: r.label }),
-        el('span', { className: 'olv-health-v', text: r.label === 'Scan scope' && actions.scope ? actions.scope : r.value }),
-      ]),
-    );
-  }
-  panel.append(rows);
+  // A row is calm when it reports nothing to act on. The scope row is not calm
+  // while a clip limits what is written, whatever its own state says.
+  const calm: HTMLElement[] = [];
+  // A row whose fact an item above already states is left out; the scope row
+  // stays while a clip limits it, since the clip is a fact the item does not state.
+  const shown = health.rows.filter((r) => !r.restatesItem || (r.label === 'Scan scope' && !!actions.scope));
+  const built = shown.map((r) => {
+    const clipped = r.label === 'Scan scope' && !!actions.scope;
+    const isCalm = (r.tier === 'good' || r.tier === 'info') && !clipped;
+    const row = el('div', { className: `olv-health-row is-${r.tier}${isCalm ? ' is-calm' : ''}` }, [
+      renderStateGlyph(stateFromHealthTier(r.tier), r.label),
+      el('span', { className: 'olv-health-k', text: r.label }),
+      el('span', { className: 'olv-health-v', text: clipped ? actions.scope : r.value }),
+    ]);
+    if (isCalm) calm.push(row);
+    return row;
+  });
+  const allCalm = calm.length === built.length;
+  panel.append(el('div', { className: `olv-health-rows${allCalm ? ' is-all-calm' : ''}` }, built));
+  CALM_ROWS.set(panel, calm);
   return panel;
 }

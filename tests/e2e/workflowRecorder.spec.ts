@@ -23,7 +23,7 @@ const WORKFLOW_RECORDER_ENABLED = true;
 
 test.skip(
   !WORKFLOW_RECORDER_ENABLED,
-  'workflow recorder is feature-flagged off for this release (see WORKFLOW_RECORDER_ENABLED in src/ui/WorkflowController.ts)',
+  'the workflow recorder kill switch is off (WORKFLOW_RECORDER_ENABLED in src/ui/WorkflowController.ts)',
 );
 
 async function pressRecordToggle(page: Page): Promise<void> {

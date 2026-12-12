@@ -16,7 +16,7 @@
  * shares. An analytic surface adds a third, independent answer: if we and GDAL
  * agree with each other AND with the closed form, the agreement means
  * something. It also avoids shipping a licensed DEM, which would need an entry
- * in DATA_AVAILABILITY.md.
+ * in docs/governance/DATA_AVAILABILITY.md.
  *
  * WHY THIS SURFACE. z = a·x² + b·y² + c·x·y + d·x + e·y:
  *   - slope varies across the grid, so a constant-slope bug cannot hide;

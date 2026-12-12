@@ -624,13 +624,18 @@ export function resolveExportEvidence(
   };
 }
 
+/** The level the live DTM's measured cells resolve to, or null when no study covers them. */
+export function dtmMeasuredCellsEvidence(grid?: DtmGridRule | null): EvidenceLevel | null {
+  return resolveEvidence('DTM', { cells: 'measured', ...(grid ? { dtmGrid: grid } : {}) }).effectiveEvidence;
+}
+
 /**
  * The live DTM's evidence by cell class, as one phrase every DTM surface
  * prints: the level its measured cells resolve to, and that filled cells are
  * not covered. Both halves come from {@link resolveEvidence}.
  */
 export function dtmCellsEvidenceText(grid?: DtmGridRule | null): string {
-  const measured = resolveEvidence('DTM', { cells: 'measured', ...(grid ? { dtmGrid: grid } : {}) }).effectiveEvidence;
+  const measured = dtmMeasuredCellsEvidence(grid);
   const filled = resolveEvidence('DTM', { cells: 'filled' }).effectiveEvidence;
   const measuredText = measured == null
     ? 'measured cells not covered'

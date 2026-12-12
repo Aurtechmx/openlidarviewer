@@ -25,6 +25,7 @@ import {
   clampCell,
   describeCell,
   moveCursor,
+  type CellGround,
   type CellReport,
   type ElevationReference,
   type GridCell,
@@ -213,6 +214,7 @@ export class FlowResultGrid {
   private _grid: FlowGrid | null = null;
   private _routed: D8Result | null = null;
   private _accumulation: AccumulationResult | null = null;
+  private _ground: CellGround | null = null;
   private _areaM2: Float64Array | null = null;
   private _cursor: GridCell = { col: 0, row: 0 };
   private _pathMask: Uint8Array | null = null;
@@ -267,9 +269,16 @@ export class FlowResultGrid {
     return this._cursor;
   }
 
-  /** Load a freshly-routed field and redraw from (0, 0) with an empty readout. Clears any path/catchment mask. */
-  load(grid: FlowGrid, routed: D8Result, accumulation: AccumulationResult, areaM2: Float64Array | null): void {
+  /**
+   * Load a freshly-routed field and redraw from (0, 0) with an empty readout. Clears any path/catchment mask.
+   * `ground` gives the readout the DTM heights under a filled routing surface.
+   */
+  load(
+    grid: FlowGrid, routed: D8Result, accumulation: AccumulationResult, areaM2: Float64Array | null,
+    ground: CellGround | null = null,
+  ): void {
     this._grid = grid;
+    this._ground = ground;
     this._routed = routed;
     this._accumulation = accumulation;
     this._areaM2 = areaM2;
@@ -393,9 +402,9 @@ export class FlowResultGrid {
   private _updateStatus(activated: boolean): void {
     if (!this._grid || !this._routed || !this._accumulation) return;
     const report = describeCell(
-      this._grid, this._routed, this._accumulation, this._areaM2, this._cursor, this._elevationRef,
+      this._grid, this._routed, this._accumulation, this._areaM2, this._cursor, this._elevationRef, this._ground,
     );
-    this._status.textContent = `${activated ? 'Selected — ' : ''}${cellAnnouncement(report)}`;
+    this._status.textContent = `${activated ? 'Selected: ' : ''}${cellAnnouncement(report)}`;
     this._onMove(this._cursor, report);
   }
 

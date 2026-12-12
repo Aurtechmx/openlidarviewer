@@ -33,11 +33,12 @@ import {
 } from './structuredSink';
 
 /**
- * The prototype fields `loadE57` actually reads. Every other declared field —
- * a structured scan's row/column index, spherical coordinates this loader does
- * not project — is skipped at decode, so it costs no Float64 column and must
- * not be counted in the memory estimate either. Shared with `loadE57` so the
- * estimate and the decode can never disagree about what gets materialised.
+ * The prototype fields `loadE57` actually reads. Every other declared field
+ * (a structured scan's row/column index, or spherical coordinates on a scan
+ * that also carries Cartesian ones) is skipped at decode, so it costs no
+ * Float64 column and must not be counted in the memory estimate either. Shared
+ * with `loadE57` so the estimate and the decode can never disagree about what
+ * gets materialised.
  */
 export const E57_CONSUMED_FIELDS: ReadonlySet<string> = new Set([
   'cartesianX',
@@ -56,7 +57,42 @@ export const E57_CONSUMED_FIELDS: ReadonlySet<string> = new Set([
   'normalX',
   'normalY',
   'normalZ',
+  // The measured return of each pulse: `returnIndex` is zero-based, and
+  // `returnCount` is the number of returns the pulse produced.
+  'returnIndex',
+  'returnCount',
+  // Per-point time in seconds since the scan's acquisitionStart, and its flag.
+  'timeStamp',
+  'isTimeStampInvalid',
 ]);
+
+/** The spherical coordinate fields a scan without Cartesian X/Y/Z is read from. */
+export const E57_SPHERICAL_FIELDS: ReadonlySet<string> = new Set([
+  'sphericalRange',
+  'sphericalAzimuth',
+  'sphericalElevation',
+  'sphericalInvalidState',
+]);
+
+/** {@link E57_CONSUMED_FIELDS} plus the spherical fields, for a spherical-only scan. */
+const E57_CONSUMED_FIELDS_SPHERICAL: ReadonlySet<string> = new Set([
+  ...E57_CONSUMED_FIELDS,
+  ...E57_SPHERICAL_FIELDS,
+]);
+
+/**
+ * Which coordinates a scan's points are read from, by its prototype's bare
+ * field names: Cartesian X/Y/Z when the scan declares all three, otherwise
+ * spherical range/azimuth/elevation when it declares all three, otherwise none
+ * (the scan contributes no points).
+ */
+export function e57CoordinateKind(names: ReadonlySet<string>): 'cartesian' | 'spherical' | null {
+  if (names.has('cartesianX') && names.has('cartesianY') && names.has('cartesianZ')) return 'cartesian';
+  if (names.has('sphericalRange') && names.has('sphericalAzimuth') && names.has('sphericalElevation')) {
+    return 'spherical';
+  }
+  return null;
+}
 
 /**
  * A field's LOCAL name, after any extension `prefix:` — so `nor:normalX`
@@ -74,9 +110,11 @@ export function e57FieldIsConsumed(name: string): boolean {
 /**
  * The fields `loadE57` decodes FOR ONE SCAN, by local name.
  *
- * Every scan currently yields {@link E57_CONSUMED_FIELDS} unchanged. The set is
- * resolved per scan so that a scan whose declarations earn it extra columns can
- * be given them WITHOUT every ordinary E57 paying for columns it never reads —
+ * A scan with Cartesian X/Y/Z yields {@link E57_CONSUMED_FIELDS}. A scan that
+ * declares only spherical coordinates also decodes those, which is where its
+ * points come from. The set is resolved per scan so that a scan whose
+ * declarations earn it extra columns can be given them WITHOUT every ordinary
+ * E57 paying for columns it never reads:
  * the cost that keeps `rowIndex`, `columnIndex` and `sphericalRange` out of the
  * global set in the first place. Widening the global set instead would expand a
  * full Float64 column per unread field on every file.
@@ -85,8 +123,9 @@ export function e57FieldIsConsumed(name: string): boolean {
  * one function, so a future scan-dependent set cannot make them disagree; the
  * estimate is what the fail-closed memory ceiling rests on.
  */
-export function e57ConsumedFieldsForScan(_scan: E57Scan): ReadonlySet<string> {
-  return E57_CONSUMED_FIELDS;
+export function e57ConsumedFieldsForScan(scan: E57Scan): ReadonlySet<string> {
+  const bare = new Set(scan.prototype.map((f) => f.name));
+  return e57CoordinateKind(bare) === 'spherical' ? E57_CONSUMED_FIELDS_SPHERICAL : E57_CONSUMED_FIELDS;
 }
 
 /** {@link e57ConsumedFieldsForScan} as the predicate shape `parseE57` takes. */
@@ -98,11 +137,11 @@ export function e57FieldIsConsumedForScan(name: string, scan: E57Scan): boolean 
 export interface E57Preflight {
   /** Scans declared in the file. */
   scanCount: number;
-  /** Scans carrying Cartesian X/Y/Z, which are the ones that merge into points. */
+  /** Scans carrying Cartesian or spherical coordinates, which are the ones that merge into points. */
   mergeableScanCount: number;
   /** Declared record total across the scans that merge. */
   recordCount: number;
-  /** Declared record total across scans with no Cartesian X/Y/Z, which are skipped. */
+  /** Declared record total across scans with no usable coordinates or a refused pose, which are skipped. */
   skippedRecordCount: number;
   /** Attributes the merged cloud will carry, decided exactly as `loadE57` decides them. */
   attributes: PointAttributes;
@@ -170,11 +209,8 @@ export function summariseE57Scans(
       scan.recordCount * (consumed * E57_COLUMN_BYTES + e57StructuredBytesPerRecordForScan(scan, fileBytes));
     structuredGridBytes += e57StructuredGridBytes(scan, fileBytes);
     // A scan whose pose is refused is skipped by the loader, exactly as one
-    // without Cartesian X/Y/Z is.
-    if (
-      !scan.poseRefused &&
-      names.bare.has('cartesianX') && names.bare.has('cartesianY') && names.bare.has('cartesianZ')
-    ) {
+    // without Cartesian or spherical coordinates is.
+    if (!scan.poseRefused && e57CoordinateKind(names.bare) !== null) {
       mergeable.push(names);
       recordCount += scan.recordCount;
     } else {

@@ -34,6 +34,7 @@ import { formatStation } from './profileSummary';
 import { displayDecimals } from './format';
 import { heightLabel } from '../../geo/height';
 import type { VerticalReference } from '../../geo/height';
+import { UNIT_FACTORS } from '../../units/units';
 import { profileVisibleBounds, profileDataToScreen } from './profileViewTransform';
 import type {
   ProfileView,
@@ -400,12 +401,45 @@ export function heightAxisTitle(
   reference: VerticalReference,
   unitSuffix: string | null,
 ): string {
+  // Depth values grow downward; the title says so, so the column is not read as elevation.
+  if (reference === 'depth') return axisTitle(profileHeightWord(reference), unitSuffix?.trim() ? `${unitSuffix.trim()}, down` : 'down');
   return axisTitle(profileHeightWord(reference), unitSuffix);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Assembled axes
 // ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * One axis's unit. Ticks are in source units, so the axis names that unit;
+ * spans are converted to metres with `scale` when it is known.
+ */
+export interface ProfileAxisUnit {
+  /** Unit of the raw tick values, or null to name none. */
+  readonly axis: string | null;
+  /** Unit of a span after `scale`, or null. */
+  readonly value: string | null;
+  readonly scale: number;
+}
+
+/** An axis no caller stated a unit for. */
+export const NO_AXIS_UNIT: ProfileAxisUnit = { axis: null, value: null, scale: 1 };
+
+/**
+ * `toMetres` null is an unknown unit. `assumed` is a height whose unit was not
+ * declared and is read in the horizontal unit.
+ */
+export function profileAxisUnit(toMetres: number | null, assumed = false): ProfileAxisUnit {
+  if (toMetres === null || !Number.isFinite(toMetres) || toMetres <= 0) {
+    return { axis: 'unit unverified', value: 'unit unverified', scale: 1 };
+  }
+  const near = (f: number): boolean => Math.abs(toMetres - f) <= f * 1e-9;
+  const name = near(1) ? 'm'
+    : near(UNIT_FACTORS.M_PER_FT) ? 'ft'
+      : near(UNIT_FACTORS.M_PER_US_FT) ? 'ftUS' : `source units of ${toMetres} m`;
+  const tail = assumed ? ', height unit not declared' : '';
+  return { axis: `${name}${tail}`, value: `m${tail}`, scale: toMetres };
+}
 
 /** What the caller states about the section being drawn. */
 export interface ProfileAxesConfig {

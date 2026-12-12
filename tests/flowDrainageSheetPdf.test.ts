@@ -23,6 +23,7 @@ import {
 import { RAINFALL_DEFAULT } from '../src/simulation/flowPulse/rationalDischarge';
 import { FLOW_PROJECTED_SCALE, FLOW_TEST_IDENTITY, flowDtmOf } from './helpers/flowFixtures';
 import { buildValley } from './support/watershedValley';
+import { flowTerrainCaveat } from '../src/process/flowTerrainCaveat';
 
 const bowl = () => flowDtmOf([
   [5, 5, 3, 5, 5],
@@ -134,6 +135,26 @@ describe('peak flow', () => {
   });
 });
 
+describe('the largest drainage on the summary', () => {
+  const largestLine = (r: FlowPulseResult, o: FlowDrainageSheetOptions = {}) =>
+    buildDrainageSheetModel(r, o).summary!.find((l) => l.startsWith('Largest drainage:'));
+
+  it('reads "at least" when the largest drainage reaches the survey edge, with or without a selection', () => {
+    // The bowl's rim drains inward, so ground outside the survey may also drain to its outlet.
+    const r = runOf();
+    expect(largestLine(r)).toBe('Largest drainage: 25 cells, at least 25 m²');
+    expect(largestLine(r, selections(r))).toBe('Largest drainage: 25 cells, at least 25 m²');
+  });
+
+  it('keeps the area plain when the largest drainage stays inside the survey', () => {
+    // A dome: every border cell is level and drains off the grid.
+    const dome = flowDtmOf([[0, 0, 0, 0, 0], [0, 1, 1, 1, 0], [0, 1, 2, 1, 0], [0, 1, 1, 1, 0], [0, 0, 0, 0, 0]]);
+    const r = runFlowPulse(dome, FLOW_PROJECTED_SCALE, { ...FLOW_PULSE_DEFAULTS }, FLOW_TEST_IDENTITY);
+    if (!r.ok) throw new Error(r.code);
+    expect(largestLine(r)).toBe('Largest drainage: 3 cells, 3 m²');
+  });
+});
+
 describe('depression table', () => {
   it('shows the top rows by size and says how many', () => {
     const v = buildValley();
@@ -141,29 +162,67 @@ describe('depression table', () => {
     const t = buildDrainageSheetModel(v.result, { depressionRows: 2 }).depressions!;
     expect(t.rows.length).toBe(Math.min(2, all));
     expect(t.note).toContain(`${Math.min(2, all)} of ${all.toLocaleString('en-US')} depressions shown`);
-    expect(t.header).toEqual(['Rank', 'Cells', 'Area (m2)', 'Max fill depth (source units)', 'Outlet elev. local (source units)', 'Seed col', 'Seed row']);
+    expect(t.header).toEqual(['Rank', 'Cells', 'Area (m²)', 'Max fill depth (source units)', 'Outlet elev. local (source units)', 'X (local)', 'Y (local)']);
   });
 });
 
 describe('PREVIEW marking', () => {
+  // The status line goes on the cover and in every footer; each warning behind it is printed once, in the summary.
+  const once = (lines: readonly string[], text: string): number => lines.filter((l) => l.includes(text)).length;
+
   it('marks a sampled run PREVIEW', () => {
     const m = buildDrainageSheetModel(runOf({ coverageMode: 'sampled' } as never));
     expect(m.preview).toBe(true);
-    expect(m.statusLines[0]).toBe('PREVIEW - not survey-grade until validated against control.');
-    expect(m.statusLines.join(' ')).toContain('sampled');
+    expect(m.statusLines).toEqual(['PREVIEW - not survey-grade until validated against control.']);
+    expect(once(m.summary!, 'built from a sample of the source')).toBe(1);
+    expect(m.summary).toContain('Data basis: a sample of the source (partial)');
   });
 
   it('marks a Preview terrain verdict PREVIEW with the caveat', () => {
     const m = buildDrainageSheetModel(runOf(), { terrainCaveat: { verdict: 'Preview', interpolatedPercent: 40 } });
     expect(m.preview).toBe(true);
-    expect(m.statusLines.join(' ')).toContain('Terrain verdict: Preview; 40%');
+    expect(m.statusLines.join(' ')).toContain('PREVIEW');
+    expect(once(m.summary!, 'Terrain verdict: Preview; 40%')).toBe(1);
+  });
+
+  it('names the partial basis as the cause of a Preview verdict', () => {
+    const m = buildDrainageSheetModel(runOf(), { terrainCaveat: { verdict: 'Preview', interpolatedPercent: 2, partialBasis: true, heldByBasis: true } });
+    expect(once(m.summary!, 'Terrain verdict: Preview, only part of the scan was analysed; 2% of the ground surface is interpolated, not measured.')).toBe(1);
+  });
+
+  it('does not name the partial basis as the cause of a Blocked or Preview surface', () => {
+    const blocked = buildDrainageSheetModel(runOf(), { terrainCaveat: flowTerrainCaveat({ readiness: 'blocked', interpolatedOfSurfaceRatio: 0.99 }, true)! });
+    expect(once(blocked.summary!, 'Terrain verdict: Blocked; 99% of the ground surface is interpolated, not measured; also, only part of the scan was analysed.')).toBe(1);
+    expect(once(blocked.summary!, 'Blocked, only part')).toBe(0);
+    const preview = buildDrainageSheetModel(runOf(), { terrainCaveat: flowTerrainCaveat({ readiness: 'previewOnly', interpolatedOfSurfaceRatio: 0.4 }, true)! });
+    expect(once(preview.summary!, 'Terrain verdict: Preview; 40% of the ground surface is interpolated, not measured; also, only part of the scan was analysed.')).toBe(1);
+    expect(once(preview.summary!, 'Preview, only part')).toBe(0);
+  });
+
+  it('states a drawn-area run as an area, not a sample', () => {
+    const r = runFlowPulse(bowl(), FLOW_PROJECTED_SCALE, { ...FLOW_PULSE_DEFAULTS, inputCoverage: 'area' }, FLOW_TEST_IDENTITY);
+    if (!r.ok) throw new Error(r.code);
+    const m = buildDrainageSheetModel(r, { sourceInterpretation: { interpretationLevel: 'not-recorded', dataBasis: 'area' } } as never);
+    expect(m.summary).toContain('Data basis: every point of a drawn area');
+    expect(once(m.summary!, 'Only the drawn area was analysed, so results describe the ground inside it, not the whole scan.')).toBe(1);
+    expect(once(m.summary!, 'a sample of the source')).toBe(0);
   });
 
   it('never claims survey grade on a complete run', () => {
     const m = buildDrainageSheetModel(runOf());
     expect(m.preview).toBe(false);
     expect(m.statusLines.join(' ')).toContain('not survey-grade');
-    expect(m.statusLines.join(' ')).toContain('not rainfall-runoff, hydraulic or flood modelling');
+    expect(once(m.summary!, 'It is not rainfall, runoff, infiltration or flood modelling')).toBe(1);
+  });
+
+  it('prints the assumptions only beside a peak flow estimate', () => {
+    const none = buildDrainageSheetModel(runOf(), { rainfall: RAINFALL_DEFAULT }).summary!;
+    expect(none).toContain('No path or catchment was drawn, so no peak flow was estimated.');
+    expect(none).not.toContain('Assumptions:');
+    const r = runOf();
+    const drawn = buildDrainageSheetModel(r, { rainfall: RAINFALL_DEFAULT, ...selections(r) }).summary!;
+    expect(drawn).toContain('Assumptions:');
+    expect(drawn.join(' ')).not.toContain('not a flood or water-depth prediction');
   });
 });
 
@@ -188,6 +247,22 @@ describe('the catchment study', () => {
     expect(m.catchmentStudy!.names.C1).toContain('your catchment');
     const auto = buildDrainageSheetModel(v.result, { dtm: v.dtm, verticalToMetres: 1 });
     expect(auto.catchmentStudy!.model.sections.map((s) => s.label)).toEqual(['C1', 'C2']);
+  });
+
+  it('prints the study ground density on the terrain run sample scale when given', () => {
+    const v = buildValley();
+    const unscaled = buildDrainageSheetModel(v.result, { dtm: v.dtm, verticalToMetres: 1 }).catchmentStudy!.model.sections[0]!.quality;
+    const scale = 991369 / 247843;
+    const scaled = buildDrainageSheetModel(v.result, { dtm: v.dtm, verticalToMetres: 1, groundCountScale: scale }).catchmentStudy!.model.sections[0]!.quality;
+    expect(unscaled.groundPointsPerM2).not.toBeNull();
+    expect(scaled.groundCountScale).toBeCloseTo(scale, 12);
+    expect(scaled.groundPointsPerM2!).toBeCloseTo(unscaled.groundPointsPerM2! * scale, 9);
+  });
+
+  it('labels the sink count as raw terrain on the summary', () => {
+    const v = buildValley();
+    const m = buildDrainageSheetModel(v.result, { dtm: v.dtm, verticalToMetres: 1 });
+    expect(m.summary!.join('\n')).toContain(`Sinks on raw terrain: ${v.result.summary.sinkCount}; flats (unresolved):`);
   });
 
   it('withholds heights without a vertical unit, giving the reason', () => {

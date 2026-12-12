@@ -45,11 +45,11 @@
  */
 
 import type { UnitSystem } from './types';
-import { formatStation } from './profileSummary';
+import { formatStation, IMPERIAL_FOOT_SENTENCE } from './profileSummary';
 import { classificationLabel } from '../pointInfo';
 import { heightLabel, heightReferenceNote, type VerticalReference } from '../../geo/height';
 import { profileSectionHas, type ProfileSectionPoints } from './profileSectionBuilder';
-import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID } from '../../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID } from '../../model/PointCloud';
 import type { WithheldReadCounts } from '../../science/withheldCounts';
 
 /**
@@ -58,14 +58,14 @@ import type { WithheldReadCounts } from '../../science/withheldCounts';
  * the coordinate accounting, the display filter, the read scope and the
  * provenance record.
  */
-export const PROFILE_RETURNS_RECEIPT_VERSION = 3;
+const PROFILE_RETURNS_RECEIPT_VERSION = 3;
 
 /**
  * Where a source's classification codes came from.
  *
  * `source` = the producer wrote them; `derived` = OLV's heuristic classifier
  * did; `edited` = the producer's codes, changed by hand in the app; `cleared` =
- * the producer's codes were cleared in the app; `unknown` = not settled. Taken from the layer's own metadata (`classificationIsDerived` on the
+ * the producer's codes were cleared in the app; `unknown` = not settled (codes edited while read, or changed in an earlier OpenLiDARViewer build without recording how). Taken from the layer's own metadata (`classificationIsDerived` on the
  * cloud), never inferred from the codes themselves: a derived classifier
  * emits the same ASPRS numbers a producer does, so the value carries no
  * evidence about its own origin. `none` = the layer classifies nothing.
@@ -103,12 +103,24 @@ export interface ProfileReturnsSource {
   readonly attributeInvalid?: Uint8Array;
   /** Set when the stored intensity was rescaled at load, and how. */
   readonly intensityNote?: string | null;
+  /**
+   * The source's measured intensity by its own point index
+   * (`PointCloud.sourceIntensity`), kept when the display store changed it.
+   * Written in place of the display value; NaN is a missing value.
+   */
+  readonly sourceIntensity?: ArrayLike<number>;
+  /**
+   * The point data record format the source declares, which names its class
+   * codes. Absent when it declares none: the ambiguous codes then carry both
+   * readings.
+   */
+  readonly pointFormat?: number;
   /** How this source's points were read, and its file digest, for the receipt. */
   readonly basis?: ProfileReturnsSourceBasis;
 }
 
 /** What the receipt states about one source beyond its name. */
-export interface ProfileReturnsSourceBasis {
+interface ProfileReturnsSourceBasis {
   /** "Point basis: ..." */
   readonly pointBasis: string | null;
   readonly sourceSha256: string | null;
@@ -116,7 +128,7 @@ export interface ProfileReturnsSourceBasis {
 }
 
 /** What the viewer was drawing when the export was taken. Never removes a row. */
-export interface ProfileReturnsDisplay {
+interface ProfileReturnsDisplay {
   /** The display filter's active rules; empty when nothing was filtered. */
   readonly filters: readonly string[];
   /** Returns the filter kept, before thinning. */
@@ -124,7 +136,7 @@ export interface ProfileReturnsDisplay {
 }
 
 /** Rows with a coordinate, and rows left blank by reason. */
-export interface ProfileReturnsCoordinates {
+interface ProfileReturnsCoordinates {
   readonly written: number;
   /** The streaming node is no longer resident. */
   readonly blankEvicted: number;
@@ -225,6 +237,8 @@ export interface ProfileReturnsReceipt {
     readonly metresPerUnit: number | null;
     readonly verticalMetresPerUnit: number | null;
     readonly crs: string | null;
+    /** Imperial only: which foot the `station` column uses. */
+    readonly stationFoot?: string;
   };
   readonly columns: readonly string[];
   readonly generatedAt: string;
@@ -331,7 +345,9 @@ export function* profileReturnsCsvChunks(
   });
   const bySlot = new Map<number, SlotRow>();
   for (const s of options.sources) bySlot.set(s.slot, slotRow(s));
+  // One cell pair per code and name table: formats 0 to 5, 6 to 10, or undeclared.
   const classCells = new Map<number, string>();
+  const tableOf = (f: number | undefined): number => (f === undefined ? 0 : f >= 6 ? 2 : 1);
 
   // Only an orthometric reference asserts a sea-level datum, so only it earns
   // the name `elevation`. Ellipsoidal, depth, local and unknown all write
@@ -345,6 +361,18 @@ export function* profileReturnsCsvChunks(
   const xyzScratch = new Float64Array(3);
   const hasStreamingKey = options.sources.some((s) => s.streamingNodeKey !== undefined);
   const hasIntensity = points.intensity !== undefined;
+  // `intensity` holds the value as the source measured it: its kept measured
+  // value, or the stored value where the load did not change it. A source
+  // whose values were rescaled for display and not kept writes its stored
+  // value under `intensity_display` instead, and its receipt intensityNote
+  // states the scale, so every row says which it holds.
+  const displayOnly = (src: ProfileReturnsSource | null | undefined): boolean => !!src?.intensityNote && src.sourceIntensity === undefined;
+  let hasDisplayIntensity = false;
+  if (hasIntensity) {
+    for (let i = 0; i < n && !hasDisplayIntensity; i++) {
+      if (profileSectionHas(points, i, 'intensity') && displayOnly(bySlot.get(points.sourceSlot[i]!)?.src)) hasDisplayIntensity = true;
+    }
+  }
   const hasClassification = points.classification !== undefined;
   const hasClassSource = hasClassification && [...bySlot.values()].some((r) => r.classSource !== '');
   const hasReturnNumber = points.returnNumber !== undefined;
@@ -363,8 +391,8 @@ export function* profileReturnsCsvChunks(
     'source_point_index',
     ...(hasStreamingKey ? ['streaming_node_key'] : []),
     ...(hasXyz ? ['x', 'y', 'z'] : []),
-    // An intensity rescaled at load is a display mapping, named as toXyz names it.
-    ...(hasIntensity ? [options.sources.some((s) => s.intensityNote) ? 'intensity_normalised' : 'intensity'] : []),
+    ...(hasIntensity ? ['intensity'] : []),
+    ...(hasDisplayIntensity ? ['intensity_display'] : []),
     ...(hasClassification ? ['classification', 'classification_label'] : []),
     ...(hasClassSource ? ['classification_source'] : []),
     ...(hasReturnNumber ? ['return_number'] : []),
@@ -426,7 +454,10 @@ export function* profileReturnsCsvChunks(
     const invalid = mask && idx < mask.length ? mask[idx]! : 0;
     if (hasIntensity) {
       const present = profileSectionHas(points, i, 'intensity') && (invalid & ATTR_INTENSITY_INVALID) === 0;
-      row.push(present ? csvInt(points.intensity![i]!) : '');
+      const measured = src?.sourceIntensity;
+      const display = displayOnly(src);
+      row.push(!present || display ? '' : measured && idx < measured.length ? csvExact(measured[idx]!) : csvInt(points.intensity![i]!));
+      if (hasDisplayIntensity) row.push(present && display ? csvInt(points.intensity![i]!) : '');
     }
 
     if (hasClassification) {
@@ -434,8 +465,9 @@ export function* profileReturnsCsvChunks(
       const code = points.classification![i]!;
       let cells = ',';
       if (present) {
-        cells = classCells.get(code) ?? `${csvInt(code)},${csvText(classificationLabel(code))}`;
-        classCells.set(code, cells);
+        const key = code * 3 + tableOf(src?.pointFormat);
+        cells = classCells.get(key) ?? `${csvInt(code)},${csvText(classificationLabel(code, src?.pointFormat))}`;
+        classCells.set(key, cells);
       }
       row.push(cells);
     }
@@ -458,9 +490,10 @@ export function* profileReturnsCsvChunks(
       );
     }
     if (hasGpsTime) {
-      // GPS time is a large seconds value whose fraction carries the pulse
-      // ordering, so it keeps six decimals rather than the spatial three.
-      row.push(profileSectionHas(points, i, 'gpsTime') ? csvNumber(points.gpsTime![i]!, 6) : '');
+      // Every digit the double holds, so two pulses a fraction apart stay
+      // apart; a time the source flags invalid is blank, a measured 0 is 0.
+      const timeOk = profileSectionHas(points, i, 'gpsTime') && (invalid & ATTR_TIME_INVALID) === 0;
+      row.push(timeOk ? csvExact(points.gpsTime![i]!) : '');
     }
     if (hasRgb) {
       const present = profileSectionHas(points, i, 'rgb') && (invalid & ATTR_COLOUR_INVALID) === 0;
@@ -516,6 +549,8 @@ export function* profileReturnsCsvChunks(
       metresPerUnit,
       verticalMetresPerUnit: options.verticalUnitToMetres ?? null,
       crs: options.crsName ?? null,
+      // The CSV holds no comment lines, so the receipt names the station foot.
+      ...(system === 'imperial' && hasStation ? { stationFoot: IMPERIAL_FOOT_SENTENCE } : {}),
     },
     columns,
     generatedAt: options.generatedAt,

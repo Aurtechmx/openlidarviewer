@@ -8,10 +8,10 @@
  * rather than north when no coordinate system is known, and a legend box.
  *
  * Layers, bottom to top: a warm-grey hillshade raster (NoData white,
- * interpolated ground stippled, watershed fills on the site map, ground
+ * interpolated ground lightly hatched, watershed fills on the site map, ground
  * outside the catchment washed out on the catchment map), divides in ink
  * dash-dot, the flow network in water blue widening by Strahler order with
- * flow arrows, hollows hatched in terracotta, outlets as terracotta rings and,
+ * flow arrows on order 3 and above, hollows hatched in terracotta, outlets as terracotta rings and,
  * on the site map, the studied catchments outlined in ink with their labels.
  *
  * The model does not carry the raster, so the caller passes the flow grid,
@@ -38,10 +38,12 @@ import type {
 } from '../../simulation/flowPulse/watershed/watershedReportModel';
 import { formatNumber, t } from '../../simulation/flowPulse/watershed/watershedStrings';
 import { scaleBarUnit } from '../../render/measure/scaleBar';
-import { PALETTE, drawRuns, heading, newPage, widthOf } from './pageKit';
+import { conventionalScaleDenominator, mapScaleRatio, ptPerWorldAtScale } from '../../terrain/contour/mapSheetLayout';
+import { PALETTE, drawRuns, heading, pageAfter, widthOf } from './pageKit';
 import type { PageCursor } from './pageKit';
 import type { ReportFonts } from '../sheetKit/fonts';
 import { decimalsFor, fitSize, niceFloor, niceStep, strokePath, svgPolyline, wrapText } from './charts';
+import { drawOutsideGrid, outsideGridPixel } from './outsideGrid';
 
 export interface MapLayers {
   readonly partition?: WatershedPartition;
@@ -61,6 +63,13 @@ export interface MapLayers {
   readonly bottomY?: number;
   /** The catchment's display name for the heading ("C1 · name"); the label when not given. */
   readonly focusTitle?: string;
+  /**
+   * The grid placed in its coordinate system: a point `m` grid metres from the
+   * south-west corner is at `ox + m * kx`, `oy + m * ky`. Given, the frame is
+   * labelled in those coordinates, as the drainage map is; omitted, in grid
+   * metres from the corner.
+   */
+  readonly world?: { readonly ox: number; readonly oy: number; readonly kx: number; readonly ky: number } | null;
 }
 
 /** Line width of a studied catchment's outline on the site map. */
@@ -71,12 +80,14 @@ const DIVIDE_WIDTH = 1.4;
 /** Flow-line width by Strahler order 1, 2, 3, 4 and above. */
 const ORDER_WIDTH = [0.6, 1.1, 1.8, 2.4] as const;
 const orderWidth = (o: number) => ORDER_WIDTH[Math.max(0, Math.min(3, o - 1))]!;
-/** Flow arrows every 40 mm along order 2 and above. */
+/** Flow arrows every 40 mm along order 3 and above. */
 const ARROW_SPACING_PT = (40 / 25.4) * 72;
 const OUTLET_RADIUS = 4;
 const MAX_RASTER_PX = 1600;
 const FILL_OPACITY = 0.35;
 const MAX_HOLLOWS = 60;
+/** Spacing of the interpolated-ground hatch, in raster pixels. */
+export const INTERP_HATCH_PX = 9;
 
 const hex = (h: number): RGB => rgb(((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255);
 const WATER_DEEP = hex(0x10384d);
@@ -225,59 +236,50 @@ function windowOf(grid: FlowGrid, inside: (i: number) => boolean): Win {
   return { c0, c1: c1 + 1, r0, r1: r1 + 1 };
 }
 
-/** Grows the window about its centre towards `aspect` (width / height in metres), within the grid. */
-function growToAspect(grid: FlowGrid, w: Win, aspect: number): Win {
-  const { cellMetresX: sx, cellMetresY: sy } = grid;
-  let { c0, c1, r0, r1 } = w;
-  const wm = (c1 - c0) * sx;
-  const hm = (r1 - r0) * sy;
-  if (wm / hm < aspect) {
-    const need = Math.round((hm * aspect) / sx) - (c1 - c0);
-    c0 -= Math.floor(need / 2); c1 += Math.ceil(need / 2);
-    if (c0 < 0) { c1 -= c0; c0 = 0; }
-    if (c1 > grid.cols) { c0 -= c1 - grid.cols; c1 = grid.cols; }
-    c0 = Math.max(0, c0);
-  } else {
-    const need = Math.round((wm / aspect) / sy) - (r1 - r0);
-    r0 -= Math.floor(need / 2); r1 += Math.ceil(need / 2);
-    if (r0 < 0) { r1 -= r0; r0 = 0; }
-    if (r1 > grid.rows) { r0 -= r1 - grid.rows; r1 = grid.rows; }
-    r0 = Math.max(0, r0);
-  }
-  return { c0, c1, r0, r1 };
-}
-
 // --- Raster -----------------------------------------------------------------
+
+/** The map image: RGBA rows from the north, and how many of its pixels lie past the grid's edge. */
+interface MapRaster { readonly rgba: Uint8Array; readonly outside: number }
 
 function buildRaster(
   grid: FlowGrid, coverage: Uint8Array, win: Win, pxW: number, pxH: number,
   part: WatershedPartition | undefined, focusMask: Uint8Array | null,
-): Uint8Array {
+): MapRaster {
   const { cols, valid } = grid;
   const shade = hillshade(grid);
   const minor = new Set(part ? part.watersheds.filter((w) => w.minor).map((w) => w.id) : []);
   // Stretch the shade between the 2nd and 98th percentiles of the window, so
   // gentle ground still reads as relief.
   const sample: number[] = [];
-  for (let r = win.r0; r < win.r1; r++) for (let c = win.c0; c < win.c1; c++) if (valid[r * cols + c]) sample.push(shade[r * cols + c]!);
+  const rows = grid.rows;
+  const s0 = { c0: Math.max(0, Math.floor(win.c0)), c1: Math.min(cols, Math.ceil(win.c1)), r0: Math.max(0, Math.floor(win.r0)), r1: Math.min(rows, Math.ceil(win.r1)) };
+  for (let r = s0.r0; r < s0.r1; r++) for (let c = s0.c0; c < s0.c1; c++) if (valid[r * cols + c]) sample.push(shade[r * cols + c]!);
   sample.sort((a, b) => a - b);
   const lo = sample.length ? sample[Math.floor(sample.length * 0.02)]! : 0;
   const hi = sample.length ? sample[Math.min(sample.length - 1, Math.floor(sample.length * 0.98))]! : 1;
   const span = hi - lo > 1e-6 ? hi - lo : 1;
   const out = new Uint8Array(pxW * pxH * 4);
+  let outside = 0;
   const wc = win.c1 - win.c0;
   const wr = win.r1 - win.r0;
 
   for (let py = 0; py < pxH; py++) {
     // Image row 0 is the northern edge.
     const gy = win.r0 + ((pxH - py - 0.5) / pxH) * wr;
-    const nr = Math.min(win.r1 - 1, Math.floor(gy));
+    const nr = Math.floor(gy);
     for (let px = 0; px < pxW; px++) {
       const gx = win.c0 + ((px + 0.5) / pxW) * wc;
-      const nc = Math.min(win.c1 - 1, Math.floor(gx));
-      const i = nr * cols + nc;
+      const nc = Math.floor(gx);
       const o = (py * pxW + px) * 4;
       out[o + 3] = 255;
+      // Past the grid's edge the widened window is the outside tint, apart from white, which is a cell with no data.
+      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) {
+        const c = outsideGridPixel(px, py);
+        out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2];
+        outside++;
+        continue;
+      }
+      const i = nr * cols + nc;
       // Bilinear over the four nearest cells: shade, fill and the catchment
       // wash over valid cells only, and validity itself, so edges are smooth.
       const fx = gx - 0.5, fy = gy - 0.5;
@@ -287,8 +289,8 @@ function buildRaster(
       for (let q = 0; q < 4; q++) {
         const w = (q & 1 ? ax : 1 - ax) * (q & 2 ? ay : 1 - ay);
         if (w <= 0) continue;
-        const cc = Math.max(win.c0, Math.min(win.c1 - 1, x0 + (q & 1)));
-        const rr = Math.max(win.r0, Math.min(win.r1 - 1, y0 + (q >> 1)));
+        const cc = Math.max(s0.c0, Math.min(s0.c1 - 1, x0 + (q & 1)));
+        const rr = Math.max(s0.r0, Math.min(s0.r1 - 1, y0 + (q >> 1)));
         const j = rr * cols + cc;
         if (!valid[j]) continue;
         vw += w;
@@ -320,35 +322,12 @@ function buildRaster(
         R = R * (1 - wash) + 255 * wash; G = G * (1 - wash) + 255 * wash; B = B * (1 - wash) + 255 * wash;
       }
       R = R * alpha + 255 * (1 - alpha); G = G * alpha + 255 * (1 - alpha); B = B * alpha + 255 * (1 - alpha);
-      // Interpolated ground: a staggered dot every 6 px.
-      if (valid[i] && coverage[i] === 1) {
-        const stag = Math.floor(py / 6) % 2 === 0 ? 0 : 3;
-        if ((px + stag) % 6 < 2 && py % 6 < 2) { R *= 0.62; G *= 0.62; B *= 0.62; }
-      }
+      // Interpolated ground: a light diagonal hatch, one pixel in nine, so it reads under the fills and lines.
+      if (valid[i] && coverage[i] === 1 && (px + py) % INTERP_HATCH_PX === 0) { R *= 0.84; G *= 0.84; B *= 0.84; }
       out[o] = Math.round(R); out[o + 1] = Math.round(G); out[o + 2] = Math.round(B);
     }
   }
-  return out;
-}
-
-/**
- * The site hillshade with the watershed fills, cropped to the readable cells,
- * for the cover. `origin` and `size` give the image's extent in grid metres
- * from the south-west corner of cell 0, so callers can overlay divides.
- */
-export function siteRaster(
-  grid: FlowGrid, coverage: Uint8Array, part: WatershedPartition, maxPx: number,
-): { rgba: Uint8Array; w: number; h: number; origin: readonly [number, number]; size: readonly [number, number] } {
-  const win = windowOf(grid, (i) => grid.valid[i] === 1);
-  const wm = (win.c1 - win.c0) * grid.cellMetresX;
-  const hm = (win.r1 - win.r0) * grid.cellMetresY;
-  const scale = Math.min(maxPx / wm, maxPx / hm);
-  const w = Math.max(1, Math.round(wm * scale));
-  const h = Math.max(1, Math.round(hm * scale));
-  return {
-    rgba: buildRaster(grid, coverage, win, w, h, part, null), w, h,
-    origin: [win.c0 * grid.cellMetresX, win.r0 * grid.cellMetresY], size: [wm, hm],
-  };
+  return { rgba: out, outside };
 }
 
 // --- Drawing ------------------------------------------------------------------
@@ -416,16 +395,28 @@ function arrowsAlong(page: PDFPage, pts: readonly Pt[], width: number): void {
   }
 }
 
-/** Text with a paper knock-out behind it, kept inside the frame. */
-function haloLabel(page: PDFPage, text: string, cx: number, cy: number, f: Frame, size: number, fonts: ReportFonts, color: RGB = PALETTE.ink): void {
-  const w = widthOf(text, fonts.titleBold, size, fonts);
-  const x = Math.max(f.x + 3, Math.min(f.x + f.w - w - 3, cx - w / 2));
-  const y = Math.max(f.y + 3, Math.min(f.y + f.h - size - 3, cy - size * 0.35));
-  page.drawRectangle({ x: x - 2.5, y: y - 2.5, width: w + 5, height: size + 3.5, color: PALETTE.paper, opacity: 0.88 });
-  drawRuns(page, text, x, y, { font: fonts.titleBold, size, color }, fonts);
+/** The north mark's box, top right inside the frame. */
+function northBadge(lang: WatershedReportModel['language'], georef: boolean, frame: Frame, fonts: ReportFonts): { x: number; y: number; w: number; h: number } {
+  const l1 = georef ? t(lang, 'map.north.grid') : t(lang, 'map.north.local');
+  const l2 = georef ? '' : t(lang, 'map.north.unknown');
+  const sz = 8.4;
+  const tw = Math.max(widthOf(l1, fonts.bodyBold, sz, fonts), l2 ? widthOf(l2, fonts.body, sz, fonts) : 0);
+  const w = Math.min(frame.w - 8, Math.max(tw, 14) + 10);
+  return { x: frame.x + frame.w - w - 4, y: frame.y + frame.h - 46, w, h: 42 };
 }
 
-type LegendKind = 'fill' | 'minor' | 'divide' | 'studied' | 'order' | 'main' | 'outlet' | 'hollow' | 'stipple' | 'nodata';
+/** Text with a paper knock-out behind it, kept inside the frame and, when given, out from under the north mark's box. */
+function haloLabel(page: PDFPage, text: string, cx: number, cy: number, f: Frame, size: number, fonts: ReportFonts, color: RGB = PALETTE.ink, avoid?: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } {
+  const w = widthOf(text, fonts.titleBold, size, fonts);
+  const x = Math.max(f.x + 3, Math.min(f.x + f.w - w - 3, cx - w / 2));
+  let y = Math.max(f.y + 3, Math.min(f.y + f.h - size - 3, cy - size * 0.35));
+  if (avoid && x < avoid.x + avoid.w + 2.5 && x + w > avoid.x - 2.5 && y < avoid.y + avoid.h + 2.5 && y + size > avoid.y - 2.5) y = Math.max(f.y + 3, avoid.y - size - 4);
+  page.drawRectangle({ x: x - 2.5, y: y - 2.5, width: w + 5, height: size + 3.5, color: PALETTE.paper, opacity: 0.88 });
+  drawRuns(page, text, x, y, { font: fonts.titleBold, size, color }, fonts);
+  return { x: x - 2.5, y: y - 2.5, w: w + 5, h: size + 3.5 };
+}
+
+type LegendKind = 'fill' | 'minor' | 'divide' | 'studied' | 'order' | 'main' | 'outlet' | 'hollow' | 'stipple' | 'nodata' | 'outside';
 interface LegendItem { kind: LegendKind; label: string; order?: number; width?: number }
 
 function legendSwatch(page: PDFPage, it: LegendItem, x: number, y: number): void {
@@ -452,25 +443,21 @@ function legendSwatch(page: PDFPage, it: LegendItem, x: number, y: number): void
     }
     case 'stipple': {
       page.drawRectangle({ x, y, width: w, height: h, color: hex(0xd8d1c2) });
-      for (let yy = 1; yy < h; yy += 2) for (let xx = (yy % 4 === 1 ? 1 : 2); xx < w; xx += 2) page.drawRectangle({ x: x + xx - 0.35, y: y + yy - 0.35, width: 0.7, height: 0.7, color: hex(0x847b68) });
+      for (let s = 3; s < w + h; s += 3) {
+        const x0 = Math.max(0, s - h), x1 = Math.min(w, s);
+        page.drawLine({ start: { x: x + x0, y: y + (s - x0) }, end: { x: x + x1, y: y + (s - x1) }, thickness: 0.35, color: hex(0xb5ab97) });
+      }
       break;
     }
     case 'nodata': page.drawRectangle({ x, y, width: w, height: h, color: WHITE, borderColor: PALETTE.rule, borderWidth: 0.6 }); break;
+    case 'outside': drawOutsideGrid(page, x, y, w, h, 2.2); break;
   }
-}
-
-function scaleRatio(ptPerMetre: number): number {
-  const metresPerPt = 1 / ptPerMetre;
-  const n = metresPerPt / (0.0254 / 72);
-  const p = 10 ** Math.max(0, Math.floor(Math.log10(n)) - 1);
-  return Math.round(n / p) * p;
 }
 
 // --- Page -------------------------------------------------------------------
 
 const TICK_LABEL = 9.1;
-const LEFT_GUTTER = 38;
-const TOP_GUTTER = 16;
+const TOP_GUTTER = 8;
 
 export async function drawMapPage(
   c: PageCursor,
@@ -490,7 +477,7 @@ export async function drawMapPage(
   let cur = c;
   const pageBottom = cur.bottom;
   if (layers.bottomY !== undefined) cur = { ...cur, bottom: layers.bottomY };
-  else if (cur.y - cur.bottom < 430) cur = newPage(doc, cur.ctx.size, cur.ctx.spine, cur.ctx.fonts, cur.ctx.footer);
+  else if (cur.y - cur.bottom < 430) cur = pageAfter(cur.ctx);
   cur = focus
     ? heading(cur, t(lang, 'map.detail.kicker', { label: layers.focusTitle ?? focus.label }), t(lang, 'map.detail.title'), null, fonts)
     : heading(cur, t(lang, 'map.overview.kicker'), t(lang, 'map.overview.title'), null, fonts);
@@ -514,6 +501,8 @@ export async function drawMapPage(
   for (const s of hollowSource) for (const d of s.depressions) if (!seen.has(d.seedCell)) { seen.add(d.seedCell); hollows.push(d); }
   hollows.sort((a, b) => b.cells - a.cells || a.seedCell - b.seedCell);
   hollows.length = Math.min(hollows.length, MAX_HOLLOWS);
+  // Each hollow's cells; a single seed cell when no fill mask is passed.
+  const hollowCells = hollows.map((d) => depressionMembers(layers.filled ?? null, grid.cols, grid.rows, d.seedCell));
 
   // Main channel: drawn wider than the widest flow line under it, in deep blue.
   const orderOf = new Map<number, number>();
@@ -548,7 +537,7 @@ export async function drawMapPage(
     for (const o of [...orders].sort((a, b) => a - b)) legend.push({ kind: 'order', order: o, label: t(lang, 'map.legend.order', { order: o }) });
     if (focus && focus.channel.cells.length > 1) legend.push({ kind: 'main', width: mainWidth, label: t(lang, 'map.legend.mainChannel') });
     if (layers.sections.some((x) => inWin(w, x.outlet))) legend.push({ kind: 'outlet', label: t(lang, 'map.legend.outlet') });
-    if (hollows.some((d) => inWin(w, d.seedCell))) legend.push({ kind: 'hollow', label: t(lang, 'map.legend.depression') });
+    if (hollowCells.some((cells) => cells.some((i) => inWin(w, i)))) legend.push({ kind: 'hollow', label: t(lang, 'map.legend.depression') });
     if (anyInterp) legend.push({ kind: 'stipple', label: t(lang, 'map.legend.interpolated') });
     if (anyNoData) legend.push({ kind: 'nodata', label: t(lang, 'map.legend.noData') });
     return { segInWin, legend };
@@ -559,33 +548,48 @@ export async function drawMapPage(
   const legendW = contentW - leftW - 12;
   const ROW = 13.5;
   const legendHeight = (n: number) => 22 + Math.ceil(n / 2) * ROW + 4;
-  // Growing the catchment map's window can add legend items, so reserve one more row.
-  const collarH = Math.max(legendHeight(contents(win).legend.length + (focus ? 2 : 0)), 100);
+  // Widening the window to the frame can add legend items, so reserve one more row.
+  const collarH = Math.max(legendHeight(contents(win).legend.length + 2), 100);
 
-  // Frame: fit the window's ground extent into the space above the collar.
-  const availX = cur.left + LEFT_GUTTER;
+  // Frame: the text column's full width. The data window fits the space above
+  // the collar; the printed scale is that fit rounded up to two significant
+  // figures, and the window then widens about its centre to fill the frame.
+  const availX = cur.left;
   const availW = cur.right - availX;
   const availTop = cur.y - TOP_GUTTER;
   const availH = availTop - (cur.bottom + collarH + 10);
-  if (focus) win = growToAspect(grid, win, availW / availH);
-  const { segInWin, legend } = contents(win);
-  const legendRows = Math.ceil(legend.length / 2);
-  const wM = (win.c1 - win.c0) * sx;
-  const hM = (win.r1 - win.r0) * sy;
-  const scale = Math.min(availW / wM, availH / hM);
-  const frame: Frame = { w: wM * scale, h: hM * scale, x: 0, y: 0 };
-  // Left-aligned on the text column's tick gutter, so maps share the page's left edge.
-  frame.x = availX;
+  const fit = Math.min(availW / ((win.c1 - win.c0) * sx), availH / ((win.r1 - win.r0) * sy));
+  const denominator = conventionalScaleDenominator(mapScaleRatio(fit));
+  const scale = denominator > 0 ? ptPerWorldAtScale(denominator) : fit;
+  // The frame keeps to the data: the site map to the readable cells, a catchment
+  // map to the space but never past the grid, so no frame shows ground beyond the scan.
+  const dataW = (focus ? grid.cols : win.c1 - win.c0) * sx * scale;
+  const dataH = (focus ? grid.rows : win.r1 - win.r0) * sy * scale;
+  const frame: Frame = { x: availX, y: 0, w: Math.min(availW, dataW), h: Math.min(availH, dataH) };
+  frame.x = availX + (availW - frame.w) / 2;
   frame.y = availTop - frame.h;
-  const wx0 = win.c0 * sx;
-  const wy0 = win.r0 * sy;
+  const wM = frame.w / scale;
+  const hM = frame.h / scale;
+  /** The window's start along one axis: centred on the data, kept on the grid where the grid is wide enough. */
+  const start = (lo: number, hi: number, span: number, gridSpan: number): number => {
+    const s0 = (lo + hi) / 2 - span / 2;
+    return span <= gridSpan ? Math.max(0, Math.min(gridSpan - span, s0)) : s0;
+  };
+  const wx0 = start(win.c0 * sx, win.c1 * sx, wM, grid.cols * sx);
+  const wy0 = start(win.r0 * sy, win.r1 * sy, hM, grid.rows * sy);
+  const view: Win = { c0: wx0 / sx, c1: (wx0 + wM) / sx, r0: wy0 / sy, r1: (wy0 + hM) / sy };
+  win = { c0: Math.max(0, Math.floor(view.c0)), c1: Math.min(grid.cols, Math.ceil(view.c1)), r0: Math.max(0, Math.floor(view.r0)), r1: Math.min(grid.rows, Math.ceil(view.r1)) };
   const P = (p: Pt): Pt => [frame.x + (p[0] - wx0) * scale, frame.y + (p[1] - wy0) * scale];
 
   // Raster.
   const long = Math.min(MAX_RASTER_PX, Math.ceil(Math.max(frame.w, frame.h) * 3));
   const pxW = Math.max(1, Math.round(frame.w >= frame.h ? long : (long * frame.w) / frame.h));
   const pxH = Math.max(1, Math.round(frame.h > frame.w ? long : (long * frame.h) / frame.w));
-  const rgba = buildRaster(grid, layers.coverage, win, pxW, pxH, part, focus ? focus.mask : null);
+  const { rgba, outside } = buildRaster(grid, layers.coverage, view, pxW, pxH, part, focus ? focus.mask : null);
+  const { segInWin, legend: shown } = contents(win);
+  // A frame wider or taller than the grid shows the tint past its edge; the key names it.
+  const legend = outside > 0 ? [...shown, { kind: 'outside' as const, label: t(lang, 'map.legend.outsideGrid') }] : shown;
+  const legendRows = Math.ceil(legend.length / 2);
   const img = await doc.embedPng(await encodePng(rgba, pxW, pxH));
   page.drawImage(img, { x: frame.x, y: frame.y, width: frame.w, height: frame.h });
 
@@ -605,12 +609,11 @@ export async function drawMapPage(
 
   // Hollows. Their outlines, the flow lines and the outlets are what labels must avoid.
   const obstacles: Pt[] = [];
-  for (const d of hollows) {
+  for (const [h, d] of hollows.entries()) {
     let outline: Pt[] | null = null;
     if (layers.filled) {
-      const members = depressionMembers(layers.filled, grid.cols, grid.rows, d.seedCell);
       const mask = new Uint8Array(grid.cols * grid.rows);
-      for (const m of members) mask[m] = 1;
+      for (const m of hollowCells[h]!) mask[m] = 1;
       const tr = traceDivide(grid, mask);
       if (!tr.degenerate) outline = smoothLine(ringPoints(tr.outer), true, cellM).map(P);
     }
@@ -623,7 +626,7 @@ export async function drawMapPage(
     obstacles.push(...outline);
   }
 
-  // Flow network, low orders first; arrows on order 2 and above.
+  // Flow network, low orders first; arrows on order 3 and above.
   const segs = [...segInWin].sort((a, b) => a.order - b.order || a.id - b.id);
   const byId = layers.network.segments;
   const lines = segs.map((g) => {
@@ -639,7 +642,7 @@ export async function drawMapPage(
     const pts = chaikin(Array.from(focus.channel.cells, (i) => cellCentre(grid, i)), false).map(P);
     strokePath(page, pts, { color: WATER_DEEP, width: mainWidth, round: true });
   }
-  for (const { g, pts } of lines) if (g.order >= 2) arrowsAlong(page, pts, orderWidth(g.order));
+  for (const { g, pts } of lines) if (g.order >= 3) arrowsAlong(page, pts, orderWidth(g.order));
 
   // Studied catchments on the site map.
   if (!focus) {
@@ -683,6 +686,9 @@ export async function drawMapPage(
     if (ox < frame.x || ox > frame.x + frame.w || oy < frame.y || oy > frame.y + frame.h) continue;
     page.drawCircle({ x: ox, y: oy, size: OUTLET_RADIUS, borderColor: PALETTE.earth, borderWidth: 1.6, color: WHITE, opacity: 0.55 });
   }
+  const georef = model.site.crsName != null && model.site.crsName.trim() !== '';
+  const badge = northBadge(lang, georef, frame, fonts);
+  const labels: Array<{ x: number; y: number; w: number; h: number }> = [];
   if (!focus) {
     for (const s of layers.sections) {
       if (s.divide.degenerate) continue;
@@ -690,28 +696,24 @@ export async function drawMapPage(
       for (let i = 0; i < s.mask.length; i++) if (s.mask[i] === 1) { const [x, y] = cellCentre(grid, i); ax += x; ay += y; n++; }
       if (n === 0) continue;
       const spot = labelSpot(P([ax / n, ay / n]), s, 11);
-      haloLabel(page, s.label, spot[0], spot[1], frame, 13, fonts);
+      labels.push(haloLabel(page, s.label, spot[0], spot[1], frame, 13, fonts, PALETTE.ink, badge));
     }
   } else {
     for (const s of layers.sections) {
       const [ox, oy] = P(cellCentre(grid, s.outlet));
       if (ox < frame.x || ox > frame.x + frame.w || oy < frame.y || oy > frame.y + frame.h) continue;
-      haloLabel(page, s.label, ox + OUTLET_RADIUS + 12, oy + OUTLET_RADIUS + 5, frame, 12.6, fonts, PALETTE.earth);
+      labels.push(haloLabel(page, s.label, ox + OUTLET_RADIUS + 12, oy + OUTLET_RADIUS + 5, frame, 12.6, fonts, PALETTE.earth, badge));
     }
   }
 
   unclip(page);
 
   // Orientation mark, top right inside the frame.
-  const georef = model.site.crsName != null && model.site.crsName.trim() !== '';
   {
     const l1 = georef ? t(lang, 'map.north.grid') : t(lang, 'map.north.local');
     const l2 = georef ? '' : t(lang, 'map.north.unknown');
     const sz = 8.4;
-    const tw = Math.max(widthOf(l1, fonts.bodyBold, sz, fonts), l2 ? widthOf(l2, fonts.body, sz, fonts) : 0);
-    const bw = Math.min(frame.w - 8, Math.max(tw, 14) + 10);
-    const bx = frame.x + frame.w - bw - 4;
-    const by = frame.y + frame.h - 46;
+    const { x: bx, y: by, w: bw } = badge;
     page.drawRectangle({ x: bx, y: by, width: bw, height: 42, color: PALETTE.paper, opacity: 0.9 });
     const ax = bx + bw / 2;
     page.drawSvgPath(svgPolyline(page, [[ax, by + 39], [ax - 4.5, by + 22], [ax, by + 26], [ax + 4.5, by + 22]], true), {
@@ -729,31 +731,79 @@ export async function drawMapPage(
   // Frame, ticks and coordinate labels (grid metres).
   page.drawRectangle({ x: frame.x, y: frame.y, width: frame.w, height: frame.h, borderColor: PALETTE.ink, borderWidth: 0.8 });
   page.drawRectangle({ x: frame.x - 2.5, y: frame.y - 2.5, width: frame.w + 5, height: frame.h + 5, borderColor: PALETTE.ink, borderWidth: 0.3 });
-  const step = niceStep(Math.max(wM, hM), 6);
-  const dec = decimalsFor(step);
-  const label = (v: number) => formatNumber(loc.numberStyle, v, dec);
-  let lastRight = -Infinity;
-  for (let v = Math.ceil(wx0 / step) * step; v <= wx0 + wM + 1e-9; v += step) {
-    const x = frame.x + (v - wx0) * scale;
-    page.drawLine({ start: { x, y: frame.y }, end: { x, y: frame.y + 5 }, thickness: 0.5, color: PALETTE.ink });
-    page.drawLine({ start: { x, y: frame.y + frame.h }, end: { x, y: frame.y + frame.h - 5 }, thickness: 0.5, color: PALETTE.ink });
-    const s = label(v);
-    const w = widthOf(s, fonts.body, TICK_LABEL, fonts);
-    const lx = Math.max(cur.left, Math.min(cur.right - w, x - w / 2));
-    if (lx < lastRight + 4) continue;
-    drawRuns(page, s, lx, frame.y + frame.h + 5, { font: fonts.body, size: TICK_LABEL, color: PALETTE.mute }, fonts);
-    lastRight = lx + w;
+  // Labels sit inside the frame, on a paper patch, in a band along its bottom
+  // and left edges, clear of each other, the catchment labels, the outlets and
+  // the north badge. Each edge takes the smallest round step at or above the
+  // page's own whose every label finds that place, at least a label's length
+  // and a half label height apart, with two or more labels; failing that, the
+  // smallest step whose every label has a place, and only failing that the
+  // page's step, leaving out the labels that do not fit.
+  type Box = { x: number; y: number; w: number; h: number };
+  const taken: Box[] = [{ ...badge, h: 42 }, ...labels];
+  for (const s of layers.sections) {
+    const [ox, oy] = P(cellCentre(grid, s.outlet));
+    taken.push({ x: ox - OUTLET_RADIUS - 2, y: oy - OUTLET_RADIUS - 2, w: 2 * OUTLET_RADIUS + 4, h: 2 * OUTLET_RADIUS + 4 });
   }
-  for (let v = Math.ceil(wy0 / step) * step; v <= wy0 + hM + 1e-9; v += step) {
-    const y = frame.y + (v - wy0) * scale;
-    page.drawLine({ start: { x: frame.x, y }, end: { x: frame.x + 5, y }, thickness: 0.5, color: PALETTE.ink });
-    page.drawLine({ start: { x: frame.x + frame.w, y }, end: { x: frame.x + frame.w - 5, y }, thickness: 0.5, color: PALETTE.ink });
-    const s = label(v);
-    const room = frame.x - 5 - cur.left;
-    const sz = fitSize(s, fonts.body, TICK_LABEL, room, fonts);
-    const w = widthOf(s, fonts.body, sz, fonts);
-    const ly = Math.max(frame.y, Math.min(frame.y + frame.h - sz, y - sz * 0.35));
-    drawRuns(page, s, Math.max(cur.left, frame.x - 5 - w), ly, { font: fonts.body, size: sz, color: PALETTE.mute }, fonts);
+  const LABEL_H = TICK_LABEL * 0.72 + 4;
+  const free = (r: Box, also: readonly Box[]) =>
+    r.x >= frame.x + 1 && r.x + r.w <= frame.x + frame.w - 1 && r.y >= frame.y + 1 && r.y + r.h <= frame.y + frame.h - 1
+    && ![...taken, ...also].some((a) => r.x < a.x + a.w && a.x < r.x + r.w && r.y < a.y + a.h && a.y < r.y + r.h);
+  type Mark = { text: string; at: number; box: Box };
+  /** The ticks of one edge at `step`, each with its label's place. */
+  const world = layers.world ?? null;
+  /** Grid metres to the labelled coordinate along one axis, and its points per unit. */
+  const axis = (north: boolean): { v0: number; span: number; pt: number } => {
+    const k = world ? (north ? world.ky : world.kx) : 1;
+    const o = world ? (north ? world.oy : world.ox) : 0;
+    return { v0: o + (north ? wy0 : wx0) * k, span: (north ? hM : wM) * k, pt: scale / k };
+  };
+  const edgeAt = (north: boolean, step: number): Mark[] => {
+    const dec = decimalsFor(step);
+    const { v0, span, pt } = axis(north);
+    const out: Mark[] = [];
+    for (let v = Math.ceil(v0 / step) * step; v <= v0 + span + 1e-9; v += step) {
+      const at = (north ? frame.y : frame.x) + (v - v0) * pt;
+      const text = formatNumber(loc.numberStyle, v, dec);
+      const w = widthOf(text, fonts.body, TICK_LABEL, fonts);
+      const x = north ? frame.x + 7 : at + 2.5, y = north ? at + 2.5 : frame.y + 7;
+      out.push({ text, at, box: { x: x - 1.5, y: y - 2, w: w + 3, h: LABEL_H } });
+    }
+    return out;
+  };
+  const chooseEdge = (north: boolean): Mark[] => {
+    const from = niceStep(Math.max(axis(false).span, axis(true).span), 6);
+    let fallback: Mark[] | null = null;
+    for (let mag = 10 ** Math.floor(Math.log10(from)), n = 0; n < 40; mag *= 10) {
+      for (const m of [1, 2, 2.5, 5]) {
+        const step = Number((m * mag).toPrecision(12));
+        if (step < from * (1 - 1e-9)) continue;
+        n++;
+        const marks = edgeAt(north, step);
+        if (marks.length === 0) return fallback ?? edgeAt(north, from);
+        const placed: Box[] = [];
+        if (!marks.every((c) => { const ok = free(c.box, placed); placed.push(c.box); return ok; })) continue;
+        fallback ??= marks;
+        if (marks.length < 2) return fallback;
+        const longest = Math.max(...marks.map((c) => (north ? LABEL_H : c.box.w)));
+        if (marks.slice(1).every((c, i) => Math.abs(c.at - marks[i]!.at) >= longest + 1.5 * TICK_LABEL * 0.72)) return marks;
+      }
+    }
+    return fallback ?? edgeAt(north, from);
+  };
+  for (const north of [true, false]) {
+    for (const c of chooseEdge(north)) {
+      if (north) {
+        page.drawLine({ start: { x: frame.x, y: c.at }, end: { x: frame.x + 5, y: c.at }, thickness: 0.5, color: PALETTE.ink });
+        page.drawLine({ start: { x: frame.x + frame.w, y: c.at }, end: { x: frame.x + frame.w - 5, y: c.at }, thickness: 0.5, color: PALETTE.ink });
+      } else {
+        page.drawLine({ start: { x: c.at, y: frame.y }, end: { x: c.at, y: frame.y + 5 }, thickness: 0.5, color: PALETTE.ink });
+        page.drawLine({ start: { x: c.at, y: frame.y + frame.h }, end: { x: c.at, y: frame.y + frame.h - 5 }, thickness: 0.5, color: PALETTE.ink });
+      }
+      if (!free(c.box, [])) continue;
+      taken.push(c.box);
+      page.drawRectangle({ x: c.box.x, y: c.box.y, width: c.box.w, height: c.box.h, color: PALETTE.paper, opacity: 0.85 });
+      drawRuns(page, c.text, c.box.x + 1.5, c.box.y + 2, { font: fonts.body, size: TICK_LABEL, color: PALETTE.ink2 }, fonts);
+    }
   }
 
   // Collar: scale bar, scale and coordinate note on the left; legend on the right.
@@ -780,12 +830,14 @@ export async function drawMapPage(
       drawRuns(page, s, bx + k * segPt - (k === 0 ? 0 : w / 2), by + 8, { font: fonts.body, size: TICK_LABEL, color: PALETTE.ink }, fonts);
     }
     drawRuns(page, unit, bx + barPt + 5, by, { font: fonts.body, size: TICK_LABEL, color: PALETTE.ink2 }, fonts);
-    const ratio = `1:${formatNumber(loc.numberStyle, scaleRatio(scale), 0)}`;
+    const ratio = `1:${formatNumber(loc.numberStyle, denominator > 0 ? denominator : mapScaleRatio(scale), 0)}`;
     let y = by - 16;
     const sline = t(lang, 'map.scale', { ratio });
     drawRuns(page, sline, bx, y, { font: fonts.bodyBold, size: 10.5, color: PALETTE.ink }, fonts);
     // The coordinate note is printed once, on the site map.
-    const note = focus ? '' : georef ? t(lang, 'map.coords.grid', { crs: model.site.crsName!.trim() }) : t(lang, 'map.coords.local');
+    const note = focus ? '' : georef
+      ? t(lang, world ? 'map.coords.crs' : 'map.coords.grid', { crs: model.site.crsName!.trim() })
+      : t(lang, 'map.coords.local');
     y -= 4;
     for (const line of note ? wrapText(note, fonts.body, 9.8, leftW - 6, fonts) : []) {
       y -= 12.5;

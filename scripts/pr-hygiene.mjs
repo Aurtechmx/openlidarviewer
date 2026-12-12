@@ -37,6 +37,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isCliEntry } from './lib/isCliEntry.mjs';
+import { findSecret } from './lib/hygienePatterns.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -131,6 +132,35 @@ export function collectNarrationProblems(text, label = 'text') {
     const m = re.exec(stripped);
     if (m) found.push(`[H7 narration] ${label} contains ${why} ("${m[0].trim()}"). ` +
       'Say what the software does now, not how the change was arrived at.');
+  }
+  return found;
+}
+
+/**
+ * Credential shapes on the lines a unified diff adds. Reports the file, line
+ * and pattern label, never the matched value. lint:archive-vocab covers the
+ * shipped files; this covers everything else a pull request adds.
+ */
+export function collectDiffSecretProblems(diffText) {
+  const found = [];
+  let file = '';
+  let line = 0;
+  // `---`/`+++` name a file only before the file's first hunk; inside one they
+  // are a removed `-- …` or an added `++ …` line, and the added one is scanned.
+  let inHunk = false;
+  for (const raw of String(diffText ?? '').split('\n')) {
+    if (raw.startsWith('diff --git ')) { inHunk = false; continue; }
+    if (!inHunk && raw.startsWith('+++ ')) { file = raw.slice(4).replace(/^b\//, ''); continue; }
+    if (!inHunk && raw.startsWith('--- ')) continue;
+    const hunk = /^@@ -\d+(?:,\d+)? \+(\d+)/.exec(raw);
+    if (hunk) { line = Number(hunk[1]); inHunk = true; continue; }
+    if (raw.startsWith('+')) {
+      const hit = findSecret(raw.slice(1));
+      if (hit) found.push(`[H8 secret] ${file}:${line} adds a ${hit}. Remove it and rotate the credential.`);
+      line++;
+    } else if (raw.startsWith(' ')) {
+      line++;
+    }
   }
   return found;
 }
@@ -247,7 +277,7 @@ export function observeBranch(baseRef, headRef, extra = {}, cwd = ROOT) {
     }
   });
 
-  return { baseRef, surface, redundant, realCount, mergeCommits, commitsBehind, ...extra };
+  return { baseRef, mergeBase, surface, redundant, realCount, mergeCommits, commitsBehind, ...extra };
 }
 
 const isCli = isCliEntry(import.meta.url);
@@ -276,6 +306,12 @@ if (isCli) {
   } catch {
     // No git history to read. The PR body check above still applies.
   }
+
+  // Not inside the try above: a diff that cannot be read must fail, not pass.
+  const added = execFileSync('git', ['diff', '--no-color', '--unified=0', `${observation.mergeBase}...${head}`], {
+    cwd: ROOT, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024,
+  });
+  errors.push(...collectDiffSecretProblems(added));
 
   for (const w of warnings) console.log(`  note: ${w}`);
 

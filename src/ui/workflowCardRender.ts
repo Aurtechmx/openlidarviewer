@@ -8,7 +8,7 @@
  *   - {@link renderWorkflowCard} — the "Recommended workflow" checklist: one row
  *     per workflow with a ✓ / ⚠ / ✕ glyph, the label, and an optional short
  *     note. Colour comes from the `--rating-*` tokens via the row status class.
- *   - {@link renderWhyDetails} — a collapsed "Why? — what's holding this back"
+ *   - {@link renderWhyDetails}: a collapsed "What's holding this back"
  *     <details> with two short lists (Why / How to improve). Returns null when
  *     there is nothing to explain (a fully-good surface), so the caller simply
  *     omits the section.
@@ -88,8 +88,8 @@ export function renderTerrainProducts(
   const classed = products.some((p) => p.productClass != null);
   if (classed) {
     const groups: Array<[TerrainProduct['productClass'], string]> = [
-      ['inspection', 'Inspection products — one shared grade'],
-      ['deliverable', 'Deliverable products — one shared grade'],
+      ['inspection', 'Inspection products: one shared grade'],
+      ['deliverable', 'Deliverable products: one shared grade'],
     ];
     for (const [cls, heading] of groups) {
       const rows = products.filter((p) => p.productClass === cls);
@@ -135,21 +135,32 @@ function productList(products: ReadonlyArray<TerrainProduct>, sharedReason?: str
 }
 
 /**
- * Build the collapsed "Why? — what's holding this back" details. Two short
- * lists: the causes (each with its measured figure) and the matching fixes.
- * Returns null when there are no causes, so the caller renders nothing for a
- * fully-good surface.
+ * Build the collapsed "What's holding this back" details. Two short lists: the
+ * causes (each with its measured figure) and the matching fixes. Returns null
+ * when there are no causes, so the caller renders nothing for a fully-good
+ * surface.
  */
 export function renderWhyDetails(limitations: Limitations): HTMLElement | null {
-  if (limitations.causes.length === 0) return null;
+  const lists = renderWhyLists(limitations);
+  if (!lists) return null;
   const details = el('details', { className: 'olv-analyse-why' });
   details.append(
     el('summary', {
       className: 'olv-analyse-why-summary',
-      text: "Why? — what's holding this back",
+      text: "What's holding this back",
     }),
+    lists,
   );
+  return details;
+}
 
+/**
+ * The causes and fixes without a disclosure of their own, for a host that
+ * already shows a "What's holding this back" disclosure. Null when there are
+ * no causes.
+ */
+export function renderWhyLists(limitations: Limitations): HTMLElement | null {
+  if (limitations.causes.length === 0) return null;
   const whyHead = el('div', { className: 'olv-analyse-why-subhead', text: 'Why' });
   const whyList = el('ul', { className: 'olv-analyse-why-list' });
   for (const cause of limitations.causes) {
@@ -162,6 +173,7 @@ export function renderWhyDetails(limitations: Limitations): HTMLElement | null {
     fixList.append(el('li', { className: 'olv-analyse-why-fix', text: fix.text }));
   }
 
-  details.append(whyHead, whyList, fixHead, fixList);
-  return details;
+  const lists = el('div', { className: 'olv-analyse-why-lists' });
+  lists.append(whyHead, whyList, fixHead, fixList);
+  return lists;
 }

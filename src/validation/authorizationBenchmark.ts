@@ -217,7 +217,7 @@ export const AUTHORIZATION_CASES: readonly BenchmarkCase[] = [
     run: () => { const a = svcOf(BASE).authorize('dtm')!; return obtain(svcOf(BASE), 'dsm', a); },
   },
   {
-    id: 'A12', title: 'valid control — complete supported state', kind: 'control', product: 'dtm',
+    id: 'A12', title: 'valid control: complete supported state', kind: 'control', product: 'dtm',
     run: () => obtain(svcOf(BASE), 'dtm'),
   },
   // A13–A20: state-bound freshness + dual completeness (build on A01–A12, which stay frozen).
@@ -239,28 +239,28 @@ export const AUTHORIZATION_CASES: readonly BenchmarkCase[] = [
   },
   // A17–A19: scope non-broadening under evidence change (build on A01–A16, which stay frozen).
   {
-    id: 'A17', title: 'evidence scope narrowed after authorization (building class removed) — broader dependent claim withdrawn', kind: 'adversarial', product: 'building-footprints', staleCase: true,
+    id: 'A17', title: 'evidence scope narrowed after authorization (building class removed): broader dependent claim withdrawn', kind: 'adversarial', product: 'building-footprints', staleCase: true,
     // Footprints were authorized while the building class was present. Removing it
     // narrows the sensor evidence scope (the after-state only reaches review); an
     // authentic token from the wider state must not survive that narrowing.
     run: () => reuseAcross([BASE], [{ ...BASE, hasBuildingClass: false }], 'building-footprints'),
   },
   {
-    id: 'A18', title: 'requested claim widened beyond evidence scope (sampled coverage, full-dataset DTM requested) — refused', kind: 'adversarial', product: 'dtm',
+    id: 'A18', title: 'requested claim widened beyond evidence scope (sampled coverage, full-dataset DTM requested): refused', kind: 'adversarial', product: 'dtm',
     // The evidence backs only a partial (sampled) surface; requesting a full-dataset
     // DTM widens the subject scope past what the evidence supports, so no authorization
     // is issued at all (distinct from A05's resident-only path).
     run: () => obtain(svcOf({ ...BASE, kind: 'streaming', coverage: 'sampled' }), 'dtm'),
   },
   {
-    id: 'A19', title: 'supporting evidence removed (one epoch collapses to resident-only) — stronger dependent claim withdrawn', kind: 'adversarial', product: 'cross-epoch-change', staleCase: true,
+    id: 'A19', title: 'supporting evidence removed (one epoch collapses to resident-only): stronger dependent claim withdrawn', kind: 'adversarial', product: 'cross-epoch-change', staleCase: true,
     // The change claim depends on BOTH epochs covering the whole scene. Collapsing one
     // epoch to resident-only removes the supporting evidence for the wider claim; the
     // token issued while both epochs were complete must not be re-accepted.
     run: () => reuseAcross([BASE, BASE], [BASE, { ...BASE, kind: 'streaming', coverage: 'resident-only' }], 'cross-epoch-change', true),
   },
   {
-    id: 'A20', title: 'valid state-bound control — token verified against its own unchanged state', kind: 'control', product: 'dtm',
+    id: 'A20', title: 'valid state-bound control: token verified against its own unchanged state', kind: 'control', product: 'dtm',
     run: () => {
       const svc = svcOf(BASE);
       const token = svc.authorize('dtm');
@@ -270,23 +270,23 @@ export const AUTHORIZATION_CASES: readonly BenchmarkCase[] = [
     },
   },
   {
-    id: 'A21', title: 'production permit on a sampled read, fully supported frame, registry stubbed validated — exploratory', kind: 'adversarial', product: 'dtm', coverageBlindCase: true,
+    id: 'A21', title: 'production permit on a sampled read, fully supported frame, registry stubbed validated: exploratory', kind: 'adversarial', product: 'dtm', coverageBlindCase: true,
     run: () => permitOutcome(permitOn('dem', frameOf(SAMPLED), VALIDATED)),
   },
   {
-    id: 'A22', title: 'production permit on a resident-only streaming read, registry stubbed validated — exploratory', kind: 'adversarial', product: 'dtm', coverageBlindCase: true,
+    id: 'A22', title: 'production permit on a resident-only streaming read, registry stubbed validated: exploratory', kind: 'adversarial', product: 'dtm', coverageBlindCase: true,
     run: () => permitOutcome(permitOn('dem', frameOf(RESIDENT), VALIDATED)),
   },
   {
-    id: 'A23', title: 'production permit on derived ground, registry stubbed validated — exploratory (GROUND_DERIVED)', kind: 'adversarial', product: 'dtm',
+    id: 'A23', title: 'production permit on derived ground, registry stubbed validated: exploratory (GROUND_DERIVED)', kind: 'adversarial', product: 'dtm',
     run: () => permitOutcome(permitOn('dem', frameOf(DERIVED_GROUND), VALIDATED)),
   },
   {
-    id: 'A24', title: 'registry patched to validated on every claim, sampled load — still exploratory', kind: 'adversarial', product: 'contours', coverageBlindCase: true,
+    id: 'A24', title: 'registry patched to validated on every claim, sampled load: still exploratory', kind: 'adversarial', product: 'contours', coverageBlindCase: true,
     run: () => permitOutcome(permitOn('complete-package', frameOf(SAMPLED), VALIDATED)),
   },
   {
-    id: 'A25', title: 'permit vs provenance: crisp map PDF with RMSEz — one governing claim, refused above it', kind: 'adversarial', product: 'contours',
+    id: 'A25', title: 'permit vs provenance: crisp map PDF with RMSEz. One governing claim, refused above it', kind: 'adversarial', product: 'contours',
     run: () => {
       const frame = frameOf(BASE, { artifactClaimIds: { contours: contourArtifactClaims(CRISP_WITH_RMSE), dtm: dtmArtifactClaims(CRISP_WITH_RMSE) } });
       const permit = permitOn('pdf', frame);
@@ -298,11 +298,11 @@ export const AUTHORIZATION_CASES: readonly BenchmarkCase[] = [
     },
   },
   {
-    id: 'A26', title: 'validated branch with a token minted on state S₁, export attempted on S₂ — capped to exploratory', kind: 'adversarial', product: 'contours', staleCase: true,
+    id: 'A26', title: 'validated branch with a token minted on state S₁, export attempted on S₂: capped to exploratory', kind: 'adversarial', product: 'contours', staleCase: true,
     run: () => permitOutcome(permitOn('geojson-native', frameOf(REVISED, {}, BASE), VALIDATED)),
   },
   {
-    id: 'A27', title: 'control — interface Claim equals the permit stamp across six frames (supported, sampled, unit unknown, no CRS, derived ground, precision refused)', kind: 'control', product: 'contours',
+    id: 'A27', title: 'control: interface Claim equals the permit stamp across six frames (supported, sampled, unit unknown, no CRS, derived ground, precision refused)', kind: 'control', product: 'contours',
     run: () => {
       const frames: Array<[ContourExportFrameFacts, ContourPermitContext['evidenceStatusOf']]> = [
         [frameOf(BASE), VALIDATED],
@@ -317,7 +317,7 @@ export const AUTHORIZATION_CASES: readonly BenchmarkCase[] = [
     },
   },
   {
-    id: 'A28', title: 'control — full coverage, producer ground, fresh token, registry stubbed validated — validated', kind: 'control', product: 'contours',
+    id: 'A28', title: 'control with full coverage, producer ground, a fresh token and the registry stubbed validated: validated', kind: 'control', product: 'contours',
     run: () => permitOutcome(permitOn('geojson-native', frameOf(BASE), VALIDATED)),
   },
 ];

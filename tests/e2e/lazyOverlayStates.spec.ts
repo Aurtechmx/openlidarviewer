@@ -5,10 +5,10 @@ import { isBenignPageError } from './pageErrors';
 /**
  * lazyOverlayStates.spec.ts
  *
- * Every lazy overlay/panel entry point's busy and failure states (LAZY-1 /
- * LOAD-1 / F7): a visible pending cue while its chunk fetches, and — on
- * failure — a toast instead of the silent "nothing happens" the audit
- * found. Command palette, shortcut sheet, and help overlay build on the
+ * Every lazy overlay/panel entry point's busy and failure states:
+ * a visible pending cue while its chunk fetches, and — on
+ * failure — a toast instead of a silent "nothing happens".
+ * Command palette, shortcut sheet, and help overlay build on the
  * shared createLazySingleton, whose "Try again" action is always present;
  * the context menu (a plain createLazySurfaceLoader call with no retry
  * option, since a fresh right-click already serves as one) is the one

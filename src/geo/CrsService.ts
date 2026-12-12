@@ -37,6 +37,7 @@ import {
   resolvedFromCrsInfo,
   unknownCrs,
 } from './CoordinateTypes';
+import { cloudFileOf, fileDigestFailed, knownSourceSha256, settledFileSha256, sourceDigestFailed } from '../io/sourceFiles';
 import { metresPerLinearUnit, unitKeyContradictionNote, type CrsInfo, type CrsLinearUnit } from '../io/crs';
 import { epsgCrsKind, type EpsgCrsKind } from '../convert/epsg';
 import {
@@ -57,6 +58,7 @@ import {
   keyForDataset,
   LOCAL_UNIT_NAMES,
   setOverride as defaultSetOverride,
+  snapshotOverrides,
   type CrsOverride,
   type LocalLinearUnit,
 } from './CrsOverrideStore';
@@ -64,11 +66,19 @@ import {
 /** The port the service uses to read + write user overrides. */
 export interface CrsOverridePort {
   readonly get: (datasetKey: string) => CrsOverride | undefined;
+  /** `false` when the record could not be written; any other return is read as written. */
   readonly set: (
     datasetKey: string,
     override: Omit<CrsOverride, 'updatedAt'>,
-  ) => void;
-  readonly clear: (datasetKey: string) => void;
+  ) => unknown;
+  /** `false` when the record could not be deleted; any other return is read as deleted. */
+  readonly clear: (datasetKey: string) => unknown;
+  /**
+   * Every stored key, when the port can list them. Used only to tell whether a
+   * record stored under a whole-file SHA-256 could still apply to a source
+   * whose digest is not known yet. A port without it is read as "maybe".
+   */
+  readonly keys?: () => readonly string[];
 }
 
 /** The browser-backed default port — uses the persistent localStorage store. */
@@ -76,7 +86,49 @@ export const DEFAULT_CRS_OVERRIDE_PORT: CrsOverridePort = {
   get: defaultGetOverride,
   set: defaultSetOverride,
   clear: defaultClearOverride,
+  keys: () => snapshotOverrides().map((e) => e.datasetKey),
 };
+
+/**
+ * What a stored override waits on its source digest to do: write a record, or
+ * delete one. `seq` orders it against every other write the service makes, so
+ * an older intent that settles late never replaces a newer one.
+ */
+type PendingSourceWrite = (
+  | { readonly kind: 'set'; readonly record: Omit<CrsOverride, 'updatedAt'> }
+  | { readonly kind: 'clear' }
+) & { readonly seq?: number };
+
+/**
+ * Whether a local layer's source file has been identified, for matching a
+ * correction stored under its whole-file SHA-256: `pending` while the digest
+ * is computed, `verified` once known, `failed` when it could not be computed,
+ * `confirmed` when the user accepted the header CRS without it.
+ */
+export type LayerIdentityState = 'pending' | 'verified' | 'failed' | 'confirmed';
+
+/** Where the active layer's own override is kept. See {@link CrsService.overrideSaveState}. */
+export type OverrideSaveState = 'saved' | 'pending' | 'session' | 'unsaved';
+
+/** A loaded static layer, as the per-layer resolve reads it. */
+export interface LayerCrsInput {
+  readonly name: string;
+  readonly metadata?: { readonly crs?: CrsInfo | null } | null;
+}
+
+/**
+ * The resolved CRS of one loaded layer: its own bound override, else a record
+ * stored under its whole-file SHA-256, else its declaration. The one per-layer
+ * resolve Layer Health, the terrain run and export checks and Compare share.
+ */
+export function resolveLayerCrs(crs: Pick<CrsService, 'resolveFor'>, cloud: LayerCrsInput): ResolvedCrs {
+  return crs.resolveFor({
+    name: cloud.name,
+    detected: cloud.metadata?.crs ?? undefined,
+    source: 'las-vlr',
+    identity: datasetIdentity(cloud as Parameters<typeof datasetIdentity>[0]),
+  });
+}
 
 /** A subscriber called whenever the service's current CRS changes. */
 export type CrsListener = (crs: ResolvedCrs | null) => void;
@@ -201,14 +253,33 @@ export function datasetIdentity(cloud: {
   }
   const digest = cloud.sourceDigest ?? undefined;
   const item = cloud.catalogItem ?? undefined;
-  if (pointCount === undefined && !extent && !digest && !item) return undefined;
-  return {
+  const localFile = cloudFileOf(cloud) !== undefined;
+  const sha256 = localFile ? knownSourceSha256(cloud) ?? undefined : undefined;
+  if (pointCount === undefined && !extent && !digest && !item && !localFile) return undefined;
+  const identity: DatasetIdentity = {
     ...(pointCount !== undefined ? { pointCount } : {}),
     ...(extent ? { extent } : {}),
     ...(min ? { min } : {}),
     ...(digest ? { digest } : {}),
     ...(item ? { catalogItem: { id: item.id, bbox: [item.bbox[0], item.bbox[1], item.bbox[2], item.bbox[3]] as const } } : {}),
+    ...(sha256 ? { sha256 } : {}),
   };
+  // The layer itself, for binding an override to it in memory. Not enumerable,
+  // so it is never stored or compared as part of the identity.
+  if (localFile) Object.defineProperty(identity, 'layer', { value: cloud, enumerable: false });
+  return identity;
+}
+
+/** The identity facts that are written into a stored override record. */
+function storableIdentity(identity: DatasetIdentity | undefined): DatasetIdentity | undefined {
+  if (!identity) return undefined;
+  const { sha256: _sha, layer: _layer, ...rest } = identity;
+  return rest;
+}
+
+/** The store key of a local source's whole-file SHA-256. */
+export function keyForSourceSha256(sha256: string): string {
+  return `sha256:${sha256.toLowerCase()}`;
 }
 
 /** A catalogue item a source was opened from: its id and WGS84 bbox. */
@@ -231,6 +302,17 @@ export interface DatasetIdentity {
   readonly digest?: string;
   /** The catalogue item the source was opened from, when it was picked from one. */
   readonly catalogItem?: CatalogItemIdentity;
+  /**
+   * The whole-file SHA-256 of a local source, once it has been computed. The
+   * only fact that lets a remembered override be applied to a local file.
+   */
+  readonly sha256?: string;
+  /**
+   * The loaded layer (a local source held as a File), set non-enumerable by
+   * {@link datasetIdentity}. A user override is bound to it in memory, so it
+   * never reaches another layer, even one with the same name.
+   */
+  readonly layer?: object;
 }
 
 /** The scheme a digest names (the part before ':'), or '' when it names none. */
@@ -443,6 +525,11 @@ function articleFor(kind: EpsgCrsKind): 'a' | 'an' {
   return kind === 'engineering' || kind === 'unknown' ? 'an' : 'a';
 }
 
+/** What makes two suggestions the same offer: the record's key and the CRS it names. */
+function suggestionKey(s: OverrideSuggestion): string {
+  return `${s.datasetKey}|${s.kind}|${s.epsg}|${s.localUnit ?? ''}`;
+}
+
 export class CrsService {
   private readonly _port: CrsOverridePort;
   private readonly _listeners: Set<CrsListener> = new Set();
@@ -467,12 +554,47 @@ export class CrsService {
   /** A remembered override offered for the active scan but not applied. */
   private _suggestion: OverrideSuggestion | null = null;
   /**
+   * Suggestions the user dismissed, per loaded layer, so re-resolving the same
+   * layer (its digest settling, a layer switch) does not offer them again. A
+   * new layer, or a different suggestion, is offered as before.
+   */
+  private readonly _dismissed = new WeakMap<object, Set<string>>();
+  /**
    * Overrides applied for this app session only, never written to the port.
    * A session file supplies one without the user having chosen it in this app,
    * so it must not outlive the app or reach the next open of the scan until the
    * user keeps it. Read before the persisted record for the same dataset.
    */
   private readonly _sessionOverrides = new Map<string, CrsOverride>();
+  /**
+   * Overrides bound to a loaded local layer, set the moment the user picks one.
+   * `null` records "use detected" for that layer. Read before any stored record,
+   * and only for that layer: another layer with the same name never sees it.
+   */
+  private readonly _layerOverrides = new WeakMap<object, CrsOverride | null>();
+  /**
+   * Layers whose override is waiting for the source's whole-file SHA-256 before
+   * it can be written to the persistent store. See {@link flushPendingOverrides}.
+   */
+  private readonly _pendingPersist = new WeakMap<object, PendingSourceWrite>();
+  /** The layers with a pending write, held weakly so a closed layer is released. */
+  private readonly _pendingRefs = new Set<WeakRef<object>>();
+  /** Layers whose override the user applied for this app session only. */
+  private readonly _sessionLayers = new WeakSet<object>();
+  /** Layers whose last write or delete in the persistent store failed (storage full or disabled). */
+  private readonly _unsavedLayers = new WeakSet<object>();
+  /**
+   * Pending writes of layers that were closed before their digest settled,
+   * keyed by the source File (not the cloud, so the points are released). The
+   * write completes when that File's digest settles and is dropped if it fails.
+   */
+  private readonly _orphanWrites = new Map<File, PendingSourceWrite>();
+  /** Layers whose header CRS the user confirmed after their digest failed. */
+  private readonly _confirmedLayers = new WeakSet<object>();
+  /** Order of every write to a SHA-keyed record. */
+  private _writeSeq = 0;
+  /** The `seq` of the last write made to each SHA-keyed record. */
+  private readonly _lastWriteSeq = new Map<string, number>();
 
   constructor(port: CrsOverridePort = DEFAULT_CRS_OVERRIDE_PORT) {
     this._port = port;
@@ -521,7 +643,8 @@ export class CrsService {
     this._currentDetected = input.detected;
     this._currentSource = input.source;
     const { resolved, suggestion } = this._resolveWithMatch(input);
-    this._suggestion = suggestion;
+    const layer = input.identity?.layer;
+    this._suggestion = suggestion && layer && this._dismissed.get(layer)?.has(suggestionKey(suggestion)) ? null : suggestion;
     this._setCurrent(resolved);
     return resolved;
   }
@@ -551,8 +674,14 @@ export class CrsService {
     });
   }
 
-  /** Drop the pending suggestion without applying it. */
+  /** Drop the pending suggestion without applying it; the same layer is not offered it again. */
   dismissOverrideSuggestion(): void {
+    const s = this._suggestion;
+    const layer = this._currentIdentity?.layer;
+    if (s && layer) {
+      const set = this._dismissed.get(layer) ?? new Set<string>();
+      this._dismissed.set(layer, set.add(suggestionKey(s)));
+    }
     this._suggestion = null;
   }
 
@@ -590,8 +719,30 @@ export class CrsService {
     readonly suggestion: OverrideSuggestion | null;
   } {
     const datasetKey = keyForDataset(input.name);
-    const override = this._sessionOverrides.get(datasetKey) ?? this._port.get(datasetKey);
-    const match = override ? classifyOverrideMatch(override, input.detected, input.identity) : undefined;
+    const layer = input.identity?.layer;
+    if (layer && this._layerOverrides.has(layer)) {
+      const bound = this._layerOverrides.get(layer);
+      const resolved = bound
+        ? this._fromOverride(bound, input.detected)
+        : resolvedFromCrsInfo(input.detected, input.source) ?? unknownCrs();
+      return { resolved: this._resolveDatum(resolved), suggestion: null };
+    }
+    // A local source: only an exact whole-file SHA-256 match applies a stored
+    // choice. The sampled fingerprint can be shared by two different files.
+    const sha = layer ? input.identity?.sha256 : undefined;
+    const exact = sha ? this._port.get(keyForSourceSha256(sha)) : undefined;
+    if (exact) {
+      return { resolved: this._resolveDatum(this._fromOverride(exact, input.detected)), suggestion: null };
+    }
+    const override = layer
+      ? this._port.get(datasetKey)
+      : this._sessionOverrides.get(datasetKey) ?? this._port.get(datasetKey);
+    let match = override ? classifyOverrideMatch(override, input.detected, input.identity) : undefined;
+    // A record found by name (or by sampled fingerprint) is at most a suggestion
+    // for a local source, never applied without the user's confirmation.
+    if (layer && match && (match.kind === 'verified' || match.kind === 'catalogue')) {
+      match = { kind: 'candidate', reason: 'legacy' };
+    }
     if (override && match?.kind === 'verified') {
       return { resolved: this._resolveDatum(this._fromOverride(override, input.detected)), suggestion: null };
     }
@@ -650,6 +801,8 @@ export class CrsService {
       return null;
     }
     this._suggestion = null;
+    const layer = this._currentIdentity?.layer;
+    if (layer) return this._setLayerOverride(layer, args);
     if (args.override.kind === 'detected') {
       this._sessionOverrides.delete(this._currentDatasetKey);
       this._port.clear(this._currentDatasetKey);
@@ -672,7 +825,7 @@ export class CrsService {
       // something different — or declaring nothing when this one did — is not
       // mistaken for the same dataset.
       detectedEpsgObserved: true,
-      ...(this._currentIdentity ? { identity: this._currentIdentity } : {}),
+      ...(this._currentIdentity ? { identity: storableIdentity(this._currentIdentity) } : {}),
       identityVersion: OVERRIDE_IDENTITY_VERSION,
     };
     if (args.persist === false) {
@@ -689,10 +842,248 @@ export class CrsService {
     return resolved;
   }
 
+  /**
+   * Set or clear the override of a loaded local layer: bound to the layer at
+   * once, and persisted under the source's whole-file SHA-256 (now, or when the
+   * digest settles). Name-keyed records are left alone: they belong to no file
+   * in particular and stay suggestions.
+   */
+  private _setLayerOverride(
+    layer: object,
+    args: Parameters<CrsService['setOverride']>[0],
+  ): ResolvedCrs | null {
+    const sha = knownSourceSha256(layer) ?? this._currentIdentity?.sha256;
+    const persist = args.persist !== false;
+    if (persist) this._sessionLayers.delete(layer); else this._sessionLayers.add(layer);
+    this._unsavedLayers.delete(layer);
+    if (args.override.kind === 'detected') {
+      this._layerOverrides.set(layer, null);
+      if (!persist) this._dropPending(layer);
+      else if (sha) { this._dropPending(layer); this._noteWrite(layer, this._port.clear(this._stampWrite(keyForSourceSha256(sha)))); }
+      // The digest is still being computed: a record stored for these bytes
+      // would return on the next open, so its deletion waits for the digest.
+      else this._queuePending(layer, { kind: 'clear' });
+      const resolved = this._resolveDatum(resolvedFromCrsInfo(args.detected, args.source) ?? unknownCrs());
+      this._setCurrent(resolved);
+      return resolved;
+    }
+    const localUnit = args.override.kind === 'local' && isLocalLinearUnit(args.override.localUnit) ? args.override.localUnit : undefined;
+    const identity = storableIdentity(this._currentIdentity);
+    const record: Omit<CrsOverride, 'updatedAt'> = {
+      epsg: args.override.epsg,
+      kind: args.override.kind,
+      ...(localUnit ? { localUnit } : {}),
+      detectedEpsg: args.detected?.epsg,
+      detectedEpsgObserved: true,
+      ...(identity ? { identity: sha ? { ...identity, sha256: sha } : identity } : {}),
+      identityVersion: OVERRIDE_IDENTITY_VERSION,
+    };
+    this._layerOverrides.set(layer, { ...record, updatedAt: Date.now() });
+    if (!persist) {
+      this._dropPending(layer);
+    } else if (sha) {
+      this._dropPending(layer);
+      this._noteWrite(layer, this._port.set(this._stampWrite(keyForSourceSha256(sha)), record));
+    } else {
+      this._queuePending(layer, { kind: 'set', record });
+    }
+    const resolved = this._resolveDatum(this._fromOverride({ ...record, updatedAt: Date.now() }, args.detected));
+    this._setCurrent(resolved);
+    return resolved;
+  }
+
+  /** Hold `write` for `layer` until its digest settles. The last call wins. */
+  private _queuePending(layer: object, write: PendingSourceWrite): void {
+    if (sourceDigestFailed(layer)) { this._dropPending(layer); return; }
+    if (!this._pendingPersist.has(layer)) this._pendingRefs.add(new WeakRef(layer));
+    this._pendingPersist.set(layer, { ...write, seq: ++this._writeSeq });
+  }
+
+  /** Record a write to `key` now, so an older pending write does not replace it. Returns `key`. */
+  private _stampWrite(key: string): string {
+    this._lastWriteSeq.set(key, ++this._writeSeq);
+    return key;
+  }
+
+  /**
+   * Carry out `write` for the record under `sha`, unless a newer write to the
+   * same record was made meanwhile. Returns the store's outcome, or true when
+   * it was superseded.
+   */
+  private _completeWrite(sha: string, write: PendingSourceWrite): unknown {
+    const key = keyForSourceSha256(sha);
+    if ((this._lastWriteSeq.get(key) ?? 0) > (write.seq ?? 0)) return true;
+    this._lastWriteSeq.set(key, write.seq ?? ++this._writeSeq);
+    if (write.kind === 'clear') return this._port.clear(key);
+    const { record } = write;
+    const identity = record.identity ? { ...record.identity, sha256: sha } : undefined;
+    return this._port.set(key, { ...record, ...(identity ? { identity } : {}) });
+  }
+
+  private _dropPending(layer: object): void {
+    this._pendingPersist.delete(layer);
+    for (const ref of this._pendingRefs) {
+      const held = ref.deref();
+      if (held === undefined || held === layer) this._pendingRefs.delete(ref);
+    }
+  }
+
+  /**
+   * Write or delete every stored override still waiting for its source's
+   * whole-file SHA-256 whose digest is now known, and drop the ones whose
+   * digest could not be computed (they stay for this session only). Call when
+   * a source digest settles or fails.
+   */
+  flushPendingOverrides(): void {
+    for (const ref of [...this._pendingRefs]) {
+      const layer = ref.deref();
+      const write = layer ? this._pendingPersist.get(layer) : undefined;
+      if (!layer || !write) { this._pendingRefs.delete(ref); continue; }
+      const sha = knownSourceSha256(layer);
+      if (!sha) {
+        if (sourceDigestFailed(layer)) this._dropPending(layer);
+        continue;
+      }
+      this._dropPending(layer);
+      this._noteWrite(layer, this._completeWrite(sha, write));
+    }
+    // Writes of closed layers: the layer is gone, so the outcome has no panel to show.
+    for (const [file, write] of [...this._orphanWrites]) {
+      const sha = settledFileSha256(file);
+      if (sha) { this._orphanWrites.delete(file); this._completeWrite(sha, write); }
+      else if (fileDigestFailed(file)) this._orphanWrites.delete(file);
+    }
+  }
+
+  /** Record whether `layer`'s write reached the persistent store. */
+  private _noteWrite(layer: object, outcome: unknown): void {
+    if (outcome === false) this._unsavedLayers.add(layer); else this._unsavedLayers.delete(layer);
+  }
+
+  /**
+   * Forget what is held for a closed layer: its bound override, and the layer
+   * itself. A write still waiting for the digest (a choice, or a reset to the
+   * detected CRS) is kept against the source File and completes once the
+   * digest settles, so closing the layer does not lose it.
+   */
+  forgetLayer(layer: object | null | undefined): void {
+    if (!layer) return;
+    const write = this._pendingPersist.get(layer);
+    const file = cloudFileOf(layer);
+    if (write && file && !fileDigestFailed(file)) {
+      const held = this._orphanWrites.get(file);
+      if (!held || (held.seq ?? 0) < (write.seq ?? 0)) this._orphanWrites.set(file, write);
+    }
+    this._dropPending(layer);
+    this._layerOverrides.delete(layer);
+    this._sessionLayers.delete(layer);
+    this._unsavedLayers.delete(layer);
+    this._confirmedLayers.delete(layer);
+  }
+
+  /** How many writes still wait for a digest, closed layers' included. For tests and diagnostics. */
+  pendingWriteCount(): number {
+    let n = this._orphanWrites.size;
+    for (const ref of this._pendingRefs) {
+      const layer = ref.deref();
+      if (layer && this._pendingPersist.has(layer)) n += 1;
+    }
+    return n;
+  }
+
+  /**
+   * Whether a stored correction could still change `layer`'s CRS: a local
+   * source whose whole-file digest is not known yet (and has not failed), with
+   * no override of its own in this session, while the store holds records
+   * keyed by a SHA-256. A combination that reads it waits until it settles.
+   */
+  correctionPending(layer: object | null | undefined): boolean {
+    if (!layer || !cloudFileOf(layer)) return false;
+    if (this._layerOverrides.has(layer)) return false;
+    // A closed layer's write still waits for its digest: it may be these bytes.
+    if (this._orphanWrites.size > 0) return true;
+    if (knownSourceSha256(layer) || sourceDigestFailed(layer)) return false;
+    return this._shaRecordsStored();
+  }
+
+  /** Whether the store may hold a record keyed by a whole-file SHA-256. A port that cannot list keys is read as "maybe". */
+  private _shaRecordsStored(): boolean {
+    const keys = this._port.keys?.();
+    return keys === undefined || keys.some((k) => k.startsWith('sha256:'));
+  }
+
+  /**
+   * Whether `layer` is a local source whose file could not be identified (its
+   * digest failed) while the store holds corrections keyed by a SHA-256, so a
+   * correction the user saved for these bytes may not have been applied. Not
+   * when the layer has its own override this session, or the user confirmed
+   * its header CRS. A combination that reads it is refused until the digest is
+   * retried, the header CRS confirmed, or a CRS chosen. Never matched by name.
+   */
+  correctionUnverified(layer: object | null | undefined): boolean {
+    if (!layer || !cloudFileOf(layer)) return false;
+    if (this._layerOverrides.has(layer) || this._confirmedLayers.has(layer)) return false;
+    if (knownSourceSha256(layer) || !sourceDigestFailed(layer)) return false;
+    return this._shaRecordsStored();
+  }
+
+  /** How far `layer`'s source file is identified; null for a layer with no local source file. */
+  layerIdentityState(layer: object | null | undefined): LayerIdentityState | null {
+    if (!layer || !cloudFileOf(layer)) return null;
+    if (this._confirmedLayers.has(layer)) return 'confirmed';
+    if (knownSourceSha256(layer)) return 'verified';
+    return sourceDigestFailed(layer) ? 'failed' : 'pending';
+  }
+
+  /**
+   * The user confirmed that `layer`'s declared (header) CRS is right although
+   * its file could not be identified: it combines with other layers in that
+   * CRS for the rest of this session. Only for a layer whose digest failed.
+   */
+  confirmHeaderCrs(layer: object | null | undefined): void {
+    if (layer && cloudFileOf(layer) && sourceDigestFailed(layer) && !knownSourceSha256(layer)) this._confirmedLayers.add(layer);
+  }
+
+  /**
+   * Where the active layer's own override is kept: `saved` under its whole-file
+   * SHA-256, `pending` until that digest is known, `session` when it is applied
+   * for this app session only (the digest could not be computed, or the
+   * override came from a session file), `unsaved` when the browser refused to
+   * write or delete the record (storage full or disabled), for a reset to the
+   * detected CRS too. Null with no override on the layer.
+   */
+  overrideSaveState(): OverrideSaveState | null {
+    const layer = this._currentIdentity?.layer;
+    if (!layer || !this._layerOverrides.has(layer)) return null;
+    if (this._unsavedLayers.has(layer)) return 'unsaved';
+    if (!this._layerOverrides.get(layer)) return null;
+    if (this._sessionLayers.has(layer) || sourceDigestFailed(layer)) return 'session';
+    return knownSourceSha256(layer) && !this._pendingPersist.has(layer) ? 'saved' : 'pending';
+  }
+
+  /**
+   * A layer other than the active one now resolves to another frame (a stored
+   * correction applied once its digest settled). Results computed under the
+   * old frames are out of date, so the revision advances and listeners hear it.
+   */
+  noteLayerFramesChanged(): void {
+    this._crsRevision += 1;
+    for (const fn of this._listeners) {
+      try { fn(this._current); } catch { /* as in _setCurrent */ }
+    }
+  }
+
+  /** Whether a persistent override is stored for a local source with this whole-file SHA-256. */
+  hasStoredSourceOverride(sha256: string): boolean {
+    return this._port.get(keyForSourceSha256(sha256)) !== undefined;
+  }
+
   /** Clear the active scan's CRS state. Used on close. */
   clear(): void {
     if (this._currentDatasetKey) this._sessionOverrides.delete(this._currentDatasetKey);
     this._currentDatasetKey = undefined;
+    this._currentIdentity = undefined;
+    this._currentDetected = undefined;
     this._suggestion = null;
     this._setCurrent(null);
   }
@@ -843,7 +1234,7 @@ export class CrsService {
     }
     const entry = getCrsEntry(override.epsg);
     const confirmsDetected = detected?.epsg === override.epsg;
-    // Vertical component is independent of a HORIZONTAL override — a compound
+    // Vertical component is independent of a HORIZONTAL override: a compound
     // CRS keeps its height datum/unit when the user corrects the horizontal
     // EPSG (and a same-EPSG confirmation must not lose it at all). Preserve the
     // detected vertical fields unconditionally; without this even confirming

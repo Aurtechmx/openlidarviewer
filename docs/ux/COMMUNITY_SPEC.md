@@ -1,19 +1,19 @@
 # Community wayfinding specification
 
-Specification CE-1 for OpenLiDARViewer 0.7, the community edition. It makes the
-interface easy to navigate without changing any scientific output.
+Specification CE-1 for OpenLiDARViewer 0.7, the community edition, makes the
+interface easy to navigate without changing any scientific output. It was
+implemented in v0.7.x and is kept as the design record; the release notes
+describe the shipped behaviour.
 
 The rules behind these requirements are in [PRINCIPLES.md](PRINCIPLES.md).
-Work that the principles describe but this file does not name is left for later
-editions (see [Direction for later editions](PRINCIPLES.md#direction-for-later-editions))
-and is not started here.
+Work the principles describe but this file does not name is left for later
+editions (see [Direction for later editions](PRINCIPLES.md#direction-for-later-editions)).
+Requirement IDs (`CE-…`) are how tests and pull requests refer to this
+document.
 
-**Shall** is mandatory and testable. Requirement IDs (`CE-…`) are how tests,
-ledger entries and pull requests refer to this document.
+## 0. The problem this specification solves
 
-## 0. The problem this release solves
-
-People get lost in the viewer. Each cause below has a fix in this release.
+People got lost in the viewer. Each cause below has a fix in this specification.
 
 | Cause | Effect on a user | Fix |
 | --- | --- | --- |
@@ -21,8 +21,8 @@ People get lost in the viewer. Each cause below has a fix in this release.
 | Many ways to move around, each with its own close or back convention: rail modes and pages, dock, top bar, right rail, NavBar, three modal labs, three workspaces (Contour Studio, Profile Workbench, Range Workbench), `ResultFocus`, command palette. | Every surface must be learned separately | One exit convention (§4) |
 | Flow Pulse, Terrain Access and Observatory are long workflows opened as modals. The modal hides the scan and the rail. | Losing the scene and the way back | Labs become Analyse pages (§5) |
 | The same action appears in several places with different strings. Frame is "Frame" in the dock, "Frame the whole scan" in the NavBar, and "Frame all" in the registry. Measure, Annotate and Analyse are in the dock, the rail and the launcher. | Unsure if two buttons do the same thing | One name per action (§6) |
-| Each mode silently remembers its page, so clicking **Analyse** can land in the middle of Contours. | Arriving somewhere unexpected | Mode home with a Continue row (§7) |
-| The right rail's visible title is **Scan Intelligence** and the tour calls it **Inspector**, but it holds view settings. The phone already calls the same content **View**. | Looking in the wrong place | Rename to View (§8) |
+| Each mode silently remembers its page, so clicking "Analyse" can land in the middle of Contours. | Arriving somewhere unexpected | Mode home with a Continue row (§7) |
+| The right rail's visible title is "Scan Intelligence" and the tour calls it "Inspector", but it holds view settings. The phone already calls the same content "View". | Looking in the wrong place | Rename to View (§8) |
 | Units, coordinate system, vertical reference and completeness are spread over several cards. | Unsure whether a number can be trusted | State strip (§9) |
 
 Design intent, shared with [PRINCIPLES.md](PRINCIPLES.md#design-intent):
@@ -32,29 +32,29 @@ Design intent, shared with [PRINCIPLES.md](PRINCIPLES.md#design-intent):
 
 ## 1. Scope rules
 
-- **CE-SCOPE-01 No new runtime dependencies.** A development-only dependency
-  (an accessibility audit) is allowed only as decided in §12 (CE-ASK-04).
-- **CE-SCOPE-02 Preferences and test hooks keep working.** Persisted keys, DOM
+- CE-SCOPE-01 No new runtime dependencies. A development-only dependency
+  (an accessibility checker) is allowed only as decided in §12 (CE-ASK-04).
+- CE-SCOPE-02 Preferences and test hooks keep working. Persisted keys, DOM
   ids and `data-*` hooks keep working. Where one must change, a migration and a
   test ship with it (CE-ASK-03).
-- **CE-SCOPE-03 Zero growth.** The initial chunk does not grow
+- CE-SCOPE-03 Zero growth. The initial chunk does not grow
   (`check:bundle`). `src/main.ts` and `src/render/Viewer.ts` do not grow.
   `Inspector.ts`, `AnalysePanel.ts` and `MeasurePanel.ts` may only shrink.
   Dynamic imports in modules under the live transform follow
   `lint:inline-imports` and go through `src/lazyChunks.ts`.
-- **CE-SCOPE-04 No scientific change.** No computed value, threshold, method or
+- CE-SCOPE-04 No scientific change. No computed value, threshold, method or
   export changes. Presentation reads canonical state and never derives it.
-- **CE-SCOPE-05 Nothing later editions must tear out.**
+- CE-SCOPE-05 Nothing later editions must tear out.
   - The location bar reads the router.
   - The state strip reads one provider per item. A provider is a pure function
     of canonical state that returns `{ value, source, validity }`: the display
     value, where it came from, and a state from the existing state grammar.
     It computes nothing new.
   - No second selection mechanism is added.
-- **CE-SCOPE-06 Every change is proved.** Every change has a test, and every
+- CE-SCOPE-06 Every change is proved. Every change has a test, and every
   workflow change has journey numbers before and after (§11.4).
 
-Left for later editions: the object model, selection service and verb
+Later editions take on the object model, selection service and verb
 registry; a selection-driven inspector; lenses, living results, ghost states,
 linked views and Compare; a density preference; expanded undo.
 
@@ -74,70 +74,62 @@ linked views and Compare; a density preference; expanded undo.
 | Polite announcements through `announcePolite` | `ui/politeAnnounce.ts` | CE-LOC-05 |
 | Screenshot harness at six viewports (`OLV_UX_SHOTS`); 95 e2e specs, including `goldenJourney`, `workspaceJourneys`, `workspaceScreens`, `workspaceRouter`, `phoneWorkspace`, `flowPulseLab`, `terrainAccessLab`, `observatoryPanel`, `resultsShelf`, `commandPalette` | `tests/e2e/` | Proof |
 | Colour literals outside `01-tokens.css`: 511 occurrences, 199 unique, in 35 files. Declarations with a px font size: 5 | `src/**/*.css` | Ratchet (§11.3) |
-| `@fontsource-variable/inter` declared, never imported | `package.json`, `src/globals.d.ts` | Hygiene (CE-ASK-05) |
 
 Counting method for the colour and font rows: every `.css` file under `src/`
 except `01-tokens.css`, with `/* … */` comments removed. A colour literal is a
 hex colour (`#` plus 3 to 8 hex digits) or an `rgb()`, `rgba()`, `hsl()` or
 `hsla()` call; unique values are compared lowercased with whitespace removed.
 A px font size is a `font` or `font-size` declaration containing a px length.
-C0 re-counted both numbers and the e2e spec count on main and found them
-unchanged. C1 re-baselines the colour and font numbers with the lint it adds.
-The surfaces, duplicates and dead ends behind this table are in
+C1 re-baselines the colour and font numbers with the lint it adds. The
+surfaces, duplicates and dead ends behind this table are in
 [NAVIGATION_MAP.md](NAVIGATION_MAP.md).
 
-The top bar has no back-to-centre control. The header comment in
-`ui/headerControls.ts:4` still mentions one and is stale.
-
-### Already merged
-
-These pieces of the release are on main and are not rebuilt:
-
-- Back on task pages (#1120).
-- 24 and 44 CSS px pointer targets (#1121).
-- One rail surface (#1127).
+The top bar has no back-to-centre control. Back on task pages, the 24 and
+44 CSS px pointer targets and the single rail surface existed before this
+specification and are not rebuilt.
 
 ## 3. Location bar
 
-- **CE-LOC-01 Placement.** A single line in the top bar's left cluster, after
+- CE-LOC-01 Placement. A single line in the top bar's left cluster, after
   the product mark, shows the current location as crumbs, for example
   `Tools › Measure`, `Analyse › Terrain › Contours`, `Analyse › Observatory`,
   `Data`. When a workspace is open it is appended:
   `Analyse › Terrain › Contour Studio`. A modal decision leaves the bar
   unchanged. At a mode home the single crumb only repeats the active mode
   tab, so it is shown as plain dimmed text without the bar's pill.
-- **CE-LOC-02 Single source.** Crumbs are derived only from router state and
+- CE-LOC-02 Single source. Crumbs are derived only from router state and
   page titles, plus a registered name for each workspace. No surface sets crumb
   text directly.
-- **CE-LOC-03 Always visible.** The bar is visible with the left rail
+- CE-LOC-03 Always visible. The bar is visible with the left rail
   collapsed, with a workspace open, on the phone as the heading of the sheet in
   every detent including peek, and in all three themes and forced colours.
-- **CE-LOC-04 Navigable.** Every crumb except the last is a button that
+- CE-LOC-04 Navigable. Every crumb except the last is a button that
   navigates to that level. The last crumb has `aria-current="location"`. Each
   crumb's accessible name reads its full path.
-- **CE-LOC-05 Announced.** A route change announces the new location once
+- CE-LOC-05 Announced. A route change announces the new location once
   through `announcePolite`.
-- **CE-LOC-06 Palette Go to.** The command palette gains one entry per
+- CE-LOC-06 Palette Go to. The command palette gains one entry per
   registered page and workspace (`Go to Measure`, `Go to Contours`), generated
   from the same page registry. An unavailable page (no scan, a blocked
   prerequisite) shows as disabled with its one-line reason.
 
 ## 4. One exit convention
 
-- **CE-EXIT-01 Visible way back.** Every non-home surface shows, in the same
+- CE-EXIT-01 Visible way back. Every non-home surface shows, in the same
   position, a Back control that names its destination: `← Tools`,
   `← Terrain`, `← Back to scan`. This covers task pages, labs, workspaces and
-  `ResultFocus`. Workspaces say `Close Contour Studio` rather than a bare
-  `Close`.
-- **CE-EXIT-02 Escape.** Escape cancels the innermost transient first: an open
+  `ResultFocus`. A workspace's Close names it (`Close Contour Studio`, not a
+  bare `Close`). Contour Studio opens straight from Make contours, so on a
+  desktop its page's `← Terrain` is its one way out.
+- CE-EXIT-02 Escape. Escape cancels the innermost transient first: an open
   popover or menu, then an active tool capture (for example a measurement in
   progress), then the surface. Escape does not navigate while a text field has
   focus or a drag is in progress. Otherwise Escape performs the same action as
   Back, and focus returns to the control that opened the surface.
-- **CE-EXIT-03 No dead ends.** A dead end is a surface with no visible,
+- CE-EXIT-03 No dead ends. A dead end is a surface with no visible,
   labelled way back. None are allowed. A test visits every route and workspace
   at desktop and phone sizes.
-- **CE-EXIT-04 One transient surface.** Opening the palette, a result focus or
+- CE-EXIT-04 One transient surface. Opening the palette, a result focus or
   a popover closes any other transient surface first.
 
 `ResultFocus` already has Escape, focus trap and focus restore through `Modal`;
@@ -145,113 +137,112 @@ CE-EXIT-01 adds only its named Back label.
 
 ## 5. Labs become Analyse pages
 
-This reverses the current choice, made with #1121, to reopen lab results in
-modals. The reason is the surface rule in
-[PRINCIPLES.md](PRINCIPLES.md#where-does-this-go): a surface people keep open while
-looking at the point cloud is not a modal. The reversal is
-decided (CE-ASK-07).
+Lab results no longer reopen in modals (CE-ASK-07), following the surface rule
+in [PRINCIPLES.md](PRINCIPLES.md#where-does-this-go): a surface people keep
+open while looking at the point cloud is not a modal.
 
-- **CE-LAB-01 Registration.** Flow Pulse, Terrain Access and Observatory are
+- CE-LAB-01 Registration. Flow Pulse, Terrain Access and Observatory are
   registered as Analyse router pages: `flow-pulse` and `terrain-access` with
   parent `terrain`, and `observatory` as a top-level page. Their existing lab
   components are re-parented into page shells, not rewritten, following the
   pattern `analyseWorkspace.ts` uses for Terrain.
-- **CE-LAB-02 Scene stays visible.** The scene stays visible and navigable
+- CE-LAB-02 Scene stays visible. The scene stays visible and navigable
   while a lab page is open. Any lab overlay draws in the viewport as it does
   today.
-- **CE-LAB-03 Rows and results.** The Analyse home rows open the pages.
+- CE-LAB-03 Rows and results. The Analyse home rows open the pages.
   `resultsShelf` routes these results to their pages instead of
   `openInModal`.
-- **CE-LAB-04 Modals keep their job.** A short blocking question inside a lab
+- CE-LAB-04 Modals keep their job. A short blocking question inside a lab
   stays a modal: a confirm, an irreversible action, a file choice.
-- **CE-LAB-05 Tests migrate with the change.** `flowPulseLab.spec.ts`,
+- CE-LAB-05 Tests migrate with the change. `flowPulseLab.spec.ts`,
   `terrainAccessLab.spec.ts` and `observatoryPanel.spec.ts` open by route.
   Their scientific assertions are unchanged, byte for byte.
-- **CE-LAB-06 Purpose line.** Each lab page opens with one sentence naming
+- CE-LAB-06 Purpose line. Each lab page opens with one sentence naming
   the question it answers, and one line naming what it needs (for example a
   scan with ground classified, a terrain run, or a chosen area).
-- **CE-LAB-07 Readiness checklist.** Before the run control, the page lists
+- CE-LAB-07 Readiness checklist. Before the run control, the page lists
   each prerequisite with its state, met or missing. Each missing item has a
   button that takes the user to where it is fixed. While any item is missing,
   the run control is disabled and shows the reason beside it, in text, without
   hover (UX-D10 level 3).
-- **CE-LAB-08 Numbered stages.** Each lab shows its workflow as 3 to 5
+- CE-LAB-08 Numbered stages. Each lab shows its workflow as 3 to 5
   numbered stages (for example Choose area, Set parameters, Run, Read result,
   Export), with the current stage marked as current in text and through
   `aria-current="step"`. Microcopy names only the next step (UX-D11).
-- **CE-LAB-09 Reading the result.** After a run, a "How to read this" block
+- CE-LAB-09 Reading the result. After a run, a "How to read this" block
   of 2 to 4 lines beside the result names what the colours or markers mean
   and links to the method text. No scientific value changes.
-- **CE-LAB-10 First-use example.** When a bundled fixture exists, each lab's
+- CE-LAB-10 First-use example. When a bundled fixture exists, each lab's
   empty state offers "Try it on the sample scan". Otherwise it names the one
   action that fills it (UX-D12).
-- **CE-LAB-11 Labs stay lazy.** Lab code loads through `src/lazyChunks.ts`,
+- CE-LAB-11 Labs stay lazy. Lab code loads through `src/lazyChunks.ts`,
   never from the initial chunk. The Viewer chunk has about 1 KiB of headroom,
   so page shells add no static import of lab code.
 
 ## 6. One name per action
 
-- **CE-NAME-01 Labels from the registry.** Dock, NavBar, top bar, launcher,
+- CE-NAME-01 Labels from the registry. Dock, NavBar, top bar, launcher,
   palette, Help and context-menu labels for the same action come from the
   action registry descriptor. Tooltips from the same descriptor may add context
   but never rename. A unit test compares every rendered label against the
   registry.
-- **CE-NAME-02 Duplicates.** C0 lists every action reachable from more than
+- CE-NAME-02 Duplicates. C0 lists every action reachable from more than
   one persistent surface. No control is removed this release (CE-ASK-02);
   every copy takes the registry label. This covers:
-  - **Frame:** keep it in the dock and on the `R` key, with the registry name;
+  - Frame: keep it in the dock and on the `R` key, with the registry name;
     the NavBar copy stays and takes the registry label too.
-  - **Dock Analyse:** it opens the Analyse home.
-- **CE-NAME-03 Mode and dock agree.** A dock tool that opens a rail page shows
+  - Dock Analyse: it opens the Analyse home.
+- CE-NAME-03 Mode and dock agree. A dock tool that opens a rail page shows
   the same pressed state as the rail's active page. Two surfaces never disagree
   about what is active.
 
 ## 7. Predictable mode tabs
 
-- **CE-MODE-01 Mode home (CE-ASK-01).** Clicking a mode tab
-  opens that mode's **home**. The home's first row is **Continue: \<page\>**
+- CE-MODE-01 Mode home (CE-ASK-01). Clicking a mode tab
+  opens that mode's home. The home's first row is "Continue: \<page\>"
   when the mode has a remembered page, naming the page and its state, for
-  example `Continue: Measure · 3 measurements`. This keeps the memory users
-  rely on and removes the surprise landing. This work overlaps the router changes already on main; the WebKit
-  heading-focus behaviour after a rail click (#1128) is retested with it.
-- **CE-MODE-02 Stored page key.** `olv.workspace.left.page` keeps its meaning
+  example `Continue: Measure · 3 measurements`. This keeps the page memory
+  and removes the surprise landing. The WebKit heading-focus behaviour after
+  a rail click is retested with it.
+- CE-MODE-02 Stored page key. `olv.workspace.left.page` keeps its meaning
   (the remembered page), so no stored preference is stranded.
 
 ## 8. Right rail becomes View
 
-- **CE-VIEW-01 Labels.** The right rail's visible title (today "Scan
+- CE-VIEW-01 Labels. The right rail's visible title (today "Scan
   Intelligence"), its collapse-toggle label, the tour step (today "Inspector"),
-  and Help references read **View**, the label the phone already uses.
-- **CE-VIEW-02 Subtitle.** A one-line subtitle reads "How the scan is drawn",
+  and Help references read "View", the label the phone already uses.
+- CE-VIEW-02 Subtitle. A one-line subtitle reads "How the scan is drawn",
   reusing the phone's existing wording.
-- **CE-VIEW-03 Unchanged internals.** Ids, classes, storage keys and the
+- CE-VIEW-03 Unchanged internals. Ids, classes, storage keys and the
   `Inspector` module name stay as they are. The name "Inspector" is kept for
   a later selection inspector.
-- **CE-VIEW-04 Section order.** Sections follow task frequency, measured in C0
+- CE-VIEW-04 Section order. Sections follow task frequency, measured in C0
   from the screenshot journeys: appearance, then filters, then navigation,
-  then saved views. Change detection gets a link row,
-  `Two-epoch change detection → Analyse`; its controls stay where they are.
+  then saved views. Change detection has no link row in View: the Analyse
+  home lists no change detection entry, so the row led nowhere. Its controls
+  stay beside the layers in Data.
 
 ## 9. Scientific state strip (read-only)
 
-- **CE-STRIP-00 Providers first.** Before C4 starts, C0 confirms a canonical
+- CE-STRIP-00 Providers first. Before C4 starts, C0 confirms a canonical
   provider exists for each item in CE-STRIP-02. Where one does not, creating it
   shall not grow `main.ts` and shall not derive values in the presentation
   layer.
-- **CE-STRIP-01 Placement.** One row across the foot of the viewport on
+- CE-STRIP-01 Placement. One row across the foot of the viewport on
   desktop, and a compact row above the dock on the phone, shown whenever a
   scan is open.
-- **CE-STRIP-02 Items.** Each item is read through its provider
+- CE-STRIP-02 Items. Each item is read through its provider
   (CE-SCOPE-05): dataset name; horizontal CRS and unit; vertical reference, or
   `Vertical: unknown`; basis of the active layer (full, resident-only or
   sampled); processing (idle, or task and progress); open review and blocked
   states, as a count plus the worst glyph.
-- **CE-STRIP-03 Interaction.** Each item is a labelled button that navigates to
+- CE-STRIP-03 Interaction. Each item is a labelled button that navigates to
   where the fact is explained (CRS goes to Data; the warnings count goes to a
   list of the affected items). There are no other controls.
-- **CE-STRIP-04 Glyph fix.** `withheld` gets its own glyph and a distinct
+- CE-STRIP-04 Glyph fix. `withheld` gets its own glyph and a distinct
   state token, different from `blocked`. All glyph-only renders are re-tested.
-- **CE-STRIP-05 Severity placement.** The strip carries level 0 status and the
+- CE-STRIP-05 Severity placement. The strip carries level 0 status and the
   presence of level 2 cautions, following the severity table in
   [PRINCIPLES.md](PRINCIPLES.md#state-and-feedback) (UX-D10). Level 1 notes stay
   inline beside their result. Level 3 blockers stay in the tool. Level 4 stays
@@ -261,7 +252,7 @@ decided (CE-ASK-07).
 
 The most-used task gets the full treatment, and later tasks copy it.
 
-- **CE-MEA-01 Task states.** The Measure page follows this table. Each state
+- CE-MEA-01 Task states. The Measure page follows this table. Each state
   has one line of microcopy and at most one primary action.
 
   | State | Controls shown | Cursor | Escape | Microcopy |
@@ -271,17 +262,17 @@ The most-used task gets the full treatment, and later tasks copy it.
   | CAPTURING | Undo last point, Cancel | Crosshair with snap feedback | Cancels the capture, stays on the page | The next step only |
   | RESULT | Value with unit, caveats, primary: Export or Save | Crosshair (ready for the next) | Clears the selection, then leaves | The result, then what to do with it |
 
-- **CE-MEA-02 Warning placement.** Warnings sit beside the value they affect,
+- CE-MEA-02 Warning placement. Warnings sit beside the value they affect,
   using the existing caveat primitive and state chips, never only in a
   tooltip.
-- **CE-MEA-03 Numbers.** Result values use tabular figures, with the unit
+- CE-MEA-03 Numbers. Result values use tabular figures, with the unit
   beside the value (non-breaking space). Display precision follows the existing
   formatters, unchanged in value.
-- **CE-MEA-04 Empty state.** The empty state names what fills it and the one
+- CE-MEA-04 Empty state. The empty state names what fills it and the one
   action that does. Wording rule: "\<What appears here\>. \<Verb\> to add one."
   for example "Measurements appear here. Click two points in the scan to add
   one."
-- **CE-MEA-05 One primary action.** At most one primary button per state.
+- CE-MEA-05 One primary action. At most one primary button per state.
 
 ## 11. Proof
 
@@ -329,18 +320,18 @@ harness, and are recorded in `docs/ux/metrics/ce-<phase>.json`. C0 adds the
 recorder: clicks, surface switches, Back and Escape presses, and time to the
 success signal.
 
-- **J1 First open to first measurement.** Open a fixture, measure one
+- J1 First open to first measurement. Open a fixture, measure one
   distance, read its value and unit.
-- **J2 Measurement to export.** From a finished measurement, export
+- J2 Measurement to export. From a finished measurement, export
   measurements.
-- **J3 Lab and back.** Open Observatory from Analyse, run it on the fixture,
+- J3 Lab and back. Open Observatory from Analyse, run it on the fixture,
   return to Measure.
-- **J4 Recover orientation.** With the rail collapsed and a workspace open,
+- J4 Recover orientation. With the rail collapsed and a workspace open,
   read the current location from the location bar and return to the scan.
-- **J5 Trust check.** On the unknown-vertical fixture, find the vertical
+- J5 Trust check. On the unknown-vertical fixture, find the vertical
   reference of a height value.
-- **J6 Phone.** J1 and J3 at 390×844.
-- **J7 First lab use.** From the Analyse home, run Flow Pulse, Terrain Access
+- J6 Phone. J1 and J3 at 390×844.
+- J7 First lab use. From the Analyse home, run Flow Pulse, Terrain Access
   and Observatory each to a result with no outside help. Records clicks,
   stages revisited and time, in addition to the common measures.
 
@@ -357,22 +348,21 @@ must be empty.
 
 ## 12. Decisions
 
-- **CE-ASK-01 Mode tabs (decided).** A mode tab opens the mode home, whose first row is `Continue: <page>` when a page is remembered (CE-MODE-01).
-- **CE-ASK-02 Duplicates (decided).** No duplicate control is removed this release. Every duplicate uses the registry label; Frame stays in the dock and the NavBar, both labelled from `camera.frame-all`.
-- **CE-ASK-03 Persisted keys and selectors (decided).** All are kept. Any unavoidable change ships with a migration and a test.
-- **CE-ASK-04 Accessibility audit dependency (decided).** `@axe-core/playwright` is added as a development-only dependency.
-- **CE-ASK-05 Unused font package (decided).** `@fontsource-variable/inter` is removed after the typeface change on main lands.
-- **CE-ASK-06 Visual identity (decided).** Out of scope for this specification.
-- **CE-ASK-07 Labs as pages (decided).** Labs become Analyse pages in C3, and the results shelf routes their results to those pages. This supersedes reopening lab results in modals (#1121).
+- CE-ASK-01 Mode tabs (decided). A mode tab opens the mode home, whose first row is `Continue: <page>` when a page is remembered (CE-MODE-01).
+- CE-ASK-02 Duplicates (decided). No duplicate control is removed this release. Every duplicate uses the registry label; Frame stays in the dock and the NavBar, both labelled from `camera.frame-all`.
+- CE-ASK-03 Persisted keys and selectors (decided). All are kept. Any unavoidable change ships with a migration and a test.
+- CE-ASK-04 Accessibility checker dependency (decided). `@axe-core/playwright` is added as a development-only dependency.
+- CE-ASK-05 Unused font package (decided). `@fontsource-variable/inter` is removed.
+- CE-ASK-06 Visual identity (decided). Out of scope for this specification.
+- CE-ASK-07 Labs as pages (decided). Labs become Analyse pages in C3, and the results shelf routes their results to those pages. This supersedes reopening lab results in modals.
 
 ## 13. Phases
 
-Each phase passes its gates before the next starts, and `npm run lint:v070-status`
-stays green.
+Each phase passed its gates before the next started.
 
 | Phase | Scope | Exit evidence |
 | --- | --- | --- |
-| C0 | Audit and map. Re-verify §2. Write `docs/ux/NAVIGATION_MAP.md`: every surface, how it is entered and left, its names, and the duplicates list. Panel pressure inventory: every visible element assigned one surface role from [PRINCIPLES.md](PRINCIPLES.md#surface-roles), with duplicates and mixed responsibilities listed. Confirm strip providers (CE-STRIP-00). Build the journey recorder and record the J1 to J7 baseline and screenshots. | Map, inventory, baseline JSON, screenshots |
+| C0 | Survey and map. Re-verify §2. Write `docs/ux/NAVIGATION_MAP.md`: every surface, how it is entered and left, its names, and the duplicates list. Panel pressure inventory: every visible element assigned one surface role from [PRINCIPLES.md](PRINCIPLES.md#surface-roles), with duplicates and mixed responsibilities listed. Confirm strip providers (CE-STRIP-00). Build the journey recorder and record the J1 to J7 baseline and screenshots. | Map, inventory, baseline JSON, screenshots |
 | C1 | Action labels from the registry, glyph fix, token and tooltip ratchets, `ceGlyphs` and `ceTargets` specs | Unit and e2e green; ratchets live in `test:release` |
 | C2 | Location bar, palette Go to, exit convention on every surface | `ceLocation`, `cePaletteGoTo`, `ceExit` green; J4 passes |
 | C3 | Labs to Analyse pages with purpose, readiness, stages, reading aid and first-use example (per CE-ASK-07); right rail renamed View; mode home and Continue (per CE-ASK-01); registry labels on every duplicate | `ceLabsAsPages`, `ceLabGuidance`, `ceModeHome` green; J7 better than its C0 baseline; migrated lab specs green with unchanged scientific assertions |

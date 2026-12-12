@@ -113,6 +113,24 @@ export const WORKER_REGISTRY: readonly WorkerDeclaration[] = [
     clientModule: 'src/app/storageHistoryWorkerClient.ts',
   },
   {
+    id: 'groundComparison',
+    workerModule: 'src/app/groundComparisonWorker.ts',
+    workerChunk: 'groundComparisonWorker',
+    clientModule: 'src/app/groundComparisonWorkerClient.ts',
+  },
+  {
+    id: 'fieldSimulation',
+    workerModule: 'src/app/fieldSimulation/fieldSimulationWorker.ts',
+    workerChunk: 'fieldSimulationWorker',
+    clientModule: 'src/app/fieldSimulation/fieldSimulationWorkerClient.ts',
+  },
+  {
+    id: 'pdfPreview',
+    workerModule: 'src/ui/pdfPreview/pdfPreviewWorker.ts',
+    workerChunk: 'pdfPreviewWorker',
+    clientModule: 'src/ui/pdfPreview/pdfPreviewPane.ts',
+  },
+  {
     id: 'sunNormals',
     workerModule: 'src/render/sunShading/sunNormalsWorker.ts',
     workerChunk: 'sunNormalsWorker',

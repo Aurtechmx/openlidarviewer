@@ -34,7 +34,7 @@ describe('the specification frame is not a georeference for the display profile'
     });
     expect(d.isGeoreferenced).toBe(false);
     expect(profileFor(d)).toBe('handheld-scan');
-    expect(provenanceCardModel(d)?.headline).toBe('Handheld / object capture — local coordinates');
+    expect(provenanceCardModel(d)?.headline).toBe('Handheld / object capture: local coordinates');
   });
 
   it('a bare E57 is a terrestrial scan, as with no CRS', () => {
@@ -44,7 +44,7 @@ describe('the specification frame is not a georeference for the display profile'
     });
     expect(d.isGeoreferenced).toBe(false);
     expect(profileFor(d)).toBe('terrestrial-scan');
-    expect(provenanceCardModel(d)?.headline).toBe('Terrestrial laser scan — local coordinates');
+    expect(provenanceCardModel(d)?.headline).toBe('Terrestrial laser scan: local coordinates');
   });
 
   it('a file CRS still counts', () => {

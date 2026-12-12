@@ -87,7 +87,7 @@ export function mountSessionLogPage(host: HTMLElement, log: SessionLog, opts: Se
   host.replaceChildren();
   host.classList.add('olv-session-log');
 
-  const intro = node('p', 'olv-sl-intro', 'What you did to the scans in this tab, and the result. The log lives in this tab\'s memory, and a reload clears it. It names a local file by its name alone, and a link by its host and file name.');
+  const intro = node('p', 'olv-sl-intro', 'This log lists the actions on the scans in this tab and their results. It lives in this tab\'s memory, and a reload clears it. It names a local file by its name alone, and a link by its host and file name.');
   const bar = node('div', 'olv-sl-actions');
   const copy = button('olv-sl-btn', 'Copy as text');
   const json = button('olv-sl-btn', 'Export JSON');

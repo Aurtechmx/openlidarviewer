@@ -76,7 +76,7 @@ export function contributeViewActions(deps: ViewActionDeps): Action[] {
       id: 'nav.invert-vertical',
       title: 'Invert vertical orbit',
       section: 'View',
-      hint: 'Flip the up / down mouse-orbit direction — the common "feels inverted vs CAD" fix. Persists.',
+      hint: 'Flip the up / down mouse-orbit direction. Persists.',
       keywords: ['invert', 'vertical', 'pitch', 'orbit', 'mouse', 'gyroscope', 'handedness', 'camera', 'navigation'],
       run: () => deps.toggleOrbitInvert('y'),
     },

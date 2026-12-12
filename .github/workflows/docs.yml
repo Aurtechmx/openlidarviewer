@@ -20,19 +20,21 @@ on:
       - 'scripts/lint-docs-site.mjs'
       - 'CHANGELOG.md'
       - 'RELEASE_NOTES_v*.md'
-      - 'REPRODUCIBILITY.md'
-      - 'ARTIFACT_EVALUATION.md'
-      - 'DATA_AVAILABILITY.md'
-      - 'REVIEWER_QUICKSTART.md'
+      - 'docs/governance/REPRODUCIBILITY.md'
+      - 'docs/governance/ARTIFACT_EVALUATION.md'
+      - 'docs/governance/DATA_AVAILABILITY.md'
+      - 'docs/governance/REVIEWER_QUICKSTART.md'
       - 'VALIDATION_REPORT_v*.md'
       - 'package.json'
       - '.github/workflows/docs.yml'
   workflow_dispatch:
 
-# Permissions are declared per job rather than once for the workflow, so a job
-# added later starts with nothing until someone names what it needs. The build
-# job gets read; the deploy job below grants itself the two write scopes Pages
-# needs, so a compromised build step can never publish.
+# Permissions are declared per job rather than once for the workflow. The top
+# level grants nothing, so a job added later starts with no token until someone
+# names what it needs. The build job gets read; the deploy job below grants
+# itself the two write scopes Pages needs, so a compromised build step can
+# never publish.
+permissions: {}
 
 # One deploy at a time; a superseded push just skips to the newest.
 concurrency:
@@ -50,7 +52,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: '.nvmrc'
           cache: npm
       # No dependency lifecycle script runs during install; the VitePress build
       # below resolves its platform binaries from the tree npm ci laid down.

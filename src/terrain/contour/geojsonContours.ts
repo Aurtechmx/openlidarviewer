@@ -106,12 +106,20 @@ export function toGeoJSON(
   const shares = modelLengthShares(model);
   const fraction = (v: number): number | null => (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : null);
   // Foreign members carry honest provenance into the file itself.
+  // The levels are in the SOURCE vertical unit. `interval` carries that value
+  // beside `intervalUnit`; `intervalM` is metres, or null when the unit never
+  // resolved, so a key named for metres never holds feet.
+  const vf = model.verticalUnitToMetres;
+  const metresPerUnit = vf != null && Number.isFinite(vf) && vf > 0 ? vf : null;
+  const inMetres = (v: number): number | null => (metresPerUnit == null ? null : v * metresPerUnit);
   const metadata: Record<string, unknown> = {
-      intervalM: model.intervalM,
+      interval: model.intervalM,
+      intervalUnit: metresPerUnit == null ? 'unknown' : verticalUnitLabel(metresPerUnit),
+      intervalM: inMetres(model.intervalM),
       // Present only when the emitted levels were thinned off the requested
-      // interval; `intervalM` above always describes the levels in this file.
+      // interval; `interval` above always describes the levels in this file.
       ...(model.requestedIntervalM != null && model.requestedIntervalM !== model.intervalM
-        ? { requestedIntervalM: model.requestedIntervalM }
+        ? { requestedInterval: model.requestedIntervalM, requestedIntervalM: inMetres(model.requestedIntervalM) }
         : {}),
       verticalDatum: model.verticalDatum,
       coverageMode: model.coverageMode,
@@ -222,7 +230,53 @@ export class GeoJsonFrameError extends Error {
 export type ToLonLat = ((p: readonly [number, number, number]) => [number, number, number]) & {
   /** Set when the source datum is not exact WGS 84 (NAD83, ETRS89, GDA, ...); see lonLatMapper. */
   readonly datumCaveat?: string | null;
+  /** The same conversion with longitude kept continuous past 180 degrees; see lonLatMapper. */
+  readonly continuous?: (p: readonly [number, number, number]) => [number, number, number];
 };
+
+type Pos = [number, number, number];
+
+/**
+ * Split a line of continuous longitudes at the antimeridian (RFC 7946 section
+ * 3.1.9). Each crossing ends one part at +/-180 and starts the next at the
+ * opposite sign, with latitude and height interpolated linearly in degrees.
+ * Every part is wrapped into -180 to 180. A line that never crosses comes back
+ * as one part, unchanged.
+ */
+export function splitAtAntimeridian(line: readonly Pos[]): Pos[][] {
+  // Which 360-degree turn a longitude sits in; +180 belongs to turn 0.
+  const turn = (lon: number): number => Math.ceil((lon - 180) / 360);
+  const k0 = line.length > 0 ? turn(line[0][0]) : 0;
+  if (line.every((q) => turn(q[0]) === k0)) return [line.map((q): Pos => [q[0] - 360 * k0, q[1], q[2]])];
+  const parts: Pos[][] = [];
+  let cur: Pos[] = [];
+  const push = (q: Pos): void => {
+    const last = cur[cur.length - 1];
+    if (!last || last[0] !== q[0] || last[1] !== q[1]) cur.push(q);
+  };
+  for (let i = 0; i < line.length; i++) {
+    const b = line[i];
+    const kb = turn(b[0]);
+    if (i > 0) {
+      const a = line[i - 1];
+      const ka = turn(a[0]);
+      // One boundary per step between turns; a contour step never spans more.
+      for (let k = ka; k !== kb; k += kb > ka ? 1 : -1) {
+        const east = kb > ka;
+        const edge = 180 + 360 * (east ? k : k - 1);
+        const t = (edge - a[0]) / (b[0] - a[0]);
+        const lat = a[1] + t * (b[1] - a[1]);
+        const z = a[2] + t * (b[2] - a[2]);
+        push([east ? 180 : -180, lat, z]);
+        if (cur.length >= 2) parts.push(cur);
+        cur = [[east ? -180 : 180, lat, z]];
+      }
+    }
+    push([b[0] - 360 * kb, b[1], b[2]]);
+  }
+  if (cur.length >= 2) parts.push(cur);
+  return parts;
+}
 
 /**
  * Build an RFC 7946 GeoJSON: WGS 84 longitude/latitude, and NO `crs` member.
@@ -253,9 +307,9 @@ export function toGeoJSONWgs84(
   metadata.coordinateFrame = datumCaveat
     ? 'Longitude/latitude in RFC 7946 positions, computed from the source CRS named in sourceCrs '
       + 'WITHOUT a datum transformation to WGS 84, so positions are approximate; datumCaveat states by how much. '
-      + 'The native projected coordinates ship in the companion -native file.'
+      + 'The native projected coordinates ship in the companion source-CRS file.'
     : 'WGS 84 longitude/latitude (RFC 7946). Reprojected from the source CRS named in sourceCrs; '
-      + 'the native projected coordinates ship in the companion -native file.';
+      + 'the native projected coordinates ship in the companion source-CRS file.';
   if (datumCaveat) metadata.datumCaveat = datumCaveat;
   obj.metadata = metadata;
 
@@ -305,8 +359,21 @@ export function toGeoJSONWgs84(
       ? 'unknown'
       : ELEVATION_UNIT_NAME[verticalUnitLabel(metresPerVerticalUnit)];
 
+  // A projected source can run past 180 degrees (UTM zone 60 or 1). The
+  // continuous conversion keeps such a line in one piece so it can be split
+  // at the antimeridian; the checked conversion would refuse the whole file.
+  const convert = toLonLat.continuous ?? toLonLat;
+  let splitCount = 0;
   obj.features = (obj.features as Array<Record<string, unknown>>).map((f) => {
     const geom = f.geometry as { type: string; coordinates: number[][] };
+    const parts = splitAtAntimeridian(geom.coordinates.map((c) => convert([c[0], c[1], c[2] ?? 0])));
+    // `toLonLat` converts the horizontal pair only and hands the source Z
+    // straight back (see LocalToLonLatSourceZ), so the metre conversion
+    // happens here.
+    const out = parts.map((part) =>
+      part.map((p) => (ellipsoidal ? [p[0], p[1], p[2] * (metresPerVerticalUnit as number)] : [p[0], p[1]])),
+    );
+    if (out.length > 1) splitCount++;
     return {
       ...f,
       properties: {
@@ -316,18 +383,15 @@ export function toGeoJSONWgs84(
         elevationUnit,
         elevationDatum: model.verticalDatum ?? null,
       },
-      geometry: {
-        ...geom,
-        coordinates: geom.coordinates.map((c) => {
-          const p = toLonLat([c[0], c[1], c[2] ?? 0]);
-          // `toLonLat` converts the horizontal pair only and hands the source Z
-          // straight back (see LocalToLonLatSourceZ), so the metre conversion
-          // happens here.
-          return ellipsoidal ? [p[0], p[1], p[2] * (metresPerVerticalUnit as number)] : [p[0], p[1]];
-        }),
-      },
+      geometry: out.length > 1
+        ? { type: 'MultiLineString', coordinates: out }
+        : { ...geom, coordinates: out[0] ?? [] },
     };
   });
+  if (splitCount > 0) {
+    metadata.antimeridianNote =
+      `${splitCount} line(s) cross 180 degrees longitude and are split there into MultiLineString parts (RFC 7946 section 3.1.9).`;
+  }
   return obj;
 }
 

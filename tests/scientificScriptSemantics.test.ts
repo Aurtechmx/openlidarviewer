@@ -101,10 +101,10 @@ const SCAN_ROOTS = ['.github', 'scripts', 'tests', 'docs'];
 const SCAN_FILES = [
   'package.json',
   'README.md',
-  'REPRODUCIBILITY.md',
-  'ARTIFACT_EVALUATION.md',
-  'REVIEWER_QUICKSTART.md',
-  'DATA_AVAILABILITY.md',
+  'docs/governance/REPRODUCIBILITY.md',
+  'docs/governance/ARTIFACT_EVALUATION.md',
+  'docs/governance/REVIEWER_QUICKSTART.md',
+  'docs/governance/DATA_AVAILABILITY.md',
 ];
 const SCAN_EXTENSIONS = ['.md', '.mjs', '.ts', '.js', '.yml', '.yaml', '.json', '.sh'];
 const SKIP_DIRS = new Set(['node_modules', '.git', 'fixtures', 'releases', 'e2e']);
@@ -215,7 +215,7 @@ describe('scientific script semantics', () => {
     expect(src as string).toMatch(/computes no metric/);
     expect(src as string).toMatch(/validate:scientific/);
 
-    const repro = read('REPRODUCIBILITY.md');
+    const repro = read('docs/governance/REPRODUCIBILITY.md');
     expect(repro, 'REPRODUCIBILITY.md is missing').not.toBeNull();
     // The command table is where a reviewer looks for what to run. Both names
     // belong there, or the distinction exists only in the manifest.
@@ -253,4 +253,19 @@ describe('scientific script semantics', () => {
     const unique = [...new Set(dangling)].sort();
     expect(unique, unique.join('\n')).toEqual([]);
   });
+
+  it('takes commit and stamp from a verified source archive when git is absent', () => {
+    const src = read(VERIFIER_SCRIPT) as string;
+    expect(src).toMatch(/import \{ readSourceIdentity \} from '\.\/lib\/sourceIdentity\.mjs'/);
+    // Only a verified record counts; absent, invalid and modified stay flagged.
+    expect(src).toMatch(/read\.status === 'verified' \? read\.identity : null/);
+    // SOURCE_DATE_EPOCH, then git, then the archive, then the clock.
+    const order = ['env:SOURCE_DATE_EPOCH', 'git:HEAD-committer-time', 'archive:source-identity', 'wall-clock-fallback']
+      .map((tag) => src.indexOf(`'${tag}'`));
+    expect(order.every((i) => i >= 0), order.join(',')).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(src).toContain("commit: commit ?? 'unavailable");
+    expect(src).toContain('degraded: commit === null');
+  });
 });
+

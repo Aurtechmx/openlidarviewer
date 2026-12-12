@@ -11,15 +11,20 @@
  * consistency with the splash batch converter.
  */
 
+import { cloudFileOf } from '../io/sourceFiles';
 import { RELOAD_ADVICE } from '../io/loadErrors';
 import { showBusyScan } from './busyScan';
 
 /** Only the clip limits a point-cloud write; the class filter does not. */
 export const EXPORT_BUTTON_TOOLTIP =
   'Write the open scan in the chosen format. An active clip limits which points are written; the class filter does not.';
+/** Said wherever a LAS export reads the source file again for its stored values. */
+const SOURCE_REREAD_NOTE = 'This export reads the source file again for its stored 16-bit RGB, NIR, extra bytes or acquisition fields.';
 import type { ExportHealth } from '../intelligence/scanStory';
-import { renderExportHealthPanel } from './scanStoryViews';
+import type { FullReadPurpose } from '../convert/confirmFullExport';
+import { calmHealthRows, renderExportHealthPanel } from './scanStoryViews';
 import { el, optInRow } from './dom';
+import { buildExportRail, type ExportRail } from './export/exportRail';
 import { chunkFailureText, chunkReloadAction, classifyLoadError, clearChunkFailure, countChunkFailure, OFFLINE_CHUNK_MESSAGE } from '../app/staleChunkReload';
 import { conversionNotes, exportedLine } from './conversionNotes';
 import { notableEntries, warningSummary } from '../convert/conversionEvents';
@@ -29,15 +34,6 @@ import { createLas14Check, formatAfterLas14Block } from './las14Check';
 import {
   CONVERT_FORMATS,
   LAZ_UNAVAILABLE,
-  LEGACY_ACQUISITION_LOSS_HINT,
-  LEGACY_ACQUISITION_LOSS_OPT_IN,
-  LEGACY_CLASS_REINTERPRETATION_HINT,
-  LEGACY_CLASS_REINTERPRETATION_OPT_IN,
-  LEGACY_CLASS_WRAP_OPT_IN,
-  LEGACY_OVERLAP_DROP_HINT,
-  LEGACY_OVERLAP_DROP_OPT_IN,
-  LEGACY_RETURN_CLAMP_HINT,
-  LEGACY_RETURN_CLAMP_OPT_IN,
   Y_UP_TO_Z_UP_HINT,
   Y_UP_TO_Z_UP_OPT_IN,
   type ConvertFormat,
@@ -47,11 +43,14 @@ import {
 import type { LegacyClassWrapNote } from '../convert/legacyClassGuard';
 import type { CrsInfo } from '../io/crs';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
-import type { PointCloud } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, countAttributeInvalid, type PointCloud } from '../model/PointCloud';
+import { inheritSource } from '../model/sourceCredit';
+import { countNoDataTime, GPS_TIME_VALID_FIELD } from '../io/lasExtraBytes';
 import { gzipConvertedFile, gzipAvailable } from '../convert/gzip';
 import { epsgFieldProblem, geocentricReprojectProblem, parseEpsgField } from '../convert/epsg';
-import { buildExportSummary, displaySampleOf, displaySampleStatus, type ClassificationProvenance, type ExportSummaryInput } from '../export/exportSummary';
-import { CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
+import { buildExportSummary, CLIP_NOT_COUNTED, displaySampleOf, displaySampleStatus, type ClassificationProvenance, type ExportSummaryInput } from '../export/exportSummary';
+import { CLASS_ORIGIN_UNKNOWN_NOTE, CLASSES_EDITED_IN_VIEWER_LABEL, CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
+import { crsHorizontalPhrase, crsOriginOf, declaredCrsOrigin } from '../science/crsOrigin';
 import {
   armReloadBudget,
   disarmReloadBudget,
@@ -64,24 +63,37 @@ import {
 import { pointBasisOfCloud } from '../export/exportProvenanceLines';
 import {
   classificationDiffersFromSource,
+  classesChangedInApp,
+  classesHandEdited,
+  classesHandEditedInSession,
   evaluateFullResClassExport,
+  producerClassesEditedInViewer,
   FULL_RES_CLASS_EDITS_MID_EXPORT_REFUSAL,
 } from '../export/fullResClassGuard';
+import { needsNativeChannels, withNativeChannels, NATIVE_CHANNELS_MISMATCH } from '../convert/nativeChannels';
+import { acquisitionForTarget, acquisitionNotHeld, acquisitionNotReadEvent, type AcquisitionField } from '../convert/acquisitionFields';
+import { RGB_DEPTH_UNKNOWN_LOSS, spectralLosses, spectralLossSentence, SPECTRAL_LOSS_OPT_IN, validityUnconfirmedPanelLine, validityUnconfirmedShown } from '../convert/spectralLoss';
+import type { SourceSpectral } from '../io/sourceSpectral';
+import { truncationOf, type Truncation } from '../io/truncation';
 import { collectForOpenScan, findingsScanOpen, sameExportTarget, EXPORT_SCAN_CHANGED_REFUSAL } from '../export/exportScanIdentity';
 import { prepareExportScope } from '../render/clip/clipExportScope';
 import type { ClipBox } from '../render/clip/clipBox';
-import { clipScope, clipStatusText, subscribeClipScope } from '../render/clip/clipScope';
+import { clipOn, clipScope, clipStatusText, subscribeClipScope } from '../render/clip/clipScope';
 import type { ExportFormat } from '../io/exporters';
 import type { ExportMode } from '../export/types';
 import { buildExportDeliverables, type ExportDeliverables } from './export/exportDeliverables';
+import { LegacyOptIns } from './export/legacyOptIns';
 import type { ReportFinding } from '../render/measure/reportManifest';
 import type { SessionFindings } from '../render/measure/sessionFindings';
 import type { MountedFindingsPanel } from './findingsPanel';
 import { buildReportSigningControls } from './reportSigningControls';
+import { OPEN_SESSION, SAVE_SESSION, SAVE_SESSION_HINT } from './actionNames';
 
+const NO_TERRAIN_RESULT = 'Run a terrain analysis first.';
+const TERRAIN_LANE_WAITING = `DEM package (ZIP), Contour map sheet (PDF) and Contour map (PNG) show here once a terrain run exists. ${NO_TERRAIN_RESULT}`;
+// The files this tab does not make, and where each one is made.
+const MADE_ELSEWHERE = 'Other files are made in Analyse: the Drainage sheet (PDF) and package in Flow Pulse, the Terrain Access package in Terrain Access, and the Space report (PDF), Object report (PDF) and Floor plan preview (interior scans) in Objects & Space. A profile sheet comes from Export PDF on a profile in Measure.';
 /** Why the measurement deliverables are inert: shown as the group hint AND each button's tooltip. */
-/** Why the LAZ pill is greyed, shown beside it and on hover. */
-const LAZ_PILL_NOTE = `${LAZ_UNAVAILABLE} Choose LAS, or tick Compress (.las.gz).`;
 const NO_MEASUREMENTS_HINT = 'Unavailable: no measurements yet. Place measurements, then export them as open vector formats.';
 
 /**
@@ -90,7 +102,7 @@ const NO_MEASUREMENTS_HINT = 'Unavailable: no measurements yet. Place measuremen
  * wording rather than a substring.
  */
 export const WRAP_PREVIEW_LOAD_FAILED =
-  'Couldn’t load the class-wrap preview — retrying. Export still checks your classes either way.';
+  'Couldn’t load the class-wrap preview: retrying. Export still checks your classes.';
 
 /**
  * Lightweight, allocation-free description of the exportable cloud, used to
@@ -113,23 +125,88 @@ export interface ExportCloudSummary {
    * without materializing a streaming snapshot to inspect a `PointCloud`.
    */
   classProvenance: ClassificationProvenance;
+  /** Source codes of unknown origin (`ClassMark.originUnknown`): not described as from the source file. */
+  classOriginUnknown?: boolean;
+  /** The producer's classes with hand edits made in the viewer (`producerClassesEditedInViewer`). */
+  classEditedInViewer?: boolean;
   /**
    * The resident class buffer, by reference and never copied, so the LAS 1.2
    * preview can find classes above 31. Absent for a streaming scan, whose
    * classes are not resident; the write gate still judges those.
    */
   classification?: Uint8Array | null;
+  /** Source values the 8-bit display colours cannot hold. */
+  spectral?: SourceSpectral;
+  /** Acquisition fields the source format carries and the loaded points do not hold. */
+  acquisitionNotHeld?: readonly AcquisitionField[];
+  /** The source file held fewer records than it declares; null for a complete read. */
+  truncation?: Truncation | null;
 }
+
+/** What a stream crop gives the panel: the cropped cloud with its scope and basis lines, or why nothing is written. */
+export type StreamCropOutcome =
+  | { readonly cloud: PointCloud; readonly scopeNote: string; readonly pointBasis: string; readonly scopeBasis: NonNullable<ConvertOptions['scopeBasis']> }
+  | { readonly refusal: string };
 
 /**
  * A materialized cloud's classification facts for {@link ExportCloudSummary}:
- * where the classes came from, and the buffer itself by reference. Shared with
- * the host's `summaryInfo` so both describe a static cloud the same way.
+ * where the classes came from, and the buffer itself by reference, plus the
+ * source values the colours cannot hold and any truncation of the source.
+ * Shared with the host's `summaryInfo` so both describe a static cloud the
+ * same way.
  */
 export function exportClassFacts(
   cloud: PointCloud,
-): Pick<ExportCloudSummary, 'classProvenance' | 'classification'> {
-  return { classProvenance: cloud.classificationProvenance, classification: cloud.classification };
+): Pick<ExportCloudSummary, 'classProvenance' | 'classOriginUnknown' | 'classEditedInViewer' | 'classification' | 'spectral' | 'acquisitionNotHeld' | 'truncation'> {
+  return {
+    classProvenance: cloud.classificationProvenance,
+    ...(cloud.classificationProvenance === 'source' && cloud.classMark.originUnknown === true ? { classOriginUnknown: true } : {}),
+    ...(producerClassesEditedInViewer(cloud) ? { classEditedInViewer: true } : {}),
+    classification: cloud.classification,
+    spectral: withIntensityMissing(cloud),
+    acquisitionNotHeld: acquisitionNotHeld(cloud),
+    truncation: truncationOf(cloud),
+  };
+}
+
+const missingCounts = new WeakMap<PointCloud, { intensity: number; colour: number; time: number; timeUnknown: number }>();
+
+/**
+ * The cloud's source facts with the counts of points whose intensity, colour
+ * or GPS time is missing, or whose GPS time is flagged not known, which a LAS
+ * 1.2 export cannot mark. Counted once per cloud.
+ */
+function withIntensityMissing(cloud: PointCloud): SourceSpectral | undefined {
+  const source = cloud.metadata?.spectral;
+  const mask = cloud.attributeInvalid;
+  if (!cloud.intensity && !cloud.colors && !cloud.gpsTime) return source;
+  if (!mask && !(cloud.gpsTime && cloud.extraBytes)) return source;
+  let missing = missingCounts.get(cloud);
+  if (missing === undefined) {
+    missing = {
+      intensity: cloud.intensity && mask ? countAttributeInvalid(mask, ATTR_INTENSITY_INVALID, cloud.pointCount) : 0,
+      colour: cloud.colors && mask ? countAttributeInvalid(mask, ATTR_COLOUR_INVALID, cloud.pointCount) : 0,
+      time: cloud.gpsTime && mask ? countAttributeInvalid(mask, ATTR_TIME_INVALID, cloud.pointCount) : 0,
+      timeUnknown: countNoDataTime(cloud, cloud.pointCount, ATTR_TIME_INVALID, source?.validityNotFlag?.includes(GPS_TIME_VALID_FIELD) === true),
+    };
+    missingCounts.set(cloud, missing);
+  }
+  if (missing.intensity === 0 && missing.colour === 0 && missing.time === 0 && missing.timeUnknown === 0) return source;
+  return {
+    ...source,
+    ...(missing.intensity > 0 ? { intensityMissing: missing.intensity } : {}),
+    ...(missing.colour > 0 ? { colourMissing: missing.colour } : {}),
+    ...(missing.time > 0 ? { timeMissing: missing.time } : {}),
+    ...(missing.timeUnknown > 0 ? { timeUnknown: missing.timeUnknown } : {}),
+  };
+}
+
+/** The review block's content as one string: verdict, rows and items. Null when there is none. */
+function healthKey(h: ExportHealth | null): string | null {
+  if (!h) return null;
+  const rows = h.rows.map((r) => `${r.label}|${r.value}|${r.tier}|${r.restatesItem ? 1 : 0}`);
+  const items = h.items.map((i) => `${i.text}|${i.wrong ? 1 : 0}|${i.remedy ?? ''}`);
+  return [h.verdict, ...rows, ...items].join('\n');
 }
 
 /** Fallback: derive a summary from an already-materialized cloud (no host summaryInfo). */
@@ -152,7 +229,7 @@ export interface ExportPanelCallbacks {
    * exportable. The panel RENDERS this; it never re-derives readiness from its
    * own fields, so the block and the palette's health check cannot disagree.
    */
-  exportHealth?: () => ExportHealth | null;
+  exportHealth?: (opts?: { readonly pointExportFullRead?: boolean }) => ExportHealth | null;
   /**
    * Lightweight summary of the exportable cloud for the live panel, or null when
    * no scan is exportable. MUST NOT materialize streaming buffers. When omitted,
@@ -174,15 +251,18 @@ export interface ExportPanelCallbacks {
   /** Whether the loaded cloud is a reduced subset of the source. */
   isReduced: () => boolean;
   /** Per-layer facts for the "Export all N points" action; null when the layer is unknown. */
-  layerSource?: (id: string) => { cloud: PointCloud; file: File | null; reduced: boolean; hasClassEdits: boolean; classCauses?: { edited: boolean; derived: boolean }; inCompare?: boolean } | null;
+  layerSource?: (id: string) => { cloud: PointCloud; file: File | null; reduced: boolean; hasClassEdits: boolean; classCauses?: { edited: boolean; derived: boolean; readFromFile?: boolean }; inCompare?: boolean } | null;
   /** Make a layer the active scan, so the panel exports it. */
   activateLayer?: (id: string) => void;
   /** Open a layer's source file again at `budget` points and drop the old layer. */
   reloadLayer?: (id: string, budget: number) => Promise<void>;
   /** Show a short message to the user. */
   notify?: (message: string) => void;
-  /** Re-decode the original file at full resolution. Only call when `hasFullSource()`. */
-  getFullCloud: () => Promise<PointCloud | null>;
+  /**
+   * Re-decode the original file at full resolution. Only call when `hasFullSource()`.
+   * `purpose` says why, for the large-file confirm; omitted, it is a full-resolution export.
+   */
+  getFullCloud: (purpose?: FullReadPurpose) => Promise<PointCloud | null>;
   /**
    * Whether the active cloud has in-session classification edits (manual
    * reclassify) that live only in the display-resolution buffer. Drives the
@@ -190,6 +270,8 @@ export interface ExportPanelCallbacks {
    * and drops them.
    */
   hasClassEdits?: () => boolean;
+  /** Whether the active cloud's points were reclassified by hand in this session (see `classesHandEdited`). */
+  classesHandEdited?: () => boolean;
   /** Count of placed measurements — drives the Products lane's enablement. */
   measurementCount?: () => number;
   /** Export the placed measurements to an open format (GeoJSON / CSV). */
@@ -231,8 +313,9 @@ export interface ExportPanelCallbacks {
    */
   kmlStatus?: () => { ready: boolean; reason: string };
   /**
-   * Export the scanned area as a KML polygon (the bounding rectangle of the
-   * scan, reprojected to lon/lat). Carries no features, so it is available on a
+   * Export the scanned area as a KML polygon (the outline, a convex hull, of
+   * the scan's points, reprojected to lon/lat; a streamed scan gets its
+   * bounding rectangle). Carries no features, so it is available on a
    * georeferenced scan with nothing measured yet.
    */
   exportScanFootprint?: () => void;
@@ -242,6 +325,11 @@ export interface ExportPanelCallbacks {
    * to fix rather than restating that the button is off.
    */
   scanFootprintStatus?: () => { ready: boolean; reason: string };
+  /**
+   * Whether the measurements can be written as GeoJSON (WGS 84 lon/lat),
+   * with the lon/lat refusal when not. CSV does not depend on it.
+   */
+  measurementGeoJsonStatus?: () => { ready: boolean; reason: string };
   /** The active clip box, if any — when enabled, the cloud export is restricted to it. */
   getActiveClip?: () => ClipBox | null;
   /**
@@ -265,16 +353,47 @@ export interface ExportPanelCallbacks {
    * "open a scan first" during the brief window before the first node lands.
    */
   isStreamingPending?: () => boolean;
+  /**
+   * The sentence saying why the scan in view has no points to write, or null.
+   * When set, the summary shows it and Export writes nothing and says it.
+   */
+  pointExportRefusal?: () => string | null;
+  /**
+   * Full resolution for a streamed COPC scan: every point inside a keep-inside
+   * clip box, read from the file. `sourceTotal` is the file's point count
+   * when such a scan is open, else null; `read` resolves to the cropped cloud with its scope and basis lines,
+   * or to the sentence saying why nothing is written. Omitted, a streamed scan
+   * exports its display sample only.
+   */
+  streamCrop?: {
+    sourceTotal(): number | null;
+    /** True for a LAS or LAZ streamed from disk: every point is read, the clip box optional. */
+    wholeFile?(): boolean;
+    read(clip: ClipBox | null, signal: AbortSignal, onProgress: (text: string) => void): Promise<StreamCropOutcome>;
+  };
   /** Export the active cloud to a point-cloud file format (ply / obj / xyz / csv). */
   onExport?: (format: ExportFormat) => void | PromiseLike<unknown>;
   /** Render the live scan in one Visual Export Studio mode and download a PNG. */
   onExportImage?: (mode: ExportMode) => void | PromiseLike<unknown>;
   /** Generate a PDF report from the live scan using the named template. */
   onExportReport?: (templateId: string) => void | PromiseLike<unknown>;
+  /**
+   * Run a registry action by id, as the command palette does. The Session
+   * row's Save session and Open session run `session.export` and
+   * `session.open` through it; the row is shown only when this is wired.
+   * `null` loads what the actions need and runs nothing. The panel asks for
+   * that the first time it is shown, so a later press runs its action at once
+   * and Open session can still show its file picker for that press. A
+   * returned promise that rejects is reported under the row.
+   */
+  runAction?: (id: SessionActionId | null) => void | PromiseLike<unknown>;
 }
 
+/** The registry actions the Session row runs. */
+type SessionActionId = 'session.export' | 'session.open';
+
 /** A product the Products lane can mark with {@link ExportPanel.select}. */
-export type ExportProduct = 'measurements' | 'findings' | 'terrain-dem' | 'contours' | 'contours-png';
+type ExportProduct = 'measurements' | 'findings' | 'terrain-dem' | 'contours' | 'contours-png';
 
 /** The terrain lane's products: the DEM package, the contour map sheet PDF and its PNG. */
 export type TerrainLaneKind = 'dem' | 'contours' | 'contours-png';
@@ -302,6 +421,26 @@ const FINDINGS_LOAD_FAILED = 'Saved findings could not load.';
 
 /** The summary of an open scan that holds no points yet. */
 export const WAITING_FOR_POINTS = 'Waiting for the first points to load.';
+/** A file streamed from disk whose File is no longer held: its tile store holds none of the stored attributes, and the file cannot be read again. */
+export const STREAMED_FROM_DISK_NO_EXPORT = 'This streamed scan no longer holds its source file, so its points cannot be read again for export. Open the file again to export it.';
+
+/**
+ * Why the scan in view has no points the Convert export can write, or null.
+ * A file streamed from disk (its preview sample or its built index) is a tile
+ * store with no resident snapshot, so nothing would be written.
+ */
+export function pointExportRefusalOf(stream: { readonly kind: string } | null | undefined, activeScanId: string | null): string | null {
+  return activeScanId == null && stream?.kind === 'tiles' && !streamedFileHeld(stream) ? STREAMED_FROM_DISK_NO_EXPORT : null;
+}
+
+/** Whether `stream` is a LAS or LAZ file streamed from disk whose File is still held, so its export can read the file again. */
+export function streamedFileHeld(stream: { readonly kind: string } | null | undefined): boolean {
+  return stream?.kind === 'tiles' && cloudFileOf(stream) !== undefined;
+}
+/** The Compress box's hint: the viewer opens a `.las.gz` again (gunzipFile.ts); other tools need the LAS extracted. */
+export const GZIP_HINT = 'Gzip the LAS to a smaller .las.gz. The viewer opens it again as it is; for PDAL or las2las, extract the LAS first.';
+/** The "what you'll get" line is the export stop's fact line. */
+const SUMMARY_CLASS = 'olv-export-summary';
 
 export class ExportPanel {
   readonly element: HTMLElement;
@@ -317,13 +456,14 @@ export class ExportPanel {
   private readonly _fullResRow: HTMLElement;
   private readonly _gzipRow: HTMLElement;
   private readonly _classRow: HTMLElement;
-  /** The LAS 1.2 opt-in that writes classes above 31 wrapped. */
-  private readonly _wrapRow: HTMLElement;
+  /** The LAS 1.2 opt-in boxes, shown once a refusal or the wrap preview names one. */
+  private readonly _legacy: LegacyOptIns;
   private readonly _summary: HTMLElement;
   private readonly _summaryNote: HTMLElement;
   private readonly _products: HTMLElement;
   /** The export-health block at the top of the panel; empty when no scan is exportable. */
   private readonly _health: HTMLElement;
+  private readonly _rail: ExportRail;
   private readonly _cb: ExportPanelCallbacks;
   /**
    * The session findings ledger, owned here and rendered by the findings panel.
@@ -340,6 +480,11 @@ export class ExportPanel {
   private _findingsNote: HTMLElement | null = null;
   private readonly _findingsWatchers = new Set<() => void>();
   private _terrainExports: TerrainExportsLane | null = null;
+  /** Why the last Session row press ran nothing, shown under the row; empty when it ran. */
+  private _sessionNote = '';
+  private _sessionNoteEl: HTMLElement | null = null;
+  /** Whether the Session row's actions were asked to load (see `runAction(null)`). */
+  private _actionsPrefetched = false;
   private _selected: ExportProduct | null = null;
   /** The scan the mark was set for; a different active scan drops it. */
   private _selectedScan: string | null = null;
@@ -360,24 +505,34 @@ export class ExportPanel {
   private _targetEpsg = '';
   private _sourceEpsg = '';
   private _fullRes = false;
+  /** A streamed scan is open (`setStreamingMode`): its clip has no kept count. */
+  private _streaming = false;
+  /** Stops a running stream crop read; set only while one runs. */
+  private _cropAbort: AbortController | null = null;
+  private readonly _cropCancel = el('button', {
+    className: 'olv-lt-quiet olv-export-crop-cancel olv-hidden', type: 'button', text: 'Cancel', ariaLabel: 'Cancel reading the clip box from the file',
+  }) as HTMLButtonElement;
   /** Gzip the output to `.las.gz` (binary LAS formats only). */
   private _gzip = false;
   /** Write the classification channel (false ⇒ omitted as class 0). */
   private _includeClass = true;
-  /** Write LAS 1.2 even when classes above 31 wrap (see `allowLegacyClassWrap`). */
-  private _allowClassWrap = false;
-  /** Write LAS 1.2 even when returns above 7 clamp (see `allowLegacyReturnClamp`). */
-  private _allowReturnClamp = false;
-  private readonly _returnRow: HTMLElement;
-  /** Write LAS 1.2 even when scan angles clip or scanner channels drop (see `allowLegacyAcquisitionLoss`). */
-  private _allowAcquisitionLoss = false;
-  private readonly _acquisitionRow: HTMLElement;
-  /** Write LAS 1.2 even when class numbers change meaning (see `allowLegacyClassReinterpretation`). */
-  private _allowReinterpretation = false;
-  private readonly _reinterpretationRow: HTMLElement;
-  /** Write LAS 1.2 even when the overlap flag is dropped (see `allowLegacyOverlapDrop`). */
-  private _allowOverlapDrop = false;
-  private readonly _overlapRow: HTMLElement;
+  /**
+   * Write a reduced copy (see `allowSpectralLoss`); shown only while one would
+   * be written. Cleared when the format or the scan changes.
+   */
+  private _allowSpectralLoss = false;
+  private readonly _spectralRow: HTMLElement;
+  private readonly _spectralBox: HTMLInputElement;
+  private readonly _spectralHint = el('span', { className: 'olv-export-fullres-hint' });
+  /** The format and scan the reduced copy box was last shown for. */
+  private _spectralFor: string | null = null;
+  /**
+   * The format and scan whose re-read for stored values gave nothing (the
+   * confirm was cancelled, or the records did not match). Until either
+   * changes, the box shows what a reduced copy loses, and ticked, the next
+   * export writes that copy without reading again.
+   */
+  private _rereadFailedFor: string | null = null;
   /**
    * Rotate a local Y-up model to Z-up (`axisHandling: 'y-up-to-z-up'`). Off by
    * default, offered only while the scan has no CRS, and cleared when one is
@@ -405,6 +560,7 @@ export class ExportPanel {
    * 'keep' and shows a one-line note instead of the three pills.
    */
   private _crsKnown = true;
+  private _localFrameName: string | null = null;
   /**
    * Whether the Products section is expanded. Open by default: measurements and
    * the map outlines are primary outputs of a session, and a collapsed lane made
@@ -452,73 +608,67 @@ export class ExportPanel {
     this._crsLocalNote.style.display = 'none';
     this._axisRow = optInRow(Y_UP_TO_Z_UP_OPT_IN, Y_UP_TO_Z_UP_HINT, (on) => {
       this._rotateYUp = on;
-      this._crsLocalNote.textContent = crsLocalNoteText(on);
+      this._crsLocalNote.textContent = crsLocalNoteText(on, this._localFrameName);
     });
     this._axisRow.style.display = 'none';
     this._fullResRow = el('div', { className: 'olv-export-fullres' });
     this._gzipRow = el('div', { className: 'olv-export-fullres' });
     this._classRow = el('div', { className: 'olv-export-fullres' });
-    // Shown only while LAS 1.2 would write a classification (_renderSummary).
-    this._wrapRow = el('div', { className: 'olv-export-fullres' });
-    const wrapLabel = el('label', { className: 'olv-export-fullres-label' });
-    const wrapBox = el('input', { className: 'olv-export-fullres-box', type: 'checkbox' }) as HTMLInputElement;
-    wrapBox.addEventListener('change', () => { this._allowClassWrap = wrapBox.checked; this._renderSummary(); });
-    wrapLabel.append(wrapBox, el('span', { text: LEGACY_CLASS_WRAP_OPT_IN }));
-    this._wrapRow.append(wrapLabel, el('span', {
-      className: 'olv-export-fullres-hint',
-      text: 'LAS 1.2 keeps 5 bits of class, so 33 is written as 1 and 64 as 0. Unticked, such a file is refused.',
-    }));
-    this._returnRow = optInRow(LEGACY_RETURN_CLAMP_OPT_IN, LEGACY_RETURN_CLAMP_HINT, (on) => { this._allowReturnClamp = on; });
-    this._acquisitionRow = optInRow(LEGACY_ACQUISITION_LOSS_OPT_IN, LEGACY_ACQUISITION_LOSS_HINT, (on) => { this._allowAcquisitionLoss = on; });
-    // Shown, like the wrap row, only while LAS 1.2 would write a classification.
-    this._reinterpretationRow = optInRow(LEGACY_CLASS_REINTERPRETATION_OPT_IN, LEGACY_CLASS_REINTERPRETATION_HINT, (on) => { this._allowReinterpretation = on; });
-    this._overlapRow = optInRow(LEGACY_OVERLAP_DROP_OPT_IN, LEGACY_OVERLAP_DROP_HINT, (on) => { this._allowOverlapDrop = on; });
+    // The wrap tick flips the live preview from the refusal to the warning.
+    this._legacy = new LegacyOptIns(() => this._renderSummary());
+    // Built like the wrap row, so the box can be cleared when the format or scan changes.
+    this._spectralRow = el('div', { className: 'olv-export-fullres' });
+    const spectralLabel = el('label', { className: 'olv-export-fullres-label' });
+    const spectralBox = el('input', { className: 'olv-export-fullres-box', type: 'checkbox' }) as HTMLInputElement;
+    spectralBox.addEventListener('change', () => { this._allowSpectralLoss = spectralBox.checked; this._renderSummary(); });
+    this._spectralBox = spectralBox;
+    spectralLabel.append(spectralBox, el('span', { text: SPECTRAL_LOSS_OPT_IN }));
+    this._spectralRow.append(spectralLabel, this._spectralHint);
     this._notes = el('div', { className: 'olv-export-notes' });
     // The live "what you'll get" line — size, CRS, classification, before any write.
-    this._summary = el('p', { className: 'olv-export-summary', text: '' });
+    this._summary = el('div', { className: SUMMARY_CLASS, text: '' });
     // The note is a sibling, not a tail on the summary line: the neutral
     // "what you'll get" facts stay readable while the caveat keeps its level.
     this._summaryNote = el('p', { className: 'olv-export-summary-note olv-hidden', text: '' });
+    this._summaryNote.id = 'olv-export-summary-note';
     this._exportBtn = el('button', {
-      className: 'olv-bc-convert olv-export-btn', type: 'button', text: 'Export',
+      className: 'olv-bc-convert olv-export-btn olv-lt-beam is-wide', type: 'button', text: 'Export',
       title: EXPORT_BUTTON_TOOLTIP,
     }) as HTMLButtonElement;
     this._exportBtn.addEventListener('click', () => void this._export());
+    // The line under the summary describes the button: while the CRS step is
+    // incomplete it is the reason Export cannot run.
+    this._exportBtn.setAttribute('aria-describedby', 'olv-export-summary-note');
     this._status = el('p', { className: 'olv-export-status', text: 'Export the open scan to another format.' });
     // Announce the outcome when it appears; the warnings list sits under it.
     this._status.setAttribute('role', 'status');
+    this._cropCancel.addEventListener('click', () => this._cropAbort?.abort());
     // The collapsed "Products" lane — derived artifacts (measurements today;
     // rasters / report / session to follow) kept out of the primary save flow.
     this._products = el('div', { className: 'olv-export-products' });
     this._health = el('div', { className: 'olv-export-health' });
 
     const body = el('div', { className: 'olv-export-body' });
-    body.append(
+    // The point-cloud export is one track, in the order it is worked through.
+    this._rail = buildExportRail({
       // Readiness before the controls: what limits the claim is the first thing
       // an export surface should say, not something to find afterwards.
-      this._health,
-      this._label('Point cloud'),
-      this._formatRow,
-      this._gzipRow,
-      this._crsLabel,
-      this._crsRow,
-      this._crsExtra,
-      this._crsLocalNote,
-      this._axisRow,
-      this._fullResRow,
-      this._classRow,
-      this._wrapRow,
-      this._returnRow,
-      this._acquisitionRow,
-      this._reinterpretationRow,
-      this._overlapRow,
-      this._summary,
-      this._summaryNote,
-      this._exportBtn,
-      this._status,
-      this._notes,
-      this._products,
-    );
+      check: [this._health],
+      format: [this._label('Point cloud'), this._formatRow, this._gzipRow],
+      options: [
+        this._crsLabel,
+        this._crsRow,
+        this._crsExtra,
+        this._crsLocalNote,
+        this._axisRow,
+        this._fullResRow,
+        this._classRow,
+        ...this._legacy.rows,
+        this._spectralRow,
+      ],
+      go: [this._summary, this._summaryNote, this._exportBtn, this._status, this._cropCancel, this._notes],
+    });
+    body.append(this._rail.element, this._products);
 
     // The Output Center's deliverables — point-cloud formats, image export, PDF
     // report — moved here from the Inspector so every export lives in one place.
@@ -547,11 +697,22 @@ export class ExportPanel {
     this._renderClassRow();
     this._renderSummary();
     this._renderProducts();
-    subscribeClipScope(() => { this._renderHealth(); this._renderSummary(); });
+    subscribeClipScope(() => { this._renderHealth(); this._renderFullResRow(); this._renderSummary(); });
   }
 
   setVisible(on: boolean): void {
     this.element.style.display = on ? '' : 'none';
+    // The first time the Session row can be seen, load what its actions need,
+    // so a press runs them at once. A failure here is quiet: a press tries
+    // again and says why under the row.
+    if (on && !this._actionsPrefetched && this._cb.runAction) {
+      this._actionsPrefetched = true;
+      try {
+        asThenable(this._cb.runAction(null))?.then(undefined, () => { this._actionsPrefetched = false; });
+      } catch {
+        this._actionsPrefetched = false;
+      }
+    }
   }
 
   /** Enable or disable the image-export + report buttons as a group (see the deliverables). */
@@ -572,6 +733,7 @@ export class ExportPanel {
    * Image export and the PDF report stay available (they render the live view).
    */
   setStreamingMode(streaming: boolean): void {
+    this._streaming = streaming;
     if (this._deliverables) this._deliverables.formatSection.style.display = streaming ? 'none' : '';
   }
 
@@ -580,18 +742,28 @@ export class ExportPanel {
    * host supplies no health callback or no scan is exportable, so the panel
    * reads exactly as before for a host that does not wire it.
    */
-  private _renderHealth(): void {
+  /** The health model, told whether the point export reads every point in the clip box from the stream. */
+  private _currentHealth(): ExportHealth | null {
+    const pointExportFullRead = this._cropActive() && clipOn() === 'keep-inside';
+    return this._cb.exportHealth?.({ pointExportFullRead }) ?? null;
+  }
+
+  private _renderHealth(health: ExportHealth | null = this._currentHealth()): void {
     this._health.replaceChildren();
-    const health = this._cb.exportHealth?.() ?? null;
+    this._healthKey = healthKey(health);
+    this._rail.setCheck(health ? health.verdict : null);
     if (!health) return;
     // The sample item's fix is the full-resolution box below: one click ticks it.
-    const canFullRes = this._cb.hasFullSource() && this._cb.isReduced();
+    const canFullRes = this._fullAvailable() && (this._cb.isReduced() || this._streamCropAvailable());
     // An active clip limits what the point-cloud export writes, so the scope says so.
     const clip = clipScope();
-    this._health.append(renderExportHealthPanel(health, {
+    const block = renderExportHealthPanel(health, {
       fullResolution: canFullRes ? () => this._useFullRes() : undefined,
-      scope: clip ? clipStatusText(clip) : undefined,
-    }));
+      scope: clip ? clipStatusText(clip) : this._clipNotCounted() ? CLIP_NOT_COUNTED : undefined,
+    });
+    this._health.append(block);
+    // Only the rows with nothing to act on fold behind Details.
+    this._rail.setCheck(health.verdict, calmHealthRows(block));
   }
 
   /** The "Export all N points" facts for a layer, read through this panel's callbacks. */
@@ -617,8 +789,37 @@ export class ExportPanel {
   preselectFullResolution(id: string, refusal?: string): void {
     this._cb.activateLayer?.(id);
     this.refresh();
-    if (this._cb.hasFullSource() && this._cb.isReduced()) this._useFullRes();
+    if (this._fullAvailable() && (this._cb.isReduced() || this._streamCropAvailable())) this._useFullRes();
     if (refusal) this._setStatus(refusal, 'error');
+  }
+
+  /**
+   * A clip is on over a streamed scan, whose points load as the view moves, so
+   * no kept count exists for it. A static scan's count only lags the debounce,
+   * so it is never "not counted". A scan whose points cannot be exported
+   * writes no file, so no count is promised for it.
+   */
+  private _clipNotCounted(): boolean {
+    return this._streaming && clipOn() !== null && clipScope() === null && !this._cb.hasFullSource()
+      && (this._cb.pointExportRefusal?.() ?? null) === null;
+  }
+
+  /**
+   * Whether the export reads the streamed file: at full resolution, or always
+   * for a LAS or LAZ streamed from disk, whose tile store holds no values to write.
+   */
+  private _cropActive(): boolean {
+    return this._streamCropAvailable() && (this._fullRes || this._cb.streamCrop?.wholeFile?.() === true);
+  }
+
+  /** Whether a streamed scan is open that can be read again from its file. */
+  private _streamCropAvailable(): boolean {
+    return !this._cb.hasFullSource() && (this._cb.streamCrop?.sourceTotal() ?? null) !== null;
+  }
+
+  /** Whether a full-resolution export is possible: a local file, or a streamed COPC scan inside the clip box. */
+  private _fullAvailable(): boolean {
+    return this._cb.hasFullSource() || this._streamCropAvailable();
   }
 
   /** The active cloud's declared source count, when it declared more than it holds. */
@@ -634,6 +835,7 @@ export class ExportPanel {
     this._fullRes = true;
     this._renderFullResRow();
     this._renderSummary();
+    this._renderHealth();
     this._fullResRow.querySelector<HTMLInputElement>('.olv-export-fullres-box')?.focus();
   }
 
@@ -643,18 +845,33 @@ export class ExportPanel {
   }
 
   private _summaryTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The content the health block was last built from, so a tick rebuilds it only when that changes. */
+  private _healthKey: string | null = null;
 
   /**
    * Re-read the summary at most every 600 ms: called for every streamed node,
    * since the count it states is the resident frontier, which grows as they
-   * arrive. The last call always lands.
+   * arrive. The last call always lands. The review block is rebuilt too when
+   * its content changed, so its scan scope follows the point basis once every
+   * record is resident.
    */
   refreshSummarySoon(): void {
     if (this._summaryTimer !== null) return;
     this._summaryTimer = setTimeout(() => {
       this._summaryTimer = null;
       this._renderSummary();
+      const health = this._currentHealth();
+      if (healthKey(health) !== this._healthKey) this._renderHealth(health);
     }, 600);
+  }
+
+  /**
+   * Rebuild the health block alone. A terrain run's analysed basis (a sample
+   * of a fully loaded scan) lands after its result, so the host calls this
+   * once the run is complete and the Terrain products row reads that basis.
+   */
+  refreshHealth(): void {
+    this._renderHealth();
   }
 
   /** Re-evaluate the full-resolution availability for the active cloud. */
@@ -673,11 +890,12 @@ export class ExportPanel {
    * Assign EPSG / Reproject pills + any EPSG fields are hidden, the mode is
    * forced back to 'keep' (a local scan can only be kept), and a one-line note
    * explains why. When `true` the step behaves exactly as before. The format
-   * conversion (LAS / LAZ / XYZ / ASC) and full-resolution behaviour are
+   * conversion (LAS / XYZ / ASC) and full-resolution behaviour are
    * untouched either way.
    */
-  setCrsKnown(known: boolean): void {
+  setCrsKnown(known: boolean, localFrameName: string | null = null): void {
     this._crsKnown = known;
+    this._localFrameName = known ? null : localFrameName;
     if (!known && this._crsMode !== 'keep') {
       // A local scan cannot assign / reproject — reset to keep so an export can't
       // carry a stale mode from a previously-loaded georeferenced scan.
@@ -716,6 +934,7 @@ export class ExportPanel {
     ({ format: this._format, autoSwitched: this._formatAutoSwitched } = formatAfterLas14Block(this._format, block, this._formatAutoSwitched));
     this._renderFormatPills();
     this._renderGzipRow();
+    this._renderClassRow();
     this._renderSummary();
   }
 
@@ -737,7 +956,7 @@ export class ExportPanel {
       const box = this._axisRow.querySelector<HTMLInputElement>('input');
       if (box) box.checked = false;
     }
-    this._crsLocalNote.textContent = crsLocalNoteText(this._rotateYUp);
+    this._crsLocalNote.textContent = crsLocalNoteText(this._rotateYUp, this._localFrameName);
     this._axisRow.style.display = collapsed ? '' : 'none';
   }
 
@@ -749,40 +968,56 @@ export class ExportPanel {
    */
   private _renderFullResRow(): void {
     this._fullResRow.replaceChildren();
-    const available = this._cb.hasFullSource();
+    const crop = this._streamCropAvailable();
+    const available = this._cb.hasFullSource() || crop;
     const reduced = this._cb.isReduced();
     // The toggle is only meaningful when there's a local source AND the loaded
     // view was actually reduced. Otherwise force it off so it can't carry a
     // stale `checked` across cloud switches (which would re-decode pointlessly).
-    const usable = available && reduced;
+    // A streamed COPC scan is read again only inside the clip box, which also
+    // brings the stored values the display drops, so it is offered either way.
+    const usable = available && (reduced || crop);
     if (!usable) this._fullRes = false;
 
     const label = el('label', { className: 'olv-export-fullres-label' });
     const box = el('input', { className: 'olv-export-fullres-box', type: 'checkbox' }) as HTMLInputElement;
     box.checked = this._fullRes;
     box.disabled = !usable;
-    box.addEventListener('change', () => { this._fullRes = box.checked; this._renderSummary(); });
+    box.addEventListener('change', () => { this._fullRes = box.checked; this._renderFullResRow(); this._renderSummary(); this._renderHealth(); });
     label.append(box, el('span', { text: 'Convert at full resolution' }));
 
     let hint: string;
-    if (!available) hint = 'Full-resolution re-read isn’t available for streamed or remote scans.';
-    else if (reduced) hint = 'The loaded view is reduced for display — tick this to convert every point (slower).';
+    if (!available) hint = 'Full-resolution re-read isn’t available for this scan (no local file, or a stream other than COPC).';
+    // Without a Keep inside clip box there is nothing to read again: one line
+    // says so, and none once ticked, since the summary then says it.
+    else if (crop && clipOn() !== 'keep-inside') hint = this._fullRes ? '' : 'Needs a Keep inside clip box.';
+    else if (crop) hint = this._fullRes ? '' : 'Tick this to read every point inside the clip box from the file.';
+    else if (reduced) {
+      hint = 'The loaded view is reduced for display: tick this to convert every point (slower).';
+      if (this._cb.getCloud()?.pointReduction === 'voxel-centroids') {
+        hint += ' Without it, each point written is the average of the points near it, not a point of the file.';
+      }
+    }
     else hint = 'The loaded scan is already full resolution.';
 
-    this._fullResRow.append(label, el('span', { className: 'olv-export-fullres-hint', text: hint }));
+    this._fullResRow.append(label, ...(hint ? [el('span', { className: 'olv-export-fullres-hint', text: hint })] : []));
   }
 
   /**
-   * "Compress (.las.gz)" checkbox. Only meaningful for the binary LAS writers —
-   * XYZ/ASC are text and the LAZ pill is its own (disabled) format — and only
-   * when the platform provides `CompressionStream`. Gzip wraps the written LAS
-   * bytes into a `.las.gz` that PDAL / las2las read after gunzip.
+   * "Compress (.las.gz)" checkbox, for the binary LAS writers only: XYZ and
+   * ASC are text, so the row is hidden for them. The box is enabled when the
+   * platform provides `CompressionStream`. Gzip wraps the written LAS bytes
+   * into a `.las.gz`, which the viewer opens again as it is; PDAL and
+   * las2las need the LAS extracted. LAZ cannot be
+   * written, so its hint says so here, where compression is chosen.
    */
   private _renderGzipRow(): void {
     this._gzipRow.replaceChildren();
     const isLas = this._format === 'las' || this._format === 'las14';
     const usable = isLas && gzipAvailable();
     if (!usable) this._gzip = false;
+    this._gzipRow.classList.toggle('olv-hidden', !isLas);
+    if (!isLas) return;
 
     const label = el('label', { className: 'olv-export-fullres-label' });
     const box = el('input', { className: 'olv-export-fullres-box', type: 'checkbox' }) as HTMLInputElement;
@@ -791,11 +1026,20 @@ export class ExportPanel {
     box.addEventListener('change', () => { this._gzip = box.checked; this._renderSummary(); });
     label.append(box, el('span', { text: 'Compress (.las.gz)' }));
 
-    let hint: string;
-    if (!isLas) hint = 'Compression applies to LAS output — pick LAS 1.4 or LAS 1.2.';
-    else if (!gzipAvailable()) hint = 'Compression isn’t available in this browser.';
-    else hint = 'Gzip the LAS to a smaller .las.gz (read by PDAL / las2las after gunzip).';
-    this._gzipRow.append(label, el('span', { className: 'olv-export-fullres-hint', text: hint }));
+    const hint = gzipAvailable()
+      ? GZIP_HINT
+      : 'Compression isn’t available in this browser.';
+    this._gzipRow.append(label, el('span', { className: 'olv-export-fullres-hint', text: `${hint} ${LAZ_UNAVAILABLE}` }));
+  }
+
+  /** Whether the active cloud's source codes are of unknown origin. */
+  private _classOriginUnknown(): boolean {
+    return (this._cb.summaryInfo?.() ?? cloudToSummary(this._cb.getCloud()))?.classOriginUnknown === true;
+  }
+
+  /** Whether the active cloud's codes are the producer's classes with hand edits made in the viewer. */
+  private _classEditedInViewer(): boolean {
+    return (this._cb.summaryInfo?.() ?? cloudToSummary(this._cb.getCloud()))?.classEditedInViewer === true;
   }
 
   /** Where the active cloud's classification came from. */
@@ -824,14 +1068,95 @@ export class ExportPanel {
     }
     const label = el('label', { className: 'olv-export-fullres-label' });
     const box = el('input', { className: 'olv-export-fullres-box', type: 'checkbox' }) as HTMLInputElement;
-    box.checked = this._includeClass;
+    // Only the LAS formats have a class field. For XYZ and ASC the box shows
+    // what is written (no classes) and stays off; the choice made for LAS is
+    // kept for when a LAS format is picked again.
+    const writesClasses = this._format === 'las' || this._format === 'las14';
+    box.checked = writesClasses && this._includeClass;
+    box.disabled = !writesClasses;
     box.addEventListener('change', () => { this._includeClass = box.checked; this._renderSummary(); });
     label.append(box, el('span', { text: 'Include classification' }));
 
-    const hint = provenance === 'derived'
-      ? 'Derived (heuristic) — not survey-grade. Untick to omit it from the file.'
-      : provenance === 'cleared' ? `Cleared: ${CLEARED_CLASS_NOTE}.` : 'From the source file.';
+    const hint = !writesClasses
+      ? `${CONVERT_FORMATS[this._format].label} has no class column, so classes are not written.`
+      : provenance === 'derived'
+      ? 'Derived (heuristic), not survey-grade. Untick to omit it from the file.'
+      : provenance === 'cleared' ? `Cleared: ${CLEARED_CLASS_NOTE}.`
+      : this._classOriginUnknown() ? CLASS_ORIGIN_UNKNOWN_NOTE
+      : this._classEditedInViewer() ? `${CLASSES_EDITED_IN_VIEWER_LABEL}.` : 'From the source file.';
     this._classRow.append(label, el('span', { className: 'olv-export-fullres-hint', text: hint }));
+  }
+
+  /**
+   * Whether a LAS export of `cloud` reads the source file again for its stored
+   * 16-bit RGB, NIR or extra bytes. Only a whole local file is read again.
+   */
+  private _rereadsSource(cloud: PointCloud | null, format: string): boolean {
+    return cloud != null && needsNativeChannels(cloud, format) && this._cb.hasFullSource() && !this._cb.isReduced();
+  }
+
+  /** The format and scan a tick of an opt-in box, or a failed re-read, belongs to. */
+  private _optInKey(): string {
+    return `${this._format}|${this._cb.getActiveScanId?.() ?? ''}`;
+  }
+
+  /** Whether the next export writes the reduced copy without reading the source again. */
+  private _skipsReread(): boolean {
+    return this._allowSpectralLoss && this._rereadFailedFor === this._optInKey();
+  }
+
+  /** Clear the reduced copy tick, and forget a failed re-read, when `key` is another format or scan. */
+  private _syncSpectral(key: string): void {
+    if (key === this._spectralFor) return;
+    this._spectralFor = key;
+    this._clearSpectralTick();
+    this._rereadFailedFor = null;
+  }
+
+  private _clearSpectralTick(): void {
+    this._allowSpectralLoss = false;
+    this._spectralBox.checked = false;
+  }
+
+  /**
+   * Whether the export writes from the source records, which hold the stored
+   * channels and Extra Bytes. A whole local file is re-read at export, unless
+   * that read already gave nothing for this format and scan. A stream crop
+   * reads them from the file too.
+   */
+  private _writesStoredChannels(): boolean {
+    const fell = this._rereadFailedFor === this._optInKey();
+    return (this._cb.hasFullSource() && (this._fullRes || (!fell && !this._cb.isReduced()))) || (this._cropActive());
+  }
+
+  /**
+   * Name the source values this export would not carry, beside the box that
+   * allows it. True when the export reads the source file again for them.
+   */
+  private _renderSpectralRow(source: SourceSpectral | undefined, notHeld: readonly AcquisitionField[] = []): boolean {
+    // A tick allows a reduced copy in one format of one scan; another asks again.
+    const shownFor = this._optInKey();
+    this._syncSpectral(shownFor);
+    const fell = this._rereadFailedFor === shownFor;
+    const local = this._cb.hasFullSource();
+    const reread = this._writesStoredChannels();
+    // The re-read also brings the acquisition fields the display load left out.
+    // They are listed here only once a re-read gave nothing; an export that
+    // never reads again names them in the summary, and is not refused for them.
+    const acquisition = fell && !this._fullRes ? acquisitionForTarget(notHeld, this._format) : [];
+    const losses = spectralLosses(source, { rgb16: reread && !source?.rgbStored, nir: reread, extraBytes: reread, sourceIntensity: reread }, this._format, acquisition);
+    const readsAgain = !this._fullRes && this._rereadsSource(local ? this._cb.getCloud() : null, this._format);
+    // After a re-read that gave nothing, an unticked export reads the source
+    // again; before one, it is refused for the values listed. A stream's RGB
+    // depth is known only once the crop is read, so that loss alone may not refuse.
+    const outcome = fell && readsAgain
+      ? 'Ticked, the export writes this copy without reading the source file again. Unticked, it reads the source file again.'
+      : losses.length === 1 && losses[0] === RGB_DEPTH_UNKNOWN_LOSS
+        ? 'Unticked, the export is refused if the points read hold more than 8 bits of RGB detail.'
+        : 'Unticked, the export is refused.';
+    this._spectralRow.classList.toggle('olv-hidden', losses.length === 0);
+    this._spectralHint.textContent = losses.length > 0 ? `${spectralLossSentence(losses)} ${outcome}` : '';
+    return readsAgain && !this._skipsReread();
   }
 
   /** Recompute the live "what you'll get" line from the active cloud + options. */
@@ -842,26 +1167,35 @@ export class ExportPanel {
     const info: ExportCloudSummary | null = this._cb.summaryInfo
       ? this._cb.summaryInfo()
       : cloudToSummary(this._cb.getCloud());
-    // The LAS 1.2 opt-in means something only while that format would write a
+    // The class wrap preview means something only while LAS 1.2 would write a
     // classification the cloud has.
     const legacyClasses =
       info != null && this._format === 'las' && this._includeClass && info.classProvenance !== 'none';
-    this._wrapRow.classList.toggle('olv-hidden', !legacyClasses);
-    this._returnRow.classList.toggle('olv-hidden', this._format !== 'las');
-    this._acquisitionRow.classList.toggle('olv-hidden', this._format !== 'las');
-    this._reinterpretationRow.classList.toggle('olv-hidden', !legacyClasses);
-    // Flags are written even when the classification is omitted, so the
-    // overlap row follows the format alone.
-    this._overlapRow.classList.toggle('olv-hidden', this._format !== 'las');
     // Snapshot BEFORE `_legacyClassWrap` runs below: a fresh attempt clears
     // this flag as part of starting itself, so reading it afterwards would
     // only ever see that fresh (unset) state, never the failure that made
     // THIS render happen.
     const wrapPreviewLoadFailed = legacyClasses && this._wrapPreviewFailed;
+    const legacyClassWrap = legacyClasses ? this._legacyClassWrap(info.classification) : null;
+    // A LAS 1.2 box shows once a refusal names it, or the wrap box once the
+    // preview does; a tick from another format or scan is cleared here.
+    this._legacy.render(this._optInKey(), { writesClasses: legacyClasses, wrapPreviewed: legacyClassWrap != null });
+    const rereads = this._renderSpectralRow(info?.spectral, info?.acquisitionNotHeld);
     if (!info) {
       this._summary.textContent = '';
       this._summaryNote.textContent = '';
       this._summaryNote.classList.add('olv-hidden');
+      this._syncExportButton(null);
+      return;
+    }
+    const refusal = this._cb.pointExportRefusal?.() ?? null;
+    if (refusal) {
+      this._clipEmpty = false;
+      this._summary.className = SUMMARY_CLASS;
+      this._summary.replaceChildren(el('span', { className: 'olv-export-summary-line', text: refusal }));
+      this._summaryNote.textContent = '';
+      this._summaryNote.className = 'olv-export-summary-note olv-hidden';
+      this._syncExportButton(refusal);
       return;
     }
     // An active clip limits what either export writes: the loaded points it
@@ -870,41 +1204,83 @@ export class ExportPanel {
     const input: ExportSummaryInput = {
       pointCount: clip ? clip.kept : info.pointCount,
       clip,
+      clipNotCounted: this._clipNotCounted(),
+      truncation: info.truncation ?? null,
       format: this._format,
       hasRgb: info.hasRgb,
       hasGpsTime: info.hasGpsTime,
       crsMode: this._crsMode,
       crsLabel: info.crsName,
+      localFrameName: this._localFrameName,
       targetEpsg: parseEpsg(this._targetEpsg),
       hasWkt: info.hasWkt,
       classification: this._classProvenance(),
+      classOriginUnknown: this._classOriginUnknown(),
+      classEditedInViewer: this._classEditedInViewer(),
       includeClassification: this._includeClass,
       viewDecimated: this._cb.isReduced(),
-      fullRes: this._fullRes && this._cb.hasFullSource(),
+      fullRes: this._fullRes && this._fullAvailable(),
+      // A stream crop reads only the clip box, so only a local file is a whole-file re-read.
+      wholeFileReread: this._cb.hasFullSource(),
       sourcePointCount: this._sourceCount(),
       hasClassEdits: this._cb.hasClassEdits?.() ?? false,
       gzip: this._gzip,
-      legacyClassWrap: legacyClasses ? this._legacyClassWrap(info.classification) : null,
-      allowLegacyClassWrap: this._allowClassWrap,
+      legacyClassWrap,
+      allowLegacyClassWrap: this._legacy.wrapAllowed,
+      // Named before writing when the export will not read these fields again.
+      acquisitionNotRead: rereads || (this._fullRes && this._fullAvailable())
+        ? null
+        : acquisitionNotReadEvent(acquisitionForTarget(info.acquisitionNotHeld ?? [], this._format), info.pointCount)?.message ?? null,
     };
     const s = buildExportSummary(input);
-    const note = wrapPreviewLoadFailed
+    // The CRS step's own reason leads, so the line under the summary is the
+    // one the Export button names as its description.
+    const crsBlock = s.clipKeepsNone ? null : this._crsBlock();
+    const note = crsBlock
+      ? { level: 'error' as const, message: crsBlock }
+      : wrapPreviewLoadFailed
       ? { level: 'warn' as const, message: WRAP_PREVIEW_LOAD_FAILED }
       : s.warnings.find((w) => w.level === 'error') ??
         s.warnings.find((w) => w.level === 'warn') ??
         s.warnings.find((w) => w.level === 'info');
     // A scan is open but holds no points yet (a stream before its first node):
     // "Open a scan to export" would say the opposite of what is on screen.
-    this._summary.textContent = input.pointCount === 0 && !clip && this._cb.isStreamingPending?.() ? WAITING_FOR_POINTS : s.clipKeepsNone ? s.line : `${s.line} · ${s.basisLabel}`;
+    // One fact per line in the panel's own type: a joined line wrapped mid-phrase.
+    const lines = this._cropActive()
+      ? streamCropSummary(clipOn(), CONVERT_FORMATS[this._format].label, this._cb.streamCrop?.wholeFile?.() === true)
+      : input.pointCount === 0 && !clip && this._cb.isStreamingPending?.() ? [WAITING_FOR_POINTS] : s.lines.length > 0 ? s.lines : [s.line];
+    // A streamed source's validity fields not yet confirmed as flags: their missing-sample count is unknown.
+    // Only LAS 1.4 from the source records writes the field itself. A full
+    // decode of a local file reads the fields a sampled load left unconfirmed.
+    const fieldKept = this._format === 'las14' && this._writesStoredChannels();
+    const fullDecode = this._fullRes && this._cb.hasFullSource();
+    const unconfirmed = validityUnconfirmedShown(info.spectral, fullDecode).map((f) => validityUnconfirmedPanelLine(f, fieldKept));
+    this._summary.replaceChildren(...[...lines, ...unconfirmed].map((text) => el('span', { className: 'olv-export-summary-line', text })));
     // Nothing to write while the clip keeps no points; a run in progress keeps its own lock.
     this._clipEmpty = s.clipKeepsNone;
-    this._exportBtn.disabled = this._busy || this._clipEmpty;
-    this._exportBtn.title = this._clipEmpty ? 'The clip keeps no points. Move or resize the clip box, or turn the clip off.' : EXPORT_BUTTON_TOOLTIP;
-    this._summary.className = 'olv-export-summary';
+    this._syncExportButton(crsBlock, rereads);
+    this._summary.className = SUMMARY_CLASS;
     this._summaryNote.textContent = note ? note.message : '';
     this._summaryNote.className = note
       ? `olv-export-summary-note is-${note.level}`
       : 'olv-export-summary-note olv-hidden';
+  }
+
+  /**
+   * The Export button's state. Disabled while a run is in progress or the clip
+   * keeps no points; marked unavailable (aria-disabled, still focusable) while
+   * the CRS step is incomplete, with the reason in the line under the summary,
+   * which describes the button, and in its title. The export makes the same
+   * checks again when pressed.
+   */
+  private _syncExportButton(crsBlock: string | null, rereads = false): void {
+    const btn = this._exportBtn;
+    btn.disabled = this._busy || this._clipEmpty;
+    const blocked = crsBlock !== null && !this._busy && !this._clipEmpty;
+    btn.setAttribute('aria-disabled', String(blocked));
+    btn.title = this._clipEmpty
+      ? 'The clip keeps no points. Move or resize the clip box, or turn the clip off.'
+      : blocked ? crsBlock : rereads ? `${EXPORT_BUTTON_TOOLTIP} ${SOURCE_REREAD_NOTE}` : EXPORT_BUTTON_TOOLTIP;
   }
 
   /**
@@ -964,7 +1340,8 @@ export class ExportPanel {
     const hasMeasureLane = Boolean(this._cb.exportMeasurements);
     const hasMapLane = Boolean(this._cb.exportKml || this._cb.exportScanFootprint);
     const terrain = this._terrainExports;
-    if (!hasMeasureLane && !hasMapLane && !terrain) return;
+    const runAction = this._cb.runAction;
+    if (!hasMeasureLane && !hasMapLane && !terrain && !runAction) return;
     // Defensive: this runs during construction, before the host's lazy viewer
     // resolves. A callback that throws (e.g. dereferencing a not-yet-ready
     // viewer) must degrade to 0, never take down panel/app init.
@@ -996,13 +1373,16 @@ export class ExportPanel {
 
     if (hasMeasureLane) {
       const measureRow = el('div', { className: 'olv-export-product-actions' });
+      // GeoJSON is lon/lat by definition: the same CRS gate as the KML buttons.
+      const geoStatus = this._cb.measurementGeoJsonStatus ? this._readStatus(this._cb.measurementGeoJsonStatus) : { ready: true, reason: '' };
       ([['geojson', 'GeoJSON'], ['csv', 'CSV']] as const).forEach(([fmt, label]) => {
+        const lonLatOk = fmt === 'csv' || geoStatus.ready;
         measureRow.append(
           this._productButton(
             label,
-            count > 0,
+            count > 0 && lonLatOk,
             () => this._cb.exportMeasurements?.(fmt),
-            NO_MEASUREMENTS_HINT,
+            count > 0 && !lonLatOk ? geoStatus.reason || 'Needs a georeferenced scan.' : NO_MEASUREMENTS_HINT,
             `Save the measurements you placed as ${label}.`,
           ),
         );
@@ -1070,12 +1450,12 @@ export class ExportPanel {
           status.ready,
           () => this._cb.exportKml?.(),
           status.reason || 'Needs a georeferenced scan.',
-          'Open the scan outline, notes and measurements in Google Earth.',
+          "Open the scan's bounding rectangle, notes and measurements in Google Earth.",
         ),
       );
       mapHints.push(
         status.ready
-          ? 'Site KML: the scan outline, plus annotations, measurements and saved views.'
+          ? "Site KML: the scan's bounding rectangle, plus annotations, measurements and saved views."
           : `Site KML: ${status.reason || 'needs a georeferenced scan.'}`,
       );
     }
@@ -1092,7 +1472,7 @@ export class ExportPanel {
       mapRow.append(btn);
       mapHints.push(
         status.ready
-          ? 'Scan area: the bounding rectangle of the scan, as a lon/lat polygon.'
+          ? "Scan area: the outline of the scan's points, as a lon/lat polygon. A streamed scan gets its bounding rectangle."
           : `Scan area: ${status.reason || 'needs a scan with a known coordinate system.'}`,
       );
     }
@@ -1101,9 +1481,10 @@ export class ExportPanel {
     }
 
     // The terrain lane: the Analyse panel's own DEM package and contour map
-    // sheet, run by the panel that holds the result. Shown once a result exists.
+    // sheet, run by the panel that holds the result. Shown once a result exists;
+    // before that, one line says what it will hold and why it is empty.
+    let ready = false;
     if (terrain) {
-      let ready = false;
       try { ready = terrain.ready(); } catch { ready = false; }
       if (ready) {
         content.append(
@@ -1115,6 +1496,42 @@ export class ExportPanel {
             'Save the contour map as an image, in the sheet style last chosen.'),
         );
       }
+    }
+    if (!ready) content.append(this._productGroup('Terrain', el('div'), TERRAIN_LANE_WAITING));
+    content.append(el('p', { className: 'olv-export-fullres-hint', text: MADE_ELSEWHERE }));
+    // The session file holds annotations and saved views too, so it is offered
+    // here as well as on the Measurements panel, which shows only once there
+    // is a measurement. Both buttons run the palette's own actions.
+    if (runAction) {
+      const sessionRow = el('div', { className: 'olv-export-product-actions' });
+      // Why the last press ran nothing; kept across a re-render, cleared by the next press.
+      const note = el('span', { className: 'olv-export-fullres-hint', text: this._sessionNote });
+      note.setAttribute('role', 'status');
+      this._sessionNoteEl = note;
+      const say = (text: string): void => {
+        this._sessionNote = text;
+        if (this._sessionNoteEl) this._sessionNoteEl.textContent = text;
+      };
+      const sessionButton = (id: SessionActionId, label: string, tip: string): HTMLButtonElement => {
+        const btn = this._productButton(label, true, () => {
+          say('');
+          const failed = (err: unknown): void => say(sessionActionFailure(label, err));
+          try {
+            asThenable(runAction(id))?.then(undefined, failed);
+          } catch (err) {
+            failed(err);
+          }
+        }, undefined, tip);
+        btn.setAttribute('data-action', id);
+        return btn;
+      };
+      sessionRow.append(
+        sessionButton('session.export', SAVE_SESSION, SAVE_SESSION_HINT),
+        sessionButton('session.open', OPEN_SESSION, 'Open a saved .olvsession beside the same scan file.'),
+      );
+      const group = this._productGroup('Session', sessionRow);
+      group.append(note);
+      content.append(group);
     }
     this._products.append(head, content);
     if (this._selected && (this._cb.getActiveScanId?.() ?? null) !== this._selectedScan) this._selected = null;
@@ -1316,7 +1733,7 @@ export class ExportPanel {
     product: ExportProduct,
     enabledTitle: string,
   ): HTMLElement {
-    const noResult = 'Run a terrain analysis first.';
+    const noResult = NO_TERRAIN_RESULT;
     let status: { readonly ready: boolean; readonly reason: string };
     try {
       status = terrain.status?.(kind) ?? { ready: true, reason: '' };
@@ -1399,19 +1816,16 @@ export class ExportPanel {
 
   private _renderFormatPills(): void {
     this._formatRow.replaceChildren();
-    (Object.keys(CONVERT_FORMATS) as ConvertFormat[]).forEach((fmt) => {
+    // A format the browser cannot write (LAZ) gets no pill; the Compress hint says why.
+    (Object.keys(CONVERT_FORMATS) as ConvertFormat[]).filter((fmt) => CONVERT_FORMATS[fmt].available).forEach((fmt) => {
       const spec = CONVERT_FORMATS[fmt];
       const pill = el('button', {
-        className: `olv-bc-pill${this._format === fmt ? ' is-active' : ''}${spec.available ? '' : ' is-disabled'}`,
+        className: `olv-bc-pill${this._format === fmt ? ' is-active' : ''}`,
         text: spec.label,
         type: 'button',
       }) as HTMLButtonElement;
       pill.setAttribute('aria-pressed', String(this._format === fmt));
-      if (!spec.available) {
-        pill.disabled = true;
-        pill.title = LAZ_PILL_NOTE;
-        pill.setAttribute('aria-describedby', 'olv-export-laz-note');
-      } else if (fmt === 'las14' && this._las14Block != null) {
+      if (fmt === 'las14' && this._las14Block != null) {
         pill.disabled = true;
         pill.classList.add('is-disabled');
         pill.title = this._las14Block;
@@ -1422,17 +1836,12 @@ export class ExportPanel {
           this._formatAutoSwitched = false;
           this._renderFormatPills();
           this._renderGzipRow();
+          this._renderClassRow();
           this._renderSummary();
         });
       }
       this._formatRow.append(pill);
     });
-    // A greyed pill says why in words, not only on hover.
-    if ((Object.values(CONVERT_FORMATS) as { available: boolean }[]).some((f) => !f.available)) {
-      const note = el('p', { className: 'olv-export-laz-note', text: LAZ_PILL_NOTE });
-      note.id = 'olv-export-laz-note';
-      this._formatRow.append(note);
-    }
     if (this._las14Block != null) {
       const note = el('p', { className: 'olv-export-laz-note', text: `${this._las14Block} LAS 1.2 is selected.` });
       note.id = 'olv-export-las14-note';
@@ -1470,9 +1879,37 @@ export class ExportPanel {
     this._crsExtra.replaceChildren();
     if (this._crsMode === 'keep') return;
     if (this._crsMode === 'reproject') {
-      this._crsExtra.append(this._field('Source EPSG (optional)', this._sourceEpsg, (v) => { this._sourceEpsg = v; this._renderSummary(); }));
+      // A scan with a known CRS states it; the field is there only to override it.
+      const known = this._knownSourceCrs();
+      if (known) this._crsExtra.append(el('p', { className: 'olv-export-crs-source', text: `Source: ${known}.` }));
+      this._crsExtra.append(this._field(known ? 'Override source EPSG (optional)' : 'Source EPSG (optional)', this._sourceEpsg, (v) => { this._sourceEpsg = v; this._renderSummary(); }));
     }
     this._crsExtra.append(this._field('Target EPSG', this._targetEpsg, (v) => { this._targetEpsg = v; this._syncLas14(); this._renderSummary(); }));
+  }
+
+  /** The scan's own CRS and where it came from, or null when it has no EPSG code. */
+  private _knownSourceCrs(): string | null {
+    const r = this._cb.getResolvedSourceCrs ? this._cb.getResolvedSourceCrs() : this._cb.getCloud()?.metadata?.crs ?? null;
+    if (!r || r.epsg == null) return null;
+    const origin = 'confidence' in r ? crsOriginOf(r) : crsOriginOf(declaredCrsOrigin(r));
+    return crsHorizontalPhrase(origin);
+  }
+
+  /**
+   * Why Export cannot run yet for the CRS step, or null: the same checks the
+   * export itself makes before writing.
+   */
+  private _crsBlock(): string | null {
+    if (!this._crsKnown || this._crsMode === 'keep') return null;
+    const problem =
+      epsgFieldProblem(this._targetEpsg, 'target') ??
+      (this._crsMode === 'reproject' ? epsgFieldProblem(this._sourceEpsg, 'source') : null) ??
+      (this._crsMode === 'reproject' ? geocentricReprojectProblem(this._sourceEpsg, this._targetEpsg) : null);
+    if (problem) return problem;
+    if (parseEpsg(this._targetEpsg) != null) return null;
+    return this._crsMode === 'reproject'
+      ? 'Choose a target EPSG to reproject into before exporting.'
+      : 'Enter the EPSG code to assign before exporting.';
   }
 
   private _field(label: string, value: string, onInput: (v: string) => void): HTMLElement {
@@ -1497,8 +1934,49 @@ export class ExportPanel {
     this._notes.replaceChildren(...(notes ? [notes] : []));
   }
 
+  /**
+   * Read the clip box from the streamed file, with its progress in the status
+   * line and a Cancel button beside it. Null when nothing is to be written:
+   * the status then says why.
+   */
+  private async _readStreamCrop(
+    hooks: NonNullable<ExportPanelCallbacks['streamCrop']>,
+    clip: ClipBox | null,
+  ): Promise<Exclude<StreamCropOutcome, { refusal: string }> | null> {
+    const abort = new AbortController();
+    this._cropAbort = abort;
+    this._cropCancel.classList.remove('olv-hidden');
+    this._setStatus(this._cb.streamCrop?.wholeFile?.() ? 'Reading the points from the file.' : 'Reading the clip box from the file.', 'info');
+    try {
+      const outcome = await hooks.read(clip, abort.signal, (text) => { if (!abort.signal.aborted) this._setStatus(text, 'info'); });
+      if (abort.signal.aborted) {
+        this._setStatus('Export cancelled. Nothing was written.', 'warn');
+        return null;
+      }
+      if ('refusal' in outcome) {
+        this._setStatus(outcome.refusal, 'error');
+        return null;
+      }
+      return outcome;
+    } catch (err) {
+      if (abort.signal.aborted) {
+        this._setStatus('Export cancelled. Nothing was written.', 'warn');
+        return null;
+      }
+      throw err;
+    } finally {
+      this._cropAbort = null;
+      this._cropCancel.classList.add('olv-hidden');
+    }
+  }
+
   private async _export(): Promise<void> {
     if (this._busy) return;
+    const refusal = this._cb.pointExportRefusal?.() ?? null;
+    if (refusal) {
+      this._setStatus(`${refusal} Nothing was written.`, 'warn');
+      return;
+    }
     if (this._clipEmpty) {
       this._setStatus('The clip keeps no points. Move or resize the clip box, or turn the clip off, to export.', 'warn');
       return;
@@ -1511,7 +1989,7 @@ export class ExportPanel {
     if (!exportable) {
       this._setStatus(
         this._cb.isStreamingPending?.()
-          ? 'The scan is still streaming in — try export again once points appear.'
+          ? 'The scan is still streaming in: try export again once points appear.'
           : 'Open a scan first, then export.',
         'warn',
       );
@@ -1531,14 +2009,17 @@ export class ExportPanel {
       return;
     }
 
-    const useFull = this._fullRes && this._cb.hasFullSource();
+    const wholeFileReread = this._cb.hasFullSource();
+    const useFull = this._fullRes && wholeFileReread;
+    // A streamed COPC scan at full resolution: every point inside the clip box, read from the file.
+    const streamCrop = this._cropActive() ? this._cb.streamCrop! : null;
     // Refuse — never silently discard. A full-resolution export re-decodes the
     // original file and cannot carry in-session classification edits (they are
     // keyed by display-point index; the re-decode has no stable mapping back).
     // Block the write and steer the user to a lossless path instead of shipping
     // a file that quietly drops their edits.
     const classGate = evaluateFullResClassExport({
-      fullRes: useFull,
+      fullRes: useFull || streamCrop !== null,
       includeClassification: this._includeClass,
       hasClassEdits: this._cb.hasClassEdits?.() ?? false,
     });
@@ -1553,11 +2034,12 @@ export class ExportPanel {
     // was never part of the request. `scanId` is the identity re-verified below.
     const clip = this._cb.getActiveClip?.() ?? null;
     const clipOffset = this._cb.getActiveClipOffset?.() ?? null;
-    const displayOrigin = this._cb.getCloud()?.sourceOrigin ?? null;
+    // A stream crop never builds the display sample: its cloud comes from the file.
+    const displayOrigin = streamCrop ? null : this._cb.getCloud()?.sourceOrigin ?? null;
     const scanId = this._cb.getActiveScanId?.() ?? null;
     // The loaded cloud names the source File the digest is computed from. It is
     // taken with `scanId` so the digest belongs to the scan being exported.
-    const digestKey = this._cb.getCloud() ?? {};
+    let digestKey: object = streamCrop ? {} : this._cb.getCloud() ?? {};
     // Snapshot the resolved source CRS with the other request inputs, so the
     // whole export — the converted data, its metadata, and the ASCII `.prj`
     // sidecar — describes ONE frame even if the user changes the CRS picker
@@ -1578,25 +2060,46 @@ export class ExportPanel {
     const crsMode = this._crsMode;
     const sourceEpsg = parseEpsg(this._sourceEpsg);
     const includeClass = this._includeClass;
-    const allowClassWrap = this._allowClassWrap;
-    const allowReturnClamp = this._allowReturnClamp;
-    const allowAcquisitionLoss = this._allowAcquisitionLoss;
-    const allowReinterpretation = this._allowReinterpretation;
-    const allowOverlapDrop = this._allowOverlapDrop;
+    // A tick given for another format or scan is cleared before it is read.
+    const optInKey = this._optInKey();
+    const legacyAllowances = this._legacy.allowances(optInKey);
+    // The reduced copy tick too: one given for another format or scan, with no
+    // render since the change, is cleared here rather than read.
+    this._syncSpectral(optInKey);
+    const allowSpectralLoss = this._allowSpectralLoss && this._spectralFor === optInKey;
+    // After a re-read that gave nothing, a ticked box writes the reduced copy
+    // without reading again; unticked, the source is read again.
+    const skipReread = allowSpectralLoss && this._rereadFailedFor === optInKey;
     // Display orientation never reaches the converter: only this explicit
     // request rotates axes, and only for a scan with no CRS.
     const axisHandling = this._rotateYUp && !this._crsKnown ? 'y-up-to-z-up' : 'preserve';
     const gzip = this._gzip;
 
     this._busy = true;
+    this._rail.setRunning(true);
     this._exportBtn.disabled = true;
-    showBusyScan(this._exportBtn, useFull ? 'Re-decoding…' : 'Exporting…');
+    showBusyScan(this._exportBtn, useFull ? 'Re-decoding…' : streamCrop ? 'Reading…' : 'Exporting…');
     try {
+      let crop: Exclude<StreamCropOutcome, { refusal: string }> | null = null;
+      if (streamCrop) {
+        const outcome = await this._readStreamCrop(streamCrop, clip);
+        if (!outcome) return;
+        crop = outcome;
+        digestKey = crop.cloud;
+      }
       // Full resolution re-decodes the original file; otherwise convert the
       // loaded (display-resolution) cloud.
-      const sourceCloud = useFull ? await this._cb.getFullCloud() : this._cb.getCloud();
+      // The full re-decode reads the loaded layer's own file, so it keeps the layer's credit.
+      const loadedCloud = crop ? null : this._cb.getCloud();
+      const fullCloud = useFull ? await this._cb.getFullCloud() : null;
+      const sourceCloud = crop ? crop.cloud : useFull ? (fullCloud && loadedCloud ? inheritSource(fullCloud, loadedCloud) : fullCloud) : loadedCloud;
+      // LAS output of a whole local file takes the stored RGB and NIR from a re-read.
+      const reread = !useFull && !skipReread && this._rereadsSource(sourceCloud, format);
+      if (reread) showBusyScan(this._exportBtn, 'Reading the source file again…');
+      const native = reread ? await this._cb.getFullCloud('stored-values') : null;
       if (!sourceCloud) {
-        this._setStatus('Could not read the source at full resolution.', 'error');
+        // Name the full-resolution read only when one was tried.
+        this._setStatus(useFull ? 'Could not read the source at full resolution.' : 'Could not build the points to export from this scan. Nothing was written.', 'error');
         return;
       }
       // A re-decode that had to stride is a sample: never written as the full file.
@@ -1618,7 +2121,7 @@ export class ExportPanel {
       // Judges the request that was MADE (`includeClass`), against the edit
       // state as it stands NOW — that live term is the fact the guard watches.
       const classGateAfter = evaluateFullResClassExport({
-        fullRes: useFull,
+        fullRes: useFull || crop !== null,
         includeClassification: includeClass,
         hasClassEdits: this._cb.hasClassEdits?.() ?? false,
       });
@@ -1626,13 +2129,23 @@ export class ExportPanel {
         this._setStatus(FULL_RES_CLASS_EDITS_MID_EXPORT_REFUSAL, 'error');
         return;
       }
-      // Respect an active clip: export only the points inside (or outside) the
-      // box the user had set when they pressed Export (captured above).
-      // The same scope step the quick-format buttons take.
-      const { cloud, scopeNote } = prepareExportScope(sourceCloud, { clip, clipOffset, displayOrigin });
+      const withNative = native ? withNativeChannels(sourceCloud, native) : null;
+      if (reread) {
+        // A read that gave nothing (the confirm was cancelled, or its records
+        // do not match the loaded points) writes nothing. The box comes into
+        // view listing every value a reduced copy loses, and only a tick given
+        // after this read writes that copy: one given before allowed less.
+        this._rereadFailedFor = withNative ? null : optInKey;
+        if (!withNative) this._clearSpectralTick();
+        this._renderSummary();
+        if (!withNative) {
+          this._setStatus(rereadGaveNothing(native != null), native ? 'error' : 'warn');
+          return;
+        }
+      }
       // Without the full-resolution re-decode a reduced scan exports its display
       // sample; the file's provenance, its name and the status all say so.
-      const displaySample = !useFull && this._cb.isReduced() ? displaySampleOf(sourceCloud) : null;
+      const displaySample = !useFull && !crop && this._cb.isReduced() ? displaySampleOf(sourceCloud) : null;
       showBusyScan(this._exportBtn, 'Exporting…');
       // A full-resolution re-decode reads the same File as the captured cloud.
       const { convertCloud, resolveExportDigests } = await loadConvertEngine();
@@ -1647,13 +2160,20 @@ export class ExportPanel {
       // the same gate is taken again on the far side of it. An edit landing in
       // that window would otherwise reach the file unjudged.
       if (!evaluateFullResClassExport({
-        fullRes: useFull,
+        fullRes: useFull || crop !== null,
         includeClassification: includeClass,
         hasClassEdits: this._cb.hasClassEdits?.() ?? false,
       }).allowed) {
         this._setStatus(FULL_RES_CLASS_EDITS_MID_EXPORT_REFUSAL, 'error');
         return;
       }
+      // Respect an active clip: export only the points inside (or outside) the
+      // box the user had set when they pressed Export (captured above).
+      // The same scope step the quick-format buttons take.
+      // A stream crop holds only the points inside the box already; its scope line counts the file's points.
+      const { cloud, scopeNote } = crop
+        ? { cloud: sourceCloud, scopeNote: crop.scopeNote }
+        : prepareExportScope(withNative ?? sourceCloud, { clip, clipOffset, displayOrigin });
       const options: ConvertOptions = {
         digests,
         format,
@@ -1668,18 +2188,21 @@ export class ExportPanel {
         // on one frame.
         resolvedSourceCrs,
         omitClassification: !includeClass,
-        allowLegacyClassWrap: allowClassWrap,
-        allowLegacyReturnClamp: allowReturnClamp,
-        allowLegacyAcquisitionLoss: allowAcquisitionLoss,
-        allowLegacyClassReinterpretation: allowReinterpretation,
-        allowLegacyOverlapDrop: allowOverlapDrop,
+        ...legacyAllowances,
+        allowSpectralLoss,
         axisHandling,
         scopeNote,
+        // The counts the selection history states: the scan the clip was taken from, or a stream crop's file count.
+        scopeBasis: crop ? crop.scopeBasis : withNative ?? sourceCloud,
         displaySample,
         // Read from the loaded cloud, so a truncated file is named as truncated;
         // a full-resolution re-decode holds every record the file yields.
-        pointBasis: pointBasisOfCloud(sourceCloud, useFull ? false : this._cb.isReduced()),
-        classesEdited: this._cb.hasClassEdits?.() ?? false,
+        pointBasis: crop ? crop.pointBasis : pointBasisOfCloud(sourceCloud, useFull ? false : this._cb.isReduced()),
+        // Source codes count as edited only while hand edits are still applied (the class edit history).
+        classesEdited: loadedCloud?.classificationProvenance === 'source' ? classesChangedInApp(loadedCloud) : (this._cb.hasClassEdits?.() ?? false),
+        // Session hand edits live in the loaded codes only, so a re-read source never has them.
+        classesHandEdited: !useFull && !crop && (this._cb.classesHandEdited?.() ?? false),
+        createdAt: new Date(),
       };
       const { file, report } = convertCloud(cloud, options);
       if (file) {
@@ -1696,7 +2219,7 @@ export class ExportPanel {
         if ((format === 'xyz' || format === 'asc') && file.prj) {
           downloadBytes(file.filename.replace(/\.[^.]+$/, '.prj'), new TextEncoder().encode(file.prj), 'text/plain');
         }
-        const sampleNote = displaySample ? displaySampleStatus(displaySample) : '';
+        const sampleNote = displaySample ? displaySampleStatus(displaySample, wholeFileReread) : '';
         const clipNote = scopeNote ? ` · ${scopeNote}` : '';
         const entries = notableEntries(report);
         const hasWarning = entries.some((l) => l.level === 'warn');
@@ -1709,6 +2232,12 @@ export class ExportPanel {
         this._showNotes(conversionNotes(report));
       } else {
         const err = report.log.find((l) => l.level === 'error');
+        // The boxes a LAS 1.2 refusal names come into view, for the format and
+        // scan it was given for; a change since then has cleared them.
+        if (err && format === 'las' && this._optInKey() === optInKey) {
+          this._legacy.noteRefusal(optInKey, err.message);
+          this._renderSummary();
+        }
         this._setStatus(err ? err.message : 'Export failed.', 'error');
       }
     } catch (err) {
@@ -1717,6 +2246,7 @@ export class ExportPanel {
       this._setStatus(offline ? `Export failed. ${OFFLINE_CHUNK_MESSAGE}` : `Export failed: ${err instanceof Error ? err.message : String(err)}`, 'error');
     } finally {
       this._busy = false;
+      this._rail.setRunning(false);
       this._exportBtn.disabled = this._clipEmpty;
       this._exportBtn.textContent = 'Export';
     }
@@ -1725,11 +2255,49 @@ export class ExportPanel {
 
 const parseEpsg = parseEpsgField;
 
+/** `value` as a promise when it is one, so a rejection can be caught. */
+function asThenable(value: unknown): PromiseLike<unknown> | null {
+  return value != null && typeof (value as PromiseLike<unknown>).then === 'function' ? value as PromiseLike<unknown> : null;
+}
+
+/** Why a Session row press ran nothing: the part that runs it could not load, or the action failed. */
+function sessionActionFailure(label: string, err: unknown): string {
+  if (classifyLoadError(err) === 'stale-chunk') return chunkFailureText(label);
+  const why = err instanceof Error && err.message ? ` ${err.message}` : '';
+  return `${label} did not complete.${why}`;
+}
+
+/**
+ * The status after a re-read for the stored values gave nothing: the large
+ * file confirm was cancelled, or (`mismatch`) the records it read do not match
+ * the loaded points. Nothing was written; it says what the user can do next.
+ */
+function rereadGaveNothing(mismatch: boolean): string {
+  const next = `Tick "${SPECTRAL_LOSS_OPT_IN}" to write a reduced copy, or export again to read the source file again.`;
+  return mismatch
+    ? `${NATIVE_CHANNELS_MISMATCH} The file was not written. ${next}`
+    : `The source file was not read again for its stored values. The file was not written. ${next}`;
+}
+
+/** The summary lines of a streamed COPC export at full resolution: what the read will take, or what it needs first. */
+function streamCropSummary(mode: 'keep-inside' | 'keep-outside' | null, format: string, wholeFile = false): string[] {
+  if (wholeFile) {
+    const which = mode === 'keep-inside' ? 'Every point inside the clip box' : mode === 'keep-outside' ? 'Every point outside the clip box' : 'Every point of the file';
+    return [`Format: ${format}`, `${which}, read again from the file in parts`, mode ? 'Point basis: full file, clipped' : 'Point basis: full file'];
+  }
+  if (mode === null) return ['Turn on a Keep inside clip box: full resolution of a streamed scan reads only the points inside it.'];
+  if (mode === 'keep-outside') return ['Set the clip box to Keep inside: full resolution of a streamed scan reads only the points inside it.'];
+  return [`Format: ${format}`, 'Every point inside the clip box, counted as it is read from the file', 'Point basis: full file, clipped'];
+}
+
 /** The note shown in place of the CRS step for a scan with no CRS. */
-function crsLocalNoteText(rotateYUp: boolean): string {
+export function crsLocalNoteText(rotateYUp: boolean, localFrameName: string | null = null): string {
+  const lead = localFrameName
+    ? `The file records the local frame ${localFrameName}, with no tie to the Earth.`
+    : 'No CRS recorded in the file.';
   return rotateYUp
-    ? 'No CRS recorded in the file. The Y-up model is rotated to Z-up as requested below; the file and the report record the rotation.'
-    : 'No CRS recorded in the file. Coordinates are written unchanged from the source.';
+    ? `${lead} The Y-up model is rotated to Z-up as requested below; the file and the report record the rotation.`
+    : `${lead} Coordinates are written unchanged from the source.`;
 }
 
 /** The app state {@link exportLayerHooks} reads. */
@@ -1738,6 +2306,8 @@ export interface ExportLayerState {
   readonly viewer: () => {
     getCloud(id: string): PointCloud | null | undefined;
     classificationEpoch(id: string): number;
+    /** Edits that changed the codes since load; a frame change alone does not count. */
+    classCodeChanges(id: string): number;
     clouds(): readonly string[];
   } | null | undefined;
   readonly sourceFiles: ReadonlyMap<string, File>;
@@ -1759,10 +2329,17 @@ export interface ExportLayerState {
   readonly handOver?: (from: string, to: string) => boolean;
 }
 
-/** The panel's per-layer callbacks: `hasFullSource`, `activateLayer`, `layerSource`, `reloadLayer` and `notify`. */
-export function exportLayerHooks(state: ExportLayerState): Pick<ExportPanelCallbacks, 'hasFullSource' | 'activateLayer' | 'layerSource' | 'reloadLayer' | 'notify'> {
+/** The panel's per-layer callbacks: `hasFullSource`, `activateLayer`, `layerSource`, `reloadLayer`, `notify` and `classesHandEdited`. */
+export function exportLayerHooks(state: ExportLayerState): Pick<ExportPanelCallbacks, 'hasFullSource' | 'activateLayer' | 'layerSource' | 'reloadLayer' | 'notify' | 'classesHandEdited'> {
   return {
     hasFullSource: () => state.scans.activeId != null && state.sourceFiles.has(state.scans.activeId),
+    classesHandEdited: () => {
+      const id = state.scans.activeId;
+      const viewer = state.viewer();
+      const cloud = id != null ? viewer?.getCloud(id) : null;
+      if (id == null || !viewer || !cloud) return false;
+      return classesHandEdited(cloud);
+    },
     activateLayer: (id) => state.scans.setActive(id),
     // The open path takes the raised budget for this file (takeReloadBudget).
     // The old layer is dropped only if, once the reopened layer is in, the old
@@ -1850,10 +2427,11 @@ export function exportLayerHooks(state: ExportLayerState): Pick<ExportPanelCallb
         reduced: state.reduced.get(id) === true,
         hasClassEdits: classificationDiffersFromSource(cloud.classificationProvenance ?? 'none', viewer.classificationEpoch(id)),
         classCauses: {
-          // Viewer bumps a derived cloud's epoch on frame invalidation, so the
-          // epoch means a hand edit only for source classes.
-          edited: cloud.classificationProvenance === 'source' && viewer.classificationEpoch(id) > 0,
+          // Hand edits to the source classes still applied, from the class edit history.
+          edited: cloud.classificationProvenance === 'source' && classesHandEditedInSession(cloud),
           derived: !['source', 'none'].includes(cloud.classificationProvenance ?? 'none'),
+          // A frame change moves the epoch but leaves the file's codes as they were.
+          ...(cloud.classificationProvenance === 'derived' && viewer.classCodeChanges(id) === 0 ? { readFromFile: true } : {}),
         },
         inCompare: state.inCompare?.(id) ?? false,
       };

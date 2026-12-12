@@ -47,7 +47,7 @@ export function checkLicense(root) {
   must(/GNU AFFERO GENERAL PUBLIC LICENSE/.test(lic) && /Version 3, 19 November 2007/.test(lic), 'LICENSE is not the canonical GNU AGPL v3 text.');
   must(!/Permission is hereby granted, free of charge/.test(lic), 'LICENSE still contains MIT permission text.');
 
-  for (const f of ['LICENSING.md', 'COMMERCIAL-LICENSING.md', 'docs/CLA.md']) {
+  for (const f of ['LICENSING.md', 'docs/governance/COMMERCIAL-LICENSING.md', 'docs/CLA.md']) {
     must(existsSync(resolve(root, f)), `${f} is missing.`);
   }
 

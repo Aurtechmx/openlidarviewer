@@ -15,6 +15,8 @@
 import { classVisibleAt } from './class/classMaskUniform';
 import { elevWindowFor } from './elevationWindowResolver';
 import type { UpAxis } from './elevationFilterUniform';
+import { ATTR_INTENSITY_INVALID } from '../model/PointCloud';
+import { INTENSITY_VALIDITY_ATTRIBUTE } from './pointAttributeLayout';
 
 /**
  * A snapshot of the active filter windows, in the SAME spaces the GPU uniforms
@@ -48,12 +50,18 @@ export interface PointFilterWindow {
  * needed data (class needs `classMask` + `classification`; intensity needs
  * `intensity`; elevation always has positions). Windows are inclusive on both
  * ends, matching the shader's `step(min,x) * step(x,max)` fold.
+ *
+ * `attributeInvalid` is the cloud's per-point validity mask. While the
+ * intensity filter applies, a point flagged `ATTR_INTENSITY_INVALID` (its
+ * stored 0 is a placeholder, not a measurement) never passes, matching the
+ * shader's `aIntenValid` fold. Omitted, every intensity counts as measured.
  */
 export function buildPointFilterAccept(
   positions: ArrayLike<number>,
   classification: ArrayLike<number> | null | undefined,
   intensity: ArrayLike<number> | null | undefined,
   w: PointFilterWindow,
+  attributeInvalid?: ArrayLike<number> | null,
 ): ((index: number) => boolean) | undefined {
   const useClass = w.classActive && w.classMask != null && classification != null;
   const useElev = w.elevActive;
@@ -73,6 +81,7 @@ export function buildPointFilterAccept(
     if (useInten) {
       const v = intensity![index];
       if (v < w.intenMin || v > w.intenMax) return false;
+      if (!intensityMeasuredAt(attributeInvalid, index)) return false;
     }
     return true;
   };
@@ -137,4 +146,52 @@ export class ShownPointsMemo {
     }
     return this._shown;
   }
+}
+
+/*
+ * Missing intensities. A point whose intensity is missing stores 0 in the
+ * intensity buffer and sets `ATTR_INTENSITY_INVALID` in `attributeInvalid`.
+ * The intensity filter must never pass such a point, or a missing return would
+ * sit inside any window that contains 0 and be drawn, counted and picked as if
+ * it were measured. The shader cannot read `attributeInvalid`, so a cloud with
+ * at least one missing intensity uploads a per-point `aIntenValid` attribute
+ * (1 measured, 0 missing) that the intensity mask multiplies in. A cloud with
+ * none uploads nothing extra and keeps the plain mask.
+ */
+
+/** The geometry attribute name the size graph reads for intensity validity. */
+export const INTENSITY_VALID_ATTRIBUTE = INTENSITY_VALIDITY_ATTRIBUTE.name;
+
+/** Whether point `index` carries a measured intensity (no missing flag). */
+export function intensityMeasuredAt(
+  attributeInvalid: ArrayLike<number> | null | undefined,
+  index: number,
+): boolean {
+  return !attributeInvalid || ((attributeInvalid[index] ?? 0) & ATTR_INTENSITY_INVALID) === 0;
+}
+
+/**
+ * The per-point validity data for the `aIntenValid` attribute: 1 where the
+ * intensity was measured, 0 where it is missing, one float per instance.
+ * Null when the cloud carries no intensity, no mask, or no missing intensity
+ * among its `count` points, so such clouds upload nothing extra.
+ */
+export function intensityValidityData(
+  count: number,
+  intensity: ArrayLike<number> | null | undefined,
+  attributeInvalid: ArrayLike<number> | null | undefined,
+): Float32Array | null {
+  if (!intensity || !attributeInvalid) return null;
+  const n = Math.max(0, Math.trunc(count));
+  const m = Math.min(n, attributeInvalid.length);
+  let first = -1;
+  for (let i = 0; i < m; i++) {
+    if ((attributeInvalid[i] & ATTR_INTENSITY_INVALID) !== 0) { first = i; break; }
+  }
+  if (first < 0) return null;
+  const data = new Float32Array(n).fill(1);
+  for (let i = first; i < m; i++) {
+    if ((attributeInvalid[i] & ATTR_INTENSITY_INVALID) !== 0) data[i] = 0;
+  }
+  return data;
 }

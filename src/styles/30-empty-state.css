@@ -48,7 +48,7 @@
    * phone widths. The wash is pointer-events:none and purely visual, so
    * clipping it here costs nothing. */
   overflow-x: hidden;
-  /* v0.3.6 desktop-audit fix: tighter vertical rhythm so the title reads
+  /* Tighter vertical rhythm so the title reads
    * as a direct caption to the hero, and the CTA sits as the obvious
    * answer to the question the title poses. */
   gap: 10px; text-align: center; padding: var(--space-4xl);
@@ -165,7 +165,7 @@
 }
 
 /* Connection requirements — folded behind a disclosure in the URL section. */
-.olv-url-reqs { font-size: var(--text-xs); color: var(--text-faint); }
+.olv-url-reqs { font-size: var(--text-sm); color: var(--text-faint); }
 .olv-url-reqs-summary {
   cursor: pointer; list-style: none;
   display: inline-flex; align-items: center; min-height: 40px;
@@ -221,7 +221,7 @@
 /* Format-support note — secondary, demoted below the primary CTA so
  * format jargon doesn't compete with the action label. */
 .olv-empty-formats {
-  font-size: var(--text-xs); color: var(--text-faint); max-width: 440px;
+  font-size: var(--text-sm); color: var(--text-faint); max-width: 440px;
   line-height: 1.5; margin-top: var(--space-xs);
 }
 /*
@@ -255,7 +255,7 @@
 .olv-sample:hover { border-color: var(--accent); }
 .olv-sample:active { transform: scale(0.96); }
 .olv-sample-label { font-size: var(--text-md); }
-.olv-sample-detail { font-size: var(--text-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.olv-sample-detail { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); font-variant-numeric: tabular-nums; }
 
 /* Open-from-URL — the quiet, secondary entry point for a remote COPC scan. */
 .olv-empty-url {
@@ -281,7 +281,11 @@
 .olv-url-btn:hover { border-color: var(--accent); }
 .olv-url-btn:active { transform: scale(0.96); }
 .olv-url-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.olv-url-hint { font-size: var(--text-xs); color: var(--text-faint); max-width: 360px; line-height: 1.5; }
+.olv-url-hint { font-size: var(--text-sm); color: var(--text-faint); max-width: 360px; line-height: 1.5; }
+/* Shown in a dialog from the palette while a scan is open (Stage.openStartControl):
+ * the dialog title names the control, so its own heading is not repeated. */
+.olv-modal-body > .olv-empty-url > .olv-url-label,
+.olv-modal-body > .olv-catalog > .olv-catalog-title { display: none; }
 
 /* Catalog panel — curated public LiDAR dataset picker on the empty
  * state. Surfaces the curated dropdown (each URL hand-vetted) and the
@@ -327,9 +331,9 @@
 .olv-catalog-btn:active:not(:disabled) { transform: scale(0.97); }
 .olv-catalog-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .olv-catalog-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.olv-catalog-hint { font-size: var(--text-xs); color: var(--text-faint); max-width: 360px; line-height: 1.5; }
+.olv-catalog-hint { font-size: var(--text-sm); color: var(--text-faint); max-width: 360px; line-height: 1.5; }
 .olv-catalog-suppressed {
-  font-size: var(--text-xs); color: var(--text-faint); max-width: 360px; line-height: 1.5;
+  font-size: var(--text-sm); color: var(--text-faint); max-width: 360px; line-height: 1.5;
   padding: var(--space-md) var(--space-xl); border: 0.5px dashed var(--hairline); border-radius: var(--radius-md);
 }
 .olv-catalog-status {
@@ -366,12 +370,12 @@
 .olv-catalog-result:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .olv-catalog-result-main { display: flex; gap: var(--space-md); align-items: baseline; width: 100%; }
 .olv-catalog-result-name {
-  font-size: var(--text-sm); font-variant-numeric: tabular-nums; color: var(--text);
+  font-size: var(--text-body); line-height: var(--leading-label); font-variant-numeric: tabular-nums; color: var(--text);
   /* min-width:0 is required for text-overflow:ellipsis to engage on a
    * flex child — without it long dataset names overflow the result row. */
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0;
 }
-.olv-catalog-result-detail { font-size: var(--text-xs); color: var(--text-faint); }
+.olv-catalog-result-detail { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); }
 
 
 /* Opening a scan from the empty state. The load toast shares the top-centre

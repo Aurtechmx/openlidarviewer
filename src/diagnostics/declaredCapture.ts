@@ -83,10 +83,10 @@ export function declaredCaptureFromSourceMetadata(
     value,
     label: `Declared: ${value} (from file metadata)`,
     signal:
-      `Declared ${field}: "${value}" — declared by the file, ` +
+      `Declared ${field}: "${value}", declared by the file, ` +
       `not verified by OpenLiDARViewer`,
     disclaimer:
-      'Quoted verbatim from the file\'s own metadata — declared by the ' +
+      'Quoted verbatim from the file\'s own metadata: declared by the ' +
       'file, not verified by OpenLiDARViewer. No literature accuracy ' +
       'ranges apply to a declared synthetic / reference source.',
   };

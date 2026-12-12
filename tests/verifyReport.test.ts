@@ -1,5 +1,13 @@
 import { describe, test, expect } from 'vitest';
-import { verifyReportFile } from '../src/export/verifyReport';
+import {
+  checkReportSource,
+  recordedSourceDigest,
+  sourceMatchVerdict,
+  verifyReportFile,
+  verifyReportFileWithSignature,
+  withSourceVerdict,
+} from '../src/export/verifyReport';
+import { MULTIPLE_SOURCES_NOTE, wholeFileSha256 } from '../src/export/exportDigests';
 import { buildReportManifest, type ReportManifestInput } from '../src/render/measure/reportManifest';
 import { fnv1a, canonicalize } from '../src/render/measure/auditLog';
 
@@ -108,5 +116,87 @@ describe('verifyReportFile', () => {
     expect(r.recognised).toBe(true);
     expect(r.valid).toBe(false);
     expect(r.reason).toMatch(/unknown digest algorithm/i);
+  });
+});
+
+describe('source match against a file the user picks', () => {
+  const bytes = new Uint8Array(4096).map((_, i) => (i * 31 + 7) & 0xff);
+  const fileOf = (b: Uint8Array, name: string): File => new File([b.slice().buffer as ArrayBuffer], name);
+
+  async function reportFor(b: Uint8Array): Promise<string> {
+    const sha = await wholeFileSha256(fileOf(b, 'site-a.las'));
+    expect(sha).toMatch(/^[0-9a-f]{64}$/);
+    return JSON.stringify(buildReportManifest(reportInput({ dataset: { id: 'site-a', sourceSha256: sha, sourceSha256Note: null } })));
+  }
+
+  test('a renamed but identical file matches', async () => {
+    const json = await reportFor(bytes);
+    const v = await checkReportSource(json, fileOf(bytes, 'renamed copy.laz'), wholeFileSha256);
+    expect(v.status).toBe('match');
+    expect(v.reason).toMatch(/bytes/i);
+  });
+
+  test('a file with the same name and size but one byte changed does not match', async () => {
+    const json = await reportFor(bytes);
+    const changed = bytes.slice();
+    changed[2048] ^= 0x01;
+    const v = await checkReportSource(json, fileOf(changed, 'site-a.las'), wholeFileSha256);
+    expect(changed.byteLength).toBe(bytes.byteLength);
+    expect(v.status).toBe('mismatch');
+  });
+
+  test('an older report with no source digest reads source unverified', async () => {
+    const json = JSON.stringify(buildReportManifest(reportInput()));
+    expect(recordedSourceDigest(json).sha256).toBeNull();
+    const v = await checkReportSource(json, fileOf(bytes, 'a.las'), wholeFileSha256);
+    expect(v.status).toBe('unverified');
+    expect(v.reason).toMatch(/records no source digest/i);
+  });
+
+  test('a multi-source report reads source unverified', async () => {
+    const json = JSON.stringify(buildReportManifest(reportInput({
+      dataset: { id: 'site-a', sourceSha256: null, sourceSha256Note: MULTIPLE_SOURCES_NOTE(2, false) },
+    })));
+    const v = await checkReportSource(json, fileOf(bytes, 'a.las'), wholeFileSha256);
+    expect(v.status).toBe('unverified');
+    expect(v.reason).toMatch(/several source files/i);
+  });
+
+  test('a read failure reads source unverified', async () => {
+    const json = await reportFor(bytes);
+    const v = await checkReportSource(json, fileOf(bytes, 'a.las'), async () => null);
+    expect(v.status).toBe('unverified');
+    expect(v.reason).toMatch(/could not be read/i);
+    const thrown = await checkReportSource(json, fileOf(bytes, 'a.las'), async () => { throw new Error('io'); });
+    expect(thrown.status).toBe('unverified');
+  });
+
+  test('cancelling the picker reads source unverified', async () => {
+    const json = await reportFor(bytes);
+    const v = await checkReportSource(json, null, wholeFileSha256);
+    expect(v.status).toBe('unverified');
+    expect(v.reason).toMatch(/no file was chosen/i);
+    expect(sourceMatchVerdict(recordedSourceDigest(json), { kind: 'cancelled' }).status).toBe('unverified');
+  });
+
+  test('the source verdict never changes the digest or signature verdicts', async () => {
+    const json = await reportFor(bytes);
+    const base = await verifyReportFileWithSignature(json);
+    const mismatch = withSourceVerdict(base, { status: 'mismatch', reason: 'x' });
+    expect(mismatch.valid).toBe(true);
+    expect(mismatch.signature).toBe(base.signature);
+    expect(mismatch.source?.status).toBe('mismatch');
+
+    // A body edited after export still compares its stamped source digest.
+    const edited = { ...JSON.parse(json), classificationEpoch: 0 };
+    const editedText = JSON.stringify(edited);
+    expect(verifyReportFile(editedText).valid).toBe(false);
+    expect((await checkReportSource(editedText, fileOf(bytes, 'x'), wholeFileSha256)).status).toBe('match');
+  });
+
+  test('source wording claims neither authorship nor accuracy', async () => {
+    const json = await reportFor(bytes);
+    const match = await checkReportSource(json, fileOf(bytes, 'x'), wholeFileSha256);
+    expect(match.reason).not.toMatch(/authentic|genuine|proves|accurate|correct|made by|signed/i);
   });
 });

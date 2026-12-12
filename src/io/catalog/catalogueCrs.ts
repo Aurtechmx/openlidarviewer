@@ -9,6 +9,10 @@
  * it applies to. The tests hold each entry's URL and horizontal EPSG to the
  * record's `streamUrl` and `nativeEpsg`.
  *
+ * The Slovenian GURS CLSS tile has no CRS record either. The FLAI collection
+ * catalogue lists EPSG:3794 for it and states no height reference, so its
+ * entry is horizontal only and the vertical datum stays unknown.
+ *
  * The assertion is labelled, never silent: it resolves to the `catalog-tile`
  * CRS source with its label, so the Inspector, the state strip and export
  * provenance all name it. A CRS the file carries and a CRS the user sets both
@@ -18,14 +22,16 @@
  * it loads with the streaming chunk rather than the entry chunk.
  */
 
+import { canonicalSource } from '../../model/sourceCredit';
 import type { CrsInfo } from '../crs';
 
 export interface CatalogueCrsAssertion {
   /** The curated record (`CURATED_LOCATIONS`) this frame belongs to. */
   readonly id: string;
   readonly horizontalEpsg: number;
-  readonly verticalEpsg: number;
-  readonly verticalDatum: string;
+  /** Absent when the source states no height reference: the vertical datum stays unknown. */
+  readonly verticalEpsg?: number;
+  readonly verticalDatum?: string;
   /** CRS name and horizontal datum as the publisher writes them. */
   readonly name: string;
   readonly horizontalDatum: string;
@@ -47,6 +53,14 @@ export const CATALOGUE_CRS_ASSERTIONS: Readonly<Record<string, CatalogueCrsAsser
     label: 'swisstopo LV95',
     specUrl: 'https://www.swisstopo.admin.ch/en/height-model-swisssurface3d',
   },
+  'https://open-lidar-data.s3.eu-central-1.amazonaws.com/data/SI/GURS/CLSS_2023/copc/GKOT_433_100.copc.laz': {
+    id: 'flai-si-clss-2023',
+    horizontalEpsg: 3794,
+    name: 'Slovenia 1996 / Slovene National Grid',
+    horizontalDatum: 'Slovenia Geodetic Datum 1996',
+    label: 'FLAI catalog D96/TM',
+    specUrl: 'https://github.com/flai-ai/open-lidar-data',
+  },
 };
 
 /**
@@ -54,7 +68,9 @@ export const CATALOGUE_CRS_ASSERTIONS: Readonly<Record<string, CatalogueCrsAsser
  * assertion. Projected, metres on both axes.
  */
 export function catalogueCrsFor(url: string): CrsInfo | null {
-  const a = Object.hasOwn(CATALOGUE_CRS_ASSERTIONS, url) ? CATALOGUE_CRS_ASSERTIONS[url] : undefined;
+  // A signed address is the same tile.
+  const key = canonicalSource(url);
+  const a = Object.hasOwn(CATALOGUE_CRS_ASSERTIONS, key) ? CATALOGUE_CRS_ASSERTIONS[key] : undefined;
   if (!a) return null;
   return {
     source: 'epsg',
@@ -63,10 +79,9 @@ export function catalogueCrsFor(url: string): CrsInfo | null {
     linearUnit: 'metre',
     linearUnitToMetres: 1,
     isGeographic: false,
-    verticalEpsg: a.verticalEpsg,
-    verticalDatum: a.verticalDatum,
-    verticalLinearUnit: 'metre',
-    verticalUnitToMetres: 1,
+    ...(a.verticalEpsg != null
+      ? { verticalEpsg: a.verticalEpsg, verticalDatum: a.verticalDatum, verticalLinearUnit: 'metre' as const, verticalUnitToMetres: 1 }
+      : {}),
     horizontalDatum: a.horizontalDatum,
     catalogue: a.label,
   };

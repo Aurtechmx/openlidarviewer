@@ -78,7 +78,7 @@ export function excludeNonGroundClasses(
   if (classification != null && classification.length !== points.length) {
     throw new RangeError(
       `excludeNonGroundClasses: ${classification.length} classification codes for ` +
-        `${points.length} points — length mismatch.`,
+        `${points.length} points: length mismatch.`,
     );
   }
   if (classification == null || excluded.length === 0) {

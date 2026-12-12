@@ -52,6 +52,9 @@
 
 import { idwFill } from './idwFill';
 
+/** Default search radius of the fill, in cells. */
+export const GEODESIC_FILL_RADIUS_CELLS = 24;
+
 export interface GeodesicParams {
   /** Distance exponent for the inverse-distance blend. Default 2. */
   readonly power?: number;
@@ -201,7 +204,7 @@ export function geodesicFillWithReport(
 
   const power = Number.isFinite(params.power) && (params.power as number) > 0 ? (params.power as number) : 2;
   const kNearest = Math.max(1, Math.floor(params.kNearest ?? 12));
-  const maxRadius = Math.max(1, Math.floor(params.maxRadiusCells ?? 24));
+  const maxRadius = Math.max(1, Math.floor(params.maxRadiusCells ?? GEODESIC_FILL_RADIUS_CELLS));
   const cellX = positiveOr(params.cellMetresX, 1);
   const cellY = positiveOr(params.cellMetresY, cellX);
   const zScale = positiveOr(params.verticalUnitToMetres, 1);
@@ -216,12 +219,16 @@ export function geodesicFillWithReport(
   // pay an O(n) clear: a cell is "seen this void" when `seen[c] === iter`.
   const dist = new Float64Array(n);
   const seen = new Int32Array(n).fill(-1);
-  // A measured cell can be pushed several times (a cheaper geodesic path found
-  // after the first push), and the pop reads `dist[c]` rather than the popped
-  // entry's cost, so without a guard the same measured cell is absorbed into the
-  // blend more than once — double-counting its weight and over-incrementing the
-  // kNearest tally. `absorbed[c] === iter` marks it consumed for this void.
-  const absorbed = new Int32Array(n).fill(-1);
+  // A cell can be pushed several times (a cheaper geodesic path found after
+  // the first push). Its first pop is its lowest cost, which is final, and the
+  // pop reads `dist[c]` rather than the popped entry's cost. A later pop of the
+  // same cell is stale: a measured cell would be absorbed into the blend again,
+  // double-counting its weight and over-incrementing the kNearest tally, and an
+  // unmeasured one would walk its neighbours again with the same cost, which
+  // can lower no distance. `settled[c] === iter` marks it done for this void.
+  // A stale pop still counts against the budget, so the pop count, and with it
+  // the probe projection and the report, are what they were.
+  const settled = new Int32Array(n).fill(-1);
   // Binary min-heap over (cost, node) as parallel arrays.
   const heapCost = new Float64Array(n);
   const heapNode = new Int32Array(n);
@@ -276,13 +283,12 @@ export function geodesicFillWithReport(
     while (heapLen > 0 && collected < kNearest) {
       const c = heapPop();
       pops++;
+      if (settled[c] === iter) continue;
+      settled[c] = iter;
       const cost = dist[c];
       if (hadData[c] === 1) {
-        // Nearest measured cell by geodesic cost — absorb into the blend and
-        // do not expand through it. Skip a stale duplicate pop so each measured
-        // cell contributes exactly once (its first, lowest-cost pop).
-        if (absorbed[c] === iter) continue;
-        absorbed[c] = iter;
+        // Nearest measured cell by geodesic cost: absorb into the blend and
+        // do not expand through it.
         const w = 1 / Math.pow(cost, power);
         wSum += w; vSum += w * z[c];
         collected++;

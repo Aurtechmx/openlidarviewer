@@ -17,7 +17,7 @@ hero:
       link: /validation/
 
 features:
-  - title: Local files stay local
+  - title: Local processing
     details: Files are read and rendered in your browser. There is no server to upload to. Remote datasets are requested only from a URL you open.
   - title: Twelve import formats, four streaming
     details: "LAS, LAZ, E57, PLY, OBJ, GLB, GLTF, XYZ, PCD, PTX, PTS and a single 3D Tiles PNTS tile for static loads. CSV, ASC and TXT are read as XYZ. Four streaming paths with bounded memory: progressive COPC and EPT, 3D Tiles PNTS tilesets, and out-of-core LAS / chunked LAZ indexed via OPFS."

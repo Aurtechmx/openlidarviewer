@@ -64,7 +64,7 @@ describe('Analyse panel run', () => {
     panel.setBusy(true);
     // One in the status line, one in the readiness skeleton.
     expect(scans()).toHaveLength(2);
-    expect(status.textContent).toBe('Analysing…');
+    expect(status.findByClass('olv-run-card-title')[0].textContent).toBe('Analysing terrain');
   });
 
   it('removes it when the run succeeds and a result is shown', async () => {

@@ -31,6 +31,11 @@ beforeEach(() => {
 // arithmetic to trust.
 const YAW_90: [number, number, number, number] = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
 
+// An explicit identity pose. Only a scan that declares a pose gets a station,
+// so the range-bookkeeping fixtures below declare one; the no-pose case has
+// its own block.
+const IDENTITY_POSE = { rotation: [1, 0, 0, 0] as [number, number, number, number], translation: [0, 0, 0] as [number, number, number] };
+
 describe('two posed scans', () => {
   const scanA = (): E57ScanData =>
     scan(
@@ -90,7 +95,7 @@ describe('two posed scans', () => {
 });
 
 describe('a scan with no pose element', () => {
-  it('declares an identity placement, not an inferred one', async () => {
+  it('places the points in file coordinates but records no station', async () => {
     mockedParse.mockReturnValue(
       parseResult([
         scan('unposed', 1, {
@@ -101,14 +106,9 @@ describe('a scan with no pose element', () => {
       ]),
     );
     const cloud = await loadE57(new ArrayBuffer(0), 'unposed.e57', { plan: READ_EVERY_RECORD });
-    const stations = cloud.acquisitionStations!.stations;
-    expect(stations).toHaveLength(1);
-    expect(stations[0].pose.worldTranslation).toEqual([0, 0, 0]);
-    expect(stations[0].pose.localPositionSource).toBe('not-applicable');
-    // No pose element means no rotation is DECLARED either — absent, never
-    // filled with an identity quaternion a reader could mistake for a real one.
-    expect(stations[0].pose.rotation).toBeUndefined();
-    expect(stations[0].pose.rotationSource).toBeUndefined();
+    expect(cloud.pointCount).toBe(1);
+    // A missing pose gives no scanner position, so nothing is DECLARED.
+    expect(cloud.acquisitionStations).toBeUndefined();
   });
 });
 
@@ -122,7 +122,7 @@ describe('single-scan E57 (byte identity)', () => {
       cartesianY: Float64Array.from([20.5, 99, 22.5]),
       cartesianZ: Float64Array.from([5.5, 99, 7.5]),
       cartesianInvalidState: Float64Array.from([0, 1, 0]),
-    });
+    }, IDENTITY_POSE);
 
   it('gives the same points as before, plus one station covering all of them', async () => {
     mockedParse.mockReturnValue(parseResult([solo()]));
@@ -146,13 +146,13 @@ describe('a sanitation drop inside one station', () => {
       cartesianX: Float64Array.from([1, Number.NaN, 3]),
       cartesianY: Float64Array.from([1, 0, 3]),
       cartesianZ: Float64Array.from([1, 0, 3]),
-    });
+    }, IDENTITY_POSE);
   const scanB = (): E57ScanData =>
     scan('B', 2, {
       cartesianX: Float64Array.from([10, 11]),
       cartesianY: Float64Array.from([10, 11]),
       cartesianZ: Float64Array.from([10, 11]),
-    });
+    }, IDENTITY_POSE);
 
   it('shrinks the affected station and shifts the one after it', async () => {
     mockedParse.mockReturnValue(parseResult([scanA(), scanB()]));
@@ -170,12 +170,12 @@ describe('a station whose records all drop', () => {
       cartesianX: Float64Array.from([Number.NaN, Number.NaN]),
       cartesianY: Float64Array.from([0, 0]),
       cartesianZ: Float64Array.from([0, 0]),
-    });
+    }, IDENTITY_POSE);
     const scanFine = scan('fine', 1, {
       cartesianX: Float64Array.from([1]),
       cartesianY: Float64Array.from([1]),
       cartesianZ: Float64Array.from([1]),
-    });
+    }, IDENTITY_POSE);
     mockedParse.mockReturnValue(parseResult([scanAllNaN, scanFine]));
     const cloud = await loadE57(new ArrayBuffer(0), 'all-drop.e57', { plan: READ_EVERY_RECORD });
     const stations = cloud.acquisitionStations!.stations;
@@ -200,12 +200,12 @@ describe('a strided decode (per-scan record counts already reduced)', () => {
       cartesianX: Float64Array.from([1, 2]),
       cartesianY: Float64Array.from([1, 2]),
       cartesianZ: Float64Array.from([1, 2]),
-    });
+    }, IDENTITY_POSE);
     const scanB = scan('B', 5, {
       cartesianX: Float64Array.from([10, 11, 12, 13, 14]),
       cartesianY: Float64Array.from([10, 11, 12, 13, 14]),
       cartesianZ: Float64Array.from([10, 11, 12, 13, 14]),
-    });
+    }, IDENTITY_POSE);
     mockedParse.mockReturnValue(parseResult([scanA, scanB]));
     const cloud = await loadE57(new ArrayBuffer(0), 'strided.e57', {
       plan: { ...READ_EVERY_RECORD, stride: 5 },

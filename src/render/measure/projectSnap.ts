@@ -37,6 +37,52 @@ import {
   type SnapResult,
   type Vec3,
 } from './snap';
+import { BOX_EDGES, boxCorners, boxFromCorners } from './geometry';
+import type { Measurement } from './types';
+import type { Vec3 as Point3 } from '../navMath';
+
+/** The camera fields the snap radius reads; either projection. */
+interface SnapCamera {
+  readonly isPerspectiveCamera?: boolean;
+  readonly isOrthographicCamera?: boolean;
+  readonly position: { readonly x: number; readonly y: number; readonly z: number };
+  readonly fov?: number;
+  readonly top?: number;
+  readonly bottom?: number;
+  readonly zoom?: number;
+}
+
+/**
+ * A screen-space radius of `px` as a world distance at `query`, on a view
+ * `h` CSS px high: by depth under a perspective camera, and one scale at
+ * every depth under an orthographic one. 0 (no snap) for any other camera.
+ */
+export function snapWorldRadius(query: Vec3, cam: SnapCamera, h: number, px: number): number {
+  if (cam.isOrthographicCamera) return (px * ((cam.top ?? 0) - (cam.bottom ?? 0))) / (cam.zoom || 1) / h;
+  if (!cam.isPerspectiveCamera) return 0;
+  const depth = Math.hypot(query[0] - cam.position.x, query[1] - cam.position.y, query[2] - cam.position.z);
+  return (px * 2 * depth * Math.tan(((cam.fov ?? 0) * Math.PI) / 360)) / h;
+}
+
+/**
+ * The edges the overlay draws for `m`, as polylines for geometry snap: an
+ * Area or Volume ring with its closing side, a box's twelve edges and a
+ * height's two legs, rather than the stored points.
+ */
+export function measurementSnapEdges(m: Measurement, up: Point3): Point3[][] {
+  const p = m.points;
+  if (m.kind === 'box' && p.length >= 2) {
+    const c = boxCorners(boxFromCorners(p[0], p[1]), up);
+    return BOX_EDGES.map(([a, b]) => [c[a], c[b]]);
+  }
+  if (m.kind === 'height' && p.length >= 2) {
+    const [a, b] = p;
+    const rise = (b[0] - a[0]) * up[0] + (b[1] - a[1]) * up[1] + (b[2] - a[2]) * up[2];
+    return [[a, [b[0] - rise * up[0], b[1] - rise * up[1], b[2] - rise * up[2]], b]];
+  }
+  if ((m.kind === 'area' || m.kind === 'volume') && p.length >= 3) return [[...p, p[0]]];
+  return [p];
+}
 
 /** One layer offered for snapping: its source-local xyz and placement offset. */
 export interface SnapLayerSource {
@@ -130,6 +176,11 @@ export class ProjectSnapIndex {
     this._defer?.(() => this._warmStep());
   }
 
+  /** True when a layer with points is offered, without building any grid. */
+  get offered(): boolean {
+    return (this._provider?.() ?? []).some((src) => src.local.length >= 3);
+  }
+
   /** True when at least one layer has points to snap to. */
   get available(): boolean {
     return this._ready().length > 0;
@@ -158,8 +209,8 @@ export class ProjectSnapIndex {
    * geometry from existing measurements. A real return wins a near-tie, the
    * same rule {@link snapBest} applies within one cloud.
    */
-  best(segments: Segments, query: Vec3, maxDistance: number): SnapResult | null {
-    const geometry = snapBest(EMPTY_GRID, segments, query, maxDistance);
+  best(segments: Segments, query: Vec3, maxDistance: number, up?: Vec3): SnapResult | null {
+    const geometry = snapBest(EMPTY_GRID, segments, query, maxDistance, up);
     const point = this.nearest(query, maxDistance);
     if (!point) return geometry;
     if (!geometry) return point;

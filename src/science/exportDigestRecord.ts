@@ -14,6 +14,7 @@
  * digest.
  */
 import { crsOriginLine, crsOriginOf, type CrsOriginInput, type CrsOriginRecord } from './crsOrigin';
+import type { SourceCredit } from '../model/sourceCredit';
 
 export const STREAMED_SOURCE_NOTE = 'not available for streamed sources';
 export const SOURCE_NOT_HELD_NOTE = 'not available: the original file bytes are not held';
@@ -35,18 +36,22 @@ export interface ExportDigests {
   /** Omitted for exports that do not come from an analysis. */
   readonly analysisInputSha256?: string | null;
   readonly crsOrigin: CrsOriginRecord;
+  /** Credits of the source layers; absent when none is known. */
+  readonly credits?: readonly SourceCredit[];
 }
 
 export function exportDigests(
   source: SourceDigest | null | undefined,
   crs: CrsOriginInput | null | undefined,
   analysisInputSha256?: string | null,
+  credits?: readonly SourceCredit[],
 ): ExportDigests {
   return {
     sourceSha256: source?.sha256 ?? null,
     sourceSha256Note: source ? source.note : SOURCE_NOT_SUPPLIED_NOTE,
     ...(analysisInputSha256 !== undefined ? { analysisInputSha256 } : {}),
     crsOrigin: crsOriginOf(crs),
+    ...(credits?.length ? { credits } : {}),
   };
 }
 

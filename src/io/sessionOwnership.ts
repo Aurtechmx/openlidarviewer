@@ -21,8 +21,8 @@
  * Pure: no DOM, no viewer. Unit-tested in Node.
  */
 
-import type { InspectionSession } from './session';
-import { frameAnchorLayerId, frameLayer, shiftAnnotation, shiftMeasurement, type SessionLayerRecord, type SessionProjectFrame } from './sessionFrame';
+import type { InspectionSession, SessionLayerGroup } from './session';
+import { frameAnchorLayerId, frameLayer, shiftAnnotation, shiftMeasurement, type SessionLayerRecord, type SessionLayerSource, type SessionProjectFrame } from './sessionFrame';
 import { fingerprintKey } from '../model/layerFingerprintKey';
 import { sessionContentsDiffer } from './sourceFingerprint';
 import { sourceLocalOwnership, type WorkOwnership } from '../model/workOwnership';
@@ -139,6 +139,8 @@ export interface LiveLayerEvidence {
   /** The canonical source-fingerprint key that id is anchored on (`fingerprintKey`). */
   readonly fingerprint: string;
   readonly contentFingerprint?: string;
+  /** SHA-256 of the whole source file, when it was computed. */
+  readonly sha256?: string;
   /** The file's own source origin, or null when the layer has none. */
   readonly sourceOrigin: Vec3 | null;
   /** The layer's own vertical axis. */
@@ -173,9 +175,41 @@ export function keyHasContentFacts(key: string): boolean {
   return parts[0] === 'f' && parts.slice(2, 6).some((p) => p !== '');
 }
 
+/** A SHA-256 as hex in lower case, or null when there is none. */
+function normDigest(d: string | undefined): string | null {
+  const v = d?.trim().toLowerCase();
+  return v ? v : null;
+}
+
 function originsAgree(a: Vec3 | null, b: Vec3): boolean {
   if (!a) return false;
   return [0, 1, 2].every((k) => Math.abs(a[k]! - b[k]!) <= ORIGIN_TOLERANCE);
+}
+
+/**
+ * Whether an open layer sits in a saved layer's frame: the same file origin,
+ * vertical axis and declared EPSG, and no sampled content that differs. The
+ * file name is not part of it.
+ */
+function sameFrame(rec: SessionLayerSource, l: LiveLayerEvidence): boolean {
+  const epsg = rec.crs?.epsg;
+  return !sessionContentsDiffer(rec.contentFingerprint, l.contentFingerprint)
+    && originsAgree(l.sourceOrigin, rec.sourceOrigin)
+    && l.upAxis === rec.upAxis
+    && (epsg == null || l.epsg == null || l.epsg === epsg);
+}
+
+/**
+ * The open layers whose whole-file digest {@link mapSessionLayers} can use:
+ * those in the frame of a saved layer that records a SHA-256. Only these are
+ * worth hashing; a layer in no such frame can match no record by its digest.
+ */
+export function layersNeedingDigest(
+  records: readonly SessionLayerSource[],
+  live: readonly LiveLayerEvidence[],
+): Set<string> {
+  const withDigest = records.filter((r) => normDigest(r.sha256));
+  return new Set(live.filter((l) => withDigest.some((r) => sameFrame(r, l))).map((l) => l.layerId));
 }
 
 /**
@@ -187,27 +221,50 @@ function originsAgree(a: Vec3 | null, b: Vec3): boolean {
  * captures, so a key without content facts never matches. Several open layers
  * matching one record, or one open layer matched by several records, is
  * ambiguous, and ambiguous work is never bound to whichever layer is active.
+ *
+ * A record no key matches is the open layer with the same whole-file SHA-256
+ * and the same frame (origin, axis, EPSG, content fingerprint), whatever the
+ * file is called now: a renamed file is the same bytes. The digest must be
+ * carried by exactly one open layer, and that layer must not already be the
+ * key match of another record; a layer with no digest never matches this way.
  */
 export function mapSessionLayers(
-  frame: SessionProjectFrame,
+  frame: SessionProjectFrame | { readonly layers: readonly SessionLayerSource[] },
   live: readonly LiveLayerEvidence[],
 ): SessionLayerMapping {
   const candidates = new Map<string, LiveLayerEvidence[]>();
   for (const rec of frame.layers) {
-    const epsg = rec.crs?.epsg;
     candidates.set(rec.layerId, keyHasContentFacts(rec.sourceFingerprint)
-      ? live.filter((l) => l.fingerprint === rec.sourceFingerprint
-        && !sessionContentsDiffer(rec.contentFingerprint, l.contentFingerprint)
-        && originsAgree(l.sourceOrigin, rec.sourceOrigin)
-        && l.upAxis === rec.upAxis
-        && (epsg == null || l.epsg == null || l.epsg === epsg))
+      ? live.filter((l) => l.fingerprint === rec.sourceFingerprint && sameFrame(rec, l))
       : []);
+  }
+  // A record no key matched: the one open layer with its whole-file digest and frame.
+  const keyMatched = new Set([...candidates.values()].flat().map((l) => l.layerId));
+  const ambiguousByDigest = new Set<string>();
+  for (const rec of frame.layers) {
+    const digest = normDigest(rec.sha256);
+    if (!digest || candidates.get(rec.layerId)!.length > 0) continue;
+    const same = live.filter((l) => normDigest(l.sha256) === digest && sameFrame(rec, l));
+    if (same.length > 1) ambiguousByDigest.add(rec.layerId);
+    else if (same.length === 1 && !keyMatched.has(same[0]!.layerId)) candidates.set(rec.layerId, same);
+  }
+  // Where the sampled facts allow several pairings, the one with equal digests is the pairing.
+  const digestOf = new Map(frame.layers.map((r) => [r.layerId, r.sha256]));
+  for (const [savedId, c] of candidates) {
+    const exact = c.filter((l) => l.sha256 && l.sha256 === digestOf.get(savedId));
+    if (c.length > 1 && exact.length === 1) candidates.set(savedId, exact);
+  }
+  for (const l of live) {
+    const claimers = [...candidates].filter(([, c]) => c.length === 1 && c[0]!.layerId === l.layerId).map(([id]) => id);
+    const exact = claimers.filter((id) => l.sha256 && digestOf.get(id) === l.sha256);
+    if (claimers.length > 1 && exact.length === 1) for (const id of claimers) if (id !== exact[0]) candidates.set(id, []);
   }
   const claims = new Map<string, number>();
   for (const c of candidates.values()) if (c.length === 1) claims.set(c[0]!.layerId, (claims.get(c[0]!.layerId) ?? 0) + 1);
   const byId = new Map<string, PersistedLayerMatch>();
   for (const [savedId, c] of candidates) {
-    if (c.length === 0) byId.set(savedId, { kind: 'missing' });
+    if (ambiguousByDigest.has(savedId)) byId.set(savedId, { kind: 'ambiguous' });
+    else if (c.length === 0) byId.set(savedId, { kind: 'missing' });
     else if (c.length > 1 || claims.get(c[0]!.layerId)! > 1) byId.set(savedId, { kind: 'ambiguous' });
     else byId.set(savedId, { kind: 'resolved', liveId: c[0]!.layerId });
   }
@@ -267,6 +324,7 @@ export function framelessHeldRecords(session: InspectionSession, layerIds: Itera
         : fingerprintKey({}),
       sourceName: own ? summary.fileName : '',
       ...(own && summary.contentFingerprint ? { contentFingerprint: summary.contentFingerprint } : {}),
+      ...(own && summary.sha256 ? { sha256: summary.sha256 } : {}),
       sourceOrigin: [o[0], o[1], o[2]],
       sourceToProject: [0, 0, 0],
       upAxis: session.upAxis,
@@ -321,6 +379,78 @@ export function remapSessionLayerIds(
 
 /** Why an item of saved work was not placed among the open layers. */
 export type HeldReason = 'missing' | 'ambiguous';
+
+/** Every member source the groups record. */
+export function groupMemberSources(groups: readonly SessionLayerGroup[] | undefined): SessionLayerSource[] {
+  return (groups ?? []).flatMap((g) => g.memberSources ?? []);
+}
+
+/** A group member that was not placed: why, and the file name its source record states ('' when none). */
+export interface UnplacedGroupMember {
+  readonly reason: HeldReason;
+  readonly name: string;
+}
+
+/**
+ * Name each group member by the open layer it is, before the groups are applied.
+ *
+ * A member the work mapping resolved (a frame record, or the one scan of a
+ * frameless file) takes that layer. Any other member is matched on the source
+ * record its group stores, by the same rules and guards as a frame record
+ * ({@link mapSessionLayers}): never by file name alone, and a source that two
+ * open layers carry, or an open layer two saved members claim, is ambiguous.
+ * A member with neither keeps its id, which names an open layer only when the
+ * file was saved in this page.
+ *
+ * A member that is not placed keeps its saved id and its record, so the next
+ * save writes it back; an id that happens to be a live id of another layer is
+ * renamed, as {@link remapSessionLayerIds} does, so it can never be read as
+ * that layer. `frameLayers` supply file names for the notice only.
+ */
+export function resolveLayerGroups(
+  groups: readonly SessionLayerGroup[],
+  work: SessionLayerMapping | null,
+  live: readonly LiveLayerEvidence[],
+  frameLayers: readonly SessionLayerSource[] = [],
+): { readonly groups: SessionLayerGroup[]; readonly unplaced: ReadonlyMap<string, UnplacedGroupMember> } {
+  const liveIds = new Set(live.map((l) => l.layerId));
+  const fromWork = (id: string): PersistedLayerMatch | undefined => work?.byId.get(id);
+  const records = groupMemberSources(groups).filter((r) => fromWork(r.layerId)?.kind !== 'resolved');
+  const byRecord = mapSessionLayers({ layers: records }, live).byId;
+  // Open layers the work mapping already gave to a saved id.
+  const workClaims = new Map<string, string>();
+  for (const [savedId, m] of work?.byId ?? []) if (m.kind === 'resolved') workClaims.set(m.liveId, savedId);
+  const names = new Map<string, string>();
+  for (const r of [...frameLayers, ...groupMemberSources(groups)]) if (r.sourceName && !names.has(r.layerId)) names.set(r.layerId, r.sourceName);
+  const outcome = (id: string): PersistedLayerMatch => {
+    const w = fromWork(id);
+    if (w?.kind === 'resolved') return w;
+    const g = byRecord.get(id);
+    if (g?.kind === 'resolved') {
+      const other = workClaims.get(g.liveId);
+      return other !== undefined && other !== id ? { kind: 'ambiguous' } : g;
+    }
+    if (g) return g;
+    if (w) return w;
+    return liveIds.has(id) ? { kind: 'resolved', liveId: id } : { kind: 'missing' };
+  };
+  const unplaced = new Map<string, UnplacedGroupMember>();
+  const out = groups.map((g): SessionLayerGroup => {
+    const rename = new Map<string, string>();
+    const memberIds = g.memberIds.map((id) => {
+      const m = outcome(id);
+      if (m.kind === 'resolved') return m.liveId;
+      const kept = liveIds.has(id) ? `${id}~unmatched` : id;
+      rename.set(id, kept);
+      unplaced.set(kept, { reason: m.kind, name: names.get(id) ?? '' });
+      return kept;
+    });
+    const { memberSources, ...rest } = g;
+    const waiting = (memberSources ?? []).filter((s) => rename.has(s.layerId)).map((s) => ({ ...s, layerId: rename.get(s.layerId)! }));
+    return { ...rest, memberIds, ...(waiting.length > 0 ? { memberSources: waiting } : {}) };
+  });
+  return { groups: out, unplaced };
+}
 
 /**
  * Split saved work into what names only resolved layers (or none) and what

@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest';
 import { PointCloud } from '../src/model/PointCloud';
 import { convertCloud } from '../src/convert/convertCloud';
-import { displaySampleOf, displaySampleLine, displaySampleStatus } from '../src/export/exportSummary';
+import { displaySampleOf, displaySampleStatus } from '../src/export/exportSummary';
 import type { ExportDigests } from '../src/science/exportDigestRecord';
 
 const DIGESTS: ExportDigests = {
@@ -41,7 +41,6 @@ describe('displaySampleOf', () => {
   });
   it('leaves the source unknown when nothing larger was declared', () => {
     expect(displaySampleOf({ pointCount: 10 }).source).toBeNull();
-    expect(displaySampleLine({ held: 10, source: null })).toBe('Display sample: 10 points, fewer than the source holds');
   });
 });
 
@@ -55,10 +54,12 @@ describe('convertCloud — display-sample export', () => {
       expect(file!.filename).toBe('USGS_LPC_tile-sample.las');
       const text = latin1(file!.bytes);
       expect(text).toContain('OpenLiDARViewer provenance');
-      expect(text).toContain('Display sample: 2,397,417 of 15,604,926 source points');
+      // One line states the sample: the point basis, not a second "Display sample" line.
+      expect(text).toContain('Point basis: display sample (2,397,417 of 15,604,926 points)');
+      expect(text).not.toContain('Display sample:');
     });
 
-    it(`${format}: a full-resolution export has no sample line and keeps the base name`, () => {
+    it(`${format}: an export without a display sample keeps the base name`, () => {
       const { file } = convertCloud(sampleCloud(), { format, digests: DIGESTS });
       expect(file!.filename).toBe('USGS_LPC_tile.las');
       expect(latin1(file!.bytes)).not.toContain('Display sample');
@@ -70,13 +71,13 @@ describe('convertCloud — display-sample export', () => {
       format: 'xyz', digests: DIGESTS, displaySample: { held: 3, source: 9 },
     });
     expect(file!.filename).toBe('USGS_LPC_tile-sample.xyz');
-    expect(new TextDecoder().decode(file!.bytes)).toContain('Display sample: 3 of 9 source points');
+    expect(new TextDecoder().decode(file!.bytes)).toContain('Point basis: display sample (3 of 9 points)');
   });
 });
 
 describe('displaySampleStatus', () => {
   it('names the sample and the full-resolution option', () => {
-    expect(displaySampleStatus({ held: 2_397_417, source: 15_604_926 }))
+    expect(displaySampleStatus({ held: 2_397_417, source: 15_604_926 }, true))
       .toBe(' · display sample of 15,604,926 source points; tick Convert at full resolution to export every point');
   });
 });

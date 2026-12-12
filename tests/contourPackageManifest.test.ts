@@ -77,7 +77,7 @@ describe('buildContourPackageManifest', () => {
     expect(unc.status).toBe('omitted');
     expect(unc.reason).toMatch(/not computed/i);
     // The README explains the omission.
-    expect(m.readme).toMatch(/omitted: Uncertainty was not computed/i);
+    expect(m.readme).toMatch(/omitted\. Uncertainty was not computed/i);
   });
 
   it('README carries the checksum-not-authorship wording (§29) and citation', () => {
@@ -144,5 +144,17 @@ describe('contourFeatureAttributes (§21.1)', () => {
   it('unknown elevation unit is reported as "unknown", never fabricated', () => {
     const a = contourFeatureAttributes(feature(), { ...ctx, elevationUnit: '' });
     expect(a.elevation_unit).toBe('unknown');
+  });
+});
+
+describe('README analysis section', () => {
+  it('states the analysed basis, the readiness on it and the interval with unit', () => {
+    const basis = '400,000 of 2,000,000 points (analysed subsample of the resident streaming set, 900,000 resident); whole-dataset support not claimed';
+    const m = buildContourPackageManifest(input(exploratory, {
+      analysis: { basis, readiness: 'Preview', readinessReason: 'Only a sample of the scan was analysed, so whole-dataset support is not claimed.', interval: '0.5 m' },
+    }));
+    expect(m.readme).toContain(`Analysed basis: ${basis}`);
+    expect(m.readme).toContain('Export readiness: Preview (Only a sample of the scan was analysed');
+    expect(m.readme).toContain('Contour interval: 0.5 m');
   });
 });

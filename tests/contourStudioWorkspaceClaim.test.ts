@@ -12,6 +12,8 @@
 
 import { describe, it, expect, beforeAll } from 'vitest';
 import { resolveWorkspaceClaim } from '../src/export/workspaceClaim';
+import { BELOW_EVIDENCE_LEVEL } from '../src/export/exportManifest';
+import { NOT_SURVEY_GRADE_NOTE } from '../src/terrain/export/exportNotes';
 import { permitContextFor, resolveContourExportPermit, type ContourExportFrameFacts } from '../src/export/contourExportPermit';
 import { buildContourReviewSummary } from '../src/terrain/contourStudio/contourReviewSummary';
 import { baseContourStudioState } from '../src/terrain/contourStudio/contourStudioState';
@@ -80,6 +82,7 @@ function frame(launch: ContourStudioLaunchState): ContourExportFrameFacts {
 const result = {
   cellStatusTally: { measured: 800, interpolated: 150, empty: 50, lowConfidence: 0, edgeRisk: 0, total: 1000 },
   gridRecommendation: { cellSizeM: 0.25, contourIntervalM: 0.5, cellOptionsM: [0.25], pointSpacingM: 0.2, reasons: [] },
+  dtm: { cellSizeM: 0.25, cellUnitToMetres: 1, cols: 40, rows: 25 },
   intervalM: 0.5, gate: { options: [], recommendedM: 0.5, warnings: [] }, validation: { rmse: 0.09 },
   contours: [], verticalScaleResolved: true,
 } as unknown as AnalyseContoursResult;
@@ -102,6 +105,16 @@ describe('the workspace claim is the export permit', () => {
     const claim = resolveWorkspaceClaim(frame(AVAILABLE));
     expect(claim.label).toBe('Exploratory');
     expect(claim.rationale.length).toBeGreaterThan(0);
+  });
+
+  it('marks the caveats the label or the preview note restates, and nothing else', () => {
+    const claim = resolveWorkspaceClaim(frame(AVAILABLE));
+    expect(claim.restates).toBeDefined();
+    const { label, note } = claim.restates!;
+    expect(label).toEqual(claim.rationale.filter((l) => l === BELOW_EVIDENCE_LEVEL));
+    expect(note).toEqual(claim.rationale.filter((l) => l === NOT_SURVEY_GRADE_NOTE));
+    expect(note).toEqual([NOT_SURVEY_GRADE_NOTE]);
+    for (const l of [...label, ...note]) expect(claim.rationale).toContain(l);
   });
 
   it('a blocked launch reads Blocked with the refusal reasons', () => {

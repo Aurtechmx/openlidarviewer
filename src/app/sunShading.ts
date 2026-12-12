@@ -26,7 +26,7 @@ import type { SurfaceFrame } from '../render/sunShading/surfaceNormals';
 import { computeSunNormals, NoSurfaceError } from '../render/sunShading/sunNormalsWorkerClient';
 import { createSunShadingControl, type SunShadingControl } from '../ui/inspector/sunShadingControl';
 
-export type SunViewer = Pick<Viewer,
+type SunViewer = Pick<Viewer,
   'clouds' | 'getCloud' | 'colorModeOf' | 'isStreamingActive' | 'refreshProjectSharedElevation' | 'requestFrame' | 'onColorContextChanged'>;
 
 /** What the shell hands over. */
@@ -62,7 +62,7 @@ interface Entry {
   refusal: string | null;
 }
 
-export interface SunShading {
+interface SunShading {
   readonly settings: SunSettings;
   set(patch: Partial<SunSettings>): void;
   /** Stop the running pass and switch shading off. */

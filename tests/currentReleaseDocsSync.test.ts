@@ -42,7 +42,7 @@ describe('the current release documents track the package version', () => {
   });
 
   it('REPRODUCIBILITY.md points its current-release reference at the version', () => {
-    const stale = read('REPRODUCIBILITY.md')
+    const stale = read('docs/governance/REPRODUCIBILITY.md')
       .split('\n')
       .filter((l) => /current release|for a tagged release/i.test(l))
       .filter((l) => /releases\/\w+_v[\d.]+\.md/.test(l))

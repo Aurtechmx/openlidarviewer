@@ -75,8 +75,8 @@ export type UrlCheck = { ok: true; url: string } | { ok: false; reason: string }
 /**
  * Validate a remote 3D Tiles entry URL.
  *
- * Layers on `validateRemoteCopcUrl` — http/https only, no userinfo, length cap,
- * and the shared `isBlockedHost` SSRF barrier — with the 3D Tiles requirement
+ * Layers on `validateRemoteCopcUrl` (https only, or http on a localhost page;
+ * no userinfo; a length cap; the shared `isBlockedHost` SSRF barrier) with the 3D Tiles requirement
  * that the path name the canonical `tileset.json` entrypoint. Returns the
  * original URL on success so callers fetch the string that passed the gate.
  */

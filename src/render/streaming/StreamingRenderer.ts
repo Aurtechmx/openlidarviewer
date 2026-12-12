@@ -147,6 +147,7 @@ export interface StreamingRendererHost {
     colorsU8: Uint8Array,
     classification?: ArrayLike<number> | null,
     intensity?: ArrayLike<number> | null,
+    attributeInvalid?: ArrayLike<number> | null,
   ): PointMeshHandle;
   addStreamingMesh(mesh: THREE.Mesh, decoded: DecodedChunk, depth: number, key: string): void;
   removeStreamingMesh(mesh: THREE.Mesh): void;
@@ -529,6 +530,8 @@ export class StreamingRenderer {
       colors,
       decoded.classification ?? null,
       decoded.intensity ?? null,
+      // The intensity filter never passes a point whose intensity is missing.
+      decoded.attributeInvalid ?? null,
     );
     // Coarse-LOD display compensation: record this node's resolution and its
     // source's root reference on the material, for the size-graph fold the

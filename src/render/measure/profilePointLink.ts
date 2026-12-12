@@ -38,6 +38,7 @@ import { profileSectionHas } from './profileSectionBuilder';
 import type { ProfileReturnsSource } from './profileReturnsCsv';
 import type { ProfileSectionPoints } from './profileSectionBuilder';
 import type { ProfileSectionSourceRef } from './profileSectionSeam';
+import type { ProfileClassFormats } from './profileColour';
 import type { UnitSystem } from './types';
 
 /** What one section slot was read from. Mirrors `ProfileSectionSourceRef`. */
@@ -141,18 +142,6 @@ export function locateProfileReturn(
   return { identity, state: 'linked', position: [x, y, z] };
 }
 
-/** The sentence a panel shows for a link state. */
-export function profileLinkNote(state: ProfileLinkState): string {
-  switch (state) {
-    case 'linked':
-      return 'Marked in the 3D view.';
-    case 'evicted':
-      return 'The streaming node behind this return is no longer loaded, so it cannot be marked in 3D.';
-    case 'unavailable':
-      return 'This return has no live source in the scene, so it cannot be marked in 3D.';
-  }
-}
-
 /** The short value the detail list carries for a link state. */
 export function profileLinkStatusText(state: ProfileLinkState): string {
   switch (state) {
@@ -181,7 +170,11 @@ export function profileLinkStatusText(state: ProfileLinkState): string {
 export function profileDetailSources(
   sources: readonly ProfileSectionSourceRef[],
   locate?: ProfileReturnLocator,
+  streamingSourceId?: string,
 ): ProfileReturnsSource[] {
+  // A resident node belongs to the streamed scan: the scan is the layer, and
+  // the node key is a row of its own, as the returns export writes them.
+  const streamId = streamingSourceId ?? 'streaming';
   return sources.map((s) => {
     const readXYZ = locate
       ? (index: number, out: Float64Array): boolean =>
@@ -190,15 +183,17 @@ export function profileDetailSources(
             out,
           ) === 'linked'
       : undefined;
+    const format = s.pointFormat !== undefined ? { pointFormat: s.pointFormat } : {};
     return s.kind === 'resident'
       ? {
           slot: s.slot,
-          layerId: s.id,
-          layerName: s.id,
+          layerId: streamId,
+          layerName: streamId.replace(/^streaming:/, ''),
           streamingNodeKey: s.id,
+          ...format,
           ...(readXYZ ? { readXYZ } : {}),
         }
-      : { slot: s.slot, layerId: s.id, layerName: s.name ?? s.id, ...(readXYZ ? { readXYZ } : {}) };
+      : { slot: s.slot, layerId: s.id, layerName: s.name ?? s.id, ...format, ...(readXYZ ? { readXYZ } : {}) };
   });
 }
 
@@ -287,6 +282,10 @@ export interface ProfileHoverReadoutOptions {
    * units as a civil station — the same refusal the detail card makes.
    */
   readonly unitToMetres?: number;
+  /** Unit of the raw height, when known. */
+  readonly heightUnit?: string | null;
+  /** The declared format of each source slot, which names its class codes. */
+  readonly classFormats?: ProfileClassFormats;
 }
 
 /**
@@ -323,13 +322,13 @@ export function profileHoverReadout(
     parts.push(`Chainage ${chainage.toFixed(READOUT_DECIMALS)}`);
   }
   if (Number.isFinite(height)) {
-    parts.push(`${heightLabel(options.reference ?? 'unknown')} ${height.toFixed(READOUT_DECIMALS)}`);
+    parts.push(`${heightLabel(options.reference ?? 'unknown')} ${height.toFixed(READOUT_DECIMALS)}${options.heightUnit ? ` ${options.heightUnit}` : ''}`);
   }
   // Absence is not zero: the class is quoted only where this return's own
   // presence bit is set, never read out of the zero-filled array.
   if (points.classification !== undefined && profileSectionHas(points, i, 'classification')) {
     const code = points.classification[i]!;
-    parts.push(`${code} (${classificationLabel(code)})`);
+    parts.push(`${code} (${classificationLabel(code, options.classFormats?.get(points.sourceSlot[i]!))})`);
   }
   return parts.join(' · ');
 }

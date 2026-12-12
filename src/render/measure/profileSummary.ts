@@ -14,15 +14,14 @@
  * covered stations every derived figure is `null`, never 0 (0 would claim
  * "measured flat").
  *
- * This module also owns the profile CSV (the v0.4.4 audit gap "no profile
- * CSV, station table PDF-only") and the display-row formatting, so the panel,
+ * This module also owns the profile CSV and the display-row formatting, so the panel,
  * the PDF and the CSV all read from one tested source of truth.
  */
 
 import type { ProfileChartSample } from './types';
 import { VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE } from './types';
 import { formatStationing, formatGradePercent, formatEndpointGradient, profileSampleCovered } from './civilProfileStats';
-import { GEOGRAPHIC_CRS_MEASURE_NOTICE, formatElevation, formatRise, formatLength, formatUnitUnverified, unitToken, type DisplayUnits } from './format';
+import { GEOGRAPHIC_CRS_MEASURE_NOTICE, formatElevation, formatRise, formatLength, formatUnitUnverified, unitToken, type DisplayUnits, type FootKind } from './format';
 // Height headings come from one vocabulary, where "Elevation" is earned by an
 // orthometric reference and by nothing else. The panel, the station table, the
 // CSV and the sheet all label from here, so no two of them can name the same
@@ -71,12 +70,16 @@ export interface ProfileSummaryData {
    * keeps its earlier name so saved data and callers are unaffected.
    */
   readonly averageGrade: number | null;
+  /** The rise that grade is taken over: last covered elevation minus first, metres. Null below 2 covered. */
+  readonly endpointRiseM: number | null;
   /** Missing stations between the first and last covered ones, which `averageGrade` spans. */
   readonly endpointGaps: number;
   /** The steepest segment's signed grade (largest |grade|), or null. */
   readonly maxGrade: number | null;
   /** Where that steepest segment lies (first such segment on a tie). */
   readonly steepest: SteepestSection | null;
+  /** The steepest grade over {@link GRADE_BASE_M} or more, as the sheet prints it; null when no pair reaches it. */
+  readonly baseGrade: BaseGrade | null;
   /** Highest covered point (first occurrence on a tie). */
   readonly highest: ProfileExtreme | null;
   /** Lowest covered point (first occurrence on a tie). */
@@ -186,12 +189,14 @@ export function computeProfileSummary(
   }
 
   let averageGrade: number | null = null;
+  let endpointRiseM: number | null = null;
   let endpointGaps = 0;
   if (firstHit >= 0 && lastHit > firstHit) {
     for (let i = firstHit + 1; i < lastHit; i++) if (!profileSampleCovered(samples[i])) endpointGaps++;
     const run = samples[lastHit].distance - samples[firstHit].distance;
+    endpointRiseM = samples[lastHit].height - samples[firstHit].height;
     if (run > 1e-9) {
-      averageGrade = (samples[lastHit].height - samples[firstHit].height) / run;
+      averageGrade = endpointRiseM / run;
     }
   }
 
@@ -201,9 +206,14 @@ export function computeProfileSummary(
     gainM: segments > 0 ? gain : null,
     lossM: segments > 0 ? loss : null,
     averageGrade,
+    endpointRiseM,
     endpointGaps,
     maxGrade: steepest ? steepest.grade : null,
     steepest,
+    baseGrade: steepestGradeOverBase(
+      samples.map((x) => ({ chainage: x.distance, height: profileSampleCovered(x) ? x.height : null })),
+      GRADE_BASE_M,
+    ),
     highest,
     lowest,
   };
@@ -236,9 +246,9 @@ export function formatStation(chainageM: number, system: DisplayUnits): string {
  * reading, and treating it as a magnitude is what once printed a 418 m ground
  * as "-41186.5 cm".
  */
-export function formatProfileExtreme(e: ProfileExtreme | null, system: DisplayUnits): string {
+export function formatProfileExtreme(e: ProfileExtreme | null, system: DisplayUnits, foot: FootKind = 'intl'): string {
   if (e == null) return '—';
-  return `${formatElevation(e.elevation, system)} at ${formatStation(e.chainage, system)}`;
+  return `${formatElevation(e.elevation, system, foot)} at ${formatStation(e.chainage, system)}`;
 }
 
 /**
@@ -274,10 +284,116 @@ export function profileExportFileName(
   return safeEntryName(slug === '' ? `${scan}-profile.${ext}` : `${scan}-profile-${slug}.${ext}`, `profile.${ext}`);
 }
 
+/*
+ * The "Picked endpoints rise" row. A profile's headline is read between the
+ * two picked points; its summary and its PDF sheet read the derived surface at
+ * the end stations, so the two rises can differ, for example when a pick lands
+ * on a canopy return. The card's summary and the sheet's technical notes then
+ * print the picked rise with the same label, reason and rule, all from here;
+ * the sheet's language table takes its English text from here as well.
+ */
+
+/** The row label. */
+export const PICKED_RISE_ITEM = 'Picked endpoints rise';
+
+/** Why the row is there. */
+export const PICKED_RISE_REMARK =
+  'Height of the picked end point minus the picked start point, as the measurement readout shows it. ' +
+  'The station figures are read off the derived surface at the end stations, so the two can differ.';
+
+// ─── The steepest grade over a minimum base: the panel and the sheet print it ───
+
+/** A station: where it is, and its height or null for a gap. */
+export interface BaseGradeStation {
+  readonly chainage: number;
+  readonly height: number | null;
+}
+
+/** The steepest grade found, and the stations it runs between. */
+export interface BaseGrade {
+  /** Signed rise over run. */
+  readonly grade: number;
+  readonly fromChainage: number;
+  readonly toChainage: number;
+}
+
+/**
+ * The steepest grade between any two sampled stations at least `baseM` apart.
+ * Every end station that reaches the base is considered, not only the nearest
+ * one, so a rise split by a flat stretch is found over its full run. A pair
+ * with a gap station anywhere between them is not used. The grade keeps its
+ * sign; on equal steepness the first pair found (lowest start, then nearest
+ * end) is kept.
+ */
+export function steepestGradeOverBase(
+  stations: readonly BaseGradeStation[],
+  baseM: number,
+): BaseGrade | null {
+  let best: BaseGrade | null = null;
+  for (let i = 0; i < stations.length; i++) {
+    const a = stations[i];
+    if (a.height == null) continue;
+    for (let j = i + 1; j < stations.length; j++) {
+      const b = stations[j];
+      if (b.height == null) break;
+      const run = b.chainage - a.chainage;
+      if (run < baseM - 1e-9) continue;
+      const grade = (b.height - a.height) / run;
+      if (best == null || Math.abs(grade) > Math.abs(best.grade)) {
+        best = { grade, fromChainage: a.chainage, toChainage: b.chainage };
+      }
+    }
+  }
+  return best;
+}
+
+/** Minimum base length for the second max-grade figure, metres. */
+export const GRADE_BASE_M = 10;
+
+/** What a single-pair grade is taken over; `span` is the pair's formatted length. */
+export function onePairPhrase(span: string | null): string {
+  return `Grade over one station pair${span == null ? '' : ` of ${span}`}`;
+}
+
+/** Why the single-pair Max grade must be read with care. */
+export function maxGradePairRemark(span: string | null): string {
+  return `${onePairPhrase(span)}, sensitive to canopy and noise. ` +
+    'Neighbouring pairs can read very differently; it is not a measure of buildability.';
+}
+
+/** The label of the grade over the base length; `base` is formatted. */
+export const maxGradeOverBaseItem = (base: string): string => `Max grade over ${base} or more`;
+
+/** How the grade over the base length is taken. */
+export const maxGradeOverBaseRemark = (base: string): string =>
+  `Steepest grade between sampled stations at least ${base} apart, ` +
+  'with no gap station between them. Less sensitive to single-station noise than the pair figure.';
+
+/**
+ * The two rises differ when they are this far apart or more, in metres: one
+ * centimetre, the step a rise prints to in metres. Held in metres so the row
+ * does not come and go with the unit toggle.
+ */
+export const PICKED_RISE_DIFFERS_M = 0.01;
+
+/**
+ * Whether the row shows: the picked rise is known, and the surface rise is
+ * unknown or differs from it by at least {@link PICKED_RISE_DIFFERS_M}. Both
+ * are signed, in metres (end minus start).
+ */
+export function pickedRiseShown(pickedRiseM: number | null | undefined, surfaceRiseM: number | null | undefined): pickedRiseM is number {
+  if (pickedRiseM == null || !Number.isFinite(pickedRiseM)) return false;
+  if (surfaceRiseM == null || !Number.isFinite(surfaceRiseM)) return true;
+  // The small allowance keeps a one-centimetre gap from reading as 0.00999... in binary.
+  return Math.abs(pickedRiseM - surfaceRiseM) >= PICKED_RISE_DIFFERS_M - 1e-9;
+}
+
 /** One display row of the summary block. */
 export interface ProfileSummaryRow {
   readonly label: string;
   readonly value: string;
+  /** Why the row is there, printed under its value. */
+  readonly note?: string;
 }
 
 /**
@@ -290,10 +406,20 @@ export interface ProfileSummaryRow {
  * got the strongest claim on the page. Resolve it once with
  * `resolveProfileVerticalReference` and pass it in.
  */
+/**
+ * Which foot the imperial figures use. A US survey foot file differs from the
+ * international foot by 2 ppm, so every imperial profile output names it.
+ */
+export const IMPERIAL_FOOT_SENTENCE = 'Imperial values are in international feet (1 ft = 0.3048 m).';
+
 export function profileSummaryRows(
   s: ProfileSummaryData,
   system: DisplayUnits,
   reference: VerticalReference,
+  /** The scan's height foot: the extremes read in it, as the volume base level does. Lengths stay international. */
+  foot: FootKind = 'intl',
+  /** The headline's rise between the picked points, metres: a row of its own when it differs from the surface rise. */
+  pickedRiseM?: number | null,
 ): ProfileSummaryRow[] {
   // The two absolute rows are the only ones that need a reference, and they
   // take their word from `heightLabel`: an undeclared datum reads "height
@@ -304,7 +430,8 @@ export function profileSummaryRows(
   const len = (m: number | null): string => (m == null ? '—' : formatLength(m, system));
   const rise = (m: number): string =>
     system === 'unverified' ? formatElevation(m, system) : formatRise(m, system === 'imperial' ? FEET_PER_METRE : 1, unitToken(system));
-  const extreme = (e: ProfileExtreme | null): string => formatProfileExtreme(e, system);
+  const extreme = (e: ProfileExtreme | null): string => formatProfileExtreme(e, system, foot);
+  const pairSpan = s.steepest == null ? null : formatElevation(s.steepest.toChainage - s.steepest.fromChainage, system);
   return [
     { label: 'Length', value: len(s.lengthM) },
     {
@@ -317,7 +444,12 @@ export function profileSummaryRows(
           : `+${rise(s.gainM)} / −${rise(s.lossM)}`,
     },
     { label: 'Endpoint gradient', value: formatEndpointGradient(s.averageGrade, s.endpointGaps) },
-    { label: 'Max grade', value: formatGradePercent(s.maxGrade) },
+    ...(pickedRiseShown(pickedRiseM, s.endpointRiseM)
+      ? [{ label: PICKED_RISE_ITEM, value: `${pickedRiseM < 0 ? '−' : '+'}${rise(Math.abs(pickedRiseM))}`, note: PICKED_RISE_REMARK }]
+      : []),
+    // The sheet's own wording: a single pair is said to be one, and the
+    // figure over the base length sits beside it when the sheet prints it.
+    { label: 'Max grade', value: formatGradePercent(s.maxGrade), ...(s.steepest ? { note: maxGradePairRemark(pairSpan) } : {}) },
     {
       label: 'Steepest section',
       value:
@@ -326,9 +458,25 @@ export function profileSummaryRows(
           : `${formatStation(s.steepest.fromChainage, system)} → ` +
             `${formatStation(s.steepest.toChainage, system)} ` +
             `(${formatGradePercent(s.steepest.grade)})`,
+      ...(s.steepest ? { note: `${onePairPhrase(pairSpan)}.` } : {}),
     },
+    ...(s.baseGrade == null ? [] : [{
+      label: maxGradeOverBaseItem(formatElevation(GRADE_BASE_M, system)),
+      value:
+        `${formatGradePercent(s.baseGrade.grade)} (${formatStation(s.baseGrade.fromChainage, system)} → ` +
+        `${formatStation(s.baseGrade.toChainage, system)}, ${formatElevation(s.baseGrade.toChainage - s.baseGrade.fromChainage, system)})`,
+      note: maxGradeOverBaseRemark(formatElevation(GRADE_BASE_M, system)),
+    }]),
     { label: `Highest ${heightWord}`, value: extreme(s.highest) },
     { label: `Lowest ${heightWord}`, value: extreme(s.lowest) },
+    ...(system === 'imperial' ? [{
+      label: 'Feet',
+      // The station table and the CSV share one row model in the international
+      // foot; only the two extremes read in the scan's US survey foot.
+      value: foot === 'us'
+        ? 'international (1 ft = 0.3048 m), station table included; Highest and Lowest rows in US survey feet'
+        : 'international (1 ft = 0.3048 m)',
+    }] : []),
   ];
 }
 
@@ -449,6 +597,9 @@ export function profileCsvRefusal(
   return verticalRefused === true ? `Profile elevations ${VERTICAL_NOT_AVAILABLE}.` : null;
 }
 
+/** The imperial profile CSV's statement of which foot its values use. */
+export const IMPERIAL_FOOT_NOTE = `# ${IMPERIAL_FOOT_SENTENCE}`;
+
 export function buildProfileCsv(
   samples: ReadonlyArray<ProfileChartSample>,
   system: DisplayUnits,
@@ -468,6 +619,8 @@ export function buildProfileCsv(
     ...(note ? [`# ${note}. Profile sampled from the points read.`] : []),
     // A reduced sample is not the file: the percentile is over the sample.
     ...(reduction ? [`# ${describeSampleBasis(reduction)}. ${describeSampleCaveat(reduction)}`] : []),
+    // A US survey foot file differs from the international foot by 2 ppm, so the foot is named.
+    ...(system === 'imperial' ? [IMPERIAL_FOOT_NOTE] : []),
     `station,chainage_${unit},${heightCol},points,grade_to_next_pct`,
   ];
   for (const r of profileStationRows(samples, system)) {

@@ -7,23 +7,28 @@
  * same coordinate bridge the LAS loader uses, so an E57 behaves natively.
  *
  * Scope: the common real-world E57 files mainstream scanners produce —
- * Cartesian XYZ plus colour / intensity / classification / normals. Multi-scan
- * files merge into one cloud.
+ * Cartesian or spherical coordinates plus colour / intensity / classification /
+ * normals / return numbers, and the root coordinate metadata as the cloud's
+ * CRS. Multi-scan files merge into one cloud.
  */
 
 import { parseE57 } from './e57/parseE57';
 import type { E57ScanData } from './e57/parseE57';
 import type { E57Metadata, E57Pose, E57Range, E57SourceMetadata } from './e57/schema';
-import { preflightE57, e57FieldIsConsumedForScan, e57LocalFieldName } from './e57/preflight';
+import { preflightE57, e57FieldIsConsumedForScan, e57LocalFieldName, e57CoordinateKind } from './e57/preflight';
 import { planE57Decode, e57TooLargeMessage, e57NoPlanMessage } from './loadPlan';
 import type { E57DecodePlan } from './loadPlan';
 import { formatByteSize } from './formatByteSize';
 import { LoadError } from './loadErrors';
-import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, PointCloud } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, PointCloud } from '../model/PointCloud';
 import type { CloudMetadata, IntensityScanMapping } from '../model/PointCloud';
 import { declaredCaptureFromSourceMetadata } from '../diagnostics/declaredCapture';
 import { formatSpecificationCrs } from '../geo/CoordinateTypes';
-import { sanitizeAndRecenter } from './sanitizeCloud';
+import { crsFromEpsg, crsFromWkt } from './crs';
+import type { CrsInfo } from './crs';
+import { outputRecordFor, sanitizeAndRecenter } from './sanitizeCloud';
+import { rgb16IsExact, type ChannelGap, type SourceIntensityFacts, type SourceSpectral } from './sourceSpectral';
+import { shortestFloat32 } from './pcdIntensity';
 import { remapFrames } from './organizedRangeRemap';
 import { E57GridBuilder } from './e57/structuredFrames';
 import { e57StructuredRequestsForScan } from './e57/structuredSink';
@@ -31,6 +36,7 @@ import { withLinkageUnavailable } from '../model/OrganizedRange';
 import type { AcquisitionPose, OrganizedRangeFrame, OrganizedRangeSet } from '../model/OrganizedRange';
 import { remapAcquisitionStations } from './acquisitionStationsRemap';
 import type { AcquisitionStation, AcquisitionStationSet } from '../model/AcquisitionStations';
+import { ADJUSTED_STANDARD_GPS_OFFSET, TIME_OFFSET_FIELD, e57TimeMode, gpsFromOffsets, timeOffsetExtraBytes } from './e57/pointTime';
 
 /** Clamp a value into the 0–255 byte range. */
 function clampByte(v: number): number {
@@ -81,9 +87,11 @@ interface IntensityMap {
  * colour channels use. Without that, a signed field such as −2048..2047 would
  * clamp every negative value to 0.
  *
- * A Float field declares no range, so the observed maximum decides: a
- * unit-range channel (observed max ≤ 1) is scaled by 65535; a wider range is
- * taken as a raw value and only rounded and clamped to 0–65535.
+ * A Float field declares no range, so the observed minimum and maximum of
+ * the valid, finite values decide: a unit-range channel (every value from 0
+ * to 1) is scaled by 65535; any other range, a negative value included, is
+ * taken as a raw value and only rounded and clamped to 0–65535. The measured
+ * values are then kept in `sourceIntensity`.
  */
 function intensityMapFor(scan: E57ScanData): IntensityMap {
   const col = scan.columns.intensity;
@@ -112,16 +120,108 @@ function intensityMapFor(scan: E57ScanData): IntensityMap {
     }
   }
   // A value the file flags invalid (`isIntensityInvalid` ≠ 0) is not a
-  // measurement, so it does not decide the observed range.
+  // measurement, and a non-finite value is not a number, so neither decides
+  // the observed range. A unit range needs every value in 0 to 1: a negative
+  // value makes the channel raw.
   const flagged = scan.columns.isIntensityInvalid;
-  let max = 0;
+  let min = Infinity;
+  let max = -Infinity;
   for (let i = 0; i < col.length; i++) {
     if (flagged && flagged[i] !== 0) continue;
-    if (col[i] > max) max = col[i];
+    const v = col[i];
+    if (!Number.isFinite(v)) continue;
+    if (v < min) min = v;
+    if (v > max) max = v;
   }
-  return max > 0 && max <= 1
+  return min >= 0 && max > 0 && max <= 1
     ? { scale: 65535, bias: 0, rule: 'observed-unit-range', maximum: max }
     : { scale: 1, bias: 0, rule: 'raw' };
+}
+
+/*
+ * What the 16-bit intensity store changes. A raw scan (scale 1, bias 0) whose
+ * values are whole numbers from 0 to 65535 is stored exactly. Any other raw
+ * value is rounded or clamped, and a normalised scan can give distinct
+ * measured values the same 16-bit value or clamp a value outside its range.
+ * Then the measured values are kept beside the store in `sourceIntensity`, as
+ * PCD, PTX and text point lists do (see pcdIntensity.ts).
+ */
+
+/** What one scan's 16-bit store does to its valid intensity values. */
+interface E57IntensityScanLoss {
+  /** True when the store does not give back every measured value. */
+  readonly lossy: boolean;
+  /** Distinct measured values share one 16-bit value (normalised scans). */
+  readonly merged: boolean;
+  /** Values outside the range the map takes to 0 to 65535. */
+  readonly clamped: number;
+  /** Values inside that range whose mapped value is not a whole number. */
+  readonly rounded: number;
+}
+
+/** The scan's intensity map and the measured range it takes onto 0 to 65535. */
+interface E57IntensityMapRange {
+  readonly scale: number;
+  readonly bias: number;
+  /** Lowest value stored without clamping. */
+  readonly low: number;
+  /** Highest value stored without clamping. */
+  readonly high: number;
+}
+
+/**
+ * Check one scan's intensity against its store. Records with a non-zero
+ * `invalidState` are not merged, and values with a non-zero `flagged` are not
+ * measurements, so neither is checked. A non-finite value is not checked
+ * either. Clamping is judged against `low` and `high` rather than the mapped
+ * value, so a declared maximum that maps to 65535.00000000001 is not counted.
+ */
+function e57IntensityLoss(
+  values: ArrayLike<number>,
+  count: number,
+  map: E57IntensityMapRange,
+  invalidState?: ArrayLike<number>,
+  flagged?: ArrayLike<number>,
+): E57IntensityScanLoss {
+  const identity = map.scale === 1 && map.bias === 0;
+  // First measured value seen for each 16-bit value, for a normalised scan.
+  const seen = identity ? undefined : new Float64Array(65536).fill(NaN);
+  let merged = false;
+  let clamped = 0;
+  let rounded = 0;
+  for (let i = 0; i < count; i++) {
+    if (invalidState && invalidState[i] !== 0) continue;
+    if (flagged && flagged[i] !== 0) continue;
+    const v = values[i];
+    if (!Number.isFinite(v)) continue;
+    if (v < map.low || v > map.high) {
+      clamped++;
+      continue;
+    }
+    const mapped = v * map.scale + map.bias;
+    const stored = clampU16(mapped);
+    if (stored !== mapped) rounded++;
+    if (seen) {
+      const first = seen[stored];
+      if (Number.isNaN(first)) seen[stored] = v;
+      else if (first !== v) merged = true;
+    }
+  }
+  const lossy = clamped > 0 || merged || (identity && rounded > 0);
+  return { lossy, merged, clamped, rounded };
+}
+
+/** Bits a colour range needs, or 8 without a range. */
+function colorBits(range: E57Range | undefined): number {
+  if (!range || !(range.maximum > range.minimum)) return 8;
+  return Math.ceil(Math.log2(range.maximum - range.minimum + 1));
+}
+
+/** One colour channel's map to 0–65535, the LAS colour range, or null when it is not wider than a byte. */
+function colorMap16(range: E57Range | undefined): { scale: number; bias: number } | null {
+  if (!range || colorBits(range) <= 8) return null;
+  const scale = 65535 / (range.maximum - range.minimum);
+  return { scale, bias: -range.minimum * scale };
 }
 
 /** One colour channel's map to 0–255: (v − min) / (max − min) · 255, or identity without a range. */
@@ -154,19 +254,15 @@ function rotate(
 /**
  * The declared pose (OB-INT-02) for one scan's station, as the file gives it.
  *
- * A scan with no `<pose>` element is not thereby ASSUMED: E57 defines a
- * missing pose as the scan already sitting in the file's own single global
- * coordinate system, i.e. an identity placement the file itself declares by
- * omission — the same status a legitimately-identity PTX registration matrix
- * carries (`loadPtx.ts`). `rotation`/`rotationSource` are left absent rather
- * than filled with an identity quaternion, so a reader can still tell "no
- * pose element" apart from "an explicit identity pose", which a merged
- * identity value alone could not.
+ * Only a scan that carries a `<pose>` element gets a station. E57 (ASTM E2807
+ * §8.4.3.2) reads a missing pose as "the points are already in the file's
+ * coordinate system": the identity transform is right for PLACING those
+ * points, and the merge loop applies exactly that. It says nothing about
+ * where the scanner stood, so a pose-less scan has no declared acquisition
+ * station and no station is recorded for its records. An explicit pose at
+ * the origin is still a declaration and keeps its station.
  */
-function stationPoseForScan(pose: E57Pose | null): AcquisitionPose {
-  if (!pose) {
-    return { worldTranslation: [0, 0, 0], localPositionSource: 'not-applicable' };
-  }
+function stationPoseForScan(pose: E57Pose): AcquisitionPose {
   const [w, x, y, z] = pose.rotation;
   return {
     worldTranslation: [pose.translation[0], pose.translation[1], pose.translation[2]],
@@ -180,20 +276,63 @@ function stationPoseForScan(pose: E57Pose | null): AcquisitionPose {
 }
 
 /**
- * Count a scan's valid points (those not flagged by `cartesianInvalidState`).
- * A scan with no Cartesian X/Y/Z columns counts as ZERO: the merge loop skips
- * it entirely, so counting its records would size the merged arrays for
- * points that are never written — phantom zero-coordinate points parked at
- * the local origin. The count and the merge must agree on what merges.
+ * Which decoded coordinates a scan's points come from: its Cartesian X/Y/Z,
+ * else its spherical range/azimuth/elevation, else none.
+ */
+function coordinatesOf(scan: E57ScanData): 'cartesian' | 'spherical' | null {
+  return e57CoordinateKind(new Set(Object.keys(scan.columns)));
+}
+
+/** The invalid-state column that applies to a scan's coordinates, if any. */
+function invalidStateOf(scan: E57ScanData): Float64Array | undefined {
+  return coordinatesOf(scan) === 'spherical' ? scan.columns.sphericalInvalidState : scan.columns.cartesianInvalidState;
+}
+
+/**
+ * Count a scan's valid points (those not flagged by the invalid-state column
+ * of the coordinates they are read from). A scan with no usable coordinates
+ * counts as ZERO: the merge loop skips it entirely, so counting its records
+ * would size the merged arrays for points that are never written: phantom
+ * zero-coordinate points parked at the local origin. The count and the merge
+ * must agree on what merges.
  */
 function countValid(scan: E57ScanData): number {
-  const col = scan.columns;
-  if (!col.cartesianX || !col.cartesianY || !col.cartesianZ) return 0;
-  const invalid = col.cartesianInvalidState;
+  if (coordinatesOf(scan) === null) return 0;
+  const invalid = invalidStateOf(scan);
   if (!invalid) return scan.recordCount;
   let valid = 0;
   for (let i = 0; i < scan.recordCount; i++) if (invalid[i] === 0) valid++;
   return valid;
+}
+
+/** XML character references, which a text node may use for `"`, `&`, `<` and the rest. */
+function decodeXmlText(text: string): string {
+  return text.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|quot|apos|lt|gt|amp);/g, (_m, ref: string) => {
+    if (ref === 'quot') return '"';
+    if (ref === 'apos') return "'";
+    if (ref === 'lt') return '<';
+    if (ref === 'gt') return '>';
+    if (ref === 'amp') return '&';
+    const code = ref[1] === 'x' ? parseInt(ref.slice(2), 16) : parseInt(ref.slice(1), 10);
+    return Number.isFinite(code) && code <= 0x10ffff ? String.fromCodePoint(code) : _m;
+  });
+}
+
+/**
+ * The CRS a root `coordinateMetadata` declaration names.
+ *
+ * ASTM E2807 leaves the encoding to the writer; in practice it is WKT, or an
+ * `EPSG:<code>` reference. WKT is resolved by the same reader the LAS WKT VLR
+ * uses, so a recognised CRS carries its code, units and axes, and one that is
+ * not recognised keeps its text verbatim with the horizontal CRS unresolved,
+ * exactly as an unrecognised LAS WKT does. Nothing here assumes local metres
+ * for a file that declared a CRS.
+ */
+function crsFromE57Declaration(text: string): CrsInfo {
+  const decoded = decodeXmlText(text).trim();
+  const code = /^EPSG\s*:\s*(\d+)$/i.exec(decoded);
+  if (code) return crsFromEpsg(Number(code[1]));
+  return crsFromWkt(decoded);
 }
 
 /** Build provenance metadata from the E57 file metadata. */
@@ -205,10 +344,10 @@ function e57Metadata(
 ): CloudMetadata | undefined {
   const out: CloudMetadata = {};
   // ASTM E2807 defines Cartesian coordinates in metres. A file that declares
-  // coordinate metadata (a CRS of its own) keeps no CRS here, as before; one
-  // that declares none is local coordinates in metres.
-  const declaresCrs = sourceMetadata?.standard.some((f) => f.name === 'coordinateMetadata' && f.value.trim().length > 0) ?? false;
-  if (!declaresCrs) out.crs = formatSpecificationCrs('E57');
+  // no coordinate metadata is local coordinates in metres; one that declares
+  // a CRS carries it as the file states it.
+  const declared = sourceMetadata?.standard.find((f) => f.name === 'coordinateMetadata')?.value.trim() ?? '';
+  out.crs = declared.length > 0 ? { ...crsFromE57Declaration(declared), e57Header: true } : formatSpecificationCrs('E57');
   if (meta.library) out.sourceSoftware = meta.library;
   if (mergedScanCount > 1) out.captureSensor = `${sourceMetadata?.standard.find((f) => (f.name === 'sensorModel' || f.name.endsWith(' sensorModel')) && f.value.trim().length > 0)?.value.trim() ?? 'sensor not declared'} (${mergedScanCount} merged scans)`;
   if (warnings.length > 0) out.loadWarnings = [...warnings];
@@ -369,9 +508,9 @@ function loadE57Sync(
   const stride = plan.stride;
 
   // Decode only the columns this loader consumes. Anything else a file declares
-  // — a structured scan's rowIndex / columnIndex, spherical coordinates this
-  // loader does not project — would otherwise be expanded into a full Float64
-  // column and then immediately dropped: hundreds of MB of allocation and
+  // (a structured scan's rowIndex / columnIndex, or spherical coordinates on a
+  // scan that also carries Cartesian ones) would otherwise be expanded into a
+  // full Float64 column and then immediately dropped: hundreds of MB of allocation and
   // per-value conversion on a tens-of-millions-of-points scan. The predicate
   // resolves per scan, and the preflight resolves its column count through the
   // same function, so the plan's count and the decode's cannot disagree.
@@ -388,8 +527,8 @@ function loadE57Sync(
     structuredFor: (scan) => e57StructuredRequestsForScan(scan),
   });
 
-  // Partition the scans FIRST: a scan without Cartesian X/Y/Z (spherical-only,
-  // for example) contributes no points, so it must contribute nothing to the
+  // Partition the scans FIRST: a scan with no complete coordinate triple
+  // contributes no points, so it must contribute nothing to the
   // counts or the attribute decisions either. Merging its record count while
   // skipping its points left `total − written` phantom points frozen at the
   // local origin (the pre-v0.5.4 behaviour) — silent data corruption. The
@@ -397,23 +536,33 @@ function loadE57Sync(
   // cloud is a subset of the file. A scan whose pose the schema refused is
   // skipped and named the same way, and parser-level anomalies (a normalised
   // pose quaternion) ride the same channel.
+  //
+  // A scan with spherical coordinates and no Cartesian ones merges: each
+  // record is converted to Cartesian in its own scan frame and then placed by
+  // the scan's pose, as a Cartesian record is.
+  //
+  // Every skipped scan's declared records stay in `skippedDeclared`, so the
+  // cloud's declared count is the whole file's and never reads as complete
+  // when a scan was left out.
   const warnings: string[] = [...parsed.warnings];
   const scans: E57ScanData[] = [];
   const unplaced: E57ScanData[] = [];
+  let skippedDeclared = 0;
   for (const scan of parsed.scans) {
-    const col = scan.columns;
-    if (!(col.cartesianX && col.cartesianY && col.cartesianZ)) {
+    if (coordinatesOf(scan) === null) {
+      skippedDeclared += scan.declaredRecordCount;
       warnings.push(
-        `Scan "${scan.name}" carries no Cartesian X/Y/Z (spherical-only scans ` +
-          `are not supported) — skipped ${scan.declaredRecordCount.toLocaleString('en-US')} ` +
+        `Scan "${scan.name}" carries neither Cartesian X/Y/Z nor spherical range, ` +
+          `azimuth and elevation: skipped ${scan.declaredRecordCount.toLocaleString('en-US')} ` +
           `point record(s).`,
       );
     } else if (scan.poseRefused) {
+      skippedDeclared += scan.declaredRecordCount;
       // No rotation is substituted for one the file wrote but that cannot be
       // used: any substitute would place the scan wrongly.
       unplaced.push(scan);
       warnings.push(
-        `Scan "${scan.name}" skipped: its ${scan.poseRefused}, so it cannot be placed — ` +
+        `Scan "${scan.name}" skipped: its ${scan.poseRefused}, so it cannot be placed. ` +
           `${scan.declaredRecordCount.toLocaleString('en-US')} point record(s) not loaded.`,
       );
     } else {
@@ -429,9 +578,8 @@ function loadE57Sync(
     );
   }
 
-  // An attribute is merged only when every MERGED scan provides it — a skipped
-  // scan must not veto colour/intensity the merged scans all carry.
-  const has = (field: string): boolean => scans.every((s) => s.columns[field] !== undefined);
+  // Which channels the MERGED scans carry: a skipped scan must not veto colour
+  // or intensity the merged scans carry.
   // Surface normals ride the E57 `nor:` surface-normals extension, so the
   // decoded column is keyed `nor:normalX` — not the bare `normalX` the core
   // Cartesian/colour fields use. Resolve by LOCAL name (via `localName` above)
@@ -443,26 +591,94 @@ function loadE57Sync(
     if (cols[bare]) return bare;
     return Object.keys(cols).find((k) => localName(k) === bare);
   };
-  const carries: Record<'colour' | 'intensity' | 'classification' | 'normals', (s: E57ScanData) => boolean> = {
+  const carries: Record<'colour' | 'intensity' | 'classification' | 'normals' | 'return number', (s: E57ScanData) => boolean> = {
     colour: (s) => !!(s.columns.colorRed && s.columns.colorGreen && s.columns.colorBlue),
     intensity: (s) => s.columns.intensity !== undefined,
     classification: (s) => s.columns.classification !== undefined,
     normals: (s) => !!(normalKey(s.columns, 'X') && normalKey(s.columns, 'Y') && normalKey(s.columns, 'Z')),
+    'return number': (s) => !!(s.columns.returnIndex && s.columns.returnCount),
   };
-  const hasColor = scans.every(carries.colour);
-  const hasIntensity = has('intensity');
-  const hasClassification = has('classification');
+  // A channel some merged scans carry and others lack:
+  //   - colour and intensity are kept for the scans that carry them, and the
+  //     other scans' points are marked missing in `attributeInvalid`, as a
+  //     value the scanner flags invalid is;
+  //   - classification is kept, and the other scans' points are class 0,
+  //     "never classified", which is what they are;
+  //   - normals and return numbers have no missing marker, so they are left
+  //     out of the whole cloud, and the loss is recorded in the cloud's source
+  //     facts (`spectral.channelGaps`), so every export names it and asks for a
+  //     reduced copy.
+  const hasColor = scans.some(carries.colour);
+  const hasIntensity = scans.some(carries.intensity);
+  const hasClassification = scans.some(carries.classification);
   const hasNormals = scans.every(carries.normals);
-  // A channel some merged scans carry and others lack is dropped from the whole
-  // cloud. Say so, naming the scans that lack it. Per-point availability masks,
-  // which would keep the channel for the scans that have it, are future work.
-  for (const [channel, carried] of Object.entries(carries)) {
-    const lacking = scans.filter((s) => !carried(s));
-    if (lacking.length > 0 && lacking.length < scans.length) {
+  const hasReturns = scans.every(carries['return number']);
+  const partial = (channel: keyof typeof carries): E57ScanData[] => {
+    const lacking = scans.filter((s) => !carries[channel](s));
+    return lacking.length < scans.length ? lacking : [];
+  };
+  const lacks = (lacking: readonly E57ScanData[]): string =>
+    `${lacking.length === 1 ? 'scan' : 'scans'} ${scanList(lacking)} ${lacking.length === 1 ? 'does' : 'do'} not carry it`;
+  const colourGap = partial('colour');
+  const intensityGap = partial('intensity');
+  const droppedGaps = (['return number', 'normals'] as const).map((channel) => ({ channel, lacking: partial(channel) }));
+  for (const [channel, lacking] of [['colour', colourGap], ['intensity', intensityGap]] as const) {
+    if (lacking.length > 0) {
       warnings.push(
-        `The ${channel} channel is dropped from the merged cloud: ` +
-          `${lacking.length === 1 ? 'scan' : 'scans'} ${scanList(lacking)} ` +
-          `${lacking.length === 1 ? 'does' : 'do'} not carry it.`,
+        `The ${channel} channel is kept for the scans that carry it; ${lacks(lacking)}, so those points are ` +
+          `marked as having no ${channel}: not shown, left out of statistics, and exported as empty or nan ` +
+          `(LAS 1.4 marks them in an Extra Bytes field; a format that cannot mark them needs a reduced copy).`,
+      );
+    }
+  }
+  const classificationGap = partial('classification');
+  if (classificationGap.length > 0) {
+    warnings.push(
+      `The classification channel is kept for the scans that carry it; ${lacks(classificationGap)}, ` +
+        `so those points are class 0 (never classified).`,
+    );
+  }
+  for (const { channel, lacking } of droppedGaps) {
+    if (lacking.length > 0) {
+      warnings.push(
+        `The ${channel} channel is left out of the merged cloud: ${lacks(lacking)}, and the cloud cannot ` +
+          `hold it for some points only. Every export is a reduced copy that names the loss.`,
+      );
+    }
+  }
+
+  // Per-point time (`timeStamp`, seconds since the scan's acquisitionStart),
+  // decided per scan: absolute GPS time for a scan that declares its start,
+  // the offsets as they are for one that does not (see pointTime.ts). Scan
+  // acquisition dates alone are metadata and change nothing here.
+  const timeMode = e57TimeMode(
+    scans.map((s) => ({ hasTime: s.columns.timeStamp !== undefined, acquisitionStart: s.declaration?.acquisitionStart })),
+  );
+  if (timeMode) {
+    const untimed = scans.filter((s) => s.columns.timeStamp === undefined);
+    const noStart = scans.filter((s) => s.columns.timeStamp !== undefined && s.declaration?.acquisitionStart == null);
+    const noStartText = `${noStart.length === 1 ? 'scan' : 'scans'} ${scanList(noStart)} ${noStart.length === 1 ? 'declares' : 'declare'} no acquisitionStart`;
+    const stationIds = `Each point's point source ID is the number of its scan in the merged cloud, counted from 1.`;
+    if (timeMode === 'offset') {
+      warnings.push(
+        `Point time is kept as seconds since each scan's start, not as GPS time: ${noStartText}. ` +
+          `LAS 1.4 writes the offsets in the Extra Bytes field ${TIME_OFFSET_FIELD}; other outputs need a reduced copy. ${stationIds}`,
+      );
+    } else if (timeMode === 'mixed') {
+      warnings.push(
+        `Point time is GPS time only for the scans that declare their start: ${noStartText}, so the GPS time of their points ` +
+          `is 0 and marked invalid. The Extra Bytes field ${TIME_OFFSET_FIELD} keeps every point's seconds since its own scan's start. ` +
+          `LAS 1.4 writes both; other outputs need a reduced copy. ${stationIds}`,
+      );
+    }
+    if (untimed.length > 0) {
+      warnings.push(
+        `The point time channel is kept for the scans that carry it; ${lacks(untimed)}, so those points are ` +
+          (timeMode === 'gps'
+            ? 'marked as having no time (GPS time 0; LAS 1.4 marks them in an Extra Bytes field, LAS 1.2 needs a reduced copy).'
+            : timeMode === 'mixed'
+              ? `marked as having no time (GPS time 0 marked invalid, ${TIME_OFFSET_FIELD} NaN).`
+              : `written with ${TIME_OFFSET_FIELD} NaN.`),
       );
     }
   }
@@ -473,17 +689,100 @@ function loadE57Sync(
 
   const global = new Float64Array(total * 3);
   const colors = hasColor ? new Uint8Array(total * 3) : undefined;
+  // Colour ranges wider than a byte are also kept at 16 bits; up to 16 bits that is exact.
+  const wideBits = hasColor
+    ? Math.max(...scans.map((s) => Math.max(colorBits(s.colorLimits?.red), colorBits(s.colorLimits?.green), colorBits(s.colorLimits?.blue))))
+    : 8;
+  const rgb16 = wideBits > 8 ? new Uint16Array(total * 3) : undefined;
   const intensity = hasIntensity ? new Uint16Array(total) : undefined;
+  // Each scan's map onto the 16-bit store, and what that store changes. When
+  // it changes any measured value (a raw value rounded or clamped, distinct
+  // values merged by a normalisation, a value outside a normalised range), the
+  // measured values of every scan are kept in `sourceIntensity`, NaN where a
+  // point has none, so ASC and LAS 1.4 write them and LAS 1.2 needs a reduced
+  // copy. Whole numbers from 0 to 65535 stored raw keep no copy.
+  const intensityMaps = new Map<E57ScanData, IntensityMap>();
+  const intensityLosses = new Map<E57ScanData, E57IntensityScanLoss>();
+  if (intensity) {
+    for (const scan of scans) {
+      const values = scan.columns.intensity;
+      if (!values) continue;
+      const map = intensityMapFor(scan);
+      intensityMaps.set(scan, map);
+      const range =
+        map.rule === 'raw'
+          ? { low: 0, high: 65535 }
+          : { low: map.minimum ?? 0, high: map.maximum ?? 65535 };
+      intensityLosses.set(
+        scan,
+        e57IntensityLoss(values, scan.recordCount, { scale: map.scale, bias: map.bias, ...range }, invalidStateOf(scan), scan.columns.isIntensityInvalid),
+      );
+    }
+  }
+  const keepMeasured = [...intensityLosses.values()].some((l) => l.lossy);
+  const sourceIntensity = keepMeasured ? new Float64Array(total).fill(NaN) : undefined;
+  let intensityFacts: SourceIntensityFacts | undefined;
+  if (keepMeasured) {
+    let rounded = 0;
+    let clamped = 0;
+    let rawRounded = 0;
+    let rawClamped = 0;
+    const mergedScans: E57ScanData[] = [];
+    let normalisedClamped = 0;
+    for (const [scan, loss] of intensityLosses) {
+      rounded += loss.rounded;
+      clamped += loss.clamped;
+      if (intensityMaps.get(scan)?.rule === 'raw') {
+        rawRounded += loss.rounded;
+        rawClamped += loss.clamped;
+      } else {
+        if (loss.merged) mergedScans.push(scan);
+        normalisedClamped += loss.clamped;
+      }
+    }
+    const normalised = [...intensityMaps.values()].some((m) => m.rule !== 'raw');
+    intensityFacts = { rounded, clamped, scale: 1, ...(normalised ? { normalised: true as const } : {}) };
+    const n = (k: number): string => k.toLocaleString('en-US');
+    const rawParts = [
+      rawClamped > 0 ? `${n(rawClamped)} clamped to 0 to 65535` : '',
+      rawRounded > 0 ? `${n(rawRounded)} rounded` : '',
+    ];
+    const normalisedParts = [
+      mergedScans.length > 0
+        ? `the normalisation of ${mergedScans.length === 1 ? 'scan' : 'scans'} ${scanList(mergedScans)} gives distinct values the same 16-bit value`
+        : '',
+      normalisedClamped > 0 ? `${n(normalisedClamped)} outside a normalised range clamped to 0 or 65535` : '',
+    ];
+    const parts = [...rawParts, ...normalisedParts].filter(Boolean).join('; ');
+    const lead = normalisedParts.some(Boolean)
+      ? 'The 16-bit intensity store does not hold every measured value'
+      : 'Some intensity values are not whole numbers from 0 to 65535';
+    warnings.push(`${lead} (${parts}). The display uses the 16-bit values; ASC and LAS 1.4 exports write the measured values.`);
+  }
   const classification = hasClassification ? new Uint8Array(total) : undefined;
   const normals = hasNormals ? new Float32Array(total * 3) : undefined;
+  // Measured returns, in the LAS convention: E57 `returnIndex` counts from 0,
+  // a LAS return number from 1; `returnCount` is the LAS number of returns.
+  const returnNumber = hasReturns ? new Uint8Array(total) : undefined;
+  const returnCount = hasReturns ? new Uint8Array(total) : undefined;
   // Per-point validity bits for the colour / intensity this cloud keeps, built
   // only when a merged scan carries a flag column for a kept channel and
   // dropped again below if no point turned out to be flagged.
-  const wantsMask = scans.some(
-    (s) => (colors !== undefined && s.columns.isColorInvalid) || (intensity !== undefined && s.columns.isIntensityInvalid),
-  );
+  const wantsMask =
+    timeMode === 'gps' ||
+    colourGap.length > 0 ||
+    intensityGap.length > 0 ||
+    scans.some(
+      (s) => (colors !== undefined && s.columns.isColorInvalid) || (intensity !== undefined && s.columns.isIntensityInvalid),
+    );
   const attributeInvalid = wantsMask ? new Uint8Array(total) : undefined;
   let anyInvalid = false;
+  // Adjusted standard GPS time ('gps') or seconds since the scan start
+  // ('mixed', 'offset'), float64 throughout. Carried through sanitation in the
+  // `gpsTime` slot, which compacts any per-point float64 column. With offsets,
+  // each point's 1-based scan number rides the point source ID slot.
+  const timeColumn = timeMode ? new Float64Array(total) : undefined;
+  const scanNumber = timeMode === 'mixed' || timeMode === 'offset' ? new Uint16Array(total) : undefined;
 
   // One grid per SCAN. E57 topology is per scan, and this loader emits one
   // merged cloud with no scan boundary in it, so a single merged grid would
@@ -501,12 +800,16 @@ function loadE57Sync(
   }
 
   let w = 0; // running point index across all merged scans
-  // One station per merged scan, structured or unstructured alike (OB-INT-02
-  // populates both — the unstructured path is exactly where pose and
-  // membership are otherwise discarded after being applied, once per scan).
+  // One station per merged scan that declares a pose, structured or
+  // unstructured alike (OB-INT-02 populates both; the unstructured path is
+  // exactly where pose and membership are otherwise discarded after being
+  // applied, once per scan).
   // Pre-sanitation ranges: `w` only ever increments here, so a scan's
   // survivors are already contiguous before sanitation runs (O0 §2.1).
   const preStations: AcquisitionStation[] = [];
+  // scans[k]'s record range, posed or not (stations cover posed scans only).
+  const scanRanges: { start: number; end: number }[] = [];
+  const unposedScanNames: string[] = [];
   const intensityMappings: IntensityScanMapping[] = [];
   let intensityRescaled = false;
   let scanOrdinal = 0;
@@ -515,17 +818,32 @@ function loadE57Sync(
     const scanStart = w;
     const grid = builders.get(scan);
     const col = scan.columns;
-    // The partition above guarantees these columns exist on every merged scan.
+    // The partition above guarantees one complete coordinate triple on every
+    // merged scan: Cartesian X/Y/Z, or spherical range/azimuth/elevation.
+    const spherical = coordinatesOf(scan) === 'spherical';
     const cx = col.cartesianX;
     const cy = col.cartesianY;
     const cz = col.cartesianZ;
-    const invalid = col.cartesianInvalidState;
+    const sr = col.sphericalRange;
+    const sa = col.sphericalAzimuth;
+    const se = col.sphericalElevation;
+    const invalid = invalidStateOf(scan);
+    const rIndex = returnNumber ? col.returnIndex : undefined;
+    const rCount = returnCount ? col.returnCount : undefined;
     const pose: E57Pose | null = scan.pose;
     const cR = colorMapFor(scan.colorLimits?.red);
     const cG = colorMapFor(scan.colorLimits?.green);
     const cB = colorMapFor(scan.colorLimits?.blue);
-    const iMap: IntensityMap = intensity ? intensityMapFor(scan) : { scale: 1, bias: 0, rule: 'raw' };
-    if (intensity) {
+    const wide = [scan.colorLimits?.red, scan.colorLimits?.green, scan.colorLimits?.blue].map(colorMap16);
+    // A scan without a channel the merged cloud keeps marks each of its points missing.
+    const noColour = colors !== undefined && !carries.colour(scan);
+    const noIntensity = intensity !== undefined && !carries.intensity(scan);
+    const gapBits = (noColour ? ATTR_COLOUR_INVALID : 0) | (noIntensity ? ATTR_INTENSITY_INVALID : 0);
+    if (gapBits !== 0) anyInvalid = true;
+    const iMap: IntensityMap = intensityMaps.get(scan) ?? { scale: 1, bias: 0, rule: 'raw' };
+    // A 4-byte float is kept as the shortest decimal that reads back as the same float.
+    const singleFloat = scan.fields.some((f) => f.name === 'intensity' && f.type === 'float' && f.floatBytes === 4);
+    if (intensity && !noIntensity) {
       const { rule, minimum, maximum } = iMap;
       intensityMappings.push({
         scan: scan.name,
@@ -542,6 +860,12 @@ function loadE57Sync(
     const intensityFlags = intensity ? col.isIntensityInvalid : undefined;
     let colourFlagged = 0;
     let intensityFlagged = 0;
+    const timeStamps = timeColumn ? col.timeStamp : undefined;
+    const timeFlags = timeStamps ? col.isTimeStampInvalid : undefined;
+    // Each scan counts from its own start. GPS seconds minus 1e9 first, so
+    // the large base is subtracted exactly before the offset is added.
+    const timeBase = timeMode === 'gps' && timeStamps ? scan.declaration!.acquisitionStart! - ADJUSTED_STANDARD_GPS_OFFSET : 0;
+    let timeFlagged = 0;
     // Resolve the (possibly namespaced) normal columns once per scan, not per
     // point. `hasNormals` guarantees all three keys resolve on every merged scan.
     const nX = normals ? col[normalKey(col, 'X')!] : undefined;
@@ -558,6 +882,7 @@ function loadE57Sync(
         continue;
       }
       grid?.place(i, w);
+      if (gapBits !== 0 && attributeInvalid) attributeInvalid[w] |= gapBits;
       if (colourFlags && colourFlags[i] !== 0) {
         colourFlagged++;
         if (attributeInvalid) attributeInvalid[w] |= ATTR_COLOUR_INVALID;
@@ -566,10 +891,41 @@ function loadE57Sync(
         intensityFlagged++;
         if (attributeInvalid) attributeInvalid[w] |= ATTR_INTENSITY_INVALID;
       }
+      if (scanNumber) scanNumber[w] = scanOrdinal;
+      if (timeColumn) {
+        const t = timeStamps ? timeStamps[i] : NaN;
+        if (timeStamps && !(timeFlags && timeFlags[i] !== 0) && Number.isFinite(t)) {
+          timeColumn[w] = timeBase + t;
+        } else {
+          if (timeStamps) timeFlagged++;
+          if (timeMode === 'gps') {
+            timeColumn[w] = 0;
+            if (attributeInvalid) attributeInvalid[w] |= ATTR_TIME_INVALID;
+            anyInvalid = true;
+          } else {
+            timeColumn[w] = NaN;
+          }
+        }
+      }
 
-      let px = cx[i];
-      let py = cy[i];
-      let pz = cz[i];
+      let px: number;
+      let py: number;
+      let pz: number;
+      if (spherical) {
+        // ASTM E2807: azimuth is measured from +X toward +Y in the XY plane,
+        // elevation from the XY plane toward +Z, both in radians.
+        const range = sr[i];
+        const azimuth = sa[i];
+        const elevation = se[i];
+        const horizontal = range * Math.cos(elevation);
+        px = horizontal * Math.cos(azimuth);
+        py = horizontal * Math.sin(azimuth);
+        pz = range * Math.sin(elevation);
+      } else {
+        px = cx[i];
+        py = cy[i];
+        pz = cz[i];
+      }
       if (pose) {
         const r = rotate(px, py, pz, pose.rotation);
         px = r[0] + pose.translation[0];
@@ -584,12 +940,27 @@ function loadE57Sync(
         colors[w * 3] = clampByte(col.colorRed[i] * cR.scale + cR.bias);
         colors[w * 3 + 1] = clampByte(col.colorGreen[i] * cG.scale + cG.bias);
         colors[w * 3 + 2] = clampByte(col.colorBlue[i] * cB.scale + cB.bias);
+        if (rgb16) {
+          const v = [col.colorRed[i], col.colorGreen[i], col.colorBlue[i]];
+          for (let c = 0; c < 3; c++) {
+            const m = wide[c];
+            rgb16[w * 3 + c] = m ? clampU16(Math.round(v[c] * m.scale + m.bias)) : colors[w * 3 + c] * 257;
+          }
+        }
       }
       if (intensity && col.intensity) {
         intensity[w] = clampU16(col.intensity[i] * iMap.scale + iMap.bias);
+        if (sourceIntensity && !(intensityFlags && intensityFlags[i] !== 0)) {
+          const v = col.intensity[i];
+          sourceIntensity[w] = Number.isFinite(v) ? (singleFloat ? shortestFloat32(v) : v) : NaN;
+        }
       }
       if (classification && col.classification) {
         classification[w] = clampByte(col.classification[i]);
+      }
+      if (returnNumber && returnCount && rIndex && rCount) {
+        returnNumber[w] = clampByte(rIndex[i] + 1);
+        returnCount[w] = clampByte(rCount[i]);
       }
       if (normals && nX && nY && nZ) {
         let nx = nX[i];
@@ -624,13 +995,38 @@ function loadE57Sync(
           `(or the attribute is omitted where the format has no null).`,
       );
     }
-    preStations.push({
-      id: `scan-${scanOrdinal}`,
-      source: 'e57-scan',
-      pose: stationPoseForScan(pose),
-      recordRange: { start: scanStart, end: w },
-      originStatus: 'DECLARED',
-    });
+    if (timeFlagged > 0) {
+      warnings.push(
+        `Scan "${scan.name}" flags ${timeFlagged.toLocaleString('en-US')} point(s) with invalid time. Their positions are kept; ` +
+          (timeMode === 'gps'
+            ? 'their GPS time is written as 0 and marked invalid (LAS 1.4 marks it in an Extra Bytes field, LAS 1.2 needs a reduced copy).'
+            : timeMode === 'mixed' && scan.declaration?.acquisitionStart != null
+              ? `their GPS time is written as 0 and marked invalid, and their ${TIME_OFFSET_FIELD} as NaN.`
+              : `their ${TIME_OFFSET_FIELD} is written as NaN.`),
+      );
+    }
+    // A scan without a pose element has no declared scanner position, so it
+    // gets no station: its records stay in the cloud but outside every
+    // station range, and station-based analysis builds no rays from them.
+    scanRanges.push({ start: scanStart, end: w });
+    if (pose) {
+      preStations.push({
+        id: `scan-${scanOrdinal}`,
+        source: 'e57-scan',
+        pose: stationPoseForScan(pose),
+        recordRange: { start: scanStart, end: w },
+        originStatus: 'DECLARED',
+      });
+    } else {
+      unposedScanNames.push(scan.name);
+    }
+  }
+  if (unposedScanNames.length > 0 && preStations.length > 0) {
+    warnings.push(
+      `${unposedScanNames.map((n) => `Scan "${n}"`).join(', ')} ` +
+        `${unposedScanNames.length === 1 ? 'has' : 'have'} no pose, so the scanner position is unknown. ` +
+        `The points are placed in the file's coordinates and left out of station-based analysis.`,
+    );
   }
 
   // Defence in depth: the merge must write EXACTLY the count it declared.
@@ -639,7 +1035,7 @@ function loadE57Sync(
   // the origin — the corruption class this whole partition exists to prevent.
   if (w !== total) {
     throw new Error(
-      `E57: merged ${w} points but counted ${total} — internal merge/count mismatch.`,
+      `E57: merged ${w} points but counted ${total}: internal merge/count mismatch.`,
     );
   }
 
@@ -665,12 +1061,10 @@ function loadE57Sync(
   // warning list the skipped-scan and normalised-pose notes already use.
   const clean = sanitizeAndRecenter(
     global,
-    { colors, intensity, classification, normals, ...(anyInvalid ? { attributeInvalid } : {}) },
+    { colors, rgb16, intensity, sourceIntensity, classification, normals, returnNumber, returnCount, gpsTime: timeColumn, pointSourceId: scanNumber, ...(anyInvalid ? { attributeInvalid } : {}) },
     // Asked for whenever a grid OR the station sidecar depends on the answer.
-    // `preStations` is non-empty whenever `scans` is (one station per merged
-    // scan), which is always true here (an earlier check throws on `total ===
-    // 0`), so this is effectively always-on for E57 now — the station sidecar
-    // is exactly the case that previously needed no witness at all.
+    // `preStations` holds one station per merged scan that declares a pose,
+    // so a file with no pose anywhere needs no witness for it.
     { witness: frames.length > 0 || preStations.length > 0 },
   );
   if (clean.warning) warnings.push(clean.warning);
@@ -690,7 +1084,7 @@ function loadE57Sync(
   // decoded counts stay equal and no warning is added.
   if (stride > 1) {
     warnings.push(
-      `Read as a sample: one record per ${stride} (stride ${stride}) — ` +
+      `Read as a sample: one record per ${stride} (stride ${stride}). ` +
         `${total.toLocaleString('en-US')} of ${plan.sourceCount.toLocaleString('en-US')} ` +
         `declared point records. Reading every record needs about ` +
         `${formatByteSize(plan.fullDecodeEstimateBytes)}, above the ` +
@@ -731,21 +1125,84 @@ function loadE57Sync(
           clean.witness,
         ) ?? undefined);
 
+  // Kept only when the 8-bit colours cannot restore it; past 16 bits even it is a reduction.
+  const wideRgb = clean.attributes.rgb16 && !rgb16IsExact(clean.attributes.rgb16) ? clean.attributes.rgb16 : undefined;
+  const keptRgb16 = wideBits <= 16 ? wideRgb : undefined;
+  // Points of the scans that carry a channel left out of the whole cloud,
+  // counted after sanitation; scanRanges[k] holds scans[k]'s record range.
+  const survivors = (start: number, end: number): number => {
+    const witness = clean.witness;
+    if (!witness || witness.sourceCount !== total) return end - start;
+    let n = 0;
+    for (let i = start; i < end; i++) if (outputRecordFor(witness, i) >= 0) n++;
+    return n;
+  };
+  const channelGaps: ChannelGap[] = [];
+  for (const { channel, lacking } of droppedGaps) {
+    if (lacking.length === 0) continue;
+    let measured = 0;
+    let without = 0;
+    scans.forEach((scan, k) => {
+      const range = scanRanges[k];
+      if (!range) return;
+      const n = survivors(range.start, range.end);
+      if (lacking.includes(scan)) without += n;
+      else measured += n;
+    });
+    if (measured > 0) channelGaps.push({ channel: channel === 'return number' ? 'return numbers' : 'normals', measured, without });
+  }
+  const measuredFacts = intensityFacts && clean.attributes.sourceIntensity ? intensityFacts : undefined;
+  // 'mixed' holds offsets until here: the absolute time of the scans with a
+  // start is made from them, and the other points are marked invalid.
+  const heldTime = clean.attributes.gpsTime;
+  const scanOf = clean.attributes.pointSourceId;
+  let attributeMask = clean.attributes.attributeInvalid;
+  let gpsTime = timeMode === 'gps' ? heldTime : undefined;
+  if (timeMode === 'mixed' && heldTime && scanOf) {
+    attributeMask ??= new Uint8Array(heldTime.length);
+    const starts = scans.map((s) => (s.columns.timeStamp !== undefined ? (s.declaration?.acquisitionStart ?? null) : null));
+    gpsTime = gpsFromOffsets(heldTime, scanOf, starts, attributeMask, ATTR_TIME_INVALID);
+  }
+  const offsetBytes = (timeMode === 'offset' || timeMode === 'mixed') && heldTime ? timeOffsetExtraBytes(heldTime) : undefined;
+  const offsetMeaning = timeMode === 'mixed'
+    ? `${TIME_OFFSET_FIELD} (point time in seconds since each scan's start, the only time of the points whose scan declares no start)`
+    : `${TIME_OFFSET_FIELD} (point time in seconds since the scan start)`;
+  const spectral: SourceSpectral | undefined =
+    wideRgb || channelGaps.length > 0 || measuredFacts || gpsTime || offsetBytes
+      ? {
+          ...(wideRgb ? { rgb: 'full' as const, ...(wideBits > 16 ? { rgbStored: `${wideBits}-bit` } : {}) } : {}),
+          ...(channelGaps.length > 0 ? { channelGaps } : {}),
+          ...(measuredFacts ? { intensity: measuredFacts } : {}),
+          ...(gpsTime ? { pointTime: true as const } : {}),
+          ...(offsetBytes ? { extraBytes: 8, extraBytesFields: [offsetMeaning] } : {}),
+        }
+      : undefined;
+
   return new PointCloud({
     positions: clean.positions,
     organizedRange,
     acquisitionStations,
     colors: clean.attributes.colors,
+    ...(keptRgb16 ? { rgb16: keptRgb16 } : {}),
     intensity: clean.attributes.intensity,
+    sourceIntensity: clean.attributes.sourceIntensity,
     classification: clean.attributes.classification,
     normals: clean.attributes.normals,
-    attributeInvalid: clean.attributes.attributeInvalid,
+    ...(clean.attributes.returnNumber && clean.attributes.returnCount
+      ? { returnNumber: clean.attributes.returnNumber, returnCount: clean.attributes.returnCount }
+      : {}),
+    attributeInvalid: attributeMask,
+    ...(gpsTime ? { gpsTime } : {}),
+    ...(scanOf && offsetBytes ? { pointSourceId: scanOf } : {}),
+    ...(offsetBytes ?? {}),
     origin: clean.origin,
     sourceFormat: 'e57',
     name,
     // The points that survived sanitation: a point dropped as non-finite is not
-    // a point of the file the cloud falls short of.
-    declaredPointCount: stride > 1 ? plan.sourceCount : total - clean.excludedCount,
+    // a point of the file the cloud falls short of. A skipped scan's records
+    // ARE points of the file, so they stay in the declared total and the cloud
+    // reads as a part of the file rather than all of it.
+    declaredPointCount: (stride > 1 ? plan.sourceCount : total - clean.excludedCount) + skippedDeclared,
     decodedPointCount: total - clean.excludedCount,
     loadStride: stride,
     metadata: {
@@ -754,6 +1211,8 @@ function loadE57Sync(
         ? { intensityNormalisation: { rescaled: intensityRescaled, scans: intensityMappings } }
         : {}),
       e57FullDecodeEstimateBytes: plan.fullDecodeEstimateBytes,
+      ...(gpsTime ? { gpsTimeType: 'adjusted-standard' as const } : {}),
+      ...(spectral ? { spectral } : {}),
     },
   });
 }

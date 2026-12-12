@@ -123,6 +123,12 @@ export function setCheckbox(root: FakeEl, text: string, on: boolean): void {
   box.fire('change');
 }
 
+/** Tick a box the user can see: its row must be in view. */
+export function tickShown(root: FakeEl, text: string): void {
+  expect(checkRow(root, text)?.hidden, `"${text}" is not in view`).toBe(false);
+  setCheckbox(root, text, true);
+}
+
 export const exportStatus = (root: FakeEl): FakeEl => root.findByClass('olv-export-status')[0];
 export const exportNote = (root: FakeEl): FakeEl => root.findByClass('olv-export-summary-note')[0];
 

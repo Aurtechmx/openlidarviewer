@@ -51,9 +51,9 @@ const withProvenance = (
  */
 const CANDIDATES: readonly ColorModeRecommendation[] = (
   [
-    { mode: 'rgb', reason: 'true colour — the scan carries per-point RGB' },
-    { mode: 'classification', reason: 'classified scan — the ASPRS classes read the structure' },
-    { mode: 'intensity', reason: 'intensity — return strength shows surface detail' },
+    { mode: 'rgb', reason: 'true colour: the scan carries per-point RGB' },
+    { mode: 'classification', reason: 'classified scan: the ASPRS classes read the structure' },
+    { mode: 'intensity', reason: 'intensity: return strength shows surface detail' },
   ] satisfies ReadonlyArray<Omit<ColorModeRecommendation, 'derived'>>
 ).map(withProvenance);
 
@@ -76,7 +76,7 @@ const MIN_CLASSIFIED_FRACTION = 0.4;
  */
 const FALLBACK: ColorModeRecommendation = withProvenance({
   mode: 'elevation',
-  reason: 'coloured by height — the reliable default when no richer channel exists',
+  reason: 'coloured by height: the reliable default when no richer channel exists',
 });
 
 /**
@@ -88,7 +88,7 @@ const FALLBACK: ColorModeRecommendation = withProvenance({
  */
 const UNIFORM_RGB_FALLBACK: ColorModeRecommendation = withProvenance({
   mode: 'elevation',
-  reason: 'coloured by height — the scan carries RGB, but too uniform to read',
+  reason: 'coloured by height: the scan carries RGB, but too uniform to read',
 });
 
 /**
@@ -106,7 +106,7 @@ const UNIFORM_RGB_FALLBACK: ColorModeRecommendation = withProvenance({
  */
 const DEGENERATE_CLASS_FALLBACK: ColorModeRecommendation = withProvenance({
   mode: 'elevation',
-  reason: 'coloured by height — the scan carries classes, but too few points are classified to read',
+  reason: 'coloured by height: the scan carries classes, but too few points are classified to read',
 });
 
 /**

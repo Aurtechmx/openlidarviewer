@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const stamp = vi.fn(async (blob: Blob, _ctx: unknown) => blob);
-const banner = vi.fn(async (blob: Blob, _scope: string) => blob);
+const banner = vi.fn(async (blob: Blob, _scope: string, _credits?: readonly string[]) => blob);
 vi.mock('../src/lazyChunks', () => ({
   loadExportStudio: async () => ({ stampFigureProvenanceOntoBlob: stamp }),
   loadScanReportRenderer: async () => ({ composeClassScopeBannerOntoBlob: banner }),
@@ -23,6 +23,12 @@ function viewer(over: Partial<SnapshotViewer> = {}): SnapshotViewer {
 describe('Save view snapshot', () => {
   beforeEach(() => { stamp.mockClear(); banner.mockClear(); });
 
+  it('prints a source credit apart from the class banner', async () => {
+    const v = viewer({ figureViewContext: () => ({ crs: null, colorMode: 'elevation', camera: null, clip: null, sourceCredits: ['© Agency. Survey, 2022. Source https://x. Terms: y.'] }) });
+    await saveSnapshot({ viewer: v, classScopeStamp: () => '', referencePlaneNote: () => null, onError: vi.fn(), download: vi.fn() });
+    expect(banner).toHaveBeenCalledWith(expect.anything(), '', ['© Agency. Survey, 2022.']);
+  });
+
   it('burns what is placed, stamps the scope, and records a drawn reference plane in the provenance', async () => {
     const v = viewer();
     const download = vi.fn();
@@ -30,7 +36,7 @@ describe('Save view snapshot', () => {
     const now = () => new Date(2026, 9, 25, 14, 3, 9);
     await saveSnapshot({ viewer: v, classScopeStamp: () => 'showing 3 of 5 classes', referencePlaneNote: () => 'Reference plane, not measured terrain. Orientation: Horizontal', onError: vi.fn(), download, toast, baseName: () => 'site-42', now });
     expect(v.snapshot).toHaveBeenCalledWith({ annotations: false, measurements: true, colorbar: true });
-    expect(banner).toHaveBeenCalledWith(expect.any(Blob), 'showing 3 of 5 classes');
+    expect(banner).toHaveBeenCalledWith(expect.any(Blob), 'showing 3 of 5 classes', []);
     expect(stamp.mock.calls[0][1]).toMatchObject({ colorMode: 'elevation', referencePlane: 'Reference plane, not measured terrain. Orientation: Horizontal' });
     expect(download).toHaveBeenCalledWith(expect.any(Blob), 'site-42-view-20261025-140309.png');
     expect(toast).toHaveBeenCalledWith('Snapshot saved as site-42-view-20261025-140309.png.');

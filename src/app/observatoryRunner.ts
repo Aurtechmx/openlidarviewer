@@ -66,7 +66,8 @@ export interface ObservatoryRunner {
    *
    * Called by `terrainAnalysisRunner.ts`'s own `abortAndClearCache()` on
    * exactly the same event set as every other derived layer: scan close, a
-   * different scan loading, a CRS change, a classification edit.
+   * different scan loading, a CRS change, a classification edit on a scan the
+   * held terrain result read.
    */
   abortAndClearCache(): void;
   /** The panel calls this once, the moment it actually draws an overlay, so there is something for `abortAndClearCache` to clear. A no-op call before that (or after) is safe. */

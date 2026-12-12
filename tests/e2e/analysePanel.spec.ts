@@ -108,7 +108,9 @@ test('after running on a scan: readiness, chips, recommendations, and gated expo
   // height + relief), with one sample hint and one PNG export for them all.
   await expect(page.locator('.olv-analyse-surface-stat').first()).toContainText(/height|Slope/i);
   await expect(page.locator('canvas.olv-analyse-raster').first()).toBeVisible();
-  await expect(page.locator('.olv-analyse-relief-toggle')).toContainText(/Multi-directional/i);
+  await expect(page.locator('.olv-analyse-relief-toggle').first()).toContainText(/Multi-directional/i);
+  await page.getByRole('checkbox', { name: 'Show ground support', exact: true }).check();
+  await expect(page.getByText('Filled from neighbouring cells')).toBeVisible();
   await expect(page.getByText('Click the map to sample a point.')).toHaveCount(1);
   await expect(page.locator('.olv-analyse-surface-dl', { hasText: 'Export PNG' })).toHaveCount(1);
   await expect(page.getByRole('combobox', { name: 'Map to export' })).toBeVisible();
@@ -141,31 +143,35 @@ test('after running on a scan: readiness, chips, recommendations, and gated expo
   await openAnalysePage(page, 'contours');
   await expect(page.locator('.olv-analyse-contour-deliverable')).not.toHaveClass(/olv-hidden/, { timeout: 20_000 });
 
-  // Vector export: the GeoJSON button is visible and (exploratory ⇒ not blocked)
-  // enabled.
+  // Vector export: this PLY has no CRS, so the WGS 84 GeoJSON cannot be written
+  // and its button is off with the reason: no coordinate system, so nothing to
+  // convert and no source-CRS GeoJSON to point to. DXF writes in the scan's own frame (exploratory, so not
+  // blocked) and stays enabled.
   const geojson = page.locator('.olv-cs-export-btn', { hasText: /^GeoJSON$/ });
   await expect(geojson).toBeVisible();
-  await expect(geojson).toBeEnabled();
-  // The printable map-sheet export is the "Map sheet → PDF" button, offered
-  // alongside the vector formats (it opens the pre-export dialog via the panel's
-  // backing map-PDF target).
-  const mapPdf = page.locator('.olv-cs-export-btn', { hasText: /^PDF$/ });
+  await expect(geojson).toBeDisabled();
+  await expect(geojson).toHaveAttribute('title', /This scan has no coordinate system, so it cannot be converted to longitude and latitude\./);
+  await expect(geojson).not.toHaveAttribute('title', /source CRS/);
+  await expect(page.locator('.olv-cs-export-btn', { hasText: /^DXF$/ })).toBeEnabled();
+  // The printable map sheet is the main "Contour map sheet (PDF)" button, above
+  // the other formats (it opens the pre-export dialog via the panel's backing
+  // map-PDF target).
+  const mapPdf = page.locator('.olv-cs-export-btn', { hasText: /^Contour map sheet \(PDF\)$/ });
   await expect(mapPdf).toBeVisible();
   await expect(mapPdf).toBeEnabled();
-  // The "not survey-grade" honesty caveat must be visible. When BOTH the DEM and
-  // contour-preview caveats apply, P12 consolidates them into ONE banner
-  // (`.olv-analyse-dem-note`, which lives inside the now-revealed deliverable)
-  // and leaves the standalone contour note empty; when only the contour caveat
-  // applies it stays in `.olv-analyse-export-note`. Assert the disclosure
-  // wherever the consolidation places it.
-  await expect(
-    page
-      .locator('.olv-analyse-export-note, .olv-analyse-dem-note')
-      .filter({ hasText: /not survey-grade/i }),
-  ).toBeVisible();
-  // The DEM raster package is offered as the primary data-package export and
-  // stays enabled regardless of the contour gate (a bare-earth raster is valid
-  // either way).
+  // The "not survey-grade" honesty caveat must be visible: Contour Studio's
+  // Claim line states it, and the panel's one-line note inside that line says
+  // why the exports are previews.
+  const claim = page.locator('.olv-analyse-contour-deliverable .olv-cs-ladder-claim');
+  await expect(claim).toBeVisible();
+  await expect(claim).toContainText(/not survey-grade/i);
+  await expect(claim.locator('.olv-analyse-dem-note')).toContainText('exports are previews, not survey-grade.');
+  // GeoJSON, DXF and the complete package are in view; PNG, SVG, the DEM
+  // package and the report fold under one line that names them.
+  await expect(page.locator('.olv-cs-export-quick .olv-cs-export-btn')).toHaveText(['GeoJSON', 'DXF', 'Complete (ZIP)']);
+  await page.locator('.olv-cs-more > summary').click();
+  // The DEM raster package stays enabled regardless of the contour gate (a
+  // bare-earth raster is valid either way).
   const dem = page.locator('.olv-cs-export-btn', { hasText: /^DEM \(ZIP\)$/ });
   await expect(dem).toBeVisible();
   await expect(dem).toBeEnabled();
@@ -188,6 +194,8 @@ async function openDemExport(page: Page, drop: (page: Page) => Promise<void>) {
   await page.locator('.olv-analyse-run').click();
   // Contour Studio is on the Contours page, under Terrain; Make contours opens it.
   await openAnalysePage(page, 'contours');
+  // The DEM package and its options are under More.
+  await page.locator('.olv-cs-more > summary').click();
   const dem = page.locator('.olv-cs-export-btn', { hasText: /^DEM \(ZIP\)$/ });
   return async (): Promise<{ zip: Uint8Array; entry: (suffix: string) => Uint8Array | null }> => {
     const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), dem.click()]);
@@ -209,7 +217,9 @@ test('the DEM package carries the sensitivity and attention rasters only when th
   await expect(include).not.toBeChecked();
   await expect(attention).not.toBeChecked();
   const box = page.locator('.olv-analyse-dem-sensitivity');
-  await expect(box).toContainText('Members that match the canonical settings add no spread.');
+  // The options sit under the DEM (ZIP) button they change.
+  await expect(page.locator('.olv-cs-export-group', { hasText: 'Package' }).locator('.olv-analyse-dem-sensitivity')).toBeVisible();
+  await expect(box).toContainText('Runs the terrain model three more times.');
   await expect(box).toContainText('Level 0 means no reason was found');
 
   const off = await download();

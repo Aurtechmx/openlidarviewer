@@ -4,8 +4,9 @@
  * it combined several inputs. A newer export cancels a hash still running for
  * an older one; the export button keeps its busy text meanwhile.
  */
-import { analysisSourceDigest } from './exportDigests';
+import { analysisCredits, analysisSourceDigest } from './exportDigests';
 import { sourceDigestReady } from '../io/sourceFiles';
+import { analysisInputsOf, recordAnalysisInputs } from '../io/streamedClouds';
 import { exportDigests, type ExportDigests } from '../science/exportDigestRecord';
 import type { CrsOriginInput } from '../science/crsOrigin';
 
@@ -26,7 +27,14 @@ export async function terrainExportDigests(host: TerrainDigestHost, result: obje
   const abort = (running = new AbortController());
   const id = host.getActiveScanId?.() ?? null;
   const cloud = id ? host.getFeatureCloud?.(id) ?? null : null;
-  return exportDigests(await analysisSourceDigest(result, cloud, abort.signal), host.getMapContext?.()?.crs ?? null);
+  const credits = analysisCredits(result, cloud);
+  return exportDigests(await analysisSourceDigest(result, cloud, abort.signal), host.getMapContext?.()?.crs ?? null, undefined, credits);
+}
+
+/** Give `copy`, made from the terrain result `from`, the inputs recorded on `from`, so its exports name the same source files. */
+export function withSourcesOf<T extends object>(from: object, copy: T): T {
+  recordAnalysisInputs(copy, analysisInputsOf(from));
+  return copy;
 }
 
 /** True when an export of the active scan would not wait for its source checksum. */

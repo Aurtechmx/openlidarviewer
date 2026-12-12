@@ -13,7 +13,9 @@ import type { CrsInfo } from '../src/io/crs';
 const SOURCE_WKT = 'PROJCS["WGS 84 / UTM zone 12N",AUTHORITY["EPSG","32612"]]';
 
 function cloud(): PointCloud {
-  const crs: CrsInfo = { kind: 'projected', name: 'WGS 84 / UTM zone 12N', epsg: 32612, wkt: SOURCE_WKT } as unknown as CrsInfo;
+  // A metre grid, as a LAS in this CRS declares: heights with no unit at all
+  // would refuse an Assign or Reproject into a length CRS.
+  const crs: CrsInfo = { kind: 'projected', name: 'WGS 84 / UTM zone 12N', epsg: 32612, wkt: SOURCE_WKT, linearUnit: 'metre', linearUnitToMetres: 1 } as unknown as CrsInfo;
   return new PointCloud({
     positions: Float32Array.from([0, 0, 0, 10, 20, 1, 30, 40, 2]),
     origin: [400000, 4000000, 100],

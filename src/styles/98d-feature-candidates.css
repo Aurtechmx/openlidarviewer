@@ -34,7 +34,7 @@
 
 .olv-feature-launcher-message {
   margin: 6px 0 10px;
-  font-size: var(--text-sm);
+  font-size: var(--text-body); line-height: var(--leading-body);
   color: var(--text-dim);
 }
 

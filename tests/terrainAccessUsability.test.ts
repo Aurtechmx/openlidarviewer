@@ -160,7 +160,7 @@ describe('profile form', () => {
     const form = rec(lab.buildProfileForm(() => {}, null).element);
     const tips: string[] = [];
     const walk = (n: RecordingEl): void => {
-      if (n.className === 'olv-ta-segmented-btn' && n.dataset.tip) tips.push(n.dataset.tip);
+      if (n.className.split(' ').includes('olv-ta-segmented-btn') && n.dataset.tip) tips.push(n.dataset.tip);
       n.children.forEach(walk);
     };
     walk(form);

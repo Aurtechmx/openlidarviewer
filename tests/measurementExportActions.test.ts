@@ -17,6 +17,7 @@
 
 import { resolveExportDigests } from '../src/export/exportDigests';
 import { measurementCsvProvenance, provenanceSidecarName } from '../src/export/exportProvenanceLines';
+import { CLASS_ORIGIN_UNKNOWN_TEXT } from '../src/export/clearedClassNote';
 import { describe, it, expect, vi } from 'vitest';
 import {
   exportMeasurementsFile,
@@ -229,7 +230,7 @@ describe('exportMeasurementsFile — landing local points in the source frame', 
   });
 
   it('reads the sidecar basis from the export frame\'s source when no hook is given', async () => {
-    const key = { pointCount: 400, sourceDeclaredPointCount: 4000, classificationProvenance: 'source' };
+    const key = { pointCount: 400, sourceDeclaredPointCount: 4000, classificationProvenance: 'source', classHandEdits: true };
     const r = deps({
       geo: () => ({ origin: [0, 0, 0], crsName: 'WGS 84 / UTM zone 12N', name: 'site/scan.laz', source: { key, streamed: false } }),
       activeClassificationEpoch: () => 3,
@@ -238,6 +239,27 @@ describe('exportMeasurementsFile — landing local points in the source frame', 
     const lines = r.downloads[1].text.trimEnd().split('\n');
     expect(lines).toContain('Point basis: display sample (400 of 4,000 points)');
     expect(lines).toContain('Classes edited in app: yes');
+  });
+
+  it('says the origin is unknown, never "no", for codes an earlier build changed', async () => {
+    const sidecar = async (key: object, epoch: number): Promise<string[]> => {
+      const r = deps({
+        geo: () => ({ origin: [0, 0, 0], crsName: 'WGS 84 / UTM zone 12N', name: 'site/scan.laz', source: { key, streamed: false } }),
+        activeClassificationEpoch: () => epoch,
+      });
+      await exportMeasurementsFile('csv', r.deps);
+      return r.downloads[1].text.trimEnd().split('\n');
+    };
+    const unknown = { pointCount: 400, classificationProvenance: 'source', classMark: { state: 'source', frame: 0, originUnknown: true } };
+    const line = (lines: string[]) => lines.find((l) => l.startsWith('Classes edited in app:'));
+    expect(line(await sidecar(unknown, 0))).toBe(`Classes edited in app: origin unknown (${CLASS_ORIGIN_UNKNOWN_TEXT})`);
+    expect(line(await sidecar(unknown, 2))).toBe(`Classes edited in app: origin unknown (${CLASS_ORIGIN_UNKNOWN_TEXT})`);
+    // Hand edits come from the class edit history, not the epoch.
+    expect(line(await sidecar({ ...unknown, classHandEdits: true }, 2))).toBe(`Classes edited in app: origin unknown (${CLASS_ORIGIN_UNKNOWN_TEXT}); edited by hand since`);
+    // Codes a file says were edited by hand in an earlier session are not "no" either.
+    const earlier = { pointCount: 400, classificationProvenance: 'source', classMark: { state: 'source', frame: 0, edited: true } };
+    expect(line(await sidecar(earlier, 0))).toBe('Classes edited in app: yes, in an earlier session (as the source file records)');
+    expect(line(await sidecar({ pointCount: 400, classificationProvenance: 'source' }, 0))).toBe('Classes edited in app: no');
   });
 
   it('a GeoJSON export shows no sidecar toast', async () => {

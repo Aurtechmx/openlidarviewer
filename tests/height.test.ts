@@ -209,6 +209,7 @@ describe('vertical CRS codes checked against the EPSG dataset', () => {
     [5798, 'orthometric', 1], // EGM84 height
     [5612, 'depth', 1], // Baltic 1977 depth, not EGM84
     [5728, 'orthometric', 1], // LN02 height
+    [5621, 'orthometric', 1], // EVRF2007 height
   ] as const)('EPSG:%i is %s with %f m per unit', (code, ref, m) => {
     expect(verticalReferenceFromDatum({ verticalEpsg: code })).toBe(ref);
     expect(knownVerticalCrs(code)?.metresPerUnit).toBeCloseTo(m, 12);

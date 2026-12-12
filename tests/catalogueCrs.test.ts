@@ -78,7 +78,8 @@ describe('catalogue CRS assertion', () => {
     expect(crs.verticalEpsg).toBe(5728);
     expect(crs.verticalDatum).toBe('LN02 height');
     expect(crs.catalogue).toBe('swisstopo LV95');
-    for (const other of CURATED_LOCATIONS.filter((l) => l !== SWISS)) {
+    const asserted = new Set(Object.keys(CATALOGUE_CRS_ASSERTIONS));
+    for (const other of CURATED_LOCATIONS.filter((l) => !asserted.has(l.streamUrl))) {
       expect(catalogueCrsFor(other.streamUrl)).toBeNull();
     }
     expect(catalogueCrsFor('https://example.com/2485_1109.copc.laz')).toBeNull();
@@ -157,5 +158,81 @@ describe('catalogue CRS assertion', () => {
     expect(svc.current()?.epsg).toBe(21781);
     svc.setOverride({ override: { epsg: null, kind: 'detected' }, detected, source: 'copc-meta' });
     expect(svc.current()?.source).toBe('catalog-tile');
+  });
+});
+
+const SLOVENIA = CURATED_LOCATIONS.find((l) => l.id === 'flai-si-clss-2023')!;
+
+/** The Slovenian tile's header structure: COPC records only, no CRS record. */
+function slovenianLikeCopc(): ArrayBuffer {
+  const synth = buildSyntheticCopc({
+    scale: [0.01, 0.01, 0.01],
+    offset: [433000, 100000, 0],
+    center: [433500, 100500, 400],
+    halfsize: 500,
+    headerMin: [433000, 100000, 300],
+    headerMax: [433999.99, 100999.99, 500],
+    spacing: 5,
+  });
+  return synth.buffer;
+}
+
+describe('catalogue CRS assertion for the Slovenian GURS tile', () => {
+  it('asserts the native EPSG in metres and leaves the vertical datum unknown', () => {
+    const crs = catalogueCrsFor(SLOVENIA.streamUrl)!;
+    expect(crs.epsg).toBe(SLOVENIA.nativeEpsg);
+    expect(crs.linearUnit).toBe('metre');
+    expect(crs.isGeographic).toBe(false);
+    expect(crs.verticalEpsg).toBeUndefined();
+    expect(crs.verticalDatum).toBeUndefined();
+    expect(crs.verticalLinearUnit).toBeUndefined();
+    expect(crs.catalogue).toBe('FLAI catalog D96/TM');
+  });
+
+  it('a streamed tile with no CRS record gets it, a local copy does not', async () => {
+    const streamed = await StreamingPointCloud.open(httpRange(slovenianLikeCopc(), SLOVENIA.streamUrl), 'GKOT_433_100.copc.laz');
+    expect(streamed.crs()?.epsg).toBe(SLOVENIA.nativeEpsg);
+    const local = await StreamingPointCloud.open(new ArrayBufferRangeSource(slovenianLikeCopc(), SLOVENIA.streamUrl), 'x.copc.laz');
+    expect(local.crs()).toBeNull();
+  });
+
+  it('resolves as a labelled catalog-tile source with no vertical datum', () => {
+    const r = resolvedFromCrsInfo(catalogueCrsFor(SLOVENIA.streamUrl)!, 'copc-meta')!;
+    expect(r.source).toBe('catalog-tile');
+    expect(r.assertedBy).toBe('FLAI catalog D96/TM');
+    expect(r.kind).toBe('projected');
+    const svc = new CrsService(memoryPort());
+    svc.resolveForScan({ name: 'GKOT_433_100.copc.laz', detected: catalogueCrsFor(SLOVENIA.streamUrl)!, source: 'copc-meta' });
+    expect(horizontalCrsProvider(svc.context(), svc.current()).value.epsg).toBe(SLOVENIA.nativeEpsg);
+    expect(svc.context().metricClaimsPermitted).toBe(true);
+    expect(verticalReferenceProvider(svc.context()).validity).toBe('review');
+  });
+
+  it('places the tile centre and corners where PROJ does, with the datum caveat', () => {
+    const r = resolvedFromCrsInfo(catalogueCrsFor(SLOVENIA.streamUrl)!, 'copc-meta')!;
+    expect(footprintCrsRefusal(r)).toBeNull();
+    const toLonLat = makeLocalToLonLat(r, [433500, 100500, 0])!;
+    expect(toLonLat).not.toBeNull();
+    // PROJ 9 (pyproj 3.7), the native grid -> EPSG:4326 through "Slovenia 1996 to WGS 84 (1)".
+    const cases: Array<[number, number, number, number]> = [
+      [433500, 100500, 14.1408060288, 46.0410718603],
+      [433000, 100000, 14.1344169147, 46.0365248402],
+      [434000, 101000, 14.1471961911, 46.0456185270],
+    ];
+    for (const [e, n, lonRef, latRef] of cases) {
+      const [lon, lat] = toLonLat([e - 433500, n - 100500, 0]);
+      expect(lon).toBeCloseTo(lonRef, 7);
+      expect(lat).toBeCloseTo(latRef, 7);
+    }
+    expect(toLonLat.datumCaveat).toMatch(/ETRS89/);
+  });
+
+  it('a user-set CRS still overrides it', () => {
+    const svc = new CrsService(memoryPort());
+    const detected = catalogueCrsFor(SLOVENIA.streamUrl)!;
+    svc.resolveForScan({ name: 'GKOT_433_100.copc.laz', detected, source: 'copc-meta' });
+    svc.setOverride({ override: { epsg: 25833, kind: 'projected' }, detected, source: 'copc-meta' });
+    expect(svc.current()?.source).toBe('user-override');
+    expect(svc.current()?.epsg).toBe(25833);
   });
 });

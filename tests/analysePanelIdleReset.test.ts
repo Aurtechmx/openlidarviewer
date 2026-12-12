@@ -15,7 +15,7 @@
  * AnalysePanel tests use.
  */
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 
 import { FakeEl, installAnalysePanelDom } from './helpers/analysePanelDom';
 
@@ -49,7 +49,7 @@ describe('the Analyse panel returns to rest when its result is cleared', () => {
   it('puts the prompt back after a busy run is cleared', async () => {
     const { panel, status } = await freshPanel();
     panel.setBusy(true);
-    expect(status.textContent).toBe('Analysing…');
+    expect(status.textContent).toContain('Analysing terrain');
 
     panel.update(null);
     // The pre-fix panel showed the status again without rewriting it, so this
@@ -69,6 +69,29 @@ describe('the Analyse panel returns to rest when its result is cleared', () => {
 
     panel.update(null);
     expect(runBtn!.disabled).toBe(false);
+  });
+
+  it('says when a run is computing and tells its host each time that changes', async () => {
+    const { panel } = await freshPanel();
+    const told = vi.fn();
+    panel.setPartsListener(told);
+    expect(panel.busy()).toBe(false);
+    panel.setBusy(true);
+    expect(panel.busy()).toBe(true);
+    expect(told).toHaveBeenCalledTimes(1);
+    // A second claim of the same state is not news.
+    panel.setBusy(true, 'Still analysing');
+    expect(told).toHaveBeenCalledTimes(1);
+    panel.setBusy(false);
+    expect(panel.busy()).toBe(false);
+    expect(told).toHaveBeenCalledTimes(2);
+  });
+
+  it('is no longer computing once the result is cleared', async () => {
+    const { panel } = await freshPanel();
+    panel.setBusy(true);
+    panel.update(null);
+    expect(panel.busy()).toBe(false);
   });
 
   it('keeps setBusy authoritative while a run is actually in flight', async () => {

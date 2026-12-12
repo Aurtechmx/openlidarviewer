@@ -37,7 +37,8 @@ describe('LiveProbe readout units', () => {
     const info = { x: -105.1234567, y: 40.1234567, z: 1601.25, classification: null, intensity: null } as unknown as PointInfo;
     probe.update(info, 100, 100);
     const text = (probe.element as unknown as FakeEl).textContent;
-    expect(text).toContain('-105.1234567°, 40.1234567°, 1601.25 m');
+    expect(text).toContain('Longitude -105.1234567°  Latitude 40.1234567°');
+    expect(text).toContain('Height (datum unknown) 1601.250 m');
     expect(text).not.toMatch(/-105\.1234567 m|40\.1234567 m/);
   });
 });

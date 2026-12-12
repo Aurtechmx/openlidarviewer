@@ -12,25 +12,25 @@ import { installFakeDom } from './support/measurePanelDom';
 const css = (n: string): string => readFileSync(`src/styles/${n}`, 'utf8');
 
 describe('phone stylesheet', () => {
-  const audit = css('83-mobile-audit.css');
+  const mobile = css('83-mobile.css');
   it('adds the compact phone status line next to the rail', () => {
-    expect(audit).toMatch(/\.olv-measure-phone-hint \{[^}]*display: -webkit-box/);
-    expect(audit).toMatch(/\.olv-measure-phone-hint \{[^}]*-webkit-line-clamp: 2/);
-    expect(audit).toMatch(/\.olv-measure-phone-hint \{[^}]*left: calc\(88px/);
-    expect(audit).toMatch(/\.olv-measure-phone-hint \{[^}]*top: calc\(var\(--olv-lane-top\) \+ 30px\)/);
-    expect(audit).toMatch(/\.olv-phone-hint-wide \{[^}]*top: calc\(var\(--olv-lane-top\) \+ 2 \* var\(--space-lg\) \+ 44px/);
-    expect(audit).toMatch(/\.olv-measure-phone-hint\.olv-hidden \{ display: none; \}/);
+    expect(mobile).toMatch(/\.olv-measure-phone-hint \{[^}]*display: -webkit-box/);
+    expect(mobile).toMatch(/\.olv-measure-phone-hint \{[^}]*-webkit-line-clamp: 2/);
+    expect(mobile).toMatch(/\.olv-measure-phone-hint \{[^}]*left: calc\(88px/);
+    expect(mobile).toMatch(/\.olv-measure-phone-hint \{[^}]*top: calc\(var\(--olv-lane-top\) \+ 30px\)/);
+    expect(mobile).toMatch(/\.olv-phone-hint-wide \{[^}]*top: calc\(var\(--olv-lane-top\) \+ 2 \* var\(--space-lg\) \+ 44px/);
+    expect(mobile).toMatch(/\.olv-measure-phone-hint\.olv-hidden \{ display: none; \}/);
   });
   it('keeps the in-rail row hidden so the text is not announced twice', () => {
-    expect(audit).toMatch(/\.olv-measure-hint-row \{ display: none; \}/);
+    expect(mobile).toMatch(/\.olv-measure-hint-row \{ display: none; \}/);
   });
   it('hides the phone line outside the phone block', () => {
     expect(css('60-measure-inspect.css')).toMatch(/^\.olv-measure-phone-hint \{ display: none; \}$/m);
-    expect(audit.split('.olv-measure-phone-hint {').length - 1).toBe(1);
+    expect(mobile.split('.olv-measure-phone-hint {').length - 1).toBe(1);
   });
   it('uses existing type tokens only', () => {
-    const rule = /\.olv-measure-phone-hint \{[^}]*\}/.exec(audit)![0];
-    expect(rule).toContain('var(--text-xs)');
+    const rule = /\.olv-measure-phone-hint \{[^}]*\}/.exec(mobile)![0];
+    expect(rule).toContain('var(--text-sm)');
     expect(rule).not.toMatch(/font-size: \d/);
   });
 });

@@ -16,13 +16,28 @@ export interface RawPoint {
   /** Scan angle in degrees. */
   readonly angle?: number;
   readonly channel?: number;
+  /** Formats 0 to 5: the whole classification byte, written as given instead of `cls` and `flags`. */
+  readonly classByte?: number;
+}
+
+/** A record to place in the VLR block, or after the points as an EVLR (LAS 1.4). */
+export interface RawRecord {
+  readonly userId: string;
+  readonly recordId: number;
+  readonly description?: string;
+  readonly data: Uint8Array;
 }
 
 export interface BuildOptions {
-  readonly version: '1.2' | '1.4';
+  readonly version: '1.0' | '1.1' | '1.2' | '1.4';
   /** 0 or 3 for LAS 1.2; 6 for LAS 1.4. */
   readonly pdrf: 0 | 3 | 6;
   readonly points: readonly RawPoint[];
+  readonly vlrs?: readonly RawRecord[];
+  /** LAS 1.4 only. */
+  readonly evlrs?: readonly RawRecord[];
+  /** Global encoding field (bytes 6 to 7). */
+  readonly globalEncoding?: number;
 }
 
 const RECORD_LENGTH = { 0: 20, 3: 34, 6: 30 } as const;
@@ -32,13 +47,46 @@ export function buildLas(opts: BuildOptions): Uint8Array {
   const headerSize = v14 ? 375 : 227;
   const recLen = RECORD_LENGTH[opts.pdrf];
   const n = opts.points.length;
-  const out = new Uint8Array(headerSize + n * recLen);
+  const vlrs = opts.vlrs ?? [];
+  const evlrs = v14 ? opts.evlrs ?? [] : [];
+  const vlrBytes = vlrs.reduce((t, r) => t + 54 + r.data.length, 0);
+  const evlrBytes = evlrs.reduce((t, r) => t + 60 + r.data.length, 0);
+  const dataStart = headerSize + vlrBytes;
+  const evlrStart = dataStart + n * recLen;
+  const out = new Uint8Array(evlrStart + evlrBytes);
   const dv = new DataView(out.buffer);
   out.set([0x4c, 0x41, 0x53, 0x46], 0);
+  dv.setUint16(6, opts.globalEncoding ?? 0, true);
   out[24] = 1;
-  out[25] = v14 ? 4 : 2;
+  out[25] = Number(opts.version.split('.')[1]);
   dv.setUint16(94, headerSize, true);
-  dv.setUint32(96, headerSize, true);
+  dv.setUint32(96, dataStart, true);
+  dv.setUint32(100, vlrs.length, true);
+  const name = (at: number, text: string, width: number): void => {
+    out.set(new TextEncoder().encode(text).subarray(0, width), at);
+  };
+  let p = headerSize;
+  for (const r of vlrs) {
+    name(p + 2, r.userId, 16);
+    dv.setUint16(p + 18, r.recordId, true);
+    dv.setUint16(p + 20, r.data.length, true);
+    name(p + 22, r.description ?? '', 32);
+    out.set(r.data, p + 54);
+    p += 54 + r.data.length;
+  }
+  if (evlrs.length > 0) {
+    dv.setBigUint64(235, BigInt(evlrStart), true);
+    dv.setUint32(243, evlrs.length, true);
+    p = evlrStart;
+    for (const r of evlrs) {
+      name(p + 2, r.userId, 16);
+      dv.setUint16(p + 18, r.recordId, true);
+      dv.setBigUint64(p + 20, BigInt(r.data.length), true);
+      name(p + 28, r.description ?? '', 32);
+      out.set(r.data, p + 60);
+      p += 60 + r.data.length;
+    }
+  }
   dv.setUint8(104, opts.pdrf);
   dv.setUint16(105, recLen, true);
   if (v14) dv.setUint32(107, 0, true);
@@ -49,7 +97,7 @@ export function buildLas(opts: BuildOptions): Uint8Array {
   const mm = [100, 0, 100, 0, 10, 0];
   for (let k = 0; k < 6; k++) dv.setFloat64(179 + k * 8, mm[k], true);
   opts.points.forEach((p, i) => {
-    const o = headerSize + i * recLen;
+    const o = dataStart + i * recLen;
     dv.setInt32(o, 1000 + i * 100, true);
     dv.setInt32(o + 4, 2000 + i * 100, true);
     dv.setInt32(o + 8, 300 + i, true);
@@ -62,7 +110,7 @@ export function buildLas(opts: BuildOptions): Uint8Array {
       dv.setFloat64(o + 22, 1000 + i, true);
     } else {
       const f = p.flags ?? 0;
-      dv.setUint8(o + 15, (p.cls & 0x1f) | ((f & 1) << 5) | ((f & 2) << 5) | ((f & 4) << 5));
+      dv.setUint8(o + 15, p.classByte ?? ((p.cls & 0x1f) | ((f & 1) << 5) | ((f & 2) << 5) | ((f & 4) << 5)));
       dv.setInt8(o + 16, Math.round(angle));
       if (opts.pdrf === 3) dv.setFloat64(o + 20, 1000 + i, true);
     }

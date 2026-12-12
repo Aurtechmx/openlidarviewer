@@ -520,7 +520,7 @@ export class RangeWorkbench {
     coverage.append(
       el('p', {
         className: 'olv-range-note',
-        text: 'The share of each band this session delivered a record for. It says where the decoded cells fall on the acquisition grid and nothing about what those returns represent.',
+        text: 'The share of each band this session delivered a record for. It shows where the decoded cells fall on the acquisition grid. It does not describe what those returns represent.',
       }),
     );
     coverage.append(this._bandRow('Columns', summary.coverage.columnBands));
@@ -558,7 +558,7 @@ export class RangeWorkbench {
     block.append(
       el('p', {
         className: 'olv-range-note',
-        text: 'Interrogated means a ray addressed the direction — including cells that returned nothing — not that a surface was visible there. Occlusion is not modelled, so this is an upper bound on what was seen, not a measurement of coverage.',
+        text: 'Interrogated means a ray addressed the direction (including cells that returned nothing), not that a surface was visible there. Occlusion is not modelled, so this is an upper bound on what was seen, not a measurement of coverage.',
       }),
     );
     this._stats.append(block);

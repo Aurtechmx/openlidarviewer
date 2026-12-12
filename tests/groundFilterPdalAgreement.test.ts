@@ -54,7 +54,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
+import { evidenceFiles } from './support/evidenceFiles';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { classifyGroundSmrf } from '../src/terrain/ground/groundFilter';
@@ -87,6 +88,17 @@ const DTM_STUDY = 'DTM-PDAL-WRITERS-GDAL.study.json';
 const DSM_STUDY = 'DSM-PDAL-WRITERS-GDAL.study.json';
 
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+
+/**
+ * The OLV outputs and results files under pdal-pipeline/ are committed
+ * evidence. An ordinary run compares what it computes with them and reports a
+ * missing or changed file; only `npm run validation:pdal:update` writes them.
+ */
+const evidence = evidenceFiles({
+  write: process.env.PDAL_STUDY_WRITE === '1',
+  updateCommand: 'npm run validation:pdal:update',
+});
+const writeOrVerify = evidence.writeOrVerify;
 
 /** UTF-16 code-unit order. Never `localeCompare`: a digest may not move with a locale. */
 const byCodeUnit = (a: string, b: string): number => (a === b ? 0 : a < b ? -1 : 1);
@@ -209,8 +221,8 @@ function flipRows(values: Float64Array, ncols: number, nrows: number): Float64Ar
   return out;
 }
 
-/** Write an ESRI ASCII Grid in the same shape the reference side uses. */
-function writeAsciiGrid(path: string, g: Omit<AsciiGrid, 'values'>, northFirst: Float64Array): string {
+/** Write (or verify) an ESRI ASCII Grid in the same shape the reference side uses. */
+function writeAsciiGrid(path: string, label: string, g: Omit<AsciiGrid, 'values'>, northFirst: Float64Array): string {
   const lines = [
     `ncols        ${g.ncols}`,
     `nrows        ${g.nrows}`,
@@ -225,7 +237,7 @@ function writeAsciiGrid(path: string, g: Omit<AsciiGrid, 'values'>, northFirst: 
     lines.push(row.join(' ') + ' ');
   }
   const text = lines.join('\n') + '\n';
-  writeFileSync(path, text, 'utf8');
+  writeOrVerify(path, text, label);
   return text;
 }
 
@@ -783,8 +795,6 @@ const CLASSIFICATION_FIXTURES = FIXTURES.filter((f) => f.role === 'classificatio
 const BARE_FIXTURES = FIXTURES.filter((f) => f.role === 'bare-earth');
 const SURFACE_FIXTURES = FIXTURES.filter((f) => f.role === 'surface');
 
-mkdirSync(OLV_DIR, { recursive: true });
-
 const groundLegs: GroundLeg[] = [];
 const groundMetricLegs: GroundMetricLeg[] = [];
 const pooledRefLabels: ClassLabel[] = [];
@@ -839,7 +849,7 @@ for (const spec of CLASSIFICATION_FIXTURES) {
     // reviewer needs to diff is which returns each side called ground.
     const text = Array.from(olv.isGround).join('') + '\n';
     const out = `${spec.id}__smrf.labels`;
-    writeFileSync(resolve(OLV_DIR, out), text, 'utf8');
+    writeOrVerify(resolve(OLV_DIR, out), text, `olv/${out}`);
     olvSums.push(`${sha256(text)}  olv/${out}`);
   }
 }
@@ -868,7 +878,7 @@ for (const spec of BARE_FIXTURES) {
       if (!Number.isFinite(northFirst[i])) northFirst[i] = PARAMS.dtm.nodata;
     }
     const out = `${spec.id}__dtm-min.asc`;
-    const text = writeAsciiGrid(resolve(OLV_DIR, out), grid, northFirst);
+    const text = writeAsciiGrid(resolve(OLV_DIR, out), `olv/${out}`, grid, northFirst);
     olvSums.push(`${sha256(text)}  olv/${out}`);
   }
 }
@@ -886,7 +896,7 @@ for (const spec of SURFACE_FIXTURES) {
       if (!Number.isFinite(northFirst[i])) northFirst[i] = PARAMS_DSM.nodata;
     }
     const out = `${spec.id}__dsm-max.asc`;
-    const text = writeAsciiGrid(resolve(OLV_DIR, out), grid, northFirst);
+    const text = writeAsciiGrid(resolve(OLV_DIR, out), `olv/${out}`, grid, northFirst);
     olvDsmSums.push(`${sha256(text)}  olv/${out}`);
   }
 }
@@ -917,10 +927,10 @@ const dsmMaxAbs = okDsm.reduce((a, l) => Math.max(a, l.maxAbsErrorM ?? 0), 0);
 const dsmAboveGround = okDsm.reduce((a, l) => a + (l.cellsAboveGround ?? 0), 0);
 
 olvSums.sort(byCodeUnit);
-writeFileSync(resolve(PIPELINE_DIR, 'olv-SHA256SUMS'), olvSums.join('\n') + '\n', 'utf8');
+writeOrVerify(resolve(PIPELINE_DIR, 'olv-SHA256SUMS'), olvSums.join('\n') + '\n', 'olv-SHA256SUMS');
 
 olvDsmSums.sort(byCodeUnit);
-writeFileSync(resolve(PIPELINE_DIR, 'olv-dsm-SHA256SUMS'), olvDsmSums.join('\n') + '\n', 'utf8');
+writeOrVerify(resolve(PIPELINE_DIR, 'olv-dsm-SHA256SUMS'), olvDsmSums.join('\n') + '\n', 'olv-dsm-SHA256SUMS');
 
 /**
  * One results file per study, not one for both.
@@ -943,7 +953,7 @@ const sceneCaveat = (scenes: number): string => `${COUNT_WORDS[scenes] ?? scenes
 const sharedBoundaries = (legs: readonly unknown[]): string[] => [NOT_ACCURACY, sceneCaveat(legs.length)];
 
 const writeResults = (name: string, body: Record<string, unknown>): void => {
-  writeFileSync(resolve(PIPELINE_DIR, name), JSON.stringify(body, null, 2) + '\n', 'utf8');
+  writeOrVerify(resolve(PIPELINE_DIR, name), JSON.stringify(body, null, 2) + '\n', name);
 };
 
 writeResults('results-ground-filter.json', {
@@ -1006,10 +1016,10 @@ const metricCsvLines = [
   ...groundMetricCategories.map((c) => metricCsvRow('category', c.surface, c.surface, c.metrics)),
   metricCsvRow('pooled', 'pooled', 'all', groundPooledMetrics),
 ];
-writeFileSync(
+writeOrVerify(
   resolve(PIPELINE_DIR, 'results-ground-filter-metrics.csv'),
   metricCsvLines.join('\n') + '\n',
-  'utf8',
+  'results-ground-filter-metrics.csv',
 );
 
 writeResults('results-dtm.json', {
@@ -1057,6 +1067,10 @@ writeResults('results-dsm.json', {
 });
 
 describe('PDAL cross-implementation studies', () => {
+  it('the committed OLV outputs and results files are what this run produces', () => {
+    expect(evidence.drift, evidence.drift.join('\n')).toEqual([]);
+  });
+
   it('the frozen gates match the registered manifests', () => {
     // The manifests were committed at `pending` before any of this ran, and
     // their protocolDigest covers `metrics`. Reading them here rather than

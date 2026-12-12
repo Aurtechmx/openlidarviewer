@@ -9,6 +9,8 @@
  * strided output is invariant to arrival order.
  */
 
+import { bindSource } from '../src/model/sourceCredit';
+import { analysisInputsOf } from '../src/io/streamedClouds';
 import { describe, it, expect } from 'vitest';
 import {
   sampleStridedTerrain,
@@ -117,5 +119,19 @@ describe('sampleStridedTerrain', () => {
     const one = sampleStridedTerrain([], [a, b, c], 12, 300_000, false);
     const two = sampleStridedTerrain([], [c, a, b], 12, 300_000, false);
     expect(Array.from(one!.positions)).toEqual(Array.from(two!.positions));
+  });
+});
+
+describe('the credits of a sample', () => {
+  it('are those of the layers that contributed, recorded with its inputs', () => {
+    const credit = (n: string) => ({ requiredCredit: n, provider: n, survey: 's', tile: null, period: null, source: `https://x.test/${n}`, terms: 't', termsUrl: null });
+    const a = {}, b = {};
+    bindSource(a, 'https://x.test/a', [credit('a')]);
+    bindSource(b, 'https://x.test/b', [credit('b')]);
+    const pos = new Float32Array([0, 0, 0, 1, 1, 1]);
+    const s = sampleStridedTerrain([{ pos, source: a }, { pos: pos.slice() }], [{ key: '0', pos: pos.slice(), source: b }], 6, 100, false)!;
+    expect(analysisInputsOf(s.positions)!.credits!.map((c) => c.requiredCredit)).toEqual(['a', 'b']);
+    const none = sampleStridedTerrain([{ pos: pos.slice(), source: {} }], [], 2, 100, false)!;
+    expect(analysisInputsOf(none.positions)!.credits).toBeUndefined();
   });
 });

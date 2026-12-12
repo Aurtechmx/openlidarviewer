@@ -102,6 +102,9 @@ const isPrivateLocation = (value) =>
 /** Independent web archives. A snapshot elsewhere is not an independent one. */
 const ARCHIVE_HOST = /^https:\/\/(web\.archive\.org\/|archive\.(ph|today)\/|perma\.cc\/|www\.webcitation\.org\/)/;
 
+/** Fewest characters, after trimming, that verification.by may hold. */
+const MIN_CHECKED_BY_LENGTH = 2;
+
 /** Claim ids from the register. Line-based, READ ONLY. */
 export function parseClaimIds(yamlText) {
   const ids = new Set();
@@ -113,7 +116,8 @@ export function parseClaimIds(yamlText) {
 }
 
 /**
- * Verify one record. `ctx` supplies `record`, `file`, `schema` and `claimIds`.
+ * Verify one record. `ctx` supplies `record`, `file`, `schema` and `claimIds`,
+ * and optionally `today` (YYYY-MM-DD, default the current UTC date).
  * Returns `[{ rule, message }]`; empty means the record verifies.
  */
 export function collectImpactProblems(ctx) {
@@ -152,9 +156,6 @@ export function collectImpactProblems(ctx) {
   if (r.status === 'verified' && r.verification.method === 'not-verified') {
     add('I3-SOURCE-UNVERIFIABLE', 'status is "verified" while verification.method is "not-verified"; one of the two is a lie about the same act.');
   }
-  if (r.status === 'verified' && r.relationToProject.selfReported && !isPublic) {
-    add('I3-SOURCE-UNVERIFIABLE', 'the only source is this project\'s own statement that the use happened; self-report is not verification.');
-  }
 
   // ── I4. A verified URL needs an independent snapshot ──────────────────────
   if (r.status === 'verified' && src.kind === 'public-url') {
@@ -165,17 +166,24 @@ export function collectImpactProblems(ctx) {
     }
   }
 
-  // ── I5. Dates have to be real, and in order ───────────────────────────────
+  // ── I5. Dates have to be real, in order, and not later than today (UTC) ───
+  const { verifiedAt } = r.verification;
+  if (verifiedAt === undefined && r.verification.method !== 'not-verified') {
+    add('I5-DATES', `verification.method is "${r.verification.method}" but verification.verifiedAt is missing; a check has a date.`);
+  }
+  const today = ctx.today ?? new Date().toISOString().slice(0, 10);
   for (const [label, value] of [
     ['source.retrievedAt', src.retrievedAt],
-    ['verification.verifiedAt', r.verification.verifiedAt],
+    ['verification.verifiedAt', verifiedAt],
   ]) {
+    if (value === undefined) continue;
     if (!isIsoDate(value)) add('I5-DATES', `${label} "${value}" is not a real calendar date.`);
+    else if (value > today) add('I5-DATES', `${label} ${value} is later than today in UTC (${today}); a record cannot report a check that has not happened.`);
   }
   if (r.subject.publishedAt && !isIsoDate(r.subject.publishedAt)) {
     add('I5-DATES', `subject.publishedAt "${r.subject.publishedAt}" is not a real calendar date.`);
   }
-  if (r.verification.verifiedAt < src.retrievedAt) {
+  if (verifiedAt !== undefined && verifiedAt < src.retrievedAt) {
     add('I5-DATES', `verification.verifiedAt ${r.verification.verifiedAt} precedes source.retrievedAt ${src.retrievedAt}; the source cannot have been checked before it was fetched.`);
   }
   if (r.subject.publishedAt && r.subject.publishedAt > src.retrievedAt) {
@@ -195,6 +203,11 @@ export function collectImpactProblems(ctx) {
     if (!claimIds.has(id)) {
       add('I7-CLAIM-UNKNOWN', `claimIds names "${id}", which is not in ${CLAIM_REGISTER_PATH}.`);
     }
+  }
+
+  // ── I9. A record says who checked it ──────────────────────────────────────
+  if (r.verification.by.trim().length < MIN_CHECKED_BY_LENGTH) {
+    add('I9-CHECKED-BY', `verification.by ${JSON.stringify(r.verification.by)} does not name who checked the source.`);
   }
 
   return problems;

@@ -259,6 +259,12 @@ describe('archiveSource', () => {
     expect(archiveSource({ explicit: undefined, envDir: undefined, repoPresent: true }).mode).toBe('build');
   });
 
+  it('checks a Git-free tree as its verified source inventory', () => {
+    expect(archiveSource({ explicit: undefined, envDir: undefined, repoPresent: false, inventory: 'verified' })).toEqual({ mode: 'inventory' });
+    expect(archiveSource({ explicit: '/x', envDir: undefined, repoPresent: false, inventory: 'verified' }).mode).toBe('explicit');
+    expect(archiveSource({ explicit: undefined, envDir: undefined, repoPresent: false, inventory: 'modified' }).mode).toBe('skip');
+  });
+
   it('skips a Git-free extraction run without an archive, naming how to run it', () => {
     const r = archiveSource({ explicit: undefined, envDir: undefined, repoPresent: false });
     expect(r.mode).toBe('skip');

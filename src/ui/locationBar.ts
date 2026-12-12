@@ -84,9 +84,15 @@ export function mountLocationBar(router: WorkspaceRouter, pages: Pages, runActio
   return { update: bar.update, dispose: () => { mql?.removeEventListener('change', onChange); bar.dispose(); } };
 }
 
-/** Where each registered workspace lives on screen, and how it opens and closes. */
-const WORKSPACE_DOM: Readonly<Record<string, { root: string; launcher: string; close?: string }>> = {
-  'contour-studio': { root: '.olv-analyse-contour-deliverable', launcher: '.olv-analyse-contour-launcher .olv-contour-launcher-action' },
+/**
+ * Where each registered workspace lives on screen, and how it opens and closes.
+ * `ownClose: false` leaves out the workspace's own Close: Contour Studio opens
+ * straight from Make contours, so the page's Back to Terrain is the one way
+ * out on a desktop. Escape and the Contours crumb still close it, and the
+ * phone sheet keeps its Close.
+ */
+const WORKSPACE_DOM: Readonly<Record<string, { root: string; launcher: string; close?: string; ownClose?: false }>> = {
+  'contour-studio': { root: '.olv-analyse-contour-deliverable', launcher: '.olv-analyse-contour-launcher .olv-contour-launcher-action', ownClose: false },
   'range-workbench': { root: '.olv-analyse-range-workbench', launcher: '.olv-analyse-range-launcher button' },
   'feature-review': { root: '.olv-analyse-feature-review', launcher: '.olv-analyse-feature-launcher button' },
   'profile-workbench': { root: '.olv-workbench', launcher: '.olv-mp-chart-wrap', close: '.olv-workbench-close' },
@@ -105,6 +111,17 @@ function editable(node: Element | null): boolean {
     return !['button', 'checkbox', 'radio', 'range', 'color', 'file', 'submit', 'reset', 'image'].includes(type);
   }
   return (node as HTMLElement).isContentEditable === true;
+}
+
+/**
+ * True when the node sits in an Analyse section its page holds out of view.
+ * The Contours page hides Contour Studio while the terrain run belongs to
+ * another scan, so its launcher and workspace are not offered or treated as open.
+ * While the run is out of date it hides the launcher, and the page closes an
+ * open Contour Studio, so neither is offered or treated as open then.
+ */
+function heldBack(node: Element): boolean {
+  return !!node.closest('.olv-analyse-part.olv-hidden') || !!node.closest('.olv-analyse-contour-launcher.olv-hidden');
 }
 
 function visible(node: Element | null | undefined): node is HTMLElement {
@@ -128,7 +145,7 @@ export function createLocationBar(d: LocationBarDeps): LocationBar {
     for (const [id, ws] of Object.entries(WORKSPACES)) {
       if (ws.mode !== route.mode || ws.page !== route.page) continue;
       const root = doc.querySelector<HTMLElement>(WORKSPACE_DOM[id].root);
-      if (root?.isConnected && !root.classList.contains('olv-hidden') && root.childElementCount > 0) return id;
+      if (root?.isConnected && !root.classList.contains('olv-hidden') && !heldBack(root) && root.childElementCount > 0) return id;
     }
     return null;
   }
@@ -343,7 +360,7 @@ export function createLocationBar(d: LocationBarDeps): LocationBar {
   /** A workspace's own "Close <name>" at its top. */
   function closeControl(id: string): void {
     const root = doc.querySelector<HTMLElement>(WORKSPACE_DOM[id].root);
-    if (!root || WORKSPACE_DOM[id].close || root.querySelector(':scope > .olv-ws-close')) return;
+    if (!root || WORKSPACE_DOM[id].close || WORKSPACE_DOM[id].ownClose === false || root.querySelector(':scope > .olv-ws-close')) return;
     const name = WORKSPACES[id].name;
     const b = el('button', { className: 'olv-ws-close', type: 'button', text: `Close ${name}`, tip: `Close ${name} and return to its page. Its settings are kept.` });
     b.addEventListener('click', () => closeWorkspace(id));
@@ -414,11 +431,14 @@ export function createLocationBar(d: LocationBarDeps): LocationBar {
         });
       }
     }
-    for (const [id, ws] of Object.entries(WORKSPACES)) {
+    const launcherOf = (id: string): HTMLButtonElement | null => {
       const launcher = doc.querySelector<HTMLButtonElement>(WORKSPACE_DOM[id].launcher);
+      return launcher && !launcher.disabled && !heldBack(launcher) ? launcher : null;
+    };
+    for (const [id, ws] of Object.entries(WORKSPACES)) {
       const unavailable = !d.hasScan()
         ? 'Open a scan first.'
-        : !launcher || launcher.disabled
+        : !launcherOf(id)
           ? id === 'profile-workbench'
             ? 'Draw a profile with Measure first.'
             : 'Run the terrain analysis first; it opens from its page when available.'
@@ -434,7 +454,7 @@ export function createLocationBar(d: LocationBarDeps): LocationBar {
           if (ws.mode === 'analyse') void d.openAnalysePage(ws.page as AnalysePageId);
           else openPage(ws.mode, ws.page);
           // The launcher sits on the page just opened; its click opens the workspace.
-          setTimeout(() => doc.querySelector<HTMLButtonElement>(WORKSPACE_DOM[id].launcher)?.click(), 0);
+          setTimeout(() => launcherOf(id)?.click(), 0);
         },
       });
     }
@@ -478,10 +498,19 @@ export function createLocationBar(d: LocationBarDeps): LocationBar {
   // theirs, so one observer over the document catches every route and
   // workspace change; repaints are coalesced to one per frame.
   let frame = 0;
+  let cancelFrame: ((id: number) => void) | null = null;
+  let disposed = false;
   function schedule(): void {
-    if (frame) return;
-    const raf = win?.requestAnimationFrame?.bind(win) ?? ((fn: FrameRequestCallback) => setTimeout(() => fn(0), 16) as unknown as number);
-    frame = raf(() => { frame = 0; update(); });
+    if (frame || disposed) return;
+    const raf = win?.requestAnimationFrame?.bind(win);
+    const run = (): void => { frame = 0; cancelFrame = null; if (!disposed) update(); };
+    if (raf) {
+      frame = raf(run);
+      cancelFrame = win?.cancelAnimationFrame?.bind(win) ?? null;
+    } else {
+      frame = setTimeout(run, 16) as unknown as number;
+      cancelFrame = (id) => clearTimeout(id);
+    }
   }
   const mo = typeof MutationObserver === 'function'
     ? new MutationObserver((records) => {
@@ -495,6 +524,11 @@ export function createLocationBar(d: LocationBarDeps): LocationBar {
   return {
     update,
     dispose() {
+      // A repaint already scheduled must not run against a document that is gone.
+      disposed = true;
+      if (frame) cancelFrame?.(frame);
+      frame = 0;
+      cancelFrame = null;
       mo?.disconnect();
       doc.removeEventListener('olv-palette-open', onPaletteOpen);
       doc.removeEventListener('pointerdown', down, true);

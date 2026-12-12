@@ -1,0 +1,21 @@
+/* Room around explanatory text. Paragraphs inside one group sit 8 px apart,
+ * a new group starts 16 px below the last one, and prose in a wide panel or
+ * dialog stops at a readable line length. Spacing and width only: no text is
+ * hidden here, and caveats keep their colour and place. */
+
+/* Help: each topic's paragraphs and its table of terms read as separate groups. */
+.olv-help-section > .olv-help-desc { margin-top: var(--space-md); }
+.olv-help-section > .olv-help-rows { margin-top: var(--space-2xl); }
+
+/* Terrain result notes: one caveat per line with a gap between them. */
+.olv-fit-caveat + .olv-fit-caveat { margin-top: var(--space-sm); }
+
+/* Contour Studio claim: each reason it gives stands apart from the next. */
+.olv-cs-ladder-claim-why + .olv-cs-ladder-claim-why { margin-top: var(--space-xs); }
+
+/* Export sheet notes and limits in a wide dialog. */
+.olv-sp-notes li + li { margin-top: var(--space-xs); }
+
+/* Line length for prose in wide panels and dialogs. */
+:is(.olv-help-desc, .olv-help-summary, .olv-modal-limit, .olv-sp-notes, .olv-cs-subtitle,
+  .olv-lab-purpose, .olv-ta-form-intro, .olv-analyse-status, .olv-fit-caveat) { max-width: 68ch; }

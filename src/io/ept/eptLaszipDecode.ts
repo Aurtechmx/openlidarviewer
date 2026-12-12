@@ -54,6 +54,8 @@ import {
 } from '../heavy/heavyByteBudget';
 import { assertFiniteNodeTransform, assertFinitePositions } from '../streamingFiniteGuard';
 import {
+  classificationMaskFor,
+  legacyClassByteHasFlags,
   normalizeClassificationFlagsByte,
   RECORD_CLASSIFICATION_FLAGS_OFFSET,
   RECORD_CLASSIFICATION_LEGACY,
@@ -108,6 +110,10 @@ export interface TileDecodeContext {
   readonly hasRgb: boolean;
   readonly hasGpsTime: boolean;
   readonly classificationOffset: number;
+  /** Mask of the class within its byte: the whole byte for extended and LAS 1.0 records. */
+  readonly classMask: number;
+  /** False for a LAS 1.0 record, whose class byte holds no flags. */
+  readonly classificationFlags: boolean;
   readonly scanAngleOffset: number;
   readonly pointSourceOffset: number;
   readonly gpsTimeOffset: number | null;
@@ -165,6 +171,8 @@ export function buildContext(buffer: ArrayBuffer): TileDecodeContext {
     hasRgb,
     hasGpsTime,
     classificationOffset: extended ? RECORD_CLASSIFICATION_EXT : RECORD_CLASSIFICATION_LEGACY,
+    classMask: classificationMaskFor(pdrf, header.versionMinor),
+    classificationFlags: extended || legacyClassByteHasFlags(header.versionMinor),
     scanAngleOffset: extended ? RECORD_SCAN_ANGLE_EXT : RECORD_SCAN_ANGLE_LEGACY,
     pointSourceOffset: extended ? RECORD_POINT_SOURCE_ID_EXT : RECORD_POINT_SOURCE_ID_LEGACY,
     gpsTimeOffset,
@@ -356,10 +364,9 @@ export function decodeEptLaszipTileWith(
         returnNumber[i] = returnBits & 0x07;
         returnCount[i] = (returnBits >> 3) & 0x07;
       }
-      classification[i] = heap.getUint8(pointPtr + ctx.classificationOffset)
-        & (ctx.extended ? 0xff : 0x1f);
+      classification[i] = heap.getUint8(pointPtr + ctx.classificationOffset) & ctx.classMask;
       const flagByte = heap.getUint8(pointPtr + RECORD_CLASSIFICATION_FLAGS_OFFSET);
-      classificationFlags[i] = normalizeClassificationFlagsByte(flagByte, ctx.extended);
+      classificationFlags[i] = ctx.classificationFlags ? normalizeClassificationFlagsByte(flagByte, ctx.extended) : 0;
 
       if (pointSemantics) {
         // Scan direction and edge-of-flight-line sit at bit 6/7 of the return

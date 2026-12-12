@@ -3,9 +3,11 @@
  * cleaned wherever it comes from, the job follows the session, the people do
  * not, and nothing typed reaches a measured figure.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  cleanCompany, cleanJob, cleanLine, cleanLogo, cleanProfileFields, cleanText, FIELD_LIMITS, jobDetails, MAX_ISSUES, MAX_LOGO_CHARS, MAX_MARKS, setCompanyDetails, setJobDetails,
+  cleanCompany, cleanJob, cleanLine, cleanLogo, cleanProfileFields, cleanText, clearJobDetails, companyDetails, FIELD_LIMITS, jobDetails, MAX_ISSUES, MAX_LOGO_CHARS, MAX_MARKS, setCompanyDetails, setJobDetails,
 } from '../src/model/deliverableFields';
 import { rememberCompany, rememberedCompany } from '../src/ui/companyStore';
 import { parseChainage, unusualCharacters } from '../src/ui/profileExportDialog';
@@ -75,6 +77,22 @@ describe('a session', () => {
     const back = parseSession(JSON.stringify(bad));
     expect(back.job).toBeUndefined();
     expect(back.measurements[0]!.sheet).toBeUndefined();
+  });
+});
+
+describe('closing the scene', () => {
+  beforeEach(() => { setJobDetails({}); setCompanyDetails({}); });
+  it('forgets the job and keeps who is exporting', () => {
+    setJobDetails({ project: 'Dam', client: 'Old client', location: 'Site', status: 'review' });
+    setCompanyDetails({ company: 'Co', preparedBy: 'Someone' });
+    clearJobDetails();
+    expect(jobDetails()).toEqual({});
+    expect(companyDetails()).toEqual({ company: 'Co', preparedBy: 'Someone' });
+  });
+  it('is run when the open scene closes or is replaced', () => {
+    const main = readFileSync(join(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
+    const body = main.slice(main.indexOf('function retireSceneState(): void {'));
+    expect(body.slice(0, body.indexOf('\n}\n'))).toContain('clearJobDetails();');
   });
 });
 

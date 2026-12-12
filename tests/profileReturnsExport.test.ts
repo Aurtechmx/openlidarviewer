@@ -16,7 +16,12 @@ import {
 } from '../src/render/measure/profileSectionSeam';
 import { GEOGRAPHIC_CRS_MEASURE_NOTICE } from '../src/render/measure/format';
 import { buildZip, crc32, zipStoreParts } from '../src/convert/zipStore';
-import type { PointCloud } from '../src/model/PointCloud';
+import { ATTR_TIME_INVALID, type PointCloud } from '../src/model/PointCloud';
+import { loadPts } from '../src/io/loadPts';
+import { cloudToGlobal } from '../src/convert/globalPoints';
+import { writeAsc } from '../src/convert/writeAscii';
+import { ProfileSectionBuilder } from '../src/render/measure/profileSectionBuilder';
+import { buildProfileReturnsCsv, type ProfileReturnsSource } from '../src/render/measure/profileReturnsCsv';
 
 const ORIGIN = [500000.25, 4000000.5, 100] as const;
 
@@ -24,13 +29,15 @@ interface CloudFacts {
   name: string;
   classificationProvenance: string;
   intensity?: Uint16Array;
+  sourceIntensity?: Float64Array;
+  attributeInvalid?: Uint8Array;
   pointCount: number;
   metadata: object;
 }
 
 /** One static layer along X at Y=0, plus optional streamed nodes, on a real seam. */
-function rig(opts: { name?: string; nodes?: ProfileSeamResidentNode[]; points?: number } = {}) {
-  const n = opts.points ?? 11;
+function rig(opts: { name?: string; nodes?: ProfileSeamResidentNode[]; points?: number; source?: PointCloud } = {}) {
+  const n = opts.source?.pointCount ?? opts.points ?? 11;
   const name = opts.name ?? 'survey.las';
   const positions = new Float32Array(n * 3);
   for (let i = 0; i < n; i++) positions.set([(i * 10) / (n - 1), 0.1, 1 + i * 0.25], i * 3);
@@ -39,7 +46,7 @@ function rig(opts: { name?: string; nodes?: ProfileSeamResidentNode[]; points?: 
   flags[3] = 4; // Withheld
   const layer = {
     id: 'layer-1', displayName: name, positions, bounds: null,
-    channels: { classification, classificationFlags: flags },
+    channels: { classification, classificationFlags: flags, ...(opts.source?.intensity ? { intensity: opts.source.intensity } : {}) },
     mesh: { visible: true }, locked: false, compatibility: 'compatible', mounted: true, placement: null,
   };
   let layers: unknown[] = [layer];
@@ -53,7 +60,9 @@ function rig(opts: { name?: string; nodes?: ProfileSeamResidentNode[]; points?: 
     streamingSourceId: () => 'streaming:big.copc.laz',
   };
   const seam = createProfileSectionSeam(deps);
-  const cloud: CloudFacts = { name, classificationProvenance: 'source', pointCount: n, metadata: {} };
+  const cloud: CloudFacts = opts.source
+    ? { name, classificationProvenance: 'source', pointCount: n, metadata: opts.source.metadata ?? {}, intensity: opts.source.intensity, sourceIntensity: opts.source.sourceIntensity, attributeInvalid: opts.source.attributeInvalid } as CloudFacts
+    : { name, classificationProvenance: 'source', pointCount: n, metadata: {} };
   const m = { id: 'p1', kind: 'profile', name: 'Profile 1', points: [[0, 0, 0], [10, 0, 0]] };
   const summary = { id: 'p1', name: 'Profile 1', kind: 'profile', profileChart: [{}, {}], profileDatumKnown: true, value: '10 m' };
   const state = {
@@ -231,9 +240,13 @@ describe('profile returns export: class provenance', () => {
   };
   it('follows the cloud, and names hand edits and cleared codes', async () => {
     expect(await sourceOf(() => {})).toBe('source');
-    expect(await sourceOf((r) => { r.state.epoch = 2; })).toBe('edited');
+    expect(await sourceOf((r) => { r.state.epoch = 2; (r.state.cloud as { classHandEdits?: boolean }).classHandEdits = true; })).toBe('edited');
+    // An edit and its Undo move the epoch but leave the file's own classes.
+    expect(await sourceOf((r) => { r.state.epoch = 2; })).toBe('source');
     expect(await sourceOf((r) => { r.state.cloud.classificationProvenance = 'derived'; })).toBe('derived');
     expect(await sourceOf((r) => { r.state.cloud.classificationProvenance = 'cleared'; })).toBe('cleared');
+    // Codes an earlier build changed without saying how are never the producer's, edited or not.
+    expect(await sourceOf((r) => { (r.state.cloud as { classMark?: object }).classMark = { state: 'source', frame: 0, originUnknown: true }; r.state.epoch = 2; })).toBe('unknown');
   });
   it('is unknown when the codes changed while they were read, or two scans share the id', async () => {
     expect(await sourceOf(() => {}, (r) => { r.state.epoch = 1; })).toBe('unknown');
@@ -328,5 +341,56 @@ describe('zipStoreParts', () => {
   });
   it('refuses an unsafe entry name', () => {
     expect(() => zipStoreParts([{ name: '../x', size: 0, crc: () => 0, parts: [] }])).toThrow(/segment/);
+  });
+});
+
+describe('profile returns export: values as the source measured them', () => {
+  for (const triple of [[-8, 0, 8], [0, 0.5, 1], [7, 8, 9]]) {
+    it(`a PTS intensity of ${triple.join('/')} reads back unchanged, as the ASC export writes it`, async () => {
+      const text = ['3', ...triple.map((v, i) => `${i * 5} 0.1 ${1 + i} ${v}`)].join('\n');
+      const source = await loadPts(new TextEncoder().encode(text).buffer);
+      const r = rig({ source });
+      const { files } = await r.run();
+      const zip = await unzip(files[0]!.blob);
+      const csv = [...zip.entries()].find(([k]) => k.endsWith('.csv'))![1];
+      const got = cells(csv, 'intensity').map(Number);
+      expect(got).toEqual(triple);
+      expect(csv.split('\n')[0]).not.toContain('intensity_display');
+      // The receipt states how the display store differs, for PTS as for E57.
+      const receipt = JSON.parse([...zip.entries()].find(([k]) => k.endsWith('.json'))![1]) as { sources: { intensityNote?: string }[] };
+      const note = receipt.sources[0]!.intensityNote ?? null;
+      if (triple[0] === -8) expect(note).toMatch(/8 added/);
+      else if (triple[2] === 1) expect(note).toMatch(/scaled by 65535/);
+      else expect(note).toBeNull();
+      const asc = writeAsc(cloudToGlobal(source)).split('\n').filter((l) => /^-?\d/.test(l)).map((l) => Number(l.trim().split(/\s+/).at(-1)));
+      expect(asc).toEqual(triple);
+    });
+  }
+});
+
+/** A one-source section whose GPS times are `times`, with `mask` as the source's validity mask. */
+function gpsFromOffsets(times: number[], mask: Uint8Array | undefined, bit: number): string[] {
+  const b = new ProfileSectionBuilder();
+  b.beginSource(0, { gpsTime: Float64Array.from(times) }, times.length);
+  times.forEach((_, i) => b.push(i, i + 1, 100, 0));
+  const section = b.finish();
+  const source: ProfileReturnsSource = { slot: 0, layerId: 'L0', layerName: 'a.las', ...(mask ? { attributeInvalid: mask.map((m) => m & bit) } : {}) };
+  const { csv } = buildProfileReturnsCsv(section, {
+    measurementId: 'm', measurementName: 'S', a: [0, 0, 0], b: [10, 0, 0], up: [0, 0, 1], corridorHalfWidth: 1,
+    verticalReference: 'unknown', sources: [source], generatedAt: '2026-12-11T00:00:00.000Z',
+  });
+  return cells(csv, 'gps_time');
+}
+
+describe('profile returns CSV: GPS time', () => {
+  it('writes a time the source flags invalid as an empty cell and keeps a measured 0', () => {
+    expect(gpsFromOffsets([0, NaN, 2], new Uint8Array([0, ATTR_TIME_INVALID, 0]), ATTR_TIME_INVALID)).toEqual(['0', '', '2']);
+  });
+  it('writes every digit a time holds', () => {
+    const times = [400000000, 400000000.0000001, 400000000.000001];
+    const got = gpsFromOffsets(times, undefined, ATTR_TIME_INVALID);
+    expect(got.map(Number)).toEqual(times);
+    expect(new Set(got).size).toBe(3);
+    expect(got.every((c) => !/e/i.test(c))).toBe(true);
   });
 });

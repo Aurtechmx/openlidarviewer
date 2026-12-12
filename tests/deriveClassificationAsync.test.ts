@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
   deriveClassificationAsync,
+  isAbortError,
   getLastClassifyComputePath,
   setDeriveClassificationClientFactory,
   MAX_FALLBACK_POINTS,
@@ -107,11 +108,39 @@ describe('deriveClassificationAsync', () => {
   it('propagates an abort from the client rather than falling back', async () => {
     const { positions, n } = smallScene();
     const client: DeriveClassificationClientLike = {
-      classify: () => Promise.reject(new Error('Classification aborted')),
+      classify: () => Promise.reject(new DOMException('Classification aborted', 'AbortError')),
     };
     await expect(
       deriveClassificationAsync(positions, n, {}, undefined, client),
     ).rejects.toThrow(/abort/i);
+  });
+
+  it('stops a fallback cancelled while the classifier chunk loads', async () => {
+    const { positions, n } = smallScene();
+    const ctrl = new AbortController();
+    const failing: DeriveClassificationClientLike = {
+      classify: () => Promise.reject(new Error('worker unavailable')),
+    };
+    // The warning comes just before the fallback's own abort check; aborting
+    // on the next microtask lands inside the await on the chunk import.
+    warnSpy.mockImplementationOnce(() => { queueMicrotask(() => ctrl.abort()); });
+    const before = classifyCalls.n;
+    await expect(
+      deriveClassificationAsync(positions, n, { cellSizeM: 1 }, ctrl.signal, failing),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(classifyCalls.n).toBe(before);
+  });
+
+  it('reads an abort from the error name, not its text', async () => {
+    expect(isAbortError(new DOMException('x', 'AbortError'))).toBe(true);
+    expect(isAbortError(new Error('the worker aborted a grid build'))).toBe(false);
+    // A genuine worker error that mentions "abort" still falls back to a result.
+    const { positions, n } = smallScene();
+    const client: DeriveClassificationClientLike = {
+      classify: () => Promise.reject(new Error('worker aborted its grid build')),
+    };
+    const res = await deriveClassificationAsync(positions, n, { cellSizeM: 1 }, undefined, client);
+    expect(res.codes).toHaveLength(n);
   });
 
   it('a cloud inside the measured ceiling still falls back and returns a result', async () => {

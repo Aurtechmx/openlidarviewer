@@ -11,10 +11,12 @@
 import { languageInfo } from '../../i18n/languages';
 import { ENGLISH, type ExportLocale } from '../../i18n/exportLocale';
 import { kv, type ExportProvenance } from './exportProvenance';
-import { reportWords, type ReportWords } from './reportWords';
+import { crsSourceFrom } from '../../i18n/deliverables/terrainReport';
+import { crsNameAndCode, crsSourceSentence, isCrsSourceKind, splitCrsSource, verticalDatumNamed, type CrsOriginRecord } from '../../science/crsOrigin';
+import { englishFallbackWords, reportWords, type ReportWords } from './reportWords';
 import type { TerrainReportContent, TerrainReportRow } from './terrainReportContent';
 
-export interface LocalizedTerrainReport {
+interface LocalizedTerrainReport {
   readonly content: TerrainReportContent;
   /** The words the report is drawn with: the language asked for, or English. */
   readonly words: ReportWords;
@@ -28,28 +30,42 @@ const need = (got: string | null, text: string): string => {
   return got;
 };
 
-/** `First — rest`, the first part a word of one field. */
+/** `First: rest`, the first part a word of one field. */
 function pair(text: string, prefix: string, w: ReportWords): string {
-  const i = text.indexOf(' — ');
+  const i = text.indexOf(': ');
   const head = i < 0 ? text : text.slice(0, i);
   const said = need(w.word(prefix, head), text);
   if (i < 0) return said;
-  const rest = text.slice(i + 3);
+  const rest = text.slice(i + 2);
   return w.say('X_pair', { u_a: said, u_b: need(w.translate(rest), rest) });
 }
 
-function crsOrigin(p: ExportProvenance, w: ReportWords): string {
-  const o = p.crsOrigin;
-  const unknown = w.say('CRS_unknown');
-  const source = (s: string): string => {
-    const m = /^(\S+)( \(.+\))?$/s.exec(s);
-    return need(m && w.word('CRS', m[1]!), s) + (m?.[2] ?? '');
+/**
+ * The CRS origin row, rebuilt from the record's fields in the export language
+ * with the same parts as crsSourceSentence: the CRS, where it came from, and
+ * the vertical datum. Names, codes and catalogue labels are copied.
+ */
+export function localizedCrsOrigin(o: CrsOriginRecord, w: ReportWords): string {
+  const lang = w.locale.lang;
+  const from = (source: string): string => {
+    const { kind, label } = splitCrsSource(source);
+    if (!isCrsSourceKind(kind)) throw new Untranslated(source);
+    const words = `${crsSourceFrom(lang, kind)}${label ? ` (${label})` : ''}`;
+    return kind === 'catalog-tile' ? w.say('X_crsNotFile', { u_f: words }) : words;
   };
-  const or = (v: string): string => (v === 'unknown' ? unknown : v);
-  return w.say('X_crsLine', {
-    u_s: source(o.source), u_n: o.source === 'unknown' ? or(o.name) : o.name, u_e: or(o.epsg),
-    u_v: o.verticalDatum === 'unknown' ? w.say('crsNoVertical') : w.say('X_crsVertical', { u_d: o.verticalDatum, u_s: source(o.verticalSource) }),
-  });
+  const crs = crsNameAndCode(o.name, o.epsg) ?? w.say('CRS_unknown');
+  const horizontal = o.source !== 'unknown'
+    ? w.say('X_crsFrom', { u_c: crs, u_f: from(o.source) })
+    : o.name === 'unknown' && o.epsg === 'unknown' ? w.say('CRS_unknown') : w.say('X_crsNoSource', { u_c: crs });
+  let vertical: string;
+  if (o.verticalDatum === 'unknown') vertical = w.say('crsNoVertical');
+  else {
+    const source = o.verticalSource === o.source
+      ? w.say(splitCrsSource(o.source).kind === 'catalog-tile' ? 'CRS_sameEntry' : 'CRS_sameSource')
+      : o.verticalSource === 'unknown' ? w.say('CRS_notRecorded') : from(o.verticalSource);
+    vertical = w.say('X_crsVerticalFrom', { u_d: verticalDatumNamed(o.verticalDatum), u_f: source });
+  }
+  return w.say('X_crsOrigin', { u_h: horizontal, u_v: vertical });
 }
 
 function scopedEvidence(p: ExportProvenance, text: string, w: ReportWords): string {
@@ -64,6 +80,24 @@ function scopedEvidence(p: ExportProvenance, text: string, w: ReportWords): stri
   });
 }
 
+/**
+ * A CRS value as the English stamp wrote it: `placed` as it is, or, in a
+ * local-frame report, "source CRS <placed>, not placed (local frame)". `said`
+ * is `placed` in the export language.
+ */
+function crsValue(english: string, placed: string, said: string, w: ReportWords): string {
+  if (english === placed) return said;
+  if (english === reportWords().say('X_crsNotPlaced', { u_c: placed })) return w.say('X_crsNotPlaced', { u_c: said });
+  throw new Untranslated(english);
+}
+
+/** A vertical datum as the English stamp wrote it: plain, or recentred in a local-frame report. */
+function datumValue(english: string, p: ExportProvenance, w: ReportWords): string {
+  if (english === p.verticalDatum) return english;
+  if (english === reportWords().say('X_datumNotPlaced', { u_d: p.verticalDatum })) return w.say('X_datumNotPlaced', { u_d: p.verticalDatum });
+  throw new Untranslated(english);
+}
+
 /** The application and its version, which can be unknown. */
 const software = (text: string, w: ReportWords): string => text.replace(/ unknown$/, () => ` ${w.say('unknown')}`);
 
@@ -73,16 +107,19 @@ function provenanceValue(key: string, value: string, p: ExportProvenance, w: Rep
   switch (key) {
     case 'Software': return software(value, w);
     case 'Metric version': return value === 'unknown' ? tr() : value;
-    case 'Generated': case 'Methods': case 'Source realization': case 'Target realization':
+    case 'Methods': return w.translate(value) ?? value;
+    case 'Generated': case 'Source realization': case 'Target realization':
       return value;
     case 'Source': return p.source === null ? tr() : value;
-    case 'Horizontal CRS': return p.crsKnown ? value : tr();
-    case 'Vertical datum': return p.datumKnown ? value : tr();
+    // The publisher's own wording, copied as it is.
+    case 'Source credit': return value;
+    case 'Horizontal CRS': return p.crsKnown ? crsValue(value, p.horizontalCrs, p.horizontalCrs, w) : tr();
+    case 'Vertical datum': return p.datumKnown ? datumValue(value, p, w) : tr();
     case 'Coverage': case 'Data basis': return need(w.word('COV', value), value);
     case 'Interpretation': return need(w.word('IL', value), value);
     case 'Source SHA-256': return p.sourceSha256 !== null ? value : tr();
     case 'Input SHA-256': return p.analysisInputSha256 !== null ? value : tr();
-    case 'CRS origin': return crsOrigin(p, w);
+    case 'CRS origin': return crsValue(value, crsSourceSentence(p.crsOrigin), localizedCrsOrigin(p.crsOrigin, w), w);
     case 'Contour interval': {
       const m = /^(\S+) (m|ft|units)$/.exec(value);
       return m ? `${w.num(m[1]!)} ${w.word('UNIT', m[2]!)}` : tr();
@@ -93,7 +130,7 @@ function provenanceValue(key: string, value: string, p: ExportProvenance, w: Rep
     case 'Transform operation': return value.startsWith('no transform') ? tr() : value;
     case 'Coordinate epoch': return w.num(value);
     case 'Scoped evidence': return scopedEvidence(p, value, w);
-    case 'Export permit': return value.split(' — ').map((s) => need(w.word('PERMIT', s), s)).join(' — ');
+    case 'Export permit': return value.split(': ').map((s) => need(w.word('PERMIT', s), s)).join(': ');
     default: return tr();
   }
 }
@@ -111,8 +148,8 @@ function rowValue(row: TerrainReportRow, p: ExportProvenance, w: ReportWords): s
   const tr = (): string => need(w.translate(v), v);
   switch (row.label) {
     case 'Scan': return p.source === null ? tr() : v;
-    case 'Horizontal CRS': return p.crsKnown ? v : tr();
-    case 'Vertical datum': return p.datumKnown ? v : tr();
+    case 'Horizontal CRS': return p.crsKnown ? crsValue(v, p.horizontalCrs, p.horizontalCrs, w) : tr();
+    case 'Vertical datum': return p.datumKnown ? datumValue(v, p, w) : tr();
     case 'Generated': return v;
     case 'Software': return software(v, w);
     case 'Verdict': return pair(v, 'SQ', w);
@@ -123,20 +160,13 @@ function rowValue(row: TerrainReportRow, p: ExportProvenance, w: ReportWords): s
     case 'Terrain complexity': return need(w.word('CX', v), v);
     case 'Volumetric point density (all returns, bounding box)':
     case 'Areal point density (all returns, header footprint)': return need(w.word('DE', v), v);
-    case 'Ground visibility': {
-      const bare = w.word('GV', v);
-      if (bare !== null) return bare;
-      const label = v.replace(/ \(.*$/s, '');
-      const share = ' (ground share after excluding classified vegetation and buildings)';
-      if (v !== label + share) throw new Untranslated(v);
-      return w.say('X_visibilityShare', { u_label: need(w.word('GV', label), v) });
-    }
+    case 'Ground visibility': return need(w.word('GV', v), v);
     default: return tr();
   }
 }
 
 function productValue(value: string, w: ReportWords): string {
-  const m = /^(Available|Preview|Blocked)(?: — (.+))? · Evidence level: (.+)$/s.exec(value);
+  const m = /^(Available|Preview|Blocked)(?:: (.+))? · Evidence level: (.+)$/s.exec(value);
   if (!m) throw new Untranslated(value);
   const status = need(w.word('AV', m[1]!), value);
   return w.say('X_product', {
@@ -183,10 +213,21 @@ export function localizeTerrainReport(content: TerrainReportContent, locale: Exp
     return { content: translated(content, words), words, missed: null };
   } catch (err) {
     if (!(err instanceof Untranslated)) throw err;
-    const english = reportWords();
+    const plain = reportWords();
+    const language = kv('Language', plain.say('X_languageFallback', { u_name: languageInfo(locale.lang).name }));
+    // English in the chosen number style, so only the language changes.
+    const english = englishFallbackWords(locale.numberStyle);
+    if (!english.plain) {
+      try {
+        const c = translated(content, english);
+        return { content: { ...c, provenanceLines: [...c.provenanceLines, language] }, words: english, missed: err.message };
+      } catch (again) {
+        if (!(again instanceof Untranslated)) throw again;
+      }
+    }
     return {
-      content: { ...content, provenanceLines: [...content.provenanceLines, kv('Language', english.say('X_languageFallback', { u_name: languageInfo(locale.lang).name }))] },
-      words: english,
+      content: { ...content, provenanceLines: [...content.provenanceLines, language] },
+      words: plain,
       missed: err.message,
     };
   }

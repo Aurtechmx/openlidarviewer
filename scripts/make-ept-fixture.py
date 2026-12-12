@@ -83,10 +83,9 @@ def resolve_under_out_root(raw: str) -> Path:
     three attempts at hardening the path moved the reported line and changed
     nothing else.
 
-    The earlier version resolved the argument and then compared the result
-    against the root. That is correct, and it still carries the caller's string
-    all the way to the file system, so nothing downstream can tell a checked
-    path from an unchecked one.
+    Resolving the argument and comparing the result against the root is
+    correct, but it carries the caller's string all the way to the file system,
+    so nothing downstream can tell a checked path from an unchecked one.
 
     This builds instead: the root comes from the environment, every component
     of the argument has to be an ordinary name, and the two are joined. A

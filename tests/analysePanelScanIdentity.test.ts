@@ -172,6 +172,66 @@ describe('AnalysePanel — a result belongs to the scan it was computed on', () 
     expect(internals._resultScanId).toBe('scan-a');
   });
 
+  it('gives the Dataset Story and Export review no facts from a run on another scan', async () => {
+    // The story and the Export tab review read storyFacts; a run on scan A
+    // must not hand scan B its tier, products or CRS and datum.
+    const { panel, openScanB, setActiveId } = await panelWithResultForScanA();
+    const onA = panel.storyFacts();
+    expect(onA).not.toBeNull();
+    expect(onA!.crsKnown).toBe(true);
+    openScanB();
+    expect(panel.storyFacts()).toBeNull();
+    setActiveId('scan-a');
+    expect(panel.storyFacts()).toEqual(onA);
+  });
+
+  it('hides the result body while another scan is active and shows it again on return', async () => {
+    // The Terrain page read scan B as not analysed in its header and Dataset
+    // Story while the body below still showed scan A's verdict and products.
+    const { panel, root, openScanB, setActiveId } = await panelWithResultForScanA();
+    const region = root.findByClass('olv-analyse-results')[0]!;
+    const status = root.findByClass('olv-analyse-status')[0]!;
+    const runBtn = root.findByClass('olv-analyse-run')[0]!;
+    // The run's causes and fixes live in the hosted Why slot, outside the region.
+    const why = panel.hostWhy();
+    panel.setStatus('Terrain core restored from the on-device cache.');
+    panel.syncForeignScan();
+    expect(region.style.display).toBe('');
+    expect(why.hidden).toBe(false);
+    expect(runBtn.textContent).toBe('Re-run analysis');
+    openScanB();
+    // Refreshing the Dataset Story on the switch is what carries the body along.
+    panel.setDatasetStory(null);
+    expect(region.style.display).toBe('none');
+    expect(why.hidden).toBe(true);
+    expect(runBtn.textContent).toBe('Run terrain analysis');
+    expect(status.style.display).toBe('');
+    expect(status.textContent).toContain('No terrain result yet.');
+    // Kept, for the return and for the export refusal.
+    expect(panel.currentResult()).not.toBeNull();
+    setActiveId('scan-a');
+    panel.syncForeignScan();
+    expect(region.style.display).toBe('');
+    expect(why.hidden).toBe(false);
+    expect(runBtn.textContent).toBe('Re-run analysis');
+    expect(status.textContent).toBe('Terrain core restored from the on-device cache.');
+  });
+
+  it('a run that lands on the new scan shows its own result', async () => {
+    const { panel, root, openScanB } = await panelWithResultForScanA();
+    const region = root.findByClass('olv-analyse-results')[0]!;
+    openScanB();
+    panel.syncForeignScan();
+    expect(region.style.display).toBe('none');
+    expect(panel.hostWhy().hidden).toBe(true);
+    panel.update(panel.currentResult());
+    expect(panel.runIsForOtherScan()).toBe(false);
+    expect(region.style.display).toBe('');
+    expect(panel.hostWhy().hidden).toBe(false);
+    panel.syncForeignScan();
+    expect(region.style.display).toBe('');
+  });
+
   it('allows the export while the originating scan is still active', async () => {
     const { internals } = await panelWithResultForScanA();
     expect(internals._refuseForeignScanExport()).toBe(false);

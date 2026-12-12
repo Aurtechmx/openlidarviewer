@@ -110,10 +110,10 @@ interface Run {
   codes: string[];
 }
 
-/** Write a one-record register into the temp root and run the verifier on it. */
-function verify(record: Record_, name = 'register.yaml'): Run {
+/** Write a register into the temp root and run the verifier on it. */
+function verify(record: Record_ | readonly Record_[], name = 'register.yaml'): Run {
   const path = join(root, name);
-  writeFileSync(path, toYaml([record]));
+  writeFileSync(path, toYaml(Array.isArray(record) ? record : [record as Record_]));
   const proc = spawnSync(process.execPath, [VERIFIER, '--register', path, '--root', root], {
     encoding: 'utf8',
   });
@@ -186,6 +186,7 @@ describe('dataset register — the nine rejections', () => {
       ...record,
       storage: 'acquired',
       sourceUrl: 'https://example.org/programme/tile-0001.copc.laz',
+      sourceUrlKind: 'file',
       sourceSha256: 'not-fetched',
     });
     expectOnly(run, '[R2 mutable-source-needs-checksum]');
@@ -327,5 +328,29 @@ describe('dataset register — honesty guards', () => {
 
   it('rejects a committed file whose size disagrees with the record', () => {
     expectOnly(verify({ ...baseRecord(), sourceBytes: SAMPLE_BYTES + 1 }), '[RX size-drift]');
+  });
+});
+
+describe('dataset register: a web source is a file or a page', () => {
+  const acquired = (id: string, sourceUrl: string, sha: string, kind?: string): Record_ => {
+    const record: Record_ = { ...baseRecord(), datasetId: id, storage: 'acquired', sourceUrl, sourceSha256: sha };
+    delete record.localPath;
+    if (kind) record.sourceUrlKind = kind;
+    return record;
+  };
+  const A = 'a'.repeat(64), B = 'b'.repeat(64);
+
+  it('requires a web sourceUrl to say whether it is the file or a page', () => {
+    expectOnly(verify(acquired('TEST-DS-010', 'https://example.org/tile.laz', A)), '[RX source-url-kind]');
+    expectOnly(verify({ ...baseRecord(), sourceUrlKind: 'file' }), '[RX source-url-kind]');
+    expect(verify(acquired('TEST-DS-010', 'https://example.org/tile.laz', A, 'file')).status).toBe(0);
+  });
+
+  it('rejects one direct file URL given two different hashes, and allows a shared page', () => {
+    const url = 'https://example.org/records/1';
+    expectOnly(verify([acquired('TEST-DS-011', url, A, 'file'), acquired('TEST-DS-012', url, B, 'file')]), '[RX file-url-two-hashes]');
+    const pages = verify([acquired('TEST-DS-011', url, A, 'page'), acquired('TEST-DS-012', url, B, 'page')]);
+    expect(pages.stderr).toBe('');
+    expect(pages.status).toBe(0);
   });
 });

@@ -17,6 +17,7 @@
 
 import { describe, it, expect, vi } from 'vitest';
 import { Viewer } from '../src/render/Viewer';
+import { ClassificationEpochs } from '../src/render/measure/classificationEpoch';
 import { PointCloud } from '../src/model/PointCloud';
 import type { SourceFormat } from '../src/io/sniffFormat';
 import type { CrsInfo } from '../src/io/crs';
@@ -217,6 +218,7 @@ function gatherFor(opts: {
     _clouds: new Map([['a', { cloud, mesh: { visible: true }, locked: false }]]),
     _streamingMayCombine: () => false,
     _streamingPickData: new Map(),
+    _classEpochs: new ClassificationEpochs(),
     profileSeam: { fullyResident: () => true },
     _exportCrsResolver:
       opts.resolved === undefined

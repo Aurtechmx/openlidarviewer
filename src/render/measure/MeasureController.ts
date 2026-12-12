@@ -33,10 +33,10 @@ import type {
   UnitSystem,
   VolumeRecord,
 } from './types';
-import { crossFrameRefusalText, GEOGRAPHIC_NOT_AVAILABLE, MIN_POINTS, UP_AXIS_CONFLICT, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, frameRefusalText, isFull, pickedUnitFrame, upAxisRefusesKind, type MeasureUnitFrame } from './types';
+import { checkedVolumeRecord, crossFrameRefusalText, volumeFootprintPlanVerdict, GEOGRAPHIC_NOT_AVAILABLE, MIN_POINTS, UP_AXIS_CONFLICT, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, frameRefusalText, isFull, pickedUnitFrame, upAxisRefusesKind, type MeasureUnitFrame } from './types';
 import type { WorkOwnership } from '../../model/workOwnership';
-import type { ProfileProvenance, ProfileProvenanceInput } from './profileProvenance';
-import { stampProfileSample } from './profileSampleStamp';
+import type { ProfileProvenance, ProfileProvenanceInput, ProfileUnitContext } from './profileProvenance';
+import { stampProfileSample, profileUnitContextOf } from './profileSampleStamp';
 import type { WithheldReadCounts } from '../../science/withheldCounts';
 import {
   distance,
@@ -60,7 +60,7 @@ import { resizeBoxByCorner, BOX_CORNER_INDICES, type BoxCornerIndex } from './bo
 import { areaBreakdown, lineBreakdown } from './measureBreakdown';
 import type { AreaBreakdown, LineBreakdown } from './measureBreakdown';
 import type { SnapResult, Segments } from './snap';
-import { ProjectSnapIndex, eligibleSnapLayers, type SnapLayerEntry } from './projectSnap';
+import { ProjectSnapIndex, eligibleSnapLayers, measurementSnapEdges, snapWorldRadius, type SnapLayerEntry } from './projectSnap';
 import { gradeMeasurement, type MeasurementTrust } from './measurementTrust';
 import {
   formatLengthRender,
@@ -72,10 +72,12 @@ import {
   formatFramedBearing,
   type BearingFrame,
   formatGrade,
-  formatProfileHeadline,
-  formatBoxHeadline,
+  formatProfileHeadline, formatProfileHeadlineNote,
+  formatBoxHeadline, splitBoxClipNote,
   formatVolume,
   formatElevation,
+  isUsSurveyFoot,
+  type FootKind,
   formatUnitUnverified,
   UNIT_UNVERIFIED_MEASURE_NOTICE,
   GEOGRAPHIC_CRS_MEASURE_NOTICE,
@@ -104,8 +106,9 @@ import {
 // storage failures degrade to "the preference doesn't persist", never throw.
 import { storageGet, storageSet } from '../../ui/safeStorage';
 import { autoReferenceZ } from './volume';
-import { MeasureOverlay } from './MeasureOverlay';
-import { TOUCH_SLOP_PX } from '../touchTapGate';
+import { MeasureOverlay, supportWord } from './MeasureOverlay';
+import { TOUCH_SLOP_PX, closeRadiusPx, snapRadiusPx } from '../touchTapGate';
+import type { VerticalReference } from '../../geo/height';
 import type {
   OverlayModel,
   OverlayVertex,
@@ -116,8 +119,8 @@ import type {
 
 /** A press that travels further than this before release is a drag, not a click (CSS px). */
 const CLICK_SLOP_PX = 4;
-/** Clicking within this radius of a closable draft's first vertex finishes it (CSS px). */
-const CLOSE_RADIUS_PX = 16;
+/** The open-ended kinds: they take any number of vertices and close on the first one. */
+const firstVertexKind = (k: MeasurementKind): boolean => k === 'area' || k === 'volume' || k === 'polyline' || k === 'profile';
 
 /** Whether two box corners sit at one height along `up`, so the box has no volume. */
 /** A deleted measurement and where it sat, for an Undo. */
@@ -133,11 +136,45 @@ const COARSE_POINTER =
   typeof window.matchMedia === 'function' &&
   window.matchMedia('(pointer: coarse)').matches;
 const VERB = COARSE_POINTER ? 'Tap' : 'Click';
+/** A click that found no point to measure but landed on a drawn, locked scan. */
+export const MEASURE_LOCKED_HINT = 'That scan is locked, so it cannot be measured. Unlock it with the lock button on its row in Data.';
 const VERB_LOWER = VERB.toLowerCase();
+/** Clicking within this radius of a closable draft's first vertex finishes it (CSS px). */
+const CLOSE_RADIUS_PX = closeRadiusPx(COARSE_POINTER);
+
+/**
+ * The finish step of an open polygon-type draft. A mouse is told to click and
+ * press Enter; touch is told to tap and use the Finish button, as a phone has no
+ * Enter key. `volume-refused` is a volume whose figures this frame withholds.
+ */
+export function finishStepText(kind: 'polyline' | 'area' | 'volume' | 'volume-refused', placed: number, coarse = COARSE_POINTER): string {
+  if (kind === 'polyline') {
+    if (placed < 3) return coarse ? 'Tap more, or tap Finish' : 'Click more, or press Enter to finish';
+    return coarse ? 'Tap more, tap the first vertex to close the loop, or tap Finish' : 'Click more, click the first vertex to close the loop, or press Enter to finish';
+  }
+  if (kind === 'area') return coarse ? 'Tap more, then tap the first vertex or Finish to close' : 'Click more, click the first vertex or press Enter to close';
+  if (kind === 'volume') return coarse ? 'tap the first vertex or Finish to compute cut/fill' : 'click the first vertex or press Enter to compute cut/fill';
+  return coarse ? 'Tap the first vertex or Finish' : 'Click the first vertex or press Enter to finish';
+}
+
+/** What a snap landed on, in the words the hint and the hover preview both use (never implying a return that isn't one). */
+function snapTargetName(kind: SnapResult['kind']): string {
+  if (kind === 'point') return 'nearest point (measured return)';
+  if (kind === 'endpoint') return 'measurement vertex';
+  if (kind === 'midpoint') return 'segment midpoint';
+  return 'segment intersection';
+}
+
+/** Finish was asked for too early. Touch counts the points still missing rather than naming Esc. */
+export function tooFewPointsText(min: number, placed: number, coarse = COARSE_POINTER): string {
+  return `Needs at least ${min} points: ${placed} placed. ${coarse ? `Tap ${min - placed} more.` : 'Click more, or press Esc to cancel.'}`;
+}
 
 const UNDO_TITLE = 'Remove the last point you placed (or press Backspace, or Ctrl/Cmd+Z).';
 /** The Undo button while nothing is drafted: it is disabled, and the tooltip says why. */
 const UNDO_DISABLED_TITLE = 'Undo last point (Backspace or Ctrl/Cmd+Z). Nothing to undo: the shape is finished.';
+/** The Undo button while nothing is drafted but the last save, vertex move or cleared draft can be taken back. */
+const UNDO_STEP_TITLE = 'Undo the last save, vertex move or cleared draft (or press Backspace, or Ctrl/Cmd+Z).';
 /** The hint when Undo is asked for with nothing drafted. */
 export const NOTHING_TO_UNDO_HINT =
   'Nothing to undo here. To remove a finished measurement, use Delete on its result card, or × or Clear profile in the Measurements list.';
@@ -165,48 +202,51 @@ const KIND_LABEL: Record<MeasurementKind, string> = {
 /** Hover hints — what each tool measures + how to exit back to navigation. */
 const KIND_TITLE: Record<MeasurementKind, string> = {
   distance:
-    'Distance — straight line between two picked points.\n' +
+    'Distance: straight line between two picked points.\n' +
     '• Click two points on the cloud.\n' +
     '• Click the kind again or press Esc to exit back to navigation.',
   polyline:
-    'Polyline — total length of a multi-point path.\n' +
+    'Polyline: total length of a multi-point path.\n' +
     '• Click points one by one.\n' +
     '• Finish: click the first vertex, double-click, press Enter, or use the Finish polygon button.\n' +
+    '• With 3 or more points, clicking the first vertex also closes the loop.\n' +
     '• Backspace removes the last vertex.\n' +
-    '• Click the kind again or press Esc to exit.',
+    '• Click the kind again to exit without saving the open shape. Esc clears the shape, and a second Esc exits.',
   area:
-    'Area — polygon area, both plane (vector/Newell) and horizontal.\n' +
+    'Area: polygon area, both plane (vector/Newell) and horizontal.\n' +
     '• Click 3+ points to outline the shape.\n' +
     '• Close: click the first vertex, double-click, press Enter, or use the Finish polygon button.\n' +
     '• Backspace removes the last vertex.\n' +
-    '• Click the kind again or press Esc to exit.',
+    '• Click the kind again to exit without saving the open shape. Esc clears the shape, and a second Esc exits.',
   height:
-    'Height — vertical difference between two points.\n' +
+    'Height: vertical difference between two points.\n' +
     '• Click two points; the vertical separation is the height.\n' +
     '• Click the kind again or press Esc to exit.',
   angle:
-    'Angle — the angle at a vertex between two arms.\n' +
+    'Angle: the angle at a vertex between two arms.\n' +
     '• Click three points: arm 1 → vertex → arm 2.\n' +
     '• Click the kind again or press Esc to exit.',
   slope:
-    'Slope — rise, run, grade and inclination between two points.\n' +
+    'Slope: rise, run, grade and inclination between two points.\n' +
     '• Click two points; the slope of the line is computed.\n' +
     '• Click the kind again or press Esc to exit.',
   profile:
-    'Profile — cross-section line: 3D length, horizontal distance, vertical drop, and grade.\n' +
+    'Profile: a cross-section line with 3D length, horizontal distance, vertical drop and grade.\n' +
     '• Click two points to define the profile line.\n' +
+    '• Drag an endpoint to move the line.\n' +
+    '• The chart samples points within a corridor either side of the line; set its width in Measurements.\n' +
     '• Click the kind again or press Esc to exit.',
   box:
-    'Box — axis-aligned slice: width × depth × height with volume, ready for clipping.\n' +
+    'Box: an axis-aligned slice with width × depth × height and volume, ready for clipping.\n' +
     '• Click two opposite corners of a diagonal.\n' +
     '• Click the kind again or press Esc to exit.',
   volume:
-    'Volume — polygon footprint + reference height: cut, fill and net in cubic metres.\n' +
+    'Volume: a polygon footprint and a reference height give cut, fill and net in cubic metres.\n' +
     '• Click 3+ points to outline a footprint.\n' +
     '• Close: click the first vertex, double-click, press Enter, or use the Finish polygon button.\n' +
     '• Backspace removes the last vertex.\n' +
     '• Or use the Lasso button to draw a freeform shape instead.\n' +
-    '• Click the kind again or press Esc to exit.',
+    '• Click the kind again to exit without saving the open shape. Esc clears the shape, and a second Esc exits.',
 };
 
 /** Short one-liners shown by the custom hover tooltip. */
@@ -300,6 +340,8 @@ export interface MeasurementSummary {
   kind: MeasurementKind;
   name: string;
   value: string;
+  /** The original source of an item reapplied to a file not confirmed to be it. */
+  sourceRecord?: Measurement['sourceRecord'];
   /** True when the horizontal unit is unknown, so no value may be read as metres. */
   unitUnverified?: boolean;
   /**
@@ -317,6 +359,7 @@ export interface MeasurementSummary {
    */
   profileChart?: ProfileChartSample[];
   profilePickedRiseM?: number; // profile only: picked end minus picked start height, metres (the readout's Δh)
+  profileNote?: string; // profile only: the line under the headline, what it is read between and its horizontal length
   /**
    * Profile only — when true, the chart was sampled from streaming
    * resident nodes only. The panel surfaces a coverage caption so the
@@ -392,11 +435,14 @@ export interface MeasurementSummary {
   volumeResidentOnly?: boolean;
   /**
    * Volume only — the base level cut and fill are measured against, as the
-   * row's clause: "Base level 412.35 m (median of the outline's vertex
-   * heights)", marked local when the scene has no datum. The panel row, the
+   * row's clause naming its rule: "Base level 412.35 m (median of the
+   * outline's vertex heights)" for a polygon, "(lowest ground, ±0.24 m)" for
+   * a lasso, marked local when the scene has no datum. The panel row, the
    * copied text and the PDF row all carry it.
    */
   volumeBaseLevel?: string;
+  /** Profile only: the foot the scan's heights are in, so imperial elevations read in it. */
+  profileFoot?: FootKind;
 }
 
 /** Snap targeting mode: off, to real returns only, or to measurement geometry. */
@@ -434,6 +480,7 @@ export class MeasureController {
 
   /** Re-picks a cloud point at the given NDC — injected by the Viewer. */
   private _picker: ((ndcX: number, ndcY: number) => PickedPoint | null) | null = null;
+  private _lockedAt: ((ndcX: number, ndcY: number) => boolean) | null = null;
   /** Stable layer id of a picked cloud, or null for a single-layer scene. */
   private _layerOf: ((layer: unknown) => string | null) | null = null;
   /**
@@ -494,13 +541,22 @@ export class MeasureController {
   // and only then does the press edit the vertex. A press released inside the
   // slop is a click on the vertex, which places a point there.
   /** `start` and `layers` are the dragged measurement's points and pick layers as they were, for a cancelled drag. */
-  private _drag: { id: string; vi: number; x: number; y: number; moved: boolean; start: Vec3[]; layers: string[] | undefined } | null = null;
+  private _drag: { id: string; vi: number; x: number; y: number; moved: boolean; start: Vec3[]; layers: string[] | undefined; before: Measurement; withheld: string | undefined } | null = null;
+  /**
+   * The one step Undo takes back once nothing is drafted: the measurement just
+   * saved, the last vertex move (the record as it was), or the draft the first
+   * Esc cleared. Any other edit, a delete or leaving the tool clears it.
+   */
+  private _undoSlot: { readonly id: string; readonly saved?: true; readonly before?: Measurement; readonly withheld?: string; readonly dropped?: Measurement } | null = null;
+  /** The id of a saved measurement reopened by Undo: saving it again keeps its name. */
+  private _reopenedId: string | null = null;
   /** Detaches the drag's window listeners (see `listenToDragPointer`). */
   private _detachDrag: (() => void) | null = null;
   /** Set while the tool is paused for navigation (hold Space): handles take no presses. */
   private _navPaused = false;
   /** Where the last canvas press began, so a click that ended a drag places nothing. */
   private _press: { x: number; y: number; slop: number } | null = null;
+  private _tapSlop = CLICK_SLOP_PX; // the last press's slop (wider on touch), so a double-tap's second tap repeats no point
   /** Bumped by every whole-list replace, so an Undo never restores into another list. */
   private _epoch = 0;
   /** Overlay rect captured at drag start — fixed for the drag, so it isn't
@@ -527,6 +583,9 @@ export class MeasureController {
   private _kind: MeasurementKind = 'distance';
   /** The live-preview point under the cursor, or null when off the cloud. */
   private _cursor: Vec3 | null = null;
+  /** The raw hover point and the snap a click there would take, so the preview and the placed point agree. */
+  private _cursorRaw: Vec3 | null = null;
+  private _cursorSnap: SnapResult | null = null;
   private _active = false;
   private _worldUp: Vec3 = [0, 0, 1];
   /**
@@ -585,12 +644,14 @@ export class MeasureController {
    * the horizontal factor but no height is ever converted by it.
    */
   private _verticalUnitInvalid = false;
+  /** The active scan's vertical reference, resolved from its datum; recorded on a profile. */
+  private _verticalReference: VerticalReference = 'unknown';
   // ── Snap (A1) ──────────────────────────────────────────────────────────────
   // Snapping a placed vertex to the nearest real return (honest default) or to
   // existing measurement geometry. `_snapIndex` is built from the resident
   // cloud on load; `_lastSnap` drives the disclosure in the hint. The camera +
   // canvas are cached each frame so the place handler can size the snap radius.
-  private static readonly SNAP_RADIUS_PX = 14;
+  private static readonly SNAP_RADIUS_PX = snapRadiusPx(COARSE_POINTER);
   private _snapMode: SnapMode = 'off';
   private readonly _snap = new ProjectSnapIndex((task) => { setTimeout(task, 0); });
   private _lastSnap: SnapResult | null = null;
@@ -748,9 +809,9 @@ export class MeasureController {
       className: 'olv-measure-done olv-micon-btn',
       unsafeHtml: ICON_DONE + '<span class="olv-mlabel">Done</span>',
       title:
-        'Done — finish the current measurement and return to navigation.\n' +
-        '• Same as pressing Esc, or clicking the active kind a second time.',
-      tip: 'Done · exit to navigation · Esc',
+        'Done: save the open measurement and return to navigation.\n' +
+        '• Clicking the active kind again leaves without saving it. Esc clears it, and a second Esc leaves.',
+      tip: 'Done · save and exit to navigation',
       ariaLabel: 'Done measuring',
     });
     doneBtn.addEventListener('click', () => {
@@ -781,6 +842,8 @@ export class MeasureController {
 
     // Handle dragging: a pointerdown on a vertex handle starts an edit drag.
     this._draw.element.addEventListener('pointerdown', (e) => this._handlePointerDown(e));
+    // The second click of a double-click lands on the handle its first click placed, which the canvas never hears.
+    this._draw.element.addEventListener('dblclick', (e) => { if (this._active && !this._navPaused && this._draft && (e.target as SVGElement | null)?.dataset?.mid) { e.preventDefault(); this.finishCurrent(); } });
   }
 
   /** Whether measurement mode is currently on. */
@@ -788,6 +851,8 @@ export class MeasureController {
 
   /** Whether a measurement is open for editing (at least one point placed). */
   get drafting(): boolean { return this._draft !== null; }
+  /** Points placed in the open draft (0 with none), for the active-tool pill. */
+  get draftPointCount(): number { return this._draft?.points.length ?? 0; }
 
   /** Set while a clipping box is drawn: the clip keeps its footprint at the scan's full height (clipFlow.ts). */
   boxFootprint = false;
@@ -880,6 +945,32 @@ export class MeasureController {
     for (const m of this._measurements) m.trust = this._gradeMeasurement(m);
     this._updateHint();
     this._emitChange();
+  }
+
+  /**
+   * Inject the active scan's vertical reference, resolved from its datum
+   * (`verticalReferenceFromDatum`). A profile records it; no readout reads it.
+   */
+  setVerticalReference(reference: VerticalReference): void {
+    this._verticalReference = reference;
+  }
+
+  /**
+   * Restamp each profile record's vertical reference with the one now in force
+   * for its frame. The CRS-change feed calls this, so a datum set, changed or
+   * cleared after the cut reaches the headings; loading a session does not, so
+   * a reopened record keeps what it recorded. A record on a layer that no
+   * longer resolves is left as it is.
+   */
+  restampVerticalReferences(): void {
+    for (const m of this._measurements) {
+      const record = m.profileProvenance;
+      if (!record || (this._pickIds(m).length > 0 && !this._ownUnitFrame(m))) continue;
+      const now = this._inFrameOf(m, () => this._verticalReference);
+      if (record.units.verticalReference !== now) {
+        m.profileProvenance = { ...record, units: { ...record.units, verticalReference: now } };
+      }
+    }
   }
 
   /** True when the file declares a vertical unit that cannot be read (see the field doc). */
@@ -981,7 +1072,7 @@ export class MeasureController {
    * Measurements keep working in raw render units, but every hint re-render
    * appends the honest geographic caveat and every affected measurement is
    * re-graded to the red refusal while this is set — mislabelling degrees as
-   * metres is the audit-flagged failure mode. Symmetric on clear (a user
+   * metres is the failure mode this prevents. Symmetric on clear (a user
    * override to a projected CRS restores the ordinary grades).
    */
   setGeographicCrs(isGeographic: boolean, verticalRefused = false): void {
@@ -1026,15 +1117,21 @@ export class MeasureController {
       geographic: this._geographicCrs,
       verticalRefused: this._verticalRefused,
       projected: this._projectedCrs,
+      verticalReference: this._verticalReference,
       up: this._worldUp,
     };
+  }
+
+  /** The layer(s) `m` was taken on: its picked layers, else its owner. */
+  private _pickIds(m: Measurement): readonly string[] {
+    return m.pickLayers && m.pickLayers.length > 0 ? m.pickLayers : m.owner?.layerId ? [m.owner.layerId] : [];
   }
 
   /** The frame of the layer(s) `m` was taken on, or null to use the active scan's. */
   private _ownUnitFrame(m: Measurement): MeasureUnitFrame | null {
     const resolve = this._unitResolver;
     if (!resolve) return null;
-    const ids = m.pickLayers && m.pickLayers.length > 0 ? m.pickLayers : m.owner?.layerId ? [m.owner.layerId] : [];
+    const ids = this._pickIds(m);
     const frames = ids.map((id) => resolve(id));
     if (frames.every((f) => f === null)) return null;
     const active = this._activeUnitFrame();
@@ -1082,6 +1179,7 @@ export class MeasureController {
       this._geographicCrs = f.geographic;
       this._verticalRefused = f.verticalRefused;
       this._projectedCrs = f.projected;
+      this._verticalReference = f.verticalReference ?? 'unknown';
     };
     set(own);
     this._inOwnFrame = true;
@@ -1100,8 +1198,13 @@ export class MeasureController {
 
   /** Replace all measurements — used when importing a session. */
   loadMeasurements(measurements: Measurement[]): void {
-    this._epoch++; this._chartWithheld.clear();
+    this._epoch++; this._chartWithheld.clear(); this._undoSlot = null;
     this._measurements = measurements;
+    // Default names count on from the loaded ones ("Lasso volume N" shares the Volume count).
+    for (const m of measurements) {
+      const hit = /^(.*) (\d+)$/.exec(m.name ?? '');
+      if (hit && (hit[1] === KIND_LABEL[m.kind] || (m.kind === 'volume' && hit[1] === 'Lasso volume'))) this._counters[m.kind] = Math.max(this._counters[m.kind], Number(hit[2]));
+    }
     this._draft = null;
     this._endDrag();
     this._updateHint();
@@ -1141,6 +1244,7 @@ export class MeasureController {
         ? scaleProfileSamples(m.profileChart, f, this._originUp, this._effVertical())
         : undefined,
       profileDatumKnown: this._originUp !== null,
+      ...(m.kind === 'profile' ? { profileFoot: this._foot() } : {}),
       profileChartResidentOnly: m.profileChartResidentOnly,
       profileChartWithheld: m.profileChart ? undefined : this._chartWithheld.get(m.id),
       profileCorridorWidthM:
@@ -1169,10 +1273,19 @@ export class MeasureController {
           ? areaBreakdown(m.points, this._worldUp, f, this._effVertical())
           : undefined,
       ...(m.kind === 'profile' && m.points.length >= 2 && metricsOk && !this._unitUnverified() ? { profilePickedRiseM: ((q) => profileMetrics(q[0], q[1], this._worldUp).verticalDrop * f)(this._iso([m.points[0], m.points[1]])) } : {}),
+      ...(m.kind === 'profile' && m.points.length >= 2 && metricsOk ? { profileNote: this._profileNote(m) } : {}),
       volumeResidentOnly: m.volumeResidentOnly,
       volumeBaseLevel: this._volumeBaseLevel(m),
-      trust: m.trust,
+      trust: m.trust, sourceRecord: m.sourceRecord,
     };
+  }
+
+  /** The line under a profile headline, from the same isotropic points and factor as the headline. */
+  private _profileNote(m: Measurement): string {
+    const [a, b] = this._iso([m.points[0], m.points[1]]);
+    const pm = profileMetrics(a, b, this._worldUp);
+    const f = this._unitToMetres;
+    return formatProfileHeadlineNote(pm.length3d * f, pm.verticalDrop * f, pm.lengthHorizontal * f, this._units, ...(this._unitUnverified() ? [formatUnitUnverified] as const : []));
   }
 
   /** The volume's base level as an elevation, through the datum offset the profile rows use; local without a datum. */
@@ -1180,8 +1293,11 @@ export class MeasureController {
     const v = m.volume;
     if (m.kind !== 'volume' || !v || !Number.isFinite(v.referenceZ) || this._verticalRefused || this._verticalUnitInvalid) return undefined;
     const level = (v.referenceZ + (this._originUp ?? 0)) * this._effVertical();
-    const text = this._unitUnverified() || this._heightUnverified() ? formatUnitUnverified(level) : formatElevation(level, this._units);
-    return volumeBaseLevelClause(text, this._originUp !== null);
+    const fmt = (n: number): string => (this._unitUnverified() || this._heightUnverified() ? formatUnitUnverified(n) : formatElevation(n, this._units, this._foot()));
+    // A lasso record (result schema, base spread, or a grid verdict other than withheld, which polygon records get too) sits on the lowest ground.
+    const lasso = v.resultSchema !== undefined || Number.isFinite(v.baseUncertainty) || (v.gridAuthority !== undefined && v.gridAuthority !== 'withheld');
+    const spread = Number.isFinite(v.baseUncertainty) ? fmt(v.baseUncertainty! * this._effVertical()) : null;
+    return volumeBaseLevelClause(fmt(level), this._originUp !== null, lasso ? { spread } : undefined);
   }
 
   /**
@@ -1276,9 +1392,14 @@ export class MeasureController {
     this._onUnitChange = cb;
   }
 
-  /** Inject the cloud-point picker used while dragging a vertex handle. */
-  setPicker(pick: (ndcX: number, ndcY: number) => PickedPoint | null): void {
+  /**
+   * Inject the cloud-point picker used while dragging a vertex handle. With
+   * `lockedAt`, a click that picks nothing asks whether a drawn, locked layer
+   * is under the cursor, so the hint names the lock instead of empty space.
+   */
+  setPicker(pick: (ndcX: number, ndcY: number) => PickedPoint | null, lockedAt?: (ndcX: number, ndcY: number) => boolean): void {
     this._picker = pick;
+    this._lockedAt = lockedAt ?? null;
   }
 
   /**
@@ -1320,7 +1441,7 @@ export class MeasureController {
     try {
       const result = this._inFrameOf(m, () => sampler(m.points[0], m.points[1], opts));
       if (!result) return false;
-      stampProfileSample(m, result);
+      stampProfileSample(m, result, this._inFrameOf(m, () => this._profileUnits()));
       this._noteDerivedUp(m);
     } catch {
       // Sampler errors must not poison the existing measurement — the row
@@ -1333,6 +1454,7 @@ export class MeasureController {
     // Reset persists the all-null record, which decodes back to "no
     // preference" — future commits return to the true defaults.
     storageSet(PROFILE_SAMPLER_DEFAULTS_KEY, encodeSamplerParams(params));
+    this._forgetMoveUndo();
     this._emitChange();
     return true;
   }
@@ -1346,7 +1468,7 @@ export class MeasureController {
   resampleProfilesInPlace(): void {
     let changed = false;
     for (const m of this._measurements) changed = this._resampleInPlace(m) || changed;
-    if (changed) this._emitChange();
+    if (changed) { this._forgetMoveUndo(); this._emitChange(); }
   }
 
   profileCorridorOf(m: Measurement): number | null { return m.profileCorridorWidth ?? profileSampleParams(null, m.points[0], m.points[1], this.upFor(m), this.unitFrameOf(m)).corridorWidth; } // the recorded width, or the automatic corridor of a profile with none
@@ -1362,7 +1484,7 @@ export class MeasureController {
         sampleCount: m.profileChart?.length ?? null,
       }));
       if (!result) return false;
-      stampProfileSample(m, result);
+      stampProfileSample(m, result, this._inFrameOf(m, () => this._profileUnits()));
       this._noteDerivedUp(m);
       return true;
     } catch {
@@ -1392,6 +1514,7 @@ export class MeasureController {
   recutDerived(): { readonly recut: number; readonly withheld: number } {
     const r = this._rederiveMovedUp();
     for (const m of this._measurements) m.trust = this._gradeMeasurement(m);
+    this._forgetMoveUndo();
     this._emitChange();
     return r;
   }
@@ -1495,7 +1618,7 @@ export class MeasureController {
   removeMeasurement(id: string): RemovedMeasurement | null {
     const index = this._measurements.findIndex((m) => m.id === id);
     if (index < 0) return null;
-    const [measurement] = this._measurements.splice(index, 1); const chartWithheld = this._chartWithheld.get(id); this._chartWithheld.delete(id);
+    const [measurement] = this._measurements.splice(index, 1); const chartWithheld = this._chartWithheld.get(id); this._chartWithheld.delete(id); this._undoSlot = null;
     this._updateHint();
     this._emitChange();
     return { measurement, index, epoch: this._epoch, chartWithheld };
@@ -1508,7 +1631,7 @@ export class MeasureController {
    */
   restoreMeasurement(r: RemovedMeasurement): boolean {
     if (r.epoch !== this._epoch || this._measurements.some((m) => m.id === r.measurement.id)) return false;
-    this._measurements.splice(Math.min(r.index, this._measurements.length), 0, r.measurement); if (r.chartWithheld) this._chartWithheld.set(r.measurement.id, r.chartWithheld);
+    this._measurements.splice(Math.min(r.index, this._measurements.length), 0, r.measurement); if (r.chartWithheld) this._chartWithheld.set(r.measurement.id, r.chartWithheld); this._undoSlot = null;
     this._updateHint();
     this._emitChange();
     return true;
@@ -1516,7 +1639,13 @@ export class MeasureController {
 
   /** Record where a canvas press began; `touch` widens the slop to the tap slop. */
   notePress(x: number, y: number, touch: boolean): void {
-    this._press = { x, y, slop: touch ? TOUCH_SLOP_PX : CLICK_SLOP_PX };
+    this._press = { x, y, slop: (this._tapSlop = touch ? TOUCH_SLOP_PX : CLICK_SLOP_PX) };
+  }
+
+  /** Whether a click at (x, y) ends a press that stayed within the slop, not an orbit drag. */
+  pressIsTap(x: number, y: number): boolean {
+    const p = this._press;
+    return !p || Math.hypot(x - p.x, y - p.y) <= p.slop;
   }
 
   /**
@@ -1531,8 +1660,10 @@ export class MeasureController {
     const canvas = this._lastCanvas;
     if (!canvas || canvas.clientWidth === 0 || canvas.clientHeight === 0) return;
     if (this._closesAt(x, y)) return;
-    const hit = this._picker?.((x / canvas.clientWidth) * 2 - 1, -(y / canvas.clientHeight) * 2 + 1) ?? null;
-    this.addPoint(hit?.point ?? null, hit?.layer);
+    const nx = (x / canvas.clientWidth) * 2 - 1, ny = -(y / canvas.clientHeight) * 2 + 1;
+    const hit = this._picker?.(nx, ny) ?? null;
+    if (!hit && this._active && this._lockedAt?.(nx, ny)) return this._setHintText(MEASURE_LOCKED_HINT);
+    this._addPoint(hit?.point ?? null, hit?.layer, true);
   }
 
   /** Finish the draft when (x, y) lands on its first vertex. */
@@ -1543,8 +1674,20 @@ export class MeasureController {
     if (!first || !cam || !canvas) return false;
     const s = this._draw.project(first, cam, canvas.clientWidth, canvas.clientHeight);
     if (Math.hypot(x - s.x, y - s.y) > CLOSE_RADIUS_PX) return false;
+    // A polyline closed on its start keeps the closing side as its last segment.
+    if (this._draft?.kind === 'polyline' && this._draft.points.length >= 3) this._draft.points.push(first);
     this.finishCurrent();
     return true;
+  }
+
+  /** True when `p` is the draft's last point, or, for a click, lands within the click slop of it on screen. */
+  private _repeatsLast(p: Vec3, clicked = true): boolean {
+    const last = this._draft?.points[this._draft.points.length - 1];
+    const cam = this._lastCamera, cv = this._lastCanvas;
+    if (!last || (last[0] === p[0] && last[1] === p[1] && last[2] === p[2])) return !!last;
+    if (!clicked) return false;
+    const [a, b] = cam && cv ? [last, p].map((q) => this._draw.project(q, cam, cv.clientWidth, cv.clientHeight)) : [];
+    return !!a && Math.hypot(a.x - b.x, a.y - b.y) <= this._tapSlop;
   }
 
   /** A click on an existing vertex handle: place a point exactly on that vertex. */
@@ -1555,8 +1698,9 @@ export class MeasureController {
     else p = m?.points[vi];
     if (!p) return;
     const r = this._lastCanvas?.getBoundingClientRect();
-    if (!this._active || (r && this._closesAt(clientX - r.left, clientY - r.top))) return;
+    if (!this._active || (r && this._closesAt(clientX - r.left, clientY - r.top)) || this._repeatsLast(p)) return;
     this._draft ??= this._newDraft();
+    this._undoSlot = null;
     this._lastSnap = { kind: 'endpoint', position: [p[0], p[1], p[2]], distance: 0 };
     this._draft.points.push([p[0], p[1], p[2]]);
     if (m) this._noteSourceOf(this._draft, m);
@@ -1615,25 +1759,34 @@ export class MeasureController {
     const trimmed = name.trim();
     if (!trimmed) return;
     const m = this._measurements.find((x) => x.id === id);
-    if (m) m.name = trimmed;
+    if (!m) return;
+    m.name = trimmed;
+    this._forgetMoveUndo();
+  }
+
+  /** A later edit drops the kept vertex move, so Undo cannot restore the record from before it. */
+  private _forgetMoveUndo(): void {
+    if (this._undoSlot?.before) { this._undoSlot = null; this._updateFinishBtnVisibility(); }
   }
 
   private _noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Enter or leave measurement mode. Completed measurements stay drawn. */
   setActive(on: boolean): void {
-    // Leaving the mode abandons the draft; an Area ring that was refused says
-    // why on the measure bar, which stays visible briefly after the mode ends.
+    // Leaving the mode abandons the draft; the bar says so (a refused Area ring says
+    // why), and it stays visible briefly after the mode ends.
     let refusal: string | null = null;
     if (!on && this._draft?.kind === 'area' && this._draft.points.length >= MIN_POINTS.area) {
       const v = areaRingVerdictCached(this._draft.points);
       if (!v.ok) refusal = `Area polygon not saved. ${v.text}`;
     }
+    const n = this._draft?.points.length ?? 0;
+    if (!on && !refusal && this._draft && n > 0) refusal = `${KIND_LABEL[this._draft.kind]} draft with ${n} point${n === 1 ? '' : 's'} discarded.`;
     if (this._noticeTimer !== undefined) clearTimeout(this._noticeTimer);
     this._noticeTimer = undefined;
     this._active = on;
     this._snap.setWarming(on);
-    this._draft = null;
+    this._draft = null; this._undoSlot = null;
     this._cursor = null;
     if (!on) this.cancelDrag(); // a drag the tool change interrupted goes back, as Esc would
     this.hint.classList.toggle('olv-hidden', !on);
@@ -1656,12 +1809,26 @@ export class MeasureController {
   /** Choose which kind of measurement the next placement creates. */
   setKind(kind: MeasurementKind): void {
     if (kind === this._kind) return;
+    // A draft that Finish would save is saved, so a tap on the wrong kind keeps
+    // the work; one that cannot be finished is discarded, and the bar says which.
+    const d = this._draft && this._draft.points.length > 0 ? this._draft : null;
+    this._undoSlot = null;
+    const pts = `${d?.points.length} point${d?.points.length === 1 ? '' : 's'}`;
+    let note = d ? `${KIND_LABEL[d.kind]} draft (${pts}) discarded.` : '';
+    if (d && firstVertexKind(d.kind) && d.points.length >= MIN_POINTS[d.kind]) {
+      const v = d.kind === 'area' ? areaRingVerdictCached(d.points) : null;
+      if (v && !v.ok) note = `Area polygon not saved. ${v.text}`;
+      else {
+        if (v) d.closed = true;
+        this._commitDraft();
+        if (this._draft !== d) note = `${d.name} saved (${pts}).`;
+      }
+    }
     this._kind = kind;
-    const abandoned = this._draft && this._draft.points.length > 0 ? this._draft : null;
-    this._draft = null; // switching kinds abandons an in-progress measurement
+    this._draft = null;
     this._renderKindButtons();
     this._updateHint();
-    if (abandoned) this._setHintText(`Previous ${abandoned.kind} draft with ${abandoned.points.length} point${abandoned.points.length === 1 ? '' : 's'} discarded. ${this._hintEl.textContent ?? ''}`);
+    if (note) this._setHintText(`${note} ${this._hintEl.textContent ?? ''}`);
     this._onKindChange?.(kind);
   }
 
@@ -1756,19 +1923,28 @@ export class MeasureController {
     });
   }
 
+  /** Place a point given in scene coordinates. Only an exact repeat of the last point is refused. */
   addPoint(point: Vec3 | null, layer?: unknown): void {
+    this._addPoint(point, layer, false);
+  }
+
+  private _addPoint(point: Vec3 | null, layer: unknown, clicked: boolean): void {
     if (!this._active) return;
     if (!point) {
-      this._setHintText(`No point there — ${VERB_LOWER} directly on the scan`);
+      this._setHintText(`No scan point there. ${VERB} on the points themselves.`);
       return;
     }
     this._draft ??= this._newDraft();
     // Snap the placed vertex to a real return or to existing measurement
     // geometry before committing it. `_lastSnap` records what it landed on so
     // the hint can disclose it (a snap never implies a return that isn't one).
-    const snap = this._resolveSnap(point);
-    this._lastSnap = snap;
+    // The snap the hover preview showed for this very point, else a fresh lookup.
+    const r = this._cursorRaw;
+    const snap = r && r[0] === point[0] && r[1] === point[1] && r[2] === point[2] ? this._cursorSnap : this._resolveSnap(point);
     const placed = snap ? snap.position : point;
+    if (this._repeatsLast(placed, clicked)) return this._setHintText(`Point already placed there. ${VERB} a different spot`); // the second click of a double-click
+    this._lastSnap = snap;
+    this._undoSlot = null;
     this._draft.points.push([placed[0], placed[1], placed[2]]);
     // A snap onto measurement geometry takes its point from the measurements
     // under it, so it records their scans rather than the cloud clicked.
@@ -1821,6 +1997,7 @@ export class MeasureController {
     if (!this._snapBtn) return;
     let label: string;
     if (this._snapMode === 'off') label = 'Snap: Off';
+    else if (!this._snap.offered) label = 'Snap: n/a'; // a streaming scan has no resident points to snap to
     else if (this._snapMode === 'point') label = 'Snap: Point';
     else label = 'Snap: Geom';
     const span = this._snapBtn.querySelector('.olv-mlabel');
@@ -1841,64 +2018,46 @@ export class MeasureController {
     const cam = this._lastCamera;
     const canvas = this._lastCanvas;
     if (!cam || !canvas) return null;
-    const maxDistance = this._snapWorldRadius(query, cam, canvas);
+    // The fixed screen-space snap radius as a world distance at the query point (either projection).
+    const maxDistance = snapWorldRadius(query, cam, canvas.clientHeight || canvas.height || 1, MeasureController.SNAP_RADIUS_PX);
     if (!(maxDistance > 0)) return null;
     if (this._snapMode === 'point') {
       return this._snap.nearest(query, maxDistance);
     }
-    return this._snap.best(this._snapSegments(), query, maxDistance);
+    return this._snap.best(this._snapSegments(), query, maxDistance, this._worldUp);
   }
 
-  /** Existing measurement polylines (committed + in-progress draft) for geometry snaps. */
+  /** The drawn edges of existing measurements (committed + in-progress draft) for geometry snaps. */
   private _snapSegments(): Segments {
-    const segs: Vec3[][] = this._measurements.map((m) => m.points);
+    const segs: Vec3[][] = this._measurements.flatMap((m) => measurementSnapEdges(m, this.upFor(m)));
     if (this._draft && this._draft.points.length > 0) segs.push(this._draft.points);
     return segs;
   }
 
-  /**
-   * Convert the fixed screen-space snap radius (px) to a world distance at the
-   * query point's depth. Perspective only — returns 0 (no snap) under an
-   * orthographic camera, where `fov` is undefined.
-   */
-  private _snapWorldRadius(
-    query: Vec3,
-    cam: THREE.PerspectiveCamera,
-    canvas: HTMLCanvasElement,
-  ): number {
-    if (!cam.isPerspectiveCamera) return 0;
-    const dx = query[0] - cam.position.x;
-    const dy = query[1] - cam.position.y;
-    const dz = query[2] - cam.position.z;
-    const depth = Math.hypot(dx, dy, dz);
-    const h = canvas.clientHeight || canvas.height || 1;
-    const fov = (cam.fov * Math.PI) / 180;
-    const worldPerPx = (2 * depth * Math.tan(fov / 2)) / h;
-    return MeasureController.SNAP_RADIUS_PX * worldPerPx;
-  }
-
   /** A disclosure of the last snap, prefixed onto the hint (never implies a return that isn't one). */
   private _snapHintPrefix(): string {
+    if (this._snapMode !== 'off' && !this._snap.offered) return 'Snap not available: it needs a fully loaded static scan · ';
     if (this._snapMode === 'off' || !this._lastSnap) return '';
-    const k = this._lastSnap.kind;
-    let where: string;
-    if (k === 'point') where = 'nearest point (measured return)';
-    else if (k === 'endpoint') where = 'measurement vertex';
-    else if (k === 'midpoint') where = 'segment midpoint';
-    else where = 'segment intersection';
-    return `Snapped to ${where} · `;
+    return `Snapped to ${snapTargetName(this._lastSnap.kind)} · `;
   }
 
-  /** Update the live-preview cursor point (`null` = pointer off the cloud). */
+  /**
+   * Update the live-preview cursor point (`null` = pointer off the cloud).
+   * With snapping on, the cursor moves to what a click here would snap to,
+   * and the overlay rings and names it before the point is placed.
+   */
   setCursor(point: Vec3 | null): void {
     // While dragging a handle, the placement preview is suppressed.
-    this._cursor = this._drag ? null : point;
+    const raw = this._drag ? null : point;
+    this._cursorRaw = raw;
+    this._cursorSnap = raw && this._active ? this._resolveSnap(raw) : null;
+    this._cursor = this._cursorSnap ? this._cursorSnap.position : raw;
   }
 
   /** Finish an in-progress polyline / area, committing it when it is valid. */
   finishCurrent(): void {
     if (!this._draft) return;
-    if (this._draft.points.length < MIN_POINTS[this._draft.kind]) { this._setHintText(`Needs at least ${MIN_POINTS[this._draft.kind]} points: ${this._draft.points.length} placed. Click more, or press Esc to cancel.`); return; }
+    if (this._draft.points.length < MIN_POINTS[this._draft.kind]) { this._setHintText(tooFewPointsText(MIN_POINTS[this._draft.kind], this._draft.points.length)); return; }
     if (this._draft.kind === 'area') {
       // A ring that establishes no area is not committed; the draft stays
       // open so a vertex can be moved or removed.
@@ -1926,26 +2085,78 @@ export class MeasureController {
   firstVertexForClose(): Vec3 | null {
     const d = this._draft;
     if (!d) return null;
-    const isPolygonKind =
-      d.kind === 'area' ||
-      d.kind === 'volume' ||
-      d.kind === 'polyline' ||
-      d.kind === 'profile';
-    if (!isPolygonKind) return null;
+    if (!firstVertexKind(d.kind)) return null;
     if (d.points.length < MIN_POINTS[d.kind]) return null;
     const p = d.points[0];
     return [p[0], p[1], p[2]];
   }
 
-  /** Remove the most recently placed vertex of the in-progress measurement; with none, say so. */
+  /**
+   * Remove the most recently placed vertex of the in-progress measurement. With
+   * none, take back the one step in {@link _undoSlot}; with nothing there, say so.
+   */
   undoLastPoint(): void {
-    if (!this._draft) {
-      this._setHintText(NOTHING_TO_UNDO_HINT);
+    if (this._draft) {
+      this._draft.points.pop();
+      if (this._draft.points.length === 0) this._draft = null;
+      this._updateHint();
       return;
     }
-    this._draft.points.pop();
-    if (this._draft.points.length === 0) this._draft = null;
+    const slot = this._undoSlot;
+    this._undoSlot = null;
+    const m = slot ? this._measurements.find((x) => x.id === slot.id) : undefined;
+    let note = NOTHING_TO_UNDO_HINT;
+    if (slot?.dropped) {
+      this._reopen(slot.dropped);
+      note = `Draft back. ${this._hintEl.textContent ?? ''}`;
+    } else if (m && slot?.before) {
+      // The record as it was before the move, its derived figures and grade included.
+      for (const k of Object.keys(m)) if (!(k in slot.before)) delete (m as unknown as Record<string, unknown>)[k];
+      Object.assign(m, slot.before);
+      if (slot.withheld) this._chartWithheld.set(m.id, slot.withheld); else this._chartWithheld.delete(m.id);
+      this._emitChange();
+      this._updateHint();
+      note = `Vertex move undone. ${this._hintEl.textContent ?? ''}`;
+    } else if (m && slot?.saved) {
+      this._measurements = this._measurements.filter((x) => x !== m);
+      this._chartWithheld.delete(m.id);
+      // A fixed-count kind saved itself on its last point, which goes; a shape
+      // saved by Finish comes back whole (a polyline closed on its start loses the repeated start).
+      const pts = m.points.map((p): Vec3 => [p[0], p[1], p[2]]);
+      const loop = m.kind === 'polyline' && pts.length >= 4 && pts[0].every((c, i) => c === pts[pts.length - 1][i]);
+      if (isFull(m) || loop) pts.pop();
+      this._reopenedId = m.id;
+      this._reopen({ id: m.id, kind: m.kind, name: m.name, points: pts, closed: false, ...(m.pickLayers ? { pickLayers: m.pickLayers.slice() } : {}), ...(m.owner ? { owner: m.owner } : {}) });
+      this._emitChange();
+      note = `${m.name} reopened. ${this._hintEl.textContent ?? ''}`;
+    }
+    this._setHintText(note.trim());
+    this._updateFinishBtnVisibility();
+  }
+
+  /** Make `d` the open draft, switching to its kind when another is chosen. */
+  private _reopen(d: Measurement): void {
+    this._draft = d;
+    if (d.kind !== this._kind) {
+      this._kind = d.kind;
+      this._renderKindButtons();
+      this._onKindChange?.(d.kind);
+    }
     this._updateHint();
+  }
+
+  /**
+   * The first Esc with a draft open: clear the draft, keep the tool, and keep
+   * the draft for Undo. False when there is no draft, so Esc leaves the tool.
+   */
+  dropDraft(): boolean {
+    const d = this._draft;
+    if (!this._active || !d || d.points.length === 0 || this._drag) return false;
+    this._draft = null;
+    this._undoSlot = { id: d.id, dropped: d };
+    this._updateHint();
+    this._setHintText(COARSE_POINTER ? 'Draft cleared. Undo brings it back, or tap Cancel to leave Measure.' : 'Draft cleared. Press Backspace to bring it back, or Esc again to leave Measure.');
+    return true;
   }
 
   profileChartRefusal: (() => string | null) | null = null; // set by the viewer
@@ -1959,7 +2170,7 @@ export class MeasureController {
     const removed = this._measurements; const withheld = new Map(this._chartWithheld); this._chartWithheld.clear();
     this._epoch++;
     this._measurements = [];
-    this._draft = null;
+    this._draft = null; this._undoSlot = null;
     this._updateHint();
     this._emitChange();
     if (removed.length > 0) this.onClearAll?.(removed.map((measurement, index) => ({ measurement, index, epoch: this._epoch, chartWithheld: withheld.get(measurement.id) })));
@@ -1992,11 +2203,10 @@ export class MeasureController {
   // ── internals ──────────────────────────────────────────────────────────────
 
   private _newDraft(): Measurement {
-    const n = ++this._counters[this._kind];
     return {
       id: freshId(),
       kind: this._kind,
-      name: `${KIND_LABEL[this._kind]} ${n}`,
+      name: `${KIND_LABEL[this._kind]} ${this._counters[this._kind] + 1}`, // the number is taken at commit
       points: [],
       closed: false,
     };
@@ -2005,12 +2215,20 @@ export class MeasureController {
   private _commitDraft(): void {
     if (!this._draft) return;
     const m = this._draft;
+    if (this._drag?.id === m.id) this.cancelDrag(); // a vertex mid-drag goes back before the shape is saved
     // An angle with a zero-length arm has no defined value; like a refused Area
     // ring it is not committed. The coincident point is dropped so the draft
     // stays open for a different third point.
     if (m.kind === 'angle' && !Number.isFinite(this._inFrameOf(m, () => angleAtVertex(...(this._iso(m.points) as [Vec3, Vec3, Vec3]))))) {
       m.points.pop();
       this._setHintText(`Angle not saved. ${ANGLE_UNDEFINED_READOUT}: a point coincides with the vertex. Pick a different point.`);
+      return;
+    }
+    // Two points in one place measure nothing; keep the draft open for a second point.
+    const [p0, p1] = m.points;
+    if (m.points.length === 2 && p0[0] === p1[0] && p0[1] === p1[1] && p0[2] === p1[2]) {
+      m.points.pop();
+      this._setHintText(`${KIND_LABEL[m.kind]} not saved: both points are in one place. Pick a different second point.`);
       return;
     }
     // Profile-only: stamp a sampled chart onto the record. The sampler may fail
@@ -2024,7 +2242,7 @@ export class MeasureController {
         // In the owner's frame: the profile is cut along its layer's own up.
         const sampler = this._profileSampler;
         const result = this._inFrameOf(m, () => sampler(m.points[0], m.points[1], opts));
-        if (result) stampProfileSample(m, result);
+        if (result) stampProfileSample(m, result, this._inFrameOf(m, () => this._profileUnits()));
         else { const why = this.profileChartRefusal?.(); if (why) this._chartWithheld.set(m.id, why); }
       } catch {
         // Sampler errors must not poison the measurement; the scalar
@@ -2042,8 +2260,11 @@ export class MeasureController {
     const owner = this._newOwner();
     if (owner && !m.owner) m.owner = owner;
     if (m.kind === 'box' && this.boxFootprint) m.clipRegion = true;
+    if (this._reopenedId !== m.id) m.name = `${KIND_LABEL[m.kind]} ${++this._counters[m.kind]}`; // a reopened one keeps its name
+    this._reopenedId = null;
     this._measurements.push(m);
     this._draft = null;
+    this._undoSlot = { id: m.id, saved: true };
     this._emitChange();
   }
 
@@ -2164,6 +2385,11 @@ export class MeasureController {
     this._draw.element.classList.toggle('olv-nav-paused', paused);
   }
 
+  /** A saved measurement, or the open draft, by id: both have draggable vertices. */
+  private _byId(id: string): Measurement | undefined {
+    return this._draft?.id === id ? this._draft : this._measurements.find((x) => x.id === id);
+  }
+
   /** A pointerdown on a vertex handle begins an edit drag. */
   private _handlePointerDown(e: PointerEvent): void {
     if (!this._active || this._navPaused || this._drag) return;
@@ -2171,11 +2397,12 @@ export class MeasureController {
     const mid = target?.dataset.mid ?? null;
     const viAttr = target?.dataset.vi ?? null;
     if (mid === null || viAttr === null) return;
-    const m = this._measurements.find((x) => x.id === mid);
+    const m = this._byId(mid);
     if (!m) return;
     e.preventDefault();
     const start = m.points.map((p): Vec3 => [p[0], p[1], p[2]]);
-    this._drag = { id: mid, vi: Number(viAttr), x: e.clientX, y: e.clientY, moved: false, start, layers: m.pickLayers?.slice() };
+    this._drag = { id: mid, vi: Number(viAttr), x: e.clientX, y: e.clientY, moved: false, start, layers: m.pickLayers?.slice(), before: { ...m, points: start.map((p): Vec3 => [p[0], p[1], p[2]]), pickLayers: m.pickLayers?.slice() }, withheld: this._chartWithheld.get(mid) };
+    this._tapSlop = e.pointerType === 'touch' ? TOUCH_SLOP_PX : CLICK_SLOP_PX;
     this._dragRect = this._draw.element.getBoundingClientRect();
     this._cursor = null;
     // Only this pointer moves or ends the drag; its cancel, a focus loss or Esc puts the vertex back.
@@ -2186,7 +2413,7 @@ export class MeasureController {
   cancelDrag(): boolean {
     const drag = this._drag;
     if (!drag) return false;
-    const m = this._measurements.find((x) => x.id === drag.id);
+    const m = this._byId(drag.id);
     if (m && drag.moved) { drag.start.forEach((p, i) => { m.points[i] = [p[0], p[1], p[2]]; }); m.pickLayers = drag.layers?.slice(); } // a scan the drag passed over is not one the points came from
     this._endDrag();
     return true;
@@ -2218,7 +2445,7 @@ export class MeasureController {
     const picked = this._picker(this._dragNdcX, this._dragNdcY);
     if (!picked) return;
     const point = picked.point;
-    const m = this._measurements.find((x) => x.id === drag.id);
+    const m = this._byId(drag.id);
     if (!m) return;
     this._notePick(m, picked.layer);
     if (m.kind === 'box' && m.points.length >= 2 && drag.vi >= 0 && drag.vi <= 7) {
@@ -2239,6 +2466,8 @@ export class MeasureController {
     }
     if (drag.vi < m.points.length) {
       m.points[drag.vi] = [point[0], point[1], point[2]];
+      const last = drag.start.length - 1, s0 = drag.start[0], sl = drag.start[last]; // a polyline closed on its start stores it twice: both handles move together
+      if (m.kind === 'polyline' && last >= 3 && (drag.vi === 0 || drag.vi === last) && s0.every((c, i) => c === sl[i])) m.points[drag.vi === 0 ? last : 0] = [point[0], point[1], point[2]];
     }
   }
 
@@ -2254,16 +2483,43 @@ export class MeasureController {
     this._dragDirty = false;
     this._detachDrag?.();
     this._detachDrag = null;
-    // Released without moving: a click on the vertex, not an edit.
+    // Released without moving: a click on the vertex, not an edit. On the
+    // draft it is the canvas click it would have been without the handle, so
+    // the first vertex still closes the ring and elsewhere a point is placed.
+    const draft = this._draft?.id === draggedId;
     if (!drag.moved) {
-      if (e) this._placeOnVertex(draggedId, drag.vi, e.clientX, e.clientY);
+      const r = draft && e ? this._lastCanvas?.getBoundingClientRect() : null;
+      if (r && e) this.clickAt(e.clientX - r.left, e.clientY - r.top);
+      else if (e) this._placeOnVertex(draggedId, drag.vi, e.clientX, e.clientY);
       return;
     }
+    // A moved draft vertex changes only the running figures in the hint.
+    if (draft) { this._updateHint(); return; }
     // A dragged endpoint changes the support under it — re-grade so the trust
     // badge can't keep claiming "well supported" after a vertex moved into a void.
     const m = this._measurements.find((x) => x.id === draggedId);
+    if (m && e) this._rederiveEdited(m); // a cancel has put the points back
     if (m) m.trust = this._gradeMeasurement(m);
+    if (m && e) this._undoSlot = { id: m.id, before: drag.before, withheld: drag.withheld };
     this._emitChange();
+  }
+
+  /** Re-cut a profile chart or volume after its outline was edited; withhold it with the reason when that fails. */
+  private _rederiveEdited(m: Measurement): void {
+    if (m.kind === 'profile') {
+      const before = m.profileChart;
+      if (!before) return;
+      if (this._resampleInPlace(m) && m.profileChart !== before) { this._chartWithheld.delete(m.id); return; }
+      m.profileChart = undefined;
+      m.profileChartResidentOnly = undefined;
+      this._chartWithheld.set(m.id, this.profileChartRefusal?.() ?? 'Profile chart withheld: an endpoint moved and the section could not be read again here. Resample the profile.');
+    } else if (m.kind === 'volume') {
+      const had = m.volume !== undefined || m.derivedWithheld !== undefined;
+      if (this._resampleVolume(m) || !had) return;
+      m.volume = undefined;
+      m.volumeResidentOnly = undefined;
+      m.derivedWithheld = 'Cut and fill withheld: the outline was edited. Redraw the volume.';
+    }
   }
 
   // ── unit-aware formatting (B2) ──────────────────────────────────────────
@@ -2299,6 +2555,35 @@ export class MeasureController {
   private _fmtLen(renderUnits: number): string {
     if (this._unitUnverified()) return formatUnitUnverified(renderUnits);
     return formatLengthRender(renderUnits, this._unitToMetres, this._units);
+  }
+
+  /**
+   * The unit context a profile record carries, from the frame the profile was
+   * cut in: the horizontal linear unit of a known projected CRS, and the
+   * vertical factor when the file declares a vertical unit, and the vertical
+   * reference resolved from the datum (`unknown` until the host supplies one).
+   */
+  private _profileUnits(): ProfileUnitContext {
+    return profileUnitContextOf({
+      unitToMetres: this._unitToMetres, verticalUnitToMetres: this._effVertical(),
+      verticalReference: this._verticalReference,
+      crsKnown: this._crsKnown, geographic: this._geographicCrs,
+      verticalUnitKnown: this._verticalUnitKnown && !this._verticalUnitInvalid && !this._verticalRefused,
+    });
+  }
+
+
+  /**
+   * The foot an imperial ELEVATION reads in: the US survey foot when the
+   * scan's heights are in it, so the figure matches the file's native heights
+   * (labelled "US ft"); the international foot otherwise. Decided by the
+   * height unit alone, so US-ft eastings over international-foot heights read
+   * in the international foot. Lengths stay in the international foot: they
+   * print to about five significant figures, below which the 2 ppm
+   * difference does not show.
+   */
+  private _foot(): FootKind {
+    return isUsSurveyFoot(this._effVertical()) ? 'us' : 'intl';
   }
 
   /**
@@ -2412,9 +2697,15 @@ export class MeasureController {
         // Polygon area always available; cut / fill / net come from the
         // sampler-stamped record. When the record is missing (no cloud,
         // pre-sampler session file) the headline still shows the area.
-        const area = this._fmtArea(polygonAreaHorizontal(p, this._worldUp));
-        const v = m.volume;
-        if (!v) return `${area} footprint · cut/fill —`;
+        // A footprint that is no simple plan ring has no area, as in the exports.
+        const ring = volumeFootprintPlanVerdict(p, this._worldUp);
+        if (!ring.ok && !m.volume) return `Footprint area withheld: ${ring.text}`;
+        const area = ring.ok ? this._fmtArea(polygonAreaHorizontal(p, this._worldUp)) : 'Footprint area withheld';
+        if (!m.volume) return `${area} footprint · cut/fill —`;
+        // Checked against its own footprint, as the exports check it: a ring
+        // that is no simple plan polygon, or stored figures that cannot be a
+        // cut-fill result, show the reason and no figure.
+        const v = checkedVolumeRecord(m.volume, p, this._worldUp);
         // A withheld grid figure carries no fill/cut/net at all — never a
         // borrowed cut-and-fill number under the grid's name. The point-sample
         // cross-check is not shown either: the grid refused that footprint.
@@ -2444,14 +2735,15 @@ export class MeasureController {
       // CRS's vertical/horizontal unit clash is the next — a raw number never
       // reads as a trustworthy distance without its caveat.
       if (this._geographicCrs) {
-        hint = `${hint} — ${GEOGRAPHIC_CRS_MEASURE_NOTICE}`;
+        hint = `${hint} · ${GEOGRAPHIC_CRS_MEASURE_NOTICE}`;
       } else if (this._unitUnverified()) {
         hint = `${hint} · ${UNIT_UNVERIFIED_MEASURE_NOTICE}`;
       }
       // No local vertical (geocentric, depth-down): heights are refused too.
-      if (this._verticalRefused) hint = `${hint} — Heights ${VERTICAL_NOT_AVAILABLE}.`;
-      else if (this._verticalUnitInvalid) hint = `${hint} — Figures ${VERTICAL_SCALE_NOT_AVAILABLE}.`;
+      if (this._verticalRefused) hint = `${hint} · Heights ${VERTICAL_NOT_AVAILABLE}.`;
+      else if (this._verticalUnitInvalid) hint = `${hint} · Figures ${VERTICAL_SCALE_NOT_AVAILABLE}.`;
       this._setHintText(hint);
+      if (this._snapMode !== 'off') this._syncSnapBtn(); // the layers on offer may have changed
     }
     this._updateFinishBtnVisibility();
   }
@@ -2473,15 +2765,17 @@ export class MeasureController {
       this._kind === 'profile';
     const ready = !!d && isPolygonKind && d.points.length >= MIN_POINTS[d.kind];
     this._finishBtn.classList.toggle('olv-hidden', !ready);
-    // Undo has a point to remove only while a draft holds one.
+    // Undo removes a drafted point, or with none takes back the one kept step.
     const canUndo = !!d && d.points.length > 0;
-    this._undoBtn.disabled = !canUndo;
-    setStrippableTitle(this._undoBtn, canUndo ? UNDO_TITLE : UNDO_DISABLED_TITLE);
+    this._undoBtn.disabled = !canUndo && !this._undoSlot;
+    setStrippableTitle(this._undoBtn, canUndo ? UNDO_TITLE : this._undoSlot ? UNDO_STEP_TITLE : UNDO_DISABLED_TITLE);
   }
 
   private _composeHint(): string {
     const d = this._draft;
     const n = d ? d.points.length : 0;
+    // A figure the panel and the scene refuse in this frame is left out here too.
+    const refused = this._frameRefusal(this._kind) !== null || (this._upRefusalText !== null && upAxisRefusesKind(this._kind));
     switch (this._kind) {
       case 'distance':
         if (n === 1) return `${VERB} the second point`;
@@ -2489,24 +2783,28 @@ export class MeasureController {
         return `${VERB} the first point on the scan`;
       case 'polyline': {
         if (!d || d.points.length < 2) return `${VERB} points along the path`;
-        const total = this._fmtLen(polylineLength(this._iso(d.points)).total);
-        return `${total} · ${VERB} more, click the first vertex or press Enter to finish`;
+        const how = finishStepText('polyline', d.points.length);
+        return refused ? how : `${this._fmtLen(polylineLength(this._iso(d.points)).total)} · ${how}`;
       }
       case 'area': {
-        if (!d || d.points.length < 3) return `${VERB} polygon vertices — three or more`;
-        const area = this._areaFmt(d.points, () => polygonAreaPlanar(this._iso(d.points)));
-        return `${area} · ${VERB} more, click the first vertex or press Enter to close`;
+        if (!d || d.points.length < 3) return `${VERB} polygon vertices: three or more`;
+        const how = finishStepText('area', d.points.length);
+        return refused ? how : `${this._areaFmt(d.points, () => polygonAreaPlanar(this._iso(d.points)))} · ${how}`;
       }
       case 'volume': {
         if (!d || d.points.length < 3)
-          return `${VERB} the volume polygon — three or more vertices on the surface`;
+          return `${VERB} the volume polygon: three or more vertices on the surface`;
+        if (refused) return finishStepText('volume-refused', d.points.length);
         const area = this._fmtArea(polygonAreaHorizontal(d.points, this._worldUp));
-        return `${area} footprint · click the first vertex or press Enter to compute cut/fill`;
+        return `${area} footprint · ${finishStepText('volume', d.points.length)}`;
       }
       case 'height':
       case 'slope':
-      case 'profile':
         return n === 1 ? `${VERB} the second point` : `${VERB} the first point`;
+      case 'profile':
+        if (n === 1) return `${VERB} the end of the section line${COARSE_POINTER ? '' : '. Esc cancels'}`;
+        if (this._measurements.some((m) => m.kind === 'profile')) return `Profile drawn. Open it from Measurements, or ${VERB_LOWER} two more points for another`;
+        return `${VERB} the start of the section line`;
       case 'box': {
         if (n === 1) return `${VERB} the opposite corner. ${this.boxFootprint ? "The clip keeps this footprint at the scan's full height" : 'The box spans the height between the two corners'}`;
         const last = this._measurements[this._measurements.length - 1];
@@ -2553,7 +2851,10 @@ export class MeasureController {
       const from = labels.length;
       this._inFrameOf(m, () => {
         this._appendMeasurement(m, vertices, edges, polygons, labels);
-        this._refuseGeographicLabels(m, labels, from); if (this._unresolved(m).length > 0) labels.splice(from, labels.length - from, ...labels.slice(from).filter((l) => l.primary));
+        const refused = this._refuseGeographicLabels(m, labels, from); if (this._unresolved(m).length > 0) labels.splice(from, labels.length - from, ...labels.slice(from).filter((l) => l.primary));
+        // The headline carries the panel's support word; a refusal prints none.
+        const head = m.trust && !refused ? labels.findIndex((l, i) => i >= from && l.primary) : -1;
+        if (head >= 0) labels[head] = { ...labels[head]!, support: supportWord(m.trust!.grade) };
       });
       if (this._drag?.id === m.id) for (let i = from; i < labels.length; i++) labels[i] = { ...labels[i]!, priority: true };
     }
@@ -2566,6 +2867,12 @@ export class MeasureController {
       });
       for (let i = from; i < labels.length; i++) labels[i] = { ...labels[i]!, priority: true };
     }
+    // Where a click would snap: a ring and the target's name, before placement.
+    const cs = this._cursorSnap;
+    if (this._active && cs && this._cursor && this._snapMode !== 'off') {
+      vertices.push({ p: this._cursor, role: 'snap-preview' });
+      labels.push({ anchor: this._cursor, text: snapTargetName(cs.kind), primary: false, priority: true });
+    }
     return { polygons, edges, vertices, labels };
   }
 
@@ -2574,21 +2881,23 @@ export class MeasureController {
    * just added. The overlay feeds snapshot PNGs and Studio images, so a grade,
    * angle, length or area the grade refuses must not be drawn as a number:
    * the headline reads the refusal and the secondary labels are dropped.
+   * Returns whether the headline was replaced by a refusal.
    */
-  private _refuseGeographicLabels(m: Measurement, labels: OverlayLabel[], from: number): void {
+  private _refuseGeographicLabels(m: Measurement, labels: OverlayLabel[], from: number): boolean {
     const refusal = this._upRefusalText !== null && upAxisRefusesKind(m.kind) ? this._upRefusalText : this._frameRefusal(m.kind);
-    if (labels.length <= from) return;
+    if (labels.length <= from) return refusal !== null;
     if (refusal === null) {
-      if (!this._geographicCrs) return;
+      if (!this._geographicCrs) return false;
       // A height keeps its vertical figure; its horizontal leg is degrees,
       // which the panel never shows, so the scene drops it too.
       const kept = labels.splice(from).filter((l) => l.primary);
       labels.push(...kept);
-      return;
+      return false;
     }
     const added = labels.splice(from);
     const head = added.find((l) => l.primary) ?? added[0];
     labels.push({ ...head, text: refusal, primary: true });
+    return true;
   }
 
   /** Add a committed measurement's geometry to the draw model. */
@@ -2647,7 +2956,7 @@ export class MeasureController {
       P.push({ points: pts });
       const ok = areaRingVerdictCached(pts).ok;
       const text = ok
-        ? `${this._fmtArea(polygonAreaPlanar(this._iso(pts)))} · map ${this._fmtArea(polygonAreaHorizontal(pts, this._worldUp))}`
+        ? `${this._fmtArea(polygonAreaPlanar(this._iso(pts)))} plane · ${this._fmtArea(polygonAreaHorizontal(pts, this._worldUp))} map`
         : 'no area';
       L.push({ anchor: centroid(pts), text, primary: true });
       return;
@@ -2790,8 +3099,8 @@ export class MeasureController {
       for (const [aI, bI] of BOX_EDGES) {
         E.push({ a: corners[aI], b: corners[bI], style: 'solid' });
       }
-      // The panel's own headline, so the scene shows the same units.
-      L.push({ anchor: boxCentre(box), text: this._headlineText(m), primary: true });
+      // The panel's own headline, so the scene shows the same units; a clip region's label is its sides only.
+      L.push({ anchor: boxCentre(box), text: splitBoxClipNote(this._headlineText(m)).figure, primary: true });
     }
   }
 
@@ -2817,7 +3126,7 @@ export class MeasureController {
       if (closable && i === 0) role = 'snap-target';
       else if (i === pts.length - 1) role = 'pending';
       else role = 'normal';
-      V.push({ p, role });
+      V.push({ p, role, handle: { mid: d.id, vi: i } }); // a draft vertex drags like a saved one
     });
     for (let i = 1; i < pts.length; i++) {
       E.push({ a: pts[i - 1], b: pts[i], style: 'solid' });
@@ -2943,7 +3252,7 @@ export class MeasureController {
       }
       L.push({
         anchor: boxCentre(box),
-        text: this._headlineText({ ...d, points: [pts[0], cur] }),
+        text: splitBoxClipNote(this._headlineText({ ...d, points: [pts[0], cur] })).figure,
         primary: true,
       });
     }

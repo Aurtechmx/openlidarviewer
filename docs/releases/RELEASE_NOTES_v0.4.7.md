@@ -115,7 +115,7 @@ Measurement, derived classification, and the floor-plan preview are for visual
 inspection and research, not survey-grade use. Treat any output as survey-grade
 only after validating it against survey-grade data and procedures.
 
-See [CHANGELOG.md](./CHANGELOG.md) for the full list.
+See [CHANGELOG.md](../../CHANGELOG.md) for the full list.
 
 ## Deploy
 

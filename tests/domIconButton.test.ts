@@ -1,11 +1,11 @@
 /**
  * domIconButton.test.ts
  *
- * INSPECT-INSP-8: Inspector.ts, LayerGroupsPanel.ts and ClassLegendPanel.ts
+ * Inspector.ts, LayerGroupsPanel.ts and ClassLegendPanel.ts
  * each hand-rolled the same small icon-action-button shape — glyph, title,
  * ariaLabel, type="button", a click listener — independently, roughly ten
  * times across the three files. `iconButton()` is the one constructor that
- * shape now goes through, so an a11y fix to it (like INSP-4's aria-label
+ * shape now goes through, so an a11y fix to it (like the lock button's aria-label
  * flip) lives in one place.
  *
  * These tests pin the helper's own contract; the call-site conversions are

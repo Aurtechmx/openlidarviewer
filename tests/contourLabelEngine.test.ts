@@ -42,6 +42,30 @@ describe('placeContourLabels', () => {
     expect(labels[0].y).toBeCloseTo(50, 6);
   });
 
+  it('keeps off a box that is already taken, in both modes', () => {
+    const taken = [{ minX: 29, minY: 49, maxX: 31, maxY: 51 }];
+    for (const repeatEveryLen of [undefined, 100]) {
+      const free = placeContourLabels([straightLong(50)], { ...params, repeatEveryLen });
+      const kept = placeContourLabels([straightLong(50)], { ...params, repeatEveryLen, taken });
+      expect(free.labels).toHaveLength(1);
+      expect(kept.labels).toHaveLength(0);
+      expect(kept.audit.suppressedByCollision).toBe(1);
+    }
+  });
+
+  it('keeps a clear gap between labels and drops a label that cannot keep it', () => {
+    // Two parallel contours 4 units apart; labels 2 units high centred on them leave 2 units clear.
+    const near = [straightLong(50, { value: 10 }), straightLong(54, { value: 15 })];
+    for (const repeatEveryLen of [undefined, 100]) {
+      expect(placeContourLabels(near, { ...params, repeatEveryLen }).labels).toHaveLength(2);
+      const spaced = placeContourLabels(near, { ...params, repeatEveryLen, minGap: 1.5 * params.labelHeight });
+      expect(spaced.labels).toHaveLength(1);
+      expect(spaced.audit.suppressedByCollision).toBe(1);
+    }
+    // Far enough apart, both stay.
+    expect(placeContourLabels([straightLong(50), straightLong(60, { value: 15 })], { ...params, minGap: 3 }).labels).toHaveLength(2);
+  });
+
   it('never labels an unsupported (gap) span; records a support suppression', () => {
     const { labels, audit } = placeContourLabels([straightLong(50, { grade: 'gap' })], params);
     expect(labels).toHaveLength(0);
@@ -109,5 +133,23 @@ describe('placeContourLabels', () => {
       formatValue: (v) => `${v.toFixed(1)} m`,
     });
     expect(labels[0].text).toBe('1234.5 m');
+  });
+
+  it('labels a dense contour in linear time', () => {
+    // A 32,768-vertex serpentine: resampling once measured the whole line per sample.
+    const extent = 255;
+    const coordinates: [number, number][] = [];
+    for (let y = 0; y < 128; y++) for (let i = 0; i <= extent; i++) coordinates.push([y % 2 ? extent - i : i, y]);
+    const dense = feature(coordinates, { value: 100, isIndex: true });
+    const t0 = performance.now();
+    const { labels } = placeContourLabels([dense], {
+      ...params,
+      page: { minX: 0, minY: 0, maxX: extent, maxY: 127 },
+      minStraightLen: extent * 0.03, maxCurvature: 0.5, edgeMargin: extent * 0.015,
+      labelHeight: 3, charWidth: 1.5, minFeatureLenForScale: extent * 0.04,
+      repeatEveryLen: extent * 0.28, maxLabels: 60, indexOnly: true,
+    });
+    expect(labels).toHaveLength(60);
+    expect(performance.now() - t0).toBeLessThan(1000);
   });
 });

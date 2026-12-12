@@ -145,7 +145,7 @@ export const PAIRS = V3_PAIRS;
 const DATASET_KEY = process.env.OLV_GOV_AB_DATASET ?? 'A';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
-const MACHINE = process.env.OLV_NAV_MACHINE ?? 'mbp-local';
+const MACHINE = process.env.OLV_NAV_MACHINE ?? 'dev-machine';
 
 /** The session plan: off, on, off, on, ... */
 export function plan(pairs = PAIRS) {

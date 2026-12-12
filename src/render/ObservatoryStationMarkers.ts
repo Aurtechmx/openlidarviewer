@@ -14,7 +14,17 @@
  * writes a station into a run record; a suggested station stays a marker.
  * Labels are drawn with canvas `fillText`, as text only, never as markup.
  */
-import * as THREE from 'three/webgpu';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  CanvasTexture,
+  Group,
+  LineBasicMaterial,
+  LineSegments,
+  Material,
+  Sprite,
+  SpriteMaterial,
+} from 'three/webgpu';
 import type { SceneOverlayHost } from './sceneLineOverlay';
 import {
   buildObservedStationBuffer,
@@ -54,22 +64,22 @@ export interface PlacedMarkerLabel {
   readonly kind: 'observed' | 'suggested' | 'caveat';
 }
 
-function makeLines(color: number, name: string): THREE.LineSegments {
-  const lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true }));
+function makeLines(color: number, name: string): LineSegments {
+  const lines = new LineSegments(new BufferGeometry(), new LineBasicMaterial({ color, depthTest: false, transparent: true }));
   lines.name = name;
   lines.frustumCulled = false;
   lines.renderOrder = 6;
   return lines;
 }
 
-function setPositions(lines: THREE.LineSegments, verts: Float32Array): void {
-  lines.geometry.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+function setPositions(lines: LineSegments, verts: Float32Array): void {
+  lines.geometry.setAttribute('position', new BufferAttribute(verts, 3));
   lines.geometry.computeBoundingSphere();
   lines.visible = verts.length > 0;
 }
 
 /** A canvas text sprite, or `null` where no 2D canvas exists (unit tests under node). */
-function textSprite(text: string, color: number, worldHeight: number): THREE.Sprite | null {
+function textSprite(text: string, color: number, worldHeight: number): Sprite | null {
   if (typeof document === 'undefined') return null;
   const canvas = document.createElement('canvas');
   const ctx = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
@@ -85,9 +95,9 @@ function textSprite(text: string, color: number, worldHeight: number): THREE.Spr
   ctx.fillStyle = `#${color.toString(16).padStart(6, '0')}`;
   ctx.textBaseline = 'middle';
   ctx.fillText(text, 8, canvas.height / 2);
-  const texture = new THREE.CanvasTexture(canvas);
-  const material = new THREE.SpriteMaterial({ map: texture, depthTest: false, transparent: true });
-  const sprite = new THREE.Sprite(material);
+  const texture = new CanvasTexture(canvas);
+  const material = new SpriteMaterial({ map: texture, depthTest: false, transparent: true });
+  const sprite = new Sprite(material);
   sprite.scale.set(worldHeight * (canvas.width / canvas.height), worldHeight, 1);
   sprite.renderOrder = 7;
   return sprite;
@@ -95,10 +105,10 @@ function textSprite(text: string, color: number, worldHeight: number): THREE.Spr
 
 export class ObservatoryStationMarkers {
   private readonly host: SceneOverlayHost;
-  private readonly group = new THREE.Group();
+  private readonly group = new Group();
   private readonly observedLines = makeLines(OBSERVED_STATION_COLOR, 'olv-observatory-station-observed');
   private readonly suggestedLines = makeLines(SUGGESTED_STATION_COLOR, 'olv-observatory-station-suggested');
-  private sprites: THREE.Sprite[] = [];
+  private sprites: Sprite[] = [];
   private placed: PlacedMarkerLabel[] = [];
   private attached = false;
   private disposed = false;
@@ -170,7 +180,7 @@ export class ObservatoryStationMarkers {
     this.disposed = true;
     for (const lines of [this.observedLines, this.suggestedLines]) {
       lines.geometry.dispose();
-      (lines.material as THREE.Material).dispose();
+      (lines.material as Material).dispose();
     }
   }
 

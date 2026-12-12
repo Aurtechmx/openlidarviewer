@@ -32,12 +32,12 @@ describe('export health is shown where the export happens', () => {
     // The panel calls the shared renderer on whatever the host's callback
     // returns. It must not compute a verdict of its own.
     expect(PANEL).toMatch(/renderExportHealthPanel\(health[,)]/);
-    expect(PANEL).toMatch(/const health = this\._cb\.exportHealth\?\.\(\) \?\? null;/);
+    expect(PANEL).toMatch(/return this\._cb\.exportHealth\?\.\(\{ pointExportFullRead \}\) \?\? null;/);
     expect(PANEL).not.toMatch(/verdict\s*=\s*['"](ready|caution|blocked)['"]/);
   });
 
   it('the host feeds it the canonical builder, not a UI heuristic', () => {
-    expect(MAIN).toMatch(/exportHealth: \(\) => \(hasScan\(\) \? buildExportHealth\(buildCurrentStoryInputs\(\)\) : null\)/);
+    expect(MAIN).toMatch(/exportHealth: \(opts\) => \(hasScan\(\) \? buildExportHealth\(\{ \.\.\.buildCurrentStoryInputs\(\), pointExportFullRead: opts\?\.pointExportFullRead === true \}\) : null\)/);
   });
 
   it('re-renders with the rest of the panel, so it cannot go stale', () => {
@@ -48,7 +48,7 @@ describe('export health is shown where the export happens', () => {
   it('a host that wires no callback gets the panel it had before', () => {
     // Optional callback, empty block: nothing is asserted about readiness when
     // the host supplies no model.
-    expect(PANEL).toMatch(/exportHealth\?: \(\) => ExportHealth \| null;/);
+    expect(PANEL).toMatch(/exportHealth\?: \(opts\?: \{ readonly pointExportFullRead\?: boolean \}\) => ExportHealth \| null;/);
     expect(PANEL).toMatch(/if \(!health\) return;/);
   });
 });

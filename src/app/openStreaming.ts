@@ -27,13 +27,18 @@
 
 import { UrlFieldMessage } from '../ui/urlFieldMessage';
 import { LoadCancelledError } from '../io/loadFile';
-import { dropPendingSessionForStream } from './pendingSessionRestore';
+import { rememberCloudFile } from '../io/sourceFiles';
+import { prefetchDigestWhenIdle } from './sourceDigestPrefetch';
+import { dropPendingSessionForStream, heldSessionWork, offerSessionAwaitingScan } from './pendingSessionRestore';
+import { applyImportedCredits } from '../io/sessionCredits';
+import { rememberStrongEtag } from '../io/remoteSourceIdentity';
 import type { ReplaceOutcome, ReplaceRequest } from './discardGuard';
 import { RETIRED_SCAN_OWNER } from './measurementOwnership';
 import { describeLoadError, graphicsReady, LoadError } from '../io/loadErrors';
 import { increment as recordUsage } from '../diagnostics/usageCounters';
 import { remoteCopcName, remoteEptName } from './remoteSourceNaming';
 import { catalogueItemFor } from './pcCatalogueCrs';
+import { bindRemoteSource } from '../io/catalog/curatedLocations';
 
 import type { RangeSource } from '../io/range/RangeSource';
 import { sanitizeUrlForDisplay } from '../io/range/RangeSource';
@@ -302,6 +307,8 @@ export function activateCommittedStreamingCloud(
   // A stream that replaced a stream never passed through the panel's hide(),
   // so the old scan's pause state and full-cloud grade stood on the new one.
   deps.resetStreamingUiForScan?.();
+  // A project imported before this scan opened may hold its credit.
+  applyImportedCredits([cloud as { readonly name: string; readonly sourceDigest?: string | null }]);
   dropPendingSessionForStream(deps.showToast, () => {
     const v = deps.getViewer();
     v.measure.clear(); v.annotate.reset(); deps.bookmarks.clear(); deps.refreshViewsUI();
@@ -309,6 +316,18 @@ export function activateCommittedStreamingCloud(
     // filters were applied as saved; they go with the rest of its work.
     deps.retireSceneState?.();
   });
+  // A session refused on another scan is offered to this one through the same
+  // match a session dropped on a stream meets, and applies only if this is its
+  // scan. The import yields before it reads the scene, so the rest of this
+  // open (framing, the saved-views reset) runs first.
+  const offered = offerSessionAwaitingScan();
+  // Work an earlier import held because its scan was not open is checked
+  // against this stream too. A waiting session is offered first, and the held
+  // work only when that session did not apply.
+  if (heldSessionWork()) {
+    if (offered) void offered.then((applied) => { if (!applied && heldSessionWork()) void deps.restoreHeldWork?.(); });
+    else void deps.restoreHeldWork?.();
+  }
   // Local-first counter — the categorical source kind, never the URL. Only a
   // COMMITTED open is counted now, not an attempt that failed to build.
   recordUsage('scan-open', cloud.kind);
@@ -499,6 +518,11 @@ export type StreamingReportInput = {
  * passed in so this module stays free of the loader / boot graph.
  */
 export interface OpenStreamingDeps {
+  /**
+   * Check session work an earlier import held for a scan that was not open
+   * against the stream that has just opened (`heldWorkRestore.ts`).
+   */
+  restoreHeldWork?: () => Promise<unknown>;
   // ── Lazy runtime chunks (each an `import()` split point in lazyChunks.ts) ──
   loadStreamingPointCloud: typeof loadStreamingPointCloud;
   loadCopcWorkerClient: typeof loadCopcWorkerClient;
@@ -667,7 +691,15 @@ export async function openStreamingCopc(
   if (signal.aborted) throw new LoadCancelledError();
   // A stream opened from a catalogue pick carries the item, so the pick's
   // catalogue EPSG applies to this stream and no other (app/pcCatalogueCrs.ts).
-  if (range.kind() === 'http-range') cloud.catalogItem = catalogueItemFor(range.id()) ?? null;
+  if (range.kind() === 'http-range') {
+    cloud.catalogItem = catalogueItemFor(range.id()) ?? null;
+    bindRemoteSource(cloud, range.id());
+    rememberStrongEtag(cloud, (range as { strongEtag?(): string | null }).strongEtag?.() ?? null);
+  }
+  const localFile = (range as { readonly file?: File }).file;
+  // A local file (never a remote URL) gets its whole-file SHA-256, so a CRS
+  // correction saved for it is stored under, and restored from, those bytes.
+  if (localFile) { rememberCloudFile(cloud, localFile); prefetchDigestWhenIdle(cloud); }
   if (cloud.octree.capNotice) deps.showToast(cloud.octree.capNotice);
 
   let copcDecoder = deps.getCopcDecoder();
@@ -799,7 +831,7 @@ export async function handleRemoteEpt(
   deps: OpenStreamingDeps,
 ): Promise<void> {
   if (deps.isLoading()) {
-    deps.showToast('Already loading — cancel the current load first.');
+    deps.showToast('Already loading: cancel the current load first.');
     return;
   }
   // Claim the flag SYNCHRONOUSLY. Every await below yields to the event
@@ -921,7 +953,7 @@ export async function handleRemoteEpt(
     const manifestText = new TextDecoder().decode(manifestBytes);
     const detection = parseEptMetadata(manifestText);
     if (!detection.isEpt) {
-      throw new Error(`Not a valid EPT manifest — ${detection.reason}`);
+      throw new Error(`Not a valid EPT manifest: ${detection.reason}`);
     }
 
     await graphicsReady(viewer.ready);
@@ -960,6 +992,7 @@ export async function handleRemoteEpt(
       eptSearch,
       (message: string) => deps.showToast(message),
     );
+    bindRemoteSource(cloud, url);
     if (controller.signal.aborted) throw new LoadCancelledError();
 
     // Laszip tiles are CPU-heavy (laz-perf decompress + coordinate transform);
