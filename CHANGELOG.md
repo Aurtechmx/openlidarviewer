@@ -3312,7 +3312,7 @@ onboarding tour.
 - Replaced the "Fitness-for-use" wording stamped on PDF reports and export
   provenance (profile sheets, terrain/space reports, DXF/SVG/GeoJSON/README
   stamps) with plain language. The standing note now reads "Suitability: not
-  survey-grade unless validated against ground-truth control." No QA jargon.
+  survey-grade unless validated against ground-truth control."
 - Clicking "Terrain" in the TREAT SCAN AS control on an interior / object
   scan no longer shuts the Space/Object panel down into a dead end. The
   click tore the panel down and handed off to the Analyse panel still in its
