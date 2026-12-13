@@ -15,7 +15,7 @@ This is an alpha for evaluation. The items below are known and deliberate — re
 For this alpha:
 
 - Cross-layer operations require a shared CRS, and no layer is moved: every layer stays in the frame its file declared.
-- **Multi-dataset comparison is experimental.** Compare Studio, cross-layer measurement, shared clipping and elevation ramps do not yet read the frame's offsets .
+- **Multi-dataset comparison is experimental.** Compare Studio, cross-layer measurement, shared clipping and elevation ramps do not yet read the frame's offsets.
 - Results that depend on a common frame should be treated as indicative when common-frame compatibility can't be established.
 - Integrated Spatial Workflows are **not** claimed complete.
 - A layer whose declared CRS disagrees with the project's is excluded from the shared origin and reported as unaligned; it is never silently reprojected. Reprojection remains a downstream tool's job.
@@ -97,7 +97,7 @@ description, so the omitted ordinate is stated rather than lost.
 
 ## Residual streaming flicker at the budget boundary
 
-An anti-thrash resident-stickiness option exists in the budget selector and is unit-tested, but it is **opt-in and not wired** into the live scheduler . Some budget-boundary "regions pulsing" may remain in this build.
+An anti-thrash resident-stickiness option exists in the budget selector and is unit-tested, but it is **opt-in and not wired** into the live scheduler. Some budget-boundary "regions pulsing" may remain in this build.
 
 ## Startup bundle above the early-warning line
 

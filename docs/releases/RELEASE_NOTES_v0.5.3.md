@@ -47,7 +47,7 @@ unit tests in CI, so the uncertainty claims are tested rather than asserted.
 
 ## Fixes
 
-Seventeen correctness fixes: nine terrain and profile fixes and eight fixes rated critical. A number you are shown is either right or refused with a reason.
+Seventeen correctness fixes: nine in terrain and profiles and eight in change detection, editing, sessions and offline. A number you are shown is either right or refused with a reason.
 
 Terrain and profiles:
 

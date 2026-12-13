@@ -41,7 +41,7 @@ git diff --exit-code -- package-lock.json   # a clean install must not rewrite i
 npm run gate                                 # require the literal GATE EXIT: 0
 ```
 
-The dependency set is unchanged from v0.6.5: in this release added and removed no runtime or development package. The runtime dependency set and the SBOM carry over, and `docs/project/DEPENDENCIES.md` records the re-verification.
+The dependency set is unchanged from v0.6.5: this release added and removed no runtime or development package. The runtime dependency set and the SBOM carry over, and `docs/project/DEPENDENCIES.md` records the re-verification.
 
 ## Two kinds of evidence, and which one to cite
 

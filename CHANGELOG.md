@@ -1357,8 +1357,7 @@ Full notes: [RELEASE_NOTES_v0.6.5.md](docs/releases/archive/RELEASE_NOTES_v0.6.5
 ### Notes
 
 - `docs/validation/mutation-evidence.json` is produced by the Mutation
-  workflow; the repository does not ship a seeded copy, because there is no
-  honest way to write one without running the measurement.
+  workflow; the repository does not ship a seeded copy.
 
 ## [0.6.2] - 2026-07-27
 
@@ -2269,7 +2268,7 @@ Honest disclosure:
 
 A hardening patch on v0.5. Change detection gains real epoch alignment, the
 viewer installs and runs offline (PWA), and a one-command harness reproduces
-the evaluation. It also fixes seventeen defects: nine in terrain and profiles and eight rated critical.
+the evaluation. It also fixes seventeen defects: nine in terrain and profiles and eight in change detection, editing, sessions and offline.
 
 ### Changed
 
@@ -2337,7 +2336,7 @@ the evaluation. It also fixes seventeen defects: nine in terrain and profiles an
   (unit-tested), and the worker's sample-dataset cache exclusion resolves
   against its registration scope the same way.
 
-Nine terrain and profile correctness fixes (every new expectation hand-computed):
+Nine terrain and profile correctness fixes:
 
 - **Geographic (lat/lon) scans no longer collapse to a 1-cell grid.** The
   analysis runner's cell-size floor was a raw `0.25` in SOURCE units — on a
@@ -2396,7 +2395,7 @@ Nine terrain and profile correctness fixes (every new expectation hand-computed)
   the caveat, and the Measurements panel shows a persistent notice while the
   frame is geographic. Symmetric on a user override to a projected CRS.
 
-Eight critical fixes (each reproduced with a failing test before the fix wherever the surface allows):
+Eight further fixes:
 
 - **Applying epoch alignment no longer degrades a georeferenced survey.** The
   aligned after cloud was stored as ABSOLUTE world coordinates in a
@@ -3091,7 +3090,7 @@ A visual-only pass with no logic, data or behaviour changes. Dark, Light and Hig
   is the NET scanned presence mask (measured before closing), while the region
   rings are vectorised from the CLOSED, hole-healed, outward-simplified mask, so
   their polygon sum is a GROSS extent that overshot. A region sum larger than the
-  stated floor is incoherent on an honesty-first sheet, so the region areas are scaled down proportionally (never up) so the breakdown sums to the floor area exactly — relative extents
+  stated floor would contradict the sheet, so the region areas are scaled down proportionally (never up) so the breakdown sums to the floor area exactly — relative extents
   stay honest, no figure ever exceeds the headline. Applied to BOTH the footer
   sum and the in-plan per-region labels so the sheet never shows two areas for
   one region.

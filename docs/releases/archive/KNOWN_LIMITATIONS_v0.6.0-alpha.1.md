@@ -13,7 +13,7 @@ This is an alpha for evaluation. The items below are known and deliberate — re
 
 ## Residual streaming flicker at the budget boundary
 
-An anti-thrash resident-stickiness option exists in the budget selector and is unit-tested, but it is **opt-in and not wired** into the live scheduler . Some budget-boundary "regions pulsing" may remain in this build.
+An anti-thrash resident-stickiness option exists in the budget selector and is unit-tested, but it is **opt-in and not wired** into the live scheduler. Some budget-boundary "regions pulsing" may remain in this build.
 
 ## Startup bundle above the early-warning line
 

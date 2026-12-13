@@ -24,7 +24,7 @@ OpenLiDARViewer remains browser-native and local-first: local files stay on the 
 
 ## Multi-layer mounting
 
-- multi-layer mounting is disabled in v0.6.4. Multiple layers still load and are analysed individually. Multiple layers still load and are analysed individually.
+- multi-layer mounting is disabled in v0.6.4. Multiple layers still load and are analysed individually.
 
 ## Interface
 
