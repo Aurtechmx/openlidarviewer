@@ -1,6 +1,6 @@
 # Known limitations: OpenLiDARViewer 0.7.2
 
-Released 2026-12-12, version DOI https://doi.org/10.5281/zenodo.25102988.
+Released 2026-12-13, version DOI https://doi.org/10.5281/zenodo.25102988.
 The published records of [v0.7.1](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.1/docs/releases/KNOWN_LIMITATIONS_v0.7.1.md) and
 [v0.7.0](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.0/docs/releases/KNOWN_LIMITATIONS_v0.7.0.md) do not change.
 

@@ -196,9 +196,11 @@ export function cellBorders(ctx: CanvasRenderingContext2D, cols: number, rows: n
 }
 
 /**
- * Call `redraw` when the canvas's laid-out width changes (one call per frame
- * at most). Returns a disposer that disconnects the observer and cancels a
- * pending frame.
+ * Call `redraw` when the canvas's laid-out width changes by more than a pixel
+ * (one call per frame at most). A redraw resizes the canvas backing store,
+ * which can move the layout by a pixel; reacting to that pixel would redraw
+ * again and keep the panel moving. Returns a disposer that disconnects the
+ * observer and cancels a pending frame.
  */
 export function onWidthChange(canvas: HTMLCanvasElement, redraw: () => void): () => void {
   if (typeof ResizeObserver !== 'function') return () => {};
@@ -206,7 +208,7 @@ export function onWidthChange(canvas: HTMLCanvasElement, redraw: () => void): ()
   let raf = 0;
   const ro = new ResizeObserver(() => {
     const w = canvas.clientWidth;
-    if (w === last || raf) return;
+    if (Math.abs(w - last) <= 1 || raf) return;
     last = w;
     raf = requestAnimationFrame(() => { raf = 0; redraw(); });
   });

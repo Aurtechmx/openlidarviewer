@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.7.2
 
-Released on 2026-12-12. The version DOI is https://doi.org/10.5281/zenodo.25102988.
+Released on 2026-12-13. The version DOI is https://doi.org/10.5281/zenodo.25102988.
 
 These notes list what changed since v0.7.1. v0.7.1 release notes:
 [RELEASE_NOTES_v0.7.1.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.1/docs/releases/RELEASE_NOTES_v0.7.1.md).
@@ -123,6 +123,7 @@ profiles.
 
 ## Fixes
 
+- The Flow Pulse and Terrain Access map no longer redraws on a one-pixel width change, which could keep the panel moving in some browsers.
 - Terrain exports (DEM package, contour deliverable, map sheet, terrain report and contour files) state the up axis the analysis used and whether it came from metadata, the point layout or the glTF specification.
 - Contour Studio says to set the CRS for scans in a declared local frame.
 - The Classic map sheet turns its north arrow to true north on a projected CRS and prints the angle from grid north, as the Light and Dark sheets do.

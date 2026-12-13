@@ -1,6 +1,6 @@
 # Validation report: OpenLiDARViewer v0.7.2
 
-Released on 2026-12-12. The version DOI is https://doi.org/10.5281/zenodo.25102988. v0.7.1 report:
+Released on 2026-12-13. The version DOI is https://doi.org/10.5281/zenodo.25102988. v0.7.1 report:
 [VALIDATION_REPORT_v0.7.1.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.1/docs/releases/VALIDATION_REPORT_v0.7.1.md).
 
 Workflows were checked in the packaged build on the public Virginia Tech
