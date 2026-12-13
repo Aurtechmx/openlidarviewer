@@ -1,6 +1,6 @@
 # Validation report: OpenLiDARViewer v0.6.3
 
-This report states, soberly, what v0.6.3 validates and what it does not. It is the human-readable companion to the machine-readable claim register (`docs/validation/claim-register.yaml`).
+This report states what v0.6.3 validates and what it does not. It is the human-readable companion to the machine-readable claim register (`docs/validation/claim-register.yaml`).
 
 v0.6.3 is a validation-and-correction release on top of v0.6.1. It adds twelve runnable validation suites, fixes eighteen defects, and corrects four v0.6.1 statements or outputs in `docs/release/ERRATUM_v0.6.2.md`. The terrain and contour algorithms are still the ones inherited from v0.5.9 and recorded in [VALIDATION_REPORT_v0.5.9.md](../VALIDATION_REPORT_v0.5.9.md); the reasoning behind the v0.6.0 evidence state remains in [VALIDATION_REPORT_v0.6.0.md](VALIDATION_REPORT_v0.6.0.md), and the v0.6.1 defect fixes in [VALIDATION_REPORT_v0.6.1.md](VALIDATION_REPORT_v0.6.1.md). This report covers what v0.6.3 itself adds to the record.
 
@@ -14,16 +14,16 @@ E4 here means the algorithm agrees with an independent implementation on one ana
 
 ## What eighteen defects say about the suite that missed them
 
-Every one of the eighteen defects fixed here was present at v0.6.1 and passed by the suite as it stood there. That is a measurement, not an inference: the `tests/` tree at tag v0.6.1 was checked out into a worktree with the working tree's `node_modules` and run under vitest with no environment gating. It exits 0, with 507 test files passing and 2 skipped, and 6,182 tests passing and 16 skipped, while the defective code is present. A green run is not evidence that any test in it exercised a defect.
+Every one of the eighteen defects fixed here was present at v0.6.1 and passed by the suite as it stood there. The `tests/` tree at tag v0.6.1, run under vitest with the working tree's `node_modules` and no environment gating, exits 0, with 507 test files passing and 2 skipped, and 6,182 tests passing and 16 skipped, while the defective code is present. A green run is not evidence that any test in it exercised a defect.
 
 One record qualifies that. `benchmarks/runner/verify.ts`, which carries two of the verifier blind spots in `OLV-DEF-015`, did not exist at v0.6.1, so the v0.6.1 suite cannot be evaluated against it; the file carrying the sibling `toHashable` fault did exist and did pass. That record is marked `mixed` rather than `green` for exactly this reason. The other seventeen are `green` without qualification.
 
 The composition, derived from `validation/defects/defect-registry.json` rather than restated by hand:
 
-- Twelve were exposed by one of the new validation suites; six came from code review. Five of the six were already recorded as open gaps by the v0.6.1 vertical-unit audit, and one was found while threading the vertical-unit factor through the fill and slope stages.
+- Twelve were exposed by one of the new validation suites and six were not. Five of the six had been recorded as open vertical-unit gaps in v0.6.1.
 - Nine are severity high, seven medium, two low.
 - Four reached output that v0.6.1 published. Each is stated in `docs/release/ERRATUM_v0.6.2.md` with who is affected and what recovers a correct figure.
-- Six have `detectingMechanism: none`, meaning no suite in this release would have found them either. They came from reading the code.
+- Six have `detectingMechanism: none`, meaning no suite in this release would have found them either.
 
 Each record carries its own `whyNotDetected` field, and the answers repeat: a test pinned the defective behaviour as expected, or two paths were each checked against their own assumptions and never against each other, or the fixture used the unit in which the fault is invisible. The cross-path comparisons the new suites run are aimed at that shape.
 
@@ -48,11 +48,11 @@ Twelve validation suites are runnable on their own, and each states what it does
 
 Three records support them. `validation/defects/defect-registry.json` holds one machine-readable record per fixed defect. `validation/reachability/claims.json` witnesses which production call sites the validation paths actually reach, so a suite that exercises only a convenience wrapper is visible as such. `validation/mutations/` holds a targeted mutation campaign over the defect patterns.
 
-Whole-suite evidence for this release comes from the release-mode gate run at the tagged commit, with an exit marker per blocking stage in the shipped `gate.log`. The authoritative record is the release asset `test-evidence-v0.6.3.json`; its SHA-256 is in `SHA256SUMS`, and `release-manifest-v0.6.3.json` binds the tag to the full 40-character commit and to every artifact hash, which `npm run release:verify` walks. Published totals are read from that file rather than entered by hand, and `npm run lint:evidence` checks the documents against it. A green GitHub Actions run on the pushed tag reproduces the same gate in CI; it comes into existence when the tag is published and is not asserted here.
+Whole-suite evidence for this release comes from the release-mode gate run at the tagged commit, with an exit marker per blocking stage in the shipped `gate.log`. The authoritative record is the release asset `test-evidence-v0.6.3.json`; its SHA-256 is in `SHA256SUMS`, and `release-manifest-v0.6.3.json` binds the tag to the full 40-character commit and to every artifact hash, which `npm run release:verify` walks. Published totals are read from that file rather than entered by hand, and `npm run lint:evidence` checks the documents against it. A green GitHub Actions run on the pushed tag reproduces the same gate in CI; that run did not exist when this report was written, so it is not asserted here.
 
 ## What the gate does not catch, measured
 
-A suite cannot report the holes it does not have. The targeted mutation campaign in `validation/mutations/` measures them: twelve mutations drawn from the defect patterns above, each run against the conventional suite as it stood at v0.6.1 and against a specialized suite. `validation/mutations/summary.md` records the result as "No mutation went undetected in every configuration that ran."
+The targeted mutation campaign in `validation/mutations/` measures the gaps a suite cannot report about itself: twelve mutations drawn from the defect patterns above, each run against the conventional suite as it stood at v0.6.1 and against a specialized suite. `validation/mutations/summary.md` records the result as "No mutation went undetected in every configuration that ran."
 
 Five went undetected by the conventional suite alone:
 
@@ -61,7 +61,7 @@ Five went undetected by the conventional suite alone:
 
 M07, a skipped artifact check in `benchmarks/runner/verify.ts`, has a conventional cell of not-applicable, since the file did not exist at v0.6.1.
 
-All twelve are detected by the specialized suites, which is what those suites were added for. Three that this report previously listed as surviving every configuration — M04, M07 and M09 — were closed by the contour, artifact-inventory and archive-link suites, and the campaign was regenerated afterwards. The gate configuration was not executed in this campaign and is recorded as `not-executed` rather than as a pass. The scope is the listed mutations over the listed modules, and nothing here measures mutation coverage of the rest of the repository. The conventional reconstruction is not green on its own, so detection is scored on new failures against its own baseline rather than on a run being red.
+All twelve are detected by the specialized suites, which is what those suites were added for. M04, M07 and M09 are detected by the contour, artifact-inventory and archive-link suites. The gate configuration was not executed in this campaign and is recorded as `not-executed` rather than as a pass. The scope is the listed mutations over the listed modules, and nothing here measures mutation coverage of the rest of the repository. The conventional reconstruction is not green on its own, so detection is scored on new failures against its own baseline rather than on a run being red.
 
 ## What was NOT tested (and is staged, not claimed)
 
@@ -73,7 +73,7 @@ All twelve are detected by the specialized suites, which is what those suites we
 - `npm ci` and a build from a clean extract. The archive-portability suite runs the archive's node-only verification inside an extract with no repository around it. A tool that cannot start without `node_modules` is recorded as needing dependencies, and one that needs a build is recorded as needing a build, rather than counted as a pass. Neither the install nor the build is performed there.
 - Render-space lengths, the measurement HUD and rasterised report composition. These need a WebGL or canvas context. Only the pure label and figure builders behind them are checked.
 - The anti-thrash streaming-selection option is opt-in and unwired. Its logic is unit-tested; its visual effect on flicker needs a browser and is not enabled in this build.
-- Browser behaviour on GitHub CI is not part of this archive's evidence. The e2e suite passed locally. The publication order is fixed: push the `v0.6.3` tag, confirm the CI gate is green on that commit, then deposit the archive and assets.
+- Browser behaviour on GitHub CI is not part of this archive's evidence. The e2e suite passed locally.
 
 ## Reproducing
 

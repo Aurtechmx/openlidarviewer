@@ -6,7 +6,7 @@ OpenLiDARViewer remains browser-native and local-first: local files stay on the 
 
 ## Faster first load
 
-The Analyse and Object panels — two of the heaviest interface modules — now mount when the first scan loads instead of at boot, cutting the live entry chunk from 792 KiB, and the bundle-budget guard's ceiling tightens from 800 to 720 KiB with an early-warning threshold at 680. After the alpha correctness hardening the live entry measures **693 KiB** — within the 720 KiB ceiling, above the 680 KiB early-warning line, so the guard flags it for attention before the next cut.
+The Analyse and Object panels — two of the heaviest interface modules — now mount when the first scan loads instead of at boot, cutting the live entry chunk from 792 KiB, and the bundle-budget guard's ceiling tightens from 800 to 720 KiB with an early-warning threshold at 680. After the alpha correctness hardening the live entry measures **693 KiB** — within the 720 KiB ceiling and above the 680 KiB early-warning line.
 
 ## Streaming without flicker
 
@@ -30,13 +30,13 @@ A tab left open across a deploy used to break on the next action that touched a 
 
 Large EPT datasets expose thousands of hierarchy sub-files. The viewer used to load all of them before drawing a single point, so a big project looked hung on open. The hierarchy walk now paints from a bounded first-paint pass and continues loading in the background, and a persistently-failing fetch can no longer spin the walk into a runaway loop.
 
-## Correctness and honesty hardening
+## Correctness hardening
 
-A pass across the streaming, loader, and measurement paths, prompted by an external engineering review:
+Changes across the streaming, loader, and measurement paths:
 
 - **Non-finite streaming coordinates are refused.** A malformed COPC/EPT header transform, or a float tile carrying a NaN, is caught in the decoder and the node is refused with a structured error the scheduler backs off — instead of NaN reaching the GPU. File-loaded clouds already had this guard; streaming nodes now do too.
 - **A session is checked against the scan it's applied to.** A saved session's measurements are local to the scan they were captured over. Import now compares the session's stored scan fingerprint against the loaded scan and refuses a clear mismatch, rather than silently realigning one scan's analysis onto another.
-- **Stockpile confidence is honest about units.** A points/m² density can't earn HIGH confidence when the CRS's horizontal unit is unknown — an unknown unit was being treated as metres. The density figure is labelled accordingly.
+- **Stockpile confidence respects units.** A points/m² density can't earn HIGH confidence when the CRS's horizontal unit is unknown — an unknown unit was being treated as metres. The density figure is labelled accordingly.
 - **Sharper elevations and datums.** Streaming elevation ranges read from the decoded data bounds rather than the octree cube (a tall cube no longer inflates the legend), profile heights read against the correct datum, and every file loader routes through the central non-finite sanitiser.
 
 ## Foundation for multi-scan projects
@@ -45,8 +45,8 @@ The largest open item — that georeferenced scans with different origins overla
 
 ## Known limitations
 
-This is an alpha. The project spatial frame's scene wiring and an anti-thrash streaming-selection option (which targets a residual budget-boundary flicker) are implemented and tested but left staged/opt-in, pending visual verification in a browser. Measurement remains for visual inspection, not survey-grade unless validated against survey-grade data and procedures.
+This is an alpha. The project spatial frame's scene wiring and an anti-thrash streaming-selection option (which targets a residual budget-boundary flicker) are implemented and tested but left staged/opt-in; neither has been checked in a browser. Measurement remains for visual inspection, not survey-grade unless validated against survey-grade data and procedures.
 
 ## Code restructuring
 
-A composition root (`AppRuntime`/`AppContext`) now owns the shared application state that previously lived in scattered module-level variables, and the first extracted service manages the layer list against it. Behaviour is unchanged — this is the foundation the v0.6 workflow features build on, landed early so they arrive on stable ground.
+A composition root (`AppRuntime`/`AppContext`) now owns the shared application state that previously lived in scattered module-level variables, and the first extracted service manages the layer list against it. Behaviour is unchanged.

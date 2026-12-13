@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.4.7
 
-A classification, reporting, and honesty release — derive a usable
+A classification and reporting release — derive a usable
 classification for clouds that ship without one, get a clearer client PDF, and
 read a grade you can trust. Still browser-native, local-first, nothing uploaded.
 
@@ -23,7 +23,7 @@ read a grade you can trust. Still browser-native, local-first, nothing uploaded.
   the report does **not** establish. The density-tier call only invokes the USGS
   QL bands when they actually apply to the capture; vertical accuracy that
   wasn't measured stays unmeasured.
-- **Honest preview grading** — a surface-quality score computed on a partial or
+- **Accurate preview grading** — a surface-quality score computed on a partial or
   still-streaming sample now reads as provisional (`Preview · ~57/100`) in both
   the headline verdict and the detailed score, so a complete, good file no longer
   shows a low preview number as if it were the file's grade. A streaming COPC
@@ -75,11 +75,11 @@ read a grade you can trust. Still browser-native, local-first, nothing uploaded.
 - The Rendering panel shows the point size in pixels and defaults to adaptive
   sizing.
 - The Classes panel widened so class names don't truncate.
-- An honesty cue on the Dataset Intelligence card: a quiet coloured dot marks
+- A cue on the Dataset Intelligence card: a quiet coloured dot marks
   each row's qualitative tier; terrain complexity stays neutral (it is
   descriptive, not a quality), and a missing signal is muted to match the `—`.
 
-## Correctness & honesty fixes
+## Correctness fixes
 
 - The ASPRS class table is complete through codes 0–22 (Reserved, Overlap,
   Overhead structure, Ignored ground, Snow, Temporal exclusion), in both the
@@ -89,7 +89,7 @@ read a grade you can trust. Still browser-native, local-first, nothing uploaded.
 - Empty files are rejected with a clear message instead of opening a blank,
   unframable scene.
 - Reprojection never ships non-finite coordinates — a transform outside the
-  target projection's valid area fails honestly and leaves the source untouched.
+  target projection's valid area fails and leaves the source untouched.
 - NAD83 against the WGS84-coincident datum family is flagged as an identity
   shift (~1–2 m), alongside the existing NAD27 and GDA94↔GDA2020 caveats.
 - A measured area reads the same in the PDF report as on screen.

@@ -11,7 +11,7 @@ The version-agnostic toolchain, pinning, and method are in [REPRODUCIBILITY.md](
 
 ```
 npm run gate          # the whole battery, then a literal "GATE EXIT: <code>"
-npm run test:release:tag   # the gate plus the full Playwright suite; run before tagging
+npm run test:release:tag   # the gate plus the full Playwright suite
 ```
 
 `npm run gate` is the only command whose result should be quoted. It writes
@@ -20,12 +20,8 @@ npm run test:release:tag   # the gate plus the full Playwright suite; run before
 passed, so a failing gate cannot refresh the figures it failed to earn.
 
 Every test count in these documents is read out of that evidence file and
-checked by `npm run lint:evidence`. Do not type the numbers in. The check is
-not ceremonial: removing one test file during the v0.6.0 cycle moved the terrain
-bucket by a single test, the documents still said the old figure, and this is
-what caught it. This release re-baselines the figures for the same reason, since
-the three regression tests and the benchmark framework's own tests changed the
-counts.
+checked by `npm run lint:evidence`. The counts changed in this release because three
+regression tests and the benchmark framework's own tests were added.
 
 Take the exit status from the `GATE EXIT:` line, not from the last lines of
 output. Piping the gate into `tee` or `tail` reports the exit code of `tee`,
@@ -90,7 +86,7 @@ full asset set and how the hash chain closes.
 ## Environment notes
 
 - The `slow` bucket spins up the WASM LAZ decoder; the runner caps workers at 2 and raises the per-test timeout for it.
-- Four e2e specs skip when the optional autzen COPC fixture is not on disk — that is a conditional skip, not a failure.
+- Four e2e specs skip when an optional COPC fixture is not on disk. That is a conditional skip, not a failure.
 - The e2e suite is split into two Playwright projects. `deterministic` blocks; `gpu` (specs tagged `@gpu`) is advisory because its result depends on the WebGPU adapter a runner exposes. An untagged spec lands in the blocking project.
 - `npm run coverage` excludes `tests/terrainRunnerDensityWiring.test.ts` — under v8 instrumentation each of its cases takes about 75 s. It still runs in the release buckets, so nothing goes unexercised; only the coverage measurement omits it.
 - Coverage and mutation run as blocking stages of the release-mode gate; their output ships inside `gate.log` and the attached evidence records each stage. Ordinary branch CI runs neither, so between releases treat the figures as reproducible measurements rather than preserved evidence.

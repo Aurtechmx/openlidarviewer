@@ -19,22 +19,22 @@ uploaded.
 - **GPU terrain compute (equivalence-gated)** — terrain derivative and scatter
   passes can run on WebGPU, but the CPU stays the reference: the GPU path must
   pass a per-session equivalence probe before it is trusted, and falls back to
-  the CPU silently otherwise. Correctness first, speed where it is proven.
+  the CPU silently otherwise.
 - **Interior floor plan — experimental PREVIEW** — the wall trace is rebuilt from
   an explicit wall graph with flood-fill room segmentation and classified
   doorways, and a "Floor plan confidence" summary reports rooms, walls, openings,
   and the share of wall evidence that was interpolated. It is an approximate
   sketch for inspection, not a measured floor plan.
 - **Design pass** — the Analyse verdict (Good / Preview / Limited / Blocked) is
-  the unmistakable hero of the panel, the stacked side panels read in two tiers
+  the most prominent element of the panel, the stacked side panels read in two tiers
   of emphasis, typography is quieter, and the mobile layout reflows for
   thumb-friendly targets. Dark, Light, and High-contrast themes are checked for
   WCAG AA contrast.
-- **Map sheet & honest labels** — the printable contour map sheet no longer
+- **Map sheet & accurate labels** — the printable contour map sheet no longer
   overlaps its title with the legend on long filenames, the contour-interval unit
   matches the scale bar (m / ft), and an ungeoreferenced sheet drops the E/N
   graticule and north arrow rather than implying a compass frame it does not
-  have. Several label-vs-value drift fixes land alongside it.
+  have.
 
 ## Polish
 

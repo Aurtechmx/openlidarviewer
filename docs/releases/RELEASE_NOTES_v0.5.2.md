@@ -26,7 +26,7 @@ added the report you can hand over; v0.5.2 adds the check the recipient runs.
 A volume measurement in the report now reads its net as the headline with the cut
 and fill, the footprint area, the confidence tier, and any streaming-resident
 caveat alongside, rather than the fill alone. The whole earthwork, with its own
-honesty, travels in the file.
+uncertainty, travels in the file.
 
 ## Exports know which build wrote them
 
@@ -53,18 +53,17 @@ version.
 
 ## Foundations
 
-Two tested cores ship in source ahead of the interface that will use them, the
-project's usual pattern:
+Two tested cores ship in source ahead of the interface that will use them:
 
 - **Planar cloud alignment** — a coarse rigid fit of one cloud onto another with
-  a reported residual that refuses a fit it cannot trust, the honest prerequisite
+  a reported residual that refuses a fit it cannot trust, the prerequisite
   for aligning two epochs before a change comparison.
 - **Export-staleness helper** — compares a stamped producing version against the
   running one; now wired into the session re-open notice above.
 
 ## Fixes
 
-- **More detail on capable desktops** carries over: the keyboard help and the
+- The keyboard help and the
   navigation docs now list the command palette, the `?` sheet, undo, the
   right-click menu, and hold-Space, sourced from the live key bindings.
 

@@ -16,14 +16,14 @@ OpenLiDARViewer remains browser-native and local-first: local files stay on the 
 - classification reads review rather than ready when the source unit is unknown, and a resident-only surface reads review rather than blocked;
 - hiding the navigation legend no longer takes the view controls with it; the standard views and the orthographic toggle exist nowhere else in the app and the dismissal is persisted, so the old behaviour removed them permanently and across sessions;
 - an E57 the preflight had already judged too large for the device was still read whole into memory, because the only refusal lived in the decode worker; the refusal now runs before the read;
-- the decode worker planned again instead of using the main thread's plan; `matchMedia` does not exist in a worker, so the mobile flag read false and the memory fraction moved from 0.4 to 0.6, letting the worker accept a file the main thread had refused and apply a stride other than the one the preload stated; the plan now travels with the request;
+- the decode worker planned again instead of using the main thread's plan; the decode worker could accept a file the main thread had refused and apply a stride other than the one the preload stated; the main thread's plan now travels with the request;
 - a preflight that threw left the decode unguarded at stride 1, so a fault inside the memory guard switched the guard off; an E57 whose plan cannot be established is now refused;
 - an unsupported E57 major version is refused, and every section offset is bounded by the declared physical length;
 - the EPT and 3D Tiles parsers are strict at their format boundary rather than failing open, and the declared-bounds oracle reads the file's pages instead of raw bytes;
 - pointer lock delivered every mouse event to the canvas, so the navigation dock stopped receiving clicks and no mode could be reached with the mouse once walk or fly began; a click while locked now returns the cursor;
-- the live probe ran a pick across every point of every visible cloud on each pointer-move frame in walk and fly, and during both custom drags, because only an OrbitControls drag set the flag its gate reads. NavController now reports every way the camera is being driven, so the gate suspends the pick through all four;
+- the live probe ran a full pick on every pointer-move frame in walk and fly and during both custom drags; it is now suspended in all four;
 - provenance reads the file's own declarations ahead of a density guess, and the phone-LiDAR density band is bounded above, so a tripod station carrying dense returns is not reported as a phone;
-- every deployed terrain analysis ended by reloading the page. Five `import()` calls sat in modules the live source transform rewrites, so their specifiers became string-array lookups, their chunks were never emitted, and the browser fetched `/model/DerivedLayer` and got a 404. Vite raised `vite:preloadError`, the stale-chunk handler treated it as a swept-away deploy and reloaded, and a finished run looked like a crash back to the start screen. The five are routed through the module the transform excludes, and the release lint that guards this now parses every transformed module rather than matching lines in one file, so a relative runtime dynamic import cannot reach a deployed build again;
+- every deployed terrain analysis ended by reloading the page, so a finished run looked like a crash back to the start screen. This is fixed, and a release lint now guards against it;
 - the terrain report printed one figure as "43% of the surface is interpolated" and another as "Interpolated 37%" for the same run. Both are right and they answer different questions, one over the covered surface and one over the whole grid, so the table now carries both and names the basis of each. The map sheet already did this for its own figure, "63% interpolated (by length)";
 - "Ground visibility" labelled a categorical bucket in one section of the terrain report and the classifier's ground share of all returns in another, printing a dash for one and a percentage for the other. The second reads "Ground returns (of all returns)";
 - the map sheet stamps the contour style from the export's provenance, and without provenance it fell back to the style the view holds now, which need not be the style that geometry was produced with. One sheet read Generalized while the terrain report for the same run recorded Smooth. The fallback says where its value came from.
@@ -49,7 +49,7 @@ Z-up station positions move by at most 6.8e-13 and station counts are unchanged.
 - an inspection issue workflow on annotations, carrying a severity, an open or resolved status and an observation date, with an issue list ordered worst first and a roll-up of what is still open;
 - one Speed to Quality performance control with an Auto position and an Advanced disclosure that keeps every underlying knob individually settable;
 - a top-down orthographic Plan view, reachable from the navigation bar and the command palette, which restores the scene you left rather than the one it drew;
-- vertical orbit is inverted by default, so dragging down raises the viewpoint. The Nira preset selects no inversion on either axis, and a stored preference of either sign is kept;
+- vertical orbit is inverted by default, so dragging down raises the viewpoint. One preset selects no inversion on either axis, and a stored preference of either sign is kept;
 - tool preflight in Process Studio: a blocked or review-only tool states the condition that limits it and offers the shortest action that lifts it, and the measurement tools gained a readiness surface they did not have.
 
 The performance control is display and streaming only. It drives the streaming preset, the resident point budget, concurrent decodes, the device-pixel-ratio ceiling, Eye Dome Lighting and antialiasing. It does not touch the static load budget, which voxel-reduces the decoded cloud that terrain analysis reads, along with measurement and export, so no slider position can change a measured number, a terrain product or a reported claim. The panel says so where the control is.
@@ -63,7 +63,7 @@ The Krovák definition uses a seven-parameter Bursa-Wolf shift. It agrees with a
 
 ### Foundations added for a later release, not reachable in v0.6.6
 
-Each of these is implemented and tested, and nothing in the running application passes through it. They are listed so the source is not mistaken for dead code, and they are not features of this release.
+Each of these is implemented and tested, and nothing in the running application passes through it. They are not features of this release.
 
 - parsers for 3D Tiles `tileset.json` and PNTS;
 - a local out-of-core read planner, and a cross-CRS project placement planner;
@@ -71,7 +71,7 @@ Each of these is implemented and tested, and nothing in the running application 
 
 ## Also in this release
 
-Two more foundations appear below, alongside those listed under Reading more data: `ProductExecutorRegistry` and the feature-extraction service. Nothing in the running application passes through either, so treat them as groundwork rather than as behaviour you can exercise.
+Two more foundations appear below, alongside those listed under Foundations added for a later release: `ProductExecutorRegistry` and the feature-extraction service. Nothing in the running application passes through either, so treat them as groundwork rather than as behaviour you can exercise.
 
 - a project-wide elevation colour scale, opt-in, applied per frame, so two scans in one project can share a range instead of each stretching its own;
 - classifier v3: a structural-verticality cue and a wall-rescue pass;
@@ -79,8 +79,7 @@ Two more foundations appear below, alongside those listed under Reading more dat
 - a product executor registry foundation that invokes a registered compute core through `ProcessService.runIfAuthorized`, preparing one fail-closed execution seam; production product routes do not pass through it yet;
 - streaming corrections: in-flight decodes get eviction hysteresis and the budget counts decoded-pending nodes, while a partial stream stays resident-only beside a static cloud;
 - the Clip panel is reachable on mobile, and one font policy now covers every panel, enforced by a lint;
-- the evidence record's `packageLockSha256` and `sbom.sha256` are checked against the files on disk. Both were written and never read back, so any value passed. A record describing a different commit than the checkout now says so;
-- Stryker returns to 9.6.1: Stryker 10 pulls Babel 8, whose packages declare a Node floor above the 22.17.1 the canonical toolchain pins.
+- the evidence record's `packageLockSha256` and `sbom.sha256` are checked against the files on disk. A record describing a different commit than the checkout now says so.
 
 ## DSM, DTM and CHM reach cross-implementation evidence
 
@@ -92,7 +91,7 @@ Twelve registered claims are now at E4: `SLOPE-RASTER`, `ASPECT-RASTER`, `HILLSH
 
 `MEAS-PROFILE`, the corridor section profile, reaches its required level. No single tool exposes a corridor percentile over a point cloud, so the reference is assembled from two: OGR/SpatiaLite 5.1.0 places every point on the section line and R 4.4.1 `quantile(type = 7)` reduces each station. Over 751 stations the largest difference is 3.6e-15 m, against a 1e-6 m tolerance registered before the reference existed. Per-station corridor counts match exactly, and the four deliberately empty stations read as gaps on both sides. Both fixtures are synthetic and hold every point clear of a bin boundary and of the corridor edge, so the tie-breaking there is untested and none of this is accuracy against a surveyed section.
 
-`E57-INGEST` reaches E4 against PDAL 2.10.2 `readers.e57`. Decoded cartesian coordinates, namespaced surface normals and colour agreed exactly over all 1,788,994 points of a public CC-BY terrestrial scan across nine dimensions, compared as an exact quantised integer sum at a 1e-6 quantum rather than as a summary statistic, so one point wrong by a micrometre fails the comparison. Intensity is outside it: PDAL rescales intensity by 65535/(max - min) without subtracting the minimum, so the two sides report different numbers for the same file. The scan is a CloudCompare re-export rather than a scanner-native write. Three further files are read by tests of their own. One is a five-scan registered file with its per-scan poses, one carries multiple returns, and the third is 587 MB with an unknown Riegl extension that stays namespaced rather than being read as part of the standard prototype. Those three are too large to commit, so each test reads a path from an environment variable and skips when it is unset. No workflow sets them, so they do not run in the release gate and none of them supports the E4 grade. Spherical coordinates remain untested.
+`E57-INGEST` reaches E4 against PDAL 2.10.2 `readers.e57`. Decoded cartesian coordinates, namespaced surface normals and colour agreed exactly over all 1,788,994 points of a public CC-BY terrestrial scan across nine dimensions, compared as an exact quantised integer sum at a 1e-6 quantum rather than as a summary statistic, so one point wrong by a micrometre fails the comparison. Intensity is outside it: PDAL rescales intensity by 65535/(max - min) without subtracting the minimum, so the two sides report different numbers for the same file. The scan is a CloudCompare re-export rather than a scanner-native write. Three further files are read by optional local tests: a five-scan registered file with per-scan poses, a multi-return file, and a 587 MB file whose unknown vendor extension stays namespaced. They do not run in the release gate, and none of them supports the E4 grade. Spherical coordinates remain untested.
 
 ## What the DSM, DTM and CHM evidence covers, and what it does not
 
