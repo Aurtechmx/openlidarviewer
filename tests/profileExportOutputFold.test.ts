@@ -106,9 +106,9 @@ describe('the profile export dialog Output fold', () => {
     expect(line(fold(d.body, /^Output/)!)).toBe('Output: Light · A3 · source units (unverified)');
   });
 
-  it('says under the language choice which sheets follow it, and that translations are drafts', () => {
+  it('says under the language choice which sheets follow it', () => {
     open({});
-    expect(h.langNotes.at(-1)).toBe('The Light and Dark sheets follow this language. Classic is in English. Translations are drafts until reviewed.');
+    expect(h.langNotes.at(-1)).toBe('The Light and Dark sheets follow this language. Classic is in English.');
   });
 
   it('says nothing about units beside Export when they are known', () => {

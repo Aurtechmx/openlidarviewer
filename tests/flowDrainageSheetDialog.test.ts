@@ -158,10 +158,10 @@ describe('the sheet language', () => {
   const notes = (root: FakeEl) => root.all().filter((e) => e.className === 'olv-object-note' && !e.hidden).map((e) => e.textContent);
   afterEach(() => setExportLanguage('en'));
 
-  it('offers all five export languages, English first, the others marked as drafts', () => {
+  it('offers all five export languages, English first', () => {
     const { root } = open(true);
     expect(select(root).children.map((o) => [o.value, o.textContent])).toEqual([
-      ['en', 'English'], ['es', 'Español (México) (draft)'], ['pt', 'Português (Brasil) (draft)'], ['fr', 'Français (draft)'], ['de', 'Deutsch (draft)'], ['', ''],
+      ['en', 'English'], ['es', 'Español (México)'], ['pt', 'Português (Brasil)'], ['fr', 'Français'], ['de', 'Deutsch'], ['', ''],
     ]);
     expect([...DRAINAGE_SHEET_LANGUAGES].sort()).toEqual(Object.keys(CATALOG).sort());
     expect(localeOf()).toEqual({ lang: 'en', numberStyle: 'point' });

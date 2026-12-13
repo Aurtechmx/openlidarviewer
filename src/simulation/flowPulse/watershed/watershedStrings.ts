@@ -355,7 +355,6 @@ const EN = {
   'method.methodsListNoStudy': 'Priority-Flood depression filling, D8 flow routing and accumulation, depression inventory, watershed partition, Strahler order, divide tracing.',
   'method.methodsListRawNoStudy': 'D8 flow routing and accumulation, depression inventory, watershed partition, Strahler order, divide tracing.',
   'cover.notes': 'Notes',
-  'draft.note': '{language} (translation not yet reviewed)',
   'software.built': 'built',
   'catchment.yours': 'your catchment',
 } as const;
@@ -667,7 +666,6 @@ const ES: Record<StringKey, string> = {
   'method.methodsListNoStudy': 'Relleno Priority-Flood, flujo y acumulación D8, inventario de depresiones, partición en cuencas, orden de Strahler, trazo del parteaguas.',
   'method.methodsListRawNoStudy': 'Flujo y acumulación D8, inventario de depresiones, partición en cuencas, orden de Strahler, trazo del parteaguas.',
   'cover.notes': 'Notas',
-  'draft.note': '{language} (traducción pendiente de revisión)',
   'software.built': 'compilado',
   'catchment.yours': 'su cuenca',
 };
@@ -979,7 +977,6 @@ const PT: Record<StringKey, string> = {
   'method.methodsListNoStudy': 'Preenchimento Priority-Flood, fluxo e acumulação D8, inventário de depressões, partição em bacias, ordem de Strahler, traçado do divisor.',
   'method.methodsListRawNoStudy': 'Fluxo e acumulação D8, inventário de depressões, partição em bacias, ordem de Strahler, traçado do divisor.',
   'cover.notes': 'Notas',
-  'draft.note': '{language} (tradução ainda não revisada)',
   'software.built': 'compilado',
   'catchment.yours': 'sua bacia',
 };
@@ -1291,7 +1288,6 @@ const FR: Record<StringKey, string> = {
   'method.methodsListNoStudy': 'Remplissage Priority-Flood, écoulement et accumulation D8, inventaire des dépressions, partition en bassins, ordre de Strahler, tracé de la ligne de partage.',
   'method.methodsListRawNoStudy': 'Écoulement et accumulation D8, inventaire des dépressions, partition en bassins, ordre de Strahler, tracé de la ligne de partage.',
   'cover.notes': 'Notes',
-  'draft.note': '{language} (traduction pas encore relue)',
   'software.built': 'compilé',
   'catchment.yours': 'votre bassin',
 };
@@ -1603,7 +1599,6 @@ const DE: Record<StringKey, string> = {
   'method.methodsListNoStudy': 'Priority-Flood-Auffüllung, D8-Fließrichtung und Abflussakkumulation, Senkenverzeichnis, Aufteilung in Einzugsgebiete, Flussordnung nach Strahler, Verfolgung der Wasserscheide.',
   'method.methodsListRawNoStudy': 'D8-Fließrichtung und Abflussakkumulation, Senkenverzeichnis, Aufteilung in Einzugsgebiete, Flussordnung nach Strahler, Verfolgung der Wasserscheide.',
   'cover.notes': 'Anmerkungen',
-  'draft.note': '{language} (Übersetzung noch nicht geprüft)',
   'software.built': 'erstellt',
   'catchment.yours': 'Ihr Einzugsgebiet',
 };

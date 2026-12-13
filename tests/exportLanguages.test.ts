@@ -95,8 +95,8 @@ describe('catalogs', () => {
     }
   });
 
-  it('only English is marked reviewed until a reviewer signs a language off', () => {
-    expect(EXPORT_LANGUAGES.filter((l) => l.reviewed).map((l) => l.id)).toEqual(['en']);
+  it('falls back to English for an unknown language', () => {
+    expect(EXPORT_LANGUAGES[0]!.id).toBe('en');
     expect(languageInfo('xx').id).toBe('en');
     expect(asExportLanguage('es')).toBe('es');
     expect(asExportLanguage('zz')).toBe('en');
@@ -158,9 +158,9 @@ describe('the space report in each language', () => {
     expect(words.every((x) => /^(Dimensions|Points|Status|Software)$|\(RGB\)$/.test(x)), words.join(' | ')).toBe(true);
   });
 
-  it('says the translation is not reviewed yet, and English adds no language line', () => {
+  it('names the language with no review note, and English adds no language line', () => {
     const es = buildSpaceReportContent({ space: interior, name: 'Cuarto', generatedAt: AT, locale: { lang: 'es', numberStyle: 'point' } });
-    expect(es.provenanceLines.some((l) => /^Idioma\s+Español \(México\) \(traducción pendiente de revisión\)$/.test(l))).toBe(true);
+    expect(es.provenanceLines.some((l) => /^Idioma\s+Español \(México\)$/.test(l))).toBe(true);
     expect(es.provenance.notSurveyGrade).toMatch(/^Aptitud: no tiene calidad topográfica/);
     const en = buildSpaceReportContent({ space: interior, name: 'Room', generatedAt: AT });
     expect(en.provenanceLines.some((l) => l.startsWith('Language'))).toBe(false);
@@ -217,9 +217,9 @@ describe('large figures and grouped digits', () => {
     expect(wrapToWidth(text, (s) => s.length, 10)).toEqual(['loaded', `1${NBSP}234${NBSP}567`, 'points']);
   });
 
-  it('marks an unreviewed floor plan and writes its band in the number style', () => {
+  it('writes a floor plan with no review note and its band in the number style', () => {
     const svg = floorPlanSvg(plan, { locale: { lang: 'de', numberStyle: 'comma' } });
-    expect(svg).toContain('Übersetzung noch nicht geprüft.');
+    expect(svg).not.toContain('Übersetzung noch nicht geprüft');
     expect(floorPlanSvg(plan, {})).not.toContain('Translation not yet reviewed');
     const refused = extractFloorPlan(roomPos, { upAxis: 'z', unitKnown: false });
     const text = (numberStyle: 'point' | 'comma') => floorPlanSvg(refused, { locale: { lang: 'es', numberStyle } }).replace(/<[^>]+>/g, ' ');

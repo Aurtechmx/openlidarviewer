@@ -6,7 +6,7 @@
 import { exportLanguageControl } from './exportLanguageControl';
 
 const MAP_SHEET_LANGUAGE_NOTE =
-  'The Light and Dark sheets follow this language. The Classic sheet, the contour SVG and the PNG are in English. Translations are drafts until reviewed.';
+  'The Light and Dark sheets follow this language. The Classic sheet, the contour SVG and the PNG are in English.';
 
 /** The language choice for the sheet whose style `styleSelect` picks. */
 export function mapSheetLanguage(styleSelect: HTMLSelectElement): HTMLElement {

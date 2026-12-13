@@ -22,8 +22,8 @@ export interface ReportWords {
   readonly plain: boolean;
   /** BCP 47 tag for the PDF. */
   readonly tag: string;
-  /** The draft note, or null when the language is reviewed or English. */
-  readonly draft: string | null;
+  /** The language's name for a Language line, or null for English. */
+  readonly language: string | null;
   /** A catalog phrase. `{n}`-style parameters take the number style; the others are copied. */
   say(key: TerrainReportKey, params?: Readonly<Record<string, string | number>>): string;
   /** A word of one field (`SQ`, `COV`), or null when it has no row. */
@@ -165,7 +165,7 @@ export function reportWords(locale: ExportLocale = ENGLISH): ReportWords {
   }
   return {
     locale, plain, tag: info.tag,
-    draft: info.reviewed ? null : say('X_languageDraft', { u_name: info.name }),
+    language: locale.lang === 'en' ? null : info.name,
     say, word, translate, num,
   };
 }

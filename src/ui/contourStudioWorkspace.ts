@@ -445,7 +445,7 @@ function renderExportBar(
     fold.append(group);
   }
   // The same session choice the Export tab shows beside Sheet style.
-  fold.append(exportLanguageControl('The terrain report and the PDF in the complete package follow this language; the other files do not. Translations are drafts until reviewed.'));
+  fold.append(exportLanguageControl('The terrain report and the PDF in the complete package follow this language; the other files do not.'));
   fold.addEventListener('toggle', () => more?.onToggle(fold.open));
   wrap.append(fold);
   wrap.append(status);

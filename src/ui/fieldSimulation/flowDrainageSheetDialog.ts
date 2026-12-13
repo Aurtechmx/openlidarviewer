@@ -102,7 +102,7 @@ export function drainageSheetDialog(opts: DrainageDialogOptions): HTMLElement {
   const root = el('div', { className: 'olv-flow-drainage-dialog' }, [
     el('p', { className: 'olv-flow-drainage-title', text: 'Drainage sheet: sections to include' }),
     ...items,
-    exportLanguageControl('The sheet is written in this language. Translations are drafts until reviewed. The Flow Pulse package stays in English.', DRAINAGE_SHEET_LANGUAGES),
+    exportLanguageControl('The sheet is written in this language. The Flow Pulse package stays in English.', DRAINAGE_SHEET_LANGUAGES),
     el('label', { className: 'olv-flow-drainage-item' }, ['Orientation ', orientSel]),
     el('div', { className: 'olv-lab-actions' }, [exportBtn, cancel]),
   ]);

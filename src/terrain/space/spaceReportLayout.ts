@@ -526,8 +526,7 @@ export function noteText(n: SpaceNote, w: ReportWords): string {
 
 /**
  * Plain `Key  Value` provenance lines for the report footer. A report in a
- * language other than English adds a Language line, which says when the
- * translation has not been reviewed yet.
+ * language other than English adds a Language line.
  */
 function spaceProvenanceLines(p: SpaceReportProvenance, locale: ExportLocale = ENGLISH): string[] {
   const w = reportWords(locale);
@@ -544,7 +543,7 @@ function spaceProvenanceLines(p: SpaceReportProvenance, locale: ExportLocale = E
     kv(t('kSource'), p.source ?? t('unknown')),
     kv(t('kScanType'), p.scanType),
     kv(t('kUnits'), p.units),
-    ...(locale.lang === 'en' ? [] : [kv(t('kLanguage'), info.reviewed ? info.name : t('languageDraft', { name: info.name }))]),
+    ...(locale.lang === 'en' ? [] : [kv(t('kLanguage'), info.name)]),
     kv(t('kPoints'), t('pointsLine', { measured: i0(p.measuredPointCount), loaded: i0(p.loadedPointCount) })),
     ...(p.truncation
       ? [kv(t('kCoverage'), t('coverageLine', { coverage: t('truncated', { read: i0(p.truncation.read), declared: i0(p.truncation.declared) }) }))]

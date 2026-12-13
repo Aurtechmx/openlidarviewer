@@ -92,8 +92,8 @@ describe('export-language catalogs', () => {
     expect(bad).toEqual([]);
   });
 
-  it('mark every language but English as a draft', () => {
-    for (const l of EXPORT_LANGUAGES) expect(l.reviewed, l.id).toBe(l.id === 'en');
+  it('carry no review status on any language', () => {
+    for (const l of EXPORT_LANGUAGES) expect(Object.keys(l), l.id).not.toContain('reviewed');
   });
 });
 

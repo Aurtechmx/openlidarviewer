@@ -245,8 +245,8 @@ describe('the Portuguese, French and German sheets', () => {
       for (const t of texts) expect(t.right, `${t.text} at ${t.x}`).toBeLessThanOrEqual(t.width - 28);
       const all = texts.map((t) => t.text).join(' ');
       expect(all.replace(/olv\.\S+/g, '').match(englishWords(lang)) ?? []).toEqual([]);
-      const draft = `${languageInfo(lang).name} (${{ pt: 'tradução ainda não revisada', fr: 'traduction pas encore relue', de: 'Übersetzung noch nicht geprüft' }[lang]})`;
-      for (const p of pages) expect(texts.some((t) => t.page === p && t.text === draft), `draft notice on every page (${lang})`).toBe(true);
+      expect(pages.length).toBeGreaterThan(0);
+      expect(all).not.toMatch(/not yet reviewed|pendiente de revisión|ainda não revisada|pas encore relue|noch nicht geprüft/);
       const doc = await PDFDocument.load(bytes, { updateMetadata: false });
       expect(String(doc.catalog.get(doc.context.obj('Lang') as never))).toContain(languageInfo(lang).tag);
     }, 240_000);
@@ -280,8 +280,7 @@ describe('the Spanish sheet', () => {
       expect(english).toEqual([]);
       expect(all).toContain('sin calidad topográfica');
       if (o !== base) expect(all).toContain('VISTA PREVIA: sin calidad topográfica hasta validarse con control.');
-      // The draft notice is on every page.
-      for (const p of pages) expect(texts.some((t) => t.page === p && t.text === 'Español (México) (traducción pendiente de revisión)')).toBe(true);
+      expect(all).not.toMatch(/not yet reviewed|pendiente de revisión|ainda não revisada|pas encore relue|noch nicht geprüft/);
       const doc = await PDFDocument.load(bytes, { updateMetadata: false });
       expect(String(doc.catalog.get(doc.context.obj('Lang') as never))).toContain('es-MX');
       expect(doc.getPageCount()).toBe(pages.length);

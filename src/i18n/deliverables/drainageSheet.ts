@@ -15,9 +15,6 @@
  * phrase with a row of its own; `{w_x}` is a word with a row, or text copied as
  * it is; `{u_x}` is always copied (a name, a code, a digest, a time). A row
  * keeps its parameters in the English order.
- *
- * Draft status: see `reviewed` in languages.ts. A draft language is stated on
- * every page of the PDF.
  */
 import type { ExportLanguage } from '../languages';
 

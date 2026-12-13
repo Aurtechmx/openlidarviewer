@@ -121,7 +121,7 @@ export function buildContourPdfModel(input: ContourPdfInput, locale: ExportLocal
   }
   const words = reportWords(locale);
   try {
-    return modelIn(input, words, words.draft);
+    return modelIn(input, words, words.language);
   } catch (err) {
     if (!(err instanceof Untranslated)) throw err;
     const plain = reportWords();

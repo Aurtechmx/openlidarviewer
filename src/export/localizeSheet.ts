@@ -26,8 +26,6 @@ export interface SheetWords<K extends string> {
   readonly locale: ExportLocale;
   /** BCP 47 tag for the PDF. */
   readonly tag: string;
-  /** The footer's draft note, or null when the language is reviewed or English. */
-  readonly draft: string | null;
   /** A catalog phrase. `{n}`-style parameters are figures and take the number style; `u_` ones are copied. */
   say(key: K, params?: Readonly<Record<string, string | number>>): string;
   /** An English sentence from another module, in the export language. */
@@ -40,8 +38,6 @@ export interface SheetWords<K extends string> {
 interface SheetTextRoles<K extends string> {
   /** The "(unit unverified)" a figure can carry. */
   readonly unverified: K;
-  /** The footer's draft note, with the language's name as `{u_name}`. */
-  readonly draft: K;
   /** Phrases that stand inside a list (`l_`), and the word that joins them. */
   readonly listed?: readonly K[];
   readonly listAnd?: K;
@@ -130,7 +126,6 @@ export function sheetLocalizer<K extends string>(
     }
     return {
       locale, tag: info.tag,
-      draft: info.reviewed ? null : T(roles.draft).replace('{u_name}', info.name),
       say, translate, num,
     };
   };

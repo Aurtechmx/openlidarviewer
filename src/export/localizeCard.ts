@@ -9,7 +9,6 @@
  * so that does not happen for anything the card can print.
  */
 import { STUDIO_CARD_TEXT, type CardCatalog, type CardExactKey, type CardTemplateKey } from '../i18n/deliverables/studioCard';
-import { languageInfo } from '../i18n/languages';
 import type { ExportLocale } from '../i18n/exportLocale';
 import { restyleNumbers } from '../i18n/numberStyle';
 import { escapeRe } from '../i18n/message';
@@ -121,8 +120,7 @@ export function localizeScanReport(data: ScanReportData, locale: ExportLocale): 
       value: VERBATIM_ROWS.has(row.label) ? translated : restyleNumbers(translated, locale.numberStyle),
     };
   });
-  const footer = languageInfo(locale.lang).reviewed ? data.footer : `${data.footer} · ${cat.templates.draft}`;
-  return { ...data, title: exact(cat, data.title) ?? data.title, rows, footer };
+  return { ...data, title: exact(cat, data.title) ?? data.title, rows };
 }
 
 /** The class-filter banner's text in the export language. */

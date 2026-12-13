@@ -98,9 +98,7 @@ describe('the map sheet in every export language', () => {
           ...(t.right > t.page.getWidth() - 28 || t.x < 6 || t.y < 19.9 ? [`off the page: ${t.text}`] : []),
         ]);
         expect([...bad, ...overlaps(ts), ...leftInEnglish(ts, EXPORT_LANGUAGES.findIndex((l) => l.id === locale.lang))]).toEqual([]);
-        const draft = mapSheetWords(locale).draft!;
-        const pages = new Set(ts.map((t) => t.page));
-        expect(ts.filter((t) => t.text === draft)).toHaveLength(pages.size);
+        expect(ts.filter((t) => /not yet reviewed|pendiente de revisión|ainda não revisada|pas encore relue|noch nicht geprüft|drafts until reviewed/.test(t.text)).map((t) => t.text)).toEqual([]);
       }, 240_000);
     }
   }

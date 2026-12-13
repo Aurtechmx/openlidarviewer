@@ -114,12 +114,6 @@ function fig(loc: ReportLocale, f: Figure<number>, fmt: (v: number) => string, a
 /** Marks every figure of a catchment the data do not support. */
 const APPROX = '~\u00a0';
 
-/** The translation's draft notice, printed on the cover and every page; null once the language is reviewed. */
-function draftNote(loc: ReportLocale): string | null {
-  const info = languageInfo(loc.lang);
-  return info.reviewed ? null : t(loc.lang, 'draft.note', { language: info.name });
-}
-
 function formatDate(loc: ReportLocale, d: Date): string {
   return new Intl.DateTimeFormat(loc.lang === 'en' ? 'en-GB' : languageInfo(loc.lang).tag, {
     day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC',
@@ -375,7 +369,6 @@ export async function renderWatershedReport(
   doc.setProducer('OpenLiDARViewer');
   doc.setCreationDate(model.provenance.generatedAt);
   doc.setModificationDate(model.provenance.generatedAt);
-  const draft = draftNote(loc);
   let fonts: ReportFonts;
   try {
     fonts = opts.loadFont ? await embedReportFonts(doc, opts.loadFont) : await embedReportFonts(doc);
@@ -391,10 +384,10 @@ export async function renderWatershedReport(
   const orientation: PageOrientation = opts.orientation ?? 'portrait';
   const footReport = t(loc.lang, 'footer.report', { title: model.title });
   const start = (id: string, section: StringKey, footer: string) =>
-    newPage(doc, opts.size, { id, section: t(loc.lang, section), pageNo: doc.getPageCount() + 1, status: opts.status ?? null, note: draft }, fonts, footer, orientation);
+    newPage(doc, opts.size, { id, section: t(loc.lang, section), pageNo: doc.getPageCount() + 1, status: opts.status ?? null }, fonts, footer, orientation);
   const hooks: ReportHooks = {
     doc, fonts, size: opts.size, orientation,
-    start: (id, section) => newPage(doc, opts.size, { id, section, pageNo: doc.getPageCount() + 1, status: opts.status ?? null, note: draft }, fonts, footReport, orientation),
+    start: (id, section) => newPage(doc, opts.size, { id, section, pageNo: doc.getPageCount() + 1, status: opts.status ?? null }, fonts, footReport, orientation),
     tag: (label) => tag('drainage', label),
   };
   const layers = { sections: model.sections, network: model.network, grid: opts.raster.grid, coverage: opts.raster.coverage, filled: opts.raster.filled, world: opts.world ?? null };
@@ -489,12 +482,6 @@ async function drawCover(doc: PDFDocument, model: WatershedReportModel, opts: Wa
       y -= 16;
       drawRuns(page, line, L, y, { font: fonts.bodyBold, size: 11, color: PALETTE.earth }, fonts);
     }
-  }
-
-  const draft = draftNote(loc);
-  if (draft) {
-    y -= 14;
-    drawRuns(page, draft, L, y, { font: fonts.body, size: 9.5, color: PALETTE.mute }, fonts);
   }
 
   // The cover has no map: the site map on the next page shows the same ground with its scale, key and coordinates.
