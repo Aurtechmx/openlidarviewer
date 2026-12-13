@@ -23,7 +23,7 @@ and methods and test results are in
 - A live preview in the profile and contour map export dialogs, drawn from the PDF itself, with zoom and pages; on a phone it sits under a Preview tab. Export saves the page shown, and waits while a change is being drawn. A sheet that shortens typed text says which field. If the page cannot be drawn in the browser, Export still saves the sheet and says so.
 - Orientation choices: Auto, Portrait or Landscape for profile and contour map sheets (Auto picks the larger drawing), Portrait or Landscape for the drainage sheet, and Landscape for the scan report.
 - A Background choice for Light profile and contour map sheets: Tinted, White, or White with lines only. White fills no page background, and lines only also leaves off the relief and tint and says so on the sheet.
-- Export languages: Spanish (Mexico), Portuguese (Brazil), French and German for the Light and Dark sheets, the terrain report, the Contour Studio PDF, the space and object report, the floor plan preview, the Studio image card and the drainage sheet, with 1,234.5 or 1 234,5 numbers. The language is chosen at export, apart from the app's language. The translations have not yet been reviewed, and each sheet says so; a report holding an untranslated sentence is written in English and says so. Text you type is printed as typed, and data files stay in English.
+- Export languages: Spanish (Mexico), Portuguese (Brazil), French and German for the Light and Dark sheets, the terrain report, the Contour Studio PDF, the space and object report, the floor plan preview, the Studio image card and the drainage sheet, with 1,234.5 or 1 234,5 numbers. The language is chosen at export, apart from the app's language. A report holding an untranslated sentence is written in English and says so. Text you type is printed as typed, and data files stay in English.
 - The drainage sheet carries a scale bar, a north arrow and the sheet's coordinate system.
 - A contour map PNG, from the Export tab or Contour Studio, with the export provenance in the PNG text. The contour SVG uses the last sheet style, with the relief embedded.
 - Light and Dark sheets set figures in Figtree with tabular numerals and embed every font. The offline copy includes the sheet typefaces and the browser check script.
@@ -132,7 +132,7 @@ and methods and test results are in
 
 ### Fixed
 
-- The Flow Pulse and Terrain Access map no longer redraws on a one-pixel width change, which could keep the panel moving in some browsers.
+- The Flow Pulse and Terrain Access panel no longer keeps shifting in some browsers.
 - Switching the active scan, editing classes on a scan a run read, changing the coordinate system or moving the clip box marks the terrain result out of date. Its exports, contours and lab results are held until Analyse runs again, and the Terrain page, the Analyse rows, Contour Studio, the Export review, the Dataset Story, Process Studio and the Inspector name the cause. A class edit on a scan the run did not read leaves the result current.
 - Making the analysed scan active again brings its result back, current if nothing it read has changed. While another scan is active, the Analyse pages treat it as not analysed.
 - Flow Pulse runs and Terrain Access routes belong to the terrain surface they were built on. Results lists them as Out of date, and hides them in 3D, while that surface is not current; they come back when it is. A class edit, a coordinate system change or a new terrain run removes them.
@@ -323,7 +323,7 @@ and methods and test results are in
 - Grouped numbers no longer follow the browser's language.
 - Report signing asks the browser to keep the key and says when it cannot.
 - Copy diagnostics reports iPadOS for an iPad that asks for desktop sites.
-- Scratch canvases are freed once an image is encoded, so repeated image exports on an iPhone do not run out of canvas memory.
+- Repeated image exports on an iPhone no longer run out of canvas memory.
 - The phone sheet keeps its tabs clear of the notch in landscape, and the recovery notice on a phone is one line with Review.
 - Dropping a folder says it cannot be opened, and files dropped with it still open.
 - ChromeOS uses its Arial-compatible font while the interface font loads.
@@ -369,8 +369,8 @@ and methods and test results are in
 - Several badges and the Navigation button draw their borders, fill and contrast again.
 - A streamed LAS or LAZ export with a clip box refuses and writes nothing when the file reads back differently on its second pass. Earlier the export could finish with zero-filled points at the crop origin.
 - A streamed export of a LAS shorter than its header declares is refused, and the message gives both point counts. Open the file in full to export it with the shortfall recorded.
-- The export sheet preview resets when a sheet opens but its first page cannot be drawn, so it no longer shows controls for a closed sheet.
-- A LAS or LAZ streamed from disk gets its own refusal when another scan is open or its file is no longer held; earlier the message said the export was for COPC scans only.
+- The export preview no longer shows controls for a sheet whose first page could not be drawn.
+- Exporting a LAS or LAZ streamed from disk while another scan is open, or after its file is no longer available, is refused with a message that gives that reason.
 
 ### Validation
 
@@ -380,7 +380,7 @@ and methods and test results are in
 - `npm run dem:package` refuses an output folder outside the repository, and the Estonia example's ASCII grids get a `.prj`.
 - A file fetched by hand can be checked against the register with `--file`, and one file URL with two different hashes is rejected.
 - A CI job, `gdal`, reads every DEM package raster back with GDAL, PROJ and Python, and the GDAL tests fail when a tool is missing.
-- The Zenodo small study compares exported colour and normals with the source.
+- The [Zenodo small study](docs/validation/zenodo-small-study.md) compares exported colour and normals with the source.
 - The profile reference figures were updated for the new station rule.
 
 ### Security

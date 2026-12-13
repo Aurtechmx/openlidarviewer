@@ -610,8 +610,7 @@ and a file with no posed scan cannot be run. It has no per-cell no-return
 evidence, so acquisition coverage is incomplete. A running job cannot be
 cancelled, and suggested station positions are not checked for reachability.
 The voxel edge and region cannot be edited; a refused run asks for a smaller
-area or a lower-density load. Per-point evidence colouring is not connected to
-the shipped workflow.
+area or a lower-density load.
 
 ### Contours
 
@@ -763,8 +762,7 @@ white while it exports.
 The Light and Dark sheets, the terrain and Contour Studio reports, the drainage
 sheet and the space and object reports can be written in Spanish, Portuguese,
 French or German. Classic sheets, the scan report, other reports and every data
-file are in English, as is the app itself. A geomatics specialist has not yet
-checked the translations; each sheet says so. A report sentence with no
+file are in English, as is the app itself. A report sentence with no
 translation is written in English, and the report says so.
 
 ### Sheet styles and layout
