@@ -47,8 +47,7 @@ restored. Save session says so when the open scan carries class edits. To keep
 them, export the scan as LAS at display resolution: a full-resolution export
 re-reads the source file and refuses while class edits differ from it. The
 recovery journal does not keep class edits either, and a streaming scan cannot
-be reclassified, so Save session gives no warning there. Storing an edit log
-keyed to the source file's SHA-256 is planned for v0.7.1.
+be reclassified, so Save session gives no warning there.
 
 ## A Safari chunk failure does not reload the page by itself
 
@@ -254,8 +253,7 @@ reported unresolved rather than given a direction. Interpolated cells are
 routed over, so a path may cross ground no return landed on, and routes stop
 at cells with no elevation.
 
-There is no click-to-pulse on the live scan; `Viewer.ts` has no picking seam
-this feature reaches without growing the monolith. Instead a keyboard- and
+There is no click-to-pulse on the live scan. Instead a keyboard- and
 pointer-accessible 2D result grid stands in for that click, with a
 downstream-path trace, an upstream-catchment trace, and a log-scaled
 accumulation overlay (cell counts, not water) drawn on the grid and, when the
@@ -402,69 +400,20 @@ own planar fit that applies a yaw and a horizontal shift and not the fitted Z,
 and only when the surface constrains the pose. That fit lives in the change
 detection code and does not reach the six modules.
 
-A half-wired alignment tool is worse than none, and the workflow it would need
-is not built.
+The workflow an alignment tool would need is not built.
 
-## Four legs block a merge; the iOS simulator is advisory
+## Browser coverage
 
-Chromium, Firefox, WebKit and Windows block a merge. The `e2e-firefox`,
-`e2e-webkit` and `windows` jobs run in `ci.yml` and are listed in `ci-green`'s
-`needs`, which the ruleset for `main` requires. Windows runs
-Chromium. The phone-shaped WebKit project runs in the cross-browser smoke
-workflow, which sits outside `ci-green` and which no ruleset requires. Touch
-gestures run end to end on all three engines, and in the phone-shaped WebKit
-project, as synthesized pointer events. Multi-touch on a real device is
-unverified. An iOS simulator check drives real Mobile Safari on a pinned
-simulator (iOS 26.5, a pinned phone model) and has passed end to end, including a
-two-finger pinch. It runs when started by hand, and on a push that changes its
-own workflow or scripts, and is advisory until 20
-consecutive passes, counted by `scripts/ios-streak.mjs`.
-
-## The two monoliths are still monoliths
-
-`src/main.ts` is 4,237 lines, after the Save view snapshot
-moved to its own lazy module, the Analyse panel's longitude and latitude
-wiring moved to the mapper module, the Planetary Computer CRS record moved to
-its own module, the view cube's wiring was condensed, the epoch comparison
-sequence moved to its own module (twelve lines) and the Clip page's
-construction moved to its own module (seven lines), and
-`src/render/Viewer.ts` is 5,935, 288 lines below its v0.6.9 count of 6,223. Five getters collapsed to make room for a memory
-accessor and a size-mode call, and the streamed draw cull then paid for its own
-wiring by moving the pass onto the streaming renderer and collapsing two more
-expressions. Making the loop request-driven then took another thirty-one out:
-the activity deadlines, the reasons a frame is wanted and the scheduler left
-together as one object, which is fewer lines here and one thing to reach for
-there. The frame gained a decision while the file lost lines. The two-finger
-pinch and pan now share one screen-space shift, which took another
-thirty-six out. The figure view context moved into the export adapter, which
-took twenty-one more. The measure click handling moved into the
-measurement controller, which took twenty-eight more. The draw precision bound's model-view accessor took one line and a shorter doc comment gave back two. The terrain gather's up-axis rule moved to its own module, which took ten more. The clip box's scene outline, per-layer counts and kept shader fold were paid for by two condensed getters and a shorter doc comment, one line under. A shrink-only lint
-fails the build when either passes its recorded baseline, so a raise is a hand
-edit to `docs/validation/monolith-size-baseline.json` and always shows in the
-diff.
-Fan-out is 96 for the shell, 73 for the renderer, across 1175 modules with no
-dependency cycles. Fan-out counts the distinct modules a file imports with a
-value import, source files and external packages alike; type-only and dynamic
-imports are not counted. The shell and the renderer figures are held
-shrink-only by `lint:module-graph`, which reads 1162 source files (every
-non-test `.ts` file under `src/`). The Analyse panel is watched, not held: it
-has 29 now, against 26 in `docs/validation/module-graph-baseline.json`, and the
-watch allows a rise of 10 % (at least 3) over the banked figure before it
-fails.
-
-## The shell has little headroom
-
-`npm run check:bundle` on the live build reports the index chunk at 663 KiB
-of its 795 KiB ceiling and the Viewer chunk at 625 KiB of 716 KiB. Both
-ceilings were lowered in this release, the index from 812 KiB to 795 KiB and
-the Viewer from 740 KiB to 716 KiB. New work still goes behind a lazy seam
-rather than being paid for by a raise.
+Chromium, Firefox and WebKit run the browser tests, and Windows runs Chromium.
+Touch gestures run end to end on all three engines, and in a phone-shaped
+WebKit project, as synthesized pointer events. Multi-touch on a real device is
+unverified. A check on an iOS simulator (iOS 26.5) drives real Mobile Safari
+and has passed end to end, including a two-finger pinch.
 
 ## An idle scene still draws four frames a second
 
 When nothing asks for a frame the render loop sleeps, but it still draws one
-heartbeat frame every 250 ms (`IDLE_HEARTBEAT_MS` in
-`src/render/frameScheduler.ts`) so that a change nobody announced reaches the
+heartbeat frame every 250 ms so that a change nobody announced reaches the
 screen. On a machine without GPU rendering the browser draws those frames in
 software, so an idle scene holding a large cloud keeps using CPU while nothing
 on screen moves.
@@ -917,7 +866,7 @@ OBJ omit colour, and LAS omits colour and intensity, for the whole file when any
 exported point is flagged, because those formats have no null value; the
 conversion record states the count. A channel some merged scans lack is still
 dropped from the merged cloud and reported in the load warnings rather than
-masked per point. Raw intensity retention is planned.
+masked per point.
 
 ## No cross-CRS reprojection
 
@@ -984,10 +933,6 @@ applies no NAD27 shift. Reproject the scan to WGS 84 with PROJ, GDAL or PDAL
 using the NADCON or NTv2 grids, then open the result." The KML buttons, the
 building-footprint export and the contour GeoJSON export show it.
 
-Planned for v0.7.1: real datum transformation with epoch and grids (NADCON,
-NTv2 and time-dependent ITRF transformations), so NAD83, NAD27 and the
-plate-fixed datums can be exported at their true WGS 84 positions.
-
 ## Grid north, not true north
 
 The map sheet's orientation arrow, the compass rose and the distance bearing in
@@ -1003,9 +948,6 @@ bearing reads "(local axes)", and the map sheet keeps its "local grid up / true
 north unknown" note. A geographic CRS shows no bearing, because a degree of
 longitude and a degree of latitude are not the same length. Hillshade and
 aspect azimuths are grid-relative too, as is usual in GIS.
-
-Planned for v0.7.1: a true-north arrow on the map sheet, rotated by the
-meridian convergence at the sheet centre and labelled with that angle.
 
 ## The reference plane is a drawing, not a surface
 
@@ -1042,7 +984,7 @@ sets. It has these limits:
 
 ## Storage-grid diagnostics are a library, not a tool
 
-`src/diagnostics/latticeForensics.ts` looks for earlier storage grids in
+A diagnostic library looks for earlier storage grids in
 the integers of LAS and LAZ files: it predicts where a candidate grid
 leaves spectral peaks, scores them and tests whether the points sit on
 that grid's nodes. No panel calls it, so the application shows no result

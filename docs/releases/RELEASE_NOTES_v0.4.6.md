@@ -34,7 +34,7 @@ uploaded.
   overlaps its title with the legend on long filenames, the contour-interval unit
   matches the scale bar (m / ft), and an ungeoreferenced sheet drops the E/N
   graticule and north arrow rather than implying a compass frame it does not
-  have. Several label-vs-value drift fixes land alongside it.
+  have.
 
 ## Polish
 

@@ -1,19 +1,14 @@
 # Observatory methods
 
 One section per `olv.observation.*` id in `src/science/methodRegistry.ts`
-(OB-INT-04). The seven ids were registered ahead of their code to reserve
-their names and version numbers
-(`validation/protocols/v070-decision-rules.md`). Each section states whether
+(OB-INT-04). Each section states whether
 the method has an implementation behind it and names the phase of
 `docs/observatory/SPEC.md` §10 that built it.
 `tests/observatoryMethodDocs.test.ts` (OB-INT-04) checks that every registered
 `observation`-category id has a section here with a Phase heading.
 
-None of the not-yet-implemented sections below is a claim that the method
-runs. `lint:claim-register`, `lint:claims-language` and
-`lint:architecture-truth` govern what may be claimed elsewhere about
-Observatory. This document exists to keep this file itself from drifting into
-one.
+`lint:claim-register`, `lint:claims-language` and `lint:architecture-truth`
+govern what may be claimed elsewhere about Observatory.
 
 ## `olv.observation.rays`
 
@@ -49,13 +44,10 @@ recentring (SPEC §5.1 OB-RAY-02).
 
 Structured E57's own pose gap (`E57GridBuilder.frame()` never sets
 `OrganizedRangeFrame.acquisitionPose`, unlike PTX and PCD) is resolved without
-touching loader output. `acquisitionCoverage.ts`'s `AcquisitionCoverageOptions`
-gained an optional `poseForFrame` callback, and `AcquisitionStations.ts`
-gained `stationForRecord`, a `[start, end)` record-range lookup, to back it.
-This joins by record-range containment rather than by matching a frame's own
-scan identifier against a station id, which desyncs from it (the grid
-builder counts only the scans that earned a grid, the station sidecar counts
-every merged scan).
+touching loader output: each record's station is found by record-range
+containment (`[start, end)`) rather than by matching a frame's own scan
+identifier against a station id, because the grid builder counts only the
+scans that produced a grid while the station sidecar counts every merged scan.
 
 #### Assumptions
 
@@ -110,8 +102,7 @@ Cheap rejection runs before traversal: clip to the domain AABB, skip an
 empty-after-clip ray (OB-LED-02). The range-sphere station skip is a proven
 no-op performance optimisation (a station whose range sphere misses the
 domain can only produce empty clips for every one of its rays) and is not
-implemented, since it changes no counter; this is recorded at
-the clip site in `ledger.ts` itself, not only here. OB-LED-02's rejection
+implemented, since it changes no counter. OB-LED-02's rejection
 ratio IS implemented: `traverseRayChunks` returns it on `PartialLedger.
 telemetry` (total rays considered against rays a degenerate direction or an
 empty clip discarded before any voxel step ran), `mergeRejectionTelemetry`
@@ -180,16 +171,14 @@ worstCase(sourceCount) = 2 x (
 )
 ```
 
-Still an order of magnitude below the retired `Map`-keyed builder's 650-990
-B/voxel. `checkVoxelDomainBudget` uses this formula with the caller's own
+`checkVoxelDomainBudget` uses this formula with the caller's own
 `sourceCount` (`runObservationLedger` passes its run's own station count; an
 explicit `bytesPerVoxel` override still wins), defaulting to 1 when no
 station count is available so the check stays a pure function of `domain`
 and `voxelEdge` alone in that case.
 
 `SOFT_MAX_BUDGET_BYTES`/`HARD_MAX_BUDGET_BYTES` fix OB-LED-03's real-memory
-envelope in BYTES (183 MiB soft, ~2.86 GiB hard, the same envelope the
-original 48-byte-assumed 4,000,000 / 64,000,000 cell pair intended) and the
+envelope in BYTES (183 MiB soft, ~2.86 GiB hard) and the
 cell ceiling is DERIVED per call as `envelopeBytes / worstCase(sourceCount)`,
 so the byte envelope can never be exceeded at any occupancy or source count.
 Resulting cell ceilings at a few source counts:
@@ -234,19 +223,15 @@ fold order. `computeFieldDigest` then sorts rows by key and each row's
 (`src/canonicalHash.ts`), since `canonicalJson` sorts object keys but not
 array elements, and a raw `Uint32Array` would otherwise serialize through a
 lexicographic key sort past nine elements. F9's worker-count axis is read as
-IN-PROCESS PARTITION count (fixed on 2026-09-23): 1, 2 and 5
+in-process partition count: 1, 2 and 5
 partitions of the same deterministic ray-chunk list, merged by this same
 order-independent merge, give an identical `fieldDigest`. No Web Worker and
-no `WORKER_REGISTRY` entry exist yet; `RayPartitionInput`/`PartialLedger` are
-already worker-transfer-shaped (typed-array chunk columns, a `returnCounts`
-column added for multi-return CSR addressing across a partition boundary), so
-a real worker at O11 (OB-RT-03, gated on profiling) wraps
-`traverseRayChunks` in `postMessage`/`onmessage` rather than rewriting it.
+no `WORKER_REGISTRY` entry exist; partitions run in process.
 Cross-machine reproducibility (OB-INV-07's third axis) is satisfied by
 construction (IEEE-754 deterministic float ops, integer saturating
 counters, no `Math.random`, no object-iteration-order dependence after the
-canonicalisation fixes above), rather than by a cross-host test, which this
-phase does not run. The resident-point ray builder, the traversal and the
+canonicalisation fixes above), rather than by a cross-host test; none has been
+run. The resident-point ray builder, the traversal and the
 strength sampler use only basic IEEE-754 operations and `Math.sqrt`, which
 are exact on every engine; `Math.hypot` is not used there because engines
 round it differently. Each axis's next plane crossing is recomputed from its
@@ -370,9 +355,7 @@ estimate. The eigen solve there is closed form (the trigonometric solution
 of the characteristic cubic, then a cross product of two rows of `C − λI`);
 SPEC §2.5 names `symEig3`, and `tests/observatoryCoverageGain.test.ts` checks
 the closed form against `src/math/symEig3.ts` on 500 covariances (eigenvalues
-to 1e-10, normal direction to 1e-8). `symEig3` itself is not imported, because
-it also sits in the classification and registration chunks and importing it
-would split it into a shared chunk the entry chunk lists.
+to 1e-10, normal direction to 1e-8).
 
 #### Assumptions
 

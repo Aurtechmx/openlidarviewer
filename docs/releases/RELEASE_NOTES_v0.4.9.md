@@ -62,8 +62,7 @@ nothing uploaded.
 ## Under the hood
 
 - A tested orchestration seam for the full-cloud grade (plan → coverage →
-  back-scaled grade) landed ahead of its streaming surface — consistent with the
-  project's "tested core first, UI follows" pattern.
+  back-scaled grade) has no streaming interface in this release.
 
 These confidence figures and quality grades describe the delivered data; they are
 not a survey-grade certification. Treat terrain products and exports as

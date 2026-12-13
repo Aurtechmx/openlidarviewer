@@ -30,7 +30,7 @@ Without that line, a capped local file, a strided load and a streamed resident s
 ## Structured errors for corrupt COPC input
 
 - truncated headers, malformed metadata, hierarchy ranges past end of file, out-of-range entry values, corrupted LAZ chunks and empty input now fail with a structured, human-readable error rather than a stack trace, each pinned by a fixture test;
-- two were defects: a past-end-of-file hierarchy range silently clamped by the range source, and a corrupted chunk that let the decompressor's raw abort value cross the worker boundary unchanged;
+- two were defects: a hierarchy range past end of file was silently clamped, and a corrupted chunk surfaced a raw decoder value instead of an error;
 - one limitation is recorded in the tests: a chunk that decodes to plausible but incorrect data cannot be detected without a checksum, which LAZ does not carry, and the finite-positions backstop rejects only the non-finite subset.
 
 A complete COPC guide is at `docs/copc.md`.

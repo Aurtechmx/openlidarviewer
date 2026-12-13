@@ -22,5 +22,5 @@ The version-agnostic toolchain, pinning, and method are in [REPRODUCIBILITY.md](
 ## Environment notes
 
 - The `slow` bucket spins up the WASM LAZ decoder; the runner caps workers at 2 and raises the per-test timeout for it.
-- Five e2e specs skip when the optional autzen COPC fixture is not on disk — that is a conditional skip, not a failure.
+- Five e2e specs skip when an optional COPC fixture is not on disk . That is a conditional skip, not a failure.
 - Browser-observable behaviour (streaming visuals, GPU paths) is exercised by the e2e suite; a green GitHub Actions run on the tagged commit is the gating browser evidence for publication.

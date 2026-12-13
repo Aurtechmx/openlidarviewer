@@ -1,12 +1,6 @@
 # Known limitations: OpenLiDARViewer v0.6.6
 
-This cycle promotes the DSM, DTM and CHM surface grids to E4 against PDAL 2.10.2, the corridor section profile against OGR/SpatiaLite and R, and the E57 reader against PDAL `readers.e57`, bringing the register to 12 products at E4. It also ships new interactive surfaces, none of which carries an evidence claim of its own. The limits below are the v0.6.5 limits with the evidence-ceiling section updated, plus the scope those cross-checks do and do not cover.
-
-## The two monoliths are still monoliths
-
-`src/main.ts` is 5,675 lines and `src/render/Viewer.ts` is 6,419, against stated targets of 2,500 and 2,000. This cycle lifted more blocks out of `Viewer.ts` (the streaming session assembly moved behind a `StreamingHost`, and report and scan-open paths moved behind structural dependency objects), and shared domain/application state is owned by AppContext/services, with the composition root retaining only explicitly bounded shell-local composition and lifecycle state. That is continued decomposition, not its completion. The remaining blocks to lift, and the measured dependency surface of the first one, are in `docs/architecture/architecture-map.md`.
-
-`Viewer.ts` also GREW twice this cycle, the first deliberate growth since the shrink-only guard was restored, and the recorded baseline was raised by hand each time. Twenty lines opened the derived-layer host described below. Nineteen more added `layerProjectPoints`, which returns one point of one layer in world coordinates the way a pick composes it. That one is test surface: a mounted layer can be drawn in the right place while a coordinate read back from it names the wrong frame, and `mesh.position` is set inside `setLayerPlacement` and exposed nowhere else, so the browser spec could not otherwise assert it. The Viewer owns the scene exclusively, so derived layers (analytical results drawn in 3D rather than only exported) had no way into it. `derivedLayerHost()` is that way in: a structural host that lends scene membership and a redraw request, so an overlay module owns its own objects and their disposal. Twenty lines that open a subsystem, rather than a method per product. It is growth all the same, and it is named here rather than left to be found in the diff. The profile seam has since returned 37 lines: the sampler walk that ran inline in the constructor now lives in `src/render/measure/profileSectionSeam.ts`, where it serves the raw section from the same eligibility decision and can be tested without a canvas.
+This release promotes the DSM, DTM and CHM surface grids to E4 against PDAL 2.10.2, the corridor section profile against OGR/SpatiaLite and R, and the E57 reader against PDAL `readers.e57`, bringing the register to 12 products at E4. It also ships new interactive surfaces, none of which carries an evidence claim of its own. The limits below are the v0.6.5 limits with the evidence-ceiling section updated, plus the scope those cross-checks do and do not cover.
 
 ## Building classification: the ground-support gate is evaluated on synthetic scenes only
 
@@ -20,9 +14,9 @@ Automatic classification reads the return number, so a multi-return point is tre
 
 ## Multi-layer mounting: enabled, with one precision refinement outstanding
 
-Physical multi-layer mounting is enabled in v0.6.5. Two georeferenced layers that declare the same projected CRS mount into one shared project frame at their real separation, non-destructively: the placement is a Float64 transform on the mesh, the source vertices are never rewritten, and each boundary recovers the world coordinate in the frame it names (picking and inspection through `worldXYZ`, reclassify and the project-frame estimators through the placement fold, exporters through each layer's own source origin). That per-boundary invariance under a non-identity mount is pinned by `tests/frameWorldCoords.test.ts`. The browser mount is pinned by `tests/e2e/twoScanMount.spec.ts`: real separation, source geometry untouched, and a layer that does not move when a sibling is added or removed.
+Physical multi-layer mounting is enabled. Two georeferenced layers that declare the same projected CRS mount into one shared project frame at their real separation, non-destructively: the placement is a Float64 transform on the mesh, the source vertices are never rewritten, and each boundary recovers the world coordinate in the frame it names (picking and inspection through `worldXYZ`, reclassify and the project-frame estimators through the placement fold, exporters through each layer's own source origin). That per-boundary invariance under a non-identity mount is pinned by `tests/frameWorldCoords.test.ts`. The browser mount is pinned by `tests/e2e/twoScanMount.spec.ts`: real separation, source geometry untouched, and a layer that does not move when a sibling is added or removed.
 
-One item is a precision refinement rather than a correctness defect. For far-apart mounts the renderer should fold `renderOrigin` out on the CPU per mesh so the Float32 GPU residual stays small. It is bounded and refused past 1 mm by the mount-precision gate (geographic frames refused outright), so a placement that cannot hold a millimetre never mounts. One acceptance-battery item is still open: a dedicated browser assertion that picks and measures a point on a mounted non-anchor tile, rather than exercising that path only through the full application e2e. The underlying coordinate is already the value `frameWorldCoords` proves. Incompatible layers (a different or absent CRS) carry no placement and stay in their own frame, so combined estimators refuse rather than average unlike frames.
+One item is a precision refinement rather than a correctness defect. For far-apart mounts the Float32 GPU residual grows with separation. It is bounded and refused past 1 mm by the mount-precision gate (geographic frames refused outright), so a placement that cannot hold a millimetre never mounts. One acceptance-battery item is still open: a dedicated browser assertion that picks and measures a point on a mounted non-anchor tile, rather than exercising that path only through the full application e2e. The underlying coordinate is already the value `frameWorldCoords` proves. Incompatible layers (a different or absent CRS) carry no placement and stay in their own frame, so combined estimators refuse rather than average unlike frames.
 
 ## Cross-layer results require proven frame compatibility
 
@@ -48,7 +42,7 @@ An anti-thrash resident-stickiness option is wired into the live scheduler and u
 
 ## Startup bundle above the early-warning line
 
-The live entry chunk is measured into `docs/validation/test-evidence.json` and checked by `lint:evidence`, against a hard ceiling and an early-warning threshold below it. The figure is machine-derived rather than typed in, because three documents once quoted a size for a build that produced a different one.
+The live entry chunk is measured into `docs/validation/test-evidence.json` and checked by `lint:evidence`, against a hard ceiling and an early-warning threshold below it. The figure is machine-derived rather than typed in.
 
 ## Mutation and coverage evidence is advisory, not archived
 
@@ -64,7 +58,7 @@ Unchanged from prior releases: the viewer does not reproject between coordinate 
 
 ## Axis and compound-unit handling is correct but not yet uniform
 
-An explicit model spanning up-axis, horizontal unit, vertical unit and CRS now exists as `SpatialContext` (`src/geo/SpatialContext.ts`), but not every metric path consumes it yet, so an unusual combination can still be silently plausible where a caller reads the raw fields instead of the model. A box measurement is stored as axis-aligned min/max corners and throws on a genuinely tilted up vector rather than reporting the extent along the nearest axis. No scan the viewer sets can currently trigger that, so the refusal guards the contract rather than gating a feature. Threading `SpatialContext` through every remaining metric path is ongoing hardening across the v0.6 series; the fail-closed refusal above bounds the risk until it is complete, so it is not a v0.6.6 runtime blocker.
+An explicit model spanning up-axis, horizontal unit, vertical unit and CRS now exists as `SpatialContext` (`src/geo/SpatialContext.ts`), but not every metric path consumes it yet, so an unusual combination can still be silently plausible where a caller reads the raw fields instead of the model. A box measurement is stored as axis-aligned min/max corners and throws on a genuinely tilted up vector rather than reporting the extent along the nearest axis. No scan the viewer sets can currently trigger that, so the refusal guards the contract rather than gating a feature. The fail-closed refusal above bounds the risk on paths that do not yet read `SpatialContext`.
 
 ## Compatibility fallback verified against a forced configuration, not every device
 
@@ -98,7 +92,7 @@ Cut and fill do not move with the order the points arrive in. Over eight reorder
 
 Sampling is what bounds memory on a chunk of any size, and drawing it as a reservoir is what spreads it over the whole footprint: a buffer holding the first 10000 inside points would read one corner of a cloud ordered by scanline, tile or strip.
 
-Keying the draw on each point's own coordinates would remove the order dependence, and it costs more than it buys. Points sharing exact coordinates rank identically, so one duplicate group can fill the whole sample and the median then reports that group's height whatever its share of the population. On the fixture that pins this, 10000 points at one height and 30000 at another with every point on a single coordinate, drawing from the smaller group is wrong by a factor of nine. Duplicate coordinates are ordinary, since LAS quantises to its scale factor. An order-free rule has to weight by multiplicity as well, a histogram over the height differences for instance. `tests/volume.test.ts` pins the majority height in both directions and `tests/invariantMeasurement.test.ts` pins the order gap that remains.
+`tests/volume.test.ts` pins the majority height in both directions and `tests/invariantMeasurement.test.ts` pins the order gap that remains.
 
 ## LAS support targets 1.4, and 1.5 is read through the 1.4 path
 

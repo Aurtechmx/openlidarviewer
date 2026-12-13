@@ -58,7 +58,7 @@ v0.6.3 compares the built-in ground filter against PDAL on five synthetic scenes
 - the three mutations that survived the full gate at v0.6.2 are closed: the contour saddle equality boundary, the removed `summary.html` artifact check, and a document the shipped markdown still referenced;
 - mutation testing moved out of the tag-time gate into a scheduled workflow; the release record cites the score with the commit and run behind it, and is refused when no result exists or the cited score sits below the break threshold. The current campaign scores 96.81 over 188 mutants, up from 87.23 at v0.6.2, with 46 of the 182 detected mutants killed by timeout rather than by an assertion, so the composition is published alongside the score;
 - a frame-performance record refuses to pool runs from different machines, browsers or backends, and records a missing measurement as absent rather than as zero;
-- a gate asserts the upload queue is still reachable from the streaming path, after it shipped written and tested but unconnected for a full release.
+- a gate asserts the upload queue is reachable from the streaming path.
 
 ## Repository and provenance
 

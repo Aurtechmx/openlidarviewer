@@ -4,7 +4,7 @@ The version-agnostic toolchain, pinning, and method are in [REPRODUCIBILITY.md](
 
 ## Validation baseline
 
-The frozen validation snapshot under `validation/snapshot/` is the 0.6.2 validation baseline, carried forward. 0.6.3 through 0.6.8 added features and evidence but did not re-run the cross-platform portability workflow or a defect audit, so the snapshot's defect registry, portability record (`docs/validation/evidence/portability-v0.6.2/`), and build-identity are the 0.6.2 ones, unchanged because the runs that would refresh them were not repeated. Its checks still hold on its own bytes; it is a baseline this release inherits, not a fresh 0.6.8 run. v0.6.8 promotes no claim, so no new study feeds this inherited baseline either. The register stands at 17 products at E4 and none at E5, unchanged (see `VALIDATION_REPORT_v0.6.8.md`).
+The frozen validation snapshot under `validation/snapshot/` is the 0.6.2 validation baseline, carried forward. 0.6.3 through 0.6.8 added features and evidence but did not re-run the cross-platform portability workflow or the defect-registry run, so the snapshot's defect registry, portability record (`docs/validation/evidence/portability-v0.6.2/`), and build-identity are the 0.6.2 ones, unchanged because the runs that would refresh them were not repeated. Its checks still hold on its own bytes; it is a baseline this release inherits, not a fresh 0.6.8 run. v0.6.8 promotes no claim, so no new study feeds this inherited baseline either. The register stands at 17 products at E4 and none at E5, unchanged (see `VALIDATION_REPORT_v0.6.8.md`).
 
 ## Toolchain
 
@@ -47,7 +47,7 @@ git diff --exit-code -- package-lock.json   # a clean install must not rewrite i
 OLV_GATE_MODE=release npm run gate           # require the literal GATE EXIT: 0
 ```
 
-The runtime dependency set added and removed no package this cycle and moved three (`@loaders.gl/core`, `@loaders.gl/obj` and `@loaders.gl/ply` to 4.4.5), so the SBOM differs from v0.6.7's in those three components; `docs/project/DEPENDENCIES.md` records the audit for this release.
+The runtime dependency set added and removed no package in this release and moved three (`@loaders.gl/core`, `@loaders.gl/obj` and `@loaders.gl/ply` to 4.4.5), so the SBOM differs from v0.6.7's in those three components; `docs/project/DEPENDENCIES.md` records the audit for this release.
 
 ## Two kinds of evidence, and which one to cite
 
@@ -117,7 +117,7 @@ Scope: two little-endian platforms, one commit, one synthetic seeded fixture. Wi
 ## Environment notes
 
 - The `slow` bucket spins up the WASM LAZ decoder; the runner caps workers at 2 and raises the per-test timeout for it.
-- Four e2e specs skip when the optional autzen COPC fixture is not on disk. That is a conditional skip, not a failure.
+- Four e2e specs skip when an optional COPC fixture is not on disk. That is a conditional skip, not a failure.
 - The e2e suite is split into two Playwright projects. `deterministic` blocks; `gpu` (specs tagged `@gpu`) is advisory because its result depends on the WebGPU adapter a runner exposes. An untagged spec lands in the blocking project.
 - `npm run coverage` excludes `tests/terrainRunnerDensityWiring.test.ts`. Under v8 instrumentation each of its cases takes about 75 s. It still runs in the release buckets, so nothing goes unexercised; only the coverage measurement omits it.
 - Coverage is a blocking stage of the release-mode gate and its output ships inside `gate.log`. Mutation is deferred to a scheduled workflow, and the record cites that run rather than executing it at tag time.

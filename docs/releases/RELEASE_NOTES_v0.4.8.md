@@ -80,19 +80,14 @@ uploaded.
 
 - The classifier gained a "classify the gaps" capability — derive only the
   unclassified points of a partially-classified cloud while preserving every
-  producer class — with full unit coverage. It is not yet wired to a user action
-  (so producer-classified scans are never silently modified); a deliberate
-  "fill unclassified points" surface will follow.
+  producer class — with full unit coverage. It is not exposed in the interface, so producer-classified scans are never modified.
 - `npm run test:release` runs the full browser-independent gate in one command:
   typecheck, the main-deferral lint, the production build, the bundle-budget
   check, the bucket partition check, and all four test buckets.
-- Open-format and analysis foundations landed as pure, tested cores ahead
-  of their interactive surfaces: a measurement → GeoJSON/CSV serializer, a
+- Tested cores without an interface yet: a measurement → GeoJSON/CSV serializer, a
   two-epoch DTM change-detection engine (with Level-of-Detection thresholding and
   co-registration honesty flags), an axis-aligned clipping-box region core, and a
-  breadth-first full-cloud sampling planner. Each is unit-tested in isolation; the
-  GPU/worker layers that drive them from the UI follow, so nothing ships
-  half-wired.
+  breadth-first full-cloud sampling planner. None is reachable from the interface in this release.
 
 Derived classification is a geometry-and-colour heuristic for visual inspection
 and research, not a survey-grade or producer classification. Treat any output as

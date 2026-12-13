@@ -1,10 +1,6 @@
 # Known limitations: OpenLiDARViewer v0.6.4
 
-This release sharpens classification, hardens the report and export surfaces against unknown coordinate units, and finishes interface work from v0.6.3. The limits below are the v0.6.3 limits with the classification note updated for the new building ground-support gate, plus what this cycle newly named as uncovered.
-
-## The two monoliths are still monoliths
-
-`src/main.ts` is 5,851 lines and `src/render/Viewer.ts` is 6,368, against stated targets of 2,500 and 2,000. This cycle lifted more blocks out of `Viewer.ts` (the streaming session assembly moved behind a `StreamingHost`, and report and scan-open paths moved behind structural dependency objects), and the composition root stays free of module-level mutable application state. That is continued decomposition, not its completion. The remaining blocks to lift, and the measured dependency surface of the first one, are in `docs/architecture/architecture-map.md`.
+This release sharpens classification, hardens the report and export surfaces against unknown coordinate units, and finishes interface work from v0.6.3. The limits below are the v0.6.3 limits with the classification note updated for the new building ground-support gate, plus what in this release newly named as uncovered.
 
 ## Building classification: the ground-support gate is evaluated on synthetic scenes only
 
@@ -18,7 +14,7 @@ Automatic classification reads the return number, so a multi-return point is tre
 
 ## Multi-layer mounting is disabled
 
-Physical multi-layer mounting is DISABLED in v0.6.4 (`MULTI_LAYER_MOUNT_ENABLED = false`) while the per-layer frame fixes land, and the flag is guarded so the shipped state cannot drift on. Multiple layers may be loaded and analysed individually; they are not co-registered and are not merged into one estimator. The shared project frame and the compatibility model are present and tested, and the app owns a live project frame, but nothing places two layers into one mounted frame in this build, so two-layer placement is unverified in a browser by construction. Cross-layer comparison, shared clipping and cross-layer measurement do not yet read the frame's offsets.
+Physical multi-layer mounting is DISABLED in v0.6.4 (`MULTI_LAYER_MOUNT_ENABLED = false`). Multiple layers may be loaded and analysed individually; they are not co-registered and are not merged into one estimator. The shared project frame and the compatibility model are present and tested, and the app owns a live project frame, but nothing places two layers into one mounted frame in this build, so two-layer placement is unverified in a browser by construction. Cross-layer comparison, shared clipping and cross-layer measurement do not yet read the frame's offsets.
 
 ## Cross-layer results require proven frame compatibility
 
@@ -38,7 +34,7 @@ An anti-thrash resident-stickiness option exists in the budget selector and is u
 
 ## Startup bundle above the early-warning line
 
-The live entry chunk is measured into `docs/validation/test-evidence.json` and checked by `lint:evidence`, against a hard ceiling and an early-warning threshold below it. The figure is machine-derived rather than typed in, because three documents once quoted a size for a build that produced a different one.
+The live entry chunk is measured into `docs/validation/test-evidence.json` and checked by `lint:evidence`, against a hard ceiling and an early-warning threshold below it. The figure is machine-derived rather than typed in.
 
 ## Mutation and coverage evidence is advisory, not archived
 
@@ -54,7 +50,7 @@ Unchanged from prior releases: the viewer does not reproject between coordinate 
 
 ## Axis and compound-unit handling is correct but not yet uniform
 
-An explicit model spanning up-axis, horizontal unit, vertical unit and CRS now exists as `SpatialContext` (`src/geo/SpatialContext.ts`), but not every metric path consumes it yet, so an unusual combination can still be silently plausible where a caller reads the raw fields instead of the model. A box measurement is stored as axis-aligned min/max corners and throws on a genuinely tilted up vector rather than reporting the extent along the nearest axis. No scan the viewer sets can currently trigger that, so the refusal guards the contract rather than gating a feature. Full adoption of `SpatialContext` across every metric path is a stable-v0.6 requirement.
+An explicit model spanning up-axis, horizontal unit, vertical unit and CRS now exists as `SpatialContext` (`src/geo/SpatialContext.ts`), but not every metric path consumes it yet, so an unusual combination can still be silently plausible where a caller reads the raw fields instead of the model. A box measurement is stored as axis-aligned min/max corners and throws on a genuinely tilted up vector rather than reporting the extent along the nearest axis. No scan the viewer sets can currently trigger that, so the refusal guards the contract rather than gating a feature.
 
 ## Compatibility fallback verified against a forced configuration, not every device
 

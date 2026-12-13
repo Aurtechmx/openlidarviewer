@@ -2,8 +2,7 @@
 
 A hardening patch on the v0.5 line: two survey epochs can now be aligned before
 they are compared, the viewer installs and runs offline, and the evaluation
-behind the uncertainty claims reproduces with one command — on top of seventeen
-correctness fixes from two audit passes. Still browser-native and local-first.
+behind the uncertainty claims reproduces with one command — on top of seventeen correctness fixes. Still browser-native and local-first.
 Nothing is uploaded.
 
 ## Align two epochs before comparing them
@@ -44,14 +43,11 @@ registration preserves a uniform vertical change while a full-3D fit absorbs
 it), planar-alignment recovery, stockpile ±-band coverage against the nominal
 0.68, and report-digest determinism. The coverage and bias checks also run as
 unit tests in CI, so the uncertainty claims are tested rather than asserted.
-`REVIEWER_QUICKSTART.md` gives the clone → test → repro → verify path.
+`docs/governance/REVIEWER_QUICKSTART.md` gives the clone → test → repro → verify path.
 
 ## Fixes
 
-Seventeen correctness fixes land in this release — nine terrain/profile
-hardenings and eight fixes rated critical in a baseline audit of the v0.5 line.
-The theme is the project's usual one: a number you are shown is either right or
-refused with a reason.
+Seventeen correctness fixes: nine terrain and profile fixes and eight fixes rated critical. A number you are shown is either right or refused with a reason.
 
 Terrain and profiles:
 

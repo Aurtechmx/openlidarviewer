@@ -1,10 +1,6 @@
 # Known limitations: OpenLiDARViewer v0.6.5
 
-This release sharpens classification, hardens the report and export surfaces against unknown coordinate units, and finishes interface work from v0.6.3. The limits below are the v0.6.3 limits with the classification note updated for the new building ground-support gate, plus what this cycle newly named as uncovered.
-
-## The two monoliths are still monoliths
-
-`src/main.ts` is 5,821 lines and `src/render/Viewer.ts` is 6,419, against stated targets of 2,500 and 2,000. This cycle lifted more blocks out of `Viewer.ts` (the streaming session assembly moved behind a `StreamingHost`, and report and scan-open paths moved behind structural dependency objects), and shared domain/application state is owned by AppContext/services, with the composition root retaining only explicitly bounded shell-local composition and lifecycle state. That is continued decomposition, not its completion. The remaining blocks to lift, and the measured dependency surface of the first one, are in `docs/architecture/architecture-map.md`.
+The limits below are the v0.6.4 limits, updated for v0.6.5.
 
 ## Building classification: the ground-support gate is evaluated on synthetic scenes only
 
@@ -20,7 +16,7 @@ Automatic classification reads the return number, so a multi-return point is tre
 
 Physical multi-layer mounting is enabled in v0.6.5. Two georeferenced layers that declare the same projected CRS mount into one shared project frame at their real separation, non-destructively: the placement is a Float64 transform on the mesh, the source vertices are never rewritten, and each boundary recovers the world coordinate in the frame it names (picking and inspection through `worldXYZ`, reclassify and the project-frame estimators through the placement fold, exporters through each layer's own source origin). That per-boundary invariance under a non-identity mount is pinned by `tests/frameWorldCoords.test.ts`. The browser mount is pinned by `tests/e2e/twoScanMount.spec.ts`: real separation, source geometry untouched, and a layer that does not move when a sibling is added or removed.
 
-One item is a precision refinement rather than a correctness defect. For far-apart mounts the renderer should fold `renderOrigin` out on the CPU per mesh so the Float32 GPU residual stays small. It is bounded and refused past 1 mm by the mount-precision gate (geographic frames refused outright), so a placement that cannot hold a millimetre never mounts. One acceptance-battery item is still open: a dedicated browser assertion that picks and measures a point on a mounted non-anchor tile, rather than exercising that path only through the full application e2e. The underlying coordinate is already the value `frameWorldCoords` proves. Incompatible layers (a different or absent CRS) carry no placement and stay in their own frame, so combined estimators refuse rather than average unlike frames.
+One item is a precision refinement rather than a correctness defect. For far-apart mounts the Float32 GPU residual grows with separation. It is bounded and refused past 1 mm by the mount-precision gate (geographic frames refused outright), so a placement that cannot hold a millimetre never mounts. One acceptance-battery item is still open: a dedicated browser assertion that picks and measures a point on a mounted non-anchor tile, rather than exercising that path only through the full application e2e. The underlying coordinate is already the value `frameWorldCoords` proves. Incompatible layers (a different or absent CRS) carry no placement and stay in their own frame, so combined estimators refuse rather than average unlike frames.
 
 ## Cross-layer results require proven frame compatibility
 
@@ -32,7 +28,7 @@ Four report and UI surfaces now refuse to present a length when the CRS linear u
 
 ## Derived-ground terrain is review-grade: its vertical thresholds are not yet unit-normalized
 
-Trusted ASPRS class-2 ground is used as declared and bypasses the ground filter entirely, so a file that already carries a ground classification is unaffected by this limit. When ground is instead derived in-session by the SMRF-core filter, some default vertical thresholds remain numerically in the scan's source Z units rather than in metres, so two physically equivalent scans that differ only in vertical unit (the same terrain in metres and in US survey feet) can yield different derived-ground masks and therefore different bare-earth surfaces. Derived-ground terrain is review-grade for that reason: a working surface to inspect, not a metric deliverable. The physical normalization that expresses every ground-filter threshold in metres regardless of source unit is scheduled for v0.6.6; this release documents the behaviour and does not change the filter, and no evidence grade rests on the fix.
+Trusted ASPRS class-2 ground is used as declared and bypasses the ground filter entirely, so a file that already carries a ground classification is unaffected by this limit. When ground is instead derived in-session by the SMRF-core filter, some default vertical thresholds remain numerically in the scan's source Z units rather than in metres, so two physically equivalent scans that differ only in vertical unit (the same terrain in metres and in US survey feet) can yield different derived-ground masks and therefore different bare-earth surfaces. Derived-ground terrain is review-grade for that reason: a working surface to inspect, not a metric deliverable. This release does not change the filter, and no evidence grade rests on derived-ground terrain.
 
 ## Contour GeoJSON ships in two frames
 
@@ -44,7 +40,7 @@ An anti-thrash resident-stickiness option exists in the budget selector and is u
 
 ## Startup bundle above the early-warning line
 
-The live entry chunk is measured into `docs/validation/test-evidence.json` and checked by `lint:evidence`, against a hard ceiling and an early-warning threshold below it. The figure is machine-derived rather than typed in, because three documents once quoted a size for a build that produced a different one.
+The live entry chunk is measured into `docs/validation/test-evidence.json` and checked by `lint:evidence`, against a hard ceiling and an early-warning threshold below it. The figure is machine-derived rather than typed in.
 
 ## Mutation and coverage evidence is advisory, not archived
 
@@ -60,7 +56,7 @@ Unchanged from prior releases: the viewer does not reproject between coordinate 
 
 ## Axis and compound-unit handling is correct but not yet uniform
 
-An explicit model spanning up-axis, horizontal unit, vertical unit and CRS now exists as `SpatialContext` (`src/geo/SpatialContext.ts`), but not every metric path consumes it yet, so an unusual combination can still be silently plausible where a caller reads the raw fields instead of the model. A box measurement is stored as axis-aligned min/max corners and throws on a genuinely tilted up vector rather than reporting the extent along the nearest axis. No scan the viewer sets can currently trigger that, so the refusal guards the contract rather than gating a feature. Threading `SpatialContext` through every remaining metric path is ongoing hardening across the v0.6 series; the fail-closed refusal above bounds the risk until it is complete, so it is not a v0.6.5 runtime blocker.
+An explicit model spanning up-axis, horizontal unit, vertical unit and CRS now exists as `SpatialContext` (`src/geo/SpatialContext.ts`), but not every metric path consumes it yet, so an unusual combination can still be silently plausible where a caller reads the raw fields instead of the model. A box measurement is stored as axis-aligned min/max corners and throws on a genuinely tilted up vector rather than reporting the extent along the nearest axis. No scan the viewer sets can currently trigger that, so the refusal guards the contract rather than gating a feature. The fail-closed refusal above bounds the risk on paths that do not yet read `SpatialContext`.
 
 ## Compatibility fallback verified against a forced configuration, not every device
 

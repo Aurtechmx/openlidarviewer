@@ -4,7 +4,7 @@ The version-agnostic toolchain, pinning, and method are in [REPRODUCIBILITY.md](
 
 ## Validation baseline
 
-The frozen validation snapshot under `validation/snapshot/` is the 0.6.2 validation baseline, carried forward. 0.6.3 through 0.6.9 added features and evidence but did not re-run the cross-platform portability workflow or a defect audit, so the snapshot's defect registry, portability record (`docs/validation/evidence/portability-v0.6.2/`), and build-identity are the 0.6.2 ones, unchanged because the runs that would refresh them were not repeated. Its checks still hold on its own bytes; it is a baseline this release inherits, not a fresh 0.6.9 run. v0.6.9 promotes no claim, so no new study feeds this inherited baseline either. The register stands at 17 products at E4 and none at E5, unchanged (see `VALIDATION_REPORT_v0.6.9.md`). The gate for this release ran the test buckets unit 9,488, export 1,062, terrain 2,943, ui 862, slow 1,243.
+The frozen validation snapshot under `validation/snapshot/` is the 0.6.2 validation baseline, carried forward. 0.6.3 through 0.6.9 added features and evidence but did not re-run the cross-platform portability workflow or the defect-registry run, so the snapshot's defect registry, portability record (`docs/validation/evidence/portability-v0.6.2/`), and build-identity are the 0.6.2 ones, unchanged because the runs that would refresh them were not repeated. Its checks still hold on its own bytes; it is a baseline this release inherits, not a fresh 0.6.9 run. v0.6.9 promotes no claim, so no new study feeds this inherited baseline either. The register stands at 17 products at E4 and none at E5, unchanged (see `VALIDATION_REPORT_v0.6.9.md`).
 
 ## Toolchain
 
@@ -47,7 +47,7 @@ git diff --exit-code -- package-lock.json   # a clean install must not rewrite i
 OLV_GATE_MODE=release npm run gate           # require the literal GATE EXIT: 0
 ```
 
-The runtime dependency set is unchanged this cycle; the dependency bumps in v0.6.9 are development tooling. `docs/project/DEPENDENCIES.md` records the audit for this release. `npm audit --omit=dev --audit-level=high` reports 0. The one open high Dependabot alert is `sharp` in `validation/oracles/npm/package-lock.json`, which belongs to the oracle harness and is not part of the product dependency set.
+The runtime dependency set is unchanged in this release; the dependency bumps in v0.6.9 are development tooling. `docs/project/DEPENDENCIES.md` records the audit for this release. `npm audit --omit=dev --audit-level=high` reports 0 on the product dependency set; the validation oracle harness has its own lockfile outside that set.
 
 ## Two kinds of evidence, and which one to cite
 
@@ -81,7 +81,6 @@ Test counts and the bundle size are not reproduced in this table. They live in `
 | GPU e2e (advisory project) | `npm run test:e2e:gpu` |
 | Live entry size against its ceiling | `npm run build:live && npm run check:bundle` |
 | Module count and cycle check, with the fan-out table | `npm run lint:module-graph` |
-| Monolith line counts against their baselines | `npm run lint:monolith-size` |
 | Coverage | `npm run coverage` (also a blocking stage of the release-mode gate; read the current figures from the coverage stage of `release/gate.log`) |
 | Mutation score over the numeric core | `npm run mutation` |
 | Building ground-support gate evaluation | `npx tsx scripts/eval-building-gate.ts` (see `docs/validation/building-support-gate-eval.md`) |
@@ -131,7 +130,7 @@ The comparison covers two little-endian platforms at one commit, on one syntheti
 ## Environment notes
 
 - The `slow` bucket spins up the WASM LAZ decoder; the runner caps workers at 2 and raises the per-test timeout for it.
-- Four e2e specs skip when the optional autzen COPC fixture is not on disk. That is a conditional skip, not a failure.
+- Four e2e specs skip when an optional COPC fixture is not on disk. That is a conditional skip, not a failure.
 - The e2e suite is split into two Playwright projects. `deterministic` blocks; `gpu` (specs tagged `@gpu`) is advisory because its result depends on the WebGPU adapter a runner exposes. An untagged spec lands in the blocking project.
 - The persistent TerrainCore writes to the Origin Private File System, so a browser run that reuses a profile can restore a core a previous run wrote. A clean profile, or a cleared origin, is what reproduces a fresh compute.
 - `npm run coverage` excludes `tests/terrainRunnerDensityWiring.test.ts`. Under v8 instrumentation each of its cases takes about 75 s. It still runs in the release buckets, so nothing goes unexercised; only the coverage measurement omits it.

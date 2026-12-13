@@ -20,11 +20,11 @@ OpenLiDARViewer remains browser-native and local-first: local files stay on the 
 
 ## Streaming
 
-- remote COPC streaming replacement is transactional: opening a second remote source no longer leaves the previous session partly torn down if the swap does not complete (gate F4).
+- remote COPC streaming replacement is transactional: opening a second remote source no longer leaves the previous session partly torn down if the swap does not complete.
 
 ## Multi-layer mounting
 
-- multi-layer mounting is disabled in v0.6.4 while the per-layer frame fixes land, and the flag is guarded so the state cannot drift on. Multiple layers still load and are analysed individually.
+- multi-layer mounting is disabled in v0.6.4. Multiple layers still load and are analysed individually. Multiple layers still load and are analysed individually.
 
 ## Interface
 

@@ -211,31 +211,6 @@ Leave the application mid-task, switch to something else, and come back. Without
 clicking, it should be clear which task was active, what state it is in, and
 what the next step is.
 
-## Direction for later editions
-
-The items below are directions, not commitments. None is scheduled.
-
-- Results as selectable objects. A measurement, profile or contour set is
-  an object in the scene with a name, a source, and a stale state when its
-  inputs change.
-- Selection-driven inspector. The right side shows the selected object's
-  properties and validity; view settings move to their own surface.
-- Local truth lens. A movable region in the viewport that shows density,
-  classification or validity for the points under it, without changing the
-  global view.
-- Linked selection. Selecting in 3D, a profile, a histogram or a table
-  highlights the same points in the others.
-- Sensitivity preview as interaction. Dragging a parameter shows how the
-  result would change before it is committed.
-- Spatial provenance. Where a result came from is shown in space: the
-  points, extent and filters it used.
-- Compare everywhere. Comparison as a verb available on any pair of
-  compatible results.
-- Spatial history and ghost states. Earlier states of a result stay
-  visible as faint outlines, so change is seen rather than remembered.
-- Command palette aliases. The palette accepts the words people use for an
-  action, not only its registry name.
-
 ## Sources
 
 These principles draw on public guidance, adapted to point-cloud work:

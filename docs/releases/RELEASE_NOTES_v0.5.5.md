@@ -113,22 +113,6 @@ npm ci
 npm run test:release
 ```
 
-To check the main v0.5.5 changes directly:
-
-```bash
-npx vitest run \
-  tests/panMath.test.ts \
-  tests/wheelDollyMath.test.ts \
-  tests/adaptiveDpr.test.ts \
-  tests/refinementPhase.test.ts \
-  tests/splatShader.test.ts \
-  tests/frameTelemetry.test.ts \
-  tests/metricsJson.test.ts \
-  tests/reportTemplateGoldens.test.ts \
-  tests/healthCheck.test.ts \
-  tests/scanReport.test.ts
-```
-
 See CHANGELOG.md for the implementation-level history.
 
 ## Deploy

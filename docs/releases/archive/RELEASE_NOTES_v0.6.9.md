@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.6.9
 
-v0.6.9 changes how a stockpile volume is computed, opens a local LAZ file progressively instead of after a full decode, keeps a terrain core on the device across a reopen, and decomposes the two shell files that carried most of the wiring.
+v0.6.9 changes how a stockpile volume is computed, opens a local LAZ file progressively instead of after a full decode, keeps a terrain core on the device across a reopen.
 
 One measurement method changed. No product changed evidence level. The register holds 34 claims, 2 at E1, 6 at E2, 9 at E3 and 17 at E4, none at E5.
 
@@ -42,11 +42,7 @@ Four numeric paths were rewritten and held to byte identity against the code the
 
 These are engineering changes. No terrain number moves, and no claim changes level because of them.
 
-## The shell and the renderer are decomposed
-
-`src/main.ts` goes from 5,557 lines to 4,977 and `src/render/Viewer.ts` from 6,423 to 6,223, with the Analyse panel at 2,911. The module graph holds 841 modules and zero cycles. Fan-out on the concentration modules is watched and printed as a table: 112 for the shell, 77 for the renderer, 23 for the Analyse panel.
-
-The scan route, the Viewer-to-Inspector visual synchronisation and the streaming panel controls each moved into a coordinator over narrow ports. The action registry is split into contributors and built lazily. The Viewer's render core is built in a bootstrap module, and the Analyse panel's raster and relief previews moved into a surface-tiles module.
+## Help
 
 Help is derived from the action registry, the key binding table and the help catalog, covering 7 topics with search. A shadowed help-overlay key binding is removed.
 
@@ -84,8 +80,6 @@ Layer Health folds frame and mount detail behind a disclosure when one layer is 
 - Terrain Intelligence Report rows wrap a long label inside its column, a long scan name shrinks to fit, a verdict reason is printed once, and the stride-scaled ground density warning says the scale reaches the loaded display sample rather than the whole file.
 - Export Health names a strided local file as a display sample instead of reporting an unknown scope, and the Layer Health loading row says which count is declared and which is resident.
 - The top lane is handed on when the project card's fade ends rather than when it begins, with a bounded fallback for a card that reports no transition end.
-- The module-graph lint refuses to bank a raise and records fan-in.
-- A deposited release's limitations document keeps the counts it shipped with, so the release-truth lint does not demand an edit to a published file.
 - A datum name that carries its own axis, geoid realisation and unit resolves to that datum; one that carries a qualifier naming a different reference, such as a local adjustment, does not. The layer compatibility key and the height classification read a name through the same resolver.
 - Every PDF sheet transliterates through one table, so a threshold such as "at least 4 pts/m²" prints as text rather than as a question mark.
 - The space report breaks to a second page instead of running its notes through the provenance footer, and the terrain report prints the share of measured cells near the data boundary that its verdict quotes.
@@ -114,4 +108,4 @@ Sessions written by v0.6.9 use schema version 8, unchanged. Sessions from versio
 
 ## Citing
 
-The version DOI for v0.6.9 is pending Zenodo deposition. Cite the concept DOI 10.5281/zenodo.21544619 for the series.
+The version DOI for v0.6.9 is 10.5281/zenodo.22821525. Cite the concept DOI 10.5281/zenodo.21544619 for the series.

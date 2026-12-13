@@ -37,7 +37,7 @@ git diff --exit-code -- package-lock.json   # a clean install must not rewrite i
 npm run gate                                 # require the literal GATE EXIT: 0
 ```
 
-The dependency set is unchanged from v0.6.3: this cycle added and removed no runtime or development package. The runtime dependency set and the SBOM carry over, and `docs/project/DEPENDENCIES.md` records the re-verification.
+The dependency set is unchanged from v0.6.3: in this release added and removed no runtime or development package. The runtime dependency set and the SBOM carry over, and `docs/project/DEPENDENCIES.md` records the re-verification.
 
 ## Two kinds of evidence, and which one to cite
 
@@ -106,7 +106,7 @@ Scope: two little-endian platforms, one commit, one synthetic seeded fixture. Wi
 ## Environment notes
 
 - The `slow` bucket spins up the WASM LAZ decoder; the runner caps workers at 2 and raises the per-test timeout for it.
-- Four e2e specs skip when the optional autzen COPC fixture is not on disk. That is a conditional skip, not a failure.
+- Four e2e specs skip when an optional COPC fixture is not on disk. That is a conditional skip, not a failure.
 - The e2e suite is split into two Playwright projects. `deterministic` blocks; `gpu` (specs tagged `@gpu`) is advisory because its result depends on the WebGPU adapter a runner exposes. An untagged spec lands in the blocking project.
 - `npm run coverage` excludes `tests/terrainRunnerDensityWiring.test.ts`. Under v8 instrumentation each of its cases takes about 75 s. It still runs in the release buckets, so nothing goes unexercised; only the coverage measurement omits it.
 - Coverage is a blocking stage of the release-mode gate and its output ships inside `gate.log`. Mutation is deferred to a scheduled workflow, and the record cites that run rather than executing it at tag time.

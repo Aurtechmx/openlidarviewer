@@ -1,4 +1,4 @@
-v0.5.9 begins Contour Studio: a post-analysis workflow that turns a correctly analyzed LiDAR scan into an evidence-aware contour deliverable, kept out of the crowded analysis panel. This build lands the first foundation for that workflow together with a batch of scientific-correctness and honesty fixes that stand on their own.
+v0.5.9 begins Contour Studio: a post-analysis workflow that turns a correctly analyzed LiDAR scan into an evidence-aware contour deliverable. This build lands the first foundation for that workflow together with a batch of scientific-correctness and honesty fixes that stand on their own.
 
 v0.5.8 tied every output to the build, method, and unit assumptions that produced it. v0.5.9 carries that discipline into terrain deliverables and into the validation path behind them.
 

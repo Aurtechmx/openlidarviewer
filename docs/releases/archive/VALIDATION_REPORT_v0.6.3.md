@@ -14,16 +14,16 @@ E4 here means the algorithm agrees with an independent implementation on one ana
 
 ## What eighteen defects say about the suite that missed them
 
-Every one of the eighteen defects fixed here was present at v0.6.1 and passed by the suite as it stood there. That is a measurement, not an inference: the `tests/` tree at tag v0.6.1 was checked out into a worktree with the working tree's `node_modules` and run under vitest with no environment gating. It exits 0, with 507 test files passing and 2 skipped, and 6,182 tests passing and 16 skipped, while the defective code is present. A green run is not evidence that any test in it exercised a defect.
+Every one of the eighteen defects fixed here was present at v0.6.1 and passed by the suite as it stood there. The v0.6.1 test suite, run against the v0.6.1 code, exits 0, with 507 test files passing and 2 skipped, and 6,182 tests passing and 16 skipped, while the defective code is present. A green run is not evidence that any test in it exercised a defect.
 
 One record qualifies that. `benchmarks/runner/verify.ts`, which carries two of the verifier blind spots in `OLV-DEF-015`, did not exist at v0.6.1, so the v0.6.1 suite cannot be evaluated against it; the file carrying the sibling `toHashable` fault did exist and did pass. That record is marked `mixed` rather than `green` for exactly this reason. The other seventeen are `green` without qualification.
 
 The composition, derived from `validation/defects/defect-registry.json` rather than restated by hand:
 
-- Twelve were exposed by one of the new validation suites; six came from code review. Five of the six were already recorded as open gaps by the v0.6.1 vertical-unit audit, and one was found while threading the vertical-unit factor through the fill and slope stages.
+- Twelve were exposed by one of the new validation suites and six were not. Five of the six had been recorded as open vertical-unit gaps in v0.6.1.
 - Nine are severity high, seven medium, two low.
 - Four reached output that v0.6.1 published. Each is stated in `docs/release/ERRATUM_v0.6.2.md` with who is affected and what recovers a correct figure.
-- Six have `detectingMechanism: none`, meaning no suite in this release would have found them either. They came from reading the code.
+- Six have `detectingMechanism: none`, meaning no suite in this release would have found them either.
 
 Each record carries its own `whyNotDetected` field, and the answers repeat: a test pinned the defective behaviour as expected, or two paths were each checked against their own assumptions and never against each other, or the fixture used the unit in which the fault is invisible. The cross-path comparisons the new suites run are aimed at that shape.
 
@@ -73,7 +73,7 @@ All twelve are detected by the specialized suites, which is what those suites we
 - `npm ci` and a build from a clean extract. The archive-portability suite runs the archive's node-only verification inside an extract with no repository around it. A tool that cannot start without `node_modules` is recorded as needing dependencies, and one that needs a build is recorded as needing a build, rather than counted as a pass. Neither the install nor the build is performed there.
 - Render-space lengths, the measurement HUD and rasterised report composition. These need a WebGL or canvas context. Only the pure label and figure builders behind them are checked.
 - The anti-thrash streaming-selection option is opt-in and unwired. Its logic is unit-tested; its visual effect on flicker needs a browser and is not enabled in this build.
-- Browser behaviour on GitHub CI is not part of this archive's evidence. The e2e suite passed locally. The publication order is fixed: push the `v0.6.3` tag, confirm the CI gate is green on that commit, then deposit the archive and assets.
+- Browser behaviour on GitHub CI is not part of this archive's evidence. The e2e suite passed locally.
 
 ## Reproducing
 
