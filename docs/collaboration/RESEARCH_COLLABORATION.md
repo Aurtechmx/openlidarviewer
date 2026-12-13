@@ -40,7 +40,4 @@ would rather not post publicly.
 
 Use the Cite this repository button on the repository page, which reads
 [CITATION.cff](../../CITATION.cff) and gives you the current reference, including
-BibTeX. Cite the software version and its DOI when you use the tool. Once the
-OpenLiDARViewer paper is published it will carry its own reference for the
-methodology, and `CITATION.cff` will point to it; until then the software
-citation covers both.
+BibTeX. Cite the software version and its DOI when you use the tool.

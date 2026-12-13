@@ -1,8 +1,8 @@
 # The Float64 transform: removing the destructive rebase
 
-Status: steps 1 to 6 landed. `PointCloud.rebaseOrigin`, `restoreSourceFrame`
-and `isRebased` are removed, and mounting is a Float64 placement
-(`Viewer.setLayerPlacement`). The immutability suite shows that no writer of
+Mounting is a Float64 placement (`Viewer.setLayerPlacement`);
+`PointCloud.rebaseOrigin`, `restoreSourceFrame` and `isRebased` no longer
+exist. The immutability suite shows that no writer of
 `positions` remains. Terrain gather (`terrainStreamSample.ts`), lasso
 (`measure/lassoVolumeCompute.ts`), profiles (`measure/profileSampler.ts`) and
 volumes (`measure/volume.ts`) add the layer translation through the fold
@@ -12,7 +12,7 @@ single layer. `tests/e2e/twoScanMount.spec.ts` verifies two-layer placement in
 the browser, and multi-layer mounting is on (`MULTI_LAYER_MOUNT_ENABLED` in
 `src/app/LayerService.ts`).
 
-## The problem this solved
+## Why placement is not written into the buffer
 
 Mounting previously called `PointCloud.rebaseOrigin`, which rewrote every
 Float32 position in place and moved `origin` so that `local + origin` was
@@ -59,29 +59,6 @@ There are therefore two lifts: to source (`sourceOrigin`) and to project
 (`sourceOrigin`, then the translation). Each site names the lift it uses.
 `origin` remains as a read-only field equal to `sourceOrigin`, and no new site
 should read it.
-
-## The flip sequence (each step gated, in order)
-
-1. DONE: Add the project-space accessor next to `worldXYZ`
-   (`projectXYZ(index, transform, out)`) and the per-layer transform lookup on
-   the Viewer entry. No behaviour change.
-2. DONE: Move `exportGeoContext`, the measurement datum, the crsCoordinator
-   descriptor and sessions to the source frame. Each was a no-op at the time.
-3. DONE: Add the translation to the cross-layer consumers (picking, terrain
-   gather, lasso, profiles, volumes, camera bounds) through the fold toolbox.
-   With one layer the transform is zero, so each change was a no-op in the
-   shipped configuration.
-4. DONE: Move the renderer to mesh-level placement with the render-origin fold
-   (`Viewer.setLayerPlacement`).
-5. DONE: Remove `rebaseOrigin`, `restoreSourceFrame` and `isRebased`. Mounting
-   sets the transform, and placement state lives with the frame, not the data.
-   The test that documented the defect now pins a read-only API surface and
-   byte identity.
-6. DONE: Verify two-layer placement in the browser
-   (`tests/e2e/twoScanMount.spec.ts`: real separation, source untouched,
-   add and remove without movement), then enable `MULTI_LAYER_MOUNT_ENABLED`.
-
-Steps 1 to 4 were individually shippable no-ops; step 5 was not reversible.
 
 ## What this does not change
 

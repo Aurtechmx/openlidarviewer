@@ -25,8 +25,8 @@ Ordered weakest → strongest; higher is stronger.
 | `E6_INDEPENDENTLY_REPRODUCED` | An independent party reproduced the result from the archived artifact. |
 
 The boundary that matters most is E3 → E4. Everything at or below E3 is verified
-only against *our own* code or *our own* synthetic data. Per the non-negotiable
-rules, precision is not accuracy and synthetic validation is not field
+only against *our own* code or *our own* synthetic data. Precision is not
+accuracy and synthetic validation is not field
 validation, so **nothing at or below E3 may claim independent or field-grade
 accuracy**. Independent evidence begins at E4; field-grade validity at E5.
 

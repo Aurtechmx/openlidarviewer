@@ -2,8 +2,8 @@
 
 This page maps each terrain product to how it is validated and to the
 test that checks it. Every claim about a terrain product is backed by a
-deterministic, pure-data test against a known answer, an interoperability
-check, or a documented manual step.
+deterministic, pure-data test against a known answer or an interoperability
+check.
 
 Validation methods used below:
 
@@ -70,26 +70,3 @@ spatially-blocked or field checkpoint.
 - Terrain products are **export-Ready only when the Terrain Assessment reads
   Good**. Preview / Limited / Blocked surfaces are for inspection and
   measurement; additional validation is recommended before relying on them.
-
-## Manual pre-release checks
-
-Automated tests cover correctness against synthetic truth. Before a release
-that touches terrain export or georeferencing, also run these by hand:
-
-1. Open a DEM GeoTIFF in a GIS or GDAL and confirm it is georeferenced, the raster lands in the right place over a basemap, the cell size and
-   origin match the source, and `gdalinfo` reports the expected CRS/EPSG and
-   value range (with NODATA honoured, not rendered as 0).
-2. Open the Esri ASCII Grid (`.asc`) in the same tool and confirm it
-   aligns with the GeoTIFF and that NODATA cells stay empty.
-3. Check the `.prj` sidecar matches the intended CRS, and that a dataset
-   with unknown CRS/datum surfaces the warning in the UI and in the export
-   README rather than exporting a silently ungeoreferenced file.
-4. Spot-check DSM vs DTM vs CHM over a known building or tree stand: the
-   DSM should sit above the DTM by roughly the structure/canopy height, and
-   the CHM should read near zero on bare ground.
-5. Eyeball the hillshade for a plausible sun direction, and confirm the
-   contour grade (solid / dashed / gap) degrades where coverage and
-   confidence are weak.
-
-Mark any product preview or experimental in the matrix above if a
-manual check is failing or has not been run for the current release.

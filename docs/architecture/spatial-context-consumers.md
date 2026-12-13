@@ -36,7 +36,7 @@ Once, at a boundary, then passed down.
   source, and the LAS and report exporters build one for the cloud being written.
 
 A leaf that calls `spatialContextFrom` while its caller already holds a context
-has re-opened the divergence this closes.
+duplicates that context.
 
 ## How to read the table
 
@@ -126,7 +126,7 @@ own derivation:
   the call site, which is routed (row 4). They are correct un-migrated, and
   handing them a context would be ceremony.
 
-## Fail-closed behaviour this migration preserves
+## Fail-closed behaviour
 
 - An unknown linear unit still yields source-unit extents with no metre claim.
   The context reports the inert placeholder factor 1 in `linearUnitToMetres`,

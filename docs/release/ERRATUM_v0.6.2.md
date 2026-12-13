@@ -87,10 +87,9 @@ projected CRS declaring any other code fell through to the projected-CRS default
 of metre with a factor of 1. For a British-foot CRS (9095), `toMetres(100)`
 returned 100 where roughly 30.48 is correct. Every length, area, volume or
 density derived from such a file went to the page in metres while the numbers
-were still in the source unit. The wrong answer was also unreachable by any
-gate: a file declaring a unit the software cannot honour resolved identically to
-a file declaring no unit at all, so nothing downstream could tell the two apart
-and no refusal could fire.
+were still in the source unit. No warning was shown, because a file declaring a
+unit the software cannot honour was treated the same as a file declaring no
+unit.
 
 v0.6.2 resolves a declared-but-unmappable code to `unknown`, which the
 downstream `linearUnit !== 'unknown'` gates read and withhold the label for. An

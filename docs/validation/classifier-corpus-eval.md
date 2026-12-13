@@ -285,17 +285,6 @@ by-product and not a fix for mechanism 2.
 - One blunder per cell. The rejection is a single pass and falls back to the
   second-lowest return, so a cell holding two blunders stays low.
 
-## Recommended experiments
-
-1. Emit ASPRS 7 for a return that sits more than the rejection gap below the
-   final bare-earth surface. This is the smallest change that would stop calling
-   a multipath return ground, and the corpus already labels those points, so the
-   effect is measurable the moment it lands.
-2. Measure a slope tolerance that varies with the window radius, rather than one
-   constant, against a corpus that also contains low walls, vehicles and
-   embankments on flat ground. Mechanism 2 shows one constant cannot serve both
-   scales, but the cost of a varying one is exactly the class this corpus does
-   not carry, so the experiment needs those scenes before it can be judged.
-Neither should be attempted by moving a threshold against the twelve
-scenes here. The corpus is small, synthetic and frozen, and a parameter fitted
-to it would carry no evidence beyond it.
+No threshold is tuned against the twelve scenes here. The corpus is small,
+synthetic and frozen, and a parameter fitted to it would carry no evidence
+beyond it.

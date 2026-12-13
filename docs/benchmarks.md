@@ -209,12 +209,10 @@ stages with no number: never as zero, and never as an estimate.
 There is no browser script; `benchmark:quick` records `browser` under
 `notRun` with the reason. Measuring the COPC workflow needs an instrumentation
 bridge inside the running app that reports GPU upload, first rendered frame,
-frame rate and time to interaction. The live entry chunk is close to its hard
-ceiling (`scripts/check-bundle-budget.mjs` carries the current figure), so the
-bridge would have to be a gated dynamic import that cannot load in normal use.
-A COPC figure also needs a verified cold cache against a real remote dataset,
-which the Node runner cannot establish. Until both exist, browser figures are
-recorded by hand under the protocol below, with the conditions stated.
+frame rate and time to interaction, and a COPC figure needs a verified cold
+cache against a real remote dataset, which the Node runner cannot establish.
+Browser figures are recorded by hand under the protocol below, with the
+conditions stated.
 
 ## Cross-platform scientific reproducibility
 
@@ -571,10 +569,8 @@ fixture, a build artefact left in a working directory and a tool that exists
 only on the author's machine are all absent from it by construction, so anything
 that needs one fails there while passing in the working tree.
 
-For example, an unanchored `build` pattern in `.gitignore` once matched
-`src/build/`, untracking `src/build/buildIdentity.ts` and breaking a clean
-checkout's typecheck while every working tree kept building. That file is in
-the script's required list with this reason attached.
+`src/build/buildIdentity.ts` is in the script's required list because an
+ignore pattern can untrack it while every working tree still builds.
 
 ### The check is proved capable of failing
 
@@ -684,7 +680,7 @@ at.
 
 | | |
 |---|---|
-| File | `sample_uav_survey_50m.laz` |
+| File | a drone survey LAZ file |
 | Size | 75.7 MB |
 | Points | 9,597,830 |
 | Format | Compressed LAZ, georeferenced |
@@ -710,7 +706,7 @@ A phone scan, in a format many LiDAR tools handle poorly.
 
 | | |
 |---|---|
-| File | `21_5_2026.glb` |
+| File | a phone scan exported as `.glb` |
 | Size | 8.7 MB |
 | Points | 55,288 |
 | Format | glTF binary (`.glb`) |
@@ -829,13 +825,12 @@ take resident plus in-flight points past the hysteresis cap
 (`1.5 × pointBudget`), so residency is bounded by design rather than by orbit
 length. The harness bounds are upper limits set per tier.
 
-## Streaming fast-navigation measurement (evidence-driven hardening)
+## Streaming fast-navigation measurement
 
 The stress harness above shows bounded residency and thrash-free eviction on
 a settled orbit, not behaviour under fast motion. This harness drives the real
 `StreamingScheduler` through a scripted fast navigation and records the
-latencies the streaming path pays under motion, as a baseline for future
-hardening (metered commit, reconcile stickiness, an anti-thrash policy). It
+latencies the streaming path pays under motion, as a baseline. It
 does not change scheduler admission, eviction, commit or upload; every number
 comes from an existing interface: the source's `decodeMeta` /
 `readNodeChunk`, the decoder, and the scheduler callbacks (`onNodeReady`,
@@ -926,16 +921,15 @@ tagged with the revision it was measured against. It is a measurement on one
 machine, not a reproducibility hash: timings never repeat exactly, so the
 normal gate never regenerates or diffs it (the writer is gated behind
 `STREAMING_NAV_WRITE=1`). It shows the evictions, thrash events and queue-wait
-tail before any hardening.
+tail.
 
 
 ---
 
 ## Profile section measurement
 
-`npm run benchmark:profile-section` puts the v0.6.7 profile section against the two
-performance targets it was written to, both of which had been stated and never
-measured: no unbroken main-thread extraction task above 100 ms on a typical
+`npm run benchmark:profile-section` puts the v0.6.7 profile section against its two
+performance targets: no unbroken main-thread extraction task above 100 ms on a typical
 dataset, and hit-test latency that stays inside a frame.
 
 The harness is `tests/benchmark/profileSection.test.ts`, the record schema is
@@ -968,8 +962,8 @@ chainage reject.
 ### What was measured
 
 One warm-up and five recorded runs per series, on an M3 Max under Node
-v26.7.0, darwin 25.5.0, at revision 3565dbd5 with the selection's yield seam in
-the working tree. The durations below are wall-clock on that host and will
+v26.7.0, darwin 25.5.0, at revision 3565dbd5 plus the change that yields
+during selection. The durations below are wall-clock on that host and will
 differ on another one. The counts, the accepted totals and the derived
 footprints will not.
 

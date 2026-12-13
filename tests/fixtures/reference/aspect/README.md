@@ -41,13 +41,13 @@ shasum -a 256 ../slope/input-dem.asc aspect-gdal.asc command.txt environment.jso
 
 ## What this will and will not establish
 
-It compares our Horn aspect with GDAL's: two implementations of one algorithm. That catches coding errors such as the v0.4.3 defect recorded in `src/terrain/ground/terrainDerivatives.ts`, where the ESRI image-row formula mirrored aspect north–south on our northing-up grid. The closed-form comparison is in the test because two implementations of one method can agree while both are wrong the same way.
+It compares our Horn aspect with GDAL's: two implementations of one algorithm. That catches coding errors such as an image-row formula that mirrors aspect north–south on a northing-up grid. The closed-form comparison is in the test because two implementations of one method can agree while both are wrong the same way.
 
 It does not validate the choice of Horn, and it does not touch the point cloud → DTM pipeline, since it starts from a DEM. It promotes `ASPECT-RASTER` and nothing else. `HILLSHADE` uses aspect but has its own claim and evidence level.
 
 ## Do not
 
-- Widen the tolerance. 0.5° is pre-registered in `REFERENCE_SLOTS` before any comparison ran. A miss is a finding about the aspect implementation, not a reason to change the number.
+- Widen the tolerance. 0.5° is fixed in `REFERENCE_SLOTS`. It was carried over from slope and adopted together with the aspect result, so it is not a preregistration. A miss points to the aspect implementation, not to the number.
 - Compare bearings by subtraction. 359° and 1° are 2° apart; the test folds every pair to its circular separation first.
 - Compare a defined value with a placeholder. GDAL's flat NODATA is not an aspect of 0.
 - Have the test invoke GDAL. It reads the committed file, so CI needs no GDAL.

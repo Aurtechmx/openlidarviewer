@@ -329,5 +329,4 @@ No reference output is bundled for the ground filter yet.
 
 E4 means two independent implementations agree. It does not mean either one
 is correct against the physical world; that is E5 (field ground truth). A DTM
-that matches PDAL within 5×10⁻⁵ m still carries no survey certification. Keep the
-field-validation caveats in place after any E4 promotion.
+that matches PDAL within 5×10⁻⁵ m still carries no survey certification.

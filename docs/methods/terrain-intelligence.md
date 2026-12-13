@@ -313,5 +313,5 @@ data and procedures.
 
 The DTM itself is not drawn as a surface in the scene; it appears as the 2D
 preview tiles in the Analyse panel and as the exported rasters. For how each
-terrain product is validated (and the manual pre-release checks) see
+terrain product is validated, see
 [validation/terrain-validation-matrix.md](../validation/terrain-validation-matrix.md).

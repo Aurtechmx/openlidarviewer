@@ -142,10 +142,10 @@ None of these is known to be broken; they have never been run on Windows:
   `npm run release:verify` also needs `unzip`, and
   `npm run validation:defects:replay` needs `ln`. Neither ships with Windows.
 - One case in `tests/defectChronology.test.ts` fails on Windows even with
-  full history. The cause has not been traced.
+  full history.
 - `npm run benchmark:clean-clone` and `npm run benchmark:archive-portability`
-  call `tar`. Windows 10 and later ship bsdtar under that name, so they may
-  work; nobody has checked.
+  call `tar`. Windows 10 and later ship bsdtar under that name; these scripts
+  are untested on Windows.
 - Line endings must stay LF. `.gitattributes` sets `* text=auto eol=lf`, so a
   normal clone has LF whatever `core.autocrlf` says. With CRLF, vitest cannot
   parse the `scripts/*.mjs` modules the lint suites import
@@ -467,10 +467,8 @@ which the test can read. The maths stays covered on every engine by
 `tests/navMath.test.ts`, `tests/panMath.test.ts` and
 `tests/touchGesture.test.ts`.
 
-WebKit's WebGPU runs on a software backend and is much slower. A local WebKit
-run can show a few `page.goto` timeouts under CPU pressure, on a different
-spec each run; each passes alone, and CI's `retries: 1` absorbs them. Firefox
-shows none.
+WebKit's WebGPU runs on a software backend and is much slower. Under CPU
+pressure a WebKit spec can time out at `page.goto`; CI retries each spec once.
 
 On a Mac, Playwright's WebKit returns a real WebGPU adapter, while headless
 Chromium and Firefox fall back to WebGL 2. `edlDefaultEnabled` turns Eye Dome

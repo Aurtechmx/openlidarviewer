@@ -64,8 +64,7 @@ The attestation shows that `SHA256SUMS` came from the release workflow at the
 tagged commit. `shasum -c` then shows that every other asset matches the digest
 `SHA256SUMS` lists for it, so every asset it lists is covered.
 `release:verify` walks the chain the release manifest records, from the tag to
-the commit to each asset digest, and fails if any link disagrees. Run it from a
-clone checked out at the release tag.
+the commit to each asset digest, and fails if any link disagrees.
 
 The archives and the SBOM are also attested directly, so a single archive can
 be checked on its own with the same command and flags, naming the archive

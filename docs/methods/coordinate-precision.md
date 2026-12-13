@@ -8,8 +8,7 @@ fidelity in the internal float pipeline. Measurement is for visual inspection
 rather than survey-grade output unless the workflow has been validated against
 survey-grade data and procedures. This record lists the coordinate spaces the
 runtime uses, where Float64 ends and Float32 begins, and the tests that pin
-each invariant. A change to the coordinate pipeline is checked against the
-numbers here and the matching test updated.
+each invariant.
 
 ## Coordinate spaces
 

@@ -109,15 +109,13 @@ For uncompressed LAS, decode is close to a memcpy and every loader is
 I/O-bound, so the benefit is bounded memory and progressive paint rather than
 a large multiplier. The benchmark reports the two formats separately.
 
-## Phases
+## Components
 
-| Phase | Scope | Gate |
-|-------|-------|------|
-| 0 | `src/io/heavy/`: native arithmetic decoder (chunk-table subset), LAZ chunk-table parser, sliced LAS batch reader: all over `RangeSource`, all Node-testable | Round-trip + parity + fail-closed tests green; conformance run against real laszip-written files before the fast path defaults on |
-| 1 | `OlvOocIndexer`: two-pass out-of-core octree build (bounds+histogram pass, bucketing pass), node buffers spilled to OPFS | Node counts sum to source count; every point inside its node cube; bounded peak RAM on a synthetic > 2 GB fixture |
-| 2 | OLV Tile Store: OPFS layout: manifest, plaintext hierarchy, per-node tiles in the store's own binary framing | Store round-trips through its own reader; hierarchy parses without touching tiles |
-| 3 | `OlvTileSource` + OPFS-directory `RangeSource`; `loadPlan` routes over-ceiling plain files to build-then-stream | E2E: multi-GB plain LAS streams with residency ≤ 1.5 × pointBudget and no whole-file read on the heavy path |
-| 4 (optional) | Compaction: a LAZ encoder enabling single-file `.copc.laz` output from the Tile Store | Gated on a security review of any new WASM; the Tile Store remains the default |
+- Phase 0: `src/io/heavy/`: native arithmetic decoder (chunk-table subset), LAZ chunk-table parser and sliced LAS batch reader, all over `RangeSource` and all Node-testable.
+- Phase 1: `OlvOocIndexer`: two-pass out-of-core octree build (bounds and histogram pass, bucketing pass), with node buffers spilled to OPFS.
+- Phase 2: OLV Tile Store: OPFS layout with a manifest, a plaintext hierarchy and per-node tiles in the store's own binary framing.
+- Phase 3: `OlvTileSource` and an OPFS-directory `RangeSource`; `loadPlan` routes over-ceiling plain files to build-then-stream.
+- Phase 4 is not built: a LAZ encoder for single-file `.copc.laz` output from the Tile Store.
 
 ## Status
 
@@ -152,7 +150,7 @@ point count.
 
 Chunked LAZ is built through `openChunkedLazSource`; a preview sample is shown
 while the index builds, and a built index is reused across sessions (see
-Risks). The multi-GB browser evidence for the phase-3 gate is outstanding. The
+Risks). Multi-GB loads have not been measured in the browser. The
 worker message boundary, real OPFS and real streaming attach run only in the
 browser; Node coverage stops at the fake interfaces.
 
@@ -162,8 +160,6 @@ removes the 2 GB limit for stride viewing without the indexer.
 
 ## Constraints
 
-- Monolith ratchet: no phase grows `main.ts` or `Viewer.ts`; wiring goes
-  through `openScan.ts` and `loadPlan.ts`.
 - Position frames: new decoded buffers are origin-relative (source-local),
   produced through `decodeRecord`; any new direct position read is classified
   in `docs/validation/position-frames.json`.
@@ -177,8 +173,7 @@ removes the 2 GB limit for stride viewing without the indexer.
 
 - OPFS footprint (phases 1 and 2): uncompressed tiles cost ~30 B/point on
   disk, so a 500 M-point cloud needs ~15 GB free. The indexer checks available
-  quota before starting and reports the requirement; phase 4 compaction is the
-  long-term answer.
+  quota before starting and reports the requirement.
 - Two-pass build time (phase 1): the indexer reads the file twice, which for
   LAZ means two decompression passes, both chunk-parallel. The build shows
   progress and cancels cleanly. Its OPFS store is a persistent local cache: a
