@@ -23,7 +23,7 @@
  * `tests/flowOverlayGeometry.test.ts`).
  */
 
-import * as THREE from 'three/webgpu';
+import { BufferAttribute } from 'three/webgpu';
 import { SceneLineOverlay, type SceneOverlayHost } from './sceneLineOverlay';
 import { QuadLayer } from './QuadLayer';
 import type { FlowOverlayLineBuffers, FlowOverlayMeshBuffers } from './flowOverlayGeometry';
@@ -55,7 +55,7 @@ class PathLayer extends SceneLineOverlay {
 
   setPath(buffers: FlowOverlayLineBuffers): void {
     if (this.isDisposed) return;
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(buffers.verts, 3));
+    this.geometry.setAttribute('position', new BufferAttribute(buffers.verts, 3));
     if (buffers.segments > 0) this.present();
     else this.clear();
   }

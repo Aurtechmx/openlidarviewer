@@ -42,6 +42,7 @@ import { meanPointSpacing } from './pointSpacing';
 
 export { meanPointSpacing } from './pointSpacing';
 import { verticalReferenceKey } from '../../model/layerCompatibility';
+import { limitSharePercent } from '../../render/measure/volumeSupportRules';
 import type { EpochCloud } from './compareEpochs';
 
 const ZERO: readonly [number, number, number] = [0, 0, 0];
@@ -753,7 +754,7 @@ export function summarizeAlignment(a: EpochAlignment): string {
   }
   if (a.geographicSkipped) {
     return (
-      'Alignment: skipped — geographic (degree) coordinates cannot be rigidly ' +
+      'Alignment: skipped. Geographic (degree) coordinates cannot be rigidly ' +
       'aligned in the plane; reproject both epochs to a projected CRS first.'
     );
   }
@@ -764,7 +765,7 @@ export function summarizeAlignment(a: EpochAlignment): string {
       'independently (a plane or a single slope cannot separate a horizontal shift from a ' +
       'height change), so no shift was estimated and the clouds are compared as supplied. ' +
       'Registration uncertainty is not quantified.' +
-      (a.frameUnverified ? ' Indicative local-frame result — one or both epochs declare no CRS or vertical datum.' : '')
+      (a.frameUnverified ? ' Indicative local-frame result: one or both epochs declare no CRS or vertical datum.' : '')
     );
   }
   // Projected frame, unknown linear unit: the residual and shift were scaled by
@@ -778,19 +779,19 @@ export function summarizeAlignment(a: EpochAlignment): string {
     const unitNote =
       'the horizontal linear unit is unknown, so the shift and residual have no confirmed ' +
       'metre scale and are withheld; set the CRS linear unit (or reproject to a metre/foot CRS) to report them.';
-    if (a.refused) return `Alignment: refused — the solver fit residual exceeds the limit, so the clouds are compared as-is. Note: ${unitNote}`;
+    if (a.refused) return `Alignment: refused. The solver fit residual exceeds the limit, so the clouds are compared as-is. Note: ${unitNote}`;
     return !a.applied
-      ? `Alignment: withheld — the fit is not supported by the overlap or the correspondence distance, so the clouds are compared as-is. Note: ${unitNote}`
+      ? `Alignment: withheld. The fit is not supported by the overlap or the correspondence distance, so the clouds are compared as-is. Note: ${unitNote}`
       : `Aligned the after cloud horizontally (${a.yawDeg.toFixed(2)}° yaw over ${a.sampleCount} sampled points); vertical change preserved. Note: ${unitNote}`;
   }
   if (a.refused) {
-    return `Alignment: refused — solver fit residual ${a.solverResidualM.toFixed(2)} m exceeds the limit; comparing as-is (${residualClause('residual at the unshifted pose', a.appliedTransformResidualM, a)}).`;
+    return `Alignment: refused. Solver fit residual ${a.solverResidualM.toFixed(2)} m exceeds the limit; comparing as-is (${residualClause('residual at the unshifted pose', a.appliedTransformResidualM, a)}).`;
   }
   if (a.lowOverlap) {
-    return `Alignment: withheld — only ${(a.overlapFraction * 100).toFixed(0)}% of the sampled points registered (below ${(LOW_OVERLAP_FRACTION * 100).toFixed(0)}%), so the fit locked onto a subset; comparing as-is rather than shifting on a partial overlap.`;
+    return `Alignment: withheld. Only ${limitSharePercent(a.overlapFraction, [[LOW_OVERLAP_FRACTION * 100, true]])} of the sampled points registered (below ${(LOW_OVERLAP_FRACTION * 100).toFixed(0)}%), so the fit locked onto a subset; comparing as-is rather than shifting on a partial overlap.`;
   }
   if (a.unsupportedMove) {
-    return `Alignment: withheld — the fit moved the after cloud farther than the ${CORRESPONDENCE_SPACINGS}-point-spacing correspondence distance, so the data at the starting pose do not support it; comparing as-is.`;
+    return `Alignment: withheld. The fit moved the after cloud farther than the ${CORRESPONDENCE_SPACINGS}-point-spacing correspondence distance, so the data at the starting pose do not support it; comparing as-is.`;
   }
   // The shift at the before sample's centroid: the transform's translation is
   // about the world origin and is not a distance any point moved.
@@ -809,7 +810,7 @@ export function summarizeAlignment(a: EpochAlignment): string {
   // they say nothing about the relationship between the epochs, and a residual
   // quoted in metres reads as evidence of georeferenced agreement.
   return a.frameUnverified
-    ? `${base} Indicative local-frame result — one or both epochs declare no CRS or vertical datum, so this is not a georeferenced agreement.`
+    ? `${base} Indicative local-frame result: one or both epochs declare no CRS or vertical datum, so this is not a georeferenced agreement.`
     : base;
 }
 

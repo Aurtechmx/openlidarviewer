@@ -25,6 +25,7 @@ import { useBoxAsClip, type BoxToClipDeps } from './boxToClip';
 import { buildResultModel } from './measureResultModel';
 import { MeasureResultCard } from '../ui/MeasureResultCard';
 import { el } from '../ui/dom';
+import { matchesMobileLayout } from '../ui/isMobileDevice';
 import { seatClear, seatFit, watchSeat } from '../ui/hudSeat';
 import { copyToClipboard } from '../ui/clipboard';
 import type { MeasurementSummary } from '../render/measure/MeasureController';
@@ -33,11 +34,24 @@ import type { CrsService } from '../geo/CrsService';
 import { buildMeasureConfidenceContext } from './measureConfidenceContext';
 import type { Viewer } from '../render/Viewer';
 import type { MeasurePanel } from '../ui/MeasurePanel';
+import type { ClipMode } from '../render/clip/clipBox';
 
 /** The clip panel as the flow sees it. */
-export interface ClipFlowPanel {
+interface ClipFlowPanel {
   /** The Box tool's corner hint on the Clip page while a clipping box is drawn; null hides it. */
   setDrawHint?(text: string | null): void;
+  /** Whether a clip is on, and which side it keeps: its hidden points cannot take a corner. */
+  readonly enabled?: boolean;
+  readonly mode?: ClipMode;
+}
+
+/** The Box hint, with what an active clip does to the corner picks. */
+function drawHintWithClip(text: string, panel: ClipFlowPanel): string {
+  if (!panel.enabled) return text;
+  const note = panel.mode === 'keep-outside'
+    ? 'The clip hides points inside its box, so a corner cannot land there. Turn the clip off to draw across it.'
+    : 'The clip hides points outside its box, so a corner cannot land there. Turn the clip off to draw a larger box.';
+  return `${text.replace(/[.\s]+$/, '')}. ${note}`;
 }
 
 export interface ClipFlowDeps {
@@ -59,6 +73,10 @@ export interface ClipFlowDeps {
   readonly openDetails: (id: string) => void;
   /** Delete a measurement as its row's × does, with the same Undo offer. */
   readonly deleteMeasurement: (id: string) => void;
+  /** Open a profile in the Profile Workbench, the way its row's own button does. */
+  readonly openWorkbench?: (id: string) => void;
+  /** Whether the Profile Workbench can open now; it cannot in the phone layout. */
+  readonly canOpenWorkbench?: () => boolean;
   /** Defaults to the app's clipboard helper. */
   readonly copy?: (text: string) => Promise<boolean>;
   /** True while the camera looks straight down: a box completed then is a footprint. */
@@ -82,6 +100,8 @@ export interface ClipFlow {
   onMeasurementsChanged(): void;
   /** A different tool was activated: the result no longer applies. */
   dismissCard(): void;
+  /** The route moved on or off the Clip page; leaving it ends a clipping box still being drawn. */
+  setPageOpen(open: boolean): void;
   /** The scan closed. */
   reset(): void;
   dispose(): void;
@@ -140,6 +160,8 @@ export function createClipFlow(deps: ClipFlowDeps): ClipFlow {
     onDismiss: () => dismissCard(),
     // The card described a measurement that is gone; the list's Undo toast takes over.
     onDelete: (id) => { card.hide(); deps.deleteMeasurement(id); },
+    ...(deps.openWorkbench ? { onOpenWorkbench: deps.openWorkbench } : {}),
+    canOpenWorkbench: deps.canOpenWorkbench,
   });
   const lane = el('div', { className: 'olv-flow-lane' }, [card.element]);
   deps.overlay.append(lane);
@@ -172,7 +194,7 @@ export function createClipFlow(deps: ClipFlowDeps): ClipFlow {
       drawIntent = true;
       deps.setFootprintHint?.(true);
       unwatchHint?.();
-      unwatchHint = deps.watchHint?.((text) => { if (drawIntent) deps.clipPanel.setDrawHint?.(text); }) ?? null;
+      unwatchHint = deps.watchHint?.((text) => { if (drawIntent) deps.clipPanel.setDrawHint?.(drawHintWithClip(text, deps.clipPanel)); }) ?? null;
       deps.revealScene?.();
     },
     isolate,
@@ -189,15 +211,19 @@ export function createClipFlow(deps: ClipFlowDeps): ClipFlow {
         if (s.kind === 'box' && (drawIntent || deps.lookingDown?.() === true)) footprints.add(s.id);
         // A box that follows Draw clipping box is the one being isolated;
         // any other result leaves that intent for the box still to come.
-        card.show(buildResultModel(s, deps.scene()), s.kind === 'box' ? clipLabel() : 'Use as clipping region');
+        card.show(buildResultModel(s, deps.scene()), s.kind === 'box' ? clipLabel() : 'Use as clipping region', s.kind === 'box' && drawIntent);
         return;
       }
       lastId = s.id;
       // Edited or renamed in place: keep the card on the same figure as the list.
-      if (card.shownId === s.id) card.show(buildResultModel(s, deps.scene()), s.kind === 'box' ? clipLabel() : 'Use as clipping region');
+      if (card.shownId === s.id) card.show(buildResultModel(s, deps.scene()), s.kind === 'box' ? clipLabel() : 'Use as clipping region', s.kind === 'box' && drawIntent);
       else if (card.shownId !== null && !all.some((x) => x.id === card.shownId)) dismissCard();
     },
     dismissCard,
+    setPageOpen(open) {
+      // A box drawn after this is a measurement, with its own height and volume.
+      if (!open) endDraw();
+    },
     reset() {
       lastCount = 0;
       lastId = null;
@@ -221,8 +247,10 @@ export interface ClipFlowShell {
   /** False until the first scan resolves the (deferred) Viewer. */
   readonly ready: () => boolean;
   readonly activeLayerId: () => string | null;
+  /** The active scan's viewer id: a footprint clip reaches its full height even while it is hidden. */
+  readonly activeId?: () => string | null;
   readonly openPage: (page: 'clip' | 'measure', options?: { readonly reveal?: boolean }) => void;
-  readonly measurePanel: () => Pick<MeasurePanel, 'focusRow' | 'deleteRow'> | null;
+  readonly measurePanel: () => Pick<MeasurePanel, 'focusRow' | 'deleteRow' | 'openInWorkbench'> | null;
   /** The measurement mount's own delete, which does not wait for the panel chunk. */
   readonly deleteMeasurement: (id: string) => boolean;
   /** Flip Measure and record it, as the shell's scene-tool command does, without opening its page. */
@@ -244,7 +272,7 @@ export function createClipFlowFromShell(sh: ClipFlowShell): ClipFlow {
       measurements: () => v().measure.getMeasurements(),
       activeLayerId: sh.activeLayerId,
       layerCount: () => v().clouds().length,
-      verticalExtent: () => v().clipVerticalExtent(),
+      verticalExtent: () => v().clipVerticalExtent(sh.activeId?.()),
       adoptClip: (c) => sh.clipPanel.adoptBounds(c),
       openClipPage: () => sh.openPage('clip'),
       frameClip: () => { v().frameClip(); },
@@ -259,6 +287,14 @@ export function createClipFlowFromShell(sh: ClipFlowShell): ClipFlow {
     // The page is asked for to be read, so a phone sheet opens rather than drops.
     openDetails: (id) => { sh.openPage('measure', { reveal: true }); const p = sh.measurePanel(); if (p) p.focusRow(id); else sh.toast(`The Measurements list is not available. If it does not appear, reload the page; ${RELOAD_COST}`); },
     deleteMeasurement: (id) => sh.deleteMeasurement(id),
+    // The Measure page comes up first, as it does from the Results shelf, so the dock opens beside its row.
+    openWorkbench: (id) => {
+      sh.openPage('measure');
+      const p = sh.measurePanel();
+      if (!p) sh.toast(`The Measurements list is not available. If it does not appear, reload the page; ${RELOAD_COST}`);
+      else if (!p.openInWorkbench(id)) sh.toast('This profile cannot open in the Profile Workbench: it has no chart. Its row on the Measure page says why.');
+    },
+    canOpenWorkbench: () => typeof window === 'undefined' || !matchesMobileLayout(window.innerWidth, window.innerHeight, typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches),
     lookingDown: () => sh.ready() && looksDown(v().getCameraPose(), v().measure.worldUp),
     setFootprintHint: (on) => { if (sh.ready()) v().measure.boxFootprint = on; },
     watchHint: (fn) => (sh.ready() ? watchHintText(v().measureElements.hint, fn) : () => {}),

@@ -1,12 +1,11 @@
 /**
  * recommendedViewChipTiming.test.ts
  *
- * INSPECT-INSP-5: the recommended-view chip auto-hid after a fixed 9s with no
- * pause on hover or focus, so a keyboard user who Tabbed to the Apply button
- * and took more than ~9s to act had the chip vanish under them, silently
- * dropping focus to `<body>` with no relocation and no announcement.
+ * The recommended-view chip's auto-hide must not vanish under a keyboard user
+ * who Tabbed to the Apply button and takes more than ~9s to act, dropping
+ * focus to `<body>` with no relocation and no announcement.
  *
- * These tests pin the fix: the timer pauses while the chip is hovered or
+ * These tests check that the timer pauses while the chip is hovered or
  * focused (and resumes once neither is true), moving focus between the
  * chip's own buttons does not count as leaving it, and hiding while it holds
  * focus restores focus to whatever held it before the chip appeared.

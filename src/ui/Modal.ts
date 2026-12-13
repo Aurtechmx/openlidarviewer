@@ -14,6 +14,7 @@
  * Browser-bound (DOM) — not imported in Node tests.
  */
 
+import { returnFocus } from './focusReturn';
 import { el } from './dom';
 
 export interface ModalOptions {
@@ -183,7 +184,7 @@ export function wireDialogA11y(dialog: HTMLElement, opts: DialogA11yOptions): Di
       if (torn) return;
       torn = true;
       unstack();
-      if (restoreTo && document.contains(restoreTo)) restoreTo.focus();
+      returnFocus(restoreTo);
     },
   };
 }
@@ -240,7 +241,7 @@ export function openModal(opts: ModalOptions): ModalHandle {
       backdrop.remove();
     }
     // Restore focus to the trigger so keyboard users land back where they were.
-    if (restoreTo && document.contains(restoreTo)) restoreTo.focus();
+    returnFocus(restoreTo);
     opts.onClose?.();
   };
 
@@ -287,6 +288,14 @@ export interface ConfirmOptions {
   readonly alternateLabel?: string;
   /** Hover/focus explanation for the alternate button. */
   readonly alternateTip?: string;
+  /**
+   * True when confirming discards work, cannot be undone or may fail the tab.
+   * The confirm button is then drawn as amber text and the safe choice (the
+   * alternate when there is one, else Cancel) as the one bright button.
+   * Without it the confirm button is the bright one. Looks only: the order of
+   * the buttons, the focus on Cancel and what each resolves to are the same.
+   */
+  readonly risk?: boolean;
 }
 
 /** What a dialog with an alternate choice resolved to. Anything but a button press is `cancel`. */
@@ -329,20 +338,26 @@ export function openConfirmChoice(opts: ConfirmOptions): Promise<ConfirmChoice> 
         .map((line) => el('p', { className: 'olv-confirm-line', text: line })),
     );
 
+    // One bright button per dialog (99y6e-lit-shell.css): the confirm, or for
+    // a risky confirm the safe choice. Every other button is quiet text.
+    const GO = 'olv-lt-go is-plain';
+    const QUIET = 'olv-lt-quiet';
+    const risk = opts.risk === true;
+    const safe = risk ? (opts.alternateLabel ? 'alternate' : 'cancel') : 'confirm';
     const cancelBtn = el('button', {
-      className: 'olv-confirm-cancel',
+      className: `olv-confirm-cancel ${safe === 'cancel' ? GO : QUIET}`,
       text: opts.cancelLabel ?? 'Cancel',
       type: 'button',
       tip: opts.cancelTip ?? 'Close this dialog and take no action.',
     });
     const confirmBtn = el('button', {
-      className: 'olv-confirm-ok',
+      className: `olv-confirm-ok ${risk ? `${QUIET} is-risk` : GO}`,
       text: opts.confirmLabel ?? 'Continue',
       type: 'button',
       tip: opts.confirmTip ?? (opts.title ? `Proceed with: ${opts.title}` : 'Confirm and proceed.'),
     });
     const altBtn = opts.alternateLabel
-      ? el('button', { className: 'olv-confirm-cancel olv-confirm-alternate', text: opts.alternateLabel, type: 'button', tip: opts.alternateTip ?? opts.alternateLabel })
+      ? el('button', { className: `olv-confirm-cancel olv-confirm-alternate ${safe === 'alternate' ? GO : QUIET}`, text: opts.alternateLabel, type: 'button', tip: opts.alternateTip ?? opts.alternateLabel })
       : null;
     const footer = el('div', { className: 'olv-confirm-actions' }, altBtn ? [cancelBtn, altBtn, confirmBtn] : [cancelBtn, confirmBtn]);
 

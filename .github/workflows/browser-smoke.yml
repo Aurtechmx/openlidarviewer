@@ -17,6 +17,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Each job below names its own permissions. The top level grants nothing, so a
+# job added without a block gets no token rather than the repository default.
+permissions: {}
+
 jobs:
   webkit-smoke:
     runs-on: ubuntu-latest

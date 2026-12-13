@@ -161,7 +161,7 @@ export function createScanTypeControl(opts: ScanTypeControlOptions): ScanTypeCon
       if (isDetected) {
         btn.setAttribute(
           'aria-description',
-          `Detected automatically — the scan currently reads as ${EFFECTIVE_LABEL[detectedKind!].toLowerCase()}.`,
+          `Detected automatically: the scan currently reads as ${EFFECTIVE_LABEL[detectedKind!].toLowerCase()}.`,
         );
       } else {
         btn.removeAttribute('aria-description');
@@ -201,9 +201,9 @@ export function createScanTypeControl(opts: ScanTypeControlOptions): ScanTypeCon
     }
     let groupTitle: string;
     if (manual) {
-      groupTitle = `Treated as ${eff} — manual override of auto-detection.`;
+      groupTitle = `Treated as ${eff}: manual override of auto-detection.`;
     } else if (committed) {
-      groupTitle = `Auto-detected as ${eff} — the detected type is selected. Pick a different type if it's wrong.`;
+      groupTitle = `Auto-detected as ${eff}: the detected type is selected. Pick a different type if it's wrong.`;
     } else {
       groupTitle = `Auto-detected as ${eff}. Pick a type here if it's wrong.`;
     }

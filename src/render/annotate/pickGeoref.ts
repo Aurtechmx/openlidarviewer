@@ -92,3 +92,22 @@ export function annotationGeorefFor(
       : crsLabelFor(pick.cloud.metadata?.crs);
   return { ...georefFromPick(pick.cloud, pick.index, label), pickedCloud: pick.cloud };
 }
+
+/**
+ * The georef for a pin placed on a STREAMED scan. A streamed hit has no
+ * detailed pick, so the survey coordinate is the render-local point folded
+ * with the stream's render origin, as Inspect reports it, and the label is the
+ * stream's resolved CRS. Undefined with no stream, so the pin keeps only its
+ * viewer position.
+ */
+export function streamedAnnotationGeoref(
+  local: Vec3Object,
+  stream: { readonly name: string; readonly renderOrigin: readonly [number, number, number] } | null | undefined,
+  resolvedCrsLabel?: string | null,
+): AnnotationGeoref | undefined {
+  if (!stream) return undefined;
+  const [ox, oy, oz] = stream.renderOrigin;
+  const georef: AnnotationGeoref = { worldPosition: { x: local.x + ox, y: local.y + oy, z: local.z + oz }, layerId: stream.name };
+  if (resolvedCrsLabel) georef.crs = resolvedCrsLabel;
+  return georef;
+}

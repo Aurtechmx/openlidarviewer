@@ -4,22 +4,20 @@ import './scripts/lib/confineGit.mjs';
 import { defineConfig, minifySync, transformWithOxc, type Plugin, type PluginOption, type TransformResult } from 'vite';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import liveSourceTransform from 'vite-plugin-javascript-obfuscator';
 import { visualizer } from 'rollup-plugin-visualizer';
-import { requireBinaryOnPath } from './scripts/lib/binaryOnPath.mjs';
+import { resolveBuildSource, type BuildSource } from './scripts/lib/buildSource.mjs';
 import { buildSwPrecacheManifest } from './scripts/lib/swPrecacheManifest.mjs';
+import { stampServiceWorker, swBuildId } from './scripts/lib/swBuildStamp.mjs';
 import { stampSourceLinks } from './scripts/lib/sourceLink.mjs';
 import { embedOriginsStamp, parseEmbedOrigins, testSeamEnabled } from './scripts/lib/viteDefines.mjs';
 import {
   workerExcludePatterns,
   workerChunkPins,
-} from './src/workers/workerRegistry';
+} from './src/workers/workerRegistry.ts';
 
-// Spawned programs are resolved to an absolute path by reading PATH, so the
-// path that runs is a value this script can name rather than whatever the OS
-// picks up. See scripts/lib/binaryOnPath.mjs.
-const GIT = requireBinaryOnPath('git');
+const ROOT = fileURLToPath(new URL('.', import.meta.url));
 
 // Single source of truth for the app version — read from package.json at
 // build time and exposed to the app as the `__APP_VERSION__` global.
@@ -32,42 +30,27 @@ const pkg = JSON.parse(
  * `__BUILD_IDENTITY__` global (see src/build/buildIdentity.ts). This is what
  * lets an export record which BUILD produced it, not just which release.
  *
- * Honesty: git is queried best-effort, and only about this project: the
- * confineGit import above stops git's search at the project root, so a source
- * archive extracted inside another checkout does not take that checkout's
- * commit. On a tree with no `.git` the queries throw and `commit` stays the literal `'unknown'`,
- * `dirty` stays `false` — never a fabricated hash. `builtAt` honours
- * `SOURCE_DATE_EPOCH` so a reproducible build can pin the timestamp.
+ * The commit and the state of the tree come from scripts/lib/buildSource.mjs:
+ * git for a checkout (and only this project's, by the confineGit import above),
+ * the archive's own verified record for a source archive, and otherwise
+ * `commit: 'unknown'` with `dirty: null`. `builtAt` honours `SOURCE_DATE_EPOCH`
+ * so a reproducible build can pin the timestamp.
  */
-function resolveBuildIdentity(mode: string): {
+function resolveBuildIdentity(mode: string, source: BuildSource): {
   version: string;
   commit: string;
-  dirty: boolean;
+  dirty: boolean | null;
   builtAt: string;
   node: string;
   channel: string;
 } {
-  let commit = 'unknown';
-  let dirty = false;
-  try {
-    commit =
-      execFileSync(GIT, ['rev-parse', '--short', 'HEAD'], { stdio: ['ignore', 'pipe', 'ignore'] })
-        .toString()
-        .trim() || 'unknown';
-    dirty =
-      execFileSync(GIT, ['status', '--porcelain'], { stdio: ['ignore', 'pipe', 'ignore'] })
-        .toString()
-        .trim().length > 0;
-  } catch {
-    // git unavailable (e.g. a source-tarball build) — stay 'unknown' / false.
-  }
   const epoch = process.env.SOURCE_DATE_EPOCH;
   const builtAt =
     epoch && /^\d+$/.test(epoch)
       ? new Date(Number(epoch) * 1000).toISOString()
       : new Date().toISOString();
   const channel = mode === 'live' ? 'live' : mode === 'development' ? 'dev' : 'plain';
-  return { version: pkg.version, commit, dirty, builtAt, node: process.version, channel };
+  return { version: pkg.version, commit: source.commit, dirty: source.dirty, builtAt, node: process.version, channel };
 }
 
 /**
@@ -147,6 +130,13 @@ function liveSourceTransformPlugin(): Plugin {
       // The string array would keep that name in the shipped table after the
       // export itself is dropped, so the module stays out of the transform.
       /render\/perf\/governorHook\.ts/,
+      // The sheet font loader reaches the transform with its four
+      // `new URL(...)` asset references already replaced by asset
+      // placeholders whose ids vary from build to build. The seeded
+      // string array then lays the module out differently each time, and
+      // the chunk names that import it change with it, so two builds of
+      // the same source differed in 31 file names.
+      /export\/sheetKit\/fonts\.ts/,
       // ── Performance exclusions (v0.5.3) ────────────────────────────────
       // The stringArray pass rewrites property access (`obj.prop` →
       // `obj[decode(n)]`) and built-in calls (`Math.hypot` →
@@ -312,7 +302,7 @@ function thirdPartyNotices() {
       // deploy archive carry the licence the work is offered under.
       const licence = readFileSync(new URL('./LICENSE', import.meta.url), 'utf8');
       this.emitFile({ type: 'asset', fileName: 'LICENSE', source: licence });
-      const privacy = readFileSync(new URL('./PRIVACY.md', import.meta.url), 'utf8');
+      const privacy = readFileSync(new URL('./docs/governance/PRIVACY.md', import.meta.url), 'utf8');
       this.emitFile({ type: 'asset', fileName: 'PRIVACY.md', source: privacy });
     },
   };
@@ -330,7 +320,7 @@ function thirdPartyNotices() {
  * from, so the source offer names the running version rather than whatever
  * the default branch holds later.
  */
-function creditsSourceLink(identity: { version: string; commit: string; dirty: boolean }) {
+function creditsSourceLink(identity: { version: string; commit: string; dirty: boolean | null }) {
   let outDir = 'dist';
   return {
     name: 'olv-credits-source-link',
@@ -347,13 +337,30 @@ function creditsSourceLink(identity: { version: string; commit: string; dirty: b
   };
 }
 
+/** The build's identity as a file, so a served or archived build can be matched to its release. */
+function buildIdentityFile(identity: object, source: BuildSource) {
+  return {
+    name: 'olv-build-identity-file',
+    apply: 'build' as const,
+    writeBundle(options: { dir?: string }): void {
+      const record = { project: 'openlidarviewer', ...identity, commitFull: source.commitFull, sourceKind: source.sourceKind, sourceFileListSha256: source.fileListSha256 };
+      writeFileSync(join(options.dir ?? 'dist', 'build-identity.json'), `${JSON.stringify(record, null, 2)}\n`);
+    },
+  };
+}
+
 function swPrecacheManifest() {
   return {
     name: 'olv-sw-precache-manifest',
     apply: 'build' as const,
     writeBundle(options: { dir?: string }): void {
       const dir = options.dir ?? 'dist';
-      writeFileSync(join(dir, 'sw-precache.json'), JSON.stringify(buildSwPrecacheManifest(dir)) + '\n');
+      const manifest = JSON.stringify(buildSwPrecacheManifest(dir)) + '\n';
+      writeFileSync(join(dir, 'sw-precache.json'), manifest);
+      // The emitted worker carries this build's identifier (see swBuildStamp.mjs).
+      // Stamped from the source file, so a repeated write gives the same bytes.
+      const source = readFileSync(new URL('./public/sw.js', import.meta.url), 'utf8');
+      writeFileSync(join(dir, 'sw.js'), stampServiceWorker(source, swBuildId(manifest)));
     },
   };
 }
@@ -430,8 +437,9 @@ function chunkEmissionGuard(devFlags: boolean, testSeam: boolean) {
     // one fails the build loudly here, and can no longer arise from a worker
     // missed off a hand-maintained list.
     ...workerChunkPins(),
-    // `loadLas.ts` lazy-imports `lazDecode` (laz-perf JS + embedded WASM) so
-    // uncompressed `.las` files never download the decompressor.
+    // `loadLas.ts` lazy-imports `lazDecode` (the embedded WASM and the decode
+    // glue; the laz-perf JS rides vendor-laz) so uncompressed `.las` files
+    // never download the decompressor.
     'lazDecode',
     // `perf/navDriverLoader.ts` lazy-imports the `?benchmark=nav` camera driver.
     // The live build compiles `?benchmark=nav` out (__OLV_DEV_FLAGS__), so the
@@ -459,10 +467,17 @@ function chunkEmissionGuard(devFlags: boolean, testSeam: boolean) {
     '/pdf-lib/',
     '/@pdf-lib/',
     '/pako/',
+    // pdf.js must only arrive with an export dialog's preview.
+    '/pdfjs-dist/',
     // laz-perf decompressor must only arrive via lazDecode.
     '/laz-perf/',
     'src/io/lazPerfWasm.ts',
     'src/io/lazDecode.ts',
+    // The Draco decoder must only arrive when a Draco glTF is opened.
+    '/draco3d/',
+    'src/io/draco/dracoDecoderWasm.ts',
+    'src/io/draco/dracoDecoderModule.ts',
+    'src/io/draco/gltfDracoDecode.ts',
     // Visual Export Studio orchestration must only arrive via export chunk.
     'src/export/index.ts',
     'src/export/ExportRegistry.ts',
@@ -592,7 +607,8 @@ function bundleAnalyzer(): PluginOption {
 }
 
 export default defineConfig(({ mode }) => {
-  const buildIdentity = resolveBuildIdentity(mode);
+  const buildSource = resolveBuildSource(ROOT, { version: pkg.version });
+  const buildIdentity = resolveBuildIdentity(mode, buildSource);
   const { origins: embedOrigins, dropped: embedDropped } = parseEmbedOrigins(process.env.OLV_EMBED_ORIGINS);
   if (embedDropped.length > 0) {
     console.warn(`[embed] OLV_EMBED_ORIGINS ignored (not http(s) origins): ${embedDropped.join(', ')}`);
@@ -645,10 +661,14 @@ export default defineConfig(({ mode }) => {
         //
         //   vendor-laz       — laz-perf JS bindings. Reached through
         //                       `io/lazDecode.ts` (LAZ open + EPT laszip
-        //                       tile decode). The 286 KB WASM blob itself
-        //                       lives in `lazPerfWasm.ts` and is grouped
-        //                       into the same chunk by its module path so
-        //                       both pieces ship together.
+        //                       tile decode). The 286 KB base64 WASM in
+        //                       `lazPerfWasm.ts` is not in this chunk: it
+        //                       is inlined in the `lazDecode` chunk that
+        //                       imports it. manualChunks applies to the
+        //                       main build only, so each worker build that
+        //                       decodes LAZ (parse, COPC, EPT laszip, LAZ
+        //                       chunk, out-of-core indexer) inlines its own
+        //                       copy of the bindings and the WASM.
         //
         //   vendor-three-*   — `three.webgpu.js` is the unavoidable warning
         //                       (~1.1 MB). Pinning it lets the smaller
@@ -667,9 +687,9 @@ export default defineConfig(({ mode }) => {
           if (id.includes('node_modules/@pdf-lib/fontkit/')) return 'vendor-fontkit';
           if (id.includes('node_modules/@pdf-lib/')) return 'vendor-pdf';
           if (id.includes('node_modules/pako/')) return 'vendor-pdf';
-          // LAZ decompressor (JS glue) — the WASM blob lives at
-          // src/io/lazPerfWasm.ts and is naturally co-resident in the
-          // `lazDecode` chunk that imports it.
+          // LAZ decompressor (JS glue). The WASM blob in
+          // src/io/lazPerfWasm.ts is not matched here, so it is inlined in
+          // the `lazDecode` chunk that imports it.
           if (id.includes('node_modules/laz-perf/')) return 'vendor-laz';
           // Three.js webgpu backend — vendor-only, unavoidable size.
           if (id.includes('node_modules/three/build/three.webgpu')) {
@@ -750,6 +770,7 @@ export default defineConfig(({ mode }) => {
     creditsSourceLink(buildIdentity) as PluginOption,
     fontPreload() as PluginOption,
     embedOriginsStampPlugin(embedOrigins) as PluginOption,
+    buildIdentityFile(buildIdentity, buildSource) as PluginOption,
     swPrecacheManifest() as PluginOption,
     ...(mode === 'live' ? [liveSourceTransformPlugin() as PluginOption] : []),
     bundleAnalyzer(),

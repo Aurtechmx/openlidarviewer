@@ -86,6 +86,7 @@ import { resolve, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { binaryOnPath, requireBinaryOnPath } from './lib/binaryOnPath.mjs';
+import { readSourceIdentity } from './lib/sourceIdentity.mjs';
 
 // Resolve the helpers we spawn to absolute paths up front, so neither the npm
 // child nor the git provenance call is dispatched through a possibly-writable
@@ -205,6 +206,20 @@ function git(...argv) {
 }
 
 /**
+ * Without git, the identity a source archive carries, but only while every file
+ * still matches its inventory. An absent, invalid or modified record gives null,
+ * so such a tree stays flagged as an unidentified archive.
+ */
+let archiveIdentityCache;
+function verifiedArchiveIdentity() {
+  if (archiveIdentityCache === undefined) {
+    const read = readSourceIdentity(ROOT);
+    archiveIdentityCache = read.status === 'verified' ? read.identity : null;
+  }
+  return archiveIdentityCache;
+}
+
+/**
  * The reproducible run stamp, resolved exactly as scripts/package.sh resolves
  * SOURCE_DATE_EPOCH: the environment override first, then HEAD's committer time,
  * then the wall clock. The source is recorded so a reader knows which one held.
@@ -217,6 +232,10 @@ function resolveEpoch() {
   const committed = git('show', '-s', '--format=%ct', 'HEAD');
   if (committed && /^\d+$/.test(committed)) {
     return { epoch: Number.parseInt(committed, 10), source: 'git:HEAD-committer-time' };
+  }
+  const archived = committed === null ? verifiedArchiveIdentity() : null;
+  if (archived && Number.isSafeInteger(archived.sourceDateEpoch) && archived.sourceDateEpoch >= 0) {
+    return { epoch: archived.sourceDateEpoch, source: 'archive:source-identity' };
   }
   return { epoch: Math.floor(Date.now() / 1000), source: 'wall-clock-fallback' };
 }
@@ -285,13 +304,15 @@ function provenanceStep(stamp) {
   const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
   const sha = git('rev-parse', 'HEAD');
   const inRepo = sha !== null;
+  const archived = inRepo ? null : verifiedArchiveIdentity();
+  const commit = inRepo ? sha : archived?.commit ?? null;
   const { pins, sbom } = sbomProvenance();
 
   const data = {
-    commit: inRepo ? sha : 'unavailable — archive',
-    commitShort: inRepo ? sha.slice(0, 12) : 'unavailable — archive',
+    commit: commit ?? 'unavailable — archive',
+    commitShort: commit ? commit.slice(0, 12) : 'unavailable — archive',
     commitDate: inRepo ? git('show', '-s', '--format=%cI', 'HEAD') : null,
-    mode: inRepo ? 'git' : 'archive',
+    mode: inRepo ? 'git' : archived ? 'archive-verified' : 'archive',
     reproducibleTimestamp: { epoch: stamp.epoch, iso: stamp.iso, source: stamp.source },
     app: { name: pkg.name, version: pkg.version },
     node: process.version,
@@ -313,7 +334,7 @@ function provenanceStep(stamp) {
     script: null,
     mandatory: false,
     status: 'recorded',
-    degraded: !inRepo,
+    degraded: commit === null,
     exitCode: 0,
     summary,
     numbers: { primary: null, all: [] },

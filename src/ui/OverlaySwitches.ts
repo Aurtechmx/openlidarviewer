@@ -27,7 +27,7 @@ export function createOverlaySwitches(registry: OverlayRegistry): OverlaySwitche
     const focusedId = (document.activeElement as HTMLElement | null | undefined)?.dataset?.overlayId ?? null;
     const checks = new Map<string, HTMLInputElement>();
     list.replaceChildren(
-      ...entries.map((entry) => {
+      ...entries.flatMap((entry) => {
         const on = entry.get();
         const check = document.createElement('input');
         check.type = 'checkbox';
@@ -45,7 +45,13 @@ export function createOverlaySwitches(registry: OverlayRegistry): OverlaySwitche
           name,
         ]);
         row.dataset.overlayId = entry.id;
-        return row;
+        // A held overlay keeps the user's choice in the box and says why it is not drawn.
+        const why = entry.note?.() ?? null;
+        if (!why) return [row];
+        const note = el('p', { className: 'olv-lt-note olv-overlay-note', text: why });
+        note.id = `olv-overlay-note-${entry.id}`;
+        check.setAttribute('aria-describedby', note.id);
+        return [row, note];
       }),
     );
     if (focusedId) checks.get(focusedId)?.focus();

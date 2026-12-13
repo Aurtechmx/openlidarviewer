@@ -1,0 +1,356 @@
+/* Run card (src/ui/runCard.ts): what a running analysis shows in place of
+   its status text. One dark box: the emblem in a ring, a title with the
+   elapsed time under it, a Cancel when the run has one, and for a terrain
+   run the stage track across the card.
+
+   The box and the rings inside it are drawn with inset shadows, not borders,
+   so the card can sit inside a bordered section of the rail without adding
+   a level of boxes. Forced colours drops shadows, so real borders return
+   there. */
+.olv-run-card {
+  box-sizing: border-box;
+  display: flex; flex-direction: column;
+  gap: var(--space-lg);
+  min-width: 0;
+  padding: 14px;
+  border: 0;
+  border-radius: var(--radius-xl);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  background: var(--well);
+  color: var(--text);
+  text-align: left;
+}
+.olv-run-card-head {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  column-gap: var(--space-xl);
+  row-gap: var(--space-2xs);
+  align-items: center;
+  min-width: 0;
+}
+/* The card's own emblem (createRunEmblem), 42 px: a faint ring that does not
+   move, three dots on it turning clockwise once every 2.8 s, two smaller
+   dots inside turning the other way every 4.2 s, and a core that pulses under
+   a small highlight. Transform only; nothing flashes. */
+.olv-run-card-mark {
+  grid-column: 1; grid-row: 1 / span 2;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 42px; height: 42px;
+}
+.olv-run-card-mark .olv-busy-scan {
+  display: block;
+  width: 42px; height: 42px;
+  margin: 0;
+  vertical-align: 0;
+}
+.olv-rce-ring { stroke: var(--hairline-strong); stroke-width: 1.5; }
+.olv-rce-out circle { fill: var(--cyan); }
+.olv-rce-in circle { fill: var(--cyan); }
+.olv-rce-core circle:first-child { fill: var(--accent); }
+.olv-rce-core circle:last-child { fill: var(--ice); opacity: 0.8; }
+.olv-rce-out {
+  transform-box: view-box; transform-origin: center;
+  animation: olv-rce-turn 2.8s linear infinite;
+}
+.olv-rce-in {
+  transform-box: view-box; transform-origin: center;
+  animation: olv-rce-turn-back 4.2s linear infinite;
+}
+.olv-rce-core {
+  transform-box: fill-box; transform-origin: center;
+  animation: olv-rce-pulse 2.8s ease-in-out infinite;
+}
+@keyframes olv-rce-turn { to { transform: rotate(360deg); } }
+@keyframes olv-rce-turn-back { to { transform: rotate(-360deg); } }
+@keyframes olv-rce-pulse {
+  0%, 100% { transform: scale(0.86); }
+  50% { transform: scale(1); }
+}
+.olv-run-card-title {
+  grid-column: 2; grid-row: 1;
+  align-self: end;
+  min-width: 0;
+  font: 500 var(--text-lg) / 1.25 var(--font);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+/* One fixed row, so the card keeps its height before the first second and
+   as the digits change (the fact line is mono with tabular figures). */
+.olv-run-card-elapsed.olv-busy-wait {
+  grid-column: 2; grid-row: 2;
+  align-self: start;
+  min-height: 1.35em;
+  margin: 0;
+  color: var(--lt-ink);
+  white-space: nowrap;
+}
+.olv-run-card-head > button {
+  grid-column: 3; grid-row: 1 / span 2;
+  align-self: center;
+}
+/* The track spans the card. Its dots take their ring from a shadow. */
+.olv-run-card .olv-lt-track { width: 100%; }
+.olv-run-card .olv-lt-dot {
+  border: 0;
+  box-shadow: inset 0 0 0 1.5px var(--lt-ring);
+}
+.olv-run-card .olv-lt-dot.is-done { box-shadow: 0 0 14px color-mix(in srgb, var(--lt-glow) 70%, transparent); }
+.olv-run-card .olv-lt-dot.is-next {
+  box-shadow: inset 0 0 0 1.5px var(--cyan);
+  animation: olv-run-card-ping 1.8s infinite;
+}
+@keyframes olv-run-card-ping {
+  0% { box-shadow: inset 0 0 0 1.5px var(--cyan), 0 0 0 0 color-mix(in srgb, var(--cyan) 60%, transparent); }
+  70% { box-shadow: inset 0 0 0 1.5px var(--cyan), 0 0 0 9px color-mix(in srgb, var(--cyan) 0%, transparent); }
+  100% { box-shadow: inset 0 0 0 1.5px var(--cyan), 0 0 0 0 color-mix(in srgb, var(--cyan) 0%, transparent); }
+}
+/* Hosts: the card replaces a line of text, so the line's own type and
+   spacing step aside. */
+.olv-analyse-status:has(> .olv-run-card),
+.olv-observatory-status:has(> .olv-run-card),
+.olv-flow-busy:has(> .olv-run-card) { display: block; margin-inline: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .olv-run-card .olv-lt-dot.is-next { animation: none; }
+  .olv-rce-out, .olv-rce-in, .olv-rce-core { animation: none; }
+}
+@media (forced-colors: active) {
+  .olv-run-card { border: 1px solid CanvasText; box-shadow: none; }
+  .olv-busy-scan--run circle { fill: CanvasText; }
+  .olv-busy-scan--run .olv-rce-ring { fill: none; stroke: CanvasText; }
+  .olv-run-card .olv-lt-dot { border: 1.5px solid CanvasText; box-shadow: none; animation: none; }
+}
+
+/* Contours in 3D card (src/ui/contourLayerCard.ts): the display controls of
+   the contour layer. A header with a slim switch; shown, a drawing of the two
+   line styles, two thin sliders, the index line choice as two text options,
+   and Reset while a setting differs from its default. The card edge is a
+   shadow for the same reason as the run card's. Visible controls stay slim on
+   touch screens; their hit areas grow with padding. */
+.olv-contour3d {
+  box-sizing: border-box;
+  display: flex; flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  margin-top: var(--space-lg);
+  padding: var(--space-2xl);
+  border: 0;
+  border-radius: var(--radius-xl);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  background: var(--well);
+}
+.olv-contour3d-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-xl);
+  min-width: 0;
+}
+.olv-contour3d .olv-contour3d-title {
+  min-width: 0;
+  font: 500 var(--text-lg) / 1.25 var(--font);
+  letter-spacing: 0;
+  color: var(--text);
+}
+.olv-contour3d > .olv-lt-note { margin: 0; }
+
+/* Switch: the state word, then a 26 x 14 track with a 10 px thumb. */
+.olv-contour3d-switch {
+  appearance: none;
+  flex: none;
+  display: inline-flex; align-items: center;
+  gap: var(--space-md);
+  margin: 0; padding: var(--space-2xs) 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-faint);
+  font: 500 var(--text-sm) / 1 var(--font);
+  cursor: pointer;
+  user-select: none;
+}
+.olv-contour3d-switch[aria-checked="true"] { color: var(--text); }
+.olv-contour3d-switch-track {
+  position: relative;
+  flex: none;
+  width: 26px; height: 14px;
+  border-radius: var(--radius-pill);
+  background: var(--hairline-strong);
+}
+.olv-contour3d-switch-track::after {
+  content: "";
+  position: absolute; top: 2px; left: 2px;
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  transition: transform 120ms ease-out;
+}
+.olv-contour3d-switch[aria-checked="true"] .olv-contour3d-switch-track {
+  background: color-mix(in srgb, var(--accent) 45%, var(--well));
+}
+.olv-contour3d-switch[aria-checked="true"] .olv-contour3d-switch-track::after {
+  background: var(--cyan);
+  transform: translateX(12px);
+}
+.olv-contour3d-switch:focus-visible,
+.olv-contour3d-option:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.olv-contour3d-body {
+  display: flex; flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.olv-contour3d-body[hidden] { display: none; }
+
+/* The drawing. Line colours and weights are set by the module from the
+   scene's own values; only the words are styled here. */
+.olv-contour-fig {
+  display: block;
+  width: 100%; height: auto;
+  max-width: 227px;
+  align-self: center;
+  overflow: visible;
+}
+.olv-contour-fig-label {
+  font: 500 var(--text-micro) / 1 var(--font);
+  fill: var(--text-faint);
+}
+.olv-contour-fig-label.is-index { fill: var(--text); }
+
+/* Slider rows: label and value on one line, the slider under it. */
+.olv-contour3d .olv-contour3d-field {
+  display: flex; flex-direction: column; align-items: stretch;
+  gap: var(--space-md);
+  min-width: 0;
+}
+.olv-contour3d-field-head {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: var(--space-md);
+  min-width: 0;
+}
+.olv-contour3d-field-label {
+  display: inline-flex; align-items: baseline;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+.olv-contour3d .olv-analyse-layer-tag,
+.olv-contour3d-index-label {
+  width: auto;
+  font: 500 var(--text-sm) / 1.3 var(--font);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text);
+}
+.olv-contour3d-hint {
+  font-size: var(--text-sm); line-height: var(--leading-body);
+  color: var(--text-faint);
+}
+.olv-contour3d .olv-analyse-layer-val {
+  width: auto;
+  font-size: var(--text-sm);
+  text-align: right;
+  white-space: nowrap;
+}
+.olv-contour3d input[type='range'] {
+  flex: none;
+  width: 100%;
+  margin: 0;
+}
+/* Thin slider: a 2 px track and a 12 px disc. Forced colours keeps the
+   native control, so the whole look sits behind this query. */
+@media (forced-colors: none) {
+  .olv-contour3d input[type='range'] {
+    appearance: none;
+    height: 16px;
+    background: transparent;
+    cursor: pointer;
+  }
+  .olv-contour3d input[type='range']::-webkit-slider-runnable-track {
+    height: 2px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--accent) 40%, var(--hairline-strong));
+  }
+  .olv-contour3d input[type='range']::-webkit-slider-thumb {
+    appearance: none;
+    width: 12px; height: 12px;
+    margin-top: -5px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--cyan);
+  }
+  .olv-contour3d input[type='range']::-moz-range-track {
+    height: 2px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--accent) 40%, var(--hairline-strong));
+  }
+  .olv-contour3d input[type='range']::-moz-range-thumb {
+    width: 12px; height: 12px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--cyan);
+  }
+  .olv-contour3d input[type='range']:focus-visible {
+    outline: var(--focus-ring);
+    outline-offset: var(--focus-ring-offset);
+    border-radius: var(--radius-sm);
+  }
+}
+
+/* Index lines: the label at the left, two text options at the right. The
+   chosen one is bright with a cyan underline. */
+.olv-contour3d .olv-contour3d-index {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: var(--space-xl);
+  min-width: 0;
+}
+.olv-contour3d-options {
+  display: inline-flex; align-items: center;
+  gap: 14px;
+}
+.olv-contour3d-option {
+  appearance: none;
+  margin: 0; padding: var(--space-xs) 0 var(--space-md);
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--text-faint);
+  font: 500 var(--text-sm) / 1.2 var(--font);
+  cursor: pointer;
+}
+.olv-contour3d-option:hover { color: var(--text); }
+/* The underline is the text's own, so it is as wide as the word however
+   large the hit area is. */
+.olv-contour3d-option[aria-checked="true"] {
+  color: var(--text);
+  text-decoration: underline 1.5px var(--cyan);
+  text-underline-offset: 6px;
+}
+.olv-contour3d .olv-contour3d-reset { align-self: flex-end; }
+.olv-contour3d-reset[hidden] { display: none; }
+
+/* Phone and touch: 44 px hit areas, the visible controls unchanged. */
+@media (pointer: coarse), (max-width: 767px) {
+  .olv-contour3d-switch { min-height: var(--target-touch); padding-inline-start: var(--space-md); }
+  .olv-contour3d-head { margin-block: calc(var(--space-xl) * -1); }
+  .olv-contour3d-option {
+    min-width: var(--target-touch); min-height: var(--target-touch);
+  }
+  .olv-contour3d-options { gap: var(--space-2xs); margin-block: calc(var(--space-xl) * -1); margin-inline-end: -6px; }
+  .olv-contour3d input[type='range'] { height: var(--target-touch); margin-block: -14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .olv-contour3d-switch-track::after { transition: none; }
+}
+@media (forced-colors: active) {
+  .olv-contour3d { border: 1px solid CanvasText; box-shadow: none; }
+  .olv-contour3d-switch-track { border: 1px solid ButtonText; background: Canvas; }
+  .olv-contour3d-switch-track::after { background: ButtonText; }
+  .olv-contour3d-switch[aria-checked="true"] .olv-contour3d-switch-track { background: Highlight; }
+  .olv-contour3d-switch[aria-checked="true"] .olv-contour3d-switch-track::after { background: HighlightText; }
+  .olv-contour3d-option[aria-checked="true"] { text-decoration-color: Highlight; }
+  .olv-contour-fig path { stroke: CanvasText; }
+  .olv-contour-fig-label { fill: CanvasText; }
+}

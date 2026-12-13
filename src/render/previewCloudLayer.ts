@@ -19,15 +19,22 @@
  * the Viewer's point-mesh builder, and owns its three.js objects.
  */
 
-import * as THREE from 'three/webgpu';
+import {
+  DynamicDrawUsage,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  Material,
+  Mesh,
+  Object3D,
+} from 'three/webgpu';
 import { colorByElevation } from './colorModes';
 import { writeFloatColorsInto } from './colorEncode';
 
 export { PREVIEW_MAX_POINTS } from './previewLimits';
 
 export interface PreviewLayerHost {
-  add(object: THREE.Object3D): void;
-  remove(object: THREE.Object3D): void;
+  add(object: Object3D): void;
+  remove(object: Object3D): void;
   requestFrame(): void;
 }
 
@@ -53,13 +60,13 @@ export interface PreviewLayerSpec {
 export type PointMeshBuilder = (
   positions: Float32Array,
   colorsU8: Uint8Array,
-) => { mesh: THREE.Mesh; material: THREE.Material; colorAttr: THREE.InstancedBufferAttribute };
+) => { mesh: Mesh; material: Material; colorAttr: InstancedBufferAttribute };
 
 export class PreviewCloudLayer {
-  private readonly _mesh: THREE.Mesh;
-  private readonly _material: THREE.Material;
-  private readonly _positions: THREE.InstancedBufferAttribute;
-  private readonly _colors: THREE.InstancedBufferAttribute;
+  private readonly _mesh: Mesh;
+  private readonly _material: Material;
+  private readonly _positions: InstancedBufferAttribute;
+  private readonly _colors: InstancedBufferAttribute;
   private readonly _capacity: number;
   private readonly _stride: number;
   private readonly _upAxis: 0 | 1 | 2;
@@ -85,10 +92,10 @@ export class PreviewCloudLayer {
     this._mesh = mesh;
     this._material = material;
     this._colors = colorAttr;
-    this._positions = mesh.geometry.getAttribute('aPos') as THREE.InstancedBufferAttribute;
-    this._positions.setUsage(THREE.DynamicDrawUsage);
-    this._colors.setUsage(THREE.DynamicDrawUsage);
-    (mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = 0;
+    this._positions = mesh.geometry.getAttribute('aPos') as InstancedBufferAttribute;
+    this._positions.setUsage(DynamicDrawUsage);
+    this._colors.setUsage(DynamicDrawUsage);
+    (mesh.geometry as InstancedBufferGeometry).instanceCount = 0;
     host.add(mesh);
   }
 
@@ -148,7 +155,7 @@ export class PreviewCloudLayer {
     this._colors.addUpdateRange(base, take * 3);
     this._colors.needsUpdate = true;
     this._count += take;
-    (this._mesh.geometry as THREE.InstancedBufferGeometry).instanceCount = this._count;
+    (this._mesh.geometry as InstancedBufferGeometry).instanceCount = this._count;
     this._host.requestFrame();
   }
 

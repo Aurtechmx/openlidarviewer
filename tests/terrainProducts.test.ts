@@ -87,7 +87,7 @@ describe('terrainProducts', () => {
     const a = assessment({
       status: 'Limited',
       exportReadiness: 'Preview',
-      exportReason: 'surface quality is below export grade — validate before hand-off',
+      exportReason: 'surface quality is below export grade; validate before hand-off',
       reason: surfaceLine,
     });
     const products = terrainProducts(a, recommendedWorkflows(a));
@@ -145,7 +145,7 @@ describe('terrainProducts', () => {
     const a = assessment({
       status: 'Limited',
       exportReadiness: 'Preview',
-      exportReason: 'surface quality is below export grade — validate before hand-off',
+      exportReason: 'surface quality is below export grade; validate before hand-off',
       reason: 'Insufficient quality for reliable terrain products — 61% of the grid has no data.',
     });
     const workflows = recommendedWorkflows(a);

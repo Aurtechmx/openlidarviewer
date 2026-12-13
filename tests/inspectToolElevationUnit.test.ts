@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import * as THREE from 'three/webgpu';
 import { InspectTool } from '../src/render/InspectTool';
-import { makePointInfo, worldCoordLabels } from '../src/render/pointInfo';
+import { heightRowLabel, makePointInfo, worldCoordLabels } from '../src/render/pointInfo';
 import type { ResolvedCrs } from '../src/geo/CoordinateTypes';
 
 import { FakeEl, installFakeDom } from './support/measurePanelDom';
@@ -42,7 +42,7 @@ function elevationRowValues(card: FakeEl): string[] {
   for (const row of card.querySelectorAll('.olv-inspect-row')) {
     const label = row.querySelector('.olv-inspect-row-label')?.textContent ?? '';
     const value = row.querySelector('.olv-inspect-row-value')?.textContent ?? '';
-    if (label === 'Elevation') out.push(value);
+    if (label === heightRowLabel(geoFootHeight)) out.push(value);
   }
   return out;
 }
@@ -66,19 +66,20 @@ describe('InspectTool elevation-row unit', () => {
       classification: null,
       rgb: null,
     });
+    tool.setCoordinateContext({ crs: geoFootHeight });
     (tool as unknown as { _selected: unknown })._selected = {
       info,
       world: new THREE.Vector3(-100, 40, 123.456),
     };
 
-    // Triggers a card repaint with the new context.
-    tool.setCoordinateContext({ crs: geoFootHeight });
+    // Paints the card under that context.
+    (tool as unknown as { _fillCard(i: unknown): void })._fillCard(info);
 
     const zUnit = worldCoordLabels(geoFootHeight).zUnit;
     expect(zUnit).toBe(' ft');
 
     const elevValues = elevationRowValues(tool.card as unknown as FakeEl);
-    // The UTM group's Elevation row exists and carries the CRS-aware unit.
+    // The height row (shown once, in the World group) carries the CRS-aware unit.
     expect(elevValues.length).toBeGreaterThan(0);
     for (const v of elevValues) {
       expect(v.endsWith(zUnit)).toBe(true);

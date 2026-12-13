@@ -4,14 +4,14 @@ import { dropDenseGridPly, showWorkspaceMode } from './helpers';
 /**
  * exportFailureStates.spec.ts
  *
- * Visible-state coverage for the "exports" lane audit findings.
+ * Visible-state coverage for export failures.
  *
- *  - OUTPUT-F5: a point-cloud format button must disable itself for the
+ *  - A point-cloud format button must disable itself for the
  *    duration of its own click, so a rapid double-click cannot fire a second,
  *    concurrent export — and the button releases again afterwards.
  *
- * ANALYSIS-F3 / OUTPUT-F2 (Contour Studio DEM export flashing "Export
- * failed" on a chunk-load failure, then restoring) is covered instead by
+ * Contour Studio DEM export flashing "Export
+ * failed" on a chunk-load failure, then restoring, is covered instead by
  * four unit tests in tests/contourExportAdapter.test.ts, one per export
  * product, driving ContourExportAdapter._busy against a host whose method
  * rejects. An e2e version of this scenario was tried here with both
@@ -25,7 +25,7 @@ import { dropDenseGridPly, showWorkspaceMode } from './helpers';
  * than shipped as a red or flaky spec.
  */
 
-test('a point-cloud format button disables itself for its own export and releases afterwards (OUTPUT-F5)', async ({
+test('a point-cloud format button disables itself for its own export and releases afterwards', async ({
   page,
 }) => {
   await page.goto('/?test=1');

@@ -334,6 +334,28 @@ export function drawClassScopeBanner(
   ctx.restore();
 }
 
+/** The credits the drawn sources ask for, small at the bottom right, whole: the type shrinks to fit the image. */
+function drawSourceCredits(ctx: CanvasRenderingContext2D, credits: readonly string[]): void {
+  const room = ctx.canvas.width - 2 * CREDIT_PAD;
+  credits.forEach((c, i) => {
+    ctx.save();
+    const font = (px: number): string => `500 ${px}px system-ui, -apple-system, sans-serif`;
+    ctx.font = font(CREDIT_FONT);
+    const size = Math.max(6, Math.min(CREDIT_FONT, (CREDIT_FONT * room) / Math.max(1, ctx.measureText(c).width)));
+    ctx.font = font(size);
+    const w = ctx.measureText(c).width, y = ctx.canvas.height - CREDIT_PAD - (credits.length - 1 - i) * (CREDIT_FONT + 8);
+    ctx.fillStyle = 'rgba(8, 12, 22, 0.72)';
+    ctx.fillRect(ctx.canvas.width - CREDIT_PAD - w - 6, y - size - 4, w + 12, size + 8);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'alphabetic';
+    ctx.fillText(c, ctx.canvas.width - CREDIT_PAD, y);
+    ctx.restore();
+  });
+}
+const CREDIT_FONT = 13;
+const CREDIT_PAD = 12;
+
 /**
  * Compose a class-scope banner onto a PNG Blob — decode, draw the banner,
  * re-encode. The Studio export pipeline calls this after the scan-report card
@@ -345,8 +367,9 @@ export function drawClassScopeBanner(
 export async function composeClassScopeBannerOntoBlob(
   source: Blob,
   scopeStamp: string,
+  credits: readonly string[] = [],
 ): Promise<Blob> {
-  if (scopeStamp.trim().length === 0) return source;
+  if (scopeStamp.trim().length === 0 && credits.length === 0) return source;
 
   let img: HTMLImageElement;
   try {
@@ -363,6 +386,7 @@ export async function composeClassScopeBannerOntoBlob(
   if (!ctx) return source;
   ctx.drawImage(img, 0, 0);
   drawClassScopeBanner(ctx, scopeStamp);
+  drawSourceCredits(ctx, credits);
 
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((b) => {

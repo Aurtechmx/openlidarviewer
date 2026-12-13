@@ -17,17 +17,11 @@
  */
 
 import type { ClassState, ClassificationState } from '../../model/PointCloud';
+import { canRestoreOriginal } from './classifyOffer';
 
-/**
- * What the heuristic classifier does and does not find, stated wherever it
- * runs. A predicate: callers put "Auto-classify" or "It" in front.
- */
-export const AUTO_CLASSIFY_LIMITS =
-  'finds ground, vegetation and buildings only (buildings by a heuristic); ' +
-  'no wires, poles, water, bridges or noise.';
-
-/** Said when a whole-scan class action is asked of a scan that is not resident. */
-export const NEEDS_LOADED_SCAN = 'needs a fully loaded scan and does not run on a streaming one.';
+export { AUTO_CLASSIFY_LIMITS, NEEDS_LOADED_SCAN } from './classifyCopy';
+// The rule lives with the class-action gates, which name Restore only where it applies.
+export { canRestoreOriginal };
 
 /** ASPRS class 1, Unclassified: what Clear writes to every point. */
 export const UNCLASSIFIED = 1;
@@ -43,6 +37,8 @@ export interface ClassLayerCloud {
 export interface ClassLayerHost {
   getCloud(id: string): ClassLayerCloud | undefined;
   editClassification(id: string, edit: (buf: Uint8Array) => void, to?: ClassState): void;
+  /** Whether points were edited by hand since the last whole-scan step. */
+  handEditedSinceWholeScan?(id: string): boolean;
 }
 
 /** Why a whole-scan class action did not run, or 'ok' when it did. */
@@ -53,15 +49,11 @@ export function clearClassification(host: ClassLayerHost, id: string): ClassLaye
   const cloud = host.getCloud(id);
   if (!cloud) return 'not-loaded';
   if (!cloud.classification) return 'no-classification';
-  if (cloud.classificationProvenance === 'cleared') return 'already';
+  if (cloud.classificationProvenance === 'cleared' && !host.handEditedSinceWholeScan?.(id)) return 'already';
   host.editClassification(id, (buf) => buf.fill(UNCLASSIFIED), 'cleared');
   return 'ok';
 }
 
-/** Whether Restore earlier classes has something to bring back. */
-export function canRestoreOriginal(cloud: ClassLayerCloud | undefined): boolean {
-  return !!cloud?.originalClassification && cloud.classificationProvenance !== 'source';
-}
 
 /** Write the kept original codes back, recorded for Undo. */
 export function restoreOriginalClassification(host: ClassLayerHost, id: string): ClassLayerOutcome {

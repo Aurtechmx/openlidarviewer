@@ -12,11 +12,17 @@
 import type { Viewer } from '../render/Viewer';
 import type { Annotation } from '../render/annotate/types';
 import { annotationsOwnedByActive, ownershipOf, type OwnershipView } from './measurementOwnership';
+import { inSceneFrame, measurementInSceneFrame } from './kmlActions';
 import type { SheetMeasurement } from '../export/sheetKit/sheetMeasurement';
+
+/** Where the analysed scan is placed, for work stored in its own file frame; the sheet is drawn in the scene frame. */
+const placementOf = (viewer: Viewer, view: OwnershipView): readonly [number, number, number] | null =>
+  (view.activeViewerId ? viewer.layerProjectOffset?.(view.activeViewerId) ?? null : null);
 
 /** The annotations on the scan `view` describes, in panel order. */
 export function sheetAnnotations(viewer: Viewer, view: OwnershipView): readonly Annotation[] {
-  return annotationsOwnedByActive(viewer.annotate.getAnnotations(), view).own;
+  const d = placementOf(viewer, view);
+  return annotationsOwnedByActive(viewer.annotate.getAnnotations(), view).own.map((a) => inSceneFrame(a, d));
 }
 
 /** Kinds drawn as a closed ring. */
@@ -25,6 +31,7 @@ const RINGS = new Set(['area', 'volume', 'lasso']);
 export function sheetMeasurements(viewer: Viewer, view: OwnershipView): SheetMeasurement[] {
   const byId = new Map(viewer.measure.getSummaries().map((s) => [s.id, s]));
   const out: SheetMeasurement[] = [];
+  const d = placementOf(viewer, view);
   for (const m of viewer.measure.getMeasurements()) {
     if (ownershipOf(m, view).kind !== 'own') continue;
     const s = byId.get(m.id);
@@ -39,7 +46,7 @@ export function sheetMeasurements(viewer: Viewer, view: OwnershipView): SheetMea
       value: s.value,
       grade: s.trust?.grade ?? null,
       support: s.trust?.caption ?? null,
-      points: m.points.map((p) => [p[0], p[1], p[2]] as const),
+      points: measurementInSceneFrame(m, d).points.map((p) => [p[0], p[1], p[2]] as const),
       closed: RINGS.has(m.kind) && (m.kind !== 'area' || m.closed === true),
       notes,
     });

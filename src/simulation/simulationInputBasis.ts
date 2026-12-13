@@ -38,10 +38,17 @@
 
 import type { TerrainCoverageMode } from '../terrain/TerrainContracts';
 
+/**
+ * How much of the source a simulation's terrain saw: terrain's own modes, plus
+ * 'area' for a terrain run over a drawn area. Every point inside the area was
+ * read, so it is not a sample, but the run covers only that area.
+ */
+export type SimulationCoverage = TerrainCoverageMode | 'area';
+
 /** What a simulation read, and what it is entitled to say about it. */
 export interface SimulationInputBasis {
   /** How much of the source the terrain product behind this saw. */
-  readonly coverage: TerrainCoverageMode;
+  readonly coverage: SimulationCoverage;
   /** True only when coverage is `full`: every point offered was walked. */
   readonly complete: boolean;
   /**
@@ -54,10 +61,17 @@ export interface SimulationInputBasis {
    * figure quoted in square metres or metres per metre.
    */
   readonly horizontalScaleResolved: boolean;
-  /** Cells carrying an elevation the model may read. */
+  /** Cells carrying an elevation the model may read: measured and interpolated together. */
+  readonly readableCells: number;
+  /**
+   * The same count as `readableCells`, under the name earlier run records
+   * used. Kept so a reader of those records finds the field; it counts every
+   * readable cell, interpolated ones included, not only measured ground. New
+   * code reads `readableCells`.
+   */
   readonly measuredCells: number;
   /**
-   * Of those, cells whose elevation was interpolated rather than measured.
+   * Of the readable cells, cells whose elevation was interpolated rather than measured.
    * Zero when the producer did not distinguish the two, which is not the same
    * as none: `DemRaster` carries no such distinction, while `DtmGrid` does.
    */
@@ -75,20 +89,25 @@ export interface SimulationInputBasis {
 
 /** Build a basis from what the caller actually knows. */
 export function simulationInputBasis(input: {
-  readonly coverage: TerrainCoverageMode;
+  readonly coverage: SimulationCoverage;
   readonly withheldExcluded?: boolean | null;
   readonly horizontalScaleResolved: boolean;
-  readonly measuredCells: number;
+  /** Cells carrying an elevation the model may read. */
+  readonly readableCells?: number;
+  /** The older name for `readableCells`, read when `readableCells` is absent. */
+  readonly measuredCells?: number;
   readonly interpolatedCells?: number;
   readonly policyExcludedCells?: number;
   readonly totalCells: number;
 }): SimulationInputBasis {
+  const readableCells = input.readableCells ?? input.measuredCells ?? 0;
   return {
     coverage: input.coverage,
     complete: input.coverage === 'full',
     withheldExcluded: input.withheldExcluded ?? null,
     horizontalScaleResolved: input.horizontalScaleResolved,
-    measuredCells: input.measuredCells,
+    readableCells,
+    measuredCells: readableCells,
     interpolatedCells: input.interpolatedCells ?? 0,
     policyExcludedCells: input.policyExcludedCells ?? 0,
     totalCells: input.totalCells,
@@ -126,6 +145,11 @@ export function basisLimitations(
       'The terrain behind this run was built from a sample of the source, '
       + 'so cells away from the sampled returns rest on fewer measurements.',
     );
+  } else if (basis.coverage === 'area') {
+    out.push(
+      'Only the drawn area was analysed, so results describe the ground inside it, '
+      + 'not the whole scan.',
+    );
   }
 
   if (basis.withheldExcluded === null) {
@@ -152,7 +176,7 @@ export function basisLimitations(
       ? 'Flow routes over them, so a path may cross ground no return landed on.'
       : 'A route may cross them, so it may cross ground no return landed on.';
     out.push(
-      `${basis.interpolatedCells} of ${basis.measuredCells} readable cells hold an `
+      `${basis.interpolatedCells} of ${basis.readableCells} readable cells hold an `
       + `interpolated elevation rather than a measured one. ${crossing}`,
     );
   }
@@ -164,7 +188,7 @@ export function basisLimitations(
     );
   }
 
-  const absent = basis.totalCells - basis.measuredCells - basis.policyExcludedCells;
+  const absent = basis.totalCells - basis.readableCells - basis.policyExcludedCells;
   if (basis.totalCells > 0 && absent > 0) {
     const gap = absent;
     const cannotReach = tool === 'flow'

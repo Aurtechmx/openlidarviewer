@@ -1,0 +1,101 @@
+
+/* ───────────────────────────────────────────────────────────────────────────
+   Export preview (sheetPreview.ts, pdfPreview/pdfPreviewPane.ts): an export
+   dialog's settings beside a page of the PDF they make. Side by side on a
+   desktop; Settings and Preview tabs on a phone, over one form.
+   ─────────────────────────────────────────────────────────────────────────── */
+.olv-sp-modal .olv-modal {
+  width: min(1320px, 96vw);
+  height: min(92vh, 1000px);
+  height: min(92dvh, 1000px);
+}
+.olv-sp-modal .olv-modal-body { padding: 0; overflow: hidden; flex: 1 1 auto; min-height: 0; display: flex; }
+.olv-sp {
+  flex: 1 1 auto; min-height: 0; width: 100%;
+  display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
+}
+.olv-sp-tabs { display: none; }
+/* What limits the sheet, beside Export. */
+.olv-modal-limit { flex-basis: 100%; margin: 0; font-size: var(--text-sm); line-height: 1.45; color: var(--text-dim); text-align: left; }
+/* While Export waits for the page: the room left of Cancel, so it never pushes Export onto a line of its own. */
+.olv-sp-pending { flex: 1 1 0; min-width: 0; margin: 0; font-size: var(--text-sm); line-height: 1.45; color: var(--text-dim); text-align: right; }
+.olv-sp-settings {
+  min-height: 0; overflow-y: auto;
+  padding: var(--space-2xl);
+  border-right: 0.5px solid var(--hairline);
+}
+.olv-sp-preview {
+  min-height: 0; min-width: 0;
+  display: flex; flex-direction: column; gap: var(--space-md);
+  padding: var(--space-lg) var(--space-2xl) var(--space-2xl);
+  background: var(--panel-recessive);
+}
+.olv-sp-notes {
+  margin: 0; padding: var(--space-sm) var(--space-md) var(--space-sm) calc(var(--space-md) + 1em);
+  font-size: var(--text-sm); line-height: 1.45; color: var(--text);
+  background: var(--caveat-tint); border-left: 2px solid var(--caveat-rule); border-radius: 2px;
+}
+.olv-sp-notes li + li { margin-top: var(--space-2xs); }
+.olv-sp-pane { flex: 1 1 auto; min-height: 0; display: flex; }
+.olv-sp-loading { margin: auto; font-size: var(--text-sm); color: var(--text-dim); text-align: center; max-width: 40ch; }
+
+/* The pane: a control bar, the page view, a status line. */
+.olv-pdfp { flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column; gap: var(--space-sm); }
+.olv-pdfp-bar { display: flex; align-items: center; gap: var(--space-xs); flex-wrap: wrap; }
+.olv-pdfp-gap { flex: 1 1 auto; }
+.olv-pdfp-page, .olv-pdfp-zoom {
+  font-size: var(--text-xs); color: var(--text-dim); font-variant-numeric: tabular-nums;
+  min-width: 4.5em; text-align: center;
+}
+.olv-pdfp-btn {
+  min-width: 32px; min-height: 32px; padding: 0 var(--space-md);
+  font: 600 var(--text-sm) / 1 var(--font); color: var(--text);
+  background: var(--hover-wash); border: 0.5px solid var(--hairline-strong); border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.olv-pdfp-btn:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.olv-pdfp-btn:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.olv-pdfp-btn:disabled { opacity: 0.4; cursor: default; }
+.olv-pdfp-view {
+  position: relative; flex: 1 1 auto; min-height: 0;
+  overflow: auto; overscroll-behavior: contain;
+  background: var(--bg);
+  border: 0.5px solid var(--hairline); border-radius: var(--radius-md);
+}
+.olv-pdfp-view:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.olv-pdfp-sizer { position: relative; margin: 12px auto; box-shadow: var(--shadow-floating); background: var(--logo-plate); }
+.olv-pdfp-canvas { position: absolute; left: 0; top: 0; display: block; }
+.olv-pdfp-message {
+  flex: 1 1 auto; margin: 0; padding: var(--space-2xl);
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  font-size: var(--text-sm); line-height: 1.5; color: var(--text);
+  border: 0.5px dashed var(--hairline-strong); border-radius: var(--radius-md);
+}
+.olv-pdfp-message[hidden], .olv-pdfp-view[hidden] { display: none; }
+.olv-pdfp-status { margin: 0; min-height: 1.4em; font-size: var(--text-xs); color: var(--text-faint); }
+
+@media (pointer: coarse) {
+  .olv-pdfp-btn { min-width: 44px; min-height: 44px; }
+}
+
+/* A phone: one column, Settings and Preview tabs. */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .olv-sp-modal .olv-modal { width: 100%; height: 100%; }
+  .olv-sp { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .olv-sp-tabs {
+    display: flex; gap: var(--space-xs);
+    padding: var(--space-md) var(--space-lg) 0;
+    border-bottom: 0.5px solid var(--hairline);
+  }
+  .olv-sp-tab {
+    flex: 1 1 0; min-height: 44px;
+    font: 600 var(--text-sm) / 1 var(--font); color: var(--text-dim);
+    background: none; border: 0; border-bottom: 2px solid transparent; cursor: pointer;
+  }
+  .olv-sp-tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+  .olv-sp-tab:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+  .olv-sp-settings { border-right: 0; padding: var(--space-lg); }
+  .olv-sp-preview { padding: var(--space-md) var(--space-lg) var(--space-lg); }
+  .olv-sp[data-tab="settings"] .olv-sp-preview,
+  .olv-sp[data-tab="preview"] .olv-sp-settings { display: none; }
+}

@@ -1,6 +1,6 @@
 # Oriented point footprints
 
-An investigation, not a change. Nothing here is implemented.
+This document records an investigation. Nothing in it is implemented.
 
 ## The question
 
@@ -8,11 +8,11 @@ A point is drawn as a screen-facing sprite. On a surface seen at a grazing
 angle that sprite is the wrong shape: the sample represents a patch of ground
 that is foreshortened almost to a line, and a round splat covers far more than
 the patch does. Orienting the footprint to the surface would put each sample's
-mark where the sample actually is.
+mark where the sample is.
 
 ## Where the two gates stand
 
-The phase permits this only if normals already exist and benchmarks justify it.
+This is allowed only if normals already exist and benchmarks justify it.
 
 Normals do exist, partially. The cloud type carries an optional `normals`
 array, and three readers populate it: E57, PCD and `.pnts` tiles. The renderer
@@ -24,7 +24,7 @@ exists for carry none.
 The benchmark gate is simply unmet. Nothing has been measured, so nothing was
 built.
 
-## Finding 1: normals reach the renderer only as colour
+## Normals reach the renderer only as colour
 
 `colorByNormal` takes the normals array and returns a `Uint8Array` of RGB. That
 is the whole geometric journey: orientation is baked into a colour on the CPU
@@ -36,16 +36,16 @@ is no normal attribute and nothing in the size graph can read one.
 
 An oriented footprint therefore needs a fifth per-point attribute. Three floats
 is twelve bytes a point, on the formats where a cloud already carries the data.
-The figure is worth holding next to the temporal block investigation, which
+Compare the figure with the temporal block investigation, which
 costed sixteen bytes a point and found that comparable to the entire history
 budget on a large cloud. Orientation packs better than position does, since a
 unit vector has two degrees of freedom rather than three and the usual encodings
-reach four bytes without a visible loss, so the honest range is four to twelve
+reach four bytes without a visible loss, so the range is four to twelve
 depending on how much work the encoding is worth. None of that is measured here,
 and the point of quoting it is that the attribute is not free and the cheapest
 version is not the obvious one.
 
-## Finding 2: it would invert the stance the programme already took
+## It would invert the project's existing stance
 
 This is the part that matters more than the cost.
 
@@ -66,15 +66,14 @@ That is not a reason to refuse it forever. It is a reason for it to be a mode a
 viewer turns on rather than a quality the renderer applies when it notices a
 normals array, and for its provenance to record that it was on.
 
-The same module also settles the phase's other constraint in advance, and more
-strictly than asked. The phase says not to make the app depend on generated
-normals. The programme's existing rule is that normals are never computed at
-all, because fitting one to a neighbourhood mid-frame would be inventing the
+The same module also settles the other condition, that the app must not depend
+on generated normals, more strictly than asked. The existing rule is that
+normals are never computed at all, because fitting one to a neighbourhood mid-frame would be inventing the
 thing being used to check an invention. A surfel mode inherits that: it can
 orient by a normal a file supplied and must not manufacture one for a file that
 did not.
 
-## Finding 3: what it may be called
+## What it may be called
 
 An oriented disc is still the footprint of one sample. It interpolates nothing
 between points, infers no surface between them, and adds no geometry that was
@@ -91,9 +90,9 @@ the picture is the harder of the two to correct afterwards. That is an argument
 for the evidence lens covering this mode as it covers the rest, since the lens
 is the one place a viewer can put a reading back on measured ground.
 
-## What would make this worth revisiting
+## When to revisit this
 
-A benchmark on a cloud that actually carries normals, showing the grazing-angle
+A benchmark on a cloud that carries normals, showing the grazing-angle
 case is better enough to justify a fifth attribute and a second display mode to
 maintain. E57 and PCD scans are the only place that measurement can be taken,
 and their share of what this tool opens is small enough that the answer may be

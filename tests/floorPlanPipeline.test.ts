@@ -114,7 +114,7 @@ function distToRings(p: readonly [number, number], model: FloorPlanModel): numbe
   return best;
 }
 
-describe('extractFloorPlan — rectangular room with a 1 m door', () => {
+describe('extractFloorPlan: rectangular room with a 1 m door', () => {
   const model = extractFloorPlan(rectRoom({ door: [4.5, 5.5] }), { upAxis: 'z' });
 
   it('uses the wall band and snaps to the two dominant axes', () => {
@@ -177,7 +177,7 @@ describe('extractFloorPlan — rectangular room with a 1 m door', () => {
   });
 });
 
-describe('extractFloorPlan — L-shaped room', () => {
+describe('extractFloorPlan: L-shaped room', () => {
   const model = extractFloorPlan(lRoom(), { upAxis: 'z' });
 
   it('traces the L outline including the inner (reflex) corner', () => {
@@ -207,7 +207,7 @@ describe('extractFloorPlan — L-shaped room', () => {
   });
 });
 
-describe('extractFloorPlan — robustness and fallbacks', () => {
+describe('extractFloorPlan: robustness and fallbacks', () => {
   it('survives 50% wall dropout (morphology closes the scan gaps)', () => {
     const model = extractFloorPlan(rectRoom({ wallKeep: 0.5 }), { upAxis: 'z' });
     expect(model.wallRings.length).toBeGreaterThanOrEqual(1);
@@ -347,10 +347,10 @@ function twoRooms(): Float32Array {
   return Float32Array.from(t);
 }
 
-describe('extractFloorPlan — multi-room interior', () => {
+describe('extractFloorPlan: multi-room interior', () => {
   const model = extractFloorPlan(twoRooms(), { upAxis: 'z' });
 
-  it('keeps EVERY loop above the speckle floor — both room interiors survive', () => {
+  it('keeps EVERY loop above the speckle floor: both room interiors survive', () => {
     // One connected wall mask ⇒ one outer boundary + one hole PER ROOM:
     // at least three rings. A largest-loop-only pipeline would drop a room.
     expect(model.wallRings.length).toBeGreaterThanOrEqual(3);
@@ -382,7 +382,7 @@ describe('extractFloorPlan — multi-room interior', () => {
   });
 });
 
-describe('extractFloorPlan — sparse strided gather (the 360 multi-room case)', () => {
+describe('extractFloorPlan: sparse strided gather (the 360 multi-room case)', () => {
   // Walls thinned to 4% keep — the wall band holds ~650 points over a 36 m
   // perimeter (≈ 18 returns/m), the regime of a 58 k routing gather over a
   // multi-room scan. At the old fixed ≤ 5 cm cell that is ~1 return per wall
@@ -414,7 +414,7 @@ describe('extractFloorPlan — sparse strided gather (the 360 multi-room case)',
   });
 });
 
-describe('extractFloorPlan — 360 noise arm (outlier tail)', () => {
+describe('extractFloorPlan: 360 noise arm (outlier tail)', () => {
   // A dense 10 × 8 room plus a sparse 20 m arm of stray returns trailing
   // east — the classic 360-scanner tail. Pre-fix the arm inflated the slice
   // bbox (an observed sheet claimed 14 × 25 m for a ~14 × 10 m interior).
@@ -462,16 +462,16 @@ describe('floorPlanSvg', () => {
     expect(svg).toContain('fill="#111111"');
     expect(svg).toContain('fill="#f1f3f6"');
     // Metric primary, imperial in parentheses; metre scale bar (10/4 → 2 m).
-    expect(svg).toContain('Overall 10.0 m (32.8 ft)');
+    expect(svg).toContain('Extent of traced walls: W 10.0 m (32.8 ft) x D 8.0 m (26.2 ft)');
     expect(svg).toContain('8.0 m (26.2 ft)');
     expect(svg).toContain('>2 m</text>');
-    expect(svg).toMatch(/local scan frame — not aligned to true north/);
+    expect(svg).toMatch(/local scan frame, not aligned to true north/);
     expect(svg).toMatch(/not for construction, survey, or legal use/);
   });
 
   it('flips to imperial-first labels and a feet scale bar', () => {
     const svg = floorPlanSvg(model, { unitSystem: 'imperial' });
-    expect(svg).toContain('Overall 32.8 ft (10.0 m)');
+    expect(svg).toContain('Extent of traced walls: W 32.8 ft (10.0 m) x D 26.2 ft (8.0 m)');
     expect(svg).toContain('26.2 ft (8.0 m)');
     expect(svg).toContain('>5 ft</text>');
   });
@@ -487,10 +487,10 @@ describe('floorPlanSvg', () => {
     const svg = floorPlanSvg(empty, { title: 'Empty' });
     expect(svg).toContain('No wall structure could be traced');
     expect(svg).toMatch(/Too few points/);
-    // No fabricated figures on the empty sheet: the "Overall W x D" dims line
+    // No fabricated figures on the empty sheet: the traced-wall extent line
     // and the scale bar (which would read a nonsense "2e-7 m" off the
     // degenerate-bbox guard) must be absent when no walls were traced.
-    expect(svg).not.toContain('Overall');
+    expect(svg).not.toContain('Extent of traced walls');
     expect(svg).not.toMatch(/e-\d+ m</);
     expect(svg).not.toContain('height="6"'); // the scale-bar rect
   });

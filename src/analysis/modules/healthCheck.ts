@@ -102,7 +102,7 @@ function checkEmptyCloud(cloud: PointCloud): AnalysisRow {
   if (cloud.pointCount === 0) {
     return {
       label: 'Empty Cloud',
-      value: 'Empty — 0 points',
+      value: 'Empty: 0 points',
       status: 'fail',
     };
   }
@@ -155,7 +155,7 @@ function checkDeclaredVsDecoded(cloud: PointCloud): AnalysisRow {
       label,
       value:
         `Declared ${fmtCount(declared)}, expected ${fmtCount(expected)} after the ` +
-        `display-sample cap, decoded ${fmtCount(decoded)} — decode lost points`,
+        `display-sample cap, decoded ${fmtCount(decoded)}: decode lost points`,
       status: 'warn',
     };
   }
@@ -398,7 +398,7 @@ function checkStrayOutliers(cloud: PointCloud): AnalysisRow {
   }
   return {
     label: 'Stray Outliers',
-    value: `None — ${basis.note}`,
+    value: `None: ${basis.note}`,
     status: basis.kind === 'voxel' ? 'info' : 'pass',
   };
 }

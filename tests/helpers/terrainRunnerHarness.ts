@@ -21,6 +21,7 @@ import type { CrsService } from '../../src/geo/CrsService';
 import type { ScanFacts } from '../../src/process/ProcessPlan';
 import type { ScanStoryInputs } from '../../src/intelligence/scanStory';
 import type { LaunchFrameContext } from '../../src/terrain/contourStudio/contourStudioLaunchStateFromResult';
+import type { AnalyseContoursResult } from '../../src/terrain/contour/analyseContours';
 
 /** A 20x20 lattice on a gentle slope: enough to classify, cheap to analyse. */
 export function gentlePlane(): Float32Array {
@@ -59,6 +60,8 @@ export interface TerrainRunnerHarness {
   readonly frames: LaunchFrameContext[];
   /** Every Dataset Story element the runner mounted, in order. */
   readonly stories: unknown[];
+  /** Every result the runner handed the panel, in order. */
+  readonly results: AnalyseContoursResult[];
 }
 
 /**
@@ -69,9 +72,18 @@ export interface TerrainRunnerHarness {
 export function terrainRunnerHarness(opts: {
   getScanFacts?: () => ScanFacts | null;
   buildStoryInputs?: () => ScanStoryInputs;
+  /** Gather every point as class 2, so the class 2 path builds the surface. */
+  class2Ground?: boolean;
+  /** Replaces the gentle-plane gather, e.g. with the shipped gather over real tiles. */
+  gather?: () => ReturnType<Viewer['gatherTerrainPositions']>;
+  /** Extra point-count fields of the loaded layers, by id; the active scan is `scan-1`. */
+  layers?: Readonly<Record<string, object>>;
+  /** The viewer's streamed scan, when one is open. */
+  streamingCloud?: { readonly sourcePointCount: number | null };
 } = {}): TerrainRunnerHarness {
   const frames: LaunchFrameContext[] = [];
   const stories: unknown[] = [];
+  const results: AnalyseContoursResult[] = [];
   const cloud = {
     sourceOrigin: [500_000, 4_500_000, 0] as [number, number, number],
     bounds: () => ({
@@ -80,19 +92,22 @@ export function terrainRunnerHarness(opts: {
     }),
   };
   const viewer = {
-    gatherTerrainPositions: () => ({
-      positions: gentlePlane(), classification: undefined, groundIsDerived: false,
+    gatherTerrainPositions: opts.gather ?? (() => ({
+      positions: gentlePlane(),
+      classification: opts.class2Ground ? new Uint8Array(gentlePlane().length / 3).fill(2) : undefined,
+      groundIsDerived: false,
       residentOnly: false, sampled: false, totalPoints: gentlePlane().length / 3,
       sourceUpAxis: 'z' as const,
-    }),
-    getCloud: () => cloud,
+    })),
+    getCloud: (id: string) => (opts.layers ? (opts.layers[id] ? { ...cloud, ...opts.layers[id] } : undefined) : cloud),
     // Unplaced: the permit then reads the layer's own frame, as it always did.
     layerProjectOffset: () => null,
-    streamingCloud: null,
+    terrainFrameIsSingleOrigin: () => true, // the layers read share one origin
+    streamingCloud: opts.streamingCloud ?? null,
     clouds: () => [cloud],
   } as unknown as Viewer;
   const panel = {
-    isVisible: () => true, setBusy: () => {}, setStatus: () => {}, update: () => {},
+    isVisible: () => true, setBusy: () => {}, setStatus: () => {}, update: (r: AnalyseContoursResult) => results.push(r),
     setContourFrame: (f: unknown) => frames.push(f as LaunchFrameContext),
     setDatasetStory: (e: unknown) => stories.push(e),
   } as unknown as AnalysePanel;
@@ -110,5 +125,5 @@ export function terrainRunnerHarness(opts: {
     getScanFacts: opts.getScanFacts,
     buildStoryInputs: opts.buildStoryInputs,
   });
-  return { runner, frames, stories };
+  return { runner, frames, stories, results };
 }

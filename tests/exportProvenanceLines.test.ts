@@ -192,6 +192,40 @@ describe('LAS', () => {
   });
 });
 
+describe('derived classes in the export provenance', () => {
+  const derivedCloud = (filled = false): PointCloud => {
+    const pc = new PointCloud({
+      positions: Float32Array.from([0, 0, 0, 10, 20, 1, 4, 5, 6]),
+      origin: [500000, 4000000, 100], sourceFormat: 'las', name: 'survey.las',
+      classification: Uint8Array.from([2, 1, 1]),
+    } as unknown as ConstructorParameters<typeof PointCloud>[0]);
+    pc.attachDerivedClassification(Uint8Array.from([2, 3, 6]), 'olv.class.derived-heuristic@3', { filled });
+    return pc;
+  };
+
+  it('says the classes were derived, by which method, in the LAS Text Area', () => {
+    for (const format of ['las', 'las14'] as const) {
+      const { file } = convertCloud(derivedCloud(), { format, classesEdited: true, pointBasis: 'Point basis: full file (3 points)' });
+      expect(textArea(file!.bytes)).toContain('Classes: derived by the viewer (heuristic, olv.class.derived-heuristic@3), not survey-grade. Validate before use.');
+    }
+  });
+
+  it('says which codes are the producer\'s after Fill unclassified', () => {
+    const { file } = convertCloud(derivedCloud(true), { format: 'las', classesEdited: true });
+    expect(textArea(file!.bytes)).toContain('Classes: producer classes kept; unclassified points derived by the viewer (heuristic, olv.class.derived-heuristic@3), not survey-grade. Validate before use.');
+  });
+
+  it('carries the same line in the converter\'s XYZ comments', () => {
+    const c = comments(text(convertCloud(derivedCloud(), { format: 'xyz', classesEdited: true }).file!.bytes));
+    expect(c.some((l) => l.startsWith('# Classes: derived by the viewer (heuristic'))).toBe(true);
+  });
+
+  it('says nothing about derived classes when they are left out or not derived', () => {
+    expect(textArea(convertCloud(derivedCloud(), { format: 'las', omitClassification: true }).file!.bytes)).not.toMatch(/derived by the viewer/);
+    expect(textArea(convertCloud(cloud(), { format: 'las' }).file!.bytes) ?? '').not.toMatch(/derived by the viewer/);
+  });
+});
+
 describe('measurement CSV sidecar', () => {
   it('is named after the CSV', () => {
     expect(provenanceSidecarName('site-measurements.csv')).toBe('site-measurements.provenance.txt');
@@ -222,16 +256,20 @@ describe('measurement CSV sidecar', () => {
 });
 
 describe('active-scan basis', () => {
-  const loaded = (prov: string, declared?: number) => ({
-    key: { pointCount: 500, sourceDeclaredPointCount: declared, classificationProvenance: prov },
+  const loaded = (prov: string, declared?: number, classHandEdits = false) => ({
+    key: { pointCount: 500, sourceDeclaredPointCount: declared, classificationProvenance: prov, classHandEdits },
     streamed: false,
   });
 
-  it('reads a display sample and an edit epoch above 0', () => {
-    expect(activeScanBasisOf(loaded('source', 2000), 1)).toEqual({
+  it('reads a display sample and a hand edit still applied', () => {
+    expect(activeScanBasisOf(loaded('source', 2000, true), 1)).toEqual({
       pointBasis: 'Point basis: display sample (500 of 2,000 points)',
       classesEdited: true,
     });
+  });
+
+  it('does not call source classes edited when the epoch moved but no hand edit is left', () => {
+    expect(activeScanBasisOf(loaded('source', undefined, false), 2)?.classesEdited).toBe(false);
   });
 
   it('reads a full-file scan with source classes as unedited, derived classes as edited', () => {
@@ -240,10 +278,18 @@ describe('active-scan basis', () => {
   });
 
   it('reads a streaming snapshot from its resident and source counts', () => {
-    const partial = { key: { residentPointCount: 300, sourcePointCount: 1000 }, streamed: true };
+    const partial = { key: { residentPointCount: 300, sourcePointCount: 1000, octree: { isComplete: true } }, streamed: true };
     expect(activeScanBasisOf(partial, 0)?.pointBasis).toBe('Point basis: display sample (300 of 1,000 points)');
-    const whole = { key: { residentPointCount: 1000, sourcePointCount: 1000 }, streamed: true };
+    const whole = { key: { residentPointCount: 1000, sourcePointCount: 1000, octree: { isComplete: true } }, streamed: true };
     expect(activeScanBasisOf(whole, 0)?.pointBasis).toBe('Point basis: full file (1,000 points)');
+  });
+
+  it('calls a stream whose hierarchy is not whole a display sample, even with every declared record resident', () => {
+    // A preview sample of a large LAS: its source count is the sample size and its one node is resident.
+    const preview = { key: { residentPointCount: 160000, sourcePointCount: 160000, octree: { isComplete: false } }, streamed: true };
+    expect(activeScanBasisOf(preview, 0)?.pointBasis).toBe('Point basis: display sample (160,000 points)');
+    const noHierarchy = { key: { residentPointCount: 1000, sourcePointCount: 1000 }, streamed: true };
+    expect(activeScanBasisOf(noHierarchy, 0)?.pointBasis).toBe('Point basis: display sample (1,000 points)');
   });
 
   it('is null with no source in the frame', () => {

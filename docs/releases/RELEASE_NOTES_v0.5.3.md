@@ -130,7 +130,7 @@ builds, the bundle budget, and all five test buckets green — 4,022 tests
 passed (30 skipped) across 352 test files. The figure step of `npm run repro`
 needs Python + matplotlib; the metrics table is written without it.
 
-See [CHANGELOG.md](./CHANGELOG.md) for the full list.
+See [CHANGELOG.md](../../CHANGELOG.md) for the full list.
 
 ## Deploy
 

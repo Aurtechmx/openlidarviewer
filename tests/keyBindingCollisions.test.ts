@@ -59,6 +59,9 @@ const ALLOWED_OVERRIDES: ReadonlyArray<readonly [string, string]> = [
   // Measure-mode ⌘Z (priority 110) intentionally precedes global undo (600) for
   // the same reason; a chord with nothing drafted falls through to undo.
   ['measure-polygon-keys', 'undo-redo-z'],
+  // Measure-mode Ctrl+Y is claimed too, so a redo never applies an unrelated
+  // annotation or class edit while a measurement is open.
+  ['measure-polygon-keys', 'redo-y'],
 ];
 
 const pairKey = (a: string, b: string): string => [a, b].sort().join(' | ');

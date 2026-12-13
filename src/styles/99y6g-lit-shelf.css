@@ -1,0 +1,270 @@
+/* 99y6g-lit-shelf.css: the Results shelf, the measure result card, the Clip
+   box card, the streaming panel's actions and the navigation toggle in the
+   step-track look (99y6-lit-track.css). Presentation only.
+
+   Each surface keeps to the same rules: content sits 16 px in from the card's
+   edge, every action but the next step is a quiet text button, a risky one is
+   amber, and nothing is drawn as a box inside a box. */
+
+/* ── Results shelf (app/results/resultsShelf.ts) ──────────────────────────
+   The list sits in from the rail's edge by the same inset as the page above
+   it. A group is a small label; a row is the result's name over one mono line
+   of time and state, with its actions as quiet text at the right; a hairline
+   separates rows. The state has a small dot before it: filled for ready, a
+   ring for hidden, amber for out of date. The text says the state as well.
+   The line is cut with an ellipsis when it is longer than the row; its title
+   holds the whole text. */
+.olv-results-shelf .olv-results-panel {
+  padding: 0 var(--space-xl) var(--space-sm);
+}
+.olv-results-shelf .olv-results-group {
+  margin: var(--space-lg) 0 var(--space-2xs);
+  color: var(--text-faint);
+  font: 600 var(--text-2xs) / 1.2 var(--font);
+  letter-spacing: 0.14em;
+}
+.olv-results-shelf .olv-results-head { min-height: 32px; }
+.olv-results-shelf .olv-results-head > .olv-results-group { margin-bottom: 0; }
+.olv-results-shelf .olv-results-list { gap: 0; }
+.olv-results-shelf .olv-results-row {
+  gap: var(--space-sm);
+  min-height: 48px;
+}
+.olv-results-shelf .olv-results-row + .olv-results-row { border-top: 1px solid var(--hairline); }
+.olv-results-shelf .olv-results-text { gap: var(--space-2xs); }
+.olv-results-shelf .olv-results-title { font: 600 var(--text-sm) / 1.3 var(--font); }
+.olv-results-shelf .olv-results-meta {
+  display: block;
+  min-width: 0;
+  color: var(--text-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  overflow-wrap: normal;
+}
+/* A result from another layer says so in full: the line wraps instead. */
+.olv-results-shelf .olv-results-row.is-other-source .olv-results-meta {
+  color: var(--lt-note-ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.olv-results-shelf .olv-results-meta::before {
+  content: "";
+  box-sizing: border-box;
+  display: inline-block;
+  width: 6px; height: 6px;
+  margin-right: var(--space-sm);
+  vertical-align: 1px;
+  border: 1px solid var(--cyan);
+  border-radius: 50%;
+  background: var(--cyan);
+}
+.olv-results-shelf .olv-results-row.is-hidden .olv-results-meta::before {
+  border-color: var(--text-dim);
+  background: transparent;
+}
+.olv-results-shelf .olv-results-row.is-stale .olv-results-meta::before {
+  border-color: var(--caution);
+  background: var(--caution);
+}
+.olv-results-shelf .olv-results-actions {
+  flex: none;
+  gap: 0;
+  margin-left: auto;
+  /* The last button's text ends on the list's edge. */
+  margin-right: calc(-1 * var(--space-sm));
+}
+/* A 44 px target with a slim look: no box, and the hover wash is a 28 px band. */
+.olv-results-shelf :is(.olv-results-focus, .olv-results-workbench, .olv-results-export) {
+  align-self: center;
+  min-width: 0;
+  min-height: var(--target-touch);
+  padding: 0 calc(var(--space-sm) - var(--lt-quiet-edge));
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--lt-ink);
+  font: 600 var(--text-sm) / 1.2 var(--font);
+}
+.olv-results-shelf :is(.olv-results-focus, .olv-results-workbench, .olv-results-export):hover {
+  color: var(--ice);
+  background: linear-gradient(var(--ui-accent-a0p08), var(--ui-accent-a0p08)) center / 100% 28px no-repeat;
+}
+.olv-results-shelf :is(.olv-results-focus, .olv-results-workbench, .olv-results-export):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: calc(-1 * var(--space-sm));
+}
+.olv-results-shelf .olv-results-export-all {
+  min-height: 32px;
+  margin-right: calc(-1 * var(--space-sm));
+}
+@media (pointer: coarse), (max-width: 767px) {
+  .olv-results-shelf .olv-results-export-all { min-height: var(--target-touch); }
+}
+/* In the phone sheet the tab supplies the side inset. */
+.olv-mobile-sheet .olv-results-shelf .olv-results-panel { padding-left: 0; padding-right: 0; }
+
+/* ── Measure result card (ui/MeasureResultCard.ts) ────────────────────────
+   The headline, then a quieter line for what a clip-region box says in place
+   of a height, then the caveat. One action at most is the go pill (a profile
+   opens in the Profile Workbench; a box drawn to clip becomes the clip); the
+   rest are quiet text and Delete is amber, at the far end of the row. */
+.olv-result-card {
+  gap: var(--space-md);
+  padding: var(--space-xl) var(--space-2xl) var(--space-lg);
+  border-radius: var(--radius-xl);
+}
+.olv-result-note,
+.olv-result-caveat { color: var(--text-dim); font-size: var(--text-xs); line-height: 1.4; }
+.olv-result-note.olv-hidden { display: none; }
+.olv-result-actions {
+  align-items: center;
+  gap: var(--space-2xs) var(--space-xs);
+  margin: var(--space-xs) calc(-1 * var(--space-md)) 0;
+}
+.olv-result-btn.olv-lt-quiet,
+.olv-result-btn.olv-lt-go { align-self: center; }
+.olv-result-btn.olv-lt-quiet { padding: 0 calc(var(--space-md) - var(--lt-quiet-edge)); }
+.olv-result-btn.olv-lt-quiet:disabled { opacity: 0.4; }
+.olv-result-btn.olv-lt-go {
+  gap: var(--space-sm);
+  min-height: 32px;
+  margin: 0 var(--space-xs) 0 var(--space-md);
+  padding: var(--space-2xs) var(--space-xl) var(--space-2xs) var(--space-2xs);
+  color: var(--text);
+  font: 600 var(--text-sm) / 1.2 var(--font);
+  box-shadow: 0 0 16px -6px var(--lt-glow);
+}
+.olv-result-btn.olv-lt-go:hover:not(:disabled) { border-color: var(--cyan); }
+.olv-result-btn.olv-lt-go > .olv-lt-go-mark { width: 24px; height: 24px; }
+.olv-result-btn.olv-lt-go > .olv-lt-go-mark svg { width: 12px; height: 12px; }
+.olv-result-btn.olv-result-delete { margin-left: auto; }
+.olv-result-btn.olv-hidden { display: none; }
+
+/* ── Navigation toggle (ui/NavBar.ts) ─────────────────────────────────────
+   The button sits over the scene, so it has the panel fill the mode pills
+   beside it have: with no fill, a line of the scan or of a box drawn behind
+   it ran through its label. Same height, type and pill shape as More. */
+.olv-navbar .olv-nav-panel-toggle {
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 var(--space-lg);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  font-size: var(--text-xs);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+}
+.olv-navbar .olv-nav-panel-toggle:hover { background: var(--panel); }
+
+/* ── Streaming panel actions (ui/StreamingPanel.ts) ───────────────────────
+   Check full cloud, Pause and Clear cache are quiet text. Pause and Clear
+   cache share a row, the amber one at the far end. The rows are pulled out by
+   the buttons' own inset so the text lines up with the panel's. */
+.olv-streaming-btn.olv-lt-quiet {
+  flex: none;
+  align-self: center;
+  padding: 0 calc(var(--space-md) - var(--lt-quiet-edge));
+}
+.olv-streaming-btn.olv-lt-quiet:disabled { opacity: 0.4; }
+.olv-streaming-actions:has(> .olv-lt-quiet) {
+  align-items: center;
+  margin-top: var(--space-sm);
+  margin-left: calc(-1 * var(--space-md));
+  margin-right: calc(-1 * var(--space-md));
+}
+.olv-streaming-actions-row { justify-content: space-between; }
+.olv-streaming-actions + .olv-streaming-actions-row { margin-top: var(--space-lg); }
+
+/* ── Clip box card (ui/ClipPanel.ts) ──────────────────────────────────────
+   One card. Its head is the on and off switch with what it does written
+   beside it. Draw clipping box is the go pill until a box exists and quiet
+   after. The mode is two words with a line under the chosen one. Fit, Focus,
+   Turn off and Undo resize are one row of quiet actions. Under Advanced the
+   bounds are a grid of axis, min and max with slim fields; a field is a fact
+   line (.olv-lt-fact), so its value is in the mono face.
+   The panel has no order of steps, so no track. */
+.olv-clip-body.olv-lt-well {
+  gap: var(--space-2xl);
+  padding: var(--space-2xl);
+}
+.olv-clip-body > .olv-clip-enable {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-xl);
+  color: var(--text);
+  font: 600 var(--text-md) / 1.3 var(--font);
+  cursor: pointer;
+}
+.olv-clip-draw.olv-lt-go {
+  min-height: 36px;
+  gap: var(--space-md);
+  padding: var(--space-2xs) var(--space-2xl) var(--space-2xs) var(--space-xs);
+  font-size: var(--text-md);
+}
+.olv-clip-draw.olv-lt-go > .olv-lt-go-mark { width: 26px; height: 26px; }
+.olv-clip-draw.olv-lt-go > .olv-lt-go-mark svg { width: 13px; height: 13px; }
+.olv-clip-draw.olv-lt-quiet {
+  margin-left: calc(-1 * var(--space-md));
+  padding: 0 calc(var(--space-md) - var(--lt-quiet-edge));
+  border-radius: var(--radius-md);
+}
+.olv-clip-draw-hint { color: var(--lt-ink); font-size: var(--text-sm); }
+.olv-clip-mode-row {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--space-xs) var(--space-2xl);
+}
+.olv-clip-mode-row > .olv-bc-section-label { margin: 0; }
+.olv-clip-mode.olv-lt-pick { gap: var(--space-xs) var(--space-2xl); }
+.olv-clip-mode .olv-lt-pick-option,
+.olv-clip-mode .olv-lt-pick-option.is-active {
+  padding: 0;
+  border-width: 0 0 2px;
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--text-sm);
+}
+.olv-clip-body .olv-clip-actions {
+  align-items: center;
+  gap: 0 var(--space-xs);
+  margin: 0 calc(-1 * var(--space-md));
+}
+.olv-clip-body .olv-clip-actions .olv-lt-quiet.is-disabled { opacity: 0.4; cursor: not-allowed; }
+.olv-clip-body .olv-clip-readout { margin: 0; }
+.olv-clip-body .olv-clip-advanced { gap: var(--space-md); }
+.olv-clip-body .olv-clip-grid,
+.olv-clip-body .olv-clip-grid-head {
+  grid-template-columns: 1.5rem minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-md) var(--space-lg);
+}
+.olv-clip-body .olv-clip-grid.has-steps { grid-template-columns: auto minmax(0, 1fr); }
+.olv-clip-body .olv-clip-grid-head { color: var(--text-faint); letter-spacing: 0.08em; text-transform: uppercase; }
+.olv-clip-body .olv-clip-num {
+  min-height: 30px;
+  padding: var(--space-xs) var(--space-md);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--panel);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+.olv-clip-body .olv-clip-num:hover { border-color: var(--lt-ring); }
+.olv-clip-body .olv-clip-num:focus-visible {
+  border-color: var(--cyan);
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.olv-clip-body .olv-clip-num.is-pending { border-style: dashed; border-color: var(--cyan); }
+.olv-clip-body .olv-clip-step {
+  border-color: var(--lt-ring);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+}
+@media (pointer: coarse) {
+  .olv-clip-body .olv-clip-num { min-height: var(--target-touch); }
+}
+
+@media (forced-colors: active) {
+  .olv-results-shelf .olv-results-meta::before { forced-color-adjust: none; border-color: CanvasText; background: CanvasText; }
+  .olv-results-shelf .olv-results-row.is-hidden .olv-results-meta::before { background: Canvas; }
+  .olv-results-shelf :is(.olv-results-focus, .olv-results-workbench, .olv-results-export) { border-color: ButtonBorder; }
+}

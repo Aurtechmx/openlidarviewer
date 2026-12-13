@@ -473,4 +473,19 @@ describe('creating the key', () => {
   it('says the cause when no key exists', async () => {
     await expect(signReportText('{"digest":"x"}', OPTS, memoryBackend())).rejects.toBeInstanceOf(SigningError);
   });
+  it('says the browser cannot keep the key when its storage refuses it', async () => {
+    // WebKit on macOS throws DataCloneError when a CryptoKey is stored in IndexedDB.
+    const refusing = memoryBackend();
+    refusing.add = async () => { throw new DOMException('The object can not be cloned.', 'DataCloneError'); };
+    const err = await createSigningKey('t', refusing).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SigningError);
+    expect((err as Error).message).toMatch(/cannot keep a signing key/);
+  });
+  it('says the key was not saved when the store fails for another reason', async () => {
+    const failing = memoryBackend();
+    failing.add = async () => { throw new Error('store'); };
+    const err = await createSigningKey('t', failing).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(SigningError);
+    expect((err as Error).message).toMatch(/could not be saved/);
+  });
 });

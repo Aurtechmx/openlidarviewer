@@ -7,16 +7,23 @@
  * (`x y z intensity [r g b]`) in the scanner's local frame.
  *
  * Each block's points are transformed to world coordinates by its own 4×4
- * matrix, so a multi-block PTX registers into one consistent cloud. Empty grid
+ * matrix, so a multi-block PTX registers into one consistent cloud. In a
+ * cloud with colour, RGB 0,0,0 marks a point with no colour measurement and is
+ * flagged unavailable rather than kept as black. Empty grid
  * cells (a `0 0 0` line — a non-return) are skipped. A malformed block stops
- * further block parsing but never discards the blocks already read.
+ * further block parsing but never discards the blocks already read. A block
+ * that holds fewer records than its grid declares ends where the next block's
+ * header starts, so header lines are never read as points.
  *
  * Pure (no DOM, no three.js) — runs in the parse worker.
  */
 
-import { PointCloud } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, PointCloud } from '../model/PointCloud';
 import type { CloudMetadata } from '../model/PointCloud';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
+import { LoadError } from './loadErrors';
+import { pcdIntensityStore } from './pcdIntensity';
+import type { Truncation } from './truncation';
 import { remapFrames } from './organizedRangeRemap';
 import { remapAcquisitionStations } from './acquisitionStationsRemap';
 import type { AcquisitionStation, AcquisitionStationSet } from '../model/AcquisitionStations';
@@ -84,6 +91,57 @@ function matrixIsFinite(m: Mat4): boolean {
 }
 
 /**
+ * Why a finite registration transform cannot place a block, or null. The
+ * matrix must be affine (last column 0 0 0 1, translation in row 4) and its
+ * 3×3 linear part nonsingular: a zero or rank-deficient part maps distinct
+ * returns onto one point or line, so the block would collapse.
+ */
+function registrationProblem(m: Mat4): string | null {
+  const tol = 1e-9;
+  const affine = Math.abs(m[0][3]) <= tol && Math.abs(m[1][3]) <= tol && Math.abs(m[2][3]) <= tol && Math.abs(m[3][3] - 1) <= tol;
+  if (!affine) return 'it is not an affine transform (its last column is not 0 0 0 1)';
+  const [a, b, c] = [m[0], m[1], m[2]];
+  const det = a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+  const norm = (r: number[]) => Math.hypot(r[0], r[1], r[2]);
+  // Relative to the largest axis scale, so a uniformly small scale passes and
+  // one axis squashed to almost nothing does not.
+  const scale = Math.max(norm(a), norm(b), norm(c)) ** 3;
+  if (!(scale > 0) || Math.abs(det) <= tol * scale) return 'its 3×3 rotation part is singular, so it would collapse the scan onto a point, line or plane';
+  return null;
+}
+
+/** Whether `line` holds exactly `n` tokens, each a finite number. */
+function holdsNumbers(line: string, n: number): boolean {
+  const tok = tokenize(line);
+  return tok.length === n && tok.every((t) => Number.isFinite(Number(t)));
+}
+
+/** Whether `line` holds one token, a non-negative integer: a grid dimension. */
+function isDimensionLine(line: string): boolean {
+  const tok = tokenize(line);
+  if (tok.length !== 1) return false;
+  const v = Number(tok[0]);
+  return Number.isInteger(v) && v >= 0;
+}
+
+/**
+ * What the lines from `i` are when a grid record was expected there and the
+ * line is not a point record. `'header'`: a structurally whole block header
+ * (two dimension lines, four lines of three numbers, four lines of four).
+ * `'cut'`: the two dimension lines with the file ending inside the rest, left
+ * to the block-header reader to report. `'broken'`: the two dimension lines
+ * followed by lines that are not a header. `'none'`: no header starts here.
+ */
+function headerAt(lines: LineIndex, i: number, end: number): 'header' | 'cut' | 'broken' | 'none' {
+  if (!isDimensionLine(lines.at(i)) || i + 1 >= end || !isDimensionLine(lines.at(i + 1))) return 'none';
+  if (end - i < HEADER_LINES) return 'cut';
+  for (let k = 2; k < HEADER_LINES; k++) {
+    if (!holdsNumbers(lines.at(i + k), k < 6 ? 3 : 4)) return 'broken';
+  }
+  return 'header';
+}
+
+/**
  * A random-access view over the lines of `text` that never materialises them.
  *
  * PTX is read by index — a block header is ten lines deep, and the walk looks
@@ -114,6 +172,17 @@ class LineIndex {
     this.length = breaks + 1;
   }
 
+  /**
+   * One past the last line holding anything but whitespace. Blank lines after
+   * it, including the empty line a final newline leaves, are line separators
+   * and never grid records, so a file reads the same with or without them.
+   */
+  contentEnd(): number {
+    let end = this.length;
+    while (end > 0 && this.at(end - 1).trim() === '') end--;
+    return end;
+  }
+
   at(i: number): string {
     if (i < 0 || i >= this.length) return '';
     const start = this._starts[i];
@@ -142,8 +211,12 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
   const zs: number[] = [];
   const intensityVals: number[] = [];
   const rgb: number[] = [];
-  // `null` until the first point decides whether the file carries colour.
-  let hasColor: boolean | null = null;
+  // Colour is decided per record: a record without RGB columns, or with one
+  // that does not parse, has no colour. It is flagged below, never given black.
+  const noColour: number[] = [];
+  // Records whose RGB is 0,0,0: the format's "no colour" marker.
+  const blackMarked: number[] = [];
+  let anyColour = false;
   let scannerOrigin: [number, number, number] | undefined;
   // Per-block load warnings. A dropped registration or a grid that ran out of
   // lines leaves only finite, plausible coordinates behind, so the sanitiser —
@@ -151,6 +224,12 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
   // instead, on the same load-warning channel the Scan Report already reads.
   const blockWarnings: string[] = [];
   let blockIndex = 0;
+  // Grid records the read blocks hold points for, and the cells their headers
+  // declare, both less the no-return and unreadable records already read (those
+  // hold no point). A shortfall, or a header cut short, makes the file partial.
+  let pointsRead = 0;
+  let pointsDeclared = 0;
+  let headerCut = false;
 
   // One frame per block. A PTX block is a SCANNER SETUP, not a temporal frame,
   // so each keeps its own grid, its own pose and its own cell-to-record map.
@@ -162,19 +241,42 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
   // backed by the file.
   const preStations: AcquisitionStation[] = [];
 
+  const end = lines.contentEnd();
   let i = 0;
-  while (i < lines.length) {
-    // Skip blank lines between blocks and any trailing newline.
-    while (i < lines.length && lines.at(i).trim() === '') i++;
-    if (i >= lines.length) break;
+  while (i < end) {
+    // Skip blank lines between blocks.
+    while (i < end && lines.at(i).trim() === '') i++;
+    if (i >= end) break;
 
     // Block header — columns and rows.
     const cols = Number(tokenize(lines.at(i))[0]);
     const rows = Number(tokenize(lines.at(i + 1))[0]);
-    if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 0 || rows < 0) {
-      break; // not a valid block header — stop, keeping the blocks already read
+    const colsOk = Number.isInteger(cols) && cols >= 0;
+    const sizeKnown = colsOk && Number.isInteger(rows) && rows >= 0;
+    const headerLines = Math.min(HEADER_LINES, end - i);
+    if (colsOk && headerLines < HEADER_LINES) {
+      // The file ends inside this block's header: the block was started and
+      // not finished. The blocks already read are kept, and the file is partial.
+      blockWarnings.push(
+        `Block ${blockIndex + 1}: the file ends inside the block header ` +
+          `(${headerLines} of ${HEADER_LINES} lines), so ` +
+          (sizeKnown ? `its ${cols}×${rows} grid was not read.` : `its grid size is not known.`),
+      );
+      if (sizeKnown) pointsDeclared += cols * rows;
+      else headerCut = true;
+      break;
     }
-    if (i + HEADER_LINES > lines.length) break; // truncated header
+    if (!sizeKnown) {
+      // Content where a header should start, and it is not one. Reading stops
+      // here, keeping the blocks already read, and the rest is not read.
+      blockWarnings.push(
+        `Block ${blockIndex + 1}: line ${i + 1} is not a block header (it should ` +
+          `hold the grid's column count, then its row count), so reading stopped ` +
+          `there and the rest of the file was not read.`,
+      );
+      headerCut = true;
+      break;
+    }
     blockIndex++;
 
     // The 4×4 transform sits in header lines 7–10 (after the two count lines
@@ -195,12 +297,23 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
     // other trace. So the substitution is announced, naming the block, and only
     // for the corrupt case — never for a matrix that legitimately IS identity.
     const registrationValid = matrixIsFinite(parsed);
+    // A finite matrix that cannot place the block refuses the load: loading it
+    // in scanner coordinates would let a world-placed export carry it.
+    const unusable = registrationValid ? registrationProblem(parsed) : null;
+    if (unusable) {
+      throw new LoadError(
+        'malformed-file',
+        `PTX block ${blockIndex}: the 4×4 registration transform cannot be used: ${unusable}. Nothing was loaded. Correct the transform in the scanner software and export the PTX again.`,
+        undefined,
+        { userFacing: true },
+      );
+    }
     const m = registrationValid ? parsed : IDENTITY;
     if (!registrationValid) {
       blockWarnings.push(
         `Block ${blockIndex}: its 4×4 registration transform could not be parsed ` +
           `(a row held a non-numeric or missing entry), so the identity transform ` +
-          `was substituted — that block is placed in raw scanner-local coordinates ` +
+          `was substituted: that block is placed in raw scanner-local coordinates ` +
           `and may not register with the rest of the cloud.`,
       );
     }
@@ -251,7 +364,12 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
     // — the same fact the acquisition-grid remap already relies on.
     const blockStart = xs.length;
     let p = 0;
-    for (; p < total && i < lines.length; p++, i++) {
+    // Records that hold no point: a no-return or an unreadable line.
+    let empty = 0;
+    // Set when the grid ran short and the next block's header starts at `i`
+    // ('header'), or something that starts like one and is not ('broken').
+    let shortAt: 'header' | 'broken' | null = null;
+    for (; p < total && i < end; p++, i++) {
       // The ordinal advances on every path below, including the skips, so the
       // cell address is sound even for a line that produced no point.
       const cell = ptxCellFromOrdinal(p, rows);
@@ -259,11 +377,24 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
       const ci = gridIsBacked ? cellIndexOf(cell.row, cell.column, cols) : -1;
 
       const tok = tokenize(lines.at(i));
+      const xyzOk = tok.length >= 4 && [0, 1, 2].every((k) => Number.isFinite(Number(tok[k])));
+      if (!xyzOk) {
+        // Not a point record. If the next block's header starts here, this
+        // block holds fewer records than its grid declares: it ends here, and
+        // its header lines are never read as points.
+        const next = headerAt(lines, i, end);
+        if (next === 'header' || next === 'broken') {
+          shortAt = next;
+          break;
+        }
+        if (next === 'cut') break;
+      }
       if (tok.length < 4) {
         // A malformed line is a defect in the file, not a statement about the
         // scene. It is NOT a no-return, and collapsing the two would report a
         // parse failure as an instrument observation.
         if (ci >= 0) cellState[ci] = CellState.SOURCE_INVALID;
+        empty++;
         continue;
       }
       const lx = Number(tok[0]);
@@ -271,11 +402,13 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
       const lz = Number(tok[2]);
       if (!Number.isFinite(lx) || !Number.isFinite(ly) || !Number.isFinite(lz)) {
         if (ci >= 0) cellState[ci] = CellState.SOURCE_INVALID;
+        empty++;
         continue;
       }
       // A 0 0 0 sample marks an empty grid cell (no laser return) — not a point.
       if (lx === 0 && ly === 0 && lz === 0) {
         if (ci >= 0) cellState[ci] = CellState.NO_RETURN;
+        empty++;
         continue;
       }
 
@@ -307,23 +440,59 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
       ys.push(wy);
       zs.push(wz);
 
-      const it = Number(tok[3]);
-      intensityVals.push(Number.isFinite(it) ? it : 0);
+      // A missing or non-numeric value stays NaN: the store marks it invalid.
+      intensityVals.push(Number(tok[3] ?? Number.NaN));
 
-      hasColor ??= tok.length >= 7;
-      if (hasColor) {
-        rgb.push(Number(tok[4]) || 0, Number(tok[5]) || 0, Number(tok[6]) || 0);
+      const r = Number(tok[4]);
+      const g = Number(tok[5]);
+      const b = Number(tok[6]);
+      if (tok.length >= 7 && r === 0 && g === 0 && b === 0) {
+        // RGB 0,0,0 is reserved for "no color" in a cloud with colour (the
+        // Leica Cyclone PTX description): a point the camera did not cover,
+        // not measured black.
+        rgb.push(0, 0, 0);
+        blackMarked.push(xs.length - 1);
+      } else if (tok.length >= 7 && Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+        rgb.push(r, g, b);
+        anyColour = true;
+      } else {
+        // A placeholder the mask below flags unavailable.
+        rgb.push(0, 0, 0);
+        noColour.push(xs.length - 1);
       }
     }
+    pointsRead += p - empty;
+    pointsDeclared += total - empty;
     // Each iteration consumes exactly one input line per grid cell — empty
     // 0 0 0 non-returns and short lines are skipped but still advance `p` — so
     // a complete block always reaches `total`. Ending short means the only
-    // other way out: the file ran out of lines mid-block (the `i < lines.length`
-    // guard failed), i.e. the scan is truncated and what was read is a fragment.
-    if (p < total) {
+    // other way out: the file ran out of records mid-block (the `i < end` guard
+    // failed), i.e. the scan is truncated and what was read is a fragment.
+    // Blank lines at the end of the file are not records, so a final newline
+    // never fills a declared cell.
+    if (p < total && shortAt !== null) {
+      blockWarnings.push(
+        shortAt === 'header'
+          ? `Block ${blockIndex}: line ${i + 1} starts the next block header after ${p} of ${total} ` +
+              `declared grid cells (${cols}×${rows}), so the block is short and only part of ` +
+              `the scan was read.`
+          : `Block ${blockIndex}: line ${i + 1} starts what looks like the next block header after ` +
+              `${p} of ${total} declared grid cells (${cols}×${rows}), but the header is not ` +
+              `complete, so reading stopped there and the rest of the file was not read.`,
+      );
+      if (shortAt === 'broken') headerCut = true;
+    } else if (p < total && i < end) {
+      // The grid stopped at a header the file cuts short. The block-header
+      // reader names that header next; this block is short either way.
+      blockWarnings.push(
+        `Block ${blockIndex}: line ${i + 1} starts the next block header after ${p} of ${total} ` +
+          `declared grid cells (${cols}×${rows}), so the block is short and only part of ` +
+          `the scan was read.`,
+      );
+    } else if (p < total) {
       blockWarnings.push(
         `Block ${blockIndex}: the file ended after ${p} of ${total} declared ` +
-          `grid cells (${cols}×${rows}) — the block is truncated, so only part ` +
+          `grid cells (${cols}×${rows}): the block is truncated, so only part ` +
           `of the scan was read.`,
       );
     }
@@ -342,8 +511,7 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
       originStatus: 'DECLARED',
     });
 
-    if (!gridIsBacked) continue;
-    frames.push({
+    if (gridIsBacked) frames.push({
       id: `setup-${blockIndex}`,
       sourceKind: 'ptx-grid',
       width: cols,
@@ -357,6 +525,9 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
       linkage: { kind: 'exact' },
       diagnostics: tallyCellStates(cellState),
     });
+    // What followed the short block is not a header, so nothing after it can
+    // be placed in a block. The rest of the file is not read.
+    if (shortAt === 'broken') break;
   }
 
   const count = xs.length;
@@ -372,24 +543,60 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
 
   // Intensity — PTX intensity is conventionally a 0–1 float; that range is
   // rescaled to the full Uint16 span, otherwise it is taken as a raw value.
-  let maxI = 0;
-  for (const v of intensityVals) maxI = Math.max(maxI, v);
-  const scale = maxI > 0 && maxI <= 1 ? 65535 : 1;
-  const intensity = new Uint16Array(count);
-  for (let p = 0; p < count; p++) {
-    const v = Math.round(intensityVals[p] * scale);
-    intensity[p] = Math.max(0, Math.min(65535, v));
-  }
+  // When the 16-bit store changes a measured value (a negative clamped to 0, a
+  // raw value rounded or clamped), the measured values are kept in
+  // `sourceIntensity` so exports write the measurement.
+  const intensityStore = pcdIntensityStore(Float64Array.from(intensityVals), 'ascii', 0);
+  const intensity = intensityStore.intensity;
+  const sourceIntensity = intensityStore.sourceIntensity;
 
-  // Colour — PTX RGB, when present, is 0–255 per channel.
+  // Colour: PTX RGB, when present, is 0–255 per channel. A file where only
+  // some records carry it keeps that colour, and the rest are flagged
+  // unavailable: exports write them as missing, never as measured black.
   let colors: Uint8Array | undefined;
-  if (hasColor) {
+  let attributeInvalid: Uint8Array | undefined;
+  if (anyColour) {
     colors = new Uint8Array(count * 3);
     for (let k = 0; k < count * 3; k++) {
       const v = Math.round(rgb[k]);
       colors[k] = Math.max(0, Math.min(255, v));
     }
+    if (noColour.length > 0 || blackMarked.length > 0) {
+      attributeInvalid = new Uint8Array(count);
+      for (const p of noColour) attributeInvalid[p] = ATTR_COLOUR_INVALID;
+      for (const p of blackMarked) attributeInvalid[p] = ATTR_COLOUR_INVALID;
+    }
+    if (noColour.length > 0) {
+      const n = noColour.length;
+      blockWarnings.push(
+        `${n.toLocaleString('en-US')} point${n === 1 ? ' has' : 's have'} no colour columns, ` +
+          `so ${n === 1 ? 'its' : 'their'} colour is marked unavailable.`,
+      );
+    }
+    if (blackMarked.length > 0) {
+      const n = blackMarked.length;
+      blockWarnings.push(
+        `${n.toLocaleString('en-US')} point${n === 1 ? ' has' : 's have'} colour 0,0,0, which PTX reserves ` +
+          `for no colour, so ${n === 1 ? 'its' : 'their'} colour is marked unavailable.`,
+      );
+    }
+  } else if (blackMarked.length > 0) {
+    blockWarnings.push(
+      'Every point with colour columns has colour 0,0,0, which PTX reserves for no colour, ' +
+        'so the file is read without colour.',
+    );
   }
+  if (intensityStore.invalid) {
+    attributeInvalid ??= new Uint8Array(count);
+    let n = 0;
+    for (let p = 0; p < count; p++) if (intensityStore.invalid[p]) { attributeInvalid[p] |= ATTR_INTENSITY_INVALID; n++; }
+    blockWarnings.push(
+      `${n.toLocaleString('en-US')} point${n === 1 ? ' has' : 's have'} a missing or non-numeric intensity, ` +
+        `so ${n === 1 ? 'its' : 'their'} intensity is marked unavailable, not read as 0.`,
+    );
+  }
+  noColour.length = 0;
+  blackMarked.length = 0;
 
   // Release the JS number[] accumulators now that the typed positions /
   // intensity / colour outputs are built — the same memory-spike trim loadXyz
@@ -399,6 +606,12 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
   intensityVals.length = 0; rgb.length = 0;
 
   let metadata: CloudMetadata | undefined = scannerOrigin ? { scannerOrigin } : undefined;
+  // The same partial-source record a truncated LAS carries, so every surface
+  // and export that reports coverage names this file as truncated.
+  if (pointsRead < pointsDeclared || headerCut) {
+    const truncation: Truncation = { read: pointsRead, declared: pointsDeclared, ...(headerCut ? { headerCut } : {}) };
+    metadata = { ...metadata, truncation };
+  }
   // Fold in any per-block registration / truncation warnings first, then let
   // the sanitiser append its own below — all on the one load-warning channel.
   for (const w of blockWarnings) metadata = withLoadWarning(metadata, w);
@@ -407,7 +620,10 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
   // transform is applied after that check, so this is where a world coordinate
   // that overflowed the block's matrix is caught — and where the survivors get
   // their floored-min origin.
-  const clean = sanitizeAndRecenter(global, { colors, intensity }, { witness: true });
+  const clean = sanitizeAndRecenter(global, { colors, intensity, sourceIntensity, attributeInvalid }, { witness: true });
+  if (intensityStore.facts && clean.attributes.sourceIntensity) {
+    metadata = { ...metadata, spectral: { ...metadata?.spectral, intensity: intensityStore.facts } };
+  }
 
   // Sanitation compacts survivors, so any drop shifts every record index after
   // the first casualty. The witness is what turns that shift into an answerable
@@ -452,6 +668,8 @@ function loadPtxSync(buffer: ArrayBuffer, name: string): PointCloud {
     positions: clean.positions,
     colors: clean.attributes.colors,
     intensity: clean.attributes.intensity,
+    sourceIntensity: clean.attributes.sourceIntensity,
+    attributeInvalid: clean.attributes.attributeInvalid,
     organizedRange,
     acquisitionStations,
     origin: clean.origin,

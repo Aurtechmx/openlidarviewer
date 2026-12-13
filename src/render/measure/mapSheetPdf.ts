@@ -44,8 +44,10 @@ import { placeContourLabels } from '../../terrain/contourStudio/contourLabelEngi
 import { contourShapeStyleLabel } from '../../terrain/contour/contourShapeStyle';
 import { CONTOUR_SHARE_BASIS, contourShareParts } from '../../terrain/contour/evidenceGrade';
 import type { DemAccuracyStandards } from '../../terrain/quality/demAccuracyStandards';
-import type { ExportProvenance } from '../../terrain/export/exportProvenance';
-import { DENSITY_REF_SAMPLE_NOTE } from '../../terrain/export/analysedBasis';
+import { horizontalCrsText, verticalDatumText, type ExportProvenance } from '../../terrain/export/exportProvenance';
+import { accuracyNoteFor, densityRefNoteFor, isSampledBasis, upAxisLine } from '../../terrain/export/analysedBasis';
+import { compactCredit } from '../../model/sourceCredit';
+import { generatedFrom } from '../../i18n/generatedText';
 import {
   fitTransform,
   niceStep,
@@ -59,7 +61,8 @@ import {
 import { evidenceNote, evidenceStatus } from '../../validation/exportEvidenceNote';
 import { winAnsiSafe } from '../../winAnsiText';
 import type { ClaimId } from '../../validation/evidenceRegistry';
-import type { SheetStyle } from '../../export/sheetKit/tokens';
+import type { SheetBackground, SheetStyle } from '../../export/sheetKit/tokens';
+import { noteFit } from '../../export/sheetKit/primitives';
 import type { SheetReliefInput } from '../../export/sheetKit/contourSheetModel';
 import type { SheetMeasurement } from '../../export/sheetKit/sheetMeasurement';
 import type { ExportLocale } from '../../i18n/exportLocale';
@@ -108,7 +111,7 @@ export function mapSheetEvidenceLine(claimId: string = MAP_SHEET_CLAIM): string 
     if (claimId === MAP_SHEET_CLAIM) {
       return 'Evidence: contour geometry validated at its required level (cross-implementation); provenance and DTM accuracy not certified by it.';
     }
-    return 'Evidence: validated — meets its required evidence level (not survey-grade).';
+    return 'Evidence: validated; meets its required evidence level (not survey-grade).';
   }
   if (status === 'refused') return 'Evidence: export not permitted at current evidence level.';
   return 'Evidence: exploratory export - below required evidence level.';
@@ -116,6 +119,8 @@ export function mapSheetEvidenceLine(claimId: string = MAP_SHEET_CLAIM): string 
 
 export type SheetSize = 'letter' | 'a4' | 'a3';
 export type SheetOrientation = 'portrait' | 'landscape';
+/** What a sheet may be asked for: an orientation, or the one that draws the larger map. */
+export type SheetOrientationChoice = SheetOrientation | 'auto';
 export type SheetReadiness = 'ready' | 'previewOnly' | 'blocked';
 
 /**
@@ -177,8 +182,12 @@ export interface MapSheetInput {
   readonly preparedBy?: string;
   /** Free-text "Project / Notes" block printed under the identity column. */
   readonly notes?: string;
+  /** Collects a line for each typed field the sheet shortened to fit; the export dialog shows them. */
+  readonly fitNotes?: string[];
   readonly sheet?: SheetSize;
-  readonly orientation?: SheetOrientation;
+  readonly orientation?: SheetOrientationChoice;
+  /** Light only: the page background. Omitted is the style's tinted paper. */
+  readonly background?: SheetBackground;
   readonly generatedAt?: Date;
   /**
    * The unified export provenance. When supplied, the title block SOURCES its
@@ -228,7 +237,7 @@ export interface MapSheetInput {
   /**
    * True north at the map centre, as an angle from grid north, clockwise
    * positive. When absent a georeferenced styled sheet draws a grid-north
-   * arrow. Ignored by Classic, which always says "Grid N".
+   * arrow. Left null for a Y-up scan, whose +Y is not grid north (sheetInputs.ts).
    */
   readonly trueNorth?: { readonly convergenceDeg: number } | null;
   /**
@@ -323,7 +332,7 @@ export function contourDrawStyle(isIndex: boolean, basis: ContourLineKind): Cont
  */
 export function readinessNote(readiness: SheetReadiness): string {
   return readiness === 'ready'
-    ? 'Checked against internal hold-out ground - not field accuracy, not a survey certification.'
+    ? 'Checked against internal hold-out ground: not field accuracy, not a survey certification.'
     : 'PREVIEW - not survey-grade until validated against control.';
 }
 
@@ -507,6 +516,16 @@ export function mapLinearUnitLabel(linearUnit: MapSheetInput['linearUnit']): str
   return linearUnit === 'metre' ? 'm' : 'units';
 }
 
+/**
+ * The Project / Notes text a sheet prints: what the user typed. The note the
+ * dialog suggests ("Contours from <scan> · interval · CRS") is left off, since
+ * the sheet's data rows state the interval and the CRS.
+ */
+export function printedNotes(notes: string | null | undefined): string {
+  const text = (notes ?? '').trim();
+  return generatedFrom(text)?.interval !== undefined ? '' : text;
+}
+
 /** Keep every drawn string WinAnsi-encodable (StandardFonts throw otherwise). */
 const safe = winAnsiSafe;
 
@@ -525,7 +544,7 @@ export async function buildMapSheetPdf(input: MapSheetInput): Promise<Uint8Array
   // carries them.
   if (input.provenance) {
     const p = input.provenance;
-    doc.setSubject(`Source SHA-256: ${sourceSha256Text(p)}; Input SHA-256: ${p.analysisInputSha256 ?? INPUT_NOT_RECORDED_NOTE}; ${crsOriginLine(p.crsOrigin)}`);
+    doc.setSubject(`Source SHA-256: ${sourceSha256Text(p)}; Input SHA-256: ${p.analysisInputSha256 ?? INPUT_NOT_RECORDED_NOTE}; ${crsOriginLine(p.crsOrigin)}${p.notPlaced ? '; not placed (local frame)' : ''}`);
   }
   // Pin the document's Info-dictionary dates. pdf-lib defaults CreationDate and
   // ModDate to the wall clock at `create()`, so two otherwise-identical sheets
@@ -594,14 +613,14 @@ export async function buildMapSheetPdf(input: MapSheetInput): Promise<Uint8Array
 }
 
 /** One line of the validation appendix and how it is weighted. */
-export interface AppendixLine {
+interface AppendixLine {
   readonly text: string;
   /** `warn` for a caution, `dim` for a quiet pass, `ink` otherwise. */
   readonly tone: 'warn' | 'dim' | 'ink';
 }
 
 /** What a setting decides; the styled page groups the settings by it. */
-export type SettingGroup = 'line' | 'labels' | 'appearance' | 'packaging';
+export type SettingGroup = 'line' | 'labels' | 'appearance';
 
 /** What the purpose appendix page states, before any drawing. */
 export interface PurposeAppendixContent {
@@ -616,7 +635,7 @@ export interface PurposeAppendixContent {
  * The purpose appendix content. Documents WHAT the chosen purpose applied so
  * two purposes produce visibly different deliverables: the purpose statement,
  * a "This deliverable" settings list (geometry, generalization, labels,
- * appearance, packaging) and, when {@link MapSheetPurpose.appendixRequired},
+ * appearance) and, when {@link MapSheetPurpose.appendixRequired},
  * the internal-validation lines.
  *
  * Honesty (§6.3): every string here records a PRESENTATION/product default or
@@ -627,10 +646,9 @@ export interface PurposeAppendixContent {
 export function purposeAppendixContent(
   purpose: MapSheetPurpose,
   input: MapSheetInput,
-  drawn?: { readonly hillshade: boolean; readonly tint: boolean },
+  drawn?: { readonly hillshade: boolean; readonly tint: boolean; readonly linesOnly?: boolean; readonly labelsIndexOnly?: boolean },
 ): PurposeAppendixContent {
   const onOff = (b: boolean): string => (b ? 'on' : 'off');
-  const yesNo = (b: boolean): string => (b ? 'yes' : 'no');
   let geometry: string;
   if (purpose.analytical && purpose.cartographic) geometry = 'analytical + cartographic';
   else if (purpose.analytical) geometry = 'analytical (exact)';
@@ -639,39 +657,61 @@ export function purposeAppendixContent(
   const generalization =
     purpose.generalizeToleranceCells > 0
       ? `tolerance ${purpose.generalizeToleranceCells} x cell (Douglas-Peucker)`
-      : 'exact - no generalization';
+      : 'exact, no generalization';
   const settings: Array<readonly [string, string, SettingGroup]> = [
     ['Geometry', geometry, 'line'],
     ['Cartographic smoothing', onOff(purpose.cartographicSmoothing), 'line'],
     ['Generalization', generalization, 'line'],
-    ['Contour index interval', `every ${purpose.indexEvery}`, 'labels'],
-    ['Labels', purpose.labelsIndexOnly ? 'index only' : 'all contours', 'labels'],
+    ['Contour index interval', indexSpacingText(purpose.indexEvery, input), 'labels'],
+    ['Labels', (drawn?.labelsIndexOnly ?? purpose.labelsIndexOnly) ? 'index only' : 'all contours', 'labels'],
     // The Classic sheet draws no raster and says so. A styled sheet states
     // what it drew, whatever the purpose's own setting.
     ['Hillshade', drawn
-      ? (drawn.hillshade ? 'drawn on this sheet (four-light, north-west key)' : 'not drawn (no terrain grid supplied)')
+      ? (drawn.hillshade ? 'drawn on this sheet (four-light, north-west key)' : drawn.linesOnly ? 'not drawn (lines only)' : 'not drawn (no terrain grid supplied)')
       : `${onOff(purpose.hillshade)} (documented; raster not rendered on this sheet)`, 'appearance'],
     ['Hypsometric tint', drawn
       ? (drawn.tint ? 'drawn on this sheet (faint elevation tint)' : 'not drawn')
       : `${onOff(purpose.hypsometricTint)} (documented; raster not rendered on this sheet)`, 'appearance'],
-    ['Exploratory output allowed', yesNo(purpose.allowExploratory), 'packaging'],
-    ['Complete package', yesNo(purpose.completePackage), 'packaging'],
+    // The purpose's export toggles (exploratory output allowed, complete
+    // package) are not printed: on a sheet they read as quality claims.
   ];
   // HONESTY (§6.3): the validation lines record the sheet's INTERNAL validation
   // state, the same evidence-ladder verdict every export of this scan carries.
   // They are explicitly NOT a survey certification and do NOT raise the
   // evidence level. The disclaimer leads so it can never read as a certification.
+  // The short readiness and evidence lines are not repeated here: sheet one of
+  // every sheet that carries this appendix prints them (the Classic title
+  // block, the styled notice), and the full evidence sentence follows.
   let validation: AppendixLine[] | null = null;
   if (purpose.appendixRequired) {
     const sheetClaim = mapSheetClaim(input.model.contourStyle, purpose);
     validation = [
-      { text: 'This appendix records OpenLiDARViewer\'s INTERNAL validation state for this surface. It is NOT a survey certification and does NOT raise the evidence level of this deliverable.', tone: 'warn' },
-      { text: mapSheetEvidenceNote(sheetClaim), tone: 'ink' },
-      { text: mapSheetEvidenceLine(sheetClaim), tone: evidenceStatus(sheetClaim) === 'validated' ? 'dim' : 'warn' },
-      { text: readinessNote(input.readiness ?? 'previewOnly'), tone: input.readiness === 'ready' ? 'ink' : 'warn' },
+      { text: 'This appendix records OpenLiDARViewer\'s internal validation state for this surface. It is not a survey certification and does not raise the evidence level of this deliverable.', tone: 'warn' },
+      { text: mapSheetEvidenceNote(sheetClaim), tone: evidenceStatus(sheetClaim) === 'validated' ? 'ink' : 'warn' },
     ];
   }
   return { title: `Deliverable - ${purpose.label}`, statement: purpose.statement, settings, validation };
+}
+
+/** `1st`, `2nd`, `3rd`, `4th`, `11th`, `21st`: the English ordinal of `n`. */
+function englishOrdinal(n: number): string {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${n % 10 === 1 ? 'st' : n % 10 === 2 ? 'nd' : n % 10 === 3 ? 'rd' : 'th'}`;
+}
+
+/**
+ * The index spacing as a reader takes it: "every 5th contour (25 m)", the
+ * height between index contours from the interval drawn. Without a verified
+ * vertical unit or a known interval the height is left out, not guessed.
+ */
+export function indexSpacingText(indexEvery: number, input: Pick<MapSheetInput, 'provenance' | 'model'>): string {
+  const every = `every ${englishOrdinal(indexEvery)} contour`;
+  const prov = input.provenance;
+  const interval = prov?.contourIntervalM ?? input.model.intervalM;
+  const suffix = verticalSuffixFromLabel(prov?.verticalUnitLabel ?? prov?.contourIntervalUnit ?? prov?.complexity?.zUnit);
+  if (interval == null || !Number.isFinite(interval) || !(interval > 0) || suffix === verticalSuffixFromLabel(null)) return every;
+  return `${every} (${Number((indexEvery * interval).toFixed(6))}${suffix})`;
 }
 
 /** The Classic purpose appendix page, drawn from {@link purposeAppendixContent}. */
@@ -896,22 +936,35 @@ function drawMap(
 
   // ── orientation (top-right inside frame) ─────────────────────────────────
   if (georef) {
-    // GRID north: the sheet is drawn in the source CRS, so page-up is the
-    // grid's +Y axis. For a projected CRS true north differs from it by the
-    // meridian convergence (1.29 degrees for UTM 12N at -109, 40; 2.27 degrees
-    // at a zone edge at 49 N, at most 2.98 degrees at 84 N in a standard
-    // 6-degree zone, by PROJ; the widened zones 32V and 31X, 33X, 35X and 37X
-    // reach about 6 degrees), which this sheet does not compute, so the
-    // arrow says "Grid N" rather than claiming true north.
-    const nx = frame.x + frame.w - 22;
-    const ny = frame.y + frame.h - 30;
-    const northLabel = 'Grid N';
+    // Page-up is the grid's +Y axis. With the angle of true north at the map
+    // centre the arrow is turned by it (clockwise positive) and labelled
+    // "True N" with that angle; without it the arrow points up and says "Grid N".
+    const conv = input.trueNorth && Number.isFinite(input.trueNorth.convergenceDeg)
+      ? input.trueNorth.convergenceDeg
+      : null;
     const labelSize = 7;
-    page.drawRectangle({ x: nx - 15, y: ny - 22, width: 30, height: 40, color: WHITE, opacity: 0.82 });
-    page.drawSvgPath(`M ${nx} ${PH - (ny + 14)} L ${nx - 5} ${PH - (ny - 6)} L ${nx} ${PH - (ny - 2)} L ${nx + 5} ${PH - (ny - 6)} Z`, {
+    const captionSize = 5.5;
+    const northLabel = conv == null ? 'Grid N' : 'True N';
+    const caption = conv == null ? '' : safe(`${Math.abs(conv).toFixed(2)}\u00b0 ${conv >= 0 ? 'E' : 'W'} of grid N`);
+    const boxW = conv == null ? 30 : Math.max(30, font.widthOfTextAtSize(caption, captionSize) + 8);
+    const nx = frame.x + frame.w - 7 - boxW / 2;
+    const ny = frame.y + frame.h - 30;
+    const boxH = conv == null ? 40 : 48;
+    page.drawRectangle({ x: nx - boxW / 2, y: ny + 18 - boxH, width: boxW, height: boxH, color: WHITE, opacity: 0.82 });
+    // Arrow points relative to (nx, ny), turned about (nx, ny + 4) when true north is known.
+    const a = (-(conv ?? 0) * Math.PI) / 180;
+    const pt = (px: number, py: number): string => {
+      if (conv == null) return `${nx + px} ${PH - (ny + py)}`;
+      const dy = py - 4;
+      return `${nx + px * Math.cos(a) - dy * Math.sin(a)} ${PH - (ny + 4 + px * Math.sin(a) + dy * Math.cos(a))}`;
+    };
+    page.drawSvgPath(`M ${pt(0, 14)} L ${pt(-5, -6)} L ${pt(0, -2)} L ${pt(5, -6)} Z`, {
       x: 0, y: PH, color: INK, borderColor: INK, borderWidth: 0.5,
     });
     page.drawText(northLabel, { x: nx - bold.widthOfTextAtSize(northLabel, labelSize) / 2, y: ny - 18, size: labelSize, font: bold, color: INK });
+    if (conv != null) {
+      page.drawText(caption, { x: nx - font.widthOfTextAtSize(caption, captionSize) / 2, y: ny - 26, size: captionSize, font, color: DIM });
+    }
   } else {
     // Ungeoreferenced: the sheet's +Y IS up (pageY maps world +Y to page +Y),
     // but that is a LOCAL grid axis, not a compass bearing. State it explicitly
@@ -1173,6 +1226,10 @@ export interface MapSheetFacts {
   readonly preparedBy: string;
   readonly styleLabel: string;
   readonly analysedBasis: string | null;
+  /** The up axis the analysis used and what settled it, or null when none was recorded. */
+  readonly upAxis: string | null;
+  /** True when {@link analysedBasis} already says the points are a sample of the source. */
+  readonly basisStatesSample: boolean;
   readonly accuracyHeading: string;
   readonly accuracyRows: ReadonlyArray<readonly [string, string, string?]>;
   readonly accuracySampleNote: string | null;
@@ -1185,8 +1242,8 @@ export interface MapSheetFacts {
 export function mapSheetFacts(input: MapSheetInput, mapScale: number): MapSheetFacts {
   const sheetClaim = mapSheetClaim(input.model.contourStyle, input.purpose);
   const prov = input.provenance;
-  const crs = prov ? prov.horizontalCrs : (input.crs ?? '— not georeferenced');
-  const datum = prov ? prov.verticalDatum : (input.verticalDatum ?? '—');
+  const crs = prov ? horizontalCrsText(prov) : (input.crs ?? 'not georeferenced');
+  const datum = prov ? verticalDatumText(prov) : (input.verticalDatum ?? '—');
   const generated = prov
     ? prov.generated.slice(0, 16).replace('T', ' ') + ' UTC'
     : (input.generatedAt ?? new Date()).toISOString().slice(0, 16).replace('T', ' ') + ' UTC';
@@ -1219,9 +1276,9 @@ export function mapSheetFacts(input: MapSheetInput, mapScale: number): MapSheetF
   // Hold-out figures from a sampled or unvalidated surface are a preview, not
   // a survey accuracy statement.
   const accuracyHeading =
-    prov && (prov.accuracy?.accuracyOnSample || prov.exportReadiness !== 'Ready')
-      ? 'Hold-out accuracy (preview)'
-      : 'Internal hold-out accuracy';
+    prov && (densityRefNoteFor(prov.accuracy) != null || prov.exportReadiness !== 'Ready')
+      ? 'Hold-out check (preview)'
+      : 'Internal hold-out check';
   // ' m' is unconditional and correct here: these figures are metres by
   // construction (a hold-out residual times the resolved vertical factor), and
   // the provenance withholds the whole accuracy block when no vertical scale
@@ -1233,11 +1290,11 @@ export function mapSheetFacts(input: MapSheetInput, mapScale: number): MapSheetF
   const accuracyRows: Array<[string, string, string?]> = prov
     ? [
         // "-style (hold-out)" / "(estimated)": the printed sheet must carry
-        // the same qualifiers as the Analyse-panel preview of these rows —
+        // the same qualifiers as the Analyse-panel preview of these rows:
         // hold-out figures, not independent-checkpoint assessments.
         ['NVA-style (95%, hold-out)', fmtM(prov.accuracy?.nvaM)],
         ['VVA-style (95th pct, hold-out)', fmtM(prov.accuracy?.vvaM)],
-        ['RMSEz', fmtM(prov.accuracy?.rmseZM)],
+        ['RMSEz (hold-out)', fmtM(prov.accuracy?.rmseZM)],
         // Named for the quantity it measures. "USGS density ref" alone read as a
         // pulse-density grade, which this is not: the 3DEP floors are nominal
         // PULSE density and this figure is measured GROUND-RETURN density. The
@@ -1248,7 +1305,7 @@ export function mapSheetFacts(input: MapSheetInput, mapScale: number): MapSheetF
           'Ground-return density ref',
           prov.accuracy && prov.accuracy.usgsDensityReferenceFloor !== 'none'
             ? `>= USGS ${prov.accuracy.usgsDensityReferenceFloor}`
-            : prov.accuracy?.accuracyOnSample ? DENSITY_REF_SAMPLE_NOTE : '—',
+            : densityRefNoteFor(prov.accuracy) ?? '—',
           'Ground density ref',
         ],
       ]
@@ -1257,14 +1314,14 @@ export function mapSheetFacts(input: MapSheetInput, mapScale: number): MapSheetF
         return [
           ['NVA-style (95%, hold-out)', fmtM(a?.nvaM)],
           ['VVA-style (95th pct, hold-out)', fmtM(a?.vvaM)],
-          ['RMSEz', fmtM(a?.rmseZM)],
+          ['RMSEz (hold-out)', fmtM(a?.rmseZM)],
           [
             'Ground-return density ref',
             a && a.densityReferenceFloorsMet.length > 0 ? `>= USGS ${a.densityReferenceFloorsMet[0]}` : '—',
           ],
         ] as Array<[string, string, string?]>;
       })();
-  // Export-readiness verdict — single-sourced from the unified provenance so the
+  // Export-readiness verdict, single-sourced from the unified provenance so the
   // sheet's readiness note can't disagree with the other exports. Maps the
   // provenance verdict (Ready / Preview / Blocked) onto the note vocabulary.
   let readiness: SheetReadiness;
@@ -1290,9 +1347,11 @@ export function mapSheetFacts(input: MapSheetInput, mapScale: number): MapSheetF
     preparedBy: input.preparedBy ?? '—',
     styleLabel,
     analysedBasis: prov ? prov.analysedBasisLine : null,
+    upAxis: upAxisLine(prov?.analysedBasis),
+    basisStatesSample: prov ? isSampledBasis(prov.analysedBasis) : false,
     accuracyHeading,
     accuracyRows,
-    accuracySampleNote: prov?.accuracy?.accuracyOnSample ? 'Figures are from a sample of the points' : null,
+    accuracySampleNote: accuracyNoteFor(prov?.accuracy),
     readiness,
     readinessNote: readinessNote(readiness),
     evidenceLine: mapSheetEvidenceLine(sheetClaim),
@@ -1342,7 +1401,7 @@ function drawTitleBlock(
   // A "<scan> — Contours" title too long for the floor size drops its suffix
   // before anything is cut: the sheet names its contours in the rows below.
   const fullTitle = input.title ?? 'Contour Map';
-  const titleHead = fullTitle.split(' — ')[0];
+  const titleHead = fullTitle.split(': ')[0];
   const titleStr = bold.widthOfTextAtSize(safe(fullTitle), 9) > titleMaxW && titleHead !== fullTitle ? titleHead : fullTitle;
   let titleSize = 14;
   while (titleSize > 9 && bold.widthOfTextAtSize(safe(titleStr), titleSize) > titleMaxW) {
@@ -1350,9 +1409,12 @@ function drawTitleBlock(
   }
   let titleDraw = titleStr;
   if (bold.widthOfTextAtSize(safe(titleDraw), titleSize) > titleMaxW) {
-    titleDraw =
-      wrapTextToWidth(titleStr, titleMaxW, titleSize, (s, sz) => bold.widthOfTextAtSize(safe(s), sz), 1)[0] ??
-      titleStr;
+    // One line: what does not fit ends in "...", and the dialog says so.
+    const first = wrapTextToWidth(titleStr, titleMaxW, titleSize, (s, sz) => bold.widthOfTextAtSize(safe(s), sz), 1)[0] ?? titleStr;
+    let cut = [...first.trimEnd()];
+    while (cut.length > 1 && bold.widthOfTextAtSize(safe(`${cut.join('').trimEnd()}...`), titleSize) > titleMaxW) cut.pop();
+    titleDraw = `${cut.join('').trimEnd()}...`;
+    if (input.title != null) noteFit(input.fitNotes, 'Title', titleDraw);
   }
   text(titleDraw, lx, topY - 16, titleSize, bold);
   // Rule under the title — the finished-sheet convention that anchors the block.
@@ -1368,11 +1430,18 @@ function drawTitleBlock(
     ['Approx. scale', facts.scaleLabel],
     ['Generated', facts.generated],
     ['Prepared by', facts.preparedBy],
+    ...(facts.upAxis ? [['Up axis', facts.upAxis] as [string, string]] : []),
   ];
+  // A seventh row (the up axis) tightens the spacing so the rows still end
+  // above the Project / Notes block at topY - 110.
+  const rowStep = rows.length > 6 ? 11 : 13;
+  const valueMaxW = mxx - 10 - (lx + 86) - 2;
   rows.forEach((r, i) => {
-    const y = topY - 34 - i * 13;
+    const y = topY - 34 - i * rowStep;
     text(r[0], lx, y, 7.5, bold, DIM);
-    text(r[1], lx + 86, y, 7.5, font, INK);
+    let size = 7.5;
+    while (size > 5 && font.widthOfTextAtSize(safe(r[1]), size) > valueMaxW) size -= 0.5;
+    text(r[1], lx + 86, y, size, font, INK);
   });
 
   // Middle column — legend (mxx defined with the column separators above).
@@ -1380,7 +1449,7 @@ function drawTitleBlock(
   // at topY-99) and LEFT of the legend column (mxx), so it never collides with
   // either. Width is bounded by the legend column start; lines are capped so
   // long text truncates inside the 132pt strip rather than overflowing it.
-  const notes = (input.notes ?? '').trim();
+  const notes = printedNotes(input.notes);
   if (notes) {
     const notesX = lx;
     const notesMaxW = Math.max(60, mxx - lx - 10);
@@ -1470,6 +1539,12 @@ function drawTitleBlock(
   const evStartY = noteTopY - noteWrapped.length * 8 - 5;
   evWrapped.forEach((ln, i) => rightText(ln, rxr, evStartY - i * 8, 6, font, evColor));
   rightText('OpenLiDARViewer - terrain analysis', rxr, M - 9, 6, font, DIM);
+  if (prov?.sourceCredit) {
+    const credit = safe(`Source credit: ${compactCredit(prov.sourceCredit)}`);
+    const size = Math.max(3.6, Math.min(5.5, (5.5 * (PW - 2 * M)) / font.widthOfTextAtSize(credit, 5.5)));
+    wrapTextToWidth(credit, PW - 2 * M, size, (t, sz) => font.widthOfTextAtSize(safe(t), sz), 2)
+      .forEach((ln, i) => text(ln, M, M - 16 - i * (size + 1), size, font, DIM));
+  }
   // Which build drew this sheet. Every other provenance-bearing export carries
   // it; the sheet did not, so a printed map could not be traced to the code
   // that produced it — the question that sent one back for a second look. It
@@ -1486,19 +1561,4 @@ function drawTitleBlock(
       text(buildStr, centre, M - 9, 5.5, font, DIM);
     }
   }
-}
-
-/** The annotation layer and table, for the styled sheet. Same content and placement rules as Classic. */
-export function drawAnnotationLayerForSheet(
-  page: PDFPage,
-  frame: { x: number; y: number; w: number; h: number },
-  inner: { x: number; y: number; w: number; h: number },
-  bbox: Box,
-  t: { ox: number; oy: number; scale: number },
-  input: MapSheetInput,
-  font: PDFFont,
-  bold: PDFFont,
-): void {
-  if (!input.annotations || input.annotations.length === 0) return;
-  drawAnnotationLayer(page, frame, inner, bbox, t, input.annotations, input.sceneUpAxis ?? 'z', font, bold);
 }

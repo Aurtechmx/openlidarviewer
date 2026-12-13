@@ -1,5 +1,5 @@
 /**
- * devFlags.test.ts — the v0.5.5 development/audit URL flags (P0).
+ * devFlags.test.ts — the v0.5.5 development URL flags.
  *
  * Contract: pure parsing, defaults equal current behavior, garbage input
  * degrades to defaults field-by-field, and a flag can only opt OUT of the

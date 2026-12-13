@@ -85,7 +85,7 @@ measurement does not have this problem.
 
 Bundle cost, measured with live builds at both ends. The subsystem adds two
 kilobytes to the eager entry while unwired, and importing its four decision
-modules eagerly costs nine and breaks the ceiling, which is why the seam goes
+modules eagerly costs nine and breaks the ceiling, so the seam goes
 around all of it.
 
 ## Browser compatibility
@@ -131,7 +131,7 @@ therefore free and reallocate three surfaces on the frame the history was about
 to be used on, and nothing is lost by ignoring the reductions, because a moving
 camera has no sweep to accumulate.
 
-Under pressure the subsystem gives things up in the order of what each actually
+Under pressure the subsystem gives things up in the order of what each
 frees. Lowering the history ratio frees memory quadratically and dropping
 accumulation frees all of it, while gap closure and sweep length free nothing
 and are relief for frame time instead. The authoritative points are never a
@@ -150,7 +150,7 @@ holding it over a suspicious patch would be reading exactly the band that cannot
 answer the question. Appearance is blended across the rim; whether a pixel may
 be invented is not.
 
-The lens reports what it can honestly claim. On a streamed scan the samples
+The lens reports what it can claim. On a streamed scan the samples
 present are the ones that have loaded rather than the ones the file holds, so a
 thin patch under the lens can mean sparse ground or data that has not arrived.
 Those are opposite conclusions and the lens looks identical in both, so it

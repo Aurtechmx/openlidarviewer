@@ -3,6 +3,10 @@
  * found it. It records `git status --porcelain` (which lists untracked files)
  * and a hash of `git diff HEAD`, so a probe document, an edited tracked file and
  * an edit to an already-modified file all change it.
+ *
+ * `exempt` names repository paths a run was explicitly asked to write, such as
+ * a benchmark baseline. They are left out of both the status and the diff, so
+ * that write is not reported while every other change still is.
  */
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -17,13 +21,14 @@ export interface TreeSnapshot {
 }
 
 /** The tree's fingerprint, or null when `root` is not inside a git checkout. */
-export function snapshotTree(root: string): TreeSnapshot | null {
+export function snapshotTree(root: string, exempt: readonly string[] = []): TreeSnapshot | null {
   if (!GIT) return null;
   const gitPath = GIT;
   const git = (...args: string[]) => spawnSync(gitPath, args, { cwd: root, encoding: 'utf8', maxBuffer: 256 << 20 });
-  const status = git('status', '--porcelain', '--untracked-files=all');
+  const pathspec = exempt.length ? ['--', '.', ...exempt.map((p) => `:(exclude,literal)${p}`)] : [];
+  const status = git('status', '--porcelain', '--untracked-files=all', ...pathspec);
   if (status.status !== 0) return null;
-  const diff = git('diff', 'HEAD', '--binary');
+  const diff = git('diff', 'HEAD', '--binary', ...pathspec);
   if (diff.status !== 0) return null;
   return { status: status.stdout, diffHash: createHash('sha256').update(diff.stdout).digest('hex') };
 }

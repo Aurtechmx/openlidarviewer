@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { backToModeHome, dropDenseGridPly, openToolPage, showWorkspaceMode } from './helpers';
+import { backToModeHome, dropDenseGridPly, openToolPage, showWorkspaceMode, openClipAdvanced } from './helpers';
 import { dropBytes, geomFixtures } from './geomFixtures';
 
 /**
@@ -55,8 +55,8 @@ test('typed bounds wait for Enter; arrow keys step and apply at once; the drawn 
   // The page is open, so the box is drawn even before the clip is on.
   await expect.poll(async () => (await outline(page))?.inScene ?? false).toBe(true);
   await clip.locator('label', { hasText: 'Clip the scan to this box' }).click();
-  await clip.locator('summary', { hasText: 'Advanced' }).click();
-  await expect(clip.locator('.olv-clip-frame')).toContainText('local scene coordinates');
+  await openClipAdvanced(clip);
+  await expect(clip.locator('.olv-clip-frame:not(.olv-clip-origin)')).toContainText('local scene coordinates');
   const fields = clip.locator('input.olv-clip-num');
   const xMax = fields.nth(1);
   await expect(xMax).toHaveValue(/^-?\d+\.\d{3}$/);
@@ -92,7 +92,7 @@ test('typed bounds wait for Enter; arrow keys step and apply at once; the drawn 
 
   // A blank left behind returns to the last valid bound.
   await xMax.fill('');
-  await clip.locator('.olv-clip-frame').click();
+  await clip.locator('.olv-clip-frame:not(.olv-clip-origin)').click();
   await expect(xMax).toHaveValue('1.600');
   await expect(clip.locator('.olv-clip-error')).toContainText('X is back to');
 
@@ -175,7 +175,7 @@ test('the kept count is taken again when the scan is reloaded', async ({ page })
   // Keep the west half of the scan.
   await expect.poll(async () => (await state(page)).clip?.enabled ?? false).toBe(true);
   const fit = (await state(page)).clip!.box;
-  await clip.locator('summary', { hasText: 'Advanced' }).click();
+  await openClipAdvanced(clip);
   const xMax = clip.getByLabel('X max', { exact: true });
   await xMax.fill(String((fit.min[0] + fit.max[0]) / 2));
   await xMax.press('Enter');
@@ -207,7 +207,7 @@ test('a clip that keeps no points: Export says so and stays off', async ({ page 
   await openScan(page);
   const clip = await clipPage(page);
   await clip.locator('label', { hasText: 'Clip the scan to this box' }).click();
-  await clip.locator('summary', { hasText: 'Advanced' }).click();
+  await openClipAdvanced(clip);
   // A box far from the scan.
   for (const [label, v] of [['X max', 1001], ['X min', 1000]] as const) {
     const input = clip.getByLabel(label, { exact: true });

@@ -46,6 +46,7 @@
  */
 
 import { canonicalize, sha256 } from '../measure/auditLog';
+import { isWithheld } from '../../science/withheldPolicy';
 import type { ProcessingOpInput } from '../../science/processingManifest';
 import { SpatialHash3d } from '../../classification/spatialHash3d';
 import { structureForNeighborhood, DEFAULT_VERTICALITY_CUE } from '../../classification/verticalityCue';
@@ -64,6 +65,7 @@ export const DERIVED_UNCLASSIFIED = 1;
 export { classificationCoverage } from './classificationCoverage';
 import { V2_PARAMS, CURRENT_PARAMS } from './classifierFrame';
 import { morphOpen } from './gridMorphology';
+import { CLASSIFY_PHASES } from './classifyCopy';
 import { yUpToCanonicalZUp } from '../../terrain/canonicalFrame';
 export { classifierParamsForFrame } from './classifierFrame';
 export type { ClassifierFrame } from './classifierFrame';
@@ -232,6 +234,12 @@ export interface DeriveClassificationOptions {
    */
   readonly existingClassification?: Uint8Array;
   /**
+   * Optional per-point classification flags byte (same point order), as the
+   * decoder normalises it. A point the producer marked Withheld keeps its code
+   * but does not define the ground surface. Absent: no point is withheld.
+   */
+  readonly classificationFlags?: Uint8Array;
+  /**
    * Metres per source horizontal unit. Only the AUTO cell-size path uses it: the
    * fallback grid clamp (0.5..5 m) is physical, so on a foot cloud it becomes
    * 0.5..5 m worth of feet rather than 0.5..5 ft, keeping the derived grid the
@@ -271,6 +279,11 @@ export interface DeriveClassificationResult {
    * ground, coarse grid, …). Empty when the scan classified cleanly.
    */
   readonly warnings: readonly string[];
+  /**
+   * The cues that shaped the run, in plain words ("RGB vegetation index",
+   * "producer classes preserved (gaps only)"). Empty when only geometry ran.
+   */
+  readonly notes: readonly string[];
   /** Which classifier, at which version, on which parameters. */
   readonly classifier: ClassifierProvenance;
 }
@@ -438,6 +451,11 @@ const CUE_RGB = 'rgb-greenness';
 const CUE_UNIT_ASSUMED = 'linear-unit-assumed';
 const CUE_RETURNS = 'multi-return';
 const CUE_PRESERVED = 'producer-classes-preserved';
+const CUE_NOISE_EXCLUDED = 'producer-noise-excluded';
+/** Points between progress reports inside a long pass: 2^19, about half a million. */
+const PROGRESS_MASK = (1 << 19) - 1;
+/** ASPRS Low point (noise) and High noise: producer codes that are not terrain. */
+const NOISE_CLASSES: ReadonlySet<number> = new Set([7, 18]);
 const CUE_STRUCTURAL = 'structural-verticality';
 /** Minimum neighbourhood size for the v3 structural wall rescue (see isWall). */
 const STRUCT_MIN_NEIGHBORS = 12;
@@ -677,9 +695,18 @@ export function deriveClassification(
   positions: Float32Array,
   count: number,
   options: DeriveClassificationOptions = {},
-  onPhase?: (phase: string) => void,
+  onPhase?: (phase: string, fraction?: number) => void,
 ): DeriveClassificationResult {
-  const phase = (p: string): void => { try { onPhase?.(p); } catch { /* progress is best-effort */ } };
+  // Progress is best-effort. A phase is named when it starts; each long
+  // per-point pass also reports how far it has got every PROGRESS_EVERY points,
+  // so a worker's reply deadline measures real silence, not one long pass.
+  let current = '';
+  const phase = (p: string): void => { current = p; try { onPhase?.(p); } catch { /* progress is best-effort */ } };
+  // A phase with two passes gives each its share of the fraction (`base`, `span`).
+  const tick = (i: number, base = 0, span = 1): void => {
+    if ((i & PROGRESS_MASK) !== 0 || i === 0) return;
+    try { onPhase?.(current, base + span * (i / count)); } catch { /* progress is best-effort */ }
+  };
   const o = { ...DEFAULTS, ...options };
   // A Y-up source is rotated into this module's Z-up frame first, on a COPY:
   // the caller's buffer is the live cloud, and the codes below are returned
@@ -700,6 +727,7 @@ export function deriveClassification(
     confidence: Number.NaN,
     classConfidence: {},
     warnings: [`Classification not computed (${reason}).`],
+    notes: [],
     // The run produced nothing, but WHICH classifier declined still belongs in
     // the record: a reader holding the file has to be able to tell an empty
     // result from a missing one. No grid was resolved, so no `cellSizeM` is
@@ -732,12 +760,20 @@ export function deriveClassification(
   // 1. Grid-minimum surface. The SECOND lowest return per cell is tracked
   //    alongside it, so the low-outlier rejection below has something real to
   //    fall back to rather than an interpolated guess.
-  phase('Building ground surface');
+  //    Producer noise (7, 18) and Withheld points are not terrain: they keep
+  //    their codes but stay out of the surface, or a clustered patch below
+  //    grade would drop the bare earth and lift real ground into vegetation.
+  phase(CLASSIFY_PHASES[0]);
+  const keptCodes = options.existingClassification?.length === count ? options.existingClassification : undefined;
+  const flags = options.classificationFlags?.length === count ? options.classificationFlags : undefined;
+  let surfaceExcluded = 0;
   const gridMin = new Float32Array(W * H).fill(Number.NaN);
   const gridMin2 = new Float32Array(W * H).fill(Number.NaN);
   for (let i = 0; i < count; i++) {
+    tick(i);
     const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
+    if ((keptCodes && NOISE_CLASSES.has(keptCodes[i])) || (flags && isWithheld(flags[i]))) { surfaceExcluded++; continue; }
     const c = cellOf(x, y);
     const cur = gridMin[c];
     if (!Number.isFinite(cur) || z < cur) {
@@ -771,10 +807,15 @@ export function deriveClassification(
   // 2. Progressive morphological opening → bare-earth grid. Geometric window
   //    ladder 1,2,4,… up to maxObjectSize; the threshold grows with the window
   //    so larger structures need a larger drop to be carved out (slope-scaled).
-  phase('Filtering ground');
+  phase(CLASSIFY_PHASES[1]);
   const maxRadiusCells = Math.max(1, Math.round(o.maxObjectSizeM / cell));
   const ground = gridMin.slice();
-  for (let r = 1; r <= maxRadiusCells; r *= 2) {
+  // The window ladder works on the grid, not on points, so the per-point tick
+  // never fires here. Each window reports as a heartbeat with its share of the
+  // ladder, so a slow device's long opening is never read as a dead worker.
+  const windows = Math.floor(Math.log2(maxRadiusCells)) + 1;
+  for (let r = 1, step = 0; r <= maxRadiusCells; r *= 2, step++) {
+    if (step > 0) { try { onPhase?.(current, step / windows); } catch { /* progress is best-effort */ } }
     const opened = morphOpen(ground, W, H, r);
     const dhT = o.elevThresholdM + o.slope * (r * cell);
     for (let i = 0; i < ground.length; i++) {
@@ -789,7 +830,7 @@ export function deriveClassification(
   }
 
   // 3 + 4. Bilinear DTM sample + per-point HAG.
-  phase('Height above ground');
+  phase(CLASSIFY_PHASES[2]);
   const dtmAt = (x: number, y: number): number => {
     const gx = (x - b.minX) / cell;
     const gy = (y - b.minY) / cell;
@@ -830,6 +871,7 @@ export function deriveClassification(
 
   const hag = new Float32Array(count);
   for (let i = 0; i < count; i++) {
+    tick(i, 0, 0.5);
     const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
       hag[i] = Number.NaN; continue;
@@ -844,6 +886,7 @@ export function deriveClassification(
   const mean = new Float32Array(W * H);
   const m2 = new Float32Array(W * H);
   for (let i = 0; i < count; i++) {
+    tick(i, 0.5, 0.5);
     const h = hag[i];
     if (!Number.isFinite(h) || h <= o.groundBandM) continue;
     const x = positions[i * 3], y = positions[i * 3 + 1];
@@ -950,22 +993,37 @@ export function deriveClassification(
   };
 
   // 6. Rule classification + per-point ground support.
-  phase('Classifying');
+  phase(CLASSIFY_PHASES[3]);
   const codes = new Uint8Array(count);
-  const support = new Float32Array(count); // 0..1 per finite point; NaN-pts → 0
+  // Classify-the-gaps: keep every producer-assigned class (anything other than
+  // 0/1) verbatim, overwriting only the derived value. The derived pass still
+  // runs over ALL points (it needs them for the ground surface), but its output
+  // fills only the unclassified holes, so a scan that arrived with Ground keeps
+  // it and gains vegetation / building around it. Applied in the loop, so the
+  // counts and per-class support below are taken over the FINAL codes without
+  // keeping a per-point support array.
+  const existing = options.existingClassification;
+  const preserved = !!(existing?.length === count);
+  // Null-prototype: the keys are classification codes read from the file, and
+  // a plain object literal would resolve inherited names on lookup. The codes
+  // are numeric, so this is defence rather than a fix, but two registries in
+  // this release shipped with exactly that collision.
+  const counts: Record<number, number> = Object.create(null) as Record<number, number>;
+  const classSupportSum: Record<number, number> = Object.create(null) as Record<number, number>;
   let supportSum = 0;
   let supportN = 0;
   let lowSupportN = 0; // points whose ground was mostly hole-filled
   let voidDowngraded = 0;
   for (let i = 0; i < count; i++) {
+    tick(i);
     const h = hag[i];
     let code: number;
+    let s = 0; // 0..1 for a finite point; a non-finite one contributes 0
     if (!Number.isFinite(h)) {
       code = DERIVED_UNCLASSIFIED;
     } else {
       const x = positions[i * 3], y = positions[i * 3 + 1];
-      const s = supportAt(x, y);
-      support[i] = s;
+      s = supportAt(x, y);
       supportSum += s; supportN++;
       if (s < 0.5) lowSupportN++;
       if (h <= o.groundBandM) {
@@ -1021,35 +1079,15 @@ export function deriveClassification(
         }
       }
     }
-    codes[i] = code;
-  }
-
-  // Classify-the-gaps: keep every producer-assigned class (anything other than
-  // 0/1) verbatim, overwriting only the derived value. The derived pass still
-  // ran over ALL points (it needs them for the ground surface), but its output
-  // fills only the unclassified holes — a scan that arrived with Ground keeps
-  // it and gains vegetation / building around it.
-  const existing = options.existingClassification;
-  const preserved = !!(existing?.length === count);
-  if (preserved) {
-    for (let i = 0; i < count; i++) {
+    if (preserved) {
       const ex = existing![i];
-      if (ex !== DERIVED_UNCLASSIFIED && ex !== 0) codes[i] = ex;
+      if (ex !== DERIVED_UNCLASSIFIED && ex !== 0) code = ex;
     }
-  }
-
-  // Counts + per-class support accumulation over the FINAL codes, so the legend
-  // totals and the per-class confidence both match what is rendered.
-  // Null-prototype: the keys are classification codes read from the file, and
-  // a plain object literal would resolve inherited names on lookup. The codes
-  // are numeric, so this is defence rather than a fix, but two registries in
-  // this release shipped with exactly that collision.
-  const counts: Record<number, number> = Object.create(null) as Record<number, number>;
-  const classSupportSum: Record<number, number> = Object.create(null) as Record<number, number>;
-  for (let i = 0; i < count; i++) {
-    const c = codes[i];
-    counts[c] = (counts[c] ?? 0) + 1;
-    classSupportSum[c] = (classSupportSum[c] ?? 0) + support[i];
+    codes[i] = code;
+    // Counts + per-class support over the FINAL code, so the legend totals and
+    // the per-class confidence both match what is rendered.
+    counts[code] = (counts[code] ?? 0) + 1;
+    classSupportSum[code] = (classSupportSum[code] ?? 0) + s;
   }
   const classConfidence: Record<number, number> = Object.create(null) as Record<number, number>;
   for (const k of Object.keys(counts)) {
@@ -1074,14 +1112,22 @@ export function deriveClassification(
   // diagonal scan. Support is measured only where points are.
   const lowSupportFraction = supportN > 0 ? lowSupportN / supportN : 0;
   const warnings: string[] = [];
+  // First, because the one-line summaries show only the first caveat, and an
+  // assumed unit changes what every threshold meant.
+  if (o.linearUnitAssumed) {
+    warnings.push(
+      'Linear unit unconfirmed. Thresholds set in metres were applied in source ' +
+        'units, so the same geometry in another unit would classify differently.',
+    );
+  }
   if (lowSupportFraction > 0.25) {
     warnings.push(
-      `Large unsupported voids — ${Math.round(lowSupportFraction * 100)}% of points sit ` +
+      `Large unsupported voids: ${Math.round(lowSupportFraction * 100)}% of points sit ` +
         `over interpolated ground; derived classification is unreliable there.`,
     );
   }
   if (meanSupport < 0.6) {
-    warnings.push('Sparse ground support — many heights rest on interpolated ground.');
+    warnings.push('Sparse ground support: many heights rest on interpolated ground.');
   }
   if (voidDowngraded > 0) {
     warnings.push(
@@ -1091,7 +1137,7 @@ export function deriveClassification(
   }
   if (cell > 1.5) {
     warnings.push(
-      `Coarse classification grid (${cell.toFixed(1)} m) — fine structure may be missed.`,
+      `Coarse classification grid (${cell.toFixed(1)} m): fine structure may be missed.`,
     );
   }
   if (despiked > 0) {
@@ -1101,18 +1147,13 @@ export function deriveClassification(
         `was built.`,
     );
   }
-  if (o.linearUnitAssumed) {
-    warnings.push(
-      'Linear unit unconfirmed — thresholds calibrated in metres were applied in source ' +
-        'units; the same geometry in another unit would classify differently.',
-    );
-  }
 
   const modeNotes: string[] = [];
   if (useGreen) modeNotes.push('RGB vegetation index');
   if (useReturns) modeNotes.push('multi-return vegetation cue');
   if (usedStructural) modeNotes.push('structural-verticality wall rescue');
   if (preserved) modeNotes.push('producer classes preserved (gaps only)');
+  if (surfaceExcluded > 0) modeNotes.push('producer noise and withheld points kept out of the ground surface');
   const modeSuffix = modeNotes.length > 0 ? ` (${modeNotes.join('; ')})` : '';
 
   const cues: string[] = [];
@@ -1120,6 +1161,7 @@ export function deriveClassification(
   if (useReturns) cues.push(CUE_RETURNS);
   if (usedStructural) cues.push(CUE_STRUCTURAL);
   if (preserved) cues.push(CUE_PRESERVED);
+  if (surfaceExcluded > 0) cues.push(CUE_NOISE_EXCLUDED);
   if (o.linearUnitAssumed) cues.push(CUE_UNIT_ASSUMED);
 
   const classifier: ClassifierProvenance = {
@@ -1144,13 +1186,14 @@ export function deriveClassification(
     gridHeight: H,
     derived: true,
     provenance:
-      `Derived (heuristic) classification — progressive morphological ground ` +
+      `Derived (heuristic) classification: progressive morphological ground ` +
       `filter + height-above-ground at ${cell.toFixed(2)} m grid${modeSuffix}. ` +
       `${CLASSIFIER_METHOD_TAG}, preset ${CLASSIFIER_PRESET.id}. ` +
       `Not a survey-grade or producer classification; validate before relying on it.`,
     confidence,
     classConfidence,
     warnings,
+    notes: modeNotes,
     classifier,
   };
 }

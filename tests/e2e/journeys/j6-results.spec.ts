@@ -46,10 +46,8 @@ test('P1: a measurement is found again on the Results shelf and restored unchang
 });
 
 test('P1: with one scan open, the Results row still names the scan it came from', async ({ page }, info) => {
-  // FINDING J6-SOURCE: the row reads "Distance 1 / 02:11 · Ready" and names
-  // no scan; the source is shown only when the result is from another layer.
-  // The journey asks for every item to be labelled with its source scan.
-  test.fail();
+  // With one scan open the measurement records no owner, so the row labels
+  // the layer that was active when it was listed.
   const j = startJourney(page, info, 'j6');
   const survey = await buildSurveyLas14();
   await j.step('open the survey file and measure', async () => {

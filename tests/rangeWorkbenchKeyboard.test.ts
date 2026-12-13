@@ -2,7 +2,7 @@
  * rangeWorkbenchKeyboard.test.ts — the acquisition-grid canvas answers the
  * keyboard, not only the mouse.
  *
- * ANALYSIS-F1: the workbench's cell-inspection canvas (`RangeWorkbench.ts`)
+ * The workbench's cell-inspection canvas (`RangeWorkbench.ts`)
  * had no `tabIndex`, no `role` and no `keydown` listener, so the hover and
  * click-to-resolve interaction that is the file's own "THE SPLIT THAT
  * MATTERS" comment was entirely unreachable without a pointer. This pins:

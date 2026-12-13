@@ -68,6 +68,8 @@ import {
   type ProfileView,
   type ProfileViewport,
 } from './profileViewTransform';
+import { drawSupportStrip, type SupportSpan } from '../../terrain/surface/groundSupport';
+import { drawGroundComparison, type GroundComparison } from './groundComparisonDisplay';
 import { profileAxes, type ProfileAxesConfig, type ProfileAxesModel } from './profileAxes';
 import { describeSectionScope, type ProfileSectionScope } from './profileSectionSnapshot';
 
@@ -202,6 +204,10 @@ export interface ProfileSectionImageRequest {
   readonly acceptedCount: number;
   /** Legend for the derived series, when one is drawn. */
   readonly legend?: ProfileOverlayLegendText | null;
+  /** The ground comparison drawn over the returns. Its text comes in `legend`. */
+  readonly groundComparison?: GroundComparison | null;
+  /** What the terrain grid rests on along the line; `length` is the line's, in chainage units. */
+  readonly support?: { readonly spans: readonly SupportSpan[]; readonly length: number } | null;
   /** Marked only when present. */
   readonly annotation?: ProfileSectionImageAnnotation | null;
   /**
@@ -441,6 +447,9 @@ class PlotProxyContext implements ProfileRenderingContext {
   stroke(): void {
     this.base.stroke();
   }
+  setLineDash(segments: number[]): void {
+    (this.base as { setLineDash?(s: number[]): void }).setLineDash?.(segments);
+  }
 }
 
 /** The surface handed to the renderer for the plot pass. */
@@ -589,9 +598,20 @@ export function composeProfileSectionImage(
     style: request.style,
   });
   renderer.renderNow();
+  const drawnCount = proxy.splats;
+  const clippedCount = proxy.clipped;
+  // After the counts, so the strip's fills are not counted as returns.
+  if (request.groundComparison) {
+    proxy.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawGroundComparison(proxy, request.groundComparison, resolvedView, plotViewport);
+  }
+  if (request.support) {
+    const at = new Float64Array(2), { spans, length } = request.support;
+    proxy.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawSupportStrip(proxy, spans, (t) => { profileDataToScreen(resolvedView, plotViewport, t * length, 0, at); return at[0]!; }, plotViewport.width, plotViewport.height);
+  }
   ctx.restore();
 
-  const drawnCount = proxy.splats;
   const acceptedCount = request.acceptedCount;
   const decimated =
     Number.isFinite(acceptedCount) && acceptedCount >= 0 && drawnCount < Math.trunc(acceptedCount);
@@ -675,7 +695,7 @@ export function composeProfileSectionImage(
     axes,
     acceptedCount,
     drawnCount,
-    clippedCount: proxy.clipped,
+    clippedCount,
     decimated,
     countsCaption,
     scopeLine,

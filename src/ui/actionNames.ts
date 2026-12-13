@@ -39,10 +39,21 @@ export const ANALYSE = 'Analyse';
 export const COMMANDS = 'Commands';
 export const HELP = 'Help';
 export const OPEN_SCAN = 'Open scan';
+export const OPEN_FROM_URL = 'Open from URL…';
+export const OPEN_PUBLIC_DATASET = 'Open public dataset…';
 export const CLOSE_SCAN = 'Close scan';
 export const SAVE_SESSION = 'Save session';
 export const OPEN_SESSION = 'Open session';
-export const REPORT_PDF = 'Report PDF';
+export const REPORT_PDF = 'Scan report (PDF)';
+
+/**
+ * What Save session keeps, for its tooltip and palette hint. The session
+ * stores class changes of a loaded scan when they fit in the file
+ * (`app/session/classChanges.ts`).
+ */
+export const SAVE_SESSION_HINT =
+  'Save measurements, annotations, views, camera, render settings and the class filter as an .olvsession file. '
+  + 'It stores the class changes of a loaded scan when they fit in the file.';
 
 /** A camera preset's name, from the preset's own label ("Top" gives "Top view"). */
 export function cameraPresetTitle(label: string): string {

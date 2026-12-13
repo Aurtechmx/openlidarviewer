@@ -19,7 +19,7 @@ import type {
   SavedCameraState,
   Vec3Object,
 } from './types';
-import { createAnnotation, editAnnotation } from './types';
+import { createAnnotation, defaultAnnotationTitle, editAnnotation } from './types';
 import type { IssueDetails, IssueInput, IssueStatus } from './issueWorkflow';
 // Aliased because the controller exposes a method of the same name: the import
 // is the model's pure transform, the method is the list-owning write around it.
@@ -43,7 +43,14 @@ export interface MeasurementRef {
  */
 const UNDO_DEPTH = 50;
 
+/** The card's line for a pin with no survey coordinate: says the frame, claims nothing more. */
+const VIEWER_FRAME_ONLY = 'Position kept in viewer coordinates only.';
+
+/** The hint for a click on a drawn, locked scan, which cannot take a note. */
+export const ANNOTATE_LOCKED_HINT = 'That scan is locked, so it cannot take a note. Unlock it with the lock button on its row in Data.';
+
 /** A compact, display-ready summary of one annotation, for the panel. */
+import type { SourceRecord } from '../../model/sourceRecord';
 export interface AnnotationSummary {
   id: string;
   /** 1-based marker index. */
@@ -63,6 +70,8 @@ export interface AnnotationSummary {
    * straight to them rather than deciding for itself what counts as an issue.
    */
   issue?: IssueDetails;
+  /** The original source of an item reapplied to a file not confirmed to be it. */
+  sourceRecord?: SourceRecord;
   /** Local-frame anchor — lets the panel spatially cluster without the model. */
   localPosition: Vec3Object;
 }
@@ -80,6 +89,8 @@ export class AnnotationController {
    * for the real element in place, so the mounted DOM ends up the same.
    */
   private _editor: AnnotationEditor | null = null;
+  // The annotation the open card is editing; null for a new-annotation draft.
+  private _editingId: string | null = null;
   private _editorLoad: Promise<AnnotationEditor> | null = null;
   private readonly _editorSlot: HTMLElement = el('div', { className: 'olv-hidden' });
   private _disposed = false;
@@ -88,6 +99,10 @@ export class AnnotationController {
   private _annotations: Annotation[] = [];
   private _selectedId: string | null = null;
   private _active = false;
+  /** The annotation whose Move pin is waiting for a click on the scan. */
+  private _movingId: string | null = null;
+  /** Touch screens tap, and have no Space or Esc key to name. */
+  private _coarse = typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   private _onChange: (() => void) | null = null;
   private _onSelect: ((id: string | null) => void) | null = null;
   /** Supplies the measurements an annotation may link to; empty by default. */
@@ -121,6 +136,7 @@ export class AnnotationController {
   constructor() {
     this.overlay = this._draw.element;
     this._draw.setOnMarkerClick((id) => this.select(id));
+    this._draw.setOnMarkerEdit((id, x, y) => this.beginEdit(id, x, y));
     this._hintText = el('span', { className: 'olv-anno-hint-text' });
     this._hint = el('div', { className: 'olv-anno-hint olv-hidden' }, [
       el('span', { className: 'olv-anno-hint-badge', text: 'Annotate' }),
@@ -150,13 +166,29 @@ export class AnnotationController {
     this._active = on;
     this._hint.classList.toggle('olv-hidden', !on);
     if (on) {
-      this._setHint('Click a point on the scan to annotate it');
+      this._setHint(this._armedHint());
       // Warm the editor chunk now so the first click opens the card at once;
       // a failure here is reported by the open that needs it.
       this.ensureEditor().catch(() => {});
     } else {
       this._guardedClose();
     }
+  }
+
+  /** Whether the open card holds unsaved changes that closing the scan would discard. */
+  get hasUnsavedEdit(): boolean {
+    return this._editor?.hasUnsavedChanges === true;
+  }
+
+  /** Close the card without asking: what it was for (the scan, the session) is going away. */
+  closeEditor(): void {
+    this._editor?.close();
+    this._editingId = null;
+  }
+
+  /** Close the card if it is editing `id` (any annotation when `id` is null). */
+  private _closeEditFor(id: string | null): void {
+    if (this._editingId !== null && (id === null || this._editingId === id) && this._editor?.isOpen) this.closeEditor();
   }
 
   /** The instruction hint element — mount into the stage overlay. */
@@ -217,6 +249,23 @@ export class AnnotationController {
   }
 
   /**
+   * Whether a click on the scan should reach `beginDraft`: with no card open,
+   * while Move pin waits for its spot, and while a new note's card is
+   * untouched (the click moves that note). An edit card, or a draft with
+   * anything typed or picked, keeps the click away so nothing is lost.
+   */
+  get acceptsScenePick(): boolean {
+    if (!this.isEditing) return true;
+    if (this._movePending()) return true;
+    return this._editingId === null && !this.hasUnsavedEdit;
+  }
+
+  /** Move pin was pressed on the card that is still open for that annotation. */
+  private _movePending(): boolean {
+    return this._movingId !== null && this.isEditing && this._editingId === this._movingId;
+  }
+
+  /**
    * Begin creating an annotation at a picked local point: open the inline
    * editor near the click. Saving commits the annotation; cancelling discards
    * the draft entirely, so no empty annotation is ever left behind.
@@ -238,6 +287,10 @@ export class AnnotationController {
     cameraState?: SavedCameraState,
     georef?: AnnotationGeoref,
   ): void {
+    if (this._movePending()) {
+      this._movePin(this._movingId!, local, georef);
+      return;
+    }
     this._guardReopen(() =>
       this._openDraftEditor(local, screenX, screenY, cameraState, georef),
     );
@@ -251,9 +304,11 @@ export class AnnotationController {
     georef: AnnotationGeoref | undefined,
   ): void {
     this._setHint('Fill in the annotation, then Save');
+    this._editingId = null;
     this._withEditor((editor) => editor.open({
       x: screenX,
       y: screenY,
+      positionNote: georef ? null : VIEWER_FRAME_ONLY,
       showCamera: cameraState !== undefined,
       measurements: this._measurements(),
       onSave: (fields) => {
@@ -263,7 +318,8 @@ export class AnnotationController {
         }
         const picked = georef?.pickedCloud !== undefined && this._layerOf ? this._layerOf(georef.pickedCloud) : null;
         const created = this.add({
-          title: fields.title,
+          // Untitled: named after its category and the marker number it is about to get.
+          title: fields.title.trim() || defaultAnnotationTitle(fields.type, this._annotations.length + 1),
           note: fields.note,
           type: fields.type,
           localPosition: local,
@@ -283,10 +339,10 @@ export class AnnotationController {
         // undo snapshot, so the workflow folds into that one step: undoing the
         // creation undoes the triage with it.
         if (fields.issue) this._applyIssue(created.id, fields.issue);
-        this._setHint('Click a point on the scan to annotate it');
+        this._setHint(this._savedHint(this._annotations.indexOf(created) + 1));
       },
       onCancel: () => {
-        this._setHint('Click a point on the scan to annotate it');
+        this._setHint(this._armedHint());
       },
     }));
   }
@@ -337,9 +393,65 @@ export class AnnotationController {
     for (const a of this._annotations) if (!a.owner) a.owner = { layerId, frame: 'project' };
   }
 
-  /** Report a click that missed the cloud — no annotation is created. */
-  pickMissed(): void {
-    this._setHint('No point there — click directly on the scan');
+  /**
+   * Report a click that missed the cloud; no annotation is created. `locked`
+   * when the click is on a drawn, locked layer, which the pick skips.
+   */
+  pickMissed(locked = false): void {
+    this._setHint(locked ? ANNOTATE_LOCKED_HINT : `No scan point there. ${this._coarse ? 'Tap' : 'Click'} on the points themselves.`);
+  }
+
+  /** The instruction while the tool is armed: what to do, how to move the view, how to leave. */
+  private _armedHint(): string {
+    return this._coarse
+      ? 'Tap a point on the scan to pin a note. Use Move view to move the view.'
+      : 'Click a point on the scan to pin a note. Hold Space to move the view. Esc to leave.';
+  }
+
+  /** The 1-based marker number an annotation shows. */
+  private _markerNumber(id: string): number {
+    return this._annotations.findIndex((a) => a.id === id) + 1;
+  }
+
+  /**
+   * Move a placed pin to a newly picked point, as one undo step. The position,
+   * its survey coordinate, its coordinate system and the layer it sits on are
+   * all read again from the pick; the title, note and saved camera view stay.
+   */
+  private _movePin(id: string, local: Vec3Object, georef: AnnotationGeoref | undefined): void {
+    this._movingId = null;
+    this._editor?.setMovePending(false);
+    const i = this._annotations.findIndex((a) => a.id === id);
+    if (i < 0) return;
+    if (georef?.pickedCloud !== undefined && this._isLoaded && !this._isLoaded(georef.pickedCloud)) {
+      this._setHint('The scan this point was picked on was closed, so the pin was not moved');
+      return;
+    }
+    this._snapshot();
+    const next: Annotation = { ...this._annotations[i]!, localPosition: { x: local.x, y: local.y, z: local.z }, updatedAt: Date.now() };
+    delete next.worldPosition;
+    delete next.crs;
+    delete next.layerId;
+    if (georef) {
+      next.worldPosition = { ...georef.worldPosition };
+      next.layerId = georef.layerId;
+      if (georef.crs) next.crs = georef.crs;
+    }
+    // Owned like a new note: the layer it was picked on, else the active one.
+    // Only when neither resolves does it keep the owner it had.
+    const picked = georef?.pickedCloud !== undefined && this._layerOf ? this._layerOf(georef.pickedCloud) : null;
+    const owner = picked ? { layerId: picked, frame: 'project' as const } : this._ownerProvider?.();
+    if (owner) next.owner = owner;
+    this._annotations[i] = next;
+    this._sync();
+    this._emit();
+    this._editor?.setPositionNote(next.worldPosition ? null : VIEWER_FRAME_ONLY);
+    this._setHint(`Pin #${i + 1} moved. The saved camera view is unchanged.`);
+  }
+
+  /** The line after a save, naming the marker number the note got. */
+  private _savedHint(n: number): string {
+    return this._coarse ? `#${n} saved. Tap another point for another note.` : `#${n} saved. Click another point, or Esc to leave.`;
   }
 
   /** Open the editor for an existing annotation; saving applies the edit. */
@@ -352,10 +464,19 @@ export class AnnotationController {
   private _openEditEditor(id: string, screenX: number, screenY: number): void {
     const a = this.get(id);
     if (!a) return;
+    this._editingId = id;
+    this._movingId = null;
     this._withEditor((editor) => editor.open({
       x: screenX,
       y: screenY,
       heading: 'Edit annotation',
+      positionNote: a.worldPosition ? null : VIEWER_FRAME_ONLY,
+      moveEnabled: this._active,
+      onMove: () => {
+        this._movingId = id;
+        editor.setMovePending(true);
+        this._setHint(`${this._coarse ? 'Tap' : 'Click'} the new spot for pin #${this._markerNumber(id)}. Its title, note and saved view stay.`);
+      },
       initial: {
         title: a.title,
         note: a.note ?? '',
@@ -365,12 +486,11 @@ export class AnnotationController {
       },
       measurements: this._measurements(),
       onSave: (fields) => {
-        this.update(id, {
-          title: fields.title,
-          note: fields.note,
-          type: fields.type,
-          linkedMeasurementId: fields.linkedMeasurementId,
-        });
+        const edit = { title: fields.title, note: fields.note, type: fields.type, linkedMeasurementId: fields.linkedMeasurementId };
+        const now = this.get(id);
+        // A Save that changed nothing is no edit: no undo step, no new edit time.
+        if (now && sameAnnotation(now, fields.issue ? attachIssue(editAnnotation(now, edit), fields.issue) : editAnnotation(now, edit))) return;
+        this.update(id, edit);
         // Folded into the snapshot `update` just banked, so one Save is one
         // undo step whether or not it also changed the triage.
         if (fields.issue) this._applyIssue(id, fields.issue);
@@ -407,7 +527,7 @@ export class AnnotationController {
       return;
     }
     if (this._editor.isConfirmPending) return;
-    void this._editor.confirmDiscard().then((discard) => {
+    void this._editor.confirmDiscard('Opening another one').then((discard) => {
       if (discard) open();
     });
   }
@@ -426,7 +546,7 @@ export class AnnotationController {
   private _guardedClose(): void {
     if (!this._editor || this._editor.reopenIfPossible()) return;
     if (this._editor.isConfirmPending) return;
-    void this._editor.confirmDiscard();
+    void this._editor.confirmDiscard('Leaving the tool');
   }
 
   /**
@@ -453,14 +573,14 @@ export class AnnotationController {
    * Undo/Redo targets. For the synchronous (pristine-card) path this nests
    * harmlessly inside the caller's own `withSuppressed`.
    */
-  private _guardedRestore(run: () => void): void {
+  private _guardedRestore(run: () => void, action: 'Undo' | 'Redo'): void {
     const guarded = (): void => this._suppress(run);
     if (!this._editor || this._editor.reopenIfPossible()) {
       guarded();
       return;
     }
     if (this._editor.isConfirmPending) return;
-    void this._editor.confirmDiscard().then((discard) => {
+    void this._editor.confirmDiscard(action).then((discard) => {
       if (discard) guarded();
     });
   }
@@ -482,6 +602,7 @@ export class AnnotationController {
 
   /** Replace every annotation — used when importing a session. */
   loadAnnotations(list: Annotation[]): void {
+    this.closeEditor(); // the card was for the document being replaced
     this._annotations = list.slice();
     this._selectedId = null;
     // Importing a session is a fresh document — the undo history starts over.
@@ -512,7 +633,7 @@ export class AnnotationController {
       if (prev === undefined) return;
       this._redoStack.push(this._annotations.slice());
       this._restore(prev);
-    });
+    }, 'Undo');
   }
 
   /** Re-apply a state that was just undone. See `undo`'s guarding note. */
@@ -522,7 +643,7 @@ export class AnnotationController {
       if (next === undefined) return;
       this._undoStack.push(this._annotations.slice());
       this._restore(next);
-    });
+    }, 'Redo');
   }
 
   /** Compact per-annotation summaries for the Annotations panel. */
@@ -544,6 +665,7 @@ export class AnnotationController {
       const linked = a.linkedMeasurementId ? names.get(a.linkedMeasurementId) : undefined;
       if (linked !== undefined) summary.linkedMeasurement = linked;
       if (a.issue) summary.issue = a.issue;
+      if (a.sourceRecord) summary.sourceRecord = a.sourceRecord;
       return summary;
     });
   }
@@ -607,6 +729,7 @@ export class AnnotationController {
     const next = this._annotations.filter((a) => a.id !== id);
     if (next.length === this._annotations.length) return;
     this._snapshot();
+    this._closeEditFor(id); // a Save would have nothing left to apply to
     this._annotations = next;
     if (this._selectedId === id) this._selectedId = null;
     this._sync();
@@ -617,6 +740,7 @@ export class AnnotationController {
   clear(): void {
     if (this._annotations.length === 0) return;
     this._snapshot();
+    this._closeEditFor(null);
     this._annotations = [];
     this._selectedId = null;
     this._sync();
@@ -630,6 +754,7 @@ export class AnnotationController {
    */
   reset(): void {
     this.resetHistory();
+    this.closeEditor();
     if (this._annotations.length === 0) return;
     this._annotations = [];
     this._selectedId = null;
@@ -709,7 +834,7 @@ export class AnnotationController {
       this._selectedId = null;
     }
     // An in-progress draft is abandoned — its target list has just changed.
-    this._editor?.close();
+    this.closeEditor();
     this._sync();
     this._emit();
   }
@@ -725,4 +850,10 @@ export class AnnotationController {
   private _emit(): void {
     this._onChange?.();
   }
+}
+
+/** The same annotation apart from its edit time, compared key by key whatever the key order. */
+function sameAnnotation(a: Annotation, b: Annotation): boolean {
+  const stable = (v: unknown): string => JSON.stringify(v, (k, x: unknown) => (k === 'updatedAt' ? undefined : x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([p], [q]) => (p < q ? -1 : p > q ? 1 : 0))) : x));
+  return stable(a) === stable(b);
 }

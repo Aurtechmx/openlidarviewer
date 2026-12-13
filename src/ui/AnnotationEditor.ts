@@ -10,13 +10,15 @@
  */
 
 import { el } from './dom';
+import { goLabel } from './litGo';
 import type { AnnotationType } from '../render/annotate/types';
-import { ANNOTATION_TYPES } from '../render/annotate/types';
+import { ANNOTATION_TYPES, ANNOTATION_TYPE_LABEL } from '../render/annotate/types';
 import type { MeasurementRef } from '../render/annotate/AnnotationController';
 import type { IssueInput, IssueSeverity, IssueStatus } from '../render/annotate/issueWorkflow';
 import { ISSUE_SEVERITIES } from '../render/annotate/issueWorkflow';
 import { severityText } from './issueSeverityStyle';
 import { openConfirm, trapTab } from './Modal';
+import { noteCountText, noteSaveRefusal } from './annotationNoteLength';
 
 /** The fields the editor collects. */
 export interface AnnotationDraftFields {
@@ -60,14 +62,18 @@ export interface AnnotationEditorOpen {
   measurements?: MeasurementRef[];
   onSave: (fields: AnnotationDraftFields) => void;
   onCancel: () => void;
+  /**
+   * Offer Move pin, for a placed annotation: called when it is pressed, and
+   * the next click on the scan is the new spot. Absent hides the control.
+   */
+  onMove?: () => void;
+  /** Whether Move pin can act now (the Annotate tool must be on to take the click). */
+  moveEnabled?: boolean;
+  /** A muted line about where the pin's position comes from, or none. */
+  positionNote?: string | null;
 }
 
-const TYPE_LABEL: Record<AnnotationType, string> = {
-  note: 'Note',
-  info: 'Info',
-  warning: 'Warning',
-  issue: 'Issue',
-};
+const TYPE_LABEL = ANNOTATION_TYPE_LABEL;
 
 /** The two workflow states, with the label each is offered under. */
 const STATUS_CHOICES: { status: IssueStatus; label: string }[] = [
@@ -75,12 +81,29 @@ const STATUS_CHOICES: { status: IssueStatus; label: string }[] = [
   { status: 'resolved', label: 'Resolved' },
 ];
 
+/** The line under the inspection chips, before and after a severity is picked. */
+const ISSUE_HINT_UNTRACKED = 'Pick a severity to track this as an inspection issue.';
+const ISSUE_HINT_TRACKED = 'Tracked issues use the Issue category.';
+
 /** Approximate card size — a fallback only, used before the card has ever
  * been laid out. Once open, `_reposition` clamps against the real measured
  * size instead, so a later content-height change (e.g. the status row
  * appearing) never leaves the card hanging off the viewport. */
 const CARD_W = 264;
 const CARD_H = 420;
+
+/** Gap kept between the card and each edge of the window. */
+const CARD_MARGIN = 8;
+
+/**
+ * Where the card's left or top edge goes on one axis: at `wanted` when the card
+ * fits there, pulled back so its far edge stays inside the window, and never
+ * before the margin. The floor is applied last, so a card as long as the window
+ * (its CSS max-height) or longer keeps its near edge on screen.
+ */
+export function clampCardEdge(wanted: number, size: number, viewport: number): number {
+  return Math.max(CARD_MARGIN, Math.min(wanted, viewport - size - CARD_MARGIN));
+}
 
 /** Heading ids are unique per instance so `aria-labelledby` never collides
  * if more than one editor is ever mounted at once. */
@@ -93,7 +116,14 @@ export class AnnotationEditor {
   private readonly _heading: HTMLElement;
   private readonly _title: HTMLInputElement;
   private readonly _note: HTMLTextAreaElement;
+  /** The character count past 100,000, or why a note is too long to save. */
+  private readonly _noteCount: HTMLElement;
+  private _openedNote = '';
   private readonly _saveBtn: HTMLButtonElement;
+  private readonly _saveLabel: HTMLElement;
+  private readonly _moveBtn: HTMLButtonElement;
+  private readonly _positionNote: HTMLElement;
+  private _onMove: (() => void) | null = null;
   private readonly _cameraRow: HTMLElement;
   private readonly _cameraCheck: HTMLInputElement;
   private readonly _linkRow: HTMLElement;
@@ -108,12 +138,13 @@ export class AnnotationEditor {
   private _severity: IssueSeverity | null = null;
   private _status: IssueStatus = 'open';
   /**
-   * The observation date the annotation opened with. The card has no control
-   * for it, and `attachIssue` REPLACES the whole block, so without carrying it
-   * here a date recorded in the field would be erased by an unrelated title
-   * edit made back at the office.
+   * The observation date, as opened or as picked in the Observed field.
+   * `attachIssue` REPLACES the whole block, so it is carried here: a date
+   * recorded in the field is not erased by an unrelated title edit made back
+   * at the office. It changes only when the user picks or clears a date.
    */
   private _observedAt: number | undefined;
+  private readonly _observedInput: HTMLInputElement;
   /** Whether the link row is shown for this open() — drives how `_save` reads it. */
   private _linkVisible = false;
   /** The link the editor opened with — preserved when the row is hidden. */
@@ -158,13 +189,13 @@ export class AnnotationEditor {
 
     this._title = el('input', { className: 'olv-anno-editor-title' });
     this._title.type = 'text';
-    this._title.placeholder = 'Title';
+    this._title.placeholder = 'Title (e.g. Crack at pier 2)';
     this._title.maxLength = 120;
 
     const typeRow = el('div', { className: 'olv-anno-editor-types' });
     for (const t of ANNOTATION_TYPES) {
       const chip = el('button', {
-        className: `olv-anno-chip olv-anno-chip-${t}`,
+        className: `olv-anno-chip olv-anno-chip-${t} olv-lt-chip`,
         text: TYPE_LABEL[t],
         title: `Mark this annotation as ${TYPE_LABEL[t].toLowerCase()}`,
       });
@@ -177,6 +208,7 @@ export class AnnotationEditor {
       chip.tabIndex = 0;
       chip.addEventListener('click', () => {
         chip.blur();
+        if (this._severity !== null) return; // a tracked issue keeps the Issue category
         this._dirty = true;
         this._setType(t);
       });
@@ -188,7 +220,9 @@ export class AnnotationEditor {
     this._note.placeholder = 'Note (optional)';
     this._note.rows = 3;
     this._title.addEventListener('input', () => { this._dirty = true; });
-    this._note.addEventListener('input', () => { this._dirty = true; });
+    this._noteCount = el('span', { className: 'olv-anno-editor-issue-hint olv-anno-editor-note-count olv-hidden' });
+    this._noteCount.setAttribute('aria-live', 'polite');
+    this._note.addEventListener('input', () => { this._dirty = true; this._showNoteCount(null); });
 
     // Inspection workflow. Picking a severity is what marks the annotation as a
     // tracked issue, so there is one control for two decisions and no separate
@@ -198,7 +232,7 @@ export class AnnotationEditor {
     const severityRow = el('div', { className: 'olv-anno-editor-sevs' });
     for (const s of ISSUE_SEVERITIES) {
       const chip = el('button', {
-        className: `olv-anno-sev olv-anno-sev-${s}`,
+        className: `olv-anno-sev olv-anno-sev-${s} olv-lt-chip`,
         text: severityText(s),
         title: `Track this annotation as a ${s} issue`,
       });
@@ -216,7 +250,7 @@ export class AnnotationEditor {
     this._statusRow = el('div', { className: 'olv-anno-editor-status olv-hidden' });
     for (const c of STATUS_CHOICES) {
       const chip = el('button', {
-        className: `olv-anno-status olv-anno-status-${c.status}`,
+        className: `olv-anno-status olv-anno-status-${c.status} olv-lt-chip`,
         text: c.label,
         title:
           c.status === 'resolved'
@@ -233,10 +267,25 @@ export class AnnotationEditor {
       this._statusChips.set(c.status, chip);
       this._statusRow.append(chip);
     }
+    // When the issue was seen. Optional and never filled in for the user: a
+    // date nobody entered would read as a recorded observation.
+    this._observedInput = el('input', {
+      className: 'olv-anno-editor-observed-input',
+      title: 'The day this issue was seen on site. Leave empty if unknown.',
+      ariaLabel: 'Observed on',
+    });
+    this._observedInput.type = 'date';
+    this._observedInput.addEventListener('input', () => {
+      this._dirty = true;
+      this._observedAt = parseLocalDate(this._observedInput.value);
+    });
+    this._statusRow.append(
+      el('label', { className: 'olv-anno-editor-observed' }, [el('span', { text: 'Observed' }), this._observedInput]),
+    );
 
     this._issueHint = el('span', {
       className: 'olv-anno-editor-issue-hint',
-      text: 'Pick a severity to track this as an inspection issue.',
+      text: ISSUE_HINT_UNTRACKED,
     });
     const issueSection = el('div', { className: 'olv-anno-editor-issue' }, [
       el('span', { className: 'olv-anno-editor-issue-label', text: 'Inspection' }),
@@ -270,7 +319,7 @@ export class AnnotationEditor {
     ]);
 
     const cancelBtn = el('button', {
-      className: 'olv-anno-editor-cancel',
+      className: 'olv-anno-editor-cancel olv-lt-quiet',
       text: 'Cancel',
       tip: 'Discard changes to this annotation and close the editor.',
     });
@@ -282,10 +331,12 @@ export class AnnotationEditor {
     });
 
     this._saveBtn = el('button', {
-      className: 'olv-anno-editor-save',
+      className: 'olv-anno-editor-save olv-lt-go',
       text: 'Save',
       tip: 'Save the title, note and any linked measurement to this annotation.',
     });
+    // The card's one bright button: the mark stays, the text lives in a label.
+    this._saveLabel = goLabel(this._saveBtn, 'Save', 'tick');
     this._saveBtn.type = 'button';
     this._saveBtn.tabIndex = 0; // see the type-chip loop above for why
     this._saveBtn.addEventListener('click', () => {
@@ -293,15 +344,31 @@ export class AnnotationEditor {
       this._save();
     });
 
+    this._moveBtn = el('button', {
+      className: 'olv-anno-editor-move olv-lt-quiet olv-hidden',
+      text: 'Move pin',
+      tip: 'Press, then click the new spot on the scan. The title, note and saved camera view stay. Works while Annotate (A) is on.',
+    });
+    this._moveBtn.type = 'button';
+    this._moveBtn.tabIndex = 0; // see the type-chip loop above for why
+    this._moveBtn.addEventListener('click', () => {
+      this._moveBtn.blur();
+      this._onMove?.();
+    });
+
+    this._positionNote = el('span', { className: 'olv-anno-editor-issue-hint olv-anno-editor-position olv-hidden' });
+
     this.element = el('div', { className: 'olv-anno-editor olv-hidden' }, [
       this._heading,
       this._title,
       typeRow,
       this._note,
+      this._noteCount,
       issueSection,
       this._linkRow,
       this._cameraRow,
-      el('div', { className: 'olv-anno-editor-actions' }, [cancelBtn, this._saveBtn]),
+      this._positionNote,
+      el('div', { className: 'olv-anno-editor-actions' }, [this._moveBtn, cancelBtn, this._saveBtn]),
     ]);
     // A hand-rolled dialog: no backdrop (it floats beside the click that
     // opened it) and, unlike every dialog built through Modal.ts's
@@ -356,6 +423,11 @@ export class AnnotationEditor {
     return !this.element.classList.contains('olv-hidden');
   }
 
+  /** Whether the open card holds anything typed or picked since it opened. */
+  get hasUnsavedChanges(): boolean {
+    return this.isOpen && this._dirty;
+  }
+
   /** Whether a discard confirm raised by {@link confirmDiscard} is still
    * awaiting an answer. Callers that guard a reopen/close/undo against a
    * dirty draft check this first, so a second guarded call arriving while
@@ -390,10 +462,17 @@ export class AnnotationEditor {
         : null;
     this._onSave = opts.onSave;
     this._onCancel = opts.onCancel;
+    this._onMove = opts.onMove ?? null;
+    this.setPositionNote(opts.positionNote ?? null);
+    this._moveBtn.classList.toggle('olv-hidden', !opts.onMove);
+    this._moveBtn.disabled = opts.moveEnabled === false;
+    this.setMovePending(false);
     this._heading.textContent = opts.heading ?? 'New annotation';
     this._title.value = opts.initial?.title ?? '';
     this._note.value = opts.initial?.note ?? '';
-    this._saveBtn.textContent = opts.saveLabel ?? 'Save';
+    this._openedNote = this._note.value;
+    this._showNoteCount(null);
+    this._saveLabel.textContent = opts.saveLabel ?? 'Save';
     this._setType(opts.initial?.type ?? 'note');
 
     // The workflow the annotation already carries, or none. A `type: 'issue'`
@@ -401,6 +480,7 @@ export class AnnotationEditor {
     // the category styles the marker, the block is what says it is tracked.
     const issue = opts.initial?.issue ?? null;
     this._observedAt = issue?.observedAt;
+    this._observedInput.value = this._observedAt === undefined ? '' : formatLocalDate(this._observedAt);
     this._setSeverity(issue?.severity ?? null);
     this._setStatus(issue?.status ?? 'open');
 
@@ -461,10 +541,20 @@ export class AnnotationEditor {
         : null;
     const w = rect?.width || CARD_W;
     const h = rect?.height || CARD_H;
-    const left = Math.min(Math.max(8, this._anchorX + 14), window.innerWidth - w - 8);
-    const top = Math.min(Math.max(8, this._anchorY - 24), window.innerHeight - h - 8);
-    this.element.style.left = `${left}px`;
-    this.element.style.top = `${top}px`;
+    this.element.style.left = `${clampCardEdge(this._anchorX + 14, w, window.innerWidth)}px`;
+    this.element.style.top = `${clampCardEdge(this._anchorY - 24, h, window.innerHeight)}px`;
+  }
+
+  /** Say how the position is kept, or nothing when it has a survey coordinate. */
+  setPositionNote(note: string | null): void {
+    this._positionNote.textContent = note ?? '';
+    this._positionNote.classList.toggle('olv-hidden', !note);
+  }
+
+  /** Show Move pin as waiting for the click on the scan, or not. */
+  setMovePending(on: boolean): void {
+    this._moveBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    this._moveBtn.classList.toggle('olv-anno-editor-move-on', on);
   }
 
   /** Close the editor without firing either callback, restoring focus to
@@ -474,6 +564,7 @@ export class AnnotationEditor {
     this.element.classList.add('olv-hidden');
     this._onSave = null;
     this._onCancel = null;
+    this._onMove = null;
     const restore = this._returnFocusTo;
     this._returnFocusTo = null;
     if (restore && typeof document.contains === 'function' && document.contains(restore)) {
@@ -510,19 +601,20 @@ export class AnnotationEditor {
    * this app uses, whether to discard the dirty open card. Only meaningful
    * right after {@link reopenIfPossible} returned false. Resolves true (and
    * cancels the card here) on "discard changes"; false (leaving it open,
-   * untouched) on "keep editing" or any other dismissal.
+   * untouched) on "keep editing" or any other dismissal. `action` names what
+   * the user did, as the prompt words it ("Opening another one", "Undo").
    */
-  confirmDiscard(): Promise<boolean> {
+  confirmDiscard(action = 'Opening another one'): Promise<boolean> {
     // Reuse the in-flight confirm rather than opening a second one — see
     // `isConfirmPending`'s doc comment.
     if (this._discardPromise) return this._discardPromise;
     const p = (async () => {
       const discard = await openConfirm({
         title: 'Discard unsaved annotation?',
-        message:
-          'The annotation you were editing has unsaved changes. Opening another one discards them.',
+        message: `This annotation has unsaved changes. ${action} discards them.`,
         confirmLabel: 'Discard changes',
         cancelLabel: 'Keep editing',
+        risk: true,
         // "Keep editing" (or Escape / backdrop dismiss) should land the user
         // back in the still-open draft, not on whatever triggered the
         // interrupted reopen — that control may belong to a different row
@@ -556,10 +648,17 @@ export class AnnotationEditor {
       chip.classList.toggle('olv-anno-sev-active', on);
       chip.setAttribute('aria-pressed', String(on));
     }
-    // Status and the prompt to start tracking are two views of the same state,
-    // so exactly one of them is on screen at a time.
+    // A tracked issue is saved in the Issue category, so the chips say so
+    // rather than offer a type the save would replace.
+    if (s !== null) this._setType('issue');
+    for (const [k, chip] of this._typeChips) {
+      if (s !== null && k !== 'issue') chip.setAttribute('aria-disabled', 'true');
+      else chip.removeAttribute('aria-disabled');
+    }
+    // The status row appears once there is an issue to resolve; the line under
+    // the chips says how to start tracking, or what tracking does to the type.
     this._statusRow.classList.toggle('olv-hidden', s === null);
-    this._issueHint.classList.toggle('olv-hidden', s !== null);
+    this._issueHint.textContent = s === null ? ISSUE_HINT_UNTRACKED : ISSUE_HINT_TRACKED;
   }
 
   private _setStatus(status: IssueStatus): void {
@@ -571,7 +670,22 @@ export class AnnotationEditor {
     }
   }
 
+  /** The count, or `refusal` in its place; hidden for a short note. */
+  private _showNoteCount(refusal: string | null): void {
+    const text = refusal ?? noteCountText(this._note.value);
+    this._noteCount.textContent = text ?? '';
+    this._noteCount.classList.toggle('olv-hidden', text === null);
+    if (refusal) this._note.setAttribute('aria-invalid', 'true');
+    else this._note.removeAttribute('aria-invalid');
+  }
+
   private _save(): void {
+    const refusal = noteSaveRefusal(this._note.value, this._openedNote);
+    if (refusal) {
+      this._showNoteCount(refusal);
+      this._note.focus();
+      return;
+    }
     const onSave = this._onSave;
     const fields: AnnotationDraftFields = {
       title: this._title.value,
@@ -601,4 +715,19 @@ export class AnnotationEditor {
     this.close();
     onCancel?.();
   }
+}
+
+/** A date field's `YYYY-MM-DD` as local midnight in epoch ms, or undefined when empty or malformed. */
+function parseLocalDate(value: string): number | undefined {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return undefined;
+  const t = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])).getTime();
+  return Number.isFinite(t) ? t : undefined;
+}
+
+/** Epoch ms as the local `YYYY-MM-DD` a date field shows. */
+function formatLocalDate(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }

@@ -28,7 +28,7 @@ function meta(overrides: Partial<MetadataInputs> = {}): MetadataInputs {
     hasRgb: false,
     hasIntensity: true,
     hasClassification: true,
-    crsName: 'EPSG:32612 — WGS 84 / UTM 12N',
+    crsName: 'WGS 84 / UTM 12N (EPSG:32612)',
     crsUnit: 'metre',
     ...overrides,
   };
@@ -63,7 +63,7 @@ function find(summary: ReturnType<typeof buildInspectionSummary>, label: string)
   return summary.findings.find((f) => f.label === label);
 }
 
-describe('buildInspectionSummary — density tier gating', () => {
+describe('buildInspectionSummary: density tier gating', () => {
   it('never grades all-returns density against a USGS QL floor (pulse density is not recorded)', () => {
     for (const d of [16, 4, 1]) {
       const s = buildInspectionSummary(meta({ density: d }), alsProvenance());
@@ -109,7 +109,7 @@ describe('buildInspectionSummary — density tier gating', () => {
   });
 });
 
-describe('buildInspectionSummary — honesty invariants', () => {
+describe('buildInspectionSummary: honesty invariants', () => {
   it('always reports vertical accuracy as unmeasured', () => {
     for (const prov of [undefined, alsProvenance(), tlsProvenance()]) {
       const s = buildInspectionSummary(meta(), prov);
@@ -174,7 +174,7 @@ describe('buildInspectionSummary — honesty invariants', () => {
   });
 });
 
-describe('buildInspectionSummary — density states the threshold, not the quality level', () => {
+describe('buildInspectionSummary: density states the threshold, not the quality level', () => {
   const detail = (density: number): string =>
     find(buildInspectionSummary(meta({ density }), alsProvenance()), 'Point density (all returns)')!.detail!;
 
@@ -252,20 +252,20 @@ describe('Georeference finding and unit status', () => {
   });
 });
 
-describe('buildInspectionSummary — small footprints', () => {
+describe('buildInspectionSummary: small footprints', () => {
   const area = (width: number, depth: number) =>
     buildInspectionSummary(meta({ width, depth, sourcePointCount: 55_288 }), undefined);
 
   it('keeps two significant figures below 10 m² instead of rounding to "0 m²"', () => {
     const s = area(0.6, 0.55);
-    expect(s.headline).toBe('Point cloud — 0.33 m², 55,288 points.');
+    expect(s.headline).toBe('Point cloud: 0.33 m², 55,288 points.');
     expect(find(s, 'Bounding-box extent')?.value).toBe('0.6 m × 0.6 m, 0.33 m², not surveyed area');
-    expect(area(3.7, 2).headline).toBe('Point cloud — 7.4 m², 55,288 points.');
+    expect(area(3.7, 2).headline).toBe('Point cloud: 7.4 m², 55,288 points.');
   });
 
   it('leaves whole-metre areas at 10 m² and above unchanged', () => {
     const s = area(26, 20);
-    expect(s.headline).toBe('Point cloud — 520 m², 55,288 points.');
+    expect(s.headline).toBe('Point cloud: 520 m², 55,288 points.');
     expect(find(s, 'Bounding-box extent')?.value).toBe('26.0 m × 20.0 m, 520 m², not surveyed area');
   });
 });

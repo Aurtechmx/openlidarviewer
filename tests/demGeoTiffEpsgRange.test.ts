@@ -4,9 +4,9 @@
  * OGC 19-008r4 (GeoTIFF 1.1), requirements 12.4, 13.4 and 14.4: values of
  * ProjectedCRSGeoKey (3072), GeodeticCRSGeoKey (2048) and VerticalGeoKey
  * (4096) in 1024-32766 are EPSG codes, 32767 is user-defined and 32768-65535
- * are private. The keys are 16-bit, so a larger code was written as its low 16
- * bits: EPSG:90000 became 24464 and 163684 became 32612 (WGS 84 / UTM 12N), a
- * valid CRS in another place. Outside the range the writer now writes
+ * are private. The keys are 16-bit, so writing a larger code as its low 16
+ * bits would turn EPSG:90000 into 24464 and 163684 into 32612 (WGS 84 / UTM
+ * 12N), a valid CRS in another place. Outside the range the writer writes
  * GTModelType 32767 and no CRS key, and the DEM README says why.
  */
 import { describe, expect, it } from 'vitest';

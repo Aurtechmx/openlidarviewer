@@ -31,9 +31,11 @@ import { RELOAD_ADVICE, chunkFailureText, classifyLoadError, reportChunkFailure 
 import { chunkFailureNote } from './chunkFailureNote';
 import { blockedCiClause } from '../terrain/validate/holdoutCiText';
 import type { LocalToLonLatSourceZ } from '../export/lonLatMapper';
-import { terrainExportDigests, terrainSourceDigestReady, type TerrainExportDigests } from '../export/terrainExportDigests';
-import { sourceInterpretationOf, type SourceInterpretationRecord } from '../science/sourceInterpretation';
-import { showBusyScan, clearBusyScan, createBusyScan, createBusyScanController, type BusyScanController } from './busyScan';
+import { terrainExportDigests, terrainSourceDigestReady, withSourcesOf, type TerrainExportDigests } from '../export/terrainExportDigests';
+import type { SourceInterpretationRecord } from '../science/sourceInterpretation';
+import { labInputCoverageOf, labSourceInterpretation } from '../process/flowTerrainCaveat';
+import type { BusyScanController } from './busyScan';
+import { RUN_CARD_CLASS, showRunCard, terrainRunTrack, showBusyScan, clearBusyScan, createBusyScan, createBusyScanController } from './runCard';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 import { aboveGroundSurfaceFromAnalysis, type AboveGroundSurface } from '../simulation/terrainAccess/aboveGroundSurface';
 import type { SensitivityMemberGrid, runDemSensitivity as RunDemSensitivity } from '../terrain/export/demSensitivity';
@@ -43,36 +45,8 @@ import { SurfaceTiles } from './analyseSurfaceTiles';
 // the same discipline `contourLayerService.ts` uses for `ContourOverlay`.
 import type { SceneOverlayHost } from '../render/sceneLineOverlay';
 
-/**
- * What the panel needs to drive the contours derived layer. Every handler
- * RETURNS the value that was actually applied (or null when the layer is gone),
- * so the control re-reads the truth instead of assuming its own click won — the
- * record stays authoritative and the UI cannot drift from what is drawn.
- */
-export interface ContourLayerControls {
-  readonly visible: boolean;
-  /** 0..1. */
-  readonly opacity: number;
-  readonly indexEmphasis: boolean;
-  /** Display lift along the scene vertical axis, in the scan's vertical unit. */
-  readonly heightOffset: number;
-  /** e.g. "m" / "ft"; null when the file declares no vertical unit. */
-  readonly verticalUnitLabel: string | null;
-  onVisible(next: boolean): boolean | null;
-  onOpacity(next: number): number | null;
-  onIndexEmphasis(next: boolean): boolean | null;
-  onHeightOffset(next: number): number | null;
-}
-
-/**
- * Label a display lift. An unknown vertical unit prints the bare number rather
- * than inventing "m" — the same fail-honest rule the metric readouts follow.
- */
-function formatHeightOffset(offset: number, unitLabel: string | null): string {
-  const n = Number.isFinite(offset) ? offset : 0;
-  const shown = n.toFixed(2).replace(/\.?0+$/, '') || '0';
-  return unitLabel ? `${shown} ${unitLabel}` : shown;
-}
+export type { ContourLayerControls } from './contourLayerCard';
+import type { ContourLayerCard, ContourLayerControls } from './contourLayerCard';
 import {
   ANALYSE_LABELS,
   GRADE_MEANING,
@@ -81,6 +55,8 @@ import {
   NOT_SURVEY_GRADE,
   describeIntervalOption,
   formatHonestValue,
+  intervalOptionUnit,
+  NO_CONTOUR_LINES,
 } from '../terrain/contour/contourCopy';
 import { triggerDownload } from '../io/download';
 // Colourblind-safe twin of the coverage tile: same confidence buckets on the
@@ -89,6 +65,7 @@ import { triggerDownload } from '../io/download';
 import { contourShareCaption } from '../terrain/contour/evidenceGrade';
 import {
   computeTerrainReadiness,
+  readinessCardParts,
   type ReadinessIndicator,
 } from '../terrain/contour/terrainReadiness';
 // Contour serialisers + the unified provenance builder are LAZY (v0.5.4):
@@ -100,12 +77,12 @@ import type { DxfLinearUnit } from '../terrain/contour/dxfContours';
 import {
   CONTOUR_SHAPE_STYLES,
   defaultContourShapeStyle,
+  GENERALIZE_EPS_CELLS,
   type ContourShapeStyle,
 } from '../terrain/contour/contourShapeStyle';
 import type { ContourGeneralizeMode } from '../terrain/contour/terrainAwareTolerance';
 import {
-  loadMapSheetPdf, loadMapSheetLanguage,
-  loadSheetInputs,
+  loadMapSheetLanguage, loadMapSheetBuild,
   loadSvgSheet,
   loadSvgRaster,
   loadDemPackage,
@@ -114,6 +91,7 @@ import {
   loadExportProvenance,
   loadContourDeliverableBuild,
   loadContourStudioMount,
+  loadContourLayerCard,
   loadContourExportAdapter,
   loadRangeWorkbenchMount,
   loadFeatureCandidatesMount,
@@ -126,12 +104,14 @@ import {
 import type { MountedRangeWorkbench } from './rangeWorkbenchMount';
 import type { MountedFeatureCandidates } from './featureCandidatesMount';
 import type { PointCloud } from '../model/PointCloud';
-import { openModal, type ModalHandle } from './Modal';
+import type { MapSheetChoices, MapSheetMade } from './mapSheetBuild';
+import { openSheetPreviewDialog, pendingLine, sameBytes, type SheetBuild } from './sheetPreview';
 import type { SheetMeasurement } from '../export/sheetKit/sheetMeasurement';
 /** ExportPanel's TerrainLaneKind, restated to keep the edge out; a type test keeps them equal. */
 export type TerrainLaneKind = 'dem' | 'contours' | 'contours-png';
-import type { SheetSize, SheetOrientation, MapSheetPurpose } from '../render/measure/mapSheetPdf';
+import type { SheetSize, SheetOrientationChoice, MapSheetPurpose } from '../render/measure/mapSheetPdf';
 import type { Annotation } from '../render/annotate/types';
+import type { SheetBackground } from '../export/sheetKit/tokens';
 import {
   SHEET_OPTIONS,
   STYLE_OPTIONS,
@@ -140,17 +120,18 @@ import {
   optionCheck,
   sheetStyle,
   type SheetStyleChoice,
-  ORIENTATION_OPTIONS,
-  sanitizeMapFilename,
-  ensurePdfExtension,
+  ORIENTATION_OPTIONS, BACKGROUND_HINT, mapSheetBackground,
   defaultMapTitle,
   mapNotes,
   mapPreparedBy,
   defaultMapFilename,
   annotationsOptionState,
+  keepMapSheetPaper,
+  mapSheetPaper,
+  preparedByMemory,
 } from './mapSheetFields';
-import { TERRAIN_METRIC_VERSION } from '../terrain/datasetIntelligence';
-import { scopeForSampledBasis, terrainAssessment, type SupportingMetric } from '../terrain/contour/terrainAssessment';
+import { setStreamingScopeBannerShown, TERRAIN_METRIC_VERSION } from '../terrain/datasetIntelligence';
+import { GROUND_FROM_SMRF_NOTE, PARTIAL_STREAM_REASON, scanScopeOf, scopeForSampledBasis, terrainAssessment, type SupportingMetric } from '../terrain/contour/terrainAssessment';
 import { recommendedWorkflows } from '../terrain/contour/recommendedWorkflow';
 import { terrainProducts } from '../terrain/contour/terrainProducts';
 import type { FitnessTier, StoryProduct } from '../intelligence/scanStory';
@@ -160,6 +141,7 @@ import {
   renderTerrainProducts,
   renderWorkflowCard,
   renderWhyDetails,
+  renderWhyLists,
 } from './workflowCardRender';
 import type {
   LaunchFrameContext,
@@ -171,10 +153,12 @@ import type {
   ContourExportPermit,
 } from '../export/contourExportPermit';
 import { permitStamp } from '../export/permitStamp';
-import { assessmentOnBasis, DENSITY_REF_SAMPLE_NOTE, densityReferenceFloorFor, isSampledBasis, type AnalysedBasis } from '../terrain/export/analysedBasis';
+import { analysedEveryPointRead, assessmentOnBasis, basisHoldOf, type BasisHold, densityRefBasisFlags, densityRefNoteFor, densityReferenceFloorFor, isSampledBasis, previewReasons, readyStep, runPointBasis, truncatedScanNames, type AnalysedBasis } from '../terrain/export/analysedBasis';
 import {
-  analysisFreshnessBreach,
+  analysisFreshnessBreach, classCodeStamp, frameMovedSince,
   FRESHNESS_REFUSALS,
+  FRESHNESS_STANDING,
+  staleNoticeFor,
   type FreshnessBreach,
   type AnalysisFreshnessStamp,
 } from '../science/analysisFreshness';
@@ -191,9 +175,9 @@ import {
   type ScanTypeControl,
   type ScanTypeDisabledReasons,
 } from './scanTypeControl';
-import { buildScanFitness, fitnessVerticalRmse, type FitnessInputs } from '../terrain/quality/scanFitness';
+import { buildScanFitness, fitnessVerticalRmse, INTERNAL_CONSISTENCY_CAVEAT, LOADED_PART, type FitnessInputs } from '../terrain/quality/scanFitness';
 import { fitnessIcon, fitnessToneGlyph } from './fitnessIcons';
-import { cloudClassShareBasis, unclassifiedShare } from '../model/classShareBasis';
+import { cloudClassShareBasis, namesItsPoints, unclassifiedShare } from '../model/classShareBasis';
 
 /** Callbacks the host (main.ts) provides. */
 /** What the last terrain run says about itself, beside Process Studio's readiness. */
@@ -208,6 +192,12 @@ export type AnalysePart = 'contours' | 'range' | 'features';
 export interface AnalysePanelCallbacks {
   /** Run (or re-run) terrain analysis on the loaded scan. */
   onRun?: () => void;
+  /** Read every point inside a keep-inside clip box from the open COPC file and analyse them. */
+  onAnalyseClipBox?: () => void;
+  /** The clip a whole-scan run would read through now, as a key ('' for none). Omitted ⇒ ''. */
+  clipKey?: () => string;
+  /** The fact the held result is stale against changed (a clip, class or frame change, or back to current): rebuild the Dataset Story. */
+  onStaleChange?: () => void;
   /** The user forced a scan type via the "Treat as" override. */
   onScanTypeChange?: (override: ScanTypeOverride) => void;
   /** Re-run the analysis at a chosen contour interval (metres). */
@@ -250,17 +240,19 @@ export interface AnalysePanelCallbacks {
    * tell the two apart and behaves as before.
    */
   getActiveScanId?: () => string | null;
-  /** Classification edit epoch for the active cloud. Omitted ⇒ treated as 0. */
-  activeClassificationEpoch?: () => number;
+  /** Classification edit epoch for the active cloud, and for any loaded scan a run read (a run over several scans reads each). Omitted ⇒ treated as 0. Then their class code edits, the epoch less a frame change's bumps; omitted ⇒ any epoch move reads as a class edit. */
+  activeClassificationEpoch?: () => number; classificationEpochOf?: (id: string) => number; activeClassCodeChanges?: () => number; classCodeChangesOf?: (id: string) => number;
   /** Active spatial-frame revision (CrsService). Omitted ⇒ treated as 0. */
   crsRevision?: () => number;
   /**
    * The loaded cloud for a scan, or null. The panel offers the feature-candidate
    * review launcher when the cloud carries a classification; the (lazy) review
    * surface reads the building- and wire-classified points itself. Omitted in
-   * embeds with no feature review.
+   * embeds with no feature review. The story facts read the truncated scans a run read from it.
    */
   getFeatureCloud?: (scanId: string) => PointCloud | null;
+  /** 'source' when the scan is a stream: its classes come from the file, which the app cannot edit while streaming. */
+  getStreamClassProvenance?: (scanId: string) => 'source' | undefined;
   /**
    * Switch the 3D viewer's colour mode to the colourblind-safe 'confidence'
    * trust overlay — the SAME per-cell confidence + strong/moderate/weak
@@ -336,6 +328,8 @@ export interface AnalysePanelCallbacks {
      * shown in an honest "unverified" form, NEVER falsely asserted as metres.
      */
     verticalUnitToMetres?: number | null;
+    /** False when that unit is read from the horizontal one. The DXF is then 2D. */
+    verticalUnitDeclared?: boolean;
     crs?: import('../science/crsOrigin').CrsOriginInput | null; // resolved CRS, for the CRS-origin record
     /**
      * The RAW scene up-axis of the loaded scan — the gather's own `sourceUpAxis`
@@ -375,26 +369,30 @@ function section(text: string): HTMLElement {
  */
 const IDLE_STATUS = 'No terrain result yet. Use Run to check whether this scan can support a terrain surface.';
 
+/** The quiet action that reads a keep-inside clip box from the open COPC file. */
+export const CLIP_FROM_FILE_LABEL = 'Analyse the clip box from the file';
+
 /**
- * Shown while a clip box is active. The clip limits what is drawn, picked and
- * exported as points, but the terrain gather reads the visible scans' loaded
- * points inside and outside the box. Those are not always the whole file: a
- * reduced load, a stream's resident nodes and the gather's own point cap all
- * leave points out, as they do without a clip.
+ * What the Terrain page shows while a clip box is on (`app/terrainClip.ts`
+ * writes it): the sentence on what a run reads, and whether the clip box can
+ * be read from the file instead.
  */
-export const CLIP_SCOPE_NOTE =
-  'A clip box is on, but terrain analysis ignores it and reads the loaded points of the visible scans inside and outside the box. Results and terrain exports are not limited to the box; on a large or streaming scan they cover a sample of the file.';
+export interface ClipScopeNote {
+  readonly text: string;
+  readonly fromFile: boolean;
+}
 
-/** Resting tooltip for the Intelligence Report button; swapped for the reason when disabled. */
+/** Resting tooltip for the DEM button; swapped for the reason when disabled. */
+export const DEM_BUTTON_TITLE =
+  'Download elevation grids for GIS or CAD: bare ground (DTM), top surface (DSM) and canopy height (CHM), as GeoTIFF and ASCII Grid, with a metadata sheet.';
+
+/** Resting tooltip for the terrain report button; swapped for the reason when disabled. */
 const REPORT_BUTTON_TITLE =
-  'Download a one-page terrain intelligence report: assessment, coverage, accuracy, recommended workflows and which products you can take away';
+  'Download a one-page terrain report: assessment, coverage, accuracy, recommended workflows and which products you can take away';
 
-// Session-remembered MAP PDF dialog choices. Module-level by design (per the
-// brief — NOT localStorage): they persist across opens within this tab session
-// only, so the next export pre-fills the user's last Sheet / Orientation; the
-// options module keeps typed Prepared by and Notes. Nothing goes to disk.
-let lastSheet: SheetSize = 'letter';
-let lastOrientation: SheetOrientation = 'portrait';
+// The MAP PDF dialog opens on the sheet size and orientation last exported on
+// this device, else on the paper of the browser's region (mapSheetKept.ts); the
+// options module keeps typed Prepared by and Notes for this tab.
 type MapSheetStyleChoice = SheetStyleChoice;
 
 /** Whether a terrain product can run from the Export mode, and why not. */
@@ -417,10 +415,28 @@ const MAP_SHEET_OPEN_STUDIO =
  */
 function contourExportBlockReason(r: AnalyseContoursResult): string | null {
   if (r.quality.exportReadiness === 'blocked') {
-    return `Export disabled — ${r.quality.reasons[0] ?? 'DTM quality gate not met.'}`;
+    return `Export disabled: ${r.quality.reasons[0] ?? 'DTM quality check not met.'}`;
   }
-  if (r.model.features.length === 0) return 'No contours at this interval to export.';
+  if (r.model.features.length === 0) return NO_CONTOUR_LINES;
   return null;
+}
+
+/**
+ * Why the run drew no contour lines (the gate's relief sentence, else the
+ * export sentence), as the launcher says it. Null when lines were drawn.
+ */
+function noLinesReason(r: AnalyseContoursResult): string | null {
+  return r.model.features.length === 0 ? r.quality.noContourReason ?? NO_CONTOUR_LINES : null;
+}
+
+/**
+ * Whether the frame has no longitude and latitude conversion, with the reason.
+ * Null when it has one, or when the host gives no map context to judge by.
+ */
+export function lonLatRefusedFor(
+  ctx: { readonly worldToLonLat?: unknown; readonly lonLatRefusal?: string } | undefined,
+): { readonly reason: string | null } | null {
+  return ctx && !ctx.worldToLonLat ? { reason: ctx.lonLatRefusal ?? null } : null;
 }
 
 /** Shown when a new analysis replaced the one a map sheet press was for. */
@@ -433,64 +449,47 @@ interface ContourStyleSnapshot {
   readonly mode: ContourGeneralizeMode | undefined;
 }
 
-/** Whether the map sheet was written, and why not when it was not. */
-type MapSheetOutcome = { readonly ok: true } | { readonly ok: false; readonly reason: string };
-
-/** Shown in the map sheet dialog when no granted evidence permit reached it. */
-const MAP_SHEET_NO_PERMIT =
-  'Map sheet withheld. It needs an evidence permit, which Contour Studio grants. '
-  + 'Open Contour Studio on the Contours page, choose a purpose, then export the PDF there.';
 // The contour shape style is remembered on the panel instance (so it drives all
 // exports), but the MAP-PDF dialog also seeds from the panel's current choice.
 
-/**
- * Split a formatted readiness value into a leading figure and a unit so the
- * UI can set the number large and the unit as a small subscript. Examples:
- *   "68%"          → { num: "68", unit: "%" }
- *   "31% measured" → { num: "31", unit: "% measured" }
- *   "1 m"          → { num: "1",  unit: "m" }
- *   "Not ready"    → { num: "Not ready", unit: "" }  (no leading digit)
- */
-export function splitReadinessValue(value: string): { num: string; unit: string } {
-  const m = /^(\d+(?:\.\d+)?)\s*(.*)$/.exec(value);
-  if (!m) return { num: value, unit: '' };
-  return { num: m[1], unit: m[2].trim() };
-}
+/** Chip labels said in full: ground returns only; the empty share names its base, the drawn area or the survey. */
+export const pillLabel = (label: string, ofSelection: boolean): string =>
+  label === 'Empty cells' ? `Empty cells (of ${ofSelection ? 'selected' : 'survey'} area)` : label === 'Ground density' ? 'Ground point density' : label;
+
+/** What a 0 to 100 chip scores, on hover. */
+export const PILL_TIP: Readonly<Record<string, string>> = {
+  'DTM quality': 'DTM quality (0 to 100): composite surface quality score of the terrain model.',
+  'Ground density': 'Ground returns per m² over measured and interpolated cells, not all points.',
+};
+
+/** The density hint's stride note, on the basis the run's uniform-stride caveat names. */
+export const densityStrideNote = (warnings: readonly string[]): string => (warnings.some((w) => w.includes('uniform-stride assumption'))
+  ? ' Density is scaled from the analysed subsample to all loaded points (uniform-stride assumption).' : '');
 
 /**
- * Decide how a readiness value + detail render across the card's two text slots.
- * The subscript slot beside the big figure is narrow, so only a short, real unit
- * ("m", "%", "ft", "% meas.") is allowed to sit there. A long, word-y annotation
- * such as "(vertical unit unverified)" would collapse that slot into a
- * one-char-per-line column, so it is kept out of the subscript and folded onto
- * the normally-wrapping detail line instead (unless the detail already carries
- * the same caveat, to avoid stating it twice).
+ * The held result with the export's contour style in its generation record, by
+ * analyseContours' own rules. The DEM rasters do not depend on the style, so the
+ * DEM export does not regenerate (a fresh gather fails on a hidden or locked layer).
+ * The copy keeps the run's recorded inputs, so its source digest and credits come from the scans the run read.
  */
-export function readinessCardParts(
-  value: string,
-  detail: string,
-): { num: string; unitText: string; detailText: string } {
-  const { num, unit } = splitReadinessValue(value);
-  const compactUnit = unit.replace(/\bmeasured\b/, 'meas.');
-  const unitIsCompact = compactUnit.length <= 8 && !compactUnit.includes('(');
-  const caveat = unitIsCompact ? '' : unit;
-  return {
-    num,
-    unitText: unitIsCompact ? compactUnit : '',
-    detailText: caveat && !detail.includes(caveat) ? `${detail} · ${caveat}` : detail,
-  };
+export function withExportContourStyle(r: AnalyseContoursResult, style: ContourShapeStyle, tol: number | undefined): AnalyseContoursResult {
+  if (r.generationParams.contourStyle === style) return r;
+  const generalizeToleranceCells = style === 'generalized' ? (tol ?? GENERALIZE_EPS_CELLS) : null;
+  return withSourcesOf(r, { ...r, generationParams: { ...r.generationParams, contourStyle: style, generalizeToleranceCells, smoothing: style !== 'crisp' } });
 }
 
 /**
  * Whether ground was provided by the file: class 2 among the analysed codes and
- * the codes read from the source. Derived or cleared codes are not provided.
- * (Excluded vegetation/building/noise returns say nothing about ground.)
+ * the producer's codes as delivered (`PointCloud.producerClassesIntact`). Derived or
+ * cleared codes, codes of unknown origin and producer classes edited by hand
+ * in the viewer are not provided. (Excluded vegetation/building/noise returns
+ * say nothing about ground.)
  */
 export function providedGroundClass(
   r: Pick<AnalyseContoursResult, 'groundClassPresent'>,
-  provenance: string | undefined,
+  producerClasses: boolean,
 ): boolean {
-  return r.groundClassPresent === true && provenance === 'source';
+  return r.groundClassPresent === true && producerClasses;
 }
 
 export class AnalysePanel {
@@ -537,9 +536,15 @@ export class AnalysePanel {
    * same everywhere.
    */
   private readonly _staleNotice: HTMLElement;
-  /** {@link CLIP_SCOPE_NOTE}, under the Run button while a clip box is active. */
+  /** {@link ClipScopeNote}, under the Run button while a clip box is active. */
   private readonly _clipScopeNote: HTMLElement;
+  private readonly _clipScopeText: HTMLElement;
+  private readonly _clipFromFile: HTMLButtonElement;
   private _clipScopeShown = false;
+  private _clipNoteKey = '';
+  private _clipFromFileShown = false;
+  /** The fact the stale notice was set for, so it is kept, restated or cleared as that fact moves. */
+  private _noticeAbout: FreshnessBreach = null;
   /** The run/re-run button. */
   private readonly _runBtn: HTMLButtonElement;
   /** Everything that only makes sense once an analysis result exists. */
@@ -577,15 +582,28 @@ export class AnalysePanel {
   private readonly _parts: Readonly<Record<AnalysePart, HTMLElement>>;
   private readonly _contoursEmpty: HTMLElement;
   private readonly _links: HTMLElement;
+  /** The causes and fixes, when a host shows its own "What's holding this back" disclosure. */
+  private readonly _whySlot = el('div', { className: 'olv-analyse-why-hosted' });
+  private _whyHosted = false;
+  /** The standing suitability footer, hidden while the Notes state the accuracy basis. */
+  private _footer: HTMLElement | null = null;
   private _partsListener: (() => void) | null = null;
+  /** True between `setBusy(true)` and `setBusy(false)`. */
+  private _busy = false;
+  /** Set while the held result belongs to another scan: the status line it had, for its return. */
+  private _foreignHeld: { readonly status: string; readonly statusShown: boolean } | null = null;
   /** The last run's own usability: its surface tier and the fitness verdict line. */
   private _runUsability: RunUsability | null = null;
   /** Host for the 3D contour derived-layer controls; empty until a layer is drawn. */
   private readonly _contourLayerControls: HTMLElement;
-  private _contourVisCb: HTMLInputElement | null = null;
+  private _contourCard: ContourLayerCard | null = null;
+  private _contourCardToken = 0;
+  /** A visibility change that arrived while the card was loading. */
+  private _contourVisibleLate: boolean | null = null;
   /** Mount point for the generic derived-layers list (built by the runner). */
   private readonly _datasetStoryHost: HTMLElement;
   private _datasetStoryOpen = false;
+  private _storyKey = 'null'; // the stale fact, and the frame when it moved, the mounted Dataset Story was built under
   private readonly _derivedLayersHost: HTMLElement;
   private readonly _contourDeliverable: HTMLElement;
   /** Monotonic token so a slow lazy launcher load can't mount a stale result. */
@@ -663,6 +681,8 @@ export class AnalysePanel {
   private _demSensitivityAbort: AbortController | null = null;
   /** "Include attention" for the DEM package. Off by default: it adds about a third to the export time. */
   private _demAttentionCheck!: HTMLInputElement;
+  /** The DEM package options box; Contour Studio shows it under DEM (ZIP). */
+  private _demOptions!: HTMLElement;
   private readonly _legend: HTMLElement;
   /** The always-visible minimal "Planned" section. */
   private readonly _roadmap: HTMLElement;
@@ -731,7 +751,16 @@ export class AnalysePanel {
     // role/aria props, so the attributes are set directly.
     this._status.setAttribute('role', 'status');
     this._status.setAttribute('aria-live', 'polite');
-    this._clipScopeNote = el('p', { className: 'olv-caveat olv-analyse-clip-scope olv-hidden', text: CLIP_SCOPE_NOTE });
+    this._clipScopeText = el('span', { className: 'olv-analyse-clip-scope-text' });
+    this._clipFromFile = el('button', {
+      className: 'olv-lt-quiet olv-analyse-clip-file olv-hidden',
+      text: CLIP_FROM_FILE_LABEL,
+      title: 'Read every point inside the clip box from the COPC file, not only the loaded ones, and analyse them',
+    }) as HTMLButtonElement;
+    this._clipFromFile.type = 'button';
+    this._clipFromFile.addEventListener('click', () => this._cb.onAnalyseClipBox?.());
+    this._clipScopeNote = el('div', { className: 'olv-caveat olv-analyse-clip-scope olv-hidden' });
+    this._clipScopeNote.append(this._clipScopeText, this._clipFromFile);
     this._assessmentRow = el('div', { className: 'olv-analyse-assessment' });
     this._scoreRow = el('div', { className: 'olv-analyse-score' });
     this._surfaceRow = el('div', { className: 'olv-analyse-surface' });
@@ -772,7 +801,7 @@ export class AnalysePanel {
     this._featureReview = el('div', { className: 'olv-analyse-feature-review olv-hidden' });
 
     this._contourLauncher = el('div', { className: 'olv-analyse-contour-launcher' });
-    this._contourLayerControls = el('div', { className: 'olv-analyse-layer-controls olv-hidden' });
+    this._contourLayerControls = el('div', { className: 'olv-analyse-layer-controls olv-contour3d olv-hidden' });
     this._datasetStoryHost = el('div', { className: 'olv-analyse-story' });
     this._derivedLayersHost = el('div', { className: 'olv-analyse-derived-layers' });
     this._contourDeliverable = el('div', {
@@ -783,6 +812,8 @@ export class AnalysePanel {
     // this note sits BELOW it; `_renderExportGate` fills + shows it whenever a
     // preview/partial DEM is exportable, keeping the one-line caveat visible in
     // the UI (not only in the exported README).
+    // Both nodes move into Contour Studio when it mounts: the note into its
+    // Claim line, the options under its DEM (ZIP) button.
     this._contourDeliverable.append(this._demNote, this._buildDemSensitivityControl());
 
     // Everything that needs a result lives in one region we show/hide.
@@ -868,7 +899,7 @@ export class AnalysePanel {
       this._parts.features,
       this._resultsRegion,
       method,
-      el('p', { className: 'olv-analyse-footer', text: NOT_SURVEY_GRADE }),
+      (this._footer = el('p', { className: 'olv-analyse-footer', text: NOT_SURVEY_GRADE })),
     );
     this._resultsRegion.style.display = 'none';
     // Start collapsed — the panel earns its height only after the user
@@ -943,9 +974,21 @@ export class AnalysePanel {
    * building- or wire-classified points shows no launcher.
    */
   /** Provenance of the active scan's classification, or undefined when unknown. */
-  private _activeClassProvenance(): string | undefined {
+  /**
+   * Whether the active scan's classes are the producer's as delivered: its
+   * loaded cloud's, or a stream's from its file. False whenever another scan
+   * in the run gave ground that is not the producer's.
+   */
+  private _activeProducerClasses(): boolean {
     const scanId = this._cb.getActiveScanId?.() ?? null;
-    return scanId ? this._cb.getFeatureCloud?.(scanId)?.classificationProvenance : undefined;
+    if (!scanId || this._contourFrame?.nonProducerGround === true) return false;
+    // The run's own answer, from the ground it analysed, so this row and the
+    // Contour Studio review agree whichever scan is active.
+    const run = this._contourFrame?.groundFromProducer;
+    if (run !== undefined) return run;
+    const cloud = this._cb.getFeatureCloud?.(scanId);
+    if (cloud) return cloud.producerClassesIntact;
+    return this._cb.getStreamClassProvenance?.(scanId) === 'source';
   }
 
   private _refreshFeatureLauncher(): void {
@@ -1044,14 +1087,53 @@ export class AnalysePanel {
     this.element.insertBefore(this._parts.features, this._resultsRegion);
   }
 
-  /** The last run's usability, or null before a run. */
+  /**
+   * The last run's usability, or null before a run. Null once another scan is
+   * active, since the run's tier and verdict describe a different scan.
+   */
   runUsability(): RunUsability | null {
-    return this._result ? this._runUsability : null;
+    return this._result && !this.runIsForOtherScan() ? this._runUsability : null;
+  }
+
+  /** True when the panel holds a result built on a scan other than the active one. */
+  runIsForOtherScan(): boolean { return this._freshnessBreach() === 'scan'; }
+  runIsStale(): boolean { return this._freshnessBreach() !== null; } // a held result whose exports wait for a new run: another scan, or its classes, frame or clip changed
+  runStaleReason(): string | null { const b = this._freshnessBreach(); return b === null || b === 'scan' ? null : FRESHNESS_STANDING[b]; } // why a run on this scan waits for a new one; null when current or on another scan
+
+  /** Why the last run on this scan drew no contour lines, or null when it drew some or none is held. */
+  runNoContourReason(): string | null {
+    return this._result && !this.runIsForOtherScan() ? noLinesReason(this._result) : null;
+  }
+
+  /**
+   * The DTM and contour verdicts the last run was built on. Undefined before a
+   * run. Once the result is stale (classes, CRS or clip changed) they are
+   * marked stale: the home then reads the live scan, capped at the run's
+   * verdict, so a stale Review run never reads Ready. Undefined once another
+   * scan is active, since the run's verdict describes a different scan.
+   */
+  runCapabilities(): (LaunchFrameContext['capabilities'] & { readonly stale?: boolean }) | undefined {
+    const caps = this._result ? this._contourFrame?.capabilities : undefined;
+    const breach = caps ? this._freshnessBreach() : null;
+    if (breach === 'scan') return undefined;
+    return caps && breach !== null ? { ...caps, stale: true } : caps;
   }
 
   /** The slot a host fills with links to the pages it splits out. */
   linksHost(): HTMLElement {
     return this._links;
+  }
+
+  /**
+   * For a host with its own "What's holding this back" disclosure: the run's
+   * causes and fixes go in the returned element, and the panel drops its own.
+   */
+  hostWhy(): HTMLElement {
+    if (!this._whyHosted) {
+      this._whyHosted = true;
+      if (this._result) this._renderAssessment();
+    }
+    return this._whySlot;
   }
 
   /** Called when the Range or feature section appears or goes. */
@@ -1071,6 +1153,42 @@ export class AnalysePanel {
     return this._result ? 'Re-run analysis' : 'Run terrain analysis';
   }
 
+  /**
+   * While the held result belongs to another scan, the panel reads as it does
+   * with no result: its verdict, products and readiness are hidden and the run
+   * button runs terrain. The result is kept, and it shows again when its scan
+   * is active again.
+   */
+  syncForeignScan(): void {
+    const r = this._result; // the Studio's GeoJSON reason names the step that works with the layers as they are now
+    if (r) void loadContourStudioMount().then((m) => m.refreshContourStudioRefusals(r, () => lonLatRefusedFor(this._cb.getMapContext?.()))).catch(() => undefined);
+    const foreign = !!this._result && this.runIsForOtherScan();
+    if (foreign === (this._foreignHeld !== null)) return;
+    if (foreign) {
+      // A run in progress owns the status line; once it ends the line is its own.
+      this._foreignHeld = this._busy
+        ? { status: '', statusShown: false }
+        : { status: this._status.textContent ?? '', statusShown: this._status.style.display !== 'none' };
+      if (!this._busy) {
+        this._status.textContent = IDLE_STATUS;
+        this._status.style.display = '';
+      }
+    } else {
+      const held = this._foreignHeld!;
+      this._foreignHeld = null;
+      if (!this._busy) {
+        this._status.textContent = held.status;
+        this._status.style.display = held.statusShown ? '' : 'none';
+      }
+    }
+    this._resultsRegion.style.display = foreign ? 'none' : '';
+    // The run's causes and fixes sit in the hosted Why slot, outside the results region.
+    this._whySlot.hidden = foreign;
+    this._runBtn.textContent = foreign ? 'Run terrain analysis' : this._runLabel();
+    this._runBtn.classList.toggle('is-rerun', !foreign);
+    if (!foreign) this.restateStaleNotice(); // the result's scan is back: its caveat names the fact that stands now
+  }
+
   /** Three shimmer placeholder cards while the analysis computes; the emblem waits in the middle one. */
   private _showSkeleton(): void {
     const card = () => el('div', { className: 'olv-analyse-ready is-skeleton' });
@@ -1084,23 +1202,45 @@ export class AnalysePanel {
     this._status.style.display = '';
   }
 
-  /** Toggle the busy state — disables the run button and shows a status. */
-  setBusy(busy: boolean, text = 'Analysing…'): void {
+  /** Whether a run is computing now. */
+  busy(): boolean {
+    return this._busy;
+  }
+
+  /** Toggle the busy state: disables the run button and shows the run card. */
+  setBusy(busy: boolean, text = 'Analysing terrain'): void {
     this._runBtn.disabled = busy;
+    if (this._busy !== busy) {
+      this._busy = busy;
+      this._partsListener?.(); // the host's home shows the run in progress
+    }
     if (busy) {
-      this.setStatus(text);
-      showBusyScan(this._status, text, 'emblem');
+      this._status.style.display = '';
+      showRunCard(this._status, text, { track: terrainRunTrack() });
       this._showSkeleton();
     } else {
-      for (const host of [this._status, this._readinessRow]) clearBusyScan(host);
+      // The card goes whole; a status written since the run began stays.
+      if (this._status.querySelectorAll(`.${RUN_CARD_CLASS}`).length > 0) this._status.replaceChildren();
+      clearBusyScan(this._readinessRow);
+      if (this._result) this._renderReadiness(); // the skeleton took its place
     }
   }
 
-  /** Show {@link CLIP_SCOPE_NOTE} while a clip box is active; a no-op when unchanged. */
-  setClipScopeNote(clipActive: boolean): void {
-    if (this._clipScopeShown === clipActive) return;
-    this._clipScopeShown = clipActive;
-    this._clipScopeNote.classList.toggle('olv-hidden', !clipActive);
+  /**
+   * Say what a run does with the clip now on (null: none is), offer the file
+   * read where it applies, and mark a result stale that ran under another clip.
+   */
+  setClipScopeNote(note: ClipScopeNote | null): void {
+    const key = note ? `${note.text}|${note.fromFile}` : '';
+    if (this._clipNoteKey !== key) {
+      this._clipNoteKey = key;
+      this._clipScopeShown = note !== null;
+      this._clipScopeNote.classList.toggle('olv-hidden', note === null);
+      if (note) this._clipScopeText.textContent = note.text;
+      this._clipFromFileShown = note?.fromFile === true && this._cb.onAnalyseClipBox !== undefined;
+      this._clipFromFile.classList.toggle('olv-hidden', !this._clipFromFileShown);
+    }
+    this.restateStaleNotice();
   }
 
   /** Whether the clip-scope note is showing. */
@@ -1108,28 +1248,32 @@ export class AnalysePanel {
     return this._clipScopeShown;
   }
 
-  /**
-   * Show (or clear, with `null`) a staleness caveat over the currently
-   * rendered result. Wired from the host's `onClassificationEdited` hook: an
-   * in-place class edit invalidates the terrain-core cache (the runner
-   * handles that), but the rendered result/contours stay on screen — without
-   * this line they read as current when they reflect the PREVIOUS
-   * classification (stale-analysis honesty finding, Critical). No-op while
-   * no result is shown (nothing on screen to be stale); a fresh
-   * {@link update} clears it, because the new run reflects the edit.
-   */
-  setStaleNotice(text: string | null): void {
+  /** Whether the note offers to analyse the clip box from the file. */
+  clipFromFileShown(): boolean {
+    return this._clipFromFileShown;
+  }
+
+  /** Show (or clear, with `null`) the stale caveat over the result (no-op with none; a fresh {@link update} clears it). `about`: the fact a caveat set while another scan is active speaks to. */
+  setStaleNotice(text: string | null, about?: FreshnessBreach): void {
     const show = text != null && this._result != null;
+    const now = this._freshnessBreach(); this._noticeAbout = show ? (now === 'scan' ? about ?? now : now) : null;
     this._staleNotice.textContent = show ? text : '';
     this._staleNotice.classList.toggle('olv-hidden', !show);
-    // The SAME event that makes the terrain result stale invalidates the
-    // feature workspace: its candidates were extracted from ASPRS class 6 at
-    // mount time, so a class edit can change them outright. Re-keying here
-    // rebuilds it (or tears it down) instead of leaving pre-edit footprints
-    // on screen and exportable. Guarded on `text` so clearing a notice after a
-    // fresh run does not churn the mount.
-    if (text != null) this._refreshFeatureLauncher();
+    if (text != null) this._refreshFeatureLauncher(); // a class edit can change the Feature candidates (class 6 at mount); a clear leaves them, so a new run does not churn them
+    this._restateStory();
   }
+
+  private _restateStory(): void { const k = this._storyKeyNow(); if (k !== this._storyKey) { this._storyKey = k; this._cb.onStaleChange?.(); } } // rebuild the Dataset Story when the stale fact, or the frame it reads, moved since it was built
+  private _storyKeyNow(): string { const rev = this._cb.crsRevision?.() ?? 0; return `${this._freshnessBreach()}${frameMovedSince(this._resultStamp, rev) ? `|${rev}` : ''}`; } // each frame change rebuilds, whatever fact is named
+
+  /** Bring the stale caveat in line with the fact the result is stale against now (see {@link staleNoticeFor}). */
+  restateStaleNotice(): void {
+    const text = staleNoticeFor(this._freshnessBreach(), { text: this._staleNotice.textContent ?? '', about: this._noticeAbout });
+    if (text !== undefined) this.setStaleNotice(text); else this._restateStory();
+  }
+
+  /** Re-key the Feature candidates to the active scan's classes, for a class edit the held result did not read. */
+  refreshFeatures(): void { this._refreshFeatureLauncher(); }
 
   /**
    * The CURRENT analysis result, or null when none has run (or the scan was
@@ -1162,11 +1306,12 @@ export class AnalysePanel {
    * it is still fresh, and the scene up-axis its grid is drawn in. Read only;
    * for the Results shelf, which lists results without exporting them.
    */
-  resultRef(): { readonly result: AnalyseContoursResult; readonly scanId: string | null; readonly fresh: boolean; readonly filename: string | null; readonly sceneUpAxis: 'z' | 'y' | null } | null {
+  resultRef(): { readonly result: AnalyseContoursResult; readonly scanId: string | null; readonly sources: readonly string[] | null; readonly fresh: boolean; readonly filename: string | null; readonly sceneUpAxis: 'z' | 'y' | null } | null {
     if (!this._result) return null;
     return {
       result: this._result,
       scanId: this._resultScanId,
+      sources: ((e) => (e ? Object.keys(e) : null))(this._resultStamp?.sourceEpochs), // the loaded scans the run read; null when not recorded
       fresh: this._freshnessBreach() === null,
       filename: this._resultName,
       sceneUpAxis: this._cb.getMapContext?.()?.sceneUpAxis ?? null,
@@ -1181,7 +1326,7 @@ export class AnalysePanel {
     const r = this._result;
     if (!r) return { ready: false, reason: NO_TERRAIN_RESULT };
     const breach = this._freshnessBreach();
-    if (breach !== null) return { ready: false, reason: FRESHNESS_REFUSALS[breach] };
+    if (breach !== null) return { ready: false, reason: FRESHNESS_STANDING[breach] };
     const btn = this._studioExportBtns.get(kind === 'dem' ? 'package' : 'pdf');
     if (kind !== 'dem') {
       const blocked = contourExportBlockReason(r);
@@ -1205,6 +1350,8 @@ export class AnalysePanel {
     kind: TerrainLaneKind,
     srcBtn?: HTMLButtonElement,
   ): TerrainProductOutcome | Promise<TerrainProductOutcome> {
+    const breach = this._freshnessBreach();
+    if (breach !== null && this._result) return { ok: false, reason: FRESHNESS_REFUSALS[breach] };
     const status = this.exportProductStatus(kind);
     if (!status.ready) return { ok: false, reason: status.reason };
     if (kind === 'dem') {
@@ -1336,7 +1483,7 @@ export class AnalysePanel {
       filename: this._resultName,
       sceneUpAxis: ctx.sceneUpAxis ?? null,
       overlayHost: this._cb.getDerivedLayerHost?.() ?? null,
-      sourceInterpretation: sourceInterpretationOf(this._contourFrame?.analysedBasis?.interpretationLevel, this._contourFrame?.analysedBasis?.coverage),
+      sourceInterpretation: labSourceInterpretation(this._contourFrame?.analysedBasis, result.dtm.coverageMode),
       exportDigests: () => terrainExportDigests(this._cb, result),
       isStale: () => this._freshnessBreach() !== null || this._resultScanId !== scanId,
     };
@@ -1351,6 +1498,7 @@ export class AnalysePanel {
    */
   terrainAccessInput(): {
     readonly dtm: AnalyseContoursResult['dtm'];
+    readonly inputCoverage: 'sampled' | undefined;
     readonly scale: { readonly isGeographic: boolean; readonly latitudeDeg: number | null; readonly unitToMetres: number; readonly resolved: boolean };
     readonly verticalScaleResolved: boolean;
     /** The same run's noise-free DSM as an above-ground surface bound to its DTM, or null when the run kept none. */
@@ -1373,7 +1521,7 @@ export class AnalysePanel {
     if (!result) return null;
     const ctx = this._cb.getMapContext?.() ?? {};
     const scanId = this._resultScanId;
-    const dtm = result.dtm;
+    const dtm = result.dtm; // the held grid itself: Results and the workspace name the surface by it
     const isGeographic = ctx.isGeographic ?? false;
     const worldOriginY = ctx.worldOrigin?.y ?? null;
     const latitudeDeg = isGeographic && worldOriginY != null
@@ -1381,7 +1529,7 @@ export class AnalysePanel {
       : null;
     const latitudeKnown = latitudeDeg != null && Number.isFinite(latitudeDeg);
     return {
-      dtm,
+      dtm, inputCoverage: labInputCoverageOf(dtm, this._contourFrame?.analysedBasis),
       scale: {
         isGeographic,
         latitudeDeg: latitudeKnown ? latitudeDeg : null,
@@ -1402,7 +1550,7 @@ export class AnalysePanel {
       filename: this._resultName,
       sceneUpAxis: ctx.sceneUpAxis ?? null,
       overlayHost: this._cb.getDerivedLayerHost?.() ?? null,
-      sourceInterpretation: sourceInterpretationOf(this._contourFrame?.analysedBasis?.interpretationLevel, this._contourFrame?.analysedBasis?.coverage),
+      sourceInterpretation: labSourceInterpretation(this._contourFrame?.analysedBasis, result.dtm.coverageMode),
       exportDigests: () => terrainExportDigests(this._cb, result),
       isStale: () => this._freshnessBreach() !== null || this._resultScanId !== scanId,
     };
@@ -1420,7 +1568,7 @@ export class AnalysePanel {
      * frame the app had already replaced. Omitted by callers with no computation
      * behind them, which fall back to live state as before.
      */
-    computed?: { readonly targetId: string | null; readonly crsRevision: number },
+    computed?: { readonly targetId: string | null; readonly crsRevision: number; readonly clipKey?: string; readonly sourceEpochs?: Readonly<Record<string, number>> },
   ): void {
     this._result = result;
     // Bind the result to the scan it was computed on. The runner only lands a
@@ -1436,12 +1584,15 @@ export class AnalysePanel {
           classificationEpoch: this._cb.activeClassificationEpoch?.() ?? 0,
           crsRevision: computed?.crsRevision ?? this._cb.crsRevision?.() ?? 0,
           coverageMode: result.dtm.coverageMode,
+          ...(computed?.clipKey !== undefined ? { clipKey: computed.clipKey } : {}), sourceEpochs: computed?.sourceEpochs, ...classCodeStamp(computed?.sourceEpochs, this._cb),
         }
       : null;
     // Any update supersedes a pending staleness caveat: a fresh result was
     // computed against the edited classes, and a clear removes the result
     // the caveat was about.
     this.setStaleNotice(null);
+    this._foreignHeld = null;
+    this._whySlot.hidden = false;
     const has = !!result;
     this._status.style.display = has ? 'none' : '';
     this._resultsRegion.style.display = has ? '' : 'none';
@@ -1465,6 +1616,7 @@ export class AnalysePanel {
       this._status.textContent = IDLE_STATUS;
       clearBusyScan(this._readinessRow);
       this._runBtn.disabled = false;
+      this._busy = false;
       this._notifyResult();
       return;
     }
@@ -1529,6 +1681,8 @@ export class AnalysePanel {
    * empty story frame would imply facts that are not there.
    */
   setDatasetStory(element: HTMLElement | null): void {
+    this._storyKey = this._storyKeyNow(); this.syncForeignScan(); // the story reads the stale fact that stands now and the active scan, which the result body follows
+    this._refreshRangeLauncher(); this._refreshFeatureLauncher(); // so do these, which a layer switch reaches only through here
     if (!element) {
       this._datasetStoryHost.replaceChildren();
       return;
@@ -1543,87 +1697,38 @@ export class AnalysePanel {
 
   /** Follow a visibility change made from another control (the Created layers list). */
   syncContourVisible(visible: boolean): void {
-    if (this._contourVisCb) this._contourVisCb.checked = visible;
+    this._contourVisibleLate = visible;
+    this._contourCard?.syncVisible(visible);
   }
 
+  /** Show the Contours in 3D card for a drawn layer, or remove it with `null`. */
   setContourLayerControls(controls: ContourLayerControls | null): void {
     const host = this._contourLayerControls;
+    const token = ++this._contourCardToken; // a newer call supersedes a pending mount
     host.replaceChildren();
-    this._contourVisCb = null;
+    this._contourCard = null;
+    this._contourVisibleLate = null;
     if (!controls) {
       host.classList.add('olv-hidden');
       return;
     }
-    host.classList.remove('olv-hidden');
-    host.append(el('div', { className: 'olv-analyse-layer-head', text: 'Contours in 3D' }));
-
-    const row = el('div', { className: 'olv-analyse-layer-row' });
-
-    // Visibility.
-    const visLabel = el('label', { className: 'olv-analyse-layer-toggle' });
-    const visCb = document.createElement('input');
-    visCb.type = 'checkbox';
-    this._contourVisCb = visCb;
-    visCb.checked = controls.visible;
-    visCb.setAttribute('aria-label', 'Show contours in the 3D scene');
-    visLabel.append(visCb, el('span', { text: 'Show' }));
-
-    // Index emphasis.
-    const idxLabel = el('label', { className: 'olv-analyse-layer-toggle' });
-    const idxCb = document.createElement('input');
-    idxCb.type = 'checkbox';
-    idxCb.checked = controls.indexEmphasis;
-    idxCb.setAttribute('aria-label', 'Emphasise index contours');
-    idxLabel.append(idxCb, el('span', { text: 'Index emphasis' }));
-    row.append(visLabel, idxLabel);
-
-    // Opacity.
-    const opRow = el('label', { className: 'olv-analyse-layer-slider' });
-    const opVal = el('span', {
-      className: 'olv-analyse-layer-val',
-      text: `${Math.round(controls.opacity * 100)}%`,
-    });
-    const opInput = document.createElement('input');
-    opInput.type = 'range'; opInput.min = '0'; opInput.max = '100'; opInput.step = '5';
-    opInput.value = String(Math.round(controls.opacity * 100));
-    opInput.setAttribute('aria-label', 'Contour layer opacity');
-    opRow.append(el('span', { className: 'olv-analyse-layer-tag', text: 'Opacity' }), opInput, opVal);
-
-    // Height offset — a DISPLAY lift so the lines read on the surface rather
-    // than z-fighting the points. Labelled in the scan's own vertical unit, and
-    // never presented as a change to the contour elevations.
-    const hOff = el('label', { className: 'olv-analyse-layer-slider' });
-    const hVal = el('span', {
-      className: 'olv-analyse-layer-val',
-      text: formatHeightOffset(controls.heightOffset, controls.verticalUnitLabel),
-    });
-    const hInput = document.createElement('input');
-    hInput.type = 'range'; hInput.min = '0'; hInput.max = '200'; hInput.step = '5';
-    hInput.value = String(Math.round(controls.heightOffset * 100));
-    hInput.setAttribute('aria-label', 'Contour layer height offset (display only)');
-    hOff.append(el('span', { className: 'olv-analyse-layer-tag', text: 'Lift' }), hInput, hVal);
-
-    visCb.addEventListener('change', () => {
-      // Re-read the applied value: the service, not the checkbox, decides.
-      const applied = controls.onVisible(visCb.checked);
-      visCb.checked = applied ?? visCb.checked;
-    });
-    idxCb.addEventListener('change', () => {
-      const applied = controls.onIndexEmphasis(idxCb.checked);
-      idxCb.checked = applied ?? idxCb.checked;
-    });
-    opInput.addEventListener('input', () => {
-      const next = Number(opInput.value) / 100;
-      const applied = controls.onOpacity(next) ?? next;
-      opVal.textContent = `${Math.round(applied * 100)}%`;
-    });
-    hInput.addEventListener('input', () => {
-      const next = Number(hInput.value) / 100;
-      const applied = controls.onHeightOffset(next) ?? next;
-      hVal.textContent = formatHeightOffset(applied, controls.verticalUnitLabel);
-    });
-
-    host.append(row, opRow, hOff);
+    void loadContourLayerCard()
+      .then((m) => {
+        if (token !== this._contourCardToken) return;
+        host.classList.remove('olv-hidden');
+        this._contourCard = m.mountContourLayerCard(host, controls, PARTIAL_STREAM_REASON);
+        // A change made from the Created layers list while the card loaded.
+        if (this._contourVisibleLate !== null) this._contourCard.syncVisible(this._contourVisibleLate);
+      })
+      .catch(() => {
+        if (token !== this._contourCardToken) return;
+        host.classList.remove('olv-hidden');
+        host.replaceChildren(chunkFailureNote({
+          key: 'contour-layer-card',
+          what: 'The Contours in 3D controls',
+          retry: () => this.setContourLayerControls(controls),
+        }));
+      });
   }
 
   setContourFrame(ctx: LaunchFrameContext | null): void {
@@ -1647,6 +1752,9 @@ export class AnalysePanel {
           ctx,
           launcherHost: this._contourLauncher,
           deliverableHost: this._contourDeliverable,
+          claimNote: this._demNote,
+          demOptions: this._demOptions,
+          lonLatRefused: lonLatRefusedFor(this._cb.getMapContext?.()),
           onLaunch: () => this._contourDeliverable.classList.remove('olv-hidden'),
           onExport: (product, btn, intent, frame) =>
             this._handleContourStudioExport(product, btn, intent, frame, true),
@@ -1728,14 +1836,15 @@ export class AnalysePanel {
    * verdict chips: a glance-level summary, with the gate deciding export.
    */
   /**
-   * The single top-level verdict the reviewer asked for — Good / Preview /
-   * Limited / Blocked — sitting above every detailed metric so a non-specialist
+   * The single top-level verdict (Good / Preview /
+   * Limited / Blocked), sitting above every detailed metric so a non-specialist
    * reads the bottom line first: status + folded score, why, what it is good
    * for, what to be cautious about, what it is NOT for, and the real supporting
    * metrics behind it (each colour-coded by its own rating).
    */
   private _renderAssessment(): void {
     this._assessmentRow.replaceChildren();
+    this._whySlot.replaceChildren();
     if (!this._result) return;
     const a = assessmentOnBasis(terrainAssessment(this._result), this._contourFrame?.analysedBasis, this._result.dtm.coverageMode);
     const tier = a.status.toLowerCase(); // good | preview | limited | blocked
@@ -1770,7 +1879,7 @@ export class AnalysePanel {
     );
     if (shown.reason) {
       exportLine.append(
-        el('span', { className: 'olv-analyse-assess-export-reason', text: `— ${shown.reason}` }),
+        el('span', { className: 'olv-analyse-assess-export-reason', text: `(${shown.reason})` }),
       );
     }
     this._assessmentRow.append(exportLine);
@@ -1782,7 +1891,9 @@ export class AnalysePanel {
     // reason strings, minting nothing — so the list can never disagree with
     // the checklist below it. The full "Recommended workflow" checklist stays
     // available, collapsed, for anyone who wants the verb-level detail.
-    const workflows = recommendedWorkflows(a, this._result.quality);
+    const workflows = recommendedWorkflows(a, this._result.quality, {
+      linesDrawn: this._result.model.features.length > 0,
+    });
     // Pass the verdict reason so products held back by that SAME surface reason
     // don't repeat it on every row (it is already shown once on the verdict);
     // only a product-specific reason renders, and then collapsed behind a toggle.
@@ -1804,15 +1915,17 @@ export class AnalysePanel {
     // the helper returns null and we render nothing.
     const notFullyGood = a.status !== 'Good' || a.exportReadiness !== 'Ready';
     if (notFullyGood) {
-      const why = renderWhyDetails(explainLimitations(this._result));
-      if (why) this._assessmentRow.append(why);
+      // One disclosure: the host's, when it has one, else the panel's own.
+      const limitations = explainLimitations(this._result, { localFrameName: this._result.dtm?.localFrameName });
+      const why = this._whyHosted ? renderWhyLists(limitations) : renderWhyDetails(limitations);
+      if (why) (this._whyHosted ? this._whySlot : this._assessmentRow).append(why);
     }
 
     // Supporting metrics — each metric is a pill whose colour comes from its own
     // honest rating (good / fair / poor / unknown), never from the overall
     // status, so a single weak signal stays visible at a glance.
     //
-    // DENSITY REDUCTION (v0.4.6 saturation audit): instead of one flat 9-pill
+    // DENSITY REDUCTION: instead of one flat 9-pill
     // pile, the chips are tiered. A small PRIMARY row of the 2–3 decisive chips
     // (DTM quality + Coverage + the worst-rated remaining signal) is ALWAYS
     // visible; the FULL nine, grouped into Coverage / Surface / Accuracy /
@@ -1822,30 +1935,32 @@ export class AnalysePanel {
     // terrain products and the "Why?" causes all stay always-visible above this;
     // only the full numeric breakdown is tiered behind one keyboard-accessible
     // disclosure, with the headline numbers promoted into the primary row.
-    // A display sample is not a full read, whatever the grid's extent says.
+    // A display sample or a truncated file is not a full read, whatever the grid's extent says.
     const basis = this._contourFrame?.analysedBasis;
-    const analysisSample = basis?.coverage === 'full' && isSampledBasis(basis);
-    const metrics = scopeForSampledBasis(a.supportingMetrics, basis?.coverage === 'sampled' || analysisSample,
-      analysisSample ? 'full load, analysis sample' : 'display sample');
+    const scope = scanScopeOf(basis);
+    const metrics = scopeForSampledBasis(a.supportingMetrics, scope !== null, scope ?? undefined,
+      isSampledBasis(basis) || this._result.dtm.coverageMode === 'sampled');
     const [primary, stats] = this._renderAssessMetrics(metrics);
     this._assessmentRow.append(primary, stats);
 
-    // Derived complexity: VRM median [IQR] with its window and TPI dominant
-    // class with its radius, as the analysis chunk formatted them. A surface
-    // model stat, so it sits in that disclosure. Its density-reliability caveat
-    // stays outside, visible at rest, and names the figure it qualifies.
+    // Derived complexity: one block, visible at rest. The plain result and its
+    // density-reliability caveat lead; the VRM / TPI statistics (window, radius,
+    // confidence), as the analysis chunk formatted them, sit in a closed
+    // disclosure under it.
     const cx = this._result.complexity;
     if (cx?.band) {
-      stats.append(el('div', {
-        className: 'olv-analyse-derived-value',
-        text: `Derived complexity: ${cx.bandLabel} — ${cx.detail}`,
-      }));
+      const block = el('div', { className: 'olv-analyse-derived' });
+      block.append(el('div', { className: 'olv-analyse-derived-value', text: `Derived complexity: ${cx.bandLabel}.` }));
       const caveat = cx.warnings.find((w) => w.includes('reliability threshold'));
-      if (caveat) {
-        this._assessmentRow.append(
-          el('div', { className: 'olv-caveat olv-analyse-derived-caveat', text: `Derived complexity: ${caveat}` }),
-        );
-      }
+      if (caveat) block.append(el('div', { className: 'olv-caveat olv-analyse-derived-caveat', text: caveat }));
+      const figures = el('details', { className: 'olv-analyse-derived-stats' });
+      figures.append(
+        el('summary', { className: 'olv-analyse-assess-metrics-summary', text: 'Complexity statistics' }),
+        this._hint(el('div', { className: 'olv-analyse-derived-detail', text: cx.detail }),
+          'Confidence (0 to 100) is confidence in the complexity class.'),
+      );
+      block.append(figures);
+      this._assessmentRow.append(block);
     }
   }
 
@@ -1868,10 +1983,11 @@ export class AnalysePanel {
     const pill = (m: SupportingMetric): HTMLElement => {
       const p = el('div', { className: `olv-analyse-assess-metric is-${m.rating}` });
       p.append(
-        el('span', { className: 'olv-analyse-assess-metric-label', text: m.label }),
+        el('span', { className: 'olv-analyse-assess-metric-label', text: pillLabel(m.label, this._result?.cellStatusTally?.domain === 'selection') }),
         el('span', { className: 'olv-analyse-assess-metric-value', text: m.value }),
       );
-      return p;
+      const tip = PILL_TIP[m.label];
+      return tip ? this._hint(p, tip) : p;
     };
 
     // ── PRIMARY (always visible): the decisive few ────────────────────────
@@ -1917,8 +2033,10 @@ export class AnalysePanel {
         text: 'All metrics',
       }),
     );
+    // The chips already in the primary row above are not repeated here.
     for (const cluster of clusters) {
       const present = cluster.labels
+        .filter((l) => !primaryLabels.has(l))
         .map((l) => byLabel.get(l))
         .filter((m): m is SupportingMetric => m != null);
       if (present.length === 0) continue;
@@ -2120,20 +2238,31 @@ export class AnalysePanel {
    * the per-product Ready/Preview/Blocked grades, and the AUTHORITATIVE
    * georeferencing knowledge (the same `quality.crsKnown` / `quality.datumKnown`
    * the panel's own CRS / Datum chips render) — for the Dataset Story / Export
-   * Health synthesis. Returns null when no analysis has run, so the story
-   * degrades to "not yet analysed" rather than fabricating a verdict, and the
-   * caller falls back to a metadata read for georef.
+   * Health synthesis. Returns null when no analysis has run, or when the run
+   * was built on another scan, so the story degrades to "not yet analysed"
+   * rather than fabricating a verdict, and the caller falls back to the active
+   * scan's own resolved CRS for georef.
    */
   storyFacts(): {
     surfaceTier: FitnessTier;
     products: StoryProduct[];
-    crsKnown: boolean;
-    datumKnown: boolean;
-    dataAreaM2?: number;
+    /** Left out when the coordinate system changed since the run: the caller then reads the one in force. */
+    crsKnown?: boolean;
+    datumKnown?: boolean;
+    dataAreaM2?: number; dataAreaScanCount?: number; // the scans that data area covers, from the run's own basis
+    exportReadiness: 'Ready' | 'Preview' | 'Blocked';
+    basisNote?: string; basisHold?: BasisHold; basisTruncatedScans?: readonly string[]; // what part of the scan the basis read; the truncated scans the run read, by name
+    staleNote?: string; noContourReason?: string; // why a current run drew no contour lines
+    verdictNote?: string; // the terrain verdict's cause as the panel states it: SMRF ground, or the gate's own Preview cause
+    runCoverage: AnalyseContoursResult['dtm']['coverageMode'];
   } | null {
-    if (!this._result) return null;
-    const a = assessmentOnBasis(terrainAssessment(this._result), this._contourFrame?.analysedBasis, this._result.dtm.coverageMode);
-    const workflows = recommendedWorkflows(a, this._result.quality);
+    if (!this._result || this.runIsForOtherScan()) return null;
+    const breach = this._freshnessBreach(); // a stale run's exports are refused, so the review must not call it ready
+    const raw = terrainAssessment(this._result);
+    const a = assessmentOnBasis(raw, this._contourFrame?.analysedBasis, this._result.dtm.coverageMode);
+    const workflows = recommendedWorkflows(a, this._result.quality, {
+      linesDrawn: this._result.model.features.length > 0,
+    });
     const products: StoryProduct[] = terrainProducts(a, workflows).map((p) => {
       let status: StoryProduct['status'];
       if (p.status === 'ready') {
@@ -2152,12 +2281,20 @@ export class AnalysePanel {
     return {
       surfaceTier: tier,
       products,
-      crsKnown: !!this._result.quality.crsKnown,
-      datumKnown: !!this._result.quality.datumKnown,
+      // The readiness the panel shows, so the Export tab cannot call it export-ready.
+      exportReadiness: breach !== null ? 'Blocked' : a.exportReadiness,
+      ...(breach !== null ? { staleNote: FRESHNESS_STANDING[breach] } : ((n) => (n ? { noContourReason: n } : {}))(noLinesReason(this._result))), ...(a.exportReadiness !== raw.exportReadiness ? { basisNote: a.exportReason, basisHold: basisHoldOf(this._contourFrame?.analysedBasis) } : ((h) => (h === 'area' || h === 'clip' ? { basisHold: h } : {}))(basisHoldOf(this._contourFrame?.analysedBasis))), // why a stale run's exports wait; the sample note apart; a drawn area or clip box is named on any grade
+      basisTruncatedScans: truncatedScanNames(Object.keys(this._resultStamp?.sourceEpochs ?? {}).map((id) => this._cb.getFeatureCloud?.(id))), // a scan closed since the run is not named
+      // A run on part of a stream stays a streaming preview after the rest arrives.
+      runCoverage: this._result.dtm.coverageMode,
+      ...(this._result.execution?.ground.source === 'smrf'
+        ? { verdictNote: GROUND_FROM_SMRF_NOTE }
+        : a.status === 'Preview' && this._result.quality.readiness === 'previewOnly' && a.reason.startsWith('Preview only: ') ? { verdictNote: a.reason } : {}),
+      ...(frameMovedSince(this._resultStamp, this._cb.crsRevision?.() ?? 0) ? {} : { crsKnown: !!this._result.quality.crsKnown, datumKnown: !!this._result.quality.datumKnown }), // the frame in force, also when another stale fact is named first
       // The area the data covers: the grid's covered cells times the cell area,
       // stated only on a projected frame whose unit resolved (degree cells are not square).
       ...((m) => (m?.resolvedUnitToMetres != null && !m.isGeographic && this._result.horizontalScaleResolved
-        ? { dataAreaM2: this._result.cellMetrics.footprintCellCount * (this._result.dtm.cellSizeM * m.resolvedUnitToMetres) ** 2 }
+        ? { dataAreaM2: this._result.cellMetrics.footprintCellCount * (this._result.dtm.cellSizeM * m.resolvedUnitToMetres) ** 2, dataAreaScanCount: this._contourFrame?.analysedBasis?.scanCount }
         : {}))(this._cb.getMapContext?.()),
     };
   }
@@ -2246,15 +2383,8 @@ export class AnalysePanel {
         ));
       }
       if (densityReferenceFloorFor(std.densityReferenceFloorsMet, this._contourFrame?.analysedBasis, this._result?.dtm.coverageMode)) {
-        // When the gather strided the cloud, the density is a uniform-stride
-        // extrapolation (the core pushes a warning saying so). Carry that into
-        // the hint so the figure is never read as an exact, directly-counted
-        // density — the same honesty the space-scan path gives.
-        const strideNote = (this._result?.warnings ?? []).some((w) =>
-          w.includes('uniform-stride assumption'),
-        )
-          ? ' Density is scaled from the analysed subsample to the loaded display sample (uniform-stride assumption).'
-          : '';
+        // A strided gather scales the density up; the hint says so on the caveat's basis.
+        const strideNote = densityStrideNote(this._result?.warnings ?? []);
         // A density REFERENCE, not a quality-level grade: ground-return density
         // is not a nominal-pulse-density determination. The chip names the 3DEP
         // density floor cleared as context; the tooltip states the boundary.
@@ -2367,6 +2497,7 @@ export class AnalysePanel {
         targetId: this._cb.getActiveScanId(),
         classificationEpoch: this._cb.activeClassificationEpoch?.() ?? 0,
         crsRevision: this._cb.crsRevision?.() ?? 0,
+        clipKey: this._cb.clipKey?.() ?? '', sourceEpoch: this._cb.classificationEpochOf, classificationCodes: this._cb.activeClassCodeChanges?.(), sourceCodes: this._cb.classCodeChangesOf,
       },
       sameExportTarget,
     );
@@ -2399,7 +2530,9 @@ export class AnalysePanel {
   private async _resultForExport(): Promise<AnalyseContoursResult> {
     const r = this._result!;
     const style = this._contourStyle;
-    if (style === r.model.contourStyle || !this._cb.buildResultForExport) {
+    // A run that drew no lines has nothing to restyle; regenerating would turn
+    // its empty model's placeholder interval 0 into a stated interval.
+    if (style === r.model.contourStyle || !this._cb.buildResultForExport || r.model.features.length === 0) {
       return r;
     }
     return this._cb.buildResultForExport({
@@ -2436,7 +2569,7 @@ export class AnalysePanel {
     if (!permit?.ok) {
       // eslint-disable-next-line no-console
       console.warn(
-        'OpenLiDARViewer: contour export refused — no granted evidence permit (§19).',
+        'OpenLiDARViewer: contour export refused: no granted evidence permit.',
       );
       return;
     }
@@ -2460,7 +2593,7 @@ export class AnalysePanel {
       // result when the style already matches), then serialize with the unified
       // provenance derived from that SAME result.
       const result = await this._resultForExport();
-      const [{ serializeContours, triggerBrowserDownload }, { buildExportProvenance, contourArtifactClaims }] =
+      const [{ serializeContours, triggerBrowserDownload }, { buildExportProvenance, contourArtifactClaims, notPlacedProvenance }] =
         await Promise.all([loadContourDownload(), loadExportProvenance()]);
       // Re-verify after the regeneration: the captured context is the right one
       // for `basename`/`mapCtx`, but a scan opened during the rebuild is not one
@@ -2483,6 +2616,8 @@ export class AnalysePanel {
         // artifact records the decision (validated / exploratory + watermark).
         exportPermit: permitStamp(permit),
         analysedBasis: this._contourFrame?.analysedBasis ?? null,
+        // Class 2 the run cannot vouch for is not called trusted.
+        groundIsDerived: this._contourFrame?.groundIsDerived !== false,
         // What the file actually contains: the geometry AND the surface it was
         // cut from. The evidence resolves to whichever is weaker.
         evidenceClaimIds: contourArtifactClaims(result),
@@ -2506,12 +2641,13 @@ export class AnalysePanel {
           worldOrigin,
           // Resolved CRS unit → DXF $INSUNITS + the SVG scale note, so a
           // foot-based CRS stamps feet instead of the metre default.
-          linearUnit: mapCtx?.linearUnit,
+          linearUnit: mapCtx?.linearUnit, linearUnitToMetres: mapCtx?.resolvedUnitToMetres, isGeographic: mapCtx?.isGeographic, verticalUnitDeclared: mapCtx?.verticalUnitDeclared,
           toLonLat: mapCtx?.worldToLonLat, lonLatRefusal: mapCtx?.lonLatRefusal,
         });
       if (fmt === 'png') {
         const { contourMapPng } = await loadSvgRaster();
-        const png = await contourMapPng(file, provenance, basename, __APP_VERSION__);
+        // The PNG's text stamp states the frame its SVG was drawn in.
+        const png = await contourMapPng(file, worldOrigin ? provenance : notPlacedProvenance(provenance), basename, __APP_VERSION__);
         triggerDownload(png.blob, png.filename);
       } else {
         triggerBrowserDownload(file);
@@ -2560,7 +2696,7 @@ export class AnalysePanel {
     // Clicking opens a pre-export dialog (title-block fields + interval +
     // filename) rather than exporting immediately.
     const mapBtn = el('button', {
-      className: 'olv-analyse-dl', text: 'Export Contours',
+      className: 'olv-analyse-dl', text: 'Contour map sheet (PDF)',
       title: 'Open the map-sheet dialog: title block, interval and filename, then a printable PDF.',
     });
     mapBtn.addEventListener('click', () => this._openMapPdfDialog(mapBtn));
@@ -2575,7 +2711,7 @@ export class AnalysePanel {
     // whenever an analysis exists. It carries an accent style to read as the
     // primary "take the data with you" action.
     this._demButton = el('button', { className: 'olv-analyse-dl is-primary', text: 'DEM (ZIP)' });
-    this._demButton.title = 'Download the elevation rasters (DTM / DSM / CHM) as ASCII Grid + GeoTIFF with a metadata sheet';
+    this._demButton.title = DEM_BUTTON_TITLE;
     // Detached backing target (see class doc) — no Studio caller to flash a
     // failure on, so swallow here; `_exportDemPackage` already logs.
     this._demButton.addEventListener('click', () => { void this._exportDemPackage(this._demButton).catch(() => {}); });
@@ -2590,7 +2726,7 @@ export class AnalysePanel {
     // exists — it honestly reports a preview/blocked scan rather than hiding it.
     this._reportButton = el('button', {
       className: 'olv-analyse-dl is-primary',
-      text: 'Intelligence report (PDF)',
+      text: 'Terrain report (PDF)',
     });
     this._reportButton.title = REPORT_BUTTON_TITLE;
     // Detached backing target (see class doc) — no Studio caller to flash a
@@ -2620,12 +2756,10 @@ export class AnalysePanel {
     check.type = 'checkbox';
     check.checked = false;
     label.append(check, el('span', { text: 'Include sensitivity' }));
+    label.title = 'Members that match the canonical settings add no spread.';
     const help = el('p', {
-      className: 'olv-analyse-dem-note',
-      text:
-        'Adds a raster to the DEM package that shows how much the surface height changes across the '
-        + 'recorded ensemble of terrain settings. Members that match the canonical settings add no spread. '
-        + 'It runs the terrain model three more times.',
+      className: 'olv-analyse-dem-option-help',
+      text: 'How much the height changes across the recorded terrain settings. Runs the terrain model three more times.',
     });
     const status = el('p', { className: 'olv-analyse-dem-note' });
     status.setAttribute('role', 'status');
@@ -2644,12 +2778,14 @@ export class AnalysePanel {
     const attentionLabel = el('label', { className: 'olv-analyse-layer-toggle' });
     attentionLabel.append(attention, el('span', { text: 'Include attention' }));
     const attentionHelp = el('p', {
-      className: 'olv-analyse-dem-note',
-      text:
-        'Adds a raster to the DEM package that shows where the surface most needs a check and why. '
-        + 'Level 0 means no reason was found, not that the surface is verified.',
+      className: 'olv-analyse-dem-option-help',
+      text: 'Where the surface most needs a check, and why. Level 0 means no reason was found, not that the surface is verified.',
     });
-    box.append(label, help, attentionLabel, attentionHelp, status, cancel);
+    box.append(
+      el('div', { className: 'olv-analyse-dem-options-head', text: 'Add to the DEM (ZIP)' }),
+      label, help, attentionLabel, attentionHelp, status, cancel,
+    );
+    this._demOptions = box;
     return box;
   }
 
@@ -2673,9 +2809,9 @@ export class AnalysePanel {
       return await run(
         r.dtm,
         (k, of) => {
-          this._setDemSensitivityStatus(`Sensitivity: running member ${k} of ${of}.`);
+          this._setDemSensitivityStatus(k === 0 ? 'Sensitivity: reading the area again.' : `Sensitivity: running member ${k} of ${of}.`);
           // Member k is running, so k - 1 are done.
-          this._demScan?.setProgress((k - 1) / of);
+          this._demScan?.setProgress(Math.max(0, k - 1) / of);
         },
         abort.signal,
       );
@@ -2698,7 +2834,7 @@ export class AnalysePanel {
     btn: HTMLButtonElement,
     exportPermit?: ExportPermitStamp | null,
   ): Promise<void> {
-    const r = this._result;
+    let r = this._result;
     if (!r) return;
     if (this._refuseForeignScanExport()) return;
     const label = btn.textContent ?? 'DEM (ZIP)';
@@ -2712,13 +2848,15 @@ export class AnalysePanel {
     const ctx = this._cb.getMapContext?.() ?? {};
     const basename = this._cb.getExportBasename?.() ?? 'terrain';
     try {
-      const { buildDemPackage, runDemSensitivity } = await loadDemPackage();
+      const { buildDemPackage, runDemSensitivity, localFrameReasonFor } = await loadDemPackage();
       let sensitivityGrids: SensitivityMemberGrid[] | null = null;
+      let outcome = '';
       this._setDemSensitivityStatus('');
       if (this._demSensitivityCheck?.checked) {
         try {
           sensitivityGrids = await this._runDemSensitivity(r, runDemSensitivity);
           this._setDemSensitivityStatus('');
+          outcome = 'Sensitivity raster included in the DEM package.';
         } catch (err) {
           if (err instanceof Error && err.name === 'AbortError') {
             this._setDemSensitivityStatus('Sensitivity cancelled. Nothing was downloaded.');
@@ -2727,18 +2865,20 @@ export class AnalysePanel {
           // eslint-disable-next-line no-console
           console.error('OpenLiDARViewer: DEM sensitivity failed.', err);
           const msg = err instanceof Error ? err.message : String(err);
-          this._setDemSensitivityStatus(
-            `Sensitivity raster not included: ${msg}. The rest of the DEM package was exported.`,
-          );
+          this._setDemSensitivityStatus('');
+          outcome = `Sensitivity raster not included: ${msg}. The rest of the DEM package was exported.`;
         }
         // The runs take seconds; re-check the scan before the package is written.
         if (this._refuseForeignScanExport()) return;
       }
+      r = withExportContourStyle(r, this._contourStyle, this._contourGeneralizeToleranceCells); // rasters as held; README names the selected style
+      const digests = await terrainExportDigests(this._cb, r);
+      if (this._refuseForeignScanExport()) return;
       const bytes = buildDemPackage(r, {
-        digests: await terrainExportDigests(this._cb, r),
+        digests,
         // Same resolved scale as the GeoJSON / DXF / sheet / report.
         verticalUnitToMetres: ctx.verticalUnitToMetres ?? null,
-        worldOrigin: ctx.worldOrigin ?? null,
+        worldOrigin: ctx.worldOrigin ?? null, localFrameReason: localFrameReasonFor(ctx.lonLatRefusal),
         basename,
         wkt: ctx.wkt ?? null,
         isGeographic: ctx.isGeographic ?? false,
@@ -2759,10 +2899,12 @@ export class AnalysePanel {
         // convenience button, which keeps its own availability.
         exportPermit: exportPermit ?? null,
         analysedBasis: this._contourFrame?.analysedBasis ?? null,
+        groundIsDerived: this._contourFrame?.groundIsDerived !== false,
         sensitivityGrids,
         attention: this._demAttentionCheck?.checked === true,
       });
       triggerDownload(new Blob([bytes as BlobPart], { type: 'application/zip' }), `${basename}-dem.zip`);
+      this._setDemSensitivityStatus(outcome);
     } catch (err) {
       // eslint-disable-next-line no-console
       console.error('OpenLiDARViewer: DEM export failed.', err);
@@ -2810,7 +2952,7 @@ export class AnalysePanel {
             generalizeToleranceCells: intent.generalizeToleranceCells,
           })
         : this._result;
-      const { buildContourDeliverableFromResultAsync, exportLocale } = await loadContourDeliverableBuild();
+      const { buildContourDeliverableFromResultAsync, exportLocale, localFrameReasonFor } = await loadContourDeliverableBuild();
       // Same re-verification as the vector exports: a scan opened during the
       // rebuild means this bundle is no longer the one the user is looking at.
       if (this._refuseForeignScanExport()) return;
@@ -2819,7 +2961,8 @@ export class AnalysePanel {
         decision: permit.decision,
         basename,
         worldOrigin: ctx.worldOrigin ?? null,
-        linearUnit: ctx.linearUnit,
+        linearUnit: ctx.linearUnit, linearUnitToMetres: ctx.resolvedUnitToMetres, verticalUnitDeclared: ctx.verticalUnitDeclared,
+        toLonLat: ctx.worldToLonLat, lonLatRefusal: ctx.lonLatRefusal, localFrameReason: localFrameReasonFor(ctx.lonLatRefusal),
         // Real elevation-axis unit when the CRS declares one; undefined ⇒ the
         // README honestly reports the vertical unit as unknown (never the plan unit).
         verticalUnitToMetres: ctx.verticalUnitToMetres,
@@ -2829,6 +2972,7 @@ export class AnalysePanel {
         generatedAt: new Date(),
         exportPermit: permitStamp(permit),
         analysedBasis: this._contourFrame?.analysedBasis ?? null,
+        groundIsDerived: this._contourFrame?.groundIsDerived !== false,
         // Stamp the geometry method + purpose so the bundle self-describes what it
         // holds — but ONLY when we regenerated at the intent's style, so a fallback
         // to the on-screen result never stamps a method that mismatches the bytes.
@@ -2864,7 +3008,7 @@ export class AnalysePanel {
     const r = this._result;
     if (!r) return;
     if (this._refuseForeignScanExport()) return;
-    const label = btn.textContent ?? 'Intelligence report (PDF)';
+    const label = btn.textContent ?? 'Terrain report (PDF)';
     btn.disabled = true;
     showBusyScan(btn, '…');
     // Name + frame read before the pdf-lib chunk loads, so the report's header
@@ -2904,10 +3048,14 @@ export class AnalysePanel {
         // convenience button, which keeps its own availability.
         exportPermit: exportPermit ?? null,
         analysedBasis: this._contourFrame?.analysedBasis ?? null,
+        // Class 2 the run cannot vouch for is not reported as trusted.
+        groundIsDerived: this._contourFrame?.groundIsDerived !== false,
         // The source horizontal unit so the Footprint (extent) reads the CRS's
         // real unit ('ft' / 'degrees') instead of a hard-coded metre.
         linearUnit: mapCtx.linearUnit,
         isGeographic: mapCtx.isGeographic,
+        // No world origin: the scan read is not placed, as in the contour files.
+        notPlaced: mapCtx.worldOrigin == null,
       }, { style: sheetStyle(), locale: exportLocale() });
       triggerDownload(new Blob([bytes as BlobPart], { type: 'application/pdf' }), `${basename}-terrain-report.pdf`);
     } catch (err) {
@@ -2994,6 +3142,13 @@ export class AnalysePanel {
     const prepared = mapPreparedBy();
     preparedInput.value = prepared.shown;
     preparedInput.placeholder = 'Name or organisation (optional)';
+    // Kept on this device only while ticked, as the profile dialog keeps its people.
+    const preparedKept = preparedByMemory(prepared.shown);
+    const rememberBox = document.createElement('input');
+    rememberBox.type = 'checkbox';
+    rememberBox.checked = preparedKept.remembered;
+    // Not printed on the sheet: ticking it leaves the preview and Export as they are.
+    rememberBox.dataset.spIgnore = '';
 
     const notesInput = document.createElement('textarea');
     notesInput.className = 'olv-modal-input olv-modal-textarea';
@@ -3003,13 +3158,14 @@ export class AnalysePanel {
     const notes = mapNotes(this._resultScanId, basename, r.model, () => (this._cb.getMapContext?.() ?? ctx).verticalUnitToMetres);
     notesInput.value = notes.shown;
 
+    const paper = mapSheetPaper();
     const sheetSel = document.createElement('select');
     sheetSel.className = 'olv-modal-input';
     for (const opt of SHEET_OPTIONS) {
       const o = document.createElement('option');
       o.value = opt.value;
       o.textContent = opt.label;
-      if (opt.value === lastSheet) o.selected = true;
+      if (opt.value === paper.sheet) o.selected = true;
       sheetSel.append(o);
     }
 
@@ -3023,6 +3179,7 @@ export class AnalysePanel {
       sheetStyleSel.append(o);
     }
 
+    const backgroundSel = mapSheetBackground(sheetStyleSel, paper.background);
     const languageSlot = el('div'); loadMapSheetLanguage().then((m) => languageSlot.append(m.mapSheetLanguage(sheetStyleSel)), () => languageSlot.remove());
     const orientSel = document.createElement('select');
     orientSel.className = 'olv-modal-input';
@@ -3030,16 +3187,18 @@ export class AnalysePanel {
       const o = document.createElement('option');
       o.value = opt.value;
       o.textContent = opt.label;
-      if (opt.value === lastOrientation) o.selected = true;
+      if (opt.value === paper.orientation) o.selected = true;
       orientSel.append(o);
     }
 
     const intervalSel = document.createElement('select');
     intervalSel.className = 'olv-modal-input';
+    // The options are in the scan's source vertical unit: feet on a foot scan.
+    const intervalUnit = intervalOptionUnit(ctx.verticalUnitToMetres);
     for (const opt of r.gate.options) {
       const o = document.createElement('option');
       o.value = String(opt.intervalM);
-      o.textContent = describeIntervalOption(opt);
+      o.textContent = describeIntervalOption(opt, intervalUnit);
       o.disabled = !opt.supported;
       if (opt.intervalM === requestedInterval) o.selected = true;
       intervalSel.append(o);
@@ -3094,28 +3253,39 @@ export class AnalysePanel {
     const sheetMs = this._cb.getSheetMeasurements?.(this._resultScanId) ?? [];
     const measState = measurementsOptionState(sheetMs.length), measCheck = optionCheck(measState);
 
+    const preparedField = field('Prepared by', preparedInput);
+    const rememberLabel = el('label', { className: 'olv-pe-check' });
+    rememberLabel.append(rememberBox, 'Remember on this device');
+    preparedField.append(rememberLabel);
     const editable = el('div', { className: 'olv-modal-grid' });
     editable.append(
       field('Title', titleInput),
-      field('Prepared by', preparedInput),
-      field('Project / Notes', notesInput, 'Free text printed in the title block. Left as it is, it states the interval drawn.'),
+      preparedField,
+      field('Project / Notes', notesInput, 'Free text printed on the sheet. Left as suggested, it is not printed: the data rows already state the interval and CRS.'),
       field('Sheet style', sheetStyleSel, 'Light and Dark draw shaded relief under the contours. Classic draws the lines only.'),
-      languageSlot, field('Sheet size', sheetSel), field('Orientation', orientSel),
+      languageSlot, field('Background', backgroundSel, BACKGROUND_HINT), field('Paper', sheetSel),
       field(
         'Contour interval',
         intervalSel,
         canRegen
           ? 'The final interval for this deliverable.'
-          : 'Interval regeneration unavailable — using the current contours.',
+          : 'Interval regeneration unavailable: using the current contours.',
       ),
+    );
+    // The rest folds under one line, as the measured figures do below; the preview shows the page they make.
+    const more = el('details', { className: 'olv-modal-details' });
+    const moreGrid = el('div', { className: 'olv-modal-grid' });
+    more.append(el('summary', { className: 'olv-modal-summary', text: 'More options' }), moreGrid);
+    moreGrid.append(
+      field('Orientation', orientSel),
       field(
         'Contour style',
         styleSel,
         canRegen
           ? 'The line shape for the plotted contours.'
-          : 'Style regeneration unavailable — using the current contours.',
+          : 'Style regeneration unavailable: using the current contours.',
       ),
-      field('Output filename', filenameInput, 'A single .pdf is added on download.'),
+      field('File name', filenameInput, 'A single .pdf is added on download.'),
       field(annoState.label, annoCheck, annoState.hint),
       field(measState.label, measCheck, measState.hint),
     );
@@ -3125,7 +3295,7 @@ export class AnalysePanel {
     const fmtM = (v: number | null | undefined): string =>
       v != null && Number.isFinite(v) ? `${v.toFixed(2)} m` : '—';
     const lockedRows: Array<[string, string]> = [
-      ['Horizontal CRS', r.model.crs ?? '— not georeferenced'],
+      ['Horizontal CRS', r.model.crs ?? 'not georeferenced'],
       ['Vertical datum', r.model.verticalDatum ?? '—'],
       ['NVA-style (95%, hold-out)', fmtM(a?.nvaM)],
       ['VVA-style (95th pct, hold-out)', fmtM(a?.vvaM)],
@@ -3133,13 +3303,14 @@ export class AnalysePanel {
       // A density REFERENCE, not a quality-level grade; withheld on a sample.
       [
         'USGS density ref',
-        ((f) => (f ? `≥ ${f} floor` : isSampledBasis(this._contourFrame?.analysedBasis) || r.dtm.coverageMode === 'sampled' ? DENSITY_REF_SAMPLE_NOTE : '—'))(densityReferenceFloorFor(a?.densityReferenceFloorsMet, this._contourFrame?.analysedBasis, r.dtm.coverageMode)),
+        ((f) => (f ? `≥ ${f} floor` : densityRefNoteFor(densityRefBasisFlags(this._contourFrame?.analysedBasis, r.dtm.coverageMode)) ?? '—'))(densityReferenceFloorFor(a?.densityReferenceFloorsMet, this._contourFrame?.analysedBasis, r.dtm.coverageMode)),
       ],
-      ['Approx. scale', 'auto — fits sheet'],
+      ['Approx. scale', 'auto: a round scale that fits the sheet'],
       ['Generated', generatedAt.toISOString().slice(0, 16).replace('T', ' ') + ' UTC'],
     ];
-    const locked = el('div', { className: 'olv-modal-locked' });
-    locked.append(el('div', { className: 'olv-modal-locked-head', text: 'Measured (auto · locked)' }));
+    // The measured rows fold under one line; the sheet and its preview print them all.
+    const locked = el('details', { className: 'olv-modal-details olv-modal-locked' });
+    locked.append(el('summary', { className: 'olv-modal-summary', text: 'Technical details' }));
     const lockedGrid = el('div', { className: 'olv-modal-locked-grid' });
     for (const [k, v] of lockedRows) {
       lockedGrid.append(
@@ -3156,7 +3327,7 @@ export class AnalysePanel {
     );
 
     const body = el('div', { className: 'olv-modal-form' });
-    body.append(editable, locked);
+    body.append(editable, more, locked);
 
     // ── actions ──────────────────────────────────────────────────────────────
     const errLine = el('p', { className: 'olv-modal-error' });
@@ -3170,215 +3341,123 @@ export class AnalysePanel {
     const exportBtn = el('button', {
       className: 'olv-modal-btn olv-modal-cta',
       text: 'Export PDF',
-      title: 'Generate the intelligence report PDF with the site details entered above.',
+      title: 'Save the sheet shown in the preview.',
     });
     exportBtn.setAttribute('type', 'button');
+    // What limits this sheet, beside Export: why it is a preview, or the standing suitability statement.
+    const rawFit = terrainAssessment(r);
+    const fit = assessmentOnBasis(rawFit, this._contourFrame?.analysedBasis, r.dtm.coverageMode);
+    const limits = fit.exportReadiness === 'Ready' ? [] : previewReasons(rawFit.exportReadiness, fit, r.dtm.coverageMode, this._contourFrame?.analysedBasis);
+    const limitLine = el('p', { className: 'olv-modal-limit', text: limits.length > 0 ? `This sheet is a preview, not survey-grade. ${[...limits, readyStep(rawFit.exportReadiness, fit, r.dtm.coverageMode, this._contourFrame?.analysedBasis)].join(' ').trim()}` : NOT_SURVEY_GRADE });
+    // While Export waits for the page, the line beside it says so (sheetPreview.ts).
+    const pending = pendingLine();
     const footer = el('div', { className: 'olv-modal-actions' });
-    footer.append(errLine, cancelBtn, exportBtn);
+    footer.append(limitLine, errLine, pending.element, cancelBtn, exportBtn);
 
+    // ── preview: the sheet as Export saves it (sheetPreview.ts) ──────────────
+    // Every page carries the dialog's one generated time, so the same choices
+    // make the same bytes; Export builds once more and saves the page on
+    // screen only when the scan still makes it.
+    const fileOf = new WeakMap<SheetBuild, string>();
+    const makeSheet = async (): Promise<SheetBuild | string> => {
+      const chosenInterval = Number(intervalSel.value), chosenStyle = styleSel.value as ContourShapeStyle;
+      // Regenerate ONLY when the interval OR the shape style changed AND a
+      // builder exists, from the cached core, without touching the visible result.
+      const result = canRegen && Number.isFinite(chosenInterval) && (chosenInterval !== requestedInterval || chosenStyle !== currentStyle)
+        ? await this._cb.buildResultForExport!({ intervalM: chosenInterval, shapeStyle: chosenStyle }) : r;
+      const fitNotes: string[] = [];
+      const made = await this._buildMapPdf(result, {
+        title: titleInput.value, preparedBy: preparedInput.value, notes: notes.print(notesInput.value, result.model),
+        sheet: sheetSel.value as SheetSize, orientation: orientSel.value as SheetOrientationChoice, style: sheetStyleSel.value as MapSheetStyleChoice,
+        background: backgroundSel.value as SheetBackground,
+        filename: filenameInput.value, worldOrigin: ctx.worldOrigin ?? null, generatedAt,
+        // A disabled checkbox can never be checked, so a scan with no annotations always exports the plain sheet.
+        annotations: annoCheck.checked ? sheetAnns : null, measurements: measCheck.checked ? sheetMs : null, permit, purpose,
+      }, fitNotes);
+      if (!made.ok) return made.reason;
+      const b: SheetBuild = { bytes: made.bytes, notes: fitNotes };
+      fileOf.set(b, made.fileName);
+      return b;
+    };
+    let busy = false;
+    let closed = false;
+    exportBtn.disabled = true;
     this._mapPdfDialogOpen = true;
-    const handle: ModalHandle = openModal({
-      title: 'Export contour map (PDF)',
-      body,
-      footer,
-      returnFocusTo: triggerBtn,
-      onClose: () => { this._mapPdfDialogOpen = false; },
+    const { handle, preview } = openSheetPreviewDialog({
+      title: 'Contour map sheet (PDF)', settings: body, footer, returnFocusTo: triggerBtn, name: 'Contour map sheet', build: makeSheet, delayMs: 800,
+      onChange: () => { exportBtn.disabled = busy || !preview.current(); },
+      // Why no page can be made is said beside Export as well as in place of the page.
+      onReason: (why) => { errLine.textContent = why ?? ''; errLine.style.display = why ? '' : 'none'; },
+      onPending: pending.say,
+      explain: (err) => (err instanceof Error && err.name === 'TerrainRefusalError' ? err.message : `The PDF could not be made, so nothing was saved. ${RELOAD_ADVICE}`),
+      onClose: () => { closed = true; this._mapPdfDialogOpen = false; },
     });
 
     cancelBtn.addEventListener('click', () => handle.close());
 
     exportBtn.addEventListener('click', () => {
+      const shown = preview.current();
+      const fileName = shown ? fileOf.get(shown) : undefined;
+      if (busy || !shown || !fileName) return;
       void (async (): Promise<void> => {
         errLine.style.display = 'none';
+        busy = true;
         exportBtn.disabled = true;
         cancelBtn.disabled = true;
         const restoreLabel = exportBtn.textContent ?? 'Export PDF';
         // The first export of a file waits for its source checksum; say so.
         showBusyScan(exportBtn, terrainSourceDigestReady(this._cb) ? 'Exporting…' : 'Checking the source file…');
+        const stop = (reason: string | null): void => {
+          // Nothing was written: keep the dialog open, say why, and keep none
+          // of the entered values as if the sheet had been exported.
+          if (reason) { errLine.textContent = reason; errLine.style.display = ''; }
+          busy = false;
+          cancelBtn.disabled = false;
+          exportBtn.textContent = restoreLabel;
+          exportBtn.disabled = !preview.current();
+        };
         try {
-          const chosenInterval = Number(intervalSel.value);
-          const chosenStyle = styleSel.value as ContourShapeStyle;
-          // Regenerate ONLY when the interval OR the shape style changed AND a
-          // builder exists — from the cached core, without touching the visible
-          // result.
-          let result = r;
-          if (
-            canRegen &&
-            Number.isFinite(chosenInterval) &&
-            (chosenInterval !== requestedInterval || chosenStyle !== currentStyle)
-          ) {
-            result = await this._cb.buildResultForExport!({
-              intervalM: chosenInterval,
-              shapeStyle: chosenStyle,
-            });
-          }
-          const outcome = await this._buildAndDownloadMapPdf(result, {
-            title: titleInput.value,
-            preparedBy: preparedInput.value,
-            notes: notes.print(notesInput.value, result.model),
-            sheet: sheetSel.value as SheetSize,
-            orientation: orientSel.value as SheetOrientation,
-            style: sheetStyleSel.value as MapSheetStyleChoice,
-            filename: filenameInput.value,
-            worldOrigin: ctx.worldOrigin ?? null,
-            generatedAt,
-            // A disabled checkbox can never be checked, so a scan with no
-            // annotations always exports the plain sheet.
-            annotations: annoCheck.checked ? sheetAnns : null,
-            measurements: measCheck.checked ? sheetMs : null,
-            permit,
-            purpose,
-          });
-          if (!outcome.ok) {
-            // Nothing was written: keep the dialog open, say why, and keep none
-            // of the entered values as if the sheet had been exported.
-            errLine.textContent = outcome.reason;
-            errLine.style.display = '';
-            exportBtn.disabled = false;
-            cancelBtn.disabled = false;
-            exportBtn.textContent = restoreLabel;
+          const again = await makeSheet();
+          // Closed while the sheet was checked: the user changed their mind.
+          if (closed) return;
+          if (typeof again === 'string') { stop(again); return; }
+          if (!sameBytes(again.bytes, shown.bytes)) {
+            stop('The contours changed since this page was made. Check the new page, then export.');
+            preview.changed();
+            preview.showPreview();
             return;
           }
+          triggerDownload(new Blob([shown.bytes as BlobPart], { type: 'application/pdf' }), fileName);
           // Remember the chosen style as the default for subsequent quick exports.
           // A manual pick uses the default generalization tolerance, so clear any
           // per-purpose tolerance a prior Studio export had adopted.
-          this._contourStyle = chosenStyle;
+          this._contourStyle = styleSel.value as ContourShapeStyle;
           this._contourGeneralizeToleranceCells = undefined;
-          // Remember the user's choices for the rest of the session.
+          // Remember the user's choices: the paper on this device, the rest for this tab.
           prepared.keep(preparedInput.value);
-          lastSheet = sheetSel.value as SheetSize;
-          lastOrientation = orientSel.value as SheetOrientation;
+          preparedKept.keep(preparedInput.value, rememberBox.checked);
+          keepMapSheetPaper({ sheet: sheetSel.value as SheetSize, orientation: orientSel.value as SheetOrientationChoice, background: backgroundSel.value as SheetBackground });
           setSheetStyle(sheetStyleSel.value as MapSheetStyleChoice);
           notes.keep(notesInput.value);
           handle.close();
         } catch (err) {
           // eslint-disable-next-line no-console
           console.error('OpenLiDARViewer: map sheet export failed.', err);
-          errLine.textContent = `The PDF could not be made, so nothing was saved. ${RELOAD_ADVICE}`;
-          errLine.style.display = '';
-          exportBtn.disabled = false;
-          cancelBtn.disabled = false;
-          exportBtn.textContent = restoreLabel;
+          stop(err instanceof Error && err.name === 'TerrainRefusalError' ? err.message : `The PDF could not be made, so nothing was saved. ${RELOAD_ADVICE}`);
         }
       })();
     });
   }
 
-  /** Build and download the printable contour map sheet (lazy pdf-lib). */
-  private async _buildAndDownloadMapPdf(
-    result: AnalyseContoursResult,
-    opts: {
-      title: string;
-      preparedBy: string;
-      notes: string;
-      sheet: SheetSize;
-      orientation: SheetOrientation;
-      /** Light, Dark or Classic. */
-      style: MapSheetStyleChoice;
-      filename: string;
-      worldOrigin: { x: number; y: number; z?: number } | null;
-      generatedAt: Date;
-      /** Draw the (opt-in) annotation layer on the sheet. */
-      annotations: ReadonlyArray<Annotation> | null;
-      measurements: readonly SheetMeasurement[] | null;
-      /** The §19 permit minted for this dialog, or null when none reached it. */
-      permit: ContourExportPermit | null;
-      /** The Studio purpose facts minted with it; null keeps the plain sheet. */
-      purpose: MapSheetPurpose | null;
-    },
-  ): Promise<MapSheetOutcome> {
-    // §19 ENFORCEMENT: the map sheet is a gated contour deliverable. It is only
-    // reachable via the Studio 'pdf' product, which stashes a granted permit; a
-    // null / blocked permit means write nothing (defensive — matches the vector
-    // and package paths so no PDF escapes the gate).
-    // The dialog took both when it opened, so a later export can never inherit
-    // a stale purpose and a second Export in the same dialog keeps its permit.
-    const permit = opts.permit;
-    const purpose = opts.purpose;
-    if (!permit?.ok) {
-      // eslint-disable-next-line no-console
-      console.warn('OpenLiDARViewer: map sheet export refused — no granted evidence permit (§19).');
-      return { ok: false, reason: MAP_SHEET_NO_PERMIT };
-    }
-    // The dialog can sit open for minutes and its Export can regenerate the
-    // contours, so the scan is checked again here — right before the sheet is
-    // built — not only when the dialog was opened.
-    if (this._refuseForeignScanExport()) {
-      const breach = this._freshnessBreach();
-      return { ok: false, reason: breach ? FRESHNESS_REFUSALS[breach] : MAP_SHEET_NO_PERMIT };
-    }
-    // Resolved linear unit so the sheet's scale bar + 1:N ratio honour a foot
-    // CRS (the map is drawn in source units) instead of the metre default. Read
-    // the map context ONCE, before the pdf chunks load — it also supplies the
-    // scene up-axis the annotation markers are rotated by.
-    const mapCtx = this._cb.getMapContext?.();
-    const linearUnit = mapCtx?.linearUnit;
-    const sheetBasename = this._cb.getExportBasename?.() ?? undefined;
-    // Only when opted in; the up-axis is the gather's own (annotationMapProjection.ts).
-    const annotations = opts.annotations ?? [];
-    const sceneUpAxis = mapCtx?.sceneUpAxis ?? 'z';
-    const { buildContourSheetPdf, exportLocale } = await loadMapSheetPdf();
-    // The styled sheets draw the analysed grid under the contours and, on a
-    // projected CRS, a true-north arrow. Classic reads neither.
-    const { relief, trueNorth } = (await loadSheetInputs()).styledSheetInputs(opts.style, result.dtm, result.model.bbox, opts.worldOrigin);
-    const { buildExportProvenance, contourArtifactClaims } = await loadExportProvenance();
-    // The unified provenance, from the SAME result the sheet plots.
-    const provenance = buildExportProvenance(result, {
-      digests: await terrainExportDigests(this._cb, result),
-      basename: sheetBasename,
-      generatedAt: opts.generatedAt,
-      softwareVersion: __APP_VERSION__,
-      metricVersion: TERRAIN_METRIC_VERSION,
-      // The resolved vertical scale, which this call omitted. Without it the
-      // title block hedged "10 (vertical unit unverified)" while the notes line
-      // ten rows below on the SAME sheet read "interval 10 m" — the sheet
-      // hedging and asserting the unit at once, which is precisely the drift
-      // the comment above says this shared provenance prevents.
-      verticalUnitToMetres: mapCtx?.verticalUnitToMetres ?? null,
-      // Stamp the permit into the sheet's provenance (title-block honesty).
-      exportPermit: permitStamp(permit),
-      analysedBasis: this._contourFrame?.analysedBasis ?? null,
-      // A map sheet plots the contours over the DTM; it claims no more than the
-      // weaker of the two.
-      evidenceClaimIds: contourArtifactClaims(result),
-    });
-    const bytes = await buildContourSheetPdf({
-      model: result.model,
-      labels: result.labels,
-      worldOrigin: opts.worldOrigin,
-      provenance,
-      crs: result.model.crs,
-      verticalDatum: result.model.verticalDatum,
-      linearUnit,
-      accuracy: result.accuracyStandards,
-      // The map sheet is a georeferenced deliverable, so its readiness note
-      // reflects EXPORT readiness (surface quality gated by a known CRS +
-      // datum): a clean surface with an unknown datum prints PREVIEW, not a
-      // validated note. 'available' → 'ready' for the note's vocabulary.
-      readiness:
-        result.quality.exportReadiness === 'available' ? 'ready' : result.quality.exportReadiness,
-      title: opts.title.trim() || undefined,
-      preparedBy: opts.preparedBy.trim() || undefined,
-      notes: opts.notes.trim() || undefined,
-      sheet: opts.sheet,
-      orientation: opts.orientation,
-      generatedAt: opts.generatedAt,
-      includeAnnotations: opts.annotations !== null,
-      annotations,
-      sceneUpAxis,
-      // Purpose deliverable facts (Studio path) so the sheet renders purpose-
-      // specific content. Null on any other path ⇒ byte-identical sheet.
-      purpose,
-      style: opts.style, locale: exportLocale(),
-      measurements: opts.measurements,
-      relief,
-      trueNorth,
-    });
-    triggerDownload(
-      new Blob([bytes as BlobPart], { type: 'application/pdf' }),
-      ensurePdfExtension(sanitizeMapFilename(opts.filename)),
-    );
-    return { ok: true };
+  /** The contour map sheet's bytes, for the dialog's preview and Export (mapSheetBuild.ts). */
+  private async _buildMapPdf(result: AnalyseContoursResult, opts: MapSheetChoices, fitNotes?: string[]): Promise<MapSheetMade> {
+    const { buildMapSheet } = await loadMapSheetBuild();
+    return buildMapSheet({
+      mapContext: () => this._cb.getMapContext?.(), basename: () => this._cb.getExportBasename?.(),
+      analysedBasis: this._contourFrame?.analysedBasis ?? null, groundIsDerived: this._contourFrame?.groundIsDerived !== false,
+      digests: (res) => terrainExportDigests(this._cb, res),
+      refusal: () => (this._refuseForeignScanExport() ? ((b) => (b ? FRESHNESS_REFUSALS[b] : true))(this._freshnessBreach()) : null),
+    }, result, opts, fitNotes);
   }
 
   /**
@@ -3420,6 +3499,8 @@ export class AnalysePanel {
     this._fitnessMore.replaceChildren();
     const r = this._result;
     this._runUsability = null;
+    this._footer?.classList.remove('olv-hidden');
+    setStreamingScopeBannerShown(false);
     if (!r) {
       this._partsListener?.();
       return;
@@ -3428,7 +3509,7 @@ export class AnalysePanel {
     const t = r.cellStatusTally;
     const covered = t.measured + t.interpolated + t.lowConfidence + t.edgeRisk;
     const densityFloor = densityReferenceFloorFor(r.accuracyStandards.densityReferenceFloorsMet, this._contourFrame?.analysedBasis, r.dtm.coverageMode);
-    const hasClass = providedGroundClass(r, this._activeClassProvenance());
+    const hasClass = providedGroundClass(r, this._activeProducerClasses());
     // Whether the source linear unit is confirmed — the same gate every other
     // unit consumer applies (`isLinearUnitKnown`, which the resolved factor in
     // the map context is set from; a centimetre grid is known by its factor). An unknown-unit or
@@ -3445,10 +3526,14 @@ export class AnalysePanel {
     const strided = r.warnings.some((w) => w.includes('uniform-stride assumption'));
     const scanId = this._cb.getActiveScanId?.() ?? null;
     const featureCloud = scanId ? this._cb.getFeatureCloud?.(scanId) ?? null : null;
-    const residentPointCount = featureCloud?.pointCount ?? null;
+    // A run over other scans or under a clip states its own loaded total and
+    // shares; the active scan's would describe points the run did not read.
+    const run = runPointBasis(this._contourFrame, featureCloud?.pointCount ?? null);
+    const residentPointCount = run ? run.loadedPointCount : featureCloud?.pointCount ?? null;
     // On a reduced load the share comes from the decoded records' classes while
-    // they are unedited, and names its basis (classShareBasis.ts).
-    const shares = featureCloud && r.unclassifiedFraction != null ? cloudClassShareBasis(featureCloud) : null;
+    // they are unedited, on a truncated file from all the points read, and
+    // names its basis (classShareBasis.ts).
+    const shares = !run && featureCloud && r.unclassifiedFraction != null ? cloudClassShareBasis(featureCloud) : null;
     // Mean analysed returns per MEASURED cell, from the grid's own per-cell
     // counts (unscaled). Gates the median/mean regularity readout.
     let countSum = 0;
@@ -3477,12 +3562,14 @@ export class AnalysePanel {
       // attribute. A raw airborne tile carries a code on every point and is
       // still almost entirely code 1; reporting 0 there stamped a green
       // "0% unclassified" on a scan that was 95% unclassified.
-      unclassifiedFraction: shares?.fromSample ? unclassifiedShare(shares) : r.unclassifiedFraction,
-      unclassifiedBasis: shares?.phrase ?? null,
+      unclassifiedFraction: namesItsPoints(shares) ? unclassifiedShare(shares) : r.unclassifiedFraction,
+      unclassifiedBasis: run ? run.sharePhrase : shares?.phrase ?? null,
       hasGroundClass: hasClass,
+      // The run's own ground fact, so the verdict never reads Ready under a Review DTM.
+      groundIsDerived: this._contourFrame?.groundIsDerived === true, groundSource: r.execution?.ground.source === 'smrf' ? 'smrf' : r.execution?.ground.source === 'class-2' ? 'class-2' : undefined,
       coverageMode: r.dtm.coverageMode,
       densityReferenceFloor: densityFloor,
-      densityOnSample: isSampledBasis(this._contourFrame?.analysedBasis) || r.dtm.coverageMode === 'sampled',
+      densityOnSample: isSampledBasis(this._contourFrame?.analysedBasis) || r.dtm.coverageMode === 'sampled', densityOnArea: this._contourFrame?.analysedBasis?.area != null, densityOnTruncated: analysedEveryPointRead(this._contourFrame?.analysedBasis),
       // The result does not carry the strided sample size itself, so the row
       // states the ground returns the DTM analysed and the resident count.
       gradedBasis: {
@@ -3490,9 +3577,15 @@ export class AnalysePanel {
         gradedPointCount: null,
         analysedGroundCount: r.dtm.analyzedPointCount,
         residentPointCount,
+        clipKeptPointCount: run?.clip?.kept ?? null,
+        areaPointsRead: this._contourFrame?.analysedBasis?.area?.pointsInside ?? null,
+        truncatedPointsRead: analysedEveryPointRead(this._contourFrame?.analysedBasis) ? this._contourFrame?.analysedBasis?.readPointCount ?? null : null,
       },
       meanCountsPerMeasuredCell,
       assessmentLimiters: a.limiters,
+      // A run with no lines is ready for the DEM only, as Contours and Map sheet are blocked.
+      noLinesReason: noLinesReason(r),
+      exportReady: assessmentOnBasis(a, this._contourFrame?.analysedBasis, r.dtm.coverageMode).exportReadiness === 'Ready',
     };
     const f = buildScanFitness(inputs);
     this._runUsability = { tier: a.status, verdict: f.verdict };
@@ -3500,6 +3593,8 @@ export class AnalysePanel {
 
     const hero = el('div', { className: `olv-fit-verdict is-${f.overallTone}${f.provisional ? ' is-provisional' : ''}` });
     hero.append(el('span', { className: 'olv-fit-verdict-text', text: f.verdict }));
+    // A streaming run's verdict states the streamed-in scope; the Dataset Intelligence card reads this.
+    setStreamingScopeBannerShown(f.verdict.toLowerCase().includes(LOADED_PART));
     if (f.tierBadge) hero.append(el('span', { className: 'olv-fit-badge', text: f.tierBadge }));
     this._fitnessRow.append(hero);
 
@@ -3547,33 +3642,36 @@ export class AnalysePanel {
       }
       this._fitnessMore.append(notes);
     }
+    // The Notes state the accuracy basis beside the RMSE; the standing footer
+    // would say the same a third time, so it steps back while they show.
+    // Exports keep their own suitability wording.
+    this._footer?.classList.toggle('olv-hidden', f.caveats.includes(INTERNAL_CONSISTENCY_CAVEAT));
   }
 
 
   private _renderRecommend(): void {
-    this._recommendRow.replaceChildren();
-    const g = this._result!.gridRecommendation;
-    // Withheld when no linear unit resolved: the ladders are metre ladders, so
+    const r = this._result!;
+    const g = r.gridRecommendation;
+    const line = (text: string) => el('div', { className: 'olv-analyse-reco', text });
+    // Withheld when no linear unit resolved: the grid ladder is in metres, so
     // any number would be chosen for a site of the wrong size.
     if (g === null) {
-      this._recommendRow.append(el('div', {
-        className: 'olv-analyse-reco',
-        text: 'No grid recommendation — confirm the source CRS first (the ladders are in metres).',
-      }));
+      this._recommendRow.replaceChildren(line('No grid recommendation: confirm the source CRS first (the ladders are in metres).'));
       return;
     }
-    // Both figures come from METRE ladders, and analyseContours now converts the
-    // extent and relief before consulting them. So the recommended grid and
-    // interval ARE metres whatever the source frame is. This row used to label
-    // them from the source CRS, which was right while the recommender was fed
-    // source units and is the wrong way round now that it is not.
-    this._recommendRow.append(
-      el('div', { className: 'olv-analyse-reco', text: `Recommended grid: ${g.cellSizeM} m` }),
-      el('div', {
-        className: 'olv-analyse-reco',
-        text: `Recommended contour interval: ${g.contourIntervalM} m`,
-      }),
-    );
+    // The grid comes from a metre ladder fed converted extents: metres always.
+    this._recommendRow.replaceChildren(line(`Recommended grid: ${g.cellSizeM} m`));
+    // The interval is the gate's, the figure the readiness card shows and the
+    // run uses, in the scan's vertical unit (a foot scan adds metres, as the
+    // Studio does). The grid recommender's own metre-ladder interval is a
+    // different rule and read "0.5 m" under a "1 ft" card. When the gate offers
+    // no interval, the quality reasons say why.
+    const rec = r.gate.recommendedM;
+    if (rec == null) return;
+    const vm = this._cb.getMapContext?.()?.verticalUnitToMetres;
+    const unit = intervalOptionUnit(vm);
+    const metres = unit === 'ft' && vm != null ? ` (${Number.parseFloat((rec * vm).toFixed(3))} m)` : '';
+    this._recommendRow.append(line(`Recommended contour interval: ${rec} ${unit}${metres}`));
   }
 
   private _renderQualityReasons(): void {
@@ -3592,22 +3690,24 @@ export class AnalysePanel {
     const blocked = e === 'blocked' || !hasFeatures;
     for (const b of this._exportButtons) b.disabled = blocked;
     // The DEM raster export is independent of the contour gate — it only needs
-    // a bare-earth surface to exist (covered DTM cells).
+    // a surface to exist: covered DTM cells, or measured tops with no ground.
     const hasDtm = r.dtm.coverage.some((c) => c !== 0);
-    this._demButton.disabled = !hasDtm;
+    const hasDem = hasDtm || (r.surface?.dsm?.coveredCells ?? 0) > 0;
+    this._demButton.disabled = !hasDem;
     // The Intelligence Report is gated the same way as the DEM — it only needs an
     // analysis to summarise; it honestly reports a preview/blocked verdict.
     this._reportButton.disabled = !hasDtm;
     this._reportButton.title = hasDtm
       ? REPORT_BUTTON_TITLE
       : 'No covered DTM cells to report on';
-    this._demButton.title = hasDtm
-      ? 'Download the elevation rasters (DTM / DSM / CHM) as ASCII Grid + GeoTIFF with a metadata sheet'
-      : 'No covered DTM cells to export';
+    this._demButton.title = hasDem
+      ? DEM_BUTTON_TITLE
+      : 'No terrain or surface cells to export';
     // Show the verdict written into the exported DEM, including the analysis point budget.
     const coverageMode = r.dtm.coverageMode;
-    const assessment = assessmentOnBasis(terrainAssessment(r), this._contourFrame?.analysedBasis, coverageMode);
-    const demNoteApplies = hasDtm && (coverageMode !== 'full' || assessment.exportReadiness !== 'Ready');
+    const rawAssessment = terrainAssessment(r);
+    const assessment = assessmentOnBasis(rawAssessment, this._contourFrame?.analysedBasis, coverageMode);
+    const demNoteApplies = hasDem && (coverageMode !== 'full' || assessment.exportReadiness !== 'Ready');
     // v0.5.5 P12 — the DEM caveat and the contour preview caveat used to
     // render as two ADJACENT banners with overlapping content ("Preliminary
     // DEM — …" stacked directly above "Preview export — not survey-grade
@@ -3617,16 +3717,18 @@ export class AnalysePanel {
     const previewNoteApplies = assessment.exportReadiness === 'Preview' && hasFeatures;
     const merged = demNoteApplies && previewNoteApplies;
     if (demNoteApplies) {
-      const scope = coverageMode === 'full' && isSampledBasis(this._contourFrame?.analysedBasis)
-        ? 'grid extent: full; analysis input: sampled' : `coverage: ${coverageMode}`;
-      const verdict = assessment.exportReadiness.toLowerCase();
-      const georef = assessment.exportReason ? ` (${assessment.exportReason})` : '';
-      this._demNote.textContent = merged
-        ? `Preliminary DEM — ${scope}; export readiness: ${verdict}${georef}. ` +
-          `Contour and DEM exports are previews — not survey-grade (see the reasons above); ` +
-          `the README carries the caveat. Not for reliable terrain products.`
-        : `Preliminary DEM — ${scope}; export readiness: ${verdict}${georef}. ` +
-          `Exported with a caveat in the README; not for reliable terrain products.`;
+      // One short line in Contour Studio's Claim: what the exports are, why,
+      // and that the README says so. It states its own limit rather than
+      // relying on the claim's wording, and a blocked surface is not a preview.
+      const lead = assessment.exportReadiness === 'Blocked'
+        ? 'The surface did not pass its quality check, so DEM exports are not for terrain products.'
+        : `${merged ? 'Contour and DEM' : 'DEM'} exports are previews, not survey-grade.`;
+      this._demNote.textContent = [
+        lead,
+        ...previewReasons(rawAssessment.exportReadiness, assessment, coverageMode, this._contourFrame?.analysedBasis),
+        readyStep(rawAssessment.exportReadiness, assessment, coverageMode, this._contourFrame?.analysedBasis),
+        'The README states this too.',
+      ].filter(Boolean).join(' ');
       this._demNote.style.display = '';
     } else {
       this._demNote.textContent = '';
@@ -3637,7 +3739,7 @@ export class AnalysePanel {
     if (blockedReason) {
       this._exportNote.textContent = blockedReason;
     } else if (e === 'previewOnly' && !merged) {
-      this._exportNote.textContent = 'Preview export — not survey-grade (see the reasons above).';
+      this._exportNote.textContent = 'Preview export: not survey-grade (see the reasons above).';
     } else {
       this._exportNote.textContent = '';
     }

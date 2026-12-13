@@ -67,8 +67,11 @@ export function fitProvenance(
   baseLines: readonly string[],
   datumNote: string | null,
   events: readonly ConversionEvent[],
+  pinned: readonly string[] = [],
 ): { lines: string[]; trimmed: boolean; eventsOmitted: number } {
-  const eventLines = events.map(eventRecordLine);
+  // Pinned lines (the machine-readable declaration) lead every outcome: a
+  // reader that reopens the file depends on them, so they are never trimmed.
+  const eventLines = [...pinned, ...events.map(eventRecordLine)];
   // UTF-8 bytes, the unit of the VLR length field; the writer folds to ASCII,
   // which is never longer.
   const size = (lines: readonly string[]): number =>

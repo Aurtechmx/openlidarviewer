@@ -31,9 +31,13 @@ async function openExportPanel(page: Page, drop: (page: Page) => Promise<void>, 
 test('after a scan loads, the Export panel offers formats and exports a file', async ({ page }) => {
   const panel = await openExportPanel(page, dropDenseGridPly);
 
-  // LAS active by default; LAZ honestly disabled.
+  // LAS active by default. LAZ cannot be written, so it has no pill and the
+  // Compress hint says why.
   await expect(panel.locator('.olv-bc-pill.is-active', { hasText: 'LAS' })).toBeVisible();
-  await expect(panel.locator('.olv-bc-pill', { hasText: 'LAZ' })).toBeDisabled();
+  await expect(panel.locator('.olv-bc-pill', { hasText: 'LAZ' })).toHaveCount(0);
+  const compress = panel.locator('.olv-export-fullres', { hasText: 'Compress (.las.gz)' });
+  await expect(compress).toBeVisible();
+  await expect(compress).toContainText('LAZ is not available yet');
 
   // Full-resolution toggle is present. The small test grid isn't reduced, so
   // the box is disabled with an honest "already full resolution" note. Target it
@@ -42,8 +46,10 @@ test('after a scan loads, the Export panel offers formats and exports a file', a
   await expect(panel.getByRole('checkbox', { name: 'Convert at full resolution' })).toBeVisible();
   await expect(panel.locator('.olv-export-fullres-hint', { hasText: /full resolution/i })).toBeVisible();
 
-  // Pick XYZ (small text output) and export → a download fires.
+  // Pick XYZ (small text output) and export → a download fires. Text output
+  // cannot be compressed, so the Compress box goes.
   await panel.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
+  await expect(compress).toBeHidden();
   const downloadPromise = page.waitForEvent('download');
   // The converter's own Export button (the deliverables moved here from the
   // Inspector also carry `.olv-export-btn`, so target the converter class).
@@ -141,13 +147,14 @@ test('Export panel: LAS 1.2 class-wrap opt-in previews, refuses, then writes wra
   const optIn = panel.locator('.olv-export-fullres', { hasText: 'Allow classes above 31 to wrap' });
   await expect(optIn).toBeHidden();
   await panel.locator('.olv-bc-pill', { hasText: 'LAS 1.2' }).click();
-  await expect(optIn).toBeVisible();
 
   // The live preview states the same refusal the write gate would give,
-  // fetched from the same shared constant the unit test pins.
+  // fetched from the same shared constant the unit test pins, and the box it
+  // names comes into view with it.
   const wrap = countLegacyClassWrap(Uint8Array.from(classes));
   const refusal = legacyClassWrapRefusal(wrap);
   await expect(panel.locator('.olv-export-summary-note')).toHaveText(refusal, { timeout: 10_000 });
+  await expect(optIn).toBeVisible();
 
   // Refused without the opt-in: the status carries the refusal, and no file
   // reaches the browser's download queue.
@@ -194,10 +201,11 @@ test('Export panel: LAS 1.2 refuses a class that changes meaning, then writes it
   const panel = await openExportPanel(page, (p) => dropLasBytes(p, las, 'rail.las'), true);
   await expect(panel.getByRole('checkbox', { name: 'Include classification' })).toBeVisible({ timeout: 20_000 });
 
+  // The box stays hidden until the refusal names it.
   const optIn = panel.locator('.olv-export-fullres', { hasText: LEGACY_CLASS_REINTERPRETATION_OPT_IN });
   await expect(optIn).toBeHidden();
   await panel.locator('.olv-bc-pill', { hasText: 'LAS 1.2' }).click();
-  await expect(optIn).toBeVisible();
+  await expect(optIn).toBeHidden();
 
   let downloadFired = false;
   page.once('download', () => { downloadFired = true; });
@@ -209,6 +217,7 @@ test('Export panel: LAS 1.2 refuses a class that changes meaning, then writes it
   await expect(status).toContainText('Choose LAS 1.4');
   await expect(panel.locator('.olv-bc-pill', { hasText: 'LAS 1.2' })).toHaveClass(/is-active/);
   expect(downloadFired, 'a file was written despite the refusal').toBe(false);
+  await expect(optIn).toBeVisible();
 
   await optIn.locator('input[type="checkbox"]').check();
   const downloadPromise = page.waitForEvent('download');
@@ -223,15 +232,12 @@ test('Export panel: LAS 1.2 refuses a class that changes meaning, then writes it
 });
 
 /**
- * The wrap opt-in row is offered whenever LAS 1.2 would write A classification
- * at all — it does not pre-inspect whether any code actually exceeds 31 (the
- * same row, unconditional on format, in the splash BatchConverter). For a
- * cloud whose classes all already fit, the row is present but inert: the live
- * preview says nothing about wrapping and the plain export (opt-in left
- * unticked) proceeds unchanged. Pinned in Node by
- * `tests/exportPanelLegacyClassWrap.test.ts` ("classes all fit" / "shows only
- * while LAS 1.2 would write a classification"); this is its live-browser
- * counterpart.
+ * The wrap opt-in row shows only while the preview or a refusal names it. For
+ * a cloud whose classes all already fit, neither does: the row stays hidden,
+ * the live preview says nothing about wrapping and the plain export proceeds
+ * unchanged. Pinned in Node by `tests/exportPanelLegacyClassWrap.test.ts`
+ * ("classes all fit" / "stays hidden for LAS 1.2 when every class fits");
+ * this is its live-browser counterpart.
  */
 test('Export panel: a scan whose classes stay at or below 31 exports unchanged, opt-in untouched', async ({ page }) => {
   const writeLas14 = await loadLasWriter();
@@ -248,7 +254,7 @@ test('Export panel: a scan whose classes stay at or below 31 exports unchanged, 
 
   await panel.locator('.olv-bc-pill', { hasText: 'LAS 1.2' }).click();
   const optIn = panel.locator('.olv-export-fullres', { hasText: 'Allow classes above 31 to wrap' });
-  await expect(optIn).toBeVisible();
+  await expect(optIn).toBeHidden();
   const optInBox = optIn.locator('input[type="checkbox"]');
   await expect(optInBox).not.toBeChecked();
 
@@ -260,12 +266,12 @@ test('Export panel: a scan whose classes stay at or below 31 exports unchanged, 
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toMatch(/\.las$/);
   await expect(panel.locator('.olv-export-status')).not.toContainText(/refused|not written/i);
+  await expect(optIn).toBeHidden();
 });
 
 /**
- * The one case the row IS actually hidden for: no classification at all, so
- * there is nothing for a legacy write to wrap regardless of format. Unlike
- * the case above, this holds even before LAS 1.2 is picked.
+ * No classification at all: there is nothing for a legacy write to wrap
+ * regardless of format, so the row stays hidden for every format.
  */
 test('Export panel: a scan with no classification shows no wrap checkbox for any format', async ({ page }) => {
   // dropDenseGridPly carries RGB only, no classification channel
@@ -326,7 +332,7 @@ test('Export panel: LAS 1.2 refuses to drop the overlap flag, then writes once a
   const optIn = panel.locator('.olv-export-fullres', { hasText: LEGACY_OVERLAP_DROP_OPT_IN });
   await expect(optIn).toBeHidden();
   await panel.locator('.olv-bc-pill', { hasText: 'LAS 1.2' }).click();
-  await expect(optIn).toBeVisible();
+  await expect(optIn).toBeHidden();
 
   let downloadFired = false;
   page.once('download', () => { downloadFired = true; });
@@ -336,6 +342,7 @@ test('Export panel: LAS 1.2 refuses to drop the overlap flag, then writes once a
   await expect(status).toContainText('2 points carry the overlap flag');
   await expect(status).toContainText(LEGACY_OVERLAP_DROP_OPT_IN);
   expect(downloadFired, 'a file was written despite the refusal').toBe(false);
+  await expect(optIn).toBeVisible();
 
   await optIn.locator('input[type="checkbox"]').check();
   const downloadPromise = page.waitForEvent('download');
@@ -363,7 +370,11 @@ test('Export panel: a malformed target EPSG is refused with a message, not cut d
 
   let downloadFired = false;
   page.once('download', () => { downloadFired = true; });
-  await panel.locator('.olv-bc-convert').click();
+  // The button is marked unavailable with the reason, and still refuses when pressed.
+  const exportBtn = panel.locator('.olv-bc-convert');
+  await expect(exportBtn).toHaveAttribute('aria-disabled', 'true');
+  await expect(exportBtn).toHaveAttribute('title', 'The target EPSG must be a whole number such as 32614, or EPSG:32614.');
+  await exportBtn.click({ force: true });
   await expect(panel.locator('.olv-export-status')).toHaveText('The target EPSG must be a whole number such as 32614, or EPSG:32614.');
   expect(downloadFired, 'a file was written despite the refusal').toBe(false);
 });

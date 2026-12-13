@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { geomFixtures, dropBytes } from './geomFixtures';
-import { openToolPage, showWorkspaceMode } from './helpers';
+import { openToolPage, showWorkspaceMode, openClipAdvanced } from './helpers';
 import { tileAt } from './georefTile';
 import { pdfText } from './pdfText';
 
@@ -14,7 +14,8 @@ import { pdfText } from './pdfText';
  *
  * The quick-format buttons (PLY, OBJ, XYZ, CSV) honour the active clip box
  * exactly as the conversion export does: the same points, at the same world
- * coordinates, with the clip disclosed.
+ * coordinates, with the clip disclosed. They also apply the class, elevation
+ * and intensity filters (unit-tested in tests/pointExportFilters.test.ts).
  */
 
 type Xyz = [number, number, number];
@@ -51,7 +52,7 @@ async function openClip(page: Page): Promise<Locator> {
 
 async function enableClip(clip: Locator): Promise<void> {
   await clip.locator('label', { hasText: 'Clip the scan to this box' }).click();
-  await clip.locator('summary', { hasText: 'Advanced' }).click();
+  await openClipAdvanced(clip);
 }
 
 async function setBound(clip: Locator, label: string, v: number): Promise<void> {
@@ -356,7 +357,7 @@ test.describe('the technical PDF describes one scan', () => {
       await exp.getByRole('combobox', { name: 'PDF report template' }).selectOption('technical-report');
       let downloaded: { name: string; bytes: Buffer } | null = null;
       page.on('download', async (d) => { downloaded = { name: d.suggestedFilename(), bytes: readFileSync((await d.path())!) }; });
-      const button = exp.getByRole('button', { name: 'Report PDF', exact: true });
+      const button = exp.getByRole('button', { name: 'Scan report (PDF)', exact: true });
       await button.click();
       await hold.requested;
       await dropBytes(page, b, 'report-source-b.las');

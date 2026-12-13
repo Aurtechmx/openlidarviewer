@@ -192,6 +192,23 @@ async function getSharedClient(): Promise<TerrainCoreClientLike> {
 }
 
 /**
+ * Compute a terrain core in a worker of its own. Aborting it ends that worker
+ * and leaves the shared one, and any analysis on it, alone.
+ */
+export async function computeTerrainCoreApart(
+  positions: Float32Array,
+  coreParams: TerrainCoreParams,
+  signal?: AbortSignal,
+): Promise<TerrainCore> {
+  const client: TerrainCoreClientLike & { dispose?(): void } = await (clientFactory ?? defaultClientFactory)();
+  try {
+    return await computeTerrainCoreAsync(positions, positions.length / 3, coreParams, coreParams.classification, signal, client);
+  } finally {
+    client.dispose?.();
+  }
+}
+
+/**
  * Compute a terrain core, off the main thread when possible. Tries the worker;
  * on any worker failure falls back to the synchronous {@link computeTerrainCore}
  * on the main thread. An aborted signal rejects without computing.

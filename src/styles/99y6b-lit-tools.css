@@ -1,0 +1,488 @@
+/* 99y6b-lit-tools.css: the Tools tab and its tools in the step-track look
+   (99y6-lit-track.css).
+
+   The Tools home has no track, because the tools have no order: it is a
+   column of tool rows in one cyan, under the Continue row, which is this
+   home's one bright button (on the other homes that row is quiet text). Measure, Annotate, Clip box and the Inspect card
+   follow the same rule: one go pill where a next step exists (Finish, Save),
+   chips for a choice among a few, quiet text buttons for the rest, and amber
+   text for an action that removes work.
+
+   The controls themselves (.olv-lt-go, .olv-lt-quiet, .olv-lt-chip,
+   .olv-lt-well, .olv-lt-dot) are set on the elements by their builders; this
+   file fits them into each panel and restyles what stays under its old class.
+   Colours are tokens only. Forced colours are at the end of this file. */
+
+/* ── Tools home: the launcher card (ui/toolLauncher.ts) ───────────────────
+   A row is the round glyph, the name with its one-line description, and the
+   key cap. A tool that keeps running off its page says so on a third line
+   with a small marker, and its row carries a ring. */
+.olv-tool-launcher { gap: var(--space-lg); }
+.olv-tl-head {
+  color: var(--text-faint);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+.olv-tl-rows { gap: var(--space-md); }
+.olv-tl-row {
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-areas:
+    "glyph title key"
+    "glyph hint hint"
+    "glyph state state";
+  gap: var(--space-2xs) var(--space-xl);
+  padding: var(--space-md) var(--space-xl) var(--space-md) var(--space-md);
+  border: 1px solid var(--hairline);
+  /* Rounder on the glyph side. A fixed 28 px, not the pill radius: a radius
+     larger than the row would scale the two right corners down with it. */
+  border-radius: 28px var(--radius-xl) var(--radius-xl) 28px;
+  background: color-mix(in srgb, var(--well) 60%, transparent);
+}
+.olv-tl-row:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--cyan) 70%, transparent);
+  background: var(--well);
+}
+.olv-tl-row:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.olv-tl-glyph {
+  grid-area: glyph; align-self: center;
+  box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px;
+  border: 1.5px solid color-mix(in srgb, var(--cyan) 45%, transparent);
+  border-radius: 50%;
+  background: var(--well);
+  background-origin: border-box;
+  color: var(--cyan);
+}
+.olv-tl-glyph svg { width: 20px; height: 20px; }
+.olv-tl-row:hover:not(:disabled) .olv-tl-glyph {
+  border-color: transparent;
+  background-image: linear-gradient(135deg, var(--accent), var(--cyan));
+  color: var(--on-accent);
+}
+.olv-tl-row .olv-tl-title {
+  grid-area: title; align-self: end;
+  font: 600 var(--text-md) / 1.2 var(--font);
+}
+.olv-tl-row .olv-tl-hint { grid-area: hint; align-self: start; font-size: var(--text-sm); }
+.olv-tl-row .olv-tl-key { grid-area: key; align-self: center; color: var(--text); }
+.olv-tl-row.is-on {
+  border-color: var(--cyan);
+  box-shadow: 0 0 22px -8px var(--lt-glow);
+}
+.olv-tl-row .olv-tl-state {
+  grid-area: state;
+  display: flex; align-items: center; gap: var(--space-sm);
+  color: var(--cyan);
+  letter-spacing: 0.04em;
+  white-space: normal;
+}
+.olv-tl-row .olv-tl-state[hidden] { display: none; }
+/* The live marker. Steady: the one pulsing thing in a panel is a next dot. */
+.olv-tl-row .olv-tl-state::before {
+  content: "";
+  flex: none;
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--cyan);
+}
+/* Placed so far: one line under a hairline, wrapping in a narrow panel. */
+.olv-tl-counts {
+  flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+  gap: var(--space-2xs) var(--space-lg);
+  padding-top: var(--space-lg);
+  border-top: 1px solid var(--hairline);
+  font-size: var(--text-sm);
+}
+.olv-tl-counts-value { font-weight: 600; }
+
+/* ── Measurements list (ui/MeasurePanel.ts) ───────────────────────────────
+   The headline row wraps as whole items: the name takes the room that is
+   left, the reading (value, "plane", trust dot) is one item, and the row's
+   buttons drop to a second line, right-aligned, when the panel is narrow.
+   A figure and its unit (.olv-mp-num) never break. */
+.olv-mp-list { gap: 0; }
+.olv-mp-row-stack { padding: var(--space-md) 0; }
+.olv-mp-row-stack + .olv-mp-row-stack { border-top: 1px solid var(--hairline); }
+.olv-mp-row {
+  flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  gap: var(--space-xs) var(--space-sm);
+}
+.olv-mp-kind {
+  --lt-dot-size: 18px;
+  box-shadow: 0 0 8px color-mix(in srgb, var(--lt-glow) 45%, transparent);
+}
+.olv-mp-kind svg { stroke-width: 3.2; }
+.olv-mp-name {
+  flex: 1 1 96px; max-width: none;
+  font-size: var(--text-body); line-height: var(--leading-label); font-weight: 500;
+}
+.olv-mp-reading {
+  flex: 0 1 auto;
+  display: inline-flex; align-items: center; justify-content: flex-end;
+  gap: var(--space-xs);
+  min-width: 0; max-width: 100%;
+}
+.olv-mp-value {
+  color: var(--text);
+  font-size: var(--text-sm); font-weight: 600;
+}
+.olv-mp-num { white-space: nowrap; }
+.olv-mp-row .olv-lt-quiet,
+.olv-mp-area-actions .olv-lt-quiet {
+  align-self: center;
+  padding: 0 calc(var(--space-md) - var(--lt-quiet-edge));
+}
+@media (pointer: fine) and (min-width: 768px) {
+  .olv-mp-row .olv-lt-quiet,
+  .olv-mp-area-actions .olv-lt-quiet { min-height: 28px; }
+}
+@media (pointer: coarse), (max-width: 767px) {
+  .olv-mp-row .olv-lt-quiet,
+  .olv-mp-area-actions .olv-lt-quiet { min-width: var(--target-touch); justify-content: center; }
+}
+.olv-mp-area-actions { justify-content: flex-end; }
+.olv-mp-confidence,
+.olv-mp-trust-why { padding: 0 var(--space-xs); }
+/* Clear profile removes work: amber text, no fill. */
+.olv-mp-profile-clear,
+.olv-mp-profile-clear:hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--caution);
+}
+.olv-mp-profile-clear:hover { background: var(--hover-wash); }
+/* Chain, Save session, Open session: quiet, on one wrapping line. */
+.olv-mp-footer { flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
+.olv-mp-action.olv-lt-quiet { flex: 0 1 auto; align-self: center; }
+.olv-mp-action.olv-mp-action-active,
+.olv-mp-action[aria-pressed="true"] {
+  color: var(--cyan);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 50%, transparent);
+}
+
+/* ── Measure bar (render/measure/MeasureController.ts) ────────────────────
+   Each kind is a round glyph over its name; the chosen one is filled. The
+   bar's own bright button is Finish, shown only while a shape can be closed
+   and the pill below is not holding it. Undo, Snap, Units and Done are quiet;
+   Clear, which removes every measurement, is amber text. */
+.olv-measure-bar {
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--radius-xl);
+}
+.olv-mkind,
+.olv-mkind:hover {
+  border-color: transparent;
+  background: transparent;
+}
+.olv-mkind-icon { gap: var(--space-xs); padding: var(--space-xs); }
+.olv-mkind-icon > svg,
+.olv-mkind-glyph {
+  box-sizing: border-box;
+  width: 36px; height: 36px;
+  padding: 8px;
+  border: 1.5px solid var(--lt-ring);
+  border-radius: 50%;
+  background: var(--well);
+  background-origin: border-box;
+  color: var(--lt-ink);
+}
+.olv-mkind-glyph { display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.olv-mkind-aux { border-style: solid; }
+.olv-mkind-aux .olv-mkind-glyph { border-style: dashed; }
+.olv-mkind:hover > svg,
+.olv-mkind:hover .olv-mkind-glyph { border-color: var(--cyan); }
+/* The Classes panel puts olv-mkind-active on its armed chip too, so the
+   pressed look is tied to a measure kind button. :where() adds no weight. */
+:where(.olv-mkind).olv-mkind-active,
+:where(.olv-mkind).olv-mkind-active:hover {
+  color: var(--text);
+  border-color: transparent;
+  background: transparent;
+}
+:where(.olv-mkind).olv-mkind-active > svg,
+:where(.olv-mkind).olv-mkind-active .olv-mkind-glyph,
+.olv-mkind-aux.olv-mkind-active .olv-mkind-glyph {
+  border-style: solid;
+  border-color: transparent;
+  background-image: linear-gradient(135deg, var(--accent), var(--cyan));
+  color: var(--on-accent);
+  box-shadow: 0 0 16px -2px var(--lt-glow);
+}
+:where(.olv-mkind).olv-mkind-active .olv-mkind-name { font-weight: 600; }
+/* The mode name: a steady marker and the word, no box. */
+.olv-measure-badge,
+.olv-anno-hint-badge {
+  display: inline-flex; align-items: center; gap: var(--space-sm);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--cyan);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+.olv-measure-badge::before,
+.olv-anno-hint-badge::before {
+  content: "";
+  flex: none;
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: var(--cyan);
+}
+.olv-measure-actions .olv-micon-btn,
+.olv-measure-actions .olv-micon-btn:hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--lt-ink);
+}
+.olv-measure-actions .olv-micon-btn:hover:not(:disabled) {
+  background: var(--ui-accent-a0p08);
+  color: var(--ice);
+}
+.olv-measure-actions .olv-micon-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.olv-measure-actions .olv-measure-clear,
+.olv-measure-actions .olv-measure-clear:hover:not(:disabled) { color: var(--caution); }
+.olv-measure-actions .olv-measure-finish,
+.olv-measure-actions .olv-measure-finish:hover:not(:disabled) {
+  border: 1px solid color-mix(in srgb, var(--cyan) 75%, transparent);
+  border-radius: var(--radius-xl);
+  background: var(--ui-accent-a0p14);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 0 22px -6px var(--lt-glow);
+}
+.olv-measure-actions .olv-measure-finish:hover:not(:disabled) { background: var(--ui-accent-a0p24); }
+/* The phone rail is one glyph wide: a smaller ring keeps each kind at 44 px. */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .olv-mkind-icon { gap: var(--space-2xs); padding: var(--space-2xs); }
+  .olv-mkind-icon > svg,
+  .olv-mkind-glyph { width: 28px; height: 28px; padding: 5px; }
+  .olv-mkind-glyph { padding: 0; }
+  .olv-mkind-glyph svg { width: 16px; height: 16px; }
+}
+
+/* ── Active-tool pill (ui/activeToolIndicator.ts) ─────────────────────────
+   The marker and the mode on the left; Move view and Cancel quiet; Finish,
+   when the tool can finish, is the pill's go pill. */
+.olv-ati {
+  border: 1px solid var(--hairline-strong);
+  gap: var(--space-xs);
+}
+.olv-ati-status::before {
+  width: 6px; height: 6px;
+  background: var(--cyan);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cyan) 22%, transparent);
+}
+.olv-ati-status { letter-spacing: 0.02em; }
+.olv-ati .olv-lt-go,
+.olv-ati .olv-lt-quiet { align-self: center; font-size: var(--text-sm); }
+.olv-ati-key.olv-key { color: var(--text); }
+.olv-ati-move.is-active {
+  background: transparent;
+  color: var(--cyan);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 50%, transparent);
+}
+@media (pointer: fine) and (min-width: 768px) {
+  .olv-ati .olv-lt-go {
+    min-height: 32px;
+    gap: var(--space-md);
+    padding: var(--space-2xs) var(--space-lg) var(--space-2xs) var(--space-xs);
+  }
+  .olv-ati .olv-lt-go-mark { width: 24px; height: 24px; }
+  .olv-ati .olv-lt-go-mark svg { width: 12px; height: 12px; }
+  .olv-ati .olv-lt-quiet { min-height: 32px; padding: 0 calc(var(--space-md) - var(--lt-quiet-edge)); }
+}
+
+/* ── Annotation card (ui/AnnotationEditor.ts) ─────────────────────────────
+   The types, the severities and the status are chips; the two fields sit in
+   wells; Save is the card's go pill, with Move pin and Cancel quiet. The card
+   keeps its height cap, its own scroll and its sticky button row
+   (70-measurement-panels.css). */
+.olv-anno-editor { border-radius: var(--radius-xl); }
+.olv-anno-editor-title,
+.olv-anno-editor-note,
+.olv-anno-editor-link-select {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--well);
+}
+.olv-anno-editor-types { flex-wrap: wrap; }
+.olv-anno-editor .olv-lt-chip {
+  align-self: auto;
+  padding: 0 var(--space-sm);
+  opacity: 1;
+}
+.olv-anno-editor .olv-lt-chip[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.olv-anno-editor-actions { align-items: center; }
+.olv-anno-editor-actions > .olv-lt-go,
+.olv-anno-editor-actions > .olv-lt-quiet { align-self: center; }
+.olv-anno-editor-move.olv-anno-editor-move-on,
+.olv-anno-editor-move[aria-pressed="true"] {
+  color: var(--cyan);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 50%, transparent);
+}
+@media (pointer: fine) and (min-width: 768px) {
+  /* Compact, so the card with its issue rows still fits a short window. */
+  .olv-anno-editor .olv-lt-chip { min-width: 0; min-height: 28px; }
+  .olv-anno-editor-actions > .olv-lt-go {
+    min-height: 36px;
+    gap: var(--space-md);
+    padding-right: var(--space-xl);
+    font-size: var(--text-sm);
+  }
+  .olv-anno-editor-actions > .olv-lt-go > .olv-lt-go-mark { width: 26px; height: 26px; }
+}
+
+/* ── Annotations list (ui/AnnotationPanel.ts) ─────────────────────────────
+   Each row leads with a ring dot holding the pin's number. A warning has the
+   amber ring of a notice, as everywhere else; an issue has the weak-rating
+   ring. Edit and the status control are quiet; delete is amber. */
+.olv-ap-list { gap: 0; }
+.olv-ap-row { padding: var(--space-sm) var(--space-xs); }
+.olv-ap-row + .olv-ap-row { box-shadow: inset 0 1px 0 var(--hairline); }
+.olv-ap-row-selected,
+.olv-ap-row + .olv-ap-row-selected {
+  background: var(--ui-accent-a0p14);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 60%, transparent);
+}
+.olv-ap-badge,
+.olv-ap-badge.olv-anno-note,
+.olv-ap-badge.olv-anno-info,
+.olv-ap-badge.olv-anno-warning,
+.olv-ap-badge.olv-anno-issue {
+  box-sizing: border-box;
+  width: 22px; height: 22px;
+  border: 1.5px solid var(--lt-ring);
+  background: var(--well);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.olv-ap-badge.olv-anno-info { border-color: var(--lt-ink); color: var(--lt-ink); }
+.olv-ap-badge.olv-anno-warning { border-color: var(--caution); color: var(--caution); }
+.olv-ap-badge.olv-anno-issue { border-color: var(--rating-weak); color: var(--rating-weak); }
+.olv-ap-name { font-size: var(--text-body); line-height: var(--leading-label); font-weight: 600; }
+.olv-ap-name:hover { color: var(--ice); }
+.olv-ap-edit,
+.olv-ap-issue-status {
+  border-color: transparent;
+  color: var(--lt-ink);
+  font-weight: 600;
+}
+.olv-ap-edit:hover,
+.olv-ap-issue-status:hover {
+  border-color: transparent;
+  background: var(--ui-accent-a0p08);
+  color: var(--ice);
+}
+.olv-ap-del,
+.olv-ap-del:hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--caution);
+}
+.olv-ap-del:hover { background: var(--hover-wash); }
+.olv-ap-view,
+.olv-ap-view:hover {
+  border: 1px solid var(--lt-ring);
+  border-radius: var(--radius-md);
+  background: transparent;
+  background-origin: border-box;
+  color: var(--text);
+  font-weight: 600;
+}
+.olv-ap-view:hover { border-color: var(--cyan); }
+.olv-ap-view-active,
+.olv-ap-view-active:hover {
+  border-color: transparent;
+  background-image: linear-gradient(135deg, var(--accent), var(--cyan));
+  color: var(--on-accent);
+}
+.olv-ap-action,
+.olv-ap-action:hover:not(:disabled) {
+  width: auto;
+  border-color: transparent;
+  background: transparent;
+  color: var(--lt-ink);
+  font-weight: 600;
+}
+.olv-ap-action:hover:not(:disabled) { background: var(--ui-accent-a0p08); color: var(--ice); }
+.olv-ap-action.olv-ap-action-armed,
+.olv-ap-action.olv-ap-action-armed:hover:not(:disabled) { color: var(--caution); }
+:is(.olv-ap-edit, .olv-ap-del, .olv-ap-issue-status, .olv-ap-view, .olv-ap-action, .olv-ap-name):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* ── Clip box (ui/ClipPanel.ts) ───────────────────────────────────────────
+   The two modes are an either-or pair of chips that share the row; Draw
+   clipping box is a chip that stays pressed while a box is being drawn; the
+   other actions are quiet. The panel has no order of steps, so no track. */
+.olv-clip-mode { gap: var(--space-sm); }
+.olv-clip-mode .olv-lt-chip { flex: 1 1 auto; align-self: auto; padding: 0 var(--space-md); }
+.olv-clip-actions { gap: var(--space-xs); }
+.olv-clip-actions .olv-lt-quiet { align-self: center; padding: 0 calc(var(--space-md) - var(--lt-quiet-edge)); }
+.olv-clip-axis { color: var(--text-dim); }
+
+/* ── Inspect card (render/InspectTool.ts) ─────────────────────────────────
+   The world position sits in a well; the other groups stay a plain list
+   under it; Copy is quiet. */
+.olv-inspect-card { border-radius: var(--radius-xl); }
+.olv-inspect-coords {
+  gap: var(--space-sm);
+  padding: var(--space-md);
+  border-radius: var(--radius-lg);
+}
+/* In the well a long label wraps and the figure is never cut short. */
+.olv-inspect-coords .olv-inspect-row-label { min-width: 0; }
+.olv-inspect-coords .olv-inspect-row-value {
+  flex: none; max-width: none;
+  overflow: visible;
+  font-weight: 600;
+}
+.olv-inspect-card-foot .olv-lt-quiet { align-self: center; padding: 0 calc(var(--space-md) - var(--lt-quiet-edge)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .olv-tl-row,
+  .olv-tl-glyph,
+  .olv-mkind-icon > svg,
+  .olv-mkind-glyph {
+    transition: border-color var(--dur-fast) var(--ease-standard), background-color var(--dur-fast) var(--ease-standard),
+      color var(--dur-fast) var(--ease-standard);
+  }
+}
+
+/* High contrast: no glow; the rings carry the state. */
+@media (forced-colors: none) {
+  body.olv-theme-high-contrast :is(.olv-tl-row.is-on, .olv-mp-kind, :where(.olv-mkind).olv-mkind-active > svg, :where(.olv-mkind).olv-mkind-active .olv-mkind-glyph, .olv-measure-actions .olv-measure-finish) {
+    box-shadow: none;
+  }
+  body.olv-theme-high-contrast .olv-tl-row.is-on { border-width: 2px; }
+}
+
+/* Forced colours drop fills, gradients and glows: every state above keeps a
+   border or a system colour of its own. */
+@media (forced-colors: active) {
+  .olv-tl-row,
+  .olv-tl-glyph,
+  .olv-mkind-icon > svg,
+  .olv-mkind-glyph,
+  .olv-ap-badge,
+  .olv-ap-view { border-color: ButtonText; }
+  .olv-tl-row.is-on { border: 2px solid Highlight; }
+  .olv-tl-row .olv-tl-state::before,
+  .olv-measure-badge::before,
+  .olv-anno-hint-badge::before,
+  .olv-ati-status::before { background: Highlight; }
+  :where(.olv-mkind).olv-mkind-active > svg,
+  :where(.olv-mkind).olv-mkind-active .olv-mkind-glyph,
+  .olv-ap-view-active { border: 3px solid Highlight; }
+  .olv-measure-actions .olv-measure-finish { border-color: Highlight; }
+  .olv-mp-action.olv-mp-action-active,
+  .olv-mp-action[aria-pressed="true"],
+  .olv-ati-move.is-active,
+  .olv-anno-editor-move[aria-pressed="true"],
+  .olv-ap-row-selected { outline: 2px solid Highlight; outline-offset: -2px; }
+  .olv-ap-badge.olv-anno-warning,
+  .olv-ap-badge.olv-anno-issue { border-width: 3px; }
+}

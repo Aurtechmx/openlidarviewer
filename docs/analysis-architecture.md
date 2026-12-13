@@ -1,33 +1,22 @@
-# Analysis Architecture
+# Analysis architecture
 
-This document has two jobs, kept deliberately separate:
-
-1. It records the analysis architecture that exists today (Part 1) and the
-   contracts actually enforced today (Part 2).
-2. It carries the **design specification for a proposed `PointSampler` seam**
-   (Part 3) that has not been built, the **conditions under which it should be
-   built (Part 4), and the history of a retired prototype** of it (Part 5).
-
-Nothing in Part 3 is shipped code. It is pseudocode and design rules for whoever
-builds the seam. Read Parts 1 to 2 for what the application does now; read Parts
-3 to 5 for where the analysis layer is meant to go.
+Parts 1 and 2 record the analysis architecture and the contracts enforced
+today. Parts 3 to 5 specify a proposed `PointSampler` interface that has not
+been built, the conditions for building it, and the rule against placeholder
+tests for it. Nothing in Part 3 is shipped code.
 
 ---
 
 # Part 1: Current implemented architecture
 
-Analysis code lives under `src/analysis/`. Today that is:
+Analysis code lives under `src/analysis/`: `ModuleApi.ts` (the module entry
+point), the shipped modules `modules/healthCheck.ts` and
+`modules/scanReport.ts`, and the row builders they use.
 
-- `src/analysis/ModuleApi.ts`: the module entry surface.
-- `src/analysis/modules/healthCheck.ts`, `src/analysis/modules/scanReport.ts`:
-  the shipped analysis modules.
-
-There is **no `PointSampler` interface and no sampler seam in the application**.
-Analyses read cloud types directly. Terrain, contour, measurement and report
-code consume `PointCloud`, the streaming node stores, or already-rasterised
-grids, not a mediating sampler.
-
-The problem the proposed seam addresses is nonetheless real and present:
+There is no `PointSampler` interface in the application. Terrain, contour,
+measurement and report code read `PointCloud`, the streaming node stores, or
+already-rasterised grids directly. The difference the proposed interface
+addresses exists today:
 
 - Static clouds (LAS, LAZ, PLY, E57, PCD, PTX, GLB) hold every point in CPU
   memory once loaded; an analysis can iterate them fully and synchronously.
@@ -35,52 +24,38 @@ The problem the proposed seam addresses is nonetheless real and present:
   hierarchy nodes are resident at any moment, and the resident set changes
   between frames. Anything iterating "the cloud" sees only what is resident.
 
-Today each analysis that touches streaming handles residency at its own call
-site, and the coverage disclosure that reaches the user (the scan report,
-resident-only captions on exports) is produced where those features are wired,
-not through a shared seam. That per-site handling is what the proposed seam in
-Part 3 would replace with one structural rule.
+Each analysis that touches streaming handles residency at its own call site,
+and the coverage disclosure the user sees (the scan report, resident-only
+captions on exports) is produced where each feature is wired. The proposed
+interface would replace this per-site handling with one rule.
 
 # Part 2: Current enforceable contracts
-
-What is actually enforced against the analysis layer today:
 
 - Layer-boundary lint (`scripts/lint-layer-boundaries.mjs`): `src/terrain`,
   `src/validation`, `src/analysis`, `src/science` must not import UI or three.js,
   so a numeric module runs in a worker or a Node test without a renderer.
-- The honesty contract: an analysis output that was computed from a partial
-  (resident-only) stream is disclosed as such where it is surfaced: the scan
-  report and the coverage captions on PDF/PNG exports carry it. This is enforced
-  by the tests for those specific features, not by a seam-wide contract.
+- Disclosure: an analysis output computed from a partial (resident-only)
+  stream is disclosed where it is surfaced, in the scan report and the
+  coverage captions on PDF/PNG exports. The tests for those features enforce
+  this; no shared contract does.
 
-The `PointSampler` contracts in Part 3 (C1 to C5) are not enforced today. There
-is no sampler implementation and no contract-test file for them; treating them as
-live gates would be false. They are the specification for a seam if one is built.
+The `PointSampler` contracts C1 to C5 in Part 3 are not enforced: there is no
+sampler implementation and no contract-test file for them.
 
 # Part 3: Proposed future `PointSampler` seam (design, not shipped)
 
-> Everything in this part is proposed design expressed as pseudocode. The
-> types, files, and rules below do not exist in the application. They describe
-> the seam a future analysis wave should land onto so that each feature does not
-> re-invent streaming iteration.
-
-## Why a single seam would matter
-
-Without a seam that names the static/streaming difference explicitly, every
-analysis feature re-discovers the streaming problem and ships its own subtly
-different workaround. The v0.3.4 startup regression (eight `viewer.*`
-dereferences ran before the lazy chunk had resolved) was a smaller version of
-the same failure mode: each call site discovered the timing rule independently
-and got it slightly wrong. The proposed seam makes the rule structural.
+The types, files and rules in this part do not exist in the application. A
+single interface that names the static/streaming difference would stop each
+analysis feature from writing its own residency handling.
 
 ## The proposed `PointSampler` interface (pseudocode)
 
-The seam would be a single interface every cloud implements. Every analysis
-function in `src/analysis/` would consume a `PointSampler` rather than a
-cloud-specific type, so the interface mediates static vs streaming everywhere.
+Every cloud would implement one interface, and every analysis function in
+`src/analysis/` would consume a `PointSampler` instead of a cloud-specific
+type.
 
 ```ts
-// PROPOSED — no such file exists today.
+// PROPOSED: no such file exists today.
 
 /** A coordinate triple in render space. */
 export interface Vec3 { x: number; y: number; z: number; }
@@ -88,7 +63,7 @@ export interface Vec3 { x: number; y: number; z: number; }
 /** Axis-aligned bounding box: [minX, minY, minZ, maxX, maxY, maxZ]. */
 export type AABB = readonly [number, number, number, number, number, number];
 
-/** Per-point attribute payload — every analysis chooses what it needs. */
+/** Per-point attribute payload: every analysis chooses what it needs. */
 export interface PointAttributes {
   readonly rgb?: readonly [number, number, number];
   readonly intensity?: number;
@@ -126,24 +101,23 @@ export interface PointSampler {
 }
 ```
 
-The interface intentionally omits asynchronous iteration. Heavier analyses
-(Forest Mode, surface defect heatmap) would instead be wrapped by an
-`AnalysisRunner` (§6) that adds cooperative yield points, cancellation, and
-worker offload without changing the sampler contract.
+The interface has no asynchronous iteration. Heavier analyses (Forest Mode,
+surface defect heatmap) would be wrapped by an `AnalysisRunner` (§6) that adds
+cooperative yield points, cancellation and worker offload without changing the
+sampler contract.
 
 ## §1: Streaming analysis constraints
 
-A sampler whose `coverage` is `'resident-only'` is the biggest footgun in the
-analysis layer. Three rules would govern what an analysis may claim.
+Three rules would govern what an analysis on a `'resident-only'` sampler may
+claim.
 
-- 1.1: Resident-only is the default, never the surprise. Every streaming
-  sampler reports `coverage: 'resident-only'`; there is no path to `'full'` from
+- 1.1: Every streaming sampler reports `coverage: 'resident-only'`; there is no path to `'full'` from
   a streaming source, even if every node happens to be resident.
 - 1.2: The available set is a snapshot at call time. `availablePointCount`
   and the three iterators observe the resident set at the moment the call begins
   and present a consistent snapshot for that call's duration.
-- 1.3: Coverage transparency is the caller's responsibility. The sampler
-  exposes coverage; the caller surfaces it. §3 specifies how.
+- 1.3: The sampler exposes coverage and the caller surfaces it, as §3
+  specifies.
 
 ## §2: Resident-node semantics
 
@@ -169,14 +143,14 @@ when `coverage === 'resident-only'`.
 | `.olvsession` round-trip | The schema persists coverage so a reload reproduces it. |
 
 A `'full'` coverage analysis may surface its coverage but need not. The
-indicator copy would be uniform across the project, held in a single canonical
-strings module (proposed, e.g. `src/analysis/coverageMessages.ts`, not yet
-created).
+indicator text would be held in one strings module (proposed, e.g.
+`src/analysis/coverageMessages.ts`, not yet created).
 
 ## §4: Memory limits
 
 Every analysis would run against a budget derived from the renderer's point
-budget (`renderer.pointBudget`; ~4,000,000 on desktop, ~1,500,000 on phone, from
+budget (`renderer.pointBudget`; 3,000,000, 2,000,000 or 1,200,000 points by
+desktop tier and at most 1,500,000 on a phone, from
 `src/render/deviceProfile.ts`) and must not allocate more than that in
 intermediate point storage. Reductions are bounded in output; transforms are
 input-shaped; spatial bins are cell-bounded; a point-by-point gather must
@@ -210,9 +184,7 @@ access. The worker implementation would live at
 
 ## §8: Proposed analysis contracts (design, not live gates)
 
-These are DESIGN contracts. There is no sampler implementation and no
-contract-test file today; when analyses are built they should honour the
-relevant contracts.
+Analyses built on the interface should honour these contracts.
 
 - C1: Determinism. Same `(sampler, parameters, coverage snapshot)` →
   bit-identical output. Different `residentNodesHash` may differ (the contract
@@ -228,37 +200,24 @@ relevant contracts.
   invokes the callback exactly `availablePointCount` times; `forEachInBox` fires
   only for points strictly inside the AABB (closed lower, open upper) and in a
   resident node; a node loaded mid-iteration is not seen (snapshot semantics).
-- C5: Budget honesty. Over-budget output either yields a smaller result
+- C5: Budget disclosure. Over-budget output either yields a smaller result
   with `truncated: true`, or throws `BudgetExceededError` before allocating.
 
 # Part 4: Migration conditions
 
-Build the seam when the first analysis that actually needs it lands: a
-cpu-heavy analysis (worker offload, §7) or one that must iterate streaming
-clouds with disclosed partial coverage. At that point:
+Build the interface with the first analysis that needs it: a cpu-heavy
+analysis (worker offload, §7) or one that must iterate streaming clouds with
+disclosed partial coverage. At that point:
 
 1. Introduce `PointSampler` and concrete `StaticPointSampler` /
    `StreamingPointSampler` implementations alongside the feature, not ahead of it.
 2. Move the coverage-disclosure strings into the canonical module (§3).
-3. Land the contract tests (C1 to C5) as real, non-skipped tests bound to the new
-   implementation, so the specification becomes an enforced gate at the moment
-   there is something to enforce it against.
+3. Add the contract tests (C1 to C5) as real, non-skipped tests bound to the
+   new implementation.
 
-Until then, the rules above are design, and Part 2 lists what is genuinely
-enforced.
+# Part 5: No placeholder tests
 
-# Part 5: Retired prototype / history
-
-An earlier revision expressed this design as a shipped `PointSampler.ts`
-interface plus eighteen skipped contract tests in
-`tests/analysis-seam-contract.test.ts`. Both were removed. The interface named
-`StaticPointSampler.ts` and `StreamingPointSampler.ts`, neither of which was ever
-written, and the only thing importing the interface was the test file skipping
-its own assertions. Five releases later the tests were still skipped and their
-prose still said "the next release".
-
-They were removed because a permanent placeholder shaped like a gate is worse
-than an honest paragraph: a reader counts it as coverage. The design reasoning
-was kept (as this document) separated from any claim of executable reality. Do
-not recreate the deleted placeholder files or restore the skipped tests; land
-real ones with the seam per Part 4.
+Do not add placeholder or skipped contract tests for this interface, or
+interface files with no implementation: a skipped test shaped like a gate
+reads as coverage. Add real tests with the implementation, as Part 4
+describes.

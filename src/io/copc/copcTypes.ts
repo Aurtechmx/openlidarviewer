@@ -64,6 +64,14 @@ export interface CopcHeaderInfo {
    * tool's metres-vs-feet unit conversion.
    */
   crs: import('../crs').CrsInfo | null;
+  /**
+   * How the file declares its GPS time, from LAS Global Encoding bit 0:
+   * Adjusted Standard GPS Time when set, GPS Week Time when clear. The parser
+   * always sets it; it is optional so hand-built headers may leave it out.
+   */
+  gpsTimeType?: 'adjusted-standard' | 'week';
+  /** LAS Global Encoding bit 3: the file declares its return numbers generated rather than measured. */
+  syntheticReturnNumbers?: boolean;
 }
 
 /** The combined COPC metadata produced by the cheap preflight. */

@@ -152,7 +152,8 @@ test.describe('Analyse home and pages', () => {
     await expect(page.locator('.olv-fit-verdict-text')).toHaveText(/Not usable/);
     const header = page.locator(`${ANALYSE} .olv-analyse-page[data-page="terrain"] .olv-at-verdict`);
     await expect(header.locator('.olv-ah-badge')).toHaveText('Blocked');
-    await expect(header.locator('.olv-at-reason')).toHaveText(/Not usable/);
+    // The header keeps the badge; the sentence is the run verdict just below, shown once.
+    await expect(header.locator('.olv-at-reason')).toHaveCount(0);
     await clickTaskBack(page, 'analyse');
     await expect(row(page, 'terrain').locator('.olv-ah-badge')).toHaveText('Blocked');
     await expect(row(page, 'terrain').locator('.olv-ah-reason')).toHaveText(/Not usable/);

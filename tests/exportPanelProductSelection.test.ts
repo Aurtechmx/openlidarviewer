@@ -111,3 +111,26 @@ describe('Export panel terrain lane refusals', () => {
     expect(hintOf(root, 'contours')).toBe(reason);
   });
 });
+
+describe('Export panel terrain lane before a run', () => {
+  const waiting = 'DEM package (ZIP), Contour map sheet (PDF) and Contour map (PNG) show here once a terrain run exists. Run a terrain analysis first.';
+  const elsewhere = 'Other files are made in Analyse: the Drainage sheet (PDF) and package in Flow Pulse, the Terrain Access package in Terrain Access, and the Space report (PDF), Object report (PDF) and Floor plan preview (interior scans) in Objects & Space. A profile sheet comes from Export PDF on a profile in Measure.';
+
+  it('says what the terrain lane holds and why it is empty, with no lane or a lane not ready', async () => {
+    const { p, root } = await panel({ runAction: () => {} });
+    p.refresh();
+    expect(root.textContent).toContain(waiting);
+    p.setTerrainExports({ ready: () => false, run: () => {} });
+    expect(root.textContent).toContain(waiting);
+    expect(root.find((e) => e.dataset.product === 'terrain-dem')).toBeUndefined();
+  });
+
+  it('drops the waiting line once the run is ready, and always says where the other files are made', async () => {
+    const { p, root } = await panel({ runAction: () => {} });
+    p.refresh();
+    expect(root.textContent).toContain(elsewhere);
+    p.setTerrainExports(lane);
+    expect(root.textContent).not.toContain(waiting);
+    expect(root.textContent).toContain(elsewhere);
+  });
+});

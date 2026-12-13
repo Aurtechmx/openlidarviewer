@@ -35,6 +35,8 @@ import { CONTOUR_SHAPE_STYLES } from '../src/terrain/contour/contourShapeStyle';
 import { PURPOSE_META } from '../src/terrain/contourStudio/contourStudioPurpose';
 import { EVIDENCE_REGISTRY } from '../src/validation/evidenceRegistry';
 import { MAP_STATES, MEASUREMENTS, mapInput } from './helpers/mapSheetStates';
+import { BASIS_MATRIX } from './helpers/basisMatrix';
+import { analysedBasisLine } from '../src/terrain/export/analysedBasis';
 
 const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts', n)));
 const FOREIGN: ExportLocale[] = EXPORT_LANGUAGES.filter((l) => l.id !== 'en').map((l) => ({ lang: l.id, numberStyle: l.numberStyle }));
@@ -132,7 +134,7 @@ describe('numbers', () => {
     expect(de.some((t) => /\d\.\d/.test(t.replace(/v0\.7\.2|Grid 1\.5|95\. Perz/g, '')))).toBe(false);
     const en = (await drawn(mapInput({ locale: { lang: 'en', numberStyle: 'comma' } }))).ts.map((t) => t.text);
     expect(en).toContain('Legend'.toUpperCase());
-    expect(en.some((t) => /^\d+,\d+ % measured/.test(t))).toBe(true);
+    expect(en.some((t) => /^\d+,\d+% measured/.test(t))).toBe(true);
   }, 240_000);
 
   it('the scale ratio does not depend on the machine it was made on', async () => {
@@ -215,6 +217,8 @@ describe('the sentences other modules write', () => {
     ...(['ready', 'previewOnly', 'blocked'] as const).map(readinessNote),
     volumeBaseLevelClause('101.20 m', true), volumeBaseLevelClause('3 (unit unverified)', false),
     ...Object.values(MAP_STATES).flatMap((s) => (s.purpose ? purposeAppendixContent(s.purpose, mapInput(s), { hillshade: true, tint: false }).settings.flatMap(([k, v]) => [k, v]) : [])),
+    // Every form of the basis line, a clipped run's included, as the sheet writes it.
+    ...BASIS_MATRIX.map((b) => `Analysed basis: ${analysedBasisLine(b)}`),
   ];
   for (const locale of FOREIGN) it(locale.lang, () => {
     const missed: string[] = [];
@@ -253,7 +257,7 @@ describe('the catalog', () => {
   it('a statement that denies or hedges still does in every language', () => {
     const denies = [/\b(no|sin|ni|denegada)\b/i, /\b(não|sem|nem|NÃO|recusada)\b/i, /\b(pas|ni|aucune|non|PAS|refusé)\b/, /\b(keine|nicht|KEINE|NICHT|verweigert|unter)\b/i];
     const below = [/por debajo|\bno\b|sin/, /abaixo|não|sem/i, /sous|pas|non/, /unter|nicht|keine/];
-    const rowsOf: MapSheetKey[] = ['ready', 'preview', 'evValidated', 'evGeometry', 'evRefused', 'valDisclaimer', 'valCross', 'valNone', 'valRefused', 'psSurvey', 'bSubOf', 'bPointsOf', 'bPoints', 'accNotOnSample', 'vUnverified', 'vertUnverified', 'notGeoref', 'vWithheld', 'noteUnit', 'rGeographic', 'rVertical', 'rScale', 'rCross'];
+    const rowsOf: MapSheetKey[] = ['ready', 'preview', 'evValidated', 'evGeometry', 'evRefused', 'valDisclaimer', 'valCross', 'valNone', 'valRefused', 'psSurvey', 'bSubOf', 'bPointsOf', 'bPoints', 'bPointsOfClip', 'bPointsClip', 'accNotOnSample', 'vUnverified', 'vertUnverified', 'notGeoref', 'vWithheld', 'noteUnit', 'rGeographic', 'rVertical', 'rScale', 'rCross'];
     for (const k of rowsOf) MAP_SHEET_TEXT[k].slice(1).forEach((t, i) => {
       expect(denies[i]!.test(t) || below[i]!.test(t) || /ungeprüft|zurückgehalten/.test(t), `${k}: ${t}`).toBe(true);
     });
@@ -269,13 +273,14 @@ describe('the title and notes the app makes', () => {
     const { defaultMapNotes, defaultMapTitle } = await import('../src/render/measure/mapSheetExportOptions');
     const locale = { lang, numberStyle: 'point' as const };
     for (const unit of [1, 0.3048, null]) {
-      const title = defaultMapTitle({ title: 'reach — Contours', basename: 'reach' });
+      const title = defaultMapTitle({ title: 'reach: Contours', basename: 'reach' });
       const notes = defaultMapNotes({ basename: 'reach', intervalM: 0.5, crs: unit ? 'EPSG:6346' : null, verticalUnitToMetres: unit });
       const { ts, missed } = await drawn(mapInput({ ...MAP_STATES.measured, locale, title, notes }));
       const all = ts.map((t) => t.text).join(' ');
       expect(missed).toEqual([]);
-      expect(all).not.toMatch(/— Contours|Contours from|interval|no CRS|unit unverified/);
-      expect(all).toContain('reach —');
+      expect(all).not.toMatch(/: Contours|Contours from|interval|no CRS|unit unverified/);
+      // The made title is the scan name, with the interval when its unit is known; the kicker says contour map.
+      expect(ts.filter((t) => t.text.startsWith('reach')).map((t) => t.text)).toContain('reach');
     }
     const typed = await drawn(mapInput({ ...MAP_STATES.measured, locale, title: 'My Contours', notes: 'Contours from my drone · by hand' }));
     expect(typed.ts.map((t) => t.text).join(' ')).toContain('My Contours');

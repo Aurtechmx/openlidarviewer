@@ -34,7 +34,9 @@ function scene(): TerrainPoint[] {
   return pts;
 }
 
-const r = analyseContours(scene(), { cellSizeM: 1, crs: 'EPSG:32612', verticalDatum: 'EPSG:5703' } as never);
+const run = analyseContours(scene(), { cellSizeM: 1, crs: 'EPSG:32612', verticalDatum: 'EPSG:5703' } as never);
+// The sheets are drawn from a run on producer ground: a run on SMRF ground is graded Preview.
+const r = { ...run, execution: { ...run.execution!, ground: { ...run.execution!.ground, source: 'class-2' as const } } };
 const d = r.dtm;
 const coverage = Uint8Array.from(d.coverage);
 for (let row = 0; row < d.rows; row++) {
@@ -55,13 +57,13 @@ const acc = (over: object = {}) => ({ rmseZM: 0.034, nvaM: 0.067, vvaM: 1.123, u
 
 const PTS: SheetMeasurement['points'] = [[10, 10, 0], [40, 10, 0], [40, 40, 0], [10, 40, 0]];
 const m = (over: Partial<SheetMeasurement>): SheetMeasurement =>
-  ({ name: 'Distance 1', kind: 'distance', value: '44.00 m', grade: 'green', support: 'Supported — close to measured points', points: PTS, closed: false, notes: [], ...over });
+  ({ name: 'Distance 1', kind: 'distance', value: '44.00 m', grade: 'green', support: 'Supported: close to measured points', points: PTS, closed: false, notes: [], ...over });
 export const MEASUREMENTS: SheetMeasurement[] = [
   m({ name: 'Cut and fill, north', kind: 'area', value: '1,234.50 m²', closed: true }),
   m({ name: 'Volume 2', kind: 'volume', value: '1,234.5 m² · +3.25 m³ fill · −2.10 m³ cut · net 1.15 m³ fill · 31% interpolated (low confidence) · 4% outside scan, left out · PREVIEW (footprint gaps) · 12 noise points (classes 7, 18) excluded', grade: 'yellow', support: null, closed: true, notes: ["Base level 101.20 m (median of the outline's vertex heights)", 'Sampled from the streamed points loaded so far; may change as more load.'] }),
-  m({ name: 'Road', value: '44.000 m · 042° grid', grade: 'red', support: 'Unverified — the points sit on layers with different up axes' }),
+  m({ name: 'Road', value: '44.000 m · 042° grid', grade: 'red', support: 'Unverified: the points sit on layers with different up axes' }),
   m({ name: 'Loose', value: '10.737 (unit unverified) · 042° (local axes)', grade: null, support: null, notes: ['Unit unverified: the scan has no resolved linear unit.', "Base level 12.5 (unit unverified), local (median of the outline's vertex heights)"] }),
-  m({ name: 'EPSG:4326', kind: 'area', value: 'not available: horizontal CRS units are not ground distances (geographic degrees, Web Mercator grid or geocentric frame)', grade: 'red', support: 'Unverified — degrees are not distances (geographic CRS)' }),
+  m({ name: 'EPSG:4326', kind: 'area', value: 'not available: horizontal CRS units are not ground distances (geographic degrees, Web Mercator grid or geocentric frame)', grade: 'red', support: 'Unverified: degrees are not distances (geographic CRS)' }),
 ];
 const ann = (id: string, type: string, title: string, note = '', x = 20, y = 20): Annotation =>
   ({ id, title, note, type, localPosition: { x, y, z: 0 }, createdAt: 0, updatedAt: 0 }) as Annotation;

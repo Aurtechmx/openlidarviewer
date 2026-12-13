@@ -21,7 +21,7 @@
  */
 
 import type { BuildIdentity } from '../build/buildIdentity';
-import { BUILD_IDENTITY } from '../build/buildIdentity';
+import { BUILD_IDENTITY, treeMarker } from '../build/buildIdentity';
 import { methodRef, methodTag, type MethodRef } from './methodRegistry';
 import { canonicalJson, fnv1a } from '../canonicalHash';
 
@@ -141,7 +141,7 @@ export function scientificRecordJson(
     kind: record.kind,
     generatedAt: record.generatedAt,
     source: record.source,
-    build: `${record.build.version} (${record.build.commit}${record.build.dirty ? '+dirty' : ''})`,
+    build: `${record.build.version} (${record.build.commit}${treeMarker(record.build)})`,
     crs: { ...record.crs },
     methods: record.methods.map(methodTag),
     evidenceExploratory: record.evidenceExploratory,

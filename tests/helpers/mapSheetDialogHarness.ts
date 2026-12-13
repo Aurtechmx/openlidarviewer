@@ -19,6 +19,10 @@ export function installDialogListeners(): void {
     m.set(type, [...(m.get(type) ?? []), fn]);
     listeners.set(this, m);
   } as FakeEl['addEventListener'];
+  (FakeEl.prototype as unknown as { removeEventListener(type: string, fn: Listener): void }).removeEventListener = function (this: FakeEl, type: string, fn: Listener): void {
+    const m = listeners.get(this);
+    if (m) m.set(type, (m.get(type) ?? []).filter((f) => f !== fn));
+  };
 }
 
 /** Run every listener `node` recorded for `type`. */
@@ -72,7 +76,23 @@ export function modalModuleMock(): Record<string, unknown> {
         },
       };
       recorded.modals.push(rec);
-      return { close: rec.close, dialog: opts.body };
+      return { close: rec.close, dialog: opts.body, element: new FakeEl('div') };
     },
   };
+}
+
+/** `src/lazyChunks` with no PDF renderer, as in a test DOM: the preview falls back to Export saving the sheet built. */
+export async function lazyChunksWithoutPreview(orig: () => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> {
+  return { ...(await orig()), loadPdfPreviewPane: () => Promise.reject(new Error('no renderer in tests')) };
+}
+
+/** The dialog's settings form inside the preview layout. */
+export function settingsForm(body: FakeEl): FakeEl {
+  return body.findByClass('olv-modal-form')[0]!;
+}
+
+/** Wait until `btn` is enabled: the preview holds a sheet of the current settings. */
+export async function enabled(btn: FakeEl, ms = 15_000): Promise<void> {
+  const until = Date.now() + ms;
+  while (Date.now() < until && (btn as unknown as { disabled: boolean }).disabled) await new Promise((r) => setTimeout(r, 20));
 }

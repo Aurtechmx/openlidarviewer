@@ -9,7 +9,7 @@
  * the score together with the commit it was measured at and the workflow run
  * that produced it. A score with no commit is a number, not evidence.
  *
- * The break threshold is read from stryker.conf.json rather than restated, so
+ * The break threshold is read from config/stryker.conf.json rather than restated, so
  * the figure the record publishes and the figure the runner enforces cannot
  * drift. This exits non-zero when the score is under it — the schedule must
  * fail loudly on a real regression, not file a report about one.
@@ -86,7 +86,7 @@ function main() {
     process.exit(1);
   }
 
-  const conf = JSON.parse(readFileSync(resolve(ROOT, 'stryker.conf.json'), 'utf8'));
+  const conf = JSON.parse(readFileSync(resolve(ROOT, 'config/stryker.conf.json'), 'utf8'));
   const breakAt = conf?.thresholds?.break ?? null;
   const { score, mutants } = scoreReport(report);
 

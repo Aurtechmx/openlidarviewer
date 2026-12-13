@@ -12,6 +12,8 @@ import {
   BUILD_IDENTITY,
   buildIdentityLabel,
   buildIdentityProvenance,
+  treeMarker,
+  treeState,
   type BuildIdentity,
 } from '../src/build/buildIdentity';
 
@@ -42,10 +44,31 @@ describe('buildIdentityLabel', () => {
   });
 });
 
+describe('a tree nothing checked', () => {
+  it('is not a clean one', () => {
+    expect(buildIdentityLabel({ ...base, dirty: null })).toBe('0.5.8 (a1b2c3d+unverified)');
+    expect(buildIdentityLabel({ ...base, commit: 'unknown', dirty: null })).toBe('0.5.8');
+    expect(treeMarker(base)).toBe('');
+    expect(treeState({ commit: 'a1b2c3d', dirty: null })).toBe('unknown');
+    expect(treeState({ commit: 'a1b2c3d', dirty: false })).toBe('clean');
+    expect(treeState({ commit: 'a1b2c3d', dirty: true })).toBe('modified');
+  });
+
+  it('is what an older record with an unknown commit and dirty false means', () => {
+    expect(treeState({ commit: 'unknown', dirty: false })).toBe('unknown');
+  });
+});
+
 describe('buildIdentityProvenance', () => {
   it('is a single line with label, channel and build time', () => {
     expect(buildIdentityProvenance(base)).toBe(
       '0.5.8 (a1b2c3d) · live · built 2026-07-08T18:22:00.000Z',
+    );
+  });
+
+  it('leaves the ordinary plain channel unnamed', () => {
+    expect(buildIdentityProvenance({ ...base, channel: 'plain' })).toBe(
+      '0.5.8 (a1b2c3d) · built 2026-07-08T18:22:00.000Z',
     );
   });
 });

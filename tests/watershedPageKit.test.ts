@@ -186,7 +186,7 @@ describe('page kit', () => {
     table(cursor, cols, rows, fonts);
     const added = doc.getPageCount() - before;
     expect(added).toBeGreaterThanOrEqual(2);
-    expect(s.texts.filter((t) => t.text === 'CUENCA').length).toBe(added + 1);
+    expect(s.texts.filter((t) => !t.rotated && t.text === 'CUENCA').length).toBe(added + 1);
     for (const t of s.texts.filter((x) => !x.rotated && x.size === 11)) expect(t.y).toBeGreaterThanOrEqual(cursor.bottom);
   });
 
@@ -244,7 +244,10 @@ describe('page kit', () => {
     s.texts.length = 0;
     newPage(doc, 'letter', { id: '01', section: 'Sección '.repeat(40), pageNo: 1 }, fonts, 'f');
     const rot = s.texts.filter((t) => t.rotated);
-    expect(rot.at(-1)!.text).toBe('.');
+    // The section is one rotated run, so it copies as words.
+    expect(rot).toHaveLength(1);
+    expect(rot[0]!.text.startsWith('SECCIÓN SECCIÓN')).toBe(true);
+    expect(rot[0]!.text.endsWith('...')).toBe(true);
     expect(Math.max(...rot.map((t) => t.y))).toBeLessThan(792 - 60);
   });
 

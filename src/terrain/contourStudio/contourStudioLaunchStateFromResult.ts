@@ -16,6 +16,7 @@ import type { AnalysedBasis } from '../export/analysedBasis';
 import type { ContourExportFrameFacts } from '../../export/contourExportPermit';
 import type { AnalyseContoursResult } from '../contour/analyseContours';
 import type { PrecisionPermit } from '../../geo/inMemoryPrecision';
+import { NO_CONTOUR_LINES } from '../contour/contourCopy';
 import {
   evaluateContourStudioLaunchState,
   type ContourStudioLaunchState,
@@ -67,11 +68,29 @@ export interface LaunchFrameContext {
   /** Display label for the source vertical unit ('m' | 'ft' | 'units'), or null when unknown. */
   readonly verticalUnitLabel?: string | null;
   /**
-   * Whether the ground classification was DERIVED by the viewer rather than
-   * read from the source file. Omitted counts as derived downstream, so an
-   * unwired path understates provenance instead of overstating it.
+   * Whether the run's ground is anything but the producer's class 2 as
+   * delivered: ground the filter derived, or class 2 the gather cannot vouch
+   * for. Omitted counts as derived downstream, so an unwired path understates
+   * provenance instead of overstating it.
    */
   readonly groundIsDerived?: boolean;
+  /**
+   * Loaded points the run gathered from, every contributing scan together and
+   * before any clip or sample. Absent for a drawn-area run.
+   */
+  readonly gatheredPointCount?: number;
+  /**
+   * Whether a contributing source classifies ground that is not the
+   * producer's as delivered, so the Analyse panel never reads the analysed
+   * ground as provided by the file, whichever scan is active.
+   */
+  readonly nonProducerGround?: boolean;
+  /**
+   * Whether the ground the run's static sources gave is the producer's, read
+   * from the points the run analysed (under a clip, only the kept ones).
+   * Unset when no static source gave ground, as in a stream-only run.
+   */
+  readonly groundFromProducer?: boolean;
   /**
    * The scan's in-memory Float32 precision permit (`app/scanPrecision.ts`), or
    * `null` when no scan frame was available to measure. Carried through the
@@ -83,6 +102,12 @@ export interface LaunchFrameContext {
    * one at every stop along the way. Spelling `null` out is the point.
    */
   readonly precision: PrecisionPermit | null;
+}
+
+/** The run's ground source when it built the surface from class 2 or SMRF. */
+export function groundSourceOf(result: Pick<AnalyseContoursResult, 'execution'>): 'class-2' | 'smrf' | undefined {
+  const s = result.execution?.ground.source;
+  return s === 'smrf' || s === 'class-2' ? s : undefined;
 }
 
 /** Stated when a blocked gate verdict arrives without its own reasons. */
@@ -123,11 +148,20 @@ export function contourStudioPrerequisitesFromResult(
     // Measured ground cells are the honest signal that a ground source exists.
     groundSourceAvailable: tally.measured > 0,
     intervalRecommended: result.gate.recommendedM != null,
+    // No lines drawn: the gate's relief sentence, else the export sentence,
+    // the same reason the Products rows give. A result with no feature model
+    // states nothing.
+    ...(result.model?.features?.length === 0
+      ? { noContourReason: result.quality.noContourReason ?? NO_CONTOUR_LINES }
+      : {}),
     verticalUnitsKnown: ctx.verticalUnitsKnown,
     crsProjected: ctx.crsProjected,
     ...(ctx.crsKind != null ? { crsKind: ctx.crsKind } : {}),
     ...(ctx.coverage != null ? { coverage: ctx.coverage } : {}),
+    ...(ctx.analysedBasis?.area ? { drawnArea: true } : {}),
     ...(ctx.groundIsDerived != null ? { groundIsDerived: ctx.groundIsDerived } : {}),
+    // The run's own ground source, so an SMRF run names the filter.
+    ...(groundSourceOf(result) ? { groundSource: groundSourceOf(result) } : {}),
     unsupportedFraction,
     // Only a fully-ready surface counts as sufficient support; previewOnly caps
     // the deliverable to exploratory rather than blocking it.

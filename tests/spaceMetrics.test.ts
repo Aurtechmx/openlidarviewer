@@ -50,7 +50,7 @@ function dome(): Float32Array {
   return pts(t);
 }
 
-describe('spaceMetrics — interior', () => {
+describe('spaceMetrics: interior', () => {
   const m = spaceMetrics(room(), { upAxis: 'z', spaceKind: 'interior' });
 
   it('recovers ceiling height ≈ constructed height', () => {
@@ -91,19 +91,19 @@ describe('spaceMetrics — interior', () => {
     expect(m.reasons.some((r) => r === 'Based on the points loaded in the viewer.')).toBe(true);
   });
 
-  it('leads with a "Preliminary — partial stream" caveat when residentOnly', () => {
+  it('leads with a "Preliminary: partial stream" caveat when residentOnly', () => {
     const partial = spaceMetrics(room(), { upAxis: 'z', spaceKind: 'interior', residentOnly: true });
     // The partial-stream caveat is the FIRST reason (the panel leads with it).
-    expect(partial.reasons[0]).toMatch(/^Preliminary —/);
+    expect(partial.reasons[0]).toMatch(/^Preliminary:/);
     expect(partial.reasons[0]).toMatch(/will change as more loads/);
     // The generic "currently loaded" caveat is replaced, not stacked.
     expect(partial.reasons.some((r) => /loaded in the viewer/.test(r))).toBe(false);
     // A full (non-resident) gather keeps the milder caveat, not "Preliminary".
-    expect(m.reasons[0]).not.toMatch(/^Preliminary —/);
+    expect(m.reasons[0]).not.toMatch(/^Preliminary:/);
   });
 });
 
-describe('spaceMetrics — storeys & units & objects', () => {
+describe('spaceMetrics: storeys & units & objects', () => {
   it('two stacked storeys → storyCount 2', () => {
     const out: Array<[number, number, number]> = [];
     storey(out, 0);   // storey 1: 0 → 2.8
@@ -342,7 +342,7 @@ describe('spaceMetrics — storeys & units & objects', () => {
  * drifted toward the footprint's diagonal: up to sqrt(2) times the true side,
  * and different for two scans of the same room.
  */
-describe('spaceMetrics — reported dimensions', () => {
+describe('spaceMetrics: reported dimensions', () => {
   /** `Math.random()` is banned in this repo; mulberry32 at a fixed seed gives
    *  the same scene on every run and on every machine. */
   function mulberry32(seed: number): () => number {
@@ -436,7 +436,7 @@ describe('spaceMetrics — reported dimensions', () => {
 // unverified. The CRS authority already knows the difference (`unitKnown`,
 // taken from SpatialContext.linearUnitKnown), so the verdict is resolved once
 // here and carried on the result instead of being re-inferred downstream.
-describe('spaceMetrics — the authoritative linear-unit scale', () => {
+describe('spaceMetrics: the authoritative linear-unit scale', () => {
   it('a DECLARED metre CRS (factor 1, unitKnown true) is KNOWN', () => {
     const m = spaceMetrics(room(), {
       upAxis: 'z', spaceKind: 'interior', unitToMetres: 1, unitKnown: true,
@@ -472,7 +472,7 @@ describe('spaceMetrics — the authoritative linear-unit scale', () => {
 });
 
 // ── The stride caveat named the LOADED sample "the full scan" ───────────────
-describe('spaceMetrics — the stride caveat names the loaded sample', () => {
+describe('spaceMetrics: the stride caveat names the loaded sample', () => {
   const m = spaceMetrics(room(), {
     upAxis: 'z', spaceKind: 'interior', sourcePointCount: 1_888_921,
   });

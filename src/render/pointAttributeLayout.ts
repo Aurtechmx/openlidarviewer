@@ -67,10 +67,20 @@ export const INTENSITY_ATTRIBUTE: PointAttributeSpec = {
   note: 'intensity, Float32 expanded from a source 16-bit value',
 };
 
+/** Present when the cloud carries intensity and at least one point's intensity is missing. */
+export const INTENSITY_VALIDITY_ATTRIBUTE: PointAttributeSpec = {
+  name: 'aIntenValid',
+  components: 1,
+  bytesPerComponent: 4,
+  note: 'intensity measured (1) or missing (0), Float32, for the intensity filter',
+};
+
 /** Which optional channels a cloud uploads. */
 export interface UploadedAttributes {
   readonly classification: boolean;
   readonly intensity: boolean;
+  /** Set only when the mesh also uploads {@link INTENSITY_VALIDITY_ATTRIBUTE}. */
+  readonly intensityValidity?: boolean;
 }
 
 /** A cloud carrying neither optional channel. */
@@ -81,6 +91,7 @@ export function pointAttributeLayout(present: UploadedAttributes): PointAttribut
   const layout = [POSITION_ATTRIBUTE, COLOR_ATTRIBUTE];
   if (present.classification) layout.push(CLASS_ATTRIBUTE);
   if (present.intensity) layout.push(INTENSITY_ATTRIBUTE);
+  if (present.intensityValidity) layout.push(INTENSITY_VALIDITY_ATTRIBUTE);
   return layout;
 }
 
@@ -123,8 +134,11 @@ export interface AttributeCarrier {
 
 /** Which optional channels this geometry actually uploaded. */
 export function uploadedAttributesOf(geometry: AttributeCarrier): UploadedAttributes {
-  return {
+  const present = {
     classification: geometry.getAttribute(CLASS_ATTRIBUTE.name) != null,
     intensity: geometry.getAttribute(INTENSITY_ATTRIBUTE.name) != null,
   };
+  return geometry.getAttribute(INTENSITY_VALIDITY_ATTRIBUTE.name) != null
+    ? { ...present, intensityValidity: true }
+    : present;
 }

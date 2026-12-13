@@ -1,4 +1,4 @@
-# OpenLiDARViewer — machine-readable scientific claim register
+# OpenLiDARViewer: machine-readable scientific claim register
 # Research-hardening Phase 1. See docs/validation/EVIDENCE_MODEL.md for the
 # ladder and field definitions, and src/validation/evidenceLevel.ts for the
 # identifiers + gate logic.
@@ -107,7 +107,7 @@
 # This is a living document; update an entry in the same change that alters its
 # product. A product with no entry is treated as E0 / not exportable.
 #
-# Phase 3–4 tooling (v0.5.8) — mechanisms exist to REACH the required levels:
+# Phase 3–4 tooling (v0.5.8): mechanisms exist to REACH the required levels:
 #   - Cross-implementation harness: src/validation/crossCheck.ts +
 #     docs/validation/cross-implementation.md. The SLOPE-RASTER, ASPECT-RASTER
 #     and HILLSHADE GDAL reference slots are supplied and promote those three
@@ -128,16 +128,16 @@ schemaVersion: 1
 # session import, density units, project-frame foundation) nor alpha.2 (test gates,
 # composition root, architecture map) changed what these terrain / measurement
 # algorithms compute, so their evidence is inherited unchanged into the alpha.
-# alpha.2 DID correct two unit/axis defects at the reporting boundary — box height
+# alpha.2 DID correct two unit/axis defects at the reporting boundary (box height
 # now follows the scan up-axis, and the Horn slope guard rejects a non-positive
-# cell size — but neither alters an algorithm's evidence level.
+# cell size), but neither alters an algorithm's evidence level.
 # alpha.3 changed the EVIDENCE STATE of one claim without changing any algorithm:
 # SLOPE-RASTER is promoted E3→E4 by a committed GDAL 3.13.1 cross-implementation
 # reference. All other terrain and measurement evidence is unchanged.
-# 0.6.1 corrects two vertical-unit defects at the reporting boundary — LAS 1.4
+# 0.6.1 corrects two vertical-unit defects at the reporting boundary (LAS 1.4
 # conversion keeps the vertical datum and unit GeoKeys beside the WKT, and
 # contour GeoJSON labels each elevation with the resolved vertical unit instead
-# of always saying metre — and adds a finite-position refusal to the EPT laszip
+# of always saying metre) and adds a finite-position refusal to the EPT laszip
 # decoder. None of the three changes what an algorithm computes, so every
 # evidence level is inherited unchanged.
 # 0.6.2 changes the EVIDENCE STATE of two more claims without changing any
@@ -187,7 +187,7 @@ schemaVersion: 1
 # and exposure-honest; the holdout has not been run, so no product advances
 # beyond E4 and the register stood at 17 there and none at E5 at 0.6.8. It
 # holds 18 at E4 since TERRAIN-FLOW-PULSE reached E4 in 0.7, and none at E5.
-softwareVersion: 0.7.2-alpha.1
+softwareVersion: 0.7.2
 generated: 2026-10-18
 validationOwner: A. Urias / Aurtech
 
@@ -268,7 +268,7 @@ claims:
     softwareStatus: shipping
     evidenceLevel: E4_CROSS_IMPLEMENTATION_VALIDATED
     externalValidationStatus: partial
-    approvedClaim: "Decoded cartesian coordinates, namespaced surface normals and colour agreed with PDAL 2.10.2 readers.e57 over all 1788994 points of a public CC-BY terrestrial scan (OLV-DS-040, pinned by SHA-256, not vendored; the PDAL reference outputs are committed), compared per field as an exact order-independent quantised integer sum (aggregate agreement, not point-for-point) at a 1e-6 quantum within a 1e-6 m tolerance adopted together with the result, alongside exact declared count/bounds conformance and agreement on 18 committed positional samples."
+    approvedClaim: "Decoded cartesian coordinates, namespaced surface normals and colour agreed with PDAL 2.10.2 readers.e57 over all 1788994 points of a public CC-BY terrestrial scan (pinned by SHA-256, not redistributed; the PDAL reference outputs are committed), compared per field as an exact order-independent quantised integer sum (aggregate agreement, not point-for-point) at a 1e-6 quantum within a 1e-6 m tolerance adopted together with the result, alongside exact declared count/bounds conformance and agreement on 18 committed positional samples."
     prohibitedClaim: ["survey-grade ingestion", "validated against every E57 writer", "scanner-native metadata handling"]
     scope:
       supported: []
@@ -364,9 +364,9 @@ claims:
 
   - claimId: MEAS-PROFILE
     product: Cross-section profile
-    algorithm: Sampled elevation along a section line, corridor measured to the section SEGMENT
-    algorithmVersion: v0.6.6
-    algorithmVersionNote: "v0.6.6 corrected the corridor gate. Through v0.6.5 the sampler admitted a point by two separate tests, a chainage inside [−band, length + band] and a perpendicular offset within band, which is a rectangle with square ends: it admitted a corner point sitting sqrt(2)·band from the section, contradicting this module's own documented rule that a point further than band from the line is ignored. The gate now measures distance to the SEGMENT, so the corridor closes with a half-disc of radius band at each end, matching the ST_Distance semantics the reference has always used. This is a defect fix and not a promotion; currentEvidence is unchanged. The v0.6.5 study result did not move: no point in either committed fixture lies in the region the two rules classify differently, and the 751-station comparison reproduces station for station."
+    algorithm: Sampled elevation along a section line, corridor measured to the section segment
+    algorithmVersion: v0.7.2
+    algorithmVersionNote: "v0.7.2 (olv.profile.corridor-percentile@4): only points whose chainage lies between the line ends feed a station, so returns past either end no longer pull the first and last stations toward the ground beyond the line. The corridor is the capsule of radius band around the section segment, and the evidence level is unchanged."
     claim: "Elevation profile sampled along a user section line."
     currentEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED
     requiredEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED
@@ -382,7 +382,7 @@ claims:
     softwareStatus: shipping
     evidenceLevel: E4_CROSS_IMPLEMENTATION_VALIDATED
     externalValidationStatus: partial
-    approvedClaim: "Corridor profile agreed with SpatiaLite chainage and R's type-7 quantile over 751 stations on the committed fixtures, exactly on the analytic ramp and to 3.6e-15 m on the oblique scatter, within the preregistered 1e-6 m tolerance. Sampled elevation along the section, not a surveyed one. Those 751 stations lie away from the section ends and say nothing about the corridor there; a supplementary end-cap fixture, run through the same two tools but with its tolerance carried over rather than preregistered, agrees exactly over 66 further station comparisons and is what covers the ends."
+    approvedClaim: "Corridor profile agreed with SpatiaLite chainage and R's type-7 quantile over 751 stations on the committed fixtures, exactly on the analytic ramp and to 3.6e-15 m on the oblique scatter, within the preregistered 1e-6 m tolerance. The section ends are covered only by a supplementary end-cap fixture that agrees exactly over 66 station comparisons, with its tolerance carried over rather than preregistered."
     prohibitedClaim: ["survey-grade longitudinal section", "cross-implementation agreement over the section ends at the preregistered study's strength, since the end-cap fixture's tolerance was carried over and its comparison is not part of that study"]
     scope:
       supported: []
@@ -392,7 +392,7 @@ claims:
         - "Real terrain and real returns. All three fixtures are synthetic and noise-free."
         - "Any survey-grade longitudinal section."
         - "The section ends AT THE STRENGTH OF THE PREREGISTERED STUDY. The end-cap comparison is real and independent, run through the same SpatiaLite and R pipeline, but its fixture and its result were written in the same change, so its tolerance is carried over from PROTO-PROFILE-OGR-R-CORRIDOR rather than frozen ahead of it. It also has no study manifest under validation/cross-implementation/studies/, because an honest freeze record needs the commit that landed it."
-    scopeNote: "The profile samples the raw cloud along a corridor around the section line and reduces each bin to a type-7 percentile of the heights inside it (src/render/measure/profileSampler.ts). No single tool exposes that operation, but its two halves are each somebody else's implementation: OGR's SpatiaLite functions place every point on the line (ST_Line_Locate_Point, ST_Distance) and R's quantile(type = 7) reduces each station, so the reference is assembled from two independent tools rather than written here. On the analytic ramp the expected series also has a closed form, because ten corridor elevations in an exact arithmetic progression reduce to first + step·(p/100)·(n−1) with no sort and no order statistic, which is what keeps that leg from being a second copy of the reduction under test. The comparison covers the corridor gate AWAY FROM THE ENDS, the classification gate, the nearest-station binning, the type-7 reduction at two percentiles and the reporting of empty stations as gaps. ST_Distance measures to a finite segment, so the reference corridor has always closed with a half-disc at each end; through v0.6.5 the sampler's own gate was a rectangle with square ends, and the ramp and scatter fixtures could not tell the two apart because their beyond-the-end returns sit 10 m and 8 m out against bands of 2.5 m and 1.75 m. The study record named that gap in its own scope.unsupported and did not claim generic ST_Distance equivalence. v0.6.6 fixed the gate and added a supplementary end-cap fixture whose returns sit in the disputed region, where the sampler now matches the same reference exactly. The comparison still does not cover a point close enough to a bin boundary or the corridor edge that two projection implementations could place it differently, and it says nothing about accuracy against a surveyed section, which is E5."
+    scopeNote: "The profile samples the raw cloud along a corridor around the section line and reduces each bin to a type-7 percentile of the heights inside it (src/render/measure/profileSampler.ts). No single tool exposes that operation, but its two halves are each somebody else's implementation: OGR's SpatiaLite functions place every point on the line (ST_Line_Locate_Point, ST_Distance) and R's quantile(type = 7) reduces each station, so the reference is assembled from two independent tools rather than written here. On the analytic ramp the expected series also has a closed form, because ten corridor elevations in an exact arithmetic progression reduce to first + step·(p/100)·(n−1) with no sort and no order statistic, which is what keeps that leg from being a second copy of the reduction under test. The comparison covers the corridor gate AWAY FROM THE ENDS, the classification gate, the nearest-station binning, the type-7 reduction at two percentiles and the reporting of empty stations as gaps. ST_Distance measures to a finite segment, so the reference corridor has always closed with a half-disc at each end; through v0.6.5 the sampler's own gate was a rectangle with square ends, and the ramp and scatter fixtures could not tell the two apart because their beyond-the-end returns sit 10 m and 8 m out against bands of 2.5 m and 1.75 m. The study record named that gap in its own scope.unsupported and did not claim generic ST_Distance equivalence. v0.6.6 fixed the gate and added a supplementary end-cap fixture whose returns sit in the disputed region, where the sampler now matches the same reference exactly. v0.7.2 stopped end-cap points feeding a station; the reference query applies the same rule with a plan-view dot product against the line direction, and both references were re-run on 2026-12-09. The comparison still does not cover a point close enough to a bin boundary or the corridor edge that two projection implementations could place it differently, and it says nothing about accuracy against a surveyed section, which is E5."
 
   # ── Coordinate reference frame ──────────────────────────────────────────────
   - claimId: CRS-UTM-PROJECTION
@@ -414,7 +414,7 @@ claims:
     softwareStatus: shipping
     evidenceLevel: E4_CROSS_IMPLEMENTATION_VALIDATED
     externalValidationStatus: partial
-    approvedClaim: "Zone and hemisphere matched GeographicLib 2.7 on all 36 fixtures, including the widened Norway zone 32V and the Svalbard zones 31X, 33X, 35X and 37X. Easting and northing agreed with both PROJ 9.8.1 and GeographicLib 2.7, the largest differences being 1.6e-9 m in easting and 2.8e-9 m in northing, inside the registered 1.5 mm tolerance. The two oracles agree with each other to 2.0e-9 m, so the candidate now agrees with them to the references' own mutual agreement. The study record was taken on the v0.6.6 Snyder series (4.531e-4 m and 9.521e-4 m); the v0.7.0 figures come from the same 36 fixtures and committed reference output in tests/geodesyOracleAgreement.test.ts."
+    approvedClaim: "Zone and hemisphere matched GeographicLib 2.7 on all 36 fixtures, including the widened Norway zone 32V and the Svalbard zones 31X, 33X, 35X and 37X. Easting and northing agreed with both PROJ 9.8.1 and GeographicLib 2.7, the largest differences being 1.6e-9 m in easting and 2.8e-9 m in northing, inside the registered 1.5 mm tolerance. The two oracles agree with each other to 2.0e-9 m, so the candidate agrees with them to the references' own mutual agreement."
     prohibitedClaim: ["survey-grade coordinate transformation", "validated datum transformation", "validated vertical reference", "validated ECEF conversion"]
     scope:
       supported:
@@ -432,7 +432,7 @@ claims:
   # ── Volumes ─────────────────────────────────────────────────────────────────
   - claimId: VOL-POINT-SAMPLE
     product: Cut-fill volume (preview)
-    algorithm: Area-weighted grid integration of the polygon Volume tool (olv.volume.stockpile@3; footprint-clipped cell area times median cell height, gaps interpolated inside the covered extent); the claim id predates v3, whose point-weighted sum it was named for
+    algorithm: Area-weighted grid integration of the polygon Volume tool (footprint-clipped cell area times median cell height, gaps interpolated inside the covered extent)
     algorithmVersion: v0.7.0
     claim: "Approximate cut/fill volume against a horizontal base, area-weighted over the footprint."
     currentEvidence: E3_SYNTHETICALLY_VALIDATED
@@ -502,7 +502,7 @@ claims:
     supportingDatasets: [synthetic known-truth fixtures]
     units: [class-codes]
     crsDatum: "Metric grid; unit-aware cell floors."
-    assumptions: ["implements a SUBSET of SMRF stages — see output metadata for which"]
+    assumptions: ["implements a SUBSET of SMRF stages; see output metadata for which"]
     failureModes: ["steep + sparse terrain", "dense low vegetation", "buildings vs ground on complex roofs", "derived ground has never been measured against surveyed ground, so it is review-grade. Trusted ASPRS class-2 ground bypasses this path entirely."]
     exportAllowed: true
     userLabel: "SMRF-core progressive morphological ground filter"
@@ -515,7 +515,7 @@ claims:
       supported: []
       unsupported:
         - "Real terrain. The evidence is synthetic known-truth fixtures, and synthetic validation is not field validation."
-        - "Field-validated (surveyed-ground) precision and recall. External reference-label agreement against OpenGF expert labels and ASPRS producer class-2 ground HAS been measured on real airborne scenes, with its weak regimes intact (mountain F1 near 0.5, dense-canopy precision near 0.34, building roofs read as ground) — but it was measured on the DERIVED-CLASSIFICATION heuristic (`src/render/class/deriveClassification`), which shares no code with this filter and carries no claim of its own, so it is not evidence about this claim in either direction. Reference labels are also a classifier's output rather than survey checkpoints, so field accuracy stays unmeasured and E5 unreached."
+        - "Field-validated (surveyed-ground) precision and recall. External reference-label agreement against OpenGF expert labels and ASPRS producer class-2 ground HAS been measured on real airborne scenes, with its weak regimes intact (mountain F1 near 0.5, dense-canopy precision near 0.34, building roofs read as ground), but it was measured on the DERIVED-CLASSIFICATION heuristic (`src/render/class/deriveClassification`), which shares no code with this filter and carries no claim of its own, so it is not evidence about this claim in either direction. Reference labels are also a classifier's output rather than survey checkpoints, so field accuracy stays unmeasured and E5 unreached."
         - "Steep sparse terrain, dense low vegetation and complex roofs, the cases the fixtures do not contain."
         - "The name SMRF unqualified. A subset of the stages is implemented and the output metadata says which."
         - "Agreement with PDAL filters.smrf. The study GROUND-FILTER-PDAL-SMRF-FIVE-SCENES is partial: the two planar scenes agree on every return, but pooled agreement over 55151 returns is 0.822 against the registered 0.99 gate (rolling 0.607, ridge 0.773, low-blunder 0.740)."
@@ -540,7 +540,7 @@ claims:
     softwareStatus: shipping
     evidenceLevel: E4_CROSS_IMPLEMENTATION_VALIDATED
     externalValidationStatus: partial
-    approvedClaim: "DTM median gridding on measured cells agreed with R terra and SciPy on 18498 cells (SciPy: 18655) across eight seeded clouds, within the 1e-6 m registered tolerance after float32 rounding, on a 1 m grid with origin (0, 0) and, with the origin at the data minimum, at 0.25, 0.5, 1, 2 and 5 m cells and on 37012 cells over 50 seeded cell sizes from 0.1 to 10 m, including the float32 ties of LAS ingest; interpolated (filled) cells are not covered. Min-return gridding agreed with PDAL writers.gdal over 7500 cells within 5e-5 m. Still validated against analytic surfaces on covered cells."
+    approvedClaim: "DTM median gridding on measured cells agreed with R terra and SciPy on 18498 cells (SciPy: 18655) across eight seeded clouds, within the 1e-6 m registered tolerance after float32 rounding, on a 1 m grid with origin (0, 0) and, with the origin at the data minimum, at 0.25, 0.5, 1, 2 and 5 m cells and on 37012 cells over 50 seeded cell sizes from 0.1 to 10 m, including the float32 ties of LAS ingest; interpolated (filled) cells are not covered. Min-return gridding agreed with PDAL writers.gdal over 7500 cells within 5e-5 m. Also validated against analytic surfaces on covered cells."
     prohibitedClaim: ["field-validated DTM accuracy", "independent checkpoint accuracy", "ground-classification accuracy", "full point-cloud-to-DTM pipeline validated", "real-terrain void interpolation validated"]
     scope:
       supported:
@@ -678,7 +678,7 @@ claims:
     softwareStatus: shipping
     evidenceLevel: E4_CROSS_IMPLEMENTATION_VALIDATED
     externalValidationStatus: partial
-    approvedClaim: "DSM max-return gridding agreed with PDAL writers.gdal on three seeded structure clouds, over 7500 cells within the 5e-5 m registered tolerance (max difference under 4e-6 m). Still equals the top surface on synthetic scenes."
+    approvedClaim: "DSM max-return gridding agreed with PDAL writers.gdal on three seeded structure clouds, over 7500 cells within the 5e-5 m registered tolerance (max difference under 4e-6 m). Also equals the top surface on synthetic scenes."
     prohibitedClaim: ["field-validated DSM accuracy", "full point-cloud-to-DSM pipeline validated"]
     scope:
       supported:
@@ -713,7 +713,7 @@ claims:
     softwareStatus: shipping
     evidenceLevel: E4_CROSS_IMPLEMENTATION_VALIDATED
     externalValidationStatus: partial
-    approvedClaim: "CHM (clamped DSM − DTM) agreed with PDAL writers.gdal (max minus min) on three seeded structure clouds, over 7500 cells within the 0.1 m registered tolerance (max difference under 8e-6 m). Still reconstructed correctly on synthetic scenes."
+    approvedClaim: "CHM (clamped DSM − DTM) agreed with PDAL writers.gdal (max minus min) on three seeded structure clouds, over 7500 cells within the 0.1 m registered tolerance (max difference under 8e-6 m). Also reconstructed correctly on synthetic scenes."
     prohibitedClaim: ["field-validated canopy height", "ground-classification accuracy", "real-canopy accuracy"]
     scope:
       supported:
@@ -960,10 +960,10 @@ claims:
   # ── Accuracy statistics ─────────────────────────────────────────────────────
   - claimId: HOLDOUT-RMSE
     product: Hold-out RMSE (interpolation)
-    algorithm: "Conditional point-wise interpolation holdout (holdoutValidateDtm). The E4 evidence exercises the residual statistics on frozen residual vectors (checkpointAccuracy: bias, RMSE, max absolute residual), not the hold-out split, surface rebuild or residual sampling in holdoutValidateDtm."
+    algorithm: "Conditional point-wise interpolation holdout. The E4 evidence covers the checkpoint statistics (bias, RMSE, max absolute residual) on frozen residual vectors, not the hold-out split, surface rebuild or residual sampling."
     methodId: olv.validation.holdout-rmse
     algorithmVersion: v0.4.x
-    claim: "RMSE of held-out points against the interpolated surface — an INTERNAL diagnostic, not independent checkpoint accuracy."
+    claim: "RMSE of held-out points against the interpolated surface: an internal diagnostic, not independent checkpoint accuracy."
     currentEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED
     requiredEvidence: E5_EXTERNALLY_VALIDATED
     supportingTests: [tests/holdoutRmse.test.ts, tests/statisticsRAgreement.test.ts]
@@ -997,10 +997,10 @@ claims:
     # the NVA figure only; the VVA figure is its own claim, VVA-P95, at E3,
     # because the R study excludes P95.
     product: NVA-style vertical accuracy
-    algorithm: "NVA formula (1.96 x RMSEz) on INTERNAL holdout. The E4 evidence exercises checkpointAccuracy then computeVerticalAccuracy on frozen residual vectors, not holdoutValidateDtm."
+    algorithm: "NVA formula (1.96 x RMSEz) on internal holdout. The E4 evidence covers the checkpoint statistics and the NVA formula on frozen residual vectors, not the hold-out procedure."
     methodId: olv.validation.holdout-rmse
     algorithmVersion: v0.4.x
-    claim: "NVA-STYLE statistic (1.96 x RMSEz) derived from internal holdout — not an independent checkpoint accuracy assessment."
+    claim: "NVA-style statistic (1.96 x RMSEz) derived from internal holdout, not an independent checkpoint accuracy assessment."
     currentEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED
     requiredEvidence: E5_EXTERNALLY_VALIDATED
     supportingTests: [tests/verticalAccuracy.test.ts, tests/statisticsRAgreement.test.ts]
@@ -1032,10 +1032,10 @@ claims:
 
   - claimId: VVA-P95
     product: VVA-style vertical accuracy
-    algorithm: "VVA formula (95th percentile of absolute residuals) on INTERNAL holdout; the hold-out P95 is a type-7 quantile (holdoutRmse.ts), the checkpoint path's is nearest-rank (checkpointAccuracy.ts)"
+    algorithm: "VVA formula (95th percentile of absolute residuals) on internal holdout; the hold-out P95 is a type-7 quantile, the checkpoint statistics' P95 is nearest-rank"
     methodId: olv.validation.holdout-rmse
     algorithmVersion: v0.4.x
-    claim: "VVA-STYLE statistic (P95 absolute residual) derived from internal holdout — not an independent checkpoint accuracy assessment."
+    claim: "VVA-style statistic (P95 absolute residual) derived from internal holdout, not an independent checkpoint accuracy assessment."
     currentEvidence: E3_SYNTHETICALLY_VALIDATED
     requiredEvidence: E5_EXTERNALLY_VALIDATED
     supportingTests: [tests/verticalAccuracy.test.ts, tests/holdoutRmse.test.ts]
@@ -1066,7 +1066,7 @@ claims:
     product: Ground-return density vs published reference floors
     algorithm: Single-metric comparison of observed ground-return density against published USGS 3DEP nominal-pulse-density reference floors; RMSEz feeds the hold-out NVA/VVA diagnostic separately and never selects a floor
     algorithmVersion: v0.6.x
-    claim: "Observed ground-return density compared numerically against named/versioned published density floors — NOT a quality-level compliance determination, and not an NPD/ANPD measurement."
+    claim: "Observed ground-return density compared numerically against named/versioned published density floors. NOT a quality-level compliance determination, and not an NPD/ANPD measurement."
     currentEvidence: E2_ANALYTICALLY_VERIFIED
     requiredEvidence: E5_EXTERNALLY_VALIDATED
     supportingTests: [tests/qualityLevelOracle.test.ts, tests/demAccuracyStandards.test.ts, tests/verticalAccuracy.test.ts]
@@ -1098,7 +1098,7 @@ claims:
     algorithm: Measured-cell empirical reliability (measured) + model-based support (interpolated)
     methodId: olv.validation.reliability-wilson
     algorithmVersion: v0.4.x
-    claim: "For measured cells, empirical reliability at a stated tolerance τ; for interpolated cells, a model-based support score that is NOT empirically calibrated."
+    claim: "For measured cells, empirical reliability at a stated tolerance τ; for interpolated cells, a model-based support score that is not empirically calibrated."
     currentEvidence: E2_ANALYTICALLY_VERIFIED
     requiredEvidence: E5_EXTERNALLY_VALIDATED
     supportingTests: [tests/*confidence*.test.ts]
@@ -1164,7 +1164,7 @@ claims:
     supportingStudies: [CHANGE-RASTER-GRASS-MAPCALC-EIGHT-PAIRS]
     units: [metres]
     crsDatum: "Blocks cross-datum / unknown-datum comparison."
-    assumptions: ["single global LoD today — per-cell LoD95 is Phase 10", "cells treated independently", "a cell is compared only where both DTMs hold a measured height, on a shared cell at least twice the sparser epoch's mean point spacing; cells interpolated or extrapolated in either epoch are left out and their count and share reported"]
+    assumptions: ["single global LoD today; per-cell LoD95 is Phase 10", "cells treated independently", "a cell is compared only where both DTMs hold a measured height, on a shared cell at least twice the sparser epoch's mean point spacing; cells interpolated or extrapolated in either epoch are left out and their count and share reported"]
     failureModes: ["registration error, which is not estimated for epochs that declare one CRS (their coordinates are kept) and appears as change", "sparse ground returns leave cells between them uncompared", "spatial covariance ignored"]
     exportAllowed: true
     userLabel: "Change raster (single-LoD, exploratory uncertainty)"
@@ -1225,7 +1225,7 @@ claims:
 
   - claimId: UNCERTAINTY-BAND
     product: Uncertainty band (on deltas / volumes)
-    algorithm: Model-based propagation (Monte Carlo GUM budget pending — Phases 8/10)
+    algorithm: Model-based propagation
     algorithmVersion: v0.5.x
     claim: "Model-based uncertainty band; not all sources included."
     currentEvidence: E2_ANALYTICALLY_VERIFIED
@@ -1256,14 +1256,14 @@ claims:
     product: Report digest
     algorithm: SHA-256 of canonicalised report content
     algorithmVersion: v0.5.x
-    claim: "Content-integrity digest — detects edits made without re-stamping. NOT proof of authorship."
+    claim: "Content-integrity digest: detects edits made without re-stamping. It is not proof of authorship."
     currentEvidence: E1_UNIT_VERIFIED
     requiredEvidence: E1_UNIT_VERIFIED
     supportingTests: [tests/reportManifest*.test.ts]
     supportingDatasets: []
     units: [hash]
     crsDatum: n/a
-    assumptions: ["digest != signature != trusted identity (signing is Phase 14)"]
+    assumptions: ["digest != signature != trusted identity; the optional report signature is separate and does not show who holds the key"]
     failureModes: ["misread as authorship proof"]
     exportAllowed: true
     userLabel: "Content-integrity digest (not authorship)"
@@ -1280,9 +1280,9 @@ claims:
 
   - claimId: PROVENANCE-INFERENCE
     product: Capture-type provenance inference
-    algorithm: Heuristic classifier (software/sensor strings, format, density) + shape guard (v0.5.7)
+    algorithm: Heuristic classifier (software/sensor strings, format, density) + shape guard
     algorithmVersion: v0.5.7
-    claim: "A GUESS of capture type from metadata + density, with literature context. NOT measured dataset accuracy; ruled out as aerial for object/interior scans (v0.5.7)."
+    claim: "A guess of capture type from metadata and density, with literature context. It is not a measured dataset accuracy; object and interior scans are ruled out as aerial."
     currentEvidence: E1_UNIT_VERIFIED
     requiredEvidence: E1_UNIT_VERIFIED
     supportingTests: [tests/provenance.test.ts, tests/provenanceObjectShape.test.ts, tests/provenanceConsistency.test.ts]
@@ -1478,7 +1478,7 @@ claims:
     scopeNote: "E4 rests on four studies pre-registered in validation/protocols/flow-pulse-external-references-v1.md, whose thresholds were fixed after a feasibility run of a separate scratch implementation and before Flow Pulse was run on the data. TERRAIN-FLOW-PULSE-TAUDEM-PITREMOVE-BEAR-CREEK finds the spill level identical to TauDEM 5.3.8 PitRemove on all 119,119 distinct valid cells of two Bear Creek crops (172,702 cell comparisons across three runs: crop A, crop B with NoData as outlet, crop B with NoData as wall), on crops selected so that a fill computed on the crop alone reproduces TauDEM's whole-grid fill. Against GRASS GIS 8.3.2 (module inferred from the output encoding, not named by the dataset) on the single Riviere des Pluies window, TERRAIN-FLOW-PULSE-GRASS-D8-REUNION finds 70,098 of 70,656 uniquely steepest catchment cells (99.21%) take the same direction against a 98% gate, TERRAIN-FLOW-PULSE-GRASS-CATCHMENT-REUNION finds a catchment Jaccard index of 0.9990 against 0.99, and TERRAIN-FLOW-PULSE-GRASS-ACCUMULATION-REUNION finds 95.2% of catchment cells within 5% of the accumulation against 90%, 87.0% exact. The second implementation in validation/field-simulation/oracle/ was written in this project and remains a separate, weaker check. requiredEvidence is E4, so the claim now meets it; E5 would need a prospective field study. Corroboration from a third implementation: on RichDEM's own 10 x 10 test grids (validation/protocols/richdem-references-v1.md, pre-registered), the spill level equals the expected fill of PriorityFlood_Barnes2014 and the four other RichDEM fill routines on all 100 cells, and accumulation over RichDEM's directions equals its d8_flow_accum expectation on all 100 cells. RichDEM is the implementation the Priority-Flood paper was released with. Those grids are too small to move the level, and Garbrecht and Martz flat resolution, which RichDEM implements and Flow Pulse does not, is outside the claim."
 
   - claimId: TERRAIN-FLOW-DEPRESSION-INVENTORY
-    product: Terrain Flow Pulse depression inventory (§10.10)
+    product: Terrain Flow Pulse depression inventory
     algorithm: 8-connected component grouping of the cells Priority-Flood raised, each reported with cell count, area, deepest fill and rim (outlet) elevation; raw mode lists each D8 sink as a one-cell candidate instead
     methodId: olv.simulation.terrain-flow.depression-inventory
     algorithmVersion: v0.7.0-alpha.1
@@ -1498,7 +1498,7 @@ claims:
     softwareStatus: shipping
     evidenceLevel: E3_SYNTHETICALLY_VALIDATED
     externalValidationStatus: partial
-    approvedClaim: "In conditioned mode, the depression inventory matches TauDEM 5.3.8 PitRemove on two Bear Creek crops: all 187 depressions agree on count, cell count, area, maximum fill depth and spill level, and the filled cells agree cell for cell. Across all eight TF fixtures and five constructed grids (nested depressions, corner-only contact, a depression open to the border, an enclosed NoData hole, non-square cells), with NoData read as a wall and as an outlet, the extents, cell counts, areas, deepest fill, spill levels, outlet elevations and total fill volume equal hand-derived values and an in-project Python oracle; area is withheld when the horizontal scale is unresolved. Grouping and ordering are also checked on a constructed two-depression grid. Raw mode, which lists D8 sinks as one-cell candidates, was not compared. Not field-validated."
+    approvedClaim: "In conditioned mode, the depression inventory matches TauDEM 5.3.8 PitRemove on two Bear Creek crops: all 187 depressions agree on count, cell count, area, maximum fill depth and spill level, and the filled cells agree cell for cell. Across all eight flow fixtures and five constructed grids (nested depressions, corner-only contact, a depression open to the border, an enclosed NoData hole, non-square cells), with NoData read as a wall and as an outlet, the extents, cell counts, areas, deepest fill, spill levels, outlet elevations and total fill volume equal hand-derived values and an in-project Python oracle; area is withheld when the horizontal scale is unresolved. Grouping and ordering are also checked on a constructed two-depression grid. Raw mode, which lists D8 sinks as one-cell candidates, was not compared. Not field-validated."
     prohibitedClaim: ["every single-cell sink is a natural pond", "validated depression extent on arbitrary terrain", "field-validated fill volume", "surveyed pond area"]
 
     scope:
@@ -1510,7 +1510,7 @@ claims:
       unsupported:
         - "Raw mode compared against any reference. It lists the D8 sinks of the raw surface as one-cell candidates; their classification rests on TERRAIN-FLOW-PULSE's fixture comparisons, and the inventory's own raw output was not compared."
         - "A filled component holding more than one fill level, or a depression enclosed by NoData. Neither occurs on the compared crops."
-        - "A raw-mode single-cell sink read as a measured depression extent. Raw mode reports a candidate location only — see the module's own doc on why filling, not the raw pass, is what measures an extent."
+        - "A raw-mode single-cell sink read as a measured depression extent. Raw mode reports a candidate location only; see the module's own doc on why filling, not the raw pass, is what measures an extent."
         - "Fill-volume accuracy. The reported area figure is `cells x cell area`, a proxy under the assumption each filled cell's rise is uniform across it, never a surveyed or integrated volume."
     scopeNote: "Required E3 met; conditioned mode at E4. TERRAIN-FLOW-DEPRESSION-INVENTORY-TAUDEM-BEAR-CREEK, pre-registered in validation/protocols/flow-pulse-external-references-v1.md, compares the conditioned inventory with TauDEM 5.3.8 PitRemove on two Bear Creek crops and finds all 187 depressions identical (62 and 125) with the filled mask equal on every cell. The claim also covers raw mode, which that study did not compare, so the recorded level is E3 rather than E4. The synthetic-suite check its requiredEvidenceNote asked for has also run: validation/protocols/depression-inventory-synthetic-suite-v1.md, pre-registered with its expected records, found every figure equal on all eight TF fixtures and five constructed grids in both NoData readings (TF-8: 34 depressions and 6.905701 m3 as a wall, 8 and 0.298096 m3 as an outlet). That oracle is this project's own Python, so it supports E3 and not more. Corroboration from RichDEM: the conditioned inventory lists exactly the three depressions of RichDEM's expected fill of its testdem1 test grid, with matching cells, areas, depths and outlet elevations (validation/protocols/richdem-references-v1.md); a 10 x 10 test grid moves no level. Archival data cannot reach E5."
 
@@ -1556,7 +1556,7 @@ claims:
     supportingTests: [tests/terrainAccessLocalStep.test.ts, tests/terrainAccessDirectionalGrade.test.ts, tests/terrainAccessFootprintClearance.test.ts, tests/terrainAccessTraversabilityCost.test.ts, tests/terrainAccessAStar.test.ts, tests/terrainAccessRunner.test.ts, tests/terrainAccessOracleAgreement.test.ts, tests/terrainAccessEdgeGrade.test.ts, tests/terrainAccessAdversarial.test.ts, tests/terrainAccessIsolation.test.ts, tests/terrainAccessProfileForm.test.ts, tests/terrainAccessLabExport.test.ts, tests/terrainAccessPackage.test.ts, tests/terrainAccessEstimatedConstraints.test.ts, tests/terrainAccessMethodVersions.test.ts]
     supportingDatasets: [hand-built analytic fixtures TA-1 through TA-10 (validation/terrain-access/fixtures/), expected outputs cross-checked against an independent Python oracle (validation/terrain-access/oracle/terrain_access_oracle.py)]
     units: [tangent-grade, metres, dimensionless-VRM, dimensionless-confidence]
-    crsDatum: "Refuses outright (UNITS_UNRESOLVED) on an unresolved horizontal scale, an unresolved geographic latitude, or an unresolved vertical unit — grade/step constraints are never interpreted under a guessed unit."
+    crsDatum: "Refuses outright (UNITS_UNRESOLVED) on an unresolved horizontal scale, an unresolved geographic latitude, or an unresolved vertical unit; grade/step constraints are never interpreted under a guessed unit."
     assumptions: ["8-connected deterministic A*, fixed tie-break (lower f, then lower h, then lower cell index)", "an edge's longitudinal grade is the largest of the directional Horn grade at either endpoint and the edge's own rise over run, and its cross slope the larger endpoint cross slope, so both are symmetric under reversing the move", "vehicle width is enforced as a disc of half the declared width, measured to blocked cell rectangles and the survey edge, and a diagonal move is refused when the disc swept along it meets a blocked cell; this is not full swept-body collision", "vehicle length is recorded but not enforced", "an unset DSM leaves above-ground obstruction inactive rather than assumed-clear"]
     failureModes: ["a cell eligible in isolation but unreachable from any neighbour under the declared limits reads as blocked on the traversability map (§12.10)", "a route through low-confidence cells under the 'penalize' policy is disclosed as a limitation, never silently absorbed into the cost", "under the default exploratory evidence-gap policy a cell with no above-ground return passes the obstruction limit because nothing was measured above it; the limit then reads estimated and the route share of such cells is reported, and the conservative policy blocks them", "an obstruction surface built from a sample of the scan can miss thin returns such as posts or wires; the obstruction limit then reads estimated under either policy"]
     exportAllowed: true
@@ -1569,10 +1569,10 @@ claims:
     scope:
       supported: []
       unsupported:
-        - "Any safety, drivability or passability guarantee. This is a geometry-based screening under a declared, user-authored profile — soil strength, traction, tire/track-soil interaction, rollover, weather and vegetation compliance are not modelled, and the run record and every export state this explicitly (§22)."
-        - "Field validation or external validation. The second implementation (validation/terrain-access/oracle/terrain_access_oracle.py) is cross-implementation WITHIN this project, in a different language, to catch transcription and axis-scaling mistakes a shared implementation could not — it is not an independently maintained routing tool, and a misreading of the declared cost model shared by both would survive the comparison undetected."
+        - "Any safety, drivability or passability guarantee. This is a geometry-based screening under a declared, user-authored profile. Soil strength, traction, tire/track-soil interaction, rollover, weather and vegetation compliance are not modelled, and the run record and every export state this explicitly (§22)."
+        - "Field validation or external validation. The second implementation (validation/terrain-access/oracle/terrain_access_oracle.py) is cross-implementation WITHIN this project, in a different language, to catch transcription and axis-scaling mistakes a shared implementation could not. It is not an independently maintained routing tool, and a misreading of the declared cost model shared by both would survive the comparison undetected."
         - "Full swept-body vehicle collision. Width is enforced as isotropic dilation of hard-blocked cells; a declared vehicle length is recorded in the run record and diagnostics but not enforced as orientation-dependent collision."
-        - "Above-ground obstruction where no DSM/nDSM was supplied — the constraint is inactive, not assumed clear, and the run record states this."
+        - "Above-ground obstruction where no DSM/nDSM was supplied: the constraint is inactive, not assumed clear, and the run record states this."
         - "Terrain built from a resident-only or sampled source, where the claim describes only the part of the source that was walked; the run's own limitations state which applied."
   - claimId: STORAGE-HISTORY
     product: Scan report "Storage history" row (storage-grid test over LAS and LAZ integers)

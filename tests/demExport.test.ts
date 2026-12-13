@@ -340,7 +340,7 @@ describe('buildDemPackage', () => {
     expect(prov.software).toBe('OpenLiDARViewer');
   });
 
-  it('emits Support.tif — a uint8 coverage map matching dtm.coverage, on the DTM grid, with README percentages', () => {
+  it('emits Support.tif: a uint8 coverage map matching dtm.coverage, on the DTM grid, with README percentages', () => {
     const zip = buildContourDeliverableFromResult(fixtureResult(), {
       decision: validatedDecision(DTM_CLAIMS),
       basename: 'site',
@@ -428,7 +428,7 @@ describe('buildDemPackage', () => {
     }
   });
 
-  it('never copies the horizontal unit onto the vertical — an undeclared elevation unit reads "unknown"', () => {
+  it('never copies the horizontal unit onto the vertical: an undeclared elevation unit reads "unknown"', () => {
     const zip = buildContourDeliverableFromResult(fixtureResult(), {
       decision: validatedDecision(DTM_CLAIMS),
       basename: 'site',
@@ -467,6 +467,8 @@ describe('buildDemPackage', () => {
     expect(readme).toMatch(/Vertical unit: m/);
   });
 
+  const toLonLat = (p: readonly [number, number, number]): [number, number, number] => [-123 + p[0] / 1e6, 36 + p[1] / 1e8, p[2]];
+
   it('bundles the selected cartographic purpose geometry and stamps purpose + method + tolerance', () => {
     const core = computeTerrainCore(hillPoints(), { cellSizeM: 1, crs: 'EPSG:32610' });
     const cart = contoursFromCore(core, { intervalM: 1, shapeStyle: 'generalized', generalizeToleranceCells: 1.0 });
@@ -475,6 +477,7 @@ describe('buildDemPackage', () => {
       basename: 'site',
       worldOrigin: { x: 600000, y: 4000000 },
       isGeographic: false,
+      toLonLat,
       contourMethod: 'olv.contour.generalize@1',
       deliverablePurpose: 'presentation-map',
       softwareVersion: '0.5.9',
@@ -512,6 +515,7 @@ describe('buildDemPackage', () => {
       basename: 'site',
       worldOrigin: { x: 600000, y: 4000000 },
       isGeographic: false,
+      toLonLat,
       contourMethod: 'olv.contour.analytical@2',
       deliverablePurpose: 'survey-review',
       softwareVersion: '0.5.9',
@@ -527,7 +531,7 @@ describe('buildDemPackage', () => {
     expect(extractEntry(zip, 'site_Validation.json')).not.toBeNull();
     expect(extractEntry(zip, 'site_ContourStudio.json')).not.toBeNull();
     const readme = new TextDecoder().decode(extractEntry(zip, 'site_README.txt')!);
-    expect(readme).toMatch(/Cartographic\.dxf — omitted: Included only with a cartographic/);
+    expect(readme).toMatch(/Cartographic\.dxf: omitted\. Included only with a cartographic/);
     const prov = JSON.parse(new TextDecoder().decode(extractEntry(zip, 'site_Provenance.json')!));
     expect(prov.deliverablePurpose).toBe('survey-review');
     expect(prov.contourMethod).toBe('olv.contour.analytical@2');
@@ -582,7 +586,7 @@ describe('buildDemPackage', () => {
     });
     const readme = new TextDecoder().decode(extractEntry(zip, 'site-README.txt')!);
     expect(readme).toMatch(/Coverage mode/i);
-    expect(readme).toMatch(/Quality gate/i);
+    expect(readme).toMatch(/Quality check/i);
     expect(readme).toContain('2026-06-05T00:00:00.000Z');
     expect(readme).toContain('v0.4.1');
     // The unified provenance block carries the same verdicts every export shows.

@@ -11,7 +11,7 @@
  *   format 3  + GPS time + RGB
  *
  * `writeLas14` writes LAS 1.4 with the extended point record formats —
- * format 6 (no colour) or 7 (RGB). The extended records carry the FULL
+ * format 6 (no colour), 7 (RGB) or 8 (RGB and near-infrared). The extended records carry the FULL
  * 8-bit classification, where the legacy formats keep only its low 5 bits
  * (`class & 0x1f`, so 64 wraps to 0 rather than stopping at 31); this is
  * also the record family COPC requires, so the 1.4 writer is the foundation
@@ -39,9 +39,11 @@ import {
   roundHalfAwayFromZero,
   type Quantisation,
 } from './lasQuantisation';
-import { BUILD_IDENTITY, type BuildIdentity } from '../build/buildIdentity';
+import { BUILD_IDENTITY, treeMarker, type BuildIdentity } from '../build/buildIdentity';
 import { SCAN_ANGLE_EXTENDED_UNIT_DEG } from '../io/lasDecodeShared';
 import { compoundWkt, isUsableWkt, wktForEpsg } from '../io/epsgWkt';
+import { extraBytesRecordForRecords } from '../io/lasExtraBytes';
+import { CLASS_LOOKUP_RECORD_ID, encodeClassLookup, type ClassLookupEntry } from '../io/lasClassLookup';
 import { epsgCrsKind, isGeoTiffEpsgCode } from './epsg';
 
 const HEADER_SIZE = 227; // LAS 1.2 public header block
@@ -51,7 +53,7 @@ const EVLR_HEADER_SIZE = 60;
 /** Largest VLR payload: the record-length field is a uint16. */
 const VLR_PAYLOAD_MAX = 0xffff;
 const RECORD_LEN: Record<number, number> = { 0: 20, 1: 28, 2: 26, 3: 34 };
-const RECORD_LEN_14: Record<number, number> = { 6: 30, 7: 36 };
+const RECORD_LEN_14: Record<number, number> = { 6: 30, 7: 36, 8: 38 };
 /** Global-encoding bit 4 — declares the CRS VLR is OGC WKT (LAS 1.4 §2.2). */
 const GLOBAL_ENCODING_WKT = 0x10;
 /**
@@ -61,6 +63,11 @@ const GLOBAL_ENCODING_WKT = 0x10;
  * so writing the bit clear (the old default) mislabelled the time semantics.
  */
 const GLOBAL_ENCODING_GPS_STANDARD = 0x1;
+/**
+ * Global-encoding bit 3: the return numbers in the records were generated, not
+ * measured (LAS 1.3 and 1.4). LAS 1.2 has no such bit.
+ */
+const GLOBAL_ENCODING_SYNTHETIC_RETURNS = 0x8;
 
 export interface WriteLasOptions {
   /** EPSG to record in a GeoKeyDirectory VLR. Omitted → no CRS VLR. */
@@ -120,6 +127,26 @@ export interface WriteLasOptions {
    * description field reads `OpenLiDARViewer provenance`.
    */
   readonly provenance?: readonly string[] | null;
+  /**
+   * When the file is written, for the header's creation day and year (UTC).
+   * Absent ⇒ both stay 0, which the specification allows, so the same points
+   * give byte-identical output.
+   */
+  readonly createdAt?: Date | null;
+  /**
+   * Classification Lookup entries to write as a LASF_Spec record 0 VLR, the
+   * producer's descriptions of its class numbers. The caller decides which
+   * entries still apply (`classLookupPlan.ts`). Empty or absent writes none.
+   */
+  readonly classLookup?: readonly ClassLookupEntry[] | null;
+}
+
+/** Header creation day of year (1-366) and year in UTC, or 0 and 0 without a date. */
+export function lasCreationDate(d: Date | null | undefined): { day: number; year: number } {
+  if (!d || !Number.isFinite(d.getTime())) return { day: 0, year: 0 };
+  const year = d.getUTCFullYear();
+  const day = Math.floor((Date.UTC(year, d.getUTCMonth(), d.getUTCDate()) - Date.UTC(year, 0, 1)) / 86_400_000) + 1;
+  return { day, year };
 }
 
 /** LAS 1.4 options: everything LAS 1.2 takes, plus the OGC WKT CRS payload. */
@@ -135,6 +162,12 @@ export interface WriteLas14Options extends WriteLasOptions {
    * which strict readers report as a file with no CRS.
    */
   readonly wkt?: string | null;
+  /**
+   * Set global-encoding bit 3: the return numbers written were generated. The
+   * caller decides from the source's own declaration or from the step that
+   * made the return numbers; the writer never copies a source's word.
+   */
+  readonly syntheticReturnNumbers?: boolean;
 }
 
 /** Thrown by {@link writeLas14} when a georeferenced output has no WKT it can write. */
@@ -213,11 +246,13 @@ export function planLas14Crs(opts: WriteLas14Options): Las14CrsPlan {
   const given = opts.wkt != null && opts.wkt.trim().length > 0;
   const usable = given && isUsableWkt(opts.wkt);
   const fit = (wkt: string, origin: 'source' | 'constructed', compound: boolean): Las14CrsPlan => ({
-    ok: true, wkt, origin, compound, evlr: wkt.length + 1 > VLR_PAYLOAD_MAX, sourceWktRejected: given && !usable,
+    ok: true, wkt, origin, compound, evlr: utf8(wkt).length + 1 > VLR_PAYLOAD_MAX, sourceWktRejected: given && !usable,
   });
   const refuse = (message: string): Las14CrsPlan => ({ ok: false, message: `LAS 1.4 was not written. ${message}` });
 
-  const source = usable ? asciiFold((opts.wkt as string).trim()) : null;
+  // The source WKT is kept as written: names in it may hold any Unicode
+  // character, and the record stores them as UTF-8.
+  const source = usable ? (opts.wkt as string).trim() : null;
   if (source != null && COMPOUND_ROOT.test(source)) return fit(source, 'source', true);
   const stored = epsg != null ? wktForEpsg(epsg) : null;
   const horizontal = source ?? stored;
@@ -270,10 +305,25 @@ export function planLas14Crs(opts: WriteLas14Options): Las14CrsPlan {
   return fit(horizontal, origin, false);
 }
 
+const UTF8 = new TextEncoder();
+
+/** `text` as UTF-8 bytes. */
+function utf8(text: string): Uint8Array {
+  return UTF8.encode(text);
+}
+
+/**
+ * Write `text` into a fixed-width char field as UTF-8, NUL-padded. Text longer
+ * than the field is cut at the last whole character that fits, so no character
+ * is split or replaced. ASCII text is written byte for byte.
+ */
 function writeFixedString(bytes: Uint8Array, offset: number, len: number, text: string): void {
-  for (let i = 0; i < len; i++) {
-    bytes[offset + i] = i < text.length ? text.charCodeAt(i) & 0x7f : 0;
-  }
+  const encoded = utf8(text);
+  let end = Math.min(len, encoded.length);
+  // A UTF-8 continuation byte is 10xxxxxx: step back to a character start.
+  if (end < encoded.length) while (end > 0 && (encoded[end] & 0xc0) === 0x80) end--;
+  bytes.set(encoded.subarray(0, end), offset);
+  bytes.fill(0, offset + end, offset + len);
 }
 
 /** Generating Software is a 32-byte char field (LAS 1.2 §2.1, 1.4 §2.2). */
@@ -308,8 +358,7 @@ export function composeGeneratingSoftware(
   id: Pick<BuildIdentity, 'version' | 'commit' | 'dirty'> = BUILD_IDENTITY,
 ): string {
   const hasCommit = id.commit.length > 0 && id.commit !== 'unknown';
-  const dirtySuffix = id.dirty ? '+dirty' : '';
-  const commit = hasCommit ? `${id.commit}${dirtySuffix}` : null;
+  const commit = hasCommit ? `${id.commit}${treeMarker(id)}` : null;
   const candidates = [
     commit ? `${PRODUCT_NAME} ${id.version} ${commit}` : null,
     `${PRODUCT_NAME} ${id.version}`,
@@ -532,6 +581,21 @@ function writeTextAreaVlr(view: DataView, bytes: Uint8Array, p: number, text: st
   }
 }
 
+/** The Classification Lookup payload to write, or null for none. */
+function classLookupPayload(opts: WriteLasOptions): Uint8Array | null {
+  return opts.classLookup && opts.classLookup.length > 0 ? encodeClassLookup(opts.classLookup) : null;
+}
+
+/** Write a LASF_Spec Classification Lookup VLR (record id 0) starting at byte `p`. */
+function writeClassLookupVlr(view: DataView, bytes: Uint8Array, p: number, payload: Uint8Array): void {
+  view.setUint16(p, 0, true); // reserved
+  writeFixedString(bytes, p + 2, 16, 'LASF_Spec');
+  view.setUint16(p + 18, CLASS_LOOKUP_RECORD_ID, true);
+  view.setUint16(p + 20, payload.length, true);
+  writeFixedString(bytes, p + 22, 32, 'Classification');
+  bytes.set(payload, p + VLR_HEADER_SIZE);
+}
+
 /**
  * Write scale, offset, and max/min bounds — bytes 131–226, identical layout
  * in every LAS version (bounds are stored MAX-then-MIN per axis).
@@ -558,24 +622,45 @@ function writeScaleOffsetBounds(
 }
 
 /**
- * Tally points per return number into `slots` buckets, mirroring how the
- * record writer CLAMPS the per-point return field rather than wrapping it:
- * returns are 1-based; a missing attribute or a value below 1 clamps to slot 0
- * (return 1, matching `Math.max(1, r)` in the record); a value ABOVE the
- * histogram's range clamps to the TOP slot — the old code dropped those into
- * slot 0, so the header tally claimed first-returns that the records describe
- * as last-returns. (LAS 1.2's legacy histogram has 5 slots while its record
- * field clamps at 7; returns 6–7 land in the top slot — the closest honest
- * bucket a 5-slot histogram has. LAS 1.4's 15 slots match its field exactly.)
+ * The return number a record holds for stored value `r`, the same clamp both
+ * record writers apply: a value below 1 is raised to 1 (the converter warns
+ * about it) and one above the field's range `max` is clamped to `max` (LAS 1.2
+ * refuses that unless the request allows it).
  */
-function tallyByReturn(g: GlobalPoints, slots: number): Uint32Array {
+function writtenReturn(r: number, max: number): number {
+  return Math.min(max, Math.max(1, r));
+}
+
+/**
+ * Highest return number and number of returns a LAS 1.2 record is written
+ * with. Its fields have 3 bits, but LAS 1.2 defines a pulse of at most five
+ * returns, so a higher value is written as 5 (the converter refuses that unless
+ * the request allows it, and records it).
+ */
+const LEGACY_RETURN_MAX = 5;
+
+/**
+ * Count points per return number into `slots` header counts. Each count holds
+ * the points whose actual return number is exactly that number, so a reader of
+ * the header and a reader of the records agree for every return the field can
+ * hold. A return above `fieldMax` is written clamped and is counted only when
+ * `countClamped` is set: LAS 1.2 leaves it out, so a sixth return written as 5
+ * is never folded into count 5. LAS 1.4 has 15 counts for its 15 returns. A
+ * missing attribute writes return 1 everywhere.
+ */
+function tallyByReturn(
+  g: Pick<GlobalPoints, 'count' | 'returnNumber'>,
+  slots: number,
+  fieldMax: number,
+  countClamped: boolean,
+): Uint32Array {
   const byReturn = new Uint32Array(slots);
   if (g.returnNumber) {
     for (let i = 0; i < g.count; i++) {
-      const r = g.returnNumber[i];
-      if (r >= 1 && r <= slots) byReturn[r - 1]++;
-      else if (r > slots) byReturn[slots - 1]++;
-      else byReturn[0]++;
+      const actual = Math.max(1, g.returnNumber[i]);
+      if (actual > fieldMax && !countClamped) continue;
+      const r = writtenReturn(actual, fieldMax);
+      if (r <= slots) byReturn[r - 1]++;
     }
   } else {
     byReturn[0] = g.count;
@@ -607,8 +692,10 @@ export function writeLas(g: GlobalPoints, opts: WriteLasOptions = {}): Uint8Arra
   // stays first so readers that assume the GeoKeys lead still find them.
   const { text: descText, label: descLabel } = textArea(opts);
   const descVlrBytes = descText != null ? VLR_HEADER_SIZE + descText.length + 1 : 0;
-  const vlrCount = (geoKeys.length > 0 ? 1 : 0) + (descText != null ? 1 : 0);
-  const pointDataOffset = HEADER_SIZE + geoKeyVlrBytes + descVlrBytes;
+  const lookup = classLookupPayload(opts);
+  const lookupVlrBytes = lookup ? VLR_HEADER_SIZE + lookup.length : 0;
+  const vlrCount = (geoKeys.length > 0 ? 1 : 0) + (descText != null ? 1 : 0) + (lookup ? 1 : 0);
+  const pointDataOffset = HEADER_SIZE + geoKeyVlrBytes + descVlrBytes + lookupVlrBytes;
   const total = pointDataOffset + n * recLen;
 
   const buf = new ArrayBuffer(total);
@@ -630,8 +717,9 @@ export function writeLas(g: GlobalPoints, opts: WriteLasOptions = {}): Uint8Arra
   view.setUint8(25, 2); // version minor (LAS 1.2)
   writeFixedString(bytes, 26, 32, 'OpenLiDARViewer');
   writeFixedString(bytes, 58, GENERATING_SOFTWARE_BYTES, lasGeneratingSoftware());
-  view.setUint16(90, 0, true); // file creation day of year (deterministic)
-  view.setUint16(92, 0, true); // file creation year
+  const created = lasCreationDate(opts.createdAt);
+  view.setUint16(90, created.day, true); // file creation day of year (0 without a date)
+  view.setUint16(92, created.year, true); // file creation year
   view.setUint16(94, HEADER_SIZE, true); // header size
   view.setUint32(96, pointDataOffset, true); // offset to point data
   view.setUint32(100, vlrCount, true); // number of VLRs
@@ -639,8 +727,8 @@ export function writeLas(g: GlobalPoints, opts: WriteLasOptions = {}): Uint8Arra
   view.setUint16(105, recLen, true); // point data record length
   view.setUint32(107, n >>> 0, true); // legacy number of point records
 
-  // legacy number of points by return (5 × uint32) — tally by return number.
-  const byReturn = tallyByReturn(g, 5);
+  // Legacy number of points by return (5 x uint32): exact counts of returns 1 to 5.
+  const byReturn = tallyByReturn(g, 5, LEGACY_RETURN_MAX, false);
   for (let r = 0; r < 5; r++) view.setUint32(111 + r * 4, byReturn[r], true);
 
   writeScaleOffsetBounds(view, scale, offset, min, max);
@@ -653,6 +741,8 @@ export function writeLas(g: GlobalPoints, opts: WriteLasOptions = {}): Uint8Arra
   if (descText != null) {
     writeTextAreaVlr(view, bytes, HEADER_SIZE + geoKeyVlrBytes, descText, descLabel);
   }
+  // ── Classification Lookup VLR, after the description ──────────────────
+  if (lookup) writeClassLookupVlr(view, bytes, HEADER_SIZE + geoKeyVlrBytes + descVlrBytes, lookup);
 
   // ── Point records ──────────────────────────────────────────────────────
   const sx = scale[0];
@@ -664,9 +754,9 @@ export function writeLas(g: GlobalPoints, opts: WriteLasOptions = {}): Uint8Arra
     view.setInt32(rp + 4, roundHalfAwayFromZero((g.y[i] - offset[1]) / sy), true);
     view.setInt32(rp + 8, roundHalfAwayFromZero((g.z[i] - offset[2]) / sz), true);
     view.setUint16(rp + 12, g.intensity ? g.intensity[i] : 0, true);
-    // return bits: return number (1–7) | number of returns (1–7)
-    const rn = g.returnNumber ? Math.min(7, Math.max(1, g.returnNumber[i])) : 1;
-    const rc = g.returnCount ? Math.min(7, Math.max(1, g.returnCount[i])) : 1;
+    // return bits: return number (1–5) | number of returns (1–5)
+    const rn = g.returnNumber ? writtenReturn(g.returnNumber[i], LEGACY_RETURN_MAX) : 1;
+    const rc = g.returnCount ? writtenReturn(g.returnCount[i], LEGACY_RETURN_MAX) : 1;
     view.setUint8(
       rp + 14,
       (rn & 0x07) | ((rc & 0x07) << 3) | (bit(g.scanDirection, i) << 6) | (bit(g.edgeOfFlightLine, i) << 7),
@@ -687,16 +777,20 @@ export function writeLas(g: GlobalPoints, opts: WriteLasOptions = {}): Uint8Arra
     if (fmt === 1 || fmt === 3) {
       view.setFloat64(rp + 20, g.gpsTime ? g.gpsTime[i] : 0, true);
     }
-    if (fmt === 2 || fmt === 3) {
-      const co = fmt === 2 ? rp + 20 : rp + 28;
-      const c = g.colors as Uint8Array;
-      view.setUint16(co, c[i * 3] * 257, true);
-      view.setUint16(co + 2, c[i * 3 + 1] * 257, true);
-      view.setUint16(co + 4, c[i * 3 + 2] * 257, true);
-    }
+    if (fmt === 2 || fmt === 3) writeRgb(view, fmt === 2 ? rp + 20 : rp + 28, g, i);
   }
 
   return bytes;
+}
+
+/**
+ * One point's RGB: the stored 16-bit values when held, else 8 to 16 bit via
+ * x257 (v<<8 | v), which the reader's high-byte narrowing undoes exactly.
+ */
+function writeRgb(view: DataView, at: number, g: GlobalPoints, i: number): void {
+  for (let c = 0; c < 3; c++) {
+    view.setUint16(at + c * 2, g.rgb16 ? g.rgb16[i * 3 + c] : g.colors ? g.colors[i * 3 + c] * 257 : 0, true);
+  }
 }
 
 /** One flag bit (0 or 1) from an optional per-point array. */
@@ -718,21 +812,31 @@ function scanAngleExtended(a: Float32Array | undefined, i: number): number {
 
 /**
  * Choose the LAS 1.4 extended point format. GPS time is built into the
- * extended record, so colour is the only branch: 7 with RGB, 6 without.
+ * extended record: 8 with near-infrared, 7 with RGB, 6 without either.
  */
-export function pickPointFormat14(g: GlobalPoints): 6 | 7 {
+export function pickPointFormat14(g: GlobalPoints): 6 | 7 | 8 {
+  if (g.nir != null) return 8;
   return g.colors != null ? 7 : 6;
 }
 
-/** Serialise `g` to a LAS 1.4 file (point format 6 or 7). */
+/** Extra Bytes per point `g` carries, 0 when none or when they do not divide evenly. */
+function extraBytesWidth(g: GlobalPoints): number {
+  const e = g.extraBytes;
+  if (!e || g.count === 0 || e.length % g.count !== 0) return 0;
+  const width = e.length / g.count;
+  return RECORD_LEN_14[8] + width <= 0xffff ? width : 0;
+}
+
+/** Serialise `g` to a LAS 1.4 file (point format 6, 7 or 8). */
 export function writeLas14(g: GlobalPoints, opts: WriteLas14Options = {}): Uint8Array {
   const fmt = pickPointFormat14(g);
-  const recLen = RECORD_LEN_14[fmt];
+  const extra = extraBytesWidth(g);
+  const recLen = RECORD_LEN_14[fmt] + extra;
   const n = g.count;
   const geo = opts.isGeographic === true;
 
   // CRS: OGC WKT, required for point formats 6-10 (LAS 1.4 R15). The payload
-  // is null-terminated ASCII, hence the +1. A WKT too long for the uint16 VLR
+  // is null-terminated UTF-8, hence the +1. A WKT too long for the uint16 VLR
   // length goes in an extended VLR after the points instead.
   const plan = planLas14Crs(opts);
   if (!plan.ok) throw new LasCrsError(plan.message);
@@ -743,7 +847,10 @@ export function writeLas14(g: GlobalPoints, opts: WriteLas14Options = {}): Uint8
   // vertical datum and unit down with it (see buildVerticalGeoKeys).
   const geoKeys = wkt == null ? buildGeoKeys(opts, geo) : buildVerticalGeoKeys(opts);
   const geoKeyDataBytes = geoKeys.length > 0 ? 8 + geoKeys.length * 8 : 0;
-  const wktDataBytes = wkt != null ? wkt.length + 1 : 0;
+  // The WKT is written as UTF-8 and NUL-terminated; the record length counts
+  // encoded bytes, not characters.
+  const wktBytes = wkt != null ? utf8(wkt) : null;
+  const wktDataBytes = wktBytes != null ? wktBytes.length + 1 : 0;
   const wktVlrBytes = wkt != null && !wktInEvlr ? VLR_HEADER_SIZE + wktDataBytes : 0;
   const wktEvlrBytes = wktInEvlr ? EVLR_HEADER_SIZE + wktDataBytes : 0;
   const geoKeyVlrBytes = geoKeys.length > 0 ? VLR_HEADER_SIZE + geoKeyDataBytes : 0;
@@ -751,9 +858,17 @@ export function writeLas14(g: GlobalPoints, opts: WriteLas14Options = {}): Uint8
   // VLR(s) so nothing that navigates by the leading WKT/GeoKey VLR is disturbed.
   const { text: descText, label: descLabel } = textArea(opts);
   const descVlrBytes = descText != null ? VLR_HEADER_SIZE + descText.length + 1 : 0;
+  // Declared ranges are computed again over the records written: a clip or a
+  // sample keeps the parent's descriptor, whose ranges describe the parent.
+  const extraRecord = extra > 0 && g.extraBytesRecord
+    ? extraBytesRecordForRecords(g.extraBytesRecord, g.extraBytes!, extra, n)
+    : undefined;
+  const extraVlrBytes = extraRecord ? VLR_HEADER_SIZE + extraRecord.length : 0;
+  const lookup = classLookupPayload(opts);
+  const lookupVlrBytes = lookup ? VLR_HEADER_SIZE + lookup.length : 0;
   const vlrCount =
-    (wktVlrBytes > 0 ? 1 : 0) + (geoKeys.length > 0 ? 1 : 0) + (descText != null ? 1 : 0);
-  const pointDataOffset = HEADER_SIZE_14 + wktVlrBytes + geoKeyVlrBytes + descVlrBytes;
+    (wktVlrBytes > 0 ? 1 : 0) + (geoKeys.length > 0 ? 1 : 0) + (descText != null ? 1 : 0) + (extraRecord ? 1 : 0) + (lookup ? 1 : 0);
+  const pointDataOffset = HEADER_SIZE_14 + wktVlrBytes + geoKeyVlrBytes + descVlrBytes + extraVlrBytes + lookupVlrBytes;
   const evlrOffset = pointDataOffset + n * recLen;
   const total = evlrOffset + wktEvlrBytes;
 
@@ -768,17 +883,22 @@ export function writeLas14(g: GlobalPoints, opts: WriteLas14Options = {}): Uint8
   view.setUint16(4, 0, true); // file source id
   // Global encoding: bit 4 declares the CRS record is OGC WKT — required by the
   // spec for point formats 6+, and set only when a WKT record is written.
-  // Bit 0 = GPS Time Type: formats 6+ always carry GPS time, so declare Adjusted
-  // Standard GPS Time (the modern convention) unless a caller opts out.
-  const gpsBit14 = (opts.gpsStandardTime ?? true) ? GLOBAL_ENCODING_GPS_STANDARD : 0;
-  view.setUint16(6, (wkt != null ? GLOBAL_ENCODING_WKT : 0) | gpsBit14, true);
+  // Bit 0 = GPS Time Type: declare Adjusted Standard GPS Time (the modern
+  // convention) unless a caller opts out. Formats 6+ always have the field, but
+  // points that hold no time write 0 there, and 0 is no time of either kind,
+  // so the bit stays clear, as in LAS 1.2.
+  const gpsBit14 = g.gpsTime != null && (opts.gpsStandardTime ?? true) ? GLOBAL_ENCODING_GPS_STANDARD : 0;
+  // Bit 3 declares generated return numbers, when the caller says they are.
+  const syntheticBit = opts.syntheticReturnNumbers === true ? GLOBAL_ENCODING_SYNTHETIC_RETURNS : 0;
+  view.setUint16(6, (wkt != null ? GLOBAL_ENCODING_WKT : 0) | gpsBit14 | syntheticBit, true);
   // 8..23 Project ID GUID — left zero.
   view.setUint8(24, 1); // version major
   view.setUint8(25, 4); // version minor (LAS 1.4)
   writeFixedString(bytes, 26, 32, 'OpenLiDARViewer');
   writeFixedString(bytes, 58, GENERATING_SOFTWARE_BYTES, lasGeneratingSoftware());
-  view.setUint16(90, 0, true); // file creation day of year (deterministic)
-  view.setUint16(92, 0, true); // file creation year
+  const created = lasCreationDate(opts.createdAt);
+  view.setUint16(90, created.day, true); // file creation day of year (0 without a date)
+  view.setUint16(92, created.year, true); // file creation year
   view.setUint16(94, HEADER_SIZE_14, true); // header size
   view.setUint32(96, pointDataOffset, true); // offset to point data
   view.setUint32(100, vlrCount, true); // number of VLRs
@@ -799,7 +919,7 @@ export function writeLas14(g: GlobalPoints, opts: WriteLas14Options = {}): Uint8
     view.setUint32(243, 1, true);
   }
   view.setBigUint64(247, BigInt(n), true); // extended number of point records
-  const byReturn = tallyByReturn(g, 15); // 15 × uint64 extended by-return
+  const byReturn = tallyByReturn(g, 15, 15, true); // 15 × uint64 extended by-return
   for (let r = 0; r < 15; r++) view.setBigUint64(255 + r * 8, BigInt(byReturn[r]), true);
 
   // ── VLR: OGC WKT, or GeoKeyDirectory alone for a file with no WKT ───────
@@ -810,11 +930,8 @@ export function writeLas14(g: GlobalPoints, opts: WriteLas14Options = {}): Uint8
     view.setUint16(p + 18, 2112, true); // record id: OGC Coordinate System WKT
     view.setUint16(p + 20, wktDataBytes, true); // record length after header
     writeFixedString(bytes, p + 22, 32, 'OGC Coordinate System WKT');
-    // Payload — WKT is ASCII by construction; the trailing NUL terminator is
-    // the buffer's zero-init.
-    for (let i = 0; i < wkt.length; i++) {
-      bytes[p + VLR_HEADER_SIZE + i] = wkt.charCodeAt(i) & 0x7f;
-    }
+    // Payload: UTF-8; the trailing NUL terminator is the buffer's zero-init.
+    bytes.set(wktBytes!, p + VLR_HEADER_SIZE);
   }
   if (geoKeys.length > 0) {
     // Placed after the WKT VLR when both are present.
@@ -824,8 +941,19 @@ export function writeLas14(g: GlobalPoints, opts: WriteLas14Options = {}): Uint8
   if (descText != null) {
     writeTextAreaVlr(view, bytes, HEADER_SIZE_14 + wktVlrBytes + geoKeyVlrBytes, descText, descLabel);
   }
+  // ── Extra Bytes description (LASF_Spec record 4), copied as stored ─────
+  if (extraRecord) {
+    const p = HEADER_SIZE_14 + wktVlrBytes + geoKeyVlrBytes + descVlrBytes;
+    writeFixedString(bytes, p + 2, 16, 'LASF_Spec');
+    view.setUint16(p + 18, 4, true);
+    view.setUint16(p + 20, extraRecord.length, true);
+    writeFixedString(bytes, p + 22, 32, 'Extra Bytes');
+    bytes.set(extraRecord, p + VLR_HEADER_SIZE);
+  }
+  // ── Classification Lookup (LASF_Spec record 0), last of the VLRs ───────
+  if (lookup) writeClassLookupVlr(view, bytes, HEADER_SIZE_14 + wktVlrBytes + geoKeyVlrBytes + descVlrBytes + extraVlrBytes, lookup);
 
-  // ── Point records (extended layout, 30/36 bytes) ───────────────────────
+  // ── Point records (extended layout, 30/36/38 bytes) ───────────────────────
   const sx = scale[0];
   const sy = scale[1];
   const sz = scale[2];
@@ -836,7 +964,7 @@ export function writeLas14(g: GlobalPoints, opts: WriteLas14Options = {}): Uint8
     view.setInt32(rp + 8, roundHalfAwayFromZero((g.z[i] - offset[2]) / sz), true);
     view.setUint16(rp + 12, g.intensity ? g.intensity[i] : 0, true);
     // return bits: return number (1–15, bits 0–3) | number of returns (bits 4–7)
-    const rn = g.returnNumber ? Math.min(15, Math.max(1, g.returnNumber[i])) : 1;
+    const rn = g.returnNumber ? writtenReturn(g.returnNumber[i], 15) : 1;
     const rc = g.returnCount ? Math.min(15, Math.max(1, g.returnCount[i])) : 1;
     view.setUint8(rp + 14, (rn & 0x0f) | ((rc & 0x0f) << 4));
     // class flags (0-3) | scanner channel (4-5) | scan direction (6) |
@@ -857,14 +985,9 @@ export function writeLas14(g: GlobalPoints, opts: WriteLas14Options = {}): Uint8
     view.setInt16(rp + 18, scanAngleExtended(g.scanAngle, i), true);
     view.setUint16(rp + 20, g.pointSourceId ? g.pointSourceId[i] : 0, true);
     view.setFloat64(rp + 22, g.gpsTime ? g.gpsTime[i] : 0, true);
-    if (fmt === 7) {
-      // 8→16 bit via ×257 (= v<<8 | v) so the reader's high-byte narrowing
-      // recovers the original 8-bit value exactly.
-      const c = g.colors as Uint8Array;
-      view.setUint16(rp + 30, c[i * 3] * 257, true);
-      view.setUint16(rp + 32, c[i * 3 + 1] * 257, true);
-      view.setUint16(rp + 34, c[i * 3 + 2] * 257, true);
-    }
+    if (fmt !== 6) writeRgb(view, rp + 30, g, i);
+    if (g.nir) view.setUint16(rp + 36, g.nir[i], true);
+    if (extra > 0) bytes.set(g.extraBytes!.subarray(i * extra, (i + 1) * extra), rp + RECORD_LEN_14[fmt]);
   }
 
   // ── EVLR: OGC WKT too long for a VLR (record length is a uint64 here) ──
@@ -875,9 +998,7 @@ export function writeLas14(g: GlobalPoints, opts: WriteLas14Options = {}): Uint8
     view.setUint16(p + 18, 2112, true); // record id: OGC Coordinate System WKT
     view.setBigUint64(p + 20, BigInt(wktDataBytes), true);
     writeFixedString(bytes, p + 28, 32, 'OGC Coordinate System WKT');
-    for (let i = 0; i < wkt.length; i++) {
-      bytes[p + EVLR_HEADER_SIZE + i] = wkt.charCodeAt(i) & 0x7f;
-    }
+    bytes.set(wktBytes!, p + EVLR_HEADER_SIZE);
   }
 
   return bytes;

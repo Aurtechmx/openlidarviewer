@@ -3,9 +3,8 @@ import { dropDenseGridPly, showWorkspaceMode } from './helpers';
 
 /**
  * Annotation editing acceptance flows — the AnnotationPanel / AnnotationEditor
- * / AnnotationController accessibility and data-safety fixes from the fe-
- * annotations lane of the v0.7.0 audit. This file grows with each fix; today
- * it covers:
+ * / AnnotationController accessibility and data-safety fixes in v0.7.0.
+ * It covers:
  *
  *   - a panel action (delete, resolve/reopen, activate) restores keyboard
  *     focus to the equivalent control instead of stranding it on <body>;
@@ -402,10 +401,15 @@ test.describe('AnnotationEditor — repositions inside a short viewport', () => 
 
     const editor = page.locator('.olv-anno-editor');
     await expect(editor).toBeVisible();
-    const box = await editor.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.y).toBeGreaterThanOrEqual(0);
-    expect(box!.y + box!.height).toBeLessThanOrEqual(390);
+    // The card re-fits from a ResizeObserver, a frame after its content
+    // changes, so the box is polled until it sits inside the window rather
+    // than read once. Its top edge keeps the 8px margin even when the card is
+    // as tall as the window allows.
+    const fitsWindow = async (): Promise<boolean> => {
+      const box = await editor.boundingBox();
+      return box !== null && box.y >= 8 && box.y + box.height <= 390 - 8;
+    };
+    await expect.poll(fitsWindow).toBe(true);
 
     // Marking it a critical issue reveals the status row — a real height
     // change the card has to stay clamped through, not just on first open.
@@ -417,10 +421,12 @@ test.describe('AnnotationEditor — repositions inside a short viewport', () => 
     const legendClose = page.getByRole('button', { name: 'Hide colour legend' });
     if (await legendClose.isVisible()) await legendClose.click();
     await page.locator('.olv-anno-sev-critical').click();
-    const grown = await editor.boundingBox();
-    expect(grown).not.toBeNull();
-    expect(grown!.y).toBeGreaterThanOrEqual(0);
-    expect(grown!.y + grown!.height).toBeLessThanOrEqual(390);
+    await expect(page.locator('.olv-anno-editor-status')).toBeVisible();
+    await expect.poll(fitsWindow).toBe(true);
+    // The grown card is taller than this window, so it scrolls inside itself:
+    // Save stays in view at its foot, and the heading is still on screen.
+    await expect(page.locator('.olv-anno-editor-save')).toBeInViewport({ ratio: 1 });
+    await expect(page.locator('.olv-anno-editor-heading')).toBeInViewport({ ratio: 1 });
   });
 });
 
@@ -469,3 +475,23 @@ test('the editor keeps Save reachable on a phone', async ({ page }) => {
   await expect(editor).toBeHidden();
 });
 
+
+test('a long note shows its count, and one above the limit is refused rather than cut', async ({ page }) => {
+  await loadSampleAndAnnotate(page);
+  await openEditorNear(page);
+  await page.locator('.olv-anno-editor-title').fill('Long note');
+  const note = page.locator('.olv-anno-editor-note');
+  const count = page.locator('.olv-anno-editor-note-count');
+  await note.fill('a'.repeat(100_000));
+  await expect(count).toBeHidden();
+  await note.fill('a'.repeat(1_000_001));
+  await expect(count).toHaveText('1,000,001 of 1,000,000 characters');
+  await page.locator('.olv-anno-editor-save').click();
+  await expect(page.locator('.olv-anno-editor')).toBeVisible();
+  await expect(count).toHaveText('Not saved: this note has 1,000,001 characters and a note holds up to 1,000,000. Shorten it, then save.');
+  await expect(note).toHaveAttribute('aria-invalid', 'true');
+  await note.fill('a'.repeat(1_000_000));
+  await page.locator('.olv-anno-editor-save').click();
+  await expect(page.locator('.olv-anno-editor')).toBeHidden();
+  await expect(rowFor(page, 'Long note')).toBeVisible();
+});

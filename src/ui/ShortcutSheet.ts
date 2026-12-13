@@ -99,9 +99,9 @@ export class ShortcutSheet {
     });
 
     const hint = el('div', { className: 'olv-shortcuts-hint' }, [
-      el('span', { className: 'olv-shortcuts-hint-key', text: '?' }),
+      el('span', { className: 'olv-shortcuts-hint-key olv-key', text: '?' }),
       el('span', { text: 'open this sheet' }),
-      el('span', { className: 'olv-shortcuts-hint-key', text: 'Esc' }),
+      el('span', { className: 'olv-shortcuts-hint-key olv-key', text: 'Esc' }),
       el('span', { text: 'close' }),
     ]);
 
@@ -122,7 +122,7 @@ export class ShortcutSheet {
       titleEl,
       el('div', {
         className: 'olv-shortcuts-subtitle',
-        text: 'Every action — search by name, section, or key.',
+        text: 'Every action: search by name, section, or key.',
       }),
     ]);
     const header = el('div', { className: 'olv-shortcuts-header' }, [
@@ -241,7 +241,7 @@ export class ShortcutSheet {
         if (action.keys) {
           row.append(
             el('span', {
-              className: 'olv-shortcuts-row-key',
+              className: 'olv-shortcuts-row-key olv-key',
               text: formatShortcutKeys(action.keys),
             }),
           );

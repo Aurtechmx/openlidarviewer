@@ -6,7 +6,7 @@
 
 import { el } from '../dom';
 
-export interface SunValues {
+interface SunValues {
   readonly strength: number;
   readonly azimuthDeg: number;
   readonly altitudeDeg: number;
@@ -20,7 +20,7 @@ export interface SunShadingControl {
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'] as const;
 
 /** The eight-point name of an azimuth. */
-export function compassName(azimuthDeg: number): string {
+function compassName(azimuthDeg: number): string {
   return COMPASS[Math.round((((azimuthDeg % 360) + 360) % 360) / 45) % 8];
 }
 

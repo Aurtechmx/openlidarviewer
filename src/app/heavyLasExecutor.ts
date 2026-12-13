@@ -51,6 +51,7 @@ import {
   liveStoreNames,
   removeStoreIfIdle,
 } from '../io/heavy/oocStoreLiveness';
+import { rememberCloudFile } from '../io/sourceFiles';
 import { OlvTileSource, PreviewCloudSource } from '../io/heavy/OlvTileSource';
 import { buildPreviewSample } from '../io/heavy/previewSampler';
 import { TileChunkDecoder } from '../io/heavy/tileChunkDecoder';
@@ -149,8 +150,8 @@ function describeUnchunkableLaz(fileName: string, reason: string): string {
   return (
     `${fileName} is a LAZ too large to open in one piece, and it has no usable chunk table ` +
     `for random access (${reason}), so it cannot be streamed out of core. ` +
-    'Convert it to COPC or EPT (with PDAL or untwine) and open that instead, which streams ' +
-    'from the file and writes no local cache.'
+    'Convert it to COPC or EPT (with PDAL or untwine) and open that. The converted file streams from ' +
+    'disk and writes no local cache.'
   );
 }
 
@@ -264,6 +265,7 @@ async function reopenFromCache(
       await releaseResidency?.();
     },
   });
+  rememberCloudFile(source, file);
   const decoder = new TileChunkDecoder(reader.schema, reader.recordBytes);
   return { source, decoder };
 }
@@ -388,9 +390,15 @@ async function recordAndEvict(
  * record in the file and opens it as an ordinary scan whose source count is the
  * file's own. `verdict` says why, and the notice says so once it is open.
  */
-function openSampleInstead(name: string, verdict: StoragePreflightVerdict | null, replace?: HeavyReplacePlan): HeavyOpenResult {
-  const notice = (shown: number, declared: number | null): string => storageSampleNotice(verdict, name, shown, declared);
+function openSampleInstead(name: string, verdict: StoragePreflightVerdict | null, replace?: HeavyReplacePlan, ranOut = false): HeavyOpenResult {
+  const notice = (shown: number, declared: number | null, decoded?: number): string => storageSampleNotice(verdict, name, shown, declared, ranOut, decoded);
   return replace ? { status: 'sample', verdict, replaced: replace.outcome, notice } : { status: 'sample', verdict, notice };
+}
+
+/** Whether a build fault is the browser refusing storage. */
+function isOutOfStorage(err: unknown): boolean {
+  const name = (err as { name?: unknown } | null)?.name;
+  return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED';
 }
 
 export async function executeHeavyLasBuild(
@@ -548,6 +556,8 @@ export async function executeHeavyLasBuild(
         name: file.name,
         sample,
       });
+      // The export reads the file again, so the preview holds it as the index will.
+      rememberCloudFile(previewSource, file);
       const previewDecoder = new TileChunkDecoder(sample.schema, sample.recordBytes);
       await attachStreamingScan(previewSource, previewDecoder, deps, signal);
       deps.setPhase(PREVIEW_PHASE_LABEL);
@@ -561,6 +571,7 @@ export async function executeHeavyLasBuild(
     if (deps.debug) console.warn('[heavy-las] preview sample skipped', err);
   }
 
+  let building = true;
   try {
     // While a preview is on screen the phase must keep saying it is a sample and
     // the full index is still building, so the user never reads the preview as
@@ -576,6 +587,7 @@ export async function executeHeavyLasBuild(
       onPhase: (phase) => deps.setPhase(phaseFor(phase)),
       signal,
     });
+    building = false;
     // The worker has already PROMOTED the store by the time it resolves, so an
     // abort here is not free: the promoted store is on disk and nothing owns it
     // yet. Delete it before returning, or a cancel right after promotion leaks
@@ -622,6 +634,7 @@ export async function executeHeavyLasBuild(
         }
       },
     });
+    rememberCloudFile(source, file);
     const decoder = new TileChunkDecoder(reader.schema, reader.recordBytes);
 
     // Between here and a successful attach the promoted store is owned by
@@ -658,6 +671,13 @@ export async function executeHeavyLasBuild(
     teardownPreview(previewAttached, deps);
     if (signal.aborted || isCancel(err)) {
       return { status: 'cancelled' };
+    }
+    // The estimate said the index would fit and the browser then refused the
+    // writes. The partial store is already deleted, so this is the same case as
+    // too little storage: the file opens as a sample.
+    if (building && isOutOfStorage(err)) {
+      if (deps.debug) console.warn('[heavy-las] out of storage; opening a sample', err);
+      return openSampleInstead(file.name, verdict, replace, true);
     }
     if (deps.debug) console.warn('[heavy-las] out-of-core open failed; refusing', err);
     return { status: 'failed', heavy: true, error: err };

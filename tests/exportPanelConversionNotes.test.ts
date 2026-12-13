@@ -15,6 +15,7 @@ import {
   pickFormat,
   checkRow,
   setCheckbox,
+  tickShown,
   panelFor,
   exportStatus as status,
   pressExport,
@@ -41,6 +42,11 @@ function lossyCloud(): PointCloud {
     classificationFlags: Uint8Array.from([8, 0]),
     scanAngle: Float32Array.from([120, 5]),
     scannerChannel: Uint8Array.from([2, 0]),
+    // The other acquisition fields of a format 6 source, held as the export's
+    // re-read leaves them, so only the four losses under test are reported.
+    userData: Uint8Array.from([0, 0]),
+    scanDirection: Uint8Array.from([0, 0]),
+    edgeOfFlightLine: Uint8Array.from([0, 0]),
     sourceFormat: 'las',
     name: 'survey.las',
     metadata: { pointFormat: 6 },
@@ -48,15 +54,22 @@ function lossyCloud(): PointCloud {
 }
 
 const notes = (root: FakeEl): FakeEl | undefined => root.findByClass('olv-export-notes')[0];
+
+/** Export once to be refused, then tick the three boxes the refusal names. */
+async function refuseThenAllow(root: FakeEl): Promise<void> {
+  pickFormat(root, 'LAS 1.2');
+  await pressExport(root);
+  expect(hoisted.downloads).toEqual([]);
+  tickShown(root, LEGACY_CLASS_WRAP_OPT_IN);
+  tickShown(root, LEGACY_ACQUISITION_LOSS_OPT_IN);
+  tickShown(root, LEGACY_OVERLAP_DROP_OPT_IN);
+}
 const noteTexts = (root: FakeEl): string[] => root.findByClass('olv-conv-note').map((n) => n.textContent);
 
 describe('ExportPanel: every warning is listed', () => {
   it('shows all four warnings and a count in the status line', async () => {
     const root = await panelFor(lossyCloud());
-    pickFormat(root, 'LAS 1.2');
-    setCheckbox(root, LEGACY_CLASS_WRAP_OPT_IN, true);
-    setCheckbox(root, LEGACY_ACQUISITION_LOSS_OPT_IN, true);
-    setCheckbox(root, LEGACY_OVERLAP_DROP_OPT_IN, true);
+    await refuseThenAllow(root);
     await pressExport(root);
 
     expect(hoisted.downloads).toHaveLength(1);
@@ -83,10 +96,7 @@ describe('ExportPanel: every warning is listed', () => {
 
   it('clears the list when the next export is refused', async () => {
     const root = await panelFor(lossyCloud());
-    pickFormat(root, 'LAS 1.2');
-    setCheckbox(root, LEGACY_CLASS_WRAP_OPT_IN, true);
-    setCheckbox(root, LEGACY_ACQUISITION_LOSS_OPT_IN, true);
-    setCheckbox(root, LEGACY_OVERLAP_DROP_OPT_IN, true);
+    await refuseThenAllow(root);
     await pressExport(root);
     expect(noteTexts(root)).toHaveLength(4);
     setCheckbox(root, LEGACY_ACQUISITION_LOSS_OPT_IN, false);
@@ -97,19 +107,22 @@ describe('ExportPanel: every warning is listed', () => {
 });
 
 describe('ExportPanel: the acquisition-loss opt-in', () => {
-  it('is shown only for LAS 1.2', async () => {
+  it('is shown once a LAS 1.2 refusal names it', async () => {
     const root = await panelFor(lossyCloud());
     const row = (): FakeEl | undefined => checkRow(root, LEGACY_ACQUISITION_LOSS_OPT_IN);
     expect(row()!.hidden).toBe(true);
     pickFormat(root, 'LAS 1.2');
+    expect(row()!.hidden).toBe(true);
+    await pressExport(root);
     expect(row()!.hidden).toBe(false);
   });
 
   it('refuses the write without it, names the control, and writes no file', async () => {
     const root = await panelFor(lossyCloud());
     pickFormat(root, 'LAS 1.2');
-    setCheckbox(root, LEGACY_CLASS_WRAP_OPT_IN, true);
-    setCheckbox(root, LEGACY_OVERLAP_DROP_OPT_IN, true);
+    await pressExport(root);
+    tickShown(root, LEGACY_CLASS_WRAP_OPT_IN);
+    tickShown(root, LEGACY_OVERLAP_DROP_OPT_IN);
     await pressExport(root);
     expect(hoisted.downloads).toEqual([]);
     expect(status(root).className).toContain('is-error');

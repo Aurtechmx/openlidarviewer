@@ -10,7 +10,8 @@
  */
 
 import type { Viewer } from '../render/Viewer';
-import { pickRedo, pickUndo, withSuppressed } from '../ui/undoRouter';
+import { lastClassEditScan, pickRedo, pickUndo, withSuppressed } from '../ui/undoRouter';
+import { classStepMessage, type ClassStepSummary } from '../render/measure/classEditHistory';
 
 /** The viewer surface the two histories live on. `Viewer` satisfies it structurally. */
 export type EditHistoryViewer = Pick<
@@ -34,14 +35,21 @@ export function undoLastEdit(d: EditHistoryDeps): boolean {
   if (d.blocked()) return false;
   const viewer = d.viewer();
   const id = d.activeId();
+  // The class edit touched last is on another scan: say so rather than undo an annotation instead.
+  const elsewhere = lastClassEditScan();
+  if (elsewhere && elsewhere !== id && viewer.canUndoClassification(elsewhere)) {
+    d.toast('The last class edit is on another scan. Make that scan active to undo it.');
+    return false;
+  }
   const pick = pickUndo(viewer.annotate.canUndo, !!id && viewer.canUndoClassification(id));
   if (!pick) return false;
+  let step: ClassStepSummary | null = null;
   withSuppressed(() => {
-    if (pick === 'classification' && id) viewer.undoClassification(id);
+    if (pick === 'classification' && id) step = viewer.undoClassification(id) ?? null;
     else viewer.annotate.undo();
   });
   if (pick === 'classification') d.refreshClassUi();
-  d.toast(pick === 'classification' ? 'Undid class edit.' : 'Undid annotation edit.');
+  d.toast(pick === 'classification' ? classStepMessage('undo', step) : 'Undid annotation edit.');
   return true;
 }
 
@@ -52,11 +60,31 @@ export function redoLastEdit(d: EditHistoryDeps): boolean {
   const id = d.activeId();
   const pick = pickRedo(viewer.annotate.canRedo, !!id && viewer.canRedoClassification(id));
   if (!pick) return false;
+  let step: ClassStepSummary | null = null;
   withSuppressed(() => {
-    if (pick === 'classification' && id) viewer.redoClassification(id);
+    if (pick === 'classification' && id) step = viewer.redoClassification(id) ?? null;
     else viewer.annotate.redo();
   });
   if (pick === 'classification') d.refreshClassUi();
-  d.toast(pick === 'classification' ? 'Redid class edit.' : 'Redid annotation edit.');
+  d.toast(pick === 'classification' ? classStepMessage('redo', step) : 'Redid annotation edit.');
+  return true;
+}
+
+export interface DeleteSelectionDeps {
+  readonly annotate: () => Pick<Viewer['annotate'], 'selectedId' | 'remove'>;
+  /** True while a dialog that owns the keys is open (Help). */
+  readonly blocked: () => boolean;
+  /** Measure, Inspect, a lasso or a reclassify owns the clicks: Delete is that tool's key, not the annotation's. */
+  readonly otherToolActive: () => boolean;
+  readonly toast: (message: string) => void;
+}
+
+/** Delete or Backspace: remove the selected annotation and say how to bring it back. True when one was removed. */
+export function deleteSelectedAnnotation(d: DeleteSelectionDeps): boolean {
+  const annotate = d.annotate();
+  const id = annotate.selectedId;
+  if (!id || d.blocked() || d.otherToolActive()) return false;
+  annotate.remove(id);
+  d.toast('Annotation deleted. Press Ctrl/Cmd+Z to undo.');
   return true;
 }

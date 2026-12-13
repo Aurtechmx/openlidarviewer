@@ -33,6 +33,11 @@ export class InstrumentedRangeSource implements RangeSource {
     return this._inner.size();
   }
 
+  /** The inner source's strong `ETag`, so a benchmarked stream records the same identity. */
+  strongEtag(): string | null {
+    return (this._inner as { strongEtag?(): string | null }).strongEtag?.() ?? null;
+  }
+
   async readRange(
     offset: number,
     length: number,

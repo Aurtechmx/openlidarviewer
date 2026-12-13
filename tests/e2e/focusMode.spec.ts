@@ -30,7 +30,7 @@ async function loadScan(page: Page, theme = 'dark', url = '/'): Promise<void> {
  * Focus mode is responsible for (rails, their grabbers, the visible header
  * controls, the renderer chip). Sampled on a 4 px grid so overlaps count once.
  */
-async function clearArea(page: Page): Promise<{ canvas: number; clear: number; band: number }> {
+async function clearArea(page: Page): Promise<{ canvas: number; clear: number; band: number; full: number }> {
   return page.evaluate(() => {
     const c = document.querySelector('canvas')!.getBoundingClientRect();
     const sel = '.olv-left-panels, .olv-right-rail, .olv-rail-tab, .olv-right-rail-tab, .olv-backend, .olv-wordmark, .olv-topbar-right > *';
@@ -58,7 +58,7 @@ async function clearArea(page: Page): Promise<{ canvas: number; clear: number; b
       else rightEdge = Math.min(rightEdge, r.left);
     }
     const canvas = Math.round(c.width * c.height);
-    return { canvas, clear: Math.round(canvas - covered * step * step), band: Math.round(rightEdge - leftEdge) };
+    return { canvas, clear: Math.round(canvas - covered * step * step), band: Math.round(rightEdge - leftEdge), full: Math.round(c.width) };
   });
 }
 
@@ -97,7 +97,11 @@ for (const viewport of DESKTOP) {
       console.log(`[focus-area] ${viewport.width}x${viewport.height} ${theme} canvas=${before.canvas} clearOff=${before.clear} clearOn=${after.clear} gain=${after.clear - before.clear} (${(((after.clear - before.clear) / before.clear) * 100).toFixed(1)}%) bandOff=${before.band} bandOn=${after.band}`);
 
       expect(after.clear).toBeGreaterThan(before.clear * 1.15);
-      expect(after.band).toBeGreaterThan(before.band);
+      // At mid height a rail may already sit outside the band (a tall tablet
+      // can open with the band spanning the canvas). The band then has to stay
+      // full; when a rail takes part of it, Focus has to widen it.
+      if (before.band >= before.full) expect(after.band).toBe(after.full);
+      else expect(after.band).toBeGreaterThan(before.band);
       // The orbit/walk/fly/pan card, the dock and the state strip stay.
       await expect(page.locator('.olv-navbar')).toBeVisible();
       await expect(page.locator('.olv-dock')).toBeVisible();

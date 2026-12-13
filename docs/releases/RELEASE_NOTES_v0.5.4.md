@@ -198,7 +198,7 @@ chunk, and the new provenance/disclosure headers live in the lazy exporters
 chunk, so the startup shell stayed flat). The figure step of `npm run
 repro` needs Python + matplotlib; the metrics table is written without it.
 
-See [CHANGELOG.md](./CHANGELOG.md) for the full list.
+See [CHANGELOG.md](../../CHANGELOG.md) for the full list.
 
 ## Deploy
 

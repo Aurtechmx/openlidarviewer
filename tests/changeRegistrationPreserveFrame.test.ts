@@ -142,7 +142,7 @@ describe('georeferenced pairs keep their supplied coordinates', () => {
           expect(Math.sign(r.rasterMeanM)).toBe(Math.sign(upliftM));
           expect(r.panel[0]).toMatch(/Registration: not estimated/);
           expect(r.panel[0]).toMatch(/uncertainty is not quantified/);
-          expect(r.panel[1]).toMatch(/not estimated .*registration uncertainty not quantified/);
+          expect(r.panel[1]).toMatch(/not estimated\. .*registration uncertainty not quantified/);
           // σreg stays missing, so the level of detection is a lower bound.
           expect(r.cmp.levelOfDetection.basis).toBe('incomplete');
           expect(r.panel.join('\n')).not.toMatch(/\d+\.\d+ m shift/);
@@ -254,6 +254,6 @@ describe('partial overlap', () => {
     expect(r.alignment.lowOverlap).toBe(true);
     expect(r.alignment.overlapFraction).toBeLessThan(0.5);
     expect(r.aligned).toBe(after);
-    expect(r.panel[0]).toMatch(/Alignment: withheld — only \d+% of the sampled points registered/);
+    expect(r.panel[0]).toMatch(/Alignment: withheld\. Only \d+% of the sampled points registered/);
   });
 });

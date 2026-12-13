@@ -12,6 +12,7 @@ import { performance } from 'node:perf_hooks';
 import { stockpileAreaGrid } from '../../src/render/measure/stockpileAreaGrid';
 import { stockpileVolume } from '../../src/render/measure/stockpileVolume';
 import { presentStockpileAreaGrid } from '../../src/render/measure/stockpilePresenter';
+import { INTERPOLATED_WITHHOLD } from '../../src/render/measure/volume';
 import type { Vec3 } from '../../src/render/navMath';
 
 const ENABLED = process.env.STOCKPILE_BENCH === '1';
@@ -47,7 +48,13 @@ describe.skipIf(!ENABLED)('stockpile estimator cost', () => {
       let gridV = 0, pointV = 0, presV = 0, cell = 0;
       for (let r = 0; r < 3; r++) {
         let t0 = performance.now();
-        const g = stockpileAreaGrid({ points, polygon: poly2, base: { kind: 'constant', zM: 0 } });
+        // The presenter's own grid settings, so the two volumes it is compared
+        // with below are the same estimate: interior gaps interpolated, withheld
+        // past the same interpolated share.
+        const g = stockpileAreaGrid({
+          points, polygon: poly2, base: { kind: 'constant', zM: 0 },
+          interpolateGaps: true, maxInterpolatedFraction: INTERPOLATED_WITHHOLD,
+        });
         t.grid.push(performance.now() - t0); gridV = g.fillM3; cell = g.cellSizeM;
         t0 = performance.now();
         const p = stockpileVolume({ polygon, positions, base: { mode: 'explicit', z: 0 } });

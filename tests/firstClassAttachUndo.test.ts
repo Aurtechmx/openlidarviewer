@@ -78,7 +78,7 @@ describe('first classification attach', () => {
   it('the Viewer records the attach and drops aClass when it is undone', () => {
     const src = readFileSync(resolve(__dirname, '../src/render/Viewer.ts'), 'utf8');
     const apply = src.slice(src.indexOf('applyDerivedClassification(id: string'));
-    expect(apply.slice(0, 1200)).toMatch(/recordClassAttach\(this\._historyFor\(id\), cloud, codes, method\)/);
+    expect(apply.slice(0, 1200)).toMatch(/recordClassAttach\(this\._historyFor\(id\), cloud, codes, method, run\)/);
     expect(src).toMatch(/deleteAttribute\('aClass'\)/);
   });
 });

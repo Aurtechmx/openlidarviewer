@@ -44,7 +44,7 @@ export const CRITERIA_CAL_V1 = Object.freeze({
 
 const ARM = { off: 'fixed', on: 'calibrated' };
 const KEY = process.env.OLV_GOV_AB_DATASET ?? 'A';
-const MACHINE = process.env.OLV_NAV_MACHINE ?? 'mbp-local';
+const MACHINE = process.env.OLV_NAV_MACHINE ?? 'dev-machine';
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const TRAJECTORY_COUNT = 5;
 /**

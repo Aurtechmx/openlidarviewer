@@ -30,7 +30,7 @@ import { isEditableTarget, isTypingTarget, measureKeyAction } from './shortcuts'
 import { CAMERA_PRESET_KEY } from '../render/camera/cameraPresets';
 // The global Undo and Redo handlers' bodies, re-exported here so the shell
 // reaches them through the module that already defines `GlobalActionHandlers`.
-export { undoLastEdit, redoLastEdit, type EditHistoryDeps } from '../app/editHistoryActions';
+export { undoLastEdit, redoLastEdit, deleteSelectedAnnotation, type EditHistoryDeps } from '../app/editHistoryActions';
 
 /** A key-event shape a `KeyMatch` is tested against. */
 type KeyEventLike = Pick<
@@ -304,6 +304,8 @@ export interface GlobalActionHandlers {
   onAnnotate: () => void;
   onMeasure: () => void;
   onInspect: () => void;
+  /** The live probe on or off (desktop); absent where the probe is not offered. */
+  onProbe?: () => void;
   onSaveView: () => void;
   onDeleteSelection: () => void;
   onToggleHelp: () => void;
@@ -325,6 +327,8 @@ export interface KeyBindingDeps {
   // Universal Escape (120). Returns true when Escape was spent on something
   // the location bar's Back must not also act on (Focus mode's exit).
   onEscape: () => boolean | void;
+  /** A volume or reclassify lasso is armed: Esc then exits it from a focused class picker too. */
+  lassoArmed?: () => boolean;
   // Lasso toggle — L (200)
   toggleLasso: () => void;
   // Camera presets — T / O / P (210)
@@ -342,6 +346,18 @@ export interface KeyBindingDeps {
   toggleReferencePlane: () => void;
   // Global actions (600+) — null until the full app wires them
   globalActions: () => GlobalActionHandlers | null;
+  /** Walk or Fly, where WASD moves the camera, so bare A is a strafe, not Annotate. */
+  isKeyMoveMode?: () => boolean;
+  /** The viewer's tool mode ('none', 'annotate', 'lasso', ...). Delete removes the
+   *  selected annotation only with no tool, the probe, or Annotate. */
+  toolMode?: () => string;
+}
+
+/** A focused control that accepts no typed text: a select, checkbox or radio. */
+function takesNoText(target: EventTarget | null): boolean {
+  const t = target as { tagName?: string; type?: string } | null;
+  if (t?.tagName === 'SELECT') return true;
+  return t?.tagName === 'INPUT' && (t.type === 'checkbox' || t.type === 'radio');
 }
 
 /** The inline focus guard main.ts:872 / :901 / :1860 used: the event target
@@ -368,12 +384,13 @@ export function buildViewerKeyBindings(
     // ── main.ts:753 group (isEditableTarget guard on all three) ──────────
     {
       id: 'space-reorient',
-      help: 'Hold while a tool is active to orbit or pan, then release to resume.',
+      help: 'Hold while a tool is active to orbit or pan, then release to resume. Move view on the tool pill does the same without a key.',
       match: { code: 'Space' },
       priority: 100,
       contextTag: 'tool-active',
       displayKeys: 'Space (hold)',
-      when: (ctx) => !ctx.isEditable && ctx.isToolActive(),
+      // The armed lasso pauses too: its pill has Move view, as the modal tools' pills do.
+      when: (ctx) => !ctx.isEditable && (ctx.isToolActive() || deps.toolMode?.() === 'lasso'),
       run: (_ctx, e) => {
         // Always consumes while a tool is active — even on auto-repeat — so the
         // page never scrolls; only the leading press pauses the tool.
@@ -383,8 +400,8 @@ export function buildViewerKeyBindings(
     },
     {
       id: 'measure-polygon-keys',
-      help: 'While measuring: finish the shape, undo the last point.',
-      match: { key: ['Enter', 'Backspace', 'z', 'Z'] },
+      help: 'While measuring: finish the shape, undo the last point, or with none placed the last save or vertex move.',
+      match: { key: ['Enter', 'Backspace', 'z', 'Z', 'y', 'Y'] },
       priority: 110,
       contextTag: 'measure',
       displayKeys: 'Enter / Backspace / ⌘Z',
@@ -393,6 +410,7 @@ export function buildViewerKeyBindings(
         const action = measureKeyAction(e, deps.isDrafting());
         if (!action) return false; // Enter with nothing drafted falls through
         if (action === 'finish') deps.measureFinish();
+        else if (action === 'redo') deps.toast('Nothing to redo in this measurement.');
         else deps.measureUndoPoint();
         return true;
       },
@@ -406,7 +424,10 @@ export function buildViewerKeyBindings(
       displayKeys: 'Esc',
       // The original handler never called preventDefault on Escape.
       preventDefault: false,
-      when: (ctx) => !ctx.isEditable,
+      // A focused select, checkbox or radio would otherwise trap Esc while the
+      // lasso is armed (picking the target class or ticking Keep drawing leaves
+      // focus there). They take no text. Text fields keep it.
+      when: (ctx, e) => !ctx.isEditable || (takesNoText(e.target) && deps.lassoArmed?.() === true),
       run: (_ctx, e) => {
         if (deps.onEscape() === true) e.preventDefault();
         return true;
@@ -423,8 +444,8 @@ export function buildViewerKeyBindings(
       // The original L branch did NOT call preventDefault.
       preventDefault: false,
       when: (_ctx, e) => !targetIsField(e),
-      run: () => {
-        deps.toggleLasso();
+      run: (_ctx, e) => {
+        if (!e.repeat) deps.toggleLasso(); // a held key toggles once
         return true;
       },
     },
@@ -550,11 +571,13 @@ export function buildViewerKeyBindings(
       priority: 610,
       contextTag: 'global',
       displayKeys: 'A',
-      when: (ctx) => !ctx.isTyping,
-      run: () => {
+      // In Walk or Fly the camera owns A (strafe left), so the key goes to it,
+      // except to turn Annotate off (navigation is frozen while it is on).
+      when: (ctx) => !ctx.isTyping && (deps.isKeyMoveMode?.() !== true || deps.toolMode?.() === 'annotate'),
+      run: (_ctx, e) => {
         const h = deps.globalActions();
         if (!h) return false;
-        h.onAnnotate();
+        if (!e.repeat) h.onAnnotate(); // a held key toggles once
         return true;
       },
     },
@@ -566,10 +589,10 @@ export function buildViewerKeyBindings(
       contextTag: 'global',
       displayKeys: 'M',
       when: (ctx) => !ctx.isTyping,
-      run: () => {
+      run: (_ctx, e) => {
         const h = deps.globalActions();
         if (!h) return false;
-        h.onMeasure();
+        if (!e.repeat) h.onMeasure();
         return true;
       },
     },
@@ -581,10 +604,10 @@ export function buildViewerKeyBindings(
       contextTag: 'global',
       displayKeys: 'I',
       when: (ctx) => !ctx.isTyping,
-      run: () => {
+      run: (_ctx, e) => {
         const h = deps.globalActions();
         if (!h) return false;
-        h.onInspect();
+        if (!e.repeat) h.onInspect();
         return true;
       },
     },
@@ -604,13 +627,29 @@ export function buildViewerKeyBindings(
       },
     },
     {
+      id: 'tool-probe',
+      help: 'Turn the live probe on or off: hover the scan to read each point, click one to pin it in Inspect.',
+      match: { key: ['e', 'E'], bareOnly: true },
+      priority: 614,
+      contextTag: 'global',
+      displayKeys: 'E',
+      when: (ctx) => !ctx.isTyping,
+      run: (_ctx, e) => {
+        const h = deps.globalActions();
+        if (!h?.onProbe) return false;
+        if (!e.repeat) h.onProbe(); // a held key toggles once
+        return true;
+      },
+    },
+    {
       id: 'delete-selection',
       help: 'Remove the selected annotation.',
       match: { key: ['Delete', 'Backspace'], bareOnly: true },
       priority: 615,
       contextTag: 'global',
       displayKeys: 'Delete / Backspace',
-      when: (ctx) => !ctx.isTyping,
+      // Another tool open (Measure, Inspect, Lasso, Slice) keeps the annotation: the user cannot see or undo it from there.
+      when: (ctx) => !ctx.isTyping && ['none', 'probe', 'annotate'].includes(deps.toolMode?.() ?? (ctx.isToolActive() ? 'tool' : 'none')),
       run: () => {
         const h = deps.globalActions();
         if (!h) return false;
@@ -638,6 +677,17 @@ export function buildViewerKeyBindings(
       priority: 10_000,
       contextTag: 'camera-nav',
       displayKeys: '1–4 / R F H G / WASD / Arrows',
+      reservedOnly: true,
+      when: () => false,
+      run: () => false,
+    },
+    {
+      id: 'reserved-inspect-copy',
+      help: 'While Inspect holds a point: copy the point card, unless text is selected.',
+      match: { key: ['c', 'C'], ctrlOrMeta: true },
+      priority: 10_002,
+      contextTag: 'tool-mode',
+      displayKeys: '⌘C / Ctrl+C',
       reservedOnly: true,
       when: () => false,
       run: () => false,

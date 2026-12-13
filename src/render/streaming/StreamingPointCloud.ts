@@ -20,6 +20,10 @@ import type {
   StreamingNodeRecord,
 } from '../../io/copc/copcTypes';
 import type { ChunkDecodeMetadata } from '../../io/copc/copcChunkDecode';
+import { recordValidityColumns } from '../../io/lasDecodeShared';
+import { GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD, ValidityEvidence, type ValidityColumns } from '../../io/lasExtraBytes';
+import type { DecodedChunk } from '../../io/copc/copcChunkDecode';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID } from '../../model/PointCloud';
 import type { NodeCounts } from './StreamingNodeStore';
 import type {
   StreamingColorMode,
@@ -63,6 +67,16 @@ export class StreamingPointCloud implements StreamingSource {
   /** File-level RGB bit-depth: `false` once a decoded chunk proved 16-bit
    *  colour (see {@link noteDecodedRgbDepth}), otherwise undefined. */
   private _rgbEightBit: boolean | undefined;
+  /** Where each record holds its validity Extra Bytes fields, or null when the file declares none. */
+  private _validity: ValidityColumns | null;
+  /** The validity fields the file declares, kept as declared. */
+  private readonly _declaredValidity: ValidityColumns | null;
+  /**
+   * What the decoded nodes and box reads have shown about the validity
+   * fields, for the life of this source. Exports mask only by fields it has
+   * settled as flags; see {@link ValidityEvidence}.
+   */
+  readonly validityEvidence: ValidityEvidence;
 
   private constructor(
     source: CopcSource,
@@ -75,6 +89,46 @@ export class StreamingPointCloud implements StreamingSource {
     this.renderOrigin = renderOrigin;
     this.frame = createTranslatedFrame(renderOrigin);
     this.name = name;
+    const header = source.metadata.header;
+    this._validity = recordValidityColumns(source.extraBytesRecord, header.pointDataRecordFormat, header.pointRecordLength);
+    this._declaredValidity = this._validity;
+    this.validityEvidence = new ValidityEvidence(header.pointCount);
+  }
+
+  /**
+   * The validity fields not yet confirmed as flags across the whole file:
+   * declared, no value that is not a flag seen, and not every record read.
+   * An export writes their values as stored and says so.
+   */
+  unconfirmedValidityFields(): string[] {
+    return this.validityEvidence.complete ? [] : this._flagFieldsNotRuledOut();
+  }
+
+  /**
+   * The validity fields every record of the file has shown to be flags. A
+   * LAS 1.4 export of the display sample, which holds no stored Extra Bytes,
+   * writes these again from the missing-sample flags.
+   */
+  settledValidityFields(): string[] {
+    return this.validityEvidence.complete ? this._flagFieldsNotRuledOut() : [];
+  }
+
+  /** The Extra Bytes record (LASF_Spec record 4) the file declares, or null. */
+  get extraBytesRecord(): Uint8Array | null {
+    return this.source.extraBytesRecord;
+  }
+
+  /** The declared validity fields no record has shown not to be flags. */
+  private _flagFieldsNotRuledOut(): string[] {
+    const v = this._declaredValidity;
+    if (!v) return [];
+    const notFlag = this.validityEvidence.notFlag;
+    const hasRgb = this.pointFormat === 7 || this.pointFormat === 8;
+    const out: string[] = [];
+    if (v.intensity !== null && (notFlag & ATTR_INTENSITY_INVALID) === 0) out.push(INTENSITY_VALID_FIELD);
+    if (hasRgb && v.rgb !== null && (notFlag & ATTR_COLOUR_INVALID) === 0) out.push(RGB_VALID_FIELD);
+    if (v.time !== undefined && (notFlag & ATTR_TIME_INVALID) === 0) out.push(GPS_TIME_VALID_FIELD);
+    return out;
   }
 
   /**
@@ -101,6 +155,11 @@ export class StreamingPointCloud implements StreamingSource {
   /** The parsed COPC metadata. */
   get metadata(): CopcMetadata {
     return this.source.metadata;
+  }
+
+  /** The point data record format the COPC header declares (6, 7 or 8). */
+  get pointFormat(): number {
+    return this.source.metadata.header.pointDataRecordFormat;
   }
 
   /** Content fingerprint of the bytes the open read; see {@link CopcSource.sourceDigest}. */
@@ -234,6 +293,8 @@ export class StreamingPointCloud implements StreamingSource {
       // File-level RGB bit-depth: 16-bit once any chunk proved it
       // (noteDecodedRgbDepth), else undefined so the chunk decides.
       rgbEightBit: this._rgbEightBit,
+      // The node's missing-sample mask is read from these fields.
+      ...(this._validity ? { validity: this._validity } : {}),
     };
   }
 
@@ -248,6 +309,31 @@ export class StreamingPointCloud implements StreamingSource {
    */
   noteDecodedRgbDepth(eightBit: boolean | undefined): void {
     if (eightBit === false) this._rgbEightBit = false;
+  }
+
+  /**
+   * Record what a decoded node showed about the validity fields. A field that
+   * held a value that is not a flag is not one for this source from then on:
+   * later nodes are decoded without it, so no node masks by it again.
+   */
+  noteDecodedValidity(record: StreamingNodeRecord, decoded: DecodedChunk): void {
+    if (!this._validity) return;
+    // A short decode is not a whole node.
+    const whole = decoded.pointCount === record.pointCount ? record.pointCount : 0;
+    this.validityEvidence.noteNode(record.id, whole, decoded.validityNotFlag ?? 0);
+    const notFlag = this.validityEvidence.notFlag;
+    if (notFlag === 0) return;
+    const v = this._validity;
+    const drop = (bit: number, at: number | null): number | null => ((notFlag & bit) !== 0 ? null : at);
+    const intensity = drop(ATTR_INTENSITY_INVALID, v.intensity);
+    const rgb = drop(ATTR_COLOUR_INVALID, v.rgb);
+    const time = v.time === undefined ? null : drop(ATTR_TIME_INVALID, v.time);
+    this._validity = intensity === null && rgb === null && time === null ? null : {
+      intensity,
+      rgb,
+      ...(time !== null ? { time } : {}),
+      ...(v.codes ? { codes: v.codes } : {}),
+    };
   }
 
   /**

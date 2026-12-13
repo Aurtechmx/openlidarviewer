@@ -10,6 +10,7 @@ export type ProfileWords = SheetWords<ProfileSheetKey>;
 export const profileWords = sheetLocalizer<ProfileSheetKey>(PROFILE_SHEET_TEXT, {
   unverified: 'vUnverified',
   draft: 'footDraft',
-  listed: ['cpProducer', 'cpDerived', 'cpAbsent', 'methodNone'],
+  // The longer phrase first: cpEdited holds cpProducer's English.
+  listed: ['cpOriginUnknown', 'cpEdited', 'cpProducer', 'cpDerived', 'cpAbsent', 'methodNone'],
   listAnd: 'listAnd',
 });

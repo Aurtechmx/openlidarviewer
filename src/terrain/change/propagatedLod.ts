@@ -33,9 +33,10 @@
  *
  * Threshold rule (missing information never shrinks known uncertainty):
  *   - every term present            → 'propagated': t·√(Σσ²).
- *   - some terms known, some missing → 'incomplete': max(t·√(Σ known σ²), floor),
- *     a LOWER BOUND on the full threshold; significance counts and detectable
- *     volumes computed with it are labelled as such.
+ *   - some terms known, some missing → 'incomplete': max(t·√(Σ known σ²), floor).
+ *     The known terms give a LOWER BOUND on the full threshold. When the floor
+ *     is larger it is the applied threshold, and the outputs say so: the
+ *     lower bound, the applied floor and the missing terms are three facts.
  *   - no term known                 → 'assumed': the fixed floor, "assumed, not measured".
  *   - a level of detection the user typed wins over all three ('user-set'), with
  *     a warning when it is below the known-component threshold.
@@ -109,6 +110,8 @@ export interface LevelOfDetection {
   readonly knownComponentM: number | null;
   /** A user-set threshold is below {@link knownComponentM}. */
   readonly belowKnownComponent: boolean;
+  /** The applied threshold is the default floor, not a value the known terms gave. */
+  readonly floorApplied: boolean;
 }
 
 function usable(v: number | null | undefined): v is number {
@@ -150,16 +153,17 @@ export function propagatedLevelOfDetection(input: LodInputs): LevelOfDetection {
       basis: 'user-set',
       cellSigmaM: randomSigma ?? valueM / t,
       belowKnownComponent: knownComponentM !== null && valueM < knownComponentM,
+      floorApplied: false,
     };
   }
   if (missing.length === 0) {
-    return { ...base, valueM: knownComponentM as number, basis: 'propagated', cellSigmaM: randomSigma as number, belowKnownComponent: false };
+    return { ...base, valueM: knownComponentM as number, basis: 'propagated', cellSigmaM: randomSigma as number, belowKnownComponent: false, floorApplied: false };
   }
   if (knownComponentM !== null) {
     const valueM = Math.max(knownComponentM, fb);
-    return { ...base, valueM, basis: 'incomplete', cellSigmaM: valueM / t, belowKnownComponent: false };
+    return { ...base, valueM, basis: 'incomplete', cellSigmaM: valueM / t, belowKnownComponent: false, floorApplied: fb > knownComponentM };
   }
-  return { ...base, valueM: fb, basis: 'assumed', cellSigmaM: fb / t, belowKnownComponent: false };
+  return { ...base, valueM: fb, basis: 'assumed', cellSigmaM: fb / t, belowKnownComponent: false, floorApplied: true };
 }
 
 /** A fixed or user-supplied threshold with no propagated terms. */
@@ -168,12 +172,37 @@ export function fixedLevelOfDetection(valueM: number, userSet: boolean): LevelOf
 }
 
 const mm = (m: number): string => `${(m * 1000).toFixed(1)} mm`;
+/** Centimetres, to two decimals with trailing zeros dropped: 2.77 cm, 10 cm. */
+export const cm = (m: number): string => `${Number((m * 100).toFixed(2))} cm`;
+
+/** The missing terms in plain words, for the floor sentence. */
+function missingWords(lod: LevelOfDetection): string {
+  const words = lod.missing.map((m) =>
+    m.startsWith('registration') ? 'registration uncertainty' : m.startsWith('before') ? 'the before-epoch σz' : 'the after-epoch σz');
+  const list = words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+  return `${list} ${words.length === 1 ? 'was' : 'were'} unavailable`;
+}
+
+/**
+ * The sentence for a threshold set by the default floor over a lower bound the
+ * known terms give, e.g. "Known uncertainty terms give a 2.77 cm lower bound.
+ * Classification used the 10 cm default floor because registration
+ * uncertainty was unavailable." Null when the floor did not set it.
+ */
+function floorSentence(lod: LevelOfDetection): string | null {
+  if (lod.basis !== 'incomplete' || !lod.floorApplied || lod.knownComponentM === null) return null;
+  return `Known uncertainty terms give a ${cm(lod.knownComponentM)} lower bound. ` +
+    `Classification used the ${cm(lod.valueM)} default floor because ${missingWords(lod)}.`;
+}
 
 /** Short label for the threshold, e.g. "0.072 m (propagated, 95 %)". */
 export function lodLabel(lod: LevelOfDetection): string {
   const v = `${lod.valueM.toFixed(3)} m`;
   if (lod.basis === 'propagated') return `${v} (propagated, 95 %)`;
-  if (lod.basis === 'incomplete') return `${v} (incomplete — lower bound, missing: ${lod.missing.join(', ')})`;
+  if (lod.basis === 'incomplete' && lod.floorApplied && lod.knownComponentM !== null) {
+    return `${v} (default floor; the known terms give a ${cm(lod.knownComponentM)} lower bound; missing: ${lod.missing.join(', ')})`;
+  }
+  if (lod.basis === 'incomplete') return `${v} (incomplete, lower bound, missing: ${lod.missing.join(', ')})`;
   if (lod.basis === 'user-set') return `${v} (user-set)`;
   return `${v} (assumed, not measured)`;
 }
@@ -196,9 +225,14 @@ export function describeLevelOfDetection(lod: LevelOfDetection): string[] {
         `checkpoint accuracy nor a DEM-cell uncertainty. The 95 % level holds only if the errors ` +
         `are normal, independent and unbiased.`,
     );
+  } else if (lod.basis === 'incomplete' && floorSentence(lod)) {
+    lines.push(
+      `Basis: ${floorSentence(lod)} The full threshold, with every term, is at least ` +
+        `${cm(lod.knownComponentM as number)}; it may be above or below the floor (${comp}). ${fitNote}`,
+    );
   } else if (lod.basis === 'incomplete') {
     lines.push(
-      `Basis: incomplete — ${lod.t} · √(Σ known σ²) = ${(lod.knownComponentM as number).toFixed(3)} m ` +
+      `Basis: incomplete. ${lod.t} · √(Σ known σ²) = ${(lod.knownComponentM as number).toFixed(3)} m ` +
         `from the known terms (or the floor, whichever is larger); ${lod.missing.join(', ')} ` +
         `${lod.missing.length === 1 ? 'is' : 'are'} unavailable, so the full threshold is at least this ` +
         `large and significance counts and detectable volumes are computed with a lower-bound threshold ` +
@@ -214,7 +248,7 @@ export function describeLevelOfDetection(lod: LevelOfDetection): string[] {
     }
   } else {
     lines.push(
-      `Basis: assumed, not measured — the fixed ${lod.valueM} m default is used because ` +
+      `Basis: assumed, not measured. The fixed ${lod.valueM} m default is used because ` +
         `${lod.missing.join(', ')} ${lod.missing.length === 1 ? 'is' : 'are'} unavailable (${comp}). ${fitNote}`,
     );
   }

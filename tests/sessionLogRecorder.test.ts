@@ -271,9 +271,9 @@ describe('class filter', () => {
       if (text) { status.textContent = text; SMutationObserver.touch(status); }
     };
     hidden = [6];
-    show('Filtered — showing 2 of 3 classes');
+    show('Filtered: showing 2 of 3 classes');
     present = [1, 2, 5, 6];
-    show('Filtered — showing 3 of 4 classes');
+    show('Filtered: showing 3 of 4 classes');
     hidden = [];
     show('');
     expect(texts(log)).toEqual([

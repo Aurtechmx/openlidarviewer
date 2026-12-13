@@ -1,7 +1,7 @@
 /**
  * devFlags.ts
  *
- * Development/audit-only URL feature flags. Each flag lets a maintainer disable
+ * Development-only URL feature flags. Each flag lets a maintainer disable
  * one v0.5.5 controller — or select the legacy implementation — for A/B
  * comparison against the v0.5.4 baseline:
  *

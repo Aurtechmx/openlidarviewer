@@ -1,16 +1,14 @@
 # Research collaboration
 
-OpenLiDARViewer ships with an evidence record attached to it: released numbers
-are meant to be reproducible, and the validation legs are public. That record
-gets stronger when people outside the project test it.
-
-This page is for anyone who wants to do that, and for anyone whose own work
-could fold into it.
+OpenLiDARViewer ships with an evidence record: released numbers are meant to be
+reproducible, and the validation legs are public. This page is for people
+outside the project who want to test that record, or whose own work could fold
+into it.
 
 ## Ways to contribute scientifically
 
 - Reproduce a result. Run the offline suite from a clean clone
-  ([REVIEWER_QUICKSTART.md](../../REVIEWER_QUICKSTART.md)) and say where your
+  ([REVIEWER_QUICKSTART.md](../governance/REVIEWER_QUICKSTART.md)) and say where your
   numbers differ from the reported ones. A mismatch is worth more than a match.
 - Bring a dataset. Surveyed checkpoints, field-measured terrain, or a public
   cloud with a declared coordinate system let the tool be tested against ground
@@ -23,16 +21,13 @@ could fold into it.
 
 Studies that test the viewer outside the data and assumptions the core project
 already used are the most useful of all. A result that holds only on our own
-fixtures tells us less than one that holds, or fails, on yours. If that means
-the reported figure moves, so be it; a corrected number is the point.
+fixtures tells us less than one that holds, or fails, on yours.
 
 ## What we can offer in return
 
 Independent validation that gets folded in is credited to whoever did it, and
 cited in the evidence record. If you are writing the work up, a co-authored
-validation note is on the table rather than having the same result sit in two
-disconnected places. None of this is an obligation. It is how we would rather
-work, and it costs you nothing to ask.
+validation note is possible. None of this is an obligation.
 
 ## How to start
 

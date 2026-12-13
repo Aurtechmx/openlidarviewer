@@ -107,3 +107,39 @@ test('a swisstopo tile with no CRS record streams as EPSG:2056 from the catalogu
   // Disabled measurement products say why in visible text.
   await expect(panel.locator('.olv-export-product-group[data-product="measurements"]')).toContainText('Unavailable: no measurements yet');
 });
+
+/** Save the scan-area KML and return its text. */
+async function scanAreaKml(page: Page): Promise<string> {
+  await showWorkspaceMode(page, 'output');
+  const panel = page.locator('.olv-export-panel');
+  await expect(panel).toBeVisible({ timeout: 20_000 });
+  if (await panel.evaluate((el) => el.classList.contains('olv-collapsed'))) await panel.locator('.olv-panel-head').click();
+  const button = panel.getByTestId('export-scan-footprint');
+  await expect(button).toBeEnabled({ timeout: 15_000 });
+  const [download] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  return readFileSync(await download.path(), 'utf8');
+}
+
+test('the credit belongs to the scan opened from the address, not to its name', async ({ page }) => {
+  test.setTimeout(180_000);
+  await suppressOnboardingTour(page);
+  await routeSwissTile(page);
+  await page.goto('/');
+  await page.locator('.olv-url-input').fill(`${SWISS_URL}?X-Amz-Signature=secret`);
+  await page.route(`${SWISS_URL}?*`, (route) => route.fallback({ url: SWISS_URL }));
+  await page.locator('.olv-url-btn').click();
+  await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 30_000 });
+  await expect(page.locator('.olv-right-rail > .olv-streaming-panel')).toContainText('© swisstopo');
+  const credited = await scanAreaKml(page);
+  expect(credited).toContain('Source credit: © swisstopo');
+  expect(credited).not.toContain('secret');
+
+  // The same page, another scan of the same name.
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: '2485_1109.las', mimeType: 'application/octet-stream', buffer: readFileSync('tests/fixtures/terrain-access-utm.las'),
+  });
+  const replace = page.getByRole('button', { name: /^Replace/ });
+  await expect(page.locator('.olv-ss-crs')).not.toContainText('LV95', { timeout: 30_000 }).catch(async () => { await replace.click(); });
+  await expect(page.locator('.olv-ss-crs')).not.toContainText('LV95', { timeout: 30_000 });
+  expect(await scanAreaKml(page)).not.toContain('swisstopo');
+});

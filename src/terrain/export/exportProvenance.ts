@@ -28,6 +28,10 @@
  * `generatedAt`.
  */
 
+import { analysisInputsOf } from '../../io/streamedClouds';
+import { creditText } from '../../model/sourceCredit';
+import { executedMethodIds, executedMethodParams, groundWarningFor, type TerrainExecution } from '../ground/terrainExecution';
+import { selectedAreaCells, selectedAreaText, type SelectedAreaCells } from './selectedArea';
 import type { AnalyseContoursResult } from '../contour/analyseContours';
 import {
   terrainAssessment,
@@ -77,12 +81,12 @@ export const SOFTWARE_NAME = 'OpenLiDARViewer';
  */
 import { NOT_SURVEY_GRADE_NOTE } from './exportNotes';
 import { verticalUnitLabel } from '../../units/units';
-import { analysedBasisLine, DENSITY_REF_SAMPLE_NOTE, densityReferenceFloorFor, isSampledBasis, readinessOnBasis, type AnalysedBasis } from './analysedBasis';
+import { analysedBasisLine, dataBasisOf, upAxisLine, densityRefBasisFlags, densityRefNoteFor, densityReferenceFloorFor, isSampledBasis, readinessOnBasis, type AnalysedBasis } from './analysedBasis';
 import type { TransformProvenance } from '../../convert/transformProvenance';
 import type { OrganizedRangeSet } from '../../model/OrganizedRange';
 import { sourceTopologyRecord } from '../../science/sourceTopology';
-import { sourceInterpretationOf, type SourceInterpretationRecord } from '../../science/sourceInterpretation';
-import { crsOriginLine, crsOriginOf, type CrsOriginRecord } from '../../science/crsOrigin';
+import { interpretationLevelText, sourceInterpretationOf, type SourceInterpretationRecord } from '../../science/sourceInterpretation';
+import { crsOriginOf, crsSourceSentence, datumNotPlacedText, sourceCrsNotPlacedText, type CrsOriginRecord } from '../../science/crsOrigin';
 import { INPUT_NOT_RECORDED_NOTE, SOURCE_NOT_SUPPLIED_NOTE, sourceSha256Text, type ExportDigests } from '../../science/exportDigestRecord';
 export { NOT_SURVEY_GRADE_NOTE };
 
@@ -97,7 +101,7 @@ export const EVIDENCE_GATE_NOTE: string = !exportGate('DTM').exploratoryOnly
   ? 'Evidence: meets the required validation level for this product.'
   : evidenceRank(EVIDENCE_REGISTRY['DTM'].current) >= evidenceRank(INDEPENDENCE_FLOOR)
     ? 'Evidence: exploratory export. The independent-tool cross-checks cover DTM median gridding on measured cells only, at cell sizes from 0.1 to 10 m with the grid origin at the data minimum; other cell sizes and filled cells are not covered. They cover a 3x3 TPI, which this export does not use (the TPI here uses a 2 to 10 cell radius). The DTM has not reached its required external field-validation level and is not field-validated against ground control. Do not present as a validated deliverable.'
-    : 'Evidence: exploratory export. Terrain products are validated only against synthetic known-truth (pre-E4) — not cross-validated against an independent tool, and not field-validated. Do not present as a validated deliverable.';
+    : 'Evidence: exploratory export. Terrain products are validated only against synthetic known-truth (pre-E4): not cross-validated against an independent tool, and not field-validated. Do not present as a validated deliverable.';
 
 /**
  * Derived terrain-complexity record (v0.5.4), present only when the run
@@ -162,7 +166,7 @@ export interface ExportPermitStamp {
  */
 export const ACCURACY_BASIS_NOTE =
   'RMSEz, NVA and VVA are computed from hold-out residuals within this cloud using the '
-  + 'ASPRS 2014 formulas — withheld ground points, not independent survey checkpoints, and '
+  + 'ASPRS 2014 formulas: withheld ground points, not independent survey checkpoints, and '
   + 'the VVA figure is the 95th percentile of all hold-out residuals rather than '
   + 'vegetated-class checkpoints. The quality level compares measured ground density and '
   + 'that hold-out RMSEz against the 3DEP thresholds. This is not an ASPRS conformance '
@@ -184,6 +188,17 @@ export interface ExportProvenanceAccuracy {
   readonly usgsDensityReferenceFloor: string;
   /** True when the hold-out figures come from a sampled analysis; the density reference is then withheld. */
   readonly accuracyOnSample?: boolean;
+  /**
+   * True when the hold-out figures come from a drawn-area run. Every point in
+   * the area was read, so it is not a sample, but the density reference is
+   * withheld for the same reason: the floors describe the whole cloud.
+   */
+  readonly accuracyOnArea?: boolean;
+  /**
+   * True when the run read a truncated file. With `accuracyOnSample` the run
+   * analysed a sample of the points read; without it, every point read.
+   */
+  readonly accuracyOnTruncated?: boolean;
 }
 
 /**
@@ -234,10 +249,18 @@ export interface ExportProvenance {
   readonly generated: string;
   /** Source scan basename, or null when not supplied. */
   readonly source: string | null;
+  /** The credit the source's publisher asks for; absent when none is recorded. */
+  readonly sourceCredit?: string;
   /** Horizontal CRS string, or the literal 'not georeferenced' when unknown. */
   readonly horizontalCrs: string;
   /** True when a horizontal CRS is known. */
   readonly crsKnown: boolean;
+  /**
+   * True for a file written in the local frame (no world origin): the text
+   * stamps then name the CRS as the source, not placed, and the GeoJSON
+   * metadata carries `localFrame`. Set by {@link notPlacedProvenance}.
+   */
+  readonly notPlaced?: boolean;
   /** Vertical datum string, or the literal 'unknown' when unknown. */
   readonly verticalDatum: string;
   /** True when a vertical datum is known. */
@@ -269,6 +292,12 @@ export interface ExportProvenance {
    * over-fine request was thinned against the level cap.
    */
   readonly contourIntervalM: number | null;
+  /**
+   * The same emitted interval converted to metres, or null when there is none
+   * or the vertical unit is unknown. Serialised as `contourIntervalM`; the
+   * source-unit value is serialised as `contourInterval`.
+   */
+  readonly contourIntervalMetres?: number | null;
   /** The interval that was requested, when it differs from what was emitted. */
   readonly contourRequestedIntervalM: number | null;
   /** Vertical-unit label for the interval ('m' | 'ft' | 'units'); absent/'unknown' ⇒ unverified. */
@@ -289,7 +318,7 @@ export interface ExportProvenance {
   readonly verticalUnitLabel?: string;
   /** Contour shape style the geometry was produced with, or null when unknown. */
   readonly contourStyle: ContourShapeStyle | null;
-  /** Human label for {@link contourStyle}, or 'unknown'. */
+  /** Human label for {@link contourStyle}; 'none' when the run drew no lines, else 'unknown' when not recorded. */
   readonly contourStyleLabel: string;
   /** Contour geometry method actually exported (`id@version`), or null. */
   readonly contourMethod: string | null;
@@ -318,6 +347,10 @@ export interface ExportProvenance {
   readonly measuredCells: number | null;
   /** Total DTM cell count, or null when unavailable on the result. */
   readonly totalCells: number | null;
+  /** A drawn area's own cells; absent on any other run. `totalCells` is then this count. */
+  readonly selectedArea?: SelectedAreaCells;
+  /** What the run executed; absent on a result saved without it. */
+  readonly execution?: TerrainExecution;
   /** Active class-filter scope (optional), or null when no filter was applied. */
   readonly classScope: string | null;
   /** The run's warnings (ordered, as produced by the pipeline). */
@@ -455,6 +488,12 @@ export interface ExportProvenanceOptions {
   readonly analysedBasis?: AnalysedBasis | null;
   /** Source-file digest and CRS origin (`export/exportDigests.ts`). */
   readonly digests?: ExportDigests | null;
+  /**
+   * True when the run's ground is not confirmed as the producer's class 2 as
+   * delivered (the frame's `groundIsDerived`). Class 2 that built the surface
+   * is then not called trusted in the warnings. Omitted keeps the trusted wording.
+   */
+  readonly groundIsDerived?: boolean;
 }
 
 /** Resolve the generation timestamp to an ISO string. */
@@ -503,11 +542,15 @@ export function buildExportProvenance(
   const readiness = readinessOnBasis(assessment.exportReadiness, assessment.exportReason, opts.analysedBasis, coverageMode);
   // The scan can be fully loaded while the terrain gather reads a bounded subset.
   const sourceCoverage = opts.analysedBasis?.coverage;
-  const dataBasis = sourceCoverage === 'full' && (isSampledBasis(opts.analysedBasis) || coverageMode === 'sampled')
+  const dataBasis = dataBasisOf(opts.analysedBasis) === 'area' ? 'area' : sourceCoverage === 'full' && (isSampledBasis(opts.analysedBasis) || coverageMode === 'sampled')
     ? 'sampled' : sourceCoverage;
-  const style =
-    result.generationParams?.contourStyle ?? result.model?.contourStyle ?? null;
-  const intervalM = result.intervalM ?? result.model?.intervalM ?? null;
+  // A run that drew no lines has no interval and no style: its empty model
+  // carries a placeholder interval of 0, which is not a chosen interval.
+  const noLines = Array.isArray(result.model?.features) && result.model.features.length === 0;
+  const style = noLines
+    ? null
+    : result.generationParams?.contourStyle ?? result.model?.contourStyle ?? null;
+  const intervalM = result.intervalM ?? (noLines ? null : result.model?.intervalM ?? null);
   // The requested interval is real provenance in its own right: it is what the
   // operator asked for, and it is not recoverable from the emitted spacing.
   const requestedIntervalM =
@@ -549,7 +592,7 @@ export function buildExportProvenance(
           // the full cloud.
           usgsDensityReferenceFloor:
             densityReferenceFloorFor(acc.densityReferenceFloorsMet, opts.analysedBasis, coverageMode) ?? 'none',
-          ...(coverageMode === 'sampled' || isSampledBasis(opts.analysedBasis) ? { accuracyOnSample: true } : {}),
+          ...densityRefBasisFlags(opts.analysedBasis, coverageMode),
         }
       : null;
   const pointDensityPerM2 =
@@ -558,6 +601,7 @@ export function buildExportProvenance(
       : null;
 
   const tally = result.cellStatusTally ?? null;
+  const selectedArea = selectedAreaCells(tally, coverageMode);
 
   // Derived complexity — present only when the run produced a banded summary
   // (a run that measured nothing stays null: no fabricated figures). The
@@ -582,6 +626,8 @@ export function buildExportProvenance(
         }
       : null;
 
+  const credit = creditText(opts.digests?.credits ?? analysisInputsOf(result)?.credits);
+
   return {
     software: SOFTWARE_NAME,
     softwareVersion: opts.softwareVersion ?? 'unknown',
@@ -589,6 +635,7 @@ export function buildExportProvenance(
     metricVersion: opts.metricVersion ?? 'unknown',
     generated: toIso(opts.generatedAt),
     source: opts.basename ?? null,
+    ...(credit ? { sourceCredit: credit } : {}),
     horizontalCrs: crs ?? 'not georeferenced',
     crsKnown: crs != null,
     verticalDatum: datum ?? 'unknown',
@@ -606,6 +653,11 @@ export function buildExportProvenance(
     analysisInputSha256: result.inputSha256 ?? null,
     crsOrigin: opts.digests?.crsOrigin ?? crsOriginOf(null),
     contourIntervalM: intervalM,
+    contourIntervalMetres:
+      intervalM != null && opts.verticalUnitToMetres != null &&
+      Number.isFinite(opts.verticalUnitToMetres) && opts.verticalUnitToMetres > 0
+        ? intervalM * opts.verticalUnitToMetres
+        : null,
     contourRequestedIntervalM:
       requestedIntervalM != null && requestedIntervalM !== intervalM ? requestedIntervalM : null,
     // The interval is in the SOURCE vertical unit; label it from the resolved
@@ -625,7 +677,7 @@ export function buildExportProvenance(
         ? verticalUnitLabel(opts.verticalUnitToMetres)
         : 'unknown',
     contourStyle: style,
-    contourStyleLabel: style ? contourShapeStyleLabel(style) : 'unknown',
+    contourStyleLabel: style ? contourShapeStyleLabel(style) : noLines ? 'none' : 'unknown',
     contourMethod: opts.contourMethod ?? null,
     contourGeneralizeToleranceCells: generalizeToleranceCells,
     deliverablePurpose: opts.deliverablePurpose ?? null,
@@ -637,8 +689,10 @@ export function buildExportProvenance(
     pointDensityPerM2,
     measuredCells: tally ? tally.measured : null,
     totalCells: tally ? tally.total : null,
+    ...(selectedArea ? { selectedArea } : {}),
+    ...(result.execution ? { execution: result.execution } : {}),
     classScope: opts.classScope ?? null,
-    warnings: result.warnings ?? [],
+    warnings: (result.warnings ?? []).map((w) => groundWarningFor(w, opts.groundIsDerived === true)),
     notSurveyGrade: NOT_SURVEY_GRADE_NOTE,
     exportPermit: opts.exportPermit ?? null,
     // Disclosure metadata: present only when a reprojecting path supplied it,
@@ -751,16 +805,11 @@ function buildScopedEvidence(opts: ExportProvenanceOptions, dtmGrid?: DtmGridRul
 }
 
 /**
- * The registered methods a DTM/terrain export actually ran, derived from what
- * the provenance shows was computed. Ground extraction + gridded surface are
- * always present; the hold-out accuracy and complexity methods appear only when
- * the run produced those figures. (Spatial-block and reliability estimators run
- * on the analysis result, not on this provenance object; wiring their ids in is
- * a follow-up when the record is built from the result directly.)
+ * The registered methods a terrain run executed, from its execution record.
+ * A result with no such record names no ground, surface or validation method.
  */
 function terrainMethodIds(p: ExportProvenance): string[] {
-  const ids = ['olv.ground.smrf', 'olv.dtm.geodesic-fill'];
-  if (p.accuracy) ids.push('olv.validation.holdout-rmse');
+  const ids = p.execution ? executedMethodIds(p.execution) : [];
   if (p.complexity) ids.push('olv.terrain.vrm', 'olv.terrain.tpi', 'olv.terrain.slope-horn');
   return ids;
 }
@@ -823,14 +872,9 @@ export const PARAMS_NOT_CAPTURED_NOTE = 'params not captured in this slice';
  * generation consumes the finished surface.
  *
  * Parameter honesty, op by op:
- *   - SMRF ground extraction and the hold-out validation ran with settings
- *     (windows, thresholds, fold shares) this provenance object does not
- *     carry, so their ops bind nothing and say so via
- *     {@link PARAMS_NOT_CAPTURED_NOTE}. Threading those params through the
- *     provenance is a later slice.
- *   - The gridded surface binds the coverage scope it was built from; the
- *     grid cell size is likewise not carried here yet, and the op's note
- *     names that omission.
+ *   - Ground, surface and validation ops bind what the run's execution record
+ *     holds for them; an op it holds nothing for says so via
+ *     {@link PARAMS_NOT_CAPTURED_NOTE}.
  *   - VRM / TPI bind the window / radius the run actually used (already on
  *     the complexity block, in cells and — when metres were known — ground
  *     metres), and TPI its Z unit.
@@ -847,13 +891,9 @@ export function processingManifestFromProvenance(
 ): ProcessingManifest {
   const tag = (id: string): string => methodTag(methodRef(id));
   const ops: ProcessingOpInput[] = terrainMethodIds(p).map((id): ProcessingOpInput => {
+    const executed = p.execution ? executedMethodParams(p.execution, id) : null;
+    if (executed) return { method: tag(id), params: executed };
     switch (id) {
-      case 'olv.dtm.geodesic-fill':
-        return {
-          method: tag(id),
-          params: { coverageMode: p.coverageMode },
-          note: 'grid cell size not captured in this slice',
-        };
       case 'olv.terrain.vrm': {
         const cx = p.complexity!;
         return {
@@ -883,8 +923,7 @@ export function processingManifestFromProvenance(
           params: {},
           note: 'fixed 3×3 stencil; no free parameters',
         };
-      // SMRF, hold-out validation, and any future id whose params the
-      // provenance does not carry: bind nothing, say so.
+      // An id whose params the provenance does not carry: bind nothing, say so.
       default:
         return { method: tag(id), params: {}, note: PARAMS_NOT_CAPTURED_NOTE };
     }
@@ -896,11 +935,12 @@ export function processingManifestFromProvenance(
   if (p.contourMethod) {
     const capturesTolerance = p.contourGeneralizeToleranceCells != null;
     const params: Record<string, string | number> = {
-      ...(p.contourIntervalM != null ? { intervalM: p.contourIntervalM } : {}),
+      // In the source vertical unit, named by `intervalUnit`.
+      ...(p.contourIntervalM != null ? { interval: p.contourIntervalM, intervalUnit: p.contourIntervalUnit ?? 'unknown' } : {}),
       // Only when thinning moved the emitted spacing off the request; the op's
-      // `intervalM` always names the levels the artifact contains.
+      // `interval` always names the levels the artifact contains.
       ...(p.contourRequestedIntervalM != null
-        ? { requestedIntervalM: p.contourRequestedIntervalM }
+        ? { requestedInterval: p.contourRequestedIntervalM }
         : {}),
       ...(p.contourStyle ? { style: p.contourStyle } : {}),
       // The exact per-purpose generalization tolerance (cells) — so a generalized
@@ -944,42 +984,71 @@ export function kv(key: string, value: string): string {
   return `${key.padEnd(Math.max(KEY_WIDTH, key.length + 2))}${value}`;
 }
 
+/** The contour interval with its unit, as every text export prints it. */
+export function contourIntervalText(p: Pick<ExportProvenance, 'contourIntervalM' | 'contourIntervalUnit'>): string {
+  if (p.contourIntervalM == null) return 'none';
+  if (p.contourIntervalUnit && p.contourIntervalUnit !== 'unknown') return `${p.contourIntervalM} ${p.contourIntervalUnit}`;
+  return `${p.contourIntervalM} (vertical unit unverified)`;
+}
+
+const notPlacedText = sourceCrsNotPlacedText;
+
+/**
+ * The provenance for a file written in the local frame (no world origin): its
+ * coordinates are offsets and its heights recentred, so every text stamp names
+ * the scan's CRS as the source, not placed, as the DEM README does.
+ */
+export function notPlacedProvenance(p: ExportProvenance): ExportProvenance {
+  return p.notPlaced ? p : { ...p, notPlaced: true };
+}
+
+/** The Horizontal CRS value every text stamp prints. */
+export function horizontalCrsText(p: Pick<ExportProvenance, 'horizontalCrs' | 'notPlaced'>, notPlaced = p.notPlaced === true): string {
+  return notPlaced && p.horizontalCrs !== 'not georeferenced' ? notPlacedText(p.horizontalCrs) : p.horizontalCrs;
+}
+
+/** The Vertical datum value every text stamp prints. */
+export function verticalDatumText(p: Pick<ExportProvenance, 'verticalDatum' | 'notPlaced'>, notPlaced = p.notPlaced === true): string {
+  return notPlaced && p.verticalDatum !== 'unknown' ? datumNotPlacedText(p.verticalDatum) : p.verticalDatum;
+}
+
 /**
  * Render the provenance as plain `Key  Value` lines for text stamps (DXF 999
  * comments, SVG metadata, the DEM README). The wording is identical to the
  * structured {@link provenanceJson} so every format agrees verbatim.
  */
-export function provenanceLines(p: ExportProvenance): string[] {
-  let contourIntervalValue: string;
-  if (p.contourIntervalM == null) {
-    contourIntervalValue = 'none';
-  } else if (p.contourIntervalUnit && p.contourIntervalUnit !== 'unknown') {
-    contourIntervalValue = `${p.contourIntervalM} ${p.contourIntervalUnit}`;
-  } else {
-    contourIntervalValue = `${p.contourIntervalM} (vertical unit unverified)`;
-  }
+export function provenanceLines(p: ExportProvenance, opts?: { readonly notPlaced?: boolean }): string[] {
+  const contourIntervalValue = contourIntervalText(p);
+  // A local-frame package holds no CRS: name the scan's CRS as its source, not
+  // as the frame the files are placed in, as the README's Frame line does.
+  const local = opts?.notPlaced ?? p.notPlaced === true;
+  const notPlaced = (v: string): string => (local ? notPlacedText(v) : v);
+  const originKnown = p.crsOrigin.name !== 'unknown' || p.crsOrigin.epsg !== 'unknown';
   const lines: string[] = [
     kv('Software', `${p.software} ${p.softwareVersion}`),
     kv('Build', p.build),
     kv('Metric version', p.metricVersion),
     kv('Generated', p.generated),
     kv('Source', p.source ?? 'unknown'),
-    kv('Horizontal CRS', p.horizontalCrs),
-    kv('Vertical datum', p.verticalDatum),
-    kv('Coverage', p.coverageMode),
+    ...(p.sourceCredit ? [kv('Source credit', p.sourceCredit)] : []),
+    kv('Horizontal CRS', horizontalCrsText(p, local)),
+    kv('Vertical datum', verticalDatumText(p, local)),
+    kv('Coverage', coverageValue(p)),
     kv('Analysed basis', p.analysedBasisLine),
-    kv('Interpretation', p.sourceInterpretation.interpretationLevel),
+    ...((u) => (u ? [kv('Up axis', u)] : []))(upAxisLine(p.analysedBasis)),
+    ...(p.selectedArea ? [kv('Selected area', selectedAreaText(p.selectedArea))] : []),
+    kv('Interpretation', interpretationLevelText(p.sourceInterpretation.interpretationLevel)),
     kv('Data basis', p.sourceInterpretation.dataBasis),
     kv('Source SHA-256', sourceSha256Text(p)),
     kv('Input SHA-256', p.analysisInputSha256 ?? INPUT_NOT_RECORDED_NOTE),
-    kv('CRS origin', crsOriginLine(p.crsOrigin)),
+    kv('CRS origin', originKnown ? notPlaced(crsSourceSentence(p.crsOrigin)) : crsSourceSentence(p.crsOrigin)),
     kv('Contour interval', contourIntervalValue),
     kv('Contour style', p.contourStyleLabel),
     kv('Surface quality', p.surfaceQuality),
     // The "Tier — reason" formatting is the readiness engine's, so this stamp
     // and the Terrain Intelligence Report row can never word the verdict apart.
     kv('Export readiness', readinessLine(p.exportReadiness, p.exportReason)),
-    kv('Vertical RMSEz', p.accuracy ? fmtM(p.accuracy.rmseZM) : 'unknown'),
+    kv('Random hold-out RMSEz', p.accuracy ? fmtM(p.accuracy.rmseZM) : 'unknown'),
     // "-style (hold-out)": the stamp states the figures' true strength —
     // ASPRS 2014 FORMULAS on internally withheld points, not independent
     // checkpoints (see verticalAccuracy.ts for the honesty boundary).
@@ -992,10 +1061,10 @@ export function provenanceLines(p: ExportProvenance): string[] {
       'USGS density ref',
       p.accuracy && p.accuracy.usgsDensityReferenceFloor !== 'none'
         ? `${p.accuracy.usgsDensityReferenceFloor} density floor (reference)`
-        : p.accuracy?.accuracyOnSample ? DENSITY_REF_SAMPLE_NOTE : 'unknown',
+        : densityRefNoteFor(p.accuracy) ?? 'unknown',
     ),
-    // Ground-return density over measured cells, stride-scaled — not the
-    // scan's all-returns point density.
+    // Ground-return density over the covered cells (measured and interpolated),
+    // stride-scaled, not the scan's all-returns point density.
     kv(
       'Ground density',
       p.pointDensityPerM2 != null ? `${p.pointDensityPerM2.toFixed(1)} pts/m²` : 'unknown',
@@ -1039,7 +1108,7 @@ export function provenanceLines(p: ExportProvenance): string[] {
   // can trace each number to the algorithm and revision behind it.
   const record = analysisRecordFromProvenance(p);
   lines.push(
-    kv('Methods', record.methods.map(methodTag).join(', ')),
+    kv('Methods', record.methods.map(methodTag).join(', ') || (p.execution ? 'none ran' : 'not recorded')),
     kv('Record', `schema ${record.schemaVersion} · ${record.contentHash}`),
   );
   // The verify-only processing manifest: op count + shortened chain head so a
@@ -1074,12 +1143,10 @@ export function provenanceLines(p: ExportProvenance): string[] {
   // non-gated path; a gated contour export always carries its decision here.
   if (p.exportPermit) {
     const perm = p.exportPermit;
-    lines.push(
-      kv(
-        'Export permit',
-        perm.watermark ? `${perm.label} — ${perm.watermark}` : perm.label,
-      ),
-    );
+    // The watermark is named only when it says more than the label: an
+    // exploratory permit's mark is the label's own word in capitals.
+    const mark = perm.watermark && perm.watermark.toLowerCase() !== perm.label.toLowerCase() ? perm.watermark : null;
+    lines.push(kv('Export permit', mark ? `${perm.label}: ${mark}` : perm.label));
   }
   return lines;
 }
@@ -1097,9 +1164,13 @@ export function provenanceJson(p: ExportProvenance): Record<string, unknown> {
     metricVersion: p.metricVersion,
     generated: p.generated,
     source: p.source,
-    horizontalCrs: p.horizontalCrs,
+    ...(p.sourceCredit ? { sourceCredit: p.sourceCredit } : {}),
+    horizontalCrs: horizontalCrsText(p),
     crsKnown: p.crsKnown,
+    // Coordinates are local offsets and heights recentred: the CRS above is the source's, not the file's.
+    ...(p.notPlaced ? { localFrame: true } : {}),
     verticalDatum: p.verticalDatum,
+    ...(p.notPlaced && p.verticalDatum !== 'unknown' ? { verticalDatumText: verticalDatumText(p) } : {}),
     datumKnown: p.datumKnown,
     gridExtent: p.gridExtent,
     coverageMode: p.coverageMode,
@@ -1110,8 +1181,11 @@ export function provenanceJson(p: ExportProvenance): Record<string, unknown> {
     sourceSha256Note: p.sourceSha256Note,
     analysisInputSha256: p.analysisInputSha256,
     crsOrigin: p.crsOrigin,
-    contourIntervalM: p.contourIntervalM,
-    contourRequestedIntervalM: p.contourRequestedIntervalM,
+    // `contourInterval` is in `contourIntervalUnit`; `contourIntervalM` is
+    // always metres (null when the unit is unknown).
+    contourInterval: p.contourIntervalM,
+    contourIntervalM: p.contourIntervalMetres ?? (p.contourIntervalUnit === 'm' ? p.contourIntervalM : null),
+    contourRequestedInterval: p.contourRequestedIntervalM,
     contourIntervalUnit: p.contourIntervalUnit ?? null,
     contourStyle: p.contourStyle,
     contourStyleLabel: p.contourStyleLabel,
@@ -1139,6 +1213,8 @@ export function provenanceJson(p: ExportProvenance): Record<string, unknown> {
     pointDensityPerM2: p.pointDensityPerM2,
     measuredCells: p.measuredCells,
     totalCells: p.totalCells,
+    ...(p.selectedArea ? { selectedArea: { ...p.selectedArea } } : {}),
+    ...(p.execution ? { execution: p.execution } : {}),
     classScope: p.classScope,
     warnings: [...p.warnings],
     notSurveyGrade: p.notSurveyGrade,
@@ -1206,4 +1282,9 @@ export function provenanceJson(p: ExportProvenance): Record<string, unknown> {
       };
     })(),
   };
+}
+
+/** The coverage word, qualified when the analysis read a subsample, so a bare "full" never stands beside it. */
+export function coverageValue(p: { readonly coverageMode: string; readonly sourceInterpretation: { readonly dataBasis: string } }): string {
+  return p.coverageMode === 'full' && p.sourceInterpretation.dataBasis === 'sampled' ? 'full (analysis subsample)' : p.coverageMode;
 }

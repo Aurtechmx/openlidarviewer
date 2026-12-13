@@ -132,7 +132,7 @@ function readyResult(): AnalyseContoursResult {
       slopeAspectConvention: SLOPE_ASPECT_CONVENTION_NOTE,
       groundDensityPerM2: 4.2,
       warnings: [
-        '5 of 100 cells (5%) are voids or invalid — summarised over the 95 valid cells only',
+        '5 of 100 cells (5%) are voids or invalid: summarised over the 95 valid cells only',
       ],
     },
     warnings: ['Removed 2 outlier ground cell(s) before building the surface.'],
@@ -172,6 +172,9 @@ function contourModel(crs: string | null, verticalDatum: string | null): Contour
     crs,
     verticalDatum,
     intervalM: 1,
+    // A built model carries the run's vertical factor (buildFeatureModel);
+    // the ready run's is metres, the unreferenced run's never resolved.
+    verticalUnitToMetres: verticalDatum ? 1 : null,
     contourStyle: 'smooth',
     bbox: { minX: 0, minY: 0, maxX: 10, maxY: 10 },
     interpolatedFraction: 0.2,
@@ -230,7 +233,7 @@ function kvValue(text: string, key: string): string {
 
 /** Strip the " — reason" suffix off an export-readiness line value. */
 function verdictOnly(lineValue: string): string {
-  return lineValue.split(' — ')[0].trim();
+  return lineValue.split(': ')[0].trim();
 }
 
 /** Map the sheet's printed readiness note back onto the provenance verdict. */
@@ -321,7 +324,7 @@ const previewOutputs = (): Promise<RunOutputs> =>
 
 // ── the consistency contract ────────────────────────────────────────────────
 
-describe('provenance consistency — export-ready run', () => {
+describe('provenance consistency: export-ready run', () => {
   it('the shared provenance object itself reads Good / Ready (fixture sanity)', async () => {
     const { prov } = await readyOutputs();
     expect(prov.surfaceQuality).toBe('Good');
@@ -373,7 +376,10 @@ describe('provenance consistency — export-ready run', () => {
     expect(md.coverageMode).toBe(prov.coverageMode);
     expect(md.contourStyle).toBe(prov.contourStyle);
     expect(md.contourStyleLabel).toBe(prov.contourStyleLabel);
-    expect(md.intervalM).toBe(prov.contourIntervalM);
+    // `interval` is in the source unit, as `contourIntervalM` is; the file's
+    // `intervalM` is metres, as `contourIntervalMetres` is (null when unknown).
+    expect(md.interval).toBe(prov.contourIntervalM);
+    expect(md.intervalM).toBe(prov.contourIntervalMetres ?? null);
     // The file-level CRS member georeferences the same frame the provenance names.
     expect(geojson.crs.properties.name).toBe('urn:ogc:def:crs:EPSG::32610');
   });
@@ -405,7 +411,7 @@ describe('provenance consistency — export-ready run', () => {
     expect(reportRow(report, 'Dataset Statistics', 'Software')).toBe(`${prov.software} ${prov.softwareVersion}`);
     expect(reportRow(report, 'Terrain Assessment', 'Surface quality')).toBe(prov.surfaceQuality);
     expect(reportRow(report, 'Terrain Assessment', 'Export readiness')).toBe(prov.exportReadiness);
-    expect(reportRow(report, 'Quality Metrics', 'Vertical RMSEz')).toBe(`${prov.accuracy!.rmseZM!.toFixed(2)} m`);
+    expect(reportRow(report, 'Quality Metrics', 'Random hold-out RMSEz')).toBe(`${prov.accuracy!.rmseZM!.toFixed(2)} m`);
   });
 
   it('the report Executive Summary opens with the SAME verdicts the provenance stamps', async () => {
@@ -414,7 +420,7 @@ describe('provenance consistency — export-ready run', () => {
     // must be the provenance's surface tier, so the headline can never say
     // "Good" while the stamped metadata says "Preview".
     expect(reportRow(report, 'Executive Summary', 'Verdict')).toMatch(
-      new RegExp(`^${prov.surfaceQuality} — `),
+      new RegExp(`^${prov.surfaceQuality}: `),
     );
     // Ready run: the readiness row is the bare verdict (no reason suffix).
     expect(reportRow(report, 'Executive Summary', 'Export readiness')).toBe(
@@ -481,7 +487,7 @@ describe('provenance consistency — export-ready run', () => {
     expect(demReadme).not.toMatch(/PRELIMINARY/);
   });
 
-  it('the shared provenance carries the derived-complexity record — reproducible parameters', async () => {
+  it('the shared provenance carries the derived-complexity record: reproducible parameters', async () => {
     const { prov } = await readyOutputs();
     const cx = prov.complexity!;
     expect(cx).not.toBeNull();
@@ -525,7 +531,7 @@ describe('provenance consistency — export-ready run', () => {
   });
 });
 
-describe('provenance consistency — un-georeferenced (Preview) run', () => {
+describe('provenance consistency: un-georeferenced (Preview) run', () => {
   it('the shared provenance reads Good surface / Preview export with the georef reason', async () => {
     const { prov } = await previewOutputs();
     // Hand-computed: surface metrics unchanged → Good; CRS + datum missing →
@@ -537,7 +543,7 @@ describe('provenance consistency — un-georeferenced (Preview) run', () => {
     expect(prov.verticalDatum).toBe('unknown');
   });
 
-  it('every output downgrades to Preview together — the "DEM says Preview, report says Good" drill', async () => {
+  it('every output downgrades to Preview together: the "DEM says Preview, report says Good" drill', async () => {
     const o = await previewOutputs();
     const verdicts = {
       demReadme: verdictOnly(kvValue(o.demReadme, 'Export readiness')),
@@ -567,7 +573,7 @@ describe('provenance consistency — un-georeferenced (Preview) run', () => {
   it('the readiness REASON is the same sentence everywhere it is spelled out', async () => {
     const o = await previewOutputs();
     const reason = o.prov.exportReason;
-    const readinessLine = `Export readiness  ${o.prov.exportReadiness} — ${reason}`;
+    const readinessLine = `Export readiness  ${o.prov.exportReadiness}: ${reason}`;
     expect(o.demReadme).toContain(readinessLine);
     expect(o.dxf).toContain(`999\n${readinessLine}\n`);
     expect(o.svg).toContain(readinessLine);
@@ -576,7 +582,7 @@ describe('provenance consistency — un-georeferenced (Preview) run', () => {
     // The report's Executive Summary readiness line spells the SAME sentence:
     // "<verdict> — <reason>" with no rewording.
     expect(reportRow(o.report, 'Executive Summary', 'Export readiness')).toBe(
-      `${o.prov.exportReadiness} — ${reason}`,
+      `${o.prov.exportReadiness}: ${reason}`,
     );
     // The DEM README's leading caveat names the same verdict + reason inline.
     expect(o.demReadme).toMatch(/PRELIMINARY/);

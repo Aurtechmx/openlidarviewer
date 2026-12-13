@@ -16,7 +16,8 @@
  *
  * Honesty contract: when git is unavailable at build time (e.g. a source
  * tarball with no `.git`), `commit` is the literal `'unknown'` and `dirty` is
- * `false` — we never fabricate a hash. `builtAt` honours `SOURCE_DATE_EPOCH` so
+ * `null` (not determined), which is not the same as a clean tree. A source
+ * archive that carries a verified file list names its commit instead. `builtAt` honours `SOURCE_DATE_EPOCH` so
  * a reproducible build can pin it.
  *
  * Pure data + pure string helpers: no DOM, no three.js, no I/O.
@@ -28,8 +29,11 @@ export interface BuildIdentity {
   readonly version: string;
   /** Short git commit the build was cut from, or the literal `"unknown"`. */
   readonly commit: string;
-  /** True when the working tree had uncommitted changes at build time. */
-  readonly dirty: boolean;
+  /**
+   * True when the source differed from its commit at build time, false when it
+   * was checked and did not, null when nothing could check it.
+   */
+  readonly dirty: boolean | null;
   /** ISO 8601 build timestamp (honours `SOURCE_DATE_EPOCH`). */
   readonly builtAt: string;
   /** Node version the build ran under, e.g. `"v22.22.3"`. */
@@ -47,12 +51,30 @@ function hasCommit(id: BuildIdentity): boolean {
 }
 
 /**
+ * The marker after a commit: `+dirty` for a changed tree, `+unverified` for a
+ * known commit whose tree was not checked, nothing for a clean one.
+ */
+export function treeMarker(id: Pick<BuildIdentity, 'commit' | 'dirty'>): string {
+  if (id.dirty === true) return '+dirty';
+  return id.dirty === null && id.commit !== 'unknown' ? '+unverified' : '';
+}
+
+/**
+ * What a recorded build says about its source tree. Builds without git recorded
+ * `dirty: false` beside an unknown commit before null existed; that is unknown.
+ */
+export function treeState(build: { readonly commit: string; readonly dirty: boolean | null }): 'clean' | 'modified' | 'unknown' {
+  if (build.dirty === true) return 'modified';
+  return build.dirty === false && build.commit !== '' && build.commit !== 'unknown' ? 'clean' : 'unknown';
+}
+
+/**
  * Compact human label: `"0.5.7 (a1b2c3d)"`, with `+dirty` appended when the
  * working tree was dirty. Falls back to `"0.5.7 (dirty)"` when the commit is
  * unknown but the tree was dirty, and to plain `"0.5.7"` when neither is known.
  */
 export function buildIdentityLabel(id: BuildIdentity = BUILD_IDENTITY): string {
-  if (hasCommit(id)) return `${id.version} (${id.commit}${id.dirty ? '+dirty' : ''})`;
+  if (hasCommit(id)) return `${id.version} (${id.commit}${treeMarker(id)})`;
   if (id.dirty) return `${id.version} (dirty)`;
   return id.version;
 }
@@ -60,8 +82,11 @@ export function buildIdentityLabel(id: BuildIdentity = BUILD_IDENTITY): string {
 /**
  * One-line provenance: `"0.5.7 (a1b2c3d) · live · built 2026-07-08T18:22:00Z"`.
  * Used verbatim in export provenance so a downstream reader sees exactly which
- * build produced the artifact.
+ * build produced the artifact. The default `plain` channel is the ordinary
+ * build and is not named (`"0.5.7 (a1b2c3d) · built …"`); `live` and `dev`
+ * still are, so those builds stay distinguishable.
  */
 export function buildIdentityProvenance(id: BuildIdentity = BUILD_IDENTITY): string {
-  return `${buildIdentityLabel(id)} · ${id.channel} · built ${id.builtAt}`;
+  const channel = id.channel === 'plain' || id.channel === '' ? '' : ` · ${id.channel}`;
+  return `${buildIdentityLabel(id)}${channel} · built ${id.builtAt}`;
 }

@@ -13,7 +13,8 @@
  *   3. CHANGELOG.md has a "## [X.Y.Z]" section, DATED (ISO "## [X.Y.Z] - YYYY-MM-DD",
  *      never "Unreleased"/"In progress" in that section)
  *   4. RELEASE_NOTES_vX.Y.Z.md exists and is finished (no "In progress" /
- *      "Work in progress" placeholder)
+ *      "Work in progress" placeholder, and, under OLV_GATE_MODE=release, no
+ *      `<!-- release-notes: draft -->` marker)
  *   5. CITATION.cff `version:` matches, and `date-released:` is present,
  *      ISO-dated, and agrees with the CHANGELOG's release date
  *
@@ -28,6 +29,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { requireBinaryOnPath } from './lib/binaryOnPath.mjs';
+import { releaseNotesProblem } from './lib/releaseNotesState.mjs';
 
 // Spawned programs are resolved to an absolute path by reading PATH, so the
 // path that runs is a value this script can name rather than whatever the OS
@@ -97,8 +99,9 @@ const notesPath = `docs/releases/RELEASE_NOTES_v${version}.md`;
 if (!existsSync(resolve(ROOT, notesPath))) {
   problems.push(`${notesPath} is missing.`);
 } else {
-  const wip = read(notesPath).match(/work in progress|in progress/i);
-  if (wip) problems.push(`${notesPath} still says "${wip[0]}" — finish the notes before release.`);
+  const notes = releaseNotesProblem(read(notesPath), notesPath, process.env.OLV_GATE_MODE === 'release');
+  if (notes?.level === 'error') problems.push(notes.message);
+  else if (notes) console.warn(`lint:release-sync note (release-mode blocker): ${notes.message}`);
 }
 
 // 5. CITATION.cff — version and an ISO date-released that agrees with the changelog.
@@ -248,7 +251,7 @@ for (const name of EVIDENCE) {
 // SBOM root identity. A stale SBOM shipped once identifying the app as the
 // previous release: `metadata.component` still said alpha.2 while package.json
 // was alpha.3. The SBOM is generated (regenerate with
-// `npx @cyclonedx/cyclonedx-npm@6.0.1 --omit dev --output-file sbom.json`), so this
+// `npx @cyclonedx/cyclonedx-npm@6.0.1 --omit dev --package-lock-only --output-file sbom.json`), so this
 // checks its ROOT identity against package.json rather than editing it by hand.
 if (existsSync(resolve(ROOT, 'sbom.json'))) {
   try {
@@ -285,12 +288,12 @@ if (!existsSync(resolve(ROOT, releasePage))) {
 // link still resolves, so nothing else can notice it is pointing backwards.
 const REFERRERS = [
   'README.md',
-  'ARTIFACT_EVALUATION.md',
+  'docs/governance/ARTIFACT_EVALUATION.md',
   'docs-site/reproducibility/validation-report.md',
   // The unversioned reproducibility entry point points at the current
   // release's evidence file; it drifted to v0.6.1 after the docs moved under
   // docs/releases/, and nothing noticed because the old link still resolved.
-  'REPRODUCIBILITY.md',
+  'docs/governance/REPRODUCIBILITY.md',
 ];
 for (const file of REFERRERS) {
   let text;
@@ -322,14 +325,14 @@ for (const file of REFERRERS) {
 // that lands a reviewer on the wrong release, and one nothing checked because
 // it names a tag, not a versioned filename. Require the checkout tag to be the
 // current release.
-if (existsSync(resolve(ROOT, 'REVIEWER_QUICKSTART.md'))) {
-  const quickstart = read('REVIEWER_QUICKSTART.md');
+if (existsSync(resolve(ROOT, 'docs/governance/REVIEWER_QUICKSTART.md'))) {
+  const quickstart = read('docs/governance/REVIEWER_QUICKSTART.md');
   const checkout = /git checkout v([0-9][0-9A-Za-z.\-]*)/.exec(quickstart);
   if (!checkout) {
-    problems.push('REVIEWER_QUICKSTART.md has no "git checkout vX.Y.Z" line to check.');
+    problems.push('docs/governance/REVIEWER_QUICKSTART.md has no "git checkout vX.Y.Z" line to check.');
   } else if (checkout[1] !== version) {
     problems.push(
-      `REVIEWER_QUICKSTART.md says "git checkout v${checkout[1]}", expected v${version} — it sends a reviewer to the wrong release.`,
+      `docs/governance/REVIEWER_QUICKSTART.md says "git checkout v${checkout[1]}", expected v${version} — it sends a reviewer to the wrong release.`,
     );
   }
 }

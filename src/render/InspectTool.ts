@@ -14,7 +14,7 @@
  */
 
 import { clamp } from '../numeric';
-import * as THREE from 'three/webgpu';
+import { Camera, Vector3 } from 'three/webgpu';
 import { el, announcePolite, politeStatus, copyToClipboard } from '../ui/dom';
 import {
   type PointInfo,
@@ -35,8 +35,10 @@ import {
 } from './pointInfo';
 import { heightReferenceNote } from '../geo/height';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
-import { latLonToUtm, utmLatitudeFailure, utmConverter } from '../geo/UtmConverter';
+import { decodeUtmEpsg, latLonToUtm, utmLatitudeFailure, utmConverter } from '../geo/UtmConverter';
 import { buildPatchView } from './patchView';
+import { sourcePositions, renderLocalPositions, type DecodedChunkPositions } from '../model/pointFrames';
+import type { PointCloud } from '../model/PointCloud';
 import { colorProvenance, formatColorProvenance } from './colorProvenance';
 
 /**
@@ -55,6 +57,76 @@ export interface CoordinateContext {
   readonly crs?: ResolvedCrs;
 }
 
+/** Raw buffers for the photometric witness, and the picked point's index in them. */
+interface WitnessData {
+  readonly positions: Float32Array;
+  readonly colorsU8: Uint8Array;
+  readonly pointIndex: number;
+}
+
+/**
+ * Find the buffers the photometric witness reads for a picked point.
+ *
+ * A static pick carries a layer id and is looked up by it, never by display
+ * name, since two layers can share a file name. A streaming pick carries an
+ * index local to its own node, so the node is found by matching the point's
+ * render position, the resident nodes are joined, and the index is offset into
+ * the joined arrays. Returns null when the point cannot be found or has no
+ * colour, so the card hides the witness instead of showing another point.
+ */
+export function resolveWitnessSource(
+  info: PointInfo,
+  staticById: (id: string) => PointCloud | undefined,
+  streaming: Iterable<DecodedChunkPositions & { readonly rgb?: Uint8Array | null }>,
+  streamingOrigin: readonly [number, number, number] | undefined,
+): WitnessData | null {
+  if (info.layerId !== undefined) {
+    // The pick index is into this layer's own buffer, so the patch is built in
+    // its source-local frame. Only relative positions matter to the patch.
+    const cloud = staticById(info.layerId);
+    if (!cloud || !cloud.colors || cloud.colors.length === 0) return null;
+    return { positions: sourcePositions(cloud), colorsU8: cloud.colors, pointIndex: info.index };
+  }
+  // Streaming nodes are all decoded in the one render-local frame, so they can
+  // be joined, and the picked point is matched in that frame.
+  const o = streamingOrigin ?? [0, 0, 0];
+  const tx = info.x - o[0], ty = info.y - o[1], tz = info.z - o[2];
+  const nodes: { xyz: Float32Array; rgb: Uint8Array }[] = [];
+  let total = 0;
+  let matchOffset = -1;
+  let bestSq = 1e-4; // 1 cm squared: covers display rounding and float32 storage
+  for (const n of streaming) {
+    const xyz = renderLocalPositions(n);
+    if (!xyz || xyz.length === 0 || !n.rgb || n.rgb.length === 0) continue;
+    const i = info.index * 3;
+    if (i + 2 < xyz.length) {
+      const dx = xyz[i] - tx, dy = xyz[i + 1] - ty, dz = xyz[i + 2] - tz;
+      const d = dx * dx + dy * dy + dz * dz;
+      if (d <= bestSq) { bestSq = d; matchOffset = total; }
+    }
+    nodes.push({ xyz, rgb: n.rgb });
+    total += xyz.length;
+  }
+  if (matchOffset < 0) return null;
+  const joined = new Float32Array(total);
+  const colorsU8 = new Uint8Array(total);
+  let off = 0;
+  for (const n of nodes) {
+    joined.set(n.xyz, off);
+    colorsU8.set(n.rgb, off);
+    off += n.xyz.length;
+  }
+  return { positions: joined, colorsU8, pointIndex: matchOffset / 3 + info.index };
+}
+
+/** True when two contexts carry the same origin and the same CRS content. */
+function sameCoordinateContext(a: CoordinateContext, b: CoordinateContext): boolean {
+  const ao = a.origin, bo = b.origin;
+  if (Boolean(ao) !== Boolean(bo)) return false;
+  if (ao && bo && (ao[0] !== bo[0] || ao[1] !== bo[1] || ao[2] !== bo[2])) return false;
+  return JSON.stringify(a.crs ?? null) === JSON.stringify(b.crs ?? null);
+}
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /**
@@ -67,11 +139,23 @@ const COARSE_POINTER =
   window.matchMedia('(pointer: coarse)').matches;
 const PICK_VERB = COARSE_POINTER ? 'Tap' : 'Click';
 const FINISH_HINT = COARSE_POINTER ? 'tap Done to finish' : 'Esc to finish';
+/** The hint for a click on a drawn, locked scan, which the pick skips. */
+export const INSPECT_LOCKED_HINT = 'That scan is locked, so its points cannot be read. Unlock it with the lock button on its row in Data.';
+/** The first hint: how to pick, how to move the view without leaving, and how to finish. */
+const START_HINT = COARSE_POINTER
+  ? 'Tap a point to read it · Move view to orbit · Done to finish'
+  : 'Click a point to read it · hold Space to orbit · Esc to finish';
 
 /** Hooks the tool calls back into. */
 export interface InspectCallbacks {
   /** The user dismissed the tool (the "Done" button). */
   onExit: () => void;
+  /**
+   * Move view was pressed: `true` hands the pointer to the camera while the
+   * tool stays armed (the touch counterpart of holding Space). The viewer
+   * answers through {@link InspectTool.setMoveView}.
+   */
+  onMoveView?: (on: boolean) => void;
 }
 
 /** Create an SVG element with attributes set. */
@@ -150,7 +234,8 @@ export class InspectTool {
   /** The floating point-info card — append to the overlay. */
   readonly card: HTMLElement;
 
-  private readonly _camera: THREE.PerspectiveCamera;
+  /** The camera the pick ran through: the orthographic follower in ortho view. */
+  private readonly _camera: () => Camera;
   private readonly _canvas: HTMLCanvasElement;
   private readonly _cb: InspectCallbacks;
   private readonly _hintText: HTMLElement;
@@ -158,10 +243,17 @@ export class InspectTool {
   private readonly _cardBody: HTMLElement;
   private readonly _copyBtn: HTMLButtonElement;
   private readonly _copyNote: HTMLElement;
+  private readonly _title: HTMLElement;
+  private readonly _moveBtn: HTMLButtonElement;
+  /** The camera has the pointer (Move view, or Space held); picks wait. */
+  private _moving = false;
+  /** Whether the Render-local disclosure was left open, so the next pick keeps it. */
+  private _localOpen = false;
+  private readonly _onKey = (e: KeyboardEvent): void => { this.copyKey(e); };
 
   private _active = false;
   /** The currently selected point, or null when nothing is picked. */
-  private _selected: { info: PointInfo; world: THREE.Vector3 } | null = null;
+  private _selected: { info: PointInfo; world: Vector3 } | null = null;
   private _copyTimer: number | null = null;
   /**
    * Active class-filter scope stamp — e.g. `"Ground + Building · 2 of 5
@@ -183,19 +275,17 @@ export class InspectTool {
    * Returning `null` from the function is safe — the inspector then
    * skips the witness section and renders the classic numeric card.
    */
-  private _patchProvider:
-    | ((layer: string, index: number) => { positions: Float32Array; colorsU8: Uint8Array } | null)
-    | null = null;
+  private _patchProvider: ((info: PointInfo) => WitnessData | null) | null = null;
 
-  private readonly _ndc = new THREE.Vector3();
-  private readonly _cameraSpace = new THREE.Vector3();
+  private readonly _ndc = new Vector3();
+  private readonly _cameraSpace = new Vector3();
 
   constructor(
-    camera: THREE.PerspectiveCamera,
+    camera: Camera | (() => Camera),
     canvas: HTMLCanvasElement,
     callbacks: InspectCallbacks,
   ) {
-    this._camera = camera;
+    this._camera = typeof camera === 'function' ? camera : () => camera;
     this._canvas = canvas;
     this._cb = callbacks;
 
@@ -210,12 +300,24 @@ export class InspectTool {
       done.blur();
       this._cb.onExit();
     });
+    // A phone has no Space key to hold, so Move view is its way to orbit mid-inspection.
+    this._moveBtn = el('button', {
+      className: `olv-measure-done olv-inspect-move${COARSE_POINTER ? '' : ' olv-hidden'}`,
+      text: 'Move view',
+      title: 'Orbit, pan and zoom without leaving Inspect. Press again to pick points.',
+    }) as HTMLButtonElement;
+    this._moveBtn.setAttribute('type', 'button');
+    this._moveBtn.setAttribute('aria-pressed', 'false');
+    this._moveBtn.addEventListener('click', () => {
+      this._moveBtn.blur();
+      this._cb.onMoveView?.(!this._moving);
+    });
     this.hint = el('div', { className: 'olv-measure-hint olv-hidden' }, [
       el('div', { className: 'olv-measure-hint-row' }, [
         el('span', { className: 'olv-measure-badge', text: 'Inspect' }),
         this._hintText,
       ]),
-      el('div', { className: 'olv-measure-actions' }, [done]),
+      el('div', { className: 'olv-measure-actions' }, [this._moveBtn, done]),
     ]);
 
     // ── Floating info card ────────────────────────────────────────────────
@@ -223,13 +325,14 @@ export class InspectTool {
     // Text is set per-copy in `_copy()` (success and failure read differently
     // and both are announced), so none is fixed at construction.
     this._copyNote = el('span', { className: 'olv-inspect-copied olv-hidden' });
-    this._copyBtn = el('button', { className: 'olv-inspect-copy', text: 'Copy' });
+    this._copyBtn = el('button', { className: 'olv-inspect-copy olv-lt-quiet', text: 'Copy', title: 'Copy point data (Ctrl+C or ⌘C)' });
     this._copyBtn.addEventListener('click', () => {
       this._copyBtn.blur();
       void this._copy();
     });
+    this._title = el('div', { className: 'olv-inspect-card-title', text: 'Point' });
     this.card = el('div', { className: 'olv-inspect-card olv-hidden' }, [
-      el('div', { className: 'olv-inspect-card-title', text: 'Point Info' }),
+      this._title,
       this._cardBody,
       el('div', { className: 'olv-inspect-card-foot' }, [this._copyBtn, this._copyNote]),
     ]);
@@ -247,10 +350,21 @@ export class InspectTool {
    * after every scan-load and every CRS override.
    */
   setCoordinateContext(ctx: CoordinateContext): void {
+    const changed = !sameCoordinateContext(this._coordContext, ctx);
     this._coordContext = ctx;
-    // If a point is already selected, repaint the card so the new
-    // World / Lat-Lon rows appear immediately.
-    if (this._selected) this._fillCard(this._selected.info);
+    if (!this._selected) return;
+    if (changed) {
+      // The stored point was rounded and framed for the old CRS and origin
+      // (a CRS override, or another layer made active). Relabelling it under
+      // the new frame would show wrong values, so ask for a new pick instead.
+      this._selected = null;
+      this.card.classList.add('olv-hidden');
+      if (this._active) this._setHint(START_HINT);
+      this.render();
+      return;
+    }
+    // Same frame sent again: repaint so the card stays current.
+    this._fillCard(this._selected.info);
   }
 
   /**
@@ -270,14 +384,7 @@ export class InspectTool {
    * attaches. Pass `null` on scan close so the inspector falls back to
    * the classic numeric card.
    */
-  setPatchProvider(
-    provider:
-      | ((
-          layer: string,
-          index: number,
-        ) => { positions: Float32Array; colorsU8: Uint8Array } | null)
-      | null,
-  ): void {
+  setPatchProvider(provider: ((info: PointInfo) => WitnessData | null) | null): void {
     this._patchProvider = provider;
   }
 
@@ -288,26 +395,66 @@ export class InspectTool {
     if (!this._phoneHint.isConnected && this.hint.parentElement) this.hint.parentElement.insertBefore(this._phoneHint, this.hint.nextSibling);
     this._phoneHint.classList.toggle('olv-hidden', !on);
     this._canvas.style.cursor = on ? 'crosshair' : '';
+    this._setMoving(false);
     if (on) {
-      this._setHint(`${PICK_VERB} a point to view its data`);
+      this._setHint(START_HINT);
     } else {
       // Leaving the tool clears the selection, marker and card.
       this._selected = null;
       this.card.classList.add('olv-hidden');
     }
+    // Ctrl or Cmd+C copies the held point while the tool is on.
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.removeEventListener('keydown', this._onKey);
+      if (on) window.addEventListener('keydown', this._onKey);
+    }
     this.render();
+  }
+
+  /**
+   * The viewer's answer to Move view or a held Space: while `on`, the camera
+   * has the pointer and the hint says how to get back to picking.
+   */
+  setMoveView(on: boolean): void {
+    if (!this._active || this._moving === on) return;
+    this._setMoving(on);
+    if (on) this._setHint(`Moving the view. ${COARSE_POINTER ? 'Tap Move view again' : 'Release Space'} to pick points.`);
+    else this._setHint(this._selected ? `${PICK_VERB} another point, or ${FINISH_HINT}` : START_HINT);
+  }
+
+  private _setMoving(on: boolean): void {
+    this._moving = on;
+    this._moveBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    this._moveBtn.classList.toggle('is-active', on);
+  }
+
+  /**
+   * Ctrl or Cmd+C while a point is held copies it, as the Copy button does.
+   * A field with focus, selected text or another chord keeps the browser's
+   * own copy. Returns true when the key was taken.
+   */
+  copyKey(e: KeyboardEvent): boolean {
+    if (!this._active || !this._selected) return false;
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.key !== 'c' && e.key !== 'C')) return false;
+    const t = e.target as (HTMLElement & { isContentEditable?: boolean }) | null;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable === true)) return false;
+    const sel = typeof getSelection === 'function' ? getSelection() : null;
+    if (sel && sel.toString() !== '') return false;
+    e.preventDefault();
+    void this._copy();
+    return true;
   }
 
   /**
    * Show data for a picked point. Pass `null` when a click missed the cloud so
    * the tool can prompt the user; a new point replaces any previous selection.
    */
-  showPoint(info: PointInfo | null, world: THREE.Vector3 | null): void {
+  showPoint(info: PointInfo | null, world: Vector3 | null, lockedMiss = false): void {
     if (!this._active) return;
     if (!info || !world) {
-      this._selected = null;
-      this.card.classList.add('olv-hidden');
-      this._setHint(`No point selected. ${PICK_VERB} directly on the point cloud.`);
+      // A miss (between sparse points) keeps the point being read; only the hint changes.
+      // A miss over a drawn, locked layer (the pick skips locked layers) says so.
+      this._setHint(lockedMiss ? INSPECT_LOCKED_HINT : `No point there. ${PICK_VERB} on the point cloud, or ${FINISH_HINT}.`);
       this.render();
       return;
     }
@@ -315,6 +462,8 @@ export class InspectTool {
     this._fillCard(info);
     this.card.classList.remove('olv-hidden');
     this._setHint(`${PICK_VERB} another point, or ${FINISH_HINT}`);
+    // The card title names the layer; say it once per new pick, not on every repaint.
+    announce(`Point on ${info.layer}`);
     this.render();
   }
 
@@ -392,6 +541,7 @@ export class InspectTool {
   /** Free DOM references. */
   dispose(): void {
     if (this._copyTimer !== null) clearTimeout(this._copyTimer);
+    if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') window.removeEventListener('keydown', this._onKey);
     this._canvas.style.cursor = '';
     this.overlay.remove();
     this.hint.remove();
@@ -409,6 +559,9 @@ export class InspectTool {
   /** Populate the card rows from a point's data. */
   private _fillCard(info: PointInfo): void {
     const rows: HTMLElement[] = [];
+    // The layer the value came from, at the top; a long name ends in an ellipsis (CSS) and shows whole on hover.
+    this._title.textContent = `Point · ${info.layer}`;
+    this._title.title = info.layer;
 
     // ── Coordinate frames ───────────────────────────────────────────────────
     // Frame convention: `makePointInfo` already added the load-time origin
@@ -420,18 +573,21 @@ export class InspectTool {
     const worldLabels = worldCoordLabels(this._coordContext.crs);
     // Geographic eastings/northings are degrees, not metres — use the
     // CRS-aware unit suffix so a lon/lat scan never reads "-122.4 m".
-    rows.push(
+    // The world position is what the card is opened for: it sits in a well,
+    // set apart from the attribute list under it.
+    const coords = el('div', { className: 'olv-inspect-coords olv-lt-well' }, [
       coordGroupHeader(worldLabels.heading),
       infoRow(worldLabels.x, `${split.world.x}${worldLabels.xUnit}`),
       infoRow(worldLabels.y, `${split.world.y}${worldLabels.yUnit}`),
-    );
+    ]);
+    rows.push(coords);
     // Z / height row. The label is datum-aware via an explicit HeightValue: a
     // projected or geographic scan with no declared vertical datum reads
     // "Height (datum unknown)" instead of "Elevation" (which would assert a
     // sea-level datum the file never carried). The displayed value and unit
     // suffix are unchanged — this only stops the label implying a reference.
     const height = pointHeight(split.world.z, this._coordContext.crs);
-    rows.push(
+    coords.append(
       infoRow(
         heightRowLabel(this._coordContext.crs),
         `${split.world.z}${worldLabels.zUnit}`,
@@ -440,17 +596,29 @@ export class InspectTool {
     );
 
     // Local group — only when an origin shift exists; otherwise local ==
-    // world and a second identical group would be noise.
+    // world and a second identical group would be noise. It is the render
+    // frame (the Clip page's bounds use it), so it sits in a closed disclosure.
+    let localGroup: HTMLElement | null = null;
     if (split.local) {
       // Local is the render-recentred point in the SAME source units as the
       // World group — so it must carry the same CRS-aware unit suffix, not a
       // hardcoded "m" that reads "152.400 m" beside World's "500.00 ft".
-      rows.push(
-        coordGroupHeader('Local'),
-        infoRow('X', `${split.local.x.toFixed(3)}${worldLabels.xUnit}`),
-        infoRow('Y', `${split.local.y.toFixed(3)}${worldLabels.yUnit}`),
+      // Degrees keep seven decimals, as the World group does.
+      const xy = this._coordContext.crs?.kind === 'geographic' ? 7 : 3;
+      const details = document.createElement('details');
+      details.className = 'olv-inspect-local';
+      details.open = this._localOpen;
+      details.addEventListener('toggle', () => { this._localOpen = details.open; });
+      const summary = document.createElement('summary');
+      summary.className = 'olv-inspect-local-summary';
+      summary.textContent = 'Render-local coordinates';
+      details.append(
+        summary,
+        infoRow('X', `${split.local.x.toFixed(xy)}${worldLabels.xUnit}`),
+        infoRow('Y', `${split.local.y.toFixed(xy)}${worldLabels.yUnit}`),
         infoRow('Z', `${split.local.z.toFixed(3)}${worldLabels.zUnit}`),
       );
+      localGroup = details;
     }
 
     // ── Geographic coordinates — when CRS supports projection to WGS84 ────
@@ -488,14 +656,15 @@ export class InspectTool {
       // carried it (i.e. the source CRS is geographic, in which case
       // the World row IS the lat/lon and we skip the redundancy).
       if (!(crs?.kind === 'geographic')) {
+        // NAD83 UTM zones are converted as if they were WGS 84 (about 1 to
+        // 2 m off), so the heading must not claim a datum the maths never used.
+        const nad83 = typeof crs?.epsg === 'number' && crs.epsg >= 26901 && crs.epsg <= 26923;
+        // The height is the World group's; it is not repeated here.
         rows.push(
-          coordGroupHeader('Geographic (WGS 84)'),
+          coordGroupHeader(nad83 ? 'Geographic (NAD83, treated as WGS 84)' : 'Geographic (WGS 84)'),
           infoRow('Latitude', `${lat.toFixed(7)}°`),
           infoRow('Longitude', `${lon.toFixed(7)}°`),
         );
-        if (typeof elev === 'number') {
-          rows.push(infoRow('Elevation', `${elev.toFixed(3)}${worldLabels.zUnit}`));
-        }
       }
       // UTM grid — always shown when a geographic position exists.
       // The zone is derived from the position so the row is correct
@@ -513,16 +682,23 @@ export class InspectTool {
         );
       } else {
         const utm = latLonToUtm(lat, lon, elev);
-        rows.push(
-          coordGroupHeader(`UTM (zone ${utm.zone}${utm.hemisphere})`),
-          infoRow('Easting', `${utm.easting.toFixed(3)} m`),
-          infoRow('Northing', `${utm.northing.toFixed(3)} m`),
-        );
-        if (typeof utm.elevation === 'number') {
-          rows.push(infoRow('Elevation', `${utm.elevation.toFixed(3)}${worldLabels.zUnit}`));
+        // A UTM source in the same zone: the World group already is this
+        // reading. In another zone (near a zone edge) the group says the zone
+        // was derived, so it does not read as a conversion error.
+        const source = typeof crs?.epsg === 'number' ? decodeUtmEpsg(crs.epsg) : null;
+        const same = source !== null && source.zone === utm.zone && source.hemisphere === utm.hemisphere;
+        if (!same) {
+          const zone = `${utm.zone}${utm.hemisphere}`;
+          rows.push(
+            coordGroupHeader(source ? `UTM (zone ${zone}, derived; source is ${source.zone}${source.hemisphere})` : `UTM (zone ${zone})`),
+            infoRow('Easting', `${utm.easting.toFixed(3)} m`),
+            infoRow('Northing', `${utm.northing.toFixed(3)} m`),
+          );
         }
       }
     }
+
+    if (localGroup) rows.push(localGroup);
 
     // ── Existing attribute rows ────────────────────────────────────────────
     rows.push(
@@ -580,12 +756,12 @@ export class InspectTool {
   private _buildWitnessSection(info: PointInfo): HTMLElement | null {
     if (!this._patchProvider) return null;
     if (!info.rgb) return null;
-    const data = this._patchProvider(info.layer, info.index);
+    const data = this._patchProvider(info);
     if (!data) return null;
     // Build the patch — the data layer enforces bounds, so we just hand
     // it the index and let it return null on degenerate inputs.
     const patch = buildPatchView({
-      pointIndex: info.index,
+      pointIndex: data.pointIndex,
       positions: data.positions,
       colorsU8: data.colorsU8,
       size: 64,
@@ -641,9 +817,9 @@ export class InspectTool {
   private async _copy(): Promise<void> {
     if (!this._selected) return;
     const ok = await copyToClipboard(
-      pointInfoCopyText(this._selected.info, this._classScopeStamp),
+      pointInfoCopyText(this._selected.info, this._classScopeStamp, { crs: this._coordContext.crs }),
     );
-    const message = ok ? 'Point info copied' : 'Copy failed — try again';
+    const message = ok ? 'Point info copied' : 'Copy failed: try again';
     this._copyNote.textContent = message;
     this._copyNote.classList.remove('olv-hidden');
     this._copyBtn.textContent = ok ? 'Copied' : 'Copy';
@@ -657,10 +833,11 @@ export class InspectTool {
   }
 
   /** Project a world point to canvas pixels, flagging if it is in front. */
-  private _project(p: THREE.Vector3): { x: number; y: number; visible: boolean } {
-    this._cameraSpace.copy(p).applyMatrix4(this._camera.matrixWorldInverse);
+  private _project(p: Vector3): { x: number; y: number; visible: boolean } {
+    const camera = this._camera();
+    this._cameraSpace.copy(p).applyMatrix4(camera.matrixWorldInverse);
     const inFront = this._cameraSpace.z < 0; // the camera looks down -Z
-    this._ndc.copy(p).project(this._camera);
+    this._ndc.copy(p).project(camera);
     return {
       x: (this._ndc.x * 0.5 + 0.5) * this._canvas.clientWidth,
       y: (-this._ndc.y * 0.5 + 0.5) * this._canvas.clientHeight,

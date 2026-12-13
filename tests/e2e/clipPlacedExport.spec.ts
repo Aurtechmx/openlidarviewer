@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { isBenignPageError } from './pageErrors';
-import { openToolPage, showWorkspaceMode } from './helpers';
+import { openToolPage, showWorkspaceMode, openClipAdvanced } from './helpers';
 import { tileAt } from './georefTile';
 
 /**
@@ -72,7 +72,7 @@ test('a clip over a placed tile exports the points it shows', async ({ page }) =
   // readout counts both, with the active tile (the one the export writes) named.
   await panel.getByRole('button', { name: 'Fit to scan' }).click();
   await expect(panel.locator('[role="status"]')).toContainText(/^32 of 32 points kept across 2 visible scans\. In the active scan \(utm33-b\.las\): 16 of 16;/);
-  await panel.locator('summary', { hasText: 'Advanced' }).click();
+  await openClipAdvanced(panel);
   const set = async (label: string, v: number): Promise<void> => {
     const input = panel.getByLabel(label, { exact: true });
     await input.fill(String(v));

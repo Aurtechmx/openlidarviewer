@@ -139,7 +139,7 @@ describe('a derived volume record names its estimator', () => {
     // which builds the stored result from it; a call that dropped this would
     // keep the point-sample figure canonical for every lasso.
     expect(main).toMatch(/lassoStockpileResult\(ps, out\.stockpileInputs, vol\)/);
-    expect(main).toMatch(/volume: stock\?\.record \?\? ps/);
+    expect(main).toMatch(/lassoPendingSave\(out, stock\?\.record \?\? ps\)/);
   });
 });
 

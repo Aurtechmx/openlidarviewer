@@ -9,15 +9,15 @@
  * later resize can tell the two CSS layers apart.
  */
 
-import * as THREE from 'three';
+import { Color, type Scene } from 'three';
 
 import { getSkyDefinition } from './skyPresets';
 import type { SkyPreset } from './inspectionPresets';
 
 /** The parts of the Viewer this needs. Structural, so a test can pass a stub. */
 export interface SkyHost {
-  readonly scene: THREE.Scene;
-  readonly renderer: { setClearColor(c: THREE.Color, a: number): void };
+  readonly scene: Scene;
+  readonly renderer: { setClearColor(c: Color, a: number): void };
   readonly canvas: HTMLCanvasElement | null | undefined;
 }
 
@@ -40,7 +40,7 @@ export interface SkyHost {
  */
 export function applySkyPreset(sky: SkyPreset, host: SkyHost): boolean {
   const def = getSkyDefinition(sky);
-  const color = new THREE.Color(def.fallbackColor);
+  const color = new Color(def.fallbackColor);
   // Three places need the new colour or the user sees nothing:
   //   1. scene.background — what `renderer.render(scene, camera)`
   //      clears to when EDL is OFF and the renderer paints direct.

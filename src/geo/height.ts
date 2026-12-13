@@ -138,6 +138,7 @@ const KNOWN_VERTICAL_CRS: Readonly<Record<number, KnownVerticalCrs>> = {
   5705: { label: 'Baltic 1977', axis: 'height', metresPerUnit: 1 },
   5612: { label: 'Baltic 1977 depth', axis: 'depth', metresPerUnit: 1 },
   5728: { label: 'LN02 height', axis: 'height', metresPerUnit: 1 },
+  5621: { label: 'EVRF2007 height', axis: 'height', metresPerUnit: 1 },
 };
 
 /** The recognised vertical CRS for an EPSG code, or `undefined`. */
@@ -209,6 +210,7 @@ const NAME_TO_EPSG: Readonly<Record<string, number>> = {
   cgvd2013: 6647,
   'baltic 1977': 5705,
   'egm84 height': 5798,
+  evrf2007: 5621,
 };
 
 /** Known datum names, longest first, so a match takes the most specific. */

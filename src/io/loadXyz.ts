@@ -1,28 +1,717 @@
 /**
  * XYZ / CSV loader.
  *
- * Reads a plain-text point cloud: one point per line, columns separated by
- * whitespace or commas. The first three columns are x, y, z; if the first
- * data line carries six or more columns the next three are taken as r, g, b.
+ * Reads a plain-text point cloud: one point per line. A file whose first
+ * content line holds a comma is read as CSV: fields keep their positions, so
+ * an empty field is a missing value, never a reason to shift the next column
+ * into its place, and a double-quoted field may hold a comma. Any other file
+ * is split on whitespace.
  *
- * Comment lines (starting with `#`) and a non-numeric header row are skipped.
- * Coordinates may be large (survey eastings/northings), so the same float64
- * coordinate bridge used for LAS is applied here.
+ * Columns: x, y, z, then r, g, b when the first data line has six or more
+ * values. A header row naming the columns (`x,y,z,r,g,b,intensity`) or the
+ * `# columns:` comment OLV writes overrides that, and is how an `intensity`
+ * and a `classification` column are found. An `intensity_normalised` column
+ * is intensity that stays marked as a display mapping. A classification
+ * column is read when every value is a whole number from 0 to 255 (an empty
+ * one is class 0); otherwise it is left out with a load warning. OLV's
+ * `classification_origin` column and `# classification:` notes keep classes
+ * marked derived, cleared or edited by hand. Colour is 0-255 unless every value is at or below 1 and
+ * some value has a fraction or is written with a decimal point (`1.0`), which
+ * is read as 0-1 colour. Whole values of only 0 and 1 stay bytes. A comment
+ * before the data settles it either way: `# colour: 0-255`, which OLV's XYZ
+ * export writes, or `# colour: 0-1`. A line before the data is a header
+ * row when it names x, y and z or holds no number at all. A header reads
+ * `elevation`, `height`, `altitude`, `elev`, `alt` and `h` as z, `easting`,
+ * `lon`/`longitude`/`long`/`lng` and `e` as x, `northing`, `lat`/`latitude`
+ * and `n` as y, in any case, with or without quotes.
+ * An exact x, y or z wins over an alias, and the single letters come last; a
+ * header with two columns left for one axis refuses the load. x and y are
+ * chosen as a pair: a complete projected pair (x and y, easting and northing)
+ * before a complete lon and lat pair, which comes before e and n. The columns
+ * of the other kind left unread are named in a load warning. An angle beside a
+ * projected coordinate with no complete pair of either kind (`lon,northing`)
+ * refuses the load. Names are split on the line's own separator: comma,
+ * semicolon, tab or whitespace. A tab-separated header keeps a name with a
+ * space whole (`Point ID`), and the records under it are then split on tabs.
+ * A leading tab in a tab-separated header is an unnamed first column. A record
+ * with an empty field between tabs (a leading tab included) is split at each
+ * tab when that gives no more fields than the header names, or than the first
+ * record with no empty field, and at runs of tabs when that gives exactly as
+ * many, as a file that lines its columns up with tabs does. A record that
+ * fits neither, after no earlier one settled the reading, is refused, and so
+ * is a file whose records all have an empty field and that has no header.
+ * The names may sit in a comment: the last `#`, `//`, `%` or `;` line before
+ * the data is a declaration when it holds only names, one per field of the
+ * first record (`//X Y Z R G B`, `# id x y z`). Prose comments are not.
+ * Reading by position is only for a file that declares nothing. A header
+ * with as many fields as the first data line (or no more, when
+ * separated) that cannot be mapped refuses the load and names the
+ * columns it found: one that names some of x, y and z but not all three, one
+ * whose coordinate names carry a unit (`x_ft`, `easting_m`, `Z (m)`), which
+ * is not read and never converted, and one that names no axis but has an id,
+ * index, name, class, time, intensity or colour column among its first
+ * three. A `# columns:` comment that lists names and cannot be mapped is
+ * refused the same way, and so is a mapped header whose names reach past the
+ * fields of the first record. A header of names this reader does not know at
+ * all (`_e _n _h`) is skipped and the file read by position, with a load
+ * warning that names the header; so is a line of names whose count differs
+ * from the data.
+ * A whitespace title that names axes (`Profile x y`) over data with as many
+ * fields is refused the same way, as it cannot be told from such a header.
+ * One word that is also a column name does not make a title a header
+ * (`Red Rock Canyon`, `Name of site`): the line needs two coordinate words,
+ * or column words only. Such a title over as many fields is read as a title,
+ * with a load warning.
+ * The first content
+ * line is a title, not a record, when its first field starts with a letter
+ * (`Site A 2023`; `nan` and `inf` are values) and it does not name x, y and z.
+ * A title does not stand in for the header row: a header on the line after it
+ * is still read (`Site Alpha`, then `z,y,x`). Any other record whose x, y or
+ * z is empty or not a number is skipped, and the load warning lists its
+ * line. An empty or `nan` colour or intensity is marked unavailable for that
+ * point, not read as 0. An intensity that is not a whole number from 0 to
+ * 65535 is kept as measured beside the 16-bit display store.
+ *
+ * Comment lines (starting with `#`) are skipped. The `# crs: EPSG:<code>`
+ * comment in a file OLV exported (opened by `# OpenLiDARViewer ASC export` or
+ * `# OpenLiDARViewer XYZ export`) gives the horizontal CRS, and a
+ * `# vertical-crs: EPSG:<code>` comment the vertical one, and a
+ * `# vertical-unit:` comment the declared unit of the heights, datum or not
+ * (see `textVerticalUnit.ts`). Coordinates may be
+ * large (survey eastings/northings), so the same float64 coordinate bridge
+ * used for LAS is applied here.
  *
  * The file is streamed line-by-line through {@link readTextLines} — the whole
  * file is never held as one string, so a very large text cloud stays within a
  * bounded memory footprint.
  */
 
-import { PointCloud } from '../model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, PointCloud, type CloudMetadata } from '../model/PointCloud';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
 import { readTextLines } from './textChunkReader';
+import { crsFromEpsg, resolveVerticalUnit, verticalUnitFields, type CrsInfo } from './crs';
+import { readVerticalUnitComment, verticalUnitCommentAssumed } from './textVerticalUnit';
+import { LoadError } from './loadErrors';
+import { pcdIntensityStore } from './pcdIntensity';
+import type { SourceIntensityFacts } from './sourceSpectral';
+import { isGeographicEpsg } from '../convert/epsg';
 import type { ProgressUpdate } from './loadProgress';
+import { mixedSelection, readXyzSelectionLine, repeatedRows, selectionRows, type InheritedSelection, type SelectionRows } from './olvSelection';
+import { CLASS_ORIGIN_UNKNOWN_NOTE } from '../export/clearedClassNote';
 
-/** Split a line into tokens on any run of whitespace or commas. */
-function tokenize(line: string): string[] {
-  return line.split(/[\s,]+/).filter((t) => t.length > 0);
+/** Field separators that keep field positions. Null: runs of whitespace. */
+type Separator = ',' | ';' | '\t' | null;
+
+/** Split a line on single commas (or semicolons), keeping empty fields and honouring double quotes. */
+function splitCsv(line: string, sep: ',' | ';' = ','): string[] {
+  if (!line.includes('"')) return line.split(sep).map((f) => f.trim());
+  const out: string[] = [];
+  let field = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (quoted) {
+      if (ch === '"' && line[i + 1] === '"') { field += '"'; i++; }
+      else if (ch === '"') quoted = false;
+      else field += ch;
+    } else if (ch === '"') {
+      quoted = true;
+    } else if (ch === sep) {
+      out.push(field.trim());
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  out.push(field.trim());
+  return out;
 }
+
+/** Split a whitespace-delimited line into its values. */
+function splitWhitespace(line: string): string[] {
+  return line.split(/\s+/).filter((t) => t.length > 0);
+}
+
+/** Split a line on single tabs, keeping empty fields. Trailing empty fields are dropped. */
+function splitTabs(line: string): string[] {
+  const out = line.split('\t').map((f) => f.trim());
+  while (out.length > 0 && out[out.length - 1] === '') out.pop();
+  return out;
+}
+
+/**
+ * True when a line is a semicolon-separated record or header: two or more
+ * semicolons, no comma, and a first field that is one value or a name. A
+ * whitespace record whose last column holds semicolons (`1 2 3 a;b;c`) is not.
+ */
+function semicolonSeparated(line: string): boolean {
+  if (line.includes(',') || line.startsWith(';')) return false;
+  const parts = line.split(';');
+  if (parts.length < 3) return false;
+  const first = parts[0]!.trim();
+  return !/\s/.test(first) || !/^[-+.\d]/.test(first);
+}
+
+/** Split a line of fields by its separator. */
+function splitBy(line: string, sep: Separator): string[] {
+  if (sep === ',' || sep === ';') return splitCsv(line, sep);
+  return sep === '\t' ? splitTabs(line) : splitWhitespace(line);
+}
+
+/** A column name without the quotes around it. */
+function unquote(raw: string): string {
+  const s = raw.trim();
+  const q = /^(["'])(.*)\1$/.exec(s);
+  return q ? q[2]!.trim() : s;
+}
+
+/**
+ * A field as a number: NaN when it is absent, empty or not a number. `Number('')`
+ * is 0, so an empty field must be caught before the conversion.
+ */
+function num(field: string | undefined): number {
+  if (field === undefined || field === '') return NaN;
+  return Number(field);
+}
+
+/** True when a field states a missing value: empty, or `nan` as OLV writes it. */
+function isMissing(field: string | undefined): boolean {
+  return field === undefined || field === '' || /^nan$/i.test(field);
+}
+
+/** A value written as a word: `nan`, `inf` or `infinity` in any case. */
+const NUMBER_WORD = /^(nan|inf|infinity)$/i;
+
+/**
+ * True when a field starts with a letter and is not a value written as a word,
+ * as the first field of a title line such as `Site A 2023` does. No number
+ * starts with a letter, so `1e5`, `-3.2` and `+4` never count.
+ */
+function startsWithWord(field: string | undefined): boolean {
+  return field !== undefined && /^\p{L}/u.test(field) && !NUMBER_WORD.test(field);
+}
+
+/** True when every field is empty, a number, or a value written as a word. */
+function allValues(fields: readonly string[]): boolean {
+  return fields.length > 0 && fields.every((f) => f === '' || Number.isFinite(num(f)) || NUMBER_WORD.test(f));
+}
+
+/** The number of names in a header, a trailing empty one (a trailing comma) not counted. */
+function fieldCount(names: readonly string[]): number {
+  return names.length > 0 && names[names.length - 1] === '' ? names.length - 1 : names.length;
+}
+
+/** Column positions the loader reads. -1: the file has no such column. */
+interface ColumnMap {
+  x: number; y: number; z: number;
+  r: number; g: number; b: number;
+  intensity: number;
+  classification: number;
+  /** OLV's CSV `classification_origin` column: source, edited, cleared or derived:<method>, the last two with an optional `+edited`. */
+  classOrigin: number;
+}
+
+/**
+ * Header names, compared in lower case. A name with a unit in it
+ * (`altitude_ft`, `elevation_m`) is not here: see {@link unitSuffixed}.
+ */
+const COLUMN_ALIASES: Readonly<Record<string, keyof ColumnMap>> = {
+  x: 'x', y: 'y', z: 'z',
+  easting: 'x', northing: 'y', lon: 'x', longitude: 'x', long: 'x', lng: 'x', lat: 'y', latitude: 'y',
+  elevation: 'z', height: 'z', altitude: 'z', elev: 'z', alt: 'z',
+  e: 'x', n: 'y', h: 'z',
+  r: 'r', g: 'g', b: 'b', red: 'r', green: 'g', blue: 'b',
+  intensity: 'intensity',
+  // OLV names a display-normalised intensity so; it is read as intensity and
+  // stays marked normalised (see `normalisedIntensityName`).
+  intensity_normalised: 'intensity', intensity_normalized: 'intensity',
+  classification: 'classification', classification_origin: 'classOrigin',
+};
+
+/** Intensity column names that mark the values as a display mapping, not measured. */
+const NORMALISED_INTENSITY_NAMES: ReadonlySet<string> = new Set(['intensity_normalised', 'intensity_normalized']);
+
+/**
+ * Rank of an axis name: lower wins. An exact x, y or z beats an alias, and
+ * easting/northing beat lon/lat, so `lat,lon,easting,northing` reads metres.
+ * The single letters e, n and h come last: they are read only where no longer
+ * name claims the axis.
+ */
+const AXIS_RANK: Readonly<Record<string, number>> = {
+  x: 0, y: 0, z: 0, easting: 1, northing: 1, lon: 2, longitude: 2, long: 2, lng: 2, lat: 2, latitude: 2,
+  e: 3, n: 3, h: 3,
+};
+
+/**
+ * The best-ranked column for each name a header holds, axis by axis. Used to
+ * count the axes a line names and to find two columns at one rank; x and y are
+ * then chosen as a pair by {@link namedColumns}.
+ */
+function rankedColumns(names: readonly string[]): ColumnMap {
+  const m: ColumnMap = { x: -1, y: -1, z: -1, r: -1, g: -1, b: -1, intensity: -1, classification: -1, classOrigin: -1 };
+  const rank: Partial<Record<keyof ColumnMap, number>> = {};
+  names.forEach((raw, i) => {
+    const name = raw.trim().toLowerCase();
+    const key = COLUMN_ALIASES[name];
+    if (!key) return;
+    const r = AXIS_RANK[name] ?? 1;
+    if (m[key] === -1 || r < rank[key]!) { m[key] = i; rank[key] = r; }
+  });
+  return m;
+}
+
+/** Longitude and latitude names: their values are angles, not distances. */
+const ANGULAR_NAMES: ReadonlySet<string> = new Set(['lon', 'longitude', 'long', 'lng', 'lat', 'latitude']);
+
+type PairKind = 'projected' | 'angular';
+
+/** The columns chosen for x and y, and the columns of the other kind left unread. */
+interface HorizontalPair {
+  readonly x: number;
+  readonly y: number;
+  /** The kind of a complete pair, or null when the header has none. */
+  readonly kind: PairKind | null;
+  /** Columns of the other kind that were not read. */
+  readonly unused: readonly number[];
+  /** An angle and a projected coordinate with no complete pair of either kind: [angle, projected]. */
+  readonly mixed: readonly [number, number] | null;
+}
+
+/**
+ * x and y chosen as a pair, never one axis from each kind. A complete projected
+ * pair (x and y, easting and northing) wins over a complete longitude and
+ * latitude pair, which wins over the single letters e and n. With no complete
+ * pair, an angle beside a projected coordinate is reported as mixed.
+ */
+function horizontalPair(names: readonly string[]): HorizontalPair {
+  const best: Record<PairKind, { x: number; y: number; rx: number; ry: number }> = {
+    projected: { x: -1, y: -1, rx: 0, ry: 0 },
+    angular: { x: -1, y: -1, rx: 0, ry: 0 },
+  };
+  names.forEach((raw, i) => {
+    const name = raw.trim().toLowerCase();
+    const axis = COLUMN_ALIASES[name];
+    if (axis !== 'x' && axis !== 'y') return;
+    const b = best[ANGULAR_NAMES.has(name) ? 'angular' : 'projected'];
+    const r = AXIS_RANK[name] ?? 1;
+    if (axis === 'x' && (b.x === -1 || r < b.rx)) { b.x = i; b.rx = r; }
+    if (axis === 'y' && (b.y === -1 || r < b.ry)) { b.y = i; b.ry = r; }
+  });
+  const p = best.projected;
+  const a = best.angular;
+  const projected = p.x >= 0 && p.y >= 0;
+  const angular = a.x >= 0 && a.y >= 0;
+  const lettersOnly = projected && /^[en]$/i.test(names[p.x]!.trim()) && /^[en]$/i.test(names[p.y]!.trim());
+  const kind: PairKind | null = projected && !(lettersOnly && angular) ? 'projected' : angular ? 'angular' : null;
+  if (kind) {
+    const chosen = best[kind];
+    const other = best[kind === 'projected' ? 'angular' : 'projected'];
+    return { x: chosen.x, y: chosen.y, kind, unused: [other.x, other.y].filter((i) => i >= 0), mixed: null };
+  }
+  if (p.x >= 0 && a.y >= 0) return { x: -1, y: -1, kind: null, unused: [], mixed: [a.y, p.x] };
+  if (a.x >= 0 && p.y >= 0) return { x: -1, y: -1, kind: null, unused: [], mixed: [a.x, p.y] };
+  // One kind, one axis (or none): the better-ranked column, as before.
+  const pick = (pi: number, pr: number, ai: number, ar: number): number => (pi >= 0 && (ai < 0 || pr <= ar) ? pi : ai);
+  return { x: pick(p.x, p.rx, a.x, a.rx), y: pick(p.y, p.ry, a.y, a.ry), kind: null, unused: [], mixed: null };
+}
+
+/** Every column position a header names, whether or not x, y and z are all there. */
+function namedColumns(names: readonly string[]): ColumnMap {
+  const m = rankedColumns(names);
+  const pair = horizontalPair(names);
+  m.x = pair.x;
+  m.y = pair.y;
+  return m;
+}
+
+/** The refusal for an angle paired with a projected coordinate, or null. */
+function mixedPairRefusal(names: readonly string[]): string | null {
+  const mixed = horizontalPair(names).mixed;
+  if (!mixed) return null;
+  const shown = names.map((n) => n.trim());
+  return `The header pairs ${shown[mixed[0]]}, an angle, with ${shown[mixed[1]]}, a projected coordinate (found: ${shown.join(', ')}). x and y must both be angles or both be projected. Name a complete pair: lon and lat, or easting and northing.`;
+}
+
+/**
+ * The load warning for a header whose x and y left a coordinate of the other
+ * kind unread (`easting,northing,lon,lat`, or `lon,lat,easting`), or null.
+ */
+function pairNote(names: readonly string[]): string | null {
+  const pair = horizontalPair(names);
+  if (pair.kind == null || pair.unused.length === 0) return null;
+  const shown = names.map((n) => n.trim());
+  const read = `x and y were read from ${shown[pair.x]} and ${shown[pair.y]}.`;
+  if (pair.unused.length === 2) return `${read} ${shown[pair.unused[0]!]} and ${shown[pair.unused[1]!]} were not read.`;
+  return `${read} ${shown[pair.unused[0]!]} was not read: no column pairs with it.`;
+}
+
+/**
+ * The refusal for a header in which two columns claim one of x, y and z at
+ * the same rank (`z,z`, `elevation,height`), or null.
+ */
+function axisClash(names: readonly string[]): string | null {
+  const keys = names.map((raw) => raw.trim().toLowerCase());
+  const keep = rankedColumns(names);
+  for (const axis of ['x', 'y', 'z'] as const) {
+    if (keep[axis] < 0) continue;
+    const best = AXIS_RANK[keys[keep[axis]]!] ?? 1;
+    const claim = keys.flatMap((k, i) => (COLUMN_ALIASES[k] === axis && (AXIS_RANK[k] ?? 1) === best ? [i] : []));
+    if (claim.length < 2) continue;
+    const which = claim.map((i) => `${names[i]!.trim()} in column ${i + 1}`).join(' and ');
+    const found = names.map((n) => n.trim()).join(', ');
+    return `The header has more than one ${axis} column: ${which} (found: ${found}). Rename or remove one of them.`;
+  }
+  return null;
+}
+
+/** The columns a header names, or null unless it names x, y and z. */
+function declaredColumns(names: readonly string[]): ColumnMap | null {
+  const m = namedColumns(names);
+  if (m.x < 0 || m.y < 0 || m.z < 0 || axisClash(names) || mixedPairRefusal(names)) return null;
+  // Colour needs all three channels.
+  if (m.r < 0 || m.g < 0 || m.b < 0) m.r = m.g = m.b = -1;
+  return m;
+}
+
+/** Unit words a column name may end in, with the label each is reported under. */
+const UNIT_LABELS: Readonly<Record<string, string>> = {
+  m: 'm', meter: 'm', meters: 'm', metre: 'm', metres: 'm',
+  ft: 'ft', feet: 'ft', foot: 'ft',
+  usft: 'usft', us_ft: 'usft', ftus: 'usft', sft: 'usft',
+  km: 'km', cm: 'cm', mm: 'mm', yd: 'yd', yard: 'yd', yards: 'yd', in: 'in', inch: 'in', inches: 'in',
+  deg: 'deg', degree: 'deg', degrees: 'deg', dd: 'deg', rad: 'rad',
+};
+const UNIT_WORDS = Object.keys(UNIT_LABELS).sort((p, q) => q.length - p.length).join('|');
+const AXIS_WORDS = Object.keys(COLUMN_ALIASES)
+  .filter((k) => ['x', 'y', 'z'].includes(COLUMN_ALIASES[k]!))
+  .sort((p, q) => q.length - p.length)
+  .join('|');
+/** An axis name followed by a unit: `x_ft`, `easting_m`, `X(m)`, `z [m]`, `alt-ft`. */
+const UNIT_SUFFIXED = new RegExp(
+  `^(${AXIS_WORDS})(?:[\\s_.-]+(${UNIT_WORDS})|[\\s_.-]*[([{]\\s*(${UNIT_WORDS})\\s*[)\\]}])$`,
+);
+/** A field that is only a unit in brackets, as `[m]` in the whitespace header `x [m] y [m]`. */
+const BRACKETED_UNIT = new RegExp(`^[([{](${UNIT_WORDS})[)\\]}]$`, 'i');
+
+/** The axis and unit label of a name such as `elevation_ft`, or null. Detection only: no value is converted. */
+function unitSuffixed(raw: string): { axis: 'x' | 'y' | 'z'; unit: string } | null {
+  const m = UNIT_SUFFIXED.exec(raw.trim().toLowerCase());
+  if (!m) return null;
+  return { axis: COLUMN_ALIASES[m[1]!] as 'x' | 'y' | 'z', unit: UNIT_LABELS[m[2] ?? m[3]!]! };
+}
+
+/** Whitespace header fields with a bracketed unit joined to the name before it. */
+function joinBracketedUnits(tok: readonly string[]): string[] {
+  const out: string[] = [];
+  for (const t of tok) {
+    if (out.length > 0 && BRACKETED_UNIT.test(t)) out[out.length - 1] += ` ${t}`;
+    else out.push(t);
+  }
+  return out;
+}
+
+/**
+ * Column names that are not coordinates, compared in lower case with spaces,
+ * `_`, `-` and `.` removed. Reading a file by position under a header that puts
+ * one of these in its first three columns would make it x, y or z.
+ */
+const NOT_COORDINATES: ReadonlySet<string> = new Set([
+  'id', 'pointid', 'ptid', 'pid', 'fid', 'oid', 'objectid', 'gid', 'uid',
+  'index', 'idx', 'pointindex', 'number', 'pointnumber', 'name', 'pointname', 'label',
+  'class', 'classification', 'classcode', 'time', 'gpstime', 'timestamp', 'datetime', 'date',
+  'intensity', 'r', 'g', 'b', 'red', 'green', 'blue', 'rgb', 'color', 'colour',
+  'point', 'pt', 'pointno', 'no', 'nr', 'num', 'code', 'station',
+]);
+
+/** Coordinate words this reader does not map, counted only to tell a header from a title. */
+const UNMAPPED_COORDINATE_WORDS: ReadonlySet<string> = new Set(['east', 'north', 'up']);
+
+/** A name with spaces, `_`, `-` and `.` removed, in lower case. */
+function bareName(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[\s_.-]/g, '');
+}
+
+/**
+ * True when a line of words has the shape of a header row and not of a title:
+ * every word is a column word, or two or more are coordinate words. The words
+ * `Red Rock Canyon` and `Name of site` are titles; `id east north up` is a
+ * header.
+ */
+function headerShaped(names: readonly string[]): boolean {
+  let coordinates = 0;
+  let known = 0;
+  for (const raw of names) {
+    const lower = raw.trim().toLowerCase();
+    const axis = ['x', 'y', 'z'].includes(COLUMN_ALIASES[lower] ?? '') || unitSuffixed(raw) !== null || UNMAPPED_COORDINATE_WORDS.has(lower);
+    if (axis) coordinates++;
+    if (axis || COLUMN_ALIASES[lower] !== undefined || NOT_COORDINATES.has(bareName(raw))) known++;
+  }
+  return coordinates >= 2 || known === names.length;
+}
+
+/** The first three names that are not coordinates. */
+function leadingNonCoordinates(names: readonly string[]): string[] {
+  return names.slice(0, 3).map((n) => n.trim()).filter((n) => NOT_COORDINATES.has(bareName(n)));
+}
+
+/** `a`, `a and b`, `a, b and c`. */
+function wordList(items: readonly string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+const NAME_AXES = 'name the columns x, y and z (or easting, northing, elevation)';
+const NAME_THEM = `N${NAME_AXES.slice(1)}.`;
+const NAME_OR_REORDER = `N${NAME_AXES.slice(1)}, or put x, y and z first with no column before them.`;
+
+/**
+ * The advice for longitude and latitude columns named with a degree suffix
+ * (`lon_deg`, `lat_deg`), or null. Degrees are what lon and lat hold, so the
+ * fix is the name, not a conversion.
+ */
+function degreeRename(cols: ReadonlyArray<{ name: string; axis: 'x' | 'y' | 'z'; unit: string }>): string | null {
+  if (cols.length === 0 || !cols.every((u) => u.unit === 'deg' && u.axis !== 'z')) return null;
+  const to = cols.map((u) => (u.axis === 'x' ? 'lon' : 'lat'));
+  return `Rename ${wordList(cols.map((u) => u.name))} to ${wordList(to)}.`;
+}
+
+/**
+ * The refusal for a list of column names that cannot be mapped to x, y and z
+ * and must not be read by position, or null. In order: two columns for one
+ * axis; coordinate names that carry a unit (`x_ft`), which is not read; some
+ * of x, y and z but not all three; and no axis at all with a column that is
+ * not a coordinate (an id, a class, a colour) among the first three. Reading
+ * any of these by position would put the wrong column into x, y or z.
+ */
+function headerRefusal(names: readonly string[]): string | null {
+  const clash = axisClash(names);
+  if (clash) return clash;
+  const mixed = mixedPairRefusal(names);
+  if (mixed) return mixed;
+  const m = namedColumns(names);
+  const axes = (['x', 'y', 'z'] as const);
+  const named = axes.filter((a) => m[a] >= 0);
+  if (named.length === 3) return null;
+  const shown = names.map((n) => n.trim());
+  const found = `(found: ${shown.join(', ')})`;
+  const withUnit = shown.flatMap((n) => { const u = unitSuffixed(n); return u ? [{ name: n, ...u }] : []; });
+  if (named.length === 0) {
+    if (withUnit.length > 0) {
+      const rename = degreeRename(withUnit);
+      if (rename) {
+        return `The header names ${wordList(withUnit.map((u) => u.name))} with a unit (deg) ${found}. A unit in a column name is not read. ${rename} Name the height column z or elevation.`;
+      }
+      const units = [...new Set(withUnit.map((u) => u.unit))];
+      const fix = units.length > 1
+        ? `Convert the values to one unit, then ${NAME_AXES}.`
+        : `Convert the values first if you need another unit, then ${NAME_AXES}.`;
+      const how = units.length > 1 ? `different units (${units.join(', ')})` : `a unit (${units[0]})`;
+      return `The header names ${wordList(withUnit.map((u) => u.name))} with ${how} ${found}. A unit in a column name is not read and no value is converted. ${fix}`;
+    }
+    const other = leadingNonCoordinates(names);
+    if (other.length === 0) return null;
+    return `The header names no x, y or z column, and ${wordList(other)} ${other.length > 1 ? 'are not coordinates' : 'is not a coordinate'} ${found}. ${NAME_OR_REORDER}`;
+  }
+  const missingAxes = axes.filter((a) => m[a] < 0);
+  const missing = missingAxes.map((a) => (a === 'z' ? 'height' : a));
+  const unitHits = withUnit.filter((u) => missingAxes.includes(u.axis));
+  const unitCols = unitHits.map((u) => u.name);
+  const rename = degreeRename(unitHits);
+  let fix: string;
+  if (rename) {
+    fix = `${wordList(unitCols)} ${unitCols.length > 1 ? 'have' : 'has'} a unit, which is not read. ${rename}`;
+  } else if (unitCols.length > 0) {
+    fix = `${wordList(unitCols)} ${unitCols.length > 1 ? 'have' : 'has'} a unit, which is not read. Convert the values to one unit, then ${NAME_AXES}.`;
+  } else {
+    // Some of x, y and z are named, so the columns are not in x, y, z order: only naming them helps.
+    fix = missing.length === 1 && missing[0] === 'height' ? 'Name the height column z or elevation.' : NAME_THEM;
+  }
+  const namedAs = named.map((a) => names[m[a]]!.trim());
+  return `The header names ${namedAs.join(' and ')} but no ${missing.join(' or ')} column ${found}. ${fix}`;
+}
+
+/**
+ * True when a whitespace first line that starts with a word may still be a
+ * header: it names two or more of x, y and z, an exact x, y or z, an axis
+ * with a unit (`x_ft`), or a column that is not a coordinate among its first
+ * three (`point_id east north`). One height word alone (`Site elevation
+ * survey`) is a title.
+ */
+function titleMayBeHeader(names: readonly string[]): boolean {
+  // A lone e, n or h is a word in a title (`Plot N h`), not an axis.
+  const m = rankedColumns(names.filter((n) => !/^[enh]$/i.test(n.trim())));
+  if ((['x', 'y', 'z'] as const).filter((a) => m[a] >= 0).length >= 2) return true;
+  if (names.some((n) => unitSuffixed(n) !== null)) return true;
+  // One word that is also a column name (`Red Rock Canyon`, `Name of site`,
+  // `x marks spot`) does not make a title a header: the line needs the shape.
+  const hint = leadingNonCoordinates(names).length > 0 || names.some((n) => /^[xyz]$/i.test(n.trim()));
+  return hint && headerShaped(names);
+}
+
+/** The first line numbers of a list, with a count of the rest. */
+function lineList(lines: readonly number[], total: number): string {
+  const shown = lines.join(', ');
+  return total > lines.length ? `${shown} and ${total - lines.length} more` : shown;
+}
+
+/** Line numbers kept for a warning; the count goes on past this. */
+const LISTED_LINES = 10;
+
+const OLV_HEADER = /^#\s*OpenLiDARViewer (ASC|XYZ) export\s*$/;
+
+/**
+ * The selection of an OLV XYZ whose parts may have been appended to one file:
+ * the first part's selection (`first`, null when it states none), the
+ * selection of each part that starts with an OLV header or selection line
+ * after rows of data, and the rows of each part. Parts that state different
+ * selections (one stating none included), or a part with more rows than it
+ * says it wrote (rows appended with no header), give the mixed history with
+ * every count unknown, whatever the order of the parts. Parts that all state
+ * one selection keep it, even when together they hold more rows than it wrote
+ * (one export joined to itself); the caller notes that with `repeatedRows`.
+ */
+function appendedXyzSelection(
+  first: InheritedSelection | null,
+  later: readonly (InheritedSelection | null)[],
+  rows: readonly number[],
+): { readonly selection: InheritedSelection | null; readonly mixedParts: boolean } | null {
+  const parts = [first, ...later];
+  const keys = new Set(parts.map((h) => JSON.stringify(h)));
+  const tooMany = parts.some((h, i) => h !== null && h.keptPoints !== null && (rows[i] ?? 0) > h.keptPoints);
+  if (keys.size <= 1 && !tooMany) return first ? { selection: first, mixedParts: false } : null;
+  const kinds = new Set(parts.map((h) => h?.pointKind ?? null));
+  const kind = !tooMany && kinds.size === 1 ? [...kinds][0]! : null;
+  return { selection: mixedSelection(kind), mixedParts: true };
+}
+const CRS_COMMENT = /^#\s*crs:\s*(?:EPSG:(\d{1,6})\s*$)?/;
+const VERTICAL_CRS_COMMENT = /^#\s*vertical-crs:\s*EPSG:(\d{1,6})\s*$/;
+const COLUMNS_COMMENT = /^#\s*columns:\s*(.+)$/i;
+/** A `//`, `%` or `;` comment marker, as CloudCompare, MATLAB and some survey tools write before column names. */
+const OTHER_COMMENT = /^(?:\/\/+|%+|;+)\s*/;
+/** A `# key: value` comment: a statement about the file, never a line of column names. */
+const DIRECTIVE_COMMENT = /^#+\s*[\p{L}][\p{L}\p{N} _-]*:/u;
+
+/**
+ * The names in a `# columns:` value. A leading count (`3 (x y z)`, `3: x y z`)
+ * is not a name, and a bracket pair around the whole list is dropped.
+ */
+function columnsList(value: string): string {
+  let s = value.trim().replace(/^\d+\s*[:=-]?\s*(?=\D)/, '');
+  const wrapped = /^[([{](.*)[)\]}]$/.exec(s);
+  if (wrapped && !/[()[\]{}]/.test(wrapped[1]!)) s = wrapped[1]!;
+  return s;
+}
+
+/** A comment line split into names on its own separator, `split` before units are joined. */
+function commentNames(text: string): { names: string[]; split: string[]; sep: Separator } {
+  const sep: Separator = text.includes(',') ? ',' : text.includes('\t') ? '\t' : semicolonSeparated(text) ? ';' : null;
+  const split = splitBy(text, sep).map(unquote);
+  return { names: sep === null ? joinBracketedUnits(split) : split, split, sep };
+}
+
+/** What a list of names maps, to tell two declarations apart: the same columns read the same way. */
+function mappingKey(names: readonly string[], map: ColumnMap): string {
+  return JSON.stringify([names.length, map]);
+}
+
+/** The mapping a comment line of names declares, or null when it is prose, metadata or names that map no x, y and z. */
+function commentMapping(text: string): string | null {
+  const { names, split } = commentNames(text);
+  if (names.length < 2 || split.some((t) => Number.isFinite(num(t)))) return null;
+  const declared = declaredColumns(names);
+  return declared ? mappingKey(names, declared) : null;
+}
+/** OLV's XYZ note for classes the heuristic classifier made, with its method when named. */
+const DERIVED_CLASS_COMMENT = /^#\s*classification:\s*DERIVED\b(?:\s*\(heuristic [^,)]*,\s*([^\s,)]+@[^\s,)]+))?/;
+/** OLV's XYZ note for source classes cleared in the viewer. */
+const CLEARED_CLASS_COMMENT = /^#\s*classification:\s*CLEARED\b/;
+/** OLV's XYZ note for classes edited by hand in the viewer. */
+const EDITED_CLASS_COMMENT = /^#\s*classification:\s*EDITED\b/;
+/** OLV's XYZ note for Fill unclassified: the producer classes were kept, only the gaps derived. */
+const FILLED_CLASS_COMMENT = /^#\s*classification:\s*FILLED\b/;
+/** OLV's XYZ note for source codes of unknown origin (changed in OpenLiDARViewer, not known how). */
+const ORIGIN_UNKNOWN_CLASS_COMMENT = /^#\s*classification:\s*ORIGIN UNKNOWN\b/;
+/**
+ * A `classification_origin` value: `source`, `edited`, `cleared`, `derived` or
+ * `derived:<method>`, where `cleared` and `derived` may end in `+edited`.
+ * `derived` may also take `+filled` (before any `+edited`): Fill unclassified
+ * kept the producer classes and derived only the gaps. `unknown` (or
+ * `unknown+edited`) is for codes of unknown origin: never read as source.
+ */
+const CLASS_ORIGIN_VALUE = /^(?:(edited)|(unknown)(\+edited)?|(source|cleared|derived)(?::(\S+?))?(\+filled)?(\+edited)?)$/i;
+
+/** Where reopened classes came from, as the file states it, and whether they were edited by hand. */
+interface ClassOrigin { readonly state: 'source' | 'cleared' | 'derived'; readonly method?: string; readonly filled?: boolean; readonly edited?: boolean; readonly originUnknown?: boolean }
+
+/** The class notes one part of an XYZ states: the file, or a part appended after rows of data. */
+interface PartNotes { stated: ClassOrigin | null; edited: boolean; filled: boolean; unknown: boolean; noted: boolean }
+
+const emptyNotes = (): PartNotes => ({ stated: null, edited: false, filled: false, unknown: false, noted: false });
+
+/** Read one comment line into a part's class notes; true when it is a class note. */
+function readClassNote(line: string, p: PartNotes): boolean {
+  const derivedM = DERIVED_CLASS_COMMENT.exec(line);
+  if (derivedM) p.stated = { state: 'derived', ...(derivedM[1] ? { method: derivedM[1] } : {}) };
+  else if (CLEARED_CLASS_COMMENT.test(line)) p.stated = { state: 'cleared' };
+  else if (EDITED_CLASS_COMMENT.test(line)) p.edited = true;
+  else if (FILLED_CLASS_COMMENT.test(line)) p.filled = true;
+  else if (ORIGIN_UNKNOWN_CLASS_COMMENT.test(line)) p.unknown = true;
+  else return false;
+  p.noted = true;
+  return true;
+}
+
+/** A class note line, as {@link readClassNote} reads one. */
+const isClassNote = (line: string): boolean => readClassNote(line, emptyNotes());
+
+/**
+ * The origin one part's notes state. Every part is OLV-written (it starts at
+ * an OLV header, selection or class note line), and OLV notes every origin
+ * but the producer's classes, so a part with no note holds source classes.
+ */
+function partOrigin(p: PartNotes): ClassOrigin {
+  if (p.unknown) return { state: 'source', originUnknown: true, ...(p.edited ? { edited: true } : {}) };
+  const base: ClassOrigin = p.stated ?? { state: 'source' };
+  return { ...base, ...(base.state === 'derived' && p.filled ? { filled: true } : {}), ...(p.edited ? { edited: true } : {}) };
+}
+
+/**
+ * The origin of an XYZ made of appended parts (`cat a.xyz b.xyz`): any part of
+ * unknown origin makes the whole unknown, then derived wins over cleared over
+ * source. Filled only when every part is the same fill. `mixed` names the
+ * parts' origins when they differ.
+ */
+function combinePartOrigins(parts: readonly ClassOrigin[]): { origin: ClassOrigin; mixed: string[] | null } {
+  const word = (o: ClassOrigin): string => (o.originUnknown ? 'unknown' : `${o.state}${o.filled ? ' (filled)' : ''}`);
+  const words = [...new Set(parts.map(word))];
+  const edited = parts.some((o) => o.edited === true);
+  const pick = parts.find((o) => o.originUnknown) ?? parts.find((o) => o.state === 'derived') ?? parts.find((o) => o.state === 'cleared') ?? parts[0]!;
+  const origin: ClassOrigin = {
+    state: pick.state,
+    ...(pick.method ? { method: pick.method } : {}),
+    ...(pick.originUnknown ? { originUnknown: true } : {}),
+    ...(words.length === 1 && pick.filled ? { filled: true } : {}),
+    ...(edited ? { edited: true } : {}),
+  };
+  return { origin, mixed: words.length > 1 ? words : null };
+}
+
+/** The origin a `classification_origin` value states, or null when it is not one. */
+function classOriginOf(value: string): ClassOrigin | null {
+  const m = CLASS_ORIGIN_VALUE.exec(value);
+  if (!m) return null;
+  if (m[1]) return { state: 'source', edited: true };
+  if (m[2]) return { state: 'source', originUnknown: true, ...(m[3] ? { edited: true } : {}) };
+  // A `source` base takes no `+edited`: that file writes `edited`.
+  const state = m[4]!.toLowerCase() as ClassOrigin['state'];
+  if (state === 'source' && (m[5] || m[6] || m[7])) return null;
+  if (state !== 'derived' && m[6]) return null;
+  return { state, ...(m[5] ? { method: m[5] } : {}), ...(m[6] ? { filled: true } : {}), ...(m[7] ? { edited: true } : {}) };
+}
+
+/** Written by OLV's XYZ export: colour values are whole 0-255 numbers. */
+const BYTE_COLOUR_COMMENT = /^#\s*colou?r:\s*0-255\s*$/i;
+/** Colour values are 0-1 fractions, whole 0 and 1 included. */
+const UNIT_COLOUR_COMMENT = /^#\s*colou?r:\s*0-1\s*$/i;
 
 /**
  * Load a `.xyz` / `.csv` point cloud into a `PointCloud`.
@@ -86,50 +775,487 @@ function loadXyzSync(
   const ys: number[] = [];
   const zs: number[] = [];
   const rgb: number[] = [];
-  // `null` until the first data line decides whether the file carries colour.
-  let hasColor: boolean | null = null;
+  const intensities: number[] = [];
+  // Per point: ATTR_COLOUR_INVALID / ATTR_INTENSITY_INVALID for a missing value.
+  const invalid: number[] = [];
   let colorMax = 0;
+  // Set by a `# colour: 0-255` or `# colour: 0-1` comment; otherwise values
+  // all at or below 1, some of them fractional or written with a decimal
+  // point, are read as 0-1 colour.
+  let byteColour = false;
+  let unitColour = false;
+  let fractionalColour = false;
 
   // The first eight content lines decide whether this is a raster grid header.
   const head: string[] = [];
 
-  readTextLines(
-    buffer,
-    (raw) => {
-      const line = raw.trim();
-      if (line === '' || line.startsWith('#')) return;
+  let lineNo = 0;
+  // Decided by the first point line (a header or title line before it does not count). A comma or
+  // semicolon keeps field positions; tabs do only under a tab-separated header with a space in a name.
+  let sep: Separator | undefined;
+  let tabData = false;
+  // Decided by a header or `# columns:` comment, else by the first data line.
+  let columns: ColumnMap | null = null;
+  let seenData = false;
+  let seenHeaderRow = false;
+  // The names of the header row that was mapped, to check against the first record.
+  let mappedHeader: string[] | null = null;
+  // A names-only line that cannot be mapped (see headerRefusal): refused if the data has as many fields
+  // (at least as many for a separated line, which cannot be a title).
+  let partialHeader: { names: string[]; strict: boolean; refusal: string; fromTitle: boolean } | null = null;
+  // A names-only line that was skipped: a title, or a header of names this reader does not know.
+  let skippedNames: { names: string[]; title: boolean } | null = null;
+  // The last comment line before the data, without its marker: a header when it holds only names.
+  let commentHeader: string | null = null;
+  // The last comment line of names that maps x, y and z. It holds until the
+  // first record: a metadata or prose comment after it does not clear it.
+  let namedComment: string | null = null;
+  // The first column declaration in a comment (names or `# columns:`), to refuse one that differs.
+  let commentDeclaration: { key: string; line: number; text: string } | null = null;
+  const declareInComment = (key: string, n: number, text: string): void => {
+    if (commentDeclaration && commentDeclaration.key !== key) {
+      throw new LoadError(
+        'malformed-file',
+        `Lines ${commentDeclaration.line} and ${n} name the columns in two different ways ("${commentDeclaration.text}" and "${text}"). Keep the one that matches the data.`,
+        undefined,
+        { userFacing: true },
+      );
+    }
+    commentDeclaration ??= { key, line: n, text };
+  };
+  const noteComment = (text: string | null, n: number): void => {
+    commentHeader = text;
+    const key = text === null ? null : commentMapping(text);
+    if (key === null) return;
+    declareInComment(key, n, text!);
+    namedComment = text;
+  };
+  const headerWarnings: string[] = [];
+  // Lines that are neither empty nor comments, counted from the top.
+  let contentLines = 0;
+  // Comments before the first content line, where OLV writes its header.
+  let leadingComments = true;
+  let olvHeader = false;
+  let crsEpsg: number | null = null;
+  let crsSeen = false;
+  let verticalEpsg: number | null = null;
+  let verticalUnit: number | undefined;
+  let verticalUnitAssumed = false;
+  // Records skipped for a missing or unreadable coordinate.
+  const badLines: number[] = [];
+  let badCount = 0;
+  let missingColour = 0;
+  let missingIntensity = 0;
+  const classes: number[] = [];
+  let missingClass = 0;
+  // The first value that is not a whole number from 0 to 255: the column is then not read as classification.
+  let badClass: { line: number; value: string } | null = null;
+  // Stated by an XYZ `# classification:` note or by the CSV `classification_origin` column.
+  let commentOrigin: ClassOrigin | null = null;
+  let commentEdited = false;
+  let commentFilled = false;
+  let commentUnknown = false;
+  const columnOrigins = new Map<string, ClassOrigin>();
+  // The selection the rows of an OLV CSV state, checked on every row (olvSelection.ts).
+  let csvSelection: SelectionRows | null = null;
+  // The selection an OLV XYZ states in its structured comment line.
+  let xyzSelection: InheritedSelection | null = null;
+  // An OLV XYZ appended after rows of data (`cat a.xyz b.xyz`) starts a part
+  // with its own header and selection line; each later part's selection, null
+  // when it states none, and the rows of every part, the first included.
+  const laterParts: Array<InheritedSelection | null> = [];
+  const partRows: number[] = [0];
+  let openPart: { selection: InheritedSelection | null } | null = null;
+  // The class notes of each part appended after rows of data. A part, for
+  // its selection and its notes alike, starts at an OLV header, selection or
+  // class note line after rows of data: an appended OLV export.
+  const laterNotes: PartNotes[] = [];
+  let openNotes: PartNotes | null = null;
+  const firstNotes: PartNotes = emptyNotes();
+  // Other comment lines after rows of data: the rows after them may come from
+  // another file, so the origin the file states is not known to hold for them.
+  let pendingForeign: number | null = null;
+  const foreignLines: number[] = [];
+  let foreignCount = 0;
+  const notePart = (line: string, n: number): void => {
+    const sel = readXyzSelectionLine(line);
+    if (sel === null && !OLV_HEADER.test(line) && !isClassNote(line)) {
+      if (openPart === null) pendingForeign ??= n;
+      return;
+    }
+    openPart ??= { selection: null };
+    openNotes ??= emptyNotes();
+    if (sel && openPart.selection === null) openPart.selection = sel;
+  };
+  let unreadOrigin: string | null = null;
+  // Some intensity is not a whole number from 0 to 65535, so the 16-bit
+  // store cannot hold every measured value.
+  let intensityBeyondStore = false;
+  // Tabs: the column count a header declares, else that of the first complete
+  // record of values, tells a tab that separates two columns from tabs that
+  // only line the columns up (see tabRecordFields).
+  let declaredWidth: number | null = null;
+  let dataWidth: number | null = null;
+  let tabMode: 'tabs' | 'padding' | null = null;
+  // The names the columns were mapped from, by a header row, a comment or a `# columns:` line.
+  let declaredNames: string[] | null = null;
+  // Records with an empty field between tabs, read before anything settles the reading.
+  const heldTabRecords: Array<{ raw: string; n: number }> = [];
+
+  /**
+   * The fields of a record that holds a tab, or null when the record is held
+   * until a later one settles how to read it. The raw line is split, so a
+   * leading tab (an empty first field) still counts. When no field is empty,
+   * splitting at each tab and at runs of whitespace agree, and the record is
+   * read as before. When one is, the record is split at each tab if that gives
+   * no more fields than the width, and at runs of tabs if that gives exactly
+   * the width; otherwise as earlier records of the file were, and refused if
+   * none were.
+   */
+  const tabRecordFields = (raw: string, line: string, n: number, tok: string[]): string[] | null => {
+    const tabs = splitTabs(raw);
+    if (!tabs.includes('')) {
+      if (dataWidth == null && tabs.length >= 3 && allValues(tabs)) {
+        dataWidth = tabs.length;
+        for (const held of heldTabRecords.splice(0)) onLine(held.raw, held.n, true);
+      }
+      return tok;
+    }
+    const ws = splitWhitespace(line);
+    const width = declaredWidth ?? dataWidth;
+    if (width == null) {
+      if (!allValues(ws)) return tok;
+      heldTabRecords.push({ raw, n });
+      return null;
+    }
+    const tabFit = tabs.length <= width && (tabData || !tabs.some((f) => /\s/.test(f)));
+    const verdict = tabFit ? 'tabs' : ws.length === width ? 'padding' : tabMode;
+    if (verdict == null) {
+      const against = declaredWidth != null ? `the ${width} header names` : `the ${width}-field records before it`;
+      throw new LoadError(
+        'malformed-file',
+        `Line ${n} has an empty field between two tabs and fits neither reading of ${against}: split at each tab it has ${tabs.length} fields, split at runs of tabs it has ${ws.length}. Correct the line, or give every column a name.`,
+        undefined,
+        { userFacing: true },
+      );
+    }
+    tabMode ??= verdict;
+    return verdict === 'tabs' ? tabs : ws;
+  };
+
+  const onLine = (raw: string, n: number, replay = false): void => {
+    const line = raw.trim();
+    if (line === '') return;
+    // A `//`, `%` or `;` line before the data is a comment, as CloudCompare
+    // and MATLAB write their column names.
+    const marker = seenData ? null : OTHER_COMMENT.exec(line);
+    if (marker) {
+      noteComment(line.slice(marker[0].length), n);
+      return;
+    }
+    if (line.startsWith('#')) {
+      if (seenData) {
+        notePart(line, n);
+        if (openNotes) readClassNote(line, openNotes);
+        return;
+      }
+      readClassNote(line, firstNotes);
+      noteComment(DIRECTIVE_COMMENT.test(line) ? null : line.replace(/^#+\s*/, ''), n);
+      if (leadingComments && OLV_HEADER.test(line)) olvHeader = true;
+      // The first of each, as the writer puts them right after its product
+      // line; a later provenance line may name the source CRS.
+      const crsM = CRS_COMMENT.exec(line);
+      if (crsM && olvHeader && !crsSeen) { crsSeen = true; crsEpsg = crsM[1] ? Number(crsM[1]) : null; }
+      const vM = VERTICAL_CRS_COMMENT.exec(line);
+      if (vM && olvHeader && verticalEpsg == null) verticalEpsg = Number(vM[1]);
+      if (olvHeader && verticalUnit === undefined) {
+        verticalUnit = readVerticalUnitComment(line);
+        if (verticalUnit !== undefined) verticalUnitAssumed = verticalUnitCommentAssumed(line);
+      }
+      const colM = COLUMNS_COMMENT.exec(line);
+      if (colM) {
+        const names = joinBracketedUnits(columnsList(colM[1]!).split(/[\s,]+/).filter((t) => t.length > 0).map(unquote));
+        // A list of names is a declaration: it is mapped or the load is
+        // refused, never read by position. A line of numbers only
+        // (`# columns: 4`) names nothing and declares nothing.
+        if (names.some((t) => !Number.isFinite(num(t)))) {
+          const declared = declaredColumns(names);
+          if (!declared) {
+            const refusal = headerRefusal(names)
+              ?? `The "# columns:" line does not name x, y and z (found: ${names.join(', ')}). N${NAME_AXES.slice(1)} in that line.`;
+            throw new LoadError('malformed-file', refusal, undefined, { userFacing: true });
+          }
+          declareInComment(mappingKey(names, declared), n, names.join(' '));
+          columns = declared;
+          declaredWidth = names.length;
+          declaredNames = names;
+        }
+      }
+      const derivedM = DERIVED_CLASS_COMMENT.exec(line);
+      if (derivedM) commentOrigin = { state: 'derived', ...(derivedM[1] ? { method: derivedM[1] } : {}) };
+      else if (CLEARED_CLASS_COMMENT.test(line)) commentOrigin = { state: 'cleared' };
+      else if (EDITED_CLASS_COMMENT.test(line)) commentEdited = true;
+      else if (FILLED_CLASS_COMMENT.test(line)) commentFilled = true;
+      else if (ORIGIN_UNKNOWN_CLASS_COMMENT.test(line)) commentUnknown = true;
+      if (olvHeader && xyzSelection === null) xyzSelection = readXyzSelectionLine(line);
+      if (BYTE_COLOUR_COMMENT.test(line)) byteColour = true;
+      else if (UNIT_COLOUR_COMMENT.test(line)) unitColour = true;
+      return;
+    }
+    if (!replay) {
+      leadingComments = false;
+      contentLines++;
       if (head.length < GRID_HEAD_LINES) {
         head.push(line);
         refuseGrid(head);
       }
+    }
 
-      const tok = tokenize(line);
-      const x = Number(tok[0]);
-      const y = Number(tok[1]);
-      const z = Number(tok[2]);
-      // A non-numeric line (e.g. a "x,y,z" header) is silently skipped.
-      if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return;
-
-      hasColor ??=
-        tok.length >= 6 &&
-        Number.isFinite(Number(tok[3])) &&
-        Number.isFinite(Number(tok[4])) &&
-        Number.isFinite(Number(tok[5]));
-
-      xs.push(x);
-      ys.push(y);
-      zs.push(z);
-
-      if (hasColor) {
-        const r = Number(tok[3]);
-        const g = Number(tok[4]);
-        const b = Number(tok[5]);
-        const rr = Number.isFinite(r) ? r : 0;
-        const gg = Number.isFinite(g) ? g : 0;
-        const bb = Number.isFinite(b) ? b : 0;
-        rgb.push(rr, gg, bb);
-        colorMax = Math.max(colorMax, rr, gg, bb);
+    sep ??= line.includes(',') ? ',' : semicolonSeparated(line) ? ';' : tabData && line.includes('\t') ? '\t' : null;
+    let tok = splitBy(line, sep);
+    if ((sep === null || sep === '\t') && raw.includes('\t')) {
+      const fields = tabRecordFields(raw, line, n, tok);
+      if (fields === null) return;
+      tok = fields;
+    }
+    const map = columns;
+    let x = num(tok[map ? map.x : 0]);
+    let y = num(tok[map ? map.y : 1]);
+    let z = num(tok[map ? map.z : 2]);
+    // The last comment line before the data is a declaration when it holds
+    // only names, one per field of the first record (`# id x y z`,
+    // `//X Y Z R G B`). It is mapped or refused like a header row. Prose,
+    // and names over another number of fields, are left alone.
+    // A comment of names that maps x, y and z is used even when metadata comments follow it.
+    const pendingComment = namedComment ?? commentHeader;
+    if (!seenData && !columns && !partialHeader && pendingComment !== null) {
+      const { names, split, sep: cSep } = commentNames(pendingComment);
+      const spaced = cSep === '\t' && sep === null && line.includes('\t') && names.some((n) => /\s/.test(n));
+      const fields = spaced ? splitTabs(line) : tok;
+      if (names.length > 1 && names.length === fields.length && split.every((t) => !Number.isFinite(num(t)))) {
+        const declared = declaredColumns(names);
+        const at = declared && [declared.x, declared.y, declared.z].map((i) => num(fields[i]));
+        if (declared && at!.every((v) => Number.isFinite(v))) {
+          columns = declared;
+          declaredWidth = names.length;
+          declaredNames = names;
+          skippedNames = null;
+          [x, y, z] = at as [number, number, number];
+          if (spaced) { tabData = true; sep = '\t'; tok = fields; }
+        } else if (!declared && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && titleMayBeHeader(names)) {
+          const refusal = headerRefusal(names);
+          if (refusal) throw new LoadError('malformed-file', refusal, undefined, { userFacing: true });
+        }
       }
+      commentHeader = null;
+      namedComment = null;
+    }
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
+      // A header row mapped by name over records with fewer fields than the
+      // names reach would read every coordinate from a missing field.
+      if (!seenData && columns && mappedHeader && tok.length <= Math.max(columns.x, columns.y, columns.z) && tok.every((t) => Number.isFinite(num(t)))) {
+        const names = mappedHeader.filter((n) => n !== '');
+        throw new LoadError(
+          'malformed-file',
+          `The header has ${names.length} names (${names.join(', ')}) but the first record (line ${n}) has ${tok.length} ${tok.length === 1 ? 'field' : 'fields'}. Give every column a name, or remove the names that have no column.`,
+          undefined,
+          { userFacing: true },
+        );
+      }
+      if (seenData) {
+        badCount++;
+        if (badLines.length < LISTED_LINES) badLines.push(n);
+        return;
+      }
+      // Before any data, a line that is not a point (a header row, a title)
+      // does not decide the separator: the next line does again.
+      sep = undefined;
+      commentHeader = null;
+      namedComment = null;
+      // Names are split on the line's own separator. A tab-separated line
+      // keeps a name with a space in it whole (`Point ID`), and the records
+      // under it are then split on tabs too. A whitespace header may write a
+      // unit as its own field: `x [m] y [m] z [m]`.
+      const nameSep: Separator = line.includes(',') ? ',' : line.includes('\t') ? '\t' : semicolonSeparated(line) ? ';' : null;
+      // A tab line is split from the raw line: a leading tab is an unnamed first column.
+      const split = splitBy(nameSep === '\t' ? raw : line, nameSep).map(unquote);
+      const names = nameSep === null ? joinBracketedUnits(split) : split;
+      if (nameSep === '\t' && names.some((n) => /\s/.test(n))) tabData = true;
+      const namesOnly = names.length > 1 && split.every((t) => !Number.isFinite(num(t)));
+      // The first content line may be a title when it starts with a word. A
+      // separated line is never a title for the refusal below.
+      const wordFirst = contentLines === 1 && startsWithWord(tok[0]);
+      // A line before any data is a header row when it names x, y and z.
+      const named = !seenHeaderRow ? declaredColumns(names) : null;
+      if (named) {
+        seenHeaderRow = true;
+        columns = named;
+        mappedHeader = names;
+        declaredWidth = fieldCount(names);
+        declaredNames = names;
+        partialHeader = null;
+        skippedNames = null;
+        return;
+      }
+      // A later line of names replaces a refusal held from a first line that
+      // may have been a title (`Red Rock Canyon`, then `id x_ft y_ft z_ft`).
+      if (namesOnly && partialHeader?.fromTitle && !wordFirst) partialHeader = null;
+      // A line of names only that cannot be mapped and must not be read by
+      // position (see headerRefusal) is held: it is a header when the first
+      // data line has as many fields (at least as many when separated, so a
+      // trailing comma does not hide it), and the load is refused then.
+      // A title (`x marks the spot`) is not.
+      if (!seenHeaderRow && !partialHeader && namesOnly) {
+        const title = wordFirst && nameSep === null;
+        const refusal = title && !titleMayBeHeader(names) ? null : headerRefusal(names);
+        if (refusal) {
+          partialHeader = { names, strict: nameSep !== null, refusal, fromTitle: title };
+          skippedNames = null;
+          // As below: a first line starting with a word may be a title, which leaves the header row free.
+          if (!wordFirst) seenHeaderRow = true;
+          return;
+        }
+      }
+      // The first content line is a title when it starts with a word, with
+      // or without a number in it (`Site A 2023`, `Site Alpha`). A title does
+      // not take the header row's place, so a header on the next line is
+      // still read.
+      if (wordFirst) {
+        if (namesOnly) skippedNames = { names, title: nameSep === null };
+        return;
+      }
+      // Otherwise a line before any data with no number in any field is a
+      // header row of column names this reader does not know. A line that
+      // mixes numbers with an empty or unreadable field is a damaged
+      // record, counted like any other.
+      if (!seenHeaderRow && tok.every((t) => !Number.isFinite(num(t)))) {
+        seenHeaderRow = true;
+        if (namesOnly) skippedNames = { names, title: false };
+        return;
+      }
+      badCount++;
+      if (badLines.length < LISTED_LINES) badLines.push(n);
+      return;
+    }
+
+    if (!seenData) {
+      // A comma-separated line may end with an empty field; it is not a column.
+      const fields = sep !== null && tok.length > 0 && tok[tok.length - 1] === '' ? tok.length - 1 : tok.length;
+      const countOf = (names: readonly string[]): number => (names.length > 0 && names[names.length - 1] === '' ? names.length - 1 : names.length);
+      const shown = (names: readonly string[]): string => names.filter((n) => n !== '').join(', ');
+      if (partialHeader && (partialHeader.strict ? tok.length >= partialHeader.names.length : tok.length === partialHeader.names.length)) {
+        throw new LoadError('malformed-file', partialHeader.refusal, undefined, { userFacing: true });
+      }
+      if (columns && mappedHeader) {
+        const have = countOf(mappedHeader);
+        if (have !== fields) {
+          // `X Y Z` over six or more numeric fields: the unnamed columns 4 to 6
+          // are colour, as they are in a file with no header.
+          const xyzOnly = have === 3 && columns.x === 0 && columns.y === 1 && columns.z === 2 && columns.intensity < 0 && columns.classification < 0;
+          const colour = xyzOnly && tok.length >= 6 && [3, 4, 5].every((i) => isMissing(tok[i]) || Number.isFinite(num(tok[i])));
+          if (colour) columns = { ...columns, r: 3, g: 4, b: 5 };
+          headerWarnings.push(
+            `The header has ${have} names (${shown(mappedHeader)}) but the first record has ${fields} fields. ${colour ? 'Columns 4 to 6 were read as red, green and blue.' : 'The names were matched to the columns from the left.'}`,
+          );
+        }
+      } else if (!columns) {
+        const READ_BY_POSITION = 'Columns 1 to 3 were read as x, y and z.';
+        if (partialHeader) {
+          const n = partialHeader.names;
+          headerWarnings.push(`The line of names (${shown(n)}) has ${countOf(n)} names but the first record has ${fields} fields, so it was not read as column names. ${READ_BY_POSITION}`);
+        } else if (skippedNames && skippedNames.title) {
+          // Three words over three columns may be a title or a header this reader does not know.
+          if (skippedNames.names.length === fields) {
+            headerWarnings.push(`The first line (${skippedNames.names.join(' ')}) names no x, y or z column and was read as a title. ${READ_BY_POSITION}`);
+          }
+        } else if (skippedNames) {
+          const n = skippedNames.names;
+          const count = countOf(n) === fields ? '' : ` and has ${countOf(n)} names where the first record has ${fields} fields`;
+          headerWarnings.push(`The header (${shown(n)}) names no x, y or z column${count}. ${READ_BY_POSITION}`);
+        }
+      }
+    }
+    if (!columns) {
+      // No declaration: x y z, then r g b when the first data line has them.
+      const colour = tok.length >= 6 && [3, 4, 5].every((i) => isMissing(tok[i]) || Number.isFinite(num(tok[i])));
+      columns = { x: 0, y: 1, z: 2, r: colour ? 3 : -1, g: colour ? 4 : -1, b: colour ? 5 : -1, intensity: -1, classification: -1, classOrigin: -1 };
+    }
+    const c: ColumnMap = columns;
+    if (!seenData && sep === ',' && mappedHeader) csvSelection = selectionRows(mappedHeader);
+    if (csvSelection) csvSelection.add(tok);
+    seenData = true;
+    if (openPart) { laterParts.push(openPart.selection); partRows.push(0); openPart = null; pendingForeign = null; }
+    if (openNotes) { laterNotes.push(openNotes); openNotes = null; }
+    if (pendingForeign !== null) {
+      foreignCount++;
+      if (foreignLines.length < LISTED_LINES) foreignLines.push(pendingForeign);
+      pendingForeign = null;
+    }
+    partRows[partRows.length - 1]!++;
+
+    xs.push(x);
+    ys.push(y);
+    zs.push(z);
+    let flags = 0;
+
+    if (c.r >= 0) {
+      const r = num(tok[c.r]);
+      const g = num(tok[c.g]);
+      const b = num(tok[c.b]);
+      if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+        rgb.push(r, g, b);
+        colorMax = Math.max(colorMax, r, g, b);
+        if (!fractionalColour && (!(Number.isInteger(r) && Number.isInteger(g) && Number.isInteger(b))
+          || tok[c.r]!.includes('.') || tok[c.g]!.includes('.') || tok[c.b]!.includes('.'))) fractionalColour = true;
+      } else {
+        rgb.push(0, 0, 0);
+        flags |= ATTR_COLOUR_INVALID;
+        missingColour++;
+      }
+    }
+    if (c.intensity >= 0) {
+      const v = num(tok[c.intensity]);
+      if (Number.isFinite(v)) {
+        if (!Number.isInteger(v) || v < 0 || v > 65535) intensityBeyondStore = true;
+        intensities.push(v);
+      } else {
+        intensities.push(NaN);
+        flags |= ATTR_INTENSITY_INVALID;
+        missingIntensity++;
+      }
+    }
+    if (c.classification >= 0) {
+      const f = tok[c.classification];
+      if (isMissing(f)) {
+        classes.push(0);
+        missingClass++;
+      } else {
+        const v = num(f);
+        if (Number.isInteger(v) && v >= 0 && v <= 255) classes.push(v);
+        else {
+          classes.push(0);
+          badClass ??= { line: n, value: f! };
+        }
+      }
+    }
+    if (c.classOrigin >= 0) {
+      const f = tok[c.classOrigin];
+      if (!isMissing(f) && !columnOrigins.has(f!)) {
+        const o = classOriginOf(f!);
+        if (o) columnOrigins.set(f!, o);
+        else unreadOrigin ??= f!;
+      }
+    }
+    // Only a colour or intensity value can be missing, so a plain x y z
+    // file keeps no flags. The columns are fixed once data starts.
+    if (c.r >= 0 || c.intensity >= 0) invalid.push(flags);
+  };
+
+  readTextLines(
+    buffer,
+    (raw) => {
+      lineNo++;
+      onLine(raw, lineNo);
     },
     {
       onProgress: onProgress
@@ -138,16 +1264,34 @@ function loadXyzSync(
     },
   );
 
+  if (heldTabRecords.length > 0) {
+    throw new LoadError(
+      'malformed-file',
+      `Line ${heldTabRecords[0]!.n} has an empty field between two tabs, and nothing in the file shows whether its tabs separate columns or only line them up. Add a header row with one name per column, separated by single tabs.`,
+      undefined,
+      { userFacing: true },
+    );
+  }
+
   const count = xs.length;
-  if (count === 0) throw new Error('XYZ file has no readable points');
+  if (count === 0) {
+    throw new Error(
+      badCount > 0
+        ? `XYZ file has no readable points: ${badCount.toLocaleString('en-US')} record${badCount === 1 ? '' : 's'} with an empty or unreadable coordinate (line${badCount === 1 ? '' : 's'} ${lineList(badLines, badCount)})`
+        : 'XYZ file has no readable points',
+    );
+  }
 
   // Recentre via the float64 coordinate bridge so large survey coordinates
   // keep sub-metre precision.
   const global = new Float64Array(count * 3);
+  // Longitude from -180 to 360 (both conventions) and latitude from -90 to 90.
+  let degreeRange = true;
   for (let i = 0; i < count; i++) {
     global[i * 3] = xs[i];
     global[i * 3 + 1] = ys[i];
     global[i * 3 + 2] = zs[i];
+    if (degreeRange && !(xs[i]! >= -180 && xs[i]! <= 360 && ys[i]! >= -90 && ys[i]! <= 90)) degreeRange = false;
   }
   // The coordinates now live in `global`; release the JS accumulator arrays so
   // they aren't held alongside the Float64 copy and the Float32 positions that
@@ -157,10 +1301,13 @@ function loadXyzSync(
   ys.length = 0;
   zs.length = 0;
 
+  const cols = columns as ColumnMap | null;
   let colors: Uint8Array | undefined;
-  if (hasColor) {
-    // If every channel is ≤ 1 the file uses 0–1 floats; otherwise 0–255.
-    const normalized = colorMax <= 1;
+  if (cols && cols.r >= 0) {
+    // 0–1 colour when every channel is ≤ 1 and the file says so, or some value
+    // has a fraction or a decimal point; otherwise 0–255. Whole values of only
+    // 0 and 1 are bytes, as every OLV export writes them.
+    const normalized = !byteColour && colorMax <= 1 && (unitColour || fractionalColour);
     colors = new Uint8Array(count * 3);
     for (let i = 0; i < count * 3; i++) {
       const v = normalized ? rgb[i] * 255 : rgb[i];
@@ -170,18 +1317,200 @@ function loadXyzSync(
   // Colour now lives in the typed `colors` array; release the JS accumulator.
   rgb.length = 0;
 
+  // Intensity: whole numbers from 0 to 65535 are the 16-bit store as read. Any
+  // other value (a fraction, a negative, a value above 65535) is stored for
+  // display the way PCD and PTX intensity is: a 0 to 1 range scaled x65535,
+  // anything else rounded and clamped. The measured values are then kept in
+  // `sourceIntensity`, so ASC and LAS 1.4 write them, and LAS 1.2 needs the
+  // reduced-copy opt-in. No shift is applied to a signed range: every value
+  // from 0 to 65535 keeps its own number in the display store.
+  let intensity: Uint16Array | undefined;
+  let sourceIntensity: Float64Array | undefined;
+  let intensityFacts: SourceIntensityFacts | undefined;
+  if (cols && cols.intensity >= 0) {
+    if (intensityBeyondStore) {
+      const store = pcdIntensityStore(Float64Array.from(intensities), 'ascii', 0);
+      intensity = store.intensity;
+      sourceIntensity = store.sourceIntensity;
+      intensityFacts = store.facts;
+    } else {
+      intensity = Uint16Array.from(intensities);
+    }
+  }
+  intensities.length = 0;
+
+  // Classification: whole numbers 0 to 255, as a PLY or PCD class field is
+  // read. Any other value keeps the whole column out of the classification.
+  let classification: Uint8Array | undefined;
+  const classWarnings: string[] = [];
+  // Assigned inside the line callback, which the compiler does not follow.
+  const firstBadClass = badClass as { line: number; value: string } | null;
+  const statedOrigin = commentOrigin as ClassOrigin | null;
+  if (cols && cols.classification >= 0) {
+    if (firstBadClass) {
+      classWarnings.push(`The classification column was not read: line ${firstBadClass.line} holds ${firstBadClass.value}, which is not a whole number from 0 to 255.`);
+    } else {
+      classification = Uint8Array.from(classes);
+      if (missingClass > 0) {
+        classWarnings.push(`${missingClass.toLocaleString('en-US')} point${missingClass === 1 ? ' has' : 's have'} an empty or nan classification, read as class 0 (never classified).`);
+      }
+    }
+  }
+  classes.length = 0;
+  // The origin the file states: derived wins over cleared over source, so mixed rows never read as source.
+  // An XYZ of appended parts states an origin per part (`combinePartOrigins`).
+  const appended = laterNotes.length > 0 && columnOrigins.size === 0
+    ? combinePartOrigins([firstNotes, ...laterNotes].map(partOrigin))
+    : null;
+  const origins = appended
+    ? [appended.origin]
+    : [...columnOrigins.values(), ...(statedOrigin ? [statedOrigin] : []), ...((commentUnknown as boolean) ? [{ state: 'source', originUnknown: true } as const] : [])];
+  const origin: ClassOrigin | null = origins.find((o) => o.state === 'derived') ?? origins.find((o) => o.state === 'cleared') ?? origins[0] ?? null;
+  // Edited by hand when any value or the XYZ note says so.
+  const edited = (!appended && (commentEdited as boolean)) || origins.some((o) => o.edited === true);
+  // Source codes with any row of unknown origin are of unknown origin as a whole.
+  const originUnknown = origin?.state === 'source' && origins.some((o) => o.originUnknown === true);
+  // Fill unclassified: the XYZ note, or `+filled` on the derived rows. Only
+  // when every row is a producer class kept (`source`) or a filled gap: rows
+  // of a whole-scan derive, cleared rows or rows of unknown origin mean the
+  // producer classes were not kept throughout. A CSV may state the origin of
+  // each row: `source` for the producer classes kept and
+  // `derived:<method>+filled` for the gaps, one method throughout.
+  const keptOrFilled = (o: ClassOrigin): boolean => (o.state === 'source' && !o.originUnknown) || (o.state === 'derived' && o.filled === true);
+  const filled = origin?.state === 'derived' && (appended ? appended.origin.filled === true : (commentFilled as boolean) || (origins.some((o) => o.filled === true) && origins.every(keptOrFilled)));
+  const perRowFill = filled && columnOrigins.size > 1 && new Set([...columnOrigins.values()].filter((o) => o.state === 'derived').map((o) => o.method ?? '')).size === 1
+    && [...columnOrigins.values()].every((o) => (o.state === 'source' && !o.edited && !o.originUnknown) || (o.state === 'derived' && o.filled === true));
+  if (classification && columnOrigins.size > 1 && !perRowFill) {
+    const marked = originUnknown ? 'of unknown origin' : `${(origin?.state ?? 'source')}${filled ? ' (filled)' : ''}`;
+    classWarnings.push(`The classification_origin column holds more than one value (${[...columnOrigins.keys()].join(', ')}); the classes are marked ${marked}${edited ? ' and edited' : ''}.`);
+  }
+  if (classification && appended?.mixed) {
+    const marked = originUnknown ? 'of unknown origin' : (origin?.state ?? 'source');
+    classWarnings.push(`The appended parts of this file state different class origins (${appended.mixed.join(', ')}); the classes are marked ${marked}${edited ? ' and edited' : ''}.`);
+  }
+  // Rows after a comment no OLV export writes there may have been appended
+  // from another file: the origin the file states is not known to hold for them.
+  if (classification && foreignCount > 0 && columnOrigins.size === 0 && [firstNotes, ...laterNotes].some((p) => p.noted)) {
+    const marked = originUnknown ? 'of unknown origin' : `${(origin?.state ?? 'source')}${filled ? ' (filled)' : ''}`;
+    classWarnings.push(
+      `${foreignCount === 1 ? 'A comment line' : 'Comment lines'} after rows of data (line${foreignCount === 1 ? '' : 's'} ${lineList(foreignLines, foreignCount)}) ${foreignCount === 1 ? 'does' : 'do'} not start an OpenLiDARViewer export, so the rows after ${foreignCount === 1 ? 'it' : 'them'} may have been appended from another file. ` +
+      `The classes are marked ${marked}${edited ? ' and edited' : ''}, as the file states, but that is not known to hold for those rows.`,
+    );
+  }
+  const unread = unreadOrigin as string | null;
+  if (classification && unread !== null) {
+    classWarnings.push(`The classification_origin value "${unread}" was not read; it is not source, edited, cleared, derived or unknown.`);
+  }
+  if (classification && originUnknown) classWarnings.push(CLASS_ORIGIN_UNKNOWN_NOTE);
+  // An intensity named as normalised is a display mapping, not a measurement.
+  const intensityName = cols && cols.intensity >= 0 && declaredNames ? (declaredNames as string[])[cols.intensity]!.trim().toLowerCase() : '';
+  const normalisedIntensity = NORMALISED_INTENSITY_NAMES.has(intensityName);
+
+  // The mask only when a point has a missing value in a channel that is kept.
+  const kept = (colors ? ATTR_COLOUR_INVALID : 0) | (intensity ? ATTR_INTENSITY_INVALID : 0);
+  let attributeInvalid: Uint8Array | undefined;
+  if ((colors && missingColour > 0) || (intensity && missingIntensity > 0)) {
+    attributeInvalid = new Uint8Array(count);
+    for (let i = 0; i < count; i++) attributeInvalid[i] = invalid[i] & kept;
+  }
+  invalid.length = 0;
+
+  const note = declaredNames ? pairNote(declaredNames) : null;
+  const warnings: string[] = [...(note ? [note] : []), ...headerWarnings, ...classWarnings];
+  if (badCount > 0) {
+    warnings.push(
+      `${badCount.toLocaleString('en-US')} record${badCount === 1 ? ' was' : 's were'} skipped for an empty or unreadable x, y or z (line${badCount === 1 ? '' : 's'} ${lineList(badLines, badCount)}).`,
+    );
+  }
+  if (colors && missingColour > 0) {
+    warnings.push(`${missingColour.toLocaleString('en-US')} point${missingColour === 1 ? ' has' : 's have'} an empty or nan colour, marked unavailable.`);
+  }
+  if (intensity && missingIntensity > 0) {
+    warnings.push(`${missingIntensity.toLocaleString('en-US')} point${missingIntensity === 1 ? ' has' : 's have'} an empty or nan intensity, marked unavailable.`);
+  }
+  if (intensityFacts) {
+    const parts = [
+      intensityFacts.scale !== 1 ? 'a 0 to 1 range is shown scaled x65535' : '',
+      intensityFacts.clamped > 0 ? `${intensityFacts.clamped.toLocaleString('en-US')} clamped to 0 to 65535` : '',
+      intensityFacts.rounded > 0 ? `${intensityFacts.rounded.toLocaleString('en-US')} rounded` : '',
+    ].filter(Boolean);
+    warnings.push(`Some intensity values are not whole numbers from 0 to 65535 (${parts.join('; ')}). The display uses the 16-bit values; ASC and LAS 1.4 exports write the measured values.`);
+  }
+
   // The line reader already refuses a non-numeric x/y/z, so this is the shared
   // policy standing behind it rather than a second filter: it computes the
   // floored-min origin the survivors deserve and recentres in float64.
-  const clean = sanitizeAndRecenter(global, { colors });
+  const clean = sanitizeAndRecenter(global, { colors, intensity, sourceIntensity, classification, attributeInvalid });
 
-  return new PointCloud({
+  let metadata: CloudMetadata | undefined = textHeaderCrs(crsEpsg, verticalEpsg, verticalUnit, verticalUnitAssumed);
+  // x and y named as longitude and latitude, with values that can be degrees:
+  // a unit fact for the writers. The CRS and the datum stay as read.
+  const pair = declaredNames ? horizontalPair(declaredNames) : null;
+  if (pair?.kind === 'angular' && degreeRange) {
+    const names = declaredNames!.map((n) => n.trim());
+    metadata = { ...metadata, horizontalUnit: { unit: 'degree', basis: 'column-names', columns: [names[pair.x]!, names[pair.y]!] } };
+  }
+  if (normalisedIntensity && clean.attributes.intensity) {
+    // The per-scan mapping is not in the file; the values stay a display mapping.
+    metadata = { ...metadata, intensityNormalisation: { rescaled: true, scans: [] } };
+  }
+  if (intensityFacts && clean.attributes.sourceIntensity) {
+    metadata = { ...metadata, spectral: { ...metadata?.spectral, intensity: intensityFacts } };
+  }
+  for (const w of [...warnings, clean.warning]) metadata = withLoadWarning(metadata, w);
+  // Kept apart from this file's own counts: the reopened file is the current basis.
+  const rowSelection = (csvSelection as SelectionRows | null)?.result() ?? null;
+  const xyzHistory = rowSelection ? null : appendedXyzSelection(xyzSelection as InheritedSelection | null, laterParts, partRows);
+  if ((rowSelection && rowSelection.distinct > 1) || xyzHistory?.mixedParts) {
+    metadata = withLoadWarning(metadata, 'The rows state different earlier selections, as when exports are appended to one file. Their counts are not added: the source count of these points is unknown.');
+  }
+  const shared = rowSelection?.selection ?? xyzHistory?.selection ?? null;
+  // One selection over more rows than it wrote: the parts may repeat.
+  const repeat = shared ? repeatedRows(shared, partRows.reduce((s, r) => s + r, 0), rowSelection?.repeats ?? null) : null;
+  if (repeat) metadata = withLoadWarning(metadata, repeat.warning);
+  const inherited = repeat?.selection ?? shared;
+  if (inherited) metadata = { ...metadata, inheritedSelection: inherited };
+
+  const cloud = new PointCloud({
     positions: clean.positions,
     colors: clean.attributes.colors,
+    intensity: clean.attributes.intensity,
+    sourceIntensity: clean.attributes.sourceIntensity,
+    classification: clean.attributes.classification,
+    attributeInvalid: clean.attributes.attributeInvalid,
     origin: clean.origin,
     sourceFormat: 'xyz',
     name,
     decodedPointCount: count,
-    metadata: withLoadWarning(undefined, clean.warning),
+    metadata,
   });
+  // Classes read from the point list are the file's own. The file may say
+  // they were cleared or derived in OLV, or edited by hand there, and that is kept.
+  if (cloud.classification && origin && origin.state !== 'source') cloud.setClassificationState(origin.state, origin.method, undefined, filled ? { filled: true } : undefined);
+  if (cloud.classification && edited) cloud.markClassesEdited();
+  if (cloud.classification && originUnknown) cloud.markClassOriginUnknown();
+  return cloud;
+}
+
+/**
+ * The CRS an OLV point-list export states in its header comments, labelled as
+ * read from that header. Undefined when it states no EPSG code. A stated
+ * vertical unit is a declared unit, with or without a vertical CRS; it is
+ * resolved against the vertical code the way a LAS VerticalUnitsGeoKey is.
+ */
+function textHeaderCrs(epsg: number | null, verticalEpsg: number | null, verticalUnit: number | undefined, assumed = false): CloudMetadata | undefined {
+  if (epsg == null || !(epsg > 0)) return undefined;
+  const base = crsFromEpsg(epsg, {
+    isGeographic: isGeographicEpsg(epsg),
+    ...(verticalEpsg != null ? { verticalEpsg } : {}),
+  });
+  const crs: CrsInfo = {
+    ...base,
+    ...(verticalUnit !== undefined ? verticalUnitFields(resolveVerticalUnit({ toMetres: verticalUnit }, base.verticalEpsg)) : {}),
+    // Kept as a note: the unit was assumed from the horizontal unit of the
+    // file this one was converted from, not declared there.
+    ...(verticalUnit !== undefined && assumed ? { verticalUnitNote: 'Height unit assumed from the horizontal unit of the file this was converted from; that file declared none.' } : {}),
+    textHeader: true,
+  };
+  return { crs };
 }

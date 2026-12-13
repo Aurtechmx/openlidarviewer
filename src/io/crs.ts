@@ -178,6 +178,17 @@ export interface CrsInfo {
    */
   readonly catalogue?: string;
   /**
+   * Set when the CRS was read from the `# crs:` header comment of a point list
+   * OLV exported (XYZ or ASC). It names the source as that comment, not a LAS
+   * record.
+   */
+  readonly textHeader?: true;
+  /**
+   * Set when the CRS was read from an E57 file's root `coordinateMetadata`
+   * declaration. It names the source as that header, not a LAS record.
+   */
+  readonly e57Header?: true;
+  /**
    * Set when the CRS is geocentric (Earth-centred Cartesian X/Y/Z): a WKT1
    * GEOCCS, a WKT2 geodetic CRS with a Cartesian coordinate system, GeoTIFF
    * model type 3, or a known geocentric EPSG code. Its Z is not elevation and
@@ -754,6 +765,54 @@ export function crsFromWkt(wkt: string): CrsInfo {
   };
 }
 
+/**
+ * The height axis a geographic CRS defines in its own coordinate system (a 3D
+ * geographic CRS such as EPSG:4979 has no separate vertical CRS):
+ * - `not-stated`: the WKT has no `CS` clause and no `AXIS` clause, so it says
+ *   nothing about a third axis either way;
+ * - `two-dimensional`: its coordinate system has two axes, or its axes include
+ *   no height;
+ * - `height`: one axis points up or down, with its direction and its length
+ *   unit in metres per unit (NaN when the axis carries no readable length unit);
+ * - `unreadable`: the WKT does not parse, its horizontal CRS is not geographic,
+ *   it declares three axes without a height axis, or more than one height axis.
+ */
+export type GeographicHeightAxis =
+  | { readonly kind: 'not-stated' }
+  | { readonly kind: 'two-dimensional' }
+  | { readonly kind: 'height'; readonly direction: 'up' | 'down'; readonly toMetres: number }
+  | { readonly kind: 'unreadable' };
+
+/** Read the height axis of a geographic CRS from its WKT. See {@link GeographicHeightAxis}. */
+export function geographicHeightAxis(wkt: string): GeographicHeightAxis {
+  const parsed = parseWkt(trimWkt(wkt));
+  if (!parsed) return { kind: 'unreadable' };
+  const root = sourceOfBoundCrs(parsed);
+  const crs = isCompoundKeyword(root.keyword)
+    ? wktChildNodes(root).find((n) => isHorizontalCrsKeyword(n.keyword))
+    : root;
+  if (!crs || !(isGeographicKeyword(crs.keyword) || (isGeodeticKeyword(crs.keyword) && csTypeOf(crs) === 'ellipsoidal'))) {
+    return { kind: 'unreadable' };
+  }
+  const children = wktChildNodes(crs);
+  const cs = children.find((n) => n.keyword === 'CS');
+  const axes = children.filter((n) => n.keyword === 'AXIS');
+  if (!cs && axes.length === 0) return { kind: 'not-stated' };
+  const dims = cs ? wktFirstNumber(cs) : axes.length;
+  if (dims === 2) return axes.length <= 2 ? { kind: 'two-dimensional' } : { kind: 'unreadable' };
+  const direction = (axis: WktNode): string | undefined =>
+    axis.children.find((c): c is { type: 'keyword'; value: string } => c.type === 'keyword')?.value.toLowerCase();
+  const heights = axes.filter((a) => direction(a) === 'up' || direction(a) === 'down');
+  if (heights.length === 0) return dims === undefined || dims < 3 ? { kind: 'two-dimensional' } : { kind: 'unreadable' };
+  if (heights.length > 1 || dims !== 3) return { kind: 'unreadable' };
+  const axis = heights[0];
+  // The axis's own length unit; a CS-wide unit cannot serve both angles and a height.
+  const unit = wktChildNodes(axis).find((n) => n.keyword === 'LENGTHUNIT' || n.keyword === 'UNIT');
+  const scale = unit ? wktFirstNumber(unit) : undefined;
+  const length = unit !== undefined && !NON_LENGTH_UNIT_NAME.test(wktNodeName(unit) ?? '') && scale !== undefined && Number.isFinite(scale) && scale > 0;
+  return { kind: 'height', direction: direction(axis) as 'up' | 'down', toMetres: length ? scale : Number.NaN };
+}
+
 /** A horizontal raster sidecar must keep the actual projection and exclude absolute heights. */
 export function rasterHorizontalWkt(wkt: string | null | undefined): string | null {
   if (!wkt) return null;
@@ -1259,12 +1318,8 @@ export function crsFromGeoTiff(
   // alone: a 2229 file (US survey feet) with only 2052=9001 read as metres.
   const linearUnitCode = isGeographic || geocentric ? projLinearUnitCode ?? geogLinearUnitCode : projLinearUnitCode;
   const mappedUnit = linearUnitCode !== undefined ? GEOTIFF_LINEAR_UNITS[linearUnitCode] : undefined;
-  // Declaring nothing and declaring something we cannot resolve are different
-  // facts and must not resolve alike. With a key present whose code is
-  // outside our table — 9095 British foot, say — the file has stated a unit we
-  // cannot honour, and answering 'metre' presented every length from it as
-  // metres and was wrong by the unit's own factor. 'unknown' is what the
-  // downstream `linearUnit !== 'unknown'` gates read to refuse.
+  // A declared but unsupported unit (9095 British foot, say) resolves to
+  // 'unknown' so that unit checks refuse it.
   //
   // With no key at all, the unit is the one the EPSG code defines, not an
   // assumed metre: EPSG:2264 is in US survey feet. impliedProjectedLinearUnit
@@ -1496,8 +1551,7 @@ function readGeoTiffCitation(
  * override path reads): metre, international foot or US survey foot. A code
  * in any other unit, a code that is not projected, and a code the table does
  * not hold are 'unknown'. A code like 2264 (NAD83 / North Carolina ftUS) is
- * in US survey feet; assuming metres there was wrong by 3.28x, so no code is
- * presumed metric. Web Mercator (3857) is metres here; the measurement
+ * in US survey feet. No code is presumed metric. Web Mercator (3857) is metres here; the measurement
  * verdict refuses its grid metres separately.
  */
 export function impliedProjectedLinearUnit(epsg: number | undefined): CrsLinearUnit {
@@ -1678,13 +1732,28 @@ function readAscii(view: DataView, offset: number, length: number): string {
 }
 
 function readNullTerminatedBytes(bytes: Uint8Array): string {
-  let s = '';
-  for (let i = 0; i < bytes.length; i++) {
-    const c = bytes[i];
-    if (c === 0) break;
-    s += String.fromCharCode(c);
+  return decodeLasText(bytes);
+}
+
+const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true });
+
+/**
+ * Text of a LAS record payload up to its first NUL. OGC WKT names may hold any
+ * Unicode character and LAS writers store them as UTF-8, so the bytes are
+ * decoded as UTF-8. A payload that is not valid UTF-8 comes from an older
+ * single-byte writer and is read one byte per character, as before.
+ */
+export function decodeLasText(bytes: Uint8Array): string {
+  let end = bytes.indexOf(0);
+  if (end < 0) end = bytes.length;
+  const body = bytes.subarray(0, end);
+  try {
+    return UTF8_STRICT.decode(body);
+  } catch {
+    let s = '';
+    for (let i = 0; i < body.length; i++) s += String.fromCharCode(body[i]);
+    return s;
   }
-  return s;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

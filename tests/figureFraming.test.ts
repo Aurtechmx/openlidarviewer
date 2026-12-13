@@ -77,7 +77,7 @@ test('a large request is also held to the area a phone browser allocates for one
   expect(plan.widthPx * plan.heightPx).toBeLessThanOrEqual(MAX_FIGURE_AREA_PX);
   expect(plan.widthPx).toBeLessThanOrEqual(MAX_FIGURE_EDGE_PX);
   expect(plan.widthPx / plan.heightPx).toBeCloseTo(2, 2);
-  // A 4096-wide request on a portrait phone (aspect 0.46) used to reach 31 million pixels.
+  // A 4096-wide request on a portrait phone (aspect 0.46) would otherwise reach 31 million pixels.
   const phone = planFigureRender({ widthPx: 4096 }, { widthPx: 390, heightPx: 844 })!;
   expect(phone.widthPx * phone.heightPx).toBeLessThanOrEqual(MAX_FIGURE_AREA_PX);
 });

@@ -95,11 +95,11 @@ export const RELOAD_ADVICE = `Reload the page to try again; ${RELOAD_COST}`;
 /** The clear, user-facing message for each failure category. */
 const CATEGORY_MESSAGE: Record<LoadErrorCategory, string> = {
   'unsupported-format': "This file type isn't supported yet.",
-  'malformed-file': 'This file could not be read — it may be malformed or incomplete.',
+  'malformed-file': 'This file could not be read: it may be malformed or incomplete.',
   'memory-constraint': "This file is too large for this device's memory.",
   'gpu-limitation':
     "This scan exceeds what this device's GPU can display; it was reduced.",
-  'decode-failure': 'Decoding failed — the file may be corrupt or truncated.',
+  'decode-failure': 'Decoding failed: the file may be corrupt or truncated.',
   'resource-load':
     `Part of the viewer could not be loaded. Check your connection. ${RELOAD_ADVICE}`,
 };

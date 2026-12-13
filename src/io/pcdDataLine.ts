@@ -1,0 +1,70 @@
+/**
+ * pcdDataLine.ts: where a PCD header ends and its body begins.
+ *
+ * The body starts right after the line feed that ends the DATA line (PCL reads
+ * the header line by line and takes the stream position after that line). The
+ * DATA line may end in LF or CRLF and may carry trailing spaces; all of it is
+ * header. three.js's PCDLoader instead takes the body to start one character
+ * after the encoding word, which leaves the LF of a CRLF, or a trailing space,
+ * in front of a binary payload and shifts every record. {@link pcdLoaderInput}
+ * hands it a copy whose DATA line ends in a single LF, so it starts where the
+ * other readers start. The payload bytes are not changed.
+ *
+ * Pure: no DOM, no I/O.
+ */
+
+/** How the DATA line ends. */
+export type PcdDataLineEnd = 'lf' | 'lone-cr' | 'none';
+
+export interface PcdDataLine {
+  /** Offset just past the line ending of the DATA line: the first body byte. */
+  readonly bodyOffset: number;
+  readonly ending: PcdDataLineEnd;
+}
+
+/**
+ * Locate the DATA line by a byte scan, without decoding the (possibly binary,
+ * possibly huge) body as text. DATA must open a line. When no DATA line is
+ * found the whole buffer is header, so the caller's DATA pattern still gets
+ * its chance to fail.
+ */
+export function pcdDataLine(buffer: ArrayBuffer): PcdDataLine {
+  const bytes = new Uint8Array(buffer);
+  const n = bytes.length;
+  for (let i = 1; i + 3 < n; i++) {
+    const prev = bytes[i - 1];
+    if (prev !== 10 && prev !== 13) continue;
+    if (
+      (bytes[i] === 0x44 || bytes[i] === 0x64) && // D d
+      (bytes[i + 1] === 0x41 || bytes[i + 1] === 0x61) && // A a
+      (bytes[i + 2] === 0x54 || bytes[i + 2] === 0x74) && // T t
+      (bytes[i + 3] === 0x41 || bytes[i + 3] === 0x61) // A a
+    ) {
+      let j = i + 4;
+      while (j < n && bytes[j] !== 10 && bytes[j] !== 13) j++;
+      if (j >= n) return { bodyOffset: n, ending: 'none' };
+      if (bytes[j] === 10) return { bodyOffset: j + 1, ending: 'lf' };
+      // A CR ends the line only as the first half of a CRLF pair. A lone CR
+      // leaves the line open for a reader that reads to the next LF, which
+      // would then be a payload byte.
+      if (j + 1 < n && bytes[j + 1] === 10) return { bodyOffset: j + 2, ending: 'lf' };
+      return { bodyOffset: j + 1, ending: 'lone-cr' };
+    }
+  }
+  return { bodyOffset: n, ending: 'none' };
+}
+
+/**
+ * The bytes to give PCDLoader. It starts the body at `tokenEnd + 1`, one
+ * character after the encoding word; when that is not `bodyOffset`, the DATA
+ * line's ending is replaced by one LF so both start at the same payload byte.
+ */
+export function pcdLoaderInput(buffer: ArrayBuffer, tokenEnd: number, bodyOffset: number): ArrayBuffer {
+  if (tokenEnd + 1 >= bodyOffset) return buffer;
+  const src = new Uint8Array(buffer);
+  const out = new Uint8Array(tokenEnd + 1 + (src.length - bodyOffset));
+  out.set(src.subarray(0, tokenEnd), 0);
+  out[tokenEnd] = 10;
+  out.set(src.subarray(bodyOffset), tokenEnd + 1);
+  return out.buffer;
+}

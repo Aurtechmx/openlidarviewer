@@ -31,6 +31,7 @@
 
 import type { MetadataInputs } from './ReportMetadataSection';
 import type { ReportProvenanceFingerprint } from './types';
+import { heightsInPhrase, linearUnitName } from '../units/units';
 
 /**
  * Descriptive characterisation of a finding — NOT a pass/fail grade of the
@@ -207,6 +208,29 @@ function densityFinding(
   };
 }
 
+/** One point attribute and whether the cloud carries it. */
+export interface ReportAttribute {
+  readonly name: string;
+  readonly present: boolean;
+}
+
+/** The attributes the metadata states, under the names the Scan quality section uses. */
+function metadataAttributes(metadata: MetadataInputs): ReportAttribute[] {
+  return [
+    { name: 'RGB colour', present: metadata.hasRgb },
+    { name: 'Intensity', present: metadata.hasIntensity },
+    { name: 'Classification', present: metadata.hasClassification },
+  ];
+}
+
+/** "RGB colour, Classification (absent: Intensity)": the carried list, then what is missing. */
+function attributeListText(attributes: readonly ReportAttribute[]): string {
+  const carried = attributes.filter((a) => a.present).map((a) => a.name);
+  const absent = attributes.filter((a) => !a.present).map((a) => a.name);
+  const head = carried.length > 0 ? carried.join(', ') : 'none';
+  return absent.length > 0 ? `${head} (absent: ${absent.join(', ')})` : head;
+}
+
 /**
  * Synthesise the inspection summary. Deterministic; safe to call for any
  * scan (returns a summary even when most fields are unknown — the value is in
@@ -215,6 +239,11 @@ function densityFinding(
 export function buildInspectionSummary(
   metadata: MetadataInputs,
   provenance?: ReportProvenanceFingerprint,
+  /**
+   * The attribute list the Scan quality section prints, when the report has
+   * one. The summary then states the same list, so the two never disagree.
+   */
+  attributes?: readonly ReportAttribute[],
 ): ReportInspectionSummary {
   const qlApplies = usgsQlApplies(provenance);
   const area = footprintAreaM2(metadata);
@@ -231,7 +260,7 @@ export function buildInspectionSummary(
     metadata.width > 0 && metadata.depth > 0
       ? `${metadata.width.toFixed(1)} × ${metadata.depth.toFixed(1)} source units`
       : formatArea(area);
-  const headline = `${captureLabel} — ${headlineExtent}, ${totalText}.`;
+  const headline = `${captureLabel}: ${headlineExtent}, ${totalText}.`;
 
   const findings: ReportFinding[] = [];
 
@@ -252,20 +281,14 @@ export function buildInspectionSummary(
     densityFinding(metadata, qlApplies),
   );
 
-  // 3. Attribute channels.
-  const channels: string[] = [];
-  channels.push(
-    metadata.hasClassification ? 'classification' : 'no classification',
-    metadata.hasIntensity ? 'intensity' : 'no intensity',
-    metadata.hasRgb ? 'RGB' : 'no RGB',
-  );
+  // 3. Attribute channels, named and ordered as the Scan quality section names them.
   findings.push({
     label: 'Attributes',
-    value: channels.join(', '),
+    value: attributeListText(attributes ?? metadataAttributes(metadata)),
     tier: metadata.hasClassification ? 'info' : 'caution',
     detail: metadata.hasClassification
       ? undefined
-      : 'No classification channel — ground / feature extraction needs one.',
+      : 'No classification channel: ground / feature extraction needs one.',
   });
 
   // 4. Georeference — a declared CRS name is a fact, not a met threshold.
@@ -278,8 +301,8 @@ export function buildInspectionSummary(
       // beside "not ground metres" below contradicted the report.
       detail: metadata.crsUnit
         ? metadata.extentUnitStatus === 'unknown'
-          ? `Declared axis unit: ${metadata.crsUnit}; not confirmed as a ground unit (see Units).`
-          : `Linear unit: ${metadata.crsUnit}.`
+          ? `Declared axis unit: ${linearUnitName(metadata.crsUnit)}; not confirmed as a ground unit (see Units).`
+          : `Linear unit: ${linearUnitName(metadata.crsUnit)}${metadata.crsVerticalUnit ? `; ${heightsInPhrase(metadata.crsVerticalUnit)}` : ''}.`
         : undefined,
       tier: 'info',
     });
@@ -319,8 +342,7 @@ export function buildInspectionSummary(
   }
   caveats.push(
     'These findings describe the delivered data. They are not a substitute for ' +
-      'ground-control validation, and any accuracy tier above is an expected range, ' +
-      'not a guarantee.',
+      'ground-control validation.',
   );
 
   const densityBar =

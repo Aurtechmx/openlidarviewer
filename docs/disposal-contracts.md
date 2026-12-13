@@ -1,17 +1,13 @@
-# Disposal Contracts
+# Disposal contracts
 
-OpenLiDARViewer holds heavy resources across long sessions: GPU buffers,
-GPU textures, Web Workers, range-source HTTP clients, event listeners,
-animation frame requests, ResizeObservers, MutationObservers, scheduled
-timers. Without a clear owner-and-trigger table, those resources leak
-silently: a user who opens / closes ten scans in a workday ends up
-running on a GPU that thinks they have 80 active point clouds.
-
-This doc names every resource, its owner, its lifetime, and the
-explicit disposal trigger. The pure-module half is covered by
-`tests/disposalContracts.test.ts`; the surfaces that need a real
-browser (Viewer, three.js, streaming workers) are covered by the e2e
-long-session spec: see the checklist at the bottom.
+OpenLiDARViewer holds GPU buffers and textures, Web Workers, range-source
+HTTP clients, event listeners, animation frame requests, ResizeObservers,
+MutationObservers and timers across long sessions. A resource with no owner
+leaks without any error. This document names every resource, its owner, its
+lifetime and its disposal trigger; `npm run lint:disposal-registry` fails a row
+with no owner or no trigger. `tests/disposalContracts.test.ts` covers the pure
+modules, and the e2e long-session spec covers the surfaces that need a real
+browser (Viewer, three.js, streaming workers); see the checklist below.
 
 ## Resource → owner → lifetime → disposal trigger
 
@@ -76,24 +72,18 @@ disposal runs immediately. It is covered by `tests/appLifetime.test.ts`.
 
 ## Disposal triggers: when each fires
 
-- Scan open (`handleFile`, streaming open):
-  Before attaching the new cloud, the previous one is unloaded via
-  `closeScan()`. That clears CRS state, clears measurements, drops
-  the highlight, and detaches streaming.
-- Scan close (`closeScan` in main.ts):
-  Clears measurements / annotations / inspect mode / probe mode,
-  detaches streaming, clears the CRS service, clears the dataset key
-  cache, resets the dock to the empty state.
-- Page reload:
-  Browser tears down everything. The session-scoped
-  `CopcWorkerClient`, `streamingBenchmark`, and any localStorage-
-  backed stores survive (by design); GPU / DOM / timers all die.
+- Scan open (`handleFile`, streaming open): `closeScan()` unloads the
+  previous cloud before the new one attaches.
+- Scan close (`closeScan` in main.ts): clears measurements, annotations,
+  inspect mode and probe mode, detaches streaming, clears the CRS service and
+  the dataset key cache, and resets the dock to the empty state.
+- Page reload: the browser tears down GPU, DOM and timer resources.
+  localStorage-backed stores survive.
 
 ## E2E long-session checklist
 
-The pure-module tests catch logic leaks. They cannot observe a
-forgotten `geometry.dispose()` because there's no three.js in
-vitest. Use the e2e long-session spec for these:
+The pure-module tests cannot observe a forgotten `geometry.dispose()`, since
+vitest has no three.js. The e2e long-session spec covers these:
 
 1. Open / close × 10: Open the same demo scan ten times in a row.
    Expected: stable point count, no console error, stable memory
@@ -107,12 +97,10 @@ vitest. Use the e2e long-session spec for these:
 4. Streaming detach: Open a streaming COPC, then open a static
    LAZ. Expected: streaming scheduler disposed before the static
    cloud attaches; `viewer._streaming` is `undefined`.
-5. Worker population: After ten COPC opens, only ONE
-   `CopcWorkerClient` should exist: it is lazy and session-cached, so
-   repeated open and close cycles must leave the worker population
-   bounded rather than growing. Reloading the page ends it. Closing a
-   scan does not, and adding a terminate there would throw away a warm
-   decoder before the next scan needs it.
+5. Worker population: after ten COPC opens, exactly one
+   `CopcWorkerClient` exists. It is lazy and session-cached; closing a scan
+   does not terminate it (the warm decoder serves the next scan), and a page
+   reload ends it.
 6. Texture/buffer disposal: Spec uses three.js's `WebGLRenderer`
    info hooks (`memory.geometries`, `memory.textures`): assert
    counts return to baseline after close.
@@ -125,12 +113,11 @@ vitest. Use the e2e long-session spec for these:
 ## Lifecycle ownership rule
 
 A component or module that registers a listener outside its own DOM root owns
-the matching teardown. That covers `window` and `document` event listeners,
+the matching teardown. This covers `window` and `document` event listeners,
 `ResizeObserver` and `MutationObserver` subscriptions, `setInterval` timers,
-worker message listeners and global pointer listeners: each is removed by a
+worker message listeners and global pointer listeners. Each is removed by a
 `dispose()` on the owner, by a teardown function the registration returns, or
-by a `Stage.addTeardown` entry for shell-level wiring. The tables above are the
-inventory; a new registration adds a row and a contract test. The shell's
+by a `Stage.addTeardown` entry for shell-level wiring. The shell's
 session-scoped `window` listeners take `runtime.lifetime.signal` and end on
 `pagehide`.
 
@@ -141,9 +128,9 @@ root owner reaches, or driven by the frame scheduler.
 
 ## Adding a new resource
 
-When you introduce a new GPU buffer / worker / timer / listener:
+For a new GPU buffer, worker, timer or listener:
 
-1. Add a row to the table above identifying the owner.
+1. Add a row to the tables above naming the owner and trigger.
 2. Wire the disposal call into the closest existing teardown trigger
    (most often `Viewer.dispose()` or `closeScan()` in main.ts). A new
    page-session owner registers with `runtime.lifetime.register()`.
@@ -152,6 +139,5 @@ When you introduce a new GPU buffer / worker / timer / listener:
 4. If the resource needs a real browser, add an assertion to the
    long-session e2e spec.
 
-By default, **a resource without a documented disposal trigger is treated
-as a leak**. Reviewers should refuse to merge a PR that adds
-one without filling in this table.
+A resource without a documented disposal trigger is treated as a leak, and a
+PR that adds one without a row is not merged.

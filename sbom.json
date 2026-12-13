@@ -3,9 +3,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
   "version": 1,
-  "serialNumber": "urn:uuid:39b6ccab-1f65-48a4-85f9-599476f770fe",
+  "serialNumber": "urn:uuid:f5f58963-5cbe-487b-ba03-bcd1c2b7dce9",
   "metadata": {
-    "timestamp": "2026-11-29T16:24:28.126Z",
+    "timestamp": "2026-12-03T05:06:20.110Z",
     "tools": {
       "components": [
         {
@@ -98,8 +98,8 @@
     "component": {
       "type": "application",
       "name": "openlidarviewer",
-      "version": "0.7.2-alpha.1",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1",
+      "version": "0.7.2",
+      "bom-ref": "openlidarviewer@0.7.2",
       "author": "A. Urias",
       "description": "LiDAR and point-cloud viewer that runs in the browser. Open LAS, LAZ, E57, PLY, OBJ, glTF and PCD files, or stream COPC, EPT and 3D Tiles. Measure, classify, cut profiles, build terrain models and contours, compare epochs and export reports. Renders on WebGPU with a WebGL 2 fallback. Local files stay on your device.",
       "licenses": [
@@ -110,7 +110,7 @@
           }
         }
       ],
-      "purl": "pkg:npm/openlidarviewer@0.7.2-alpha.1?vcs_url=git%2Bhttps%3A%2F%2Fgithub.com%2FAurtechmx%2Fopenlidarviewer.git",
+      "purl": "pkg:npm/openlidarviewer@0.7.2?vcs_url=git%2Bhttps%3A%2F%2Fgithub.com%2FAurtechmx%2Fopenlidarviewer.git",
       "externalReferences": [
         {
           "url": "git+https://github.com/Aurtechmx/openlidarviewer.git",
@@ -143,64 +143,10 @@
   "components": [
     {
       "type": "library",
-      "name": "inter",
-      "group": "@fontsource-variable",
-      "version": "5.3.0",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@fontsource-variable/inter@5.3.0",
-      "author": "Google Inc.",
-      "description": "Self-host the Inter font in a neatly bundled NPM package.",
-      "licenses": [
-        {
-          "license": {
-            "id": "OFL-1.1",
-            "acknowledgement": "declared"
-          }
-        }
-      ],
-      "purl": "pkg:npm/%40fontsource-variable/inter@5.3.0",
-      "externalReferences": [
-        {
-          "url": "git+https://github.com/fontsource/font-files.git#fonts/variable/inter",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\" and \"repository.directory\""
-        },
-        {
-          "url": "https://fontsource.org/fonts/inter",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/fontsource/font-files/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
-        {
-          "url": "https://registry.npmjs.org/@fontsource-variable/inter/-/inter-5.3.0.tgz",
-          "type": "distribution",
-          "hashes": [
-            {
-              "alg": "SHA-512",
-              "content": "3aea4be3cbdae093687dbf7bc3a358785f52ed6fe41cd28cd04afc0de9b99ea8b88de38bad5243a04f2d644a673099ad92f35b0751083cfc0771d905e9bd6850"
-            }
-          ],
-          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
-        }
-      ],
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/@fontsource-variable/inter"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "name": "jetbrains-mono",
       "group": "@fontsource",
       "version": "5.3.0",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@fontsource/jetbrains-mono@5.3.0",
-      "author": "Google Inc.",
-      "description": "Self-host the JetBrains Mono font in a neatly bundled NPM package.",
+      "bom-ref": "openlidarviewer@0.7.2|@fontsource/jetbrains-mono@5.3.0",
       "licenses": [
         {
           "license": {
@@ -211,21 +157,6 @@
       ],
       "purl": "pkg:npm/%40fontsource/jetbrains-mono@5.3.0",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/fontsource/font-files.git#fonts/google/jetbrains-mono",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\" and \"repository.directory\""
-        },
-        {
-          "url": "https://fontsource.org/fonts/jetbrains-mono",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/fontsource/font-files/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@fontsource/jetbrains-mono/-/jetbrains-mono-5.3.0.tgz",
           "type": "distribution",
@@ -250,8 +181,7 @@
       "name": "core",
       "group": "@loaders.gl",
       "version": "4.5.5",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
-      "description": "The core API for working with loaders.gl loaders and writers",
+      "bom-ref": "openlidarviewer@0.7.2|@loaders.gl/core@4.5.5",
       "licenses": [
         {
           "license": {
@@ -262,21 +192,6 @@
       ],
       "purl": "pkg:npm/%40loaders.gl/core@4.5.5",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/loaders.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@loaders.gl/core/-/core-4.5.5.tgz",
           "type": "distribution",
@@ -301,8 +216,7 @@
       "name": "gltf",
       "group": "@loaders.gl",
       "version": "4.5.5",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.5",
-      "description": "Framework-independent loader for the glTF format",
+      "bom-ref": "openlidarviewer@0.7.2|@loaders.gl/gltf@4.5.5",
       "licenses": [
         {
           "license": {
@@ -313,21 +227,6 @@
       ],
       "purl": "pkg:npm/%40loaders.gl/gltf@4.5.5",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/loaders.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@loaders.gl/gltf/-/gltf-4.5.5.tgz",
           "type": "distribution",
@@ -351,9 +250,7 @@
           "type": "library",
           "name": "meshoptimizer",
           "version": "1.2.0",
-          "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.5|meshoptimizer@1.2.0",
-          "author": "Arseny Kapoulkine",
-          "description": "Mesh optimization library that makes meshes smaller and faster to render",
+          "bom-ref": "openlidarviewer@0.7.2|@loaders.gl/gltf@4.5.5|meshoptimizer@1.2.0",
           "licenses": [
             {
               "license": {
@@ -364,21 +261,6 @@
           ],
           "purl": "pkg:npm/meshoptimizer@1.2.0",
           "externalReferences": [
-            {
-              "url": "git+https://github.com/zeux/meshoptimizer.git",
-              "type": "vcs",
-              "comment": "as detected from PackageJson property \"repository.url\""
-            },
-            {
-              "url": "https://github.com/zeux/meshoptimizer",
-              "type": "website",
-              "comment": "as detected from PackageJson property \"homepage\""
-            },
-            {
-              "url": "https://github.com/zeux/meshoptimizer/issues",
-              "type": "issue-tracker",
-              "comment": "as detected from PackageJson property \"bugs.url\""
-            },
             {
               "url": "https://registry.npmjs.org/meshoptimizer/-/meshoptimizer-1.2.0.tgz",
               "type": "distribution",
@@ -405,8 +287,7 @@
       "name": "obj",
       "group": "@loaders.gl",
       "version": "4.5.5",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/obj@4.5.5",
-      "description": "Framework-independent loader for the OBJ format",
+      "bom-ref": "openlidarviewer@0.7.2|@loaders.gl/obj@4.5.5",
       "licenses": [
         {
           "license": {
@@ -417,21 +298,6 @@
       ],
       "purl": "pkg:npm/%40loaders.gl/obj@4.5.5",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/loaders.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@loaders.gl/obj/-/obj-4.5.5.tgz",
           "type": "distribution",
@@ -456,8 +322,7 @@
       "name": "ply",
       "group": "@loaders.gl",
       "version": "4.5.5",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/ply@4.5.5",
-      "description": "Framework-independent loader for the PLY format",
+      "bom-ref": "openlidarviewer@0.7.2|@loaders.gl/ply@4.5.5",
       "licenses": [
         {
           "license": {
@@ -468,21 +333,6 @@
       ],
       "purl": "pkg:npm/%40loaders.gl/ply@4.5.5",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/loaders.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@loaders.gl/ply/-/ply-4.5.5.tgz",
           "type": "distribution",
@@ -507,9 +357,7 @@
       "name": "fontkit",
       "group": "@pdf-lib",
       "version": "1.1.1",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@pdf-lib/fontkit@1.1.1",
-      "author": "Andrew Dillon",
-      "description": "An advanced font engine for Node and the browser",
+      "bom-ref": "openlidarviewer@0.7.2|@pdf-lib/fontkit@1.1.1",
       "licenses": [
         {
           "license": {
@@ -520,21 +368,6 @@
       ],
       "purl": "pkg:npm/%40pdf-lib/fontkit@1.1.1",
       "externalReferences": [
-        {
-          "url": "git://github.com/Hopding/fontkit.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/Hopding/fontkit",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/Hopding/fontkit/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@pdf-lib/fontkit/-/fontkit-1.1.1.tgz",
           "type": "distribution",
@@ -556,10 +389,43 @@
     },
     {
       "type": "library",
+      "name": "draco3d",
+      "version": "1.5.7",
+      "bom-ref": "openlidarviewer@0.7.2|draco3d@1.5.7",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/draco3d@1.5.7",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/draco3d/-/draco3d-1.5.7.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "9ba5822adfdeac35dcc3eef42095e71bb3376b0c103c0b19bc9197e7363b6de06aa442f0e910c6918554d16e37005c727b8a436798b62dbc9cfcd346ab08d455"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/draco3d"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "laz-perf",
       "version": "0.0.7",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|laz-perf@0.0.7",
-      "description": "LAZ implementation compiled to WASM via Emscripten for LAZ support in a browser",
+      "bom-ref": "openlidarviewer@0.7.2|laz-perf@0.0.7",
       "licenses": [
         {
           "license": {
@@ -570,11 +436,6 @@
       ],
       "purl": "pkg:npm/laz-perf@0.0.7",
       "externalReferences": [
-        {
-          "url": "https://github.com/hobuinc/laz-perf",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
         {
           "url": "https://registry.npmjs.org/laz-perf/-/laz-perf-0.0.7.tgz",
           "type": "distribution",
@@ -598,9 +459,7 @@
       "type": "library",
       "name": "pdf-lib",
       "version": "1.17.1",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|pdf-lib@1.17.1",
-      "author": "Andrew Dillon",
-      "description": "Create and modify PDF files with JavaScript",
+      "bom-ref": "openlidarviewer@0.7.2|pdf-lib@1.17.1",
       "licenses": [
         {
           "license": {
@@ -611,21 +470,6 @@
       ],
       "purl": "pkg:npm/pdf-lib@1.17.1",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/Hopding/pdf-lib.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://pdf-lib.js.org",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/Hopding/pdf-lib/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/pdf-lib/-/pdf-lib-1.17.1.tgz",
           "type": "distribution",
@@ -649,9 +493,7 @@
           "type": "library",
           "name": "tslib",
           "version": "1.14.1",
-          "bom-ref": "openlidarviewer@0.7.2-alpha.1|pdf-lib@1.17.1|tslib@1.14.1",
-          "author": "Microsoft Corp.",
-          "description": "Runtime library for TypeScript helper functions",
+          "bom-ref": "openlidarviewer@0.7.2|pdf-lib@1.17.1|tslib@1.14.1",
           "licenses": [
             {
               "license": {
@@ -662,21 +504,6 @@
           ],
           "purl": "pkg:npm/tslib@1.14.1",
           "externalReferences": [
-            {
-              "url": "git+https://github.com/Microsoft/tslib.git",
-              "type": "vcs",
-              "comment": "as detected from PackageJson property \"repository.url\""
-            },
-            {
-              "url": "https://www.typescriptlang.org/",
-              "type": "website",
-              "comment": "as detected from PackageJson property \"homepage\""
-            },
-            {
-              "url": "https://github.com/Microsoft/TypeScript/issues",
-              "type": "issue-tracker",
-              "comment": "as detected from PackageJson property \"bugs.url\""
-            },
             {
               "url": "https://registry.npmjs.org/tslib/-/tslib-1.14.1.tgz",
               "type": "distribution",
@@ -700,10 +527,43 @@
     },
     {
       "type": "library",
+      "name": "pdfjs-dist",
+      "version": "6.5.438",
+      "bom-ref": "openlidarviewer@0.7.2|pdfjs-dist@6.5.438",
+      "licenses": [
+        {
+          "license": {
+            "id": "Apache-2.0",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/pdfjs-dist@6.5.438",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/pdfjs-dist/-/pdfjs-dist-6.5.438.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "be0f0fc35c7e0052b2e00303be1b9697970e615f1debdf14a0400da0516173bf61a970e7650aa7397a31c371c6f74ed61ce8352583af2e13fbe7a6e875d171a4"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/pdfjs-dist"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "proj4",
       "version": "2.23.0",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|proj4@2.23.0",
-      "description": "Proj4js is a JavaScript library to transform point coordinates from one coordinate system to another, including datum transformations.",
+      "bom-ref": "openlidarviewer@0.7.2|proj4@2.23.0",
       "licenses": [
         {
           "license": {
@@ -714,21 +574,6 @@
       ],
       "purl": "pkg:npm/proj4@2.23.0",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/proj4js/proj4js.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://proj4js.github.io/proj4js/",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/proj4js/proj4js/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/proj4/-/proj4-2.23.0.tgz",
           "type": "distribution",
@@ -752,9 +597,7 @@
       "type": "library",
       "name": "three",
       "version": "0.187.0",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|three@0.187.0",
-      "author": "mrdoob",
-      "description": "JavaScript 3D library",
+      "bom-ref": "openlidarviewer@0.7.2|three@0.187.0",
       "licenses": [
         {
           "license": {
@@ -765,21 +608,6 @@
       ],
       "purl": "pkg:npm/three@0.187.0",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/mrdoob/three.js.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://threejs.org/",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/mrdoob/three.js/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/three/-/three-0.187.0.tgz",
           "type": "distribution",
@@ -804,8 +632,7 @@
       "name": "loader-utils",
       "group": "@loaders.gl",
       "version": "4.5.5",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
-      "description": "Framework-independent loaders for 3D graphics formats",
+      "bom-ref": "openlidarviewer@0.7.2|@loaders.gl/loader-utils@4.5.5",
       "licenses": [
         {
           "license": {
@@ -816,21 +643,6 @@
       ],
       "purl": "pkg:npm/%40loaders.gl/loader-utils@4.5.5",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/loaders.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@loaders.gl/loader-utils/-/loader-utils-4.5.5.tgz",
           "type": "distribution",
@@ -855,8 +667,7 @@
       "name": "schema-utils",
       "group": "@loaders.gl",
       "version": "4.5.5",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.5",
-      "description": "Schema-related utilities for loaders.gl...",
+      "bom-ref": "openlidarviewer@0.7.2|@loaders.gl/schema-utils@4.5.5",
       "licenses": [
         {
           "license": {
@@ -867,21 +678,6 @@
       ],
       "purl": "pkg:npm/%40loaders.gl/schema-utils@4.5.5",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/loaders.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@loaders.gl/schema-utils/-/schema-utils-4.5.5.tgz",
           "type": "distribution",
@@ -906,8 +702,7 @@
       "name": "schema",
       "group": "@loaders.gl",
       "version": "4.5.5",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
-      "description": "Table format APIs for JSON, CSV, etc...",
+      "bom-ref": "openlidarviewer@0.7.2|@loaders.gl/schema@4.5.5",
       "licenses": [
         {
           "license": {
@@ -918,21 +713,6 @@
       ],
       "purl": "pkg:npm/%40loaders.gl/schema@4.5.5",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/loaders.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@loaders.gl/schema/-/schema-4.5.5.tgz",
           "type": "distribution",
@@ -957,8 +737,7 @@
       "name": "worker-utils",
       "group": "@loaders.gl",
       "version": "4.5.5",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.5",
-      "description": "Utilities for running tasks on worker threads",
+      "bom-ref": "openlidarviewer@0.7.2|@loaders.gl/worker-utils@4.5.5",
       "licenses": [
         {
           "license": {
@@ -969,21 +748,6 @@
       ],
       "purl": "pkg:npm/%40loaders.gl/worker-utils@4.5.5",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/loaders.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@loaders.gl/worker-utils/-/worker-utils-4.5.5.tgz",
           "type": "distribution",
@@ -1008,8 +772,7 @@
       "name": "log",
       "group": "@probe.gl",
       "version": "4.1.1",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@probe.gl/log@4.1.1",
-      "description": "JavaScript debug logging for browser and Node",
+      "bom-ref": "openlidarviewer@0.7.2|@probe.gl/log@4.1.1",
       "licenses": [
         {
           "license": {
@@ -1020,21 +783,6 @@
       ],
       "purl": "pkg:npm/%40probe.gl/log@4.1.1",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/probe.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/probe.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/probe.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@probe.gl/log/-/log-4.1.1.tgz",
           "type": "distribution",
@@ -1059,8 +807,7 @@
       "name": "draco",
       "group": "@loaders.gl",
       "version": "4.5.5",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/draco@4.5.5",
-      "description": "Framework-independent loader and writer for Draco compressed meshes and point clouds",
+      "bom-ref": "openlidarviewer@0.7.2|@loaders.gl/draco@4.5.5",
       "licenses": [
         {
           "license": {
@@ -1071,21 +818,6 @@
       ],
       "purl": "pkg:npm/%40loaders.gl/draco@4.5.5",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/loaders.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@loaders.gl/draco/-/draco-4.5.5.tgz",
           "type": "distribution",
@@ -1110,8 +842,7 @@
       "name": "images",
       "group": "@loaders.gl",
       "version": "4.5.5",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/images@4.5.5",
-      "description": "Framework-independent loaders and writers for images (PNG, JPG, ...)",
+      "bom-ref": "openlidarviewer@0.7.2|@loaders.gl/images@4.5.5",
       "licenses": [
         {
           "license": {
@@ -1122,21 +853,6 @@
       ],
       "purl": "pkg:npm/%40loaders.gl/images@4.5.5",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/loaders.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@loaders.gl/images/-/images-4.5.5.tgz",
           "type": "distribution",
@@ -1161,8 +877,7 @@
       "name": "textures",
       "group": "@loaders.gl",
       "version": "4.5.5",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/textures@4.5.5",
-      "description": "Framework-independent loaders for compressed and super compressed (basis) textures ",
+      "bom-ref": "openlidarviewer@0.7.2|@loaders.gl/textures@4.5.5",
       "licenses": [
         {
           "license": {
@@ -1173,21 +888,6 @@
       ],
       "purl": "pkg:npm/%40loaders.gl/textures@4.5.5",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/loaders.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/loaders.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@loaders.gl/textures/-/textures-4.5.5.tgz",
           "type": "distribution",
@@ -1212,8 +912,7 @@
       "name": "core",
       "group": "@math.gl",
       "version": "4.1.1",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@math.gl/core@4.1.1",
-      "description": "Array-based 3D Math Classes optimized for WebGL applications",
+      "bom-ref": "openlidarviewer@0.7.2|@math.gl/core@4.1.1",
       "licenses": [
         {
           "license": {
@@ -1224,21 +923,6 @@
       ],
       "purl": "pkg:npm/%40math.gl/core@4.1.1",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/math.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/math.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/math.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@math.gl/core/-/core-4.1.1.tgz",
           "type": "distribution",
@@ -1262,8 +946,7 @@
       "type": "library",
       "name": "pako",
       "version": "1.0.11",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|pako@1.0.11",
-      "description": "zlib port to javascript - fast, modularized, with browser support",
+      "bom-ref": "openlidarviewer@0.7.2|pako@1.0.11",
       "licenses": [
         {
           "expression": "(MIT AND Zlib)",
@@ -1272,21 +955,6 @@
       ],
       "purl": "pkg:npm/pako@1.0.11",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/nodeca/pako.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/nodeca/pako",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/nodeca/pako/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/pako/-/pako-1.0.11.tgz",
           "type": "distribution",
@@ -1311,9 +979,7 @@
       "name": "standard-fonts",
       "group": "@pdf-lib",
       "version": "1.0.0",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@pdf-lib/standard-fonts@1.0.0",
-      "author": "Andrew Dillon",
-      "description": "Metrics for the Standard 14 PDF fonts and their encodings",
+      "bom-ref": "openlidarviewer@0.7.2|@pdf-lib/standard-fonts@1.0.0",
       "licenses": [
         {
           "license": {
@@ -1324,21 +990,6 @@
       ],
       "purl": "pkg:npm/%40pdf-lib/standard-fonts@1.0.0",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/Hopding/standard-fonts.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/Hopding/standard-fonts",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/Hopding/standard-fonts/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@pdf-lib/standard-fonts/-/standard-fonts-1.0.0.tgz",
           "type": "distribution",
@@ -1363,9 +1014,7 @@
       "name": "upng",
       "group": "@pdf-lib",
       "version": "1.0.1",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@pdf-lib/upng@1.0.1",
-      "author": "photopea",
-      "description": "Small, fast and advanced PNG / APNG encoder and decoder",
+      "bom-ref": "openlidarviewer@0.7.2|@pdf-lib/upng@1.0.1",
       "licenses": [
         {
           "license": {
@@ -1376,21 +1025,6 @@
       ],
       "purl": "pkg:npm/%40pdf-lib/upng@1.0.1",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/Hopding/upng.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/Hopding/upng#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/Hopding/upng/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@pdf-lib/upng/-/upng-1.0.1.tgz",
           "type": "distribution",
@@ -1412,11 +1046,45 @@
     },
     {
       "type": "library",
+      "name": "canvas",
+      "group": "@napi-rs",
+      "version": "1.2.1",
+      "bom-ref": "openlidarviewer@0.7.2|@napi-rs/canvas@1.2.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40napi-rs/canvas@1.2.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@napi-rs/canvas/-/canvas-1.2.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "75314960a8b8784f58afd1652e2ee137f43ed795559a99c0d47aca913cc642e5a2570e4c5812f6ade2d701a5d4304366ccac6d96a602b42a75348790ab1fae10"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@napi-rs/canvas"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "mgrs",
       "version": "1.0.0",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|mgrs@1.0.0",
-      "author": "proj4 team",
-      "description": "Utility for converting between WGS84 lat/lng and MGRS coordinates",
+      "bom-ref": "openlidarviewer@0.7.2|mgrs@1.0.0",
       "licenses": [
         {
           "license": {
@@ -1427,21 +1095,6 @@
       ],
       "purl": "pkg:npm/mgrs@1.0.0",
       "externalReferences": [
-        {
-          "url": "git://github.com/proj4js/mgrs.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/proj4js/mgrs#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/proj4js/mgrs/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/mgrs/-/mgrs-1.0.0.tgz",
           "type": "distribution",
@@ -1465,8 +1118,7 @@
       "type": "library",
       "name": "wkt-parser",
       "version": "1.9.0",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|wkt-parser@1.9.0",
-      "description": "wkt-parser ===",
+      "bom-ref": "openlidarviewer@0.7.2|wkt-parser@1.9.0",
       "licenses": [
         {
           "license": {
@@ -1477,21 +1129,6 @@
       ],
       "purl": "pkg:npm/wkt-parser@1.9.0",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/proj4js/wkt-parser.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/proj4js/wkt-parser#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/proj4js/wkt-parser/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/wkt-parser/-/wkt-parser-1.9.0.tgz",
           "type": "distribution",
@@ -1516,8 +1153,7 @@
       "name": "stats",
       "group": "@probe.gl",
       "version": "4.1.2",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@probe.gl/stats@4.1.2",
-      "description": "Stats object for reporting performance statistics",
+      "bom-ref": "openlidarviewer@0.7.2|@probe.gl/stats@4.1.2",
       "licenses": [
         {
           "license": {
@@ -1528,21 +1164,6 @@
       ],
       "purl": "pkg:npm/%40probe.gl/stats@4.1.2",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/probe.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/probe.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/probe.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@probe.gl/stats/-/stats-4.1.2.tgz",
           "type": "distribution",
@@ -1567,8 +1188,7 @@
       "name": "types",
       "group": "@math.gl",
       "version": "4.1.1",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.1",
-      "description": "TypeScript types for math.gl",
+      "bom-ref": "openlidarviewer@0.7.2|@math.gl/types@4.1.1",
       "licenses": [
         {
           "license": {
@@ -1579,21 +1199,6 @@
       ],
       "purl": "pkg:npm/%40math.gl/types@4.1.1",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/math.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/math.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/math.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@math.gl/types/-/types-4.1.1.tgz",
           "type": "distribution",
@@ -1618,8 +1223,7 @@
       "name": "geojson",
       "group": "@types",
       "version": "7946.0.16",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@types/geojson@7946.0.16",
-      "description": "TypeScript definitions for geojson",
+      "bom-ref": "openlidarviewer@0.7.2|@types/geojson@7946.0.16",
       "licenses": [
         {
           "license": {
@@ -1630,21 +1234,6 @@
       ],
       "purl": "pkg:npm/%40types/geojson@7946.0.16",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/DefinitelyTyped/DefinitelyTyped.git#types/geojson",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\" and \"repository.directory\""
-        },
-        {
-          "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/geojson",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@types/geojson/-/geojson-7946.0.16.tgz",
           "type": "distribution",
@@ -1668,9 +1257,7 @@
       "type": "library",
       "name": "apache-arrow",
       "version": "21.2.0",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|apache-arrow@21.2.0",
-      "author": "Apache Software Foundation",
-      "description": "Apache Arrow columnar in-memory format",
+      "bom-ref": "openlidarviewer@0.7.2|apache-arrow@21.2.0",
       "licenses": [
         {
           "license": {
@@ -1681,21 +1268,6 @@
       ],
       "purl": "pkg:npm/apache-arrow@21.2.0",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/apache/arrow-js.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://arrow.apache.org/js/",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/apache/arrow-js/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/apache-arrow/-/apache-arrow-21.2.0.tgz",
           "type": "distribution",
@@ -1720,8 +1292,7 @@
       "name": "env",
       "group": "@probe.gl",
       "version": "4.1.1",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@probe.gl/env@4.1.1",
-      "description": "JavaScript environment detection for browser and Node",
+      "bom-ref": "openlidarviewer@0.7.2|@probe.gl/env@4.1.1",
       "licenses": [
         {
           "license": {
@@ -1732,21 +1303,6 @@
       ],
       "purl": "pkg:npm/%40probe.gl/env@4.1.1",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/visgl/probe.gl.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/visgl/probe.gl#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/visgl/probe.gl/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@probe.gl/env/-/env-4.1.1.tgz",
           "type": "distribution",
@@ -1768,62 +1324,9 @@
     },
     {
       "type": "library",
-      "name": "draco3d",
-      "version": "1.5.7",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|draco3d@1.5.7",
-      "author": "Google Draco Team",
-      "description": "Draco is a library for compressing and decompressing 3D geometric meshes and point clouds. It is intended to improve the storage and transmission of 3D graphics.",
-      "licenses": [
-        {
-          "license": {
-            "id": "Apache-2.0",
-            "acknowledgement": "declared"
-          }
-        }
-      ],
-      "purl": "pkg:npm/draco3d@1.5.7",
-      "externalReferences": [
-        {
-          "url": "git+https://github.com/google/draco.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/google/draco#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/google/draco/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
-        {
-          "url": "https://registry.npmjs.org/draco3d/-/draco3d-1.5.7.tgz",
-          "type": "distribution",
-          "hashes": [
-            {
-              "alg": "SHA-512",
-              "content": "9ba5822adfdeac35dcc3eef42095e71bb3376b0c103c0b19bc9197e7363b6de06aa442f0e910c6918554d16e37005c727b8a436798b62dbc9cfcd346ab08d455"
-            }
-          ],
-          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
-        }
-      ],
-      "properties": [
-        {
-          "name": "cdx:npm:package:path",
-          "value": "node_modules/draco3d"
-        }
-      ]
-    },
-    {
-      "type": "library",
       "name": "ktx-parse",
       "version": "0.7.1",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|ktx-parse@0.7.1",
-      "author": "Don McCurdy",
-      "description": "KTX 2.0 (.ktx2) parser and serializer.",
+      "bom-ref": "openlidarviewer@0.7.2|ktx-parse@0.7.1",
       "licenses": [
         {
           "license": {
@@ -1834,21 +1337,6 @@
       ],
       "purl": "pkg:npm/ktx-parse@0.7.1",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/donmccurdy/ktx-parse.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/donmccurdy/ktx-parse#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/donmccurdy/ktx-parse/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/ktx-parse/-/ktx-parse-0.7.1.tgz",
           "type": "distribution",
@@ -1870,11 +1358,406 @@
     },
     {
       "type": "library",
+      "name": "canvas-android-arm64",
+      "group": "@napi-rs",
+      "version": "1.2.1",
+      "bom-ref": "openlidarviewer@0.7.2|@napi-rs/canvas-android-arm64@1.2.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40napi-rs/canvas-android-arm64@1.2.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@napi-rs/canvas-android-arm64/-/canvas-android-arm64-1.2.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0ad33ed1789ea9cf23332226eac3cb6e7bc3bade3f0664803fe1d09db6f03dcc37646f9b635361c2776da4ecc03dc35b20fc96ba24a1485f7dfc96bbbd87976f"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@napi-rs/canvas-android-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "canvas-darwin-arm64",
+      "group": "@napi-rs",
+      "version": "1.2.1",
+      "bom-ref": "openlidarviewer@0.7.2|@napi-rs/canvas-darwin-arm64@1.2.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40napi-rs/canvas-darwin-arm64@1.2.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@napi-rs/canvas-darwin-arm64/-/canvas-darwin-arm64-1.2.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "0dace5696c136b5c487513a903c7bde6db54e3235e765e9bad76ea066faea6843fd56229983bb8cf06a7629e9fb4621bae332577f3a324ad79905ac33d62e811"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@napi-rs/canvas-darwin-arm64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "canvas-darwin-x64",
+      "group": "@napi-rs",
+      "version": "1.2.1",
+      "bom-ref": "openlidarviewer@0.7.2|@napi-rs/canvas-darwin-x64@1.2.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40napi-rs/canvas-darwin-x64@1.2.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@napi-rs/canvas-darwin-x64/-/canvas-darwin-x64-1.2.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "5d4f73163791bac7de3f8f7f0e4e0236abcccf13a206dae5e90a329dda765b19342e12718225218523062c8ae2a62a5964a7ca24ea3587f93c16cc0c564d0fb8"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@napi-rs/canvas-darwin-x64"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "canvas-linux-arm-gnueabihf",
+      "group": "@napi-rs",
+      "version": "1.2.1",
+      "bom-ref": "openlidarviewer@0.7.2|@napi-rs/canvas-linux-arm-gnueabihf@1.2.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40napi-rs/canvas-linux-arm-gnueabihf@1.2.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@napi-rs/canvas-linux-arm-gnueabihf/-/canvas-linux-arm-gnueabihf-1.2.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "db8475308f197164aba94e6b0fe8517a55aca04c4c738068f2f45b20881ee1fe57f7b3f8a6facf308315d1ee6ccd2c94f72e5a17c800f82097c16591c05b6162"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@napi-rs/canvas-linux-arm-gnueabihf"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "canvas-linux-arm64-gnu",
+      "group": "@napi-rs",
+      "version": "1.2.1",
+      "bom-ref": "openlidarviewer@0.7.2|@napi-rs/canvas-linux-arm64-gnu@1.2.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40napi-rs/canvas-linux-arm64-gnu@1.2.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@napi-rs/canvas-linux-arm64-gnu/-/canvas-linux-arm64-gnu-1.2.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "da9c71025437c13631a999eea978506c4e2c4ef2c2d7f75892e3e9b9d8200a0bd05d16fa2989ba2b4d5400bda45aaa644ea166cba9077c88cb27ff3abd084e9d"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@napi-rs/canvas-linux-arm64-gnu"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "canvas-linux-arm64-musl",
+      "group": "@napi-rs",
+      "version": "1.2.1",
+      "bom-ref": "openlidarviewer@0.7.2|@napi-rs/canvas-linux-arm64-musl@1.2.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40napi-rs/canvas-linux-arm64-musl@1.2.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@napi-rs/canvas-linux-arm64-musl/-/canvas-linux-arm64-musl-1.2.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "f8ab24f2295b99b038a0cbbe05f38bfd664c783634678d136e5b61a92f12b2be8aecc15787def4eced47dee25c571dc7ee99575ac0eec9c19a8b6d050513b4b2"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@napi-rs/canvas-linux-arm64-musl"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "canvas-linux-riscv64-gnu",
+      "group": "@napi-rs",
+      "version": "1.2.1",
+      "bom-ref": "openlidarviewer@0.7.2|@napi-rs/canvas-linux-riscv64-gnu@1.2.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40napi-rs/canvas-linux-riscv64-gnu@1.2.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@napi-rs/canvas-linux-riscv64-gnu/-/canvas-linux-riscv64-gnu-1.2.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "07b6347258d49ff91398389227babde1ac44bd03092e82595fc1437fcf8976f024422511dad1e70e8986231b47b2f5c69b37f7504ef7e9876dbcd2c47c20e376"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@napi-rs/canvas-linux-riscv64-gnu"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "canvas-linux-x64-gnu",
+      "group": "@napi-rs",
+      "version": "1.2.1",
+      "bom-ref": "openlidarviewer@0.7.2|@napi-rs/canvas-linux-x64-gnu@1.2.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40napi-rs/canvas-linux-x64-gnu@1.2.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@napi-rs/canvas-linux-x64-gnu/-/canvas-linux-x64-gnu-1.2.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d7fef2f18c79f3d3dc404f17baf73464b47012c8c0d45a277d5f995944b8b3ea7023a01ae62f951d4840bfea51d7af7603e9888ee687e45a47f3df8214ad0d9e"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@napi-rs/canvas-linux-x64-gnu"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "canvas-linux-x64-musl",
+      "group": "@napi-rs",
+      "version": "1.2.1",
+      "bom-ref": "openlidarviewer@0.7.2|@napi-rs/canvas-linux-x64-musl@1.2.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40napi-rs/canvas-linux-x64-musl@1.2.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@napi-rs/canvas-linux-x64-musl/-/canvas-linux-x64-musl-1.2.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "7e23bdd2f15db7d2aadeffac3c749ccf36e9462d824ccc7a35075f0f7d737c915ea2e5d547c11e886c87a57b95e70c04eae8bb2102e65531eaed4cf7574c6aff"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@napi-rs/canvas-linux-x64-musl"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "canvas-win32-arm64-msvc",
+      "group": "@napi-rs",
+      "version": "1.2.1",
+      "bom-ref": "openlidarviewer@0.7.2|@napi-rs/canvas-win32-arm64-msvc@1.2.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40napi-rs/canvas-win32-arm64-msvc@1.2.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@napi-rs/canvas-win32-arm64-msvc/-/canvas-win32-arm64-msvc-1.2.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "08e66bcf18461a95b03fedf132da690f3dc9ef270b2ac2197c294ac40989459151e6c5668ae8f2f92867332ce642dcd3ce91489f1933437e66680c588d1f3c90"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@napi-rs/canvas-win32-arm64-msvc"
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "canvas-win32-x64-msvc",
+      "group": "@napi-rs",
+      "version": "1.2.1",
+      "bom-ref": "openlidarviewer@0.7.2|@napi-rs/canvas-win32-x64-msvc@1.2.1",
+      "scope": "optional",
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT",
+            "acknowledgement": "declared"
+          }
+        }
+      ],
+      "purl": "pkg:npm/%40napi-rs/canvas-win32-x64-msvc@1.2.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/@napi-rs/canvas-win32-x64-msvc/-/canvas-win32-x64-msvc-1.2.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "a0fccf2eb165a31fcd01ca95553f261da5c5d05b10d975d7de75b2fe5e7257f364b3105ff55fe79c27acf8ee5fcfec73cf00cd5632f910e93bfac8b3e4799f08"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/@napi-rs/canvas-win32-x64-msvc"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "node",
       "group": "@types",
       "version": "25.9.8",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|@types/node@25.9.8",
-      "description": "TypeScript definitions for node",
+      "bom-ref": "openlidarviewer@0.7.2|@types/node@25.9.8",
       "licenses": [
         {
           "license": {
@@ -1885,21 +1768,6 @@
       ],
       "purl": "pkg:npm/%40types/node@25.9.8",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/DefinitelyTyped/DefinitelyTyped.git#types/node",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\" and \"repository.directory\""
-        },
-        {
-          "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/tree/master/types/node",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/DefinitelyTyped/DefinitelyTyped/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/@types/node/-/node-25.9.8.tgz",
           "type": "distribution",
@@ -1923,9 +1791,7 @@
       "type": "library",
       "name": "flatbuffers",
       "version": "25.9.23",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|flatbuffers@25.9.23",
-      "author": "The FlatBuffers project",
-      "description": "Memory Efficient Serialization Library",
+      "bom-ref": "openlidarviewer@0.7.2|flatbuffers@25.9.23",
       "licenses": [
         {
           "license": {
@@ -1936,21 +1802,6 @@
       ],
       "purl": "pkg:npm/flatbuffers@25.9.23",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/google/flatbuffers.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://google.github.io/flatbuffers/",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/google/flatbuffers/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/flatbuffers/-/flatbuffers-25.9.23.tgz",
           "type": "distribution",
@@ -1974,9 +1825,7 @@
       "type": "library",
       "name": "json-with-bigint",
       "version": "3.5.12",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|json-with-bigint@3.5.12",
-      "author": "Ivan Korolenko",
-      "description": "JS library that allows you to easily serialize and deserialize data with BigInt values",
+      "bom-ref": "openlidarviewer@0.7.2|json-with-bigint@3.5.12",
       "licenses": [
         {
           "license": {
@@ -1987,21 +1836,6 @@
       ],
       "purl": "pkg:npm/json-with-bigint@3.5.12",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/Ivan-Korolenko/json-with-bigint.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://github.com/Ivan-Korolenko/json-with-bigint#readme",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/Ivan-Korolenko/json-with-bigint/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/json-with-bigint/-/json-with-bigint-3.5.12.tgz",
           "type": "distribution",
@@ -2025,9 +1859,7 @@
       "type": "library",
       "name": "tslib",
       "version": "2.8.1",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|tslib@2.8.1",
-      "author": "Microsoft Corp.",
-      "description": "Runtime library for TypeScript helper functions",
+      "bom-ref": "openlidarviewer@0.7.2|tslib@2.8.1",
       "licenses": [
         {
           "license": {
@@ -2038,21 +1870,6 @@
       ],
       "purl": "pkg:npm/tslib@2.8.1",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/Microsoft/tslib.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://www.typescriptlang.org/",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/Microsoft/TypeScript/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/tslib/-/tslib-2.8.1.tgz",
           "type": "distribution",
@@ -2076,8 +1893,7 @@
       "type": "library",
       "name": "undici-types",
       "version": "7.24.6",
-      "bom-ref": "openlidarviewer@0.7.2-alpha.1|undici-types@7.24.6",
-      "description": "A stand-alone types package for Undici",
+      "bom-ref": "openlidarviewer@0.7.2|undici-types@7.24.6",
       "licenses": [
         {
           "license": {
@@ -2088,21 +1904,6 @@
       ],
       "purl": "pkg:npm/undici-types@7.24.6",
       "externalReferences": [
-        {
-          "url": "git+https://github.com/nodejs/undici.git",
-          "type": "vcs",
-          "comment": "as detected from PackageJson property \"repository.url\""
-        },
-        {
-          "url": "https://undici.nodejs.org",
-          "type": "website",
-          "comment": "as detected from PackageJson property \"homepage\""
-        },
-        {
-          "url": "https://github.com/nodejs/undici/issues",
-          "type": "issue-tracker",
-          "comment": "as detected from PackageJson property \"bugs.url\""
-        },
         {
           "url": "https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz",
           "type": "distribution",
@@ -2125,241 +1926,294 @@
   ],
   "dependencies": [
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1",
+      "ref": "openlidarviewer@0.7.2",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@fontsource-variable/inter@5.3.0",
-        "openlidarviewer@0.7.2-alpha.1|@fontsource/jetbrains-mono@5.3.0",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/obj@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/ply@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@pdf-lib/fontkit@1.1.1",
-        "openlidarviewer@0.7.2-alpha.1|laz-perf@0.0.7",
-        "openlidarviewer@0.7.2-alpha.1|pdf-lib@1.17.1",
-        "openlidarviewer@0.7.2-alpha.1|proj4@2.23.0",
-        "openlidarviewer@0.7.2-alpha.1|three@0.187.0"
+        "openlidarviewer@0.7.2|@fontsource/jetbrains-mono@5.3.0",
+        "openlidarviewer@0.7.2|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/gltf@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/obj@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/ply@4.5.5",
+        "openlidarviewer@0.7.2|@pdf-lib/fontkit@1.1.1",
+        "openlidarviewer@0.7.2|draco3d@1.5.7",
+        "openlidarviewer@0.7.2|laz-perf@0.0.7",
+        "openlidarviewer@0.7.2|pdf-lib@1.17.1",
+        "openlidarviewer@0.7.2|pdfjs-dist@6.5.438",
+        "openlidarviewer@0.7.2|proj4@2.23.0",
+        "openlidarviewer@0.7.2|three@0.187.0"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@fontsource-variable/inter@5.3.0"
+      "ref": "openlidarviewer@0.7.2|@fontsource/jetbrains-mono@5.3.0"
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@fontsource/jetbrains-mono@5.3.0"
-    },
-    {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
+      "ref": "openlidarviewer@0.7.2|@loaders.gl/core@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@probe.gl/log@4.1.1"
+        "openlidarviewer@0.7.2|@loaders.gl/loader-utils@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/schema-utils@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/schema@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/worker-utils@4.5.5",
+        "openlidarviewer@0.7.2|@probe.gl/log@4.1.1"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.5",
+      "ref": "openlidarviewer@0.7.2|@loaders.gl/gltf@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/draco@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/images@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/textures@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@math.gl/core@4.1.1",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.5|meshoptimizer@1.2.0"
+        "openlidarviewer@0.7.2|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/draco@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/images@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/loader-utils@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/schema@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/textures@4.5.5",
+        "openlidarviewer@0.7.2|@math.gl/core@4.1.1",
+        "openlidarviewer@0.7.2|@loaders.gl/gltf@4.5.5|meshoptimizer@1.2.0"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/gltf@4.5.5|meshoptimizer@1.2.0"
+      "ref": "openlidarviewer@0.7.2|@loaders.gl/gltf@4.5.5|meshoptimizer@1.2.0"
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/obj@4.5.5",
+      "ref": "openlidarviewer@0.7.2|@loaders.gl/obj@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5"
+        "openlidarviewer@0.7.2|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/loader-utils@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/schema-utils@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/schema@4.5.5"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/ply@4.5.5",
+      "ref": "openlidarviewer@0.7.2|@loaders.gl/ply@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5"
+        "openlidarviewer@0.7.2|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/loader-utils@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/schema-utils@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/schema@4.5.5"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@pdf-lib/fontkit@1.1.1",
+      "ref": "openlidarviewer@0.7.2|@pdf-lib/fontkit@1.1.1",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|pako@1.0.11"
+        "openlidarviewer@0.7.2|pako@1.0.11"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|laz-perf@0.0.7"
+      "ref": "openlidarviewer@0.7.2|draco3d@1.5.7"
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|pdf-lib@1.17.1",
+      "ref": "openlidarviewer@0.7.2|laz-perf@0.0.7"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|pdf-lib@1.17.1",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@pdf-lib/standard-fonts@1.0.0",
-        "openlidarviewer@0.7.2-alpha.1|@pdf-lib/upng@1.0.1",
-        "openlidarviewer@0.7.2-alpha.1|pako@1.0.11",
-        "openlidarviewer@0.7.2-alpha.1|pdf-lib@1.17.1|tslib@1.14.1"
+        "openlidarviewer@0.7.2|@pdf-lib/standard-fonts@1.0.0",
+        "openlidarviewer@0.7.2|@pdf-lib/upng@1.0.1",
+        "openlidarviewer@0.7.2|pako@1.0.11",
+        "openlidarviewer@0.7.2|pdf-lib@1.17.1|tslib@1.14.1"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|pdf-lib@1.17.1|tslib@1.14.1"
+      "ref": "openlidarviewer@0.7.2|pdf-lib@1.17.1|tslib@1.14.1"
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|proj4@2.23.0",
+      "ref": "openlidarviewer@0.7.2|pdfjs-dist@6.5.438",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|mgrs@1.0.0",
-        "openlidarviewer@0.7.2-alpha.1|wkt-parser@1.9.0"
+        "openlidarviewer@0.7.2|@napi-rs/canvas@1.2.1"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|three@0.187.0"
-    },
-    {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
+      "ref": "openlidarviewer@0.7.2|proj4@2.23.0",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@probe.gl/log@4.1.1",
-        "openlidarviewer@0.7.2-alpha.1|@probe.gl/stats@4.1.2"
+        "openlidarviewer@0.7.2|mgrs@1.0.0",
+        "openlidarviewer@0.7.2|wkt-parser@1.9.0"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.5",
+      "ref": "openlidarviewer@0.7.2|three@0.187.0"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@loaders.gl/loader-utils@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.1",
-        "openlidarviewer@0.7.2-alpha.1|@types/geojson@7946.0.16",
-        "openlidarviewer@0.7.2-alpha.1|apache-arrow@21.2.0"
+        "openlidarviewer@0.7.2|@loaders.gl/schema@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/worker-utils@4.5.5",
+        "openlidarviewer@0.7.2|@probe.gl/log@4.1.1",
+        "openlidarviewer@0.7.2|@probe.gl/stats@4.1.2"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
+      "ref": "openlidarviewer@0.7.2|@loaders.gl/schema-utils@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@types/geojson@7946.0.16",
-        "openlidarviewer@0.7.2-alpha.1|apache-arrow@21.2.0"
+        "openlidarviewer@0.7.2|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/schema@4.5.5",
+        "openlidarviewer@0.7.2|@math.gl/types@4.1.1",
+        "openlidarviewer@0.7.2|@types/geojson@7946.0.16",
+        "openlidarviewer@0.7.2|apache-arrow@21.2.0"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.5",
+      "ref": "openlidarviewer@0.7.2|@loaders.gl/schema@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5"
+        "openlidarviewer@0.7.2|@types/geojson@7946.0.16",
+        "openlidarviewer@0.7.2|apache-arrow@21.2.0"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@probe.gl/log@4.1.1",
+      "ref": "openlidarviewer@0.7.2|@loaders.gl/worker-utils@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@probe.gl/env@4.1.1"
+        "openlidarviewer@0.7.2|@loaders.gl/core@4.5.5"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/draco@4.5.5",
+      "ref": "openlidarviewer@0.7.2|@probe.gl/log@4.1.1",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|draco3d@1.5.7"
+        "openlidarviewer@0.7.2|@probe.gl/env@4.1.1"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/images@4.5.5",
+      "ref": "openlidarviewer@0.7.2|@loaders.gl/draco@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5"
+        "openlidarviewer@0.7.2|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/loader-utils@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/schema-utils@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/schema@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/worker-utils@4.5.5",
+        "openlidarviewer@0.7.2|draco3d@1.5.7"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@loaders.gl/textures@4.5.5",
+      "ref": "openlidarviewer@0.7.2|@loaders.gl/images@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/core@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/images@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/loader-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/schema@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@loaders.gl/worker-utils@4.5.5",
-        "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.1",
-        "openlidarviewer@0.7.2-alpha.1|ktx-parse@0.7.1"
+        "openlidarviewer@0.7.2|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/loader-utils@4.5.5"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@math.gl/core@4.1.1",
+      "ref": "openlidarviewer@0.7.2|@loaders.gl/textures@4.5.5",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.1"
+        "openlidarviewer@0.7.2|@loaders.gl/core@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/images@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/loader-utils@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/schema@4.5.5",
+        "openlidarviewer@0.7.2|@loaders.gl/worker-utils@4.5.5",
+        "openlidarviewer@0.7.2|@math.gl/types@4.1.1",
+        "openlidarviewer@0.7.2|ktx-parse@0.7.1"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|pako@1.0.11"
-    },
-    {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@pdf-lib/standard-fonts@1.0.0",
+      "ref": "openlidarviewer@0.7.2|@math.gl/core@4.1.1",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|pako@1.0.11"
+        "openlidarviewer@0.7.2|@math.gl/types@4.1.1"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@pdf-lib/upng@1.0.1",
+      "ref": "openlidarviewer@0.7.2|pako@1.0.11"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@pdf-lib/standard-fonts@1.0.0",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|pako@1.0.11"
+        "openlidarviewer@0.7.2|pako@1.0.11"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|mgrs@1.0.0"
-    },
-    {
-      "ref": "openlidarviewer@0.7.2-alpha.1|wkt-parser@1.9.0"
-    },
-    {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@probe.gl/stats@4.1.2"
-    },
-    {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@math.gl/types@4.1.1"
-    },
-    {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@types/geojson@7946.0.16"
-    },
-    {
-      "ref": "openlidarviewer@0.7.2-alpha.1|apache-arrow@21.2.0",
+      "ref": "openlidarviewer@0.7.2|@pdf-lib/upng@1.0.1",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|@types/node@25.9.8",
-        "openlidarviewer@0.7.2-alpha.1|flatbuffers@25.9.23",
-        "openlidarviewer@0.7.2-alpha.1|json-with-bigint@3.5.12",
-        "openlidarviewer@0.7.2-alpha.1|tslib@2.8.1"
+        "openlidarviewer@0.7.2|pako@1.0.11"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@probe.gl/env@4.1.1"
-    },
-    {
-      "ref": "openlidarviewer@0.7.2-alpha.1|draco3d@1.5.7"
-    },
-    {
-      "ref": "openlidarviewer@0.7.2-alpha.1|ktx-parse@0.7.1"
-    },
-    {
-      "ref": "openlidarviewer@0.7.2-alpha.1|@types/node@25.9.8",
+      "ref": "openlidarviewer@0.7.2|@napi-rs/canvas@1.2.1",
       "dependsOn": [
-        "openlidarviewer@0.7.2-alpha.1|undici-types@7.24.6"
+        "openlidarviewer@0.7.2|@napi-rs/canvas-android-arm64@1.2.1",
+        "openlidarviewer@0.7.2|@napi-rs/canvas-darwin-arm64@1.2.1",
+        "openlidarviewer@0.7.2|@napi-rs/canvas-darwin-x64@1.2.1",
+        "openlidarviewer@0.7.2|@napi-rs/canvas-linux-arm-gnueabihf@1.2.1",
+        "openlidarviewer@0.7.2|@napi-rs/canvas-linux-arm64-gnu@1.2.1",
+        "openlidarviewer@0.7.2|@napi-rs/canvas-linux-arm64-musl@1.2.1",
+        "openlidarviewer@0.7.2|@napi-rs/canvas-linux-riscv64-gnu@1.2.1",
+        "openlidarviewer@0.7.2|@napi-rs/canvas-linux-x64-gnu@1.2.1",
+        "openlidarviewer@0.7.2|@napi-rs/canvas-linux-x64-musl@1.2.1",
+        "openlidarviewer@0.7.2|@napi-rs/canvas-win32-arm64-msvc@1.2.1",
+        "openlidarviewer@0.7.2|@napi-rs/canvas-win32-x64-msvc@1.2.1"
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|flatbuffers@25.9.23"
+      "ref": "openlidarviewer@0.7.2|mgrs@1.0.0"
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|json-with-bigint@3.5.12"
+      "ref": "openlidarviewer@0.7.2|wkt-parser@1.9.0"
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|tslib@2.8.1"
+      "ref": "openlidarviewer@0.7.2|@probe.gl/stats@4.1.2"
     },
     {
-      "ref": "openlidarviewer@0.7.2-alpha.1|undici-types@7.24.6"
+      "ref": "openlidarviewer@0.7.2|@math.gl/types@4.1.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@types/geojson@7946.0.16"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|apache-arrow@21.2.0",
+      "dependsOn": [
+        "openlidarviewer@0.7.2|@types/node@25.9.8",
+        "openlidarviewer@0.7.2|flatbuffers@25.9.23",
+        "openlidarviewer@0.7.2|json-with-bigint@3.5.12",
+        "openlidarviewer@0.7.2|tslib@2.8.1"
+      ]
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@probe.gl/env@4.1.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|ktx-parse@0.7.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@napi-rs/canvas-android-arm64@1.2.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@napi-rs/canvas-darwin-arm64@1.2.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@napi-rs/canvas-darwin-x64@1.2.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@napi-rs/canvas-linux-arm-gnueabihf@1.2.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@napi-rs/canvas-linux-arm64-gnu@1.2.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@napi-rs/canvas-linux-arm64-musl@1.2.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@napi-rs/canvas-linux-riscv64-gnu@1.2.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@napi-rs/canvas-linux-x64-gnu@1.2.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@napi-rs/canvas-linux-x64-musl@1.2.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@napi-rs/canvas-win32-arm64-msvc@1.2.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@napi-rs/canvas-win32-x64-msvc@1.2.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|@types/node@25.9.8",
+      "dependsOn": [
+        "openlidarviewer@0.7.2|undici-types@7.24.6"
+      ]
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|flatbuffers@25.9.23"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|json-with-bigint@3.5.12"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|tslib@2.8.1"
+    },
+    {
+      "ref": "openlidarviewer@0.7.2|undici-types@7.24.6"
     }
   ]
 }

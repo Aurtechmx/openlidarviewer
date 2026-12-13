@@ -95,12 +95,16 @@ describe('source geometry stays byte-identical', () => {
       'derivedClassificationFrameInvalid',
       'derivedMethod',
       'detachClassification',
+      'markClassOriginUnknown',
+      'markClassesEdited',
       'markDerivedClassificationFrameInvalid',
       'originalClassification',
       'pointCount',
+      'producerClassesIntact',
       'projectXYZ',
       'rebaseQuantum',
       'setClassificationState',
+      'sourceClassOriginUnknown',
       'worldXYZ',
     ]);
 
@@ -112,11 +116,14 @@ describe('source geometry stays byte-identical', () => {
     void c.classificationFlags;
     void c.classificationIsDerived;
     void c.classificationProvenance;
+    c.markClassOriginUnknown();
+    void c.sourceClassOriginUnknown;
     c.setClassificationState('cleared');
     c.classMark = c.classMark;
     void c.derivedMethod;
     void c.originalClassification;
     void c.pointCount;
+    void c.producerClassesIntact;
     c.projectXYZ(0, { sourceToProject: [1_000, -2_000, 30] });
     c.rebaseQuantum([616_000, 4_644_000, 70]);
     c.worldXYZ(0);

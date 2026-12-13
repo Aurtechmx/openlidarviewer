@@ -41,9 +41,12 @@ import { NON_GROUND_CLASSES } from '../../terrain/ground/classificationFilter';
  * Where one contributing source's classification channel came from.
  *   `producer` — shipped with the survey / delivered file.
  *   `derived`  — assigned by OLV (auto-classify or the lasso editor).
+ *   `edited`: the producer's, edited by hand in the viewer.
+ *   `origin-unknown`: changed by an earlier OpenLiDARViewer build that did
+ *              not record how; neither the producer's nor known to be derived.
  *   `absent`   — the source carries no classification channel at all.
  */
-export type SourceClassificationProvenance = 'producer' | 'derived' | 'absent';
+export type SourceClassificationProvenance = 'producer' | 'derived' | 'edited' | 'origin-unknown' | 'absent';
 
 /**
  * The provenance of the section as a whole. `mixed` is its own answer: when
@@ -89,6 +92,8 @@ export interface DerivedSurfaceLegendInput {
   readonly percentile?: number | null;
   /** Corridor half width in metres; `null` when the caller did not record it. */
   readonly corridorHalfWidthM?: number | null;
+  /** Prints a length in metres with its unit, as the sheet prints its other lengths. Defaults to metres. */
+  readonly formatLength?: (metres: number) => string;
   /** The sources that contributed returns to this walk. */
   readonly sources: readonly DerivedSurfaceSource[];
   /** ASPRS classes dropped where classification existed. Defaults to the sampler's set. */
@@ -157,6 +162,8 @@ function plural(n: number, one: string, many: string): string {
 const PROVENANCE_PHRASE: Readonly<Record<SourceClassificationProvenance, string>> = {
   producer: 'producer classification',
   derived: 'OLV-derived classification',
+  edited: 'producer classification edited by hand in the viewer',
+  'origin-unknown': 'classification of unknown origin (changed in an earlier OpenLiDARViewer build)',
   absent: 'no classification channel',
 };
 
@@ -325,7 +332,7 @@ export function buildDerivedSurfaceLegend(input: DerivedSurfaceLegendInput): Der
   const geometryLine =
     halfWidth == null
       ? `${stationCount} ${plural(stationCount, 'station', 'stations')} along the section. Corridor half width: not recorded.`
-      : `${stationCount} ${plural(stationCount, 'station', 'stations')} along the section, corridor half width ${num(halfWidth, 2)} m each side of the line.`;
+      : `${stationCount} ${plural(stationCount, 'station', 'stations')} along the section, corridor half width ${(input.formatLength ?? ((m: number) => `${num(m, 2)} m`))(halfWidth)} each side of the line.`;
 
   const lines: string[] = [
     `${seriesLabel}. Estimated, not measured.`,

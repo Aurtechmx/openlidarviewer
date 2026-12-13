@@ -7,7 +7,7 @@
  * no CRS opened as "CRS unknown" (kind unknown, confidence none), so a phone
  * scan lost every metric figure. It now resolves to local coordinates in
  * metres with the source 'format-specification', no georeference implied. An
- * E57 that declares coordinate metadata keeps its previous path, and the user
+ * E57 that declares coordinate metadata carries that CRS instead, and the user
  * can still pick another CRS.
  */
 import { readFileSync } from 'node:fs';
@@ -124,16 +124,19 @@ describe('an E57', () => {
     expect(volumeClaimRefusal(svc.context(), svc.validation())).toBeNull();
   });
 
-  it('that declares coordinate metadata keeps its previous path', async () => {
+  it('that declares coordinate metadata carries the declared CRS', async () => {
     mockedParse.mockReturnValue({
       ...parseResult([e57Scan()]),
       sourceMetadata: { standard: [{ name: 'coordinateMetadata', value: 'PROJCS["WGS 84 / UTM zone 12N",AUTHORITY["EPSG","32612"]]' }], extensions: [] },
     });
     const cloud = await loadE57(new ArrayBuffer(0), 'site.e57', { plan: READ_EVERY_RECORD });
-    expect(cloud.metadata?.crs).toBeUndefined();
+    expect(cloud.metadata?.crs?.epsg).toBe(32612);
+    expect(cloud.metadata?.crs?.formatSpecification).toBeUndefined();
     const crs = open('site.e57', cloud.metadata?.crs ?? undefined).current()!;
-    expect(crs.kind).toBe('unknown');
-    expect(crs.source).toBe('default-assumption');
+    expect(crs.epsg).toBe(32612);
+    expect(crs.kind).toBe('projected');
+    expect(crs.source).not.toBe('default-assumption');
+    expect(crs.source).not.toBe('format-specification');
   });
 });
 

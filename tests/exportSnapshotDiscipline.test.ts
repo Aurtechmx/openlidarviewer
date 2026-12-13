@@ -143,9 +143,12 @@ describe('figure and report exports describe the scan they captured', () => {
     expect(capture).not.toMatch(/\bawait\b/);
     const flow = readFileSync(new URL('../src/ui/profileExportFlow.ts', import.meta.url), 'utf8');
     expect(flow).not.toMatch(/getProfileExportContext|getUnitSystem/);
-    const run = flow.slice(flow.indexOf('async (c, closed) =>'));
+    // Each page the dialog previews, and the check as Export is pressed, is built by `buildWith`.
+    const run = flow.slice(flow.indexOf('const buildWith = async (c'));
     expect(run.indexOf('r.capture()')).toBeGreaterThan(0);
     expect(run.indexOf('r.capture()')).toBeLessThan(run.indexOf('await'));
+    expect(flow).toMatch(/const build = \(c: ProfileExportChoice\): Promise<SheetBuild> => buildWith\(c, false\);/);
+    expect(flow).toMatch(/save: async \(shown, c, closed\) => \{\s*const shownFailed = extrasFailed\.has\(shown\.bytes\);\s*const again = await buildWith\(c, shownFailed\);/);
   });
 
   it('the terrain report captures the Inspector summary first', () => {

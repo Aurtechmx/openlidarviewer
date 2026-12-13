@@ -297,7 +297,7 @@ export class EptOctree implements StreamingOctreeView {
     }
 
     if (this._filesLoaded >= MAX_HIERARCHY_FILES && this._frontier.length > 0) {
-      this._errors.push(`EPT hierarchy exceeded ${MAX_HIERARCHY_FILES} files — stopped`);
+      this._errors.push(`EPT hierarchy exceeded ${MAX_HIERARCHY_FILES} files: stopped`);
       this._frontier = [];
     }
     if (this._frontier.length === 0) {

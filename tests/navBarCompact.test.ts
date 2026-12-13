@@ -142,6 +142,33 @@ describe('guidance', () => {
   });
 });
 
+describe('the hold-Space prompt and the active-tool pill', () => {
+  it('is not shown while the pill offers Move view, and comes back when the pill does not', async () => {
+    const { bar } = await navbar();
+    const prompt = bar.prompt as unknown as FakeEl;
+    bar.setMeasuring(true);
+    expect(prompt.classList.contains('olv-visible')).toBe(true);
+    bar.setMoveViewOffered(true);
+    expect(prompt.classList.contains('olv-visible')).toBe(false);
+    bar.setMoveViewOffered(false);
+    expect(prompt.classList.contains('olv-visible')).toBe(true);
+    // The tool ends with the pill still reporting: nothing is shown.
+    bar.setMoveViewOffered(true);
+    bar.setMeasuring(false);
+    expect(prompt.classList.contains('olv-visible')).toBe(false);
+  });
+
+  it('the pill does not hide the look-around prompt of Walk and Fly', async () => {
+    const { bar } = await navbar();
+    const prompt = bar.prompt as unknown as FakeEl;
+    bar.setMode('walk');
+    expect(prompt.classList.contains('olv-visible')).toBe(true);
+    bar.setMoveViewOffered(true);
+    expect(prompt.classList.contains('olv-visible')).toBe(true);
+    expect(prompt.allText()).toContain('Click the scan to look around');
+  });
+});
+
 describe('More over the first-use hint', () => {
   it('opening More clears the hint that would cover its buttons', async () => {
     const { bar } = await navbar();

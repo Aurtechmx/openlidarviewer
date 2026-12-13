@@ -208,7 +208,7 @@ const DOCS = [
   `READINESS_REPORT_v${VERSION}.md`,
   releaseDocs.knownLimitations,
   releaseDocs.releaseNotes,
-  'ARTIFACT_EVALUATION.md',
+  'docs/governance/ARTIFACT_EVALUATION.md',
 ];
 if (DOCS.every((d) => !existsSync(resolve(DOC_ROOT, d)))) {
   problems.push(

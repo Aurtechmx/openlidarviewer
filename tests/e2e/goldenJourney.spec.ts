@@ -174,7 +174,7 @@ test.describe('golden journey', () => {
       await exportPanel.locator('.olv-panel-head').click();
     }
     await exportPanel.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
-    const [xyz] = await Promise.all([page.waitForEvent('download'), exportPanel.locator('.olv-bc-convert').click()]);
+    const [xyz] = await Promise.all([page.waitForEvent('download', (d) => /\.xyz$/i.test(d.suggestedFilename())), exportPanel.locator('.olv-bc-convert').click()]);
     const xyzPath = await expectNonEmptyDownload(xyz, /^terrain-access-utm.*\.xyz$/);
     const xyzLines = readFileSync(xyzPath, 'utf8').trim().split('\n');
     expect(xyzLines.length).toBeGreaterThanOrEqual(900);

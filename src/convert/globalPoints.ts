@@ -23,6 +23,8 @@ export interface GlobalPoints {
   /** Interleaved rgb (0–255), or undefined. */
   readonly colors?: Uint8Array;
   readonly intensity?: Uint16Array;
+  /** Intensity as measured, NaN where missing, when the 16-bit store changes it. */
+  readonly sourceIntensity?: Float64Array;
   readonly classification?: Uint8Array;
   /** Classification flags in the extended layout (Synthetic 1, Key-Point 2, Withheld 4, Overlap 8). */
   readonly classificationFlags?: Uint8Array;
@@ -30,6 +32,13 @@ export interface GlobalPoints {
   readonly returnCount?: Uint8Array;
   readonly pointSourceId?: Uint16Array;
   readonly gpsTime?: Float64Array;
+  /** Interleaved 16-bit rgb as the source stored it; overrides `colors` in LAS output. */
+  readonly rgb16?: Uint16Array;
+  /** Near-infrared as the source stored it. */
+  readonly nir?: Uint16Array;
+  /** LAS Extra Bytes as stored, the same width per point, and their record 4 descriptor. */
+  readonly extraBytes?: Uint8Array;
+  readonly extraBytesRecord?: Uint8Array;
   /** Scan angle in degrees (as decoded by lasDecodeShared's scanAngleToDegrees). */
   readonly scanAngle?: Float32Array;
   readonly userData?: Uint8Array;
@@ -69,12 +78,17 @@ export function cloudToGlobal(cloud: PointCloud): GlobalPoints {
     z,
     colors: cloud.colors,
     intensity: cloud.intensity,
+    sourceIntensity: cloud.sourceIntensity,
     classification: cloud.classification,
     classificationFlags: cloud.classificationFlags,
     returnNumber: cloud.returnNumber,
     returnCount: cloud.returnCount,
     pointSourceId: cloud.pointSourceId,
     gpsTime: cloud.gpsTime,
+    rgb16: cloud.rgb16,
+    nir: cloud.nir,
+    extraBytes: cloud.extraBytes,
+    extraBytesRecord: cloud.extraBytesRecord,
     scanAngle: cloud.scanAngle,
     userData: cloud.userData,
     scannerChannel: cloud.scannerChannel,

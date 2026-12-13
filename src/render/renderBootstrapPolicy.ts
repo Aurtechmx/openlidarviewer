@@ -42,7 +42,7 @@ export function usesLogDepthOf(renderer: { logarithmicDepthBuffer?: boolean }): 
 }
 
 /** The depth options a renderer is built with: exactly one of the two buffers. */
-export interface DepthOptions {
+interface DepthOptions {
   readonly reversedDepthBuffer: boolean;
   readonly logarithmicDepthBuffer: boolean;
 }

@@ -11,7 +11,7 @@
  *     is a statement about the probe, not a weaker reading.
  *   - `dataBasis`: which part of the source the result was computed on
  *     (`'full'`, `'sampled'`, `'resident-only'`, `'partial'` for a truncated
- *     file), or `'unknown'` when the
+ *     file, `'area'` for every point of a drawn area), or `'unknown'` when the
  *     producing layer did not record one.
  *
  * Pure data and a leaf: no DOM, no three.js, no I/O and no runtime imports, so any
@@ -22,7 +22,7 @@
 /** The registered method the manifest op is stamped with. */
 export const SOURCE_INTERPRETATION_METHOD_ID = 'olv.provenance.source-interpretation';
 
-export type SourceDataBasis = 'full' | 'sampled' | 'resident-only' | 'partial' | 'unknown';
+type SourceDataBasis = 'full' | 'sampled' | 'resident-only' | 'partial' | 'area' | 'unknown';
 
 import type { CrsOriginRecord } from './crsOrigin';
 
@@ -36,7 +36,7 @@ export interface SourceInterpretationRecord {
   readonly coverageNote?: string;
 }
 
-const BASES: ReadonlySet<string> = new Set(['full', 'sampled', 'resident-only', 'partial']);
+const BASES: ReadonlySet<string> = new Set(['full', 'sampled', 'resident-only', 'partial', 'area']);
 
 /**
  * Build the record from the loader's level and the coverage the result was
@@ -55,10 +55,21 @@ export function sourceInterpretationOf(
   };
 }
 
+const LEVEL_TEXT: Readonly<Record<string, string>> = {
+  VERIFIED: 'verified', COMPATIBLE: 'compatible', PROBABLE: 'probable', RECOVERED: 'recovered',
+  PREVIEW_ONLY: 'preview only', OPAQUE: 'opaque', NOT_POINT_CLOUD: 'not a point cloud',
+  'not-probed': 'not probed', 'not-recorded': 'not recorded',
+};
+
+/** The interpretation level in words, for a README or report line. The record keeps the token. */
+export function interpretationLevelText(level: string): string {
+  return LEVEL_TEXT[level] ?? level;
+}
+
 /** Two README lines, word-for-word identical in every package. */
 export function sourceInterpretationLines(record: SourceInterpretationRecord, indent = '  '): string[] {
   return [
-    `${indent}Interpretation level  ${record.interpretationLevel}`,
+    `${indent}Interpretation level  ${interpretationLevelText(record.interpretationLevel)}`,
     `${indent}Data basis            ${record.dataBasis}`,
   ];
 }

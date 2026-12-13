@@ -169,7 +169,7 @@ export function rgbAutoNormalize(
   if (p95 <= 1 / 255 && p50 <= 1 / 255) {
     scanClass = 'all-black';
     reason =
-      'All sampled points are black. No RGB data to normalize — ' +
+      'All sampled points are black. No RGB data to normalize: ' +
       'apply would have no visible effect.';
     // settings stays at IDENTITY (no suggestion).
   } else if (p95 < 0.70 && p50 < 0.45) {

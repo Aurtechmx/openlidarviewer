@@ -26,8 +26,15 @@ import type { TerrainCore } from './analyseContours';
  *    the quality verdict's inputs), and a
  *    geographic core converts degrees to metres with the WGS84 meridional and
  *    parallel degree lengths at the grid latitude instead of 111 320 m.
+ * 6: the top surface is built without terrain, a drawn area carries its
+ *    selection and tally, the hold-out reads the delivered raster, and the core
+ *    carries the operations it ran and its ground evidence.
+ * 7: the interval gate counts only levels strictly inside the range and names
+ *    a relief too small for every interval, its RMSE reason carries the unit,
+ *    and the hold-out keeps the refit grid's warnings apart.
+ * 8: the hold-out record names the unit of its residuals.
  */
-export const TERRAIN_CORE_PAYLOAD_VERSION = 5;
+export const TERRAIN_CORE_PAYLOAD_VERSION = 8;
 
 type GridKind = 'f32' | 'f64' | 'u8' | 'u8c' | 'u16' | 'u32' | 'i8' | 'i16' | 'i32';
 

@@ -178,8 +178,8 @@ export function computeTPI(
   }
 
   if (n === 0 || z.length < n) {
-    if (z.length < n) warnings.push('z shorter than cols×rows — no cells analysed');
-    warnings.push('empty grid — no TPI computed');
+    if (z.length < n) warnings.push('z shorter than cols×rows: no cells analysed');
+    warnings.push('empty grid: no TPI computed');
     return emptyResult(tpi, stdTpi, n, warnings, params.slope != null, params.meta);
   }
 
@@ -227,7 +227,7 @@ export function computeTPI(
   }
 
   if (validCellCount === 0) {
-    warnings.push('no valid cells — TPI undefined everywhere');
+    warnings.push('no valid cells: TPI undefined everywhere');
     return emptyResult(tpi, stdTpi, n, warnings, params.slope != null, params.meta);
   }
 
@@ -267,14 +267,14 @@ export function computeTPI(
       classes[i] = classify(s, sl);
     }
   } else if (slope != null) {
-    warnings.push('slope grid shorter than cols×rows — slope-position classes not derived');
+    warnings.push('slope grid shorter than cols×rows: slope-position classes not derived');
   } else {
-    warnings.push('no slope grid supplied — flat/middle split needs θ; classes not derived');
+    warnings.push('no slope grid supplied: flat/middle split needs θ; classes not derived');
   }
 
   if (truncatedWindowCount > 0) {
     warnings.push(
-      `${truncatedWindowCount} of ${validCellCount} windows truncated at grid border or NoData — edge TPI is derived from a shrunken neighbourhood`,
+      `${truncatedWindowCount.toLocaleString('en-US')} of ${validCellCount.toLocaleString('en-US')} windows truncated at grid border or NoData: edge TPI is derived from a shrunken neighbourhood`,
     );
   }
 

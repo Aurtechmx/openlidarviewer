@@ -39,8 +39,14 @@
 .olv-ati-btn:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
 .olv-ati-btn:active { transform: var(--btn-press); }
 @media (hover: hover) {
-  .olv-ati-cancel:hover { border-color: var(--accent); }
+  .olv-ati-cancel:hover, .olv-ati-move:hover { border-color: var(--accent); }
 }
+/* Move view is a toggle: pressed, it fills with the accent outline so the
+   paused state reads at a glance, as well as through aria-pressed. */
+.olv-ati-move.is-active { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.olv-ati-head { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
+.olv-ati-detail { color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.olv-ati-detail[hidden] { display: none; }
 .olv-ati-key {
   font-family: var(--mono, ui-monospace, monospace); font-size: var(--text-2xs); color: var(--text-dim);
 }
@@ -61,6 +67,12 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
     left: 50%;
     bottom: calc(var(--olv-sheet-peek, 96px) + var(--space-md) + env(safe-area-inset-bottom));
   }
+}
+/* A phone has no room for the name and three thumb-sized buttons on one row:
+   the name and count take the first row, the buttons the second. */
+@media (max-width: 520px) {
+  .olv-ati { flex-wrap: wrap; justify-content: center; row-gap: var(--space-2xs); border-radius: var(--radius-lg); padding: var(--space-2xs) var(--space-sm); }
+  .olv-ati-head { flex-basis: 100%; justify-content: center; }
 }
 /* Entrance: app/activeToolStatus.ts seats the pill while it is invisible
    (placing), then reveals it on the next frame at that spot. The reveal fades

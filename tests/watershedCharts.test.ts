@@ -8,7 +8,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PDFDocument } from 'pdf-lib';
 import { embedReportFonts, type ReportFonts } from '../src/export/sheetKit/fonts';
-import { drawChannelProfile, drawHypsometricCurve, PROFILE_INTERPOLATED_DASH } from '../src/export/watershedReport/charts';
+import { drawChannelProfile, drawHypsometricCurve, PROFILE_GROUND_INTERPOLATED_DASH, PROFILE_INTERPOLATED_DASH } from '../src/export/watershedReport/charts';
+import { PALETTE } from '../src/export/watershedReport/pageKit';
 import type { Box } from '../src/export/watershedReport/pageKit';
 import type { MainChannel } from '../src/simulation/flowPulse/watershed/mainChannel';
 import { formatNumber } from '../src/simulation/flowPulse/watershed/watershedStrings';
@@ -95,6 +96,45 @@ describe('drawChannelProfile', () => {
     const dashed = s.paths.filter((p) => JSON.stringify(p.dash) === JSON.stringify(PROFILE_INTERPOLATED_DASH));
     expect(dashed).toHaveLength(3);
     inside(s, BOX);
+  });
+
+  it('draws the ground beside the filled surface, with a legend entry each', () => {
+    const s = fresh();
+    const ch = channel(new Array(12).fill(0));
+    const groundM = Float64Array.from(ch.profile.elevationM);
+    groundM[5] = groundM[5]! - 1; // a 1 m pit the fill raised
+    const withGround: MainChannel = { ...ch, profile: { ...ch.profile, groundM, riseM: Float64Array.from(groundM, (g, i) => ch.profile.elevationM[i]! - g) } };
+    drawChannelProfile(pageOf(s), BOX, withGround, { lang: 'en', numberStyle: 'point' }, fonts);
+    const all = s.texts.map((t) => t.text).join(' ');
+    expect(all).toContain('Ground');
+    expect(all).toContain('Filled drainage surface');
+    expect(all).toContain('height above the outlet (m)');
+    const ground = s.paths.filter((p) => p.borderColor === PALETTE.earth && (p.borderWidth ?? 0) > 0);
+    // one trace plus its legend sample
+    expect(ground).toHaveLength(2);
+    inside(s, BOX);
+  });
+
+  it('breaks the ground trace where a station has no ground height and dashes its interpolated stretches', () => {
+    const s = fresh();
+    const interp = [0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0];
+    const ch = channel(interp);
+    const groundM = Float64Array.from(ch.profile.elevationM);
+    groundM[8] = NaN;
+    drawChannelProfile(pageOf(s), BOX, { ...ch, profile: { ...ch.profile, groundM } }, { lang: 'en', numberStyle: 'point' }, fonts);
+    const ground = s.paths.filter((p) => p.borderColor === PALETTE.earth && (p.borderWidth ?? 0) > 0);
+    // measured 0-2, interpolated 3-4, measured 5-7, gap at 8, measured 9-11, plus the legend sample
+    expect(ground).toHaveLength(5);
+    expect(ground.filter((p) => JSON.stringify(p.dash) === JSON.stringify(PROFILE_GROUND_INTERPOLATED_DASH))).toHaveLength(1);
+    inside(s, BOX);
+  });
+
+  it('keeps the single filled trace without a legend when there is no ground', () => {
+    const s = fresh();
+    drawChannelProfile(pageOf(s), BOX, channel(new Array(12).fill(0)), { lang: 'en', numberStyle: 'point' }, fonts);
+    const all = s.texts.map((t) => t.text).join(' ');
+    expect(all).not.toContain('Filled drainage surface');
+    expect(s.paths.filter((p) => p.borderColor === PALETTE.earth && (p.borderWidth ?? 0) > 0)).toHaveLength(0);
   });
 
   it('draws no dashed stretch over fully measured ground', () => {

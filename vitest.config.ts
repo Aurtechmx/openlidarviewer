@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config';
 import { readFileSync } from 'node:fs';
 import os from 'node:os';
-import { forcedGcRequested } from './benchmarks/runner/gcMode';
+import { forcedGcRequested } from './benchmarks/runner/gcMode.ts';
 import { readFileList } from './scripts/lib/vitestFileList.mjs';
 
 // Mirror the `__APP_VERSION__` define the Vite build stamps in, so test files
@@ -120,6 +120,23 @@ export default defineConfig({
         'src/terrain/**/*.ts',
         'src/render/measure/**/*.ts',
         'src/io/crs.ts',
+        // The scientific-format readers: their decode is pure byte-to-value
+        // code that the unit suite pins against committed fixtures.
+        'src/io/loadPcd.ts',
+        'src/io/pcd*.ts',
+        'src/io/loadE57.ts',
+        'src/io/e57/**/*.ts',
+        'src/io/loadPts.ts',
+        'src/io/loadPtx.ts',
+        'src/io/loadGltf.ts',
+        'src/io/loadXyz.ts',
+        'src/io/loadLas.ts',
+        'src/io/lasExtraBytes.ts',
+        // Exporters and the session file: byte writers and a JSON round trip.
+        'src/io/exporters.ts',
+        'src/io/session.ts',
+        'src/convert/**/*.ts',
+        'src/observation/**/*.ts',
         'src/model/**/*.ts',
         'src/app/**/*.ts',
         'src/analysis/**/*.ts',

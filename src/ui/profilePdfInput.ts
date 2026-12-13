@@ -19,6 +19,7 @@
 
 import type { ProfilePdfInput } from '../render/measure/profilePdf';
 import type { MeasurementSummary } from '../render/measure/MeasureController';
+import type { SourceCredit } from '../model/sourceCredit';
 import type { DisplayUnits } from '../render/measure/format';
 import type { ProfileSheetExtras } from '../render/measure/profileSheetStyled';
 import { sheetStyle } from '../render/measure/mapSheetExportOptions';
@@ -29,6 +30,10 @@ export interface ProfileExportContext {
   readonly verticalDatum: string | null;
   /** The active scan's base name, as the other exports name it; null when unknown. */
   readonly scanName?: string | null;
+  /** Credits of the source scan(s). */
+  readonly credits?: readonly SourceCredit[];
+  /** Set when the source cannot be settled: the export is withheld with this sentence. */
+  readonly refused?: string;
 }
 
 /** What the caller states about the moment of export. */
@@ -55,6 +60,7 @@ export function profilePdfInputFor(
   return {
     name: s.name,
     project: options.context?.scanName ?? null,
+    sourceCredits: options.context?.credits,
     samples: s.profileChart ?? [],
     residentOnly: s.profileChartResidentOnly,
     corridorWidthM: s.profileCorridorWidthM ?? null,
@@ -80,13 +86,21 @@ export function profilePdfInputFor(
 /**
  * `input` in the sheet style chosen for the session. A Light or Dark sheet
  * also draws the returns, plan strip and index crossings `extras` can read;
- * a failure to read them leaves them off rather than failing the export.
+ * a failure to read them leaves them off rather than failing the export. The
+ * failure is logged and reported to `onExtrasFailed`.
  */
 export async function withSheetStyle(
   input: ProfilePdfInput,
   extras: () => Promise<ProfileSheetExtras | null>,
+  onExtrasFailed?: () => void,
 ): Promise<ProfilePdfInput> {
   const style = sheetStyle();
   if (style === 'classic') return { ...input, style };
-  return { ...input, style, extras: await extras().catch(() => null) };
+  const read = await extras().catch((e: unknown) => {
+    // eslint-disable-next-line no-console
+    console.warn('OpenLiDARViewer: the profile sheet could not read the returns, plan strip and crossings, so it leaves them off.', e);
+    onExtrasFailed?.();
+    return null;
+  });
+  return { ...input, style, extras: read };
 }

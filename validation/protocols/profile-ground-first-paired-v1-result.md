@@ -38,11 +38,30 @@ benefit under dense unclassified canopy.
 
 ## What was done
 
-The chart keeps the all-returns rule, `olv.profile.corridor-percentile@2`. This
-departs from the rule's allowed outcome: `ground-first` was inside the margin
-without a measured benefit, and all-returns is the rule the OGR/R study covers.
+The chart keeps the all-returns rule (tagged `olv.profile.corridor-percentile@2`
+at this result, `@4` after the 2026-12-09 re-run). This departs from the rule's
+allowed outcome: `ground-first` was inside the margin without a measured
+benefit, and all-returns is the rule the OGR/R study covers.
 
-## Corridor width, an unplanned finding
+## Re-run on 2026-12-09
+
+The sampler feeds a station only from returns between the line ends; in the
+2026-11-04 run the returns in the corridor's end caps also fed the first and
+last stations. The test was run again with nothing else changed, with the figures in
+`tests/fixtures/profile-paired/results-2026-12-09.json`. The table above and
+`results.json` are the 2026-11-04 record and are kept as they were.
+
+Every `E` and `H` fell, by 0.04 to 0.09 (flat `filter`, all-returns: `E` 0.214
+to 0.168, `H` 0.234 to 0.191; `ground-first`: `E` 0.308 to 0.222, `H` 0.328 to
+0.244). No station was empty. The decision rule's worst
+figures were `E` 0.222 against 0.168 and `H` 0.415 against 0.361 on `filter`,
+and `E` 0.173 against 0.168 and `H` 0.368 against 0.361 on `ground-known`, all
+inside the 0.10 margin, so the outcome is the same. A filter still costs
+`ground-first` more on flat ground (0.049 in `E`) than on the 30 % slope
+(0.001). The chart keeps the all-returns rule, tagged
+`olv.profile.corridor-percentile@4`.
+
+## Corridor width (exploratory)
 
 Three transects of the Virginia Tech StREAM Lab Spring 2026 drone survey (see
 `docs/project/THIRD_PARTY_NOTICES.md`) were compared after the result above, as an
@@ -59,7 +78,7 @@ difference was:
 | 5 m | 0.10 to 0.19 m | 0.06 m |
 | 2 m | 0.04 to 0.09 m | 0.06 m |
 
-The automatic corridor of a new profile now stops at a 5 m half-width on a scan
+The automatic corridor of a new profile stops at a 5 m half-width on a scan
 whose metre scale is resolved; a scan with no linear scale keeps 5 % of its
-length. The provider labels serve as the reference here. They are not ground
+length. The provider labels serve as the reference here, and they are not ground
 truth.

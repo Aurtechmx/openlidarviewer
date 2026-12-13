@@ -53,7 +53,7 @@
       "file": "src/app/processStudioMount.ts",
       "symbol": "probedSpacingSourceUnits",
       "frame": "source-local",
-      "reads": 3,
+      "reads": 1,
       "why": "The spacing probe measures nearest-neighbour distance in the cloud's own source units (the QA signal converts to metres afterwards through the resolved CRS), and the buffer doubles as the memo key so a repaint never re-probes. Translation-invariant, so any frame gives the same figure; source-local is what the structural shell hands over."
     },
     {
@@ -176,6 +176,13 @@
       "why": "Lists the decoded chunk's backing buffers for a zero-copy postMessage back from the decode worker. No arithmetic: raw.positions is the loader's source-local buffer, transferred verbatim."
     },
     {
+      "file": "src/io/lasFileCrop.ts",
+      "symbol": "readLasFileCrop.keepTest",
+      "frame": "source-local",
+      "reads": 1,
+      "why": "Tests each decoded record of a part of the file against the clip. The part is the decoder's raw output, relative to the origin the streamed layer was opened with, which is the frame the clip test is built in (streamCropExport.ts)."
+    },
+    {
       "file": "src/io/loadE57.ts",
       "symbol": "loadE57Sync",
       "frame": "source-local",
@@ -278,7 +285,7 @@
       "symbol": "scanHullPositions",
       "frame": "source-local",
       "reads": 1,
-      "why": "The active static cloud's resident buffer feeds the KML footprint's convex-hull outline, which is traced in the cloud's own source-local XY — the same frame the bounding-rectangle extent is read in."
+      "why": "The active static cloud's resident buffer feeds the KML footprint's convex-hull outline, which is traced in the cloud's own source-local XY, the same frame the bounding-rectangle extent is read in."
     },
     {
       "file": "src/model/PointCloud.ts",
@@ -331,7 +338,7 @@
     },
     {
       "file": "src/render/class/deriveClassificationWorker.ts",
-      "symbol": "ctx.onmessage",
+      "symbol": "handleClassifyMessage",
       "frame": "source-local",
       "reads": 1,
       "why": "The classify job is posted one scan's buffer and returns codes by index; the derive builds its own ground grid over whatever frame it was handed and composes with nothing else."
@@ -341,7 +348,7 @@
       "symbol": "ContourOverlay._upload",
       "frame": "project-local",
       "reads": 1,
-      "why": "Uploads the CONTOUR line-segment vertices (not cloud points) into a THREE.BufferGeometry. They arrive from buildContourOverlayBuffers over a model derived from gatherTerrainPositions, which folds every layer placement in, so the buffer is already in the project frame the scene draws at its origin — the object carries no further offset."
+      "why": "Uploads the CONTOUR line-segment vertices (not cloud points) into a THREE.BufferGeometry. They arrive from buildContourOverlayBuffers over a model derived from gatherTerrainPositions, which folds every layer placement in, so the buffer is already in the project frame the scene draws at its origin, so the object carries no further offset."
     },
     {
       "file": "src/render/densityColors.ts",
@@ -412,9 +419,9 @@
     {
       "file": "src/render/measure/lassoVolumeCompute.ts",
       "symbol": "computeLassoVolume",
-      "frame": "project-local",
-      "reads": 3,
-      "why": "Each part carries the placed copy `copyPlacedPositions` made, which is what lets one layer's points pool with another's in a single depth buffer."
+      "frame": "render-local",
+      "reads": 1,
+      "why": "Reads only the length of each resident streaming node's chunk, to count candidates for the point budget before any pass runs; no coordinate is used."
     },
     {
       "file": "src/render/measure/lassoVolumeCompute.ts",
@@ -422,6 +429,16 @@
       "frame": "render-local",
       "reads": 1,
       "why": "A resident streaming node's decoded chunk. A streaming mesh sits at the scene origin, so render-local is also the world frame the clipping planes are given to three.js in, and the clip predicate is applied to these coordinates with no offset folded in."
+    },
+    {
+      "file": "src/render/measure/lassoVolumeCompute.ts",
+      "symbol": "walkLasso",
+      "frame": [
+        "project-local",
+        "render-local"
+      ],
+      "reads": 2,
+      "why": "One pass of the lasso walk over the static layers' placed copies (copyPlacedPositions, project frame) and the resident streaming nodes' chunks; a streaming mesh sits at the scene origin, so both are in the frame the camera projector and the one pooled depth buffer use."
     },
     {
       "file": "src/render/measure/polygonVolumeSample.ts",
@@ -557,16 +574,6 @@
     },
     {
       "file": "src/render/Viewer.ts",
-      "symbol": "Viewer.constructor",
-      "frame": [
-        "source-local",
-        "render-local"
-      ],
-      "reads": 5,
-      "why": "The sampler callbacks registered here (profile, cut/fill volume, inspector patch) collect buffers from both sources: static layers contribute source-local buffers WITH their placement alongside, resident streaming nodes contribute render-local ones. Neither is lifted here; the assemblers fold placement as they copy."
-    },
-    {
-      "file": "src/render/Viewer.ts",
       "symbol": "Viewer.constructor.layers",
       "frame": "source-local",
       "reads": 1,
@@ -644,7 +651,7 @@
       "symbol": "gatherWithheldAwareTerrainSource",
       "frame": "source-local",
       "reads": 1,
-      "why": "Reads `.positions` off a freshly-decoded PointCloud (decodeFull over the original bytes, no placement/mounting applied), the same frame Viewer._meshForCloud reads before any placement fold — handed straight into sampleStridedTerrain as a single unplaced static buffer."
+      "why": "Reads `.positions` off a freshly-decoded PointCloud (decodeFull over the original bytes, no placement/mounting applied), the same frame Viewer._meshForCloud reads before any placement fold, and is handed straight into sampleStridedTerrain as a single unplaced static buffer."
     },
     {
       "file": "src/terrain/worker/terrainCoreWorker.ts",

@@ -14,7 +14,7 @@ try:
 except ImportError:
     sys.stderr.write(
         "benchmarks/plots.py needs matplotlib. Install the figure environment:\n"
-        "  pip install -r requirements-repro.txt\n"
+        "  pip install -r validation/requirements-repro.txt\n"
         "The scientific numbers come from `npm run repro:metrics`, which needs no\n"
         "Python; this step only renders their figures.\n"
     )
@@ -71,7 +71,7 @@ ax2.spines["right"].set_visible(False)
 save(fig2, "calibration")
 
 # Record the interpreter and matplotlib that actually rendered these figures,
-# beside them. requirements-repro.txt pins matplotlib==3.9.2 on Python 3.11; this
+# beside them. validation/requirements-repro.txt pins matplotlib==3.9.2 on Python 3.11; this
 # sidecar states what ran, so a figure can be traced to its render environment
 # rather than only to a pin the run may or may not have matched.
 with open(os.path.join(OUT, "environment.json"), "w") as fh:

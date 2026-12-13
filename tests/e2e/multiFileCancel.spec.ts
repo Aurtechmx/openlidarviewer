@@ -52,7 +52,7 @@ test.describe('multi-file drop cancel scope', () => {
     await installReadGate(page);
     await dropFiles(page, ['first.las', 'second.las']);
     const toast = page.locator('.olv-toast');
-    await expect(page.locator('.olv-toast-queue')).toHaveText('Opening 1 of 2 —');
+    await expect(page.locator('.olv-toast-queue')).toHaveText('Opening 1 of 2:');
     await expect(page.locator('.olv-toast-file')).toHaveText('first.las');
     await expect(page.locator('.olv-toast-text')).toContainText('Reading file');
 
@@ -72,7 +72,7 @@ test.describe('multi-file drop cancel scope', () => {
     await installReadGate(page);
     await dropFiles(page, ['first.las', 'second.las', 'third.las']);
     const toast = page.locator('.olv-toast');
-    await expect(page.locator('.olv-toast-queue')).toHaveText('Opening 1 of 3 —');
+    await expect(page.locator('.olv-toast-queue')).toHaveText('Opening 1 of 3:');
     await expect(page.locator('.olv-toast-text')).toContainText('Reading file');
 
     await toast.getByRole('button', { name: 'Cancel this file and the 2 remaining files' }).click();

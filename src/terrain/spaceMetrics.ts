@@ -21,7 +21,7 @@
  */
 
 import { footprintRect, type Axis } from './scanShape';
-import { objectMetrics } from './objectMetrics';
+import { ANGULAR_SUBSET_CAVEAT, objectMetrics } from './objectMetrics';
 import { scalePositions } from './sourceScale';
 // Re-exported so the Object-panel host reaches the ONE scaling implementation
 // through the module that already owns the unit resolution.
@@ -105,8 +105,11 @@ export interface CaptureQuality {
   readonly sourcePointCount: number;
   /**
    * Points per m² of occupied footprint, describing the LOADED sample: the
-   * measured count is scaled back up by the known stride (sourcePointCount /
-   * sampledPointCount — uniform striding, so the ratio IS the stride). The
+   * measured count is scaled back up by the known stride (the points the
+   * measured ones stand for over the points the stride visited, uniform
+   * striding, so the ratio IS the stride; that count is sourcePointCount unless
+   * a clip box or Withheld points make it smaller, see `densitySourceCount`).
+   * Stray returns outside the dense footprint are dropped, not scaled. The
    * pre-v0.4.5 figure divided only the sample by the area, under-reporting
    * density by the stride factor (100× at stride 100).
    */
@@ -158,11 +161,35 @@ export type SpaceNote =
   | { readonly code: 'unit-unverified' }
   | { readonly code: 'too-few-points' }
   | { readonly code: 'stray-excluded'; readonly count: number }
-  | { readonly code: 'density-scaled'; readonly measured: number; readonly loaded: number }
+  | {
+      readonly code: 'density-scaled';
+      readonly measured: number;
+      readonly loaded: number;
+      /** The loaded points the measured ones stand for, when fewer than `loaded`. */
+      readonly scaled?: number;
+      /** Whether a clip box limited `scaled`. */
+      readonly clipped?: boolean;
+    }
   | { readonly code: 'ceiling-approximate' }
   | { readonly code: 'ceiling-missing' }
   | { readonly code: 'walls-estimate' }
-  | { readonly code: 'open-object' };
+  | { readonly code: 'open-object' }
+  /** An object measured on a strided subset: its angular coverage comes from that subset. */
+  | { readonly code: 'angular-subset' };
+
+/** The English density-scale caveat; the report's `noteDensityScaled*` words say the same. */
+function densityScaledCaveat(n: Extract<SpaceNote, { code: 'density-scaled' }>): string {
+  const i0 = (v: number): string => v.toLocaleString('en-US');
+  const tail = 'Dimensions and footprint are measured on the same subset, so they can read slightly short of the full extent. ' +
+    'The loaded sample is what the viewer holds, which may itself be a subset of the file.';
+  if (n.scaled == null) {
+    return `Density and spacing are scaled from a ${i0(n.measured)}-point measured subset ` +
+      `to the ${i0(n.loaded)}-point loaded sample (uniform-stride assumption). ${tail}`;
+  }
+  const which = n.clipped ? 'the ones the clip box keeps, less any marked Withheld' : 'the ones not marked Withheld';
+  return `Density and spacing are scaled from a ${i0(n.measured)}-point measured subset ` +
+    `to ${i0(n.scaled)} of the ${i0(n.loaded)} loaded points: ${which} (uniform-stride assumption). ${tail}`;
+}
 
 /**
  * Resolve the source frame's linear-unit scale from the CRS-authority flag,
@@ -222,6 +249,16 @@ export interface SpaceMetricsParams {
   /** Honest loaded/resident count the measured subset was drawn from. */
   readonly sourcePointCount?: number;
   /**
+   * The loaded points the measured ones stand for, when fewer than
+   * `sourcePointCount`: under a clip box only the ones it keeps, and never the
+   * Withheld points the gather read and left out. Scales density and spacing
+   * only; `quality.sourcePointCount` stays the loaded count. Default
+   * `sourcePointCount`; never above it.
+   */
+  readonly densitySourceCount?: number;
+  /** Whether a clip box limited `densitySourceCount`, so the caveat names it. */
+  readonly densitySourceClipped?: boolean;
+  /**
    * True when the analysed points are the resident subset of a still-streaming
    * cloud, not the whole scan. Leads the caveats with the stronger "Preliminary
    * — partial stream" note so the figures are not read as final. Default false.
@@ -248,7 +285,7 @@ const STREAM_CAVEAT =
  * "Preliminary" partial-stream verdict.
  */
 const PARTIAL_STREAM_CAVEAT =
-  'Preliminary — only the streamed-in part of the scan has been measured so far; dimensions, areas and volumes will change as more loads. Let the full cloud stream in, then re-run.';
+  'Preliminary: only the streamed-in part of the scan has been measured so far; dimensions, areas and volumes will change as more loads. Let the full cloud stream in, then re-run.';
 /**
  * Caveat for a scan whose source linear unit could not be confirmed as metres
  * (no CRS, or a CRS that names no resolved linear unit). The figures are then
@@ -359,7 +396,11 @@ export function spaceMetrics(
   const gridN = Math.max(8, Math.floor(params.gridN ?? 48));
   const maxSamples = Math.max(100, Math.floor(params.maxSamples ?? 60_000));
   const n = Math.floor(positions.length / 3);
-  const sourcePointCount = params.sourcePointCount ?? n;
+  const sourcePointCount = params.sourcePointCount ?? params.densitySourceCount ?? n;
+  const densitySourceCount =
+    params.densitySourceCount != null && Number.isFinite(params.densitySourceCount)
+      ? Math.min(params.densitySourceCount, sourcePointCount)
+      : sourcePointCount;
 
   const linearUnit = resolveLinearUnitScale(params.unitToMetres, params.unitKnown);
 
@@ -390,7 +431,10 @@ export function spaceMetrics(
   const stride = Math.max(1, Math.floor(n / maxSamples));
 
   let H1: number[] = [], H2: number[] = [], V: number[] = [];
+  // Points the local stride visited: n over this count is that stride.
+  let visited = 0;
   for (let i = 0; i < n; i += stride) {
+    visited++;
     const b = i * 3;
     const h1 = positions[b + h1Off] * u2m, h2 = positions[b + h2Off] * u2m, vv = positions[b + vOff] * v2m;
     if (!Number.isFinite(h1) || !Number.isFinite(h2) || !Number.isFinite(vv)) continue;
@@ -423,7 +467,7 @@ export function spaceMetrics(
   if (clippedCount > 0) {
     notes.push({ code: 'stray-excluded', count: clippedCount });
     reasons.push(
-      `${clippedCount.toLocaleString('en-US')} stray return(s) outside the dense footprint were excluded — dimensions describe the scanned space, matching the floor-plan sheet.`,
+      `${clippedCount.toLocaleString('en-US')} stray return(s) outside the dense footprint were excluded: dimensions describe the scanned space, matching the floor-plan sheet.`,
     );
   }
 
@@ -665,40 +709,49 @@ export function spaceMetrics(
 
   // ── Capture quality ──
   // Density must describe the SCAN, not the sample: the gather + the local
-  // stride both subsample uniformly, so the source-to-sample count ratio is
-  // exactly the combined stride and scales the density back honestly. (The
-  // pre-v0.4.5 `m / floorAreaM2` under-reported a stride-100 scan 100×.)
+  // stride both subsample uniformly, so the source count over the points the
+  // local stride visited is exactly the combined stride and scales the density
+  // back. A bare `m / floorAreaM2` would under-report a stride-100 scan
+  // 100×. The visited count is taken before the stray clip:
+  // strays dropped there are not a stride, so an unstrided read keeps scale 1.
   // Guarded ≥ 1 so a caller passing a stale/smaller sourcePointCount can
-  // never silently SHRINK the measured density.
-  const sampleScale = sourcePointCount > m ? sourcePointCount / m : 1;
+  // never silently SHRINK the measured density. The scale reads the points the
+  // measured ones stand for, which a clip box or Withheld points can make
+  // fewer than the loaded count the Points row shows.
+  const sampleScale = densitySourceCount > visited ? densitySourceCount / visited : 1;
   const densityPerM2 = floorAreaM2 > 0 ? (m * sampleScale) / floorAreaM2 : 0;
   const meanSpacingM = densityPerM2 > 0 ? Math.sqrt(1 / densityPerM2) : 0;
   const quality: CaptureQuality = {
     sampledPointCount: m, sourcePointCount, densityPerM2, meanSpacingM, coveragePct, hasRgb,
   };
   if (sampleScale > 1) {
-    notes.push({ code: 'density-scaled', measured: m, loaded: sourcePointCount });
-    reasons.push(
-      `Density and spacing are scaled from a ${m.toLocaleString('en-US')}-point measured subset ` +
-        `to the ${sourcePointCount.toLocaleString('en-US')}-point loaded sample ` +
-        `(uniform-stride assumption). The loaded sample is what the viewer holds, ` +
-        `which may itself be a subset of the file.`,
-    );
+    const note: SpaceNote = densitySourceCount < sourcePointCount
+      ? {
+          code: 'density-scaled', measured: m, loaded: sourcePointCount,
+          scaled: densitySourceCount, clipped: params.densitySourceClipped === true,
+        }
+      : { code: 'density-scaled', measured: m, loaded: sourcePointCount };
+    notes.push(note);
+    reasons.push(densityScaledCaveat(note));
   }
 
   if (spaceKind === 'interior') {
     if (ceilingPresent) {
-      reasons.push('Ceilings are often sparsely captured — ceiling height and enclosed volume are approximate.');
+      reasons.push('Ceilings are often sparsely captured: ceiling height and enclosed volume are approximate.');
       notes.push({ code: 'ceiling-approximate' });
     } else {
-      reasons.push('No clear ceiling captured yet — height and volume are unavailable until the top surface is scanned.');
+      reasons.push('No clear ceiling captured yet: height and volume are unavailable until the top surface is scanned.');
       notes.push({ code: 'ceiling-missing' });
     }
     reasons.push('Wall and plane figures are pragmatic estimates, not a certified survey.');
     notes.push({ code: 'walls-estimate' });
   } else {
-    reasons.push('Open object — enclosed volume is a bounding-box envelope, not a solid measurement.');
+    reasons.push('Open object: enclosed volume is a bounding-box envelope, not a solid measurement.');
     notes.push({ code: 'open-object' });
+    if (sampleScale > 1) {
+      reasons.push(ANGULAR_SUBSET_CAVEAT);
+      notes.push({ code: 'angular-subset' });
+    }
   }
 
   return {

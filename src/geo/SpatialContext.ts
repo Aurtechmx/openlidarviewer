@@ -61,7 +61,7 @@ import { UNIT_FACTORS } from '../units/units';
  * Which storage axis is elevation. `'z'` and `'y'` match the convention the rest
  * of the app already uses (`io/session.ts`, `terrainAnalysisRunner`, `Viewer`),
  * and `'unknown'` is the honest state when no axis was detected — never silently
- * defaulted to a guess, per roadmap P0 #4. A consumer that needs a real axis
+ * defaulted to a guess. A consumer that needs a real axis
  * treats `'unknown'` the way it treats an unknown unit: refuse or prompt.
  */
 export type SpatialUpAxis = 'z' | 'y' | 'unknown';

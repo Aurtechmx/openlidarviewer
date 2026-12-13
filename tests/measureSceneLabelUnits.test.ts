@@ -106,7 +106,7 @@ describe('scene labels: confirmed units', () => {
     const { value, labels } = await render(PROFILE, { crsKnown: true });
     const head = labels.find((l) => l.primary)!.text;
     expect(head).toBe(value);
-    expect(head).toBe('50.002 m  · Δh +0.400 m  · 0.8%');
+    expect(head).toBe('3D 50.002 m  · Δh +0.400 m  · 0.80%');
   });
 
   it('US survey feet scale to metres, and to feet on the imperial toggle', async () => {
@@ -186,6 +186,6 @@ describe('shared-unit formatting', () => {
   it('the box and profile headlines use it unless a formatter is passed', () => {
     expect(formatBoxHeadline(13.2, 4.8, 0.005, 0.3168, 'metric')).toBe('13.2000 m × 4.8000 m × 0.0050 m  · 0.3168 m³');
     expect(formatBoxHeadline(Number.NaN, 0, 0, Number.NaN, 'imperial')).not.toMatch(/NaN|Infinity/);
-    expect(formatProfileHeadline(50, -0.4, -0.8, 'metric')).toBe('50.000 m  · Δh −0.400 m  · -0.8%');
+    expect(formatProfileHeadline(50, -0.4, -0.8, 'metric')).toBe('3D 50.000 m  · Δh −0.400 m  · −0.80%');
   });
 });

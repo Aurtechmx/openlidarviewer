@@ -16,6 +16,7 @@ import {
   participatesInSharedAnalysis,
   type LayerCompatibility,
 } from '../model/layerCompatibility';
+import { producerClassesIntact, type ClassOriginFacts } from '../model/PointCloud';
 
 export interface IntegrableEntry {
   /** The mesh that draws this cloud; `visible` mirrors the layer toggle. */
@@ -146,14 +147,83 @@ export function sourceClassifiesGround(cls: ArrayLike<number> | undefined | null
 
 /**
  * Whether `cls` gives the terrain PRODUCER ground: class 2 read from the source
- * file. Ground the viewer derived, or set after the source classes were
- * cleared, is exploratory and never takes the producer-ground path.
+ * file, as the producer delivered it. Ground the viewer derived, or set after
+ * the source classes were cleared, is exploratory and never takes the
+ * producer-ground path; nor do codes of unknown origin or producer classes
+ * edited by hand in the viewer (`producerClassesIntact`).
  */
 export function producerClassifiesGround(
-  cloud: { readonly classificationProvenance: string },
+  cloud: ClassOriginFacts & { readonly classificationProvenance: string },
   cls: ArrayLike<number> | undefined | null,
 ): boolean {
-  return cloud.classificationProvenance === 'source' && sourceClassifiesGround(cls);
+  return producerClassesIntact(cloud) && sourceClassifiesGround(cls);
+}
+
+/** What the classified sources of one terrain gather say about its ground. */
+export interface GatherGround {
+  /** Some source gives the producer's ground as delivered (`producerClassifiesGround`). */
+  producer: boolean;
+  /** Some source gives ground of another origin: derived, set after a clear, edited by hand or of unknown origin. */
+  other: boolean;
+}
+
+/**
+ * Adds one contributing source's classification to `ground`. A source whose
+ * codes hold no class 2 (none, or all class 0) adds nothing either way.
+ */
+export function addGatherGround(
+  ground: GatherGround,
+  cloud: ClassOriginFacts & { readonly classificationProvenance: string },
+  cls: ArrayLike<number> | undefined | null,
+): void {
+  if (!sourceClassifiesGround(cls)) return;
+  if (producerClassesIntact(cloud)) ground.producer = true;
+  else ground.other = true;
+}
+
+/**
+ * Whether a gather's ground is not the producer's: true unless some source
+ * gives producer ground and every source that classifies ground is the
+ * producer's as delivered. One tile edited by hand beside an intact one makes
+ * the combined ground derived.
+ */
+export function gatherGroundIsDerived(ground: GatherGround): boolean {
+  return !ground.producer || ground.other;
+}
+
+/** One static source of a terrain gather and the classification it gives. */
+export interface GatherGroundSource {
+  readonly cloud: ClassOriginFacts & { readonly classificationProvenance: string };
+  readonly cls?: ArrayLike<number> | null;
+  /** The layer id and its class epoch when gathered, so a later edit to it can be told apart. */
+  readonly id?: string;
+  readonly epoch?: number;
+}
+
+/**
+ * The ground facts of a gather. `clipGround`, when a clip box was on, says per
+ * source whether the clip keeps any of its class 2 points; a source whose
+ * ground the clip leaves out adds nothing either way.
+ */
+export function gatherGroundFacts(
+  sources: ReadonlyArray<GatherGroundSource>,
+  clipGround?: ReadonlyArray<boolean>,
+): { groundIsDerived: boolean; nonProducerGround: boolean; groundFromProducer?: boolean; sourceEpochs?: Readonly<Record<string, number>> } {
+  const ground: GatherGround = { producer: false, other: false };
+  sources.forEach(({ cloud, cls }, i) => {
+    if (!clipGround || clipGround[i]) addGatherGround(ground, cloud, cls);
+  });
+  // Set only when some static source gave ground, so a stream-only run leaves
+  // the Analyse panel to read the active scan's own provenance.
+  const counted = ground.producer || ground.other;
+  return {
+    groundIsDerived: gatherGroundIsDerived(ground), nonProducerGround: ground.other, ...(counted ? { groundFromProducer: !gatherGroundIsDerived(ground) } : {}),
+    // Every source the run read, whether or not the clip keeps its ground: a
+    // class edit can give it ground inside the clip. Unset when one has no id.
+    ...(sources.every((s) => s.id !== undefined && s.epoch !== undefined)
+      ? { sourceEpochs: Object.fromEntries(sources.map((s) => [s.id!, s.epoch!])) }
+      : {}),
+  };
 }
 
 /**
@@ -215,4 +285,34 @@ export function integrableEntries<E extends IntegrableEntry>(
   const ids = new Map<E, string>();
   for (const [id, entry] of clouds) ids.set(entry, id);
   return integrableClouds(clouds.values()).map((e) => [ids.get(e)!, e] as const);
+}
+
+/**
+ * Whether a gather over `clouds` reads layer `id`: a static layer it keeps by
+ * {@link integrableEntries}, or the open stream when `streaming.joins` lets it
+ * join the static layers kept. An id that names neither is not held here, so
+ * there is nothing to say about it and the answer is true.
+ *
+ * With `shown`, the answer is for the state after a fix: static layer `id`
+ * shown and unlocked, and each other static layer drawn as `shown` says, its
+ * lock, compatibility and mount unchanged. The stream does not change whether
+ * a static layer is read, so it is left out.
+ */
+export function gatherReadsLayer<E extends IntegrableEntry>(
+  clouds: ReadonlyMap<string, E>,
+  id: string,
+  streaming: { readonly id: string; joins(staticCount: number): boolean } | null,
+  shown?: (layerId: string) => boolean,
+): boolean {
+  if (shown) {
+    const after = new Map<string, IntegrableEntry>();
+    for (const [k, e] of clouds) {
+      const self = k === id;
+      after.set(k, { mesh: { visible: self || shown(k) }, locked: !self && e.locked === true, compatibility: e.compatibility, mounted: e.mounted });
+    }
+    return gatherReadsLayer(after, id, null);
+  }
+  const kept = integrableEntries(clouds);
+  if (streaming && id === streaming.id) return streaming.joins(kept.length);
+  return !clouds.has(id) || kept.some(([k]) => k === id);
 }

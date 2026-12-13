@@ -1,18 +1,18 @@
 # Release assets: what a published OpenLiDARViewer release contains
 
-The source archive deliberately excludes generated `release/` output, so a
-reviewer holding only the source zip cannot see which external assets exist or
-how to check them. This page is that index. It is committed, versioned, and
-ships inside the archive; the generated hashes live in the attached manifest.
+This page lists the assets attached to a published release and how to check
+them. The source archive excludes generated `release/` output, so this page,
+which ships inside it, is the index; the generated hashes live in the attached
+manifest.
 
 ## The closed asset set
 
-A published release, stable or prerelease, attaches exactly these, and nothing else:
+A published release, stable or prerelease, attaches only these:
 
 | Asset | What it is |
 |---|---|
 | `openlidarviewer-v<version>-source-<ts>.zip` | The source tree, from `git archive` of the tagged commit |
-| `openlidarviewer-v<version>-deploy-<ts>-root.zip` | The built site, contents at the archive ROOT (not wrapped in `dist/`) |
+| `openlidarviewer-v<version>-deploy-<ts>-root.zip` | The built site, contents at the archive root (not wrapped in `dist/`) |
 | `sbom.json` | CycloneDX 1.6 SBOM for the production dependency set |
 | `test-evidence-v<version>.json` | The authoritative record of the exact-tag gate run |
 | `smoke-deploy-v<version>.json` | The record of the deploy archive being started in a browser, bound to that archive's SHA-256 |
@@ -22,35 +22,29 @@ A published release, stable or prerelease, attaches exactly these, and nothing e
 | `SHA256SUMS` | Hashes of every asset, manifest included |
 | `RELEASE_NOTES_v<version>.md` | The human-readable notes |
 
-"Exactly one of each" is enforced, not just expected: a leftover zip from a
-previous cut is the failure that survives every other check, because each file
-is individually valid and only the SET is wrong.
+The workflow requires exactly one of each and refuses a set with a missing or
+extra asset, such as a leftover zip from an earlier build.
 
-## The deploy archive is started, not just hashed
+## The deploy archive is started in a browser
 
-Every other check reads the deploy zip as a file. `smoke-deploy-v<version>.json`
-records that a browser opened it: the release ran its smoke against a BUILD, then
-packaged a second build and shipped that, so the archive a user downloads had
-never been started. That gap hid a real defect. The shipped bundle fetched a
-loaders.gl worker from a CDN, which the deploy's own Content-Security-Policy
-blocks, and no leg could see it because `vite preview` applies no CSP.
+`smoke-deploy-v<version>.json` records that a browser opened the packaged
+archive itself; every other check reads the zip as a file. A
+Content-Security-Policy problem can show only in the packaged build, because
+`vite preview` applies no CSP.
 
 The workflow runs `npm run test:smoke:deploy -- <the packaged zip>` after
 packaging and before the payload is assembled, and nothing rebuilds or
 repackages afterwards. The result names the archive, its SHA-256, the commit and
 the checks that ran. `release:verify` requires it to be present, to record a
-pass, to name executed checks, and to match the staged archive by BOTH filename
+pass, to name executed checks, and to match the staged archive by both filename
 and digest, at the release's own tag and commit. A missing, failed, stale or
 mismatched result fails the closed-set check, which blocks release-ready and so
 blocks publication.
 
 ## How the hashes chain
 
-There is a cycle to avoid here, and the resolution is not guessable, so it is
-stated plainly:
-
 ```
-release-manifest → hashes every PAYLOAD asset (zips, sbom, evidence,
+release-manifest → hashes every payload asset (zips, sbom, evidence,
                    gate.log, gate.log.sha256, release notes, deploy smoke)
                   (never itself, never SHA256SUMS)
 SHA256SUMS       → hashes everything, the manifest included
@@ -58,6 +52,15 @@ SHA256SUMS       → hashes everything, the manifest included
 
 Each covers what the other cannot. `npm run release:verify` walks both
 directions, so a tampered file fails one side or the other whichever it is.
+
+## One commit across the set
+
+The source archive holds `source-identity.json` (commit and file count) and
+`SOURCE_FILES.sha256` (the digest of every other file). The deploy archive holds
+`build-identity.json` (version, full commit, tree state). `release:verify`
+requires both to name the manifest's commit, the deploy build to come from a
+verified clean tree, the manifest to bind the staged source zip, deploy zip,
+evidence and gate log, and `SHA256SUMS` to list every file.
 
 ## Verifying a download
 
@@ -70,7 +73,7 @@ shasum -a 256 -c gate.log.sha256
 npm run release:verify -- --dir <downloaded-assets>
 ```
 
-`release:verify` checks far more than hashes: that the manifest and the evidence
+`release:verify` also checks that the manifest and the evidence
 name the same commit as the tag, that the evidence is authoritative and was
 produced on the canonical toolchain, that the E4 claims recorded in the evidence are
 exactly the ones the claim register lists, that the bundle is under its ceiling, that the source archive
@@ -79,15 +82,10 @@ archive is the site root.
 
 ## Why the evidence is an attached asset, not a committed file
 
-Evidence is collected FROM a gate run. Committing it necessarily creates a new
-commit, so a committed record can only ever describe the commit *before* the one
-it ships in. That one-commit gap is small and it is exactly the ambiguity that
-makes "the tag is the tested commit" unprovable.
-
-The release workflow closes it by never committing the evidence at all: it
-checks out the tag, gates that commit, generates the record as an artifact of
-that same checkout, packages the same unchanged tree, and attaches all of it.
-The tested, packaged, evidenced and manifested commit are then one object.
+A committed evidence record would describe the commit before the one it ships
+in, so the tag could not be shown to be the tested commit. The release workflow
+never commits it. It gates the checked-out tag, generates the record from that
+checkout, and attaches it with the archives packaged from the same unchanged tree.
 
 `docs/validation/test-evidence.json` remains in the repository as the last
 committed **development** record. It is marked `releaseAuthoritative: false`
@@ -96,14 +94,12 @@ and must not be cited as release evidence.
 ## The Software Heritage identifier
 
 `.zenodo.json` carries no Software Heritage relation at tag time, and a lint
-refuses one. A snapshot identifier (`swh:1:snp:`) names the whole repository as
-archived on one visit, and no visit of a release can precede its tag, so an
-`isIdenticalTo` relation written before the tag names a state the release is
-not. v0.6.7 shipped one that predated its own tag.
+refuses one: no archival visit can precede the tag, so an `isIdenticalTo`
+relation written before it names a different state.
 
 After the tag is public, request an archival visit at
 <https://archive.softwareheritage.org/save/>, wait for the visit to complete,
-and add the RELEASE identifier (`swh:1:rel:`, resolved from the tag) to the
+and add the release identifier (`swh:1:rel:`, resolved from the tag) to the
 Zenodo record as a metadata edit. Zenodo permits metadata edits without a new
 version, so the deposit's files and DOI are unchanged.
 
@@ -121,8 +117,7 @@ shasum -a 256 out/*source*.zip     # matches the published hash
 The release workflow sets `SOURCE_DATE_EPOCH` to the tagged commit's committer
 time before the gate, the packaging and the manifest binding, and the manifest
 records that value as `sourceDateEpoch`. `release:verify` refuses a release
-manifest that records none, so the timestamp the archives were built with is
-always readable from the manifest rather than reconstructed.
+manifest that records none.
 
 The deploy archive is **not** claimed to be byte-reproducible: the obfuscator
 is free to vary between runs. Verify it by hash against the manifest, not by

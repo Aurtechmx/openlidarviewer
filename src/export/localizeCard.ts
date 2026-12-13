@@ -12,6 +12,7 @@ import { STUDIO_CARD_TEXT, type CardCatalog, type CardExactKey, type CardTemplat
 import { languageInfo } from '../i18n/languages';
 import type { ExportLocale } from '../i18n/exportLocale';
 import { restyleNumbers } from '../i18n/numberStyle';
+import { escapeRe } from '../i18n/message';
 import type { ScanReportData, ScanReportRow } from './ScanReportRenderer';
 
 const ENGLISH = STUDIO_CARD_TEXT.en;
@@ -19,7 +20,6 @@ const ENGLISH = STUDIO_CARD_TEXT.en;
 /** Rows whose values are names or encodings, never reformatted as numbers. */
 const VERBATIM_ROWS = new Set(['CRS', 'Capture', 'Class filter', 'Encoding', 'Mode', 'Palette', 'Overlay']);
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /** A matcher for an English template: `{name}` parts become captures. */
 function templateRe(template: string): { re: RegExp; names: string[] } {

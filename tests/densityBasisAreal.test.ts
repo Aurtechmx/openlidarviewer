@@ -123,7 +123,7 @@ describe('density tier — the row never misnames its unit', () => {
   });
 
   it('the card row copy states pts/m² for an areal reading', () => {
-    expect(DENSITY_ROW.areal.label).toBe('Areal point density');
+    expect(DENSITY_ROW.areal.label).toBe('All-point density (per m²)');
     expect(DENSITY_ROW.areal.label).not.toMatch(/volumetric/i);
     expect(DENSITY_ROW.areal.tooltip).toContain('pts/m²');
     expect(DENSITY_ROW.volumetric.tooltip).toContain('pts/m³');
@@ -131,12 +131,12 @@ describe('density tier — the row never misnames its unit', () => {
 
   it('the scan story names the density row after its basis', () => {
     const areal = buildExportHealth({ density: 'dense', densityBasis: 'areal' });
-    expect(areal.rows.some((r) => r.label === 'Areal point density')).toBe(true);
+    expect(areal.rows.some((r) => r.label === 'All-point density (per m²)')).toBe(true);
     const volumetric = buildExportHealth({ density: 'dense', densityBasis: 'volumetric' });
-    expect(volumetric.rows.some((r) => r.label === 'Volumetric point density')).toBe(true);
+    expect(volumetric.rows.some((r) => r.label === 'All-point density (per m³)')).toBe(true);
     // Absent basis keeps the historical wording.
     const legacy = buildExportHealth({ density: 'dense' });
-    expect(legacy.rows.some((r) => r.label === 'Volumetric point density')).toBe(true);
+    expect(legacy.rows.some((r) => r.label === 'All-point density (per m³)')).toBe(true);
   });
 });
 

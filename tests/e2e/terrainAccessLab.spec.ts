@@ -22,6 +22,116 @@ async function openTerrainAccess(page: Page): Promise<void> {
   await expect(page.locator('.olv-analyse-page[data-page="terrain-access"]')).toBeVisible();
 }
 
+
+/**
+ * Hold or release the jobs sent to the field simulation worker. While held, a
+ * job never reaches the worker, so the lab stays on its waiting line long
+ * enough to press Cancel.
+ */
+async function installWorkerHold(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __holdFieldSim: boolean; __fieldSimWorkers: number; __fieldSimStopped: number; Worker: typeof Worker };
+    w.__holdFieldSim = false;
+    w.__fieldSimWorkers = 0;
+    w.__fieldSimStopped = 0;
+    const Real = w.Worker;
+    w.Worker = class extends Real {
+      private readonly field: boolean;
+      constructor(url: string | URL, opts?: WorkerOptions) {
+        super(url, opts);
+        this.field = String(url).includes('fieldSimulationWorker');
+        if (this.field) w.__fieldSimWorkers += 1;
+      }
+      override postMessage(message: unknown, transfer?: unknown): void {
+        if (this.field && w.__holdFieldSim) return;
+        super.postMessage(message, transfer as Transferable[]);
+      }
+      override terminate(): void {
+        if (this.field) w.__fieldSimStopped += 1;
+        super.terminate();
+      }
+    };
+  });
+}
+const holdWorker = (page: Page, on: boolean): Promise<void> =>
+  page.evaluate((v) => { (window as unknown as { __holdFieldSim: boolean }).__holdFieldSim = v; }, on);
+const workerCounts = (page: Page): Promise<{ made: number; stopped: number }> =>
+  page.evaluate(() => {
+    const w = window as unknown as { __fieldSimWorkers: number; __fieldSimStopped: number };
+    return { made: w.__fieldSimWorkers, stopped: w.__fieldSimStopped };
+  });
+
+test('the map and the route search work in a background worker; Cancel keeps what was shown and says so', async ({ page }) => {
+  test.slow();
+  await installWorkerHold(page);
+  await page.goto('/?test=1');
+  await dropTerrainAccessUtmLas(page);
+  await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator('.olv-dock .olv-tool', { hasText: /^Analyse$/ })).toBeEnabled({ timeout: 20_000 });
+  await openAnalyse(page);
+  await page.locator('.olv-analyse-run').click();
+  await expect(page.locator('.olv-analyse-readiness .olv-analyse-ready:not(.is-skeleton)')).toHaveCount(3, {
+    timeout: 20_000,
+  });
+  await openTerrainAccess(page);
+  const labPage = page.locator('.olv-analyse-page[data-page="terrain-access"]');
+  const values = ['Illustrative, confirm for your platform', '80', '80', '50', '0', '0'];
+  for (let i = 0; i < values.length; i++) await labPage.locator('input[type=text]').nth(i).fill(values[i]);
+
+  // APPLY, cancelled: back to the form as typed.
+  await holdWorker(page, true);
+  await labPage.locator('.olv-ta-form-submit').click();
+  await expect(labPage.locator('.olv-flow-busy')).toBeVisible();
+  await expect(labPage.locator('.olv-ta-run-status')).toHaveText('Sending the ground surface to the background.');
+  await expect(labPage.locator('.olv-lt-stages .olv-lt-line.is-running')).toHaveCount(1);
+  await expect(labPage.locator('.olv-ta-run-cancel')).toHaveClass(/olv-lt-quiet/);
+  await labPage.locator('.olv-ta-run-cancel').click();
+  await expect(labPage.locator('.olv-ta-run-note')).toHaveText('Cancelled. The profile was not applied.');
+  await expect(labPage.locator('.olv-ta-form')).toBeVisible();
+  await expect(labPage.locator('input[type=text]').nth(1)).toHaveValue('80');
+  expect((await workerCounts(page)).stopped).toBe(1);
+
+  // APPLY again, through the worker this time.
+  await holdWorker(page, false);
+  await labPage.locator('.olv-ta-form-submit').click();
+  const grid = labPage.locator('.olv-ta-grid-canvas');
+  await expect(grid).toBeVisible({ timeout: 10_000 });
+  await expect(labPage.locator('.olv-ta-run-note')).toBeHidden();
+  const box = await grid.boundingBox();
+  if (!box) throw new Error('grid canvas has no box');
+  await grid.click({ position: { x: box.width * 0.4, y: box.height * 0.4 } });
+  await grid.click({ position: { x: box.width * 0.6, y: box.height * 0.6 } });
+  const run = labPage.locator('.olv-ta-run');
+  await expect(run).toBeEnabled();
+
+  // FIND ROUTE, cancelled with no route yet.
+  await holdWorker(page, true);
+  await run.click();
+  await expect(labPage.locator('.olv-ta-run-status')).toHaveText('Sending the route search to the background.');
+  await labPage.locator('.olv-ta-run-cancel').click();
+  await expect(labPage.locator('.olv-ta-run-note')).toHaveText('Route search cancelled. There is no route yet.');
+  await expect(labPage.locator('.olv-flow-busy')).toHaveCount(0);
+  await expect(run).toBeEnabled();
+  await expect(labPage.locator('.olv-ta-export')).toBeDisabled();
+
+  // FIND ROUTE on a new worker, which holds no map: the answer is still whole.
+  await holdWorker(page, false);
+  await run.click();
+  await expect(labPage.locator('.olv-ta-live')).toHaveText('Terrain Access route found.', { timeout: 15_000 });
+  await expect(labPage.locator('.olv-ta-export')).toBeEnabled();
+  await expect(labPage.locator('.olv-ta-run-note')).toBeHidden();
+
+  // A second search, cancelled: the route from before stays, with its export.
+  await holdWorker(page, true);
+  await run.click();
+  await expect(labPage.locator('.olv-flow-busy')).toBeVisible();
+  await labPage.locator('.olv-ta-run-cancel').click();
+  await expect(labPage.locator('.olv-ta-run-note')).toHaveText('Route search cancelled. The result shown is the one from before.');
+  await expect(labPage.locator('.olv-ta-export')).toBeEnabled();
+  await expect(labPage.locator('.olv-ta-stats')).not.toBeEmpty();
+  expect((await workerCounts(page)).stopped).toBe(3);
+});
+
 test('without a ground surface: one click runs terrain first, then the form with Apply off and its reason', async ({ page }) => {
   await page.goto('/?test=1');
   await dropDenseGridPly(page);
@@ -138,8 +248,8 @@ test('an example fills the blank form on request; applying it reaches a route or
   await page.keyboard.press('Enter');
   await labPage.locator('.olv-ta-run').click();
   const card = labPage.locator('.olv-ta-run-card');
-  await expect(card).toContainText(/geometric traversability screening|Terrain Access did not run/, { timeout: 10_000 });
-  if (await card.getByText('Terrain Access did not run').count() > 0) {
+  await expect(card).toContainText(/geometric traversability screening|Terrain Access did not run|No route found/, { timeout: 10_000 });
+  if (await card.getByText(/Terrain Access did not run|No route found/).count() > 0) {
     await expect(card).toContainText('Reason code');
   } else {
     // The card says which example the profile started from.
@@ -228,7 +338,7 @@ test('profile, start/goal by keyboard and click, run, route shown, why-not, expo
     const w = window as unknown as { __emblemSeen: string | null };
     w.__emblemSeen = null;
     const obs = new MutationObserver(() => {
-      const scan = document.querySelector('.olv-ta-run-card .olv-busy-scan--emblem');
+      const scan = document.querySelector('.olv-ta-run-card .olv-busy-scan--run');
       if (!scan) return;
       w.__emblemSeen = scan.getAttribute('aria-hidden');
       obs.disconnect();

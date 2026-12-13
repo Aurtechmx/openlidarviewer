@@ -4,7 +4,7 @@
  * `onExport`/`onExportReport` are fire-and-forget (`() => void`): the host's
  * real async work runs behind them with nothing this module can await. A
  * rapid double-click on a format button or the Report PDF button fired the
- * callback twice with the control never disabling (OUTPUT-F5). This locks
+ * callback twice with the control never disabling. This locks
  * the duplicate-trigger guard: a second click while the first is still
  * guarded is dropped, and the control(s) re-enable once the guard elapses —
  * or immediately, when the callback does return a promise to await.
@@ -13,6 +13,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { installFakeDom } from './support/measurePanelDom';
 import { buildExportDeliverables } from '../src/ui/export/exportDeliverables';
 import { DEFAULT_TEMPLATE_ID } from '../src/report/ReportTemplates';
+import { scanReportOrientation, setScanReportOrientation } from '../src/export/scanReportOrientation';
 
 installFakeDom();
 
@@ -23,7 +24,7 @@ const qAll = (root: any, sel: string): any[] => root.querySelectorAll(sel);
 
 const noop = (): void => {};
 
-describe('buildExportDeliverables — duplicate-click guard (OUTPUT-F5)', () => {
+describe('buildExportDeliverables: duplicate-click guard', () => {
   it('disables the clicked format button immediately, drops a duplicate click, then releases', () => {
     vi.useFakeTimers();
     let calls = 0;
@@ -70,7 +71,7 @@ describe('buildExportDeliverables — duplicate-click guard (OUTPUT-F5)', () => 
     expect(plyBtn.disabled).toBe(false);
   });
 
-  it('disables the Report PDF button AND the template select while a report runs, and drops a duplicate click', () => {
+  it('disables the Scan report (PDF) button AND the template select while a report runs, and drops a duplicate click', () => {
     vi.useFakeTimers();
     let calls = 0;
     const { element, setImageExportEnabled } = buildExportDeliverables({
@@ -81,7 +82,7 @@ describe('buildExportDeliverables — duplicate-click guard (OUTPUT-F5)', () => 
     setImageExportEnabled(true); // the report button + select start disabled
     const select = q(element, '.olv-report-select');
     select.value = DEFAULT_TEMPLATE_ID;
-    const reportBtn = qAll(element, '.olv-export-btn').find((b) => b.textContent === 'Report PDF');
+    const reportBtn = qAll(element, '.olv-export-btn').find((b) => b.textContent === 'Scan report (PDF)');
     expect(reportBtn.disabled).toBe(false);
 
     reportBtn.click();
@@ -98,7 +99,7 @@ describe('buildExportDeliverables — duplicate-click guard (OUTPUT-F5)', () => 
     vi.useRealTimers();
   });
 
-  it('holds the Report PDF guard until a slow report settles, past the fixed window', async () => {
+  it('holds the Scan report (PDF) guard until a slow report settles, past the fixed window', async () => {
     vi.useFakeTimers();
     let calls = 0;
     let finish: () => void = () => {};
@@ -113,7 +114,7 @@ describe('buildExportDeliverables — duplicate-click guard (OUTPUT-F5)', () => 
     setImageExportEnabled(true);
     const select = q(element, '.olv-report-select');
     select.value = DEFAULT_TEMPLATE_ID;
-    const reportBtn = qAll(element, '.olv-export-btn').find((b) => b.textContent === 'Report PDF');
+    const reportBtn = qAll(element, '.olv-export-btn').find((b) => b.textContent === 'Scan report (PDF)');
 
     reportBtn.click();
     vi.advanceTimersByTime(10_000); // far past the fixed window; the report is still running
@@ -125,7 +126,7 @@ describe('buildExportDeliverables — duplicate-click guard (OUTPUT-F5)', () => 
     finish();
     await vi.runAllTimersAsync();
     expect(reportBtn.disabled).toBe(false);
-    expect(reportBtn.textContent).toBe('Report PDF');
+    expect(reportBtn.textContent).toBe('Scan report (PDF)');
     expect(select.disabled).toBe(false);
     vi.useRealTimers();
   });
@@ -166,5 +167,41 @@ describe('buildExportDeliverables — duplicate-click guard (OUTPUT-F5)', () => 
     finish();
     for (let i = 0; i < 4; i++) await Promise.resolve();
     expect(heightBtn.disabled).toBe(false);
+  });
+});
+
+describe('buildExportDeliverables: image button tooltips', () => {
+  it('say in plain words what colours each image', () => {
+    const { element } = buildExportDeliverables({ onExport: noop, onExportImage: noop, onExportReport: noop });
+    // Before a scan loads each title ends with the reason the button is off.
+    const title = (label: string): string => String(qAll(element, '.olv-export-btn').find((b) => b.textContent === label)?.title).replace(/ \(load a scan first\)$/, '');
+    expect(title('Height map')).toBe('Colours the image by elevation, whatever colour mode the view uses.');
+    expect(title('Intensity')).toBe('Colours the image by return intensity. Disabled on clouds without an intensity channel.');
+    expect(title('Class map')).toBe('Colours the image by point class, such as ground, vegetation and buildings. Disabled on clouds without a classification channel.');
+  });
+});
+
+describe('the scan report orientation', () => {
+  it('offers Portrait and Landscape, opens on the one kept for this tab, and keeps a change', () => {
+    setScanReportOrientation('portrait');
+    const first = buildExportDeliverables({ onExport: noop, onExportImage: noop, onExportReport: noop });
+    first.setImageExportEnabled(true);
+    const sel = q(first.element, '.olv-report-orientation');
+    expect(qAll(sel, 'option').map((o) => [o.value, o.textContent])).toEqual([['portrait', 'Portrait'], ['landscape', 'Landscape']]);
+    expect(sel.value).toBe('portrait');
+    expect(sel.disabled).toBe(false);
+    sel.value = 'landscape';
+    sel.dispatchEvent(new Event('change'));
+    expect(scanReportOrientation()).toBe('landscape');
+    const again = buildExportDeliverables({ onExport: noop, onExportImage: noop, onExportReport: noop });
+    expect(q(again.element, '.olv-report-orientation').value).toBe('landscape');
+    setScanReportOrientation('portrait');
+  });
+
+  it('is disabled with the report button until a scan is loaded', () => {
+    const { element, setImageExportEnabled } = buildExportDeliverables({ onExport: noop, onExportImage: noop, onExportReport: noop });
+    expect(q(element, '.olv-report-orientation').disabled).toBe(true);
+    setImageExportEnabled(true);
+    expect(q(element, '.olv-report-orientation').disabled).toBe(false);
   });
 });

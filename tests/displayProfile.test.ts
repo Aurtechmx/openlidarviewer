@@ -214,16 +214,16 @@ describe('sectionVisible', () => {
 
 describe('profileHeadline', () => {
   it('states the terrestrial local frame as a fact, not a defect', () => {
-    expect(profileHeadline(tikalE57)).toBe('Terrestrial laser scan — local coordinates');
+    expect(profileHeadline(tikalE57)).toBe('Terrestrial laser scan: local coordinates');
   });
 
   it('names the app on a high-confidence handheld, stays neutral otherwise', () => {
-    expect(profileHeadline(polycamGlb)).toBe('Handheld LiDAR scan (Polycam) — local coordinates');
-    expect(profileHeadline(statueGlb)).toBe('Handheld / object capture — local coordinates');
+    expect(profileHeadline(polycamGlb)).toBe('Handheld LiDAR scan (Polycam): local coordinates');
+    expect(profileHeadline(statueGlb)).toBe('Handheld / object capture: local coordinates');
   });
 
   it('labels a plain mesh and leaves the geo path headline empty', () => {
-    expect(profileHeadline(bareCadMesh)).toBe('Mesh — local coordinates');
+    expect(profileHeadline(bareCadMesh)).toBe('Mesh: local coordinates');
     expect(profileHeadline(surveyCopc)).toBe('');
   });
 });

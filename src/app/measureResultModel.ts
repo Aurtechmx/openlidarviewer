@@ -12,7 +12,7 @@
  */
 
 import type { MeasurementSummary } from '../render/measure/MeasureController';
-import { UNIT_UNVERIFIED_MEASURE_NOTICE, VOLUME_ESTIMATE_NOTICE } from '../render/measure/format';
+import { UNIT_UNVERIFIED_MEASURE_NOTICE, VOLUME_ESTIMATE_NOTICE, splitBoxClipNote } from '../render/measure/format';
 import { sceneCaveatLines, type MeasureSceneContext } from '../render/measure/measureConfidence';
 
 /** How much the headline can be trusted, in the order a reader must see it. */
@@ -22,8 +22,12 @@ export interface ResultModel {
   readonly id: string;
   readonly kind: string;
   readonly name: string;
-  /** The formatted headline, or the plain statement that there is none. */
+  /** The formatted headline, or the plain statement that there is none. For a clip-region box: its sides. */
   readonly value: string;
+  /** A second, quieter line under the headline: what a clip-region box says in place of a height, or what a profile is read between. */
+  readonly note?: string | null;
+  /** A profile with a chart: the card offers the Profile Workbench as its next step. */
+  readonly canWorkbench?: boolean;
   readonly status: ResultStatus;
   /** One line saying why the value needs care, or null when it does not. */
   readonly caveat: string | null;
@@ -70,9 +74,15 @@ export function buildResultModel(s: MeasurementSummary, scene: MeasureSceneConte
     if (more.length > 0) caveat = [caveat, ...more].filter((x): x is string => !!x).join('; ');
   }
 
-  const value = hasValue ? raw : NO_VALUE_TEXT;
-  const copyText = hasValue ? `${s.name}: ${measurementRowText({ value: raw, volumeBaseLevel: s.volumeBaseLevel })}${caveat ? ` (${caveat})` : ''}` : null;
-  return { id: s.id, kind: s.kind, name: s.name, value, status, caveat, copyText, canClip: s.kind === 'box' };
+  // A clip-region box reads as a measurement first: its sides, then the statement on its own line.
+  const split = hasValue && s.kind === 'box' ? splitBoxClipNote(raw) : { figure: raw, note: null };
+  const value = hasValue ? split.figure : NO_VALUE_TEXT;
+  // A profile's line says its figures are between the picked points; the copied text keeps it.
+  const profileNote = hasValue && s.kind === 'profile' ? s.profileNote ?? null : null;
+  const note = split.note ? `${split.note[0]!.toUpperCase()}${split.note.slice(1)}` : profileNote;
+  const canWorkbench = s.kind === 'profile' && (s.profileChart?.length ?? 0) >= 2;
+  const copyText = hasValue ? `${s.name}: ${measurementRowText({ value: raw, volumeBaseLevel: s.volumeBaseLevel })}${profileNote ? `, ${profileNote}` : ''}${caveat ? ` (${caveat})` : ''}` : null;
+  return { id: s.id, kind: s.kind, name: s.name, value, note, status, caveat, copyText, canClip: s.kind === 'box', canWorkbench };
 }
 
 /**

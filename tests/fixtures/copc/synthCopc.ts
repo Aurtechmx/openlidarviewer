@@ -73,6 +73,15 @@ export interface SynthCopcOptions {
   pages?: SynthPage[];
   /** Corruption knob for malformed-handling tests. */
   corrupt?: SynthCorruption;
+  /** A LASF_Spec record 4 (Extra Bytes) payload, written as a second VLR after the COPC info VLR. */
+  extraBytesVlr?: Uint8Array;
+  /** LAS Global Encoding (header offset 6); default 0. */
+  globalEncoding?: number;
+  /** An OGC WKT CRS, written as a LASF_Projection record 2112 VLR after the others. */
+  wkt?: string;
+  /** Record id and description of that second LASF_Spec VLR; default 4, 'Extra Bytes'. */
+  extraVlrRecordId?: number;
+  extraVlrDescription?: string;
 }
 
 /** The file bytes plus the layout facts a test needs to cross-check a parser. */
@@ -134,7 +143,10 @@ export function buildSyntheticCopc(options: SynthCopcOptions = {}): SynthCopcRes
   const pagesBlobSize = blobCursor;
 
   // Lay out one placeholder point-data chunk per data node.
-  const pointDataOffset = HEADER_SIZE + VLR_HEADER_SIZE + COPC_INFO_PAYLOAD; // 589
+  const extraVlr = options.extraBytesVlr;
+  const wktBytes = options.wkt != null ? new TextEncoder().encode(`${options.wkt}\0`) : null;
+  const pointDataOffset = HEADER_SIZE + VLR_HEADER_SIZE + COPC_INFO_PAYLOAD + (extraVlr ? VLR_HEADER_SIZE + extraVlr.length : 0)
+    + (wktBytes ? VLR_HEADER_SIZE + wktBytes.length : 0); // 589 without them
   const chunkFor = new Map<SynthNode, { offset: number; size: number }>();
   let chunkCursor = pointDataOffset;
   let pointCount = 0;
@@ -172,13 +184,14 @@ export function buildSyntheticCopc(options: SynthCopcOptions = {}): SynthCopcRes
 
   // --- LAS 1.4 public header -------------------------------------------------
   writeAscii(0, options.corrupt === 'bad-magic' ? 'XXXX' : 'LASF', 4);
+  view.setUint16(6, options.globalEncoding ?? 0, true);
   view.setUint8(24, 1);
   view.setUint8(25, 4);
   writeAscii(26, 'OpenLiDARViewer synth', 32);
   writeAscii(58, 'synthCopc', 32);
   view.setUint16(94, HEADER_SIZE, true);
   view.setUint32(96, pointDataOffset, true);
-  view.setUint32(100, 1, true); // one VLR — the COPC info VLR
+  view.setUint32(100, 1 + (extraVlr ? 1 : 0) + (wktBytes ? 1 : 0), true); // the COPC info VLR, then Extra Bytes and WKT when asked for
   view.setUint8(104, pdrf);
   view.setUint16(105, recordLength, true);
   view.setUint32(107, headerPointCount > 0xffffffff ? 0 : headerPointCount, true);
@@ -223,6 +236,23 @@ export function buildSyntheticCopc(options: SynthCopcOptions = {}): SynthCopcRes
   );
   view.setFloat64(p + 56, 0, true);
   view.setFloat64(p + 64, 0, true);
+
+  if (extraVlr) {
+    const at = HEADER_SIZE + VLR_HEADER_SIZE + COPC_INFO_PAYLOAD;
+    writeAscii(at + 2, 'LASF_Spec', 16);
+    view.setUint16(at + 18, options.extraVlrRecordId ?? 4, true);
+    view.setUint16(at + 20, extraVlr.length, true);
+    writeAscii(at + 22, options.extraVlrDescription ?? 'Extra Bytes', 32);
+    u8.set(extraVlr, at + VLR_HEADER_SIZE);
+  }
+  if (wktBytes) {
+    const at = HEADER_SIZE + VLR_HEADER_SIZE + COPC_INFO_PAYLOAD + (extraVlr ? VLR_HEADER_SIZE + extraVlr.length : 0);
+    writeAscii(at + 2, 'LASF_Projection', 16);
+    view.setUint16(at + 18, 2112, true);
+    view.setUint16(at + 20, wktBytes.length, true);
+    writeAscii(at + 22, 'OGC WKT', 32);
+    u8.set(wktBytes, at + VLR_HEADER_SIZE);
+  }
 
   // --- COPC hierarchy EVLR ---------------------------------------------------
   p = evlrHeaderStart;

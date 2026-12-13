@@ -56,7 +56,7 @@ describe('overlay labels on a geographic CRS', () => {
     });
   }
 
-  it('the audit slope draws no grade or angle', async () => {
+  it('a geographic slope draws no grade or angle', async () => {
     expect((await labelsFor(FIXTURES.slope, true)).join(' ')).not.toMatch(/%|°/);
   });
 });

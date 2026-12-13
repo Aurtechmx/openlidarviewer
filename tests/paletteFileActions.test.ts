@@ -10,7 +10,7 @@
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { FakeEl, installFakeDom } from './support/measurePanelDom';
 import { contributeExportActions, type ExportActionDeps } from '../src/app/actions/exportActions';
-import { ACTION_TITLES } from '../src/ui/actionDescriptors';
+import { ACTION_TITLES, SAVE_SESSION_HINT } from '../src/ui/actionDescriptors';
 
 const body = new FakeEl('body');
 
@@ -51,6 +51,12 @@ describe('palette file actions', () => {
     expect(find('report.pdf').section).toBe('Export');
   });
 
+  it('hints that Save session stores class changes, as the save does', () => {
+    const hint = actions().find('session.export').hint;
+    expect(hint).toBe(SAVE_SESSION_HINT);
+    expect(hint).not.toMatch(/not stored/);
+  });
+
   it('Open scan opens the device picker the panels use', () => {
     const { deps, find } = actions();
     find('scan.open').run();
@@ -63,7 +69,7 @@ describe('palette file actions', () => {
     expect(deps.exportSession).toHaveBeenCalledTimes(1);
   });
 
-  it('Report PDF runs the report with the default template', () => {
+  it('Scan report (PDF) runs the report with the default template', () => {
     const { deps, find } = actions();
     find('report.pdf').run();
     expect(deps.exportReport).toHaveBeenCalledTimes(1);

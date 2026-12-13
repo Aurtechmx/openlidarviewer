@@ -83,10 +83,13 @@ describe('subset disclosure in text exports', () => {
     expect(commentLines(toObj(cloud), '#').some((l) => /subset|sample/i.test(l))).toBe(true);
   });
 
-  it('leaves CSV pure data, as the module contract requires', () => {
+  it('keeps the CSV header first and states the sample in ordinary columns', () => {
     const csv = toCsv(sampledCloud(250, 1000, 4));
-    expect(csv.startsWith('x,y,z')).toBe(true);
-    expect(csv).not.toMatch(/subset|sample/i);
+    const lines = csv.trim().split('\n');
+    expect(lines[0]).toBe('x,y,z,source_points,read_points,sample_points,kept_points,point_kind,selection');
+    expect(lines.some((l) => l.startsWith('#'))).toBe(false);
+    expect(lines).toHaveLength(251);
+    expect(lines[1]).toMatch(/,1000,250,250,250,source-records,"SUBSET: 250 of 1,000 points the source declared \(25 %\) \(load stride 4/);
   });
 });
 

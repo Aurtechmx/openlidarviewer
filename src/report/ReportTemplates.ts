@@ -42,10 +42,10 @@ const surveySummary: ReportTemplate = {
     'cover',
     'inspection-summary',
     'dataset-summary',
-    // Compact provenance: capture type + confidence + disclaimer only.
-    // The signal list and the literature-cited accuracy bounds are
-    // Technical Report material — the summary names the capture type
-    // without restating the full evidence chain.
+    // Compact provenance: capture type + confidence only. The signal list,
+    // the literature-cited accuracy bounds and the disclaimer about those
+    // bounds are Technical Report material; the summary names the capture
+    // type without restating the full evidence chain.
     'provenance-compact',
     'measurements',
     'technical-notes',
@@ -85,11 +85,10 @@ const scanQa: ReportTemplate = {
   id: 'scan-qa',
   label: 'Scan QA',
   description:
-    'A data-quality summary of the loaded scan: the honest inspection ' +
+    'A data-quality summary of the loaded scan: the inspection ' +
     'verdict, the coordinate-reference and classification-provenance facts, ' +
-    'the dataset metadata, and an explicit statement of what the report does ' +
-    'NOT establish. The successor to the retired acceptance checklist — every ' +
-    'line read off the cloud, no metadata-presence rows dressed as a certificate.',
+    'the dataset metadata, and a statement of what the report does ' +
+    'NOT establish. Every line is read off the cloud.',
   sections: [
     'cover',
     // The QL-gated findings verdict — the honest core the old checklist lacked.

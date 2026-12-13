@@ -9,6 +9,7 @@ import { clipFromBoxMeasurement } from '../src/render/clip/clipFromMeasurement';
 import { heldCutAxes } from '../src/app/sessionUpAxisNote';
 import { profileDetailSources } from '../src/render/measure/profilePointLink';
 import { createProfileSectionSeam } from '../src/render/measure/profileSectionSeam';
+import { buildProfileProvenance } from '../src/render/measure/profileProvenance';
 import type { Vec3 } from '../src/render/measure/types';
 
 describe('a box and the scan it was picked on', () => {
@@ -53,6 +54,22 @@ describe('profile sources', () => {
     const out = new Float64Array(3);
     expect(seam.locateReturn({ kind: 'static', id: 'id2', pointIndex: 0 }, out)).toBe('linked');
     expect(out[2]).toBe(2);
+  });
+});
+
+describe('a profile source with returns only past a line end', () => {
+  it('is not listed as used, since none of its returns feeds a station', () => {
+    const layer = (id: string, xs: number[]) => ({ mesh: { visible: true }, locked: false, mounted: true, compatibility: null, placement: null, id, displayName: `${id}.las`, positions: Float32Array.from(xs.flatMap((x) => [x, 0, 1])), channels: null, bounds: null });
+    const seam = createProfileSectionSeam({
+      // 'cap' holds two returns inside the corridor but 0.5 before the start
+      // and 0.5 past the end: in the end caps, not between the ends.
+      layers: () => [layer('line', [1, 5, 9]), layer('cap', [-0.5, 10.5])] as never, residentNodes: () => [], streamingMayCombine: () => false,
+      worldUp: () => [0, 0, 1], streamingCoverage: () => null,
+    });
+    const input = seam.sampleSeries([0, 0, 0], [10, 0, 0], { corridorWidth: 1 })!.provenanceInput!;
+    const record = buildProfileProvenance({ ...input, capturedAt: '2026-12-09T00:00:00Z' });
+    expect(record.sources.map((s) => [s.layerId, s.acceptedCount, s.contributed])).toEqual([['cap', 0, false], ['line', 3, true]]);
+    expect(record.acceptedCount).toBe(3);
   });
 });
 

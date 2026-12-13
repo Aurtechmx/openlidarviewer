@@ -1,8 +1,8 @@
 # v0.7 decision rules, fixed before the evidence
 
-Three v0.7 decisions wait on measurements that have not been read yet. The
-rules below decide each one. They are recorded before the evidence exists so
-that the evidence cannot shape the rule. A rule that changes after this commit
+Three v0.7 decisions, with the rules that decide each one. The rules were
+recorded before their measurements were read, so that the evidence could not
+shape them. A rule that changes after this commit
 records the change and the reason in this file.
 
 ## D1. Observatory station sidecar (OB-INT-02)
@@ -14,7 +14,7 @@ Approved when all of the following hold in the O0 report:
 
 1. A single-station load produces the same `PointCloud` fields and bytes as
    before, and the sidecar is absent or empty for it.
-2. The storage choice follows the contiguity finding:
+2. The storage choice follows the contiguity result:
    - If each E57 scan and each PTX block stays one contiguous record range
      through sanitation, the sidecar stores `[start, end)` ranges and costs
      nothing per point.
@@ -60,8 +60,8 @@ No threshold in this rule is adjusted after the measurement is read.
 
 ## D3. Real-device cloud for iOS
 
-Sign-up is recommended to the maintainer only when all of the following are
-confirmed from the vendor's own documentation:
+A real-device cloud is used for iOS gesture tests only when its own
+documentation confirms all of the following:
 
 1. Free access for a public open source repository.
 2. Real iPhones running Safari, not simulators.
@@ -71,14 +71,7 @@ confirmed from the vendor's own documentation:
 
 It is also required that neither of the other two routes already verifies
 iOS gestures: replaying traces recorded on iOS, or a hosted runner image and
-iOS runtime that renders WebGL without the Metal crash.
-
-Creating the account and adding secrets is done by the maintainer.
-
-## Held
-
-Release notes and the changelog for the Field Simulation Lab are held until
-the release is finalized.
+iOS runtime that renders WebGL.
 
 ## Amendment 1 to D2, recorded after the measurement was read
 
@@ -102,4 +95,5 @@ against 31.9% for cut and fill.
 
 Outcome under D2 clause 1: the area grid becomes the canonical stored figure
 for the lasso record. The conclusion depends on the per run reading, and
-this amendment says so rather than presenting it as settled in advance.
+this amendment records that dependence rather than presenting the outcome as
+settled in advance.

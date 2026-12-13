@@ -26,7 +26,7 @@ beforeAll(() => {
   };
 });
 
-describe('ObjectPanel — space / object routing', () => {
+describe('ObjectPanel: space / object routing', () => {
   function room(W = 14, D = 29, H = 5, step = 0.5): Float32Array {
     const t: number[] = [];
     const push = (x: number, y: number, z: number): void => { t.push(x, y, z); };
@@ -92,7 +92,7 @@ describe('ObjectPanel — space / object routing', () => {
     expect(metricText).toMatch(/[\d.] m\b/);
   });
 
-  it('surfaces a "Preliminary — partial stream" caveat for a resident-only space', async () => {
+  it('surfaces a "Preliminary: partial stream" caveat for a resident-only space', async () => {
     const { ObjectPanel } = await import('../src/ui/ObjectPanel');
     const { spaceMetrics } = await import('../src/terrain/spaceMetrics');
     const { classifyScanShape } = await import('../src/terrain/scanShape');
@@ -102,7 +102,7 @@ describe('ObjectPanel — space / object routing', () => {
     const panel = new ObjectPanel();
     panel.showSpace(space, shape);
     const text = (panel.element as unknown as FakeEl).textContent;
-    expect(text).toContain('Preliminary —');
+    expect(text).toContain('Preliminary:');
     expect(text).toContain('will change as more loads');
   });
 
@@ -170,7 +170,7 @@ describe('ObjectPanel — space / object routing', () => {
     const { classifyScanShape } = await import('../src/terrain/scanShape');
 
     const REASON =
-      "This scan reads as an interior — terrain analysis would be misleading. " +
+      "This scan reads as an interior: terrain analysis would be misleading. " +
       "Use 'Run terrain contours anyway' to override.";
     const pos = room();
     const shape = classifyScanShape(pos);

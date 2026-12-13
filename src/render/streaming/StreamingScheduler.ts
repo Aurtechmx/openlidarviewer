@@ -1835,6 +1835,9 @@ export class StreamingScheduler {
         // chunk would answer `availableColorModes()` from a different set of
         // tiles than the one the decoder settled on.
         this._cloud.noteDecodedChannels?.(decoded);
+        // A node's not-a-flag validity values settle the field for the whole
+        // source, whether or not the node is still wanted.
+        this._cloud.noteDecodedValidity?.(node.record, decoded);
         if (controller.signal.aborted) {
           store.setState(node, 'unloaded');
         } else {

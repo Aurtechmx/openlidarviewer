@@ -42,7 +42,7 @@ export const THEME_LABEL: Readonly<Record<ThemeName, string>> = {
 
 /** One-line hint shown in tooltips and the command palette. */
 export const THEME_HINT: Readonly<Record<ThemeName, string>> = {
-  dark: 'The original blue palette — deep navy panels, electric-blue accents.',
+  dark: 'The original blue palette: deep navy panels, electric-blue accents.',
   field: 'Graphite surfaces and restrained teal accents for field work.',
   'high-contrast': 'Pure black, opaque panels, solid borders and a thick focus ring.',
 };

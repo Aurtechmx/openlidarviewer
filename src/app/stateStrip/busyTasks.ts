@@ -13,7 +13,7 @@
  *
  * Once a task has run for a second, its host also shows the elapsed time (and,
  * once the progress supports one, an estimate of the time left) beside the
- * indicator. That text is hidden from assistive technology, which hears a
+ * indicator, or on the elapsed line of a run card. That text is hidden from assistive technology, which hears a
  * polite update every {@link ANNOUNCE_EVERY_MS} instead of every tick.
  */
 
@@ -126,6 +126,18 @@ function ownText(host: Element, indicator: Element): string {
   return text.trim();
 }
 
+/** Class of the run card (ui/runCard.ts), which holds its indicator a few levels down. */
+const RUN_CARD_CLASS = 'olv-run-card';
+
+/** The elapsed line of the run card around `indicator`, or null when it is not in one. */
+function runCardElapsed(indicator: Element): Element | null {
+  let node = indicator.parentElement;
+  for (let depth = 0; node && depth < 3; depth++, node = node.parentElement) {
+    if (node.classList.contains(RUN_CARD_CLASS)) return node.querySelectorAll(`.${BUSY_WAIT_CLASS}`)[0] ?? null;
+  }
+  return null;
+}
+
 /** A label fit to be spoken: the host's text, or "Working" when it has no word in it. */
 function spokenLabel(label: string): string {
   return /[\p{L}\p{N}]/u.test(label) ? label : 'Working';
@@ -154,6 +166,12 @@ export function showBusyWaits(tasks: readonly TaskActivity[], announce: (message
       announce(`${spokenLabel(t.label)}: ${text}.`);
     }
     const host = indicator.parentElement;
+    // A run card has its own line for the time, under its title.
+    const slot = runCardElapsed(indicator);
+    if (slot) {
+      if (indicatorLive(indicator) && t.elapsedMs >= WAIT_SHOWN_AFTER_MS && slot.textContent !== text) slot.textContent = text;
+      continue;
+    }
     if (!host || !indicatorLive(indicator) || t.elapsedMs < WAIT_SHOWN_AFTER_MS || !ownText(host, indicator)) continue;
     live.add(t.id);
     let wait = waits.get(t.id);

@@ -56,10 +56,10 @@ function streamCloud(easting: number, pointCount = 1_000_000) {
   };
 }
 
-describe('ported audit repro: translated same-shaped source does not inherit the override', () => {
+describe('translated same-shaped source does not inherit the override', () => {
   for (const declaresCrs of [false, true]) {
     it(`declared CRS: ${declaresCrs}`, () => {
-      // The audit's own shapes: absolute bounds, origin at the minimum corner.
+      // The shapes: absolute bounds, origin at the minimum corner.
       const cloud = (easting: number) => ({
         pointCount: 1_000_000,
         origin: [easting, 4_000_000, 50],

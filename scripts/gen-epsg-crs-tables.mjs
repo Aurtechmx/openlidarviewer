@@ -139,7 +139,7 @@ const UTM_FAMILIES = [
 /** Codes stored whole: the built-in registry's named CRS (src/convert/epsg.ts STATIC_DEFS) and the UTM bases. */
 const STATIC_CODES = [
   4326, 4269, 4267, 4258, 4283, 7844, 4167, 4490, 6318, 4978,
-  3857, 3395, 27700, 2154, 2056, 2193, 3035, 3577, 5070, 5514,
+  3857, 3395, 27700, 2154, 2056, 3794, 2193, 3035, 3577, 5070, 5514,
 ];
 
 const demSrc = readFileSync(join(ROOT, 'src/terrain/export/demGeoTiff.ts'), 'utf8');

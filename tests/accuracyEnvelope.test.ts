@@ -126,7 +126,7 @@ describe('an accuracy figure needs a sound statistic and a cited study', () => {
     }
   });
 
-  it('the audit reproduction (RMSE -1, n 0) is refused', () => {
+  it('a negative RMSE with n 0 is refused', () => {
     const d = accuracyFigureFor(scan, { id: 'audit', rmseM: -1, n: 0, sharedSolutionWithReference: true, envelope: claim.envelope } as AccuracyClaim);
     expect(d.allowed).toBe(false);
     expect(d.rmseM).toBeUndefined();

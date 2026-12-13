@@ -514,6 +514,12 @@ export function interpolateStationHeight(
   return null;
 }
 
+/** Whether a station strictly between two chainages has no height, so a grade from one to the other is not measured. */
+export function gapBetween(stations: readonly StationBandInput[], from: number, to: number): boolean {
+  const eps = 1e-6;
+  return stations.some((s) => s.height == null && s.chainage > from + eps && s.chainage < to - eps);
+}
+
 export interface RoundBandRequest {
   /** Sampled stations, ascending chainage, metres. */
   readonly stations: readonly StationBandInput[];
@@ -588,41 +594,6 @@ export function buildRoundChainageBand(req: RoundBandRequest): RoundBandLayout {
   return { columns, shown: columns.length, total: sampled.length, interval, omitted };
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// Steepest grade over a minimum base
-// ─────────────────────────────────────────────────────────────────────────────
-
-export interface BaseGrade {
-  /** Signed rise over run. */
-  readonly grade: number;
-  readonly fromChainage: number;
-  readonly toChainage: number;
-}
-
-/**
- * The steepest grade between two sampled stations at least `baseM` apart,
- * taking for each start station the nearest end station that reaches the
- * base. A pair with a gap station anywhere between them is not used.
- */
-export function steepestGradeOverBase(
-  stations: readonly StationBandInput[],
-  baseM: number,
-): BaseGrade | null {
-  let best: BaseGrade | null = null;
-  for (let i = 0; i < stations.length; i++) {
-    const a = stations[i];
-    if (a.height == null) continue;
-    for (let j = i + 1; j < stations.length; j++) {
-      const b = stations[j];
-      if (b.height == null) break;
-      const run = b.chainage - a.chainage;
-      if (run < baseM - 1e-9) continue;
-      const grade = (b.height - a.height) / run;
-      if (best == null || Math.abs(grade) > Math.abs(best.grade)) {
-        best = { grade, fromChainage: a.chainage, toChainage: b.chainage };
-      }
-      break;
-    }
-  }
-  return best;
-}
+// The steepest grade over a minimum base lives in profileSummary.ts, which the
+// panel reads too; it is re-exported here for the sheet's callers.
+export { steepestGradeOverBase, type BaseGrade } from './profileSummary';

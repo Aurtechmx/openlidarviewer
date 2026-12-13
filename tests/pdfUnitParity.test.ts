@@ -102,15 +102,16 @@ describe('space report PDF dimensions match the floor-plan panel', () => {
   const floorPlan = extractFloorPlan(pos, { upAxis: shape.up });
 
   for (const unitSystem of ['metric', 'imperial'] as const) {
-    it(`${unitSystem}: PDF "W … x D …" equals the panel's "Overall … x …"`, async () => {
+    it(`${unitSystem}: PDF "Extent of traced walls: W … x D …" equals the floor plan sheet's "Extent of traced walls: W … x D …"`, async () => {
       const bytes = await buildSpaceReportPdf({ space, name: 'Parity', floorPlan, unitSystem });
       const ops = await extractTextOps(bytes);
-      const dims = ops.find((o) => o.text.startsWith('W '))?.text ?? '';
+      // The line names what it measures, so it is not read as the scan's L x W.
+      const dims = ops.find((o) => o.text.startsWith('Extent of traced walls: W '))?.text ?? '';
       expect(dims).toMatchSnapshot();
-      const m = /^W (.+) x D (.+)$/.exec(dims);
+      const m = /^Extent of traced walls: W (.+) x D (.+)$/.exec(dims);
       expect(m).not.toBeNull();
       const svg = floorPlanSvg(floorPlan, { unitSystem });
-      const overall = /Overall (.+?) x (.+?)(?: · |<)/.exec(svg);
+      const overall = /Extent of traced walls: W (.+?) x D (.+?)(?: · |<)/.exec(svg);
       expect(overall).not.toBeNull();
       expect([m![1], m![2]]).toEqual([overall![1], overall![2]]);
     });

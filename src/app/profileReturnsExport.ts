@@ -21,11 +21,12 @@
 import { zipStoreParts, crc32 } from '../convert/zipStore';
 import { softwareLine, pointBasisOfCloud } from '../export/exportProvenanceLines';
 import { sourceDigestOf } from '../export/exportDigests';
+import { producerClassesEditedInViewer } from '../export/fullResClassGuard';
 import { lightProvenance } from '../export/lightProvenance';
 import { safeEntryName } from '../export/safeText';
 import { exportDigests, type SourceDigest } from '../science/exportDigestRecord';
 import { triggerDownload } from '../io/download';
-import { intensityNormalisationLine, type PointCloud } from '../model/PointCloud';
+import { intensityNormalisationLine, type CloudMetadata, type PointCloud } from '../model/PointCloud';
 import {
   CHUNK_ROWS, profileReturnsCsvChunks,
   profileReturnsReceiptJson,
@@ -34,9 +35,12 @@ import {
   type ProfileReturnsSource,
 } from '../render/measure/profileReturnsCsv';
 import { describeSampleBasis, describeSampleCaveat, formatCount } from '../render/measure/profileProvenance';
+import { groundComparisonCsv, groundComparisonText, type GroundComparison } from '../render/measure/groundComparisonDisplay';
 import { profileCsvRefusal, profileExportFileName, safeFileStem } from '../render/measure/profileSummary';
 import { resolveProfileVerticalReference } from '../render/measure/profileVerticalReference';
 
+import type { ChunkDecoder } from '../io/copc/copcChunkDecode';
+import type { StreamingSource } from '../render/streaming/StreamingSource';
 import type { ProfileExportContext } from './profileExportSource';
 import type { WorkbenchSectionPlot } from './profileWorkbenchSection';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
@@ -50,7 +54,7 @@ import type { ProfileReturnReader, ProfileSectionResult } from '../render/measur
  * assembled in this page, and a page that runs out of memory takes the session
  * with it.
  */
-export const MAX_RETURNS_BYTES = 1024 * 1024 * 1024;
+const MAX_RETURNS_BYTES = 1024 * 1024 * 1024;
 
 /** Milliseconds one slice may hold the main thread. */
 const SLICE_MS = 10;
@@ -59,11 +63,19 @@ const SLICE_MS = 10;
 const BLOB_BYTES = 8 * 1024 * 1024;
 
 /** What streamed rows are. Stated in the receipt and beside the saved message. */
-export const RESIDENT_ONLY_NOTE = 'resident points only: streamed points that were not loaded when the section was read are not in this file';
+const RESIDENT_ONLY_NOTE = 'resident points only: streamed points that were not loaded when the section was read are not in this file';
 
 /** A reason the export cannot be made, in words for the user. */
 export class ProfileReturnsRefusal extends Error {
   override readonly name = 'ProfileReturnsRefusal';
+}
+
+/** The open streamed scan, with what reads points from its source. */
+export interface StreamedScan {
+  readonly cloud: Pick<StreamingSource, 'kind' | 'name'>;
+  readonly decoder: ChunkDecoder | null;
+  /** Static scans open beside it. */
+  readonly statics: number;
 }
 
 /** The slice of the app this export reads. Every member is read when it is needed. */
@@ -84,6 +96,8 @@ export interface ProfileReturnsPorts {
   returnReaders(): (kind: 'static' | 'resident', id: string) => ProfileReturnReader;
   crs(): ResolvedCrs | null;
   metresPerUnit(): number | null;
+  /** The open streamed scan, or null. Absent reads as null. */
+  streamed?(): StreamedScan | null;
 }
 
 interface OpenLayer {
@@ -95,6 +109,7 @@ interface OpenLayer {
 interface SectionState {
   readonly frame: string | null;
   readonly classes: ReadonlyMap<string, { readonly source: ClassificationProvenance; readonly epoch: number; readonly cloud: PointCloud }>;
+  readonly stream: object | null;
 }
 
 /** A section's circumstances, fixed when it finished. Taken once per dock. */
@@ -104,13 +119,17 @@ export interface ProfileReturnsSnapshot {
   readonly origin: readonly [number, number, number] | null;
   readonly datum: number | null;
   readonly classOf: (layerId: string) => ClassificationProvenance;
+  /** The layer's class edit epoch as read, so any later class change (an Undo too) is seen; undefined when not read. */
+  readonly classEpochOf?: (layerId: string) => number | undefined;
   /** Display name, basis and attribute facts of each static source, as read. */
   readonly clouds: ReadonlyMap<string, PointCloud>;
   readonly readAt: string;
+  /** The streamed scan that was open throughout the read, or null. */
+  readonly stream: object | null;
 }
 
 /** The open layers by the id the section records them under. A shared id names none. */
-function openLayers(ports: ProfileReturnsPorts): Map<string, OpenLayer> {
+export function openLayers(ports: ProfileReturnsPorts): Map<string, OpenLayer> {
   const src = ports.layers();
   const out = new Map<string, OpenLayer>();
   const shared = new Set<string>();
@@ -125,14 +144,19 @@ function openLayers(ports: ProfileReturnsPorts): Map<string, OpenLayer> {
   return out;
 }
 
-/** The line, corridor, origin and datum a section is valid under, or null when the profile is gone. */
-function frameKey(ports: ProfileReturnsPorts, id: string): string | null {
+/** The line, corridor, origin, datum, units and CRS a section is valid under, or null when the profile is gone. */
+export function frameKey(ports: ProfileReturnsPorts, id: string): string | null {
   const measure = ports.measure();
   const m = measure.getMeasurements().find((x) => x.id === id);
   if (!m?.points[0] || !m.points[1]) return null;
+  const u = measure.unitFrameOf(m);
+  const crs = ports.crs();
   return JSON.stringify([
     m.points[0], m.points[1], measure.profileCorridorOf(m), measure.sceneOrigin ?? null, measure.elevationDatum ?? null,
-    measure.unitFrameOf(m).up ?? null,
+    u.up ?? null,
+    u.unitToMetres ?? null, u.verticalUnitToMetres ?? null, u.verticalUnitKnown ?? null, u.verticalUnitInvalid ?? null,
+    u.geographic ?? null, u.verticalRefused ?? null, ports.metresPerUnit(),
+    crs ? [crs.kind, crs.name, crs.epsg ?? null, crs.wkt ?? null, crs.linearUnitToMetres ?? null, crs.verticalEpsg ?? null, crs.verticalDatum ?? null, crs.verticalUnitToMetres ?? null, crs.verticalAxisDown ?? null] : null,
   ]);
 }
 
@@ -142,9 +166,12 @@ export function beginReturnsSection(ports: ProfileReturnsPorts, id: string): Sec
   for (const [layerId, { viewerId, cloud }] of openLayers(ports)) {
     const epoch = ports.classificationEpoch(viewerId);
     const state = cloud.classificationProvenance;
-    classes.set(layerId, { source: state === 'source' && epoch > 0 ? 'edited' : state, epoch, cloud });
+    // Codes of unknown origin (an earlier build changed them) are never the
+    // producer's; producer classes edited by hand in the viewer read as edited.
+    const source: ClassificationProvenance = state === 'source' && cloud.classMark?.originUnknown === true ? 'unknown' : producerClassesEditedInViewer(cloud) ? 'edited' : state;
+    classes.set(layerId, { source, epoch, cloud });
   }
-  return { frame: frameKey(ports, id), classes };
+  return { frame: frameKey(ports, id), classes, stream: ports.streamed?.()?.cloud ?? null };
 }
 
 /** Fix the section's circumstances. Call when the section has finished. */
@@ -161,8 +188,10 @@ export function finishReturnsSection(ports: ProfileReturnsPorts, id: string, bef
       // Codes edited while they were being read have no one provenance.
       return was && is && was.cloud === is.cloud && was.source === is.source && was.epoch === is.epoch ? was.source : 'unknown';
     },
+    classEpochOf: (layerId) => before.classes.get(layerId)?.epoch,
     clouds: new Map([...before.classes].filter(([layerId, c]) => after.classes.get(layerId)?.cloud === c.cloud).map(([layerId, c]) => [layerId, c.cloud])),
     readAt,
+    stream: before.stream !== null && before.stream === after.stream ? before.stream : null,
   };
 }
 
@@ -210,15 +239,18 @@ function settled(ports: ProfileReturnsPorts, id: string, section: ProfileSection
   if (up && up[0] * cut[0] + up[1] * cut[1] + up[2] * cut[2] < 1 - 1e-9) {
     return refuse('Not exported: the section was cut along a different up axis than this profile. Close the Profile Workbench and open it again.');
   }
-  if (snap.frame === null || snap.frame !== frameKey(ports, id)) {
-    return refuse('Not exported: the profile line, its corridor or the scene frame changed after this section was read. Close the Profile Workbench and open it again.');
+  const [a, b] = m.points;
+  if (!a || !b || snap.frame === null || snap.frame !== frameKey(ports, id)) {
+    return refuse('Not exported: the profile line, its corridor, its units or the scene frame changed after this section was read. Close the Profile Workbench and open it again.');
   }
   if (section.points.count === 0) return refuse('Not exported: no returns fell inside this corridor.');
-  return { summary, frame, context };
+  // Copies: the line the frame check passed, whatever the measurement does later.
+  const line: [[number, number, number], [number, number, number]] = [[a[0], a[1], a[2]], [b[0], b[1], b[2]]];
+  return { summary, frame, context, line };
 }
 
 /** Let the page draw and take input between slices, without a timer's clamp. */
-function pauser(): { pause(): Promise<void>; close(): void } {
+export function pauser(): { pause(): Promise<void>; close(): void } {
   if (typeof MessageChannel === 'undefined') return { pause: () => new Promise((r) => setTimeout(r, 0)), close: () => {} };
   const { port1, port2 } = new MessageChannel();
   let wake: (() => void) | null = null;
@@ -248,15 +280,38 @@ export interface ProfileReturnsRequest {
   readonly download?: (blob: Blob, filename: string) => void;
   readonly digestOf?: (cloud: PointCloud) => Promise<SourceDigest>;
   readonly now?: () => Date;
+  /** The ground comparison on screen, written beside the returns. */
+  readonly groundComparison?: GroundComparison | null;
+  /** Why that comparison no longer holds, or null. Read again before the files are written. */
+  readonly groundStale?: () => string | null;
   /** For tests of the bound. */
   readonly maxBytes?: number;
 }
 
-export interface ProfileReturnsSaved {
+interface ProfileReturnsSaved {
   readonly filename: string;
   readonly receipt: ProfileReturnsReceipt;
   /** One line saying what was saved, and what is not in it. */
   readonly message: string;
+}
+
+/**
+ * How a source's stored intensity differs from what it measured: the E57
+ * per-scan normalisation, or the offset and scale a point list (PTS, PTX, a
+ * text file) was given at load. Null when the stored values are the measured ones.
+ */
+function intensityStoreNote(meta: CloudMetadata | undefined): string | null {
+  const normalised = intensityNormalisationLine(meta);
+  if (normalised) return normalised;
+  const f = meta?.spectral?.intensity;
+  if (!f || (f.scale === 1 && !f.offset && f.rounded + f.clamped === 0)) return null;
+  const steps = [
+    ...(f.offset ? [`${f.offset} added`] : []),
+    ...(f.scale !== 1 ? [`scaled by ${f.scale}`] : []),
+    ...(f.rounded > 0 ? [`${f.rounded} rounded`] : []),
+    ...(f.clamped > 0 ? [`${f.clamped} clamped to 0 to 65535`] : []),
+  ];
+  return `intensity: stored for display with ${steps.join(', ')}; measured values retained where the output format holds them`;
 }
 
 /**
@@ -267,7 +322,7 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
   const { id, snapshot: snap } = r;
   const { section, filter, indices } = r.plot;
   const points = section.points;
-  const { summary, frame, context } = settled(ports, id, section, snap);
+  const { summary, frame, context, line } = settled(ports, id, section, snap);
   const generatedAt = (r.now?.() ?? new Date()).toISOString();
   const crs = ports.crs();
   const origin = snap.origin;
@@ -292,7 +347,8 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
     const cloud = s.kind === 'static' ? snap.clouds.get(s.id) : undefined;
     const digest = digests.get(s.id);
     const mask = cloud?.attributeInvalid;
-    const note = cloud?.intensity ? intensityNormalisationLine(cloud.metadata) : null;
+    const note = cloud?.intensity ? intensityStoreNote(cloud.metadata) : null;
+    const measured = cloud?.sourceIntensity;
     return {
       slot: s.slot,
       layerId: s.kind === 'static' ? s.id : streamId,
@@ -300,9 +356,12 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
       // A streamed node's codes are the ones its file holds; the per-row
       // presence bit leaves the cell blank where it carries none.
       classificationSource: s.kind === 'static' ? snap.classOf(s.id) : 'source',
+      // The format the source declares names its class codes in the name column.
+      ...(s.pointFormat !== undefined ? { pointFormat: s.pointFormat } : {}),
       ...(s.kind === 'resident' ? { streamingNodeKey: s.id } : {}),
       ...(mask && mask.length === s.pointCount ? { attributeInvalid: mask } : {}),
       ...(note ? { intensityNote: note } : {}),
+      ...(measured && measured.length === s.pointCount ? { sourceIntensity: measured } : {}),
       ...(s.kind === 'static'
         ? {
             basis: {
@@ -334,6 +393,7 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
     source: context.scanName,
     crsName: context.crs,
     crs,
+    credits: context.credits,
     digests: streamed || single ? exportDigests(streamed ? await sourceDigestOf({ key: {}, streamed: true }) : single, crs) : null,
   });
   // With no shared datum the heights stay in the scene's own frame.
@@ -344,7 +404,6 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
   });
   const at = (p: readonly [number, number, number]): [number, number, number] =>
     origin ? [p[0] + origin[0], p[1] + origin[1], p[2] + origin[2]] : [p[0], p[1], p[2]];
-  const line = JSON.parse(snap.frame!) as [[number, number, number], [number, number, number]];
   const rows = profileReturnsCsvChunks(points, {
     measurementId: id,
     measurementName: summary.name,
@@ -434,12 +493,23 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
   // The digest and the slices took time: a scan closed or a line moved since
   // refuses the file as it would have refused the press.
   settled(ports, id, section, snap);
+  const stale = r.groundComparison ? r.groundStale?.() ?? null : null;
+  if (stale !== null) throw new ProfileReturnsRefusal(`Not exported: ${stale} Export again.`);
 
   const stem = returnsStem(context.scanName, summary.name);
   const json = encoder.encode(profileReturnsReceiptJson(receipt) + '\n');
   const zip = zipStoreParts<Blob | Uint8Array<ArrayBuffer>>([
     { name: `${stem}.csv`, size, crc: () => crc, parts: [...blobs, ...pending] },
     { name: `${stem}.receipt.json`, size: json.length, crc: () => crc32(json), parts: [json] },
+    ...(r.groundComparison
+      ? [
+          { name: `${stem}-ground-comparison.csv`, text: groundComparisonCsv(r.groundComparison) },
+          { name: `${stem}-ground-comparison.txt`, text: groundComparisonText(r.groundComparison) },
+        ].map(({ name, text }) => {
+          const bytes = encoder.encode(text);
+          return { name, size: bytes.length, crc: () => crc32(bytes), parts: [bytes] };
+        })
+      : []),
   ]);
   const filename = `${stem}.zip`;
   (r.download ?? triggerDownload)(new Blob(zip, { type: 'application/zip' }), filename);
@@ -447,7 +517,7 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
   const c = receipt.coordinates;
   const blank = c.blankEvicted + c.blankUnavailable + c.blankUnmatched;
   const notes = [
-    `Saved ${filename} with ${formatCount(points.count)} ${points.count === 1 ? 'return' : 'returns'} and the receipt.`,
+    `Saved ${filename} with ${formatCount(points.count)} ${points.count === 1 ? 'return' : 'returns'} and the receipt${r.groundComparison ? ', with the ground comparison' : ''}.`,
     blank > 0 ? `${formatCount(blank)} ${blank === 1 ? 'row has' : 'rows have'} no coordinate: the source is no longer loaded, or has changed.` : null,
     streamed && section.streamingComplete !== true ? `Streamed: ${RESIDENT_ONLY_NOTE}.` : null,
   ];

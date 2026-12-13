@@ -10,12 +10,14 @@
  * (CRS only when known, etc.).
  */
 
+import { creditLines } from '../model/sourceCredit';
 import { BOUNDING_BOX_ESTIMATE } from '../analysis/streamingExtentRows';
 import type { ReportDatasetRow, ReportTerrainSummary } from './types';
 import { HEIGHT_INCLUDES_NOISE_SUFFIX, HEIGHT_UNIT_GAP_SUFFIX, type HeightUnitGap } from '../geo/height';
-import { CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
+import { CLASS_ORIGIN_UNKNOWN_TEXT, CLASSES_EDITED_IN_VIEWER_TEXT, CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
 import { sourceSha256Text, type ExportDigests } from '../science/exportDigestRecord';
-import { crsOriginVerticalPhrase } from '../science/crsOrigin';
+import { crsSourceSentence } from '../science/crsOrigin';
+import { heightsInPhrase, linearUnitName } from '../units/units';
 
 /** What `buildDatasetSummary` needs to know about the scan. */
 export interface MetadataInputs {
@@ -66,11 +68,17 @@ export interface MetadataInputs {
   readonly classificationDerived?: boolean;
   /** The source classes were cleared in the viewer. */
   readonly classificationCleared?: boolean;
+  /** Source codes of unknown origin: an earlier OpenLiDARViewer build changed them. */
+  readonly classificationOriginUnknown?: boolean;
+  /** The producer's classes, edited by hand in the viewer (this session or an earlier one). */
+  readonly classificationHandEdited?: boolean;
   /** `methodRegistry` id@version of the classifier behind derived codes. */
   readonly classificationMethod?: string;
   /** CRS label + linear unit when the source carries projection metadata. */
   readonly crsName?: string;
   readonly crsUnit?: string;
+  /** The heights' unit, set only when it differs from `crsUnit`. */
+  readonly crsVerticalUnit?: string;
   /** Source-file digest and CRS origin; absent rows when the caller resolved none. */
   readonly digests?: ExportDigests;
   /**
@@ -145,6 +153,17 @@ export interface MetadataInputs {
 function formatSourceUnits(n: number): string {
   if (!Number.isFinite(n)) return 'unknown';
   return `${n.toFixed(1)} (source units)`;
+}
+
+/**
+ * The resident share as whole percent. Rounded, but a partial load never reads
+ * "100" and a started one never "0": 99.6% is "99", 0.3% is "<1".
+ */
+export function loadedPercent(resident: number, total: number): string {
+  if (resident >= total) return '100';
+  const share = (resident / total) * 100;
+  if (share < 0.5) return '<1';
+  return String(Math.min(99, Math.round(share)));
 }
 
 /**
@@ -265,6 +284,8 @@ function classificationValue(inputs: MetadataInputs): string {
   if (!inputs.hasClassification) return 'No';
   const parts: string[] = [];
   if (inputs.classificationCleared) parts.push(CLEARED_CLASS_NOTE);
+  if (inputs.classificationOriginUnknown) parts.push(`origin unknown (${CLASS_ORIGIN_UNKNOWN_TEXT})`);
+  else if (inputs.classificationHandEdited) parts.push(CLASSES_EDITED_IN_VIEWER_TEXT);
   if (inputs.classificationDerived) {
     parts.push(`derived by the viewer (heuristic${inputs.classificationMethod ? `, ${inputs.classificationMethod}` : ''})`);
   }
@@ -279,7 +300,7 @@ function classificationValue(inputs: MetadataInputs): string {
       parts.push(`${(u * 100).toFixed(1)} % ASPRS code 0/1 (unclassified${scope})`);
     }
   }
-  return parts.length > 0 ? `Yes — ${parts.join('; ')}` : 'Yes';
+  return parts.length > 0 ? `Yes: ${parts.join('; ')}` : 'Yes';
 }
 
 /**
@@ -297,11 +318,12 @@ export function buildDatasetSummary(inputs: MetadataInputs): readonly ReportData
   if (scopeNote) {
     rows.push({
       label: 'Class filter',
-      value: `${scopeNote} — figures below are full-cloud`,
+      value: `${scopeNote}: figures below are full-cloud`,
     });
   }
   rows.push(
     { label: 'File',   value: inputs.fileName },
+    ...creditLines(inputs.digests?.credits).map((value) => ({ label: 'Source credit', value })),
     { label: 'Format', value: inputs.format },
     {
       label: 'Points',
@@ -331,20 +353,18 @@ export function buildDatasetSummary(inputs: MetadataInputs): readonly ReportData
   if (sr && Number.isFinite(sr.points) && sr.points > 0) {
     const total = inputs.sourcePointCount;
     const pct =
-      total !== null && Number.isFinite(total) && total > 0
-        ? Math.min(100, Math.round((sr.points / total) * 100))
-        : Number.NaN;
+      total !== null && Number.isFinite(total) && total > 0 ? loadedPercent(sr.points, total) : null;
     const nodePart =
       Number.isFinite(sr.totalNodes) && sr.totalNodes > 0
         ? ` · ${sr.nodes}/${sr.totalNodes} nodes`
         : '';
-    const pctPart = Number.isFinite(pct) ? ` (${pct}%${nodePart})` : '';
+    const pctPart = pct !== null ? ` (${pct}%${nodePart})` : '';
     rows.push({
       label: 'Loaded',
       value:
         total === null
-          ? `${formatCompactCount(sr.points)} resident, source total unknown — streaming preview`
-          : `${formatCompactCount(sr.points)} of ${formatCompactCount(total)} pts${pctPart} — streaming preview`,
+          ? `${formatCompactCount(sr.points)} resident, source total unknown: streaming preview`
+          : `${formatCompactCount(sr.points)} of ${formatCompactCount(total)} pts${pctPart}: streaming preview`,
     });
   }
   // FAIL CLOSED on an unconfirmed linear unit. When the CRS declares no real
@@ -393,13 +413,14 @@ export function buildDatasetSummary(inputs: MetadataInputs): readonly ReportData
   // The dedicated "Units — Unconfirmed …" warning above already states the unit
   // status, so skip the redundant `crsUnit` row (which would read "unknown").
   if (!unitsUnconfirmed && inputs.crsUnit) {
-    rows.push({ label: 'Units', value: inputs.crsUnit });
+    const heights = inputs.crsVerticalUnit ? `; ${heightsInPhrase(inputs.crsVerticalUnit)}` : '';
+    rows.push({ label: 'Units', value: `${linearUnitName(inputs.crsUnit)}${heights}` });
   }
   if (inputs.digests) {
     const o = inputs.digests.crsOrigin;
     rows.push(
       { label: 'Source SHA-256', value: sourceSha256Text(inputs.digests) },
-      { label: 'CRS origin', value: `${o.source}, ${o.epsg}; ${crsOriginVerticalPhrase(o)}` },
+      { label: 'CRS origin', value: crsSourceSentence(o) },
     );
   }
   return rows;

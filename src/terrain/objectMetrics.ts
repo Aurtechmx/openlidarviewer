@@ -9,7 +9,8 @@
  *     for reference;
  *   - envelope volume (the OBB volume) — an honest bound, NOT a solid volume
  *     (a point cloud has no watertight interior; that needs a mesh);
- *   - median nearest-neighbour spacing — the scan's effective resolution;
+ *   - a nearest-neighbour spacing estimate (see `medianSpacingM` for its
+ *     limits; reports show the areal spacing from density instead);
  *   - angular coverage: the fraction of direction bins around the point set's
  *     centroid that have returns. It describes the SHAPE of the point set, not
  *     how much of the object was captured: a sheet (a terrain tile, a wall, a
@@ -44,7 +45,14 @@ export interface ObjectMetrics {
   readonly envelopeVolumeM3: number;
   /** OBB surface area 2(LW+LH+WH) — a bounding-box approximation, not the mesh skin. */
   readonly surfaceAreaM2: number;
-  /** Median nearest-neighbour distance (scan resolution). */
+  /**
+   * Nearest-neighbour spacing estimate: the median nearest-neighbour distance
+   * of a strided probe, scaled by √(P/N). The scaling assumes the points lie
+   * like a random sample on one surface, so on a regularly scanned or layered
+   * cloud it reads well below the true median nearest-neighbour distance
+   * (12.0 cm against 20.6 cm on a multi-return airborne tile). The panel and
+   * the report show the areal spacing from density instead.
+   */
   readonly medianSpacingM: number;
   /**
    * 0..100. Share of the 24x12 direction bins around the centroid with
@@ -69,6 +77,15 @@ export const ANGULAR_COVERAGE_HINT =
   'returns. It follows the shape of the scan: a flat or sheet-like surface fills ' +
   'only part of the sphere however completely it was captured.';
 
+/**
+ * Angular coverage counts bins hit, so a strided subset loses directions with
+ * few returns and reads lower than every loaded point would. Printed whenever
+ * the object report measures a subset of the loaded points.
+ */
+export const ANGULAR_SUBSET_CAVEAT =
+  'Angular coverage is counted on the same subset and can read much lower than on every loaded point: ' +
+  'directions with few returns drop out of a thinned sample.';
+
 /** Kept verbatim from the panel: the envelope volume is not a solid volume. */
 /**
  * The oriented box is fitted by PCA, which on a broadly flat or symmetric point
@@ -84,11 +101,11 @@ export const OBJECT_ORIENTED_UNVALIDATED_HINT =
   + 'sets, so treat this as an unvalidated estimate rather than a measured extent.';
 
 export const OBJECT_ENVELOPE_VOLUME_HINT =
-  'Bounding envelope — not a solid volume. A point cloud has no watertight interior.';
+  'Bounding envelope: not a solid volume. A point cloud has no watertight interior.';
 
 /** Kept verbatim from the panel: the surface area is the envelope's skin. */
 export const OBJECT_SURFACE_AREA_HINT =
-  'Bounding-box surface area (approximate) — the envelope’s skin, not the ' +
+  'Bounding-box surface area (approximate): the envelope’s skin, not the ' +
   'object’s true (mesh) surface.';
 
 export interface ObjectMetricsParams {
@@ -292,7 +309,7 @@ export function objectMetrics(
   // over the same surface. For uniform sampling of a 2-D manifold (what a
   // scanned surface is) spacing scales as 1/√density, so the scan's spacing is
   // the probe's × √(P/N). Without this the figure was inflated ~√(N/P) — e.g.
-  // ~5.5× on a 60 k gather probed at 2 000 (the v0.4.3 audit finding). N is
+  // ~5.5× on a 60 k gather probed at 2 000. N is
   // the caller-supplied source count when the gather is itself a stride.
   const fullCount = Math.max(
     n,

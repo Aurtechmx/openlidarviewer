@@ -54,6 +54,7 @@ export type LocalOocResponseMessage =
   | { readonly type: 'phase'; readonly phase: LocalOocPhase }
   | { readonly type: 'done'; readonly result: LocalOocBuildResult }
   | { readonly type: 'digest'; readonly digest: string | null }
+  | { readonly type: 'digest-progress'; readonly bytesHashed: number; readonly totalBytes: number }
   | { readonly type: 'error'; readonly message: string; readonly name?: string };
 
 /** What the caller asks the worker to hash. */
@@ -62,6 +63,7 @@ export interface LocalOocDigestRequest {
   /** The byte count the header declared; a shorter file digests to null. */
   readonly fileBytes: number;
   readonly signal?: AbortSignal;
+  readonly onProgress?: (p: { readonly bytesHashed: number; readonly totalBytes: number }) => void;
 }
 
 /**
@@ -94,6 +96,10 @@ export class LocalOocIndexerClient {
       request.signal?.addEventListener('abort', onAbort, { once: true });
       worker.onmessage = (event: MessageEvent<LocalOocResponseMessage>): void => {
         const message = event.data;
+        if (message.type === 'digest-progress') {
+          request.onProgress?.(message);
+          return;
+        }
         if (message.type === 'digest') {
           cleanup();
           resolve(message.digest);

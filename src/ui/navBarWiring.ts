@@ -114,8 +114,8 @@ export function createNavBarWiring(deps: NavBarWiringDeps): NavBarWiring {
           if (reason !== 'toggle') return;
           deps.toast(
             active
-              ? 'Plan view on — top down, parallel projection.'
-              : 'Plan view off — previous view restored.',
+              ? 'Plan view on: top down, parallel projection.'
+              : 'Plan view off: previous view restored.',
           );
         },
       });

@@ -593,7 +593,7 @@ describe('rule 4 — the field is additive, so an older session still loads', ()
     expect(loadProvenance(good)!.sources.map((s) => s.layerId)).toEqual(['real-id']);
   });
 
-  it('caps the sources a hostile file can carry', () => {
+  it('refuses more sources than one record may carry', () => {
     const rec = JSON.parse(serializeProfileProvenance(buildProfileProvenance(input())));
     rec.sources = Array.from({ length: MAX_PROVENANCE_SOURCES * 3 }, (_, i) => ({
       layerId: `l${i}`,
@@ -604,6 +604,6 @@ describe('rule 4 — the field is additive, so an older session still loads', ()
       contributed: true,
       residency: null,
     }));
-    expect(loadProvenance(rec)!.sources.length).toBe(MAX_PROVENANCE_SOURCES);
+    expect(() => loadProvenance(rec)).toThrow(/sources in one profile record/);
   });
 });

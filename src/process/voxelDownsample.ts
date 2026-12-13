@@ -1,4 +1,5 @@
-import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, PointCloud } from '../model/PointCloud';
+import { inheritSource } from '../model/sourceCredit';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, PointCloud } from '../model/PointCloud';
 import { sourcePositions } from '../model/pointFrames';
 import { withLinkageUnavailable } from '../model/OrganizedRange';
 
@@ -98,7 +99,11 @@ export function voxelDownsample(cloud: PointCloud, voxelSize: number): PointClou
       if (returnNumber !== undefined) acc.firstReturnNumber[slot] = returnNumber[i];
       if (returnCount !== undefined) acc.firstReturnCount[slot] = returnCount[i];
       if (pointSourceId !== undefined) acc.firstSourceId[slot] = pointSourceId[i];
-      if (gpsTime !== undefined) acc.firstGpsTime[slot] = gpsTime[i];
+    }
+    if (gpsTime !== undefined) {
+      // A time the source marks invalid is held as NaN, so the voxel takes its first valid time, or stays marked invalid.
+      const t = (bits & ATTR_TIME_INVALID) !== 0 ? NaN : gpsTime[i];
+      if (acc.counts[slot] === 0 || (mask !== undefined && Number.isNaN(acc.firstGpsTime[slot]))) acc.firstGpsTime[slot] = t;
     }
     acc.counts[slot]++;
   }
@@ -171,14 +176,19 @@ export function emitVoxelCloud(cloud: PointCloud, out: number, acc: VoxelSums): 
     if (outReturnNumber !== undefined) outReturnNumber[s] = acc.firstReturnNumber[s];
     if (outReturnCount !== undefined) outReturnCount[s] = acc.firstReturnCount[s];
     if (outSourceId !== undefined) outSourceId[s] = acc.firstSourceId[s];
-    if (outGpsTime !== undefined) outGpsTime[s] = acc.firstGpsTime[s];
+    if (outGpsTime !== undefined) {
+      const t = acc.firstGpsTime[s];
+      if (outInvalid && Number.isNaN(t)) { outGpsTime[s] = 0; outInvalid[s] |= ATTR_TIME_INVALID; } else outGpsTime[s] = t;
+    }
   }
 
-  return new PointCloud({
+  const reduced = inheritSource(new PointCloud({
     positions: outPositions,
     colors: outColors,
     intensity: outIntensity,
     classification: outClass,
+    // Each centroid keeps a first member's code, so the codes keep their origin.
+    classMark: cloud.classMark,
     returnNumber: outReturnNumber,
     returnCount: outReturnCount,
     pointSourceId: outSourceId,
@@ -205,7 +215,9 @@ export function emitVoxelCloud(cloud: PointCloud, out: number, acc: VoxelSums): 
     // to degrade to: a station IS a record range, and no range describes a
     // scatter. `acquisitionStations` is left unset (not passed here at all)
     // rather than copied and left stale.
-  });
+  }), cloud);
+  if (cloud.derivedClassificationFrameInvalid) reduced.markDerivedClassificationFrameInvalid();
+  return reduced;
 }
 
 /** Slots the accumulator starts with; it doubles as voxels are first seen. */

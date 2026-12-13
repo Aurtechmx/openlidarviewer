@@ -138,7 +138,7 @@ export function splitReliability(
       n: interpErrors.length,
       withinFraction: interpErrors.length > 0 ? interpWithin / interpErrors.length : Number.NaN,
       calibrated: false,
-      note: 'Model-based support over interpolated cells — not a calibrated reliability.',
+      note: 'Model-based support over interpolated cells: not a calibrated reliability.',
     },
   };
 }

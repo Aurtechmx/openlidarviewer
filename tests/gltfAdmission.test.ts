@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
 import { loadGltf, MAX_GLTF_VERTICES } from '../src/io/loadGltf';
-import { describeLoadError } from '../src/io/loadErrors';
 
 /**
  * Lay out GLB chunks exactly as given: the header length is `declared` when
@@ -108,14 +107,15 @@ describe('loadGltf — admission by declared accessor size', () => {
   });
 });
 
-describe('loadGltf — Draco is refused, never fetched', () => {
+describe('loadGltf: a file that lists Draco but compresses no primitive', () => {
   const draco = (where: 'used' | 'required'): object =>
     doc(
       { count: 3 },
       where === 'used' ? { extensionsUsed: ['KHR_draco_mesh_compression'] } : { extensionsRequired: ['KHR_draco_mesh_compression'], extensionsUsed: ['KHR_draco_mesh_compression'] },
     );
 
-  test.each(['used', 'required'] as const)('extensions%s with KHR_draco_mesh_compression is a clear LoadError', async (where) => {
+  // Draco-compressed primitives are covered in loadGltfDraco.test.ts.
+  test.each(['used', 'required'] as const)('extensions%s with KHR_draco_mesh_compression is read as an uncompressed file, with no request', async (where) => {
     const calls: string[] = [];
     const realFetch = globalThis.fetch;
     globalThis.fetch = ((input: unknown) => {
@@ -123,9 +123,8 @@ describe('loadGltf — Draco is refused, never fetched', () => {
       return Promise.reject(new Error('no network in tests'));
     }) as typeof fetch;
     try {
-      const err = await loadGltf(glb(draco(where)), 'glb').catch((e: unknown) => e);
-      expect(err).toMatchObject({ name: 'LoadError', category: 'unsupported-format' });
-      expect(describeLoadError(err)).toMatch(/Draco decoder is not bundled/);
+      const pc = await loadGltf(glb(draco(where)), 'glb');
+      expect(pc.pointCount).toBe(3);
     } finally {
       globalThis.fetch = realFetch;
     }
@@ -143,7 +142,7 @@ describe('loadGltf — accessor data is physically backed', () => {
 
   test('nonzero offsets and a final unpadded element round-trip exactly', async () => {
     const pc = await loadGltf(glb(strided(32), bin), 'glb');
-    expect([...pc.positions]).toEqual([1, 2, 3, 4, 5, 6]);
+    expect([...pc.positions].map((v, i) => v + pc.origin[i % 3])).toEqual([1, 2, 3, 4, 5, 6]);
   });
 
   test.each([
@@ -242,7 +241,7 @@ describe('loadGltf — bounded copies of backed accessors', () => {
   }
   test('shares ordinary buffer storage and admits a duplicate at the exact allowance', async () => {
     const pc = await interleaved(1, 2);
-    expect([...pc.positions]).toEqual([1, 2, 3, 4, 5, 6]);
+    expect([...pc.positions].map((v, i) => v + pc.origin[i % 3])).toEqual([1, 2, 3, 4, 5, 6]);
     expect(pc.normals && [...pc.normals]).toEqual([0, 0, 1, 0, 0, 1]);
   });
   test('refuses excess copies, including unused accessors, before the parser allocates them', async () => {

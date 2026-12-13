@@ -154,15 +154,16 @@ export function mergePlacedBounds(
 }
 
 /**
- * Whether a terrain export may be anchored at a contributing layer's OWN origin.
+ * Whether a terrain export may be anchored at one origin.
  *
  * The gather folds each contributor's project placement into its positions, so
  * a contributor carrying a non-identity placement puts the surface in the
- * PROJECT frame, whose origin is not the layer's. One visible placed layer beside
- * a hidden anchor passed a same-origin check on its own, and the export was
- * anchored at that layer's origin, translating every coordinate by the
- * placement offset. True only when no contributor is placed and all share one
- * source origin; the caller then publishes no origin rather than a wrong one.
+ * PROJECT frame, whose origin is not the layer's. A lone contributor is always
+ * anchorable: its placement is a pure translation in the one CRS the frame
+ * shares, so the export is anchored at its origin less that placement (the
+ * project origin, see `terrainExportOrigin`). With several contributors, true
+ * only when none is placed and all share one source origin; the caller then
+ * publishes no origin rather than a wrong one.
  */
 export function contributorsShareOneOrigin(
   entries: ReadonlyArray<{
@@ -170,8 +171,32 @@ export function contributorsShareOneOrigin(
     readonly cloud: { readonly sourceOrigin?: readonly [number, number, number] | null };
   }>,
 ): boolean {
+  if (entries.length === 1) return true;
   if (entries.some((e) => e.placement != null && !isIdentityPlacement(e.placement))) return false;
   const os = entries.map((e) => e.cloud.sourceOrigin)
     .filter((o): o is readonly [number, number, number] => Array.isArray(o));
   return os.every((o) => o[0] === os[0][0] && o[1] === os[0][1] && o[2] === os[0][2]);
+}
+
+/**
+ * Whether the export anchor (the active scan) is one of the layers the gather
+ * read. With the active scan hidden, locked or isolated away, the surface is
+ * another scan's, so the active scan's origin and CRS must not place it.
+ * A null anchor (streamed scan, or none) is not judged here.
+ */
+export function anchorIsContributor(entries: ReadonlyArray<{ readonly cloud: unknown }>, anchor: unknown): boolean {
+  return anchor == null || entries.some((e) => e.cloud === anchor);
+}
+
+type ContributorEntry = Parameters<typeof contributorsShareOneOrigin>[0][number];
+
+/**
+ * Whether a terrain export may be anchored at `anchor`'s own origin, judged on
+ * `entries`: the layers a run read, looked up by the ids it recorded (an id no
+ * longer loaded is `undefined`). A layer read and since closed leaves the
+ * frame unknown, so the answer is false.
+ */
+export function anchoredOnReadLayers(entries: ReadonlyArray<ContributorEntry | undefined>, anchor: unknown): boolean {
+  const kept = entries.filter((e): e is ContributorEntry => e !== undefined);
+  return kept.length === entries.length && contributorsShareOneOrigin(kept) && anchorIsContributor(kept, anchor);
 }

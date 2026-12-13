@@ -76,7 +76,7 @@ const PRESETS: Readonly<Record<TerrainWorkflowPresetId, TerrainWorkflowPreset>> 
     id: 'terrain',
     label: 'Terrain',
     description:
-      'General bare-earth reading — height colours over the full site, balanced depth shading',
+      'General bare-earth reading: height colours over the full site, balanced depth shading',
     colorMode: 'elevation',
     edlPresetId: 'balanced',
     pointSize: 2,
@@ -88,7 +88,7 @@ const PRESETS: Readonly<Record<TerrainWorkflowPresetId, TerrainWorkflowPreset>> 
     id: 'construction',
     label: 'Construction',
     description:
-      'Site / progress review — true RGB with crisp structural edges on a neutral light sky',
+      'Site / progress review: true RGB with crisp structural edges on a neutral light sky',
     colorMode: 'rgb',
     edlPresetId: 'inspection',
     pointSize: 2.5,
@@ -100,7 +100,7 @@ const PRESETS: Readonly<Record<TerrainWorkflowPresetId, TerrainWorkflowPreset>> 
     id: 'mining',
     label: 'Mining',
     description:
-      'Pits, benches and stockpiles — untrimmed height band so floors and crests keep contrast',
+      'Pits, benches and stockpiles: untrimmed height band so floors and crests keep contrast',
     colorMode: 'elevation',
     edlPresetId: 'inspection',
     pointSize: 2,
@@ -112,7 +112,7 @@ const PRESETS: Readonly<Record<TerrainWorkflowPresetId, TerrainWorkflowPreset>> 
     id: 'forestry',
     label: 'Forestry',
     description:
-      'Canopy structure — soft depth shading so height colours dominate, deep teal backdrop',
+      'Canopy structure: soft depth shading so height colours dominate, deep teal backdrop',
     colorMode: 'elevation',
     edlPresetId: 'subtle',
     pointSize: 2,
@@ -124,7 +124,7 @@ const PRESETS: Readonly<Record<TerrainWorkflowPresetId, TerrainWorkflowPreset>> 
     id: 'hydrology',
     label: 'Hydrology',
     description:
-      'Drainage and low relief — untrimmed height band resolves subtle channels, blueprint sky',
+      'Drainage and low relief: untrimmed height band resolves subtle channels, blueprint sky',
     colorMode: 'elevation',
     edlPresetId: 'balanced',
     pointSize: 2,
@@ -136,7 +136,7 @@ const PRESETS: Readonly<Record<TerrainWorkflowPresetId, TerrainWorkflowPreset>> 
     id: 'archaeology',
     label: 'Archaeology',
     description:
-      'Micro-relief hunting — strongest depth-edge shading (the live stand-in for hillshade), fine fixed points',
+      'Micro-relief hunting: strongest depth-edge shading (the live stand-in for hillshade), fine fixed points',
     colorMode: 'elevation',
     edlPresetId: 'inspection',
     pointSize: 1.5,

@@ -17,7 +17,7 @@
 
 import type { CrsInfo } from '../io/crs';
 import { sceneUpAxisPolicy, type SourceFormat } from '../io/sniffFormat';
-import { datasetIdentity, type CrsService } from '../geo/CrsService';
+import { resolveLayerCrs, type CrsService } from '../geo/CrsService';
 import { elevationWorkflowRefusal, spatialContextFrom, type SpatialContext } from '../geo/SpatialContext';
 import { truncationOf, type Truncation } from '../io/truncation';
 import {
@@ -97,12 +97,12 @@ function epochUpAxisContractHolds(a: EpochFrameInput, b: EpochFrameInput): boole
 /** Compare-panel lines shown when the two epochs cannot be compared. */
 export function epochUnitMismatchLines(header: string, reason: EpochRefusal = 'vertical-unit', frameReason?: string): string[] {
   if (reason === 'frame') {
-    return [header, `Cannot compare — ${frameReason ?? 'an epoch is in a frame elevation workflows refuse.'}`];
+    return [header, `Cannot compare: ${frameReason ?? 'an epoch is in a frame elevation workflows refuse.'}`];
   }
   if (reason === 'up-axis') {
     return [
       header,
-      'Cannot compare — the change pipeline measures elevation on Z, and at least one ' +
+      'Cannot compare: the change pipeline measures elevation on Z, and at least one ' +
         'of these epochs is a mesh format with no declared up-axis. Comparing them ' +
         'could difference a horizontal axis and report it as height change. ' +
         'Re-export both epochs in a Z-up survey format first.',
@@ -114,7 +114,7 @@ export function epochUnitMismatchLines(header: string, reason: EpochRefusal = 'v
     // mismatch, a scale resolved on one side only, and a declared but
     // degenerate factor. Naming only the mismatch would have described the
     // other two wrongly.
-    'Cannot compare — the two epochs are not on a common vertical scale: they ' +
+    'Cannot compare. The two epochs are not on a common vertical scale: they ' +
       'declare different vertical units, or only one of them states a usable ' +
       'unit at all. Declare the missing frame (a CRS override in the Inspector ' +
       'names the unit), or re-export both in one declared vertical unit.',
@@ -126,9 +126,16 @@ export function epochUnitMismatchLines(header: string, reason: EpochRefusal = 'v
  * frames: a difference between them would measure the frames, not the ground.
  */
 function localFrameRefusal(a: SpatialContext, b: SpatialContext): string | null {
-  if (!a.localFrameName || !b.localFrameName) return null;
-  if (!compareSpatialFrames(a, b).horizontalFrameConflict) return null;
-  return `the epochs are in different local frames (${a.localFrameName} vs ${b.localFrameName}).`;
+  if (a.localFrameName && b.localFrameName) {
+    if (!compareSpatialFrames(a, b).horizontalFrameConflict) return null;
+    return `the epochs are in different local frames (${a.localFrameName} vs ${b.localFrameName}).`;
+  }
+  // Two EPSG codes that name different horizontal frames (two UTM zones, say):
+  // a difference would measure the offset between the zones, not the ground.
+  if (typeof a.epsg === 'number' && typeof b.epsg === 'number' && a.epsg !== b.epsg && compareSpatialFrames(a, b).horizontalFrameConflict) {
+    return `the epochs are in different coordinate systems (EPSG:${a.epsg} vs EPSG:${b.epsg}).`;
+  }
+  return null;
 }
 
 /** Resolve both epochs' frames (override-aware) and the comparability verdict. */
@@ -137,12 +144,8 @@ export function prepareEpochFrames(
   a: EpochFrameInput,
   b: EpochFrameInput,
 ): PreparedEpochFrames {
-  const ctxA = spatialContextFrom(
-    crsService.resolveFor({ name: a.name, detected: a.metadata?.crs ?? undefined, source: 'las-vlr', identity: datasetIdentity(a) }),
-  );
-  const ctxB = spatialContextFrom(
-    crsService.resolveFor({ name: b.name, detected: b.metadata?.crs ?? undefined, source: 'las-vlr', identity: datasetIdentity(b) }),
-  );
+  const ctxA = spatialContextFrom(resolveLayerCrs(crsService, a));
+  const ctxB = spatialContextFrom(resolveLayerCrs(crsService, b));
   // A depth-down, geocentric or Web Mercator epoch is refused before anything
   // else: d = (after − before) would read a depth decrease (a physical rise) as
   // a loss, and the other two have no ground-metre plane to grid on.

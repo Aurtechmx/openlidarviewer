@@ -121,7 +121,12 @@ export async function createSigningKey(
   const jwk = toPublicKeyJwk(await s.exportKey('jwk', pair.publicKey));
   if (!jwk) throw new SigningError('The generated key was not usable.');
   const keyId = await publicKeyThumbprint(jwk);
-  const stored = await backend.add({ privateKey: pair.privateKey, publicKey: jwk, keyId, createdAt });
+  let stored: boolean;
+  try {
+    stored = await backend.add({ privateKey: pair.privateKey, publicKey: jwk, keyId, createdAt });
+  } catch (e) {
+    throw storeFailure(e);
+  }
   if (!stored) {
     const winner = await loadSigningKey(backend);
     if (winner) return winner;
@@ -133,6 +138,19 @@ export async function createSigningKey(
   // ID. The answer does not change what happens next, so it is not awaited.
   void requestPersistentStorage();
   return { privateKey: pair.privateKey, publicKey: jwk, keyId };
+}
+
+/**
+ * The error to show when the store would not take the new key. Some browsers
+ * cannot store a CryptoKey at all: WebKit on macOS throws DataCloneError from
+ * the IndexedDB add.
+ */
+function storeFailure(e: unknown): SigningError {
+  if (e instanceof SigningError) return e;
+  if ((e as { name?: unknown } | null)?.name === 'DataCloneError') {
+    return new SigningError('This browser cannot keep a signing key: its storage refused the key. Reports stay unsigned.');
+  }
+  return new SigningError('The signing key could not be saved in this browser. Reports stay unsigned.');
 }
 
 /**

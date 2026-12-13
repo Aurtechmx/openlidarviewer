@@ -115,9 +115,9 @@ export function whyNotSentence(
     ? `; ${derivativeEstimateCellClause(features.derivativeSupportCause[i] === DERIVATIVE_CAUSE_BOUNDARY)}`
     : '';
   if (result.eligible) {
-    return `Column ${cell.col}, row ${cell.row}: eligible — at least one neighbouring move is within the declared limits${estimate}.`;
+    return `Column ${cell.col}, row ${cell.row}: eligible. At least one neighbouring move is within the declared limits${estimate}.`;
   }
   const detail = result.reasons.map((r) => r.detail).join('; ');
   const prefix = result.category === 'unknown' ? 'withheld (insufficient evidence)' : 'blocked';
-  return `Column ${cell.col}, row ${cell.row}: ${prefix} — ${detail}${estimate}.`;
+  return `Column ${cell.col}, row ${cell.row}: ${prefix}, ${detail}${estimate}.`;
 }

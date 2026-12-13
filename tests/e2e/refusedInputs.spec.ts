@@ -24,22 +24,13 @@ function glb(doc: object): Uint8Array {
   return out;
 }
 
-test('a GLB that lists Draco mesh compression is refused with the reason', async ({ page }) => {
+// Draco-compressed files open: see gltfDraco.spec.ts.
+test('a GLB that requires meshopt compression is refused with the reason', async ({ page }) => {
   await page.goto('/?test=1');
-  const draco = 'KHR_draco_mesh_compression';
-  await dropBytes(page, glb({ asset: { version: '2.0' }, extensionsUsed: [draco], extensionsRequired: [draco] }), 'draco.glb');
+  await dropBytes(page, glb({ asset: { version: '2.0' }, extensionsRequired: ['EXT_meshopt_compression'] }), 'meshopt.glb');
   const toast = page.locator('.olv-toast');
   await expect(toast).toHaveClass(/olv-toast-error/, { timeout: 20_000 });
-  await expect(toast).toContainText('uses Draco mesh compression (KHR_draco_mesh_compression)');
-  await expect(toast).toContainText('The Draco decoder is not bundled with this viewer and no decoder is downloaded');
-  await expect(toast).toContainText('Re-export the model without Draco compression, or as a PLY or OBJ file.');
+  await expect(toast).toContainText('requires meshopt compression, which this viewer does not decode');
   // Nothing opened: the empty state stays.
   await expect(page.locator('.olv-layer')).toHaveCount(0);
-});
-
-test('a GLB that only lists Draco as used is refused too', async ({ page }) => {
-  await page.goto('/?test=1');
-  await dropBytes(page, glb({ asset: { version: '2.0' }, extensionsUsed: ['KHR_draco_mesh_compression'] }), 'draco-used.glb');
-  await expect(page.locator('.olv-toast')).toHaveClass(/olv-toast-error/, { timeout: 20_000 });
-  await expect(page.locator('.olv-toast')).toContainText('Draco mesh compression');
 });

@@ -67,8 +67,8 @@ As the governor v3 protocol: 7 alternating fixed/calibrated pairs per
 dataset, each session one headed Chromium `@bench` run of
 `tests/e2e/navJank.spec.ts` with one cold and one warm run per trajectory
 (orbit, flythrough, zoomShock, scrub, stopInspect); the warm run is the
-sample. Medians per arm. Reference machine: the maintainer's Apple M3 Max
-MacBook Pro, headed Chrome for Testing, same fingerprint in both arms except
+sample. Medians per arm. Reference machine: a desktop development machine
+(Apple M3 Max), headed Chrome for Testing, same fingerprint in both arms except
 the calibration flag.
 
 ## Success criteria

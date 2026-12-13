@@ -154,13 +154,13 @@ export type HeavyOpenResult =
    * file's. `verdict` is the storage reading behind it, null when there is no
    * storage at all; `replaced` is the replace answer when the open already asked.
    * `notice` words the sample for the user once the loader knows how many points
-   * it holds.
+   * it holds, and how many records it decoded before thinning them for display.
    */
   | {
       readonly status: 'sample';
       readonly verdict: StoragePreflightVerdict | null;
       readonly replaced?: ReplaceOutcome;
-      readonly notice: (shownPoints: number, declaredPoints: number | null) => string;
+      readonly notice: (shownPoints: number, declaredPoints: number | null, decodedPoints?: number) => string;
     }
   /** The plan did not route this file out of core; the caller loads it whole. */
   | { readonly status: 'not-heavy' }

@@ -28,7 +28,11 @@ interface Scene {
   channel: number[];
   complete?: boolean;
   counts?: number;
+  /** Returns in cell i; overrides `counts`. */
+  countsAt?: (i: number) => number;
   horizontalScaleResolved?: boolean;
+  /** Scan points per analysed point, passed to the density. */
+  groundCountScale?: number | null;
 }
 
 function quality(scene: Scene) {
@@ -48,7 +52,7 @@ function quality(scene: Scene) {
     if (valid[i] === 0) continue;
     coverage[i] = 2;
     confidence[i] = 100;
-    counts[i] = scene.counts ?? 1;
+    counts[i] = scene.countsAt ? scene.countsAt(i) : scene.counts ?? 1;
   }
   for (const i of scene.interpolated ?? []) { coverage[i] = 1; counts[i] = 0; }
   for (const i of scene.lowConfidence ?? []) confidence[i] = 10;
@@ -70,6 +74,7 @@ function quality(scene: Scene) {
     dtm, mask, channel, divide, flowGrid,
     complete: scene.complete ?? true,
     ...(scene.horizontalScaleResolved === undefined ? {} : { horizontalScaleResolved: scene.horizontalScaleResolved }),
+    ...(scene.groundCountScale === undefined ? {} : { groundCountScale: scene.groundCountScale }),
   });
 }
 
@@ -255,5 +260,26 @@ describe('catchmentQuality ground density', () => {
   it('is null for an empty catchment', () => {
     const all = Array.from({ length: 25 }, (_, i) => i);
     expect(quality({ cols: 5, rows: 5, nodata: all, channel: [] }).groundPointsPerM2).toBeNull();
+  });
+  it('scales the analysed returns by the sampling stride, as the terrain report does', () => {
+    // A catchment of 3,098 cells of 2.6728547539 m2 holding 27,273 analysed
+    // ground returns, from a terrain run that analysed 247,843 of 991,369
+    // points. Unscaled: 3.294 pts/m2. Stride-scaled: 27,273 x 991,369 /
+    // 247,843 / 8,280.504 m2 = 13.1745 pts/m2 (computed outside the app).
+    const scene = {
+      cols: 1549, rows: 2, cellMetresX: 2.6728547539085543, cellMetresY: 1, channel: [] as number[],
+      countsAt: (i: number) => (i < 2489 ? 9 : 8),
+    };
+    const unscaled = quality({ ...scene, groundCountScale: null });
+    expect(unscaled.groundPointsPerM2).toBeCloseTo(3.2936400863, 9);
+    expect(unscaled.groundCountScale).toBeNull();
+    const scaled = quality({ ...scene, groundCountScale: 991369 / 247843 });
+    expect(scaled.groundPointsPerM2).toBeCloseTo(13.1745204775, 9);
+    expect(scaled.groundCountScale).toBeCloseTo(991369 / 247843, 12);
+  });
+
+  it('treats a stride below 1 or not a number as no stride', () => {
+    expect(quality({ channel: rowZero, counts: 3, groundCountScale: 0.5 }).groundPointsPerM2).toBeCloseTo(3, 12);
+    expect(quality({ channel: rowZero, counts: 3, groundCountScale: Number.NaN }).groundCountScale).toBeNull();
   });
 });

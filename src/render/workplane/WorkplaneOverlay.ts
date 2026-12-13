@@ -23,7 +23,15 @@
  * a WebGL context loss upload them again.
  */
 
-import * as THREE from 'three/webgpu';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  DynamicDrawUsage,
+  Group,
+  LineBasicNodeMaterial,
+  LineSegments,
+  Material,
+} from 'three/webgpu';
 import { attribute, materialOpacity } from 'three/tsl';
 import type { SceneOverlayHost } from '../sceneLineOverlay';
 import type { WorkplaneGeometry } from './workplaneGeometry';
@@ -59,8 +67,8 @@ export type WorkplaneKind = (typeof WORKPLANE_KINDS)[number];
 
 export class WorkplaneOverlay {
   private readonly _host: SceneOverlayHost;
-  private _group: THREE.Group | null = null;
-  private readonly _lines = new Map<WorkplaneKind, THREE.LineSegments>();
+  private _group: Group | null = null;
+  private readonly _lines = new Map<WorkplaneKind, LineSegments>();
   private _backdrop: 'dark' | 'light' = 'dark';
 
   constructor(host: SceneOverlayHost) {
@@ -86,13 +94,13 @@ export class WorkplaneOverlay {
    * to be written in place and then committed. Null before the first update.
    */
   fadeBuffer(kind: WorkplaneKind): Float32Array | null {
-    const attr = this._lines.get(kind)?.geometry.getAttribute('fade') as THREE.BufferAttribute | undefined;
+    const attr = this._lines.get(kind)?.geometry.getAttribute('fade') as BufferAttribute | undefined;
     return attr ? (attr.array as Float32Array) : null;
   }
 
   /** Upload a fade buffer written through {@link fadeBuffer}. */
   commitFade(kind: WorkplaneKind): void {
-    const attr = this._lines.get(kind)?.geometry.getAttribute('fade') as THREE.BufferAttribute | undefined;
+    const attr = this._lines.get(kind)?.geometry.getAttribute('fade') as BufferAttribute | undefined;
     if (!attr) return;
     attr.needsUpdate = true;
     this._host.requestFrame();
@@ -102,7 +110,7 @@ export class WorkplaneOverlay {
   setBackdrop(backdrop: 'dark' | 'light'): void {
     if (backdrop === this._backdrop) return;
     this._backdrop = backdrop;
-    for (const [kind, lines] of this._lines) applyStyle(lines.material as THREE.LineBasicNodeMaterial, WORKPLANE_STYLES[backdrop][kind]);
+    for (const [kind, lines] of this._lines) applyStyle(lines.material as LineBasicNodeMaterial, WORKPLANE_STYLES[backdrop][kind]);
     this._host.requestFrame();
   }
 
@@ -118,16 +126,16 @@ export class WorkplaneOverlay {
     if (this._group) this._host.remove(this._group);
     for (const lines of this._lines.values()) {
       lines.geometry.dispose();
-      (lines.material as THREE.Material).dispose();
+      (lines.material as Material).dispose();
     }
     this._lines.clear();
     this._group = null;
     this._host.requestFrame();
   }
 
-  private _ensureGroup(): THREE.Group {
+  private _ensureGroup(): Group {
     if (this._group) return this._group;
-    const group = new THREE.Group();
+    const group = new Group();
     group.name = 'olv-reference-plane';
     group.raycast = () => {};
     this._host.add(group);
@@ -138,7 +146,7 @@ export class WorkplaneOverlay {
   private _setBuffer(kind: WorkplaneKind, positions: Float32Array): void {
     let lines = this._lines.get(kind);
     if (!lines) {
-      const material = new THREE.LineBasicNodeMaterial();
+      const material = new LineBasicNodeMaterial();
       material.transparent = true;
       material.depthWrite = false;
       material.depthTest = true;
@@ -146,7 +154,7 @@ export class WorkplaneOverlay {
       // so a camera move re-uploads a quarter of what an RGBA colour would.
       material.opacityNode = attribute('fade', 'float').mul(materialOpacity);
       applyStyle(material, WORKPLANE_STYLES[this._backdrop][kind]);
-      lines = new THREE.LineSegments(new THREE.BufferGeometry(), material);
+      lines = new LineSegments(new BufferGeometry(), material);
       lines.name = `olv-reference-plane-${kind}`;
       lines.frustumCulled = false;
       // Under the scan's derived overlays (contours draw at 2); axes over the lattice.
@@ -158,10 +166,10 @@ export class WorkplaneOverlay {
     // A new geometry per update: the vertex count changes with the zoom, and a
     // buffer resized in place is not something both backends accept.
     const previous = lines.geometry;
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const fade = new THREE.BufferAttribute(new Float32Array(positions.length / 3).fill(1), 1);
-    fade.setUsage(THREE.DynamicDrawUsage);
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(positions, 3));
+    const fade = new BufferAttribute(new Float32Array(positions.length / 3).fill(1), 1);
+    fade.setUsage(DynamicDrawUsage);
     geometry.setAttribute('fade', fade);
     lines.geometry = geometry;
     lines.visible = positions.length > 0;
@@ -169,7 +177,7 @@ export class WorkplaneOverlay {
   }
 }
 
-function applyStyle(material: THREE.LineBasicNodeMaterial, style: LineStyle): void {
+function applyStyle(material: LineBasicNodeMaterial, style: LineStyle): void {
   material.color.setRGB(style.color[0], style.color[1], style.color[2]);
   material.opacity = style.opacity;
   material.needsUpdate = true;

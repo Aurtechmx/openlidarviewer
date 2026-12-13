@@ -13,7 +13,7 @@ import {
 } from '../export/sheetKit/sessionStyle';
 import { el } from './dom';
 
-export const SHEET_STYLE_CHOICES: ReadonlyArray<{ value: SheetStyleChoice; label: string; title: string }> = [
+const SHEET_STYLE_CHOICES: ReadonlyArray<{ value: SheetStyleChoice; label: string; title: string }> = [
   { value: 'light', label: 'Light', title: 'Light sheets and reports (the default).' },
   { value: 'dark', label: 'Dark', title: 'Dark sheets and reports, for screens.' },
   { value: 'classic', label: 'Classic', title: 'The layout of earlier versions.' },

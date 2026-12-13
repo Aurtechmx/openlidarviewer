@@ -14,7 +14,7 @@ export function buildTestActionRegistry(): Action[] {
     runDeriveClassification: () => Promise.resolve(undefined), saveSnapshot: noop, copyShareLink: noop, terrainAnalysisEntry: {} as never,
     runFillUnclassified: () => Promise.resolve(undefined), runTool: noop, buildCurrentStoryInputs: () => ({}) as never, startWorkflowRecording: noop,
     dispatchWorkflowEvent: noop, ensureWorkflowConfigPanel: () => Promise.resolve({} as never), ensureShortcutSheet: () => Promise.resolve({} as never),
-    hasScan: () => false, saveCurrentView: noop, applyView: noop, toggleOrbitInvert: noop, resetNavigation: noop, toggleReferencePlane: noop,
+    hasScan: () => false, openScan: noop, openStartControl: noop, saveCurrentView: noop, applyView: noop, toggleOrbitInvert: noop, resetNavigation: noop, toggleReferencePlane: noop,
     planView: { togglePlanView: noop, notePlanViewPreset: noop, toggleNavigationPanel: noop, showStandardView: noop, setOrthographic: noop, frameAll: noop },
   } as unknown as ActionRegistryDeps);
 }

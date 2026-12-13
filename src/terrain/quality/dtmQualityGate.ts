@@ -88,10 +88,19 @@ export interface DtmQualityInput {
   readonly coverageMode: TerrainCoverageMode;
   /** Horizontal CRS string, or null when unknown. */
   readonly crs: string | null;
+  /** Name of the local frame the scan declares when `crs` is null. */
+  readonly localFrameName?: string | null;
   /** Vertical datum string, or null when unknown. */
   readonly verticalDatum: string | null;
   /** Recommended contour interval (m), or null when none is reliable. */
   readonly recommendedIntervalM: number | null;
+  /**
+   * Why there is no interval when the only cause is relief too small for the
+   * finest interval offered (the gate's `reliefTooSmall`). Such a surface is
+   * not blocked: its DTM and DEM keep the verdict they earn, and this sentence
+   * joins the reasons.
+   */
+  readonly noIntervalReason?: string | null;
 }
 
 /** The full quality report. */
@@ -119,9 +128,12 @@ export interface DtmQualityReport {
    * the no-data cells outside the survey (`CellStatusTally.outsideCoverage`).
    * The readiness check reads this, so a strip survey in a square grid is not
    * judged by the empty corners of its grid. Equals `emptyCellRatio` when
-   * nothing lies outside.
+   * nothing lies outside. On a drawn area the readiness check reads
+   * {@link emptySelectionRatio} instead, and this stays the inferred-survey figure.
    */
   readonly emptySurveyRatio: number;
+  /** Drawn area only: missing cells as a fraction of the cells its polygon reaches. */
+  readonly emptySelectionRatio?: number;
   readonly edgeRiskRatio: number;
   readonly meanCellConfidence: number;
   readonly holdoutRmseM: number;
@@ -129,7 +141,10 @@ export interface DtmQualityReport {
   readonly coverageMode: TerrainCoverageMode;
   readonly crsKnown: boolean;
   readonly datumKnown: boolean;
-  /** Human-readable reasons for the SURFACE verdict (populated for non-ready). */
+  /**
+   * Human-readable reasons for the SURFACE verdict (populated for non-ready).
+   * A ready surface can carry one: why no contour interval is offered.
+   */
   readonly reasons: string[];
   /**
    * Human-readable reasons the EXPORT verdict is capped below the surface
@@ -137,9 +152,23 @@ export interface DtmQualityReport {
    * Empty when export readiness simply tracks the surface verdict.
    */
   readonly exportReasons: string[];
+  /**
+   * Why no contour lines are drawn when the relief is too small for the
+   * finest interval offered. Absent otherwise. The surface keeps its verdict;
+   * only the contour-based products read this.
+   */
+  readonly noContourReason?: string;
 }
 
 const pct = (frac: number): string => `${Math.round(frac * 100)}%`;
+
+/**
+ * The export-readiness gap for a missing CRS. A declared local frame has a
+ * coordinate system with no tie to the Earth, so it is named, not unknown.
+ */
+export function crsGap(localFrameName?: string | null): string {
+  return localFrameName ? `not georeferenced (local frame ${localFrameName})` : 'CRS unknown';
+}
 
 /** Evaluate the DTM quality gate. Deterministic. */
 export function evaluateDtmQuality(input: DtmQualityInput): DtmQualityReport {
@@ -151,9 +180,11 @@ export function evaluateDtmQuality(input: DtmQualityInput): DtmQualityReport {
   const measuredCellRatio = t.measured / total;
   const interpolatedCellRatio = interpolatedLike / total;
   const emptyCellRatio = t.empty / total;
-  const outside = t.outsideCoverage ?? 0;
+  const selected = t.domain === 'selection';
+  const outside = (selected ? t.missingOutsideSurvey : t.outsideCoverage) ?? 0;
   const surveyCells = t.total - outside;
   const emptySurveyRatio = surveyCells > 0 ? Math.max(0, t.empty - outside) / surveyCells : emptyCellRatio;
+  const emptyJudged = selected ? emptyCellRatio : emptySurveyRatio;
   const edgeRiskRatio = t.edgeRisk / total;
   const measuredOfCovered = covered > 0 ? t.measured / covered : 0;
   const interpolatedOfSurfaceRatio = covered > 0 ? interpolatedLike / covered : 0;
@@ -161,6 +192,7 @@ export function evaluateDtmQuality(input: DtmQualityInput): DtmQualityReport {
   const crsKnown = input.crs != null;
   const datumKnown = input.verticalDatum != null;
   const hasInterval = input.recommendedIntervalM != null;
+  const reliefNote = !hasInterval && input.noIntervalReason ? input.noIntervalReason : null;
   const rmseOk = input.holdoutValidated ?? Number.isFinite(input.holdoutRmseM);
 
   const T = DTM_QUALITY_THRESHOLDS;
@@ -169,14 +201,14 @@ export function evaluateDtmQuality(input: DtmQualityInput): DtmQualityReport {
   // ── blocked checks (hard stops) ──────────────────────────────────────
   let readiness: DtmReadiness;
   if (covered === 0) {
-    reasons.push('No measured or interpolated ground cells — no surface to contour.');
+    reasons.push('No measured or interpolated ground cells: no surface to contour.');
     readiness = 'blocked';
   } else if (measuredOfCovered < T.blockMeasuredOfCovered) {
     reasons.push(
-      `Only ${pct(measuredOfCovered)} of the surface is measured ground — too little to contour honestly.`,
+      `Only ${pct(measuredOfCovered)} of the surface is measured ground: too little for reliable contours.`,
     );
     readiness = 'blocked';
-  } else if (!hasInterval) {
+  } else if (!hasInterval && !reliefNote) {
     reasons.push('No contour interval is reliable for this scan (too sparse or vertical error too high).');
     readiness = 'blocked';
   } else {
@@ -186,7 +218,7 @@ export function evaluateDtmQuality(input: DtmQualityInput): DtmQualityReport {
     // surface with an unknown datum is still a GOOD surface.
     const readyChecks: Array<[boolean, string]> = [
       [measuredOfCovered >= T.readyMeasuredOfCovered, `${pct(interpolatedOfSurfaceRatio)} of the surface is interpolated`],
-      [emptySurveyRatio <= T.readyMaxEmptyRatio, `${pct(emptySurveyRatio)} of the surveyed area has no data`],
+      [emptyJudged <= T.readyMaxEmptyRatio, selected ? `${pct(emptyJudged)} of the selected area has no data` : `${pct(emptyJudged)} of the surveyed area has no data`],
       [edgeRiskRatio <= T.readyMaxEdgeRiskRatio, `${pct(edgeRiskRatio)} of cells are a long interpolation from real returns`],
       [rmseOk, 'vertical accuracy could not be validated'],
       [input.meanCellConfidence >= T.readyMinMeanConfidence, 'mean confidence is low'],
@@ -198,6 +230,7 @@ export function evaluateDtmQuality(input: DtmQualityInput): DtmQualityReport {
       readiness = 'previewOnly';
       reasons.push(`Preview only: ${joinReasons(failed)}.`);
     }
+    if (reliefNote) reasons.push(reliefNote);
   }
 
   // ── EXPORT READINESS = surface verdict, gated by georeferencing ───────
@@ -219,7 +252,7 @@ export function evaluateDtmQuality(input: DtmQualityInput): DtmQualityReport {
     exportReadiness = 'blocked';
   } else if (readiness === 'ready') {
     const georefGaps: string[] = [];
-    if (!crsKnown) georefGaps.push('CRS unknown');
+    if (!crsKnown) georefGaps.push(crsGap(input.localFrameName));
     if (!datumKnown) georefGaps.push('vertical datum unknown');
     if (georefGaps.length > 0) {
       // The gap genuinely demotes export from available → previewOnly: record it.
@@ -242,6 +275,7 @@ export function evaluateDtmQuality(input: DtmQualityInput): DtmQualityReport {
     interpolatedOfSurfaceRatio,
     emptyCellRatio,
     emptySurveyRatio,
+    ...(selected ? { emptySelectionRatio: emptyCellRatio } : {}),
     edgeRiskRatio,
     meanCellConfidence: input.meanCellConfidence,
     holdoutRmseM: input.holdoutRmseM,
@@ -251,6 +285,7 @@ export function evaluateDtmQuality(input: DtmQualityInput): DtmQualityReport {
     datumKnown,
     reasons,
     exportReasons,
+    ...(reliefNote ? { noContourReason: reliefNote } : {}),
   };
 }
 

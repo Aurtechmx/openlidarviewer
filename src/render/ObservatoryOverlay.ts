@@ -9,7 +9,17 @@
  * re-uploads the one texture; nothing else is rebuilt. The O11 benchmark chose
  * this over instanced boxes (validation/performance/observatory-o11/).
  */
-import * as THREE from 'three/webgpu';
+import {
+  DataTexture,
+  DoubleSide,
+  Material,
+  Mesh,
+  MeshBasicMaterial,
+  NearestFilter,
+  PlaneGeometry,
+  RGBAFormat,
+  UnsignedByteType,
+} from 'three/webgpu';
 import type { SceneOverlayHost } from './sceneLineOverlay';
 import type { ObservationState } from '../observation/types';
 import { buildSliceTexels, sliceSize, type SliceGrid } from './observatoryOverlayGeometry';
@@ -27,8 +37,8 @@ export interface SliceField {
 
 export class ObservatoryOverlay {
   private readonly host: SceneOverlayHost;
-  private mesh: THREE.Mesh | null = null;
-  private texture: THREE.DataTexture | null = null;
+  private mesh: Mesh | null = null;
+  private texture: DataTexture | null = null;
   private field: SliceField | null = null;
   private level = 0;
   private disposed = false;
@@ -47,13 +57,13 @@ export class ObservatoryOverlay {
     if (this.disposed) return;
     this.release();
     const { width, height } = sliceSize(field.grid);
-    const texture = new THREE.DataTexture(new Uint8Array(width * height * 4), width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
-    texture.magFilter = THREE.NearestFilter;
-    texture.minFilter = THREE.NearestFilter;
+    const texture = new DataTexture(new Uint8Array(width * height * 4), width, height, RGBAFormat, UnsignedByteType);
+    texture.magFilter = NearestFilter;
+    texture.minFilter = NearestFilter;
     const w = field.grid.nx * field.voxelEdge;
     const h = field.grid.ny * field.voxelEdge;
-    const material = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, depthWrite: false });
-    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
+    const material = new MeshBasicMaterial({ map: texture, transparent: true, side: DoubleSide, depthWrite: false });
+    const mesh = new Mesh(new PlaneGeometry(w, h), material);
     mesh.name = 'olv-observatory-slice';
     mesh.renderOrder = 5;
     mesh.frustumCulled = false;
@@ -91,7 +101,7 @@ export class ObservatoryOverlay {
     if (!this.mesh) return;
     this.host.remove(this.mesh);
     this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
+    (this.mesh.material as Material).dispose();
     this.texture?.dispose();
     this.mesh = null;
     this.texture = null;

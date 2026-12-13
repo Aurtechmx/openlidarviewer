@@ -20,11 +20,17 @@
  * cell is finished once every donor has been), so the pass is O(n) and a
  * catchment is contaminated exactly when its outlet cell is.
  *
+ * The largest drainage on the grid is read the same way, at the cell it
+ * collects at: the Lab, the package README and summary.csv and the drainage
+ * sheet all use `largestDrainageReachesEdge`, so each marks its area as a
+ * lower bound for the same reason.
+ *
  * Pure: no DOM. Reads the routed grid; changes nothing.
  */
 
 import { CELL_NODATA, outsideSurface, type FlowGrid } from './flowTypes';
 import type { D8Result } from './d8Flow';
+import type { FlowPulseResult } from './flowPulseRunner';
 
 /**
  * 1 for each valid cell on the edge of the mapped surface: the grid border, or
@@ -86,6 +92,19 @@ export function edgeContamination(grid: FlowGrid, routed: D8Result): EdgeContami
   let count = 0;
   for (let i = 0; i < n; i++) if (flag[i] === 1) count++;
   return { contaminated: flag, inwardEdgeCells: seeds, contaminatedCells: count };
+}
+
+/** The cell with the largest upstream count (the lowest index on a tie), where the largest drainage collects. */
+export function largestDrainageCell(result: FlowPulseResult): number {
+  const up = result.accumulation.upstreamCells;
+  let best = 0;
+  for (let i = 1; i < up.length; i++) if (up[i]! > up[best]!) best = i;
+  return best;
+}
+
+/** Whether survey-edge cells drain into the largest drainage, so its area is a lower bound. */
+export function largestDrainageReachesEdge(result: FlowPulseResult, contaminated: Uint8Array): boolean {
+  return contaminated[largestDrainageCell(result)] === 1;
 }
 
 /** The sentence beside an area that is a lower bound. */

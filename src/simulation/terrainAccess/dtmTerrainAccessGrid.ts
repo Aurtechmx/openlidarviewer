@@ -29,7 +29,7 @@
  */
 
 import { horizontalCellMetresXY } from '../../terrain/ground/horizontalScale';
-import { simulationInputBasis, type SimulationInputBasis } from '../simulationInputBasis';
+import { simulationInputBasis, type SimulationCoverage, type SimulationInputBasis } from '../simulationInputBasis';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
 import {
   TERRAIN_GRID_ORIENTATION, aboveGroundBasisOf, aboveGroundBindingProblem, type AboveGroundSurface,
@@ -138,6 +138,8 @@ export function terrainDtmToAccessGrid(
   options: {
     readonly interpolated?: InterpolatedPolicy;
     readonly withheldExcluded?: boolean | null;
+    /** How much of the source the terrain run analysed, when the caller knows more than `dtm.coverageMode`. */
+    readonly coverage?: SimulationCoverage;
     readonly dsm?: AboveGroundSurface | null;
     readonly roi?: Uint8Array | null;
   } = {},
@@ -241,10 +243,10 @@ export function terrainDtmToAccessGrid(
       cellMetresX: metres.x, cellMetresY: metres.y,
     },
     basis: simulationInputBasis({
-      coverage: dtm.coverageMode,
+      coverage: options.coverage ?? dtm.coverageMode,
       withheldExcluded: options.withheldExcluded ?? dtm.withheldExcluded ?? null,
       horizontalScaleResolved: scale.resolved,
-      measuredCells: readable,
+      readableCells: readable,
       interpolatedCells: interpolated,
       policyExcludedCells: policyExcluded,
       totalCells: n,

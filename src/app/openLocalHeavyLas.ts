@@ -71,8 +71,8 @@ export function describeHeavyRefusal(
   result: Extract<HeavyOpenResult, { status: 'unavailable' | 'refused' | 'failed' }>,
 ): string {
   const convert =
-    'Convert it to COPC or EPT (with PDAL or untwine) and open that instead, which streams ' +
-    'from the file and writes no local cache.';
+    'Convert it to COPC or EPT (with PDAL or untwine) and open that. The converted file streams from ' +
+    'disk and writes no local cache.';
   if (result.status === 'refused') {
     // The preflight already built a precise sentence (the file name, the bytes
     // it needed against what was free, and the same convert advice); keep it.

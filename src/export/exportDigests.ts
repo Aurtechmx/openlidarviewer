@@ -16,10 +16,17 @@ import {
   type ExportDigests,
   type SourceDigest,
 } from '../science/exportDigestRecord';
-import { cloudFileOf, markSourceDigestSettled } from '../io/sourceFiles';
+import { cloudFileOf, markSourceDigestFailed, markSourceDigestSettled } from '../io/sourceFiles';
 import { analysisInputsOf, isStreamedCloud } from '../io/streamedClouds';
+import { sourceCreditsOf, type SourceCredit } from '../model/sourceCredit';
 import { sourceContentDigestFromRange } from '../io/heavy/fileFingerprint';
 import { LocalOocIndexerClient } from '../io/heavy/worker/localOocIndexerWorkerClient';
+
+/** The credits of the layers a terrain result was sampled from; `fallback` as for its digest. */
+export function analysisCredits(result: object, fallback: object | null): readonly SourceCredit[] {
+  const inputs = analysisInputsOf(result);
+  return inputs ? inputs.credits ?? [] : sourceCreditsOf(fallback);
+}
 
 /** Which source an export describes: a static cloud or a streamed one. */
 export interface ExportSourceRef {
@@ -34,14 +41,27 @@ const fileRange = (file: File) => ({
 });
 
 /** Whole-file SHA-256 in a worker; in process only where no Worker exists. */
-const workerDigest: FileDigest = async (file, signal) => {
-  if (typeof Worker === 'undefined') return sourceContentDigestFromRange(fileRange(file), file.size, signal);
+export const wholeFileSha256: FileDigest = async (file, signal) => {
+  if (typeof Worker === 'undefined') return sourceContentDigestFromRange(fileRange(file), file.size, signal, (p) => reportProgress(file, p.bytesHashed / p.totalBytes));
   try {
-    return await new LocalOocIndexerClient().digest({ file, fileBytes: file.size, signal });
+    return await new LocalOocIndexerClient().digest({ file, fileBytes: file.size, signal, onProgress: (p) => reportProgress(file, p.bytesHashed / p.totalBytes) });
   } catch {
     return null;
   }
 };
+
+const progress = new WeakMap<File, Set<(fraction: number) => void>>();
+
+function reportProgress(file: File, fraction: number): void {
+  for (const fn of progress.get(file) ?? []) fn(fraction);
+}
+
+/** Follow the hash of `file`, whoever started it. Returns the unsubscribe. */
+export function onDigestProgress(file: File, fn: (fraction: number) => void): () => void {
+  const set = progress.get(file) ?? new Set();
+  progress.set(file, set.add(fn));
+  return () => { set.delete(fn); };
+}
 
 const cache = new WeakMap<File, Promise<string | null>>();
 
@@ -51,7 +71,7 @@ const cache = new WeakMap<File, Promise<string | null>>();
  */
 export function sourceDigestOf(
   ref: ExportSourceRef | null | undefined,
-  digest: FileDigest = workerDigest,
+  digest: FileDigest = wholeFileSha256,
   signal?: AbortSignal,
 ): Promise<SourceDigest> {
   if (ref && (ref.streamed || isStreamedCloud(ref.key))) return Promise.resolve({ sha256: null, note: STREAMED_SOURCE_NOTE });
@@ -63,7 +83,10 @@ export function sourceDigestOf(
     const own = digest(file, signal);
     pending = own;
     cache.set(file, own);
-    void own.then((sha256) => { if (sha256) markSourceDigestSettled(file); }, () => {});
+    // A hash that failed (not one cancelled) is recorded, so a correction
+    // waiting on it is kept for this session only instead of waiting forever.
+    const failed = (): void => { if (!signal?.aborted) markSourceDigestFailed(file); };
+    void own.then((sha256) => { if (sha256) markSourceDigestSettled(file, sha256); else failed(); }, failed);
     // Drop a cancelled hash at once, so the next export starts its own.
     signal?.addEventListener('abort', () => { if (cache.get(file) === own) cache.delete(file); }, { once: true });
   }
@@ -110,5 +133,7 @@ export async function resolveExportDigests(
   analysisInputSha256?: string | null,
   signal?: AbortSignal,
 ): Promise<ExportDigests> {
-  return exportDigests(await sourceDigestOf(ref, undefined, signal), crs, analysisInputSha256);
+  // Read before the hash is awaited, with the rest of the scan's state.
+  const credits = sourceCreditsOf(ref?.key);
+  return exportDigests(await sourceDigestOf(ref, undefined, signal), crs, analysisInputSha256, credits);
 }

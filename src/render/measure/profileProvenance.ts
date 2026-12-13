@@ -17,7 +17,7 @@
  *   - every source that was read, by STABLE layer id, with its classification
  *     kind, whether it was streaming, and how much it contributed;
  *   - the class-exclusion policy, and whether classification was actually
- *     available on every contributing source;
+ *     available on every source with a corridor return;
  *   - whether the read was resident-only, and whether it can claim completeness;
  *   - the linear unit and vertical reference the heights sit in.
  *
@@ -83,6 +83,11 @@ export const PROFILE_CORRIDOR_VERSION = 1;
  *
  * `producer` — the class codes shipped with the file.
  * `derived`  — this app assigned them (see `classification/`).
+ * `edited`: the producer's codes, edited by hand in the viewer (this
+ *              session, or an earlier one the file records).
+ * `origin-unknown`: an earlier OpenLiDARViewer build changed them without
+ *              recording how (cleared, derived or edited by hand), so they
+ *              are neither the producer's nor known to be derived.
  * `absent`   — the source carries no classification, so no class-based
  *              exclusion could be applied to it, whatever the policy says.
  *
@@ -90,7 +95,12 @@ export const PROFILE_CORRIDOR_VERSION = 1;
  * was applied everywhere. On a source with no class channel nothing was
  * filtered, and the percentile saw vegetation and buildings along with ground.
  */
-export type ProfileClassificationKind = 'producer' | 'derived' | 'absent';
+export type ProfileClassificationKind = 'producer' | 'derived' | 'edited' | 'origin-unknown' | 'absent';
+
+/** The word a profile sheet prints for a source's classification kind. */
+export function profileClassificationWord(kind: ProfileClassificationKind): string {
+  return kind === 'origin-unknown' ? 'origin unknown' : kind === 'edited' ? 'edited by hand' : kind;
+}
 
 /** One source as the record keeps it. */
 export interface ProfileProvenanceSource {
@@ -106,7 +116,11 @@ export interface ProfileProvenanceSource {
   readonly classification: ProfileClassificationKind;
   /** True when the source was streaming (COPC/EPT) rather than fully resident. */
   readonly streaming: boolean;
-  /** Returns from this source that the corridor accepted. */
+  /**
+   * Returns from this source that the corridor accepted, after the class
+   * exclusion: a return in an excluded class feeds no station and is not
+   * counted.
+   */
   readonly acceptedCount: number;
   /**
    * Whether this source reached the accepted set at all. A source that was
@@ -134,10 +148,12 @@ export interface ProfileClassPolicy {
   /** ASPRS class codes dropped before the percentile. Sorted, deduplicated. */
   readonly excludedClasses: readonly number[];
   /**
-   * True only when EVERY contributing source carried classification, from the
-   * producer or derived here. False when any of them carried none, and false
-   * when nothing contributed, because no availability can be asserted over an
-   * empty read.
+   * True only when EVERY source with a corridor return carried classification,
+   * from the producer or derived here. The set is taken before the class
+   * exclusion, so a classified scan whose corridor returns were all excluded
+   * still counts as classified. False when any of them carried none, and false
+   * when no source had a corridor return, because no availability can be
+   * asserted over an empty read.
    */
   readonly availableOnEverySource: boolean;
 }
@@ -174,7 +190,10 @@ export interface ProfileProvenance {
   readonly upDegenerate: boolean;
   /** Every source that was read, ordered by layer id. */
   readonly sources: readonly ProfileProvenanceSource[];
-  /** Total returns the corridor accepted, across all sources. */
+  /**
+   * Total returns the corridor accepted, across all sources, after the class
+   * exclusion. Equals the sum of the station counts.
+   */
   readonly acceptedCount: number;
   /** What the read is entitled to claim, from `resolveSectionScope`. */
   readonly scope: ProfileSectionScope;
@@ -229,6 +248,12 @@ export interface ProfileAcceptedCounts {
   readonly count: number;
   /** Per-return source slot, `count` entries. */
   readonly sourceSlot: ArrayLike<number>;
+  /**
+   * The slots of the sources that had a corridor return before the class
+   * exclusion. Absent means the caller did not say, and only the accepted
+   * sources are taken to have had one.
+   */
+  readonly corridorSlots?: ArrayLike<number>;
 }
 
 export interface ProfileProvenanceInput {
@@ -306,6 +331,15 @@ export function buildProfileProvenance(input: ProfileProvenanceInput): ProfilePr
   sources.sort((a, b) => compareIds(a.layerId, b.layerId) || a.acceptedCount - b.acceptedCount);
 
   const contributing = sources.filter((s) => s.contributed);
+  // The sources the class rule ran on: every source with a corridor return,
+  // whether or not the rule then dropped all of them.
+  const corridorSlotSet = new Set<number>(Array.from(input.accepted.corridorSlots ?? []));
+  const corridorIds = new Set(
+    input.sources
+      .filter((s) => (perSlot.get(s.slot) ?? 0) > 0 || corridorSlotSet.has(s.slot))
+      .map((s) => s.layerId),
+  );
+  const inCorridor = sources.filter((s) => corridorIds.has(s.layerId));
   const staticSourceCount = contributing.filter((s) => !s.streaming).length;
   const streamingSourceCount = contributing.length - staticSourceCount;
   const scope = resolveSectionScope({ staticSourceCount, streamingSourceCount });
@@ -328,11 +362,12 @@ export function buildProfileProvenance(input: ProfileProvenanceInput): ProfilePr
     complete: resolveCompleteness(scope, contributing),
     classPolicy: {
       excludedClasses: sortedClassCodes(input.excludedClasses),
-      // Over the CONTRIBUTING sources: a source that reached nothing filtered
-      // nothing. Vacuously true over an empty read would be a claim about a
-      // read that did not happen.
+      // Over the sources with a corridor return before the class rule: a
+      // source with none filtered nothing, and one whose returns were all
+      // excluded was filtered by its classes. Vacuously true over an empty
+      // read would be a claim about a read that did not happen.
       availableOnEverySource:
-        contributing.length > 0 && contributing.every((s) => s.classification !== 'absent'),
+        inCorridor.length > 0 && inCorridor.every((s) => s.classification !== 'absent'),
     },
     units: {
       linearUnit: input.units.linearUnit,
@@ -375,6 +410,10 @@ export function profileProvenanceIdentity(record: ProfileProvenance): string {
   return JSON.stringify(record.sources.filter((s) => s.contributed).map((s) => s.layerId));
 }
 
+/** The read-scope sentence when sources were read and no return fed a station. */
+export const PROFILE_SOURCES_READ_NONE_USED =
+  'Sources read; no return fed a station (all in excluded classes or none in the corridor)';
+
 /**
  * The sentence a panel can show for a record's coverage.
  *
@@ -385,7 +424,11 @@ export function describeProfileProvenance(
   record: ProfileProvenance,
   reduction: SourceReduction | undefined = record.reduction,
 ): string {
-  if (record.scope === 'empty') return 'No source read';
+  if (record.scope === 'empty') {
+    // Sources were read but none fed a station: say so, rather than claim
+    // nothing was read.
+    return record.sources.length > 0 ? PROFILE_SOURCES_READ_NONE_USED : 'No source read';
+  }
   // A reduced static source is not "the full source": the sample basis takes
   // the place of that phrase, and "complete read" is dropped because the read
   // was complete only over the sample.

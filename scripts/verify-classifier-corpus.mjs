@@ -24,9 +24,10 @@
  * WHAT THIS DOES NOT DO. It does not run the classifier and it does not
  * recompute a confusion matrix. `tests/classifierCorpusEval.test.ts` is the
  * recompute: it builds the corpus, runs `deriveClassification`, reduces through
- * `src/validation/classifierCorpus.ts` and writes the record this file reads.
- * Run the unit bucket to refresh the record before trusting a pass. The same
- * division of labour `verify-ground-filter-metrics.mjs` uses.
+ * `src/validation/classifierCorpus.ts` and fails when the committed record
+ * this file reads differs from its result; `npm run
+ * validation:classifier-corpus:update` rewrites the record. The same division
+ * of labour `verify-ground-filter-metrics.mjs` uses.
  *
  * WHAT THE NUMBERS ARE. Synthetic scenes with labels this project generated:
  * one implementation measured against a generator the same project wrote. Not

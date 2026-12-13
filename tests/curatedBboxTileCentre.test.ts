@@ -10,15 +10,6 @@ import proj4 from 'proj4';
 import { CURATED_LOCATIONS } from '../src/io/catalog/curatedLocations';
 import { epsgToProj4 } from '../src/convert/epsg';
 
-/**
- * Definitions for frames the app's proj4 table does not carry, keyed by
- * record id. Slovenia 1996 / D96 / TM is spelled out here for the check only.
- */
-const TEST_ONLY_DEFS: Record<string, string> = {
-  'flai-si-clss-2023':
-    '+proj=tmerc +lat_0=0 +lon_0=15 +k=0.9999 +x_0=500000 +y_0=-5000000 +ellps=GRS80 +towgs84=0,0,0 +units=m +no_defs',
-};
-
 /** Native extent [minX, minY, maxX, maxY] per record id. */
 const TILE_EXTENTS: Record<string, readonly [number, number, number, number]> = {
   // swissSURFACE3D tile 2485_1109: 1 km square, lower-left corner in km.
@@ -37,7 +28,7 @@ describe('curated bbox contains the projected tile centre', () => {
     const loc = CURATED_LOCATIONS.find((l) => l.id === id);
     expect(loc, `${id} is missing from the catalogue`).toBeDefined();
     const epsg = loc!.nativeEpsg as number;
-    const def = epsgToProj4(epsg) ?? TEST_ONLY_DEFS[id];
+    const def = epsgToProj4(epsg);
     expect(def, `no proj4 definition for EPSG:${epsg}`).toBeTruthy();
     const [lon, lat] = proj4(def!, 'EPSG:4326', [(x0 + x1) / 2, (y0 + y1) / 2]);
     const [minLon, minLat, maxLon, maxLat] = loc!.bbox;

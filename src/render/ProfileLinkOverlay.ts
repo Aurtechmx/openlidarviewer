@@ -22,7 +22,7 @@
  * satisfies it — so nothing here names the Viewer.
  */
 
-import * as THREE from 'three/webgpu';
+import { BufferAttribute } from 'three/webgpu';
 
 import { profileMarkerSegments } from './measure/profilePointLink';
 import { SceneLineOverlay, type SceneOverlayHost } from './sceneLineOverlay';
@@ -61,7 +61,7 @@ export class ProfileLinkOverlay extends SceneLineOverlay {
       },
       { name: 'olv-profile-link-mark', renderOrder: 10 },
     );
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(this._positions, 3));
+    this.geometry.setAttribute('position', new BufferAttribute(this._positions, 3));
   }
 
   /** Place the mark, or clear it with `null`. */

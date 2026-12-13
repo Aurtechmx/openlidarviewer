@@ -33,9 +33,9 @@ import { groundWithOverlay } from './fixtures/terrainScenes';
 
 // Exact warning text the model emits (pinned to contourFeatureModel.ts).
 const CRS_WARNING =
-  'CRS unknown — this export is not georeferenced and may be unusable downstream';
+  'CRS unknown: this export is not georeferenced and may be unusable downstream';
 const DATUM_WARNING =
-  'Vertical datum unknown — contour elevations are not tied to a known datum';
+  'Vertical datum unknown: contour elevations are not tied to a known datum';
 
 const KNOWN_CRS = 'EPSG:32610';
 const KNOWN_DATUM = 'NAVD88';
@@ -69,7 +69,7 @@ function modelWith(crs: string | null, verticalDatum: string | null): ContourFea
   return buildFeatureModel([], [], { crs, verticalDatum, intervalM: 1 });
 }
 
-describe('CRS / datum warnings — buildFeatureModel (direct)', () => {
+describe('CRS / datum warnings: buildFeatureModel (direct)', () => {
   it('known CRS + known datum emit no CRS/datum warning', () => {
     const model = modelWith(KNOWN_CRS, KNOWN_DATUM);
     expect(model.crs).toBe(KNOWN_CRS);
@@ -98,7 +98,7 @@ describe('CRS / datum warnings — buildFeatureModel (direct)', () => {
   });
 });
 
-describe('CRS / datum warnings — GeoJSON export propagation', () => {
+describe('CRS / datum warnings: GeoJSON export propagation', () => {
   it('known CRS + datum: crs member present, datum in metadata, no warnings', () => {
     const gj = toGeoJSON(modelWith(KNOWN_CRS, KNOWN_DATUM)) as {
       crs?: { type: string; properties: { name: string } };
@@ -130,7 +130,7 @@ describe('CRS / datum warnings — GeoJSON export propagation', () => {
   });
 });
 
-describe('CRS / datum warnings — full analyseContours integration', () => {
+describe('CRS / datum warnings: full analyseContours integration', () => {
   const scene = reliefScene();
   const base = {
     cellSizeM: 1,

@@ -57,7 +57,9 @@ export type AcquisitionStationSource = 'e57-scan' | 'ptx-block' | 'pcd-viewpoint
  *
  * `originStatus` is always `'DECLARED'` in v0.7: every station here was read
  * from a file's own pose declaration, never inferred or user-placed
- * (OB-INV-04). A user-placed ("ASSUMED") origin is Observatory's own concept
+ * (OB-INV-04). A source record with no declared scanner position (an E57
+ * scan without a pose element) gets no station, so station ranges need not
+ * cover every record; records outside every range contribute no rays. A user-placed ("ASSUMED") origin is Observatory's own concept
  * (`ObservationOriginStatus`, `src/observation/types.ts`) and does not reach
  * this loader-level sidecar.
  */

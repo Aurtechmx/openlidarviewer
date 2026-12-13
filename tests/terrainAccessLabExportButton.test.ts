@@ -4,7 +4,10 @@
  * keyboard, run, and read the Export button's disabled state before and
  * after the run.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+
+const saved = vi.hoisted(() => [] as string[]);
+vi.mock('../src/io/download', () => ({ downloadBytes: (name: string) => { saved.push(name); } }));
 import { FakeEl, installLiveFakeDom } from './helpers/liveFakeDom';
 import type { DtmGrid } from '../src/terrain/ground/cellConfidence';
 import { dtmProductDigest } from '../src/science/dtmProductDigest';
@@ -61,11 +64,13 @@ function mount(dsm?: unknown): { lab: Lab; root: FakeEl } {
   return { lab, root: lab.element as unknown as FakeEl };
 }
 
-function applyProfile(root: FakeEl): void {
+async function applyProfile(root: FakeEl): Promise<void> {
   const values = ['test', '30', '30', '1', '0', '0'];
   const inputs = root.findAll((e) => e.hasClass('olv-ta-field-input'));
   inputs.forEach((input, i) => { (input as unknown as { value: string }).value = values[i] ?? ''; });
   byClass(root, 'olv-ta-form-submit').fire('click');
+  // The map is built off the click: wait for the waiting line to go.
+  for (let i = 0; i < 100 && root.find((e) => e.hasClass('olv-flow-busy')); i++) await new Promise((r) => setTimeout(r, 0));
 }
 
 function setEndpoints(root: FakeEl): void {
@@ -82,7 +87,7 @@ const runOf = (root: FakeEl) => byClass(root, 'olv-ta-run') as unknown as { oncl
 describe('Terrain Access Lab export button', () => {
   it('is disabled until a run finds a route, then enabled', async () => {
     const { lab, root } = mount();
-    applyProfile(root);
+    await applyProfile(root);
     const exportButton = byClass(root, 'olv-ta-export');
     expect(exportButton.disabled).toBe(true);
     setEndpoints(root);
@@ -93,9 +98,21 @@ describe('Terrain Access Lab export button', () => {
     lab.dispose();
   });
 
+  it('names the saved file once the package is downloaded', async () => {
+    const { lab, root } = mount();
+    await applyProfile(root);
+    setEndpoints(root);
+    await runOf(root).onclick();
+    byClass(root, 'olv-ta-export').fire('click');
+    for (let i = 0; i < 50 && saved.length === 0; i++) await new Promise((r) => setTimeout(r, 10));
+    expect(saved.at(-1)).toBe('site-terrain-access.zip');
+    expect(root.textContent).toContain('Terrain Access package downloaded as site-terrain-access.zip.');
+    lab.dispose();
+  });
+
   it('moving the start or goal clears the route, its card and the export', async () => {
     const { lab, root } = mount();
-    applyProfile(root);
+    await applyProfile(root);
     setEndpoints(root);
     await runOf(root).onclick();
     const exportButton = byClass(root, 'olv-ta-export');
@@ -106,6 +123,24 @@ describe('Terrain Access Lab export button', () => {
     canvas.fire('keydown', key('Enter'));
     expect(exportButton.disabled).toBe(true);
     expect(byClass(root, 'olv-ta-run-card').textContent).not.toContain('geometric traversability screening');
+    lab.dispose();
+  });
+});
+
+describe('Terrain Access Lab endpoints after a profile edit', () => {
+  it('the first click after the profile is applied again sets the start', async () => {
+    const { lab, root } = mount();
+    await applyProfile(root);
+    const canvas = byClass(root, 'olv-ta-grid-canvas');
+    // Place the start with the default mode; the mode moves on to Set goal.
+    canvas.fire('keydown', key('Enter'));
+    canvas.fire('keydown', key('ArrowRight'));
+    canvas.fire('keydown', key('Enter'));
+    await runOf(root).onclick();
+    byClass(root, 'olv-ta-retry').fire('click');
+    await applyProfile(root);
+    byClass(root, 'olv-ta-grid-canvas').fire('keydown', key('Enter'));
+    expect(byClass(root, 'olv-ta-live').textContent).toMatch(/^Start set to/);
     lab.dispose();
   });
 });
@@ -135,7 +170,7 @@ describe('Terrain Access Lab failures', () => {
   it('a run that throws restores the controls and shows a failure card', async () => {
     const t = trap();
     const { lab, root } = mountTrapped(t.dtm);
-    applyProfile(root);
+    await applyProfile(root);
     setEndpoints(root);
     t.arm();
     await runOf(root).onclick();
@@ -146,11 +181,11 @@ describe('Terrain Access Lab failures', () => {
     lab.dispose();
   });
 
-  it('a preview that throws shows a failure and a way back to the form', () => {
+  it('a preview that throws shows a failure and a way back to the form', async () => {
     const t = trap();
     const { lab, root } = mountTrapped(t.dtm);
     t.arm();
-    applyProfile(root);
+    await applyProfile(root);
     expect(root.textContent).toContain('could not finish: boom');
     expect(byClass(root, 'olv-ta-retry')).toBeTruthy();
     lab.dispose();

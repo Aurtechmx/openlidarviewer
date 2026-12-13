@@ -98,7 +98,7 @@ Derived classification is a geometry-and-colour heuristic for visual inspection
 and research, not a survey-grade or producer classification. Treat any output as
 survey-grade only after validating it against survey-grade data and procedures.
 
-See [CHANGELOG.md](./CHANGELOG.md) for the full list.
+See [CHANGELOG.md](../../CHANGELOG.md) for the full list.
 
 ## Deploy
 

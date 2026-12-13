@@ -15,17 +15,49 @@
  */
 
 import type {
-  ClassifierProvenance,
   DeriveClassificationOptions,
   DeriveClassificationResult,
 } from './deriveClassification';
+import { yUpToCanonicalZUp } from '../../terrain/canonicalFrame';
+
+/** The per-point arrays among the options, which are copied and transferred. */
+const PER_POINT_OPTIONS = ['colors', 'returnNumber', 'returnCount', 'existingClassification', 'classificationFlags'] as const;
+
+/**
+ * The message body for one job, as fresh buffers the worker can own. The
+ * caller's arrays are the live cloud's and must never be detached, so each is
+ * copied and the COPY is transferred, rather than structured-cloned on the
+ * main thread as well. A Y-up cloud is rotated while copying, so the worker
+ * does not copy it a second time.
+ */
+export function classifyPayload(
+  positions: Float32Array,
+  n: number,
+  options: DeriveClassificationOptions,
+): { coords: Float32Array; options: DeriveClassificationOptions; transfer: ArrayBuffer[] } {
+  const copy = positions.slice(0, n * 3);
+  const out: Record<string, unknown> = { ...options };
+  if (options.upAxis === 'y') {
+    yUpToCanonicalZUp(copy);
+    out.upAxis = 'z';
+  }
+  const transfer: ArrayBuffer[] = [copy.buffer];
+  for (const key of PER_POINT_OPTIONS) {
+    const arr = options[key];
+    if (!arr) continue;
+    const fresh = arr.slice();
+    out[key] = fresh;
+    transfer.push(fresh.buffer as ArrayBuffer);
+  }
+  return { coords: copy, options: out as DeriveClassificationOptions, transfer };
+}
 
 interface PendingRequest {
   resolve: (result: DeriveClassificationResult) => void;
   reject: (error: Error) => void;
   signal?: AbortSignal;
   onAbort?: () => void;
-  onProgress?: (phase: string) => void;
+  onProgress?: (phase: string, fraction?: number) => void;
   /** Reply-deadline timer; cleared by every teardown path, reset by progress. */
   timer?: ReturnType<typeof setTimeout>;
 }
@@ -33,9 +65,10 @@ interface PendingRequest {
 /**
  * How long one job may go without ANY message before the worker is declared
  * hung, terminated and the job failed (which routes the caller into the bounded
- * main-thread fallback). The classifier worker posts a progress message per
- * phase, and each one RESETS this timer, so a legitimately long derive is never
- * killed: only a worker that has gone quiet is.
+ * main-thread fallback). The classifier worker posts a progress message when
+ * each phase starts and about every half a million points inside its long
+ * passes, and each one RESETS this timer, so a legitimately long derive is
+ * never killed: only a worker that has gone quiet is.
  */
 export const CLASSIFY_WORKER_REPLY_DEADLINE_MS = 120_000;
 
@@ -44,19 +77,11 @@ export interface DeriveClassificationWorkerClientOptions {
   readonly replyDeadlineMs?: number;
 }
 
+/** The finished run: the classifier's result object, as it left the worker. */
 interface OkReply {
   jobId: number;
   ok: true;
-  codes: Uint8Array;
-  counts: Record<number, number>;
-  cellSizeM: number;
-  gridWidth: number;
-  gridHeight: number;
-  provenance: string;
-  confidence: number;
-  classConfidence: Record<number, number>;
-  warnings: readonly string[];
-  classifier: ClassifierProvenance;
+  result: DeriveClassificationResult;
 }
 interface ErrorReply {
   jobId: number;
@@ -67,6 +92,8 @@ interface ErrorReply {
 interface ProgressReply {
   jobId: number;
   phase: string;
+  /** 0..1 through the phase's long pass; absent when the phase starts. */
+  fraction?: number;
 }
 type WorkerReply = OkReply | ErrorReply | ProgressReply;
 
@@ -77,7 +104,7 @@ export interface DeriveClassificationClientLike {
     n: number,
     options: DeriveClassificationOptions,
     signal?: AbortSignal,
-    onProgress?: (phase: string) => void,
+    onProgress?: (phase: string, fraction?: number) => void,
   ): Promise<DeriveClassificationResult>;
 }
 
@@ -103,7 +130,7 @@ export class DeriveClassificationWorkerClient implements DeriveClassificationCli
     n: number,
     options: DeriveClassificationOptions,
     signal?: AbortSignal,
-    onProgress?: (phase: string) => void,
+    onProgress?: (phase: string, fraction?: number) => void,
   ): Promise<DeriveClassificationResult> {
     const jobId = this._nextJobId++;
     return new Promise<DeriveClassificationResult>((resolve, reject) => {
@@ -112,7 +139,7 @@ export class DeriveClassificationWorkerClient implements DeriveClassificationCli
         return;
       }
       if (signal?.aborted) {
-        reject(new Error('Classification aborted'));
+        reject(new DOMException('Classification aborted', 'AbortError'));
         return;
       }
       const worker = this._ensureWorker();
@@ -124,13 +151,13 @@ export class DeriveClassificationWorkerClient implements DeriveClassificationCli
           // cleared with it; a stray timer would later tear down a worker that
           // belongs to the NEXT job.
           if (!this._settle(jobId)) return;
-          reject(new Error('Classification aborted'));
+          reject(new DOMException('Classification aborted', 'AbortError'));
           // The worker is single-job: the aborted job IS its current work, so
           // rejecting the promise alone would leave it computing to the end
           // and then replying to nobody. Terminate it and drop it; the next
           // job respawns a fresh one. Any other job queued behind this one is
           // failed rather than silently lost with the worker.
-          this._failAll(new Error('The classifier worker was torn down by an abort.'));
+          this._failAll(new DOMException('The classifier worker was torn down by an abort.', 'AbortError'));
           if (this._worker) {
             this._worker.terminate();
             this._worker = null;
@@ -141,15 +168,13 @@ export class DeriveClassificationWorkerClient implements DeriveClassificationCli
       this._armDeadline(pending);
       this._pending.set(jobId, pending);
 
-      // Copy then TRANSFER: the caller's Float32Array must never be detached
-      // (it's the live cloud's positions), so we hand the worker a throwaway
-      // copy's buffer it can own zero-copy. The transient ~2× memory during the
-      // call is deliberate — correctness over saving one buffer.
-      const copy = positions.slice();
+      // Copy then TRANSFER: the caller's arrays must never be detached (they
+      // are the live cloud's), so the worker gets throwaway copies it owns.
+      const payload = classifyPayload(positions, n, options);
       try {
         worker.postMessage(
-          { jobId, positions: copy.buffer, n, options },
-          [copy.buffer],
+          { jobId, positions: payload.coords.buffer, n, options: payload.options },
+          payload.transfer,
         );
       } catch (err) {
         // A synchronous post failure (e.g. DataCloneError, or posting to a
@@ -205,8 +230,8 @@ export class DeriveClassificationWorkerClient implements DeriveClassificationCli
     worker.onerror = (): void => {
       // The worker died. Reject the in-flight job and DROP the dead worker so
       // the next job respawns a fresh one — leaving it installed would post
-      // into a corpse that never replies, hanging the promise (this client has
-      // no timeout) and defeating any fallback.
+      // into a corpse that never replies, and the job would wait out the full
+      // reply deadline before any fallback ran.
       this._failAll(new Error('The classifier worker failed.'));
       worker.terminate();
       if (this._worker === worker) this._worker = null;
@@ -223,25 +248,13 @@ export class DeriveClassificationWorkerClient implements DeriveClassificationCli
       if (!pending) return;
       // The worker is alive and working: give the job a fresh deadline.
       this._armDeadline(pending);
-      pending.onProgress?.(reply.phase);
+      pending.onProgress?.(reply.phase, reply.fraction);
       return;
     }
     const pending = this._settle(reply.jobId);
     if (!pending) return; // aborted or already settled — drop the stale reply
     if (reply.ok) {
-      pending.resolve({
-        codes: reply.codes,
-        counts: reply.counts,
-        cellSizeM: reply.cellSizeM,
-        gridWidth: reply.gridWidth,
-        gridHeight: reply.gridHeight,
-        derived: true,
-        provenance: reply.provenance,
-        confidence: reply.confidence,
-        classConfidence: reply.classConfidence,
-        warnings: reply.warnings,
-        classifier: reply.classifier,
-      });
+      pending.resolve(reply.result);
     } else {
       pending.reject(new Error(reply.error));
     }

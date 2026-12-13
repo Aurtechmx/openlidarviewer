@@ -15,10 +15,10 @@
  * metrics block precisely so that loosening a tolerance after a disappointing
  * result shows up in a diff.
  *
- * What was missing is the audit. A digest proves the tolerance has not changed
+ * What a digest cannot show is order. A digest proves the tolerance has not changed
  * SINCE the record was written. It says nothing about whether the record was
  * written before or after the result existed, and a record authored in one
- * sitting looks identical either way. Nothing read the repository's own history
+ * sitting looks identical either way. This script reads the repository's own history
  * to check.
  *
  * THE INVARIANT. For any record asserting a measured outcome, the gate it was

@@ -51,7 +51,7 @@ export interface NavBarCallbacks {
   onPlanView: () => void;
 }
 
-export interface NavBarOptions {
+interface NavBarOptions {
   /**
    * Put Frame all in the nav row. For the bare layouts (`?embed=1`,
    * `?ui=minimal`), which mount no dock, so the row is the only place a touch
@@ -78,7 +78,7 @@ const MODES: ModeDef[] = [
     mode: 'orbit',
     label: 'Orbit',
     spatial: '1 of 4',
-    hint: 'Inspect from outside — drag to orbit, scroll to zoom, double-click to focus on a point',
+    hint: 'Inspect from outside: drag to orbit, scroll to zoom, double-click to focus on a point',
     // Curved arrow orbiting a central point.
     icon: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
 <circle cx="12" cy="12" r="3" fill="currentColor"/>
@@ -90,7 +90,7 @@ const MODES: ModeDef[] = [
     mode: 'walk',
     label: 'Walk',
     spatial: '2 of 4',
-    hint: 'First-person — WASD on the level, Space/C to change height',
+    hint: 'First-person: WASD on the level, Space/C to change height',
     // Walking figure — simple stick + leg motion.
     icon: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
 <circle cx="13" cy="4.5" r="2" fill="currentColor"/>
@@ -104,7 +104,7 @@ const MODES: ModeDef[] = [
     mode: 'fly',
     label: 'Fly',
     spatial: '3 of 4',
-    hint: 'Free flight — WASD follows where you look',
+    hint: 'Free flight: WASD follows where you look',
     // Paper-plane in motion.
     icon: `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
 <path d="M 3 12 L 21 4 L 14 21 L 12 13 L 3 12 Z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
@@ -278,6 +278,8 @@ export class NavBar {
   private _mode: NavMode = 'orbit';
   private _locked = false;
   private _measuring = false;
+  /** The active-tool pill is on screen with its Move view button, which already offers Space. */
+  private _moveViewOffered = false;
   // v0.3.10 — Default visible. The X close button in the title row
   // and the H keyboard shortcut both flip this; flashHelp() is a no-op
   // when already pinned. Camera presets and the legend stay on screen
@@ -365,7 +367,7 @@ export class NavBar {
     const slider = el('input', {
       className: 'olv-slider olv-speed-slider',
       type: 'range',
-      title: 'Drag to set how fast Walk and Fly movement is — Shift also sprints',
+      title: 'Drag to set how fast Walk and Fly movement is: Shift also sprints',
     });
     slider.min = '0.25';
     slider.max = '4';
@@ -438,12 +440,6 @@ export class NavBar {
       });
       cameraPresetsRow.append(btn);
     }
-    // v0.3.10 — Explicit dismiss control. The `H Hide this panel` legend
-    // item teaches the keyboard shortcut, but discoverability is poor
-    // for users who haven't read it. An X in the title row turns the
-    // HUD into a normal closable panel that users already understand,
-    // and the same toggle still listens to the H key (and the Help
-    // button in the dock surfaces the shortcut).
     // Six standard axis-aligned views (Top / Bottom / Front / Back / Left /
     // Right) + an orthographic toggle — the "look straight
     // at a face to measure it flat" controls. Sits under the angled Camera
@@ -837,6 +833,17 @@ export class NavBar {
   }
 
   /**
+   * Whether the active-tool pill is on screen with Move view. The pill says
+   * "Move view · Space" itself, so the hold-Space prompt is not shown under
+   * it; where the pill is absent (it has not loaded) the prompt stays.
+   */
+  setMoveViewOffered(on: boolean): void {
+    if (this._moveViewOffered === on) return;
+    this._moveViewOffered = on;
+    this._render();
+  }
+
+  /**
    * Toggle the controls HUD (the `H` key / help action).
    *
    * H and the close button now do different jobs, because the legend and the
@@ -982,12 +989,13 @@ export class NavBar {
     this._legendToggle.setAttribute('aria-expanded', this._helpPinned ? 'true' : 'false');
     // The prompt appears when navigating without the cursor captured. While a
     // modal tool (measure, inspect, annotate) owns clicks it carries the
-    // hold-Space tip instead, in a quieter form at the bottom of the stage.
+    // hold-Space tip instead, in a quieter form at the bottom of the stage,
+    // unless the active-tool pill is up and offers Move view with Space.
     const look = navigating && !this._locked && !this._measuring;
     this.prompt.classList.toggle('olv-nav-prompt-tool', this._measuring);
     this._promptMain.textContent = this._measuring ? PROMPT_TOOL : PROMPT_LOOK;
     this._promptSub.textContent = this._measuring ? '' : PROMPT_LOOK_SUB;
     this._promptSub.classList.toggle('olv-hidden', this._measuring);
-    this.prompt.classList.toggle('olv-visible', look || this._measuring);
+    this.prompt.classList.toggle('olv-visible', look || (this._measuring && !this._moveViewOffered));
   }
 }

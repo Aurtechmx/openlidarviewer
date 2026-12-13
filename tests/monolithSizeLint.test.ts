@@ -136,6 +136,16 @@ describe('lint-monolith-size --update', () => {
     expect(bank().files[VIEWER].lines).toBe(200);
   });
 
+  it('says the baseline may hold a merge conflict when it is not JSON, without a stack trace', () => {
+    seed(MAIN, 40);
+    seed(VIEWER, 60);
+    writeFileSync(join(dir, BASELINE_REL), '{\n  "files": {\n<<<<<<< HEAD\n    "a": 1\n=======\n    "a": 2\n>>>>>>> other\n  }\n}\n');
+    const { code, out } = run();
+    expect(code).toBe(1);
+    expect(out).toMatch(/monolith-size-baseline\.json is not valid JSON; it may hold an unresolved merge conflict/);
+    expect(out).not.toMatch(/at JSON\.parse/);
+  });
+
   it('bootstraps when no baseline exists yet', () => {
     seed(MAIN, 140);
     seed(VIEWER, 260);

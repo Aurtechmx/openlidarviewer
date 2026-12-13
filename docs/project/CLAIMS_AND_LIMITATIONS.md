@@ -1,19 +1,13 @@
 # Claims and limitations policy
 
 This is the canonical reference for what OpenLiDARViewer publicly claims and
-what it explicitly does not. Every other document, README, release notes,
-validation reports, exported PDFs, the website, should reference these
-definitions rather than restate them. One authoritative source is the
-strongest protection against contradictory or overly broad claims appearing
-as the project evolves.
+what it does not claim.
 
-The policy is version-controlled on purpose: a claim changes by changing this
-file in a commit, with the evidence that justifies the change, and in no
-other way.
+A claim changes only with new evidence.
 
 ## Vocabulary
 
-The project uses these words with these meanings, and no others.
+The project uses the words below only with the meanings given here.
 
 Validated, compared against a named reference under recorded conditions,
 with the tolerance, fixture, and result written down. "The slope raster is
@@ -30,26 +24,26 @@ rather than accuracy figures: agreement against a named reference is
 checkable by anyone; accuracy is a claim about the world.
 
 Deterministic, the same input on the same toolchain produces the same
-output. This is a property the project tests for, not an accuracy statement.
+output. The project tests for this property; it is not a statement about
+accuracy.
 
 Numerically stable, an implementation that does not lose precision to
-its own arithmetic (origin-relative coordinates, Float64 transforms). Says
-nothing about how well the data represents the ground.
+its own arithmetic (origin-relative coordinates, Float64 transforms). The term
+says nothing about how well the data represents the ground.
 
 Evidence level (E0 to E6), the ladder recorded in
-`docs/validation/claim-register.yaml`. E3 is synthetic known-truth against our
-own implementation; E4 is cross-implementation agreement with an independent
-reference; E5 is field validation against ground truth. A claim's level is
-machine-checked by `lint:claim-register` and changes only with new evidence.
+`docs/validation/claim-register.yaml`. E3 is synthetic known-truth against the
+project's own implementation; E4 is cross-implementation agreement with an independent
+reference; E5 is field validation against ground truth.
 
 ## Words this project does not use as claims
 
 Accurate / accuracy, never claimed. The word appears only when naming an
 external standard ("ASPRS accuracy standards", NVA, VVA) or when stating what
-is NOT claimed. Accuracy is nearly impossible to defend; agreement against a
-named reference is what we publish.
+is not claimed. The project publishes agreement against a named reference
+instead.
 
-Survey-grade, never claimed, anywhere, for anything. It appears only in
+Survey-grade, never claimed for anything. It appears only in
 negations ("not survey-grade unless validated against ground-truth control"),
 which every terrain export carries.
 
@@ -59,30 +53,29 @@ is stated as a measured figure with units, and exactness is claimed only for
 discrete properties a test pins (byte-identity, exact inverses).
 
 Marketing superlatives, "best", "industry-leading", "most accurate",
-"state-of-the-art", "world-class", "ultimate", never, in any document.
-`lint:claims-language` fails the gate if one appears.
+"state-of-the-art", "world-class", "ultimate", not used in any document.
 
 ## What the software currently claims
 
 - Eighteen products are at E4. Five are algorithm checks against GDAL:
-  `SLOPE-RASTER`, `ASPECT-RASTER`, `HILLSHADE`, `CONTOURS` and `MEAS-AREA`
-  each agree with GDAL 3.13.1 and with the closed-form gradient on the same
-  frozen analytic fixture within their tolerances (0.5° for slope
-  and aspect, 1.0 level on the 0 to 255 scale for hillshade; the slope, hillshade
-  and contour tolerances were preregistered, while aspect's was carried over from
-  slope in the same change that produced its result). This validates those
-  algorithms on one fixture. Aspect is compared as a circular quantity, and only where the
+  `SLOPE-RASTER`, `ASPECT-RASTER`, `HILLSHADE` and `CONTOURS` each agree with
+  GDAL 3.13.1 and with the closed form on a frozen analytic fixture within
+  their tolerances (0.5° for slope and aspect, 1.0 level on the 0 to 255 scale
+  for hillshade; the slope, hillshade and contour tolerances were preregistered,
+  while aspect's was carried over from slope and adopted with its result).
+  `MEAS-AREA` agrees with GDAL/OGR polygon area on a planar-polygon fixture to
+  machine precision. This validates those algorithms on one fixture each. Aspect is compared as a circular quantity, and only where the
   surface is steeper than 2°, a level cell has no aspect to compare. The
-  hillshade tolerance is weaker than it looks: GDAL encodes the shared
-  intensity as `1 + 254·h` where we write `255·h`, and that fixed offset
+  hillshade tolerance test on its own is a weak check: GDAL encodes the shared
+  intensity as `1 + 254·h` where OLV writes `255·h`, and that fixed offset
   consumes most of the one-level budget on its own, so the hillshade claim
-  rests on the closed-form agreement (6×10⁻⁵ of a level) and on our intensity
+  rests on the closed-form agreement (6×10⁻⁵ of a level) and on OLV's intensity
   reproducing GDAL's raster exactly under GDAL's own encoding, rather than on
   the tolerance test alone.
-- The remaining E4 products are the surface grids, checked against PDAL: `DSM`
+- Three E4 products are the surface grids, checked against PDAL: `DSM`
   (max return) and `DTM` (min return) each agree with PDAL 2.10.2
   `writers.gdal` over 7500 cells on three seeded synthetic clouds, to a maximum
-  difference under 4×10⁻⁶ m, under a 0.05 m tolerance registered before the
+  difference under 4×10⁻⁶ m, under a 5×10⁻⁵ m tolerance registered before the
   references were generated. `CHM` (clamped DSM minus DTM) agrees with the PDAL
   max grid minus the PDAL min grid on the same clouds over 7500 cells to under
   8×10⁻⁶ m, under a 0.1 m registered tolerance. These cover the cell gridding on
@@ -100,8 +93,10 @@ Marketing superlatives, "best", "industry-leading", "most accurate",
   sharp features (VRM) or high absolute elevations (TPI).
 - `MEAS-PROFILE`, the corridor section profile, is the eleventh, and it is a
   measurement rather than a raster. Its reference is built from two tools:
-  OGR/SpatiaLite 5.1.0 places every point on the section line and R 4.4.1
-  `quantile(type = 7)` reduces each station. Over 751 stations on two committed
+  OGR/SpatiaLite 5.1.0 places every point on the section line and R
+  `quantile(type = 7)` reduces each station. The tests compare against the
+  reference run of 2026-12-09 with GDAL 3.13.3 and R 4.6.1; the study's
+  original run used GDAL 3.13.1 and R 4.4.1. Over 751 stations on two committed
   point clouds the largest difference is 3.6×10⁻¹⁵ m, under a 1×10⁻⁶ m tolerance
   registered before the reference existed, and the per-station corridor counts
   match exactly. On the analytic ramp both sides also reproduce the closed form
@@ -118,15 +113,14 @@ Marketing superlatives, "best", "industry-leading", "most accurate",
   spherical coordinates are untested. Intensity sits outside the comparison
   because PDAL rescales it by 65535/(max − min) without subtracting the minimum.
 - `CRS-UTM-PROJECTION` is the thirteenth, and it is a coordinate conversion. Over
-  36 frozen WGS-84 coordinates, `latLonToUtm` picked the same zone and hemisphere
+  36 frozen WGS-84 coordinates, the UTM conversion picked the same zone and hemisphere
   as GeographicLib 2.7 every time, the widened Norway zone 32V and the Svalbard
   zones 31X, 33X, 35X and 37X included. Easting and northing agreed with both
-  PROJ 9.8.1 and GeographicLib 2.7 to under a millimetre, the largest differences
-  being 4.531×10⁻⁴ m and 9.521×10⁻⁴ m, under a 1.5 mm tolerance set from the
+  PROJ 9.8.1 and GeographicLib 2.7, the largest differences being 1.6×10⁻⁹ m in
+  easting and 2.8×10⁻⁹ m in northing, under a 1.5 mm tolerance set from the
   physical question rather than from the result. The two references agree with
-  each other to 2×10⁻⁹ m, six orders below the gate, which is what makes the
-  remaining difference the candidate's own. It takes both signs across the
-  fixtures, so it is series truncation and not an offset in one direction. The
+  each other to 2.0×10⁻⁹ m, so OLV agrees with them as closely as they agree
+  with each other. The conversion uses the sixth-order Krüger series. The
   fixtures carry WGS 84 on both sides, so no datum transformation and no PROJ
   transformation grid is exercised, and the function takes no height, so vertical
   reference and ECEF are outside what was measured.
@@ -137,15 +131,14 @@ Marketing superlatives, "best", "industry-leading", "most accurate",
   times that RMSE, agrees to about 8.9×10⁻¹⁶ over six, both under a 1×10⁻¹²
   tolerance. That establishes the formula is computed correctly outside
   TypeScript, including that RMSE is the raw second moment rather than a standard
-  deviation. It runs checkpointAccuracy and computeVerticalAccuracy on the frozen
-  residuals, not holdoutValidateDtm, and excludes P95, so `NVA-VVA` covers the NVA
+  deviation. It runs the checkpoint statistics on the frozen residuals, not the
+  hold-out procedure, and excludes P95, so `NVA-VVA` covers the NVA
   figure only and the VVA-style P95 is registered as `VVA-P95` at E3. It
   establishes nothing about accuracy: both claims still require E5,
   the held-out points still come from the same source as the interpolated ones,
   and the tolerance was adopted alongside the result rather than preregistered.
   Median, NMAD and P95 are excluded because R interpolates at type 7 while
-  `checkpointAccuracy` takes the nearest rank, a difference the study records
-  rather than resolves.
+  the checkpoint statistics take the nearest rank.
 - `CHANGE-RASTER` and `CHANGE-VOLUME` are the sixteenth and seventeenth, and
   they are the change pair. GRASS 8.5.0 `r.mapcalc` and `r.univar` recomputed
   them over eight frozen synthetic epoch pairs at one metre. Every case agrees
@@ -157,8 +150,7 @@ Marketing superlatives, "best", "industry-leading", "most accurate",
   summing the same wrong cells agree perfectly. Only one-metre metre-CRS grids
   were compared, agreement with GRASS on synthetic epoch pairs is not accuracy
   against surveyed field change, and the protocol freeze is `adopted-with-result`
-  rather than a preregistration, because it landed in the same commit as the
-  first result.
+  rather than a preregistration.
 - `TERRAIN-FLOW-PULSE` is the eighteenth, and it is the flow router, compared on
   real terrain against outputs two other programs published. On two Bear Creek
   crops the Priority-Flood spill level equals TauDEM 5.3.8 PitRemove's filled
@@ -170,8 +162,7 @@ Marketing superlatives, "best", "industry-leading", "most accurate",
   with a unique steepest descent take the same D8 direction, the catchment from
   the mouth has a Jaccard index of 0.999, and 95.2% of catchment cells are within
   5% of the accumulation. All four gates were preregistered before the router
-  ran on these data, after a feasibility run of a separate scratch
-  implementation. The GRASS module is not named by the dataset; from the output
+  ran on these data. The GRASS module is not named by the dataset; from the output
   encoding it is inferred to be `r.watershed` in single-flow mode, a least-cost
   router. Its "filled" DEM still holds closed depressions, so routing agrees
   within tolerance and not exactly.
@@ -183,21 +174,18 @@ Marketing superlatives, "best", "industry-leading", "most accurate",
 - Source geometry is immutable after load (pinned by test), and spatial
   placement is a Float64 transform, never a rewrite of the data.
 - Releases are reproducible to the recorded toolchain, and every published
-  figure traces to a machine-generated record (`lint:evidence`).
+  figure traces to a machine-generated record.
 
 ## What the software does not claim
 
 - Survey-grade results, field accuracy, or standards certification of any
   kind.
-- Cross-CRS reprojection. Layers in different frames stay in different
-  frames; the software refuses rather than guesses.
+- Reprojection accuracy. Reproject, in the converter, changes the exported X/Y
+  with proj4 and no datum grids; heights are unchanged, and a reprojection into
+  or out of NAD27 is refused.
+- Analysis across coordinate systems. Layers in different frames are not
+  reprojected into each other; they stay in their own frames, and the software
+  refuses rather than guesses.
 - Vertical comparability without an established shared vertical reference.
 - Completeness of a streamed or display-sampled dataset: exports disclose
   when they contain a subset, and results computed on a sample say so.
-
-## How other documents should use this file
-
-State the specific claim with its evidence ("agrees with GDAL 3.13.1 within
-0.5° on the analytic fixture, see CLAIMS_AND_LIMITATIONS.md for what
-'validated' means here") and link here for the definitions. Do not restate
-the vocabulary; restatements drift.

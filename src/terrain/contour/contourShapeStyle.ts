@@ -63,7 +63,7 @@ export const CONTOUR_SHAPE_STYLES: ReadonlyArray<ContourShapeStyleOption> = [
   {
     value: 'crisp',
     label: 'Crisp',
-    description: 'Raw marching-squares vertices — angular, no smoothing or simplify.',
+    description: 'Raw marching-squares vertices: angular, no smoothing or simplify.',
   },
   {
     value: 'smooth',
@@ -78,12 +78,12 @@ export const CONTOUR_SHAPE_STYLES: ReadonlyArray<ContourShapeStyleOption> = [
   {
     value: 'generalized',
     label: 'Generalized',
-    description: 'Fewer vertices then smoothed — clean curves, lighter files.',
+    description: 'Fewer vertices then smoothed: clean curves, lighter files.',
   },
   {
     value: 'semi-geometric',
     label: 'Semi-geometric',
-    description: 'Straightened segments with softly bevelled corners — a faceted look.',
+    description: 'Straightened segments with softly bevelled corners: a faceted look.',
   },
 ];
 

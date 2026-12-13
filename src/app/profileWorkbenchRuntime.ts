@@ -26,26 +26,41 @@ import {
   type ProfileReturnsPorts,
   type ProfileReturnsSnapshot,
 } from './profileReturnsExport';
+import { watchComparison, type ComparisonWatch } from './groundComparisonWatch';
 import { createStageProfileWorkbench } from './profileWorkbenchStage';
 import {
   exportProfileSectionImagePng,
   presentWorkbenchSection,
 } from './profileWorkbenchSection';
-import { loadProfileWorkbench } from '../lazyChunks';
+import { loadProfileWorkbench, loadGroundComparison } from '../lazyChunks';
 import { ProfileLinkOverlay } from '../render/ProfileLinkOverlay';
 import { ProfileCorridorOverlay } from '../render/ProfileCorridorOverlay';
 import type { ProfileCorridorOutline } from '../render/measure/profileCorridorOutline';
 import {
   rawFilterRequestForScope,
   type ProfileRawFilterRequest,
+  type ProfileRawScope,
 } from '../render/measure/profileRawFilter';
 import { focusPoseOnPoint } from '../render/measure/profilePointLink';
 import { profileExportFileName } from '../render/measure/profileSummary';
 
 import type { ProfileWorkbenchLauncher } from './profileWorkbenchLauncher';
+import type { ProfileWorkbenchHandle } from '../ui/ProfileWorkbench';
+import type { GroundComparison } from '../render/measure/groundComparisonDisplay';
 import type { WorkbenchSectionPlot, WorkbenchSectionScene } from './profileWorkbenchSection';
 import type { ProfileLinkOverlayHost } from '../render/ProfileLinkOverlay';
 import type { ProfileCameraPose } from '../render/measure/profilePointLink';
+
+/** Why an export of a section read before its line or corridor changed is refused. */
+const STALE_EXPORT_REFUSAL = 'Not exported: the line or corridor changed after this section was read. Re-read the section, then export.';
+
+type SectionGeometry = ReturnType<WorkbenchSectionScene['profile']>;
+
+/** The line or corridor a dock was read along is not the one the profile has now. */
+function geometryChanged(read: NonNullable<SectionGeometry>, now: NonNullable<SectionGeometry>): boolean {
+  const same = (p: readonly number[], q: readonly number[]): boolean => p[0] === q[0] && p[1] === q[1] && p[2] === q[2];
+  return !same(read.a, now.a) || !same(read.b, now.b) || read.corridorWidth !== now.corridorWidth;
+}
 
 /**
  * A UTC timestamp for the exported PNG's caption, in the same deterministic
@@ -97,6 +112,8 @@ export interface ProfileWorkbenchRuntimeDeps {
   exportPdf?: (id: string) => Promise<void>;
   /** The base name of the scan a profile was measured on, for the PNG's file name; null or absent when unknown. */
   scanBaseName?: (id: string) => string | null;
+  /** The profile's name now, so a rename made after the dock opened reaches the PNG. Absent or null keeps the opening name. */
+  currentName?: (id: string) => string | null;
   /** What the returns export reads. Absent means the dock renders no returns control. */
   returns?: ProfileReturnsPorts;
   /**
@@ -107,6 +124,8 @@ export interface ProfileWorkbenchRuntimeDeps {
   onLoadFailure?: (error: unknown) => void;
   /** The window is too narrow to dock. */
   onCannotDock?: () => void;
+  /** The dock closed itself (its Close button or Esc). */
+  onClosed?: () => void;
 }
 
 /**
@@ -176,8 +195,73 @@ export function createProfileWorkbenchRuntime(
   // The live dock's raw-scatter re-filter, handed over when its plot is ready
   // and cleared when it is released. One dock at a time, so one slot.
   let setRawFilter: ((request: ProfileRawFilterRequest) => void) | null = null;
+  // A scope picked before the plot was ready, applied once it is.
+  let pendingScope: ProfileRawScope | null = null;
+  // The live dock's comparison: its panel, how to draw one, and what cancels it.
+  let panel: ProfileWorkbenchHandle | null = null;
+  let setGround: ((comparison: GroundComparison | null) => void) | null = null;
+  let running: AbortController | null = null;
+  let dockedId: string | null = null;
+  // The line and corridor the live dock was read along, to tell when they change under it.
+  let readAlong: SectionGeometry = null;
+  const sectionStale = (id: string): boolean => {
+    if (dockedId !== id || !readAlong) return false;
+    const now = deps.scene.profile?.(id) ?? null;
+    return now !== null && geometryChanged(readAlong, now);
+  };
+  // Watches the drawn comparison's inputs while one is drawn.
+  let watch: ComparisonWatch | null = null;
+  const stopWatch = (): void => {
+    watch?.stop();
+    watch = null;
+  };
 
-  return createProfileWorkbenchLauncher({
+  /** Draw the comparison for the live dock, or say on the panel why not. True when it is drawn. */
+  async function compareGround(ports: ProfileReturnsPorts, id: string): Promise<boolean> {
+    const current = live;
+    const handle = panel;
+    const draw = setGround;
+    if (!current?.returns || !handle || !draw) {
+      handle?.setStatus('The section is still being read. Compare again when it has finished.', 'note');
+      return false;
+    }
+    const job = new AbortController();
+    running = job;
+    handle.setStatus('Comparing ground methods along this line.');
+    try {
+      const { compareSectionGround, compareGroundInWorker, groundCompareStale } = await loadGroundComparison();
+      const inputs = { id, section: current.plot.section, snapshot: current.returns };
+      const comparison = await compareSectionGround(ports, {
+        ...inputs, signal: job.signal, run: compareGroundInWorker,
+        onProgress: (text) => { if (panel === handle && !job.signal.aborted) handle.setStatus(text); },
+      });
+      if (panel !== handle) return false;
+      if (!comparison || job.signal.aborted) {
+        handle.setStatus('Ground comparison cancelled.');
+        return false;
+      }
+      draw(comparison);
+      stopWatch();
+      watch = watchComparison(() => groundCompareStale(ports, inputs), (why) => {
+        watch = null;
+        if (panel !== handle) return;
+        draw(null);
+        handle.setGroundCompared?.(false);
+        handle.setStatus(`The ground comparison was taken down. ${why}`, 'note');
+      });
+      handle.setStatus('Both ground lines are drawn. The figures are in the details beside the plot.');
+      return true;
+    } catch (error) {
+      if (panel !== handle) return false;
+      if (!(error instanceof Error && error.name === 'GroundCompareRefusal')) throw error;
+      handle.setStatus(error.message, 'note');
+      return false;
+    } finally {
+      if (running === job) running = null;
+    }
+  }
+
+  const launcher = createProfileWorkbenchLauncher({
     load: () => loadProfileWorkbench(),
     stage: createStageProfileWorkbench(deps.stage),
     ...(deps.rename ? { rename: deps.rename } : {}),
@@ -196,28 +280,38 @@ export function createProfileWorkbenchRuntime(
         }
       : {}),
     exportImage: async (request) => {
+      if (sectionStale(request.id)) throw Object.assign(new Error(STALE_EXPORT_REFUSAL), { name: 'ProfileExportRefusal' });
+      watch?.check();
       const current = live;
       if (!current) {
-        throw new Error('The section is not ready to export yet.');
+        throw Object.assign(new Error('The section is not ready to export yet.'), { name: 'ProfileExportRefusal' });
       }
+      const name = deps.currentName?.(request.id) ?? request.name;
       // The clock is read HERE, at the app boundary, and handed to the compose
       // as a preformatted string, so the same section is the same pixels. Same
       // deterministic stamp shape the PDF sheet prints.
       await exportProfileSectionImagePng(current.plot, {
-        name: request.name,
+        name,
         generatedAt: sectionImageStamp(),
-        fileName: profileExportFileName(deps.scanBaseName?.(request.id), request.name, 'png') ?? undefined,
+        fileName: profileExportFileName(deps.scanBaseName?.(request.id), name, 'png') ?? undefined,
       });
     },
     ...(returns
       ? {
           exportReturns: async (request, onProgress): Promise<string | null> => {
+            if (sectionStale(request.id)) throw new ProfileReturnsRefusal(STALE_EXPORT_REFUSAL);
+            watch?.check();
             const current = live;
             if (!current?.returns) throw new ProfileReturnsRefusal('The section is still being read. Export again when it has finished.');
             const saved = await exportProfileReturns(returns, {
               id: request.id,
               plot: current.plot,
               snapshot: current.returns,
+              groundComparison: current.plot.groundComparison ?? null,
+              groundStale: () => {
+                watch?.check();
+                return live?.plot.groundComparison === current.plot.groundComparison ? null : 'the ground comparison changed while the files were being made.';
+              },
               // A re-filter replaces the plot over the same section; only a new
               // section or a closed dock cancels.
               cancelled: () => live?.returns !== current.returns,
@@ -227,8 +321,27 @@ export function createProfileWorkbenchRuntime(
           },
         }
       : {}),
-    onRawScope: (scope): void => setRawFilter?.(rawFilterRequestForScope(scope)),
+    ...(returns
+      ? {
+          onToggleGroundCompare: async (on, request): Promise<boolean> => {
+            if (on) return compareGround(returns, request.id);
+            if (running) running.abort();
+            else {
+              stopWatch();
+              setGround?.(null);
+            }
+            return false;
+          },
+        }
+      : {}),
+    onRawScope: (scope): void => {
+      if (setRawFilter) setRawFilter(rawFilterRequestForScope(scope));
+      else pendingScope = scope;
+    },
     present: (handle, request) => {
+      panel = handle;
+      dockedId = request.id;
+      readAlong = deps.scene.profile?.(request.id) ?? null;
       const before = returns ? beginReturnsSection(returns, request.id) : null;
       const dispose = presentWorkbenchSection(handle, request.id, scene, {
         onReady: (plot) => {
@@ -237,18 +350,31 @@ export function createProfileWorkbenchRuntime(
             name: request.name,
             returns: live?.returns ?? (returns && before ? finishReturnsSection(returns, request.id, before, new Date().toISOString()) : null),
           };
+          const scope = pendingScope;
+          pendingScope = null;
+          if (scope && setRawFilter) setRawFilter(rawFilterRequestForScope(scope)); // re-composes and comes back here with that plot
         },
         onControls: (controls) => {
           setRawFilter = controls.setRawFilter;
+          setGround = controls.setGroundComparison;
         },
       });
       return () => {
         live = null;
+        dockedId = null;
+        readAlong = null;
         setRawFilter = null;
+        pendingScope = null;
+        setGround = null;
+        panel = null;
+        running?.abort();
+        stopWatch();
         dispose();
+        corridorVisible = false; // the next dock's toggle starts off
       };
     },
     ...(deps.onCannotDock ? { onCannotDock: deps.onCannotDock } : {}),
+    ...(deps.onClosed ? { onClosed: deps.onClosed } : {}),
     onLoadFailure:
       deps.onLoadFailure ??
       ((error) => {
@@ -260,4 +386,12 @@ export function createProfileWorkbenchRuntime(
         console.error('OpenLiDARViewer: the profile workbench section failed to draw.', error);
       }),
   });
+  return {
+    open: (request) => launcher.open(request),
+    get handle() { return launcher.handle; },
+    close: () => launcher.close(),
+    // The same check the PNG and returns exports make: a comparison whose inputs changed is taken down, not printed.
+    sectionStale,
+    groundComparisonFor: (id) => (dockedId === id && watch !== null && !watch.check() ? live?.plot.groundComparison ?? null : null),
+  };
 }

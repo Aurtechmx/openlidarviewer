@@ -30,16 +30,19 @@ test.describe('created layers list', () => {
     await expect(section).toBeVisible();
     await expect(page.locator('.olv-data-home .olv-data-class-section + .olv-overlay-switches')).toHaveCount(1);
 
-    // Analyse checkbox off: the list follows.
+    // Analyse switch off: the list follows, and the card folds to its header.
     await openAnalysePage(page, 'contours');
-    const analyseBox = page.getByLabel('Show contours in the 3D scene', { exact: true });
-    await analyseBox.uncheck();
+    const analyseBox = page.getByRole('switch', { name: 'Show contours in the 3D scene', exact: true });
+    await expect(analyseBox).toHaveAttribute('aria-checked', 'true');
+    await analyseBox.click();
+    await expect(analyseBox).toHaveAttribute('aria-checked', 'false');
+    await expect(page.locator('.olv-contour3d-body')).toBeHidden();
     await expect(listBox).not.toBeChecked();
     await expect(row).toHaveClass(/is-hidden/);
 
     // List checkbox on (dispatched directly: the list sits on the Data tab).
     await listBox.evaluate((el: HTMLInputElement) => { el.click(); });
-    await expect(analyseBox).toBeChecked();
+    await expect(analyseBox).toHaveAttribute('aria-checked', 'true');
 
     await closeScanFromDock(page);
     await expect(page.locator('.olv-empty')).toBeVisible({ timeout: 20_000 });

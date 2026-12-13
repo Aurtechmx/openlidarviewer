@@ -6,10 +6,15 @@
  * The company, logo and people are kept on this device only when the user
  * ticks the box; the job is kept for the session; the rest belongs to this
  * profile. Measured figures, sources and caveats are not fields.
+ *
+ * The sheet is shown beside the fields as it will be saved (sheetPreview.ts),
+ * and Export saves the PDF on screen.
  */
 import { UNIT_FACTORS } from '../units/units';
 import { onSheetStyleChange, sheetStyle } from '../export/sheetKit/sessionStyle';
-import type { ProfilePaper } from '../render/measure/profilePdf';
+import type { ProfileOrientation, ProfilePaper } from '../render/measure/profilePdf';
+import type { SheetBackground } from '../export/sheetKit/tokens';
+import { BACKGROUND_HINT, BACKGROUND_OPTIONS, ORIENTATION_OPTIONS } from '../render/measure/mapSheetExportOptions';
 import {
   cleanCompany, cleanJob, cleanLogo, cleanProfileFields, companyDetails, FIELD_LIMITS, isEmptyFields, jobDetails,
   MAX_ISSUES, MAX_LOGO_CHARS, MAX_MARKS, setCompanyDetails, setJobDetails,
@@ -20,8 +25,11 @@ import { chunkFailureText, classifyLoadError, reportChunkFailure } from '../app/
 import { el } from './dom';
 import { exportLanguageControl } from './exportLanguageControl';
 import { openModal } from './Modal';
-import { lastProfilePaper, openProfileDraft, setLastProfilePaper } from './profileExportDraft';
+import {
+  lastProfileBackground, lastProfileOrientation, lastProfilePaper, openProfileDraft, setLastProfileBackground, setLastProfileOrientation, setLastProfilePaper,
+} from './profileExportDraft';
 import { sheetStyleControl } from './sheetStyleControl';
+import { createSheetPreview, pendingLine, type SheetBuild, type SheetPreview } from './sheetPreview';
 
 export interface ProfileExportDialogInput {
   readonly profileName: string;
@@ -41,7 +49,17 @@ export interface ProfileExportChoice {
   readonly fields: ProfileSheetFields;
   readonly fileName: string;
   readonly paper: ProfilePaper;
+  readonly orientation: ProfileOrientation;
+  /** The Light sheet's page background. */
+  readonly background: SheetBackground;
   readonly unitSystem: 'metric' | 'imperial' | 'unverified';
+}
+
+export interface ProfileExportActions {
+  /** Build the sheet for these settings. A ProfileExportRefusal names what to change. */
+  readonly build: (c: ProfileExportChoice) => Promise<SheetBuild>;
+  /** Save the sheet on screen, unless `closed()` says the dialog went meanwhile. A ProfileExportRefusal says why it was not saved. */
+  readonly save: (shown: SheetBuild, c: ProfileExportChoice, closed: () => boolean) => Promise<void>;
 }
 
 /** What the dialog says when no file was made. */
@@ -57,7 +75,7 @@ const FEET = 1 / UNIT_FACTORS.M_PER_FT;
 const SHOWN_ROUNDING = 0.0005;
 
 /** A comma with three digits after it: 1,250 is 1250 to some readers and 1.25 to others. */
-export const ambiguousComma = (raw: string): boolean => /^[1-9]\d{0,2},\d{3}$/.test(raw.trim());
+const ambiguousComma = (raw: string): boolean => /^[1-9]\d{0,2},\d{3}$/.test(raw.trim());
 
 /**
  * A chainage as typed, in metres of the line: "34.5", "34,5" or a station,
@@ -79,6 +97,11 @@ export function parseChainage(raw: string, unit: 'metric' | 'imperial' | 'unveri
 export const unusualCharacters = (s: string): boolean => /[^\t\n -ɏʻ-˝‐-…‰′″‹›₠-₿№™Ω←-↓∂-≥]/u.test(s);
 
 /** Image types a logo can be given as; each is redrawn as PNG. */
+/** Why the Orientation choice is off while the style is Classic. */
+const CLASSIC_ORIENTATION = 'Classic is a fixed A3 landscape drawing.';
+/** Why the Background choice is off while the style is Dark or Classic. */
+const LIGHT_ONLY = 'The Light style only. Dark is a dark page, and Classic is already white with lines only.';
+
 const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
 
 /** An image file as a PNG data URL small enough to print and keep, scaled down when it must be. Throws with a reason the user can act on. */
@@ -220,10 +243,11 @@ function rowList(o: {
 }
 
 /**
- * Ask, then run `run` with the choice. Stays open with the reason when `run`
- * fails. Resolves true when a file was made, false when the user closed it.
+ * Ask, show the sheet, then save the sheet shown. Stays open with the reason
+ * when saving fails. Resolves true when a file was made, false when the user
+ * closed it.
  */
-export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: ProfileExportChoice, closed: () => boolean) => Promise<void>): Promise<boolean> {
+export function openProfileExportDialog(p: ProfileExportDialogInput, actions: ProfileExportActions): Promise<boolean> {
   const remembered = rememberedCompany();
   const who = isEmptyFields(companyDetails()) && remembered ? remembered : companyDetails();
   const job = jobDetails(), f = p.fields;
@@ -249,6 +273,8 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: Pr
   notes.rows = 4;
   notes.value = f.notes ?? '';
   const paper = choose([['a3', 'A3'], ['tabloid', 'Tabloid (11 x 17 in)']], lastProfilePaper());
+  const orientation = choose(ORIENTATION_OPTIONS.map((o) => [o.value, o.label] as const), lastProfileOrientation());
+  const background = choose(BACKGROUND_OPTIONS.map((o) => [o.value, o.label] as const), lastProfileBackground());
   const units = p.unitSystem === 'unverified'
     ? choose([['unverified', 'Source units (unverified)']], 'unverified')
     : choose([['metric', 'Metres'], ['imperial', 'Feet']], p.unitSystem);
@@ -257,7 +283,10 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: Pr
 
   // ── logo ───────────────────────────────────────────────────────────────
   let logo = who.logoDataUrl, logoTurn = 0, logoReading = false, busy = false;
-  const syncGo = (): void => { go.disabled = busy || logoReading; };
+  /** Made once the form is built; the handlers above it run only after. */
+  let preview: SheetPreview | null = null;
+  // Export waits for the logo and for the page on screen to be of these settings.
+  const syncGo = (): void => { go.disabled = busy || logoReading || !preview?.current(); };
   const logoFile = document.createElement('input');
   logoFile.type = 'file';
   logoFile.accept = LOGO_TYPES.join(',');
@@ -294,6 +323,7 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: Pr
       logoReading = false;
       showLogo();
       syncGo();
+      preview?.changed();
     });
   });
   const setLogo = (url: string | undefined): void => {
@@ -304,6 +334,7 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: Pr
     logoSay.textContent = '';
     showLogo();
     syncGo();
+    preview?.changed();
   };
   logoDrop.addEventListener('click', () => { setLogo(undefined); logoFile.focus(); });
   showLogo();
@@ -313,6 +344,8 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: Pr
   const remember = document.createElement('input');
   remember.type = 'checkbox';
   remember.checked = remembered !== null;
+  // Not printed on the sheet: ticking it leaves the preview and Export as they are.
+  remember.dataset.spIgnore = '';
   const rememberLabel = el('label', { className: 'olv-pe-check' }, [remember, 'Remember company, logo and people on this device']);
 
   // ── rows ───────────────────────────────────────────────────────────────
@@ -338,17 +371,28 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: Pr
 
   // ── output ─────────────────────────────────────────────────────────────
   const classicHint = el('p', { className: 'olv-modal-hint', text: 'Classic is in English on A3, and prints the title, project, status, drawing number, revision and issues.' });
-  const lang = exportLanguageControl('the profile sheets');
+  const lang = exportLanguageControl('The Light and Dark sheets follow this language. Classic is in English. Translations are drafts until reviewed.');
   const paperField = field('Paper', paper);
+  /** The folded Output line, named once the form is built. */
+  let sayOutput = (): void => {};
   const syncStyle = (): void => {
     const classic = sheetStyle() === 'classic';
     classicHint.hidden = !classic;
     for (const c of lang.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) c.disabled = classic;
     paper.disabled = classic;
+    orientation.disabled = classic;
+    orientation.title = classic ? CLASSIC_ORIENTATION : '';
+    background.disabled = sheetStyle() !== 'light';
+    background.title = background.disabled ? LIGHT_ONLY : '';
+    sayOutput();
+    preview?.changed();
   };
   const off = onSheetStyleChange(syncStyle);
   syncStyle();
 
+  // Folded under one line that says the style, the paper and the units.
+  const output = section('Output', false, [sheetStyleControl(), classicHint, lang, field('Units', units), paperField, field('Orientation', orientation), field('Background', background, BACKGROUND_HINT), field('File name', fileName, 'A single .pdf is added on download.')]);
+  const outputLine = output.querySelector<HTMLElement>('.olv-modal-summary');
   const body = el('div', { className: 'olv-modal-form' }, [
     section('Sheet', true, [
       field('Title', title), field('Subtitle', subtitle), field('Project', project, 'Left empty, the sheet names the scan.'),
@@ -367,16 +411,20 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: Pr
       el('div', { className: 'olv-modal-label', text: 'Marked points' }), marks.element, marksHint,
       field('Notes', notes, 'Printed as typed, under their own heading.'),
     ]),
-    section('Output', true, [sheetStyleControl(), classicHint, lang, field('Units', units), paperField, field('File name', fileName, 'A single .pdf is added on download.')]),
+    output,
   ]);
 
   // What the file will be of, in one line: the profile, its survey, the units and the page.
   const what = el('p', { className: 'olv-modal-hint olv-pe-what' });
   const sayWhat = (): void => {
     const u = { metric: 'metres', imperial: 'feet', unverified: 'source units (unverified)' }[shownUnit()];
-    const page = paper.value === 'a3' || sheetStyle() === 'classic' ? 'A3' : 'Tabloid';
+    const sheet = paper.value === 'a3' || sheetStyle() === 'classic' ? 'A3' : 'Tabloid';
+    const turned = sheetStyle() === 'classic' || orientation.value === 'auto' ? '' : ` ${orientation.value}`;
+    const page = `${sheet}${turned}`;
     what.textContent = `Profile: ${p.profileName} · Survey: ${p.scanName ?? 'not identified'} · Units: ${u} · Page: ${page}`;
+    if (outputLine) outputLine.textContent = `Output: ${{ light: 'Light', dark: 'Dark', classic: 'Classic' }[sheetStyle()]} · ${page} · ${u}`;
   };
+  sayOutput = sayWhat;
   sayWhat();
   body.prepend(what);
   for (const ev of ['change', 'click']) body.addEventListener(ev, sayWhat);
@@ -389,8 +437,8 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: Pr
   const textBoxes = (): string => [...body.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('input[type="text"], textarea')].map((i) => i.value).join('');
   const sayChars = (): void => { chars.hidden = !unusualCharacters(textBoxes()); };
   body.addEventListener('input', sayChars);
-  const cancel = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Cancel', tip: 'Close without exporting. What you typed is kept while this scan is open.' }) as HTMLButtonElement;
-  const go = el('button', { className: 'olv-modal-btn olv-modal-cta', text: 'Export PDF', tip: 'Make the PDF with these details' }) as HTMLButtonElement;
+  const cancel = el('button', { className: 'olv-modal-btn olv-modal-cancel', text: 'Cancel', tip: 'Close without exporting. Your entries are kept while this scan is open.' }) as HTMLButtonElement;
+  const go = el('button', { className: 'olv-modal-btn olv-modal-cta', text: 'Export PDF', tip: 'Save the sheet shown in the preview' }) as HTMLButtonElement;
   cancel.type = go.type = 'button';
   const draft = openProfileDraft(p.draftOwner, {
     scanName: p.scanName, unit: p.unitSystem, boxes, rows: { issues, marks }, logo: { get: () => logo, set: setLogo },
@@ -405,7 +453,66 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: Pr
   for (const k of draft.restored) ({ issues: issues.element, marks: marks.element, logo: logoFile }[k] ?? boxes[k])?.closest('.olv-modal-details')?.setAttribute('open', '');
   sayWhat();
   sayChars();
-  const footer = el('div', { className: 'olv-modal-actions' }, [err, chars, cancel, go]);
+  // While Export waits for the page, the line beside it says so (sheetPreview.ts).
+  const pending = pendingLine();
+  // Unverified units stay beside Export, where the Output fold cannot hide them.
+  const unitLimit = p.unitSystem === 'unverified'
+    ? [el('p', { className: 'olv-modal-limit', text: 'The units are not verified, so the sheet prints the source units.' })]
+    : [];
+  const footer = el('div', { className: 'olv-modal-actions' }, [...unitLimit, err, chars, pending.element, cancel, go]);
+
+  /** The marked points as typed, or the reason one cannot be used. */
+  const readMarks = (): MarkedPoint[] | string => {
+    const out: MarkedPoint[] = [];
+    for (const [c, t] of marks.rows()) {
+      if (c!.trim() === '' && t!.trim() === '') continue;
+      if (ambiguousComma(c!)) return `“${c!.trim()}” could be read two ways. Type ${c!.trim().replace(',', '')} or ${c!.trim().replace(',', '.')}.`;
+      const m = parseChainage(c!, p.unitSystem);
+      if (m === null) return `“${c}” is not a chainage. Use a number, such as 34.5, or a station.`;
+      if (t!.trim() === '') return `The marked point at ${c} has no text.`;
+      if (m > p.lengthM + (p.unitSystem === 'imperial' ? SHOWN_ROUNDING / FEET : SHOWN_ROUNDING) + 1e-6) return `The marked point at ${c} is past the end of the line (${toShown(p.lengthM)} ${unitOf[p.unitSystem]}).`;
+      out.push({ chainage: Math.min(m, p.lengthM), text: t! });
+    }
+    return out;
+  };
+
+  /** The settings as typed, or the reason they cannot make a sheet yet. */
+  const readChoice = (): ProfileExportChoice | string => {
+    const mk = readMarks();
+    if (typeof mk === 'string') return mk;
+    const fields = cleanProfileFields({
+      title: title.value, subtitle: subtitle.value, drawingNo: drawing.value, revision: revision.value, endA: endA.value, endB: endB.value, notes: notes.value,
+      issues: issues.rows().map(([issue, description, d, by, chk]) => ({ issue, description, date: d, by, checked: chk })), marks: mk,
+    });
+    const j = cleanJob({ project: project.value, client: client.value, location: location.value, date: date.value, status: status.value as DeliverableStatus });
+    const c = cleanCompany({ company: company.value, logoDataUrl: logo, preparedBy: prepared.value, checkedBy: checked.value, approvedBy: approved.value });
+    return { deliverable: { ...c, ...j, ...fields }, fields, fileName: fileName.value, paper: paper.value as ProfilePaper,
+      orientation: orientation.value as ProfileOrientation, background: background.value as SheetBackground, unitSystem: shownUnit() };
+  };
+
+  // ── preview: the sheet as it will be saved ───────────────────────────────
+  /** The settings each built sheet was made from, so Export saves the pair shown. */
+  const madeFrom = new WeakMap<SheetBuild, ProfileExportChoice>();
+  const pv = createSheetPreview({
+    settings: body,
+    name: 'Profile sheet',
+    build: async () => {
+      const c = readChoice();
+      if (typeof c === 'string') return c;
+      const b = await actions.build(c);
+      madeFrom.set(b, c);
+      return b;
+    },
+    onChange: () => syncGo(),
+    // A setting to fix, or a build that failed, is said beside Export.
+    onReason: (why) => { if (why) { err.textContent = why; err.hidden = false; } else err.hidden = true; },
+    onPending: pending.say,
+    explain: (e) => (e instanceof Error && e.name === 'ProfileExportRefusal' ? e.message : failureText(e)),
+  });
+  preview = pv;
+  // The preview watches typing and choosing; removing a row changes the sheet without either.
+  body.addEventListener('click', (e) => { if ((e.target as Element | null)?.closest?.('.olv-pe-del')) pv.changed(); });
+
   discard.addEventListener('click', () => {
     if (busy) return;
     draft.discard();
@@ -413,6 +520,7 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: Pr
     err.hidden = true;
     sayWhat();
     sayChars();
+    pv.changed();
     title.focus();
   });
 
@@ -420,47 +528,34 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: Pr
     let made = false, closed = false;
     const fail = (m: string): void => { err.textContent = m; err.hidden = false; };
     const handle = openModal({
-      title: 'Export profile (PDF)', body, footer, returnFocusTo: p.returnFocusTo ?? null,
-      onClose: () => { closed = true; off(); if (made) draft.drop(); else draft.keep(); resolve(made); },
+      title: 'Export profile (PDF)', body: pv.element, footer, returnFocusTo: p.returnFocusTo ?? null,
+      onClose: () => { closed = true; off(); pv.dispose(); if (made) draft.drop(); else draft.keep(); resolve(made); },
     });
-    handle.element.classList.add('olv-pe');
+    handle.element.classList.add('olv-pe', 'olv-sp-modal');
+    syncGo();
     if (draft.said !== null) handle.element.querySelector('.olv-modal')?.setAttribute('aria-describedby', heldSay.id);
     cancel.addEventListener('click', () => handle.close());
 
-    /** The marked points as typed, or the reason one cannot be used. */
-    const readMarks = (): MarkedPoint[] | string => {
-      const out: MarkedPoint[] = [];
-      for (const [c, t] of marks.rows()) {
-        if (c!.trim() === '' && t!.trim() === '') continue;
-        if (ambiguousComma(c!)) return `“${c!.trim()}” could be read two ways. Type ${c!.trim().replace(',', '')} or ${c!.trim().replace(',', '.')}.`;
-        const m = parseChainage(c!, p.unitSystem);
-        if (m === null) return `“${c}” is not a chainage. Use a number, such as 34.5, or a station.`;
-        if (t!.trim() === '') return `The marked point at ${c} has no text.`;
-        if (m > p.lengthM + (p.unitSystem === 'imperial' ? SHOWN_ROUNDING / FEET : SHOWN_ROUNDING) + 1e-6) return `The marked point at ${c} is past the end of the line (${toShown(p.lengthM)} ${unitOf[p.unitSystem]}).`;
-        out.push({ chainage: Math.min(m, p.lengthM), text: t! });
-      }
-      return out;
-    };
-
     go.addEventListener('click', () => {
       if (busy || logoReading) return;
+      const shown = pv.current();
+      const choice = shown ? madeFrom.get(shown) : undefined;
+      if (!shown || !choice) return;
       err.hidden = true;
-      const mk = readMarks();
-      if (typeof mk === 'string') { fail(mk); return; }
-      const fields = cleanProfileFields({
-        title: title.value, subtitle: subtitle.value, drawingNo: drawing.value, revision: revision.value, endA: endA.value, endB: endB.value, notes: notes.value,
-        issues: issues.rows().map(([issue, description, d, by, chk]) => ({ issue, description, date: d, by, checked: chk })), marks: mk,
-      });
-      const j = cleanJob({ project: project.value, client: client.value, location: location.value, date: date.value, status: status.value as DeliverableStatus });
-      const c = cleanCompany({ company: company.value, logoDataUrl: logo, preparedBy: prepared.value, checkedBy: checked.value, approvedBy: approved.value });
+      const j = { project: choice.deliverable.project, client: choice.deliverable.client, location: choice.deliverable.location, date: choice.deliverable.date, status: choice.deliverable.status };
+      const c = { company: choice.deliverable.company, logoDataUrl: choice.deliverable.logoDataUrl, preparedBy: choice.deliverable.preparedBy, checkedBy: choice.deliverable.checkedBy, approvedBy: choice.deliverable.approvedBy };
       // Classic is always A3, whatever the disabled picker shows.
-      const onPaper = paper.disabled ? null : paper.value as ProfilePaper;
+      const onPaper = paper.disabled ? null : choice.paper;
+      const onOrientation = orientation.disabled ? null : choice.orientation;
+      const onBackground = background.disabled ? null : choice.background;
       busy = true;
       go.disabled = cancel.disabled = true;
       go.textContent = 'Exporting…';
-      void run({ deliverable: { ...c, ...j, ...fields }, fields, fileName: fileName.value, paper: paper.value as ProfilePaper, unitSystem: shownUnit() }, () => closed).then(() => {
+      void actions.save(shown, choice, () => closed).then(() => {
         if (closed) return;
         if (onPaper) setLastProfilePaper(onPaper);
+        if (onOrientation) setLastProfileOrientation(onOrientation);
+        if (onBackground) setLastProfileBackground(onBackground);
         // Kept only once a sheet was made with them.
         setJobDetails(j);
         setCompanyDetails(c);
@@ -480,11 +575,14 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, run: (c: Pr
       }, (e: unknown) => {
         // eslint-disable-next-line no-console
         console.error('OpenLiDARViewer: profile PDF export failed.', e);
-        fail(e instanceof Error && e.name === 'ProfileExportRefusal' ? e.message : failureText(e));
+        const refused = e instanceof Error && e.name === 'ProfileExportRefusal';
+        fail(refused ? e.message : failureText(e));
         busy = false;
         cancel.disabled = false;
-        syncGo();
         go.textContent = 'Export PDF';
+        // The profile changed: show the page as it is now, for review.
+        if (refused) { pv.changed(); pv.showPreview(); }
+        syncGo();
       });
     });
   });

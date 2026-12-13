@@ -29,9 +29,11 @@
  * `FlowPulseParams` carries none of it.
  */
 
+import { analysisInputsOf } from '../../io/streamedClouds';
 import type { ExportDigests } from '../../science/exportDigestRecord';
 import type { SourceInterpretationRecord } from '../../science/sourceInterpretation';
 import { showBusyScan } from '../busyScan';
+import { showRunCard } from '../runCard';
 import { el } from '../dom';
 import type { ModalHandle } from '../Modal';
 import { openLabSurface } from '../labSurface';
@@ -39,7 +41,6 @@ import {
   FLOW_PULSE_DEFAULTS,
   runFlowPulse,
   type FlowConditioning,
-  type FlowPulseParams,
   type FlowPulseResult,
   type FlowRefusal,
 } from '../../simulation/flowPulse/flowPulseRunner';
@@ -52,7 +53,6 @@ import {
 } from '../../simulation/flowPulse/flowGridCursor';
 import { verticalUnitLabel } from '../../units/units';
 import { mayReportMetricArea } from '../../simulation/simulationInputBasis';
-import { dtmProductDigest } from '../../science/dtmProductDigest';
 import { dtmMethodDigest, resolveLiveDtmDescriptor } from '../../science/liveDtmDescriptor';
 import { buildIdentityProvenance } from '../../build/buildIdentity';
 import { FlowResultGrid, flowGridLegend, maskFromIndices } from './flowResultGrid';
@@ -61,38 +61,44 @@ import { prefersReducedMotion } from './labColormaps';
 import {
   howToRead, labDetails, labHeader, methodDetails, needsGround, preparingGround, readinessList, statusChip, type ChipFacts,
 } from '../labGuide';
+import { leadWithGoMark } from '../litGo';
 import { labReadiness } from '../../process/labGuideCopy';
-import { flowTerrainBannerText, flowTerrainCaveat, type FlowTerrainCaveat } from '../../process/flowTerrainCaveat';
+import { flowTerrainBannerText, flowTerrainCaveat, labRunCoverageOf, partialTerrainBasis, type FlowTerrainCaveat } from '../../process/flowTerrainCaveat';
 import {
   buildFlowAccumulationBuffers,
   buildFlowCatchmentBuffers,
   buildFlowPathBuffers,
   flowOverlayFrame,
   type FlowOverlayFrame,
+  type FlowOverlayLineBuffers,
+  type FlowOverlayMeshBuffers,
 } from '../../render/flowOverlayGeometry';
 import { FlowOverlay, type FlowOverlayHost } from '../../render/FlowOverlay';
 import type { HorizontalScale } from '../../simulation/flowPulse/dtmFlowGrid';
 import type { AnalyseContoursResult } from '../../terrain/contour/analyseContours';
 import { loadFlowDrainageSheet, loadFlowPulsePackage, loadWatershedGif, registerFlowOverlayInvalidator } from '../../lazyChunks';
-import { drainageSheetDialog, exportDrainageSheet, verticalToMetresOf } from './flowDrainageSheetDialog';
+import { drainageSheetDialog, exportDrainageSheet, terrainSampleScaleOf } from './flowDrainageSheetDialog';
 import { catchmentStudyGateText, linearUnitOf } from '../../export/flowDrainageSheetUnits';
 import { watershedReportGate } from '../../simulation/flowPulse/watershed/reportGate';
 import { downloadBytes } from '../../io/download';
-import { labRun, publishLabRun, takeResultReopen } from '../../app/results/resultSignals';
+import { labRun, labSurfaceStanding, onTerrainSurfacesChanged, publishLabRun, takeResultReopen } from '../../app/results/resultSignals';
 import type { buildFlowPulsePackage, FlowGridFrame } from '../../export/flowPulsePackage';
 import type { WatershedFacts, WatershedGifInput } from '../../export/watershedGif';
-import { edgeContamination, EDGE_CONTAMINATED_NOTE, type EdgeContamination } from '../../simulation/flowPulse/edgeContamination';
+import { edgeContamination, EDGE_CONTAMINATED_NOTE, largestDrainageReachesEdge, type EdgeContamination } from '../../simulation/flowPulse/edgeContamination';
 import { POUR_POINT_SNAP_RADIUS_CELLS, snapPourPoint } from '../../simulation/flowPulse/pourPointSnap';
 import {
-  DISPLAY_THRESHOLD_M3S, PEAK_FLOW_WITHHELD, RAINFALL_DEFAULT, areaLimitWarning, flowDisplayField, peakFlowEstimate,
+  DISPLAY_THRESHOLD_M3S, PEAK_FLOW_WITHHELD, RAINFALL_DEFAULT, areaLimitWarning, flowDisplayField, formatRunoffC, peakFlowEstimate,
   peakFlowText, rationalAssumptions, settingText, type PeakFlowEstimate, type RainfallSetting,
 } from '../../simulation/flowPulse/rationalDischarge';
-import { buildRainfallControl } from './flowRainfallControl';
+import { buildRainfallControl, type RainfallComparisonSource } from './flowRainfallControl';
 import { flowDischargeLegend, hillshade, type ActivationSource, type FlowChannelField } from './flowResultGrid';
 import { buildIdentityLabel } from '../../build/buildIdentity';
 import { channelMinCount, isChannel, logScale } from '../../render/flowOverlayGeometry';
-import { CELL_NODATA } from '../../simulation/flowPulse/flowTypes';
+import { CELL_FLAT, CELL_NODATA, CELL_OUTLET, CELL_SINK } from '../../simulation/flowPulse/flowTypes';
 import { overlayRegistry } from '../../app/overlayRegistry';
+import { cellPlacement } from '../../simulation/flowPulse/cellPlacement';
+import { runFlowPulseJob, type FlowPulseJob } from '../../app/fieldSimulation/fieldSimulationJobs';
+import { createFieldSimulationRunner, type FieldSimulationPhase } from '../../app/fieldSimulation/fieldSimulationWorkerClient';
 
 /** The analysed surface and the frame facts the Analyse panel holds for it. */
 export interface FlowPulseLabInput {
@@ -187,6 +193,12 @@ export function flowElevationReference(input: FlowPulseLabInput): ElevationRefer
   return { originZ: input.worldOriginZ ?? null, unitLabel };
 }
 
+/** Metres per vertical unit when the vertical scale resolved to metres or feet, else null. */
+export function flowVerticalToMetres(input: FlowPulseLabInput): number | null {
+  const zFactor = input.result.verticalScaleResolved === false ? null : (input.result.dtm.verticalUnitToMetres ?? null);
+  return zFactor != null && verticalUnitLabel(zFactor) !== 'units' ? zFactor : null;
+}
+
 /** Stand-ins for a run that refuses before it reads a frame or an identity. */
 const NO_FRAME: HorizontalScale = {
   isGeographic: false, latitudeDeg: null, unitToMetres: 1, resolved: false,
@@ -204,36 +216,61 @@ export function runLabFlowPulse(
   input: FlowPulseLabInput | null,
   conditioning: FlowConditioning = FLOW_PULSE_DEFAULTS.conditioning,
 ): FlowPulseResult | FlowRefusal {
-  // A display sample's DTM spans the extent, so its grid reads 'full'; the
-  // scan's own data basis says what was read.
-  const sampled = input?.sourceInterpretation?.dataBasis === 'sampled';
-  const params: FlowPulseParams = {
-    ...FLOW_PULSE_DEFAULTS,
-    conditioning,
-    ...(sampled ? { inputCoverage: 'sampled' as const } : {}),
-  };
   if (!input) {
-    return runFlowPulse(null, NO_FRAME, params, NO_IDENTITY);
+    return runFlowPulse(null, NO_FRAME, { ...FLOW_PULSE_DEFAULTS, conditioning }, NO_IDENTITY);
   }
-  const dtm = input.result.dtm;
-  return runFlowPulse(dtm, flowScaleOf(input), params, {
-    layerId: input.layerId,
-    filename: input.filename,
-    sourceDigest: null,
-    // A getter, because the runner reads the digest only when it seals a
-    // record. A refused run then never hashes the grid it declined to read.
-    get analysisInputDigest() { return dtmProductDigest(dtm); },
-    // Digest of the terrain-core method that built this DTM, so the run
-    // record binds the method as well as the exact grid it read.
-    get terrainCoreDigest() { return dtmMethodDigest(resolveLiveDtmDescriptor()); },
-    // The full build identity, not the bare version, so a record names the
-    // exact build that produced it, dirty working tree included: the same
-    // string export provenance already quotes verbatim.
-    build: buildIdentityProvenance(),
-    id: globalThis.crypto?.randomUUID?.() ?? `flow-${Date.now()}`,
-    generatedAt: new Date().toISOString(),
-    processingManifestHead: null,
-  }, flowElevationReference(input).unitLabel);
+  return runFlowPulseJob(flowPulseJobOf(input, conditioning));
+}
+
+/**
+ * The terrain caveat for an input: the surface verdict, held at Preview when
+ * the terrain run read only part of the scan (the same data basis the terrain
+ * report states).
+ */
+function terrainCaveatOf(input: FlowPulseLabInput): FlowTerrainCaveat | null {
+  return flowTerrainCaveat(input.result.quality, partialTerrainBasis(input.sourceInterpretation?.dataBasis, input.result.dtm.coverageMode));
+}
+
+/**
+ * One Flow Pulse run as a job: every input by value, so it runs the same in
+ * the background worker or on the page.
+ */
+function flowPulseJobOf(
+  input: FlowPulseLabInput,
+  conditioning: FlowConditioning = FLOW_PULSE_DEFAULTS.conditioning,
+): FlowPulseJob {
+  // A display sample's DTM spans the extent, so its grid reads 'full'; the
+  // scan's own data basis says what was read. A drawn area ends where the
+  // polygon does, so its surface is not the whole ground either, but every
+  // point inside it was read: it is stated as an area, not a sample.
+  const basis = input.sourceInterpretation?.dataBasis;
+  const coverage = labRunCoverageOf(basis, input.result.dtm.coverageMode, basis === 'sampled' ? 'sampled' : undefined);
+  return {
+    kind: 'flow-pulse',
+    dtm: input.result.dtm,
+    scale: flowScaleOf(input),
+    params: {
+      ...FLOW_PULSE_DEFAULTS,
+      conditioning,
+      ...(coverage ? { inputCoverage: coverage } : {}),
+    },
+    identity: {
+      layerId: input.layerId,
+      filename: input.filename,
+      // Digest of the terrain-core method that built this DTM, so the run
+      // record binds the method as well as the exact grid it read. The
+      // grid's own digest is taken where the job runs.
+      terrainCoreDigest: dtmMethodDigest(resolveLiveDtmDescriptor()),
+      // The full build identity, not the bare version, so a record names the
+      // exact build that produced it, dirty working tree included: the same
+      // string export provenance already quotes verbatim.
+      build: buildIdentityProvenance(),
+      id: globalThis.crypto?.randomUUID?.() ?? `flow-${Date.now()}`,
+      generatedAt: new Date().toISOString(),
+    },
+    verticalUnitLabel: flowElevationReference(input).unitLabel,
+    verticalToMetres: flowVerticalToMetres(input),
+  };
 }
 
 /** Result of {@link buildFlowPulseExport}: the bytes and filename to download, or a refusal reason. */
@@ -265,6 +302,10 @@ export interface FlowPulseGeoref {
   readonly terrainCaveat?: FlowTerrainCaveat | null;
   /** The DTM's raster corner offset and cell size, in source units. */
   readonly gridFrame?: FlowGridFrame | null;
+  /** The DTM heights and coverage, for the package's main-channel stations. */
+  readonly ground?: { readonly z: ArrayLike<number>; readonly coverage: Uint8Array } | null;
+  /** Metres per vertical unit, when it resolved to metres or feet. */
+  readonly verticalToMetres?: number | null;
 }
 
 /**
@@ -280,7 +321,7 @@ export function flowPulseGeorefOf(input: FlowPulseLabInput, digests: ExportDiges
     wkt: input.wkt ?? null,
     verticalUnitLabel: flowElevationReference(input).unitLabel,
     elevationOrigin: input.worldOriginZ ?? null,
-    terrainCaveat: flowTerrainCaveat(input.result.quality),
+    terrainCaveat: terrainCaveatOf(input),
     gridFrame: {
       originH1: input.result.dtm.originH1,
       originH2: input.result.dtm.originH2,
@@ -288,6 +329,8 @@ export function flowPulseGeorefOf(input: FlowPulseLabInput, digests: ExportDiges
     },
     sourceInterpretation: input.sourceInterpretation,
     digests,
+    ground: { z: input.result.dtm.z, coverage: input.result.dtm.coverage },
+    verticalToMetres: flowVerticalToMetres(input),
   };
 }
 
@@ -339,19 +382,13 @@ export function buildFlowPulseExport(
     sourceInterpretation: georef?.sourceInterpretation ?? null,
     digests: georef?.digests ?? null,
     rainfall: extras.rainfall ?? null,
+    ground: georef?.ground ?? null,
+    verticalToMetres: georef?.verticalToMetres ?? null,
   });
   return { ok: true, bytes, filename: `${basename}-flow-pulse.zip` };
 }
 
 // ── edge contamination, rainfall and the watershed GIF ─────────────────────
-
-/** The cell with the largest upstream count (the lowest index on a tie). */
-export function largestDrainageCell(outcome: FlowPulseResult): number {
-  const up = outcome.accumulation.upstreamCells;
-  let best = 0;
-  for (let i = 1; i < up.length; i++) if (up[i]! > up[best]!) best = i;
-  return best;
-}
 
 /** Square metres for `cells` cells, or null when the basis forbids a metric area. */
 export function areaOfCells(outcome: FlowPulseResult, cells: number): number | null {
@@ -359,11 +396,60 @@ export function areaOfCells(outcome: FlowPulseResult, cells: number): number | n
   return cells * outcome.grid.cellMetresX * outcome.grid.cellMetresY;
 }
 
-/** "3905.0 m²", "at least 3905.0 m² — …", or the withheld sentence. */
+/** The full reason beside a lower-bound area, shown as the tip on its row. */
+export const EDGE_AREA_TIP = `${EDGE_CONTAMINATED_NOTE.replace(/^at least: /, '').replace(/^./, (c) => c.toUpperCase())}.`;
+
+/**
+ * "3,905.0 m²", "at least 3,905.0 m² (reaches survey edge)", or the withheld
+ * sentence. A lower-bound row carries {@link EDGE_AREA_TIP} as its tip.
+ */
 export function contributingAreaText(areaM2: number | null, lowerBound: boolean): string {
   if (areaM2 == null) return 'Withheld: the horizontal scale is not resolved';
   const text = `${areaM2.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m²`;
-  return lowerBound ? `${text} — ${EDGE_CONTAMINATED_NOTE}` : text;
+  return lowerBound ? `at least ${text} (reaches survey edge)` : text;
+}
+
+/**
+ * "col 41, row 17", followed by the cell centre in the scan's coordinates when
+ * the scan has a single world origin: easting and northing on a projected
+ * frame, longitude and latitude on a geographic one. The same placement the
+ * export package and the drainage sheet use; never local metres shown as site
+ * coordinates.
+ */
+export function cellPositionText(input: FlowPulseLabInput, col: number, row: number): string {
+  const cell = `col ${col}, row ${row}`;
+  const g = flowPulseGeorefOf(input, null);
+  const p = cellPlacement(g.worldOrigin, g.gridFrame, input.result.dtm.cellSizeM, input.result.dtm.cellSizeM);
+  if (!p.placed) return cell;
+  const [x, y] = p.place(col, row);
+  const f = (v: number, d: number): string => v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
+  // Without a coordinate system the axes are unknown: plain x, y, as the drainage sheet writes them.
+  if (input.crsName == null) return `${cell} (${f(x, 2)}, ${f(y, 2)} source coordinates)`;
+  return input.isGeographic
+    ? `${cell} (lon ${f(x, 6)}, lat ${f(y, 6)}, ${input.crsName})`
+    : `${cell} (E ${f(x, 2)}, N ${f(y, 2)}, ${input.crsName})`;
+}
+
+/** The end of a traced path in plain words, for the Lab only; files keep {@link statusLabel}. */
+export function endStatusText(status: number): string {
+  switch (status) {
+    case CELL_SINK: return 'sink (a low spot where water stops)';
+    case CELL_FLAT: return 'flat area (no clear downhill)';
+    case CELL_OUTLET: return 'outlet (water leaves the survey)';
+    default: return statusLabel(status);
+  }
+}
+
+/**
+ * The rainfall comparison at an outlet draining `cells` cells: the area and C
+ * once, and the peak flow for any intensity at that area and C.
+ */
+export function rainfallComparisonAt(outcome: FlowPulseResult, cells: number, setting: RainfallSetting, lowerBound: boolean): RainfallComparisonSource {
+  const area = areaOfCells(outcome, cells);
+  return {
+    basis: area == null ? PEAK_FLOW_WITHHELD : `${contributingAreaText(area, lowerBound)}, C ${formatRunoffC(setting.runoffC)}`,
+    estimate: (intensityMmH) => labPeakFlow(outcome, cells, { ...setting, intensityMmH }, lowerBound),
+  };
 }
 
 /** The peak flow for a drainage of `cells` cells at `setting`; withheld without metres. */
@@ -383,7 +469,7 @@ export function displayChannelField(outcome: FlowPulseResult, setting: RainfallS
 
 /** The line under the rainfall sliders: what the map draws now, or why the estimate is withheld. */
 export function rainfallNote(field: { channelCells: number } | null, setting: RainfallSetting): string {
-  if (!field) return `${PEAK_FLOW_WITHHELD}, so no peak flow is estimated and the lines show upstream cell counts.`;
+  if (!field) return `${PEAK_FLOW_WITHHELD}, so no peak flow is estimated and the lines show upstream cell counts. To get areas and peak flow, assign a coordinate system with known units to the scan, then run terrain analysis again.`;
   return `At ${settingText(setting)}, ${field.channelCells.toLocaleString('en-US')} cells reach the line threshold of ${DISPLAY_THRESHOLD_M3S * 1000} L/s estimated peak flow.`;
 }
 
@@ -405,6 +491,27 @@ export function watershedGifFilename(basename: string, col: number, row: number)
 /** What the live region says about a snapped outlet. */
 export function snapSentence(from: GridCell, to: GridCell): string {
   return `Outlet snapped to the strongest channel within ${POUR_POINT_SNAP_RADIUS_CELLS} cells: from col ${from.col}, row ${from.row} to col ${to.col}, row ${to.row}.`;
+}
+
+/**
+ * The check under a snapped outlet: the contributing area at the clicked cell
+ * and at the outlet, in square metres or, without a scale, in cells, each a
+ * lower bound where its drainage reaches the survey edge. No percentage: two
+ * readings, one of which may be a bound, give no known physical change. Null
+ * when the outlet is the clicked cell.
+ */
+export function outletSnapCheckText(outcome: FlowPulseResult, from: GridCell, to: GridCell, edge: EdgeContamination | null): string | null {
+  if (from.col === to.col && from.row === to.row) return null;
+  const cols = outcome.grid.cols;
+  const metric = mayReportMetricArea(outcome.basis) && outcome.contributingAreaM2 != null;
+  const reading = (c: GridCell): string => {
+    const i = c.row * cols + c.col;
+    if (outcome.routed.status[i] === CELL_NODATA) return 'original area unavailable (no data)';
+    const n = outcome.accumulation.upstreamCells[i]!;
+    const bound = edge?.contaminated[i] === 1;
+    return metric ? contributingAreaText(areaOfCells(outcome, n), bound) : `${bound ? 'at least ' : ''}${n.toLocaleString('en-US')} cells`;
+  };
+  return `Area at the clicked cell: ${reading(from)}; at the outlet: ${reading(to)}.`;
 }
 
 /**
@@ -432,6 +539,7 @@ export function watershedGifInputFor(
     outletCol: catchment.cell.col,
     outletRow: catchment.cell.row,
     sourceName: input.filename ?? input.layerId,
+    sourceCredits: analysisInputsOf(input.result)?.credits ?? [],
     conditioning,
     cellMetres: areaM2 != null ? { x: g.cellMetresX, y: g.cellMetresY } : null,
     cells: catchment.cells,
@@ -458,11 +566,16 @@ export function watershedGifInputFor(
   };
 }
 
-function row(label: string, value: string): HTMLElement {
+function row(label: string, value: string, tip?: string): HTMLElement {
   return el('div', { className: 'olv-story-row' }, [
     el('span', { className: 'olv-story-k', text: label }),
-    el('span', { className: 'olv-story-v', text: value }),
+    el('span', { className: 'olv-story-v', text: value, ...(tip ? { tip } : {}) }),
   ]);
+}
+
+/** A row holding a contributing area, with the edge reason as its tip when the area is a lower bound. */
+function areaRow(label: string, areaM2: number | null, lowerBound: boolean): HTMLElement {
+  return row(label, contributingAreaText(areaM2, lowerBound), lowerBound && areaM2 != null ? EDGE_AREA_TIP : undefined);
 }
 
 /**
@@ -486,20 +599,17 @@ export function renderFlowPulseLab(
   const s = outcome.summary;
   const metric = mayReportMetricArea(outcome.basis) && s.maxContributingAreaM2 != null;
   const ec = edge ?? edgeContamination(outcome.grid, outcome.routed);
-  const largestOpen = ec.contaminated[largestDrainageCell(outcome)] === 1;
+  const largestOpen = largestDrainageReachesEdge(outcome, ec.contaminated);
   card.append(
     el('div', { className: 'olv-story-headline', text: 'D8 flow routing over the analysed DTM' }),
     row('Cells read', `${s.readableCells.toLocaleString('en-US')} of ${s.cells.toLocaleString('en-US')}`),
     row('Outlets', String(s.outletCount)),
-    row('Sinks', String(s.sinkCount)),
+    row('Sinks on raw terrain', String(s.sinkCount)),
     row('Flats', String(s.flatCount)),
     row('Largest upstream count', `${s.maxUpstreamCells} cells`),
+    areaRow('Largest contributing area', metric ? s.maxContributingAreaM2! : null, largestOpen),
     row(
-      'Largest contributing area',
-      metric ? contributingAreaText(s.maxContributingAreaM2!, largestOpen) : 'Withheld: the horizontal scale is not resolved',
-    ),
-    row(
-      'Edge-contaminated cells',
+      'Cells whose catchment reaches the survey edge',
       `${ec.contaminatedCells.toLocaleString('en-US')} of ${s.readableCells.toLocaleString('en-US')}: ground outside the survey may also drain through them, so their areas are lower bounds`,
     ),
   );
@@ -512,6 +622,8 @@ export function renderFlowPulseLab(
   return card;
 }
 
+const LARGEST_TIP = '≥ means the drainage reaches the survey edge, so it may be larger.';
+
 /**
  * The three figures under the grid for a routed result. The largest drainage
  * area is in square metres only when the basis permits a metric area, and in
@@ -521,13 +633,13 @@ export function flowPulseStats(outcome: FlowPulseResult, edge: EdgeContamination
   const s = outcome.summary;
   const area = mayReportMetricArea(outcome.basis) ? s.maxContributingAreaM2 : null;
   // "≥" when the largest drainage reaches the survey edge: its area is a lower bound.
-  const atLeast = edge?.contaminated[largestDrainageCell(outcome)] === 1 ? '≥ ' : '';
+  const atLeast = edge && largestDrainageReachesEdge(outcome, edge.contaminated) ? '≥ ' : '';
   return labStatRow('Flow figures', [
-    { label: 'Surface', value: s.readableCells.toLocaleString('en-US'), unit: 'cells' },
-    { label: 'Outlets', value: s.outletCount.toLocaleString('en-US') },
+    { label: 'Cells read', value: s.readableCells.toLocaleString('en-US'), unit: 'cells' },
+    { label: 'Outlets', value: s.outletCount.toLocaleString('en-US'), tip: 'Edge cells where flow leaves the survey.' },
     area != null
-      ? { label: 'Largest drainage', value: `${atLeast}${area >= 100 ? Math.round(area).toLocaleString('en-US') : area.toFixed(1)}`, unit: 'm²' }
-      : { label: 'Largest drainage', value: `${atLeast}${s.maxUpstreamCells.toLocaleString('en-US')}`, unit: 'cells' },
+      ? { label: 'Largest drainage', tip: LARGEST_TIP, value: `${atLeast}${area >= 100 ? Math.round(area).toLocaleString('en-US') : area.toFixed(1)}`, unit: 'm²' }
+      : { label: 'Largest drainage', tip: LARGEST_TIP, value: `${atLeast}${s.maxUpstreamCells.toLocaleString('en-US')}`, unit: 'cells' },
   ]);
 }
 
@@ -543,7 +655,7 @@ export function flowMotionControlState(reducedMotion: boolean, paused: boolean):
  * Preview, or null when the surface is usable.
  */
 export function flowTerrainBanner(input: FlowPulseLabInput): HTMLElement | null {
-  const caveat = flowTerrainCaveat(input.result.quality);
+  const caveat = terrainCaveatOf(input);
   if (!caveat) return null;
   const banner = el('div', { className: 'olv-flow-terrain-banner', text: flowTerrainBannerText(caveat) });
   banner.setAttribute('role', 'note');
@@ -558,9 +670,9 @@ export const FLOW_HOW_TO_READ: readonly string[] = [
   'Upstream counts are numbers of cells, not volumes of water or rainfall.',
 ];
 
-/** One line under the Raw / Priority-Flood choice: when to use which. */
+/** One line under the Raw / Priority-Flood choice: when to use which, and what a switch costs. */
 export const FLOW_CONDITIONING_HINT =
-  'Use Raw to see where water pools in hollows; use Priority-Flood to follow drainage across them to an outlet.';
+  'Use Raw to see where water pools in hollows; use Priority-Flood to follow drainage across them to an outlet. Switching re-runs the model and clears any traced path or catchment.';
 
 /**
  * What the live region says after a conditioning switch re-runs the model.
@@ -574,7 +686,7 @@ export function rerunAnnouncement(outcome: FlowPulseResult | FlowRefusal, hadSel
 
 /** The readiness list for an input, or for none. */
 function flowReadiness(input: FlowPulseLabInput | null) {
-  return labReadiness('flow-pulse', !!input, !!input && flowScaleOf(input).resolved, flowTerrainCaveat(input?.result.quality));
+  return labReadiness('flow-pulse', !!input, !!input && flowScaleOf(input).resolved, input ? terrainCaveatOf(input) : null);
 }
 
 /**
@@ -582,14 +694,16 @@ function flowReadiness(input: FlowPulseLabInput | null) {
  * terrain banner and the readiness checklist, word for word.
  */
 export function flowChipFacts(input: FlowPulseLabInput, outcome: FlowPulseResult | FlowRefusal): ChipFacts {
-  const caveat = flowTerrainCaveat(input.result.quality);
+  const caveat = terrainCaveatOf(input);
   const banner = flowTerrainBanner(input);
   const lines = [...(banner ? [banner] : []), readinessList(flowReadiness(input))];
   if (!outcome.ok) return { tone: 'blocked', summary: 'Flow Pulse did not run', lines };
   if (caveat) {
-    return { tone: caveat.verdict === 'Blocked' ? 'blocked' : 'review', summary: `Illustration only · ${caveat.interpolatedPercent}% interpolated`, lines };
+    // When the partial basis alone holds the run, that is the cause the chip names, as the banner does.
+    const cause = caveat.heldByBasis ? 'only part of the scan analysed' : `${caveat.interpolatedPercent}% interpolated`;
+    return { tone: caveat.verdict === 'Blocked' ? 'blocked' : 'review', summary: `Illustration only · ${cause}`, lines };
   }
-  if (!mayReportMetricArea(outcome.basis)) return { tone: 'review', summary: 'Areas withheld: scale not resolved', lines };
+  if (!mayReportMetricArea(outcome.basis)) return { tone: 'review', summary: 'Areas withheld: needs known units', lines };
   return { tone: 'ready', summary: 'Ground surface from the latest terrain run', lines };
 }
 
@@ -597,8 +711,44 @@ export function flowChipFacts(input: FlowPulseLabInput, outcome: FlowPulseResult
 
 type ClickMode = 'pulse' | 'catchment';
 
+/**
+ * The one hint under the map: what a click does, and once a path or catchment
+ * is drawn, where its exports are. A refused click keeps the click instruction.
+ */
+export function flowSelectionHint(mode: ClickMode, drawn: boolean): string {
+  if (mode === 'pulse') {
+    return drawn
+      ? 'Path traced. Click another cell, or export below: Drainage sheet (PDF) or Export package (ZIP). For a GIF, switch to Set catchment outlet.'
+      : 'Click a cell on the map (or use the arrow keys and Enter) to trace where water runs from it.';
+  }
+  return drawn
+    ? 'Catchment set. Click another cell, or export below: Export GIF, Drainage sheet (PDF) or Export package (ZIP).'
+    : 'Click a cell on the map (or use the arrow keys and Enter) to see the area that drains to it.';
+}
+
 function button(text: string, className: string, tip: string): HTMLButtonElement {
   return el('button', { className, text, type: 'button', tip }) as HTMLButtonElement;
+}
+
+/** What the waiting page says about where the run is. */
+export const FLOW_RUN_STATUS: Readonly<Record<FieldSimulationPhase, string>> = {
+  sent: 'Sending the ground surface to the background.',
+  computing: 'Routing flow in the background. You can keep using the page.',
+  'on-page': 'Background work is not available in this browser, so this run is on the page. The page may pause until it finishes.',
+};
+export const FLOW_RUN_CANCELLED = 'Run cancelled. The result shown is the one from before.';
+export const FLOW_RUN_CANCELLED_FIRST = 'Run cancelled. There is no result yet.';
+/** A first run cancelled on a page opened again, while Results still lists the earlier run on this surface. */
+export const FLOW_RUN_CANCELLED_KEPT = 'Run cancelled. Results still lists the run from before.';
+/** A run whose terrain changed for good while it ran (see {@link disposePersistentFlowOverlay}). */
+export const FLOW_RUN_ENDED = 'Run dropped. The terrain it read changed while it ran.';
+
+/** The first run again, after it was cancelled with nothing to fall back on. */
+function makeRunButton(onRun: () => void): HTMLButtonElement {
+  const b = button('Run Flow Pulse', 'olv-flow-run olv-lt-go', 'Route flow over the ground surface.');
+  leadWithGoMark(b, 'play');
+  b.addEventListener('click', onRun);
+  return b;
 }
 
 function makeRetryButton(onRetry: () => void): HTMLButtonElement {
@@ -607,17 +757,26 @@ function makeRetryButton(onRetry: () => void): HTMLButtonElement {
   return b;
 }
 
-/** A `role="group"` of `aria-pressed` toggle buttons, single-choice. */
+let captionSeq = 0;
+
+/**
+ * A `role="group"` of `aria-pressed` toggle buttons, single-choice, with a
+ * visible caption that names the group for the eye and for a screen reader.
+ */
 function segmentedControl<T extends string>(
-  ariaLabel: string,
+  captionText: string,
   groupClassName: string,
   btnClassName: string,
   options: ReadonlyArray<{ value: T; label: string; tip: string }>,
   current: () => T,
   onSelect: (value: T) => void,
-): { element: HTMLElement; sync: () => void } {
-  const group = el('div', { className: groupClassName, ariaLabel });
+): { element: HTMLElement; caption: HTMLElement; sync: () => void } {
+  const caption = el('span', { className: 'olv-flow-ctl-label', text: captionText });
+  const captionId = `olv-flow-ctl-label-${++captionSeq}`;
+  caption.setAttribute('id', captionId);
+  const group = el('div', { className: groupClassName });
   group.setAttribute('role', 'group');
+  group.setAttribute('aria-labelledby', captionId);
   const buttons = options.map((opt) => {
     const b = button(opt.label, btnClassName, opt.tip);
     b.dataset.value = opt.value;
@@ -630,7 +789,7 @@ function segmentedControl<T extends string>(
     for (const b of buttons) b.setAttribute('aria-pressed', b.dataset.value === cur ? 'true' : 'false');
   };
   sync();
-  return { element: group, sync };
+  return { element: group, caption, sync };
 }
 
 function liveRegion(): HTMLElement {
@@ -646,7 +805,7 @@ function liveRegion(): HTMLElement {
 /** One sentence describing a click/outlet refusal, for the selection panel and the live region. */
 function refusalSentence(kind: 'path' | 'catchment', refusal: FlowClickRefusal): string {
   const noun = kind === 'path' ? 'Trace' : 'Catchment';
-  return `${noun} not drawn — ${refusal.reason}`;
+  return `${noun} not drawn: ${refusal.reason}`;
 }
 
 /**
@@ -667,7 +826,36 @@ let persistentFlowOverlay: {
   /** Re-pointed to the CURRENT mount's staleness check on every open. */
   isStale: (() => boolean) | null;
   overlayOn: boolean;
+  /** The DTM grid the drawn run was built on, re-pointed on every open. */
+  surface: object | null;
+  /** True while that surface is held but out of date: nothing is drawn. */
+  held: boolean;
+  /**
+   * The traced path and catchment on that surface, kept with the overlay as
+   * Terrain Access keeps its route, so they return after a hold also once
+   * the page has closed. Null when none is drawn.
+   */
+  path: FlowOverlayLineBuffers | null;
+  catchment: FlowOverlayMeshBuffers | null;
+  /** The mount that acquired it last; only that mount's dispose may release it. */
+  owner: object;
 } | null = null;
+
+/** Counts the times the run was ended (see {@link disposePersistentFlowOverlay}). */
+let flowRunsEnded = 0;
+
+/**
+ * A run that started at `ended` may no longer be published or drawn: the
+ * run was ended while it ran, or the panel holds another result.
+ */
+function flowRunEnded(ended: number, surface: object | null): boolean {
+  return ended !== flowRunsEnded || labSurfaceStanding(surface) === 'gone';
+}
+
+/** True while the persisted overlay's surface is out of date, so a mount draws nothing. */
+function flowOverlayHeld(): boolean {
+  return persistentFlowOverlay?.held === true;
+}
 
 /**
  * The overlay for this mount: the persisted one, when it exists and its
@@ -678,6 +866,8 @@ let persistentFlowOverlay: {
 export function acquireFlowOverlay(
   host: FlowOverlayHost | null,
   isStale: (() => boolean) | null,
+  surface: object | null = null,
+  owner: object = {},
 ): FlowOverlay | null {
   if (!host) return null;
   if (persistentFlowOverlay && persistentFlowOverlay.isStale?.() === true) {
@@ -687,31 +877,99 @@ export function acquireFlowOverlay(
   }
   if (!persistentFlowOverlay) {
     // On by default: the drainage in 3D is the result most readers came for.
-    persistentFlowOverlay = { overlay: new FlowOverlay(host), isStale, overlayOn: true };
+    persistentFlowOverlay = { overlay: new FlowOverlay(host), isStale, overlayOn: true, surface, held: false, path: null, catchment: null, owner };
   } else {
+    // A path or catchment traced on another surface does not belong to this mount's result.
+    if (persistentFlowOverlay.surface !== surface) keepFlowSelection(persistentFlowOverlay, null, null);
+    persistentFlowOverlay.owner = owner;
     persistentFlowOverlay.isStale = isStale;
+    persistentFlowOverlay.surface = surface;
+    // A lab opens only on a current result; this mount draws its own run.
+    persistentFlowOverlay.held = false;
   }
   return persistentFlowOverlay.overlay;
 }
 
+/** The page's picks on a run, so a Results shelf Focus on that same run shows them again. */
+let keptFlowPick: {
+  readonly outcome: object;
+  readonly trace: FlowPathTrace | FlowClickRefusal | null;
+  readonly catchment: FlowCatchmentTrace | FlowClickRefusal | null;
+  readonly snap: { from: GridCell; to: GridCell } | null;
+} | null = null;
+
+/** Keep a path or catchment with the persisted run (undefined leaves it as it is); null clears it for good. */
+function keepFlowSelection(
+  p: NonNullable<typeof persistentFlowOverlay>,
+  path: FlowOverlayLineBuffers | null | undefined,
+  catchment: FlowOverlayMeshBuffers | null | undefined,
+): void {
+  if (path !== undefined) {
+    p.path = path;
+    if (!path) p.overlay.clearPath();
+    else if (!p.held) p.overlay.setPath(path);
+  }
+  if (catchment !== undefined) {
+    p.catchment = catchment;
+    if (!catchment) p.overlay.clearCatchment();
+    else if (!p.held) p.overlay.setCatchment(catchment);
+  }
+}
+
+/** The open Lab's redraw when its overlay's surface is current again. */
+const flowHeldSyncs = new Set<(held: boolean) => void>();
+
 /**
- * Unconditionally dispose the persisted overlay, when one exists. Exported
- * so `registerFlowOverlayInvalidator` (see `lazyChunks.ts`) can hand this to
- * every eager caller that clears the cached terrain core — a scan closing,
- * a different scan loading, a CRS change, or a classification edit — none
- * of which reopens the Lab to trigger the `isStale()` check `acquireFlowOverlay`
- * makes on its own. The event itself IS the staleness signal here, so no
- * predicate is re-checked; the caller already knows the terrain core it was
- * drawn from is gone. Idempotent: a second call with nothing to dispose is a
- * no-op.
+ * The drawn run follows the terrain result it was built on: hidden while that
+ * result is out of date or another scan is active, shown again as it was once
+ * the result is current, and released once the panel holds another result.
  */
-export function disposePersistentFlowOverlay(): void {
-  // The terrain the last run read is gone, so the run is too.
-  publishLabRun('flow-pulse', null);
+function restateFlowOverlay(): void {
+  const p = persistentFlowOverlay;
+  if (!p) return;
+  const standing = labSurfaceStanding(p.surface);
+  if (standing === 'gone') {
+    releaseFlowOverlay();
+    return;
+  }
+  const held = standing === 'held';
+  if (held === p.held) return;
+  p.held = held;
+  p.overlay.setAccumulationVisible(p.overlayOn && !held);
+  if (held) {
+    p.overlay.clearPath();
+    p.overlay.clearCatchment();
+  } else {
+    if (p.path) p.overlay.setPath(p.path);
+    if (p.catchment) p.overlay.setCatchment(p.catchment);
+  }
+  for (const fn of [...flowHeldSyncs]) fn(held);
+  overlayRegistry.changed();
+}
+
+function releaseFlowOverlay(): void {
   if (!persistentFlowOverlay) return;
   persistentFlowOverlay.overlay.dispose();
   persistentFlowOverlay = null;
   overlayRegistry.changed();
+}
+
+/**
+ * Unconditionally dispose the persisted overlay, when one exists, and drop
+ * the run from Results. Exported so `registerFlowOverlayInvalidator` (see
+ * `lazyChunks.ts`) can hand this to the terrain runner, which calls it on
+ * every change that leaves the held terrain result out of date for good:
+ * every scan closing, any coordinate system change, and a class edit on a
+ * scan that result read. None of these reopens the Lab to trigger the
+ * `isStale()` check `acquireFlowOverlay` makes on its own. The event itself
+ * IS the signal here, so no predicate is re-checked. Idempotent: a second
+ * call with nothing to dispose is a no-op.
+ */
+export function disposePersistentFlowOverlay(): void {
+  // The terrain the last run read is gone, so the run is too, and so is one still running.
+  flowRunsEnded += 1;
+  publishLabRun('flow-pulse', null);
+  releaseFlowOverlay();
 }
 
 /** The open Lab's toggle, so a switch made elsewhere updates its pressed state. */
@@ -725,11 +983,11 @@ const flowToggleSyncs = new Set<(on: boolean) => void>();
 overlayRegistry.register({
   id: 'flow-drainage',
   label: 'Drainage lines',
-  isAvailable: () => (persistentFlowOverlay?.overlay.accumulationCellCount ?? 0) > 0,
+  isAvailable: () => !flowOverlayHeld() && (persistentFlowOverlay?.overlay.accumulationCellCount ?? 0) > 0,
   get: () => persistentFlowOverlay?.overlayOn ?? false,
   set: (on) => {
     const p = persistentFlowOverlay;
-    if (!p) return;
+    if (!p || p.held) return;
     p.overlayOn = on;
     // A hidden mesh is skipped by the renderer, so a hidden overlay costs no draw time.
     p.overlay.setAccumulationVisible(on);
@@ -743,6 +1001,13 @@ overlayRegistry.register({
 // `terrainAnalysisRunner.ts` already calls on every terrain-cache-clearing
 // event, without importing this (lazy) module itself.
 registerFlowOverlayInvalidator(disposePersistentFlowOverlay);
+onTerrainSurfacesChanged(restateFlowOverlay);
+
+/** The conditioning the control starts on: a reused run's own, else the default. */
+export function startingConditioning(initial: FlowPulseResult | FlowRefusal | null): FlowConditioning {
+  if (!initial || !initial.ok) return FLOW_PULSE_DEFAULTS.conditioning;
+  return initial.record.parameters.conditioning === 'raw' ? 'raw' : 'priority-flood';
+}
 
 /**
  * The interactive Flow Pulse view: the static summary card plus every control
@@ -755,21 +1020,37 @@ registerFlowOverlayInvalidator(disposePersistentFlowOverlay);
  */
 function mountFlowPulseInteractive(
   input: FlowPulseLabInput,
-  initialOutcome: FlowPulseResult | FlowRefusal,
+  /** A run to show as it is; null runs Flow Pulse once the page is up. */
+  initialOutcome: FlowPulseResult | FlowRefusal | null,
 ): { element: HTMLElement; dispose: () => void } {
   const root = el('div', { className: 'olv-flow-lab' });
   const live = liveRegion();
   const body = el('div', { className: 'olv-flow-body' });
   // Every caveat folds into one chip above the map; it opens to the full text.
   const chip = statusChip('flow-pulse');
-  root.append(chip.element, live, body);
+  // The stages as a step track lead the page; the numbered list stays in Details.
+  const head = labHeader('flow-pulse', 1);
+  // What happened to the last run when it did not finish; empty otherwise.
+  const runNote = el('p', { className: 'olv-flow-run-note olv-lt-note' });
+  runNote.hidden = true;
+  root.append(head.track, chip.element, live, runNote, body);
   const announce = (msg: string): void => { live.textContent = msg; };
+  /** What the body holds now, so a cancelled run can put it back untouched. */
+  let bodyNodes: HTMLElement[] = [];
+  const setBody = (...nodes: HTMLElement[]): void => { bodyNodes = nodes; body.replaceChildren(...nodes); };
+  const setRunNote = (text: string): void => { runNote.textContent = text; runNote.hidden = text === ''; };
 
-  let conditioning: FlowConditioning = FLOW_PULSE_DEFAULTS.conditioning;
-  let outcome = initialOutcome;
+  let conditioning: FlowConditioning = startingConditioning(initialOutcome);
+  // Never read before the first run lands: `shown` says whether one has.
+  const notRun: FlowRefusal = { ok: false, code: 'NO_DTM', reason: '' };
+  let outcome: FlowPulseResult | FlowRefusal = initialOutcome ?? notRun;
+  let shown = initialOutcome !== null;
+  const runner = createFieldSimulationRunner();
+  /** The newest run asked for; an older one that answers late is dropped. */
+  let runs = 0;
   // The Results shelf lists the latest successful run by reference.
-  const publish = (): void => { if (outcome.ok) publishLabRun('flow-pulse', { outcome, layerId: input.layerId, filename: input.filename }); };
-  publish();
+  const publish = (): void => { if (outcome.ok) publishLabRun('flow-pulse', { outcome, layerId: input.layerId, filename: input.filename, surface: input.result.dtm }); };
+  if (shown) publish();
   let mode: ClickMode = 'pulse';
   let busy = false;
   let overlayFrame: FlowOverlayFrame | null = null;
@@ -784,13 +1065,15 @@ function mountFlowPulseInteractive(
   let rainFrame = 0;
 
   const overlayHost = input.overlayHost ?? null;
-  const flowOverlay = acquireFlowOverlay(overlayHost, input.isStale ?? null);
+  // A page left open while the next one mounts releases only an overlay it still owns.
+  const owner = {};
+  const flowOverlay = acquireFlowOverlay(overlayHost, input.isStale ?? null, input.result.dtm, owner);
   // Reflects whatever the persisted overlay is already showing (on for a new
   // one): reopening the Lab after turning the overlay off keeps it off.
   let overlayOn = persistentFlowOverlay?.overlayOn ?? false;
 
   const grid = new FlowResultGrid({
-    ariaLabel: 'Routed terrain grid — arrow keys move, Enter or Space acts on the selected cell',
+    ariaLabel: 'Routed terrain grid: arrow keys move, Enter or Space acts on the selected cell',
     onMove: (_cell: GridCell, report) => announce(cellAnnouncement(report)),
     onActivate: (cell: GridCell, source: ActivationSource) => handleActivate(cell, source),
     elevationRef: flowElevationReference(input),
@@ -799,7 +1082,7 @@ function mountFlowPulseInteractive(
   const conditioningCtl = segmentedControl<FlowConditioning>(
     'Terrain conditioning',
     'olv-flow-cond',
-    'olv-flow-cond-btn',
+    'olv-flow-cond-btn olv-lt-chip',
     [
       { value: 'raw', label: 'Raw terrain', tip: 'Trace flow over the terrain surface as loaded, unconditioned.' },
       { value: 'priority-flood', label: 'Priority-Flood conditioned', tip: 'Fill closed hollows first, so most flow reaches an outlet; flats may remain.' },
@@ -812,7 +1095,7 @@ function mountFlowPulseInteractive(
   const modeCtl = segmentedControl<ClickMode>(
     'What a selected cell does',
     'olv-flow-mode',
-    'olv-flow-mode-btn',
+    'olv-flow-mode-btn olv-lt-chip',
     [
       { value: 'pulse', label: 'Trace downstream path', tip: 'Click a cell to trace its downstream flow path.' },
       { value: 'catchment', label: 'Set catchment outlet', tip: "Click a cell to set the catchment's outlet point." },
@@ -824,7 +1107,7 @@ function mountFlowPulseInteractive(
   // Pour-point snapping: a click in catchment mode moves to the strongest
   // channel nearby; the keyboard cursor always sets the exact cell.
   const snapToggle = button(
-    'Snap outlet to channel', 'olv-flow-snap-toggle',
+    'Snap outlet to channel', 'olv-flow-snap-toggle olv-lt-chip',
     `A click sets the outlet on the strongest channel within ${POUR_POINT_SNAP_RADIUS_CELLS} cells. Keyboard selection is always exact.`,
   );
   snapToggle.addEventListener('click', () => {
@@ -858,7 +1141,7 @@ function mountFlowPulseInteractive(
     renderSelection();
   }
 
-  const overlayToggle = button('Drainage in 3D', 'olv-flow-overlay-toggle', 'Show or hide the flow-accumulation drainage lines on the 3D view.');
+  const overlayToggle = button('Drainage in 3D', 'olv-flow-overlay-toggle olv-lt-chip', 'Show or hide the flow-accumulation drainage lines on the 3D view.');
   overlayToggle.setAttribute('aria-pressed', overlayOn ? 'true' : 'false');
   overlayToggle.addEventListener('click', () => {
     overlayOn = !overlayOn;
@@ -875,6 +1158,13 @@ function mountFlowPulseInteractive(
     if (on) applyOverlayVisibility();
   };
   flowToggleSyncs.add(syncToggle);
+  // Back from out of date: draw this page's run again, when the overlay is still this page's.
+  // The path and catchment are kept with the overlay, which draws them again itself.
+  const syncHeld = (held: boolean): void => {
+    if (held || !flowOverlay || persistentFlowOverlay?.overlay !== flowOverlay || !outcome.ok || !overlayFrame) return;
+    applyOverlayVisibility();
+  };
+  flowHeldSyncs.add(syncHeld);
   const overlayLegend = el('div', {
     className: 'olv-flow-overlay-legend',
     text: 'Drainage lines on a log scale: wider and brighter lines mean more cells drain through that point. It counts cells, not water.',
@@ -884,40 +1174,56 @@ function mountFlowPulseInteractive(
     text: 'The 3D accumulation overlay is not available in this view; the map above still traces paths and catchments.',
   });
 
-  const selectionPanel = el('div', { className: 'olv-flow-selection' });
+  // The result of a click: its figures and every note on them, in one well.
+  const selectionPanel = el('div', { className: 'olv-flow-selection olv-lt-well' });
   // The one hint under the map: what a click on it does.
   const gridHint = el('p', { className: 'olv-flow-selection-empty' });
-  const head = labHeader('flow-pulse', 1);
 
   function applyOverlayVisibility(): void {
-    if (!flowOverlay) return;
-    if (overlayOn && outcome.ok && overlayFrame) {
-      flowOverlay.setAccumulation(
-        buildFlowAccumulationBuffers(outcome.grid, outcome.routed, outcome.accumulation, overlayFrame),
-      );
-      flowOverlay.setAccumulationVisible(true);
-    } else if (!outcome.ok) {
-      // A failed run has no drainage to show, so the list shows no row for it.
-      flowOverlay.clearAccumulation();
-    } else {
-      flowOverlay.setAccumulationVisible(false);
-    }
+    // An overlay released since this page drew it (a new terrain result) is not drawn on again.
+    if (!flowOverlay || persistentFlowOverlay?.overlay !== flowOverlay) return;
+    // No result of this page's own. dropRun already cleared a refused or failed run, and
+    // drainage drawn here now belongs to the earlier run that Results still lists.
+    if (!outcome.ok || !overlayFrame) return;
+    // The upload is this page's run also while hidden, so Drainage lines in Created layers
+    // draws the run Results lists after the page closes.
+    flowOverlay.setAccumulation(
+      buildFlowAccumulationBuffers(outcome.grid, outcome.routed, outcome.accumulation, overlayFrame),
+    );
+    flowOverlay.setAccumulationVisible(overlayOn && !flowOverlayHeld());
+  }
+
+  /** Keep this page's path or catchment with the overlay while it is still this page's; it draws them while current. */
+  function keepSelection(path: FlowOverlayLineBuffers | null | undefined, catchment: FlowOverlayMeshBuffers | null | undefined): void {
+    if (persistentFlowOverlay && persistentFlowOverlay.overlay === flowOverlay) keepFlowSelection(persistentFlowOverlay, path, catchment);
+  }
+
+  /** A run that ends with no result takes the run from before out of Results and the 3D view, as it leaves the page. */
+  function dropRun(): void {
+    lastTrace = null;
+    lastCatchment = null;
+    lastSnap = null;
+    if (labRun('flow-pulse')?.surface === input.result.dtm) publishLabRun('flow-pulse', null);
+    if (!flowOverlay || persistentFlowOverlay?.overlay !== flowOverlay) return;
+    flowOverlay.clearAccumulation();
+    keepSelection(null, null);
+    overlayRegistry.changed();
   }
 
   function clearSelectionDrawing(): void {
     grid.setPathMask(null);
     grid.setCatchmentMask(null);
-    flowOverlay?.clearPath();
-    flowOverlay?.clearCatchment();
+    keepSelection(null, null);
   }
 
   function renderSelection(): void {
     selectionPanel.replaceChildren();
+    rainCtl.setComparison(null);
+    // The GIF is an export of a drawn catchment, so it sits with the exports and shows only then.
+    gifButton.hidden = true;
     if (!outcome.ok) return;
-    gridHint.textContent = mode === 'pulse'
-      ? 'Click a cell on the map (or use the arrow keys and Enter) to trace where water runs from it.'
-      : 'Click a cell on the map (or use the arrow keys and Enter) to see the area that drains to it.';
     const current = mode === 'pulse' ? lastTrace : lastCatchment;
+    gridHint.textContent = flowSelectionHint(mode, current?.ok === true);
     head.setStage(current ? 3 : 2);
     if (!current) return;
     if (!current.ok) {
@@ -935,8 +1241,8 @@ function mountFlowPulseInteractive(
       const open = edge?.contaminated[end] === 1;
       selectionPanel.append(
         row('Path cells', t.path.length.toLocaleString('en-US')),
-        row('Ends at', `${statusLabel(t.endStatus)}, col ${end % cols}, row ${Math.floor(end / cols)}`),
-        row('Area draining to the end', contributingAreaText(areaOfCells(outcome, endCells), open)),
+        row('Ends at', `${endStatusText(t.endStatus)}, ${cellPositionText(input, end % cols, Math.floor(end / cols))}`),
+        areaRow('Area draining to the end', areaOfCells(outcome, endCells), open),
         ...peakFlowRows('Peak flow at the end', labPeakFlow(outcome, endCells, rainfall, open)),
       );
     } else {
@@ -944,16 +1250,17 @@ function mountFlowPulseInteractive(
       const outlet = c.cell.row * cols + c.cell.col;
       const open = edge?.contaminated[outlet] === 1;
       selectionPanel.append(
-        row('Outlet', `col ${c.cell.col}, row ${c.cell.row}`),
+        row('Outlet', cellPositionText(input, c.cell.col, c.cell.row)),
         ...(lastSnap ? [el('p', {
           className: 'olv-flow-snap-note',
           text: `Snapped to the strongest channel within ${POUR_POINT_SNAP_RADIUS_CELLS} cells, from col ${lastSnap.from.col}, row ${lastSnap.from.row}.`,
-        })] : []),
+        }), el('p', { className: 'olv-flow-snap-check', text: outletSnapCheckText(outcome, lastSnap.from, lastSnap.to, edge) ?? '' })] : []),
         row('Contributing cells', c.cells.toLocaleString('en-US')),
-        row('Contributing area', contributingAreaText(areaOfCells(outcome, c.cells), open)),
+        areaRow('Contributing area', areaOfCells(outcome, c.cells), open),
         ...peakFlowRows('Peak flow at the outlet', labPeakFlow(outcome, c.cells, rainfall, open)),
-        el('div', { className: 'olv-lab-actions olv-flow-gif-actions' }, [gifButton, gifError]),
       );
+      gifButton.hidden = false;
+      rainCtl.setComparison(rainfallComparisonAt(outcome, c.cells, rainfall, open));
     }
   }
 
@@ -987,13 +1294,11 @@ function mountFlowPulseInteractive(
         lastTrace = trace;
         if (trace.ok) {
           grid.setPathMask(maskFromIndices(outcome.grid.cols * outcome.grid.rows, trace.path), trace.path);
-          if (flowOverlay && overlayFrame) {
-            flowOverlay.setPath(buildFlowPathBuffers(outcome.grid, trace.path, overlayFrame));
-          }
+          if (overlayFrame) keepSelection(buildFlowPathBuffers(outcome.grid, trace.path, overlayFrame), undefined);
           announce(`Path traced: ${trace.path.length} cell(s).`);
         } else {
           grid.setPathMask(null);
-          flowOverlay?.clearPath();
+          keepSelection(null, undefined);
           announce(refusalSentence('path', trace));
         }
       } else {
@@ -1002,23 +1307,22 @@ function mountFlowPulseInteractive(
         lastSnap = trace.ok ? snapped : null;
         if (trace.ok) {
           grid.setCatchmentMask(trace.mask);
-          if (flowOverlay && overlayFrame) {
-            flowOverlay.setCatchment(buildFlowCatchmentBuffers(outcome.grid, trace.mask, overlayFrame));
-          }
+          if (overlayFrame) keepSelection(undefined, buildFlowCatchmentBuffers(outcome.grid, trace.mask, overlayFrame));
           announce(`Catchment traced: ${trace.cells} cell(s).${snapped ? ` ${snapSentence(snapped.from, snapped.to)}` : ''}`);
         } else {
           grid.setCatchmentMask(null);
-          flowOverlay?.clearCatchment();
+          keepSelection(undefined, null);
           announce(refusalSentence('catchment', trace));
         }
       }
+      keptFlowPick = { outcome, trace: lastTrace, catchment: lastCatchment, snap: lastSnap };
       renderSelection();
     } catch (err) {
       showError(err);
     }
   }
 
-  const exportButton = button('Export package (ZIP)', 'olv-flow-export', 'Export the run as a ZIP package: trace, catchment, and report.');
+  const exportButton = button('Export package (ZIP)', 'olv-flow-export olv-lt-quiet', 'ZIP: flow rasters, depression table, run record, config and README, plus the traced path and catchment if you drew them.');
   let exportBusy = false;
 
   async function handleExport(): Promise<void> {
@@ -1045,11 +1349,11 @@ function mountFlowPulseInteractive(
         },
       );
       if (!built.ok) {
-        announce(`Export refused — ${built.reason}`);
+        announce(`Export refused: ${built.reason}`);
         return;
       }
       downloadBytes(built.filename, built.bytes, 'application/zip');
-      announce('Flow Pulse package downloaded.');
+      announce(`Flow Pulse package downloaded as ${built.filename}.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       exportButton.replaceWith(
@@ -1071,14 +1375,16 @@ function mountFlowPulseInteractive(
 
   exportButton.addEventListener('click', () => void handleExport());
 
-  const drainageButton = button('Drainage sheet (PDF)', 'olv-flow-drainage-sheet', 'Choose sections, then export a printable drainage sheet of this run.');
+  // The page's one bright step: the sheet to share. Every other export stays quiet.
+  const drainageButton = button('Drainage sheet (PDF)', 'olv-flow-drainage-sheet olv-lt-go', 'Printable PDF to share. Choose the sections, then export.');
+  leadWithGoMark(drainageButton, 'down');
   drainageButton.addEventListener('click', () => {
     if (!outcome.ok || busy || drainageButton.nextElementSibling?.classList.contains('olv-flow-drainage-dialog')) return;
     const dialog = drainageSheetDialog({
       hasPath: !!lastTrace?.ok, hasCatchment: !!lastCatchment?.ok,
       catchmentReason: catchmentStudyGateText(watershedReportGate(outcome, conditioning)),
       onCancel: () => { dialog.remove(); drainageButton.focus(); },
-      onExport: (sections) => {
+      onExport: (sections, orientation) => {
         dialog.remove();
         drainageButton.disabled = true;
         void (async () => {
@@ -1090,8 +1396,9 @@ function mountFlowPulseInteractive(
               basename: input.filename ?? input.layerId ?? 'flow-pulse', georef: flowPulseGeorefOf(input, digests),
               rainfall: outcome.ok && displayChannelField(outcome, rainfall) ? rainfall : null,
               snappedFrom: lastSnap && outcome.ok ? lastSnap.from.row * outcome.grid.cols + lastSnap.from.col : null,
-              linearUnit: linearUnitOf(input.resolvedUnitToMetres), sections, dtm: input.result.dtm,
-              verticalToMetres: verticalToMetresOf(flowElevationReference(input).unitLabel, linearUnitOf(input.resolvedUnitToMetres)),
+              linearUnit: linearUnitOf(input.resolvedUnitToMetres), sections, orientation, dtm: input.result.dtm,
+              verticalToMetres: flowVerticalToMetres(input),
+              groundCountScale: terrainSampleScaleOf(input.result.surface?.obstructionBasis, input.result.dtm),
             }, buildFlowDrainageSheetPdf, downloadBytes));
           } catch (err) {
             announce(`Drainage sheet failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -1120,7 +1427,7 @@ function mountFlowPulseInteractive(
     gifError.textContent = '';
     try {
       if (input.isStale?.() ?? false) {
-        announce('GIF export refused — the result is stale; rerun Flow Pulse before exporting.');
+        announce('GIF export refused: the result is stale; rerun Flow Pulse before exporting.');
         return;
       }
       const { renderWatershedGif, canvasTextRasterizer } = await loadWatershedGif();
@@ -1150,7 +1457,7 @@ function mountFlowPulseInteractive(
       el('div', { className: 'olv-flow-error-text', text }),
       makeRetryButton(() => void rerun(conditioning)),
     ]);
-    body.replaceChildren(panel);
+    setBody(panel);
     announce(text);
   }
 
@@ -1161,17 +1468,32 @@ function mountFlowPulseInteractive(
     chip.set(flowChipFacts(input, outcome));
     if (!outcome.ok) {
       head.setStage(1);
-      body.replaceChildren(staticCard, labDetails([head.element]));
+      setBody(staticCard, labDetails([head.element]));
       return;
     }
 
     const dtm = input.result.dtm;
     overlayFrame = flowOverlayFrame(input.sceneUpAxis, dtm.originH1, dtm.originH2, dtm.cellSizeM);
-    grid.load(outcome.grid, outcome.routed, outcome.accumulation, outcome.contributingAreaM2);
-    lastTrace = null;
-    lastCatchment = null;
-    lastSnap = null;
-    clearSelectionDrawing();
+    // The readout prints the DTM height, not the filled routing surface.
+    const ground = dtm.z.length === outcome.grid.cols * outcome.grid.rows ? { z: dtm.z, filled: outcome.filled } : null;
+    grid.load(outcome.grid, outcome.routed, outcome.accumulation, outcome.contributingAreaM2, ground);
+    const kept = keptFlowPick?.outcome === outcome && persistentFlowOverlay?.overlay === flowOverlay ? keptFlowPick : null;
+    if (kept) {
+      // The same run shown again (a Results shelf Focus): its picks and drawings stay.
+      lastTrace = kept.trace;
+      lastCatchment = kept.catchment;
+      lastSnap = kept.snap;
+      const cells = outcome.grid.cols * outcome.grid.rows;
+      grid.setPathMask(lastTrace?.ok ? maskFromIndices(cells, lastTrace.path) : null, lastTrace?.ok ? lastTrace.path : undefined);
+      grid.setCatchmentMask(lastCatchment?.ok ? lastCatchment.mask : null);
+      const p = persistentFlowOverlay!;
+      keepFlowSelection(p, p.path, p.catchment);
+    } else {
+      lastTrace = null;
+      lastCatchment = null;
+      lastSnap = null;
+      clearSelectionDrawing();
+    }
     applyRainfall();
     applyOverlayVisibility();
     overlayRegistry.changed();
@@ -1200,24 +1522,27 @@ function mountFlowPulseInteractive(
       syncMotion();
     });
     syncMotion();
-    // The map leads, then three figures, the click hint and the actions;
-    // the legend, the full card and the reading notes fold into Details.
-    body.replaceChildren(
+    // The task's order: pick a cell on the map (the figures and the click
+    // mode with its hint), read the result, check it (the rainfall comparison
+    // and the conditioning choice), then export. The legend, the full card and
+    // the reading notes fold into Details.
+    setBody(
       grid.element,
       flowPulseStats(outcome, edge),
-      rainCtl.element,
-      el('div', { className: 'olv-lab-controls' }, [modeCtl.element, snapToggle, gridHint]),
+      el('div', { className: 'olv-lab-controls' }, [modeCtl.caption, modeCtl.element, snapToggle, gridHint]),
       selectionPanel,
+      rainCtl.element,
+      el('div', { className: 'olv-lab-controls olv-flow-cond-row' }, [conditioningCtl.caption, conditioningCtl.element, conditioningHint]),
       el('div', { className: 'olv-lab-actions' }, [
-        conditioningCtl.element,
+        drainageButton,
         exportButton,
         ...(overlayHost ? [overlayToggle] : []),
-        drainageButton,
+        gifButton,
+        gifError,
       ]),
       labDetails([
         metricField ? flowDischargeLegend() : flowGridLegend(grid.maxUpstream),
         motion,
-        conditioningHint,
         rainAssumptions,
         el('div', { className: 'olv-flow-overlay-section' }, [...(overlayHost ? [] : [overlayUnavailable]), overlayLegend]),
         howToRead(FLOW_HOW_TO_READ),
@@ -1228,33 +1553,87 @@ function mountFlowPulseInteractive(
   }
 
   async function rerun(next: FlowConditioning): Promise<void> {
+    const ticket = ++runs;
+    const ended = flowRunsEnded;
+    const previous = conditioning;
     conditioning = next;
     conditioningCtl.sync();
     const hadSelection = lastTrace !== null || lastCatchment !== null;
     busy = true;
+    setRunNote('');
+    // The page as it stands, put back untouched if the run is cancelled.
+    const kept = bodyNodes;
     const busyLine = el('div', { className: 'olv-flow-busy' });
-    showBusyScan(busyLine, 'Running Flow Pulse…', 'emblem');
-    body.replaceChildren(busyLine);
+    const status = el('p', { className: 'olv-flow-run-status olv-lt-fact', text: FLOW_RUN_STATUS.sent });
+    const cancel = button('Cancel', 'olv-flow-run-cancel olv-lt-quiet', 'Stop this run. The result shown before stays.');
+    cancel.addEventListener('click', () => { runner.cancel(); });
+    showRunCard(busyLine, 'Running Flow Pulse', { cancel });
+    setBody(busyLine, status);
+    head.setRunning(1);
     announce('Running Flow Pulse…');
-    // One frame so the busy state actually paints before the (synchronous)
-    // run computes — matters most on the largest grids this feature allows.
-    await new Promise<void>((resolve) => {
-      if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
-      else setTimeout(resolve, 0);
-    });
+    const onPhase = (phase: FieldSimulationPhase): void => {
+      if (ticket !== runs) return;
+      status.textContent = FLOW_RUN_STATUS[phase];
+      // A run on the page is one task: nothing can stop it once it starts.
+      cancel.hidden = phase === 'on-page';
+    };
+    let result: FlowPulseResult | FlowRefusal | null;
     try {
-      outcome = runLabFlowPulse(input, conditioning);
-      publish();
-      busy = false;
-      renderReady();
-      announce(rerunAnnouncement(outcome, hadSelection));
+      result = await runner.flowPulse(flowPulseJobOf(input, conditioning), onPhase);
     } catch (err) {
+      if (ticket !== runs) return;
       busy = false;
+      head.setRunning(null);
+      outcome = notRun;
+      shown = false;
+      dropRun();
       showError(err);
+      return;
     }
+    // A newer run owns the page now.
+    if (ticket !== runs) return;
+    busy = false;
+    head.setRunning(null);
+    if (result === null) {
+      conditioning = previous;
+      conditioningCtl.sync();
+      if (shown) {
+        setBody(...kept);
+        setRunNote(FLOW_RUN_CANCELLED);
+        announce(FLOW_RUN_CANCELLED);
+      } else {
+        const note = labRun('flow-pulse')?.surface === input.result.dtm ? FLOW_RUN_CANCELLED_KEPT : FLOW_RUN_CANCELLED_FIRST;
+        setRunNote(note);
+        setBody(makeRunButton(() => void rerun(conditioning)));
+        announce(note);
+      }
+      return;
+    }
+    // The terrain it read changed for good while it ran: it is neither listed nor drawn.
+    if (flowRunEnded(ended, input.result.dtm)) {
+      conditioning = previous;
+      conditioningCtl.sync();
+      if (shown) setBody(...kept);
+      else setBody();
+      setRunNote(FLOW_RUN_ENDED);
+      announce(FLOW_RUN_ENDED);
+      return;
+    }
+    outcome = result;
+    shown = true;
+    if (outcome.ok) publish();
+    else dropRun();
+    try {
+      renderReady();
+    } catch (err) {
+      showError(err);
+      return;
+    }
+    announce(rerunAnnouncement(outcome, hadSelection));
   }
 
-  renderReady();
+  if (shown) renderReady();
+  else void rerun(conditioning);
 
   return {
     element: root,
@@ -1266,14 +1645,18 @@ function mountFlowPulseInteractive(
     // `acquireFlowOverlay`, rather than constructing a second one that would
     // leave the first orphaned in the scene.
     dispose: () => {
+      // A run in flight is stopped and its worker freed; its answer is dropped.
+      runs += 1;
+      runner.dispose();
       if (rainFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(rainFrame);
       rainFrame = 0;
       grid.dispose();
       chip.dispose();
       flowToggleSyncs.delete(syncToggle);
+      flowHeldSyncs.delete(syncHeld);
       // A hidden overlay that was drawn stays (hidden) so the Created layers
       // list can switch it back on; one never drawn is released.
-      if (!overlayOn && persistentFlowOverlay && persistentFlowOverlay.overlay.accumulationCellCount === 0) {
+      if (!overlayOn && persistentFlowOverlay?.owner === owner && persistentFlowOverlay.overlay.accumulationCellCount === 0) {
         persistentFlowOverlay.overlay.dispose();
         persistentFlowOverlay = null;
         overlayRegistry.changed();
@@ -1293,9 +1676,11 @@ export interface LabOpenOptions {
  * place of a refusal; the purpose, stages and checklist sit in Details.
  */
 export function renderFlowPulseNeedsGround(onRunTerrain: (() => void) | null): HTMLElement {
+  const head = labHeader('flow-pulse', 0);
   return el('div', { className: 'olv-flow-lab' }, [
+    head.track,
     needsGround(onRunTerrain),
-    labDetails([labHeader('flow-pulse', 0).element, readinessList(flowReadiness(null))]),
+    labDetails([head.element, readinessList(flowReadiness(null))]),
   ]);
 }
 
@@ -1306,13 +1691,13 @@ export function openFlowPulsePreparing(onClose?: () => void): { close(): void } 
 
 /** Run and show Flow Pulse on its Analyse page. */
 export function openFlowPulseLab(input: FlowPulseLabInput | null, opts: LabOpenOptions = {}): ModalHandle {
-  // A shelf Focus reopens the published run on the same layer as it is.
+  // A shelf Focus reopens the published run as it is, only over the surface it was built on.
   const prior = takeResultReopen('flow-pulse') ? labRun('flow-pulse') : null;
   if (!input) {
     // The terrain run reopens this page on its result, replacing this notice.
     return openLabSurface('flow-pulse', 'Flow Pulse', renderFlowPulseNeedsGround(opts.onRunTerrain ?? null));
   }
-  const reuse = prior && prior.layerId === input.layerId ? (prior.outcome as FlowPulseResult) : null;
-  const interactive = mountFlowPulseInteractive(input, reuse ?? runLabFlowPulse(input));
+  const reuse = prior && prior.layerId === input.layerId && prior.surface === input.result.dtm ? (prior.outcome as FlowPulseResult) : null;
+  const interactive = mountFlowPulseInteractive(input, reuse);
   return openLabSurface('flow-pulse', 'Flow Pulse', interactive.element, () => interactive.dispose());
 }

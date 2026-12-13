@@ -18,7 +18,7 @@
  * Pure apart from the module's own job and company state.
  */
 
-export const DELIVERABLE_STATUSES = ['preliminary', 'review', 'issued'] as const;
+const DELIVERABLE_STATUSES = ['preliminary', 'review', 'issued'] as const;
 export type DeliverableStatus = (typeof DELIVERABLE_STATUSES)[number];
 
 export interface CompanyDetails {
@@ -163,5 +163,7 @@ let company: CompanyDetails = {};
 
 export const jobDetails = (): JobDetails => job;
 export function setJobDetails(v: unknown): void { job = cleanJob(v); }
+/** The scene closed or was replaced: its job goes with it. Who is exporting is kept, since it belongs to the person, not the scan. */
+export function clearJobDetails(): void { job = {}; }
 export const companyDetails = (): CompanyDetails => company;
 export function setCompanyDetails(v: unknown): void { company = cleanCompany(v); }

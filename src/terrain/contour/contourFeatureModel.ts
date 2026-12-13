@@ -342,6 +342,8 @@ export function modelVerticalReference(model: ContourFeatureModel): VerticalRefe
 /** Options for {@link buildFeatureModel}. */
 export interface FeatureModelParams {
   readonly crs: string | null;
+  /** Name of the local frame the scan declares when `crs` is null. */
+  readonly localFrameName?: string | null;
   readonly verticalDatum?: string | null;
   /** Metres per unit of the source vertical axis; null when unresolved. */
   readonly verticalUnitToMetres?: number | null;
@@ -475,10 +477,12 @@ export function buildFeatureModel(
   const shares = measureLengthShares(features);
 
   if (params.crs == null) {
-    warnings.push('CRS unknown — this export is not georeferenced and may be unusable downstream');
+    warnings.push(params.localFrameName
+      ? `Local frame ${params.localFrameName}: this export is not georeferenced`
+      : 'CRS unknown: this export is not georeferenced and may be unusable downstream');
   }
   if (params.verticalDatum == null) {
-    warnings.push('Vertical datum unknown — contour elevations are not tied to a known datum');
+    warnings.push('Vertical datum unknown: contour elevations are not tied to a known datum');
   }
 
   return {

@@ -15,7 +15,8 @@
  * sentence that equates it with OBSERVED_EMPTY) — `tests/observatoryPanelWording.test.ts`
  * renders this panel and asserts it.
  */
-import { showBusyScan } from '../busyScan';
+import { sourceCreditsOf } from '../../model/sourceCredit';
+import { showRunCard } from '../runCard';
 import { el } from '../dom';
 import type { ModalHandle } from '../Modal';
 import { openLabSurface } from '../labSurface';
@@ -239,7 +240,7 @@ export function renderObservatoryPanel(
   }
   if (state.phase === 'running') {
     const status = el('p', { className: 'olv-observatory-status' });
-    showBusyScan(status, 'Running…', 'emblem');
+    showRunCard(status, 'Running Observatory');
     root.append(status);
     return root;
   }
@@ -433,6 +434,6 @@ async function exportCurrent(state: ObservatoryRunnerState): Promise<void> {
   const outcome = state.outcome;
   const { buildObservatoryPackage } = await loadObservatoryPackage();
   const source = await sourceDigestOf(state.source);
-  const pkg = buildObservatoryPackage(outcome.record, outcome.rows, outcome.frontier.frontierVoxelKeys, { planning: outcome.planning ?? null, declaredStepBudget: outcome.declaredStepBudget ?? null, interpretationLevel: state.interpretationLevel, ...(state.crs !== undefined ? { crs: state.crs } : {}), sourceSha256: source.sha256, sourceSha256Note: source.note });
+  const pkg = buildObservatoryPackage(outcome.record, outcome.rows, outcome.frontier.frontierVoxelKeys, { planning: outcome.planning ?? null, declaredStepBudget: outcome.declaredStepBudget ?? null, interpretationLevel: state.interpretationLevel, ...(state.crs !== undefined ? { crs: state.crs } : {}), sourceCredits: sourceCreditsOf(state.source?.key), sourceSha256: source.sha256, sourceSha256Note: source.note });
   triggerDownload(new Blob([pkg as unknown as BlobPart], { type: 'application/zip' }), `observatory-${outcome.record.id}.zip`);
 }

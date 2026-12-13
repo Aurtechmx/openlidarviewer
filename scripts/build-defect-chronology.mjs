@@ -78,7 +78,7 @@ export const DISCOVERY_EVIDENCE = [
 /** Basis on which a first-failing-validation commit was established. */
 export const FAILING_BASES = ['prospective-run', 'retrospective-replay', 'unknown'];
 
-/** The v0.6.1 audit document that the registry names as the review record. */
+/** The v0.6.1 limitations document that the registry names as the review record. */
 const KNOWN_LIMITATIONS = 'KNOWN_LIMITATIONS_v0.6.1.md';
 
 function git(args) {
@@ -470,7 +470,7 @@ export function renderMarkdown(model) {
   out.push('## Notes');
   out.push('');
   for (const r of model.records) {
-    out.push(`### ${r.defectId} — ${mdCell(r.name)}`);
+    out.push(`### ${r.defectId}: ${mdCell(r.name)}`);
     out.push('');
     out.push(r.notes ? mdCell(r.notes) : 'No qualifications recorded.');
     if (r.firstFailingValidation.note) {

@@ -29,7 +29,7 @@ export function annotationColor(t: SheetTokens, type: string): SheetRgb {
 }
 
 /** One printed line of a list. `label` is a measurement letter on its first line. */
-export interface MarkLine {
+interface MarkLine {
   readonly label: string | null;
   readonly text: string;
   readonly font: PDFFont;
@@ -71,16 +71,32 @@ export function orderedAnnotationRows(rows: readonly AnnotationReportRow[]): Ann
   return ANNOTATION_ORDER.flatMap((type) => rows.filter((r) => r.type === type));
 }
 
-/** The lines of annotation `rows` (already in list order), each group under its heading. */
-export function annotationLines(rows: readonly AnnotationReportRow[], w: number, k: number, t: SheetTokens, f: SheetFonts, words: MapSheetWords): MarkLine[] {
+/** How many annotations of each type `rows` holds. */
+export function annotationCounts(rows: readonly AnnotationReportRow[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const r of rows) out[r.type] = (out[r.type] ?? 0) + 1;
+  return out;
+}
+
+/**
+ * The lines of annotation `rows` (already in list order), each group under its
+ * heading. `counts` gives each heading's count; when a list continues on
+ * other sheets it is the count over the whole list, so every heading gives
+ * the real total. Omitted means the count of `rows`.
+ */
+export function annotationLines(
+  rows: readonly AnnotationReportRow[], w: number, k: number, t: SheetTokens, f: SheetFonts, words: MapSheetWords,
+  counts: Readonly<Record<string, number>> = annotationCounts(rows),
+): MarkLine[] {
   const out: MarkLine[] = [];
   const sz = SHEET_TYPE.note * k;
   for (const type of ANNOTATION_ORDER) {
     const group = rows.filter((r) => r.type === type);
     if (group.length === 0) continue;
-    out.push({ label: null, text: words.say(GROUP_KEY[type], { n: group.length }), font: f.sansBold, color: annotationColor(t, type), indent: 0, gap: out.length > 0 ? SHEET_SPACE.xs : 0, start: true });
+    out.push({ label: null, text: words.say(GROUP_KEY[type], { n: counts[type] ?? group.length }), font: f.sansBold, color: annotationColor(t, type), indent: 0, gap: out.length > 0 ? SHEET_SPACE.xs : 0, start: true });
     for (const r of group) {
-      const body = r.note ? `${r.title}: ${r.note}${r.noteTruncated ? '...' : ''}` : r.title;
+      // A cut note already ends in its ellipsis (annotationReportTable.ts).
+      const body = r.note ? `${r.title}: ${r.note}` : r.title;
       wrapSheetText(`${r.index}. ${body}`, f.sans, sz, w - 8 * k, f).forEach((ln, j) => out.push({ label: null, text: ln, font: f.sans, color: t.ink, indent: 8, gap: 0, start: j === 0 }));
     }
   }
@@ -111,6 +127,8 @@ export interface MarksContinuation {
   readonly measurementStart: number;
   /** Annotation rows not listed on sheet one, in list order. */
   readonly annotations: readonly AnnotationReportRow[];
+  /** Annotations of each type over the whole list, for the group headings. Omitted means the count of `annotations`. */
+  readonly annotationCounts?: Readonly<Record<string, number>>;
 }
 
 type Section = { readonly heading: string; readonly lines: readonly MarkLine[] };
@@ -183,7 +201,7 @@ function layoutContinuation(c: MarksContinuation, pageSize: readonly [number, nu
   const bottom = margin + 24;
   const sections: Section[] = [];
   if (c.measurements.length > 0) sections.push({ heading: words.say('measurements'), lines: measurementLines(c.measurements, c.measurementStart, colW, 1, t, f, words) });
-  if (c.annotations.length > 0) sections.push({ heading: words.say('annotations'), lines: annotationLines(c.annotations, colW, 1, t, f, words) });
+  if (c.annotations.length > 0) sections.push({ heading: words.say('annotations'), lines: annotationLines(c.annotations, colW, 1, t, f, words, c.annotationCounts) });
   return { pages: paginate(sections, cols, top - bottom, words), colW, gutter, top };
 }
 

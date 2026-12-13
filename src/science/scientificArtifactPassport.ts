@@ -39,7 +39,8 @@ import { sha256Hex } from '../terrain/export/sha256';
 import { isMethodId, methodRef, methodTag, type MethodRef } from './methodRegistry';
 import type { ScientificAnalysisRecord } from './scientificAnalysisRecord';
 import { verifyProcessingManifest, type ProcessingManifest } from './processingManifest';
-import type { BuildIdentity } from '../build/buildIdentity';
+import { treeMarker, type BuildIdentity } from '../build/buildIdentity';
+import { datumNotPlacedText, sourceCrsNotPlacedText } from './crsOrigin';
 
 export const SCIENTIFIC_ARTIFACT_PASSPORT_SCHEMA = 1;
 
@@ -83,6 +84,8 @@ export interface PassportAnalysis {
     readonly horizontal: string;
     readonly verticalDatum: string;
     readonly geoid: string | null;
+    /** The artifact is in a local frame: `horizontal` and `verticalDatum` name the source, not placed, and its heights are recentred. */
+    readonly localFrame?: true;
   };
 }
 
@@ -136,7 +139,8 @@ export interface PassportCompanion {
 export interface PassportBuild {
   readonly version: string;
   readonly commit: string;
-  readonly dirty: boolean;
+  /** Null when the source tree was not checked; a passport written before that state existed says false with an unknown commit. */
+  readonly dirty: boolean | null;
 }
 
 /** The complete, self-verifying provenance record. */
@@ -160,6 +164,8 @@ export interface ScientificArtifactPassport {
   readonly companions?: readonly PassportCompanion[];
   /** DEM evidence tier and the pre-registered attention parameters, when the export records them. */
   readonly demEvidence?: Readonly<Record<string, unknown>>;
+  /** The area-analysis receipt shipped beside the artifact, bound by digest. */
+  readonly areaReceipt?: { readonly filename: string; readonly bytes: number; readonly sha256: string };
   readonly build: PassportBuild;
   /** SHA-256 over the canonical passport serialization WITHOUT this field. */
   readonly passportSha256: string;
@@ -189,8 +195,12 @@ export interface ScientificArtifactPassportInput {
   }[];
   /** DEM evidence tier record, sealed into the passport digest. */
   readonly demEvidence?: Readonly<Record<string, unknown>>;
+  /** Area-analysis receipt to bind by digest. */
+  readonly areaReceipt?: { readonly filename: string; readonly bytes: Uint8Array };
   /** Geoid model name for the reproducibility line, when known. */
   readonly geoid?: string | null;
+  /** True when the artifact is in a local frame (not placed); display only, outside the Science ID. */
+  readonly localFrame?: boolean;
   /** Build identity; default the analysis record's build. */
   readonly build?: BuildIdentity;
 }
@@ -241,6 +251,7 @@ function passportBody(p: Omit<ScientificArtifactPassport, 'passportSha256'>): Re
     artifact: p.artifact,
     ...(p.companions !== undefined ? { companions: p.companions } : {}),
     ...(p.demEvidence !== undefined ? { demEvidence: p.demEvidence } : {}),
+    ...(p.areaReceipt !== undefined ? { areaReceipt: p.areaReceipt } : {}),
     build: p.build,
   };
 }
@@ -308,6 +319,7 @@ export function buildScientificArtifactPassport(
         horizontal: record.crs.horizontal,
         verticalDatum: record.crs.verticalDatum,
         geoid: input.geoid ?? null,
+        ...(input.localFrame ? { localFrame: true as const } : {}),
       },
     },
     processing: {
@@ -324,6 +336,7 @@ export function buildScientificArtifactPassport(
     },
     ...(companions !== undefined ? { companions } : {}),
     ...(input.demEvidence !== undefined ? { demEvidence: input.demEvidence } : {}),
+    ...(input.areaReceipt ? { areaReceipt: { filename: input.areaReceipt.filename, bytes: input.areaReceipt.bytes.length, sha256: sha256Hex(input.areaReceipt.bytes) } } : {}),
     build: { version: build.version, commit: build.commit, dirty: build.dirty },
   };
 
@@ -471,6 +484,11 @@ export function verifyScientificArtifactPassport(
       const bytes = opts.companionBytes[c.filename];
       if (bytes === undefined || sha256Hex(bytes) !== c.sha256) return 'ARTIFACT_CHANGED';
     }
+    const receipt = passport.areaReceipt;
+    if (receipt) {
+      const bytes = opts.companionBytes[receipt.filename];
+      if (bytes === undefined || sha256Hex(bytes) !== receipt.sha256) return 'ARTIFACT_CHANGED';
+    }
   }
 
   // Source bytes (only meaningful when a digest was recorded).
@@ -501,6 +519,14 @@ export function verifyScientificArtifactPassport(
   return 'VERIFIED';
 }
 
+/** The CRS and datum of the reproducibility line; a local-frame artifact names them as its source, not placed. */
+function crsEcho(crs: PassportAnalysis['crs']): string {
+  const horizontal = crs?.horizontal ?? 'not georeferenced';
+  const datum = crs?.verticalDatum ?? 'unknown';
+  if (!crs?.localFrame) return `${horizontal} / ${datum}`;
+  return `${horizontal === 'not georeferenced' ? horizontal : sourceCrsNotPlacedText(horizontal)} / ${datum === 'unknown' ? datum : datumNotPlacedText(datum)}`;
+}
+
 /**
  * One line a reader can copy to reproduce, or to cite, the artifact: build,
  * commit, the first 12 hex of the Science ID, registered method tags, the
@@ -517,11 +543,11 @@ export function reproducibilityLine(passport: ScientificArtifactPassport): strin
     .join(', ');
   const crs = passport.analysis.crs;
   const parts: string[] = [
-    `${passport.build.version} (${passport.build.commit}${passport.build.dirty ? '+dirty' : ''})`,
+    `${passport.build.version} (${passport.build.commit}${treeMarker(passport.build)})`,
     `Science ID ${passport.scienceId.slice(0, 12)}`,
     `methods ${methods || 'none'}`,
     `evidence ${passport.evidence.effective ?? 'unregistered'}`,
-    `CRS ${crs?.horizontal ?? 'not georeferenced'} / ${crs?.verticalDatum ?? 'unknown'}`,
+    `CRS ${crsEcho(crs)}`,
     `geoid ${crs?.geoid ?? 'none'}`,
   ];
   if (passport.source.sha256 != null) {

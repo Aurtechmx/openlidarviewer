@@ -476,7 +476,7 @@ describe('buildMapSheetPdf — the density reference names its basis', () => {
       accuracy: { rmseZM: 1, nvaM: 1.96, vvaM: 2.1, usgsDensityReferenceFloor: 'none', accuracyOnSample: true },
     } as typeof PROV;
     const text = drawn(await buildMapSheetPdf({ model, labels: [], provenance: prov }));
-    expect(text).toContain('Hold-out accuracy (preview)');
+    expect(text).toContain('Hold-out check (preview)');
     expect(text).toContain('Figures are from a sample of the points');
     expect(text).toContain('not stated on a sample');
     expect(text).not.toContain('>= USGS');
@@ -486,7 +486,7 @@ describe('buildMapSheetPdf — the density reference names its basis', () => {
   it('retitles the block when the readiness is Preview, without claiming a sample', async () => {
     const prov = { ...PROV, exportReadiness: 'Preview', accuracy: { rmseZM: 1, nvaM: 1.96, vvaM: 2.1, usgsDensityReferenceFloor: 'QL3' } } as typeof PROV;
     const text = drawn(await buildMapSheetPdf({ model, labels: [], provenance: prov }));
-    expect(text).toContain('Hold-out accuracy (preview)');
+    expect(text).toContain('Hold-out check (preview)');
     expect(text).not.toContain('Figures are from a sample of the points');
   });
 
@@ -494,7 +494,8 @@ describe('buildMapSheetPdf — the density reference names its basis', () => {
     const prov = { ...PROV, accuracy: { rmseZM: 1, nvaM: 1.96, vvaM: 2.1, usgsDensityReferenceFloor: 'QL3' } } as typeof PROV;
     const text = drawn(await buildMapSheetPdf({ model, labels: [], provenance: { ...prov, exportReadiness: 'Ready' } as typeof PROV }));
     expect(text).toContain('>= USGS QL3');
-    expect(text).toContain('Internal hold-out accuracy');
+    expect(text).toContain('Internal hold-out check');
+    expect(text).toContain('RMSEz (hold-out)');
     expect(text).not.toContain('Survey accuracy');
   });
 

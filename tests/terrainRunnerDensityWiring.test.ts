@@ -44,12 +44,12 @@ function makeRunner(
   positions: Float32Array,
   totalPoints: number,
   onResult: (r: AnalyseContoursResult) => void,
-  opts: { groundIsDerived?: boolean; onFrame?: (f: unknown) => void } = {},
+  opts: { groundIsDerived?: boolean; classification?: Uint8Array; onFrame?: (f: unknown) => void } = {},
 ) {
   const fakeViewer = {
     gatherTerrainPositions: () => ({
       positions,
-      classification: undefined,
+      classification: opts.classification,
       groundIsDerived: opts.groundIsDerived ?? false,
       residentOnly: false,
       sampled: totalPoints > positions.length / 3,
@@ -176,15 +176,23 @@ describe('terrainAnalysisRunner ground provenance wiring', () => {
 
   const plane = densePlane();
 
-  it.each([[true], [false]])('forwards groundIsDerived=%s to the contour frame', async (derived) => {
+  // The frame's ground is the producer's only when class 2 built the surface
+  // and the gather vouches for it. SMRF ground is derived whatever the gather says.
+  it.each([
+    ['class 2 ran, gather vouches', false, true, false],
+    ['class 2 ran, gather does not vouch', true, true, true],
+    ['SMRF ran, gather vouches', false, false, true],
+    ['SMRF ran, gather does not vouch', true, false, true],
+  ])('%s: the frame reads groundIsDerived from the run', async (_name, gatherDerived, class2, expected) => {
     clearTerrainCoreCache();
     let frame: { groundIsDerived?: boolean } | null = null;
     const runner = makeRunner(plane, plane.length / 3, () => {}, {
-      groundIsDerived: derived,
+      groundIsDerived: gatherDerived,
+      ...(class2 ? { classification: new Uint8Array(plane.length / 3).fill(2) } : {}),
       onFrame: (f) => { frame = f as { groundIsDerived?: boolean }; },
     });
     await runner.run();
     expect(frame).not.toBeNull();
-    expect((frame as unknown as { groundIsDerived?: boolean }).groundIsDerived).toBe(derived);
+    expect((frame as unknown as { groundIsDerived?: boolean }).groundIsDerived).toBe(expected);
   });
 });

@@ -125,6 +125,18 @@ export function hideTip(): void {
   layerEl.classList.remove('olv-tip-layer--visible');
 }
 
+/**
+ * Hide the tip when its control sits inside `root`, a panel that is going
+ * away, and put back a title lifted for it. A panel hidden under a still
+ * pointer gets no pointer-exit event in every browser (Firefox sends none),
+ * so its tip would stay up over whatever replaced it and take its clicks.
+ * A tip on a control outside `root` is left alone.
+ */
+export function hideTipWithin(root: Node): void {
+  if (pressedAnchor && root.contains(pressedAnchor)) pressedAnchor = null;
+  if (activeAnchor && root.contains(activeAnchor)) hideTip();
+}
+
 function closestTipAnchor(doc: Document, target: EventTarget | null): HTMLElement | null {
   const view = doc.defaultView;
   if (!view || !(target instanceof view.HTMLElement)) return null;

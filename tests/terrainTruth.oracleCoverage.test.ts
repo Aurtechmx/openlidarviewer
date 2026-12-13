@@ -1,5 +1,5 @@
 /**
- * terrainTruth.oracleCoverage.test.ts — audit + gap-fill for the analytic
+ * terrainTruth.oracleCoverage.test.ts — coverage check and gap-fill for the analytic
  * terrain oracle suite.
  *
  * This file does two things:

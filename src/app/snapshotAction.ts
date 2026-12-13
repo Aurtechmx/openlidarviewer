@@ -15,6 +15,7 @@
  * reach them; a change during the capture itself is not guarded.
  */
 
+import { shortCredit } from '../model/sourceCredit';
 import type { FigureViewContext } from '../export/types';
 import { loadExportStudio, loadScanReportRenderer } from '../lazyChunks';
 import { triggerDownload } from '../io/download';
@@ -65,7 +66,7 @@ export async function saveSnapshot(deps: SnapshotActionDeps): Promise<void> {
     const scope = deps.classScopeStamp();
     const figureView = { ...viewer.figureViewContext(), referencePlane: deps.referencePlaneNote() };
     // With an empty stamp (nothing hidden) the helper returns the input Blob unchanged.
-    let stamped = await (await loadScanReportRenderer()).composeClassScopeBannerOntoBlob(blob, scope);
+    let stamped = await (await loadScanReportRenderer()).composeClassScopeBannerOntoBlob(blob, scope, (figureView.sourceCredits ?? []).map(shortCredit));
     // The stamping code lives in the lazy Studio chunk. A chunk-load or stamping
     // failure is swallowed: the snapshot must never sink on a metadata enrichment.
     try {

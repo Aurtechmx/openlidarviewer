@@ -21,8 +21,8 @@ import { epsgFromCrsLabel } from '../../export/crsIdentifier';
 import { svgContours } from './svgContours';
 import { svgContoursStyled, type SvgSheetRelief } from './svgContoursStyled';
 import type { SheetTokens } from '../../export/sheetKit/tokens';
-import { dxfContours, type DxfLinearUnit } from './dxfContours';
-import type { ExportProvenance } from '../export/exportProvenance';
+import { dxfContours, dxfUnits, type DxfLinearUnit } from './dxfContours';
+import { notPlacedProvenance, type ExportProvenance } from '../export/exportProvenance';
 import { triggerDownload } from '../../io/download';
 
 /** Supported pure-data export formats. */
@@ -59,7 +59,7 @@ const MIME: Record<ContourFormat, string> = {
  * the wording.
  */
 export const LOCAL_FRAME_WARNING =
-  'World origin unknown — coordinates are in the local (recentred) scan frame; CRS stamp omitted (local frame).';
+  'World origin unknown: coordinates are in the local (recentred) scan frame; CRS stamp omitted (local frame).';
 
 /** Serialise a model to a named file in the requested format. Pure data. */
 export function serializeContours(
@@ -86,6 +86,12 @@ export function serializeContours(
      * assumption); pass the resolved unit for feet-based CRSs.
      */
     linearUnit?: DxfLinearUnit;
+    /** Metres per horizontal unit, for a unit the token cannot name. DXF only. */
+    linearUnitToMetres?: number | null;
+    /** The horizontal frame is degrees. DXF only. */
+    isGeographic?: boolean;
+    /** False when the vertical unit is only read from the horizontal one; the drawing is then 2D. */
+    verticalUnitDeclared?: boolean;
     /**
      * Source frame → WGS 84 lon/lat. REQUIRED by the RFC 7946 `geojson`
      * format, which cannot be written honestly without it. Absent means the
@@ -128,6 +134,9 @@ export function serializeContours(
       warnings: [...model.warnings, LOCAL_FRAME_WARNING],
     };
   }
+  // With no world origin the file holds local offsets and recentred heights,
+  // so its provenance stamp names the CRS as the source, not placed.
+  const provenance = opts.provenance && !origin ? notPlacedProvenance(opts.provenance) : opts.provenance;
 
   // Unit stamp for the human-facing formats. 'metre' is the standing default;
   // the abbreviation feeds the SVG's visible scale note.
@@ -154,10 +163,10 @@ export function serializeContours(
               + 'available for this CRS. Export the native-frame GeoJSON instead.',
         );
       }
-      content = geojsonStringWgs84(exportModel, opts.toLonLat, true, opts.provenance);
+      content = geojsonStringWgs84(exportModel, opts.toLonLat, true, provenance);
       break;
     case 'geojson-native':
-      content = geojsonString(exportModel, true, opts.provenance);
+      content = geojsonString(exportModel, true, provenance);
       break;
     case 'svg':
       if (opts.svgSheet) {
@@ -167,7 +176,7 @@ export function serializeContours(
         content = svgContoursStyled(exportModel, {
           tokens: opts.svgSheet.tokens,
           labels: exportLabels,
-          provenance: opts.provenance,
+          provenance,
           unitLabel,
           spotHeightOffset: origin?.z ?? 0,
           relief: r
@@ -184,7 +193,7 @@ export function serializeContours(
       } else {
         content = svgContours(exportModel, {
           labels: exportLabels,
-          provenance: opts.provenance,
+          provenance,
           unitLabel,
         });
       }
@@ -193,9 +202,12 @@ export function serializeContours(
       // Labels ride into the DXF too (their own TEXT layer), shifted into the
       // same frame as the geometry above.
       content = dxfContours(exportModel, {
-        provenance: opts.provenance,
+        provenance,
         labels: exportLabels,
         linearUnit,
+        linearUnitToMetres: opts.linearUnitToMetres,
+        isGeographic: opts.isGeographic,
+        verticalUnitDeclared: opts.verticalUnitDeclared,
       });
       break;
   }
@@ -208,6 +220,8 @@ export function serializeContours(
     const epsgSuffix = code ? `-EPSG${code}` : '';
     stem = `${basename}-native${epsgSuffix}`;
   }
+  // A drawing with no elevation in Z says so in its name.
+  if (format === 'dxf' && dxfUnits(exportModel.verticalUnitToMetres, opts).scale === null) stem = `${basename}-2d`;
   return { filename: `${stem}.${EXT[format]}`, mime: MIME[format], content };
 }
 

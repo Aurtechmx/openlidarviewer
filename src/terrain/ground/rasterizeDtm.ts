@@ -180,7 +180,7 @@ export function rasterizeDtm(
   }
   if (!grid) {
     if (analyzed === 0) {
-      warnings.push('no ground returns — empty DTM');
+      warnings.push('no ground returns: empty DTM');
       return emptyRaster(params.cellSizeM ?? 1, warnings);
     }
     if (params.cellSizeM !== undefined && !(Number.isFinite(params.cellSizeM) && params.cellSizeM > 0)) {
@@ -217,7 +217,7 @@ export function rasterizeDtm(
   // grid is large but representable, and rasterizeDtm cannot re-pick the cell.
   const budget = checkGridBudget({ cols, rows });
   if (budget.verdict === 'blocked') {
-    warnings.push(`DTM grid refused — ${budget.reason}`);
+    warnings.push(`DTM grid refused: ${budget.reason}`);
     return emptyRaster(cellSizeM, warnings);
   }
   if (budget.verdict === 'coarsen') warnings.push(budget.reason);
@@ -350,9 +350,8 @@ function emptyRaster(cellSizeM: number, warnings: string[]): DemRaster {
 
 
 
-// Quantiles use the project-wide type-7 helper (`../quantile`) — the local
-// copy this file used to carry was one of the three conventions the v0.4.3
-// audit flagged; it is now the single shared definition.
+// Quantiles use the project-wide type-7 helper (`../quantile`), the single
+// shared definition.
 
 /** Median of |x - median(x)| over a sorted cell; `scratch` holds at least `sorted.length`. */
 function medianAbsDeviationSorted(sorted: Float64Array, scratch: Float64Array): number {

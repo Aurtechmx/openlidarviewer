@@ -1,9 +1,10 @@
 # Field simulation: external references
 
-The fixtures in `../fixtures/` are compared against a second implementation
-written in this project. The three here carry outputs from tools written
-outside it, TauDEM and GRASS GIS, on real terrain. The study that uses them is
-pre-registered in `validation/protocols/flow-pulse-external-references-v1.md`.
+Three windows of real terrain with outputs from tools written outside this
+project, TauDEM and GRASS GIS. (The fixtures in `../fixtures/` are compared
+with a second implementation written in this project.) The study that uses
+them is pre-registered in
+`validation/protocols/flow-pulse-external-references-v1.md`.
 
 ## Files
 
@@ -56,5 +57,6 @@ data.gouv.fr under Licence Ouverte 2.0 (Etalab)
 Zenodo depositor does not state the upstream licence; the CC-BY-4.0 record is
 the licence relied on for the derived grids.
 
-Each fixture changes its source: it is a window of the source rasters, re-encoded as JSON,
-with the catchment polygon rasterised onto the window grid.
+Changes from the sources: each fixture is a window of the source rasters,
+re-encoded as JSON, and the Réunion fixture adds the catchment polygon
+rasterised onto the window grid.

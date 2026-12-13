@@ -8,17 +8,17 @@ import { fileURLToPath } from 'node:url';
  * End-to-end coverage for the "inspect" lane's accessibility fixes, driven
  * against the real production build rather than a fake DOM:
  *
- *   - INSP-1: the Classes legend's filter banner is announced through the
+ *   - The Classes legend's filter banner is announced through the
  *     app's shared polite live region, not a locally-toggled role="status"
  *     that display:none defeats.
- *   - INSP-4: the layer lock button's accessible name and aria-pressed flip
+ *   - The layer lock button's accessible name and aria-pressed flip
  *     with the locked state, and it is keyboard-activatable.
- *   - INSP-3 / INSP-6: "+ New group" survives a fast double click as one
+ *   - "+ New group" survives a fast double click as one
  *     group, not two.
- *   - INSP-5: the recommended-view chip's auto-hide timer pauses on a real
+ *   - The recommended-view chip's auto-hide timer pauses on a real
  *     mouse hover — a browser-level event (mouseenter/mouseleave) a fake DOM
  *     cannot exercise.
- *   - CRITIC-GAP-2: the Inspect tool's Copy action confirms through the
+ *   - The Inspect tool's Copy action confirms through the
  *     shared live region, not only a fading, unannounced note.
  *
  * The unit suites (classLegendLiveAnnounce, inspectorLayerLock,
@@ -51,7 +51,7 @@ test('hiding a class announces the filter banner through the shared live region'
   await rows.first().locator('.olv-cl-check').uncheck();
 
   const banner = legend.locator('.olv-cl-banner');
-  const expected = `Filtered — showing ${total - 1} of ${total} classes`;
+  const expected = `Filtered: showing ${total - 1} of ${total} classes`;
   await expect(banner).toHaveText(expected);
   // The same text reaches the app's one shared live region — a screen
   // reader's actual announcement channel, not just the visible caption.
@@ -103,7 +103,7 @@ test('"+ New group", double-clicked fast, creates exactly one group', async ({ p
   // clicks landing in the same synchronous turn, before the lazy import
   // has any chance to resolve. `elementHandle.click()` inside the page
   // dispatches the native click twice back to back, with nothing awaited
-  // in between, which is the exact race INSP-6 describes.
+  // in between, which is the race this test covers.
   await page.evaluate(() => {
     const btn = Array.from(document.querySelectorAll<HTMLButtonElement>('.olv-group-new')).find(
       (b) => !b.classList.contains('olv-add-dataset-row'),

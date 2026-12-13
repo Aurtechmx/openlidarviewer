@@ -357,6 +357,16 @@ describe('failure report', () => {
     expect(openFailureSummary(buildOpenFailureFacts(chooseFormat(inp(zip, 'zip')), zip, 6, 'a.zip'))).toMatch(/Extract it/);
   });
 
+  it('says once, in one sentence, what an archive or compressed file is', () => {
+    const say = (bytes: number[], ext: string): string => {
+      const b = new Uint8Array([...bytes, 0, 0, 0, 0]);
+      return openFailureSummary(buildOpenFailureFacts(chooseFormat(inp(b, ext)), b, b.length, `a.${ext}`));
+    };
+    expect(say([0x1f, 0x8b, 8, 0], 'gz')).toBe('This file is gzip-compressed, not a point cloud. Extract it and open the point cloud inside.');
+    expect(say([0x50, 0x4b, 3, 4], 'zip')).toBe('This file is a ZIP archive, not a point cloud. Extract it and open the point cloud inside.');
+    expect(say([0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c], '7z')).toBe('This file is a 7z archive, not a point cloud. Extract it and open the point cloud inside.');
+  });
+
   it('public prose has no em dashes', () => {
     const sample = noise(4096);
     const facts = buildOpenFailureFacts(chooseFormat(inp(sample, 'bin')), sample, 4096, 'a.bin');
@@ -578,7 +588,7 @@ describe('intake hardening', () => {
 
   it('states the interpretation level in the provenance signals', () => {
     const signals = signalsForStaticCloud({ sourceFormat: 'xyz', pointCount: 20, metadata: { interpretationLevel: 'PROBABLE' } });
-    expect(classify(signals).signals.at(-1)).toBe('Format XYZ read from the file content, interpretation level PROBABLE');
+    expect(classify(signals).signals.at(-1)).toBe('Format XYZ read from the file content, interpretation level probable');
     const plain = classify(signalsForStaticCloud({ sourceFormat: 'xyz', pointCount: 20 }));
     expect(plain.signals.some((l) => l.includes('interpretation level'))).toBe(false);
   });

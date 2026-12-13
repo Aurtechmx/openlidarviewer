@@ -296,7 +296,7 @@
         "walls-roofs"
       ],
       "unit": "metre",
-      "description": "The urban buildings with their vertical faces sampled as well as their roofs — the returns a roughness cue reads as rough.",
+      "description": "The urban buildings with their vertical faces sampled as well as their roofs: the returns a roughness cue reads as rough.",
       "points": 10669,
       "cellSize": 1,
       "cues": {
@@ -660,7 +660,7 @@
         "low-outliers"
       ],
       "unit": "metre",
-      "description": "The urban scene plus 30 gross returns four metres below the surface — multipath, water, sensor noise.",
+      "description": "The urban scene plus 30 gross returns four metres below the surface: multipath, water, sensor noise.",
       "points": 8860,
       "cellSize": 1,
       "cues": {

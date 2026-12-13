@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { openToolPage, waitForCameraSettled } from './helpers';
+import { openToolPage, waitForCameraSettled, openClipAdvanced } from './helpers';
 import { dropBytes, geomFixtures, towerLas, towerPoints } from './geomFixtures';
 
 /**
@@ -265,7 +265,7 @@ test('Outside mode removes the volume; Fit to scan, a numeric edit and Clear all
 
   // Back to Inside, then a numeric edit: pull the x maximum to the tower's west side.
   await clip.locator('.olv-bc-pill', { hasText: 'Inside' }).click();
-  await clip.locator('summary', { hasText: 'Advanced' }).click();
+  await openClipAdvanced(clip);
   const xMax = clip.locator('input.olv-clip-num').nth(1);
   await xMax.fill('16');
   await xMax.press('Enter');
@@ -464,7 +464,7 @@ test('a clip over a placed layer draws where that layer is (Inside keeps it, Out
   await openToolPage(page, 'Clip box');
   const panel = page.locator('.olv-clip-panel');
   await panel.locator('label', { hasText: 'Clip the scan to this box' }).click();
-  await panel.locator('summary', { hasText: 'Advanced' }).click();
+  await openClipAdvanced(panel);
   const set = async (label: string, v: number): Promise<void> => {
     const input = panel.getByLabel(label, { exact: true });
     await input.fill(String(v));

@@ -9,11 +9,17 @@
 //  - A switch back to a layer with derived classes reseeding the legend as
 //    the source's, so its shares fell back to the load sample while the Scan
 //    Report, which reads the cloud's provenance, still counted the held codes.
+//  - A layer-row switch leaving the Terrain page's Dataset Story card on the
+//    previous scan's verdict, or refreshing it before the new CRS resolved.
+//  - A class edit on a scan that fed a combined terrain run leaving that run
+//    without a caveat, or caveating a run that never read the edited scan.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it, expect, vi } from 'vitest';
 import { refreshActiveLayerSurfaces, refreshStreamSurfaces, type ActiveLayerSurfaceDeps, type StreamSurfaceDeps } from '../src/app/ScanService';
+import { CLASS_EDIT_STALE_NOTICE, CLASS_FRAME_STALE_NOTICE, noteClassEditOnPanel, noteFrameChangeOnPanel } from '../src/app/classLegendRefresh';
+import { FRESHNESS_STANDING } from '../src/science/analysisFreshness';
 
 type Cloud = { pointCount: number; declaredPointCount?: number; decodedPointCount?: number; classification?: Uint8Array; classificationProvenance?: string };
 
@@ -28,6 +34,7 @@ function deps() {
     syncColorMode: spy('colour'),
     setDetail: spy('detail'),
     setReport: spy('report'),
+    refreshDatasetStory: spy('story'),
   };
   return { d, order };
 }
@@ -46,6 +53,14 @@ describe('refreshActiveLayerSurfaces', () => {
     // The denominator is the file's count, as the open showed it, not the records the decoder read.
     expect(d.setDetail).toHaveBeenCalledWith(3, 10);
     expect(d.setReport).toHaveBeenCalledWith(cloud);
+  });
+
+  it('refreshes the Dataset Story card last, once the new layer CRS is resolved', () => {
+    const { d, order } = deps();
+    refreshActiveLayerSurfaces(d, { pointCount: 1 }, 'c');
+    expect(d.refreshDatasetStory).toHaveBeenCalledTimes(1);
+    expect(order[order.length - 1]).toBe('story');
+    expect(order.indexOf('crs')).toBeLessThan(order.indexOf('story'));
   });
 
   it('does not read a truncated file as a sample of its declared count', () => {
@@ -77,6 +92,67 @@ describe('refreshActiveLayerSurfaces', () => {
     expect(start).toBeGreaterThan(-1);
     const body = main.slice(start, main.indexOf('\nfunction ', start + 1));
     expect(body).toContain('refreshActiveLayerSurfaces(');
+    expect(body).toContain('refreshDatasetStory: () => { if (analysePanel) terrainRunner.refreshDatasetStory(analysePanel); }');
+  });
+
+  describe('a class edit on a scan', () => {
+    /** A panel holding a result stamped on `scanId` that read `sources` (null: not recorded). */
+    const held = (scanId: string | null, sources: readonly string[] | null) => {
+      const calls: string[] = [];
+      const panel = {
+        resultRef: () => ({ scanId, sources }),
+        setStaleNotice: (t: string | null) => { calls.push(`notice:${t}`); },
+        refreshFeatures: () => { calls.push('features'); },
+      };
+      return { panel, calls };
+    };
+
+    it('caveats a run on A that also read B when B is edited', () => {
+      const { panel, calls } = held('a', ['a', 'b']);
+      noteClassEditOnPanel(panel, 'b', CLASS_EDIT_STALE_NOTICE);
+      expect(calls).toEqual([`notice:${CLASS_EDIT_STALE_NOTICE}`]);
+    });
+
+    it('leaves a run that read only A without the caveat, and re-keys the Feature candidates', () => {
+      const { panel, calls } = held('a', ['a']);
+      noteClassEditOnPanel(panel, 'b', CLASS_EDIT_STALE_NOTICE);
+      expect(calls).toEqual(['features']);
+    });
+
+    it('caveats the edited scan\'s own run, and a run whose sources were not recorded', () => {
+      const own = held('a', []);
+      noteClassEditOnPanel(own.panel, 'a', CLASS_EDIT_STALE_NOTICE);
+      expect(own.calls).toEqual([`notice:${CLASS_EDIT_STALE_NOTICE}`]);
+      const unknown = held('a', null);
+      noteClassEditOnPanel(unknown.panel, 'b', CLASS_EDIT_STALE_NOTICE);
+      expect(unknown.calls).toEqual([`notice:${CLASS_EDIT_STALE_NOTICE}`]);
+    });
+
+    it('still re-keys the Feature candidates when no result is held', () => {
+      const calls: string[] = [];
+      noteClassEditOnPanel({ resultRef: () => null, setStaleNotice: (t) => { calls.push(`notice:${t}`); }, refreshFeatures: () => { calls.push('features'); } }, 'b', CLASS_EDIT_STALE_NOTICE);
+      // setStaleNotice with text re-keys them; with no result it shows nothing.
+      expect(calls).toEqual([`notice:${CLASS_EDIT_STALE_NOTICE}`]);
+    });
+  });
+
+  describe('a frame change over derived classes', () => {
+    const held = (scanId: string | null, sources: readonly string[] | null) => {
+      const notices: Array<string | null> = [];
+      return { panel: { resultRef: () => ({ scanId, sources }), setStaleNotice: (t: string | null) => { notices.push(t); }, refreshFeatures: () => {} }, notices };
+    };
+
+    it('puts the derived-class notice on a run that read one of the scans', () => {
+      const { panel, notices } = held('a', ['a', 'b']);
+      noteFrameChangeOnPanel(panel, ['b'], CLASS_FRAME_STALE_NOTICE);
+      expect(notices).toEqual([CLASS_FRAME_STALE_NOTICE]);
+    });
+
+    it('puts only the frame notice on a run that read none of them', () => {
+      const { panel, notices } = held('a', ['a']);
+      noteFrameChangeOnPanel(panel, ['b'], CLASS_FRAME_STALE_NOTICE);
+      expect(notices).toEqual([FRESHNESS_STANDING.frame]);
+    });
   });
 
   it('restores the layer provenance on the legend before Process Studio reads it', () => {
@@ -100,6 +176,7 @@ describe('refreshStreamSurfaces', () => {
       streamClasses: () => tally,
       reseedLegend: vi.fn(),
       refreshReport: vi.fn(),
+      refreshDatasetStory: vi.fn(),
     };
     const stream = { name: 'big.laz' };
     refreshStreamSurfaces(d, stream);
@@ -108,6 +185,7 @@ describe('refreshStreamSurfaces', () => {
     expect(d.refreshDatasetIntelligence).toHaveBeenCalledWith(stream);
     expect(d.reseedLegend).toHaveBeenCalledWith(tally);
     expect(d.refreshReport).toHaveBeenCalledTimes(1);
+    expect(d.refreshDatasetStory).toHaveBeenCalledTimes(1);
   });
 
   it('is what the shell runs when a removal leaves only the stream, instead of the empty state', () => {

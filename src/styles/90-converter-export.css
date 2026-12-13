@@ -49,7 +49,7 @@
   flex-basis: 100%;
   margin: var(--space-2xs) 0 0;
   color: var(--text-dim);
-  font-size: var(--text-2xs);
+  font-size: var(--text-sm);
   line-height: 1.35;
 }
 
@@ -75,8 +75,8 @@
   transition: border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
 }
 .olv-bc-drop.is-drag { border-color: var(--accent); background: var(--accent-soft); }
-.olv-bc-drop-text { font-size: var(--text-sm); font-weight: 600; }
-.olv-bc-drop-sub { font-size: var(--text-xs); color: var(--text-faint); }
+.olv-bc-drop-text { font-size: var(--text-body); line-height: var(--leading-body); font-weight: 600; }
+.olv-bc-drop-sub { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); }
 
 .olv-bc-files { display: flex; flex-direction: column; gap: var(--space-xs); margin-top: var(--space-md); }
 .olv-bc-file-row {
@@ -84,7 +84,7 @@
   padding: var(--space-sm) var(--space-md); border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.03);
 }
-.olv-bc-file-name { flex: 1; min-width: 0; font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.olv-bc-file-name { flex: 1; min-width: 0; font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .olv-bc-file-size { font-size: var(--text-xs); color: var(--text-faint); font-variant-numeric: tabular-nums; }
 .olv-bc-file-del { background: none; border: none; color: var(--text-faint); cursor: pointer; font-size: var(--text-xs); padding: var(--space-xs); border-radius: var(--radius-xs); }
 .olv-bc-file-del:hover { color: var(--rating-weak); }
@@ -130,15 +130,15 @@
   border-color: rgba(255, 120, 120, 0.5);
   color: #ff8a8a;
 }
-.olv-bc-hint { font-size: var(--text-xs); color: var(--text-dim); margin: 0; }
+.olv-bc-hint { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim); margin: 0; }
 .olv-bc-hint.is-blocked { color: var(--state-blocked); }
 /* Visible reason for a disabled format pill (LAZ not yet available) — touch
    users can't see the pill's hover-only title, so it's restated here. */
-.olv-bc-format-note { font-size: var(--text-2xs); color: var(--text-faint); margin: var(--space-sm) 0 0; line-height: 1.4; }
+.olv-bc-format-note { font-size: var(--text-sm); color: var(--text-faint); margin: var(--space-sm) 0 0; line-height: 1.4; }
 
 .olv-bc-results { display: flex; flex-direction: column; gap: var(--space-sm); }
 .olv-bc-results-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-md); margin-bottom: var(--space-xs); }
-.olv-bc-results-summary { font-size: var(--text-xs); color: var(--text-dim); }
+.olv-bc-results-summary { font-size: var(--text-sm); color: var(--text-dim); }
 .olv-bc-dlall {
   font: inherit; font-size: var(--text-xs); font-weight: 600; color: var(--text);
   background: var(--accent-soft); border: 0.5px solid var(--accent);
@@ -146,14 +146,14 @@
 }
 /* Shown in place of the Download-all button when the batch is too large to zip
  * in one in-memory buffer — steers the user to the per-file Download buttons. */
-.olv-bc-dlall-note { font-size: var(--text-xs); color: var(--text-faint); max-width: 32ch; }
+.olv-bc-dlall-note { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); max-width: 32ch; }
 .olv-bc-row { border: 0.5px solid var(--hairline); border-radius: var(--radius-md); padding: var(--space-md); }
 .olv-bc-row.is-error { border-color: rgba(248, 113, 113, 0.5); background: rgba(248, 113, 113, 0.06); }
 .olv-bc-row-top { display: flex; align-items: center; gap: var(--space-md); }
 .olv-bc-row-icon { font-size: var(--text-micro); }
 .olv-bc-row.is-ok .olv-bc-row-icon { color: var(--rating-excellent); }
 .olv-bc-row.is-error .olv-bc-row-icon { color: var(--rating-weak); }
-.olv-bc-row-name { flex: 1; min-width: 0; font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.olv-bc-row-name { flex: 1; min-width: 0; font-size: var(--text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .olv-bc-row-meta { font-size: var(--text-xs); color: var(--text-faint); }
 .olv-bc-row-dl {
   font: inherit; font-size: var(--text-xs); font-weight: 600; color: var(--accent);
@@ -161,12 +161,12 @@
   padding: var(--space-xs) var(--space-md); cursor: pointer;
 }
 .olv-bc-row-dl:hover { border-color: var(--accent); }
-.olv-conv-notes { margin: var(--space-xs) 0 0; font-size: var(--text-xs); }
+.olv-conv-notes { margin: var(--space-xs) 0 0; font-size: var(--text-sm); line-height: var(--leading-body); }
 .olv-conv-notes-summary { cursor: pointer; color: var(--text-dim); }
 .olv-conv-notes-list { margin: var(--space-xs) 0 0; padding-left: var(--space-xl); display: flex; flex-direction: column; gap: var(--space-2xs); }
 .olv-conv-note.is-warn { color: var(--rating-moderate); }
 .olv-conv-note.is-error { color: var(--rating-weak); }
-.olv-bc-row-error { font-size: var(--text-xs); color: var(--rating-weak); }
+.olv-bc-row-error { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--rating-weak); }
 
 @media (max-width: 767px) {
   .olv-bc-overlay { padding: 0; align-items: stretch; }
@@ -205,13 +205,33 @@
 .olv-clip-grid { display: grid; grid-template-columns: 1.2rem 1fr 1fr; gap: var(--space-sm); align-items: center; }
 .olv-clip-axis { font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-faint); }
 .olv-clip-num { width: 100%; box-sizing: border-box; }
+/* Face handles on the clip box in the scene (Clip page open): drag one to move that face. */
+.olv-clip-handle {
+  position: absolute; left: 0; top: 0; width: 18px; height: 18px; margin: -9px 0 0 -9px; padding: 0;
+  border-radius: 50%; border: 2px solid var(--panel); background: var(--accent);
+  box-shadow: var(--shadow-raised); cursor: grab; pointer-events: auto; touch-action: none; appearance: none;
+}
+.olv-clip-handle[hidden] { display: none; }
+.olv-clip-handle.is-dragging { cursor: grabbing; }
+.olv-clip-handle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (pointer: coarse) {
+  /* A 44 px touch target around the same dot. */
+  .olv-clip-handle { width: 44px; height: 44px; margin: -22px 0 0 -22px; border: none; background: transparent; box-shadow: none; }
+  .olv-clip-handle::after { content: ''; position: absolute; inset: 12px; border-radius: 50%; border: 2px solid var(--panel); background: var(--accent); }
+}
+/* Touch steps: one row per bound, "X min [−][field][+]". */
+.olv-clip-grid.has-steps { grid-template-columns: auto 1fr; }
+.olv-clip-stepper { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; }
+.olv-clip-stepper .olv-clip-num { flex: 1 1 auto; min-width: 0; }
+.olv-clip-step { min-width: 44px; min-height: 44px; flex: 0 0 auto; justify-content: center; }
+.olv-clip-grid.has-steps .olv-clip-axis { white-space: nowrap; }
 .olv-clip-draw { align-self: flex-start; }
 .olv-clip-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 /* Advanced: the six numeric extents. A native disclosure, closed until opened. */
 .olv-clip-advanced { display: flex; flex-direction: column; gap: var(--space-sm); }
 .olv-clip-advanced-summary {
   cursor: pointer; list-style: none; user-select: none;
-  font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.02em; color: var(--text-dim);
+  font-size: var(--text-sm); font-weight: 600; letter-spacing: 0.02em; color: var(--text-dim);
   padding: var(--space-sm) 0; display: flex; align-items: center; gap: var(--space-sm);
   border-bottom: 0.5px solid var(--hairline);
 }
@@ -229,7 +249,7 @@
 .olv-clip-readout.is-stale { opacity: 0.55; }
 /* Draw clipping box: the Box tool's corner hint, on this page. */
 .olv-clip-draw.is-active { border-color: var(--accent); color: var(--text); }
-.olv-clip-draw-hint { margin: 0; font-size: var(--text-xs); color: var(--accent); line-height: 1.35; }
+.olv-clip-draw-hint { margin: 0; font-size: var(--text-sm); color: var(--accent); line-height: 1.35; }
 /* The frame and unit of the bounds, and how they step. */
 .olv-clip-frame { margin: 0; font-size: var(--text-2xs); color: var(--text-faint); line-height: 1.35; }
 .olv-clip-num { font-variant-numeric: tabular-nums; }
@@ -241,11 +261,15 @@
 .olv-export-status.is-warn { color: var(--rating-moderate); }
 .olv-export-status.is-error { color: var(--rating-weak); }
 /* Live "what you'll get" line — size · format · CRS · classification, before any write. */
-.olv-export-summary { font-size: var(--text-xs); color: var(--text-bright); margin: var(--space-sm) 0 var(--space-xs); line-height: 1.45; }
+.olv-export-summary { font-size: var(--text-sm); color: var(--text); margin: var(--space-sm) 0 var(--space-xs); line-height: 1.45; }
 .olv-export-summary:empty { display: none; }
+/* One fact per line, in the panel's own type. */
+.olv-export-summary-line { display: block; }
+/* The scan's own CRS above the override field when reprojecting. */
+.olv-export-crs-source { font-size: var(--text-sm); color: var(--text-dim); margin: 0 0 var(--space-xs); }
 /* The caveat is a separate, quieter line so the facts above stay neutral. */
 .olv-export-summary-note {
-  font-size: var(--text-xs); color: var(--text-dim);
+  font-size: var(--text-sm); color: var(--text-dim);
   margin: 0 0 var(--space-xs); line-height: 1.45; text-wrap: pretty;
 }
 .olv-export-summary-note:empty { display: none; }
@@ -298,16 +322,16 @@
 .olv-findings-panel { display: flex; flex-direction: column; gap: var(--space-xs); font-size: var(--text-xs); }
 .olv-findings-head { color: var(--text); font-size: var(--text-xs); }
 .olv-findings-list { display: flex; flex-direction: column; gap: var(--space-2xs); }
-.olv-findings-empty, .olv-findings-status { font-size: var(--text-2xs); color: var(--text-faint); line-height: 1.4; }
-.olv-findings-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs); font-size: var(--text-xs); }
+.olv-findings-empty, .olv-findings-status { font-size: var(--text-sm); color: var(--text-faint); line-height: 1.4; }
+.olv-findings-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs); font-size: var(--text-sm); }
 .olv-findings-label { color: var(--text-dim); }
-.olv-findings-value { font-size: var(--text-body); color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.olv-findings-confidence, .olv-findings-caveats { font-size: var(--text-2xs); color: var(--text-faint); flex-basis: 100%; text-wrap: pretty; }
+.olv-findings-value { font-size: var(--text-sm); color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.olv-findings-confidence, .olv-findings-caveats { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); flex-basis: 100%; text-wrap: pretty; }
 .olv-findings-remove { font-size: var(--text-2xs); color: var(--text-faint); background: none; border: 0; cursor: pointer; padding: 0; }
 .olv-findings-remove:hover { color: var(--text); }
 .olv-findings-actions { display: flex; flex-direction: column; gap: var(--space-xs); }
 /* One-line note shown in place of the CRS step when the scan is ungeoreferenced. */
-.olv-export-crs-note { font-size: var(--text-2xs); color: var(--text-faint); line-height: 1.4; margin: var(--space-2xs) 0 0; }
+.olv-export-crs-note { font-size: var(--text-sm); color: var(--text-faint); line-height: 1.4; margin: var(--space-2xs) 0 0; }
 @media (max-width: 767px) { .olv-export-panel { width: auto; } }
 
 /* Full-resolution toggle in the Export panel. */
@@ -315,7 +339,7 @@
 .olv-export-fullres-label { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-xs); color: var(--text); cursor: pointer; }
 .olv-export-fullres-box { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; }
 .olv-export-fullres-box:disabled { cursor: not-allowed; }
-.olv-export-fullres-hint { font-size: var(--text-2xs); color: var(--text-faint); line-height: 1.4; }
+.olv-export-fullres-hint { font-size: var(--text-sm); color: var(--text-faint); line-height: 1.4; }
 
 
 /* Report signing options in the Products lane. */
@@ -323,6 +347,7 @@
 .olv-sign-body { display: flex; flex-direction: column; gap: var(--space-xs); }
 .olv-sign-body[hidden] { display: none; }
 .olv-sign-intro { display: flex; flex-direction: column; gap: var(--space-xs); }
+.olv-sign-intro[hidden] { display: none; }
 .olv-sign-intro p { margin: 0; }
 .olv-sign-status { font-size: var(--text-2xs); color: var(--text-faint); line-height: 1.4; min-height: 1em; }
 .olv-sign-label, .olv-sign-key {
@@ -330,7 +355,7 @@
   background: var(--panel); border: 0.5px solid var(--hairline-strong); border-radius: var(--radius-sm);
   padding: var(--space-sm);
 }
-.olv-sign-key { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-2xs); resize: vertical; overflow-wrap: anywhere; }
+.olv-sign-key { font-family: ui-monospace, monospace; font-size: var(--text-2xs); resize: vertical; overflow-wrap: anywhere; }
 .olv-sign-key[hidden] { display: none; }
 .olv-sign-label:focus-visible, .olv-sign-key:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .olv-sign .olv-export-fullres-hint { overflow-wrap: anywhere; }

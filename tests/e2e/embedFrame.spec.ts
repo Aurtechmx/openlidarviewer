@@ -85,3 +85,29 @@ test('a same-origin page can still frame the viewer and receive its ready messag
     .poll(() => page.evaluate(() => (window as unknown as { __msgs: Array<{ type?: string }> }).__msgs.map((m) => m.type)))
     .toContain('ready');
 });
+
+test('a same-origin page that another site frames does not carry the viewer into that site', async ({ page, baseURL }) => {
+  test.skip(!!process.env.OLV_DEPLOY_ROOT, 'the shipped headers already refuse cross-origin framing');
+  // The viewer's direct parent is on its own origin, and the top page is not.
+  await page.route(`${baseURL}/__frame-host.html`, (route) =>
+    route.fulfill({ contentType: 'text/html', body: HOST_PAGE('/?embed=1') }),
+  );
+  let server: Server | undefined;
+  try {
+    server = createServer((_req, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end(HOST_PAGE(`${baseURL}/__frame-host.html`));
+    });
+    await new Promise<void>((ok) => server!.listen(0, '127.0.0.1', ok));
+    await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}`);
+    const middle = page.frameLocator('#v');
+    const viewer = middle.frameLocator('#v');
+    await expect(viewer.getByText('not shown inside this page')).toBeVisible({ timeout: 20_000 });
+    await expect(viewer.locator('.olv-canvas')).toHaveCount(0);
+    // The notice replaced the page before the app started, so no `ready` reached the page between.
+    const middleFrame = page.frames().find((f) => f.url().endsWith('/__frame-host.html'))!;
+    expect(await middleFrame.evaluate(() => (window as unknown as { __msgs: unknown[] }).__msgs)).toEqual([]);
+  } finally {
+    await new Promise<void>((done) => (server ? server.close(() => done()) : done()));
+  }
+});

@@ -3,9 +3,10 @@
  *
  * Which open static layers carry class edits that an action would discard.
  *
- * Per-point class edits live only in the layer's display buffer: the session
- * file and the recovery journal do not keep them. So every action that removes
- * layers asks about the exact layers it removes, not the active one. Close
+ * Per-point class edits live in the layer's display buffer. Save session
+ * stores them when they fit in the file (`session/classChanges.ts`); the
+ * recovery journal does not. So every action that removes layers asks about
+ * the exact layers it removes, not the active one. Close
  * scan and an exclusive streaming open remove every static layer; the layer
  * row's remove control removes one. Visibility, the lock and the active
  * selection play no part: a hidden, locked or inactive layer is removed all
@@ -58,13 +59,15 @@ export function describeClassEdits(names: readonly string[]): string {
 }
 
 /**
- * How to keep class edits before they are discarded. The session file does not
- * store them, so it points to the LAS export of the edited layer instead.
+ * How to keep class edits before they are discarded: Save session stores them
+ * when they fit in the file, and the LAS export of the edited layer keeps them
+ * without one.
  */
 export function keepClassEditsLine(names: readonly string[]): string {
-  if (names.length === 0) return 'The session file does not store class edits. Export the scan as LAS to keep them.';
+  const stored = 'Save session stores class changes when they fit in the file.';
+  if (names.length === 0) return `${stored} To keep them without a session, export the scan as LAS at display resolution.`;
   const which = names.length === 1 ? `${names[0]} as LAS` : 'each of these layers as LAS';
-  return `The session file does not store class edits. To keep them, export ${which} at display resolution.`;
+  return `${stored} To keep them without a session, export ${which} at display resolution.`;
 }
 
 /**

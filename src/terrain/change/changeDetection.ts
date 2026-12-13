@@ -149,14 +149,14 @@ export function detectChange(
   const aligned = sameDims && sameCell;
   if (!sameCell) {
     warnings.push(
-      `Epochs use different cell sizes (${a.cellSizeM} m vs ${b.cellSizeM} m) — ` +
+      `Epochs use different cell sizes (${a.cellSizeM} m vs ${b.cellSizeM} m): ` +
         `resample both to one raster before comparing; differences below assume ` +
         `cell-for-cell correspondence and may reflect resolution, not change.`,
     );
   }
   if (!sameDims) {
     warnings.push(
-      `Epochs have different dimensions (${a.width}×${a.height} vs ${b.width}×${b.height}) — ` +
+      `Epochs have different dimensions (${a.width}×${a.height} vs ${b.width}×${b.height}): ` +
         `compared over the overlapping ${Math.min(a.width, b.width)}×${Math.min(a.height, b.height)} ` +
         `region only.`,
     );
@@ -264,7 +264,7 @@ export function detectChange(
   };
 
   if (comparable === 0) {
-    warnings.push('No cells are populated in both epochs — nothing to compare.');
+    warnings.push('No cells are populated in both epochs: nothing to compare.');
   }
 
   return { diff, classes, width: W, height: H, cellSizeM, stats, aligned, warnings };

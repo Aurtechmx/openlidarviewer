@@ -40,6 +40,7 @@ import { sheetStyle } from '../render/measure/mapSheetExportOptions';
 import {
   colourProfileSection,
   type ProfileColourMode,
+  profileClassFormats,
 } from '../render/measure/profileColour';
 import {
   fitProfileView,
@@ -64,7 +65,10 @@ import {
   CHAINAGE_TICK_SPACING_PX,
   fitAxisLabels,
   HEIGHT_TICK_SPACING_PX,
+  heightAxisTitle,
+  NO_AXIS_UNIT,
   profileAxes,
+  profileAxisUnit,
   targetTicksForLength,
 } from '../render/measure/profileAxes';
 import {
@@ -99,6 +103,17 @@ import {
   type ProfileImageSurface,
   type ProfileSectionImageRequest,
 } from '../render/measure/profileSectionImage';
+import {
+  CANDIDATE_NOTE,
+  drawGroundComparison,
+  groundComparisonLegend,
+  groundComparisonRows,
+  groundReadingAt,
+  type GroundComparison,
+} from '../render/measure/groundComparisonDisplay';
+import { drawSupportStrip, SUPPORT_STRIP_KEY, supportAlong, supportSharesText, type SupportSpan } from '../terrain/surface/groundSupport';
+import { annotationToMapXY } from '../render/measure/annotationMapProjection';
+import type { ProfileTerrainRef } from './profileSheetExtras';
 import { triggerDownload } from '../io/download';
 import { pointVerticalReference } from '../render/pointInfo';
 import { createProfileLinkController } from './profileLinkController';
@@ -110,7 +125,8 @@ import type {
   ProfileView,
   ProfileViewport,
 } from '../render/measure/profileViewTransform';
-import type { ProfileAxesModel } from '../render/measure/profileAxes';
+import type { ProfileAxesModel, ProfileAxisUnit } from '../render/measure/profileAxes';
+import type { UnitSystem } from '../render/measure/types';
 import type { VerticalReference } from '../geo/height';
 import type { ProfileLinkOverlayContext } from '../render/measure/profileLinkOverlay2d';
 import type { ProfileLinkController, ProfileLinkMarker } from './profileLinkController';
@@ -122,6 +138,7 @@ import type {
 } from '../render/measure/profileSectionSeam';
 import type { Vec3 } from '../render/measure/types';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
+import { spatialContextFrom } from '../geo/SpatialContext';
 
 /**
  * Most returns drawn at once.
@@ -388,6 +405,8 @@ export interface WorkbenchSectionPlot {
   readonly section: ProfileSectionResult;
   /** What the display filter kept and why, or null when nothing is filtered. */
   readonly filter: ProfileRawFilterDescriptor | null;
+  /** The ground comparison this plot draws, or null. */
+  readonly groundComparison?: GroundComparison | null;
   /** The section indices actually drawn, in draw order. */
   readonly indices: Uint32Array;
   /**
@@ -426,14 +445,10 @@ export interface ComposeSectionOptions {
   readonly canvas: WorkbenchCanvas;
   /** Device pixels per CSS pixel. Absent or non-finite reads as 1. */
   readonly devicePixelRatio?: number;
-  /**
-   * Unit suffix for the span rows ("m"), or null when the frame cannot state
-   * one. A section is measured in the scan's own render units, so a suffix is
-   * only truthful alongside the scale that reaches it.
-   */
-  readonly unitSuffix?: string | null;
-  /** Render units to the unit `unitSuffix` names. Absent or non-finite ⇒ 1. */
-  readonly unitScale?: number;
+  /** Unit of the chainage axis. Absent names none. */
+  readonly horizontalUnit?: ProfileAxisUnit;
+  /** Unit of the height axis, never taken from the horizontal one here. */
+  readonly verticalUnit?: ProfileAxisUnit;
   readonly colourMode?: ProfileColourMode;
   /**
    * The returns to draw, when the caller has already chosen them.
@@ -450,6 +465,10 @@ export interface ComposeSectionOptions {
    * return, exactly as before this existed.
    */
   readonly rawFilter?: ProfileRawFilterRequest;
+  /** The ground comparison to draw over the returns and list in the rows. */
+  readonly groundComparison?: GroundComparison | null;
+  /** What the scan's terrain grid rests on along the line, from a fresh terrain run. */
+  readonly support?: readonly SupportSpan[] | null;
   /**
    * Vertical reference of the section's heights, for the height-axis title.
    *
@@ -460,6 +479,13 @@ export interface ComposeSectionOptions {
   readonly reference?: VerticalReference;
 }
 
+/** The legend of what is drawn over the returns: the ground comparison, the terrain strip, or both. */
+function sectionLegend(input: { readonly size: { readonly width: number }; readonly groundComparison?: GroundComparison | null; readonly support?: readonly SupportSpan[] | null }): ProfileSectionImageRequest['legend'] {
+  const ground = input.groundComparison ? groundComparisonLegend(input.groundComparison, Math.floor((input.size.width - 40) / 6)) : null;
+  if (!input.support?.length) return ground;
+  return ground ? { ...ground, lines: [...ground.lines, SUPPORT_STRIP_KEY] } : { caption: 'Terrain grid along the line', lines: [`${supportSharesText(input.support)}. ${SUPPORT_STRIP_KEY}`] };
+}
+
 /**
  * Assemble a section-image (PNG) request from live section state.
  *
@@ -468,9 +494,8 @@ export interface ComposeSectionOptions {
  * returns actually drawn and `colours` are the ones already resolved for them,
  * both in draw order; `bounds` is the extent over EVERY accepted return, and
  * `acceptedCount` is that same accepted total — the compose counts the drawn
- * ones from its own draw, so the caption's two figures stay honest. The axis
- * unit is stated only where the section's own render units already ARE that
- * unit (scale 1), matching what the on-screen axes show.
+ * ones from its own draw, so the caption's two figures stay honest. The axes
+ * name each axis's own source unit, matching what the on-screen axes show.
  */
 export function buildProfileSectionImageRequest(input: {
   readonly surface: ProfileImageSurface;
@@ -480,12 +505,13 @@ export function buildProfileSectionImageRequest(input: {
   readonly colours: Uint8Array;
   readonly bounds: ProfileDataBounds;
   readonly reference: VerticalReference;
-  readonly unitSuffix: string | null;
-  readonly unitScale: number;
+  readonly horizontalUnit: ProfileAxisUnit;
+  readonly verticalUnit: ProfileAxisUnit;
   readonly name: string;
   readonly generatedAt: string | null;
+  readonly groundComparison?: GroundComparison | null;
+  readonly support?: readonly SupportSpan[] | null;
 }): ProfileSectionImageRequest {
-  const axisUnit = input.unitScale === 1 ? input.unitSuffix : null;
   return {
     surface: input.surface,
     size: input.size,
@@ -499,8 +525,8 @@ export function buildProfileSectionImageRequest(input: {
     scaleMode: { kind: 'fit' },
     axes: {
       reference: input.reference,
-      horizontalUnit: axisUnit,
-      verticalUnit: axisUnit,
+      horizontalUnit: input.horizontalUnit.axis,
+      verticalUnit: input.verticalUnit.axis,
       units: { horizontalToMetres: null, verticalToMetres: null },
     },
     style: SECTION_STYLE,
@@ -510,7 +536,9 @@ export function buildProfileSectionImageRequest(input: {
     // Every accepted return, never the display cap: the drawn count is counted
     // from the draw inside the compose, so decimation discloses itself.
     acceptedCount: input.section.points.count,
-    legend: null,
+    legend: sectionLegend(input),
+    ...(input.groundComparison ? { groundComparison: input.groundComparison } : {}),
+    ...(input.support?.length ? { support: { spans: input.support, length: input.section.frame.horizontalLength } } : {}),
     generatedAt: input.generatedAt,
     ...(input.section.reduction
       ? {
@@ -620,13 +648,9 @@ export function emptySectionStatus(leftOut: number | undefined): string {
 
 export function prepareWorkbenchSection(options: ComposeSectionOptions): WorkbenchSectionPlot {
   const { section, canvas } = options;
-  const unit = options.unitSuffix ?? null;
-  const scale =
-    Number.isFinite(options.unitScale) && (options.unitScale as number) > 0
-      ? (options.unitScale as number)
-      : 1;
+  const h = options.horizontalUnit ?? NO_AXIS_UNIT;
+  const v = options.verticalUnit ?? NO_AXIS_UNIT;
   const reference: VerticalReference = options.reference ?? 'unknown';
-  const axisUnit = scale === 1 ? unit : null;
   let indices = options.indices ?? drawIndices(section);
   // The raw-scatter filter narrows what draws to the returns it keeps. Applied
   // AFTER the display selection (a drawn point is always in the kept set), so the
@@ -650,6 +674,7 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
       points: section.points,
       mode: options.colourMode ?? DEFAULT_SECTION_COLOUR_MODE,
       indices,
+      classFormats: profileClassFormats(section.sources),
     },
     colours,
   );
@@ -704,12 +729,10 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
       ctx,
       profileAxes(view, viewport, {
         reference,
-        // Ticks are read off the section in the scan's OWN render units, so a
-        // unit is named only where those units already ARE that unit. On a
-        // frame whose scale is not 1 the detail rows still carry the converted
-        // spans; the axis prints bare numbers rather than metres it is not in.
-        horizontalUnit: axisUnit,
-        verticalUnit: axisUnit,
+        // Ticks are in source units, so each axis names its own; the detail
+        // rows carry the converted spans.
+        horizontalUnit: h.axis,
+        verticalUnit: v.axis,
         units: { horizontalToMetres: null, verticalToMetres: null },
         // Derived from the plot, not fixed: this canvas is often ten times the
         // width of the panel thumbnail, and a constant target spends that room
@@ -719,6 +742,14 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
       }),
       viewport,
     );
+    if (options.groundComparison) {
+      ctx.globalAlpha = 1;
+      drawGroundComparison(ctx, options.groundComparison, view, viewport);
+    }
+    if (options.support?.length) {
+      const at = new Float64Array(2), len = section.frame.horizontalLength;
+      drawSupportStrip(ctx, options.support, (t) => { profileDataToScreen(view, viewport, t * len, 0, at); return at[0]!; }, viewport.width, viewport.height);
+    }
     lastFrame = { view, viewport };
   }
 
@@ -727,14 +758,14 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
   const detail: ProfileWorkbenchDetailRow[] = [
     { label: 'Returns in corridor', value: formatCount(section.points.count) },
     { label: 'Drawn', value: formatCount(indices.length) },
-    { label: 'Corridor half-width', value: axisSpanCaption(section.band * scale, unit) },
+    { label: 'Corridor half-width', value: axisSpanCaption(section.band * h.scale, h.value) },
     {
       label: 'Returns chainage span (incl. end caps)',
-      value: axisSpanCaption((bounds.maxChainage - bounds.minChainage) * scale, unit),
+      value: axisSpanCaption((bounds.maxChainage - bounds.minChainage) * h.scale, h.value),
     },
     {
-      label: 'Height span',
-      value: axisSpanCaption((bounds.maxHeight - bounds.minHeight) * scale, unit),
+      label: reference === 'depth' ? 'Depth span' : 'Height span',
+      value: axisSpanCaption((bounds.maxHeight - bounds.minHeight) * v.scale, v.value),
     },
     { label: 'Sources', value: formatCount(section.sources.length) },
     { label: 'Points read', value: describeProfilePointsRead(section.withheld) },
@@ -748,6 +779,11 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
     const rules = filterDescriptor.scopes.filter((s) => s.active).map((s) => s.rule);
     if (rules.length > 0) detail.push({ label: 'Filter', value: rules.join('; ') });
   }
+
+  if (reference === 'depth') detail.push({ label: 'Vertical axis', value: `${heightAxisTitle(reference, v.axis)}. Values grow downward; not elevations.`, note: true });
+  if (options.support?.length) detail.push({ label: 'Terrain grid along the line', value: `${supportSharesText(options.support)}. ${SUPPORT_STRIP_KEY}` });
+  // The comparison's last row says how to read it: a caveat, shown as a notice.
+  if (options.groundComparison) detail.unshift(...groundComparisonRows(options.groundComparison).map((r) => (r.value === CANDIDATE_NOTE ? { ...r, note: true } : r)));
 
   const status =
     section.points.count === 0
@@ -775,6 +811,7 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
     },
     section,
     filter: filterDescriptor,
+    groundComparison: options.groundComparison ?? null,
     indices,
     imageRequest: (surface, size, opts) =>
       buildProfileSectionImageRequest({
@@ -785,19 +822,16 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
         colours,
         bounds,
         reference,
-        unitSuffix: unit,
-        unitScale: scale,
+        horizontalUnit: h,
+        verticalUnit: v,
         name: opts.name,
         generatedAt: opts.generatedAt,
+        groundComparison: options.groundComparison ?? null,
+        support: options.support ?? null,
       }),
     draw,
     frame: () => lastFrame,
   };
-}
-
-/** {@link prepareWorkbenchSection}, for a caller that draws only once. */
-export function composeWorkbenchSection(options: ComposeSectionOptions): WorkbenchSectionView {
-  return prepareWorkbenchSection(options).view;
 }
 
 /**
@@ -819,11 +853,33 @@ export function sectionOnDatum(section: ProfileSectionResult, datum: number | nu
  * stay in the project frame and name no surface.
  */
 function sectionReference(scene: WorkbenchSectionScene): VerticalReference {
-  return scene.heightDatum?.() === null ? 'unknown' : pointVerticalReference(scene.crs?.());
+  const crs = scene.crs?.();
+  // A down-pointing axis is a depth whatever the datum table says.
+  if (crs && spatialContextFrom(crs).verticalAxisDown) return 'depth';
+  return scene.heightDatum?.() === null ? 'unknown' : pointVerticalReference(crs);
 }
 
 /** What the presenter needs to read a section out of the live scene. */
+/** The terrain support along a measurement's line, or null without a fresh terrain run of its scan. */
+function supportFor(scene: WorkbenchSectionScene, id: string): readonly SupportSpan[] | null {
+  const terrain = scene.terrain?.(id), line = scene.profile(id);
+  if (!terrain || !line) return null;
+  const xy = (p: Vec3): [number, number] => {
+    const m = annotationToMapXY({ x: p[0], y: p[1], z: p[2] }, terrain.sceneUpAxis ?? 'z');
+    return [m.x, m.y];
+  };
+  return supportAlong(terrain.result.dtm, xy(line.a), xy(line.b));
+}
+
+/** Metres per height unit, or null; `assumed` when read from the horizontal unit. */
+interface ProfileVerticalScale {
+  readonly toMetres: number | null;
+  readonly assumed: boolean;
+}
+
 export interface WorkbenchSectionScene {
+  /** A fresh terrain analysis of the scan a measurement was taken on, or null. */
+  terrain?(id: string): ProfileTerrainRef | null;
   /** The measurement's render-space endpoints and corridor, or null. */
   profile(id: string): {
     a: Vec3;
@@ -840,8 +896,12 @@ export interface WorkbenchSectionScene {
   sectionChunks(
     request: ProfileSectionRequest,
   ): Generator<number, ProfileSectionResult | null, void>;
-  /** Render units to metres, or null when the frame cannot state a unit. */
+  /** Horizontal render units to metres, or null when the frame cannot state a unit. */
   metresPerUnit(): number | null;
+  /** The Measurements panel's unit system, so a station reads as it does there. Absent ⇒ metric. */
+  unitSystem?(): UnitSystem;
+  /** The height axis's own unit. */
+  verticalScale(): ProfileVerticalScale;
   devicePixelRatio(): number;
   /** Run the next slice of the walk. Absent ⇒ a frame callback. */
   scheduleSlice?(run: () => void): void;
@@ -897,9 +957,10 @@ export interface WorkbenchSectionScene {
 
 /** What the plot does with pointer input, independent of how it arrives. */
 export interface WorkbenchPointerHandlers {
-  move(xPx: number, yPx: number): void;
+  /** `pointerType` is the event's own ('mouse', 'touch', 'pen'); absent means mouse. */
+  move(xPx: number, yPx: number, pointerType?: string): void;
   leave(): void;
-  click(xPx: number, yPx: number): void;
+  click(xPx: number, yPx: number, pointerType?: string): void;
   /**
    * The deliberate focus gesture: lock the return under the pointer AND move
    * the camera onto it.
@@ -908,7 +969,7 @@ export interface WorkbenchPointerHandlers {
    * must never do. Hover and click each have their own way in, and only this
    * one reaches a camera at all.
    */
-  focus(xPx: number, yPx: number): void;
+  focus(xPx: number, yPx: number, pointerType?: string): void;
 }
 
 /** A frame if the host has one, a task otherwise. */
@@ -942,7 +1003,8 @@ export function presentWorkbenchSection(
     overlay?: HTMLCanvasElement;
     setScope(text: string): void;
     setGroundBasis(note: string | null): void;
-    setStatus(text: string): void;
+    /** `note` marks a line that says why there is no section, which the panel shows as a notice. */
+    setStatus(text: string, tone?: 'note'): void;
     setDetail(rows: readonly ProfileWorkbenchDetailRow[] | null): void;
     setReadout?(text: string | null): void;
   },
@@ -961,7 +1023,10 @@ export function presentWorkbenchSection(
      * `setRawFilter` re-composes the scatter through a new attribute/source
      * filter over the SAME extracted section — no re-walk. Called at most once.
      */
-    onControls?: (controls: { setRawFilter(request: ProfileRawFilterRequest): void }) => void;
+    onControls?: (controls: {
+      setRawFilter(request: ProfileRawFilterRequest): void;
+      setGroundComparison(comparison: GroundComparison | null): void;
+    }) => void;
   } = {},
 ): () => void {
   let stopped = false;
@@ -986,7 +1051,7 @@ export function presentWorkbenchSection(
 
   const profile = scene.profile(id);
   if (!profile) {
-    handle.setStatus('This profile no longer has two endpoints to section.');
+    handle.setStatus('This profile no longer has two endpoints to section.', 'note');
     return dispose;
   }
 
@@ -1005,22 +1070,24 @@ export function presentWorkbenchSection(
   // re-filter needs: the extracted section and the display selection, held so a
   // filter change re-composes from memory rather than re-walking the scene.
   let currentRawFilter: ProfileRawFilterRequest = { filter: { kind: 'all' } };
+  let currentGround: GroundComparison | null = null;
   let liveSection: ProfileSectionResult | null = null;
   let liveIndices: Uint32Array | null = null;
 
   function compose(section: ProfileSectionResult, indices: Uint32Array): WorkbenchSectionPlot {
-    // A unit is stated only alongside the scale that reaches it: a section is
-    // measured in the scan's own render units, and a foot-CRS scan labelled
-    // "m" without the factor would read as metres it never was.
     const metres = scene.metresPerUnit();
+    const vertical = scene.verticalScale();
+    const verticalUnit = profileAxisUnit(vertical.toMetres, vertical.assumed);
     const plot = prepareWorkbenchSection({
       section,
       indices,
       rawFilter: currentRawFilter,
+      groundComparison: currentGround,
+      support: supportFor(scene, id),
       canvas: handle.canvas as unknown as WorkbenchCanvas,
       devicePixelRatio: scene.devicePixelRatio(),
-      unitSuffix: metres === null ? 'unit unverified' : 'm',
-      unitScale: metres ?? 1,
+      horizontalUnit: profileAxisUnit(metres),
+      verticalUnit,
       // The SAME reference the detail card's height row is worded from, so the
       // axis title and the row beside it cannot name two different surfaces.
       // With no shared datum the heights stay in the project frame, so they
@@ -1029,7 +1096,7 @@ export function presentWorkbenchSection(
     });
     handle.setScope(plot.view.scope);
     handle.setGroundBasis(plot.view.groundBasisNote);
-    handle.setStatus(plot.view.status);
+    handle.setStatus(plot.view.status, section.points.count === 0 ? 'note' : undefined);
     handle.setDetail(plot.view.detail);
     // Re-filtering re-composes over the same section, so drop the previous link
     // and size subscription before building their replacements.
@@ -1040,6 +1107,8 @@ export function presentWorkbenchSection(
       handle,
       scene,
       unitToMetres: metres,
+      heightUnit: verticalUnit.axis,
+      ...(scene.unitSystem ? { unitSystem: () => scene.unitSystem!() } : {}), // read at each hover: a switch while the dock is open follows
       devicePixelRatio: scene.devicePixelRatio(),
     });
     releaseSize?.();
@@ -1062,6 +1131,11 @@ export function presentWorkbenchSection(
     hooks.onReady?.(plot);
   }
 
+  function setGroundComparison(comparison: GroundComparison | null): void {
+    currentGround = comparison;
+    setRawFilter(currentRawFilter);
+  }
+
   function finish(section: ProfileSectionResult, indices: Uint32Array): void {
     liveSection = section;
     liveIndices = indices;
@@ -1077,7 +1151,7 @@ export function presentWorkbenchSection(
     // The plot is ready: hand over the re-filter control and let an export
     // control compose from the same state. Skipped if already disposed.
     if (!stopped) {
-      hooks.onControls?.({ setRawFilter });
+      hooks.onControls?.({ setRawFilter, setGroundComparison });
       hooks.onReady?.(plot);
     }
   }
@@ -1093,7 +1167,7 @@ export function presentWorkbenchSection(
       pump();
     } catch (error) {
       console.error('OpenLiDARViewer: the profile section could not be read.', error);
-      if (!stopped) handle.setStatus('The section could not be read. Close the workbench and open it again.');
+      if (!stopped) handle.setStatus('The section could not be read. Close the workbench and open it again.', 'note');
     }
   }
 
@@ -1110,7 +1184,7 @@ export function presentWorkbenchSection(
         const step = walk.next();
         if (step.done) {
           if (!step.value) {
-            handle.setStatus('No layer is currently eligible for a section.');
+            handle.setStatus('No layer is currently eligible for a section.', 'note');
             return;
           }
           section = sectionOnDatum(step.value, scene.heightDatum ? scene.heightDatum() : 0);
@@ -1143,6 +1217,14 @@ export function presentWorkbenchSection(
  */
 export const HIT_RADIUS_PX = 8;
 
+/** Pixel radius a touch or pen reaches: a fingertip covers far more than a cursor tip. */
+export const TOUCH_HIT_RADIUS_PX = 18;
+
+/** The hit radius for a pointer type; an event that names none is read as a mouse. */
+function hitRadiusFor(pointerType: string | undefined): number {
+  return pointerType === 'touch' || pointerType === 'pen' ? TOUCH_HIT_RADIUS_PX : HIT_RADIUS_PX;
+}
+
 /** The row the detail list carries for the state of the 3D link. */
 export const LINK_ROW_LABEL = '3D link';
 
@@ -1159,6 +1241,10 @@ export interface SectionPointLinkOptions {
   readonly scene: WorkbenchSectionScene;
   /** Metres per section unit, or null when the frame cannot state one. */
   readonly unitToMetres: number | null;
+  /** Unit of the raw heights, for the readout. */
+  readonly heightUnit?: string | null;
+  /** The unit system stations are written in, or a getter read at each hover. Absent ⇒ metric. */
+  readonly unitSystem?: UnitSystem | (() => UnitSystem);
   readonly devicePixelRatio: number;
 }
 
@@ -1188,25 +1274,25 @@ function observePointerOnCanvas(
   canvas: HTMLCanvasElement,
   handlers: WorkbenchPointerHandlers,
 ): () => void {
-  const at = (ev: Event): { x: number; y: number } => {
+  const at = (ev: Event): { x: number; y: number; type: string | undefined } => {
     const p = ev as PointerEvent;
-    return { x: p.offsetX, y: p.offsetY };
+    return { x: p.offsetX, y: p.offsetY, type: p.pointerType || undefined };
   };
   const onMove = (ev: Event): void => {
     const p = at(ev);
-    handlers.move(p.x, p.y);
+    handlers.move(p.x, p.y, p.type);
   };
   const onLeave = (): void => handlers.leave();
   const onClick = (ev: Event): void => {
     const p = at(ev);
-    handlers.click(p.x, p.y);
+    handlers.click(p.x, p.y, p.type);
   };
   // Double click, not a modifier: the camera move is the one action here that
   // changes the 3D view, so it takes a gesture nobody performs by accident
   // while reading along the section.
   const onDoubleClick = (ev: Event): void => {
     const p = at(ev);
-    handlers.focus(p.x, p.y);
+    handlers.focus(p.x, p.y, p.type);
   };
   canvas.addEventListener('pointermove', onMove);
   canvas.addEventListener('pointerleave', onLeave);
@@ -1288,10 +1374,14 @@ export function attachSectionPointLink(
         return state;
       }
     : locator;
-  const detailSources = profileDetailSources(section.sources, cardLocator);
+  const detailSources = profileDetailSources(section.sources, cardLocator, section.streamingSourceId);
+  // Each return's class is named under the format its own source declares.
+  const classFormats = profileClassFormats(section.sources);
   const markerSize = profileMarkerSize(section.band);
 
   let index: ProfileHitTestIndex | null = null;
+  /** The radius of the pointer that last moved or pressed; a hover is flushed a frame later. */
+  let radiusPx = HIT_RADIUS_PX;
 
   /** The hit index for the CURRENT drawn frame, rebuilt only when it changed. */
   function ensureIndex(): ProfileHitTestIndex | null {
@@ -1349,7 +1439,7 @@ export function attachSectionPointLink(
   const controller = createProfileLinkController({
     query: (x, y) => {
       const live = ensureIndex();
-      return live ? queryProfileHitTest(live, x, y, HIT_RADIUS_PX) : null;
+      return live ? queryProfileHitTest(live, x, y, radiusPx) : null;
     },
     project: (i, out) => {
       const frame = plot.frame();
@@ -1359,12 +1449,17 @@ export function attachSectionPointLink(
     },
     identify: (i) => profileReturnIdentity(points, section.sources, i),
     locate: (identity, out) => locator(identity, out),
-    readout: (i) =>
-      profileHoverReadout(points, i, { reference, unitToMetres }),
+    readout: (i) => {
+      const line = profileHoverReadout(points, i, { reference, unitToMetres, heightUnit: options.heightUnit, system: systemOf(options.unitSystem), classFormats });
+      const ground = plot.groundComparison ? groundReadingAt(plot.groundComparison, points.chainage[i]!) : null;
+      return line !== null && ground !== null ? `${line} · ${ground}` : line;
+    },
     detail: (i) =>
       buildProfilePointDetail(points, i, {
         sources: detailSources,
         crs: scene.crs?.(),
+        heightUnit: options.heightUnit,
+        system: systemOf(options.unitSystem),
         ...(unitToMetres === undefined ? {} : { unitToMetres }),
       }),
     schedule: scene.schedulePointerFlush ?? schedulePointerFrame,
@@ -1387,24 +1482,66 @@ export function attachSectionPointLink(
 
   const observe = scene.observePointer ?? observePointerOnCanvas;
   const release = observe(handle.canvas, {
-    move: (x, y) => controller.pointerMove(x, y),
+    move: (x, y, type) => {
+      radiusPx = hitRadiusFor(type);
+      controller.pointerMove(x, y);
+    },
     leave: () => controller.pointerLeave(),
-    click: (x, y) => controller.click(x, y),
-    focus: (x, y) => {
+    click: (x, y, type) => {
+      radiusPx = hitRadiusFor(type);
+      controller.click(x, y);
+    },
+    focus: (x, y, type) => {
+      radiusPx = hitRadiusFor(type);
       controller.click(x, y);
       controller.focusSelection();
     },
   });
 
+  // Keyboard stepping walks the drawn returns in station order, the order a
+  // reader follows along the section, not the draw order.
+  let byStation: Uint32Array | null = null;
+  const stationOrder = (): Uint32Array => {
+    if (!byStation) byStation = Uint32Array.from(plot.indices).sort((a, b) => points.chainage[a]! - points.chainage[b]! || a - b);
+    return byStation;
+  };
+  const onKey = (ev: Event): void => {
+    const k = ev as KeyboardEvent;
+    if (k.key === 'ArrowRight' || k.key === 'ArrowLeft') {
+      const order = stationOrder();
+      if (order.length === 0) return;
+      k.preventDefault();
+      const step = (k.key === 'ArrowRight' ? 1 : -1) * (k.shiftKey ? 10 : 1);
+      const current = controller.selection()?.identity.sectionIndex;
+      const at = current === undefined ? -1 : order.indexOf(current);
+      const next = at < 0 ? (step > 0 ? 0 : order.length - 1) : Math.min(order.length - 1, Math.max(0, at + step));
+      controller.lockIndex(order[next]!);
+    } else if (k.key === 'Enter') {
+      if (controller.focusSelection()) k.preventDefault();
+    } else if (k.key === 'Escape' && controller.selection()) {
+      // Dropping the selection is the first Escape; the panel collapses on the next.
+      k.stopPropagation();
+      controller.clearSelection();
+    }
+  };
+  handle.canvas.addEventListener('keydown', onKey);
+
   return {
     controller,
     invalidate: () => {
       index = null;
+      byStation = null;
       controller.refresh();
     },
     release: () => {
       release();
+      handle.canvas.removeEventListener('keydown', onKey);
       controller.dispose();
     },
   };
+}
+
+/** The stations' unit system now, from a fixed value or a getter. */
+function systemOf(system: SectionPointLinkOptions['unitSystem']): UnitSystem | undefined {
+  return typeof system === 'function' ? system() : system;
 }

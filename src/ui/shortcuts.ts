@@ -52,7 +52,7 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /** What a key press means to an armed measurement tool, or null for nothing. */
-export type MeasureKeyAction = 'finish' | 'undo';
+type MeasureKeyAction = 'finish' | 'undo' | 'redo';
 
 /**
  * Read a key event as a measure-tool action, given whether a measurement is
@@ -66,8 +66,9 @@ export type MeasureKeyAction = 'finish' | 'undo';
  * annotation or class undo while the Measure tool is open. A focused text
  * field keeps its own undo. The delete toast's Undo listens ahead of this.
  *
- * Shift+Cmd+Z and Ctrl+Y are redo. There is no measurement redo, so they are
- * not claimed here rather than being folded into undo.
+ * Shift+Cmd+Z and Cmd/Ctrl+Y are redo. There is no measurement redo, but they
+ * are claimed for the same reason as undo: falling through, they would redo an
+ * unrelated annotation or class edit while a measurement is open.
  */
 export function measureKeyAction(
   e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'> & {
@@ -82,5 +83,8 @@ export function measureKeyAction(
   if (e.key === 'Backspace') return 'undo';
   const chord = (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey;
   if (chord && (e.key === 'z' || e.key === 'Z')) return 'undo';
+  const redoChord = (e.ctrlKey || e.metaKey) && !e.altKey;
+  if (redoChord && e.shiftKey && (e.key === 'z' || e.key === 'Z')) return 'redo';
+  if (redoChord && (e.key === 'y' || e.key === 'Y')) return 'redo';
   return null;
 }

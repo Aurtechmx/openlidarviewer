@@ -1,8 +1,7 @@
 /**
  * clipPanelAria.test.ts
  *
- * ClipPanel had no unit test coverage before this file (v0.7 audit,
- * findings ANALYSIS-F4 / ANALYSIS-F5). Pins:
+ * Unit coverage for ClipPanel. Pins:
  *   - the Inside/Outside mode buttons expose aria-pressed alongside the
  *     existing `is-active` CSS class, both on click and on `setState`
  *     (a session-restore path that skips the click handler);
@@ -81,7 +80,7 @@ async function makePanel(cb: ClipPanelCallbacks = noopCallbacks()) {
   return { panel, root };
 }
 
-describe('ClipPanel — mode buttons expose aria-pressed (ANALYSIS-F4)', () => {
+describe('ClipPanel: mode buttons expose aria-pressed', () => {
   it('Keep inside starts pressed, Keep outside does not', async () => {
     const { root } = await makePanel();
     const inside = root.byClass('olv-bc-pill').find((b) => b.textContent === 'Keep inside')!;
@@ -114,7 +113,7 @@ describe('ClipPanel — mode buttons expose aria-pressed (ANALYSIS-F4)', () => {
   });
 });
 
-describe('ClipPanel — "kept of total" readout is a live region (ANALYSIS-F5)', () => {
+describe('ClipPanel: "kept of total" readout is a live region', () => {
   it('carries role="status" aria-live="polite" from construction', async () => {
     const { root } = await makePanel();
     const readout = root.byClass('olv-export-fullres-hint')[0];
@@ -134,5 +133,58 @@ describe('ClipPanel — "kept of total" readout is a live region (ANALYSIS-F5)',
     expect(readout.attrs['role']).toBe('status');
     expect(readout.attrs['aria-live']).toBe('polite');
     expect(readout.textContent).toBe('42 of 100 points kept.');
+  });
+});
+
+describe('ClipPanel controls', () => {
+  it('draws the two modes as a two-option text control and the other actions as quiet buttons', async () => {
+    const { root } = await makePanel();
+    const pills = root.byClass('olv-bc-pill');
+    const named = (text: string): FakeEl => pills.find((b) => b.textContent === text)!;
+    const classes = (b: FakeEl): string[] => b.className.split(/\s+/);
+    const pick = root.byClass('olv-lt-pick');
+    expect(pick).toHaveLength(1);
+    expect(classes(pick[0])).toContain('olv-clip-mode');
+    for (const mode of ['Keep inside', 'Keep outside']) {
+      expect(classes(named(mode)), mode).toContain('olv-lt-pick-option');
+      expect(classes(named(mode)), mode).not.toContain('olv-lt-chip');
+      expect(pick[0].children.includes(named(mode)), mode).toBe(true);
+    }
+    for (const action of ['Fit to scan', 'Turn off', 'Focus clipped region', 'Undo resize']) {
+      expect(classes(named(action)), action).toContain('olv-lt-quiet');
+    }
+  });
+
+  it('is one card: the on and off switch in its head, then the controls, the readout and Advanced', async () => {
+    const { root } = await makePanel();
+    const card = root.byClass('olv-clip-body')[0];
+    expect(card.className.split(/\s+/)).toContain('olv-lt-well');
+    const head = card.children[0];
+    expect(head.className.split(/\s+/)).toContain('olv-clip-enable');
+    expect(head.tagName).toBe('label');
+    expect(head.textContent).toBe('Clip the scan to this box');
+    const box = head.children.find((c) => c.tagName === 'input')!;
+    expect(box.className.split(/\s+/)).toContain('olv-lt-switch');
+    // Fit, Focus, Turn off and Undo resize share one row of quiet actions.
+    const actions = root.byClass('olv-clip-actions')[0];
+    expect(actions.children.map((c) => c.textContent)).toEqual(['Fit to scan', 'Focus clipped region', 'Turn off', 'Undo resize']);
+    expect(root.byClass('olv-clip-advanced')).toHaveLength(1);
+  });
+
+  it('Draw clipping box is the one bright action while no box exists, and quiet once one does', async () => {
+    const { panel, root } = await makePanel();
+    panel.setOnDrawBox(() => {});
+    const draw = root.byClass('olv-clip-draw')[0];
+    expect(draw.textContent).toBe('Draw clipping box');
+    expect(draw.classList.contains('olv-lt-go')).toBe(true);
+    expect(draw.classList.contains('olv-lt-quiet')).toBe(false);
+    panel.adoptBounds({ box: { min: [0, 0, 0], max: [1, 1, 1] }, mode: 'keep-inside', enabled: true });
+    expect(draw.classList.contains('olv-lt-go')).toBe(false);
+    expect(draw.classList.contains('olv-lt-quiet')).toBe(true);
+    // Drawing a new box is the step in hand again.
+    panel.setDrawHint('Click one corner of the box');
+    expect(draw.classList.contains('olv-lt-go')).toBe(true);
+    panel.setDrawHint(null);
+    expect(draw.classList.contains('olv-lt-go')).toBe(false);
   });
 });

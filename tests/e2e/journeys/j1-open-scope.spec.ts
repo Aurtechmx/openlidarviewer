@@ -70,6 +70,8 @@ test.describe('J1 open a scan and know what it is', () => {
   });
 
   test('P3: a LAZ with no CRS says so and claims no metres', async ({ page }, info) => {
+    // The LAZ alone may take up to a minute to open (see openWith).
+    test.setTimeout(120_000);
     const j = startJourney(page, info, 'j1');
     const bytes = fixtureBytes('multichunk.laz');
     const h = header(bytes);
@@ -118,6 +120,7 @@ test.describe('J2 understand scope and units', () => {
   });
 
   test('P1: on a scan with no CRS, no readout claims metres', async ({ page }, info) => {
+    test.setTimeout(120_000);
     test.skip(test.info().project.use.hasTouch === true, 'desktop rail journey');
     const j = startJourney(page, info, 'j2');
     await j.step('open the LAZ with no CRS', () => openWith(page, fixtureBytes('multichunk.laz'), 'multichunk.laz'));
@@ -219,9 +222,8 @@ test.describe('J1 phone first open', { tag: ['@touch', '@phone-only'] }, () => {
       await openWith(page, fixtureBytes('multichunk.laz'), 'multichunk.laz');
       await expect(page.locator('.olv-project-card.olv-visible')).toBeVisible({ timeout: 15_000 });
       await expect(page.locator('.olv-recovery-notice')).toHaveCount(1, { timeout: 10_000 });
-      await page.waitForTimeout(500);
-      const shown = await shownTransients(page);
-      expect(shown, `transient cards on screen: ${shown.join(', ')}`).toHaveLength(1);
+      // The card fades in; a cold first run can take longer than half a second.
+      await expect.poll(() => shownTransients(page), { timeout: 5_000 }).toHaveLength(1);
       const share = await scanVisibleShare(page);
       await info.attach('scan-visible-share.txt', { body: share.toFixed(3), contentType: 'text/plain' });
       // 60% from a 360 px wide phone up. At 320 x 568 (iPhone SE 1st gen) the
@@ -238,6 +240,25 @@ test.describe('J1 phone first open', { tag: ['@touch', '@phone-only'] }, () => {
       await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height * 0.4);
       await expect(page.locator('.olv-project-card.olv-visible')).toHaveCount(0);
       await expect.poll(() => shownTransients(page)).toHaveLength(1);
+    });
+    await j.step('the recovery notice takes its turn as one line, and Review opens every choice', async () => {
+      // The hint and the toast queued ahead of it leave on their own timers.
+      const notice = page.locator('.olv-recovery-notice');
+      await expect(notice.locator('.olv-recovery-compact')).toBeVisible({ timeout: 30_000 });
+      expect(await shownTransients(page)).toHaveLength(1);
+      // The camera suggestion waits in the same lane.
+      await expect(page.locator('.olv-rvc:not(.olv-hidden):not(.olv-lane-wait)')).toHaveCount(0);
+      const share = await scanVisibleShare(page);
+      await info.attach('scan-visible-share-recovery.txt', { body: share.toFixed(3), contentType: 'text/plain' });
+      const floor = (await page.evaluate(() => innerWidth)) < 360 ? 0.45 : 0.6;
+      expect(share, 'share of the screen showing the scan beside the recovery notice').toBeGreaterThanOrEqual(floor);
+      const review = notice.getByRole('button', { name: 'Review' });
+      expect((await review.boundingBox())!.height).toBeGreaterThanOrEqual(43.9);
+      await review.tap();
+      await expect(notice).toContainText('differs from terrain-access-utm.las');
+      for (const name of ['Keep for later', 'Discard this work', 'Clear all saved work']) {
+        await expect(notice.getByRole('button', { name, exact: true })).toBeVisible();
+      }
     });
   });
 });

@@ -4,7 +4,7 @@
  * The Export / Convert panel auto-collapses the Coordinate-System step for an
  * ungeoreferenced (local / unknown) scan: the Keep / Assign EPSG / Reproject
  * pills + label hide and a one-line note shows. A georeferenced scan keeps the
- * step visible. The point-cloud format buttons (LAS / LAZ / XYZ / ASC) are
+ * step visible. The point-cloud format buttons (LAS / XYZ / ASC) are
  * unaffected either way. Runs in the node environment via a recording DOM stub.
  */
 
@@ -105,10 +105,11 @@ describe('ExportPanel — CRS step auto-collapse', () => {
     expect(isHidden(pillRows[1])).toBe(true);
   });
 
-  it('format buttons (LAS/LAZ/XYZ/ASC) are unaffected by the CRS collapse', async () => {
+  it('format buttons (LAS/XYZ/ASC) are unaffected by the CRS collapse', async () => {
     const { ExportPanel } = await import('../src/ui/ExportPanel');
     const { CONVERT_FORMATS } = await import('../src/convert/types');
-    const labels = Object.values(CONVERT_FORMATS).map((s) => s.label);
+    // A format the browser cannot write (LAZ) has no button.
+    const labels = Object.values(CONVERT_FORMATS).filter((s) => s.available).map((s) => s.label);
     const panel = new ExportPanel({
       getCloud: () => null,
       hasFullSource: () => false,
@@ -262,6 +263,20 @@ describe('ExportPanel: scan-area export is independent of the measure surface', 
     expect(btn.disabled).toBe(false);
   });
 
+  it('describes the scan area as the outline of the points, not the bounding rectangle', async () => {
+    const { ExportPanel } = await import('../src/ui/ExportPanel');
+    const panel = new ExportPanel({
+      ...noMeasure,
+      exportScanFootprint: () => { /* no-op */ },
+      scanFootprintStatus: () => ({ ready: true, reason: '' }),
+    });
+    const root = panel.element as unknown as FakeEl;
+    const hint = root.findByClass('olv-export-fullres-hint').map((h) => h.textContent).find((t) => t.startsWith('Scan area:'));
+    expect(hint).toBe(
+      'Scan area: the outline of the scan\'s points, as a lon/lat polygon. A streamed scan gets its bounding rectangle.',
+    );
+  });
+
   it('offers the site KML with no measurement callbacks wired', async () => {
     const { ExportPanel } = await import('../src/ui/ExportPanel');
     const panel = new ExportPanel({
@@ -271,6 +286,19 @@ describe('ExportPanel: scan-area export is independent of the measure surface', 
     });
     const root = panel.element as unknown as FakeEl;
     expect(root.findOwnText('Site KML')[0]).toBeDefined();
+  });
+
+  it('describes the site KML shape as the bounding rectangle, not the scan outline', async () => {
+    const { ExportPanel } = await import('../src/ui/ExportPanel');
+    const panel = new ExportPanel({
+      ...noMeasure,
+      exportKml: () => { /* no-op */ },
+      kmlStatus: () => ({ ready: true, reason: '' }),
+    });
+    const root = panel.element as unknown as FakeEl;
+    const hint = root.findByClass('olv-export-fullres-hint').map((h) => h.textContent).find((t) => t.startsWith('Site KML:'));
+    expect(hint).toBe("Site KML: the scan's bounding rectangle, plus annotations, measurements and saved views.");
+    expect(root.findOwnText('Site KML')[0].title).not.toContain('outline');
   });
 
   it('renders no Products section at all when nothing is wired', async () => {
@@ -284,7 +312,7 @@ describe('ExportPanel: scan-area export is independent of the measure surface', 
 // silence "unused" for the shared helper while keeping it available for edits.
 void makePanel;
 
-describe('ExportPanel — the converter .prj is downloaded as returned (the keep-mode rule is tested in asciiExportPrj)', () => {
+describe('ExportPanel: the converter .prj is downloaded as returned (the keep-mode rule is tested in asciiExportPrj)', () => {
   async function runExport(opts: {
     getResolvedSourceCrs?: () => { wkt?: string; epsg?: number } | null;
     prj?: string;

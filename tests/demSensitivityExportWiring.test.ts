@@ -18,11 +18,12 @@ const hoisted = vi.hoisted(() => ({
   downloads: [] as { name: string; blob: Blob }[],
   runs: [] as TerrainCoreParams[],
   fail: false,
+  failDownload: false,
   onRun: null as null | (() => void),
 }));
 
 vi.mock('../src/io/download', () => ({
-  triggerDownload: (blob: Blob, name: string) => { hoisted.downloads.push({ name, blob }); },
+  triggerDownload: (blob: Blob, name: string) => { if (hoisted.failDownload) throw new Error('blocked'); hoisted.downloads.push({ name, blob }); },
   downloadBytes: () => {},
 }));
 
@@ -33,6 +34,7 @@ beforeEach(() => {
   hoisted.downloads.length = 0;
   hoisted.runs.length = 0;
   hoisted.fail = false;
+  hoisted.failDownload = false;
   hoisted.onRun = null;
 });
 
@@ -134,6 +136,20 @@ describe('DEM export: Include sensitivity', () => {
     const bytes = await zip();
     expect(extractEntry(bytes, 'site_sensitivity.tif')).toBeNull();
     expect(p._demSensitivityStatus.ownText).toContain('Sensitivity raster not included: worker lost');
+  });
+
+  it('states the outcome only once the package is downloaded', async () => {
+    for (const fail of [true, false]) {
+      const p = await panel();
+      p._demSensitivityCheck.checked = true;
+      hoisted.fail = fail;
+      hoisted.failDownload = true;
+      await expect(p._exportDemPackage(new FakeEl('button'))).rejects.toThrow('blocked');
+      expect(p._demSensitivityStatus.ownText).toBe('');
+      hoisted.failDownload = false;
+      await p._exportDemPackage(new FakeEl('button'));
+      expect(p._demSensitivityStatus.ownText).toContain(fail ? 'not included: worker lost' : 'Sensitivity raster included');
+    }
   });
 
   it('says so when the points behind the surface are not held', async () => {

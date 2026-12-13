@@ -1,8 +1,10 @@
-# OLV Observatory: Observation Evidence, Occlusion and Coverage Planning
+# OLV Observatory: observation evidence, occlusion and coverage planning
 
-Specification v2, for OpenLiDARViewer 0.7.0-alpha.1. Commit this file as `docs/observatory/SPEC.md`. The session driver refers to it by requirement ID (`OB-…`). Shall is mandatory and testable; should is expected unless a recorded reason says otherwise.
+This specification was implemented in v0.7.x and is kept as the design record. The behaviour as shipped is described in [methods.md](methods.md).
 
-This spec pairs with the SensorPrint spec (`docs/sensorprint/SPEC.md`). Observatory consumes scanner origins; SensorPrint may later produce reconstructed ones. §4 OB-INT-06 defines the seam between them.
+Specification v2, written for OpenLiDARViewer 0.7.0-alpha.1. Requirement IDs (`OB-…`) are how tests and pull requests refer to this document. Shall is mandatory and testable; should is expected unless a recorded reason says otherwise.
+
+Observatory consumes scanner origins. A separate SensorPrint component may later produce reconstructed ones; §4 OB-INT-06 defines the seam between them.
 
 ---
 
@@ -63,7 +65,7 @@ Read from `openlidarviewer-v0.7.0-alpha.1-source-20260922-2110.zip` (SHA-256 `1b
 - Camera or trajectory import of any kind: no intrinsics, no image poses, no trajectory files. E57 `images2D` is not read.
 - A Terrain Access implementation.
 - A general work queue with scientific-vs-presentation semantics.
-- numpy or scipy in `requirements-repro.txt`.
+- numpy or scipy in `validation/requirements-repro.txt`.
 
 ### 1.3 Observation inputs per format
 
@@ -74,9 +76,9 @@ Read from `openlidarviewer-v0.7.0-alpha.1-source-20260922-2110.zip` (SHA-256 `1b
 | E57 structured | per-scan pose | grid | `SOURCE_INVALID`, not `NO_RETURN`, unless the file distinguishes them (O0 verifies) | per frame | Full |
 | E57 unstructured, posed | per-scan pose, currently discarded | hit − origin | none | currently lost | Full after OB-INT-02 |
 | LAS/LAZ/COPC/EPT, terrestrial | none declared | none | none | point source ID, if the producer set it | User-placed origin only, labelled `ASSUMED` |
-| LAS/LAZ/COPC/EPT, airborne or mobile | none; no trajectory | none | none | point source ID | Unavailable in v0.7. Stated plainly in the panel. |
+| LAS/LAZ/COPC/EPT, airborne or mobile | none; no trajectory | none | none | point source ID | Unavailable in v0.7. The panel states this. |
 
-A significant share of files OLV opens will have no observation geometry. The panel says so, names what the file lacks, and does not fabricate an origin.
+A significant share of files OLV opens will have no observation geometry. The panel states this, names what the file lacks, and does not fabricate an origin.
 
 ---
 
@@ -93,7 +95,7 @@ The canonical product is a sparse voxel evidence ledger over a declared domain (
 | `behind` | The voxel lies on the ray's extension beyond its hit, up to the domain bound or declared maximum range. |
 | `noReturn` | The ray was fired with no return and traverses the voxel up to the declared maximum range. |
 
-Hit window: along the ray, a return at range `r` occupies `[r − τ(r), r + τ(r)]` with `τ(r) = τ_abs + τ_rel·r`. `pass` stops at `r − τ(r)`; `behind` starts at `r + τ(r)`.
+The hit window is defined along the ray: a return at range `r` occupies `[r − τ(r), r + τ(r)]` with `τ(r) = τ_abs + τ_rel·r`. `pass` stops at `r − τ(r)`; `behind` starts at `r + τ(r)`.
 
 - `τ_abs` and `τ_rel` are declared parameters with units. Their defaults are derived from `h` and the source's angular step. The derivation is written in `docs/observatory/methods.md` and preregistered in `validation/protocols/observatory/`.
 - Counters are kept per source and in aggregate.
@@ -161,7 +163,7 @@ This table is the whole rule. It is implemented as one pure function with an exh
 
 A voxel shadowed from A and seen by B is not shadowed in aggregate. The per-source view keeps A's shadow visible when the user isolates A.
 
-Shadow frontier: the set of `SURFACE` or `OBSERVED_EMPTY` voxels 6-adjacent to a `SHADOWED`, `UNADDRESSED` or `NO_RETURN_PATH` voxel. "Scan Shadow" is the user-facing view of `SHADOWED` voxels together with this frontier.
+The shadow frontier is the set of `SURFACE` or `OBSERVED_EMPTY` voxels 6-adjacent to a `SHADOWED`, `UNADDRESSED` or `NO_RETURN_PATH` voxel. "Scan Shadow" is the user-facing view of `SHADOWED` voxels together with this frontier.
 
 ### 2.5 Observation strength
 
@@ -213,7 +215,7 @@ It is never called accuracy, precision, confidence or probability.
   - Raw `.positions` reads go only through `pointFrames.ts` accessors.
   - `main.ts` and `Viewer.ts` do not grow; mounting is through a coordinator.
   - Imports are only through `lazyChunks.ts`; workers are only through `WORKER_REGISTRY`, after profiling.
-  - Staged modules are registered in `unreachable-modules.json` with the phase that wires them.
+  - Staged modules are registered in `unreachable-modules.json` until they are wired.
 - OB-INT-02 Station sidecar. It changes loader output.
   - Add an `AcquisitionStations` sidecar on `CloudMetadata`. Follow the `OrganizedRange` pattern: a sidecar, never a second cloud. Each station holds its id, declared pose (Float64), source (`e57-scan` / `ptx-block` / `pcd-viewpoint`) and a contiguous record range `[start, end)`.
   - E57 appends scans in order, so ranges cost nothing per point.
@@ -223,7 +225,7 @@ It is never called accuracy, precision, confidence or probability.
   - The Observatory stamp extends the `analysisFreshness` fields with `sourceDigest`, `basis`, `roiDigest`, `stationSetDigest`, `parameterDigest`, `methodTags[]` and `metresPerUnit`.
   - If SensorPrint has already introduced the extended stamp type, reuse it; one stamp type serves both.
 - OB-INT-04 Method registry.
-  - Add `'observation'` to `MethodCategory`. This is an additive union member, recorded in the ledger.
+  - Add `'observation'` to `MethodCategory`. This is an additive union member.
   - Register `olv.observation.rays`, `.ledger`, `.states`, `.strength`, `.shadow-frontier`, `.coverage-gain` and `.station-suggestion` at version 1.
   - Tags are written only through `methodTag()`.
   - Assumptions, parameters, failure modes and determinism go in `docs/observatory/methods.md`, one section per id, with a test that each registered id has a section.
@@ -235,12 +237,12 @@ It is never called accuracy, precision, confidence or probability.
   - Default policy: accept `DECLARED`. Accept `RECONSTRUCTED_STRONG` under a visible "reconstructed origin" label with authority `preview`. Refuse weaker statuses with a reason.
   - This default policy is fixed; a change to it is a versioned method change.
 - OB-INT-07 Frame budget governor. Wiring the governor is owned by the separate render-loop phase recorded in the unreachable register. Observatory does not wire it. When that phase lands, Observatory adds one optional-work switch (`observationOverlay`) with drop/restore thresholds like the existing switches, and a test that the switch cannot reach a canonical path.
-- OB-INT-08 Final paint. O0 runs `tests/frameDemand.test.ts` and `tests/invalidationDrawsFrame.test.ts`. It retires the old final-paint finding in the ledger if they pass and cover the burst-end case, and opens a defect with a failing test if they do not. No render-loop change is made inside Observatory.
+- OB-INT-08 Final paint. O0 runs `tests/frameDemand.test.ts` and `tests/invalidationDrawsFrame.test.ts`. If they fail or miss the burst-end case, O0 opens a defect with a failing test. No render-loop change is made inside Observatory.
 - OB-INT-09 Tests and oracles.
   - Test files go flat in `tests/` as `observatory*.test.ts`, or a new directory registered in `NESTED_TEST_DIRS`.
   - Oracles are standard-library Python in `validation/observatory/oracle/`, registered in `oracle-registry.json` under their own `lineageGroup`, with roles `analytic-truth` and `generator-truth` only.
   - The oracles have no numpy or scipy dependency.
-- OB-INT-10 Claims and ledger. Each phase opens and closes a ledger entry. Claims enter `claim-register.yaml` at the evidence that exists; synthetic fixtures alone reach E3 at most. `prohibitedClaim` entries cover complete coverage from resident-only data, occupancy probability, sensor simulation, optimal station placement, and survey-grade accuracy.
+- OB-INT-10 Claims. Claims enter `claim-register.yaml` at the evidence that exists; synthetic fixtures alone reach E3 at most. `prohibitedClaim` entries cover complete coverage from resident-only data, occupancy probability, sensor simulation, optimal station placement, and survey-grade accuracy.
 
 ---
 
@@ -300,7 +302,7 @@ It is never called accuracy, precision, confidence or probability.
 - OB-STR-01 Components are computed as in §2.5.
 - OB-STR-02 The composite, when requested, stores its weights in the record and shows them in the panel.
 
-### 5.6 Coverage Gain and Next Station Suggestion
+### 5.6 Coverage Gain and next station suggestion
 
 The name is Coverage Gain, because it counts voxels a hypothetical station would newly address. It is not an information-theoretic quantity and is not named as one.
 
@@ -482,11 +484,11 @@ Each item needs a test showing the implementation cannot do it:
 
 ## 10. Phases
 
-Each phase opens a ledger entry and closes it with evidence. v0.7 MUST covers O0 to O11. Later work is listed after the table.
+Each phase closes with the exit evidence in the table. v0.7 covers O0 to O11. Later work is listed after the table.
 
 | Phase | Scope | Exit evidence |
 |---|---|---|
-| O0 | Audit: fingerprint and gates. Verify every row of §1. Verify E57 record-range contiguity through sanitation, structured-E57 no-return semantics, and PCD viewpoint. Run the frame-demand tests (OB-INT-08). Add `src/observation` to the layer lint. Commit this SPEC. | O0 report; ledger entries; no behaviour change |
+| O0 | Survey: fingerprint and gates. Verify every row of §1. Verify E57 record-range contiguity through sanitation, structured-E57 no-return semantics, and PCD viewpoint. Run the frame-demand tests (OB-INT-08). Add `src/observation` to the layer lint. | O0 report; no behaviour change |
 | O1 | Types, state table function, freshness stamp, fixture generator, oracles for F8 and the state table | State-table exhaustive test; F8 |
 | O2 | Station sidecar (OB-INT-02) | Stations for PTX and E57 fixtures; memory report |
 | O3 | Ray builder (OB-RAY) | F5, F6, F16 ray-level |
@@ -505,10 +507,10 @@ Benchmark scenarios:
 - Large: a streaming or strided source, to exercise `NOT_READ`.
 - Overlay stress: the slice plane at maximum resolution.
 
-LATER, each gated on something that does not exist yet:
+Later work, each item gated on something that does not exist yet:
 - A reachability provider (Terrain Access).
 - Pose consistency for imported cameras or trajectories. Needs an import format decision; Similarity alignment would extend `rigidSolve`, with scale allowed only when the frame is declared scale-free (Umeyama, §12).
-- Intake of reconstructed origins, once SensorPrint P6 lands.
+- Intake of reconstructed origins, once SensorPrint produces them.
 - The instanced voxel overlay, if the O8 benchmark favours it.
 - The governor switch (OB-INT-07).
 
@@ -518,45 +520,29 @@ A phase with a known correctness defect does not close.
 
 ## 11. Definition of done
 
-Agent-completable:
+Verified by tests:
 
 - Every OB-INV has a test.
 - F1 to F17 pass against the oracles.
 - The state table is exhaustive.
 - Digests are stable under F9 and F10.
-- Eligibility is stated honestly for every format in §1.3.
+- Eligibility is stated for every format in §1.3.
 - The panel follows the wording rules.
 - The export round-trips.
 - Disposal and device loss are tested.
 - The Observatory-closed benchmark shows no regression.
-- The ledger and claims are current.
+- The claim register is current.
 - `npm run test:release` passes.
 
-Requires user data:
+Needs real scan data:
 
 - Real multi-station scenes, used to check the preregistered `p_solid`, `p_empty` and `n_min` against field behaviour. For example, a site scanned twice with known changes, which gives a ground truth for `CONFLICT`.
 
-Without them, the verdict cannot exceed `READY WITH DOCUMENTED LIMITATIONS`, and the limitations name exactly this.
+Without them, the thresholds stay unchecked against field behaviour, and the limitations say so.
 
 ---
 
-## 12. Final report format
-
-1. Baseline: version, commit, archive SHA, gate state.
-2. Files changed: each with its purpose.
-3. Eligibility table: §1.3 as implemented.
-4. Equations and parameters: as implemented, with protocol file paths.
-5. State counts and digests: for every fixture.
-6. Oracle agreement.
-7. Performance: p50/p95 per stage, memory, upload bytes, bundle delta, Observatory-closed regression check.
-8. Disposal and device-loss results.
-9. Limitations: plain statements of fact.
-10. Open questions: each unresolved design question about the software, with its options.
-11. Verdict: `READY FOR v0.7`, `READY WITH DOCUMENTED LIMITATIONS` or `NOT READY`, with the evidence for it.
-
----
-
-## 13. References
+## 12. References
 
 Verify each against Crossref or the publisher before it enters a registry `citation`. None has been checked yet.
 
@@ -565,6 +551,6 @@ Verify each against Crossref or the publisher before it enters a registry `citat
 | Amanatides & Woo (1987), *A fast voxel traversal algorithm for ray tracing*, Eurographics '87 | 3D DDA (OB-LED-01). Conference paper; there may be no DOI. |
 | Curless & Levoy (1996), *A volumetric method for building complex models from range images*, SIGGRAPH '96 | Line-of-sight carving: empty space from ray passage, unseen space kept apart |
 | Scott, Roth & Rivest (2003), *View planning for automated three-dimensional object reconstruction and inspection*, ACM Computing Surveys 35(1) | Framing for station suggestion as view planning |
-| Umeyama (1991), *Least-squares estimation of transformation parameters between two point patterns*, IEEE TPAMI 13(4) | Similarity alignment, LATER only |
+| Umeyama (1991), *Least-squares estimation of transformation parameters between two point patterns*, IEEE TPAMI 13(4) | Similarity alignment, later work only |
 | Kabsch (1976) / Horn (1987) | Already the basis of `rigidSolve.ts`; cite as that module does |
 | ASTM E2807 (E57), PTX format notes, `docs/acquisition-grid.md` | Grid, pose and no-return semantics |

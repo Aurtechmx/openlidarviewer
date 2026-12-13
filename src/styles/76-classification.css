@@ -10,16 +10,23 @@
 }
 .olv-cl-title { font-size: var(--text-sm); font-weight: 500; margin-bottom: var(--space-lg); }
 
-/* Manual classification editing. The editor mounts inside the Classes panel
-   (main.ts appends it to the legend), so it is a SECTION of that panel, not a
-   card inside it: a hairline and a section label, the same as the View rail's
-   "Color by" or "Quick appearance". Its buttons are the View rail's chips
-   (`.olv-chip`, set in reclassifyUi.ts); only layout lives here. */
+/* Class editing. The editor mounts inside the Classes panel (main.ts appends
+   it to the legend), as two SECTIONS of that panel, not cards inside it: a
+   hairline and a section label each, the same as the View rail's "Color by"
+   or "Quick appearance". "Auto-classify" comes first, so on a scan with no
+   classes (the legend's footer is hidden) its button sits right under the
+   empty-state text; "Fix by hand" follows. The buttons are the View rail's
+   chips (`.olv-chip`, set in reclassifyUi.ts); only layout lives here. */
 .olv-reclass-panel {
   box-sizing: border-box;
   margin-top: var(--space-2xl); padding-top: var(--space-md);
   border-top: 0.5px solid var(--hairline);
   display: flex; flex-direction: column; gap: var(--space-md);
+}
+.olv-reclass-section { display: flex; flex-direction: column; gap: var(--space-md); min-width: 0; }
+.olv-reclass-section + .olv-reclass-section {
+  margin-top: var(--space-md); padding-top: var(--space-md);
+  border-top: 0.5px solid var(--hairline);
 }
 /* The section label: `.olv-section-label` metrics (40-inspector.css). */
 .olv-reclass-head {
@@ -41,6 +48,13 @@
    white popup background, so the list reads white-on-white. Pin explicit,
    legible colours on the options themselves. */
 .olv-reclass-select option { color: #17181c; background: #ffffff; }
+/* The target class with its legend swatch in front, and the "Only change"
+   source filter under it with its label. */
+.olv-reclass-target { display: flex; align-items: center; gap: var(--space-sm); }
+.olv-reclass-field,
+.olv-reclass-from { display: flex; flex-direction: column; gap: var(--space-xs); font-size: var(--text-2xs); color: var(--text-faint); }
+.olv-reclass-swatch { width: 12px; height: 12px; }
+.olv-reclass-keep { display: inline-flex; align-items: center; gap: var(--space-xs); font-size: var(--text-xs); color: var(--text-dim); cursor: pointer; }
 /* Auto-classify: the section's emphasised action. A chip in the accent
    language of the View rail's selected chip, carried by weight as well as hue,
    so the panel keeps one emphasised action without a second button shape. */
@@ -54,6 +68,26 @@
   color: var(--text);
   background: color-mix(in srgb, var(--accent) 26%, transparent);
 }
+/* A run button that cannot run now (a run is going, or the reason is shown
+   above it) stays focusable through aria-disabled, so keyboard focus is not
+   dropped mid-run; it only reads as unavailable. */
+.olv-reclass-auto.olv-reclass-unavailable { opacity: 0.6; cursor: not-allowed; }
+.olv-reclass-auto.olv-reclass-unavailable:hover { color: var(--accent-text, var(--accent)); background: var(--accent-soft); }
+/* The step line and Cancel under the run button. The line is a live region,
+   so it is never display:none; while idle it is visually hidden and takes no
+   room in the section's gap. */
+.olv-reclass-progress {
+  display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-sm);
+  font-size: var(--text-xs); line-height: 1.4; color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.olv-reclass-progress.is-idle {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+}
+.olv-reclass-status { min-width: 0; overflow-wrap: anywhere; }
+.olv-reclass-status-pct { color: var(--text-faint); }
+.olv-reclass-cancel { margin-left: auto; }
 /* In-flight derive: dim the button and spin a ring before the label. */
 .olv-reclass-auto-loading {
   opacity: 0.72;
@@ -86,24 +120,58 @@
 :where(.olv-reclass-actions > .olv-chip) { min-height: var(--control-h); }
 /* Undo and Redo sit at the end of the lasso row as one compact pair. */
 .olv-reclass-history { display: inline-flex; gap: var(--space-xs); margin-left: auto; }
+/* Clear classes wipes every class, so it sits last and quiet, not beside the
+   primary run button. */
+.olv-reclass-more > .olv-chip { color: var(--text-dim); }
+/* The result card a run leaves under its button: what was derived, the one
+   honest line, the ground support figure, Details, and the next steps. It
+   wraps every line, so nothing runs past a 320 px phone. */
+.olv-reclass-result {
+  display: flex; flex-direction: column; gap: var(--space-sm); min-width: 0;
+  padding: var(--space-md); border: 0.5px solid var(--hairline);
+  border-radius: var(--radius-sm); background: var(--hover-wash);
+  overflow-wrap: anywhere;
+}
+.olv-reclass-result-title { font-size: var(--text-sm); font-weight: 600; color: var(--text); }
+.olv-reclass-result-line,
+.olv-reclass-result-support { margin: 0; font-size: var(--text-sm); line-height: 1.45; color: var(--text-dim); }
+.olv-reclass-result-line { border-left: 2px solid var(--caution); padding-left: var(--space-sm); }
+.olv-reclass-result-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2xs); min-width: 0; }
+.olv-reclass-result-row { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; font-size: var(--text-sm); }
+.olv-reclass-result-name { flex: 1 1 auto; min-width: 0; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.olv-reclass-result-count,
+.olv-reclass-result-share { flex-shrink: 0; color: var(--text-dim); font-variant-numeric: tabular-nums; text-align: right; }
+.olv-reclass-result-share { min-width: 4ch; }
+.olv-reclass-result-details { font-size: var(--text-sm); line-height: 1.45; color: var(--text-dim); }
+.olv-reclass-result-summary { cursor: pointer; color: var(--text); min-height: var(--control-h); display: list-item; }
+.olv-reclass-result-summary:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.olv-reclass-result-body p,
+.olv-reclass-result-caveats { margin: var(--space-xs) 0 0; }
+.olv-reclass-result-caveats { padding-left: 1.2em; }
 /* Level-1 inline note (UX-D10): the cleared / derived working layer with its
    Undo and Restore links. */
 .olv-reclass-note {
-  font-size: var(--text-xs); line-height: 1.45; color: var(--text-dim);
+  font-size: var(--text-sm); line-height: 1.45; color: var(--text-dim);
   background: var(--accent-soft); border-left: 2px solid var(--accent);
   border-radius: 2px; padding: var(--space-sm) var(--space-md);
 }
 /* The limits line reads as the View rail's chip note (`.olv-chips-note`). */
-.olv-reclass-hint, .olv-reclass-autonote { margin-top: calc(-1 * var(--space-xs)); font-size: var(--text-2xs); line-height: 1.4; color: var(--text-faint); }
+.olv-reclass-hint, .olv-reclass-autonote { margin-top: calc(-1 * var(--space-xs)); font-size: var(--text-sm); line-height: 1.4; color: var(--text-faint); }
 .olv-reclass-link {
   font: inherit; color: var(--accent); background: none; border: 0; padding: 0;
   cursor: pointer; text-decoration: underline;
 }
 .olv-reclass-link:disabled { color: var(--text-faint); cursor: default; text-decoration: none; }
 .olv-reclass-link:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+/* On touch the inline Undo and Restore links get the 44 px floor the chips
+   have, so the way out of a bad Clear is easy to hit. The link look stays. */
+@media (pointer: coarse) {
+  .olv-reclass-link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 var(--space-sm); }
+  .olv-reclass-keep { min-height: 44px; }
+}
 /* The "Filtered — showing N of M classes" banner — persistent while filtered. */
 .olv-cl-banner {
-  font-size: var(--text-xs); line-height: 1.45; font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm); line-height: 1.45; font-variant-numeric: tabular-nums;
   color: var(--accent-text, var(--accent));
   background: var(--accent-soft);
   border-left: 2px solid var(--accent);
@@ -124,7 +192,7 @@
 .olv-cl-streamnote,
 .olv-cl-unavailable,
 .olv-workbench-basis {
-  font-size: var(--text-xs); line-height: 1.45; color: var(--text-dim);
+  font-size: var(--text-sm); line-height: 1.45; color: var(--text-dim);
   background: color-mix(in srgb, var(--caution) 9%, transparent);
   border-left: 2px solid var(--caution);
   border-radius: 2px;
@@ -132,6 +200,10 @@
   margin-bottom: var(--space-md);
   overflow-wrap: anywhere;
 }
+/* The derived caption's statements, one per line: what the codes are, the
+   support figure, each caveat, and how to keep them. */
+.olv-cl-derived-line { display: block; }
+.olv-cl-derived-line + .olv-cl-derived-line { margin-top: var(--space-2xs); }
 /* One class per row, the View rail's row rhythm: checkbox, swatch, name, a
    right-aligned tabular count, then the Solo toggle. Rows sit on the shared
    control height so the list reads as one even column. */
@@ -147,12 +219,16 @@
 .olv-cl-row.is-hidden { opacity: 0.42; }
 .olv-cl-row.is-hidden:hover, .olv-cl-row.is-hidden:focus-within { opacity: 0.72; }
 .olv-cl-check { flex-shrink: 0; margin: 0; cursor: pointer; accent-color: var(--accent); }
+/* The label round checkbox, swatch and name adds no box of its own: its
+   children keep their places in the row, and a press on the name toggles. */
+.olv-cl-toggle { display: contents; }
+.olv-cl-toggle .olv-cl-name { cursor: pointer; }
 .olv-cl-swatch {
   flex-shrink: 0; width: 10px; height: 10px;
   border-radius: 3px; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.22);
 }
 .olv-cl-name {
-  flex: 1 1 auto; min-width: 0; font-size: var(--text-sm); color: var(--text);
+  flex: 1 1 auto; min-width: 0; font-size: var(--text-body); line-height: var(--leading-label); color: var(--text);
   font-family: var(--font);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
@@ -178,7 +254,27 @@
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
 }
-.olv-cl-empty { font-size: var(--text-xs); color: var(--text-faint); }
+/* A pressed Solo (only this class shows) reads as on; pressing it again shows
+   every class. */
+.olv-cl-solo[aria-pressed="true"] {
+  color: var(--accent-text, var(--accent));
+  border-color: var(--ui-accent-a0p4); background: var(--accent-soft);
+}
+/* Touch has no hover to reveal the glyph or a title, so the word shows in its
+   place, in a visible outline. */
+@media (hover: none) {
+  .olv-cl-solo { width: auto; padding: 0 var(--space-sm); color: var(--text-dim); border-color: var(--hairline); }
+  .olv-cl-solo-ico svg { display: none; }
+  .olv-cl-solo-label {
+    position: static; width: auto; height: auto; margin: 0;
+    overflow: visible; clip-path: none; font-size: var(--text-xs);
+  }
+}
+/* No class channel: a short heading and what Auto-classify can do. The
+   Auto-classify section follows it directly, since the footer is hidden. */
+.olv-cl-empty { font-size: var(--text-sm); line-height: 1.45; color: var(--text-dim); }
+.olv-cl-empty-title { margin: 0 0 var(--space-xs); font-size: var(--text-sm); font-weight: 600; color: var(--text); }
+.olv-cl-empty-line { margin: 0; }
 /* Under the list: Show all as a chip and the palette option on its own line,
    on the same hairline-and-gap rhythm as the View rail's sections. */
 .olv-cl-footer {
@@ -204,8 +300,32 @@
 .olv-cl-row-hint {
   margin: 0 0 var(--space-2xs);
   padding: 0 var(--space-xs) 0 calc(var(--space-xs) * 2);
-  font-size: var(--text-2xs); line-height: 1.4;
+  font-size: var(--text-sm); line-height: 1.4;
   color: var(--text-dim); text-wrap: pretty;
+}
+/* The next step after the hint: run the action the hint points to. */
+.olv-cl-hint-action {
+  align-self: flex-start;
+  margin: 0 0 var(--space-sm) calc(var(--space-xs) * 2);
+  font: inherit; font-size: var(--text-2xs);
+  color: var(--accent); background: none; border: 0; padding: 0;
+  cursor: pointer; text-decoration: underline;
+}
+.olv-cl-hint-action:focus-visible { outline: var(--focus-ring); outline-offset: 2px; }
+
+/* Phones (the phone query of 65-mobile-touch.css, repeated here because this
+   sheet loads after it): class rows, their checkbox and Solo, the class
+   pickers, the result card's Details and the hint's next step take the 44px
+   floor. The name keeps the room left and truncates, so a row fits at 320px. */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .olv-cl-row { min-height: 44px; }
+  .olv-cl-row .olv-check-hit {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 44px; min-height: 44px;
+  }
+  .olv-cl-solo { min-width: 44px; min-height: 44px; }
+  .olv-reclass-select, .olv-reclass-result-summary { min-height: 44px; }
+  .olv-cl-hint-action { display: inline-flex; align-items: center; min-height: 44px; }
 }
 
 /* Created layers: the generated overlays' checkboxes under the class rows.

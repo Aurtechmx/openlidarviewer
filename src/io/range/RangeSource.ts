@@ -32,6 +32,8 @@ export interface RangeSource {
    * or a transport failure.
    */
   readRange(offset: number, length: number, signal?: AbortSignal): Promise<ArrayBuffer>;
+  /** The local file behind the source, when there is one. */
+  readonly file?: File;
   /** Release any held resources. Optional — a `File` source needs nothing. */
   close?(): Promise<void>;
 }

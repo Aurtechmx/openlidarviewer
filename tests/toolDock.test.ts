@@ -157,7 +157,7 @@ describe('ToolDock manifest', () => {
     dock.setEnabled('tool.measure', true);
     expect(measure.disabled).toBe(false);
     expect(measure.title).toBe(
-      'Measure distance, area, height, angle and slope on the scan — also the M key',
+      'Measure distance, area, height, angle and slope on the scan (also the M key)',
     );
   });
 
@@ -208,19 +208,19 @@ describe('ToolDock manifest', () => {
 
     dock.setInspectEnabled(true);
     expect(inspect.title).toBe(
-      'Click any point to read its coordinates and attributes — also the I key',
+      'Click any point to read its coordinates and attributes (also the I key)',
     );
     dock.setInspectActive(true);
     expect(inspect.classList.contains('olv-tool-active')).toBe(true);
 
     dock.setProbeEnabled(true);
-    expect(probe.title).toBe('Hover the scan to read each point live, with no click');
+    expect(probe.title).toBe('Hover the scan to read each point live; click one to pin it in Inspect. Also the E key');
     dock.setProbeActive(true);
     expect(probe.getAttribute('aria-pressed')).toBe('true');
 
     dock.setAnnotateEnabled(true);
     expect(annotate.title).toBe(
-      'Mark points of interest with notes and findings — also the A key',
+      'Mark points of interest with notes and findings (also the A key)',
     );
     dock.setAnnotateActive(true);
     expect(annotate.classList.contains('olv-tool-active')).toBe(true);

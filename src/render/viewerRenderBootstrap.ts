@@ -11,7 +11,16 @@
  * here reaches back into it. The pure sizing and ratio decisions live in
  * `renderBootstrapPolicy.ts`.
  */
-import * as THREE from 'three/webgpu';
+import {
+  Color,
+  NoToneMapping,
+  OrthographicCamera,
+  PerspectiveCamera,
+  RenderPipeline,
+  SRGBColorSpace,
+  Scene,
+  WebGPURenderer,
+} from 'three/webgpu';
 import {
   pass,
   Fn,
@@ -38,8 +47,15 @@ export { chooseRenderBackendForPage } from './renderBackendChoice';
 
 export { DEFAULT_FOV } from './renderBootstrapPolicy';
 
-/** A TSL node value; the node types are structural and untyped upstream. */
-type TslNode = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+/**
+ * The one type for a TSL (three.js Shading Language) node value, shared by the
+ * render modules that build shader nodes. TSL node chains (`.mul`, `.negate`,
+ * `.sample`, `.addAssign`) are not tracked by TypeScript, so node values are
+ * `any` through this alias. The shader maths is checked by the pure unit tests
+ * the builders mirror and by the Playwright render tests.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type TslNode = any;
 
 /** The uniforms the EDL node reads live values from; the Viewer owns them. */
 export interface EdlUniforms {
@@ -49,12 +65,12 @@ export interface EdlUniforms {
 }
 
 export interface ViewerRenderCore {
-  readonly renderer: THREE.WebGPURenderer;
-  readonly scene: THREE.Scene;
-  readonly camera: THREE.PerspectiveCamera;
-  readonly orthoCamera: THREE.OrthographicCamera;
+  readonly renderer: WebGPURenderer;
+  readonly scene: Scene;
+  readonly camera: PerspectiveCamera;
+  readonly orthoCamera: OrthographicCamera;
   readonly scenePass: ReturnType<typeof pass>;
-  readonly pipeline: THREE.RenderPipeline;
+  readonly pipeline: RenderPipeline;
 }
 
 const releasedCores = new WeakSet<object>();
@@ -95,7 +111,7 @@ function webglHasClipControl(): boolean {
  * already decided (WebGL 2 when the adapter probe found no WebGPU adapter).
  */
 export function createViewerRenderCore(canvas: HTMLCanvasElement, forceWebGL: boolean, edl: EdlUniforms): ViewerRenderCore {
-  const renderer = new THREE.WebGPURenderer({
+  const renderer = new WebGPURenderer({
     canvas,
     forceWebGL,
     antialias: true,
@@ -104,7 +120,7 @@ export function createViewerRenderCore(canvas: HTMLCanvasElement, forceWebGL: bo
     // fallback cannot reverse (renderBootstrapPolicy.depthOptionsFor). Either
     // lets a 50 km tile and a 5 m room render without z-fighting.
     ...depthOptionsFor(forceWebGL, forceWebGL && webglHasClipControl()),
-  } as ConstructorParameters<typeof THREE.WebGPURenderer>[0]);
+  } as ConstructorParameters<typeof WebGPURenderer>[0]);
   // Every caller awaits init() before the first render; settle the depth mode
   // there, so a renderer that lost reversed depth inside three.js never draws
   // with a plain 24-bit buffer.
@@ -122,9 +138,9 @@ export function createViewerRenderCore(canvas: HTMLCanvasElement, forceWebGL: bo
   renderer.setSize(buffer.width, buffer.height, false);
   // Scanner-captured RGB passes straight through: no tone mapping, exposure 1,
   // sRGB output so PNG exports match the screen.
-  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.toneMapping = NoToneMapping;
   renderer.toneMappingExposure = 1.0;
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.outputColorSpace = SRGBColorSpace;
   // Each object's model-view matrix is formed on the CPU in float64 and
   // uploaded as one uniform, instead of multiplying the camera and model
   // matrices in the vertex shader. A mounted layer carries its offset to the
@@ -136,10 +152,10 @@ export function createViewerRenderCore(canvas: HTMLCanvasElement, forceWebGL: bo
   // set before the first render: the flag is read when a material compiles.
   renderer.highPrecision = true;
 
-  const scene = new THREE.Scene();
-  scene.background = new THREE.Color(SCENE_BACKGROUND);
+  const scene = new Scene();
+  scene.background = new Color(SCENE_BACKGROUND);
 
-  const camera = new THREE.PerspectiveCamera(DEFAULT_FOV, buffer.aspect, CAMERA_NEAR, CAMERA_FAR);
+  const camera = new PerspectiveCamera(DEFAULT_FOV, buffer.aspect, CAMERA_NEAR, CAMERA_FAR);
   camera.position.set(0, 0, 100);
   const orthoCamera = makeOrthoCamera(camera.near, camera.far);
 
@@ -148,7 +164,7 @@ export function createViewerRenderCore(canvas: HTMLCanvasElement, forceWebGL: bo
   // shader is built, after init() has settled it, so the inversion matches
   // what the renderer writes on either backend.
   const scenePass = pass(scene, camera);
-  const pipeline = new THREE.RenderPipeline(renderer);
+  const pipeline = new RenderPipeline(renderer);
   pipeline.outputNode = buildEdlOutputNode(
     scenePass,
     edl.strength,
@@ -215,11 +231,11 @@ export function buildEdlOutputNode(
   // Using the wrong inversion is not subtle: treating a log-encoded sample as
   // perspective depth computes obscurance in the wrong space, EDL reads far
   // too weak up close and erratic at range, silently defeating the
-  // unit-tested maths in `edl.ts`. That was the v0.4.x audit defect.
+  // unit-tested maths in `edl.ts`.
   // Asked of the pass's camera per render: the app swaps that camera when the
   // projection changes, and the compiled shader stays.
   const orthographic: TslNode = uniform(0).onRenderUpdate(() =>
-    ((scenePass as unknown as { camera: THREE.Camera }).camera as THREE.OrthographicCamera).isOrthographicCamera ? 1 : 0);
+    (scenePass.camera as Partial<OrthographicCamera>).isOrthographicCamera === true ? 1 : 0);
   const eyeDistAt = Fn(([sampleUv]: TslNode[], builder: { renderer: { logarithmicDepthBuffer?: boolean } }): TslNode => {
     const raw: TslNode = depthNode.sample(sampleUv).r;
     const ortho: TslNode = orthographicDepthToViewZ(raw, near, far).negate();

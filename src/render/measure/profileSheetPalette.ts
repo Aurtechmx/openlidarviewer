@@ -6,7 +6,7 @@
  * palette is a {@link SheetTokens}, so the shared relief raster, footer and
  * text helpers draw in it unchanged. Pure data.
  */
-import { sheetTokens, type SheetRgb, type SheetStyle, type SheetTokens } from '../../export/sheetKit/tokens';
+import { sheetTokens, type SheetBackground, type SheetRgb, type SheetStyle, type SheetTokens } from '../../export/sheetKit/tokens';
 
 const hex = (h: number): SheetRgb => [((h >> 16) & 255) / 255, ((h >> 8) & 255) / 255, (h & 255) / 255];
 
@@ -52,8 +52,13 @@ const DARK: ProfilePalette = {
 };
 
 /** The palette of a styled profile set. */
-export function profilePalette(style: SheetStyle): ProfilePalette {
-  return style === 'dark' ? DARK : LIGHT;
+export function profilePalette(style: SheetStyle, background?: SheetBackground | null): ProfilePalette {
+  if (style === 'dark') return DARK;
+  if (!background || background === 'tinted') return LIGHT;
+  // White fills no page; lines only also leaves the ground, the band and the plan relief unfilled.
+  const W: SheetRgb = [1, 1, 1];
+  const white: ProfilePalette = { ...LIGHT, paper: W, panel: W, halo: W, blankPaper: true };
+  return background === 'white-lines' ? { ...white, reliefOff: true, tintAlpha: 0, nodata: W, hatch: LIGHT.dim, earth: W, base: W } : white;
 }
 
 /** Type sizes, points. Nothing on the set is set smaller than `small`. */

@@ -292,8 +292,17 @@ for (const size of [{ width: 1440, height: 900 }, { width: 1280, height: 800 }, 
       expect(await page.evaluate((q) => matchMedia(q).matches, LARGE_TOUCH_LAYOUT_QUERY)).toBe(false);
       const tab = await page.locator('.olv-rail-tab').boundingBox();
       expect(tab?.width).toBeLessThan(44);
-      const chip = await page.locator('.olv-ws-tab').first().boundingBox();
-      expect(chip?.height).toBeLessThan(44);
+      // The workspace tab is a dot over its label, so its height is its content;
+      // what a fine pointer must not get is the 44 px touch floor.
+      const tabFloor = await page.locator('.olv-ws-tab').first().evaluate((e) => parseFloat(getComputedStyle(e).minHeight));
+      expect(tabFloor).toBeLessThan(44);
+      // The strip is one row: 8 px above the tabs, a 28 px dot, a 6 px gap, a
+      // 12 px label at 1.2, the tab's own 4 px above and below, 6 px under the
+      // tabs and a 1 px border each side, 72.4 px in all. A second row of
+      // text or a touch-sized tab would pass 78.
+      const strip = await page.locator('.olv-ws-tabs').boundingBox();
+      expect(strip?.height).toBeGreaterThan(0);
+      expect(strip?.height).toBeLessThan(78);
       // The overlap fixes are not large-touch only: the desktop had them too.
       await expect(page.locator('.olv-lasso-toast.olv-visible')).toBeVisible();
       await page.waitForTimeout(500);

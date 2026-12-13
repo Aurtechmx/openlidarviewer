@@ -22,15 +22,16 @@
  * stderr and no output file is written.
  *
  * TWO RECORDS, NOT ONE. The ramp and scatter runs write
- * reference-runs-profile.json, which the MEAS-PROFILE-OGR-R-CORRIDOR study
- * lists as an artifact with its sha256. The supplementary caps run writes
+ * rerun-2026-12-09/reference-runs-profile.json. The MEAS-PROFILE-OGR-R-CORRIDOR
+ * study lists the first reference-runs-profile.json and its outputs with their
+ * sha256, so a run never writes over them. The supplementary caps run writes
  * reference-runs-profile-caps.json instead, so a third run cannot alter a file
  * that an existing study record is checked against.
  *
  * Usage: node scripts/run-profile-reference.mjs
  */
 import { spawnSync } from 'node:child_process';
-import { writeFileSync, existsSync, rmSync, realpathSync } from 'node:fs';
+import { writeFileSync, existsSync, rmSync, realpathSync, mkdirSync } from 'node:fs';
 import { resolve, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { platform, arch } from 'node:process';
@@ -44,6 +45,14 @@ import {
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DIR = resolve(ROOT, 'validation/cross-implementation/profile');
+/**
+ * Where the ramp and scatter runs write. Their first outputs, and
+ * reference-runs-profile.json, are recorded artifacts of the
+ * MEAS-PROFILE-OGR-R-CORRIDOR study and stay as that study recorded them: they
+ * were made before end-cap points stopped feeding a station, with the query
+ * that record holds. A run now writes beside them, in this dated folder.
+ */
+const RERUN_DIR = resolve(DIR, 'rerun-2026-12-09');
 const rel = (abs) => relative(ROOT, abs).split('\\').join('/');
 
 const OGR2OGR = 'ogr2ogr';
@@ -68,18 +77,19 @@ const wkt = (a, b) => `LINESTRING(${a[0]} ${a[1]},${b[0]} ${b[1]})`;
 
 /**
  * The corridor query. `bin` is the nearest station, which is the sampler's
- * documented rule; the fixtures keep every point clear of a bin boundary so the
+ * documented rule, and only points between the line ends are kept; the fixtures keep every point clear of a bin boundary so the
  * rounding step cannot be what decides the comparison. The corridor test is
  * SpatiaLite's distance to the section line. `z` is selected unconverted.
  */
-function corridorSql(layer, line, band, binStep, classFilter) {
+function corridorSql(layer, line, ends, band, binStep, classFilter) {
   // Every value below is interpolated into SQL text, because ogr2ogr's -sql takes
   // a statement and not bind parameters. They all come from the frozen constants
   // in profile-fixture-params.mjs and this script reads neither argv nor env, so
   // nothing outside the repository reaches here. These assertions keep that true:
   // the day someone makes a fixture configurable, the build fails here rather
   // than composing a statement out of whatever arrived.
-  for (const [name, value] of [['band', band], ['binStep', binStep]]) {
+  const [[ax, ay], [bx, by]] = ends;
+  for (const [name, value] of [['band', band], ['binStep', binStep], ['ax', ax], ['ay', ay], ['bx', bx], ['by', by]]) {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
       throw new TypeError(`corridorSql: ${name} must be a finite number, got ${String(value)}`);
     }
@@ -96,9 +106,15 @@ function corridorSql(layer, line, band, binStep, classFilter) {
   const pt = 'MakePoint(CAST(x AS REAL), CAST(y AS REAL))';
   const geom = `GeomFromText('${line}')`;
   const where = classFilter ? ` AND cls NOT IN (${EXCLUDED_CLASSES.join(',')})` : '';
+  // Only points between the line ends feed a station: the plan-view dot
+  // product with the line direction lies in [0, |b - a|^2]. A cap point is in
+  // the corridor but not in any station.
+  const dot = `((CAST(x AS REAL) - (${ax})) * (${bx - ax}) + (CAST(y AS REAL) - (${ay})) * (${by - ay}))`;
+  const ends2 = (bx - ax) ** 2 + (by - ay) ** 2;
+  const between = ` AND ${dot} >= 0 AND ${dot} <= ${ends2}`;
   return (
     `SELECT CAST(ST_Line_Locate_Point(${geom}, ${pt}) * ST_Length(${geom}) / ${binStep} + 0.5 AS INTEGER) AS bin, `
-    + `z AS z FROM "${layer}" WHERE ST_Distance(${geom}, ${pt}) <= ${band}${where}`
+    + `z AS z FROM "${layer}" WHERE ST_Distance(${geom}, ${pt}) <= ${band}${between}${where}`
   );
 }
 
@@ -107,9 +123,10 @@ const JOBS = [
     id: 'ramp',
     layer: 'profile-ramp',
     fixture: resolve(DIR, 'profile-ramp.csv'),
-    corridor: resolve(DIR, 'profile-ramp__corridor.csv'),
-    series: resolve(DIR, 'profile-ramp__profile.csv'),
+    corridor: resolve(RERUN_DIR, 'profile-ramp__corridor.csv'),
+    series: resolve(RERUN_DIR, 'profile-ramp__profile.csv'),
     line: wkt(RAMP_A, RAMP_B),
+    ends: [RAMP_A, RAMP_B],
     band: RAMP_BAND,
     binStep: RAMP_BIN_STEP,
     stations: RAMP_SAMPLES,
@@ -120,9 +137,10 @@ const JOBS = [
     id: 'scatter',
     layer: 'profile-scatter',
     fixture: resolve(DIR, 'profile-scatter.csv'),
-    corridor: resolve(DIR, 'profile-scatter__corridor.csv'),
-    series: resolve(DIR, 'profile-scatter__profile.csv'),
+    corridor: resolve(RERUN_DIR, 'profile-scatter__corridor.csv'),
+    series: resolve(RERUN_DIR, 'profile-scatter__profile.csv'),
     line: wkt(SCATTER_A, SCATTER_B),
+    ends: [SCATTER_A, SCATTER_B],
     band: SCATTER_BAND,
     binStep: SCATTER_BIN_STEP,
     stations: SCATTER_SAMPLES,
@@ -145,6 +163,7 @@ const CAPS_JOBS = [
     corridor: resolve(DIR, 'profile-caps__corridor.csv'),
     series: resolve(DIR, 'profile-caps__profile.csv'),
     line: wkt(CAPS_A, CAPS_B),
+    ends: [CAPS_A, CAPS_B],
     band: CAPS_BAND,
     binStep: CAPS_BIN_STEP,
     stations: CAPS_SAMPLES,
@@ -163,7 +182,7 @@ function runAll(jobs) {
       failed++;
       continue;
     }
-    const sql = corridorSql(job.layer, job.line, job.band, job.binStep, job.classFilter);
+    const sql = corridorSql(job.layer, job.line, job.ends, job.band, job.binStep, job.classFilter);
     for (const p of [job.corridor, job.series]) if (existsSync(p)) rmSync(p);
 
     // STRING_QUOTING=IF_NEEDED keeps the passed-through elevation unquoted. The
@@ -232,10 +251,11 @@ function runAll(jobs) {
 
 const version = (cmd, args) => run(cmd, args).stdout.split('\n')[0].trim() || 'unavailable';
 
-for (const [jobs, out] of [[JOBS, 'reference-runs-profile.json'], [CAPS_JOBS, 'reference-runs-profile-caps.json']]) {
+mkdirSync(RERUN_DIR, { recursive: true });
+for (const [jobs, out] of [[JOBS, resolve(RERUN_DIR, 'reference-runs-profile.json')], [CAPS_JOBS, resolve(DIR, 'reference-runs-profile-caps.json')]]) {
   const record = runAll(jobs);
-  writeFileSync(resolve(DIR, out), `${JSON.stringify(record, null, 2)}\n`);
+  writeFileSync(out, `${JSON.stringify(record, null, 2)}\n`);
   for (const [id, r] of Object.entries(record.runs)) console.log(`${id}: ${r.status}`);
-  console.log(`record written to ${rel(resolve(DIR, out))}`);
+  console.log(`record written to ${rel(out)}`);
 }
 if (failed > 0) process.exitCode = 1;

@@ -42,6 +42,12 @@ describe('lint:release-truth', () => {
     expect(problemsFor(realRead)).toEqual([]);
   });
 
+  it('says the monolith baseline may hold a merge conflict when it is not JSON', () => {
+    const conflicted = '{\n<<<<<<< HEAD\n  "files": {}\n=======\n  "files": {}\n>>>>>>> other\n}\n';
+    const problems = problemsFor(withOverride('docs/validation/monolith-size-baseline.json', conflicted));
+    expect(problems).toContainEqual(expect.stringMatching(/monolith-size-baseline\.json is not valid JSON; it may hold an unresolved merge conflict/));
+  });
+
   // ── deposit state ────────────────────────────────────────────────────────
   // Both states are built here rather than read off the tree, so these hold
   // whatever the current version's deposit state is: at a fresh bump the
@@ -136,19 +142,19 @@ describe('lint:release-truth', () => {
     expect(problems.some((p) => /no grade/i.test(p) && /contradict|promoted/i.test(p))).toBe(true);
   });
 
-  it('fails on a stale dependency-audit version heading', () => {
+  it('fails on a stale dependencies version heading', () => {
     const doc = realRead(DEPS)!.replace(
-      `# Dependency audit (v${VERSION})`,
-      '# Dependency audit (v0.5.9)',
+      `# Dependencies (v${VERSION})`,
+      '# Dependencies (v0.5.9)',
     );
     const problems = problemsFor(withOverride(DEPS, doc));
-    expect(problems.some((p) => p.includes('stale audit'))).toBe(true);
+    expect(problems.some((p) => p.includes('stale dependencies'))).toBe(true);
   });
 
   it('fails on a direct-dependency version drift in the third-party notices', () => {
-    const doc = realRead(NOTICES)!.replace('@types/proj4 | ^2.19.0', '@types/proj4 | ^2.5.6');
+    const doc = realRead(NOTICES)!.replace('@types/three | ^0.187.0', '@types/three | ^0.1.0');
     const problems = problemsFor(withOverride(NOTICES, doc));
-    expect(problems.some((p) => p.includes('@types/proj4'))).toBe(true);
+    expect(problems.some((p) => p.includes('@types/three'))).toBe(true);
   });
 
   it('fails when the validation report claims terrain evidence is inherited unchanged', () => {

@@ -139,11 +139,11 @@ export function mountTestSeam(deps: TestSeamDeps): void {
     },
     undoClass: (): boolean => {
       const id = deps.getActiveScanId();
-      return id ? v.undoClassification(id) : false;
+      return id ? v.undoClassification(id) !== null : false;
     },
     redoClass: (): boolean => {
       const id = deps.getActiveScanId();
-      return id ? v.redoClassification(id) : false;
+      return id ? v.redoClassification(id) !== null : false;
     },
     // Hide `hidden` class codes through the GPU class filter, then count the
     // points it still draws from the uploaded classification attribute.

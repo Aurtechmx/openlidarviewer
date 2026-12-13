@@ -14,6 +14,12 @@
  * The NODATA sentinel is -9999 unless a real difference reads back as -9999, in
  * which case it moves below every written value (the DEM exports' rule).
  *
+ * The difference is a relative quantity, so the .prj carries the horizontal CRS
+ * only. A source's compound CRS declares the absolute heights' datum and unit
+ * (NAVD88 in US survey feet, say); written beside metre differences, a GIS
+ * would read the cells as feet on that datum. The metadata states the cell unit
+ * and each scan's height datum separately instead.
+ *
  * Pure data: no DOM, no I/O. The caller supplies the grid's lower-left corner in
  * the scan's projected coordinates (DTM origin + cloud origin) so the raster
  * lands in the right place; the row order is flipped to ESRI's north-first
@@ -22,6 +28,9 @@
 
 import { chooseNoData, assertNoDataClear } from '../export/demNoData';
 import { wktForEpsg } from '../../io/epsgWkt';
+import { linearUnitLabel, rasterHorizontalWkt, type CrsLinearUnit } from '../../io/crs';
+import type { EpochPointCounts } from './compareEpochs';
+import type { LevelOfDetection } from './propagatedLod';
 
 export interface ChangeRasterInput {
   /** Signed difference per cell, row-major, south row first; NaN = incomparable. */
@@ -115,22 +124,55 @@ export function changeToEsriAscii(input: ChangeRasterInput): string {
   return lines.join('\n') + '\n';
 }
 
-/** The horizontal CRS the raster's origin and cell size are expressed in. */
+/**
+ * A scan's CRS. For the before scan, the horizontal part places the raster's
+ * origin and cell size; for both scans, the vertical fields name the datum and
+ * unit their source heights were declared in (never written to the .prj).
+ */
 export interface ChangeRasterCrs {
   readonly kind: 'projected' | 'geographic' | 'geocentric' | 'local' | 'unknown';
   readonly name: string;
   readonly epsg?: number;
   readonly wkt?: string;
+  /** Height datum label, e.g. "NAVD88 height (ftUS)"; undefined = not declared. */
+  readonly verticalDatum?: string;
+  readonly verticalEpsg?: number;
+  /** Unit the source heights were declared in, when declared. */
+  readonly verticalLinearUnit?: CrsLinearUnit;
+  readonly verticalUnitToMetres?: number;
 }
 
 export interface ChangeRasterSidecarInput {
+  /** The before scan's CRS: places the grid and names the before heights' datum. */
   readonly crs: ChangeRasterCrs;
+  /** The after scan's CRS, for its height datum. Omitted: the same as {@link crs}. */
+  readonly afterCrs?: ChangeRasterCrs;
   /** Unit the cell values are written in, e.g. "metre". */
   readonly valueUnit: string;
   readonly beforeScan: string;
   readonly afterScan: string;
   /** From {@link changeRasterNoData}. */
   readonly nodata: number;
+  /** Each epoch's points as the comparison that made the raster read them. */
+  readonly beforePoints?: EpochPointCounts;
+  readonly afterPoints?: EpochPointCounts;
+  /** The change threshold the comparison applied. */
+  readonly levelOfDetection?: LevelOfDetection;
+}
+
+/** One epoch's point counts as a metadata line. */
+export function epochPointsText(c: EpochPointCounts): string {
+  const n = (v: number): string => v.toLocaleString('en-US');
+  const withheld = c.withheld === 'unknown' ? 'Withheld not known (no flags)' : `${n(c.withheld)} Withheld left out`;
+  return `${n(c.source)} in the scan, ${n(c.analysed)} analysed, ${withheld}, ${n(c.noiseOnly)} noise-class (7, 18) left out that were not Withheld`;
+}
+
+/** The applied change threshold as a metadata line. */
+export function levelOfDetectionText(lod: LevelOfDetection): string {
+  const m = (v: number): string => `${v.toFixed(3)} m`;
+  const lower = lod.knownComponentM === null ? 'none (no uncertainty term known)' : m(lod.knownComponentM);
+  const missing = lod.missing.length === 0 ? 'none' : lod.missing.join(', ');
+  return `applied threshold ${m(lod.valueM)} (${lod.basis}${lod.floorApplied ? ', default floor' : ''}); lower bound from the known terms ${lower}; missing terms: ${missing}`;
 }
 
 export interface ChangeRasterSidecars {
@@ -148,10 +190,24 @@ export class ChangeRasterRefusal extends Error {
   }
 }
 
+/** The height datum and unit a scan's source heights were declared in. */
+function heightDatumText(c: ChangeRasterCrs): string {
+  const code = c.verticalEpsg != null ? `EPSG:${c.verticalEpsg}` : undefined;
+  const datum = c.verticalDatum
+    ? (code && !c.verticalDatum.includes(code) ? `${c.verticalDatum} (${code})` : c.verticalDatum)
+    : (code ?? 'not declared');
+  const unit = c.verticalLinearUnit
+    ? linearUnitLabel(c.verticalLinearUnit, { linearUnitByFactor: true, linearUnitToMetres: c.verticalUnitToMetres })
+    : undefined;
+  return unit && unit !== 'unknown' ? `${datum}, source heights in ${unit}` : datum;
+}
+
 /**
- * The .prj and metadata sidecars for a change raster. Refuses when the CRS is
- * unknown, or is projected or geographic but no WKT can be written for it,
- * rather than packaging a raster whose georeferencing a GIS would misread.
+ * The .prj and metadata sidecars for a change raster. The .prj holds the
+ * horizontal CRS only: the cells are a signed difference, not heights on the
+ * source's vertical datum. Refuses when the CRS is unknown or geocentric, or is
+ * projected or geographic but no horizontal WKT can be written for it, rather
+ * than packaging a raster whose georeferencing a GIS would misread.
  */
 export function changeRasterSidecars(input: ChangeRasterSidecarInput): ChangeRasterSidecars {
   const { crs } = input;
@@ -167,23 +223,37 @@ export function changeRasterSidecars(input: ChangeRasterSidecarInput): ChangeRas
     );
   }
   if (crs.kind === 'projected' || crs.kind === 'geographic') {
-    prj = crs.wkt?.trim() || wktForEpsg(crs.epsg) || null;
-    if (!prj) {
+    const definition = crs.wkt?.trim() || wktForEpsg(crs.epsg) || null;
+    if (!definition) {
       throw new ChangeRasterRefusal(
         `Difference raster not written: no projection definition is available for the ${crs.kind} CRS "${crs.name}", so a .prj could not be written and the grid would be misplaced.`,
       );
     }
+    prj = rasterHorizontalWkt(definition);
+    if (!prj) {
+      throw new ChangeRasterRefusal(
+        `Difference raster not written: the horizontal part of the ${crs.kind} CRS "${crs.name}" could not be read on its own, so a .prj without source heights could not be written.`,
+      );
+    }
   }
+  const after = input.afterCrs ?? crs;
   const metadata = [
     'Change raster metadata',
-    `CRS: ${crs.kind === 'local' ? 'local coordinates (no CRS)' : crs.name}`,
+    `Horizontal CRS: ${crs.kind === 'local' ? 'local coordinates (no CRS)' : crs.name}`,
     `EPSG: ${crs.epsg ?? 'not declared'}`,
     `Horizontal CRS kind: ${crs.kind}`,
     `Cell value unit: ${input.valueUnit}`,
+    'Cell values: signed height difference, not a height on any vertical datum',
     'Comparison basis: after minus before (positive = gain)',
     `Before scan: ${input.beforeScan}`,
+    `Before scan height datum: ${heightDatumText(crs)}`,
     `After scan: ${input.afterScan}`,
+    `After scan height datum: ${heightDatumText(after)}`,
+    `Projection file: ${prj ? 'horizontal CRS only, no vertical CRS' : 'none'}`,
     `NODATA value: ${input.nodata}`,
+    ...(input.beforePoints ? [`Before scan points: ${epochPointsText(input.beforePoints)}`] : []),
+    ...(input.afterPoints ? [`After scan points: ${epochPointsText(input.afterPoints)}`] : []),
+    ...(input.levelOfDetection ? [`Level of detection: ${levelOfDetectionText(input.levelOfDetection)}`] : []),
     '',
   ].join('\n');
   return { prj, metadata };

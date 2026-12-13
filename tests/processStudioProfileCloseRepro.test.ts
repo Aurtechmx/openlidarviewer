@@ -216,6 +216,7 @@ function buildRig() {
   // visible before the profile opens. hideForProfile hides it; the workbench
   // close must restore it via the mount's onWorkbenchClose.
   const shell = { analyseDesiredVisible: true, analysePanelVisible: true, dockActive: true };
+  const toasts: string[] = [];
   const analyseProfileVisibility = createAnalyseProfileVisibility({
     getDesired: () => shell.analyseDesiredVisible,
     setDesired: (v) => { shell.analyseDesiredVisible = v; },
@@ -230,10 +231,11 @@ function buildRig() {
     exportSession: () => {}, handleFile: () => {}, recordUsage: () => {},
     workbenchStage: { root: stageEl as unknown as HTMLElement },
     onWorkbenchClose: () => analyseProfileVisibility.restore(),
+    toast: (text: string) => toasts.push(text),
   });
 
   return {
-    appRoot, stageEl, studio, mount, crsService, shell, analyseProfileVisibility,
+    appRoot, stageEl, studio, mount, crsService, shell, analyseProfileVisibility, toasts, measurements,
     setDatum: (v: boolean) => { datumResolved = v; },
   };
 }
@@ -313,6 +315,49 @@ describe('profile Expand → Close restores the AnalysePanel it hid', () => {
     expect(r.shell.analysePanelVisible).toBe(true);
     expect(r.shell.analyseDesiredVisible).toBe(true);
     expect(r.shell.dockActive).toBe(true);
+  });
+
+  it('restores it when the dock closes itself, hidden after the panel mounted', async () => {
+    const r = buildRig();
+    r.crsService.emit(metreCrs);
+    await settleUntil(() => preflightLanded(r));
+    await r.mount.ensure();
+    // Picking the Profile kind with the Measurements panel already up.
+    r.analyseProfileVisibility.hideForProfile();
+    const expand = (r.mount.panel!.element as unknown as FakeEl).querySelector('button.olv-mp-open-workbench');
+    expand!.dispatchEvent({ type: 'click', stopPropagation: () => {} });
+    await settleUntil(() => dockOf(r) !== null);
+    while (frames.length > 0) frames.shift()!();
+    expect(r.shell.analysePanelVisible).toBe(false);
+    dockOf(r)!.querySelector('button.olv-workbench-close')!.dispatchEvent({ type: 'click', stopPropagation: () => {} });
+    await settleUntil(() => dockOf(r) === null);
+    expect(r.shell.analysePanelVisible).toBe(true);
+    // The closed dock is forgotten: removing its profile later says nothing about it.
+    r.measurements.length = 0;
+    r.mount.refresh();
+    expect(r.toasts).toEqual([]);
+  });
+
+  it('restores it when the user leaves the Profile kind or Measure with no dock open', async () => {
+    const r = buildRig();
+    await r.mount.ensure();
+    r.analyseProfileVisibility.hideForProfile();
+    r.mount.leftProfile();
+    expect(r.shell.analysePanelVisible).toBe(true);
+  });
+
+  it('keeps it hidden while a dock is still open when the user leaves the Profile kind', async () => {
+    const r = buildRig();
+    r.crsService.emit(metreCrs);
+    await settleUntil(() => preflightLanded(r));
+    await r.mount.ensure();
+    r.analyseProfileVisibility.hideForProfile();
+    const expand = (r.mount.panel!.element as unknown as FakeEl).querySelector('button.olv-mp-open-workbench');
+    expand!.dispatchEvent({ type: 'click', stopPropagation: () => {} });
+    await settleUntil(() => dockOf(r) !== null);
+    while (frames.length > 0) frames.shift()!();
+    r.mount.leftProfile();
+    expect(r.shell.analysePanelVisible).toBe(false);
   });
 
   it('leaves the AnalysePanel HIDDEN on scan close (the ordering hazard)', async () => {

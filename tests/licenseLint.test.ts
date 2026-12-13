@@ -17,7 +17,7 @@ function writeValidFixture(root: string): void {
   w('LICENSE', 'GNU AFFERO GENERAL PUBLIC LICENSE\nVersion 3, 19 November 2007\n\n...license body...\n');
   w('package.json', JSON.stringify({ name: 'openlidarviewer', version: '0.6.7', license: 'AGPL-3.0-only' }, null, 2));
   w('LICENSING.md', '# Licensing\nAGPL-3.0-only.\n');
-  w('COMMERCIAL-LICENSING.md', '# Commercial licensing\n');
+  w('docs/governance/COMMERCIAL-LICENSING.md', '# Commercial licensing\n');
   w('docs/CLA.md', '# Contributor License Agreement\n');
   w('CITATION.cff', 'cff-version: 1.2.0\nversion: "0.6.7"\nlicense: AGPL-3.0-only\n');
   w('.zenodo.json', JSON.stringify({ title: 'OpenLiDARViewer', upload_type: 'software', license: 'AGPL-3.0-only' }, null, 2));

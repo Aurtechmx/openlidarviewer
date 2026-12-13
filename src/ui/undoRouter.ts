@@ -17,6 +17,8 @@ export type EditStack = 'annotation' | 'classification';
 
 let lastEdited: EditStack | null = null;
 let lastUndone: EditStack | null = null;
+/** The scan the last class edit was made on; class history is kept per scan. */
+let lastClassScan: string | null = null;
 let suppressed = false;
 
 /**
@@ -36,11 +38,17 @@ export function withSuppressed<T>(fn: () => T): T {
   }
 }
 
-/** Record that the user just edited `stack` (ignored while suppressed). */
-export function noteEdit(stack: EditStack): void {
+/** Record that the user just edited `stack`, on `scanId` for a class edit (ignored while suppressed). */
+export function noteEdit(stack: EditStack, scanId?: string): void {
   if (suppressed) return;
   lastEdited = stack;
   lastUndone = null;
+  if (stack === 'classification') lastClassScan = scanId ?? null;
+}
+
+/** The scan of the last class edit while class edits are the stack touched last, else null. */
+export function lastClassEditScan(): string | null {
+  return lastEdited === 'classification' ? lastClassScan : null;
 }
 
 function order(primary: EditStack | null): readonly EditStack[] {
@@ -96,5 +104,6 @@ export function pickRedo(canRedoAnnotation: boolean, canRedoClassification: bool
 export function _resetUndoRouter(): void {
   lastEdited = null;
   lastUndone = null;
+  lastClassScan = null;
   suppressed = false;
 }

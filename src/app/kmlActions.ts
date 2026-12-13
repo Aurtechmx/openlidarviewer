@@ -25,6 +25,7 @@
  * serialiser is a lazy loader so this module stays off the boot graph.
  */
 
+import { creditText, sourceCreditsOf } from '../model/sourceCredit';
 import { activeScanPositionSteps } from './measurementPositionSteps';
 import {
   resolveLocalToLonLat,
@@ -149,7 +150,7 @@ export interface KmlActionDeps {
 
 /** The caveat every published product carries, verbatim across the exports. */
 const NOT_SURVEY_GRADE =
-  'Estimates only — not survey-grade. Validate against ground control where survey-grade accuracy is required.';
+  'Estimates only: not survey-grade. Validate against ground control where survey-grade accuracy is required.';
 
 /**
  * Whether a length in this frame may be labelled metres.
@@ -208,7 +209,7 @@ function siteOutlineFor(deps: KmlActionDeps, toLonLat: LocalToLonLatSourceZ): Km
  * scan's file frame (the frame the mapper is built on), so the placement is
  * added back for `toLonLat` to remove; everything else is already scene-frame.
  */
-function inSceneFrame(a: Annotation, d: readonly [number, number, number] | null): Annotation {
+export function inSceneFrame(a: Annotation, d: readonly [number, number, number] | null): Annotation {
   if (!d || a.owner?.frame !== 'source-local') return a;
   const p = a.localPosition;
   return { ...a, localPosition: { x: p.x + d[0], y: p.y + d[1], z: p.z + d[2] } };
@@ -219,7 +220,7 @@ function inSceneFrame(a: Annotation, d: readonly [number, number, number] | null
  * the annotation rule above. Points picked through `pickLayers` are scene-frame
  * whatever the owner says, as the measurement file export reads them.
  */
-function measurementInSceneFrame(m: Measurement, d: readonly [number, number, number] | null): Measurement {
+export function measurementInSceneFrame(m: Measurement, d: readonly [number, number, number] | null): Measurement {
   if (!d || m.owner?.frame !== 'source-local' || (m.pickLayers?.length ?? 0) > 0) return m;
   return { ...m, points: m.points.map((p): Vec3 => [p[0] + d[0], p[1] + d[1], p[2] + d[2]]) };
 }
@@ -484,6 +485,7 @@ export async function exportScanFootprintKml(deps: KmlActionDeps): Promise<void>
       extentBasis: reading.basis,
       shape: hullPositions ? 'point-cloud outline' : 'bounding rectangle',
       notSurveyGradeNote: NOT_SURVEY_GRADE,
+      sourceCredit: creditText(sourceCreditsOf(geo.source?.key)),
     });
   } catch (err) {
     // Same contract as the site file: a corner that cannot be placed makes the

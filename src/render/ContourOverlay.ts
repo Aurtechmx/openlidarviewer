@@ -29,12 +29,19 @@
  * never changes the geometry, the readouts, or any export.
  */
 
-import * as THREE from 'three/webgpu';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  LineBasicNodeMaterial,
+  LineSegments,
+  Object3D,
+} from 'three/webgpu';
 import {
   buildContourOverlayBuffers,
   type ContourOverlayBuffers,
 } from '../terrain/contour/contourOverlayGeometry';
 import type { ContourFeatureModel } from '../terrain/contour/contourFeatureModel';
+import { CONTOUR_INDEX_GAIN, CONTOUR_LAYER_DEFAULTS, CONTOUR_SOLID_RGB } from '../model/contourLayerStyle';
 import {
   overlayBufferParamsFor,
   overlayScenePosition,
@@ -42,13 +49,13 @@ import {
 } from './contourOverlayPlacement';
 
 /**
- * What the overlay needs from its host. A `THREE.Scene` satisfies add/remove as
+ * What the overlay needs from its host. A `Scene` satisfies add/remove as
  *-is; `requestFrame` is the Viewer's redraw request. Narrow on purpose, so the
  * overlay can be exercised without standing up a renderer.
  */
 export interface ContourOverlayHost {
-  add(object: THREE.Object3D): void;
-  remove(object: THREE.Object3D): void;
+  add(object: Object3D): void;
+  remove(object: Object3D): void;
   requestFrame?: () => void;
 }
 
@@ -69,10 +76,10 @@ export interface ContourOverlayInput {
 }
 
 /** Colours, chosen to read against both the dark and light scene presets. */
-const SOLID_RGB: readonly [number, number, number] = [0.36, 0.85, 1.0];
+const SOLID_RGB = CONTOUR_SOLID_RGB;
 const DASHED_RGB: readonly [number, number, number] = [0.44, 0.72, 0.80];
 /** Index (bold) contours are the same hue, brighter — emphasis, not a new class. */
-const INDEX_GAIN = 1.25;
+const INDEX_GAIN = CONTOUR_INDEX_GAIN;
 /**
  * Interpolated support also drops alpha, so it recedes as well as desaturates.
  *
@@ -93,15 +100,15 @@ const GRADE_SOLID = 0;
 
 export class ContourOverlay {
   private readonly _host: ContourOverlayHost;
-  private _lines: THREE.LineSegments | null = null;
-  private _geometry: THREE.BufferGeometry | null = null;
-  private _material: THREE.LineBasicNodeMaterial | null = null;
+  private _lines: LineSegments | null = null;
+  private _geometry: BufferGeometry | null = null;
+  private _material: LineBasicNodeMaterial | null = null;
   private _verticalAxis: 'z' | 'y' = 'z';
   private _basePosition: [number, number, number] = [0, 0, 0];
-  private _heightOffset = 0;
+  private _heightOffset: number = CONTOUR_LAYER_DEFAULTS.heightOffset;
   private _visible = true;
-  private _opacity = 1;
-  private _indexEmphasis = true;
+  private _opacity: number = CONTOUR_LAYER_DEFAULTS.opacity;
+  private _indexEmphasis: boolean = CONTOUR_LAYER_DEFAULTS.indexEmphasis;
   /** Segment count of the current upload — 0 when nothing is drawn. */
   private _segmentCount = 0;
 
@@ -115,7 +122,7 @@ export class ContourOverlay {
   }
 
   /** The scene object, for a host that needs to inspect it. Null before the first build. */
-  get object(): THREE.Object3D | null {
+  get object(): Object3D | null {
     return this._lines;
   }
 
@@ -196,11 +203,11 @@ export class ContourOverlay {
     this._geometry?.dispose();
 
     this._segmentCount = buffers.segmentCount;
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute('position', new THREE.BufferAttribute(buffers.positions, 3));
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new BufferAttribute(buffers.positions, 3));
     geometry.setAttribute(
       'color',
-      new THREE.BufferAttribute(vertexColours(buffers, this._indexEmphasis), 3),
+      new BufferAttribute(vertexColours(buffers, this._indexEmphasis), 3),
     );
     this._geometry = geometry;
     // Kept so a later recolour knows what each vertex was, without re-deriving.
@@ -208,7 +215,7 @@ export class ContourOverlay {
     this._isIndex = buffers.isIndex;
 
     if (!this._material) {
-      const material = new THREE.LineBasicNodeMaterial();
+      const material = new LineBasicNodeMaterial();
       material.vertexColors = true;
       material.transparent = true;
       // Contours describe the surface under them; drawn without depth-write they
@@ -217,7 +224,7 @@ export class ContourOverlay {
       this._material = material;
     }
 
-    const lines = new THREE.LineSegments(geometry, this._material);
+    const lines = new LineSegments(geometry, this._material);
     // Derived overlays draw after the cloud so a thin line is not swallowed by
     // point splats at the same depth.
     lines.renderOrder = 2;
@@ -238,12 +245,12 @@ export class ContourOverlay {
       { segmentCount: this._segmentCount, grades: this._grades, isIndex: this._isIndex },
       this._indexEmphasis,
     );
-    const attr = this._geometry.getAttribute('color') as THREE.BufferAttribute | undefined;
+    const attr = this._geometry.getAttribute('color') as BufferAttribute | undefined;
     if (attr && attr.array.length === colours.length) {
       (attr.array as Float32Array).set(colours);
       attr.needsUpdate = true;
     } else {
-      this._geometry.setAttribute('color', new THREE.BufferAttribute(colours, 3));
+      this._geometry.setAttribute('color', new BufferAttribute(colours, 3));
     }
   }
 

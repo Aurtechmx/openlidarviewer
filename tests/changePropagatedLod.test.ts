@@ -63,7 +63,9 @@ describe('propagated level of detection', () => {
       expect(lod.valueM).toBeCloseTo(Math.max(known, 0.1), 12);
       expect(lod.valueM).toBeGreaterThanOrEqual(known);
       expect(lod.missing).toHaveLength(1);
-      expect(describeLevelOfDetection(lod).join('\n')).toMatch(/incomplete — lower bound, missing:/);
+      // The known terms' own threshold is called a lower bound; the floor, when it
+      // is larger, is called the default floor, never a lower bound.
+      expect(describeLevelOfDetection(lod).join('\n')).toMatch(known >= 0.1 ? /incomplete, lower bound, missing:/ : /default floor; the known terms give a [\d.]+ cm lower bound; missing:/);
     }
     // A zero σreg (no assessment) is a missing term, not a perfect registration.
     expect(propagatedLevelOfDetection({ ...KNOWN, sigmaRegM: 0 }).basis).toBe('incomplete');
@@ -208,5 +210,23 @@ describe('LoD units: every term and the DoD it thresholds are metres', () => {
     expect(lod.basis).toBe('incomplete');
     expect(lod.sigmaZBeforeM).toBe(0.03);
     expect(lod.missing).toEqual(['registration σreg (horizontal unit unknown, cannot be expressed in metres)']);
+  });
+});
+
+describe('a threshold set by the default floor', () => {
+  it('keeps the lower bound, the applied floor and the missing term apart', () => {
+    const partial = propagatedLevelOfDetection({ sigmaZBeforeM: 0.01, sigmaZAfterM: 0.01, sigmaRegM: null });
+    const full = propagatedLevelOfDetection({ sigmaZBeforeM: 0.01, sigmaZAfterM: 0.01, sigmaRegM: 0.005 });
+    const gained = [partial, full].map((lod) => compareDtms(flat(10), flat(10.05), { levelOfDetection: lod }).result.stats.gained);
+    expect(gained).toEqual([0, COLS * ROWS]);
+    expect(partial.valueM).toBe(0.1);
+    expect(partial.floorApplied).toBe(true);
+    const lines = describeLevelOfDetection(partial);
+    expect(lines[0]).not.toMatch(/0\.100 m \(incomplete, lower bound/);
+    const text = lines.join(' ');
+    expect(text).toContain('Known uncertainty terms give a 2.77 cm lower bound. Classification used the 10 cm default floor because registration uncertainty was unavailable.');
+    const summary = summarizeChange(compareDtms(flat(10), flat(10.05), { levelOfDetection: partial }), { horizontalUnitToMetres: 1 }).join('\n');
+    expect(summary).toMatch(/10 cm default floor/);
+    expect(summary).not.toMatch(/incomplete, lower-bound threshold/);
   });
 });

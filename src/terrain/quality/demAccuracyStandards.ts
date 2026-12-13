@@ -122,8 +122,8 @@ export function demAccuracyStandards(
   let densityReferenceNote: string;
   if (!horizontalScaleResolved) {
     densityReferenceNote =
-      'Ground-return density is per source unit squared on this frame — no linear unit '
-      + 'resolved — so it is not compared against the USGS 3DEP pulses-per-square-metre '
+      'Ground-return density is per source unit squared on this frame: no linear unit '
+      + 'resolved, so it is not compared against the USGS 3DEP pulses-per-square-metre '
       + 'floors. Confirm the source CRS for a density reference.';
   } else if (density <= 0) {
     densityReferenceNote = 'No measured ground-return density.';

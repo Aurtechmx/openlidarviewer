@@ -92,8 +92,8 @@ describe('formatAngle', () => {
 
 describe('formatGrade', () => {
   it('shows a percentage', () => {
-    expect(formatGrade(12.5)).toBe('12.5%');
-    expect(formatGrade(0)).toBe('0.0%');
+    expect(formatGrade(12.5)).toBe('12.50%');
+    expect(formatGrade(0)).toBe('0.00%');
   });
 
   it('reads a non-finite grade as vertical', () => {

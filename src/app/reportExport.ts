@@ -31,11 +31,14 @@
  * (see `docs/architecture/architecture-map.md`).
  */
 
+import { singleLine } from '../export/safeText';
+import { scanReportOrientation } from '../export/scanReportOrientation';
 import { sheetStyle } from '../render/measure/mapSheetExportOptions';
 import { chunkFailureText, classifyLoadError } from './staleChunkReload';
 import { activeScanPositionSteps } from './measurementPositionSteps';
 import { pointBasisLine } from '../export/exportSummary';
-import { sourceInterpretationOf, type SourceInterpretationRecord } from '../science/sourceInterpretation';
+import { producerClassesEditedInViewer } from '../export/fullResClassGuard';
+import { interpretationLevelText, sourceInterpretationOf, type SourceInterpretationRecord } from '../science/sourceInterpretation';
 import { footprintMetres } from '../report/reportFootprint';
 import type { Footprint } from '../report/reportFootprint';
 import { horizontalGroundRefusal, spatialContextFrom } from '../geo/SpatialContext';
@@ -57,8 +60,8 @@ import type { ScanService } from './ScanService';
 import type { loadReportEngine } from '../lazyChunks';
 import { streamingFormatToken } from '../render/streaming/StreamingSource';
 import { classificationCoverage } from '../render/class/classificationCoverage';
-import { cloudClassShareBasis, unclassifiedShare } from '../model/classShareBasis';
-import { truncationNote, truncationOf, truncationText } from '../io/truncation';
+import { cloudClassShareBasis, cloudHeldPoints, namesItsPoints, unclassifiedShare } from '../model/classShareBasis';
+import { truncationNote, truncationOf, truncationText, type Truncation } from '../io/truncation';
 import { annotationsOwnedByActive, measurementsOwnedByActive, type OwnershipView } from './measurementOwnership';
 import { withholdUnresolvedUp } from './layerUpFrames';
 import { measurementRowText } from './measureResultModel';
@@ -89,6 +92,17 @@ export function effectiveCrsName(crs: ResolvedCrs | null): string | undefined {
   return crs && (crs.kind === 'projected' || crs.kind === 'geographic')
     ? crs.name
     : undefined;
+}
+
+/** The report's CRS rows: name, linear unit, and the heights' unit when it differs from the grid's. */
+export function crsMetadataRows(
+  crs: ResolvedCrs | null,
+  label: string | undefined,
+): Pick<MetadataInputs, 'crsName' | 'crsUnit' | 'crsVerticalUnit'> {
+  if (!label) return {};
+  const v = spatialContextFrom(crs).verticalLinearUnit;
+  const other = v !== undefined && v !== 'unknown' && v !== crs?.linearUnit;
+  return { crsName: label, crsUnit: crs?.linearUnit, ...(other ? { crsVerticalUnit: v } : {}) };
 }
 
 /**
@@ -369,30 +383,34 @@ export function exportGeoContext(deps: ReportExportDeps): GeoExportContext {
  * The classification facts the dataset-summary row states beyond presence:
  * the share of ASPRS 0/1 codes (same rule as the on-screen scan report and the
  * Classify gate) and whether the viewer derived the classification. The share
- * is counted on the held points, which are a display sample when the loader
- * strided the file — the flag says so.
+ * is counted on the held points. The flag says when they are a display sample
+ * of the file, and the basis names all the points read of a truncated file
+ * held whole.
  */
 export function classificationShare(cloud: {
   readonly classification?: ArrayLike<number> | null;
   readonly classSample?: ClassSample;
   readonly pointCount: number;
   readonly declaredPointCount?: number;
+  readonly metadata?: { readonly truncation?: Truncation } | null;
   readonly classificationIsDerived?: boolean;
   readonly classificationProvenance?: string;
+  readonly classMark?: { readonly originUnknown?: boolean };
   readonly derivedMethod?: string;
-}): Pick<MetadataInputs, 'unclassifiedFraction' | 'unclassifiedOfDisplaySample' | 'unclassifiedBasis' | 'classificationDerived' | 'classificationCleared' | 'classificationMethod'> {
+}): Pick<MetadataInputs, 'unclassifiedFraction' | 'unclassifiedOfDisplaySample' | 'unclassifiedBasis' | 'classificationDerived' | 'classificationCleared' | 'classificationOriginUnknown' | 'classificationMethod'> {
   if (!cloud.classification || !(cloud.pointCount > 0)) return {};
   const { unclassified } = classificationCoverage(cloud.classification, cloud.pointCount);
   // On a reduced load the share is stated from the decoded records' classes
-  // while they are unedited (classShareBasis.ts), and names that basis.
+  // while they are unedited (classShareBasis.ts), and names that basis. The
+  // loaded display sample is named by the flag below instead.
   const basis = cloudClassShareBasis(cloud);
   return {
     unclassifiedFraction: basis?.fromSample ? unclassifiedShare(basis) : unclassified / cloud.pointCount,
-    ...(basis?.fromSample && basis.phrase ? { unclassifiedBasis: basis.phrase } : {}),
-    unclassifiedOfDisplaySample:
-      cloud.declaredPointCount !== undefined && cloud.declaredPointCount > cloud.pointCount,
-    ...(cloud.classificationIsDerived ? { classificationDerived: true, classificationMethod: cloud.derivedMethod } : {}),
+    ...(namesItsPoints(basis) ? { unclassifiedBasis: basis.phrase } : {}),
+    unclassifiedOfDisplaySample: cloudHeldPoints(cloud) === 'sample',
+    ...(cloud.classificationIsDerived ? { classificationDerived: true, classificationMethod: cloud.derivedMethod === undefined ? undefined : singleLine(cloud.derivedMethod) } : {}),
     ...(cloud.classificationProvenance === 'cleared' ? { classificationCleared: true } : {}),
+    ...(cloud.classificationProvenance === 'source' && cloud.classMark?.originUnknown ? { classificationOriginUnknown: true } : {}),
   };
 }
 
@@ -428,6 +446,9 @@ export async function generateReportPdf(templateId: string, deps: ReportExportDe
   // label to a frame that actually names coordinates (projected/geographic).
   const activeCrs = deps.crsCurrent();
   const activeCrsLabel = effectiveCrsName(activeCrs);
+  const crsRows = crsMetadataRows(activeCrs, activeCrsLabel);
+  // The producer's classes, edited by hand in the viewer, are not stated as the producer's.
+  const classesEditedInViewer = producerClassesEditedInViewer(staticCloud);
   let metadata: MetadataInputs;
   let exportFileStem: string;
   if (streamingCloud) {
@@ -480,7 +501,7 @@ export async function generateReportPdf(templateId: string, deps: ReportExportDe
         totalNodes: nodeCounts.known,
       },
       ...(elevationRange ? { elevationRange } : {}),
-      ...(activeCrsLabel ? { crsName: activeCrsLabel, crsUnit: activeCrs?.linearUnit } : {}),
+      ...crsRows,
       // Class-filter honesty — when a filter narrows the live view, disclose
       // it so the PDF's full-cloud figures aren't read as filter-scoped.
       ...(deps.classScopeStamp() ? { classScopeNote: deps.classScopeStamp() } : {}),
@@ -508,7 +529,7 @@ export async function generateReportPdf(templateId: string, deps: ReportExportDe
     metadata = {
       fileName: staticCloud.name,
       format: staticCloud.metadata?.interpretationLevel
-        ? `${staticCloud.sourceFormat.toUpperCase()} (${staticCloud.metadata.interpretationLevel}, read from content)`
+        ? `${staticCloud.sourceFormat.toUpperCase()} (${interpretationLevelText(staticCloud.metadata.interpretationLevel)}, read from content)`
         : staticCloud.sourceFormat.toUpperCase(),
       sourcePointCount: fileN,
       ...ext,
@@ -516,10 +537,11 @@ export async function generateReportPdf(templateId: string, deps: ReportExportDe
       hasIntensity: !!staticCloud.intensity,
       hasClassification: !!staticCloud.classification,
       ...classificationShare(staticCloud),
+      ...(classesEditedInViewer ? { classificationHandEdited: true } : {}),
       ...(staticCloud.classification && hasNoiseClassPoints(staticCloud.classification, staticCloud.pointCount) ? { heightIncludesNoise: true } : {}),
       ...(elevationRange ? { elevationRange } : {}),
       ...(upAxisRefusal ? { upAxisRefusal } : {}),
-      ...(activeCrsLabel ? { crsName: activeCrsLabel, crsUnit: activeCrs?.linearUnit } : {}),
+      ...crsRows,
       // Class-filter honesty — when a filter narrows the live view, disclose
       // it so the PDF's full-cloud figures aren't read as filter-scoped.
       ...(deps.classScopeStamp() ? { classScopeNote: deps.classScopeStamp() } : {}),
@@ -579,6 +601,8 @@ export async function generateReportPdf(templateId: string, deps: ReportExportDe
       hasClassification,
       classificationDerived: hasClassification && staticCloud.classificationIsDerived,
       classificationCleared: staticCloud.classificationProvenance === 'cleared',
+      classificationOriginUnknown: staticCloud.classificationProvenance === 'source' && staticCloud.classMark.originUnknown === true,
+      classificationHandEdited: classesEditedInViewer,
       attributes: [
         { name: 'RGB colour', present: staticCloud.colors !== undefined },
         { name: 'Intensity', present: staticCloud.intensity !== undefined },
@@ -604,6 +628,7 @@ export async function generateReportPdf(templateId: string, deps: ReportExportDe
   const terrain = staticCloud ? deps.terrainResult?.() ?? null : null;
   const captured = {
     scanQualityFacts,
+    ...(!scanQualityFacts && streamingCloud ? { scanQualityOmitted: 'streamed' as const } : {}),
     ...(terrain && staticCloud ? { terrainSummaryFacts: terrainSummaryFacts(terrain, staticCloud, deps.terrainAnalysedBasis?.()) } : {}),
     subtitle: metadata.fileName,
     visuals: [],          // user-pre-rendered Studio exports
@@ -672,7 +697,9 @@ export async function generateReportPdf(templateId: string, deps: ReportExportDe
   // The scan report follows the session's sheet style: Light and Dark take the sheet themes, Classic its own.
   const style = sheetStyle();
   const branding = style === 'classic' ? undefined : { theme: style === 'dark' ? 'sheet-dark' as const : 'sheet-light' as const };
-  const inputs = report.composeReportInputs({ ...captured, ...(branding ? { branding } : {}), templateId: validatedTemplateId, title: coverTitle, metadata });
+  const composed = report.composeReportInputs({ ...captured, ...(branding ? { branding } : {}), templateId: validatedTemplateId, title: coverTitle, metadata });
+  // Portrait, as before, unless landscape was picked beside the template.
+  const inputs = scanReportOrientation() === 'landscape' ? { ...composed, orientation: 'landscape' as const } : composed;
 
   const result = await report.generateReport(inputs);
   // The download filename now mirrors the template choice so the

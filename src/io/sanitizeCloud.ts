@@ -52,6 +52,7 @@ export interface CloudAttributes {
   colors?: Uint8Array;
   normals?: Float32Array;
   intensity?: Uint16Array;
+  sourceIntensity?: Float64Array;
   classification?: Uint8Array;
   classificationFlags?: Uint8Array;
   returnNumber?: Uint8Array;
@@ -64,6 +65,8 @@ export interface CloudAttributes {
   attributeInvalid?: Uint8Array;
   pointSourceId?: Uint16Array;
   gpsTime?: Float64Array;
+  rgb16?: Uint16Array;
+  nir?: Uint16Array;
 }
 
 /** Components per point for each attribute — the model's own layout. */
@@ -71,6 +74,7 @@ const ATTRIBUTE_WIDTH: Record<keyof CloudAttributes, number> = {
   colors: 3,
   normals: 3,
   intensity: 1,
+  sourceIntensity: 1,
   classification: 1,
   classificationFlags: 1,
   returnNumber: 1,
@@ -83,6 +87,8 @@ const ATTRIBUTE_WIDTH: Record<keyof CloudAttributes, number> = {
   attributeInvalid: 1,
   pointSourceId: 1,
   gpsTime: 1,
+  rgb16: 3,
+  nir: 1,
 };
 
 const ATTRIBUTE_KEYS = Object.keys(ATTRIBUTE_WIDTH) as (keyof CloudAttributes)[];
@@ -256,7 +262,7 @@ function compactValidRecords<C extends Coordinates, A extends CloudAttributes>(
   if (kept === 0) {
     throw new LoadError(
       'malformed-file',
-      `None of this file's ${count} points can be placed in space — every one ` +
+      `None of this file's ${count} points can be placed in space: every one ` +
         `carries a non-finite x/y/z (NaN or ±Infinity).`,
     );
   }

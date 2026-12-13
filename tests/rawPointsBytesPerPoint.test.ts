@@ -47,7 +47,7 @@ describe.each([false, true])('rawPointsBytesPerPoint matches the true allocRawPo
   it.each(FORMATS)(
     'PDRF $pdrf',
     ({ pdrf, extended, hasGpsTime, hasColor }) => {
-      const raw = allocRawPoints(COUNT, hasGpsTime, hasColor, extended, { pointSemantics });
+      const raw = allocRawPoints(COUNT, hasGpsTime, hasColor, extended, { pointSemantics, hasNir: pdrf === 8 || pdrf === 10 });
       // Worst-case colour cost (colors16 staging + narrowed colors coexisting)
       // is what the estimator charges; allocRawPoints only ever holds one of
       // the two at a time in this fresh-allocation state (colors16 only,

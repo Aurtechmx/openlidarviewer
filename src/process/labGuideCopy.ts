@@ -7,7 +7,7 @@
  * tests read the same strings.
  */
 
-import { interpolatedShareText, type FlowTerrainCaveat } from './flowTerrainCaveat';
+import { terrainVerdictText, type FlowTerrainCaveat } from './flowTerrainCaveat';
 
 export type LabId = 'flow-pulse' | 'terrain-access' | 'observatory';
 
@@ -19,9 +19,9 @@ export const LAB_NAME: Readonly<Record<LabId, string>> = {
 
 /** One line: what the lab is for, shown at its top and on its Analyse home row. */
 export const LAB_PURPOSE: Readonly<Record<LabId, string>> = {
-  'flow-pulse': 'See which way water would run downhill over the ground surface, which area drains to a point, and a rough peak flow for a rainfall you set.',
+  'flow-pulse': 'See which way water would run over the ground surface and which area drains to a point. Gives a rough peak flow for a rainfall you set.',
   'terrain-access': 'Screen a possible route over the ground for a vehicle or walker you describe. Not a safety guarantee.',
-  observatory: 'Shows what the scanner saw from each setup, what was hidden behind objects, and where another setup would help.',
+  observatory: 'Shows what each scanner setup saw and what stayed hidden behind objects.',
 };
 
 /** The numbered stages shown at the top of each lab, in order. */
@@ -35,7 +35,7 @@ export const LAB_STAGES: Readonly<Record<LabId, readonly string[]>> = {
 export const NEEDS_STATIONS = 'Needs scanner setups (station positions), for example from PTX files.';
 
 /** The text the lab shows in place of a refusal when the ground surface is missing. */
-export const NEEDS_GROUND = 'This lab reads the ground surface, which comes from a terrain run. Run terrain analysis here and the lab opens when it is done.';
+export const NEEDS_GROUND = 'This lab needs the ground surface from a terrain run. Run terrain analysis here and the lab opens when it is done.';
 
 export interface ReadinessItem {
   readonly label: string;
@@ -72,8 +72,8 @@ export function labReadiness(
         : unitsKnown
           ? 'Distances and heights are in known units.'
           : ta
-            ? 'Missing: grades and distances need known units. Assign a coordinate system to the scan.'
-            : 'Not known: areas are withheld, and so are peak-flow estimates; cell counts still work. A scan in geographic degrees with no known latitude does not run.',
+            ? 'Missing: grades and distances need known units. Set the coordinate system in the Inspector, then run terrain again.'
+            : 'Not known: areas are withheld, and so are peak-flow estimates; cell counts still work. Assign a coordinate system with known units to the scan, then run terrain analysis again. A scan in geographic degrees with no known latitude does not run.',
     },
   ];
 }
@@ -87,7 +87,7 @@ function groundItem(ground: boolean, caveat: FlowTerrainCaveat | null): Readines
   const label = 'Ground surface (terrain run)';
   if (!ground) return { label, met: false, blocking: true, note: 'Missing: no terrain run yet.' };
   if (caveat) {
-    return { label, met: false, blocking: false, note: `${caveat.verdict} terrain run: ${interpolatedShareText(caveat)}.` };
+    return { label, met: false, blocking: false, note: `Terrain verdict: ${terrainVerdictText(caveat)}.` };
   }
   return { label, met: true, blocking: true, note: 'Read from the latest terrain run.' };
 }

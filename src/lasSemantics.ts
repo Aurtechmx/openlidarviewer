@@ -115,6 +115,25 @@ export function classificationName(code: number, pdrf: number): string {
   return `Reserved (${code})`;
 }
 
+/** Codes a hand edit never assigns: created (never classified), key-point or reserved, and overlap or reserved. */
+const NOT_ASSIGNABLE: ReadonlySet<number> = new Set([0, 8, 12]);
+
+/**
+ * The classes a hand edit can give a point under a point format, named as
+ * {@link classificationName} names them, so the picker and the legend agree.
+ * Formats 6 to 10 offer every defined extended class; formats 0 to 5 only the
+ * classes their table defines. With no known format (a PLY or XYZ scan) only
+ * the codes both tables define the same way are offered, since the file a
+ * later export writes decides which table applies.
+ */
+export function assignableClasses(pdrf: number | undefined): ReadonlyArray<{ readonly code: number; readonly name: string }> {
+  const extended = pdrf !== undefined && isExtendedPdrf(pdrf);
+  const table = extended ? EXTENDED_CLASS_NAMES : LEGACY_CLASS_NAMES;
+  return Object.keys(table).map(Number)
+    .filter((code) => !NOT_ASSIGNABLE.has(code) && classAllocation(code, extended ? 6 : 1) === 'defined')
+    .map((code) => ({ code, name: table[code] }));
+}
+
 const LEGACY_RESERVED = 'Reserved for ASPRS Definition';
 
 /**

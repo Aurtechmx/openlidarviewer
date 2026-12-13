@@ -230,7 +230,7 @@ describe('streaming data still refining', () => {
 describe('classification prerequisites', () => {
   it('holds classification at review while the physical scale is unconfirmed', () => {
     const unitless = readyInput({
-      scans: [scan({ crs: null, classification: 'none', classificationProvenance: 'none' })],
+      scans: [scan({ crs: null, classification: 'partial', classificationProvenance: 'producer' })],
       spatial: spatialContextFrom(null),
     });
     const p = preflightFor('classify', unitless);
@@ -254,6 +254,45 @@ describe('classification prerequisites', () => {
     expect(p.status).toBe('review');
     expect(codes(p)).toContain('NEEDS_CLASSIFICATION');
     expect(actions(p)).toContain('classify-scan');
+  });
+
+  it('refuses Fill unclassified on a scan with no classes and offers Auto-classify instead', () => {
+    const p = preflightFor('classify', readyInput({ scans: [scan({ classification: 'none', classificationProvenance: 'none', groundClassified: false, hasBuildingClass: false })] }));
+    expect(p.status).toBe('blocked');
+    expect(codes(p)).toEqual(['NO_FILE_CLASSES']);
+    expect(actions(p)).toEqual(['auto-classify-instead']);
+    expect(p.remediations[0]).toMatchObject({ label: 'Use Auto-classify instead' });
+    expect(p.remediations[0]!.note).toBeDefined();
+  });
+
+  it('offers no derive on a derived scan from the Fill unclassified row', () => {
+    const p = preflightFor('classify', readyInput({ scans: [scan({ classification: 'full', classificationProvenance: 'derived', groundClassified: false, hasBuildingClass: false })] }));
+    expect(codes(p)).toEqual(['CLASSES_DERIVED']);
+    expect(actions(p)).toEqual([]);
+  });
+
+  it('offers no derive where derived classes cannot lift the row: ground and buildings', () => {
+    const derived = readyInput({ scans: [scan({ classification: 'full', classificationProvenance: 'derived', groundClassified: false, hasBuildingClass: false })] });
+    const dtm = preflightFor('terrain-dtm', derived);
+    expect(codes(dtm)).toContain('GROUND_DERIVED');
+    expect(actions(dtm)).not.toContain('classify-scan');
+    const footprints = preflightFor('building-footprints', derived);
+    expect(codes(footprints)).toContain('NO_BUILDING_CLASS');
+    expect(actions(footprints)).toEqual([]);
+  });
+
+  it('never offers Auto-classify where its own run refuses: file classes are live', () => {
+    const classified = readyInput({ scans: [scan({ classification: 'full', classificationProvenance: 'producer', groundClassified: false, hasBuildingClass: false })] });
+    const dtm = preflightFor('terrain-dtm', classified);
+    expect(codes(dtm)).toContain('GROUND_DERIVED');
+    expect(actions(dtm)).not.toContain('classify-scan');
+    const footprints = preflightFor('building-footprints', classified);
+    expect(codes(footprints)).toContain('NO_BUILDING_CLASS');
+    expect(actions(footprints)).not.toContain('classify-scan');
+    const fill = preflightFor('classify', classified);
+    expect(fill.status).toBe('blocked');
+    expect(codes(fill)).toEqual(['ALREADY_CLASSIFIED']);
+    expect(actions(fill)).toEqual([]);
   });
 });
 

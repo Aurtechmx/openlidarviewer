@@ -9,6 +9,46 @@
 export interface CompareChoice {
   readonly id: string;
   readonly name: string;
+  /** Whole-file SHA-256 of the scan's source (hex), once it has been computed. */
+  readonly sha256?: string | null;
+}
+
+/** Lower-case hex of a SHA-256, with any `sha256:` prefix removed; null when it is not one. */
+export function sha256Hex(digest: string | null | undefined): string | null {
+  const hex = (digest ?? '').replace(/^sha256:/i, '').toLowerCase();
+  return /^[0-9a-f]{64}$/.test(hex) ? hex : null;
+}
+
+/** The shortest prefix length (8 or more) that tells every distinct digest apart. */
+export function distinctPrefixLength(hexes: readonly string[], min = 8): number {
+  const unique = [...new Set(hexes)];
+  for (let n = min; n < 64; n++) if (new Set(unique.map((h) => h.slice(0, n))).size === unique.length) return n;
+  return 64;
+}
+
+export const fileBase = (name: string): string => name.split(/[\\/]/).pop() ?? name;
+
+/**
+ * Picker labels for the loaded clouds. A file name shared by two or more clouds
+ * gets a suffix: a prefix of its whole-file SHA-256, lengthened until the
+ * same-named clouds differ, or, while a digest is pending (or two clouds hold
+ * the same bytes), its place among them in load order, e.g. "tile.las (2)".
+ */
+export function compareChoiceLabels(choices: readonly CompareChoice[]): Map<string, string> {
+  const groups = new Map<string, CompareChoice[]>();
+  for (const c of choices) groups.set(fileBase(c.name), [...(groups.get(fileBase(c.name)) ?? []), c]);
+  const labels = new Map<string, string>();
+  for (const group of groups.values()) {
+    if (group.length < 2) { labels.set(group[0].id, group[0].name); continue; }
+    const hexes = group.map((c) => sha256Hex(c.sha256));
+    const unique = hexes.filter((h): h is string => h !== null && hexes.indexOf(h) === hexes.lastIndexOf(h));
+    const n = distinctPrefixLength(unique);
+    group.forEach((c, i) => {
+      const h = hexes[i];
+      labels.set(c.id, `${c.name} (${h && unique.includes(h) ? `sha256 ${h.slice(0, n)}` : i + 1})`);
+    });
+  }
+  return labels;
 }
 
 export interface ComparePairSelection {
@@ -174,11 +214,12 @@ export function createComparePairPicker(doc: Document = document): ComparePairPi
   for (const s of [before, after]) s.addEventListener('change', () => listeners.forEach((cb) => cb()));
 
   const fill = (select: HTMLSelectElement, choices: readonly CompareChoice[], keep: string, fallback: string): void => {
+    const labels = compareChoiceLabels(choices);
     select.replaceChildren(
       ...choices.map((c) => {
         const o = doc.createElement('option');
         o.value = c.id;
-        o.textContent = c.name;
+        o.textContent = labels.get(c.id) ?? c.name;
         return o;
       }),
     );

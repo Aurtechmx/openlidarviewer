@@ -20,7 +20,7 @@ export interface BandError {
   readonly grade: EvidenceGrade;
   /** Held-out points that fell in cells of this band. */
   readonly count: number;
-  /** Root-mean-square vertical residual, source linear units. NaN if count 0. */
+  /** Root-mean-square vertical residual, in the report's {@link ValidationReport.residualUnit}. NaN if count 0. */
   readonly rmse: number;
   /** Mean absolute vertical residual. NaN if count 0. */
   readonly mae: number;
@@ -156,6 +156,16 @@ export interface ValidationReport {
    * classification that could not be produced.
    */
   readonly unavailableReason: string | null;
+  /**
+   * The unit every residual figure here is in: rmse, mae, p95, bias, nmad and
+   * the per-band, per-slope and per-zone figures. `'m'` when the vertical
+   * scale is known, either from the declared vertical unit or, when none is
+   * declared, from the horizontal unit, so the residuals were converted to
+   * metres; `'source-z'` otherwise, so they stay in the source Z unit. Stamped by
+   * the terrain core, which alone knows whether the scale resolved; absent on
+   * a report built without it, which no writer may read as metres.
+   */
+  readonly residualUnit?: 'm' | 'source-z';
   /** Root-mean-square vertical residual across all covered held-out points. */
   readonly rmse: number;
   /** Mean absolute residual. */
@@ -179,6 +189,8 @@ export interface ValidationReport {
   readonly uncoveredCount: number;
   /** The hold-out fraction actually used. */
   readonly holdoutFraction: number;
+  /** The void fill the rebuilt surface got; absent when nothing was rebuilt. */
+  readonly fillExecuted?: 'idw' | 'geodesic';
   /** Per-band breakdown, ordered solid → dashed → gap. */
   readonly perBand: ReadonlyArray<BandError>;
   /** RMSE/MAE stratified by local slope (flat / moderate / steep). */
@@ -197,6 +209,12 @@ export interface ValidationReport {
   readonly samples?: ReadonlyArray<ConfidenceSample>;
   /** Ordered, human-readable caveats. */
   readonly warnings: string[];
+  /**
+   * The caveats of the surface the hold-out refits from the training returns.
+   * They are also at the end of `warnings`; kept apart so a deliverable can say
+   * they describe that surface, not the delivered DTM.
+   */
+  readonly refitWarnings?: readonly string[];
 }
 
 /**

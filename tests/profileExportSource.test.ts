@@ -43,7 +43,7 @@ describe('the source a profile export names', () => {
   it('keeps the scan the profile was measured on, whichever scan is selected', () => {
     for (const active of ['v1', 'v2', 'v1'] as const) {
       expect(profileExportContext(onLas, scene(active))).toEqual({
-        crs: 'EPSG:32613 — WGS 84 / UTM zone 13N',
+        crs: 'WGS 84 / UTM zone 13N (EPSG:32613)',
         verticalDatum: 'NAVD88',
         scanName: 'terrain-access-utm',
       });
@@ -96,7 +96,7 @@ describe('the source a profile export names', () => {
 
   it('withholds a profile picked across scans in different coordinate systems', () => {
     const r = profileExportContext({ pickLayers: ['las', 'ply'] }, scene('v1'));
-    expect(r.refused).toMatch(/terrain-access-utm \(EPSG:32613 — WGS 84 \/ UTM zone 13N\) and tiny \(no CRS\)/);
+    expect(r.refused).toMatch(/terrain-access-utm \(WGS 84 \/ UTM zone 13N \(EPSG:32613\)\) and tiny \(no CRS\)/);
   });
 
   it('names both scans when they share a coordinate system', () => {
@@ -154,7 +154,17 @@ describe('the source a profile export names', () => {
 
   it('resolves a non-active scan in its own CRS, not the active one', () => {
     const r = profileExportContext({ pickLayers: ['las'] }, scene('v2', { crsOf: () => estonia }));
-    expect(r.crs).toBe('EPSG:3301 — Estonian Coordinate System of 1997');
+    expect(r.crs).toBe('Estonian Coordinate System of 1997 (EPSG:3301)');
+  });
+
+  it('states the EPSG code once when the resolved name already carries it', () => {
+    const named = { kind: 'projected', epsg: 2992, name: 'NAD83 / Oregon GIC Lambert (ft) (EPSG:2992)' } as unknown as ResolvedCrs;
+    const r = profileExportContext({ pickLayers: ['las'] }, scene('v1', { activeCrs: () => named }));
+    expect(r.crs).toBe('NAD83 / Oregon GIC Lambert (ft) (EPSG:2992)');
+    const bare = { kind: 'projected', epsg: 32613, name: 'EPSG:32613' } as unknown as ResolvedCrs;
+    expect(profileExportContext({ pickLayers: ['las'] }, scene('v1', { activeCrs: () => bare })).crs).toBe('EPSG:32613');
+    const near = { kind: 'projected', epsg: 3261, name: 'Grid (EPSG:32613)' } as unknown as ResolvedCrs;
+    expect(profileExportContext({ pickLayers: ['las'] }, scene('v1', { activeCrs: () => near })).crs).toBe('Grid (EPSG:32613) (EPSG:3261)');
   });
 });
 
@@ -173,5 +183,15 @@ describe('the layer name button on a phone', () => {
     const css = readFileSync(join(import.meta.dirname, '..', 'src', 'styles', '65-mobile-touch.css'), 'utf8');
     expect(css).toContain('.olv-layer-name { min-height: 44px; min-width: 3rem; }');
     expect(css).toContain('.olv-layer-crs { max-width: 3.5rem; }');
+  });
+});
+
+describe('a depth frame on the profile sheet', () => {
+  it('withholds the sheet with a reason when the heights point down', () => {
+    const depth = { ...utm, verticalAxisDown: true } as unknown as ResolvedCrs;
+    const one = scene('v1', { clouds: () => ['v1'], activeCrs: () => depth, crsOf: () => depth });
+    const out = profileExportContext(onLas, one);
+    expect(out.refused).toMatch(/^Not exported: .*depths \(positive down\)/);
+    expect(profileWorkbenchSource(onLas, one).refused).toBeUndefined();
   });
 });

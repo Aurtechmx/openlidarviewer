@@ -71,7 +71,7 @@ function currentRank(claimId: string): number {
  */
 export function governingClaim(claimIds: readonly string[]): string {
   if (claimIds.length === 0) {
-    throw new Error('governingClaim: no constituent claims — an artifact must declare what it contains');
+    throw new Error('governingClaim: no constituent claims. An artifact must declare what it contains');
   }
   const unique = [...new Set(claimIds)];
   let best = unique[0];

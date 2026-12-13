@@ -47,6 +47,13 @@ describe('unit labels follow the spatial context', () => {
     expect(u.note).toMatch(/not resolved/);
   });
 
+  it('Web Mercator says its grid units are not ground metres, not that the unit is unknown', () => {
+    const u = workplaneUnits(ctx('metre', 1, { epsg: 3857 }));
+    expect(u.horizontal).toBe('units');
+    expect(u.note).toMatch(/^Web Mercator grid units are not ground metres/);
+    expect(u.note).not.toMatch(/not resolved/);
+  });
+
   it('geographic degrees are not metric', () => {
     const u = workplaneUnits(ctx('unknown', 1, { isGeographic: true, epsg: 4326 }));
     expect(u.horizontal).toBe('units');

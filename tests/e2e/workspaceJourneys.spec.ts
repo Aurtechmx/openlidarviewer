@@ -85,6 +85,16 @@ const placeDistance = placeTestDistance;
 
 const terrainDigest = terrainResultDigest;
 
+/**
+ * The active scan's name: exactly one layer name button is pressed (the
+ * Inspector marks the active row with aria-pressed="true").
+ */
+async function pressedScanName(page: Page): Promise<string> {
+  const pressed = page.locator('.olv-layer .olv-layer-name[aria-pressed="true"]');
+  await expect(pressed).toHaveCount(1);
+  return ((await pressed.textContent()) ?? '').trim();
+}
+
 test.describe('workspace journeys', () => {
   test.slow();
 
@@ -226,7 +236,8 @@ test.describe('workspace journeys', () => {
     await page.locator('.olv-add-dataset-row').click();
     await (await chooser).setFiles(MULTICHUNK);
     await expect(page.locator('.olv-layer')).toHaveCount(2, { timeout: 60_000 });
-    const activeBefore = await page.evaluate(() => document.querySelector('.olv-layer.is-active .olv-layer-name')?.textContent ?? null);
+    const activeBefore = await pressedScanName(page);
+    expect(activeBefore.length, 'one scan is active before Focus').toBeGreaterThan(0);
 
     await page.mouse.move(1, 1); // a hover tip left by the last click would cover the toggle
     await shelf(page).locator('.olv-results-toggle').click();
@@ -234,7 +245,7 @@ test.describe('workspace journeys', () => {
     await expect(row).toHaveClass(/is-other-source/, { timeout: 5_000 });
     await expect(row.locator('.olv-results-meta')).toContainText('From dense-grid.ply');
     await row.locator('.olv-results-focus').click();
-    const activeAfter = await page.evaluate(() => document.querySelector('.olv-layer.is-active .olv-layer-name')?.textContent ?? null);
+    const activeAfter = await pressedScanName(page);
     expect(activeAfter).toBe(activeBefore);
     await expectWorkspaceRules(page);
   });

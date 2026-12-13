@@ -207,7 +207,7 @@ async function openPanel(
   return { ...made, panel: made.root.one('olv-quality-pop') };
 }
 
-describe('Speed ↔ Quality control — live rendering state', () => {
+describe('Speed ↔ Quality control: live rendering state', () => {
   it('shows EDL and antialiasing checked when the renderer has them on at a low stop', async () => {
     const { control, root } = await makeControl(
       { ...DEFAULT_QUALITY_PREFERENCE, auto: false, position: QUALITY_MIN, overrides: {} },
@@ -233,7 +233,7 @@ describe('Speed ↔ Quality control — live rendering state', () => {
   });
 });
 
-describe('Speed ↔ Quality control — header lift', () => {
+describe('Speed ↔ Quality control: header lift', () => {
   it('releases the header lift when disposed while open, leaving no entry behind', async () => {
     const { HEADER_LIFT_CLASS, setHeaderPopoverOpen } = await import('../src/ui/headerLift');
     const header = new FakeEl('header');

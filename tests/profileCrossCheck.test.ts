@@ -98,8 +98,13 @@ function readSeries(path: string): ReferenceSeries {
 
 const RAMP_CLOUD = resolve(DIR, 'profile-ramp.csv');
 const SCATTER_CLOUD = resolve(DIR, 'profile-scatter.csv');
-const RAMP_REF = resolve(DIR, 'profile-ramp__profile.csv');
-const SCATTER_REF = resolve(DIR, 'profile-scatter__profile.csv');
+// The 2026-12-09 re-run, made with the rule that only points between the
+// line ends feed a station. The outputs beside the fixtures are the
+// MEAS-PROFILE-OGR-R-CORRIDOR study's own and predate that rule: on the
+// scatter fixture four cap returns fed stations 0 and 240 there.
+const RERUN = resolve(DIR, 'rerun-2026-12-09');
+const RAMP_REF = resolve(RERUN, 'profile-ramp__profile.csv');
+const SCATTER_REF = resolve(RERUN, 'profile-scatter__profile.csv');
 
 const rampProfile = (percentile: number) =>
   sampleProfile({

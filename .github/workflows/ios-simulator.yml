@@ -50,6 +50,8 @@ jobs:
   mobile-safari:
     name: Mobile Safari on an iOS simulator
     runs-on: macos-26-intel
+    permissions:
+      contents: read
     timeout-minutes: 45
     env:
       OLV_WDA_DERIVED_DATA: ${{ github.workspace }}/wda-derived-data

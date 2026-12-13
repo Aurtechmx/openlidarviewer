@@ -56,8 +56,9 @@ describe('LAS acquisition fields round trip', () => {
       userData: Uint8Array.from([9, 0, 200, 255]),
       scanDirection: Uint8Array.from([0, 1, 1, 0]),
       edgeOfFlightLine: Uint8Array.from([1, 0, 1, 0]),
-      returnNumber: Uint8Array.from([1, 2, 3, 7]),
-      returnCount: Uint8Array.from([1, 3, 3, 7]),
+      // 5 is the highest return LAS 1.2 defines.
+      returnNumber: Uint8Array.from([1, 2, 3, 5]),
+      returnCount: Uint8Array.from([1, 3, 3, 5]),
     });
     const out = await read(writeLas(g), 'l.las');
     expect(Array.from(out.scanAngle!)).toEqual([-12, 46, -90, 90]);
@@ -65,8 +66,8 @@ describe('LAS acquisition fields round trip', () => {
     expect(Array.from(out.scanDirection!)).toEqual([0, 1, 1, 0]);
     expect(Array.from(out.edgeOfFlightLine!)).toEqual([1, 0, 1, 0]);
     // The direction/edge bits share the return byte without disturbing it.
-    expect(Array.from(out.returnNumber!)).toEqual([1, 2, 3, 7]);
-    expect(Array.from(out.returnCount!)).toEqual([1, 3, 3, 7]);
+    expect(Array.from(out.returnNumber!)).toEqual([1, 2, 3, 5]);
+    expect(Array.from(out.returnCount!)).toEqual([1, 3, 3, 5]);
   });
 
   it('absent fields still write 0 in both layouts', async () => {

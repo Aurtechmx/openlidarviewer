@@ -31,6 +31,7 @@
 import { el } from '../dom';
 import { buildTablist, type Tablist } from '../tablist';
 import { publishGutterWidth } from './scrollbarGutter';
+import { ICON_TAB_ANALYSE, ICON_TAB_DATA, ICON_TAB_EXPORT, ICON_TAB_TOOLS } from './workspaceTabIcons';
 
 /** The semantic workspace modes, in display order. */
 export type WorkspaceMode = 'data' | 'work' | 'analyse' | 'output';
@@ -40,6 +41,8 @@ interface ModeDef {
   readonly label: string;
   /** Hover text saying what the tab holds, so the four labels are not a guess. */
   readonly title: string;
+  /** The line icon in the tab's dot on the tab track. */
+  readonly icon: string;
 }
 
 /**
@@ -55,10 +58,10 @@ interface ModeDef {
  * gain, so `work` still means the Tools tab and `output` the Export tab.
  */
 const MODES: readonly ModeDef[] = [
-  { id: 'data', label: 'Data', title: 'What the scan is: its layers, the classes it carries and where it came from.' },
-  { id: 'work', label: 'Tools', title: 'What you do to it: measure, inspect, annotate, clip.' },
-  { id: 'analyse', label: 'Analyse', title: 'Each analysis for the scan, with its status and what it needs.' },
-  { id: 'output', label: 'Export', title: 'Write the scan, the rasters, the reports and the session out.' },
+  { id: 'data', label: 'Data', title: 'The scan\'s layers, the classes it carries and where it came from.', icon: ICON_TAB_DATA },
+  { id: 'work', label: 'Tools', title: 'Measure, inspect, annotate and clip the scan.', icon: ICON_TAB_TOOLS },
+  { id: 'analyse', label: 'Analyse', title: 'Each analysis for the scan, with its status and what it needs.', icon: ICON_TAB_ANALYSE },
+  { id: 'output', label: 'Export', title: 'Write the scan, the rasters, the reports and the session out.', icon: ICON_TAB_EXPORT },
 ];
 
 const MODE_IDS: readonly WorkspaceMode[] = MODES.map((m) => m.id);
@@ -118,6 +121,11 @@ export function workspaceModeTitle(m: WorkspaceMode): string {
   return MODES.find((d) => d.id === m)?.title ?? '';
 }
 
+/** The line icon a mode's tab shows in its dot. */
+export function workspaceModeIcon(m: WorkspaceMode): string {
+  return MODES.find((d) => d.id === m)?.icon ?? '';
+}
+
 /** `true` when `v` is one of the four workspace modes. */
 export function isWorkspaceMode(v: unknown): v is WorkspaceMode {
   return typeof v === 'string' && (MODE_IDS as readonly string[]).includes(v);
@@ -155,9 +163,12 @@ export class DesktopWorkspace {
     this._storage = resolveStorage(opts.storage);
     this._mode = this._initialMode(opts.initialMode ?? 'data');
 
-    // ── tablist (the segmented mode selector) ────────────────────────────────
+    // ── tablist (the mode selector, drawn as a step track) ───────────────────
+    // The four modes are the order of work, so the tabs are the track: the
+    // tabs before the current one are lit. Every tab stays selectable.
     this._tablist = buildTablist<WorkspaceMode>({
       items: MODES,
+      track: MODE_IDS,
       tablistClassName: 'olv-ws-tabs',
       tablistLabel: 'Workspace',
       tabClassName: 'olv-ws-tab',

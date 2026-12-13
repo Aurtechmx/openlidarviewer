@@ -1,7 +1,9 @@
 # Impact records
 
-**This container is empty. No institutional use, research output or citation has
-been recorded.** `summary.json` counts zero and says so.
+This container is empty. No institutional use, research output or citation has
+been recorded, and `summary.json` records a count of zero. A verified record by
+project members counts in `countedRecords` and `byProjectMembers`; `byOthers`
+stays 0 until someone outside the project uses the software.
 
 `records/` holds one record, `EXAMPLE-RESEARCH-OUTPUT.impact.json`, prefixed
 `EXAMPLE-` and marked `example: true`. It is a filled-in template.
@@ -22,23 +24,19 @@ been recorded.** `summary.json` counts zero and says so.
 What happened, who it happened at, and a source a stranger can resolve: a DOI,
 an arXiv id, a PubMed id, an ISBN, a handle, a Software Heritage identifier, or
 an https URL with an independent archive snapshot beside it. Plus how the source
-was checked, by what method and on what date, and whether the work was done by
-this project's own members.
+was checked: who checked it (`verification.by`), by what method, and on what
+date (`verifiedAt`, left out only when the method is `not-verified`), and
+whether the work was done by this project's own members.
 
 ## What the verifier refuses
 
 A record with no verifiable source may not sit at status `verified`. The
-vocabulary keeps `personal-communication` and `unpublished` so a record can say
-honestly what it is; those simply never reach a count. It also refuses a
+vocabulary keeps `personal-communication` and `unpublished` so a record can state
+what it is; those never reach a count. It also refuses a
 verified URL with no archive snapshot, a "verified" status next to a
-`not-verified` method, a self-report standing in for verification, our own
-authorship filed as institutional adoption, and the same source recorded twice.
+`not-verified` method, a self-report standing in for verification, a record
+that does not say who checked it, a date later than today in UTC, our own authorship
+filed as institutional adoption, and the same source recorded twice.
 
 It does not fetch anything: a DOI that passes the shape check here has not been
 resolved by the script, and the record names who resolved it and when.
-
-## Why the bar is here
-
-An unverifiable claim of impact is worse than none. It spends exactly the
-credibility that the rest of this repository's evidence discipline exists to
-earn, and it is the easiest sentence in the world to write.

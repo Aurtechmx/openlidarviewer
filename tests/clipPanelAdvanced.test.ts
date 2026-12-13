@@ -32,6 +32,19 @@ async function make() {
   return { panel, root, applied, find, pill, wait: CLIP_COUNT_DEBOUNCE_MS, setKept: (k: number) => { kept = k; } };
 }
 
+describe('Fit to scan with every scan hidden', () => {
+  it('says why the box did not change', async () => {
+    const { ClipPanel } = await import('../src/ui/ClipPanel');
+    const applied: (ClipBox | null)[] = [];
+    const panel = new ClipPanel({ onApply: (c) => applied.push(c), fitBounds: () => null, keptCount: () => null });
+    const root = panel.element as unknown as FakeEl;
+    const before = applied.length;
+    root.querySelectorAll('.olv-bc-pill').find((b) => b.textContent === 'Fit to scan')!.click();
+    expect(applied).toHaveLength(before);
+    expect(root.querySelectorAll('.olv-clip-readout')[0]!.textContent).toBe('Show a scan to fit the box to it.');
+  });
+});
+
 describe('Clip page: Advanced disclosure', () => {
   it('holds all six numeric fields, collapsed by default', async () => {
     const t = await make();

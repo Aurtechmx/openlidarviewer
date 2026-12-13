@@ -22,6 +22,13 @@ import type { CopcMetadata, CopcHeaderInfo, CopcInfo } from './copcTypes';
 /** Offset of the COPC `info` VLR payload: 375 header + 54 VLR header. */
 const INFO_VLR_PAYLOAD_OFFSET = 429;
 
+/** Offset of the LAS Global Encoding field (uint16). */
+const GLOBAL_ENCODING_OFFSET = 6;
+/** Global Encoding bit 0: GPS time is Adjusted Standard GPS Time. */
+const GLOBAL_ENCODING_GPS_STANDARD = 0x1;
+/** Global Encoding bit 3: the return numbers are synthetic. */
+const GLOBAL_ENCODING_SYNTHETIC_RETURNS = 0x8;
+
 /** The minimum head-slice length: header + info VLR header + info payload. */
 const MIN_HEAD_BYTES = INFO_VLR_PAYLOAD_OFFSET + 160;
 
@@ -47,7 +54,7 @@ export function parseCopcMetadata(headSlice: ArrayBuffer): CopcMetadata {
   if (pdrf !== 6 && pdrf !== 7 && pdrf !== 8) {
     throw new LoadError(
       'malformed-file',
-      `COPC requires point data record format 6, 7, or 8 — this file is ${pdrf}.`,
+      `COPC requires point data record format 6, 7, or 8: this file is ${pdrf}.`,
     );
   }
 
@@ -114,6 +121,10 @@ export function parseCopcMetadata(headSlice: ArrayBuffer): CopcMetadata {
     ? parseCrsFromVlrs(headSlice, headerSize, numVlr)
     : null;
 
+  // LAS Global Encoding: bit 0 names the GPS time convention, bit 3 declares
+  // the return numbers synthetic. COPC is LAS 1.4, where both bits are defined.
+  const globalEncoding = view.getUint16(GLOBAL_ENCODING_OFFSET, true);
+
   const header: CopcHeaderInfo = {
     pointDataRecordFormat: pdrf,
     pointRecordLength,
@@ -125,6 +136,8 @@ export function parseCopcMetadata(headSlice: ArrayBuffer): CopcMetadata {
     hasRgb: pdrf === 7 || pdrf === 8,
     hasGpsTime: true,
     crs,
+    gpsTimeType: (globalEncoding & GLOBAL_ENCODING_GPS_STANDARD) !== 0 ? 'adjusted-standard' : 'week',
+    syntheticReturnNumbers: (globalEncoding & GLOBAL_ENCODING_SYNTHETIC_RETURNS) !== 0,
   };
 
   // --- COPC info VLR payload -------------------------------------------------

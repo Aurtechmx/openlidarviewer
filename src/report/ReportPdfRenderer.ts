@@ -52,13 +52,16 @@ import {
 } from '../winAnsiText';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Layout constants — letter portrait, 0.6 inch margins.
+// Layout constants: letter, portrait unless the inputs ask for landscape,
+// 0.6 inch margins. The page size is set by `usePage` at the start of each
+// render; renders run one at a time (see `renderReportPdf`), so a render
+// never sees another's page.
 // ─────────────────────────────────────────────────────────────────────────────
 
-const PAGE_WIDTH = 612;        // 8.5 in × 72
-const PAGE_HEIGHT = 792;       // 11  in × 72
+let PAGE_WIDTH = 612;          // 8.5 in × 72
+let PAGE_HEIGHT = 792;         // 11  in × 72
 const MARGIN = 44;             // ~0.6 in
-const CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
+let CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
 const FOOTER_HEIGHT = 32;
 const BODY_FONT_SIZE = 10;
 const HEADER_FONT_SIZE = 14;
@@ -83,7 +86,17 @@ const TITLE_FONT_SIZE = 28;
 // ─────────────────────────────────────────────────────────────────────────────
 const GRID_COLUMNS = 12;
 const GRID_GUTTER = 8;
-const GRID_TRACK_WIDTH = (CONTENT_WIDTH - GRID_GUTTER * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
+let GRID_TRACK_WIDTH = (CONTENT_WIDTH - GRID_GUTTER * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
+
+/** Set the page for the render about to start: Letter, turned for landscape. */
+function usePage(orientation: ReportInputs['orientation']): void {
+  [PAGE_WIDTH, PAGE_HEIGHT] = orientation === 'landscape' ? [792, 612] : [612, 792];
+  CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
+  GRID_TRACK_WIDTH = (CONTENT_WIDTH - GRID_GUTTER * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
+}
+
+/** The render in progress, so the next one waits for it and its page size. */
+let rendering: Promise<unknown> = Promise.resolve();
 
 /** x-coordinate for the left edge of column `n` (1-based). */
 function gridX(column: number): number {
@@ -139,6 +152,10 @@ type OnNewPage = (cursor: PageCursor) => PageCursor;
  */
 const SOURCE_METADATA_SECTION_CAP = 120_000;
 
+/** The Scan quality section's one line on a streamed scan, where its facts are not built. */
+export const SCAN_QUALITY_STREAMED_NOTE =
+  'Left out for a streamed scan: this section is built only for a scan opened without streaming.';
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Public entry
 // ─────────────────────────────────────────────────────────────────────────────
@@ -147,7 +164,16 @@ const SOURCE_METADATA_SECTION_CAP = 120_000;
  * Render a report to a PDF blob. The template determines section order;
  * the inputs supply the data each section needs.
  */
-export async function renderReportPdf(
+export function renderReportPdf(
+  inputs: ReportInputs,
+  template: ReportTemplate,
+): Promise<ReportResult> {
+  const run = rendering.then(() => { usePage(inputs.orientation); return renderOnPage(inputs, template); });
+  rendering = run.catch(() => undefined);
+  return run;
+}
+
+async function renderOnPage(
   inputs: ReportInputs,
   template: ReportTemplate,
 ): Promise<ReportResult> {
@@ -654,7 +680,7 @@ function drawProfileChart(
   // scaled, measurable section. (Convention: an undisclosed VE is the single
   // most common way a profile thumbnail misleads.)
   const caption =
-    'Schematic section — vertical scale auto-fit (exaggerated), not to scale. ' +
+    'Schematic section: vertical scale auto-fit (exaggerated), not to scale. ' +
     'Read length and grade from the values above, not off the curve.';
   const capY = bottom - 9;
   let y = capY;
@@ -1147,7 +1173,7 @@ function renderProvenance(
   cursor = drawLabelValueRow(
     cursor,
     'Capture type',
-    `${p.label} — ${p.confidence} confidence`,
+    `${p.label}: ${p.confidence} confidence`,
     body,
     bold,
     ctx,
@@ -1170,9 +1196,10 @@ function renderProvenance(
     cursor = { page: cursor.page, y: cursor.y - 4 };
   }
   // Literature-cited accuracy bounds — the Research-Derived ribbon.
-  if (!opts?.compact && p.bounds.length > 0) {
+  const boundsShown = !opts?.compact && p.bounds.length > 0;
+  if (boundsShown) {
     cursor = ensureSpace(cursor, 16 + p.bounds.length * 28, doc, accent, theme, organisation);
-    cursor.page.drawText('Expected ranges for this capture type (literature) — not measured on this scan', {
+    cursor.page.drawText('Expected ranges for this capture type (literature): not measured on this scan', {
       x: MARGIN, y: cursor.y - BODY_FONT_SIZE,
       size: BODY_FONT_SIZE, font: bold,
       color: rgb(theme.bodyText.r, theme.bodyText.g, theme.bodyText.b),
@@ -1193,9 +1220,13 @@ function renderProvenance(
       cursor = { page: cursor.page, y: cursor.y - BODY_FONT_SIZE - 6 };
     }
   }
-  // Honest-hedge disclaimer — the classifier always emits one.
-  cursor = ensureSpace(cursor, 26, doc, accent, theme, organisation);
-  cursor = drawBodyLine(cursor, p.disclaimer, body, ctx);
+  // The classifier always emits a disclaimer. One written for the bounds
+  // (a fingerprint that has some) speaks about ranges, so it is drawn only
+  // when the ranges are; the compact form leaves both out.
+  if (boundsShown || p.bounds.length === 0) {
+    cursor = ensureSpace(cursor, 26, doc, accent, theme, organisation);
+    cursor = drawBodyLine(cursor, p.disclaimer, body, ctx);
+  }
   return { page: cursor.page, y: cursor.y - 10 };
 }
 
@@ -1225,7 +1256,7 @@ function renderSourceMetadata(
   cursor = drawBodyLine(
     cursor,
     'The fields below are quoted verbatim from the source file\'s own ' +
-      'metadata — declared by the file, not verified by OpenLiDARViewer.',
+      'metadata: declared by the file, not verified by OpenLiDARViewer.',
     body,
     ctx,
   );
@@ -1294,7 +1325,13 @@ function renderScanQuality(
 ): PageCursor {
   const ctx: PageContext = { doc, accent, theme, organisation };
   const q = inputs.scanQuality;
-  if (!q) return cursor;
+  if (!q) {
+    if (inputs.scanQualityOmitted !== 'streamed') return cursor;
+    cursor = ensureSpace(cursor, 40, doc, accent, theme, organisation);
+    cursor = drawSectionHeader(cursor, 'Scan quality', accent, bold);
+    cursor = drawBodyLine(cursor, SCAN_QUALITY_STREAMED_NOTE, body, ctx);
+    return { page: cursor.page, y: cursor.y - 8 };
+  }
   cursor = ensureSpace(cursor, 90, doc, accent, theme, organisation);
   cursor = drawSectionHeader(cursor, 'Scan quality', accent, bold);
   cursor = drawBodyLine(
@@ -1406,7 +1443,7 @@ function renderAnnotations(
   const ctx: PageContext = { doc, accent, theme, organisation };
   // Keep-with-next (see renderMeasurements).
   const aPlaceholder =
-    'No annotations on this scan. Use the Annotate tool on the tool dock to flag issues, name features, or attach notes.';
+    'No annotations on this scan. Use the Annotate tool on the tool dock to add them.';
   cursor = ensureSpace(
     cursor,
     inputs.annotations.length === 0 ? sectionKeepTogetherSpace(aPlaceholder, body) : 60,
@@ -1529,7 +1566,7 @@ function renderMeasurements(
     cursor = ensureSpace(cursor, 14, doc, accent, theme, organisation);
     cursor = drawBodyLine(
       cursor,
-      'Note: profile measurements are for visual inspection. Treat them as ' +
+      'Profile measurements are for visual inspection. Treat them as ' +
         'survey-grade only when validated against ground truth + procedures.',
       body,
       ctx,

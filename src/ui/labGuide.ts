@@ -11,14 +11,28 @@
  */
 import { el } from './dom';
 import { showBusyScan } from './busyScan';
+import { leadWithGoMark } from './litGo';
+import { stageTrack } from './litDataParts';
 import { LAB_NAME, LAB_PURPOSE, LAB_STAGES, NEEDS_GROUND, type LabId, type ReadinessItem } from '../process/labGuideCopy';
 import { labPageStatus, onLabPageStatus } from './labSurface';
 
-/** The lab's purpose line and its numbered stages; `setStage` moves the highlight (0-based). */
-export function labHeader(lab: LabId, stage: number): { element: HTMLElement; setStage: (n: number) => void } {
+/**
+ * The lab's purpose line and its numbered stages; `setStage` moves the
+ * highlight (0-based). `track` is the same stages as a step track, for the top
+ * of the lab's page; the one `setStage` moves both.
+ */
+export function labHeader(lab: LabId, stage: number): {
+  element: HTMLElement; track: HTMLElement; setStage: (n: number) => void;
+  /** Show stage `into` as being worked on (moving dashes lead into it); null puts the last stage back. */
+  setRunning: (into: number | null) => void;
+} {
   const steps = LAB_STAGES[lab].map((name, i) => el('li', { className: 'olv-lab-stage', text: `${i + 1}. ${name}` }));
   const list = el('ol', { className: 'olv-lab-stages', ariaLabel: 'Stages' }, steps);
+  const track = stageTrack(LAB_STAGES[lab], 'Stages');
+  let shown = stage;
   const setStage = (n: number): void => {
+    shown = n;
+    track.setCurrent(n);
     steps.forEach((s, i) => {
       s.classList.toggle('is-current', i === n);
       s.classList.toggle('is-done', i < n);
@@ -31,7 +45,11 @@ export function labHeader(lab: LabId, stage: number): { element: HTMLElement; se
     el('p', { className: 'olv-lab-purpose', text: LAB_PURPOSE[lab] }),
     list,
   ]);
-  return { element, setStage };
+  const setRunning = (into: number | null): void => {
+    if (into === null) { track.setCurrent(shown); return; }
+    track.set(LAB_STAGES[lab].map((_, i) => (i < into ? 'done' : i === into ? 'next' : 'later')), into);
+  };
+  return { element, track: track.element, setStage, setRunning };
 }
 
 /** One line under the stages that states only the next step. */
@@ -62,7 +80,9 @@ export function readinessList(items: readonly ReadinessItem[]): HTMLElement {
 export function needsGround(onRunTerrain: (() => void) | null): HTMLElement {
   const box = el('div', { className: 'olv-lab-needs' }, [el('p', { className: 'olv-lab-needs-text', text: NEEDS_GROUND })]);
   if (onRunTerrain) {
-    const run = el('button', { className: 'olv-lab-fix', type: 'button', text: 'Run terrain analysis', tip: 'Build the ground surface from this scan. The lab opens when it is done.' });
+    const run = el('button', { className: 'olv-lab-fix olv-lt-go', type: 'button', text: 'Run terrain analysis', tip: 'Build the ground surface from this scan. The lab opens when it is done.' });
+    // The notice's one bright step.
+    leadWithGoMark(run, 'play');
     run.addEventListener('click', onRunTerrain);
     box.append(run);
   }

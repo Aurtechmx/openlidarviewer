@@ -13,6 +13,7 @@
  * a clip that keeps every point, returns the original cloud unchanged (no copy).
  */
 
+import { inheritSource } from '../../model/sourceCredit';
 import { PointCloud } from '../../model/PointCloud';
 import { sourcePositions } from '../../model/pointFrames';
 import { type ClipBox, clipKeepsPoint, countKept } from './clipBox';
@@ -71,6 +72,17 @@ export function clipCloud(
   for (let i = 0; i < n; i++) {
     if (keeps(i)) keep[k++] = i;
   }
+  return subsetCloud(cloud, keep);
+}
+
+/**
+ * The cloud restricted to the points at `keep` (ascending source indices),
+ * every per-point channel copied in lockstep with the positions. The clip and
+ * the quick export's filter selection both subset through here.
+ */
+export function subsetCloud(cloud: PointCloud, keep: Uint32Array): PointCloud {
+  const pos = sourcePositions(cloud);
+  const n = (pos.length / 3) | 0;
 
   // Classes supplied to the constructor read as the PRODUCER's, so the subset
   // takes the cloud's provenance right after construction: a subset of
@@ -80,10 +92,11 @@ export function clipCloud(
   // path, so that is provenance invented at the moment of export.
   const classification = filterChannel(cloud.classification, keep, n);
   const prov = cloud.classificationProvenance;
-  const subset = new PointCloud({
+  const subset = inheritSource(new PointCloud({
     positions: filterChannel(pos, keep, n) ?? new Float32Array(0),
     colors: filterChannel(cloud.colors, keep, n),
     intensity: filterChannel(cloud.intensity, keep, n),
+    sourceIntensity: filterChannel(cloud.sourceIntensity, keep, n),
     classification,
     // Flags are the producer's, never the viewer's, so they travel whatever
     // the codes' provenance. Dropping them here made a withheld point
@@ -100,6 +113,10 @@ export function clipCloud(
     attributeInvalid: filterChannel(cloud.attributeInvalid, keep, n),
     pointSourceId: filterChannel(cloud.pointSourceId, keep, n),
     gpsTime: filterChannel(cloud.gpsTime, keep, n),
+    rgb16: filterChannel(cloud.rgb16, keep, n),
+    nir: filterChannel(cloud.nir, keep, n),
+    extraBytes: filterChannel(cloud.extraBytes, keep, n),
+    extraBytesRecord: cloud.extraBytesRecord,
     origin: cloud.origin,
     sourceFormat: cloud.sourceFormat,
     name: cloud.name,
@@ -111,16 +128,20 @@ export function clipCloud(
     // from `keep` is possible in principle but not attempted here — this is
     // the export/analysis subsetting path, not a loader, and nothing reads
     // either sidecar off a clipped cloud today.
-  });
+  }), cloud);
+  // Source codes of unknown origin stay so in the subset, live or kept for Restore.
+  if (classification && cloud.sourceClassOriginUnknown) subset.markClassOriginUnknown();
   if (prov === 'cleared' || prov === 'derived') {
     // The subset of the producer codes travels as its original, so an export
     // of the subset reads the producer codes a gap fill kept as the source's.
-    subset.setClassificationState(prov, cloud.derivedMethod, filterChannel(cloud.originalClassification, keep, n));
+    subset.setClassificationState(prov, cloud.derivedMethod, filterChannel(cloud.originalClassification, keep, n), { filled: cloud.classMark.filled, support: cloud.classMark.support });
     // Order matters: the state starts current, which is right for a new derive
     // and wrong for a copy. A subset of stale codes is stale.
     if (cloud.derivedClassificationFrameInvalid) {
       subset.markDerivedClassificationFrameInvalid();
     }
   }
+  // Codes a reopened file said were edited by hand stay so in the subset.
+  if (classification && cloud.classMark.edited) subset.markClassesEdited();
   return subset;
 }

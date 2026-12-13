@@ -159,8 +159,7 @@ describe('a conductor sag is a vertical magnitude', () => {
   });
 });
 
-// Two regressions the review caught in the fix itself, pinned so they cannot
-// come back.
+// Two regressions pinned so they cannot come back.
 describe('the anisotropic path does not break the degenerate inputs', () => {
   const p = new Float32Array([1, 2, 3]);
 

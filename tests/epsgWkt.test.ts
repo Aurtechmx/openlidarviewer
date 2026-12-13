@@ -15,6 +15,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
 import { wktForEpsg } from '../src/io/epsgWkt';
 
 describe('wktForEpsg', () => {
@@ -48,6 +49,17 @@ describe('wktForEpsg', () => {
     expect(wkt).toContain('GEOGCS["WGS 84"');
     expect(wkt).toContain('AUTHORITY["EPSG","4326"]');
     expect(wkt).not.toContain('PROJCS');
+  });
+
+  it('has a WKT for every CRS the built-in registry names, so LAS 1.4 can be written for each', () => {
+    // EPSG:3794 (Slovene National Grid) was in the registry but not in the WKT
+    // table, so a GURS tile could only be written as LAS 1.2.
+    const src = readFileSync('src/convert/epsg.ts', 'utf8');
+    const block = src.slice(src.indexOf('const STATIC_DEFS'), src.indexOf('};', src.indexOf('const STATIC_DEFS')));
+    const codes = [...block.matchAll(/^\s+(\d{4,5}):/gm)].map((m) => Number(m[1]));
+    expect(codes).toContain(3794);
+    for (const code of codes) expect(wktForEpsg(code), `EPSG:${code}`).not.toBeNull();
+    expect(wktForEpsg(3794)).toMatch(/^PROJCS\["Slovenia 1996 \/ Slovene National Grid"/);
   });
 
   it('refuses codes it cannot derive rather than inventing them', () => {

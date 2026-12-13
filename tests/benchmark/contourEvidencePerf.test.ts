@@ -90,5 +90,7 @@ describe('evidence-aware simplification throughput', () => {
     // no meaningful overhead. Bound generously to stay flake-safe on shared CI
     // while still catching an allocation-driven blow-up.
     expect(ratio).toBeLessThan(1.5);
-  });
+    // The timed work is fixed (7 rounds x 60 iterations x 2 inputs); on a busy
+    // shared runner it can pass the suite's 15 s default while the ratio holds.
+  }, 60_000);
 });

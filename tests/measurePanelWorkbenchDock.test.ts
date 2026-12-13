@@ -308,6 +308,55 @@ describe('the dock opens only on a settled source', () => {
   });
 });
 
+describe('a dock whose line changed after it was read', () => {
+  const buttonOf = (r: Rig, label: string): FakeEl | undefined =>
+    [...(dockOf(r)!.querySelectorAll('button') as unknown as FakeEl[])].find((b) => b.textContent === label);
+
+  it('says so, refuses to export the old section, and re-reads on request', async () => {
+    const r = rig(1);
+    await openDock(r);
+    while (frames.length > 0) frames.shift()!();
+    const reread = buttonOf(r, 'Re-read section')!;
+    expect(reread).toBeDefined();
+    expect(reread.classList.contains('olv-hidden')).toBe(true);
+
+    r.mount.refresh();
+    expect(reread.classList.contains('olv-hidden')).toBe(true);
+
+    (r.profile as unknown as { points: number[][] }).points = [[0, 0, 0], [80, 0, 0]];
+    r.mount.refresh();
+    expect(statusOf(r)).toBe('This section was read before the line or corridor changed. Re-read it to see the section as it is now.');
+    expect(reread.classList.contains('olv-hidden')).toBe(false);
+
+    const exportReturns = buttonOf(r, 'Export returns')!;
+    exportReturns.dispatchEvent({ type: 'click', stopPropagation: () => {} });
+    await settleUntil(() => statusOf(r).startsWith('Not exported'));
+    expect(statusOf(r)).toBe('Not exported: the line or corridor changed after this section was read. Re-read the section, then export.');
+
+    reread.dispatchEvent({ type: 'click', stopPropagation: () => {} });
+    await settleUntil(() => r.sectionChunks.mock.calls.length === 2);
+    expect(r.sectionChunks).toHaveBeenCalledTimes(2);
+    while (frames.length > 0) frames.shift()!();
+    expect(buttonOf(r, 'Re-read section')!.classList.contains('olv-hidden')).toBe(true);
+  });
+
+  it('takes the notice down when the line goes back to the one that was read', async () => {
+    const r = rig(1);
+    await openDock(r);
+    while (frames.length > 0) frames.shift()!();
+    const profile = r.profile as unknown as { points: number[][] };
+    const read = profile.points;
+    profile.points = [[0, 0, 0], [80, 0, 0]];
+    r.mount.refresh();
+    expect(statusOf(r)).toMatch(/^This section was read before/);
+
+    profile.points = read;
+    r.mount.refresh();
+    expect(buttonOf(r, 'Re-read section')!.classList.contains('olv-hidden')).toBe(true);
+    expect(statusOf(r)).not.toMatch(/changed/);
+  });
+});
+
 describe('the dock does not outlive what it is a section of', () => {
   it('closes when the measurement it plots is deleted, and hands the stage back', async () => {
     const r = rig(1);

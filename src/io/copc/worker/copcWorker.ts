@@ -14,6 +14,7 @@ import { createLazPerf } from 'laz-perf';
 import { LAZ_PERF_WASM_BASE64 } from '../../lazPerfWasm';
 import { decodeRecords, chunkTransferables } from '../copcChunkDecode';
 import type { ChunkDecodeMetadata } from '../copcChunkDecode';
+import { decodeRecordsInArea } from '../copcAreaFilter';
 import { decompressChunk } from '../copcChunkDecompress';
 import { CancelledRequestSet } from '../../workerPool/cancelledRequestSet';
 
@@ -102,7 +103,7 @@ ctx.onmessage = (event: MessageEvent<InMessage>): void => {
         return;
       }
       const raw = decompressChunk(lazPerf, chunk, meta);
-      const decoded = decodeRecords(raw, meta);
+      const decoded = meta.area ? decodeRecordsInArea(raw, meta, meta.area) : decodeRecords(raw, meta);
       ctx.postMessage(
         { type: 'decoded', requestId, decoded },
         chunkTransferables(decoded),

@@ -65,6 +65,16 @@ export const loadToolPreflight = () => import('./app/toolPreflightRuntime');
 export const loadContourExportAdapter = () => import('./ui/contourExportAdapter');
 
 /**
+ * The export preview's page renderer, with pdf.js and its worker. An export
+ * dialog loads it when it opens, so a session that never exports never
+ * downloads the renderer.
+ */
+export const loadPdfPreviewPane = () => import('./ui/pdfPreview/pdfPreviewPane');
+
+/** The contour map sheet's PDF build, for its dialog's preview and Export. */
+export const loadMapSheetBuild = () => import('./ui/mapSheetBuild');
+
+/**
  * Load the v0.5.7 capability-driven panel wiring on scan open. Held out of the
  * eager shell (it imports `displayProfile` + `scanCapability`) so those modules
  * don't count against the tight `index` bundle budget — the profile is only
@@ -290,7 +300,7 @@ export const loadContourDeliverableBuild = () => import('./terrain/export/contou
 
 /**
  * Load the Space / Object Report PDF builder (also pulls in pdf-lib). Only
- * reached when the user clicks "Report PDF" on the non-terrain ObjectPanel —
+ * reached when the user clicks the space or object report on the non-terrain ObjectPanel:
  * routed here so the live transform never sees the literal and pdf-lib stays in
  * its lazy chunk. The floor-plan SVG renderer is pure (no pdf-lib) and is
  * imported directly where needed.
@@ -299,7 +309,7 @@ export const loadSpaceReportPdf = () => import('./render/measure/spaceReportPdf'
 
 /**
  * Load the Terrain Intelligence Report PDF builder (also pulls in pdf-lib). Only
- * reached when the user clicks "Intelligence report (PDF)" on the Analyse panel —
+ * reached when the user clicks "Terrain report (PDF)" on the Analyse panel,
  * routed here so the live source-transform never sees the literal and pdf-lib
  * stays in its lazy chunk. The pure content builder
  * ({@link buildTerrainReportContent}) has NO pdf-lib and is imported directly
@@ -543,6 +553,8 @@ export const loadMeasurementExport = () => import('./export/measurementExport');
 export const loadMeasurementReport = () => import('./export/measurementReport');
 export const loadKmlExport = () => import('./export/kmlExport');
 export const loadConfirmFullExport = () => import('./convert/confirmFullExport');
+/** The full-resolution crop of a streamed COPC scan to the clip box, on its first use. */
+export const loadStreamCropExport = () => import('./app/streamCropExport');
 export const loadCloseScanGuard = () => import('./app/closeScanGuard');
 export const loadDiscardGuard = () => import('./app/discardGuard');
 export const loadFloorPlanConfidence = () =>
@@ -642,6 +654,8 @@ export const loadCoordinateHudMount = () => import('./app/coordinateHudMount');
 export const loadContourLayerService = () => import('./app/contourLayerService');
 export const loadDerivedLayer = () => import('./model/DerivedLayer');
 export const loadDerivedLayersList = () => import('./ui/DerivedLayersList');
+/** The Contours in 3D card: built only once a terrain run has drawn a contour layer. */
+export const loadContourLayerCard = () => import('./ui/contourLayerCard');
 export const loadContourOverlay = () => import('./render/ContourOverlay');
 export const loadDerivedLayerReceipt = () => import('./science/derivedLayerReceipt');
 
@@ -682,6 +696,9 @@ export const loadProfileWorkbench = () => import('./ui/ProfileWorkbench');
  * shell-isolation guard forbids there.
  */
 export const loadProfileWorkbenchRuntime = () => import('./app/profileWorkbenchRuntime');
+
+/** The ground comparison of a profile line, with its worker client. Reached only from its toggle. */
+export const loadGroundComparison = () => import('./app/profileGroundCompare');
 
 /**
  * The Range Frame Workbench — the launcher, the 2D raster, the acquisition-grid
@@ -922,6 +939,10 @@ export function invalidateObservatoryOverlay(): void {
  */
 export const loadWithheldAwareTerrainGather = () => import('./terrain/ground/withheldAwareTerrainGather');
 
+/** Load "Analyse this area" on its first use: the COPC area reader and its UI. */
+export const loadAreaAnalysis = () => import('./app/areaAnalysis');
+export const loadAreaReceiptCheck = () => import('./app/areaReceiptCheck');
+
 /**
  * Load the "Copy diagnostics" report builder on the first use of that action.
  * Nothing in the startup shell needs it.
@@ -947,6 +968,10 @@ export const loadMeasurementExportActions = () => import('./app/measurementExpor
 export const loadRecovery = () => import('./app/recovery/recoveryController');
 /** The live-session JSON writer shared by Save session and the recovery journal. */
 export const loadSessionSnapshot = () => import('./app/sessionSnapshot');
+/** The whole-file source check around a session save and restore. */
+export const loadSessionSourceGate = () => import('./app/sessionSourceGate');
+/** Held session work placed on a streamed scan, or read back from the recovery journal. */
+export const loadHeldWorkRestore = () => import('./app/heldWorkRestore');
 /**
  * The `?test=1` Playwright seam. Its `import()` lives in its own excluded
  * loader, so a build with `__OLV_TEST_SEAM__` false (the only caller compiled
@@ -979,3 +1004,6 @@ export const loadFlowDrainageSheet = () => import('./export/flowDrainageSheetPdf
 
 /** The abandoned-scan-store janitor; main.ts runs it once from the idle prewarm, off the boot path. */
 export const loadStoreJanitor = () => import('./io/heavy/opfsStoreJanitor');
+
+/** The gzip reader for a .las.gz; openScan.ts loads it only when a file starts with the gzip magic bytes. */
+export const loadGunzipFile = () => import('./io/gunzipFile');

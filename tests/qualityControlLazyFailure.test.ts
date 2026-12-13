@@ -1,8 +1,7 @@
 /**
  * qualityControlLazyFailure.test.ts
  *
- * The Speed ↔ Quality control's chunk-load busy/failure states (LOAD-1 /
- * LAZY-1: OVERLAYS-LOAD-1 / OVERLAYS-LAZY-1). Companion to
+ * The Speed ↔ Quality control's chunk-load busy/failure states. Companion to
  * `tests/speedQualityControlPanel.test.ts`'s happy-path coverage, which does
  * not mock `lazyChunks` (it dynamic-imports the real `QualityPanel`); this
  * file mocks `loadQualityPanel` specifically to drive the failure path.
@@ -137,7 +136,7 @@ beforeEach(() => {
   QualityPanelCtor.mockClear();
 });
 
-describe('QualityControl — busy state (LOAD-1)', () => {
+describe('QualityControl: busy state', () => {
   it('disables the button and sets aria-busy while the chunk is loading, clearing both on success', async () => {
     loadResult = 'pending';
     const { root, control } = await makeControl();
@@ -153,7 +152,7 @@ describe('QualityControl — busy state (LOAD-1)', () => {
   });
 });
 
-describe('QualityControl — failure path (LAZY-1)', () => {
+describe('QualityControl: failure path', () => {
   it('reports a rejected chunk through the toast with a Try again action, and clears the busy state', async () => {
     loadResult = 'reject';
     const toast = fakeToast();

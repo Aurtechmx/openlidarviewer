@@ -27,7 +27,9 @@
  * what lets the whole panel be driven by a plain object in a test.
  */
 
+import { returnFocus } from './focusReturn';
 import { el, focusIfLost } from './dom';
+import { exportRefusalText } from './exportRefusalNote';
 import { PROFILE_RAW_SCOPES, type ProfileRawScope } from '../render/measure/profileRawFilter';
 import {
   PROFILE_WORKBENCH_DOCK_KEY,
@@ -59,6 +61,8 @@ export interface ProfileWorkbenchHost {
   container(): HTMLElement;
   /** Height shared between the 3D scene and the dock, in pixels. */
   stageHeight(): number;
+  /** Height of the footer that moves under the dock, if any (see `profileWorkbenchStage.ts`). */
+  footerHeight?(): number;
   /** Subscribe to stage-size changes. Returns the unsubscribe. */
   onStageResize(cb: () => void): () => void;
   /** The dock's current occupied height, so the host can resize its canvas. */
@@ -73,6 +77,8 @@ export interface ProfileWorkbenchHost {
 export interface ProfileWorkbenchDetailRow {
   readonly label: string;
   readonly value: string;
+  /** A caveat about the figures, not a figure: shown as a notice, every word of it. */
+  readonly note?: boolean;
 }
 
 export interface ProfileWorkbenchOptions {
@@ -125,6 +131,12 @@ export interface ProfileWorkbenchOptions {
    * ground only / exclude vegetation & noise). Absent renders no scope selector.
    */
   readonly onRawScope?: (scope: ProfileRawScope) => void;
+  /**
+   * Show or hide the ground comparison; resolves to whether it is shown now.
+   * Called with false while one is running, to cancel it. Absent renders no
+   * control.
+   */
+  readonly onToggleGroundCompare?: (on: boolean) => Promise<boolean>;
   /** Called when the user closes the panel. */
   readonly onClose?: () => void;
 }
@@ -163,8 +175,8 @@ export interface ProfileWorkbenchHandle {
    * what the name now is, not the user asking for it to change.
    */
   setTitle?(text: string): void;
-  /** Announce a status politely. */
-  setStatus(text: string): void;
+  /** Announce a status politely. `note` marks a caution or a refusal, which is shown as a notice. */
+  setStatus(text: string, tone?: 'note'): void;
   /** The selected return's figures, as text. Null clears the selection. */
   setDetail(rows: readonly ProfileWorkbenchDetailRow[] | null): void;
   /**
@@ -175,6 +187,14 @@ export interface ProfileWorkbenchHandle {
    * continuously while the pointer crosses it.
    */
   setReadout?(text: string | null): void;
+  /** Show the ground comparison's control as on or off, when the host turns it off itself. */
+  setGroundCompared?(shown: boolean): void;
+  /**
+   * Say the plot is of a line or corridor that has since changed, with a
+   * Re-read section control that runs `onReread`; null takes both down.
+   * OPTIONAL, so a handle built by an older double still satisfies the type.
+   */
+  setStale?(text: string | null, onReread?: () => void): void;
   close(): void;
 }
 
@@ -183,9 +203,10 @@ const KEY_RESIZE_STEP = 24;
 
 /** The canvas is a picture of the returns; the numbers live in the detail list. */
 const CANVAS_DESCRIPTION =
-  'Plot of the individual returns across the measured section. Every exact figure is listed in the selected-return details beside it.';
+  'Plot of the individual returns across the measured section. Every exact figure is listed in the selected-return details beside it. ' +
+  'Left and Right arrows step through the returns by station, Shift jumps ten, Enter centres the 3D view on the selected return, Esc clears the selection.';
 
-const NO_SELECTION = 'No return selected. Click a point in the profile to inspect it.';
+const NO_SELECTION = 'No return selected. Click a return to see its figures, or double-click it to centre the 3D view on it.';
 
 /** The export control's resting label, and the two states it passes through. */
 const EXPORT_LABEL = 'Export PDF';
@@ -199,6 +220,12 @@ const EXPORT_PNG_WORKING_LABEL = 'Saving\u2026';
 /** The returns control's resting label, and the state it passes through. */
 const EXPORT_RETURNS_LABEL = 'Export returns';
 const EXPORT_RETURNS_WORKING_LABEL = 'Saving\u2026';
+
+const GROUND_LABEL = 'Compare ground methods';
+const GROUND_WORKING_LABEL = 'Cancel comparison';
+
+/** A detail value this short is a figure, and a figure stays on one line with its unit. */
+const FIGURE_MAX_CHARS = 28;
 
 /** How long a failed export keeps saying so before the control resets. */
 const EXPORT_FAILED_MS = 1800;
@@ -232,12 +259,18 @@ class ProfileWorkbench {
   private readonly _exportReturnsBtn: HTMLButtonElement | null;
   private readonly _corridorBtn: HTMLButtonElement | null;
   private readonly _rawScope: HTMLSelectElement | null;
+  private readonly _groundBtn: HTMLButtonElement | null;
+  private _groundRunning = false;
   private readonly _status: HTMLElement;
   private readonly _detail: HTMLElement;
   private readonly _readout: HTMLElement;
   private readonly _canvas: HTMLCanvasElement;
   private readonly _overlay: HTMLCanvasElement;
   private readonly _collapseBtn: HTMLButtonElement;
+  private readonly _closeBtn: HTMLButtonElement;
+  private readonly _rereadBtn: HTMLButtonElement;
+  private _onReread: (() => void) | null = null;
+  private _staleText: string | null = null;
   private readonly _teardown: (() => void)[] = [];
   private _state: DockState;
   private _closed = false;
@@ -272,24 +305,35 @@ class ProfileWorkbench {
     this._splitter.setAttribute('aria-label', 'Resize the profile workbench');
     this._splitter.setAttribute('tabindex', '0');
 
-    this._scope = el('div', { className: 'olv-workbench-scope', text: options.scope ?? '' });
+    this._scope = el('div', { className: 'olv-workbench-scope olv-lt-fact', text: options.scope ?? '' });
     // `role="note"` rather than an alert: this is standing context about the
     // plot, not an event, so it should be reachable in reading order without
     // interrupting whatever the user is doing.
-    this._groundNote = el('div', { className: 'olv-workbench-basis olv-hidden' });
+    this._groundNote = el('div', { className: 'olv-workbench-basis olv-lt-note olv-hidden' });
     this._groundNote.setAttribute('role', 'note');
     this._collapseBtn = el('button', {
-      className: 'olv-workbench-btn',
+      className: 'olv-workbench-btn olv-lt-quiet',
       type: 'button',
       text: 'Collapse',
       tip: 'Shrink the profile workbench to its title bar without closing it.',
     });
     const closeBtn = el('button', {
-      className: 'olv-workbench-btn olv-workbench-close',
+      className: 'olv-workbench-btn olv-workbench-close olv-lt-quiet',
       type: 'button',
       text: 'Close Profile Workbench',
-      tip: 'Close the workbench and return to the profile in Measure.',
+      ariaLabel: 'Close Profile Workbench',
+      tip: 'Close the workbench. Esc inside the panel collapses it, Esc again closes it. The profile stays in Measurements.',
     });
+    this._closeBtn = closeBtn;
+    // Shown only while the plot is of a line or corridor that has since changed.
+    // It is then the panel's one bright button (see _setStale).
+    this._rereadBtn = el('button', {
+      className: 'olv-workbench-btn olv-workbench-reread olv-lt-go olv-hidden',
+      type: 'button',
+      text: 'Re-read section',
+      tip: 'Read the section again along the line and corridor as they are now.',
+    });
+    this._on(this._rereadBtn, 'click', () => this._onReread?.());
 
     // Editable only where the host offered somewhere to commit a name to. A
     // field that took a rename nothing recorded would look like it worked and
@@ -297,7 +341,7 @@ class ProfileWorkbench {
     if (options.onRename) {
       const input = el('input', {
         className: 'olv-workbench-title olv-workbench-title-input',
-        title: 'Type to rename this profile',
+        title: 'Rename this profile. Enter saves, Esc cancels.',
         ariaLabel: 'Profile name',
       });
       input.value = title;
@@ -316,7 +360,7 @@ class ProfileWorkbench {
     // No export control where the host has nothing to build a sheet with.
     this._exportBtn = options.onExportPdf
       ? el('button', {
-          className: 'olv-workbench-btn',
+          className: 'olv-workbench-btn olv-workbench-export',
           type: 'button',
           text: EXPORT_LABEL,
           ariaLabel: 'Export this profile as a PDF sheet',
@@ -325,13 +369,14 @@ class ProfileWorkbench {
     if (this._exportBtn) {
       const btn = this._exportBtn;
       this._on(btn, 'click', () => void this._exportPdf(btn));
+      this._paintExport(false);
     }
 
     // The PNG control is independent of the PDF one: a host may offer the raster
     // section image without the vector sheet, or both, or neither.
     this._exportImageBtn = options.onExportImage
       ? el('button', {
-          className: 'olv-workbench-btn',
+          className: 'olv-workbench-btn olv-lt-quiet',
           type: 'button',
           text: EXPORT_PNG_LABEL,
           ariaLabel: 'Export this section as a PNG image',
@@ -344,7 +389,7 @@ class ProfileWorkbench {
 
     this._exportReturnsBtn = options.onExportReturns
       ? el('button', {
-          className: 'olv-workbench-btn',
+          className: 'olv-workbench-btn olv-lt-quiet',
           type: 'button',
           text: EXPORT_RETURNS_LABEL,
           ariaLabel: 'Export every return in this section as CSV with a JSON receipt',
@@ -361,7 +406,7 @@ class ProfileWorkbench {
     // tech; off by default, so the scene is unchanged until the user asks.
     this._corridorBtn = options.onToggleCorridor
       ? el('button', {
-          className: 'olv-workbench-btn',
+          className: 'olv-workbench-btn olv-lt-chip',
           type: 'button',
           text: 'Sample corridor',
           ariaLabel: 'Show the 3D outline of the corridor this section sampled from',
@@ -399,15 +444,32 @@ class ProfileWorkbench {
       this._on(select, 'change', () => options.onRawScope?.(select.value as ProfileRawScope));
     }
 
+    this._groundBtn = options.onToggleGroundCompare
+      ? el('button', {
+          className: 'olv-workbench-btn olv-lt-chip',
+          type: 'button',
+          text: GROUND_LABEL,
+          tip: 'Draw two ground lines along this section: the ground class stored in the file, and a ground line this app computes with SMRF without using those classes.',
+        })
+      : null;
+    if (this._groundBtn) {
+      const btn = this._groundBtn;
+      btn.setAttribute('aria-pressed', 'false');
+      this._on(btn, 'click', () => void this._toggleGround(btn));
+    }
+
     const exportBtns = [this._exportBtn, this._exportImageBtn, this._exportReturnsBtn].filter(
       (b): b is HTMLButtonElement => b !== null,
     );
+    // The section's tools wrap as a row of their own. Collapse and Close sit
+    // in a second group after them, so they hold the first row at any width
+    // and stay in reach while the dock is collapsed to its title bar.
     const actions = [
+      this._rereadBtn,
       this._corridorBtn,
       this._rawScope,
+      this._groundBtn,
       ...exportBtns,
-      this._collapseBtn,
-      closeBtn,
     ].filter((b): b is HTMLButtonElement | HTMLSelectElement => b !== null);
     const head = el('div', { className: 'olv-workbench-head' }, [
       el('div', { className: 'olv-workbench-titles' }, [
@@ -416,6 +478,7 @@ class ProfileWorkbench {
         this._groundNote,
       ]),
       el('div', { className: 'olv-workbench-actions' }, actions),
+      el('div', { className: 'olv-workbench-panel-actions' }, [this._collapseBtn, closeBtn]),
     ]);
 
     // Polite, never assertive: a status here reports on a plot the user is
@@ -426,7 +489,9 @@ class ProfileWorkbench {
     this._status.setAttribute('aria-live', 'polite');
 
     this._canvas = el('canvas', { className: 'olv-workbench-canvas' });
-    this._canvas.setAttribute('role', 'img');
+    // Focusable, like the other plots that take keys; attachSectionPointLink handles them.
+    this._canvas.setAttribute('role', 'application');
+    this._canvas.setAttribute('tabindex', '0');
     this._canvas.setAttribute('aria-label', CANVAS_DESCRIPTION);
 
     // Decoration over a picture: the crosshair states nothing the readout and
@@ -498,15 +563,43 @@ class ProfileWorkbench {
         this._groundNote.classList.toggle('olv-hidden', note == null);
       },
       setTitle: (t: string) => this._showName(t),
-      setStatus: (t: string) => {
-        this._status.textContent = t;
-      },
+      setStatus: (t: string, tone?: 'note') => this._say(t, tone === 'note'),
       setDetail: (rows) => this.setDetail(rows),
       setReadout: (t: string | null) => {
         this._readout.textContent = t ?? '';
       },
+      setGroundCompared: (shown: boolean) => this._showGroundState(shown),
+      setStale: (text: string | null, onReread?: () => void) => this._setStale(text, onReread),
       close: () => this.close(),
     };
+  }
+
+  /** Raise or take down the changed-line notice. Said once, not on every refresh. */
+  private _setStale(text: string | null, onReread?: () => void): void {
+    this._onReread = text ? onReread ?? null : null;
+    const reread = !!text && !!onReread;
+    this._rereadBtn.classList.toggle('olv-hidden', !reread);
+    this._paintExport(reread);
+    if (text && text !== this._staleText) this._say(text, true);
+    // Back to the line that was read: a notice still showing would now be false.
+    if (!text && this._staleText && this._status.textContent === this._staleText) this._say('');
+    this._staleText = text;
+  }
+
+  /**
+   * The panel has one bright button. While Re-read section is offered that is
+   * it, and the PDF sheet steps down to a quiet button; otherwise the sheet is
+   * the bright one.
+   */
+  private _paintExport(rereadOffered: boolean): void {
+    this._exportBtn?.classList.toggle('olv-lt-beam', !rereadOffered);
+    this._exportBtn?.classList.toggle('olv-lt-quiet', rereadOffered);
+  }
+
+  /** Write the status line. A caution or a refusal is marked as a notice. */
+  private _say(text: string, note = false): void {
+    this._status.textContent = text;
+    this._status.classList.toggle('is-note', note && text !== '');
   }
 
   /**
@@ -551,8 +644,9 @@ class ProfileWorkbench {
    * The panel does not know what a profile sheet contains and does not
    * assemble one: the promise it is given is the same export the Measurements
    * panel runs, so the two sheets carry the same provenance because they are
-   * the same sheet. A rejection stops on the button rather than in the
-   * console, because the button is what the user pressed.
+   * the same sheet. A refusal is a sentence the user can act on, so it goes
+   * to the status line under the controls and the button is given back. A
+   * failure says so on the button, which is what the user pressed.
    */
   private async _exportPdf(btn: HTMLButtonElement): Promise<void> {
     const run = this._options.onExportPdf;
@@ -561,7 +655,16 @@ class ProfileWorkbench {
     btn.textContent = EXPORT_WORKING_LABEL;
     try {
       await run();
-    } catch {
+    } catch (error) {
+      const refused = exportRefusalText(error);
+      if (refused !== null) {
+        if (this._closed) return;
+        this._say(refused, true);
+        btn.textContent = EXPORT_LABEL;
+        btn.disabled = false;
+        return;
+      }
+      console.error('OpenLiDARViewer: profile PDF export failed.', error);
       btn.textContent = EXPORT_FAILED_LABEL;
       setTimeout(() => {
         if (this._closed) return;
@@ -581,7 +684,7 @@ class ProfileWorkbench {
    *
    * Mirrors the PDF path: the panel composes nothing itself, it runs the
    * host's promise and reports the outcome on the button the user pressed. A
-   * rejection stops here, on the control, rather than in the console.
+   * refusal's sentence goes to the status line; any other failure is logged.
    */
   private async _exportImage(btn: HTMLButtonElement): Promise<void> {
     const run = this._options.onExportImage;
@@ -590,7 +693,16 @@ class ProfileWorkbench {
     btn.textContent = EXPORT_PNG_WORKING_LABEL;
     try {
       await run();
-    } catch {
+    } catch (error) {
+      const refused = exportRefusalText(error);
+      if (refused !== null) {
+        if (this._closed) return;
+        this._say(refused, true);
+        btn.textContent = EXPORT_PNG_LABEL;
+        btn.disabled = false;
+        return;
+      }
+      console.error('OpenLiDARViewer: profile PNG export failed.', error);
       btn.textContent = EXPORT_FAILED_LABEL;
       setTimeout(() => {
         if (this._closed) return;
@@ -615,17 +727,19 @@ class ProfileWorkbench {
     btn.textContent = EXPORT_RETURNS_WORKING_LABEL;
     let said: string | null = null;
     let failed = false;
+    let caught = false;
     try {
       said = await run((fraction) => {
         if (!this._closed) btn.textContent = `${EXPORT_RETURNS_WORKING_LABEL} ${Math.floor(fraction * 100)}%`;
       });
     } catch (error) {
+      caught = true;
       failed = !(error instanceof Error && error.name === 'ProfileReturnsRefusal');
       said = failed ? 'The returns could not be exported.' : (error as Error).message;
       if (failed) console.error('OpenLiDARViewer: the profile returns export failed.', error);
     }
     if (this._closed) return;
-    if (said !== null) this._status.textContent = said;
+    if (said !== null) this._say(said, caught);
     if (failed) {
       btn.textContent = EXPORT_FAILED_LABEL;
       await new Promise((r) => setTimeout(r, EXPORT_FAILED_MS));
@@ -636,14 +750,37 @@ class ProfileWorkbench {
     focusIfLost(btn);
   }
 
+  /** Ask for the comparison, or turn it off. A press while it runs cancels it. */
+  private async _toggleGround(btn: HTMLButtonElement): Promise<void> {
+    const run = this._options.onToggleGroundCompare;
+    if (!run) return;
+    if (this._groundRunning) { void run(false); return; }
+    this._groundRunning = true;
+    btn.textContent = GROUND_WORKING_LABEL;
+    let shown = false;
+    try {
+      shown = await run(btn.getAttribute('aria-pressed') !== 'true');
+    } catch (error) {
+      this._say('The ground comparison could not be made.', true);
+      console.error('OpenLiDARViewer: the ground comparison failed.', error);
+    }
+    this._groundRunning = false;
+    if (this._closed) return;
+    btn.textContent = GROUND_LABEL;
+    this._showGroundState(shown);
+  }
+
+  private _showGroundState(shown: boolean): void {
+    this._groundBtn?.setAttribute('aria-pressed', shown ? 'true' : 'false');
+    this._groundBtn?.classList.toggle('is-active', shown);
+  }
+
   setCollapsed(collapsed: boolean): void {
     if (this._closed || collapsed === this._state.collapsed) return;
     this._state = toggleDockCollapsed(this._state);
     this._persist();
     this._apply();
-    this._status.textContent = this._state.collapsed
-      ? 'Profile workbench collapsed.'
-      : 'Profile workbench restored.';
+    this._say(this._state.collapsed ? 'Profile workbench collapsed.' : 'Profile workbench restored.');
   }
 
   /**
@@ -661,7 +798,7 @@ class ProfileWorkbench {
     }
     this._detail.replaceChildren(
       ...rows.map((row) =>
-        el('div', { className: 'olv-workbench-detail-row' }, [
+        el('div', { className: `olv-workbench-detail-row${row.note ? ' is-note' : row.value.length <= FIGURE_MAX_CHARS ? ' is-figure' : ''}` }, [
           el('span', { className: 'olv-workbench-detail-key', text: row.label }),
           el('span', { className: 'olv-workbench-detail-value', text: row.value }),
         ]),
@@ -675,11 +812,12 @@ class ProfileWorkbench {
     for (const off of this._teardown.splice(0)) off();
     this._root.remove();
     this._options.onClose?.();
-    if (this._opener?.isConnected) this._opener.focus({ preventScroll: true });
+    returnFocus(this._opener, { preventScroll: true });
   }
 
   private _limits(): DockLimits {
-    return { stageHeight: this._host.stageHeight() };
+    const footerPx = this._host.footerHeight?.();
+    return { stageHeight: this._host.stageHeight(), ...(footerPx ? { footerPx } : {}) };
   }
 
   private _reducedMotion(): boolean {
@@ -700,6 +838,10 @@ class ProfileWorkbench {
     this._root.classList.toggle('olv-workbench-collapsed', this._state.collapsed);
     this._collapseBtn.textContent = this._state.collapsed ? 'Expand' : 'Collapse';
     this._collapseBtn.setAttribute('aria-expanded', this._state.collapsed ? 'false' : 'true');
+    // Escape collapses an open panel and closes a collapsed one; say so on the control it acts as.
+    const escapeActs = this._state.collapsed ? this._closeBtn : this._collapseBtn;
+    escapeActs.setAttribute('aria-keyshortcuts', 'Escape');
+    (this._state.collapsed ? this._collapseBtn : this._closeBtn).removeAttribute('aria-keyshortcuts');
     this._splitter.setAttribute('aria-valuenow', String(Math.round(height)));
     this._splitter.setAttribute('aria-valuemin', '0');
     this._splitter.setAttribute('aria-valuemax', String(Math.round(maxDockHeight(limits))));
@@ -724,6 +866,13 @@ class ProfileWorkbench {
     const target = ev.target as Node | null;
     if (!target || !this._root.contains(target)) return;
     ev.stopPropagation();
+    // Escape while renaming cancels the rename. The value goes back before the
+    // blur, so the blur fires no change and nothing half-typed is committed.
+    if (this._titleInput && target === this._titleInput) {
+      this._titleInput.value = this._committedName;
+      this._titleInput.blur();
+      return;
+    }
     if (this._state.collapsed) this.close();
     else this.setCollapsed(true);
   }

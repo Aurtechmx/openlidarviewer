@@ -49,8 +49,9 @@ export type CrsKind = 'local' | 'projected' | 'geographic' | 'geocentric' | 'unk
  * `ept-srs` — EPT manifest `srs.wkt` field.
  * `catalog-tile` — the frame a catalogue source's product specification
  *                   states, for a tile that carries no CRS record.
+ * `e57-header`: the root `coordinateMetadata` declaration of an E57 file.
  * `user-override` — User explicitly chose a CRS in the override panel.
- * `format-specification` — The file declares no CRS, and its format
+ * `format-specification`: the file declares no CRS, and its format
  *                           specification fixes the unit: glTF 2.0 and ASTM
  *                           E2807 (E57) give coordinates in metres. A local
  *                           frame in metres, with no georeference.
@@ -68,6 +69,10 @@ export type CrsSource =
   // sphere-bounded tileset declares none and must not be given one.
   | 'tileset-region'
   | 'catalog-tile'
+  // The `# crs:` header comment of a point list OLV exported.
+  | 'text-header'
+  // The root `coordinateMetadata` declaration of an E57 file (ASTM E2807).
+  | 'e57-header'
   | 'user-override'
   | 'format-specification'
   | 'default-assumption';
@@ -174,7 +179,7 @@ export interface ResolvedCrs {
 }
 
 /** The formats whose specification gives coordinates in metres. */
-export type MetreFormatSpecification = 'glTF' | 'E57';
+type MetreFormatSpecification = 'glTF' | 'E57';
 
 /**
  * The CRS of a glTF/GLB or E57 file that declares none: local coordinates in
@@ -309,8 +314,9 @@ export function resolvedFromCrsInfo(
     ...(info.linearUnitByFactor ? { linearUnitByFactor: true as const } : {}),
     ...(info.linearUnitNote ? { linearUnitNote: info.linearUnitNote } : {}),
     // A LAS CRS read from an EVLR is labelled as such, not as a header VLR,
-    // and a catalogue assertion as the catalogue's, not the file's.
-    source: info.formatSpecification ? 'format-specification' : info.catalogue ? 'catalog-tile' : source === 'las-vlr' && info.record === 'evlr' ? 'las-evlr' : source,
+    // and a catalogue assertion as the catalogue's, not the file's. An E57
+    // declaration and a point list comment are named as such, not as a VLR.
+    source: info.formatSpecification ? 'format-specification' : info.catalogue ? 'catalog-tile' : info.textHeader ? 'text-header' : info.e57Header ? 'e57-header' : source === 'las-vlr' && info.record === 'evlr' ? 'las-evlr' : source,
     assertedBy: info.catalogue,
     confidence,
     userConfirmed: false,

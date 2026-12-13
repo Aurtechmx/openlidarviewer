@@ -1,5 +1,6 @@
 /**
- * measureBreakdownRow.ts — the wording for a Distance or Area breakdown line.
+ * measureBreakdownRow.ts: the wording for a Distance or Area breakdown line,
+ * and the tooltip of the line under a profile headline.
  *
  * `measureBreakdown` produces the numbers; this turns them into the one compact
  * line the Measurements panel puts under a headline, and the tooltip that
@@ -54,6 +55,11 @@ export interface BreakdownLine {
 
 /** The headline tooltip of a distance: the headline length is the slant, so the line does not repeat it. */
 export const SLANT_NOTE = 'The length is the slant: the straight line through space between the two points.';
+
+/** The tooltip of the line under a profile headline. */
+export const PROFILE_BASIS_NOTE =
+  'The 3D length, height change and grade are read between the two picked points. The grade is the height change ' +
+  'over the horizontal distance. The profile summary reads the derived surface, so its figures can differ.';
 
 /** Said on a line when a compound CRS declares a height unit unlike the horizontal one. */
 const MIXED_UNITS_LINE_NOTE =

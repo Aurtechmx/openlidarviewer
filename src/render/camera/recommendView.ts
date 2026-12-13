@@ -43,10 +43,10 @@ const FLAT_RATIO = 6;
 export function recommendCameraPreset(input: ViewRecommendationInput): ViewRecommendation {
   const flat = Number.isFinite(input.flatness) ? input.flatness : 1;
   if (flat >= FLAT_RATIO && input.hasClassification) {
-    return { preset: 'top', reason: 'wide, classified scan — a plan view reads the layout' };
+    return { preset: 'top', reason: 'wide, classified scan: a plan view reads the layout' };
   }
   if (input.hasRgb) {
-    return { preset: 'oblique', reason: 'colour scan — an oblique view shows form and texture' };
+    return { preset: 'oblique', reason: 'colour scan: an oblique view shows form and texture' };
   }
   return { preset: 'iso', reason: 'a balanced 3D view to start from' };
 }

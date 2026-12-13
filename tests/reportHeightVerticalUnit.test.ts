@@ -206,13 +206,13 @@ describe('CRS origin wording when no vertical datum is declared', () => {
   const cs92Origin = crsOriginOf({ source: 'las-vlr', name: 'ETRF2000-PL / CS92', epsg: 2180 });
 
   it('says the vertical datum is not declared', () => {
-    expect(crsOriginLine(cs92Origin)).toBe('CRS source las-vlr (ETRF2000-PL / CS92, EPSG:2180); vertical datum not declared');
-    expect(crsOriginLine(crsOriginOf(null))).toBe('CRS source unknown (unknown, unknown); vertical datum not declared');
+    expect(crsOriginLine(cs92Origin)).toBe("CRS origin: ETRF2000-PL / CS92 (EPSG:2180) from the georeference record in the file (LAS VLR); vertical datum not declared");
+    expect(crsOriginLine(crsOriginOf(null))).toBe('CRS origin: unknown; vertical datum not declared');
   });
 
   it('keeps the datum and its source when one is declared', () => {
     const o = crsOriginOf({ source: 'las-vlr', name: 'NAD83(2011) / UTM zone 15N', epsg: 6344, verticalEpsg: 5703 });
-    expect(crsOriginLine(o)).toBe('CRS source las-vlr (NAD83(2011) / UTM zone 15N, EPSG:6344); vertical datum EPSG:5703 from las-vlr');
+    expect(crsOriginLine(o)).toBe("CRS origin: NAD83(2011) / UTM zone 15N (EPSG:6344) from the georeference record in the file (LAS VLR); vertical datum NAVD88 (EPSG:5703) from the same source");
   });
 
   it('leaves the machine-readable record fields unchanged', () => {
@@ -227,6 +227,6 @@ describe('CRS origin wording when no vertical datum is declared', () => {
       hasRgb: false, hasIntensity: false, hasClassification: false,
       digests: exportDigests({ sha256: 'ab', note: null }, { source: 'las-vlr', name: 'ETRF2000-PL / CS92', epsg: 2180 }),
     });
-    expect(rows).toContainEqual({ label: 'CRS origin', value: 'las-vlr, EPSG:2180; vertical datum not declared' });
+    expect(rows).toContainEqual({ label: 'CRS origin', value: "ETRF2000-PL / CS92 (EPSG:2180) from the georeference record in the file (LAS VLR); vertical datum not declared" });
   });
 });

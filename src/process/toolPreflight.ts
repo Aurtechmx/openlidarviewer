@@ -38,6 +38,7 @@ import { confidenceForKind, layerContextOf } from '../render/measure/measureConf
 import type { MeasurementKind } from '../render/measure/types';
 import type { Coverage, ProductId, Readiness, ScanFacts } from './ProcessPlan';
 import { ProcessService } from './ProcessService';
+import { autoClassifyRefusalOf } from './processCapabilities';
 import { TRUNCATED_REASON } from '../io/truncation';
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -88,7 +89,12 @@ export type PreflightActionId =
   /** Prove the two scans' frames compatible before comparing them. */
   | 'align-scans'
   /** Derive the classes a class-dependent product needs. */
-  | 'classify-scan';
+  | 'classify-scan'
+  /**
+   * Derive classes for the whole scan in place of the refused step. An
+   * alternative, not a fix: the refused row stays as it is.
+   */
+  | 'auto-classify-instead';
 
 /** One condition that limits the tool, with a stable greppable code. */
 export interface PreflightReason {
@@ -102,6 +108,11 @@ export interface PreflightReason {
 export interface PreflightRemediation {
   readonly label: string;
   readonly action: PreflightActionId;
+  /**
+   * What the action does, for an action offered in place of the tool rather
+   * than to lift its limit. Omitted: the action is a step that can lift it.
+   */
+  readonly note?: string;
 }
 
 /**
@@ -210,7 +221,11 @@ const REMEDIATION: Readonly<Record<PreflightActionId, PreflightRemediation>> = {
   'continue-resident-only': { label: 'Continue on the points that were read', action: 'continue-resident-only' },
   'load-second-scan': { label: 'Load a second scan', action: 'load-second-scan' },
   'align-scans': { label: 'Align the two scans', action: 'align-scans' },
-  'classify-scan': { label: 'Classify the scan first', action: 'classify-scan' },
+  'classify-scan': { label: 'Auto-classify the scan first', action: 'classify-scan' },
+  'auto-classify-instead': {
+    label: 'Use Auto-classify instead', action: 'auto-classify-instead',
+    note: 'Derives classes for the whole scan in place of this step. Undo takes it back.',
+  },
 };
 
 /**
@@ -244,8 +259,16 @@ const ACTIONS_BY_PRODUCT_CODE: Readonly<Record<string, readonly PreflightActionI
   FRAME_UNPROVEN: ['align-scans', 'inspect-layer-crs'],
   NEED_TWO_SCANS: ['load-second-scan'],
   NEEDS_CLASSIFICATION: ['classify-scan'],
-  NO_BUILDING_CLASS: ['classify-scan'],
-  GROUND_DERIVED: ['classify-scan', 'continue-exploratory'],
+  // GROUND_DERIVED and NO_BUILDING_CLASS offer no 'classify-scan': only
+  // producer classes lift them, and derived ground and buildings are never
+  // trusted, so a derive leaves the row as it was.
+  GROUND_DERIVED: ['continue-exploratory'],
+  // Fill unclassified refused: a derive never makes it ready (the scan is then
+  // derived), so Auto-classify is an alternative, not a step. Not offered on
+  // a derived scan, whose derive would only replace the classes again.
+  NO_FILE_CLASSES: ['auto-classify-instead'],
+  CLASSES_CLEARED: ['auto-classify-instead'],
+  CLASS_ORIGIN_UNKNOWN: ['auto-classify-instead'],
   DTM_REVIEW: ['continue-exploratory'],
 };
 
@@ -308,6 +331,8 @@ function assemble(tool: ToolId, candidates: readonly CandidateReason[]): ToolPre
 interface PreparedAuthorities {
   readonly service: ProcessService;
   readonly scene: MeasureSceneContext;
+  /** False when Auto-classify's own gate refuses the active scan, so it is never offered as a step. */
+  readonly autoClassifyRuns: boolean;
 }
 
 /**
@@ -321,6 +346,7 @@ function prepare(ctx: PreflightInput): PreparedAuthorities {
     ctx.layerCompatibility ?? ctx.scans.map((): LayerCompatibility => 'unknown');
   return {
     service: ProcessService.fromFacts(ctx.scans, ctx.projectFrameCompatible),
+    autoClassifyRuns: ctx.scans[0] === undefined || autoClassifyRefusalOf(ctx.scans[0]) === null,
     scene: {
       datumResolved: ctx.datumResolved === true,
       layers: layerContextOf(states),
@@ -474,12 +500,15 @@ function preflightProduct(
     ]);
   }
   if (capability.readiness === 'ready') return assemble(tool, []);
+  // Auto-classify is offered only where its own run would go ahead.
+  const actions = (ACTIONS_BY_PRODUCT_CODE[capability.reasonCode] ?? [])
+    .filter((a) => (a !== 'classify-scan' && a !== 'auto-classify-instead') || prepared.autoClassifyRuns);
   return assemble(tool, [
     {
       status: capability.readiness,
       code: capability.reasonCode,
       message: capability.reason,
-      actions: ACTIONS_BY_PRODUCT_CODE[capability.reasonCode] ?? [],
+      actions,
     },
   ]);
 }

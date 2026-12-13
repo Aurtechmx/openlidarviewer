@@ -49,6 +49,8 @@ export interface OverlayEntry {
   isAvailable(): boolean;
   get(): boolean;
   set(visible: boolean): void;
+  /** Why the box does not draw the overlay now, shown under it; null or absent when it does. */
+  note?(): string | null;
 }
 
 export interface OverlayRegistry {

@@ -35,6 +35,9 @@ import {
 // the gate is reached eagerly (Contour Studio mints permits synchronously), so
 // pulling in exportProvenance here would collapse its deliberately-lazy chunk.
 import { NOT_SURVEY_GRADE_NOTE } from '../terrain/export/exportNotes';
+
+/** The caveat of every exploratory permit whose product is below its evidence level. */
+export const BELOW_EVIDENCE_LEVEL = 'The product has not reached its required evidence level.';
 import type { PrecisionPermit } from '../geo/inMemoryPrecision';
 
 export type ScientificProduct =
@@ -237,7 +240,7 @@ export function resolveExportDecision(
   const reasons: string[] = [];
   if (ctx.launchStatus === 'exploratory') reasons.push('One or more scientific prerequisites are incomplete.');
   if (ctx.unitClaim !== 'metric-supported') reasons.push('Metric contour support is not claimed (unknown vertical unit or geographic CRS).');
-  if (status === 'exploratory') reasons.push('The product has not reached its required evidence level.');
+  if (status === 'exploratory') reasons.push(BELOW_EVIDENCE_LEVEL);
   // The capability fact follows the registry shortfall, so a stamped caveat
   // list reads: what the evidence says, then what the scan itself allowed.
   if (!cap) reasons.push(NO_CAPABILITY_VERDICT);

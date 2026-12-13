@@ -37,8 +37,8 @@ describe('floorPercentile despike', () => {
 
   it('fires even for small cells (n = 20, q = 5%): the lone blunder is skipped', () => {
     // 19 clean returns at z=0 plus one −50 blunder in ONE cell. Nearest rank
-    // alone: ceil(0.05·20)−1 = 0 → the blunder wins (the audit's inert-despike
-    // finding). The documented guarantee — skip at least the single lowest
+    // alone: ceil(0.05·20)−1 = 0 → the blunder wins (an inert
+    // despike). The documented guarantee — skip at least the single lowest
     // return once n ≥ 3 — takes sorted[1] = 0, the real ground.
     const pts: TerrainPoint[] = [];
     for (let i = 0; i < 19; i++) pts.push({ x: (i % 5) + 0.1, y: Math.floor(i / 5) + 0.1, z: 0 });

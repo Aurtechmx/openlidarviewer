@@ -304,7 +304,7 @@ export function summarizeSampleGrade(grade: SampleGrade, unitConfirmed = true, v
     let note: string;
     if (grade.occupancyRatio >= 0.85) note = 'fills its footprint evenly';
     else if (grade.occupancyRatio >= 0.5) note = 'partly hollow / irregular footprint';
-    else note = 'sparse or hollow footprint — bbox overstates coverage';
+    else note = 'sparse or hollow footprint: bbox overstates coverage';
     lines.push(`Coverage of bounding box: ${pct}% (${note})`);
   }
   if (grade.invalidPoints > 0) {

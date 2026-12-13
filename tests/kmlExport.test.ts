@@ -488,6 +488,14 @@ describe('KML description is inert HTML', () => {
       .replaceAll('&apos;', "'")
       .replaceAll('&amp;', '&');
 
+  it('an apostrophe decodes to an HTML 4 reference, not &apos;', () => {
+    const kml = buildKml(input({ annotations: [annotation({ note: "the surveyor's mark" })], measurements: [], viewpoints: [] }));
+    const descriptions = [...kml.matchAll(/<description>([\s\S]*?)<\/description>/g)].map((m) => xmlDecode(m[1]));
+    const placemark = descriptions.find((d) => d.includes('surveyor'));
+    expect(placemark).toContain('surveyor&#39;s mark');
+    expect(placemark).not.toContain('&apos;');
+  });
+
   it('a note holding a tag decodes to escaped text, with only <br> line breaks', () => {
     const kml = buildKml(
       input({

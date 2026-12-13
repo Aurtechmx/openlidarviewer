@@ -3,7 +3,7 @@
  *
  * The shared ARIA roving-tabindex tablist (src/ui/tablist.ts), extracted from
  * DesktopWorkspace and MobileSheet, which had authored the identical
- * construction/keydown/sync pattern twice (SHELL-F4). Runs through the same
+ * construction/keydown/sync pattern twice. Runs through the same
  * recording DOM stub the two host tests use, asserting on the same contract
  * DesktopWorkspace's and MobileSheet's own tests already pin: aria-controls
  * wiring, roving tabindex, Arrow/Home/End navigation with wraparound, and a
@@ -75,6 +75,96 @@ describe('buildTablist', () => {
     const tl = await make((id) => seen.push(id));
     (tl.tabs.get('c') as unknown as FakeEl).fire('click');
     expect(seen).toEqual(['c']);
+  });
+
+  describe('as a step track', () => {
+    type Mode = 'data' | 'work' | 'analyse' | 'view';
+    const makeTrack = () =>
+      import('../src/ui/tablist').then(({ buildTablist }) =>
+        buildTablist<Mode>({
+          items: [
+            { id: 'data', label: 'Data', title: 'Data tab', icon: '<svg data-i="data"></svg>' },
+            { id: 'work', label: 'Tools', title: 'Tools tab', icon: '<svg data-i="work"></svg>' },
+            { id: 'analyse', label: 'Analyse', title: 'Analyse tab', icon: '<svg data-i="analyse"></svg>' },
+            { id: 'view', label: 'View', title: 'View tab', icon: '<svg data-i="view"></svg>' },
+          ],
+          track: ['data', 'work', 'analyse'],
+          tablistClassName: 'olv-test-tabs',
+          tablistLabel: 'Test group',
+          tabClassName: 'olv-test-tab',
+          tabId: (id) => `olv-test-tab-${id}`,
+          panelId: (id) => `olv-test-panel-${id}`,
+          setDataset: (tab, id) => { tab.dataset.kind = id; },
+          activate: () => {},
+        }),
+      );
+    const tabOf = (tl: Awaited<ReturnType<typeof makeTrack>>, id: Mode): FakeEl => tl.tabs.get(id) as unknown as FakeEl;
+
+    it('adds the track classes and keeps the caller classes, role and name', async () => {
+      const tl = await makeTrack();
+      const root = tl.element as unknown as FakeEl;
+      expect(root.hasClass('olv-test-tabs')).toBe(true);
+      expect(root.hasClass('olv-lt-tabs')).toBe(true);
+      expect(root.children.length).toBe(4);
+      for (const id of ['data', 'work', 'analyse', 'view'] as const) {
+        const tab = tabOf(tl, id);
+        expect(tab.hasClass('olv-test-tab')).toBe(true);
+        expect(tab.hasClass('olv-lt-tab')).toBe(true);
+        expect(tab.attrs['role']).toBe('tab');
+        expect(tab.title).toBe(`${tab.textContent} tab`);
+      }
+      expect(tabOf(tl, 'analyse').textContent).toBe('Analyse');
+    });
+
+    it('gives each tab its own icon in a decorative dot ahead of the label', async () => {
+      const tl = await makeTrack();
+      for (const id of ['data', 'work', 'analyse', 'view'] as const) {
+        const dot = tabOf(tl, id).children[0];
+        expect(dot.hasClass('olv-lt-dot')).toBe(true);
+        expect(dot.attrs['aria-hidden']).toBe('true');
+        expect((dot as unknown as { innerHTML: string }).innerHTML).toBe(`<svg data-i="${id}"></svg>`);
+        expect(tabOf(tl, id).children[1].hasClass('olv-lt-tab-label')).toBe(true);
+      }
+    });
+
+    it('marks where the track starts and ends and which tab is off it', async () => {
+      const tl = await makeTrack();
+      expect(tabOf(tl, 'data').hasClass('is-track-start')).toBe(true);
+      expect(tabOf(tl, 'analyse').hasClass('is-track-end')).toBe(true);
+      expect(tabOf(tl, 'work').hasClass('is-track-start') || tabOf(tl, 'work').hasClass('is-track-end')).toBe(false);
+      expect(tabOf(tl, 'view').hasClass('is-off-track')).toBe(true);
+      expect(tabOf(tl, 'data').hasClass('is-off-track')).toBe(false);
+    });
+
+    it('sync() lights the tabs before the current one and no others', async () => {
+      const tl = await makeTrack();
+      const lit = (): boolean[] => (['data', 'work', 'analyse', 'view'] as const).map((id) => tabOf(tl, id).hasClass('is-lit'));
+      tl.sync('analyse');
+      expect(lit()).toEqual([true, true, false, false]);
+      tl.sync('data');
+      expect(lit()).toEqual([false, false, false, false]);
+      tl.sync('work');
+      expect(lit()).toEqual([true, false, false, false]);
+    });
+
+    it('lights nothing while a tab off the track is current', async () => {
+      const tl = await makeTrack();
+      tl.sync('analyse');
+      tl.sync('view');
+      expect((['data', 'work', 'analyse', 'view'] as const).map((id) => tabOf(tl, id).hasClass('is-lit'))).toEqual([false, false, false, false]);
+      expect(tabOf(tl, 'view').hasClass('is-active')).toBe(true);
+    });
+
+    it('a tablist without a track keeps its plain tabs', async () => {
+      const tl = await make(() => {});
+      const root = tl.element as unknown as FakeEl;
+      expect(root.hasClass('olv-lt-tabs')).toBe(false);
+      const a = tl.tabs.get('a') as unknown as FakeEl;
+      expect(a.hasClass('olv-lt-tab')).toBe(false);
+      expect(a.children.length).toBe(0);
+      tl.sync('c');
+      expect(a.hasClass('is-lit')).toBe(false);
+    });
   });
 
   /** Fire `key` on tab `from` and assert the activation order seen so far,

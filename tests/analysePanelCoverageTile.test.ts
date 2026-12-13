@@ -22,7 +22,7 @@ beforeAll(() => {
 });
 
 
-describe('AnalysePanel — coverage tile', () => {
+describe('AnalysePanel: coverage tile', () => {
   it('renders the Coverage (trust) tile with caption, legend and Export PNG', async () => {
     const { AnalysePanel } = await import('../src/ui/AnalysePanel');
     const panel = new AnalysePanel({});
@@ -41,9 +41,9 @@ describe('AnalysePanel — coverage tile', () => {
     expect(root.findContaining(COVERAGE_CAPTION).length).toBeGreaterThan(0);
 
     // The 3-stop legend words.
-    expect(root.findContaining('strong — measured')).toHaveLength(1);
-    expect(root.findContaining('moderate — interpolated')).toHaveLength(1);
-    expect(root.findContaining('weak — extrapolated / gap')).toHaveLength(1);
+    expect(root.findContaining('strong: measured')).toHaveLength(1);
+    expect(root.findContaining('moderate: interpolated')).toHaveLength(1);
+    expect(root.findContaining('weak: extrapolated / gap')).toHaveLength(1);
 
     // The one PNG export lists the coverage map.
     expect(root.findByText('Export PNG')).toHaveLength(1);

@@ -4,7 +4,7 @@
   "generatedAt": "2026-09-15",
   "revision": "c14cc2c1 (main) plus the benchmark itself",
   "test": "tests/browser-bench/terrainCoreReopen.bench.ts",
-  "runCommand": "TERRAIN_CORE_OPFS_BENCH=1 npx playwright test --config playwright.oocReopen.config.ts terrainCoreReopen",
+  "runCommand": "TERRAIN_CORE_OPFS_BENCH=1 npx playwright test --config config/playwright.oocReopen.config.ts terrainCoreReopen",
   "environment": {
     "os": "macOS 26.5.2 (25F84)",
     "cpu": "Apple M3 Max",

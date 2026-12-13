@@ -14,7 +14,7 @@
  */
 
 import { el } from '../ui/dom';
-import { type PointInfo, type WorldCoordLabels, classificationText, coordTripletText, worldCoordLabels } from './pointInfo';
+import { type PointInfo, type WorldCoordLabels, classificationText, probeCoordText, worldCoordLabels } from './pointInfo';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 
 /** Cursor offset and viewport margin for the floating readout, in pixels. */
@@ -103,7 +103,9 @@ export class LiveProbe {
     // Remember the last meaningful probe so exports can re-render it.
     this._lastInfo = info;
     this._lastClient = { x: clientX, y: clientY };
-    this._coords.textContent = coordTripletText(info, worldCoordLabels(this.crs()));
+    // Named axes on one line, the datum-aware height on the next, as the Inspect card labels them.
+    const [plan, height] = probeCoordText(info, this.crs());
+    this._coords.replaceChildren(el('div', { text: plan }), el('div', { text: height }));
     const attrs: string[] = [];
     if (info.classification !== null) attrs.push(classificationText(info));
     if (info.intensity !== null) attrs.push(`Intensity ${info.intensity}`);

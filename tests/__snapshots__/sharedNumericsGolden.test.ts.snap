@@ -4,15 +4,15 @@ exports[`golden: byte-size strings > fullCloudGrade.sampleBudgetRefusal note 1`]
 [
   {
     "headline": "Full-cloud check unavailable: the sample exceeds the safe decode budget",
-    "note": "Checking this cloud would decode 20M points into a single 229 MiB buffer, above the 2M-point safe ceiling. The selected octree node is larger than the whole-cloud sample budget, so the check declines it here rather than force a multi-gigabyte allocation the streaming loader itself would refuse. Check a smaller scan or lower the sample budget.",
+    "note": "Checking this cloud would decode 20M points into a single 229 MiB buffer, above the 2M-point safe ceiling. The selected octree node is larger than the whole-cloud sample budget, and the streaming loader would refuse an allocation that size, so the check stops here. Check a smaller scan or lower the sample budget.",
   },
   {
     "headline": "Full-cloud check unavailable: the sample exceeds the safe decode budget",
-    "note": "Checking this cloud would decode 90M points into a single 1030 MiB buffer, above the 2M-point safe ceiling. The selected octree node is larger than the whole-cloud sample budget, so the check declines it here rather than force a multi-gigabyte allocation the streaming loader itself would refuse. Check a smaller scan or lower the sample budget.",
+    "note": "Checking this cloud would decode 90M points into a single 1030 MiB buffer, above the 2M-point safe ceiling. The selected octree node is larger than the whole-cloud sample budget, and the streaming loader would refuse an allocation that size, so the check stops here. Check a smaller scan or lower the sample budget.",
   },
   {
     "headline": "Full-cloud check unavailable: the sample exceeds the safe decode budget",
-    "note": "Checking this cloud would decode 300M points into a single 3433 MiB buffer, above the 2M-point safe ceiling. The selected octree node is larger than the whole-cloud sample budget, so the check declines it here rather than force a multi-gigabyte allocation the streaming loader itself would refuse. Check a smaller scan or lower the sample budget.",
+    "note": "Checking this cloud would decode 300M points into a single 3433 MiB buffer, above the 2M-point safe ceiling. The selected octree node is larger than the whole-cloud sample budget, and the streaming loader would refuse an allocation that size, so the check stops here. Check a smaller scan or lower the sample budget.",
   },
 ]
 `;

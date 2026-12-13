@@ -57,7 +57,7 @@ describe('the panel wires the invalidation to the class-edit event', () => {
   it('setStaleNotice re-keys the feature workspace', async () => {
     const src = await import('node:fs').then((fs) =>
       fs.readFileSync('src/ui/AnalysePanel.ts', 'utf8'));
-    const body = src.slice(src.indexOf('setStaleNotice(text: string | null)'));
+    const body = src.slice(src.indexOf('setStaleNotice(text: string | null'));
     const method = body.slice(0, body.indexOf('\n  }') + 4);
     expect(method).toContain('_refreshFeatureLauncher');
   });

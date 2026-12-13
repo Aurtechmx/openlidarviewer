@@ -19,7 +19,13 @@
  * full verdict, since a future edit narrowing it back would reopen exactly this.
  */
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import { compareLoadedLayers } from '../src/app/compareExport';
+import { CrsService, type CrsOverridePort } from '../src/geo/CrsService';
+import type { CrsOverride } from '../src/geo/CrsOverrideStore';
+import type { CrsInfo } from '../src/io/crs';
+import type { Inspector } from '../src/ui/Inspector';
+import type { PointCloud } from '../src/model/PointCloud';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { compareDtms } from '../src/terrain/change/compareDtms';
@@ -74,23 +80,53 @@ describe('the co-registration verdict covers every case the summary refuses', ()
   });
 });
 
-describe('main.ts gates the difference raster on that whole verdict', () => {
+describe('compareExport.ts gates the difference raster on that whole verdict', () => {
   it('withholds the export on anything short of co-registered', () => {
-    const main = readFileSync(resolve(__dirname, '..', 'src', 'main.ts'), 'utf8');
+    const src = readFileSync(resolve(__dirname, '..', 'src', 'app', 'compareExport.ts'), 'utf8');
     // The comparison itself runs in epochComparison.ts (runEpochComparison),
     // which compareDtms feeds; the handler takes `cmp` from that run.
-    expect(main).toContain('runEpochComparison(');
-    const start = main.indexOf('const { alignment, dtms, cmp } = run;');
+    expect(src).toContain('runEpochComparison(');
+    const start = src.indexOf('const { alignment, dtms, cmp } = run;');
     expect(start, 'the compare handler no longer takes its comparison from runEpochComparison').toBeGreaterThan(0);
-    const offer = main.indexOf('inspector.setDifferenceAvailable(true)', start);
+    const offer = src.indexOf('inspector.setDifferenceAvailable(true)', start);
     expect(offer, 'the compare handler no longer offers the difference raster')
       .toBeGreaterThan(start);
-    const between = main.slice(start, offer);
+    const between = src.slice(start, offer);
     expect(between, 'the difference raster is offered without checking co-registration')
       .toMatch(/if\s*\(\s*!\s*cmp\.coregistered\b/);
     // And on a comparison in which nothing was compared, which is an all-NaN raster.
     expect(between).toMatch(/cmp\.result\.stats\.comparable === 0/);
     // Narrowing it back to the provable subset is the regression this guards.
     expect(between).not.toMatch(/if\s*\(\s*cmp\.frameIncompatible\s*\)\s*\{\s*\n\s*inspector\.setDifferenceAvailable\(false\)/);
+  });
+
+  it('offers no difference download for two scans in different horizontal frames', async () => {
+    const port: CrsOverridePort = (() => {
+      const store = new Map<string, CrsOverride>();
+      return { get: (k) => store.get(k), set: (k, o) => void store.set(k, { ...o, updatedAt: 1 }), clear: (k) => void store.delete(k) };
+    })();
+    const utm = (zone: number): CrsInfo => ({ source: 'wkt', name: `WGS 84 / UTM zone ${zone}N`, epsg: 32600 + zone, linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false });
+    const cloud = (name: string, crs: CrsInfo) => ({ name, sourceFormat: 'las' as const, positions: new Float32Array([0, 0, 0, 1, 1, 1, 2, 2, 2]), sourceOrigin: [10, 20, 0] as [number, number, number], metadata: { crs } });
+    const clouds = new Map<string, unknown>([['a', cloud('a.las', utm(12))], ['b', cloud('b.las', utm(13))]]);
+    const offered: boolean[] = [], results: string[][] = [];
+    let held = 0;
+    const inspector = {
+      beginCompareRun: () => ({ ok: true, current: () => true, beforeId: 'a', afterId: 'b' }),
+      setDifferenceAvailable: (on: boolean) => void offered.push(on),
+      setCompareResult: (lines: readonly string[]) => void results.push([...lines]),
+      compareDifference: { begin: () => {}, hold: () => { held++; } },
+    };
+    compareLoadedLayers({
+      inspector: inspector as unknown as Inspector,
+      viewer: { clouds: () => [...clouds.keys()], getCloud: (id: string) => clouds.get(id) as PointCloud | undefined },
+      crsService: new CrsService(port),
+      digestOf: async () => null,
+    });
+    await vi.waitFor(() => expect(results.length).toBeGreaterThan(1), { timeout: 10_000 });
+    expect(results.at(-1)!.join(' ')).not.toMatch(/^Compare failed/);
+    expect(results.at(-1)!.join(' ')).toMatch(/different coordinate systems/);
+    expect(held).toBe(0);
+    expect(offered).not.toContain(true);
+    expect(offered.at(-1)).toBe(false);
   });
 });

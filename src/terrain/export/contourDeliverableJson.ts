@@ -29,11 +29,17 @@ function finiteOrNull(v: number): number | null {
  * unknown" line is left out when the package's CRS is known.
  */
 export function validationDeliverableJson(v: ValidationReport, crsKnown = false): Record<string, unknown> {
+  const keep = (ws: readonly string[]): string[] => (crsKnown ? ws.filter((w) => w !== CRS_UNKNOWN_WARNING) : [...ws]);
+  const refit = v.refitWarnings ?? [];
   return {
     schemaVersion: VALIDATION_JSON_SCHEMA,
     estimand: v.estimand,
     method: v.method,
     coverageMode: v.coverageMode,
+    // The unit of every error figure below, per-band and per-zone included.
+    // In a foot package the README's vertical unit is ft while these are
+    // metres; unlabelled, a 0.049 m RMSE read as 0.049 ft.
+    unit: validationUnit(v.residualUnit),
     rmse: finiteOrNull(v.rmse),
     mae: finiteOrNull(v.mae),
     p95: finiteOrNull(v.p95),
@@ -50,13 +56,26 @@ export function validationDeliverableJson(v: ValidationReport, crsKnown = false)
     // few ground returns from a refused statistical parameter.
     classificationScope: v.classificationScope,
     unavailableReason: v.unavailableReason,
+    // The strata and the refit's caveats describe the surface the hold-out
+    // rebuilt from the training returns, whose cells are not the delivered
+    // DTM's. Unlabelled, its empty-cell count read as a clash with the
+    // package's measured support.
+    strataSurface: STRATA_SURFACE,
     perBand: v.perBand,
     perSlopeBand: v.perSlopeBand ?? null,
     perZone: v.perZone ?? null,
-    warnings: crsKnown ? v.warnings.filter((w) => w !== CRS_UNKNOWN_WARNING) : v.warnings,
+    warnings: keep(withoutRefit(v.warnings, refit)),
+    trainingSurfaceWarnings: keep(refit),
     independentCheckpoints: false,
     scope: 'Internal hold-out validation only; no independent field checkpoints. Not survey-grade.',
   };
+}
+
+/** The Validation.json `unit` value: metres, the source Z unit, or unknown when the report does not say. */
+function validationUnit(u: ValidationReport['residualUnit']): 'm' | 'source Z units' | 'unknown' {
+  if (u === 'm') return 'm';
+  if (u === 'source-z') return 'source Z units';
+  return 'unknown';
 }
 
 /** Provenance/context stamped alongside the raw generation settings. */
@@ -84,7 +103,21 @@ export interface ContourStudioJsonContext {
 /** Schema version of the {@link contourStudioDeliverableJson} payload. */
 export const CONTOUR_STUDIO_JSON_SCHEMA = 2;
 /** Schema version of the {@link validationDeliverableJson} payload. */
-export const VALIDATION_JSON_SCHEMA = 2;
+export const VALIDATION_JSON_SCHEMA = 4;
+
+/** What `perBand`, `perSlopeBand`, `perZone` and `trainingSurfaceWarnings` describe. */
+export const STRATA_SURFACE =
+  'perBand, perSlopeBand, perZone and trainingSurfaceWarnings describe the surface the hold-out refits from the training returns on the delivered grid. They do not describe the delivered DTM.';
+
+/** `warnings` without the refit's own caveats, which sit at its end. */
+function withoutRefit(warnings: readonly string[], refit: readonly string[]): string[] {
+  const left = [...warnings];
+  for (const w of refit) {
+    const at = left.lastIndexOf(w);
+    if (at >= 0) left.splice(at, 1);
+  }
+  return left;
+}
 
 /**
  * The ContourStudio.json payload: the exact settings that produced this

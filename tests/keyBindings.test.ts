@@ -16,6 +16,7 @@
  *  - `reservedOnly` entries being dispatched.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import {
   buildViewerKeyBindings,
   createKeyDispatcher,
@@ -34,6 +35,8 @@ function makeDeps(over: Partial<{
   workflowEnabled: boolean;
   workflowMatches: boolean;
   globalActions: GlobalActionHandlers | null;
+  keyMoveMode: boolean;
+  toolMode: string;
 }> = {}): { deps: KeyBindingDeps; globals: GlobalActionHandlers } {
   const globals: GlobalActionHandlers = {
     onAnnotate: vi.fn(),
@@ -64,12 +67,15 @@ function makeDeps(over: Partial<{
     toggleReferencePlane: vi.fn(),
     globalActions: () =>
       over.globalActions === undefined ? globals : over.globalActions,
+    isKeyMoveMode: () => over.keyMoveMode ?? false,
+    toolMode: () => over.toolMode ?? 'none',
   };
   return { deps, globals };
 }
 
 interface KeyInit {
   key: string;
+  repeat?: boolean;
   code?: string;
   ctrlKey?: boolean;
   metaKey?: boolean;
@@ -89,6 +95,7 @@ function makeEvent(init: KeyInit): KeyboardEvent {
     shiftKey: init.shiftKey ?? false,
     altKey: init.altKey ?? false,
     target: init.target ?? null,
+    repeat: init.repeat ?? false,
     defaultPrevented: false,
     preventDefault(): void {
       (this as { defaultPrevented: boolean }).defaultPrevented = true;
@@ -303,6 +310,18 @@ describe('dispatch — Space and Escape', () => {
     }
   });
 
+  it('Space pauses the armed lasso, as Move view on its pill does', () => {
+    const { deps } = makeDeps({ toolActive: false, toolMode: 'lasso' });
+    const { prevented } = dispatch(deps, { key: ' ', code: 'Space' });
+    expect(deps.setToolPaused).toHaveBeenCalledWith(true);
+    expect(prevented).toBe(true);
+  });
+
+  it('releasing Space resumes the lasso too', () => {
+    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+    expect(main).toMatch(/e\.code === 'Space' && \(viewer\?\.toolActive \|\| viewer\?\.toolMode === 'lasso'\)\) viewer\.setToolPaused\(false\)/);
+  });
+
   it('Escape runs the exit handler without preventDefault', () => {
     const { deps } = makeDeps();
     const { prevented } = dispatch(deps, { key: 'Escape' });
@@ -353,6 +372,42 @@ describe('reservedOnly bindings are never dispatched', () => {
     // be skipped; only escape-exit-tool (dispatchable) runs.
     dispatch(deps, { key: 'Escape', code: 'Escape' });
     expect(deps.onEscape).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Esc from a focused picker while a lasso is armed', () => {
+  const select = { tagName: 'SELECT' } as unknown as EventTarget;
+  it('still exits the lasso when focus is on a select', () => {
+    const { deps } = makeDeps();
+    deps.lassoArmed = () => true;
+    dispatch(deps, { key: 'Escape', target: select });
+    expect(deps.onEscape).toHaveBeenCalledTimes(1);
+  });
+  it('leaves a focused select alone with no lasso armed', () => {
+    const { deps } = makeDeps();
+    deps.lassoArmed = () => false;
+    dispatch(deps, { key: 'Escape', target: select });
+    expect(deps.onEscape).not.toHaveBeenCalled();
+  });
+  it('leaves a text field alone even with a lasso armed', () => {
+    const { deps } = makeDeps();
+    deps.lassoArmed = () => true;
+    dispatch(deps, { key: 'Escape', target: { tagName: 'INPUT' } as unknown as EventTarget });
+    expect(deps.onEscape).not.toHaveBeenCalled();
+  });
+  it('still exits the lasso when focus is on a checkbox or radio', () => {
+    for (const type of ['checkbox', 'radio']) {
+      const { deps } = makeDeps();
+      deps.lassoArmed = () => true;
+      dispatch(deps, { key: 'Escape', target: { tagName: 'INPUT', type } as unknown as EventTarget });
+      expect(deps.onEscape).toHaveBeenCalledTimes(1);
+    }
+  });
+  it('leaves a focused checkbox alone with no lasso armed', () => {
+    const { deps } = makeDeps();
+    deps.lassoArmed = () => false;
+    dispatch(deps, { key: 'Escape', target: { tagName: 'INPUT', type: 'checkbox' } as unknown as EventTarget });
+    expect(deps.onEscape).not.toHaveBeenCalled();
   });
 });
 
@@ -425,5 +480,98 @@ describe('findKeyCollisions', () => {
         mk('b', { key: 'x' }, { contextTag: 'global', reservedOnly: true }),
       ]),
     ).toHaveLength(0);
+  });
+});
+
+describe('dispatch: tool keys and camera movement', () => {
+  it('A in Walk or Fly is left to the camera, so it strafes instead of starting Annotate', () => {
+    const { deps, globals } = makeDeps({ keyMoveMode: true });
+    for (const key of ['a', 'A']) {
+      const { prevented } = dispatch(deps, { key, code: 'KeyA' });
+      expect(prevented).toBe(false);
+    }
+    expect(globals.onAnnotate).not.toHaveBeenCalled();
+    // M and I do not move the camera, so they still pick their tools.
+    dispatch(deps, { key: 'm' });
+    expect(globals.onMeasure).toHaveBeenCalledTimes(1);
+  });
+
+  it('A in Walk or Fly still turns Annotate off when it is on', () => {
+    const { deps, globals } = makeDeps({ keyMoveMode: true, toolActive: true, toolMode: 'annotate' });
+    const { prevented } = dispatch(deps, { key: 'a', code: 'KeyA' });
+    expect(prevented).toBe(true);
+    expect(globals.onAnnotate).toHaveBeenCalledTimes(1);
+  });
+
+  it('a held tool key toggles its tool once, not on every repeat', () => {
+    for (const [key, method] of [['a', 'onAnnotate'], ['m', 'onMeasure'], ['i', 'onInspect']] as const) {
+      const { deps, globals } = makeDeps();
+      dispatch(deps, { key });
+      const { prevented } = dispatch(deps, { key, repeat: true });
+      expect(globals[method]).toHaveBeenCalledTimes(1);
+      expect(prevented).toBe(true);
+    }
+    const { deps } = makeDeps();
+    dispatch(deps, { key: 'l' });
+    dispatch(deps, { key: 'l', repeat: true });
+    expect(deps.toggleLasso).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('dispatch: Delete with another tool open', () => {
+  it('does not remove the selected annotation while Measure or Inspect is on', () => {
+    const { deps, globals } = makeDeps({ toolActive: true, measureMode: true, toolMode: 'measure' });
+    dispatch(deps, { key: 'Delete' });
+    const inspect = makeDeps({ toolActive: true, toolMode: 'inspect' });
+    dispatch(inspect.deps, { key: 'Delete' });
+    dispatch(inspect.deps, { key: 'Backspace' });
+    expect(globals.onDeleteSelection).not.toHaveBeenCalled();
+    expect(inspect.globals.onDeleteSelection).not.toHaveBeenCalled();
+  });
+
+  it('still removes it in Annotate', () => {
+    const { deps, globals } = makeDeps({ toolActive: true, toolMode: 'annotate' });
+    dispatch(deps, { key: 'Delete' });
+    expect(globals.onDeleteSelection).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not remove it while the volume lasso or slice is on', () => {
+    for (const toolMode of ['lasso', 'slice']) {
+      const { deps, globals } = makeDeps({ toolMode });
+      dispatch(deps, { key: 'Delete' });
+      dispatch(deps, { key: 'Backspace' });
+      expect(globals.onDeleteSelection).not.toHaveBeenCalled();
+    }
+  });
+
+  it('still removes it with no tool or with the probe', () => {
+    for (const toolMode of ['none', 'probe']) {
+      const { deps, globals } = makeDeps({ toolMode });
+      dispatch(deps, { key: 'Delete' });
+      expect(globals.onDeleteSelection).toHaveBeenCalledTimes(1);
+    }
+  });
+});
+
+describe('dispatch: redo while measuring', () => {
+  it('Shift+Cmd+Z and Ctrl+Y stay with the tool and say there is nothing to redo', () => {
+    for (const init of [
+      { key: 'z', metaKey: true, shiftKey: true },
+      { key: 'Z', ctrlKey: true, shiftKey: true },
+      { key: 'y', ctrlKey: true },
+      { key: 'Y', metaKey: true },
+    ]) {
+      const { deps, globals } = makeDeps({ measureMode: true, drafting: true });
+      const { prevented } = dispatch(deps, init);
+      expect(globals.onRedo).not.toHaveBeenCalled();
+      expect(deps.toast).toHaveBeenCalledWith('Nothing to redo in this measurement.');
+      expect(prevented).toBe(true);
+    }
+  });
+
+  it('a bare Y while measuring is not a redo', () => {
+    const { deps } = makeDeps({ measureMode: true, drafting: true });
+    dispatch(deps, { key: 'y' });
+    expect(deps.toast).not.toHaveBeenCalled();
   });
 });

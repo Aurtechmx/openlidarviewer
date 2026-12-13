@@ -175,7 +175,7 @@ describe('project frame — a layer the caller marks foreign is excluded', () =>
   // The foreign layer sits BELOW the aligned one on every axis, so if it were
   // wrongly included the shared anchor would move to it. A fixture where the
   // foreign origin is larger cannot detect that — `min` returns the same answer
-  // either way — and an earlier version of this test made exactly that mistake.
+  // either way.
   const mixed = () => {
     const s = svc();
     s.register({ id: 'a', sourceOrigin: [500_000, 4_500_000, 100], crsKey: 'EPSG:32612' });

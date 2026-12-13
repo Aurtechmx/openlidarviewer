@@ -847,7 +847,7 @@ export function classifyScanShape(
   if (objectVotes < 2 && m.aspect >= ASPECT_SOLID && m.overhangFraction >= OVERHANG_SOLID) {
     objectVotes = 2;
     reasons.push(
-      `Compact 3-D solid (aspect ${m.aspect.toFixed(2)}, ${Math.round(m.overhangFraction * 100)}% stacked) — a scanned object, not a height field.`,
+      `Compact 3-D solid (aspect ${m.aspect.toFixed(2)}, ${Math.round(m.overhangFraction * 100)}% stacked): a scanned object, not a height field.`,
     );
   }
 
@@ -892,10 +892,10 @@ export function classifyScanShape(
   let confidence: number;
   if (kind === 'object') {
     nonTerrain = true; spaceKind = 'object'; confidence = 0.9;
-    reasons.unshift('Compact 3-D object — terrain analysis does not apply.');
+    reasons.unshift('Compact 3-D object: terrain analysis does not apply.');
   } else if (vegDominated) {
     nonTerrain = false; spaceKind = 'terrain'; confidence = 0.85;
-    reasons.unshift(`Top band is ${Math.round(m.topVegFraction * 100)}% vegetation over a wide footprint — natural canopy, not a ceiling.`);
+    reasons.unshift(`Top band is ${Math.round(m.topVegFraction * 100)}% vegetation over a wide footprint: natural canopy, not a ceiling.`);
   } else if (interiorEvidence) {
     nonTerrain = true; spaceKind = 'interior';
     // Strong (flat ceiling) > walls > sparse open enclosure. The open path
@@ -908,11 +908,11 @@ export function classifyScanShape(
     else confidence = 0.7;
     let interiorReason: string;
     if (flatCeiling) {
-      interiorReason = `Floor + flat ceiling enclose ${Math.round(m.ceilingCoverage * 100)}% of the footprint — interior space.`;
+      interiorReason = `Floor + flat ceiling enclose ${Math.round(m.ceilingCoverage * 100)}% of the footprint: interior space.`;
     } else if (strongWalls) {
-      interiorReason = `Floor + near-full-height walls (${Math.round(m.wallCoverage * 100)}% of cells) — interior space (ceiling partial).`;
+      interiorReason = `Floor + near-full-height walls (${Math.round(m.wallCoverage * 100)}% of cells): interior space (ceiling partial).`;
     } else {
-      interiorReason = `Full floor + partial perimeter walls / sparse ceiling (${Math.round(m.wallCoverage * 100)}% full-height, ${Math.round(m.ceilingCoverage * 100)}% overhead, ${Math.round(m.overhangFraction * 100)}% stacked) — open interior space (high or sparsely-scanned ceiling).`;
+      interiorReason = `Full floor + partial perimeter walls / sparse ceiling (${Math.round(m.wallCoverage * 100)}% full-height, ${Math.round(m.ceilingCoverage * 100)}% overhead, ${Math.round(m.overhangFraction * 100)}% stacked): open interior space (high or sparsely-scanned ceiling).`;
     }
     reasons.unshift(interiorReason);
   } else {

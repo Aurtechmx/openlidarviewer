@@ -16,7 +16,7 @@
  * satisfies it — so nothing here names the Viewer.
  */
 
-import * as THREE from 'three/webgpu';
+import { BufferAttribute } from 'three/webgpu';
 
 import type { ProfileCorridorOutline } from './measure/profileCorridorOutline';
 import { SceneLineOverlay, type SceneOverlayHost } from './sceneLineOverlay';
@@ -68,7 +68,7 @@ export class ProfileCorridorOverlay extends SceneLineOverlay {
       },
       { name: 'olv-profile-corridor', renderOrder: 9 },
     );
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(0), 3));
+    this.geometry.setAttribute('position', new BufferAttribute(new Float32Array(0), 3));
   }
 
   /** Draw the outline, or clear it with `null` (or a degenerate `none` outline). */
@@ -79,7 +79,7 @@ export class ProfileCorridorOverlay extends SceneLineOverlay {
       this.clear();
       return;
     }
-    this.geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    this.geometry.setAttribute('position', new BufferAttribute(positions, 3));
     this.geometry.computeBoundingSphere();
     this.present();
   }

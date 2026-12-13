@@ -77,6 +77,7 @@
  * No clock: `generatedAt` is required, so the same input is the same bytes.
  */
 
+import { creditLines, shortCredit, type SourceCredit } from '../../model/sourceCredit';
 import {
   PDFDocument,
   StandardFonts,
@@ -98,7 +99,7 @@ import {
 // sheet and the on-screen summary can never disagree. `formatStation` is the
 // unit-aware civil stationing (metric km+m / imperial 100-ft stations) the
 // panel's station table already prints.
-import { computeProfileSummary, formatProfileExtreme, formatStation } from './profileSummary';
+import { computeProfileSummary, formatProfileExtreme, formatStation, GRADE_BASE_M, IMPERIAL_FOOT_SENTENCE, maxGradeOverBaseItem, maxGradeOverBaseRemark, maxGradePairRemark, PICKED_RISE_ITEM, PICKED_RISE_REMARK, pickedRiseShown } from './profileSummary';
 import { NOT_SURVEY_GRADE_NOTE } from '../../terrain/export/exportNotes';
 // Unit-aware length formatting — the SAME formatter every panel readout uses,
 // so the sheet and the screen can never disagree on a number's unit.
@@ -122,6 +123,7 @@ import {
   describeSampleBasis,
   describeSampleCaveat,
   formatCount,
+  profileClassificationWord,
 } from './profileProvenance';
 import { combinedTruncationNote } from '../../io/truncation';
 import type { ProfileProvenance } from './profileProvenance';
@@ -149,17 +151,18 @@ import {
 // Metres → feet, single-sourced: this module used to keep its own copy.
 import { FT_PER_M as FEET_PER_METRE } from '../../units/units';
 import { winAnsiSafe as sharedWinAnsiSafe } from '../../winAnsiText';
-import { clipText, wrapText } from './profileText';
+import { clipNoted, clipText, wrapText } from './profileText';
 import type { ProfileSheetExtras, SheetStyle } from './profileSheetStyled';
 import type { ExportLocale } from '../../i18n/exportLocale';
 import type { IssueRow, ProfileDeliverable } from '../../model/deliverableFields';
 import type { ProfileSetContext } from './profileSheetPages';
+import type { SheetBackground } from '../../export/sheetKit/tokens';
 import {
   countsPerStation, drawFollowingSheets, drawStyledProfileSheet, embedLogo, embedSheetFonts, NO_SOURCE_RECORD, planMissingNote, profilePalette,
-  profileScaleRatios, profileWords, residencyWord, STATUS_KEY, supportRows, type MethodSheetInput, type ProfileSupport,
+  profileScaleRatios, profileWords, residencyWord, STATUS_KEY, supportRows, groundComparisonNoteRows, generalNoteNumber, type MethodSheetInput, type ProfileSupport, type ProfileGroundSheetInput,
 } from './profilePdfParts';
 
-export interface ProfilePdfInput {
+export interface ProfilePdfInput extends ProfileGroundSheetInput {
   /**
    * Measurement name. It is the PROFILE name in the title block's name block,
    * on every sheet of the set, and it is printed nowhere else: a name repeated
@@ -173,6 +176,7 @@ export interface ProfilePdfInput {
    * the host cannot name the scan.
    */
   readonly project?: string | null;
+  /** Credits of the scans the profile was measured on. */ readonly sourceCredits?: readonly SourceCredit[];
   /** Height-vs-distance samples (metres). */
   readonly samples: ReadonlyArray<ProfileChartSample>;
   /** Corridor half-width used by the sampler, metres (for provenance). */
@@ -232,7 +236,8 @@ export interface ProfilePdfInput {
   /**
    * Height of the picked end point minus the picked start point, metres: the
    * Δh the measurement readout shows. Printed beside the derived surface's
-   * own end-station figures, which are read on a different basis.
+   * own end-station figures, which are read on a different basis, when the
+   * two rises differ (`pickedRiseShown`, the rule the card uses too).
    */
   readonly pickedRiseM?: number | null;
   /** The panel's support grade and caption for the measurement. Absent, or null, when it is not graded: nothing is printed. */
@@ -253,6 +258,15 @@ export interface ProfilePdfInput {
   readonly locale?: ExportLocale;
   /** The paper of a styled set. Classic is A3. */
   readonly paper?: ProfilePaper;
+  /**
+   * The way a styled set's pages are turned. Auto, the default, is landscape:
+   * the shape of a long section. Classic is always landscape.
+   */
+  readonly orientation?: ProfileOrientation;
+  /** Light only: the page background. Omitted is the style's tinted paper. */
+  readonly background?: SheetBackground;
+  /** Collects a line for each typed field a sheet shortened to fit, for the export dialog. */
+  readonly fitNotes?: string[];
   /** Called with an English sentence that has no row in the export language, for the test that keeps the catalog whole. */
   readonly onUntranslated?: (text: string) => void;
   readonly loadFont?: (name: string) => Promise<Uint8Array>;
@@ -274,11 +288,12 @@ const PAGE_H = 841.89;
 const SHEET_SIZE = 'A3';
 
 /** The papers a styled set is laid out on, points and the name it prints. */
-export const PROFILE_PAPERS = {
+const PROFILE_PAPERS = {
   a3: { size: [PAGE_W, PAGE_H], name: 'A3' },
   tabloid: { size: [1224, 792], name: 'Tabloid (11 x 17 in)' },
 } as const;
 export type ProfilePaper = keyof typeof PROFILE_PAPERS;
+export type ProfileOrientation = 'auto' | 'portrait' | 'landscape';
 const M = 48;
 
 /**
@@ -411,8 +426,6 @@ const TITLE_BLOCK_GUTTER = 26;
  * trimmed loses the qualification it was printed to carry.
  */
 const STUB_W = 152;
-/** Minimum base length for the technical notes' second max-grade figure, metres. */
-const GRADE_BASE_M = 10;
 /** Column reserved at the far left for the rotated height-axis title. */
 const AXIS_COL = 22;
 /**
@@ -484,9 +497,10 @@ function heightColumnHead(reference: VerticalReference): string {
  *
  * Only the sources that reached the accepted set are handed over: a source
  * that contributed nothing filtered nothing, so counting it would let the
- * legend report an exclusion scope the section never had. This is the same
- * set `buildProfileProvenance` computes `availableOnEverySource` over, so the
- * two statements cannot drift.
+ * legend report an exclusion scope the section never had. `buildProfileProvenance`
+ * computes `availableOnEverySource` over these sources plus any whose corridor
+ * returns were all in excluded classes, which carried classes by definition,
+ * so the two statements cannot drift.
  */
 function legendSources(record: ProfileProvenance | null | undefined): DerivedSurfaceSource[] {
   if (record == null) return [];
@@ -721,6 +735,8 @@ interface SetIdentity {
   readonly drawingNo?: string;
   readonly revision?: string;
   readonly issues?: readonly IssueRow[];
+  /** Where a shortened value is reported; see {@link ProfilePdfInput.fitNotes}. */
+  readonly fitNotes?: string[];
 }
 
 /**
@@ -777,7 +793,7 @@ function drawTitleBlock(
   ) => {
     trackedText(p, label, x + 7, yTop - 11, T_TB_LABEL, f.font, INK_MUTED, 0.7);
     const face = strong ? f.bold : f.font;
-    put(p, clipText(value, face, T_TB_VALUE, w - 14), x + 7, yTop - 25, T_TB_VALUE, face, INK);
+    put(p, clipNoted(value, face, T_TB_VALUE, w - 14, set.fitNotes, label.charAt(0) + label.slice(1).toLowerCase()), x + 7, yTop - 25, T_TB_VALUE, face, INK);
   };
   // A value that must never be cut: shrunk to fit one line, then wrapped onto
   // two at the smallest size. Used for the CRS, whose tail is its code.
@@ -813,18 +829,10 @@ function drawTitleBlock(
   // PROJECT cell above names the scan instead.
   if (set.profileName != null && set.profileName.trim() !== '') {
     const eyebrowW = 'TERRAIN PROFILE'.length * (f.font.widthOfTextAtSize('M', T_TB_EYEBROW) + 1.1);
-    const shown = clipText(`Profile: ${set.profileName.trim()}`, f.bold, T_TB_DESC, TITLE_BLOCK_W - 14 - eyebrowW - 12);
+    const shown = clipNoted(`Profile: ${set.profileName.trim()}`, f.bold, T_TB_DESC, TITLE_BLOCK_W - 14 - eyebrowW - 12, set.fitNotes, 'Title');
     put(p, shown, x1 - 7 - f.bold.widthOfTextAtSize(shown, T_TB_DESC), rowB - 14, T_TB_DESC, f.bold, INK);
   }
-  put(
-    p,
-    clipText(sheet.sheetName, f.bold, T_TB_NAME, TITLE_BLOCK_W - 14),
-    x0 + 7,
-    rowB - 36,
-    T_TB_NAME,
-    f.bold,
-    INK,
-  );
+  put(p, clipText(sheet.sheetName, f.bold, T_TB_NAME, TITLE_BLOCK_W - 14), x0 + 7, rowB - 36, T_TB_NAME, f.bold, INK);
   const desc = wrapText(sheet.descriptor, f.font, T_TB_DESC, TITLE_BLOCK_W - 14);
   desc.slice(0, 2).forEach((line, i) => {
     put(p, line, x0 + 7, rowB - 52 - i * 11, T_TB_DESC, f.font, INK_DIM);
@@ -1006,8 +1014,9 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
   doc.setCreationDate(infoStamp);
   doc.setModificationDate(infoStamp);
   // Light and Dark take the sheet kit's fonts; Classic embeds as it always did, so its bytes hold.
-  const tokens = isStyled && input.style ? profilePalette(input.style) : null;
-  const paper = PROFILE_PAPERS[input.paper ?? 'a3'];
+  const tokens = isStyled && input.style ? profilePalette(input.style, input.background) : null;
+  const sheet = PROFILE_PAPERS[input.paper ?? 'a3'];
+  const paper = input.orientation === 'portrait' ? { ...sheet, size: [sheet.size[1], sheet.size[0]] as const } : sheet;
   const styled = tokens != null;
   const sheetFonts = tokens ? await embedSheetFonts(doc, input.loadFont) : null;
   const f: Faces = sheetFonts
@@ -1038,6 +1047,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
     samples: input.samples,
     percentile: input.groundPercentile ?? null,
     corridorHalfWidthM: input.corridorWidthM ?? null,
+    formatLength: (m) => formatElevation(m, system),
     sources: legendSources(record),
     excludedClasses: record?.classPolicy.excludedClasses,
   });
@@ -1071,14 +1081,16 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
     stats.stations.map((st) => ({ chainage: st.chainage, height: st.elevation })),
     GRADE_BASE_M,
   );
-  const steepestSpanM =
-    intel.steepest == null ? null : intel.steepest.toChainage - intel.steepest.fromChainage;
+  const steepestSpanM = intel.steepest == null ? null : intel.steepest.toChainage - intel.steepest.fromChainage;
 
   // The notes are the sheet's honesty, and they are on every sheet of the set
   // because a sheet that leaves the set carries its caveats with it.
+  const credits = creditLines(input.sourceCredits);
   const notes: string[] = [
     `${legend.seriesLabel}. Estimated, not measured.`,
+    ...credits.map((c) => `Source credit: ${shortCredit(c)}`),
     `Vertical reference: ${heightWord}. ${heightReferenceNote(reference, datumKnown ? input.verticalDatum : null)}`,
+    ...(system === 'imperial' ? [IMPERIAL_FOOT_SENTENCE] : []),
     record == null
       ? 'Provenance: no record of the sources read was attached to this export, so the ' +
         'contributing sources and the read scope are not recorded on this drawing.'
@@ -1088,11 +1100,14 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       : []),
     ...(styled && input.extras?.returnsNote ? [`Returns under the line: ${input.extras.returnsNote}.`] : []),
     describeSampleNote(input.withheld ?? null, reduction, input.method ?? null, residentOnly),
+    ...credits.map((c) => c.slice(shortCredit(c).length).trim()).filter((c) => c !== ''),
     NOT_SURVEY_GRADE_NOTE +
       (residentOnly
-        ? ' Sampled from streaming-resident points only - may refine as more data loads.'
+        ? ' Sampled from streaming-resident points only. May refine as more data loads.'
         : ''),
   ];
+  // Credit notes come before these two, so their numbers are counted, not fixed.
+  const noteNumbers = { vertical: generalNoteNumber(notes, 'Vertical reference: '), provenance: generalNoteNumber(notes, 'Provenance: ') };
   const set: SetIdentity = {
     project: own.project ?? projectName ?? input.name,
     profileName: own.title ?? (projectName != null ? input.name : null),
@@ -1100,7 +1115,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
     notes,
     ...(own.status && own.status !== 'preliminary' ? { status: words.say(STATUS_KEY[own.status]).toUpperCase() } : {}),
     ...(own.drawingNo ? { drawingNo: own.drawingNo } : {}), ...(own.revision ? { revision: own.revision } : {}),
-    ...(own.issues ? { issues: own.issues } : {}),
+    ...(own.issues ? { issues: own.issues } : {}), ...(input.fitNotes ? { fitNotes: input.fitNotes } : {}),
   };
   const sheets: EmittedSheet[] = [];
   const bare = (s: string) => s.replace(/\s+(m|ft)$/, '').replace(/%$/, '');
@@ -1122,15 +1137,15 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
     : null;
   const minEl = stats.minElevation, maxEl = stats.maxElevation;
   const span = stats.reliefSpan;
-  if (styled) {
+  if (styledSet) {
     // The Light or Dark sheet one, in the sheet kit's style.
     const page = doc.addPage([paper.size[0], paper.size[1]]);
-    styledSet!.pages.push(page);
+    styledSet.pages.push(page);
     const endName = (l: string, n: string | undefined): string => (n ? `${l} (${n})` : l);
     const ends = { u_a: endName('A', own.endA), u_b: endName('B', own.endB) };
     await drawStyledProfileSheet(page, {
-      doc, tokens: tokens!, fonts: sheetFonts!,
-      words, deliverable: own, logo: styledSet!.logo, paper: paper.name,
+      doc, tokens: styledSet.tokens, fonts: styledSet.fonts,
+      words, deliverable: own, logo: styledSet.logo, paper: paper.name, fitNotes: input.fitNotes,
       title: sheetName || words.say('untitled'),
       project: set.project,
       subtitle: own.subtitle ?? (input.corridorWidthM != null
@@ -1198,9 +1213,9 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
     const bandBot = bandTop - 3 * BAND_ROW_H;
 
 
-    // The finite checks are a v0.4.5 crash guard: a corrupt sample (Infinity /
-    // NaN chainage or height) would otherwise pass `len > 0`, and the grid
-    // walks below — float accumulators — would loop forever building a PDF
+    // The finite checks guard against a corrupt sample (Infinity / NaN
+    // chainage or height), which would otherwise pass `len > 0`, and the grid
+    // walks below (float accumulators) would loop forever building a PDF
     // that never finishes. Corrupt geometry takes the honest "nothing to plot"
     // branch instead.
     if (
@@ -1440,7 +1455,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
         INK_MUTED,
       );
     } else {
-      put(page, 'No covered samples — nothing to plot.', plotLeft, plotTopY - 20, 11, f.font, INK_DIM);
+      put(page, 'No covered samples: nothing to plot.', plotLeft, plotTopY - 20, 11, f.font, INK_DIM);
     }
 
     // Chart legend swatch: the pen, the name of the series it draws, and the
@@ -1512,7 +1527,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
   // trusted. `limit` marks a value that states a limitation rather than a
   // measurement, which is set bold for the same reason a measurement is.
   const notesRows: Array<{ item: string; value: string; remark: string; limit?: boolean }> = [
-    ...supportRows(input.support),
+    ...supportRows(input.support), ...groundComparisonNoteRows(input.groundComparison),
     {
       item: 'Length (horizontal)',
       value: lenStr(len),
@@ -1547,34 +1562,27 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
           ? 'Net grade between the first and last covered stations. Local grades reach the maximum below.'
           : `Net grade between the first and last covered stations; it spans ${stats.meanGradeGaps} missing ${stats.meanGradeGaps === 1 ? 'station' : 'stations'}, so it is not an observed slope. Local grades reach the maximum below.`,
     },
-    ...(input.pickedRiseM != null && Number.isFinite(input.pickedRiseM)
+    // The card's summary prints the same row, under the same rule.
+    ...(pickedRiseShown(input.pickedRiseM, intel.endpointRiseM)
       ? [{
-          item: 'Picked endpoints rise',
+          item: PICKED_RISE_ITEM,
           value: `${input.pickedRiseM >= 0 ? '+' : '-'}${riseStr(Math.abs(input.pickedRiseM))}`,
-          remark:
-            'Height of the picked end point minus the picked start point, as the measurement ' +
-            'readout shows it. The station figures on this sheet are read off the derived surface ' +
-            'at the end stations, so the two can differ.',
+          remark: PICKED_RISE_REMARK,
         }]
       : []),
     {
       item: 'Max grade (ratio, angle)',
       value: `${formatGradeRatio(stats.maxGrade)}, ${formatGradeDegrees(stats.maxGrade)}`,
-      remark:
-        `Grade over one station pair${steepestSpanM == null ? '' : ` of ${lenStr(steepestSpanM)}`}, ` +
-        'sensitive to canopy and noise. Neighbouring pairs can read very differently; ' +
-        'it is not a measure of buildability.',
+      remark: maxGradePairRemark(steepestSpanM == null ? null : lenStr(steepestSpanM)),
     },
     ...(baseGrade == null
       ? []
       : [{
-          item: `Max grade over ${lenStr(GRADE_BASE_M)} or more`,
+          item: maxGradeOverBaseItem(lenStr(GRADE_BASE_M)),
           value:
             `${formatGradePercent(baseGrade.grade)}  (${formatStation(baseGrade.fromChainage, system)} to ` +
             `${formatStation(baseGrade.toChainage, system)}, ${lenStr(baseGrade.toChainage - baseGrade.fromChainage)})`,
-          remark:
-            `Steepest grade between sampled stations at least ${lenStr(GRADE_BASE_M)} apart, ` +
-            'with no gap station between them. Less sensitive to single-station noise than the pair figure.',
+          remark: maxGradeOverBaseRemark(lenStr(GRADE_BASE_M)),
         }]),
     {
       item: 'Steepest section',
@@ -1627,7 +1635,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
     },
     {
       item: 'Horizontal CRS',
-      value: crsLabel ?? '— (not georeferenced)',
+      value: crsLabel ?? 'not georeferenced',
       remark: 'Chainage is measured in this frame. Without one, distances are frame-local.',
       limit: crsLabel == null,
     },
@@ -1672,7 +1680,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
     drawFollowingSheets(styledSet, {
       method: {
         legend, record, reference, crs: crsLabel, verticalDatum: datumKnown ? (input.verticalDatum ?? null) : null,
-        datumKnown, reduction: reduction ?? null, pointsRead: input.withheld ?? null,
+        datumKnown, reduction: reduction ?? null, pointsRead: input.withheld ?? null, noteNumbers,
       },
       rows: notesRows, notes: sheetNotes, scanName: projectName, declaredDatum: input.verticalDatum ?? null,
       station: input.extras?.station ?? null, heightWord, formatStation: sheetStation, k, unit: sheetUnit,
@@ -1692,6 +1700,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
     datumKnown,
     reduction: reduction ?? null,
     pointsRead: input.withheld ?? null,
+    noteNumbers,
   });
 
   // ── Sheet 4+: the station schedule ─────────────────────────────────────
@@ -2017,7 +2026,7 @@ function renderMethodSheet(
   // height is general note 2 at the foot of this sheet. The two lines under
   // it are what this section is FOR: the datum and CRS strings as declared,
   // which are nowhere else on the sheet.
-  para(`${heightLabel(input.reference)}. See general note 2.`);
+  para(`${heightLabel(input.reference)}. See general note ${input.noteNumbers.vertical}.`);
   para(`Vertical datum: ${input.verticalDatum ?? 'not declared'}`, T_PARA, INK_SOFT);
   para(`Horizontal CRS: ${input.crs ?? 'not georeferenced'}`, T_PARA, INK_SOFT);
   if (!input.datumKnown) para(DATUM_CONFLICT_MEASURE_NOTICE, T_PARA, INK_SOFT);
@@ -2064,7 +2073,7 @@ function renderMethodSheet(
       const cells = [
         s.layerId,
         s.displayName !== '' ? s.displayName : '-',
-        s.classification,
+        profileClassificationWord(s.classification),
         s.streaming ? 'streaming' : 'static',
         formatCount(s.acceptedCount),
         s.contributed ? 'yes' : 'no',
@@ -2080,9 +2089,9 @@ function renderMethodSheet(
     para(`Total accepted returns: ${formatCount(input.record.acceptedCount)}.`, T_PARA, INK_SOFT);
 
     heading('Read scope');
-    // The scope sentence is general note 3, on this sheet and on every other.
-    // What follows it is the record's own identity, which no note carries.
-    para('See general note 3.');
+    // The scope sentence is the provenance general note, on this sheet and on
+    // every other. What follows it is the record's own identity, which no note carries.
+    para(`See general note ${input.noteNumbers.provenance}.`);
     para(
       `Method ${input.record.method}, corridor definition version ` +
         `${String(input.record.corridorVersion)}, record version ` +

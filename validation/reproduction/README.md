@@ -1,6 +1,6 @@
 # Independent reproductions (E6)
 
-**This container is empty. Nobody outside this project has reproduced anything.**
+This container is empty. Nobody outside this project has reproduced anything.
 
 `records/` holds one record, `EXAMPLE-INDEPENDENT-RERUN.reproduction.json`,
 prefixed `EXAMPLE-` and marked `example: true`. It is a filled-in template.
@@ -24,11 +24,10 @@ their own control.
 
 ## What the verifier refuses
 
-A reproduction performed by this project is not a reproduction. The verifier
-refuses a record whose reproducer is affiliated with the project, funded by it,
-a contributor to it, or an organisation carrying its name — and refuses one whose
-raw output is published only by us, because then the third party's evidence is
-our copy of it.
+The verifier refuses a record whose reproducer is affiliated with the project,
+funded by it, a contributor to it, or an organisation carrying its name, and one
+whose raw output is published only by us, since the third party's evidence
+would then be our copy of it.
 
 It also refuses a malformed identifier (an ORCID is checked against its MOD 11-2
 check digit), an unpinned artifact, a private or unreachable download or output
@@ -36,11 +35,10 @@ location, an outcome asserted with no raw output, and a status of `reproduced`
 sitting next to a list of deviations.
 
 It does not fetch anything. A well-formed ORCID is a syntactic check, not a
-verified human, and the verifier says so rather than implying otherwise.
+verified human.
 
-## Why it stays empty until it is not
+## When it fills
 
 E6 is the one level in `src/validation/evidenceLevel.ts` that this project
-structurally cannot award itself. Running the suite again here, on another
-machine, under another operating system, is still not a reproduction. The value
-of the ladder is that its top rung is visibly unoccupied.
+cannot award itself. Running the suite again here, on another machine or
+operating system, is not a reproduction.

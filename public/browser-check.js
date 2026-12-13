@@ -8,13 +8,18 @@
  *
  * CompressionStream arrived in Safari 16.4, Chrome 80 and Firefox 113;
  * structuredClone in Safari 15.4, Chrome 98 and Firefox 94. Together they mark
- * the oldest browsers the build runs in. WebGL 2 is required to draw at all.
+ * the oldest Safari and Chrome the build runs in. The Firefox floor is 114, one
+ * version later, so Firefox's major version is read from its user agent, as
+ * browserBelowFloor() in src/app/staleChunkReload.ts does. WebGL 2 is required
+ * to draw at all.
  */
 (function () {
+  var firefox = /\bFirefox\/(\d+)/.exec(navigator.userAgent || '');
   var ok =
     typeof window.CompressionStream === 'function' &&
     typeof window.structuredClone === 'function' &&
-    typeof window.WebGL2RenderingContext === 'function';
+    typeof window.WebGL2RenderingContext === 'function' &&
+    !(firefox && Number(firefox[1]) < 114);
   if (ok) return;
   document.documentElement.setAttribute('data-olv-unsupported', '');
   var box = document.createElement('div');

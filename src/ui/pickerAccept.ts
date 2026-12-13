@@ -9,7 +9,7 @@
  */
 
 /** True on an iPhone, iPod or iPad, including an iPad that reports a Mac user agent. */
-export function isAppleTouchDevice(nav: { userAgent?: string; maxTouchPoints?: number } | undefined =
+function isAppleTouchDevice(nav: { userAgent?: string; maxTouchPoints?: number } | undefined =
   typeof navigator === 'undefined' ? undefined : navigator): boolean {
   if (!nav) return false;
   const ua = nav.userAgent ?? '';

@@ -15,7 +15,7 @@
     },
     "io->render": {
       "runtime": 5,
-      "typeOnly": 18,
+      "typeOnly": 20,
       "dynamic": 0,
       "edges": [
         "src/io/heavy/OlvTileSource.ts -> src/render/streaming/StreamingNodeStore.ts",
@@ -27,7 +27,7 @@
     },
     "export->render": {
       "runtime": 10,
-      "typeOnly": 9,
+      "typeOnly": 10,
       "dynamic": 0,
       "edges": [
         "src/export/flowDrainageSheetPdf.ts -> src/render/flowOverlayGeometry.ts",
@@ -452,69 +452,69 @@
     "components": []
   },
   "context": {
-    "filesScanned": 1177,
+    "filesScanned": 1336,
     "inlineTypeOnlyImports": 3,
     "note": "inlineTypeOnlyImports counts declarations whose named bindings are all inline `type` specifiers. Under verbatimModuleSyntax the declaration survives as `import {} from \"x\"`, a module load with no binding, so it is counted as a runtime edge above.",
     "topFanIn": [
       {
         "file": "src/ui/dom.ts",
-        "importers": 92
+        "importers": 106
       },
       {
         "file": "src/lazyChunks.ts",
-        "importers": 37
-      },
-      {
-        "file": "src/units/units.ts",
-        "importers": 37
+        "importers": 43
       },
       {
         "file": "src/io/loadErrors.ts",
-        "importers": 29
+        "importers": 42
       },
       {
-        "file": "src/ui/Modal.ts",
-        "importers": 23
+        "file": "src/units/units.ts",
+        "importers": 42
+      },
+      {
+        "file": "src/model/sourceCredit.ts",
+        "importers": 35
       },
       {
         "file": "src/geo/height.ts",
+        "importers": 24
+      },
+      {
+        "file": "src/ui/Modal.ts",
+        "importers": 24
+      },
+      {
+        "file": "src/model/PointCloud.ts",
+        "importers": 23
+      },
+      {
+        "file": "src/geo/SpatialContext.ts",
         "importers": 22
+      },
+      {
+        "file": "src/model/pointFrames.ts",
+        "importers": 22
+      },
+      {
+        "file": "src/terrain/quantile.ts",
+        "importers": 22
+      },
+      {
+        "file": "src/geo/CoordinateTypes.ts",
+        "importers": 21
       },
       {
         "file": "src/io/formatByteSize.ts",
         "importers": 21
       },
       {
-        "file": "src/model/PointCloud.ts",
-        "importers": 21
-      },
-      {
-        "file": "src/terrain/quantile.ts",
-        "importers": 21
-      },
-      {
         "file": "src/export/safeText.ts",
-        "importers": 18
+        "importers": 20
       },
       {
-        "file": "src/geo/SpatialContext.ts",
-        "importers": 18
-      },
-      {
-        "file": "src/science/methodRegistry.ts",
-        "importers": 18
-      },
-      {
-        "file": "src/model/pointFrames.ts",
-        "importers": 17
-      },
-      {
-        "file": "src/io/download.ts",
-        "importers": 16
-      },
-      {
-        "file": "src/io/truncation.ts",
-        "importers": 16
+        "file": "src/science/exportDigestRecord.ts",
+        "importers": 20
       }
     ],
     "topFanInNote": "The most-imported files by distinct static importers, runtime edges only. Recorded so a review can see what the tree leans on; not enforced, because a widely imported pure module is a healthy hub and a widely imported stateful one is a defect, and this scan cannot tell them apart."

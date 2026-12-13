@@ -107,6 +107,9 @@ export function measureUnitFrameOf(ctx: SpatialContext): MeasureUnitFrame {
     geographic: s.geographic,
     verticalRefused: s.verticalRefused,
     projected: ctx.kind === 'projected' && ctx.epsg != null,
+    // The surface heights are measured from, as the datum resolves it; a
+    // profile records it. Unknown stays unstated, the frame's absent value.
+    ...(ctx.verticalReference !== 'unknown' ? { verticalReference: ctx.verticalReference } : {}),
   };
 }
 
@@ -274,4 +277,26 @@ export function framesOfApp(src: AppFrameSource): ExportFrames {
     geoOf: geoContextForCloud,
     epochOf: src.classificationEpoch,
   });
+}
+
+/**
+ * The profile section's height unit. A declared vertical unit that cannot be
+ * read is unknown; an undeclared one is read in a known horizontal unit, and
+ * the readouts say so.
+ */
+export function profileVerticalScale(ctx: SpatialContext): { readonly toMetres: number | null; readonly assumed: boolean } {
+  const declared = verticalMetresPerUnit(ctx, 'none');
+  if (declared !== undefined) return { toMetres: declared, assumed: false };
+  const borrowed = ctx.isGeographic ? undefined : verticalMetresPerUnit(ctx, 'horizontal-when-known');
+  return borrowed === undefined ? { toMetres: null, assumed: false } : { toMetres: borrowed, assumed: true };
+}
+
+/**
+ * Whether the height unit is stated rather than read from the horizontal unit:
+ * by the source, or by the user, whose local unit is one unit for every axis.
+ */
+export function verticalUnitDeclared(ctx: SpatialContext, crs: ResolvedCrs | null): boolean {
+  if (verticalMetresPerUnit(ctx, 'none') !== undefined) return true;
+  if (ctx.verticalScaleState === 'invalid') return false;
+  return crs?.kind === 'local' && crs.source === 'user-override' && ctx.linearUnitKnown;
 }

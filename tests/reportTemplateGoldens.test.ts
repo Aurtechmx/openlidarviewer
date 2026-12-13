@@ -207,7 +207,7 @@ describe('legacy template ids render via the engine', () => {
 });
 
 describe('scan-qa source-quality section', () => {
-  function scanQaInputs(): ReportInputs {
+  function scanQaInputs(extra: Partial<Parameters<typeof composeReportInputs>[0]> = {}): ReportInputs {
     return composeReportInputs({
       templateId: 'scan-qa',
       title: 'Scan QA fixture',
@@ -240,6 +240,7 @@ describe('scan-qa source-quality section', () => {
           { name: 'Intensity', present: false },
         ],
       },
+      ...extra,
     });
   }
 
@@ -252,5 +253,23 @@ describe('scan-qa source-quality section', () => {
     expect(text).toContain('not a survey-grade acceptance certificate');
     // The QA template foregrounds the scan, not the user's own marks.
     expect(text).not.toContain('Deck span');
+  });
+  it('says in one line that the section is left out on a streamed scan', async () => {
+    const { SCAN_QUALITY_STREAMED_NOTE } = await import('../src/report/ReportPdfRenderer');
+    const streamed = scanQaInputs({ scanQualityFacts: undefined, scanQualityOmitted: 'streamed' });
+    const { text, failed } = await renderText(streamed);
+    expect(failed).toEqual([]);
+    expect(text).toContain('Scan quality');
+    expect(text.replace(/\n/g, ' ')).toContain('Left out for a streamed scan');
+    expect(SCAN_QUALITY_STREAMED_NOTE).toMatch(/^Left out for a streamed scan: /);
+    // No facts were built, so none are printed.
+    expect(text).not.toContain('This report does not establish');
+    expect(text).not.toContain('Coordinate reference');
+  });
+
+  it('prints nothing for the section when no reason is known', async () => {
+    const bare = scanQaInputs({ scanQualityFacts: undefined });
+    const { text } = await renderText(bare);
+    expect(text).not.toContain('Left out for a streamed scan');
   });
 });

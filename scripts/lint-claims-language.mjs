@@ -40,7 +40,7 @@ const BANNED = [
 // cannot judge. That phrase is a review concern; this lint holds only to
 // phrases with no honest use at all.
 
-/** Public prose: root markdown + docs/, excluding internal audit notes. */
+/** Public prose: root markdown + docs/, excluding working notes. */
 function publicDocs() {
   const out = [];
   for (const f of readdirSync(ROOT)) {

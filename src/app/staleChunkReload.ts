@@ -138,7 +138,7 @@ export type ChunkProbe = 'missing' | 'present' | 'unreachable';
 
 /** Shown when a lazy part of the app cannot load because there is no connection. */
 export const OFFLINE_CHUNK_MESSAGE =
-  'You are offline, this part could not load. Try again when back online. ' +
+  'You are offline, so this part could not load. Try again when back online. ' +
   'To use every tool offline, run Make available offline when connected.';
 
 /** Shown when a lazy part of the app failed to load and the cause is unclear. */
@@ -420,13 +420,28 @@ function errorName(err: unknown): string {
   return '';
 }
 
+/** The oldest Firefox major version the build supports (README, developer manual). */
+export const FIREFOX_FLOOR = 114;
+
+/** Firefox's major version from a user agent string, or null for any other browser. */
+function firefoxMajor(userAgent: string | undefined): number | null {
+  const m = /\bFirefox\/(\d+)/.exec(userAgent ?? '');
+  return m ? Number(m[1]) : null;
+}
+
 /**
  * True in a browser older than the build supports: the same test as
- * public/browser-check.js (CompressionStream with structuredClone marks
- * Safari 16.4, Chrome 98 and Firefox 113 or later).
+ * public/browser-check.js. CompressionStream with structuredClone marks
+ * Safari 16.4, Chrome 98 and Firefox 113 or later. The Firefox floor is 114,
+ * and Firefox 113 has both, so Firefox's major version is read from its user
+ * agent.
  */
-export function browserBelowFloor(g: { CompressionStream?: unknown; structuredClone?: unknown } = globalThis): boolean {
-  return typeof g.CompressionStream !== 'function' || typeof g.structuredClone !== 'function';
+export function browserBelowFloor(
+  g: { CompressionStream?: unknown; structuredClone?: unknown; navigator?: { userAgent?: string } } = globalThis,
+): boolean {
+  if (typeof g.CompressionStream !== 'function' || typeof g.structuredClone !== 'function') return true;
+  const firefox = firefoxMajor(g.navigator?.userAgent);
+  return firefox !== null && firefox < FIREFOX_FLOOR;
 }
 
 /**
@@ -601,7 +616,7 @@ export function installStaleChunkRecovery(
     const last = readMarker();
     if (last != null && at - last < cooldownMs) {
       log(
-        `stale-chunk still failing ${at - last}ms after an auto-reload (< ${cooldownMs}ms cooldown) — surfacing error instead of reloading again`,
+        `stale-chunk still failing ${at - last}ms after an auto-reload (< ${cooldownMs}ms cooldown): surfacing error instead of reloading again`,
       );
       onUnrecoverable?.(err);
       return 'unrecoverable';
@@ -613,7 +628,7 @@ export function installStaleChunkRecovery(
       // Same as the marker: losing the note costs only the sentence on next boot.
     }
     log(
-      `stale-chunk detected ("${errorMessage(err)}") — reloading once to fetch fresh assets (URL preserved)`,
+      `stale-chunk detected ("${errorMessage(err)}"): reloading once to fetch fresh assets (URL preserved)`,
     );
     reload();
     return 'reloaded';

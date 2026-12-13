@@ -143,8 +143,9 @@ function verticalLabel(context: SpatialContext): string {
   if (context.verticalReferenceKnown) return `Vertical: ${context.verticalDatum ?? heightLabel(context.verticalReference)}`;
   const unit = context.verticalScaleKnown ? declaredUnitName(context.verticalUnitToMetres) : undefined;
   if (!unit) return VERTICAL_UNKNOWN;
-  const declared = context.verticalEpsg !== undefined || (context.verticalDatum ?? '').trim() !== '';
-  return `Vertical: ${unit}, datum ${declared ? 'not recognised' : 'not declared'}`;
+  const name = (context.verticalDatum ?? '').trim();
+  if (name !== '') return `Vertical: ${unit}, datum ${name} not recognised`;
+  return `Vertical: ${unit}, datum ${context.verticalEpsg !== undefined ? 'not recognised' : 'not declared'}`;
 }
 
 /** The vertical reference from the spatial context. */

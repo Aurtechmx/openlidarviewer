@@ -16,8 +16,10 @@
  * built later (the Analyse panel, the contour store, the findings ledger) is
  * picked up on the first refresh after it exists.
  *
- * `createdAt` is the first time the index saw an entry. None of the owners
- * record a creation time, and this one is only used to order the list.
+ * `createdAt` is the time the index first saw the entry's current result. None
+ * of the owners record a creation time. An owner that replaces a result under
+ * the same id (terrain run again, contours redrawn) gives a new `revision`,
+ * and the entry is stamped again, so the row's time is the current result's.
  */
 
 import type { WorkspaceMode } from '../../ui/workspace/DesktopWorkspace';
@@ -83,7 +85,10 @@ export interface ResultEntry {
 }
 
 /** What an adapter returns: an entry before the index stamps its time. */
-export type ResultDraft = Omit<ResultEntry, 'createdAt'>;
+export type ResultDraft = Omit<ResultEntry, 'createdAt'> & {
+  /** Changes when the owner replaces the result under the same id. Compared by identity. */
+  readonly revision?: unknown;
+};
 
 export interface ResultSource {
   list(): readonly ResultDraft[];
@@ -294,6 +299,7 @@ export function terrainSource(read: () => TerrainReader | null): ResultSource {
         title: ref.filename ? `Terrain surface, ${ref.filename}` : 'Terrain surface',
         sourceIdentity: ref.scanId,
         status: ref.fresh ? 'ready' as const : 'stale' as const,
+        revision: ref.result,
         route: { mode: 'analyse' as const, page: 'terrain' },
         anchor: aim?.anchor ?? null,
         fit: aim?.fit ?? null,
@@ -311,12 +317,29 @@ export interface ContourReader {
       readonly visible: boolean;
       readonly sourceScanIds: readonly string[];
       readonly bounds: readonly [number, number, number, number, number, number] | null;
+      /** Bumped each time the layer is drawn again from a new run. */
+      readonly generation?: number;
     } | undefined;
   } | null;
   subscribeDerivedLayers(fn: () => void): () => void;
 }
 
-export function contourSource(read: () => ContourReader | null, scanIds: () => readonly string[]): ResultSource {
+/** The open scans: the loaded ones, then the streamed one, which the loaded-scan list leaves out. */
+export function openScanIds(viewer: { clouds(): readonly string[]; readonly streamingCloud?: { readonly id?: string } | null }): string[] {
+  const ids = [...viewer.clouds()];
+  const stream = viewer.streamingCloud?.id;
+  if (stream && !ids.includes(stream)) ids.push(stream);
+  return ids;
+}
+
+/**
+ * Contour layers, one row per scan. A layer drawn from the terrain result the
+ * panel holds is out of date while that result is not current on the active
+ * scan (clip changed since the run, or another scan is active), as the
+ * Terrain row is; the runner hides the layer in 3D for the same time. A class
+ * edit on the analysed scan removes the layer and its row instead.
+ */
+export function contourSource(read: () => ContourReader | null, scanIds: () => readonly string[], terrain: () => TerrainReader | null = () => null): ResultSource {
   return {
     ...ownerWatch(read, (runner, notify) => runner.subscribeDerivedLayers(notify)),
     list: () => {
@@ -327,12 +350,15 @@ export function contourSource(read: () => ContourReader | null, scanIds: () => r
         const layer = service.layerFor(scanId);
         if (!layer) continue;
         const b = layer.bounds;
+        const ref = terrain()?.resultRef() ?? null;
+        const stale = ref !== null && ref.scanId === scanId && !ref.fresh;
         out.push({
           id: `contours:${scanId}`,
           type: 'contours',
           title: layer.name,
           sourceIdentity: layer.sourceScanIds[0] ?? scanId,
-          status: layer.visible ? 'ready' : 'hidden',
+          status: stale ? 'stale' : layer.visible ? 'ready' : 'hidden',
+          revision: layer.generation,
           route: { mode: 'analyse', page: 'contours' },
           anchor: b ? [(b[0] + b[3]) / 2, (b[1] + b[4]) / 2, (b[2] + b[5]) / 2] : null,
           fit: b ? Math.hypot(b[3] - b[0], b[4] - b[1], b[5] - b[2]) / 2 : null,
@@ -349,13 +375,18 @@ export interface SignalsReader {
   observatory(): { getState(): { readonly phase: string; readonly outcome?: { readonly status: string; readonly record?: { readonly id: string }; readonly domain?: { readonly min: ResultAnchor; readonly max: ResultAnchor } } } } | null;
   /** World to scene for the committed Observatory run, as its overlay is placed. */
   observatoryToScene(): ((p: ResultAnchor) => ResultAnchor) | null;
-  lab(kind: 'flow-pulse' | 'terrain-access'): { readonly outcome: object; readonly layerId: string | null; readonly filename: string | null } | null;
+  lab(kind: 'flow-pulse' | 'terrain-access'): { readonly outcome: object; readonly layerId: string | null; readonly filename: string | null; readonly surface?: object | null } | null;
+  /** Where a lab run's surface stands against the terrain result held now; absent: always current. */
+  standing?(surface: object | null | undefined): 'current' | 'held' | 'gone';
   subscribe(fn: () => void): () => void;
 }
 
 /**
  * One watch on the registry for the three owners that share it. The lab runs
- * read the Analyse surface, so they aim at its extent.
+ * read the Analyse surface, so they aim at its extent. A lab run is Ready only
+ * while the surface it was built on is the current terrain result; while that
+ * result is out of date it is listed as out of date, and once the panel holds
+ * another result it is not listed.
  */
 export function signalSources(
   signals: SignalsReader,
@@ -376,13 +407,17 @@ export function signalSources(
       ] as const) {
         const run = signals.lab(kind);
         if (!run) continue;
+        const standing = signals.standing?.(run.surface) ?? 'current';
+        if (standing === 'gone') continue;
         const aim = terrainAim();
         out.push({
           id: `${kind}:${run.layerId ?? 'unknown'}`,
           type: kind,
           title: labTitle(name, run.filename),
           sourceIdentity: run.layerId,
-          status: 'ready',
+          status: standing === 'current' ? 'ready' : 'stale',
+          // A re-run publishes a new outcome under the same id: the row takes its time.
+          revision: run.outcome,
           route: { mode: 'analyse', page },
           anchor: aim?.anchor ?? null,
           fit: aim?.fit ?? null,
@@ -458,13 +493,15 @@ function sameList(a: readonly ResultEntry[], b: readonly ResultEntry[]): boolean
   if (a.length !== b.length) return false;
   return a.every((e, i) => {
     const o = b[i]!;
-    return e.id === o.id && e.title === o.title && e.status === o.status && e.sourceIdentity === o.sourceIdentity
-      && e.anchor?.join() === o.anchor?.join();
+    // Ownership recorded later for the same layer changes the row's label.
+    return e.id === o.id && e.createdAt === o.createdAt && e.title === o.title && e.status === o.status && e.sourceIdentity === o.sourceIdentity
+      && e.sourceInferred === o.sourceInferred && e.anchor?.join() === o.anchor?.join();
   });
 }
 
 export function createResultsIndex(sources: readonly ResultSource[], now: () => number = Date.now): ResultsIndex {
   const firstSeen = new Map<string, number>();
+  const revisions = new Map<string, unknown>();
   const order = new Map<string, number>();
   const listeners = new Set<() => void>();
   let current: ResultEntry[] = [];
@@ -488,13 +525,15 @@ export function createResultsIndex(sources: readonly ResultSource[], now: () => 
           }
           const live = new Set(drafts.map((d) => d.id));
           for (const id of [...firstSeen.keys()]) {
-            if (!live.has(id)) { firstSeen.delete(id); order.delete(id); }
+            if (!live.has(id)) { firstSeen.delete(id); order.delete(id); revisions.delete(id); }
           }
           for (const d of drafts) {
-            if (!firstSeen.has(d.id)) { firstSeen.set(d.id, now()); order.set(d.id, seq++); }
+            const renewed = firstSeen.has(d.id) && revisions.get(d.id) !== d.revision;
+            if (!firstSeen.has(d.id) || renewed) { firstSeen.set(d.id, now()); order.set(d.id, seq++); }
+            revisions.set(d.id, d.revision);
           }
           const nextList = drafts
-            .map((d) => ({ ...d, createdAt: firstSeen.get(d.id)! }))
+            .map(({ revision: _revision, ...d }) => ({ ...d, createdAt: firstSeen.get(d.id)! }))
             .sort((a, b) => b.createdAt - a.createdAt || order.get(b.id)! - order.get(a.id)!);
           if (!sameList(current, nextList)) {
             current = nextList;

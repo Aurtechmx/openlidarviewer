@@ -88,7 +88,7 @@ test('hiding a class raises the filtered banner (and scope-stamps the report whe
   const banner = page.locator(`${LEGEND} ${BANNER}`);
   await expect(banner).toBeVisible();
   await expect(banner).toContainText(
-    new RegExp(`Filtered — showing ${total - 1} of ${total} classes`),
+    new RegExp(`Filtered: showing ${total - 1} of ${total} classes`),
   );
 
   // "Show all" becomes actionable once a filter is active.
@@ -153,11 +153,14 @@ test('a class-less scan shows the legend empty state', async ({ page }) => {
   await dropTinyPly(page);
   await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
 
-  // The panel is still revealed, but in its disabled empty state: no class
-  // rows, the explanatory empty message, and a disabled "Show all".
+  // The panel is still revealed, in its empty state: no class rows, a
+  // heading that names the next step, and no footer (Show all and the
+  // palette option have no rows to act on).
   await openClassesPage(page);
   await expect(page.locator(LEGEND)).toBeVisible({ timeout: 20_000 });
   await expect(page.locator(`${LEGEND} ${EMPTY}`)).toBeVisible();
+  await expect(page.locator(`${LEGEND} ${EMPTY}`)).toContainText('No classes in this file');
   await expect(page.locator(`${LEGEND} ${ROW}`)).toHaveCount(0);
-  await expect(page.locator(`${LEGEND} ${SHOW_ALL}`)).toBeDisabled();
+  await expect(page.locator(`${LEGEND} ${SHOW_ALL}`)).toBeHidden();
+  await expect(page.locator(`${LEGEND} .olv-cl-footer`)).toBeHidden();
 });

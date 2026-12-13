@@ -17,7 +17,12 @@ export interface TerrainAnalysisEntryDeps {
   readonly showAnalyseMode: () => void;
   /** Mount (or reuse) the Analyse panel and make it visible. */
   readonly showPanel: () => Promise<{
+    /** A current result on the active scan. */
     hasResult: boolean;
+    /** Any result on the panel, current or out of date. */
+    held?: boolean;
+    /** While the held result is from another scan: that scan's name ('' when it has none). Null otherwise. */
+    otherScan?: string | null;
     /** The analysed surface a flow run reads; see `AnalysePanel.flowPulseInput`. */
     flowInput?: FlowPulseLabInput | null;
     /** The analysed surface a Terrain Access run reads; see `AnalysePanel.terrainAccessInput`. */

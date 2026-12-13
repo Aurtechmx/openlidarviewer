@@ -23,11 +23,15 @@ import { ProcessService } from '../process/ProcessService';
 import type { ProductId, ScanFacts } from '../process/ProcessPlan';
 import type { AuthorizationCheck } from '../process/ProcessService';
 import { yUpOriginToCanonicalZUp } from '../terrain/canonicalFrame';
-import { gatherUpAxisNote, UNPROVEN_FRAME_REASON } from '../terrain/gatherUpAxis';
+import { gatherSampleScale, gatherSourceCount, gatherUpAxisNote, UNPROVEN_FRAME_REASON, unprovenFrameReasonFor } from '../terrain/gatherUpAxis';
 import type { AnalysePanel } from '../ui/AnalysePanel';
+import { captureTerrainRunReads, recordTerrainRunReads, terrainRunCrsRefusal } from './projectFrame';
+import { layerIdentityRefusal } from './layerFrames';
+import type { PointCloud } from '../model/PointCloud';
+import { terrainClipKey, terrainClipNote, type TerrainClipNote } from './terrainClip';
 // Shell-resident already (ExportPanel renders Export Health, main builds the
 // story inputs), so reading the Dataset Story here adds no chunk weight.
-import { buildScanStory, type ScanStoryInputs } from '../intelligence/scanStory';
+import { buildScanStory, streamFullyLoaded, type ScanStoryInputs } from '../intelligence/scanStory';
 import { renderDatasetStoryCard } from '../ui/scanStoryViews';
 import type { CrsService } from '../geo/CrsService';
 
@@ -45,7 +49,9 @@ export type TerrainCrsFacts = Pick<CrsService, 'current' | 'context' | 'crsRevis
 // from, plus the named vertical-fallback policy that replaces the local
 // `verticalUnitToMetres ?? linearUnitToMetres` chains.
 import { elevationWorkflowRefusal, verticalMetresPerUnit, type SpatialContext } from '../geo/SpatialContext';
-import { analysedBasisOf, WITHHELD_RECOVERY_STATUS } from '../terrain/export/analysedBasis';
+import { declaredLocalFrameName } from '../export/lonLatMapper';
+import { runGroundIsProducer } from '../terrain/ground/terrainExecution';
+import { analysedBasisOf, readScansOf, withUpAxis, areaBasisLine, clipBasisText, areaIncompleteText, WITHHELD_RECOVERY_STATUS, type AnalysedArea, type AnalysedBasis } from '../terrain/export/analysedBasis';
 import type {
   AnalyseContoursResult,
   TerrainCore,
@@ -82,12 +88,18 @@ import {
   webMercatorScaleBound,
   type WebMercatorScaleBound,
 } from '../terrain/ground/horizontalScale';
+import { analysisInputsOf, recordAnalysisInputs } from '../io/streamedClouds';
 import { exceedsWholeFileCap } from '../io/loadPlan';
+import { truncationOf } from '../io/truncation';
 // Honest vertical-unit label for the Contour Studio launch frame (feet vs metres).
 import { verticalUnitLabel } from '../units/units';
 // The in-memory Float32 precision policy the Contour Studio deliverables gate on.
 import { scanPrecisionPermit } from './scanPrecision';
 import { overlayRegistry } from './overlayRegistry';
+import { onTerrainSurfacesChanged } from './results/resultSignals';
+import { CONTOUR_LAYER_DEFAULTS } from '../model/contourLayerStyle';
+import { TerrainRequests, type TerrainRequest } from './terrainRequests';
+import { recordAreaRun, type AreaRunFacts } from '../terrain/export/areaRunFacts';
 import type { PrecisionPermit } from '../geo/inMemoryPrecision';
 import type { TerrainWithheldOutcome } from '../render/terrainStreamSample';
 import { chunkFailureText, classifyLoadError, OFFLINE_CHUNK_MESSAGE } from './staleChunkReload';
@@ -112,6 +124,51 @@ import { chunkFailureText, classifyLoadError, OFFLINE_CHUNK_MESSAGE } from './st
  * the facts object itself changes, so repeated clicks on an unchanged scan
  * re-plan nothing.
  */
+/**
+ * Why the gather read nothing when scans are open but none is both shown and
+ * unlocked (the gather skips hidden and locked layers); null otherwise. An
+ * open stream is not in the layer list, so it says nothing then. The Analyse
+ * home's Terrain row states it too (`AnalysisStatusInput.noShownScanReason`).
+ */
+export function noShownScanReason(viewer: Pick<Viewer, 'clouds' | 'hasStreamingCloud' | 'isCloudVisible' | 'isCloudLocked'>): string | null {
+  const ids = viewer.clouds();
+  if (ids.length === 0 || viewer.hasStreamingCloud) return null;
+  if (ids.some((id) => viewer.isCloudVisible(id) && !viewer.isCloudLocked(id))) return null;
+  if (ids.length > 1) {
+    return 'Every open scan is hidden or locked out of picking. Show and unlock one in Data, then run terrain analysis.';
+  }
+  const hidden = !viewer.isCloudVisible(ids[0]);
+  const locked = viewer.isCloudLocked(ids[0]);
+  if (hidden && locked) return 'The open scan is hidden and locked out of picking. Show and unlock it in Data, then run terrain analysis.';
+  if (hidden) return 'The open scan is hidden. Show it in Data, then run terrain analysis.';
+  return 'The open scan is locked out of picking. Unlock it in Data, then run terrain analysis.';
+}
+
+/**
+ * Why a terrain run would be refused now: no shown, unlocked scan; a shown
+ * layer whose stored correction is pending or cannot be verified; several
+ * shown layers of which none may be combined; or layers the run would read
+ * that disagree on their coordinate system. The runner refuses with the same
+ * reason and the Analyse home's Terrain row states it, so the Terrain page
+ * never reads Ready above a refusal.
+ */
+export function terrainBlockReason(
+  viewer: Parameters<typeof noShownScanReason>[0] & Parameters<typeof terrainRunCrsRefusal>[0] & { cloudCompatibility?(id: string): string | undefined },
+  active: Parameters<typeof terrainRunCrsRefusal>[1],
+  crs: Parameters<typeof terrainRunCrsRefusal>[2],
+): string | null {
+  const noShown = noShownScanReason(viewer);
+  if (noShown) return noShown;
+  const shown = viewer.clouds().filter((id) => viewer.isCloudVisible(id) && !viewer.isCloudLocked(id));
+  const shownClouds = shown.map((id) => viewer.getCloud(id)).filter((c): c is PointCloud => c !== undefined);
+  const identity = layerIdentityRefusal(crs, shownClouds, 'run terrain analysis again');
+  if (identity) return identity;
+  if (shown.length > 1 && !viewer.hasStreamingCloud && !shown.some((id) => viewer.gatherReads(id))) {
+    return unprovenFrameReasonFor(shown.map((id) => viewer.cloudCompatibility?.(id)));
+  }
+  return terrainRunCrsRefusal(viewer, active, crs);
+}
+
 function authorizerFor(
   frameFacts: ScanFacts | null,
   frameService: ProcessService,
@@ -138,6 +195,14 @@ const webMercatorBounds = new WeakMap<TerrainCoreParams, WebMercatorScaleBound>(
 /** The Web Mercator scale bound `deriveCoreParams` took for `params`, or undefined when the frame is not Web Mercator. */
 export function webMercatorBoundFor(params: TerrainCoreParams): WebMercatorScaleBound | undefined {
   return webMercatorBounds.get(params);
+}
+
+/**
+ * The analysis cell for a horizontal extent, in source units: about 256 cells
+ * across, and never under 0.25 m.
+ */
+export function terrainCellSize(extent: number, metresPerUnit: number): number {
+  return Math.max(0.25 / metresPerUnit, Math.max(extent, 1 / metresPerUnit) / 256);
 }
 
 export function deriveCoreParams(
@@ -193,7 +258,7 @@ export function deriveCoreParams(
   // Aim for a grid ~256 cells across, clamped to a sane floor. The floor is
   // 0.25 METRES expressed in SOURCE units — the old raw `0.25` was unit-blind:
   // on a geographic (degree) CRS it forced 0.25° ≈ 28 km cells, collapsing any
-  // scan under ~64° of extent to 1–2 cells (the v0.4.3 audit finding). Degrees
+  // scan under ~64° of extent to 1–2 cells. Degrees
   // divide by metres-per-degree; feet by metres-per-foot; metres unchanged.
   //
   // This reads the declared factor WITHOUT the `linearUnitKnown` gate, on
@@ -211,8 +276,7 @@ export function deriveCoreParams(
   } else {
     metresPerUnit = 1;
   }
-  const extent = Math.max(maxX - minX, maxY - minY, 1 / metresPerUnit);
-  const cellSizeM = Math.max(0.25 / metresPerUnit, extent / 256);
+  const cellSizeM = terrainCellSize(Math.max(maxX - minX, maxY - minY), metresPerUnit);
   // Grid-centre latitude for the pipeline's cos φ east–west corrections.
   // Local render space subtracts the cloud's world origin, so add it back.
   // Every loader recentres (a file that needed none carries a KNOWN [0,0,0]
@@ -231,13 +295,14 @@ export function deriveCoreParams(
   // scan-points-per-analysed-point or a stride-50 gather reads 50× too sparse.
   // ≥ 1 always (an un-strided gather scales by exactly 1); guarded against a
   // zero/absent count so a degenerate gather can never produce 0/NaN/Infinity.
-  const samplePointScale =
-    totalPoints != null && Number.isFinite(totalPoints) && n > 0
-      ? Math.max(1, totalPoints / n)
-      : 1;
+  // Withheld points the gather read and left out count as read, not unread, so
+  // an unstrided read with Withheld records scales by exactly 1.
+  const samplePointScale = gatherSampleScale(n, totalPoints, withheld?.withheldExcludedCount);
   const params: TerrainCoreParams = {
     cellSizeM,
     crs: crsName,
+    // A declared local frame (LOCAL_CS / ENGCRS) is named in the texts, not called unknown.
+    localFrameName: crsName == null ? declaredLocalFrameName(crsService.current()) : null,
     // Numeric codes travel beside the label so no export ever recovers a code
     // from display prose again.
     horizontalEpsg: ctx.epsg ?? null,
@@ -292,6 +357,8 @@ export interface TerrainAnalysisRunnerDeps {
   getAnalysePanel: () => AnalysePanel;
   /** The active static cloud id, snapshotted per run for the stale-result guard. */
   getActiveId: () => string | null;
+  /** Why the run must not start (the scan it reads has another CRS than the active scan), or null. */
+  runCrsRefusal?: () => string | null;
   /** The centralised CRS service — feeds the resolved CRS into the analysis. */
   crsService: TerrainCrsFacts;
   /**
@@ -331,7 +398,37 @@ export interface TerrainAnalysisRunnerDeps {
   getRecoverySource?: (id: string) => File | null;
 }
 
+/** Points read from the source inside a drawn area, ready to analyse (see app/areaAnalysis.ts). */
+export interface AreaTerrainRun {
+  /** Render-local, as the stream's own nodes are. */
+  readonly xyz: Float32Array;
+  /** The whole run's settings: grid, classes, units and frame facts. */
+  readonly coreParams: TerrainCoreParams;
+  readonly basis: AnalysedArea;
+  /** CRS revision the settings were taken under; a change since drops the run. */
+  readonly crsRevision: number;
+  readonly signal: AbortSignal;
+  /** The request the click made; absent for a caller that takes its place here. */
+  readonly request?: TerrainRequest;
+  /** Reads the same points again for the sensitivity runs, or throws when they differ. */
+  readonly reread?: (signal?: AbortSignal) => Promise<Float32Array>;
+  /** What the exported receipt states about this run. */
+  readonly receipt?: AreaRunFacts;
+  /** The clip box the area was read from ({@link terrainClipKey}); absent for a drawn polygon. */
+  readonly clipKey?: string;
+}
+
 export interface TerrainAnalysisRunner {
+  /** Take an analysis click's place in the order. */
+  ticket(): number;
+  /** Make an area click the current request, stopping the one before; null when a newer one is. */
+  beginArea(ticket: number): TerrainRequest | null;
+  /**
+   * Analyse a drawn area's points and put the result on the panel. Resolves
+   * true when it landed; on a cancel, a failure or a newer run the panel keeps
+   * the result it had. Later interval picks and exports reuse its core.
+   */
+  runArea(area: AreaTerrainRun): Promise<boolean>;
   /**
    * Run the confidence-aware terrain pipeline on the loaded scan and update
    * the Analyse panel. Points are gathered (and strided if huge) from the
@@ -393,10 +490,41 @@ export interface TerrainAnalysisRunner {
    * land on the panel and cached cores stay bounded. Guarded: the cache chunk
    * is only loaded after the first run, and before that there is nothing to
    * clear — so this never eagerly pulls the heavy analysis chunk.
+   *
+   * `keepResult`: for a class edit on a scan the held terrain result did not
+   * read. That result is still current, so everything built on it stays: its
+   * committed core, its contour layer and Contours in 3D controls, the Flow
+   * Pulse run and Terrain Access route (see {@link endLabRuns}) and the
+   * Observatory overlay. Only the contour layer of `editedScan` goes.
    */
-  abortAndClearCache(): void;
+  abortAndClearCache(opts?: { readonly keepResult?: boolean; readonly editedScan?: string }): void;
+  /**
+   * End the Flow Pulse run, the Terrain Access route and the contour layers:
+   * their Results entries go and their 3D layers are released. For a change
+   * that leaves the held terrain result out of date for good, such as a
+   * coordinate system change.
+   */
+  endLabRuns(): void;
   /** Mount the Dataset Story card on the panel from the host's story inputs; a no-op without them. */
   refreshDatasetStory(panel: AnalysePanel): void;
+  /**
+   * Called on each streamed node. Rebuilds the panel's Dataset Story when the
+   * stream in view becomes fully loaded, so its next step matches the Export
+   * review's. Other ticks do nothing.
+   */
+  onStreamingNodeReady(): void;
+  /** The clip a whole-scan run would read through now, as a key ('' for none); results are stamped with it. */
+  clipKey(): string;
+  /** What the Terrain page says, and offers, about the clip now on; null when none is. */
+  clipNote(): TerrainClipNote | null;
+  /** End the contour layer of a scan that is no longer open, and its controls. Call after a single scan is removed. */
+  releaseClosedScanLayers(): void;
+  /**
+   * The layers' frames changed (a digest settled, failed or was confirmed, or
+   * a CRS was chosen): a run refusal shown under the Run button is checked
+   * again, and replaced or cleared when it no longer holds.
+   */
+  refreshRunRefusal(): void;
 }
 
 /**
@@ -451,6 +579,42 @@ export function contourLayerVerticalUnitLabel(ctx: SpatialContext): string | nul
  * identical to the original `runTerrainAnalysis` in main.ts; only the run-state
  * and the lazy-collaborator references moved behind this factory.
  */
+/** Why an interval pick or an export re-run of a drawn area is refused once its core is gone. */
+export const AREA_CORE_GONE = 'The scan changed since this area was analysed. Run Analyse this area again.';
+
+/** Said at the contour controls while the layer is held. */
+export const CONTOUR_HELD_NOTE = 'Hidden in 3D while the terrain result is out of date or another scan is active. Your choice here applies when the result is current on its scan again.';
+
+/** A drawn-area run in the shape the viewer's gather returns, so the rest of a run reads one thing. */
+function gatheredFromArea(area: AreaTerrainRun): NonNullable<ReturnType<Viewer['gatherTerrainPositions']>> {
+  return {
+    positions: area.xyz,
+    classification: area.coreParams.classification as Uint8Array | undefined,
+    groundIsDerived: true, // as the gather states it for any stream
+    residentOnly: false,
+    sampled: false,
+    totalPoints: area.basis.pointsUsed,
+    sourceUpAxis: 'z',
+    verticalAxisHint: 'z',
+    withheldExcluded: true,
+    withheldExcludedCount: area.basis.withheldExcluded,
+    // Read from the file, so no loaded scan's class edits reach it.
+    sourceEpochs: {},
+  };
+}
+
+/** The analysed basis of a drawn-area run. */
+function areaBasisOf(area: AreaTerrainRun, declaredPointCount: number | null): AnalysedBasis {
+  return {
+    analysedPointCount: area.basis.pointsUsed,
+    declaredPointCount,
+    coverage: 'sampled',
+    loadStride: null,
+    ...(area.basis.withheldExcluded > 0 ? { withheldExcludedCount: area.basis.withheldExcluded } : {}),
+    area: area.basis,
+  };
+}
+
 /** The status for a failed run. A failed code chunk is no fault of the scan, and running again will not help. */
 export function terrainFailureStatus(err: unknown, online: boolean): string {
   if (classifyLoadError(err) !== 'stale-chunk') return `Analysis failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -462,7 +626,7 @@ export function createTerrainAnalysisRunner(
 ): TerrainAnalysisRunner {
   const {
     getViewer, getAnalysePanel, getActiveId, crsService, onResult, getScanFacts, buildStoryInputs,
-    getRecoverySource,
+    getRecoverySource, runCrsRefusal,
   } = deps;
 
   /**
@@ -480,13 +644,28 @@ export function createTerrainAnalysisRunner(
     }
   }
 
+  // Whether each stream was fully loaded at its last node-ready tick. Weak, so
+  // a closed stream is not held.
+  const storyStreamLoaded = new WeakMap<object, boolean>();
+  function onStreamingNodeReady(): void {
+    const stream = getViewer()?.streamingCloud;
+    if (!stream) return;
+    const loaded = streamFullyLoaded(stream);
+    if (loaded === (storyStreamLoaded.get(stream) ?? false)) return;
+    storyStreamLoaded.set(stream, loaded);
+    const panel = getAnalysePanel();
+    if (panel) refreshDatasetStory(panel);
+  }
+
   // Monotonic token for terrain-analysis runs. `run` is async (lazy chunk
   // import + a paint yield), so rapid interval clicks can overlap and resolve
   // out of order, and a run can still be in flight when the scan is closed or
   // swapped. Each invocation captures the token + active dataset at start and
   // bails after every await if a newer run started, the dataset changed, or
   // the panel was closed — only the winning run touches the panel.
-  let terrainRunToken = 0;
+  const requests = new TerrainRequests();
+  // The result now on the panel; the late contour layer of an earlier one is not drawn.
+  let landed: AnalyseContoursResult | null = null;
   // Captured once the terrain-core-cache chunk has loaded (first run), so
   // dataset close / new-cloud load can drop cached cores WITHOUT eagerly
   // pulling the heavy analysis chunk. Null until the first analysis happens —
@@ -500,15 +679,22 @@ export function createTerrainAnalysisRunner(
   // classification/points). Without this, an export after a recovered run
   // would silently rebuild from the display sample and disagree with what the
   // user just saw. Cleared by abortAndClearCache, so a classification edit
-  // (which calls it) can never leave a stale core behind here either.
-  let lastCommittedCore: { core: TerrainCore; datasetId: string | null; crsRevision: number } | null = null;
+  // (which calls it) can never leave a stale core behind here either. An edit
+  // on a scan this core did not read keeps it, since the core is still true.
+  let lastCommittedCore: { core: TerrainCore; datasetId: string | null; crsRevision: number; area: AreaTerrainRun | null; clipKey?: string; groundUnitToMetres: number | null } | null = null;
+  // The clip a whole-scan gather reads through now; a result is stamped with the one it ran under.
+  const clipKeyNow = (): string => terrainClipKey(getViewer()?.getClip?.());
   // The persistent tier is armed once per session; a platform without OPFS
-  // arms a tier whose every lookup misses.
+  // arms a tier whose every lookup misses. A failed arm is forgotten, so the
+  // next run tries again; until then the cores are computed, not read back.
   let persistenceArmed: Promise<void> | null = null;
   const armTerrainCorePersistence = (): Promise<void> =>
     (persistenceArmed ??= loadTerrainCoreStore()
       .then((m) => m.armTerrainCorePersistence())
-      .catch(() => undefined));
+      .catch((err: unknown) => {
+        persistenceArmed = null;
+        console.warn('OpenLiDARViewer: on-device terrain core cache not armed; the next run tries again.', err);
+      }));
   // AbortController for the in-flight terrain-core compute (worker or
   // fallback). A newer run, an interval re-pick, or a dataset close aborts the
   // previous controller so a superseded worker job is cancelled and its reply
@@ -532,6 +718,81 @@ export function createTerrainAnalysisRunner(
 
   /** The contour derived-layer service, or null before the first analysis. */
   const getContourLayers = (): ContourLayerService | null => contourLayers;
+
+  // The contour layer follows the terrain result it was drawn from, as the lab
+  // overlays do: hidden while that result is not current on the active scan
+  // (its clip changed, or another scan is active), shown again as it was once
+  // the result is current. A class edit on the analysed scan does not hold the
+  // layer: abortAndClearCache ends the lab runs and releases it. `heldContour`
+  // is the scan whose layer is held; `heldContourOn` the user's choice, which
+  // the controls show and a saved session keeps, and which applies once the
+  // hold ends. One test for
+  // the hold and the Results row: both read "not current on the active scan",
+  // so the signal (held, current) moves whenever the hold should.
+  let heldContour: string | null = null;
+  let heldContourOn = false;
+  /** The scan whose contour layer the held result's state hides, or null. */
+  function contourHoldScan(): string | null {
+    const panel = getAnalysePanel();
+    const scan = panel?.resultRef?.()?.scanId ?? null;
+    if (!scan || !contourLayers?.layerFor(scan)) return null;
+    return panel.runIsForOtherScan?.() || panel.runStaleReason?.() ? scan : null;
+  }
+  /** End the hold, giving the layer back the user's choice. */
+  function releaseContourHold(): void {
+    const was = heldContour;
+    heldContour = null;
+    if (was && heldContourOn) contourLayers?.setVisible(was, true);
+  }
+  /** Whether a scan is still open: a loaded scan, or the streamed one, which the loaded-scan registry leaves out. */
+  function scanIsOpen(scanId: string): boolean {
+    const viewer = getViewer();
+    return !!viewer && (!!viewer.getCloud(scanId) || viewer.streamingCloud?.id === scanId);
+  }
+  /**
+   * End the contour layer of a scan that was closed while another stays open:
+   * its record, its hold, and the panel's Contours in 3D controls. Closing the
+   * last scan ends it through abortAndClearCache. True when a layer went.
+   */
+  function releaseClosedContourLayer(): boolean {
+    const scan = derivedStore?.list().find((l) => l.type === 'contours')?.sourceScanIds[0];
+    if (!contourLayers || !scan || scanIsOpen(scan)) return false;
+    if (heldContour === scan) heldContour = null;
+    contourLayers.removeForScan(scan);
+    getAnalysePanel()?.setContourLayerControls(null);
+    return true;
+  }
+  function restateContourHold(): void {
+    if (!contourLayers) return;
+    const closed = releaseClosedContourLayer();
+    const scan = contourHoldScan();
+    if (scan === heldContour) {
+      if (closed) notifyDerived();
+      return;
+    }
+    releaseContourHold();
+    if (scan) {
+      heldContourOn = contourLayers.layerFor(scan)?.visible ?? false;
+      heldContour = scan;
+      if (heldContourOn) contourLayers.setVisible(scan, false);
+    }
+    // The controls' note follows the hold even when no record moved.
+    notifyDerived();
+  }
+  onTerrainSurfacesChanged(restateContourHold);
+  /** What the controls show for a layer: the user's choice while it is held. */
+  const contourChoice = (layer: DerivedLayer): boolean =>
+    layer.sourceScanIds[0] === heldContour ? heldContourOn : layer.visible;
+  /** Why a held layer's switch does not draw it, or null when it is not held. */
+  const contourHeldNote = (scanId: string | undefined): string | null =>
+    scanId && scanId === heldContour ? CONTOUR_HELD_NOTE : null;
+  /** Drop the contour layers and the panel's Contours in 3D controls. */
+  function releaseContourLayers(): void {
+    heldContour = null;
+    if (!contourLayers) return;
+    contourLayers.clearAll();
+    getAnalysePanel()?.setContourLayerControls(null);
+  }
 
   /**
    * Draw (or regenerate) the contour layer for the scan that produced `result`.
@@ -558,6 +819,8 @@ export function createTerrainAnalysisRunner(
   function applyDerivedVisibility(layer: DerivedLayer, visible: boolean): void {
     if (layer.type === 'contours' && contourLayers) {
       const scanId = layer.sourceScanIds[0];
+      // A held layer stays hidden; the choice applies once its result is current.
+      if (scanId && scanId === heldContour) { heldContourOn = visible; notifyDerived(); return; }
       if (scanId) contourLayers.setVisible(scanId, visible);
       return;
     }
@@ -584,8 +847,11 @@ export function createTerrainAnalysisRunner(
     overlayRegistry.register({
       id: 'contours',
       label: 'Contours',
-      isAvailable: () => current() !== undefined,
-      get: () => current()?.visible ?? false,
+      // A layer whose scan was closed is not offered, even before it is released.
+      isAvailable: () => { const scan = current()?.sourceScanIds[0]; return !!scan && scanIsOpen(scan); },
+      // While held, the user's choice: what the box shows and a saved session keeps.
+      get: () => { const layer = current(); return layer ? contourChoice(layer) : false; },
+      note: () => contourHeldNote(current()?.sourceScanIds[0]),
       set: (visible) => {
         const layer = current();
         if (layer) applyDerivedVisibility(layer, visible);
@@ -593,7 +859,7 @@ export function createTerrainAnalysisRunner(
     });
     derivedListeners.add(() => {
       const layer = current();
-      if (layer) getAnalysePanel().syncContourVisible(layer.visible);
+      if (layer) getAnalysePanel().syncContourVisible(contourChoice(layer));
       overlayRegistry.changed();
     });
   }
@@ -605,9 +871,23 @@ export function createTerrainAnalysisRunner(
   ): Promise<void> {
     if (!scanId) return;
     try {
+      // No lines were drawn, so there is no layer to list or draw. An earlier
+      // run's contours for this scan go too, or the list would show stale lines.
+      if (result.model.features.length === 0) {
+        // The layer belongs to the result the panel holds; this one drew none.
+        heldContour = null;
+        contourLayers?.clearAll();
+        getAnalysePanel().setContourLayerControls(null);
+        return;
+      }
       const viewer = getViewer();
-      const cloud = viewer.getCloud(scanId);
-      if (!cloud) return;
+      // The scan the run analysed must still be the open one: a loaded scan by
+      // its id, or the streamed scan, which is not in the loaded-scan registry.
+      // The layer needs nothing else from it. The contour model comes from the
+      // gather, which returns a stream's resident nodes render-local and
+      // unmoved, as the scene draws them, so it is placed with no offset
+      // exactly as a loaded scan's is.
+      if (!viewer.getCloud(scanId) && viewer.streamingCloud?.id !== scanId) return;
       if (!contourLayers) {
         const [
           { createContourLayerService },
@@ -657,6 +937,9 @@ export function createTerrainAnalysisRunner(
       } catch (err) {
         console.warn('OpenLiDARViewer: contour layer receipt not built.', err);
       }
+      if (landed !== result) return;
+      // The record carries the user's choice into the new run, not the hold.
+      releaseContourHold();
       contourLayers.show({
         scanId,
         model: result.model,
@@ -672,7 +955,7 @@ export function createTerrainAnalysisRunner(
         renderOrigin: null,
         // Coverage honesty travels with the layer: a resident-only gather is a
         // partial view, and the record must say so rather than imply the whole scan.
-        coverage: result.dtm.coverageMode === 'full' ? 'full' : 'sampled',
+        coverage: result.dtm.coverageMode === 'full' && !result.drawnArea ? 'full' : 'sampled',
         // The layer carries the receipt digest for the analysis that produced
         // it, so "what made this, and was it allowed to claim it" travels with
         // the layer rather than only with an export. Built through the same
@@ -693,15 +976,23 @@ export function createTerrainAnalysisRunner(
         const v = layer?.style[k];
         return typeof v === 'boolean' ? v : fallback;
       };
+      // A result already not current when its lines land is held at once.
+      restateContourHold();
       getAnalysePanel().setContourLayerControls({
-        visible: layer?.visible ?? true,
-        opacity: layer?.opacity ?? 1,
-        indexEmphasis: styleBool('indexEmphasis', true),
-        heightOffset: styleNum('heightOffset', 0),
+        visible: layer ? contourChoice(layer) : true,
+        opacity: layer?.opacity ?? CONTOUR_LAYER_DEFAULTS.opacity,
+        indexEmphasis: styleBool('indexEmphasis', CONTOUR_LAYER_DEFAULTS.indexEmphasis),
+        heightOffset: styleNum('heightOffset', CONTOUR_LAYER_DEFAULTS.heightOffset),
         // Same vertical-unit policy the panel's other readouts use: an
         // undeclared unit prints no label rather than implying metres.
         verticalUnitLabel: layerVerticalUnitLabel(),
-        onVisible: (next) => svc.setVisible(scanId, next)?.visible ?? null,
+        // Contours of a stream that has not all arrived cover its resident
+        // nodes only: the layer says so in the terrain result's own sentence.
+        ...(result.dtm.coverageMode === 'resident-only' ? { partialStream: true } : {}),
+        onVisible: (next) => {
+          if (scanId === heldContour) { heldContourOn = next; notifyDerived(); return next; }
+          return svc.setVisible(scanId, next)?.visible ?? null;
+        },
         onOpacity: (next) => svc.setOpacity(scanId, next)?.opacity ?? null,
         onIndexEmphasis: (next) => {
           const v = svc.setIndexEmphasis(scanId, next)?.style.indexEmphasis;
@@ -711,6 +1002,7 @@ export function createTerrainAnalysisRunner(
           const v = svc.setHeightOffset(scanId, next)?.style.heightOffset;
           return typeof v === 'number' ? v : null;
         },
+        heldNote: () => contourHeldNote(scanId),
       });
     } catch (err) {
       console.warn('OpenLiDARViewer: contour layer not drawn.', err);
@@ -771,8 +1063,9 @@ export function createTerrainAnalysisRunner(
       cls?: TerrainCoreParams['classification'], s?: AbortSignal,
     ) => Promise<TerrainCore>,
     signal: AbortSignal,
-  ): ComputeCoreAsyncFn => (input, params) =>
-    compute(input as Float32Array, (input as Float32Array).length / 3, params, params.classification, signal);
+    apart?: (p: Float32Array, c: TerrainCoreParams, s?: AbortSignal) => Promise<TerrainCore>,
+  ): ComputeCoreAsyncFn => (input, params, own) =>
+    own && apart ? apart(input as Float32Array, params, own) : compute(input as Float32Array, (input as Float32Array).length / 3, params, params.classification, signal);
 
   // The interval-independent core params for a gather; run() and the export
   // builder derive them identically so the core-cache fingerprint never forks.
@@ -781,7 +1074,8 @@ export function createTerrainAnalysisRunner(
       gathered.positions,
       gathered.classification,
       crsService,
-      gathered.totalPoints,
+      // Under a clip the points the analysed ones stand for are the ones it kept.
+      gatherSourceCount(gathered),
       gathered.residentOnly,
       worldOriginY(gathered.sourceUpAxis),
       gathered,
@@ -826,8 +1120,10 @@ export function createTerrainAnalysisRunner(
     signal: AbortSignal,
     compute: ComputeCoreAsyncFn,
     positions: Float32Array,
+    clipped = false,
   ): Promise<{ core: TerrainCore; recovered: boolean }> {
-    if (coreParams.withheldExcluded === null) {
+    // The recovery re-reads the whole file, which a clip box would not limit.
+    if (coreParams.withheldExcluded === null && !clipped) {
       const recoveryFile = getRecoverySource?.(datasetId ?? '') ?? null;
       if (recoveryFile) {
         const recoveredCore = await recoverWithheldAwareCore(recoveryFile, coreParams, compute, signal);
@@ -838,27 +1134,122 @@ export function createTerrainAnalysisRunner(
     return { core: await getOrComputeCoreAsync(positions, coreParams, compute), recovered: false };
   }
 
-  async function run(intervalM?: number): Promise<void> {
+  // Whether the last result to land came from a drawn area. Outlives its core:
+  // a class edit, a CRS change, another layer or a closed scan takes the core
+  // away, and nothing may then stand the display's points in for the area's.
+  // Only a whole-scan run that lands clears it.
+  let areaShown = false;
+
+  /** True when a re-run of the shown area cannot be one; says so and marks the shown result out of date. */
+  function refuseLostArea(expected: AreaTerrainRun | null): boolean {
+    const now = committedArea();
+    if (!areaShown || (now !== null && (expected === null || now.basis === expected.basis))) return false;
+    const panel = getAnalysePanel();
+    // The stale notice belongs to a result; a closed scan's panel holds none.
+    if (panel.resultRef?.()) panel.setStaleNotice(AREA_CORE_GONE);
+    else panel.setStatus(AREA_CORE_GONE);
+    return true;
+  }
+
+  /** The drawn area behind the result on the panel, while its scan and frame are still the live ones. */
+  function committedArea(): AreaTerrainRun | null {
+    const c = lastCommittedCore;
+    return c && c.datasetId === getActiveId() && c.crsRevision === crsService.crsRevision() ? c.area : null;
+  }
+
+  /** The core of a drawn-area run. Never the fingerprint cache, whose key only samples the points. */
+  async function areaCore(area: AreaTerrainRun, compute: ComputeCoreAsyncFn): Promise<TerrainCore> {
+    const { registerCoreInputs, recordDtmRebuild } = await loadTerrainCoreCache();
+    const core = await compute(area.xyz, area.coreParams);
+    recordAreaRun(core.dtm, area.receipt);
+    const { coreParams, reread } = area;
+    if (reread) {
+      recordDtmRebuild(core.dtm, {
+        params: coreParams,
+        prepare: async (signal) => {
+          const xyz = await reread(signal);
+          const apart = await loadComputeTerrainCoreAsync();
+          return async (params, s) => (await apart.computeTerrainCoreApart(xyz, params, s)).dtm;
+        },
+      });
+    }
+    const incomplete = areaIncompleteText(area.basis);
+    return registerCoreInputs(
+      incomplete ? { ...core, coreWarnings: [incomplete, ...core.coreWarnings] } : core,
+      area.xyz,
+    );
+  }
+
+  /** Tag a result built from a drawn area's core, keeping its recorded inputs. */
+  function tagArea(result: AnalyseContoursResult, area: AreaTerrainRun | null): AnalyseContoursResult {
+    if (!area) return result;
+    const tagged = { ...result, drawnArea: true };
+    recordAnalysisInputs(tagged, analysisInputsOf(result));
+    return tagged;
+  }
+
+  function beginArea(ticket: number): TerrainRequest | null {
+    const request = requests.begin(ticket);
+    if (request && terrainAbort) {
+      // The run it replaces leaves the busy state to its successor, which shows its own progress.
+      terrainAbort.abort();
+      terrainAbort = null;
+      const panel = getAnalysePanel();
+      panel?.setBusy(false);
+      panel?.setStatus('Analysis stopped: an area analysis was started.');
+    }
+    return request;
+  }
+
+  async function runArea(area: AreaTerrainRun): Promise<boolean> {
+    await run(undefined, area);
+    return lastCommittedCore?.area?.basis === area.basis;
+  }
+
+  async function run(intervalM?: number, area?: AreaTerrainRun): Promise<void> {
+    // An interval pick re-contours the result on the panel. When that came from
+    // a drawn area, a new gather would replace it with the display's points.
+    const repick = !area && intervalM !== undefined;
+    if (repick && refuseLostArea(null)) return;
+    const reArea = repick ? committedArea() : null;
+    const reCore = reArea ? lastCommittedCore?.core ?? null : null;
+    const areaRun = area ?? reArea;
     const viewer = getViewer();
     // The panel is lazy-mounted; every run() caller fires post-mount, so this
     // resolves to the live panel. Read once so the whole run (and its isStale
     // closure) uses one stable reference.
     const analysePanel = getAnalysePanel();
-    const gathered = viewer.gatherTerrainPositions();
+    // The reason the Terrain row and badge show (terrainBlockReason), checked
+    // before the gather so the click states the same refusal, not the gather's
+    // own decline for the same layers.
+    shownRefusal = null;
+    const blocked = runCrsRefusal?.() ?? null;
+    if (blocked) { showRefusal(analysePanel, blocked); return; }
+    const gathered = areaRun ? gatheredFromArea(areaRun) : viewer.gatherTerrainPositions();
+    // What the run reads, taken now: a scan closed or hidden during the compute still names the export.
+    const runReads = gathered?.sourceEpochs ? captureTerrainRunReads(Object.keys(gathered.sourceEpochs), viewer) : null;
+    // Their counts and metadata too, so the analysed basis is stated as read, whatever closes before the result lands.
+    const readLayers = new Map(Object.keys(gathered?.sourceEpochs ?? {}).map((id) => {
+      const c = viewer.getCloud(id);
+      return [id, c ? { pointCount: c.pointCount, declaredPointCount: c.declaredPointCount, metadata: c.metadata } : undefined] as const;
+    }));
     if (!gathered) {
-      // Nothing gathers either because nothing is loaded or because several
-      // visible layers would be combined without a proven shared frame; the
-      // status names which, so the way out is clear.
-      // A frame the gather could not settle (glTF under a CRS, a Y-up mesh
-      // beside Z-up layers) says why; otherwise nothing is loaded or the
-      // layers have not proven they share a frame.
+      // Nothing gathers because nothing is loaded, because no open scan is
+      // both shown and unlocked, or because several visible layers would be
+      // combined without a proven shared frame; the status names which, so
+      // the way out is clear. A frame the gather could not settle (glTF under
+      // a CRS, a Y-up mesh beside Z-up layers) says why first.
       analysePanel.setStatus(
-        viewer.terrainGatherDecline ?? (viewer.clouds().length > 1
+        viewer.terrainGatherDecline ?? noShownScanReason(viewer) ?? runCrsRefusal?.() ?? (viewer.clouds().length > 1
           ? UNPROVEN_FRAME_REASON
           : 'Load a scan first, then run terrain analysis.'),
       );
       return;
     }
+    // The run takes its CRS, units and datum from the active scan: refuse it
+    // when the scan it reads is another one in another CRS.
+    const crsRefusal = runCrsRefusal?.() ?? null;
+    if (crsRefusal) { showRefusal(analysePanel, crsRefusal); return; }
     // Remember the frame this scan was gathered in — the map-sheet export reads
     // it to place annotation markers (see getLastSourceUpAxis).
     if (gathered.sourceUpAxis) lastSourceUpAxis = gathered.sourceUpAxis;
@@ -869,7 +1260,8 @@ export function createTerrainAnalysisRunner(
     // await we re-check these: a newer run (token mismatch), a different/closed
     // scan (activeId changed), or a hidden panel means this result is stale and
     // must not touch the UI — the newer run (or the reset) owns it now.
-    const runToken = ++terrainRunToken;
+    const request = area?.request ?? requests.begin();
+    if (!request?.isCurrent()) return;
     const runDatasetId = getActiveId();
     // The FRAME the core is computed in. `deriveCoreParams` reads the spatial
     // context below and bakes its unit and datum facts into the run, so a CRS
@@ -878,10 +1270,19 @@ export function createTerrainAnalysisRunner(
     // stamped it with the CURRENT revision — a result computed under one frame,
     // recorded as current under another, and passed by the freshness gate.
     const runCrsRevision = crsService.crsRevision();
+    // The clip the points were gathered through. A drawn polygon is read from
+    // the file and owes nothing to the clip; the clip box read from the file
+    // carries the clip it was read for.
+    const runClipKey = areaRun ? areaRun.clipKey : clipKeyNow();
+    // A stopped request stays current until a newer one begins, so its own
+    // signal is read too: a cache read can return after the stop.
     const isStale = (): boolean =>
-      runToken !== terrainRunToken
+      area?.signal.aborted === true
+      || request.signal.aborted
+      || !request.isCurrent()
       || getActiveId() !== runDatasetId
       || crsService.crsRevision() !== runCrsRevision
+      || (runClipKey !== undefined && clipKeyNow() !== runClipKey)
       || !analysePanel.isVisible();
     /**
      * Bail on a stale run, releasing the busy state when nothing else owns it.
@@ -900,11 +1301,13 @@ export function createTerrainAnalysisRunner(
      * result as belonging to a new dataset.
      */
     const bail = (): boolean => {
-      if (!isStale()) return false;
+      if (!isStale() && (!reArea || committedArea()?.basis === reArea.basis)) return false;
       // A newer token means a successor run is in flight and owns every piece
       // of panel state, including the busy flag. Touch nothing.
-      if (runToken !== terrainRunToken) return true;
+      if (!request.isCurrent()) return true;
       analysePanel.setBusy(false);
+      if (reArea) { refuseLostArea(reArea); return true; }
+      if (area) return true; // the panel still shows the result it had; the area action says what happened
       // Still the same scan, so the panel is just hidden: say why it stopped.
       // When the scan itself went away the reset owns the panel copy, and
       // `update(null)` puts its own prompt back.
@@ -916,7 +1319,9 @@ export function createTerrainAnalysisRunner(
     terrainAbort?.abort();
     const abort = new AbortController();
     terrainAbort = abort;
-    analysePanel.setBusy(true);
+    area?.signal.addEventListener('abort', () => abort.abort(), { once: true });
+    // A drawn-area run shows its own progress, and re-contouring one is quick: both leave the result up.
+    if (!areaRun) analysePanel.setBusy(true);
     // Let the "Analysing…" state paint before the synchronous compute.
     await new Promise((resolve) => setTimeout(resolve, 0));
     if (bail()) return;
@@ -935,7 +1340,7 @@ export function createTerrainAnalysisRunner(
       // main thread in a dedicated worker, with a SAFE main-thread fallback if the
       // worker can't load. Lazily imported alongside the cache chunk; importing it
       // never constructs a Worker (the client is itself dynamic-imported on use).
-      const { computeTerrainCoreAsync, getLastTerrainComputePath } =
+      const { computeTerrainCoreAsync, computeTerrainCoreApart, getLastTerrainComputePath } =
         await loadComputeTerrainCoreAsync();
       // Remember the clear fn so dataset close / new-cloud load can drop cached
       // cores without re-importing this heavy chunk.
@@ -947,7 +1352,7 @@ export function createTerrainAnalysisRunner(
       // hits the cache instead of recomputing the heavy half. Feeds the active
       // scan's resolved CRS + vertical datum into the analysis so the readiness
       // gate and export honesty reflect a georeferenced file.
-      const coreParams = coreParamsOf(gathered);
+      const coreParams = areaRun?.coreParams ?? coreParamsOf(gathered);
       const mercator = webMercatorBoundFor(coreParams);
       lastGroundUnitToMetres = mercator?.groundPerGrid ?? null;
       // Withheld-aware recovery (L26): the display gather above stamped
@@ -960,17 +1365,16 @@ export function createTerrainAnalysisRunner(
       // cancelled by the same abort.signal a superseded run already aborts) →
       // Revalidate (bail(), right below) → Commit (used below only if it wins
       // the race). Any refusal falls back to the display-derived core.
-      const { core, recovered: withheldRecovered } = await resolveTerrainCore(
-        coreParams,
-        runDatasetId,
-        abort.signal,
-        viaWorker(computeTerrainCoreAsync, abort.signal),
-        pos,
-      );
+      const compute = viaWorker(computeTerrainCoreAsync, abort.signal, computeTerrainCoreApart);
+      let resolved: { core: TerrainCore; recovered: boolean };
+      if (reCore) resolved = { core: reCore, recovered: false };
+      else if (area) resolved = { core: await areaCore(area, compute), recovered: false };
+      else resolved = await resolveTerrainCore(coreParams, runDatasetId, abort.signal, compute, pos, gathered.clip !== undefined);
+      const { core, recovered: withheldRecovered } = resolved;
       if (bail()) return;
-      const coreSource: TerrainCoreSource | null = withheldRecovered ? null : lastTerrainCoreSource();
+      const coreSource: TerrainCoreSource | null = withheldRecovered || areaRun ? null : lastTerrainCoreSource();
       // Cheap interval-dependent stage: contours → stitch → style → labels.
-      const result = contoursFromCore(core, { intervalM, levelOriginZ: analysePanel.levelOriginZ?.() });
+      const result = tagArea(contoursFromCore(core, { intervalM, levelOriginZ: analysePanel.levelOriginZ?.() }), areaRun);
       // Final guard before touching the panel: a newer run, a swapped/closed
       // scan, or a hidden panel means this result lost the race — drop it and
       // leave the busy/skeleton state to whoever owns it now.
@@ -979,22 +1383,30 @@ export function createTerrainAnalysisRunner(
       // The stamp comes FROM the computation. Manufacturing it in the panel from
       // whatever was live at land time is how a superseded frame got recorded as
       // current in the first place.
-      analysePanel.update(result, { targetId: runDatasetId, crsRevision: runCrsRevision });
+      landed = result;
+      analysePanel.update(result, { targetId: runDatasetId, crsRevision: runCrsRevision, ...(runClipKey !== undefined ? { clipKey: runClipKey } : {}), ...(gathered.sourceEpochs ? { sourceEpochs: gathered.sourceEpochs } : {}) });
+      recordTerrainRunReads(result, runReads);
       // Remembered so an export/report build for this SAME dataset+CRS reuses
       // this exact core (recovered or not) instead of re-deriving one through
       // the fingerprint cache, which is keyed on the display gather's params
       // and can never hit a recovered core's different ones.
-      lastCommittedCore = { core, datasetId: runDatasetId, crsRevision: runCrsRevision };
+      // A drawn area keeps its settings but not its points: the core is all an interval pick needs.
+      lastCommittedCore = { core, datasetId: runDatasetId, crsRevision: runCrsRevision, area: areaRun ? { ...areaRun, xyz: new Float32Array(0) } : null, ...(runClipKey !== undefined ? { clipKey: runClipKey } : {}), groundUnitToMetres: mercator?.groundPerGrid ?? null };
+      areaShown = areaRun !== null;
       refreshDatasetStory(analysePanel);
       // A rotated glTF, or a mesh whose up axis was read from the point layout,
       // is stated beside whatever else the status line says about this run.
       const upAxisNote = gatherUpAxisNote(gathered.upAxisBasis, gathered.sourceUpAxis);
       const scaleNote = webMercatorNote(mercator);
+      // A run limited by the clip box says so beside whatever else it says.
+      const clipNote = gathered.clip ? `Terrain analysis ${clipBasisText(gathered.clip)}.` : null;
       const status = (text: string | null): void => {
-        const line = [text, upAxisNote, scaleNote].filter((t): t is string => t !== null).join(' ');
+        const line = [text, upAxisNote, scaleNote, clipNote].filter((t): t is string => t !== null).join(' ');
         if (line !== '') analysePanel.setStatus(line);
       };
-      if (withheldRecovered) {
+      if (areaRun) {
+        status(`${areaBasisLine(areaRun.basis)}.`);
+      } else if (withheldRecovered) {
         // The recovered core went through the worker bridge too. Its
         // main-thread fallback only runs under the sync-fallback ceiling, and a
         // recovered sample is normally far above it, so a failed worker makes
@@ -1034,7 +1446,28 @@ export function createTerrainAnalysisRunner(
       // here and not from the grid: `result.dtm.coverageMode` is a grid-extent
       // flag that reads 'full' for a strided static read, which is exactly the
       // read the launcher, the claim line and the permit must call 'sampled'.
-      const facts = getScanFacts?.() ?? null;
+      // Whether this run's ground is the producer's class 2 as delivered, from
+      // what the core executed and what the gather vouches for. The DTM
+      // verdict, the launcher and the review row all read this one fact, so
+      // SMRF ground beside producer class 2 is never called classified ground.
+      const producerGround = runGroundIsProducer(result.execution?.ground.source, result.generationParams?.despike, gathered.groundIsDerived);
+      const runGroundSource = result.execution?.ground.source === 'none' ? undefined : result.execution?.ground.source;
+      // Kept per live facts object, so the export check re-plans only when they change.
+      let liveFacts: ScanFacts | null = null;
+      let runFacts: ScanFacts | null = null;
+      const scanFacts = (): ScanFacts | null => {
+        const f = getScanFacts?.() ?? null;
+        if (!f) return null;
+        if (f !== liveFacts) {
+          liveFacts = f;
+          // A drawn area was read from the file: nothing in it is still streaming,
+          // and it is part of the scan however much of the scan is resident.
+          const ground = { groundClassified: producerGround, ...(runGroundSource ? { groundSource: runGroundSource } : {}) };
+          runFacts = areaRun ? { ...f, ...ground, kind: 'static', coverage: 'sampled', drawnArea: true } : { ...f, ...ground };
+        }
+        return runFacts;
+      };
+      const facts = scanFacts();
       const svc = facts ? ProcessService.fromFacts([facts]) : null;
       const verdict = (product: 'contours' | 'dtm') => {
         const c = svc?.capability(product);
@@ -1044,24 +1477,41 @@ export function createTerrainAnalysisRunner(
         // Streaming and still refining: the facts say so directly. Without
         // facts the grid's own resident-only flag is the fallback it always was.
         streaming: facts ? facts.kind === 'streaming' && facts.coverage !== 'full' : result.dtm.coverageMode === 'resident-only',
-        coverage: facts?.coverage,
+        coverage: areaRun ? 'sampled' : facts?.coverage,
         capabilities: svc ? { contours: verdict('contours'), dtm: verdict('dtm') } : undefined,
         // Points the analysis actually read, against the total the FILE
         // declares — not the count the viewer holds, which on a display sample
         // is the same number on both sides and states nothing.
-        analysedBasis: facts
-          ? ((c) => analysedBasisOf(facts, pos.length / 3, c?.declaredPointCount, c ? c.metadata?.interpretationLevel ?? null : undefined, gathered.totalPoints, gathered.withheldExcludedCount))(viewer.getCloud(getActiveId() ?? ''))
-          : undefined,
+        // The up axis the gather settled, and on what, rides on the basis so every export states it.
+        analysedBasis: ((b) => (b ? withUpAxis(b, gathered.sourceUpAxis, gathered.upAxisBasis) : b))(areaRun ? areaBasisOf(areaRun, viewer.streamingCloud?.sourcePointCount ?? null) : facts
+          ? ((c, ids, streamed) => {
+            // Every scan the run read, so a multi-scan run is set against their combined total,
+            // and a run that read one scan other than the active one against that scan's.
+            const scans = readScansOf(ids.map((id) => readLayers.get(id) ?? viewer.getCloud(id)),
+              streamed ? { declaredPointCount: viewer.streamingCloud?.sourcePointCount ?? null } : null,
+              !gathered.sourceEpochs || (c ? ids.includes(getActiveId() ?? '') : streamed));
+            // The source interpretation of the scan read: the active scan's, else the one other
+            // scan's, else none for several scans or a stream.
+            const level = !scans || scans.activeRead ? (c ? c.metadata?.interpretationLevel ?? null : undefined)
+              : ids.length === 1 && !streamed ? (readLayers.get(ids[0]) ?? viewer.getCloud(ids[0]))?.metadata?.interpretationLevel ?? null : null;
+            // A truncated active scan read alone: its points read, so a run on all of them is told from one on a sample.
+            return analysedBasisOf(facts, pos.length / 3, c?.declaredPointCount, level, gathered.totalPoints, gathered.withheldExcludedCount, gathered.clip, scans, c ? truncationOf(c)?.read : undefined);
+          })(viewer.getCloud(getActiveId() ?? ''), Object.keys(gathered.sourceEpochs ?? {}), !!analysisInputsOf(pos)?.streamed)
+          : undefined),
         // The token is minted on the facts this frame was built from and
         // verified at export against the facts the scan has then, so an edit
         // between the two caps the export to exploratory.
-        authorizeFor: svc ? authorizerFor(facts, svc, getScanFacts) : undefined,
+        authorizeFor: svc ? authorizerFor(facts, svc, scanFacts) : undefined,
         crsProjected: ctx.kind === 'projected',
         crsKind: ctx.kind,
         verticalUnitsKnown: vUnitKnown,
         verticalUnitToMetres: vUnitKnown ? vScale : null,
         verticalUnitLabel: vUnitKnown ? verticalUnitLabel(vScale) : null,
-        groundIsDerived: gathered.groundIsDerived,
+        groundIsDerived: !producerGround,
+        // Loaded points the run gathered from, every contributing scan together.
+        ...(areaRun ? {} : { gatheredPointCount: gathered.totalPoints }),
+        ...(gathered.nonProducerGround ? { nonProducerGround: true } : {}),
+        ...(gathered.groundFromProducer !== undefined ? { groundFromProducer: gathered.groundFromProducer } : {}),
         // What the Float32 position buffer can still resolve at this extent.
         // Read from the same seams `worldOriginY` uses, so the precision term
         // and the latitude recovery can never disagree about which frame the
@@ -1105,11 +1555,25 @@ export function createTerrainAnalysisRunner(
     generalizeMode?: ContourGeneralizeMode;
   }): Promise<AnalyseContoursResult> {
     const viewer = getViewer();
-    const gathered = viewer.gatherTerrainPositions();
-    if (!gathered) throw new Error(viewer.terrainGatherDecline ?? 'No scan loaded to build contours from.');
+    if (refuseLostArea(null)) throw new TerrainRefusalError(AREA_CORE_GONE);
+    const areaRun = committedArea();
+    const reCore = areaRun ? lastCommittedCore?.core ?? null : null;
+    const activeId = getActiveId();
+    const crsRev = crsService.crsRevision();
+    // The core the last winning run() committed for this EXACT dataset, CRS and
+    // clip. It needs no gather, so an export still builds after the analysed
+    // scan is hidden or locked (the gather reads only visible, unlocked layers).
+    const heldCore = lastCommittedCore
+      && lastCommittedCore.datasetId === activeId
+      && lastCommittedCore.crsRevision === crsRev
+      && (lastCommittedCore.clipKey === undefined || lastCommittedCore.clipKey === clipKeyNow())
+      ? lastCommittedCore.core
+      : null;
+    const gathered = areaRun ? gatheredFromArea(areaRun) : (reCore ?? heldCore) ? null : viewer.gatherTerrainPositions();
+    if (!gathered && !(reCore ?? heldCore)) throw new Error(viewer.terrainGatherDecline ?? 'No scan loaded to build contours from.');
     // Same frame capture as run() — an export from an interval re-pick keeps the
     // annotation markers aligned with the contours it just built.
-    if (gathered.sourceUpAxis) lastSourceUpAxis = gathered.sourceUpAxis;
+    if (gathered?.sourceUpAxis) lastSourceUpAxis = gathered.sourceUpAxis;
     // Same cached-core path the run() loop uses. Because deriveCoreParams
     // reproduces the run's fingerprint exactly, an already-analysed scan HITS
     // the LRU cache here and no worker job is started — only the cheap
@@ -1117,38 +1581,34 @@ export function createTerrainAnalysisRunner(
     // shape style). We deliberately do NOT touch the panel or the run token:
     // this is a side-effect-free build for an export only.
     const { contoursFromCore } = await loadTerrainCoreCache();
-    const { computeTerrainCoreAsync } = await loadComputeTerrainCoreAsync();
-    const coreParams = coreParamsOf(gathered);
-    const activeId = getActiveId();
-    const crsRev = crsService.crsRevision();
+    const { computeTerrainCoreAsync, computeTerrainCoreApart } = await loadComputeTerrainCoreAsync();
     // Reuse the core the last winning run() committed for this EXACT dataset
     // and CRS, whole: the fingerprint cache below is keyed on the display
     // gather's params and can never hit a recovered core's different ones
     // (different withheldExcluded/classification/points), so without this an
     // export built right after a recovered run would silently disagree with
-    // the analysis the user just saw. A classification edit invalidates
-    // lastCommittedCore (abortAndClearCache), so it can never go stale here.
+    // the analysis the user just saw. A classification edit on a scan the core
+    // read invalidates lastCommittedCore (abortAndClearCache), so it can never
+    // go stale here.
     const noAbort = new AbortController().signal;
-    const core = lastCommittedCore
-      && lastCommittedCore.datasetId === activeId
-      && lastCommittedCore.crsRevision === crsRev
-      ? lastCommittedCore.core
-      : (await resolveTerrainCore(
-        coreParams,
+    if (areaRun && refuseLostArea(areaRun)) throw new TerrainRefusalError(AREA_CORE_GONE);
+    const core = reCore ?? heldCore ?? (await resolveTerrainCore(
+        areaRun?.coreParams ?? coreParamsOf(gathered!),
         activeId,
         // No abort here: a cache miss (scan analysed under a different fingerprint)
         // computes once; the export awaits it. There is no superseding run to cancel.
         noAbort,
-        viaWorker(computeTerrainCoreAsync, noAbort),
-        gathered.positions,
+        viaWorker(computeTerrainCoreAsync, noAbort, computeTerrainCoreApart),
+        gathered!.positions,
+        gathered!.clip !== undefined,
       )).core;
-    return contoursFromCore(core, {
+    return tagArea(contoursFromCore(core, {
       intervalM: opts.intervalM,
       levelOriginZ: getAnalysePanel().levelOriginZ?.(),
       shapeStyle: opts.shapeStyle,
       generalizeToleranceCells: opts.generalizeToleranceCells,
       generalizeMode: opts.generalizeMode,
-    });
+    }), areaRun);
   }
 
   // Back-compat shim: the interval-only builder is the export builder with the
@@ -1157,38 +1617,58 @@ export function createTerrainAnalysisRunner(
     return buildResultForExport({ intervalM });
   }
 
-  function abortAndClearCache(): void {
+  function endLabRuns(): void {
+    // No-ops when a lab's chunk was never loaded this session.
+    invalidateFlowOverlay();
+    invalidateTerrainAccessOverlay();
+    // The contours were drawn from the same result, so they end with the runs.
+    releaseContourLayers();
+  }
+
+  function abortAndClearCache(opts?: { readonly keepResult?: boolean; readonly editedScan?: string }): void {
+    requests.clear();
     // Abort any in-flight terrain compute (worker job + its reply) so a result
     // for the now-closed scan can never land on the panel.
     terrainAbort?.abort();
     terrainAbort = null;
-    lastGroundUnitToMetres = null;
     // Drop every cached terrain core so a stale core can't be served for a
     // different scan and memory stays bounded. Guarded: the cache chunk is only
     // loaded after the first run, and before that there is nothing to clear —
     // so this never eagerly pulls the heavy analysis chunk.
     clearTerrainCoreCacheFn?.();
+    // A class edit on a scan the held result did not read leaves that result
+    // current, so everything built on it stays: its committed core (it was
+    // built only from scans the edit did not touch, and its dataset, CRS and
+    // clip checks still apply), its ground scale, the Flow Pulse run and
+    // Terrain Access route, the Observatory overlay, and its contour layer
+    // with the panel's Contours in 3D controls. Only the edited scan's own
+    // contour layer goes, since it was drawn from the classes before the edit.
+    if (opts?.keepResult) {
+      // An aborted run may have set the scale for its own gather.
+      lastGroundUnitToMetres = lastCommittedCore?.groundUnitToMetres ?? null;
+      if (opts.editedScan) {
+        contourLayers?.removeForScan(opts.editedScan);
+        if (heldContour === opts.editedScan) heldContour = null;
+      }
+      return;
+    }
+    lastGroundUnitToMetres = null;
     // A classification edit calls this without changing dataset id or CRS
     // revision, the two fields buildResultForExport checks, so the
     // remembered core must be dropped explicitly, or an export after the
     // edit would reuse a core built from the pre-edit classes.
     lastCommittedCore = null;
-    // Every caller of this function (scan close, a different scan loading,
-    // a CRS change, a classification edit) is exactly the set of events that
-    // also invalidate the Flow Pulse Lab's persisted 3D overlay, if one is
-    // showing — a no-op when the Lab's chunk was never loaded this session.
-    invalidateFlowOverlay();
-    // Same events, same reasoning, for the Terrain Access Lab's persisted
-    // traversability-map/route overlay.
-    invalidateTerrainAccessOverlay();
-    // Same event set again for the Observatory's own shadow-voxel overlay and
-    // runner (`src/app/observatoryRunner.ts`) — a no-op before its chunk ever
-    // loads, exactly like the Flow Pulse call just above.
+    // The other callers (every scan closing, a CRS change that left derived
+    // classes stale, a class edit on a scan the held result read) end the
+    // lab runs built on that result.
+    endLabRuns();
+    // The Observatory's own shadow-voxel overlay and runner
+    // (`src/app/observatoryRunner.ts`), a no-op before its chunk ever loads.
     invalidateObservatoryOverlay();
     // Same set of events end the relevance of any on-screen contour layer:
-    // its scan closed, another scan took the viewer, its CRS changed, or its
-    // classification was edited. `contourLayers` lives in this closure (it is
-    // only built lazily, on the first Analyse run), so the cleanup is a
+    // its scan closed, its CRS changed, or the classification of a scan the
+    // held result read was edited. `contourLayers` lives in this closure (it
+    // is only built lazily, on the first Analyse run), so the cleanup is a
     // direct call rather than a cross-module registry — a no-op before the
     // first contour layer is ever drawn.
     //
@@ -1198,14 +1678,26 @@ export function createTerrainAnalysisRunner(
     // exists, so it is cleared too. That row exists only once a contour
     // layer was built, and the Analyse panel mounts lazily, so a scan closed
     // before any contour was drawn has neither to clear.
-    if (contourLayers) {
-      contourLayers.clearAll();
-      getAnalysePanel()?.setContourLayerControls(null);
-    }
+    releaseContourLayers();
   }
 
   function getLastSourceUpAxis(): 'z' | 'y' {
     return lastSourceUpAxis;
+  }
+
+  /** The run refusal now under the Run button, or null once anything else replaced it. */
+  let shownRefusal: string | null = null;
+  function showRefusal(panel: { setStatus(text: string): void }, text: string): void {
+    shownRefusal = text;
+    panel.setStatus(text);
+  }
+  function refreshRunRefusal(): void {
+    if (shownRefusal === null) return;
+    const panel = getAnalysePanel();
+    const now = runCrsRefusal?.() ?? null;
+    if (now === shownRefusal) return;
+    shownRefusal = now;
+    panel?.setStatus(now ?? '');
   }
 
   function getLastGroundUnitToMetres(): number | null {
@@ -1213,14 +1705,23 @@ export function createTerrainAnalysisRunner(
   }
 
   return {
-    run,
+    run: (intervalM) => run(intervalM),
+    ticket: () => requests.ticket(),
+    beginArea,
+    runArea,
     buildResultAtInterval,
     buildResultForExport,
     abortAndClearCache,
+    endLabRuns,
     refreshDatasetStory,
+    onStreamingNodeReady,
     getLastSourceUpAxis,
     getLastGroundUnitToMetres,
     getContourLayers,
     subscribeDerivedLayers: (fn) => { derivedListeners.add(fn); return () => { derivedListeners.delete(fn); }; },
+    clipKey: clipKeyNow,
+    clipNote: () => terrainClipNote(getViewer()),
+    releaseClosedScanLayers: restateContourHold,
+    refreshRunRefusal,
   };
 }

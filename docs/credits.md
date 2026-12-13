@@ -8,7 +8,7 @@ below. To change or remove a dataset, email info@aurtech.mx.
 
 | Dataset | Provider | Terms |
 | --- | --- | --- |
-| San Francisco · Los Angeles block 2 · Denver Metro (DRCOG) · Grand Canyon NP | USGS 3DEP | Public domain |
+| San Francisco · Channel Islands (Los Angeles block 2) · Boulder and north Front Range (DRCOG block 1) · Grand Canyon NP | USGS 3DEP | Public domain |
 | Switzerland: swisssurface3D (2022) | swisstopo, via FLAI | [swisstopo free geodata terms](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices), © swisstopo |
 | Slovenia: GURS CLSS (2023) | GURS, via FLAI | CC BY 4.0 (© GURS) |
 
@@ -23,9 +23,8 @@ Geospatial Program."
 
 ### The start-screen sample scan
 
-The "Launch a sample" button on the start screen streams one object, recorded
-here because the AWS Registry of Open Data notes that terms vary per dataset and
-directs users to each dataset's own licence.
+The "Launch a sample" button on the start screen streams one object. Terms vary
+per dataset on the AWS Registry of Open Data, so its own licence is given here.
 
 | Field | Value |
 | --- | --- |
@@ -34,15 +33,12 @@ directs users to each dataset's own licence.
 | Dataset | swissSURFACE3D (2022) |
 | Original publisher | swisstopo (Swiss Federal Office of Topography) |
 | Terms | [swisstopo free geodata terms](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices), © swisstopo |
-| Approx. size | 83.8 MB (streamed progressively: the viewer fetches only the resident set) |
-| Transport verified | HTTP 206 partial content, `Accept-Ranges: bytes`, `Access-Control-Allow-Origin: *` (checked 2026-07-19) |
+| Approx. size | 87.9 MB (streamed progressively: the viewer fetches only the resident set) |
 
-Nothing is uploaded. The object is fetched by range request straight into the
-browser. There is no built-in copy of the sample. The button asks for confirmation
-only when the object is 250 MB or more on a cellular connection, or 1.2 GB or more
-on a phone, so for this 83.8 MB object no confirmation appears. If the object is
-withdrawn or moved, the button fails with a toast naming the fetch failure, and the
-rest of the start screen keeps working.
+The object is fetched by range request straight into the browser; the app holds
+no copy of it. The button asks for confirmation only when an object is 250 MB or
+more on a cellular connection, or 1.2 GB or more on a phone. If the object is
+withdrawn or moved, the button fails with a toast naming the fetch failure.
 
 ## Formats & tooling
 
@@ -61,27 +57,28 @@ The viewer is built on these open-source projects:
 - laz-perf: LAZ decoding
 - proj4js: coordinate-system transforms
 - pdf-lib: the PDF reports
+- fontkit (@pdf-lib/fontkit): embeds the export sheets' fonts in their PDFs
+- pdf.js (pdfjs-dist): draws the export preview from the PDF the export will save
 - spe-check (A. Urias, MIT): the draw precision bound, from "Per-Draw Precision Bounds for Large-Coordinate Rendering in WebGL2 and WebGPU"
 
-Fonts: Olv Font, a modified version of Poppins by the Poppins Project Authors,
-Inter by Rasmus Andersson, and JetBrains Mono by the JetBrains Mono authors, all
-under the SIL Open Font License.
+The viewer's fonts are Olv Font, a modified version of Poppins by the Poppins
+Project Authors, and JetBrains Mono by the JetBrains Mono authors. The PDF export
+sheets embed Figtree by the Figtree Project Authors, and the watershed study also
+embeds Newsreader by the Newsreader Project Authors. All four are under the SIL
+Open Font License.
 
 ## Privacy
 
-Files you open are processed on your device and are not uploaded. A remote
-dataset or sample is downloaded from the server that hosts it. A location search
-in the public LiDAR catalogue is sent to Microsoft Planetary Computer, only when
-you run one, and opening a result sends a request to its signing service
-carrying that tile's address. See [PRIVACY.md](../PRIVACY.md).
+Files you open are processed on your device and are not uploaded. The network requests the app makes are listed in [PRIVACY.md](governance/PRIVACY.md).
 
 Full license details for every bundled dependency are in
 [THIRD_PARTY_NOTICES.md](project/THIRD_PARTY_NOTICES.md).
 
 ## License and source
 
+Copyright (C) 2026 Aur Technologies and OpenLiDARViewer contributors.
 OpenLiDARViewer v0.6.7 and later is licensed under AGPL-3.0-only. Releases
 through v0.6.6 were distributed under MIT and remain under those terms. The
 source is on [GitHub](https://github.com/aurtechmx/openlidarviewer). Commercial
 licensing is available separately from Aur Technologies for eligible components
-and use cases; write to alex@aurtech.mx.
+and use cases; write to info@aurtech.mx.

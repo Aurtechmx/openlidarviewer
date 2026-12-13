@@ -15,7 +15,7 @@
  * external callers that imported it.
  */
 
-import * as THREE from 'three/webgpu';
+import { OrthographicCamera, PerspectiveCamera } from 'three/webgpu';
 import type {
   ExportContext,
   ExportFactory,
@@ -36,13 +36,13 @@ import { encodePngTextChunks } from './pngTextChunks';
  * stays here for callers that already imported it.
  */
 export function orthoCameraForPerspective(
-  camera: THREE.PerspectiveCamera,
+  camera: PerspectiveCamera,
   focalDistance: number,
-): THREE.OrthographicCamera {
+): OrthographicCamera {
   const fovRad = (camera.fov * Math.PI) / 180;
   const halfH = focalDistance * Math.tan(fovRad / 2);
   const halfW = halfH * camera.aspect;
-  const ortho = new THREE.OrthographicCamera(
+  const ortho = new OrthographicCamera(
     -halfW,
     halfW,
     halfH,

@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { splitReadinessValue, readinessCardParts } from '../src/ui/AnalysePanel';
+import { splitReadinessValue, readinessCardParts } from '../src/terrain/contour/terrainReadiness';
 
 describe('splitReadinessValue', () => {
   it('splits a leading figure from its unit', () => {

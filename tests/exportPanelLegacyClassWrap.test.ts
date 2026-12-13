@@ -8,8 +8,9 @@
  * converter and pin what the user sees: a blocked export with the reason, the
  * two ways forward it names (LAS 1.4, or the opt-in checkbox), the same
  * sentence in the live preview before the click, and a written file once the
- * opt-in is ticked. The same panel path for returns above 7 is pinned at the
- * end. Node environment via a recording DOM stub.
+ * opt-in is ticked. The opt-in box shows while the preview or a refusal names
+ * it. The same panel path for returns above 5 is pinned at the end. Node
+ * environment via a recording DOM stub.
  */
 
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
@@ -27,6 +28,7 @@ import {
   pickFormat,
   checkRow,
   setCheckbox,
+  tickShown,
   panelFor,
   exportStatus as status,
   exportNote as note,
@@ -89,8 +91,8 @@ describe('ExportPanel — LAS 1.2 with classes above 31', () => {
   it('writes the file once the opt-in is ticked, and reports the wrap as a warning', async () => {
     const root = await panelFor(cloud([2, 64]));
     pickFormat(root, 'LAS 1.2');
-    setCheckbox(root, LEGACY_CLASS_WRAP_OPT_IN, true);
     await settle();
+    tickShown(root, LEGACY_CLASS_WRAP_OPT_IN);
     expect(note(root).className).toContain('is-warn');
     await pressExport(root);
 
@@ -130,6 +132,8 @@ describe('ExportPanel — LAS 1.2 with classes above 31', () => {
 
     expect(hoisted.downloads).toEqual([]);
     expect(status(root).textContent).toBe(legacyClassWrapRefusal({ points: 1, codes: [200] }));
+    // The refusal brings into view the box the preview had no reason to show.
+    expect(checkRow(root, LEGACY_CLASS_WRAP_OPT_IN)?.hidden).toBe(false);
   });
 });
 
@@ -146,15 +150,23 @@ describe('ExportPanel — LAS 1.2 whose classes all fit', () => {
 });
 
 describe('ExportPanel — the opt-in row', () => {
-  it('shows only while LAS 1.2 would write a classification', async () => {
+  it('shows while the LAS 1.2 preview names it and a classification is written', async () => {
     const root = await panelFor(cloud([2, 64]));
     const row = (): FakeEl | undefined => checkRow(root, LEGACY_CLASS_WRAP_OPT_IN);
     expect(row(), 'the opt-in row is missing').toBeDefined();
     expect(row()!.hidden, 'shown for the default LAS 1.4').toBe(true);
     pickFormat(root, 'LAS 1.2');
+    await settle();
     expect(row()!.hidden).toBe(false);
     setCheckbox(root, 'Include classification', false);
     expect(row()!.hidden, 'shown with the classification omitted').toBe(true);
+  });
+
+  it('stays hidden for LAS 1.2 when every class fits', async () => {
+    const root = await panelFor(cloud([0, 2, 6, 31]));
+    pickFormat(root, 'LAS 1.2');
+    await settle();
+    expect(checkRow(root, LEGACY_CLASS_WRAP_OPT_IN)!.hidden).toBe(true);
   });
 
   it('stays hidden for a cloud with no classification', async () => {
@@ -182,26 +194,32 @@ function multiReturn(): PointCloud {
   });
 }
 
-describe('ExportPanel — LAS 1.2 with returns above 7', () => {
-  it('blocks the export and shows the opt-in only for LAS 1.2', async () => {
+describe('ExportPanel: LAS 1.2 with returns above 5', () => {
+  it('blocks the export and shows the opt-in once the refusal names it', async () => {
     const root = await panelFor(multiReturn());
     expect(checkRow(root, LEGACY_RETURN_CLAMP_OPT_IN)?.hidden).toBe(true);
     pickFormat(root, 'LAS 1.2');
-    expect(checkRow(root, LEGACY_RETURN_CLAMP_OPT_IN)?.hidden).toBe(false);
+    expect(checkRow(root, LEGACY_RETURN_CLAMP_OPT_IN)?.hidden).toBe(true);
     await pressExport(root);
     expect(hoisted.downloads).toEqual([]);
     expect(status(root).textContent).toBe(legacyReturnClampRefusal(2));
     expect(status(root).className).toContain('is-error');
+    expect(checkRow(root, LEGACY_RETURN_CLAMP_OPT_IN)?.hidden).toBe(false);
   });
 
   it('writes the file once the opt-in is ticked, with a warning', async () => {
     const root = await panelFor(multiReturn());
     pickFormat(root, 'LAS 1.2');
-    setCheckbox(root, LEGACY_RETURN_CLAMP_OPT_IN, true);
+    await pressExport(root);
+    tickShown(root, LEGACY_RETURN_CLAMP_OPT_IN);
     await pressExport(root);
     expect(hoisted.downloads.map((d) => d.name)).toEqual(['survey.las']);
+    // Return 8 of 12 is written as 5 of 5. The one warning says so and that
+    // none of the five legacy header counts covers it.
     expect(status(root).textContent).toBe('Exported 2 points with 1 warning · no CRS recorded (coordinates unchanged)');
-    expect(root.findByClass('olv-conv-note').map((n) => n.textContent)).toEqual([legacyReturnClampWarning(2)]);
+    const texts = root.findByClass('olv-conv-note').map((n) => n.textContent);
+    expect(texts[0]).toBe(legacyReturnClampWarning(2));
+    expect(texts.some((t) => /return 6 or 7/.test(t ?? ''))).toBe(false);
     expect(status(root).className).toContain('is-warn');
   });
 });

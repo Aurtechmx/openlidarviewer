@@ -87,7 +87,9 @@ describe('samplePointScale through the terrain pipeline', () => {
       samplePointScale: 4,
     });
     expect(scaled.warnings.some((w) => w.includes('uniform-stride assumption'))).toBe(true);
-    expect(scaled.warnings.some((w) => /USGS 3DEP density reference/.test(w))).toBe(true);
+    // A strided basis withholds the USGS reference, and the loaded points may be
+    // the whole file, so the caveat names neither.
+    expect(scaled.warnings.some((w) => /USGS 3DEP|display sample/.test(w))).toBe(false);
   });
 
   it('does NOT add the stride caveat for an un-strided (scale 1) run', () => {

@@ -1,0 +1,320 @@
+/**
+ * recoveryHeldWork.test.ts: session work held for a scan that is not open is
+ * kept in the recovery journal across a page reload, offered through the
+ * recovery notice, and never placed without the restore click.
+ *
+ * The store and the session side (match and restore) are fakes; the session
+ * side itself is tested in `sessionLayerReconcile.test.ts`.
+ */
+
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+
+import type { RecoveryEntry, RecoveryStore } from '../src/app/recovery/recoveryJournal';
+
+const fake = vi.hoisted(() => ({ store: null as unknown }));
+
+vi.mock('../src/app/recovery/recoveryJournal', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/app/recovery/recoveryJournal')>();
+  return { ...actual, openRecoveryStore: async () => fake.store };
+});
+
+import { startRecovery, type RecoveryHandle } from '../src/app/recovery/recoveryController';
+import { buildEntry, buildHeldWorkEntry, evict, heldWorkItemIds, MAX_ENTRY_BYTES, entryMatchesSource, fingerprintKey } from '../src/app/recovery/recoveryJournal';
+import { recoveryStatus, setRecoveryEnabled } from '../src/app/recovery/recoveryStatus';
+import { clearPendingSessionRestore, heldSessionWork, holdSessionWork, watchHeldSessionWork } from '../src/app/pendingSessionRestore';
+import { factsOfFingerprintKey, fingerprintKey as layerKey, legacyFingerprintKey } from '../src/model/layerFingerprintKey';
+
+async function drain(): Promise<void> {
+  for (let i = 0; i < 80; i++) await Promise.resolve();
+}
+
+/** A held-work document: `ids` measurements waiting for `names`. */
+const heldDoc = (ids: string[], names = ['b.las']): string => JSON.stringify({
+  app: 'OpenLiDARViewer', kind: 'measurement-session', version: 8, upAxis: 'z', origin: [0, 0, 0], unitSystem: 'metric', views: [],
+  measurements: ids.map((id) => ({ id })), annotations: [],
+  projectFrame: { projectOrigin: [0, 0, 0], layers: names.map((n, i) => ({ layerId: `l${i}`, sourceName: n })) },
+});
+
+const SITE = { fileName: 'site.las', sourcePoints: 1000, width: 10, depth: 10, height: 2, epsg: 32614 };
+const liveSession = (n: number): string => JSON.stringify({ scanSummary: SITE, measurements: Array.from({ length: n }, (_, i) => ({ id: `s${i}` })) });
+
+function fakeStore(initial: RecoveryEntry[] = []) {
+  const entries = new Map(initial.map((e) => [e.key, e]));
+  const store: RecoveryStore = {
+    backend: 'indexeddb',
+    async put(e, keep) {
+      // The caps of the real stores: kept keys are never evicted.
+      const kept = evict(e, [...entries.values()].sort((a, b) => b.savedAt - a.savedAt), keep);
+      entries.clear();
+      for (const k of kept) entries.set(k.key, k);
+    },
+    async remove(key) { entries.delete(key); },
+    async clear() { entries.clear(); },
+    async list() { return [...entries.values()].sort((a, b) => b.savedAt - a.savedAt); },
+  };
+  return { store, entries, held: (): RecoveryEntry[] => [...entries.values()].filter((e) => e.heldWork) };
+}
+
+class FakeElement {
+  className = '';
+  title = '';
+  type = '';
+  textContent = '';
+  readonly style: Record<string, string> = {};
+  readonly children: FakeElement[] = [];
+  readonly clicks: Array<() => void> = [];
+  removed = false;
+  readonly classList = { add: (): void => {}, remove: (): void => {} };
+  get firstElementChild(): FakeElement | null { return this.children[0] ?? null; }
+  focus(): void {}
+  setAttribute(): void {}
+  append(...els: FakeElement[]): void { this.children.push(...els); }
+  addEventListener(_type: string, fn: () => void): void { this.clicks.push(fn); }
+  remove(): void { this.removed = true; }
+}
+
+let storage: Map<string, string>;
+
+beforeEach(() => {
+  storage = new Map();
+  vi.stubGlobal('window', { addEventListener: () => {} });
+  vi.stubGlobal('document', { addEventListener: () => {}, visibilityState: 'visible', createElement: () => new FakeElement() });
+  vi.stubGlobal('localStorage', {
+    getItem: (k: string) => storage.get(k) ?? null,
+    setItem: (k: string, v: string) => { storage.set(k, v); },
+    removeItem: (k: string) => { storage.delete(k); },
+  });
+});
+
+afterEach(() => {
+  watchHeldSessionWork(null);
+  clearPendingSessionRestore();
+  vi.unstubAllGlobals();
+});
+
+/** Start the controller over `store`. The session side answers from `side`. */
+async function start(store: RecoveryStore, opts: { serialize?: () => string | null } = {}) {
+  fake.store = store;
+  const host = new FakeElement();
+  const side = {
+    report: null as ((json: string | null) => void) | null,
+    matches: false,
+    restored: [] as string[],
+    outcome: { placed: 1, rest: null as string | null },
+  };
+  const handle: RecoveryHandle = startRecovery({
+    lifetime: { signal: new AbortController().signal, register: () => () => {} } as never,
+    serialize: async () => opts.serialize?.() ?? null,
+    restore: async () => true,
+    isLoading: () => false,
+    host: host as unknown as HTMLElement,
+    heldWork: {
+      watch: (fn) => { side.report = fn; },
+      matchesOpen: async () => side.matches,
+      restore: async (json) => { side.restored.push(json); return side.outcome; },
+    },
+  });
+  await drain();
+  const notice = (): FakeElement | null => host.children.filter((el) => !el.removed).at(-1) ?? null;
+  return {
+    handle, side,
+    text: (): string => notice()?.children[0]?.textContent ?? '',
+    buttons: (): string[] => notice()?.children[1]?.children.map((b) => b.textContent) ?? [],
+    async click(label: string): Promise<void> {
+      const button = notice()?.children[1]?.children.find((b) => b.textContent === label);
+      if (!button) throw new Error(`no "${label}" button on the notice`);
+      for (const fn of button.clicks) fn();
+      await drain();
+    },
+    async hold(json: string | null): Promise<void> { side.report!(json); await drain(); },
+  };
+}
+
+const bootEntry = (ids: string[], savedAt = Date.now() - 60_000): RecoveryEntry => {
+  const built = buildHeldWorkEntry(heldDoc(ids), savedAt);
+  if (!('entry' in built)) throw new Error('fixture has no work');
+  return built.entry;
+};
+
+describe('held session work is copied to the recovery journal', () => {
+  it('is stored when work is held, replaced in place when it changes, and removed when none is left', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.hold(heldDoc(['m1', 'm2']));
+    expect(s.held()).toHaveLength(1);
+    expect(s.held()[0]).toMatchObject({ measurements: 2, annotations: 0, fileName: 'b.las', heldWork: true });
+    const key = s.held()[0]!.key;
+
+    await app.hold(heldDoc(['m2']));
+    expect(s.held().map((e) => [e.key, e.measurements])).toEqual([[key, 1]]);
+
+    await app.hold(null);
+    expect(s.entries.size).toBe(0);
+  });
+
+  it('stores nothing while recovery is turned off', async () => {
+    setRecoveryEnabled(false);
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.hold(heldDoc(['m1']));
+    expect(s.entries.size).toBe(0);
+    expect(recoveryStatus()).toBe('off:user');
+    setRecoveryEnabled(true);
+  });
+
+  it('skips a copy over the size cap and says so in the status', async () => {
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.hold(heldDoc(['m1']));
+    expect(s.held()).toHaveLength(1);
+    await app.hold(heldDoc(['x'.repeat(MAX_ENTRY_BYTES + 1)]));
+    // An out-of-date copy is not left behind either.
+    expect(s.entries.size).toBe(0);
+    expect(recoveryStatus()).toBe('on:indexeddb:skipped-too-large');
+  });
+
+  it('is kept beside the live entry of the open scan, and a live write never evicts it', async () => {
+    const s = fakeStore();
+    const app = await start(s.store, { serialize: () => liveSession(1) });
+    await app.hold(heldDoc(['m1']));
+    app.handle.onSourceLoaded();
+    await drain();
+    expect(await app.handle.snapshotNow()).toBe(true);
+    expect(s.held()).toHaveLength(1);
+    expect(s.entries.size).toBe(2);
+  });
+
+  it('the page reports its held work to one watcher, now and on every change', () => {
+    const seen: Array<number | null> = [];
+    const work = (n: number) => ({ upAxis: 'z' as const, projectOrigin: [0, 0, 0] as const, layers: [], measurements: Array.from({ length: n }, (_, i) => ({ id: `m${i}` })) as never, annotations: [] });
+    holdSessionWork(work(2));
+    watchHeldSessionWork((w) => seen.push(w ? w.measurements.length : null));
+    holdSessionWork(work(1));
+    holdSessionWork(work(0));
+    holdSessionWork(work(3));
+    clearPendingSessionRestore();
+    expect(seen).toEqual([2, 1, null, 3, null]);
+    expect(heldSessionWork()).toBeNull();
+  });
+});
+
+describe('held session work found after a page reload', () => {
+  it('is announced with the scan it waits for and can be discarded from the notice', async () => {
+    const s = fakeStore([bootEntry(['m1', 'm2'])]);
+    const app = await start(s.store);
+    expect(app.text()).toMatch(/^Session work is waiting for its scan: 2 measurements on b\.las, saved .*\. Open b\.las to restore it\.$/);
+    expect(app.buttons()).toEqual(['Discard this work', 'Clear all saved work', 'Turn off recovery']);
+    expect(app.side.restored).toEqual([]);
+
+    await app.click('Discard this work');
+    expect(s.entries.size).toBe(0);
+    expect(app.text()).toBe('');
+  });
+
+  it('is offered, not placed, when a scan it names opens; the restore click places it and removes the copy', async () => {
+    const entry = bootEntry(['m1']);
+    const s = fakeStore([entry]);
+    const app = await start(s.store);
+    app.side.matches = true;
+    app.handle.onSourceLoaded();
+    await drain();
+    expect(app.text()).toMatch(/^This scan matches session work kept for it: 1 measurement on b\.las/);
+    expect(app.buttons()).toEqual(['Restore previous work', 'Discard this work', 'Clear all saved work']);
+    // Opening the scan placed nothing.
+    expect(app.side.restored).toEqual([]);
+
+    await app.click('Restore previous work');
+    expect(app.side.restored).toEqual([entry.json]);
+    expect(s.entries.size).toBe(0);
+    expect(app.text()).toBe('');
+  });
+
+  it('says the open scan is another one and keeps the copy', async () => {
+    const s = fakeStore([bootEntry(['m1'])]);
+    const app = await start(s.store);
+    app.handle.onSourceLoaded();
+    await drain();
+    expect(app.text()).toMatch(/^Session work was not placed: 1 measurement on b\.las, saved .*\. It needs b\.las open\.$/);
+    expect(app.buttons()).toEqual(['Keep for later', 'Discard this work', 'Clear all saved work']);
+    await app.click('Keep for later');
+    expect(s.held()).toHaveLength(1);
+  });
+
+  it('a restore that placed nothing keeps the copy and offers it again', async () => {
+    const s = fakeStore([bootEntry(['m1'])]);
+    const app = await start(s.store);
+    app.side.matches = true;
+    app.side.outcome = { placed: 0, rest: null };
+    app.handle.onSourceLoaded();
+    await drain();
+    await app.click('Restore previous work');
+    expect(s.held()).toHaveLength(1);
+    expect(app.buttons()).toContain('Restore previous work');
+  });
+
+  it('keeps what still waits for another scan in the same copy', async () => {
+    const entry = bootEntry(['m1', 'm2']);
+    const s = fakeStore([entry]);
+    const app = await start(s.store);
+    app.side.matches = true;
+    app.side.outcome = { placed: 1, rest: heldDoc(['m2'], ['c.las']) };
+    app.handle.onSourceLoaded();
+    await drain();
+    await app.click('Restore previous work');
+    expect(s.held().map((e) => [e.key, e.measurements, e.fileName, e.savedAt])).toEqual([[entry.key, 1, 'c.las', entry.savedAt]]);
+  });
+
+  it('a copy this page now holds in full is one copy, not two', async () => {
+    const s = fakeStore([bootEntry(['m1', 'm2'])]);
+    const app = await start(s.store);
+    // The session was imported again in this page and holds the same items.
+    await app.hold(heldDoc(['m1', 'm2', 'm3']));
+    expect(s.held().map((e) => e.measurements)).toEqual([3]);
+    expect(app.text()).toBe('');
+  });
+
+  it('a copy older than the age limit is deleted on boot and never offered', async () => {
+    const s = fakeStore([bootEntry(['m1'], Date.now() - 8 * 24 * 60 * 60 * 1000)]);
+    const app = await start(s.store);
+    expect(s.entries.size).toBe(0);
+    expect(app.text()).toBe('');
+  });
+});
+
+describe('held-work journal entries', () => {
+  it('are never matched to a source by fingerprint', () => {
+    const e = bootEntry(['m1']);
+    expect(fingerprintKey(e.summary)).toBeNull();
+    expect(entryMatchesSource(e, SITE as never, () => ({ verdict: 'strong', reasons: [] }))).toBe(false);
+    // A live entry still is.
+    const live = buildEntry(liveSession(1), 1);
+    expect('entry' in live && entryMatchesSource(live.entry, SITE as never, () => ({ verdict: 'strong', reasons: [] }))).toBe(true);
+  });
+
+  it('refuse an empty, unreadable or oversized document', () => {
+    expect(buildHeldWorkEntry(heldDoc([]), 1)).toEqual({ skip: 'no-work' });
+    expect(buildHeldWorkEntry('{', 1)).toEqual({ skip: 'unreadable' });
+    expect(buildHeldWorkEntry(heldDoc(['m1']), 1, 'k', 10)).toEqual({ skip: 'too-large' });
+    expect(heldWorkItemIds('{')).toEqual([]);
+    expect(heldWorkItemIds(heldDoc(['a', 'b']))).toEqual(['a', 'b']);
+  });
+
+  it('name every scan the work names', () => {
+    const built = buildHeldWorkEntry(heldDoc(['m1'], ['b.las', 'c.las', 'b.las']), 5);
+    expect('entry' in built && built.entry.fileName).toBe('b.las and c.las');
+    expect('entry' in built && built.entry.key).toBe('held-work#5');
+  });
+});
+
+describe('reading the facts back out of a layer fingerprint key', () => {
+  const f = { fileName: 'a.las', sourcePoints: 30351, width: 40, depth: 30.5, height: 0, epsg: 32613, crs: 'UTM 13N' };
+  it('returns what the key was built from, with or without position and digest', () => {
+    expect(factsOfFingerprintKey(legacyFingerprintKey(f))).toEqual(f);
+    expect(factsOfFingerprintKey(layerKey({ ...f, origin: [500_000, 4_000_000, 99], sha256: 'ab'.repeat(32) }))).toEqual(f);
+  });
+  it('leaves an empty fact absent and refuses any other string', () => {
+    expect(factsOfFingerprintKey(legacyFingerprintKey({ fileName: 'a.las' }))).toEqual({ fileName: 'a.las' });
+    expect(factsOfFingerprintKey('a.las')).toBeNull();
+    expect(factsOfFingerprintKey('')).toBeNull();
+  });
+});

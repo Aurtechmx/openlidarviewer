@@ -96,6 +96,17 @@ describe('the rules', () => {
     expect(problems({ codemeta: cm }).some((p) => p.startsWith('Z2') && p.includes('version DOI'))).toBe(true);
     expect(problems({ zenodo: { ...zenodo(), doi: '10.5281/zenodo.100' } }).some((p) => p.startsWith('Z2') && p.includes('doi key'))).toBe(true);
   });
+  it('Z2: a pre-release may name a deposited version DOI, which must then reach codemeta', () => {
+    const v = '1.2.4-alpha.1';
+    const cff = parseCff(CFF.replace('version: "1.2.3"', `version: "${v}"`).replace('archived v1.2.3 release', `archived v${v} release`));
+    const cm = { ...codemeta(), version: v, softwareVersion: v };
+    const z = { ...zenodo(), version: v };
+    expect(problems({ cff, codemeta: cm, zenodo: z, pkgVersion: v })).toEqual([]);
+    const noDoi = parseCff(CFF.replace('version: "1.2.3"', `version: "${v}"`));
+    expect(problems({ cff: noDoi, codemeta: cm, zenodo: z, pkgVersion: v }).filter((p) => p.startsWith('Z2'))).toEqual([]);
+    const cmMissing = { ...cm, identifier: ['https://doi.org/10.5281/zenodo.1'] };
+    expect(problems({ cff, codemeta: cmMissing, zenodo: z, pkgVersion: v }).some((p) => p.startsWith('Z2') && p.includes('version DOI'))).toBe(true);
+  });
   it('Z2: a version carrying regex metacharacters, a backslash among them, is matched literally', () => {
     const version = String.raw`1.2.3+b\1`;
     const cff = parseCff(CFF.replace('Version DOI for the archived v1.2.3 release', `Version DOI for the archived v${version} release`));

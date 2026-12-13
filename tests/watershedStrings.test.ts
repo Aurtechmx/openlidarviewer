@@ -1,6 +1,6 @@
 /**
- * watershedStrings.test.ts: the English/Spanish catalog for the watershed
- * study, its number formatting and its compass words.
+ * watershedStrings.test.ts: the catalog of the watershed study in every
+ * language of the drainage sheet, its number formatting and its compass words.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -14,25 +14,29 @@ import {
 } from '../src/simulation/flowPulse/watershed/watershedStrings';
 
 const keys = Object.keys(CATALOG.en) as StringKey[];
-const FORBIDDEN = /validated|certified|design flow|survey-grade|validad|certificad|caudal de diseño|—/i;
+const LANGS = ['en', 'es', 'pt', 'fr', 'de'] as const;
+const FORBIDDEN = /validated|certified|design flow|survey-grade|validad|certificad|caudal de diseño|vazão de projeto|débit de projet|Bemessungsabfluss|validé|validiert|certifi|zertifiz|—/i;
 
 describe('watershed catalog', () => {
-  it('has every key in both languages', () => {
+  it('has the five export languages', () => {
+    expect(Object.keys(CATALOG).sort()).toEqual([...LANGS].sort());
+  });
+
+  it('has every key in every language', () => {
     expect(keys.length).toBeGreaterThan(50);
-    expect(Object.keys(CATALOG.es).sort()).toEqual([...keys].sort());
-    for (const k of keys) {
-      expect(CATALOG.en[k].trim().length, k).toBeGreaterThan(0);
-      expect(CATALOG.es[k].trim().length, k).toBeGreaterThan(0);
+    for (const lang of LANGS) {
+      expect(Object.keys(CATALOG[lang]).sort(), lang).toEqual([...keys].sort());
+      for (const k of keys) expect(CATALOG[lang][k].trim().length, `${lang}:${k}`).toBeGreaterThan(0);
     }
   });
 
-  it('uses the same parameters in both languages', () => {
+  it('uses the same parameters in every language', () => {
     const params = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
-    for (const k of keys) expect(params(CATALOG.es[k]), k).toEqual(params(CATALOG.en[k]));
+    for (const lang of LANGS) for (const k of keys) expect(params(CATALOG[lang][k]), `${lang}:${k}`).toEqual(params(CATALOG.en[k]));
   });
 
   it('never emits a number in a template that is not a parameter', () => {
-    for (const lang of ['en', 'es'] as const) {
+    for (const lang of LANGS) {
       for (const k of keys) {
         if (FIXED_NUMBER_KEYS.has(k)) continue;
         const names = [...CATALOG[lang][k].matchAll(/\{(\w+)\}/g)].map((m) => m[1]);
@@ -46,7 +50,7 @@ describe('watershed catalog', () => {
   });
 
   it('keeps certainty and design language and em dashes out of every string', () => {
-    for (const lang of ['en', 'es'] as const) {
+    for (const lang of LANGS) {
       for (const k of keys) expect(CATALOG[lang][k], `${lang}:${k}`).not.toMatch(FORBIDDEN);
     }
   });
@@ -101,6 +105,30 @@ describe('compassOf', () => {
     expect(compassOf(-1, -1, 'es')).toBe('suroeste');
     expect(compassOf(-1, 0, 'es')).toBe('oeste');
     expect(compassOf(1, -0.1, 'en')).toBe('east');
+    expect(compassOf(-1, -1, 'pt')).toBe('sudoeste');
+    expect(compassOf(-1, 0, 'fr')).toBe("l'ouest");
+    expect(compassOf(0, 1, 'fr')).toBe('le nord');
+    expect(compassOf(1, 1, 'de')).toBe('Nordosten');
+  });
+});
+
+describe('Portuguese, French and German terms', () => {
+  it('names a catchment and a watershed apart, in the hydrology terms of each language', () => {
+    expect(['pt', 'fr', 'de'].map((l) => t(l as 'pt', 'glossary.catchment.term'))).toEqual(['Bacia hidrográfica', 'Bassin versant', 'Einzugsgebiet']);
+    expect(['pt', 'fr', 'de'].map((l) => t(l as 'pt', 'glossary.watershed.term'))).toEqual(['Bacia do levantamento', 'Bassin du levé', 'Einzugsgebiet der Aufnahme']);
+    expect(['pt', 'fr', 'de'].map((l) => t(l as 'pt', 'map.legend.outlet'))).toEqual(['Exutório', 'Exutoire', 'Auslass']);
+  });
+
+  it('says a culvert or pipe may pass here', () => {
+    expect(t('pt', 'checkOnSite.body', { area: 'A', depth: 'D' })).toMatch(/bueiro ou tubo/);
+    expect(t('fr', 'checkOnSite.body', { area: 'A', depth: 'D' })).toMatch(/buse ou une conduite/);
+    expect(t('de', 'checkOnSite.body', { area: 'A', depth: 'D' })).toMatch(/Durchlass oder ein Rohr/);
+  });
+
+  it('keeps the screening and no peak flow limits', () => {
+    expect(t('pt', 'limits.notComputed')).toMatch(/vazão de pico/);
+    expect(t('fr', 'limits.notComputed')).toMatch(/débit de pointe/);
+    expect(t('de', 'limits.notComputed')).toMatch(/Spitzenabfluss/);
   });
 });
 

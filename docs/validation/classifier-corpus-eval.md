@@ -86,7 +86,7 @@ Cost: 2 ms to 11 ms per scene of roughly 9,000 points, measured on Node 26,
 darwin arm64, M3 Max. Peak resident memory stayed under 90 MB across the
 whole run, which is the whole test process and therefore an upper bound rather
 than the classifier's own footprint. Both figures are printed by
-`tests/classifierCorpusEval.test.ts` and are deliberately absent from the frozen
+`tests/classifierCorpusEval.test.ts` and are absent from the frozen
 record, because they vary with the host.
 
 ### What the table already says
@@ -234,11 +234,7 @@ and a within-cell gap rule discards that ground and lifts the surface onto the
 roof. A blunder is low relative to the terrain around it; a ground return under
 a roof is not. A cell holding a single return is left alone, because one return
 is one measurement and there is no evidence in it that it is a blunder. The
-sibling ground filter takes the same position for the same reason. An earlier
-version of this change did empty such cells, and the corpus caught the cost: one
-low-vegetation point on `units-metre` lost its ground support and became
-Unclassified, so `units-metre` and `units-foot` both fell by 0.0023 macro-F1.
-That is why the rule reads as it does.
+sibling ground filter takes the same position for the same reason.
 
 Measured on the corpus, v1 to v2, macro-F1:
 
@@ -283,10 +279,9 @@ by-product and not a fix for mechanism 2.
   Height above ground is clamped at zero, so a return below the surface lands in
   the ground band, and the classifier has no low-noise class to put it in. v2
   stops a blunder from dragging the surface; it does not label the blunder.
-- Walls. `walls-roofs` was 0.325 macro-F1 in v2. Wall returns read as rough
-  and split across the vegetation bands. v3's structural-verticality rescue
-  reclassifies planar-vertical neighbourhoods as building walls, which lifts it
-  to 0.398 (building F1 0.423 to 0.638).
+- Walls. Wall returns read as rough and split across the vegetation bands.
+  v3's structural-verticality rescue moves planar-vertical neighbourhoods to
+  building, but building F1 on `walls-roofs` is still 0.638.
 - One blunder per cell. The rejection is a single pass and falls back to the
   second-lowest return, so a cell holding two blunders stays low.
 
@@ -301,10 +296,6 @@ by-product and not a fix for mechanism 2.
    embankments on flat ground. Mechanism 2 shows one constant cannot serve both
    scales, but the cost of a varying one is exactly the class this corpus does
    not carry, so the experiment needs those scenes before it can be judged.
-3. Separate walls from vegetation with a verticality cue rather than per-cell
-   roughness, and measure it on `walls-roofs`, which is the scene that isolates
-   the confusion.
-
-None of these should be attempted by moving a threshold against the twelve
+Neither should be attempted by moving a threshold against the twelve
 scenes here. The corpus is small, synthetic and frozen, and a parameter fitted
 to it would carry no evidence beyond it.

@@ -796,12 +796,14 @@ describe('contour correctness — the documented third-ordinate unit gap', () =>
       const geom = f.geometry as { coordinates: number[][] };
       for (const c of geom.coordinates) expect(c).toHaveLength(3);
     }
-    // And with no provenance argument the file carries no unit token at all:
-    // `intervalM` names metres while the value is 2 feet, and neither the
-    // metadata nor any feature states the elevation unit.
+    // With no provenance argument the writer still states its own interval
+    // keys honestly: `interval` in the source unit named by `intervalUnit`,
+    // and `intervalM` in metres, so a key named for metres never holds feet
+    // and agrees with the Complete package's ContourStudio.json (0.3048 x 2).
     const metadata = geo.metadata as Record<string, unknown>;
-    expect(metadata.intervalM).toBe(2);
-    expect(Object.keys(metadata)).not.toContain('intervalUnit');
+    expect(metadata.interval).toBe(2);
+    expect(metadata.intervalUnit).toBe('ft');
+    expect(metadata.intervalM).toBeCloseTo(0.6096, 9);
     expect(Object.keys(metadata)).not.toContain('contourIntervalUnit');
     expect(Object.keys(metadata)).not.toContain('elevationUnit');
     for (const f of features) {
@@ -811,8 +813,9 @@ describe('contour correctness — the documented third-ordinate unit gap', () =>
 
   it('the native writer states the interval unit only when provenance is supplied', () => {
     // `contourDownload` passes `opts.provenance` through, and it is optional.
-    // With it, the unit is recoverable from `contourIntervalUnit` — while the
-    // two interval keys are still named for metres and hold feet.
+    // With it, `contourInterval` holds the interval in `contourIntervalUnit`
+    // and `contourIntervalM` holds it in metres. The writer's own `intervalM`
+    // key now holds metres too (it held the source-unit value, 2, before).
     const provenance = {
       software: 'OpenLiDARViewer',
       softwareVersion: '0.0.0-test',
@@ -826,6 +829,8 @@ describe('contour correctness — the documented third-ordinate unit gap', () =>
       datumKnown: true,
       coverageMode: 'full',
       contourIntervalM: 2,
+      // 2 US survey feet in metres (2 x 1200/3937).
+      contourIntervalMetres: 0.6096012192024384,
       contourIntervalUnit: 'ft',
       contourStyle: 'crisp',
       contourStyleLabel: 'Crisp',
@@ -847,8 +852,19 @@ describe('contour correctness — the documented third-ordinate unit gap', () =>
     const geo = toGeoJSON(footModel('EPSG:5703'), provenance);
     const metadata = geo.metadata as Record<string, unknown>;
     expect(metadata.contourIntervalUnit).toBe('ft');
-    expect(metadata.contourIntervalM).toBe(2);
-    expect(metadata.intervalM).toBe(2);
+    expect(metadata.contourInterval).toBe(2);
+    expect(metadata.contourIntervalM).toBeCloseTo(0.6096012192, 9);
+    expect(metadata.interval).toBe(2);
+    expect(metadata.intervalM).toBeCloseTo(0.6096, 9);
+  });
+
+  it('the native writer states no metre interval when the vertical unit is unresolved', () => {
+    const dtm = surfaceGrid((col) => 0.5 * (col + 0.5), { cols: 30, rows: 8, cellSizeM: CELL, verticalDatum: null });
+    const model = { ...modelFor(dtm, contoursAt(dtm, { intervalM: 2 })), verticalUnitToMetres: null };
+    const metadata = toGeoJSON(model).metadata as Record<string, unknown>;
+    expect(metadata.interval).toBe(2);
+    expect(metadata.intervalUnit).toBe('unknown');
+    expect(metadata.intervalM).toBeNull();
   });
 });
 

@@ -5,21 +5,15 @@
  * Holds shipped documentation to the same rule as a pull request body: say
  * what the software does, not how the change was arrived at.
  *
- * `pr-hygiene` already enforces this on PR bodies and commit messages, and
- * those are the surfaces a reviewer sees. Documentation is the surface
- * everyone else sees, it goes into the source archive, and nothing checked it.
- * The gap showed: a ledger entry shipped with an account of an attempt in it,
- * and the only reason the rest of the tree was clean is that a private,
- * manually-run tool happened to be run each time.
+ * `pr-hygiene` enforces this on PR bodies and commit messages. Documentation
+ * goes into the source archive, so it is held to the same patterns here.
  *
  * The patterns are imported from `pr-hygiene` rather than restated. A second
  * copy would be free to drift, and the rule a reviewer is held to and the rule
  * a document is held to should not be able to disagree.
  *
- * Scope is every tracked Markdown file under docs/. When this was written the
- * whole tree passed, 134 files with zero hits, so there is no grandfathered
- * list and a new violation is the only way it goes red. That property is worth
- * keeping: a lint with exceptions gets exceptions added to it.
+ * Scope is every Markdown file under docs/. There is no list of exceptions,
+ * so a new violation is the only way it fails.
  *
  * What this does NOT check is style. Whether prose reads as machine-written is
  * a judgement about rhythm and vocabulary, and a hard gate on it would fail on
@@ -38,16 +32,11 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 /**
  * Every Markdown file under docs/, at any depth.
  *
- * Walked from the filesystem rather than asked of git. Two reasons, and the
- * second was found by the archive gate rather than by reasoning: a glob of
- * `docs/**\/*.md` matches only files at least one directory deep, so it
- * silently skipped the 33 documents sitting directly in docs/, reported a
- * confident 134 and passed a file that did contain narration; and
- * `git ls-files` works only in a checkout, so this stage died in the published
- * source archive, which has the documents and no repository around them.
- *
- * A walk answers the same question in both trees, which is the only kind of
- * answer a release gate can use.
+ * Walked from the filesystem rather than asked of git, for two reasons. A
+ * glob of `docs/**\/*.md` matches only files at least one directory deep, so
+ * it skips the documents directly in docs/. And `git ls-files` works only in
+ * a checkout, while the published source archive has the documents and no
+ * repository around them. A walk gives the same answer in both trees.
  */
 function docsInTree() {
   const out = [];

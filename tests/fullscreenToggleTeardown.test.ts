@@ -333,9 +333,9 @@ describe('Stage full-screen comment', () => {
 });
 
 describe('FullscreenToggle icon house style', () => {
-  // SHELL-F5: FullscreenToggle used to redeclare a private copy of dockIcons'
-  // exported `svg()` house-style wrapper with a drifted stroke-width (1.7 vs
-  // the documented 1.6), instead of importing the shared one.
+  // FullscreenToggle imports dockIcons' exported `svg()` house-style wrapper
+  // rather than redeclaring a private copy, so its stroke-width stays the
+  // documented 1.6.
   const dockIconsSrc = readFileSync(new URL('../src/ui/dockIcons.ts', import.meta.url), 'utf8');
   const fsToggleSrc = readFileSync(new URL('../src/ui/FullscreenToggle.ts', import.meta.url), 'utf8');
   const savedDocument = globalThis.document;

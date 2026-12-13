@@ -1,6 +1,7 @@
 /**
  * watershedReportFonts.test.ts: the report embeds Newsreader and Figtree as
- * four subset TrueType fonts and can draw Spanish text with them.
+ * four subset TrueType fonts and can draw the text of every sheet language
+ * with them.
  */
 import { describe, it, expect } from 'vitest';
 import { readFile } from 'node:fs/promises';
@@ -9,6 +10,7 @@ import { PDFDocument } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
 import { embedReportFonts, REPORT_FONT_FILES, SYMBOL_ONLY_CHARS } from '../src/export/sheetKit/fonts';
 import { CATALOG } from '../src/simulation/flowPulse/watershed/watershedStrings';
+import { DRAINAGE_SHEET_ROWS } from '../src/i18n/deliverables/drainageSheet';
 
 const FONT_DIR = join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts');
 const fromDisk = async (name: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(FONT_DIR, name)));
@@ -20,7 +22,7 @@ function count(haystack: string, needle: string): number {
 }
 
 /** Every character the report prints, other than ASCII. */
-const REPORT_CHARS = 'áéíóúñÑüÜÁÉÍÓÚ¿¡≥≤±×³²°·–—\u00A0';
+const REPORT_CHARS = 'áéíóúñÑüÜÁÉÍÓÚ¿¡ãõâêôçÃÕÂÊÔÇàèùûîïëœÀÈÙÛÎÏËŒäöüßÄÖ≥≤±×³²°·–—\u00A0';
 
 describe('glyph coverage', () => {
   for (const file of REPORT_FONT_FILES) {
@@ -42,9 +44,11 @@ describe('glyph coverage', () => {
     for (const c of SYMBOL_ONLY_CHARS) expect(() => doc.addPage().drawText(c, { x: 10, y: 10, size: 10, font: fonts.symbol })).not.toThrow();
   });
 
-  it('the body family or the Symbol font can draw every character of the watershed catalog', async () => {
+  it('the body family or the Symbol font can draw every character of the watershed and drainage catalogs', async () => {
     const chars = new Set<string>();
-    for (const lang of ['en', 'es'] as const) for (const s of Object.values(CATALOG[lang])) for (const c of s) chars.add(c);
+    for (const lang of Object.keys(CATALOG) as (keyof typeof CATALOG)[]) for (const s of Object.values(CATALOG[lang])) for (const c of s) chars.add(c);
+    expect(Object.keys(CATALOG).sort()).toEqual(['de', 'en', 'es', 'fr', 'pt']);
+    for (const row of DRAINAGE_SHEET_ROWS) for (const s of row) for (const c of s) chars.add(c);
     for (const file of REPORT_FONT_FILES.filter((f) => f.startsWith('figtree/'))) {
       const font = fontkit.create(Buffer.from(await fromDisk(file)));
       const missing = [...chars].filter((c) => !SYMBOL_ONLY_CHARS.includes(c) && !font.hasGlyphForCodePoint(c.codePointAt(0)!));

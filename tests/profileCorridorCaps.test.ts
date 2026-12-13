@@ -17,12 +17,15 @@
  * triple, which is what puts an exact radial boundary within reach of dyadic
  * coordinates.
  *
- * Admission is read off the per-bin corridor count: a probe cloud holds only
- * the points under test, so a count of 1 is an admission and 0 is a rejection.
+ * Admission is read off the shared corridor predicate. A cap point is inside
+ * the corridor but feeds no station: only points between the line ends set a
+ * station height, so the per-bin counts cover chainage 0 .. LEN only.
  */
 
 import { describe, it, expect } from 'vitest';
 import { sampleProfile } from '../src/render/measure/profileSampler';
+import { buildProfileFrame } from '../src/render/measure/profileGeometry';
+import { createProfileHitScratch, profileCorridorAccepts } from '../src/render/measure/profileCorridor';
 
 const Z_UP: [number, number, number] = [0, 0, 1];
 const A: [number, number, number] = [0, 0, 0];
@@ -51,9 +54,12 @@ const profileOf = (points: ReadonlyArray<Point>) =>
     a: A, b: B, up: Z_UP, positions: pack(points), samples: SAMPLES, bandWidth: BAND,
   });
 
-/** Total corridor admissions across every station. */
+const FRAME = buildProfileFrame(A, B, Z_UP);
+const SCRATCH = createProfileHitScratch();
+
+/** Corridor admissions through the shared capsule predicate. */
 const admissions = (points: ReadonlyArray<Point>): number =>
-  profileOf(points).reduce((n, s) => n + (s.count ?? 0), 0);
+  points.filter((p) => profileCorridorAccepts(FRAME, BAND, BAND * BAND, p[0], p[1], p[2], SCRATCH)).length;
 
 /** Horizontal distance from (x, y) to the nearer of the two endpoints. */
 const distanceToEnd = (x: number, y: number): number =>
@@ -103,22 +109,19 @@ describe('sampleProfile corridor: end caps', () => {
     expect(admissions([outside]), 'outside the cap').toBe(0);
   });
 
-  it('keeps a point just past an end that is genuinely within the band', () => {
-    // The caps are not truncated away: a return 0.5 m before the start and
-    // 0.25 m off the axis is 0.559 m from the endpoint, well inside the band,
-    // and belongs to the first station.
+  it('keeps a cap point in the corridor but out of every station', () => {
+    // A return 0.5 m before the start and 0.25 m off the axis is inside the
+    // capsule, but it lies on ground before the line starts. Feeding it to the
+    // first station would bias that station on any slope, so no station
+    // counts it.
     const before: Point = [-0.5, 0.25, PROBE_Z];
     const after: Point = [LEN + 0.5, -0.25, PROBE_Z];
     expect(distanceToEnd(before[0], before[1])).toBeLessThan(BAND);
     expect(distanceToEnd(after[0], after[1])).toBeLessThan(BAND);
+    expect(admissions([before, after])).toBe(2);
 
     const series = profileOf([before, after]);
-    expect(series[0].count, 'first station').toBe(1);
-    expect(series[0].height).toBe(PROBE_Z);
-    expect(series[SAMPLES - 1].count, 'last station').toBe(1);
-    expect(series[SAMPLES - 1].height).toBe(PROBE_Z);
-    // Nothing leaked into an interior station.
-    for (let i = 1; i < SAMPLES - 1; i++) expect(series[i].count, `station ${i}`).toBe(0);
+    for (let i = 0; i < SAMPLES; i++) expect(series[i].count, `station ${i}`).toBe(0);
   });
 
   it('is unchanged between the endpoints: the perpendicular band still rules', () => {
@@ -143,6 +146,7 @@ describe('sampleProfile corridor: end caps', () => {
         points.push([x, y, PROBE_Z]);
         const nearest = x < 0 ? 0 : x > LEN ? LEN : x;
         if (Math.hypot(x - nearest, y) > BAND) continue;
+        if (x < 0 || x > LEN) continue; // cap point: in the corridor, in no station
         const bin = Math.min(SAMPLES - 1, Math.max(0, Math.round(x / binStep)));
         expected[bin]++;
       }

@@ -38,6 +38,8 @@ export function renderCrs(
   body: HTMLElement,
   c: ResolvedCrs,
   onOverride: (override: CrsOverride) => void,
+  /** Where a local layer's own override is kept, when it has one. */
+  saved?: 'saved' | 'pending' | 'session' | 'unsaved' | null,
 ): void {
   body.replaceChildren();
 
@@ -64,6 +66,8 @@ export function renderCrs(
     'ept-srs': 'EPT srs.wkt',
     'tileset-region': '3D Tiles region bounding volume',
     'catalog-tile': 'Public-catalog tile',
+    'text-header': 'Point list header comment',
+    'e57-header': 'E57 file header (coordinateMetadata)',
     'user-override': 'User override',
     'format-specification': 'Format specification (metres)',
     'default-assumption': 'No metadata',
@@ -113,6 +117,26 @@ export function renderCrs(
       el('div', {
         className: 'olv-crs-warning-soft',
         text: 'CRS override active. Coordinate conversion uses your selection.',
+      }),
+    );
+    if (saved === 'pending' || saved === 'session' || saved === 'unsaved') {
+      body.append(
+        el('div', {
+          className: 'olv-crs-warning-soft olv-crs-save-state',
+          text: saved === 'pending'
+            ? 'Pending: saved for this file once its checksum is computed.'
+            : saved === 'unsaved'
+              ? 'This session only: the browser could not save the override (storage is full or blocked), so it is lost on reload.'
+              : 'This session only: the file checksum could not be computed, so the override is not saved.',
+        }),
+      );
+    }
+  } else if (saved === 'unsaved') {
+    // A reset to the detected CRS whose delete the browser refused.
+    body.append(
+      el('div', {
+        className: 'olv-crs-warning-soft olv-crs-save-state',
+        text: 'This session only: the browser could not remove the saved override (storage is full or blocked), so it returns on reload.',
       }),
     );
   } else if (c.source === 'catalog-tile') {

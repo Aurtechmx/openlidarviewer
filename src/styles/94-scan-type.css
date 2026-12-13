@@ -5,19 +5,19 @@
   border-radius: var(--radius-lg); padding: var(--space-xl);
 }
 .olv-object-body { display: flex; flex-direction: column; gap: 7px; margin-top: var(--space-md); }
-/* v0.4.6 (design audit 2.1): sub-group eyebrow → sentence-case sans. */
+/* Sub-group eyebrow in sentence-case sans. */
 .olv-object-subhead {
   margin-top: var(--space-md); font-size: var(--text-2xs); font-weight: 600;
   text-transform: none; letter-spacing: 0; color: var(--text-dim);
 }
-.olv-object-row { display: flex; justify-content: space-between; gap: var(--space-md); font-size: var(--text-xs); }
+.olv-object-row { display: flex; justify-content: space-between; gap: var(--space-md); font-size: var(--text-sm); }
 .olv-object-label { color: var(--text-dim); }
-.olv-object-value { font-size: var(--text-body); color: var(--text); text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-/* v0.4.6: Object/Space notes carry honest Suitability caveats — they ride
+.olv-object-value { font-size: var(--text-sm); color: var(--text); text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+/* Object/Space notes carry honest Suitability caveats, so they ride
    the shared caveat primitive (tinted bg + left-rule) so they read as the
    same "honest limit" language used in the Analyse panel. */
 .olv-object-note {
-  font-size: var(--text-2xs); color: var(--text-dim); line-height: 1.45; margin-top: var(--space-xs); text-wrap: pretty;
+  font-size: var(--text-sm); color: var(--text-dim); line-height: 1.45; margin-top: var(--space-xs); text-wrap: pretty;
   padding: var(--space-xs) var(--space-md);
   background: var(--caveat-tint);
   border-left: 2px solid var(--caveat-rule);
@@ -44,7 +44,7 @@
   padding: 1px var(--space-sm); border-radius: var(--radius-xs);
 }
 .olv-floorplan-confidence-band.is-good { color: var(--rating-good); background: rgba(70, 200, 120, 0.12); }
-.olv-floorplan-confidence-band.is-moderate { color: var(--rating-fair, #d9a441); background: rgba(217, 164, 65, 0.14); }
+.olv-floorplan-confidence-band.is-moderate { color: var(--rating-moderate); background: rgba(217, 164, 65, 0.14); }
 .olv-floorplan-confidence-band.is-low { color: var(--rating-weak); background: rgba(229, 115, 90, 0.14); }
 .olv-floorplan-confidence-stats {
   display: flex; flex-wrap: wrap; gap: var(--space-md);
@@ -60,11 +60,11 @@
 .olv-object-note.is-preliminary {
   color: var(--text);
   font-weight: 500;
-  --caveat-rule: var(--rating-preview, var(--accent));
-  background: color-mix(in srgb, var(--rating-preview, var(--accent)) 9%, transparent);
+  --caveat-rule: var(--accent);
+  background: color-mix(in srgb, var(--accent) 9%, transparent);
 }
 
-/* v0.4.6 caveat-collapse: the secondary honest caveats fold into ONE native
+/* Caveat collapse: the secondary honest caveats fold into ONE native
    <details> disclosure (collapsed by default) so the panel is not a wall of
    orange notes. The single lead caveat stays visible above it; everything in
    here is still in the DOM (tests/AT see it), just hidden until expanded.
@@ -74,7 +74,7 @@
 .olv-object-caveats-summary {
   list-style: none; cursor: pointer; user-select: none;
   display: flex; align-items: center; gap: var(--space-sm);
-  font-size: var(--text-2xs); color: var(--text-faint);
+  font-size: var(--text-sm); color: var(--text-faint);
   padding: var(--space-2xs) 0;
   transition: color var(--dur-fast) var(--ease-standard);
 }
@@ -88,7 +88,7 @@
 .olv-object-caveats[open] .olv-object-caveats-summary::before { transform: rotate(90deg); }
 .olv-object-caveats-summary:hover { color: var(--text-dim); }
 .olv-object-caveats-summary:focus-visible {
-  outline: 2px solid var(--focus-ring, #6aa6ff); outline-offset: 2px; border-radius: 2px;
+  outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); border-radius: 2px;
 }
 /* The collapsed notes don't carry their own top margin stack — the first one
    sits flush under the summary, then the usual note rhythm resumes. */
@@ -121,7 +121,7 @@
 .olv-object-dl.is-primary:hover { color: var(--text); }
 
 /*
- * Floor-plan EXPORT OPTIONS (v0.4.7) — a compact, unobtrusive control under the
+ * Floor-plan EXPORT OPTIONS: a compact, unobtrusive control under the
  * "Floor plan preview" button: a 3-segment "Walls" picker + an "Adaptive
  * height" toggle. Borderless fieldset (the panel already groups visually) with
  * a faint legend; the segments reuse the chip vocabulary so they read as kin to
@@ -175,7 +175,7 @@
   display: flex; align-items: center; gap: var(--space-sm); cursor: pointer;
 }
 .olv-fp-toggle-input { accent-color: var(--accent); cursor: pointer; }
-.olv-fp-toggle-text { font-size: var(--text-2xs); color: var(--text-dim); }
+.olv-fp-toggle-text { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim); }
 
 /* The escape hatch leads the panel, full width, in the Report PDF primary
    look, so a misrouted ground scan reaches terrain analysis in one click. */
@@ -203,7 +203,7 @@
   font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.02em;
   color: var(--text-faint); white-space: nowrap;
 }
-.olv-scan-type-note { font-size: var(--text-2xs); color: var(--accent); }
+.olv-scan-type-note { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--accent); }
 /* Segmented button group. */
 .olv-scan-type-seg {
   display: flex; gap: 0;
@@ -230,7 +230,7 @@
   color: var(--accent); background: var(--accent-soft); font-weight: 600;
 }
 .olv-scan-type-opt:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
-/* Auto-detected pill (v0.4.5): while "Auto" is the SELECTED segment, the pill
+/* Auto-detected pill: while "Auto" is the SELECTED segment, the pill
    matching the resolved verdict carries a small accent dot so the detection is
    visible without being adopted as the active choice. Pairs with the pill's
    aria-description and the "Auto (Interior)" label on the Auto segment. */
@@ -257,7 +257,7 @@
    segment is disabled, so the reason never relies on a hover title alone. */
 .olv-scan-type-reason {
   margin: var(--space-2xs) 0 0;
-  font-size: var(--text-2xs); color: var(--text-faint); line-height: 1.45;
+  font-size: var(--text-sm); color: var(--text-faint); line-height: 1.45;
 }
 
 /* ui-typography: tabular figures so numbers align in the data-heavy panels. */

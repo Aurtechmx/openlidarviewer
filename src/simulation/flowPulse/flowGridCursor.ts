@@ -152,9 +152,24 @@ export interface CellReport {
   readonly elevation: number | null;
   /** 'm' / 'ft' when {@link elevation} is a real reading, 'unknown' otherwise; null when not readable. */
   readonly elevationUnit: 'm' | 'ft' | 'unknown' | null;
+  /**
+   * Where the fill raised this cell: the filled surface height, in the same
+   * unit as {@link elevation}. Null when the cell was not filled, or when no
+   * ground heights were passed or the elevation did not resolve.
+   */
+  readonly filledTo: number | null;
   readonly status: string;
   readonly upstreamCells: number | null;
   readonly contributingAreaM2: number | null;
+}
+
+/**
+ * The ground under a routed grid: the analysed DTM heights in the grid's own
+ * frame, and the cells the fill raised (null in raw mode).
+ */
+export interface CellGround {
+  readonly z: ArrayLike<number>;
+  readonly filled: Uint8Array | null;
 }
 
 /**
@@ -163,6 +178,10 @@ export interface CellReport {
  * `elevationRef` is optional so a caller with no resolved origin/vertical
  * unit still gets a report — with an honest 'unknown' elevation rather than
  * the grid's local-frame z passed off as a real height.
+ *
+ * A conditioned grid's `z` is the filled surface. Pass `ground` so the
+ * elevation is the DTM height, with the filled height beside it where the
+ * fill raised the cell.
  */
 export function describeCell(
   grid: FlowGrid,
@@ -171,10 +190,14 @@ export function describeCell(
   areaM2: Float64Array | null,
   cell: GridCell,
   elevationRef: ElevationReference | null = null,
+  ground: CellGround | null = null,
 ): CellReport {
   const i = cellIndex(grid.cols, cell);
   const readable = grid.valid[i] === 1;
-  const { elevation, elevationUnit } = resolveElevation(readable, grid.z[i], elevationRef);
+  const { elevation, elevationUnit } = resolveElevation(readable, ground ? ground.z[i] : grid.z[i], elevationRef);
+  const filledTo = ground?.filled?.[i] === 1 && elevation != null
+    ? resolveElevation(readable, grid.z[i], elevationRef).elevation
+    : null;
 
   return {
     col: cell.col,
@@ -182,6 +205,7 @@ export function describeCell(
     readable,
     elevation,
     elevationUnit,
+    filledTo,
     status: statusLabel(routed.status[i]),
     upstreamCells: readable ? accumulation.upstreamCells[i] : null,
     contributingAreaM2: readable && areaM2 ? areaM2[i] : null,
@@ -194,8 +218,9 @@ export function cellAnnouncement(report: CellReport): string {
   const area = report.contributingAreaM2 != null
     ? `, ${report.contributingAreaM2.toFixed(1)} square metres contributing`
     : '';
+  const filledText = report.filledTo != null ? `, filled to ${report.filledTo.toFixed(2)} ${report.elevationUnit}` : '';
   const elevationText = report.elevation != null
-    ? `elevation ${report.elevation.toFixed(2)} ${report.elevationUnit}`
+    ? `elevation ${report.elevation.toFixed(2)} ${report.elevationUnit}${filledText}`
     : 'elevation unknown';
   return `Column ${report.col}, row ${report.row}, ${elevationText}, `
     + `${report.status}, ${report.upstreamCells} cell(s) upstream${area}.`;

@@ -2,4 +2,4 @@
 title: Data availability
 ---
 
-<!--@include: ../../DATA_AVAILABILITY.md-->
+<!--@include: ../../docs/governance/DATA_AVAILABILITY.md-->

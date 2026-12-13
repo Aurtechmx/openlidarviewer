@@ -9,10 +9,10 @@ what the harness checks and reports.
 
 ## Why this is the path to E5
 
-Every DTM accuracy figure this project has produced so far is either synthetic
-(ground truth known by construction) or cross-implementation agreement against
-another algorithm (PDAL, GDAL). Both are useful and neither is physical
-accuracy: two programs computing the same wrong answer agree perfectly.
+Most DTM accuracy figures in this project are either synthetic (ground truth
+known by construction) or cross-implementation agreement against another
+algorithm (PDAL, GDAL), and neither is physical accuracy. The Marsh Island and
+Coconino legs in `validation/terrain-field/` are the checkpoint results so far.
 Independent survey checkpoints (145,299 of them, public domain, in the USGS
 3DEP checkpoint database) are observations nothing in this project produced or
 tuned against. Comparing OLV's output to them is the one comparison that can

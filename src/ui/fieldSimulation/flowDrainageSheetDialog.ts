@@ -13,16 +13,34 @@ import type {
   DrainageLinearUnit, DrainageSheetSection, FlowDrainageSheetOptions, buildFlowDrainageSheetPdf,
 } from '../../export/flowDrainageSheetPdf';
 import type { FlowPulseGeoref } from './flowPulseLab';
-import { DRAINAGE_SHEET_LANGUAGES, UNIT_TO_METRES } from '../../export/flowDrainageSheetUnits';
+import { DRAINAGE_SHEET_LANGUAGES } from '../../export/flowDrainageSheetUnits';
 import { exportLocale, offeredLocale } from '../../i18n/exportLocale';
 import { exportLanguageControl, notOfferedText } from '../exportLanguageControl';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
+import type { PageOrientation } from '../../export/watershedReport/pageKit';
+import type { SurfaceSampleBasis } from '../../terrain/surface/buildDsm';
 
-/** Metres per vertical unit for the study: metres, or feet when the horizontal frame names which foot. */
-export function verticalToMetresOf(label: 'm' | 'ft' | 'units', linear: DrainageLinearUnit): number | null {
-  if (label === 'm') return 1;
-  if (label === 'ft' && (linear === 'foot' || linear === 'us-survey-foot')) return UNIT_TO_METRES[linear];
-  return null;
+/** The orientation the last sheet of this tab was exported in; portrait until one is. */
+let keptOrientation: PageOrientation = 'portrait';
+const ORIENTATIONS: readonly { readonly value: PageOrientation; readonly label: string }[] = [
+  { value: 'portrait', label: 'Portrait' },
+  { value: 'landscape', label: 'Landscape' },
+];
+
+/**
+ * Source points per analysed point of the terrain run, the scale its report
+ * lifts ground density by. The run keeps it as the surface basis: the scan's
+ * points over the points read plus any Withheld ones the gather left out.
+ * Null when the basis does not say.
+ */
+export function terrainSampleScaleOf(
+  basis: Pick<SurfaceSampleBasis, 'pointsRead' | 'sourcePoints'> | null | undefined,
+  dtm: Pick<DtmGrid, 'withheldExcludedCount'> | null | undefined,
+): number | null {
+  if (!basis || basis.pointsRead == null || basis.sourcePoints == null) return null;
+  const read = basis.pointsRead + (dtm?.withheldExcludedCount ?? 0);
+  if (!(read > 0) || !Number.isFinite(basis.sourcePoints)) return null;
+  return Math.max(1, basis.sourcePoints / read);
 }
 
 const SECTIONS: readonly { readonly id: DrainageSheetSection; readonly label: string }[] = [
@@ -40,7 +58,7 @@ export interface DrainageDialogOptions {
   readonly hasCatchment: boolean;
   /** Why the catchment study is unavailable for this run, or null. */
   readonly catchmentReason?: string | null;
-  readonly onExport: (sections: Record<DrainageSheetSection, boolean>) => void;
+  readonly onExport: (sections: Record<DrainageSheetSection, boolean>, orientation: PageOrientation) => void;
   readonly onCancel: () => void;
 }
 
@@ -65,17 +83,27 @@ export function drainageSheetDialog(opts: DrainageDialogOptions): HTMLElement {
       ...(reason ? [el('span', { className: 'olv-flow-drainage-reason', text: ` (${reason})` })] : []),
     ]);
   });
+  const orientSel = el('select', { className: 'olv-modal-input olv-flow-drainage-orientation', ariaLabel: 'Orientation', tip: 'Portrait or landscape pages, on Letter paper.' }) as HTMLSelectElement;
+  for (const o of ORIENTATIONS) {
+    const opt = el('option', { text: o.label }) as HTMLOptionElement;
+    opt.value = o.value;
+    orientSel.append(opt);
+  }
+  orientSel.value = keptOrientation;
   const cancel = el('button', { className: 'olv-flow-drainage-cancel', type: 'button', text: 'Cancel', tip: 'Close without exporting.' });
   cancel.addEventListener('click', () => opts.onCancel());
   exportBtn.addEventListener('click', () => {
     const picked = {} as Record<DrainageSheetSection, boolean>;
     for (const [id, b] of boxes) picked[id] = b.checked && !b.disabled;
-    opts.onExport(picked);
+    const orientation: PageOrientation = orientSel.value === 'landscape' ? 'landscape' : 'portrait';
+    keptOrientation = orientation;
+    opts.onExport(picked, orientation);
   });
   const root = el('div', { className: 'olv-flow-drainage-dialog' }, [
     el('p', { className: 'olv-flow-drainage-title', text: 'Drainage sheet: sections to include' }),
     ...items,
     exportLanguageControl('The sheet is written in this language. Translations are drafts until reviewed. The Flow Pulse package stays in English.', DRAINAGE_SHEET_LANGUAGES),
+    el('label', { className: 'olv-flow-drainage-item' }, ['Orientation ', orientSel]),
     el('div', { className: 'olv-lab-actions' }, [exportBtn, cancel]),
   ]);
   root.setAttribute('role', 'dialog');
@@ -98,7 +126,11 @@ export interface DrainageSheetRequest {
   readonly linearUnit: DrainageLinearUnit;
   readonly dtm?: DtmGrid | null;
   readonly verticalToMetres?: number | null;
+  /** The terrain run's source points per analysed point ({@link terrainSampleScaleOf}). */
+  readonly groundCountScale?: number | null;
   readonly sections: Record<DrainageSheetSection, boolean>;
+  /** Landscape pages; portrait when left out. */
+  readonly orientation?: PageOrientation;
 }
 
 /** The builder's options for a request, or the reason no sheet is built. Pure. */
@@ -131,6 +163,7 @@ export function drainageSheetOptions(req: DrainageSheetRequest):
       linearUnit: req.linearUnit,
       dtm: req.dtm ?? null,
       verticalToMetres: req.verticalToMetres ?? null,
+      groundCountScale: req.groundCountScale ?? null,
       locale: offeredLocale(exportLocale(), DRAINAGE_SHEET_LANGUAGES),
     },
   };
@@ -145,7 +178,8 @@ export async function exportDrainageSheet(
   const o = drainageSheetOptions(req);
   if (!o.ok) return `Export refused: ${o.reason}`;
   const missing = notOfferedText(exportLocale().lang, DRAINAGE_SHEET_LANGUAGES);
-  const bytes = await build(o.result, o.options);
-  download(`${req.basename}-drainage.pdf`, bytes, 'application/pdf');
-  return `Drainage sheet downloaded.${missing ? ` ${missing}` : ''}`;
+  const bytes = await build(o.result, o.options, req.orientation === 'landscape' ? { orientation: 'landscape' } : undefined);
+  const filename = `${req.basename}-drainage.pdf`;
+  download(filename, bytes, 'application/pdf');
+  return `Drainage sheet downloaded as ${filename}.${missing ? ` ${missing}` : ''}`;
 }

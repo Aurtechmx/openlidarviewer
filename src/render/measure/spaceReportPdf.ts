@@ -28,6 +28,7 @@ import type { SheetStyle } from '../../export/sheetKit/tokens';
 import { metresToFeet, type SpaceMetrics } from '../../terrain/spaceMetrics';
 import type { ObjectMetrics } from '../../terrain/objectMetrics';
 import { buildSpaceReportContent, spaceReportWords, type ReportWords } from '../../terrain/space/spaceReportLayout';
+import type { Truncation } from '../../io/truncation';
 import { languageInfo } from '../../i18n/languages';
 import type { ExportLocale } from '../../i18n/exportLocale';
 import type { FloorPlanModel } from '../../terrain/space/floorplan/extractFloorPlan';
@@ -44,6 +45,8 @@ export interface SpaceReportPdfInput {
   readonly space: SpaceMetrics | null;
   readonly object?: ObjectMetrics | null;
   readonly name?: string | null;
+  /** The other shown scans the figures combine, by name; see {@link SpaceReportInput.combinedWith}. */
+  readonly combinedWith?: readonly string[] | null;
   readonly softwareVersion?: string | null;
   readonly metricVersion?: string | null;
   readonly generatedAt?: Date | string | null;
@@ -58,6 +61,8 @@ export interface SpaceReportPdfInput {
   readonly unitSystem?: PlanUnitSystem;
   /** Truncation note for a truncated source file; printed as a Coverage row. */
   readonly coverageNote?: string | null;
+  /** The points read and declared of a truncated source file; written in the report's language. */
+  readonly truncation?: Truncation | null;
   /** The language and number style to write the report in; English when absent. */
   readonly locale?: ExportLocale;
 }
@@ -372,7 +377,9 @@ function drawFloorPlan(
 
   // Dimensions + caption — units follow the caller's unit system, mirroring
   // the SVG sheet and the measurement panel (metric: metres first; imperial:
-  // feet first), so the report never argues with the on-screen numbers.
+  // feet first), so the report never argues with the on-screen numbers. The
+  // line names what it measures, the extent of the traced walls, so it is not
+  // read as the scan's L x W (the minimum-area rectangle of the footprint).
   const wFt = metresToFeet(plan.widthM);
   const dFt = metresToFeet(plan.depthM);
   const f1 = (v: number): string => words.fx(v, 1);
@@ -380,7 +387,10 @@ function drawFloorPlan(
     unitSystem === 'imperial'
       ? words.t('planDimsImperial', { w: f1(wFt), wAlt: f1(plan.widthM), d: f1(dFt), dAlt: f1(plan.depthM) })
       : words.t('planDimsMetric', { w: f1(plan.widthM), wAlt: f1(wFt), d: f1(plan.depthM), dAlt: f1(dFt) });
-  page.drawText(safe(dimsTxt), { x: box.x + 6, y: box.y + 6, size: 7.5, font, color: INK });
+  const dimsText = safe(dimsTxt);
+  const dimsWidth = font.widthOfTextAtSize(dimsText, 7.5);
+  const dimsSize = dimsWidth > box.w - 12 ? Math.max(5, 7.5 * (box.w - 12) / dimsWidth) : 7.5;
+  page.drawText(dimsText, { x: box.x + 6, y: box.y + 6, size: dimsSize, font, color: INK });
   // Claim-accurate caption: "wall-graph reconstruction" only when the model
   // really came from the graph pass; either way still an experimental preview.
   const caption = plan.fromWallGraph ? words.t('planCaptionGraph') : words.t('planCaptionTrace');

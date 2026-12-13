@@ -12,6 +12,8 @@
  *     bound's full precision when its axis is applied.
  */
 import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { ClipBox } from '../src/render/clip/clipBox';
 import { FakeEl, installFakeDom } from './support/measurePanelDom';
 
@@ -59,6 +61,34 @@ async function make(
   // Field order: X min, X max, Y min, Y max, Z min, Z max.
   return { panel, applied, outlines, nums, error, type, typeText, key, blur, root };
 }
+
+describe('a phone keyboard can type a negative bound', () => {
+  // iOS's decimal pad has no minus key; a plain number field brings up one that does.
+  it('asks for no decimal pad on the clip bounds', async () => {
+    const t = await make();
+    expect(t.nums).toHaveLength(6);
+    for (const n of t.nums) expect((n as unknown as { inputMode?: string }).inputMode ?? '').not.toBe('decimal');
+  });
+
+  it('asks for no decimal pad on the reference-plane fields', () => {
+    const src = readFileSync(join(import.meta.dirname, '..', 'src', 'ui', 'workplanePanel.ts'), 'utf8');
+    expect(src).not.toMatch(/inputMode\s*=\s*'decimal'/);
+  });
+});
+
+describe('a CRS assigned while the panel is away', () => {
+  it('repaints every bound at the new unit\'s precision when the page opens again', async () => {
+    const units: [string, string, string] = ['', '', ''];
+    const t = await make({ box: { min: [0.123456789, 0, 0], max: [10, 10, 10] }, mode: 'keep-inside', enabled: true }, units);
+    t.panel.setPageOpen(true);
+    expect(t.nums[0].value).toBe('0.123');
+    t.panel.setPageOpen(false);
+    units.splice(0, 3, '°', '°', 'm');
+    t.panel.setPageOpen(true);
+    expect(t.nums[0].value).toBe('0.1234567');
+    expect(t.nums[2].value).toBe('0.0000000');
+  });
+});
 
 describe('typing does not apply until it is committed', () => {
   it('each typed character waits; the change event applies the whole value once', async () => {

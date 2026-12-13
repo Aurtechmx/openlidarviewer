@@ -149,6 +149,18 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     category: 'ground',
     implementation: ['src/terrain/ground/groundFilter.ts'],
   },
+  'olv.ground.asprs-class2': {
+    id: 'olv.ground.asprs-class2',
+    version: 1,
+    name: 'ASPRS class 2 ground',
+    summary:
+      'Takes the returns classified as ASPRS class 2 in the scan as the ground ' +
+      'set, without running a ground filter or the outlier removal. Chosen on request, ' +
+      'or when every ground candidate carries class 2.',
+    citation: 'ASPRS LAS Specification, standard point classes; selection only, no ground filter.',
+    category: 'ground',
+    implementation: ['src/terrain/ground/groundTrust.ts', 'src/terrain/ground/groundFilter.ts'],
+  },
   'olv.class.derived-heuristic': {
     id: 'olv.class.derived-heuristic',
     version: 3,
@@ -226,6 +238,22 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'src/terrain/ground/surfaceFromRaster.ts',
       'src/terrain/ground/geodesicFill.ts',
       'src/terrain/ground/coverageFootprint.ts',
+    ],
+  },
+  'olv.dtm.idw-void-fill': {
+    id: 'olv.dtm.idw-void-fill',
+    version: 1,
+    name: 'DTM rasterisation with Euclidean inverse-distance void fill',
+    summary:
+      'Bins ground returns to a grid and fills interior voids by Euclidean inverse-distance ' +
+      'weighting. Runs when asked for, and for the whole grid when the geodesic pass would ' +
+      'exceed its search-step ceiling. Cells outside the data footprint are left as no data.',
+    citation: 'Shepard (1968), doi:10.1145/800186.810616 (inverse-distance weighting).',
+    category: 'dtm',
+    implementation: [
+      'src/terrain/ground/surfaceFromRaster.ts',
+      'src/terrain/ground/idwFill.ts',
+      'src/terrain/ground/cellConfidence.ts',
     ],
   },
   // Deprecated alias of olv.dtm.geodesic-fill, kept so existing exports and
@@ -312,14 +340,16 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.validation.holdout-rmse': {
     id: 'olv.validation.holdout-rmse',
-    version: 2,
+    // v3: residuals are read on the delivered raster, margin included; v2 laid
+    // a second grid from the ground returns' own minimum.
+    version: 3,
     name: 'Hold-out vertical accuracy (ASPRS-2014-style)',
     summary:
       'Withholds ground points from the surface fit, re-runs ground ' +
       'classification on the training points only (classify-inside-fold, so a ' +
       'withheld point never helps decide its own ground membership), and ' +
       'reports RMSEz plus NVA/VVA-style figures using the ASPRS 2014 formulas ' +
-      '— hold-out, not independent checkpoints.',
+      '(hold-out, not independent checkpoints).',
     citation: 'ASPRS (2014) Positional Accuracy Standards, formulas only (hold-out basis)',
     category: 'validation',
     implementation: ['src/terrain/validate/holdoutRmse.ts', 'src/terrain/validate/trainOnlyReclassify.ts'],
@@ -584,7 +614,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     name: 'Conductor centreline and sag fit',
     summary:
       'Wire-classified points are fitted to a horizontal centreline (principal direction) ' +
-      'and a vertical parabolic profile along it — the small-sag approximation to a ' +
+      'and a vertical parabolic profile along it: the small-sag approximation to a ' +
       'catenary. Reports span, sag and fit residual as a derived candidate, not a ' +
       'calibrated catenary.',
     citation:
@@ -639,8 +669,8 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     name: 'Terrain-adaptive contour generalization',
     summary:
       'Cartographic generalization whose Douglas–Peucker tolerance is scaled per ' +
-      'feature by measurement confidence and feature scale — smoothing measured, ' +
-      'long contours more and low-confidence or small closed features less — ' +
+      'feature by measurement confidence and feature scale: smoothing measured, ' +
+      'long contours more and low-confidence or small closed features less: ' +
       'followed by the same two iterations of Chaikin corner-cutting the uniform ' +
       'variant applies.',
     citation:
@@ -685,12 +715,17 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.profile.corridor-percentile': {
     id: 'olv.profile.corridor-percentile',
-    version: 2,
+    version: 4,
     name: 'Corridor-percentile profile',
     summary:
       'Height-vs-chainage profile along a section line: the points within a ' +
       'horizontal corridor are binned by chainage and each bin is reduced to a ' +
-      'type-7 percentile of its heights, after an optional class exclusion. v2 ' +
+      'type-7 percentile of its heights, after an optional class exclusion. v4 ' +
+      'feeds a station only from points between the line ends; through v2 the ' +
+      'points in the corridor end caps, before the start and past the end, fed ' +
+      'the first and last stations, which on a slope biased both and invented a ' +
+      'steep end segment. 3 is not used: the ground-first protocol named it for ' +
+      'a rule that did not ship. v2 ' +
       'leaves points carrying the LAS Withheld flag out of the corridor and ' +
       'records points read, Withheld excluded (or unknown when a source has no ' +
       'flags) and points analysed; Overlap points are kept. v1 read every point, ' +

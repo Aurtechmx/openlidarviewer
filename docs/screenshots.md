@@ -1,33 +1,45 @@
 # Screenshots
 
-Reference images used in the README and documentation. The files live in
-`docs/screenshots/`. They are captured from the running app, then resized and
-saved as compressed JPEGs so they stay light in the repository.
+Reference images used in the README. The files live in `docs/screenshots/`.
 
-## openlidarviewer-main.jpg
+Two public datasets appear in them:
 
-The main viewer showing a 9.6M-point drone LiDAR survey, height-colored, with the
-Scan Intelligence panel on the right and the navigation HUD below.
+- The Autzen Stadium lidar, provided by Watershed Sciences, Inc. in 2010
+  and classified by Hobu, Inc. in 2021, from the PDAL sample data
+  (github.com/PDAL/data, CC BY 4.0).
+- Tile GKOT_433_100 from the GURS CLSS 2023 survey of Slovenia (© GURS,
+  CC BY 4.0), streamed from the built-in catalogue at High quality. The
+  terrain analyses ran on the 8.0M of 19.1M points loaded at the time, so
+  the app labels them as previews.
 
-## measurement-tool.jpg
+## viewer-elevation.jpg
 
-The measurement toolkit placing a distance between two picked points, read
-directly inside the point cloud. Polyline, area and height measurements work
-the same way, as do angle and slope.
+The Autzen scan in an oblique view, coloured by elevation, with the
+elevation legend at the top right.
 
-## inspect-tool.jpg
+## flow-pulse.jpg
 
-The Inspect tool puts a glowing marker on the selected point and a compact card
-showing its real-world coordinates, attributes, layer, and index.
+Flow Pulse on the Slovenia tile, Ground class only, coloured by elevation.
+The shaded relief map in the panel and the 3D view both show the drainage
+network and the path traced downhill from a picked cell.
 
-## scan-intelligence-panel.jpg
+## profile-workbench.jpg
 
-The Scan Intelligence panel lists point count, dimensions, density and
-spacing, then the detected attributes and the Advanced report of integrity
-diagnostics.
+A 716.69 m profile across a wooded valley on the Slovenia tile. The chart
+shows every return in the strip along the line, 63,677 in all.
 
-## Notes
+## contours.jpg
 
-Re-capture these after significant UI changes so the documentation stays
-accurate. Keep them resized and compressed; full-resolution screenshots are
-too heavy to commit.
+Contours in 3D on the ground surface of the Slovenia tile, with Contour
+Studio open, index lines set to Bolder and opacity at 100%.
+
+## classes-contours-flow.jpg
+
+Autzen with only the Building class shown. The contours and flow paths
+from the terrain analysis stay on screen.
+
+## measure-distance.jpg
+
+A 330.47 m ground distance measured across the open field south of the
+Autzen stadium, over elevation colouring. The result card shows run, rise
+and grade.

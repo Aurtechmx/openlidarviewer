@@ -111,7 +111,8 @@ test('worldCoordLabels: projected CRS uses metres on all three axes', () => {
 test('worldCoordLabels: local / unknown / undefined assert NO unit (source units, not metres)', () => {
   // HONESTY: an unknown-scale scan must not print " m" — that contradicts the
   // inspector's own "shown in source units only" note. Bare X/Y/Z, no suffix.
-  for (const c of [undefined, crs('local'), crs('unknown')]) {
+  // The local frame here has no declared unit (a declared one is labelled).
+  for (const c of [undefined, { ...crs('local'), linearUnit: 'unknown' as const }, crs('unknown')]) {
     const l = worldCoordLabels(c);
     expect(l.heading).toBe('World');
     expect([l.x, l.y, l.z]).toEqual(['X', 'Y', 'Z']);

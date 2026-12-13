@@ -37,8 +37,128 @@ import {
 } from '../terrain/spaceMetrics';
 import type { ScanRouteService } from './ScanRouteService';
 import { hasHorizontalCrs, type LayerCrs } from '../geo/frame/layerUpFrame';
-import { gatherDeclineCause } from '../terrain/gatherUpAxis';
+import { gatherDeclineCause, gatherReportSourceCount } from '../terrain/gatherUpAxis';
+import { clipDeclineLeftLayersOut } from '../render/terrainStreamSample';
 import type { ScanTypeDisabledReasons } from '../ui/scanTypeControl';
+
+/** What {@link reportScanLeftOut} reads from the viewer. */
+export interface ReportScanLayers {
+  /** The static layer `id`, or undefined for a stream or an unknown id. */
+  getCloud(id: string): unknown;
+  isCloudVisible(id: string): boolean;
+  isCloudLocked(id: string): boolean;
+  /**
+   * Whether the terrain and routing gather reads layer `id` (true for an id it
+   * does not hold). With `shown`, whether it would read static layer `id` once
+   * it is shown and unlocked and each other layer is drawn as `shown` says.
+   */
+  gatherReads(id: string, shown?: (layerId: string) => boolean): boolean;
+}
+
+/**
+ * The two inputs a layer's drawn visibility is resolved from (`resolveVisibility`):
+ * the layer's own Show checkbox and the isolated layer. The app's
+ * `LayerViewState` carries both.
+ */
+export interface ReportScanVisibility {
+  /** Each layer's own Show checkbox; a missing id reads as shown. */
+  readonly visible: ReadonlyMap<string, boolean>;
+  /** The isolated layer id, or null. */
+  readonly solo: string | null;
+}
+
+// Each reason names the causes it found and the step that removes them. It
+// does not say the step measures the scan: the gather can still decline after
+// it for a cause it does not check here, such as a clip box that keeps none
+// of the points it reads or keeps only Withheld ones, or a frame it cannot
+// settle. The report then gives that reason.
+export const REPORT_SCAN_HIDDEN = 'The scan is hidden. Show it.';
+export const REPORT_SCAN_LOCKED = 'The scan is locked. Unlock it.';
+export const REPORT_SCAN_HIDDEN_LOCKED = 'The scan is hidden and locked. Show and unlock it.';
+/** The clip box keeps none of the report scan's own points, whatever it keeps of other layers. */
+export const REPORT_SCAN_CLIP_EMPTY =
+  "The clip box keeps none of this scan's loaded points. Move or resize the box, change which side it keeps, or turn the clip off.";
+/**
+ * Why a report kept from another scan is not measured for the active scan:
+ * on Auto, the active scan reads as another kind (`detected`) than the report.
+ */
+export function reportKindMismatch(spaceKind: 'interior' | 'object', detected: SpaceKind): string {
+  const reads = { terrain: 'terrain', interior: 'an interior', object: 'a compact object' }[detected];
+  const as = spaceKind === 'interior' ? 'Interior' : 'Object';
+  return `The active scan reads as ${reads}, so it is not measured as ${spaceKind === 'interior' ? 'an interior' : 'an object'}. Choose ${as} under "Treat scan as" to measure it.`;
+}
+export const REPORT_SCAN_NOT_COMBINED =
+  'The scan is not measured together with the other visible layers. Hide or lock them.';
+export const REPORT_SCAN_ISOLATED =
+  'Another layer is isolated. Press Isolate on that layer again.';
+export const REPORT_SCAN_ISOLATED_HIDDEN =
+  'Another layer is isolated and the scan is hidden. Press Isolate on that layer again and show the scan.';
+export const REPORT_SCAN_ISOLATED_LOCKED =
+  'Another layer is isolated and the scan is locked. Press Isolate on that layer again and unlock the scan.';
+export const REPORT_SCAN_ISOLATED_HIDDEN_LOCKED =
+  'Another layer is isolated and the scan is hidden and locked. Press Isolate on that layer again, then show and unlock the scan.';
+// The same causes when the other layers left shown by the fix still cannot be
+// measured together with the scan, so the reason names that too.
+export const REPORT_SCAN_HIDDEN_APART =
+  'The scan is hidden, and it is not measured together with the other visible layers. Show it and hide or lock them.';
+export const REPORT_SCAN_LOCKED_APART =
+  'The scan is locked, and it is not measured together with the other visible layers. Unlock it and hide or lock them.';
+export const REPORT_SCAN_HIDDEN_LOCKED_APART =
+  'The scan is hidden and locked, and it is not measured together with the other visible layers. Show and unlock it, then hide or lock them.';
+export const REPORT_SCAN_ISOLATED_APART =
+  'Another layer is isolated, and the scan is not measured together with the other ticked layers. Press Isolate on this scan.';
+export const REPORT_SCAN_ISOLATED_HIDDEN_APART =
+  'Another layer is isolated, the scan is hidden, and it is not measured together with the other ticked layers. Press Isolate on this scan.';
+export const REPORT_SCAN_ISOLATED_LOCKED_APART =
+  'Another layer is isolated, the scan is locked, and it is not measured together with the other ticked layers. Press Isolate on this scan and unlock it.';
+export const REPORT_SCAN_ISOLATED_HIDDEN_LOCKED_APART =
+  'Another layer is isolated, the scan is hidden and locked, and it is not measured together with the other ticked layers. Press Isolate on this scan and unlock it.';
+
+/**
+ * Why the routing gather would leave the scan `id` out, or null when it reads
+ * it or there is no scan. The gather reads only shown, unlocked layers, and of
+ * several only those it may combine, so a report measured while its scan is
+ * hidden or locked would carry another layer's points under its name. The
+ * shell wires this as {@link ScanRouteGeometryPort.leftOut}.
+ *
+ * A scan is drawn hidden either by its own Show checkbox or because another
+ * layer is isolated, which hides every other layer whatever its checkbox says.
+ * With `view` given, the reason names each cause that applies. Without it, a
+ * hidden scan reads as hidden.
+ *
+ * Each reason is checked against which layers the gather would read once it
+ * is followed: the scan shown and unlocked, and, for an isolate, every other
+ * layer drawn as its own checkbox says. When the other layers then shown still
+ * cannot be measured together with the scan, the reason says so and names the
+ * step that removes that cause too: hide or lock them, or press Isolate on
+ * this scan. A reason names causes and steps only. Whether the gather then
+ * keeps points (the clip box) or settles a frame is not checked here, so no
+ * reason says that its step measures the scan; the report gives the next
+ * reason when one remains.
+ */
+export function reportScanLeftOut(
+  layers: ReportScanLayers,
+  id: string | null,
+  view?: ReportScanVisibility,
+): string | null {
+  if (!id || layers.gatherReads(id)) return null;
+  const known = layers.getCloud(id) !== undefined;
+  const hidden = known && !layers.isCloudVisible(id);
+  const locked = known && layers.isCloudLocked(id);
+  if (hidden && view && view.solo !== null && view.solo !== id) {
+    const ownHidden = view.visible.get(id) === false;
+    const apart = !layers.gatherReads(id, (k) => view.visible.get(k) !== false);
+    if (ownHidden && locked) return apart ? REPORT_SCAN_ISOLATED_HIDDEN_LOCKED_APART : REPORT_SCAN_ISOLATED_HIDDEN_LOCKED;
+    if (ownHidden) return apart ? REPORT_SCAN_ISOLATED_HIDDEN_APART : REPORT_SCAN_ISOLATED_HIDDEN;
+    if (locked) return apart ? REPORT_SCAN_ISOLATED_LOCKED_APART : REPORT_SCAN_ISOLATED_LOCKED;
+    return apart ? REPORT_SCAN_ISOLATED_APART : REPORT_SCAN_ISOLATED;
+  }
+  if (!hidden && !locked) return REPORT_SCAN_NOT_COMBINED;
+  const apart = !layers.gatherReads(id, (k) => layers.isCloudVisible(k));
+  if (hidden && locked) return apart ? REPORT_SCAN_HIDDEN_LOCKED_APART : REPORT_SCAN_HIDDEN_LOCKED;
+  if (hidden) return apart ? REPORT_SCAN_HIDDEN_APART : REPORT_SCAN_HIDDEN;
+  return apart ? REPORT_SCAN_LOCKED_APART : REPORT_SCAN_LOCKED;
+}
 
 /** Re-route only after the resident cloud grows by this factor (cheap gate). */
 export const SCAN_REROUTE_GROWTH = 1.4;
@@ -46,6 +166,8 @@ export const SCAN_REROUTE_GROWTH = 1.4;
 export const ROUTE_GATHER_POINTS = 60_000;
 /** Debounce for a burst of node-ready events before a streaming re-route. */
 export const REROUTE_DEBOUNCE_MS = 500;
+/** Debounce for a burst of clip edits (a held arrow key, a handle drag) before the report is measured again. */
+export const CLIP_REMEASURE_DEBOUNCE_MS = 200;
 
 /** The resident geometry a route reads. */
 export interface RouteGeometry {
@@ -54,6 +176,15 @@ export interface RouteGeometry {
   readonly verticalAxisHint?: 'z';
   readonly residentOnly: boolean;
   readonly totalPoints: number;
+  /**
+   * Present when a clip box was on: the gather holds only points it keeps.
+   * `keptSources` lists the layers (by source object) it keeps any point of.
+   */
+  readonly clip?: { readonly kept: number; readonly keptSources?: readonly object[] };
+  /** Gathered points left out as Withheld; they count as read. */
+  readonly withheldExcludedCount?: number;
+  /** The layers the gather read, keyed by cloud id. */
+  readonly sourceEpochs?: Readonly<Record<string, number>>;
 }
 
 export interface ScanRouteGeometryPort {
@@ -67,6 +198,32 @@ export interface ScanRouteGeometryPort {
    * `terrainGatherDecline`), or null. Absent reads as no reason.
    */
   declineReason?(): string | null;
+  /**
+   * Why the gather would leave the active scan's own points out (it is hidden
+   * or locked, or not combined with the other shown layers), or null when it
+   * reads them. While there is a reason the report is not measured, so it does
+   * not show other layers' points alone under this scan's name. Absent reads as null.
+   */
+  leftOut?(): string | null;
+  /**
+   * The active scan's source object, as the gather's `clip.keptSources` holds
+   * it, or null when unknown. A clip that keeps none of it leaves the report
+   * unmeasured rather than measured from other layers. Absent skips the check.
+   */
+  ownSource?(): object | null | undefined;
+  /**
+   * A layer's source object by cloud id, as `clip.keptSources` holds it. Under a
+   * clip, a layer whose source the clip keeps no point of is not named in the
+   * report. Absent, or null for an id, keeps the layer named.
+   */
+  sourceOf?(id: string): object | null | undefined;
+  /**
+   * A key for the set of layers the gather reads (shown, unlocked, combined).
+   * Hiding, locking or showing any layer that changes it measures the report
+   * again, so neither the panel nor the PDF keeps figures from another set.
+   * Absent reads as one unchanging set.
+   */
+  gatherKey?(): string;
 }
 
 /**
@@ -125,8 +282,16 @@ export interface ScanRouteFramePort {
   horizontalCrs?(): boolean;
   exportTargetId(): string | null;
   crsRevision(): number;
+  /**
+   * The clip box in force as a key: empty with no clip, and different after the
+   * clip is turned on or off, moved, resized or switched to the other side. The
+   * routing gather reads the same clip. Absent reads as no clip.
+   */
+  clipKey?(): string;
   /** The export basename for the current scan. */
   basename(): string;
+  /** The display name of an open layer, by cloud id; null when it is not open. */
+  layerName?(id: string): string | null;
   /** The active scan's truncation record, or null for a complete read. */
   truncation?(): Truncation | null | undefined;
 }
@@ -148,8 +313,9 @@ export interface ScanRouteViewPort {
   setObjectScanType(args: ScanTypeArgs): void;
   setAnalyseScanType(args: ScanTypeArgs): void;
   /** `unmeasured` is why an empty report has no figures, when the gather said why. */
-  showSpace(space: SpaceMetrics | null, shape: ScanShape | null, unmeasured?: string): void;
-  showObject(object: ObjectMetrics | null, space: SpaceMetrics | null, shape: ScanShape | null, unmeasured?: string): void;
+  /** `combinedScans` is how many shown scans the figures combine, when more than one. */
+  showSpace(space: SpaceMetrics | null, shape: ScanShape | null, unmeasured?: string, combinedScans?: number): void;
+  showObject(object: ObjectMetrics | null, space: SpaceMetrics | null, shape: ScanShape | null, unmeasured?: string, combinedScans?: number): void;
   setObjectVisible(visible: boolean): void;
   /** Also drops any pending panel-visibility restore: the route owns panel state. */
   setAnalyseVisible(visible: boolean): void;
@@ -176,10 +342,16 @@ export interface SpaceExportContext {
   readonly unitKnown: boolean;
   readonly targetId: string | null;
   readonly crsRevision: number;
+  /** The clip box the figures were measured under; see {@link ScanRouteFramePort.clipKey}. */
+  readonly clipKey: string;
   readonly upAxis: SpaceMetrics['up'];
   readonly basename: string;
+  /** The other layers the gather read, by name, captured at the gather; absent for one layer. */
+  readonly combinedWith?: readonly string[];
   /** Truncation note for the routed scan; absent for a complete read. */
   readonly coverageNote?: string;
+  /** The routed scan's points read and declared; absent for a complete read. */
+  readonly truncation?: Truncation;
 }
 
 /** What a settled streaming poll can tell the route about the resident cloud. */
@@ -196,8 +368,21 @@ interface ReportInputs {
   readonly shape: ScanShape;
   readonly spaceKind: 'interior' | 'object';
   readonly hasRgb: boolean;
+  /** Every loaded point, the count the report shows as loaded. */
   readonly totalPoints: number;
+  /**
+   * The loaded points the measured ones stand for, by the gather's one scale
+   * rule: under a clip box the ones it kept, less the Withheld share the gather
+   * read and left out. Scales density and spacing only.
+   */
+  readonly densitySourceCount: number;
+  /** Whether a clip box limited `densitySourceCount`. */
+  readonly clipped: boolean;
   readonly residentOnly: boolean;
+  /** The layers the gather read, keyed by cloud id. */
+  readonly sourceEpochs?: Readonly<Record<string, number>>;
+  /** The ids of the layers that gave points to the measured set. */
+  readonly contributors?: readonly string[];
 }
 
 /** The frame facts a report's figures depend on. */
@@ -208,13 +393,18 @@ interface ReportFrame {
   readonly horizontal: boolean;
 }
 
-/** The report the Object panel shows: its kind, its scan, the CRS revision and frame it was measured under. */
+/** The report the Object panel shows: its kind, its scan, the CRS revision, clip box and frame it was measured under. */
 interface ShownReport {
   readonly spaceKind: 'interior' | 'object';
   readonly targetId: string | null;
   readonly crsRevision: number;
+  readonly clipKey: string;
   /** Null for the empty state: nothing was measured. */
   readonly measured: ReportFrame | null;
+  /** Why the gather left the scan out when this report was shown, or null. */
+  readonly leftOut: string | null;
+  /** Which layers the gather read when this report was shown (`gatherKey`). */
+  readonly readKey: string;
 }
 
 /** The routing sample: the gather, its points and the shape read from them. */
@@ -222,6 +412,10 @@ interface RouteSample {
   readonly gathered: RouteGeometry | null;
   readonly points: Float32Array | null;
   readonly shape: ScanShape | null;
+  /** Why the gather would leave the scan out, in which case nothing was gathered. */
+  readonly leftOut: string | null;
+  /** The clip box keeps other layers' points but none of the scan's own. */
+  readonly clipDropsOwn?: boolean;
 }
 
 export interface ScanRouteCoordinatorDeps {
@@ -258,11 +452,35 @@ export interface ScanRouteCoordinator {
    * or the horizontal reference moved, gather and measure the on-screen space
    * or object report again as a reopen would, keeping the route's kind; a
    * gather the new frame declines shows the empty report and drops the export
-   * context. Otherwise the figures stand and only the export stamp moves. A
-   * report for another scan, or one already stamped with this revision, is
-   * left alone.
+   * context. The same happens when the clip box in force is not the one the
+   * report was measured under. Otherwise the figures stand and only the export
+   * stamp moves. A report already stamped with this revision is left alone; a
+   * report measured for another scan is measured again for the active one.
    */
   remeasureForFrame(): void;
+  /**
+   * The clip box changed. After a short debounce, gather and measure the
+   * on-screen space or object report again under the clip now in force, keeping
+   * the route's kind, so its figures, its density note and the floor plan an
+   * export traces all read the clip now in force. A report already measured
+   * under this clip is left alone. The shell also calls this when the active
+   * scan changes: a report measured for another scan is then measured again
+   * for the active one.
+   */
+  remeasureForClip(): void;
+  /**
+   * A layer was shown, hidden, locked or unlocked. When that changes the set of
+   * layers the gather reads, or whether it reads the report's own scan, measure
+   * the report again at once: the empty report says why while the scan is left
+   * out, and the figures come back when it is read again. A report measured
+   * for another scan than the active one is measured again for the active scan.
+   */
+  remeasureForLayers(): void;
+  /**
+   * The export context of the report on screen. A report measured under another
+   * clip box than the one in force, before its scan was hidden, locked, shown
+   * or unlocked, or for another scan than the active one, is measured again first.
+   */
   spaceExport(): SpaceExportContext | null;
   /** True once a settled auto-mode verdict soft-committed the control. */
   detectionCommitted(): boolean;
@@ -280,7 +498,7 @@ export function treatAsDisabledFor(detected: SpaceKind | null): ScanTypeDisabled
           (detected === 'interior'
             ? 'This scan reads as an interior'
             : 'This scan reads as a compact object') +
-          ' — terrain analysis would be misleading. ' +
+          ': terrain analysis would be misleading. ' +
           "Use 'Run terrain contours anyway' to override.",
       }
     : undefined;
@@ -299,6 +517,28 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
   // The report on screen, so a CRS change can tell whether it must be gathered
   // and measured again (see `remeasureForFrame`).
   let shownReport: ShownReport | null = null;
+  // The scan the route chose the report's kind for, so another scan made
+  // active is classified before it is measured as that kind.
+  let routedTarget: string | null = null;
+  // On Auto, the route was moved because another scan was made active, so the
+  // route follows the active scan from then on (see `measureForActiveScan`).
+  let followActive = false;
+  // The kind of the empty report a terrain route left in the hidden Object
+  // panel, which the Objects & Space card still opens; it is measured again
+  // when a layer change lets the gather read another scan made active.
+  let leftEmptyKind: 'interior' | 'object' | null = null;
+  // The last route applied hid the Object panel (a terrain route), so its
+  // scan has no space or object report of its own.
+  let terrainRouted = false;
+  // A clip re-measure waiting out its debounce.
+  let clipTimer: ReturnType<typeof setTimeout> | null = null;
+  const clipNow = (): string => frame.clipKey?.() ?? '';
+  const leftOutNow = (): string | null => geometry.leftOut?.() ?? null;
+  const readNow = (): string => geometry.gatherKey?.() ?? '';
+  const cancelClipRemeasure = (): void => {
+    if (clipTimer !== null) clearTimeout(clipTimer);
+    clipTimer = null;
+  };
 
   const currentFrame = (): ReportFrame => ({
     unitToMetres: frame.linearUnitToMetres(),
@@ -337,6 +577,8 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
       unitKnown,
       hasRgb: inputs.hasRgb,
       sourcePointCount: inputs.totalPoints,
+      densitySourceCount: inputs.densitySourceCount,
+      densitySourceClipped: inputs.clipped,
       residentOnly: inputs.residentOnly,
     });
     const object =
@@ -346,12 +588,22 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
               metresPerUnit: verticalUnitToMetres,
               axis: UP_AXIS_INDEX[shape.up],
             }),
-            { sourcePointCount: inputs.totalPoints },
+            { sourcePointCount: inputs.densitySourceCount },
           )
         : null;
-    if (spaceKind === 'interior') view.showSpace(space, shape);
+    // Other shown layers the gather read, named now so a later close does not change the report.
+    const own = frame.exportTargetId();
+    const combinedWith = (inputs.contributors ?? Object.keys(inputs.sourceEpochs ?? {}))
+      .filter((id) => id !== own)
+      .map((id) => frame.layerName?.(id) || id);
+    const combined = combinedWith.length > 0 ? combinedWith.length + 1 : 0;
+    if (spaceKind === 'interior') {
+      if (combined) view.showSpace(space, shape, undefined, combined);
+      else view.showSpace(space, shape);
+    } else if (combined) view.showObject(object, space, shape, undefined, combined);
     else view.showObject(object, space, shape);
-    shownReport = { spaceKind, targetId: frame.exportTargetId(), crsRevision: frame.crsRevision(), measured };
+    const clipKey = clipNow();
+    shownReport = { spaceKind, targetId: frame.exportTargetId(), crsRevision: frame.crsRevision(), clipKey, measured, leftOut: null, readKey: readNow() };
     lastSpaceExport = {
       positions: points,
       space,
@@ -359,24 +611,34 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
       spaceKind,
       targetId: frame.exportTargetId(),
       crsRevision: frame.crsRevision(),
+      clipKey,
       unitToMetres,
       verticalUnitToMetres,
       unitKnown,
       upAxis: shape.up,
       basename: frame.basename() || 'scan',
-      ...((t) => (t ? { coverageNote: truncationText(t) } : {}))(truncationOf({ metadata: { truncation: frame.truncation?.() ?? undefined } })),
+      ...(combinedWith.length > 0 ? { combinedWith } : {}),
+      ...((t) => (t ? { coverageNote: truncationText(t), truncation: t } : {}))(truncationOf({ metadata: { truncation: frame.truncation?.() ?? undefined } })),
     };
   }
 
   /** Gather the routing sample and read its shape. Both are best effort. */
   function routeSample(): RouteSample {
+    // The scan's own points are not in the gather: read nothing rather than another layer's.
+    const leftOut = leftOutNow();
+    if (leftOut !== null) return { gathered: null, points: null, shape: null, leftOut };
+    let clipDropsOwn = false;
     let shape: ScanShape | null = null;
     let gathered: RouteGeometry | null = null;
     // One transport read of the gathered array serves the whole route.
     let points: Float32Array | null = null;
     try {
       gathered = geometry.gatherForRouting(ROUTE_GATHER_POINTS);
-      if (gathered) {
+      const kept = gathered?.clip?.keptSources;
+      const own = kept ? geometry.ownSource?.() : null;
+      // The box keeps only other layers' points: measure nothing under this scan's name.
+      clipDropsOwn = !!kept && own != null && !kept.includes(own);
+      if (gathered && !clipDropsOwn) {
         const { positions } = gathered;
         points = positions;
         shape = classify(positions, {
@@ -387,7 +649,7 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
     } catch {
       shape = null; // classification is best effort; terrain analysis is the fallback
     }
-    return { gathered, points, shape };
+    return { gathered, points, shape, leftOut: null, clipDropsOwn };
   }
 
   /**
@@ -395,9 +657,20 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
    * has points and a shape, else the empty state, which still carries the
    * "Treat as" control and the run-anyway hatch, with no export context.
    */
+  /** The layers the gather read that gave points to it: under a clip, only those it kept points of. */
+  function contributorsOf(gathered: RouteGeometry): string[] {
+    const ids = Object.keys(gathered.sourceEpochs ?? {});
+    const kept = gathered.clip?.keptSources;
+    if (!kept || !geometry.sourceOf) return ids;
+    return ids.filter((id) => {
+      const source = geometry.sourceOf!(id);
+      return source == null || kept.includes(source);
+    });
+  }
+
   function showReport(spaceKind: 'interior' | 'object', sample: RouteSample): void {
     const { gathered, points, shape } = sample;
-    if (gathered && points && shape) {
+    if (gathered && points && shape && !sample.clipDropsOwn) {
       measureReport({
         // Copied, so a later streaming buffer reuse cannot corrupt the report's inputs.
         points: Float32Array.from(points),
@@ -405,23 +678,102 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
         spaceKind,
         hasRgb: geometry.hasRgb(),
         totalPoints: gathered.totalPoints,
+        // Under a clip the points kept, less the share left out as Withheld,
+        // which the gather read: the same rule as the terrain density scale.
+        densitySourceCount: gatherReportSourceCount(points.length / 3, gathered),
+        clipped: gathered.clip != null,
         residentOnly: gathered.residentOnly,
+        ...(gathered.sourceEpochs ? { sourceEpochs: gathered.sourceEpochs, contributors: contributorsOf(gathered) } : {}),
       });
       return;
     }
-    showEmpty(spaceKind, gathered);
+    showEmpty(spaceKind, gathered, sample.leftOut, sample.clipDropsOwn);
   }
 
-  /** The empty `spaceKind` report, with the gather's reason when it declined. */
-  function showEmpty(spaceKind: 'interior' | 'object', gathered: RouteGeometry | null): void {
+  /** The empty `spaceKind` report, with why the scan was left out or the gather declined. */
+  function showEmpty(spaceKind: 'interior' | 'object', gathered: RouteGeometry | null, leftOut: string | null = null, clipDropsOwn = false, mismatch: string | null = null): void {
     lastSpaceExport = null;
-    shownReport = { spaceKind, targetId: frame.exportTargetId(), crsRevision: frame.crsRevision(), measured: null };
+    shownReport = { spaceKind, targetId: frame.exportTargetId(), crsRevision: frame.crsRevision(), clipKey: clipNow(), measured: null, leftOut, readKey: readNow() };
     // A gather that declined the frame says why. The reason is worded for
     // terrain analysis, so the report states only its cause.
-    const declined = gathered ? null : geometry.declineReason?.();
-    const why: [] | [string] = declined ? [gatherDeclineCause(declined)] : [];
+    const declined = gathered || leftOut ? null : geometry.declineReason?.();
+    // With layers left out (hidden, locked or not combined), a box that keeps
+    // none of the points read may still keep theirs, so the report names its own scan.
+    const clipEmpty = clipDropsOwn || clipDeclineLeftLayersOut(declined);
+    const why: [] | [string] = leftOut ? [leftOut] : mismatch ? [mismatch] : clipEmpty ? [REPORT_SCAN_CLIP_EMPTY] : declined ? [gatherDeclineCause(declined)] : [];
     if (spaceKind === 'interior') view.showSpace(null, null, ...why);
     else view.showObject(null, null, null, ...why);
+  }
+
+  /**
+   * Measure the shown report again when the clip in force is not the one it was
+   * measured under, when the gather now reads the scan it left out (or the
+   * other way round), or when any layer was shown, hidden, locked or unlocked
+   * since, which can change the set of layers the gather reads. A report
+   * measured for another scan than the active one is measured again for the
+   * active scan (see `measureForActiveScan`), so the page and its export never
+   * show or refuse figures stamped for a scan that is no longer active.
+   */
+  function remeasureClipNow(): void {
+    cancelClipRemeasure();
+    const shown = shownReport;
+    if (!shown) return remeasureLeftEmpty();
+    const sameScan = shown.targetId === frame.exportTargetId();
+    if (sameScan && shown.clipKey === clipNow() && shown.leftOut === leftOutNow() && shown.readKey === readNow()) return;
+    if (!sameScan || frame.exportTargetId() !== routedTarget) return measureForActiveScan(shown.spaceKind);
+    showReport(shown.spaceKind, routeSample()); // the routing gather reads the clip now in force
+  }
+
+  /**
+   * The empty report a terrain route left behind on Auto is measured for the
+   * active scan once the gather reads it (another layer was locked, hidden or
+   * removed), so the card no longer gives a step that is already done. A
+   * manual Terrain pick or a pinned route keeps its page: the report is not
+   * measured as another kind than the user chose.
+   */
+  function remeasureLeftEmpty(): void {
+    const kind = leftEmptyKind;
+    if (!kind || routing.typeOverride !== 'auto' || routing.pinned) return;
+    if (frame.exportTargetId() === routedTarget || leftOutNow() !== null) return;
+    leftEmptyKind = null;
+    measureForActiveScan(kind);
+  }
+
+  /**
+   * Measure the report for the active scan after the active scan changed. The
+   * report's kind came from the routed scan, so on Auto another scan is
+   * classified first: one that reads as another kind is routed as it reads
+   * (a terrain scan gets the terrain Analyse page), so the "Treat scan as"
+   * control and the page shown agree. A pinned route keeps its page and shows
+   * the empty report with the reason. The control follows the active scan.
+   */
+  function measureForActiveScan(spaceKind: 'interior' | 'object'): void {
+    const sample = routeSample();
+    const detected: SpaceKind | null = sample.shape ? (sample.shape.nonTerrain ? sample.shape.spaceKind : 'terrain') : null;
+    const auto = routing.typeOverride === 'auto';
+    const routed = frame.exportTargetId() === routedTarget;
+    if (!routed && auto && !routing.pinned && detected !== null && detected !== spaceKind) {
+      followActive = true;
+      applyRoute(true);
+      return;
+    }
+    const args: ScanTypeArgs = routed
+      ? [routing.typeOverride, verdict.get(), treatAsDisabledFor(detected), auto && scanDetectionCommitted]
+      : [routing.typeOverride, auto ? detected : spaceKind, treatAsDisabledFor(detected), false];
+    view.setObjectScanType(args);
+    view.setAnalyseScanType(args);
+    if (routed && terrainRouted) {
+      // Back on the terrain-routed scan: it has no space or object report, so
+      // the state its route left is restored, as `applyRoute` leaves it.
+      showEmpty(spaceKind, sample.gathered, sample.leftOut);
+      leftEmptyKind = spaceKind;
+      lastSpaceExport = null;
+      shownReport = null;
+      return;
+    }
+    if (!routed && auto && detected !== null && detected !== spaceKind) {
+      showEmpty(spaceKind, sample.gathered, null, false, reportKindMismatch(spaceKind, detected));
+    } else showReport(spaceKind, sample);
   }
 
   function applyRoute(initial: boolean, settled = false): boolean {
@@ -469,15 +821,19 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
     }
     const effective = plan.effective;
     verdict.set(effective);
+    routedTarget = frame.exportTargetId();
+    terrainRouted = !plan.showObjectPanel;
 
     if (plan.showObjectPanel) {
+      leftEmptyKind = null;
       // A forced non-terrain route with no usable geometry right now shows the
       // empty state (see `showReport`).
       showReport(effective === 'interior' ? 'interior' : 'object', sample);
     } else {
       // A report from an earlier route must not stay behind in the hidden
       // panel, where reopening it would show figures for another scan.
-      if (shownReport) showEmpty(shownReport.spaceKind, sample.gathered);
+      if (shownReport) showEmpty(shownReport.spaceKind, sample.gathered, sample.leftOut);
+      leftEmptyKind = shownReport?.spaceKind ?? leftEmptyKind;
       lastSpaceExport = null;
       shownReport = null;
     }
@@ -501,6 +857,8 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
       applyRoute(true);
     },
     beginScan(settled) {
+      cancelClipRemeasure();
+      followActive = false;
       routing.reset();
       clearPerScan();
       verdict.set(null);
@@ -530,22 +888,29 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
       }
     },
     reset() {
+      cancelClipRemeasure();
+      followActive = false;
+      leftEmptyKind = null;
+      terrainRouted = false;
       routing.cancelScheduled();
       routing.reset();
       clearPerScan();
       lastRouteResident = 0;
       lastSpaceExport = null;
       shownReport = null;
+      routedTarget = null;
       verdict.set(null);
     },
     remeasureForFrame() {
       const shown = shownReport;
-      // A report for another scan, or one already stamped with this revision.
-      if (!shown || shown.targetId !== frame.exportTargetId()) return;
+      if (!shown) return;
+      // A report for another scan is measured again for the active one.
+      if (shown.targetId !== frame.exportTargetId()) return remeasureClipNow();
       const revision = frame.crsRevision();
       if (shown.crsRevision === revision) return;
       const last = lastSpaceExport;
-      if (last && shown.measured && sameFrame(shown.measured, currentFrame())) {
+      // A clip change missed while another scan was active is measured here too.
+      if (last && shown.measured && shown.readKey === readNow() && sameFrame(shown.measured, currentFrame()) && shown.clipKey === clipNow() && leftOutNow() === null) {
         // The same units and horizontal reference (a layer round trip, or a
         // pick with the same factors): the figures stand, so the panel is not
         // rebuilt and only the stamp moves.
@@ -555,9 +920,27 @@ export function createScanRouteCoordinator(deps: ScanRouteCoordinatorDeps): Scan
       }
       // The frame decides the gather as well as the units, so gather again as
       // a reopen would. The route itself does not move.
+      if (frame.exportTargetId() !== routedTarget) return measureForActiveScan(shown.spaceKind);
       showReport(shown.spaceKind, routeSample());
     },
-    spaceExport: () => lastSpaceExport,
+    remeasureForClip() {
+      if (!shownReport) {
+        // A terrain route taken on Auto because its scan was made active routes
+        // again, by detection, when another scan is made active.
+        if (followActive && !routing.pinned && frame.exportTargetId() !== routedTarget) applyRoute(true);
+        else remeasureLeftEmpty();
+        return;
+      }
+      cancelClipRemeasure();
+      clipTimer = setTimeout(remeasureClipNow, CLIP_REMEASURE_DEBOUNCE_MS);
+    },
+    remeasureForLayers: remeasureClipNow,
+    spaceExport() {
+      // Also catches a clip change made while another scan was active, whose
+      // timer found another target and ended; an unchanged clip costs nothing.
+      remeasureClipNow();
+      return lastSpaceExport;
+    },
     detectionCommitted: () => scanDetectionCommitted,
   };
 }

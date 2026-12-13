@@ -5,7 +5,7 @@
  * `lasHeader.ts` + `lasDecodeShared.ts`) — if our reader recovers the data,
  * the output is genuinely valid, not just structurally plausible. The
  * classification round-trip with classes 64 and 200 is the regression pin
- * for the audit defect where the 1.2 writer's 5-bit mask zeroed class 64.
+ * for the defect where the 1.2 writer's 5-bit mask zeroed class 64.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -31,13 +31,18 @@ describe('global-encoding GPS Time Type bit (convert-1)', () => {
   const enc = (las: Uint8Array): number =>
     new DataView(las.buffer, las.byteOffset, las.byteLength).getUint16(6, true);
 
-  it('LAS 1.4 declares Adjusted Standard GPS Time (bit 0) by default', () => {
-    // PDRF 6/7 always carry GPS time, so the bit must be set, not left clear.
-    expect(enc(writeLas14(sampleGlobal(), { epsg: 32611 })) & 0x1).toBe(1);
+  it('LAS 1.4 declares Adjusted Standard GPS Time (bit 0) by default when the points hold time', () => {
+    const timed = sampleGlobal({ gpsTime: Float64Array.from([1, 2, 3]) });
+    expect(enc(writeLas14(timed, { epsg: 32611 })) & 0x1).toBe(1);
+  });
+
+  it('LAS 1.4 leaves bit 0 clear when the points hold no time (the field is all 0)', () => {
+    expect(enc(writeLas14(sampleGlobal(), { epsg: 32611 })) & 0x1).toBe(0);
   });
 
   it('LAS 1.4 clears bit 0 when the caller opts into legacy GPS Week Time', () => {
-    expect(enc(writeLas14(sampleGlobal(), { epsg: 32611, gpsStandardTime: false })) & 0x1).toBe(0);
+    const timed = sampleGlobal({ gpsTime: Float64Array.from([1, 2, 3]) });
+    expect(enc(writeLas14(timed, { epsg: 32611, gpsStandardTime: false })) & 0x1).toBe(0);
   });
 
   it('LAS 1.2 sets bit 0 only when the chosen format carries GPS time', () => {
@@ -147,7 +152,7 @@ describe('writeLas14 header', () => {
 });
 
 describe('writeLas14 round-trip (write → read back with loadLas)', () => {
-  it('classes 64 and 200 survive exactly — the 1.2 5-bit-mask regression pin', async () => {
+  it('classes 64 and 200 survive exactly in LAS 1.4', async () => {
     const g = sampleGlobal({
       classification: Uint8Array.from([64, 200, 2]),
       intensity: Uint16Array.from([10, 20, 30]),
@@ -221,7 +226,7 @@ describe('LAS 1.2 classification wrap warning (convertCloud)', () => {
     expect(report.log).toContainEqual({
       level: 'warn',
       message:
-        'LAS 1.2 stores 5-bit classes — 2 points with classes > 31 wrap to their low 5 bits (class & 31), so 33 reads back as 1 and 64 as 0; use LAS 1.4 to preserve them.',
+        'LAS 1.2 stores 5-bit classes: 2 points with classes > 31 wrap to their low 5 bits (class & 31), so 33 reads back as 1 and 64 as 0; use LAS 1.4 to preserve them.',
     });
     // The verb has to match the writer. `& 0x1f` sends 64 to 0 and 200 to 8;
     // a clamp would have produced 31 for both.
@@ -293,7 +298,7 @@ describe('LAS 1.2 classification wrap warning (convertCloud)', () => {
  * separate NAVD88 CRSs for metres and feet precisely because the two must not
  * be conflated.
  */
-describe('GeoKeys — the vertical unit comes from the source, not the horizontal', () => {
+describe('GeoKeys: the vertical unit comes from the source, not the horizontal', () => {
   /** All [keyId, value] entries of the first GeoKey directory in the bytes. */
   function geoKeys(bytes: Uint8Array): Array<[number, number]> {
     const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);

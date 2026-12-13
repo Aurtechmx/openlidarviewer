@@ -12,6 +12,9 @@ import { prepareWorkbenchSection } from '../src/app/profileWorkbenchSection';
 import type { ProfileSectionResult } from '../src/render/measure/profileSectionSeam';
 import { PROFILE_ATTRIBUTE_BIT } from '../src/render/measure/profileSectionBuilder';
 import { rawFilterRequestForScope } from '../src/render/measure/profileRawFilter';
+import { profileAxisUnit } from '../src/render/measure/profileAxes';
+
+const METRES = profileAxisUnit(1);
 
 function recordingContext() {
   const ctx = {
@@ -105,8 +108,8 @@ describe('prepareWorkbenchSection raw-scatter filter', () => {
     const plot = prepareWorkbenchSection({
       section: mixedSection(100),
       canvas: new FakeCanvas(640, 320) as never,
-      unitSuffix: 'm',
-      unitScale: 1,
+      horizontalUnit: METRES,
+      verticalUnit: METRES,
       rawFilter: rawFilterRequestForScope('all'),
     });
     expect(rowValue(plot, 'Drawn')).toBe('100');
@@ -117,8 +120,8 @@ describe('prepareWorkbenchSection raw-scatter filter', () => {
     const plot = prepareWorkbenchSection({
       section: mixedSection(100),
       canvas: new FakeCanvas(640, 320) as never,
-      unitSuffix: 'm',
-      unitScale: 1,
+      horizontalUnit: METRES,
+      verticalUnit: METRES,
       rawFilter: rawFilterRequestForScope('ground'),
     });
     // Half the returns are ground; with the whole set under the draw cap, every

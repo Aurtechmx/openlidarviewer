@@ -84,7 +84,7 @@ export function describeRemoteEptError(err: unknown, url: string): string {
   // silent) and from a transport error — mirror the COPC timeout remedy.
   if ((err as { code?: unknown })?.code === 'timeout' || /\btimed out\b/i.test(detail)) {
     return (
-      `${shortHost} did not respond in time — the EPT request timed out. ` +
+      `${shortHost} did not respond in time: the EPT request timed out. ` +
       `Try again in a moment, or pick a faster host.`
     );
   }
@@ -92,7 +92,7 @@ export function describeRemoteEptError(err: unknown, url: string): string {
     return (
       `${shortHost} blocked the EPT request (CORS). ` +
       `Host the dataset where the server sends cross-origin headers ` +
-      `(Access-Control-Allow-Origin) — most object stores can be configured to.`
+      `(Access-Control-Allow-Origin): most object stores can be configured to.`
     );
   }
   if (/manifest fetch failed.*\b40[34]\b/i.test(detail)) {
@@ -108,7 +108,7 @@ export function describeRemoteEptError(err: unknown, url: string): string {
     );
   }
   if (/manifest fetch failed/i.test(detail)) {
-    return `${shortHost} rejected the EPT manifest request — ${detail}.`;
+    return `${shortHost} rejected the EPT manifest request: ${detail}.`;
   }
   if (/Not a valid EPT manifest/i.test(detail)) {
     // parseEptMetadata's reason is already user-readable; surface verbatim.
@@ -116,14 +116,14 @@ export function describeRemoteEptError(err: unknown, url: string): string {
   }
   if (/EPT hierarchy fetch failed/i.test(detail)) {
     return (
-      `${shortHost} accepted the manifest but failed to serve a hierarchy file — ${detail}. ` +
+      `${shortHost} accepted the manifest but failed to serve a hierarchy file: ${detail}. ` +
       `The dataset may be partially uploaded or its directory layout broken.`
     );
   }
   if (/EPT tile fetch failed/i.test(detail)) {
     return (
-      `${shortHost} accepted the manifest but failed to serve a point-data tile — ${detail}. ` +
-      `Try again — a one-off transport failure may resolve.`
+      `${shortHost} accepted the manifest but failed to serve a point-data tile: ${detail}. ` +
+      `Try again: a one-off transport failure may resolve.`
     );
   }
   if (/TypeError.*fetch|Failed to fetch|NetworkError/i.test(detail)) {
@@ -133,5 +133,5 @@ export function describeRemoteEptError(err: unknown, url: string): string {
     );
   }
   // Fallback — anchor the URL so the user knows which host failed.
-  return `${shortHost} was reached, but the EPT load failed — ${detail}.`;
+  return `${shortHost} was reached, but the EPT load failed: ${detail}.`;
 }

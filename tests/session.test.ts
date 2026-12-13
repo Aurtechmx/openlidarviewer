@@ -8,8 +8,6 @@ import {
   matchSessionToScan,
   MAX_SESSION_ITEMS,
   MAX_MEASUREMENT_POINTS,
-  MAX_ANNOTATION_TITLE,
-  MAX_ANNOTATION_NOTE,
   MAX_MANIFEST_BYTES,
   MAX_SESSION_MEASUREMENTS,
 } from '../src/io/session';
@@ -830,7 +828,7 @@ describe('v0.5.6 — profile / box / volume measurement kinds round-trip', () =>
         points: [p(0, 0, 0), p(1, 0, 0), p(1, 1, 0)],
         volume: {
           fill: 10, cut: 2, net: 8, referenceZ: 0.5,
-          footprintArea: 1, pointsInPolygon: 1200, densityNative: 3.2, confidence: 'high',
+          footprintArea: 0.5, pointsInPolygon: 1200, densityNative: 3.2, confidence: 'high',
         },
         volumeResidentOnly: true,
       },
@@ -1283,39 +1281,42 @@ describe('session resource ceilings (hostile / corrupt input)', () => {
     ...over,
   });
 
-  it('truncates parseViews at MAX_SESSION_ITEMS (the sibling-parser cap it was missing)', () => {
-    const views = new Array(MAX_SESSION_ITEMS + 5).fill({});
-    const session = parseSession(JSON.stringify(baseDoc({ views })));
-    expect(session.views).toHaveLength(MAX_SESSION_ITEMS);
+  it.each(['views', 'annotations', 'layerGroups'])('refuses %s above MAX_SESSION_ITEMS instead of truncating', (key) => {
+    const doc = baseDoc({ [key]: new Array(MAX_SESSION_ITEMS + 5).fill({}) });
+    expect(() => parseSession(JSON.stringify(doc))).toThrow(/above the 100,000 this viewer will load/);
   });
 
-  it('caps the vertex list of a single measurement at MAX_MEASUREMENT_POINTS', () => {
+  it('refuses a measurement above MAX_MEASUREMENT_POINTS instead of dropping vertices', () => {
     // Built as a raw JSON string so the over-cap array is one string allocation,
-    // not a materialised JS array on the test side. All points are valid vec3s,
-    // so the result is truncated to exactly the cap.
+    // not a materialised JS array on the test side.
     const n = MAX_MEASUREMENT_POINTS + 3;
     const pointsJson = '[' + '[0,0,0],'.repeat(n - 1) + '[0,0,0]]';
     const doc =
       `{"app":"OpenLiDARViewer","kind":"measurement-session","version":${SESSION_VERSION},` +
       '"upAxis":"z","origin":[0,0,0],"unitSystem":"metric","views":[],"annotations":[],' +
       `"measurements":[{"kind":"distance","points":${pointsJson}}]}`;
-    const session = parseSession(doc);
-    expect(session.measurements).toHaveLength(1);
-    expect(session.measurements[0].points).toHaveLength(MAX_MEASUREMENT_POINTS);
+    expect(() => parseSession(doc)).toThrow(/points in one measurement/);
   });
 
-  it('caps an annotation title and note length', () => {
-    const annotations = [
-      {
-        localPosition: { x: 0, y: 0, z: 0 },
-        title: 'T'.repeat(MAX_ANNOTATION_TITLE + 100),
-        note: 'N'.repeat(MAX_ANNOTATION_NOTE + 100),
-      },
-    ];
-    const session = parseSession(JSON.stringify(baseDoc({ annotations })));
-    expect(session.annotations).toHaveLength(1);
-    expect(session.annotations[0].title).toHaveLength(MAX_ANNOTATION_TITLE);
-    expect(session.annotations[0].note?.length).toBe(MAX_ANNOTATION_NOTE);
+  it('keeps every layer a measurement names', () => {
+    const pickLayers = Array.from({ length: 40 }, (_, i) => `layer-${i}`);
+    const doc = baseDoc({ measurements: [{ kind: 'distance', points: [[0, 0, 0], [1, 0, 0]], pickLayers }] });
+    expect(parseSession(JSON.stringify(doc)).measurements[0]!.pickLayers).toEqual(pickLayers);
+  });
+
+  it.each([
+    ['8,208 characters', 'N'.repeat(8192) + 'FIELD-NOTE-END!!'],
+    ['a surrogate pair across 8,192', 'N'.repeat(8191) + '\u{1F9ED}end'],
+    ['combining marks and CJK across 8,192', 'N'.repeat(8190) + 'é測線'],
+    ['200,000 characters', '測\n'.repeat(100_000)],
+  ])('keeps a note and a title whole through Save, Open, Save: %s', (_name, note) => {
+    // The title holds the note's last 512 characters: the longest a session carries.
+    const title = note.slice(-512);
+    const doc = baseDoc({ annotations: [{ id: 'a', title, note, localPosition: { x: 0, y: 0, z: 0 } }] });
+    const once = parseSession(JSON.stringify(doc));
+    const twice = parseSession(JSON.stringify(once));
+    expect(twice.annotations[0]!.note).toBe(note);
+    expect(twice.annotations[0]!.title).toBe(title);
   });
 
   it('drops a processingManifest whose serialized size exceeds the cap', () => {

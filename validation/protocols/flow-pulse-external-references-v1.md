@@ -33,14 +33,14 @@ to OpenLiDARViewer's result, which did not exist when they were fixed.
 
 ## References
 
-**TauDEM 5.3.8 PitRemove** (`OLV-DS-117-BEAR-CREEK-TAUDEM-PITFILL`). Zenodo
+TauDEM 5.3.8 PitRemove (`OLV-DS-117-BEAR-CREEK-TAUDEM-PITFILL`). Zenodo
 10.5281/zenodo.8335853, CC-BY-4.0. Riverscapes TauDEM 1.2.3 ran
 `mpiexec -n 2 pitremove -z inputs/dem.tif -fel intermediates/pitfill.tif` on a
 USGS NED DEM in EPSG:4326 at 1/3 arc-second (5523 x 2396 cells). PitRemove
 fills each depression to its spill level with no gradient, and treats NoData as
 an outlet.
 
-**GRASS GIS 8.3.2** (`OLV-DS-118-REUNION-GRASS-FLOW`). Zenodo
+GRASS GIS 8.3.2 (`OLV-DS-118-REUNION-GRASS-FLOW`). Zenodo
 10.5281/zenodo.18790150, CC-BY-4.0, EPSG:2975, 25 m cells. The version is read
 from the GeoTIFF software tag. The dataset does not name the module. The
 direction code (k x 45 degrees anticlockwise from east, negative where flow
@@ -127,7 +127,7 @@ the GRASS code.
 
 ## Gates
 
-**G1, conditioned elevation** (`TERRAIN-FLOW-PULSE`, against TauDEM). On every
+G1, conditioned elevation (`TERRAIN-FLOW-PULSE`, against TauDEM). On every
 valid cell, `Math.fround(spillLevel)` equals TauDEM's filled elevation as
 Float32. Three runs: crop A with NoData as outlet, crop B with NoData as
 outlet, and crop B with NoData as a wall. The wall run is expected to be
@@ -135,7 +135,7 @@ identical because crop B's NoData all reaches the crop border, which
 OpenLiDARViewer reads as outside the surface. 172,702 compared cells in total;
 pass only if all of them are equal.
 
-**G2, depression inventory, conditioned mode**
+G2, depression inventory, conditioned mode
 (`TERRAIN-FLOW-DEPRESSION-INVENTORY`, against TauDEM). From the NoData-as-outlet
 runs. The reference depressions are the 8-connected components of the cells
 where TauDEM's fill is above the DEM. Pass only if all of these hold on both
@@ -152,7 +152,7 @@ crops:
 
 187 compared depressions in total.
 
-**G3, D8 direction** (`TERRAIN-FLOW-PULSE`, against GRASS). Raw run. Cells: the
+G3, D8 direction (`TERRAIN-FLOW-PULSE`, against GRASS). Raw run. Cells: the
 catchment cells where the steepest descent is unique, meaning the best drop per
 metre to a valid neighbour is positive and exceeds the second best by more than
 1e-9. Drops are computed in the test from the Float32 elevations over 25 m and
@@ -160,18 +160,18 @@ metre to a valid neighbour is positive and exceeds the second best by more than
 0.98 of these cells have OpenLiDARViewer's mapped direction equal to the
 absolute GRASS code, with at least 50,000 cells compared.
 
-**G4, catchment** (`TERRAIN-FLOW-PULSE`, against GRASS). Conditioned run.
+G4, catchment (`TERRAIN-FLOW-PULSE`, against GRASS). Conditioned run.
 `catchmentFrom(result, mouth)` against the rasterised GRASS catchment polygon.
 Pass if the Jaccard index (cells in both over cells in either) is at least
 0.99, with at least 50,000 cells in the union.
 
-**G5, accumulation** (`TERRAIN-FLOW-PULSE`, against GRASS). Conditioned run.
+G5, accumulation (`TERRAIN-FLOW-PULSE`, against GRASS). Conditioned run.
 On catchment cells, `upstreamCells` against the absolute GRASS accumulation.
 Pass if at least 0.90 of catchment cells are within 5% of the GRASS value, with
 at least 50,000 cells compared. The exact-match fraction is reported with no
 threshold.
 
-**Exploratory, not a gate.** OpenLiDARViewer's `edgeContamination` flag on the
+Exploratory, not a gate. OpenLiDARViewer's `edgeContamination` flag on the
 conditioned run against GRASS's negative accumulation, as a 2 x 2 count over
 valid cells and over catchment cells. It decides nothing.
 
@@ -203,8 +203,8 @@ valid cells and over catchment cells. It decides nothing.
 - The raw-mode depression inventory.
 - Anything on Bear Creek that depends on distance, since its cell size is an
   approximation.
-- Accuracy against the ground. Two programs can agree and both be wrong about
-  the terrain.
+- Accuracy against the ground (see "What E4 does and does not mean" in
+  `docs/validation/cross-implementation.md`).
 
 ## Machine-readable records
 
@@ -267,10 +267,6 @@ not compared. No defect in Flow Pulse was found.
 The count "172,702 compared cells" above and in the records counts crop B twice.
 It is 172,702 cell comparisons across three runs (crop A with NoData as outlet,
 65,536; crop B with NoData as outlet, 53,583; crop B with NoData as wall,
-53,583), which is 119,119 distinct cells. Two scope statements follow from the
-protocol text above. The Bear Creek crops were selected so that a fill computed
-on the crop alone reproduces TauDEM's whole-grid fill, so they are not a random
-sample of terrain. The three GRASS comparisons rest on a single window of one
-catchment. The GRASS module is inferred from the output encoding, as the
-references section says; the dataset does not name it. No gate, threshold,
-expectation or measured value changed.
+53,583), which is 119,119 distinct cells. Scope is as stated under Fixtures
+and References above. No gate, threshold, expectation or measured value
+changed.

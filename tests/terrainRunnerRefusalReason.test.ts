@@ -19,6 +19,9 @@ function harness(cloudIds: string[]) {
   const fakeViewer = {
     gatherTerrainPositions: () => null,
     clouds: () => cloudIds,
+    // Every layer is shown and unlocked: the gather skips none of them.
+    isCloudVisible: () => true,
+    isCloudLocked: () => false,
     getCloud: () => null,
     // Unplaced: the permit then reads the layer's own frame, as it always did.
     layerProjectOffset: () => null,

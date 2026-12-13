@@ -171,7 +171,7 @@ export function gradeMeasurement(input: MeasurementTrustInput): MeasurementTrust
 
   // Endpoint reasoning.
   if (anyVoid) {
-    reasons.push('An endpoint sits in empty space — no measured returns nearby. The position is interpolated, not observed.');
+    reasons.push('An endpoint sits in empty space: no measured returns nearby. The position is interpolated, not observed.');
   } else if (worst === 'weak') {
     if (onCentroid) {
       reasons.push(VOXEL_CENTROID_REASON);
@@ -228,21 +228,21 @@ export function gradeMeasurement(input: MeasurementTrustInput): MeasurementTrust
   }
 
   if (input.residentOnly) {
-    reasons.push('Only the loaded subset of a streaming cloud was measured — the full-resolution data may shift this.');
+    reasons.push('Only the loaded subset of a streaming cloud was measured: the full-resolution data may shift this.');
     if (grade === 'green') grade = 'yellow';
   }
 
   const presentable = !anyVoid && !geographicRefusal && !verticalRefusal && !scaleRefusal && !upConflict;
   let caption: string;
-  if (upUnresolved) caption = 'Unverified — this layer has no resolved up axis';
-  else if (upConflict) caption = 'Unverified — the points sit on layers with different up axes';
-  else if (verticalRefusal) caption = 'Unverified — this frame has no local vertical (geocentric or depth-down)';
-  else if (geographicRefusal) caption = 'Unverified — degrees are not distances (geographic CRS)';
-  else if (scaleRefusal) caption = 'Unverified — the height unit could not be interpreted';
-  else if (grade === 'green') caption = 'Supported — close to measured points';
+  if (upUnresolved) caption = 'Unverified: this layer has no resolved up axis';
+  else if (upConflict) caption = 'Unverified: the points sit on layers with different up axes';
+  else if (verticalRefusal) caption = 'Unverified: this frame has no local vertical (geocentric or depth-down)';
+  else if (geographicRefusal) caption = 'Unverified: degrees are not distances (geographic CRS)';
+  else if (scaleRefusal) caption = 'Unverified: the height unit could not be interpreted';
+  else if (grade === 'green') caption = 'Supported: close to measured points';
   else if (grade === 'yellow' && onCentroid) caption = 'Caution: snapped to the reduced display sample, not returns';
-  else if (grade === 'yellow') caption = 'Caution — loosely supported or unverified scale';
-  else caption = 'Unverified — an endpoint has no points to measure';
+  else if (grade === 'yellow') caption = 'Caution: loosely supported or unverified scale';
+  else caption = 'Unverified: an endpoint has no points to measure';
 
   return { grade, caption, reasons, presentable };
 }
@@ -285,7 +285,7 @@ export function summarizeMeasurementTrust(
     line = 'No graded measurements';
   } else {
     const plural = total === 1 ? '' : 's';
-    line = `${total} measurement${plural} — ${parts.join(', ')}`;
+    line = `${total} measurement${plural}: ${parts.join(', ')}`;
   }
   return { total, green, yellow, red, line };
 }

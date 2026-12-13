@@ -30,7 +30,7 @@
   50% { r: 7px; opacity: 0.6; }
 }
 /*
- * v0.3.8 / v0.3.9 click-first-vertex affordance — the first vertex of
+ * Click-first-vertex affordance: the first vertex of
  * a closable polygon glows in cyan with a pulsing dashed ring around
  * it so the user sees the "click here to finish" target from across
  * the canvas without reading the tooltip.
@@ -158,10 +158,25 @@
   border-radius: var(--radius-lg); padding: var(--space-xl) var(--space-xl);
   pointer-events: auto;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  /* A full card (UTM, RGB, returns) is taller than a phone in landscape: cap
+     it to the view (the 12px margins `_positionCard` keeps) and scroll. */
+  max-height: calc(100% - 24px);
+  overflow-y: auto; overscroll-behavior: contain;
 }
 .olv-inspect-card-title {
   font-size: var(--text-sm); font-weight: 600; color: var(--text); margin-bottom: var(--space-lg);
+  /* "Point · <layer>": a long layer name ends in an ellipsis; the tooltip has it whole. */
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* Move view (touch): pressed while the camera has the pointer. */
+.olv-inspect-move.is-active { border-color: var(--accent); color: var(--text); }
+/* Render-local coordinates: the scene frame, folded away by default. */
+.olv-inspect-local { margin-top: var(--space-md); padding-top: var(--space-sm); border-top: 0.5px solid var(--hairline); }
+.olv-inspect-local > .olv-inspect-row { margin-top: var(--space-sm); }
+.olv-inspect-local-summary { cursor: pointer; font-size: var(--text-2xs); letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-faint); list-style: none; user-select: none; }
+.olv-inspect-local-summary::-webkit-details-marker { display: none; }
+.olv-inspect-local-summary::before { content: '▸'; display: inline-block; margin-right: var(--space-xs); transition: transform var(--dur-fast) ease-out; }
+.olv-inspect-local[open] > .olv-inspect-local-summary::before { transform: rotate(90deg); }
 .olv-inspect-rows { display: flex; flex-direction: column; gap: var(--space-sm); }
 /* Coordinate-group header — small uppercase divider between Local /
  * World / Geographic / Attributes sections so the dense card scans as
@@ -192,9 +207,12 @@
   display: flex; align-items: center; gap: var(--space-lg);
   margin-top: var(--space-xl); padding-top: var(--space-lg);
   border-top: 0.5px solid var(--hairline);
+  /* Copy stays in view while the rows scroll. */
+  position: sticky; bottom: 0;
+  background: var(--ui-surface-11-17-33-a-0p94);
 }
 .olv-inspect-copy {
-  font-size: var(--text-xs); color: var(--accent);
+  font-size: var(--text-sm); line-height: var(--leading-body); color: var(--accent);
   background: var(--accent-soft);
   border: 0.5px solid var(--ui-accent-a0p3);
   border-radius: var(--radius-sm); padding: var(--space-sm) var(--space-xl);
@@ -232,3 +250,12 @@
   z-index: var(--z-content);
   touch-action: none;
 }
+/* Paused for Move view (Viewer.setToolPaused): presses reach the camera. */
+.olv-tool-paused > .olv-lasso-svg { pointer-events: none; }
+/* The stroke's start: a ring 24 px across that fills when the pointer is back
+   near it, so closing the shape there is a deliberate act. */
+.olv-lasso-start { fill: none; stroke: var(--accent); stroke-width: 2; }
+.olv-lasso-start-closing { fill: var(--accent); fill-opacity: 0.45; }
+/* A stroke that crosses itself turns the warning colour while drawn. */
+.olv-lasso-crossing path { stroke: var(--warn); fill: var(--warn); }
+.olv-lasso-crossing .olv-lasso-start { stroke: var(--warn); }

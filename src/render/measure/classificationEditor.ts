@@ -60,6 +60,14 @@ export interface ClassEditResult {
    * the same `changedCount: 0`.
    */
   selectedCount?: number;
+  /** The cloud carries no classification, so there was nothing to edit. */
+  noClassification?: true;
+  /**
+   * Points the edit left alone because they did not carry the source class
+   * the caller limited it to ("Only change"). Undefined when no source class
+   * was given.
+   */
+  skippedBySource?: number;
 }
 
 /**
@@ -99,17 +107,21 @@ export function applyIndexReclassify(
   classification: Uint8Array,
   indices: readonly number[],
   newClass: number,
+  /** Change only points of this class; others are counted in `skippedBySource`. */
+  onlyFrom?: number,
 ): ClassEditResult {
   const n = classification.length;
   let changed = 0;
+  let skipped = 0;
   for (const i of indices) {
     if (i < 0 || i >= n) continue;
+    if (onlyFrom !== undefined && classification[i] !== onlyFrom) { skipped++; continue; }
     if (classification[i] !== newClass) {
       classification[i] = newClass;
       changed++;
     }
   }
-  return { changedCount: changed, pointCount: n };
+  return onlyFrom === undefined ? { changedCount: changed, pointCount: n } : { changedCount: changed, pointCount: n, skippedBySource: skipped };
 }
 
 /**

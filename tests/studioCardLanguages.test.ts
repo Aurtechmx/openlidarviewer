@@ -81,7 +81,7 @@ function syntheticCard(): ScanReportData {
     { label: 'Colour', value: DERIVED_COLOR_NOTE },
     { label: 'Colour', value: CLASSIFICATION_COLOR_NOTE },
     { label: 'Class filter', value: 'Ground + Building · 2 of 5 classes' },
-    { label: 'Class filter', value: 'full cloud (header) — not class-scoped' },
+    { label: 'Class filter', value: 'full cloud (header): not class-scoped' },
     { label: 'Density', value: '37655.0 pts/units² (bounding-box estimate)' },
     { label: 'Width', value: '3.2 units' },
     { label: 'Points', value: 'Unknown' },
@@ -149,7 +149,7 @@ describe('the Studio card in each language', () => {
   });
 
   it('says the class filter banner in the language, and in English as before', () => {
-    expect(classScopeBannerText('Ground · 1 of 3 classes', { lang: 'en', numberStyle: 'point' })).toBe('Class filter active — Ground · 1 of 3 classes');
+    expect(classScopeBannerText('Ground · 1 of 3 classes', { lang: 'en', numberStyle: 'point' })).toBe('Class filter active: Ground · 1 of 3 classes');
     expect(classScopeBannerText('Ground · 1 of 3 classes', { lang: 'es', numberStyle: 'point' })).toBe('Filtro de clases activo: Ground · 1 de 3 clases');
   });
 

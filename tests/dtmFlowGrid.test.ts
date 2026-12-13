@@ -166,6 +166,10 @@ describe('the analysed DTM reads its provenance, not NaN', () => {
     const { grid, basis } = terrainDtmToFlowGrid(dtm, projected);
     expect(grid.valid[1]).toBe(1);
     expect(basis.interpolatedCells).toBe(1);
+    // Readable cells are measured and interpolated together; the record names them so.
+    expect(basis.readableCells).toBe(3);
+    // The older key keeps its value for readers of earlier records.
+    expect(basis.measuredCells).toBe(basis.readableCells);
     expect(basisLimitations(basis).join(' ')).toMatch(/interpolated elevation/);
   });
 

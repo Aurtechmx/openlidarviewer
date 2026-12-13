@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadPcd } from '../src/io/loadPcd';
+import { F4, pcdBytes } from './helpers/pcdBytes';
 
 /** Read a fixture as a tightly-sliced ArrayBuffer. */
 function loadFixture(name: string): ArrayBuffer {
@@ -402,11 +403,27 @@ describe('loadPcd — the header guard reads the facts PCDLoader reads', () => {
     expect(pc.pointCount).toBe(4);
   });
 
-  test('CRLF line endings and trailing spaces still load', async () => {
-    const head = new TextEncoder().encode([...base, 'POINTS 4 '].join('\r\n') + '\r\nDATA binary\r\n');
-    const out = new Uint8Array(head.length + 48);
-    out.set(head);
-    const pc = await loadPcd(out.buffer, 'crlf.pcd');
-    expect(pc.pointCount).toBe(4);
-  });
+  test.each(['binary', 'binary_compressed'] as const)(
+    'CRLF line endings and trailing spaces load %s points and attributes as stored',
+    async (encoding) => {
+      const rows = [[1, 2, 3, 10], [4, 5, 6, 20], [7, 8, 9, 30], [10.5, -11.25, 12, 40]];
+      const fields = [F4('x'), F4('y'), F4('z'), F4('intensity')];
+      // Header lines in CRLF, a trailing space on POINTS, and CRLF after DATA.
+      const plain = new Uint8Array(pcdBytes(fields, rows, encoding));
+      const text = new TextDecoder('latin1').decode(plain);
+      const at = text.indexOf(`DATA ${encoding}\n`) + `DATA ${encoding}\n`.length;
+      const head = new TextEncoder().encode(
+        text.slice(0, at).replace('POINTS 4\n', 'POINTS 4 \n').replace(/\n/g, '\r\n'),
+      );
+      const out = new Uint8Array(head.length + plain.length - at);
+      out.set(head);
+      out.set(plain.subarray(at), head.length);
+      const pc = await loadPcd(out.buffer, 'crlf.pcd');
+      expect(pc.pointCount).toBe(4);
+      for (let i = 0; i < 4; i++) {
+        expect([0, 1, 2].map((k) => pc.origin[k] + pc.positions[i * 3 + k])).toEqual(rows[i].slice(0, 3));
+      }
+      expect(Array.from(pc.intensity!)).toEqual([10, 20, 30, 40]);
+    },
+  );
 });

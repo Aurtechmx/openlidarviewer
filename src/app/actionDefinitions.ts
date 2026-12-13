@@ -47,8 +47,12 @@ export interface ActionRegistryDeps {
     message: string,
     action?: { readonly label: string; readonly onClick: () => void },
   ) => void;
+  /** Guidance for a tool the user just chose (the Lasso arm hint). */
+  showToolHint?: (message: string) => void;
   setTheme: (name: ThemeName) => void;
   syncLassoButton: () => void;
+  hasPendingLassoSave?: () => boolean;
+  saveLassoVolume?: () => void;
   runDeriveClassification: () => Promise<void>;
   saveSnapshot: () => void | Promise<void>;
   copyShareLink: () => void | Promise<unknown>;
@@ -56,6 +60,8 @@ export interface ActionRegistryDeps {
   exportSession: () => unknown;
   handleFile: (file: File) => unknown;
   openScan: () => void;
+  /** Show the start screen's Open from URL field or public dataset picker. */
+  openStartControl: (kind: 'url' | 'catalog') => void;
   exportReport: () => void | Promise<void>;
   terrainAnalysisEntry: TerrainAnalysisEntryDeps;
   observatoryEntry: ObservatoryEntryDeps;
@@ -108,10 +114,11 @@ export function buildActionRegistry(deps: ActionRegistryDeps): Action[] {
     getViewer: deps.getViewer,
     workflowController: deps.workflowController,
     lassoVolumeTool: deps.lassoVolumeTool,
-    syncLassoButton: deps.syncLassoButton,
+    syncLassoButton: deps.syncLassoButton, hasPendingLassoSave: deps.hasPendingLassoSave, saveLassoVolume: deps.saveLassoVolume,
     runDeriveClassification: deps.runDeriveClassification,
     runFillUnclassified: deps.runFillUnclassified,
     showLassoToast: deps.showLassoToast,
+    showToolHint: deps.showToolHint,
     runTool: deps.runTool,
     hasScan: deps.hasScan,
     openToolPage: deps.openToolPage,
@@ -129,6 +136,7 @@ export function buildActionRegistry(deps: ActionRegistryDeps): Action[] {
     exportSession: deps.exportSession,
     handleFile: deps.handleFile,
     openScan: deps.openScan,
+    openStartControl: deps.openStartControl,
     exportReport: deps.exportReport,
     buildCurrentStoryInputs: deps.buildCurrentStoryInputs,
     showLassoToast: deps.showLassoToast,

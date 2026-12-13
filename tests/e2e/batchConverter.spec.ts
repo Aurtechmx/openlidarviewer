@@ -68,7 +68,9 @@ test('a queued file whose name truncates carries a title so the full name is rec
   const nameCell = dialog.locator('.olv-bc-file-name').first();
   await expect(nameCell).toHaveText(longName);
   // The cell truncates with an ellipsis in CSS; the title makes the full name
-  // recoverable on hover rather than lost.
+  // recoverable on hover rather than lost. The tooltip layer holds the title
+  // while the pointer is over the cell, so the pointer is moved off it first.
+  await page.mouse.move(0, 0);
   await expect(nameCell).toHaveAttribute('title', longName);
 });
 

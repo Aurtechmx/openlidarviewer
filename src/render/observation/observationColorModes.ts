@@ -57,6 +57,8 @@ function voxelKeyForPoint(
   const ix = Math.floor((x - domain.min[0]) / voxelEdge);
   const iy = Math.floor((y - domain.min[1]) / voxelEdge);
   const iz = Math.floor((z - domain.min[2]) / voxelEdge);
+  // Rounding in the division can still land on index n; such a point has no cell.
+  if (ix < 0 || ix >= nx || iy < 0 || iy >= ny || iz < 0) return null;
   return packVoxelKey(ix, iy, iz, nx, ny);
 }
 

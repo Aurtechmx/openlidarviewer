@@ -109,9 +109,9 @@ function parseCoords(text: string): [number, number, number] | null {
   return [Number(nums[0]), Number(nums[1]), Number(nums[2])];
 }
 
-// Multi-layer mount is disabled pending the per-layer frame fixes (v0.6.4).
-// This spec is browser evidence that the mount produces a shared frame, so it
-// only applies while the mount is on. The flag is read from source rather than
+// MULTI_LAYER_MOUNT_ENABLED is the multi-layer mount's kill switch, and it is
+// on. This spec is browser evidence that the mount produces a shared frame, so
+// it only applies while the mount is on. The flag is read from source rather than
 // imported from LayerService (which pulls lazyChunks + Vite-define globals the
 // Playwright transform does not provide); the gate re-arms itself when the flag
 // returns to true.
@@ -147,7 +147,7 @@ async function openTwoTiles(page: Page, url: string): Promise<void> {
 test.beforeEach(() => {
   test.skip(
     !MULTI_LAYER_MOUNT_ENABLED,
-    'multi-layer mount disabled pending per-layer frame fixes (v0.6.4)',
+    'the multi-layer mount kill switch is off (MULTI_LAYER_MOUNT_ENABLED in src/app/LayerService.ts)',
   );
 });
 

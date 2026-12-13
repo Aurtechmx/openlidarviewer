@@ -38,7 +38,7 @@ export interface SvgSheetRelief {
   readonly lowest: SpotHeight | null;
 }
 
-export interface SvgStyledParams {
+interface SvgStyledParams {
   readonly tokens: SheetTokens;
   readonly relief?: SvgSheetRelief | null;
   readonly labels?: ReadonlyArray<ContourLabel>;
@@ -98,9 +98,8 @@ export function svgContoursStyled(model: ContourFeatureModel, params: SvgStyledP
   const legendRows: Row[] = [];
   legendRows.push([strokeAttrs(t, true, 'measured', k, LEGEND_MIN_PX), 'Index contour, labelled']);
   legendRows.push([strokeAttrs(t, false, 'measured', k, LEGEND_MIN_PX), 'Contour']);
-  if (kinds.has('sparse')) legendRows.push([strokeAttrs(t, false, 'sparse', k, LEGEND_MIN_PX), 'Sparse measured ground']);
-  if (kinds.has('interpolated')) legendRows.push([strokeAttrs(t, false, 'interpolated', k, LEGEND_MIN_PX), 'Contour over filled cells']);
-  if (kinds.has('gap')) legendRows.push([strokeAttrs(t, false, 'gap', k, LEGEND_MIN_PX), 'Low-confidence gap']);
+  // Three styles, as styledContourStroke draws them: sparse ground is measured and drawn as measured.
+  if (kinds.has('interpolated') || kinds.has('gap')) legendRows.push([strokeAttrs(t, false, 'interpolated', k, LEGEND_MIN_PX), 'Not on measured ground: over filled cells or a low-confidence gap']);
   if (rel) legendRows.push([`stroke="${cssColor(t.outline)}" stroke-width="${Math.max(t.weight.outline * 0.75 * k, LEGEND_MIN_PX).toFixed(3)}" fill="none"`, 'Scan footprint']);
   const extraLabels = [
     ...(rel?.hasHoles ? ['No ground data inside the footprint'] : []),

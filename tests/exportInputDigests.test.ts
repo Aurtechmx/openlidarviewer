@@ -61,7 +61,8 @@ import { IDENTITY_LONLAT } from './helpers/geoJsonLonLat';
 const SHA = createHash('sha256').update('source bytes').digest('hex');
 const CRS = { source: 'las-vlr', name: 'NAD83(2011) / UTM zone 15N', epsg: 6344, verticalEpsg: 5703 };
 const D: ExportDigests = exportDigests({ sha256: SHA, note: null }, CRS);
-const ORIGIN_LINE = 'CRS source las-vlr (NAD83(2011) / UTM zone 15N, EPSG:6344); vertical datum EPSG:5703 from las-vlr';
+const ORIGIN_SENTENCE = 'NAD83(2011) / UTM zone 15N (EPSG:6344) from the georeference record in the file (LAS VLR); vertical datum NAVD88 (EPSG:5703) from the same source';
+const ORIGIN_LINE = `CRS origin: ${ORIGIN_SENTENCE}`;
 
 /** Node's SHA-256 over the same little-endian float32 bytes `pointsSha256` reads. */
 function nodePointsSha(values: readonly number[]): string {
@@ -192,7 +193,7 @@ describe('point-cloud exports', () => {
   });
 
   it('only the provenance lines change; CSV has no comment slot and is unchanged', () => {
-    const strip = (t: string) => t.split('\n').filter((l) => !l.includes('SHA-256') && !l.includes('CRS source')).join('\n');
+    const strip = (t: string) => t.split('\n').filter((l) => !l.includes('SHA-256') && !l.includes('CRS origin:')).join('\n');
     expect(strip(toPly(cloud, undefined, D))).toBe(toPly(cloud));
     expect(strip(toXyz(cloud, ' ', undefined, D))).toBe(toXyz(cloud));
     expect(exportCloud(cloud, 'csv', undefined, D)).toBe(toCsv(cloud));
@@ -222,7 +223,7 @@ describe('measurement exports', () => {
       annotations: [], measurements: [], viewpoints: [], crsName: null, unitLabel: 'm', up: [0, 0, 1], unitToMetres: 1,
       toLonLat: (p) => [p[0], p[1], p[2]], notSurveyGradeNote: 'n', verticalDatum: null, provenance: streamed,
     } as Parameters<typeof buildKml>[0]);
-    expect(kml).toContain(`source SHA-256 ${STREAMED_SOURCE_NOTE}; CRS UTM; CRS source las-vlr`);
+    expect(kml).toContain(`source SHA-256 ${STREAMED_SOURCE_NOTE}; CRS UTM; CRS origin: NAD83(2011) / UTM zone 15N (EPSG:6344) from the georeference record in the file (LAS VLR)`);
   });
 
   it('a caller that resolved nothing says so rather than leaving the field out', () => {
@@ -257,7 +258,7 @@ describe('terrain exports', () => {
     const lines = provenanceLines(p).join('\n');
     expect(lines).toContain(`Source SHA-256    ${SHA}`);
     expect(lines).toContain(`Input SHA-256     ${input}`);
-    expect(lines).toContain(`CRS origin        ${ORIGIN_LINE}`);
+    expect(lines).toContain(`CRS origin        ${ORIGIN_SENTENCE}`);
     expect(provenanceJson(p)).toMatchObject({ sourceSha256: SHA, sourceSha256Note: null, analysisInputSha256: input, crsOrigin: crsOriginOf(CRS) });
   });
 
@@ -270,11 +271,11 @@ describe('terrain exports', () => {
   });
 
   it('DEM package: README block and the DTM passport source digest', () => {
-    const zip = buildDemPackage(result, { basename: 'site', linearUnit: 'metre', digests: D, generationDateIso: '2026-01-01T00:00:00.000Z' });
+    const zip = buildDemPackage(result, { basename: 'site', linearUnit: 'metre', digests: D, generationDateIso: '2026-01-01T00:00:00.000Z', worldOrigin: { x: 0, y: 0 } });
     const readme = textOf(zip, 'site-README.txt');
     expect(readme).toContain(`Source SHA-256    ${SHA}`);
     expect(readme).toContain(`Input SHA-256     ${input}`);
-    expect(readme).toContain(ORIGIN_LINE);
+    expect(readme).toContain(`CRS origin        ${ORIGIN_SENTENCE}`);
     expect(jsonOf<{ source: { sha256: string } }>(zip, 'site-dtm.tif.olv-passport.json').source.sha256).toBe(SHA);
   });
 
@@ -297,6 +298,13 @@ describe('terrain exports', () => {
     const bytes = await buildMapSheetPdf({ model: result.model, labels: result.labels, provenance, generatedAt: new Date('2026-01-01T00:00:00.000Z') } as Parameters<typeof buildMapSheetPdf>[0]);
     const doc = await PDFDocument.load(bytes);
     expect(doc.getSubject()).toBe(`Source SHA-256: ${SHA}; Input SHA-256: ${input}; ${ORIGIN_LINE}`);
+  });
+
+  it('map sheet PDF: a local-frame sheet says in its Subject that the CRS origin is not placed', async () => {
+    const provenance = { ...buildExportProvenance(result, { verticalUnitToMetres: 1, digests: D }), notPlaced: true };
+    const bytes = await buildMapSheetPdf({ model: result.model, labels: result.labels, provenance, generatedAt: new Date('2026-01-01T00:00:00.000Z') } as Parameters<typeof buildMapSheetPdf>[0]);
+    const doc = await PDFDocument.load(bytes);
+    expect(doc.getSubject()).toBe(`Source SHA-256: ${SHA}; Input SHA-256: ${input}; ${ORIGIN_LINE}; not placed (local frame)`);
   });
 });
 
@@ -382,7 +390,7 @@ describe('scan PDF report', () => {
       hasRgb: false, hasIntensity: false, hasClassification: false, digests: D,
     });
     expect(rows).toContainEqual({ label: 'Source SHA-256', value: SHA });
-    expect(rows).toContainEqual({ label: 'CRS origin', value: 'las-vlr, EPSG:6344; vertical datum EPSG:5703 from las-vlr' });
+    expect(rows).toContainEqual({ label: 'CRS origin', value: ORIGIN_SENTENCE });
   });
 });
 
@@ -438,7 +446,9 @@ describe('point re-save (convert)', () => {
   it('a clipped export states the clip after the digests', () => {
     const note = 'Clipped: 2 of 5 points';
     const las = convertCloud(cloud(), { format: 'las', digests: D, scopeNote: note }).file!;
-    expect(textArea(las.bytes)?.text).toBe(`Source SHA-256: ${SHA}\n${ORIGIN_LINE}\n${BASIS}\n${note}\n${EDITS}\n${QUANTISATION}`);
+    // The clip is also declared as selection history, which a reopen restores.
+    const declared = 'OpenLiDARViewer declaration v1: sel-read=2; sel-sample=2; sel-kept=2; sel-kind=source-records; sel-text=Clipped%3A%202%20of%205%20points';
+    expect(textArea(las.bytes)?.text).toBe(`Source SHA-256: ${SHA}\n${ORIGIN_LINE}\n${BASIS}\n${note}\n${EDITS}\n${QUANTISATION}\n${declared}`);
     const xyz = new TextDecoder().decode(convertCloud(cloud(), { format: 'xyz', scopeNote: note }).file!.bytes);
     expect(xyz).toContain(`# ${BASIS}\n# ${note}\n# ${EDITS}\n`);
   });

@@ -19,8 +19,8 @@ import type { LaunchFrameContext } from '../src/terrain/contourStudio/contourStu
 beforeAll(installRecordingDom);
 
 /** Run once over the given facts and return the frame the runner published. */
-async function frameFor(getScanFacts?: () => ScanFacts | null): Promise<LaunchFrameContext> {
-  const h = terrainRunnerHarness({ getScanFacts });
+async function frameFor(getScanFacts?: () => ScanFacts | null, class2Ground = true): Promise<LaunchFrameContext> {
+  const h = terrainRunnerHarness({ getScanFacts, class2Ground });
   await h.runner.run();
   return h.frames[0];
 }
@@ -66,10 +66,23 @@ describe('terrainAnalysisRunner hands the facts to Contour Studio', { timeout: I
     expect(f.capabilities).toBeUndefined();
   });
 
-  it('a full static read is ready on both products', async () => {
+  it('a full static read whose producer class 2 built the surface is ready on both products', async () => {
     const f = await frameFor(() => scanFacts('full'));
     expect(f.coverage).toBe('full');
     expect(f.capabilities?.dtm?.readiness).toBe('ready');
+    expect(f.capabilities?.dtm?.reasonCode).toBe('GROUND_TRUSTED');
+    expect(f.groundIsDerived).toBe(false);
+    // The loaded points the run gathered, for the Integrity row and share basis.
+    expect(f.gatheredPointCount).toBe(400);
+  });
+
+  it('a full static read whose ground the filter derived is for review, though the scan carries producer class 2', async () => {
+    // The facts say producer ground; the gather holds no class, so SMRF ran.
+    const f = await frameFor(() => scanFacts('full'), false);
+    expect(f.capabilities?.dtm?.readiness).toBe('review');
+    expect(f.capabilities?.dtm?.reasonCode).toBe('GROUND_DERIVED');
+    expect(f.capabilities?.contours?.reasonCode).toBe('DTM_REVIEW');
+    expect(f.groundIsDerived).toBe(true);
   });
 
   it('a resident streaming set is streaming and resident-only', async () => {

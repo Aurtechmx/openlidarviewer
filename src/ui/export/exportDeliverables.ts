@@ -26,6 +26,7 @@ import {
   getReportTemplate,
 } from '../../report/ReportTemplates';
 import type { ReportTemplateId } from '../../report/types';
+import { scanReportOrientation, setScanReportOrientation } from '../../export/scanReportOrientation';
 
 /** The point-cloud file formats the quick exporter offers. */
 const EXPORT_FORMATS: ExportFormat[] = ['ply', 'obj', 'xyz', 'csv'];
@@ -85,17 +86,17 @@ const IMAGE_EXPORT_BUTTONS: ReadonlyArray<{
   {
     mode: 'height-map',
     label: 'Height map',
-    title: 'Forces elevation colouring. Always distinct from view-capture-in-other-modes.',
+    title: 'Colours the image by elevation, whatever colour mode the view uses.',
   },
   {
     mode: 'intensity',
     label: 'Intensity',
-    title: 'Forces LiDAR-intensity colouring. Disabled on clouds without an intensity channel.',
+    title: 'Colours the image by return intensity. Disabled on clouds without an intensity channel.',
   },
   {
     mode: 'classification',
     label: 'Class map',
-    title: 'Forces ASPRS-classification colouring. Disabled on clouds without a classification channel.',
+    title: 'Colours the image by point class, such as ground, vegetation and buildings. Disabled on clouds without a classification channel.',
   },
   {
     mode: 'normal',
@@ -108,11 +109,9 @@ const IMAGE_EXPORT_BUTTONS: ReadonlyArray<{
     mode: 'orthographic-rgb',
     label: 'View capture',
     title:
-      'Captures the current on-screen view in whatever colour mode is active. ' +
-      'To get a distinct image, switch the Colour by chip before clicking — ' +
-      'otherwise this matches Height Map when you are viewing in elevation. ' +
-      'Georeferenced scans (known CRS + world origin) instead download a ' +
-      'top-down ortho ZIP with .pgw/.prj sidecars that GIS tools place directly.',
+      'Captures the current on-screen view in the active colour mode; in elevation ' +
+      'it matches Height Map. Georeferenced scans (known CRS + world origin) instead ' +
+      'download a top-down ortho ZIP with .pgw/.prj sidecars.',
   },
 ];
 
@@ -163,7 +162,7 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
     const button = el('button', {
       className: 'olv-export-btn',
       text: format.toUpperCase(),
-      title: `Export the cloud as ${format.toUpperCase()}`,
+      title: `Export the points on screen as ${format.toUpperCase()}, with the clip box and the class, elevation and intensity filters applied`,
     });
     button.addEventListener('click', () => {
       button.blur();
@@ -173,7 +172,7 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
   });
   const formatRow = el('div', { className: 'olv-export' }, formatButtons);
   // Named for what it writes, apart from the converter's formats above: the
-  // points on screen, clip box applied, as a mesh or text file.
+  // points on screen (clip box and filters applied), as a mesh or text file.
   const formatSection = collapsibleSection('Points on screen (PLY, OBJ, XYZ, CSV)', formatRow);
 
   // Visual Export Studio — one button per PNG mode. Start disabled so a user
@@ -210,7 +209,7 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
   reportSelect.disabled = true;
   const reportButton = el('button', {
     className: 'olv-export-btn',
-    text: 'Report PDF',
+    text: 'Scan report (PDF)',
     title: 'Generate a multi-page PDF report from the selected template.',
   });
   reportButton.disabled = true;
@@ -233,16 +232,30 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
     }
     // The button says it is working for as long as the report builds: the first
     // report of a large file also waits for the source file's checksum.
-    guardDuplicateClicks([reportButton, reportSelect], () => {
+    guardDuplicateClicks([reportButton, reportSelect, orientSelect], () => {
       const out = cb.onExportReport(templateId);
       if (out == null || typeof (out as PromiseLike<unknown>).then !== 'function') return out;
       reportButton.textContent = 'Building report…';
       reportButton.setAttribute('aria-busy', 'true');
-      const restore = (): void => { reportButton.textContent = 'Report PDF'; reportButton.removeAttribute('aria-busy'); };
+      const restore = (): void => { reportButton.textContent = 'Scan report (PDF)'; reportButton.removeAttribute('aria-busy'); };
       return Promise.resolve(out).finally(restore);
     });
   });
-  const reportRow = el('div', { className: 'olv-report-row' }, [reportSelect, reportButton]);
+  // The report's page: Letter, portrait or landscape, kept for this tab.
+  const orientSelect = el('select', {
+    className: 'olv-report-orientation',
+    ariaLabel: 'PDF report orientation',
+    tip: 'Portrait or landscape Letter pages.',
+  }) as HTMLSelectElement;
+  for (const [value, text] of [['portrait', 'Portrait'], ['landscape', 'Landscape']] as const) {
+    const option = el('option', { text });
+    option.value = value;
+    orientSelect.append(option);
+  }
+  orientSelect.value = scanReportOrientation();
+  orientSelect.disabled = true;
+  orientSelect.addEventListener('change', () => setScanReportOrientation(orientSelect.value === 'landscape' ? 'landscape' : 'portrait'));
+  const reportRow = el('div', { className: 'olv-report-row' }, [reportSelect, orientSelect, reportButton]);
 
   const element = el('div', {}, [
     formatSection,
@@ -264,6 +277,7 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
     const base = 'Generate a multi-page PDF report from the selected template.';
     reportButton.title = enabled ? base : `${base} (load a scan first)`;
     reportSelect.disabled = !enabled;
+    orientSelect.disabled = !enabled;
   };
 
   const setImageExportAvailability = (
@@ -279,7 +293,7 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
       } else {
         button.disabled = true;
         button.title = entry.reason
-          ? `${baseTitle} — ${entry.reason}`
+          ? `${baseTitle}: ${entry.reason}`
           : `${baseTitle} (unavailable on this cloud)`;
       }
     }

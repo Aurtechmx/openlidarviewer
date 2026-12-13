@@ -15,7 +15,7 @@
  * (OpenTopography, CC-BY-4.0, 10,789,680 points). Point OLV_NAV_DATASET at a
  * local copy of `ot_356000_3972000_1.laz`; the spec skips without it.
  *
- *   OLV_NAV_DATASET=/path/to/ot_356000_3972000_1.laz OLV_NAV_MACHINE=mbp-local \
+ *   OLV_NAV_DATASET=/path/to/ot_356000_3972000_1.laz OLV_NAV_MACHINE=dev-machine \
  *     npx playwright test tests/e2e/navJank.spec.ts --project=bench --headed
  *
  * Each trajectory's result is kept under the OS temp directory per commit and

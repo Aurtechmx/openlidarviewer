@@ -97,12 +97,17 @@ test('Clear, Undo, then Clear and Auto-classify on a classified scan', async ({ 
   // Auto-classify now runs on the cleared layer: derived classes, heuristic caption.
   await openClassesPage(page);
   await railChromeSettled(page);
-  await expect(page.locator('.olv-reclass-hint')).toContainText('no wires, poles, water, bridges or noise');
+  await expect(page.locator('[data-testid="reclass-limits"]')).toContainText('no wires, poles, water, bridges or noise');
   const auto = page.locator('[data-testid="reclass-auto"]');
   await expectHittable(auto);
   await auto.click();
-  await expect(page.locator(CAPTION)).toContainText(/Derived \(heuristic\).*not survey-grade/, { timeout: 30_000 });
-  await expect(page.locator('.olv-lasso-toast')).toContainText('no wires, poles, water, bridges or noise', { timeout: 30_000 });
+  await expect(page.locator(CAPTION)).toContainText(/Derived by Auto-classify.*Not survey-grade/, { timeout: 30_000 });
+  await expect(page.locator('.olv-lasso-toast')).toContainText('Auto-classify done (derived, heuristic)', { timeout: 30_000 });
+  // The run leaves its result card under the button, labelled derived.
+  const card = page.locator('[data-testid="reclass-result"]');
+  await expect(card).toBeVisible();
+  await expect(card).toContainText('Derived classes');
+  await expect(card).toContainText("not the producer's classes");
   const derived = await codes(page, N);
   expect(derived.some((c) => c !== 1)).toBe(true);
   await expect(note).toContainText('Classes derived for this session (heuristic)');
@@ -118,6 +123,8 @@ test('Clear, Undo, then Clear and Auto-classify on a classified scan', async ({ 
   await railChromeSettled(page);
   await page.locator('[data-testid="reclass-note-undo"]').click();
   expect(await codes(page, N)).toEqual(source.map(() => 1));
+  // The card described the undone run, so it goes with it.
+  await expect(card).toBeHidden();
   await expect(page.locator(CAPTION)).toContainText('source classes cleared in viewer');
   await expect(page.locator('[data-testid="reclass-restore"]')).toHaveText('Restore earlier classes');
   await page.locator('[data-testid="reclass-restore"]').click();

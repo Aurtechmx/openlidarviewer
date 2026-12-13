@@ -69,15 +69,15 @@ export function reprojectGlobal(
   // attempted.
   const provenance = buildTransformProvenance(srcEpsg, dstEpsg, hints);
   if (srcEpsg === dstEpsg) {
-    return { points: g, transformed: false, note: 'source and target CRS are identical — no transform needed', datumCaveat: null, provenance };
+    return { points: g, transformed: false, note: 'source and target CRS are identical: no transform needed', datumCaveat: null, provenance };
   }
   const srcDef = epsgToProj4(srcEpsg);
   const dstDef = epsgToProj4(dstEpsg);
   if (!srcDef) {
-    return { points: g, transformed: false, note: `cannot resolve source EPSG:${srcEpsg} — coordinates left unchanged`, datumCaveat: null, provenance };
+    return { points: g, transformed: false, note: `cannot resolve source EPSG:${srcEpsg}, so coordinates are left unchanged`, datumCaveat: null, provenance };
   }
   if (!dstDef) {
-    return { points: g, transformed: false, note: `cannot resolve target EPSG:${dstEpsg} — coordinates left unchanged`, datumCaveat: null, provenance };
+    return { points: g, transformed: false, note: `cannot resolve target EPSG:${dstEpsg}, so coordinates are left unchanged`, datumCaveat: null, provenance };
   }
 
   // A geocentric CRS has three coupled metric axes. The transform below maps
@@ -133,7 +133,7 @@ export function reprojectGlobal(
           `reprojection EPSG:${srcEpsg} → EPSG:${dstEpsg} left a non-finite ` +
           `coordinate on ${nonFinite.toLocaleString('en-US')} of ` +
           `${n.toLocaleString('en-US')} points (x/y outside the target ` +
-          `projection's valid area, or a non-finite source elevation) — ` +
+          `projection's valid area, or a non-finite source elevation): ` +
           `coordinates left unchanged`,
         datumCaveat: null,
         provenance,
@@ -153,7 +153,7 @@ export function reprojectGlobal(
     return {
       points: g,
       transformed: false,
-      note: `reprojection failed (${detail}) — coordinates left unchanged`,
+      note: `reprojection failed (${detail}): coordinates left unchanged`,
       datumCaveat: null,
       provenance,
     };

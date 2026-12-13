@@ -66,6 +66,11 @@ export function readyResult(): AnalyseContoursResult {
       despike: true,
       aggregation: 'median',
     },
+    execution: {
+      ground: { source: 'class-2', trust: 'requested', settings: null, excludedByClassification: 1200, groundReturns: 900_000, marginGroundReturns: 0 },
+      surface: { cellSize: 1, aggregation: 'median', despike: true, despikedCells: 0, coverageMode: 'full', fill: { requested: 'geodesic', executed: 'geodesic', voidCells: 5 } },
+      validations: { holdout: { seed: 1, fraction: 0.2, sampleSize: 900 }, spatialBlock: null, reliability: null },
+    },
     warnings: [],
   } as unknown as AnalyseContoursResult;
 }

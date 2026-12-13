@@ -6,7 +6,7 @@
  * carries it as a clause through the same datum offset the profile rows use,
  * marked local when the scene has no datum; the panel prints it under the
  * headline, the copied text and the PDF row include it, and the CSV and
- * GeoJSON write it as `base_level` in the output frame.
+ * GeoJSON write it as `base_level_m`, in metres.
  */
 import { describe, it, expect, beforeAll, vi } from 'vitest';
 
@@ -93,17 +93,17 @@ describe('the row, the copy and the PDF text', () => {
 describe('the CSV', () => {
   const ctx: MeasurementExportContext = { toOutput: (p) => [p[0], p[1], p[2] + 400], up: Z, unitToMetres: 1 };
 
-  it('writes base_level in the output frame beside cut, fill and net', () => {
+  it('writes base_level_m in metres beside cut, fill and net', () => {
     const lines = measurementsToCsv([volume()], ctx).split('\n');
     const header = lines[0]!.split(',');
-    expect(header.indexOf('base_level')).toBe(header.indexOf('net_m3') + 1);
+    expect(header.indexOf('base_level_m')).toBe(header.indexOf('net_m3') + 1);
     const row = lines[1]!.split(',');
-    expect(row[header.indexOf('base_level')]).toBe('412.35');
+    expect(row[header.indexOf('base_level_m')]).toBe('412.35');
   });
 
   it('leaves the cell empty for other kinds and when heights are refused', () => {
     const header = measurementsToCsv([], ctx).split('\n')[0]!.split(',');
-    const at = header.indexOf('base_level');
+    const at = header.indexOf('base_level_m');
     const line = measurementsToCsv([{ id: 'd', kind: 'distance', name: 'd', closed: false, points: [[0, 0, 0], [1, 0, 0]] } as Measurement], ctx).split('\n')[1]!.split(',');
     expect(line[at]).toBe('');
     const refused = measurementsToCsv([volume()], { ...ctx, verticalRefused: true }).split('\n')[1]!.split(',');

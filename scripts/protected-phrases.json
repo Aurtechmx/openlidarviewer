@@ -2,7 +2,7 @@
   {
     "id": "evidence-label-e0",
     "category": "evidence-level",
-    "phrase": "Implemented — not assessed",
+    "phrase": "Implemented: not assessed",
     "surfaces": [
       "ui",
       "export"
@@ -215,7 +215,7 @@
   {
     "id": "readiness-preview-only",
     "category": "readiness",
-    "phrase": "preview only — additional validation recommended",
+    "phrase": "preview only: additional validation recommended",
     "surfaces": [
       "ui",
       "export"
@@ -258,7 +258,7 @@
   {
     "id": "readiness-dem-preliminary",
     "category": "readiness",
-    "phrase": "Preliminary DEM — ",
+    "phrase": "so DEM exports are not for terrain products",
     "surfaces": [
       "ui"
     ]
@@ -274,7 +274,7 @@
   {
     "id": "readiness-dem-readme",
     "category": "readiness",
-    "phrase": "the README carries the caveat",
+    "phrase": "The README states this too.",
     "surfaces": [
       "ui"
     ]
@@ -349,7 +349,7 @@
   {
     "id": "nsg-derived-class",
     "category": "not-survey-grade",
-    "phrase": "Derived (heuristic) — not survey-grade",
+    "phrase": "Derived (heuristic), not survey-grade",
     "surfaces": [
       "ui",
       "export"
@@ -374,7 +374,7 @@
   {
     "id": "nsg-kml",
     "category": "not-survey-grade",
-    "phrase": "Estimates only — not survey-grade.",
+    "phrase": "Estimates only: not survey-grade.",
     "surfaces": [
       "export"
     ],
@@ -400,7 +400,7 @@
   {
     "id": "nsg-export-summary-derived",
     "category": "not-survey-grade",
-    "phrase": "This writes the DERIVED (heuristic) classification — not survey-grade.",
+    "phrase": "This writes the DERIVED (heuristic) classification, which is not survey-grade.",
     "surfaces": [
       "ui"
     ]
@@ -464,7 +464,7 @@
   {
     "id": "nsg-dem-previews",
     "category": "not-survey-grade",
-    "phrase": "Contour and DEM exports are previews — not survey-grade",
+    "phrase": "exports are previews, not survey-grade",
     "surfaces": [
       "ui"
     ]
@@ -472,7 +472,7 @@
   {
     "id": "nsg-preview-export-note",
     "category": "not-survey-grade",
-    "phrase": "Preview export — not survey-grade",
+    "phrase": "Preview export: not survey-grade",
     "surfaces": [
       "ui"
     ]
@@ -568,7 +568,7 @@
   {
     "id": "grade-gap",
     "category": "grade-definition",
-    "phrase": "no reliable data — shown as a break",
+    "phrase": "no reliable data: shown as a break",
     "surfaces": [
       "ui",
       "export"
@@ -667,7 +667,7 @@
   {
     "id": "sample-analysis-input",
     "category": "sample-basis",
-    "phrase": "analysis input: sampled",
+    "phrase": "Only a sample of the scan was analysed.",
     "surfaces": [
       "ui"
     ]
@@ -947,7 +947,7 @@
   {
     "id": "crs-vertical-comparison",
     "category": "datum-crs",
-    "phrase": "Vertical datum unknown — vertical comparison disabled",
+    "phrase": "Vertical datum unknown: vertical comparison disabled",
     "surfaces": [
       "ui"
     ]
@@ -1022,7 +1022,7 @@
   {
     "id": "crs-kml-lonlat",
     "category": "datum-crs",
-    "phrase": "the bounding rectangle of the scan, as a lon/lat polygon",
+    "phrase": "the outline of the scan's points, as a lon/lat polygon",
     "surfaces": [
       "ui"
     ]
@@ -1064,7 +1064,7 @@
   {
     "id": "geo-trust-caption",
     "category": "geographic-crs",
-    "phrase": "Unverified — degrees are not distances (geographic CRS)",
+    "phrase": "Unverified: degrees are not distances (geographic CRS)",
     "surfaces": [
       "ui"
     ]
@@ -1102,31 +1102,22 @@
     ]
   },
   {
-    "id": "clip-scope-inside-outside",
+    "id": "clip-scope-reads-kept",
     "category": "clip-scope",
-    "phrase": "inside and outside the box",
+    "phrase": "Terrain analysis reads only the loaded points",
     "surfaces": [
       "ui"
     ],
-    "constant": "CLIP_SCOPE_NOTE"
-  },
-  {
-    "id": "clip-scope-not-limited",
-    "category": "clip-scope",
-    "phrase": "are not limited to the box",
-    "surfaces": [
-      "ui"
-    ],
-    "constant": "CLIP_SCOPE_NOTE"
+    "constant": "terrainClipNoteText"
   },
   {
     "id": "clip-scope-sample",
     "category": "clip-scope",
-    "phrase": "on a large or streaming scan they cover a sample of the file",
+    "phrase": "the loaded points are a sample of the file",
     "surfaces": [
       "ui"
     ],
-    "constant": "CLIP_SCOPE_NOTE"
+    "constant": "terrainClipNoteText"
   },
   {
     "id": "clip-keeps-all",
@@ -1190,7 +1181,7 @@
   {
     "id": "las12-return-clamp",
     "category": "legacy-las-refusal",
-    "phrase": "so return 8 of 12 is written as 7 of 7",
+    "phrase": "so return 6 of 7 is written as 5 of 5",
     "surfaces": [
       "ui"
     ],
@@ -1442,7 +1433,7 @@
   {
     "id": "volume-resident-only",
     "category": "volume",
-    "phrase": "Resident-node analysis only — cut / fill may refine as streaming loads.",
+    "phrase": "Resident-node analysis only: cut / fill may refine as streaming loads.",
     "surfaces": [
       "ui"
     ]
@@ -1610,6 +1601,14 @@
     ]
   },
   {
+    "id": "method-ground-asprs-class2",
+    "category": "method-id",
+    "phrase": "olv.ground.asprs-class2",
+    "surfaces": [
+      "export"
+    ]
+  },
+  {
     "id": "method-ground-smrf",
     "category": "method-id",
     "phrase": "olv.ground.smrf",
@@ -1645,6 +1644,14 @@
     "id": "method-terrain-tpi",
     "category": "method-id",
     "phrase": "olv.terrain.tpi",
+    "surfaces": [
+      "export"
+    ]
+  },
+  {
+    "id": "method-dtm-idw-void-fill",
+    "category": "method-id",
+    "phrase": "olv.dtm.idw-void-fill",
     "surfaces": [
       "export"
     ]

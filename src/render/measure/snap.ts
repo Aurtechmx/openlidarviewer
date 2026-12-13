@@ -408,36 +408,39 @@ export function snapToMidpoints(
 }
 
 /**
- * Robust 2D (XY-plane) intersection of two segments p1->p2 and p3->p4. Returns
- * the crossing with its parameters when the segments cross within both spans
- * (inclusive of endpoints), else null. Parallel/collinear pairs return null
- * (no single well-defined crossing).
+ * Robust 2D intersection of two segments p1->p2 and p3->p4 in the plane of
+ * axes `i` and `j`. Returns the crossing parameters when the segments cross
+ * within both spans (inclusive of endpoints), else null. Parallel/collinear
+ * pairs return null (no single well-defined crossing).
  */
-function segmentIntersectXY(
+function segmentIntersect2D(
   p1: Vec3,
   p2: Vec3,
   p3: Vec3,
   p4: Vec3,
-): { x: number; y: number; t: number; u: number } | null {
-  const r0 = p2[0] - p1[0];
-  const r1 = p2[1] - p1[1];
-  const s0 = p4[0] - p3[0];
-  const s1 = p4[1] - p3[1];
+  i: number,
+  j: number,
+): { t: number; u: number } | null {
+  const r0 = p2[i] - p1[i];
+  const r1 = p2[j] - p1[j];
+  const s0 = p4[i] - p3[i];
+  const s1 = p4[j] - p3[j];
   const denom = r0 * s1 - r1 * s0;
   if (Math.abs(denom) < 1e-12) return null; // parallel or degenerate
-  const qpx = p3[0] - p1[0];
-  const qpy = p3[1] - p1[1];
+  const qpx = p3[i] - p1[i];
+  const qpy = p3[j] - p1[j];
   const t = (qpx * s1 - qpy * s0) / denom;
   const u = (qpx * r1 - qpy * r0) / denom;
   if (t < 0 || t > 1 || u < 0 || u > 1) return null;
-  return { x: p1[0] + t * r0, y: p1[1] + t * r1, t, u };
+  return { t, u };
 }
 
 /**
- * Nearest INTERSECTION of two measurement segments, computed in the XY plane,
- * within `maxDistance` of `query`. The crossing's Z is the average of the two
- * segments' Z at the crossing parameters (an honest "constructed" elevation,
- * since two skew 3D lines rarely meet exactly). Returns `kind: 'intersection'`
+ * Nearest INTERSECTION of two measurement segments, computed in the plane
+ * across `up` (X/Y for the default Z up), within `maxDistance` of `query`. The
+ * crossing's height along up is the average of the two segments' heights at
+ * the crossing parameters (an honest "constructed" elevation, since two skew
+ * 3D lines rarely meet exactly). Returns `kind: 'intersection'`
  * (no `pointIndex`). Self-intersections within one polyline are included;
  * a segment is never intersected against itself.
  */
@@ -445,8 +448,12 @@ export function snapToIntersections(
   segments: Segments,
   query: Vec3,
   maxDistance: number,
+  up: Vec3 = [0, 0, 1],
 ): SnapResult | null {
   if (!(maxDistance > 0)) return null;
+  // The up axis is the dominant component of `up`; the other two span the plan.
+  const ua = Math.abs(up[0]) > Math.abs(up[1]) && Math.abs(up[0]) > Math.abs(up[2]) ? 0 : Math.abs(up[1]) > Math.abs(up[2]) ? 1 : 2;
+  const [hi, hj] = ua === 0 ? [1, 2] : ua === 1 ? [0, 2] : [0, 1];
 
   // Flatten to a list of segments (with their endpoints) so any segment can be
   // tested against any other, across or within polylines.
@@ -464,12 +471,13 @@ export function snapToIntersections(
     for (let j = i + 1; j < segs.length; j++) {
       const b1 = segs[j][0];
       const b2 = segs[j][1];
-      const hit = segmentIntersectXY(a1, a2, b1, b2);
+      const hit = segmentIntersect2D(a1, a2, b1, b2, hi, hj);
       if (hit === null) continue;
-      const za = a1[2] + hit.t * (a2[2] - a1[2]);
-      const zb = b1[2] + hit.u * (b2[2] - b1[2]);
-      const z = (za + zb) / 2;
-      const pos: Vec3 = [hit.x, hit.y, z];
+      const xyz = [0, 0, 0];
+      xyz[hi] = a1[hi] + hit.t * (a2[hi] - a1[hi]);
+      xyz[hj] = a1[hj] + hit.t * (a2[hj] - a1[hj]);
+      xyz[ua] = (a1[ua] + hit.t * (a2[ua] - a1[ua]) + b1[ua] + hit.u * (b2[ua] - b1[ua])) / 2;
+      const pos: Vec3 = [xyz[0], xyz[1], xyz[2]];
       const d = distance(pos, query);
       if (d <= maxDistance && (best === null || d < best.distance)) {
         best = { kind: 'intersection', position: [pos[0], pos[1], pos[2]], distance: d };
@@ -500,12 +508,13 @@ export function snapBest(
   segments: Segments,
   query: Vec3,
   maxDistance: number,
+  up?: Vec3,
 ): SnapResult | null {
   const candidates: Array<SnapResult | null> = [
     snapToNearestPoint(index, query, maxDistance),
     snapToVertices(segments, query, maxDistance),
     snapToMidpoints(segments, query, maxDistance),
-    snapToIntersections(segments, query, maxDistance),
+    snapToIntersections(segments, query, maxDistance, up),
   ];
 
   let best: SnapResult | null = null;

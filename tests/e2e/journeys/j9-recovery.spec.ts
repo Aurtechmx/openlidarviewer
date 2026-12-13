@@ -118,7 +118,7 @@ test('P1: after going offline the loaded scan still exports and the report lane 
     // export either runs from cache or reports that it could not load.
     const dl = page.waitForEvent('download', { timeout: 20_000 }).then((d) => d.suggestedFilename(), () => null);
     await panel.locator('.olv-bc-convert').click();
-    const offlineNote = panel.getByText('You are offline, this part could not load.', { exact: false });
+    const offlineNote = panel.getByText('You are offline, so this part could not load.', { exact: false });
     const name = await Promise.race([dl, offlineNote.first().waitFor({ timeout: 20_000 }).then(() => 'offline-note')]);
     expect(name === 'offline-note' || /\.xyz$/.test(String(name)), `export outcome: ${name}`).toBe(true);
     await expect(page.locator('.olv-empty')).toBeHidden();

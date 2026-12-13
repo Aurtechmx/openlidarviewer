@@ -122,7 +122,7 @@ test('REGRESSION — narrowing before subtract loses precision at UTM scale', ()
   const wrong = f32(intValue * scale + offset) - renderOrigin;
 
   // The wrong version's error is at least 1 cm at UTM 4M; the correct
-  // version's error is sub-mm. The gap is the audit's point.
+  // version's error is sub-mm. The gap is the point.
   expect(Math.abs(correct - 12345.678)).toBeLessThan(1e-3);
   expect(Math.abs(wrong - 12345.678)).toBeGreaterThan(1e-3);
 });

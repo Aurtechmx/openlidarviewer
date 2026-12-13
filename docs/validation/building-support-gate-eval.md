@@ -1,7 +1,7 @@
 # Building ground-support gate evaluation
 
-This note records a synthetic check of the building ground-support gate added in
-PR #277 (`buildingMinSupport`, default 0.66) in
+This note records a synthetic check of the building ground-support gate
+(`buildingMinSupport`, default 0.66) in
 `src/render/class/deriveClassification.ts`.
 
 ## Method
@@ -9,8 +9,8 @@ PR #277 (`buildingMinSupport`, default 0.66) in
 The check builds one labeled synthetic corpus and runs `deriveClassification`
 twice on the same points, changing only `buildingMinSupport`:
 
-- before #277: `buildingMinSupport = 0` (gate disabled)
-- after #277: `buildingMinSupport = 0.66` (default)
+- gate off: `buildingMinSupport = 0`
+- gate on: `buildingMinSupport = 0.66` (default)
 
 Both runs use `cellSizeM = 1.0` so the grid is fully controlled. Every point
 carries a ground-truth `isBuilding` label. The corpus has four categories:
@@ -37,12 +37,12 @@ BUILDING-class confusion against ground truth:
 
 | setting | TP | FP | FN | TN | precision | recall | F1 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| before (buildingMinSupport 0) | 2646 | 480 | 0 | 13451 | 0.846 | 1.000 | 0.917 |
-| after (buildingMinSupport 0.66) | 2646 | 0 | 0 | 13931 | 1.000 | 1.000 | 1.000 |
+| gate off (buildingMinSupport 0) | 2646 | 480 | 0 | 13451 | 0.846 | 1.000 | 0.917 |
+| gate on (buildingMinSupport 0.66) | 2646 | 0 | 0 | 13931 | 1.000 | 1.000 | 1.000 |
 
-Per-category points classified BUILDING (before then after):
+Per-category points classified BUILDING (gate off, then gate on):
 
-| category | before | after | total points |
+| category | gate off | gate on | total points |
 | --- | --- | --- | --- |
 | real | 2646 | 2646 | 2646 |
 | artifact | 480 | 0 | 528 |
@@ -67,7 +67,7 @@ voids where the ground support is exactly 0.5. It shows that on these scenes the
 gate removes low-support roof false positives without dropping real buildings
 whose ground is fully measured. It does not measure behavior on real airborne or
 photogrammetric point clouds, on mixed support values, or on scenes where a real
-building sits at a genuine coverage edge with support at 0.5. Those cases would
+building sits at a real coverage edge with support at 0.5. Those cases would
 lose real-building recall and are not covered here. The result supports the
 change on the failure mode it targets and does not generalize beyond it.
 

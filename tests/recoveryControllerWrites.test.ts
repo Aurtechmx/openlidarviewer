@@ -129,7 +129,14 @@ class FakeElement {
   readonly children: FakeElement[] = [];
   readonly clicks: Array<() => void> = [];
   removed = false;
-  setAttribute(): void {}
+  readonly attrs = new Map<string, string>();
+  readonly classList = {
+    add: (c: string): void => { this.className += ` ${c}`; },
+    remove: (c: string): void => { this.className = this.className.split(' ').filter((x) => x !== c).join(' '); },
+  };
+  get firstElementChild(): FakeElement | null { return this.children[0] ?? null; }
+  focus(): void {}
+  setAttribute(name: string, value: string): void { this.attrs.set(name, value); }
   append(...els: FakeElement[]): void { this.children.push(...els); }
   addEventListener(_type: string, fn: () => void): void { this.clicks.push(fn); }
   remove(): void { this.removed = true; }
@@ -206,6 +213,12 @@ async function start(store: RecoveryStore | Promise<RecoveryStore>) {
       await drain();
     },
     noticeText: (): string => notice()?.children[0]?.textContent ?? '',
+    notice,
+    /** The phone form: its line and its buttons, or null when the notice has none. */
+    compact: (): { text: string; buttons: FakeElement[] } | null => {
+      const c = notice()?.children.find((el) => el.className === 'olv-recovery-compact');
+      return c ? { text: c.children[0]!.textContent, buttons: c.children.slice(1) } : null;
+    },
     buttons: (): string[] => notice()?.children[1]?.children.map((b) => b.textContent) ?? [],
     async click(label: string): Promise<void> {
       const button = notice()?.children[1]?.children.find((b) => b.textContent === label);
@@ -712,6 +725,95 @@ describe('reopening a source offers the newest saved work for that source', () =
     expect(app.noticeText()).toContain('This file matches your unsaved work: 4 measurements on other.las');
   });
 
+  describe('the phone form', () => {
+    it('a matching file keeps a direct Restore beside Review', async () => {
+      const s = fakeStore([at(session(2), Date.now() - 2000)]);
+      const app = await start(s.store);
+      app.handle.onSourceLoaded();
+      app.snapshots[0].resolve(session(0));
+      await drain();
+      expect(app.notice()!.className).toContain('has-compact');
+      const c = app.compact()!;
+      expect(c.text).toBe('Unsaved work for site.las');
+      expect(c.buttons.map((b) => b.textContent)).toEqual(['Restore previous work', 'Review']);
+      for (const fn of c.buttons[0]!.clicks) fn();
+      await drain();
+      expect(app.restores).toHaveLength(1);
+    });
+
+    it('another file shows its name and Review, which opens every choice', async () => {
+      const s = fakeStore([at(session(4, OTHER), Date.now())]);
+      const app = await start(s.store);
+      app.handle.onSourceLoaded();
+      app.snapshots[0].resolve(session(0));
+      await drain();
+      const c = app.compact()!;
+      expect(c.text).toBe('Unsaved work on other.las');
+      expect(c.buttons.map((b) => b.textContent)).toEqual(['Review']);
+      const review = c.buttons[0]!;
+      expect(review.attrs.get('aria-expanded')).toBe('false');
+      for (const fn of review.clicks) fn();
+      expect(app.notice()!.className).toContain('is-expanded');
+      expect(review.attrs.get('aria-expanded')).toBe('true');
+      // The full notice keeps its text and every action.
+      expect(app.noticeText()).toContain('The open file differs from other.las');
+      expect(app.buttons()).toEqual(['Keep for later', 'Discard this work', 'Clear all saved work']);
+    });
+
+    it('the boot notice has the phone form; the deleted confirmation does not', async () => {
+      const s = fakeStore([at(session(4, OTHER), Date.now())]);
+      const app = await start(s.store);
+      expect(app.compact()!.text).toBe('Unsaved work on other.las');
+      await app.click('Clear all saved work');
+      expect(app.noticeText()).toBe('Recovery data in this browser was deleted.');
+      expect(app.compact()).toBeNull();
+    });
+
+    it('the stylesheet hides the full notice on a phone until Review', () => {
+      const css = readFileSync('src/styles/99y3-workspace-polish.css', 'utf8');
+      expect(css).toContain('.olv-recovery-notice.has-compact:not(.is-expanded) > .olv-recovery-full { display: none; }');
+      expect(css).toMatch(/\n\.olv-recovery-compact \{ display: none; \}/);
+    });
+  });
+
+  describe('which choice is bright', () => {
+    const looks = (app: { notice(): FakeElement | null }): Record<string, string> =>
+      Object.fromEntries((app.notice()?.children[1]?.children ?? []).map((b) => [b.textContent, b.className]));
+
+    it('Restore is the one bright button; the two deletes are amber text', async () => {
+      const s = fakeStore([at(session(2), Date.now() - 2000)]);
+      const app = await start(s.store);
+      app.handle.onSourceLoaded();
+      app.snapshots[0].resolve(session(0));
+      await drain();
+      const l = looks(app);
+      expect(l['Restore previous work']).toBe('olv-toast-cancel olv-lt-go is-plain');
+      expect(l['Discard this work']).toBe('olv-toast-cancel olv-lt-quiet is-risk');
+      expect(l['Clear all saved work']).toBe('olv-toast-cancel olv-lt-quiet is-risk');
+      // The phone form's own Restore is bright too; Review is plain quiet text.
+      expect(app.compact()!.buttons.map((b) => b.className)).toEqual(['olv-toast-cancel olv-lt-go is-plain', 'olv-toast-cancel olv-lt-quiet']);
+    });
+
+    it('Keep for later is the bright button of the notice about another file', async () => {
+      const s = fakeStore([at(session(4, OTHER), Date.now() - 1000)]);
+      const app = await start(s.store);
+      app.handle.onSourceLoaded();
+      app.snapshots[0].resolve(session(0));
+      await drain();
+      const l = looks(app);
+      expect(l['Keep for later']).toBe('olv-toast-cancel olv-lt-go is-plain');
+      expect(l['Discard this work']).toContain('is-risk');
+    });
+
+    it('the boot notice offers only amber choices, none bright', async () => {
+      const s = fakeStore([at(session(4, OTHER), Date.now())]);
+      const app = await start(s.store);
+      const all = Object.values(looks(app));
+      expect(all).toHaveLength(3);
+      expect(all.every((c) => c === 'olv-toast-cancel olv-lt-quiet is-risk')).toBe(true);
+    });
+  });
+
   it('Keep for later closes the notice about another file and deletes nothing', async () => {
     const b = at(session(4, OTHER), Date.now() - 1000);
     const s = fakeStore([b]);
@@ -984,5 +1086,56 @@ describe('a write the store refuses for its size skips that write and keeps reco
     await drain();
     expect(s.entries.get(SITE_KEY)?.measurements).toBe(1);
     expect(recoveryStatus()).toBe('on:indexeddb');
+  });
+});
+
+describe('a snapshot that cannot be taken says so in the status and the console', () => {
+  it('a write whose serialize fails stores nothing, reports it, and the next write clears it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const s = fakeStore();
+    const app = await start(s.store);
+    await app.editAndHide();
+    app.snapshots.at(-1)!.reject(new TypeError('Failed to fetch dynamically imported module: https://h/x.js'));
+    await drain();
+    expect(s.log).toEqual([]);
+    expect(recoveryStatus()).toBe('on:indexeddb:serialize-failed');
+    expect(warn).toHaveBeenCalledWith('OpenLiDARViewer: recovery snapshot could not be taken.', expect.any(TypeError));
+
+    await app.editAndHide();
+    app.snapshots.at(-1)!.resolve(session(1));
+    await drain();
+    expect(recoveryStatus()).toBe('on:indexeddb');
+    warn.mockRestore();
+  });
+
+  it('snapshotNow reports false and the status says why', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const s = fakeStore();
+    const app = await start(s.store);
+    const stored = app.handle.snapshotNow();
+    app.snapshots.at(-1)!.reject(new Error('lazy import failed'));
+    expect(await stored).toBe(false);
+    expect(recoveryStatus()).toBe('on:indexeddb:serialize-failed');
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+
+  it('matching saved work to a newly opened file reports a failed serialize, and the next load offers the work', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const s = fakeStore([entryFor(session(2))]);
+    const app = await start(s.store);
+    app.handle.onSourceLoaded();
+    app.snapshots.at(-1)!.reject(new Error('lazy import failed'));
+    await drain();
+    expect(recoveryStatus()).toBe('on:indexeddb:serialize-failed');
+    expect(warn).toHaveBeenCalledWith('OpenLiDARViewer: recovery snapshot could not be taken.', expect.any(Error));
+    // It does not claim the open file differs: it could not tell.
+    expect(app.noticeText()).not.toMatch(/differs/);
+
+    app.handle.onSourceLoaded();
+    app.snapshots.at(-1)!.resolve(session(0));
+    await drain();
+    expect(app.buttons()).toContain('Restore previous work');
+    warn.mockRestore();
   });
 });

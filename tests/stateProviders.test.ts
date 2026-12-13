@@ -97,8 +97,13 @@ describe('state strip providers', () => {
   it('unrecognised datum with a declared vertical unit: states the unit and that the datum is not recognised', () => {
     const ctx = freeze(spatialContextFrom({ ...unknownVertical, verticalEpsg: 9999, verticalDatum: 'EPSG:9999', verticalUnitToMetres: 1200 / 3937 }));
     const v = verticalReferenceProvider(ctx);
-    expect(v.value.label).toBe('Vertical: US survey feet, datum not recognised');
+    expect(v.value.label).toBe('Vertical: US survey feet, datum EPSG:9999 not recognised');
     expect(v.validity).toBe('review');
+  });
+
+  it('EVRF2007, named by the file, is named as it is in Layer Health', () => {
+    const ctx = freeze(spatialContextFrom({ ...unknownVertical, verticalDatum: 'EVRF2007', verticalUnitToMetres: 1 }));
+    expect(verticalReferenceProvider(ctx).value.label).toBe('Vertical: EVRF2007');
   });
 
   it('a declared vertical unit with no datum at all says the datum is not declared', () => {

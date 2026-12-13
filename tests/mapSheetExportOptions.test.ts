@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest';
 import {
   SHEET_OPTIONS,
   ORIENTATION_OPTIONS,
+  BACKGROUND_OPTIONS,
   sanitizeMapFilename,
   ensurePdfExtension,
   defaultMapTitle,
@@ -17,9 +18,13 @@ import {
 } from '../src/render/measure/mapSheetExportOptions';
 
 describe('option lists', () => {
-  it('offers Letter / A4 / A3 and Portrait / Landscape', () => {
+  it('offers Letter / A4 / A3 and Auto / Portrait / Landscape', () => {
     expect(SHEET_OPTIONS.map((o) => o.value)).toEqual(['letter', 'a4', 'a3']);
-    expect(ORIENTATION_OPTIONS.map((o) => o.value)).toEqual(['portrait', 'landscape']);
+    expect(ORIENTATION_OPTIONS.map((o) => [o.value, o.label])).toEqual([['auto', 'Auto'], ['portrait', 'Portrait'], ['landscape', 'Landscape']]);
+  });
+
+  it('offers the Light sheet a tinted page, a white page, and a white page with lines only', () => {
+    expect(BACKGROUND_OPTIONS.map((o) => [o.value, o.label])).toEqual([['tinted', 'Tinted'], ['white', 'White'], ['white-lines', 'White, lines only']]);
   });
 });
 
@@ -59,18 +64,18 @@ describe('ensurePdfExtension', () => {
 
 describe('defaultMapTitle', () => {
   it('prefers the host context title', () => {
-    expect(defaultMapTitle({ title: 'El Picacho — Contours', basename: 'picacho' })).toBe(
-      'El Picacho — Contours',
+    expect(defaultMapTitle({ title: 'El Picacho: Contours', basename: 'picacho' })).toBe(
+      'El Picacho: Contours',
     );
   });
   it('derives from basename when no title', () => {
-    expect(defaultMapTitle({ title: null, basename: 'picacho' })).toBe('picacho — Contours');
+    expect(defaultMapTitle({ title: null, basename: 'picacho' })).toBe('picacho: Contours');
     expect(defaultMapTitle({ basename: '' })).toBe('Contours');
   });
 });
 
 describe('defaultMapNotes', () => {
-  it('describes source, interval, and CRS — metre vertical reads "m"', () => {
+  it('describes source, interval, and CRS: metre vertical reads "m"', () => {
     expect(
       defaultMapNotes({
         basename: 'picacho',
@@ -90,7 +95,7 @@ describe('defaultMapNotes', () => {
       }),
     ).toBe('Contours from picacho · interval 2 ft · NAD83 / California zone 6 (ftUS)');
   });
-  it('marks the interval "unverified" when the vertical unit is unknown — never a false "m"', () => {
+  it('marks the interval "unverified" when the vertical unit is unknown, never a false "m"', () => {
     const notes = defaultMapNotes({ basename: 'picacho', intervalM: 10, crs: 'no CRS' });
     expect(notes).toBe('Contours from picacho · interval 10 (vertical unit unverified) · no CRS');
     expect(notes).not.toMatch(/interval 10 m\b/);
@@ -109,7 +114,7 @@ describe('defaultMapFilename', () => {
   });
 });
 
-describe('annotationsOptionState — the opt-in checkbox', () => {
+describe('annotationsOptionState: the opt-in checkbox', () => {
   it('is disabled with an explanatory hint when the scan has no annotations', () => {
     const s = annotationsOptionState(0);
     expect(s.disabled).toBe(true);

@@ -20,9 +20,11 @@ import {
   type LaunchFrameContext,
 } from '../terrain/contourStudio/contourStudioLaunchStateFromResult';
 import { renderContourStudioLauncher } from './contourStudioLauncher';
+import { hasOpenExportListener, requestOpenExport } from '../app/results/openExportRequest';
 import {
   renderContourStudioWorkspace,
   type ContourStudioExportProduct,
+  type ContourStudioRefusals,
 } from './contourStudioWorkspace';
 import { createContourStudioController, type ContourStudioController } from '../terrain/contourStudio/contourStudioController';
 import { buildContourReviewSummary } from '../terrain/contourStudio/contourReviewSummary';
@@ -34,6 +36,8 @@ import {
 import type { ContourExportFrameFacts } from '../export/contourExportPermit';
 import { knownUnit, unknownUnit } from '../units/units';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
+import { NO_CONTOUR_LINES } from '../terrain/contour/contourCopy';
+import { isAnchorNotAnalysedRefusal, LONLAT_LOCAL_FRAME, LONLAT_NO_CRS, LONLAT_SHARED_FRAME } from '../export/lonLatMapper';
 
 export type { LaunchFrameContext };
 export type { ContourStudioExportProduct };
@@ -49,6 +53,16 @@ export interface MountContourStudioOptions {
   readonly deliverableHost: HTMLElement;
   /** Reveals `deliverableHost` — the launcher's action. */
   readonly onLaunch: () => void;
+  /** The panel's one-line reason the exports are previews, shown in the Claim line. */
+  readonly claimNote?: HTMLElement;
+  /** The panel's DEM package options, shown under the DEM (ZIP) button. */
+  readonly demOptions?: HTMLElement;
+  /**
+   * Set when the scan's frame has no longitude and latitude conversion, with
+   * the converter's reason when it gave one. The GeoJSON button is then
+   * disabled and points to the source-CRS GeoJSON in Complete (ZIP).
+   */
+  readonly lonLatRefused?: { readonly reason: string | null } | null;
   /**
    * Fires when a Studio export product is chosen; the host runs the real
    * exporter. The clicked button is passed so the host can show its busy state,
@@ -67,11 +81,58 @@ export interface MountContourStudioOptions {
 
 const WORKSPACE_HOST_CLASS = 'olv-cs-host';
 
+/** Why the line products are off when the run drew no contour lines. */
+export { NO_CONTOUR_LINES };
+
+/**
+ * The Studio products that cannot write a file for this result, with the
+ * reason. With no lines drawn, every product made of the lines is refused. The
+ * WGS 84 GeoJSON is refused when the frame has no longitude and latitude
+ * conversion; Complete (ZIP) still writes the source-CRS GeoJSON.
+ */
+export function contourStudioRefusals(
+  result: AnalyseContoursResult,
+  lonLatRefused?: { readonly reason: string | null } | null,
+): ContourStudioRefusals {
+  if (result.model.features.length === 0) {
+    const why = NO_CONTOUR_LINES;
+    return { pdf: why, png: why, svg: why, geojson: why, dxf: why, deliverable: why };
+  }
+  if (!lonLatRefused) return {};
+  const reason = lonLatRefused.reason?.trim() || 'No conversion to WGS 84 longitude and latitude is available for this CRS.';
+  const sentence = /[.!?]$/.test(reason) ? reason : `${reason}.`;
+  // With no coordinate system there is no source CRS to point to, and in a
+  // shared project frame, or with another scan analysed, the source-frame file is not in the scan's CRS.
+  if (reason === LONLAT_NO_CRS || reason === LONLAT_SHARED_FRAME || isAnchorNotAnalysedRefusal(reason)) return { geojson: sentence };
+  if (reason === LONLAT_LOCAL_FRAME) return { geojson: `${sentence} Complete (ZIP) holds the contours as GeoJSON in the scan's local frame.` };
+  return { geojson: `${sentence} Complete (ZIP) holds the contours as GeoJSON in the source CRS.` };
+}
+
 /**
  * The Studio mounted for each result, so an export run from outside the Studio
  * (the Export mode's map sheet) carries the purpose the user chose in it.
  */
 const mountedStudios = new WeakMap<AnalyseContoursResult, ContourStudioController>();
+
+/** Per mounted result: the GeoJSON reason shown now, and the call that repaints it. */
+const studioRefusals = new WeakMap<AnalyseContoursResult, { reason: string | undefined; set: (r: ContourStudioRefusals) => void }>();
+
+/**
+ * Re-read the lon/lat refusal for a result whose Studio is mounted and repaint
+ * the exports when it changed. The anchor step depends on which scans are open,
+ * shown and active, so it is read again after the layers change.
+ */
+export function refreshContourStudioRefusals(
+  result: AnalyseContoursResult,
+  lonLatRefused: () => { readonly reason: string | null } | null | undefined,
+): void {
+  const held = studioRefusals.get(result);
+  if (!held) return;
+  const next = contourStudioRefusals(result, lonLatRefused());
+  if (next.geojson === held.reason) return;
+  held.reason = next.geojson;
+  held.set(next);
+}
 
 /**
  * The per-frame gate facts for the §19 export permit: the launch status plus
@@ -118,6 +179,15 @@ export function defaultContourExport(
 }
 
 /**
+ * Whether the DEM package has a surface to write: covered DTM cells, or
+ * measured tops with no ground. The same test enables the DEM package in the
+ * Analyse panel, and through it the DEM row in Export.
+ */
+export function demPackageAvailable(result: AnalyseContoursResult): boolean {
+  return result.dtm.coverage.some((c) => c !== 0) || (result.surface?.dsm?.coveredCells ?? 0) > 0;
+}
+
+/**
  * Compute the launch state and render the launcher + workspace shell into the
  * panel's hosts. Idempotent: re-mounting clears the launcher slot and reuses a
  * single workspace host inside the deliverable container, so repeated analyses
@@ -128,7 +198,12 @@ export function mountContourStudio(opts: MountContourStudioOptions): ContourStud
 
   // Launcher card.
   opts.launcherHost.replaceChildren();
-  const launcher = renderContourStudioLauncher(state, { onLaunch: opts.onLaunch });
+  // A blocked card still leads to the DEM package, which needs no contours,
+  // when there is a surface to package and something here opens Export.
+  const openDem = demPackageAvailable(opts.result) && hasOpenExportListener()
+    ? () => requestOpenExport('terrain-dem')
+    : undefined;
+  const launcher = renderContourStudioLauncher(state, { onLaunch: opts.onLaunch, onOpenDemExport: openDem });
   if (launcher) opts.launcherHost.append(launcher);
 
   // Workspace shell — a single reusable host at the top of the deliverable
@@ -170,12 +245,17 @@ export function mountContourStudio(opts: MountContourStudioOptions): ContourStud
   // derived from the LIVE controller state (so it reflects the purpose the user
   // has selected at click time) and the frame gate facts before handing off.
   const hostOnExport = opts.onExport;
+  const refusals = contourStudioRefusals(opts.result, opts.lonLatRefused);
   host.append(
     renderContourStudioWorkspace({
       controller,
       launch: state,
       review,
       claim,
+      claimNote: opts.claimNote,
+      demOptions: opts.demOptions,
+      refusals,
+      bindRefusals: (set) => studioRefusals.set(opts.result, { reason: refusals.geojson, set }),
       onExport: hostOnExport
         ? (product, btn) =>
             hostOnExport(product, btn, contourExportIntentFromState(controller.getState()), frame)

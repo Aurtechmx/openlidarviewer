@@ -159,7 +159,7 @@ export function summarizeRegistration(a: RegistrationArtifact): string {
   const m = `${a.method.id}@${a.method.version}`;
   if (a.applied) {
     return (
-      `Registration: applied (${a.appliedDof}) — ` +
+      `Registration: applied (${a.appliedDof}), ` +
       (a.centroidShiftM ? `shift ${Math.hypot(a.centroidShiftM[0], a.centroidShiftM[1]).toFixed(3)} m at the centroid, ${a.yawDeg.toFixed(3)}° yaw, ` : '') +
       `residual at applied pose ${a.appliedTransformResidualM !== null ? `${a.appliedTransformResidualM.toFixed(3)} m` : a.appliedTransformResidualReason}, ` +
       `solver fit residual ${a.solverResidualM !== null ? `${a.solverResidualM.toFixed(3)} m` : a.solverResidualReason}, overlap ${Math.round(a.overlapFraction * 100)}%; ` +
@@ -167,13 +167,13 @@ export function summarizeRegistration(a: RegistrationArtifact): string {
     );
   }
   if (a.frameKept) {
-    return `Registration: not estimated — epochs compared in their supplied coordinates; registration uncertainty not quantified · ${m}`;
+    return `Registration: not estimated. Epochs compared in their supplied coordinates; registration uncertainty not quantified · ${m}`;
   }
   if (a.unobservable) {
-    return `Registration: refused — the geometry does not constrain the pose (unobservable); epochs compared unshifted; registration uncertainty not quantified · ${m}`;
+    return `Registration: refused. The geometry does not constrain the pose (unobservable); epochs compared unshifted; registration uncertainty not quantified · ${m}`;
   }
   if (a.refused) {
-    return `Registration: refused — solver fit residual ${a.solverResidualM !== null ? `${a.solverResidualM.toFixed(3)} m` : a.solverResidualReason} exceeded the gate; epochs compared unshifted · ${m}`;
+    return `Registration: refused. Solver fit residual ${a.solverResidualM !== null ? `${a.solverResidualM.toFixed(3)} m` : a.solverResidualReason} exceeded the limit; epochs compared unshifted · ${m}`;
   }
-  return `Registration: not applied — epochs compared in their own frames · ${m}`;
+  return `Registration: not applied. Epochs compared in their own frames · ${m}`;
 }

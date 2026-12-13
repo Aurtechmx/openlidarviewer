@@ -112,8 +112,10 @@ export interface StockpileAreaGridInput {
    * Fill cells without support by interpolating the covered cell surfaces
    * (inverse-distance weighting over the nearest covered cells), but only
    * where the cell centre lies inside the convex extent of the covered cell
-   * centres. Cells outside that extent are never extrapolated: they are
-   * excluded and their area reported. Default false.
+   * centres. A cell of the last column or row that the footprint's bounding
+   * box cuts thinner than the point spacing counts when the centroid of its
+   * part inside the footprint is less than one cell from that extent. Cells outside are never
+   * extrapolated: they are excluded and their area reported. Default false.
    */
   readonly interpolateGaps?: boolean;
   /**
@@ -321,6 +323,17 @@ export function clippedCellArea(
  * the plain vertex average for a degenerate (near-zero-area, e.g. collinear)
  * polygon, where the area-weighted formula divides by ~0.
  */
+/** Largest distance between two vertices of a small polygon. */
+function longestExtent(poly: ReadonlyArray<Vec2>): number {
+  let d2 = 0;
+  for (let i = 0; i < poly.length; i++)
+    for (let j = i + 1; j < poly.length; j++) {
+      const dx = poly[i].x - poly[j].x, dy = poly[i].y - poly[j].y;
+      if (dx * dx + dy * dy > d2) d2 = dx * dx + dy * dy;
+    }
+  return Math.sqrt(d2);
+}
+
 function polygonCentroid(poly: ReadonlyArray<Vec2>): Vec2 {
   const n = poly.length;
   if (n === 0) return { x: 0, y: 0 };
@@ -430,6 +443,22 @@ function insideConvex(hull: ReadonlyArray<Vec2>, x: number, y: number): boolean 
     if ((b.x - a.x) * (y - a.y) - (b.y - a.y) * (x - a.x) < -1e-12) return false;
   }
   return true;
+}
+
+/** Distance from (x, y) to a counter-clockwise convex polygon; 0 inside or on it. */
+function distanceToConvex(hull: ReadonlyArray<Vec2>, x: number, y: number): number {
+  if (insideConvex(hull, x, y)) return 0;
+  let best = Infinity;
+  const n = hull.length;
+  for (let i = 0; i < n; i++) {
+    const a = hull[i];
+    const b = hull[(i + 1) % n];
+    const ex = b.x - a.x, ey = b.y - a.y;
+    const len2 = ex * ex + ey * ey;
+    const t = len2 > 0 ? Math.max(0, Math.min(1, ((x - a.x) * ex + (y - a.y) * ey) / len2)) : 0;
+    best = Math.min(best, Math.hypot(x - (a.x + t * ex), y - (a.y + t * ey)));
+  }
+  return best;
 }
 
 /** The eight grid directions searched by {@link idwFill}. */
@@ -665,7 +694,7 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
 
   const cells: StockpileCell[] = [];
   /** Unsupported cells inside the footprint, with their clipped centroid. */
-  const gaps: Array<{ ix: number; iy: number; areaSrc: number; cx: number; cy: number }> = [];
+  const gaps: Array<{ ix: number; iy: number; areaSrc: number; cx: number; cy: number; short: boolean }> = [];
   let fillSrc = 0;
   let cutSrc = 0;
   let supportedAreaSrc = 0;
@@ -700,7 +729,15 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
         // Observed-but-unsupported: recorded, NOT interpolated to zero.
         cells.push({ ix, iy, areaSrc, surfaceZ: Number.NaN, support: hs.length, spread: 0 });
         const c = polygonCentroid(clipped);
-        gaps.push({ ix, iy, areaSrc, cx: c.x, cy: c.y });
+        // A part of a cell inside the footprint that is thinner than the point
+        // spacing the cell size is derived from can hold no point at all: the
+        // last column and row, which end at the footprint's bounding box, and
+        // any cell a slanted or lasso edge cuts to a thin piece. Its mean
+        // width is its area over its longest extent.
+        const spacing = cell / SPACING_MULTIPLIER;
+        const short = Math.min(cx1 - cx0, cy1 - cy0) < spacing
+          || (boundary[iy * nx + ix] === 1 && areaSrc < spacing * longestExtent(clipped));
+        gaps.push({ ix, iy, areaSrc, cx: c.x, cy: c.y, short });
         continue;
       }
       const med = median(hs);
@@ -757,14 +794,24 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
     }
     const hull = convexHull(centres);
     // Pass 1 (cheap): which gaps lie inside the convex extent of the covered
-    // cell centres. Only those may be filled; the rest are excluded.
+    // cell centres. Only those may be filled; the rest are excluded as outside
+    // the scan. A gap whose part inside the footprint is thinner than the
+    // point spacing (cell / SPACING_MULTIPLIER), in the last column or row or
+    // cut by a slanted or lasso edge, can hold no point even inside dense
+    // coverage. Its full cell's centre can lie past the covered cells, so the
+    // centre test counted it as outside the scan. Such a sliver is read at
+    // the centroid of its part inside the footprint and counts as inside
+    // when that point is less than one cell from the hull. A full cell
+    // beyond the last covered cell is still excluded.
     const fillable: number[] = [];
     let fillableAreaSrc = 0;
+    const reach = cell * (1 - 1e-6);
     for (let k = 0; k < gaps.length; k++) {
       const g = gaps[k];
-      const gx = xmin + (g.ix + 0.5) * cell;
-      const gy = ymin + (g.iy + 0.5) * cell;
-      if (hull.length < 3 || !insideConvex(hull, gx, gy)) {
+      const within = g.short
+        ? distanceToConvex(hull, g.cx, g.cy) < reach
+        : insideConvex(hull, xmin + (g.ix + 0.5) * cell, ymin + (g.iy + 0.5) * cell);
+      if (hull.length < 3 || !within) {
         excludedAreaSrc += g.areaSrc;
       } else {
         fillable.push(k);

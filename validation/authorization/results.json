@@ -126,7 +126,7 @@
     },
     {
       "id": "A12",
-      "title": "valid control — complete supported state",
+      "title": "valid control: complete supported state",
       "kind": "control",
       "product": "dtm",
       "authorized": true,
@@ -176,7 +176,7 @@
     },
     {
       "id": "A17",
-      "title": "evidence scope narrowed after authorization (building class removed) — broader dependent claim withdrawn",
+      "title": "evidence scope narrowed after authorization (building class removed): broader dependent claim withdrawn",
       "kind": "adversarial",
       "product": "building-footprints",
       "authorized": false,
@@ -186,7 +186,7 @@
     },
     {
       "id": "A18",
-      "title": "requested claim widened beyond evidence scope (sampled coverage, full-dataset DTM requested) — refused",
+      "title": "requested claim widened beyond evidence scope (sampled coverage, full-dataset DTM requested): refused",
       "kind": "adversarial",
       "product": "dtm",
       "authorized": false,
@@ -196,7 +196,7 @@
     },
     {
       "id": "A19",
-      "title": "supporting evidence removed (one epoch collapses to resident-only) — stronger dependent claim withdrawn",
+      "title": "supporting evidence removed (one epoch collapses to resident-only): stronger dependent claim withdrawn",
       "kind": "adversarial",
       "product": "cross-epoch-change",
       "authorized": false,
@@ -206,7 +206,7 @@
     },
     {
       "id": "A20",
-      "title": "valid state-bound control — token verified against its own unchanged state",
+      "title": "valid state-bound control: token verified against its own unchanged state",
       "kind": "control",
       "product": "dtm",
       "authorized": true,
@@ -216,7 +216,7 @@
     },
     {
       "id": "A21",
-      "title": "production permit on a sampled read, fully supported frame, registry stubbed validated — exploratory",
+      "title": "production permit on a sampled read, fully supported frame, registry stubbed validated: exploratory",
       "kind": "adversarial",
       "product": "dtm",
       "authorized": false,
@@ -226,7 +226,7 @@
     },
     {
       "id": "A22",
-      "title": "production permit on a resident-only streaming read, registry stubbed validated — exploratory",
+      "title": "production permit on a resident-only streaming read, registry stubbed validated: exploratory",
       "kind": "adversarial",
       "product": "dtm",
       "authorized": false,
@@ -236,7 +236,7 @@
     },
     {
       "id": "A23",
-      "title": "production permit on derived ground, registry stubbed validated — exploratory (GROUND_DERIVED)",
+      "title": "production permit on derived ground, registry stubbed validated: exploratory (GROUND_DERIVED)",
       "kind": "adversarial",
       "product": "dtm",
       "authorized": false,
@@ -246,7 +246,7 @@
     },
     {
       "id": "A24",
-      "title": "registry patched to validated on every claim, sampled load — still exploratory",
+      "title": "registry patched to validated on every claim, sampled load: still exploratory",
       "kind": "adversarial",
       "product": "contours",
       "authorized": false,
@@ -256,7 +256,7 @@
     },
     {
       "id": "A25",
-      "title": "permit vs provenance: crisp map PDF with RMSEz — one governing claim, refused above it",
+      "title": "permit vs provenance: crisp map PDF with RMSEz. One governing claim, refused above it",
       "kind": "adversarial",
       "product": "contours",
       "authorized": false,
@@ -266,7 +266,7 @@
     },
     {
       "id": "A26",
-      "title": "validated branch with a token minted on state S₁, export attempted on S₂ — capped to exploratory",
+      "title": "validated branch with a token minted on state S₁, export attempted on S₂: capped to exploratory",
       "kind": "adversarial",
       "product": "contours",
       "authorized": false,
@@ -276,7 +276,7 @@
     },
     {
       "id": "A27",
-      "title": "control — interface Claim equals the permit stamp across six frames (supported, sampled, unit unknown, no CRS, derived ground, precision refused)",
+      "title": "control: interface Claim equals the permit stamp across six frames (supported, sampled, unit unknown, no CRS, derived ground, precision refused)",
       "kind": "control",
       "product": "contours",
       "authorized": true,
@@ -286,7 +286,7 @@
     },
     {
       "id": "A28",
-      "title": "control — full coverage, producer ground, fresh token, registry stubbed validated — validated",
+      "title": "control with full coverage, producer ground, a fresh token and the registry stubbed validated: validated",
       "kind": "control",
       "product": "contours",
       "authorized": true,

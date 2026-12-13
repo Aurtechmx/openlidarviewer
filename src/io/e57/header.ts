@@ -111,10 +111,9 @@ export function parseE57Header(buffer: ArrayBuffer, fileBytes = buffer.byteLengt
   if (versionMajor !== SUPPORTED_VERSION_MAJOR) {
     throw new LoadError(
       'unsupported-format',
-      `E57 version ${versionMajor}.${versionMinor} is not supported: this reader ` +
-        `implements version ${SUPPORTED_VERSION_MAJOR}.x (ASTM E2807), and a different ` +
-        'major version may lay its header, pages and XML schema out differently. ' +
-        'The file is refused instead of being read under the wrong layout.',
+      `E57 version ${versionMajor}.${versionMinor} is not supported, so the file is not opened. ` +
+        `This reader implements version ${SUPPORTED_VERSION_MAJOR}.x (ASTM E2807); another ` +
+        'major version may lay out its header, pages and XML schema differently.',
     );
   }
 

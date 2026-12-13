@@ -30,7 +30,7 @@ test('rainfall scales the outlet peak flow linearly, and Export GIF downloads an
   test.setTimeout(120_000);
   await page.goto('/?test=1');
   await loadUtmScanAndAnalyse(page);
-  await firePaletteAction(page, 'Flow Pulse', 'Flow Pulse (Field Simulation Lab)');
+  await firePaletteAction(page, 'Flow Pulse', 'Flow Pulse: drainage paths and catchments');
   const lab = page.locator('.olv-analyse-page[data-page="flow-pulse"]');
   await expect(lab.locator('.olv-flow-grid-canvas')).toBeVisible({ timeout: 30_000 });
 
@@ -70,8 +70,8 @@ test('rainfall scales the outlet peak flow linearly, and Export GIF downloads an
   expect(q50 / q25).toBeCloseTo(2, 9);
   expect(q100 / q25).toBeCloseTo(4, 9);
 
-  // Export GIF: name, header, and more than one frame.
-  const gif = selection.locator('.olv-flow-gif-export');
+  // Export GIF, in the export row once a catchment is drawn: name, header, and more than one frame.
+  const gif = lab.locator('.olv-lab-actions .olv-flow-gif-export');
   await expect(gif).toBeVisible();
   const downloadPromise = page.waitForEvent('download', { timeout: 60_000 });
   await gif.click();

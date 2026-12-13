@@ -12,6 +12,7 @@ beforeAll(installInspectorFakeDom);
 describe('Inspector source summary signal', () => {
   it('reports format and CRS, and fires on layer add, CRS override and clear', () => {
     const ins = new Inspector(fakeCallbacks());
+    expect(ins.sourceName()).toBe('');
     const fn = vi.fn();
     ins.onSourceChange(fn);
     ins.addCloud('a', 'tile.laz', 10);
@@ -35,11 +36,14 @@ describe('Inspector source summary signal', () => {
     ins.onSourceChange(fn);
     ins.setActiveLayer('a');
     expect(ins.sourceSummary()).toBe('LAS');
+    expect(ins.sourceName()).toBe('a.las');
     expect(fn).toHaveBeenCalledTimes(1);
     ins.setActiveLayer('b');
     expect(ins.sourceSummary()).toBe('PLY');
+    expect(ins.sourceName()).toBe('b.ply');
     ins.setActiveLayer('gone');
     expect(ins.sourceSummary()).toBe('PLY');
+    expect(ins.sourceName()).toBe('b.ply');
   });
 });
 

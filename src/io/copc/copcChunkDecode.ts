@@ -15,6 +15,7 @@
  * in `worker/copcWorker.ts`; this module is fully unit-tested in Node.
  */
 
+import type { AreaFilterCounts, AreaRecordFilter } from './copcAreaFilter';
 import { assertFiniteNodeTransform, assertFinitePositions } from '../streamingFiniteGuard';
 import {
   normalizeClassificationFlagsByte,
@@ -28,6 +29,9 @@ import {
   extractBitFlag,
   extractScannerChannel,
 } from '../lasDecodeShared';
+import { minimumRecordLength } from '../../lasSemantics';
+import { FLAG_NOT_A_FLAG, flagOf, type ValidityColumns } from '../lasExtraBytes';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID } from '../../model/PointCloud';
 
 /** Per-chunk decode parameters. */
 export interface ChunkDecodeMetadata {
@@ -64,6 +68,19 @@ export interface ChunkDecodeMetadata {
    * chunk when this is left off vs turned on.
    */
   pointSemantics?: boolean;
+  /** Keep only the records a drawn polygon selects (see `copcAreaFilter`). Display decodes never set it. */
+  area?: AreaRecordFilter;
+  /**
+   * Also return the stored 16-bit RGB, the near-infrared (PDRF 8) and the
+   * Extra Bytes as stored, for a file export. Display decodes never set it.
+   */
+  storedValues?: boolean;
+  /**
+   * Record offsets of the `intensity_valid`, `rgb_valid` and `gps_time_valid`
+   * Extra Bytes fields the file declares (see `recordValidityColumns`). When
+   * set, the chunk carries {@link DecodedChunk.attributeInvalid}.
+   */
+  validity?: ValidityColumns | null;
 }
 
 /**
@@ -104,6 +121,14 @@ export interface DecodedChunk {
    * recorded."
    */
   classificationFlags?: Uint8Array;
+  /**
+   * Points whose classification flags the file states twice (a packed field
+   * and separate per-flag fields) with different values. Their Withheld bit is
+   * set so terrain leaves them out. Absent when no point disagrees.
+   */
+  classificationFlagConflicts?: number;
+  /** Notes on attributes the decoder could not keep, for the user to see. */
+  attributeNotes?: string[];
   /** Per-point return number — absent when the format carries none. */
   returnNumber?: Uint8Array;
   /** Per-point total returns — absent when the format carries none. */
@@ -148,6 +173,27 @@ export interface DecodedChunk {
    * {@link ChunkDecodeMetadata.rgbEightBit} so all later chunks match.
    */
   rgbEightBit?: boolean;
+  /** What the polygon test of a drawn-area read saw; present only when {@link ChunkDecodeMetadata.area} was set. */
+  area?: AreaFilterCounts;
+  /** Stored 16-bit RGB, interleaved; only with {@link ChunkDecodeMetadata.storedValues}. */
+  rgb16?: Uint16Array;
+  /** Stored near-infrared of a PDRF 8 record; only with {@link ChunkDecodeMetadata.storedValues}. */
+  nir?: Uint16Array;
+  /** The record bytes past the format's own fields, as stored; only with {@link ChunkDecodeMetadata.storedValues}. */
+  extraBytes?: Uint8Array;
+  /**
+   * Per-point missing-sample bits (`ATTR_INTENSITY_INVALID`,
+   * `ATTR_COLOUR_INVALID`, `ATTR_TIME_INVALID`) read from the validity Extra
+   * Bytes, one byte per point. Absent when the file declares no validity field
+   * or no point of this node is marked.
+   */
+  attributeInvalid?: Uint8Array;
+  /**
+   * The bits whose validity field held a value in this node that is not a
+   * flag. Such a field is not a validity mask, so its bit is cleared here and
+   * the resident snapshot clears it for every node.
+   */
+  validityNotFlag?: number;
 }
 
 /**
@@ -185,6 +231,8 @@ export function copcDecodedChannelBytes(
 
 /** RGB triple offset in PDRF 7 and 8. */
 const RGB_OFFSET = 30;
+/** Near-infrared offset in PDRF 8. */
+const NIR_OFFSET = 36;
 
 /**
  * Decode raw (decompressed) LAS PDRF 6/7/8 records into a {@link DecodedChunk}.
@@ -237,6 +285,21 @@ export function decodeRecords(
   const pointSourceId = new Uint16Array(n);
   const rgb16 = hasRgb ? new Uint16Array(n * 3) : undefined;
   let maxRgb = 0;
+  const stored = meta.storedValues === true;
+  const nir = stored && meta.pointDataRecordFormat === 8 ? new Uint16Array(n) : undefined;
+  const core = minimumRecordLength(meta.pointDataRecordFormat) ?? len;
+  const extraWidth = stored ? Math.max(0, len - core) : 0;
+  const extraBytes = extraWidth > 0 ? new Uint8Array(n * extraWidth) : undefined;
+  // Validity flags, read per field under its own scale, offset and no-data
+  // value, as a LAS load reads them. A no-data flag does not mark the point.
+  const v = meta.validity ?? null;
+  const vi = v?.intensity ?? null;
+  const vr = hasRgb ? v?.rgb ?? null : null;
+  const vt = v?.time ?? null;
+  const ci = v?.codes?.intensity, cr = v?.codes?.rgb, ct = v?.codes?.time;
+  let attributeInvalid = vi !== null || vr !== null || vt !== null ? new Uint8Array(n) : undefined;
+  let marked = 0;
+  let notFlag = 0;
 
   for (let i = 0; i < n; i++) {
     const p = i * len;
@@ -275,7 +338,37 @@ export function decodeRecords(
       if (g > maxRgb) maxRgb = g;
       if (b > maxRgb) maxRgb = b;
     }
+    if (nir) nir[i] = view.getUint16(p + NIR_OFFSET, true);
+    if (extraBytes) extraBytes.set(raw.subarray(p + core, p + core + extraWidth), i * extraWidth);
+    if (attributeInvalid) {
+      let bits = 0;
+      if (vi !== null) {
+        const f = flagOf(raw[p + vi], ci);
+        if (f === 0) bits |= ATTR_INTENSITY_INVALID;
+        else if (f === FLAG_NOT_A_FLAG) notFlag |= ATTR_INTENSITY_INVALID;
+      }
+      if (vr !== null) {
+        const f = flagOf(raw[p + vr], cr);
+        if (f === 0) bits |= ATTR_COLOUR_INVALID;
+        else if (f === FLAG_NOT_A_FLAG) notFlag |= ATTR_COLOUR_INVALID;
+      }
+      if (vt !== null) {
+        const f = flagOf(raw[p + vt], ct);
+        if (f === 0) bits |= ATTR_TIME_INVALID;
+        else if (f === FLAG_NOT_A_FLAG) notFlag |= ATTR_TIME_INVALID;
+      }
+      attributeInvalid[i] = bits;
+      marked |= bits;
+    }
   }
+  // A field holding a value that is not a flag is not a validity mask: its bit
+  // is dropped, as a LAS load ignores the whole field.
+  if (attributeInvalid && (marked & notFlag) !== 0) {
+    const keep = ~notFlag & 0xff;
+    for (let i = 0; i < n; i++) attributeInvalid[i] &= keep;
+    marked &= keep;
+  }
+  if (marked === 0) attributeInvalid = undefined;
 
   let rgb: Uint8Array | undefined;
   let rgbEightBit: boolean | undefined;
@@ -312,7 +405,38 @@ export function decodeRecords(
     pointSourceId,
     rgb,
     rgbEightBit,
+    ...(stored && rgb16 ? { rgb16 } : {}),
+    ...(nir ? { nir } : {}),
+    ...(extraBytes ? { extraBytes } : {}),
+    ...(attributeInvalid ? { attributeInvalid } : {}),
+    ...(notFlag !== 0 ? { validityNotFlag: notFlag } : {}),
   };
+}
+
+/**
+ * The bits whose validity field holds a value that is not a flag in any of
+ * the `meta.pointCount` records of `raw`, read under each field's own scale,
+ * offset and no-data value. 0 when the file declares no validity field. A
+ * drawn-area or clip-box read runs this over the whole node before keeping
+ * the records it selects, so the evidence does not depend on the selection.
+ */
+export function validityNotFlagOf(raw: Uint8Array, meta: ChunkDecodeMetadata): number {
+  const v = meta.validity ?? null;
+  if (!v) return 0;
+  const len = meta.pointRecordLength;
+  const n = Math.max(0, Math.min(meta.pointCount, Math.floor(raw.byteLength / len)));
+  const hasRgb = meta.pointDataRecordFormat === 7 || meta.pointDataRecordFormat === 8;
+  const fields: [number, Uint8Array | undefined, number][] = [];
+  if (v.intensity !== null) fields.push([v.intensity, v.codes?.intensity, ATTR_INTENSITY_INVALID]);
+  if (hasRgb && v.rgb !== null) fields.push([v.rgb, v.codes?.rgb, ATTR_COLOUR_INVALID]);
+  if (v.time !== undefined) fields.push([v.time, v.codes?.time, ATTR_TIME_INVALID]);
+  let notFlag = 0;
+  for (const [at, codes, bit] of fields) {
+    for (let i = 0; i < n; i++) {
+      if (flagOf(raw[i * len + at], codes) === FLAG_NOT_A_FLAG) { notFlag |= bit; break; }
+    }
+  }
+  return notFlag;
 }
 
 /**
@@ -340,6 +464,11 @@ export function chunkTransferables(decoded: DecodedChunk): ArrayBuffer[] {
   if (decoded.pointSourceId) out.push(decoded.pointSourceId.buffer as ArrayBuffer);
   if (decoded.rgb) out.push(decoded.rgb.buffer as ArrayBuffer);
   if (decoded.normals) out.push(decoded.normals.buffer as ArrayBuffer);
+  if (decoded.area) out.push(decoded.area.flags.buffer as ArrayBuffer);
+  if (decoded.rgb16) out.push(decoded.rgb16.buffer as ArrayBuffer);
+  if (decoded.nir) out.push(decoded.nir.buffer as ArrayBuffer);
+  if (decoded.extraBytes) out.push(decoded.extraBytes.buffer as ArrayBuffer);
+  if (decoded.attributeInvalid) out.push(decoded.attributeInvalid.buffer as ArrayBuffer);
   return out;
 }
 

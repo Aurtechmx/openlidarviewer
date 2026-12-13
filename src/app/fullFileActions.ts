@@ -56,9 +56,11 @@ export interface FullFileLayerFacts {
    * Why the layer's classes differ from the file: manual edits to source
    * classes (`edited`), or classes derived or cleared in the app (`derived`).
    * A derived layer's epoch also moves without a hand edit, so `edited` is set
-   * only for source classes. Absent when only `hasClassEdits` is known.
+   * only for source classes. `readFromFile`: derived codes as the file
+   * records them, unchanged since it was opened. Absent when only
+   * `hasClassEdits` is known.
    */
-  readonly classCauses?: { readonly edited: boolean; readonly derived: boolean };
+  readonly classCauses?: { readonly edited: boolean; readonly derived: boolean; readonly readFromFile?: boolean };
   /** The Export panel will write the classification channel. */
   readonly includeClassification: boolean;
   /** Saved findings kept for the layer; a reload clears them. */
@@ -269,7 +271,7 @@ export function layerFacts(input: {
   readonly file: { readonly size: number } | null;
   readonly reduced: boolean;
   readonly hasClassEdits: boolean;
-  readonly classCauses?: { readonly edited: boolean; readonly derived: boolean };
+  readonly classCauses?: { readonly edited: boolean; readonly derived: boolean; readonly readFromFile?: boolean };
   readonly includeClassification: boolean;
   readonly findings?: number;
   readonly inCompare?: boolean;
@@ -318,10 +320,12 @@ export interface ReloadPlan {
   readonly label: string;
   /** The confirm sentence, with the numbers. */
   readonly confirm: string;
+  /** What the reload clears for the layer, as the confirm states it; '' when nothing. */
+  readonly clears: string;
   readonly estimateBytes: number;
 }
 
-const NO_RELOAD: ReloadPlan = { show: false, allowed: false, target: 0, allPoints: false, label: '', confirm: '', estimateBytes: 0 };
+const NO_RELOAD: ReloadPlan = { show: false, allowed: false, target: 0, allPoints: false, label: '', confirm: '', clears: '', estimateBytes: 0 };
 
 /**
  * The reload target for a reduced layer: min(GPU ceiling, memory fit, declared
@@ -350,8 +354,9 @@ export function assessReload(f: FullFileLayerFacts | null, device: ReloadDevice)
   const shows = allPoints
     ? `Shows all ${compactPointCount(declared)} points. Needs about ${gb} (estimated). May run slower.`
     : `Shows ${compactPointCount(target)} of ${compactPointCount(declared)} points (still a sample). Needs about ${gb} (estimated). May run slower.`;
-  const confirm = [shows, reloadClears(f)].filter((t) => t !== '').join(' ');
-  const base = { show: true, target, allPoints, label, confirm, estimateBytes: plan.memoryEstimateBytes };
+  const clears = reloadClears(f);
+  const confirm = [shows, clears].filter((t) => t !== '').join(' ');
+  const base = { show: true, target, allPoints, label, confirm, clears, estimateBytes: plan.memoryEstimateBytes };
   const held = `${compactPointCount(f.resident)} of ${compactPointCount(declared)} points are loaded`;
   const ceiling = formatGb(memoryCeilingBytes(device.deviceMemoryGB, device.isMobile));
   if (f.hasClassEdits) {
@@ -375,14 +380,18 @@ export function assessReload(f: FullFileLayerFacts | null, device: ReloadDevice)
 
 /**
  * Why a reload is unavailable for a layer whose classes differ from its file.
- * An export that includes classification keeps the classes; a session file
- * does not save them. Neither makes them match the file, so the reload stays
- * unavailable afterwards too.
+ * An export that includes classification keeps the classes, and a session
+ * file stores them when they fit. Neither makes them match the file, so the
+ * reload stays unavailable afterwards too.
  */
 function classDiffersReason(f: FullFileLayerFacts): string {
   const c = f.classCauses ?? { edited: true, derived: false };
-  const cause = c.derived ? 'its classes were derived or cleared in the app, not read from the file' : 'it has manual class edits';
-  return `A reload reads the original file, so it is unavailable while this layer's classes differ from the file: ${cause}. Exporting with classification keeps them; a saved session does not.`;
+  const keep = 'Exporting with classification keeps them, and Save session stores them when they fit in the file.';
+  // Derived codes the file records, unchanged: they do not differ from it.
+  if (c.derived && c.readFromFile === true) return `A reload is not offered while this layer holds derived classes, even when they were read from the file. ${keep}`;
+  // Neither cause: a change was made and taken back (an Undo), which still counts.
+  const cause = c.derived ? "its classes were derived or cleared, not the producer's" : c.edited ? 'it has manual class edits' : 'its classes were changed in the app since it was opened';
+  return `A reload reads the original file, so it is unavailable while this layer's classes differ from the file: ${cause}. ${keep}`;
 }
 
 /** What a reload clears for the layer, as a sentence, or '' when nothing is held. */
@@ -470,6 +479,12 @@ export async function useReload(
   const now = reloadAvailability(target, device);
   if (!now.show || !now.allowed) {
     host.notify?.(now.allowed || !now.reason ? 'The layer changed while you confirmed, so the reload did not start.' : now.reason);
+    return now;
+  }
+  // The dialog named what the reload clears. Findings added or removed since
+  // (an add that finished while it was open) were never confirmed.
+  if (now.clears !== plan.clears) {
+    host.notify?.('The layer changed while you confirmed, so the reload did not start. Nothing was cleared.');
     return now;
   }
   await host.reload(target, now.target);

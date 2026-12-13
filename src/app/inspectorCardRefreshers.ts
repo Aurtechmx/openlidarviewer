@@ -15,6 +15,7 @@
 // returned object and otherwise behave exactly as before.
 import { withheldCount } from '../science/withheldPolicy';
 import { alignedFlags } from '../science/withheldCounts';
+import { truncationOf, type Truncation } from '../io/truncation';
 import type { Inspector } from '../ui/Inspector';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
 import { scanReportDensityPermitted } from '../analysis/modules/scanReport';
@@ -24,16 +25,26 @@ import {
   signalsForStreamingCloud,
 } from '../diagnostics/provenanceSignals';
 import {
+  onStreamingScopeBannerChange,
+  streamingScopeBannerShown,
   TERRAIN_METRIC_VERSION,
   type DerivedComplexity,
   type IntelCoverageMeta,
 } from '../terrain/datasetIntelligence';
+import type { GroundEvidence } from '../terrain/groundEvidence';
 import type { TerrainCoverageMode } from '../terrain/TerrainContracts';
 
 /** The slice of a finished terrain run the Dataset Intelligence card reads. */
 export interface TerrainRunCardFacts {
+  readonly drawnArea?: boolean;
+  /**
+   * Points the analysis was drawn from: the analysed basis the terrain report
+   * prints. The DTM's own count is the ground returns it rasterised.
+   */
+  readonly analysedPointCount?: number;
   readonly dtm: {
-    readonly analyzedPointCount: number;
+    /** Ground returns the DTM rasterised; the report's "Ground points", not the analysed count. */
+    readonly analyzedPointCount?: number;
     readonly coverageMode: TerrainCoverageMode;
     /** Per-cell coverage (2 measured, 1 interpolated) and confidence, for the measured-cell figure. */
     readonly coverage?: ArrayLike<number>;
@@ -42,9 +53,10 @@ export interface TerrainRunCardFacts {
   readonly quality: {
     /** Mean per-cell confidence, 0..100. */
     readonly meanCellConfidence: number;
-    /** Ground returns / all returns, 0..1 (NaN when unknown). */
+    /** Ground candidates the filter kept, 0..1 (NaN when unknown). */
     readonly groundPointRatio: number;
   };
+  readonly groundEvidence?: GroundEvidence;
 }
 import type { StreamingSourceKind } from '../render/streaming/StreamingSource';
 import { splitCellConfidence } from '../terrain/contour/terrainReadiness';
@@ -124,6 +136,12 @@ export interface InspectorCardRefreshers {
    * complexity) naturally resets the row.
    */
   noteTerrainComplexity(derived: DerivedComplexity | null): void;
+  /**
+   * Push the card again after something that can put the terrain result out
+   * of date (a class edit or Undo, a frame change, a clip change). While the
+   * result is out of date the card shows the summary from before the run.
+   */
+  refreshTerrainFreshness(): void;
 }
 
 /** The CRS fields the unit conversions below read. */
@@ -216,6 +234,8 @@ export function createInspectorCardRefreshers(
   resolvedCrs?: () =>
     | { readonly linearUnit?: string; readonly linearUnitToMetres?: number; readonly verticalUnitToMetres?: number }
     | null,
+  /** Whether the terrain result on screen is out of date. Omitted: never. */
+  terrainRunStale?: () => boolean,
 ): InspectorCardRefreshers {
   // The last summary pushed by the STREAMING refresher. Nulled by the static
   // refresher so a streamed-scan summary can never be merged onto a later
@@ -232,6 +252,19 @@ export function createInspectorCardRefreshers(
   // so a closed scan's cloud is not kept alive here. Replaced by every
   // attach-time refresh, like `lastSummary`.
   let lastExtent = new WeakMap<object, readonly [number, number, number]>();
+  // The summary as it stood before a terrain run folded its figures in, shown
+  // while that run's result is out of date. Reset by every attach-time refresh.
+  let preRunSummary: Parameters<Inspector['setDatasetIntelligence']>[0] | null = null;
+
+  // Every summary reaches the card with whether the terrain verdict on screen
+  // already states the streamed-in scope, so the card does not say it again.
+  function push(summary: Parameters<Inspector['setDatasetIntelligence']>[0]): void {
+    let stale = false;
+    try { stale = !!preRunSummary && !!terrainRunStale?.(); } catch { /* no panel yet */ }
+    const shown = stale && preRunSummary ? preRunSummary : summary;
+    inspector.setDatasetIntelligence({ ...shown, scopeStatedByBanner: streamingScopeBannerShown() });
+  }
+  onStreamingScopeBannerChange(() => { if (lastSummary) push(lastSummary); });
 
   // The panel renders whatever the shared store says, including a verdict that
   // arrives after the refresher below already ran: the shape router only decides
@@ -304,7 +337,7 @@ export function createInspectorCardRefreshers(
     readonly declaredPointCount?: number;
     readonly decodedPointCount?: number;
     readonly classificationFlags?: Uint8Array;
-    readonly metadata?: { crs?: { linearUnit?: string; linearUnitToMetres?: number; verticalUnitToMetres?: number } | null };
+    readonly metadata?: { crs?: { linearUnit?: string; linearUnitToMetres?: number; verticalUnitToMetres?: number } | null; truncation?: Truncation };
     bounds(): { min: [number, number, number]; max: [number, number, number] };
   }): void {
     // A static summary supersedes any remembered streaming one.
@@ -336,7 +369,13 @@ export function createInspectorCardRefreshers(
       // The source total is the larger of the header's declared count and the
       // pre-downsample decode count: a voxel-downsampled file with no header
       // total still holds fewer points than it decoded.
-      const sourceTotal = Math.max(declared ?? 0, cloud.decodedPointCount ?? 0);
+      // A truncated file's header total counts records the file does not hold,
+      // so its shortfall is a partial read, not a display sample: only the
+      // records read stand behind a stride.
+      const truncation = truncationOf(cloud);
+      const sourceTotal = truncation
+        ? Math.max(truncation.read, cloud.decodedPointCount ?? 0)
+        : Math.max(declared ?? 0, cloud.decodedPointCount ?? 0);
       const strided = sourceTotal > cloud.pointCount;
       const n = strided
         ? sourceTotal
@@ -352,8 +391,9 @@ export function createInspectorCardRefreshers(
         coverageMeta: {
           // A loader stride leaves only a display sample resident: the extent
           // is complete, the point set is not, so the row must not say "Full".
-          coverage: strided ? 'display-sample' : 'full',
-          sourceComplete: !strided,
+          coverage: strided ? 'display-sample' : truncation ? 'sampled' : 'full',
+          sourceComplete: !strided && !truncation,
+          ...(truncation ? { truncated: true } : {}),
           sourcePointCount: n,
           // What is actually resident (and what a run can walk) — the declared
           // header total stays on `sourcePointCount`.
@@ -373,11 +413,13 @@ export function createInspectorCardRefreshers(
         metricVersion: TERRAIN_METRIC_VERSION,
       };
       lastSummary = summary;
+      preRunSummary = null;
       lastExtent = new WeakMap([[cloud, extent]]);
-      inspector.setDatasetIntelligence(summary);
+      push(summary);
     } catch {
       // A cheap summary failure must never block load completion.
       lastSummary = null;
+      preRunSummary = null;
       lastExtent = new WeakMap();
       inspector.clearDatasetIntelligence();
     }
@@ -440,12 +482,14 @@ export function createInspectorCardRefreshers(
       };
       lastStreamingSummary = summary;
       lastSummary = summary;
+      preRunSummary = null;
       // A header with no extent has no volume in any frame: nothing to follow.
       lastExtent = extent ? new WeakMap([[cloud, extent]]) : new WeakMap();
-      inspector.setDatasetIntelligence(summary);
+      push(summary);
     } catch {
       lastStreamingSummary = null;
       lastSummary = null;
+      preRunSummary = null;
       lastExtent = new WeakMap();
       inspector.clearDatasetIntelligence();
     }
@@ -460,23 +504,26 @@ export function createInspectorCardRefreshers(
     // Only the unit-dependent figures move. What a finished terrain run folded
     // in (analysed points, coverage, confidence, ground share, complexity)
     // stays on the card.
-    const updated = { ...base, ...metresFigures(extent, resolvedCrs()) };
+    const metres = metresFigures(extent, resolvedCrs());
+    const updated = { ...base, ...metres };
+    if (preRunSummary) preRunSummary = { ...preRunSummary, ...metres };
     lastSummary = updated;
     if (lastStreamingSummary) lastStreamingSummary = updated;
-    inspector.setDatasetIntelligence(updated);
+    push(updated);
   }
 
   /** Merge run-fed fields onto the CURRENT summary (static or streaming). */
   function foldCoverageMeta(
     patch: Partial<IntelCoverageMeta>,
-    extra: { groundPointRatio?: number; engineRan?: boolean } = {},
+    extra: { groundEvidence?: GroundEvidence; engineRan?: boolean } = {},
   ): void {
     const base = lastSummary;
     if (!base?.coverageMeta) return;
+    if (!preRunSummary) preRunSummary = base;
     const updated = { ...base, ...extra, coverageMeta: { ...base.coverageMeta, ...patch } };
     lastSummary = updated;
     if (lastStreamingSummary) lastStreamingSummary = updated;
-    inspector.setDatasetIntelligence(updated);
+    push(updated);
   }
 
   function noteAnalyzedPointCount(count: number): void {
@@ -486,15 +533,15 @@ export function createInspectorCardRefreshers(
 
   function noteTerrainRun(run: TerrainRunCardFacts): void {
     const base = lastSummary?.coverageMeta;
-    if (!base) return;
-    const count = run.dtm.analyzedPointCount;
+    // A drawn area's figures describe that area, not the scan this card is about.
+    if (!base || run.drawnArea) return;
+    const count = run.analysedPointCount ?? Number.NaN;
     const mode = run.dtm.coverageMode;
     // Measured cells only: the pooled mean also averages interpolation support.
     const confidence =
       run.dtm.coverage && run.dtm.confidence
         ? splitCellConfidence(run.dtm.coverage, run.dtm.confidence).measured
         : Number.NaN;
-    const ground = run.quality.groundPointRatio;
     foldCoverageMeta(
       {
         ...(Number.isFinite(count) && count > 0 ? { analyzedPointCount: Math.round(count) } : {}),
@@ -509,17 +556,18 @@ export function createInspectorCardRefreshers(
             : mode,
         ...(Number.isFinite(confidence) ? { confidence } : {}),
       },
-      { engineRan: true, ...(Number.isFinite(ground) ? { groundPointRatio: ground } : {}) },
+      { engineRan: true, ...(run.groundEvidence ? { groundEvidence: run.groundEvidence } : {}) },
     );
   }
 
   function noteTerrainComplexity(derived: DerivedComplexity | null): void {
     const base = lastSummary;
     if (!base || !derived) return;
+    if (!preRunSummary) preRunSummary = base;
     const updated = { ...base, complexityDerived: derived };
     lastSummary = updated;
     if (lastStreamingSummary) lastStreamingSummary = updated;
-    inspector.setDatasetIntelligence(updated);
+    push(updated);
   }
 
   return {
@@ -531,5 +579,6 @@ export function createInspectorCardRefreshers(
     noteAnalyzedPointCount,
     noteTerrainRun,
     noteTerrainComplexity,
+    refreshTerrainFreshness: () => { if (lastSummary) push(lastSummary); },
   };
 }

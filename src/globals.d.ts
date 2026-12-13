@@ -15,7 +15,7 @@ declare const __APP_VERSION__: string;
 declare const __BUILD_IDENTITY__: {
   readonly version: string;
   readonly commit: string;
-  readonly dirty: boolean;
+  readonly dirty: boolean | null;
   readonly builtAt: string;
   readonly node: string;
   readonly channel: string;
@@ -44,10 +44,3 @@ declare const __OLV_DEV_FLAGS__: boolean;
  * Vitest, so readers check `typeof` first. See src/ui/embedPolicy.ts.
  */
 declare const __OLV_EMBED_ORIGINS__: string;
-
-/**
- * Inter is not part of the shipped bundle — the interface face is Olv Font
- * (`--font` in styles/01-tokens.css) with JetBrains Mono for monospace. This
- * declaration exists so a side-effect CSS import of it would still type-check.
- */
-declare module '@fontsource-variable/inter';

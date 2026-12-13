@@ -186,7 +186,7 @@ const summary = (over: Partial<SessionScanSummary> = {}): SessionScanSummary => 
   ...over,
 });
 
-describe('scanFactsFromStreaming — pure cloud→fingerprint adapter', () => {
+describe('scanFactsFromStreaming: pure cloud→fingerprint adapter', () => {
   it('derives extent spans from dataBounds and copies name / points / CRS', () => {
     const facts = scanFactsFromStreaming({
       name: 'scan.laz',
@@ -218,7 +218,7 @@ describe('scanFactsFromStreaming — pure cloud→fingerprint adapter', () => {
   });
 });
 
-describe('scanFactsFromStatic — pure cloud→fingerprint adapter', () => {
+describe('scanFactsFromStatic: pure cloud→fingerprint adapter', () => {
   it('derives extent spans from bounds and reads CRS from header metadata', () => {
     const facts = scanFactsFromStatic({
       name: 'a.las',
@@ -303,7 +303,7 @@ describe('scanFactsFromStatic — pure cloud→fingerprint adapter', () => {
     expect(facts.sourcePoints).toBe(7);
   });
 
-  it('leaves width/depth/height on the DECIMATED bounds — a documented residual', () => {
+  it('leaves width/depth/height on the DECIMATED bounds: a documented residual', () => {
     // A source/header extent is NOT reachable here: the LAS/LAZ header min/max
     // are read at load but consumed for the origin and never persisted onto the
     // cloud, and adding that plumbing across every loader is out of scope. So
@@ -321,7 +321,7 @@ describe('scanFactsFromStatic — pure cloud→fingerprint adapter', () => {
   });
 });
 
-describe('importSession — malformed / wrong-shape input routes to the drop zone', () => {
+describe('importSession: malformed / wrong-shape input routes to the drop zone', () => {
   it('reports invalid JSON without touching the scene', async () => {
     const { deps, calls } = makeDeps();
     await importSession(asFile('not json{'), {}, deps);
@@ -346,7 +346,7 @@ describe('importSession — malformed / wrong-shape input routes to the drop zon
   });
 });
 
-describe('importSession — restore with no cloud loaded', () => {
+describe('importSession: restore with no cloud loaded', () => {
   it('applies the verbatim geometry and tells the user to drop the source scan', async () => {
     const { deps, calls } = makeDeps();
     await importSession(
@@ -382,7 +382,7 @@ describe('importSession — restore with no cloud loaded', () => {
     const { deps, calls } = makeDeps();
     await importSession(asFile(sessionJson()), {}, deps);
     // 1 measurement + 0 annotations + 1 view = 2 items.
-    expect(calls.showToast).toHaveBeenCalledWith(expect.stringContaining('Session restored — 2 items'));
+    expect(calls.showToast).toHaveBeenCalledWith(expect.stringContaining('Session restored: 2 items'));
   });
 
   it('discloses a stale producing version', async () => {
@@ -392,7 +392,7 @@ describe('importSession — restore with no cloud loaded', () => {
   });
 });
 
-describe('importSession — scan-identity gate against a loaded cloud', () => {
+describe('importSession: scan-identity gate against a loaded cloud', () => {
   const loadedStreaming: StreamingOpts = {
     name: 'loaded.laz',
     sourcePointCount: 1000,
@@ -408,6 +408,18 @@ describe('importSession — scan-identity gate against a loaded cloud', () => {
     );
     expect(calls.showToast).toHaveBeenCalledWith(expect.stringContaining('different scan'));
     expect(calls.loadMeasurements).not.toHaveBeenCalled();
+  });
+
+  it('names the scan to load in plain sentences, without a dash', async () => {
+    const { deps, calls } = makeDeps({ streaming: loadedStreaming });
+    await importSession(
+      asFile(sessionJson({ scanSummary: summary({ fileName: 'survey.las', width: 100, depth: 100 }) })),
+      {},
+      deps,
+    );
+    const said = calls.showToast.mock.calls.map((c) => String(c[0])).find((t) => t.includes('different scan'));
+    expect(said).toMatch(/^This session was captured over a different scan \(.+\), so it was not applied\. It will be applied when “survey\.las” opens\.$/);
+    expect(said).not.toContain('—');
   });
 
   it('applies a strong match and discloses a geometry realignment', async () => {
@@ -465,7 +477,7 @@ describe('importSession — scan-identity gate against a loaded cloud', () => {
   });
 });
 
-describe('importSession — per-scan spatial-metadata guard (roadmap P1 #5)', () => {
+describe('importSession: per-scan spatial-metadata guard', () => {
   // A resolved CRS the session carries; the serializer/parser round-trips it and
   // the restore tries to re-apply it as the author's override.
   const resolvedCrs = (over: Partial<ResolvedCrs> = {}): ResolvedCrs => ({
@@ -543,7 +555,7 @@ describe('importSession — per-scan spatial-metadata guard (roadmap P1 #5)', ()
     expect(calls.setCrsOverride.mock.calls[0][0].override).toMatchObject({ epsg: null, kind: 'local' });
   });
 
-  it('keeps the file’s CRS when the session declares none — no override, no conflict', async () => {
+  it('keeps the file’s CRS when the session declares none: no override, no conflict', async () => {
     const { deps, calls } = makeDeps({ streaming: strongStreaming({ epsg: 32613 }) });
     await importSession(asFile(sessionJson({ scanSummary: strongSummary() })), {}, deps);
     expect(calls.loadMeasurements).toHaveBeenCalledTimes(1);
@@ -568,7 +580,7 @@ describe('importSession — per-scan spatial-metadata guard (roadmap P1 #5)', ()
     expect(warn).toMatch(/foot/);
   });
 
-  it('REFUSES a Z-up session dropped onto a Y-up scan — no measurements under the wrong frame', async () => {
+  it('REFUSES a Z-up session dropped onto a Y-up scan: no measurements under the wrong frame', async () => {
     // The headline FIX A case. A Y-up mesh format (GLB) is loaded; the session
     // was captured Z-up. Extents match so the identity gate returns strong, so
     // the OLD code rebased and attached the measurements, then fired a toast that
@@ -598,9 +610,11 @@ describe('importSession — per-scan spatial-metadata guard (roadmap P1 #5)', ()
     expect(warn).toBeTruthy();
     expect(warn).toMatch(/up-axis/);
     expect(warn).toMatch(/Y-up/);
+    expect(warn).toContain('), so it was not applied. ');
+    expect(warn).not.toContain('—');
   });
 
-  it('regression guard — a fully matching session (axis, unit, CRS all agree) STILL restores everything', async () => {
+  it('a fully matching session (axis, unit, CRS agree) restores everything', async () => {
     // The clean-restore path FIX A must leave byte-for-byte intact: no conflict,
     // so the preflight falls through and every piece of state is committed and
     // the CRS override round-trips, exactly as before.
@@ -636,7 +650,7 @@ describe('importSession — per-scan spatial-metadata guard (roadmap P1 #5)', ()
   });
 });
 
-describe('importSession — whole-file byte ceiling (OOM hardening)', () => {
+describe('importSession: whole-file byte ceiling (OOM hardening)', () => {
   it('rejects an over-size session file before reading or mutating anything', async () => {
     const { deps, calls } = makeDeps();
     const text = vi.fn(async () => sessionJson());
@@ -672,7 +686,7 @@ describe('importSession — whole-file byte ceiling (OOM hardening)', () => {
   });
 });
 
-describe('importSession — persisted user CRS override round-trip (FIX 2)', () => {
+describe('importSession: persisted user CRS override round-trip (FIX 2)', () => {
   const baseCrs = (over: Partial<ResolvedCrs> = {}): ResolvedCrs => ({
     kind: 'projected', name: 'NAD83 / UTM 13N', epsg: 32613,
     linearUnit: 'metre', linearUnitToMetres: 1,
@@ -689,7 +703,7 @@ describe('importSession — persisted user CRS override round-trip (FIX 2)', () 
   const noConflict = (calls: { showToast: { mock: { calls: unknown[][] } } }) =>
     calls.showToast.mock.calls.every((c) => !/conflicts with this scan/.test(c[0] as string));
 
-  it('Test 1 — a confirmed user override on a strong same-scan match restores B over the file A', async () => {
+  it('Test 1: a confirmed user override on a strong same-scan match restores B over the file A', async () => {
     const { deps, calls } = makeDeps({ streaming: loaded({ epsg: 32614 }) });
     await importSession(asFile(sessionJson({ crs: userOverride({ epsg: 32613 }), scanSummary: strongSummary() })), {}, deps);
     expect(calls.setCrsOverride).toHaveBeenCalledTimes(1);
@@ -698,7 +712,7 @@ describe('importSession — persisted user CRS override round-trip (FIX 2)', () 
     expect(noConflict(calls)).toBe(true);
   });
 
-  it('Test 2 — a CRS difference without an explicit confirmed override keeps the hard refusal', async () => {
+  it('Test 2: a CRS difference without an explicit confirmed override keeps the hard refusal', async () => {
     const { deps, calls } = makeDeps({ streaming: loaded({ epsg: 32614 }) });
     await importSession(asFile(sessionJson({ crs: userOverride({ epsg: 32613, userConfirmed: false }), scanSummary: strongSummary() })), {}, deps);
     expect(calls.setCrsOverride).not.toHaveBeenCalled();
@@ -706,21 +720,21 @@ describe('importSession — persisted user CRS override round-trip (FIX 2)', () 
     expect(noConflict(calls)).toBe(false);
   });
 
-  it('Test 3 — a persisted override never bypasses scan identity (different scan refused)', async () => {
+  it('Test 3: a persisted override never bypasses scan identity (different scan refused)', async () => {
     const { deps, calls } = makeDeps({ streaming: loaded({ epsg: 32614 }) });
     await importSession(asFile(sessionJson({ crs: userOverride({ epsg: 32613 }), scanSummary: summary({ width: 500, depth: 500, height: 200, sourcePoints: 9_000_000 }) })), {}, deps);
     expect(calls.setCrsOverride).not.toHaveBeenCalled();
     expect(calls.loadMeasurements).not.toHaveBeenCalled();
   });
 
-  it('Test 4 — a partial match with Apply anyway does not gain the strong-override exception', async () => {
+  it('Test 4: a partial match with Apply anyway does not gain the strong-override exception', async () => {
     const { deps, calls } = makeDeps({ streaming: { ...loaded({ epsg: 32614 }), sourcePointCount: 2000 } });
     await importSession(asFile(sessionJson({ crs: userOverride({ epsg: 32613 }), scanSummary: strongSummary() })), { skipScanConfirm: true }, deps);
     expect(calls.setCrsOverride).not.toHaveBeenCalled();
     expect(calls.loadMeasurements).not.toHaveBeenCalled();
   });
 
-  it('Test 5 — an up-axis conflict still refuses even with a valid persisted override', async () => {
+  it('Test 5: an up-axis conflict still refuses even with a valid persisted override', async () => {
     // A Y-up mesh format (glb); the session claims Z-up — a real axis conflict a
     // CRS picker can never resolve. Streaming carries no declared axis, so this
     // case needs a static, format-typed scan.
@@ -732,21 +746,21 @@ describe('importSession — persisted user CRS override round-trip (FIX 2)', () 
     expect(noConflict(calls)).toBe(false);
   });
 
-  it('Test 6 — a horizontal-unit difference that belongs to the override restores', async () => {
+  it('Test 6: a horizontal-unit difference that belongs to the override restores', async () => {
     const { deps, calls } = makeDeps({ streaming: loaded({ epsg: 32614, linearUnit: 'metre' }) });
     await importSession(asFile(sessionJson({ crs: userOverride({ epsg: 2225, linearUnit: 'us-survey-foot', name: 'State Plane (ft)' }), scanSummary: strongSummary() })), {}, deps);
     expect(calls.setCrsOverride).toHaveBeenCalledTimes(1);
     expect(calls.setCrsOverride.mock.calls[0][0].override).toMatchObject({ epsg: 2225 });
   });
 
-  it('Test 7 — a persisted Local override restores without resurrecting the source CRS', async () => {
+  it('Test 7: a persisted Local override restores without resurrecting the source CRS', async () => {
     const { deps, calls } = makeDeps({ streaming: loaded({ epsg: 32614 }) });
     await importSession(asFile(sessionJson({ crs: userOverride({ kind: 'local', epsg: undefined, linearUnit: 'unknown', name: 'Local coordinates (no CRS)' }), scanSummary: strongSummary() })), {}, deps);
     expect(calls.setCrsOverride).toHaveBeenCalledTimes(1);
     expect(calls.setCrsOverride.mock.calls[0][0].override).toMatchObject({ epsg: null, kind: 'local' });
   });
 
-  it('Test 8 — streaming restore supplies the source detected CRS to setCrsOverride, not undefined', async () => {
+  it('Test 8: streaming restore supplies the source detected CRS to setCrsOverride, not undefined', async () => {
     const { deps, calls } = makeDeps({ streaming: loaded({ epsg: 32614 }) });
     await importSession(asFile(sessionJson({ crs: userOverride({ epsg: 32613 }), scanSummary: strongSummary() })), {}, deps);
     expect(calls.setCrsOverride).toHaveBeenCalledTimes(1);
@@ -755,7 +769,7 @@ describe('importSession — persisted user CRS override round-trip (FIX 2)', () 
     expect(detected?.epsg).toBe(32614);
   });
 
-  it('Test 9 — a confirmed override whose EPSG is out of range is not restored', async () => {
+  it('Test 9: a confirmed override whose EPSG is out of range is not restored', async () => {
     const { deps, calls } = makeDeps({ streaming: loaded() });
     await importSession(asFile(sessionJson({ crs: userOverride({ epsg: 163684 }), scanSummary: strongSummary() })), {}, deps);
     expect(calls.loadMeasurements).toHaveBeenCalled();
@@ -843,7 +857,7 @@ describe('importSession — persisted user CRS override round-trip (FIX 2)', () 
   const catalogueCrs = (over: Partial<ResolvedCrs> = {}): ResolvedCrs =>
     baseCrs({ epsg: 26913, name: 'NAD83 / UTM zone 13N', source: 'catalog-tile', assertedBy: 'Planetary Computer STAC', confidence: 'medium', userConfirmed: false, ...over });
 
-  it('Test 9 — a catalogue-sourced session CRS that differs from the file is refused like any other', async () => {
+  it('Test 9: a catalogue-sourced session CRS that differs from the file is refused like any other', async () => {
     const { deps, calls } = makeDeps({ streaming: loaded({ epsg: 6342 }) });
     await importSession(asFile(sessionJson({ crs: catalogueCrs(), scanSummary: strongSummary() })), {}, deps);
     expect(calls.setCrsOverride).not.toHaveBeenCalled();
@@ -851,7 +865,7 @@ describe('importSession — persisted user CRS override round-trip (FIX 2)', () 
     expect(noConflict(calls)).toBe(false);
   });
 
-  it('Test 10 — a catalogue-sourced session CRS is not restored as a user override', async () => {
+  it('Test 10: a catalogue-sourced session CRS is not restored as a user override', async () => {
     const { deps, calls } = makeDeps({ streaming: loaded() });
     await importSession(asFile(sessionJson({ crs: catalogueCrs(), scanSummary: strongSummary() })), {}, deps);
     expect(calls.loadMeasurements).toHaveBeenCalled();
@@ -860,7 +874,7 @@ describe('importSession — persisted user CRS override round-trip (FIX 2)', () 
   });
 });
 
-describe('importSession — a committed restore survives a disclosure that cannot load', () => {
+describe('importSession: a committed restore survives a disclosure that cannot load', () => {
   // The manifest disclosure is explicitly allowed to be absent: an absent,
   // legacy or tampered manifest still restores every measurement. It is loaded
   // from a lazy chunk AFTER the restore has been committed, so a chunk that
@@ -887,7 +901,7 @@ describe('importSession — a committed restore survives a disclosure that canno
   });
 });
 
-describe('importSession — a scan opened into an empty scene mid-import', () => {
+describe('importSession: a scan opened into an empty scene mid-import', () => {
   it('matches the session against that scan instead of attaching it verbatim', async () => {
     const mod = await import('../src/lazyChunks');
     const { deps, calls } = makeDeps();

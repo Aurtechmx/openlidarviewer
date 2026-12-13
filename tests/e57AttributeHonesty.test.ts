@@ -20,7 +20,7 @@ import type { E57ScanData } from '../src/io/e57/parseE57';
 import { loadE57 } from '../src/io/loadE57';
 import { LoadError } from '../src/io/loadErrors';
 import { toCsv, toXyz } from '../src/io/exporters';
-import { intensityNormalisationLine } from '../src/model/PointCloud';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, intensityNormalisationLine } from '../src/model/PointCloud';
 import { convertCloud } from '../src/convert/convertCloud';
 import { READ_EVERY_RECORD, scan, parseResult } from './helpers/e57ScanFixtures';
 
@@ -161,7 +161,7 @@ describe('loadE57 — intensity normalisation is recorded', () => {
 });
 
 describe('loadE57 — channels present in only some merged scans', () => {
-  it('names each dropped channel and the scans that lack it', async () => {
+  it('names each partial channel and the scans that lack it', async () => {
     mockedParse.mockReturnValue(
       parseResult([
         scan('A', 1, {
@@ -179,8 +179,15 @@ describe('loadE57 — channels present in only some merged scans', () => {
       ]),
     );
     const cloud = await load();
-    expect(cloud.intensity).toBeUndefined();
-    expect(cloud.colors).toBeUndefined();
+    // Colour, intensity and classification are kept for scan A; B's point is
+    // marked as having no colour or intensity, and is class 0.
+    expect(Array.from(cloud.intensity!)).toHaveLength(2);
+    expect(cloud.colors).toBeDefined();
+    expect(Array.from(cloud.attributeInvalid!)).toEqual([0, ATTR_COLOUR_INVALID | ATTR_INTENSITY_INVALID]);
+    expect(Array.from(cloud.classification!)).toEqual([2, 0]);
+    // Normals have no missing marker: left out, and recorded as a loss.
+    expect(cloud.normals).toBeUndefined();
+    expect(cloud.metadata?.spectral?.channelGaps).toEqual([{ channel: 'normals', measured: 1, without: 1 }]);
     const w = cloud.metadata?.loadWarnings ?? [];
     for (const ch of ['colour', 'intensity', 'classification', 'normals']) {
       const hit = w.find((l) => l.includes(`${ch} channel`));

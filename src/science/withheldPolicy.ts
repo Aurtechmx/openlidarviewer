@@ -38,6 +38,8 @@
  *     floor-plan, routing and field-simulation paths. The DTM records that it
  *     excluded them, or that it could not know because the cloud carried no
  *     flags channel.
+ *   - the drawn-area COPC read (`copcAreaReader.ts`), which counts the ones
+ *     inside the polygon.
  *   - the lasso volume walk (`lassoVolumeCompute.ts`), which records how many
  *     it dropped.
  *   - the polygon cut/fill volume (`volume.ts`, `assembleVolumePositions`,

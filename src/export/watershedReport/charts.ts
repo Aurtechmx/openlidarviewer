@@ -21,6 +21,9 @@ import type { ReportFonts } from '../sheetKit/fonts';
 
 /** Dash pattern of the profile where the ground was interpolated. */
 export const PROFILE_INTERPOLATED_DASH: readonly number[] = [3, 2.5];
+/** Dash pattern of the ground trace where the ground was interpolated. */
+export const PROFILE_GROUND_INTERPOLATED_DASH: readonly number[] = [1.6, 1.6];
+const GROUND_WIDTH = 1.1;
 const SLOPE_LINE_DASH = [1.2, 1.8];
 
 const TITLE = 12;
@@ -231,6 +234,32 @@ function clamp01(v: number): number {
 
 // --- Channel profile ----------------------------------------------------------
 
+/**
+ * The ground trace: one path per run of stations with a ground height and the
+ * same support. A station with no ground height ends the run, so the line
+ * breaks there; a change of support joins at the midpoint, as on the filled trace.
+ */
+function drawGroundTrace(page: PDFPage, xs: Float64Array, groundM: Float64Array, interpolated: Uint8Array, Y: (z: number) => number): void {
+  const n = xs.length;
+  const has = (k: number) => Number.isFinite(groundM[k]!);
+  const pt = (k: number): [number, number] => [xs[k]!, Y(groundM[k]!)];
+  const mid = (a: number, b: number): [number, number] => [(xs[a]! + xs[b]!) / 2, (Y(groundM[a]!) + Y(groundM[b]!)) / 2];
+  let i = 0;
+  while (i < n) {
+    if (!has(i)) { i++; continue; }
+    const flag = interpolated[i] === 1;
+    let j = i;
+    while (j + 1 < n && has(j + 1) && (interpolated[j + 1] === 1) === flag) j++;
+    const run: [number, number][] = [i > 0 && has(i - 1) ? mid(i - 1, i) : pt(i)];
+    for (let k = i; k <= j; k++) run.push(pt(k));
+    run.push(j < n - 1 && has(j + 1) ? mid(j, j + 1) : pt(j));
+    // A lone station between two gaps still shows, as a short level tick.
+    if (i === j && run.every(([x]) => x === xs[i])) run.push([xs[i]! + 1.5, Y(groundM[i]!)]);
+    strokePath(page, run, { color: PALETTE.earth, width: GROUND_WIDTH, ...(flag ? { dash: PROFILE_GROUND_INTERPOLATED_DASH } : {}), round: !flag });
+    i = j + 1;
+  }
+}
+
 /** Vertical exaggeration: the largest 1-2-5 factor at which the profile fits the plot. */
 export function verticalExaggeration(lengthM: number, reliefM: number, plotW: number, plotH: number): number {
   if (!(lengthM > 0) || !(reliefM > 0)) return 1;
@@ -243,7 +272,14 @@ function veText(loc: ReportLocale, ve: number): string {
   return formatNumber(loc.numberStyle, ve, digits);
 }
 
-export function drawChannelProfile(page: PDFPage, box: Box, ch: MainChannel, loc: ReportLocale, fonts: ReportFonts): void {
+/**
+ * The main-channel profile. With a ground (`profile.groundM`), the original
+ * DTM is drawn beside the filled drainage surface on the same reference,
+ * dashed where it was interpolated and broken where a station has no ground
+ * height, and a small legend names the two traces. `filled` is false for a
+ * raw run, whose routed surface was not filled: its key says so.
+ */
+export function drawChannelProfile(page: PDFPage, box: Box, ch: MainChannel, loc: ReportLocale, fonts: ReportFonts, filled = true): void {
   const { distanceM, elevationM, interpolated } = ch.profile;
   const n = distanceM.length;
   let ok = n >= 2;
@@ -254,6 +290,8 @@ export function drawChannelProfile(page: PDFPage, box: Box, ch: MainChannel, loc
     if (!Number.isFinite(z) || !Number.isFinite(distanceM[i]!)) ok = false;
     else { zMin = Math.min(zMin, z); zMax = Math.max(zMax, z); }
   }
+  const groundM = ok && ch.profile.groundM?.some((g) => Number.isFinite(g)) ? ch.profile.groundM : null;
+  if (groundM) for (const g of groundM) if (Number.isFinite(g)) { zMin = Math.min(zMin, g); zMax = Math.max(zMax, g); }
   const L = ok ? distanceM[n - 1]! - distanceM[0]! : 0;
   if (!ok || !(L > 0)) {
     const top = chartHeader(page, box, t(loc.lang, 'figures.profile'), '', fonts);
@@ -310,6 +348,7 @@ export function drawChannelProfile(page: PDFPage, box: Box, ch: MainChannel, loc
     strokePath(page, run, { color: PALETTE.water, width: 1.8, ...(flag ? { dash: PROFILE_INTERPOLATED_DASH } : {}), round: !flag });
     i = j + 1;
   }
+  if (groundM) drawGroundTrace(page, distanceM.map((d) => X(d)), groundM, interpolated, Y);
 
   // 10 % and 85 % of the length, measured upstream from the outlet.
   const at = (dFromDivide: number) => {
@@ -344,16 +383,24 @@ export function drawChannelProfile(page: PDFPage, box: Box, ch: MainChannel, loc
     drawRuns(page, s, lx, ly, { font: fonts.bodyBold, size: 9.8, color: PALETTE.ink }, fonts);
   }
 
-  // Key for the 10-85 chord, top right of the plot.
-  if ('value' in ch.slope1085) {
-    const s = `${t(loc.lang, 'figures.slope1085')} ${formatNumber(loc.numberStyle, ch.slope1085.value * 100, 1)}\u00a0%`;
-    const sz = fitSize(s, fonts.body, 9.8, p.w - 40, fonts);
-    const w = widthOf(s, fonts.body, sz, fonts);
+  // Keys, top right of the plot: the 10-85 chord, then the two traces when the ground is drawn.
+  let ky = p.y + p.h - TICK - 14;
+  const key = (label: string, sample: (x0: number, x1: number, y: number) => void): void => {
+    const sz = fitSize(label, fonts.body, 9.8, p.w - 40, fonts);
+    const w = widthOf(label, fonts.body, sz, fonts);
     const kx = p.x + p.w - w - 6;
-    const ky = p.y + p.h - TICK - 14;
     page.drawRectangle({ x: kx - 20, y: ky - 3, width: w + 24, height: sz + 5, color: PALETTE.paper, opacity: 0.9 });
-    page.drawLine({ start: { x: kx - 17, y: ky + sz * 0.35 }, end: { x: kx - 4, y: ky + sz * 0.35 }, thickness: 0.8, color: PALETTE.ink2, dashArray: SLOPE_LINE_DASH });
-    drawRuns(page, s, kx, ky, { font: fonts.body, size: sz, color: PALETTE.ink2 }, fonts);
+    sample(kx - 17, kx - 4, ky + sz * 0.35);
+    drawRuns(page, label, kx, ky, { font: fonts.body, size: sz, color: PALETTE.ink2 }, fonts);
+    ky -= sz + 6;
+  };
+  if ('value' in ch.slope1085) {
+    key(`${t(loc.lang, 'figures.slope1085')} ${formatNumber(loc.numberStyle, ch.slope1085.value * 100, 1)}\u00a0%`, (x0, x1, y) =>
+      page.drawLine({ start: { x: x0, y }, end: { x: x1, y }, thickness: 0.8, color: PALETTE.ink2, dashArray: SLOPE_LINE_DASH }));
+  }
+  if (groundM) {
+    key(t(loc.lang, filled ? 'chart.profile.filled' : 'chart.profile.routed'), (x0, x1, y) => page.drawLine({ start: { x: x0, y }, end: { x: x1, y }, thickness: 1.8, color: PALETTE.water }));
+    key(t(loc.lang, 'chart.profile.ground'), (x0, x1, y) => strokePath(page, [[x0, y], [x1, y]], { color: PALETTE.earth, width: GROUND_WIDTH }));
   }
 
   // Outlet ring at the downstream end.

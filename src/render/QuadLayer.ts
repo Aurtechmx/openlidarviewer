@@ -9,7 +9,13 @@
  * builder already computed; it never reads a run's arrays to decide anything.
  */
 
-import * as THREE from 'three/webgpu';
+import {
+  BufferAttribute,
+  BufferGeometry,
+  DoubleSide,
+  Mesh,
+  MeshBasicMaterial,
+} from 'three/webgpu';
 import type { SceneOverlayHost } from './sceneLineOverlay';
 
 /** The buffer shape every caller's mesh builder produces. */
@@ -28,13 +34,13 @@ export interface QuadLayerBuffers {
 export class QuadLayer {
   private readonly _host: SceneOverlayHost;
   private readonly _opacity: number;
-  private _mesh: THREE.Mesh | null = null;
-  private _geometry: THREE.BufferGeometry | null = null;
-  private _material: THREE.MeshBasicMaterial | null = null;
+  private _mesh: Mesh | null = null;
+  private _geometry: BufferGeometry | null = null;
+  private _material: MeshBasicMaterial | null = null;
   // Attach state is tracked here rather than read off `mesh.parent`: a host
   // is only guaranteed to satisfy `add`/`remove`/`requestFrame` (the same
   // narrow contract `SceneLineOverlay` documents), not to be a real
-  // `THREE.Object3D` that sets `.parent` as a side effect of `add`.
+  // `Object3D` that sets `.parent` as a side effect of `add`.
   private _attached = false;
   private _cells: number | null = null;
 
@@ -56,20 +62,20 @@ export class QuadLayer {
   set(buffers: QuadLayerBuffers): void {
     this._cells = buffers.cellsDrawn ?? null;
     if (!this._material) {
-      const material = new THREE.MeshBasicMaterial();
+      const material = new MeshBasicMaterial();
       material.vertexColors = true;
       material.transparent = true;
       material.opacity = this._opacity;
       material.depthWrite = false;
-      material.side = THREE.DoubleSide;
+      material.side = DoubleSide;
       this._material = material;
     }
-    if (!this._geometry) this._geometry = new THREE.BufferGeometry();
-    this._geometry.setAttribute('position', new THREE.BufferAttribute(buffers.verts, 3));
-    this._geometry.setAttribute('color', new THREE.BufferAttribute(buffers.colors, 3));
-    this._geometry.setIndex(buffers.index ? new THREE.BufferAttribute(buffers.index, 1) : null);
+    if (!this._geometry) this._geometry = new BufferGeometry();
+    this._geometry.setAttribute('position', new BufferAttribute(buffers.verts, 3));
+    this._geometry.setAttribute('color', new BufferAttribute(buffers.colors, 3));
+    this._geometry.setIndex(buffers.index ? new BufferAttribute(buffers.index, 1) : null);
     if (!this._mesh) {
-      this._mesh = new THREE.Mesh(this._geometry, this._material);
+      this._mesh = new Mesh(this._geometry, this._material);
       this._mesh.frustumCulled = false;
       this._mesh.renderOrder = this._renderOrder;
     }

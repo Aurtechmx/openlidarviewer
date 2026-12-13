@@ -104,9 +104,10 @@ export const SUITES = Object.freeze([
     tiers: ['quick', 'verify'],
     required: true,
     claim: 'an extracted release archive resolves every link, import and documented script with no repository around it',
-    // A Git-free source extraction has no repository to build the archive
-    // from. The script then writes `skipped: true` with the way to run it,
-    // and the battery records the suite as skipped, never as a pass.
+    // A Git-free source extraction is checked as the files its verified
+    // inventory lists. When its files no longer match, the script writes
+    // `skipped: true` with the way to run it and exits 1, so the battery
+    // records the suite as failed, never as a pass.
     resultFile: 'release/archive-portability.json',
   },
   {

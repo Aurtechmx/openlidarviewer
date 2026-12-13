@@ -26,6 +26,16 @@ export function handleHitRadius(coarsePointer: boolean): number {
   return coarsePointer ? 22 : 12;
 }
 
+/** How far a measure click searches for a snap target (CSS px); wider under a finger. */
+export function snapRadiusPx(coarsePointer: boolean): number {
+  return coarsePointer ? 24 : 14;
+}
+
+/** A click this close to a closable draft's first vertex finishes it (CSS px); wider under a finger. */
+export function closeRadiusPx(coarsePointer: boolean): number {
+  return coarsePointer ? 28 : 16;
+}
+
 export interface TapPoint {
   readonly x: number;
   readonly y: number;
@@ -110,4 +120,26 @@ export type DoubleClickAction = 'finish' | 'focus' | 'none';
 export function doubleClickAction(mode: ToolMode, paused: boolean): DoubleClickAction {
   if (mode === 'none' || paused) return 'focus';
   return mode === 'measure' ? 'finish' : 'none';
+}
+
+/** The parts of a keydown {@link escapeExitsTool} reads. */
+interface EscapeKeyLike {
+  readonly code: string;
+  readonly defaultPrevented: boolean;
+  readonly target: EventTarget | null;
+}
+
+/**
+ * Whether a window keydown should leave the active tool. Esc typed in a text
+ * field belongs to that field (a name edit backs out, the draft stays), and an
+ * Esc another control already used is not also a tool exit. The field check
+ * walks up the target, so a caret inside a contenteditable counts.
+ */
+export function escapeExitsTool(e: EscapeKeyLike, mode: ToolMode): boolean {
+  if (e.code !== 'Escape' || mode === 'none' || e.defaultPrevented) return false;
+  type Node = { tagName?: string; isContentEditable?: boolean; parentElement?: Node | null };
+  for (let n = e.target as Node | null; n; n = n.parentElement ?? null) {
+    if (n.tagName === 'INPUT' || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT' || n.isContentEditable === true) return false;
+  }
+  return true;
 }

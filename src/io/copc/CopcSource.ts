@@ -19,6 +19,8 @@ import { readLasCrsLocation, resolveLasCrs } from '../crs';
 import { parseHierarchyPage, MAX_COPC_NODE_BYTES } from './copcHierarchy';
 import type { HierarchyPage } from './copcHierarchy';
 import { fingerprintParts } from '../sourceFingerprint';
+import { readExtraBytesRecord } from '../lasExtraBytes';
+import { readClassLookupRecord, type ClassLookupEntry } from '../lasClassLookup';
 import type {
   CopcMetadata,
   OctreeCube,
@@ -52,6 +54,13 @@ export class CopcSource {
    * read (`olvsrc1-copc:`), or null when Web Crypto is unavailable.
    */
   readonly sourceDigest: string | null;
+  /**
+   * The LASF_Spec record 4 (Extra Bytes) payload among the VLRs in the head
+   * slice, or null when the file has none there. A file export carries it.
+   */
+  readonly extraBytesRecord: Uint8Array | null;
+  /** The LASF_Spec record 0 (Classification Lookup) entries in the head slice, or null. */
+  readonly classLookup: readonly ClassLookupEntry[] | null;
 
   private constructor(
     range: RangeSource,
@@ -60,6 +69,8 @@ export class CopcSource {
     rootPage: HierarchyPage,
     size: number,
     sourceDigest: string | null,
+    extraBytesRecord: Uint8Array | null = null,
+    classLookup: readonly ClassLookupEntry[] | null = null,
   ) {
     this._range = range;
     this._metadata = metadata;
@@ -67,6 +78,8 @@ export class CopcSource {
     this._rootPage = rootPage;
     this._size = size;
     this.sourceDigest = sourceDigest;
+    this.extraBytesRecord = extraBytesRecord;
+    this.classLookup = classLookup;
   }
 
   /**
@@ -100,7 +113,7 @@ export class CopcSource {
         'malformed-file',
         `COPC root hierarchy (offset ${metadata.info.rootHierOffset}, ` +
           `${metadata.info.rootHierSize} bytes) runs past the end of the file ` +
-          `(${size} bytes) — the file appears truncated.`,
+          `(${size} bytes): the file appears truncated.`,
       );
     }
 
@@ -143,7 +156,24 @@ export class CopcSource {
     // hierarchy page, which lists every node's offset, size and point count.
     const sourceDigest = await fingerprintParts('copc', size, [new Uint8Array(head), new Uint8Array(rootBuffer)]);
 
-    return new CopcSource(range, metadata, cube, rootPage, size, sourceDigest);
+    const headView = new DataView(head);
+    const extraBytesRecord = readExtraBytesRecord(head, headView.getUint16(94, true), headView.getUint32(100, true));
+    const classLookup = readClassLookupRecord(head, headView.getUint16(94, true), headView.getUint32(100, true));
+    return new CopcSource(range, metadata, cube, rootPage, size, sourceDigest, extraBytesRecord, classLookup);
+  }
+
+  /** The local file this was opened from, or null for a remote one. */
+  get localFile(): File | null {
+    return this._range.file ?? null;
+  }
+
+  /** {@link sourceDigest} taken again from the source as it is now. */
+  async rereadDigest(signal?: AbortSignal): Promise<string | null> {
+    const size = await this._range.size();
+    const { rootHierOffset, rootHierSize } = this._metadata.info;
+    const head = await this._range.readRange(0, Math.min(HEAD_BYTES, size), signal);
+    const root = await this._range.readRange(rootHierOffset, rootHierSize, signal);
+    return fingerprintParts('copc', size, [new Uint8Array(head), new Uint8Array(root)]);
   }
 
   /** The parsed COPC metadata — LAS header facts and the `info` VLR. */
@@ -177,7 +207,7 @@ export class CopcSource {
       throw new LoadError(
         'malformed-file',
         `COPC child hierarchy page (offset ${ref.pageOffset}, ${ref.pageSize} bytes) ` +
-          `points past the end of the file (${this._size} bytes) — the file appears truncated.`,
+          `points past the end of the file (${this._size} bytes): the file appears truncated.`,
       );
     }
     const buffer = await this._range.readRange(ref.pageOffset, ref.pageSize, signal);
@@ -193,7 +223,7 @@ export class CopcSource {
       throw new LoadError(
         'malformed-file',
         `COPC hierarchy entry for node ${node.id} (offset ${node.byteOffset}, ` +
-          `${node.byteSize} bytes) points past the end of the file (${this._size} bytes) — ` +
+          `${node.byteSize} bytes) points past the end of the file (${this._size} bytes): ` +
           `the file appears truncated.`,
       );
     }

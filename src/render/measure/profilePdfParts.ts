@@ -13,7 +13,7 @@ import type { DerivedSurfaceLegend } from './profileDerivedLegend';
 import { DATUM_CONFLICT_MEASURE_NOTICE } from './format';
 import { drawMethodSheets, drawNotesSheet, drawScheduleSheets, drawSetFooters, type ProfileSetContext } from './profileSheetPages';
 import { STATUS_KEY, titleBlockRows, type ProfileStationSample } from './profileSheetStyled';
-import { describeSampleBasis, describeSampleCaveat, formatCount, type ProfileProvenance } from './profileProvenance';
+import { describeSampleBasis, describeSampleCaveat, formatCount, profileClassificationWord, type ProfileProvenance } from './profileProvenance';
 
 // The styled set's other parts, so profilePdf.ts reaches all of it through this module.
 export { profileWords } from '../../export/localizeProfile';
@@ -29,6 +29,13 @@ export interface MethodSheetInput {
   /** How the loaded cloud was reduced, or null for a whole cloud. */
   readonly reduction: SourceReduction | null;
   readonly pointsRead: WithheldReadCounts | null;
+  /** The numbers of the general notes on the vertical reference and on the provenance. */
+  readonly noteNumbers: { readonly vertical: number; readonly provenance: number };
+}
+
+/** The number of the general note that starts with `head`, counted from one. */
+export function generalNoteNumber(notes: readonly string[], head: string): number {
+  return notes.findIndex((n) => n.startsWith(head)) + 1;
 }
 
 /** The user's logo, or null when there is none or its bytes are not a usable image. */
@@ -41,6 +48,8 @@ export async function embedLogo(doc: PDFDocument, url: string | undefined): Prom
     return null;
   }
 }
+
+export { groundComparisonNoteRows, type ProfileGroundSheetInput } from './profileSheetGround';
 
 /** The panel's support grade for the measurement and its caption. */
 export type ProfileSupport = Pick<MeasurementTrust, 'grade' | 'caption'> | null;
@@ -55,10 +64,10 @@ export function supportRows(support: ProfileSupport | undefined): Array<{ item: 
 }
 
 /** The group a technical note is set under on a styled sheet. */
-export function noteGroup(item: string): 'groupGeometry' | 'groupGrade' | 'groupSampling' | 'groupReference' {
+function noteGroup(item: string): 'groupGeometry' | 'groupGrade' | 'groupSampling' | 'groupReference' {
   if (/^support/i.test(item)) return 'groupGeometry';
   if (/grad(e|ient)|^steepest/i.test(item)) return 'groupGrade';
-  if (/^(samples|corridor|sources|derived|class|read)/i.test(item)) return 'groupSampling';
+  if (/^(samples|corridor|sources|derived|class|read|ground|publisher ground|olv ground)/i.test(item)) return 'groupSampling';
   if (/^(vertical|horizontal)/i.test(item)) return 'groupReference';
   return 'groupGeometry';
 }
@@ -72,13 +81,13 @@ export function residencyWord(s: ProfileProvenance['sources'][number]): string {
 }
 
 /** The method sheet's sections for a styled set: the sentences the Classic method sheet prints. */
-export function methodSections(m: MethodSheetInput): Array<{ head: string; lines: string[] }> {
+function methodSections(m: MethodSheetInput): Array<{ head: string; lines: string[] }> {
   return [
     { head: 'Derived series', lines: m.legend.lines.slice(1) },
     {
       head: 'Height reference',
       lines: [
-        `${heightLabel(m.reference)}. See general note 2.`,
+        `${heightLabel(m.reference)}. See general note ${m.noteNumbers.vertical}.`,
         `Vertical datum: ${m.verticalDatum ?? 'not declared'}`,
         `Horizontal CRS: ${m.crs ?? 'not georeferenced'}`,
         ...(m.datumKnown ? [] : [DATUM_CONFLICT_MEASURE_NOTICE]),
@@ -95,7 +104,7 @@ export function methodSections(m: MethodSheetInput): Array<{ head: string; lines
     ...(m.record == null ? [] : [{
       head: 'Read scope',
       lines: [
-        'See general note 3.',
+        `See general note ${m.noteNumbers.provenance}.`,
         `Method ${m.record.method}, corridor definition version ${String(m.record.corridorVersion)}, record version ${String(m.record.recordVersion)}, captured ${m.record.capturedAt}.`,
         ...(m.record.upDegenerate ? ['The scene up axis was degenerate when this sample was taken, so the heights were not measured along a usable vertical.'] : []),
       ],
@@ -147,7 +156,7 @@ export function drawFollowingSheets(set: ProfileSetContext, p: {
     sections: methodSections(p.method).map((m) => ({ head: words.translate(m.head), lines: m.lines.map((ln) => words.translate(ln)) })),
     notes: p.notes,
     sources: record == null ? null : record.sources.map((src) => ({
-      name: src.displayName !== '' ? src.displayName : '-', id: src.layerId, classification: words.translate(src.classification),
+      name: src.displayName !== '' ? src.displayName : '-', id: src.layerId, classification: words.translate(profileClassificationWord(src.classification)),
       read: words.say(src.streaming ? 'wStreaming' : 'wStatic'), accepted: words.num(formatCount(src.acceptedCount)), contributed: words.say(src.contributed ? 'wYes' : 'wNo'),
       residency: words.translate(residencyWord(src)),
     })),

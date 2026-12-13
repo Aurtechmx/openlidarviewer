@@ -340,7 +340,7 @@ const CLASS_PALETTE: Readonly<Record<number, readonly [number, number, number]>>
   14: [120,  85, 220],   // Wire conductor / phase     — violet
   15: [ 50, 200, 230],   // Transmission tower         — cyan
   16: [230, 180, 255],   // Wire connector             — light violet
-  17: [255, 255,   0],   // Bridge deck                — bright yellow
+  17: [170, 150,  60],   // Bridge deck                — dark gold (apart from low-noise yellow)
   18: [215,  40, 200],   // High noise                 — magenta
   19: [120, 130, 150],   // Overhead structure         — slate
   20: [245, 215, 185],   // Ignored ground             — pale sand (washed-out ground)
@@ -358,8 +358,9 @@ const CLASS_PALETTE: Readonly<Record<number, readonly [number, number, number]>>
  * buildings read VERMILLION, and water reads BLUE — separations that survive
  * every common CVD type. Greys for the unclassified codes are kept. High noise
  * reads Okabe-Ito yellow and ignored ground a pale sand, so neither sits next
- * to the vermillion / orange it used to shadow; held to the same contrast and
- * separation checks as the default palette.
+ * to the vermillion / orange it used to shadow. Bridge deck reads grey-blue and
+ * reserved an olive, so no two codes share the yellow; held to the same
+ * contrast and separation checks as the default palette.
  */
 const CLASS_PALETTE_CVD: Readonly<Record<number, readonly [number, number, number]>> = {
   0:  [200, 200, 200],   // Created / never classified
@@ -370,7 +371,7 @@ const CLASS_PALETTE_CVD: Readonly<Record<number, readonly [number, number, numbe
   5:  [  0, 110,  95],   // High vegetation   — bluish-green, dark
   6:  [213,  94,   0],   // Building          — Okabe-Ito vermillion
   7:  [204, 121, 167],   // Low point / noise — reddish purple
-  8:  [240, 228,  66],   // Reserved          — Okabe-Ito yellow
+  8:  [180, 180,  80],   // Reserved          — olive (high noise keeps the yellow)
   9:  [  0, 114, 178],   // Water             — Okabe-Ito blue
   10: [ 86, 180, 233],   // Rail              — Okabe-Ito sky blue
   11: [225, 225, 225],   // Road surface      — near-white
@@ -379,7 +380,7 @@ const CLASS_PALETTE_CVD: Readonly<Record<number, readonly [number, number, numbe
   14: [140,  90, 180],   // Wire conductor    — violet
   15: [ 40, 120, 170],   // Transmission tower— dark sky blue
   16: [220, 160, 200],   // Wire connector    — light reddish purple
-  17: [240, 228,  66],   // Bridge deck       — yellow
+  17: [140, 160, 190],   // Bridge deck       — grey-blue (apart from high-noise yellow)
   18: [240, 228,  66],   // High noise        — Okabe-Ito yellow
   19: [100, 110, 130],   // Overhead structure— dark slate
   20: [245, 215, 185],   // Ignored ground    — pale sand
@@ -897,7 +898,7 @@ function mustRampRange(
 ): { min: number; max: number } {
   if (!r) {
     throw new Error(
-      `colorForMode('${mode}'): rampRangeForMode returned null after the attribute check passed — the two functions drifted`,
+      `colorForMode('${mode}'): rampRangeForMode returned null after the attribute check passed. The two functions drifted`,
     );
   }
   return r;
@@ -911,7 +912,7 @@ export const UNSTATED_COLOUR_GREY = 128;
  * unstated grey. Returns `rgb` itself when no point is flagged, so a cloud
  * without flags renders from the same buffer as before.
  */
-function maskInvalid(rgb: Uint8Array, invalid: Uint8Array | undefined, bit: number): Uint8Array {
+export function maskInvalid(rgb: Uint8Array, invalid: Uint8Array | undefined, bit: number): Uint8Array {
   if (!invalid) return rgb;
   let out: Uint8Array | null = null;
   for (let i = 0; i < invalid.length; i++) {

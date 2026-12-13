@@ -36,12 +36,13 @@ export function sha256Bytes(bytes: Uint8Array): Uint8Array {
   let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
   let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
 
-  const bitLen = bytes.length * 8;
+  // The byte count as a plain unsigned integer, so the padding index is a number.
+  const len = bytes.byteLength >>> 0;
+  const bitLen = len * 8;
   // Padded length: message + 0x80 + zeros + 8-byte length, up to a 64-byte multiple.
-  const withOne = bytes.length + 1;
-  const padded = new Uint8Array((withOne + 8 + 63) & ~63);
+  const padded = new Uint8Array((len + 1 + 8 + 63) & ~63);
   padded.set(bytes);
-  padded[bytes.length] = 0x80;
+  padded[len] = 0x80;
   // 64-bit big-endian bit length in the final 8 bytes (high word is 0 for our sizes).
   const dv = new DataView(padded.buffer);
   dv.setUint32(padded.length - 8, Math.floor(bitLen / 0x100000000), false);

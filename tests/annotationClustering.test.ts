@@ -123,6 +123,14 @@ describe('suggestCellSize', () => {
     expect(suggestCellSize([a('note', 0, 0), a('note', 100, 20)])).toBeCloseTo(20, 6);
   });
 
+  it('reads the spread along every axis, so a Y-up scan is not split note by note', () => {
+    // Floor notes on a Y-up room scan, at the two ends of a corridor: Y is the
+    // floor height, X barely moves, Z runs along the corridor.
+    const notes = [1.1, 1.2, 1.3, 3.1, 3.2, 3.3].map((z) => a('note', 0.001 * z, 0.02, z));
+    expect(suggestCellSize(notes)).toBeCloseTo(0.44, 6);
+    expect(describeAnnotationGroups(notes)).toBe('6 annotations · 2 areas');
+  });
+
   it('returns the minimum for fewer than two annotations', () => {
     expect(suggestCellSize([])).toBeLessThan(1e-3);
     expect(suggestCellSize([a('note', 5, 5)])).toBeLessThan(1e-3);

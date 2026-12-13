@@ -16,13 +16,14 @@
  * ── FLOW: PROFILE → PREVIEW → START/GOAL → RUN ──────────────────────────────
  * A mobility profile alone already determines the traversability map (which
  * cells are eligible, and how costly each one is) — it says nothing about a
- * route until two endpoints are chosen. So the view has four states in order:
+ * route until two endpoints are chosen. After the Ground surface stage (the
+ * DTM the Lab reads), the view has four steps in order:
  *   1. the profile form, blank until the reader types the limits or picks
  *      an example to start from (see `terrainAccessProfileForm.ts`);
  *   2. the traversability-map preview, once the profile parses and
  *      `prepareTerrainAccessPreview` accepts it, where start/goal are chosen
  *      on the result grid (keyboard: arrows + Enter/Space) and any cell can
- *      be inspected with "Why not?" without needing a route at all (§12.11);
+ *      be inspected with "Inspect a cell" without needing a route at all (§12.11);
  *   3. the completed run (§12.9 diagnostics, the route drawn on the grid and,
  *      when the caller supplies scene membership, in 3D through
  *      `TerrainAccessOverlay`);
@@ -35,6 +36,7 @@
 import type { ExportDigests } from '../../science/exportDigestRecord';
 import type { SourceInterpretationRecord } from '../../science/sourceInterpretation';
 import { showBusyScan } from '../busyScan';
+import { showRunCard } from '../runCard';
 import { el } from '../dom';
 import { hideTip } from '../tipLayer';
 import { labStatRow } from './labStats';
@@ -57,35 +59,36 @@ import {
 } from '../../simulation/terrainAccess/dtmTerrainAccessGrid';
 import { aboveGroundBindingProblem } from '../../simulation/terrainAccess/aboveGroundSurface';
 import { ABOVE_GROUND_UNAVAILABLE } from '../../simulation/terrainAccess/terrainAccessPrepare';
-import {
-  TERRAIN_ACCESS_INPUT_DIGEST_SCHEME, terrainAccessSimulationInputDigest,
-} from '../../simulation/terrainAccess/terrainAccessInputDigest';
-import { resolveEvidenceGapPolicy, type TerrainAccessProfile } from '../../simulation/terrainAccess/terrainAccessTypes';
+import { type TerrainAccessProfile } from '../../simulation/terrainAccess/terrainAccessTypes';
 import type { RouteDiagnostics } from '../../simulation/terrainAccess/routeDiagnostics';
 import { costDriversSentence, TERRAIN_ACCESS_CONSTRAINT_LABEL } from '../../simulation/terrainAccess/terrainAccessExplain';
-import { dtmProductDigest } from '../../science/dtmProductDigest';
 import { buildIdentityProvenance } from '../../build/buildIdentity';
 import { verticalUnitLabel } from '../../units/units';
 import { TerrainAccessResultGrid, maskFromIndices, terrainAccessGridLegend } from './terrainAccessResultGrid';
 import {
   howToRead, labDetails, labHeader, methodDetails, needsGround, nextStep, preparingGround, readinessList, statusChip, type ChipFacts,
 } from '../labGuide';
+import { leadWithGoMark } from '../litGo';
+import { noticeLine } from '../litDataParts';
 import { firstBlocker, labReadiness, tangentToDegrees } from '../../process/labGuideCopy';
 import {
   buildTerrainAccessMapBuffers,
   buildTerrainAccessRouteBuffers,
   terrainAccessOverlayFrame,
   type TerrainAccessOverlayFrame,
+  type TerrainAccessOverlayLineBuffers,
 } from '../../render/terrainAccessOverlayGeometry';
 import { TerrainAccessOverlay, type TerrainAccessOverlayHost } from '../../render/TerrainAccessOverlay';
 import {
   describeProfileProblem,
   EMPTY_TERRAIN_ACCESS_PROFILE_FORM,
+  EVIDENCE_GAP_POLICY_LABEL,
   parseTerrainAccessProfileForm,
   profileOriginText,
   TERRAIN_ACCESS_EXAMPLES,
   TERRAIN_ACCESS_EXAMPLES_NOTE,
   terrainAccessExampleForm,
+  UNKNOWN_POLICY_LABEL,
   type TerrainAccessExampleId,
   type TerrainAccessProfileFormValues,
 } from './terrainAccessProfileForm';
@@ -94,8 +97,13 @@ import { downloadBytes } from '../../io/download';
 import { singleLine } from '../../export/safeText';
 import type { buildTerrainAccessPackage, TerrainAccessGridPlacement } from '../../export/terrainAccessPackage';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
-import { labRun, publishLabRun, takeResultReopen } from '../../app/results/resultSignals';
+import { labRun, labSurfaceStanding, onTerrainSurfacesChanged, publishLabRun, takeResultReopen } from '../../app/results/resultSignals';
 import { overlayRegistry } from '../../app/overlayRegistry';
+import {
+  runTerrainAccessRouteJob, type JobIdentityFacts, type TerrainAccessPreviewJob, type TerrainAccessRouteJob,
+} from '../../app/fieldSimulation/fieldSimulationJobs';
+import { createFieldSimulationRunner, type FieldSimulationPhase } from '../../app/fieldSimulation/fieldSimulationWorkerClient';
+import { labRunCoverageOf } from '../../process/flowTerrainCaveat';
 
 /** The analysed surface and the frame facts a Terrain Access run needs. */
 export interface TerrainAccessLabInput {
@@ -103,7 +111,15 @@ export interface TerrainAccessLabInput {
   readonly exportDigests?: () => Promise<ExportDigests>;
   /** Probe interpretation level and data basis of the analysed scan, for export provenance. */
   readonly sourceInterpretation?: SourceInterpretationRecord;
+  /** The terrain result's own grid: the workspace and Results name the surface by this object. */
   readonly dtm: DtmGrid;
+  /**
+   * 'sampled' when the terrain run analysed a sample of a scan whose grid says
+   * 'full'; a drawn area is read from `sourceInterpretation`. Passed beside
+   * `dtm`, never as a copy of it, so the run keeps the surface identity the
+   * workspace checks.
+   */
+  readonly inputCoverage?: DtmGrid['coverageMode'];
   readonly scale: HorizontalScale;
   readonly layerId: string | null;
   readonly filename: string | null;
@@ -174,40 +190,23 @@ const NO_IDENTITY = {
   build: '', id: '', generatedAt: '', processingManifestHead: null,
 } as const;
 
-function labIdentity(input: TerrainAccessLabInput, profile: TerrainAccessProfile): {
-  readonly layerId: string | null;
-  readonly filename: string | null;
-  readonly sourceDigest: string | null;
-  readonly analysisInputDigest: string;
-  readonly analysisInputDigestScheme: string;
-  readonly surfaceDigest: string;
-  readonly build: string;
-  readonly id: string;
-  readonly generatedAt: string;
-  readonly processingManifestHead: string | null;
-} {
-  const dtm = input.dtm;
+/** The identity facts only the page knows; the digests are taken where the job runs. */
+function labIdentityFacts(input: TerrainAccessLabInput): JobIdentityFacts {
   return {
     layerId: input.layerId,
     filename: input.filename,
-    sourceDigest: null,
-    // Read only when a run seals its record, never for a refusal.
-    get analysisInputDigest() {
-      return terrainAccessSimulationInputDigest({
-        dtm, scale: input.scale, dsm: input.dsm ?? null, roi: null,
-        evidenceGapPolicy: resolveEvidenceGapPolicy(profile),
-      });
-    },
-    analysisInputDigestScheme: TERRAIN_ACCESS_INPUT_DIGEST_SCHEME,
-    get surfaceDigest() { return dtmProductDigest(dtm); },
     build: buildIdentityProvenance(),
     id: globalThis.crypto?.randomUUID?.() ?? `terrain-access-${Date.now()}`,
     generatedAt: new Date().toISOString(),
-    processingManifestHead: null,
   };
 }
 
 const PREVIEW_PARAMS = (): TerrainAccessParams => ({ ...TERRAIN_ACCESS_DEFAULTS });
+/** The run parameters for this input: the defaults, its surface and the coverage the terrain run analysed. */
+const inputParams = (input: TerrainAccessLabInput): TerrainAccessParams => {
+  const coverage = labRunCoverageOf(input.sourceInterpretation?.dataBasis, input.dtm.coverageMode, input.inputCoverage);
+  return { ...PREVIEW_PARAMS(), dsm: input.dsm ?? null, ...(coverage ? { inputCoverage: coverage } : {}) };
+};
 
 /**
  * §18: the same staleness gate `flowClickGuard.ts`'s `STALE_INPUT` refusal
@@ -257,10 +256,7 @@ export function buildLabPreview(
       reason: 'No terrain surface is available. Run terrain analysis on a loaded scan first.',
     };
   }
-  return prepareTerrainAccessPreview(input.dtm, input.scale, profile, {
-    ...PREVIEW_PARAMS(),
-    dsm: input.dsm ?? null,
-  });
+  return prepareTerrainAccessPreview(input.dtm, input.scale, profile, inputParams(input));
 }
 
 /**
@@ -279,11 +275,49 @@ export function runLabTerrainAccess(
   if (!input) {
     return runTerrainAccess(null, { isGeographic: false, latitudeDeg: null, unitToMetres: 1, resolved: false }, profile, startIndex, endIndex, PREVIEW_PARAMS(), NO_IDENTITY);
   }
-  return runTerrainAccess(input.dtm, input.scale, profile, startIndex, endIndex, {
-    ...PREVIEW_PARAMS(),
-    dsm: input.dsm ?? null,
-  }, labIdentity(input, profile), preview);
+  return runTerrainAccessRouteJob(terrainAccessRouteJobOf(input, profile, startIndex, endIndex, preview), preview);
 }
+
+/** The map preview as a job: every input by value, for the background worker or the page. */
+function terrainAccessPreviewJobOf(input: TerrainAccessLabInput, profile: TerrainAccessProfile): TerrainAccessPreviewJob {
+  return {
+    kind: 'terrain-access-preview', dtm: input.dtm, scale: input.scale, profile,
+    params: inputParams(input),
+  };
+}
+
+/** One route search as a job. `preview` is named by its digest; the map itself stays on the page. */
+function terrainAccessRouteJobOf(
+  input: TerrainAccessLabInput,
+  profile: TerrainAccessProfile,
+  startIndex: number,
+  endIndex: number,
+  preview: TerrainAccessPreview | null,
+): TerrainAccessRouteJob {
+  return {
+    kind: 'terrain-access-route', dtm: input.dtm, scale: input.scale, profile, startIndex, endIndex,
+    params: inputParams(input),
+    identity: labIdentityFacts(input),
+    previewDigest: preview?.preparationDigest ?? null,
+  };
+}
+
+/** What the waiting page says about where a job is. */
+export const TERRAIN_ACCESS_RUN_STATUS: Readonly<Record<'preview' | 'route', Readonly<Record<FieldSimulationPhase, string>>>> = {
+  preview: {
+    sent: 'Sending the ground surface to the background.',
+    computing: 'Building the traversability map in the background. You can keep using the page.',
+    'on-page': 'Background work is not available in this browser, so this step is on the page. The page may pause until it finishes.',
+  },
+  route: {
+    sent: 'Sending the route search to the background.',
+    computing: 'Searching for a route in the background. You can keep using the page.',
+    'on-page': 'Background work is not available in this browser, so this search is on the page. The page may pause until it finishes.',
+  },
+};
+export const TERRAIN_ACCESS_PREVIEW_CANCELLED = 'Cancelled. The profile was not applied.';
+export const TERRAIN_ACCESS_ROUTE_CANCELLED = 'Route search cancelled. The result shown is the one from before.';
+export const TERRAIN_ACCESS_ROUTE_CANCELLED_NONE = 'Route search cancelled. There is no route yet.';
 
 /** Result of {@link buildTerrainAccessExport}: bytes/filename to download, or a refusal reason. */
 export type TerrainAccessExportOutcome =
@@ -328,7 +362,7 @@ export function buildTerrainAccessExport(
     return { ok: false, reason: 'Terrain Access has not produced a run to export.' };
   }
   if (stale) {
-    return { ok: false, reason: 'the result is stale; rerun Terrain Access before exporting.' };
+    return { ok: false, reason: 'The result is stale; rerun Terrain Access before exporting.' };
   }
   const basename = filename ?? layerId ?? 'terrain-access';
   const bytes = build(outcome, {
@@ -438,6 +472,20 @@ function estimatedConstraintNodes(constraints: unknown, estimates: unknown): HTM
   ];
 }
 
+/** The codes the route search itself returns: it ran and found no route.
+ * Every other refusal stopped before the search started. */
+function isTerrainAccessSearchRefusal(code: string): boolean {
+  return code === 'NO_ROUTE' || code === 'START_BLOCKED' || code === 'END_BLOCKED';
+}
+
+/** A refusal's headline: "No route found" when the search ran, else "did not run". */
+function terrainAccessRefusalHeadline(code: string): string {
+  return isTerrainAccessSearchRefusal(code) ? 'No route found' : 'Terrain Access did not run';
+}
+
+/** The next step under a no-route card; it names controls the lab shows. */
+const TERRAIN_ACCESS_NO_ROUTE_NEXT = 'Move the start or goal, use Inspect a cell to see what blocks it, or edit the profile.';
+
 /** The run's answer as a card: a refusal's named reason, or the route diagnostics.
  * `flat` writes the method as a plain section, for a card that may sit inside Details.
  * `profile` is the profile a refused run was asked to apply, so its limits show
@@ -452,9 +500,11 @@ export function renderTerrainAccessRunCard(
   if (!outcome) return card;
   if (!outcome.ok) {
     const limits = appliedLimitsText(profile);
+    const searched = isTerrainAccessSearchRefusal(outcome.code);
     card.append(
-      el('div', { className: 'olv-story-headline olv-lab-refusal', text: 'Terrain Access did not run' }),
+      el('div', { className: 'olv-story-headline olv-lab-refusal', text: terrainAccessRefusalHeadline(outcome.code) }),
       el('div', { className: 'olv-story-next', text: outcome.reason }),
+      ...(searched ? [el('div', { className: 'olv-story-next', text: TERRAIN_ACCESS_NO_ROUTE_NEXT })] : []),
       ...(limits ? [row('Limits applied', limits)] : []),
       methodDetails([row('Reason code', outcome.code)], flat),
     );
@@ -472,12 +522,12 @@ export function renderTerrainAccessRunCard(
     row('Route cells', String(d.cellCount)),
     row('Horizontal length', `${d.horizontalLengthM.toFixed(1)} m`),
     row('Ascent / descent', `${d.totalAscentM.toFixed(1)} m / ${d.totalDescentM.toFixed(1)} m`),
-    row('Max longitudinal grade', `${d.maxLongitudinalGrade.toFixed(3)} (tangent), ${tangentToDegrees(d.maxLongitudinalGrade)}`),
-    row('Max cross slope', `${d.maxCrossSlope.toFixed(3)} (tangent), ${tangentToDegrees(d.maxCrossSlope)}`),
+    row('Max longitudinal grade', `${tangentToDegrees(d.maxLongitudinalGrade)} (tangent ${d.maxLongitudinalGrade.toFixed(3)})`),
+    row('Max cross slope', `${tangentToDegrees(d.maxCrossSlope)} (tangent ${d.maxCrossSlope.toFixed(3)})`),
     row('Max step (limit applies here)', `${d.maxEdgeStepM.toFixed(3)} m`),
     row('Terrain relief within the footprint window', `${d.maxLocalReliefM.toFixed(3)} m`),
     row('Min terrain confidence', Number.isFinite(d.minTerrainConfidence) ? d.minTerrainConfidence.toFixed(0) : 'n/a'),
-    row('P95 longitudinal grade', `${d.p95LongitudinalGrade.toFixed(3)} (tangent), ${tangentToDegrees(d.p95LongitudinalGrade)}`),
+    row('P95 longitudinal grade', `${tangentToDegrees(d.p95LongitudinalGrade)} (tangent ${d.p95LongitudinalGrade.toFixed(3)})`),
     row('Total cost', `${outcome.cost.toFixed(1)} (distance in metres, weighted by the cost terms)`),
     row('Route cells by evidence', evidenceSplitText(d)),
     row(TERRAIN_ACCESS_CONSTRAINT_LABEL.minimumTerrainConfidence, minimumConfidenceStatusText(
@@ -528,7 +578,7 @@ export function terrainAccessChipFacts(input: TerrainAccessLabInput | null, outc
   const blocker = firstBlocker(items);
   if (!input) return { tone: 'blocked', summary: 'No ground surface yet', lines };
   if (blocker) return { tone: 'blocked', summary: 'Units not known · Apply profile is off', lines };
-  if (outcome && !outcome.ok) return { tone: 'blocked', summary: 'No route found · reason below', lines };
+  if (outcome && !outcome.ok) return { tone: 'blocked', summary: `${terrainAccessRefusalHeadline(outcome.code)} · reason below`, lines };
   return { tone: 'ready', summary: 'Screening only · not a safety guarantee', lines };
 }
 
@@ -566,7 +616,7 @@ function button(text: string, className: string, tip: string): HTMLButtonElement
 }
 
 function makeEditProfileButton(onEdit: () => void): HTMLButtonElement {
-  const b = button('Edit the profile', 'olv-ta-retry', 'Go back to the vehicle or walker description.');
+  const b = button('Edit the profile', 'olv-ta-retry olv-lt-quiet', 'Go back to the vehicle or walker description.');
   b.addEventListener('click', onEdit);
   return b;
 }
@@ -613,7 +663,7 @@ function segmentedControl<T extends string>(
   const group = el('div', { className: 'olv-ta-segmented', ariaLabel });
   group.setAttribute('role', 'group');
   const buttons = options.map((opt) => {
-    const b = button(opt.label, 'olv-ta-segmented-btn', opt.tip);
+    const b = button(opt.label, 'olv-ta-segmented-btn olv-lt-chip', opt.tip);
     b.dataset.value = opt.value;
     b.addEventListener('click', () => onSelect(opt.value));
     return b;
@@ -631,7 +681,9 @@ function segmentedControl<T extends string>(
  * (`cellConfidence.ts`: ground-return density where measured, distance to data
  * and roughness where interpolated). */
 export const TERRAIN_CONFIDENCE_HINT =
-  '0–100: how well ground returns support each cell (return density where measured, distance to data and local roughness where interpolated)';
+  '0–100. Cells below this are blocked or allowed at higher cost, as set under Advanced. '
+  + 'The score rates how well ground returns support each cell: return density where measured, '
+  + 'distance to data and local roughness where interpolated.';
 
 /** Build the mobility-profile form. Returns the element and a live-read accessor
  * for its current values. It opens blank; an example button fills every field
@@ -651,11 +703,11 @@ export function buildProfileForm(
     ...EMPTY_TERRAIN_ACCESS_PROFILE_FORM,
   };
 
-  const name = labeledInput('Profile name', 'e.g. "Illustrative — confirm for your platform"', false);
-  const longGrade = labeledInput('Max longitudinal grade', 'degrees');
-  const crossSlope = labeledInput('Max cross slope', 'degrees');
+  const name = labeledInput('Profile name', 'A label for your records, such as "Site ATV, March"', false);
+  const longGrade = labeledInput('Max longitudinal grade', 'degrees, uphill or downhill along the direction of travel');
+  const crossSlope = labeledInput('Max cross slope', 'degrees, side to side');
   const stepHeight = labeledInput('Max step height', 'metres');
-  const vehicleWidth = labeledInput('Vehicle width', 'metres — 0 for a point footprint');
+  const vehicleWidth = labeledInput('Vehicle width', 'metres: 0 for a point footprint');
   const confidence = labeledInput('Minimum terrain confidence', TERRAIN_CONFIDENCE_HINT);
 
   const ruggednessToggle = document.createElement('input');
@@ -665,7 +717,7 @@ export function buildProfileForm(
 
   const lengthToggle = document.createElement('input');
   lengthToggle.type = 'checkbox';
-  const vehicleLength = labeledInput('Vehicle length', 'metres — recorded, not enforced');
+  const vehicleLength = labeledInput('Vehicle length', 'metres: recorded, not enforced');
   vehicleLength.input.disabled = true;
 
   const obstacleToggle = document.createElement('input');
@@ -679,20 +731,20 @@ export function buildProfileForm(
   obstacleHeight.input.disabled = true;
 
   const unknownPolicyCtl = segmentedControl<'block' | 'penalize'>(
-    'Weak-evidence policy',
+    UNKNOWN_POLICY_LABEL,
     [
-      { value: 'block', label: 'Block weak-evidence cells', tip: 'Treat cells below the minimum confidence as impassable.' },
-      { value: 'penalize', label: 'Allow, cost-penalize', tip: 'Allow cells below the minimum confidence and report their share. Cost follows each cell\'s confidence; the minimum does not change it.' },
+      { value: 'block', label: 'Block low-confidence cells', tip: 'Treat cells below the minimum confidence as impassable.' },
+      { value: 'penalize', label: 'Allow, at higher cost', tip: 'Allow cells below the minimum confidence and report their share. Cost follows each cell\'s confidence; the minimum does not change it.' },
     ],
     () => state.unknownPolicy,
     (value) => { state.unknownPolicy = value; unknownPolicyCtl.sync(); },
   );
 
   const evidenceGapCtl = segmentedControl<'conservative' | 'exploratory'>(
-    'Evidence-gap policy',
+    EVIDENCE_GAP_POLICY_LABEL,
     [
-      { value: 'exploratory', label: 'Allow, disclose', tip: 'Allow cells at the grid edge, beside a void or with no above-ground return, and report their share.' },
-      { value: 'conservative', label: 'Block gaps', tip: 'Treat cells at the grid edge, beside a void or with no above-ground return as impassable.' },
+      { value: 'exploratory', label: 'Allow, and report how many', tip: 'Allow cells at the grid edge, beside a void or with no above-ground return, and report their share.' },
+      { value: 'conservative', label: 'Block edge and gap cells', tip: 'Treat cells at the grid edge, beside a void or with no above-ground return as impassable.' },
     ],
     () => state.evidenceGapPolicy,
     (value) => { state.evidenceGapPolicy = value; evidenceGapCtl.sync(); },
@@ -748,7 +800,9 @@ export function buildProfileForm(
     el('p', { className: 'olv-ta-examples-note', text: TERRAIN_ACCESS_EXAMPLES_NOTE }),
   ]);
 
-  const submitBtn = button('Apply profile', 'olv-ta-form-submit', 'Apply this traversability profile to the current run.');
+  // The form's one bright step. Its text is never rewritten, so the mark stays.
+  const submitBtn = button('Apply profile', 'olv-ta-form-submit olv-lt-go', 'Build the map for this profile. You choose the start and goal next.');
+  leadWithGoMark(submitBtn, 'arrow');
   submitBtn.addEventListener('click', () => {
     state.name = name.input.value;
     state.maxLongitudinalGradeDeg = longGrade.input.value;
@@ -780,16 +834,16 @@ export function buildProfileForm(
     toggleRow(lengthToggle, vehicleLength, 'Record vehicle length'),
     toggleRow(obstacleToggle, obstacleHeight, 'Constrain above-ground obstruction'),
     el('div', { className: 'olv-ta-field' }, [
-      el('span', { className: 'olv-ta-field-label', text: 'Weak-evidence policy' }),
+      el('span', { className: 'olv-ta-field-label', text: UNKNOWN_POLICY_LABEL }),
       unknownPolicyCtl.element,
     ]),
     el('div', { className: 'olv-ta-field' }, [
-      el('span', { className: 'olv-ta-field-label', text: 'Evidence-gap policy' }),
+      el('span', { className: 'olv-ta-field-label', text: EVIDENCE_GAP_POLICY_LABEL }),
       evidenceGapCtl.element,
     ]),
   ]);
   const element = el('form', { className: 'olv-ta-form' }, [
-    el('p', { className: 'olv-ta-form-intro', text: 'Required. Enter the limits for the vehicle or walker you have in mind, or start from an example.' }),
+    el('p', { className: 'olv-ta-form-intro', text: 'Enter the limits for your vehicle or walker, or start from an example below. You can change them after you see the map.' }),
     examples,
     name.wrap, longGrade.wrap, crossSlope.wrap, stepHeight.wrap, vehicleWidth.wrap, confidence.wrap,
     advanced,
@@ -825,7 +879,35 @@ let persistentTerrainAccessOverlay: {
   /** Re-pointed to the CURRENT mount's staleness check on every open. */
   isStale: (() => boolean) | null;
   overlayOn: boolean;
+  /** The DTM grid the drawn map and route were built on, re-pointed on every open. */
+  surface: object | null;
+  /** True while that surface is held but out of date: nothing is drawn. */
+  held: boolean;
+  /**
+   * The route found on that surface, kept with the overlay rather than the
+   * page, so it is drawn again when the result is current again whichever
+   * page owns the overlay then. Null when no route is drawn.
+   */
+  route: TerrainAccessOverlayLineBuffers | null;
+  /** The mount that acquired it last; only that mount's dispose may release it. */
+  owner: object;
 } | null = null;
+
+/** Counts the times the route was ended (see {@link disposePersistentTerrainAccessOverlay}). */
+let accessRunsEnded = 0;
+
+/**
+ * A route search that started at `ended` may no longer be published or
+ * drawn: the route was ended while it ran, or the panel holds another result.
+ */
+function accessRunEnded(ended: number, surface: object | null): boolean {
+  return ended !== accessRunsEnded || labSurfaceStanding(surface) === 'gone';
+}
+
+/** True while the persisted overlay's surface is out of date, so a mount draws nothing. */
+function accessOverlayHeld(): boolean {
+  return persistentTerrainAccessOverlay?.held === true;
+}
 
 /**
  * The overlay for this mount: the persisted one, when it exists and its
@@ -837,6 +919,8 @@ let persistentTerrainAccessOverlay: {
 export function acquireTerrainAccessOverlay(
   host: TerrainAccessOverlayHost | null,
   isStale: (() => boolean) | null,
+  surface: object | null = null,
+  owner: object = {},
 ): TerrainAccessOverlay | null {
   if (!host) return null;
   if (persistentTerrainAccessOverlay && persistentTerrainAccessOverlay.isStale?.() === true) {
@@ -845,29 +929,72 @@ export function acquireTerrainAccessOverlay(
     overlayRegistry.changed();
   }
   if (!persistentTerrainAccessOverlay) {
-    persistentTerrainAccessOverlay = { overlay: new TerrainAccessOverlay(host), isStale, overlayOn: false };
+    persistentTerrainAccessOverlay = { overlay: new TerrainAccessOverlay(host), isStale, overlayOn: false, surface, held: false, route: null, owner };
   } else {
+    // A route found on another surface does not belong to this mount's result.
+    if (persistentTerrainAccessOverlay.surface !== surface && persistentTerrainAccessOverlay.route) {
+      persistentTerrainAccessOverlay.route = null;
+      persistentTerrainAccessOverlay.overlay.clearRoute();
+    }
+    persistentTerrainAccessOverlay.owner = owner;
     persistentTerrainAccessOverlay.isStale = isStale;
+    persistentTerrainAccessOverlay.surface = surface;
+    // A lab opens only on a current result; this mount draws its own map and route.
+    persistentTerrainAccessOverlay.held = false;
   }
   return persistentTerrainAccessOverlay.overlay;
 }
 
+/** The open Lab's redraw when its overlay's surface is current again. */
+const accessHeldSyncs = new Set<(held: boolean) => void>();
+
 /**
- * Unconditionally dispose the persisted overlay, when one exists. Reached
- * through `registerTerrainAccessOverlayInvalidator`/`invalidateTerrainAccessOverlay`
- * (see `lazyChunks.ts`) by every eager caller that clears the cached terrain
- * core — a scan closing, a different scan loading, a CRS change, or a
- * classification edit — none of which reopens the Lab to trigger the
- * `isStale()` check `acquireTerrainAccessOverlay` makes on its own.
- * Idempotent: a second call with nothing to dispose is a no-op.
+ * The drawn map and route follow the terrain result they were built on:
+ * hidden while that result is out of date or another scan is active, shown
+ * again as they were once the result is current, and released once the
+ * panel holds another result.
  */
-export function disposePersistentTerrainAccessOverlay(): void {
-  // The terrain the last route read is gone, so the route is too.
-  publishLabRun('terrain-access', null);
+function restateTerrainAccessOverlay(): void {
+  const p = persistentTerrainAccessOverlay;
+  if (!p) return;
+  const standing = labSurfaceStanding(p.surface);
+  if (standing === 'gone') {
+    releaseTerrainAccessOverlay();
+    return;
+  }
+  const held = standing === 'held';
+  if (held === p.held) return;
+  p.held = held;
+  p.overlay.setMapVisible(p.overlayOn && !held);
+  if (held) p.overlay.clearRoute();
+  else if (p.route) p.overlay.setRoute(p.route);
+  for (const fn of [...accessHeldSyncs]) fn(held);
+  overlayRegistry.changed();
+}
+
+function releaseTerrainAccessOverlay(): void {
   if (!persistentTerrainAccessOverlay) return;
   persistentTerrainAccessOverlay.overlay.dispose();
   persistentTerrainAccessOverlay = null;
   overlayRegistry.changed();
+}
+
+/**
+ * Unconditionally dispose the persisted overlay, when one exists, and drop
+ * the route from Results. Reached through
+ * `registerTerrainAccessOverlayInvalidator`/`invalidateTerrainAccessOverlay`
+ * (see `lazyChunks.ts`) from the terrain runner on every change that leaves
+ * the held terrain result out of date for good: every scan closing, any
+ * coordinate system change, and a class edit on a scan that result read.
+ * None of these reopens the Lab to trigger the `isStale()` check
+ * `acquireTerrainAccessOverlay` makes on its own.
+ * Idempotent: a second call with nothing to dispose is a no-op.
+ */
+export function disposePersistentTerrainAccessOverlay(): void {
+  // The terrain the last route read is gone, so the route is too, and so is one still being found.
+  accessRunsEnded += 1;
+  publishLabRun('terrain-access', null);
+  releaseTerrainAccessOverlay();
 }
 
 /** The open Lab's toggle, so a switch made elsewhere updates its pressed state. */
@@ -882,11 +1009,11 @@ const accessToggleSyncs = new Set<(on: boolean) => void>();
 overlayRegistry.register({
   id: 'terrain-access-map',
   label: 'Access map',
-  isAvailable: () => (persistentTerrainAccessOverlay?.overlay.mapCellCount ?? 0) > 0,
+  isAvailable: () => !accessOverlayHeld() && (persistentTerrainAccessOverlay?.overlay.mapCellCount ?? 0) > 0,
   get: () => persistentTerrainAccessOverlay?.overlayOn ?? false,
   set: (on) => {
     const p = persistentTerrainAccessOverlay;
-    if (!p) return;
+    if (!p || p.held) return;
     p.overlayOn = on;
     p.overlay.setMapVisible(on);
     for (const fn of [...accessToggleSyncs]) fn(on);
@@ -896,6 +1023,7 @@ overlayRegistry.register({
 // Registered once, at module load (the first time this lazy chunk actually
 // loads — opening the Lab, or its export action).
 registerTerrainAccessOverlayInvalidator(disposePersistentTerrainAccessOverlay);
+onTerrainSurfacesChanged(restateTerrainAccessOverlay);
 
 /**
  * The interactive Terrain Access view: profile form → preview/selection →
@@ -915,10 +1043,11 @@ export function mountTerrainAccessInteractive(
   const body = el('div', { className: 'olv-ta-body' });
   const readiness = terrainAccessReadiness(input);
   const head = labHeader('terrain-access', input ? 1 : 0);
-  const stepLine = nextStep(input ? 'Describe the vehicle or walker, then apply the profile.' : '');
+  const stepLine = nextStep('');
   // Every caveat folds into one chip at the top; it opens to the full text.
   const chip = statusChip('terrain-access');
-  root.append(chip.element, live, body);
+  // The stages as a step track lead the page; the numbered list stays in Details.
+  root.append(head.track, chip.element, live, body);
   const announce = (msg: string): void => { live.textContent = msg; };
 
   let profile: TerrainAccessProfile | null = null;
@@ -930,23 +1059,50 @@ export function mountTerrainAccessInteractive(
   let overlayFrame: TerrainAccessOverlayFrame | null = null;
   let busy = false;
   let exportBusy = false;
+  const runner = createFieldSimulationRunner();
+  /** The newest job asked for; an older one that answers late is dropped. */
+  let runs = 0;
+  // What happened to the last job when it did not finish; empty otherwise.
+  const runNote = el('p', { className: 'olv-ta-run-note olv-lt-note' });
+  runNote.hidden = true;
+  const setRunNote = (text: string): void => { runNote.textContent = text; runNote.hidden = text === ''; };
+  root.insertBefore(runNote, body);
+  /** The run card with its quiet Cancel, and where the job is. */
+  const waiting = (label: string, kind: 'preview' | 'route', ticket: number): { nodes: HTMLElement[]; onPhase: (p: FieldSimulationPhase) => void } => {
+    const busyLine = el('p', { className: 'olv-flow-busy' });
+    const status = el('p', { className: 'olv-ta-run-status olv-lt-fact', text: TERRAIN_ACCESS_RUN_STATUS[kind].sent });
+    const cancel = button('Cancel', 'olv-ta-run-cancel olv-lt-quiet', 'Stop this step. Everything shown stays as it was.');
+    cancel.addEventListener('click', () => { runner.cancel(); });
+    showRunCard(busyLine, label, { cancel });
+    return {
+      nodes: [busyLine, status],
+      onPhase: (phase) => {
+        if (ticket !== runs) return;
+        status.textContent = TERRAIN_ACCESS_RUN_STATUS[kind][phase];
+        // A job on the page is one task: nothing can stop it once it starts.
+        cancel.hidden = phase === 'on-page';
+      },
+    };
+  };
 
   const overlayHost = input?.overlayHost ?? null;
-  const overlay = acquireTerrainAccessOverlay(overlayHost, input?.isStale ?? null);
+  // A page left open while the next one mounts releases only an overlay it still owns.
+  const owner = {};
+  const overlay = acquireTerrainAccessOverlay(overlayHost, input?.isStale ?? null, input?.dtm ?? null, owner);
   // Reflects whatever the persisted overlay is already showing: reopening
   // the Lab after leaving the map on picks the toggle back up in the "on"
   // state. The route itself is drawn in 3D whether or not the map is.
   let overlayOn = persistentTerrainAccessOverlay?.overlayOn ?? false;
 
   const grid = new TerrainAccessResultGrid({
-    ariaLabel: 'Terrain access traversability grid — arrow keys move, Enter or Space acts on the selected cell',
+    ariaLabel: 'Terrain access traversability grid: arrow keys move, Enter or Space acts on the selected cell',
     onMove: () => {},
     onActivate: (cell) => handleActivate(cell),
     elevationRef: input ? terrainAccessElevationReference(input) : null,
   });
 
   const inspectorPanel = el('div', { className: 'olv-ta-inspector' });
-  const selectionPanel = el('div', { className: 'olv-ta-selection' });
+  const selectionPanel = el('div', { className: 'olv-ta-selection olv-lt-well' });
   const runCard = el('div', { className: 'olv-ta-run-card' });
   // The run card shows under the map while it runs or when it refuses; a
   // found route's full card folds into Details behind its three figures.
@@ -962,17 +1118,21 @@ export function mountTerrainAccessInteractive(
     'What a selected cell does',
     TERRAIN_ACCESS_MODE_OPTIONS,
     () => mode,
-    (value) => { mode = value; modeCtl.sync(); },
+    // The step line names the next click, so it follows the mode.
+    (value) => { mode = value; modeCtl.sync(); renderSelection(); },
   );
 
-  const runButton = button('Find route', 'olv-ta-run', 'Run the least-cost route search between the start and goal cells.');
-  const exportButton = button('Export package (ZIP)', 'olv-ta-export', 'Export the run as a ZIP package: route, grid, and report.');
+  // The page's one bright step. Its text is never rewritten, so the mark stays.
+  const runButton = button('Find route', 'olv-ta-run olv-lt-go', 'Run the least-cost route search between the start and goal cells.');
+  leadWithGoMark(runButton, 'play');
+  const exportButton = button('Export package (ZIP)', 'olv-ta-export olv-lt-quiet', 'Export the run as a ZIP package: route, grid, and report.');
 
   function applyOverlayVisibility(): void {
-    if (!overlay || !preview || !preview.ok || !overlayFrame) return;
+    // An overlay released since this page drew it (a new terrain result) is not drawn on again.
+    if (!overlay || persistentTerrainAccessOverlay?.overlay !== overlay || !preview || !preview.ok || !overlayFrame) return;
     if (overlayOn) {
       overlay.setMap(buildTerrainAccessMapBuffers(preview.grid, preview.map, overlayFrame));
-      overlay.setMapVisible(true);
+      overlay.setMapVisible(!accessOverlayHeld());
     } else {
       overlay.setMapVisible(false);
     }
@@ -984,7 +1144,14 @@ export function mountTerrainAccessInteractive(
     if (on) applyOverlayVisibility();
   };
   accessToggleSyncs.add(syncToggle);
-  const overlayToggle = button('Map in 3D', 'olv-ta-overlay-toggle', 'Show or hide the traversability map overlay on the 3D view. The route is always drawn.');
+  // Back from out of date: draw this page's map again, when the overlay is still this page's.
+  // The route kept with the overlay is drawn again by restateTerrainAccessOverlay.
+  const syncHeld = (held: boolean): void => {
+    if (held || !overlay || persistentTerrainAccessOverlay?.overlay !== overlay || !preview?.ok || !overlayFrame) return;
+    applyOverlayVisibility();
+  };
+  accessHeldSyncs.add(syncHeld);
+  const overlayToggle = button('Map in 3D', 'olv-ta-overlay-toggle olv-lt-chip', 'Show or hide the traversability map overlay on the 3D view. Once found, the route is always drawn.');
   overlayToggle.setAttribute('aria-pressed', overlayOn ? 'true' : 'false');
   overlayToggle.addEventListener('click', () => {
     overlayOn = !overlayOn;
@@ -1004,32 +1171,47 @@ export function mountTerrainAccessInteractive(
     exportButton.disabled = !terrainAccessExportReady(outcome, busy, exportBusy);
     if (outcome?.ok) {
       head.setStage(4);
-      stepLine.textContent = 'Route found. Move the start or goal to try another, or export it.';
+      stepLine.textContent = 'Route found. Check it on site before use. Move the start or goal to compare, or use Export package (ZIP) to share it.';
     } else if (startCell && goalCell) {
       head.setStage(3);
       stepLine.textContent = 'Press Find route.';
     } else {
       head.setStage(2);
-      stepLine.textContent = startCell
-        ? 'Choose Set goal, then click a cell on the map (or use the arrow keys and Enter).'
-        : 'Click a cell on the map to set the start (or use the arrow keys and Enter), then set the goal.';
+      stepLine.textContent = !startCell
+        ? 'Click a cell on the map to set the start (or use the arrow keys and Enter), then set the goal.'
+        : mode === 'goal'
+          ? 'Now click a cell for the goal (or use the arrow keys and Enter).'
+          : 'Choose Set goal, then click a cell on the map (or use the arrow keys and Enter).';
     }
+  }
+
+  /** The route leaves the 3D view and the overlay's record, so it is not drawn again. */
+  function forgetRoute(): void {
+    overlay?.clearRoute();
+    if (overlay && persistentTerrainAccessOverlay?.overlay === overlay) persistentTerrainAccessOverlay.route = null;
+  }
+
+  /** The route leaves the page, the 3D view and Results together, so the three agree. */
+  function dropRoute(): void {
+    grid.setRouteMask(null);
+    forgetRoute();
+    statsHost.replaceChildren();
+    publishLabRun('terrain-access', null);
   }
 
   /** Moving an endpoint makes the last route, its figures and its export stale, so they go. */
   function clearResult(): void {
     if (!outcome) return;
     outcome = null;
-    grid.setRouteMask(null);
-    overlay?.clearRoute();
-    statsHost.replaceChildren();
+    dropRoute();
     runCard.replaceChildren(renderTerrainAccessRunCard(null, true));
     placeRunCard();
-    publishLabRun('terrain-access', null);
   }
 
   function handleActivate(cell: GridCell): void {
     if (!preview || !preview.ok) return;
+    // Moving an endpoint ends a search for the old pair.
+    if (busy && mode !== 'inspect') runner.cancel();
     if (input?.isStale?.()) {
       announce(TERRAIN_ACCESS_STALE_REASON);
       inspectorPanel.replaceChildren(el('div', { className: 'olv-ta-inspector-text', text: TERRAIN_ACCESS_STALE_REASON }));
@@ -1039,8 +1221,11 @@ export function mountTerrainAccessInteractive(
       clearResult();
       startCell = cell;
       grid.setStart(cell);
+      // With no goal yet, the next click sets the goal; a goal already set keeps Set start.
+      const toGoal = !goalCell;
+      if (toGoal) { mode = 'goal'; modeCtl.sync(); }
       renderSelection();
-      announce(`Start set to column ${cell.col}, row ${cell.row}.`);
+      announce(`Start set to column ${cell.col}, row ${cell.row}.${toGoal ? ' Now set the goal.' : ''}`);
     } else if (mode === 'goal') {
       clearResult();
       goalCell = cell;
@@ -1053,6 +1238,12 @@ export function mountTerrainAccessInteractive(
       announce(sentence);
     }
   }
+
+  /** The export's result, on screen in the step line and to screen readers. */
+  const reportExport = (msg: string): void => {
+    stepLine.textContent = msg;
+    announce(msg);
+  };
 
   async function handleExport(): Promise<void> {
     if (!outcome || !outcome.ok || busy || exportBusy) return;
@@ -1077,14 +1268,14 @@ export function mountTerrainAccessInteractive(
         } : null,
       );
       if (!built.ok) {
-        announce(`Export refused — ${built.reason}`);
+        reportExport(`Export refused. ${built.reason}`);
         return;
       }
       downloadBytes(built.filename, built.bytes, 'application/zip');
-      announce('Terrain Access package downloaded.');
+      reportExport(`Terrain Access package downloaded as ${built.filename}. Read the README file in it first.`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      announce(`Export failed: ${msg}`);
+      reportExport(`Export failed: ${msg}`);
     } finally {
       exportBusy = false;
       exportButton.disabled = !terrainAccessExportReady(outcome, busy, exportBusy);
@@ -1093,8 +1284,22 @@ export function mountTerrainAccessInteractive(
   }
   exportButton.addEventListener('click', () => void handleExport());
 
+  /**
+   * A new profile replaces what an earlier page left on this surface, also
+   * when it is refused or fails: the route leaves the 3D view, Results and
+   * this page, and the earlier map leaves the 3D view.
+   */
+  function replaceEarlierRun(): void {
+    forgetRoute();
+    if (overlay && persistentTerrainAccessOverlay?.overlay === overlay) overlay.clearMap();
+    if (input && labRun('terrain-access')?.surface === input.dtm) publishLabRun('terrain-access', null);
+    root.querySelector('.olv-ta-last-run')?.remove();
+    overlayRegistry.changed();
+  }
+
   function renderPreview(): void {
     if (!preview) return;
+    replaceEarlierRun();
     if (!preview.ok) {
       head.setStage(1);
       chip.set(terrainAccessChipFacts(input, preview));
@@ -1114,63 +1319,89 @@ export function mountTerrainAccessInteractive(
     grid.load(readyPreview.grid, readyPreview.map);
     startCell = null;
     goalCell = null;
+    // Both endpoints are gone, so the next click sets the start again.
+    mode = 'start';
+    modeCtl.sync();
     outcome = null;
     grid.setRouteMask(null);
     statsHost.replaceChildren();
-    overlay?.clearRoute();
     renderSelection();
     applyOverlayVisibility();
     overlayRegistry.changed();
     runButton.disabled = true;
+    // A search refused as out of date ends the route from before, as a refusal from the worker does.
+    const refuseStale = (): void => {
+      outcome = { ok: false, code: 'STALE_INPUT', reason: TERRAIN_ACCESS_STALE_REASON };
+      dropRoute();
+      runCard.replaceChildren(renderTerrainAccessRunCard(outcome, true));
+      placeRunCard();
+      renderSelection();
+      announce(TERRAIN_ACCESS_STALE_REASON);
+    };
     runButton.onclick = async () => {
       if (!startCell || !goalCell || !profile || busy) return;
       if (input?.isStale?.()) {
-        outcome = { ok: false, code: 'STALE_INPUT', reason: TERRAIN_ACCESS_STALE_REASON };
-        runCard.replaceChildren(renderTerrainAccessRunCard(outcome, true));
-        placeRunCard();
-        announce(TERRAIN_ACCESS_STALE_REASON);
+        refuseStale();
         return;
       }
+      const ticket = ++runs;
+      const ended = accessRunsEnded;
       busy = true;
       runButton.disabled = true;
-      // The emblem waits in the run card; one frame lets it paint before the
-      // synchronous search computes.
-      const busyLine = el('p', { className: 'olv-flow-busy' });
-      showBusyScan(busyLine, 'Finding a route…', 'emblem');
-      runCard.replaceChildren(busyLine);
+      setRunNote('');
+      const wait = waiting('Finding a route', 'route', ticket);
+      runCard.replaceChildren(...wait.nodes);
       placeRunCard(true);
-      await new Promise<void>((resolve) => {
-        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
-        else setTimeout(resolve, 0);
-      });
-      if (!startCell || !goalCell || !profile) {
-        busy = false;
-        runCard.replaceChildren(renderTerrainAccessRunCard(outcome, true));
-        placeRunCard();
-        renderSelection();
-        return;
-      }
+      head.setRunning(3);
       const startIndex = startCell.row * readyPreview.grid.cols + startCell.col;
       const endIndex = goalCell.row * readyPreview.grid.cols + goalCell.col;
+      const usedProfile = profile;
+      let result: TerrainAccessLabOutcome | null;
       try {
-        outcome = runLabTerrainAccess(input, profile, startIndex, endIndex, readyPreview);
+        result = await runner.terrainAccessRoute(
+          terrainAccessRouteJobOf(input!, usedProfile, startIndex, endIndex, readyPreview), readyPreview, wait.onPhase,
+        );
       } catch (err) {
-        outcome = terrainAccessFailure(err);
-      } finally {
-        busy = false;
+        result = terrainAccessFailure(err);
       }
+      // The profile was edited or the lab closed: this answer belongs to nothing on the page.
+      if (ticket !== runs) return;
+      busy = false;
+      head.setRunning(null);
+      if (result === null) {
+        // Cancelled: what was shown before stays.
+        const text = outcome ? TERRAIN_ACCESS_ROUTE_CANCELLED : TERRAIN_ACCESS_ROUTE_CANCELLED_NONE;
+        setRunNote(text);
+        runCard.replaceChildren(renderTerrainAccessRunCard(outcome, true, outcome ? usedProfile : undefined));
+        placeRunCard();
+        renderSelection();
+        announce(text);
+        return;
+      }
+      // The terrain it read changed for good while it ran: it is neither listed nor drawn.
+      if (accessRunEnded(ended, input?.dtm ?? null)) {
+        refuseStale();
+        return;
+      }
+      outcome = result;
       if (outcome.ok) {
         // The Results shelf lists the latest route by reference.
-        publishLabRun('terrain-access', { outcome, layerId: input?.layerId ?? null, filename: input?.filename ?? null });
+        publishLabRun('terrain-access', { outcome, layerId: input?.layerId ?? null, filename: input?.filename ?? null, surface: input?.dtm ?? null });
         grid.setRouteMask(maskFromIndices(readyPreview.grid.cols * readyPreview.grid.rows, outcome.path), outcome.path);
-        if (overlay && overlayFrame) overlay.setRoute(buildTerrainAccessRouteBuffers(readyPreview.grid, outcome.path, overlayFrame));
+        // Kept with the overlay; a route that lands while the result is out of
+        // date is drawn once it is current again.
+        if (overlay && overlayFrame && persistentTerrainAccessOverlay?.overlay === overlay) {
+          const route = buildTerrainAccessRouteBuffers(readyPreview.grid, outcome.path, overlayFrame);
+          persistentTerrainAccessOverlay.route = route;
+          if (!accessOverlayHeld()) overlay.setRoute(route);
+        }
         announce('Terrain Access route found.');
       } else {
-        grid.setRouteMask(null);
-        overlay?.clearRoute();
-        announce(`Terrain Access did not run: ${outcome.reason}`);
+        // A refusal replaces the route from before, on the page, in 3D and in Results.
+        dropRoute();
+        announce(`${terrainAccessRefusalHeadline(outcome.code)}: ${outcome.reason}`);
       }
-      runCard.replaceChildren(renderTerrainAccessRunCard(outcome, true, profile));
+      runCard.replaceChildren(renderTerrainAccessRunCard(outcome, true, usedProfile));
       placeRunCard();
       statsHost.replaceChildren(...[terrainAccessStats(outcome)].filter((n): n is HTMLElement => n !== null));
       // The Run button's tip sits over the card that just filled in.
@@ -1182,10 +1413,19 @@ export function mountTerrainAccessInteractive(
     placeRunCard();
     inspectorPanel.replaceChildren();
 
-    // The map leads, then the three figures, the click hint and the actions;
-    // the legend, the full run card and the reading notes fold into Details.
+    // The applied profile folds to one fact line: its name and the limits the
+    // run card states, with the way back to the form beside it.
+    const profileFact = el('div', { className: 'olv-ta-profile' }, [
+      el('p', { className: 'olv-ta-profile-fact olv-lt-fact', text: [profile?.name, appliedLimitsText(profile)].filter(Boolean).join(' · ') }),
+      makeEditProfileButton(editProfile),
+    ]);
+    // The map leads with its legend, then the three figures, the click hint and
+    // the actions; the full run card and the reading notes fold into Details.
+    // The screening caveat closes the page in view, word for word.
     body.replaceChildren(
+      profileFact,
       grid.element,
+      terrainAccessGridLegend(),
       statsHost,
       el('div', { className: 'olv-lab-controls' }, [modeCtl.element, stepLine]),
       selectionPanel,
@@ -1195,10 +1435,9 @@ export function mountTerrainAccessInteractive(
         runButton,
         exportButton,
         ...(overlayHost ? [overlayToggle] : []),
-        makeEditProfileButton(editProfile),
       ]),
+      noticeLine(el('p', { className: 'olv-ta-screening', text: TERRAIN_ACCESS_SCREENING })),
       labDetails([
-        terrainAccessGridLegend(),
         howToRead(TERRAIN_ACCESS_HOW_TO_READ),
         ...(overlayHost ? [] : [el('div', {
           className: 'olv-ta-overlay-unavailable',
@@ -1212,6 +1451,12 @@ export function mountTerrainAccessInteractive(
 
   /** Back to the form, which keeps what was typed; the map and any route go. */
   function editProfile(): void {
+    // A job in flight was for the profile being left.
+    runs += 1;
+    runner.cancel();
+    busy = false;
+    head.setRunning(null);
+    setRunNote('');
     clearResult();
     preview = null;
     profile = null;
@@ -1219,6 +1464,41 @@ export function mountTerrainAccessInteractive(
     overlay?.clearMap();
     overlayRegistry.changed();
     renderRoot();
+  }
+
+  /** Build the map for `next` in the background, then show it; a cancel returns to the form as typed. */
+  async function applyProfile(next: TerrainAccessProfile): Promise<void> {
+    if (!input) {
+      profile = next;
+      preview = buildLabPreview(input, next);
+      renderPreview();
+      return;
+    }
+    const ticket = ++runs;
+    busy = true;
+    setRunNote('');
+    const wait = waiting('Building the traversability map', 'preview', ticket);
+    body.replaceChildren(...wait.nodes);
+    head.setRunning(2);
+    announce('Building the traversability map…');
+    let built: TerrainAccessPreview | TerrainAccessRefusal | TerrainAccessStaleRefusal | null;
+    try {
+      built = await runner.terrainAccessPreview(terrainAccessPreviewJobOf(input, next), wait.onPhase);
+    } catch (err) {
+      built = terrainAccessFailure(err);
+    }
+    if (ticket !== runs) return;
+    busy = false;
+    head.setRunning(null);
+    if (built === null) {
+      setRunNote(TERRAIN_ACCESS_PREVIEW_CANCELLED);
+      renderRoot();
+      announce(TERRAIN_ACCESS_PREVIEW_CANCELLED);
+      return;
+    }
+    profile = next;
+    preview = built;
+    renderPreview();
   }
 
   const blocker = firstBlocker(readiness);
@@ -1230,13 +1510,7 @@ export function mountTerrainAccessInteractive(
       return;
     }
     form.showProblems([]);
-    profile = parsed.profile;
-    try {
-      preview = buildLabPreview(input, profile);
-    } catch (err) {
-      preview = terrainAccessFailure(err);
-    }
-    renderPreview();
+    void applyProfile(parsed.profile);
   }, blocker && input ? `Apply profile is off. ${blocker.note}` : null, terrainAccessAboveGroundAvailable(input), announce);
 
   function renderRoot(): void {
@@ -1248,8 +1522,8 @@ export function mountTerrainAccessInteractive(
     }
     if (!preview) {
       head.setStage(1);
-      body.replaceChildren(stepLine, form.element, labDetails([head.element, howToRead(TERRAIN_ACCESS_HOW_TO_READ)]));
-      stepLine.textContent = 'Describe the vehicle or walker, then apply the profile.';
+      // The form's own intro says what to enter; a step line here would repeat it.
+      body.replaceChildren(form.element, labDetails([head.element, howToRead(TERRAIN_ACCESS_HOW_TO_READ)]));
       return;
     }
     renderPreview();
@@ -1265,12 +1539,17 @@ export function mountTerrainAccessInteractive(
     // Lab open reclaims the SAME instance via `acquireTerrainAccessOverlay`
     // rather than constructing a second one that would orphan the first.
     dispose: () => {
+      // A job in flight is stopped and its worker freed; its answer is dropped.
+      runs += 1;
+      runner.dispose();
       grid.dispose();
       chip.dispose();
       accessToggleSyncs.delete(syncToggle);
+      accessHeldSyncs.delete(syncHeld);
       // A hidden map that was drawn stays (hidden) so the Created layers list
-      // can switch it back on; one never drawn is released.
-      if (!overlayOn && persistentTerrainAccessOverlay && persistentTerrainAccessOverlay.overlay.mapCellCount === 0) {
+      // can switch it back on, and a found route stays while Results lists
+      // it; an overlay with neither is released.
+      if (!overlayOn && persistentTerrainAccessOverlay?.owner === owner && persistentTerrainAccessOverlay.overlay.mapCellCount === 0 && persistentTerrainAccessOverlay.route === null) {
         persistentTerrainAccessOverlay.overlay.dispose();
         persistentTerrainAccessOverlay = null;
         overlayRegistry.changed();
@@ -1291,10 +1570,10 @@ export function openTerrainAccessPreparing(onClose?: () => void): { close(): voi
 export function openTerrainAccessLab(input: TerrainAccessLabInput | null, opts: { readonly onRunTerrain?: () => void } = {}): ModalHandle {
   let handle: ModalHandle | null = null;
   const interactive = mountTerrainAccessInteractive(input, opts.onRunTerrain ?? null);
-  // A shelf Focus reopens the published route on the same layer: its run
-  // card leads the lab, read from the kept outcome, with nothing recomputed.
+  // A shelf Focus reopens the published route on the same layer and surface:
+  // its run card leads the lab, read from the kept outcome, with nothing recomputed.
   const prior = takeResultReopen('terrain-access') ? labRun('terrain-access') : null;
-  if (prior && prior.layerId === (input?.layerId ?? null)) {
+  if (prior && input && prior.layerId === input.layerId && prior.surface === input.dtm) {
     interactive.element.prepend(el('section', { className: 'olv-ta-last-run', ariaLabel: 'Latest route' }, [
       renderTerrainAccessRunCard(prior.outcome as TerrainAccessLabOutcome),
     ]));

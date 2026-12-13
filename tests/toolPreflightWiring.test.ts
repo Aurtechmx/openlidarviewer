@@ -378,9 +378,22 @@ describe('the Process Studio surface', () => {
     const { shell, done } = fakeShell({ crs: KNOWN_CRS, datumResolved: true });
     const studio = await mounted(shell);
     const fp = row(studio.panel, 'olv-ps-product', 'Building footprints')!;
-    const classify = buttons(fp).find((b) => b.textContent === 'Classify the scan first');
+    const classify = buttons(fp).find((b) => b.textContent === 'Auto-classify the scan first');
     expect(classify).toBeDefined();
     classify!.click();
+    expect(done.classify).toBe(1);
+  });
+
+  it('offers Auto-classify beside a refused Fill unclassified as an alternative, not a fix', async () => {
+    const { shell, done } = fakeShell({ crs: KNOWN_CRS, datumResolved: true });
+    const studio = await mounted(shell);
+    const fill = row(studio.panel, 'olv-ps-product', 'Fill unclassified')!;
+    expect(badge(fill)).toBe('blocked');
+    expect(buttons(fill).map((b) => b.textContent)).not.toContain('Auto-classify the scan first');
+    const instead = buttons(fill).find((b) => b.textContent === 'Use Auto-classify instead');
+    expect(instead).toBeDefined();
+    expect(instead!.title).not.toMatch(/check this row again/);
+    instead!.click();
     expect(done.classify).toBe(1);
   });
 

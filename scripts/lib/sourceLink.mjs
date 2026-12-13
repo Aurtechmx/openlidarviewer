@@ -14,7 +14,7 @@ export function sourceRefFor(identity) {
   const known = identity.commit && identity.commit !== 'unknown';
   const ref = known ? identity.commit : `v${identity.version}`;
   const label = known
-    ? ` (v${identity.version}, commit ${identity.commit}${identity.dirty ? ', with local changes' : ''})`
+    ? ` (v${identity.version}, commit ${identity.commit}${identity.dirty ? ', with local changes' : identity.dirty === null ? ', source not checked' : ''})`
     : ` (v${identity.version})`;
   return { url: `${REPO_URL}/tree/${ref}`, label };
 }

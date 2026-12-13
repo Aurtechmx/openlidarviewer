@@ -2,8 +2,8 @@
  * exportLocale.ts: the language and number style chosen for exports in this tab.
  *
  * Chosen at export, apart from the language of the app itself, so a sheet can
- * go to a client in their language. Module state on purpose, as the sheet
- * style is: it lasts the session and is never written to storage. English with
+ * go to a client in their language. Module state on purpose: it lasts the
+ * session and is never written to storage. English with
  * point decimals until the user picks another. Picking a language moves the
  * number style to that language's usual one; the user can then change it.
  */

@@ -1,10 +1,10 @@
 /**
  * contourStudioElReuse.test.ts
  *
- * OUTPUT-F6: contourStudioLauncher.ts and contourStudioWorkspace.ts each
+ * contourStudioLauncher.ts and contourStudioWorkspace.ts each
  * hand-rolled a private `el(tag, { className, text })` that reimplements a
  * strict subset of the shared `el()` exported by src/ui/dom.ts (imported
- * directly by every other DOM-builder file in this audit). A source-text
+ * directly by every other DOM-builder file). A source-text
  * check, in the style of the repo's other structural guards
  * (moduleGraphLint.test.ts, unsafeHtmlGuard.test.ts): both files must import
  * the shared helper and must not redeclare their own.

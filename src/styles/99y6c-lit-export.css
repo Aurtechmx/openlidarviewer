@@ -1,0 +1,508 @@
+/* 99y6c-lit-export.css: the export surfaces in the step track's terms
+   (99y6-lit-track.css): the Export tab, the sheet export dialogs and Contour
+   Studio.
+
+   Each surface has one bright button, the final export, drawn as the beam
+   pill. Every other export is a chip or a quiet text button, a caveat is amber
+   text, and a settled summary is the mono fact line. The Export tab's
+   point-cloud export is a vertical rail (src/ui/export/exportRail.ts).
+
+   The buttons keep the classes their panels and tests already use, and several
+   panels write a button's text again while it works. So the beam and the go
+   pill are painted here on those classes, and their round mark is drawn by
+   ::before, where a text write cannot remove it. Every colour is a token;
+   forced colours are handled at the end of this file. */
+
+/* ── Beam: the one final export of a surface ──────────────────────────────
+   The Export tab's Export, Contour Studio's map sheet, Export PDF in a sheet
+   dialog and Export in the drainage sheet's section list. */
+:is(
+  .olv-export-panel .olv-export-btn.olv-lt-beam,
+  .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+  .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+  .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export
+) {
+  appearance: none;
+  box-sizing: border-box;
+  position: relative;
+  overflow: hidden;
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: flex-start;
+  gap: var(--space-lg);
+  width: auto; max-width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: var(--space-xs) var(--space-2xl) var(--space-xs) var(--space-sm);
+  /* Transparent, so forced colours still draw an edge. */
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(100deg, var(--accent), var(--cyan) 55%, var(--teal));
+  background-origin: border-box;
+  color: var(--on-accent);
+  font: 600 var(--text-lg) / 1.2 var(--font);
+  text-align: start;
+  white-space: normal;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 60%, transparent), 0 14px 30px -14px var(--lt-glow);
+}
+:is(
+  .olv-export-panel .olv-export-btn.olv-lt-beam,
+  .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+  .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+  .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export
+):hover:not(:disabled) {
+  background: linear-gradient(100deg, var(--accent), var(--cyan) 55%, var(--teal));
+  background-origin: border-box;
+  color: var(--on-accent);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 60%, transparent), 0 14px 30px -14px var(--lt-glow);
+  transform: none;
+}
+:is(
+  .olv-export-panel .olv-export-btn.olv-lt-beam,
+  .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+  .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+  .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export
+):disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.olv-export-panel .olv-export-btn.olv-lt-beam.is-wide { width: 100%; }
+/* A panel hides its export with the hidden attribute once it has nothing left
+   to save; the display set above must not bring it back. */
+:is(
+  .olv-export-panel .olv-export-btn.olv-lt-beam,
+  .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+  .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+  .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export
+)[hidden] { display: none; }
+/* The round mark: a dark disc holding an arrow down, drawn from gradients. */
+:is(
+  .olv-export-panel .olv-export-btn.olv-lt-beam,
+  .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+  .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+  .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export
+)::before {
+  content: "";
+  flex: none;
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  background:
+    conic-gradient(from -45deg at 50% 100%, var(--cyan) 90deg, transparent 0) 50% 17px / 12px 6px no-repeat,
+    linear-gradient(var(--cyan), var(--cyan)) 50% 7px / 3px 11px no-repeat,
+    var(--well);
+}
+/* While the button shows the busy mark, that mark stands in for the arrow. */
+:is(
+  .olv-export-panel .olv-export-btn.olv-lt-beam,
+  .olv-sp-modal .olv-modal-actions > .olv-modal-cta
+):has(.olv-busy-scan)::before { content: none; }
+:is(
+  .olv-export-panel .olv-export-btn.olv-lt-beam,
+  .olv-sp-modal .olv-modal-actions > .olv-modal-cta
+):has(.olv-busy-scan) { padding-left: var(--space-2xl); }
+/* The sheen that crosses a hovered beam (keyframes in 99y6-lit-track.css). */
+:is(
+  .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+  .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+  .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export
+)::after {
+  content: "";
+  position: absolute; top: 0; bottom: 0; left: 0;
+  width: 26%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 50%, transparent), transparent);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+:is(
+  .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+  .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+  .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export
+):hover:not(:disabled)::after { animation: olv-lt-sheen 1.2s ease-in-out infinite; }
+
+/* ── Export tab: the rail ─────────────────────────────────────────────────
+   Check, format, options, export. Small dots, so the controls keep the width
+   of a 285 px rail. */
+.olv-export-rail {
+  --lt-dot-size: 24px;
+  margin-top: var(--space-sm);
+}
+.olv-export-rail > .olv-lt-stop { column-gap: var(--space-lg); }
+.olv-export-rail .olv-lt-stop-body {
+  gap: var(--space-md);
+  padding: 0 0 var(--space-2xl);
+}
+.olv-export-rail > .olv-lt-stop:last-child > .olv-lt-stop-body { padding-bottom: 0; }
+.olv-export-rail .olv-lt-dot svg { width: 54%; height: 54%; stroke-width: 2.2; }
+/* A stop's label sits level with its dot. */
+.olv-export-body .olv-export-rail .olv-lt-stop-body > .olv-bc-section-label {
+  display: flex; align-items: center;
+  min-height: var(--lt-dot-size);
+  margin: 0;
+  color: var(--text);
+  font: 600 var(--text-sm) / 1.2 var(--font);
+  letter-spacing: 0;
+}
+/* The rail's own gap spaces the rows of a stop. */
+.olv-export-rail .olv-lt-stop-body > .olv-export-fullres { margin-top: 0; }
+.olv-export-rail .olv-lt-stop-body > .olv-bc-crs-extra { margin-top: 0; }
+
+/* The check: the health block without its card, level with its dot. */
+.olv-export-rail .olv-export-health:not(:empty) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.olv-export-rail .olv-health { gap: var(--space-md); min-width: 0; }
+.olv-export-rail .olv-health-verdict {
+  display: flex; align-items: center;
+  min-height: var(--lt-dot-size);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+.olv-export-rail .olv-health-row { grid-template-columns: auto minmax(0, 5fr) minmax(0, 6fr); }
+/* Only the calm rows fold behind Details (exportRail.ts sets is-open on the
+   stop). A row that limits the export, and the scope while a clip is on, stay
+   in view. With every row calm the whole block folds. */
+.olv-export-rail > .olv-lt-stop:not(.is-open) .olv-health-row.is-calm,
+.olv-export-rail > .olv-lt-stop:not(.is-open) .olv-health-rows.is-all-calm { display: none; }
+.olv-export-rail .olv-export-check-more { margin-left: calc(-1 * var(--space-lg)); }
+
+/* Format and coordinate-system choices: chips. The one in force is filled. */
+.olv-export-rail .olv-bc-pill {
+  box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 32px;
+  padding: 0 var(--space-xl);
+  border: 1px solid var(--lt-ring);
+  border-radius: var(--radius-md);
+  background: transparent;
+  background-origin: border-box;
+  color: var(--text);
+  font: 600 var(--text-sm) / 1.2 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.olv-export-rail .olv-bc-pill:hover:not(.is-disabled) { border-color: var(--cyan); }
+.olv-export-rail .olv-bc-pill.is-active {
+  border-color: transparent;
+  background-image: linear-gradient(135deg, var(--accent), var(--cyan));
+  color: var(--on-accent);
+}
+.olv-export-rail .olv-bc-pill.is-disabled {
+  opacity: 0.45;
+  color: var(--text-faint);
+}
+.olv-export-rail .olv-export-fullres-box { accent-color: var(--cyan); }
+
+/* The export stop: the fact line, its caveat in amber, then the beam. */
+/* The first line of the fact sits level with the dot. */
+.olv-export-rail .olv-export-summary { padding-top: var(--space-xs); }
+/* Export while the CRS step is incomplete: still focusable, so it can name the
+   reason, but it reads as unavailable like a disabled button. */
+.olv-export-rail .olv-export-btn[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+.olv-export-rail .olv-export-summary-note { margin: 0; }
+.olv-export-rail .olv-export-summary-note.is-warn { color: var(--lt-note-ink); }
+.olv-export-rail .olv-export-status { margin: 0; }
+
+/* Products and the other files: quiet rows and chips, never a second fill.
+   The unseen border is for forced colours, as on the quiet button. */
+.olv-export-panel .olv-export-product-btn {
+  display: flex; align-items: center;
+  min-height: 32px;
+  padding: 0 calc(var(--space-lg) - var(--lt-quiet-edge));
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--lt-ink);
+  font: 600 var(--text-sm) / 1.2 var(--font);
+  text-align: start;
+  transition: color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+}
+/* "Delete signing key" is hidden while its confirm row is up. */
+.olv-export-panel .olv-export-product-btn[hidden] { display: none; }
+.olv-export-panel .olv-export-product-btn:hover:not(:disabled) {
+  border-color: transparent;
+  color: var(--ice);
+  background: var(--ui-accent-a0p08);
+}
+.olv-export-panel .olv-export-product-btn:disabled,
+.olv-export-panel .olv-export-product-btn:disabled:hover {
+  opacity: 0.6;
+  border-color: transparent;
+  color: var(--text-dim);
+  background: transparent;
+}
+.olv-export-panel .olv-export-product-actions { gap: 0; }
+.olv-export-panel :is(.olv-export, .olv-export-grid, .olv-report-row) > .olv-export-btn {
+  min-height: 32px;
+  margin-top: 0;
+  border: 1px solid var(--lt-ring);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+  font: 600 var(--text-sm) / 1.2 var(--font);
+}
+.olv-export-panel :is(.olv-export, .olv-export-grid, .olv-report-row) > .olv-export-btn:hover:not(:disabled) {
+  border-color: var(--cyan);
+}
+
+/* The sheet style and number style choices (Export tab, sheet dialogs, Contour Studio): chips. */
+:is(.olv-export-panel, .olv-sp-modal, .olv-contour-studio-workspace) .olv-fp-seg {
+  gap: var(--space-sm);
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+:is(.olv-export-panel, .olv-sp-modal, .olv-contour-studio-workspace) .olv-fp-seg-label {
+  box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  min-height: 32px;
+  padding: 0 var(--space-md);
+  border: 1px solid var(--lt-ring);
+  border-radius: var(--radius-md);
+  background: transparent;
+  background-origin: border-box;
+  color: var(--text);
+  font: 600 var(--text-sm) / 1.2 var(--font);
+}
+:is(.olv-export-panel, .olv-sp-modal, .olv-contour-studio-workspace) .olv-fp-seg-label:last-of-type { border-right: 1px solid var(--lt-ring); }
+:is(.olv-export-panel, .olv-sp-modal, .olv-contour-studio-workspace) .olv-fp-seg-label:hover { border-color: var(--cyan); }
+:is(.olv-export-panel, .olv-sp-modal, .olv-contour-studio-workspace) .olv-fp-seg-input:checked + .olv-fp-seg-label {
+  border-color: transparent;
+  background-image: linear-gradient(135deg, var(--accent), var(--cyan));
+  color: var(--on-accent);
+}
+:is(.olv-export-panel, .olv-sp-modal, .olv-contour-studio-workspace) .olv-fp-seg-input:focus-visible + .olv-fp-seg-label {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* ── Sheet export dialogs: the footer ─────────────────────────────────────
+   What limits the sheet in amber, a quiet Cancel, then the beam. The preview
+   pane is left as it is. */
+.olv-sp-modal .olv-modal-actions > .olv-modal-limit { color: var(--lt-note-ink); }
+.olv-sp-modal .olv-modal-actions > .olv-sp-pending { color: var(--lt-ink); }
+.olv-sp-modal .olv-modal-actions > .olv-modal-cancel,
+.olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-cancel {
+  min-height: 32px;
+  padding: 0 calc(var(--space-lg) - var(--lt-quiet-edge));
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--lt-ink);
+  font: 600 var(--text-sm) / 1.2 var(--font);
+}
+.olv-sp-modal .olv-modal-actions > .olv-modal-cancel:hover:not(:disabled),
+.olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-cancel:hover:not(:disabled) {
+  border-color: transparent;
+  color: var(--ice);
+  background: var(--ui-accent-a0p08);
+}
+/* The drainage sheet's section list: its one export leads, Cancel follows. */
+.olv-flow-drainage-dialog .olv-flow-drainage-opt { accent-color: var(--cyan); }
+
+/* ── Contour Studio ───────────────────────────────────────────────────────
+   The map sheet is the beam. The data formats are chips, apart from one
+   another. The claim is a notice: amber when it limits the deliverable. */
+.olv-cs-export .olv-cs-export-btn.olv-cs-export-main { align-self: flex-start; }
+.olv-cs-export .olv-cs-export-btns { flex-wrap: wrap; gap: var(--space-sm); }
+.olv-cs-export .olv-cs-export-btns > .olv-cs-export-btn {
+  flex: 0 1 auto;
+  margin-left: 0;
+  padding: 0 var(--space-xl);
+  border: 1px solid var(--lt-ring);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.olv-cs-export .olv-cs-export-btns > .olv-cs-export-btn:hover:not(:disabled) {
+  border-color: var(--cyan);
+  background: transparent;
+  color: var(--text);
+}
+.olv-cs-export > .olv-cs-ladder-claim {
+  position: relative;
+  padding: 0 0 0 calc(20px + var(--space-md));
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+/* The notice dot: a ring, with its mark, at the head of the claim. */
+.olv-cs-export > .olv-cs-ladder-claim::before {
+  content: "";
+  box-sizing: border-box;
+  position: absolute; left: 0; top: 0;
+  display: flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px;
+  border: 1.5px solid var(--lt-ring);
+  border-radius: 50%;
+  background: var(--well);
+  color: var(--text-dim);
+  font: 700 var(--text-xs) / 1 var(--font);
+}
+.olv-cs-export > .olv-cs-ladder-claim.is-warn::before {
+  content: "!";
+  content: "!" / "";
+  border-color: var(--caution);
+  color: var(--caution);
+}
+.olv-cs-export > .olv-cs-ladder-claim.is-blocked::before {
+  content: "\00d7";
+  content: "\00d7" / "";
+  border-color: var(--state-blocked);
+  color: var(--state-blocked);
+}
+.olv-cs-export > .olv-cs-ladder-claim.is-met::before {
+  content: "\2713";
+  content: "\2713" / "";
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), var(--teal));
+  color: var(--on-accent);
+}
+.olv-cs-export > .olv-cs-ladder-claim.is-warn :is(.olv-cs-ladder-claim-why, .olv-analyse-dem-note) { color: var(--lt-note-ink); }
+.olv-cs-export > .olv-cs-ladder-claim .olv-cs-claim-more { color: var(--lt-ink); }
+.olv-contour-studio-workspace .olv-cs-export-note { color: var(--lt-note-ink); }
+
+/* The launcher's action is the next step of the Contours page: the go pill,
+   with a round mark holding a play arrow. */
+.olv-contour-launcher > .olv-contour-launcher-action {
+  align-self: flex-start;
+  justify-content: flex-start;
+  gap: var(--space-lg);
+  max-width: 100%;
+  min-height: 40px;
+  padding: var(--space-xs) var(--space-2xl) var(--space-xs) var(--space-sm);
+  border: 1px solid color-mix(in srgb, var(--cyan) 75%, transparent);
+  border-radius: var(--radius-pill);
+  background: var(--ui-accent-a0p14);
+  color: var(--text);
+  font: 600 var(--text-lg) / 1.2 var(--font);
+  text-align: start;
+  box-shadow: 0 0 22px -6px var(--lt-glow);
+}
+.olv-contour-launcher > .olv-contour-launcher-action:hover:not(:disabled) { background: var(--ui-accent-a0p24); }
+.olv-contour-launcher > .olv-contour-launcher-action:disabled { box-shadow: none; }
+.olv-contour-launcher > .olv-contour-launcher-action::before {
+  content: "";
+  flex: none;
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  background:
+    conic-gradient(from 225deg at 100% 50%, var(--on-accent) 90deg, transparent 0) 58% 50% / 7px 14px no-repeat,
+    linear-gradient(135deg, var(--accent), var(--cyan));
+}
+
+/* Phone and touch: 44 px targets. */
+@media (pointer: coarse), (max-width: 767px) {
+  .olv-export-rail .olv-bc-pill,
+  .olv-export-panel .olv-export-product-btn,
+  .olv-export-panel :is(.olv-export, .olv-export-grid, .olv-report-row) > .olv-export-btn,
+  :is(.olv-export-panel, .olv-sp-modal, .olv-contour-studio-workspace) .olv-fp-seg-label,
+  .olv-sp-modal .olv-modal-actions > .olv-modal-cancel,
+  .olv-flow-drainage-dialog .olv-lab-actions > :is(.olv-flow-drainage-export, .olv-flow-drainage-cancel),
+  .olv-cs-export .olv-cs-export-btns > .olv-cs-export-btn,
+  .olv-contour-launcher > .olv-contour-launcher-action { min-height: var(--target-touch); }
+  .olv-export-rail .olv-bc-pill,
+  .olv-cs-export .olv-cs-export-btns > .olv-cs-export-btn { min-width: var(--target-touch); }
+}
+/* A phone: the dialog's beam takes the row under the notes, so its label and
+   Cancel never squeeze each other at 320 px. */
+@media (max-width: 480px) {
+  .olv-sp-modal .olv-modal-actions > .olv-modal-cta { flex: 1 1 auto; }
+  .olv-cs-export .olv-cs-export-btn.olv-cs-export-main { align-self: stretch; }
+}
+
+/* High contrast: no glow; a pressed chip also thickens its edge. */
+@media (forced-colors: none) {
+  body.olv-theme-high-contrast :is(
+    .olv-export-panel .olv-export-btn.olv-lt-beam,
+    .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+    .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+    .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export,
+    .olv-contour-launcher > .olv-contour-launcher-action
+  ) { box-shadow: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(
+    .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+    .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+    .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export
+  ):hover:not(:disabled)::after { animation: none; }
+  .olv-export-panel .olv-export-product-btn { transition: none; }
+}
+
+/* Forced colours: system colours, an edge on every control, and the state of
+   a chip as a Highlight fill. The marks keep their shape in the text colour. */
+@media (forced-colors: active) {
+  :is(
+    .olv-export-panel .olv-export-btn.olv-lt-beam,
+    .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+    .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+    .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export,
+    .olv-contour-launcher > .olv-contour-launcher-action
+  ),
+  :is(
+    .olv-export-panel .olv-export-btn.olv-lt-beam,
+    .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+    .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+    .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export,
+    .olv-contour-launcher > .olv-contour-launcher-action
+  ):hover:not(:disabled) {
+    border: 2px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+  :is(
+    .olv-export-panel .olv-export-btn.olv-lt-beam,
+    .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+    .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+    .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export
+  )::before {
+    forced-color-adjust: none;
+    box-sizing: border-box;
+    border: 1px solid ButtonText;
+    background:
+      conic-gradient(from -45deg at 50% 100%, ButtonText 90deg, transparent 0) 50% 16px / 12px 6px no-repeat,
+      linear-gradient(ButtonText, ButtonText) 50% 6px / 3px 11px no-repeat,
+      ButtonFace;
+  }
+  .olv-contour-launcher > .olv-contour-launcher-action::before {
+    forced-color-adjust: none;
+    box-sizing: border-box;
+    border: 1px solid ButtonText;
+    background:
+      conic-gradient(from 225deg at 100% 50%, ButtonText 90deg, transparent 0) 58% 50% / 7px 14px no-repeat,
+      ButtonFace;
+  }
+  :is(
+    .olv-cs-export .olv-cs-export-btn.olv-cs-export-main,
+    .olv-sp-modal .olv-modal-actions > .olv-modal-cta,
+    .olv-flow-drainage-dialog .olv-lab-actions > .olv-flow-drainage-export
+  )::after { display: none; }
+  .olv-export-rail .olv-bc-pill,
+  .olv-cs-export .olv-cs-export-btns > .olv-cs-export-btn,
+  .olv-export-panel :is(.olv-export, .olv-export-grid, .olv-report-row) > .olv-export-btn,
+  :is(.olv-export-panel, .olv-sp-modal, .olv-contour-studio-workspace) .olv-fp-seg-label { border-color: ButtonText; }
+  .olv-export-rail .olv-bc-pill.is-active,
+  :is(.olv-export-panel, .olv-sp-modal, .olv-contour-studio-workspace) .olv-fp-seg-input:checked + .olv-fp-seg-label {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .olv-cs-export > .olv-cs-ladder-claim::before,
+  .olv-cs-export > .olv-cs-ladder-claim:is(.is-warn, .is-blocked, .is-met)::before {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .olv-export-rail .olv-export-summary-note,
+  .olv-sp-modal .olv-modal-actions > :is(.olv-modal-limit, .olv-sp-pending),
+  .olv-cs-export > .olv-cs-ladder-claim :is(.olv-cs-ladder-claim-why, .olv-analyse-dem-note) { color: CanvasText; }
+}

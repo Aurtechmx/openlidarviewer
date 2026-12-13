@@ -70,7 +70,7 @@ describe('evidenceStatus (central helper)', () => {
 // Measurements CSV — every row carries the gate verdict.
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('measurementsToCsv — routed through the gate', () => {
+describe('measurementsToCsv: routed through the gate', () => {
   it('adds a trailing evidence column marking measurements exploratory', () => {
     const csv = measurementsToCsv([dist('m1', 5), dist('m2', 3)], CTX);
     const lines = csv.split('\n');
@@ -99,7 +99,7 @@ describe('measurementsToCsv — routed through the gate', () => {
 // Integrity report — decision routed through the gate.
 // ─────────────────────────────────────────────────────────────────────────────
 
-describe('integrityReportFile — routed through the gate', () => {
+describe('integrityReportFile: routed through the gate', () => {
   const build = (claimId?: string) =>
     integrityReportFile(
       [dist('m1', 5)],
@@ -158,7 +158,7 @@ const MODEL: ContourFeatureModel = {
   warnings: [],
 };
 
-describe('map-sheet PDF — routed through the gate', () => {
+describe('map-sheet PDF: routed through the gate', () => {
   it('the collar claim is CONTOURS and reads validated now it meets its required E4', () => {
     // CONTOURS reached E4_CROSS_IMPLEMENTATION_VALIDATED (its required level)
     // once the gdal_contour cross-check landed, so the gate routes the map sheet
@@ -185,7 +185,7 @@ describe('map-sheet PDF — routed through the gate', () => {
     expect(mapSheetEvidenceNote('REPORT-DIGEST')).toMatch(/validated export/i);
     // A non-contour claim states it meets its required level, without claiming
     // the contour-geometry cross-implementation property.
-    expect(mapSheetEvidenceLine('REPORT-DIGEST')).toMatch(/validated — meets its required/i);
+    expect(mapSheetEvidenceLine('REPORT-DIGEST')).toMatch(/validated; meets its required/i);
     expect(mapSheetEvidenceLine('REPORT-DIGEST')).not.toMatch(/geometry/i);
     // The note matches the central resolver verbatim.
     expect(mapSheetEvidenceNote('CONTOURS')).toBe(evidenceNote('CONTOURS'));

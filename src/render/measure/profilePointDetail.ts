@@ -146,10 +146,15 @@ export interface ProfilePointDetailOptions {
    * column under the same rule.
    */
   readonly unitToMetres?: number;
+  /** Unit of the raw height, when known. */
+  readonly heightUnit?: string | null;
 }
 
 /** Millimetre precision, matching `coord()` in io/exporters.ts. */
 const COORD_DECIMALS = 3;
+
+/** Degrees need seven decimals: three is about 111 m of longitude or latitude. */
+const DEGREE_DECIMALS = 7;
 
 /**
  * GPS time keeps six decimals rather than the spatial three: it is a large
@@ -293,7 +298,7 @@ export function buildProfilePointDetail(
   // orthometric reference and for nothing else.
   const heightText = num(points.height[i]!, COORD_DECIMALS);
   if (heightText !== null) {
-    push(known('height', 'section', heightLabel(reference), heightText));
+    push(known('height', 'section', heightLabel(reference), options.heightUnit ? `${heightText} ${options.heightUnit}` : heightText));
   }
 
   const offsetText = signed(points.lateralOffset[i]!, COORD_DECIMALS);
@@ -338,7 +343,8 @@ export function buildProfilePointDetail(
       unit: string,
     ): ProfileDetailRow => {
       if (!ok) return unknownRow(id, 'coordinates', label);
-      const text = num(value, COORD_DECIMALS);
+      const degrees = crs?.kind === 'geographic' && id !== 'coordZ';
+      const text = num(value, degrees ? DEGREE_DECIMALS : COORD_DECIMALS);
       return text === null
         ? unknownRow(id, 'coordinates', label)
         : known(id, 'coordinates', label, `${text}${unit}`);
@@ -383,7 +389,7 @@ export function buildProfilePointDetail(
       'Classification',
       () => {
         const code = points.classification![i]!;
-        return `${code} (${classificationLabel(code)})`;
+        return `${code} (${classificationLabel(code, src?.pointFormat)})`;
       },
     ),
   );

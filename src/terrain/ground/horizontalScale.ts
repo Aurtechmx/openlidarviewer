@@ -327,3 +327,63 @@ export function gridUnitToMetres(frame: {
   const ok = typeof h === 'number' && Number.isFinite(h) && h > 0;
   return ok && frame.isGeographic !== true && (frame.horizontalScaleKnown ?? true) ? h : null;
 }
+
+/**
+ * Grid-recommendation geometry, converted to real metres.
+ *
+ * The recommender selects a cell size and a contour interval from metre
+ * ladders, so it must be handed metres. `cellSizeM` is in the SOURCE horizontal
+ * unit despite its name, and the elevation range is in the source vertical
+ * unit, so both are converted here. A geographic frame converts through METRES_PER_DEGREE, a projected frame
+ * through its linear unit, and anything else has no scale to convert by and
+ * reports that instead of pretending to one.
+ */
+export function gridGeometryInMetres(
+  params: {
+    isGeographic?: boolean;
+    horizontalUnitToMetres?: number;
+    verticalUnitToMetres?: number;
+    horizontalScaleKnown?: boolean;
+    verticalScaleKnown?: boolean;
+    latitudeDeg?: number | null;
+  },
+  dtm: { cols: number; rows: number; cellSizeM: number },
+  pointCount: number,
+  elevationRangeSourceUnits: number,
+): {
+  pointCount: number; widthM: number; depthM: number; reliefM: number; unitResolved: boolean;
+} {
+  const geographic = params.isGeographic === true;
+  const horiz = params.horizontalUnitToMetres;
+  const horizOk = typeof horiz === 'number' && Number.isFinite(horiz) && horiz > 0;
+  // The frame's statement wins over the factor test: the live runner passes the
+  // placeholder 1 for an unresolved projected frame, which is finite and
+  // positive, so the factor alone called every unreferenced scan resolved.
+  // A geographic frame is metric only once its latitude is known: without it
+  // the east-west span is off by 1/cos φ (×2 at 60°), so it is withheld.
+  const lat = params.latitudeDeg;
+  const latKnown = typeof lat === 'number' && Number.isFinite(lat);
+  const horizResolved = geographic ? latKnown : (params.horizontalScaleKnown ?? horizOk);
+  const horizToM = geographic ? METRES_PER_DEGREE : (horizOk ? horiz : 1);
+  // A geographic frame converts each axis with its own WGS84 degree length at
+  // the grid latitude: the parallel degree (≈ cos φ × the meridional one) for
+  // the east-west width, the meridional degree for the north-south depth.
+  // Without the E–W correction a site at 60 degrees north reported twice its
+  // true width. Unknown latitude keeps the isotropic mean on both axes.
+  const ewToM = geographic ? metresPerDegreeLongitude(lat) : horizToM;
+  const nsToM = geographic ? metresPerDegreeLatitude(lat) : horizToM;
+  const vert = params.verticalUnitToMetres;
+  const vertOk = typeof vert === 'number' && Number.isFinite(vert) && vert > 0;
+  // A geographic frame's z is already metric by convention (the other unit
+  // resolutions in this file fall back to 1 there); a projected frame's vertical
+  // falls back to its horizontal scale. Falling back to METRES_PER_DEGREE here
+  // multiplied a geographic relief by ~111,000.
+  const vertToM = vertOk ? vert : (geographic ? 1 : horizToM);
+  return {
+    pointCount,
+    widthM: dtm.cols * dtm.cellSizeM * ewToM,
+    depthM: dtm.rows * dtm.cellSizeM * nsToM,
+    reliefM: elevationRangeSourceUnits * vertToM,
+    unitResolved: horizResolved,
+  };
+}

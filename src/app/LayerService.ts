@@ -30,6 +30,7 @@ import {
   type LayerCompatibility,
 } from '../model/layerCompatibility';
 import { compareCodeUnits } from '../canonicalHash';
+import { knownSourceSha256, onSourceDigestSettled } from '../io/sourceFiles';
 import { loadLayerHealth } from '../lazyChunks';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
 import { describeLayerUpFrame, resolveLayerUpFrame, type LayerUpFrame } from '../geo/frame/layerUpFrame';
@@ -62,18 +63,35 @@ export interface LayerServiceDeps {
    */
   resolveCrs: (name: string, detected: CrsInfo | null | undefined, identity?: DatasetIdentity) => ResolvedCrs;
   /**
+   * Whether a layer's file could not be identified while a stored correction
+   * could apply to it (`crsService.correctionUnverified`). Layer Health shows
+   * it as unverified instead of approving it.
+   */
+  identityUnverified?: (cloud: object) => boolean;
+  /**
    * Override {@link MULTI_LAYER_MOUNT_ENABLED}. Exists so both states stay
    * under test: the mount is disabled by default in v0.6.0, and its behaviour
    * still has to be pinned rather than left to rot behind a false constant.
    */
   multiLayerMount?: boolean;
+  /** Told after visibility is applied, so a report measured from a layer can follow it being shown or hidden. */
+  onVisibilityApplied?: () => void;
 }
 
 export interface LayerService {
   /** Snapshot every loaded layer as a plain record for the pure layer model. */
   buildLayerInfos(): LayerInfo[];
-  /** Push the model's effective visibility (intent + solo) to viewer + Inspector. */
+  /**
+   * Push the model's effective visibility (intent + solo) to viewer + Inspector,
+   * then re-seed the intensity filter from the scans now shown.
+   */
   applyVisibility(): void;
+  /**
+   * Re-seed the Inspector's intensity filter from the visible static layers.
+   * The filter is one window over every layer, so its extent follows the set
+   * of shown layers. A stream-only scene is left to its own one-time seed.
+   */
+  refreshIntensityExtent(): void;
   /** Recompute cross-layer CRS mismatches, compare availability, and the compass. */
   refreshCrsFlags(): void;
   /** Record a layer's explicit show/hide intent, then re-apply visibility. */
@@ -280,6 +298,13 @@ function mountPrecision(
 export function createLayerService(deps: LayerServiceDeps): LayerService {
   const { getViewer, getInspector, context, refreshCompass } = deps;
   const layers = context.layers;
+  // Same-named scans are told apart in the Compare pickers by their whole-file
+  // SHA-256; a digest that settles later relabels them.
+  const publishCompareChoices = (): void => {
+    const v = getViewer();
+    getInspector().setCompareChoices(v.clouds().map((id) => { const c = v.getCloud(id); return { id, name: c?.name ?? id, sha256: knownSourceSha256(c) }; }));
+  };
+  onSourceDigestSettled(() => { if (getViewer().clouds().length >= 2) publishCompareChoices(); });
 
   function buildLayerInfos(): LayerInfo[] {
     const viewer = getViewer();
@@ -316,6 +341,14 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
     const eff = resolveVisibility(buildLayerInfos(), layers.solo);
     for (const [id, on] of eff) viewer.setCloudVisible(id, on);
     getInspector().setLayerSolo(layers.solo);
+    refreshIntensityExtent();
+    deps.onVisibilityApplied?.();
+  }
+
+  function refreshIntensityExtent(): void {
+    const viewer = getViewer();
+    if (viewer.clouds().length === 0) return;
+    getInspector().setIntensityExtent(viewer.intensityExtent());
   }
 
   /**
@@ -548,6 +581,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
             // reported as fully loaded.
             residency: residencyOf(c),
             soleLayer: infos.length <= 1,
+            identityUnverified: !!c && deps.identityUnverified?.(c) === true,
           }),
           name: info.name,
           id: info.id,
@@ -558,6 +592,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
           name: info.name,
           compatibility: lastCompatibility.get(info.id) ?? null,
           verticalDatumKnown: (info.verticalDatum ?? null) !== null,
+          identityUnverified: ((c) => !!c && deps.identityUnverified?.(c) === true)(getViewer().getCloud(info.id)),
         })),
       );
       // One layer has nothing to compare against, so the cross-layer report
@@ -566,7 +601,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
     }
     // The two-epoch compare runs on a chosen Before/After pair of the loaded layers.
     const compareIds = getViewer().clouds();
-    inspector.setCompareChoices(compareIds.map((id) => ({ id, name: getViewer().getCloud(id)?.name ?? id })));
+    publishCompareChoices();
     inspector.setLayerCompareAvailable(compareIds.length >= 2);
     // Mount changes move which layers share the project frame — re-run the
     // shared elevation recolor and re-gate the Inspector toggle.
@@ -597,7 +632,7 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
   }
 
   const placementOf = (id: string) => lastPlacement.get(id) ?? null;
-  return { buildLayerInfos, applyVisibility, refreshCrsFlags, setVisible, toggleSolo, soloOnly, placementOf };
+  return { buildLayerInfos, applyVisibility, refreshIntensityExtent, refreshCrsFlags, setVisible, toggleSolo, soloOnly, placementOf };
 }
 
 /** The declared vertical linear-unit name, or null when the CRS carries none. */

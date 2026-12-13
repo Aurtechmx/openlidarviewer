@@ -53,6 +53,8 @@ export interface FigureProvenanceInput {
    * the pixels is not data, and this chunk says it is there and what it is.
    */
   readonly referencePlane?: string | null;
+  /** Credits the rendered sources' publishers ask for. */
+  readonly sourceCredits?: readonly string[];
 }
 
 /** Fixed-precision triple: `1.000,-5.250,3.000`. 3 decimals ≈ mm at metre
@@ -114,6 +116,7 @@ export function buildFigureProvenance(input: FigureProvenanceInput): PngTextEntr
     );
   }
 
+  for (const text of input.sourceCredits ?? []) entries.push({ keyword: 'olv:source-credit', text });
   if (input.referencePlane) entries.push({ keyword: 'olv:reference-plane', text: input.referencePlane });
 
   return entries;

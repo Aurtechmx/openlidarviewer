@@ -21,12 +21,13 @@
 import type { ConvertFormat, CrsMode } from '../convert/types';
 import { CONVERT_FORMATS } from '../convert/types';
 import { formatByteSize } from '../io/formatByteSize';
+import { truncatedBasisLine, truncationOf, type Truncation } from '../io/truncation';
 import {
   fullResWouldDropClassEdits,
   FULL_RES_CLASS_EDITS_REFUSAL,
 } from './fullResClassGuard';
 import type { LegacyClassWrapNote } from '../convert/legacyClassGuard';
-import { CLEARED_CLASS_NOTE } from './clearedClassNote';
+import { CLASSES_EDITED_IN_VIEWER_TEXT, CLEARED_CLASS_NOTE } from './clearedClassNote';
 
 /** Where the active classification came from. */
 export type ClassificationProvenance = 'none' | 'source' | 'cleared' | 'derived';
@@ -42,19 +43,29 @@ export interface ExportSummaryInput {
   readonly crsMode: CrsMode;
   /** Human CRS label when known (e.g. "EPSG:32612 — WGS 84 / UTM 12N"). */
   readonly crsLabel?: string | null;
+  /** Name of the local frame the file declares (LOCAL_CS), when it has no CRS label. */
+  readonly localFrameName?: string | null;
   /** Target EPSG for assign/reproject. */
   readonly targetEpsg?: number | null;
   /** True when a real OGC WKT is available (LAS 1.4 `keep` prefers it). */
   readonly hasWkt?: boolean;
   readonly classification?: ClassificationProvenance;
+  /** Source codes of unknown origin: named so, never as from the source. */
+  readonly classOriginUnknown?: boolean;
+  /** The producer's classes with hand edits made in the viewer (`producerClassesEditedInViewer`). */
+  readonly classEditedInViewer?: boolean;
   /** User toggle — write the classification channel, or omit it. Default true. */
   readonly includeClassification?: boolean;
-  /** Confidence of a derived classification, 0..100, for the honest note. */
-  readonly derivedConfidencePct?: number | null;
   /** The loaded view is a reduced/decimated subset of the source. */
   readonly viewDecimated?: boolean;
   /** User ticked "convert at full resolution". */
   readonly fullRes?: boolean;
+  /**
+   * Convert at full resolution can read the whole source file again (a local
+   * file). Only then does a reduced view's note say to tick it. A stream has no
+   * file to read in full, so its note states the reduced view and nothing more.
+   */
+  readonly wholeFileReread?: boolean;
   /** The source's declared point count; a full-resolution export writes this many. */
   readonly sourcePointCount?: number | null;
   /**
@@ -82,6 +93,20 @@ export interface ExportSummaryInput {
    * which is an estimate and says so.
    */
   readonly clip?: { readonly kept: number; readonly total: number } | null;
+  /**
+   * A clip box is on but its kept count is not known (a streamed scan, whose
+   * points load as the view moves). `pointCount` is then only the loaded
+   * total, so the summary states no count and no size.
+   */
+  readonly clipNotCounted?: boolean;
+  /** The source file held fewer records than it declares; null or absent for a complete read. */
+  readonly truncation?: Truncation | null;
+  /**
+   * The converter's warning for acquisition fields the source carries and this
+   * export writes as 0, because the points do not hold them and the export does
+   * not read the source again. Null or absent when nothing is written as 0.
+   */
+  readonly acquisitionNotRead?: string | null;
 }
 
 export interface ExportWarning {
@@ -99,11 +124,17 @@ export interface ExportSummary {
   /** True when the size is a coarse approximation (ASCII / LAZ range). */
   readonly sizeApproximate: boolean;
   readonly crsLabel: string;
-  /** "Classification included (derived)" etc., or null when there's none. */
+  /** "Classification included (derived by the viewer)" etc., or null when there's none. */
   readonly classificationLabel: string | null;
   readonly warnings: readonly ExportWarning[];
-  /** The composed single-line summary for the panel. */
+  /** The composed single-line summary, facts joined with " · ". */
   readonly line: string;
+  /**
+   * The same facts as short separate lines, for the Export panel: points and
+   * size, format, CRS action, the classification note, and the point basis.
+   * Empty when there is nothing to export (`line` then says why).
+   */
+  readonly lines: readonly string[];
   /** Which points the export holds: "Point basis: full file (N points)" or the display sample. */
   readonly basisLabel: string;
   /** The clip box keeps no points, so there is nothing to write. */
@@ -135,6 +166,21 @@ function lasBytesPerPoint(format: 'las' | 'las14', hasRgb: boolean, hasGps: bool
   return 20; // PDRF 0
 }
 
+/** The CRS action as one line: "CRS: CH1903+ / LV95, kept", "CRS: reproject to EPSG:4326". */
+function crsLineFor(i: ExportSummaryInput): string {
+  const epsg = i.targetEpsg ? `EPSG:${i.targetEpsg}` : null;
+  switch (i.crsMode) {
+    case 'assign':
+      return epsg ? `CRS: assign ${epsg}, coordinates unchanged` : 'CRS: assign an EPSG code (none entered)';
+    case 'reproject':
+      return epsg ? `CRS: reproject to ${epsg}` : 'CRS: reproject (no target chosen)';
+    case 'keep':
+    default:
+      if (i.crsLabel) return `CRS: ${i.crsLabel}, kept`;
+      return i.localFrameName ? `CRS: local frame ${i.localFrameName}, kept` : 'CRS: none (local coordinates)';
+  }
+}
+
 function crsLabelFor(i: ExportSummaryInput): string {
   const epsg = i.targetEpsg ? `EPSG:${i.targetEpsg}` : null;
   switch (i.crsMode) {
@@ -144,9 +190,19 @@ function crsLabelFor(i: ExportSummaryInput): string {
       return epsg ? `Reproject → ${epsg}` : 'Reproject (choose a target)';
     case 'keep':
     default:
-      return i.crsLabel ? i.crsLabel : 'Local — no CRS';
+      if (i.crsLabel) return i.crsLabel;
+      return i.localFrameName ? `Local frame ${i.localFrameName}` : 'Local: no CRS';
   }
 }
+
+/** The summary's note when the export writes a reduced display view. */
+export const REDUCED_VIEW_NOTE = 'Exporting the reduced display view, not every point.';
+
+/** The summary's first line when a clip is on and its kept count is not known. */
+export const CLIP_NOT_COUNTED = 'Clipped: the kept-point count is known only once the file is written';
+const CLIP_NOT_COUNTED_BASIS = 'Point basis: display sample, clipped';
+/** The same line when the view is not reduced: every point is held, so the clip is of the whole file. */
+const CLIP_NOT_COUNTED_FULL_BASIS = 'Point basis: full file, clipped';
 
 /**
  * Compute the export summary. Returns labels + warnings; does not write anything.
@@ -157,13 +213,19 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
   const fullFile = input.fullRes === true && src !== null && src > 0;
   const clip = input.clip && input.clip.total > 0 ? input.clip : null;
   const clipKeepsNone = input.clip != null && input.clip.kept === 0;
+  const notCounted = input.clipNotCounted === true && input.clip == null && input.fullRes !== true;
   // A clipped full-resolution export keeps about the clip's share of the
   // source: the clip was counted on the loaded points, not on every return.
   const approximate = fullFile && clip !== null;
   const n = clipKeepsNone
     ? 0
     : Math.max(0, Math.floor(fullFile ? (clip ? roundEstimate((clip.kept / clip.total) * src) : src) : input.pointCount));
-  const basisLabel = approximate
+  const trunc = truncationOf({ metadata: { truncation: input.truncation ?? undefined } });
+  const basisLabel = notCounted
+    ? (input.viewDecimated === true || trunc ? CLIP_NOT_COUNTED_BASIS : CLIP_NOT_COUNTED_FULL_BASIS)
+    : trunc && !clip
+    ? truncatedBasisLine(trunc, n, input.viewDecimated === true && !fullFile)
+    : approximate
     ? `Point basis: full file, clipped (about ${n.toLocaleString('en-US')} of ${src.toLocaleString('en-US')} points)`
     : input.viewDecimated || fullFile ? pointBasisLine(fullFile, n, src) : pointBasisLine(true, n, null);
   const hasRgb = input.hasRgb === true;
@@ -182,7 +244,7 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
   let rawBytesEst = 0;
   let sizeApproximate = false;
   let sizeLabel = '';
-  if (n > 0) {
+  if (n > 0 && !notCounted) {
     if (input.format === 'las14' || input.format === 'las') {
       const header = input.format === 'las14' ? LAS14_HEADER : LAS12_HEADER;
       rawBytesEst = header + n * lasBytesPerPoint(input.format, hasRgb, hasGps);
@@ -224,13 +286,15 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
     } else if (!includeClass) {
       classificationLabel = 'Classification omitted';
     } else if (provenance === 'derived') {
-      const conf =
-        typeof input.derivedConfidencePct === 'number'
-          ? `, ${Math.round(input.derivedConfidencePct)}% confidence`
-          : '';
-      classificationLabel = `Classification included (derived${conf})`;
+      // No figure here: the run's support score is a heuristic rule fit, not a
+      // probability, and a percentage beside the codes would read as accuracy.
+      classificationLabel = 'Classification included (derived by the viewer)';
     } else {
-      classificationLabel = `Classification included (${provenance === 'cleared' ? CLEARED_CLASS_NOTE : provenance})`;
+      const what = provenance === 'cleared' ? CLEARED_CLASS_NOTE
+        : provenance === 'source' && input.classOriginUnknown === true ? 'origin unknown'
+        : provenance === 'source' && input.classEditedInViewer === true ? CLASSES_EDITED_IN_VIEWER_TEXT
+        : provenance;
+      classificationLabel = `Classification included (${what})`;
     }
   }
 
@@ -252,7 +316,7 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
     warnings.push({
       level: 'warn',
       message:
-        'This writes the DERIVED (heuristic) classification — not survey-grade. ' +
+        'This writes the DERIVED (heuristic) classification, which is not survey-grade. ' +
         'Validate it before anyone relies on it, or omit it below.',
     });
   }
@@ -279,16 +343,20 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
         : { level: 'error', message: wrap.refusal },
     );
   }
+  if (input.acquisitionNotRead && (input.format === 'las' || input.format === 'las14')) {
+    warnings.push({ level: 'warn', message: input.acquisitionNotRead });
+  }
   // No CRS note for LAS 1.4: the writer always records the CRS as OGC WKT
   // (built from the EPSG code when the source has no WKT) or refuses the export.
   if (input.viewDecimated && !input.fullRes) {
     // Informational, not a warning: exporting the display view is the default
-    // behaviour of the panel, and the next sentence says how to change it.
+    // behaviour of the panel. The second sentence says how to change it, and
+    // only when a full-resolution re-read of the whole file exists.
     warnings.push({
       level: 'info',
-      message:
-        'Exporting the reduced display view, not every point. ' +
-        'Tick "convert at full resolution" to write the whole scan.',
+      message: input.wholeFileReread === true
+        ? `${REDUCED_VIEW_NOTE} Tick "convert at full resolution" to write the whole scan.`
+        : REDUCED_VIEW_NOTE,
     });
   }
   // Keyed on the UNCOMPRESSED size: even a small .gz/.laz output builds the full
@@ -296,7 +364,7 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
   if (rawBytesEst > LARGE_FILE_BYTES) {
     warnings.push({
       level: 'warn',
-      message: `Large scan (~${formatByteSize(rawBytesEst)} uncompressed) — the export may take a while and use significant memory.`,
+      message: `Large scan (~${formatByteSize(rawBytesEst)} uncompressed): the export may take a while and use significant memory.`,
     });
   }
 
@@ -305,7 +373,7 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
   }
 
   // ── composed one-liner ───────────────────────────────────────────────────
-  const pointCountLabel = `${approximate ? 'about ' : ''}${n.toLocaleString('en-US')} point${n === 1 ? '' : 's'}`;
+  const pointCountLabel = notCounted ? CLIP_NOT_COUNTED : `${approximate ? 'about ' : ''}${n.toLocaleString('en-US')} point${n === 1 ? '' : 's'}`;
   const crsLabel = crsLabelFor(input);
   const formatLabel = gzip ? `${spec.label} (.gz)` : spec.label;
   const parts = [pointCountLabel, formatLabel];
@@ -313,6 +381,15 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
   parts.push(crsLabel);
   if (classificationLabel) parts.push(classificationLabel);
   const line = clipKeepsNone ? 'The clip keeps no points.' : n > 0 ? parts.join(' · ') : 'Open a scan to export.';
+  const lines = clipKeepsNone || n === 0
+    ? []
+    : [
+      sizeLabel ? `${pointCountLabel}, ${sizeLabel}` : pointCountLabel,
+      `Format: ${formatLabel}`,
+      crsLineFor(input),
+      ...(classificationLabel ? [classificationLabel] : []),
+      basisLabel,
+    ];
 
   return {
     pointCountLabel,
@@ -324,6 +401,7 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
     classificationLabel,
     warnings,
     line,
+    lines,
     basisLabel,
     clipKeepsNone,
     pointCountApproximate: approximate,
@@ -370,17 +448,16 @@ export function displaySampleOf(cloud: SampleCounts): DisplaySample {
 
 const count = (n: number): string => n.toLocaleString('en-US');
 
-/** The provenance line written into the exported file. */
-export function displaySampleLine(s: DisplaySample): string {
-  return s.source !== null
-    ? `Display sample: ${count(s.held)} of ${count(s.source)} source points`
-    : `Display sample: ${count(s.held)} points, fewer than the source holds`;
-}
-
-/** The Export panel status suffix for a display-sample export. */
-export function displaySampleStatus(s: DisplaySample): string {
+/**
+ * The Export panel status suffix for a display-sample export. It names Convert
+ * at full resolution only when that can read the whole file again
+ * (`wholeFileReread`); a stream has no such file, so the suffix stops at the sample.
+ */
+export function displaySampleStatus(s: DisplaySample, wholeFileReread: boolean): string {
   const of = s.source !== null ? ` of ${count(s.source)} source points` : '';
-  return ` · display sample${of}; tick Convert at full resolution to export every point`;
+  return wholeFileReread
+    ? ` · display sample${of}; tick Convert at full resolution to export every point`
+    : ` · display sample${of}`;
 }
 
 /** "Point basis: full file (N points)" or "Point basis: display sample (n of N points)". */

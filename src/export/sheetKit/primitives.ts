@@ -67,6 +67,27 @@ export function wrapWithin(s: string, font: PDFFont, size: number, width: number
   });
 }
 
+/**
+ * {@link wrapWithin} for text that holds addresses: a line breaks at a space
+ * or just after a "/", so an address splits between its parts, never inside
+ * a word. Only a part wider than the whole line is cut where it must be.
+ */
+export function wrapAtSlashes(s: string, font: PDFFont, size: number, width: number, fonts: SheetFonts): string[] {
+  const out: string[] = [];
+  let line = '';
+  for (const word of s.split(' ').filter((w) => w.length > 0)) {
+    word.split(/(?<=\/)(?=.)/).forEach((part, i) => {
+      const next = line ? `${line}${i === 0 ? ' ' : ''}${part}` : part;
+      if (line && sheetTextWidth(next, font, size, fonts) > width) {
+        out.push(line);
+        line = part;
+      } else line = next;
+    });
+  }
+  if (line) out.push(line);
+  return out.flatMap((ln) => wrapWithin(ln, font, size, width, fonts));
+}
+
 /** Splits `s` into lines no wider than `width`, breaking at spaces. A word longer than the line stays whole. */
 export function wrapSheetText(s: string, font: PDFFont, size: number, width: number, fonts: SheetFonts): string[] {
   const out: string[] = [];
@@ -84,11 +105,44 @@ export function wrapSheetText(s: string, font: PDFFont, size: number, width: num
   return out;
 }
 
+/** `line` ending in "..." within `width`, for text that was cut. */
+function ellipsizeSheetLine(line: string, font: PDFFont, size: number, width: number, fonts: SheetFonts): string {
+  const chars = [...line.trimEnd()];
+  while (chars.length > 1 && sheetTextWidth(`${chars.join('').trimEnd()}...`, font, size, fonts) > width) chars.pop();
+  return `${chars.join('').trimEnd()}...`;
+}
+
+/**
+ * At most `max` lines of {@link wrapSheetText}. Text that does not fit is not
+ * dropped silently: the last line ends in "..." so a reader sees the cut, and
+ * `cut` is true so the export can say what it shortened.
+ */
+export function wrapAtMost(
+  s: string, font: PDFFont, size: number, width: number, max: number, fonts: SheetFonts,
+): { readonly lines: string[]; readonly cut: boolean } {
+  const all = wrapSheetText(s, font, size, width, fonts);
+  if (all.length <= max) return { lines: all, cut: false };
+  const lines = all.slice(0, max);
+  lines[max - 1] = ellipsizeSheetLine(lines[max - 1]!, font, size, width, fonts);
+  return { lines, cut: true };
+}
+
+/**
+ * Where a sheet says which typed text it shortened to fit, for the export
+ * dialog to show. One line per field; a field shortened on several pages is
+ * said once.
+ */
+export function noteFit(notes: string[] | undefined, field: string, shown: string): void {
+  if (!notes) return;
+  const line = `${field} is shortened to fit: “${shown}”`;
+  if (!notes.includes(line)) notes.push(line);
+}
+
 /** Letterspacing of upper-case labels, as a fraction of the type size. */
-export const CAPS_TRACKING = 0.06;
+const CAPS_TRACKING = 0.06;
 
 /** Draws `s` in letterspaced capitals with its left edge at x. */
-export function sheetCaps(page: PDFPage, s: string, x: number, y: number, o: TextOpts, f: SheetFonts): void {
+function sheetCaps(page: PDFPage, s: string, x: number, y: number, o: TextOpts, f: SheetFonts): void {
   page.pushOperators(setCharacterSpacing(o.size * CAPS_TRACKING));
   sheetText(page, s.toUpperCase(), x, y, o, f);
   page.pushOperators(setCharacterSpacing(0));
@@ -240,7 +294,7 @@ export function dataBlockHeight(rows: readonly DataRow[], width: number, f: Shee
 /** How far below the footer's line its note sits, points. */
 export const FOOTER_NOTE_DROP = 10;
 
-export interface ScaleBarSpec {
+interface ScaleBarSpec {
   /** Page points per world (source CRS) unit. */
   readonly scalePtPerWorld: number;
   /** Longest the bar may be, points. */
@@ -273,13 +327,17 @@ export function drawScaleBar(page: PDFPage, spec: ScaleBarSpec, x: number, y: nu
   const { unit, divisor } = spec.unitFor(bar.totalGround);
   const ty = y - h - 9;
   const o = { font: f.mono, size: SHEET_TYPE.tick, color: t.ink };
+  let lastRight = x;
   for (let i = 0; i <= bar.segments; i += 2) {
     const tick = formatScaleTick((bar.segGround * i) / divisor);
     const lbl = spec.num ? spec.num(tick) : tick;
     const w = sheetTextWidth(lbl, f.mono, o.size, f);
-    sheetText(page, lbl, i === 0 ? x : x + i * segPt - w / 2, ty, o, f);
+    const lx = i === 0 ? x : x + i * segPt - w / 2;
+    sheetText(page, lbl, lx, ty, o, f);
+    lastRight = lx + w;
   }
-  sheetText(page, unit, x + bar.barPt + 6, ty, { ...o, color: t.dim }, f);
+  // 6 points past the bar, or 3 past the last value when that runs further.
+  sheetText(page, unit, Math.max(x + bar.barPt + 6, lastRight + 3), ty, { ...o, color: t.dim }, f);
   return ty - 6;
 }
 
@@ -296,7 +354,7 @@ export type NorthSpec =
   | { readonly kind: 'local' };
 
 /** The arrow's words in another language, and the right edge they must keep to. */
-export interface NorthWords {
+interface NorthWords {
   readonly grid: string;
   readonly true: string;
   readonly localUp: string;
@@ -341,13 +399,13 @@ export function drawNorthArrow(page: PDFPage, spec: NorthSpec, cx: number, cy: n
 }
 
 /** Draws `s` centred on x. */
-export function sheetTextCentred(page: PDFPage, s: string, cx: number, y: number, o: TextOpts, f: SheetFonts): void {
+function sheetTextCentred(page: PDFPage, s: string, cx: number, y: number, o: TextOpts, f: SheetFonts): void {
   const w = sheetTextWidth(s, o.font, o.size, f);
   sheetText(page, s, cx - w / 2, y, o, f);
 }
 
 /** A rectangle on the page, points. */
-export interface SheetFrame {
+export interface SheetRect {
   readonly x: number;
   readonly y: number;
   readonly w: number;
@@ -360,33 +418,164 @@ export interface CoordTick {
   readonly label: string;
 }
 
+/** The edge a coordinate label is set along: eastings along the bottom, northings up the left. */
+export type CoordEdge = 'east' | 'north';
+
+/**
+ * Where each label of one edge starts along that edge, in the band of width
+ * `band` inside the frame: beside its tick, before it where it would run past
+ * the band at the far end, a band's width clear of the corners. Where that
+ * covers a rectangle in `taken` (a box to avoid, or a label already set), the
+ * label goes past it instead; with no clear place within a label's length of
+ * its tick the entry is null. When that leaves a label off, the labels are set
+ * again before their ticks, from the far end, and the way that sets more is kept. Each label placed is added to `taken`. A tick
+ * outside the frame's edge gets null.
+ */
+export function placeCoordinateLabels(
+  edge: CoordEdge, frame: SheetRect, ticks: readonly CoordTick[], f: SheetFonts, band: number, taken: SheetRect[],
+): Array<number | null> {
+  const size = SHEET_TYPE.tick;
+  const asc = f.mono.heightAtSize(size, { descender: false });
+  const lift = (band - asc) / 2;
+  const east = edge === 'east';
+  const [lo, hi] = east ? [frame.x, frame.x + frame.w] : [frame.y, frame.y + frame.h];
+  const across = (s: number, len: number): SheetRect => (east ? { x: s, y: frame.y + lift, w: len, h: asc } : { x: frame.x + lift, y: s, w: asc, h: len });
+  // First each label after its tick, from the low end; if that leaves any
+  // off, each before its tick from the high end, and the pass that sets more.
+  const pass = (before: boolean): { at: Array<number | null>; set: SheetRect[] } => {
+    const set: SheetRect[] = [];
+    const at: Array<number | null> = ticks.map(() => null);
+    const order = ticks.map((_, i) => i);
+    if (before) order.reverse();
+    for (const i of order) {
+      const c = ticks[i]!;
+      if (c.at < lo || c.at > hi) continue;
+      const len = east ? sheetTextWidth(c.label, f.mono, size, f) : f.mono.widthOfTextAtSize(drawableText(c.label, f.mono, f), size);
+      if (hi - lo - 2 * band < len) continue;
+      const fit = (s: number): number => Math.min(hi - band - len, Math.max(lo + band, s));
+      const clear = (s: number): boolean => {
+        const r = across(s, len);
+        return Math.abs(s + len / 2 - c.at) <= len && ![...taken, ...set].some((a) => r.x < a.x + a.w && a.x < r.x + r.w && r.y < a.y + a.h && a.y < r.y + r.h);
+      };
+      const first = before
+        ? (c.at - 2 - len >= lo + band ? c.at - 2 - len : c.at + 2)
+        : (c.at + 2 + len <= hi - band ? c.at + 2 : c.at - 2 - len);
+      const tries = [first, c.at + 2, c.at - 2 - len];
+      for (const a of [...taken, ...set]) {
+        const [s0, s1] = east ? [a.x, a.x + a.w] : [a.y, a.y + a.h];
+        tries.push(s1 + 2, s0 - 2 - len);
+      }
+      const s = tries.map(fit).find(clear);
+      if (s === undefined) continue;
+      set.push(across(s, len));
+      at[i] = s;
+    }
+    return { at, set };
+  };
+  const missing = (r: { at: Array<number | null> }): number => r.at.filter((s, i) => s === null && ticks[i]!.at >= lo && ticks[i]!.at <= hi).length;
+  let best = pass(false);
+  if (missing(best) > 0) {
+    const other = pass(true);
+    if (missing(other) < missing(best)) best = other;
+  }
+  taken.push(...best.set);
+  return best.at;
+}
+
+/** The 1, 2, 2.5 and 5 × 10ⁿ steps, the first at or above `from`. */
+function niceStepsFrom(from: number, count: number): number[] {
+  const out: number[] = [];
+  let mag = 10 ** Math.floor(Math.log10(from));
+  while (out.length < count) {
+    for (const m of [1, 2, 2.5, 5]) {
+      const v = Number((m * mag).toPrecision(12));
+      if (v >= from * (1 - 1e-9) && out.length < count) out.push(v);
+    }
+    mag *= 10;
+  }
+  return out;
+}
+
+/**
+ * The tick step for one edge of a map frame with its labels in a band (see
+ * {@link drawCoordinateTicks}): the smallest 1, 2, 2.5 or 5 × 10ⁿ step at or
+ * above `from` whose ticks are, on paper, at least the longest label on the
+ * edge plus one and a half label heights apart, and whose every label finds a
+ * place clear of the corners and of the `avoid` boxes, with two or more
+ * labelled ticks on the edge. `ticksFor` gives the ticks of a step. When no
+ * step gives two such labels, the smallest step whose every label still has a
+ * place is used, and failing that `from`.
+ */
+export function coordinateTickStep(
+  edge: CoordEdge, frame: SheetRect, band: number, f: SheetFonts, avoid: readonly SheetRect[], from: number,
+  ticksFor: (step: number) => readonly CoordTick[],
+): number {
+  if (!(from > 0) || !Number.isFinite(from)) return from;
+  const gap = 1.5 * f.mono.heightAtSize(SHEET_TYPE.tick, { descender: false });
+  const [lo, hi] = edge === 'east' ? [frame.x, frame.x + frame.w] : [frame.y, frame.y + frame.h];
+  let fallback: number | null = null;
+  for (const step of niceStepsFrom(from, 40)) {
+    const ticks = ticksFor(step).filter((c) => c.at >= lo && c.at <= hi);
+    if (ticks.length === 0) break;
+    const placed = placeCoordinateLabels(edge, frame, ticks, f, band, [...avoid]);
+    if (placed.some((p) => p === null)) continue;
+    if (ticks.length < 2) { fallback ??= step; break; }
+    const longest = Math.max(...ticks.map((c) => sheetTextWidth(c.label, f.mono, SHEET_TYPE.tick, f)));
+    const apart = Math.min(...ticks.slice(1).map((c, i) => Math.abs(c.at - ticks[i]!.at)));
+    if (apart >= longest + gap) return step;
+    fallback ??= step;
+  }
+  return fallback ?? from;
+}
+
 /**
  * Coordinate ticks around a map frame: short marks on the frame edge, eastings
  * under the bottom edge and northings beside the left edge, read bottom to
- * top. Optional `cross` draws small grid crosses inside the frame where the
- * ticks meet.
+ * top. A label stays within its edge's length. Optional `cross` draws small grid crosses inside the frame where the
+ * ticks meet. A `band` above zero sets the labels inside the frame instead, in
+ * the band of that width along its bottom and left edges, each label beside
+ * its tick and a band's width clear of the corners, so nothing is drawn
+ * outside the frame. A label there moves along its edge, past any of the
+ * `avoid` boxes it would cover, such as a spot height at the map's edge, and
+ * past the labels already set. A label with no clear place within a label's
+ * length of its tick is left off; its tick is still drawn. A step chosen with
+ * {@link coordinateTickStep} leaves no label off.
  */
 export function drawCoordinateTicks(
-  page: PDFPage, frame: SheetFrame, xs: readonly CoordTick[], ys: readonly CoordTick[], t: SheetTokens, f: SheetFonts,
-  cross = true,
+  page: PDFPage, frame: SheetRect, xs: readonly CoordTick[], ys: readonly CoordTick[], t: SheetTokens, f: SheetFonts,
+  cross = true, band = 0, avoid: readonly SheetRect[] = [],
 ): void {
   const o = { font: f.mono, size: SHEET_TYPE.tick, color: t.dim };
   const ink = pdfColor(t.ink);
   const tick = 4;
-  for (const c of xs) {
-    if (c.at < frame.x || c.at > frame.x + frame.w) continue;
+  const asc = f.mono.heightAtSize(o.size, { descender: false });
+  const lift = (band - asc) / 2;
+  const taken: SheetRect[] = [...avoid];
+  const eastPlaces = band > 0 ? placeCoordinateLabels('east', frame, xs, f, band, taken) : [];
+  xs.forEach((c, i) => {
+    if (c.at < frame.x || c.at > frame.x + frame.w) return;
     page.drawLine({ start: { x: c.at, y: frame.y }, end: { x: c.at, y: frame.y + tick }, thickness: t.weight.frame, color: ink });
     page.drawLine({ start: { x: c.at, y: frame.y + frame.h }, end: { x: c.at, y: frame.y + frame.h - tick }, thickness: t.weight.frame, color: ink });
-    sheetTextCentred(page, c.label, c.at, frame.y - 10, o, f);
-  }
-  for (const c of ys) {
-    if (c.at < frame.y || c.at > frame.y + frame.h) continue;
+    // Centred on its tick, but kept between the frame's sides, so a label at a
+    // corner does not run into the label of the other edge.
+    const lw = sheetTextWidth(c.label, f.mono, o.size, f);
+    if (band > 0) {
+      const lx = eastPlaces[i] ?? null;
+      if (lx !== null) sheetText(page, c.label, lx, frame.y + lift, o, f);
+    } else sheetText(page, c.label, Math.min(frame.x + frame.w - lw, Math.max(frame.x, c.at - lw / 2)), frame.y - 10, o, f);
+  });
+  const northPlaces = band > 0 ? placeCoordinateLabels('north', frame, ys, f, band, taken) : [];
+  ys.forEach((c, i) => {
+    if (c.at < frame.y || c.at > frame.y + frame.h) return;
     page.drawLine({ start: { x: frame.x, y: c.at }, end: { x: frame.x + tick, y: c.at }, thickness: t.weight.frame, color: ink });
     page.drawLine({ start: { x: frame.x + frame.w, y: c.at }, end: { x: frame.x + frame.w - tick, y: c.at }, thickness: t.weight.frame, color: ink });
     const txt = drawableText(c.label, f.mono, f);
     const w = f.mono.widthOfTextAtSize(txt, o.size);
-    page.drawText(txt, { x: frame.x - 5, y: c.at - w / 2, size: o.size, font: f.mono, color: pdfColor(o.color), rotate: degrees(90) });
-  }
+    const ly = band > 0 ? northPlaces[i] ?? null : Math.min(frame.y + frame.h - w, Math.max(frame.y, c.at - w / 2));
+    if (ly === null) return;
+    const lx = band > 0 ? frame.x + lift + asc : frame.x - 5;
+    page.drawText(txt, { x: lx, y: ly, size: o.size, font: f.mono, color: pdfColor(o.color), rotate: degrees(90) });
+  });
   if (!cross) return;
   const arm = 3;
   for (const cxk of xs) {
@@ -410,8 +599,12 @@ export function drawFooter(
   if (note) sheetText(page, note, x, y - FOOTER_NOTE_DROP, o, f);
 }
 
-/** Fills the page with the style's paper colour. Call first, before anything else is drawn. */
+/**
+ * Fills the page with the style's paper colour. Call first, before anything
+ * else is drawn. A style with blank paper fills nothing.
+ */
 export function drawPaper(page: PDFPage, t: SheetTokens): void {
+  if (t.blankPaper) return;
   const { width, height } = page.getSize();
   page.drawRectangle({ x: 0, y: 0, width, height, color: pdfColor(t.paper) });
 }

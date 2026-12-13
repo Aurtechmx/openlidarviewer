@@ -67,6 +67,8 @@ const CRS_SOURCE: Readonly<Record<string, string>> = {
   'ept-srs': 'from the EPT metadata',
   'tileset-region': 'from the tileset region',
   'catalog-tile': 'asserted by the catalogue',
+  'text-header': 'from the file header comment',
+  'e57-header': 'from the E57 file header',
   'user-override': 'set by you',
   'format-specification': 'from the format specification',
   'default-assumption': 'assumed',
@@ -91,7 +93,7 @@ function isProgress(t: string): boolean {
 }
 const FAILURE = /\b(?:fail(?:ed|s|ure)?|error|could not|cannot|can't|unable|refused|invalid)\b/i;
 /** The class legend announces its banner; the filter line already says it. */
-const FILTER_BANNER = /^Filtered — showing \d+ of \d+ classes$/;
+const FILTER_BANNER = /^Filtered: showing \d+ of \d+ classes$/;
 /** A message repeated within this window is one line. */
 const REPEAT_MS = 2000;
 const REGION = '.olv-visually-hidden[role="status"], .olv-visually-hidden[role="alert"], .olv-lasso-toast';

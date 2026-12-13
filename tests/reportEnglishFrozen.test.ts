@@ -16,13 +16,24 @@ import { REPORT_OPTS, REPORT_STATES, STUDIO_STATES } from './helpers/terrainRepo
 vi.mock('../src/build/buildIdentity', async (orig) => ({ ...(await orig<object>()), buildIdentityProvenance: () => '0.0.0 (fixed) · test · built 2026-01-01T00:00:00.000Z' }));
 
 const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts', n)));
+// The terrain digests moved once, by design: the ground density row now names its
+// denominator, the measured and interpolated cells.
+// They moved again on 2026-12-09: a truncated-file basis gives the truncated-file
+// readiness reason instead of the sample reason, and the readiness rows of a
+// truncated basis say "truncated file" instead of "sample only".
+// The USGS density reference of a truncated sample basis now reads "not stated on a sample of a truncated file".
+// The report states build on producer class 2, since a run on SMRF ground is graded Preview.
+// The RMSEz row is named "Random hold-out RMSEz" and the RMSE definition names held-out scan points.
+// A Preview verdict states the gate reason once: "Preview: Mean confidence is low.", not "Preview: Preview only: ...".
+// On 2026-12-11 the terrain reasons and printed values took plain wording.
+// The NVA, VVA and USGS density definitions are written without capitals for emphasis.
 const FROZEN: Record<string, string> = {
-  'terrain classic': 'a1ba23594169bf0acbe50ed6cd1361ca64a4c73593525cd32a0109a61db493c8',
-  'terrain light': '5ba8ab441b66c29335dd8895755b9fe47020c33a8ddcf24f6f32feab4336e851',
-  'terrain dark': '2eb5908d829ec76fcb15c4a28147991b215dc0bd87fd1450970eecb05f935e58',
-  'studio classic': 'a2b5bdc089fa3a3251bd094e5e97c741df0f50fce4db539fb7481b4520d58c40',
-  'studio light': 'b603319d2756a6a56bb512d8dbb93843cf724e0a8d358fc5cce30345dc264552',
-  'studio dark': '37e168081502fd78c32514967eb365b29ee67931cc44140a225c0c99a436c59f',
+  'terrain classic': '006e921ccdb457ec678286eb1baffa969141d8b1588a272bf1cd28d7efb1aeee',
+  'terrain light': '636d3ab524289ce6b1675b9cff0a09d8117be8f75ede3513e0015ca64c72892d',
+  'terrain dark': 'f64f191ec8fe2a1b0ef310e0726b43efb106230fbf533cea7b478981cdaf141e',
+  'studio classic': '020b8df1bc69e4055f52d02989c36bf905d52b2029b7151be6eecdd7a2e85a15',
+  'studio light': 'cf2118b7576de4d12834b569f3771c51a606bd1da5e2c8e563c6326541f65353',
+  'studio dark': 'bd711dc1faa4f17db3b39107491a2571a4c0d042e1b92a1dea4782bbfbdb8437',
 };
 
 describe.each(['classic', 'light', 'dark'] as const)('%s', (style) => {

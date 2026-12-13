@@ -57,6 +57,8 @@ export interface FigureStampContext {
   readonly provenanceSource?: FigureProvenanceSource | null;
   /** The reference plane drawn in the capture, as its readout line; absent when none was. */
   readonly referencePlane?: string | null;
+  /** Credits the rendered sources' publishers ask for. */
+  readonly sourceCredits?: readonly string[];
 }
 
 /**
@@ -82,6 +84,7 @@ export async function stampFigureProvenanceOntoBlob(
       sourceInterpretation: context.sourceInterpretation ?? null,
       digests: await figureDigests(context.provenanceSource),
       referencePlane: context.referencePlane ?? null,
+      sourceCredits: context.sourceCredits ?? [],
     });
     entries.push(
       ...buildPresentationProvenance(

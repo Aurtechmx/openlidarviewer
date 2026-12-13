@@ -241,7 +241,8 @@ function rangeFromPosition(record: number, positions: GriddedRayPositions | unde
   const dx = positions.sourceLocal[record * 3]! - stationLocal[0];
   const dy = positions.sourceLocal[record * 3 + 1]! - stationLocal[1];
   const dz = positions.sourceLocal[record * 3 + 2]! - stationLocal[2];
-  return Math.hypot(dx, dy, dz);
+  // Math.sqrt, not Math.hypot: only the former is correctly rounded on every engine.
+  return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
 /** One CSR return's range: the source's own declaration, or the position fallback. */
@@ -441,7 +442,9 @@ export function buildUnstructuredSourceRays(
     const dx = positions[record * 3]! - stationLocal[0];
     const dy = positions[record * 3 + 1]! - stationLocal[1];
     const dz = positions[record * 3 + 2]! - stationLocal[2];
-    const range = Math.hypot(dx, dy, dz);
+    // Math.sqrt, not Math.hypot: only the former is correctly rounded on
+    // every engine, so the ray's direction and range match across browsers.
+    const range = Math.sqrt(dx * dx + dy * dy + dz * dz);
     // A record exactly at the station has no direction to normalize.
     if (!(range > 0) || !Number.isFinite(range)) {
       excludedCount++;

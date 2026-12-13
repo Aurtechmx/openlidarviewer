@@ -46,11 +46,13 @@ async function openScan(page: Page, w: number, h: number): Promise<void> {
 const BOTTOM = ['.olv-nav-prompt-tool.olv-visible', '.olv-lasso-toast.olv-visible', '.olv-ati:not(.olv-hidden)', '.olv-navbar', '.olv-dock'];
 
 for (const [w, h] of [[1280, 800], [768, 1024]] as const) {
-  test(`${w}px: the hold-Space hint, a bottom toast, the tool pill and the dock stay apart`, async ({ page }) => {
+  test(`${w}px: a bottom toast, the tool pill and the dock stay apart, and the pill stands in for the hold-Space hint`, async ({ page }) => {
     await openScan(page, w, h);
     await page.keyboard.press('m');
-    await expect(page.locator('.olv-nav-prompt-tool.olv-visible')).toBeVisible();
     await expect(page.locator('.olv-ati.olv-ati-settled')).toBeVisible();
+    // The pill offers "Move view · Space", so the hold-Space hint is not shown under it.
+    await expect(page.locator('.olv-ati .olv-ati-move')).toBeVisible();
+    await expect(page.locator('.olv-nav-prompt-tool.olv-visible')).toHaveCount(0);
     await expect.poll(async () => overlaps(await painted(page, BOTTOM)), { timeout: 5_000 }).toEqual([]);
   });
 }

@@ -11,6 +11,9 @@ import { isValidPdrf, recordLengthFitsFormat, minimumRecordLength } from '../las
 import type { PointAttributes } from './loadPlan';
 import { LoadError } from './loadErrors';
 import { parseCrsFromVlrs } from './crs';
+import { readExtraBytesRecord } from './lasExtraBytes';
+import { readClassLookupRecord, type ClassLookupEntry } from './lasClassLookup';
+import { readOlvDeclaration, type OlvDeclaration } from './olvDeclaration';
 import type { CrsInfo } from './crs';
 
 /**
@@ -50,6 +53,12 @@ export interface LasHeader {
    * another has to carry this with it.
    */
   gpsTimeType: 'adjusted-standard' | 'week' | null;
+  /**
+   * Global Encoding bit 3: the return numbers in the records were generated
+   * rather than measured. Only LAS 1.3 and later define the bit, so it is
+   * false for older versions.
+   */
+  syntheticReturnNumbers: boolean;
   /** System Identifier field — often the capture hardware. Trimmed; may be ''. */
   systemIdentifier: string;
   /** Generating Software field — the tool that wrote the file. Trimmed; may be ''. */
@@ -81,6 +90,12 @@ export interface LasHeader {
    */
   evlrOffset?: number;
   evlrCount?: number;
+  /** The LASF_Spec record 4 (Extra Bytes) payload, when the head holds one. */
+  extraBytesRecord?: Uint8Array;
+  /** The LASF_Spec record 0 (Classification Lookup) entries, when the head holds one. */
+  classLookup?: ClassLookupEntry[];
+  /** The declaration line of a LAS this viewer wrote (`olvDeclaration.ts`), when the head holds one. */
+  olvDeclaration?: OlvDeclaration;
 }
 
 // --- ASPRS LAS public-header byte offsets (little-endian) ------------------
@@ -94,6 +109,10 @@ const OFFSET_GLOBAL_ENCODING = 6;
 const GLOBAL_ENCODING_GPS_STANDARD = 0x1;
 /** First version minor whose Global Encoding field carries the GPS Time Type. */
 const FIRST_GLOBAL_ENCODING_MINOR = 2;
+/** Global Encoding bit 3: the return numbers were generated (LAS 1.3 and later). */
+const GLOBAL_ENCODING_SYNTHETIC_RETURNS = 0x8;
+/** First version minor whose Global Encoding field carries bit 3. */
+const FIRST_SYNTHETIC_RETURNS_MINOR = 3;
 /** Offset to the first point record — uint32. */
 const OFFSET_TO_POINT_DATA = 96;
 /** Point data record format id — uint8 (the high bit flags LAZ compression). */
@@ -161,7 +180,7 @@ function readAscii(view: DataView, offset: number, length: number): string {
 /** Parse the public header block of a LAS file, with its CRS from the VLRs. */
 export function parseLasHeader(buffer: ArrayBuffer): LasHeader {
   const fields = parseLasHeaderFields(buffer);
-  // CRS / linear-unit detection — walk the LASF_Projection VLRs starting at
+  // CRS / linear-unit detection: walk the LASF_Projection VLRs starting at
   // the recorded header size. The buffer may be a head-slice that stopped
   // before the VLRs (header-only fast path); `parseCrsFromVlrs` handles
   // that by returning null, and we proceed with `crs = null`.
@@ -170,8 +189,11 @@ export function parseLasHeader(buffer: ArrayBuffer): LasHeader {
   const crs = (headerSize > 0 && vlrCount > 0)
     ? parseCrsFromVlrs(buffer, headerSize, vlrCount)
     : null;
+  const extraBytesRecord = headerSize > 0 && vlrCount > 0 ? readExtraBytesRecord(buffer, headerSize, vlrCount) : null;
+  const classLookup = headerSize > 0 && vlrCount > 0 ? readClassLookupRecord(buffer, headerSize, vlrCount) : null;
+  const olvDeclaration = headerSize > 0 && vlrCount > 0 ? readOlvDeclaration(buffer, headerSize, vlrCount, fields.systemIdentifier) : null;
   // `crs` keeps its place among the fields.
-  return { ...fields, crs };
+  return { ...fields, crs, ...(extraBytesRecord ? { extraBytesRecord } : {}), ...(classLookup ? { classLookup } : {}), ...(olvDeclaration ? { olvDeclaration } : {}) };
 }
 
 /**
@@ -323,9 +345,13 @@ export function parseLasHeaderFields(buffer: ArrayBuffer): LasHeader {
     }
   }
 
+  const syntheticReturnNumbers =
+    versionMinor >= FIRST_SYNTHETIC_RETURNS_MINOR && (globalEncoding & GLOBAL_ENCODING_SYNTHETIC_RETURNS) !== 0;
+
   return {
     pointCount,
     gpsTimeType,
+    syntheticReturnNumbers,
     headerSize,
     vlrCount: numVlr,
     evlrOffset,

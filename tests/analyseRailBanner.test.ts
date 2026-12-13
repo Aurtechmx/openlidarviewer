@@ -5,12 +5,11 @@
  * through the panel (node environment via the same recording DOM stub as
  * analysePanelCoverageTile.test.ts):
  *
- *  1. SINGLE-BANNER PIN — the DEM caveat ("Preliminary DEM — …") and the
- *     contour preview caveat ("Preview export — not survey-grade …") used to
- *     stack as two adjacent banners. When both apply they must render as ONE
- *     consolidated caveat that still states BOTH facts (preliminary DEM
- *     coverage/readiness + not-survey-grade + README caveat). When neither
- *     applies, no banner renders.
+ *  1. SINGLE BANNER: when both the DEM caveat and the contour preview caveat
+ *     ("Preview export — not survey-grade …") apply, they render as ONE line ("Contour and DEM
+ *     exports are previews, not survey-grade. <why>. The README states this
+ *     too."), shown in Contour Studio's Claim line. When neither applies, no
+ *     line renders.
  *
  *  2. ONE HINT AND ONE PNG EXPORT: the raster tiles (coverage / relief /
  *     canopy) share one sample hint and one PNG export that lists every map.
@@ -53,27 +52,27 @@ describe('AnalysePanel — consolidated not-survey-grade banner', () => {
     panel.update(result);
     const root = panel.element as unknown as FakeEl;
 
-    // Exactly one banner element carries the DEM caveat…
-    const dem = root.findContaining('Preliminary DEM');
+    // Exactly one element carries the DEM caveat…
+    const dem = root.findContaining('exports are previews');
     expect(dem).toHaveLength(1);
-    // …and that single banner states BOTH facts (nothing disclosed is lost).
-    expect(dem[0].ownText).toContain('not survey-grade');
-    expect(dem[0].ownText).toContain('README');
-    expect(dem[0].ownText).toContain('export readiness: preview');
+    // …and it states both products, not survey-grade, the reason and the README
+    // (nothing disclosed is lost).
+    expect(dem[0].ownText).toContain('Contour and DEM exports are previews, not survey-grade.');
+    expect(dem[0].ownText).toContain('CRS unknown');
+    expect(dem[0].ownText).toContain('The README states this too.');
 
     // The old second banner no longer renders as a separate element.
     const previewBanners = root.findContaining('Preview export — not survey-grade');
     expect(previewBanners).toHaveLength(0);
 
     // Two elements state the limitation, and they are different things: the
-    // consolidated banner above (conditional) and the panel's standing footer
-    // (always present, carrying the canonical note verbatim). P12 consolidated
-    // two stacked BANNERS; the footer is not a banner and is not conditional.
+    // one-line note above (conditional, shown in Contour Studio's Claim) and
+    // the panel's standing footer (always present, carrying the canonical note
+    // verbatim). The footer is not a banner and is not conditional.
     const stating = root.findContaining('not survey-grade');
     const footers = stating.filter((e) => e.className.includes('olv-analyse-footer'));
     expect(footers).toHaveLength(1);
     expect(footers[0].ownText).toBe(NOT_SURVEY_GRADE_NOTE);
-    // Exactly one banner states it — the consolidated one, and no other.
     expect(stating.length - footers.length).toBe(1);
   });
 
@@ -89,13 +88,13 @@ describe('AnalysePanel — consolidated not-survey-grade banner', () => {
     const root = panel.element as unknown as FakeEl;
     // The panel's banners follow terrainAssessment, so branch on the same verdict.
     if (terrainAssessment(result).exportReadiness === 'Ready' && result.dtm.coverageMode === 'full') {
-      expect(root.findContaining('Preliminary DEM')).toHaveLength(0);
+      expect(root.findContaining('exports are previews')).toHaveLength(0);
       expect(root.findContaining('Preview export')).toHaveLength(0);
     } else {
       // Georeferenced but still partial → a single banner, never two. The
       // standing footer is excluded: it always states the limitation and is
       // not one of the banners this pin is about.
-      expect(root.findContaining('Preliminary DEM').length).toBeLessThanOrEqual(1);
+      expect(root.findContaining('exports are previews').length).toBeLessThanOrEqual(1);
       const banners = root
         .findContaining('not survey-grade')
         .filter((e) => !e.className.includes('olv-analyse-footer'));
@@ -161,12 +160,19 @@ describe('AnalysePanel: repeated statements', () => {
     expect(root.hints().some((t) => t.includes('Sparse ground'))).toBe(false);
   });
 
-  it('keeps the derived complexity figure in Surface model stats and its caveat visible at rest', async () => {
+  it('shows one derived complexity block: the result and its caveat at rest, the statistics collapsed', async () => {
     const root = await shown();
-    const [caveat] = root.findByClass('olv-analyse-derived-caveat');
+    expect(root.findContaining('Derived complexity')).toHaveLength(1);
+    const [block] = root.findByClass('olv-analyse-derived');
+    const [value] = block.findByClass('olv-analyse-derived-value');
+    expect(value.ownText).toMatch(/^Derived complexity: .+\.$/);
+    expect(inDetails(value)).toBe(false);
+    const [caveat] = block.findByClass('olv-analyse-derived-caveat');
     expect(caveat.ownText).toContain('reliability threshold');
     expect(inDetails(caveat)).toBe(false);
-    const [value] = root.findByClass('olv-analyse-derived-value');
-    expect(value.parent!.className).toBe('olv-analyse-assess-metricwrap');
+    const [detail] = block.findByClass('olv-analyse-derived-detail');
+    expect(detail.ownText).toMatch(/^VRM .*confidence \d+\/100$/);
+    expect(detail.title).toContain('confidence in the complexity class');
+    expect(inDetails(detail)).toBe(true);
   });
 });

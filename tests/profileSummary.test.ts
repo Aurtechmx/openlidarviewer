@@ -246,9 +246,11 @@ describe('buildProfileCsv', () => {
   it('imperial CSV converts chainage and elevation and says so in the header', () => {
     const csv = buildProfileCsv(FIXTURE, 'imperial', 'orthometric');
     const lines = csv.trimEnd().split('\n');
-    expect(lines[0]).toBe('station,chainage_ft,elevation_ft,points,grade_to_next_pct');
+    // The first line names the foot (international) the values use.
+    expect(lines[0]).toBe('# Imperial values are in international feet (1 ft = 0.3048 m).');
+    expect(lines[1]).toBe('station,chainage_ft,elevation_ft,points,grade_to_next_pct');
     // 10 m = 32.81 ft chainage; 12 m elevation = 39.370 ft; grade unit-free.
-    expect(lines[2]).toBe('0+32.81,32.81,39.370,8,-10.00');
+    expect(lines[3]).toBe('0+32.81,32.81,39.370,8,-10.00');
   });
 
   it('legacy samples without counts get a blank points column, not a fake 0', () => {
@@ -665,7 +667,8 @@ describe('height headings follow the resolved vertical reference', () => {
 
 describe('the station CSV column names the reference it actually has', () => {
   const header = (reference: VerticalReference, system: 'metric' | 'imperial' = 'metric') =>
-    buildProfileCsv(FIXTURE, system, reference).split('\n')[0];
+    // The imperial CSV opens with a line naming its foot; the header follows it.
+    buildProfileCsv(FIXTURE, system, reference).split('\n').find((l) => !l.startsWith('#'));
 
   it('orthometric keeps the elevation column', () => {
     expect(header('orthometric')).toBe('station,chainage_m,elevation_m,points,grade_to_next_pct');

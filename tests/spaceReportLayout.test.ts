@@ -52,7 +52,7 @@ const allText = (c: ReturnType<typeof buildSpaceReportContent>): string =>
     ...c.caveats,
   ].join(' | ');
 
-describe('buildSpaceReportContent — interior', () => {
+describe('buildSpaceReportContent: interior', () => {
   const pos = room();
   const shape = classifyScanShape(pos);
   // A DECLARED metre CRS (`unitKnown: true`), so the m + ft rows below are
@@ -98,7 +98,22 @@ describe('buildSpaceReportContent — interior', () => {
   });
 });
 
-describe('buildSpaceReportContent — object', () => {
+describe('buildSpaceReportContent: combined scans', () => {
+  it('names the active scan and the other scans read in the Source row', () => {
+    const c = buildSpaceReportContent({ space: null, name: 'east', combinedWith: ['west'] });
+    expect(c.title).toBe('east');
+    expect(c.provenance.source).toBe('east, combined with west');
+    const es = buildSpaceReportContent({ space: null, name: 'east', combinedWith: ['west', 'north'], locale: { lang: 'es' } as never });
+    expect(es.provenance.source).toBe('east, combinado con west, north');
+  });
+
+  it('a single scan keeps its plain Source row', () => {
+    expect(buildSpaceReportContent({ space: null, name: 'east' }).provenance.source).toBe('east');
+    expect(buildSpaceReportContent({ space: null, name: 'east', combinedWith: [] }).provenance.source).toBe('east');
+  });
+});
+
+describe('buildSpaceReportContent: object', () => {
   const pos = cubeShell();
   const space = spaceMetrics(pos, {
     upAxis: 'z', spaceKind: 'object', hasRgb: true, unitToMetres: 1, unitKnown: true,
@@ -131,7 +146,7 @@ describe('buildSpaceReportContent — object', () => {
   });
 });
 
-describe('buildSpaceReportContent — graceful', () => {
+describe('buildSpaceReportContent: graceful', () => {
   it('returns a near-empty but valid report when space is null', () => {
     const content = buildSpaceReportContent({ space: null, name: 'Empty' });
     expect(content.title).toBe('Empty');
@@ -146,6 +161,18 @@ describe('buildSpaceReportContent — graceful', () => {
     const lines = buildSpaceReportContent({ space: null, name: 'Empty' }).provenanceLines;
     for (const line of lines) expect(line).toMatch(/^\S.*?\s{2,}\S/);
   });
+
+  it('writes the Coverage row of a truncated file in the export language and number style', () => {
+    const coverage = (locale?: { lang: 'en' | 'es' | 'pt' | 'fr' | 'de'; numberStyle: 'point' | 'comma' }): string | undefined =>
+      buildSpaceReportContent({ space: null, name: 'Cut', truncation: { read: 4, declared: 2601 }, ...(locale ? { locale } : {}) })
+        .provenanceLines.find((l) => /^(Coverage|Cobertura|Couverture|Abdeckung) /.test(l));
+    expect(coverage()).toMatch(/^Coverage +Truncated: 4 of 2,601 points read\. Figures are from the points read\.$/);
+    expect(coverage({ lang: 'en', numberStyle: 'comma' })).toContain('Truncated: 4 of 2\u00a0601 points read.');
+    expect(coverage({ lang: 'es', numberStyle: 'comma' })).toMatch(/^Cobertura +Truncado: 4 de 2\u00a0601 puntos leídos\. /);
+    expect(coverage({ lang: 'pt', numberStyle: 'point' })).toMatch(/^Cobertura +Truncado: 4 de 2,601 pontos lidos\. /);
+    expect(coverage({ lang: 'fr', numberStyle: 'comma' })).toMatch(/^Couverture +Tronqué : 4 points lus sur 2\u00a0601\. /);
+    expect(coverage({ lang: 'de', numberStyle: 'comma' })).toMatch(/^Abdeckung +Abgeschnitten: 4 von 2\u00a0601 Punkten gelesen\. /);
+  });
 });
 
 // ── Source-unit honesty on the provenance "Units" line ──────────────────────
@@ -153,14 +180,14 @@ describe('buildSpaceReportContent — graceful', () => {
 // unknown / local scan (factor defaults to 1) asserted metres it never knew.
 // The scale is now discriminated: unknown units make NO metre claim; a known
 // metre CRS still says metres; a known foot CRS says feet.
-describe('buildSpaceReportContent — source-unit honesty', () => {
+describe('buildSpaceReportContent: source-unit honesty', () => {
   type UnitOpts = { linearUnit?: ReturnType<typeof knownUnit>; unitToMetres?: number };
   const unitsOf = (opts: UnitOpts): string =>
     buildSpaceReportContent({ space: null, name: 'Scan', ...opts }).provenance.units;
 
   it('an UNKNOWN unit scale makes no metre claim', () => {
     const u = unitsOf({ linearUnit: unknownUnit() });
-    expect(u).toBe('source units (scale unverified — not asserted as metres)');
+    expect(u).toBe('source units (scale unverified: not asserted as metres)');
     // Never the old false claim, and never a bare positive "metres" assertion.
     expect(u).not.toContain('metres (assumed)');
     expect(u).not.toMatch(/^metres\b/);
@@ -183,7 +210,7 @@ describe('buildSpaceReportContent — source-unit honesty', () => {
     // local scan (crsService factor defaults to 1).
     const u = unitsOf({ unitToMetres: 1 });
     expect(u).not.toContain('metres (assumed)');
-    expect(u).toBe('source units (scale unverified — not asserted as metres)');
+    expect(u).toBe('source units (scale unverified: not asserted as metres)');
   });
 
   it('the legacy numeric path still reports a known foot factor honestly', () => {
@@ -191,7 +218,7 @@ describe('buildSpaceReportContent — source-unit honesty', () => {
   });
 });
 
-describe('buildSpaceReportContent — graceful (ceiling)', () => {
+describe('buildSpaceReportContent: graceful (ceiling)', () => {
   it('handles a missing ceiling height (null) without throwing', () => {
     // An open object scan presented as interior: ceilingHeightM can be null.
     const pos = cubeShell();
@@ -218,7 +245,7 @@ const rowValues = (c: ReturnType<typeof buildSpaceReportContent>): string[] =>
 /** Any physical-unit suffix a scale-unverified report must never print. */
 const UNIT_CLAIM = /\b(m|ft|cm)\b|m²|m³|ft²|ft³/;
 
-describe('buildSpaceReportContent — unit suffixes follow the scale', () => {
+describe('buildSpaceReportContent: unit suffixes follow the scale', () => {
   const pos = room();
   const shape = classifyScanShape(pos);
   const obj = cubeShell();
@@ -317,7 +344,7 @@ describe('buildSpaceReportContent — unit suffixes follow the scale', () => {
 // The field export read "59,029 / 1,888,921" while the file held 37,333,283
 // points, so "source" named the resident display sample and the notes called
 // it "the full scan".
-describe('buildSpaceReportContent — point populations are named honestly', () => {
+describe('buildSpaceReportContent: point populations are named honestly', () => {
   const pos = room();
   const shape = classifyScanShape(pos);
   const content = buildSpaceReportContent({

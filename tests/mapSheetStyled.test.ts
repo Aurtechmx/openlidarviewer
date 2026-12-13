@@ -20,6 +20,7 @@ import { buildSvgSheet } from '../src/export/sheetKit/svgSheet';
 import { serializeContours } from '../src/terrain/contour/contourDownload';
 import { svgContours } from '../src/terrain/contour/svgContours';
 import { STYLE_OPTIONS } from '../src/render/measure/mapSheetExportOptions';
+import { ANNOTATIONS, MEASUREMENTS } from './helpers/mapSheetStates';
 
 const FONT_DIR = join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts');
 const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(FONT_DIR, n)));
@@ -89,9 +90,9 @@ describe('style dispatch', () => {
     const classic = await buildMapSheetPdf(input({ relief: null }));
     expect(Buffer.from(await buildContourSheetPdf(input({ relief: null }))).equals(Buffer.from(classic))).toBe(true);
     expect(Buffer.from(await buildContourSheetPdf(input({ relief: null, style: 'classic' }))).equals(Buffer.from(classic))).toBe(true);
-    // Classic ignores the relief and the true-north input.
+    // Classic ignores the relief; it draws the true-north arrow as buildMapSheetPdf does.
     const withGrid = await buildContourSheetPdf(input({ style: 'classic', trueNorth: { convergenceDeg: 1 } }));
-    expect(Buffer.from(withGrid).equals(Buffer.from(await buildMapSheetPdf(input())))).toBe(true);
+    expect(Buffer.from(withGrid).equals(Buffer.from(await buildMapSheetPdf(input({ trueNorth: { convergenceDeg: 1 } }))))).toBe(true);
   });
 
   it('the dialog offers Light first, then Dark and Classic', () => {
@@ -105,7 +106,8 @@ describe('style dispatch', () => {
       expect(a.length).toBeGreaterThan(20_000);
       expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true);
       const doc = await PDFDocument.load(a);
-      expect(doc.getPageCount()).toBe(1);
+      // The map sheet, then the data sheet.
+      expect(doc.getPageCount()).toBe(2);
     }, 120_000);
   }
 });
@@ -173,34 +175,46 @@ describe('the styled sheet', () => {
   it('the purpose appendix states what the styled sheet drew', async () => {
     const purpose = { label: 'Engineering Plan', statement: 'Plan contours.', analytical: true, cartographic: false, cartographicSmoothing: false, generalizeToleranceCells: 0, indexEvery: 5, labelsIndexOnly: true, hillshade: false, hypsometricTint: false, allowExploratory: false, completePackage: true, appendixRequired: false };
     const texts = (await drawn(input({ style: 'light', purpose }))).map((t) => t.text);
-    expect(texts).toContain('drawn on this sheet (four-light, north-west key)');
+    // The value may wrap in its column.
+    expect(texts.join(' ')).toContain('drawn on this sheet (four-light, north-west key)');
     expect(texts.some((s) => s.includes('raster not rendered'))).toBe(false);
+    // The map, then the data with the appendix in its columns: a Letter landscape set of two.
     expect(texts).toContain('1 / 2');
+    expect(texts).toContain('every 5th contour');
   }, 120_000);
 
-  it('the legend says which contours carry labels', async () => {
+  it('labels index contours only, whatever the purpose asks, and says so', async () => {
     const all = { label: 'Custom', statement: 'You drive every setting.', analytical: true, cartographic: true, cartographicSmoothing: true, generalizeToleranceCells: 0.5, indexEvery: 5, labelsIndexOnly: false, hillshade: true, hypsometricTint: true, allowExploratory: true, completePackage: false, appendixRequired: false };
     const texts = (await drawn(input({ style: 'light', purpose: all }))).map((t) => t.text);
-    expect(texts).toContain('Index contour');
-    expect(texts).not.toContain('Index contour, labelled');
-    expect(texts.some((s) => /^Contour interval .*, labelled$/.test(s))).toBe(true);
+    expect(texts).toContain('Index contour, labelled');
+    expect(texts).toContain('Intermediate contour');
+    // The interval is printed with the scale, not as a legend row.
+    expect(texts.join(' ')).not.toMatch(/Contour interval [^,]*, labelled/);
+    expect(texts.some((t) => /^Contour interval /.test(t))).toBe(true);
+    expect(texts.join(' ')).not.toContain('all contours');
   }, 120_000);
 
   it('the purpose appendix page takes the sheet style and its own footer', async () => {
     const purpose = { label: 'Engineering Plan', statement: 'Plan contours.', analytical: true, cartographic: false, cartographicSmoothing: false, generalizeToleranceCells: 0, indexEvery: 5, labelsIndexOnly: true, hillshade: false, hypsometricTint: false, allowExploratory: false, completePackage: true, appendixRequired: true };
-    const texts = (await drawn(input({ style: 'dark', purpose }))).map((t) => t.text);
-    expect(texts).toContain('2 / 2');
+    // Marks that run on past sheet two leave no room there, so the appendix takes the last sheet of its own.
+    const marks = { measurements: Array.from({ length: 8 }, () => MEASUREMENTS).flat(), includeAnnotations: true, annotations: Array.from({ length: 9 }, () => ANNOTATIONS).flat() };
+    const texts = (await drawn(input({ style: 'dark', purpose, ...marks }))).map((t) => t.text);
+    const last = texts.filter((t) => /^\d+ \/ \d+$/.test(t)).map((t) => Number(t.split(' / ')[1]))[0]!;
+    expect(last).toBeGreaterThanOrEqual(4);
+    expect(texts).toContain(`${last} / ${last}`);
     // Settings in named groups, each key in caps over its value; the validation note last.
-    for (const want of ['LINE GEOMETRY', 'INDEX AND LABELS', 'APPEARANCE', 'PACKAGING', 'HILLSHADE', 'VALIDATION APPENDIX']) expect(texts).toContain(want);
+    for (const want of ['LINE GEOMETRY', 'INDEX AND LABELS', 'APPEARANCE', 'HILLSHADE', 'VALIDATION APPENDIX']) expect(texts).toContain(want);
+    // The purpose's export toggles are not printed: they read as quality claims.
+    for (const gone of ['PACKAGING', 'EXPLORATORY OUTPUT ALLOWED', 'COMPLETE PACKAGE']) expect(texts).not.toContain(gone);
     vi.restoreAllMocks();
-    const doc = await PDFDocument.load(await buildContourSheetPdf(input({ style: 'dark', purpose }), { loadFont }));
-    expect(doc.getPageCount()).toBe(2);
+    const doc = await PDFDocument.load(await buildContourSheetPdf(input({ style: 'dark', purpose, ...marks }), { loadFont }));
+    expect(doc.getPageCount()).toBe(last);
     const fontsOf = (i: number): string[] => {
       const res = doc.getPage(i).node.Resources();
       const dict = res?.lookup(PDFName.of('Font'), PDFDict);
       return dict ? dict.keys().map((k) => String(dict.lookup(k, PDFDict).get(PDFName.of('BaseFont')))) : [];
     };
-    const page2 = fontsOf(1);
+    const page2 = fontsOf(2);
     expect(page2.length).toBeGreaterThan(0);
     // Figtree for text and Courier, the sheet's figure face, for the page label: no Helvetica.
     expect(page2.some((n) => n.includes('Figtree'))).toBe(true);
@@ -281,13 +295,21 @@ describe('relief model', () => {
     expect(styledContourStroke(t, false, 'gap').dash).not.toBeNull();
   });
 
-  it('sparse measured ground reads clearly lighter than measured ground', () => {
+  it('draws three line styles: index and intermediate solid on measured ground, one light dash off it', () => {
     for (const style of ['light', 'dark'] as const) {
       const t = sheetTokens(style);
-      const m = styledContourStroke(t, false, 'measured'), sp = styledContourStroke(t, false, 'sparse');
-      expect(sp.dash).toBeNull();
-      expect(sp.opacity).toBeLessThanOrEqual(0.5);
-      expect(sp.width).toBeLessThanOrEqual(m.width * 0.75);
+      const m = styledContourStroke(t, false, 'measured'), idx = styledContourStroke(t, true, 'measured');
+      // Sparse measured ground is measured: drawn as measured.
+      expect(styledContourStroke(t, false, 'sparse')).toEqual(m);
+      expect(styledContourStroke(t, true, 'sparse')).toEqual(idx);
+      expect(m.dash).toBeNull();
+      expect(idx.dash).toBeNull();
+      expect(idx.width).toBeGreaterThan(m.width);
+      // Over filled cells and in a gap: one dashed, lighter style, index or not.
+      const off = styledContourStroke(t, false, 'interpolated');
+      expect(off.dash).not.toBeNull();
+      expect(off.opacity).toBeLessThan(1);
+      for (const [isIndex, kind] of [[false, 'gap'], [true, 'interpolated'], [true, 'gap']] as const) expect(styledContourStroke(t, isIndex, kind)).toEqual(off);
     }
   });
 });
@@ -300,7 +322,8 @@ describe('styled SVG', () => {
     expect(styled).toContain('data:image/png;base64,');
     expect(styled).toContain('data-layer="footprint"');
     expect(styled).toContain('data-layer="highest"');
-    expect(styled).toContain('Contour over filled cells');
+    expect(styled).toContain('Not on measured ground');
+    expect(styled).not.toContain('Contour over filled cells');
     const classic = serializeContours(r.model, 'svg', { labels: r.labels }).content;
     expect(classic).toBe(svgContours(r.model, { labels: r.labels, unitLabel: 'm' }));
     expect(classic).not.toContain('<image ');
@@ -327,5 +350,34 @@ describe('styled SVG', () => {
     const legendWidths = [...svg.matchAll(/<line [^>]*stroke-width="([\d.]+)"/g)].map((m) => Number(m[1]));
     expect(legendWidths.length).toBeGreaterThan(0);
     expect(Math.min(...legendWidths)).toBeGreaterThanOrEqual(1.2);
+  });
+});
+
+describe('typed text that does not fit the contour sheet', () => {
+  const LONG = 'North embankment stability review for the eastern access road, stations 0+000 to 4+250, including the culvert outfalls and the haul road crossing near the quarry gate';
+  it.each(['light', 'dark'] as const)('ends the title in "..." on %s, and says so', async (style) => {
+    const fitNotes: string[] = [];
+    const texts = (await drawn(input({ style, title: LONG, fitNotes }))).map((d) => d.text);
+    expect(texts.some((t) => t.endsWith('...'))).toBe(true);
+    expect(fitNotes).toHaveLength(1);
+    expect(fitNotes[0]).toMatch(/^Title is shortened to fit: “.+\.\.\.”$/);
+  });
+  it('ends the notes in "..." after four lines, and says so', async () => {
+    const fitNotes: string[] = [];
+    await drawn(input({ style: 'light', notes: `${LONG}. ${LONG}. ${LONG}.`, fitNotes }));
+    expect(fitNotes.some((n) => n.startsWith('Project / Notes is shortened to fit'))).toBe(true);
+  });
+  it('ends the Classic title in "..." and says so', async () => {
+    const fitNotes: string[] = [];
+    await buildMapSheetPdf(input({ relief: null, title: LONG, fitNotes }));
+    expect(fitNotes).toHaveLength(1);
+    expect(fitNotes[0]).toMatch(/^Title is shortened to fit: “.+\.\.\.”$/);
+  });
+  it('reports nothing when everything fits', async () => {
+    const fitNotes: string[] = [];
+    await drawn(input({ style: 'light', fitNotes }));
+    vi.restoreAllMocks();
+    await buildMapSheetPdf(input({ relief: null, fitNotes }));
+    expect(fitNotes).toEqual([]);
   });
 });

@@ -12,12 +12,15 @@
  * for the confidence button so the panel keeps its label in step. Browser-
  * bound (DOM and canvas); the readout formatting is exported for Node tests.
  */
+import { creditRasterPng, type RasterKind } from '../export/creditedRaster';
+import { analysisInputsOf } from '../io/streamedClouds';
+import { creditLines } from '../model/sourceCredit';
 import { el } from './dom';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 import type { AnalysePanelCallbacks } from './AnalysePanel';
 import { confidenceWord } from '../terrain/contour/contourCopy';
 import { gradeForConfidence } from '../terrain/ground/cellConfidence';
-import { triggerDownload } from '../io/download';
+import { pngExportControl, recordPngStage, saveCanvasPng } from './rasterPngExport';
 import { coverageHeatmapImage, COVERAGE_LEGEND, COVERAGE_CAPTION } from '../terrain/surface/coverageHeatmap';
 import { confidenceOverlayImage, CONFIDENCE_LEGEND, CONFIDENCE_CAPTION } from '../terrain/surface/confidenceOverlay';
 import { colorblindSafeClasses } from '../render/colorModes';
@@ -27,6 +30,7 @@ import { builtinHypsometricStops } from '../render/hypsometricPalette';
 import { listBuiltinPalettes } from '../render/paletteCatalog';
 import { histogramBins, type Histogram } from '../terrain/contour/histogram';
 import { computeMultiHillshade, shadeFromSlopeAspect } from '../terrain/surface/hillshade';
+import { cellSupport, noTerrainText, supportOverlayPixel, supportText, supportLegend } from '../terrain/surface/groundSupport';
 import { sampleTerrain } from '../terrain/contour/sampleTerrain';
 import { verticalUnitSuffix, verticalUnitLabel } from '../units/units';
 
@@ -48,6 +52,16 @@ interface MapExport {
   readonly cols: number;
   readonly rows: number;
   readonly filename: string;
+  /** Whether the map shows classes, which must not be blended when it is enlarged. */
+  readonly categorical?: () => boolean;
+}
+
+/** One tile's way to show the cell the panel has selected. */
+interface CellView {
+  show(col: number, row: number): void;
+  read(col: number, row: number): void;
+  /** Drop a reading of another cell. */
+  clear(): void;
 }
 
 export interface MountedSurfaceTiles {
@@ -61,23 +75,32 @@ export function verticalUnitTokenFor(metresPerUnit: number | null | undefined): 
   return metresPerUnit != null && Number.isFinite(metresPerUnit) && metresPerUnit > 0 ? verticalUnitLabel(metresPerUnit) : 'units';
 }
 
-/** Format a terrain sample for the readout line; `suffix` is the vertical unit. */
-export function sampleReadoutText(sample: ReturnType<typeof sampleTerrain>, suffix: string): string {
+/**
+ * Format a terrain sample for the readout line; `suffix` is the vertical unit.
+ * `originZ` is the height the scan's origin drops, which the terrain files add
+ * back; null when it is not known, and the height is then named local.
+ */
+export function sampleReadoutText(
+  sample: ReturnType<typeof sampleTerrain>,
+  suffix: string,
+  originZ: number | null = 0,
+  support: { readonly none: string; readonly text: string } = { none: 'No terrain estimate in this cell', text: '' },
+): string {
   if (!sample) return SAMPLE_HINT;
-  if (!sample.covered) return 'Sample · outside coverage';
+  if (!sample.covered) return `Sample · ${support.none}`;
   const f = (v: number, d = 1): string => (Number.isFinite(v) ? v.toFixed(d) : '—');
-  return `Sample · ${f(sample.elevationM, 2)}${suffix} · slope ${f(sample.slopeDeg)}° · canopy ${f(sample.canopyM)}${suffix}`;
+  return `Sample · ${f(sample.elevationM + (originZ ?? 0), 2)}${suffix}${originZ === null ? ' (local height)' : ''} · slope ${f(sample.slopeDeg)}° · canopy ${f(sample.canopyM)}${suffix}${support.text ? ` · ${support.text}` : ''}`;
 }
 
-/** Where a click landed on a north-up raster: the fractional position and the DTM cell, or null off the canvas. */
-function cellAtClick(canvas: HTMLCanvasElement, e: MouseEvent, cols: number, rows: number): { fx: number; fy: number; col: number; row: number } | null {
+/** The DTM cell a click landed on, on a north-up raster; null off the canvas. */
+function cellAtClick(canvas: HTMLCanvasElement, e: MouseEvent, cols: number, rows: number): { col: number; row: number } | null {
   const rect = canvas.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return null;
   const fx = (e.clientX - rect.left) / rect.width;
   const fy = (e.clientY - rect.top) / rect.height;
   const col = Math.max(0, Math.min(cols - 1, Math.floor(fx * cols)));
   const displayRow = Math.max(0, Math.min(rows - 1, Math.floor(fy * rows)));
-  return { fx, fy, col, row: rows - 1 - displayRow }; // undo the north-up flip
+  return { col, row: rows - 1 - displayRow }; // undo the north-up flip
 }
 
 /** Drop the crosshair at a fractional position; percentages survive a resize. */
@@ -91,6 +114,10 @@ export class SurfaceTiles {
   private _cancelRepaint: (() => void) | null = null;
   /** The maps the PNG export offers, in tile order. */
   private _exports: MapExport[] = [];
+  /** The selected grid cell, shown on every map of this result. */
+  private _selected: { readonly col: number; readonly row: number } | null = null;
+  private _selectedOn: AnalyseContoursResult | null = null;
+  private _views: CellView[] = [];
   private readonly host: SurfaceTilesHost;
 
   constructor(host: SurfaceTilesHost) {
@@ -101,6 +128,9 @@ export class SurfaceTiles {
   render(r: AnalyseContoursResult): MountedSurfaceTiles {
     this._cancelRepaint = null;
     this._exports = [];
+    this._views = [];
+    if (this._selectedOn !== r) this._selected = null;
+    this._selectedOn = r;
     const out: HTMLElement[] = [];
     const s = r.surface;
     if (!s) return { elements: out, cancelRepaint: null };
@@ -160,6 +190,7 @@ export class SurfaceTiles {
     if (tiles.length > 0) {
       out.push(el('div', { className: 'olv-analyse-caption', text: SAMPLE_HINT }), ...tiles, this._exportBar());
     }
+    if (this._selected) this._select(this._selected.col, this._selected.row, null);
     return { elements: out, cancelRepaint: this._cancelRepaint };
   }
 
@@ -204,7 +235,7 @@ export class SurfaceTiles {
     this._attachCoverageSampler(canvas, wrap.crosshair, cols, rows, readout);
 
     tile.append(readout);
-    this._exports.push({ label: 'Coverage (trust)', canvas, cols, rows, filename: 'coverage' });
+    this._exports.push({ label: 'Coverage (trust)', canvas, cols, rows, filename: 'coverage', categorical: () => true });
 
     // Link to the 3D 'Confidence' colour mode, the colourblind-safe twin of
     // this tile, painting the SAME buckets onto the point cloud itself. Lives
@@ -214,7 +245,7 @@ export class SurfaceTiles {
       const link = el('button', {
         className: 'olv-analyse-surface-dl',
         title:
-          'Colour the 3D point cloud by this per-cell confidence — same ' +
+          'Colour the 3D point cloud by this per-cell confidence: same ' +
           'strong/moderate/weak buckets, colourblind-safe (Cividis) ramp. ' +
           'Click again to restore the original colour.',
       });
@@ -237,7 +268,7 @@ export class SurfaceTiles {
       const item = el('div', { className: 'olv-analyse-coverage-legend-item' });
       const sw = el('span', { className: 'olv-analyse-coverage-swatch' });
       sw.style.background = `rgb(${stop.color.r},${stop.color.g},${stop.color.b})`;
-      item.append(sw, el('span', { text: `${stop.word} — ${stop.meaning}` }));
+      item.append(sw, el('span', { text: `${stop.word}: ${stop.meaning}` }));
       wrap.append(item);
     }
     return wrap;
@@ -256,15 +287,13 @@ export class SurfaceTiles {
     rows: number,
     readout: HTMLElement,
   ): void {
-    canvas.classList.add('is-samplable');
-    const sampleCell = (fx: number, fy: number, col: number, row: number): void => {
+    this._attachCell(canvas, crosshair, cols, rows, readout, (col, row) => {
       const r = this.host.getResult();
       if (!r) return;
       const i = row * cols + col;
       const covered = r.dtm.coverage[i] !== 0;
       if (!covered) {
-        readout.textContent = 'Sample · outside coverage';
-        readout.classList.add('is-empty');
+        readout.textContent = `Sample · ${noTerrainText(r.dtm, i)}`;
       } else {
         const conf = r.dtm.confidence[i];
         const grade = gradeForConfidence(conf);
@@ -277,17 +306,10 @@ export class SurfaceTiles {
           support = 'weak';
         }
         const c = Number.isFinite(conf) ? Math.round(conf) : 0;
-        readout.textContent = `Sample · ${support} support · confidence ${c}% (${confidenceWord(conf)})`;
-        readout.classList.remove('is-empty');
+        readout.textContent = `Sample · ${support} support · confidence ${c}% (${confidenceWord(conf)}) · ${supportText(r.dtm, i, this._cellMetres(r))}`;
       }
-      placeCrosshair(crosshair, fx, fy);
-    };
-    canvas.addEventListener('click', (e) => {
-      const hit = cellAtClick(canvas, e, cols, rows);
-      if (!hit) return;
-      sampleCell(hit.fx, hit.fy, hit.col, hit.row);
+      readout.classList.toggle('is-empty', !covered);
     });
-    this._attachKeyboardCursor(canvas, crosshair, cols, rows, sampleCell);
   }
 
   /**
@@ -398,6 +420,7 @@ export class SurfaceTiles {
     // per selection into hypsometric stops.
     let paletteId: ElevationPalette | null = null;
     let stops: ColorStop[] = [];
+    let showSupport = false;
 
     const repaint = (): void => {
       const res = multi
@@ -433,6 +456,8 @@ export class SurfaceTiles {
             } else {
               img.data[o + 3] = 0;
             }
+            const over = showSupport ? supportOverlayPixel(cellSupport(r.dtm, si), c, row) : null;
+            if (over) { img.data[o] = over[0]; img.data[o + 1] = over[1]; img.data[o + 2] = over[2]; img.data[o + 3] = 255; }
           }
         }
         ctx.putImageData(img, 0, 0);
@@ -548,15 +573,32 @@ export class SurfaceTiles {
       repaint();
     });
 
-    controls.append(multiLabel, azRow, altRow, palRow);
-    tile.append(controls);
+    const supLabel = el('label', { className: 'olv-analyse-relief-toggle' });
+    const supCb = document.createElement('input');
+    supCb.type = 'checkbox';
+    supCb.setAttribute('data-tip', 'Mark which cells hold ground returns, which were filled from their neighbours, and where there is no estimate.');
+    supLabel.append(supCb, el('span', { text: 'Show ground support' }));
+    const supLegend = el('div', { className: 'olv-analyse-coverage-legend' }, supportLegend(r.dtm).map(({ swatch, text }) => {
+      const sw = el('span', { className: 'olv-analyse-coverage-swatch' });
+      sw.style.background = swatch;
+      return el('div', { className: 'olv-analyse-coverage-legend-item' }, [sw, el('span', { text })]);
+    }));
+    supLegend.hidden = true;
+    supCb.addEventListener('change', () => {
+      showSupport = supCb.checked;
+      supLegend.hidden = !showSupport;
+      repaint();
+    });
+
+    controls.append(multiLabel, supLabel, azRow, altRow, palRow);
+    tile.append(controls, supLegend);
     tile.append(caption);
 
     const readout = this._sampleReadout();
     this._attachSampler(canvas, wrap.crosshair, cols, rows, readout);
 
     tile.append(readout);
-    this._exports.push({ label: 'Relief (hillshade)', canvas, cols, rows, filename: 'relief' });
+    this._exports.push({ label: 'Relief (hillshade)', canvas, cols, rows, filename: 'relief', categorical: () => showSupport });
 
     repaint();
     return tile;
@@ -581,12 +623,36 @@ export class SurfaceTiles {
       className: 'olv-analyse-surface-dl', text: 'Export PNG',
       title: 'Save the chosen map as a PNG image at its own cell grid. Not a georeferenced raster.',
     });
+    // The map a press chose; a retry saves the same one.
+    let chosen = maps[0];
+    const control = pngExportControl(dl, async (native, cancelled) =>
+      this._downloadRasterPng(chosen.canvas, chosen.cols, chosen.rows, chosen.filename, chosen.categorical?.() ?? false, native, cancelled));
     dl.addEventListener('click', () => {
-      const m = maps.find((x) => x.filename === select.value);
-      if (m) this._downloadRasterPng(m.canvas, m.cols, m.rows, m.filename);
+      chosen = maps.find((x) => x.filename === select.value) ?? chosen;
+      void control.run();
     });
     bar.append(select, dl);
-    return bar;
+    // A class map is saved as an exact mask. With a credit to carry, a copy with
+    // the credit printed below it is offered beside the mask.
+    if (this._credits().length === 0) return el('div', {}, [bar, control.element]);
+    const shared = el('button', {
+      className: 'olv-analyse-surface-dl', text: 'PNG with credit',
+      title: 'Save the chosen map with the source credit printed below it.',
+    });
+    let sharedMap = maps[0];
+    const sharedControl = pngExportControl(shared, async (native, cancelled) =>
+      this._downloadRasterPng(sharedMap.canvas, sharedMap.cols, sharedMap.rows, `${sharedMap.filename}-credited`, sharedMap.categorical?.() ?? false, native, cancelled, 'shared-image'));
+    shared.addEventListener('click', () => {
+      sharedMap = maps.find((x) => x.filename === select.value) ?? sharedMap;
+      void sharedControl.run();
+    });
+    bar.append(shared);
+    return el('div', {}, [bar, control.element, sharedControl.element]);
+  }
+
+  /** The credits of the layers this result was made from. */
+  private _credits(): string[] {
+    return this._selectedOn ? creditLines(analysisInputsOf(this._selectedOn)?.credits) : [];
   }
 
   /** A grid-sized canvas styled as a preview raster. */
@@ -653,88 +719,95 @@ export class SurfaceTiles {
     rows: number,
     readout: HTMLElement,
   ): void {
-    canvas.classList.add('is-samplable');
-    const sampleCell = (fx: number, fy: number, col: number, row: number): void => {
+    this._attachCell(canvas, crosshair, cols, rows, readout, (col, row) => {
       const r = this.host.getResult();
       if (!r) return;
       const sample = sampleTerrain(r, col, row);
-      readout.textContent = this._sampleReadoutText(sample);
+      const i = row * cols + col;
+      readout.textContent = sampleReadoutText(sample, this._verticalSuffix(), this._originZ(), {
+        none: noTerrainText(r.dtm, i), text: supportText(r.dtm, i, this._cellMetres(r)),
+      });
       readout.classList.toggle('is-empty', !sample?.covered);
-      // Drop the crosshair at the sampled point, percentages survive resize.
-      placeCrosshair(crosshair, fx, fy);
-    };
-    canvas.addEventListener('click', (e) => {
-      const hit = cellAtClick(canvas, e, cols, rows);
-      if (!hit) return;
-      sampleCell(hit.fx, hit.fy, hit.col, hit.row);
     });
-    this._attachKeyboardCursor(canvas, crosshair, cols, rows, sampleCell);
+  }
+
+  /** The height the scan's origin drops from every cell; null when it is not known. */
+  private _originZ(): number | null {
+    const z = this.host.cb.getMapContext?.()?.worldOrigin?.z;
+    return typeof z === 'number' && Number.isFinite(z) ? z : null;
+  }
+
+  /** The cell size in metres, or null when the horizontal unit is unknown. */
+  private _cellMetres(r: AnalyseContoursResult): number | null {
+    const f = this.host.cb.getMapContext?.()?.resolvedUnitToMetres;
+    return typeof f === 'number' && Number.isFinite(f) && f > 0 ? r.dtm.cellSizeM * f : null;
   }
 
   /**
-   * The keyboard path onto a sampled raster: focusable, labelled, arrow keys
-   * move a visible cursor cell (shown via the same crosshair the mouse
-   * drops), Enter/Space samples the cursor cell through `onSample` — the
-   * identical per-cell read a click produces. Mouse behaviour is unchanged;
-   * this only adds a second way to reach it.
+   * Select a cell on every map. `by` is the map that reads it; one reading at a
+   * time is announced. A move without a reading clears the last one, so no map
+   * shows another cell's value and a held key announces nothing.
    */
-  private _attachKeyboardCursor(
+  private _select(col: number, row: number, by: CellView | null): void {
+    if (!by && this._selected?.col === col && this._selected.row === row) {
+      for (const v of this._views) v.show(col, row);
+      return;
+    }
+    this._selected = { col, row };
+    for (const v of this._views) {
+      v.show(col, row);
+      if (v === by) v.read(col, row);
+      else v.clear();
+    }
+  }
+
+  /**
+   * Make a sampled raster a place to select a cell: a click selects and reads
+   * it, the arrow keys move from the selected cell, and Enter or Space reads
+   * it. The selection is one cell for all the maps of a result.
+   */
+  private _attachCell(
     canvas: HTMLCanvasElement,
     crosshair: HTMLElement,
     cols: number,
     rows: number,
-    onSample: (fx: number, fy: number, col: number, row: number) => void,
+    readout: HTMLElement,
+    read: (col: number, row: number) => void,
   ): void {
     if (!(cols > 0 && rows > 0)) return;
+    canvas.classList.add('is-samplable');
     canvas.tabIndex = 0;
     canvas.setAttribute('role', 'application');
     canvas.setAttribute(
       'aria-label',
       'Sampled raster. Arrow keys move the cell cursor, Enter samples the cursor cell.',
     );
-    // Display-space cursor (north-up, as drawn) — converted to the source
-    // row via the same flip `cellAtClick` undoes, so a keyboard sample lands
-    // on the identical cell a click at that screen position would.
-    let displayCol = 0;
-    let displayRow = 0;
-    const showCursor = (): void => {
-      placeCrosshair(crosshair, (displayCol + 0.5) / cols, (displayRow + 0.5) / rows);
+    const view: CellView = {
+      // Rows count from the south in the grid and from the top on screen.
+      show: (col, row) => placeCrosshair(crosshair, (col + 0.5) / cols, (rows - row - 0.5) / rows),
+      read,
+      clear: () => {
+        if (readout.textContent === '') return;
+        readout.textContent = '';
+        readout.classList.remove('is-empty');
+      },
     };
+    this._views.push(view);
+    canvas.addEventListener('click', (e) => {
+      const hit = cellAtClick(canvas, e, cols, rows);
+      if (hit) this._select(hit.col, hit.row, view);
+    });
+    const STEPS: Record<string, readonly [number, number]> = { ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] };
     canvas.addEventListener('keydown', (e) => {
-      switch (e.key) {
-        case 'ArrowUp':
-          e.preventDefault();
-          displayRow = Math.max(0, displayRow - 1);
-          showCursor();
-          return;
-        case 'ArrowDown':
-          e.preventDefault();
-          displayRow = Math.min(rows - 1, displayRow + 1);
-          showCursor();
-          return;
-        case 'ArrowLeft':
-          e.preventDefault();
-          displayCol = Math.max(0, displayCol - 1);
-          showCursor();
-          return;
-        case 'ArrowRight':
-          e.preventDefault();
-          displayCol = Math.min(cols - 1, displayCol + 1);
-          showCursor();
-          return;
-        case 'Enter':
-        case ' ':
-          e.preventDefault();
-          showCursor();
-          onSample(
-            (displayCol + 0.5) / cols,
-            (displayRow + 0.5) / rows,
-            displayCol,
-            rows - 1 - displayRow,
-          );
-          return;
-        default:
-          return;
+      const step = STEPS[e.key], from = this._selected;
+      if (step) {
+        e.preventDefault();
+        const at = from ?? { col: 0, row: rows - 1 };
+        this._select(Math.max(0, Math.min(cols - 1, at.col + step[0])), Math.max(0, Math.min(rows - 1, at.row + step[1])), null);
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        const at = from ?? { col: 0, row: rows - 1 };
+        this._select(at.col, at.row, view);
       }
     });
   }
@@ -756,34 +829,35 @@ export class SurfaceTiles {
     return verticalUnitTokenFor(this.host.cb.getMapContext?.()?.verticalUnitToMetres);
   }
 
-  /** Format a terrain sample for the readout line. */
-  private _sampleReadoutText(sample: ReturnType<typeof sampleTerrain>): string {
-    return sampleReadoutText(sample, this._verticalSuffix());
-  }
-
-  /** Upscale a preview canvas to ~2048 px long edge and download as PNG. */
+  /** Draw a preview canvas at ~2048 px on its long edge, or at its own cells when `native`, and save it as a PNG. */
   private _downloadRasterPng(
     source: HTMLCanvasElement,
     cols: number,
     rows: number,
     filename: string,
-  ): void {
+    categorical: boolean,
+    native = false,
+    cancelled: () => boolean = () => false,
+    kind: RasterKind = categorical ? 'class-mask' : 'shared-image',
+  ): Promise<boolean> {
+    const started = performance.now();
     const TARGET_LONG_EDGE = 2048;
+    const credits = this._credits();
     const longEdge = Math.max(cols, rows);
-    const scale = longEdge > 0 ? Math.max(1, TARGET_LONG_EDGE / longEdge) : 1;
+    const scale = longEdge > 0 && !native ? Math.max(1, TARGET_LONG_EDGE / longEdge) : 1;
     const out = document.createElement('canvas');
     out.width = Math.max(1, Math.round(cols * scale));
     out.height = Math.max(1, Math.round(rows * scale));
     const octx = out.getContext('2d');
     if (octx) {
-      octx.imageSmoothingEnabled = true;
-      octx.imageSmoothingQuality = 'high';
+      // Classes keep their own colour and their gaps; a continuous map is smoothed.
+      octx.imageSmoothingEnabled = !categorical;
+      if (!categorical) octx.imageSmoothingQuality = 'high';
       octx.drawImage(source, 0, 0, out.width, out.height);
     }
-    (octx ? out : source).toBlob((blob) => {
-      if (!blob) return;
-      triggerDownload(blob, `${this.host.cb.getExportBasename?.() ?? 'terrain'}-${filename}.png`);
-    });
+    recordPngStage('prepare', started, performance.now());
+    return saveCanvasPng(octx ? out : source, `${this.host.cb.getExportBasename?.() ?? 'terrain'}-${filename}.png`, cancelled,
+      credits.length > 0 ? { finish: (blob) => creditRasterPng(blob, kind, credits) } : {});
   }
 
   /**
@@ -800,9 +874,9 @@ export class SurfaceTiles {
     // the right SHAPE at the wrong datum, which is exactly the kind of wrong
     // that survives a glance. No origin ⇒ the frame is local anyway, so the
     // caption says so rather than implying an elevation.
-    const oz = this.host.cb.getMapContext?.()?.worldOrigin?.z;
-    const shift = Number.isFinite(oz) ? (oz as number) : 0;
-    const absolute = shift !== 0;
+    const oz = this._originZ();
+    const shift = oz ?? 0;
+    const absolute = oz !== null;
     const covered: number[] = [];
     for (let i = 0; i < dtm.z.length; i++) {
       if (dtm.coverage[i] !== 0 && Number.isFinite(dtm.z[i])) covered.push(dtm.z[i] + shift);

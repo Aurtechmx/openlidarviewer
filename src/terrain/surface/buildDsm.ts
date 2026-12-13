@@ -105,24 +105,6 @@ export function buildDsm(points: ReadonlyArray<TerrainPoint>, params: BuildDsmPa
   return { z, coverage, cols, rows, cellSizeM, originH1, originH2 };
 }
 
-/**
- * An all-empty surface on the given grid — used to skip the full-points DSM
- * pass when the DTM has no covered cells (nothing to model), while still
- * returning a well-formed grid for the downstream stats.
- */
-export function emptySurfaceGrid(spec: DsmGridSpec): SurfaceGrid {
-  const n = spec.cols * spec.rows;
-  return {
-    z: new Float32Array(n).fill(Number.NaN),
-    coverage: new Uint8Array(n),
-    cols: spec.cols,
-    rows: spec.rows,
-    cellSizeM: spec.cellSizeM,
-    originH1: spec.originH1,
-    originH2: spec.originH2,
-  };
-}
-
 /** Basic min/max/mean over a surface's covered cells. */
 export interface SurfaceStats {
   readonly coveredCells: number;
@@ -182,7 +164,7 @@ export function heightAboveGround(
     // A DTM of a different size is a different grid; subtracting it cell for
     // cell would pair unrelated cells and read the result as canopy height.
     throw new RangeError(
-      `heightAboveGround: DSM has ${n} cells, DTM has ${dtmZ.length} values and ${dtmCoverage.length} coverage entries — length mismatch.`,
+      `heightAboveGround: DSM has ${n} cells, DTM has ${dtmZ.length} values and ${dtmCoverage.length} coverage entries: length mismatch.`,
     );
   }
   const heightM = new Float32Array(n).fill(Number.NaN);

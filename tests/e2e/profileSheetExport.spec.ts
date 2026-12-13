@@ -131,7 +131,7 @@ test('the dialog prints what the user adds, in the language chosen, and keeps it
   await expect(dialog.locator('.olv-pe-logo')).toBeVisible();
   // Not an image: refused with the reason, and the logo already chosen stays. An SVG is taken as a picture of itself.
   await dialog.getByLabel('Logo', { exact: true }).setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
-  await expect(dialog.getByRole('status')).toContainText('Choose a PNG');
+  await expect(dialog.getByRole('status').filter({ hasText: 'Choose a PNG' })).toBeVisible();
   await expect(dialog.locator('.olv-pe-logo')).toBeVisible();
   await dialog.getByLabel('Logo', { exact: true }).setInputFiles({ name: 'logo.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="60" height="20"><rect width="60" height="20" fill="#123456"/></svg>') });
   await expect.poll(() => dialog.locator('.olv-pe-logo').evaluate((i) => (i as HTMLImageElement).naturalWidth)).toBe(800);
@@ -149,9 +149,9 @@ test('the dialog prints what the user adds, in the language chosen, and keeps it
     const axe = await new AxeBuilder({ page }).include('.olv-pe').analyze();
     expect(axe.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
   }
-  // A point past the end is refused with the reason, and nothing is saved.
-  await dialog.getByRole('button', { name: 'Export PDF' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('past the end of the line');
+  // A point past the end is refused with the reason beside Export, which stays off, and nothing is saved.
+  await expect(dialog.getByRole('alert')).toContainText('past the end of the line', { timeout: 30_000 });
+  await expect(dialog.getByRole('button', { name: 'Export PDF' })).toBeDisabled();
   await dialog.getByLabel('Chainage, marked point 1').fill('3,5');
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), dialog.getByRole('button', { name: 'Export PDF' }).click()]);
   await expect(dialog).toBeHidden({ timeout: 10_000 });
@@ -207,8 +207,10 @@ test('the dialog prints what the user adds, in the language chosen, and keeps it
   const marks = dialog.locator('details', { hasText: 'Marked points' }).locator('summary');
   if (!(await dialog.getByLabel('Chainage, marked point 1').isVisible())) await marks.first().click();
   await dialog.getByLabel('Chainage, marked point 1').fill('1,250');
-  await dialog.getByRole('button', { name: 'Export PDF' }).click();
-  await expect(dialog.getByRole('alert')).toContainText('could be read two ways');
+  await expect(dialog.getByRole('alert')).toContainText('could be read two ways', { timeout: 30_000 });
+  await expect(dialog.getByRole('button', { name: 'Export PDF' })).toBeDisabled();
+  await dialog.getByLabel('Chainage, marked point 1').fill('3.5');
+  await expect(dialog.getByRole('button', { name: 'Export PDF' })).toBeEnabled({ timeout: 30_000 });
   // Export waits while a logo is being read, and a removed logo does not come back.
   await page.evaluate(() => {
     const gate = new Promise<void>((r) => { (window as unknown as { __read: () => void }).__read = r; });
@@ -220,7 +222,8 @@ test('the dialog prints what the user adds, in the language chosen, and keeps it
   await dialog.getByLabel('Logo', { exact: true }).setInputFiles({ name: 'logo.png', mimeType: 'image/png', buffer: logo });
   await expect(dialog.getByRole('button', { name: 'Export PDF' })).toBeDisabled();
   await dialog.getByRole('button', { name: 'Remove logo' }).click();
-  await expect(dialog.getByRole('button', { name: 'Export PDF' })).toBeEnabled();
+  // Its page is drawn again without the logo, then Export is offered.
+  await expect(dialog.getByRole('button', { name: 'Export PDF' })).toBeEnabled({ timeout: 30_000 });
   await page.evaluate(() => (window as unknown as { __read: () => void }).__read());
   await page.waitForTimeout(300);
   await expect(dialog.locator('.olv-pe-logo')).toBeHidden();
@@ -251,7 +254,9 @@ test('the length of the line as the dialog shows it can be marked', async ({ pag
   await dialog.getByRole('button', { name: 'Add a marked point' }).click();
   await dialog.getByLabel('Text, marked point 1').fill('End peg');
   await dialog.getByLabel('Chainage, marked point 1').fill('99');
-  await dialog.getByRole('button', { name: 'Export PDF' }).click();
+  // No sheet can be made, so Export is off and the reason is said beside it.
+  await expect(dialog.getByRole('alert')).toContainText('past the end of the line', { timeout: 30_000 });
+  await expect(dialog.getByRole('button', { name: 'Export PDF' })).toBeDisabled();
   const shown = /end of the line \(([\d.]+) /.exec((await dialog.getByRole('alert').textContent()) ?? '')![1]!;
   // The line is the square root of 64.25 long, which is shown rounded up.
   expect(Number(shown)).toBeGreaterThan(Math.sqrt(64.25));
@@ -263,12 +268,12 @@ test('the length of the line as the dialog shows it can be marked', async ({ pag
 test('code that cannot be loaded is said so in the dialog, and nothing is saved', async ({ page }) => {
   test.setTimeout(120_000);
   await placeLine(page, 0);
-  const dialog = await openProfileDialog(page);
+  // The dialog builds its preview as it opens, so the code fails to load then.
   await page.route(/\/assets\/profilePdf-[^/]*\.js/, (r) => r.abort());
   let saved = 0;
   page.on('download', () => { saved++; });
-  await dialog.getByRole('button', { name: 'Export PDF' }).click();
+  const dialog = await openProfileDialog(page);
   await expect(dialog.getByRole('alert')).toContainText('PDF export could not load', { timeout: 30_000 });
-  await expect(dialog.getByRole('button', { name: 'Export PDF' })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: 'Export PDF' })).toBeDisabled();
   expect(saved).toBe(0);
 });

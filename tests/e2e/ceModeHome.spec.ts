@@ -7,7 +7,7 @@
  * `olv.workspace.left.page`. Deterministic project, desktop and phone.
  */
 import { test, expect, type Page } from '@playwright/test';
-import { dropDenseGridPly, placeTestDistance } from './helpers';
+import { clickTaskBack, dropDenseGridPly, placeTestDistance } from './helpers';
 
 const bar = (page: Page) => page.locator('.olv-loc:not([hidden])');
 
@@ -81,6 +81,34 @@ test.describe('mode home and Continue', () => {
     await page.keyboard.press('Escape');
     await expect(bar(page)).toHaveAttribute('data-path', 'Data');
     await expect(page.locator('#olv-ws-mode-data .olv-mode-continue')).toHaveText('Continue: Classes');
+  });
+
+  test('desktop: with a tool on, its row is marked on and Continue names its page, not the remembered one', async ({ page }) => {
+    await openScan(page, { width: 1360, height: 820 });
+    await page.locator('.olv-ws-tab[data-mode="work"]').click();
+    const row = (title: string) => page.locator('#olv-ws-mode-work .olv-tool-launcher .olv-tl-row', { hasText: title }).first();
+    const cont = page.locator('#olv-ws-mode-work .olv-mode-continue');
+    // Clip box becomes the page Tools remembers.
+    await row('Clip box').click();
+    await expect(bar(page)).toHaveAttribute('data-path', 'Tools › Clip box');
+    await clickTaskBack(page, 'work');
+    await expect(bar(page)).toHaveAttribute('data-path', 'Tools');
+    await expect(cont).toHaveText('Continue: Clip box');
+    await expect(row('Measure')).not.toHaveClass(/is-on/);
+
+    // Measure on, from the dock: the home says so and offers Measure.
+    await page.keyboard.press('m');
+    await expect(page.locator('.olv-measure-bar')).toBeVisible();
+    await page.locator('.olv-ws-tab[data-mode="data"]').click();
+    await page.locator('.olv-ws-tab[data-mode="work"]').click();
+    await expect(bar(page)).toHaveAttribute('data-path', 'Tools');
+    await expect(row('Measure')).toHaveClass(/is-on/);
+    await expect(row('Measure').locator('.olv-tl-state')).toHaveText('On');
+    await expect(row('Measure').locator('.olv-tl-hint')).toHaveText('Distance, area, height, volume, profile.');
+    await expect(cont).toHaveText('Continue: Measure');
+    await cont.click();
+    await expect(bar(page)).toHaveAttribute('data-path', 'Tools › Measure');
+    await expect(page.locator('.olv-measure-bar')).toBeVisible();
   });
 
   test('phone: a sheet tab opens the home with the Continue row', async ({ page }) => {

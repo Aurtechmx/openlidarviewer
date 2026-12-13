@@ -34,6 +34,16 @@ describe('holdoutValidateDtm', () => {
     expect(r.mae).toBeLessThan(1e-6);
   });
 
+  it('keeps the refit surface caveats apart, as the tail of its warnings', () => {
+    // Sparse returns at a 0.4 m cell: the training refit leaves cells empty, and
+    // its grid caveat must be marked as the refit's, not the delivered DTM's.
+    const { points, mask } = surface((x) => 0.2 * x);
+    const r = holdoutValidateDtm(points, mask, { cellSizeM: 0.4, holdoutFraction: 0.3, seed: 1 });
+    expect(r.refitWarnings).toBeDefined();
+    expect(r.refitWarnings!.some((w) => /grid cells hold no ground returns/.test(w))).toBe(true);
+    expect(r.warnings.slice(r.warnings.length - r.refitWarnings!.length)).toEqual([...r.refitWarnings!]);
+  });
+
   it('types the report as point-reconstruction, never external-checkpoint accuracy', () => {
     const { points, mask } = surface(() => 5);
     const r = holdoutValidateDtm(points, mask, { cellSizeM: 1, holdoutFraction: 0.3, seed: 1 });

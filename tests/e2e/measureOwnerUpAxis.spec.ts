@@ -56,7 +56,7 @@ async function technicalPdf(page: Page): Promise<string> {
   await panel.locator('summary', { hasText: 'PDF report' }).click();
   await panel.getByRole('combobox', { name: 'PDF report template' }).selectOption('technical-report');
   const w = page.waitForEvent('download');
-  await panel.getByRole('button', { name: 'Report PDF', exact: true }).click();
+  await panel.getByRole('button', { name: 'Scan report (PDF)', exact: true }).click();
   return await pdfText(readFileSync((await (await w).path())!));
 }
 
@@ -264,10 +264,19 @@ test.describe('a PLY under a projected CRS measures, exports and navigates along
     await dropBytes(page, surveyPly(), 'survey.ply');
     await opened(page, 1, 'survey.ply');
     await dropBytes(page, new Uint8Array(bytes), file.suggestedFilename());
-    await expect.poll(async () => (await values(page)).length, { timeout: 20_000 }).toBe(2);
-    const v = await values(page);
-    expect(v[0]).toMatch(/^100\.00 m/);
-    expect(v[1]).toMatch(/^0\.0 cm/);
+    // The import has placed the session's work once the measure store holds both
+    // heights. Read that in the page, so the wait does not reopen the Measure
+    // page on every try; a timer, not animation frames, so a busy page still checks.
+    await page.waitForFunction(
+      () => (window as unknown as { __OLV_TEST_API__: Seam }).__OLV_TEST_API__.getMeasurementCount() === 2,
+      undefined,
+      { timeout: 30_000, polling: 250 },
+    );
+    await openToolPage(page, 'Measure');
+    const rows = page.locator('.olv-mp-value');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toHaveText(/^100\.00 m/);
+    await expect(rows.nth(1)).toHaveText(/^0\.0 cm/);
     expect(await csvColumn(page, 'vertical_m')).toEqual([100, 0]);
   });
 

@@ -154,14 +154,14 @@ describe('createContourLayerService — display controls', () => {
     expect(made[0].state.visible).toBe(true);
   });
 
-  it('controls for a BACKGROUND scan update its record without repainting the screen', () => {
-    const { service, made } = setup();
+  it('showing another scan ends the earlier scan record, so no control or row names undrawn lines', () => {
+    const { service, store, made } = setup();
     service.show(input({ scanId: 'scan-a' }));
     service.show(input({ scanId: 'scan-b' })); // scan-b is now drawn
+    expect(store.list().map((l) => l.id)).toEqual([contourLayerId('scan-b')]);
     const drawnCalls = made[0].calls.length;
-    const rec = service.setVisible('scan-a', false); // background scan
-    expect(rec?.visible).toBe(false); // record updated
-    expect(made[0].calls.length).toBe(drawnCalls); // nothing repainted
+    expect(service.setVisible('scan-a', false)).toBeUndefined(); // no record, nothing repainted
+    expect(made[0].calls.length).toBe(drawnCalls);
   });
 });
 

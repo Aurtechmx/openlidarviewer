@@ -70,7 +70,7 @@ export const PROFILE_RAW_SCOPES: readonly {
   readonly desc: string;
 }[] = [
   { id: 'all', label: 'All returns', desc: 'Every return the corridor accepted.' },
-  { id: 'ground', label: 'Ground only', desc: 'ASPRS class 2 — the returns the derived surface is built from.' },
+  { id: 'ground', label: 'Ground only', desc: 'ASPRS class 2: the returns the derived surface is built from.' },
   {
     id: 'exclude-non-ground',
     label: 'Exclude veg & noise',

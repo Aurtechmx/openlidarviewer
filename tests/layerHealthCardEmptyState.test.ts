@@ -1,7 +1,7 @@
 /**
  * layerHealthCardEmptyState.test.ts
  *
- * INSPECT-INSP-9: LayerHealthCard built and mounted its own "no layers
+ * LayerHealthCard built and mounted its own "no layers
  * loaded" placeholder block, but no code path ever revealed it — `update()`
  * only ever shows `root` itself when there are layers, and both `update([],
  * ...)` and `clear()` hide `root` wholesale rather than swapping to the

@@ -143,7 +143,7 @@ export class ToolDock {
         id: 'tool.snapshot',
         label: 'Save a snapshot',
         title:
-          'Save the current view as a PNG image — placed measurements and annotations included',
+          'Save the current view as a PNG image: placed measurements and annotations included',
         icon: ICON_SNAPSHOT,
         classes: ['olv-tool-snapshot'],
         onClick: callbacks.onSnapshot,
@@ -158,7 +158,7 @@ export class ToolDock {
         label: 'Measure',
         title: 'Load a scan to enable measurement',
         enabledTitle:
-          'Measure distance, area, height, angle and slope on the scan — also the M key',
+          'Measure distance, area, height, angle and slope on the scan (also the M key)',
         icon: ICON_MEASURE,
         classes: ['olv-dock-measure'],
         disabled: true,
@@ -170,7 +170,7 @@ export class ToolDock {
         id: 'tool.inspect',
         label: 'Inspect',
         title: 'Load a scan to enable inspection',
-        enabledTitle: 'Click any point to read its coordinates and attributes — also the I key',
+        enabledTitle: 'Click any point to read its coordinates and attributes (also the I key)',
         icon: ICON_INSPECT,
         disabled: true,
         toggle: true,
@@ -182,7 +182,7 @@ export class ToolDock {
         id: 'tool.probe',
         label: 'Probe',
         title: 'Load a scan to enable the live probe',
-        enabledTitle: 'Hover the scan to read each point live, with no click',
+        enabledTitle: 'Hover the scan to read each point live; click one to pin it in Inspect. Also the E key',
         icon: ICON_PROBE,
         classes: ['olv-tool-probe'],
         disabled: true,
@@ -194,7 +194,7 @@ export class ToolDock {
         id: 'tool.annotate',
         label: 'Annotate',
         title: 'Load a scan to enable annotation',
-        enabledTitle: 'Mark points of interest with notes and findings — also the A key',
+        enabledTitle: 'Mark points of interest with notes and findings (also the A key)',
         icon: ICON_ANNOTATE,
         disabled: true,
         toggle: true,
@@ -229,7 +229,7 @@ export class ToolDock {
         id: 'tool.share',
         label: 'Copy view link',
         title:
-          'Copies the camera angle and view settings — not the scan itself. ' +
+          'Copies the camera angle and view settings, not the scan itself. ' +
           'The recipient needs to open the same file first.',
         // A link is applied only when a scan opens from a file (openScan.ts), so
         // a streamed scene has nothing for the link to restore onto.
@@ -245,7 +245,7 @@ export class ToolDock {
       {
         id: 'palette.open',
         label: 'Commands',
-        title: 'Open the command palette — search every action (also Cmd/Ctrl-K)',
+        title: 'Open the command palette: search every action (also Cmd/Ctrl-K)',
         icon: ICON_COMMAND,
         classes: ['olv-tool-command'],
         blur: true,
@@ -402,7 +402,7 @@ export class ToolDock {
 
   /**
    * Hide the entire dock while the user is on the empty state, reveal once a
-   * scan attaches. v0.3.6 design-audit fix: showing eight dimmed tools on the
+   * scan attaches. Showing eight dimmed tools on the
    * mobile empty state was a wall of visual noise that competed with the
    * primary CTA and pushed the catalog dropdown off-screen behind the dock.
    * Solved by collapsing the whole dock — the dimmed-tools UX still exists,

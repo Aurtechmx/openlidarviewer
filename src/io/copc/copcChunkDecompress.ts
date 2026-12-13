@@ -109,7 +109,8 @@ export function estimateCopcPeakBytes(
       ? decodeBlockRecords(pointCount, meta.pointRecordLength) * meta.pointRecordLength
       : Number.POSITIVE_INFINITY;
   const phase1 = 2 * bc + rawBytes + blockBytes;
-  const phase2 = bc + rawBytes + channelBytes;
+  // One mask byte per point when the file declares validity fields.
+  const phase2 = bc + rawBytes + channelBytes + (meta.validity && Number.isFinite(pointCount) && pointCount >= 0 ? pointCount : 0);
   return Math.max(phase1, phase2);
 }
 
@@ -221,7 +222,7 @@ export function decompressChunk(
     // A corrupt LAZ stream — laz-perf aborted with a raw Emscripten value.
     throw new LoadError(
       'malformed-file',
-      'malformed COPC node chunk: LAZ decompression failed — the compressed data is corrupt or truncated.',
+      'malformed COPC node chunk: LAZ decompression failed. The compressed data is corrupt or truncated.',
     );
   } finally {
     decoder.delete();

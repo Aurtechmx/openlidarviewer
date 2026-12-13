@@ -17,7 +17,8 @@
  *
  * Options:
  *   --data <dir>     external-data root holding zenodo/15421291/ (default:
- *                    $OLV_EXTERNAL_DATA, else ../SCANS beside the repository)
+ *                    $OLV_EXTERNAL_DATA, else ../olv-external-data beside the
+ *                    repository); the run fails when the folder is missing
  *   --out <dir>      results folder (default: validation-results/zenodo-15421291)
  *   --python <path>  interpreter with requirements.txt installed (default:
  *                    $ZENODO_STUDY_PYTHON, else <out>/venv/bin/python)
@@ -49,7 +50,8 @@ const opt = (name) => {
   return i === -1 ? undefined : argv[i + 1];
 };
 const flag = (name) => argv.includes(name);
-const dataRoot = resolve(opt('--data') ?? process.env.OLV_EXTERNAL_DATA ?? join(ROOT, '..', 'SCANS'));
+const dataRootSource = opt('--data') ? '--data' : process.env.OLV_EXTERNAL_DATA ? '$OLV_EXTERNAL_DATA' : 'the default ../olv-external-data beside the repository';
+const dataRoot = resolve(opt('--data') || process.env.OLV_EXTERNAL_DATA || join(ROOT, '..', 'olv-external-data'));
 const outDir = resolve(opt('--out') ?? join(ROOT, 'validation-results', `zenodo-${RECORD}`));
 const venv = join(outDir, 'venv');
 const python = resolve(opt('--python') ?? process.env.ZENODO_STUDY_PYTHON ?? join(venv, 'bin', 'python'));
@@ -132,6 +134,10 @@ function finish() {
 
 // ── 1. inputs ────────────────────────────────────────────────────────────────
 mkdirSync(work, { recursive: true });
+if (!existsSync(dataRoot) || !statSync(dataRoot).isDirectory()) {
+  check('input:data-root', 'unavailable', { summary: `no external-data folder at ${dataRoot} (from ${dataRootSource}); pass --data <dir> or set $OLV_EXTERNAL_DATA` });
+  finish();
+}
 const paths = {};
 for (const input of INPUTS) {
   const p = join(dataRoot, 'zenodo', RECORD, input.file);
@@ -396,17 +402,35 @@ if (exportsRead.keep) {
   }
   const sameQ = em.header.scale.every((s, a) => s === H.scale[a]) && em.header.offset.every((o, a) => o === H.offset[a]);
   check('export:keep:quantisation', sameQ ? 'passed' : 'failed', { summary: `scale ${em.header.scale.join('/')}, offset ${em.header.offset.join('/')} (source ${H.scale.join('/')}, ${H.offset.join('/')})` });
-  const rgbChanged = ref.rgb && em.rgb ? 'source stores 8-bit colour as v*256 (low byte always 0); OLV keeps 8 bits and writes v*257, so every non-zero 16-bit value differs by v while the 8-bit value is unchanged' : '';
+  // Native values, compared by the reference reader's digests of each value
+  // tied to its integer XYZ (reference.py, multiset_digest): file order does
+  // not matter, duplicates count, and floats compare by their bytes.
+  const sn = ref.native ?? {};
+  const en = em.native ?? {};
+  const same = (k) => (sn[k] && en[k] ? sn[k] === en[k] : null);
+  const word = (v) => (v === null ? 'not recorded' : v ? 'identical' : 'different');
+  const schema = (dims) => dims.map((d) => `${d.name} ${d.dtype}`).join(', ');
+  const schemaSame = schema(em.extraDimensions) === schema(ref.extraDimensions);
+  const rgbSame = same('xyzRgb16');
+  const extraSame = ref.extraDimensions.length ? same('xyzExtra') : null;
+  const bothSame = ref.rgb && ref.extraDimensions.length ? same('xyzRgb16Extra') : null;
+  const missingEvlrs = ref.evlrs.filter((v) => !em.evlrs.some((x) => x.userId === v.userId && x.recordId === v.recordId));
   check('export:keep:conversions', 'passed', {
-    summary: `PDRF ${H.pointFormat} -> ${em.header.pointFormat}, LAS ${em.header.version}; ${rgbChanged}; COPC structure, NormalX/Y/Z extra bytes and the qgis statistics EVLR are not written`,
-    sourceRgb: ref.rgb, exportRgb: em.rgb, exportExtraDimensions: em.extraDimensions, exportVlrs: em.vlrs, exportEvlrs: em.evlrs,
+    summary: `PDRF ${H.pointFormat} -> ${em.header.pointFormat}, LAS ${em.header.version}; points with XYZ ${word(same('xyz'))}; native 16-bit RGB ${word(rgbSame)}; extra dimensions ${schemaSame ? 'same schema' : `schema ${schema(em.extraDimensions) || 'none'}`}, values ${word(extraSame)}; COPC structure not written; EVLRs not carried: ${missingEvlrs.map((v) => `${v.userId}/${v.recordId}`).join(', ') || 'none'}`,
+    sourceRgb: ref.rgb, exportRgb: em.rgb, sourceNative: sn, exportNative: en,
+    exportExtraDimensions: em.extraDimensions, exportVlrs: em.vlrs, exportEvlrs: em.evlrs,
   }, false);
-  check('export:keep:rgb16', ref.rgb.lowByteNonZeroValues === 0 && em.rgb.times257Values === em.rgb.values ? 'passed' : 'failed', {
-    summary: `source 16-bit RGB: max ${ref.rgb.max16}, low byte non-zero in ${ref.rgb.lowByteNonZeroValues} of ${ref.rgb.values} values; export 16-bit RGB: max ${em.rgb.max16}, ${em.rgb.times257Values} of ${em.rgb.values} values are v*257. With the 8-bit values equal, export16 = (source16 >> 8) * 257 for every value`,
-  });
-  check('export:keep:extra-dimensions', em.extraDimensions.length === 0 ? 'unsupported' : 'failed', {
-    summary: `source extra dimensions ${ref.extraDimensions.map((d) => d.name).join(', ')}; export carries ${em.extraDimensions.length ? em.extraDimensions.map((d) => d.name).join(', ') : 'none'}, so the round trip is not lossless`,
-  }, false);
+  if (ref.rgb) {
+    check('export:keep:rgb16', rgbSame === true ? 'passed' : 'failed', {
+      summary: `native 16-bit RGB per point, compared with its XYZ: ${word(rgbSame)} (source max ${ref.rgb.max16}, export max ${em.rgb?.max16 ?? 'absent'}, ${ref.rgb.values} values)`,
+    });
+  }
+  if (ref.extraDimensions.length) {
+    const kept = schemaSame && extraSame === true && (bothSame ?? true) === true;
+    check('export:keep:extra-dimensions', kept ? 'passed' : 'failed', {
+      summary: `source extra dimensions ${schema(ref.extraDimensions)}; export ${schema(em.extraDimensions) || 'none'}; values with XYZ ${word(extraSame)}${bothSame === null ? '' : `, with XYZ and RGB together ${word(bothSame)}`}`,
+    }, false);
+  }
   for (const n of ['catalogue', 'user', 'assign']) {
     if (!exportsRead[n]) continue;
     compareCheck(`export:${n}:coordinates-unmoved`, loadCanonical(`export-${n}`), e);
@@ -454,8 +478,8 @@ if (existsSync(crsPath)) {
     const wkt5514 = typeof em.wkt === 'string' && /Krovak/i.test(em.wkt);
     const vertical = typeof em.wkt === 'string' && /VERT_CS|VERTCRS|COMPD_CS|COMPOUNDCRS/i.test(em.wkt);
     if (vertical) check(`crs:export-${n}-vertical`, 'failed', { summary: 'the export declares a vertical CRS the input does not establish' });
-    const line = (em.textArea ?? '').split('\n').find((l) => l.startsWith('CRS source')) ?? '';
-    const expect = { keep: [!wkt5514, /default-assumption/.test(line)], catalogue: [wkt5514, /catalog-tile \(Zenodo/.test(line)], user: [wkt5514, /user-override/.test(line)], assign: [wkt5514, true] }[n];
+    const line = (em.textArea ?? '').split('\n').find((l) => l.startsWith('CRS origin')) ?? '';
+    const expect = { keep: [!wkt5514, /from the default for the format/.test(line)], catalogue: [wkt5514, /from the catalogue entry \(Zenodo/.test(line)], user: [wkt5514, /from the CRS set in the app/.test(line)], assign: [wkt5514, true] }[n];
     check(`crs:export-${n}`, expect.every(Boolean) ? 'passed' : 'failed', {
       summary: `WKT ${wkt5514 ? 'EPSG:5514 written' : 'not written'}${wkt5514 ? (vertical ? ', with a vertical CRS' : ', horizontal only') : ''}; text area "${line}"`,
       exportLog: crs.exports[n],

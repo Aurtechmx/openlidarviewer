@@ -17,8 +17,9 @@
  * value the geometry can't establish is left blank rather than zero-filled.
  */
 
+import { sourceRecordText } from '../model/sourceRecord';
 import type { Measurement, Vec3 } from '../render/measure/types';
-import { GEOGRAPHIC_NOT_AVAILABLE, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, frameRefusalText, geographicRefusesKind, isComplete, reductionExportFields } from '../render/measure/types';
+import { GEOGRAPHIC_NOT_AVAILABLE, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, checkedVolumeFigures, footprintVolumeReason, frameRefusalText, geographicRefusesKind, isComplete, reductionExportFields, volumeFootprintPlanVerdict, volumeMethodHasShares, withheldVolumeRecord } from '../render/measure/types';
 import {
   evidenceNote,
   evidenceStatus,
@@ -29,8 +30,8 @@ import {
 } from '../validation/exportEvidenceNote';
 
 /** The refusal rule and wording, for the report and KML serializers. */
-export { GEOGRAPHIC_NOT_AVAILABLE, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, geographicRefusesKind };
-export { formatVolumeNumber, reducedSampleCaveat } from '../render/measure/types';
+export { GEOGRAPHIC_NOT_AVAILABLE, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, geographicRefusesKind, volumeMethodHasShares };
+export { formatVolumeNumber, interpolatedSharePercent, outsideSharePercent, reducedSampleCaveat, sharePercent } from '../render/measure/types';
 /** The position-step rule, for the report serializers. */
 export { HEADLINE_METRIC_KEY, unresolvedMetricKeys, unresolvedReason, type AxisSteps };
 import { lightProvenance, type LightProvenanceInput } from './lightProvenance';
@@ -168,20 +169,25 @@ export class GeoJsonLonLatError extends Error {
   override readonly name = 'GeoJsonLonLatError';
 }
 
-/** A finite number to at most 8 decimals (about 1 mm of latitude). */
-function deg(n: number): number {
-  return Math.round(n * 1e8) / 1e8;
-}
-
-/** One RFC 7946 position, refusing anything that is not a real lon/lat. */
-function lonLatPosition(lonLat: GeoJsonLonLat, p: readonly [number, number, number]): number[] {
+/** One RFC 7946 position before the degrees are rounded, refusing anything that is not a real lon/lat. */
+function lonLatUnrounded(lonLat: GeoJsonLonLat, p: readonly [number, number, number]): number[] {
   const [lon, lat, z] = lonLat.map(p);
   if (!Number.isFinite(lon) || !Number.isFinite(lat) || lon < -180 || lon > 180 || lat < -90 || lat > 90) {
     throw new GeoJsonLonLatError(`A point maps to (${lon}, ${lat}), which is not a WGS 84 longitude/latitude.`);
   }
-  if (!lonLat.withAltitude) return [deg(lon), deg(lat)];
+  if (!lonLat.withAltitude) return [lon, lat];
   if (!Number.isFinite(z)) throw new GeoJsonLonLatError(`A point has a non-finite height (${z}).`);
-  return [deg(lon), deg(lat), Math.round(z * 1e4) / 1e4];
+  return [lon, lat, Math.round(z * 1e4) / 1e4];
+}
+
+/**
+ * An unrounded position written with its degrees at `decimals` places: 8 by
+ * default (about 1 mm of latitude), finer only for a ring that needs it (see
+ * {@link POLYGON_DEGREE_DECIMALS}).
+ */
+function writtenAt(q: readonly number[], decimals = 8): number[] {
+  const r = [degreesAt(q[0], decimals), degreesAt(q[1], decimals)];
+  return q.length > 2 ? [...r, q[2]] : r;
 }
 
 /** A finite number rounded to `d` decimals, or null when not finite. */
@@ -318,29 +324,36 @@ export function measurementMetrics(
       break;
     }
     case 'volume':
-      // A volume's base is a horizontal footprint (the map area under it).
-      set('area_m2', polygonAreaHorizontal(mp, up));
-      if (m.volume) {
+      // A volume's base is a horizontal footprint (the map area under it). A
+      // footprint that is no simple plan ring (it crosses or touches itself,
+      // repeats a corner, or collapses) has no area: the key is omitted and
+      // `footprintWithheldNote` states why. With no area there is nothing to
+      // integrate over, so the stored cut/fill/net, cross-check and shares
+      // are withheld too (`withCheckedVolume`), as they are for a record
+      // whose stored figures are inconsistent.
+      if (footprintVerdict(pts, mp, up).ok) set('area_m2', polygonAreaHorizontal(mp, up));
+      const cv = m.volume ? withCheckedVolume(m, up, L, Vv).volume : undefined;
+      if (cv && (cv === m.volume || cv.gridAuthority !== 'withheld')) {
         // cut/fill/net are stored volumes in native units, not point-derived.
         // A withheld grid figure carries none of the three — `set` already
         // omits a non-finite value, so `undefined * Vol` (NaN) drops the column
         // rather than exporting a fabricated zero.
-        if (m.volume.cut !== undefined) set('cut_m3', m.volume.cut * Vol);
-        if (m.volume.fill !== undefined) set('fill_m3', m.volume.fill * Vol);
-        if (m.volume.net !== undefined) set('net_m3', m.volume.net * Vol);
+        if (cv.cut !== undefined) set('cut_m3', cv.cut * Vol);
+        if (cv.fill !== undefined) set('fill_m3', cv.fill * Vol);
+        if (cv.net !== undefined) set('net_m3', cv.net * Vol);
         // Covered share of the footprint the figures are integrated over.
-        if (m.volume.coverageFraction !== undefined) set('coverage_fraction', m.volume.coverageFraction);
-        if (m.volume.interpolatedFraction !== undefined) set('interpolated_fraction', m.volume.interpolatedFraction);
-        if (m.volume.excludedFraction !== undefined) set('excluded_fraction', m.volume.excludedFraction);
+        if (cv.coverageFraction !== undefined) set('coverage_fraction', cv.coverageFraction);
+        if (cv.interpolatedFraction !== undefined) set('interpolated_fraction', cv.interpolatedFraction);
+        if (cv.excludedFraction !== undefined) set('excluded_fraction', cv.excludedFraction);
         // The cut-fill cross-check a switched lasso record keeps beside the
         // grid figure — named so a reader never confuses it with the canonical
         // cut_m3/fill_m3/net_m3 above. The `pointsample_` prefix is kept for
         // existing readers; the estimator it names is `crossCheck.method`.
         // A withheld grid exports no cross-check either.
-        if (m.volume.crossCheck && m.volume.gridAuthority !== 'withheld') {
-          set('pointsample_cut_m3', m.volume.crossCheck.cut * Vol);
-          set('pointsample_fill_m3', m.volume.crossCheck.fill * Vol);
-          set('pointsample_net_m3', m.volume.crossCheck.net * Vol);
+        if (cv.crossCheck && cv.gridAuthority !== 'withheld') {
+          set('pointsample_cut_m3', cv.crossCheck.cut * Vol);
+          set('pointsample_fill_m3', cv.crossCheck.fill * Vol);
+          set('pointsample_net_m3', cv.crossCheck.net * Vol);
         }
       }
       break;
@@ -380,6 +393,92 @@ function ringVerdict(stored: readonly Vec3[], metric: readonly Vec3[]): AreaRing
 }
 
 /**
+ * A Volume footprint's ring verdict, judged in plan: the metric vertices are
+ * projected onto the plane normal to `up` and then given the Area ring
+ * verdict. The footprint is a map area, so the heights its vertices were
+ * picked at (terrain under a lasso) take no part and no planarity test
+ * applies. A stored component that is not a number is a non-finite vertex.
+ */
+function footprintVerdict(stored: readonly Vec3[], metric: readonly Vec3[], up: Vec3): AreaRingVerdict {
+  return volumeFootprintPlanVerdict(
+    metric.map((p, i): Vec3 => (stored[i].every((c) => typeof c === 'number') ? p : [NaN, NaN, NaN])),
+    up,
+  );
+}
+
+/** The footprint verdict of a complete Volume, or null for any other record. */
+function volumeFootprintVerdict(m: Measurement, up: Vec3, unitToMetres: number, verticalToMetres: number): AreaRingVerdict | null {
+  if (m.kind !== 'volume' || !isComplete(m)) return null;
+  const Vv = Number.isFinite(verticalToMetres) && verticalToMetres > 0 ? verticalToMetres : unitToMetres;
+  return footprintVerdict(m.points, m.points.map((p) => toMetricFrame(p, up, unitToMetres, Vv)), up);
+}
+
+/**
+ * `m` as the exporters read it: a Volume whose footprint is no simple plan
+ * ring, or whose stored figures are inconsistent, has its cut, fill, net,
+ * cross-check and coverage shares withheld under the reason
+ * (`volumeRecordCheck.ts`). Any other record is returned as it is.
+ */
+export function withCheckedVolume(
+  m: Measurement,
+  up: Vec3,
+  unitToMetres: number,
+  verticalToMetres: number = unitToMetres,
+): Measurement {
+  if (m.kind !== 'volume' || !m.volume) return m;
+  const ring = volumeFootprintVerdict(m, up, unitToMetres, verticalToMetres);
+  const volume = ring && !ring.ok
+    ? withheldVolumeRecord(m.volume, footprintVolumeReason(ring))
+    : checkedVolumeFigures(m.volume, m.points, up);
+  return volume === m.volume ? m : { ...m, volume };
+}
+
+/**
+ * Why a Volume carries no cut, fill or net, or undefined when it carries them
+ * (or is not a Volume). The same reason the report and the panel state.
+ */
+export function volumeFiguresWithheldNote(m: Measurement): string | undefined {
+  if (m.kind !== 'volume' || m.volume?.gridAuthority !== 'withheld') return undefined;
+  return `Volume withheld: ${m.volume.gridAuthorityReason || 'insufficient observations'}`;
+}
+
+/**
+ * The tier a previewed Volume stands under and why, so its figures are not
+ * read as a full-coverage result; undefined for any other record.
+ */
+export function volumePreviewNote(m: Measurement): string | undefined {
+  if (m.kind !== 'volume' || m.volume?.gridAuthority !== 'preview') return undefined;
+  return `Volume preview${m.volume.gridAuthorityReason ? `: ${m.volume.gridAuthorityReason}` : ''}`;
+}
+
+/** {@link withCheckedVolume} over a list; the same array when nothing changes. */
+export function withCheckedVolumes(
+  measurements: readonly Measurement[],
+  up: Vec3,
+  unitToMetres: number,
+  verticalToMetres: number = unitToMetres,
+): readonly Measurement[] {
+  const out = measurements.map((m) => withCheckedVolume(m, up, unitToMetres, verticalToMetres));
+  return out.every((m, i) => m === measurements[i]) ? measurements : out;
+}
+
+/**
+ * The stated reason a Volume reports no footprint `area_m2`, or undefined when
+ * it reports one (or is not a complete Volume). Such a Volume has no area to
+ * integrate over, so its cut, fill and net are withheld as well
+ * ({@link withCheckedVolume}).
+ */
+export function footprintWithheldNote(
+  m: Measurement,
+  up: Vec3,
+  unitToMetres: number,
+  verticalToMetres: number = unitToMetres,
+): string | undefined {
+  const v = volumeFootprintVerdict(m, up, unitToMetres, verticalToMetres);
+  return v && !v.ok ? `Footprint area withheld: ${v.text}` : undefined;
+}
+
+/**
  * The stated reason an Area measurement reports no area figure, or undefined
  * when it reports one (or is not a complete Area). The same verdict that
  * `measurementMetrics` uses to omit the keys.
@@ -394,6 +493,34 @@ export function areaWithheldNote(
   const Vv = Number.isFinite(verticalToMetres) && verticalToMetres > 0 ? verticalToMetres : unitToMetres;
   const v = ringVerdict(m.points, m.points.map((p) => toMetricFrame(p, up, unitToMetres, Vv)));
   return v.ok ? undefined : `Area withheld: ${v.text}`;
+}
+
+/**
+ * Why a complete Area's boundary cannot be written as a polygon because the
+ * measured ring itself crosses or touches itself (the same verdict that
+ * withholds its area), or null. Other reasons a ring reports no area (too far
+ * from planar, collinear) leave the written footprint to the plan checks.
+ * A complete Volume's footprint is withheld on any defect of its plan ring.
+ */
+export function ringCrossingWithheld(
+  m: Measurement,
+  up: Vec3,
+  unitToMetres: number,
+  verticalToMetres: number = unitToMetres,
+): string | null {
+  const footprint = volumeFootprintVerdict(m, up, unitToMetres, verticalToMetres);
+  if (footprint) {
+    if (footprint.ok) return null;
+    // A Volume footprint is a plan ring, so any defect leaves no valid Polygon.
+    return footprint.reason === 'self-intersecting'
+      ? `${footprint.text} No geometry is written, because a boundary that crosses itself is not a valid Polygon. The measured values are kept with the feature.`
+      : `${footprint.text} No geometry is written, because the footprint encloses no plan area. The measured values are kept with the feature.`;
+  }
+  if (m.kind !== 'area' || !isComplete(m)) return null;
+  const Vv = Number.isFinite(verticalToMetres) && verticalToMetres > 0 ? verticalToMetres : unitToMetres;
+  const v = ringVerdict(m.points, m.points.map((p) => toMetricFrame(p, up, unitToMetres, Vv)));
+  if (v.ok || v.reason !== 'self-intersecting') return null;
+  return `${v.text} No geometry is written, because a boundary that crosses itself is not a valid Polygon. The measured values are kept with the feature.`;
 }
 
 /** The stated reason a complete Box reports no volume, or undefined when it reports one. */
@@ -480,6 +607,14 @@ function keptUnderRefusal(m: Measurement, k: string, geographic: boolean | undef
  * only its purely horizontal keys. Key order is unchanged. A measurement that
  * is not refused passes through as is.
  */
+/**
+ * Whether a figure of a kind the degree frame allows is written there: the
+ * pure-vertical figures only, since every other figure reads X/Y in degrees.
+ */
+function degreeFrameKeeps(k: string): boolean {
+  return PURE_VERTICAL_KEYS.has(k);
+}
+
 export function geographicFilter(
   metrics: Record<string, number>,
   m: Measurement,
@@ -487,7 +622,12 @@ export function geographicFilter(
   verticalRefused?: boolean,
   verticalScaleInvalid?: boolean,
 ): Record<string, number | null> {
-  if (!geographicRefuses(m, geographic, verticalRefused, verticalScaleInvalid)) return metrics;
+  if (!geographicRefuses(m, geographic, verticalRefused, verticalScaleInvalid)) {
+    // A kind the degree frame allows still reads only its vertical figures
+    // there: a horizontal run in degrees is not a ground distance.
+    if (geographic !== true) return metrics;
+    return Object.fromEntries(Object.entries(metrics).map(([k, v]) => [k, degreeFrameKeeps(k) ? v : null]));
+  }
   return Object.fromEntries(
     Object.entries(metrics).map(([k, v]) => [k, keptUnderRefusal(m, k, geographic, verticalRefused, verticalScaleInvalid) ? v : null]),
   );
@@ -522,43 +662,228 @@ function distinctLonLat(positions: readonly number[][]): number {
   return new Set(positions.map((q) => `${q[0]},${q[1]}`)).size;
 }
 
-/** Shoelace area of a lon/lat ring, in square degrees (unsigned). */
-function lonLatRingArea(ring: readonly number[][]): number {
-  return Math.abs(signedLonLatRingArea(ring));
+/**
+ * Distinct written positions, every ordinate included. A line written with
+ * heights is a 3D line, so two positions that share lon/lat and differ in
+ * height are two positions; 2D positions compare as lon/lat pairs.
+ */
+function distinctPositions(positions: readonly number[][]): number {
+  return new Set(positions.map((q) => q.join(','))).size;
 }
 
-/** Shoelace area of an open ring in lon/lat; positive when counter-clockwise. */
-function signedLonLatRingArea(ring: readonly number[][]): number {
+/** The step GeoJSON positions are usually written at, in degrees (see {@link writtenAt}). */
+const GEOJSON_DEGREE_STEP = 1e-8;
+
+/**
+ * Shoelace area of an open ring in lon/lat; positive when counter-clockwise.
+ *
+ * The ring is first moved so its first vertex is the origin. On absolute
+ * degrees each product is about lon x lat (thousands of square degrees), and
+ * the rounding of those products was larger than the whole area of a parcel a
+ * few centimetres across, which erased the area or flipped its sign. After the
+ * move the products are of the ring's own size.
+ */
+export function signedLonLatRingArea(ring: readonly number[][]): number {
+  if (ring.length === 0) return 0;
+  const [ox, oy] = ring[0];
   let a = 0;
   for (let i = 0; i < ring.length; i++) {
-    const [x1, y1] = ring[i];
-    const [x2, y2] = ring[(i + 1) % ring.length];
+    const x1 = ring[i][0] - ox;
+    const y1 = ring[i][1] - oy;
+    const j = (i + 1) % ring.length;
+    const x2 = ring[j][0] - ox;
+    const y2 = ring[j][1] - oy;
     a += x1 * y2 - x2 * y1;
   }
   return a / 2;
 }
 
 /**
- * Why a written geometry would be degenerate in lon/lat, or null when it is a
- * valid RFC 7946 shape. Checked AFTER conversion to the output frame: a
- * vertical wall or a purely vertical distance is valid in 3D but collapses
- * once projected to longitude/latitude.
+ * The most the area of a ring written at `step` degrees can differ from the
+ * area of the ring before rounding. Each coordinate moves by at most half a
+ * step; the first-order change of the shoelace sum at a vertex is bounded by
+ * that move times the span of its two neighbours, plus the second-order terms.
+ * A written area no larger than this cannot be told apart from a line.
  */
-export function collapsedGeometryReason(type: 'LineString' | 'Polygon', positions: readonly number[][]): string | null {
-  if (type === 'LineString') {
-    return distinctLonLat(positions) < 2
-      ? 'The line collapses to a single longitude/latitude (it is vertical or shorter than the coordinate precision), so no LineString can be written. The measured values are kept with the feature.'
-      : null;
+function roundingAreaBound(ring: readonly number[][], step: number): number {
+  const d = step / 2;
+  const n = ring.length;
+  let b = 0;
+  for (let i = 0; i < n; i++) {
+    const prev = ring[(i + n - 1) % n];
+    const next = ring[(i + 1) % n];
+    b += 0.5 * d * (Math.abs(next[0] - prev[0]) + Math.abs(next[1] - prev[1])) + 3 * d * d;
   }
-  const distinct = distinctLonLat(positions);
+  return b;
+}
+
+/** A polygon ring's plan verdict: its signed written area, and why it is no polygon (or null). */
+function polygonPlan(positions: readonly number[][], step: number): { signedArea: number; reason: string | null } {
+  const signedArea = signedLonLatRingArea(positions);
   let span = 0;
   for (const q of positions) for (const r of positions) span = Math.max(span, Math.abs(q[0] - r[0]), Math.abs(q[1] - r[1]));
-  // Relative test: a ring whose area is negligible against its own extent is
-  // a line in plan (rounding at 1e-8 degrees leaves a sliver, not exactly 0).
-  if (distinct < 3 || !(lonLatRingArea(positions) > 1e-9 * span * span)) {
-    return 'The ring has no plan area in longitude/latitude (it is vertical or collinear in plan), so no valid Polygon can be written. The measured values are kept with the feature.';
+  // The one signed area decides both: its size against what rounding alone
+  // could make (and against the ring's own extent), and below, its sign.
+  const area = Math.abs(signedArea);
+  const flat = distinctLonLat(positions) < 3 || !(area > roundingAreaBound(positions, step)) || !(area > 1e-9 * span * span);
+  return {
+    signedArea,
+    reason: flat
+      ? 'The ring has no plan area in longitude/latitude (it is vertical or collinear in plan), so no valid Polygon can be written. The measured values are kept with the feature.'
+      : null,
+  };
+}
+
+/**
+ * Why a written geometry would be degenerate, or null when it is a valid
+ * RFC 7946 shape. Checked AFTER conversion to the output frame, on the
+ * positions as written. A vertical wall is valid in 3D but has no plan area,
+ * so it is no Polygon. A purely vertical line is a LineString only when its
+ * heights are written; in 2D it collapses to one lon/lat. `step` is the degree
+ * step the positions are written at.
+ */
+export function collapsedGeometryReason(type: 'LineString' | 'Polygon', positions: readonly number[][], step = GEOJSON_DEGREE_STEP): string | null {
+  if (type === 'LineString') {
+    if (distinctPositions(positions) >= 2) return null;
+    return positions.some((q) => q.length > 2)
+      ? 'The line collapses to a single position (it is shorter than the coordinate precision), so no LineString can be written. The measured values are kept with the feature.'
+      : 'The line collapses to a single longitude/latitude (it is vertical or shorter than the coordinate precision), so no LineString can be written. The measured values are kept with the feature.';
+  }
+  return polygonPlan(positions, step).reason;
+}
+
+// ── Ring simplicity on written coordinates ──────────────────────────────────
+//
+// A polygon ring is simple (OGC Simple Features) when no edge crosses or
+// touches a non-adjacent edge, two adjacent edges meet only at their shared
+// vertex, and no vertex repeats except the closing one. The test runs on
+// integer grid coordinates (the written decimals times a power of ten), so
+// every orientation is exact: products are taken as BigInt.
+
+type GridPoint = readonly [number, number];
+
+/** Sign of the cross product (b - a) x (c - a), exact on integer coordinates. */
+function orient(a: GridPoint, b: GridPoint, c: GridPoint): number {
+  const v = BigInt(b[0] - a[0]) * BigInt(c[1] - a[1]) - BigInt(b[1] - a[1]) * BigInt(c[0] - a[0]);
+  return v > 0n ? 1 : v < 0n ? -1 : 0;
+}
+
+/** True when c, already collinear with a-b, lies on the closed segment a-b. */
+function onSegment(a: GridPoint, b: GridPoint, c: GridPoint): boolean {
+  return Math.min(a[0], b[0]) <= c[0] && c[0] <= Math.max(a[0], b[0])
+    && Math.min(a[1], b[1]) <= c[1] && c[1] <= Math.max(a[1], b[1]);
+}
+
+/** True when the closed segments p1-p2 and q1-q2 share any point. */
+function segmentsMeet(p1: GridPoint, p2: GridPoint, q1: GridPoint, q2: GridPoint): boolean {
+  const d1 = orient(q1, q2, p1);
+  const d2 = orient(q1, q2, p2);
+  const d3 = orient(p1, p2, q1);
+  const d4 = orient(p1, p2, q2);
+  if (d1 * d2 < 0 && d3 * d4 < 0) return true;
+  return (d1 === 0 && onSegment(q1, q2, p1))
+    || (d2 === 0 && onSegment(q1, q2, p2))
+    || (d3 === 0 && onSegment(p1, p2, q1))
+    || (d4 === 0 && onSegment(p1, p2, q2));
+}
+
+/**
+ * True when the open ring (no repeated closing vertex) of integer grid points
+ * is simple. Edges are swept in order of their smallest x, so only edges whose
+ * x ranges overlap are compared.
+ */
+function gridRingIsSimple(ring: readonly GridPoint[]): boolean {
+  const n = ring.length;
+  if (n < 3) return false;
+  for (let i = 0; i < n; i++) {
+    const a = ring[i];
+    const b = ring[(i + 1) % n];
+    if (a[0] === b[0] && a[1] === b[1]) return false; // a repeated vertex
+  }
+  const order = Array.from({ length: n }, (_, i) => i);
+  const lo = (i: number): number => Math.min(ring[i][0], ring[(i + 1) % n][0]);
+  const hi = (i: number): number => Math.max(ring[i][0], ring[(i + 1) % n][0]);
+  order.sort((x, y) => lo(x) - lo(y));
+  const active: number[] = [];
+  for (const i of order) {
+    const start = lo(i);
+    for (let k = active.length - 1; k >= 0; k--) if (hi(active[k]) < start) active.splice(k, 1);
+    const a1 = ring[i];
+    const a2 = ring[(i + 1) % n];
+    for (const j of active) {
+      const b1 = ring[j];
+      const b2 = ring[(j + 1) % n];
+      if (Math.max(a1[1], a2[1]) < Math.min(b1[1], b2[1]) || Math.max(b1[1], b2[1]) < Math.min(a1[1], a2[1])) continue;
+      if ((i + 1) % n === j || (j + 1) % n === i) {
+        // Adjacent edges share one vertex. They may not fold back over each
+        // other: the far end of either may not lie on the other edge. A
+        // triangle's edges are all adjacent, and its far ends are covered the
+        // same way.
+        const shared = (i + 1) % n === j ? a2 : a1;
+        const farA = shared === a2 ? a1 : a2;
+        const farB = shared === b1 ? b2 : b1;
+        if (orient(a1, a2, farB) === 0 && onSegment(a1, a2, farB)) return false;
+        if (orient(b1, b2, farA) === 0 && onSegment(b1, b2, farA)) return false;
+        continue;
+      }
+      if (segmentsMeet(a1, a2, b1, b2)) return false;
+    }
+    active.push(i);
+  }
+  return true;
+}
+
+/**
+ * The decimal places a polygon's degrees may be written at, coarsest first.
+ * Eight (about 1 mm of latitude) is the usual step. A ring that is simple
+ * before rounding can cross or touch itself on that grid (two sides less than
+ * a step apart land on one line), and is then written at the first finer step
+ * that keeps it simple.
+ */
+export const POLYGON_DEGREE_DECIMALS = [8, 9, 10] as const;
+
+/** Why a polygon is not written: its longitude/latitude ring crosses or touches itself at every written step. */
+export const RING_NOT_SIMPLE_WITHHELD =
+  'The boundary crosses or touches itself in longitude/latitude at the written coordinate precision, so no valid Polygon can be written. '
+  + 'The measured values are kept with the feature.';
+
+/**
+ * The decimals at which the unrounded lon/lat ring (open, no closing vertex)
+ * is a simple ring once rounded, or null when it is simple at none of
+ * {@link POLYGON_DEGREE_DECIMALS}. The test is exact on the written grid.
+ */
+export function simpleRingDecimals(ring: readonly (readonly number[])[]): number | null {
+  for (const d of POLYGON_DEGREE_DECIMALS) {
+    const f = 10 ** d;
+    if (gridRingIsSimple(ring.map((q) => [Math.round(q[0] * f), Math.round(q[1] * f)] as const))) return d;
   }
   return null;
+}
+
+/** A degree value rounded to `decimals` places, the same grid {@link simpleRingDecimals} tests. */
+export function degreesAt(n: number, decimals: number): number {
+  const f = 10 ** decimals;
+  return Math.round(n * f) / f;
+}
+
+/** Why a geometry is not written because an edge crosses the 180° meridian. */
+export const ANTIMERIDIAN_WITHHELD =
+  'The shape crosses the 180° meridian (the date line). Written as one shape, map software would join its points the long way round the Earth, '
+  + 'so no geometry is written. The measured values are kept with the feature. To map it, measure the parts on each side of 180° separately.';
+
+/**
+ * True when some edge of the written geometry crosses the 180° meridian: its
+ * two ends are more than 180° of longitude apart, so the short way between
+ * them crosses ±180° while a reader joins them the long way. A polygon's
+ * closing edge counts.
+ */
+export function crossesAntimeridian(type: 'LineString' | 'Polygon', positions: readonly number[][]): boolean {
+  const n = positions.length;
+  const edges = type === 'Polygon' ? n : n - 1;
+  for (let i = 0; i < edges; i++) {
+    if (Math.abs(positions[(i + 1) % n][0] - positions[i][0]) > 180) return true;
+  }
+  return false;
 }
 
 /** GeoJSON geometry for a kind, validated in the output frame, plus the source heights of its points. */
@@ -570,18 +895,36 @@ function geometryFor(
   const g = geometryPoints(m, ctx);
   if (!g) return null;
   const out = g.points.map((p) => ctx.toOutput(p, m));
-  const positions = out.map((p) => lonLatPosition(lonLat, p));
+  const unrounded = out.map((p) => lonLatUnrounded(lonLat, p));
+  const positions = unrounded.map((q) => writtenAt(q));
   const elevations = out.map((p) => {
     const z = lonLat.map(p)[2];
     return Number.isFinite(z) ? Math.round(z * 1e4) / 1e4 : null;
   });
-  const withheld = collapsedGeometryReason(g.type, positions);
-  if (withheld) return { geometry: null, withheld, elevations };
-  if (g.type === 'LineString') return { geometry: { type: 'LineString', coordinates: positions }, withheld: null, elevations };
+  // Before any plan test: across ±180° the degrees are not a plane, so an area
+  // or winding computed on them describes the long way round. The record is
+  // kept and only its geometry withheld; it is not split, because a split adds
+  // a vertex (and a height) at 180° that the measurement never had.
+  if (crossesAntimeridian(g.type, positions)) return { geometry: null, withheld: ANTIMERIDIAN_WITHHELD, elevations };
+  if (g.type === 'LineString') {
+    const withheld = collapsedGeometryReason('LineString', positions);
+    if (withheld) return { geometry: null, withheld, elevations };
+    return { geometry: { type: 'LineString', coordinates: positions }, withheld: null, elevations };
+  }
+  const plan = polygonPlan(positions, GEOJSON_DEGREE_STEP);
+  if (plan.reason) return { geometry: null, withheld: plan.reason, elevations };
+  // A measured ring that crosses itself is no polygon, whatever its plan.
+  const crossing = ringCrossingWithheld(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres);
+  if (crossing) return { geometry: null, withheld: crossing, elevations };
+  // The ring as written must be simple; a finer step is used when the usual
+  // one would join two sides that are less than a step apart.
+  const decimals = simpleRingDecimals(unrounded);
+  if (decimals === null) return { geometry: null, withheld: RING_NOT_SIMPLE_WITHHELD, elevations };
+  const written = decimals === 8 ? positions : unrounded.map((q) => writtenAt(q, decimals));
   // RFC 7946 §3.1.6: an exterior ring is counter-clockwise. A ring picked
   // clockwise is reversed, with its elevations kept in the same order.
-  const cw = signedLonLatRingArea(positions) < 0;
-  const ccw = cw ? positions.slice().reverse() : positions;
+  const cw = plan.signedArea < 0;
+  const ccw = cw ? written.slice().reverse() : written;
   const ring = ccw.concat([ccw[0]]); // close the ring (RFC 7946)
   return { geometry: { type: 'Polygon', coordinates: [ring] }, withheld: null, elevations: cw ? elevations.slice().reverse() : elevations };
 }
@@ -595,11 +938,13 @@ function unresolvedProps(m: Measurement, ctx: MeasurementExportContext, steps: A
 }
 
 /** The `area_withheld` property for a record whose ring establishes no area. */
-function areaNoteProp(m: Measurement, ctx: MeasurementExportContext): { area_withheld?: string; angle_withheld?: string; volume_withheld?: string } {
-  const note = areaWithheldNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres);
+function areaNoteProp(m: Measurement, ctx: MeasurementExportContext): { area_withheld?: string; angle_withheld?: string; volume_withheld?: string; volume_preview?: string; source_record?: string } {
+  const note = areaWithheldNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres)
+    ?? footprintWithheldNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres);
   const angle = angleWithheldNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres);
-  const box = boxVolumeWithheldNote(m, ctx.up);
-  return { ...(note ? { area_withheld: note } : {}), ...(angle ? { angle_withheld: angle } : {}), ...(box ? { volume_withheld: box } : {}) };
+  const box = boxVolumeWithheldNote(m, ctx.up) ?? volumeFiguresWithheldNote(m);
+  const preview = volumePreviewNote(m);
+  return { ...(note ? { area_withheld: note } : {}), ...(angle ? { angle_withheld: angle } : {}), ...(box ? { volume_withheld: box } : {}), ...(preview ? { volume_preview: preview } : {}), ...(m.sourceRecord ? { source_record: sourceRecordText(m.sourceRecord) } : {}) };
 }
 
 /**
@@ -611,9 +956,10 @@ function areaNoteProp(m: Measurement, ctx: MeasurementExportContext): { area_wit
  * `ctx.lonLat` is absent or a point cannot be placed.
  */
 export function measurementsToGeoJSON(
-  measurements: readonly Measurement[],
+  given: readonly Measurement[],
   ctx: MeasurementExportContext,
 ): string {
+  const measurements = withCheckedVolumes(given, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres);
   const lonLat = ctx.lonLat;
   if (!lonLat) throw new GeoJsonLonLatError(GEOJSON_NEEDS_LONLAT);
   // Same rule as the CSV: with no resolved scale the property names say source
@@ -629,7 +975,9 @@ export function measurementsToGeoJSON(
       // rather than never computed.
       const steps = ctx.positionSteps?.(m) ?? null;
       const metrics = geographicFilter(
-        measurementMetrics(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres, 3, steps),
+        unitsKnown
+          ? measurementMetrics(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres, 3, steps)
+          : measurementMetrics(m, ctx.up, 1, 1, 3, steps),
         m,
         ctx.geographic,
         ctx.verticalRefused,
@@ -654,8 +1002,7 @@ export function measurementsToGeoJSON(
       // measurementsToCsv.
       if (m.kind === 'volume' && m.volume?.gridAuthority) properties.grid_authority = gridAuthorityExportValue(m.volume.gridAuthority);
       if (m.kind === 'volume' && m.volume?.method) properties.volume_method = m.volume.method;
-      const baseLevel = volumeBaseLevel(m, ctx);
-      if (baseLevel !== null) properties.base_level = baseLevel;
+      Object.assign(properties, volumeBaseLevelField(m, ctx, unitsKnown));
       const w = m.kind === 'volume' ? m.volume?.withheld : undefined;
       if (w) Object.assign(properties, { source_points: w.source, withheld_excluded: w.excluded, analysed_points: w.analysed });
       // Only a volume measured on a reduced source states how; a whole one adds nothing.
@@ -817,11 +1164,21 @@ export function sourceUnitKey(key: string): string {
 }
 
 /**
- * A polygon volume's base level in the output frame's vertical: the reference
- * plane's height, carried to the output through the same mapping as the
- * vertices, so the CSV and GeoJSON state it beside the coordinates it applies
- * to. Null for every other kind, and when the frame refuses heights.
+ * A polygon volume's base level as an elevation: the reference plane's height,
+ * carried to the output through the same mapping as the vertices, then put in
+ * metres with the vertical factor like every other figure. Keyed `base_level_m`,
+ * or `base_level_source` (unconverted) when the scale is not verified. Empty
+ * for every other kind, and when the frame refuses heights.
  */
+function volumeBaseLevelField(m: Measurement, ctx: MeasurementExportContext, unitsKnown: boolean): Record<string, number> {
+  const level = volumeBaseLevel(m, ctx);
+  const vv = unitsKnown ? ctx.verticalUnitToMetres ?? ctx.unitToMetres : 1;
+  const value = level === null || !Number.isFinite(vv) || vv <= 0 ? null : roundMeasured(level * vv);
+  if (value === null) return {};
+  return unitsKnown ? { base_level_m: value } : { base_level_source: value };
+}
+
+/** The base level in the output frame's own vertical unit, or null. */
 function volumeBaseLevel(m: Measurement, ctx: MeasurementExportContext): number | null {
   const v = m.volume;
   const p = m.points[0];
@@ -836,10 +1193,13 @@ function volumeBaseLevel(m: Measurement, ctx: MeasurementExportContext): number 
   const o1 = ctx.toOutput([onPlane[0] + up[0], onPlane[1] + up[1], onPlane[2] + up[2]], m);
   const ax = [o1[0] - o[0], o1[1] - o[1], o1[2] - o[2]];
   const len = Math.hypot(ax[0], ax[1], ax[2]) || 1;
-  return roundMeasured((o[0] * ax[0] + o[1] * ax[1] + o[2] * ax[2]) / len);
+  return (o[0] * ax[0] + o[1] * ax[1] + o[2] * ax[2]) / len;
 }
 
-/** Rewrite every unit-bearing key of a metrics record. Unitless keys pass through. */
+/**
+ * Rewrite every unit-bearing key of a metrics record. Unitless keys pass
+ * through. The values must already be in source units (factor 1).
+ */
 function inSourceUnits<T>(metrics: Record<string, T>): Record<string, T> {
   return Object.fromEntries(Object.entries(metrics).map(([k, v]) => [sourceUnitKey(k), v]));
 }
@@ -849,8 +1209,8 @@ const CSV_COLUMNS = [
   'length_m', 'horizontal_m', 'vertical_m', 'rise_m', 'run_m',
   'grade_pct', 'angle_deg', 'area_m2', 'horizontal_area_m2', 'perimeter_m',
   'width_m', 'depth_m', 'height_m', 'volume_m3', 'cut_m3', 'fill_m3', 'net_m3',
-  // A polygon volume's base level, in the output frame's vertical like the geometry.
-  'base_level',
+  // A polygon volume's base level, an elevation in metres like the other figures.
+  'base_level_m',
   // A grid-owned lasso volume's coverage verdict, and the point-sample
   // cross-check kept beside its canonical cut_m3/fill_m3/net_m3 above — blank
   // on every other kind, and on a volume record from before the switch or
@@ -899,9 +1259,10 @@ function supportProps(m: Measurement, ctx: MeasurementExportContext): Record<str
 
 /** Serialise measurements to a CSV — one row per measurement, metres throughout. */
 export function measurementsToCsv(
-  measurements: readonly Measurement[],
+  given: readonly Measurement[],
   ctx: MeasurementExportContext,
 ): string {
+  const measurements = withCheckedVolumes(given, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres);
   // With no resolved scale the values are source-unit numbers, so the header
   // names them that way rather than asserting metres a parser would believe.
   const unitsKnown = ctx.unitsVerified ?? true;
@@ -931,19 +1292,28 @@ export function measurementsToCsv(
     const refused = refusalNote(m, ctx.geographic, ctx.verticalRefused, ctx.verticalScaleInvalid);
     const withGeo = refused ? `${units}; ${refused}` : units;
     const note = areaWithheldNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres)
+      ?? footprintWithheldNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres)
       ?? angleWithheldNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres)
       ?? boxVolumeWithheldNote(m, ctx.up);
-    const withNote = note ? `${withGeo}; ${note}` : withGeo;
+    const vNote = volumeFiguresWithheldNote(m) ?? volumePreviewNote(m);
+    const noted = [withGeo, note, vNote].filter(Boolean).join('; ');
+    const withNote = m.sourceRecord ? `${noted}; ${sourceRecordText(m.sourceRecord)}` : noted;
     const unresolved = unresolvedNote(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres, ctx.positionSteps?.(m) ?? null);
     return unresolved ? `${withNote}; ${unresolved}` : withNote;
   };
   for (const m of measurements) {
-    const all = measurementMetrics(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres, 3, ctx.positionSteps?.(m) ?? null);
+    // With the scale unverified, every figure is computed in the source's own
+    // units (factor 1) so the values match the `_source` keys they go under.
+    const all = unitsKnown
+      ? measurementMetrics(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres, 3, ctx.positionSteps?.(m) ?? null)
+      : measurementMetrics(m, ctx.up, 1, 1, 3, ctx.positionSteps?.(m) ?? null);
     // Refused figures are dropped, so the cell is empty like any figure the
     // geometry cannot establish.
     const raw = geographicRefuses(m, ctx.geographic, ctx.verticalRefused, ctx.verticalScaleInvalid)
       ? Object.fromEntries(Object.entries(all).filter(([k]) => keptUnderRefusal(m, k, ctx.geographic, ctx.verticalRefused, ctx.verticalScaleInvalid)))
-      : all;
+      : ctx.geographic === true
+        ? Object.fromEntries(Object.entries(all).filter(([k]) => degreeFrameKeeps(k)))
+        : all;
     const metrics = unitsKnown ? raw : inSourceUnits(raw);
     const base: Record<string, string | number> = {
       id: m.id,
@@ -957,8 +1327,7 @@ export function measurementsToCsv(
     };
     if (m.kind === 'volume' && m.volume?.gridAuthority) base.grid_authority = gridAuthorityExportValue(m.volume.gridAuthority);
     if (m.kind === 'volume' && m.volume?.method) base.volume_method = m.volume.method;
-    const baseLevel = volumeBaseLevel(m, ctx);
-    if (baseLevel !== null) base.base_level = baseLevel;
+    Object.assign(base, volumeBaseLevelField(m, ctx, unitsKnown));
     const w = m.kind === 'volume' ? m.volume?.withheld : undefined;
     if (w) Object.assign(base, { source_points: w.source, withheld_excluded: w.excluded, analysed_points: w.analysed });
     if (w?.reduction) Object.assign(base, reductionExportFields(w));

@@ -130,7 +130,7 @@ function grid(mask: number[], cols: number, rows: number): OccupancyGrid {
 
 // ── 1. Door-leaf arcs + title block ─────────────────────────────────────────
 
-describe('door-leaf arcs — one swing symbol per classified doorway', () => {
+describe('door-leaf arcs: one swing symbol per classified doorway', () => {
   const model = extractFloorPlan(rectRoom([[4.5, 5.5]]), { upAxis: 'z' });
   const svg = floorPlanSvg(model, { title: 'door room', unitSystem: 'metric' });
 
@@ -177,10 +177,10 @@ describe('door-leaf arcs — one swing symbol per classified doorway', () => {
       dateText: '2026-06-12',
     });
     expect(dated).toContain('class="title-block"');
-    expect(dated).toMatch(/title-block[\s\S]*Overall 10\.0 m \(32\.8 ft\) x 8\.0 m \(26\.2 ft\)/);
+    expect(dated).toMatch(/title-block[\s\S]*Extent of traced walls: W 10\.0 m \(32\.8 ft\) x D 8\.0 m \(26\.2 ft\)/);
     expect(dated).toMatch(/title-block[\s\S]*Floor area .*\(approx\.\)/);
     expect(dated).toMatch(/Scale ~1:\d+ \(nominal\) · bar 2 m/);
-    expect(dated).toMatch(/2026-06-12 · Floor plan preview — not for construction/);
+    expect(dated).toMatch(/2026-06-12 · Floor plan preview: not for construction/);
   });
 
   it('the honest empty sheet carries no title block', () => {
@@ -191,7 +191,7 @@ describe('door-leaf arcs — one swing symbol per classified doorway', () => {
 
 // ── 2. Approximate region areas ─────────────────────────────────────────────
 
-describe('region area labels — floor-fill polygon areas, honestly approximate', () => {
+describe('region area labels: floor-fill polygon areas, honestly approximate', () => {
   const model = extractFloorPlan(rectRoom(), { upAxis: 'z' });
   // The v0.4.6 room segmentation supersedes the scanned-floor region labels
   // whenever real rooms exist; the region-label path is the 'unsegmented'
@@ -309,7 +309,7 @@ describe('region area labels — floor-fill polygon areas, honestly approximate'
 
 // ── 3. Wall confidence (observed fraction vs the pre-close mask) ───────────
 
-describe('ringObservedFraction — outline support in the pre-close mask', () => {
+describe('ringObservedFraction: outline support in the pre-close mask', () => {
   // A 2 m × 0.2 m wall strip (20 × 2 cells at 0.1 m); the ring outlines it.
   const strip: Ring = [[0, 0], [2, 0], [2, 0.2], [0, 0.2]];
   const full = (): number[] => Array(40).fill(1);
@@ -346,7 +346,7 @@ describe('ringObservedFraction — outline support in the pre-close mask', () =>
   });
 });
 
-describe('wall confidence styling — tinted poché under the threshold', () => {
+describe('wall confidence styling: tinted poché under the threshold', () => {
   const rings: Ring[] = [
     [[0, 0], [4, 0], [4, 4], [0, 4]],
     [[6, 0], [10, 0], [10, 4], [6, 4]],
@@ -360,7 +360,7 @@ describe('wall confidence styling — tinted poché under the threshold', () => 
     expect(svg).toContain('class="wall-weak"');
     expect(svg).toContain('class="wall-poche"');
     expect(svg).toMatch(/Tinted walls: interpolated from sparse evidence/);
-    expect(svg).toMatch(/under 60% of their outline/);
+    expect(svg).toMatch(/Under 60% of their outline/);
   });
 
   it('fully observed plans render one ink poché and no tint note', () => {
@@ -400,7 +400,7 @@ describe('wall confidence styling — tinted poché under the threshold', () => 
 
 // ── 4. SNAP_MODE ────────────────────────────────────────────────────────────
 
-describe('SNAP_MODE — auto | off | strong', () => {
+describe('SNAP_MODE: auto | off | strong', () => {
   const rect: Ring = [[0, 0], [10, 0], [10, 8], [0, 8]];
   const oct: Ring = Array.from({ length: 8 }, (_, k) => {
     const a = (Math.PI / 4) * k + Math.PI / 8;

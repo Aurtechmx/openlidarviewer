@@ -1,15 +1,17 @@
 /**
  * ClipPanel.ts — the clip-box control.
  *
- * A compact left panel that drives the viewer's axis-aligned clip box. The
- * primary controls are Draw clipping box, the on/off switch, Keep inside vs
- * Keep outside, Fit to scan and Turn off, with a live "kept of total"
- * readout; the six numeric extents sit behind an Advanced disclosure (a native
- * <details>, collapsed by default, whose nodes are built once and never
- * recreated).
+ * A compact left panel that drives the viewer's axis-aligned clip box. Its
+ * controls sit in one card: the on/off switch in the card's head, Draw
+ * clipping box (the one bright action until a box exists, quiet after), Keep
+ * inside vs Keep outside as a two-option text control, and Fit to scan, Focus
+ * clipped region, Turn off and Undo resize as one row of quiet actions, with a
+ * live "kept of total" readout. The six numeric extents sit behind an Advanced
+ * disclosure (a native <details>, collapsed by default, whose nodes are built
+ * once and never recreated).
  *
  * Numeric edits: an arrow-key or wheel step on a focused field applies at
- * once (0.1 of the scene unit, 1 with Shift). Typed text applies when it is
+ * once (the fine step of its unit, ten times that with Shift). Typed text applies when it is
  * committed (Enter, or leaving the field); a field left holding a value that
  * cannot be applied returns to the last valid bound. Fields show three
  * decimals, and a field the user did not touch keeps the bound's full
@@ -21,6 +23,7 @@
  */
 
 import { el } from './dom';
+import { goMark } from './litGo';
 import type { ClipBox, ClipMode } from '../render/clip/clipBox';
 import type { BoxBounds } from '../render/measure/geometry';
 import { setClipOn, setClipReadoutShown, setClipScope, setClipTurnOff } from '../render/clip/clipScope';
@@ -37,6 +40,8 @@ export interface ClipKeptCount {
   readonly sourceTotal?: number | null;
   /** Every scan is hidden, so the figures describe points that are not drawn. */
   readonly scansHidden?: boolean;
+  /** The active scan is hidden while another is drawn, so the figures are for a scan not on screen. */
+  readonly activeHidden?: boolean;
   /** Kept and total over every visible scan, when more than one is visible. */
   readonly visible?: { readonly kept: number; readonly total: number; readonly scans: number } | null;
   /** The active scan's name, shown when several scans are counted. */
@@ -54,10 +59,28 @@ export interface ClipPanelCallbacks {
   canFocus?: () => boolean;
   /** Exact kept/total count for a clip against the visible scans (CPU), or null when it cannot be counted. */
   keptCount: (clip: ClipBox) => ClipKeptCount | null;
-  /** Draw the box in the scene (`null` hides it); `active` is true while the clip is on. */
-  onOutline?: (box: BoxBounds | null, active: boolean) => void;
+  /**
+   * Draw the box in the scene (`null` hides it); `active` is true while the
+   * clip is on, `pageOpen` while the Clip page is on screen (its face handles
+   * show only then).
+   */
+  onOutline?: (box: BoxBounds | null, active: boolean, pageOpen: boolean) => void;
   /** The scene frame's unit per axis: 'm', 'ft', '°', or '' when unknown. */
   units?: () => readonly [string, string, string];
+  /** The scene origin in the CRS's own axes, or null when there is none to name. */
+  origin?: () => { readonly value: readonly [number, number, number]; readonly labels: OriginLabels } | null;
+  /** − and + buttons beside each bound (default: on a touch screen, which has no arrow keys or wheel). */
+  touchSteps?: boolean;
+}
+
+/** The axis names and unit suffixes the origin line uses, as the Inspect card's World group has them. */
+interface OriginLabels {
+  readonly x: string;
+  readonly y: string;
+  readonly z: string;
+  readonly xUnit: string;
+  readonly yUnit: string;
+  readonly zUnit: string;
 }
 
 type Axis = 0 | 1 | 2;
@@ -68,7 +91,15 @@ const AXES: ReadonlyArray<{ axis: Axis; label: string }> = [
 ];
 
 const MODE_LABEL: Record<ClipMode, string> = { 'keep-inside': 'Keep inside', 'keep-outside': 'Keep outside' };
-const OFF_TEXT = 'Clipping is off. Tick "Clip the scan to this box" to apply the box.';
+const ENABLE_LABEL = 'Clip the scan to this box';
+/** The readout while clipping is off, by what the user has to do next. */
+function offText(ownBox: boolean, canDraw: boolean): string {
+  if (ownBox) return `Clipping is off. The box is kept. Tick "${ENABLE_LABEL}" to clip again.`;
+  return canDraw
+    ? 'Clipping is off. Use Draw clipping box to clip to part of the scan, or type bounds under Advanced.'
+    : `Clipping is off. Type bounds under Advanced, then tick "${ENABLE_LABEL}".`;
+}
+const ESC_BACK = 'Press Esc to put the fields back.';
 const COUNTING_TEXT = 'Counting the kept points…';
 const NO_COUNT_TEXT = 'The clip hides the points outside the box as they load. A kept-point count is not available for a streaming scan.';
 
@@ -104,11 +135,25 @@ export class ClipPanel {
   private readonly _listeners = new Set<() => void>();
   private readonly _advanced: HTMLElement;
   private readonly _frame: HTMLElement;
+  private readonly _origin: HTMLElement;
+  /** A held step button: the long-press timer, then the repeat. */
+  private _hold: ReturnType<typeof setTimeout> | null = null;
+  /** The held button stepped by the Shift amount, so its trailing click adds no fine step. */
+  private _heldStepped = false;
   private readonly _draw: HTMLButtonElement;
+  private readonly _drawMark: HTMLElement;
   private readonly _drawHint: HTMLElement;
   private readonly _turnOff: HTMLButtonElement;
   private readonly _focus: HTMLButtonElement;
+  private readonly _collapseBtn: HTMLElement;
+  private readonly _undoResize: HTMLButtonElement;
+  /** The box before the last face-handle drag, while Undo resize is offered. */
+  private _undoBox: BoxBounds | null = null;
   private _onDrawBox: (() => void) | null = null;
+  /** The box is one the user set (drawn, adopted, restored or typed), not the fitted scan. */
+  private _ownBox = false;
+  /** {@link _ownBox} before the handle drag in progress, so a cancelled drag puts it back too. */
+  private _ownBeforeDrag: boolean | null = null;
   /** The Clip page is the one on screen: the box is drawn even while the clip is off. */
   private _pageOpen = false;
   /** Wheel travel not yet turned into a step (a trackpad sends many small deltas). */
@@ -123,27 +168,32 @@ export class ClipPanel {
     const collapseBtn = el('button', { className: 'olv-collapse-toggle', title: 'Collapse this panel' });
     collapseBtn.setAttribute('type', 'button');
     collapseBtn.setAttribute('aria-label', 'Collapse Clip panel');
+    collapseBtn.setAttribute('aria-expanded', 'true');
     collapseBtn.append(chevron);
+    this._collapseBtn = collapseBtn;
     const head = el('div', { className: 'olv-panel-head' });
     head.append(title, collapseBtn);
-    const toggle = (): void => { this.element.classList.toggle('olv-collapsed'); };
+    const toggle = (): void => { this._setCollapsed(!this.element.classList.contains('olv-collapsed')); };
     collapseBtn.addEventListener('click', (e) => { e.stopPropagation(); toggle(); });
     head.addEventListener('click', (e) => { if (e.target === head || title.contains(e.target as Node)) toggle(); });
 
     // Enable
-    this._enableBox = el('input', { type: 'checkbox' }) as HTMLInputElement;
+    // A checkbox drawn as a slim switch, at the right of the card's head.
+    this._enableBox = el('input', { className: 'olv-lt-switch', type: 'checkbox' }) as HTMLInputElement;
     this._enableBox.addEventListener('change', () => {
       this._enabled = this._enableBox.checked;
       this._apply();
     });
     const enableLabel = el('label', { className: 'olv-clip-enable' });
-    enableLabel.append(this._enableBox, el('span', { text: 'Clip the scan to this box' }));
+    enableLabel.append(el('span', { className: 'olv-clip-enable-text', text: ENABLE_LABEL }), this._enableBox);
 
     // Mode
-    const modeRow = el('div', { className: 'olv-bc-pills' });
+    const modeRow = el('div', { className: 'olv-bc-pills olv-clip-mode olv-lt-pick' });
+    modeRow.setAttribute('role', 'group');
+    modeRow.setAttribute('aria-label', 'Clip mode');
     (['keep-inside', 'keep-outside'] as const).forEach((mode) => {
       const btn = el('button', {
-        className: `olv-bc-pill${this._mode === mode ? ' is-active' : ''}`,
+        className: `olv-bc-pill olv-lt-pick-option${this._mode === mode ? ' is-active' : ''}`,
         type: 'button',
         text: MODE_LABEL[mode],
         title: mode === 'keep-inside' ? 'Show only the points inside the box' : 'Hide the points inside the box',
@@ -154,8 +204,9 @@ export class ClipPanel {
       modeRow.append(btn);
     });
 
-    // Extents grid
-    const grid = el('div', { className: 'olv-clip-grid' });
+    // Extents grid. With touch steps each bound gets its own row, "X min [−][field][+]".
+    const steps = callbacks.touchSteps ?? isCoarsePointer();
+    const grid = el('div', { className: `olv-clip-grid${steps ? ' has-steps' : ''}` });
     for (const { axis, label } of AXES) {
       const mn = this._numInput(axis);
       const mx = this._numInput(axis);
@@ -163,36 +214,53 @@ export class ClipPanel {
       this._maxInputs[axis] = mx;
       mn.setAttribute('aria-label', `${label} min`);
       mx.setAttribute('aria-label', `${label} max`);
-      grid.append(
-        el('span', { className: 'olv-clip-axis', text: label }),
-        mn,
-        mx,
-      );
+      if (steps) {
+        for (const [input, side] of [[mn, 'min'], [mx, 'max']] as const) {
+          grid.append(
+            el('span', { className: 'olv-clip-axis', text: `${label} ${side}` }),
+            el('span', { className: 'olv-clip-stepper' }, [this._stepButton(axis, input, -1), input, this._stepButton(axis, input, 1)]),
+          );
+        }
+      } else {
+        grid.append(el('span', { className: 'olv-clip-axis', text: label }), mn, mx);
+      }
     }
 
     const fit = el('button', {
-      className: 'olv-bc-pill', type: 'button', text: 'Fit to scan',
+      className: 'olv-bc-pill olv-lt-quiet', type: 'button', text: 'Fit to scan',
       title: 'Reset the box to the full extent of the visible scans.',
     }) as HTMLButtonElement;
     fit.addEventListener('click', () => this._fit());
     this._turnOff = el('button', {
-      className: 'olv-bc-pill olv-clip-clear', type: 'button', text: 'Turn off',
+      className: 'olv-bc-pill olv-lt-quiet olv-clip-clear', type: 'button', text: 'Turn off',
       title: 'Turn the clip off and show the whole scan. The box and its bounds stay.',
     }) as HTMLButtonElement;
     this._turnOff.addEventListener('click', () => this.clear());
     this._focus = el('button', {
-      className: `olv-bc-pill olv-clip-focus${callbacks.onFocus ? '' : ' olv-hidden'}`, type: 'button', text: 'Focus clipped region',
+      className: `olv-bc-pill olv-lt-quiet olv-clip-focus${callbacks.onFocus ? '' : ' olv-hidden'}`, type: 'button', text: 'Focus clipped region',
       title: 'Move the view to the part of the scan the clip keeps. Needs a Keep inside clip that is on and reaches the scan.',
     }) as HTMLButtonElement;
     this._focus.addEventListener('click', () => { this._cb.onFocus?.(); this._syncActions(); });
+    // After a face-handle drag: the whole drag back in one step.
+    this._undoResize = el('button', {
+      className: 'olv-bc-pill olv-lt-quiet olv-clip-undo olv-hidden', type: 'button', text: 'Undo resize',
+      title: 'Put the box back as it was before the last handle drag.',
+    }) as HTMLButtonElement;
+    this._undoResize.setAttribute('type', 'button');
+    this._undoResize.addEventListener('click', () => {
+      const before = this._undoBox;
+      if (before) this.previewBounds(before);
+      this.offerUndoResize(null);
+    });
     // The state strip's Turn off runs the same clear.
     setClipTurnOff(() => this.clear());
-    const actions = el('div', { className: 'olv-bc-pills olv-clip-actions' }, [fit, this._focus, this._turnOff]);
+    const actions = el('div', { className: 'olv-bc-pills olv-clip-actions' }, [fit, this._focus, this._turnOff, this._undoResize]);
 
+    this._drawMark = goMark('arrow');
     this._draw = el('button', {
-      className: 'olv-bc-pill olv-clip-draw olv-hidden', type: 'button', text: 'Draw clipping box',
+      className: 'olv-bc-pill olv-clip-draw olv-hidden', type: 'button',
       title: 'Click two opposite corners on the scan. The clip keeps that footprint at the scan\'s full height.',
-    }) as HTMLButtonElement;
+    }, [this._drawMark, el('span', { text: 'Draw clipping box' })]) as HTMLButtonElement;
     this._draw.addEventListener('click', () => this._onDrawBox?.());
     // Announced politely; not a second status role beside the readout.
     this._drawHint = el('p', { className: 'olv-clip-draw-hint olv-hidden', text: '' });
@@ -206,6 +274,7 @@ export class ClipPanel {
     this._error = el('p', { className: 'olv-flow-selection-error olv-clip-error', text: '' });
     this._error.setAttribute('role', 'alert');
     this._frame = el('p', { className: 'olv-clip-frame', text: '' });
+    this._origin = el('p', { className: 'olv-clip-frame olv-clip-origin olv-hidden', text: '' });
 
     // Advanced: the six numeric extents. A native disclosure, closed until opened.
     // The message for an edit that was not applied sits below the fields, so
@@ -214,7 +283,8 @@ export class ClipPanel {
     advanced.append(
       el('summary', { className: 'olv-clip-advanced-summary', text: 'Advanced' }),
       this._frame,
-      el('div', { className: 'olv-clip-grid-head' }, [
+      this._origin,
+      el('div', { className: `olv-clip-grid-head${steps ? ' olv-hidden' : ''}` }, [
         el('span', { text: '' }), el('span', { text: 'min' }), el('span', { text: 'max' }),
       ]),
       grid,
@@ -225,12 +295,11 @@ export class ClipPanel {
     // edit, so scrolling the page can never step a bound the pointer has left.
     this.element.addEventListener('wheel', (e) => this._onPanelWheel(e as WheelEvent), { passive: true });
 
-    const body = el('div', { className: 'olv-clip-body' }, [
+    const body = el('div', { className: 'olv-clip-body olv-lt-well' }, [
+      enableLabel,
       this._draw,
       this._drawHint,
-      enableLabel,
-      el('div', { className: 'olv-bc-section-label', text: 'Mode' }),
-      modeRow,
+      el('div', { className: 'olv-clip-mode-row' }, [el('div', { className: 'olv-bc-section-label', text: 'Mode' }), modeRow]),
       actions,
       this._readout,
       advanced,
@@ -268,6 +337,7 @@ export class ClipPanel {
   setOnDrawBox(fn: (() => void) | null): void {
     this._onDrawBox = fn;
     this._draw.classList.toggle('olv-hidden', fn === null);
+    if (!this._enabled) this._renderOff();
   }
 
   /**
@@ -280,6 +350,7 @@ export class ClipPanel {
     this._drawHint.classList.toggle('olv-hidden', !on);
     this._draw.classList.toggle('is-active', on);
     this._draw.setAttribute('aria-pressed', on ? 'true' : 'false');
+    this._syncDraw();
   }
 
   /** Whether the Clip page is the page on screen; the box is drawn while it is. */
@@ -331,7 +402,8 @@ export class ClipPanel {
       this._enabled = false;
       this._enableBox.checked = false;
       this._cb.onApply(null);
-      this._cb.onOutline?.(null, false);
+      this._cb.onOutline?.(null, false, false);
+      this.offerUndoResize(null);
       setClipScope(null);
       setClipOn(null);
       this._renderOff();
@@ -355,7 +427,9 @@ export class ClipPanel {
    */
   adoptBounds(clip: ClipBox): void {
     // The user just asked for this clip: show its bounds, not a folded header.
-    this.element.classList.remove('olv-collapsed');
+    this._setCollapsed(false);
+    this._ownBox = true;
+    this.offerUndoResize(null);
     this._enabled = clip.enabled;
     this._enableBox.checked = clip.enabled;
     this._mode = clip.mode;
@@ -364,6 +438,42 @@ export class ClipPanel {
     this._max = [clip.box.max[0], clip.box.max[1], clip.box.max[2]];
     this._paintExtents();
     this._apply();
+  }
+
+  /**
+   * Bounds from a face-handle drag in the scene, applied as the drag goes:
+   * the fields, the clip and the readout follow live (the count stays behind
+   * its trailing timer). The mode and the on/off state are kept.
+   */
+  previewBounds(box: BoxBounds): void {
+    this._ownBeforeDrag ??= this._ownBox;
+    this._ownBox = true;
+    this._min = [box.min[0], box.min[1], box.min[2]];
+    this._max = [box.max[0], box.max[1], box.max[2]];
+    this._paintExtents();
+    this._apply();
+  }
+
+  /** A handle drag was cancelled: put `before` back, and the readout as it was before the drag. */
+  cancelPreview(before: BoxBounds): void {
+    this._ownBox = this._ownBeforeDrag ?? this._ownBox;
+    this._ownBeforeDrag = null;
+    this._min = [before.min[0], before.min[1], before.min[2]];
+    this._max = [before.max[0], before.max[1], before.max[2]];
+    this._paintExtents();
+    this._apply();
+  }
+
+  /** Offer Undo resize back to `before` (the box before a handle drag), or withdraw it with null. */
+  offerUndoResize(before: BoxBounds | null): void {
+    this._ownBeforeDrag = null;
+    this._undoBox = before ? { min: [...before.min], max: [...before.max] } : null;
+    this._undoResize.classList.toggle('olv-hidden', this._undoBox === null);
+  }
+
+  /** Whether the Clip page is on screen. */
+  get pageOpen(): boolean {
+    return this._pageOpen;
   }
 
   /**
@@ -401,6 +511,8 @@ export class ClipPanel {
   setState(clip: ClipBox): void {
     // A pending count was queued for the PREVIOUS state — drop it.
     this._cancelCount();
+    this._ownBox = true;
+    this.offerUndoResize(null);
     this._enabled = clip.enabled;
     this._enableBox.checked = clip.enabled;
     this._mode = clip.mode;
@@ -422,9 +534,8 @@ export class ClipPanel {
   }
 
   private _numInput(axis: Axis): HTMLInputElement {
-    const input = el('input', { className: 'olv-bc-input olv-clip-num', type: 'number' }) as HTMLInputElement;
-    input.step = 'any';
-    input.inputMode = 'decimal';
+    const input = el('input', { className: 'olv-bc-input olv-clip-num olv-lt-fact', type: 'number' }) as HTMLInputElement;
+    input.step = 'any'; // no decimal pad: on iOS it has no minus key, and bounds are often negative
     // Typed text (an InputEvent) waits for Enter or blur; a browser spin
     // (a plain Event from the spin buttons) applies at once.
     input.addEventListener('input', (e) => {
@@ -488,7 +599,42 @@ export class ClipPanel {
     this._restoreAxis(axis, this._fieldErrors.get(axis) ?? null);
   }
 
-  /** Step a bound by 0.1 of the scene unit (1 with Shift) from what the field shows, and apply. */
+  /**
+   * A − or + beside a bound. A tap steps it by the fine amount; a long press
+   * steps by the Shift amount and repeats until the finger lifts or the
+   * gesture is cancelled.
+   */
+  private _stepButton(axis: Axis, input: HTMLInputElement, dir: 1 | -1): HTMLButtonElement {
+    const side = input === this._minInputs[axis] ? 'min' : 'max';
+    const btn = el('button', { className: 'olv-bc-pill olv-clip-step', type: 'button', text: dir < 0 ? '−' : '+' }) as HTMLButtonElement;
+    btn.setAttribute('type', 'button'); // never a form submit
+    const name = (): string => `${AXES[axis].label} ${side} ${dir < 0 ? 'down' : 'up'} ${stepText(this._unit(axis))}`;
+    btn.setAttribute('aria-label', name());
+    const stop = (): void => {
+      if (this._hold !== null) { clearTimeout(this._hold); this._hold = null; }
+    };
+    btn.addEventListener('pointerdown', () => {
+      stop();
+      this._heldStepped = false;
+      const repeat = (): void => {
+        this._heldStepped = true;
+        this._step(axis, input, dir, true);
+        this._hold = setTimeout(repeat, STEP_REPEAT_MS);
+      };
+      this._hold = setTimeout(repeat, LONG_PRESS_MS);
+    });
+    for (const type of ['pointerup', 'pointercancel', 'pointerleave']) btn.addEventListener(type, stop);
+    btn.addEventListener('click', () => {
+      stop();
+      if (this._heldStepped) { this._heldStepped = false; return; }
+      this._step(axis, input, dir, false);
+    });
+    // The unit can change (a CRS assigned later), so the name is read again on focus.
+    btn.addEventListener('focus', () => btn.setAttribute('aria-label', name()));
+    return btn;
+  }
+
+  /** Step a bound by the fine step of its unit (ten times that with Shift) from what the field shows, and apply. */
   private _step(axis: Axis, input: HTMLInputElement, dir: 1 | -1, coarse: boolean): void {
     const isMin = this._minInputs[axis] === input;
     const stored = isMin ? this._min[axis] : this._max[axis];
@@ -524,18 +670,19 @@ export class ClipPanel {
     const name = AXES[axis].label;
     let problem: string | null = null;
     if (!Number.isFinite(lo) || !Number.isFinite(hi)) problem = `${name} min or max is empty or not a number.`;
-    else if (lo > hi) problem = `${name} min is above ${name} max.`;
+    else if (lo > hi) problem = `${name} min is above ${name} max (${this._fmt(axis, lo)} > ${this._fmt(axis, hi)}).`;
     for (const input of [this._minInputs[axis], this._maxInputs[axis]]) {
       input.setAttribute('aria-invalid', problem ? 'true' : 'false');
     }
     if (problem) {
-      this._fieldErrors.set(axis, `${problem} Not applied; the clip keeps ${name} ${this._fmt(axis, this._min[axis], -1)} to ${this._fmt(axis, this._max[axis], 1)}.`);
+      this._fieldErrors.set(axis, `${problem} Not applied; the clip keeps ${name} ${this._fmt(axis, this._min[axis], -1)} to ${this._fmt(axis, this._max[axis], 1)}. ${ESC_BACK}`);
       this._paintErrors();
       return false;
     }
     this._fieldErrors.delete(axis);
     this._paintErrors();
     const changed = lo !== this._min[axis] || hi !== this._max[axis];
+    if (changed) { this._ownBox = true; this.offerUndoResize(null); }
     this._min[axis] = lo;
     this._max[axis] = hi;
     this._paintAxis(axis);
@@ -592,15 +739,37 @@ export class ClipPanel {
 
   /** The frame and unit the bounds are in, and how the fields step. */
   private _paintFrame(): void {
-    const text = frameText(this._units());
+    const units = this._units();
+    const text = frameText(units);
     if (this._frame.textContent !== text) this._frame.textContent = text;
+    const o = this._originOf();
+    const line = o ? originText(o.value, o.labels) : '';
+    if (this._origin.textContent !== line) this._origin.textContent = line;
+    this._origin.classList.toggle('olv-hidden', line === '');
+    // The fields' precision follows the unit: a CRS assigned since they were
+    // painted (on the Data page) repaints every axis, not only the next one stepped.
+    const key = units.join('|');
+    const changed = this._frameUnits !== null && this._frameUnits !== key;
+    this._frameUnits = key;
+    if (changed) this._paintExtents();
   }
+
+  /** The units the bound fields were last painted for; null before the first paint. */
+  private _frameUnits: string | null = null;
 
   private _units(): readonly [string, string, string] {
     try {
       return this._cb.units?.() ?? ['', '', ''];
     } catch {
       return ['', '', ''];
+    }
+  }
+
+  private _originOf(): ReturnType<NonNullable<ClipPanelCallbacks['origin']>> {
+    try {
+      return this._cb.origin?.() ?? null;
+    } catch {
+      return null; // read before the shell has the scan's frame
     }
   }
 
@@ -623,11 +792,24 @@ export class ClipPanel {
 
   private _fit(): void {
     const b = this._cb.fitBounds();
-    if (!b) return;
+    if (!b) {
+      // Every scan is hidden, so there is no extent to fit to; say so rather than do nothing.
+      this._readout.classList.remove('is-stale');
+      this._readout.textContent = 'Show a scan to fit the box to it.';
+      return;
+    }
+    this._ownBox = false;
+    this.offerUndoResize(null);
     this._min = [b.min[0], b.min[1], b.min[2]];
     this._max = [b.max[0], b.max[1], b.max[2]];
     this._paintExtents();
     this._apply();
+  }
+
+  /** Fold or unfold the panel; the collapse button says which. */
+  private _setCollapsed(on: boolean): void {
+    this.element.classList.toggle('olv-collapsed', on);
+    this._collapseBtn.setAttribute('aria-expanded', on ? 'false' : 'true');
   }
 
   private _current(): ClipBox {
@@ -637,7 +819,7 @@ export class ClipPanel {
   /** Draw the box while the clip is on or this page is open; hide it otherwise. */
   private _syncOutline(): void {
     const show = this._enabled || this._pageOpen;
-    this._cb.onOutline?.(show ? { min: [...this._min], max: [...this._max] } : null, this._enabled);
+    this._cb.onOutline?.(show ? { min: [...this._min], max: [...this._max] } : null, this._enabled, this._pageOpen);
   }
 
   /**
@@ -671,6 +853,7 @@ export class ClipPanel {
 
   /** Turn off has nothing to do while the clip is off, nor Focus with no kept region to move to. */
   private _syncActions(): void {
+    this._syncDraw();
     this._turnOff.disabled = !this._enabled;
     this._turnOff.classList.toggle('is-disabled', !this._enabled);
     const focus = this._enabled && this._mode === 'keep-inside' && this._cb.canFocus?.() === true;
@@ -678,10 +861,22 @@ export class ClipPanel {
     this._focus.classList.toggle('is-disabled', !focus);
   }
 
+  /**
+   * Draw clipping box is the card's one bright action while there is no box of
+   * the user's own, and while one is being drawn; once a box exists it is a
+   * quiet action like the others.
+   */
+  private _syncDraw(): void {
+    const bright = !this._ownBox || this._draw.classList.contains('is-active');
+    this._draw.classList.toggle('olv-lt-go', bright);
+    this._draw.classList.toggle('olv-lt-quiet', !bright);
+    this._drawMark.hidden = !bright;
+  }
+
   private _renderOff(): void {
     this._readout.classList.remove('is-stale');
     this._readout.removeAttribute('aria-busy');
-    this._readout.textContent = OFF_TEXT;
+    this._readout.textContent = offText(this._ownBox, this._onDrawBox !== null);
     this._syncActions();
   }
 
@@ -747,6 +942,30 @@ function isFocused(node: HTMLElement): boolean {
   return typeof document !== 'undefined' && document.activeElement === node;
 }
 
+/** A step button held this long steps by the Shift amount, then repeats at this rate. */
+const LONG_PRESS_MS = 500;
+const STEP_REPEAT_MS = 300;
+
+function isCoarsePointer(): boolean {
+  return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+}
+
+/** The fine step with its unit, for a step button's name: "0.1 m", "0.000001°", "0.1 scene units". */
+function stepText(unit: string): string {
+  if (unit === '°') return '0.000001°';
+  return `0.1 ${unit || 'scene units'}`;
+}
+
+/**
+ * The line under the frame text: the scene origin in the CRS's own axes, so a
+ * local bound can be read as a world coordinate. Empty when there is no shift.
+ */
+export function originText(origin: readonly [number, number, number] | null, l: OriginLabels): string {
+  if (!origin || origin.every((v) => v === 0) || !origin.every(Number.isFinite)) return '';
+  const v = (x: number, unit: string): string => `${fmt(x, unit.trim() === '°' ? 7 : 3)}${unit}`;
+  return `Scene origin: ${l.x} ${v(origin[0], l.xUnit)}, ${l.y} ${v(origin[1], l.yUnit)}, ${l.z} ${v(origin[2], l.zUnit)}. Add it to a bound to read the world coordinate.`;
+}
+
 /** The fine arrow step for an axis unit: 0.1 of a linear unit, about 0.1 m in degrees. */
 function stepFor(unit: string): number {
   return unit === '°' ? 0.000001 : 0.1;
@@ -798,7 +1017,9 @@ export function clipReadoutText(c: ClipKeptCount | null, mode: ClipMode): string
   const kept = multi ? multi.kept : c.kept;
   const total = multi ? multi.total : c.total;
   const parts: string[] = [];
-  if (c.scansHidden) parts.push('This scan is hidden, so nothing is drawn. Figures are for the hidden scan, which a point-cloud export writes.');
+  if (c.scansHidden) parts.push('This scan is hidden, so nothing is drawn. The figures describe this hidden scan. A file export writes it; Points on screen does not.');
+  const activeHidden = !c.scansHidden && c.activeHidden === true;
+  if (activeHidden) parts.push(`The active scan${c.name ? ` (${c.name})` : ''} is hidden. The figures describe this hidden scan. A file export writes it; Points on screen does not.`);
   if (multi) {
     parts.push(`${count(kept)} of ${count(total)} ${sample ? 'shown ' : ''}points kept across ${multi.scans} visible scans.`);
     parts.push(`In the active scan${c.name ? ` (${c.name})` : ''}: ${count(c.kept)} of ${count(c.total)}; a point-cloud export writes these.`);
@@ -808,7 +1029,7 @@ export function clipReadoutText(c: ClipKeptCount | null, mode: ClipMode): string
   if (sample && c.total > 0 && c.kept > 0) {
     parts.push(`A full-resolution export keeps about ${approx((c.kept / c.total) * sample)} of the file's ${approx(sample)} points.`);
   }
-  if (c.scansHidden) return parts.join(' ');
+  if (c.scansHidden || activeHidden) return parts.join(' '); // the box hints below describe a scan on screen
   const whole = multi ? 'every visible scan' : 'the whole scan';
   if (total > 0 && kept === total && mode === 'keep-inside') {
     parts.push(`The box covers ${whole}. Draw a clipping box, or edit the bounds under Advanced, to make it smaller.`);

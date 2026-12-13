@@ -17,6 +17,7 @@ import {
   provenanceLines,
   provenanceJson,
   NOT_SURVEY_GRADE_NOTE,
+  PARAMS_NOT_CAPTURED_NOTE,
   SOFTWARE_NAME,
   type ExportProvenance,
 } from '../src/terrain/export/exportProvenance';
@@ -47,6 +48,11 @@ function readyResult(): AnalyseContoursResult {
     qualityScore: { score: 85 },
     cellMetrics: { meanDensity: 4.2, boundaryMeasuredRatio: 0.02 },
     cellStatusTally: { measured: 90, interpolated: 5, lowConfidence: 0, edgeRisk: 0, empty: 5, total: 100 },
+    execution: {
+        ground: { source: 'smrf', trust: null, settings: { slope: 0.2 }, excludedByClassification: 1200, groundReturns: 900_000, marginGroundReturns: 0 },
+        surface: { cellSize: 1, aggregation: 'median', despike: true, despikedCells: 0, coverageMode: 'full', fill: { requested: 'geodesic', executed: 'geodesic', voidCells: 5 } },
+        validations: { holdout: { seed: 1, fraction: 0.2, sampleSize: 900 }, spatialBlock: null, reliability: null },
+      },
     generationParams: { interpolation: 'geodesic', contourStyle: 'smooth', smoothing: true, despike: true, aggregation: 'median' },
     warnings: ['Removed 2 outlier ground cell(s) before building the surface.'],
   } as unknown as AnalyseContoursResult;
@@ -64,7 +70,7 @@ it('labels the contour interval in the resolved vertical unit, never a hard-code
   expect(unknown).toMatch(/Contour interval\s+1 \(vertical unit unverified\)/);
 });
 
-describe('buildExportProvenance — field derivation', () => {
+describe('buildExportProvenance: field derivation', () => {
   it('derives software + version + metric version + date + source', () => {
     const p = buildExportProvenance(readyResult(), OPTS);
     expect(p.software).toBe(SOFTWARE_NAME);
@@ -95,7 +101,9 @@ describe('buildExportProvenance — field derivation', () => {
   });
 
   it('reports a known CRS + datum and the ready verdict honestly', () => {
-    const p = buildExportProvenance(readyResult(), OPTS);
+    const base = readyResult();
+    const producerGround = { ...base, execution: { ...base.execution!, ground: { ...base.execution!.ground, source: 'class-2', trust: 'requested', settings: null } } } as AnalyseContoursResult;
+    const p = buildExportProvenance(producerGround, OPTS);
     expect(p.horizontalCrs).toBe('EPSG:32610');
     expect(p.crsKnown).toBe(true);
     expect(p.verticalDatum).toBe('EPSG:5703');
@@ -179,7 +187,7 @@ describe('buildExportProvenance — field derivation', () => {
   });
 });
 
-describe('provenanceLines / provenanceJson — shape + identical values', () => {
+describe('provenanceLines / provenanceJson: shape + identical values', () => {
   const p: ExportProvenance = buildExportProvenance(readyResult(), OPTS);
 
   it('lines carry every meaningful field with consistent wording', () => {
@@ -192,8 +200,9 @@ describe('provenanceLines / provenanceJson — shape + identical values', () => 
     expect(text).toMatch(/Coverage\s+full/);
     expect(text).toMatch(/Contour interval\s+1 m/);
     expect(text).toMatch(/Contour style\s+Smooth/);
-    expect(text).toMatch(/Surface quality\s+Good/);
-    expect(text).toMatch(/Export readiness\s+Ready/);
+    // Ground from the SMRF filter caps the surface at Preview.
+    expect(text).toMatch(/Surface quality\s+Preview/);
+    expect(text).toMatch(/Export readiness\s+Preview/);
     // A density REFERENCE, not a quality-level grade: the stamp names the 3DEP
     // density floor the ground-return density clears, never a determination.
     expect(text).toMatch(/USGS density ref\s+QL2 density floor \(reference\)/);
@@ -216,8 +225,8 @@ describe('provenanceLines / provenanceJson — shape + identical values', () => 
     expect(j.verticalDatum).toBe('EPSG:5703');
     expect(j.contourStyle).toBe('smooth');
     expect(j.contourStyleLabel).toBe('Smooth');
-    expect(j.surfaceQuality).toBe('Good');
-    expect(j.exportReadiness).toBe('Ready');
+    expect(j.surfaceQuality).toBe('Preview');
+    expect(j.exportReadiness).toBe('Preview');
     expect((j.accuracy as { usgsDensityReferenceFloor: string }).usgsDensityReferenceFloor).toBe('QL2');
     expect(j.notSurveyGrade).toBe(NOT_SURVEY_GRADE_NOTE);
     expect(j.evidence).toMatch(/exploratory/i);
@@ -242,11 +251,11 @@ describe('provenanceLines / provenanceJson — shape + identical values', () => 
     } as unknown as AnalyseContoursResult;
     const pv = buildExportProvenance(preview, OPTS);
     const line = provenanceLines(pv).find((l) => l.startsWith('Export readiness'));
-    expect(line).toMatch(/Preview\s+—\s+.*unknown/i);
+    expect(line).toMatch(/Preview:\s+.*unknown/i);
   });
 });
 
-describe('provenanceLines — key/value separation', () => {
+describe('provenanceLines: key/value separation', () => {
   it('every line keeps at least two spaces between key and value, even past the key column', () => {
     const p = buildExportProvenance(readyResult(), OPTS);
     for (const line of provenanceLines(p)) {
@@ -267,7 +276,7 @@ describe('provenanceLines — key/value separation', () => {
   });
 });
 
-describe('processingManifestFromProvenance — the verify-only manifest assembly', () => {
+describe('processingManifestFromProvenance: the verify-only manifest assembly', () => {
   /** readyResult() with the derived-complexity block the VRM/TPI ops bind from. */
   function complexResult(): AnalyseContoursResult {
     return {
@@ -297,7 +306,7 @@ describe('processingManifestFromProvenance — the verify-only manifest assembly
       'olv.provenance.source-interpretation@1',
       'olv.ground.smrf@1',
       'olv.dtm.geodesic-fill@1',
-      'olv.validation.holdout-rmse@2',
+      'olv.validation.holdout-rmse@3',
     ]);
     expect(m.ops.map((op) => op.seq)).toEqual([0, 1, 2, 3]);
   });
@@ -317,19 +326,17 @@ describe('processingManifestFromProvenance — the verify-only manifest assembly
     // The contour geometry op is appended last with the interval + style.
     const last = m.ops[m.ops.length - 1];
     expect(last.method).toBe('olv.contour.analytical@2');
-    expect(last.params).toEqual({ intervalM: 1, style: 'smooth' });
+    expect(last.params).toEqual({ interval: 1, intervalUnit: 'm', style: 'smooth' });
     expect(verifyProcessingManifest(m)).toEqual({ ok: true });
   });
 
-  it('honestly notes params the provenance does not carry instead of fabricating them', () => {
-    const p = buildExportProvenance(readyResult(), OPTS);
-    const m = processingManifestFromProvenance(p);
-    const smrf = m.ops.find((op) => op.method === 'olv.ground.smrf@1');
-    const holdout = m.ops.find((op) => op.method === 'olv.validation.holdout-rmse@2');
-    expect(smrf?.params).toEqual({});
-    expect(smrf?.note).toBe('params not captured in this slice');
-    expect(holdout?.params).toEqual({});
-    expect(holdout?.note).toBe('params not captured in this slice');
+  it('binds the settings the execution record holds', () => {
+    const m = processingManifestFromProvenance(buildExportProvenance(readyResult(), OPTS));
+    const op = (id: string) => m.ops.find((o) => o.method === id)!;
+    expect(op('olv.ground.smrf@1').params).toMatchObject({ slope: 0.2, groundReturns: 900_000 });
+    expect(op('olv.dtm.geodesic-fill@1').params).toMatchObject({ cellSize: 1, fillExecuted: 'geodesic' });
+    expect(op('olv.validation.holdout-rmse@3').params).toEqual({ seed: 1, fraction: 0.2, sampleSize: 900 });
+    expect(m.ops.every((o) => o.note !== PARAMS_NOT_CAPTURED_NOTE)).toBe(true);
   });
 
   it('omits complexity ops and the contour op when the run produced neither', () => {
@@ -381,7 +388,7 @@ describe('processingManifestFromProvenance — the verify-only manifest assembly
   });
 });
 
-describe('provenanceJson — the machine-readable accuracy block states its basis', () => {
+describe('provenanceJson: the machine-readable accuracy block states its basis', () => {
   const p: ExportProvenance = buildExportProvenance(readyResult(), OPTS);
   it('carries a basis string beside nvaM / vvaM / usgsDensityReferenceFloor', () => {
     const j = provenanceJson(p);

@@ -57,13 +57,13 @@ describe('GPU class filter after a classification edit', () => {
     v.editClassification('a', (buf) => { buf[3] = 9; });
     expect(gpu()).toEqual([6, 6, 6, 9, 6, 1]);
 
-    expect(v.undoClassification('a')).toBe(true);
+    expect(v.undoClassification('a')).not.toBeNull();
     expect(gpu()).toEqual([6, 6, 6, 5, 6, 1]);
 
-    expect(v.undoClassification('a')).toBe(true);
+    expect(v.undoClassification('a')).not.toBeNull();
     expect(gpu()).toEqual(CODES);
 
-    expect(v.redoClassification('a')).toBe(true);
+    expect(v.redoClassification('a')).not.toBeNull();
     expect(gpu()).toEqual([6, 6, 6, 5, 6, 1]);
     expect(gpu()).toEqual([...cloud.classification!]);
   });

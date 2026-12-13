@@ -287,16 +287,16 @@ export function profileHeadline(d: CapabilityDescriptor): string {
   const profile = profileFor(d);
   switch (profile) {
     case 'terrestrial-scan':
-      return 'Terrestrial laser scan — local coordinates';
+      return 'Terrestrial laser scan: local coordinates';
     case 'handheld-scan': {
       const det = detectHandheld(d);
       if (det.confidence === 'high' && det.source) {
-        return `Handheld LiDAR scan (${det.source}) — local coordinates`;
+        return `Handheld LiDAR scan (${det.source}): local coordinates`;
       }
-      return 'Handheld / object capture — local coordinates';
+      return 'Handheld / object capture: local coordinates';
     }
     case 'mesh':
-      return 'Mesh — local coordinates';
+      return 'Mesh: local coordinates';
     case 'geo':
     default:
       return '';

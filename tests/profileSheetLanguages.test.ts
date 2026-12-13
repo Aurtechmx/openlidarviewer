@@ -18,7 +18,10 @@ import type { ProfileChartSample } from '../src/render/measure/types';
 import { gradeMeasurement, type MeasurementTrust, type MeasurementTrustInput } from '../src/render/measure/measurementTrust';
 import { supportVerdict } from '../src/export/supportVerdict';
 import { profilePdfInputFor } from '../src/ui/profilePdfInput';
+import { methodRef, methodTag } from '../src/science/methodRegistry';
 import type { ProfileDeliverable } from '../src/model/deliverableFields';
+
+const PROFILE_TAG = methodTag(methodRef('olv.profile.corridor-percentile'));
 
 const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts', n)));
 const LOCALES: ExportLocale[] = EXPORT_LANGUAGES.map((l) => ({ lang: l.id, numberStyle: l.numberStyle }));
@@ -26,7 +29,7 @@ const FOREIGN = LOCALES.filter((l) => l.lang !== 'en');
 const wave = (n: number, length: number, amp: number, gaps = 0): ProfileChartSample[] => Array.from({ length: n }, (_, i) => ({
   distance: (i * length) / (n - 1), height: i > 4 && i <= 4 + gaps ? Number.NaN : 100 + amp * Math.sin((i / n) * 9) + amp * 0.4 * Math.sin((i / n) * 31), count: 20 + (i % 7),
 }));
-type Cls = 'producer' | 'derived' | 'absent';
+type Cls = 'producer' | 'derived' | 'edited' | 'origin-unknown' | 'absent';
 const prov = (o: { cls?: Cls[]; streaming?: boolean; scope?: string; complete?: boolean | null; residentOnly?: boolean; trunc?: boolean; up?: boolean } = {}) => ({
   recordVersion: 1, method: 'corridor-percentile', corridorVersion: 1, capturedAt: '2026-01-01T00:00:00.000Z', up: [0, 0, 1], upDegenerate: o.up ?? false,
   acceptedCount: 1234, scope: o.scope ?? 'full-static-source', residentOnly: o.residentOnly ?? false, complete: o.complete === undefined ? true : o.complete,
@@ -42,8 +45,13 @@ const extras = (o: object = {}) => ({ returns: { count: 3, chainageM: [1, 50, 90
 const base = (over: object = {}): ProfilePdfInput => ({
   name: 'P1', project: 'scan-0', samples: wave(64, 120, 2), generatedAt: new Date('2026-01-01T00:00:00Z'), crs: 'EPSG:32612', verticalDatum: 'NAVD88',
   corridorWidthM: 5, groundPercentile: 25, style: 'light', loadFont, provenance: prov(), extras: extras(), pickedRiseM: 0.4,
-  withheld: { sourcePoints: 420000, analysedPoints: 419000, withheldExcluded: 1000 }, method: 'olv.profile.corridor-percentile@2', ...over,
+  withheld: { sourcePoints: 420000, analysedPoints: 419000, withheldExcluded: 1000 }, method: PROFILE_TAG, ...over,
 } as unknown as ProfilePdfInput);
+const comparison = (o: object = {}) => ({
+  chainage: Float64Array.from([10, 30, 50]), firstEdge: 0, lineLength: 60, publisher: Float64Array.from([100, 100.2, NaN]), olv: Float64Array.from([100.1, 100.1, NaN]),
+  verticalToMetres: 1, horizontalToMetres: 1, scanName: 'scan-0.las', provider: 'IGN', cellSize: 20, aggregation: 'lowest', margin: 2,
+  settings: { maxWindowCells: 18, slope: 0.15, elevationThresholdM: 0.5 }, returns: 900, publisherReturns: 300, olvReturns: 310, withheldExcluded: 0, ...o,
+});
 const reduction = (mode: string, mixed?: number) => ({ mode, resident: 1912920, declared: 10789680, ...(mixed ? { reducedSources: mixed, totalSources: 3 } : {}) });
 const STATES: Record<string, object> = {
   full: {},
@@ -72,7 +80,12 @@ const STATES: Record<string, object> = {
   derivedTwo: { provenance: prov({ cls: ['derived', 'derived'] }) },
   mixed: { provenance: prov({ cls: ['producer', 'derived', 'absent'] }) },
   mixedTwo: { provenance: prov({ cls: ['producer', 'absent', 'absent'] }) },
+  originUnknown: { provenance: prov({ cls: ['origin-unknown'] }) },
+  mixedUnknown: { provenance: prov({ cls: ['producer', 'origin-unknown'] }) },
+  edited: { provenance: prov({ cls: ['edited'] }) },
+  mixedEdited: { provenance: prov({ cls: ['producer', 'edited', 'origin-unknown'] }) },
   noSources: { provenance: { ...prov(), sources: [], scope: 'empty', complete: null } },
+  noneUsed: { provenance: { ...prov(), sources: prov().sources.map((x) => ({ ...x, acceptedCount: 0, contributed: false })), acceptedCount: 0, scope: 'empty', complete: null } },
   resident: { provenance: prov({ streaming: true, scope: 'resident-snapshot', complete: false, residentOnly: true }), residentOnly: true },
   residentUnknown: { provenance: prov({ streaming: true, scope: 'resident-snapshot', complete: null, residentOnly: true, cls: ['producer', 'producer'] }), withheld: { sourcePoints: 10, analysedPoints: 10, withheldExcluded: 'unknown' } },
   mixedRead: { provenance: { ...prov({ scope: 'mixed-full-and-resident', complete: false, cls: ['producer', 'producer'] }), sources: [prov().sources[0], { ...prov({ streaming: true }).sources[0], layerId: 's' }] } },
@@ -89,6 +102,9 @@ const STATES: Record<string, object> = {
   upBad: { provenance: prov({ up: true }) },
   oneStationShort: { samples: wave(2, 120, 1) },
   fallback: { loadFont: async () => { throw new Error('offline'); } },
+  ground: { groundComparison: comparison() },
+  groundNone: { groundComparison: comparison({ olv: Float64Array.from([NaN, NaN, NaN]), provider: null, verticalToMetres: null }) },
+  credited: { sourceCredits: [{ requiredCredit: 'INEGI', provider: 'INEGI', survey: 'Modelo Digital de Elevación LiDAR', tile: null, period: '2019', source: 'https://www.inegi.org.mx', terms: 'Libre uso MX', termsUrl: null }] },
 };
 const OWN: ProfileDeliverable = {
   title: 'Río Bravo, sección 4', subtitle: 'Cruce del camino', project: 'Elevation', client: 'Ayuntamiento', location: 'Coahuila', company: 'Topografía Norte S.A.', preparedBy: 'A. Pérez', checkedBy: 'B. Núñez', approvedBy: 'C. Muñoz',
@@ -119,6 +135,22 @@ const copied = (t: string): string => t
   .replace(/OpenLiDARViewer|olv\.profile\.\S+|corridor-percentile|scan-\d\S*|layer_\S+|Withheld|Some datum of 1950|North bank|South bank|For comment|Bridge axis|Second paragraph\./g, '')
   .replace(/\b(Station|station|stations|Source|source|Sources|sources|statique|Corridor|corridor|Note|note)\b/g, '');
 
+/**
+ * The catalog phrases whose English is still in `text` though the language has
+ * its own: a phrase a list or a sentence passed through untranslated. Only
+ * phrases of two words or more, with no parameter, are looked for.
+ */
+function englishLeft(text: string, lang: ExportLocale['lang']): string[] {
+  const col = EXPORT_LANGUAGES.findIndex((l) => l.id === lang);
+  const flat = text.replace(/\s+/g, ' ');
+  return (Object.keys(PROFILE_SHEET_TEXT) as ProfileSheetKey[]).filter((k) => {
+    const en = PROFILE_SHEET_TEXT[k][0];
+    const own = PROFILE_SHEET_TEXT[k][col]!;
+    if (/\{/.test(en) || !/\S \S/.test(en) || own.includes(en)) return false;
+    return flat.includes(en);
+  });
+}
+
 function noOverlap(ts: readonly Drawn[]): void {
   const hits: string[] = [];
   for (const p of new Set(ts.map((t) => t.page))) {
@@ -138,6 +170,7 @@ describe('the profile set in every export language', () => {
       it(`${locale.lang} ${name}`, async () => {
         const { ts, missed } = await drawn(base({ ...over, locale }));
         expect(missed).toEqual([]);
+        expect(englishLeft(ts.map((t) => t.text).join(' '), locale.lang)).toEqual([]);
         for (const t of ts) {
           expect(copied(t.text), t.text).not.toMatch(ENGLISH_ONLY);
           expect(t.size, t.text).toBeGreaterThanOrEqual(9.5 - 1e-6);
@@ -186,7 +219,7 @@ describe('the profile set in every export language', () => {
     expect(en.some((t) => t.includes('419\u00a0000 of 420\u00a0000 analysed'))).toBe(true);
     expect(en.some((t) => t.includes('EPSG:32612'))).toBe(true);
     // Codes, versions and times are never reformatted.
-    expect(en.join(' ')).toContain('olv.profile.corridor-percentile@2');
+    expect(en.join(' ')).toContain(PROFILE_TAG);
     expect(en.join(' ')).toContain('2026-01-01T00:00:00.000Z');
   });
 
@@ -338,6 +371,25 @@ describe('notes taller than a column', () => {
   });
 });
 
+describe('a list inside a sentence', () => {
+  const kinds = ['producer', 'derived', 'edited', 'origin-unknown', 'absent'] as const;
+  it('the mixed provenance line leaves no English phrase in any language, whatever the kinds', async () => {
+    const { buildDerivedSurfaceLegend } = await import('../src/render/measure/profileDerivedLegend');
+    for (const a of kinds) for (const b of kinds) {
+      if (a === b) continue;
+      const sources = [a, b].map((classification, i) => ({ label: `scan-${i}.las`, classification, read: 'static' as const }));
+      const line = buildDerivedSurfaceLegend({ samples: [], sources }).lines.find((l) => l.startsWith('Classification provenance: mixed'))!;
+      expect(line, `${a} ${b}`).toBeDefined();
+      for (const locale of FOREIGN) {
+        const missed: string[] = [];
+        const out = profileWords(locale, (m) => missed.push(m)).translate(line);
+        expect(missed, `${locale.lang} ${a} ${b}`).toEqual([]);
+        expect(englishLeft(out, locale.lang), `${locale.lang}: ${out}`).toEqual([]);
+      }
+    }
+  });
+});
+
 describe('the catalog', () => {
   const keys = Object.keys(PROFILE_SHEET_TEXT) as ProfileSheetKey[];
   it('every language uses the English parameters, and no entry is empty', () => {
@@ -359,4 +411,68 @@ describe('the catalog', () => {
       expect(w.translate(en), k).toBe(PROFILE_SHEET_TEXT[first][4]);
     }
   });
+});
+
+describe('the method sheet points to the general notes it names', () => {
+  const text = async (over: object): Promise<string> => (await drawn(base(over))).ts.map((t) => t.text).join(' ');
+  for (const style of ['light', 'dark', 'classic'] as const) {
+    it(`${style}: the note numbers follow the source credit notes`, async () => {
+      const own = style === 'classic' ? { style, loadFont: undefined } : { style };
+      // 1 the series, 2 the source credit, 3 the vertical reference, 4 the provenance.
+      const t = await text({ ...own, ...STATES.credited });
+      expect(t).toMatch(/See general\s+note\s+3\./);
+      expect(t).toMatch(/See general\s+note\s+4\./);
+      expect(t).not.toMatch(/See general\s+note\s+2\./);
+      const plain = await text(own);
+      expect(plain).toMatch(/See general\s+note\s+2\./);
+      expect(plain).toMatch(/See general\s+note\s+3\./);
+    });
+  }
+  it('in another language too', async () => {
+    const t = await text({ ...STATES.credited, locale: { lang: 'es', numberStyle: 'comma' } });
+    expect(t).toMatch(/Ver la nota\s+general\s+3\./);
+    expect(t).toMatch(/Ver la nota\s+general\s+4\./);
+  });
+});
+
+describe('the ground comparison on the technical notes', () => {
+  const text = async (over: object): Promise<string> => (await drawn(base(over))).ts.map((t) => t.text).join(' | ');
+  for (const style of ['light', 'dark', 'classic'] as const) {
+    it(`${style}: prints the difference, stations, methods, provider and the candidate note`, async () => {
+      const own = style === 'classic' ? { style, loadFont: undefined } : { style };
+      const t = await text({ ...own, groundComparison: comparison() });
+      expect(t).toContain('Ground difference (OLV minus');
+      expect(t).toMatch(/at 2 of 3 stations/);
+      expect(t).toContain('class 2 returns as stored in scan-0.las, 300 of 900');
+      expect(t).toContain('SMRF without class labels, 310 of 900');
+      expect(t).toContain('Recorded credit: IGN');
+      expect(t).toMatch(/candidate for human/);
+      expect(await text(own)).not.toMatch(/Ground difference|Publisher ground/);
+    });
+  }
+});
+
+describe('the derived series paragraph gives the corridor half-width in the sheet unit', () => {
+  const sheetText = async (over: object): Promise<string> => (await drawn(base(over))).ts.map((t) => t.text).join(' ').replace(/\s+/g, ' ');
+  const CASES = [
+    { name: 'metric', over: {}, table: '5.00 m' },
+    { name: 'imperial', over: { unitSystem: 'imperial' }, table: '16.40 ft' },
+    // A US survey foot CRS: the sheet still prints international feet, as its note says.
+    { name: 'imperial on a US survey foot CRS', over: { unitSystem: 'imperial', crs: 'EPSG:2229', corridorWidthM: 1.2015 }, table: '3.94 ft' },
+  ];
+  for (const c of CASES) {
+    it(`English ${c.name}: the paragraph and the table print the same width`, async () => {
+      const t = await sheetText(c.over);
+      expect(t).toContain(`Corridor half-width ${c.table}`);
+      expect(t).toContain(`corridor half width ${c.table} each side of the line`);
+    });
+  }
+  for (const locale of FOREIGN) {
+    it(`${locale.lang} imperial: the paragraph prints the width in feet`, async () => {
+      const t = await sheetText({ unitSystem: 'imperial', locale });
+      const sentence = profileWords(locale).say('mGeometry', { n: 64, w: '16.40 ft' });
+      expect(sentence).not.toMatch(/ft m\b/);
+      expect(t).toContain(sentence);
+    });
+  }
 });

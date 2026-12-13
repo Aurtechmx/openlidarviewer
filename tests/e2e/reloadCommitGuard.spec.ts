@@ -17,7 +17,33 @@ import { openReducedLas } from './reducedLas';
 
 const N = 2_400_000;
 
-type Api = { seedUniformClass(c: number): number; classAt(i: number): number };
+type LayerState = { name: string; classAt0: number; epoch: number; canUndo: boolean };
+type Api = {
+  seedUniformClass(c: number): number;
+  classAt(i: number): number;
+  layerClassStates(): LayerState[];
+  activeScan(): { activeName: string | null };
+};
+
+const api = <T>(page: Page, f: (a: Api) => T): Promise<T> =>
+  page.evaluate(`(${f.toString()})(window.__OLV_TEST_API__)`) as Promise<T>;
+
+/** What the viewer and the layer panel hold, for the assertion messages. */
+async function layerReport(page: Page): Promise<string> {
+  const viewer = await api(page, (a) => a.layerClassStates());
+  const active = await api(page, (a) => a.activeScan().activeName);
+  return JSON.stringify({ viewer, active, panelRows: await layerCount(page), toasts: await toasts(page) });
+}
+
+/** Run a check and, if it fails, add what the viewer and panel held at that moment. */
+async function withReport(page: Page, check: () => Promise<void>): Promise<void> {
+  try {
+    await check();
+  } catch (e) {
+    (e as Error).message += `\nlayers at failure: ${await layerReport(page).catch(() => 'unreadable')}`;
+    throw e;
+  }
+}
 
 async function loadingRow(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -93,7 +119,23 @@ test('a class edit made while the file decodes keeps the original layer', async 
     .toEqual(expect.arrayContaining([expect.stringMatching(/^The reload was refused: its classes changed while it ran\./)]));
   const refusal = (await toasts(page)).find((t) => t.startsWith('The reload was refused'))!;
   expect(refusal).toContain('original layer and its edits are kept');
-  // One layer remains, and it is the edited original.
-  await expect.poll(() => layerCount(page), { timeout: 60_000 }).toBe(1);
-  expect(await page.evaluate(() => (window as unknown as { __OLV_TEST_API__: Api }).__OLV_TEST_API__.classAt(0))).toBe(2);
+  // One layer remains, and it is the edited original: the viewer holds one
+  // cloud, it carries the edit and its undo, and it is the active layer. The
+  // refusal closes the reloaded copy and reactivates the original before it
+  // shows this toast, so the viewer side is read once, in one call, rather
+  // than polled. The layer panel redraws on its own schedule; it is waited
+  // for without a fixed limit, as the decode above is, because on a slow
+  // software-rendered runner each read of the page can take seconds. A
+  // failure message records both sides.
+  await withReport(page, async () => {
+    const after = await api(page, (a) => ({ layers: a.layerClassStates(), active: a.activeScan().activeName, classAt0: a.classAt(0) }));
+    expect(after.layers, 'the viewer holds one layer after the refusal').toHaveLength(1);
+    const [kept] = after.layers;
+    expect(kept!.classAt0, 'the kept layer has the edited class').toBe(2);
+    expect(kept!.epoch, 'the kept layer carries a class edit').toBeGreaterThan(0);
+    expect(kept!.canUndo, 'the kept layer can undo the edit').toBe(true);
+    expect(after.active, 'the kept layer is active').toBe(kept!.name);
+    expect(after.classAt0).toBe(2);
+    await expect.poll(() => layerCount(page), { timeout: 0, intervals: [1_000] }).toBe(1);
+  });
 });

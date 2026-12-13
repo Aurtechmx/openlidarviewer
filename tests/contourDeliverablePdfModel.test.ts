@@ -15,6 +15,8 @@ import {
   type ContourPdfModel,
 } from '../src/terrain/contourStudio/contourDeliverablePdfModel';
 import type { ScientificExportDecision } from '../src/export/exportManifest';
+import { areaBasisLine, type AnalysedArea } from '../src/terrain/export/analysedBasis';
+import { STUDIO_STATES } from './helpers/terrainReportStates';
 
 const validated: ScientificExportDecision = validatedDecision(CONTOUR_CLAIMS, ['Suitability: not survey-grade.']);
 const exploratory: ScientificExportDecision = exploratoryDecision(CONTOUR_CLAIMS, ['Suitability: not survey-grade.', 'Metric contour support is not claimed.']);
@@ -111,5 +113,56 @@ describe('validateContourPdfModel', () => {
       ],
     };
     expect(validateContourPdfModel(m).problems.some((p) => /watermark/.test(p))).toBe(true);
+  });
+});
+
+describe('Contour summary page analysis lines', () => {
+  it('states the interval, the analysed basis and the readiness', () => {
+    const basis = '400,000 of 2,000,000 points (analysis subsample of the fully loaded scan); whole-dataset support not claimed';
+    const m = buildContourPdfModel(input(exploratory, {
+      analysis: { basis, readiness: 'Preview', readinessReason: '', interval: '0.5 m' },
+    }));
+    const text = m.pages[0]!.lines.join('\n');
+    expect(text).toContain('Contour interval: 0.5 m');
+    expect(text).toContain(`Analysed basis: ${basis}`);
+    expect(text).toContain('Export readiness: Preview');
+  });
+});
+
+describe('Contour summary page of a drawn-area run in another language', () => {
+  const area: AnalysedArea = {
+    name: 'Area 1', polygon: [[0, 0], [10, 0], [10, 10]], pointsInside: 5_000, pointsUsed: 4_990, withheldExcluded: 10,
+    marginPoints: 1_200, marginCells: 3, marginDistance: 6, source: { name: 'site.copc.laz', digest: null, pointCount: 90_000 },
+    bounds: [0, 0, 10, 10], pastSource: false, excludedClasses: [7], edgeTolerance: 0.001, gridOrigin: [0, 0], cellSize: 2,
+    nodesRequired: 4, nodesRead: 4, complete: true, problems: [],
+  };
+  const analysis = {
+    basis: areaBasisLine(area), area, readiness: 'Preview',
+    readinessReason: 'Only the drawn area was analysed, so whole-dataset support is not claimed.', interval: '2 ft',
+  };
+  // Every other text of the input has a row, so only the analysis lines are under test.
+  const translatable = (over: Partial<ContourPdfInput>): ContourPdfInput => ({ ...STUDIO_STATES.cartographic!, ...over });
+
+  it('writes the basis and the reason in Spanish, with the document number style', () => {
+    const m = buildContourPdfModel(translatable({ analysis }), { lang: 'es', numberStyle: 'comma' });
+    const text = m.pages[0]!.lines.join('\n');
+    expect(m.titleBlock.join('\n')).not.toContain('English');
+    expect(text).toMatch(/^Base analizada: Leído de la fuente dentro de Area 1: 5\D000 puntos, 4\D990 usados, 10 Withheld excluidos; puntos en el borde del polígono incluidos; clases 7 excluidas antes del filtrado del terreno; 1\D200 puntos en un margen de 3 celdas usados para el filtrado del terreno y el relleno de huecos, no informados; no se afirma respaldo de todo el conjunto de datos$/m);
+    expect(text).toContain('Aptitud para exportar: Vista previa (Solo se analizó el área dibujada, así que no se afirma respaldo de todo el conjunto de datos.)');
+    expect(text).not.toMatch(/Read from the source|Only the drawn area/);
+  });
+
+  it('labels the lines from catalogue rows, with the French colon', () => {
+    const m = buildContourPdfModel(translatable({ analysis }), { lang: 'fr', numberStyle: 'comma' });
+    const text = m.pages[0]!.lines.join('\n');
+    expect(text).toContain('Équidistance : 2 ft');
+    expect(text).toMatch(/^Base analysée : Lu à la source dans Area 1 : /m);
+  });
+
+  it('an untranslatable basis puts the whole model in English', () => {
+    const odd = { ...analysis, area: undefined, basis: 'A basis with no row' };
+    const m = buildContourPdfModel(translatable({ analysis: odd }), { lang: 'de', numberStyle: 'point' });
+    expect(m.titleBlock.at(-1)).toMatch(/^Language: English/);
+    expect(m.pages[0]!.lines.join('\n')).toContain('Analysed basis: A basis with no row');
   });
 });

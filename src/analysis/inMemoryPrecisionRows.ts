@@ -46,7 +46,7 @@ export function inMemoryPrecisionRows(precision: InMemoryPrecision): AnalysisRow
       : {
           label: 'In-memory resolution',
           value:
-            `${precision.worstCaseSpacing.toPrecision(3)} (source units) worst case — `
+            `${precision.worstCaseSpacing.toPrecision(3)} (source units) worst case: `
             + 'no linear unit declared, not graded',
           status: 'warn',
         },

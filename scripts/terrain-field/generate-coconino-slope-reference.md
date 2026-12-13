@@ -1,9 +1,9 @@
-# Coconino slope/aspect reference — reproduction
+# Reproducing the Coconino slope and aspect reference
 
 Source (public domain, USGS 3DEP): `USGS_LPC_AZ_Coconino_2019_B19_w1407n1486.laz`
 (project 19049), NAD83(2011) / Conus Albers (EPSG:6350), NAVD88 Geoid12B.
 
-Real steep forested terrain — the case the analytic-DEM and flat White Sands
+Real steep forested terrain, which the analytic-DEM and flat White Sands
 slope checks do not cover.
 
 ## Steps

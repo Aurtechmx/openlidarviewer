@@ -26,6 +26,9 @@
  * No DOM, no three.js, no I/O.
  */
 
+/** Default search radius of the fill, in cells. */
+export const IDW_FILL_RADIUS_CELLS = 32;
+
 /** Options for {@link idwFill}. */
 export interface IdwParams {
   /** Distance exponent. 2 = classic IDW. Higher = more local. Default 2. */
@@ -64,7 +67,7 @@ export function idwFill(
 
   const power = Number.isFinite(params.power) && (params.power as number) > 0 ? (params.power as number) : 2;
   const kNearest = Math.max(1, Math.floor(params.kNearest ?? 12));
-  const maxRadius = Math.max(1, Math.floor(params.maxRadiusCells ?? 32));
+  const maxRadius = Math.max(1, Math.floor(params.maxRadiusCells ?? IDW_FILL_RADIUS_CELLS));
   const fillMask = params.fillMask;
 
   // Quick exit if there is nothing to interpolate from.

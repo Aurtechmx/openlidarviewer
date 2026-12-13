@@ -299,6 +299,11 @@ export function parseTerrainAccessProfileForm(values: TerrainAccessProfileFormVa
   return { ok: true, profile };
 }
 
+/** The form's names for the two evidence settings. The old policy term stays in
+ * brackets because the run card, the report and the package use it. */
+export const UNKNOWN_POLICY_LABEL = 'Low-confidence cells (weak-evidence policy)';
+export const EVIDENCE_GAP_POLICY_LABEL = 'Cells at edges or gaps (evidence-gap policy)';
+
 /** The on-screen label for a problem's field key, from either the form or the profile validator. */
 const FIELD_LABELS: Readonly<Record<string, string>> = {
   name: 'Profile name',
@@ -316,8 +321,8 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   vehicleLength: 'Vehicle length',
   obstacleHeightThresholdM: 'Obstacle height threshold',
   obstacleHeightThreshold: 'Obstacle height threshold',
-  unknownPolicy: 'Weak-evidence policy',
-  evidenceGapPolicy: 'Evidence-gap policy',
+  unknownPolicy: UNKNOWN_POLICY_LABEL,
+  evidenceGapPolicy: EVIDENCE_GAP_POLICY_LABEL,
   example: 'Example',
   origin: 'Example',
 };

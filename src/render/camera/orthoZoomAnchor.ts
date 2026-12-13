@@ -19,7 +19,7 @@
  * not in the orthographic one; this module is the orthographic counterpart.
  */
 
-import * as THREE from 'three';
+import { Vector3, type PerspectiveCamera } from 'three';
 import { orthoAspect, orthoHalfHeight } from './orthoCamera';
 
 /** A translation in the view plane, in world units along the camera's right and up axes. */
@@ -75,9 +75,9 @@ export function orthoAnchorShift(
   return { right: axisX * oldHalfH * aspect * keep, up: axisY * oldHalfH * keep };
 }
 
-const _offset = new THREE.Vector3();
-const _right = new THREE.Vector3();
-const _up = new THREE.Vector3();
+const _offset = new Vector3();
+const _right = new Vector3();
+const _up = new Vector3();
 
 /**
  * Set the perspective master's camera-to-target distance to `nextDist` so that
@@ -88,8 +88,8 @@ const _up = new THREE.Vector3();
  * and changes nothing when the distance is degenerate.
  */
 export function orthoCursorDolly(
-  camera: THREE.PerspectiveCamera,
-  target: THREE.Vector3,
+  camera: PerspectiveCamera,
+  target: Vector3,
   ndcX: number,
   ndcY: number,
   nextDist: number,

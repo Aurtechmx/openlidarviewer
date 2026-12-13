@@ -93,7 +93,7 @@ test.describe('Observatory panel', () => {
     const row = page.locator('.olv-ah-row[data-analysis="observatory"]');
     await expect(row.locator('.olv-ah-reason')).toHaveText(needs, { timeout: 20_000 });
     await expect(row.locator('.olv-ah-badge')).not.toHaveText('Ready');
-    await expect(row.locator('.olv-ah-hint')).toContainText('what the scanner saw from each setup');
+    await expect(row.locator('.olv-ah-hint')).toContainText('what each scanner setup saw');
 
     await openObservatory(page);
     await expect(page.locator('.olv-analyse-page[data-page="observatory"] .olv-observatory-ineligible')).toHaveText(needs, { timeout: 20_000 });

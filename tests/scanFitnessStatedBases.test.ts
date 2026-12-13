@@ -76,7 +76,7 @@ describe('verdict leads with the assessment limiter', () => {
     // The lead clause is whatever sentence the assessment produced for the
     // cap; its exact prose belongs to terrainAssessment, so match the clause
     // identity and the tail, not the wording.
-    expect(f.verdict).toMatch(/^Limited — 79% of measured cells .*\(\+1 more to review\)\.$/);
+    expect(f.verdict).toMatch(/^Limited: 79% of measured cells .*\(\+1 more to review\)\.$/);
   });
   it('falls back to the scorecard order when the assessment names no cause', () => {
     const f = buildScanFitness(base({ status: 'Limited', measuredFraction: 0.3, assessmentLimiters: [] }));
@@ -84,7 +84,7 @@ describe('verdict leads with the assessment limiter', () => {
   });
   it('"+N more" counts the assessment causes, not the scorecard rows', () => {
     const f = buildScanFitness(base({ status: 'Preview', groundDensityPerM2: 0.5, assessmentLimiters: ['ground returns are sparse'] }));
-    expect(f.verdict).toBe('Preview only — ground returns are sparse.');
+    expect(f.verdict).toBe('Preview only: ground returns are sparse.');
   });
 });
 
@@ -132,8 +132,8 @@ describe('median/mean readout needs enough returns per cell', () => {
 describe('accuracy and coverage wording', () => {
   it('an RMSE is not printed as a ± bound', () => {
     const d = dim(buildScanFitness(base({ verticalRmse: 0.66 })), 'accuracy');
-    expect(d.summary).toBe('RMSE 0.66 m (internal hold-out) — loose.');
-    expect(dim(buildScanFitness(base({ verticalRmse: 0.07 })), 'accuracy').summary).toBe('RMSE 0.07 m (internal hold-out) — tight.');
+    expect(d.summary).toBe('RMSE 0.66 m (internal hold-out): loose.');
+    expect(dim(buildScanFitness(base({ verticalRmse: 0.07 })), 'accuracy').summary).toBe('RMSE 0.07 m (internal hold-out): tight.');
   });
   it('coverage names its denominator', () => {
     expect(dim(buildScanFitness(base({ measuredFraction: 0.76 })), 'coverage').summary).toBe(

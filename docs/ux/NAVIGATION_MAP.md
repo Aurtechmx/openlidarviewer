@@ -1,17 +1,16 @@
 # Navigation map
 
-Phase C0 of the [community wayfinding specification](COMMUNITY_SPEC.md). This
-file records every navigation surface of the viewer as it is on main, how each
-one is entered and left, the names it goes by, the actions that appear on more
-than one surface, and the surfaces with no visible, labelled way back. It also
-holds the panel pressure inventory, the strip provider check (CE-STRIP-00) and
-the journey baseline.
+This map is the C0 baseline of the [community wayfinding specification](COMMUNITY_SPEC.md),
+with the C1 to C3 results added, and is kept as the design record.
 
-Nothing in this file changes behaviour. Later phases change the surfaces and
-update the map.
+This file records every navigation surface of the viewer, how each one is
+entered and left, the names it goes by, the actions that appear on more than
+one surface, and the surfaces with no visible, labelled way back. It also holds
+the panel pressure inventory, the strip provider check (CE-STRIP-00) and the
+journey baseline.
 
-Paths are relative to `src/`. Line numbers are as of the commit that adds this
-file.
+Paths are relative to `src/`. Line numbers are from the C0 baseline and may
+have moved since.
 
 ## 1. How routing works
 
@@ -40,27 +39,27 @@ file.
 
 ## 2. Surfaces
 
-In the tables below, **Back** names a visible, labelled control that leaves the
-surface, **Esc** says whether Escape leaves it, and **Focus** says where focus
-goes on leaving.
+In the tables below, the Back column names a visible, labelled control that
+leaves the surface. The Esc column records whether Escape leaves it, and the
+Focus column where focus goes on leaving.
 
 ### 2.1 Left rail modes and pages
 
 | Surface | Entered by | Back | Esc | Focus on leaving | Visible names |
 | --- | --- | --- | --- | --- | --- |
-| Data home | Rail tab **Data** | Home, none needed | No | n/a | Tab "Data" |
-| Classes page | Data home row **Classes** | `← Data` | No | First home button | Page "Classes", panel "Classes" |
-| Tools home | Rail tab **Tools** | Home | No | n/a | Tab "Tools", head "Tools" |
-| Measure page | Dock **Measure**, launcher row, `M`, palette "Measure" | `← Tools` | Escape cancels a capture only | First home button | Page "Measure", panel "Measurements" |
-| Annotate page | Dock **Annotate**, launcher row, `A`, palette | `← Tools` | No | First home button | Page "Annotate", panel "Annotations" |
+| Data home | Rail tab "Data" | Home, none needed | No | n/a | Tab "Data" |
+| Classes page | Data home row "Classes" | `← Data` | No | First home button | Page "Classes", panel "Classes" |
+| Tools home | Rail tab "Tools" | Home | No | n/a | Tab "Tools", head "Tools" |
+| Measure page | Dock "Measure", launcher row, `M`, palette "Measure" | `← Tools` | Escape cancels a capture only | First home button | Page "Measure", panel "Measurements" |
+| Annotate page | Dock "Annotate", launcher row, `A`, palette | `← Tools` | No | First home button | Page "Annotate", panel "Annotations" |
 | Clip page | Launcher row, palette "Clip box" | `← Tools` | No | First home button | Page "Clip box", panel "Clip box" |
-| Analyse home | Rail tab **Analyse**, dock **Analyse** | Home | No | n/a | Tab "Analyse" |
-| Terrain page | Home row **Terrain**, "Run terrain analysis" | `← Analyse` | No | First home button | Page "Terrain", panel "Analyse" |
-| Contours page | Terrain page "Make contours" (opens Contour Studio) or "Contours" when blocked, home child row | `← Terrain` | No | First home button | Page "Contours" |
+| Analyse home | Rail tab "Analyse", dock "Analyse" | Home | No | n/a | Tab "Analyse" |
+| Terrain page | Home row "Terrain", "Run terrain analysis" | `← Analyse` | No | First home button | Page "Terrain", panel "Analyse" |
+| Contours page | Terrain page "Make contours" (opens Contour Studio) or "Contours" when blocked or out of date, home child row | `← Terrain` | No | First home button | Page "Contours" |
 | Objects page | Home row | `← Analyse` | No | First home button | Page "Objects & Space", panel "Object scan" |
 | Features page | Home row | `← Analyse` | No | First home button | Page "Feature candidates" |
 | Range page | Home row | `← Analyse` | No | First home button | Page "Range frames" |
-| Export home | Rail tab **Export**, results shelf **Export** | Home | No | n/a | Tab "Export", panel "Export / Convert" |
+| Export home | Rail tab "Export", results shelf "Export" | Home | No | n/a | Tab "Export", panel "Export / Convert" |
 
 Leaving a tool page also happens when the tool is toggled off: the router
 falls back to the home because the page requires its panel
@@ -86,11 +85,11 @@ The top bar has no back-to-centre control. The comment at
 ### 2.3 Labs
 
 All three open through `openModal` (`ui/Modal.ts`), from their Analyse home
-row, the palette, or a results shelf **Focus** (`app/results/resultsShelfMount.ts:42`).
+row, the palette, or a results shelf "Focus" (`app/results/resultsShelfMount.ts:42`).
 
 | Lab | Modal title | Palette title | Back | Esc | Focus on leaving |
 | --- | --- | --- | --- | --- | --- |
-| Flow Pulse | "Field Simulation Lab: Flow Pulse" | "Flow Pulse (Field Simulation Lab)" | `×`, named "Close dialog" | Yes | The opener |
+| Flow Pulse | "Field Simulation Lab: Flow Pulse" | "Flow Pulse: drainage paths and catchments" | `×`, named "Close dialog" | Yes | The opener |
 | Terrain Access | "Field Simulation Lab: Terrain Access" | "Terrain Access (Field Simulation Lab)" | `×`, named "Close dialog" | Yes | The opener |
 | Observatory | "Observatory" | "Observatory (observation evidence)" | `×`, named "Close dialog" | Yes | The opener |
 
@@ -104,7 +103,7 @@ body on its page through `ui/labSurface.ts`, which the Analyse workspace
 registers as the page host; the lab components are unchanged. The scene stays
 in view and takes pointer input beside the page, and lab overlays still draw in
 the viewport. The home rows, the palette entries, Go to and the Results shelf's
-Focus all open the page; Focus shows the kept run and computes nothing new. Back
+Focus all open the page; Focus shows the kept run and computes nothing new while the surface it was built on is current. On an Out of date Flow Pulse or Terrain Access entry from the active scan, Focus runs terrain analysis again on the Terrain page, and the lab then computes on the new surface. Results shows a notice that terrain analysis runs again on the Terrain page. Back
 names the lab's parent (`← Terrain`, `← Analyse`), Escape is Back, and leaving
 the page keeps the lab as it was until it is opened again or the scan closes.
 With no scan open there is no workspace to hold a page, so a lab opened from
@@ -114,17 +113,17 @@ the palette then takes a dialog. Short questions inside a lab stay dialogs.
 
 | Surface | Entered by | Back | Esc | Focus on leaving | Visible names |
 | --- | --- | --- | --- | --- | --- |
-| Contour Studio | Terrain page "Make contours"; home child row "Contours"; Contours page launcher "Create Contour Deliverable"; palette "Create contours" | "Close Contour Studio" at its top; the page's `← Terrain` | No | First home button | Region "Contour Studio", launcher group "Terrain products" |
-| Profile Workbench | **Expand** on a profile row, desktop only | "Collapse" and "Close" ("Close the profile workbench") | From inside: first press collapses, second closes | Not restored | Region named after the measurement |
+| Contour Studio | Terrain page "Make contours"; home child row "Contours"; Contours page launcher "Create Contour Deliverable"; palette "Create contours" | The page's `← Terrain`; the Contours crumb closes it; on a phone the sheet's "Close Contour Studio" | Closes it | First home button | Region "Contour Studio", launcher group "Terrain products" |
+| Profile Workbench | "Expand" on a profile row, desktop only | "Collapse" and "Close" ("Close the profile workbench") | From inside: first press collapses, second closes | Not restored | Region named after the measurement |
 | Range Workbench | Range page launcher "Open Range Frame Workbench" | None of its own; the page's `← Analyse` | No | First home button | Launcher "Structured Data", region "Range frame workbench" |
-| ResultFocus | **Expand** on a result (the phone's substitute for the Profile Workbench) | `×`, named "Close dialog" | Yes | The opener | Title is the measurement name |
+| ResultFocus | "Expand" on a result (the phone's substitute for the Profile Workbench) | `×`, named "Close dialog" | Yes | The opener | Title is the measurement name |
 
 ### 2.5 Transient surfaces
 
 | Surface | Entered by | Back | Esc | Focus on leaving |
 | --- | --- | --- | --- | --- |
-| Command palette (`ui/CommandPalette.ts`) | Dock **Commands**, Ctrl or Cmd+K | None. Footer text "Esc close" only | Yes, and backdrop click | The opener |
-| Help overlay (`ui/HelpOverlay.ts`) | Dock **Help**, toast "Learn why". No key | "Close", named "Close help" | Yes | The opener |
+| Command palette (`ui/CommandPalette.ts`) | Dock "Commands", Ctrl or Cmd+K | None. Footer text "Esc close" only | Yes, and backdrop click | The opener |
+| Help overlay (`ui/HelpOverlay.ts`) | Dock "Help", toast "Learn why". No key | "Close", named "Close help" | Yes | The opener |
 | Keyboard shortcuts (`ui/ShortcutSheet.ts`) | `?`, palette "Show keyboard shortcuts" | `×`, named "Close shortcuts" | Yes | The opener |
 | Context menu (`main.ts:760`) | Right click on the scene | Menu items only | Yes | The opener |
 
@@ -132,7 +131,7 @@ the palette then takes a dialog. Short questions inside a lab stay dialogs.
 
 The phone layout applies at a width up to 767 px, or a height up to 500 px
 with a coarse pointer (`ui/isMobileDevice.ts:35`). The rail is hidden and the
-bottom sheet (`ui/MobileSheet.ts`) shows the four modes plus **View**, which
+bottom sheet (`ui/MobileSheet.ts`) shows the four modes plus "View", which
 holds the right rail content and has the title "How the scan is drawn: colour,
 point size, rendering, visuals." (`:75`).
 
@@ -168,13 +167,14 @@ point size, rendering, visuals." (`:75`).
 | Objects page | Page "Objects & Space", panel "Object scan" |
 | Rail grabbers | Both "Hide panel" / "Show panel" |
 
-After C3 the right rail reads **View** everywhere a user sees it: its title,
+After C3 the right rail reads "View" everywhere a user sees it: its title,
 the subtitle "How the scan is drawn" (the phone tab's wording), its grabber
 ("Hide View" / "Show View"), the phone launcher, the tour step and the Data
 home row ("In View"). Ids, classes, storage keys and the `Inspector` module
 keep their names. Its sections run appearance (Color by, Visuals Studio,
 Rendering with its navigation group), filters, saved views, then the scan
-facts, and a link row reads "Two-epoch change detection → Analyse".
+facts. Two-epoch change detection has no link row in View; its controls stay
+beside the layers in Data.
 
 | Top view | Palette "Top view" is the `camera.top` preset; context menu "Top view" is the axis-aligned standard view |
 
@@ -182,8 +182,8 @@ facts, and a link row reads "Two-epoch change detection → Analyse".
 
 Every action reachable from more than one persistent surface (dock, NavBar,
 top bar, rails, launcher, palette, Help, context menu, keyboard). The decided
-treatment for every row (CE-NAME-02, CE-ASK-02) is the same: **every copy
-takes the registry label, and no control is removed.** A row with no registry
+treatment for every row (CE-NAME-02, CE-ASK-02) is the same: every copy
+takes the registry label, and no control is removed. A row with no registry
 descriptor gets one in C1 before its copies are relabelled.
 
 The list has 25 rows.
@@ -200,7 +200,7 @@ The list has 25 rows.
 | 8 | Analyse mode (dock `tool.analyse`, no registry title) | Dock "Analyse" (toggles the panel and switches mode); rail tab "Analyse"; phone tab "Analyse". Decided: the dock copy opens the Analyse home |
 | 9 | `analyse.run` "Run terrain analysis" | Analyse home button; Terrain page button; palette |
 | 10 | `analyse.contours` "Create contours" | Terrain page "Make contours" or "Contours"; home child row "Contours"; launcher "Create Contour Deliverable"; palette |
-| 11 | `analyse.flowPulse` | Home row "Flow Pulse" and its "Run Flow Pulse"; palette "Flow Pulse (Field Simulation Lab)"; shelf Focus. With no terrain run it runs terrain first on the lab page |
+| 11 | `analyse.flowPulse` | Home row "Flow Pulse" and its "Run Flow Pulse"; palette "Flow Pulse: drainage paths and catchments"; shelf Focus. With no terrain run it runs terrain first on the lab page |
 | 12 | `analyse.terrainAccess` | Home row "Terrain Access" and its "Run Terrain Access"; palette "Terrain Access (Field Simulation Lab)"; shelf Focus. With no terrain run it runs terrain first on the lab page |
 | 13 | `analyse.observatory` | Home row "Observatory"; palette "Observatory (observation evidence)"; shelf Focus |
 | 14 | Command palette (no registry id) | Dock "Commands"; Ctrl or Cmd+K |
@@ -209,13 +209,13 @@ The list has 25 rows.
 | 17 | `camera.view-*` "<Side> view (axis aligned)" | NavBar Views chips; palette; context menu "Top view", "Front view" |
 | 18 | `camera.orthographic` "Orthographic projection" | NavBar "Ortho"; palette |
 | 19 | `camera.plan-view` "Plan view" | NavBar "Plan"; palette |
-| 20 | `view.save-state` "Save view state" | Right rail "+ Save current view"; key `V`; palette |
+| 20 | `view.save-state` "Save current view" | Right rail "+ Save current view"; key `V`; palette |
 | 21 | `nav.reset` "Reset navigation to defaults" | Right rail "Reset to defaults"; palette |
 | 22 | Theme, "<Theme> theme" | Top bar theme toggle; palette |
 | 23 | `scan.open` "Open scan" | Data home "Open scan"; empty state open button; right rail "+ Add dataset"; palette |
 | 24 | Close a scan (no registry id) | Dock "Close"; layer row `×` with "Close this scan?" |
 | 25 | `session.export` "Save session" and `session.open` "Open session" | Measure panel "Save session" and "Open session" (`.olvsession`); Export mode; palette |
-| 26 | `report.pdf` "Report PDF" | Export panel report button; palette (default template) |
+| 26 | `report.pdf` "Scan report (PDF)" | Export panel report button; palette (default template) |
 
 The dock's Probe (`tool.probe`) has no registry descriptor, so the Tools
 launcher skips it (`ui/toolLauncher.ts:115`). It is reachable from the dock
@@ -281,7 +281,7 @@ which visits every route and workspace the fixture reaches at 1440×900 and
 
 | # | Was | Now |
 | --- | --- | --- |
-| D1, P1 | Command palette with no close control | A visible **Close** control named "Close command palette" |
+| D1, P1 | Command palette with no close control | A visible "Close" control named "Close command palette" |
 | D2 | Rail page with the rail collapsed | The location bar in the top bar shows the path and a Back that names its destination |
 | P2 | Tool page with the sheet at peek | The location bar heads the sheet in every detent, with its Back |
 
@@ -302,10 +302,11 @@ The desktop has 0 dead ends and the phone has 0.
 ## 6. Panel pressure inventory
 
 Each visible element is assigned one surface role from
-[PRINCIPLES.md](PRINCIPLES.md#surface-roles). Codes: **LR** left rail,
-**CTX** context tool panel, **VP** viewport, **RS** right side, **SS** status
-strip, **WS** workspace page, **MOD** modal, **TT** tooltip. No status strip
-exists yet, so every SS element currently lives somewhere else.
+[PRINCIPLES.md](PRINCIPLES.md#surface-roles). Codes: LR left rail,
+CTX context tool panel, VP viewport, RS right side, SS status
+strip, WS workspace page, MOD modal, TT tooltip. The
+assignments are from the C0 baseline, before the state strip (CE-STRIP) existed,
+so every SS element then lived somewhere else.
 
 ### 6.1 Left rail
 
@@ -333,10 +334,10 @@ exists yet, so every SS element currently lives somewhere else.
 | Terrain | Dataset Story, evidence details, surface model stats, all metrics | WS |
 | Terrain | Not-survey-grade footer | SS |
 | Contours | Launcher, derived layers | CTX |
-| Contours | "Contours in 3D": Show, Index emphasis, Opacity, Lift (`ui/AnalysePanel.ts:1310`) | RS |
+| Contours | "Contours in 3D": Shown or Hidden, Opacity, Lift, Index lines, Reset (`ui/contourLayerCard.ts`) | RS |
 | Contours | Deliverable: contours, DEM, intelligence report | CTX |
 | Contours | Report metadata dialog | MOD |
-| Objects | Override, planes, space measures, Report PDF, floor plan | CTX |
+| Objects | Override, planes, space measures, Space or Object report (PDF), floor plan | CTX |
 | Objects | Capture quality | SS |
 | Features, Range | Launchers | CTX; the Range Workbench is WS |
 | Export home | Format, compression, classification, CRS choice, summary, Export, products, images, report | CTX |
@@ -382,27 +383,27 @@ exists yet, so every SS element currently lives somewhere else.
 
 ### 6.4 Mixed responsibilities
 
-- **Right rail.** Of about fourteen blocks, four are drawing settings (Color
+- Right rail. Of about fourteen blocks, four are drawing settings (Color
   by, Visuals Studio, Rendering, trim). The rest are status facts (Dataset
   Intelligence, Layer Health, Detail, Provenance, Coordinate system, Scan
   report, Session stats), task controls (two filters, two overrides,
   navigation preferences) and saved views.
-- **Data home layers.** A task selection list that also holds change
+- Data home layers. A task selection list that also holds change
   detection, an analysis with its own download.
-- **Rendering section.** Holds navigation preferences, which change input,
+- Rendering section. Holds navigation preferences, which change input,
   not drawing.
-- **Measure page.** Holds session file export and open, which belong to
+- Measure page. Holds session file export and open, which belong to
   Export.
-- **Analyse pages.** Contours holds drawing settings ("Contours in 3D") and
+- Analyse pages. Contours holds drawing settings ("Contours in 3D") and
   exports that repeat Export mode; Terrain packs workspace-page evidence into
   the rail.
-- **Classes page.** Holds a drawing setting (colourblind-safe colours).
-- **Data home rows.** "Source and metadata" and "Layer Health" are status facts
+- Classes page. Holds a drawing setting (colourblind-safe colours).
+- Data home rows. "Source and metadata" and "Layer Health" are status facts
   shown only as links to the right rail.
-- **Analyse home.** A task selection list with an inline run.
-- **Labs.** Each is a workspace presented as a modal, with drawing toggles
+- Analyse home. A task selection list with an inline run.
+- Labs. Each is a workspace presented as a modal, with drawing toggles
   inside it.
-- **Export home.** Holds status facts (export health, no-CRS note) and a CRS
+- Export home. Holds status facts (export health, no-CRS note) and a CRS
   choice that repeats the right rail override.
 
 Repeated elements, besides the actions in section 4: CRS facts (right rail,
@@ -422,10 +423,10 @@ inline in five places with no single home.
 | Processing | Per-runner state only (Observatory runner phase, `resultSignals` lab runs, the streaming coordinator); the terrain runner has no public phase getter | Missing |
 | Review and blocked count, worst glyph | Per-analysis statuses from `analysisRows` (`process/analysisStatus.ts:129`); no count or worst-state aggregate | Partial |
 
-Dataset name, processing, and the review and blocked count each need a
-provider before C4. Layer basis needs its owner moved out of the right
-rail card. None of this may grow `main.ts` or derive values in the
-presentation layer (CE-STRIP-00).
+At the baseline, dataset name, processing, and the review and blocked count
+each needed a provider, and layer basis needed its owner moved out of the right
+rail card; §7.1 lists the providers built for C4. None of this may grow
+`main.ts` or derive values in the presentation layer (CE-STRIP-00).
 
 A second glyph collision exists besides `blocked` and `withheld` in
 `ui/stateChip.ts:43`: the three reconstructed-origin states in
@@ -488,8 +489,8 @@ What the baseline shows:
   Tools home, so it revisits a surface.
 - J4 reads no location outside the rail with the rail collapsed and a
   workspace open, and needs three rail interactions (open the rail, Back
-  twice). It does not yet meet the C2 condition of succeeding without the
-  rail.
+  twice). At the baseline it did not meet the C2 condition of succeeding
+  without the rail; the C2 result is below.
 - J5 succeeds with no clicks on this fixture because the right rail is open by
   default and the Layer Health card states the missing datum in text. The
   card sits under the title "Scan Intelligence".

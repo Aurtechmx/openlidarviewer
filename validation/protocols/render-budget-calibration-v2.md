@@ -8,7 +8,7 @@ is recorded as FAIL; a run whose precondition is not met is recorded as VOID.
 ## Why a v2
 
 The v1 A/B (`render-budget-calibration-v1.md`, records
-`validation/performance/render-budget-calibration/2026-09-27-8a644fb5-mbp-local-v1-{A,B}.json`)
+`validation/performance/render-budget-calibration/2026-09-27-8a644fb5-*-v1-{A,B}.json`)
 failed and was inconclusive: on the Apple M3 Max the warm-up picked level 0 in
 all 70 calibrated runs, so both arms ran the same starting level and the test
 measured noise. v2 asks the v1 question under conditions where the warm-up has

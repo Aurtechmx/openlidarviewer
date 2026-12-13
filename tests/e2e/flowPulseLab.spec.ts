@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 import { dropDenseGridPly, firePaletteAction, openAnalysePanel as openAnalyse, closeScanFromDock, clickTaskBack } from './helpers';
 
 /**
- * Flow Pulse (Field Simulation Lab) — run, switch conditioning, click-to-pulse
+ * Flow Pulse — run, switch conditioning, click-to-pulse
  * and catchment on the keyboard-/pointer-accessible result grid, the flow
  * accumulation overlay toggle, and the refusal states. The pure pieces (cell
  * math, the click honesty guard, the overlay buffers) are unit-tested;
@@ -13,7 +13,7 @@ import { dropDenseGridPly, firePaletteAction, openAnalysePanel as openAnalyse, c
  */
 
 async function openFlowPulse(page: Page): Promise<void> {
-  await firePaletteAction(page, 'Flow Pulse', 'Flow Pulse (Field Simulation Lab)');
+  await firePaletteAction(page, 'Flow Pulse', 'Flow Pulse: drainage paths and catchments');
   await expect(page.locator('.olv-analyse-page[data-page="flow-pulse"]')).toBeVisible();
 }
 
@@ -30,6 +30,102 @@ async function loadScanAndAnalyse(page: Page): Promise<void> {
     timeout: 20_000,
   });
 }
+
+
+/**
+ * Hold or release the jobs sent to the field simulation worker. While held, a
+ * job never reaches the worker, so the lab stays on its waiting line long
+ * enough to press Cancel.
+ */
+async function installWorkerHold(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const w = window as unknown as { __holdFieldSim: boolean; __fieldSimWorkers: number; __fieldSimStopped: number; Worker: typeof Worker };
+    w.__holdFieldSim = false;
+    w.__fieldSimWorkers = 0;
+    w.__fieldSimStopped = 0;
+    const Real = w.Worker;
+    w.Worker = class extends Real {
+      private readonly field: boolean;
+      constructor(url: string | URL, opts?: WorkerOptions) {
+        super(url, opts);
+        this.field = String(url).includes('fieldSimulationWorker');
+        if (this.field) w.__fieldSimWorkers += 1;
+      }
+      override postMessage(message: unknown, transfer?: unknown): void {
+        if (this.field && w.__holdFieldSim) return;
+        super.postMessage(message, transfer as Transferable[]);
+      }
+      override terminate(): void {
+        if (this.field) w.__fieldSimStopped += 1;
+        super.terminate();
+      }
+    };
+  });
+}
+const holdWorker = (page: Page, on: boolean): Promise<void> =>
+  page.evaluate((v) => { (window as unknown as { __holdFieldSim: boolean }).__holdFieldSim = v; }, on);
+const workerCounts = (page: Page): Promise<{ made: number; stopped: number }> =>
+  page.evaluate(() => {
+    const w = window as unknown as { __fieldSimWorkers: number; __fieldSimStopped: number };
+    return { made: w.__fieldSimWorkers, stopped: w.__fieldSimStopped };
+  });
+
+test('a run works in a background worker; Cancel keeps the result from before and says so', async ({ page }) => {
+  await installWorkerHold(page);
+  await page.goto('/?test=1');
+  await loadScanAndAnalyse(page);
+  await openFlowPulse(page);
+  const labPage = page.locator('.olv-analyse-page[data-page="flow-pulse"]');
+  await expect(labPage.locator('.olv-flow-grid-canvas')).toBeVisible({ timeout: 30_000 });
+  // The first run went through the worker, not the page.
+  expect((await workerCounts(page)).made).toBe(1);
+  await expect(labPage.locator('.olv-flow-run-note')).toBeHidden();
+
+  // Trace a path, so there is something a cancelled run must leave alone.
+  const grid = labPage.locator('.olv-flow-grid-canvas');
+  const box = await grid.boundingBox();
+  if (!box) throw new Error('grid canvas has no box');
+  await grid.click({ position: { x: box.width / 2, y: box.height / 2 } });
+  await expect(labPage.locator('.olv-flow-selection')).toContainText('Path cells', { timeout: 5_000 });
+
+  const rawBtn = labPage.locator('.olv-flow-cond-btn', { hasText: 'Raw terrain' });
+  const floodBtn = labPage.locator('.olv-flow-cond-btn', { hasText: 'Priority-Flood conditioned' });
+  await holdWorker(page, true);
+  await rawBtn.click();
+  await expect(labPage.locator('.olv-flow-busy')).toBeVisible();
+  await expect(labPage.locator('.olv-flow-run-status')).toHaveText('Sending the ground surface to the background.');
+  // The stage track shows the run: moving dashes lead into Flow routed.
+  await expect(labPage.locator('.olv-lt-stages .olv-lt-line.is-running')).toHaveCount(1);
+  const cancel = labPage.locator('.olv-flow-run-cancel');
+  await expect(cancel).toHaveText('Cancel');
+  await expect(cancel).toHaveClass(/olv-lt-quiet/);
+  await cancel.click();
+
+  await expect(labPage.locator('.olv-flow-busy')).toHaveCount(0);
+  await expect(labPage.locator('.olv-flow-run-note')).toHaveText('Run cancelled. The result shown is the one from before.');
+  await expect(labPage.locator('.olv-flow-live')).toHaveText('Run cancelled. The result shown is the one from before.');
+  await expect(floodBtn).toHaveAttribute('aria-pressed', 'true');
+  await expect(rawBtn).toHaveAttribute('aria-pressed', 'false');
+  await expect(labPage.locator('.olv-story-card')).toContainText('priority-flood');
+  await expect(labPage.locator('.olv-flow-selection')).toContainText('Path cells');
+  await expect(labPage.locator('.olv-lt-stages .olv-lt-line.is-running')).toHaveCount(0);
+  expect((await workerCounts(page)).stopped).toBe(1);
+
+  // The next run starts a new worker and finishes.
+  await holdWorker(page, false);
+  await rawBtn.click();
+  await expect(rawBtn).toHaveAttribute('aria-pressed', 'true', { timeout: 10_000 });
+  await expect(labPage.locator('.olv-story-card')).not.toContainText('priority-flood', { timeout: 10_000 });
+  await expect(labPage.locator('.olv-flow-run-note')).toBeHidden();
+  expect((await workerCounts(page)).made).toBe(2);
+
+  // Closing the scan during a run stops its worker.
+  await holdWorker(page, true);
+  await floodBtn.click();
+  await expect(labPage.locator('.olv-flow-busy')).toBeVisible();
+  await closeScanFromDock(page);
+  await expect.poll(async () => (await workerCounts(page)).stopped).toBe(2);
+});
 
 test('without a ground surface: one click runs terrain first on the lab page, then shows the map', async ({ page }) => {
   await page.goto('/?test=1');
@@ -96,7 +192,7 @@ test('run, conditioning, click-to-pulse, catchment, keyboard path, and the overl
     const w = window as unknown as { __emblemSeen: string | null };
     w.__emblemSeen = null;
     const obs = new MutationObserver(() => {
-      const scan = document.querySelector('.olv-flow-busy .olv-busy-scan--emblem');
+      const scan = document.querySelector('.olv-flow-busy .olv-busy-scan--run');
       if (!scan) return;
       w.__emblemSeen = scan.getAttribute('aria-hidden');
       obs.disconnect();

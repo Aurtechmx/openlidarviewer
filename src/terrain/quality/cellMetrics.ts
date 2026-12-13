@@ -35,7 +35,8 @@ export interface CellMetricsSummary {
    */
   readonly footprintCellCount: number;
   /**
-   * Ground returns / m² over the ground surface's covered footprint:
+   * Ground returns / m² over the ground surface's covered footprint, its
+   * measured and interpolated cells together:
    * Σ counts · countScale / (footprint cells × cell area). The footprint is the
    * covered extent of the surface, not the set of cells that happen to hold a
    * sampled point, so the figure does not rise as the analysed sample thins.

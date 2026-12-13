@@ -114,6 +114,8 @@ export interface CrsOverride {
     readonly extent?: readonly [number, number, number];
     readonly min?: readonly [number, number, number];
     readonly digest?: string;
+    /** Whole-file SHA-256 of a local source; set on records keyed by it. */
+    readonly sha256?: string;
     readonly catalogItem?: {
       readonly id: string;
       readonly bbox: readonly [number, number, number, number];
@@ -186,6 +188,10 @@ export function _resetSuppressionLatchForTesting(): void {
  * truncated so the storage stays bounded.
  */
 export function keyForDataset(name: string): string {
+  // Local sources are stored under `sha256:<hex>` (see CrsService
+  // keyForSourceSha256). Records under a bare name key, from earlier versions
+  // or from streamed and catalogue sources, are read as before; for a local
+  // file they are offered as a suggestion only.
   return name.trim().toLowerCase().slice(0, 200);
 }
 
@@ -201,13 +207,14 @@ export function getOverride(datasetKey: string): CrsOverride | undefined {
 /**
  * Set or replace the override for a dataset. Touching the entry
  * refreshes its `updatedAt`, so frequently-used datasets stay in
- * the store under LRU eviction.
+ * the store under LRU eviction. Returns whether the record was written: false
+ * when the store is unavailable or the browser refused the write.
  */
 export function setOverride(
   datasetKey: string,
   override: Omit<CrsOverride, 'updatedAt'>,
-): void {
-  if (isSuppressed()) return;
+): boolean {
+  if (isSuppressed()) return false;
   const envelope = safeLoad() ?? { version: SCHEMA_VERSION, entries: [] };
   const now = Date.now();
   const next: CrsOverride = { ...override, updatedAt: now };
@@ -218,17 +225,21 @@ export function setOverride(
     .sort((a, b) => b.override.updatedAt - a.override.updatedAt)
     .slice(0, MAX_ENTRIES);
 
-  safeSave({ version: SCHEMA_VERSION, entries: updated });
+  return safeSave({ version: SCHEMA_VERSION, entries: updated });
 }
 
-/** Clear a single dataset's override. No-op when none is set. */
-export function clearOverride(datasetKey: string): void {
-  if (isSuppressed()) return;
+/**
+ * Clear a single dataset's override. Returns whether the store now holds no
+ * record for it: true when none was set, false when the store is unavailable
+ * or the write failed (the record may then return on the next open).
+ */
+export function clearOverride(datasetKey: string): boolean {
+  if (isSuppressed()) return false;
   const envelope = safeLoad();
-  if (!envelope) return;
+  if (!envelope) return true;
   const entries = envelope.entries.filter((e) => e.key !== datasetKey);
-  if (entries.length === envelope.entries.length) return;
-  safeSave({ version: SCHEMA_VERSION, entries });
+  if (entries.length === envelope.entries.length) return true;
+  return safeSave({ version: SCHEMA_VERSION, entries });
 }
 
 /** Wipe every override. Used by the Inspector's "Reset CRS overrides" affordance. */
@@ -280,13 +291,16 @@ function safeLoad(): StoredEnvelope | null {
   }
 }
 
-function safeSave(envelope: StoredEnvelope): void {
+/** Write the envelope; false when the browser refused it (quota exceeded, storage disabled). */
+function safeSave(envelope: StoredEnvelope): boolean {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(envelope));
+    return true;
   } catch {
-    // Quota exceeded or storage disabled — silently disable the store
-    // for the rest of the session so we don't spam errors.
+    // Quota exceeded or storage disabled: disable the store for the rest of
+    // the session so we don't spam errors. The caller is told the write failed.
     _disabled = true;
+    return false;
   }
 }
 

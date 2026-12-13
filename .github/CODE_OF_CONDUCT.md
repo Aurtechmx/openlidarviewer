@@ -1,9 +1,9 @@
-# Code of Conduct
+# Code of conduct
 
 ## Our pledge
 
-We want OpenLiDARViewer to be a welcoming, harassment-free project for
-everyone, regardless of background, identity, or experience level.
+We want OpenLiDARViewer to be free of harassment and open to everyone,
+whatever their background, identity or experience level.
 
 ## Expected behavior
 
@@ -27,7 +27,7 @@ project in public spaces.
 
 ## Enforcement
 
-Report unacceptable behavior to **info@aurtech.mx**. Reports are reviewed
+Report unacceptable behavior to info@aurtech.mx. Reports are reviewed
 in private. Maintainers may remove, edit, or reject contributions, or take
 other appropriate action.
 

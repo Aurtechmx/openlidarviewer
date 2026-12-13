@@ -154,6 +154,19 @@ describe('sheetMeasurements', () => {
     expect(out[0]).toMatchObject({ value: '1.00 m', grade: 'green', support: 'Supported', closed: false });
   });
 
+  it('places work stored in the file frame where the same work stored in the project frame is', () => {
+    const placed = { ...(viewer([
+      { ...m('local', 'L1'), points: [[25, 0, 0], [30, 0, 0]], owner: { layerId: 'L1', frame: 'source-local' } } as Measurement,
+      { ...m('project', 'L1'), points: [[1025, 0, 0], [1030, 0, 0]] } as Measurement,
+      { ...m('picked', 'L1', ['L1']), points: [[1025, 0, 0], [1030, 0, 0]], owner: { layerId: 'L1', frame: 'source-local' } } as Measurement,
+    ], [
+      { id: 'A', localPosition: { x: 25, y: 0, z: 0 }, owner: { layerId: 'L1', frame: 'source-local' } } as unknown as Annotation,
+      { id: 'B', localPosition: { x: 1025, y: 0, z: 0 }, owner: { layerId: 'L1', frame: 'project' } } as unknown as Annotation,
+    ]) as object), layerProjectOffset: () => [1000, 0, 0] } as never;
+    expect(sheetMeasurements(placed, L1).map((x) => x.points[0])).toEqual([[1025, 0, 0], [1025, 0, 0], [1025, 0, 0]]);
+    expect(sheetAnnotations(placed, L1).map((a) => a.localPosition.x)).toEqual([1025, 1025]);
+  });
+
   it('leaves unowned work off when several scans are open', () => {
     expect(names([m('free'), m('mine', 'L1')], both)).toEqual(['mine']);
   });
