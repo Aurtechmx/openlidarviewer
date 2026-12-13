@@ -1,8 +1,9 @@
-# OpenLiDARViewer v0.7.2
+# OpenLiDARViewer v0.7.3
 
-Released on 2026-12-12. The version DOI is https://doi.org/10.5281/zenodo.25102988.
+Released on 2026-12-13. The version DOI is https://doi.org/10.5281/zenodo.25102988.
 
-These notes list what changed since v0.7.1. v0.7.1 release notes:
+These notes list what changed since v0.7.1. v0.7.2 was tagged and not
+released; its changes are in this release. v0.7.1 release notes:
 [RELEASE_NOTES_v0.7.1.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.1/docs/releases/RELEASE_NOTES_v0.7.1.md).
 The license is AGPL-3.0-only; releases through v0.6.6 remain available
 under MIT.
@@ -118,11 +119,12 @@ profiles.
 - A point list CSV with empty fields keeps its columns, and skips records with missing coordinates with a warning.
 - A failed file open names a compressed file or archive in one sentence.
 - The offline copy includes the sheet typefaces and the browser check script.
-- SHA256SUMS is attested; see [REPRODUCIBILITY_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/REPRODUCIBILITY_v0.7.2.md).
+- SHA256SUMS is attested; see [REPRODUCIBILITY_v0.7.3.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.3/docs/releases/REPRODUCIBILITY_v0.7.3.md).
 - Dependencies: three 0.187.0, proj4 2.23.0 and loaders.gl 4.5.5; pdfjs-dist 6.5.438 added for the export preview.
 
 ## Fixes
 
+- The Flow Pulse and Terrain Access map no longer redraws on a one-pixel width change, which could keep the panel moving in some browsers.
 - Terrain exports (DEM package, contour deliverable, map sheet, terrain report and contour files) state the up axis the analysis used and whether it came from metadata, the point layout or the glTF specification.
 - Contour Studio says to set the CRS for scans in a declared local frame.
 - The Classic map sheet turns its north arrow to true north on a projected CRS and prints the angle from grid north, as the Light and Dark sheets do.
@@ -174,7 +176,7 @@ profiles.
 
 ## Changes you may notice
 
-- A terrain run whose ground came from the SMRF filter, not the producer's class 2, is graded Preview, not Good, in the terrain report, the Dataset Story and the exports. The reason is in [Known limitations](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/KNOWN_LIMITATIONS_v0.7.2.md#the-ground-filter-loses-ground-on-curved-terrain).
+- A terrain run whose ground came from the SMRF filter, not the producer's class 2, is graded Preview, not Good, in the terrain report, the Dataset Story and the exports. The reason is in [Known limitations](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.3/docs/releases/KNOWN_LIMITATIONS_v0.7.3.md#the-ground-filter-loses-ground-on-curved-terrain).
 - A delivered tile that still has unclassified points reads Review after a terrain run, because the ground filter built its DTM.
 - RMSEz rows are labelled "Random hold-out RMSEz" and defined as the error at held-out scan points, not at independent check points.
 - Switching the active scan, editing classes on a scan a run read, changing the coordinate system or moving the clip box marks the terrain result out of date. Its exports, contours and lab results are held until Analyse runs again.
@@ -191,4 +193,4 @@ profiles.
 - The Spanish, Portuguese, French and German sheets have not yet been reviewed by a geomatics specialist; each sheet says so.
 - Contour Studio exports are marked as previews when the terrain check grades the data as caution; the line under the map sheet button gives the reason and the step that would make them Ready.
 
-[KNOWN_LIMITATIONS_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/KNOWN_LIMITATIONS_v0.7.2.md) lists the limits of this build. The validation record is [VALIDATION_REPORT_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/VALIDATION_REPORT_v0.7.2.md), and the dated history is in [CHANGELOG.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/CHANGELOG.md).
+[KNOWN_LIMITATIONS_v0.7.3.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.3/docs/releases/KNOWN_LIMITATIONS_v0.7.3.md) lists the limits of this build. The validation record is [VALIDATION_REPORT_v0.7.3.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.3/docs/releases/VALIDATION_REPORT_v0.7.3.md), and the dated history is in [CHANGELOG.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.3/CHANGELOG.md).

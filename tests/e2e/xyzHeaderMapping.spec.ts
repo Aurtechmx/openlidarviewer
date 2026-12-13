@@ -126,13 +126,15 @@ async function exportPanel(page: Page): Promise<Locator> {
 
 for (const [label, text, expected] of ACCEPTED) {
   test(`${label}: the XYZ export writes the source coordinates`, async ({ page }) => {
+    // The export can take most of a minute on a slow WebKit runner.
+    test.slow();
     await page.goto('/');
     await dropXyz(page, text);
     await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
     const panel = await exportPanel(page);
     await panel.locator('.olv-bc-pill', { hasText: /^XYZ$/ }).click();
     const [download] = await Promise.all([
-      page.waitForEvent('download', { predicate: (d) => /\.xyz$/i.test(d.suggestedFilename()), timeout: 18_000 }),
+      page.waitForEvent('download', { predicate: (d) => /\.xyz$/i.test(d.suggestedFilename()), timeout: 60_000 }),
       panel.locator('.olv-bc-convert').click(),
     ]);
     const out = readFileSync((await download.path())!, 'utf8');

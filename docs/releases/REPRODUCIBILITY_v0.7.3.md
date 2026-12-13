@@ -1,6 +1,6 @@
-# Reproducibility: OpenLiDARViewer 0.7.2
+# Reproducibility: OpenLiDARViewer 0.7.3
 
-Released on 2026-12-12. The version DOI is https://doi.org/10.5281/zenodo.25102988.
+Released on 2026-12-13. The version DOI is https://doi.org/10.5281/zenodo.25102988.
 
 ## Baseline
 
@@ -13,7 +13,7 @@ validation baseline, carried forward, so its `snapshot.json` names candidate
 version 0.6.2 and its copied `CITATION.cff` the 0.6.2 release date. Later
 releases did not re-run it, so its defect registry, portability record and build
 identity are the 0.6.2 ones. Its checks still hold on its own bytes
-(`npm run validation:snapshot:verify`); it is a baseline this release inherits, not a 0.7.2 run.
+(`npm run validation:snapshot:verify`); it is a baseline this release inherits, not a 0.7.3 run.
 
 ## Toolchain
 
@@ -35,7 +35,7 @@ now direct runtime dependencies, and `@fontsource-variable/inter` was removed.
 ## Evidence identity
 
 Test counts, the browser matrix and package digests are in
-`test-evidence-v0.7.2.json`, the test record for this release. It is attached to the GitHub release with `gate.log`,
+`test-evidence-v0.7.3.json`, the test record for this release. It is attached to the GitHub release with `gate.log`,
 `gate.log.sha256`, `sbom.json`, the release manifest and `SHA256SUMS`. It names
 the tagged commit and the SHA-256 of the lockfile and the SBOM it measured.
 Check the log with `shasum -a 256 -c gate.log.sha256`, and the archives against

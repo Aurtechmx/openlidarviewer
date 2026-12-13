@@ -73,7 +73,7 @@ browser uploads no data.
 ## Verifying a published release
 
 ```bash
-git checkout v0.7.2
+git checkout v0.7.3
 nvm use && npm ci
 OLV_GATE_MODE=release npm run gate
 ```

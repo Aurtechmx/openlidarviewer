@@ -1,6 +1,6 @@
-# Validation report: OpenLiDARViewer v0.7.2
+# Validation report: OpenLiDARViewer v0.7.3
 
-Released on 2026-12-12. The version DOI is https://doi.org/10.5281/zenodo.25102988. v0.7.1 report:
+Released on 2026-12-13. The version DOI is https://doi.org/10.5281/zenodo.25102988. v0.7.1 report:
 [VALIDATION_REPORT_v0.7.1.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.1/docs/releases/VALIDATION_REPORT_v0.7.1.md).
 
 Workflows were checked in the packaged build on the public Virginia Tech
@@ -9,13 +9,13 @@ https://doi.org/10.5069/G9NZ85W7).
 
 ## Baseline
 
-v0.7.2 develops from v0.7.1, tag `v0.7.1`, commit
+v0.7.3 develops from v0.7.1, tag `v0.7.1`, commit
 `1efd64f6703abcc81b7e9c6e8ebd67ff2e43a3a2`.
 
 ## Test record
 
 Test counts, the browser matrix and package digests are in
-`test-evidence-v0.7.2.json`, the test record for this release. It is
+`test-evidence-v0.7.3.json`, the test record for this release. It is
 attached to the GitHub release with `gate.log`, `SHA256SUMS` and the SBOM.
 
 ## What was compared since v0.7.1
@@ -79,5 +79,5 @@ validation against ground truth). No claim changed level since v0.7.1.
   checks. Speed and memory figures come from one machine and do not apply to
   other hardware.
 
-[KNOWN_LIMITATIONS_v0.7.2.md](KNOWN_LIMITATIONS_v0.7.2.md) lists
+[KNOWN_LIMITATIONS_v0.7.3.md](KNOWN_LIMITATIONS_v0.7.3.md) lists
 each limit with what it discloses.

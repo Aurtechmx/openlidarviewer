@@ -20,7 +20,7 @@ const OLD_NOTES = 'RELEASE_NOTES_v0.7.0.md';
 const MIB = 1024 * 1024;
 
 describe('documented caps match the code', () => {
-  const limits = doc('KNOWN_LIMITATIONS_v0.7.2.md');
+  const limits = doc('KNOWN_LIMITATIONS_v0.7.3.md');
   const sessionCaps = (text: string): void => {
     expect(text).toContain(`${MAX_FRAME_LAYERS} frame layers`);
     expect(text).toContain(`${MAX_SESSION_MEASUREMENTS.toLocaleString('en-US')} measurements`);

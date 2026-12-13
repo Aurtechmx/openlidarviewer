@@ -1,4 +1,4 @@
-# Dependencies (v0.7.2)
+# Dependencies (v0.7.3)
 
 This is the committed dependency baseline for OpenLiDARViewer. The tables below
 state the ranges in `package.json` and the versions in the committed
@@ -18,11 +18,11 @@ not reach the deployed app or the production component set.
 
 | Field | Value |
 |---|---|
-| Release line | v0.7.2 |
+| Release line | v0.7.3 |
 | Canonical Node | 22.18.0 (`.nvmrc`) |
 | Canonical npm | 10.9.3 (`package.json` `packageManager`) |
 | `package-lock` lockfileVersion | 3 |
-| SBOM | CycloneDX 1.6, root `openlidarviewer@0.7.2`, 49 components besides the root (`--omit dev --package-lock-only`) |
+| SBOM | CycloneDX 1.6, root `openlidarviewer@0.7.3`, 49 components besides the root (`--omit dev --package-lock-only`) |
 
 The CycloneDX bill of materials for the production dependency set is in
 [sbom.json](../../sbom.json). Licences are credited in

@@ -57,7 +57,7 @@ This page lists the main documents. The full set is in the directory listing.
 | [benchmarks.md](benchmarks.md) | Field measurements from opening real scans. Not a formal benchmark suite. |
 | [architecture/heavy-cloud-native.md](architecture/heavy-cloud-native.md) | How very large clouds are handled without loading them whole. |
 | [project/CLAIMS_AND_LIMITATIONS.md](project/CLAIMS_AND_LIMITATIONS.md) | The claims the project makes, and the ones it does not. |
-| [releases/KNOWN_LIMITATIONS_v0.7.2.md](releases/KNOWN_LIMITATIONS_v0.7.2.md) | Known limitations as of the current release. |
+| [releases/KNOWN_LIMITATIONS_v0.7.3.md](releases/KNOWN_LIMITATIONS_v0.7.3.md) | Known limitations as of the current release. |
 
 ## Scientific validation and evidence
 
@@ -114,9 +114,9 @@ in [releases/archive/](releases/archive/). The current set is linked below.
 
 | Document | What it covers |
 | --- | --- |
-| [releases/RELEASE_NOTES_v0.7.2.md](releases/RELEASE_NOTES_v0.7.2.md) | What changed in the current release. |
-| [releases/VALIDATION_REPORT_v0.7.2.md](releases/VALIDATION_REPORT_v0.7.2.md) | The evidence standing behind that release. |
-| [releases/REPRODUCIBILITY_v0.7.2.md](releases/REPRODUCIBILITY_v0.7.2.md) | How to rebuild the release and reproduce its figures. |
+| [releases/RELEASE_NOTES_v0.7.3.md](releases/RELEASE_NOTES_v0.7.3.md) | What changed in the current release. |
+| [releases/VALIDATION_REPORT_v0.7.3.md](releases/VALIDATION_REPORT_v0.7.3.md) | The evidence standing behind that release. |
+| [releases/REPRODUCIBILITY_v0.7.3.md](releases/REPRODUCIBILITY_v0.7.3.md) | How to rebuild the release and reproduce its figures. |
 | [RELEASE_NOTES_v0.7.1.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.1/docs/releases/RELEASE_NOTES_v0.7.1.md) | The published v0.7.1 release, on its tag. Its validation report, reproducibility record and known limitations sit beside it there. |
 | [RELEASE_NOTES_v0.7.0.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.0/docs/releases/RELEASE_NOTES_v0.7.0.md) | The published v0.7.0 release, on its tag. Its validation report, reproducibility record and known limitations sit beside it there. |
 | [release/RELEASE_ASSETS.md](release/RELEASE_ASSETS.md) | What ships with a release, and how each asset is produced. |

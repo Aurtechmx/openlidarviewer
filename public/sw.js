@@ -40,7 +40,7 @@ const CACHE_PREFIX = 'olv-shell-';
 // release verifier can machine-check the version by grep. Must stay prefixed
 // with CACHE_PREFIX's value; `lint:release-sync` enforces the version part on
 // release.
-const VERSION = 'olv-shell-0.7.2';
+const VERSION = 'olv-shell-0.7.3';
 // The build replaces this empty value with a digest of the build's
 // sw-precache.json (scripts/lib/swBuildStamp.mjs). Two builds of one version
 // with different files then ship different workers and different cache names,
@@ -67,8 +67,8 @@ const SHELL = [
 // persisted opt-in: a worker cannot read the page's localStorage, so an
 // updated worker re-precaches on activate when any OLV offline cache exists.
 const OFFLINE_SUFFIX = '-offline';
-// Cache names end with '@' and the scope path: 'olv-shell-0.7.2+<build>@/a/'
-// and 'olv-shell-0.7.2+<build>@/a/-offline'. Names without '@' come from
+// Cache names end with '@' and the scope path: 'olv-shell-0.7.3+<build>@/a/'
+// and 'olv-shell-0.7.3+<build>@/a/-offline'. Names without '@' come from
 // workers before this scheme; any scope may read them as a fallback and retire them.
 // The previous build's caches stay until this build's offline copy is complete
 // (see precacheBuild and activate).

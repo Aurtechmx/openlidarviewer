@@ -4,13 +4,15 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ## [Unreleased]
 
-## [0.7.2] - 2026-12-12
+## [0.7.3] - 2026-12-13
 
 Released with the version DOI https://doi.org/10.5281/zenodo.25102988.
 The limits of this release are in
-[KNOWN_LIMITATIONS_v0.7.2.md](docs/releases/KNOWN_LIMITATIONS_v0.7.2.md),
+[KNOWN_LIMITATIONS_v0.7.3.md](docs/releases/KNOWN_LIMITATIONS_v0.7.3.md),
 and methods and test results are in
-[VALIDATION_REPORT_v0.7.2.md](docs/releases/VALIDATION_REPORT_v0.7.2.md).
+[VALIDATION_REPORT_v0.7.3.md](docs/releases/VALIDATION_REPORT_v0.7.3.md).
+
+v0.7.2 was tagged on 2026-12-12 and not released. Its changes are listed here.
 
 ### Added
 
@@ -132,6 +134,7 @@ and methods and test results are in
 
 ### Fixed
 
+- The Flow Pulse and Terrain Access map no longer redraws on a one-pixel width change, which could keep the panel moving in some browsers.
 - Switching the active scan, editing classes on a scan a run read, changing the coordinate system or moving the clip box marks the terrain result out of date. Its exports, contours and lab results are held until Analyse runs again, and the Terrain page, the Analyse rows, Contour Studio, the Export review, the Dataset Story, Process Studio and the Inspector name the cause. A class edit on a scan the run did not read leaves the result current.
 - Making the analysed scan active again brings its result back, current if nothing it read has changed. While another scan is active, the Analyse pages treat it as not analysed.
 - Flow Pulse runs and Terrain Access routes belong to the terrain surface they were built on. Results lists them as Out of date, and hides them in 3D, while that surface is not current; they come back when it is. A class edit, a coordinate system change or a new terrain run removes them.

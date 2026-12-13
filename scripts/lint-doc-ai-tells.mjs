@@ -49,7 +49,7 @@ import { isCliEntry } from './lib/isCliEntry.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
-/** The release these docs describe, as major.minor.patch ("0.7.2"). */
+/** The release these docs describe, as major.minor.patch ("0.7.3"). */
 function currentVersion(root = ROOT) {
   try {
     const v = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version;

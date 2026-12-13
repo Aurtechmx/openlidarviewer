@@ -34,7 +34,7 @@ const BUDGETS = [
   { prefix: 'vendor-pdf', maxKiB: 512 },            // ~366 KiB measured with the drainage sheet wired in
   { prefix: 'vendor-fontkit', maxKiB: 800 },
   // The export preview's pane carries pdf.js (lazy, loaded when an export
-  // dialog opens); its worker reads the PDF. Set when added in v0.7.2.
+  // dialog opens); its worker reads the PDF. Set when added in v0.7.3.
   { prefix: 'pdfPreviewPane', maxKiB: 640 },
   { prefix: 'pdfPreviewWorker', maxKiB: 1550 },        // ~739 KiB measured with the drainage sheet wired in: @pdf-lib/fontkit, lazy, reached only by the drainage sheet's font embedding
   // Heavy capability chunks, lazy-loaded on the feature that needs them. Each

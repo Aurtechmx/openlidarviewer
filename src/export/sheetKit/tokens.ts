@@ -169,7 +169,7 @@ const DARK: SheetTokens = {
   filledDash: [2, 1.5],
 };
 
-/** The contour map sheet's colours before v0.7.2: sepia lines on white, no relief. */
+/** The contour map sheet's colours before v0.7.3: sepia lines on white, no relief. */
 const CLASSIC: SheetTokens = {
   style: 'classic',
   label: 'Classic',

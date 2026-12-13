@@ -187,7 +187,7 @@ schemaVersion: 1
 # and exposure-honest; the holdout has not been run, so no product advances
 # beyond E4 and the register stood at 17 there and none at E5 at 0.6.8. It
 # holds 18 at E4 since TERRAIN-FLOW-PULSE reached E4 in 0.7, and none at E5.
-softwareVersion: 0.7.2
+softwareVersion: 0.7.3
 generated: 2026-10-18
 validationOwner: A. Urias / Aurtech
 
@@ -365,8 +365,8 @@ claims:
   - claimId: MEAS-PROFILE
     product: Cross-section profile
     algorithm: Sampled elevation along a section line, corridor measured to the section segment
-    algorithmVersion: v0.7.2
-    algorithmVersionNote: "v0.7.2 (olv.profile.corridor-percentile@4): only points whose chainage lies between the line ends feed a station, so returns past either end no longer pull the first and last stations toward the ground beyond the line. The corridor is the capsule of radius band around the section segment, and the evidence level is unchanged."
+    algorithmVersion: v0.7.3
+    algorithmVersionNote: "v0.7.3 (olv.profile.corridor-percentile@4): only points whose chainage lies between the line ends feed a station, so returns past either end no longer pull the first and last stations toward the ground beyond the line. The corridor is the capsule of radius band around the section segment, and the evidence level is unchanged."
     claim: "Elevation profile sampled along a user section line."
     currentEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED
     requiredEvidence: E4_CROSS_IMPLEMENTATION_VALIDATED

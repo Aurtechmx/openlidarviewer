@@ -181,8 +181,8 @@ describe('scope', () => {
     expect(isInScope('.github/SECURITY.md')).toBe(true);
     expect(isInScope('docs/USER_GUIDE.md')).toBe(true);
     expect(isInScope('docs/architecture/float64-transform.md')).toBe(true);
-    expect(isInScope('docs/releases/RELEASE_NOTES_v0.7.2.md')).toBe(true);
-    expect(isInScope('docs/releases/KNOWN_LIMITATIONS_v0.7.2.md')).toBe(true);
+    expect(isInScope('docs/releases/RELEASE_NOTES_v0.7.3.md')).toBe(true);
+    expect(isInScope('docs/releases/KNOWN_LIMITATIONS_v0.7.3.md')).toBe(true);
 
     expect(isInScope('docs/releases/RELEASE_NOTES_v0.7.1.md')).toBe(false);
     expect(isInScope('docs/releases/V070_IMPLEMENTATION_LEDGER.md')).toBe(false);
