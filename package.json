@@ -192,8 +192,6 @@
     "lint:doc-links": "node scripts/lint-doc-links.mjs",
     "lint:doc-narration": "node scripts/lint-doc-narration.mjs",
     "lint:doc-ai-tells": "node scripts/lint-doc-ai-tells.mjs",
-    "gen:v070-status": "node scripts/gen-v070-status.mjs",
-    "lint:v070-status": "node scripts/gen-v070-status.mjs --check",
     "lint:worker-registry": "node scripts/lint-worker-registry.mjs",
     "lint:claim-prose-sync": "node scripts/lint-claim-prose-sync.mjs",
     "lint:freeze-prose": "node scripts/lint-freeze-prose.mjs",

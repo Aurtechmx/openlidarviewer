@@ -84,7 +84,6 @@ export const CURRENT_DOCS = [
   'docs/methods/terrain-access.md',
   'docs/methods/terrain-flow-pulse.md',
   'docs/methods/terrain-intelligence.md',
-  'docs/architecture/continuity-bundle-strategy.md',
   'docs/observatory/SPEC.md',
   'docs/observatory/methods.md',
   'docs/project/CLAIMS_AND_LIMITATIONS.md',
@@ -110,15 +109,11 @@ export const CURRENT_DOCS = [
   'docs-site/reference/performance.md',
   'docs/architecture/adr-worker-obfuscation.md',
   'docs/architecture/architecture-map.md',
-  'docs/architecture/edge-aware-kernel.md',
   'docs/architecture/float64-transform.md',
   'docs/architecture/heavy-cloud-native.md',
-  'docs/architecture/oriented-footprints.md',
   'docs/architecture/project-spatial-frame.md',
   'docs/architecture/spatial-context-consumers.md',
-  'docs/architecture/temporal-block-buffers.md',
   'docs/ux/COMMUNITY_SPEC.md',
-  'docs/ux/NAVIGATION_MAP.md',
   'docs/ux/PRINCIPLES.md',
 ];
 

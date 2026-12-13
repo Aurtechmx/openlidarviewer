@@ -254,10 +254,6 @@
       "group": "static"
     },
     {
-      "script": "lint:v070-status",
-      "group": "static"
-    },
-    {
       "script": "lint:claims-language",
       "group": "static"
     },

@@ -14,10 +14,8 @@ import {
   collectKnownLimitationsProblems,
   ciGreenNeeds,
   indexCeilingKiB,
-  ledgerStatuses,
   // @ts-expect-error — plain .mjs script, no types
 } from '../scripts/lint-known-limitations.mjs';
-import { isGitCheckout } from '../scripts/lib/repoOnlyDocs.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const realRead = (p: string): string | null =>
@@ -25,18 +23,12 @@ const realRead = (p: string): string | null =>
 
 const VERSION = JSON.parse(realRead('package.json')!).version as string;
 const DOC = `docs/releases/KNOWN_LIMITATIONS_v${VERSION}.md`;
-const LEDGER = 'docs/releases/V070_IMPLEMENTATION_LEDGER.md';
 const CI = '.github/workflows/ci.yml';
 
 const withOverride = (path: string, text: string) =>
   (p: string): string | null => (p === path ? text : realRead(p));
-// The ledger is not shipped in the source archive. In an extracted archive the
-// real-tree run skips the ledger check (as the CLI does) and the ledger-reading
-// cases below are skipped, visibly, because they have nothing to read.
-const HAS_LEDGER = realRead(LEDGER) !== null;
-const ARCHIVE = !isGitCheckout(ROOT);
 const problemsFor = (read: (p: string) => string | null) =>
-  collectKnownLimitationsProblems(read, { archive: ARCHIVE }).problems as string[];
+  collectKnownLimitationsProblems(read).problems as string[];
 const withDocAppended = (extra: string) => withOverride(DOC, `${realRead(DOC)}\n\n${extra}\n`);
 
 const live = JSON.parse(realRead('docs/validation/test-evidence.json')!).bundle.liveEntryKiB as number;
@@ -50,10 +42,6 @@ describe('lint:known-limitations', () => {
   it('reads the machine files it compares against', () => {
     expect(ceiling).toBeGreaterThan(0);
     expect(ciGreenNeeds(realRead(CI)!)).toEqual(expect.arrayContaining(['e2e-firefox', 'e2e-webkit', 'windows']));
-  });
-
-  it.skipIf(!HAS_LEDGER)('reads the ledger table it compares against (repository only)', () => {
-    expect(ledgerStatuses(realRead(LEDGER)!).get('L13')).toBe('FIXED');
   });
 
   describe('(a) eager bundle sentence', () => {
@@ -87,12 +75,7 @@ describe('lint:known-limitations', () => {
     });
   });
 
-  describe.skipIf(!HAS_LEDGER)('(c) ledger citations and phrase guards (repository only: the ledger is not in the archive)', () => {
-    it('fails on an id cited as open that the ledger records FIXED', () => {
-      const p = problemsFor(withDocAppended('The cross-browser gap stays open under ledger L13.'));
-      expect(p.some((x) => x.includes('cites L13 as open'))).toBe(true);
-    });
-
+  describe('(c) phrase guards', () => {
     it('fails on each guarded sentence from the old text', () => {
       for (const old of [
         'The polygon Volume tool and the other analyses still read a Withheld point as an ordinary return.',
@@ -102,12 +85,6 @@ describe('lint:known-limitations', () => {
       ]) {
         expect(problemsFor(withDocAppended(old)).length, old).toBeGreaterThan(0);
       }
-    });
-
-    it('lets a guarded sentence stand while its entry is not FIXED', () => {
-      const ledger = realRead(LEDGER)!.replace(/^(\| L05 \|[^|]*\|[^|]*\|[^|]*\|) FIXED \|/m, '$1 PARTIAL |');
-      const read = (p: string) => (p === LEDGER ? ledger : p === DOC ? `${realRead(DOC)}\nThe stockpile split was half closed.\n` : realRead(p));
-      expect(problemsFor(read)).toEqual([]);
     });
   });
 });
