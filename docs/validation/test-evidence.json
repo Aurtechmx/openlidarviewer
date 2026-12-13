@@ -5,11 +5,11 @@
   "releaseChannel": "development",
   "releaseAuthoritative": false,
   "tag": null,
-  "commit": "e525694ce220585401fa2505b0fdeb40a3e88357",
+  "commit": "855f2f2365f774e92da279bb89e7f22866d1c915",
   "source": "git",
   "identityFrom": "git",
   "repository": null,
-  "generatedAt": "2026-12-12T14:50:40.472Z",
+  "generatedAt": "2026-12-13T06:27:32.015Z",
   "nodeVersion": "v22.18.0",
   "npmVersion": "10.9.3",
   "platform": "darwin-arm64",
@@ -19,7 +19,7 @@
   "workflowSha": null,
   "gateExit": 0,
   "gateLog": "release/gate.log",
-  "gateLogSha256": "d4d9cdb1274bf3abd7fdfdd1bbbf8a4c34ae62faae97c8f4f6ccafa94a3a571a",
+  "gateLogSha256": "eb896782cdd57d32ea81a85eee0cc85daf02b2c8aa19f280b504668296081bb9",
   "stages": {
     "mutation": "not-executed"
   },
@@ -54,7 +54,7 @@
   },
   "buckets": {
     "unit": {
-      "passed": 21543,
+      "passed": 21549,
       "skipped": 44,
       "runs": 3
     },
@@ -80,11 +80,11 @@
     }
   },
   "total": {
-    "passed": 33961,
+    "passed": 33967,
     "skipped": 55
   },
   "bundle": {
-    "liveEntryKiB": 500,
+    "liveEntryKiB": 501,
     "ceilingKiB": 795
   },
   "packageLockSha256": "49d712a00a30eddcc064ef385b65578a21b481fadcdfe09b9beff3705d04f9ee",

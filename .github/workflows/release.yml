@@ -118,12 +118,26 @@ jobs:
         run: git diff --exit-code -- package-lock.json
       - name: Install Playwright Chromium
         run: ./node_modules/.bin/playwright install --with-deps chromium
+      - name: Remember the pinned Node
+        run: echo "PINNED_NODE_BIN=$(dirname "$(command -v node)")" >> "$GITHUB_ENV"
 
       # The reference check re-runs each committed GDAL reference. In release
       # mode a missing tool is an error, so the release stops here if GDAL is
       # absent rather than passing with references skipped.
       - name: Install GDAL for the reference check
         run: scripts/install-reference-gdal.sh "$RUNNER_TEMP/gdal"
+      # The locked GDAL environment also holds a Node and npm, and its bin
+      # folder is now first on PATH. The pinned Node from setup-node is put
+      # back in front of it, so the gate and the evidence run on the pinned
+      # toolchain; the check below stops the release if they do not.
+      - name: Keep the pinned Node first on PATH
+        run: echo "$PINNED_NODE_BIN" >> "$GITHUB_PATH"
+      - name: Toolchain is still the canonical one
+        run: |
+          node --version
+          npm --version
+          test "$(node -p 'process.versions.node')" = "$(cat .nvmrc)"
+          test "$(npm --version)" = "$(node -p "require('./package.json').packageManager.split('@')[1]")"
       - name: Reference outputs reproduce (release mode)
         run: npm run verify:reference-reproducibility -- --release
 
@@ -135,9 +149,23 @@ jobs:
       - name: Reproducible timestamp from the tagged commit
         run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" >> "$GITHUB_ENV"
 
+      # The GDAL tests in the gate read their results back with the GDAL Python
+      # bindings, NumPy and pyproj, the same packages the CI test buckets
+      # install. The locked GDAL above puts its own python3 first on PATH and
+      # has no pyproj, so the gate names the system interpreter instead.
+      - name: Install Python GDAL and pyproj for the gate's GDAL tests
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gdal-bin proj-bin python3-gdal python3-numpy python3-pyproj
+
       - name: Release-mode gate (all mandatory stages)
         env:
           OLV_GATE_MODE: release
+          OLV_GDAL_PYTHON: /usr/bin/python3
+          # A hosted runner can be slower than the machines the default
+          # 8-minute shard limit was set on.
+          OLV_SHARD_TIMEOUT_MS: '900000'
         run: npm run gate
 
       - name: Working tree is still clean after the gate

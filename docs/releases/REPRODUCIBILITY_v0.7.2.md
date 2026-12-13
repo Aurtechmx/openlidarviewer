@@ -1,6 +1,6 @@
 # Reproducibility: OpenLiDARViewer 0.7.2
 
-Released on 2026-12-12. The version DOI is https://doi.org/10.5281/zenodo.25102988.
+Released on 2026-12-13. The version DOI is https://doi.org/10.5281/zenodo.25102988.
 
 ## Baseline
 
