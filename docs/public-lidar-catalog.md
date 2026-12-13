@@ -39,9 +39,8 @@ not that it answers now.
 
 Each record also states who published the data, who mirrors it, its licence as a
 normalized identity, its format, its native EPSG where one is recorded, and the
-document those values were transcribed from. Unknown fields read `unknown`,
-including the licence of the Swiss tile, whose terms the credits page names as
-Swiss OGD.
+document those values were transcribed from. Unknown fields read `unknown`. The
+Swiss tile is under the swisstopo free geodata terms.
 
 ## Privacy contract
 
@@ -54,8 +53,10 @@ Swiss OGD.
 - A dataset selection records one categorical event in `localStorage`. The
   counter never leaves the device, and the selected URL never leaves it beyond
   the HTTP GET to the bucket.
-- The linked buckets keep standard CDN access logs. The bytes streamed are public
-  LiDAR, so the request reveals only that someone fetched a public tile.
+- Opening a search result sends the tile URL to Microsoft's signing service
+  before the tile is requested.
+- Each host receives the connection's IP address and the requested URLs, and
+  may keep them in its access logs under its own policy.
 
 ## What the picker does not do
 
