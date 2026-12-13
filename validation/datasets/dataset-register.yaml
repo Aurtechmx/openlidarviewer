@@ -74,7 +74,7 @@ datasets:
     title: "Analytic quadratic DEM, 120 x 100 cells at 1 m"
     sourceUrl: scripts/make-slope-fixture.mjs
     landingPage: tests/fixtures/reference/slope/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-21
@@ -108,7 +108,7 @@ datasets:
     title: "GDAL 3.13.1 Horn slope in degrees, on OLV-DS-001-ANALYTIC-DEM"
     sourceUrl: tests/fixtures/reference/slope/command.txt
     landingPage: tests/fixtures/reference/slope/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-21
@@ -142,7 +142,7 @@ datasets:
     title: "GDAL 3.13.1 Horn aspect in compass degrees, on OLV-DS-001-ANALYTIC-DEM"
     sourceUrl: tests/fixtures/reference/aspect/command.txt
     landingPage: tests/fixtures/reference/aspect/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-26
@@ -176,7 +176,7 @@ datasets:
     title: "GDAL 3.13.1 hillshade, on OLV-DS-001-ANALYTIC-DEM"
     sourceUrl: tests/fixtures/reference/hillshade/command.txt
     landingPage: tests/fixtures/reference/hillshade/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-26
@@ -210,7 +210,7 @@ datasets:
     title: "Analytic steep DEM, 120 x 100 cells at 1 m, slope 15.3 to 65.6 degrees"
     sourceUrl: scripts/make-steep-dem-fixture.mjs
     landingPage: tests/fixtures/dem-steep/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-29
@@ -245,7 +245,7 @@ datasets:
     title: "Synthetic 12-point LAS 1.4 point-format-6 cloud"
     sourceUrl: scripts/make-fixtures.py
     landingPage: tests/fixtures/FIXTURES.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-06-02
@@ -283,7 +283,7 @@ datasets:
     title: "Synthetic cloud: 5.4 % planar bare earth, three flat-roof buildings, 26 vegetation clumps"
     sourceUrl: scripts/generate-point-cloud-fixtures.mjs
     landingPage: validation/cross-implementation/pdal-pipeline/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-30
@@ -317,7 +317,7 @@ datasets:
     title: "Synthetic cloud: rolling bare earth, three flat-roof buildings, 26 vegetation clumps"
     sourceUrl: scripts/generate-point-cloud-fixtures.mjs
     landingPage: validation/cross-implementation/pdal-pipeline/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-30
@@ -351,7 +351,7 @@ datasets:
     title: "Synthetic cloud: 30 % V ridge, three flat-roof buildings, 26 vegetation clumps"
     sourceUrl: scripts/generate-point-cloud-fixtures.mjs
     landingPage: validation/cross-implementation/pdal-pipeline/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-30
@@ -385,7 +385,7 @@ datasets:
     title: "Synthetic cloud: planar bare earth with objects and 30 gross returns 4 m below ground"
     sourceUrl: scripts/generate-point-cloud-fixtures.mjs
     landingPage: validation/cross-implementation/pdal-pipeline/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-30
@@ -419,7 +419,7 @@ datasets:
     title: "Synthetic cloud: planar bare earth with objects and a 12 m square hole with no returns"
     sourceUrl: scripts/generate-point-cloud-fixtures.mjs
     landingPage: validation/cross-implementation/pdal-pipeline/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-30
@@ -453,7 +453,7 @@ datasets:
     title: "Synthetic bare-earth cloud: 5.4 % plane, one return per 1 m cell at the cell centre"
     sourceUrl: scripts/generate-point-cloud-fixtures.mjs
     landingPage: validation/cross-implementation/pdal-pipeline/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-30
@@ -487,7 +487,7 @@ datasets:
     title: "Synthetic bare-earth cloud: rolling surface, one return per 1 m cell at the cell centre"
     sourceUrl: scripts/generate-point-cloud-fixtures.mjs
     landingPage: validation/cross-implementation/pdal-pipeline/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-30
@@ -521,7 +521,7 @@ datasets:
     title: "Synthetic bare-earth cloud: 30 % V ridge, one return per 1 m cell at the cell centre"
     sourceUrl: scripts/generate-point-cloud-fixtures.mjs
     landingPage: validation/cross-implementation/pdal-pipeline/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-30
@@ -560,7 +560,7 @@ datasets:
     title: "Synthetic top-surface cloud: 5.4 % plane, one ground return per 1 m cell plus stacked roof, facade and canopy returns"
     sourceUrl: scripts/generate-point-cloud-fixtures.mjs
     landingPage: validation/cross-implementation/pdal-pipeline/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-31
@@ -594,7 +594,7 @@ datasets:
     title: "Synthetic top-surface cloud: rolling terrain, one ground return per 1 m cell plus stacked roof, facade and canopy returns"
     sourceUrl: scripts/generate-point-cloud-fixtures.mjs
     landingPage: validation/cross-implementation/pdal-pipeline/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-31
@@ -628,7 +628,7 @@ datasets:
     title: "Synthetic top-surface cloud: 30 % V ridge, one ground return per 1 m cell plus stacked roof, facade and canopy returns"
     sourceUrl: scripts/generate-point-cloud-fixtures.mjs
     landingPage: validation/cross-implementation/pdal-pipeline/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-31
@@ -669,7 +669,7 @@ datasets:
     title: "12-point LAZ 1.4 PDRF 6 fixture, laszip-compressed"
     sourceUrl: tests/fixtures/tiny.laz
     landingPage: tests/eptLaszipDecode.test.ts
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-07-31
@@ -737,7 +737,7 @@ datasets:
     title: "Analytic tilted-plane DEM for contours, 120 x 100 cells at 1 m"
     sourceUrl: scripts/make-contour-fixture.mjs
     landingPage: tests/fixtures/reference/contour/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-07
@@ -771,7 +771,7 @@ datasets:
     title: "Ten planar polygons with closed-form areas for the MEAS-AREA cross-check"
     sourceUrl: scripts/make-area-fixture.mjs
     landingPage: validation/cross-implementation/meas-area/input-polygons.geojson
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-13
@@ -875,7 +875,7 @@ datasets:
     title: "Analytic low-amplitude quadratic DEM for TPI, 60 x 60 cells at 1 m"
     sourceUrl: scripts/generate-descriptor-crosscheck.mjs
     landingPage: validation/cross-implementation/descriptor/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-17
@@ -909,7 +909,7 @@ datasets:
     title: "Analytic smooth tilted quadratic DEM for VRM, 60 x 60 cells at 1 m"
     sourceUrl: scripts/generate-descriptor-crosscheck.mjs
     landingPage: validation/cross-implementation/descriptor/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-17
@@ -1120,7 +1120,7 @@ datasets:
     title: "Analytic corridor transect, 257 stations at 1 m with a cross-line elevation ramp"
     sourceUrl: scripts/make-profile-fixture.mjs
     landingPage: validation/cross-implementation/profile/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-20
@@ -1154,7 +1154,7 @@ datasets:
     title: "Oblique section corridor, 241 stations at 1 m with irregular returns and a classification channel"
     sourceUrl: scripts/make-profile-fixture.mjs
     landingPage: validation/cross-implementation/profile/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-20
@@ -2234,7 +2234,7 @@ datasets:
     title: "Eight synthetic two-epoch grid pairs with closed-form gain and loss volumes"
     sourceUrl: validation/external-oracles/change/make-fixtures.mjs
     landingPage: validation/external-oracles/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-24
@@ -2266,7 +2266,7 @@ datasets:
     title: "Thirty-six WGS-84 geodetic coordinates covering ordinary, edge and exception UTM cases"
     sourceUrl: validation/external-oracles/geodesy/fixtures.json
     landingPage: validation/external-oracles/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-24
@@ -2298,7 +2298,7 @@ datasets:
     title: "Six frozen residual vectors for the accuracy statistics, four with closed-form values"
     sourceUrl: validation/external-oracles/statistics/make-residuals.mjs
     landingPage: validation/external-oracles/README.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-24
@@ -3561,7 +3561,7 @@ datasets:
     title: "OpenLiDARViewer synthetic E57 fixture, exact single-precision decode paths"
     sourceUrl: scripts/make-e57-fixture.mjs
     landingPage: scripts/make-e57-fixture.mjs
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-31
@@ -3595,7 +3595,7 @@ datasets:
     title: "OpenLiDARViewer synthetic E57 fixture with normal-vector fields"
     sourceUrl: scripts/make-e57-normals-fixture.mjs
     landingPage: scripts/make-e57-normals-fixture.mjs
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-31
@@ -4088,7 +4088,7 @@ datasets:
     title: "Synthetic seeded clouds: 50 draws of cell size 0.1 to 10 m, small and UTM-scale coordinates after the LAS ingest rule"
     sourceUrl: scripts/dtm-median-range-fixtures.py
     landingPage: validation/protocols/dtm-median-gridding-v4.md
-    licence: MIT
+    licence: AGPL-3.0-only
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-10-26
