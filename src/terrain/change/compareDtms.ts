@@ -26,6 +26,7 @@ import { changeVolumeUncertainty } from './changeUncertainty';
 import { formatVolumeNumber } from '../../render/measure/types';
 import {
   describeLevelOfDetection,
+  cm,
   fixedLevelOfDetection,
   VERTICAL_OFFSET_DISCLOSURE,
   type LevelOfDetection,
@@ -237,7 +238,7 @@ export function compareDtms(
   // differences the note itself says remain valid.
   if (!volumesComputable) {
     notes.push(
-      'Geographic (degree) grid — cell areas are in degrees², so cut/fill volumes ' +
+      'Geographic (degree) grid: cell areas are in degrees², so cut/fill volumes ' +
         'are not computable. Reproject both epochs to a projected CRS to measure ' +
         'volumes; the per-cell elevation differences remain valid.',
     );
@@ -254,7 +255,7 @@ export function compareDtms(
     options.isGeographic !== true && options.horizontalUnitKnown === false;
   if (horizontalUnitUnknown) {
     notes.push(
-      'Horizontal linear unit is unknown — the grid spacing has no confirmed metre scale, ' +
+      'Horizontal linear unit is unknown: the grid spacing has no confirmed metre scale, ' +
         'so cut/fill volumes and elevation differences cannot be reported in metres. Set the ' +
         'CRS linear unit (or reproject to a projected metre/foot CRS) to measure.',
     );
@@ -298,7 +299,7 @@ export function compareDtms(
     originsOffset = true;
     notes.push(
       `The two epochs' cell sizes differ beyond floating-point representation (${a.cellSizeM} vs ` +
-        `${b.cellSizeM}) — they are not one grid; resample onto a common grid before comparing.`,
+        `${b.cellSizeM}): they are not one grid; resample onto a common grid before comparing.`,
     );
   }
   if (dH1 > originTol || dH2 > originTol) {
@@ -316,7 +317,7 @@ export function compareDtms(
     const cellLabel = Number.isFinite(cells) ? ` (${cells.toFixed(2)} of a cell)` : '';
     originsOffset = true;
     notes.push(
-      `The two epochs are offset by about ${offLabel}${cellLabel} at the grid origin — ` +
+      `The two epochs are offset by about ${offLabel}${cellLabel} at the grid origin: ` +
         `they are not one grid, so no difference is computed from them. Co-register or resample them ` +
         `onto a common grid first.`,
     );
@@ -330,13 +331,13 @@ export function compareDtms(
     if (a.crs !== b.crs) {
       frameIncompatible = true;
       notes.push(
-        `Horizontal CRS differs (${a.crs} vs ${b.crs}) — the grids aren't in the same frame.`,
+        `Horizontal CRS differs (${a.crs} vs ${b.crs}): the grids aren't in the same frame.`,
       );
     }
   } else {
     const which = !a.crs && !b.crs ? 'both epochs' : 'one epoch';
     notes.push(
-      `Horizontal CRS is unknown for ${which} — the grids can't be confirmed to share a ` +
+      `Horizontal CRS is unknown for ${which}: the grids can't be confirmed to share a ` +
         `frame.`,
     );
   }
@@ -347,14 +348,14 @@ export function compareDtms(
     if (a.verticalDatum !== b.verticalDatum) {
       frameIncompatible = true;
       notes.push(
-        `Vertical datum differs (${a.verticalDatum} vs ${b.verticalDatum}) — ` +
+        `Vertical datum differs (${a.verticalDatum} vs ${b.verticalDatum}): ` +
           `heights aren't on a common reference, so the elevation difference is unreliable.`,
       );
     }
   } else {
     const which = !a.verticalDatum && !b.verticalDatum ? 'both epochs' : 'one epoch';
     notes.push(
-      `Vertical datum is unknown for ${which} — heights can't be confirmed on a common ` +
+      `Vertical datum is unknown for ${which}: heights can't be confirmed on a common ` +
         `reference.`,
     );
   }
@@ -432,17 +433,20 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
   // Counts and detectable volumes thresholded with an incomplete (lower-bound)
   // LoD are kept — the known terms set a real minimum — but say so inline, so
   // the figure never travels without the qualifier.
+  const lodNow = comparison.levelOfDetection;
   const incompleteTag =
-    comparison.levelOfDetection.basis === 'incomplete'
-      ? ' [computed with an incomplete, lower-bound threshold — some uncertainty terms are missing, so these may overstate detectable change]'
-      : '';
+    lodNow.basis !== 'incomplete'
+      ? ''
+      : lodNow.floorApplied && lodNow.knownComponentM !== null
+        ? ` [classified with the ${cm(lodNow.valueM)} default floor; the known uncertainty terms give a ${cm(lodNow.knownComponentM)} lower bound and some terms are missing]`
+        : ' [computed with an incomplete, lower-bound threshold: some uncertainty terms are missing, so these may overstate detectable change]';
 
   if (comparison.frameIncompatible) {
     // A PROVEN frame mismatch: the numbers describe nothing, so none are
     // printed — a warning under a confident figure does not make it
     // meaningful. The diagnosis lines below still say exactly why.
     lines.push(
-      '✗ Not comparable — the two epochs are in provably different frames, so no ' +
+      '✗ Not comparable: the two epochs are in provably different frames, so no ' +
         'difference is reported. Reproject them to a common CRS and vertical datum first.',
     );
     for (const note of coregistrationNotes) lines.push(`• ${note}`);
@@ -454,7 +458,7 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
     // number wearing a metre label. Withhold them all — same posture as a proven
     // frame clash — and keep only the diagnosis so the fix is clear.
     lines.push(
-      '✗ Not comparable — the horizontal linear unit is unknown, so cut/fill volumes and ' +
+      '✗ Not comparable: the horizontal linear unit is unknown, so cut/fill volumes and ' +
         'elevation differences are not reported in metres. Set the CRS linear unit (or ' +
         'reproject to a metre/foot CRS) and compare again.',
     );
@@ -469,7 +473,7 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
     // is systematic and signed, so it survives every aggregate below. Same
     // posture as a proven frame clash: state the defect, report no figure.
     lines.push(
-      '✗ Not comparable — the two epochs are not on one grid (different cell size, ' +
+      '✗ Not comparable: the two epochs are not on one grid (different cell size, ' +
         'different dimensions, or offset origins), so no cut/fill volume or elevation ' +
         'difference is reported. Co-register them onto a common grid and compare again.',
     );
@@ -485,7 +489,7 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
     // threshold". Two adjacent tiles of one survey reach this path with every
     // frame check passing.
     lines.push(
-      '✗ Nothing compared — no cell holds a measured height in both epochs, so no ' +
+      '✗ Nothing compared: no cell holds a measured height in both epochs, so no ' +
         'cut/fill volume or elevation difference exists to report. The two footprints ' +
         'do not overlap on the shared grid.',
     );
@@ -509,7 +513,7 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
     // unit and a measured grid defect; an unconfirmed frame was the last member
     // of that family still answering with numbers.
     lines.push(
-      '✗ Not comparable — the two epochs cannot be confirmed to share a frame, so no ' +
+      '✗ Not comparable: the two epochs cannot be confirmed to share a frame, so no ' +
         'cut/fill volume or elevation difference is reported. The difference raster is ' +
         'still available to LOOK at; it is not a measurement until the frame is stated.',
     );
@@ -521,7 +525,7 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
   if (comparison.volumesComputable === false) {
     // Degree² cell areas: no m³ figure exists — the refusal line replaces it.
     lines.push(
-      'Cut/fill volumes: not computable on a geographic (degree) grid — ' +
+      'Cut/fill volumes: not computable on a geographic (degree) grid, ' +
         'reproject both epochs to a projected CRS to measure volumes.',
     );
   } else {
@@ -529,9 +533,9 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
       `Net volume change (raw, all comparable cells, no LoD threshold): ${formatVolumeNumber(s.rawNetVolumeM3)} m³.`,
     );
     lines.push(
-      `Detectable gross change (above the ${comparison.levelOfDetectionM} m level of detection): ` +
+      `Detectable gross change (above the ${comparison.levelOfDetectionM.toFixed(3)} m level of detection): ` +
         `gain ${formatVolumeNumber(s.detectableGainVolumeM3)} m³, loss ${formatVolumeNumber(s.detectableLossVolumeM3)} m³, ` +
-        `thresholded net ${formatVolumeNumber(s.detectableNetVolumeM3)} m³ — thresholding the net biases it ` +
+        `thresholded net ${formatVolumeNumber(s.detectableNetVolumeM3)} m³: thresholding the net biases it ` +
         `(uncorrelated sub-LoD error should cancel, not zero out asymmetrically), so the raw net above ` +
         `is the reported net figure.${incompleteTag}`,
     );
@@ -561,7 +565,7 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
       // never set. Say the band bounds nothing, and name what to supply.
       if (!u.quantified) {
         lines.push(
-          'Volume uncertainty: not quantified — the level of detection is 0 and no ' +
+          'Volume uncertainty: not quantified. The level of detection is 0 and no ' +
             'co-registration RMSE was supplied, so the ±0 m³ band bounds nothing. ' +
             'Set a level of detection to qualify this figure.',
         );
@@ -569,7 +573,7 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
         lines.push(
           u.detectable
             ? `Independent-cell model uncertainty: ±${formatVolumeNumber(u.sigmaM3)} m³ (1σ, ${(u.relativeError * 100).toFixed(0)}% relative). Net volume exceeds the selected 1.96σ threshold under the independent-cell uncertainty model.`
-            : `Independent-cell model uncertainty: ±${formatVolumeNumber(u.sigmaM3)} m³ (1σ) — net volume is below the selected 1.96σ threshold, not distinguishable from noise.`,
+            : `Independent-cell model uncertainty: ±${formatVolumeNumber(u.sigmaM3)} m³ (1σ). Net volume is below the selected 1.96σ threshold, not distinguishable from noise.`,
         );
       }
       if (!(ctx.registrationSigmaM && ctx.registrationSigmaM > 0)) {
@@ -577,9 +581,9 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
         // (horizontal mismatch, spacing, roughness, real change), not vertical
         // registration error. Only a stable-area assessment supplies σreg.
         lines.push(
-          'The vertical co-registration error is unquantified — it needs an independent ' +
+          'The vertical co-registration error is unquantified: it needs an independent ' +
             'assessment on stable reference areas, and alignment fit residuals are not a ' +
-            'substitute — so this band is a lower bound.',
+            'substitute, so this band is a lower bound.',
         );
       } else {
         lines.push(

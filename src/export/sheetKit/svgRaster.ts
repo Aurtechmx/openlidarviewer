@@ -21,7 +21,7 @@ export function svgSize(svg: string): { width: number; height: number } | null {
  * loaded as an image from a blob URL; images it embeds as data URLs draw,
  * and nothing is fetched from elsewhere.
  */
-export async function rasterizeSvg(svg: string, scale: number): Promise<{ bytes: Uint8Array; width: number; height: number }> {
+async function rasterizeSvg(svg: string, scale: number): Promise<{ bytes: Uint8Array; width: number; height: number }> {
   const size = svgSize(svg);
   if (!size) throw new Error('The SVG declares no size to draw it at.');
   const width = Math.max(1, Math.round(size.width * scale));

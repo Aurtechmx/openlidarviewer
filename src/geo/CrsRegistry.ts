@@ -69,7 +69,7 @@ const ENTRIES: readonly CrsRegistryEntry[] = [
     kind: 'geographic',
     worldwide: true,
     region: 'global',
-    note: 'World Geodetic System 1984 — the standard lat/lon CRS.',
+    note: 'World Geodetic System 1984: the standard lat/lon CRS.',
     datum: 'WGS 84',
   },
   {
@@ -78,7 +78,7 @@ const ENTRIES: readonly CrsRegistryEntry[] = [
     kind: 'geographic',
     worldwide: true,
     region: 'global',
-    note: 'WGS 84 with ellipsoidal height — used by GNSS receivers.',
+    note: 'WGS 84 with ellipsoidal height: used by GNSS receivers.',
     datum: 'WGS 84',
   },
   {
@@ -115,7 +115,7 @@ const ENTRIES: readonly CrsRegistryEntry[] = [
       kind: 'projected',
       worldwide: false,
       region: 'united-states',
-      note: `Standard U.S. UTM zone ${z.zone}N — ${z.where}.`,
+      note: `Standard U.S. UTM zone ${z.zone}N: ${z.where}.`,
       datum: 'NAD83',
     }),
   ),
@@ -140,7 +140,7 @@ const ENTRIES: readonly CrsRegistryEntry[] = [
       worldwide: false,
       region: 'united-states',
       note:
-        `WGS84-datum UTM zone ${z.zone}N — common on USGS 3DEP COPC tiles.`,
+        `WGS84-datum UTM zone ${z.zone}N: common on USGS 3DEP COPC tiles.`,
       datum: 'WGS 84',
     }),
   ),

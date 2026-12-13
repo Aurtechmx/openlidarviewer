@@ -252,7 +252,7 @@ function wrapText(s: string, maxChars: number): string[] {
 }
 
 /** Roughly how wide `s` is in a Helvetica-like face, in px: no metrics exist here. */
-function estimatedWidth(s: string, fontPx: number): number {
+export function estimatedWidth(s: string, fontPx: number): number {
   let em = 0;
   for (const ch of s) {
     if (/[ijlI.,:;'|!()\[\]/ \u00A0ftr-]/.test(ch)) em += 0.3;
@@ -720,7 +720,7 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     }
   }
 
-  // ── Overall dimensions (primary unit per the caller's unit system) ──
+  // ── Extent of the traced walls (primary unit per the caller's unit system) ──
   // Empty model ⇒ no dims line and no scale bar: a 0.0 m × 0.0 m label and a
   // bar scaled off the degenerate 1e-6 bbox guard (it would read "2e-7 m")
   // are fabricated figures on a sheet whose whole point is honesty.
@@ -732,12 +732,22 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     // an L-shaped or partially scanned interior.
     const floorAreaTxt =
       model.floorAreaM2 != null
-        ? escapeXml(words.t('floorAreaInline', { area: areaLabel(model.floorAreaM2, unitSystem) }))
+        ? words.t('floorAreaInline', { area: areaLabel(model.floorAreaM2, unitSystem) })
         : '';
-    const overallLine = escapeXml(words.t('overall', { w: lengthLabel(model.widthM, unitSystem), d: lengthLabel(model.depthM, unitSystem) }));
-    parts.push(
-      `<text x="${pad}" y="${dimY}" font-size="12" fill="${INK}">${overallLine}${floorAreaTxt}</text>`,
-    );
+    const overallLine = words.t('overall', { w: lengthLabel(model.widthM, unitSystem), d: lengthLabel(model.depthM, unitSystem) });
+    // The scale bar sits at the right end of the same row. The line keeps its
+    // place in the sheet and is fitted to the space left of the bar (or of the
+    // sheet edge when there is none) once the bar is placed.
+    let dimRight = W - pad;
+    const dimIdx = parts.length;
+    parts.push('');
+    const pushDimLine = (): void => {
+      const line = `${overallLine}${floorAreaTxt}`;
+      const room = Math.floor(dimRight - 8 - pad);
+      const fit = estimatedWidth(line, 12) > room
+        ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : '';
+      parts[dimIdx] = `<text x="${pad}" y="${dimY}" font-size="12" fill="${INK}"${fit}>${escapeXml(line)}</text>`;
+    };
 
     // ── Scale bar (round number in the primary unit) ──
     const maxBarM = Math.max(planW, planD) / 4;
@@ -757,12 +767,14 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
         const barPx = barM * scale;
         const bx = W - pad - barPx;
         const by = drawTop + drawH + 18;
+        dimRight = bx;
         parts.push(
           `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${barPx.toFixed(1)}" height="6" fill="${INK}"/>`,
           `<text x="${(bx + barPx).toFixed(1)}" y="${(by - 4).toFixed(1)}" font-size="10" text-anchor="end" fill="${INK}">${escapeXml(barText)}</text>`,
         );
       }
     }
+    pushDimLine();
   }
 
   // ── Local-frame note + the model's honesty caveats ──
@@ -783,7 +795,7 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     }
   }
 
-  // ── Title block (bottom-right, like a real sheet): title / overall dims /
+  // ── Title block (bottom-right, like a real sheet): title / traced-wall extent /
   //    area / scale / date. The scale ratio is NOMINAL (96 dpi CSS pixels) —
   //    the graphic bar above is the trustworthy scale reference. ──
   if (model.wallRings.length > 0) {
@@ -805,12 +817,12 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
         : words.t('floorAreaNone');
     const overallTxt = words.t('overall', { w: lengthLabel(model.widthM, unitSystem), d: lengthLabel(model.depthM, unitSystem) });
     const previewNote = words.t('previewNote', { date: dateTxt });
-    // A translated line can run past the box (the sheet has no font metrics to
-    // wrap by); one estimated wider than the box is squeezed to its width.
-    // English lines are sized for the box and never get the attribute.
+    // A line can run past the box (the sheet has no font metrics to wrap
+    // by); one estimated wider than the box is squeezed to its width. This
+    // covers the traced-wall extent line in every language as well.
     const room = tbW - 16;
     const fitBox = (line: string): string =>
-      words.lang !== 'en' && estimatedWidth(line, 8.5) > room ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : '';
+      estimatedWidth(line, 8.5) > room ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : '';
     parts.push(
       `<g class="title-block">` +
         `<rect x="${tbX}" y="${tbY}" width="${tbW}" height="${tbH}" fill="${PAPER}" stroke="${INK}" stroke-width="1"/>` +

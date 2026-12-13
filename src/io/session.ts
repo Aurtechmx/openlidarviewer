@@ -14,6 +14,8 @@
  * imports, `Measurement` / `Annotation` and friends, are themselves pure.)
  */
 
+import { canonicalSource } from '../model/sourceCredit';
+import { parseSessionCredits, type SessionSourceCredit } from './sessionCredits';
 import type {
   Measurement,
   MeasurementKind,
@@ -22,7 +24,14 @@ import type {
   Vec3,
   VolumeRecord,
 } from '../render/measure/types';
-import { MIN_POINTS } from '../render/measure/types';
+import {
+  MIN_POINTS,
+  checkedVolumeRecord,
+  savedVolumeFigures,
+  volumeFieldsProblem,
+  volumeFiguresProblem,
+  withheldVolumeRecord,
+} from '../render/measure/types';
 import type {
   ProfileClassificationKind,
   ProfileProvenance,
@@ -39,6 +48,7 @@ import type { CrsKind, ResolvedCrs } from '../geo/CoordinateTypes';
 import { epsgCrsKind } from '../convert/epsg';
 import type { CrsLinearUnit } from './crs';
 import { UNIT_FACTORS } from '../units/units';
+import { parseSourceRecord } from '../model/sourceRecord';
 import { sessionContentFingerprint, sessionContentsDiffer } from './sourceFingerprint';
 import type { BoxBounds } from '../render/measure/geometry';
 import type { ClipBox, ClipMode } from '../render/clip/clipBox';
@@ -47,16 +57,19 @@ import {
   assertOwnershipWithinFrame,
   frameAnchorLayerId,
   frameLayer,
+  parseSessionLayerSource,
   parseSessionProjectFrame,
   serializeSessionProjectFrame,
 } from './sessionFrame';
-import type { SessionProjectFrame } from './sessionFrame';
+import type { SessionLayerSource, SessionProjectFrame } from './sessionFrame';
 import { parseWorkOwnership, serializeWorkOwnership } from '../model/workOwnership';
 import type { WorkOwnership } from '../model/workOwnership';
 import { parseSourceReduction, parseWithheldReadCounts } from './withheldCountsJson';
 import { parseWorkplaneSettings, type WorkplaneSettings } from '../model/workplaneSettings';
 import { cleanJob, cleanProfileFields, isEmptyFields, type JobDetails } from '../model/deliverableFields';
 import { sanitizeOverlayPrefs } from '../app/overlayRegistry';
+import { SESSION_FILE_MAX_BYTES, parseSessionClassChanges, writableClassChanges, type SessionClassChanges } from './sessionClassChanges';
+import { MAX_ANNOTATION_TITLE_CHARS, MAX_SESSION_ID_CHARS, MAX_SESSION_NAME_CHARS, textWithinCap } from './sessionTextCaps';
 
 /**
  * Current session-file schema version (v8). The history, oldest first: v3 added
@@ -97,7 +110,9 @@ import { sanitizeOverlayPrefs } from '../app/overlayRegistry';
  *
  * The Layers panel's groups (`layerGroups` — name, collapsed flag, and member
  * STABLE layer ids) are additive within v8 on the same terms, and are emitted
- * only when a group exists.
+ * only when a group exists. Each group may also record its members' source
+ * identity (`memberSources`), because a stable id is minted per page and a
+ * fresh page finds the same scan only by its source facts.
  *
  * A profile measurement's provenance record (`measurement.profileProvenance` —
  * method, corridor version, sources by STABLE layer id, class policy, coverage,
@@ -117,6 +132,14 @@ import { sanitizeOverlayPrefs } from '../app/overlayRegistry';
  * sheet words (`measurement.sheet`), see `model/deliverableFields.ts`, are
  * additive within v8 on the same terms, and are emitted only when set. The
  * company, logo and people of an export are never written to a session.
+ *
+ * The working classes of a loaded scan (`classChanges`, see
+ * `io/sessionClassChanges.ts`) are additive within v8 on the same terms: one
+ * optional field, emitted only when a loaded scan's classes differ from its
+ * file, so a session without class changes keeps its byte-shape. A reader that
+ * predates it (v0.7.1 and earlier) ignores the key, opens everything else, and
+ * does not write the field back when it saves. A malformed field is refused
+ * whole with a reason and never fails the import.
  *
  * Older v1..v7 files parse with no loss: the new optional fields just
  * read as undefined, and the Viewer falls back to its current state. A v7
@@ -184,6 +207,10 @@ export interface SessionScanSummary {
   sha256?: string;
   /** Versioned fingerprint of sampled source bytes, distinct from a whole-file SHA-256. */
   contentFingerprint?: string;
+  /** A remote stream's address without its signature. */
+  sourceAddress?: string;
+  /** The strong ETag the remote stream was served with. */
+  strongEtag?: string;
 }
 
 /** Inclusive `[min, max]` point-filter windows persisted with a session. */
@@ -214,6 +241,13 @@ export interface SessionLayerGroup {
   collapsed?: boolean;
   /** Member STABLE layer ids, in join order. */
   memberIds: string[];
+  /**
+   * The source identity of members, keyed by `layerId` (one of `memberIds`):
+   * the facts a fresh page matches an open layer on, since the stable ids
+   * themselves are minted per page. Written only for a member that has one,
+   * and omitted when there is none, so a group without it keeps its shape.
+   */
+  memberSources?: SessionLayerSource[];
 }
 
 /**
@@ -382,6 +416,11 @@ export interface InspectionSession {
    */
   overlayVisibility?: Record<string, boolean>;
   /**
+   * Where each credited layer's data came from and the credit it asks for.
+   * Additive and version-independent on read; absent in files saved before it.
+   */
+  sourceCredits?: SessionSourceCredit[];
+  /**
    * v8. The project frame: the one origin the project's layers map into, plus
    * a record per layer (see `io/sessionFrame.ts`). Present only for a session
    * that actually describes a project frame; absent means the pre-v8 reading
@@ -400,6 +439,12 @@ export interface InspectionSession {
    * within v8; absent in older files, whose stored heights follow `upAxis`.
    */
   upFrame?: SessionUpFrame;
+  /**
+   * The working classes of each loaded scan whose classes differ from its
+   * source file (`io/sessionClassChanges.ts`). Additive within v8; absent when
+   * no loaded scan carries class changes.
+   */
+  classChanges?: SessionClassChanges;
 }
 
 /** A session's record of the active scan's resolved up axis. */
@@ -509,7 +554,11 @@ export function serializeSession(
   if (!isEmptyFields(job)) doc.job = job;
   const overlayVisibility = sanitizeOverlayVisibility(session.overlayVisibility);
   if (overlayVisibility) doc.overlayVisibility = overlayVisibility;
+  const sourceCredits = parseSessionCredits(session.sourceCredits);
+  if (sourceCredits.length > 0) doc.sourceCredits = sourceCredits;
   if (session.upFrame) doc.upFrame = { axis: session.upFrame.axis, basis: session.upFrame.basis };
+  const classChanges = writableClassChanges(session.classChanges);
+  if (classChanges) doc.classChanges = classChanges;
   // v8. The project frame, validated here as well as on read, so this app can
   // never write a session it would itself refuse to open.
   if (session.projectFrame) {
@@ -575,8 +624,8 @@ function parseUpAxis(raw: unknown): 'y' | 'z' {
   if (raw === 'z' || raw === 'y') return raw;
   throw new Error(
     `Session up-axis is ${JSON.stringify(raw)}; expected "y" or "z". ` +
-      `Refusing rather than guessing, because the up-axis decides which ` +
-      `direction every restored measurement treats as elevation.`,
+      `The file is not opened: the up-axis sets which direction every ` +
+      `restored measurement treats as elevation.`,
   );
 }
 
@@ -598,7 +647,7 @@ function parseOrigin(raw: unknown): Vec3 {
 // --- session resource ceilings ---------------------------------------------
 // A shared, corrupt or hostile `.olvsession` is untrusted input. These cap the
 // dimensions an over-large file can blow up on; each is far beyond any real
-// session and truncates/rejects BEFORE the value reaches app state. (The whole-
+// session and refuses the file BEFORE the value reaches app state. (The whole-
 // file byte ceiling is enforced one layer up, in `app/sessionIo.ts`, on the
 // File's size before this parser ever reads it.)
 
@@ -607,8 +656,8 @@ export const MAX_SESSION_ITEMS = 100_000;
 
 /**
  * Cap on the number of measurements one session may carry. A real survey holds
- * hundreds to a few thousand; 20k is well past any genuine session. Unlike the
- * list caps above this one REFUSES rather than truncates: silently dropping
+ * hundreds to a few thousand; 20k is well past any genuine session. It REFUSES
+ * rather than truncates: silently dropping
  * the tail of a measurement list would hand back a different set of results
  * than the file recorded.
  */
@@ -624,10 +673,21 @@ export const MAX_SESSION_MEASUREMENTS = 20_000;
  */
 export const MAX_MEASUREMENT_POINTS = 1_000_000;
 
-/** Cap on an annotation title's length — a multi-MB string is a DoS, not a label. */
-export const MAX_ANNOTATION_TITLE = 512;
-/** Cap on an annotation note's length — generous for a paragraph, bounded against abuse. */
-export const MAX_ANNOTATION_NOTE = 8_192;
+/**
+ * Refuse a list longer than the reader holds. Cutting it would reopen a
+ * different record than the one saved, and the next save would make that
+ * permanent.
+ */
+function withinCap<T>(list: T[], cap: number, what: string): T[] {
+  if (list.length > cap) {
+    throw new Error(
+      `Session lists ${list.length.toLocaleString('en-US')} ${what}, above the `
+        + `${cap.toLocaleString('en-US')} this viewer will load. `
+        + 'None of the file is loaded.',
+    );
+  }
+  return list;
+}
 
 /**
  * Cap on the opaque `processingManifest`'s serialized size. The slot is passed
@@ -643,6 +703,25 @@ function withinManifestByteCap(manifest: unknown): boolean {
     return JSON.stringify(manifest).length <= MAX_MANIFEST_BYTES;
   } catch {
     return false;
+  }
+}
+
+/**
+ * Why a session file just written would be refused when it is opened again,
+ * or null. The writer runs the reader's own checks, so every size and count
+ * limit the reader enforces (the whole-file size, measurements, points per
+ * measurement, items, text caps) is the limit a save is held to.
+ */
+export function sessionReopenProblem(json: string, maxBytes: number = SESSION_FILE_MAX_BYTES): string | null {
+  const bytes = json.length * 3 <= maxBytes ? json.length : new TextEncoder().encode(json).length;
+  if (bytes > maxBytes) {
+    return `The session file would be ${Math.ceil(bytes / (1024 * 1024))} MiB, more than the ${Math.round(maxBytes / (1024 * 1024))} MiB this viewer opens.`;
+  }
+  try {
+    parseSession(json);
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : 'The session file would not open again.';
   }
 }
 
@@ -700,7 +779,9 @@ export function parseSession(text: string): InspectionSession {
   const clip = parseClipBox(raw.clip);
   if (clip) out.clip = clip;
   // v6 — the producing app version. A non-string is ignored (treated as absent).
-  if (typeof raw.software === 'string' && raw.software !== '') out.software = raw.software;
+  if (typeof raw.software === 'string' && raw.software !== '') {
+    out.software = textWithinCap(raw.software, MAX_SESSION_ID_CHARS, 'a program version');
+  }
   // v7 — reserved manifest slot: copied verbatim, never validated (opaque
   // passthrough until the processing-manifest workstream defines its shape).
   // Deliberately version-independent on read so a file that carries one is
@@ -714,10 +795,18 @@ export function parseSession(text: string): InspectionSession {
   // Stable layer identity — additive within v7, version-independent on read so a
   // file that carries it is never stripped by a round trip. A non-string is
   // ignored (treated as absent) rather than throwing.
-  if (typeof raw.layerId === 'string' && raw.layerId !== '') out.layerId = raw.layerId;
-  if (typeof raw.layerName === 'string' && raw.layerName !== '') out.layerName = raw.layerName;
+  // Over-long text refuses the file (see `sessionTextCaps.ts`).
+  if (typeof raw.layerId === 'string' && raw.layerId !== '') {
+    out.layerId = textWithinCap(raw.layerId, MAX_SESSION_ID_CHARS, 'a layer id');
+  }
+  if (typeof raw.layerName === 'string' && raw.layerName !== '') {
+    out.layerName = textWithinCap(raw.layerName, MAX_SESSION_NAME_CHARS, 'a layer name');
+  }
   const upFrame = parseUpFrame(raw.upFrame);
   if (upFrame) out.upFrame = upFrame;
+  // Untrusted like every field here; a malformed block comes back refused, with no layers.
+  const classChanges = parseSessionClassChanges(raw.classChanges);
+  if (classChanges) out.classChanges = classChanges;
   // Layer groups — additive within v8, version-independent on read like the
   // other additive fields, so a file that carries an arrangement is never
   // stripped by a round trip.
@@ -729,6 +818,8 @@ export function parseSession(text: string): InspectionSession {
   if (!isEmptyFields(job)) out.job = job;
   const overlayVisibility = sanitizeOverlayVisibility(raw.overlayVisibility);
   if (overlayVisibility) out.overlayVisibility = overlayVisibility;
+  const sourceCredits = parseSessionCredits(raw.sourceCredits);
+  if (sourceCredits.length > 0) out.sourceCredits = sourceCredits;
   // v8. The project frame. Version-independent on read, like the other
   // additive fields, so a file that carries one is never stripped by a round
   // trip. An inconsistent frame THROWS (see `sessionFrame.ts`): it decides
@@ -740,7 +831,27 @@ export function parseSession(text: string): InspectionSession {
     assertOwnershipWithinFrame(out.projectFrame, out.annotations, 'annotations');
   }
   knownPickLayers(out.measurements, out.projectFrame);
+  // A restored volume over a footprint that is no simple plan ring has no
+  // area to integrate over, and one whose saved area is not its ring's was
+  // integrated over some other footprint: its cut, fill and net are withheld
+  // with the reason. Judged along the axis the volume was cut along.
+  for (const m of out.measurements) {
+    if (m.kind !== 'volume' || !m.volume) continue;
+    const axis = derivedCutAxis(out, m);
+    m.volume = checkedVolumeRecord(m.volume, m.points, axis === 'z' ? [0, 0, 1] : [0, 1, 0], { checkArea: true });
+  }
   return out;
+}
+
+/**
+ * The up axis a measurement's derived result (profile chart, volume) was cut
+ * along: its own record, else its layer's record in the project frame, else
+ * the session's.
+ */
+function derivedCutAxis(session: InspectionSession, m: Measurement): 'y' | 'z' {
+  if (m.derivedUpAxis) return m.derivedUpAxis;
+  const rec = session.projectFrame ? frameLayer(session.projectFrame, m.owner?.layerId) : undefined;
+  return rec?.upAxis === 'y' || rec?.upAxis === 'z' ? rec.upAxis : session.upAxis;
 }
 
 /** A session's geometry rebased into a target cloud's local frame. */
@@ -827,11 +938,7 @@ export function rebaseSessionGeometry(
   // not in. When that axis is not the layer's resolved up axis on reopen (an
   // older file recorded a PLY under a CRS as Y-up), the caller re-cuts the
   // value (`MeasureController.recutDerived`) or withholds it with the reason.
-  const cutAxisOf = (m: Measurement): 'y' | 'z' => {
-    if (m.derivedUpAxis) return m.derivedUpAxis;
-    const rec = session.projectFrame ? frameLayer(session.projectFrame, m.owner?.layerId) : undefined;
-    return rec?.upAxis === 'y' || rec?.upAxis === 'z' ? rec.upAxis : session.upAxis;
-  };
+  const cutAxisOf = (m: Measurement): 'y' | 'z' => derivedCutAxis(session, m);
   // The camera, saved views and clip box are in the scene frame. With a project
   // frame on both sides that is the project frame, so they move by the change
   // of project origin, never by one layer's offset: an active layer placed in
@@ -896,6 +1003,18 @@ export function rebaseSessionGeometry(
     );
     return placedOnAllAxes ? projectShift ?? projectDelta : null;
   };
+  /**
+   * The origin, in the reopened scene, that a rebased point owned by `owner`
+   * is local to: its layer's origin when the project-frame owner is open, the
+   * reopened project origin for a layer placed on all axes, else the active
+   * origin the deltas are measured from.
+   */
+  const frameOriginFor = (owner: WorkOwnership | undefined): readonly number[] => {
+    if (owner?.frame !== 'project' || !projectDelta || !session.projectFrame) return cloudOrigin;
+    const layerTarget = owner.layerId ? target.layerOrigin?.(owner.layerId) ?? null : null;
+    if (layerTarget) return layerTarget;
+    return projectShift && targetProject ? targetProject : cloudOrigin;
+  };
   /** The delta to apply, null to leave in place, or 'refuse'. */
   const deltaFor = (owner: WorkOwnership | undefined): Vec3 | null | 'refuse' => {
     if (!owner) return [dx, dy, dz];
@@ -950,10 +1069,13 @@ export function rebaseSessionGeometry(
     // compute it from the OLD local plus the frame it was captured in (which
     // equals the rebased local plus the new cloud origin). This is what lets a
     // deliverable report state a real survey coordinate after a reopen.
+    // The rebased local is relative to the owner's frame in the reopened
+    // scene, which is not the active layer's origin when another layer owns it.
+    const frame = frameOriginFor(a.owner);
     const captured = [
-      (cloudOrigin[0] ?? 0) + d[0],
-      (cloudOrigin[1] ?? 0) + d[1],
-      (cloudOrigin[2] ?? 0) + d[2],
+      (frame[0] ?? 0) + d[0],
+      (frame[1] ?? 0) + d[1],
+      (frame[2] ?? 0) + d[2],
     ];
     const world = a.worldPosition ?? {
       x: a.localPosition.x + captured[0]!,
@@ -1184,7 +1306,7 @@ export function matchSessionToScan(
   return { verdict: 'partial', reasons };
 }
 
-// --- per-scan spatial-metadata guard (roadmap P1 #5) ------------------------
+// --- per-scan spatial-metadata guard ------------------------------------------
 
 /**
  * The session's own spatial claims, distilled into a scan-independent bundle so
@@ -1234,7 +1356,7 @@ export interface DeclaredSpatialFacts {
 }
 
 /** Which spatial claim a {@link SpatialClaimConflict} concerns. */
-export type SpatialClaimField = 'crs' | 'kind' | 'axis' | 'unit';
+type SpatialClaimField = 'crs' | 'kind' | 'axis' | 'unit';
 
 /** One proven divergence between the session's spatial claim and the file's. */
 export interface SpatialClaimConflict {
@@ -1320,7 +1442,7 @@ function verticalWords(f: number): string {
 /**
  * Compare a session's stored spatial metadata (CRS identity, up-axis, linear
  * unit) against what the freshly-loaded FILE declares, and report every field
- * where they contradict — roadmap P1 #5's fail-closed gate.
+ * where they contradict: a fail-closed gate.
  *
  * The rule is asymmetric on purpose: the FILE's own declaration is the source of
  * truth, so a session may only SUPPLY spatial metadata the file leaves blank, it
@@ -1356,7 +1478,7 @@ export function detectSessionSpatialConflict(
     });
   }
 
-  // Kind — a session naming a projected or geographic CRS over a file that
+  // Kind: a session naming a projected or geographic CRS over a file that
   // declares a georeferenced CRS of another kind. The code may match: a
   // session's "projected EPSG:4978" over a geocentric 4978 file reads Earth-
   // centred X/Y/Z as a ground plane. A file whose declared kind contradicts
@@ -1473,7 +1595,7 @@ function sanitizeLayerGroups(v: unknown): SessionLayerGroup[] {
   const out: SessionLayerGroup[] = [];
   const groupIds = new Set<string>();
   const claimed = new Set<string>();
-  for (const entry of v.slice(0, MAX_SESSION_ITEMS)) {
+  for (const entry of withinCap(v, MAX_SESSION_ITEMS, 'layer groups')) {
     if (!isRecord(entry)) continue;
     const id = typeof entry.id === 'string' ? entry.id : '';
     const name = typeof entry.name === 'string' ? entry.name.trim() : '';
@@ -1481,7 +1603,7 @@ function sanitizeLayerGroups(v: unknown): SessionLayerGroup[] {
     groupIds.add(id);
     const memberIds: string[] = [];
     if (Array.isArray(entry.memberIds)) {
-      for (const member of entry.memberIds.slice(0, MAX_SESSION_ITEMS)) {
+      for (const member of withinCap(entry.memberIds, MAX_SESSION_ITEMS, 'layers in one group')) {
         if (typeof member !== 'string' || member === '' || claimed.has(member)) continue;
         claimed.add(member);
         memberIds.push(member);
@@ -1490,6 +1612,18 @@ function sanitizeLayerGroups(v: unknown): SessionLayerGroup[] {
     const group: SessionLayerGroup = { id, name, memberIds };
     // Emitted only when folded, so the common expanded case adds no key.
     if (entry.collapsed === true) group.collapsed = true;
+    // One source per member of this group; a malformed one is dropped.
+    const sources: SessionLayerSource[] = [];
+    if (Array.isArray(entry.memberSources)) {
+      const members = new Set(memberIds);
+      for (const raw of withinCap(entry.memberSources, MAX_SESSION_ITEMS, 'member sources in one group')) {
+        const source = parseSessionLayerSource(raw);
+        if (!source || !members.has(source.layerId)) continue;
+        members.delete(source.layerId);
+        sources.push(source);
+      }
+    }
+    if (sources.length > 0) group.memberSources = sources;
     out.push(group);
   }
   return out;
@@ -1547,9 +1681,7 @@ function parseCameraState(v: unknown): SavedCameraState {
 function parseViews(v: unknown): SavedView[] {
   if (!Array.isArray(v)) return [];
   const out: SavedView[] = [];
-  // Cap the count, matching the three sibling parsers below — a hostile file
-  // can't hang the tab by declaring an unbounded number of views.
-  v.slice(0, MAX_SESSION_ITEMS).forEach((item, i) => {
+  withinCap(v, MAX_SESSION_ITEMS, 'saved views').forEach((item, i) => {
     if (!isRecord(item)) return;
     const name =
       typeof item.name === 'string' && item.name.trim().length > 0
@@ -1575,12 +1707,12 @@ function parseViews(v: unknown): SavedView[] {
 }
 
 /** Most layers one measurement's points may name. */
-const MAX_PICK_LAYERS = 16;
+const MAX_PICK_LAYERS = 512;
 
 /** Distinct non-empty layer ids, bounded in count and length, or undefined. */
 function parsePickLayers(v: unknown): string[] | undefined {
   if (!Array.isArray(v)) return undefined;
-  const ids = [...new Set(v.slice(0, MAX_PICK_LAYERS).filter(
+  const ids = [...new Set(withinCap(v, MAX_PICK_LAYERS, 'layers on one measurement').filter(
     (id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 128,
   ))];
   return ids.length > 0 ? ids : undefined;
@@ -1609,7 +1741,7 @@ function parseMeasurements(v: unknown): Measurement[] {
     throw new Error(
       `Session lists ${v.length.toLocaleString('en-US')} measurements, above the `
         + `${MAX_SESSION_MEASUREMENTS.toLocaleString('en-US')} this viewer will load. `
-        + 'Refusing the file rather than loading part of it.',
+        + 'None of the file is loaded.',
     );
   }
   const out: Measurement[] = [];
@@ -1618,10 +1750,10 @@ function parseMeasurements(v: unknown): Measurement[] {
     const kind = item.kind;
     if (typeof kind !== 'string' || !KINDS.has(kind as MeasurementKind)) continue;
     const k = kind as MeasurementKind;
-    // Slice BEFORE filter/map so the cap bounds the WORK, not just the output —
+    // Checked BEFORE filter/map so the cap bounds the WORK, not just the output:
     // a single measurement carrying tens of millions of points can't OOM the tab.
     const points = Array.isArray(item.points)
-      ? item.points.slice(0, MAX_MEASUREMENT_POINTS).filter(isVec3).map((p): Vec3 => [p[0], p[1], p[2]])
+      ? withinCap(item.points, MAX_MEASUREMENT_POINTS, 'points in one measurement').filter(isVec3).map((p): Vec3 => [p[0], p[1], p[2]])
       : [];
     if (points.length < MIN_POINTS[k]) continue;
     const m: Measurement = {
@@ -1644,6 +1776,8 @@ function parseMeasurements(v: unknown): Measurement[] {
     // same way it attributes legacy work, marked inferred rather than asserted.
     const owner = parseWorkOwnership(item.owner);
     if (owner) m.owner = owner;
+    const record = parseSourceRecord(item.sourceRecord);
+    if (record) m.sourceRecord = record;
     // The layers the points were picked on, checked against the file's own
     // project frame when it has one (see `parseSession`); an old or malformed
     // field is dropped,
@@ -1713,7 +1847,7 @@ function isFiniteNum(v: unknown): v is number {
 function parseProfileChart(v: unknown): ProfileChartSample[] | undefined {
   if (!Array.isArray(v) || v.length === 0) return undefined;
   const out: ProfileChartSample[] = [];
-  for (const s of v.slice(0, MAX_SESSION_ITEMS)) {
+  for (const s of withinCap(v, MAX_SESSION_ITEMS, 'samples in one profile chart')) {
     if (!isRecord(s)) continue;
     if (!isFiniteNum(s.distance)) continue;
     // JSON has no NaN literal — a gap serialises as null; restore it to NaN.
@@ -1738,7 +1872,7 @@ const PROFILE_PROVENANCE_RECORD_VERSION = 1;
 /** Sources one persisted provenance record may carry. Untrusted-input ceiling. */
 export const MAX_PROVENANCE_SOURCES = 4096;
 
-const PROVENANCE_CLASS_KINDS: ReadonlySet<string> = new Set(['producer', 'derived', 'absent']);
+const PROVENANCE_CLASS_KINDS: ReadonlySet<string> = new Set(['producer', 'derived', 'edited', 'origin-unknown', 'absent']);
 const PROVENANCE_SCOPES: ReadonlySet<string> = new Set([
   'full-static-source',
   'mixed-full-and-resident',
@@ -1789,7 +1923,7 @@ function parseProfileProvenance(v: unknown): ProfileProvenance | undefined {
   // to stop. No default is honest, so the record is refused instead.
   if (!policy || typeof policy.availableOnEverySource !== 'boolean') return undefined;
   const sources: Array<ProfileProvenance['sources'][number]> = [];
-  for (const raw of v.sources.slice(0, MAX_PROVENANCE_SOURCES)) {
+  for (const raw of withinCap(v.sources, MAX_PROVENANCE_SOURCES, 'sources in one profile record')) {
     if (!isRecord(raw)) continue;
     // Identity is the stable layer id. A row without one names no layer, and a
     // display name would not stand in for it: it is renameable.
@@ -1885,6 +2019,10 @@ const finiteFields = (o: Record<string, unknown>, keys: readonly string[]): bool
  * or fabricate one. The point-sample cross-check such a record keeps needs all
  * three numbers and its method tag, or it is dropped: a partial one would
  * claim a figure for a component the source record never gave it.
+ *
+ * A record whose figures cannot be a cut-fill result (`volumeRecordCheck.ts`)
+ * is returned withheld with the reason, its saved numbers kept under
+ * `withheldFigures`. `parseSession` then checks the footprint ring.
  */
 function parseVolumeRecord(v: unknown): VolumeRecord | undefined {
   if (!isRecord(v)) return undefined;
@@ -1953,6 +2091,7 @@ function parseVolumeRecord(v: unknown): VolumeRecord | undefined {
   // under.
   if (typeof v.method === 'string' && v.method.length > 0) record.method = v.method;
   if (isFiniteNum(v.resultSchema)) record.resultSchema = v.resultSchema;
+  if (isFiniteNum(v.baseUncertainty) && v.baseUncertainty >= 0) record.baseUncertainty = v.baseUncertainty;
   const w = v.withheld;
   if (isRecord(w) && finiteFields(w, ['source', 'analysed']) && (w.excluded === 'unknown' || isFiniteNum(w.excluded))) {
     record.withheld = { source: w.source as number, excluded: w.excluded as number | 'unknown', analysed: w.analysed as number };
@@ -1976,7 +2115,21 @@ function parseVolumeRecord(v: unknown): VolumeRecord | undefined {
       record.withheld = { ...record.withheld, exclusionUnavailable: 'reduced-sample' };
     }
   }
-  return record;
+  // A record withheld on an earlier restore keeps the figures it was saved
+  // with, for recovery only; nothing displays or exports them.
+  if (withheldGrid && isRecord(v.withheldFigures)) {
+    const kept = savedVolumeFigures(v.withheldFigures, true);
+    if (Object.keys(kept).length > 0) record.withheldFigures = kept;
+  }
+  // Figures that cannot be a cut-fill result (cut or fill below zero, a net
+  // that is not fill minus cut, a share outside 0..1, shares that do not
+  // partition the footprint, no observed support, more interpolation than the
+  // live rule allows) are withheld with the
+  // reason rather than restored as measured. Judged on the raw values, so a
+  // share the reader above would drop still counts against the record, and
+  // kept as saved under `withheldFigures`.
+  const problem = withheldGrid ? undefined : volumeFieldsProblem(v) ?? volumeFiguresProblem(v);
+  return problem ? withheldVolumeRecord(record, problem, savedVolumeFigures(v)) : record;
 }
 
 const TRUST_GRADES: ReadonlySet<TrustGrade> = new Set(['green', 'yellow', 'red']);
@@ -2001,7 +2154,7 @@ function parseMeasurementTrust(v: unknown): MeasurementTrust | undefined {
 function parseAnnotations(v: unknown): Annotation[] {
   if (!Array.isArray(v)) return [];
   const out: Annotation[] = [];
-  for (const item of v.slice(0, MAX_SESSION_ITEMS)) {
+  for (const item of withinCap(v, MAX_SESSION_ITEMS, 'annotations')) {
     if (!isRecord(item)) continue;
     // An annotation with no valid position is meaningless — drop it.
     const local = parseVec3Object(item.localPosition);
@@ -2010,11 +2163,14 @@ function parseAnnotations(v: unknown): Annotation[] {
     const created = isFiniteNumber(item.createdAt) ? item.createdAt : Date.now();
     const updated = isFiniteNumber(item.updatedAt) ? item.updatedAt : created;
     const annotation: Annotation = {
-      id: typeof item.id === 'string' && item.id.length > 0 ? item.id : freshAnnotationId(),
-      // Cap the length — a title is a label, not a payload; a multi-MB string is abuse.
+      id: typeof item.id === 'string' && item.id.length > 0
+        ? textWithinCap(item.id, MAX_SESSION_ID_CHARS, 'an annotation id')
+        : freshAnnotationId(),
+      // A title is never cut: past its cap the file is refused. A note is kept
+      // whole at any length; the file's byte ceiling bounds it.
       title:
         typeof item.title === 'string' && item.title.length > 0
-          ? item.title.slice(0, MAX_ANNOTATION_TITLE)
+          ? textWithinCap(item.title, MAX_ANNOTATION_TITLE_CHARS, 'an annotation title')
           : 'Annotation',
       type: isAnnotationType(item.type) ? item.type : 'note',
       createdAt: created,
@@ -2022,25 +2178,29 @@ function parseAnnotations(v: unknown): Annotation[] {
       localPosition: local,
     };
     if (typeof item.note === 'string' && item.note.length > 0) {
-      annotation.note = item.note.slice(0, MAX_ANNOTATION_NOTE);
+      annotation.note = item.note;
     }
     const world = parseVec3Object(item.worldPosition);
     if (world) annotation.worldPosition = world;
     // The owning layer + CRS label — the world frame's provenance, kept so a
     // report can attribute the annotation and name the survey frame on reload.
     if (typeof item.layerId === 'string' && item.layerId.length > 0) {
-      annotation.layerId = item.layerId;
+      annotation.layerId = textWithinCap(item.layerId, MAX_SESSION_NAME_CHARS, 'a layer name on an annotation');
     }
-    if (typeof item.crs === 'string' && item.crs.length > 0) annotation.crs = item.crs;
+    if (typeof item.crs === 'string' && item.crs.length > 0) {
+      annotation.crs = textWithinCap(item.crs, MAX_SESSION_NAME_CHARS, 'a coordinate system name on an annotation');
+    }
     // v8. The owning layer's STABLE id plus the frame the stored position is
     // in. Distinct from `layerId` above, which holds the cloud's display name
     // for report attribution and is not an identity. Malformed ⇒ left
     // undefined, and the migration marks what it assigns as inferred.
     const owner = parseWorkOwnership(item.owner);
     if (owner) annotation.owner = owner;
+    const record = parseSourceRecord(item.sourceRecord);
+    if (record) annotation.sourceRecord = record;
     if (isRecord(item.cameraState)) annotation.cameraState = parseCameraState(item.cameraState);
     if (typeof item.linkedMeasurementId === 'string') {
-      annotation.linkedMeasurementId = item.linkedMeasurementId;
+      annotation.linkedMeasurementId = textWithinCap(item.linkedMeasurementId, MAX_SESSION_ID_CHARS, 'a measurement id on an annotation');
     }
     // The inspection workflow (severity, open/resolved status, observation
     // date). Additive and OPTIONAL, so it is read version-independently like
@@ -2166,6 +2326,12 @@ function parseScanSummary(v: unknown): SessionScanSummary | null {
   if (typeof v.sha256 === 'string' && /^[0-9a-f]{64}$/i.test(v.sha256)) out.sha256 = v.sha256.toLowerCase();
   const contentFingerprint = sessionContentFingerprint(v.contentFingerprint);
   if (contentFingerprint) out.contentFingerprint = contentFingerprint;
+  if (typeof v.sourceAddress === 'string' && /^https?:\/\//i.test(v.sourceAddress) && v.sourceAddress.length <= 2048) {
+    out.sourceAddress = canonicalSource(v.sourceAddress);
+  }
+  if (typeof v.strongEtag === 'string' && v.strongEtag.length > 0 && v.strongEtag.length <= 256 && !/^W\//i.test(v.strongEtag)) {
+    out.strongEtag = v.strongEtag;
+  }
   return out;
 }
 

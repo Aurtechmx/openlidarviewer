@@ -1,5 +1,5 @@
 /**
- * headerLift.ts — keep the header raised while any of its popovers is open.
+ * headerLift.ts: keep the header raised while any of its popovers is open.
  *
  * `.olv-topbar` carries its own z-index, which makes it a stacking context: a
  * popover opened from inside it cannot paint above the rails however high its

@@ -8,6 +8,6 @@ exports[`map sheet PDF scale follows the CRS linear unit > golden scale ratios p
 }
 `;
 
-exports[`space report PDF dimensions match the floor-plan panel > imperial: PDF "W … x D …" equals the panel's "Overall … x …" 1`] = `"W 45.9 ft (14.0 m) x D 95.1 ft (29.0 m)"`;
+exports[`space report PDF dimensions match the floor-plan panel > imperial: PDF "Extent of traced walls: W … x D …" equals the floor plan sheet's "Extent of traced walls: W … x D …" 1`] = `"Extent of traced walls: W 45.9 ft (14.0 m) x D 95.1 ft (29.0 m)"`;
 
-exports[`space report PDF dimensions match the floor-plan panel > metric: PDF "W … x D …" equals the panel's "Overall … x …" 1`] = `"W 14.0 m (45.9 ft) x D 29.0 m (95.1 ft)"`;
+exports[`space report PDF dimensions match the floor-plan panel > metric: PDF "Extent of traced walls: W … x D …" equals the floor plan sheet's "Extent of traced walls: W … x D …" 1`] = `"Extent of traced walls: W 14.0 m (45.9 ft) x D 29.0 m (95.1 ft)"`;

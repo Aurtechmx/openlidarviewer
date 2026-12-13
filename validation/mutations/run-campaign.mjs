@@ -599,7 +599,7 @@ function renderSummary(raw) {
     lines.push('');
     for (const m of informative) {
       const e = raw.mutations[m];
-      lines.push(`- ${m} (${e.file}) — ${e.effect}. Killed by \`${e.specialized.command}\`.`);
+      lines.push(`- ${m} (${e.file}): ${e.effect}. Killed by \`${e.specialized.command}\`.`);
     }
   }
   lines.push('');
@@ -617,7 +617,7 @@ function renderSummary(raw) {
     for (const m of gaps) {
       const e = raw.mutations[m];
       lines.push(
-        `- ${m} (${e.file}) — ${e.effect}. conventional: ${cell(e.conventional)}; specialized: ${cell(e.specialized)}; gate: ${cell(e.gate)}.`,
+        `- ${m} (${e.file}): ${e.effect}. conventional: ${cell(e.conventional)}; specialized: ${cell(e.specialized)}; gate: ${cell(e.gate)}.`,
       );
     }
   }

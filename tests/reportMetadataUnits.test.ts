@@ -47,7 +47,7 @@ const rowMap = (inputs: MetadataInputs): Map<string, string> => {
   return m;
 };
 
-describe('buildDatasetSummary — confirmed unit (unchanged)', () => {
+describe('buildDatasetSummary: confirmed unit (unchanged)', () => {
   it('prints metre extents, a pts/m² density, and the CRS unit', () => {
     const m = rowMap(CONFIRMED);
     expect(m.get('Width')).toBe('30.0 m');
@@ -56,7 +56,7 @@ describe('buildDatasetSummary — confirmed unit (unchanged)', () => {
   });
 });
 
-describe('buildDatasetSummary — fail closed on an unconfirmed unit', () => {
+describe('buildDatasetSummary: fail closed on an unconfirmed unit', () => {
   it('labels the extents as source units, never metres', () => {
     const m = rowMap(UNCONFIRMED);
     expect(m.get('Width')).toBe('100.0 (source units)');
@@ -85,7 +85,7 @@ describe('buildDatasetSummary — fail closed on an unconfirmed unit', () => {
   });
 });
 
-describe('buildInspectionSummary — fail closed on an unconfirmed unit', () => {
+describe('buildInspectionSummary: fail closed on an unconfirmed unit', () => {
   it('states the spans in source units rather than a source-unit² area as m²', () => {
     const s = buildInspectionSummary(UNCONFIRMED);
     const coverage = s.findings.find((f) => f.label === 'Bounding-box extent');
@@ -103,7 +103,7 @@ describe('buildInspectionSummary — fail closed on an unconfirmed unit', () => 
   });
 });
 
-describe('buildDatasetSummary — classification row states share and origin', () => {
+describe('buildDatasetSummary: classification row states share and origin', () => {
   it('prints presence only when no share is available', () => {
     expect(rowMap(CONFIRMED).get('Classification')).toBe('Yes');
   });
@@ -111,14 +111,14 @@ describe('buildDatasetSummary — classification row states share and origin', (
   it('prints the unclassified share (ASPRS 0/1) next to presence', () => {
     const rows = buildDatasetSummary({ ...CONFIRMED, unclassifiedFraction: 0.953 });
     expect(rows.find((r) => r.label === 'Classification')?.value).toBe(
-      'Yes — 95.3 % ASPRS code 0/1 (unclassified)',
+      'Yes: 95.3 % ASPRS code 0/1 (unclassified)',
     );
   });
 
   it('says every point carries a class when the unclassified share is zero', () => {
     const rows = buildDatasetSummary({ ...CONFIRMED, unclassifiedFraction: 0 });
     expect(rows.find((r) => r.label === 'Classification')?.value).toBe(
-      'Yes — every point carries a class',
+      'Yes: every point carries a class',
     );
   });
 
@@ -130,7 +130,7 @@ describe('buildDatasetSummary — classification row states share and origin', (
       classificationDerived: true,
     });
     expect(rows.find((r) => r.label === 'Classification')?.value).toBe(
-      'Yes — derived by the viewer (heuristic); 12.0 % ASPRS code 0/1 (unclassified, of display sample)',
+      'Yes: derived by the viewer (heuristic); 12.0 % ASPRS code 0/1 (unclassified, of display sample)',
     );
   });
 

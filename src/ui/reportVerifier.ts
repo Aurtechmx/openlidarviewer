@@ -9,7 +9,16 @@
  * so a hostile report field can't inject markup.
  */
 
-import { verifyReportFileWithSignature, type VerifyReportResult } from '../export/verifyReport';
+import {
+  recordedSourceDigest,
+  sourceMatchVerdict,
+  verifyReportFileWithSignature,
+  type RecordedSource,
+  type SourceFileDigest,
+  type SourceMatchVerdict,
+  type VerifyReportResult,
+} from '../export/verifyReport';
+import { wholeFileSha256 } from '../export/exportDigests';
 import type { SignatureVerdict } from '../export/reportSignature';
 import { focusableIn, wireDialogA11y, type DialogA11yHandle } from './Modal';
 import { formatBytesIn } from '../io/formatByteSize';
@@ -241,8 +250,146 @@ function signatureSection(v: SignatureVerdict, compare?: SignerCompare): HTMLEle
   return sec;
 }
 
+/** The report's recorded source digest and the whole-file hash to compare it with. */
+export interface SourceCheck {
+  readonly recorded: RecordedSource;
+  readonly hash: SourceFileDigest;
+}
+
+/** Headline, colour and test id for a source verdict. The words carry the meaning. */
+export function sourceHeadline(v: SourceMatchVerdict): { text: string; color: string; testid: string } {
+  switch (v.status) {
+    case 'match':
+      return { text: 'Source file bytes match the recorded digest', color: 'var(--rating-excellent)', testid: 'report-verify-source-match' };
+    case 'mismatch':
+      return { text: 'Source file bytes do not match the recorded digest', color: 'var(--rating-weak)', testid: 'report-verify-source-mismatch' };
+    default:
+      return { text: 'Source unverified', color: 'var(--rating-good)', testid: 'report-verify-source-unverified' };
+  }
+}
+
+/** What the source-file check changes on screen. */
+export interface SourceCheckView {
+  showVerdict(v: SourceMatchVerdict, fileName?: string): void;
+  setBusy(note: string | null): void;
+}
+
+/**
+ * The source-file check apart from the DOM. Each pick takes a ticket and
+ * aborts the hash before it, so only the newest pick's result is shown. A
+ * cancelled picker, or closing the dialog, retires the hash in flight.
+ */
+export function createSourceCheckFlow(
+  check: SourceCheck,
+  isOpen: () => boolean,
+  view: SourceCheckView,
+): { pick(file: File | null): Promise<void>; cancelled(): void; close(): void } {
+  const gate = createCompareGate();
+  let running: AbortController | null = null;
+  const stop = (): void => {
+    gate.retire();
+    running?.abort();
+    running = null;
+  };
+  const cancelled = (): void => {
+    stop();
+    view.setBusy(null);
+    view.showVerdict(sourceMatchVerdict(check.recorded, { kind: 'cancelled' }));
+  };
+  return {
+    async pick(file: File | null): Promise<void> {
+      if (!file) { cancelled(); return; }
+      stop();
+      const ticket = gate.begin();
+      const ctrl = new AbortController();
+      running = ctrl;
+      view.setBusy(`Hashing ${file.name}…`);
+      let sha: string | null;
+      try {
+        sha = await check.hash(file, ctrl.signal);
+      } catch {
+        sha = null;
+      }
+      if (!gate.current(ticket, isOpen())) return;
+      running = null;
+      view.setBusy(null);
+      view.showVerdict(sourceMatchVerdict(check.recorded, sha ? { kind: 'hashed', sha256: sha } : { kind: 'read-failed' }), file.name);
+    },
+    cancelled,
+    close: stop,
+  };
+}
+
+function fillSource(box: HTMLElement, v: SourceMatchVerdict, fileName?: string): void {
+  box.replaceChildren();
+  const h = sourceHeadline(v);
+  const head = document.createElement('div');
+  head.setAttribute('data-testid', h.testid);
+  head.textContent = h.text;
+  head.style.cssText = `font:600 13px system-ui,sans-serif;color:${h.color};`;
+  const why = document.createElement('div');
+  why.textContent = v.reason;
+  why.style.cssText = 'font:12px system-ui,sans-serif;color:var(--text);opacity:0.85;';
+  box.append(head, why);
+  if (fileName !== undefined) box.append(row('File compared', fileName));
+}
+
+function sourceSection(check: SourceCheck, onClose: (fn: () => void) => void): HTMLElement {
+  const sec = document.createElement('section');
+  sec.setAttribute('data-testid', 'report-verify-source');
+  sec.setAttribute('aria-label', 'Source file');
+  sec.style.cssText = 'display:flex;flex-direction:column;gap:6px;margin-top:4px;padding-top:8px;border-top:1px solid var(--hairline);';
+  const result = document.createElement('div');
+  result.setAttribute('aria-live', 'polite');
+  result.style.cssText = 'display:flex;flex-direction:column;gap:5px;';
+  sec.append(result);
+  if (check.recorded.sha256 === null) {
+    fillSource(result, sourceMatchVerdict(check.recorded, { kind: 'cancelled' }));
+    return sec;
+  }
+  const head = document.createElement('div');
+  head.setAttribute('data-testid', 'report-verify-source-unchecked');
+  head.textContent = 'Source file not checked';
+  head.style.cssText = 'font:600 13px system-ui,sans-serif;color:var(--text);';
+  const why = document.createElement('div');
+  why.textContent = 'Choose a file on this device to compare the SHA-256 of its bytes with the source digest this report records. The file stays on this device.';
+  why.style.cssText = 'font:12px system-ui,sans-serif;color:var(--text);opacity:0.85;';
+  result.append(head, why);
+
+  const file = document.createElement('input');
+  file.type = 'file';
+  file.hidden = true;
+  file.setAttribute('aria-label', 'Choose the source file to compare');
+  file.setAttribute('data-testid', 'report-verify-source-file');
+  const choose = document.createElement('button');
+  choose.type = 'button';
+  choose.textContent = 'Choose source file';
+  choose.title = 'Compare a file\'s bytes with the source digest recorded in this report.';
+  choose.setAttribute('data-testid', 'report-verify-source-choose');
+  choose.style.cssText = 'align-self:flex-start;padding:6px 12px;border:1px solid var(--hairline);border-radius:8px;cursor:pointer;font:600 12px system-ui,sans-serif;color:var(--text);background:transparent;';
+  const note = document.createElement('div');
+  note.setAttribute('aria-live', 'polite');
+  note.setAttribute('data-testid', 'report-verify-source-note');
+  note.style.cssText = 'font:11px system-ui,sans-serif;opacity:0.8;';
+  const flow = createSourceCheckFlow(check, () => sec.isConnected, {
+    showVerdict: (v, name) => fillSource(result, v, name),
+    setBusy: (t) => { note.textContent = t ?? ''; },
+  });
+  onClose(() => flow.close());
+  choose.addEventListener('click', () => file.click());
+  file.addEventListener('change', () => {
+    const f = file.files?.[0] ?? null;
+    // Clear the chooser so picking the same file again fires `change` again.
+    file.value = '';
+    void flow.pick(f);
+  });
+  file.addEventListener('cancel', () => flow.cancelled());
+  sec.append(choose, file, note);
+  return sec;
+}
+
 /** Render the verification result as a dismissible modal card. */
-export function showReportVerification(result: VerifyReportResult, compare?: SignerCompare): void {
+export function showReportVerification(result: VerifyReportResult, compare?: SignerCompare, source?: SourceCheck): void {
   const backdrop = document.createElement('div');
   backdrop.className = 'olv-verify-backdrop';
   backdrop.setAttribute('data-testid', 'report-verify');
@@ -303,6 +450,7 @@ export function showReportVerification(result: VerifyReportResult, compare?: Sig
   status.style.cssText = `font:600 16px system-ui,sans-serif;color:${statusColor};`;
   card.append(status);
 
+  let onDismiss: (() => void) | null = null;
   const reason = document.createElement('div');
   reason.textContent = result.reason;
   reason.style.cssText = 'font:12px system-ui,sans-serif;color:var(--text);opacity:0.85;';
@@ -317,6 +465,7 @@ export function showReportVerification(result: VerifyReportResult, compare?: Sig
     if (result.findingsCount !== undefined) meta.append(row('Findings', String(result.findingsCount)));
     card.append(meta);
     if (result.signature) card.append(signatureSection(result.signature, compare));
+    if (source) card.append(sourceSection(source, (fn) => { onDismiss = fn; }));
   }
 
   const close = document.createElement('button');
@@ -332,6 +481,7 @@ export function showReportVerification(result: VerifyReportResult, compare?: Sig
   // Close / backdrop / Escape never leaves a stale handler attached.
   let a11y: DialogA11yHandle | null = null;
   const dismiss = (): void => {
+    onDismiss?.();
     backdrop.remove();
     a11y?.teardown();
   };
@@ -396,5 +546,9 @@ async function verifyAndShowChecked(file: File): Promise<void> {
     showReportVerification({ recognised: false, valid: false, reason: 'Could not read the file.' });
     return;
   }
-  showReportVerification(await verifyReportFileWithSignature(text), (key) => verifyReportFileWithSignature(text, key));
+  showReportVerification(
+    await verifyReportFileWithSignature(text),
+    (key) => verifyReportFileWithSignature(text, key),
+    { recorded: recordedSourceDigest(text), hash: wholeFileSha256 },
+  );
 }

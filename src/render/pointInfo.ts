@@ -104,10 +104,18 @@ export function worldCoordLabels(crs: ResolvedCrs | undefined): WorldCoordLabels
   // `crs.*` fields this used to read (and `undefined` resolves to `kind:
   // 'unknown'`, matching the old `!crs` guard).
   const ctx = spatialContextFrom(crs);
-  // No CRS, local, or unknown: the coordinates are in the file's own units,
-  // whose scale we do NOT know — assert no unit rather than fabricate metres.
+  // No CRS, local, or unknown: the coordinates are in the file's own units.
+  // Assert no unit rather than fabricate metres, unless a local frame carries
+  // a unit the user declared (Override > Local in metres or feet).
   if (ctx.kind === 'local' || ctx.kind === 'unknown') {
-    return { heading: 'World', x: 'X', y: 'Y', z: 'Z', xUnit: '', yUnit: '', zUnit: '' };
+    const u = ctx.kind === 'local' && ctx.linearUnitKnown ? linearAxisSuffix(ctx.linearUnit) : '';
+    return { heading: 'World', x: 'X', y: 'Y', z: 'Z', xUnit: u, yUnit: u, zUnit: u };
+  }
+  // Geocentric (ECEF): Cartesian X / Y / Z about the Earth's centre, not grid
+  // coordinates or a height.
+  if (ctx.kind === 'geocentric') {
+    const u = linearAxisSuffix(ctx.linearUnit);
+    return { heading: 'World (geocentric)', x: 'X', y: 'Y', z: 'Z', xUnit: u, yUnit: u, zUnit: u };
   }
   if (ctx.kind === 'geographic') {
     return {
@@ -145,13 +153,26 @@ export function coordTripletText(info: { readonly x: number; readonly y: number;
 }
 
 /**
+ * The live probe's two lines: the CRS's own axis names with fixed decimals
+ * (seven for degrees, three otherwise, so values line up while hovering), then
+ * the datum-aware height label the Inspect card uses. A local or unknown
+ * frame reads X, Y, Z.
+ */
+export function probeCoordText(p: { readonly x: number; readonly y: number; readonly z: number }, crs: ResolvedCrs | undefined): [string, string] {
+  const l = worldCoordLabels(crs);
+  const v = (n: number, unit: string): string => `${n.toFixed(unit === '°' ? 7 : 3)}${unit}`;
+  return [`${l.x} ${v(p.x, l.xUnit)}  ${l.y} ${v(p.y, l.yUnit)}`, `${heightRowLabel(crs)} ${v(p.z, l.zUnit)}`];
+}
+
+/**
  * The camera distance with its unit. The distance is measured in render units,
  * which are the source's linear units, so it carries a real unit only on a
  * projected CRS whose linear unit is known; otherwise it says "render units".
  */
 export function cameraDistanceText(distance: number, crs: ResolvedCrs | undefined): string {
   const ctx = spatialContextFrom(crs);
-  const suffix = ctx.kind === 'projected' ? linearAxisSuffix(ctx.linearUnit) : '';
+  const known = ctx.kind === 'projected' || ctx.kind === 'geocentric' || (ctx.kind === 'local' && ctx.linearUnitKnown);
+  const suffix = known ? linearAxisSuffix(ctx.linearUnit) : '';
   return suffix ? `${distance}${suffix}` : `${distance} render units`;
 }
 
@@ -202,7 +223,7 @@ export function pointHeight(z: number, crs: ResolvedCrs | undefined): HeightValu
  * never stated); a declared orthometric datum still reads "Elevation".
  */
 export function heightRowLabel(crs: ResolvedCrs | undefined): string {
-  if (!crs || crs.kind === 'local' || crs.kind === 'unknown') return 'Z';
+  if (!crs || crs.kind === 'local' || crs.kind === 'unknown' || crs.kind === 'geocentric') return 'Z';
   return heightLabel(pointVerticalReference(crs));
 }
 
@@ -494,20 +515,24 @@ function normalizeScopeStamp(stamp: ClassScopeStamp | undefined): string | null 
  * Clean plain-text form of a picked point, for the clipboard. When a class
  * filter is active the caller passes the scope stamp, which is appended as a
  * trailing `Class scope: …` line so a pasted point is self-describing about
- * the filter it was copied under. With no stamp (full / unfiltered view) the
- * output is byte-identical to the pre-feature block.
+ * the filter it was copied under. With no stamp (full / unfiltered view) and
+ * no `frame` the output is byte-identical to the pre-feature block.
+ *
+ * With `frame`, the coordinate lines read as the Inspect card's World group
+ * does: a `CRS:` line for a georeferenced scan, the CRS's own axis names and
+ * units, and the datum-aware height label. A local or unknown frame keeps
+ * X / Y / Z with no CRS line, and degrees never get a metre suffix.
  */
 export function pointInfoCopyText(
   info: PointInfo,
   scopeStamp?: ClassScopeStamp,
+  frame?: { readonly crs: ResolvedCrs | undefined },
 ): string {
   const lines = [
     'OpenLiDARViewer Point Info',
     `Layer: ${info.layer}`,
     `Index: ${info.index}`,
-    `X: ${info.x}`,
-    `Y: ${info.y}`,
-    `Z: ${info.z}`,
+    ...(frame ? framedCoordLines(info, frame.crs) : [`X: ${info.x}`, `Y: ${info.y}`, `Z: ${info.z}`]),
     `Intensity: ${intensityText(info)}`,
     `Classification: ${classificationText(info)}`,
     `RGB: ${rgbText(info)}`,
@@ -526,6 +551,18 @@ export function pointInfoCopyText(
   const scope = normalizeScopeStamp(scopeStamp);
   if (scope) lines.push(`Class scope: ${scope}`);
   return lines.join('\n');
+}
+
+/** The copied coordinate lines in the CRS's own axes, as the card's World group shows them. */
+function framedCoordLines(info: PointInfo, crs: ResolvedCrs | undefined): string[] {
+  const l = worldCoordLabels(crs);
+  const georef = crs !== undefined && crs.kind !== 'local' && crs.kind !== 'unknown';
+  return [
+    ...(georef ? [`CRS: ${crs.name}${typeof crs.epsg === 'number' ? ` (EPSG:${crs.epsg})` : ''}`] : []),
+    `${l.x}: ${info.x}${l.xUnit}`,
+    `${l.y}: ${info.y}${l.yUnit}`,
+    `${heightRowLabel(crs)}: ${info.z}${l.zUnit}`,
+  ];
 }
 
 /** JSON-friendly object form of a picked point. */

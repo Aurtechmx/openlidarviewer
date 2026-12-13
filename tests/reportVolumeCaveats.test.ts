@@ -18,9 +18,10 @@ const row = (m: Measurement) => buildMeasurementRows([m], 'metric', 1, [0, 0, 1]
 describe('PDF volume row carries the live headline caveats', () => {
   it('states interpolated and left-out shares on a partly covered footprint', () => {
     const r = row(volume({
+      // A hand-drawn polygon record: a lasso grid record this far outside the
+      // scan would be a PREVIEW, as the live grid makes it.
       fill: 68.465, cut: 0, net: 68.465, coverageFraction: 0.34,
       interpolatedFraction: 0.3, excludedFraction: 0.36,
-      gridAuthority: 'measured', gridAuthorityReason: '',
     }));
     expect(r.value).toContain('net 68.465 m³ fill');
     expect(r.value).toContain('30% interpolated (low confidence)');

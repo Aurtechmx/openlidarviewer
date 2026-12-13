@@ -72,7 +72,7 @@ describe('buildFindingsPanel', () => {
     expect(q(element, '.olv-findings-status').textContent).toMatch(/no placed measurements/i);
   });
 
-  // ANALYSIS-F7: the status line is the only feedback surface for add/remove/
+  // The status line is the only feedback surface for add/remove/
   // export/clear, so it must be an accessible live region, and a rejecting
   // collectMeasurements() must report something instead of vanishing as an
   // unhandled rejection with the button silently re-enabling.

@@ -14,7 +14,7 @@
  *   hand-derived  ENDCAP_PROBES.admitted, checked against `endcapDistance`,
  *                 an expression written from the definition of distance to a
  *                 finite segment and not from the sampler.
- *   candidate     whether sampleProfile's corridor counts the probe.
+ *   candidate     whether the shared corridor predicate admits the probe.
  *   reference     SpatiaLite's ST_Distance <= band, from
  *                 profile-endcap__membership.csv.
  *
@@ -31,10 +31,11 @@
 import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { sampleProfile } from '../src/render/measure/profileSampler';
+import { buildProfileFrame } from '../src/render/measure/profileGeometry';
+import { createProfileHitScratch, profileCorridorAccepts } from '../src/render/measure/profileCorridor';
 import type { Vec3 } from '../src/render/navMath';
 import {
-  ENDCAP_A, ENDCAP_B, ENDCAP_BAND, ENDCAP_SAMPLES, ENDCAP_Z,
+  ENDCAP_A, ENDCAP_B, ENDCAP_BAND, ENDCAP_Z,
   ENDCAP_PROBES, endcapDistance, endcapRectangle, UP,
 } from '../scripts/profile-fixture-params.mjs';
 
@@ -48,22 +49,16 @@ const PROBES = ENDCAP_PROBES;
 const vec3 = (v: number[]): Vec3 => [v[0], v[1], v[2]];
 
 /**
- * The candidate's verdict, read behaviourally: a cloud holding this one point,
- * sampled with the fixture's parameters. The corridor counts it or it does not,
- * and nothing here reimplements the test that decides which.
+ * The candidate's verdict: the shared corridor predicate the sampler and the
+ * section workbench both apply. Membership is the capsule; whether a cap
+ * point also feeds a station is a separate rule (it does not), pinned in
+ * profileCorridorCaps.test.ts.
  */
+const FRAME = buildProfileFrame(vec3(ENDCAP_A), vec3(ENDCAP_B), vec3(UP));
+const SCRATCH = createProfileHitScratch();
 function sampled(x: number, y: number): boolean {
-  const out = sampleProfile({
-    a: vec3(ENDCAP_A),
-    b: vec3(ENDCAP_B),
-    up: vec3(UP),
-    positions: new Float32Array([x, y, ENDCAP_Z]),
-    samples: ENDCAP_SAMPLES,
-    bandWidth: ENDCAP_BAND,
-  });
-  const total = out.reduce((n, s) => n + (s.count ?? 0), 0);
-  expect(total, `a single probe cannot be counted ${total} times`).toBeLessThanOrEqual(1);
-  return total === 1;
+  const band = ENDCAP_BAND;
+  return profileCorridorAccepts(FRAME, band, band * band, Math.fround(x), Math.fround(y), Math.fround(ENDCAP_Z), SCRATCH);
 }
 
 /** The neighbouring Float32, outward or inward. One ulp, in the type the sampler reads. */

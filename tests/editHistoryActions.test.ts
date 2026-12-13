@@ -7,7 +7,7 @@
  * toast; an open Help overlay means the chord is left alone.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { undoLastEdit, redoLastEdit, type EditHistoryDeps, type EditHistoryViewer } from '../src/app/editHistoryActions';
+import { undoLastEdit, redoLastEdit, deleteSelectedAnnotation, type DeleteSelectionDeps, type EditHistoryDeps, type EditHistoryViewer } from '../src/app/editHistoryActions';
 import { noteEdit, _resetUndoRouter } from '../src/ui/undoRouter';
 
 function viewer(over: { annotationUndo?: boolean; annotationRedo?: boolean; classUndo?: boolean; classRedo?: boolean } = {}) {
@@ -56,6 +56,15 @@ describe('global undo', () => {
     expect(toast).toHaveBeenCalledWith('Undid class edit.');
   });
 
+  it('says how many points the class undo moved', () => {
+    const v = viewer({ classUndo: true });
+    v.undoClassification.mockReturnValue({ points: 1234 });
+    const { d, toast } = deps(v);
+    noteEdit('classification');
+    expect(undoLastEdit(d)).toBe(true);
+    expect(toast).toHaveBeenCalledWith('Undid: 1,234 points back to their earlier classes.');
+  });
+
   it('does nothing, and says nothing, with nothing to undo', () => {
     const { d, toast } = deps(viewer());
     expect(undoLastEdit(d)).toBe(false);
@@ -95,5 +104,36 @@ describe('global redo', () => {
     expect(v.redoClassification).toHaveBeenCalledWith('scan-1');
     expect(refreshClassUi).toHaveBeenCalledTimes(1);
     expect(toast).toHaveBeenCalledWith('Redid class edit.');
+  });
+});
+
+describe('Delete with an annotation selected', () => {
+  function rig(over: { selected?: string | null; otherTool?: boolean; blocked?: boolean } = {}) {
+    const annotate = { selectedId: over.selected === undefined ? 'a1' : over.selected, remove: vi.fn() };
+    const toast = vi.fn();
+    const d: DeleteSelectionDeps = { annotate: () => annotate, blocked: () => over.blocked ?? false, otherToolActive: () => over.otherTool ?? false, toast };
+    return { d, annotate, toast };
+  }
+
+  it('removes it and says how to bring it back', () => {
+    const r = rig();
+    expect(deleteSelectedAnnotation(r.d)).toBe(true);
+    expect(r.annotate.remove).toHaveBeenCalledWith('a1');
+    expect(r.toast).toHaveBeenCalledWith('Annotation deleted. Press Ctrl/Cmd+Z to undo.');
+  });
+
+  it('leaves it alone while another tool is active', () => {
+    const r = rig({ otherTool: true });
+    expect(deleteSelectedAnnotation(r.d)).toBe(false);
+    expect(r.annotate.remove).not.toHaveBeenCalled();
+    expect(r.toast).not.toHaveBeenCalled();
+  });
+
+  it('does nothing with no selection or behind Help', () => {
+    for (const over of [{ selected: null }, { blocked: true }]) {
+      const r = rig(over);
+      expect(deleteSelectedAnnotation(r.d)).toBe(false);
+      expect(r.annotate.remove).not.toHaveBeenCalled();
+    }
   });
 });

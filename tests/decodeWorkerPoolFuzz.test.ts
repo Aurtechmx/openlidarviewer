@@ -2,7 +2,7 @@
  * tests/decodeWorkerPoolFuzz.test.ts
  *
  * Model-based fuzz over the decode worker pool. The example-based cases in
- * `decodeWorkerPool.test.ts` pin the behaviours we thought of; this drives the
+ * `decodeWorkerPool.test.ts` pin named behaviours; this drives the
  * pool through randomized interleavings of everything that can happen to it and
  * checks the invariants after every single step.
  *

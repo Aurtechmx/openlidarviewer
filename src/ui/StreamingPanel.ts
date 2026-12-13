@@ -17,12 +17,16 @@ import { clamp01 } from '../numeric';
 import { el, formatCount } from './dom';
 import { createBusyScanController, type BusyScanController } from './busyScan';
 import { streamingViewStatus, type StreamingViewStatus } from './streamingViewStatus';
+import { stageTrack, type StageTrack } from './litDataParts';
+import type { TrackStepState } from './litTrack';
 import { CURATED_LICENSE_LABELS, curatedCreditFor } from '../io/catalog/curatedLocations';
 import { formatByteSize as formatBytes } from '../io/formatByteSize';
 import type { ColorMode } from '../render/colorModes';
 import { SUN_STREAMING_REASON } from '../render/sunShading/streamingReason';
 import type { StreamingQuality } from '../render/streaming/streamingBudget';
-import type { CrsLinearUnit } from '../io/crs';
+import type { CrsInfo, CrsLinearUnit } from '../io/crs';
+import { HEIGHT_UNIT_GAP_SUFFIX } from '../geo/height';
+import { groundMetresPermitted, heightScale, heightUnitsPermitted, horizontalGroundRefusal, spatialContextFrom } from '../geo/SpatialContext';
 import type { StreamingDiagnostics } from '../render/streaming/streamingDiagnostics';
 
 /**
@@ -166,6 +170,63 @@ function formatDim(n: number): string {
   return v >= 100 ? v.toFixed(0) : v.toFixed(1);
 }
 
+/** A full `CrsInfo` (what `cloud.crs()` returns), not just the spacing subset. */
+function isCrsInfo(crs: SpacingCrs | null | undefined): crs is SpacingCrs & CrsInfo {
+  return crs != null && typeof (crs as CrsInfo).name === 'string' && typeof (crs as CrsInfo).source === 'string';
+}
+
+/**
+ * Value + tooltip for the Extent row of the scan summary: width × depth ×
+ * height with its unit.
+ *
+ * The row printed the dataset spans bare, so a foot COPC read "3426 × 4656 ×
+ * 209" directly above a spacing row converted to metres. It now applies the
+ * gates the streaming scan report applies (`streamingExtentRows`): the
+ * footprint converts to metres only on a ground plane with a known linear
+ * unit, and the height only with a declared vertical unit. Otherwise the span
+ * stays in source units and the row says so. The tooltip gives the footprint
+ * and the height each their own reason, since a Web Mercator scan converts
+ * its height but not its grid spans. Pure + DOM-free.
+ */
+export function extentRowFor(
+  width: number,
+  depth: number,
+  height: number,
+  crs?: SpacingCrs | null,
+): { readonly value: string; readonly title: string } {
+  const ctx = spatialContextFrom(isCrsInfo(crs) ? crs : null);
+  const horizontal = groundMetresPermitted(ctx);
+  const mpu = horizontal ? ctx.linearUnitToMetres : 1;
+  const heightPermitted = heightUnitsPermitted(ctx);
+  const { factor: vmpu, suffix: heightUnit } = heightScale(ctx, heightPermitted);
+  const w = formatDim(width * mpu);
+  const d = formatDim(depth * mpu);
+  const h = formatDim(height * vmpu);
+  const lenUnit = horizontal ? ' m' : ' (source units)';
+  const value = lenUnit === heightUnit
+    ? `${w} × ${d} × ${h}${lenUnit}`
+    : `${w}${lenUnit} × ${d}${lenUnit} × ${h}${heightUnit}`;
+  const noUnit = 'the frame states no unit that converts to metres.';
+  if (horizontal && heightUnit === ' m') {
+    return { value, title: 'Width × depth × height of the scan, in metres.' };
+  }
+  const refusal = horizontalGroundRefusal(ctx);
+  if (!horizontal && refusal === null && !heightPermitted && !ctx.verticalMetricRefused) {
+    return { value, title: `Width × depth × height of the scan, in the source units: ${noUnit}` };
+  }
+  const footprint = horizontal
+    ? 'Width and depth are in metres.'
+    : `Width and depth stay in source units: ${refusal ?? noUnit}`;
+  let heightWhy: string;
+  if (heightUnit === ' m') heightWhy = 'Height is in metres.';
+  else if (ctx.kind === 'geocentric') heightWhy = 'Height stays in source units: Z in a geocentric frame is not a height.';
+  else if (ctx.verticalMetricRefused) heightWhy = 'Height stays in source units: the vertical axis is a depth, not a height.';
+  else if (!heightPermitted) heightWhy = `Height stays in source units: ${noUnit}`;
+  else if (heightUnit === HEIGHT_UNIT_GAP_SUFFIX['vertical-unit-invalid']) heightWhy = 'Height stays in source units: the declared vertical unit is invalid.';
+  else heightWhy = 'Height stays in source units: no vertical unit is declared.';
+  return { value, title: `Width × depth × height of the scan. ${footprint} ${heightWhy}` };
+}
+
 /** A COPC resolution row: the info VLR's root-node spacing, not the point spacing. */
 const copcRow = (value: string, title: string) =>
   ({ label: 'Root node spacing (COPC)', value, title });
@@ -198,7 +259,7 @@ export function spacingRowFor(
     return {
       label: 'Node budget',
       value: `~${Math.round(spacing).toLocaleString('en-US')} pts/node`,
-      title: 'EPT octree resolution — target points per node, not a metric spacing.',
+      title: 'EPT octree resolution: target points per node, not a metric spacing.',
     };
   }
   // COPC: spacing is a root-node point spacing in the dataset's CRS units.
@@ -213,7 +274,7 @@ export function spacingRowFor(
   if (crs?.linearUnit === 'metre') {
     return copcRow(`${spacing.toFixed(2)} m`, 'Root-node point spacing in metres.');
   }
-  let title = 'Linear unit unconfirmed — spacing shown in the source CRS units, not metres.';
+  let title = 'Linear unit unconfirmed: spacing shown in the source CRS units, not metres.';
   if (crs?.linearUnit === 'unknown' && crs.linearUnitByFactor === true) {
     const f = crs.linearUnitToMetres;
     if (f !== undefined && Number.isFinite(f) && f > 0) {
@@ -233,7 +294,7 @@ export function spacingRowFor(
         'Root-node point spacing, converted from the source foot unit to metres.',
       );
     }
-    title = 'Foot CRS declares no usable metre factor — spacing shown in the source units, not metres.';
+    title = 'Foot CRS declares no usable metre factor: spacing shown in the source units, not metres.';
   }
   // Unknown / absent linear unit (or an unconvertible foot unit) — fail
   // closed: show the raw source figure and do NOT claim metres.
@@ -286,12 +347,33 @@ export function streamingProgress(status: StreamingStatus): StreamingProgress {
   };
 }
 
+/**
+ * The stages of the panel's step track: the opening phases, loading the
+ * current view, refining it. They follow the phase line and add no verdict of
+ * their own.
+ */
+const STAGES: readonly string[] = ['Open', 'Load', 'Refine'];
+
+/** What the track shows for one view state, and the stage whose line moves. */
+const STAGE_VIEW: Readonly<Record<StreamingViewStatus['state'], { states: readonly TrackStepState[]; running?: number }>> = {
+  unknown: { states: ['done', 'next', 'later'] },
+  loading: { states: ['done', 'next', 'later'], running: 1 },
+  settling: { states: ['done', 'done', 'next'], running: 2 },
+  settled: { states: ['done', 'done', 'done'] },
+  // A view that could not load is a notice, never a finished stage.
+  incomplete: { states: ['done', 'note', 'later'] },
+  // A stopped load shows no stage as under way.
+  paused: { states: ['done', 'later', 'later'] },
+};
+
 /** The streaming-scan panel. */
 export class StreamingPanel {
   readonly element: HTMLElement;
   private readonly _callbacks: StreamingPanelCallbacks;
   private readonly _title: HTMLElement;
   private readonly _phase: HTMLElement;
+  /** The step track above the phase line. */
+  private readonly _stages: StageTrack = stageTrack(STAGES, 'Streaming');
   /** The busy scan in the phase line while a scan opens; null once its first view is ready. */
   private _openScan: BusyScanController | null = null;
   private _firstViewReady = false;
@@ -324,7 +406,7 @@ export class StreamingPanel {
   private readonly _sunNote: HTMLElement;
   private readonly _qualityRow: HTMLElement;
   private readonly _pause: HTMLButtonElement;
-  // Full-cloud grade: a button that decodes a representative octree
+  // Full-cloud check: a button that decodes a representative octree
   // sample across the whole cloud and grades it, plus a result/status area.
   private readonly _gradeBtn: HTMLButtonElement;
   private readonly _gradeResult: HTMLElement;
@@ -355,9 +437,9 @@ export class StreamingPanel {
     this._progressTrack.setAttribute('aria-label', 'Current view detail resident');
     this._progressTrack.setAttribute('aria-valuemin', '0');
     this._progressTrack.setAttribute('aria-valuemax', '100');
-    this._progressNodes = el('span', { className: 'olv-stream-prog-nodes', text: '—' });
-    this._progressPoints = el('span', { className: 'olv-stream-prog-points', text: '—' });
-    this._progress = el('div', { className: 'olv-stream-prog olv-hidden' }, [
+    this._progressNodes = el('span', { className: 'olv-stream-prog-nodes olv-lt-fact', text: '—' });
+    this._progressPoints = el('span', { className: 'olv-stream-prog-points olv-lt-fact', text: '—' });
+    this._progress = el('div', { className: 'olv-stream-prog olv-lt-well olv-hidden' }, [
       this._progressTrack,
       el('div', { className: 'olv-stream-prog-readout' }, [
         this._progressNodes,
@@ -397,33 +479,31 @@ export class StreamingPanel {
     }
 
     this._pause = el('button', {
-      className: 'olv-streaming-btn', text: 'Pause',
-      title: 'Stop fetching new parts of the scan. What is already on screen stays.',
+      className: 'olv-streaming-btn olv-lt-quiet', text: 'Pause',
+      title: 'Stop fetching new parts of the scan. Parts already on screen stay.',
     });
     this._pause.addEventListener('click', () => {
       this._paused = !this._paused;
       this._pause.textContent = this._paused ? 'Resume' : 'Pause';
       this._callbacks.onPauseToggle(this._paused);
     });
-    // Clear cache is destructive — adopt the same rose vocabulary used
-    // by .olv-tool-close and .olv-measure-clear so the action type
-    // reads at a glance (Gestalt similarity).
+    // Clear cache throws data away: amber quiet text, as every risky choice is.
     const clearCache = el('button', {
-      className: 'olv-streaming-btn olv-streaming-btn-danger',
+      className: 'olv-streaming-btn olv-streaming-btn-danger olv-lt-quiet is-risk',
       text: 'Clear cache',
       title: 'Delete the copies kept on this device. The scan reloads from its source next time.',
     });
     clearCache.addEventListener('click', () => this._callbacks.onClearCache());
 
-    // ── Full-cloud grade ──
+    // ── Full-cloud check ──
     // The resident view only shows the nodes the camera pulled in; this button
     // decodes a representative breadth-first sample across the WHOLE octree and
     // grades its density, vertical extent, and footprint coverage — with an
     // honest "exact vs sampled at N%" label so the figure never implies a
     // completeness it doesn't have.
     this._gradeBtn = el('button', {
-      className: 'olv-streaming-btn', text: GRADE_LABEL,
-      title: 'Sample the whole scan, not just what is on screen, and report its density and extent.',
+      className: 'olv-streaming-btn olv-lt-quiet', text: GRADE_LABEL,
+      title: 'Sample the whole scan, including parts off screen, and report its density and extent.',
     });
     // One button, two roles: it starts the grade, and while a grade runs it
     // becomes a Cancel control. Branch on the running flag so a single click
@@ -478,6 +558,7 @@ export class StreamingPanel {
     });
     this.element = el('div', { className: 'olv-streaming-panel olv-hidden' }, [
       head,
+      this._stages.element,
       this._phase,
       this._progress,
       this._scanLabel,
@@ -491,8 +572,8 @@ export class StreamingPanel {
       el('div', { className: 'olv-streaming-label', text: 'Full-cloud check' }),
       el('div', { className: 'olv-streaming-actions' }, [this._gradeBtn]),
       this._gradeResult,
-      el('div', { className: 'olv-streaming-actions' }, [this._pause]),
-      el('div', { className: 'olv-streaming-actions' }, [clearCache]),
+      // Pause and Clear cache share one row of quiet actions, the risky one at the far end.
+      el('div', { className: 'olv-streaming-actions olv-streaming-actions-row' }, [this._pause, clearCache]),
       this._credit,
     ]);
   }
@@ -522,6 +603,8 @@ export class StreamingPanel {
     // Reset the progress treatment for the next scan.
     // Drops the busy scan too; the next open starts its own.
     this._setPlainLine('');
+    this._stages.set(['later', 'later', 'later']);
+    delete this._phase.dataset.tone;
     this._openScan = null;
     this._firstViewReady = false;
     this._progress.classList.add('olv-hidden');
@@ -587,6 +670,8 @@ export class StreamingPanel {
     if (!this._openScan && !this._firstViewReady) this._openScan = createBusyScanController();
     if (this._openScan) this._setOpeningLine(this._openScan.element, phase);
     else this._setPlainLine(phase);
+    this._stages.set(['next', 'later', 'later']);
+    delete this._phase.dataset.tone;
   }
 
   /**
@@ -643,6 +728,10 @@ export class StreamingPanel {
       this._openScan = null;
       this._setPlainLine(view.headline);
     }
+    const stage = STAGE_VIEW[view.state];
+    this._stages.set(stage.states, stage.running);
+    // The tone reaches the stylesheet; the words already say it.
+    this._phase.dataset.tone = view.tone;
     if (!this._statsTouched) {
       if (view.state === 'settled') this._stats.open = false;
       else if (view.state === 'incomplete') this._stats.open = true;
@@ -681,6 +770,8 @@ export class StreamingPanel {
     } else {
       formatText = `COPC LAZ · PDRF ${summary.pointFormat}`;
     }
+    // The extent carries its unit, as the spacing row below it does.
+    const extent = extentRowFor(summary.width, summary.depth, summary.height, summary.crs);
     const rows = [
       file,
       this._statRow('Format', this._value(formatText)),
@@ -689,12 +780,7 @@ export class StreamingPanel {
           ? 'Unknown from source metadata'
           : `${formatCount(summary.sourcePoints)} points`,
       )),
-      this._statRow(
-        'Extent',
-        this._value(
-          `${formatDim(summary.width)} × ${formatDim(summary.depth)} × ${formatDim(summary.height)}`,
-        ),
-      ),
+      this._statRow('Extent', this._value(extent.value, extent.title)),
     ];
     // COPC `spacing` is a metric distance; EPT `span` is a points-per-tile
     // budget. `spacingRowFor` labels + units each correctly so neither is
@@ -792,7 +878,7 @@ export class StreamingPanel {
       el('div', { className: 'olv-streaming-grade-scope', text: coverageLabel }),
     ];
     for (const l of lines) kids.push(this._gradeLine(l));
-    if (note) kids.push(el('div', { className: 'olv-streaming-grade-note', text: note }));
+    if (note) kids.push(el('div', { className: 'olv-streaming-grade-note olv-lt-note', text: note }));
     this._endGradeRun();
     this._showGrade(false, ...kids);
   }

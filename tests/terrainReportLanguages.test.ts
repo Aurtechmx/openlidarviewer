@@ -14,13 +14,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PDFDocument, PDFName, PDFPage } from 'pdf-lib';
 import { buildTerrainReportPdf } from '../src/render/measure/terrainReportPdf';
 import { buildContourStudioPdf } from '../src/terrain/export/contourStudioPdf';
-import { buildContourPdfModel } from '../src/terrain/contourStudio/contourDeliverablePdfModel';
+import { buildContourPdfModel, modeText } from '../src/terrain/contourStudio/contourDeliverablePdfModel';
 import { buildTerrainReportContent, type TerrainReportContent } from '../src/terrain/export/terrainReportContent';
-import { localizeTerrainReport } from '../src/terrain/export/localizeTerrainReport';
+import { localizeTerrainReport, localizedCrsOrigin } from '../src/terrain/export/localizeTerrainReport';
+import { crsOriginOf, crsSourceSentence, type CrsOriginRecord, type CrsSourceKind } from '../src/science/crsOrigin';
 import { reportWords } from '../src/terrain/export/reportWords';
 import { METRIC_TOOLTIPS, blockedTreatmentContrast } from '../src/terrain/contour/contourCopy';
-import { analysedBasisLine, type AnalysedBasis } from '../src/terrain/export/analysedBasis';
-import { EVIDENCE_GATE_NOTE } from '../src/terrain/export/exportProvenance';
+import { analysedBasisLine } from '../src/terrain/export/analysedBasis';
+import { BASIS_MATRIX as bases } from './helpers/basisMatrix';
+import { EVIDENCE_GATE_NOTE, kv } from '../src/terrain/export/exportProvenance';
 import { EVIDENCE_LEVELS, evidenceLabel } from '../src/validation/evidenceLevel';
 import { dtmCellsEvidenceText } from '../src/validation/scopedEvidence';
 import { tpiClassLabel, SLOPE_ASPECT_CONVENTION_NOTE } from '../src/terrain/complexity/complexitySummary';
@@ -31,15 +33,15 @@ import { analyseContours } from '../src/terrain/contour/analyseContours';
 import { buildContourDeliverableFromResultAsync } from '../src/terrain/export/contourDeliverableBuild';
 import type { TerrainPoint } from '../src/terrain/TerrainContracts';
 import { checkGridBudget } from '../src/terrain/quality/gridBudget';
-import type { CrsSource } from '../src/geo/CoordinateTypes';
 import type { InterpretationLevel } from '../src/io/probe/formatProbes';
 import * as DIGEST_NOTES from '../src/science/exportDigestRecord';
-import { TERRAIN_REPORT_TEXT, type TerrainReportKey } from '../src/i18n/deliverables/terrainReport';
+import { CRS_SOURCE_FROM, TERRAIN_REPORT_TEXT, type TerrainReportKey } from '../src/i18n/deliverables/terrainReport';
 import { EXPORT_LANGUAGES, languageInfo } from '../src/i18n/languages';
 import { templateParams } from '../src/i18n/message';
 import type { ExportLocale } from '../src/i18n/exportLocale';
 import type { NumberStyle } from '../src/i18n/numberStyle';
 import { winAnsiSafe } from '../src/winAnsiText';
+import { interpretationLevelText } from '../src/science/sourceInterpretation';
 import { REPORT_OPTS, REPORT_STATES, STUDIO_STATES, terrainState } from './helpers/terrainReportStates';
 
 const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts', n)));
@@ -62,6 +64,56 @@ const ENGLISH = /(?<!\p{L})(the|and|with|from|which|returns|ground|grid|cells?|n
 const copied = (t: string): string => t
   .replace(/OpenLiDARViewer \S+|olv\.\S+|WGS 84 \/ UTM zone 10N|My grid|trustGroundClassification|Git commit|site-42|EGM2008 height|E\d_[A-Z_]+/g, '')
   .replace(/\b(Software|Scan|Scans|Contour Studio|Datum|Verdict|Index|Build|Manifest|Note|Source|sources?|Interpretation|RMSE\w*|Median|Radius|Smart|Motif|vertical|horizontal)\b/g, '');
+
+describe('the CRS origin row', () => {
+  const KINDS = Object.keys(CRS_SOURCE_FROM) as CrsSourceKind[];
+  const records = (): CrsOriginRecord[] => [
+    ...KINDS.flatMap((kind) => [
+      crsOriginOf({ source: kind, name: 'Grid A', epsg: 2056, verticalEpsg: 5728 }),
+      crsOriginOf({ source: kind, name: 'Grid A', epsg: 2056 }),
+      crsOriginOf({ source: kind, name: 'Grid A', epsg: 2056, verticalDatum: 'Local datum', assertedBy: 'Agency X' }),
+      { ...crsOriginOf({ source: kind, name: 'unknown', epsg: 2056, verticalEpsg: 5703 }), verticalSource: 'las-vlr' },
+    ]),
+    crsOriginOf(null),
+    { ...crsOriginOf(null), name: 'Grid B', epsg: 'EPSG:3857', verticalDatum: 'EPSG:5703' },
+  ];
+
+  it('in English is crsSourceSentence for every source kind', () => {
+    const en = reportWords({ lang: 'en', numberStyle: 'comma' });
+    for (const o of records()) expect(localizedCrsOrigin(o, en)).toBe(crsSourceSentence(o));
+  });
+
+  it.each(LOCALES)('$lang $numberStyle: every source kind in plain words, names and codes copied', (locale) => {
+    const w = reportWords(locale);
+    for (const o of records()) {
+      const text = localizedCrsOrigin(o, w);
+      expect(text).not.toMatch(/las-vlr|catalog-tile|user-override|file-wkt|CRS source/);
+      if (o.epsg !== 'unknown') expect(text).toContain(o.epsg);
+      const rest = text.replace(/Grid [AB]|Agency X|Local datum|LN02 height|NAVD88 height|NAVD88/g, '');
+      expect(copied(rest), text).not.toMatch(ENGLISH);
+      expect(winAnsiSafe(text)).not.toContain('?');
+    }
+  });
+
+  it('Spanish names the catalogue entry and the LAS record', () => {
+    const es = reportWords({ lang: 'es', numberStyle: 'point' });
+    const catalogue = crsOriginOf({ source: 'catalog-tile', name: 'CH1903+ / LV95', epsg: 2056, verticalEpsg: 5728, assertedBy: 'swisstopo LV95' });
+    expect(localizedCrsOrigin(catalogue, es)).toBe(`CH1903+ / LV95 (EPSG:2056) tomado de la entrada del catálogo (swisstopo LV95), no del archivo; datum vertical ${crsSourceSentence(catalogue).match(/vertical datum (.+) from/)![1]} tomado de la misma entrada`);
+    const las = crsOriginOf({ source: 'las-vlr', name: 'NAD83(2011) / UTM zone 15N', epsg: 6344 });
+    expect(localizedCrsOrigin(las, es)).toBe('NAD83(2011) / UTM zone 15N (EPSG:6344) tomado del registro de georreferencia del archivo (VLR del LAS); datum vertical no declarado');
+  });
+
+  it('an unknown source kind keeps the report in English', () => {
+    expect(() => localizedCrsOrigin({ ...crsOriginOf(null), source: 'mystery-kind', name: 'X' }, reportWords({ lang: 'de', numberStyle: 'point' }))).toThrow();
+  });
+
+  it.each(KINDS)('%s: a phrase in every language, none empty, no character lost', (kind) => {
+    for (const text of CRS_SOURCE_FROM[kind]) {
+      expect(text.trim()).not.toBe('');
+      expect(winAnsiSafe(text)).not.toContain('?');
+    }
+  });
+});
 
 describe('the catalog', () => {
   it.each(KEYS)('%s: the same parameters and figures in every language, none empty, no character lost', (key) => {
@@ -133,6 +185,19 @@ describe('every state of the terrain report', () => {
     }
   });
 
+  it('a clipped run keeps the report in the language, with its basis row translated', () => {
+    for (const mode of ['keep-inside', 'keep-outside'] as const) {
+      const c = buildTerrainReportContent(terrainState(), { ...REPORT_OPTS, analysedBasis: { analysedPointCount: 400, declaredPointCount: 90_000, coverage: 'sampled', loadStride: null, clip: { kept: 400, total: 1000, mode } } });
+      for (const locale of LOCALES) {
+        const { content: t, missed } = localizeTerrainReport(c, locale);
+        expect(missed, `${locale.lang} ${mode}`).toBeNull();
+        const basis = allText(t).find((x) => /400/.test(x) && /1[.,\u00a0\u202f ]?000/.test(x));
+        expect(basis, `${locale.lang} ${mode}`).toBeDefined();
+        expect(copied(basis!)).not.toMatch(ENGLISH);
+      }
+    }
+  });
+
   it('writes comma figures, and leaves versions, codes, times and DOIs alone', () => {
     const { content: t } = localizeTerrainReport(buildTerrainReportContent(terrainState({
       complexity: undefined, warnings: ['point density 1.5 pts/m² is below the ≥4 pts/m² reliability threshold reported for detailed terrain/vegetation complexity (Münzinger et al. 2022, doi:10.1016/j.ufug.2022.127637); treat complexity as indicative'],
@@ -166,12 +231,34 @@ describe('every state of the terrain report', () => {
     expect(t.provenanceLines).toContainEqual(expect.stringMatching(/^Quelle +Good$/));
   });
 
+  it('translates the source credit key and copies the credit text as it is', () => {
+    const credit = {
+      requiredCredit: 'Courtesy of the U.S. Geological Survey', provider: 'USGS', survey: 'USGS 3DEP Lidar', tile: null,
+      period: '2019', source: 'https://example.org/tile.laz', terms: 'Public domain', termsUrl: null,
+    };
+    const c = buildTerrainReportContent(terrainState(), { ...REPORT_OPTS, digests: { ...REPORT_OPTS.digests!, credits: [credit] } });
+    const english = c.provenanceLines.find((l) => l.startsWith('Source credit'));
+    expect(english).toBeDefined();
+    const value = english!.replace(/^Source credit +/, '');
+    const keys: Record<string, string> = { es: 'Crédito de la fuente', pt: 'Crédito da fonte', fr: 'Crédit de la source', de: 'Quellenangabe' };
+    for (const locale of LOCALES) {
+      const { content: t, missed } = localizeTerrainReport(c, locale);
+      expect(missed, `${locale.lang} ${locale.numberStyle}`).toBeNull();
+      expect(t.provenanceLines).toContainEqual(kv(keys[locale.lang]!, value));
+    }
+  });
+
   it('stays wholly in English, and says so, when one sentence has no translation', async () => {
     const c = buildTerrainReportContent(terrainState({ warnings: ['A new warning nobody translated.'] }), REPORT_OPTS);
     const { content: t, missed, words } = localizeTerrainReport(c, { lang: 'es', numberStyle: 'comma' });
     expect(missed).toBe('A new warning nobody translated.');
-    expect(words.plain).toBe(true);
-    expect(t.sections).toBe(c.sections);
+    // Only the language falls back: the figures keep the chosen number style.
+    expect(words.locale).toEqual({ lang: 'en', numberStyle: 'comma' });
+    expect(t.title).toBe(c.title);
+    expect(t.warnings).toContain('A new warning nobody translated.');
+    const english = localizeTerrainReport(buildTerrainReportContent(terrainState(), REPORT_OPTS), { lang: 'en', numberStyle: 'comma' }).content;
+    expect(t.sections).toEqual(english.sections);
+    expect(t.sections.flatMap((x) => x.rows.map((r) => r.value)).join(' ')).toMatch(/\d,\d/);
     expect(t.provenanceLines.at(-1)).toMatch(/^Language +English \(this report has a sentence with no Español \(México\) text\)$/);
     const doc = await PDFDocument.load(await buildTerrainReportPdf(c, undefined, { locale: { lang: 'es', numberStyle: 'comma' } }));
     expect(String(doc.catalog.get(PDFName.of('Lang')))).toContain('en-US');
@@ -284,12 +371,13 @@ describe('the Contour Studio PDF', () => {
     const es = buildContourPdfModel(base, { lang: 'es', numberStyle: 'comma' }).pages.flatMap((p) => p.lines);
     expect(es).toContain('SRC: EPSG:32610');
     expect(es).toContain('Datum vertical: EGM2008 height');
-    expect(es).toContain('Medido: 80,123%');
+    expect(es).toContain('Medido: 80,1%');
     expect(es).toContain('RMSE: 0,123 m');
     expect(es).toContain('Cuadrícula: 10x10 @ 1,25 m');
     const odd = buildContourPdfModel({ ...base, validation: { ...base.validation, mode: 'new-mode' } }, { lang: 'es', numberStyle: 'comma' });
     expect(odd.languageTag).toBeUndefined();
-    expect(odd.pages.flatMap((p) => p.lines)).toContain('Measured: 80.123%');
+    expect(odd.pages.flatMap((p) => p.lines)).toContain('Measured: 80,1%');
+    expect(odd.pages.flatMap((p) => p.lines)).toContain('RMSE: 0,123 m');
     expect(odd.titleBlock.at(-1)).toBe('Language: English (this report has a sentence with no Español (México) text)');
     expect(buildContourPdfModel({ ...base, name: 'a' }).titleBlock[0]).toBe('a - Contour deliverable');
   });
@@ -465,11 +553,12 @@ describe('every sentence another module can put in the report has a row', () => 
     };
     const skip = new Set([
       // Shown on screen only.
-      'resident-only', 'terrain products are preliminary — validate independently before relying on them', 'the surface is too incomplete for reliable terrain products', 'do not build terrain products from this scan',
+      'resident-only', 'terrain products are preliminary: validate independently before relying on them', 'the surface is too incomplete for reliable terrain products', 'do not build terrain products from this scan',
       'uses that legally require certified survey data', 'outputs requiring independent validation', 'terrain products, DEM export, contour generation',
-      'Scan scope', 'Empty cells', 'Boundary share', 'display sample', 'DTM quality', 'Vertical RMSE', 'DTM quality 12 is rated poor', 'vertical RMSE 12 is rated poor',
+      'Scan scope', 'Empty cells', 'Boundary share', 'display sample', 'DTM quality', 'Vertical RMSE', 'DTM quality 12 is rated poor', 'vertical RMSE 12 is rated poor', 'local frame 12',
+      'truncated file', 'truncated file, analysis sample', 'drawn area', 'full load, analysis sample',
       // Joined with other phrases; checked as a list below.
-      'Preview only: 12.', 'Insufficient quality for reliable terrain products — 12.', 'surface quality is below export grade; 12 — validate before hand-off',
+      'Preview only: 12.', 'Insufficient quality for reliable terrain products: 12.', 'surface quality is below export grade; 12; validate before hand-off',
     ]);
     for (const f of [gate, 'src/terrain/contour/terrainAssessment.ts', 'src/terrain/quality/readinessEngine.ts', 'src/terrain/contour/recommendedWorkflow.ts', 'src/terrain/contour/terrainProducts.ts', 'src/terrain/contour/whyNotReasons.ts']) {
       const found = literals(f).filter((t) => !skip.has(t) && !/^12\/100$|pts\/m²$/.test(t));
@@ -478,25 +567,25 @@ describe('every sentence another module can put in the report has a row', () => 
     }
     // Every combination of the joined phrases.
     const failed = pushedPhrases(gate);
-    expect(failed.length).toBe(5);
-    for (let mask = 1; mask < 32; mask++) check(`Preview only: ${list(failed.filter((_, i) => mask & (1 << i)))}.`);
+    expect(failed.length).toBe(6);
+    for (let mask = 1; mask < 64; mask++) check(`Preview only: ${list(failed.filter((_, i) => mask & (1 << i)))}.`);
     const caps = pushed('src/terrain/contour/terrainAssessment.ts', ['caps']).texts;
-    expect(caps.length).toBe(6);
-    for (let mask = 1; mask < 64; mask++) {
+    expect(caps.length).toBe(8);
+    for (let mask = 1; mask < 256; mask++) {
       const l = list(caps.filter((_, i) => mask & (1 << i)));
-      check(`Insufficient quality for reliable terrain products — ${l}.`);
+      check(`Insufficient quality for reliable terrain products: ${l}.`);
       check(`${l[0]!.toUpperCase()}${l.slice(1)}.`);
     }
     const gaps = ['CRS unknown', 'vertical datum unknown', 'CRS unknown and vertical datum unknown'];
-    for (const g of gaps) { check(g); check(`surface quality is below export grade; ${g} — validate before hand-off`); }
+    for (const g of gaps) { check(g); check(`surface quality is below export grade; ${g}; validate before hand-off`); }
   });
 
   it('the basis line, the accuracy scopes, the evidence text, the tooltips and the notes', () => {
-    const bases: AnalysedBasis[] = (['full', 'partial', 'resident-only', 'sampled'] as const).flatMap((coverage) => [null, 90_000].flatMap((declaredPointCount) => [undefined, 4000].flatMap((residentPointCount) => [null, 6].map((loadStride) => ({ analysedPointCount: 1200, declaredPointCount, coverage, loadStride, ...(residentPointCount ? { residentPointCount } : {}) })))));
     bases.forEach((b) => check(analysedBasisLine(b)));
+    expect(bases.filter((b) => b.clip).length).toBeGreaterThan(0);
     const scopes = ['whole-cloud', 'train-only', 'fixed-source-classification'] as const;
     for (const a of scopes) for (const b of scopes) check(blockedTreatmentContrast(a, b));
-    for (const l of EVIDENCE_LEVELS) { check(`${l.slice(0, 2)} — ${evidenceLabel(l)} (baseline)`); check(`${l.slice(0, 2)} (${evidenceLabel(l)}) on measured cells; ${l.slice(0, 2)} on filled cells by the registered studies`); }
+    for (const l of EVIDENCE_LEVELS) { check(`${l.slice(0, 2)}: ${evidenceLabel(l)} (baseline)`); check(`${l.slice(0, 2)} (${evidenceLabel(l)}) on measured cells; ${l.slice(0, 2)} on filled cells by the registered studies`); }
     check('unregistered (E0)');
     check(dtmCellsEvidenceText(null));
     check(dtmCellsEvidenceText({ cellSizeM: 1, origin: 'data-minimum' }));
@@ -515,14 +604,13 @@ describe('every sentence another module can put in the report has a row', () => 
   });
 
   it('the one-field words', () => {
-    const crs: Record<CrsSource, 1> = { 'las-vlr': 1, 'las-evlr': 1, 'copc-meta': 1, 'ept-srs': 1, 'tileset-region': 1, 'catalog-tile': 1, 'user-override': 1, 'format-specification': 1, 'default-assumption': 1 };
     const levels: Record<InterpretationLevel, 1> = { VERIFIED: 1, COMPATIBLE: 1, PROBABLE: 1, RECOVERED: 1, PREVIEW_ONLY: 1, OPAQUE: 1, NOT_POINT_CLOUD: 1 };
     const fields: Record<string, readonly string[]> = {
-      CRS: [...Object.keys(crs), 'unknown'], IL: [...Object.keys(levels), 'not-probed', 'not-recorded'], COV: ['full', 'sampled', 'resident-only', 'partial', 'unknown'],
+      IL: [...Object.keys(levels), 'not-probed', 'not-recorded'].map(interpretationLevelText), COV: ['full', 'sampled', 'resident-only', 'partial', 'unknown'],
       DE: (['sparse', 'moderate', 'dense', 'very-dense'] as const).map(densityLabel), CX: (['low', 'moderate', 'high', 'very-high'] as const).map(complexityLabel),
       GV: (['poor', 'fair', 'good', 'excellent'] as const).map(groundVisibilityLabel), ST: [...CONTOUR_SHAPE_STYLES.map((s) => s.label), 'unknown'],
       RS: ['validated-in-scope', 'external-evidence-out-of-scope', 'applicability-unknown', 'cross-implementation', 'exploratory', 'refused'],
-      SQ: ['Good', 'Preview', 'Limited', 'Blocked'], ER: ['Ready', 'Preview', 'Blocked'], AV: ['Available', 'Preview', 'Blocked'], MODE: ['holdout-cross-validation'], UNIT: ['m', 'ft', 'units', 'degrees', 'unknown'],
+      SQ: ['Good', 'Preview', 'Limited', 'Blocked'], ER: ['Ready', 'Preview', 'Blocked'], AV: ['Available', 'Preview', 'Blocked'], MODE: ['holdout-cross-validation'].map(modeText), UNIT: ['m', 'ft', 'units', 'degrees', 'unknown'],
     };
     for (const w of say) for (const [prefix, list_] of Object.entries(fields)) for (const t of list_) expect(w.word(prefix, t), `${prefix} ${t}`).not.toBeNull();
   });

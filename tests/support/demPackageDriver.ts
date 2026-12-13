@@ -30,26 +30,49 @@ import { sha256Hex } from '../../src/terrain/export/sha256';
 import { TERRAIN_METRIC_VERSION } from '../../src/terrain/datasetIntelligence';
 import type { TerrainPoint } from '../../src/terrain/TerrainContracts';
 import { ASPRS_GROUND_CLASS } from '../../src/terrain/ground/liveDtmConstants';
+import { exportDigests } from '../../src/science/exportDigestRecord';
+import type { SourceCredit } from '../../src/model/sourceCredit';
 import { attentionExpectedJson, evidenceExpectedJson, sensitivityExpectedJson } from './demOracleFixtures';
 import {
   DIR as TERRAIN_FIELD_DIR,
+  EST_GROUND,
+  SL_BIN,
+  WS_GROUND,
   hasEstonia,
   hasStreamLab,
   hasWhiteSands,
   readEstoniaGround,
   readWhiteSandsGround,
-  streamLabGround,
+  streamLabAll,
 } from './terrainField';
 
-/** A committed crop the driver can build: its ground points and the frame the datasets manifest records. */
+/** What the analysis reads from a crop: every return it holds, in file order, with the classification aligned to it. */
+export interface CropInput {
+  readonly points: TerrainPoint[];
+  readonly classification: Uint8Array;
+}
+
+/** A committed crop the driver can build: its file, its returns and the frame the datasets manifest records. */
 interface CropSource {
   readonly cropId: string;
   readonly present: () => boolean;
-  readonly points: () => TerrainPoint[];
+  /** The committed crop file the returns are decoded from. */
+  readonly file: string;
+  readonly load: () => CropInput;
+  /** The CRS WKT committed beside the crop, for a code the application holds no definition of. */
+  readonly prjFile?: string;
   readonly crs: string;
   readonly horizontalEpsg: number;
   readonly verticalDatum: string;
   readonly verticalEpsg: number | null;
+}
+
+/** A ground-only crop file: Float32 x,y,z per return, all of them ASPRS class 2. */
+function groundOnly(read: () => TerrainPoint[]): () => CropInput {
+  return () => {
+    const points = read();
+    return { points, classification: new Uint8Array(points.length).fill(ASPRS_GROUND_CLASS) };
+  };
 }
 
 /**
@@ -58,12 +81,51 @@ interface CropSource {
  * without a code, as the manifest leaves it.
  */
 export const CROPS: readonly CropSource[] = [
-  { cropId: 'sl-field', present: hasStreamLab, points: streamLabGround, crs: 'EPSG:6346', horizontalEpsg: 6346, verticalDatum: 'NAVD88 height (EPSG:5703)', verticalEpsg: 5703 },
-  { cropId: 'whitesands-dune', present: hasWhiteSands, points: readWhiteSandsGround, crs: 'EPSG:6342', horizontalEpsg: 6342, verticalDatum: 'NAVD88 height (EPSG:5703)', verticalEpsg: 5703 },
-  { cropId: 'estonia-tava', present: hasEstonia, points: readEstoniaGround, crs: 'EPSG:3301', horizontalEpsg: 3301, verticalDatum: 'EH2000 (Baltic 2000)', verticalEpsg: null },
+  { cropId: 'sl-field', present: hasStreamLab, file: SL_BIN, load: streamLabAll, crs: 'EPSG:6346', horizontalEpsg: 6346, verticalDatum: 'NAVD88 height (EPSG:5703)', verticalEpsg: 5703 },
+  { cropId: 'whitesands-dune', present: hasWhiteSands, file: WS_GROUND, load: groundOnly(readWhiteSandsGround), crs: 'EPSG:6342', horizontalEpsg: 6342, verticalDatum: 'NAVD88 height (EPSG:5703)', verticalEpsg: 5703 },
+  { cropId: 'estonia-tava', present: hasEstonia, file: EST_GROUND, load: groundOnly(readEstoniaGround), prjFile: resolve(TERRAIN_FIELD_DIR, 'crops/estonia-tava.prj'), crs: 'EPSG:3301', horizontalEpsg: 3301, verticalDatum: 'EH2000 (Baltic 2000)', verticalEpsg: null },
 ];
 
-/** The smallest committed crop, the one the test builds: 40 x 40 m, about 2600 ground returns. */
+/** A source record of validation/terrain-field/datasets/manifest.json, the fields the credit reads. */
+interface ManifestSource {
+  readonly sourceId: string;
+  readonly title: string;
+  readonly source: string;
+  readonly horizontalCrs?: string;
+  readonly doi?: string;
+  readonly sourceFile?: string;
+  readonly licence?: string;
+  readonly licenceUrl?: string;
+  readonly citation?: string;
+}
+
+/** The manifest record of the source a crop was cut from, through the crop's own sourceId. */
+export function cropManifestSource(cropId: string): ManifestSource {
+  const crop = JSON.parse(readFileSync(resolve(TERRAIN_FIELD_DIR, 'crops', `${cropId}.crop.json`), 'utf8')) as { sourceId?: string };
+  const manifest = JSON.parse(readFileSync(resolve(TERRAIN_FIELD_DIR, 'datasets/manifest.json'), 'utf8')) as { datasets: ManifestSource[] };
+  const record = manifest.datasets.find((d) => d.sourceId === crop.sourceId);
+  if (!record) throw new Error(`crop ${cropId} names source "${crop.sourceId}", which validation/terrain-field/datasets/manifest.json does not declare`);
+  return record;
+}
+
+/**
+ * The credit the manifest records for a source: its citation when it has one,
+ * otherwise its publisher, with the DOI (or the source file) and the licence.
+ */
+export function manifestCredit(m: ManifestSource): SourceCredit {
+  return {
+    requiredCredit: m.citation ?? m.source,
+    provider: m.source,
+    survey: m.title,
+    tile: null,
+    period: null,
+    source: m.doi ? `https://doi.org/${m.doi}` : (m.sourceFile ?? m.sourceId),
+    terms: m.licence ?? 'not recorded',
+    termsUrl: m.licenceUrl ?? null,
+  };
+}
+
+/** The smallest committed crop, the one the test builds: 40 x 40 m, 16,791 returns of which 2,595 are ground. */
 export const SMALLEST_CROP = 'sl-field';
 
 /**
@@ -101,6 +163,9 @@ export interface DriverResult {
   readonly zipPath: string;
   readonly entries: readonly string[];
   readonly oracleDirs: Readonly<Record<'terrain-evidence' | 'terrain-attention' | 'terrain-sensitivity', string>>;
+  /** Every return the analysis read. */
+  readonly inputPoints: number;
+  /** The class-2 returns among them, the DTM's ground support. */
   readonly groundPoints: number;
   readonly cols: number;
   readonly rows: number;
@@ -117,11 +182,17 @@ export async function buildCropDemPackage(cropId: string, outDir: string): Promi
     throw new Error(`unknown crop "${cropId}"; the driver knows ${CROPS.map((c) => c.cropId).join(', ')} (validation/terrain-field/crops)`);
   }
   if (!crop.present()) throw new Error(`crop ${cropId} is not present under ${TERRAIN_FIELD_DIR}/crops`);
-  const points = crop.points();
-  if (points.length === 0) throw new Error(`crop ${cropId} has no ground returns`);
+  const { points, classification } = crop.load();
+  // The ground support: the source's class-2 returns. The evidence reader
+  // checks each cell's return list against the DTM's support count, so the
+  // lists come from this set, not from every return.
+  const ground = points.filter((_, i) => classification[i] === ASPRS_GROUND_CLASS);
+  if (ground.length === 0) throw new Error(`crop ${cropId} has no ground returns`);
 
-  // The crop is ground only, as the harness cut it, so the source classification
-  // is trusted rather than re-derived: every return is ASPRS class 2.
+  // Every return goes to the terrain core with its classification, as the
+  // viewer passes a selected area: the DSM and the canopy are built from all of
+  // them, and the DTM from the class-2 set. The survey classification is
+  // trusted rather than re-derived.
   const params: AnalyseContoursParams = {
     cellSizeM: 1,
     crs: crop.crs,
@@ -132,7 +203,7 @@ export async function buildCropDemPackage(cropId: string, outDir: string): Promi
     horizontalUnitToMetres: 1,
     verticalScaleKnown: true,
     horizontalScaleKnown: true,
-    classification: new Uint8Array(points.length).fill(ASPRS_GROUND_CLASS),
+    classification,
     trustGroundClassification: true,
   };
   const result = analyseContours(points, params);
@@ -142,8 +213,27 @@ export async function buildCropDemPackage(cropId: string, outDir: string): Promi
   const generationDateIso = epoch && /^\d+$/.test(epoch) ? new Date(Number(epoch) * 1000).toISOString() : new Date().toISOString();
   const pkg = JSON.parse(readFileSync(resolve(TERRAIN_FIELD_DIR, '../../package.json'), 'utf8')) as { version: string };
 
+  // Provenance: the digest of the crop file the returns were decoded from, the
+  // frame the manifest records and the credit the source asks for. The digest
+  // of the ordered analysis input is the one the terrain core takes itself.
+  const manifestSource = cropManifestSource(cropId);
+  const digests = exportDigests(
+    { sha256: sha256Hex(new Uint8Array(readFileSync(crop.file))), note: null },
+    {
+      source: 'validation/terrain-field/datasets/manifest.json',
+      name: manifestSource.horizontalCrs ?? crop.crs,
+      epsg: crop.horizontalEpsg,
+      ...(crop.verticalEpsg != null ? { verticalEpsg: crop.verticalEpsg } : { verticalDatum: crop.verticalDatum }),
+    },
+    undefined,
+    [manifestCredit(manifestSource)],
+  );
+  const wkt = crop.prjFile ? readFileSync(crop.prjFile, 'utf8').trim() : null;
+
   const { entries, products } = assembleDemPackage(result, {
     basename: cropId,
+    digests,
+    wkt,
     worldOrigin: { x: 0, y: 0, z: 0 },
     linearUnit: 'metre',
     verticalUnitToMetres: 1,
@@ -180,7 +270,7 @@ export async function buildCropDemPackage(cropId: string, outDir: string): Promi
       grid: result.dtm,
       geo: ev.geo,
       bytes: ev.bytes,
-      returns: returnsPerCell(points, result.dtm),
+      returns: returnsPerCell(ground, result.dtm),
       horizontalUnit: ev.geo.horizontalUnit,
       verticalUnit: ev.geo.verticalUnit,
     }),
@@ -204,7 +294,8 @@ export async function buildCropDemPackage(cropId: string, outDir: string): Promi
     zipPath,
     entries: entries.map((e) => e.name),
     oracleDirs,
-    groundPoints: points.length,
+    inputPoints: points.length,
+    groundPoints: ground.length,
     cols: result.dtm.cols,
     rows: result.dtm.rows,
   };

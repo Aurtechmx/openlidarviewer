@@ -8,13 +8,14 @@
  * sample values. It also checks every entry of the writer's vertical CRS table
  * against the EPSG registry through `projinfo`.
  *
- * GDAL is not part of the CI image, so every test here is skipped when
- * `gdalsrsinfo` is not on the PATH. A skipped run is not coverage; the
- * byte-level tests are what CI enforces.
+ * GDAL and PROJ are required: a missing tool fails this file
+ * (tests/helpers/requireGdal.ts). Only OLV_ALLOW_NO_GDAL=1 skips it, and CI
+ * never sets it.
  */
 
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { requireGdalTools } from './helpers/requireGdal';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,9 +30,10 @@ import { buildDemPackage } from '../src/terrain/export/demPackage';
 import { extractEntry } from './helpers/zipReader';
 import { DEM_PKG_OPTS, demResultFor } from './helpers/demPackageFixture';
 
-const HAS_GDAL = spawnSync('gdalsrsinfo', ['--version'], { stdio: 'ignore' }).status === 0;
+// Required: a missing tool fails this file unless OLV_ALLOW_NO_GDAL=1.
+const HAS_GDAL = requireGdalTools(['gdalinfo', 'gdalsrsinfo', 'gdal_translate', 'projinfo']);
 const HAS_TIFFFILE = spawnSync('python3', ['-I', '-c', 'import tifffile'], { stdio: 'ignore' }).status === 0;
-const HAS_PROJINFO = spawnSync('projinfo', ['-q', '-o', 'PROJJSON', 'EPSG:5703'], { stdio: 'ignore' }).status === 0;
+const HAS_PROJINFO = HAS_GDAL;
 
 let dir = '';
 beforeAll(() => {

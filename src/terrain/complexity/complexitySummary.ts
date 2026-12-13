@@ -221,8 +221,14 @@ export interface TerrainComplexitySummary {
   readonly warnings: ReadonlyArray<string>;
 }
 
-const fmtVrm = (v: number): string => (Number.isFinite(v) ? v.toFixed(4) : '—');
-const fmtZ = (v: number): string => (Number.isFinite(v) ? v.toFixed(2) : '—');
+/** A figure that rounds to zero prints as zero, never "-0.00". */
+const fixed = (v: number, d: number): string => {
+  if (!Number.isFinite(v)) return '—';
+  const s = v.toFixed(d);
+  return /^-0\.?0*$/.test(s) ? s.slice(1) : s;
+};
+const fmtVrm = (v: number): string => fixed(v, 4);
+const fmtZ = (v: number): string => fixed(v, 2);
 const fmtGroundM = (v: number | null): string => {
   if (v == null || !Number.isFinite(v)) return 'ground size unknown';
   const size = v >= 10 ? Math.round(v).toString() : v.toFixed(1);
@@ -358,7 +364,7 @@ export function summariseTerrainComplexity(
     // cannot be applied. Said out loud: a scan that simply produced no caveat
     // would read as one that cleared the threshold.
     warnings.push(
-      'point density is per source unit squared on this frame — no linear unit resolved — '
+      'point density is per source unit squared on this frame (no linear unit resolved), '
       + 'so the ≥4 pts/m² reliability threshold (Münzinger et al. 2022, '
       + 'doi:10.1016/j.ufug.2022.127637) could not be applied; treat complexity as indicative',
     );

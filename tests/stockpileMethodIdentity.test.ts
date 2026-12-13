@@ -76,8 +76,8 @@ function sessionWith(volume: VolumeRecord): Parameters<typeof serializeSession>[
         name: 'Stockpile',
         points: [
           [0, 0, 0],
-          [1, 0, 0],
-          [1, 1, 0],
+          [10, 0, 0],
+          [10, 10, 0],
         ],
         closed: true,
         volume,
@@ -186,12 +186,12 @@ describe('withStockpileGrid — cut and fill cross-check', () => {
 describe('a session round trip carries an old record and a switched one unchanged', () => {
   it('an old point-sample record and a new grid-canonical record each read back exactly as saved', () => {
     const oldRecord: VolumeRecord = { ...base, method: 'olv.volume.stockpile@1' }; // method-literal-ok: a record stored at an earlier version
-    const newRecord = withStockpileGrid({ ...base, method: 'olv.volume.stockpile@1' }, grid()); // method-literal-ok: a record stored at an earlier version
+    const newRecord = withStockpileGrid({ ...base, method: 'olv.volume.stockpile@1' }, grid({ supportFraction: 1, interpolatedFraction: 0, excludedFraction: 0 })); // method-literal-ok: a record stored at an earlier version
     const session = {
       upAxis: 'z', origin: [0, 0, 0], unitSystem: 'metric', views: [], annotations: [],
       measurements: [
-        { id: 'old', kind: 'volume', name: 'Old pile', points: [[0, 0, 0], [1, 0, 0], [1, 1, 0]], closed: true, volume: oldRecord },
-        { id: 'new', kind: 'volume', name: 'New pile', points: [[0, 0, 0], [1, 0, 0], [1, 1, 0]], closed: true, volume: newRecord },
+        { id: 'old', kind: 'volume', name: 'Old pile', points: [[0, 0, 0], [10, 0, 0], [10, 10, 0]], closed: true, volume: oldRecord },
+        { id: 'new', kind: 'volume', name: 'New pile', points: [[0, 0, 0], [10, 0, 0], [10, 10, 0]], closed: true, volume: newRecord },
       ],
     } as unknown as Parameters<typeof serializeSession>[0];
     const back = parseSession(serializeSession(session)).measurements as unknown as Array<{ id: string; volume?: VolumeRecord }>;

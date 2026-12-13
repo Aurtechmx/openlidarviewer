@@ -58,8 +58,8 @@ test('sourcePointCount is preserved when supplied', () => {
 test('the formatter discloses budget-capped loads as "X of Y (Z%)"', () => {
   // Regression: previously the formatter printed only the rendered
   // count, making a 4M-rendered-of-100M-source benchmark read as fast
-  // as a 4M-rendered-of-4M-source benchmark. The audit flagged this
-  // as misleading-by-omission.
+  // as a 4M-rendered-of-4M-source benchmark. That is
+  // misleading by omission.
   const text = formatBenchmarkResult(
     buildBenchmarkResult('huge.copc.laz', 'copc', 4_000_000, TELEMETRY, 100_000_000),
   );

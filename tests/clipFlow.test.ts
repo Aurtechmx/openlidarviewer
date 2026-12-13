@@ -158,6 +158,33 @@ describe('Draw clipping box: footprint, hint, and the tool after', () => {
     expect(t.state.on).toBe(true);
   });
 
+  it('leaving the Clip page mid-draw ends the draw, so the next box keeps its height', async () => {
+    const t = await make();
+    t.flow.drawClippingBox();
+    t.flow.setPageOpen(false);
+    expect(t.log.footprint.at(-1)).toBe(false);
+    expect(t.panel.hints.at(-1)).toBeNull();
+    t.complete(summary({ id: 'b1', kind: 'box' }), box('b1', [0, 0, 0], [4, 4, 4]));
+    expect(t.btn('Use as clipping region')).toBeTruthy();
+  });
+
+  it('opening the Clip page keeps a draw in progress', async () => {
+    const t = await make();
+    t.flow.drawClippingBox();
+    t.flow.setPageOpen(true);
+    expect(t.log.footprint).toEqual([true]);
+  });
+
+  it('with a clip on, the drawing hint says why a corner cannot land on hidden points', async () => {
+    const t = await make();
+    t.panel.enabled = true;
+    t.flow.drawClippingBox();
+    expect(t.panel.hints.at(-1)).toBe('Click one corner of the box. The clip hides points outside its box, so a corner cannot land there. Turn the clip off to draw a larger box.');
+    t.panel.mode = 'keep-outside';
+    t.state.hintFn?.('Click the opposite corner.');
+    expect(t.panel.hints.at(-1)).toBe('Click the opposite corner. The clip hides points inside its box, so a corner cannot land there. Turn the clip off to draw across it.');
+  });
+
   it('Esc (the tool turned off) ends the drawing hint', async () => {
     const t = await make();
     t.flow.drawClippingBox();

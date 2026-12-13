@@ -37,7 +37,8 @@ ctx.onmessage = (event: MessageEvent): void => {
       inFlight = controller;
     },
     runDigest: (message, signal) =>
-      sourceContentDigestFromRange(new LocalFileRangeSource(message.file), message.fileBytes, signal),
+      sourceContentDigestFromRange(new LocalFileRangeSource(message.file), message.fileBytes, signal, (p) =>
+        ctx.postMessage({ type: 'digest-progress', ...p } satisfies LocalOocResponseMessage)),
     runBuild: async (message, signal, onPhase) => {
       // The real handle satisfies the structural view the store is written
       // against; TypeScript's lib type is stricter about buffer variance.

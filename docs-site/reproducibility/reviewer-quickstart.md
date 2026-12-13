@@ -2,4 +2,4 @@
 title: Reviewer quickstart
 ---
 
-<!--@include: ../../REVIEWER_QUICKSTART.md-->
+<!--@include: ../../docs/governance/REVIEWER_QUICKSTART.md-->

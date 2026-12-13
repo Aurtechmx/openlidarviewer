@@ -29,15 +29,16 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:net';
 import {
-  readFileSync, writeFileSync, renameSync, existsSync, readdirSync, mkdtempSync, rmSync,
+  readFileSync, writeFileSync, renameSync, existsSync, readdirSync, mkdtempSync, rmSync, mkdirSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runDeployChecks } from './check-deploy-output.mjs';
 import {
-  DEPLOY_SMOKE_SCHEMA_VERSION, DEPLOY_SMOKE_PROJECT, REQUIRED_SMOKE_CHECKS,
+  DEPLOY_SMOKE_SCHEMA_VERSION, DEPLOY_SMOKE_PROJECT, REQUIRED_SMOKE_CHECKS, deploySmokeCommit,
 } from './lib/deploySmokeContract.mjs';
+import { readSourceIdentity } from './lib/sourceIdentity.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const RELEASE = join(ROOT, 'release');
@@ -98,17 +99,34 @@ const digest = createHash('sha256').update(readFileSync(zip)).digest('hex');
 // The checksum file is the release's own claim about these bytes. Checking the
 // archive against it here means the smoke and the published checksum cannot
 // describe different files.
-const sums = join(RELEASE, 'SHA256SUMS');
-if (!existsSync(sums)) fail('release/SHA256SUMS is missing — the digest has nothing to bind to');
+// The list written beside the archive comes first, so an archive packaged to
+// another folder (`scripts/package.sh OUT_DIR`) is checked against its own
+// list; release/SHA256SUMS is the default location.
+const sums = [join(dirname(zip), 'SHA256SUMS'), join(RELEASE, 'SHA256SUMS')].find((p) => existsSync(p));
+if (!sums) fail(`no SHA256SUMS beside ${basename(zip)} or in release/: the digest has nothing to bind to`);
 const line = readFileSync(sums, 'utf8').split('\n').find((l) => l.includes(basename(zip)));
 if (!line) fail(`${basename(zip)} is not listed in SHA256SUMS`);
 const claimed = line.trim().split(/\s+/)[0];
 if (claimed !== digest) fail(`SHA256SUMS says ${claimed} but the file on disk is ${digest}`);
 
-/** The commit these bytes were built from, or null outside a repository. */
-function headCommit() {
+/**
+ * The commit this tree is: git HEAD, or, with no git, the commit of a verified
+ * source identity (a source archive whose files still match their digests).
+ * Null when neither is available.
+ */
+function repoCommit() {
   try {
-    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8' }).trim();
+    return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    const { status, identity } = readSourceIdentity(ROOT);
+    return status === 'verified' ? identity?.commit ?? null : null;
+  }
+}
+
+/** The extracted archive's build identity, or null when absent or unreadable. */
+function deployIdentityOf(dir) {
+  try {
+    return JSON.parse(readFileSync(join(dir, 'build-identity.json'), 'utf8'));
   } catch {
     return null;
   }
@@ -137,6 +155,11 @@ try {
   for (const c of checks) console.log(`  ${c.ok ? 'ok  ' : 'FAIL'} ${c.name}${c.ok ? '' : `\n${c.output.replace(/^/gm, '       ')}`}`);
   const failedChecks = checks.filter((c) => !c.ok).map((c) => c.name);
   if (failedChecks.length > 0) throw new Error(`the archive fails ${failedChecks.join(', ')}`);
+
+  // The commit the result names: the tree's own, cross-checked against the
+  // archive's build identity, or the archive's identity when there is no git.
+  const named = deploySmokeCommit({ repoCommit: repoCommit(), deployIdentity: deployIdentityOf(work) });
+  if (named.problem) throw new Error(named.problem);
 
   const port = await freePort();
   console.log(`smoke:deploy — ${basename(zip)}\n  sha256 ${digest}\n  port ${port}`);
@@ -170,7 +193,7 @@ try {
     project: DEPLOY_SMOKE_PROJECT,
     version: VERSION,
     tag: `v${VERSION}`,
-    gitCommit: headCommit(),
+    gitCommit: named.commit,
     archive: basename(zip),
     sha256: digest,
     checks: [...REQUIRED_SMOKE_CHECKS],
@@ -178,6 +201,7 @@ try {
     nodeVersion: process.version,
     generatedAt: new Date().toISOString(),
   };
+  mkdirSync(dirname(RESULT_FILE), { recursive: true });
   const tmp = `${RESULT_FILE}.tmp`;
   writeFileSync(tmp, `${JSON.stringify(result, null, 2)}\n`);
   renameSync(tmp, RESULT_FILE);

@@ -70,7 +70,7 @@ const ITEM_TARGET: Readonly<Record<StripItemId, string>> = {
  * is announced without one. The Clip panel counts 120 ms after a change
  * (CLIP_COUNT_DEBOUNCE_MS); a streamed scan never has a count.
  */
-export const CLIP_ANNOUNCE_WAIT_MS = 600;
+const CLIP_ANNOUNCE_WAIT_MS = 600;
 
 /**
  * The touch-phone layout, where the strip keeps one row and scrolls sideways
@@ -134,7 +134,10 @@ export function createStateStrip(host: StateStripHost): StateStrip {
       g.setAttribute('aria-hidden', 'true');
       parts.push(g);
     }
-    parts.push(el('span', { className: short ? 'olv-ss-text olv-ss-long' : 'olv-ss-text', text }));
+    const shown = el('span', { className: short ? 'olv-ss-text olv-ss-long' : 'olv-ss-text', text });
+    // A long coordinate system name is cut with an ellipsis when the row is full: the whole text is one hover away.
+    if (id === 'crs') shown.title = text;
+    parts.push(shown);
     // The phone's compact row shows the short form of a long value.
     if (short) parts.push(el('span', { className: 'olv-ss-text olv-ss-short', text: short }));
     // The time a task has run sits in its own span that never shrinks, so a

@@ -14,7 +14,7 @@ import { TERRAIN_REPORT_TEXT, terrainReportTemplate, type TerrainReportKey } fro
 import { languageInfo } from '../../i18n/languages';
 import { ENGLISH, type ExportLocale } from '../../i18n/exportLocale';
 import { restyleNumbers } from '../../i18n/numberStyle';
-import { fill } from '../../i18n/message';
+import { escapeRe, fill, type TemplateMatcher } from '../../i18n/message';
 
 export interface ReportWords {
   readonly locale: ExportLocale;
@@ -34,9 +34,8 @@ export interface ReportWords {
   num(text: string): string;
 }
 
-interface Matcher { readonly key: TerrainReportKey; readonly res: readonly RegExp[]; readonly names: readonly string[]; readonly list: boolean; readonly weight: number }
+interface Matcher extends TemplateMatcher { readonly key: TerrainReportKey; readonly list: boolean }
 
-const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 /** A figure, with its unit if it has one, or the dash that stands for none. */
 const FIGURE = '((?:>= |-)?\\d[\\d.,]*(?:e[+-]?\\d+)?(?: (?:source Z units|z-units|units|ft|m))?|—)';
 
@@ -171,3 +170,13 @@ export function reportWords(locale: ExportLocale = ENGLISH): ReportWords {
   };
 }
 
+/**
+ * The words a report falls back to when a sentence has no translation: English
+ * in the chosen number style, so only the language changes. A sentence with no
+ * row is kept in English with its figures restyled.
+ */
+export function englishFallbackWords(numberStyle: ExportLocale['numberStyle']): ReportWords {
+  const w = reportWords({ lang: 'en', numberStyle });
+  if (w.plain) return w;
+  return { ...w, translate: (text) => w.translate(text) ?? w.num(text), word: (prefix, text) => w.word(prefix, text) ?? text };
+}

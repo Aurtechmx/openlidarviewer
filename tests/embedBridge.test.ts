@@ -144,6 +144,8 @@ function withWindow(topLevel: boolean, shape: FrameShape = {}) {
       },
     });
   }
+  // The parent is the top page here, and a top page is its own parent.
+  if (!topLevel) parent.parent = parent;
   win.parent = parent;
   win.top = topLevel ? win : parent;
   (globalThis as { window?: unknown }).window = win;

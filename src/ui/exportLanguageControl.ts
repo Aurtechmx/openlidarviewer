@@ -48,8 +48,8 @@ function show(parts: ControlParts, locale: ExportLocale): void {
     parts.unoffered.textContent = away ? `${languageInfo(locale.lang).name} (not offered)` : '';
   }
   parts.select.value = away ? '' : locale.lang;
-  if (parts.missing) {
-    parts.missing.textContent = notOfferedText(locale.lang, parts.offered!) ?? '';
+  if (parts.missing && parts.offered) {
+    parts.missing.textContent = notOfferedText(locale.lang, parts.offered) ?? '';
     parts.missing.hidden = parts.missing.textContent === '';
   }
   for (const input of parts.styles) input.checked = input.value === locale.numberStyle;
@@ -65,7 +65,7 @@ function showAll(locale: ExportLocale): void {
 }
 
 /** The option text: the language's own name, marked while it is a draft. */
-export function languageOptionText(id: string): string {
+function languageOptionText(id: string): string {
   const info = EXPORT_LANGUAGES.find((l) => l.id === id) ?? EXPORT_LANGUAGES[0];
   return info.reviewed ? info.name : `${info.name} (draft)`;
 }

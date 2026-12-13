@@ -1,0 +1,419 @@
+/* 99y6e-lit-shell.css: the step track look on the shell around the panels.
+
+   The start screen and the load status, the top bar and the scene controls,
+   the command palette, the confirm dialogs, notices and toasts, the batch
+   converter, and the shortcut sheet and help. The primitives are in
+   99y6-lit-track.css; this file only places them and retires the older looks
+   they replace. Rules here change colour, edge and fill. Sizes, positions and
+   touch targets stay with the partitions that own them.
+
+   One bright control per surface: the go pill. Every other action is quiet
+   text or a ring. A risky choice is amber text and never a fill. Every colour
+   is a token, so Field and High contrast follow. */
+
+/* ── Shared ───────────────────────────────────────────────────────────────
+   A go pill with no round mark: the same pill with even padding. Used where
+   the label is rewritten while the control is on screen, and in dialogs and
+   notices. */
+.olv-lt-go.is-plain {
+  justify-content: center;
+  padding-inline: var(--space-2xl);
+}
+
+/* ── Mode home ────────────────────────────────────────────────────────────
+   The Continue row (modeHome.ts) is a go pill on Tools only. On the other
+   homes it is quiet text across the row, so Analyse keeps one bright button
+   (the terrain run) and Data, a reading tab, has none. */
+.olv-mode-continue.olv-lt-quiet {
+  justify-content: flex-start;
+  padding-block: calc(var(--space-xs) - var(--lt-quiet-edge));
+  text-align: start;
+}
+
+/* ── Start screen ─────────────────────────────────────────────────────────
+   Open scan is the one bright button. The sample, the tour and the two
+   submit buttons further down are quiet. */
+.olv-open-btn.olv-lt-go {
+  align-self: center;
+  min-height: 48px;
+  padding: var(--space-sm) var(--space-3xl) var(--space-sm) var(--space-md);
+  border-radius: var(--radius-pill);
+}
+.olv-open-btn.olv-lt-go:hover { box-shadow: 0 0 22px -6px var(--lt-glow); }
+.olv-empty-secondary > .olv-lt-quiet { align-self: center; }
+.olv-try-sample.olv-lt-quiet { border-radius: var(--radius-md); }
+.olv-empty :is(.olv-url-btn, .olv-catalog-btn) {
+  border: 1px solid var(--lt-ring);
+  background: transparent;
+  color: var(--text);
+}
+.olv-empty :is(.olv-url-btn, .olv-catalog-btn):hover:not(:disabled) { border-color: var(--cyan); }
+
+/* ── Load status ──────────────────────────────────────────────────────────
+   The stages of an open as a row of small dots (DropZone.ts). No labels: the
+   line under the row names the stage. The running dot is steady, because the
+   busy mark beside the text already moves; the dashes into it move. */
+.olv-toast-track {
+  --lt-dot-size: 10px;
+  align-items: center;
+  padding: var(--space-2xs) 0;
+}
+.olv-toast-track > .olv-lt-line {
+  min-width: 6px;
+  margin-top: 0;
+}
+.olv-toast-track > .olv-lt-dot.is-next { animation: none; }
+.olv-toast-bar { background: var(--hairline-strong); }
+.olv-toast-bar-fill {
+  background: linear-gradient(90deg, var(--accent), var(--teal));
+  box-shadow: 0 0 8px var(--lt-glow);
+}
+.olv-toast-note { color: var(--lt-note-ink); }
+/* Cancel, Copy report, Show in Session log and Dismiss: quiet text. A button
+   that carries a step track class keeps that class's look. */
+.olv-toast-cancel { opacity: 1; }
+.olv-toast-cancel:where(:not(.olv-lt-go, .olv-lt-quiet)) {
+  border-color: transparent;
+  color: var(--lt-ink);
+  font-weight: 600;
+}
+.olv-toast-cancel:where(:not(.olv-lt-go, .olv-lt-quiet)):hover {
+  border-color: transparent;
+  background: var(--ui-accent-a0p08);
+  color: var(--ice);
+}
+.olv-toast-cancel:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* ── Notices ──────────────────────────────────────────────────────────────
+   The recovery notice (recoveryController.ts): an amber ring with an
+   exclamation mark at its top left, the safe choice as the bright button and
+   the deletes as amber text. The ring is drawn here so the notice keeps its
+   structure. */
+.olv-toast.olv-recovery-notice {
+  padding-left: calc(var(--space-2xl) + 22px + var(--space-lg));
+}
+.olv-toast.olv-recovery-notice::before {
+  content: "!";
+  content: "!" / "";
+  box-sizing: border-box;
+  position: absolute;
+  top: var(--space-md);
+  left: var(--space-2xl);
+  display: flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px;
+  border: 1.5px solid var(--caution);
+  border-radius: 50%;
+  background: var(--well);
+  color: var(--caution);
+  font: 600 var(--text-sm) / 1 var(--font);
+}
+.olv-recovery-notice .olv-toast-row { flex-wrap: wrap; }
+.olv-recovery-notice :is(.olv-lt-go, .olv-lt-quiet) { align-self: center; }
+.olv-recovery-notice .olv-lt-go { font-size: var(--text-sm); }
+/* A mouse gets the compact pill; touch keeps the 44 px target. */
+@media (pointer: fine) and (min-width: 768px) {
+  .olv-recovery-notice .olv-lt-go { min-height: 32px; }
+}
+
+/* The one-line toast (panelChrome.ts). Its first action is the bright one;
+   a second or third is quiet text. */
+.olv-lasso-toast-action {
+  border: 1px solid color-mix(in srgb, var(--cyan) 75%, transparent);
+  border-radius: var(--radius-pill);
+  background: var(--ui-accent-a0p14);
+  color: var(--text);
+  box-shadow: 0 0 22px -6px var(--lt-glow);
+}
+.olv-lasso-toast-action:hover { background: var(--ui-accent-a0p24); }
+.olv-lasso-toast-action:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.olv-lasso-toast-action + .olv-lasso-toast-action {
+  border-color: transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--lt-ink);
+  box-shadow: none;
+}
+.olv-lasso-toast-action + .olv-lasso-toast-action:hover {
+  background: var(--ui-accent-a0p08);
+  color: var(--ice);
+}
+/* A toast that names its bright action (is-primary) keeps the buttons in
+   their order and swaps only the look: the named one is bright wherever it
+   stands, and the others (is-quiet) are quiet text. */
+.olv-lasso-toast-action.is-quiet {
+  border-color: transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--lt-ink);
+  box-shadow: none;
+}
+.olv-lasso-toast-action.is-quiet:hover {
+  background: var(--ui-accent-a0p08);
+  color: var(--ice);
+}
+.olv-lasso-toast-action.is-primary {
+  border-color: color-mix(in srgb, var(--cyan) 75%, transparent);
+  border-radius: var(--radius-pill);
+  background: var(--ui-accent-a0p14);
+  color: var(--text);
+  box-shadow: 0 0 22px -6px var(--lt-glow);
+}
+.olv-lasso-toast-action.is-primary:hover {
+  background: var(--ui-accent-a0p24);
+  color: var(--text);
+}
+
+/* ── Confirm dialog ───────────────────────────────────────────────────────
+   Modal.ts gives each button its role: the bright one is a go pill, a risky
+   confirm is amber text, the rest are quiet text. The row keeps its order and
+   its right alignment. */
+.olv-confirm-actions > :is(.olv-lt-go, .olv-lt-quiet) { align-self: center; }
+.olv-confirm-actions > .olv-lt-go { font-size: var(--text-sm); }
+.olv-confirm-actions > .olv-lt-go:hover {
+  border-color: color-mix(in srgb, var(--cyan) 75%, transparent);
+}
+
+/* ── Top bar ──────────────────────────────────────────────────────────────
+   The round header controls are plain rings; one that is on fills. */
+.olv-theme-toggle,
+.olv-fs-toggle,
+.olv-quality-button {
+  border: 1px solid var(--lt-ring);
+  border-radius: 50%;
+  background: var(--panel);
+}
+.olv-theme-toggle:hover,
+.olv-fs-toggle:hover,
+.olv-quality-button:hover {
+  border-color: var(--cyan);
+  background: var(--panel);
+  color: var(--cyan);
+}
+.olv-fs-toggle.is-fs,
+.olv-quality-button-open,
+.olv-quality-button-open:hover {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), var(--cyan));
+  background-origin: border-box;
+  color: var(--on-accent);
+}
+.olv-focus-toggle {
+  border: 1px solid var(--lt-ring);
+  background: var(--panel);
+}
+.olv-focus-toggle:hover {
+  border-color: var(--cyan);
+  background: var(--panel);
+  color: var(--text);
+}
+.olv-focus-toggle[aria-pressed="true"],
+.olv-focus-toggle[aria-pressed="true"]:hover,
+.olv-focus-toggle[aria-pressed="true"]:focus-visible {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), var(--cyan));
+  background-origin: border-box;
+  color: var(--on-accent);
+}
+.olv-focus-toggle:focus-visible,
+.olv-quality-button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* ── Scene controls ───────────────────────────────────────────────────────
+   Orbit, Walk, Fly and Pan are separate rings; the mode in use fills. Frame
+   all, More views, the navigation toggle and the camera chips are rings too.
+   The coordinate readout and the colour legend sit in the dark well. */
+.olv-modes.olv-modes-segmented {
+  gap: var(--space-xs);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.olv-modes-segmented .olv-mode {
+  border: 1px solid var(--lt-ring);
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+}
+.olv-modes-segmented .olv-mode:hover:not(.olv-mode-active) {
+  border-color: var(--cyan);
+  background: var(--panel);
+  color: var(--text);
+}
+.olv-modes-segmented .olv-mode.olv-mode-active {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), var(--cyan));
+  background-origin: border-box;
+  color: var(--on-accent);
+  box-shadow: none;
+}
+.olv-nav-more,
+.olv-nav-frame-all {
+  border: 1px solid var(--lt-ring);
+  border-radius: var(--radius-pill);
+}
+.olv-nav-more:hover,
+.olv-nav-more[aria-expanded="true"],
+.olv-nav-frame-all:hover { border-color: var(--cyan); }
+.olv-cam-chip,
+.olv-nav-panel-toggle {
+  border: 1px solid var(--lt-ring);
+  background: transparent;
+}
+.olv-cam-chip:hover,
+.olv-nav-panel-toggle:hover { border-color: var(--cyan); }
+.olv-ortho-toggle.is-on,
+.olv-plan-toggle.is-on,
+.olv-ortho-toggle.is-on:hover,
+.olv-plan-toggle.is-on:hover {
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), var(--cyan));
+  background-origin: border-box;
+  color: var(--on-accent);
+}
+.olv-coordinate-hud,
+.olv-colorbar { background: var(--well); }
+
+/* ── Command palette ──────────────────────────────────────────────────────
+   The selected row is the one with the cyan ring. A command that cannot run
+   yet keeps its reason, in the amber of a notice, and its title steps back. */
+.olv-palette-row-active {
+  background: var(--ui-accent-a0p14);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--cyan) 60%, transparent);
+}
+.olv-palette-row-unavailable .olv-palette-row-title { color: var(--text-dim); }
+.olv-palette-row-unavailable .olv-palette-row-hint { color: var(--lt-note-ink); }
+
+/* ── Key caps ─────────────────────────────────────────────────────────────
+   The palette, the shortcut sheet and help show a key with the cap the tool
+   rows use (.olv-key, 50-navigation-bar.css), so a key reads the same
+   wherever it is listed. */
+:is(.olv-palette-row-key, .olv-palette-hint-key, .olv-shortcuts-row-key, .olv-shortcuts-hint-key, .olv-help-key).olv-key {
+  min-width: 16px;
+  padding: var(--space-2xs) var(--space-sm);
+  border: 0.5px solid var(--hairline-strong);
+  border-bottom-width: 1.5px;
+  border-radius: var(--radius-xs);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  color: var(--text);
+  font-size: var(--text-xs);
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* ── Shortcut sheet and help ──────────────────────────────────────────────
+   Plain rows; the card loses its accent edge so the key caps carry the
+   colour-free emphasis. Help topics are rings, Close is quiet text. */
+.olv-shortcuts-card { border-color: var(--hairline-strong); }
+.olv-help-nav-item { border-color: var(--lt-ring); }
+.olv-help-nav-item:hover { border-color: var(--cyan); }
+.olv-help-close {
+  border-color: transparent;
+  background: transparent;
+  color: var(--lt-ink);
+  font-weight: 600;
+}
+.olv-help-close:hover {
+  border-color: transparent;
+  background: var(--ui-accent-a0p08);
+  color: var(--ice);
+}
+.olv-help-heading { color: var(--lt-ink); }
+
+/* ── Batch converter ──────────────────────────────────────────────────────
+   The sections as a step track in a well under the title, a dot per queued
+   file, Convert as the one bright button. While a run is on the button is the
+   stop control and drops the glow. The two downloads are rings. */
+.olv-bc-track {
+  margin-bottom: var(--space-2xl);
+  padding: var(--space-xl) var(--space-lg);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xl);
+  background: var(--well);
+}
+.olv-bc-file-row {
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+  background: transparent;
+}
+.olv-bc-files { gap: 0; }
+.olv-bc-file-mark {
+  --lt-dot-size: 18px;
+  flex: none;
+  display: inline-flex;
+}
+.olv-bc-file-size { color: var(--lt-ink); }
+.olv-bc-actions > .olv-lt-go { align-self: center; }
+/* 95-buttons.css fills an enabled Convert; the pill look is restated over it. */
+.olv-bc-convert.olv-lt-go:not(:disabled),
+.olv-bc-convert.olv-lt-go:not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--cyan) 75%, transparent);
+  background: var(--ui-accent-a0p14);
+  color: var(--text);
+  box-shadow: 0 0 22px -6px var(--lt-glow);
+  transform: none;
+}
+.olv-bc-convert.olv-lt-go:not(:disabled):hover { background: var(--ui-accent-a0p24); }
+.olv-bc-convert--running.olv-lt-go:not(:disabled) {
+  border-color: var(--lt-ring);
+  background: transparent;
+  box-shadow: none;
+}
+.olv-bc-convert--running.olv-lt-go:not(:disabled):hover {
+  border-color: var(--caution);
+  background: transparent;
+  color: var(--caution);
+  box-shadow: none;
+}
+.olv-bc-dlall,
+.olv-bc-row-dl {
+  border: 1px solid var(--lt-ring);
+  background: transparent;
+  color: var(--text);
+}
+.olv-bc-dlall:hover,
+.olv-bc-row-dl:hover { border-color: var(--cyan); }
+.olv-bc-convert:focus-visible,
+.olv-bc-dlall:focus-visible,
+.olv-bc-row-dl:focus-visible,
+.olv-bc-file-del:focus-visible,
+.olv-bc-close:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+/* High contrast: no glow; the outline that theme gives a pressed control
+   marks the state as well as the fill. */
+@media (forced-colors: none) {
+  body.olv-theme-high-contrast :is(.olv-lasso-toast-action, .olv-toast-bar-fill) { box-shadow: none; }
+}
+
+/* Forced colours drop fills and gradients, so a control that is on takes the
+   system highlight pair. The ortho and plan toggles are covered by
+   99z-forced-colors.css. */
+@media (forced-colors: active) {
+  .olv-modes-segmented .olv-mode.olv-mode-active,
+  .olv-fs-toggle.is-fs,
+  .olv-quality-button-open,
+  .olv-focus-toggle[aria-pressed="true"] {
+    forced-color-adjust: none;
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .olv-palette-row-active { outline: 2px solid Highlight; outline-offset: -2px; }
+  .olv-toast-bar-fill { background: Highlight; }
+  .olv-toast.olv-recovery-notice::before {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+}

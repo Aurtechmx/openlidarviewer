@@ -5,7 +5,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 // @ts-expect-error plain .mjs script, no types
-import { buildBlock, copyrightLines, spliceBlock, UPSTREAM_LICENCE, BEGIN, END } from '../scripts/gen-third-party-notices.mjs';
+import { buildBlock, copyrightLines, spliceBlock, UPSTREAM_LICENCE, BEGIN, END, BINARY_ONLY } from '../scripts/gen-third-party-notices.mjs';
 
 const ROOT = resolve(__dirname, '..');
 
@@ -66,6 +66,13 @@ describe('gen-third-party-notices', () => {
   it('reports a package that is not installed', () => {
     const { missing } = buildBlock([{ name: 'gone', version: '1.0.0', licence: 'MIT' }], () => null);
     expect(missing).toEqual(['gone']);
+  });
+
+  it('treats as binary-only exactly the canvas platform builds the lockfile installs', () => {
+    // A pdf.js update that adds a platform build must add it here too, after checking its tarball.
+    const lock = JSON.parse(readFileSync('package-lock.json', 'utf8')) as { packages: Record<string, unknown> };
+    const builds = Object.keys(lock.packages).filter((k) => /node_modules\/@napi-rs\/canvas-/.test(k)).map((k) => k.slice(k.lastIndexOf('node_modules/') + 'node_modules/'.length));
+    expect([...(BINARY_ONLY as Set<string>)].sort()).toEqual(builds.sort());
   });
 
   it('replaces only the text between the markers', () => {

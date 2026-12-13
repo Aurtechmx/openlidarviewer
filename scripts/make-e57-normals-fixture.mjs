@@ -126,7 +126,9 @@ function buildCompressedVectorSection(sectionLogicalStart) {
   const count = streams.length;
   const streamsBytes = streams.reduce((a, s) => a + s.length, 0);
   const packetHeaderLen = 6 + count * 2;
-  const packetLength = packetHeaderLen + streamsBytes;
+  // ASTM E2807: a data packet's length is a multiple of 4, zero padded after
+  // the last bytestream.
+  const packetLength = Math.ceil((packetHeaderLen + streamsBytes) / 4) * 4;
   const sectionLength = 32 + packetLength;
 
   const section = new Uint8Array(sectionLength);

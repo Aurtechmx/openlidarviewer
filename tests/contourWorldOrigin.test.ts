@@ -39,6 +39,7 @@ function model(): ContourFeatureModel {
   return {
     features,
     crs: 'EPSG:32610',
+    verticalUnitToMetres: 1,
     verticalDatum: 'EPSG:5703',
     intervalM: 1,
     contourStyle: 'smooth',

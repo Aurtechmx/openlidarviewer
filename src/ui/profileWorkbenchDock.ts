@@ -40,6 +40,12 @@ export const COLLAPSED_DOCK_HEIGHT = 36;
 export interface DockLimits {
   /** Total height available to the stage and the dock together. */
   readonly stageHeight: number;
+  /**
+   * Height the stage's footer leaves free when it moves under the dock. The
+   * dock opens that much higher, over the place the footer had, so its top
+   * edge stays where it would have been with the footer on the stage.
+   */
+  readonly footerPx?: number;
 }
 
 export interface DockState {
@@ -93,7 +99,8 @@ export function defaultDockHeight(limits: DockLimits): number {
   const stage = finite(limits.stageHeight) && limits.stageHeight > 0 ? limits.stageHeight : 0;
   const max = maxDockHeight(limits);
   const min = Math.min(MIN_DOCK_HEIGHT, max);
-  return Math.min(max, Math.max(min, Math.round(stage * DEFAULT_DOCK_FRACTION)));
+  const footer = finite(limits.footerPx ?? 0) && (limits.footerPx ?? 0) > 0 ? limits.footerPx! : 0;
+  return Math.min(max, Math.max(min, Math.round((stage + footer) * DEFAULT_DOCK_FRACTION)));
 }
 
 /**

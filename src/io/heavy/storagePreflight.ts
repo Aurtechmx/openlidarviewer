@@ -108,15 +108,6 @@ function cellsThroughDepth(depth: number): number {
   return (8 ** (depth + 1) - 1) / 7;
 }
 
-/**
- * How much a node is assumed to be under-filled. Pyramid placement settles each
- * point at the coarsest cell with room, so a perfectly packed build occupies
- * `pointCount / pointsPerLeaf` nodes; a spatially sparse one occupies more,
- * because a cell holding six points still costs a file. Two is the allowance,
- * and it is capped by {@link cellsThroughDepth}, which is the real ceiling.
- */
-const NODE_FILL_ALLOWANCE = 2;
-
 // ── the demand ──────────────────────────────────────────────────────────────
 
 export interface IndexDiskDemandInput {
@@ -199,11 +190,10 @@ export function estimateIndexDiskDemand(input: IndexDiskDemandInput): IndexDiskD
 
   const pointsPerLeaf = Math.max(1, Math.floor(input.pointsPerLeaf ?? DEFAULT_POINTS_PER_LEAF));
   const depth = Math.max(0, Math.min(DEFAULT_MAX_DEPTH, depthForRatio(pointCount / pointsPerLeaf)));
-  const nodeCount = Math.min(
-    pointCount,
-    cellsThroughDepth(depth),
-    Math.ceil(pointCount / pointsPerLeaf) * NODE_FILL_ALLOWANCE,
-  );
+  // Every cell at every level can hold a node: a cloud that fills its cube
+  // occupies all of them, up to 8^depth / ratio times more leaves than the
+  // ratio alone suggests, since the depth rounds the ratio up to a power of 8.
+  const nodeCount = Math.min(pointCount, cellsThroughDepth(depth));
 
   const tileBytes = pointCount * recordBytes;
   const nodeOverheadBytes = nodeCount * TILE_FILE_OVERHEAD_BYTES;
@@ -389,7 +379,7 @@ export function decideStoragePreflight(
       'demand-unknown',
       demand,
       `The storage an index would need cannot be established: ${demand.reason ?? 'no reason recorded'}. ` +
-        `The file may be malformed or truncated. Indexing is refused rather than started blind. ${CONVERT_ADVICE}`,
+        `The file may be malformed or truncated. Indexing was not started. ${CONVERT_ADVICE}`,
     );
   }
 
@@ -401,9 +391,8 @@ export function decideStoragePreflight(
       demand,
       `Indexing this scan would need about ${required} of local cache, and this browser does not ` +
         `report a storage estimate (${reading.reason ?? 'no reason recorded'}), so the space available ` +
-        `is unknown. Indexing is refused rather than started: a build that runs out part-way leaves ` +
-        `the cache it already wrote behind with no store to show for it, and an unreadable estimate ` +
-        `is not permission. ${demandProvenance(demand)} ${CONVERT_ADVICE}`,
+        `is unknown. Indexing was not started: a build that runs out of space part-way leaves ` +
+        `its partial cache behind with no usable index. ${demandProvenance(demand)} ${CONVERT_ADVICE}`,
     );
   }
 
@@ -536,25 +525,38 @@ export function storagePreflightSummary(result: StoragePreflightVerdict, name: s
 /**
  * The notice shown when the index cannot be built and a sample of the file is
  * opened instead. It states what is on screen (a spread, not every point), why,
- * and the two ways to the whole file. The figures are the refusal's own.
+ * and the two ways to the whole file. The figures are the refusal's own. When
+ * the decoder read more records than it shows (`decodedPoints`), the even sample
+ * is the decoded records and the shown points are that sample thinned on a grid,
+ * one averaged point per cell, so the notice names both counts.
  */
 export function storageSampleNotice(
   result: StoragePreflightVerdict | null,
   name: string,
   shownPoints: number,
   declaredPoints: number | null,
+  ranOut = false,
+  decodedPoints?: number,
 ): string {
   const whole = declaredPoints != null && shownPoints >= declaredPoints;
+  const thinned = !whole && decodedPoints !== undefined && decodedPoints > shownPoints;
+  const sampled = thinned ? decodedPoints : shownPoints;
+  const opened = declaredPoints != null
+    ? `Opened an even sample of ${countPhrase(sampled)} of the ${pointsPhrase(declaredPoints)} in ${name}`
+    : `Opened an even sample of ${pointsPhrase(sampled)} from ${name}`;
   const head = whole
     ? `Opened all ${pointsPhrase(shownPoints)} of ${name} without its streaming index.`
-    : declaredPoints != null
-      ? `Opened an even sample of ${countPhrase(shownPoints)} of the ${pointsPhrase(declaredPoints)} in ${name}.`
-      : `Opened an even sample of ${pointsPhrase(shownPoints)} from ${name}.`;
+    : thinned
+      ? `${opened}, thinned to ${pointsPhrase(shownPoints)} for display (one averaged point per grid cell).`
+      : `${opened}.`;
   const required = result ? formatByteSize(result.requiredBytes) : null;
   let why: string;
-  switch (result?.outcome) {
+  switch (ranOut ? 'ran-out' : result?.outcome) {
+    case 'ran-out':
+      why = 'The browser ran out of storage while the full index was being built. A private window allows less.';
+      break;
     case 'insufficient-storage':
-      why = `The full index needs about ${required} of browser storage and about ${formatByteSize(result.availableBytes)} is available.`;
+      why = `The full index needs about ${required} of browser storage and about ${formatByteSize(result!.availableBytes)} is available.`;
       break;
     case 'no-quota':
       why = 'This browser allows this site no storage, as in a private window or when site data is blocked.';
@@ -570,7 +572,7 @@ export function storageSampleNotice(
     `${head} ${why} ` +
     (whole
       ? 'Free disk space and reopen the file to stream it, or convert it to COPC.'
-      : 'Figures describe the points shown, not the whole file. Free disk space and reopen the file to load it fully, or convert it to COPC.')
+      : `Figures describe the ${thinned ? 'sample' : 'points shown'}, not the whole file. Free disk space and reopen the file to load it fully, or convert it to COPC.`)
   );
 }
 

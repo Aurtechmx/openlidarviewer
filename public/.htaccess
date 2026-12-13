@@ -73,20 +73,22 @@ AddType application/manifest+json .webmanifest
 
   # ── Content-Security-Policy (ENFORCING) ──
   # script-src is strict: 'self' + 'wasm-unsafe-eval' for the embedded laz-perf
-  # WASM only, with no 'unsafe-eval', and there are no inline scripts, so script
+  # and Draco decoder WASM only, with no 'unsafe-eval', and there are no inline scripts, so script
   # injection is blocked. The shipped glTF chunk still contains loaders.gl's
   # loadLibrary eval path and the gstatic.com and raw.githubusercontent.com Draco
-  # decoder URLs; loadGltf refuses Draco files before it can be reached, and this
+  # decoder URLs; loadGltf turns that path off and decodes Draco with the decoder
+  # bundled in the app, so it is not reached, and this
   # policy would block the eval and those hosts. Notes:
   #   - 'wasm-unsafe-eval' is required for the laz-perf WASM (compiled from a
   #     base64 blob, not fetched).
-  #   - worker-src needs blob: — Vite emits module workers via blob URLs.
+  #   - worker-src is 'self' alone: every worker and the service worker is a
+  #     file of this site, and none is started from a blob: or data: URL.
   #   - connect-src needs https: for remote dataset streaming (COPC/EPT range
   #     requests to arbitrary user-supplied hosts; the SSRF host blocklist in
   #     RangeSource.ts is the in-app complement).
   #   - style-src allows no inline style except the one <style> in index.html,
   #     by its sha256; the app sets styles through the CSSOM.
-  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' https:; img-src 'self' blob: data:; style-src 'self' 'sha256-ShrcU9kMa0tV1vNe5uQDsOz8tiOrPwVCvPtdLjMn19Q='; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'self'"
+  Header always set Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; connect-src 'self' https:; img-src 'self' blob: data:; style-src 'self' 'sha256-ShrcU9kMa0tV1vNe5uQDsOz8tiOrPwVCvPtdLjMn19Q='; base-uri 'self'; form-action 'self'; object-src 'none'; frame-ancestors 'self'"
 </IfModule>
 
 # ── Permanent move to app.openlidarviewer.org ────────────────────────────────

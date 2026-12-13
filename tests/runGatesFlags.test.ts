@@ -26,6 +26,30 @@ describe('run-gates flag checks', () => {
     expect(r.stdout.split('\n')[0]).toBe('typecheck');
   });
 
+  it('refuses an unknown argument before any step runs', () => {
+    for (const bad of ['--only-groups=static', '--seral', 'static', '--list=1']) {
+      const r = run(bad);
+      expect(r.status, bad).toBe(2);
+      expect(r.stderr).toContain(`unknown argument ${bad}`);
+      expect(r.stdout).toBe('');
+    }
+  });
+
+  it('refuses a value flag given without a value', () => {
+    for (const bad of ['--only-group', '--only-group=', '--jobs', '--stop-before=']) {
+      const r = run(bad);
+      expect(r.status, bad).toBe(2);
+      expect(r.stderr).toContain('needs a value');
+    }
+  });
+
+  it('prints its usage for --help and runs nothing', () => {
+    const r = spawnSync(process.execPath, ['scripts/run-gates.mjs', '--help'], { encoding: 'utf8', timeout: 10_000 });
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain('Usage: node scripts/run-gates.mjs');
+    expect(r.stdout).not.toContain('step(s)');
+  });
+
   it('lists a known group', () => {
     const r = run('--only-group=static', '--jobs=4');
     expect(r.status).toBe(0);

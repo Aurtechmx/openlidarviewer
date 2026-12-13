@@ -164,3 +164,24 @@ export function mapScaleRatio(scalePtPerWorld: number, worldUnitToMetres = 1): n
   const paperMPerGroundM = (scalePtPerMetre / 72) * 0.0254;
   return paperMPerGroundM > 0 ? 1 / paperMPerGroundM : 0;
 }
+
+/**
+ * The scale denominator a sheet prints when fit-to-frame gives 1:`n`: `n`
+ * rounded up to two significant figures (5528 to 5600, 12967 to 13000), so a
+ * ruler reads ground distances off the page and the map is less than a
+ * tenth smaller than fit. Zero when `n` is not a positive number.
+ */
+export function conventionalScaleDenominator(n: number): number {
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  const step = 10 ** (Math.floor(Math.log10(n)) - 1);
+  return Number((Math.ceil((n / step) * (1 - 1e-9)) * step).toPrecision(2));
+}
+
+/**
+ * Page points per world unit of a map drawn at 1:`denominator`, the inverse of
+ * {@link mapScaleRatio}. `worldUnitToMetres` is 1 for a metric CRS.
+ */
+export function ptPerWorldAtScale(denominator: number, worldUnitToMetres = 1): number {
+  if (!(denominator > 0) || !(worldUnitToMetres > 0)) return 0;
+  return (72 / 0.0254) * worldUnitToMetres / denominator;
+}

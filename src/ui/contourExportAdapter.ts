@@ -11,7 +11,8 @@
  * panel shrinks by exactly this cohesive slice.
  *
  * No DOM construction of its own beyond the busy/blocked state on the button the
- * user pressed; all file writing lives behind the host.
+ * user pressed and the Studio's note line under its exports (found from that
+ * button, see contourExportNote.ts); all file writing lives behind the host.
  */
 
 import type { ContourStudioExportProduct, ContourExportIntent } from './contourStudioMount';
@@ -27,9 +28,10 @@ import {
 import { permitStamp } from '../export/permitStamp';
 import type { ExportPermitStamp } from '../terrain/export/exportProvenance';
 import { announcePolite } from './politeAnnounce';
+import { contourExportNoteFor, setContourExportNote, type ContourExportNote } from './contourExportNote';
 
 /** The contour file formats the adapter dispatches to the host's file exporter (the PNG is the SVG sheet drawn to pixels). */
-export type ContourVectorFormat = Extract<ContourStudioExportProduct, 'geojson' | 'dxf' | 'svg' | 'png'>;
+type ContourVectorFormat = Extract<ContourStudioExportProduct, 'geojson' | 'dxf' | 'svg' | 'png'>;
 
 /**
  * What the adapter needs the host (AnalysePanel) to provide. Every method that
@@ -94,6 +96,12 @@ const EXPORT_FAILED_FLASH_MS = 1800;
 
 export class ContourExportAdapter {
   private readonly host: ContourExportHost;
+  /**
+   * Counts writes to the Studio note line. A run that finishes clears the
+   * line only when nothing wrote to it after the run started, so one export
+   * finishing cannot erase why another wrote nothing.
+   */
+  private _noteWrites = 0;
 
   constructor(host: ContourExportHost) {
     this.host = host;
@@ -113,6 +121,9 @@ export class ContourExportAdapter {
     intent: ContourExportIntent,
     frame: ContourExportFrameFacts,
   ): ContourExportDecision {
+    // The Studio's note line, found now while the pressed button is mounted (a
+    // purpose repaint during a long export detaches it).
+    const note = contourExportNoteFor(srcBtn);
     // Make the purpose real: two purposes regenerate different geometry, each at
     // its own bounded generalization tolerance.
     this.host.setContourStyle(
@@ -128,10 +139,10 @@ export class ContourExportAdapter {
     if (product === 'package') {
       const demPermit = resolveContourExportPermit('dem', permitContextFor('dem', frame, false));
       if (!demPermit.ok) {
-        this._flashBlocked(srcBtn, product, demPermit.reasons);
+        this._flashBlocked(srcBtn, product, demPermit.reasons, note);
         return { ok: false, reasons: demPermit.reasons };
       }
-      void this._busy(srcBtn, () => this.host.exportDemPackage(permitStamp(demPermit)));
+      void this._busy(srcBtn, note, () => this.host.exportDemPackage(permitStamp(demPermit)));
       return { ok: true };
     }
     // Complete deliverable ZIP: gated as the bundle product (contour.package /
@@ -140,10 +151,10 @@ export class ContourExportAdapter {
     if (product === 'deliverable') {
       const permit = resolveContourExportPermit('complete-package', permitContextFor('complete-package', frame, false));
       if (!permit.ok) {
-        this._flashBlocked(srcBtn, product, permit.reasons);
+        this._flashBlocked(srcBtn, product, permit.reasons, note);
         return { ok: false, reasons: permit.reasons };
       }
-      void this._busy(srcBtn, () => this.host.exportCompletePackage(permit, intent));
+      void this._busy(srcBtn, note, () => this.host.exportCompletePackage(permit, intent));
       return { ok: true };
     }
     // Terrain intelligence report: routed through the SAME resolver (DTM claim,
@@ -154,10 +165,10 @@ export class ContourExportAdapter {
     if (product === 'report') {
       const reportPermit = resolveContourExportPermit('report', permitContextFor('report', frame, false));
       if (!reportPermit.ok) {
-        this._flashBlocked(srcBtn, product, reportPermit.reasons);
+        this._flashBlocked(srcBtn, product, reportPermit.reasons, note);
         return { ok: false, reasons: reportPermit.reasons };
       }
-      void this._busy(srcBtn, () => this.host.exportTerrainReport(permitStamp(reportPermit)));
+      void this._busy(srcBtn, note, () => this.host.exportTerrainReport(permitStamp(reportPermit)));
       return { ok: true };
     }
 
@@ -168,18 +179,19 @@ export class ContourExportAdapter {
       permitContextFor(product as ContourPermitProduct, frame, intent.methodId === 'olv.contour.analytical'),
     );
     if (!permit.ok) {
-      this._flashBlocked(srcBtn, product, permit.reasons);
+      this._flashBlocked(srcBtn, product, permit.reasons, note);
       return { ok: false, reasons: permit.reasons };
     }
 
     if (product === 'pdf') {
       // The dialog is the feedback — no busy spinner; stash the permit + open it.
       this.host.openMapPdf(permit, intent);
+      this._note(note, null);
       return { ok: true };
     }
     // geojson | dxf | svg | png → the gated file exporter, stamped self-describing.
     const fmt = product as ContourVectorFormat;
-    void this._busy(srcBtn, () =>
+    void this._busy(srcBtn, note, () =>
       this.host.exportVector(fmt, {
         contourMethod: intent.methodTag,
         deliverablePurpose: intent.purpose,
@@ -197,12 +209,15 @@ export class ContourExportAdapter {
    * the user pressed, matching the "Blocked" flash below and the sibling
    * export controls (ProfileWorkbench, MeasurePanel), announce it through the
    * app's one polite live region (a sighted-only button flash reaches nobody
-   * not looking at that button), then restore it.
+   * not looking at that button), then restore it. The Studio's note line keeps
+   * the reason in view after the flash. A run clears the line when it starts,
+   * and again when it writes only if nothing else wrote to the line meanwhile.
    */
-  private async _busy(btn: HTMLButtonElement, run: () => Promise<void>): Promise<void> {
+  private async _busy(btn: HTMLButtonElement, note: ContourExportNote | null, run: () => Promise<void>): Promise<void> {
     const label = btn.textContent ?? '';
     btn.disabled = true;
     btn.textContent = '…';
+    const started = this._note(note, null);
     try {
       await run();
     } catch (err) {
@@ -220,6 +235,7 @@ export class ContourExportAdapter {
       // ships in the browser, where `srcBtn` is always mounted.
       const doc = (btn as unknown as { ownerDocument?: Document }).ownerDocument;
       if (doc) announcePolite(refusal ? `Contour export refused. ${refusal}` : 'Contour export failed. Try again.', doc);
+      this._note(note, refusal ? `Export refused. ${refusal}` : 'Export failed. Try again.');
       setTimeout(() => {
         btn.textContent = label;
         btn.title = title;
@@ -227,8 +243,15 @@ export class ContourExportAdapter {
       }, EXPORT_FAILED_FLASH_MS);
       return;
     }
+    if (this._noteWrites === started) setContourExportNote(note, null);
     btn.disabled = false;
     btn.textContent = label;
+  }
+
+  /** Write the Studio note line, and count the write (see `_noteWrites`). */
+  private _note(note: ContourExportNote | null, text: string | null): number {
+    setContourExportNote(note, text);
+    return ++this._noteWrites;
   }
 
   /**
@@ -241,6 +264,7 @@ export class ContourExportAdapter {
     btn: HTMLButtonElement,
     product: ContourStudioExportProduct,
     reasons: readonly string[],
+    note: ContourExportNote | null,
   ): void {
     // eslint-disable-next-line no-console
     console.warn(
@@ -250,6 +274,8 @@ export class ContourExportAdapter {
     // so the refusal is heard and not just a word flashed on one button.
     const doc = (btn as unknown as { ownerDocument?: Document }).ownerDocument;
     if (doc && reasons.length > 0) announcePolite(`Export blocked. ${reasons[0]}`, doc);
+    // And in view under the exports once the flash ends.
+    this._note(note, reasons.length > 0 ? `Export blocked. ${reasons[0]}` : null);
     const restore = btn.textContent ?? '';
     btn.textContent = 'Blocked';
     btn.disabled = true;

@@ -176,7 +176,7 @@ export async function runBatch(
         continue;
       }
       emit('converting');
-      const { file, report } = convertCloudForDownload(cloud, { ...options, digests: exportDigests({ sha256, note: null }, declaredCrsOrigin(cloud.metadata?.crs)) });
+      const { file, report } = convertCloudForDownload(cloud, { ...options, createdAt: options.createdAt ?? new Date(), digests: exportDigests({ sha256, note: null }, declaredCrsOrigin(cloud.metadata?.crs)) });
       const finalFile = file
         ? { ...file, filename: dedupeName(file.filename, seen) }
         : null;

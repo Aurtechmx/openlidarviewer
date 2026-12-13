@@ -1,6 +1,6 @@
 # Edge-aware point kernel
 
-An investigation, not a change. Nothing here is implemented.
+This document records an investigation. Nothing in it is implemented.
 
 ## The question
 
@@ -8,20 +8,19 @@ A point drawn as a uniform sprite is a compromise. Wide enough to close gaps on
 an interior surface, it also spills across silhouettes, so a foreground edge
 grows a fringe of background-coloured pixels and a thin branch against the sky
 reads as a fat one. A kernel that stayed compact in interiors and tightened near
-strong depth discontinuities would fix the fringe without reopening the gaps,
-which is the whole appeal.
+strong depth discontinuities would fix the fringe without reopening the gaps.
 
 ## Why it was not built
 
-The phase gates itself on micro-gap closure being stable. Micro-gap closure has
+This work is conditional on micro-gap closure being stable. Micro-gap closure has
 never run: it is one of the capabilities that cannot be switched on, so it has
-no behaviour on a device to be stable or unstable. The phase also calls itself
-optional and says not to delay the core feature set for it.
+no behaviour on a device to be stable or unstable. The work is also optional and
+should not delay the core feature set.
 
-## Finding 1: the postprocess the phase asks for already ships
+## The postprocess already ships
 
-The phase says not to compute expensive screen-space edges per point if a
-postprocess can do it cheaper. In this tree the postprocess exists. Eye Dome
+Expensive screen-space edges should not be computed per point if a postprocess
+can do it cheaper. In this tree the postprocess exists. Eye Dome
 Lighting is described in its own module as the screen-space depth cue that
 traces every depth discontinuity in a point cloud, and it works by sampling
 neighbouring depths at a radius in device pixels and responding to the
@@ -31,7 +30,7 @@ That is the same quantity an edge-aware kernel wants. Any per-point screen-space
 edge test added now would be a second computation of a signal the renderer
 already produces every frame.
 
-## Finding 2: the signal exists one stage too late
+## The signal exists one stage too late
 
 This is the constraint that shapes every option.
 
@@ -50,7 +49,7 @@ precisely the quantity the temporal block investigation was opened to reduce, so
 this design spends the budget that one was trying to save.
 
 Sharpening in the postprocess alone. Leave the kernel unchanged and treat
-edges after the fact. Cheap, and it does not do what the phase asks: the splat
+edges after the fact. Cheap, and it does not tighten the kernel: the splat
 still covers the same pixels, so the foreground still writes across the
 silhouette and the postprocess is shading a fringe rather than preventing one.
 
@@ -61,7 +60,7 @@ measure of how much the points in a cell disagree in depth would ride the same
 pass and be available exactly where a kernel decision is made, at no screen-space
 cost at all.
 
-The catch is worth stating plainly rather than discovering later. A precomputed
+There is a cost. A precomputed
 descriptor is view-independent, so it describes surface structure: the edge of a
 roof, the boundary of a canopy, a wall meeting the ground. A screen-space
 discontinuity is view-dependent and includes silhouettes between two surfaces
@@ -76,10 +75,10 @@ noticed.
 The predicate for "these two samples are on one surface" is written and reused:
 `depthCompatible` in the accumulation merge, which micro-gap closure and the
 support rules already share. Nothing about the test is missing. What is missing
-is a place to evaluate it before rasterisation, which is Finding 2 restated in
-terms of what is on hand.
+is a place to evaluate it before rasterisation, which is the ordering
+constraint above.
 
-## What would make this worth revisiting
+## When to revisit this
 
 Micro-gap closure running on a device, long enough to know whether the fringe is
 still the thing a viewer notices once gaps are closed. It may not be: closing

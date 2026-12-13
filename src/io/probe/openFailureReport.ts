@@ -13,7 +13,7 @@
  *
  * Pure: no DOM, unit-tested in Node.
  */
-import { byteEntropy, detectStride, extensionOf, looksLikeText, type ProbeDecision } from './formatProbes';
+import { byteEntropy, detectStride, extensionOf, looksLikeText, type ForeignSignature, type ProbeDecision } from './formatProbes';
 import { formatByteSize } from '../formatByteSize';
 import type { ProbeBound } from './progressiveProbe';
 
@@ -64,9 +64,9 @@ export function buildOpenFailureFacts(
         `Export the scan to ${OPEN_FORMATS} with the software that recorded it.`,
     );
   } else if (sig && (sig.kind === 'archive' || sig.kind === 'compressed')) {
-    explanations.push(`It is ${sig.name}. Extract it and open the point cloud inside.`);
+    explanations.push(`${notPointCloud(sig.name, sig.kind)} Extract it and open the point cloud inside.`);
   } else if (sig) {
-    explanations.push(`It is ${article(sig.name)} ${sig.name}, not a point cloud.`);
+    explanations.push(notPointCloud(sig.name, sig.kind));
   } else {
     if (content === 'binary' && entropy >= 7.5) {
       explanations.push('The bytes look compressed or encrypted, so no structure can be read from them.');
@@ -114,6 +114,11 @@ function article(word: string): string {
   return /^[aeiou]/i.test(word) ? 'an' : 'a';
 }
 
+/** "It is a ZIP archive, not a point cloud." or, for compressed data, "It is gzip-compressed, not a point cloud." */
+function notPointCloud(name: string, kind: ForeignSignature['kind']): string {
+  return `It is ${kind === 'compressed' ? '' : `${article(name)} `}${name}, not a point cloud.`;
+}
+
 /**
  * The open advice, left out when the first explanation already recommends a
  * format to export or tells the user to extract an archive. It names formats
@@ -128,9 +133,9 @@ function openAdvice(first: string): string {
 export function openFailureSummary(f: OpenFailureFacts): string {
   const first = f.explanations[0] ?? '';
   if (f.verdict === 'NOT_POINT_CLOUD' && f.signature) {
-    const prefix = `This file is ${article(f.signature)} ${f.signature}, not a point cloud.`;
-    const detail = first === `It is ${article(f.signature)} ${f.signature}, not a point cloud.` ? '' : first;
-    return `${prefix} ${detail} ${openAdvice(first)}`.replace(/\s+/g, ' ').trim();
+    // The first explanation already says what the file is: the toast says it once, of "this file".
+    const said = first.startsWith('It is ') ? `This file is ${first.slice('It is '.length)}` : `This file is ${article(f.signature)} ${f.signature}, not a point cloud. ${first}`;
+    return `${said} ${openAdvice(first)}`.replace(/\s+/g, ' ').trim();
   }
   const kind = f.content === 'empty' ? 'empty' : `${f.content}, ${formatByteSize(f.sizeBytes)}`;
   return `This file was not recognised as a point cloud (${kind}). ${first} ${openAdvice(first)} Copy report for details.`

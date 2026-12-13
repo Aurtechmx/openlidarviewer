@@ -46,7 +46,7 @@ export function detectCopc(headSlice: ArrayBuffer): CopcDetection {
     u8[379] !== 0x70 || // p
     u8[380] !== 0x63 //   c
   ) {
-    return { isCopc: false, reason: 'no COPC info VLR at offset 375 — plain LAZ' };
+    return { isCopc: false, reason: 'no COPC info VLR at offset 375: plain LAZ' };
   }
 
   // That VLR's record id (u16 at offset 393) must be 1 (the COPC info VLR).

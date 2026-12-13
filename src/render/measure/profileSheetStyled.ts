@@ -16,7 +16,7 @@ import { rgb, setCharacterSpacing, type PDFDocument, type PDFFont, type PDFImage
 import { encodePng } from '../../export/sheetKit/png';
 import { stripSheetRaster, type SheetReliefInput } from '../../export/sheetKit/contourSheetModel';
 import type { SheetFonts } from '../../export/sheetKit/fonts';
-import { clipPolyline, drawPaper, pdfColor, sheetText, sheetTextRight, sheetTextWidth, wrapSheetText, wrapWithin } from '../../export/sheetKit/primitives';
+import { clipPolyline, drawPaper, noteFit, pdfColor, sheetText, sheetTextRight, sheetTextWidth, wrapSheetText, wrapWithin } from '../../export/sheetKit/primitives';
 import type { SheetRgb } from '../../export/sheetKit/tokens';
 import type { ProfileWords } from '../../export/localizeProfile';
 import type { ProfileSheetKey } from '../../i18n/deliverables/profileSheet';
@@ -28,6 +28,7 @@ import type { MeasurementTrust } from './measurementTrust';
 import type { ProfileChartSample } from './types';
 import {
   buildRoundChainageBand,
+  gapBetween,
   chooseProfileScales,
   formatScaleDenominator,
   interpolateStationHeight,
@@ -47,7 +48,7 @@ export interface ProfileSheetReturns {
 }
 
 /** What the plan strip is drawn from, in the terrain grid's own frame. */
-export interface ProfileSheetPlan {
+interface ProfileSheetPlan {
   readonly relief: SheetReliefInput;
   /** The profile's ends in the grid frame. */
   readonly a: readonly [number, number];
@@ -79,12 +80,14 @@ export interface ProfileSheetExtras {
   readonly returnsNote?: string | null;
   /** Where the line meets an index contour on the ground: chainage and the contour's height, in the samples' frame. */
   readonly indexCrossings?: ReadonlyArray<{ readonly chainage: number; readonly height: number }> | null;
+  /** What the terrain grid rests on along the line, as spans of its length. */
+  readonly support?: ReadonlyArray<{ readonly from: number; readonly to: number; readonly support: 'measured' | 'filled' | 'gap' | 'outside'; readonly partial: boolean }> | null;
   /** One station's returns, when its sampled height could be reproduced from them. */
   readonly station?: ProfileStationSample | null;
 }
 
 /** A headline figure: its value as printed, without a unit. */
-export interface ProfileFigures {
+interface ProfileFigures {
   readonly length: string;
   readonly relief: string;
   readonly endpoint: string;
@@ -92,7 +95,7 @@ export interface ProfileFigures {
 }
 
 /** Everything the styled sheet one is drawn from. Worked out by profilePdf.ts. */
-export interface StyledProfileSheet {
+interface StyledProfileSheet {
   readonly doc: PDFDocument;
   readonly tokens: ProfilePalette;
   readonly fonts: SheetFonts;
@@ -103,6 +106,8 @@ export interface StyledProfileSheet {
   readonly logo: PDFImage | null;
   /** The paper's name, for the print statement. */
   readonly paper: string;
+  /** Collects a line for each typed field this sheet shortened to fit. */
+  readonly fitNotes?: string[];
   readonly title: string;
   readonly project: string;
   readonly subtitle: string;
@@ -151,12 +156,21 @@ export { profilePalette } from './profileSheetPalette';
 
 /** The height the sheet's lower half is laid out on, points. */
 const A3_H = 841.89;
-/** Left and right page margins of the furniture. */
+/** Left and right page margins. The drawing's frame runs from one to the other. */
 const M = 48;
-/** The drawing's left edge, and the room kept to its right for the relief dimension. */
-const X0 = 124;
-const RIGHT_ROOM = 112;
+/** Where the title starts when a logo stands to its left. */
+const LOGO_TITLE_X = 124;
+/** Gap from the frame's edge to a figure set inside it, and from that figure to the drawn line. */
+const EDGE_GAP = 4;
+const LINE_GAP = 8;
+/** The band: a row's figures sit this far below the row's name, and rows are this far apart. */
+const BAND_NAME_DROP = 13;
+const BAND_PITCH = 25;
 const GRADE_BASE_M = 10;
+/** Points a portrait page raises the band, grade and true shape to give the notes and title block more height. */
+const PORTRAIT_NOTES_LIFT = 150;
+/** Line pitch of the key when it wraps. */
+const KEY_STEP = 13;
 /** Most ticks one axis draws. */
 const MAX_TICKS = 40;
 
@@ -181,6 +195,9 @@ const line = (p: Pen, x0: number, y0: number, x1: number, y1: number, color: She
 };
 const path = (pts: ReadonlyArray<readonly [number, number]>, PH: number): string =>
   pts.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(2)} ${(PH - y).toFixed(2)}`).join(' ');
+
+/** `s` with runs of white space as one space, as wrapping prints it. */
+const oneSpace = (s: string): string => s.trim().replace(/\s+/g, ' ');
 
 /** The longest start of `s` that fits `w`, with a mark when it is cut. */
 export function fitLine(s: string, font: PDFFont, size: number, w: number, f: SheetFonts): string {
@@ -209,14 +226,20 @@ export async function drawStyledProfileSheet(page: PDFPage, s: StyledProfileShee
   const t = s.tokens, f = s.fonts, p: Pen = { page, f, t, w: s.words }, T = PROFILE_TYPE, W = s.words;
   drawPaper(page, t);
   const PW = page.getWidth(), PH = page.getHeight();
-  const plotW = PW - X0 - RIGHT_ROOM;
+  // A portrait page sets the project under the title, and gives the notes and title block more height.
+  const portrait = PH > PW;
+  // The frame spans the page between its margins; the title lines up with it unless a logo stands to its left.
+  const FL = M, FR = PW - M, FW = FR - FL;
+  const HX = s.logo ? LOGO_TITLE_X : M;
   const top = (v: number): number => PH - v;
   // Everything from the section's foot down is placed from the bottom edge, so the section takes up a paper's extra or missing height.
-  const low = (v: number): number => A3_H - v;
+  const lift = portrait ? PORTRAIT_NOTES_LIFT : 0;
+  const low = (v: number): number => A3_H - v + lift;
+  const notesBot = A3_H - 812;
   const hasPlan = s.extras?.plan != null;
 
   // ── header ───────────────────────────────────────────────────────────────
-  const TW = 400;
+  const TW = portrait ? Math.min(400, PW - M - HX - 270) : 400;
   let tsz: number = T.title;
   while (tsz > 24 && sheetTextWidth(s.title, f.sansBold, tsz, f) > TW) tsz -= 1;
   // A name too long for one line takes two, set smaller.
@@ -226,62 +249,96 @@ export async function drawStyledProfileSheet(page: PDFPage, s: StyledProfileShee
     title = wrapSheetText(s.title, f.sansBold, tsz, TW, f);
     if (title.length > 2) title = [title[0]!, title.slice(1).join(' ')];
     title = title.map((ln) => fitLine(ln, f.sansBold, tsz, TW, f));
+    if (title.join(' ') !== oneSpace(s.title)) noteFit(s.fitNotes, 'Title', title.join(' '));
   }
-  title.forEach((ln, i) => drawDisplay(page, ln, X0 - 2, top(title.length > 1 ? 46 + i * 23 : 66), tsz, f, t.ink));
-  if (s.logo) drawLogo(page, s.logo, M - 12, top(74), X0 - M - 8, 50, t);
-  if (s.deliverable.company) text(p, fitLine(s.deliverable.company, f.sansBold, T.label, 560, f), X0, top(22), T.label, { font: f.sansBold, color: t.dim });
+  title.forEach((ln, i) => drawDisplay(page, ln, s.logo ? HX - 2 : HX, top(title.length > 1 ? 46 + i * 23 : 66), tsz, f, t.ink));
+  if (s.logo) drawLogo(page, s.logo, M - 12, top(74), LOGO_TITLE_X - M - 8, 50, t);
+  if (s.deliverable.company) {
+    const company = fitLine(s.deliverable.company, f.sansBold, T.label, Math.min(560, PW - M - HX - 330), f);
+    if (company !== s.deliverable.company) noteFit(s.fitNotes, 'Company', company);
+    text(p, company, HX, top(22), T.label, { font: f.sansBold, color: t.dim });
+  }
   // A graded profile states its support grade over the status, which then sits a little lower.
-  const drop = drawSupport(p, s, top) ? 6 : 0;
+  const drop = drawSupport(p, s, top, HX) ? 6 : 0;
   const suit = wrapSheetText(s.suitability, f.sans, T.label, 240, f);
   text(p, W.say(STATUS_KEY[s.deliverable.status ?? 'preliminary']), PW - M, top(44 + drop), T.value, { font: f.sansBold, align: 'right' });
   suit.slice(0, 2).forEach((ln, i) => text(p, ln, PW - M, top(60 + drop + i * 13), T.label, { color: t.dim, align: 'right' }));
-  const hx = X0 + Math.max(...title.map((ln) => sheetTextWidth(ln, f.sansBold, tsz, f))) + 28;
-  const hw = PW - M - 262 - hx;
+  // Landscape: project and subtitle beside the title. Portrait: under it, across the page.
+  const hx = portrait ? HX : HX + Math.max(...title.map((ln) => sheetTextWidth(ln, f.sansBold, tsz, f))) + 28;
+  const hw = portrait ? PW - M - HX : PW - M - 262 - hx;
+  const hy = portrait ? 46 : 0;
   let psz: number = T.value;
   while (psz > T.small && sheetTextWidth(s.project, f.sansBold, psz, f) > hw) psz -= 0.5;
-  text(p, fitLine(s.project, f.sansBold, psz, hw, f), hx, top(49), psz, { font: f.sansBold });
+  const project = fitLine(s.project, f.sansBold, psz, hw, f);
+  if (project !== s.project) noteFit(s.fitNotes, 'Project', project);
+  text(p, project, hx, top(49 + hy), psz, { font: f.sansBold });
   // A long subtitle takes two lines, a little smaller.
-  if (sheetTextWidth(s.subtitle, f.sans, T.body, f) <= hw) text(p, s.subtitle, hx, top(66), T.body, { color: t.dim });
+  if (sheetTextWidth(s.subtitle, f.sans, T.body, f) <= hw) text(p, s.subtitle, hx, top(66 + hy), T.body, { color: t.dim });
   else {
     const [one = '', ...rest] = wrapWithin(s.subtitle, f.sans, T.label, hw, f);
-    [one, rest.join(' ')].forEach((ln, i) => text(p, fitLine(ln, f.sans, T.label, hw, f), hx, top(64 + i * 13), T.label, { color: t.dim }));
+    const two = [one, rest.join(' ')].map((ln) => fitLine(ln, f.sans, T.label, hw, f));
+    if (two.join(' ') !== oneSpace(s.subtitle)) noteFit(s.fitNotes, 'Subtitle', two.join(' '));
+    two.forEach((ln, i) => text(p, ln, hx, top(64 + hy + i * 13), T.label, { color: t.dim }));
   }
 
   // ── scales ───────────────────────────────────────────────────────────────
   // Page tops, points from the top edge.
-  const planTop = 90, planH = hasPlan ? 104 : 14;
-  const secTop = planTop + planH + 52, secBot = 544, baseBot = 626;
+  const planTop = 90 + hy, planH = hasPlan ? 104 : 14;
+  // Over the section's frame: the height axis's unit at its left end, then the key, and the relief at the right end.
+  const unitLabel = `${shortHeight(s)}, ${s.unit}`;
+  const keyX = FL + sheetTextWidth(unitLabel, f.sans, T.small, f) + 24;
+  const covered = s.stations.filter((st) => st.elevation != null) as Array<{ chainage: number; elevation: number }>;
+  const reliefWords = W.say('relief', { u_unit: s.unit });
+  const reliefSize = fitSize(s.figures.relief, f.sansBold, T.lead, FW / 4, f);
+  const reliefW = covered.length > 1 ? sheetTextWidth(s.figures.relief, f.sansBold, reliefSize, f) + 6 + sheetTextWidth(reliefWords, f.sans, T.small, f) : 0;
+  const keyMax = FR - (reliefW > 0 ? reliefW + 20 : 0);
+  // The key wraps when it would reach the relief; each further line of it moves the section down a line.
+  const keyLines = drawKey(p, s, keyX, 0, keyMax, false);
+  const bandH = 4 * BAND_PITCH + 6;
+  const secTop = planTop + planH + 52 + (keyLines - 1) * KEY_STEP, baseBot = 626, secBot = baseBot - bandH;
   const sectionBottom = low(secBot), sectionTop = top(secTop), sectionH = sectionTop - sectionBottom;
   const len = s.lengthM;
   // The same guard as the Classic sheet: a corrupt sample can make the length or
   // the relief non-finite, and nothing below may loop or scale on one.
   const drawable = Number.isFinite(len) && len > 0 && s.minM != null && s.maxM != null
     && Number.isFinite(s.minM) && Number.isFinite(s.maxM);
-  const scales: ProfileScales | null = drawable
-    ? chooseProfileScales({ lengthM: len, minM: s.minM!, maxM: s.maxM!, plotWpt: plotW, plotHpt: sectionH, k: s.k, requestedExaggeration: s.requestedExaggeration, denominators: SHEET_SCALES })
-    : null;
-  const drawW = scales?.drawnWpt ?? plotW;
+  // The line is drawn at a standard scale and centred in the frame, with a column kept free at each end for the
+  // elevation and grade figures on the left and the relief dimension on the right. The column is as wide as the
+  // widest figure the chosen scales print, so the scale is chosen again when a wider column narrows the line.
+  const gradeLim = gradeAxisLimit(s.stations, len);
+  const gradeLabels = gradeLim == null ? [] : [`+${gradeLim.toFixed(0)}`, '0', (-gradeLim).toFixed(0)];
+  const columnFor = (sc: ProfileScales, step: number): number => Math.max(
+    ...elevationTicks(sc, step, s.k, sectionBottom, sectionH).map((q) => sheetTextWidth(W.num(q.label), f.sans, T.label, f)),
+    ...gradeLabels.map((q) => sheetTextWidth(q, f.sans, T.small, f)),
+    14,
+  );
+  let reserve = EDGE_GAP + LINE_GAP + 24;
+  let scales: ProfileScales | null = null;
+  for (let pass = 0; drawable && pass < 4; pass++) {
+    scales = chooseProfileScales({ lengthM: len, minM: s.minM!, maxM: s.maxM!, plotWpt: FW - 2 * reserve, plotHpt: sectionH, k: s.k, requestedExaggeration: s.requestedExaggeration, denominators: SHEET_SCALES });
+    const need = EDGE_GAP + columnFor(scales, scales.tickStep * 10) + LINE_GAP;
+    if (need <= reserve) break;
+    reserve = need;
+  }
+  const drawW = scales?.drawnWpt ?? FW - 2 * reserve;
+  const X0 = FL + (FW - drawW) / 2;
   const X1 = X0 + drawW;
   const mapX = (c: number): number => X0 + (len > 0 ? (c / len) * drawW : 0);
   const mapY = (h: number): number =>
     scales ? sectionBottom + ((h - scales.axisLoM) / (scales.axisHiM - scales.axisLoM)) * sectionH : sectionBottom;
-  const side = (head: string, sub: string | null, y: number): void => {
-    text(p, head, X0 - 16, y, T.label, { font: f.sansBold, align: 'right' });
-    if (sub) text(p, sub, X0 - 16, y - 13, T.small, { color: t.dim, align: 'right' });
-  };
 
   // ── plan strip ───────────────────────────────────────────────────────────
   if (hasPlan && len > 0 && scales) {
-    side(W.say('plan'), s.unitsVerified === false ? null : `1:${W.num(formatScaleDenominator(scales.horizontal))}`, top(planTop + 12));
-    await drawPlanStrip(page, s, { x: X0, y: top(planTop + planH), w: drawW, h: planH }, len);
+    await drawPlanStrip(page, s, { x: FL, y: top(planTop + planH), w: FW, h: planH }, { x0: X0, x1: X1 }, len,
+      s.unitsVerified === false ? null : `1:${W.num(formatScaleDenominator(scales.horizontal))}`);
   } else {
-    side(W.say('plan'), null, top(planTop + 10));
-    if (s.planMissingNote) text(p, s.planMissingNote, X0, top(planTop + 10), T.label, { color: t.dim });
+    text(p, W.say('plan'), FL, top(planTop + 10), T.label, { font: f.sansBold });
+    if (s.planMissingNote) text(p, s.planMissingNote, FL + sheetTextWidth(W.say('plan'), f.sansBold, T.label, f) + 12, top(planTop + 10), T.label, { color: t.dim });
   }
 
   if (!scales) {
-    text(p, W.say('noLine'), X0, (sectionTop + sectionBottom) / 2, T.head, { color: t.dim });
-    drawNotes(p, s, low(748), low(812), PW);
+    text(p, W.say('noLine'), FL, (sectionTop + sectionBottom) / 2, T.head, { color: t.dim });
+    drawNotes(p, s, low(748), notesBot, PW, portrait);
     return;
   }
 
@@ -289,16 +346,21 @@ export async function drawStyledProfileSheet(page: PDFPage, s: StyledProfileShee
   // The ratios a reader scales off the paper, then the stretch and the print size, as Classic states them.
   const ratios = s.scaleRatios ? s.scaleRatios(scales.horizontal, scales.vertical) : null;
   const stretch = [ratios, W.translate(verticalScaleStatement(scales.exaggeration)), W.say('printAt', { u_paper: s.paper })].filter(Boolean).join('  ·  ');
-  text(p, stretch, X0, sectionTop + 27, T.label, { font: f.sansBold });
-  drawKey(p, s, X0, sectionTop + 10);
+  text(p, stretch, FL, sectionTop + 27 + (keyLines - 1) * KEY_STEP, T.label, { font: f.sansBold });
+  drawKey(p, s, keyX, sectionTop + 10, keyMax);
   // The unit of the height axis, over its figures.
-  text(p, `${shortHeight(s)}, ${s.unit}`, X0 - 16, sectionTop + 10, T.small, { color: t.dim, align: 'right' });
+  text(p, unitLabel, FL, sectionTop + 10, T.small, { color: t.dim });
 
   // ── section ──────────────────────────────────────────────────────────────
-  for (let n = 0, eD = scales.firstTick; eD <= scales.axisHiM * s.k + 1e-9 && n < 64; n++, eD = scales.firstTick + n * scales.tickStep) {
-    const y = mapY(eD / s.k);
-    line(p, X0, y, X1, y, t.rule, 0.5);
-    if (y > sectionBottom + 4) text(p, W.num(eD.toFixed(tickDecimals(scales.tickStep))), X0 - 16, y - 3.6, T.label, { color: t.dim, align: 'right' });
+  // Each grid line runs across the frame with its figure just inside the left edge, on a paper patch in the
+  // column kept free of the ground and the line. The step is the finest round one at which no two figures touch.
+  const colW = reserve - EDGE_GAP - LINE_GAP;
+  const ticks = elevationTickStep(scales, s.k, sectionBottom, sectionH, sectionTop, f);
+  for (const q of ticks) {
+    line(p, FL, q.y, FR, q.y, t.rule, 0.5);
+    const label = W.num(q.label), w = sheetTextWidth(label, f.sans, T.label, f);
+    page.drawRectangle({ x: FL + EDGE_GAP + colW - w - 2, y: q.y - 5.6, width: w + 4, height: 11, color: pdfColor(t.paper) });
+    text(p, label, FL + EDGE_GAP + colW, q.y - 3.6, T.label, { color: t.dim, align: 'right' });
   }
   const rets = s.extras?.returns;
   if (rets && rets.count > 0) await drawReturns(page, s, rets, { x: X0, y: sectionBottom, w: drawW, h: sectionH }, mapX, mapY);
@@ -310,16 +372,15 @@ export async function drawStyledProfileSheet(page: PDFPage, s: StyledProfileShee
   }
   if (cur.length) runs.push(cur);
   // The ground, cut along the line and standing on the station band.
-  page.drawRectangle({ x: X0, y: low(baseBot), width: drawW, height: sectionBottom - low(baseBot), color: pdfColor(t.base) });
+  page.drawRectangle({ x: FL, y: low(baseBot), width: FW, height: sectionBottom - low(baseBot), color: pdfColor(t.base) });
   for (const run of runs) {
     if (run.length < 2) continue;
     const d = `${path([[run[0]![0], sectionBottom], ...run, [run[run.length - 1]![0], sectionBottom]], PH)} Z`;
     page.drawSvgPath(d, { x: 0, y: PH, color: pdfColor(t.earth) });
   }
-  // The end-to-end grade, from the first covered station to the last.
-  const covered = s.stations.filter((st) => st.elevation != null) as Array<{ chainage: number; elevation: number }>;
+  // The end-to-end grade, from the first covered station to the last. Across a gap it is only on the technical notes, with the gap stated.
   const first = covered[0], last = covered[covered.length - 1];
-  if (first && last && last.chainage > first.chainage) {
+  if (first && last && last.chainage > first.chainage && !gapIn(s, first.chainage, last.chainage)) {
     line(p, mapX(first.chainage), mapY(first.elevation), mapX(last.chainage), mapY(last.elevation), t.dim, 0.9, [2, 4]);
   }
   // Gaps: a dashed link across each one, so the break is visible and stated.
@@ -346,37 +407,50 @@ export async function drawStyledProfileSheet(page: PDFPage, s: StyledProfileShee
   // A and B on the section when there is no plan to carry them.
   if (!hasPlan) for (const [x, n] of [[X0, 'A'], [X1, 'B']] as const) drawEnd(p, n, x, sectionTop - 14, 10);
 
+  // ── what the terrain grid rests on, along the foot of the section ────────
+  const spans = s.extras?.support ?? [];
+  if (spans.length > 0) {
+    const y = sectionBottom + 1, h = 5;
+    page.drawRectangle({ x: X0, y, width: drawW, height: h, color: pdfColor(t.paper) });
+    for (const sp of spans) {
+      const x0 = X0 + sp.from * drawW, x1 = X0 + sp.to * drawW;
+      if (sp.support === 'measured') page.drawRectangle({ x: x0, y, width: x1 - x0, height: h, color: pdfColor(t.solid) });
+      else if (sp.support === 'filled') for (let x = x0; x < x1; x += 4) line(p, x, y, Math.min(x + h, x1), y + Math.min(h, x1 - x), t.ink, 0.8);
+      if (sp.from > 0) line(p, x0, y, x0, y + h, t.ink, 0.5);
+    }
+    line(p, X0, y + h, X1, y + h, t.ink, 0.5);
+  }
+
   // ── relief, as a dimension ───────────────────────────────────────────────
+  // The dimension in the free column past the line's end; its figure over the frame's right end, clear of the line.
   if (covered.length > 1) {
-    const hi = mapY(s.maxM!), lo = mapY(s.minM!), x = X1 + 24, mid = Math.min(Math.max((hi + lo) / 2, lo + 4), hi);
+    const hi = mapY(s.maxM!), lo = mapY(s.minM!), x = X1 + Math.min(16, (FR - X1) / 2);
     line(p, x, lo, x, hi, t.ink, 0.9);
     for (const y of [lo, hi]) line(p, x - 5, y, x + 5, y, t.ink, 0.9);
-    const w = PW - 14 - (x + 10);
-    let sz: number = T.lead;
-    while (sz > 11 && sheetTextWidth(s.figures.relief, f.sansBold, sz, f) > w) sz -= 0.5;
-    text(p, s.figures.relief, x + 10, mid - 3, sz, { font: f.sansBold });
-    text(p, W.say('relief', { u_unit: s.unit }), x + 10, mid - 17, T.small, { color: t.dim });
+    text(p, reliefWords, FR, sectionTop + 10, T.small, { color: t.dim, align: 'right' });
+    text(p, s.figures.relief, FR - sheetTextWidth(reliefWords, f.sans, T.small, f) - 6, sectionTop + 10, reliefSize, { font: f.sansBold, align: 'right' });
   }
 
   // ── station band, on the ground's base ───────────────────────────────────
-  drawBand(p, s, { X0, X1, drawW, len, mapX, rows: [low(563), low(582), low(601), low(620)], tick: sectionBottom });
+  const rows = [0, 1, 2, 3].map((r) => sectionBottom - (r + 1) * BAND_PITCH);
+  drawBand(p, s, { FL, FR, X0, X1, drawW, len, mapX, rows, tick: sectionBottom });
 
   // ── grade chart ──────────────────────────────────────────────────────────
   const gradeKey = s.unitsVerified === false ? 'gradeOverUnits' : s.unit === 'ft' ? 'gradeOverFt' : 'gradeOverM';
-  drawGrade(p, s, { X0, X1, len, mapX, y0: low(688), y1: low(650), label: W.say(gradeKey, { n: GRADE_BASE_M }) });
+  drawGrade(p, s, { FL, FR, X0, X1, colRight: FL + EDGE_GAP + colW, len, mapX, y0: low(688), y1: low(650), label: W.say(gradeKey, { n: GRADE_BASE_M }) });
 
   // ── true proportion ──────────────────────────────────────────────────────
-  drawTrueShape(p, s, runs, { X0, drawW, len, top: low(708), bottom: low(738), exaggeration: scales.exaggeration, mapY, PW });
+  drawTrueShape(p, s, runs, { FL, X0, drawW, len, top: low(708), bottom: low(738), exaggeration: scales.exaggeration, mapY, PW });
 
-  drawNotes(p, s, low(748), low(812), PW);
+  drawNotes(p, s, low(748), lift > 0 ? notesBot : low(812), PW, portrait);
 }
 
 /** The support grade and its caption at the head of the sheet, set on a solid plate when it is red. False when there is none. */
-function drawSupport(p: Pen, s: StyledProfileSheet, top: (v: number) => number): boolean {
+function drawSupport(p: Pen, s: StyledProfileSheet, top: (v: number) => number, HX: number): boolean {
   const verdict = supportVerdict({ trust: s.support });
   if (verdict === null) return false;
   const { f, t } = p, size = PROFILE_TYPE.label, right = p.page.getWidth() - M, red = s.support?.grade === 'red';
-  const lines = wrapSheetText(p.w.say('supportHead', { t_v: verdict }), f.sansBold, size, 430, f);
+  const lines = wrapSheetText(p.w.say('supportHead', { t_v: verdict }), f.sansBold, size, Math.min(430, right - HX - 360), f);
   const base = lines.length > 1 ? 22 : 30;
   if (red) {
     const w = Math.max(...lines.map((ln) => sheetTextWidth(ln, f.sansBold, size, f)));
@@ -437,13 +511,22 @@ function drawDiamond(p: Pen, x: number, y: number, r = 4): void {
   p.page.drawSvgPath(`M0 ${-r} L${r} 0 L0 ${r} L${-r} 0 Z`, { x, y, color: pdfColor(p.t.paper), borderColor: pdfColor(p.t.ink), borderWidth: 1.1 });
 }
 
-/** What the marks mean, in one line over the section: only the ones that are drawn. */
-function drawKey(p: Pen, s: StyledProfileSheet, x: number, y: number): void {
-  const { f, t } = p, size = PROFILE_TYPE.small, mid = y + 3.2;
+/**
+ * What the marks mean, over the section: only the ones that are drawn. An item
+ * that would pass `maxX` starts a line above. Returns the lines used; with
+ * `draw` false it only counts them.
+ */
+function drawKey(p: Pen, s: StyledProfileSheet, x0: number, y0: number, maxX: number, draw = true): number {
+  const { f, t } = p, size = PROFILE_TYPE.small;
+  let x = x0, y = y0, mid = y + 3.2, lines = 1;
   const item = (w: number, label: string, mark: (x: number) => void): void => {
-    mark(x);
-    text(p, label, x + w + 6, y, size, { color: t.dim });
-    x += w + 6 + sheetTextWidth(label, f.sans, size, f) + 20;
+    const need = (w > 0 ? w + 6 : 0) + sheetTextWidth(label, f.sans, size, f);
+    if (x > x0 && x + need > maxX) { x = x0; y += KEY_STEP; mid = y + 3.2; lines++; }
+    if (draw) {
+      mark(x);
+      text(p, label, x + (w > 0 ? w + 6 : 0), y, size, { color: t.dim });
+    }
+    x += need + 20;
   };
   item(20, s.groundLineLabel, (a) => line(p, a, mid, a + 20, mid, t.surface, 2));
   if (s.stations.some((st) => st.elevation == null)) item(20, p.w.say('keyGap'), (a) => line(p, a, mid, a + 20, mid, t.surface, 1, [3, 3]));
@@ -454,6 +537,17 @@ function drawKey(p: Pen, s: StyledProfileSheet, x: number, y: number): void {
   } else if (s.extras?.returns) item(8, p.w.say('keyCorridor'), dot(t.otherDot));
   if ((s.extras?.indexCrossings?.length ?? 0) > 0) item(9, p.w.say('keyCrossing'), (a) => drawDiamond(p, a + 4.5, mid, 3.6));
   if ((s.deliverable.marks?.length ?? 0) > 0) item(12, p.w.say('keyMarked'), (a) => drawMarkDot(p, a + 5, mid, '1', 5));
+  // What the terrain grid rests on, the strip along the section's foot: its swatch and name, then what the swatch shows.
+  const spans = s.extras?.support ?? [];
+  if (spans.length > 0) {
+    item(16, p.w.say('support'), (a) => {
+      p.page.drawRectangle({ x: a, y: mid - 2.5, width: 8, height: 5, color: pdfColor(t.solid) });
+      for (let x = a + 8; x < a + 16; x += 4) line(p, x, mid - 2.5, Math.min(x + 5, a + 16), mid - 2.5 + Math.min(5, a + 16 - x), t.ink, 0.8);
+    });
+    x -= 14;
+    item(0, p.w.say(spans.some((q) => q.partial) ? 'supportPartial' : 'supportKey'), () => {});
+  }
+  return lines;
 }
 
 interface Frame {
@@ -524,7 +618,8 @@ function drawCallouts(p: Pen, s: StyledProfileSheet, g: Frame): void {
     const c = (s.steepest.fromChainage + s.steepest.toChainage) / 2;
     const h = interpolateStationHeight(s.stations.map((st) => ({ chainage: st.chainage, height: st.elevation })), c);
     if (h != null) {
-      const base = p.w.say(s.unitsVerified === false ? 'baseUnits' : 'baseM', { n: GRADE_BASE_M });
+      const over = ((s.steepest.toChainage - s.steepest.fromChainage) * s.k).toFixed(2).replace(/\.?0+$/, '');
+      const base = `${p.w.num(over)} ${s.unit}`;
       const l1 = p.w.say('steepestOver', { b: base, g: s.figures.steepest });
       const l2 = p.w.say('range', { u_a: s.formatStation(s.steepest.fromChainage), u_b: s.formatStation(s.steepest.toChainage) });
       const w = Math.max(W(l1, f.sansBold, T.head), W(l2, f.sans, T.label)), x = g.mapX(c), y = g.mapY(h);
@@ -555,7 +650,7 @@ function drawCallouts(p: Pen, s: StyledProfileSheet, g: Frame): void {
     drawMarkDot(p, x, y, String(i + 1), 6.5);
   });
   const a = g.covered[0]!, z = g.covered[g.covered.length - 1]!;
-  if (z.chainage > a.chainage && s.figures.endpoint !== '-') {
+  if (z.chainage > a.chainage && s.figures.endpoint !== '-' && !gapIn(s, a.chainage, z.chainage)) {
     const label = p.w.say('endToEnd', { g: s.figures.endpoint }), w = W(label, f.sans, T.label);
     const spots: Array<[number, number]> = [];
     for (const u of [0.25, 0.75, 0.35, 0.65, 0.5, 0.15, 0.85]) {
@@ -567,8 +662,11 @@ function drawCallouts(p: Pen, s: StyledProfileSheet, g: Frame): void {
   }
 }
 
+const gapIn = (s: StyledProfileSheet, from: number, to: number): boolean =>
+  gapBetween(s.stations.map((q) => ({ chainage: q.chainage, height: q.elevation })), from, to);
+
 function drawBand(p: Pen, s: StyledProfileSheet, g: {
-  X0: number; X1: number; drawW: number; len: number; mapX: (c: number) => number; rows: readonly number[]; tick: number;
+  FL: number; FR: number; X0: number; X1: number; drawW: number; len: number; mapX: (c: number) => number; rows: readonly number[]; tick: number;
 }): void {
   const { f, t } = p, T = PROFILE_TYPE, size = T.figure;
   const stationsIn = s.stations.map((st) => ({ chainage: st.chainage, height: st.elevation }));
@@ -579,9 +677,9 @@ function drawBand(p: Pen, s: StyledProfileSheet, g: {
   const band = buildRoundChainageBand({ stations: stationsIn, lengthM: g.len, k: s.k, mapX: g.mapX, columnWpt: colW, startClearColumns: 1.4 });
   // The count is of every return the sampler kept, whatever its class.
   const per = s.unitsVerified === false ? p.w.say('unit') : 'm';
-  // The section heading carries the reference in full; the row head has the margin's width.
+  // Each row's name on a line of its own over the row, at the band's left inside edge, so the figures can start at the line's start.
   const heads = [p.w.say('chainage'), `${shortHeight(s)} ${s.unit}`, p.w.say('gradePct'), p.w.say('returnsPer', { u_per: per })];
-  heads.forEach((h, r) => text(p, h, g.X0 - 16, g.rows[r]!, fitSize(h, f.sans, T.label, g.X0 - 28, f), { color: t.dim, align: 'right' }));
+  heads.forEach((h, r) => text(p, h, g.FL + EDGE_GAP, g.rows[r]! + BAND_NAME_DROP, T.small, { color: t.dim }));
   const n = band.columns.length;
   band.columns.forEach((c, i) => {
     const put = (txt: string, row: number, font: PDFFont): void => {
@@ -593,7 +691,10 @@ function drawBand(p: Pen, s: StyledProfileSheet, g: {
     put(c.height == null ? '-' : p.w.num((c.height * s.k).toFixed(2)), 1, f.sans);
     if (i > 0 && i < n - 1) line(p, c.x, g.tick, c.x, g.tick - 5, t.baseDim, 0.8);
     const next = band.columns[i + 1];
-    if (next && c.height != null && next.height != null && next.chainage > c.chainage) {
+    if (next && next.chainage > c.chainage && (c.height == null || next.height == null || gapBetween(stationsIn, c.chainage, next.chainage))) {
+      // Ground with no accepted returns lies between: the grade is not available.
+      text(p, '-', (c.x + next.x) / 2, g.rows[2]!, size, { font: f.sans, color: t.baseDim, align: 'mid' });
+    } else if (next && c.height != null && next.height != null && next.chainage > c.chainage) {
       const v = (100 * (next.height - c.height)) / (next.chainage - c.chainage), txt = p.w.num(v.toFixed(1));
       const steep = Math.abs(v) >= STEEP_PERCENT, mid = (c.x + next.x) / 2, w = sheetTextWidth(txt, f.sansBold, size, f);
       if (steep) p.page.drawRectangle({ x: mid - w / 2 - 6, y: g.rows[2]! - 3.4, width: w + 12, height: 15, color: pdfColor(t.hot) });
@@ -611,24 +712,31 @@ function drawBand(p: Pen, s: StyledProfileSheet, g: {
     const x0 = g.mapX(s.stations[i]!.chainage), x1 = g.mapX(s.stations[i + 1]!.chainage);
     p.page.drawRectangle({ x: x0, y, width: Math.max(0.3, x1 - x0 - Math.min(0.8, (x1 - x0) * 0.2)), height: (c / peak) * 13, color: pdfColor(t.solid) });
   }
-  // Beside the bars it describes.
-  text(p, p.w.say('acceptedPer', { u_per: per }), g.X1 + 10, g.rows[3]! + 12, T.small, { color: t.dim });
-  text(p, p.w.say('tallestBar', { n: peak < 1 ? peak.toFixed(2) : Math.round(peak).toLocaleString('en-US') }), g.X1 + 10, g.rows[3]!, T.small, { color: t.dim });
+  // On the returns row's name line, at the band's right inside edge, over the bars it describes.
+  const said = [p.w.say('acceptedPer', { u_per: per }), p.w.say('tallestBar', { n: peak < 1 ? peak.toFixed(2) : Math.round(peak).toLocaleString('en-US') })];
+  const ny = g.rows[3]! + BAND_NAME_DROP;
+  const tw = sheetTextWidth(said[1]!, f.sans, T.small, f);
+  text(p, said[1]!, g.FR - EDGE_GAP, ny, T.small, { color: t.dim, align: 'right' });
+  text(p, said[0]!, g.FR - EDGE_GAP - tw - sheetTextWidth(' ', f.sans, T.small, f), ny, T.small, { color: t.dim, align: 'right' });
 }
 
 function drawGrade(p: Pen, s: StyledProfileSheet, g: {
-  X0: number; X1: number; len: number; mapX: (c: number) => number; y0: number; y1: number; label: string;
+  FL: number; FR: number; X0: number; X1: number; colRight: number; len: number; mapX: (c: number) => number; y0: number; y1: number; label: string;
 }): void {
   const { page, f, t } = p, T = PROFILE_TYPE, PH = page.getHeight();
-  text(p, g.label, g.X0, g.y1 + 5, T.label, { font: f.sansBold });
+  text(p, g.label, g.FL, g.y1 + 8, T.label, { font: f.sansBold });
   const grades = gradeSeries(s.stations, g.len);
-  const known = grades.filter((q) => q.grade != null && Number.isFinite(q.grade)) as Array<{ chainage: number; grade: number }>;
   const mid = (g.y0 + g.y1) / 2;
-  if (known.length > 1) {
-    const gMax = Math.max(5, ...known.map((q) => Math.abs(q.grade)));
-    const step = niceGradeStep(gMax), lim = Math.ceil(gMax / step) * step;
+  line(p, g.FL, mid, g.FR, mid, t.ink, 0.7);
+  const lim = gradeAxisLimit(s.stations, g.len);
+  if (lim != null) {
     const gy = (v: number): number => mid + (v / lim) * ((g.y1 - g.y0) / 2);
-    for (const v of [lim, 0, -lim]) text(p, v > 0 ? `+${v.toFixed(0)}` : v.toFixed(0), g.X0 - 16, gy(v) - 3.4, T.small, { color: t.dim, align: 'right' });
+    // The figures in the column kept free at the frame's left, on a paper patch over the zero line.
+    for (const v of [lim, 0, -lim]) {
+      const label = v > 0 ? `+${v.toFixed(0)}` : v.toFixed(0), w = sheetTextWidth(label, f.sans, T.small, f);
+      if (v === 0) page.drawRectangle({ x: g.colRight - w - 2, y: mid - 3, width: w + 4, height: 6, color: pdfColor(t.paper) });
+      text(p, label, g.colRight, gy(v) - 3.4, T.small, { color: t.dim, align: 'right' });
+    }
     let run: Array<[number, number]> = [];
     const flush = (): void => {
       if (run.length > 1) {
@@ -643,7 +751,6 @@ function drawGrade(p: Pen, s: StyledProfileSheet, g: {
     }
     flush();
   } else text(p, p.w.say('noGrade'), g.X0 + 8, mid + 5, T.small, { color: t.dim });
-  line(p, g.X0, mid, g.X1, mid, t.ink, 0.7);
   // Chainage ticks under the grade chart.
   const step = niceGradeStep(g.len * s.k / 6);
   // At most a few dozen ticks whatever the step, so a degenerate step cannot spin.
@@ -656,32 +763,44 @@ function drawGrade(p: Pen, s: StyledProfileSheet, g: {
 
 /** The section again with one scale both ways, and the length beside it. */
 function drawTrueShape(p: Pen, s: StyledProfileSheet, runs: ReadonlyArray<ReadonlyArray<readonly [number, number]>>, g: {
-  X0: number; drawW: number; len: number; top: number; bottom: number; exaggeration: number; mapY: (h: number) => number; PW: number;
+  FL: number; X0: number; drawW: number; len: number; top: number; bottom: number; exaggeration: number; mapY: (h: number) => number; PW: number;
 }): void {
   const { page, f, t } = p, T = PROFILE_TYPE, PH = page.getHeight();
   const relief = s.maxM! - s.minM!, ptPerM = g.drawW / g.len, foot = 5;
   const room = g.top - g.bottom - foot;
   // Smaller than the drawing by one factor both ways, so the strip and the length beside it fit.
-  const q = Math.min(0.5, relief > 0 ? room / (relief * ptPerM) : 0.5);
-  const w = g.drawW * q, y0 = g.bottom;
-  text(p, p.w.say('trueShape'), g.X0 - 16, g.bottom + 11, T.label, { font: f.sansBold, align: 'right' });
-  const slope = (g.mapY(1) - g.mapY(0)) || 1;
-  for (const run of runs) {
-    if (run.length < 2) continue;
-    const pts = run.map(([x, y]): [number, number] => [g.X0 + (x - g.X0) * q, y0 + foot + ((y - g.mapY(s.minM!)) / slope) * ptPerM * q]);
-    page.drawSvgPath(`${path([[pts[0]![0], y0], ...pts, [pts[pts.length - 1]![0], y0]], PH)} Z`, { x: 0, y: PH, color: pdfColor(t.solid) });
-  }
-  const tx = g.X0 + Math.max(w, 8) + 20;
+  let q = Math.min(0.5, relief > 0 ? room / (relief * ptPerM) : 0.5);
+  const y0 = g.bottom;
+  // The row starts at the frame's left edge: its name, then the strip.
+  text(p, p.w.say('trueShape'), g.FL, g.bottom + 11, T.label, { font: f.sansBold });
+  const sx = g.FL + sheetTextWidth(p.w.say('trueShape'), f.sansBold, T.label, f) + 16;
   let sz = 24;
   while (sz > 14 && sheetTextWidth(`${s.figures.length} ${s.unit}`, f.sansBold, sz, f) > 190) sz -= 1;
   const L = `${s.figures.length} ${s.unit}`, lw = sheetTextWidth(L, f.sansBold, sz, f);
+  // The strip is made smaller still, both ways, when the length and its words would pass the right margin.
+  const words = Math.max(sheetTextWidth(p.w.say('longAlong'), f.sans, T.label, f), sheetTextWidth(p.w.say('sameSection'), f.sans, T.label, f));
+  const spare = g.PW - M - (sx + 20 + lw + 12 + words);
+  if (g.drawW * q > spare) q = Math.max(8 / g.drawW, spare / g.drawW);
+  const slope = (g.mapY(1) - g.mapY(0)) || 1;
+  for (const run of runs) {
+    if (run.length < 2) continue;
+    const pts = run.map(([x, y]): [number, number] => [sx + (x - g.X0) * q, y0 + foot + ((y - g.mapY(s.minM!)) / slope) * ptPerM * q]);
+    page.drawSvgPath(`${path([[pts[0]![0], y0], ...pts, [pts[pts.length - 1]![0], y0]], PH)} Z`, { x: 0, y: PH, color: pdfColor(t.solid) });
+  }
+  const w = g.drawW * q;
+  const tx = sx + Math.max(w, 8) + 20;
   text(p, L, tx, y0 + 4, sz, { font: f.sansBold });
   text(p, p.w.say('longAlong'), tx + lw + 12, y0 + 15, T.label, { color: t.dim });
   text(p, p.w.say('sameSection'), tx + lw + 12, y0 + 2, T.label, { color: t.dim });
 }
 
-/** The notes and facts in three columns. What does not fit is on the method sheet, which carries them all. */
-function drawNotes(p: Pen, s: StyledProfileSheet, yTop: number, yBot: number, PW: number): void {
+/**
+ * The notes and facts in three columns, the title block in the third. A
+ * portrait page sets the notes in two columns and the title block under them
+ * across the page. What does not fit is on the method sheet, which carries them all.
+ */
+function drawNotes(p: Pen, s: StyledProfileSheet, yTop: number, yBot: number, PW: number, portrait = false): void {
+  if (portrait) { drawNotesPortrait(p, s, yTop, yBot, PW); return; }
   const { f, t } = p, size = PROFILE_TYPE.small, step = size * 1.26;
   line(p, M, yTop, PW - M, yTop, t.ink, 1);
   const gap = 26, cw = (PW - 2 * M - 2 * gap) / 3;
@@ -695,9 +814,38 @@ function drawNotes(p: Pen, s: StyledProfileSheet, yTop: number, yBot: number, PW
     const x = bx + (i % 2) * (pw + 14), y = yTop - 14 - Math.floor(i / 2) * step;
     const kw = Math.min(sheetTextWidth(k, f.sans, size, f) + 6, pw * 0.55);
     text(p, fitLine(k, f.sans, size, kw - 4, f), x, y, size, { color: t.dim });
-    text(p, fitLine(v, f.sansBold, size, pw - kw, f), x + kw, y, size, { font: f.sansBold });
+    const shown = fitLine(v, f.sansBold, size, pw - kw, f);
+    if (shown !== v) noteFit(s.fitNotes, k, shown);
+    text(p, shown, x + kw, y, size, { font: f.sansBold });
   });
   const fit = fitColumns(blocks, rows, cols, p.w.say('notesOnMethod'));
+  fit.placed.forEach(({ col, row, lines }) => lines.forEach((ln, i) => text(p, ln, M + col * (cw + gap), yTop - 14 - (row + i) * step, size, { color: t.ink })));
+}
+
+/** Notes in two columns over the full width, then the title block, four pairs a row, under them. */
+function drawNotesPortrait(p: Pen, s: StyledProfileSheet, yTop: number, yBot: number, PW: number): void {
+  const { f, t } = p, size = PROFILE_TYPE.small, step = size * 1.26;
+  line(p, M, yTop, PW - M, yTop, t.ink, 1);
+  const block = titleBlock(p, s);
+  const per = 4, bgap = 14, pw = (PW - 2 * M - (per - 1) * bgap) / per;
+  const blockRows = Math.ceil(block.length / per);
+  const blockH = blockRows > 0 ? blockRows * step + 12 : 0;
+  if (blockRows > 0) {
+    const ruleY = yBot + blockH;
+    line(p, M, ruleY, PW - M, ruleY, t.rule, 0.6);
+    block.forEach(([k, v], i) => {
+      const x = M + (i % per) * (pw + bgap), y = ruleY - 12 - Math.floor(i / per) * step;
+      const kw = Math.min(sheetTextWidth(k, f.sans, size, f) + 6, pw * 0.5);
+      text(p, fitLine(k, f.sans, size, kw - 4, f), x, y, size, { color: t.dim });
+      const shown = fitLine(v, f.sansBold, size, pw - kw, f);
+      if (shown !== v) noteFit(s.fitNotes, k, shown);
+      text(p, shown, x + kw, y, size, { font: f.sansBold });
+    });
+  }
+  const gap = 26, cw = (PW - 2 * M - gap) / 2;
+  const rows = Math.max(1, Math.floor((yTop - yBot - blockH - 8) / step));
+  const blocks = [...s.notes.map((n, i) => `${i + 1}. ${n}`), ...(s.facts.length ? [s.facts.join(' ')] : []), ...(s.deliverable.notes ? [`${p.w.say('projectNotes')}: ${s.deliverable.notes.replace(/\n+/g, ' ')}`] : [])].map((n) => wrapWithin(n, f.sans, size, cw, f));
+  const fit = fitColumns(blocks, rows, 2, p.w.say('notesOnMethod'));
   fit.placed.forEach(({ col, row, lines }) => lines.forEach((ln, i) => text(p, ln, M + col * (cw + gap), yTop - 14 - (row + i) * step, size, { color: t.ink })));
 }
 
@@ -751,7 +899,7 @@ export function gradeSeries(
     if (c1 > lengthM + 1e-9) break;
     const h0 = interpolateStationHeight(pts, c0), h1 = interpolateStationHeight(pts, c1);
     // A gap anywhere inside the base breaks the grade, as the steepest-grade figure does.
-    const broken = stations.some((x) => x.chainage > c0 && x.chainage < c1 && x.elevation == null);
+    const broken = gapBetween(pts, c0, c1);
     out.push({ chainage: c0 + GRADE_BASE_M / 2, grade: h0 == null || h1 == null || broken ? null : (100 * (h1 - h0)) / GRADE_BASE_M });
   }
   return out;
@@ -772,6 +920,52 @@ export function profileScaleRatios(unitsUnverified: boolean, w: ProfileWords): (
   return (h, v) => unitsUnverified
     ? w.say('ratiosUnknown')
     : w.say('ratios', { h: formatScaleDenominator(h), v: formatScaleDenominator(v) });
+}
+
+/** The grade chart's axis limit, percent either way, or null when fewer than two grades are known. */
+function gradeAxisLimit(stations: StyledProfileSheet['stations'], lengthM: number): number | null {
+  if (!(lengthM > 0) || !Number.isFinite(lengthM)) return null;
+  const known = gradeSeries(stations, lengthM).filter((q) => q.grade != null && Number.isFinite(q.grade)) as Array<{ grade: number }>;
+  if (known.length < 2) return null;
+  const gMax = Math.max(5, ...known.map((q) => Math.abs(q.grade)));
+  const step = niceGradeStep(gMax);
+  return Math.ceil(gMax / step) * step;
+}
+
+/** A labelled grid line of the section: its page height and its figure, in display units. */
+interface ElevationTick { readonly y: number; readonly label: string }
+
+/**
+ * The grid lines at multiples of `step` (display units) inside the section,
+ * leaving out one on the section's foot, where the band's edge already is.
+ */
+function elevationTicks(sc: ProfileScales, step: number, k: number, bottom: number, height: number): ElevationTick[] {
+  const out: ElevationTick[] = [];
+  if (!(step > 0) || !Number.isFinite(step)) return out;
+  const lo = sc.axisLoM * k, hi = sc.axisHiM * k, dec = tickDecimals(step);
+  for (let n = Math.ceil(lo / step - 1e-9), i = 0; n * step <= hi + 1e-9 && i < 64; n++, i++) {
+    const v = n * step, y = bottom + ((v - lo) / (hi - lo)) * height;
+    if (y > bottom + 4) out.push({ y, label: v.toFixed(dec) });
+  }
+  return out;
+}
+
+/**
+ * The section's grid lines at the finest round step, from the one the scales
+ * chose, at which no two figures touch and the top one stays under the key:
+ * every grid line keeps its figure.
+ */
+function elevationTickStep(sc: ProfileScales, k: number, bottom: number, height: number, frameTop: number, f: SheetFonts): ElevationTick[] {
+  const tall = f.sans.heightAtSize(PROFILE_TYPE.label, { descender: false }) + 3;
+  let last: ElevationTick[] = [];
+  for (const m of [1, 2, 5, 10, 20, 50]) {
+    const ticks = elevationTicks(sc, sc.tickStep * m, k, bottom, height);
+    last = ticks;
+    const apart = ticks.every((q, i) => i === 0 || q.y - ticks[i - 1]!.y >= tall);
+    const under = ticks.every((q) => q.y - 3.6 + tall <= frameTop + 6);
+    if (apart && under) return ticks;
+  }
+  return last;
 }
 
 function niceGradeStep(span: number): number {
@@ -826,9 +1020,17 @@ function toBytes(c: SheetRgb): [number, number, number] {
   return [Math.round(c[0] * 255), Math.round(c[1] * 255), Math.round(c[2] * 255)];
 }
 
-async function drawPlanStrip(page: PDFPage, s: StyledProfileSheet, box: { x: number; y: number; w: number; h: number }, lengthM: number): Promise<void> {
+/**
+ * The plan along the line, across the frame. The line runs from A to B at the
+ * section's horizontal scale; the ground either side of its ends is drawn too,
+ * where the terrain grid has it. The strip's name and scale sit in its top
+ * left corner and the north mark in its top right, each on a paper patch.
+ */
+async function drawPlanStrip(
+  page: PDFPage, s: StyledProfileSheet, box: { x: number; y: number; w: number; h: number }, ends: { x0: number; x1: number }, lengthM: number, scale: string | null,
+): Promise<void> {
   const plan = s.extras!.plan!;
-  const t = s.tokens, f = s.fonts, p: Pen = { page, f, t, w: s.words };
+  const t = s.tokens, f = s.fonts, p: Pen = { page, f, t, w: s.words }, T = PROFILE_TYPE;
   const PH = page.getHeight();
   const ax = plan.a[0], ay = plan.a[1];
   const dx = plan.b[0] - ax, dy = plan.b[1] - ay;
@@ -837,16 +1039,17 @@ async function drawPlanStrip(page: PDFPage, s: StyledProfileSheet, box: { x: num
   const dir: [number, number] = [dx / lenU, dy / lenU];
   const perp: [number, number] = [-dir[1], dir[0]];
   // Page points per grid unit along the line, matching the section's chainage axis.
-  const ptPerUnit = box.w / (lengthM / plan.unitToMetres);
+  const ptPerUnit = (ends.x1 - ends.x0) / (lengthM / plan.unitToMetres);
   const halfV = box.h / 2 / ptPerUnit;
-  const raster = stripSheetRaster(plan.relief, t, [ax, ay], dir, [0, lenU], [-halfV, halfV], Math.min(2000, box.w * 2), Math.min(2000, box.h * 2));
+  const u0 = (box.x - ends.x0) / ptPerUnit, u1 = lenU + (box.x + box.w - ends.x1) / ptPerUnit;
+  const raster = stripSheetRaster(plan.relief, t, [ax, ay], dir, [u0, u1], [-halfV, halfV], Math.min(2000, box.w * 2), Math.min(2000, box.h * 2));
   page.drawRectangle({ x: box.x, y: box.y, width: box.w, height: box.h, color: pdfColor(t.nodata), opacity: 0.5 });
   const img = await s.doc.embedPng(await encodePng(raster.rgba, raster.width, raster.height));
   page.drawImage(img, { x: box.x, y: box.y, width: box.w, height: box.h });
   const toPage = (x: number, y: number): [number, number] => {
     const u = (x - ax) * dir[0] + (y - ay) * dir[1];
     const v = (x - ax) * perp[0] + (y - ay) * perp[1];
-    return [box.x + u * ptPerUnit, box.y + box.h / 2 + v * ptPerUnit];
+    return [ends.x0 + u * ptPerUnit, box.y + box.h / 2 + v * ptPerUnit];
   };
   // Contours, cut to the strip.
   for (const feat of plan.contours?.features ?? []) {
@@ -859,19 +1062,28 @@ async function drawPlanStrip(page: PDFPage, s: StyledProfileSheet, box: { x: num
   const midY = box.y + box.h / 2;
   // The corridor, when the strip is wide enough to hold it.
   const half = plan.corridorM != null ? (plan.corridorM / plan.unitToMetres) * ptPerUnit : null;
-  if (half != null && half > 3 && half < box.h / 2) for (const y of [midY - half, midY + half]) line(p, box.x, y, box.x + box.w, y, t.ink, 0.6, [5, 4]);
+  if (half != null && half > 3 && half < box.h / 2) for (const y of [midY - half, midY + half]) line(p, ends.x0, y, ends.x1, y, t.ink, 0.6, [5, 4]);
   // The line and its ends.
-  line(p, box.x, midY, box.x + box.w, midY, t.halo, 3.4);
-  line(p, box.x, midY, box.x + box.w, midY, t.ink, 1.6);
-  for (const [px, label] of [[box.x, 'A'], [box.x + box.w, 'B']] as const) {
+  line(p, ends.x0, midY, ends.x1, midY, t.halo, 3.4);
+  line(p, ends.x0, midY, ends.x1, midY, t.ink, 1.6);
+  for (const [px, label] of [[ends.x0, 'A'], [ends.x1, 'B']] as const) {
     drawEnd(p, label, px, midY, 12);
   }
-  // North: the grid's +Y direction in strip coordinates, beside the strip.
+  // The strip's name and scale, top left.
+  const yTop = box.y + box.h;
+  const name = s.words.say('plan');
+  const nw = Math.max(sheetTextWidth(name, f.sansBold, T.label, f), scale ? sheetTextWidth(scale, f.sans, T.small, f) : 0);
+  page.drawRectangle({ x: box.x + EDGE_GAP - 3, y: yTop - (scale ? 30 : 17), width: nw + 6, height: scale ? 27 : 14, color: pdfColor(t.paper), opacity: 0.9 });
+  text(p, name, box.x + EDGE_GAP, yTop - 13, T.label, { font: f.sansBold });
+  if (scale) text(p, scale, box.x + EDGE_GAP, yTop - 26, T.small, { color: t.dim });
+  // North: the grid's +Y direction in strip coordinates, top right, with its name to the left of the arrow.
   const ang = Math.atan2(perp[1], dir[1]);
-  const cx = box.x + box.w + 44, cy = box.y + box.h - 22;
+  const gn = s.words.say('gridNorth'), gw = sheetTextWidth(gn, f.sans, T.small, f);
+  const cx = box.x + box.w - EDGE_GAP - 12, cy = yTop - 18;
+  page.drawRectangle({ x: cx - 12 - 6 - gw - 3, y: yTop - 33, width: gw + 6 + 24 + 3, height: 30, color: pdfColor(t.paper), opacity: 0.9 });
   const R = (a: number, r: number): string => `${(cx + Math.cos(ang + a) * r).toFixed(2)} ${(PH - (cy + Math.sin(ang + a) * r)).toFixed(2)}`;
-  page.drawSvgPath(`M ${R(0, 15)} L ${R(2.65, 11)} L ${R(Math.PI, 5)} L ${R(-2.65, 11)} Z`, { x: 0, y: PH, color: pdfColor(t.ink) });
-  text(p, p.w.say('gridNorth'), cx, cy - 32, PROFILE_TYPE.small, { color: t.dim, align: 'mid' });
+  page.drawSvgPath(`M ${R(0, 13)} L ${R(2.65, 9.5)} L ${R(Math.PI, 4.5)} L ${R(-2.65, 9.5)} Z`, { x: 0, y: PH, color: pdfColor(t.ink) });
+  text(p, gn, cx - 12 - 6, cy - 3.4, T.small, { color: t.dim, align: 'right' });
 }
 
 /**

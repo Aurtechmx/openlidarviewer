@@ -5,6 +5,7 @@
  * taken before the report text moved into a language catalog, so English
  * output can never drift while other languages are added. A change to the
  * English report is a deliberate change: update the digests with it.
+ * 2026-12-09: the spacing row reads "Spacing from density" (was "Mean spacing").
  */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -50,18 +51,18 @@ const SPACE_REPORT_CASES = {
 } as const;
 
 const FROZEN: Record<string, string> = {
-  'empty:classic': '42dc9b89913a3e75b63878b41b66c8836bd7be487659a2b14216faa89ec80199',
-  'empty:dark': '29435dc268d4d55d6a15b5f971bd8d1efd109812841e58305b40a78ec53755ef',
-  'empty:light': '67466e8f277528ea73066cfa244841a84de641824cbf7c2b5f75a7a211d90817',
-  'interior:classic': '724030aae26cedc90ebdb8222af5a4f36753e5972c412dab7e8ffe3f11cba78e',
-  'interior:dark': 'a21b02be67fba6ac782ddc8da6866ff04e8262955776bad6c40527f3a80a4c6a',
-  'interior:light': 'a94d98aa926f03c3bf7be33c5ac77fa9e5b270a9b3fa10754f8bebb0ca471b02',
-  'object:classic': 'e44762264775c3c190ae6fe1aeae2dc9fc2bab114636372a7ef26f1ced49b694',
-  'object:dark': '479fad59afb420aa80af539e4d474b9e12f8fa58644bd1a1c3e9dc4eee700574',
-  'object:light': 'a9de7e8434ccb36bcc3e69e7da3d554c1253c8cf1cf1da9e167d1a162854ca33',
-  'unknownUnit:classic': '0b5950d8beb70030d333dd046ad4352c45b26a634a4f7af6ad098ed52b7ba23c',
-  'unknownUnit:dark': '6bd49be874a1280126ab9d9164f299d71f94d56ed7f178db90b3b5c2ad5876f0',
-  'unknownUnit:light': 'b8792d40924b47aa7c95e6b608cd58dd0a0d1ab895ff7e45eb9d232f62e03ffd',
+  'empty:classic': '606d3daf6d7cfae11d3f4b85c0da1e14a515af381a463dcf136d172184354fd9',
+  'empty:dark': 'c0ac7de24c8743a20ee546aa15329dba1044cda118065f69c9cbfbf790a4bb97',
+  'empty:light': 'f7bddfe79900e8a89b2ef11a8feabc19157f42b5341e94a6a27253ca67d16f64',
+  'interior:classic': '6bcfa29122a32f89725c5391d31a7b74c26402decf3a3f6dd5b98d16baadd26d',
+  'interior:dark': 'ad96aa7267e6a11f20e690fe0106d3cdff9264e465ca38c58c0afb9d73fba5e7',
+  'interior:light': 'b45c353429ea63cfdab60e77be9e3677ca86b76e73b10a658bfc14e3ff3084c7',
+  'object:classic': '5259ec8f998e5f26de35bef12a3757cba58b36879472bbc6d9c03eb3115f7c9d',
+  'object:dark': 'e76e6e0c0a09bdd2e324b84e3f15d3731d0942978793899460ecc96b1f806fab',
+  'object:light': 'd37f241a4d41df22c592cf8b481d8a5bd04e2bb72dbccea5b66e7358fffdbd8b',
+  'unknownUnit:classic': 'f24ce9d7ad72f923730b8c2865e550e6a86f898d7b5d88be2049f505d30de29d',
+  'unknownUnit:dark': 'c1ef394a359fc391cfc3954b90a8d012836d1f1392f11301d6873befb1ef39f9',
+  'unknownUnit:light': 'bfcc5120b6149634286ff4b35fa85938c5319d35d3174cefb025ca1f864fdd09',
 };
 
 describe('English space reports are unchanged', () => {

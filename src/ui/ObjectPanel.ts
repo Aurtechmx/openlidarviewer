@@ -45,6 +45,23 @@ import { sheetStyleControl } from './sheetStyleControl';
 import { exportLanguageControl } from './exportLanguageControl';
 
 /**
+ * The note under a space or object report. The classifier's reason is given
+ * only when its verdict is the kind the report is shown as. A clip re-measure
+ * or a "Treat scan as" pick can show a report whose current sample reads as
+ * another kind, and that sample's reason would then contradict the title.
+ */
+export function reportKindCaption(kind: 'interior' | 'object', shape: ScanShape | null): string {
+  const reason = shape?.nonTerrain && shape.spaceKind === kind && shape.reasons.length
+    ? shape.reasons[0].replace(/\.$/, '')
+    : null;
+  if (reason == null) {
+    return `This scan is measured as ${kind === 'interior' ? 'an interior space' : 'an object'}. Terrain analysis (contours, slope, DTM) is for ground scans.`;
+  }
+  const looks = kind === 'interior' ? `This looks like a ${reason}.` : `This looks like an object (${reason}).`;
+  return `${looks} Terrain analysis (contours, slope, DTM) is for ground scans and would be misleading here.`;
+}
+
+/**
  * The user-tunable subset of the floor-plan extraction settings, surfaced as a
  * compact control under the "Floor plan preview" button. The host reads this
  * back via {@link ObjectPanel.floorPlanOptions} and spreads it into BOTH the
@@ -77,9 +94,9 @@ const WALL_SEGMENTS: ReadonlyArray<{
   readonly label: string;
   readonly title: string;
 }> = [
-  { mode: 'auto', label: 'Auto', title: 'Snap walls to right angles only when the scan is genuinely rectilinear (recommended).' },
-  { mode: 'strong', label: 'Square', title: 'Force walls onto the dominant perpendicular axis pair — right angles may be assumed where the scan shows none.' },
-  { mode: 'off', label: 'As-is', title: 'Leave wall directions exactly as traced — no axis snapping.' },
+  { mode: 'auto', label: 'Auto', title: 'Snap walls to right angles only when the scan is rectilinear (recommended).' },
+  { mode: 'strong', label: 'Square', title: 'Force walls onto the dominant perpendicular axis pair: right angles may be assumed where the scan shows none.' },
+  { mode: 'off', label: 'As-is', title: 'Leave wall directions exactly as traced: no axis snapping.' },
 ];
 
 /** The panel's two downloads: the report PDF and the interior floor-plan preview. */
@@ -168,7 +185,7 @@ const SU_CU = '(cubic source units)';
 const METRIC_FORMAT: ObjectUnitFormat = {
   triple: (l, w, h) => `${m1(l)} × ${m1(w)} × ${m1(h)} m`,
   tripleHint: (l, w, h) =>
-    `${metresToFeet(l).toFixed(1)} × ${metresToFeet(w).toFixed(1)} × ${metresToFeet(h).toFixed(1)} ft — `,
+    `${metresToFeet(l).toFixed(1)} × ${metresToFeet(w).toFixed(1)} × ${metresToFeet(h).toFixed(1)} ft: `,
   len: mft,
   areaFine: areaMftFine,
   volFine: volMftFine,
@@ -275,6 +292,13 @@ export class ObjectPanel {
     return { ...this._floorPlan };
   }
 
+  /** Says the figures combine several shown scans, when they do. */
+  private _combinedNote(combinedScans?: number): void {
+    if (combinedScans && combinedScans > 1) {
+      this._body.append(el('div', { className: 'olv-object-note', text: `These figures combine ${combinedScans} shown scans.` }));
+    }
+  }
+
   private _row(label: string, value: string, hint?: string): HTMLElement {
     return el('div', { className: 'olv-object-row' }, [
       el('span', { className: 'olv-object-label', text: label }),
@@ -282,22 +306,25 @@ export class ObjectPanel {
     ]);
   }
 
-  private _quality(q: SpaceMetrics['quality'], f: ObjectUnitFormat = METRIC_FORMAT): void {
+  private _quality(q: SpaceMetrics['quality'], f: ObjectUnitFormat = METRIC_FORMAT, notes?: SpaceMetrics['notes']): void {
     this._body.append(
       el('div', { className: 'olv-object-subhead', text: 'Capture quality' }),
       // Named exactly as the report names them (spaceReportLayout
       // captureSection). The second number is the LOADED / resident population,
       // not the file's declared total, so neither surface calls it "source".
       this._row('Points (measured / loaded)', `${i0(q.sampledPointCount)} · ${i0(q.sourcePointCount)}`,
-        'Points measured for this analysis and the loaded population they were sampled from.'),
-      this._row('Density · spacing', `${f.density(q.densityPerM2)} · ~${f.spacing(q.meanSpacingM)}`,
-        'Approximate areal density and mean point spacing.'),
+        measuredPointsHint(q, notes)),
+      // The spacing is sqrt(1 / density), not a nearest-neighbour distance;
+      // the value says so, so it is not read against the Quality checks'
+      // sampled nearest-neighbour estimate, which is shorter on the same scan.
+      this._row('Density · spacing', `${f.density(q.densityPerM2)} · ~${f.spacing(q.meanSpacingM)} from density`,
+        'Areal density, and the spacing it implies: the square root of 1 / density. This is not the point spacing estimate in Quality checks.'),
       // HONESTY: coveragePct is occupied-cells / (cols*rows) over the scan's
       // axis-aligned BOUNDING-BOX grid (spaceMetrics.ts) — a fill ratio of the
       // extent, not of a traced footprint outline. Label + hint say exactly
       // that so the words match the computation (label==value).
       this._row('Bounding area filled', `${Math.round(q.coveragePct)}%`,
-        'Share of the scan’s bounding-box footprint grid whose cells contain returns — a fill ratio of the extent, not of a measured room outline.'),
+        'Share of the scan’s bounding-box footprint grid whose cells contain returns: a fill ratio of the extent, not of a measured room outline.'),
       this._row('Colour (RGB)', q.hasRgb ? 'Yes' : 'No'),
     );
   }
@@ -322,7 +349,7 @@ export class ObjectPanel {
     // —" caveat wins outright (the figures are provisional on a partial load);
     // else the certified-survey honesty line (present for interiors); else the
     // first reason as a fallback.
-    const partialIdx = reasons.findIndex((r) => r.startsWith('Preliminary —'));
+    const partialIdx = reasons.findIndex((r) => r.startsWith('Preliminary:'));
     // An unverified-unit caveat is a whole-basis honesty flag (every metre figure
     // is an assumption), so it must be VISIBLE, not folded into the disclosure.
     // It outranks the standing "not a certified survey" line but yields to a
@@ -389,17 +416,17 @@ export class ObjectPanel {
       return btn;
     };
 
-    row.append(button('report', 'Report PDF', 'olv-object-dl is-primary',
+    row.append(button('report', withFloorPlan ? 'Space report (PDF)' : 'Object report (PDF)', 'olv-object-dl is-primary',
       'Download this scan’s measurements as a one-page report (PDF).'));
 
     if (withFloorPlan) {
       row.append(button('plan', 'Floor plan preview', 'olv-object-dl',
-        'Download an approximate top-down wall-trace sketch (SVG) — not a measured floor plan.'));
+        'Download an approximate top-down wall-trace sketch (SVG): not a measured floor plan.'));
     }
 
-    this._body.append(row);
-    // The report and the floor plan follow this choice; it is the same one
-    // the map sheet dialog and the Export tab show.
+    // The choices come before the buttons that use them. The report and the
+    // floor plan follow this style; it is the same one the map sheet dialog
+    // and the Export tab show.
     this._body.append(sheetStyleControl());
     // The report's language and number style, chosen apart from the app's.
     this._body.append(exportLanguageControl(
@@ -407,6 +434,7 @@ export class ObjectPanel {
         ? 'The report and the floor plan are written in this language. Translations are drafts until reviewed.'
         : 'The report is written in this language. Translations are drafts until reviewed.',
     ));
+    this._body.append(row);
     if (withFloorPlan) {
       // The compact options control for the preview export — wall snapping +
       // adaptive band — sits directly under the button it tunes.
@@ -415,7 +443,7 @@ export class ObjectPanel {
       // note style (same vocabulary as the sheet and report carry).
       this._body.append(el('div', {
         className: 'olv-object-note',
-        text: 'Floor plan preview is experimental — requires visual validation.',
+        text: 'Floor plan preview is experimental: requires visual validation.',
       }));
       // Empty confidence slot — filled by showFloorPlanSummary() after the host
       // builds the preview, so the user gets a one-glance trust read.
@@ -587,7 +615,7 @@ export class ObjectPanel {
    * the points could not be measured (the gather declined their frame); without
    * one the points are still arriving.
    */
-  showSpace(space: SpaceMetrics | null, shape: ScanShape | null, unmeasured?: string): void {
+  showSpace(space: SpaceMetrics | null, shape: ScanShape | null, unmeasured?: string, combinedScans?: number): void {
     this._title.textContent = 'Space scan';
     this._body.replaceChildren();
     if (!space) {
@@ -600,6 +628,7 @@ export class ObjectPanel {
       this._scanTypeRow();
       return;
     }
+    this._combinedNote(combinedScans);
     const d = space.dims;
     // The scale the figures were COMPUTED under — the same choice the object
     // path makes. An interior scan whose linear unit never resolved is measured
@@ -608,7 +637,7 @@ export class ObjectPanel {
     // unverified. The caveat and the figures contradicted each other; the
     // figures won, because a reader takes a number over a note.
     const f = space.linearUnit.known ? METRIC_FORMAT : SOURCE_FORMAT;
-    const dimsHint = f.tripleHint(d.lengthM, d.widthM, d.heightM).replace(/\s+—\s+$/, '');
+    const dimsHint = f.tripleHint(d.lengthM, d.widthM, d.heightM).replace(/:\s+$/, '');
     this._body.append(
       this._row('Dimensions (L×W×H)',
         f.triple(d.lengthM, d.widthM, d.heightM),
@@ -629,20 +658,16 @@ export class ObjectPanel {
       this._row('Walls', `${Math.round(p.wallCoveragePct)}% coverage · ~${p.dominantWallDirections} direction(s)`,
         'Share of perimeter spanning most of the height; approximate dominant-wall count.'),
     );
-    this._quality(space.quality, f);
+    this._quality(space.quality, f, space.notes);
     this._caveats(space.reasons);
     // Interior export row: Report PDF + the interior-only Floor plan preview.
     this._exportRow(true);
-    const why = shape?.reasons.length ? shape.reasons[0].replace(/\.$/, '') : 'interior space';
-    this._body.append(el('div', {
-      className: 'olv-object-note',
-      text: `This looks like a ${why}. Terrain analysis — contours, slope, DTM — is for ground scans and would be misleading here.`,
-    }));
+    this._body.append(el('div', { className: 'olv-object-note', text: reportKindCaption('interior', shape) }));
     this._scanTypeRow();
   }
 
   /** Render the OBJECT measurements (with optional capture quality). `unmeasured` as for {@link showSpace}. */
-  showObject(metrics: ObjectMetrics | null, space: SpaceMetrics | null, shape: ScanShape | null, unmeasured?: string): void {
+  showObject(metrics: ObjectMetrics | null, space: SpaceMetrics | null, shape: ScanShape | null, unmeasured?: string, combinedScans?: number): void {
     this._title.textContent = 'Object scan';
     this._body.replaceChildren();
     if (!metrics) {
@@ -655,6 +680,7 @@ export class ObjectPanel {
       this._scanTypeRow();
       return;
     }
+    this._combinedNote(combinedScans);
     const o = metrics.obb;
     const a = metrics.aabb;
     // The scale the figures were COMPUTED under, straight off the metrics the
@@ -673,7 +699,12 @@ export class ObjectPanel {
         OBJECT_ENVELOPE_VOLUME_HINT),
       this._row('Bounding surface area', f.areaFine(metrics.surfaceAreaM2),
         OBJECT_SURFACE_AREA_HINT),
-      this._row('Points · spacing', `${metrics.pointCount.toLocaleString('en-US')} · ~${f.spacing(metrics.medianSpacingM)}`),
+      // One spacing figure, the one the Object report PDF prints: the areal
+      // spacing under Capture quality. The probe's nearest-neighbour estimate
+      // read about 40 % below the cloud's median nearest-neighbour distance on
+      // a layered airborne scan, so it is not shown. Without capture quality
+      // the row gives the point count only.
+      ...(space ? [] : [this._row('Points', metrics.pointCount.toLocaleString('en-US'))]),
       // Was "Scan completeness", which read as capture completeness. The ratio
       // bins directions about the centroid, so its ceiling is the shape of the
       // point set, not how much of the object was scanned.
@@ -681,16 +712,12 @@ export class ObjectPanel {
         ANGULAR_COVERAGE_HINT),
     );
     if (space) {
-      this._quality(space.quality, f);
+      this._quality(space.quality, f, space.notes);
       this._caveats(space.reasons);
     }
     // Object export row: Report PDF only (no floor plan for objects).
     this._exportRow(false);
-    const why = shape?.reasons.length ? ` (${shape.reasons[0].replace(/\.$/, '')})` : '';
-    this._body.append(el('div', {
-      className: 'olv-object-note',
-      text: `This looks like an object${why}. Terrain analysis — contours, slope, DTM — is for ground scans and would be misleading here.`,
-    }));
+    this._body.append(el('div', { className: 'olv-object-note', text: reportKindCaption('object', shape) }));
     this._scanTypeRow();
   }
 
@@ -698,4 +725,22 @@ export class ObjectPanel {
   update(metrics: ObjectMetrics | null, shape: ScanShape | null): void {
     this.showObject(metrics, null, shape);
   }
+}
+
+/**
+ * Hint for "Points (measured / loaded)". The measured points are drawn from
+ * the loaded ones, or under a clip box from the ones it keeps, so the
+ * subset is counted against that population.
+ */
+function measuredPointsHint(q: SpaceMetrics['quality'], notes?: SpaceMetrics['notes']): string {
+  const base = 'Points measured for this analysis and the loaded population they were sampled from.';
+  const scaled = notes?.find((n) => n.code === 'density-scaled');
+  const from = scaled?.code === 'density-scaled' && scaled.scaled != null ? scaled.scaled : q.sourcePointCount;
+  if (q.sampledPointCount >= from) return base;
+  const pop = scaled?.code === 'density-scaled' && scaled.scaled != null
+    ? (scaled.clipped ? `the ${i0(from)} loaded points inside the clip box` : `the ${i0(from)} loaded points not marked Withheld`)
+    : `${i0(from)} loaded points`;
+  const angular = notes?.some((n) => n.code === 'angular-subset')
+    ? ' Angular coverage is counted on the same subset and can read much lower.' : '';
+  return `${base} Dimensions, areas and volumes are measured on ${i0(q.sampledPointCount)} of ${pop}, so extents can read slightly short.${angular}`;
 }

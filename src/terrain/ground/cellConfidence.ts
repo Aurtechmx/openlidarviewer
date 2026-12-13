@@ -60,7 +60,12 @@ export {
 
 /** Warning of a surface built with no CRS. */
 export const CRS_UNKNOWN_WARNING =
-  'CRS unknown — exports must resolve a CRS before they are usable downstream';
+  'CRS unknown: exports must resolve a CRS before they are usable downstream';
+
+/** The grid's declared local frame name, as a spread for a DtmGrid literal. */
+function localFrameOf(params: CellConfidenceParams): { localFrameName?: string } {
+  return params.crs == null && params.localFrameName ? { localFrameName: params.localFrameName } : {};
+}
 
 /**
  * @deprecated Renamed to {@link ContourDisplayGrade} to stop display grade being
@@ -68,6 +73,17 @@ export const CRS_UNKNOWN_WARNING =
  * imports to `ContourDisplayGrade`.
  */
 export type EvidenceGrade = ContourDisplayGrade;
+
+/** The void fill a grid was built with. */
+export interface VoidFillRecord {
+  readonly requested: 'idw' | 'geodesic';
+  /** What ran: 'idw' also when the geodesic pass was abandoned. */
+  readonly executed: 'idw' | 'geodesic';
+  /** Cells with no ground return that the fill was allowed to reach. */
+  readonly voidCells: number;
+  /** Why the geodesic pass was abandoned. */
+  readonly stoppedBy?: string;
+}
 
 /**
  * The confidence-aware DTM. This is the product; contours, hillshade,
@@ -90,15 +106,33 @@ export interface DtmGrid {
    * kept every return; absent otherwise.
    */
   readonly verticalDispersion?: Float32Array;
+  /** The void fill that ran; absent on a grid with no ground, or built before it was recorded. */
+  readonly fill?: VoidFillRecord;
+  /**
+   * 1 where a drawn area's polygon reaches the cell. Present only on a
+   * drawn-area grid, where every cell outside it has no height.
+   */
+  readonly selection?: Uint8Array;
   readonly cols: number;
   readonly rows: number;
   readonly cellSizeM: number;
   /** Metres per grid unit, for judging `cellSizeM` in metres; null when no linear scale resolved. Absent on an older cached core. */
   readonly cellUnitToMetres?: number | null;
+  /**
+   * Metres per cell along columns (east) and rows (north): per axis for a
+   * geographic grid, at the grid latitude. Set by the terrain core; absent on
+   * an older cached core or a hand-built grid.
+   */
+  readonly cellMetresXY?: { readonly x: number; readonly y: number } | null;
   readonly originH1: number;
   readonly originH2: number;
   /** Horizontal CRS identifier (e.g. "EPSG:32610") or null when unknown. */
   readonly crs: string | null;
+  /**
+   * Name of the local frame the scan declares (a WKT LOCAL_CS or ENGCRS) when
+   * `crs` is null; absent when it declares none.
+   */
+  readonly localFrameName?: string;
   /**
    * Numeric horizontal EPSG, carried from the resolver so exports never
    * recover a code from the display label — `CH1903+ / LV95` once became
@@ -144,6 +178,8 @@ export interface CellConfidenceParams {
   readonly roughnessFullPenaltySlope?: number;
   /** Horizontal CRS, passed through to the grid (no export without it). */
   readonly crs?: string | null;
+  /** Declared local frame name when `crs` is null, passed through to the grid. */
+  readonly localFrameName?: string | null;
   readonly horizontalEpsg?: number | null;
   readonly verticalEpsg?: number | null;
   /** Vertical datum, passed through to the grid. */
@@ -268,6 +304,7 @@ export function buildDtmGrid(raster: DemRaster, params: CellConfidenceParams = {
       originH1,
       originH2,
       crs: params.crs ?? null,
+      ...localFrameOf(params),
       horizontalEpsg: params.horizontalEpsg ?? null,
       verticalDatum: params.verticalDatum ?? null,
       verticalEpsg: params.verticalEpsg ?? null,
@@ -317,6 +354,8 @@ export function buildDtmGrid(raster: DemRaster, params: CellConfidenceParams = {
     : undefined;
 
   const nearest = inpaintNearest(raster.z, hadData, cols, rows);
+  const requested = params.interpolation ?? 'idw';
+  let abandonedBy: string | null = null;
   let idw: Float32Array;
   if (params.interpolation === 'geodesic') {
     const filled = geodesicFillWithReport(raster.z, hadData, cols, rows, {
@@ -331,6 +370,7 @@ export function buildDtmGrid(raster: DemRaster, params: CellConfidenceParams = {
     });
     idw = filled.z;
     if (filled.report.abandoned) {
+      abandonedBy = filled.report.stoppedBy ?? 'budget';
       // The grid's voids are large enough that walking them would have cost
       // more than the pass allows, so every void carries the Euclidean fill.
       // Said here because the method name promises geodesic distance, and a
@@ -356,7 +396,7 @@ export function buildDtmGrid(raster: DemRaster, params: CellConfidenceParams = {
             `search steps, above the ${ceilingM}M ceiling`
           : `reached the ${ceilingM}M search-step ceiling before it finished`;
       warnings.push(
-        `void fill fell back to Euclidean IDW — the geodesic pass over ` +
+        `void fill fell back to Euclidean IDW: the geodesic pass over ` +
           `${filled.report.voids.toLocaleString('en-US')} void cells ${cause}; ` +
           `heights in gaps beside a break in slope are the ones affected, ` +
           `by around 20% of their error on a synthetic scarp, and gaps away ` +
@@ -411,6 +451,11 @@ export function buildDtmGrid(raster: DemRaster, params: CellConfidenceParams = {
   let confCells = 0;
 
   const anyData = raster.filledCellCount > 0;
+  let voidCells = 0;
+  for (let i = 0; i < nCells; i++) if (hadData[i] === 0 && (!footprint || footprint[i] === 1)) voidCells++;
+  const fill: VoidFillRecord | null = anyData
+    ? { requested, executed: abandonedBy !== null ? 'idw' : requested, voidCells, ...(abandonedBy !== null ? { stoppedBy: abandonedBy } : {}) }
+    : null;
   for (let i = 0; i < nCells; i++) {
     if (!anyData) {
       coverage[i] = 0;
@@ -472,7 +517,8 @@ export function buildDtmGrid(raster: DemRaster, params: CellConfidenceParams = {
   }
 
   if (params.crs == null) {
-    warnings.push(CRS_UNKNOWN_WARNING);
+    // A declared local frame has a coordinate system with no tie to the Earth: named, not unknown.
+    warnings.push(params.localFrameName ? `Local frame ${params.localFrameName}: exports are not georeferenced until a CRS is assigned` : CRS_UNKNOWN_WARNING);
   }
 
   return {
@@ -482,12 +528,14 @@ export function buildDtmGrid(raster: DemRaster, params: CellConfidenceParams = {
     counts: raster.counts,
     interpDistanceCells,
     ...(raster.dispersion ? { verticalDispersion: raster.dispersion } : {}),
+    ...(fill ? { fill } : {}),
     cols,
     rows,
     cellSizeM,
     originH1,
     originH2,
     crs: params.crs ?? null,
+    ...localFrameOf(params),
     horizontalEpsg: params.horizontalEpsg ?? null,
     verticalDatum: params.verticalDatum ?? null,
     verticalEpsg: params.verticalEpsg ?? null,
@@ -648,8 +696,13 @@ function clamp01(v: number): number {
  */
 export interface DtmRebuild {
   readonly params: TerrainCoreParams;
-  readonly run: (params: TerrainCoreParams) => Promise<DtmGrid>;
+  /** The terrain run over points still held. */
+  readonly run?: DtmRun;
+  /** Reads the points again first; the returned run holds them only while it is held. */
+  readonly prepare?: (signal?: AbortSignal) => Promise<DtmRun>;
 }
+
+type DtmRun = (params: TerrainCoreParams, signal?: AbortSignal) => Promise<DtmGrid>;
 
 const dtmRebuilds = new WeakMap<object, DtmRebuild>();
 

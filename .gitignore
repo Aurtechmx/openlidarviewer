@@ -4,9 +4,8 @@ node_modules
 .pnp.*
 
 # ── Build output ─────────────────────────────────────────────────────────────
-# NOTE: these are anchored to the repo root (leading `/`). An unanchored `build`
-# matched `src/build/` anywhere and silently un-tracked `src/build/buildIdentity.ts`,
-# which broke a clean checkout's typecheck/build. Keep these root-anchored.
+# Anchored to the repo root (leading `/`). An unanchored `build` also matches
+# `src/build/` and would un-track `src/build/buildIdentity.ts`.
 /dist
 /dist-ssr
 /build
@@ -58,15 +57,13 @@ pnpm-debug.log*
 # inside the git-archive source zip. Also excluded from git archive via
 # `.gitattributes` (release/ export-ignore).
 #
-# Anchored to the ROOT. Unanchored, `release/` matches a directory of that name
-# at any depth, which silently swallowed docs/release/ — documentation that is
-# meant to ship.
+# Anchored to the root. Unanchored, `release/` matches a directory of that name
+# at any depth, including docs/release/, which is documentation that ships.
 /release/
 
 # ── Local scratch & verification scripts (not for publishing) ────────────────
-# Anchored for the same reason as /release/: unanchored, `verify-*.mjs` matched
-# scripts/verify-release-assets.mjs, so the script `npm run release:verify`
-# invokes was never committed and the command was broken for anyone who cloned.
+# Anchored for the same reason as /release/: unanchored, `verify-*.mjs` also
+# matches scripts/verify-release-assets.mjs, which `npm run release:verify` runs.
 _*.mjs
 /verify-*.mjs
 trycheck*.mjs
@@ -74,37 +71,31 @@ trycheck*.mjs
 _rmtest*
 
 # ── Editor / OS ──────────────────────────────────────────────────────────────
-.vscode/*
-!.vscode/extensions.json
-.idea
+# .vscode/ and .idea/ are ignored whole, with the editor directories below.
 .DS_Store
 Thumbs.db
 bundle-stats.html
 
-# sandbox / editor artifacts — never commit
+# Editor artifacts
 .fuse_hidden*
 pw.sandbox.config.mjs
 
 # local-only scratch
 scratch/
 
-# ── Private R&D artifacts — keep public/private separation airtight ──────────
-# By convention these live OUTSIDE this published repo (in the parent project
-# folder). Ignoring the naming patterns is defence-in-depth: even a stray copy
-# dropped inside the repo can never be accidentally committed or shipped in the
-# git-archive source zip. (Public RELEASE_NOTES_*.md are intentionally NOT here.)
+# ── Working documents that are not part of the repository ────────────────────
+# These name patterns are ignored so a copy placed in the tree is not committed
+# or shipped in the source archive. RELEASE_NOTES_*.md files are tracked.
 _PRIVATE/
 RESEARCH DOCUMENTS/
 *WORKPLAN*.md
 *WHITEPAPER*.md
 *AUDIT*.md
-# The public export reproducibility audit is a published validation document.
-!/docs/validation/REPRODUCIBILITY_AUDIT.md
 TECH_EVALUATION*.md
 QUALITYREVISION*.md
 GITHUB_RELEASE_*.md
 ELITE_*.md
-# Large / classified sample clouds are private test data, not shipped fixtures
+# Large sample clouds are local test data, not shipped fixtures
 # (the tracked tiny.las / tiny.laz fixtures are bytes, not *.copc.laz).
 *.copc.laz
 *.copc.laz.*
@@ -112,8 +103,6 @@ ELITE_*.md
 !/tests/fixtures/copc/terrain-access-utm.copc.laz
 # laspy's paged-hierarchy COPC test file (33 KB), used by the COPC range tests.
 !/tests/fixtures/las-laspy/simple_with_page.copc.laz
-
-# Local tooling / editor metadata (ignored via .git/info/exclude, not shipped)
 
 # Generated reproducibility artifacts (regenerate with npm run repro)
 benchmarks/out/
@@ -136,7 +125,7 @@ coverage/
 reports/
 .stryker-tmp/
 
-# Local authoring tools, not part of the project.
+# Local tools, not part of the project.
 _private/
 
 # Reachability run output. The claim registry (validation/reachability/
@@ -145,21 +134,18 @@ _private/
 /validation/reachability/ledger/
 /validation/reachability/summary.json
 
-# Agent-plugin scaffolding written into the working tree by tooling.
-# It is not part of the software and its internal links do not resolve
-# inside a source archive, which fails archive portability verification.
+# Local tool directories. They are not part of the software, and their
+# internal links do not resolve inside a source archive.
 .agents/
 skills-lock.json
 
-# Editor and agent working directories — local scratch, not part of the
-# software. Ignored here (rather than only in .git/info/exclude) so the
-# exclusion travels with the repository and survives a fresh clone.
+# Editor and tool working directories, not part of the software. Ignored
+# here so the exclusion travels with the repository.
 .claude/
 .vscode/
 .idea/
 
-# AI/session artifact files — conversational scratch, never part of the source.
-# Ignored so lint:no-tracked-ignored refuses them if one is ever added.
+# Scratch note files. Ignored so lint:no-tracked-ignored refuses one if added.
 *.prompt.md
 *.session.md
 
@@ -168,15 +154,14 @@ skills-lock.json
 __pycache__/
 *.py[cod]
 
-# Brainstorming companion mockups — local only.
+# Local tool directory.
 .superpowers/
 
 # Coconino validation tile cache (multi-GB USGS LAZ, re-fetchable via the ingest script)
 _coconino_tiles/
 coconino-next-*-tiles.csv
 
-# Editor and tool backups. `sed -i.bak` writes these beside the source;
-# one reached a release archive before this rule existed.
+# Editor and tool backups. `sed -i.bak` writes these beside the source.
 *.bak
 *.orig
 *.rej

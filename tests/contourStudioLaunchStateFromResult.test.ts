@@ -60,12 +60,12 @@ describe('contourStudioLaunchStateFromResult', () => {
   it('names the gate reason, not a missing surface, when a covered surface is blocked', () => {
     const r = resultStub({ readiness: 'blocked', measured: 70 });
     (r.quality as { reasons: string[] }).reasons = [
-      'Only 7% of the surface is measured ground — too little to contour honestly.',
+      'Only 7% of the surface is measured ground: too little for reliable contours.',
     ];
     const s = contourStudioLaunchStateFromResult(r, OK_FRAME);
     expect(s.status).toBe('unavailable');
     const reasons = 'reasons' in s ? s.reasons : [];
-    expect(reasons).toContain('Only 7% of the surface is measured ground — too little to contour honestly.');
+    expect(reasons).toContain('Only 7% of the surface is measured ground: too little for reliable contours.');
     expect(reasons).not.toContain('No terrain surface has been computed.');
   });
 

@@ -129,7 +129,7 @@ describe('profile returns CSV — absent channels', () => {
     expect(col(header, body, 'return_number')).toEqual(['1', '2', '']);
     expect(col(header, body, 'return_count')).toEqual(['2', '2', '']);
     expect(col(header, body, 'point_source_id')).toEqual(['11', '11', '']);
-    expect(col(header, body, 'gps_time')).toEqual(['100.500000', '100.750000', '']);
+    expect(col(header, body, 'gps_time')).toEqual(['100.5', '100.75', '']);
     expect(col(header, body, 'r')).toEqual(['10', '40', '']);
     expect(col(header, body, 'g')).toEqual(['20', '50', '']);
     expect(col(header, body, 'b')).toEqual(['30', '60', '']);
@@ -209,6 +209,13 @@ describe('profile returns CSV — vertical datum names the column', () => {
       expect(receipt.vertical.reference).toBe(reference);
     });
   }
+
+  it('names the foot of an imperial station column in the receipt', () => {
+    const imperial = buildProfileReturnsCsv(mixedSection(), { ...baseOptions(MIXED_SOURCES), system: 'imperial' });
+    expect(imperial.receipt.units.stationFoot).toBe('Imperial values are in international feet (1 ft = 0.3048 m).');
+    expect(imperial.csv.startsWith('station,')).toBe(true);
+    expect(buildProfileReturnsCsv(mixedSection(), baseOptions(MIXED_SOURCES)).receipt.units.stationFoot).toBeUndefined();
+  });
 
   it('never calls an undeclared datum an elevation', () => {
     const { csv } = buildProfileReturnsCsv(mixedSection(), {
@@ -411,14 +418,36 @@ describe('profile returns CSV: what a live source can do to a row', () => {
     expect(col(header, body, 'r')).toEqual(['10', '', '']);
   });
 
-  it('names a rescaled intensity as normalised', () => {
+  it('writes a rescaled intensity with no measured values as intensity_display, never as intensity', () => {
     const { csv, receipt } = buildProfileReturnsCsv(mixedSection(), baseOptions([
       { ...MIXED_SOURCES[0]!, intensityNote: 'intensity: normalised' }, MIXED_SOURCES[1]!,
     ]));
-    const { header } = rowsOf(csv);
-    expect(header).toContain('intensity_normalised');
-    expect(header).not.toContain('intensity');
+    const { header, body } = rowsOf(csv);
+    expect(col(header, body, 'intensity')).toEqual(['', '', '']);
+    expect(col(header, body, 'intensity_display')).toEqual(['0', '7', '']);
     expect(receipt.sources[0]!.intensityNote).toBe('intensity: normalised');
+  });
+
+  it('says per row which sources wrote measured values and which display values', () => {
+    const b = new ProfileSectionBuilder();
+    b.beginSource(0, { intensity: new Uint16Array([40000]) }, 1);
+    b.push(0, 1, 100, 0);
+    b.beginSource(1, { intensity: new Uint16Array([120]) }, 1);
+    b.push(0, 2, 101, 0);
+    b.beginSource(2, { intensity: new Uint16Array([65535]) }, 1);
+    b.push(0, 3, 102, 0);
+    const section = b.finish();
+    const sources: ProfileReturnsSource[] = [
+      { ...MIXED_SOURCES[0]!, intensityNote: 'intensity: normalised' },
+      MIXED_SOURCES[1]!,
+      { ...MIXED_SOURCES[1]!, slot: 2, layerId: 'L2', intensityNote: 'intensity: stored for display with scaled by 65535', sourceIntensity: new Float64Array([1]) },
+    ];
+    const mixed = buildProfileReturnsCsv(section, baseOptions(sources));
+    const { header, body } = rowsOf(mixed.csv);
+    expect(col(header, body, 'intensity')).toEqual(['', '120', '1']);
+    expect(col(header, body, 'intensity_display')).toEqual(['40000', '', '']);
+    // The receipt names each source's scale.
+    expect(mixed.receipt.sources.map((s) => s.intensityNote ?? null)).toEqual(['intensity: normalised', null, 'intensity: stored for display with scaled by 65535']);
   });
 
   it('keeps every digit a coordinate holds, in plain decimals', () => {

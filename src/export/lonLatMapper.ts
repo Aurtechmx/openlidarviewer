@@ -11,7 +11,7 @@
 
 import proj4 from 'proj4';
 
-import { utmConverter } from '../geo/UtmConverter';
+import { utmConverter, decodeUtmEpsg } from '../geo/UtmConverter';
 import { epsgToProj4, epsgDatumFamily, datumShiftCaveat, type DatumFamily } from '../convert/epsg';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 
@@ -48,7 +48,17 @@ export class LonLatConversionError extends Error {}
  */
 export type LocalToLonLatSourceZ = ((
   p: readonly [number, number, number],
-) => [number, number, number]) & { readonly datumCaveat?: string | null };
+) => [number, number, number]) & {
+  readonly datumCaveat?: string | null;
+  /**
+   * Projected sources only: the same conversion, but the longitude is kept
+   * continuous with the scan origin instead of refused outside -180 to 180.
+   * A UTM zone 60 scan that crosses 180 degrees gives 180.2 here rather than
+   * an error. Writers that split lines at the antimeridian (RFC 7946 section
+   * 3.1.9) use it; everything else uses the checked call.
+   */
+  readonly continuous?: (p: readonly [number, number, number]) => [number, number, number];
+};
 
 /** The mapper for a CRS, or the sentence that says why there is none. */
 export type LonLatMapperResult =
@@ -58,6 +68,98 @@ export type LonLatMapperResult =
 /** The refusal for a CRS this mapper has no conversion for at all. */
 export const LONLAT_UNSUPPORTED_CRS =
   "This scan's CRS isn't supported for longitude and latitude export yet.";
+
+/** The refusal for a scan with no coordinate system: there is nothing to convert from. */
+export const LONLAT_NO_CRS =
+  'This scan has no coordinate system, so it cannot be converted to longitude and latitude.';
+
+/**
+ * The refusal for a scan that declares a local or engineering frame (a WKT
+ * LOCAL_CS or ENGCRS, or a frame its format specification states): the frame
+ * is real, it only has no tie to the Earth.
+ */
+export const LONLAT_LOCAL_FRAME =
+  "This scan's coordinate system is a local frame with no tie to the Earth, so it cannot be converted to longitude and latitude.";
+
+/**
+ * The refusal for a scan whose origin is withheld because its layer shares a
+ * project frame with other loaded scans that sit at other origins.
+ */
+export const LONLAT_SHARED_FRAME =
+  'This scan is placed in a project frame shared with other loaded scans, so the export is not in real-world '
+  + 'coordinates. Open the scan on its own to export longitude and latitude.';
+
+/**
+ * The refusal for an export whose active scan is not the scan the terrain run
+ * read (the active scan is hidden, locked or isolated away): its origin and CRS
+ * do not describe the surface, so the export is left in the local frame. The
+ * held result belongs to the scan that was active when it ran, so making the
+ * scan analysed active is not enough: the step includes a new run.
+ */
+export const LONLAT_ANCHOR_NOT_ANALYSED =
+  'The active scan is not the scan analysed, so this export is not placed in real coordinates. '
+  + 'Make the scan analysed the active scan, run terrain analysis again, then export.';
+
+/**
+ * The same refusal when the scan analysed is now hidden, locked or isolated
+ * away: making it active alone leaves it out of the next run, and any other
+ * shown scan would be read with it, so the step shows it and hides the others.
+ */
+export const LONLAT_ANCHOR_HIDDEN =
+  'The active scan is not the scan analysed, and the scan analysed is now hidden, locked or isolated away, so this export is not placed in real coordinates. '
+  + 'Show and unlock the scan analysed and hide any other shown scans (or isolate it), make it the active scan, run terrain analysis again, then export.';
+
+/** The same refusal when the scan analysed is shown but another shown scan would also be read by a new run. */
+export const LONLAT_ANCHOR_OTHER_SHOWN =
+  'The active scan is not the scan analysed, and another shown scan would also be read by a new run, so this export is not placed in real coordinates. '
+  + 'Hide the other shown scans (or isolate the scan analysed), make the scan analysed the active scan, run terrain analysis again, then export.';
+
+/** The same refusal when the scan analysed has been closed since the run. */
+export const LONLAT_ANCHOR_CLOSED =
+  'The active scan is not the scan analysed, and the scan analysed has been closed, so this export is not placed in real coordinates. '
+  + 'Open the scan analysed again, make it the active scan, hide any other shown scans, run terrain analysis again, then export.';
+
+/**
+ * Where the scan analysed is now, which picks the step: shown and alone in a
+ * new run (`run`), hidden, locked or isolated away (`show`), shown beside
+ * another scan a new run would read (`hideOthers`), or closed (`reopen`).
+ */
+export type AnchorStep = 'run' | 'show' | 'hideOthers' | 'reopen';
+
+const ANCHOR_STEP_REFUSAL: Readonly<Record<AnchorStep, string>> = {
+  run: LONLAT_ANCHOR_NOT_ANALYSED, show: LONLAT_ANCHOR_HIDDEN, hideOthers: LONLAT_ANCHOR_OTHER_SHOWN, reopen: LONLAT_ANCHOR_CLOSED,
+};
+
+/** Whether a refusal is one of those for an active scan that the run did not read. */
+export function isAnchorNotAnalysedRefusal(reason: string | null | undefined): boolean {
+  return reason != null && Object.values(ANCHOR_STEP_REFUSAL).includes(reason);
+}
+
+/**
+ * The no-conversion sentence for a CRS that is local or unknown, or null for
+ * a CRS that names a place on the Earth. No CRS record (the unknown default)
+ * and the user's Local coordinates choice have no coordinate system at all; a
+ * declared local frame has one with no tie to the Earth. A declared CRS whose
+ * horizontal part could not be read stays with the unsupported sentence.
+ */
+function localOrUnknownRefusal(resolved: ResolvedCrs | null): string | null {
+  if (!resolved) return LONLAT_NO_CRS;
+  if (resolved.kind === 'unknown') return resolved.source === 'default-assumption' ? LONLAT_NO_CRS : null;
+  if (resolved.kind !== 'local') return null;
+  const declared = resolved.localFrameName != null || resolved.formatSpecification != null;
+  return declared && resolved.source !== 'user-override' ? LONLAT_LOCAL_FRAME : LONLAT_NO_CRS;
+}
+
+/**
+ * The name of the local frame a scan declares (a WKT LOCAL_CS or ENGCRS, or a
+ * frame its format specification states), or null when it declares none. The
+ * user's Local coordinates choice and the unknown default are not declared
+ * frames.
+ */
+export function declaredLocalFrameName(resolved: ResolvedCrs | null): string | null {
+  if (localOrUnknownRefusal(resolved) !== LONLAT_LOCAL_FRAME || !resolved) return null;
+  return resolved.localFrameName ?? resolved.name ?? null;
+}
 
 const DATUM_LABEL: Record<DatumFamily, string> = {
   WGS84: 'WGS 84',
@@ -176,11 +278,31 @@ function checkedLonLat(lon: number, lat: number, what: string): void {
   }
 }
 
-function withCaveat(
-  fn: (p: readonly [number, number, number]) => [number, number, number],
-  caveat: string | null,
-): LocalToLonLatSourceZ {
-  return Object.assign(fn, { datumCaveat: caveat });
+type RawLonLat = (p: readonly [number, number, number]) => [number, number, number];
+
+function withCaveat(fn: RawLonLat, caveat: string | null, continuous?: RawLonLat): LocalToLonLatSourceZ {
+  return Object.assign(fn, continuous ? { datumCaveat: caveat, continuous } : { datumCaveat: caveat });
+}
+
+/**
+ * The checked mapper and its continuous twin from one raw projected
+ * conversion. The twin moves the longitude by whole turns to within 180
+ * degrees of the origin's longitude; it still refuses a non-finite value or a
+ * latitude outside -90 to 90.
+ */
+function projectedMapper(raw: RawLonLat, originLon: number, what: string, caveat: string | null): LocalToLonLatSourceZ {
+  const map: RawLonLat = (p) => {
+    const q = raw(p);
+    checkedLonLat(q[0], q[1], what);
+    return q;
+  };
+  const continuous: RawLonLat = (p) => {
+    const [lon, lat, z] = raw(p);
+    checkedLonLat(0, lat, what);
+    if (!Number.isFinite(lon)) throw new LonLatConversionError(`${what} is not a finite longitude/latitude.`);
+    return [lon + 360 * Math.round((originLon - lon) / 360), lat, z];
+  };
+  return withCaveat(map, caveat, continuous);
 }
 
 /**
@@ -199,7 +321,8 @@ export function resolveLocalToLonLat(
   resolved: ResolvedCrs | null,
   origin: readonly number[],
 ): LonLatMapperResult {
-  if (!resolved) return { ok: false, reason: LONLAT_UNSUPPORTED_CRS };
+  const noFrame = localOrUnknownRefusal(resolved);
+  if (noFrame || !resolved) return { ok: false, reason: noFrame ?? LONLAT_NO_CRS };
   const ox = origin[0] ?? 0;
   const oy = origin[1] ?? 0;
   const oz = origin[2] ?? 0;
@@ -237,18 +360,17 @@ export function resolveLocalToLonLat(
     // a NAD83 zone carries the caveat.
     const probe = utmConverter.toGeographic({ x: ox, y: oy, z: oz }, resolved);
     if (probe.ok) {
-      const map = withCaveat((p) => {
+      const map = projectedMapper((p) => {
         const r = utmConverter.toGeographic(
           { x: p[0] + ox, y: p[1] + oy, z: p[2] + oz },
           resolved,
         );
         if (!r.ok) throw new LonLatConversionError(r.reason);
-        checkedLonLat(r.value.lon, r.value.lat, `EPSG:${resolved.epsg} point`);
         // Source Z, deliberately UNCONVERTED and deliberately not called an
         // altitude. The converter's `elevation` is the same value passed back
         // out, so preferring it only made the passthrough harder to see.
         return [r.value.lon, r.value.lat, p[2] + oz];
-      }, caveat);
+      }, probe.value.lon, `EPSG:${resolved.epsg} point`, caveat);
       return { ok: true, map, datumCaveat: caveat };
     }
     // General path: any projected CRS with a proj4 definition (national grids
@@ -268,15 +390,15 @@ export function resolveLocalToLonLat(
       return { ok: false, reason: lonLatDatumRefusal(resolved.epsg) };
     }
     const toWgs84 = proj4(def, WGS84_LONLAT);
-    let originOk = false;
+    let originLon = Number.NaN;
     try {
       const o = toWgs84.forward([ox, oy]);
-      originOk = Number.isFinite(o[0]) && Number.isFinite(o[1]);
+      if (Number.isFinite(o[1])) originLon = o[0];
     } catch {
-      originOk = false;
+      originLon = Number.NaN;
     }
-    if (!originOk) return { ok: false, reason: LONLAT_UNSUPPORTED_CRS };
-    const map = withCaveat((p) => {
+    if (!Number.isFinite(originLon)) return { ok: false, reason: LONLAT_UNSUPPORTED_CRS };
+    const map = projectedMapper((p) => {
       let out: number[];
       try {
         out = toWgs84.forward([p[0] + ox, p[1] + oy]);
@@ -290,12 +412,35 @@ export function resolveLocalToLonLat(
           `EPSG:${resolved.epsg} reprojected to a non-finite lon/lat`,
         );
       }
-      checkedLonLat(out[0], out[1], `EPSG:${resolved.epsg} point`);
       return [out[0], out[1], p[2] + oz];
-    }, caveat);
+    }, originLon, `EPSG:${resolved.epsg} point`, caveat);
     return { ok: true, map, datumCaveat: caveat };
   }
   return { ok: false, reason: LONLAT_UNSUPPORTED_CRS };
+}
+
+/**
+ * The CRS and datum gates of {@link resolveLocalToLonLat} without an origin:
+ * the refusal a scan in this CRS gets whatever its position, or null when the
+ * CRS itself converts. A projected CRS that converts can still be refused for
+ * an origin outside its grid; only the full resolver checks that.
+ */
+export function lonLatCrsRefusal(resolved: ResolvedCrs | null): string | null {
+  const noFrame = localOrUnknownRefusal(resolved);
+  if (noFrame || !resolved) return noFrame ?? LONLAT_NO_CRS;
+  if (resolved.kind === 'geographic') {
+    const gate = datumNote(resolved.epsg);
+    return gate.ok ? null : gate.reason;
+  }
+  if (resolved.kind !== 'projected') return LONLAT_UNSUPPORTED_CRS;
+  const family = resolved.epsg != null ? epsgDatumFamily(resolved.epsg) : null;
+  if (family === 'NAD27') return lonLatDatumRefusal(resolved.epsg);
+  if (resolved.epsg != null && decodeUtmEpsg(resolved.epsg)) return null;
+  const def = resolved.epsg != null ? epsgToProj4(resolved.epsg) : null;
+  if (!def) return LONLAT_UNSUPPORTED_CRS;
+  const datumType = (new proj4.Proj(def) as unknown as { datum?: { datum_type?: number } }).datum?.datum_type;
+  if (datumType === PJD_NODATUM && family !== 'WGS84') return lonLatDatumRefusal(resolved.epsg);
+  return null;
 }
 
 /**
@@ -313,21 +458,35 @@ export function makeLocalToLonLat(
 /**
  * The Analyse panel's lon/lat context for a scan: the render-local mapper, a
  * WORLD (origin-restored) wrapper that carries the same datum caveat, or the
- * mapper's refusal. Empty when there is no origin or CRS yet.
+ * mapper's refusal. Empty when there is no origin or CRS yet. With
+ * `sharedFrame` (the origin is withheld because the layers disagree) it
+ * carries the shared-frame refusal; with `anchorNotAnalysed` (the active scan
+ * is not the scan read), the refusal whose step fits where the scan analysed
+ * is now (`anchorStep`).
  */
 export function lonLatMapContext(
   resolved: ResolvedCrs | null,
   origin: readonly number[] | null,
+  opts: { readonly sharedFrame?: boolean; readonly anchorNotAnalysed?: boolean; readonly anchorStep?: AnchorStep | null } = {},
 ): {
   localToLonLat?: LocalToLonLatSourceZ;
   worldToLonLat?: LocalToLonLatSourceZ;
   lonLatRefusal?: string;
 } {
+  // The origin is withheld when the scan shares a project frame with other
+  // loaded scans. A CRS that would be refused on its own gives that reason
+  // (opening the scan alone would not help); only a CRS that converts is
+  // refused for the shared frame.
+  // The active scan's CRS says nothing about another scan's surface.
+  if (opts.anchorNotAnalysed) return { lonLatRefusal: ANCHOR_STEP_REFUSAL[opts.anchorStep ?? 'run'] };
+  if (opts.sharedFrame && resolved) return { lonLatRefusal: lonLatCrsRefusal(resolved) ?? LONLAT_SHARED_FRAME };
   if (!origin || !resolved) return {};
   const o: [number, number, number] = [origin[0] ?? 0, origin[1] ?? 0, origin[2] ?? 0];
   const r = resolveLocalToLonLat(resolved, o);
   if (!r.ok) return { lonLatRefusal: r.reason };
   const local = r.map;
-  const world = withCaveat((p) => local([p[0] - o[0], p[1] - o[1], p[2] - o[2]]), r.datumCaveat);
+  const shift = (p: readonly [number, number, number]): [number, number, number] => [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+  const cont = local.continuous;
+  const world = withCaveat((p) => local(shift(p)), r.datumCaveat, cont ? (p) => cont(shift(p)) : undefined);
   return { localToLonLat: local, worldToLonLat: world };
 }

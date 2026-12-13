@@ -23,6 +23,8 @@ import { CELL_FLAT, CELL_NODATA, CELL_OUTLET, CELL_ROUTED, CELL_SINK } from '../
 import type { AccumulationResult } from '../src/simulation/flowPulse/flowAccumulation';
 import type { D8Result } from '../src/simulation/flowPulse/d8Flow';
 import type { FlowGrid } from '../src/simulation/flowPulse/flowTypes';
+import { FLOW_PULSE_DEFAULTS, runFlowPulse } from '../src/simulation/flowPulse/flowPulseRunner';
+import { FLOW_PROJECTED_SCALE, FLOW_TEST_IDENTITY, flowDtmOf } from './helpers/flowFixtures';
 
 describe('clampCell / moveCursor', () => {
   it('rounds and clamps into the grid', () => {
@@ -112,7 +114,7 @@ describe('describeCell / cellAnnouncement', () => {
   it('reports status, upstream cells and area for a readable cell, withholding elevation with no reference', () => {
     const report = describeCell(grid, routed, accumulation, areaM2, { col: 1, row: 0 });
     expect(report).toEqual({
-      col: 1, row: 0, readable: true, elevation: null, elevationUnit: 'unknown', status: 'outlet',
+      col: 1, row: 0, readable: true, elevation: null, elevationUnit: 'unknown', filledTo: null, status: 'outlet',
       upstreamCells: 2, contributingAreaM2: 2,
     });
     expect(cellAnnouncement(report)).toBe(
@@ -164,5 +166,40 @@ describe('describeCell / cellAnnouncement', () => {
     });
     expect(report.elevation).toBeNull();
     expect(report.elevationUnit).toBe('unknown');
+  });
+});
+
+describe('describeCell over a filled pit', () => {
+  // A channel down column 3 that falls 0.1 m a row to the south edge, with a
+  // 1 m pit at row 10. The fill raises the pit to its spill level, 10.9 m.
+  const W = 7;
+  const H = 21;
+  const PIT = 10 * W + 3;
+  const dtm = flowDtmOf(Array.from({ length: H }, (_, r) => Array.from({ length: W }, (_, c) => (
+    10 + 0.1 * r + 0.5 * Math.abs(c - 3) - (r === 10 && c === 3 ? 1 : 0)
+  ))));
+  const run = runFlowPulse(dtm, FLOW_PROJECTED_SCALE, { ...FLOW_PULSE_DEFAULTS }, FLOW_TEST_IDENTITY);
+  if (!run.ok) throw new Error(run.reason);
+  const ref = { originZ: 100, unitLabel: 'm' } as const;
+  const ground = { z: dtm.z, filled: run.filled };
+
+  it('reports the ground height of the pit and the height it was filled to', () => {
+    expect(run.filled![PIT]).toBe(1);
+    const report = describeCell(run.grid, run.routed, run.accumulation, null, cellAt(W, PIT), ref, ground);
+    expect(report.elevation).toBeCloseTo(110, 4);
+    expect(report.filledTo).toBeCloseTo(110.9, 4);
+    expect(cellAnnouncement(report)).toMatch(/^Column 3, row 10, elevation 110\.00 m, filled to 110\.90 m, /);
+  });
+
+  it('adds no fill figure on a cell the fill did not raise', () => {
+    const report = describeCell(run.grid, run.routed, run.accumulation, null, { col: 3, row: 5 }, ref, ground);
+    expect(report.filledTo).toBeNull();
+    expect(cellAnnouncement(report)).toMatch(/^Column 3, row 5, elevation 110\.50 m, routed, /);
+  });
+
+  it('reads the filled surface when no ground heights are passed', () => {
+    const report = describeCell(run.grid, run.routed, run.accumulation, null, cellAt(W, PIT), ref);
+    expect(report.elevation).toBeCloseTo(110.9, 4);
+    expect(report.filledTo).toBeNull();
   });
 });

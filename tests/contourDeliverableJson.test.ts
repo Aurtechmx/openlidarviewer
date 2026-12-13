@@ -82,6 +82,24 @@ describe('validationDeliverableJson', () => {
     expect(JSON.stringify(j)).not.toContain('NaN');
   });
 
+  it('says the strata and the refit caveats describe the training refit surface, not the delivered DTM', () => {
+    // The refit's empty-cell count read as a clash with the package's 100 %
+    // measured support. Its caveats now sit apart, under a stated surface.
+    const refit = ['3,978 of 66,049 grid cells hold no ground returns'];
+    const j = validationDeliverableJson(report({
+      warnings: ['near-flat areas excluded', ...refit],
+      refitWarnings: refit,
+    }));
+    expect(j.schemaVersion).toBe(4);
+    expect(j.warnings).toEqual(['near-flat areas excluded']);
+    expect(j.trainingSurfaceWarnings).toEqual(refit);
+    expect(String(j.strataSurface)).toMatch(/perBand, perSlopeBand, perZone and trainingSurfaceWarnings describe the surface the hold-out refits from the training returns/);
+    expect(String(j.strataSurface)).toMatch(/do not describe the delivered DTM/);
+    // A report from before the split keeps its warnings whole.
+    expect(validationDeliverableJson(report()).warnings).toEqual(['near-flat areas excluded']);
+    expect(validationDeliverableJson(report()).trainingSurfaceWarnings).toEqual([]);
+  });
+
   it('omits the raw calibration samples (a deliverable, not a fit input)', () => {
     const j = validationDeliverableJson(
       report({ samples: [{ confidence: 50, absError: 0.1 }] } as Partial<ValidationReport>),

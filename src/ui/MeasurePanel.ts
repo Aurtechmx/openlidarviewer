@@ -7,8 +7,11 @@
  * computes the summaries; the panel renders them and reports intents back.
  */
 
+import type { ProfileExportContext } from './profilePdfInput';
+import { sourceRecordText } from '../model/sourceRecord';
 import { classifyLoadError, reportChunkFailure } from '../app/staleChunkReload';
 import { el, focusIfLost } from './dom';
+import { readingValue, savedDot } from './measureRowParts';
 import { openResultFocus } from './ResultFocus';
 import { triggerDownload } from '../io/download';
 // Guarded localStorage access — bare getItem/setItem throws in sandboxed
@@ -19,7 +22,9 @@ import { PROFILE_CHART_ASSUMED_BOX, profileVexChipLabel, readProfileVex, PROFILE
 // lazyChunks.ts (excluded from the live source-transform) so its literal is
 // never scrambled. Importing the thunk pulls nothing heavy into the shell.
 import { loadProfileExport } from '../lazyChunks';
+import { exportRefusalNote, exportRefusalText, setExportRefusalNote } from './exportRefusalNote';
 import type { ProfileSheetExtras } from '../render/measure/profileSheetStyled';
+import type { GroundComparison } from '../render/measure/groundComparisonDisplay';
 import type { ProfileSheetFields } from '../model/deliverableFields';
 import type { MeasurementSummary, ProfileResampleParams } from '../render/measure/MeasureController';
 import {
@@ -41,6 +46,7 @@ import {
   profileStationRows,
   profileSummaryRows,
   type ProfileStationRow,
+  type ProfileSummaryRow,
 } from '../render/measure/profileSummary';
 // What surface a profile's heights are measured from. `profileDatumKnown`
 // answers a different question — whether the loaded clouds share a render
@@ -70,7 +76,7 @@ import {
   GEOGRAPHIC_CRS_MEASURE_NOTICE,
   VOLUME_ESTIMATE_NOTICE,
 } from '../render/measure/format';
-import { SLANT_NOTE, breakdownParts } from './measureBreakdownRow';
+import { PROFILE_BASIS_NOTE, SLANT_NOTE, breakdownParts } from './measureBreakdownRow';
 // Measurement context state — every displayed value states what kind of
 // number it is (viewer measurement with a resolved datum / approximate
 // scene-local figure / no shared basis), so a screenshot of the panel can
@@ -84,7 +90,7 @@ import {
   VERTICAL_UNIT_BORROWED_NOTE,
   type MeasureSceneContext,
 } from '../render/measure/measureConfidence';
-import { actionTitle } from './actionDescriptors';
+import { SAVE_SESSION_HINT, actionTitle } from './actionDescriptors';
 // B7/B8 (v0.4.5) — sampler-control defaults + bounds, read from the sampler
 // module so the inputs, the controller clamp and the tests share one rule.
 import {
@@ -237,6 +243,11 @@ function safeFileName(name: string): string {
   return name.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'measurement';
 }
 
+/** A profile summary value, with the row's reason under it when it has one. */
+function summaryValue(className: string, row: ProfileSummaryRow): HTMLElement {
+  return el('dd', { className, text: row.value }, row.note ? [el('div', { className: 'olv-mp-summary-note', text: row.note })] : []);
+}
+
 /** Hooks the panel calls back into. */
 export interface MeasurePanelCallbacks {
   /** Delete the measurement with this id. */
@@ -278,16 +289,9 @@ export interface MeasurePanelCallbacks {
    * host from the CRS service AT EXPORT TIME, so a late CRS confirmation or
    * user override is reflected on the sheet. Optional; when absent (or when
    * the scan is local/unknown) the PDF keeps its honest
-   * "— (not georeferenced)" fallback.
+   * "not georeferenced" fallback.
    */
-  getProfileExportContext?: (id: string) => {
-    crs: string | null;
-    verticalDatum: string | null;
-    /** The base name of the scan the profile was measured on; names the exported files and the sheet's project. */
-    scanName?: string | null;
-    /** The source cannot be settled: the export is withheld with this sentence. */
-    refused?: string;
-  };
+  getProfileExportContext?: (id: string) => ProfileExportContext;
   /** Ground and elevation permissions from the profile's own measurement frame. */
   getProfileExportFrame?: (id: string) => { readonly geographic: boolean; readonly verticalRefused: boolean } | null;
   /**
@@ -320,8 +324,10 @@ export interface MeasurePanelCallbacks {
    * dock, a stage or a Viewer is.
    */
   openProfileWorkbench?: (summary: MeasurementSummary) => Promise<boolean>;
-  /** Box rows only: copy this box into the Clip tool as a keep-inside region. */
-  onUseAsClip?: (id: string) => void;
+  /** Box rows only: copy this box into the Clip tool. Area rows only: analyse the area from the source. */
+  onUseAsClip?: (id: string) => void; readonly onAnalyseArea?: (id: string) => void; readonly analyseAreaOff?: string; readonly onCheckAreaReceipt?: () => void;
+  /** The profile's ground comparison the workbench still holds, for the sheet. */
+  readonly getProfileGroundComparison?: (id: string) => GroundComparison | null;
 }
 
 /**
@@ -383,6 +389,8 @@ export class MeasurePanel {
   private readonly _chainResult: HTMLElement;
   /** Most recently rendered summaries — used by the chain redraw path. */
   private _summaries: MeasurementSummary[] = [];
+  /** Rows whose trust reasons are open; a row rebuild keeps them open. */
+  private readonly _trustOpen = new Set<string>();
   /** Persistent geographic-CRS caveat, toggled via {@link setGeographicNotice}. */
   private readonly _geoNotice: HTMLElement;
   /** Whether the active CRS is geographic, as last set by {@link setGeographicNotice}. */
@@ -428,22 +436,19 @@ export class MeasurePanel {
       fileInput.value = ''; // let the same file be re-picked
     });
     const exportBtn = el('button', {
-      className: 'olv-mp-action',
+      className: 'olv-mp-action olv-lt-quiet',
       text: actionTitle('session.export'),
       // The .olvsession file is useful standalone: plain JSON with measurement
-      // coordinates, annotation text and named views, kept on the device. It
-      // stores no per-point classes, so the tooltip says class edits need LAS.
-      title:
-        'Save measurements, annotations, views, camera, render settings ' +
-        'and the class filter. Class edits are not stored: export LAS ' +
-        'at display resolution to keep them.',
+      // coordinates, annotation text and named views, kept on the device. The
+      // class changes of a loaded scan go in it when they fit.
+      title: SAVE_SESSION_HINT,
     });
     exportBtn.addEventListener('click', () => {
       exportBtn.blur();
       this._cb.onExport();
     });
     const importBtn = el('button', {
-      className: 'olv-mp-action',
+      className: 'olv-mp-action olv-lt-quiet',
       text: actionTitle('session.open'),
       title:
         'Open a saved .olvsession to restore measurements, annotations, views, ' +
@@ -458,15 +463,17 @@ export class MeasurePanel {
     // v0.3.9 — Chain toggle. Surfaces a per-row checkbox + a header bar
     // with operation/dimension chip rails and a live aggregate result.
     const chainBtn = el('button', {
-      className: 'olv-mp-action',
+      className: 'olv-mp-action olv-lt-quiet',
       text: 'Chain',
       title:
-        'Aggregate selected measurements — sum / average / min / max across length, area, volume, height, grade, or angle.',
+        'Aggregate selected measurements: sum / average / min / max across length, area, volume, height, grade, or angle.',
     });
+    chainBtn.setAttribute('aria-pressed', 'false');
     chainBtn.addEventListener('click', () => {
       chainBtn.blur();
       this._chainOn = !this._chainOn;
       chainBtn.classList.toggle('olv-mp-action-active', this._chainOn);
+      chainBtn.setAttribute('aria-pressed', String(this._chainOn));
       this._chainBar.classList.toggle('olv-hidden', !this._chainOn);
       this._renderList();
       this._recomputeChain();
@@ -791,22 +798,29 @@ export class MeasurePanel {
   private async _exportProfilePdf(
     s: MeasurementSummary,
     btn: HTMLButtonElement,
+    note?: HTMLElement,
   ): Promise<void> {
     if (!s.profileChart || s.profileChart.length < 2) return;
     const label = btn.textContent ?? 'Export PDF';
     btn.disabled = true;
     btn.textContent = 'Exporting…';
+    setExportRefusalNote(note, null);
     try {
       await this._buildProfileSheet(s, btn);
     } catch (err) {
-      console.error('OpenLiDARViewer: profile PDF export failed.', err);
-      if (classifyLoadError(err) === 'stale-chunk') reportChunkFailure('PDF export');
-      btn.textContent = 'Export failed';
-      setTimeout(() => {
-        btn.textContent = label;
-        btn.disabled = false;
-      }, 1800);
-      return;
+      // A refusal is a sentence to act on: it goes on the line under the button.
+      const refused = exportRefusalText(err);
+      if (refused && note) setExportRefusalNote(note, refused);
+      else {
+        console.error('OpenLiDARViewer: profile PDF export failed.', err);
+        if (classifyLoadError(err) === 'stale-chunk') reportChunkFailure('PDF export');
+        btn.textContent = 'Export failed';
+        setTimeout(() => {
+          btn.textContent = label;
+          btn.disabled = false;
+        }, 1800);
+        return;
+      }
     }
     btn.textContent = label;
     btn.disabled = false;
@@ -836,6 +850,7 @@ export class MeasurePanel {
     await exportProfileSheet({
       capture, fields: owner?.sheet, draftOwner: owner, saveFields: (f) => this._cb.onProfileSheet?.(s.id, f),
       extras: (now) => this._cb.getProfileSheetExtras?.(now.id, now) ?? Promise.resolve(null), download: triggerDownload, returnFocusTo: from,
+      groundComparison: (now) => this._cb.getProfileGroundComparison?.(now.id) ?? null,
     });
   }
 
@@ -862,13 +877,6 @@ export class MeasurePanel {
     });
   }
 
-  /**
-   * Download the profile's station data as a CSV (station, chainage, ground
-   * height, corridor point count, grade-to-next), in the active unit
-   * system. Synchronous — the builder is pure string assembly, so unlike the
-   * PDF there is no chunk to load and no busy state to manage. v0.4.5,
-   * closing the "no profile CSV, station table PDF-only" audit gap.
-   */
   /** The panel's unit system, or `unverified` when the scan's horizontal unit is unknown. */
   private _displayUnits(s: MeasurementSummary): DisplayUnits {
     if (s.unitUnverified) return 'unverified';
@@ -888,6 +896,22 @@ export class MeasurePanel {
     return this._displayUnits(s) !== 'unverified' && !geographic && !verticalRefused;
   }
 
+  /** A profile's Export PDF button and the line under it that says a refusal, wired to export the sheet. */
+  private _profilePdfButton(s: MeasurementSummary): { readonly button: HTMLButtonElement; readonly note: HTMLElement } {
+    const button = el('button', {
+      className: 'olv-mp-profile-pdf',
+      text: 'Export PDF',
+      title: `Export ${s.name} as a scaled profile sheet (PDF)`,
+      ariaLabel: `Export profile ${s.name} as PDF`,
+    });
+    const note = exportRefusalNote();
+    button.addEventListener('click', () => {
+      button.blur();
+      void this._exportProfilePdf(s, button, note);
+    });
+    return { button, note };
+  }
+
   /** Disable a profile CSV button, with the reason as its tooltip, when the export is refused. */
   private _applyCsvRefusal(button: HTMLButtonElement, s: MeasurementSummary): void {
     const refusal = this._profileFrameRefusal(s) ?? this._cb.getProfileExportContext?.(s.id).refused;
@@ -896,6 +920,12 @@ export class MeasurePanel {
     button.title = refusal;
   }
 
+  /**
+   * Download the profile's station data as a CSV (station, chainage, ground
+   * height, corridor point count, grade-to-next), in the active unit
+   * system. Synchronous: the builder is pure string assembly, so unlike the
+   * PDF there is no chunk to load and no busy state to manage.
+   */
   private _exportProfileCsv(s: MeasurementSummary): void {
     if (!s.profileChart || s.profileChart.length < 2) return;
     if (this._profileFrameRefusal(s)) return;
@@ -987,11 +1017,11 @@ export class MeasurePanel {
           className: 'olv-rf-stats',
           ariaLabel: `Profile summary for ${s.name}`,
         });
-        for (const row of profileSummaryRows(computeProfileSummary(samples), system, reference)) {
+        for (const row of profileSummaryRows(computeProfileSummary(samples), system, reference, s.profileFoot, s.profilePickedRiseM)) {
           stats.append(
             el('div', { className: 'olv-rf-stat' }, [
               el('dt', { className: 'olv-rf-stat-label', text: row.label }),
-              el('dd', { className: 'olv-rf-stat-value', text: row.value }),
+              summaryValue('olv-rf-stat-value', row),
             ]),
           );
         }
@@ -1022,7 +1052,7 @@ export class MeasurePanel {
           container.append(
             el('div', {
               className: 'olv-mp-chart-caveat',
-              text: 'Resident-node analysis only — profile may refine as streaming loads.',
+              text: 'Resident-node analysis only: profile may refine as streaming loads.',
             }),
           );
         }
@@ -1045,18 +1075,9 @@ export class MeasurePanel {
           csvBtn.blur();
           this._exportProfileCsv(s);
         });
-        const pdfBtn = el('button', {
-          className: 'olv-mp-profile-pdf',
-          text: 'Export PDF',
-          title: `Export ${s.name} as a scaled profile sheet (PDF)`,
-          ariaLabel: `Export profile ${s.name} as PDF`,
-        });
-        pdfBtn.addEventListener('click', () => {
-          pdfBtn.blur();
-          void this._exportProfilePdf(s, pdfBtn);
-        });
+        const { button: pdfBtn, note: pdfNote } = this._profilePdfButton(s);
         this._applyCsvRefusal(pdfBtn, s);
-        container.append(el('div', { className: 'olv-rf-actions' }, [csvBtn, pdfBtn]));
+        container.append(el('div', { className: 'olv-rf-actions' }, [csvBtn, pdfBtn]), pdfNote);
       },
     });
   }
@@ -1093,7 +1114,7 @@ export class MeasurePanel {
     const corrInput = el('input', {
       className: 'olv-mp-sampler-input',
       title:
-        'Corridor half-width on each side of the line — points beyond it are ' +
+        'Corridor half-width on each side of the line: points beyond it are ' +
         'ignored. Wider smooths; narrower follows micro-relief.',
       ariaLabel: `Corridor half-width (${unitLabel})`,
     }) as HTMLInputElement;
@@ -1122,7 +1143,7 @@ export class MeasurePanel {
 
     const cntSelect = el('select', {
       className: 'olv-mp-sampler-input',
-      title: 'Bins along the line — more bins resolve shorter features.',
+      title: 'Bins along the line: more bins resolve shorter features.',
       ariaLabel: 'Sample count',
     }) as HTMLSelectElement;
     for (const n of PROFILE_SAMPLE_COUNT_OPTIONS) {
@@ -1209,7 +1230,7 @@ export class MeasurePanel {
       el('summary', {
         className: 'olv-mp-sampler-summary',
         text: caption,
-        title: 'The sampling parameters that shaped this chart — open to adjust.',
+        title: 'Sampling settings used for this chart. Open to adjust them.',
       }),
       body,
     ]);
@@ -1379,21 +1400,36 @@ export class MeasurePanel {
       );
       return;
     }
+    // A redraw keeps focus on the same control: the rows are rebuilt, so the
+    // focused chart is found again by its focus key.
+    const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    const focused = active && typeof this._list.contains === 'function' && this._list.contains(active)
+      ? active.dataset?.focusKey
+      : undefined;
     this._list.replaceChildren(...this._summaries.map((s) => this._row(s)));
+    if (focused) {
+      const again = [...this._list.querySelectorAll<HTMLElement>('[data-focus-key]')].find((e) => e.dataset?.focusKey === focused);
+      again?.focus({ preventScroll: true });
+    }
   }
 
   private _row(s: MeasurementSummary): HTMLElement {
-    const dot = el('span', { className: 'olv-mp-kind', title: s.kind });
+    const dot = savedDot(s.kind);
 
     const name = el('input', {
       className: 'olv-mp-name',
       title: 'Type to rename this measurement',
+      ariaLabel: 'Measurement name',
     });
     name.value = s.name;
     let committed = s.name; // a rename does not rebuild the row, so s.name goes stale
 
-    const value = el('span', { className: 'olv-mp-value', text: s.value });
+    // Each figure with its unit is one unbroken part, so a narrow panel wraps
+    // the value between figures and never inside one.
+    const value = readingValue(s.value);
     if (s.lineMetrics) value.title = SLANT_NOTE;
+    // An area headline is the ring's plane area; the breakdown and the scene label also give the map area.
+    const valueKind = s.kind === 'area' && s.areaMetrics ? el('span', { className: 'olv-mp-value-kind', text: 'plane' }) : null;
 
     const del = el('button', {
       className: 'olv-mp-del',
@@ -1408,18 +1444,34 @@ export class MeasurePanel {
     // Chain mode adds a leading checkbox so the user can mark which
     // measurements feed the aggregate. Owned by the panel — the
     // controller is informed only at aggregate time.
-    const children: HTMLElement[] = [dot, name, value, del];
+    const children: HTMLElement[] = [dot, name, value, ...(valueKind ? [valueKind] : []), del];
     const onCopy = this._cb.onCopy;
     if (onCopy) {
-      const copy = el('button', { className: 'olv-mp-profile-pdf olv-mp-copy', text: 'Copy', title: 'Copy this result, with its caveat, to the clipboard', ariaLabel: `Copy ${s.name}` });
+      const copy = el('button', { className: 'olv-mp-profile-pdf olv-mp-copy olv-lt-quiet', text: 'Copy', title: 'Copy this result, with its caveat, to the clipboard', ariaLabel: `Copy ${s.name}` });
       copy.addEventListener('click', () => onCopy(s.id)); named.push([copy, 'Copy']);
       children.splice(children.indexOf(del), 0, copy);
     }
-    const onClip = this._cb.onUseAsClip;
-    if (s.kind === 'box' && onClip) {
-      const clip = el('button', { className: 'olv-mp-profile-pdf olv-mp-use-clip', text: 'Clip', title: 'Use as clipping region', ariaLabel: `Use ${s.name} as clipping region` });
-      clip.addEventListener('click', () => onClip(s.id));
-      children.splice(children.indexOf(del), 0, clip);
+    // A plotted profile opens in the Profile Workbench from its row, not only from the button under its chart.
+    if (this._cb.openProfileWorkbench && s.kind === 'profile' && s.profileChart !== undefined && s.profileChart.length >= 2) {
+      const wb = el('button', { className: 'olv-mp-profile-pdf olv-mp-row-workbench olv-lt-quiet', text: 'Workbench', title: 'Open this profile in the Profile Workbench', ariaLabel: `Workbench: ${s.name}` });
+      wb.addEventListener('click', () => this._openProfileFocus(s, wb)); named.push([wb, 'Workbench:']);
+      children.splice(children.indexOf(del), 0, wb);
+    }
+    // An area's own actions sit on a line under the headline: beside the name,
+    // value and Copy they pushed the row past the panel edge, out of reach.
+    const areaActions: HTMLElement[] = [];
+    const box = s.kind === 'box'; const act = box ? this._cb.onUseAsClip : s.kind === 'area' ? this._cb.onAnalyseArea : undefined;
+    if (act) {
+      const clip = el('button', { className: `olv-mp-profile-pdf olv-lt-quiet ${box ? 'olv-mp-use-clip' : 'olv-mp-analyse-area'}`, text: box ? 'Clip' : 'Analyse this area', title: box ? 'Use as clipping region' : this._cb.analyseAreaOff ?? 'Read every point inside this polygon from the COPC file and analyse it', ariaLabel: box ? `Use ${s.name} as clipping region` : `Analyse the area of ${s.name}` });
+      if (!box && this._cb.analyseAreaOff) clip.setAttribute('aria-disabled', 'true'); // still clickable: it says why
+      clip.addEventListener('click', () => act(s.id));
+      if (box) children.splice(children.indexOf(del), 0, clip); else areaActions.push(clip);
+    }
+    const receipt = s.kind === 'area' ? this._cb.onCheckAreaReceipt : undefined;
+    if (receipt) {
+      const b = el('button', { className: 'olv-mp-profile-pdf olv-mp-check-receipt olv-lt-quiet', text: 'Check a receipt', title: 'Open an area receipt and repeat it on the open COPC scan', ariaLabel: 'Check an area receipt against the open scan' });
+      b.addEventListener('click', () => receipt());
+      areaActions.push(b);
     }
     if (this._chainOn) {
       const check = el('input', {
@@ -1435,11 +1487,14 @@ export class MeasurePanel {
       });
       children.unshift(check);
     }
-    // Per-measurement honesty badge (#2): a red/yellow/green trust dot whose
-    // tooltip is the "show me why" — the caption plus every reason that shaped
-    // the grade. A non-presentable (void-endpoint) measurement also de-emphasises
+    // Per-measurement honesty badge (#2): a red/yellow/green trust dot. It is a
+    // button that opens the "show me why" in a line under the row (the caption
+    // plus every reason that shaped the grade), since a tooltip never shows on
+    // touch. A non-presentable (void-endpoint) measurement also de-emphasises
     // its number so the figure is never presented as an authoritative survey
     // value the data can't support.
+    let trustWhy: HTMLElement | null = null;
+    let trustDot: HTMLElement | null = null;
     if (s.trust) {
       const t = s.trust;
       let colour: string;
@@ -1450,27 +1505,49 @@ export class MeasurePanel {
       } else {
         colour = '#d64c40';
       }
-      const badge = el('span', {
+      const badge = el('button', {
         className: `olv-mp-trust olv-mp-trust-${t.grade}`,
+        type: 'button',
         text: '●',
         title: [t.caption, ...t.reasons.map((r) => `• ${r}`)].join('\n'),
-        ariaLabel: `Trust ${t.grade}: ${t.caption}`,
+        ariaLabel: `Trust ${t.grade}: ${t.caption}. Show why`,
       });
       badge.style.color = colour;
-      badge.style.cursor = 'help';
+      const why = el('div', { className: 'olv-mp-trust-why', text: [t.caption, ...t.reasons].join(' · ') });
+      const setOpen = (open: boolean): void => {
+        why.hidden = !open;
+        badge.setAttribute('aria-expanded', String(open));
+        if (open) this._trustOpen.add(s.id); else this._trustOpen.delete(s.id);
+      };
+      setOpen(this._trustOpen.has(s.id));
+      badge.addEventListener('click', () => setOpen(!this._trustOpen.has(s.id)));
+      trustWhy = why;
+      trustDot = badge;
       if (!t.presentable) {
         value.style.opacity = '0.55';
         value.style.textDecoration = 'underline dotted';
         value.title = value.title ? `${value.title}\n${t.caption}` : t.caption;
       }
       // Insert just after the value so the dot reads as the number's verdict.
-      children.splice(children.indexOf(value) + 1, 0, badge);
+      children.splice(children.indexOf(valueKind ?? value) + 1, 0, badge);
     }
 
     // A profile row with a chart is removed by its labelled "Clear profile" button.
     const charted = s.kind === 'profile' && s.profileChart !== undefined && s.profileChart.length >= 2;
-    const headRow = el('div', { className: 'olv-mp-row' }, charted ? children.filter((c) => c !== del) : children);
+    if (s.sourceRecord) {
+      const text = sourceRecordText(s.sourceRecord);
+      children.splice(children.indexOf(name) + 1, 0, el('span', { className: 'olv-ap-link', text: s.sourceRecord.basis === 'differs' ? 'Other revision' : 'Source not confirmed', title: text, ariaLabel: text }));
+    }
+    // The value, its "plane" chip and its trust dot are one item of the row:
+    // they stay together when the row wraps in a narrow panel.
+    const reading = el('span', { className: 'olv-mp-reading' }, [value, ...(valueKind ? [valueKind] : []), ...(trustDot ? [trustDot] : [])]);
+    const laid = children.filter((c) => c !== valueKind && c !== trustDot && !(charted && c === del)).map((c) => (c === value ? reading : c));
+    const headRow = el('div', { className: 'olv-mp-row' }, laid);
     headRow.setAttribute('data-measurement-id', s.id);
+    const head: HTMLElement[] = trustWhy ? [headRow, trustWhy] : [headRow];
+    // A profile headline is read between the picked points; the line says so and gives the horizontal length.
+    if (s.profileNote) head.push(el('div', { className: 'olv-mp-breakdown', text: s.profileNote, title: PROFILE_BASIS_NOTE }));
+    if (areaActions.length > 0) head.push(el('div', { className: 'olv-mp-row-action olv-mp-area-actions' }, areaActions));
 
     // Measurement-context line: what kind of number the value above it is.
     // Complements the per-endpoint trust dot (which grades the DATA under the
@@ -1515,7 +1592,7 @@ export class MeasurePanel {
       breakdownEls.push(el('div', {
         className: 'olv-mp-breakdown olv-mp-base-level',
         text: s.volumeBaseLevel,
-        title: 'The horizontal plane cut and fill are measured against: the median of the outline\'s vertex heights, as an elevation when the scan has a datum.',
+        title: 'The horizontal plane cut and fill are measured against, as an elevation when the scan has a datum. The brackets name how it was chosen.',
       }));
     }
 
@@ -1565,6 +1642,8 @@ export class MeasurePanel {
       );
       chartWrap.setAttribute('role', 'button');
       chartWrap.tabIndex = 0;
+      // A panel opened from here gives focus back to this row's chart, even after a re-render.
+      chartWrap.dataset.focusKey = `profile-chart:${s.id}`;
       const openProfileFocus = (): void => this._openProfileFocus(s, chartWrap);
       chartWrap.addEventListener('click', openProfileFocus);
       chartWrap.addEventListener('keydown', (e) => {
@@ -1704,11 +1783,11 @@ export class MeasurePanel {
         className: 'olv-mp-profile-summary',
         ariaLabel: `Profile summary for ${s.name}`,
       });
-      for (const row of profileSummaryRows(summary, system, reference)) {
+      for (const row of profileSummaryRows(summary, system, reference, s.profileFoot, s.profilePickedRiseM)) {
         summaryList.append(
           el('div', { className: 'olv-mp-summary-row' }, [
             el('dt', { className: 'olv-mp-summary-label', text: row.label }),
-            el('dd', { className: 'olv-mp-summary-value', text: row.value }),
+            summaryValue('olv-mp-summary-value', row),
           ]),
         );
       }
@@ -1746,7 +1825,7 @@ export class MeasurePanel {
         el('summary', {
           className: 'olv-mp-stations-summary',
           text: `Station table (${stationRows.length})`,
-          title: 'Exact station / chainage / elevation / grade values — the same rows the CSV exports.',
+          title: 'Exact station / chainage / elevation / grade values: the same rows the CSV exports.',
         }),
         el('div', { className: 'olv-mp-stations-wrap' }, [stationTable]),
         stationShowAll,
@@ -1775,7 +1854,7 @@ export class MeasurePanel {
         el('summary', {
           className: 'olv-mp-summary-sec-toggle',
           text: 'Summary',
-          title: 'Length, gain and steepest section — the glanceable profile headline.',
+          title: 'Length, gain and steepest section of the profile.',
         }),
         summaryList,
       ]);
@@ -1789,7 +1868,7 @@ export class MeasurePanel {
       // primary action; older profiles keep the same control, quieter.
       const workbenchCta = this._cb.openProfileWorkbench ? this._workbenchButton(s) : null;
       const children: HTMLElement[] = [
-        headRow,
+        ...head,
         confLine,
         chartWrap,
         vexStrip,
@@ -1806,7 +1885,7 @@ export class MeasurePanel {
         children.push(
           el('div', {
             className: 'olv-mp-chart-caveat',
-            text: 'Resident-node analysis only — profile may refine as streaming loads.',
+            text: 'Resident-node analysis only: profile may refine as streaming loads.',
           }),
         );
       }
@@ -1824,28 +1903,18 @@ export class MeasurePanel {
       // "Clear profile" under the chart is the row's one way to remove it: a
       // labelled button in the destructive rose vocabulary, in place of the
       // small `×` the other rows carry. Same controller delete callback.
-      // v0.4.0 Profile-as-Deliverable — a full-page PDF (scaled chart +
+      // A full-page PDF (scaled chart +
       // station/elevation/grade table + civil summary) an engineer can
       // print and measure off. pdf-lib is dynamic-imported on click so it
       // stays out of the initial bundle.
-      const pdfBtn = el('button', {
-        className: 'olv-mp-profile-pdf',
-        text: 'Export PDF',
-        title: `Export ${s.name} as a scaled profile sheet (PDF)`,
-        ariaLabel: `Export profile ${s.name} as PDF`,
-      });
-      pdfBtn.addEventListener('click', () => {
-        pdfBtn.blur();
-        void this._exportProfilePdf(s, pdfBtn);
-      });
-      // v0.4.5 — station-data CSV next to the PDF: the audit gap was "no
-      // profile CSV, station table PDF-only". Pure builder, synchronous, no
+      const { button: pdfBtn, note: pdfNote } = this._profilePdfButton(s);
+      // Station-data CSV next to the PDF. Pure builder, synchronous, no
       // lazy chunk needed.
       const csvBtn = el('button', {
         className: 'olv-mp-profile-pdf',
         text: 'CSV',
         title:
-          `Export ${s.name} station data as CSV — ` +
+          `Export ${s.name} station data as CSV: ` +
           'station, chainage, ground height, corridor point count, grade.',
         ariaLabel: `Export profile ${s.name} station data as CSV`,
       });
@@ -1871,7 +1940,7 @@ export class MeasurePanel {
         clearBtn.blur();
         this._cb.onDelete(s.id);
       });
-      children.push(clearAction);
+      children.push(clearAction, pdfNote);
       return el('div', { className: 'olv-mp-row-stack' }, children);
     }
 
@@ -1886,7 +1955,7 @@ export class MeasurePanel {
       if (s.volumeResidentOnly) {
         notes.push(el('div', {
           className: 'olv-mp-chart-caveat',
-          text: 'Resident-node analysis only — cut / fill may refine as streaming loads.',
+          text: 'Resident-node analysis only: cut / fill may refine as streaming loads.',
         }));
       }
       notes.push(el('div', {
@@ -1894,7 +1963,7 @@ export class MeasurePanel {
         text: VOLUME_ESTIMATE_NOTICE,
       }));
       return el('div', { className: 'olv-mp-row-stack' }, [
-        headRow,
+        ...head,
         confLine,
         ...breakdownEls,
         ...notes,
@@ -1902,7 +1971,7 @@ export class MeasurePanel {
     }
 
     return el('div', { className: 'olv-mp-row-stack' }, [
-      headRow,
+      ...head,
       confLine,
       ...breakdownEls,
     ]);
@@ -2157,7 +2226,7 @@ function renderProfileChart(
   if (!Number.isFinite(xMin)) {
     return el('div', {
       className: 'olv-mp-chart-empty',
-      text: 'No points near the profile line — try a denser scan area.',
+      text: 'No points near the profile line: try a denser scan area.',
     });
   }
 

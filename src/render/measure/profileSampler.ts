@@ -57,6 +57,7 @@ import type { LayerSpatialTransform } from '../../geo/ProjectSpatialFrame';
 import { placeBufferInto } from '../layerPlacement';
 import { NON_GROUND_CLASSES } from '../../terrain/ground/classificationFilter';
 import { buildProfileFrame, DEGENERATE_HORIZONTAL_LENGTH } from './profileGeometry';
+import { profileChainageFeedsStation, profileEndSlack } from './profileCorridor';
 import { isWithheld } from '../../science/withheldPolicy';
 import { quantileSorted } from '../../terrain/quantile';
 
@@ -105,10 +106,11 @@ export function assembleProfileBuffers(
 }
 
 /**
- * The method tag a sampled series records (`methodRegistry.ts`). v2 leaves
- * Withheld points out; a stored profile with no tag was sampled under v1.
+ * The method tag a sampled series records (`methodRegistry.ts`). v4 feeds a
+ * station only from points between the line ends; v2 leaves Withheld points
+ * out; a stored profile with no tag was sampled under v1.
  */
-export const PROFILE_SERIES_METHOD_TAG = 'olv.profile.corridor-percentile@2';
+export const PROFILE_SERIES_METHOD_TAG = 'olv.profile.corridor-percentile@4';
 
 /**
  * The buffer with its Withheld points removed, and how many there were.
@@ -446,6 +448,7 @@ export function sampleProfile(input: SampleProfileInput): ProfileSample[] {
 
   // a's horizontal anchor.
   const aH: Vec3 = frame.horizontalAnchor;
+  const endSlack = profileEndSlack(frame);
 
   const positions = input.positions;
   const n = positions.length / 3;
@@ -490,7 +493,13 @@ export function sampleProfile(input: SampleProfileInput): ProfileSample[] {
     const nearSq = pdx * pdx + pdy * pdy + pdz * pdz;
     if (nearSq > bandSq) continue;
 
-    // Bin index (clamped so the end caps hit the end bins).
+    // The corridor is a capsule, but only points between the line ends feed
+    // a station height. A cap point lies on ground before the start or past
+    // the end; on a slope it biases the first and last stations and invents
+    // a steep end segment.
+    if (!profileChainageFeedsStation(along, horizontalLen, endSlack)) continue;
+
+    // Bin index (clamped against rounding at the ends).
     let binIndex = Math.round(along / binStep);
     if (binIndex < 0) binIndex = 0;
     if (binIndex > samples - 1) binIndex = samples - 1;

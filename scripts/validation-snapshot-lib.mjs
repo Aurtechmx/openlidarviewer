@@ -290,11 +290,11 @@ export function newestChangelogEntry(text) {
 
 /**
  * The changelog section for a SPECIFIC version, as `{ version, date, body }`, or
- * null. The defect audit is a frozen event: `defect-registry.json` carries a
+ * null. The defect count is a frozen event: `defect-registry.json` carries a
  * `registryVersion`, and the prose describing its composition lives in that
  * version's changelog entry — not the newest one. Reading the composition from
  * the entry that states it, rather than from whatever entry is newest, is what
- * keeps the reconcile honest once the changelog advances past the audit.
+ * keeps the reconcile honest once the changelog advances past that release.
  */
 export function changelogEntryForVersion(text, version) {
   const re = new RegExp(
@@ -630,7 +630,7 @@ export function deriveSnapshot({ read, has, digest, listed, storedPathOf }) {
   if (registry != null) {
     const derived = derivedComposition(registry);
     // The composition prose lives in the changelog entry for the registry's own
-    // version (the frozen audit), not whatever entry is newest.
+    // version, not whatever entry is newest.
     const entry =
       changelog == null ? null : changelogEntryForVersion(changelog, registry.registryVersion);
     const declared = entry == null ? null : declaredComposition(entry.body);

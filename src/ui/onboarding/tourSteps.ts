@@ -61,7 +61,7 @@ export const DEFAULT_TOUR: readonly TourStep[] = [
     target: null,
     title: 'Welcome to OpenLiDARViewer',
     body:
-      'A quick tour of the main tools — about 30 seconds. Press Esc any time to skip.',
+      'A quick tour of the main tools: about 30 seconds. Press Esc any time to skip.',
     placement: 'center',
   },
   {
@@ -102,7 +102,7 @@ export const DEFAULT_TOUR: readonly TourStep[] = [
     target: null,
     title: 'Command palette',
     body:
-      'Press *Cmd-K* (Mac) or *Ctrl-K* to find any action by name — camera presets, themes, tool toggles, and more.',
+      'Press *Cmd-K* (Mac) or *Ctrl-K* to find any action by name.',
     placement: 'center',
   },
 ];

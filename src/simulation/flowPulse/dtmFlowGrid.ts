@@ -24,7 +24,7 @@
  */
 
 import { horizontalCellMetresXY } from '../../terrain/ground/horizontalScale';
-import { simulationInputBasis, type SimulationInputBasis } from '../simulationInputBasis';
+import { simulationInputBasis, type SimulationCoverage, type SimulationInputBasis } from '../simulationInputBasis';
 import type { DemRaster } from '../../terrain/ground/rasterizeDtm';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
 import type { FlowGrid } from './flowTypes';
@@ -109,7 +109,7 @@ export function dtmToFlowGrid(
       coverage: dem.coverage,
       withheldExcluded,
       horizontalScaleResolved: scale.resolved,
-      measuredCells,
+      readableCells: measuredCells,
       totalCells: n,
     }),
   };
@@ -148,7 +148,7 @@ export function terrainDtmToFlowGrid(
      * strided read of a large cloud spans the whole extent, so the grid's own
      * mode says 'full' for what was a sample.
      */
-    readonly coverage?: DtmGrid['coverageMode'];
+    readonly coverage?: SimulationCoverage;
   } = {},
 ): DtmFlowGrid {
   const policy = options.interpolated ?? 'route';
@@ -198,7 +198,7 @@ export function terrainDtmToFlowGrid(
       // The caller's declaration first, then what the gather stamped on the DTM.
       withheldExcluded: options.withheldExcluded ?? dtm.withheldExcluded ?? null,
       horizontalScaleResolved: scale.resolved,
-      measuredCells: readable,
+      readableCells: readable,
       interpolatedCells: interpolated,
       policyExcludedCells: policyExcluded,
       totalCells: n,

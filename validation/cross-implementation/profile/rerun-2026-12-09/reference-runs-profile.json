@@ -1,0 +1,60 @@
+{
+  "generatedBy": "scripts/run-profile-reference.mjs",
+  "runs": {
+    "ramp": {
+      "status": "ok",
+      "corridorSql": "SELECT CAST(ST_Line_Locate_Point(GeomFromText('LINESTRING(0 0,256 0)'), MakePoint(CAST(x AS REAL), CAST(y AS REAL))) * ST_Length(GeomFromText('LINESTRING(0 0,256 0)')) / 1 + 0.5 AS INTEGER) AS bin, z AS z FROM \"profile-ramp\" WHERE ST_Distance(GeomFromText('LINESTRING(0 0,256 0)'), MakePoint(CAST(x AS REAL), CAST(y AS REAL))) <= 2.5 AND ((CAST(x AS REAL) - (0)) * (256) + (CAST(y AS REAL) - (0)) * (0)) >= 0 AND ((CAST(x AS REAL) - (0)) * (256) + (CAST(y AS REAL) - (0)) * (0)) <= 65536",
+      "corridorCommandLine": "ogr2ogr -f CSV validation/cross-implementation/profile/rerun-2026-12-09/profile-ramp__corridor.csv validation/cross-implementation/profile/profile-ramp.csv -lco STRING_QUOTING=IF_NEEDED -dialect SQLITE -sql SELECT CAST(ST_Line_Locate_Point(GeomFromText('LINESTRING(0 0,256 0)'), MakePoint(CAST(x AS REAL), CAST(y AS REAL))) * ST_Length(GeomFromText('LINESTRING(0 0,256 0)')) / 1 + 0.5 AS INTEGER) AS bin, z AS z FROM \"profile-ramp\" WHERE ST_Distance(GeomFromText('LINESTRING(0 0,256 0)'), MakePoint(CAST(x AS REAL), CAST(y AS REAL))) <= 2.5 AND ((CAST(x AS REAL) - (0)) * (256) + (CAST(y AS REAL) - (0)) * (0)) >= 0 AND ((CAST(x AS REAL) - (0)) * (256) + (CAST(y AS REAL) - (0)) * (0)) <= 65536",
+      "quantileCommandLine": "Rscript validation/cross-implementation/profile/profile-quantile.R validation/cross-implementation/profile/rerun-2026-12-09/profile-ramp__corridor.csv validation/cross-implementation/profile/rerun-2026-12-09/profile-ramp__profile.csv 257 25,50",
+      "corridorOutput": "validation/cross-implementation/profile/rerun-2026-12-09/profile-ramp__corridor.csv",
+      "seriesOutput": "validation/cross-implementation/profile/rerun-2026-12-09/profile-ramp__profile.csv",
+      "percentiles": [
+        25,
+        50
+      ],
+      "exitCodes": {
+        "ogr2ogr": 0,
+        "Rscript": 0
+      },
+      "stderr": null
+    },
+    "scatter": {
+      "status": "ok",
+      "corridorSql": "SELECT CAST(ST_Line_Locate_Point(GeomFromText('LINESTRING(10 5,202 149)'), MakePoint(CAST(x AS REAL), CAST(y AS REAL))) * ST_Length(GeomFromText('LINESTRING(10 5,202 149)')) / 1 + 0.5 AS INTEGER) AS bin, z AS z FROM \"profile-scatter\" WHERE ST_Distance(GeomFromText('LINESTRING(10 5,202 149)'), MakePoint(CAST(x AS REAL), CAST(y AS REAL))) <= 1.75 AND ((CAST(x AS REAL) - (10)) * (192) + (CAST(y AS REAL) - (5)) * (144)) >= 0 AND ((CAST(x AS REAL) - (10)) * (192) + (CAST(y AS REAL) - (5)) * (144)) <= 57600 AND cls NOT IN (3,4,5,6,7,18)",
+      "corridorCommandLine": "ogr2ogr -f CSV validation/cross-implementation/profile/rerun-2026-12-09/profile-scatter__corridor.csv validation/cross-implementation/profile/profile-scatter.csv -lco STRING_QUOTING=IF_NEEDED -dialect SQLITE -sql SELECT CAST(ST_Line_Locate_Point(GeomFromText('LINESTRING(10 5,202 149)'), MakePoint(CAST(x AS REAL), CAST(y AS REAL))) * ST_Length(GeomFromText('LINESTRING(10 5,202 149)')) / 1 + 0.5 AS INTEGER) AS bin, z AS z FROM \"profile-scatter\" WHERE ST_Distance(GeomFromText('LINESTRING(10 5,202 149)'), MakePoint(CAST(x AS REAL), CAST(y AS REAL))) <= 1.75 AND ((CAST(x AS REAL) - (10)) * (192) + (CAST(y AS REAL) - (5)) * (144)) >= 0 AND ((CAST(x AS REAL) - (10)) * (192) + (CAST(y AS REAL) - (5)) * (144)) <= 57600 AND cls NOT IN (3,4,5,6,7,18)",
+      "quantileCommandLine": "Rscript validation/cross-implementation/profile/profile-quantile.R validation/cross-implementation/profile/rerun-2026-12-09/profile-scatter__corridor.csv validation/cross-implementation/profile/rerun-2026-12-09/profile-scatter__profile.csv 241 25",
+      "corridorOutput": "validation/cross-implementation/profile/rerun-2026-12-09/profile-scatter__corridor.csv",
+      "seriesOutput": "validation/cross-implementation/profile/rerun-2026-12-09/profile-scatter__profile.csv",
+      "percentiles": [
+        25
+      ],
+      "exitCodes": {
+        "ogr2ogr": 0,
+        "Rscript": 0
+      },
+      "stderr": null
+    }
+  },
+  "geometry": {
+    "tool": "GDAL/OGR SQLite dialect with SpatiaLite",
+    "gdal": "GDAL 3.13.3 \"Iowa City\", released 2026/08/13",
+    "spatialite": "5.1.0",
+    "resolvedPath": "/opt/homebrew/Cellar/gdal/3.13.3_6/bin/ogr2ogr",
+    "functions": [
+      "ST_Line_Locate_Point",
+      "ST_Length",
+      "ST_Distance",
+      "MakePoint"
+    ]
+  },
+  "statistic": {
+    "tool": "R quantile(type = 7)",
+    "version": "R version 4.6.1 (2026-06-24)",
+    "resolvedPath": "/opt/homebrew/Cellar/r/4.6.1/bin/Rscript",
+    "script": "validation/cross-implementation/profile/profile-quantile.R"
+  },
+  "containerPinning": "not-executed",
+  "containerPinningNote": "No containerised GDAL or R was used; the resolved executable paths, the reported versions and the exact command lines stand in for an image digest.",
+  "platform": "darwin-arm64",
+  "node": "v22.18.0"
+}

@@ -17,12 +17,18 @@
  */
 
 import { el } from './dom';
+import { trackIconDot } from './litTrack';
 
 export interface TablistItemDef<Id extends string> {
   readonly id: Id;
   readonly label: string;
   /** Hover text — every tab carries one, so the choice is never a guess. */
   readonly title: string;
+  /**
+   * A small line icon for the tab's dot, used when the tablist is a step
+   * track. Trusted static SVG markup written in the source, never user text.
+   */
+  readonly icon?: string;
 }
 
 export interface TablistConfig<Id extends string> {
@@ -45,6 +51,15 @@ export interface TablistConfig<Id extends string> {
   readonly setDataset: (tab: HTMLButtonElement, id: Id) => void;
   /** Fired on click and on Arrow/Home/End selection. */
   readonly activate: (id: Id) => void;
+  /**
+   * The tabs that follow one another as an order of work, in that order. When
+   * given, the tablist is drawn as a step track (99y6-lit-track.css): every
+   * tab gets a dot holding its icon, a line joins the tabs on the track, and
+   * `sync` marks the tabs before the current one `is-lit`. A tab left out of
+   * the list keeps its dot and stands beside the track. Every tab stays
+   * selectable at any time; the track only shows where the reader is.
+   */
+  readonly track?: ReadonlyArray<Id>;
 }
 
 export interface Tablist<Id extends string> {
@@ -54,8 +69,9 @@ export interface Tablist<Id extends string> {
   readonly tabs: ReadonlyMap<Id, HTMLButtonElement>;
   /**
    * Reflect `active` onto every tab's `aria-selected` / roving `tabindex` /
-   * `is-active`. Active state is never colour-only. Call after construction
-   * and after every change to the caller's active id.
+   * `is-active`, and on a step track mark the tabs before it `is-lit`. Active
+   * state is never colour-only. Call after construction and after every
+   * change to the caller's active id.
    */
   sync(active: Id): void;
 }
@@ -66,6 +82,8 @@ export function buildTablist<Id extends string>(cfg: TablistConfig<Id>): Tablist
   const tablist = el('div', { className: cfg.tablistClassName });
   tablist.setAttribute('role', 'tablist');
   tablist.setAttribute('aria-label', cfg.tablistLabel);
+  const track = cfg.track;
+  if (track) tablist.classList.add('olv-lt-tabs');
 
   const onTabKey = (ev: KeyboardEvent, id: Id): void => {
     const idx = cfg.items.findIndex((it) => it.id === id);
@@ -81,8 +99,10 @@ export function buildTablist<Id extends string>(cfg: TablistConfig<Id>): Tablist
     tabs.get(target)?.focus();
   };
 
-  for (const { id, label, title } of cfg.items) {
-    const tab = el('button', { className: cfg.tabClassName, text: label, type: 'button', title });
+  for (const { id, label, title, icon } of cfg.items) {
+    const tab = track
+      ? buildTrackTab(cfg.tabClassName, label, title, icon, track.indexOf(id), track.length)
+      : el('button', { className: cfg.tabClassName, text: label, type: 'button', title });
     tab.setAttribute('role', 'tab');
     cfg.setDataset(tab, id);
     tab.id = cfg.tabId(id);
@@ -97,6 +117,7 @@ export function buildTablist<Id extends string>(cfg: TablistConfig<Id>): Tablist
     element: tablist,
     tabs,
     sync(active: Id): void {
+      const activeStep = track ? track.indexOf(active) : -1;
       for (const { id } of cfg.items) {
         const tab = tabs.get(id);
         if (!tab) continue;
@@ -104,7 +125,36 @@ export function buildTablist<Id extends string>(cfg: TablistConfig<Id>): Tablist
         tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
         tab.setAttribute('tabindex', isActive ? '0' : '-1'); // roving tabindex
         tab.classList.toggle('is-active', isActive);
+        if (track) {
+          const step = track.indexOf(id);
+          tab.classList.toggle('is-lit', step >= 0 && step < activeStep);
+        }
       }
     },
   };
+}
+
+/**
+ * A tab drawn as a stop on the step track: a decorative dot holding the tab's
+ * icon, then the label. The label stays the button's only text, so its
+ * accessible name is unchanged. `step` is the tab's place on the track, or -1
+ * for a tab that stands beside it.
+ */
+function buildTrackTab(
+  className: string,
+  label: string,
+  title: string,
+  icon: string | undefined,
+  step: number,
+  steps: number,
+): HTMLButtonElement {
+  const tab = el('button', { className, type: 'button', title }, [
+    trackIconDot(icon ?? ''),
+    el('span', { className: 'olv-lt-tab-label', text: label }),
+  ]);
+  tab.classList.add('olv-lt-tab');
+  if (step < 0) tab.classList.add('is-off-track');
+  if (step === 0) tab.classList.add('is-track-start');
+  if (step === steps - 1) tab.classList.add('is-track-end');
+  return tab;
 }

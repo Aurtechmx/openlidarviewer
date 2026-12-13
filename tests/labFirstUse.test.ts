@@ -38,9 +38,9 @@ const baseInput = (over: object = {}) => ({ facts, view: undefined, produced: ne
 
 describe('purpose lines', () => {
   it('are the agreed plain sentences', () => {
-    expect(copy.LAB_PURPOSE['flow-pulse']).toBe('See which way water would run downhill over the ground surface, which area drains to a point, and a rough peak flow for a rainfall you set.');
+    expect(copy.LAB_PURPOSE['flow-pulse']).toBe('See which way water would run over the ground surface and which area drains to a point. Gives a rough peak flow for a rainfall you set.');
     expect(copy.LAB_PURPOSE['terrain-access']).toBe('Screen a possible route over the ground for a vehicle or walker you describe. Not a safety guarantee.');
-    expect(copy.LAB_PURPOSE.observatory).toBe('Shows what the scanner saw from each setup, what was hidden behind objects, and where another setup would help.');
+    expect(copy.LAB_PURPOSE.observatory).toBe('Shows what each scanner setup saw and what stayed hidden behind objects.');
   });
 
   it('each lab has three to five numbered stages', () => {
@@ -131,6 +131,9 @@ describe('lab copy', () => {
     expect(t).toContain('Ground surface (terrain run)');
     expect(t).toContain(copy.NEEDS_GROUND);
     expect(rec(node).find('olv-lab-fix')?.textContent).toBe('Run terrain analysis');
+    // The notice's one bright step is the go pill, its mark a decoration.
+    expect(rec(node).find('olv-lab-fix')!.className.split(' ')).toContain('olv-lt-go');
+    expect(rec(node).find('olv-lab-fix')!.find('olv-lt-go-mark')!.getAttribute('aria-hidden')).toBe('true');
     expect(t).not.toContain('Retry');
   });
 
@@ -172,8 +175,20 @@ describe('the ground row on an unusable terrain run', () => {
     const items = copy.labReadiness('flow-pulse', true, true, { verdict: 'Blocked', interpolatedPercent: 99 });
     expect(items[0]!.met).toBe(false);
     expect(items[0]!.blocking).toBe(false);
-    expect(items[0]!.note).toBe('Blocked terrain run: 99% of the ground surface is interpolated, not measured.');
+    // Same verdict text as the Flow Pulse banner, so the row and banner cannot give different causes.
+    expect(items[0]!.note).toBe('Terrain verdict: Blocked; 99% of the ground surface is interpolated, not measured.');
     expect(copy.firstBlocker(items)).toBeNull();
+  });
+
+  it('names the partial basis as the cause when it alone holds the run at Preview', () => {
+    // SL west: 247,843 of 991,369 points analysed, surface gate passed, 2% interpolated.
+    const items = copy.labReadiness('flow-pulse', true, true, { verdict: 'Preview', interpolatedPercent: 2, partialBasis: true, heldByBasis: true });
+    expect(items[0]!.note).toBe('Terrain verdict: Preview, only part of the scan was analysed; 2% of the ground surface is interpolated, not measured.');
+  });
+
+  it('adds the partial basis as a further fact when the surface sets the verdict', () => {
+    const items = copy.labReadiness('flow-pulse', true, true, { verdict: 'Blocked', interpolatedPercent: 99, partialBasis: true });
+    expect(items[0]!.note).toBe('Terrain verdict: Blocked; 99% of the ground surface is interpolated, not measured; also, only part of the scan was analysed.');
   });
 
   it('renders the ground row with the ! glyph, not a tick', async () => {
@@ -186,6 +201,10 @@ describe('the ground row on an unusable terrain run', () => {
 
   it('the Flow Pulse units note names the geographic refusal', () => {
     expect(copy.labReadiness('flow-pulse', true, false)[1]!.note).toContain('geographic degrees with no known latitude does not run');
+  });
+
+  it('the Flow Pulse units note says how to turn areas on', () => {
+    expect(copy.labReadiness('flow-pulse', true, false)[1]!.note).toContain('Assign a coordinate system with known units to the scan, then run terrain analysis again.');
   });
 });
 

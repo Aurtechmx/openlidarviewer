@@ -155,7 +155,7 @@ export function compareSpatialFrames(
   const isGeographic = a.isGeographic || b.isGeographic;
   if (isGeographic) {
     notes.push(
-      'Geographic (degree) frame — a degree is not a linear unit, so horizontal ' +
+      'Geographic (degree) frame: a degree is not a linear unit, so horizontal ' +
         'distances, areas and volumes are not computable. Reproject to a projected CRS.',
     );
   }
@@ -163,7 +163,7 @@ export function compareSpatialFrames(
   const horizontalUnitKnown = a.linearUnitKnown && b.linearUnitKnown;
   if (!horizontalUnitKnown && !isGeographic) {
     notes.push(
-      'Horizontal linear unit is unknown on at least one side — the grid spacing has no ' +
+      'Horizontal linear unit is unknown on at least one side: the grid spacing has no ' +
         'confirmed metre scale, so horizontal figures cannot be reported in metres.',
     );
   }
@@ -182,14 +182,14 @@ export function compareSpatialFrames(
   let horizontalFrameConflict = keyComparison === 'different';
   if (horizontalFrameConflict) {
     notes.push(
-      `Horizontal CRS differs (${a.crsName} vs ${b.crsName}) — the two are not in the same frame.`,
+      `Horizontal CRS differs (${a.crsName} vs ${b.crsName}): the two are not in the same frame.`,
     );
   } else if (horizontalUnitKnown && !unitsAgree) {
     // Same declared identity (or none) yet two different linear units. One of
     // the readings must be wrong, and neither factor may stand for the pair.
     horizontalFrameConflict = true;
     notes.push(
-      `Horizontal linear unit differs (${a.linearUnit} vs ${b.linearUnit}) — ` +
+      `Horizontal linear unit differs (${a.linearUnit} vs ${b.linearUnit}): ` +
         'one factor cannot convert both, so horizontal figures are withheld.',
     );
   } else if (horizontalFrameUnverified) {
@@ -197,7 +197,7 @@ export function compareSpatialFrames(
       idA !== undefined && idB !== undefined && !idA.startsWith('local:')
         ? `Both sides name ${a.crsName}, but the name alone does not show they are one definition, ` +
           'so treat any horizontal comparison as unverified, not measured.'
-        : 'Horizontal CRS is unknown on at least one side — the two cannot be confirmed to ' +
+        : 'Horizontal CRS is unknown on at least one side: the two cannot be confirmed to ' +
           'share a frame, so treat any horizontal comparison as unverified, not measured.',
     );
   }
@@ -220,22 +220,22 @@ export function compareSpatialFrames(
   if (verticalFrameConflict) {
     notes.push(
       `Vertical reference differs (${a.verticalDatum ?? a.verticalReference} vs ` +
-        `${b.verticalDatum ?? b.verticalReference}) — heights are not on a common surface.`,
+        `${b.verticalDatum ?? b.verticalReference}): heights are not on a common surface.`,
     );
   } else if (verticalFrameUnverified) {
     notes.push(
-      'Vertical datum is unknown on at least one side — heights cannot be confirmed on a ' +
+      'Vertical datum is unknown on at least one side: heights cannot be confirmed on a ' +
         'common reference, so the elevation comparison is unverified.',
     );
   }
   if (!verticalScaleKnown) {
     notes.push(
-      'Vertical unit is unknown on at least one side — an elevation of unstated unit has no ' +
+      'Vertical unit is unknown on at least one side: an elevation of unstated unit has no ' +
         'metre value, so height figures are withheld rather than labelled metres.',
     );
   } else if (!verticalScalesAgree) {
     notes.push(
-      'Vertical unit differs between the two — one factor cannot convert both, so height ' +
+      'Vertical unit differs between the two: one factor cannot convert both, so height ' +
         'figures are withheld.',
     );
   }

@@ -13,7 +13,7 @@ import { drawPrecisionRows } from '../drawPrecisionRows';
 import { drawPrecisionUnitOf, evaluateDrawPrecision, tileFromLocalFloat32 } from '../../science/drawPrecision';
 import { BOUNDING_BOX_ESTIMATE, SCAN_DENSITY_METHOD_TAG } from '../streamingExtentRows';
 import { storageHistoryRow } from '../storageHistoryRow';
-import { cloudClassShareBasis } from '../../model/classShareBasis';
+import { cloudClassShareBasis, cloudHeldPoints, namesItsPoints } from '../../model/classShareBasis';
 
 /** ", N flagged invalid and masked" when the file flags points whose `bit` attribute is not a measurement. */
 function maskedNote(cloud: PointCloud, bit: number): string {
@@ -437,16 +437,17 @@ export const scanReport: AnalysisModule = {
       }
       // The unfiltered report on a reduced load states its shares from the
       // decoded records' classes while they are unedited; the held centroids
-      // over-count sparse classes (classShareBasis.ts). The basis is named.
+      // over-count sparse classes (classShareBasis.ts). The basis is named, as
+      // are all the points read of a truncated file held whole.
       let denom = n;
       let basisNote = strided ? ' of display sample' : '';
-      const basis = strided ? cloudClassShareBasis(cloud) : null;
+      const basis = subset === null && cloudHeldPoints(cloud) !== 'whole' ? cloudClassShareBasis(cloud) : null;
       if (basis?.fromSample) {
         denom = basis.total;
         nonZero = basis.total - (basis.counts.get(0) ?? 0);
         codeOne = basis.counts.get(1) ?? 0;
-        basisNote = `, of ${basis.phrase}`;
       }
+      if (namesItsPoints(basis)) basisNote = `, of ${basis.phrase}`;
       const pct = (k: number): string => ((k / denom) * 100).toFixed(1);
       if (!anyAssigned) {
         classValue = n > 0
@@ -454,7 +455,7 @@ export const scanReport: AnalysisModule = {
           : 'Present, unclassified';
       } else if (n > 0) {
         classValue =
-          `Yes — codes on ${pct(nonZero)} %, ${pct(codeOne)} % unclassified (code 1)`
+          `Yes: codes on ${pct(nonZero)} %, ${pct(codeOne)} % unclassified (code 1)`
           + basisNote;
       } else {
         classValue = 'Yes';
@@ -522,8 +523,8 @@ export const scanReport: AnalysisModule = {
 
     // The absolute corners carry an absolute Z, which asserts a vertical
     // reference the reader cannot recover from the number alone. State it,
-    // honestly (roadmap P1 #6): a georeferenced scan whose file declares no —
-    // or an unrecognised — vertical datum reads "Height (datum unknown)" rather
+    // honestly: a georeferenced scan whose file declares no vertical datum,
+    // or an unrecognised one, reads "Height (datum unknown)" rather
     // than letting the corner Z pass as a sea-level elevation, mirroring the
     // Inspector's datum-honest Z label (#229) via the same classifier. Shown
     // only when the file carried a CRS: a scan with none has purely local

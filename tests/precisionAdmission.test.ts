@@ -134,6 +134,6 @@ describe('the report detail follows the same decision', () => {
   it('the same profile near the origin keeps every figure', () => {
     const p = m('profile', [held([0, 0, 100]), held([10, 0, 101])]);
     const [row] = buildMeasurementRows([p], 'metric', 1, UP, 1, true, false, false, false, stepsOf);
-    expect(row!.profileExtras!.summary).toMatch(/Δh 1(\.0+)? m · 10\.00% grade/);
+    expect(row!.profileExtras!.summary).toMatch(/Δh \+1(\.0+)? m · 10\.00% grade/);
   });
 });

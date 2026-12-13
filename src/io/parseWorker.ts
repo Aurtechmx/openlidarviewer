@@ -128,7 +128,7 @@ ctx.onmessage = (event: MessageEvent): void => {
       // Carry the typed category across the thread boundary when the pipeline
       // knew it, so the main thread shows the exact failure message instead of
       // re-deriving the category from the message text (a lossy fallback).
-      const reply: { type: 'error'; error: string; category?: LoadErrorCategory; report?: string } = {
+      const reply: { type: 'error'; error: string; category?: LoadErrorCategory; report?: string; userFacing?: true } = {
         type: 'error',
         error: err instanceof Error ? err.message : String(err),
       };
@@ -138,6 +138,8 @@ ctx.onmessage = (event: MessageEvent): void => {
         // report travels with it so the main thread shows that message, not the
         // category's generic one.
         if (err.report !== undefined) reply.report = err.report;
+        // A message written for the user (an XYZ header refusal) is shown as it is.
+        if (err.userFacing) reply.userFacing = true;
       }
       ctx.postMessage(reply);
     }
@@ -153,6 +155,7 @@ function cloudPayload(cloud: PointCloud): { payload: Record<string, unknown>; tr
   const transfer: ArrayBuffer[] = [cloud.positions.buffer as ArrayBuffer];
   if (cloud.colors) transfer.push(cloud.colors.buffer as ArrayBuffer);
   if (cloud.intensity) transfer.push(cloud.intensity.buffer as ArrayBuffer);
+  if (cloud.sourceIntensity) transfer.push(cloud.sourceIntensity.buffer as ArrayBuffer);
   if (cloud.classification) transfer.push(cloud.classification.buffer as ArrayBuffer);
   // Synthetic, Key-point, Withheld and Overlap. Decoded since the flag byte
   // was wired up, and dropped here until now: the payload below reconstructs
@@ -170,6 +173,10 @@ function cloudPayload(cloud: PointCloud): { payload: Record<string, unknown>; tr
   if (cloud.attributeInvalid) transfer.push(cloud.attributeInvalid.buffer as ArrayBuffer);
   if (cloud.pointSourceId) transfer.push(cloud.pointSourceId.buffer as ArrayBuffer);
   if (cloud.gpsTime) transfer.push(cloud.gpsTime.buffer as ArrayBuffer);
+  if (cloud.rgb16) transfer.push(cloud.rgb16.buffer as ArrayBuffer);
+  if (cloud.nir) transfer.push(cloud.nir.buffer as ArrayBuffer);
+  if (cloud.extraBytes) transfer.push(cloud.extraBytes.buffer as ArrayBuffer);
+  if (cloud.extraBytesRecord) transfer.push(cloud.extraBytesRecord.buffer as ArrayBuffer);
   // The organized-range sidecar is several typed arrays PER FRAME, so it is
   // transferred rather than cloned: a 10 M cell grid would otherwise be
   // copied across the boundary, which is the cost this list exists to
@@ -183,6 +190,7 @@ function cloudPayload(cloud: PointCloud): { payload: Record<string, unknown>; tr
     positions: cloud.positions,
     colors: cloud.colors,
     intensity: cloud.intensity,
+    sourceIntensity: cloud.sourceIntensity,
     classification: cloud.classification,
     classificationFlags: cloud.classificationFlags,
     normals: cloud.normals,
@@ -196,6 +204,10 @@ function cloudPayload(cloud: PointCloud): { payload: Record<string, unknown>; tr
     attributeInvalid: cloud.attributeInvalid,
     pointSourceId: cloud.pointSourceId,
     gpsTime: cloud.gpsTime,
+    rgb16: cloud.rgb16,
+    nir: cloud.nir,
+    extraBytes: cloud.extraBytes,
+    extraBytesRecord: cloud.extraBytesRecord,
     organizedRange: cloud.organizedRange,
     origin: cloud.origin,
     sourceFormat: cloud.sourceFormat,
@@ -212,6 +224,10 @@ function cloudPayload(cloud: PointCloud): { payload: Record<string, unknown>; tr
     pointReduction: cloud.pointReduction,
     // Plain maps and numbers, so it clones structurally like `metadata`.
     classSample: cloud.classSample,
+    // Plain data: where the codes came from (cleared, derived with its method,
+    // edited by hand), as the loader read it from the file. Without it every
+    // reopened class column reads as the source's own.
+    classMark: cloud.classMark,
     metadata: cloud.metadata,
     // Plain data (no typed arrays — see AcquisitionStations.ts), so it clones
     // structurally like `metadata` rather than needing a transfer entry.

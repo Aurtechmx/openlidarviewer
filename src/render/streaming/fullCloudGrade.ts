@@ -102,9 +102,9 @@ export function sampleBudgetRefusal(
     note:
       `Checking this cloud would decode ${formatPointCount(points)} points into a single ` +
       `${formatBytesIn(decodedBytes, 'MiB', 0)} buffer, above the ${formatPointCount(MAX_SAMPLE_POINTS)}-point safe ceiling. ` +
-      `The selected octree node is larger than the whole-cloud sample budget, so the check ` +
-      `declines it here rather than force a multi-gigabyte allocation the streaming loader ` +
-      `itself would refuse. Check a smaller scan or lower the sample budget.`,
+      `The selected octree node is larger than the whole-cloud sample budget, and the streaming ` +
+      `loader would refuse an allocation that size, so the check stops here. ` +
+      `Check a smaller scan or lower the sample budget.`,
   };
 }
 
@@ -144,8 +144,8 @@ export const UNSTATED_POINT_TOTAL: UnstatedPointTotal = {
   note:
     "This scan's index says where its tiles are, not how many points they hold. " +
     'The per-tile counts a check would add up are decode-admission estimates, so a ' +
-    'point total, a coverage percent, or a density scaled by them would be a ' +
-    'fabricated figure rather than a measurement. COPC and EPT scans state a real ' +
+    'point total, a coverage percent or a density scaled by them would be an ' +
+    'invented figure, not a measurement. COPC and EPT scans state a real ' +
     'total and check normally.',
 };
 
@@ -193,7 +193,7 @@ export interface OctreeCompleteness {
 const COMPLETE: OctreeCompleteness = { complete: true, errorCount: 0 };
 
 const SAMPLED_NOTE =
-  'Read from a representative octree sample — density and coverage are estimated for the whole cloud, not measured exhaustively.';
+  'Read from a representative octree sample: density and coverage are estimated for the whole cloud, not measured exhaustively.';
 
 /**
  * The caveat for a grade over an INCOMPLETE hierarchy — some of the file never
@@ -205,7 +205,7 @@ const SAMPLED_NOTE =
 function incompleteNote(sampledPoints: number, errorCount: number): string {
   const base =
     `This scan's point hierarchy did not fully load, so the check covers only the ` +
-    `${formatPointCount(sampledPoints)} points that were read — a partial figure, not the whole file.`;
+    `${formatPointCount(sampledPoints)} points that were read: a partial figure, not the whole file.`;
   if (errorCount <= 0) return base;
   const noun = errorCount === 1 ? 'load error was' : 'load errors were';
   return `${base} ${errorCount} ${noun} recorded.`;

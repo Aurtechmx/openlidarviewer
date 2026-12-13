@@ -15,11 +15,14 @@
 
 import { pickerAccept } from './pickerAccept';
 import { el, optInRow } from './dom';
+import { buildTrack, trackDot } from './litTrack';
+import { converterSteps, fileStateAfter, FILE_STATE_WORD, type BatchFileState, type ConverterBlock } from './batchTrack';
 import { wireDialogA11y, focusableIn, type DialogA11yHandle } from './Modal';
 import { downloadBytes } from '../io/download';
 import { formatByteSize as formatBytes } from '../io/formatByteSize';
 import { decodeFull } from '../convert/decodeFull';
 import { epsgFieldProblem, geocentricReprojectProblem, parseEpsgField } from '../convert/epsg';
+import { SPECTRAL_LOSS_BATCH_HINT, SPECTRAL_LOSS_OPT_IN } from '../convert/spectralLoss';
 import { runBatch, summariseBatch, guardedBatchInput, type BatchInput, type BatchItemResult } from '../convert/convertRunner';
 import { conversionNotes } from './conversionNotes';
 import { memoryCeilingBytes } from '../io/loadPlan';
@@ -105,6 +108,7 @@ export class BatchConverter {
   private _allowReinterpretation = false;
   private readonly _reinterpretationRow: HTMLElement;
   private _allowOverlapDrop = false;
+  private _allowSpectralLoss = false;
   private readonly _overlapRow: HTMLElement;
   /** Rotate local Y-up models to Z-up; offered in Keep mode only, off by default. */
   private _rotateYUp = false;
@@ -118,6 +122,18 @@ export class BatchConverter {
   // Aborts the in-flight batch (worker decode + the between-files loop) when the
   // modal is dismissed, so closing mid-convert doesn't leave a decode running.
   private _abort?: AbortController;
+
+  /** The step track under the title, redrawn with the dialog state. */
+  private readonly _trackHost: HTMLElement = el('div', { className: 'olv-bc-track' });
+  /** Where each queued file stands in the last run; empty before one. */
+  private _fileStates: BatchFileState[] = [];
+  /** The state each file's dot was last drawn for. */
+  private _filePainted: BatchFileState[] = [];
+  /** The step states and run flag the track was last drawn for. */
+  private _trackShown = '';
+  /** Each file row and its dot slot, in queue order. */
+  private _fileRows: HTMLElement[] = [];
+  private _fileMarks: HTMLElement[] = [];
 
   constructor(host: HTMLElement) {
     this.element = el('div', { className: 'olv-bc-overlay olv-bc-hidden' });
@@ -158,6 +174,7 @@ export class BatchConverter {
     this._acquisitionRow = optInRow(LEGACY_ACQUISITION_LOSS_OPT_IN, LEGACY_ACQUISITION_LOSS_HINT, (on) => { this._allowAcquisitionLoss = on; });
     this._reinterpretationRow = optInRow(LEGACY_CLASS_REINTERPRETATION_OPT_IN, LEGACY_CLASS_REINTERPRETATION_HINT, (on) => { this._allowReinterpretation = on; });
     this._overlapRow = optInRow(LEGACY_OVERLAP_DROP_OPT_IN, LEGACY_OVERLAP_DROP_HINT, (on) => { this._allowOverlapDrop = on; });
+    const spectralRow = optInRow(SPECTRAL_LOSS_OPT_IN, SPECTRAL_LOSS_BATCH_HINT, (on) => { this._allowSpectralLoss = on; });
     this._axisRow = optInRow(Y_UP_TO_Z_UP_OPT_IN, Y_UP_TO_Z_UP_HINT, (on) => { this._rotateYUp = on; });
     this._crsRow = el('div', { className: 'olv-bc-pills' });
     this._crsExtra = el('div', { className: 'olv-bc-crs-extra' });
@@ -167,6 +184,8 @@ export class BatchConverter {
       type: 'button',
       tip: 'Convert the queued files, or stop a run in progress without losing the queue.',
     }) as HTMLButtonElement;
+    // The dialog's one bright button (99y6e-lit-shell.css).
+    this._convertBtn.classList.add('olv-lt-go', 'is-plain');
     // While a batch runs the same button is its stop control — clicking it aborts
     // rather than starting a second run, so a long conversion can be abandoned
     // without dismissing the modal and losing the queued files.
@@ -178,10 +197,11 @@ export class BatchConverter {
 
     this._dialog.append(
       head,
+      this._trackHost,
       this._section('Files', this._buildFilesSection()),
       this._section('Output format', (() => {
         const wrap = el('div');
-        wrap.append(this._formatRow, this._formatNote, this._wrapRow, this._returnRow, this._acquisitionRow, this._reinterpretationRow, this._overlapRow);
+        wrap.append(this._formatRow, this._formatNote, this._wrapRow, this._returnRow, this._acquisitionRow, this._reinterpretationRow, this._overlapRow, spectralRow);
         return wrap;
       })()),
       this._section('Coordinate system', (() => {
@@ -280,27 +300,69 @@ export class BatchConverter {
       // silently vanishing here.
       this._files.push(guardedBatchInput(f, singleFileCeilingBytes()));
     }
+    this._queueChanged();
+  }
+
+  /** The queue gained or lost a file: every file waits again, and the list and the track follow. */
+  private _queueChanged(): void {
+    this._fileStates = [];
     this._renderFileList();
     this._refresh();
   }
 
+  /**
+   * Draw file `i`'s dot for its state. The row carries the state as
+   * `data-state`, and a hidden word beside the dot says it to a screen reader.
+   */
+  private _paintFileState(i: number): void {
+    const mark = this._fileMarks[i];
+    if (!mark) return;
+    const state = this._fileStates[i] ?? 'waiting';
+    // A progress report that leaves the file where it was redraws nothing.
+    if (this._filePainted[i] === state) return;
+    this._filePainted[i] = state;
+    const row = this._fileRows[i];
+    const dot = trackDot(state === 'done' ? 'done' : state === 'failed' ? 'note' : 'later');
+    // The file being converted has a steady ring: the pulse belongs to the track's own dot.
+    if (state === 'running') dot.classList.add('is-here');
+    const word = FILE_STATE_WORD[state];
+    mark.replaceChildren(dot, ...(word ? [el('span', { className: 'olv-visually-hidden', text: word })] : []));
+    if (row) row.dataset.state = state;
+  }
+
+  /** The run is over: a file it was still converting was not converted, so it waits again. */
+  private _settleFileStates(): void {
+    this._fileStates.forEach((state, i) => {
+      if (state !== 'running') return;
+      this._fileStates[i] = 'waiting';
+      this._paintFileState(i);
+    });
+  }
+
   private _renderFileList(): void {
     this._fileList.replaceChildren();
+    this._fileRows = [];
+    this._fileMarks = [];
+    this._filePainted = [];
     if (this._files.length === 0) return;
     this._files.forEach((f, i) => {
       const row = el('div', { className: 'olv-bc-file-row' });
       const remove = el('button', { className: 'olv-bc-file-del', text: '✕', tip: `Remove ${f.name} from this batch.` });
       remove.addEventListener('click', () => {
         this._files.splice(i, 1);
-        this._renderFileList();
-        this._refresh();
+        this._queueChanged();
       });
+      const mark = el('span', { className: 'olv-bc-file-mark' });
+      this._fileRows.push(row);
+      this._fileMarks.push(mark);
       row.append(
+        mark,
         el('span', { className: 'olv-bc-file-name', text: f.name, title: f.name }),
         el('span', { className: 'olv-bc-file-size', text: formatBytes(f.sizeBytes) }),
         remove,
       );
       this._fileList.append(row);
+      this._paintFileState(i);
     });
   }
 
@@ -400,7 +462,7 @@ export class BatchConverter {
     if (this._crsMode === 'keep') return;
     if (this._crsMode === 'reproject') {
       this._crsExtra.append(
-        this._epsgField('Source EPSG (optional — uses the file’s CRS if present)', this._sourceEpsg, (v) => { this._sourceEpsg = v; this._refresh(); }),
+        this._epsgField('Source EPSG (optional: uses the file’s CRS if present)', this._sourceEpsg, (v) => { this._sourceEpsg = v; this._refresh(); }),
       );
     }
     this._crsExtra.append(
@@ -420,19 +482,19 @@ export class BatchConverter {
   }
 
   // ── validation + convert ─────────────────────────────────────────────────
-  private _validate(): { ok: boolean; reason: string } {
-    if (this._files.length === 0) return { ok: false, reason: 'Add at least one file to convert.' };
+  private _validate(): { ok: boolean; reason: string; at?: ConverterBlock } {
+    if (this._files.length === 0) return { ok: false, reason: 'Add at least one file to convert.', at: 'files' };
     const target = parseEpsg(this._targetEpsg);
     const epsgProblem =
       (this._crsMode !== 'keep' ? epsgFieldProblem(this._targetEpsg, 'target') : null) ??
       (this._crsMode === 'reproject' ? epsgFieldProblem(this._sourceEpsg, 'source') : null) ??
       (this._crsMode === 'reproject' ? geocentricReprojectProblem(this._sourceEpsg, this._targetEpsg) : null);
-    if (epsgProblem) return { ok: false, reason: epsgProblem };
+    if (epsgProblem) return { ok: false, reason: epsgProblem, at: 'crs' };
     if (this._crsMode === 'assign' && target == null) {
-      return { ok: false, reason: 'Enter the EPSG code to assign.' };
+      return { ok: false, reason: 'Enter the EPSG code to assign.', at: 'crs' };
     }
     if (this._crsMode === 'reproject' && target == null) {
-      return { ok: false, reason: 'Enter the target EPSG to reproject to.' };
+      return { ok: false, reason: 'Enter the target EPSG to reproject to.', at: 'crs' };
     }
     // Files convert one at a time (bounded memory), but a very large total is
     // still worth surfacing so the user isn't surprised by a long run.
@@ -444,9 +506,23 @@ export class BatchConverter {
     };
   }
 
+  /**
+   * Draw the step track; while a run is on, moving dashes lead into Convert.
+   * It is rebuilt only when what it shows has changed, so typing in a field
+   * does not restart the pulse.
+   */
+  private _drawTrack(blockedAt: ConverterBlock | undefined): void {
+    const steps = converterSteps({ files: this._files.length, blockedAt });
+    const key = `${steps.map((s) => s.state).join(',')}|${this._busy}`;
+    if (key === this._trackShown) return;
+    this._trackShown = key;
+    this._trackHost.replaceChildren(buildTrack(steps, { label: 'Batch convert', small: true, runningInto: this._busy ? steps.length - 1 : undefined }));
+  }
+
   private _refresh(): void {
     const n = this._files.length;
     if (this._busy) {
+      this._drawTrack(undefined);
       // Running: the button stays enabled as the stop control. Its label is the
       // live progress text set by the run's onProgress; leave it untouched here.
       this._convertBtn.disabled = false;
@@ -457,6 +533,7 @@ export class BatchConverter {
     this._convertBtn.classList.remove('olv-bc-convert--running');
     this._convertBtn.textContent = `Convert ${n || ''} file${n === 1 ? '' : 's'}`.replace('  ', ' ');
     const v = this._validate();
+    this._drawTrack(v.ok ? undefined : v.at);
     this._convertBtn.disabled = !v.ok;
     this._hint.textContent = v.reason;
     this._hint.className = `olv-bc-hint${v.ok ? '' : ' is-blocked'}`;
@@ -468,6 +545,8 @@ export class BatchConverter {
     this._closedDuringRun = false;
     this._produced = [];
     this._results.replaceChildren();
+    this._fileStates = this._files.map(() => 'waiting');
+    this._fileMarks.forEach((_, i) => this._paintFileState(i));
     this._refresh();
 
     const options: ConvertOptions = {
@@ -480,6 +559,7 @@ export class BatchConverter {
       allowLegacyAcquisitionLoss: this._allowAcquisitionLoss,
       allowLegacyClassReinterpretation: this._allowReinterpretation,
       allowLegacyOverlapDrop: this._allowOverlapDrop,
+      allowSpectralLoss: this._allowSpectralLoss,
       // Explicit only; a file with a CRS or a Z-up format refuses the rotation.
       axisHandling: this._rotateYUp && this._crsMode === 'keep' ? 'y-up-to-z-up' : 'preserve',
     };
@@ -496,6 +576,8 @@ export class BatchConverter {
         (p) => {
           // The label doubles as the stop affordance while the batch runs.
           this._convertBtn.textContent = `Cancel · converting ${p.index + 1}/${p.total}…`;
+          this._fileStates[p.index] = fileStateAfter(p.phase);
+          this._paintFileState(p.index);
         },
         this._abort.signal,
       );
@@ -509,6 +591,7 @@ export class BatchConverter {
       // close() released the output; a late finish must not fill it again.
       this._closedDuringRun = false;
       this._busy = false;
+      this._settleFileStates();
       this._results.replaceChildren();
       this._refresh();
       return;
@@ -520,6 +603,7 @@ export class BatchConverter {
       return out;
     });
     this._busy = false;
+    this._settleFileStates();
     const unconverted = queued - results.length;
     this._renderResults(results, signal.aborted && unconverted > 0 ? `Stopped: ${unconverted} of ${queued} files not converted` : null);
     this._refresh();
@@ -555,7 +639,7 @@ export class BatchConverter {
         header.append(
           el('span', {
             className: 'olv-bc-dlall-note',
-            text: `Too large for one .zip (${z.reason}) — download files individually below.`,
+            text: `Too large for one .zip (${z.reason}): download files individually below.`,
           }),
         );
       }

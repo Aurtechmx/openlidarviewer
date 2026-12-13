@@ -100,8 +100,8 @@ describe('XYZ/CSV optional columns + geographic precision (v0.4.5, C5)', () => {
       classification: [2],
     });
     const csv = toCsv(cloud).trim().split('\n');
-    expect(csv[0]).toBe('x,y,z,r,g,b,intensity,classification');
-    expect(csv[1]).toBe('1.000,2.000,3.000,255,128,0,40000,2');
+    expect(csv[0]).toBe('x,y,z,r,g,b,intensity,classification,classification_origin');
+    expect(csv[1]).toBe('1.000,2.000,3.000,255,128,0,40000,2,source');
   });
 
   test('XYZ documents the optional columns in a # header line', () => {
@@ -486,7 +486,7 @@ describe('non-finite points are omitted and the omission is disclosed', () => {
   });
 });
 
-describe('exportCloud — resolved CRS drives lat/lon precision (audit blocker)', () => {
+describe('exportCloud: resolved CRS drives lat/lon precision', () => {
   // A file that DECLARES projected while the user resolved it to geographic: the
   // coordinates are lat/lon and must print at 7 dp, not the projected 3 dp.
   const declaredProjectedLatLon = () =>

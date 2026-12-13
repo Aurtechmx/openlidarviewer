@@ -218,17 +218,17 @@ const MODE_LABELS: Record<ColorMode, string> = {
 const MODE_TITLES: Record<ColorMode, string> = {
   rgb: 'Colour points by their stored RGB colour',
   intensity: 'Colour points by LiDAR return intensity',
-  elevation: 'Colour points by height — low to high',
+  elevation: 'Colour points by height: low to high',
   classification: 'Colour points by their ASPRS classification code',
   normal: 'Colour points by surface-normal direction',
-  density: 'Colour points by local point density of the loaded sample — dark = sparse, bright = dense',
-  gpsTime: 'Colour points by GPS acquisition time — dark early, bright late (Cividis)',
-  returnNumber: 'Colour points by return number — dark first return, bright last (Cividis)',
+  density: 'Colour points by local point density of the loaded sample: dark = sparse, bright = dense',
+  gpsTime: 'Colour points by GPS acquisition time: dark early, bright late (Cividis)',
+  returnNumber: 'Colour points by return number: dark first return, bright last (Cividis)',
   coverage:
-    'Colour points by bare-earth trust — green strong (measured), yellow ' +
+    'Colour points by bare-earth trust: green strong (measured), yellow ' +
     'moderate (interpolated), red weak (extrapolated/gap). Approximate.',
   confidence:
-    'Colour points by bare-earth trust on the colourblind-safe Cividis ramp — ' +
+    'Colour points by bare-earth trust on the colourblind-safe Cividis ramp: ' +
     'bright strong (measured), mid moderate (interpolated), dark weak ' +
     '(extrapolated/gap). Same buckets as Coverage. Approximate.',
 };
@@ -346,6 +346,20 @@ function enterConfirms(input: HTMLInputElement): void {
   });
 }
 
+/** A seeded filter extent; `layers` counts the visible scans it was read from. */
+type RangeExtent = { readonly min: number; readonly max: number; readonly layers?: number };
+
+/**
+ * The scope line under the intensity filter: the bounds it was seeded from and
+ * how many visible scans they cover. The filter is one window over every scan,
+ * so the line says so rather than naming the active layer.
+ */
+export function intensityScopeText(ext: RangeExtent): string {
+  const range = `Range ${Math.floor(ext.min)} to ${Math.ceil(ext.max)}`;
+  if (ext.layers === undefined) return range;
+  return `${range} from ${ext.layers === 1 ? '1 visible scan' : `${ext.layers} visible scans`}`;
+}
+
 /** A built range-filter section (elevation or intensity) plus its seed hook. */
 interface RangeFilter {
   /** The `<section>` to mount in the panel. Hidden until an extent is seeded. */
@@ -354,7 +368,7 @@ interface RangeFilter {
    * Seed the Min/Max inputs from the data extent and reveal the section; pass
    * null to hide it (no cloud, or no channel). Clears the active-state cue.
    */
-  setExtent(ext: { min: number; max: number } | null): void;
+  setExtent(ext: RangeExtent | null): void;
   /**
    * Restore a saved window (from a session): write it into the inputs and
    * re-run the apply path (fires `onApply`, refreshes the active cue). Null
@@ -380,8 +394,16 @@ function buildRangeFilter(opts: {
   onApply: (range: [number, number] | null) => void;
   /** Told whenever the "filtering" state may have changed. */
   onActiveChange?: (active: boolean) => void;
+  /**
+   * A line naming the seeded bounds and their scope, shown under the fields.
+   * When set, a new extent that arrives while a window is filtering keeps the
+   * window and updates only this line (the extent moved because the set of
+   * shown scans did, not because a different scan replaced the old one).
+   */
+  scope?: { text: (ext: RangeExtent) => string; title: string };
 }): RangeFilter {
-  let extent: { min: number; max: number } | null = null;
+  let extent: RangeExtent | null = null;
+  let active = false;
   const mkInput = (bound: string): HTMLInputElement => {
     const i = el('input', { type: 'number', className: 'olv-elev-input' }) as HTMLInputElement;
     i.step = 'any';
@@ -393,6 +415,7 @@ function buildRangeFilter(opts: {
   const reset = el('button', { className: 'olv-elev-reset', text: 'Show all' });
   reset.setAttribute('type', 'button');
   reset.setAttribute('title', opts.resetTitle);
+  const scopeLine = opts.scope ? el('p', { className: 'olv-chips-note olv-range-scope', title: opts.scope.title }) : null;
   const body = el('div', { className: 'olv-elev-body' }, [
     el('div', { className: 'olv-elev-row' }, [
       el('span', { className: 'olv-elev-cap', text: 'Min' }),
@@ -401,11 +424,13 @@ function buildRangeFilter(opts: {
       maxInput,
     ]),
     ...(opts.caption ? [el('p', { className: 'olv-chips-note', text: opts.caption })] : []),
+    ...(scopeLine ? [scopeLine] : []),
     reset,
   ]);
   const sectionEl = section(opts.title, body);
   sectionEl.classList.add('olv-hidden');
   const setActive = (on: boolean): void => {
+    active = on;
     sectionEl.classList.toggle('olv-filter-active', on);
     opts.onActiveChange?.(on);
   };
@@ -425,10 +450,13 @@ function buildRangeFilter(opts: {
     const lo = readField(minInput.value);
     const hi = readField(maxInput.value);
     if (lo === null || hi === null) return;
-    opts.onApply([lo, hi]);
     // Flag "filtering" only when the window is narrower than the full extent —
-    // a full-range window hides nothing, so it shouldn't read as active.
-    setActive(narrowsExtent(lo, hi, extent));
+    // a full-range window hides nothing, so it shouldn't read as active. The
+    // intensity window is then not applied either: applied, it would hide the
+    // points with no intensity while the section reads as not filtering.
+    const narrows = narrowsExtent(lo, hi, extent);
+    opts.onApply(narrows || !opts.scope ? [lo, hi] : null);
+    setActive(narrows);
   };
   minInput.addEventListener('input', apply);
   maxInput.addEventListener('input', apply);
@@ -452,6 +480,7 @@ function buildRangeFilter(opts: {
       const changed =
         !extent || !ext || extent.min !== ext.min || extent.max !== ext.max;
       extent = ext;
+      if (scopeLine && ext) scopeLine.textContent = opts.scope!.text(ext);
       if (!ext || !Number.isFinite(ext.min) || !Number.isFinite(ext.max)) {
         sectionEl.classList.add('olv-hidden');
         // No usable extent ⇒ no scan to filter: clear any live GPU filter so the
@@ -463,6 +492,17 @@ function buildRangeFilter(opts: {
         return;
       }
       if (!changed) return;
+      if (opts.scope && active) {
+        // The user's window stays applied; only the bounds line moved.
+        const lo = readField(minInput.value);
+        const hi = readField(maxInput.value);
+        if (lo !== null && hi !== null) {
+          const narrows = narrowsExtent(lo, hi, ext);
+          opts.onApply(narrows ? [lo, hi] : null);
+          setActive(narrows);
+          return;
+        }
+      }
       minInput.value = String(Math.floor(ext.min));
       maxInput.value = String(Math.ceil(ext.max));
       // A fresh seed is the full extent — visible, nothing filtered yet. Clear
@@ -697,11 +737,14 @@ export class Inspector {
    */
   private readonly _crsSuggestion = el('div', { className: 'olv-crs-warning-soft olv-crs-suggestion olv-hidden' });
   private _crsSuggestionHandlers: { readonly apply: () => void; readonly dismiss: () => void } | undefined;
+  /** The active layer's file could not be identified: Retry checksum / Confirm header CRS. */
+  private readonly _crsIdentity = el('div', { className: 'olv-crs-warning olv-crs-identity olv-hidden' });
+  private _crsIdentityHandlers: { readonly retry: () => void; readonly confirm: () => void } | undefined;
   /** Caller registers this to react to user CRS overrides. */
   private _onCrsOverride: ((override: CrsOverride) => void) | null = null;
   /** The lazy `renderCrs` chunk, once loaded — see `_renderProvenanceFn`. */
   private _renderCrsFn:
-    | ((body: HTMLElement, c: ResolvedCrs, onOverride: (override: CrsOverride) => void) => void)
+    | ((body: HTMLElement, c: ResolvedCrs, onOverride: (override: CrsOverride) => void, saved?: 'saved' | 'pending' | 'session' | 'unsaved' | null) => void)
     | null = null;
   /** In-flight import of the CRS chunk. */
   private _crsChunkPromise: Promise<typeof this._renderCrsFn> | null = null;
@@ -841,7 +884,7 @@ export class Inspector {
       className: 'olv-group-new olv-add-dataset-row',
       type: 'button',
       text: '+ Add dataset',
-      title: 'Open another point-cloud file — it mounts alongside the current scan',
+      title: 'Open another point-cloud file: it mounts alongside the current scan',
     });
     addDataset.addEventListener('click', () => this._cb.onAddDataset?.());
     this._groupBar = el('div', { className: 'olv-group-bar' }, [addDataset, newGroup]);
@@ -873,9 +916,9 @@ export class Inspector {
       density: 'Density',
     };
     const sizeModeTitle: Record<PointSizeMode, string> = {
-      adaptive: 'Points scale with camera distance — far points stay visible, near ones do not bloat',
+      adaptive: 'Points scale with camera distance: far points stay visible, near ones do not bloat',
       fixed: 'Every point keeps a constant on-screen size',
-      density: 'Sparse areas get larger points and dense areas smaller ones, so thin regions read clearly — a display aid, not a measurement',
+      density: 'Sparse areas get larger points and dense areas smaller ones. A display aid, not a measurement',
     };
     this._sizeModeChips = (['adaptive', 'fixed', 'density'] as PointSizeMode[]).map((mode) => {
       const chip = el('button', {
@@ -907,7 +950,7 @@ export class Inspector {
     // which model is currently armed without opening the help sheet.
     this._touchChip = toggleChip(
       'Touch twist',
-      'On — two-finger twist rotates the view. Off — two fingers pinch-zoom (classic) and three fingers zoom in/out',
+      'On: two-finger twist rotates the view. Off: two fingers pinch-zoom (classic) and three fingers zoom in/out',
       (on) => this._cb.onTwoFingerTwist(on),
     );
 
@@ -916,7 +959,7 @@ export class Inspector {
     // flags win — so we spread the live prefs and flip only the one axis.
     this._navInvertYChip = toggleChip(
       'Invert vertical orbit',
-      'Flip the up / down orbit direction — the common "feels inverted vs CAD" fix',
+      'Flip the up / down orbit direction',
       (on) => {
         this._navPrefs = { ...this._navPrefs, invertOrbitY: on };
         this._cb.onNavigationPrefsChange(this._navPrefs);
@@ -1028,7 +1071,7 @@ export class Inspector {
     const saveView = el('button', {
       className: 'olv-view-save',
       text: '+ Save current view',
-      title: 'Store the current camera angle so you can return to it later',
+      title: 'Store the current camera angle to return to it later',
     });
     saveView.addEventListener('click', () => {
       saveView.blur();
@@ -1105,7 +1148,7 @@ export class Inspector {
     this._crsBody = el('div', { className: 'olv-crs' });
     this._showCrsPlaceholder();
 
-    // Panel composition — design-audit reduction filter applied.
+    // Panel composition.
     // The top four sections (Layers / Color by / Point size / Rendering)
     // stay statically expanded because they're the user's per-frame
     // touch points. Everything below is collapsed by default — Detail
@@ -1136,7 +1179,7 @@ export class Inspector {
     // below, which is what actually hides points.
     this._heightTrimRow.title =
       'Clips the top and bottom of the elevation colour ramp (sets the colourbar ' +
-      'window) so outliers don’t wash out the gradient. This only affects colour — ' +
+      'window) so outliers don’t wash out the gradient. This only affects colour: ' +
       'to hide points by height, use the Elevation filter.';
     this._heightTrimSlider.setAttribute('aria-label', 'Elevation colour-ramp trim (percent)');
     this._heightTrimRow.replaceChildren(
@@ -1186,6 +1229,10 @@ export class Inspector {
     this._intenFilter = buildRangeFilter({
       title: 'Intensity filter (loaded sample range)',
       unit: 'intensity',
+      scope: {
+        text: intensityScopeText,
+        title: 'One intensity window applies to every scan. The range covers the visible scans that have intensity.',
+      },
       resetTitle,
       onApply: (r) => this._cb.onIntensityFilter?.(r),
       onActiveChange: (on) =>
@@ -1226,8 +1273,8 @@ export class Inspector {
         className: 'olv-chip olv-chip-custom',
         text: 'Custom',
         title:
-          'Your current look does not match a workflow preset — adjust any ' +
-          'preset by hand and this lights up. Click a preset to return to it.',
+          'Lit when the current look matches no workflow preset, for example ' +
+          'after you adjust a preset by hand. Click a preset to return to it.',
       });
       custom.disabled = true;
       custom.dataset.presetId = 'custom';
@@ -1302,7 +1349,7 @@ export class Inspector {
     const autoBalanceBtn = el('button', {
       className: 'olv-chip olv-wb-auto',
       text: 'Auto-balance',
-      title: 'Streaming COPC only — analyse the cloud histogram and suggest a tuned bundle',
+      title: 'Streaming COPC only: analyse the cloud histogram and suggest a tuned bundle',
     });
     autoBalanceBtn.addEventListener('click', () => this._cb.onAutoBalance());
 
@@ -1376,7 +1423,9 @@ export class Inspector {
 
     this._crsSuggestion.setAttribute('role', 'status');
     this._crsSuggestion.setAttribute('aria-live', 'polite');
-    this._crsSection = collapsibleSection('Coordinate system', el('div', { className: 'olv-crs-wrap' }, [this._crsSuggestion, this._crsBody]));
+    this._crsIdentity.setAttribute('role', 'status');
+    this._crsIdentity.setAttribute('aria-live', 'polite');
+    this._crsSection = collapsibleSection('Coordinate system', el('div', { className: 'olv-crs-wrap' }, [this._crsIdentity, this._crsSuggestion, this._crsBody]));
     // Task frequency order: appearance (Rendering holds the navigation
     // group), filters, saved views, then the scan facts.
     this.element = el('aside', { className: 'olv-inspector' }, [
@@ -1433,11 +1482,11 @@ export class Inspector {
   }
 
   /**
-   * Seed the intensity-filter inputs from a cloud's intensity range and reveal
-   * the section. Passing null hides it (no static cloud, or no intensity
-   * channel).
+   * Seed the intensity-filter inputs from the visible scans' intensity range
+   * and reveal the section with its scope line. A window the user set is kept
+   * when the range moves. Passing null hides it (no visible scan has intensity).
    */
-  setIntensityExtent(ext: { min: number; max: number } | null): void {
+  setIntensityExtent(ext: RangeExtent | null): void {
     this._intenFilter.setExtent(ext);
   }
 
@@ -1497,7 +1546,7 @@ export class Inspector {
     const solo = iconButton({
       className: 'olv-layer-solo',
       text: '◉',
-      title: `Isolate ${name} — hide the other layers`,
+      title: `Isolate ${name}: hide the other layers`,
       ariaLabel: `Isolate ${name}`,
       onClick: () => this._cb.onToggleSolo?.(id),
     });
@@ -1518,9 +1567,9 @@ export class Inspector {
         lock.classList.toggle('is-active', locked);
         lock.textContent = locked ? '●' : '○';
         lock.title = locked
-          ? `${name} is locked — unlock to pick / measure it`
+          ? `${name} is locked: unlock to pick / measure it`
           : `Lock ${name} out of picking and measuring`;
-        lock.setAttribute('aria-label', locked ? `${name} is locked — unlock to pick or measure it` : `Lock ${name} out of picking`);
+        lock.setAttribute('aria-label', locked ? `${name} is locked: unlock to pick or measure it` : `Lock ${name} out of picking`);
         lock.setAttribute('aria-pressed', String(locked));
         this._cb.onToggleLock?.(id, locked);
       },
@@ -1555,7 +1604,7 @@ export class Inspector {
         void openConfirm({
           title: closes ? 'Close this scan?' : `Remove ${name}?`,
           message: lines.join('\n'),
-          confirmLabel: closes ? 'Remove and close' : 'Remove',
+          confirmLabel: closes ? 'Remove and close' : 'Remove', risk: true,
           returnFocusTo: remove,
         }).then((ok) => {
           if (ok) this._cb.onRemove(id);
@@ -1894,10 +1943,15 @@ export class Inspector {
     return () => this._sourceListeners.delete(fn);
   }
 
+  /** File name of the active layer (else the newest), for the Data home's heading. */
+  sourceName(): string {
+    const facts = Array.from(this._layerFacts.values());
+    return (this._activeLayer ? this._layerFacts.get(this._activeLayer)?.name : undefined) ?? facts[facts.length - 1]?.name ?? '';
+  }
+
   /** Format and coordinate system of the active layer (else the newest), for the Data home. */
   sourceSummary(): string {
-    const facts = Array.from(this._layerFacts.values());
-    const name = (this._activeLayer ? this._layerFacts.get(this._activeLayer)?.name : undefined) ?? facts[facts.length - 1]?.name ?? '';
+    const name = this.sourceName();
     const dot = name.lastIndexOf('.');
     const format = dot > 0 ? name.slice(dot + 1).toUpperCase() : '';
     return [format, this._pendingCrs?.name].filter(Boolean).join(', ');
@@ -1996,7 +2050,7 @@ export class Inspector {
 
   /**
    * Hide the Inspector entirely while the user is on the empty state, reveal
-   * once a scan attaches. v0.3.6 desktop-audit fix: the panel was painting on
+   * once a scan attaches. The panel was painting on
    * the empty state with placeholder controls (Point Size, EDL, Antialiasing,
    * 13 collapsed sections) that operated on a scan that didn't exist. Showing
    * a fully-rendered control panel before there's anything to control is the
@@ -2116,6 +2170,18 @@ export class Inspector {
   }
 
   /**
+   * Choose a colour mode as a press on its chip would: the chip reads as
+   * chosen and `onColorMode` runs. False, and nothing changes, when the rail
+   * does not offer the mode or its chip is disabled.
+   */
+  chooseColorMode(mode: ColorMode): boolean {
+    const chip = Array.from(this._chips.children).find((c) => (c as HTMLElement).dataset.mode === mode) as HTMLButtonElement | undefined;
+    if (!chip || chip.disabled) return false;
+    chip.click();
+    return true;
+  }
+
+  /**
    * Enable / disable the analysis-gated colour chips (Coverage + Confidence —
    * both read the same grid). Called when a terrain analysis confidence grid
    * appears (enable) or the scan is closed (disable). Re-renders the chip
@@ -2137,6 +2203,7 @@ export class Inspector {
       if (disabled) anyGatedDisabled = true;
       const title = disabled ? COVERAGE_DISABLED_TITLE : MODE_TITLES[mode];
       const chip = el('button', { className: 'olv-chip', text: MODE_LABELS[mode], title });
+      chip.dataset.mode = mode;
       if (active) chip.classList.add('olv-chip-active');
       // One chip is pressed at a time; the attribute is what a screen reader reads as the choice.
       chip.setAttribute('aria-pressed', String(active));
@@ -2586,7 +2653,7 @@ export class Inspector {
       body.append(
         el('div', {
           className: 'olv-declared-prov-qualifier',
-          text: 'Declared by the file — not verified.',
+          text: 'Declared by the file: not verified.',
         }),
       );
     }
@@ -2651,11 +2718,11 @@ export class Inspector {
    * synchronously; latest-wins if a second call arrives before the chunk
    * resolves.
    */
-  setCrs(resolved: ResolvedCrs): void {
+  setCrs(resolved: ResolvedCrs, saved?: 'saved' | 'pending' | 'session' | 'unsaved' | null): void {
     this._pendingCrs = resolved;
     this._notifySource();
     if (this._renderCrsFn) {
-      this._renderCrsFn(this._crsBody, resolved, (o) => this._onCrsOverride?.(o));
+      this._renderCrsFn(this._crsBody, resolved, (o) => this._onCrsOverride?.(o), saved);
       this._deliverDeferredCrsFocus();
       return;
     }
@@ -2668,7 +2735,7 @@ export class Inspector {
         this._showCrsLoadError();
         return;
       }
-      renderCrs(this._crsBody, resolved, (o) => this._onCrsOverride?.(o));
+      renderCrs(this._crsBody, resolved, (o) => this._onCrsOverride?.(o), saved);
       this._deliverDeferredCrsFocus();
     });
   }
@@ -2703,6 +2770,35 @@ export class Inspector {
           this.setCrsSuggestion(null);
           h?.dismiss();
         }),
+      ]),
+    );
+  }
+
+  /**
+   * Show (or, with null, hide) that the active layer's file could not be
+   * identified, so a CRS correction saved for it may not have been applied.
+   * Retry checksum and Confirm header CRS call `handlers`.
+   */
+  setCrsIdentityCheck(
+    check: { readonly name: string } | null,
+    handlers?: { readonly retry: () => void; readonly confirm: () => void },
+  ): void {
+    const box = this._crsIdentity;
+    this._crsIdentityHandlers = check ? handlers : undefined;
+    box.classList.toggle('olv-hidden', !check);
+    if (!check) { box.replaceChildren(); return; }
+    const message = `The checksum of ${check.name} could not be computed, so a CRS correction saved for this file may not have been applied. It is not combined with other layers until you retry, confirm the declared CRS, or pick a CRS below.`;
+    if (box.firstElementChild?.textContent === message) return;
+    const button = (text: string, tip: string, run: () => void): HTMLButtonElement => {
+      const b = el('button', { className: 'olv-inline-retry', type: 'button', text, tip }) as HTMLButtonElement;
+      b.addEventListener('click', run);
+      return b;
+    };
+    box.replaceChildren(
+      el('span', { text: message }),
+      el('div', { className: 'olv-crs-suggestion-actions' }, [
+        button('Retry checksum', 'Compute this file\'s checksum again, so a saved correction can be matched.', () => this._crsIdentityHandlers?.retry()),
+        button('Confirm header CRS', 'The CRS the file declares is right: use it for this session.', () => this._crsIdentityHandlers?.confirm()),
       ]),
     );
   }
@@ -2824,7 +2920,7 @@ export class Inspector {
       void openConfirm({
         title: 'Reset session stats?',
         message: 'Reset every session stat? This cannot be undone.',
-        confirmLabel: 'Reset',
+        confirmLabel: 'Reset', risk: true,
         returnFocusTo: reset,
       }).then((ok) => {
         if (!ok) return;

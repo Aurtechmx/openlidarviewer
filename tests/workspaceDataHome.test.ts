@@ -177,11 +177,159 @@ describe('Data home class list', () => {
     expect(t.d.openClasses).toHaveBeenCalledTimes(1);
   });
 
+  it('says derived classes are derived, in the value, its name and a caption', async () => {
+    const t = await home({ classesProvenance: () => 'derived' });
+    const toggle = t.root.find((e) => e.hasClass('olv-data-class-toggle'))!;
+    expect(toggle.textContent).toContain('6 derived');
+    expect(toggle.textContent).not.toContain('detected');
+    expect(toggle.getAttribute('aria-label')).toBe('Classes, 6 derived');
+    const note = t.root.find((e) => e.hasClass('olv-data-class-prov'))!;
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe("Derived by Auto-classify, not the producer's classes.");
+  });
+
+  it('says a fill kept the file\'s own classes, and names a clear', async () => {
+    const filled = await home({ classesProvenance: () => 'filled' });
+    expect(filled.root.find((e) => e.hasClass('olv-data-class-toggle'))!.textContent).toContain('6 · gaps derived');
+    expect(filled.root.find((e) => e.hasClass('olv-data-class-prov'))!.textContent).toBe("Unclassified points filled by Auto-classify. The other classes are the file's own.");
+    const cleared = await home({ classesProvenance: () => 'cleared', classRows: () => [CLASSES[5]] });
+    expect(cleared.root.find((e) => e.hasClass('olv-data-class-toggle'))!.textContent).toContain('Cleared');
+    expect(cleared.root.find((e) => e.hasClass('olv-data-class-prov'))!.textContent).toBe('Classes cleared for this session.');
+    const source = await home({ classesProvenance: () => 'source' });
+    expect(source.root.find((e) => e.hasClass('olv-data-class-prov'))!.hidden).toBe(true);
+  });
+
+  it('names classes of unknown origin, and never as the file producer\'s', async () => {
+    const t = await home({ classesProvenance: () => 'unknown' });
+    expect(t.root.find((e) => e.hasClass('olv-data-class-toggle'))!.textContent).toContain('6 · origin unknown');
+    const note = t.root.find((e) => e.hasClass('olv-data-class-prov'))!;
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toMatch(/^Origin unknown: an earlier OpenLiDARViewer build changed these classes\./);
+  });
+
+  it('states hand edits on the file\'s own, cleared, derived and unknown-origin classes, in the value, its name and a caption', async () => {
+    const toggle = (t: Awaited<ReturnType<typeof home>>) => t.root.find((e) => e.hasClass('olv-data-class-toggle'))!;
+    const note = (t: Awaited<ReturnType<typeof home>>) => t.root.find((e) => e.hasClass('olv-data-class-prov'))!;
+    const source = await home({ classesProvenance: () => 'source', classesHandEdited: () => true });
+    expect(toggle(source).textContent).toContain('6 detected, edited');
+    expect(toggle(source).getAttribute('aria-label')).toBe('Classes, 6 detected, edited');
+    expect(note(source).hidden).toBe(false);
+    expect(note(source).textContent).toBe("The file's own classes with hand edits made in the viewer.");
+    const cleared = await home({ classesProvenance: () => 'cleared', classesHandEdited: () => true, classRows: () => [CLASSES[5], CLASSES[0]] });
+    expect(toggle(cleared).textContent).toContain('Cleared, edited');
+    expect(note(cleared).textContent).toBe('Classes cleared for this session, then edited by hand.');
+    const derived = await home({ classesProvenance: () => 'derived', classesHandEdited: () => true });
+    expect(toggle(derived).textContent).toContain('6 derived, edited');
+    expect(note(derived).textContent).toBe("Derived by Auto-classify, then edited by hand. Not the producer's classes.");
+    // Unedited classes keep their own words.
+    const plain = await home({ classesProvenance: () => 'source', classesHandEdited: () => false });
+    expect(toggle(plain).textContent).toContain('6 detected');
+    expect(toggle(plain).textContent).not.toContain('edited');
+    expect(note(plain).hidden).toBe(true);
+    const unknown = await home({ classesProvenance: () => 'unknown', classesHandEdited: () => true });
+    expect(toggle(unknown).textContent).toContain('6 · origin unknown, edited');
+    expect(note(unknown).textContent).toBe("Origin unknown: an earlier OpenLiDARViewer build changed these classes. They also hold hand edits made in the viewer. Not read as the producer's.");
+    const unknownPlain = await home({ classesProvenance: () => 'unknown', classesHandEdited: () => false });
+    expect(toggle(unknownPlain).textContent).not.toContain('edited');
+    const filled = await home({ classesProvenance: () => 'filledEdited', classesHandEdited: () => true });
+    expect(toggle(filled).textContent).toContain('6 · gaps derived, edited');
+  });
+
+  it('says the kept classes hold hand edits after a fill that kept them', async () => {
+    const t = await home({ classesProvenance: () => 'filledEdited' });
+    expect(t.root.find((e) => e.hasClass('olv-data-class-toggle'))!.textContent).toContain('6 · gaps derived, edited');
+    const note = t.root.find((e) => e.hasClass('olv-data-class-prov'))!;
+    expect(note.hidden).toBe(false);
+    expect(note.textContent).toBe("Unclassified points filled by Auto-classify. The other classes are the file's own with hand edits made in the viewer.");
+  });
+
+  it('offers Auto-classify on a scan with no classes, and runs it', async () => {
+    const run = vi.fn();
+    const t = await home({ classRows: () => [], classifyOffer: () => ({ kind: 'auto', label: 'Auto-classify scan', run }) });
+    const row = t.root.find((e) => e.hasClass('olv-data-row') && e.textContent.startsWith('Classes'))!;
+    expect(row.textContent).toContain('None · can be derived');
+    expect(row.getAttribute('aria-label')).toBe('Classes, None · can be derived');
+    const btn = t.root.find((e) => e.hasClass('olv-data-class-derive'))!;
+    expect(btn.hidden).toBe(false);
+    expect(btn.textContent).toBe('Auto-classify scan');
+    btn.fire('click');
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers Auto-classify beside classes 0 and 1 only, never Fill on the Data tab', async () => {
+    const only01 = await home({ classRows: () => [CLASSES[5]], classifyOffer: () => ({ kind: 'auto', label: 'Auto-classify scan', run: vi.fn() }) });
+    expect(only01.root.find((e) => e.hasClass('olv-data-class-derive'))!.hidden).toBe(false);
+    const fill = await home({ classifyOffer: () => ({ kind: 'fill', label: 'Fill unclassified points', run: vi.fn() }) });
+    expect(fill.root.find((e) => e.hasClass('olv-data-class-derive'))!.hidden).toBe(true);
+    const none = await home({ classRows: () => [], classifyOffer: () => null });
+    expect(none.root.find((e) => e.hasClass('olv-data-class-derive'))!.hidden).toBe(true);
+    expect(none.root.find((e) => e.hasClass('olv-data-row') && e.textContent.startsWith('Classes'))!.textContent).toContain('None detected');
+  });
+
   it('sets class names as text, never markup', async () => {
     const t = await home({ classRows: () => [{ code: 99, name: '<img src=x onerror=1>', share: 5, color: [1, 2, 3] }] });
     const item = items(t.root)[0];
     expect(item.textContent).toContain('<img src=x onerror=1>');
     expect(item.children.every((c) => c.children.length === 0)).toBe(true);
+  });
+});
+
+describe('Data home reading layout', () => {
+  beforeEach(() => store.data.clear());
+  const cls = (root: FakeEl, c: string): FakeEl => root.find((e) => e.hasClass(c))!;
+
+  it('heads the tab with the file name and its facts on one line', async () => {
+    const t = await home({ sourceName: () => 'survey_north.copc.laz' });
+    const head = cls(t.root, 'olv-data-head');
+    expect(head.hidden).toBe(false);
+    expect(cls(head, 'olv-data-head-name').textContent).toBe('survey_north.copc.laz');
+    const fact = cls(head, 'olv-data-head-fact');
+    expect(fact.hasClass('olv-lt-fact')).toBe(true);
+    expect(fact.textContent).toBe('LAZ, NAD83 / UTM zone 15N');
+    // The row still says it for assistive tech; the head carries it for the eye.
+    expect(t.root.hasClass('has-head')).toBe(true);
+    expect(t.byLabel('Source and metadata').getAttribute('aria-label')).toBe('Source and metadata, LAZ, NAD83 / UTM zone 15N');
+  });
+
+  it('shows no head without a file name or without a scan', async () => {
+    const unnamed = await home();
+    expect(cls(unnamed.root, 'olv-data-head').hidden).toBe(true);
+    expect(unnamed.root.hasClass('has-head')).toBe(false);
+    const closed = await home({ hasScan: () => false, sourceName: () => 'a.laz' });
+    expect(cls(closed.root, 'olv-data-head').hidden).toBe(true);
+  });
+
+  it('sets the file name as text, never markup', async () => {
+    const t = await home({ sourceName: () => '<b>x</b>.laz' });
+    const name = cls(t.root, 'olv-data-head-name');
+    expect(name.textContent).toBe('<b>x</b>.laz');
+    expect(name.children).toHaveLength(0);
+  });
+
+  it('draws the class shares as one bar, a part per class, as decoration', async () => {
+    const t = await home();
+    const bar = cls(t.root, 'olv-lt-sharebar');
+    expect(bar.getAttribute('aria-hidden')).toBe('true');
+    const parts = bar.findAll((e) => e.hasClass('olv-lt-sharebar-part'));
+    expect(parts).toHaveLength(6);
+    expect((parts[0].style as unknown as { flexGrow: string }).flexGrow).toBe('61.2');
+    expect((parts[0].style as unknown as { background: string }).background).toBe('rgb(150, 100, 50)');
+    // The list beside it still carries every name and figure.
+    expect(t.root.findAll((e) => e.hasClass('olv-data-class-item'))).toHaveLength(6);
+    expect(cls(t.root, 'olv-data-class-body').children.indexOf(bar)).toBeLessThan(cls(t.root, 'olv-data-class-body').children.indexOf(cls(t.root, 'olv-data-class-list')));
+  });
+
+  it('writes the counts as fact lines and keeps the tab free of a bright button or a track', async () => {
+    const t = await home({ classifyOffer: () => ({ kind: 'auto', label: 'Auto-classify scan', run: vi.fn() }) });
+    expect(t.root.findAll((e) => e.hasClass('olv-data-row-value')).every((v) => v.hasClass('olv-lt-fact'))).toBe(true);
+    for (const c of ['olv-lt-go', 'olv-lt-beam', 'olv-lt-track', 'olv-lt-dot']) expect(t.root.find((e) => e.hasClass(c))).toBeUndefined();
+  });
+
+  it('keeps the class block directly before the created layers', async () => {
+    const after = new FakeEl('div');
+    const t = await home({ afterClasses: after });
+    const kids = t.root.children;
+    expect(kids.indexOf(after)).toBe(kids.indexOf(cls(t.root, 'olv-data-class-section')) + 1);
   });
 });
 
@@ -263,5 +411,21 @@ describe('Created layers on the Data home', () => {
       expect(extra.hidden).toBeFalsy();
       expect(t.byLabel('Classes').textContent).toContain(rows.length ? '6 detected' : 'None detected');
     }
+  });
+});
+
+describe('Data home class list on a streamed scan', () => {
+  it('keeps the same rows when a refresh shows nothing new, and rebuilds when a share moves', async () => {
+    let rows = CLASSES.map((c) => ({ ...c }));
+    const t = await home({ classRows: () => rows });
+    const items = () => t.root.findAll((e) => e.hasClass('olv-data-class-item'));
+    const first = items()[0];
+    t.h.refresh();
+    t.h.refresh();
+    expect(items()[0]).toBe(first);
+    rows = rows.map((r, i) => (i === 0 ? { ...r, share: 50 } : r));
+    t.h.refresh();
+    expect(items()[0]).not.toBe(first);
+    expect(items()[0].textContent).toContain('50');
   });
 });

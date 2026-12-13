@@ -165,7 +165,7 @@ function findIend(png: Uint8Array): number {
     if (type === 'IEND') return off;
     off += 12 + len;
   }
-  throw new Error('pngTextChunks: no IEND chunk found — truncated or corrupt PNG');
+  throw new Error('pngTextChunks: no IEND chunk found. Truncated or corrupt PNG');
 }
 
 /**

@@ -35,12 +35,25 @@ export const NOTICES_PATH = 'docs/project/THIRD_PARTY_NOTICES.md';
 export const BEGIN = '<!-- generated:licence-texts:begin (scripts/gen-third-party-notices.mjs) -->';
 export const END = '<!-- generated:licence-texts:end -->';
 
+/**
+ * The optional Node canvas binding pdf.js declares: one binary-only package
+ * per platform, whose licence is the parent @napi-rs/canvas package's MIT
+ * text. npm installs only the build for its own platform. The 1.2.1 tarballs
+ * of every one were checked to ship no licence or notice file, so one that is
+ * not installed here reads the same as one that is.
+ */
+export const BINARY_ONLY = new Set([
+  'android-arm64', 'darwin-arm64', 'darwin-x64', 'linux-arm-gnueabihf', 'linux-arm64-gnu', 'linux-arm64-musl',
+  'linux-riscv64-gnu', 'linux-x64-gnu', 'linux-x64-musl', 'win32-arm64-msvc', 'win32-x64-msvc',
+].map((p) => `@napi-rs/canvas-${p}`));
+
 /** Copyright lines for packages whose published tarball carries no licence file. */
 const FALLBACK_COPYRIGHT = {
   'laz-perf': 'Copyright Hobu, Inc. and the laz-perf contributors (https://github.com/hobuinc/laz-perf)',
   draco3d: 'Copyright The Draco Authors, Google LLC (https://github.com/google/draco)',
   '@pdf-lib/fontkit': 'Copyright Devon Govett (foliojs/fontkit) and Andrew Dillon (Hopding/fontkit fork), the authors named in the package.json files of both repositories',
   flatbuffers: 'Copyright Google Inc. and the FlatBuffers authors (https://github.com/google/flatbuffers)',
+  ...Object.fromEntries([...BINARY_ONLY].map((name) => [name, 'Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states'])),
 };
 
 /**
@@ -292,7 +305,8 @@ if (isCliEntry(import.meta.url)) {
   const fromDisk = readFromDisk(roots);
   const vendoredRead = (name) => {
     const v = VENDORED.find((x) => x.name === name);
-    if (!v) return fromDisk(name);
+    // Another platform's build of the canvas binding: it ships no licence or notice file.
+    if (!v) return fromDisk(name) ?? (BINARY_ONLY.has(name) ? { licences: [], notices: [] } : null);
     const dir = join(ROOT, v.dir);
     const files = readdirSync(dir).sort();
     const read = (f) => ({ file: f, text: readFileSync(join(dir, f), 'utf8') });

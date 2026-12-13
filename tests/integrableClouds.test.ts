@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { integrableClouds, integrableEntries, isIntegrable, streamingMayCombine, sourceClassifiesGround } from '../src/render/integrableClouds';
+import { integrableClouds, integrableEntries, isIntegrable, streamingMayCombine, sourceClassifiesGround, gatherReadsLayer } from '../src/render/integrableClouds';
 
 const entry = (visible: boolean, locked?: boolean) => ({
   mesh: { visible },
@@ -315,5 +315,62 @@ describe('integrableEntries (the lasso volume walk) applies the mount rule', () 
       ['c', { ...layer(true), locked: true }],
     ]));
     expect(out.map(([id]) => id)).toEqual(['a']);
+  });
+});
+
+describe('gatherReadsLayer (whether the routing gather reads a report scan)', () => {
+  type L = { mesh: { visible: boolean }; locked?: boolean; compatibility?: never; mounted?: boolean };
+  const shown = (): L => ({ mesh: { visible: true } });
+
+  it('reads a shown, unlocked layer and not a hidden or locked one', () => {
+    const clouds = new Map<string, L>([['a', shown()], ['b', { mesh: { visible: false } }], ['c', { ...shown(), locked: true }]]);
+    expect(gatherReadsLayer(clouds, 'a', null)).toBe(true);
+    expect(gatherReadsLayer(clouds, 'b', null)).toBe(false);
+    expect(gatherReadsLayer(clouds, 'c', null)).toBe(false);
+  });
+
+  it('does not read a shown layer the others are not combined with', () => {
+    const clouds = new Map<string, L>([['a', shown()], ['b', { ...shown(), mounted: false }]]);
+    expect(gatherReadsLayer(clouds, 'a', null)).toBe(true);
+    expect(gatherReadsLayer(clouds, 'b', null)).toBe(false);
+  });
+
+  it('reads the stream only when it joins the static layers kept', () => {
+    const counts: number[] = [];
+    const stream = { id: 'stream-1', joins: (n: number) => { counts.push(n); return n === 0; } };
+    expect(gatherReadsLayer(new Map<string, L>(), 'stream-1', stream)).toBe(true);
+    expect(gatherReadsLayer(new Map<string, L>([['a', shown()]]), 'stream-1', stream)).toBe(false);
+    expect(gatherReadsLayer(new Map<string, L>([['a', { mesh: { visible: false } }]]), 'stream-1', stream)).toBe(true);
+    expect(counts).toEqual([0, 1, 0]);
+  });
+
+  it('has nothing to say about an id it does not hold', () => {
+    expect(gatherReadsLayer(new Map<string, L>([['a', shown()]]), 'gone', null)).toBe(true);
+  });
+  describe('after a fix: the layer shown and unlocked, the others drawn as given', () => {
+    type C = { mesh: { visible: boolean }; locked?: boolean; compatibility?: 'verified' | 'horizontal-only' | 'unknown'; mounted?: boolean };
+    const layer = (visible: boolean, compatibility: C['compatibility'], locked = false): C => ({ mesh: { visible }, locked, compatibility });
+
+    it('reads a hidden, locked layer once it is shown and unlocked beside layers it combines with', () => {
+      const clouds = new Map<string, C>([['a', layer(true, 'verified')], ['b', layer(false, 'verified', true)]]);
+      expect(gatherReadsLayer(clouds, 'b', null)).toBe(false);
+      expect(gatherReadsLayer(clouds, 'b', null, () => true)).toBe(true);
+      expect(clouds.get('b')).toEqual(layer(false, 'verified', true)); // the layers themselves are left as they are
+    });
+
+    it('does not read it beside another shown layer it cannot be combined with, and does once that layer is hidden', () => {
+      for (const compat of ['horizontal-only', 'unknown'] as const) {
+        const clouds = new Map<string, C>([['a', layer(false, compat)], ['b', layer(false, compat)]]);
+        expect(gatherReadsLayer(clouds, 'b', null, () => true)).toBe(false);
+        expect(gatherReadsLayer(clouds, 'b', null, (k) => k !== 'a')).toBe(true);
+      }
+    });
+
+    it('keeps the other layers\' locks and mounts', () => {
+      const locked = new Map<string, C>([['a', layer(true, 'unknown', true)], ['b', layer(false, 'unknown')]]);
+      expect(gatherReadsLayer(locked, 'b', null, () => true)).toBe(true);
+      const unmounted = new Map<string, C>([['a', layer(true, 'verified')], ['b', { ...layer(false, 'verified'), mounted: false }]]);
+      expect(gatherReadsLayer(unmounted, 'b', null, () => true)).toBe(false);
+    });
   });
 });

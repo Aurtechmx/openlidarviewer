@@ -12,7 +12,10 @@ import {
   type ReportOutlet,
 } from '../src/simulation/flowPulse/watershed/watershedReportModel';
 import { FLOW_PROJECTED_SCALE, FLOW_TEST_IDENTITY, flowDtmOf } from './helpers/flowFixtures';
+import { buildValley } from './support/watershedValley';
 import { edgeContamination } from '../src/simulation/flowPulse/edgeContamination';
+import { depressionMembers } from '../src/simulation/flowPulse/depressionInventory';
+import { t } from '../src/simulation/flowPulse/watershed/watershedStrings';
 import type { DtmGrid } from '../src/terrain/ground/cellConfidence';
 
 const W = 20;
@@ -139,6 +142,18 @@ describe('check on site', () => {
     }
   });
 
+  it('gives each hollow depth in metres from the vertical unit, and none when the unit is unknown', () => {
+    const dtm = pitted();
+    const result = run(dtm);
+    const pick = [{ cell: 10 * W, label: 'C1', snappedFromCell: null }];
+    const ft = build(result, dtm, pick, { verticalToMetres: 1200 / 3937 }).sections[0];
+    expect(ft.depressions.length).toBeGreaterThan(0);
+    for (const d of ft.depressions) expect(d.maxFillDepthM).toBeCloseTo(d.maxFillDepth! * 1200 / 3937, 9);
+    expect(ft.checkOnSite!.maxFillDepthM).toBeCloseTo(ft.checkOnSite!.maxFillDepth! * 1200 / 3937, 9);
+    const unknown = build(result, dtm, pick, { verticalToMetres: null }).sections[0];
+    expect(unknown.depressions.every((d) => d.maxFillDepthM === null)).toBe(true);
+  });
+
   it('is null for a catchment with no depression', () => {
     const dtm = pitted();
     const m = build(run(dtm), dtm, [{ cell: 3 * W, label: 'C1', snappedFromCell: null }]);
@@ -248,5 +263,118 @@ describe('section geometry', () => {
     expect(g.downstream).not.toBeNull();
     expect(g.downstream!.dxM).toBeLessThan(0);
     expect(g.downstream!.lengthM).toBeGreaterThan(0);
+  });
+});
+
+describe('filled drainage surface', () => {
+  // A channel down column 10 falling 0.1 m a row to the row-0 edge, with a
+  // 1 m pit at row 10 that the fill raises to its 10.9 m spill level.
+  const PIT = 10 * W + 10;
+  const OUTLET = 10;
+  const channelGrid = (pit: number) => grid((c, r) => 10 + 0.1 * r + 0.5 * Math.abs(c - 10) - (c === 10 && r === 10 ? pit : 0));
+  const at = (over: Record<string, unknown> = {}, pit = 1) => {
+    const dtm = channelGrid(pit);
+    const result = run(dtm);
+    return { dtm, result, s: build(result, dtm, [{ cell: OUTLET, label: 'C1', snappedFromCell: null }], over).sections[0] };
+  };
+
+  it('reads the main-channel profile from the filled surface and reports the deepest fill on it', () => {
+    const { dtm, result, s } = at();
+    const k = Array.from(s.channel.cells).indexOf(PIT);
+    expect(k).toBeGreaterThan(0);
+    for (let j = 0; j < s.channel.cells.length; j++) {
+      expect(s.channel.profile.elevationM[j]).toBeCloseTo(result.grid.z[s.channel.cells[j]] - result.grid.z[OUTLET], 6);
+    }
+    // The pit reads at its spill level, 0.9 m above the ground there.
+    expect(s.channel.profile.elevationM[k] - (dtm.z[PIT] - dtm.z[OUTLET])).toBeCloseTo(0.9, 4);
+    expect(s.channelFillDepthM).toBeCloseTo(0.9, 4);
+  });
+
+  it('gives no fill depth when the vertical unit is unknown, and zero when the channel was not filled', () => {
+    expect(at({ verticalToMetres: null }).s.channelFillDepthM).toBeNull();
+    expect(at({}, 0).s.channelFillDepthM).toBe(0);
+  });
+
+  it('names the filled drainage surface and the ground on the profile, and the limits read the filled surface', () => {
+    // Both traces share the axis; the legend names the surfaces, so the caption stays short.
+    expect(t('en', 'chart.profile.y')).toBe('height above the outlet (m)');
+    expect(t('en', 'chart.profile.filled')).toBe('Filled drainage surface');
+    expect(t('en', 'chart.profile.ground')).toBe('Ground');
+    expect(t('en', 'figures.profileCaption', { factor: 'F' })).toBe('vertical exaggeration F× · dashed where the ground was interpolated');
+    expect(t('en', 'limits.filledSurface')).toMatch(/read from the filled drainage surface/);
+    // The depth is how high the profile sits above the ground, not a hollow's own depth.
+    expect(t('en', 'limits.filledSurfaceDepth', { depth: 'D' })).toMatch(/filled drainage surface\. Where a main channel crosses a filled hollow, its profile sits up to D above the ground\.$/);
+  });
+});
+
+describe('main channel ground', () => {
+  it('carries the ground on the same reference as the filled profile', () => {
+    const v = buildValley();
+    for (const s of v.model.sections) {
+      const { elevationM, groundM, riseM } = s.channel.profile;
+      expect(groundM).toBeDefined();
+      for (let k = 0; k < elevationM.length; k++) {
+        if (!Number.isFinite(groundM![k]!)) continue;
+        // filled = ground + rise, up to the epsilon that gives a filled flat its fall
+        expect(elevationM[k]! - groundM![k]! - riseM![k]!).toBeCloseTo(0, 6);
+      }
+      // the deepest rise on the channel is the depth the limits page states
+      const deepest = Math.max(0, ...Array.from(riseM!).filter(Number.isFinite));
+      expect(deepest).toBeCloseTo(s.channelFillDepthM ?? 0, 6);
+    }
+  });
+});
+
+describe('hollows across the outlet', () => {
+  // A valley down column 10 that falls toward row 0, with a trench at rows
+  // 8-12 and the outlet picked in its middle, at row 10. The trench's seed is
+  // its lowest index, row 8, which lies downstream of the outlet. A second
+  // pit at row 3 lies wholly downstream.
+  const OUTLET = 10 * W + 10;
+  const TRENCH_SEED = 8 * W + 10;
+  const DOWNSTREAM_PIT = 3 * W + 10;
+  const trench = () => grid((c, r) => {
+    if (c === 10 && r >= 8 && r <= 12) return 5;
+    if (c === 10 && r === 3) return 10;
+    return 10 + r + 0.5 * Math.abs(c - 10);
+  });
+
+  it('lists a hollow that reaches into the catchment though its seed cell lies outside', () => {
+    const dtm = trench();
+    const result = run(dtm);
+    const s = build(result, dtm, [{ cell: OUTLET, label: 'C1', snappedFromCell: null }]).sections[0];
+    expect(s.mask[TRENCH_SEED]).toBe(0);
+    expect(depressionMembers(result.filled, W, H, TRENCH_SEED).some((i) => s.mask[i] === 1)).toBe(true);
+    const listed = s.depressions.find((d) => d.seedCell === TRENCH_SEED);
+    expect(listed).toBeDefined();
+    expect(listed!.onMainChannel).toBe(true);
+    expect(s.checkOnSite?.seedCell).toBe(TRENCH_SEED);
+  });
+
+  it('leaves out a hollow that lies wholly outside the catchment', () => {
+    const dtm = trench();
+    const result = run(dtm);
+    expect(result.depressions.depressions.map((d) => d.seedCell)).toContain(DOWNSTREAM_PIT);
+    const s = build(result, dtm, [{ cell: OUTLET, label: 'C1', snappedFromCell: null }]).sections[0];
+    expect(s.depressions.map((d) => d.seedCell)).not.toContain(DOWNSTREAM_PIT);
+  });
+});
+
+describe('ground density basis', () => {
+  it('lifts the analysed count by the terrain sample scale and says which basis the sheet prints', async () => {
+    const { groundDensityNoteKey } = await import('../src/export/watershedReport/watershedReportPdf');
+    const base = plane();
+    // Three analysed ground returns in every cell of 1 m2.
+    const dtm = { ...base, counts: new Uint32Array(base.counts.length).fill(3) } as DtmGrid;
+    const result = run(dtm);
+    const outlets = [{ cell: 5 * W, label: 'C1', snappedFromCell: null }];
+    const analysed = build(result, dtm, outlets);
+    expect(analysed.sections[0].quality.groundPointsPerM2).toBeCloseTo(3, 12);
+    expect(groundDensityNoteKey(analysed)).toBe('quality.densityAnalysed');
+    const scaled = build(result, dtm, outlets, { groundCountScale: 991369 / 247843 });
+    expect(scaled.sections[0].quality.groundPointsPerM2).toBeCloseTo(3 * 991369 / 247843, 12);
+    expect(groundDensityNoteKey(scaled)).toBe('quality.densityScaled');
+    expect(groundDensityNoteKey(build(result, dtm, outlets, { groundCountScale: 1 }))).toBeNull();
+    expect(t('en', 'quality.densityAnalysed')).toContain('analysed');
   });
 });

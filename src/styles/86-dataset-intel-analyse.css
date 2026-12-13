@@ -13,13 +13,15 @@
 /* A quiet inline route to the Dataset Story modal, sitting in the card header. */
 .olv-di-story-link {
   background: none; border: 0; padding: 0;
-  color: var(--accent); font: inherit; font-size: var(--text-2xs);
+  /* 24 px touch target (WCAG 2.5.8); the text keeps its size. */
+  min-height: 24px; display: inline-flex; align-items: center;
+  color: var(--accent); font: inherit; font-size: var(--text-sm); line-height: var(--leading-body);
   cursor: pointer; text-decoration: underline; white-space: nowrap;
 }
-.olv-di-story-link:hover { color: var(--accent-strong, var(--accent)); }
+.olv-di-story-link:hover { color: var(--accent); }
 .olv-di-story-link:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-ring-offset); border-radius: var(--radius-sm); }
 .olv-di-body { display: flex; flex-direction: column; gap: var(--space-xs); }
-/* v0.3.10 a11y patch #375 — the rows + details body are now
+/* The rows + details body are
  * `<dl>` lists with `<dt>/<dd>` pairs (allowed inside a wrapping
  * `<div class="olv-di-row">` per HTML 5.2). Browsers ship default
  * margins on dl/dt/dd that would break the tight Inspector layout;
@@ -33,7 +35,7 @@
 .olv-di-rows { display: flex; flex-direction: column; gap: var(--space-2xs); }
 .olv-di-row {
   display: flex; justify-content: space-between; align-items: baseline;
-  font-size: var(--text-sm); line-height: 1.45; padding: var(--space-2xs) 0;
+  font-size: var(--text-body); line-height: 1.45; padding: var(--space-2xs) 0;
 }
 .olv-di-row-name { color: var(--text-dim); }
 .olv-di-row-value {
@@ -88,13 +90,13 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
 .olv-di-confidence-chip[data-band="green"]   { background: var(--rating-excellent); }
 .olv-di-confidence-chip[data-band="yellow"]  { background: var(--rating-good); }
 .olv-di-confidence-chip[data-band="red"]     { background: var(--rating-weak); }
-/* v0.3.10 honesty pass — `unknown` band renders muted-gray so the
+/* The `unknown` band renders muted-gray so the
  * card reads as "we don't know yet" instead of fabricating a
  * green/yellow/red bucket from a hardcoded constant. Mirrors the
  * `—` label the summariser emits when no engine signal is present. */
 .olv-di-confidence-chip[data-band="unknown"] { background: rgba(255, 255, 255, 0.18); }
 /*
- * v0.4.6 honesty-as-a-system (design audit 2.4). `.olv-caveat` is the
+ * `.olv-caveat` is the
  * ONE reusable "here's an honest limit" primitive — a left-rule +
  * faint tint, modelled on .olv-di-warning. Every Suitability caveat,
  * `unknown`/local-frame note, and Blocked/Preview reason line wears
@@ -109,7 +111,7 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
   background: var(--caveat-tint);
   border-left: 2px solid var(--caveat-rule);
   color: var(--text-dim);
-  font-size: var(--text-xs); line-height: 1.45;
+  font-size: var(--text-sm); line-height: 1.45;
   border-radius: 2px;
   overflow-wrap: anywhere;
 }
@@ -131,7 +133,7 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
   background: var(--caveat-tint);
   border-left: 2px solid var(--caveat-rule);
   color: var(--text-dim);
-  font-size: var(--text-xs); line-height: 1.4;
+  font-size: var(--text-sm); line-height: 1.4;
   border-radius: 2px;
 }
 .olv-di-details {
@@ -141,7 +143,7 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
 }
 .olv-di-details-summary {
   cursor: pointer; list-style: none;
-  font-size: var(--text-xs); color: var(--text-dim);
+  font-size: var(--text-sm); color: var(--text-dim);
   padding: var(--space-xs) 0;
 }
 .olv-di-details-summary::-webkit-details-marker { display: none; }
@@ -150,9 +152,9 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
 }
 .olv-di-detail {
   display: flex; justify-content: space-between;
-  font-size: var(--text-xs); color: var(--text-dim);
+  font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim);
 }
-.olv-di-detail-value { font-size: var(--text-body); color: var(--text); font-variant-numeric: tabular-nums; }
+.olv-di-detail-value { font-size: var(--text-sm); color: var(--text); font-variant-numeric: tabular-nums; }
 .olv-di-empty {
   font-size: var(--text-sm); color: var(--text-dim); padding: var(--space-xs) 0; text-wrap: pretty;
 }
@@ -170,8 +172,8 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
   margin: var(--space-2xl) auto var(--space-3xl);
   text-align: left;
 }
-/* v0.4.6 (design audit 2.1): empty-state eyebrow demoted to calm
-   sentence-case sans (kept the accent dot — it's the brand pulse). */
+/* Empty-state eyebrow in calm
+   sentence-case sans (with the accent dot — it's the brand pulse). */
 .olv-getstarted-eyebrow {
   display: flex;
   align-items: center;
@@ -254,7 +256,7 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
   /* Sentences, not values — the mono face is reserved for data (counts,
    * coordinates, versions); prose set in it read as terminal decoration. */
   font-family: var(--font);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm); line-height: var(--leading-body);
   letter-spacing: 0.01em;
   color: var(--text-dim);
   opacity: 0.85;
@@ -296,20 +298,20 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
   .olv-getstarted { max-width: 320px; margin: var(--space-lg) auto var(--space-2xl); }
   .olv-getstarted-step { padding: var(--space-sm) var(--space-2xs); }
   .olv-getstarted-title { font-size: var(--text-sm); }
-  .olv-getstarted-sub { font-size: var(--text-2xs); }
+  .olv-getstarted-sub { font-size: var(--text-sm); line-height: var(--leading-body); }
 }
 
-/* ── Analyse panel (terrain readiness + contours) — v0.4.0 ──────────────── */
+/* ── Analyse panel (terrain readiness + contours) ───────────────────────── */
 .olv-analyse-panel {
-  /* Desktop column ~15% wider (was 248px) to fit the verdict + scorecard rows
+  /* Desktop column wide enough to fit the verdict + scorecard rows
      without wrapping. Mobile overrides to width:auto in the 767px block. */
   width: 285px; box-sizing: border-box;
   background: var(--panel); border: 0.5px solid var(--hairline);
   border-radius: var(--radius-lg); padding: var(--space-xl); min-width: 0;
 }
 .olv-analyse-title { font-size: var(--text-sm); font-weight: 600; margin: 0 0 var(--space-2xs); color: var(--text); }
-.olv-analyse-sub { font-size: var(--text-xs); color: var(--text-dim); margin: 0 0 var(--space-md); }
-.olv-analyse-status { font-size: var(--text-xs); color: var(--text-faint); margin: var(--space-xs) 0 var(--space-md); }
+.olv-analyse-sub { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim); margin: 0 0 var(--space-md); }
+.olv-analyse-status { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); margin: var(--space-xs) 0 var(--space-md); }
 .olv-analyse-run {
   width: 100%; font-size: var(--text-xs); font-weight: 500; padding: var(--space-md);
   border-radius: var(--radius-sm); cursor: pointer; margin-bottom: var(--space-md);
@@ -407,7 +409,7 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
   color: var(--text-dim);
 }
 .olv-analyse-ready-detail {
-  font-size: var(--text-xs); color: var(--text-faint); margin-top: 3px;
+  font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); margin-top: 3px;
   overflow-wrap: anywhere;
 }
 /* Right column — the headline figure and the rating pill. */
@@ -485,9 +487,9 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
   .olv-analyse-ready.is-skeleton { animation: none; }
 }
 
-.olv-analyse-validation { font-size: var(--text-xs); color: var(--text-dim); margin-bottom: var(--space-sm); }
+.olv-analyse-validation { font-size: var(--text-sm); color: var(--text-dim); margin-bottom: var(--space-sm); }
 .olv-analyse-rmse { font-variant-numeric: tabular-nums; }
-.olv-analyse-caption { font-size: var(--text-xs); color: var(--text-dim); margin-bottom: var(--space-md); overflow-wrap: anywhere; }
+.olv-analyse-caption { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim); margin-bottom: var(--space-md); overflow-wrap: anywhere; }
 
 /* Export buttons. */
 /* flex-wrap is REQUIRED: two children use `flex-basis: 100%` (the primary DEM
@@ -515,9 +517,9 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
 .olv-analyse-legend { display: flex; flex-direction: column; gap: var(--space-2xs); margin-bottom: var(--space-sm); }
 .olv-analyse-legend-item { font-size: var(--text-2xs); color: var(--text-faint); }
 .olv-analyse-legend-item.is-solid { color: var(--text-dim); }
-.olv-analyse-footer { font-size: var(--text-2xs); color: var(--text-faint); margin: 0; }
+.olv-analyse-footer { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); margin: 0; }
 
-/* ── Analyse v0.4.0 hardening: chips, sections, recommend, coverage, roadmap ── */
+/* ── Analyse: chips, sections, recommend, coverage, roadmap ─────────────────── */
 .olv-analyse-section {
   font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.02em;
   color: var(--text-faint); margin: var(--space-lg) 0 var(--space-sm);
@@ -543,8 +545,8 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
 .olv-georef-glyph { display: inline-flex; flex: 0 0 auto; color: var(--text-faint); }
 .olv-georef-glyph svg { display: block; }
 .olv-georef-text { display: flex; flex-direction: column; line-height: 1.25; }
-.olv-georef-headline { font-size: var(--text-2xs); font-weight: 600; color: var(--text); }
-.olv-georef-facts { font-size: var(--text-2xs); color: var(--text-faint); }
+.olv-georef-headline { font-size: var(--text-sm); line-height: var(--leading-body); font-weight: 600; color: var(--text); }
+.olv-georef-facts { font-size: var(--text-sm); color: var(--text-faint); }
 /* Tone = consequence, not fault: anchored reads positive, partial cautions,
    floating is a calm neutral (grey) — never the error red used for failures. */
 .olv-georef.is-anchored { border-color: color-mix(in srgb, var(--rating-excellent) 45%, transparent); }
@@ -555,6 +557,6 @@ body.olv-cvd .olv-di-confidence-chip[data-band="red"]     { background: #d55e00;
 .olv-georef.is-floating .olv-georef-glyph { color: var(--text-faint); }
 
 .olv-di-pending {
-  font-size: var(--text-xs); color: var(--text-dim);
+  font-size: var(--text-sm); color: var(--text-dim);
   line-height: 1.45; padding: var(--space-2xs) 0; text-wrap: pretty;
 }

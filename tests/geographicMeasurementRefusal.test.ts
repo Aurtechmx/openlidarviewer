@@ -33,7 +33,7 @@ function mk(id: string, kind: MeasurementKind, points: Vec3[], extra: Partial<Me
   return { id, kind, name: '', points, ...extra } as Measurement;
 }
 
-// The audit fixture: 0.001 degrees across, 1 unit up.
+// The fixture: 0.001 degrees across, 1 unit up.
 const SLOPE = mk('s1', 'slope', [[0, 0, 0], [0.001, 0, 1]]);
 const ANGLE = mk('a1', 'angle', [[0.001, 0, 0], [0, 0, 0], [0, 0, 1]]);
 const DIST = mk('d1', 'distance', [[0, 0, 0], [0.001, 0, 1]]);
@@ -123,7 +123,7 @@ function kmlInput(ms: readonly Measurement[], geographic: boolean): KmlExportInp
   };
 }
 
-describe('geographic CRS: the audit fixture', () => {
+describe('geographic CRS: the small-extent fixture', () => {
   it('the PDF rows print no grade, angle or mixed length', () => {
     const rows = buildMeasurementRows([SLOPE, ANGLE, DIST, PROFILE, HEIGHT], 'metric', 1, UP, 1, false, true);
     const byKind = Object.fromEntries(rows.map((r) => [r.kind, r]));

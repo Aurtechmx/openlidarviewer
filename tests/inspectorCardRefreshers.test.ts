@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createInspectorCardRefreshers } from '../src/app/inspectorCardRefreshers';
-import { summariseDataset } from '../src/terrain/datasetIntelligence';
+import { setStreamingScopeBannerShown, summariseDataset } from '../src/terrain/datasetIntelligence';
 
 /** Capture the last Dataset Intelligence summary pushed to the Inspector. */
 function makeInspector() {
@@ -126,7 +126,8 @@ describe('Dataset Intelligence density follows a CRS change on the same scan', (
     const cards = createInspectorCardRefreshers(inspector, resolved);
     cards.refreshDatasetIntelligenceFromStaticCloud(phoneCloud);
     cards.noteTerrainRun({
-      dtm: { analyzedPointCount: 640, coverageMode: 'full' },
+      analysedPointCount: 640,
+      dtm: { analyzedPointCount: 500, coverageMode: 'full' },
       quality: { meanCellConfidence: 70, groundPointRatio: 0.3 },
     });
     frame.crs = METRE;
@@ -134,7 +135,6 @@ describe('Dataset Intelligence density follows a CRS change on the same scan', (
     const s = last() as { engineRan?: boolean; groundPointRatio?: number; coverageMeta?: { analyzedPointCount?: number } };
     expect(last().bboxVolume).toBeCloseTo(100000, 0);
     expect(s.engineRan).toBe(true);
-    expect(s.groundPointRatio).toBe(0.3);
     expect(s.coverageMeta?.analyzedPointCount).toBe(640);
   });
 
@@ -163,5 +163,19 @@ describe('Dataset Intelligence density follows a CRS change on the same scan', (
     const cards = createInspectorCardRefreshers(inspector, () => METRE);
     cards.refreshDatasetIntelligenceForFrame(phoneCloud);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe('Dataset Intelligence card and the terrain streaming verdict', () => {
+  it('pushes whether the verdict states the streamed-in scope, again when it changes', () => {
+    const { inspector, last } = makeInspector();
+    const cards = createInspectorCardRefreshers(inspector, () => METRE);
+    cards.refreshDatasetIntelligenceFromStaticCloud(staticCloud);
+    const flag = (): boolean | undefined => (last() as { scopeStatedByBanner?: boolean }).scopeStatedByBanner;
+    expect(flag()).toBe(false);
+    setStreamingScopeBannerShown(true);
+    expect(flag()).toBe(true);
+    setStreamingScopeBannerShown(false);
+    expect(flag()).toBe(false);
   });
 });

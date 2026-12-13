@@ -15,12 +15,12 @@
 .olv-ps-title { margin: 0; font-size: var(--text-sm); font-weight: 600; letter-spacing: 0.01em; }
 .olv-ps-subtitle {
   margin: var(--space-md) 0 var(--space-2xs);
-  font-size: var(--text-2xs); font-weight: 600; letter-spacing: 0.02em;
+  font-size: var(--text-sm); line-height: var(--leading-body); font-weight: 600; letter-spacing: 0.02em;
   color: var(--text-dim);
 }
 .olv-ps-stages { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
 .olv-ps-stage {
-  background: var(--surface-raised, rgba(255, 255, 255, 0.05));
+  background: var(--panel-raised);
   border: 0.5px solid var(--hairline);
   border-radius: 999px;
   padding: 0.15rem 0.55rem;
@@ -34,7 +34,7 @@
   display: flex; flex-direction: column; gap: 0.2rem;
   padding: 0.3rem 0.5rem;
   border-radius: var(--radius-sm, 6px);
-  background: var(--surface-sunken, rgba(0, 0, 0, 0.18));
+  background: var(--well);
   font-size: var(--text-xs);
 }
 /* Name and status badge share one line; the reason sits beneath, one
@@ -72,27 +72,27 @@
  * alone (the badge text carries the state). */
 .olv-ps-reason {
   margin: 0.1rem 0 0.05rem;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: 1.35;
   color: var(--text-dim);
   padding-left: 0.5rem;
   border-left: 2px solid var(--hairline);
 }
-.olv-ps-review .olv-ps-reason { border-left-color: var(--warn, #e9d16b); }
-.olv-ps-blocked .olv-ps-reason, .olv-ps-block .olv-ps-reason { border-left-color: var(--bad, #f08a92); }
+.olv-ps-review .olv-ps-reason { border-left-color: var(--caution); }
+.olv-ps-blocked .olv-ps-reason, .olv-ps-block .olv-ps-reason { border-left-color: var(--state-blocked); }
 .olv-ps-badge {
   font-size: var(--text-2xs); text-transform: uppercase; letter-spacing: 0.04em;
   font-weight: 600; line-height: 1.4; padding: 0 var(--space-md); border-radius: var(--radius-xs);
   white-space: nowrap; flex: none;
 }
 .olv-ps-ready .olv-ps-badge, .olv-ps-pass .olv-ps-badge {
-  background: var(--good-bg, rgba(52, 168, 83, 0.18)); color: var(--good, #6ee7a0);
+  background: color-mix(in srgb, var(--state-measured) 18%, transparent); color: var(--state-measured);
 }
 .olv-ps-review .olv-ps-badge {
-  background: var(--warn-bg, rgba(230, 180, 40, 0.18)); color: var(--warn, #e9d16b);
+  background: color-mix(in srgb, var(--caution) 18%, transparent); color: var(--caution);
 }
 .olv-ps-blocked .olv-ps-badge, .olv-ps-block .olv-ps-badge {
-  background: var(--bad-bg, rgba(224, 64, 72, 0.18)); color: var(--bad, #f08a92);
+  background: color-mix(in srgb, var(--state-blocked) 18%, transparent); color: var(--state-blocked);
 }
 /* A glyph beside the word, the same table the Analyse list uses, so the
    status never rides on the tint alone. Decorative: the word carries it. */
@@ -103,11 +103,11 @@
    as "made", distinct from ready's green outline; wins over the readiness badge
    above via later source order at equal specificity. */
 .olv-ps-produced .olv-ps-badge {
-  background: var(--accent, #4a9eff); color: var(--accent-contrast, #06121f);
+  background: var(--accent, #4a9eff); color: var(--on-accent);
 }
 .olv-ps-produced .olv-ps-badge::before { content: '✓ '; }
 .olv-ps-produced { box-shadow: inset 2px 0 0 var(--accent, #4a9eff); }
-.olv-ps-empty { color: var(--text-dim); font-size: var(--text-xs); margin: 0; }
+.olv-ps-empty { color: var(--text-dim); font-size: var(--text-sm); line-height: var(--leading-body); margin: 0; }
 /* Remediations — what would lift the limitation, from the preflight model.
    They ride inside the row's disclosure, under the reason that names the
    condition, so an opened row reads "why" then "what to do". */
@@ -117,10 +117,10 @@
 }
 /* An action the app can actually carry out. */
 .olv-ps-remedy {
-  font: inherit; font-size: var(--text-2xs);
+  font: inherit; font-size: var(--text-sm); line-height: var(--leading-body);
   padding: 0.15rem 0.55rem;
   color: var(--text);
-  background: var(--surface-raised, rgba(255, 255, 255, 0.05));
+  background: var(--panel-raised);
   border: 0.5px solid var(--hairline);
   border-radius: 999px;
   cursor: pointer;
@@ -132,7 +132,7 @@
    does nothing when clicked is worse than a sentence, so it reads as guidance —
    no border, no pointer, not focusable. */
 .olv-ps-advice {
-  font-size: var(--text-2xs);
+  font-size: var(--text-sm); line-height: var(--leading-body);
   padding: 0.15rem 0.15rem;
   color: var(--text-dim);
 }

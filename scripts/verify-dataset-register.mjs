@@ -285,6 +285,8 @@ export function collectDatasetRegisterProblems(doc, schema, fileAt) {
   if (!Array.isArray(doc.datasets)) return problems;
 
   const seenIds = new Map();
+  /** Direct file URL -> the first record's id and hash, to catch one URL given two hashes. */
+  const fileUrls = new Map();
 
   for (const [index, r] of doc.datasets.entries()) {
     const id = typeof r.datasetId === 'string' ? r.datasetId : `datasets[${index}]`;
@@ -361,6 +363,23 @@ export function collectDatasetRegisterProblems(doc, schema, fileAt) {
       }
       if (['internal-only', 'no-redistribution', 'embargoed'].includes(r.checkpointUseRestriction)) {
         problems.push(`${id} [R7 restricted-but-redistributable]: checkpointUseRestriction is "${r.checkpointUseRestriction}" while redistribution is "permitted".`);
+      }
+    }
+
+    // ── A URL is the file itself or a page about it, never left to guess ───
+    const isHttp = typeof r.sourceUrl === 'string' && /^https?:\/\//i.test(r.sourceUrl);
+    if (isHttp && r.sourceUrlKind === undefined) {
+      problems.push(`${id} [RX source-url-kind]: sourceUrl is a web address but sourceUrlKind is missing. Say "file" only when fetching it returns the recorded bytes; otherwise "page".`);
+    }
+    if (!isHttp && r.sourceUrlKind !== undefined) {
+      problems.push(`${id} [RX source-url-kind]: sourceUrlKind is set but sourceUrl is not a web address.`);
+    }
+    if (isHttp && r.sourceUrlKind === 'file' && typeof r.sourceSha256 === 'string' && r.sourceSha256 !== 'not-fetched') {
+      const first = fileUrls.get(r.sourceUrl);
+      if (!first) {
+        fileUrls.set(r.sourceUrl, { id, sha256: r.sourceSha256 });
+      } else if (first.sha256 !== r.sourceSha256) {
+        problems.push(`${id} [RX file-url-two-hashes]: sourceUrl ${r.sourceUrl} is a direct file for ${first.id} with a different sourceSha256. One URL serves one set of bytes; if it is a page, say sourceUrlKind "page".`);
       }
     }
 

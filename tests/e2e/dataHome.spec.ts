@@ -60,7 +60,7 @@ test.describe('Data home', () => {
     await dropDenseGridPly(page);
     await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
     await showWorkspaceMode(page, 'work');
-    await firePaletteAction(page, 'Flow Pulse', 'Flow Pulse (Field Simulation Lab)');
+    await firePaletteAction(page, 'Flow Pulse', 'Flow Pulse: drainage paths and catchments');
     await expect(page.locator('.olv-analyse-page[data-page="flow-pulse"]')).toBeVisible();
     await expect(page.locator('.olv-ws-tab[data-mode="analyse"]')).toHaveAttribute('aria-selected', 'true');
   });

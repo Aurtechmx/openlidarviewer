@@ -173,7 +173,7 @@ export function scanFactsFromStatic(cloud: StaticScanCloud): ScanFacts {
 
 /**
  * The FILE's own spatial declaration from a streaming source — the source of
- * truth a restored session may not silently redefine (roadmap P1 #5). CRS code,
+ * truth a restored session may not silently redefine. CRS code,
  * kind and linear unit come off the source's `crs()`. Up-axis is intentionally left
  * unknown: COPC/EPT streaming sources don't surface a source format through the
  * `StreamingSource` seam, and they are z-up by construction, so there is nothing

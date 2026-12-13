@@ -63,7 +63,7 @@ export function isSelfVerified(level: EvidenceLevel): boolean {
 
 /** Full human-readable status wording (for the validation matrix / reports). */
 const LABEL: Record<EvidenceLevel, string> = {
-  E0_IMPLEMENTED: 'Implemented — not assessed',
+  E0_IMPLEMENTED: 'Implemented: not assessed',
   E1_UNIT_VERIFIED: 'Unit verified',
   E2_ANALYTICALLY_VERIFIED: 'Analytically verified',
   E3_SYNTHETICALLY_VALIDATED: 'Synthetically validated',

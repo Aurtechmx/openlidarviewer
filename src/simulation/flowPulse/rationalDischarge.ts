@@ -265,6 +265,21 @@ export function peakFlowText(e: PeakFlowEstimate): string {
   return `${e.lowerBound ? 'at least ' : ''}${formatPeakFlow(e.qM3s)} at ${settingText(e.setting)}`;
 }
 
+/**
+ * The two intensities a rainfall comparison adds beside the current one:
+ * half and double it, kept within the slider's range.
+ */
+export function compareIntensities(currentMmH: number): [number, number] {
+  const clamp = (v: number) => Math.min(RAINFALL_MAX_MM_H, Math.max(RAINFALL_MIN_MM_H, v));
+  return [clamp(currentMmH / 2), clamp(currentMmH * 2)];
+}
+
+/** A comparison row's peak flow: "25.0 L/s", "at least 25.0 L/s", or "withheld". */
+export function peakFlowCompareText(e: PeakFlowEstimate): string {
+  if (!e.ok) return 'withheld';
+  return `${e.lowerBound ? 'at least ' : ''}${formatPeakFlow(e.qM3s)}`;
+}
+
 /** The area-limit warning, or null when the area is within it. */
 export function areaLimitWarning(e: PeakFlowEstimate): string | null {
   if (!e.ok || !e.aboveAreaLimit) return null;

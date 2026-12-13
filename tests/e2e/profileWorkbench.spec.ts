@@ -95,7 +95,9 @@ test.describe('profile workbench', () => {
     expect(label && label.length > 0, 'the region carries a name').toBe(true);
 
     const canvas = page.locator('.olv-workbench-canvas');
-    await expect(canvas).toHaveAttribute('role', 'img');
+    // The plot takes arrow keys to step through returns, so it is a focusable application.
+    await expect(canvas).toHaveAttribute('role', 'application');
+    await expect(canvas).toHaveAttribute('tabindex', '0');
     const described = await canvas.getAttribute('aria-label');
     expect(described && described.length > 20, 'the canvas describes itself').toBe(true);
   });

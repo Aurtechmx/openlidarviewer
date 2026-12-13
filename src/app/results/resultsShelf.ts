@@ -10,7 +10,16 @@
  * that owns the result and aims the camera at the result's anchor, keeping the
  * current viewing distance. It never selects a different layer: a result from
  * another layer says so in its row and in the announcement, and the active
- * layer stays as it was.
+ * layer stays as it was. A Flow Pulse or Terrain Access run from another scan
+ * is not opened: its terrain result is that scan's, so the shelf asks for that
+ * scan to be made active. An out-of-date one from the active scan opens its
+ * lab action, which runs terrain again on the Terrain page, and the shelf
+ * says so.
+ *
+ * A row is the result's name over one mono line of time and state, with its
+ * actions as quiet text buttons at the right. With one scan open the name
+ * leaves out the file part of the stored title (`resultRowName.ts`); the
+ * buttons' accessible names and the announcements keep the whole title.
  *
  * Every title comes from a file name or user metadata, so all text goes
  * through `textContent`.
@@ -18,6 +27,7 @@
 
 import './resultsWorkbench.css';
 import { RELOAD_ADVICE } from '../../io/loadErrors';
+import { shelfRowName } from './resultRowName';
 import {
   RESULT_TYPE_LABELS,
   RESULT_TYPE_ORDER,
@@ -54,6 +64,8 @@ export interface ResultsShelfDeps {
    * closes. Rejects with a `ProfileExportRefusal` when it cannot be exported.
    */
   exportProfile?(measurementId: string): Promise<void>;
+  /** The names of the scans that are open. With exactly one, a row leaves the file part out of its name. */
+  scanNames?(): readonly string[];
   /** Whether an open layer is hidden in the scene. */
   layerHidden?(id: string): boolean;
   /** Show a message on screen; the shelf's own status line is for screen readers. */
@@ -67,7 +79,7 @@ export interface ResultsShelf {
   setExpanded(on: boolean): void;
   isExpanded(): boolean;
   focusResult(id: string): boolean;
-  /** Re-render when the active layer changed, which moves the other-layer notes. */
+  /** Re-render when the active layer or the open scans changed, which moves the other-layer notes and the row names. */
   sync(): void;
   dispose(): void;
 }
@@ -123,9 +135,40 @@ export function createResultsShelf(deps: ResultsShelfDeps): ResultsShelf {
     return deps.layerName(e.sourceIdentity) ?? 'a closed layer';
   }
 
+  /**
+   * The row's source note. Another layer reads "From <name>" (or "a closed
+   * layer"). The active layer reads "From <name>" when the result records it,
+   * and "Active layer: <name>" when it was only the layer active when the
+   * result was first listed. Null when no layer is known.
+   */
+  function sourceNote(e: ResultEntry): string | null {
+    const other = otherSource(e);
+    if (other) return `From ${other}`;
+    const src = e.sourceIdentity;
+    const name = src ? deps.layerName(src) : null;
+    if (!src || !name) return null;
+    if (!e.sourceInferred) return `From ${name}`;
+    return src === deps.activeLayerId() ? `Active layer: ${name}` : null;
+  }
+
   function focusEntry(e: ResultEntry): void {
-    if (!deps.openLabPage?.(e)) deps.navigate(e.route);
+    // A lab run follows the terrain result of its own scan. Opening it here
+    // would run terrain on the active scan and replace that result.
+    if ((e.type === 'flow-pulse' || e.type === 'terrain-access') && otherSource(e)) {
+      const name = e.sourceIdentity ? deps.layerName(e.sourceIdentity) : null;
+      say(name
+        ? `${e.title} was not opened: it is from ${name}. Make that scan active, then press Focus again.`
+        : `${e.title} was not opened: the scan it was made on is closed.`);
+      return;
+    }
+    const opened = deps.openLabPage?.(e) === true;
+    if (!opened) deps.navigate(e.route);
     if (e.anchor) deps.aim(e.anchor, e.fit);
+    // An out-of-date lab run is not shown: terrain runs again and the lab computes on the new result.
+    if (opened && (e.type === 'flow-pulse' || e.type === 'terrain-access') && e.status === 'stale') {
+      say(`${e.title} is out of date. Terrain analysis runs again on the Terrain page.`);
+      return;
+    }
     const other = otherSource(e);
     live.textContent = other
       ? `Showing ${e.title} from ${other}. The active layer is unchanged.`
@@ -165,8 +208,9 @@ export function createResultsShelf(deps: ResultsShelfDeps): ResultsShelf {
     const title = deps.index.entries().find((x) => x.id === id)?.title ?? 'This result';
     deps.index.refresh();
     const e = deps.index.entries().find((x) => x.id === id);
-    const why = e ? refusal(e) : `${title} is no longer available, so it was not exported.`;
-    if (why || !e) { say(why!); return; }
+    if (!e) { say(`${title} is no longer available, so it was not exported.`); return; }
+    const why = refusal(e);
+    if (why) { say(why); return; }
     // The dialog gives focus back to the button that opened it.
     btn.focus({ preventScroll: true });
     live.textContent = `Opening the PDF export of ${e.title}.`;
@@ -189,25 +233,28 @@ export function createResultsShelf(deps: ResultsShelfDeps): ResultsShelf {
     const li = node('li', 'olv-results-row');
     li.dataset.resultId = e.id;
     li.dataset.resultType = e.type;
+    li.classList.add(`is-${e.status}`);
     const text = node('div', 'olv-results-text');
-    text.append(node('span', 'olv-results-title', e.title));
-    const meta = node('span', 'olv-results-meta');
+    const shown = shelfRowName(e.title, deps.scanNames?.() ?? []);
+    const title = node('span', 'olv-results-title', shown);
+    if (shown !== e.title) title.title = e.title;
+    text.append(title);
+    const meta = node('span', 'olv-results-meta olv-lt-fact');
     const parts = [clockTime(e.createdAt), STATUS_LABEL[e.status]];
     const other = otherSource(e);
-    if (other) parts.push(`From ${other}`);
+    const note = sourceNote(e);
+    if (note) parts.push(note);
     meta.textContent = parts.join(' · ');
+    // The line is cut when it is longer than the row, so the whole of it is one hover away.
+    meta.title = meta.textContent;
     if (other) li.classList.add('is-other-source');
     text.append(meta);
     const actions = node('div', 'olv-results-actions');
-    const focus = node('button', 'olv-results-focus', 'Focus');
-    focus.type = 'button';
-    focus.setAttribute('aria-label', `Focus ${e.title}`);
-    focus.addEventListener('click', () => focusEntry(e));
-    actions.append(focus);
+    // A profile's next step is the Profile Workbench, so that action leads the row.
     const openWorkbench = deps.openWorkbench;
     if (e.workbench && openWorkbench) {
       const id = e.workbench;
-      const wb = node('button', 'olv-results-workbench', 'Workbench');
+      const wb = node('button', 'olv-results-workbench olv-lt-quiet', 'Workbench');
       wb.type = 'button';
       wb.setAttribute('aria-label', `Workbench: ${e.title}`);
       wb.title = `Open ${e.title} in the Profile Workbench`;
@@ -218,17 +265,22 @@ export function createResultsShelf(deps: ResultsShelfDeps): ResultsShelf {
       });
       actions.append(wb);
     }
+    const focus = node('button', 'olv-results-focus olv-lt-quiet', 'Focus');
+    focus.type = 'button';
+    focus.setAttribute('aria-label', `Focus ${e.title}`);
+    focus.addEventListener('click', () => focusEntry(e));
+    actions.append(focus);
     // A profile exports on its own. Other measurements and the findings export
     // together, from their heading: a row never names one and exports them all.
     const product = e.exportProduct;
     const { workbench, id } = e;
     const run = workbench ? deps.exportProfile : undefined;
     if (product && (run || !COLLECTION[product])) {
-      const exp = node('button', 'olv-results-export', 'Export');
+      const exp = node('button', 'olv-results-export olv-lt-quiet', 'Export');
       exp.type = 'button';
       exp.setAttribute('aria-label', `Export ${e.title}${run ? ' as PDF' : ''}`);
       exp.addEventListener('click', () => {
-        if (run) { void exportOne(id, workbench!, exp, run); return; }
+        if (run && workbench) { void exportOne(id, workbench, exp, run); return; }
         const why = refusal(e);
         if (why) say(why);
         else openExport(product, e.title);
@@ -239,9 +291,11 @@ export function createResultsShelf(deps: ResultsShelfDeps): ResultsShelf {
     return li;
   }
 
-  let renderedFor: string | null = null;
+  /** What the rows were drawn for: the active layer and the open scans. */
+  const drawnFor = (): string => JSON.stringify([deps.activeLayerId(), deps.scanNames?.() ?? []]);
+  let renderedFor = '';
   function render(): void {
-    renderedFor = deps.activeLayerId();
+    renderedFor = drawnFor();
     const entries = deps.index.entries();
     toggleCount.textContent = String(entries.length);
     toggle.setAttribute('aria-label', `Results, ${entries.length}`);
@@ -264,7 +318,7 @@ export function createResultsShelf(deps: ResultsShelfDeps): ResultsShelf {
       const all = product && COLLECTION[product];
       if (product && all) {
         const head = node('div', 'olv-results-head');
-        const exp = node('button', 'olv-results-export olv-results-export-all', 'Export all');
+        const exp = node('button', 'olv-results-export olv-results-export-all olv-lt-quiet', 'Export all');
         exp.type = 'button';
         exp.setAttribute('aria-label', `Export all ${all}`);
         exp.addEventListener('click', () => openExport(product, `all ${all}`));
@@ -304,7 +358,7 @@ export function createResultsShelf(deps: ResultsShelfDeps): ResultsShelf {
     element: root,
     setExpanded,
     isExpanded: () => expanded,
-    sync() { if (deps.activeLayerId() !== renderedFor) render(); },
+    sync() { if (drawnFor() !== renderedFor) render(); },
     focusResult(id) {
       const e = deps.index.entries().find((x) => x.id === id);
       if (!e) return false;

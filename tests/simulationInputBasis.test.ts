@@ -27,6 +27,20 @@ const full = {
   totalCells: 100,
 };
 
+describe('readable cells', () => {
+  it('names the cells with an elevation readableCells, and keeps measuredCells as the same count', () => {
+    const basis = simulationInputBasis({ ...full, measuredCells: undefined, readableCells: 22344, interpolatedCells: 376, totalCells: 46774 });
+    expect(basis.readableCells).toBe(22344);
+    expect(basis.measuredCells).toBe(22344);
+    expect(basisLimitations(basis).join(' ')).toContain('376 of 22344 readable cells');
+    expect(Object.keys(basis)).toContain('readableCells');
+  });
+
+  it('reads the older measuredCells input as readable cells', () => {
+    expect(simulationInputBasis({ ...full, measuredCells: 70 }).readableCells).toBe(70);
+  });
+});
+
 describe('completeness comes from coverage, not from a separate claim', () => {
   it('calls only a full walk complete', () => {
     expect(simulationInputBasis(full).complete).toBe(true);
@@ -43,6 +57,16 @@ describe('completeness comes from coverage, not from a separate claim', () => {
     const sampled = basisLimitations(simulationInputBasis({ ...full, coverage: 'sampled' }));
     expect(sampled.join(' ')).toMatch(/sample of the source/);
     expect(sampled.join(' ')).not.toMatch(/resident/);
+  });
+
+  it('states a drawn area as only that area, not a sample, and not complete', () => {
+    const basis = simulationInputBasis({ ...full, coverage: 'area' });
+    expect(basis.complete).toBe(false);
+    for (const tool of ['flow', 'terrain-access'] as const) {
+      const limits = basisLimitations(basis, tool).join(' ');
+      expect(limits).toContain('Only the drawn area was analysed, so results describe the ground inside it, not the whole scan.');
+      expect(limits).not.toMatch(/sample/);
+    }
   });
 });
 

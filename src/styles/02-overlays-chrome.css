@@ -16,7 +16,7 @@
 }
 
 /*
- * v0.3.9 workflow recorder badge — fixed pill on the top edge of
+ * Workflow recorder badge: fixed pill on the top edge of
  * the viewport that displays the current state ("● Recording…" or
  * "▶ Playing 3/12") with a Stop button. Pulsing rose dot during
  * recording, steady cyan dot during playback so the user can tell
@@ -60,7 +60,7 @@
 .olv-workflow-badge-stop:hover { color: var(--text); border-color: var(--accent); }
 
 /*
- * v0.3.9 command palette — centred modal overlay opened via Cmd-K
+ * Command palette: centred modal overlay opened via Cmd-K
  * (macOS) / Ctrl-K (Windows + Linux). Layered above everything so
  * a Measure draft, an inspect card, or a streaming progress toast
  * never bleed through. The backdrop captures clicks outside the
@@ -123,7 +123,7 @@
 }
 .olv-palette-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-2xs); }
 .olv-palette-row-title { font-size: var(--text-md); }
-.olv-palette-row-hint { font-size: var(--text-xs); color: var(--text-dim); }
+.olv-palette-row-hint { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-dim); }
 .olv-palette-row-key {
   font-family: var(--mono); font-size: var(--text-xs);
   color: var(--accent);
@@ -141,7 +141,7 @@
   display: flex; align-items: center; gap: var(--space-sm);
   padding: var(--space-md) var(--space-xl);
   border-top: 0.5px solid var(--hairline);
-  font-size: var(--text-xs); color: var(--text-faint);
+  font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint);
 }
 .olv-palette-hint > span:not(.olv-palette-hint-key) {
   margin-right: var(--space-xl);
@@ -154,8 +154,8 @@
 }
 
 /*
- * v0.4.3 header theme toggle — a single shape-morphing button in the
- * top-right header (relocated from the Inspector chip rail). One tap
+ * Header theme toggle: a single shape-morphing button in the
+ * top-right header. One tap
  * cycles Dark → Light → High-contrast → Dark. The three icon states
  * (moon / sun / split-circle) are stacked in one box and cross-faded:
  * only the active one is opaque, the others fade out and scale down.
@@ -207,7 +207,7 @@
 /* Rendered only while a scan is loaded. */
 /* Coarse-pointer touch target: 44 px minimum (28 px on fine pointers). */
 /* `flex: none`: a crowded header row must never squeeze the target; the
-   trust badge yields instead (83-mobile-audit.css). */
+   trust badge yields instead (83-mobile.css). */
 .olv-fs-toggle { flex: none; }
 @media (pointer: coarse) {
   .olv-fs-toggle { width: 44px; height: 44px; }

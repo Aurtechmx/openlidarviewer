@@ -17,7 +17,17 @@
  * do not. Both feed ONE pooled candidate set before the depth test runs, so a
  * layer can hide another layer; a per-source depth buffer could not see that.
  *
- * On the default basis the walk selects exactly what it always did.
+ * The walk runs in passes. The screen pass takes the points whose projection
+ * falls inside the drawn shape, and sets the base height the footprint is laid
+ * at. The volume integrates that footprint in plan, so the footprint pass then
+ * takes the points that stand over it, and those are what is measured: in a
+ * perspective view, ground raised above the base near the footprint's edge
+ * projects outside the drawn shape, and a screen pick would leave that part of
+ * the footprint without points. The footprint is laid again at the base of the
+ * points over it while that base still moves. Without an unprojector, or with
+ * a shape that cannot be laid as a footprint, the screen pick is measured over
+ * its own convex hull; with fewer than three points over the footprint, the
+ * screen pick is measured over the drawn footprint.
  */
 
 import type { PointCloud } from '../../model/PointCloud';
@@ -26,7 +36,14 @@ import type { LayerSpatialTransform } from '../../geo/ProjectSpatialFrame';
 import { accumulatorOffset } from '../layerPlacement';
 import type { VolumeBudgetDecision } from './volumeBudget';
 import { decideVolumeBudget } from './volumeBudget';
-import { selectByLassoWithDepth, volumeFromLassoWithFootprint } from './lassoVolume';
+import {
+  lassoReferenceHeight,
+  overFootprint,
+  selectByLassoWithDepth,
+  selectOverFootprint,
+  usableFootprint,
+  volumeFromLassoWithFootprint,
+} from './lassoVolume';
 import type { LassoFootprintBasis } from './lassoVolume';
 import { viewOffNadirDeg, type LassoUnprojector } from './lassoProjector';
 import type {
@@ -62,6 +79,8 @@ export interface StreamingChunkView {
   readonly classification?: Uint8Array;
   readonly intensity?: Uint16Array;
   readonly classificationFlags?: Uint8Array;
+  /** Missing-sample bits per point; the intensity filter never passes a missing intensity. */
+  readonly attributeInvalid?: Uint8Array;
 }
 
 /**
@@ -183,7 +202,7 @@ export function dropNoise(
 
 import { alignedClasses, isNoiseClass } from '../../terrain/ground/classificationFilter';
 import { describeLassoSelectionBasis, rejectOccluded } from './lassoOcclusion';
-import type { LassoSelectionBasis, OcclusionOutcome } from './lassoOcclusion';
+import type { LassoDepthField, LassoSelectionBasis, OcclusionOutcome } from './lassoOcclusion';
 export type { LassoSelectionBasis } from './lassoOcclusion';
 export { makeLassoProjector, makeLassoUnprojector } from './lassoProjector';
 // Re-exported through this cluster so the Viewer keeps one import for the
@@ -312,11 +331,17 @@ export interface LassoVolumeHost {
   readonly project: ScreenProjector;
   /**
    * Inverse of `project` onto a horizontal plane, so the drawn lasso can be the
-   * volume's footprint. Omitted falls back to the selection's convex hull.
+   * volume's footprint, measured from the points that stand over it in plan.
+   * Omitted falls back to the selection's convex hull over the screen pick.
    */
   readonly unprojectToHeight?: LassoUnprojector;
   /** Layers eligible to contribute, already filtered for visibility and lock. */
   readonly integrable: ReadonlyArray<readonly [string, LassoCloudEntry]>;
+  /**
+   * Drawn, locked layers, which never contribute. Read only when the walk
+   * finds too few points, to tell a shape over a locked scan from an empty one.
+   */
+  readonly locked?: ReadonlyArray<readonly [string, LassoCloudEntry]>;
   /**
    * Resident streaming nodes, each paired with the filters that decide what it
    * SHOWS, or an empty array when nothing streams.
@@ -378,7 +403,20 @@ export interface LassoVolumeComputeInput {
    * scientific processing, which leaves them out (`withheldPolicy.ts`).
    */
   readonly includeWithheld?: boolean;
+  /**
+   * Told why when the walk returns null, so the caller can say what to do
+   * next instead of one generic line. The output type stays as it is.
+   */
+  readonly onEmpty?: (reason: LassoEmptyReason) => void;
 }
+
+/**
+ * Why a lasso found fewer than three points: a filter or the clip box hid
+ * them, only Withheld or noise points were inside, the visible-surface basis
+ * left the rest out as hidden behind nearer surfaces, the points inside are
+ * on a locked layer, or there were simply too few. The toast for each is `lassoEmptyReasonText` (LassoVolumeTool.ts).
+ */
+export type LassoEmptyReason = 'hidden' | 'withheld-or-noise' | 'occluded' | 'locked' | 'too-few';
 
 /** What the occlusion decision did, for the caller to state alongside the figure. */
 export interface LassoSelectionBasisReport {
@@ -443,39 +481,99 @@ export interface LassoVolumeComputeOutput {
   readonly withheld: VolumeWithheldCounts;
 }
 
+/** The drawn, locked layers of `clouds`, for {@link LassoVolumeHost.locked}. */
+export function drawnLockedEntries<E extends { readonly mesh: { readonly visible: boolean }; readonly locked?: boolean }>(
+  clouds: ReadonlyMap<string, E>,
+): Array<readonly [string, E]> {
+  return [...clouds].filter(([, e]) => e.mesh.visible && e.locked === true);
+}
+
+/** Whether the shape holds at least three shown points of a drawn, locked layer. */
+function lockedLayerInside(
+  host: LassoVolumeHost,
+  lasso: ReadonlyArray<{ x: number; y: number }>,
+  stride: number,
+): boolean {
+  let inside = 0;
+  for (const [, entry] of host.locked ?? []) {
+    const positions = copyPlacedPositions(entry.cloud, stride, entry.placement);
+    const raw = selectByLassoWithDepth({ positions, lasso, project: host.project });
+    if (raw.count === 0) continue;
+    inside += applyVisibility(raw, positions, host.visibilityFor(entry, stride)).count;
+    if (inside >= 3) return true;
+  }
+  return false;
+}
+
+/** How one pass of the walk picks candidates from a source's strided copy. */
+type LassoPicker = (positions: Float32Array) => LassoSelectionWithDepth;
+
+/** A pass's depth-test candidates, with where each one stands. */
+interface LassoDepthPool extends LassoDepthField {
+  /** x,y,z of each candidate, in the frame the walk picked in. */
+  readonly xyz: Float32Array;
+}
+
+/** How a pass treats what it picks. */
+interface LassoPassOptions {
+  readonly basis: LassoSelectionBasis;
+  readonly excludeWithheld: boolean;
+  /** Keep the depth-test candidates and where they stand, for a later pass's occluders. */
+  readonly keepPool?: boolean;
+  /** Surfaces that join the depth test without being measured. */
+  readonly occluders?: LassoDepthField;
+}
+
+/** What one pass of the walk measured, and what it held back on the way. */
+interface LassoPass {
+  /** The selected points, packed x,y,z. */
+  readonly selectedPositions: Float32Array;
+  readonly totalSelected: number;
+  readonly selectionByCloudId: Map<string, ReadonlyArray<number>>;
+  /** Whether a streaming node supplied a selected point. */
+  readonly streamingContributed: boolean;
+  readonly anySourceReduced: boolean;
+  readonly reductions: ReadonlyArray<CloudReduction | undefined>;
+  /** Whether the clip box or a visibility filter held any candidate back. */
+  readonly anyHidden: boolean;
+  /** Points the visibility filters held back, and points the Withheld or noise drop removed (for the empty reason). */
+  readonly hiddenCount: number;
+  readonly droppedCount: number;
+  /** Candidates that reached the depth test. */
+  readonly candidateCount: number;
+  readonly sourceCount: number;
+  readonly withheldDropped: number;
+  /** False as soon as one contributing source has no flags channel: its Withheld count is then unknown. */
+  readonly withheldKnown: boolean;
+  readonly noiseDropped: number;
+  /** The depth test's verdict was applied. */
+  readonly occlusionApplied: boolean;
+  readonly occlusionOutcome?: OcclusionOutcome;
+  readonly cellSizePx: number;
+  readonly depthTolerance: number;
+  /** The depth-test candidates, when asked for and the depth test ran. */
+  readonly pool?: LassoDepthPool;
+}
+
 /**
- * Run the walk. Returns null when there is nothing trustworthy to report:
- * a degenerate lasso, or fewer than three points selected.
+ * One pass of the walk: pick each source's candidates, drop what is hidden,
+ * Withheld or noise, run the depth test over everything pooled, and pack what
+ * survives.
+ *
+ * Occluders join the depth test without being measured: a footprint pass
+ * hands in the screen pass's candidates that stand outside the footprint, so a
+ * surface the drawn shape shows in front of a footprint point still hides it.
  */
-export function computeLassoVolume(
-  input: LassoVolumeComputeInput,
-): LassoVolumeComputeOutput | null {
-  const { host, lasso, referencePercentile } = input;
-  const requestedBasis: LassoSelectionBasis = input.basis ?? 'through-surfaces';
-  if (lasso.length < 3) return null;
-
-  // Count candidates BEFORE walking — every static cloud plus every resident
-  // streaming node — so the budget can decide whether to stride or walk
-  // exhaustively. The decision rides on the result so the inspector caption
-  // can say "estimated (sampled — n%)".
-  let candidatePointCount = 0;
-  for (const [, entry] of host.integrable) candidatePointCount += entry.cloud.pointCount;
-  for (const part of host.streamingParts) candidatePointCount += part.positions.length / 3;
-
-  const budget = decideVolumeBudget({
-    candidatePointCount,
-    // Footprint area isn't known until selection, so the density branch sits
-    // out. The ceiling branch still fires on cloud size, which is the bigger
-    // lever in practice.
-    footprintAreaM2: 0,
-  });
-  const stride = budget.stride;
-
+function walkLasso(host: LassoVolumeHost, stride: number, pick: LassoPicker, opts: LassoPassOptions): LassoPass {
+  const { excludeWithheld, occluders } = opts;
   const selectionByCloudId = new Map<string, ReadonlyArray<number>>();
   let anySourceReduced = false;
   const reductions: Array<CloudReduction | undefined> = [];
   /** Whether the clip box or a visibility filter held any candidate back. */
   let anyHidden = false;
+  /** Points the visibility filters held back, and points the Withheld or noise drop removed (for the empty reason). */
+  let hiddenCount = 0;
+  let droppedCount = 0;
 
   // Every source's candidates are gathered BEFORE anything is rejected. The
   // depth buffer has to be one buffer over all of them: a building in one layer
@@ -485,7 +583,6 @@ export function computeLassoVolume(
   // Withheld points leave at the input, before the depth buffer and the
   // estimators see them. `withheldKnown` turns false as soon as one
   // contributing source has no flags channel: its count is then unknown.
-  const excludeWithheld = !input.includeWithheld;
   let withheldDropped = 0;
   let withheldKnown = true;
   let sourceCount = 0;
@@ -497,6 +594,7 @@ export function computeLassoVolume(
     classification: Uint8Array | undefined,
   ): LassoSelectionWithDepth => {
     sourceCount += sel.count;
+    const before = sel.count;
     let kept = sel;
     if (excludeWithheld) {
       const out = dropWithheld(sel, flags, points, stride);
@@ -506,6 +604,7 @@ export function computeLassoVolume(
     }
     const noise = dropNoise(kept, classification, points, stride);
     noiseDropped += noise.dropped;
+    droppedCount += before - noise.sel.count;
     return noise.sel;
   };
 
@@ -513,11 +612,12 @@ export function computeLassoVolume(
   // the highlight pipeline.
   for (const [id, entry] of host.integrable) {
     const positions = copyPlacedPositions(entry.cloud, stride, entry.placement);
-    const raw = selectByLassoWithDepth({ positions, lasso, project: host.project });
+    const raw = pick(positions);
     if (raw.count === 0) continue;
     // Hidden points leave before anything is measured or pooled into the depth
     // buffer, so neither the volume nor the occlusion test can see them.
     const visible = applyVisibility(raw, positions, host.visibilityFor(entry, stride));
+    hiddenCount += raw.count - visible.count;
     if (visible.count === 0) continue;
     if (visible.count < raw.count) anyHidden = true;
     // A voxel-reduced cloud's points are centroids, which have no flags of
@@ -541,12 +641,13 @@ export function computeLassoVolume(
   for (const part of host.streamingParts) {
     const src = part.positions;
     const positions = stride === 1 ? src : stridePositions(src, stride);
-    const raw = selectByLassoWithDepth({ positions, lasso, project: host.project });
+    const raw = pick(positions);
     if (raw.count === 0) continue;
     // The same rule the static layers get: a clip box or a class filter that
     // hides a point hides it from the measurement too. Leaving this out meant a
     // clip bound the static layers and not a resident stream.
     const visible = applyVisibility(raw, positions, part.filters(stride));
+    hiddenCount += raw.count - visible.count;
     if (visible.count === 0) continue;
     if (visible.count < raw.count) anyHidden = true;
     const sel = takeWithheld(visible, part.flags, src.length / 3, part.classification);
@@ -555,16 +656,18 @@ export function computeLassoVolume(
     candidateCount += sel.count;
   }
 
-  // The depth test, over the pooled candidates. `keep` is indexed by the same
-  // running offset the parts were appended at.
+  // The depth test, over the pooled candidates and then any occluders. `keep`
+  // is indexed by the same running offset the parts were appended at.
   let keep: Uint8Array | null = null;
   let occlusionOutcome: OcclusionOutcome | undefined;
   let cellSizePx = 0;
   let depthTolerance = 0;
-  if (requestedBasis === 'occluded-excluded' && candidateCount > 0) {
-    const screenX = new Float64Array(candidateCount);
-    const screenY = new Float64Array(candidateCount);
-    const depth = new Float64Array(candidateCount);
+  let pool: LassoDepthPool | undefined;
+  if (opts.basis === 'occluded-excluded' && candidateCount > 0) {
+    const extra = occluders?.count ?? 0;
+    const screenX = new Float64Array(candidateCount + extra);
+    const screenY = new Float64Array(candidateCount + extra);
+    const depth = new Float64Array(candidateCount + extra);
     let off = 0;
     for (const part of parts) {
       screenX.set(part.sel.screenX.subarray(0, part.sel.count), off);
@@ -572,11 +675,17 @@ export function computeLassoVolume(
       depth.set(part.sel.depth.subarray(0, part.sel.count), off);
       off += part.sel.count;
     }
-    const decision = rejectOccluded({ screenX, screenY, depth, count: candidateCount });
+    if (occluders && extra > 0) {
+      screenX.set(occluders.screenX.subarray(0, extra), off);
+      screenY.set(occluders.screenY.subarray(0, extra), off);
+      depth.set(occluders.depth.subarray(0, extra), off);
+    }
+    const decision = rejectOccluded({ screenX, screenY, depth, count: candidateCount + extra });
     occlusionOutcome = decision.outcome;
     cellSizePx = decision.cellSizePx;
     depthTolerance = decision.depthTolerance;
     if (decision.applied) keep = decision.keep;
+    if (opts.keepPool) pool = { screenX, screenY, depth, count: candidateCount, xyz: new Float32Array(candidateCount * 3) };
   }
 
   const subsetParts: Float32Array[] = [];
@@ -591,6 +700,13 @@ export function computeLassoVolume(
     const kept: number[] = [];
     for (let i = 0; i < sel.count; i++) {
       if (keep === null || keep[base + i] === 1) kept.push(sel.indices[i]);
+      if (pool) {
+        const idx = sel.indices[i];
+        const o = (base + i) * 3;
+        pool.xyz[o] = positions[idx * 3];
+        pool.xyz[o + 1] = positions[idx * 3 + 1];
+        pool.xyz[o + 2] = positions[idx * 3 + 2];
+      }
     }
     base += sel.count;
     if (kept.length === 0) continue;
@@ -612,22 +728,6 @@ export function computeLassoVolume(
     subsetParts.push(packed);
   }
 
-  if (totalSelected < 3) return null;
-
-  const selectionBasis: LassoSelectionBasisReport = {
-    requested: requestedBasis,
-    effective: keep === null ? 'through-surfaces' : 'occluded-excluded',
-    outcome: occlusionOutcome,
-    candidateCount,
-    occludedCount: candidateCount - totalSelected,
-    cellSizePx,
-    depthTolerance,
-    clause: describeLassoSelectionBasis(
-      keep === null ? 'through-surfaces' : 'occluded-excluded',
-      occlusionOutcome,
-    ),
-  };
-
   let len = 0;
   for (const p of subsetParts) len += p.length;
   const selectedPositions = new Float32Array(len);
@@ -637,6 +737,144 @@ export function computeLassoVolume(
     off += p.length;
   }
 
+  return {
+    selectedPositions, totalSelected, selectionByCloudId, streamingContributed, anySourceReduced, reductions,
+    anyHidden, hiddenCount, droppedCount, candidateCount, sourceCount, withheldDropped, withheldKnown, noiseDropped,
+    occlusionApplied: keep !== null, occlusionOutcome, cellSizePx, depthTolerance, pool,
+  };
+}
+
+/** The candidates of `pool` that stand outside a footprint, as occluders for a pass over it. */
+function occludersOutside(pool: LassoDepthPool, over: (x: number, y: number, z: number) => boolean): LassoDepthField {
+  const screenX = new Float64Array(pool.count);
+  const screenY = new Float64Array(pool.count);
+  const depth = new Float64Array(pool.count);
+  let n = 0;
+  for (let i = 0; i < pool.count; i++) {
+    if (over(pool.xyz[i * 3], pool.xyz[i * 3 + 1], pool.xyz[i * 3 + 2])) continue;
+    screenX[n] = pool.screenX[i];
+    screenY[n] = pool.screenY[i];
+    depth[n] = pool.depth[i];
+    n++;
+  }
+  return { screenX, screenY, depth, count: n };
+}
+
+/**
+ * Most passes over the footprint. The first lays it at the screen pick's base.
+ * The points over it can have a slightly different base, so each later pass
+ * lays it again at the base of the points the last one measured, and a pass
+ * that leaves the base unchanged ends the loop. In a near-vertical view the
+ * footprint's edge moves by millimetres between passes, so the cap only ends
+ * the loop on an unusual shape; the last footprint is then measured as laid.
+ */
+const FOOTPRINT_PASSES = 3;
+
+/**
+ * Run the walk. Returns null when there is nothing trustworthy to report:
+ * a degenerate lasso, or fewer than three points selected.
+ */
+export function computeLassoVolume(
+  input: LassoVolumeComputeInput,
+): LassoVolumeComputeOutput | null {
+  const { host, lasso, referencePercentile } = input;
+  const requestedBasis: LassoSelectionBasis = input.basis ?? 'through-surfaces';
+  if (lasso.length < 3) { input.onEmpty?.('too-few'); return null; }
+
+  // Count candidates BEFORE walking (every static cloud plus every resident
+  // streaming node) so the budget can decide whether to stride or walk
+  // exhaustively. The decision rides on the result so the caption can say the
+  // walk was sampled, and at what share.
+  let candidatePointCount = 0;
+  for (const [, entry] of host.integrable) candidatePointCount += entry.cloud.pointCount;
+  for (const part of host.streamingParts) candidatePointCount += part.positions.length / 3;
+
+  const budget = decideVolumeBudget({
+    candidatePointCount,
+    // Footprint area isn't known until selection, so the density branch sits
+    // out. The ceiling branch still fires on cloud size, which is the bigger
+    // lever in practice.
+    footprintAreaM2: 0,
+  });
+  const stride = budget.stride;
+  const excludeWithheld = !input.includeWithheld;
+
+  // The screen pass: the points whose projection falls inside the drawn shape.
+  const screen = walkLasso(
+    host, stride, (positions) => selectByLassoWithDepth({ positions, lasso, project: host.project }),
+    { basis: requestedBasis, excludeWithheld, keepPool: host.unprojectToHeight !== undefined },
+  );
+  if (screen.totalSelected < 3) {
+    if (input.onEmpty) {
+      const reason: LassoEmptyReason = screen.candidateCount >= 3 ? 'occluded'
+        : screen.hiddenCount > 0 && screen.hiddenCount >= screen.droppedCount ? 'hidden'
+          : screen.droppedCount > 0 ? 'withheld-or-noise' : 'too-few';
+      input.onEmpty(reason === 'too-few' && lockedLayerInside(host, lasso, stride) ? 'locked' : reason);
+    }
+    return null;
+  }
+
+  // The drawn lasso on the plane at a height, or null where a vertex cannot be laid.
+  const unproject = host.unprojectToHeight;
+  const layLasso = unproject
+    ? (refZ: number): Array<[number, number, number]> | null => {
+      const out: Array<[number, number, number]> = [];
+      for (const p of lasso) {
+        const w = unproject(p.x, p.y, refZ);
+        if (!w) return null;
+        out.push(w);
+      }
+      return out;
+    }
+    : undefined;
+
+  // The volume integrates the footprint in plan, so it is measured from the
+  // points that stand over it. A camera ray through the drawn shape leaves the
+  // footprint's column as it rises, so the screen pick misses raised ground at
+  // the edge, and those cells would read as outside the scan. Fewer than three
+  // points over the footprint, or a footprint that cannot be laid, keeps the
+  // screen pick.
+  let pass = screen;
+  let footprint: ReadonlyArray<Vec3> | null = null;
+  if (layLasso) {
+    let refZ = lassoReferenceHeight(screen.selectedPositions, host.worldUp, referencePercentile);
+    for (let i = 0; i < FOOTPRINT_PASSES; i++) {
+      const laid = usableFootprint(layLasso(refZ), host.worldUp);
+      if (laid === null) break;
+      const next = walkLasso(
+        host, stride, (positions) => selectOverFootprint(positions, laid, host.worldUp, host.project),
+        {
+          basis: requestedBasis,
+          excludeWithheld,
+          occluders: screen.pool && occludersOutside(screen.pool, overFootprint(laid, host.worldUp)),
+        },
+      );
+      if (next.totalSelected < 3) break;
+      pass = next;
+      footprint = laid;
+      const base = lassoReferenceHeight(next.selectedPositions, host.worldUp, referencePercentile);
+      if (base === refZ) break;
+      refZ = base;
+    }
+  }
+  const measuredFootprint = footprint;
+
+  const occlusionApplied = pass.occlusionApplied;
+  const selectionBasis: LassoSelectionBasisReport = {
+    requested: requestedBasis,
+    effective: occlusionApplied ? 'occluded-excluded' : 'through-surfaces',
+    outcome: pass.occlusionOutcome,
+    candidateCount: pass.candidateCount,
+    occludedCount: pass.candidateCount - pass.totalSelected,
+    cellSizePx: pass.cellSizePx,
+    depthTolerance: pass.depthTolerance,
+    clause: describeLassoSelectionBasis(
+      occlusionApplied ? 'occluded-excluded' : 'through-surfaces',
+      pass.occlusionOutcome,
+    ),
+  };
+
+  const { selectedPositions, totalSelected } = pass;
   // The buffer holds ONLY selected points, so the index list is 0..N-1.
   const allIndices = new Array<number>(totalSelected);
   for (let i = 0; i < totalSelected; i++) allIndices[i] = i;
@@ -648,18 +886,9 @@ export function computeLassoVolume(
     // The footprint hull and the reference plane are defined against this; a
     // Y-up scan measured without it gets a side elevation for a plan area.
     up: host.worldUp,
-    // The drawn lasso on the plane at the reference height is the footprint.
-    footprint: host.unprojectToHeight
-      ? (refZ) => {
-        const out: Array<[number, number, number]> = [];
-        for (const p of lasso) {
-          const w = host.unprojectToHeight!(p.x, p.y, refZ);
-          if (!w) return null;
-          out.push(w);
-        }
-        return out;
-      }
-      : undefined,
+    // The footprint the points were picked over; else the drawn lasso on the
+    // plane at the reference height, or, without an unprojector, the hull.
+    footprint: measuredFootprint ? () => measuredFootprint : layLasso,
   });
 
   // How far the view leaned from straight down at the lasso's centre: the
@@ -674,22 +903,22 @@ export function computeLassoVolume(
     selectedPositions,
     selectedCount: totalSelected,
     ...(viewOffNadir !== undefined ? { viewOffNadirDeg: viewOffNadir } : {}),
-    selectionByCloudId,
+    selectionByCloudId: pass.selectionByCloudId,
     budget,
-    anySourceReduced,
-    streamingContributed,
-    selectionRestrictedByVisibility: anyHidden,
+    anySourceReduced: pass.anySourceReduced,
+    streamingContributed: pass.streamingContributed,
+    selectionRestrictedByVisibility: pass.anyHidden,
     polygon3D: lassoOut.polygon3D as ReadonlyArray<[number, number, number]>,
     referenceZ: lassoOut.referenceZ,
     footprintBasis: lassoOut.footprintBasis,
     result: lassoOut.result,
     selectionBasis,
     withheld: {
-      source: sourceCount,
-      excluded: !excludeWithheld ? 0 : withheldKnown ? withheldDropped : 'unknown',
+      source: pass.sourceCount,
+      excluded: !excludeWithheld ? 0 : pass.withheldKnown ? pass.withheldDropped : 'unknown',
       analysed: totalSelected,
-      ...(noiseDropped > 0 ? { noiseExcluded: noiseDropped } : {}),
-      ...reductionFields(reductions),
+      ...(pass.noiseDropped > 0 ? { noiseExcluded: pass.noiseDropped } : {}),
+      ...reductionFields(pass.reductions),
     },
   };
 }

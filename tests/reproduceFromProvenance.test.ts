@@ -59,12 +59,27 @@ describe('terrain DEM product', () => {
     );
     const first = build(1);
     const readme = textOf(first, 'site-README.txt');
-    expect(readme).toContain('Interpretation level: VERIFIED');
+    expect(readme).toContain('Interpretation level: verified');
     expect(readme).toContain('Data basis: full');
     const cell = Number(/Cell size\s+([0-9.]+)/.exec(readme)![1]);
     expect(cell).toBe(1);
     const second = build(cell);
     expect(textOf(second, 'site-dtm.asc')).toBe(textOf(first, 'site-dtm.asc'));
+  });
+
+  it('prints a dyadic cell size exactly as the .asc header writes it', () => {
+    const basis = { analysedPointCount: 576, declaredPointCount: 576, coverage: 'full' as const, loadStride: null, interpretationLevel: 'VERIFIED' };
+    const zip = buildDemPackage(
+      contoursFromCore(computeTerrainCore(hill(), { cellSizeM: 1.55859375, crs: 'EPSG:32610' }), { intervalM: 1 }),
+      { basename: 'site', generationDateIso: AT, analysedBasis: basis },
+    );
+    const readme = textOf(zip, 'site-README.txt');
+    const asc = /^cellsize (\S+)$/m.exec(textOf(zip, 'site-dtm.asc'))![1];
+    expect(asc).toBe('1.55859375');
+    expect(/Cell size\s+(\S+)/.exec(readme)![1]).toBe(asc);
+    expect(/Grid cell size (\S+)/.exec(readme)![1]).toBe(asc);
+    const smrf = /SMRF settings .*cellSize (\S+?),/.exec(readme);
+    expect(smrf?.[1]).toBe(asc);
   });
 });
 

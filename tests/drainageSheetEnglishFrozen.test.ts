@@ -2,7 +2,8 @@
  * drainageSheetEnglishFrozen.test.ts: the English drainage sheet, frozen.
  * The digests were taken before the sheet had other languages, so a language
  * change cannot alter an English sheet. A wanted change to the English sheet
- * updates them.
+ * updates them. Last updated when the Largest drainage line gained "at least"
+ * before an area whose drainage reaches the survey edge.
  */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -41,9 +42,9 @@ describe('the English drainage sheet is unchanged', () => {
     bare: { ...base, rainfall: null, path: null, catchment: null, verticalToMetres: null, verticalUnitLabel: 'units' },
   };
   const FROZEN: Record<string, readonly [model: string, pdf: string]> = {
-    local: ['c6b919c3eb831ebd', '10a0089cba50b4e4'],
-    placed: ['829fde14adde49d3', '1c7e97442d971eca'],
-    bare: ['8cdaef6cbb56082c', 'e78b3055479376a0'],
+    local: ['6eb84612e897000f', '6add4097c8753d05'],
+    placed: ['ada7b479b0b60385', '3c6df513b56ddaf8'],
+    bare: ['e41ad7b60b1dfb4f', '4cc72cf3e2189da3'],
   };
   for (const [name, o] of Object.entries(cases)) {
     it(name, async () => {

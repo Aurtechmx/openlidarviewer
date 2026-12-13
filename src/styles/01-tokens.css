@@ -91,7 +91,7 @@
   --bg: #030817;          /* Deep Navy */
   --panel: #0f172a;       /* Midnight Blue */
   /*
-   * v0.4.6 two-tier surfaces (design audit 1.2). A focal surface
+   * Two-tier surfaces. A focal surface
    * (the verdict card, the active control rail) reads RAISED — a hair
    * lighter than --panel with a soft lift shadow; secondary stacked
    * panels read RECESSIVE — a translucent, near-transparent fill so
@@ -99,7 +99,7 @@
    * theme rails (overridden in the Field and High contrast blocks).
    */
   --panel-raised: #16203a;          /* a step up from --panel — holds the verdict + active rail */
-  --panel-recessive: rgba(15, 23, 42, 0.55); /* demoted stacked panels — hairline-led, low fill */
+  --panel-recessive: rgba(15, 23, 42, 0.55); /* secondary stacked panels: hairline-led, low fill */
   --shadow-raised: 0 8px 24px -12px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
   --hairline-strong: rgba(140, 170, 230, 0.28); /* the raised surface earns a slightly firmer edge */
   --hairline: rgba(140, 170, 230, 0.14);
@@ -122,7 +122,7 @@
   --lab-caveat-fill-on-light: rgba(184, 134, 11, 0.14);
   --accent-soft: rgba(0, 178, 255, 0.16);
   /* Ink colour for text/glyphs ON a solid --accent fill (primary
-   * action recipe, v0.4.6). Dark on the bright electric-blue here and
+   * action recipe). Dark on the bright electric-blue here and
    * in the other palettes (03-theme-rails.css). */
   --on-accent: #030817;
   /* Readiness rating scale — semantic, colourblind-paired with the word. */
@@ -154,6 +154,28 @@
   --teal: #00d4c8;        /* Teal */
   --ice: #c9f6ff;         /* Ice Blue */
   --brand-gradient: linear-gradient(90deg, #00b2ff 0%, #00f0ff 52%, #00d4c8 100%);
+  /* Step track (99y6-lit-track.css). --well is the dark box a track, a result
+   * or a sunken row sits in; --lt-glow is the soft light around a finished line
+   * and a finished dot; --lt-ring is the grey ring of a waiting dot and an
+   * unpressed chip, 3:1 or better on every panel surface; --lt-ink is the ink
+   * of a fact line and a quiet button; --lt-note-ink is the ink of a notice.
+   * Field and High contrast override all five in 03-theme-rails.css.
+   * --lt-quiet-edge is the width of the unseen border a quiet button keeps so
+   * forced colours can draw its edge; the button's padding gives that width
+   * back. High contrast draws its own border on every button and sets it to 0. */
+  --well: #071027;
+  --lt-glow: rgba(0, 224, 255, 0.7);
+  --lt-ring: rgba(138, 148, 173, 0.75);
+  --lt-ink: #7fd8ff;
+  --lt-note-ink: #fed7aa;
+  --lt-quiet-edge: 1px;
+  /* Analyse home (99y6a-lit-analyse.css): the colour of each branch row, used
+   * for its glyph, its ring and its play mark. Each clears 7:1 as ink and 3:1
+   * as a 55% ring on --panel and --well in Blue, Field and High contrast, so
+   * the three palettes share them. */
+  --lt-branch-contours: #bef264;
+  --lt-branch-flow: #5eead4;
+  --lt-branch-access: #b4c0ff;
   --font: "Olv Font", "Olv Font Fallback", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   /*
@@ -180,33 +202,41 @@
   --space-3xl: 20px;
   --space-4xl: 24px;
 
-  /* Type scale. Only distinct values are steps a reader can see; adjacent
-   * steps differ by at least 1.14. --text-2xs and --text-md are aliases of
-   * their neighbours, kept for existing call sites; new code uses the
-   * canonical names. Roles:
+  /* Type scale: seven sizes, chosen by role. Older names stay as aliases of
+   * the step they now mean, so existing call sites keep working.
    *   --text-micro 10  keycaps and superscripts only
-   *   --text-xs    11  labels, badges, chips, table cells, helper text
-   *   --text-sm    12  body rows, controls (alias --text-body)
-   *   --text-lg    14  page title in the rail, emphasis (alias --text-md)
-   *   --text-xl    16  panel and dialog titles; --text-value, result values
+   *   --text-xs    11  uppercase labels, badges, chips, dense table cells,
+   *                    chart axis text, the state strip (alias --text-2xs)
+   *   --text-sm    12  secondary rows, quiet buttons, mono values, notices
+   *                    and caveats
+   *   --text-body  13  panel body text, row labels, descriptions
+   *   --text-lg    15  card titles, emphasis (aliases --text-md,
+   *                    --text-card-title)
+   *   --text-xl    16  panel and dialog titles, focal values (alias
+   *                    --text-value)
    *   --text-2xl   20  section headings, verdict figures
    *   --text-3xl   28  display
+   * Line height: prose reads at --leading-body, one-line labels at
+   * --leading-label.
    * Olv Font ships 400, 500 and 600 only: 600 is the heaviest weight. */
   /* Control sizes: equivalent controls share one height. 44px is the touch
    * target for primary controls on coarse pointers. */
   --control-h: 28px;
   --target-touch: 44px;
-  --text-body: 12px; /* readable body + panel row values */
-  --text-2xs: 11px; /* alias of --text-xs */
-  --text-xs: 11px; /* dense chips, badges, table cells */
-  --text-sm: 12px; /* secondary rows */
-  --text-md: 14px; /* alias of --text-lg */
-  --text-lg: 14px; /* emphasis, values */
+  --text-micro: 10px; /* keycaps and superscripts only */
+  --text-xs: 11px; /* uppercase labels, badges, chips, dense table cells */
+  --text-sm: 12px; /* secondary rows, quiet buttons, values, notices */
+  --text-body: 13px; /* panel body text, row labels, descriptions */
+  --text-lg: 15px; /* card titles, emphasis */
   --text-xl: 16px; /* panel titles */
   --text-2xl: 20px; /* section headings */
   --text-3xl: 28px; /* display */
-  --text-value: 16px; /* focal result values — the number a reader came for */
-  --text-micro: 10px; /* keycaps and superscripts only */
+  --text-2xs: var(--text-xs); /* alias */
+  --text-md: var(--text-lg); /* alias */
+  --text-card-title: var(--text-lg); /* alias: the title of a card inside a panel */
+  --text-value: var(--text-xl); /* alias: focal result values, the number a reader came for */
+  --leading-body: 1.45; /* prose: descriptions, notices, caveats */
+  --leading-label: 1.2; /* one-line labels and values */
 
   /*
    * Radius scale — four corner radii plus a pill. Drawn from the
@@ -270,7 +300,7 @@
   --focus-ring-offset: 2px;
 
   /*
-   * v0.4.6 honesty primitive (design audit 2.4). ONE caveat treatment
+   * Caveat primitive. ONE caveat treatment
    * — a left-rule + faint tint — that every honest qualification wears
    * (Suitability caveats, `unknown`/local-frame notes, Blocked/Preview
    * reasons, export notes). Modelled on the existing .olv-di-warning
@@ -283,7 +313,7 @@
   --caveat-tint: color-mix(in srgb, var(--rating-good) 9%, transparent);
 
   /*
-   * Mobile GUI refresh (v0.6.x) — hero-console material + accent, PHONE ONLY.
+   * Mobile GUI refresh: hero-console material + accent, PHONE ONLY.
    * Every token below is consumed exclusively inside `max-width: 767px` /
    * `pointer: coarse` blocks, so desktop rendering is byte-for-byte unchanged.
    * The reference is a dark, high-tech point-cloud console: near-black navy
@@ -304,7 +334,7 @@
   --m-on: #4ade80;              /* semantic on/enabled/yes green */
 
   /*
-   * Phone bottom-chrome geometry (v0.6.x responsive pass), PHONE ONLY.
+   * Phone bottom-chrome geometry, PHONE ONLY.
    * The tool dock and the collapsed bottom sheet form ONE chrome zone: the
    * dock sits flush on the sheet's head with no gap and no second border. That
    * only holds if the dock's offset from the bottom equals the collapsed head's
@@ -320,6 +350,7 @@
   --m-tabs-pad: 2px;            /* tab-strip inset inside the head */
   --m-head-pad-y: 3px;          /* head padding, collapsed */
   --m-loc-h: 20px;              /* a collapsed head's location line, when shown */
+  --olv-sheet-peek: 96px;       /* clearance the active-tool pill keeps above the collapsed sheet and dock */
   --m-chrome-head-h: calc(
     var(--m-tab-h) + 2 * var(--m-tabs-pad) + 2 * var(--m-head-pad-y) + var(--m-loc-row, 0px)
   );

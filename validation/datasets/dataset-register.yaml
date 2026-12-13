@@ -28,6 +28,14 @@
 # Without the field, "hash recorded, file absent" is ambiguous, and a verifier
 # has to choose between passing real breakage and failing correct records.
 #
+# ─── Why `sourceUrlKind` exists ───────────────────────────────────────────────
+# An http(s) sourceUrl is either the file itself or a page about it, and the two
+# need different handling. `file`: fetching the URL returns the recorded bytes,
+# and scripts/acquire-dataset.mjs fetches and checks it. `page`: a landing page,
+# record page or collection; the file has to be found from it by hand and can be
+# checked with `acquire-dataset.mjs <datasetId> --file <path>`. Two `file`
+# records with the same URL and different hashes are rejected.
+#
 # ─── Sentinels ───────────────────────────────────────────────────────────────
 # `not-applicable`: the quantity has no meaning for this dataset (point density
 # of a raster). `unknown`: it has meaning and was not measured. The two are kept
@@ -694,6 +702,7 @@ datasets:
   - datasetId: OLV-DS-019-EPT-GOLDEN-GATE-2010
     title: "ARRA CA Golden Gate 2010, EPT manifest for an 8.78 billion point index"
     sourceUrl: https://s3-us-west-2.amazonaws.com/usgs-lidar-public/ARRA-CA_GoldenGate_2010/ept.json
+    sourceUrlKind: file
     landingPage: https://registry.opendata.aws/usgs-lidar/
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -797,6 +806,7 @@ datasets:
   - datasetId: EXAMPLE-DS-001-ACQUIRED-COPC
     title: "EXAMPLE: national ALS programme COPC tile, streamed from a public bucket"
     sourceUrl: https://example.org/open-lidar/programme-2024/tile-0001.copc.laz
+    sourceUrlKind: file
     landingPage: https://example.org/open-lidar/programme-2024/
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -830,6 +840,7 @@ datasets:
   - datasetId: EXAMPLE-DS-002-RESTRICTED-CHECKPOINTS
     title: "EXAMPLE: surveyed checkpoint set held under an access agreement"
     sourceUrl: https://example.org/survey-archive/programme-2025/checkpoints.csv
+    sourceUrlKind: file
     landingPage: https://example.org/survey-archive/
     licence: "Bilateral access agreement, no public licence"
     licenceUrl: https://example.org/survey-archive/terms
@@ -932,6 +943,7 @@ datasets:
   - datasetId: OLV-DS-041-LIBE57-BUNNY-FLOAT
     title: "libE57 BunnyFloat conformance file, single-precision Float cartesian profile"
     sourceUrl: http://libe57.org/data.html
+    sourceUrlKind: page
     landingPage: http://libe57.org/data.html
     licence: libE57-test-data
     licenceUrl: http://libe57.org/data.html
@@ -966,6 +978,7 @@ datasets:
   - datasetId: OLV-DS-042-LIBE57-PUMP-3RETURN
     title: "libE57 pumpARowColumnIndex3ReturnIndex, structured scan with three returns per pixel"
     sourceUrl: http://libe57.org/data.html
+    sourceUrlKind: page
     landingPage: http://libe57.org/data.html
     licence: libE57-test-data
     licenceUrl: http://libe57.org/data.html
@@ -1000,6 +1013,7 @@ datasets:
   - datasetId: OLV-DS-043-LIBE57-PUMP-MULTISCAN
     title: "libE57 Pump, five registered stations each carrying a pose"
     sourceUrl: http://libe57.org/data.html
+    sourceUrlKind: page
     landingPage: http://libe57.org/data.html
     licence: libE57-test-data
     licenceUrl: http://libe57.org/data.html
@@ -1034,6 +1048,7 @@ datasets:
   - datasetId: OLV-DS-044-LIBE57-OPENPITMINE-RLMS
     title: "libE57 openpitmine, multi-station Riegl scan carrying the rlms vendor extension"
     sourceUrl: http://libe57.org/data.html
+    sourceUrlKind: page
     landingPage: http://libe57.org/data.html
     licence: libE57-test-data
     licenceUrl: http://libe57.org/data.html
@@ -1068,6 +1083,7 @@ datasets:
   - datasetId: OLV-DS-045-VT-STREAM-2026-PUBLISHED-DTM
     title: "Virginia Tech StREAM Lab Spring 2026 published 0.1 m DTM"
     sourceUrl: https://doi.org/10.5069/G9NZ85W7
+    sourceUrlKind: page
     landingPage: https://doi.org/10.5069/G9NZ85W7
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -1171,6 +1187,7 @@ datasets:
   - datasetId: OLV-DS-040-E57-FINESTRAT-2016
     title: "Terrestrial laser scan of a gypsum slope, Finestrat (Alicante, Spain), 2016 epoch"
     sourceUrl: https://zenodo.org/records/7576524
+    sourceUrlKind: page
     landingPage: https://doi.org/10.5281/zenodo.7576524
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -1211,6 +1228,7 @@ datasets:
   - datasetId: OLV-DS-046-ANTIOCHIA-NS-FLIGHT1-QUICK
     title: "Antiochia ad Cragum north-south flight 1 quick_pc.laz, decimated OpenMMS product"
     sourceUrl: https://zenodo.org/records/13864073
+    sourceUrlKind: page
     landingPage: https://doi.org/10.5281/zenodo.13864073
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -1245,6 +1263,7 @@ datasets:
   - datasetId: OLV-DS-047-ANTIOCHIA-NS-FLIGHT1-VERBOSE
     title: "Antiochia ad Cragum north-south flight 1 verbose_pc.laz, full OpenMMS product"
     sourceUrl: https://zenodo.org/records/13864073
+    sourceUrlKind: page
     landingPage: https://doi.org/10.5281/zenodo.13864073
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -1279,6 +1298,7 @@ datasets:
   - datasetId: OLV-DS-048-ANTIOCHIA-NS-FLIGHT2-QUICK
     title: "Antiochia ad Cragum north-south flight 2 quick_pc.laz, decimated OpenMMS product"
     sourceUrl: https://zenodo.org/records/13864073
+    sourceUrlKind: page
     landingPage: https://doi.org/10.5281/zenodo.13864073
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -1313,6 +1333,7 @@ datasets:
   - datasetId: OLV-DS-049-ANTIOCHIA-NS-FLIGHT2-VERBOSE
     title: "Antiochia ad Cragum north-south flight 2 verbose_pc.laz, full OpenMMS product"
     sourceUrl: https://zenodo.org/records/13864073
+    sourceUrlKind: page
     landingPage: https://doi.org/10.5281/zenodo.13864073
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -1353,6 +1374,7 @@ datasets:
   - datasetId: OLV-DS-050-COUDLABS-CHASSIEU-FLIGHT1
     title: "Chassieu Django Reinhardt infiltration tank, flight 1 reference epoch (chassieu_vol1.las)"
     sourceUrl: https://zenodo.org/records/15175591
+    sourceUrlKind: page
     landingPage: https://doi.org/10.5281/zenodo.15175591
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -1387,6 +1409,7 @@ datasets:
   - datasetId: OLV-DS-051-COUDLABS-CHASSIEU-FLIGHT2
     title: "Chassieu Django Reinhardt infiltration tank, flight 2 after solids were laid (chassieu_vol2.las)"
     sourceUrl: https://zenodo.org/records/15175591
+    sourceUrlKind: page
     landingPage: https://doi.org/10.5281/zenodo.15175591
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -1420,6 +1443,7 @@ datasets:
   - datasetId: OLV-DS-052-SCANCMP-TLS
     title: "Scanner comparison, terrestrial laser scan of a Czech forest plot"
     sourceUrl: https://zenodo.org/records/15421291/files/TLS.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.15421291
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1453,6 +1477,7 @@ datasets:
   - datasetId: OLV-DS-053-SCANCMP-ZEB
     title: "Scanner comparison, handheld SLAM scan of the same plot"
     sourceUrl: https://zenodo.org/records/15421291/files/ZEB.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.15421291
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1486,6 +1511,7 @@ datasets:
   - datasetId: OLV-DS-054-SCANCMP-LA03
     title: "Scanner comparison, mapry LA03 scan of the same plot"
     sourceUrl: https://zenodo.org/records/15421291/files/LA03mapry.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.15421291
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1519,6 +1545,7 @@ datasets:
   - datasetId: OLV-DS-055-SCANCMP-IPHONE
     title: "Scanner comparison, iPhone 14 Pro scan of the same plot"
     sourceUrl: https://zenodo.org/records/15421291/files/iPhone.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.15421291
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1552,6 +1579,7 @@ datasets:
   - datasetId: OLV-DS-056-SCANCMP-GROUNDTRUTH
     title: "Scanner comparison, surveyed benchmark table for the plot"
     sourceUrl: https://zenodo.org/records/15421291/files/GroundTruth.xlsx
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.15421291
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1587,6 +1615,7 @@ datasets:
   - datasetId: OLV-DS-057-MURCIA-SCAN01
     title: "University of Alicante terrestrial scan, public square in Murcia, station 1"
     sourceUrl: https://zenodo.org/records/11518223/files/Murcia_2015_Scan01.e57
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.11518223
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1620,6 +1649,7 @@ datasets:
   - datasetId: OLV-DS-058-MURCIA-SCAN02
     title: "University of Alicante terrestrial scan, public square in Murcia, station 2"
     sourceUrl: https://zenodo.org/records/11518223/files/Murcia_2015_Scan02.e57
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.11518223
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1653,6 +1683,7 @@ datasets:
   - datasetId: OLV-DS-059-TERRENO-SCAN01
     title: "University of Alicante terrestrial scan, engineering laboratory at the University of Alicante, station 1"
     sourceUrl: https://zenodo.org/records/11518223/files/Terreno_2023_Scan01.e57
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.11518223
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1686,6 +1717,7 @@ datasets:
   - datasetId: OLV-DS-060-TERRENO-SCAN02
     title: "University of Alicante terrestrial scan, engineering laboratory at the University of Alicante, station 2"
     sourceUrl: https://zenodo.org/records/11518223/files/Terreno_2023_Scan02.e57
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.11518223
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1719,6 +1751,7 @@ datasets:
   - datasetId: OLV-DS-061-MURCIA-TIEPOINTS
     title: "Murcia surveyed tie points, three shared targets per station"
     sourceUrl: https://zenodo.org/records/11518223/files/Murcia_2015_Scan01_vertices.txt
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.11518223
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1754,6 +1787,7 @@ datasets:
   - datasetId: OLV-DS-062-VINE-2021-30M-B9
     title: "UAV LiDAR over a Tomino vineyard, 2021 block B9 at 30 m"
     sourceUrl: https://zenodo.org/records/8113105/files/20210916_FLEXIGROBOTS_L1_PRO_30M_4MS_B9.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.8113105
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1787,6 +1821,7 @@ datasets:
   - datasetId: OLV-DS-063-VINE-2021-50M-B9
     title: "UAV LiDAR over a Tomino vineyard, 2021 block B9 at 50 m"
     sourceUrl: https://zenodo.org/records/8113105/files/20210916_FLEXIGROBOTS_L1_PRO_50M_4MS_B9.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.8113105
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1820,6 +1855,7 @@ datasets:
   - datasetId: OLV-DS-064-VINE-2022-07-20M-B7
     title: "UAV LiDAR over a Tomino vineyard, July 2022 block B7 at 20 m"
     sourceUrl: https://zenodo.org/records/8113105/files/20220714_FLEXIGROBOTS_L1_PRO_20M_4MS_B7.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.8113105
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1853,6 +1889,7 @@ datasets:
   - datasetId: OLV-DS-065-VINE-2022-07-20M-B9
     title: "UAV LiDAR over a Tomino vineyard, July 2022 block B9 at 20 m"
     sourceUrl: https://zenodo.org/records/8113105/files/20220714_FLEXIGROBOTS_L1_PRO_20M_4MS_B9.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.8113105
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1886,6 +1923,7 @@ datasets:
   - datasetId: OLV-DS-066-VINE-2022-07-30M-B7
     title: "UAV LiDAR over a Tomino vineyard, July 2022 block B7 at 30 m"
     sourceUrl: https://zenodo.org/records/8113105/files/20220714_FLEXIGROBOTS_L1_PRO_30M_4MS_B7.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.8113105
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1919,6 +1957,7 @@ datasets:
   - datasetId: OLV-DS-067-VINE-2022-07-30M-B9
     title: "UAV LiDAR over a Tomino vineyard, July 2022 block B9 at 30 m"
     sourceUrl: https://zenodo.org/records/8113105/files/20220714_FLEXIGROBOTS_L1_PRO_30M_4MS_B9.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.8113105
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1952,6 +1991,7 @@ datasets:
   - datasetId: OLV-DS-068-VINE-2022-09-20M-B7
     title: "UAV LiDAR over a Tomino vineyard, September 2022 block B7 at 20 m"
     sourceUrl: https://zenodo.org/records/8113105/files/20220908_FLEXIGROBOTS_L1_PRO_20M_4MS_B7.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.8113105
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -1985,6 +2025,7 @@ datasets:
   - datasetId: OLV-DS-069-VINE-2022-09-20M-B9
     title: "UAV LiDAR over a Tomino vineyard, September 2022 block B9 at 20 m"
     sourceUrl: https://zenodo.org/records/8113105/files/20220908_FLEXIGROBOTS_L1_PRO_20M_4MS_B9.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.8113105
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -2018,6 +2059,7 @@ datasets:
   - datasetId: OLV-DS-070-VINE-2022-09-30M-B7
     title: "UAV LiDAR over a Tomino vineyard, September 2022 block B7 at 30 m"
     sourceUrl: https://zenodo.org/records/8113105/files/20220908_FLEXIGROBOTS_L1_PRO_30M_4MS_B7.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.8113105
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -2051,6 +2093,7 @@ datasets:
   - datasetId: OLV-DS-071-VINE-2022-09-30M-B9
     title: "UAV LiDAR over a Tomino vineyard, September 2022 block B9 at 30 m"
     sourceUrl: https://zenodo.org/records/8113105/files/20220908_FLEXIGROBOTS_L1_PRO_30M_4MS_B9.laz
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.8113105
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -2085,7 +2128,8 @@ datasets:
   # -- Zenodo 15288281, Mrzezyno shoreline UAV LiDAR, three epochs (CC BY 4.0) --
   - datasetId: OLV-DS-072-SHORE-2023-12-16
     title: "UAV LiDAR over the Mrzezyno shoreline, 2023-12-16 epoch"
-    sourceUrl: https://zenodo.org/records/15288281/files/2023-12-16.las
+    sourceUrl: https://zenodo.org/records/15288281
+    sourceUrlKind: page
     landingPage: https://doi.org/10.5281/zenodo.15288281
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -2111,14 +2155,15 @@ datasets:
     evidenceRole: sample-scene
     dataOwner: "Sledziowski, J., Terefenko, P., Giza, A."
     citation: "Sledziowski, J., Terefenko, P., & Giza, A. (2025). UAV LiDAR Point Clouds for Shoreline Extraction (Mrzezyno) - demo data to S-LiNE Toolbox (Version 1.0) [Dataset]. Zenodo. https://doi.org/10.5281/zenodo.15288281"
-    knownLimitations: "The first of three epochs over one coastal strip. Z spans 33.00 to 48.71 m; the later epochs both start higher, which is a property of the data and not a change measurement, since nothing here establishes that the three cover the same ground to the same completeness. Written by DJI TERRA 3.15.29.0 from a Zenmuse L1, and the dataset README states the heights are corrected for geoid undulations without naming the geoid model, so the vertical frame is recorded as unknown rather than assumed. No surveyed checkpoints accompany it, so it can support agreement between implementations and not accuracy."
+    knownLimitations: "The first of three epochs over one coastal strip. Z spans 33.00 to 48.71 m; the later epochs both start higher, which is a property of the data and not a change measurement, since nothing here establishes that the three cover the same ground to the same completeness. Written by DJI TERRA 3.15.29.0 from a Zenmuse L1, and the dataset README states the heights are corrected for geoid undulations without naming the geoid model, so the vertical frame is recorded as unknown rather than assumed. No surveyed checkpoints accompany it, so it can support agreement between implementations and not accuracy. The Zenodo record serves the three epochs inside demo-las.zip and not as separate files, so the digest is of the LAS file taken from that archive."
     storage: acquired
     localPath: not-vendored
     controlPointIds: []
     checkpointIds: []
   - datasetId: OLV-DS-073-SHORE-2024-01-29
     title: "UAV LiDAR over the Mrzezyno shoreline, 2024-01-29 epoch"
-    sourceUrl: https://zenodo.org/records/15288281/files/2024-01-29.las
+    sourceUrl: https://zenodo.org/records/15288281
+    sourceUrlKind: page
     landingPage: https://doi.org/10.5281/zenodo.15288281
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -2144,14 +2189,15 @@ datasets:
     evidenceRole: sample-scene
     dataOwner: "Sledziowski, J., Terefenko, P., Giza, A."
     citation: "Sledziowski, J., Terefenko, P., & Giza, A. (2025). UAV LiDAR Point Clouds for Shoreline Extraction (Mrzezyno) - demo data to S-LiNE Toolbox (Version 1.0) [Dataset]. Zenodo. https://doi.org/10.5281/zenodo.15288281"
-    knownLimitations: "Six weeks after the first epoch and the sparsest of the three at 6.8 pts/m2, against 24.6 for the March flight. A change study across this pair carries a density ratio near four to one, which is a confound to state rather than to correct away. Written by DJI TERRA 3.15.29.0 from a Zenmuse L1, and the dataset README states the heights are corrected for geoid undulations without naming the geoid model, so the vertical frame is recorded as unknown rather than assumed. No surveyed checkpoints accompany it, so it can support agreement between implementations and not accuracy."
+    knownLimitations: "Six weeks after the first epoch and the sparsest of the three at 6.8 pts/m2, against 24.6 for the March flight. A change study across this pair carries a density ratio near four to one, which is a confound to state rather than to correct away. Written by DJI TERRA 3.15.29.0 from a Zenmuse L1, and the dataset README states the heights are corrected for geoid undulations without naming the geoid model, so the vertical frame is recorded as unknown rather than assumed. No surveyed checkpoints accompany it, so it can support agreement between implementations and not accuracy. The Zenodo record serves the three epochs inside demo-las.zip and not as separate files, so the digest is of the LAS file taken from that archive."
     storage: acquired
     localPath: not-vendored
     controlPointIds: []
     checkpointIds: []
   - datasetId: OLV-DS-074-SHORE-2024-03-27
     title: "UAV LiDAR over the Mrzezyno shoreline, 2024-03-27 epoch"
-    sourceUrl: https://zenodo.org/records/15288281/files/2024-03-27.las
+    sourceUrl: https://zenodo.org/records/15288281
+    sourceUrlKind: page
     landingPage: https://doi.org/10.5281/zenodo.15288281
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/legalcode
@@ -2177,7 +2223,7 @@ datasets:
     evidenceRole: sample-scene
     dataOwner: "Sledziowski, J., Terefenko, P., Giza, A."
     citation: "Sledziowski, J., Terefenko, P., & Giza, A. (2025). UAV LiDAR Point Clouds for Shoreline Extraction (Mrzezyno) - demo data to S-LiNE Toolbox (Version 1.0) [Dataset]. Zenodo. https://doi.org/10.5281/zenodo.15288281"
-    knownLimitations: "The densest epoch, and the end of a winter season over a dune and beach system. Three epochs over one footprint make this the only multi-epoch data in the register. Written by DJI TERRA 3.15.29.0 from a Zenmuse L1, and the dataset README states the heights are corrected for geoid undulations without naming the geoid model, so the vertical frame is recorded as unknown rather than assumed. No surveyed checkpoints accompany it, so it can support agreement between implementations and not accuracy."
+    knownLimitations: "The densest epoch, and the end of a winter season over a dune and beach system. Three epochs over one footprint make this the only multi-epoch data in the register. Written by DJI TERRA 3.15.29.0 from a Zenmuse L1, and the dataset README states the heights are corrected for geoid undulations without naming the geoid model, so the vertical frame is recorded as unknown rather than assumed. No surveyed checkpoints accompany it, so it can support agreement between implementations and not accuracy. The Zenodo record serves the three epochs inside demo-las.zip and not as separate files, so the digest is of the LAS file taken from that archive."
     storage: acquired
     localPath: not-vendored
     controlPointIds: []
@@ -2283,6 +2329,7 @@ datasets:
   - datasetId: OLV-DS-090-JEMEZ-SNOWOFF-2010-FOREST
     title: "Jemez River Basin Snow-off Lidar Survey, one 1 km OpenTopography tile"
     sourceUrl: https://opentopography.org/
+    sourceUrlKind: page
     landingPage: https://opentopography.org/
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -2317,6 +2364,7 @@ datasets:
   - datasetId: OLV-DS-091-ROGUE-SISKIYOU-2019-3DEP
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, one LAS 1.4 tile"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2355,6 +2403,7 @@ datasets:
   - datasetId: OLV-DS-093-ROGUE-SISKIYOU-2019-10TDM3449
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM3449"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2386,6 +2435,7 @@ datasets:
   - datasetId: OLV-DS-094-ROGUE-SISKIYOU-2019-10TDM3846
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM3846"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2417,6 +2467,7 @@ datasets:
   - datasetId: OLV-DS-095-ROGUE-SISKIYOU-2019-10TDM3847
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM3847"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2448,6 +2499,7 @@ datasets:
   - datasetId: OLV-DS-096-ROGUE-SISKIYOU-2019-10TDM4544
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM4544"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2479,6 +2531,7 @@ datasets:
   - datasetId: OLV-DS-097-ROGUE-SISKIYOU-2019-10TDM4643
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM4643"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2510,6 +2563,7 @@ datasets:
   - datasetId: OLV-DS-098-ROGUE-SISKIYOU-2019-10TDM4647
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM4647"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2541,6 +2595,7 @@ datasets:
   - datasetId: OLV-DS-099-ROGUE-SISKIYOU-2019-10TDM4648
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM4648"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2572,6 +2627,7 @@ datasets:
   - datasetId: OLV-DS-100-ROGUE-SISKIYOU-2019-10TDM4849
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM4849"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2603,6 +2659,7 @@ datasets:
   - datasetId: OLV-DS-101-ROGUE-SISKIYOU-2019-10TDM4853
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM4853"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2634,6 +2691,7 @@ datasets:
   - datasetId: OLV-DS-102-ROGUE-SISKIYOU-2019-10TDM5450
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM5450"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2665,6 +2723,7 @@ datasets:
   - datasetId: OLV-DS-103-ROGUE-SISKIYOU-2019-10TDM5458
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM5458"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2696,6 +2755,7 @@ datasets:
   - datasetId: OLV-DS-104-ROGUE-SISKIYOU-2019-10TDM5959
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM5959"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2727,6 +2787,7 @@ datasets:
   - datasetId: OLV-DS-105-ROGUE-SISKIYOU-2019-10TDM6151
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM6151"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2758,6 +2819,7 @@ datasets:
   - datasetId: OLV-DS-106-ROGUE-SISKIYOU-2019-10TDM6152
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM6152"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2789,6 +2851,7 @@ datasets:
   - datasetId: OLV-DS-107-ROGUE-SISKIYOU-2019-10TDM6159
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM6159"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2820,6 +2883,7 @@ datasets:
   - datasetId: OLV-DS-108-ROGUE-SISKIYOU-2019-10TDM6161
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM6161"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2851,6 +2915,7 @@ datasets:
   - datasetId: OLV-DS-109-ROGUE-SISKIYOU-2019-10TDM6252
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM6252"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2882,6 +2947,7 @@ datasets:
   - datasetId: OLV-DS-110-ROGUE-SISKIYOU-2019-10TDM6265
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM6265"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2913,6 +2979,7 @@ datasets:
   - datasetId: OLV-DS-111-ROGUE-SISKIYOU-2019-10TDM6455
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM6455"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2944,6 +3011,7 @@ datasets:
   - datasetId: OLV-DS-112-ROGUE-SISKIYOU-2019-10TDM6470
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM6470"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -2975,6 +3043,7 @@ datasets:
   - datasetId: OLV-DS-113-ROGUE-SISKIYOU-2019-10TDM6564
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM6564"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -3006,6 +3075,7 @@ datasets:
   - datasetId: OLV-DS-114-ROGUE-SISKIYOU-2019-10TDM6762
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM6762"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -3037,6 +3107,7 @@ datasets:
   - datasetId: OLV-DS-115-ROGUE-SISKIYOU-2019-10TDM7851
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM7851"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -3068,6 +3139,7 @@ datasets:
   - datasetId: OLV-DS-116-ROGUE-SISKIYOU-2019-10TDM8061
     title: "USGS 3DEP Rogue River-Siskiyou National Forest 2019, LAS 1.4 tile 10TDM8061"
     sourceUrl: https://www.fisheries.noaa.gov/inport/item/64356
+    sourceUrlKind: page
     landingPage: https://www.fisheries.noaa.gov/inport/item/64356
     licence: public-domain
     licenceUrl: https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits
@@ -3103,6 +3175,7 @@ datasets:
   - datasetId: OLV-DS-078-LIBE57FORMAT-COLOUREDCUBE-FLOAT
     title: "libE57Format self-test ColouredCubeFloat, single-precision cube cross-encoding case"
     sourceUrl: https://raw.githubusercontent.com/asmaloney/libE57Format-test-data/24201531715945ba7d49af6dfcb8e07b6b9b6b7f/self/ColouredCubeFloat.e57
+    sourceUrlKind: file
     landingPage: https://github.com/asmaloney/libE57Format-test-data
     licence: CC0-1.0
     licenceUrl: https://github.com/asmaloney/libE57Format-test-data/blob/main/LICENSE
@@ -3137,6 +3210,7 @@ datasets:
   - datasetId: OLV-DS-079-LIBE57FORMAT-COLOUREDCUBE-DOUBLE
     title: "libE57Format self-test ColouredCubeDouble, double-precision cube cross-encoding case"
     sourceUrl: https://raw.githubusercontent.com/asmaloney/libE57Format-test-data/24201531715945ba7d49af6dfcb8e07b6b9b6b7f/self/ColouredCubeDouble.e57
+    sourceUrlKind: file
     landingPage: https://github.com/asmaloney/libE57Format-test-data
     licence: CC0-1.0
     licenceUrl: https://github.com/asmaloney/libE57Format-test-data/blob/main/LICENSE
@@ -3171,6 +3245,7 @@ datasets:
   - datasetId: OLV-DS-080-LIBE57FORMAT-ZEROPOINTS
     title: "libE57Format self-test ZeroPoints, well-formed CompressedVector declaring no records"
     sourceUrl: https://raw.githubusercontent.com/asmaloney/libE57Format-test-data/24201531715945ba7d49af6dfcb8e07b6b9b6b7f/self/ZeroPoints.e57
+    sourceUrlKind: file
     landingPage: https://github.com/asmaloney/libE57Format-test-data
     licence: CC0-1.0
     licenceUrl: https://github.com/asmaloney/libE57Format-test-data/blob/main/LICENSE
@@ -3205,6 +3280,7 @@ datasets:
   - datasetId: OLV-DS-081-LIBE57FORMAT-ZEROPOINTS-INVALID
     title: "libE57Format self-test ZeroPointsInvalid, fileOffset pointing outside any section"
     sourceUrl: https://raw.githubusercontent.com/asmaloney/libE57Format-test-data/24201531715945ba7d49af6dfcb8e07b6b9b6b7f/self/ZeroPointsInvalid.e57
+    sourceUrlKind: file
     landingPage: https://github.com/asmaloney/libE57Format-test-data
     licence: CC0-1.0
     licenceUrl: https://github.com/asmaloney/libE57Format-test-data/blob/main/LICENSE
@@ -3239,6 +3315,7 @@ datasets:
   - datasetId: OLV-DS-082-LIBE57FORMAT-INVALIDCVHEADER
     title: "libE57Format self-test InvalidCVHeader, corrupted CompressedVector section type byte"
     sourceUrl: https://raw.githubusercontent.com/asmaloney/libE57Format-test-data/24201531715945ba7d49af6dfcb8e07b6b9b6b7f/self/InvalidCVHeader.e57
+    sourceUrlKind: file
     landingPage: https://github.com/asmaloney/libE57Format-test-data
     licence: CC0-1.0
     licenceUrl: https://github.com/asmaloney/libE57Format-test-data/blob/main/LICENSE
@@ -3273,6 +3350,7 @@ datasets:
   - datasetId: OLV-DS-083-LIBE57FORMAT-INVALIDFILELENGTH
     title: "libE57Format self-test InvalidFileLength, header declares more bytes than the file has"
     sourceUrl: https://raw.githubusercontent.com/asmaloney/libE57Format-test-data/24201531715945ba7d49af6dfcb8e07b6b9b6b7f/self/InvalidFileLength.e57
+    sourceUrlKind: file
     landingPage: https://github.com/asmaloney/libE57Format-test-data
     licence: CC0-1.0
     licenceUrl: https://github.com/asmaloney/libE57Format-test-data/blob/main/LICENSE
@@ -3307,6 +3385,7 @@ datasets:
   - datasetId: OLV-DS-084-LIBE57FORMAT-NOPROTOTYPE
     title: "libE57Format self-test NoPrototype, a scan declared with no point prototype"
     sourceUrl: https://raw.githubusercontent.com/asmaloney/libE57Format-test-data/24201531715945ba7d49af6dfcb8e07b6b9b6b7f/self/NoPrototype.e57
+    sourceUrlKind: file
     landingPage: https://github.com/asmaloney/libE57Format-test-data
     licence: CC0-1.0
     licenceUrl: https://github.com/asmaloney/libE57Format-test-data/blob/main/LICENSE
@@ -3341,6 +3420,7 @@ datasets:
   - datasetId: OLV-DS-085-LIBE57FORMAT-BADCRC
     title: "libE57Format self-test bad-crc, page CRC-32C mismatch from an independent writer"
     sourceUrl: https://raw.githubusercontent.com/asmaloney/libE57Format-test-data/24201531715945ba7d49af6dfcb8e07b6b9b6b7f/self/bad-crc.e57
+    sourceUrlKind: file
     landingPage: https://github.com/asmaloney/libE57Format-test-data
     licence: CC0-1.0
     licenceUrl: https://github.com/asmaloney/libE57Format-test-data/blob/main/LICENSE
@@ -3375,6 +3455,7 @@ datasets:
   - datasetId: OLV-DS-086-LIBE57FORMAT-EMPTY
     title: "libE57Format self-test empty, a well-formed file with zero 3D scans"
     sourceUrl: https://raw.githubusercontent.com/asmaloney/libE57Format-test-data/24201531715945ba7d49af6dfcb8e07b6b9b6b7f/self/empty.e57
+    sourceUrlKind: file
     landingPage: https://github.com/asmaloney/libE57Format-test-data
     licence: CC0-1.0
     licenceUrl: https://github.com/asmaloney/libE57Format-test-data/blob/main/LICENSE
@@ -3409,6 +3490,7 @@ datasets:
   - datasetId: OLV-DS-128-LIBE57FORMAT-MULTISCAN-HOMOGENEOUS-ERROR
     title: "libE57Format self-test MultipleScansHomogeneousError, a homogeneous data3D vector whose second scan has no prototype"
     sourceUrl: https://raw.githubusercontent.com/asmaloney/libE57Format-test-data/24201531715945ba7d49af6dfcb8e07b6b9b6b7f/self/MultipleScansHomogeneousError.e57
+    sourceUrlKind: file
     landingPage: https://github.com/asmaloney/libE57Format-test-data
     licence: CC0-1.0
     licenceUrl: https://github.com/asmaloney/libE57Format-test-data/blob/main/LICENSE
@@ -3443,6 +3525,7 @@ datasets:
   - datasetId: OLV-DS-129-LIBE57FORMAT-PINHOLE-IMAGE-DISTORTION
     title: "libE57Format self-test PinholeImageWithDistortionParameters, three pinhole images and no 3D scans"
     sourceUrl: https://raw.githubusercontent.com/asmaloney/libE57Format-test-data/24201531715945ba7d49af6dfcb8e07b6b9b6b7f/self/PinholeImageWithDistortionParameters.e57
+    sourceUrlKind: file
     landingPage: https://github.com/asmaloney/libE57Format-test-data
     licence: CC0-1.0
     licenceUrl: https://github.com/asmaloney/libE57Format-test-data/blob/main/LICENSE
@@ -3482,7 +3565,7 @@ datasets:
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-31
-    sourceSha256: 1336cc1174c1e7e6a5a0387911b0fe9da69ebe01007658fe8b31572377acc0ab
+    sourceSha256: f1a9ce30d7c575deea3598d76d426a4ffef205bed7cc7896ee75e7d8538689b1
     sourceBytes: 2048
     format: e57
     pointCount: not-applicable
@@ -3516,7 +3599,7 @@ datasets:
     licenceUrl: https://github.com/Aurtechmx/openlidarviewer/blob/main/LICENSE
     redistribution: permitted
     acquisitionDate: 2026-08-31
-    sourceSha256: 73eb5d96ad8dbf620e418029b1d57564bbec3fce9851d3b459334e9015508a8d
+    sourceSha256: 84d4a0ca9370aa4ef25cf6cdb409b60d2261279ef8087c637a409ce9bab8c1ae
     sourceBytes: 2048
     format: e57
     pointCount: not-applicable
@@ -3545,6 +3628,7 @@ datasets:
   - datasetId: OLV-DS-089-LIBE57-PUMP-NOINVALIDPOINTS
     title: "libE57 pumpARowColumnIndexNoInvalidPoints, pump-room structured scan (gridded, XYZ+intensity+RGB)"
     sourceUrl: http://www.libe57.org/data.html
+    sourceUrlKind: page
     landingPage: http://www.libe57.org/data.html
     licence: libE57-test-data
     licenceUrl: http://www.libe57.org/data.html
@@ -3579,6 +3663,7 @@ datasets:
   - datasetId: OLV-DS-092-OPENGF-VALIDATION
     title: "OpenGF ultra-large-scale ground-filtering dataset, 9-scene validation split"
     sourceUrl: https://github.com/Nathan-UW/OpenGF
+    sourceUrlKind: page
     landingPage: https://github.com/Nathan-UW/OpenGF
     licence: "OGL-Ontario / CC-BY-4.0 / CC-BY-SA-4.0"
     licenceUrl: https://github.com/Nathan-UW/OpenGF#download
@@ -3618,6 +3703,7 @@ datasets:
   - datasetId: OLV-DS-117-BEAR-CREEK-TAUDEM-PITFILL
     title: "TauDEM for Bear Creek (HUC 1707030407): USGS NED DEM and TauDEM 5.3.8 PitRemove filled elevation"
     sourceUrl: https://zenodo.org/records/8335853/files/Taudem-TauDEM_for_Bear_Creek.zip
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.8335853
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -3652,6 +3738,7 @@ datasets:
   - datasetId: OLV-DS-118-REUNION-GRASS-FLOW
     title: "Flow direction and accumulation maps from the 25 m BD ALTI DEM of Reunion, with the Riviere des Pluies catchment (GRASS GIS 8.3.2)"
     sourceUrl: https://zenodo.org/records/18790150/files/flow_dir_GRASS.tif
+    sourceUrlKind: file
     landingPage: https://doi.org/10.5281/zenodo.18790150
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -3686,6 +3773,7 @@ datasets:
   - datasetId: OLV-DS-119-BEAR-CREEK-TAUDEM-FILL-A
     title: "Bear Creek window A (256 x 256): NED DEM with TauDEM 5.3.8 PitRemove filled elevation, from OLV-DS-117"
     sourceUrl: https://doi.org/10.5281/zenodo.8335853
+    sourceUrlKind: page
     landingPage: validation/field-simulation/external-references/README.md
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -3720,6 +3808,7 @@ datasets:
   - datasetId: OLV-DS-120-BEAR-CREEK-TAUDEM-FILL-B
     title: "Bear Creek window B (256 x 256, with NoData): NED DEM with TauDEM 5.3.8 PitRemove filled elevation, from OLV-DS-117"
     sourceUrl: https://doi.org/10.5281/zenodo.8335853
+    sourceUrlKind: page
     landingPage: validation/field-simulation/external-references/README.md
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -3754,6 +3843,7 @@ datasets:
   - datasetId: OLV-DS-121-REUNION-PLUIES-GRASS-WINDOW
     title: "Riviere des Pluies window (589 x 294, 25 m): elevation, GRASS GIS 8.3.2 D8 direction and accumulation, rasterised catchment, from OLV-DS-118"
     sourceUrl: https://doi.org/10.5281/zenodo.18790150
+    sourceUrlKind: page
     landingPage: validation/field-simulation/external-references/README.md
     licence: CC-BY-4.0
     licenceUrl: https://creativecommons.org/licenses/by/4.0/
@@ -3791,6 +3881,7 @@ datasets:
   - datasetId: OLV-DS-122-RICHDEM-GARBRECHT-DEM
     title: "RichDEM example grid garbrecht.dem: a 7 x 7 flat at 6 enclosed by higher edges, with one lower edge cell at 5"
     sourceUrl: https://raw.githubusercontent.com/r-barnes/richdem/9a1c97bb2529e386451a7dd54768b8b74bb4d620/data/garbrecht.dem
+    sourceUrlKind: file
     landingPage: https://github.com/r-barnes/richdem
     licence: GPL-3.0
     licenceUrl: https://github.com/r-barnes/richdem/blob/9a1c97bb2529e386451a7dd54768b8b74bb4d620/LICENSE.txt
@@ -3824,6 +3915,7 @@ datasets:
   - datasetId: OLV-DS-123-RICHDEM-PIT-DEM
     title: "RichDEM example grid pit.dem: a 10 x 6 basin inside a ring at 9, open to the south through a row at 6"
     sourceUrl: https://raw.githubusercontent.com/r-barnes/richdem/9a1c97bb2529e386451a7dd54768b8b74bb4d620/data/pit.dem
+    sourceUrlKind: file
     landingPage: https://github.com/r-barnes/richdem
     licence: GPL-3.0
     licenceUrl: https://github.com/r-barnes/richdem/blob/9a1c97bb2529e386451a7dd54768b8b74bb4d620/LICENSE.txt
@@ -3857,6 +3949,7 @@ datasets:
   - datasetId: OLV-DS-124-RICHDEM-DEPRESSIONS-TESTDEM1
     title: "RichDEM depression-filling test input testdem1.dem: 10 x 10 integer grid with rings at 2 enclosing cells at 0"
     sourceUrl: https://raw.githubusercontent.com/r-barnes/richdem/9a1c97bb2529e386451a7dd54768b8b74bb4d620/tests/depressions/testdem1.dem
+    sourceUrlKind: file
     landingPage: https://github.com/r-barnes/richdem
     licence: GPL-3.0
     licenceUrl: https://github.com/r-barnes/richdem/blob/9a1c97bb2529e386451a7dd54768b8b74bb4d620/LICENSE.txt
@@ -3890,6 +3983,7 @@ datasets:
   - datasetId: OLV-DS-125-RICHDEM-DEPRESSIONS-TESTDEM1-FILLED
     title: "RichDEM expected filled elevation testdem1.all.out for testdem1.dem"
     sourceUrl: https://raw.githubusercontent.com/r-barnes/richdem/9a1c97bb2529e386451a7dd54768b8b74bb4d620/tests/depressions/testdem1.all.out
+    sourceUrlKind: file
     landingPage: https://github.com/r-barnes/richdem
     licence: GPL-3.0
     licenceUrl: https://github.com/r-barnes/richdem/blob/9a1c97bb2529e386451a7dd54768b8b74bb4d620/LICENSE.txt
@@ -3923,6 +4017,7 @@ datasets:
   - datasetId: OLV-DS-126-RICHDEM-FLOWACCUM-TESTDEM1-D8
     title: "RichDEM flow-accumulation test input testdem1.d8: 10 x 10 D8 directions, every cell code 3 (north)"
     sourceUrl: https://raw.githubusercontent.com/r-barnes/richdem/9a1c97bb2529e386451a7dd54768b8b74bb4d620/tests/flow_accum/testdem1.d8
+    sourceUrlKind: file
     landingPage: https://github.com/r-barnes/richdem
     licence: GPL-3.0
     licenceUrl: https://github.com/r-barnes/richdem/blob/9a1c97bb2529e386451a7dd54768b8b74bb4d620/LICENSE.txt
@@ -3956,6 +4051,7 @@ datasets:
   - datasetId: OLV-DS-127-RICHDEM-FLOWACCUM-TESTDEM1-ACCUM
     title: "RichDEM expected D8 accumulation testdem1.out for testdem1.d8"
     sourceUrl: https://raw.githubusercontent.com/r-barnes/richdem/9a1c97bb2529e386451a7dd54768b8b74bb4d620/tests/flow_accum/testdem1.out
+    sourceUrlKind: file
     landingPage: https://github.com/r-barnes/richdem
     licence: GPL-3.0
     licenceUrl: https://github.com/r-barnes/richdem/blob/9a1c97bb2529e386451a7dd54768b8b74bb4d620/LICENSE.txt

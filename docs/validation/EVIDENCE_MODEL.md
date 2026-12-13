@@ -3,9 +3,7 @@
 Every scientific product OpenLiDARViewer generates
 carries an evidence level, an explicit statement of how strongly the
 claim is supported, and a required level it must reach before it may be
-exported as a *validated* (non-exploratory) result. This replaces the single
-`Production` status previously used in the validation matrix, which conflated
-"the code works" with "the science is validated".
+exported as a *validated* (non-exploratory) result.
 
 The canonical, machine-readable register is
 [`claim-register.yaml`](./claim-register.yaml). The evidence-level identifiers
@@ -26,7 +24,7 @@ Ordered weakest → strongest; higher is stronger.
 | `E5_EXTERNALLY_VALIDATED` | Validated against external field ground truth by a PROSPECTIVE study: the protocol and its tolerance frozen before the observations, and the operators independent of this project. See "What E5 costs" below. |
 | `E6_INDEPENDENTLY_REPRODUCED` | An independent party reproduced the result from the archived artifact. |
 
-The load-bearing boundary is E3 → E4. Everything at or below E3 is verified
+The boundary that matters most is E3 → E4. Everything at or below E3 is verified
 only against *our own* code or *our own* synthetic data. Per the non-negotiable
 rules, precision is not accuracy and synthetic validation is not field
 validation, so **nothing at or below E3 may claim independent or field-grade
@@ -34,9 +32,8 @@ accuracy**. Independent evidence begins at E4; field-grade validity at E5.
 
 ## What E5 costs, and why data alone does not buy it
 
-The one-line definition above understates E5, so this section states the whole
-price. `scripts/verify-field-study.mjs` enforces it, and two of its rules are
-about the STUDY rather than the data:
+`scripts/verify-field-study.mjs` enforces E5, and two of its rules are about the
+study rather than the data:
 
 F10 refuses a protocol written afterwards. A study whose
 `preregistration.registeredAt` falls after `fieldwork.startedAt` is rejected with
@@ -49,12 +46,9 @@ in `operators.members` (`affiliation`, `independent`), one per operator, so the
 list length must equal `operators.count`. F9 fails if any member is not
 independent, and if the group is called independent while a member is not.
 
-The consequence is easy to miss when reading the ladder alone. An archival
-dataset cannot reach E5, however good it is. A published survey with a thousand independent checkpoints was observed
-before any protocol here existed, so F10 refuses it on ordering alone. The
-distinction being drawn is between measuring how well the software did on data
-someone already collected, and committing to a tolerance in advance and then
-finding out.
+An archival dataset cannot reach E5, however good it is. A published survey
+with a thousand independent checkpoints was observed before any protocol here
+existed, so F10 refuses it on ordering alone.
 
 Archival external data is still worth acquiring. It widens the scope a claim has
 been exercised over, it can move a claim to E4 against an independent
@@ -66,9 +60,7 @@ of those require E5. One requires only E4: CONTOURS-CARTOGRAPHIC, where a
 generalized contour needs the same independent check the analytical line
 already has and does not have it. None of them is waiting on a download.
 
-TERRAIN-FLOW-PULSE, the v0.7 field simulation, used to sit below its required
-E4, because its second implementation had been written inside this project. It
-now meets E4 on archival data, as described above: a
+TERRAIN-FLOW-PULSE, the v0.7 field simulation, meets E4 on archival data: a
 study pre-registered in `validation/protocols/flow-pulse-external-references-v1.md`
 compared it with TauDEM 5.3.8 PitRemove on two Bear Creek crops (conditioning
 identical on every compared cell) and with GRASS GIS 8.3.2 on a 25 m Reunion
@@ -92,7 +84,7 @@ Each register entry records, at minimum:
 - `exportAllowed`, `userLabel`
 - `validationOwner`, `lastValidationDate`, `externalSource`
 
-Replacing the old single `Production` status, every entry carries the split:
+Every entry also separates software status from evidence:
 
 - `softwareStatus`, does the code work / ship?
 - `evidenceLevel`, the ladder rung above.
@@ -118,7 +110,7 @@ Independently reproduced.
 Alongside the gate verdict, every terrain export's provenance embeds a
 verify-only processing manifest (`src/science/processingManifest.ts`,
 schema 1): the ordered list of registered methods that produced the artifact,
-each op bound to the final parameters the provenance actually carries, chained
+each op bound to the final parameters the provenance carries, chained
 by SHA-256 hashes seeded from the manifest envelope (schema, build identity,
 source name). `verifyProcessingManifest` recomputes the chain and reports the
 first altered op, so a reviewer holding only the artifact (or a `.olvsession`
@@ -137,18 +129,16 @@ When the cloud carried a source acquisition topology
 binds the set's organization, its frame count, the least faithful linkage state
 across those frames (`exact`, `partial`, `unavailable`) and the reasons the
 frames in that state carry, with a note saying what the state means for a
-reader. It leads the chain because the topology describes the cloud that
-entered the recorded steps, and it is an ordinary op, so it folds into the same
-hashes and cannot be stripped or reworded while verification still passes. A
-reviewer holding only a DTM built from a voxel-reduced organized scan can
-therefore see that the display points feeding it were per-voxel centroids
-rather than source records.
+reader. It leads the chain, because the topology describes the cloud that
+entered the recorded steps. It is an ordinary op, so it folds into the same hashes and cannot be
+stripped or reworded while verification still passes. A reviewer holding only a
+DTM built from a voxel-reduced organized scan can see that the display points
+feeding it were per-voxel centroids rather than source records.
 
-Absence is silence. A cloud that never carried an acquisition grid (an ordinary
-LAS or PLY) adds no op at all, so its manifest is byte-identical to what the
-same inputs produced before this record existed. Absent, `exact` and degraded
-are three distinguishable answers, and the schema stays at 1 because the op
-shape is unchanged.
+A cloud that never carried an acquisition grid (an ordinary LAS or PLY) adds no
+op, so its manifest is unchanged. Absent, `exact` and degraded are three
+distinguishable answers, and the schema stays at 1 because the op shape is
+unchanged.
 
 ## How to use it
 
@@ -162,7 +152,7 @@ shape is unchanged.
 ## Tooling that moves a claim up the ladder
 
 These exist now; they are the mechanisms, not the evidence. A claim only rises
-when the mechanism is actually run against real data and the result committed.
+when the mechanism is run against real data and the result committed.
 
 - E3 → E4 (cross-implementation). `src/validation/crossCheck.ts` compares our
   grid to an independent tool's grid within a stated tolerance. The procedure is

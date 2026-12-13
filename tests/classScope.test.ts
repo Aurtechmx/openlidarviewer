@@ -82,7 +82,7 @@ describe('scopeStamp(subset)', () => {
 describe('notScoped sentinel', () => {
   it('stamps the honesty disclaimer for an un-scopeable header metric', () => {
     expect(scopeStamp(notScopedSentinel(), nameOf)).toBe(
-      'full cloud (header) — not class-scoped',
+      'full cloud (header): not class-scoped',
     );
   });
 

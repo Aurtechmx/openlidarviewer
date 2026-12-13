@@ -154,3 +154,29 @@ describe('crsCoordinator publishes the suggestion to the persistent surface', ()
     expect(showSuggestion.mock.lastCall![0]).toBeNull();
   });
 });
+
+describe('Inspector CRS identity notice', () => {
+  function identityBox(inspector: Inspector): FakeEl {
+    const n = byClass((inspector as unknown as { element: FakeEl }).element, 'olv-crs-identity');
+    if (!n) throw new Error('no CRS identity notice');
+    return n;
+  }
+
+  it('is hidden until set, then offers Retry checksum and Confirm header CRS', () => {
+    const inspector = new Inspector(fakeCallbacks());
+    const box = identityBox(inspector);
+    expect(box.classList.contains('olv-hidden')).toBe(true);
+    expect(box.getAttribute('aria-live')).toBe('polite');
+    const retry = vi.fn();
+    const confirm = vi.fn();
+    inspector.setCrsIdentityCheck({ name: 'south.las' }, { retry, confirm });
+    expect(box.classList.contains('olv-hidden')).toBe(false);
+    expect(findContaining(box, 'The checksum of south.las could not be computed')).toBeTruthy();
+    button(box, 'Retry checksum').click();
+    expect(retry).toHaveBeenCalledTimes(1);
+    button(box, 'Confirm header CRS').click();
+    expect(confirm).toHaveBeenCalledTimes(1);
+    inspector.setCrsIdentityCheck(null);
+    expect(box.classList.contains('olv-hidden')).toBe(true);
+  });
+});

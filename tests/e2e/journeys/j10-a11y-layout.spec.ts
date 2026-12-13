@@ -129,7 +129,9 @@ test.describe('J10 touch (P3)', { tag: '@touch' }, () => {
           // A tap on a label activates its input, so an input inside a label
           // is measured by the label: the layer checkboxes keep their 12 px
           // box inside a 44 px label (.olv-check-hit) on a large touch screen.
-          const r = (el.tagName === 'INPUT' ? el.closest('label') ?? el : el).getBoundingClientRect();
+          // A class row's label wraps the name too and draws no box of its
+          // own, so its 44 px .olv-check-hit span is what is measured there.
+          const r = (el.tagName === 'INPUT' ? el.closest('.olv-check-hit') ?? el.closest('label') ?? el : el).getBoundingClientRect();
           if (r.width === 0 || r.height === 0) continue;
           if (r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth) continue;
           const cs = getComputedStyle(el);

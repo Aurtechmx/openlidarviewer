@@ -38,10 +38,10 @@ setLoaderOptions({
   // that run through this module (OBJ, PLY, glTF).
   worker: false,
   // Prefer locally-bundled libraries over the CDN base. This does not cover
-  // every optional library: the Draco mesh decoder is not bundled, and
-  // loaders.gl's library loader would fetch it from a public CDN and evaluate
-  // the returned text. `loadGltf` therefore refuses Draco-compressed assets
-  // before parsing and sets `decompressMeshes: false`, so that path is never
-  // reached.
+  // every optional library: loaders.gl's library loader would fetch the Draco
+  // mesh decoder from a public CDN and evaluate the returned text. `loadGltf`
+  // therefore sets `decompressMeshes: false` and excludes the extension, so
+  // that path is never reached, and decodes Draco primitives itself with the
+  // decoder bundled in `io/draco`.
   useLocalLibraries: true,
 });

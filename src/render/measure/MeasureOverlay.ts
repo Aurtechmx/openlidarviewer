@@ -11,7 +11,7 @@
  * Node tests.
  */
 
-import * as THREE from 'three/webgpu';
+import { PerspectiveCamera, Vector3 } from 'three/webgpu';
 import type { Vec3 } from '../navMath';
 import { isLabelCoordDrawable, layoutLabels, MAX_DRAWN_LABELS, selectLabelsToDraw } from './labelLayout';
 import type { LabelBox } from './labelLayout';
@@ -57,8 +57,10 @@ export interface OverlayVertex {
    *   ready to close — rendered with a pulsing cyan snap ring so the
    *   user sees the "click here to finish" affordance from across the
    *   canvas. Set by the controller; consumed by the renderer.
+   * `snap-preview` = where the next click would snap, drawn as a dashed ring
+   *   around a small dot before the point is placed.
    */
-  role: 'normal' | 'pending' | 'snap-target' | 'station';
+  role: 'normal' | 'pending' | 'snap-target' | 'station' | 'snap-preview';
   /** When set, this vertex is a draggable edit handle. */
   handle?: { mid: string; vi: number };
   /**
@@ -91,6 +93,20 @@ export interface OverlayLabel {
   primary: boolean;
   /** Drawn ahead of the per-frame label budget: the measurement in progress or being dragged. */
   priority?: boolean;
+  /**
+   * The measurement's short support word as the Measure panel grades it
+   * ("Supported", "Caution", "Unverified"), printed after the figure.
+   * Absent for an ungraded measurement and for a refusal.
+   */
+  support?: string;
+}
+
+/** The sheet's support word for a grade; the controller names a label's grade with it. */
+export { supportWord } from '../../export/sheetKit/sheetMeasurement';
+
+/** The text a label draws: its figure, then its support word when graded. */
+export function drawnLabelText(l: Pick<OverlayLabel, 'text' | 'support'>): string {
+  return l.support ? `${l.text} · ${l.support}` : l.text;
 }
 
 /** Everything to draw for one frame. */
@@ -126,9 +142,9 @@ export class MeasureOverlay {
   /** The `<svg>` element — mount into the stage overlay. */
   readonly element: SVGSVGElement;
 
-  private readonly _ndc = new THREE.Vector3();
-  private readonly _cameraSpace = new THREE.Vector3();
-  private readonly _world = new THREE.Vector3();
+  private readonly _ndc = new Vector3();
+  private readonly _cameraSpace = new Vector3();
+  private readonly _world = new Vector3();
   /** Whether the primary pointer is a finger; read at each draw, so a tablet docked to a mouse follows. */
   private readonly _coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null;
 
@@ -138,7 +154,7 @@ export class MeasureOverlay {
   }
 
   /** Project all measurement geometry and redraw. Call once per frame. */
-  render(model: OverlayModel, camera: THREE.PerspectiveCamera, canvas: HTMLCanvasElement): void {
+  render(model: OverlayModel, camera: PerspectiveCamera, canvas: HTMLCanvasElement): void {
     // Per-frame DOM thrash bail. The renderer calls this every frame even when
     // the measure tool isn't active; without this guard we did SVG attribute
     // writes + per-vertex projection + `replaceChildren([])` on every frame at
@@ -193,7 +209,7 @@ export class MeasureOverlay {
     for (const vx of model.vertices) {
       const p = this.project(vx.p, camera, w, h);
       if (!p.visible) continue;
-      if (vx.role === 'snap-target') {
+      if (vx.role === 'snap-target' || vx.role === 'snap-preview') {
         kids.push(
           svg('circle', {
             cx: p.x,
@@ -207,6 +223,7 @@ export class MeasureOverlay {
       if (vx.role === 'pending') dotRadius = 5;
       else if (vx.role === 'snap-target') dotRadius = 5.5;
       else if (vx.role === 'station') dotRadius = 2.6;
+      else if (vx.role === 'snap-preview') dotRadius = 2.4;
       else dotRadius = 4.2;
       let dotClass: string;
       if (vx.role === 'pending') dotClass = 'olv-measure-dot olv-measure-dot-pending';
@@ -240,10 +257,11 @@ export class MeasureOverlay {
       h / 2,
     );
     const onScreen = keep.length === visibleLabels.length ? visibleLabels : keep.map((i) => visibleLabels[i]);
-    const boxes: LabelBox[] = onScreen.map((x) => ({
+    const drawn = onScreen.map((x) => drawnLabelText(x.l));
+    const boxes: LabelBox[] = onScreen.map((x, i) => ({
       x: x.p.x,
       y: x.p.y - 16,
-      width: estimateWidth(x.l.text, x.l.primary),
+      width: estimateWidth(drawn[i], x.l.primary),
       height: x.l.primary ? 18 : 15,
     }));
     const placed = layoutLabels(boxes);
@@ -261,7 +279,7 @@ export class MeasureOverlay {
         'dominant-baseline': 'central',
         class: x.l.primary ? 'olv-measure-label olv-m-label-primary' : 'olv-measure-label',
       });
-      text.textContent = x.l.text;
+      text.textContent = drawn[i];
       kids.push(text);
     });
     if (onScreen.length < visibleLabels.length) {
@@ -310,7 +328,7 @@ export class MeasureOverlay {
   /** Project a world point to canvas pixels; `visible` is false when behind. */
   project(
     p: Vec3,
-    camera: THREE.PerspectiveCamera,
+    camera: PerspectiveCamera,
     w: number,
     h: number,
   ): Projected {

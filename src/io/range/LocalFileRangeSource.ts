@@ -20,6 +20,11 @@ export class LocalFileRangeSource implements RangeSource {
     this._file = file;
   }
 
+  /** The file behind this source. */
+  get file(): File {
+    return this._file;
+  }
+
   id(): string {
     return this._file.name;
   }

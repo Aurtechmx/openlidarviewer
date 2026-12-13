@@ -89,11 +89,12 @@ describe('requestReplace', () => {
     expect(await requestReplace({ kind: 'scan', name: 'a' }, deps)).toBe('cancel');
     expect(notify).toHaveBeenCalledWith(expect.stringContaining('not saved'));
   });
-  it('does not offer Save when only class edits are at risk', async () => {
+  it('offers Save when only class edits are at risk, since the session stores them', async () => {
     const { deps, confirm } = guardDeps({ ...none, classEdits: true });
     confirm.mockResolvedValue('cancel');
     await requestReplace({ kind: 'scan', name: 'a' }, deps);
-    expect(confirm.mock.calls[0]![0]).not.toHaveProperty('alternateLabel');
+    expect(confirm.mock.calls[0]![0]).toHaveProperty('alternateLabel', 'Save session, then replace');
+    expect(confirm.mock.calls[0]![0].message).toContain('Save session stores class changes when they fit in the file');
   });
   it('a second request while the dialog is open is refused instead of stacking', async () => {
     let release: (v: 'confirm') => void = () => {};

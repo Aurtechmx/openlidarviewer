@@ -1,6 +1,6 @@
 /**
  * eptHardeningWave.test.ts — adversarial, red-first coverage for the EPT
- * hardening wave. Each test pins one hole the audit found:
+ * hardening wave. Each test pins one closed hole:
  *
  *   #2  laszip tile header count vs hierarchy count — mismatch refused.
  *   #4  root hierarchy fetch failure — open() rejects, no empty success.
@@ -304,7 +304,7 @@ const TILE_HEADER_100 = lasHeaderBuffer(100);
 
 test('#2 a laszip tile whose decoded count disagrees with the hierarchy count is refused', async () => {
   // The injected worker returns a chunk claiming 10M points against a hierarchy
-  // entry of 100 — the memory-admission bypass the audit flagged. The header
+  // entry of 100 — a memory-admission bypass. The header
   // itself declares 100, so this trips the post-decode reconciliation, not the
   // pre-decode header gate.
   const worker = {

@@ -85,6 +85,10 @@ describe('clipping a classified cloud', () => {
     expect(clipCloud(c, KEEP_ALL)).toBe(c);
   });
 
+  it('accepts an empty subset of a cloud that carries extra bytes', () => {
+    expect(() => new PointCloud({ positions: new Float32Array(0), origin: [0, 0, 0], sourceFormat: 'las', name: 'e', extraBytes: new Uint8Array(0) })).not.toThrow();
+  });
+
   it('produces an empty subset that still reports its provenance', () => {
     const out = clipCloud(derived(true), KEEP_NONE);
     expect(out.pointCount).toBe(0);

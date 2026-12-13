@@ -14,7 +14,7 @@ import { embedSheetFonts, type SheetFonts } from './fonts';
 import { drawPaper } from './primitives';
 import { sheetTokens, type SheetRgb, type SheetStyle, type SheetTokens } from './tokens';
 
-export interface StyledReport {
+interface StyledReport {
   readonly tokens: SheetTokens;
   readonly fonts: SheetFonts;
   /** A token colour as pdf-lib's RGB. */
@@ -30,7 +30,7 @@ export interface StyledReport {
  * every page added from now on in the style's paper. Null for Classic or no
  * style. Call before the first page is added.
  */
-export async function startStyledReport(
+async function startStyledReport(
   doc: PDFDocument,
   style: SheetStyle | null | undefined,
   loadFont?: (name: string) => Promise<Uint8Array>,
@@ -54,7 +54,7 @@ export async function startStyledReport(
 }
 
 /** What a report draws with: the style, or null for Classic, and its two faces. */
-export interface OpenedReport {
+interface OpenedReport {
   readonly kit: StyledReport | null;
   readonly font: PDFFont;
   readonly bold: PDFFont;

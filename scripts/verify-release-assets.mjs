@@ -28,6 +28,7 @@ import { fileURLToPath } from 'node:url';
 // eslint-disable-next-line import/no-relative-packages — same repo, ships in the archive
 import { MANDATORY_RELEASE_STAGES, DEFERRED_RELEASE_STAGES, STAGE_STATES } from './collect-evidence.mjs';
 import { requireBinaryOnPath } from './lib/binaryOnPath.mjs';
+import { FILE_LIST, IDENTITY_FILE } from './lib/sourceIdentity.mjs';
 import { isCliEntry } from './lib/isCliEntry.mjs';
 
 // Spawned programs are resolved to an absolute path by reading PATH, so the
@@ -126,6 +127,46 @@ export function stripArchivePrefix(entries) {
     .filter(Boolean);
 }
 
+/** One archive member's text, or null when it is not there. */
+function zipText(zipPath, member) {
+  try {
+    return execFileSync(UNZIP, ['-p', zipPath, member], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
+  } catch { return null; }
+}
+
+/** Why the source archive's identity does not bind it to `commit`. */
+function sourceIdentityProblems(zipPath, rawEntries, version, commit) {
+  const out = [];
+  const at = (f) => rawEntries.find((e) => e === f || /^openlidarviewer-v[^/]*\//.test(e) && e.slice(e.indexOf('/') + 1) === f);
+  const idText = at(IDENTITY_FILE) && zipText(zipPath, at(IDENTITY_FILE));
+  const list = at(FILE_LIST) && zipText(zipPath, at(FILE_LIST));
+  if (!idText || !list) return [`source zip carries no ${IDENTITY_FILE} and ${FILE_LIST}`];
+  let id = null;
+  try { id = JSON.parse(idText); } catch { return [`source zip ${IDENTITY_FILE} is not valid JSON`]; }
+  if (id?.version !== version) out.push(`source zip identity version ${id?.version} != ${version}`);
+  if (commit && id?.commit !== commit) out.push(`source zip was cut from ${id?.commit}, not the release commit ${commit}`);
+  if (id?.fileListSha256 !== createHash('sha256').update(list).digest('hex')) out.push(`source zip ${FILE_LIST} does not match its identity`);
+  const listed = new Set(list.split('\n').filter(Boolean).map((l) => l.slice(66)));
+  const inZip = stripArchivePrefix(rawEntries).filter((e) => !e.endsWith('/') && e !== IDENTITY_FILE && e !== FILE_LIST);
+  const extra = inZip.find((e) => !listed.has(e));
+  if (extra) out.push(`source zip carries a file its identity does not list: ${extra}`);
+  if (inZip.length < listed.size) out.push('source zip is missing files its identity lists');
+  return out;
+}
+
+/** Why the deploy archive's build identity does not bind it to `commit`. */
+function deployIdentityProblems(zipPath, version, commit) {
+  const text = zipText(zipPath, 'build-identity.json');
+  if (text === null) return ['deploy zip carries no build-identity.json'];
+  let b = null;
+  try { b = JSON.parse(text); } catch { return ['deploy zip build-identity.json is not valid JSON']; }
+  const out = [];
+  if (b?.version !== version) out.push(`deploy zip identifies itself as ${b?.version}, expected ${version}`);
+  if (commit && b?.commitFull !== commit) out.push(`deploy zip was built from ${b?.commitFull}, not the release commit ${commit}`);
+  if (b?.dirty !== false) out.push(`deploy zip was not built from a verified clean tree (dirty: ${JSON.stringify(b?.dirty)})`);
+  return out;
+}
+
 function zipEntries(zipPath) {
   // `unzip -Z1` lists entries without extracting — cheap, and it cannot be
   // fooled by a file that merely looks right on disk.
@@ -172,6 +213,12 @@ export function verifyStagedRelease(dir, opts = {}) {
   const expectedTag = `v${pkgVersion}`;
 
   if (!existsSync(dir)) return { ok: false, problems: [`staging directory not found: ${dir}`], advisories };
+  // Without the tag commit the manifest commit is only compared with itself,
+  // and the source and deploy identity checks fall back to it. The rest still
+  // runs, so this is said rather than failed: the release job checks out the
+  // tag, and a reader verifying from a clone without tags should know which
+  // link went unchecked.
+  if (!opts.tagCommit) advise(`tag ${expectedTag} not found locally; tag-to-commit binding not checked`);
 
   const names = readdirSync(dir).filter((n) => statSync(resolve(dir, n)).isFile());
 
@@ -344,6 +391,12 @@ export function verifyStagedRelease(dir, opts = {}) {
   }
 
   // ── 3. Integrity: manifest hashes, gate-log hash, SHA256SUMS ─────────────
+  if (manifest) {
+    for (const kind of ['sourceZip', 'deployZip', 'evidence', 'gateLog']) {
+      const named = manifest.artifacts?.[kind]?.file;
+      if (found[kind] && named !== found[kind]) note(`manifest binds ${kind} to ${named ?? 'nothing'}, but ${found[kind]} is staged`);
+    }
+  }
   if (manifest?.artifacts) {
     for (const [kind, a] of Object.entries(manifest.artifacts)) {
       if (!a?.file) { note(`manifest artifact ${kind} has no filename`); continue; }
@@ -374,6 +427,9 @@ export function verifyStagedRelease(dir, opts = {}) {
       if (!existsSync(full)) { note(`SHA256SUMS lists a missing file: ${name}`); continue; }
       if (sha256(full) !== digest) note(`SHA256SUMS mismatch for ${name}`);
     }
+    // Every staged file is listed, so an asset can not travel outside the chain.
+    const sums = new Set(lines.map((l) => l.split(/\s+/).slice(1).join(' ').replace(/^\*/, '')));
+    for (const n of names) if (n !== found.checksums && n !== found.manifest && !sums.has(n)) note(`SHA256SUMS does not list ${n}`);
     // SHA256SUMS must cover the manifest — that is the half of the chain the
     // manifest cannot cover for itself.
     if (found.manifest && !lines.some((l) => l.endsWith(found.manifest))) {
@@ -384,7 +440,8 @@ export function verifyStagedRelease(dir, opts = {}) {
   // ── 4. Archive contents ──────────────────────────────────────────────────
   if (found.sourceZip && !opts.skipZipContents) {
     let entries = null;
-    try { entries = stripArchivePrefix(zipEntries(resolve(dir, found.sourceZip))); }
+    let rawEntries = [];
+    try { rawEntries = zipEntries(resolve(dir, found.sourceZip)); entries = stripArchivePrefix(rawEntries); }
     catch { note(`source zip failed to list (corrupt?): ${found.sourceZip}`); }
     if (entries) {
       for (const req of sourceRequiredFor(pkgVersion)) {
@@ -392,6 +449,7 @@ export function verifyStagedRelease(dir, opts = {}) {
           note(`source zip is missing ${req}`);
         }
       }
+      for (const p of sourceIdentityProblems(resolve(dir, found.sourceZip), rawEntries, pkgVersion, opts.tagCommit ?? manifest?.gitCommit)) note(p);
       for (const bad of SOURCE_FORBIDDEN) {
         const hit = entries.find((e) => bad.test(e));
         if (hit) note(`source zip contains a forbidden path: ${hit}`);
@@ -465,6 +523,7 @@ export function verifyStagedRelease(dir, opts = {}) {
       for (const req of DEPLOY_REQUIRED) {
         if (!entries.includes(req)) note(`deploy zip root is missing ${req}`);
       }
+      for (const p of deployIdentityProblems(resolve(dir, found.deployZip), pkgVersion, opts.tagCommit ?? manifest?.gitCommit)) note(p);
       if (!entries.some((e) => e.startsWith('assets/'))) note('deploy zip root is missing assets/');
       // The deploy archive is the site ROOT. A wrapping dist/ directory would
       // deploy to example.com/dist/ and 404 everywhere.
@@ -497,7 +556,7 @@ if (isMain()) {
     tagCommit = execFileSync(GIT, ['rev-list', '-n1', `v${version}`], {
       cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'],
     }).trim();
-  } catch { /* no tag locally: the identity checks that do not need it still run */ }
+  } catch { /* no tag locally: verifyStagedRelease advises, and the checks that do not need it still run */ }
 
   const { ok, problems, advisories } = verifyStagedRelease(resolve(dir), { tagCommit });
   for (const a of advisories ?? []) console.log(`  ℹ ${a}`);

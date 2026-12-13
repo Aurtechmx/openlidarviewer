@@ -59,10 +59,11 @@ describe('measure undo chord', () => {
     expect(measureKeyAction(key({ key: 'Enter' }), true)).toBe('finish');
   });
 
-  it('leaves redo chords alone', () => {
-    expect(measureKeyAction(key({ key: 'z', metaKey: true, shiftKey: true }), true)).toBeNull();
-    expect(measureKeyAction(key({ key: 'Z', ctrlKey: true, shiftKey: true }), true)).toBeNull();
-    expect(measureKeyAction(key({ key: 'y', ctrlKey: true }), true)).toBeNull();
+  it('reads redo chords as redo, so they never reach the annotation or class redo', () => {
+    expect(measureKeyAction(key({ key: 'z', metaKey: true, shiftKey: true }), true)).toBe('redo');
+    expect(measureKeyAction(key({ key: 'Z', ctrlKey: true, shiftKey: true }), false)).toBe('redo');
+    expect(measureKeyAction(key({ key: 'y', ctrlKey: true }), true)).toBe('redo');
+    expect(measureKeyAction(key({ key: 'y' }), true)).toBeNull();
   });
 
   it('yields to text entry, including a nested editable target', () => {

@@ -91,7 +91,7 @@
 }
 
 /*
- * v0.4.6 one-primary-action-per-state (design audit 1.4). A single
+ * One primary action per state. A single
  * primary-action recipe — solid accent fill, dark ink, weight 600 —
  * modelled on the lasso toast's button. Exactly one element per
  * panel/state wears the SOLID treatment so the eye knows where the

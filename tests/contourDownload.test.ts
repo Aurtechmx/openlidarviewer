@@ -6,6 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { serializeContours } from '../src/terrain/contour/contourDownload';
 import type { ContourFeature, ContourFeatureModel } from '../src/terrain/contour/contourFeatureModel';
+import { readDxf, tag } from './helpers/dxfReader';
 import type { ExportProvenance } from '../src/terrain/export/exportProvenance';
 
 const PROV: ExportProvenance = {
@@ -84,7 +85,7 @@ describe('serializeContours', () => {
   it('DXF carries a HEADER with $INSUNITS (metres by default, feet when resolved)', () => {
     const dxf = serializeContours(model(), 'dxf').content;
     // HEADER section precedes TABLES and declares metres (code 6).
-    expect(dxf).toMatch(/0\nSECTION\n2\nHEADER\n9\n\$INSUNITS\n70\n6\n0\nENDSEC/);
+    expect(dxf).toMatch(/0\nSECTION\n2\nHEADER\n9\n\$ACADVER\n[\s\S]*?\$INSUNITS\n70\n6\n[\s\S]*?0\nENDSEC/);
     const ft = serializeContours(model(), 'dxf', { linearUnit: 'us-survey-foot' }).content;
     expect(ft).toMatch(/\$INSUNITS\n70\n21\n/); // 21 = US survey feet
     const unknown = serializeContours(model(), 'dxf', { linearUnit: 'unknown' }).content;
@@ -96,18 +97,19 @@ describe('serializeContours', () => {
       labels: [{ x: 0.5, y: 0.5, angleRad: 0, value: 10 }],
     }).content;
     // The layer exists in the LAYER table AND carries the TEXT entity.
-    expect(dxf).toMatch(/0\nLAYER\n2\nCONTOUR_TEXT\n/);
-    expect(dxf).toMatch(/0\nTEXT\n8\nCONTOUR_TEXT\n/);
-    // Label value with interval-derived decimals (interval 1 → "10"), sat at
+    const doc = readDxf(dxf);
+    expect(doc.sections.get('TABLES')!.some((r) => r.type === 'LAYER' && tag(r, 2) === 'CONTOUR_TEXT')).toBe(true);
+    expect(doc.sections.get('ENTITIES')!.some((r) => r.type === 'TEXT' && tag(r, 8) === 'CONTOUR_TEXT')).toBe(true);
+    // Label value with interval-derived decimals and its unit (interval 1 → "10 m"), sat at
     // its contour's elevation (group 30) and at the placed position.
     expect(dxf).toMatch(/\n10\n0\.5\n20\n0\.5\n30\n10\n/);
-    expect(dxf).toMatch(/\n1\n10\n/); // group 1 = the text "10"
+    expect(dxf).toMatch(/\n1\n10 m\n/); // group 1 = the text
 
     // Sub-metre interval → decimals derive from it (0.5 → 1 decimal).
     const sub = serializeContours({ ...model(), intervalM: 0.5 }, 'dxf', {
       labels: [{ x: 0.5, y: 0.5, angleRad: 0, value: 10.5 }],
     }).content;
-    expect(sub).toMatch(/\n1\n10\.5\n/);
+    expect(sub).toMatch(/\n1\n10\.5 m\n/);
 
     // No labels supplied → no TEXT entity (back-compat output shape).
     const plain = serializeContours(model(), 'dxf').content;
@@ -116,18 +118,21 @@ describe('serializeContours', () => {
 
   it('threads the unified provenance into every format identically', () => {
     const m = model();
-    const geo = JSON.parse(serializeContours(m, 'geojson-native', { provenance: PROV }).content) as {
+    // Placed: with no world origin the coordinates are local and every stamp
+    // names the CRS as the source, not placed (tests/terrainExportRunReads.test.ts).
+    const worldOrigin = { x: 500000, y: 4100000, z: 0 };
+    const geo = JSON.parse(serializeContours(m, 'geojson-native', { provenance: PROV, worldOrigin }).content) as {
       metadata: { horizontalCrs: string; exportReadiness: string; softwareVersion: string };
     };
     expect(geo.metadata.horizontalCrs).toBe('EPSG:32610');
     expect(geo.metadata.exportReadiness).toBe('Ready');
     expect(geo.metadata.softwareVersion).toBe('9.9.9');
 
-    const svg = serializeContours(m, 'svg', { provenance: PROV }).content;
+    const svg = serializeContours(m, 'svg', { provenance: PROV, worldOrigin }).content;
     expect(svg).toMatch(/Horizontal CRS\s+EPSG:32610/);
     expect(svg).toMatch(/Export readiness\s+Ready/);
 
-    const dxf = serializeContours(m, 'dxf', { provenance: PROV }).content;
+    const dxf = serializeContours(m, 'dxf', { provenance: PROV, worldOrigin }).content;
     expect(dxf).toMatch(/999\nHorizontal CRS\s+EPSG:32610/);
     expect(dxf).toMatch(/999\nExport readiness\s+Ready/);
   });

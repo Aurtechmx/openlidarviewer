@@ -256,7 +256,7 @@ export function opfsSpillStore(dir: OpfsDirHandle): OpfsSpillStore {
     const grown = (await handle.getFile()).size;
     if (grown !== size + bytes.length) {
       throw new Error(
-        `opfsSpillStore: short append on ${name} — expected ${size + bytes.length} bytes, got ${grown}`,
+        `opfsSpillStore: short append on ${name}: expected ${size + bytes.length} bytes, got ${grown}`,
       );
     }
   }

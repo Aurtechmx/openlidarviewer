@@ -25,6 +25,9 @@ jobs:
     # Draft PRs are work in progress; the queue is not what they are for.
     if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,7 +44,7 @@ jobs:
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: '.nvmrc'
 
       - name: Count open non-draft PRs
         id: queue
@@ -53,7 +56,10 @@ jobs:
             --json isDraft --jq '[.[] | select(.isDraft == false)] | length')
           echo "count=$count" >> "$GITHUB_OUTPUT"
 
-      - name: PR hygiene
+      # Also scans the lines the PR adds for credential shapes
+      # (scripts/lib/hygienePatterns.mjs); shipped files are scanned by
+      # lint:archive-vocab in ci.yml.
+      - name: PR hygiene and secret scan
         run: node scripts/pr-hygiene.mjs
         env:
           PR_BASE_REF: ${{ github.event.pull_request.base.ref }}

@@ -10,6 +10,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as sessionIo from '../src/io/session';
 import { parseSession, rebaseSessionGeometry } from '../src/io/session';
+import { buildAnnotationRows } from '../src/report/ReportAnnotationSection';
 import { serializeActiveSession, type SessionSnapshotDeps } from '../src/app/sessionSnapshot';
 import { projectFrameInputFrom, sceneOriginFor, type ProjectFrameSources } from '../src/app/projectFrame';
 
@@ -197,5 +198,59 @@ describe('scene state and unplaceable work in a project-frame session', () => {
     expect([...g.refused].sort()).toEqual(['onB', 'onGone']);
     expect(g.measurements.map((x) => x.id)).toEqual(['onC']);
     expect(g.measurements[0]!.points[0]).toEqual([1, 0, 0]);
+  });
+});
+
+describe('an annotation owned by a layer that is not the active one', () => {
+  const p: V3 = [500_000, 4_000_000, 99];
+  const other: V3 = [500_000, 4_000_000, 50];
+  const file = (world: boolean) => parseSession(JSON.stringify({
+    app: 'OpenLiDARViewer', kind: 'measurement-session', version: 8,
+    upAxis: 'z', origin: p, unitSystem: 'metric', views: [], measurements: [],
+    projectFrame: {
+      projectOrigin: p,
+      layers: [
+        { layerId: 'A', sourceFingerprint: 'fa', sourceName: 'a.las', sourceOrigin: p, sourceToProject: [0, 0, 0], upAxis: 'z' },
+        { layerId: 'B', sourceFingerprint: 'fb', sourceName: 'b.las', sourceOrigin: [500_100, 4_000_000, 50], sourceToProject: [100, 0, 0], upAxis: 'z' },
+      ],
+    },
+    annotations: [{
+      id: 'n1', title: 'N', type: 'note', note: '', createdAt: 1, updatedAt: 1,
+      localPosition: { x: 4, y: 2, z: 1 },
+      owner: { frame: 'project', layerId: 'A' },
+      ...(world ? { worldPosition: { x: 500_004, y: 4_000_002, z: 100 } } : {}),
+    }],
+  }));
+
+  for (const world of [true, false]) {
+    it(`takes its elevation from its own layer (${world ? 'stored' : 'no stored'} world position)`, () => {
+      const g = rebaseSessionGeometry(file(world), other, { projectOrigin: p, layerOrigin: (id) => (id === 'A' ? p : other) });
+      const a = g.annotations[0]!;
+      // The marker: local to A's frame, whose z origin is 99.
+      expect(a.localPosition.z + 99).toBe(100);
+      // The report row.
+      const row = buildAnnotationRows(g.annotations)[0]!;
+      expect(row.frame).toBe('world');
+      expect(row.position).toEqual({ x: 500_004, y: 4_000_002, z: 100 });
+    });
+  }
+
+  it('keeps the position local when the owner frame cannot be resolved', () => {
+    const s = file(false);
+    const g = rebaseSessionGeometry(s, other, { projectOrigin: p, layerOrigin: () => null });
+    // A was placed on all three axes, so it is placed by the project origin; a
+    // layer the file does not record is left local.
+    const unknown = { ...s, annotations: s.annotations.map((a) => ({ ...a, owner: { frame: 'project' as const, layerId: 'gone' } })) };
+    const g2 = rebaseSessionGeometry(unknown, other, { projectOrigin: p, layerOrigin: () => null });
+    expect(g.annotations[0]!.worldPosition).toEqual({ x: 500_004, y: 4_000_002, z: 100 });
+    expect(g2.annotations).toEqual([]);
+    expect(g2.refused).toEqual(['n1']);
+    // Owned in a layer's own frame by a layer that is not the anchor: kept
+    // local, with no world position made up for it.
+    const own = { ...s, annotations: s.annotations.map((a) => ({ ...a, owner: { frame: 'source-local' as const, layerId: 'B' } })) };
+    const g3 = rebaseSessionGeometry(own, other, { projectOrigin: p, layerOrigin: (id) => (id === 'A' ? p : other) });
+    expect(g3.unrebased).toEqual(['n1']);
+    expect(g3.annotations[0]!.localPosition).toEqual({ x: 4, y: 2, z: 1 });
+    expect(g3.annotations[0]!.worldPosition).toBeUndefined();
   });
 });

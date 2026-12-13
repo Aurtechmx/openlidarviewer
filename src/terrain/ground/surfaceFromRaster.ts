@@ -9,9 +9,9 @@
  * parameters as the surface the user receives.
  *
  * Before v0.4.5 the hold-out path skipped the despike and the extrapolation
- * guard and dropped the horizontal-unit scale (v0.4.3 audit finding: "hold-out
- * validation builds a different surface than the live one — the confidence
- * calibration is fit on mismatched data"). Centralising the construction here
+ * guard and dropped the horizontal-unit scale, so hold-out
+ * validation built a different surface than the live one and the confidence
+ * calibration was fit on mismatched data. Centralising the construction here
  * makes that divergence structurally impossible.
  *
  * Pure data: no DOM, no three.js, no I/O. Deterministic.
@@ -49,6 +49,8 @@ export const LIVE_DESPIKE = { madThreshold: 6, minDeviationM: 0.3 } as const;
 export interface SurfaceFromRasterParams {
   /** Horizontal CRS, passed through to the grid. */
   readonly crs?: string | null;
+  /** Declared local frame name when `crs` is null, passed through to the grid. */
+  readonly localFrameName?: string | null;
   /** Numeric EPSG codes from the resolver, passed through to the grid. */
   readonly horizontalEpsg?: number | null;
   readonly verticalEpsg?: number | null;
@@ -86,6 +88,8 @@ export interface SurfaceFromRasterParams {
    * sensitivity ensemble (demSensitivity.ts, member 3) sets another value.
    */
   readonly interpolation?: 'idw' | 'geodesic';
+  /** Search-step ceiling of the geodesic pass; see {@link CellConfidenceParams}. */
+  readonly geodesicNodeBudget?: number;
 }
 
 export interface SurfaceFromRasterResult {
@@ -153,6 +157,7 @@ export function buildSurfaceFromRaster(
 
   const dtm = buildDtmGrid(workingRaster, {
     crs: params.crs,
+    localFrameName: params.localFrameName,
     horizontalEpsg: params.horizontalEpsg,
     verticalDatum: params.verticalDatum,
     verticalEpsg: params.verticalEpsg,
@@ -162,6 +167,7 @@ export function buildSurfaceFromRaster(
     horizontalUnitToMetres: params.horizontalUnitToMetres,
     verticalUnitToMetres: params.verticalUnitToMetres,
     interpolation: params.interpolation ?? LIVE_INTERPOLATION,
+    ...(params.geodesicNodeBudget !== undefined ? { geodesicNodeBudget: params.geodesicNodeBudget } : {}),
     extrapolationGuard: LIVE_EXTRAPOLATION_GUARD,
     coverageRadiusCells: LIVE_COVERAGE_RADIUS_CELLS,
   });

@@ -431,7 +431,7 @@ describe('a header that cannot be believed', () => {
     // this is the only thing keeping the toast accurate off the main thread.
     expect(classifyLoadError((caught as Error).message)).toBe('malformed-file');
     expect(describeLoadError(new Error((caught as Error).message))).toBe(
-      'This file could not be read — it may be malformed or incomplete.',
+      'This file could not be read: it may be malformed or incomplete.',
     );
   });
 

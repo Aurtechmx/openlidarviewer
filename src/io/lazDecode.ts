@@ -29,6 +29,7 @@
 
 import { createLazPerf } from 'laz-perf';
 import { LoadError } from './loadErrors';
+import { FLAG_NOT_A_FLAG } from './lasExtraBytes';
 import { LAZ_PERF_WASM_BASE64 } from './lazPerfWasm';
 import type { LasHeader } from './lasHeader';
 import type { ProgressUpdate } from './loadProgress';
@@ -43,7 +44,9 @@ import {
   decodeRecord,
   decodingUpdate,
   finalizeRawColors,
+  validityFields,
   type RawPoints,
+  type ValidityField,
 } from './lasDecodeShared';
 
 /** Decode the embedded base64 laz-perf WASM into bytes for `createLazPerf`. */
@@ -81,6 +84,14 @@ export function getLazPerf(): Promise<LazPerfModule> {
   });
   lazPerfModule = mod;
   return mod;
+}
+
+/** A table under which no stored byte is a non-flag, for an absent field. */
+const NO_FIELD = new Uint8Array(256);
+
+/** A validity field as the record offset, flag table and bit the decode loop reads; inert when absent. */
+function fieldScalars(field: ValidityField | undefined): [number, Uint8Array, number] {
+  return field ? [field.at, field.flags, field.bit] : [0, NO_FIELD, 0];
 }
 
 /**
@@ -130,7 +141,7 @@ export async function decodeLaz(
     pointPtr = lazPerf._malloc(recordLength);
 
     const out = allocRawPoints(total, ctx.gpsTimeOffset !== null, ctx.rgbOffset !== null, ctx.extended, {
-      pointSemantics,
+      pointSemantics, hasNir: ctx.nirOffset !== null, extraBytes: ctx.extraWidth, validity: ctx.validity,
     });
     const reportEvery = Math.max(1, Math.floor(pointCount / 20));
 
@@ -138,11 +149,31 @@ export async function decodeLaz(
     let bucket = 0;
     let chosen = rand ? pickInBucket(0, step, pointCount, rand) : 0;
 
-    let heap = new DataView(lazPerf.HEAPU8.buffer);
+    // Every record passes through here at any stride, so a strided decode
+    // also notes which validity fields hold a value that is not a flag in a
+    // record it does not keep. A field drops out once seen.
+    const fields = step > 1 ? validityFields(ctx.validity) : [];
+    let pending = fields.reduce((bits, f) => bits | f.bit, 0);
+    let notFlag = 0;
+    // Up to three fields, unrolled; an absent one reads byte 0 of a table that holds no non-flag.
+    const [a0, t0, m0] = fieldScalars(fields[0]);
+    const [a1, t1, m1] = fieldScalars(fields[1]);
+    const [a2, t2, m2] = fieldScalars(fields[2]);
+
+    let bytes = lazPerf.HEAPU8;
+    let heap = new DataView(bytes.buffer);
     for (let i = 0; i < pointCount; i++) {
       reader.getPoint(pointPtr);
-      if (heap.buffer !== lazPerf.HEAPU8.buffer) {
-        heap = new DataView(lazPerf.HEAPU8.buffer);
+      if (bytes !== lazPerf.HEAPU8) {
+        bytes = lazPerf.HEAPU8;
+        heap = new DataView(bytes.buffer);
+      }
+      if (pending !== 0) {
+        const hit = (t0[bytes[pointPtr + a0]] === FLAG_NOT_A_FLAG ? m0 : 0)
+          | (t1[bytes[pointPtr + a1]] === FLAG_NOT_A_FLAG ? m1 : 0)
+          | (t2[bytes[pointPtr + a2]] === FLAG_NOT_A_FLAG ? m2 : 0);
+        notFlag |= hit;
+        pending &= ~hit;
       }
       if (i === chosen && bucket < total) {
         decodeRecord(heap, pointPtr, bucket, ctx, out);
@@ -154,6 +185,7 @@ export async function decodeLaz(
       if (onProgress && i % reportEvery === 0) onProgress(decodingUpdate(bucket, total));
     }
     finalizeRawColors(out); // narrow staged 16-bit RGB once, per-file
+    if (step > 1) out.recordsNotFlag = notFlag;
     return out;
   } catch (err) {
     // laz-perf is compiled without exception catching: on a corrupt stream it
@@ -170,7 +202,7 @@ export async function decodeLaz(
     if (typeof err === 'string' || typeof err === 'number' || err instanceof WebAssembly.RuntimeError || emscriptenAbort) {
       throw new LoadError(
         'malformed-file',
-        'malformed LAZ: decompression failed — the compressed point data is corrupt or truncated.',
+        'malformed LAZ: decompression failed. The compressed point data is corrupt or truncated.',
         undefined,
         { cause: err },
       );

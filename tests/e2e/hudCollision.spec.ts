@@ -7,7 +7,7 @@
  * files, at four different offsets, and two of them were raised together on
  * every scan open, so the chip covered the card for the card's whole life.
  *
- * Run at every configured width (playwright.widths.config.ts), because a lane
+ * Run at every configured width (config/playwright.widths.config.ts), because a lane
  * that reads clear on a 1440px desktop is the same lane that runs into the
  * panel rails at 1024 and into the notch on a 320px phone. Two claims:
  *

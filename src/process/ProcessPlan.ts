@@ -21,6 +21,7 @@
 
 import type { CrsInfo } from '../io/crs';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
+import type { ClassActionRefusal } from '../render/class/classifyOffer';
 
 /** How ready a derivable product is, given the loaded data. */
 export type Readiness = 'ready' | 'review' | 'blocked';
@@ -64,6 +65,12 @@ export interface ScanFacts {
   readonly kind: 'static' | 'streaming';
   /** How much of the scan the operation can read — drives coverage honesty. */
   readonly coverage: Coverage;
+  /**
+   * Set only on a terrain run's facts over a drawn area: every point inside
+   * the area was read, so its 'sampled' coverage is stated as the drawn area,
+   * not as a sample of the scan.
+   */
+  readonly drawnArea?: true;
   /** Detected CRS, or null when none is recoverable. */
   readonly crs: CrsInfo | ResolvedCrs | null;
   /**
@@ -82,16 +89,53 @@ export interface ScanFacts {
   readonly hasPointSourceId: boolean;
   /** Classification presence, from the producer or a prior derive. */
   readonly classification: ClassPresence;
+  /**
+   * Streaming only: false when the source declares no classification channel
+   * (a 3D Tiles pnts tileset, an EPT schema with no Classification), so no
+   * class codes will ever stream in. Absent when not reported.
+   */
+  readonly streamHasClassChannel?: boolean;
   /** Where the classification came from — gates trusted vs derived verdicts.
    *  Always set by `deriveScanFacts`; optional so hand-built facts need not. */
   readonly classificationProvenance?: ClassificationProvenance;
   /** True when TRUSTED (producer) class 2 (ground) is present. Derived or
    *  manually edited ground does not set this — it can only reach `review`. */
   readonly groundClassified: boolean;
+  /** The ground a terrain run executed, set only on a run's facts. 'smrf'
+   *  makes the DTM reason name the SMRF filter, as the report does. */
+  readonly groundSource?: 'class-2' | 'smrf';
   /** True when TRUSTED (producer) class 6 (building) points are present. */
   readonly hasBuildingClass: boolean;
+  /**
+   * True when class 6 points are present but not trusted (derived, edited by
+   * hand, cleared, or of unknown origin), so a reason can say the
+   * class is there but untrusted rather than absent.
+   */
+  readonly untrustedBuildingClass?: boolean;
+  /**
+   * With a `derived` provenance: the codes came from Fill unclassified, which
+   * kept the file's other classes (`filledEdited` when those hold hand edits).
+   */
+  readonly classesFilled?: 'filled' | 'filledEdited';
   /** Median point spacing in metres, when measurable. */
   readonly medianSpacing?: number;
+  /** A truncated file's records read, which `medianSpacing` is scaled to. */
+  readonly spacingPointsRead?: number;
+  /**
+   * The whole-scan class actions' own gates on this scan (`classifyOffer.ts`),
+   * read from the live cloud: null where the action runs, else its refusal.
+   * Omitted when no live cloud was read; the verdicts then fall back to what
+   * the provenance alone settles.
+   */
+  readonly classActions?: ClassActionGates;
+}
+
+/** What the two whole-scan class actions answer for one scan. */
+export interface ClassActionGates {
+  /** Fill unclassified points. */
+  readonly fill: ClassActionRefusal | null;
+  /** Auto-classify scan. */
+  readonly auto: ClassActionRefusal | null;
 }
 
 /** Everything the evaluator reasons over: the loaded scans and their relation. */

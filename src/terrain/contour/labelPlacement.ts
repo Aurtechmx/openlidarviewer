@@ -17,6 +17,9 @@
 import { EVIDENCE_THRESHOLDS } from '../ground/cellConfidence';
 import type { ContourPolyline } from './stitchContours';
 
+/** Confidence floor that admits dashed (interpolated) cells as well as solid ones. */
+export const DASHED_LABEL_FLOOR = EVIDENCE_THRESHOLDS.dashed;
+
 /** A placed elevation label. */
 export interface ContourLabel {
   readonly x: number;

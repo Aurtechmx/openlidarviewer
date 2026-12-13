@@ -74,7 +74,7 @@ function mineCloud(metadata: StaticCloudShape['metadata']): StaticCloudShape {
   };
 }
 
-describe('capture type — a registered multi-station terrestrial scan', () => {
+describe('capture type: a registered multi-station terrestrial scan', () => {
   it('carries the declared instrument, not the merge summary, as the sensor string', () => {
     const s = signalsForStaticCloud(
       mineCloud({
@@ -127,7 +127,7 @@ describe('capture type — a registered multi-station terrestrial scan', () => {
     expect(AERIAL).not.toContain(fp.captureType);
     expect(fp.captureType).toBe('unknown');
     expect(fp.confidence).toBe('low');
-    expect(fp.label).toBe('Ground-based scan — capture method not determined');
+    expect(fp.label).toBe('Ground-based scan: capture method not determined');
     expect(fp.bounds).toEqual([]);
     // The density evidence stays visible, with the reason it was not enough.
     expect(fp.signals).toContain('Density: 1.9 pts/m² over a 1434.0 ha bounding-box footprint');
@@ -138,7 +138,7 @@ describe('capture type — a registered multi-station terrestrial scan', () => {
   });
 });
 
-describe('capture type — what counts as declared ground-based evidence', () => {
+describe('capture type: what counts as declared ground-based evidence', () => {
   const declared = (metadata: StaticCloudShape['metadata']): string | undefined =>
     signalsForStaticCloud(mineCloud(metadata)).declaredGroundInstrument;
 
@@ -182,7 +182,7 @@ describe('capture type — what counts as declared ground-based evidence', () =>
     expect(classify(signalsForStaticCloud(mineCloud(metadata))).captureType).toBe('aerial-als');
   });
 
-  it('does NOT count a LAS System Identifier — no declared block, no guard', () => {
+  it('does NOT count a LAS System Identifier: no declared block, no guard', () => {
     expect(declared({ captureSensor: 'Optech Galaxy T2000' })).toBeUndefined();
   });
 
@@ -250,7 +250,7 @@ describe('capture type — what counts as declared ground-based evidence', () =>
   });
 });
 
-describe('capture type — the other bands are unchanged', () => {
+describe('capture type: the other bands are unchanged', () => {
   it('a genuine airborne LAS delivery still reads aerial ALS, from the declared instrument', () => {
     const s = signalsForStaticCloud({
       sourceFormat: 'laz',

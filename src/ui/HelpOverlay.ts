@@ -110,7 +110,7 @@ export class HelpOverlay {
     const row = el('div', { className: 'olv-help-row' }, [
       el('span', { className: 'olv-help-term', text: term }),
       el('span', { className: 'olv-help-desc', text: description }),
-      ...(keys ? [el('kbd', { className: 'olv-help-key', text: keys })] : []),
+      ...(keys ? [el('kbd', { className: 'olv-help-key olv-key', text: keys })] : []),
     ]);
     if (actionId) row.dataset.actionId = actionId;
     return row;

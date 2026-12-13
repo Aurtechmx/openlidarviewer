@@ -183,6 +183,30 @@ describe('an unusable terrain run', () => {
     const georef = lab.flowPulseGeorefOf(withQuality('blocked', 0.99), null);
     expect(georef.terrainCaveat).toEqual({ verdict: 'Blocked', interpolatedPercent: 99 });
   });
+
+  // The terrain report holds a sampled run at Preview whatever its surface
+  // grade; the lab states the same verdict and names the cause.
+  const sampledRun = (readiness: 'ready' | 'blocked', dataBasis: 'sampled' | 'area' | 'full'): LabInput => ({
+    ...withQuality(readiness, 0.12),
+    sourceInterpretation: { interpretationLevel: 'VERIFIED', dataBasis },
+  });
+
+  it('states Preview for a ready surface built from a sample of the scan', () => {
+    expect(lab.flowPulseGeorefOf(sampledRun('ready', 'sampled'), null).terrainCaveat)
+      .toEqual({ verdict: 'Preview', interpolatedPercent: 12, partialBasis: true, heldByBasis: true });
+    expect(textOf(lab.flowTerrainBanner(sampledRun('ready', 'area'))!)).toBe(
+      'Terrain run not usable: read this as illustration only. Terrain verdict: Preview, only part of the scan was analysed; 12% of the ground surface is interpolated, not measured.',
+    );
+  });
+
+  it('keeps Blocked over the sample hold and no banner on a full read', () => {
+    expect(lab.flowPulseGeorefOf(sampledRun('blocked', 'sampled'), null).terrainCaveat?.verdict).toBe('Blocked');
+    // Blocked comes from the surface, so the banner gives the share as the reason and the partial basis as a further fact.
+    expect(textOf(lab.flowTerrainBanner(sampledRun('blocked', 'sampled'))!)).toBe(
+      'Terrain run not usable: read this as illustration only. Terrain verdict: Blocked; 12% of the ground surface is interpolated, not measured; also, only part of the scan was analysed.',
+    );
+    expect(lab.flowTerrainBanner(sampledRun('ready', 'full'))).toBeNull();
+  });
 });
 
 describe('the export georef', () => {
@@ -196,6 +220,25 @@ describe('the export georef', () => {
   it('passes the vertical origin through for the outlet elevations', () => {
     expect(lab.flowPulseGeorefOf(input({ worldOriginZ: 1200 }), null).elevationOrigin).toBe(1200);
     expect(lab.flowPulseGeorefOf(input(), null).elevationOrigin).toBeNull();
+  });
+
+  it('passes the ground and the vertical scale through, for the main-channel stations', () => {
+    const base = input();
+    const dtm = { ...base.result.dtm, verticalUnitToMetres: 0.3048 };
+    const georef = lab.flowPulseGeorefOf({ ...base, result: { ...base.result, dtm } as never }, null);
+    expect(georef.ground?.z).toBe(dtm.z);
+    expect(georef.ground?.coverage).toBe(dtm.coverage);
+    expect(georef.verticalToMetres).toBe(0.3048);
+    const unknown = lab.flowPulseGeorefOf({ ...base, result: { ...base.result, dtm, verticalScaleResolved: false } as never }, null);
+    expect(unknown.verticalToMetres).toBeNull();
+  });
+
+  it('runs with the vertical scale, so depression storage is in cubic metres', () => {
+    const base = input();
+    const dtm = dtmOf([[5, 5, 5, 5], [5, 3, 3, 5], [5, 5, 5, 5]]);
+    const run = runLabFlowPulse({ ...base, result: { ...base.result, dtm: { ...dtm, verticalUnitToMetres: 0.3048 } } as never });
+    if (!run.ok) throw new Error(run.reason);
+    expect(run.depressions.depressions[0]!.storageM3).toBeCloseTo(2 * 2 * 0.3048, 9);
   });
 });
 

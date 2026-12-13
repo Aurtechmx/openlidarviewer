@@ -129,6 +129,12 @@ function readAttr(view: DataView, off: number, attr: AttrLayout): number {
   }
 }
 
+/** Read one attribute and apply its scale and offset in Float64. */
+function scaledRead(view: DataView, base: number, attr: AttrLayout): number {
+  const raw = readAttr(view, base + attr.offset, attr);
+  return attr.scale === 1 && attr.offsetVal === 0 ? raw : raw * attr.scale + attr.offsetVal;
+}
+
 /** Find an attribute by name in the layout, or undefined. */
 function findAttr(attrs: readonly AttrLayout[], name: string): AttrLayout | undefined {
   return attrs.find((a) => a.name === name);
@@ -157,6 +163,11 @@ const CHANNEL_WIDTHS: Readonly<
   // writer for a legacy-only source is free to omit the attribute entirely,
   // which `findAttr` reads as "no flags channel" (see below).
   ClassFlags: [{ type: 'unsigned', size: 1 }],
+  // PDAL can also write each flag as its own dimension, holding 0 or 1.
+  Synthetic: [{ type: 'unsigned', size: 1 }],
+  KeyPoint: [{ type: 'unsigned', size: 1 }],
+  Withheld: [{ type: 'unsigned', size: 1 }],
+  Overlap: [{ type: 'unsigned', size: 1 }],
   ReturnNumber: [{ type: 'unsigned', size: 1 }],
   NumberOfReturns: [{ type: 'unsigned', size: 1 }],
   // PDAL's canonical dimension is "ScanAngleRank", written as an already-
@@ -199,6 +210,67 @@ function assertChannelWidthsFit(attrs: readonly AttrLayout[]): void {
       );
     }
   }
+}
+
+/** PDAL's separate flag dimensions and the bit each sets in the flags byte. */
+export const SEPARATE_FLAG_BITS: ReadonlyArray<readonly [string, number]> = [
+  ['Synthetic', 0x01],
+  ['KeyPoint', 0x02],
+  ['Withheld', 0x04],
+  ['Overlap', 0x08],
+];
+const WITHHELD_BIT = 0x04;
+
+/** Names that look like a flag field but are not one this decoder reads. */
+const UNREAD_FLAG_NAME = /^(?:class(?:ification)?[_ ]?flags?|flags|withheldflag|synthetic_?flag|keypoint_?flag|overlap_?flag)$/i;
+
+/**
+ * Notes on how a schema states classification flags, for the user to see
+ * before any return is used: a flag-like field the decoder cannot read, or
+ * separate flag fields without Withheld, so withheld status is not known.
+ */
+export function eptFlagLayoutNotes(schema: readonly EptSchemaField[]): string[] {
+  const names = new Set(schema.map((f) => f.name));
+  const notes: string[] = [];
+  const unread = schema.filter((f) => f.name !== 'ClassFlags' && UNREAD_FLAG_NAME.test(f.name)).map((f) => f.name);
+  if (unread.length > 0) {
+    notes.push(`This EPT dataset declares ${unread.map((n) => `"${n}"`).join(', ')}, a flag layout OpenLiDARViewer cannot read. Withheld points cannot be identified, so terrain does not claim to exclude them.`);
+  }
+  const separate = SEPARATE_FLAG_BITS.filter(([n]) => names.has(n)).map(([n]) => n);
+  if (!names.has('ClassFlags') && separate.length > 0 && !names.has('Withheld')) {
+    notes.push(`This EPT dataset declares ${separate.join(', ')} but no Withheld field. Withheld status is unknown, so terrain does not claim to exclude withheld points.`);
+  }
+  return notes;
+}
+
+/** Integer range of each narrowed channel, for the fit check on transformed values. */
+const UINT8_RANGE = [0, 255] as const;
+const UINT16_RANGE = [0, 65535] as const;
+
+/** True when `attr` declares a scale or offset other than the identity. */
+function transformed(attr: AttrLayout | undefined): boolean {
+  return attr !== undefined && (attr.scale !== 1 || attr.offsetVal !== 0);
+}
+
+/**
+ * Apply `attr`'s scale and offset to every point once, in Float64. Returns null
+ * (and adds a note) when a value does not fit `range` as an integer, so the
+ * channel is dropped instead of clamped or wrapped.
+ */
+function scaledIntegerChannel(
+  view: DataView, stride: number, pointCount: number, attr: AttrLayout,
+  range: readonly [number, number], notes: string[],
+): Float64Array | null {
+  const out = new Float64Array(pointCount);
+  for (let i = 0; i < pointCount; i++) {
+    const v = readAttr(view, i * stride + attr.offset, attr) * attr.scale + attr.offsetVal;
+    if (!Number.isInteger(v) || v < range[0] || v > range[1]) {
+      notes.push(`EPT attribute "${attr.name}" with scale ${attr.scale} and offset ${attr.offsetVal} gives ${v}, which does not fit the ${range[0]} to ${range[1]} integer channel. The attribute is left out rather than clamped.`);
+      return null;
+    }
+    out[i] = v;
+  }
+  return out;
 }
 
 /** Decoded-array bytes each EPT channel costs one point, matching the allocations below. */
@@ -343,6 +415,13 @@ export function decodeEptBinaryTile(
   const intensityAttr = findAttr(attrs, 'Intensity');
   const classAttr = findAttr(attrs, 'Classification');
   const classFlagsAttr = findAttr(attrs, 'ClassFlags');
+  const separateFlags = SEPARATE_FLAG_BITS
+    .map(([n, bit]) => ({ attr: findAttr(attrs, n), bit }))
+    .filter((f): f is { attr: AttrLayout; bit: number } => f.attr !== undefined);
+  // A flags channel is emitted only when Withheld is known: from the packed
+  // field or a Withheld dimension. Otherwise absent, never zero-filled.
+  const withheldKnown = classFlagsAttr !== undefined || separateFlags.some((f) => f.bit === WITHHELD_BIT);
+  const hasFlags = withheldKnown;
   const retNumAttr = findAttr(attrs, 'ReturnNumber');
   const retCntAttr = findAttr(attrs, 'NumberOfReturns');
   // Looked up only when the caller opted in: a schema is free to declare
@@ -371,7 +450,7 @@ export function decodeEptBinaryTile(
   const peakBytes = eptBinaryPeakBytes(buffer.byteLength, pointCount, {
     intensity: intensityAttr !== undefined,
     classification: classAttr !== undefined,
-    classificationFlags: classFlagsAttr !== undefined,
+    classificationFlags: hasFlags,
     returnNumber: retNumAttr !== undefined,
     returnCount: retCntAttr !== undefined,
     scanAngle: scanAngleRankAttr !== undefined || scanAngleAttr !== undefined,
@@ -383,11 +462,15 @@ export function decodeEptBinaryTile(
     rgb: hasRgb,
     rgb16Staging,
   });
-  if (peakBytes > maxPeakBytes) {
+  // A scaled integer attribute is staged in Float64 for the fit check.
+  const stagedBytes = [intensityAttr, classAttr, retNumAttr, retCntAttr, userDataAttr, scanChannelAttr,
+    scanDirectionAttr, edgeOfFlightLineAttr, ...(hasRgb ? [rAttr, gAttr, bAttr] : [])]
+    .filter(transformed).length * 8 * pointCount;
+  if (peakBytes + stagedBytes > maxPeakBytes) {
     throw new LoadError(
       'memory-constraint',
       `EPT binary tile of ${pointCount.toLocaleString('en-US')} points would peak at ` +
-        `${peakBytes.toLocaleString('en-US')} bytes (raw tile body + decoded channel arrays), ` +
+        `${(peakBytes + stagedBytes).toLocaleString('en-US')} bytes (raw tile body + decoded channel arrays), ` +
         `over the ${maxPeakBytes.toLocaleString('en-US')}-byte decode budget.`,
     );
   }
@@ -404,20 +487,40 @@ export function decodeEptBinaryTile(
   // the consumers read it that way — an absent scalar draws flat grey rather
   // than a ramp, the intensity range seeds nothing, and the resident snapshot
   // omits a channel no chunk carries.
-  const intensity = intensityAttr ? new Uint16Array(pointCount) : undefined;
-  const classification = classAttr ? new Uint8Array(pointCount) : undefined;
-  const classificationFlags = classFlagsAttr ? new Uint8Array(pointCount) : undefined;
-  const returnNumber = retNumAttr ? new Uint8Array(pointCount) : undefined;
-  const returnCount = retCntAttr ? new Uint8Array(pointCount) : undefined;
+  // Non-coordinate attributes with a declared scale or offset: the transform is
+  // applied once here, and an integer channel whose values do not fit is left
+  // out with a note. Identity attributes take the direct path in the loop.
+  const notes: string[] = [];
+  const pre = (attr: AttrLayout | undefined, range: readonly [number, number]): Float64Array | null | undefined =>
+    transformed(attr) ? scaledIntegerChannel(view, stride, pointCount, attr!, range, notes) : undefined;
+  const intensityPre = pre(intensityAttr, UINT16_RANGE);
+  const classPre = pre(classAttr, UINT8_RANGE);
+  const retNumPre = pre(retNumAttr, UINT8_RANGE);
+  const retCntPre = pre(retCntAttr, UINT8_RANGE);
+  const intensity = intensityAttr && intensityPre !== null ? new Uint16Array(pointCount) : undefined;
+  const classification = classAttr && classPre !== null ? new Uint8Array(pointCount) : undefined;
+  const classificationFlags = hasFlags ? new Uint8Array(pointCount) : undefined;
+  let flagConflicts = 0;
+  const returnNumber = retNumAttr && retNumPre !== null ? new Uint8Array(pointCount) : undefined;
+  const returnCount = retCntAttr && retCntPre !== null ? new Uint8Array(pointCount) : undefined;
   const scanAngle =
     scanAngleRankAttr || scanAngleAttr ? new Float32Array(pointCount) : undefined;
-  const userData = userDataAttr ? new Uint8Array(pointCount) : undefined;
-  const scannerChannel = scanChannelAttr ? new Uint8Array(pointCount) : undefined;
-  const scanDirection = scanDirectionAttr ? new Uint8Array(pointCount) : undefined;
-  const edgeOfFlightLine = edgeOfFlightLineAttr ? new Uint8Array(pointCount) : undefined;
+  const userDataPre = pre(userDataAttr, UINT8_RANGE);
+  const scanChannelPre = pre(scanChannelAttr, UINT8_RANGE);
+  const scanDirectionPre = pre(scanDirectionAttr, UINT8_RANGE);
+  const edgePre = pre(edgeOfFlightLineAttr, UINT8_RANGE);
+  const userData = userDataAttr && userDataPre !== null ? new Uint8Array(pointCount) : undefined;
+  const scannerChannel = scanChannelAttr && scanChannelPre !== null ? new Uint8Array(pointCount) : undefined;
+  const scanDirection = scanDirectionAttr && scanDirectionPre !== null ? new Uint8Array(pointCount) : undefined;
+  const edgeOfFlightLine = edgeOfFlightLineAttr && edgePre !== null ? new Uint8Array(pointCount) : undefined;
   const gpsTime = gpsAttr ? new Float64Array(pointCount) : undefined;
+  const rgbRange = (a: AttrLayout | undefined): readonly [number, number] => (a?.size === 2 ? UINT16_RANGE : UINT8_RANGE);
+  const rPre = hasRgb ? pre(rAttr, rgbRange(rAttr)) : undefined;
+  const gPre = hasRgb && rPre !== null ? pre(gAttr, rgbRange(gAttr)) : undefined;
+  const bPre = hasRgb && rPre !== null && gPre !== null ? pre(bAttr, rgbRange(bAttr)) : undefined;
+  const rgbFits = rPre !== null && gPre !== null && bPre !== null;
   let rgb: Uint8Array | undefined;
-  if (rAttr && gAttr && bAttr) rgb = new Uint8Array(pointCount * 3);
+  if (rAttr && gAttr && bAttr && rgbFits) rgb = new Uint8Array(pointCount * 3);
   // 16-bit RGB is ambiguous: LAS-heritage writers store full-range 0–65535
   // (narrow with >> 8), but some stuff 8-bit values into the low byte —
   // shifting those yields an all-black cloud. Stage the raw 16-bit channels
@@ -452,59 +555,76 @@ export function decodeEptBinaryTile(
     // array exists exactly when the attribute does; the values a declared
     // attribute produces are unchanged.
     if (intensity && intensityAttr) {
-      intensity[i] = readAttr(view, base + intensityAttr.offset, intensityAttr);
+      intensity[i] = intensityPre ? intensityPre[i] : readAttr(view, base + intensityAttr.offset, intensityAttr);
     }
     if (classification && classAttr) {
-      classification[i] = readAttr(view, base + classAttr.offset, classAttr);
+      classification[i] = classPre ? classPre[i] : readAttr(view, base + classAttr.offset, classAttr);
     }
-    if (classificationFlags && classFlagsAttr) {
+    if (classificationFlags) {
       // ClassFlags is already the Table 16 nibble, so the extended branch applies.
-      classificationFlags[i] = normalizeClassificationFlagsByte(
-        readAttr(view, base + classFlagsAttr.offset, classFlagsAttr),
-        true,
-      );
+      const packed = classFlagsAttr
+        ? normalizeClassificationFlagsByte(scaledRead(view, base, classFlagsAttr), true)
+        : undefined;
+      let split = 0;
+      let splitMask = 0;
+      for (const f of separateFlags) {
+        splitMask |= f.bit;
+        if (scaledRead(view, base, f.attr) !== 0) split |= f.bit;
+      }
+      if (packed === undefined) {
+        classificationFlags[i] = split;
+      } else {
+        const differ = (packed ^ split) & splitMask;
+        if (differ !== 0) {
+          // Both layouts are declared and disagree: the flag is unknown. Set
+          // Withheld so terrain leaves the point out, and count it.
+          flagConflicts++;
+          classificationFlags[i] = (packed & ~differ) | WITHHELD_BIT;
+        } else {
+          classificationFlags[i] = packed;
+        }
+      }
     }
     if (returnNumber && retNumAttr) {
-      returnNumber[i] = readAttr(view, base + retNumAttr.offset, retNumAttr);
+      returnNumber[i] = retNumPre ? retNumPre[i] : readAttr(view, base + retNumAttr.offset, retNumAttr);
     }
     if (returnCount && retCntAttr) {
-      returnCount[i] = readAttr(view, base + retCntAttr.offset, retCntAttr);
+      returnCount[i] = retCntPre ? retCntPre[i] : readAttr(view, base + retCntAttr.offset, retCntAttr);
     }
     if (scanAngle) {
       if (scanAngleRankAttr) {
         // Already a normalised degree value — no unit conversion.
-        scanAngle[i] = readAttr(view, base + scanAngleRankAttr.offset, scanAngleRankAttr);
+        scanAngle[i] = scaledRead(view, base, scanAngleRankAttr);
       } else if (scanAngleAttr) {
         // The raw extended int16 field, in 0.006° units.
         scanAngle[i] = scanAngleToDegrees(
-          readAttr(view, base + scanAngleAttr.offset, scanAngleAttr),
+          scaledRead(view, base, scanAngleAttr),
           true,
         );
       }
     }
     if (userData && userDataAttr) {
-      userData[i] = readAttr(view, base + userDataAttr.offset, userDataAttr);
+      userData[i] = userDataPre ? userDataPre[i] : readAttr(view, base + userDataAttr.offset, userDataAttr);
     }
     if (scannerChannel && scanChannelAttr) {
-      scannerChannel[i] = readAttr(view, base + scanChannelAttr.offset, scanChannelAttr);
+      scannerChannel[i] = scanChannelPre ? scanChannelPre[i] : readAttr(view, base + scanChannelAttr.offset, scanChannelAttr);
     }
     if (scanDirection && scanDirectionAttr) {
-      scanDirection[i] = readAttr(view, base + scanDirectionAttr.offset, scanDirectionAttr);
+      scanDirection[i] = scanDirectionPre ? scanDirectionPre[i] : readAttr(view, base + scanDirectionAttr.offset, scanDirectionAttr);
     }
     if (edgeOfFlightLine && edgeOfFlightLineAttr) {
-      edgeOfFlightLine[i] = readAttr(
-        view,
-        base + edgeOfFlightLineAttr.offset,
-        edgeOfFlightLineAttr,
-      );
+      edgeOfFlightLine[i] = edgePre
+        ? edgePre[i]
+        : readAttr(view, base + edgeOfFlightLineAttr.offset, edgeOfFlightLineAttr);
     }
     if (gpsTime && gpsAttr) {
-      gpsTime[i] = readAttr(view, base + gpsAttr.offset, gpsAttr);
+      // Float64 holds the transformed value without narrowing.
+      gpsTime[i] = scaledRead(view, base, gpsAttr);
     }
     if (rgb && rAttr && gAttr && bAttr) {
-      const r = readAttr(view, base + rAttr.offset, rAttr);
-      const g = readAttr(view, base + gAttr.offset, gAttr);
-      const b = readAttr(view, base + bAttr.offset, bAttr);
+      const r = rPre ? rPre[i] : readAttr(view, base + rAttr.offset, rAttr);
+      const g = gPre ? gPre[i] : readAttr(view, base + gAttr.offset, gAttr);
+      const b = bPre ? bPre[i] : readAttr(view, base + bAttr.offset, bAttr);
       if (rgb16) {
         // Uniform 16-bit channels: stage raw values; the bit-depth decision
         // happens ONCE after the loop (see above), never per record.
@@ -554,5 +674,7 @@ export function decodeEptBinaryTile(
     gpsTime,
     rgb,
     rgbEightBit: usedEightBit,
+    ...(flagConflicts > 0 ? { classificationFlagConflicts: flagConflicts } : {}),
+    ...(notes.length > 0 ? { attributeNotes: notes } : {}),
   };
 }

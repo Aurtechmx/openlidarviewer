@@ -15,7 +15,7 @@
 
 import type { CrsInfo } from '../io/crs';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
-import type { ScanFacts, Coverage, ClassPresence, ClassificationProvenance } from './ProcessPlan';
+import type { ScanFacts, Coverage, ClassPresence, ClassificationProvenance, ClassActionGates } from './ProcessPlan';
 
 /** Loose, possibly-incomplete signals from the shell. Every field is optional. */
 export interface RawScanSignals {
@@ -31,13 +31,23 @@ export interface RawScanSignals {
   readonly hasReturnNumber?: boolean;
   readonly hasPointSourceId?: boolean;
   readonly classification?: ClassPresence;
+  /** Streaming only: whether the source declares a classification channel. */
+  readonly streamHasClassChannel?: boolean;
   /** Where the classification came from. Omitted ⇒ `producer` (the historical
    *  assumption); the live shell supplies it explicitly so OLV-derived ground
    *  is not mistaken for surveyed ground. */
   readonly classificationProvenance?: ClassificationProvenance;
   readonly groundClassified?: boolean;
   readonly hasBuildingClass?: boolean;
+  /** Derived codes Fill unclassified made, which kept the file's other classes:
+   *  `filledEdited` when those kept classes hold hand edits. Read only with a
+   *  `derived` provenance. */
+  readonly classesFilled?: 'filled' | 'filledEdited';
   readonly medianSpacing?: number;
+  /** A truncated file's records read, which `medianSpacing` is scaled to. */
+  readonly spacingPointsRead?: number;
+  /** The class actions' own gates on the live cloud; kept as given. */
+  readonly classActions?: ClassActionGates;
 }
 
 /**
@@ -92,7 +102,31 @@ export function deriveScanFacts(raw: RawScanSignals): ScanFacts {
     groundClassified,
     hasBuildingClass: raw.hasBuildingClass === true && trusted,
   };
-  return raw.medianSpacing !== undefined && Number.isFinite(raw.medianSpacing)
-    ? { ...facts, medianSpacing: raw.medianSpacing }
-    : facts;
+  return {
+    ...facts,
+    ...(raw.hasBuildingClass === true && classification !== 'none' && !trusted ? { untrustedBuildingClass: true } : {}),
+    ...(classificationProvenance === 'derived' && raw.classesFilled ? { classesFilled: raw.classesFilled } : {}),
+    ...(raw.medianSpacing !== undefined && Number.isFinite(raw.medianSpacing) ? { medianSpacing: raw.medianSpacing } : {}),
+    ...(raw.medianSpacing !== undefined && raw.spacingPointsRead !== undefined ? { spacingPointsRead: raw.spacingPointsRead } : {}),
+    ...(raw.classActions ? { classActions: raw.classActions } : {}),
+    ...(kind === 'streaming' && raw.streamHasClassChannel !== undefined ? { streamHasClassChannel: raw.streamHasClassChannel } : {}),
+  };
+}
+
+/**
+ * Why the classes on a scan are not trusted, for a reason that must not call
+ * a class it holds absent. A fill says the other classes are the file's own.
+ * A clear says only that it happened, which holds with or without later hand
+ * edits.
+ */
+export function untrustedClassesSentence(scan: Pick<ScanFacts, 'classificationProvenance' | 'classesFilled'>): string {
+  switch (scan.classificationProvenance) {
+    case 'derived':
+      if (scan.classesFilled === 'filledEdited') return "Auto-classify filled the unclassified points. The other classes are the file's own with hand edits made in the viewer.";
+      if (scan.classesFilled === 'filled') return "Auto-classify filled the unclassified points. The other classes are the file's own.";
+      return "The classes were derived by Auto-classify, not the producer's.";
+    case 'manual': return 'The classes hold hand edits made in the viewer.';
+    case 'cleared': return "The file's classes were cleared in the viewer.";
+    default: return 'The origin of the classes is not known.';
+  }
 }

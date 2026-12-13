@@ -5,15 +5,17 @@
  * This file is the RECOMPUTE. It builds the frozen corpus
  * (`src/validation/classifierCorpus.ts`), runs `deriveClassification` on every
  * scene with that scene's cues and unit, reduces the result to per-class
- * metrics, and writes
- * `validation/classifier-corpus/results-classifier-corpus.json`.
+ * metrics, and compares the result with the committed
+ * `validation/classifier-corpus/results-classifier-corpus.json`. A missing or
+ * changed record fails the run; only `npm run
+ * validation:classifier-corpus:update` writes it.
  *
  * `scripts/verify-classifier-corpus.mjs` is the GATE. It does not run the
  * classifier: it reads this record and refuses a corpus digest that moved or a
  * metric that fell. That is the same division of labour
  * `tests/groundFilterPdalAgreement.test.ts` and
- * `scripts/verify-ground-filter-metrics.mjs` already use, so the record has to
- * be refreshed by running this bucket before a pass means anything.
+ * `scripts/verify-ground-filter-metrics.mjs` already use: this bucket proves
+ * the record is what the code produces, and the gate reads the record.
  *
  * WHAT THE NUMBERS ARE. Synthetic scenes with labels this project generated.
  * They measure the classifier's behaviour on those scenes. They are not field
@@ -24,7 +26,7 @@
  * every run would make the freeze meaningless.
  */
 import { describe, it, expect } from 'vitest';
-import { writeFileSync, mkdirSync } from 'node:fs';
+import { evidenceFiles } from './support/evidenceFiles';
 import { resolve } from 'node:path';
 import {
   buildCorpus,
@@ -166,8 +168,12 @@ describe('classifier corpus evaluation', () => {
       })),
       pooled,
     };
-    mkdirSync(OUT_DIR, { recursive: true });
-    writeFileSync(OUT_FILE, JSON.stringify(record, null, 2) + '\n', 'utf8');
+    const evidence = evidenceFiles({
+      write: process.env.CLASSIFIER_CORPUS_WRITE === '1',
+      updateCommand: 'npm run validation:classifier-corpus:update',
+    });
+    evidence.writeOrVerify(OUT_FILE, JSON.stringify(record, null, 2) + '\n', 'results-classifier-corpus.json');
+    expect(evidence.drift, evidence.drift.join('\n')).toEqual([]);
 
     // Every scene produced a score over every point it holds.
     for (const r of runs) expect(r.score.points).toBe(r.scene.count);

@@ -1,6 +1,6 @@
 /**
  * measureCrashGuards.test.ts — regression suite for the v0.4.5 measure-stack
- * crash audit (user report: many chained distance measurements on a local
+ * crash fixes (many chained distance measurements on a local
  * no-CRS PLY, then the tab died).
  *
  * Every test here feeds a DEGENERATE input — non-finite unit factors,
@@ -164,7 +164,7 @@ describe('profileSummary — zero-length segments, gaps, and missing counts', ()
     expect(rows[0].points).toBe(''); // pre-v0.4.5 series: no fabricated 0
     const csv = buildProfileCsv(samples, 'imperial', 'orthometric');
     expect(csv).not.toMatch(/NaN|Infinity/);
-    expect(csv.trim().split('\n')).toHaveLength(5); // header + 4 stations
+    expect(csv.trim().split('\n')).toHaveLength(6); // foot note + header + 4 stations
   });
 
   test('all-NaN and empty series produce nulls, never zeros', () => {

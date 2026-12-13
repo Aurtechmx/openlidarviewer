@@ -66,6 +66,8 @@ export interface FootprintCrs {
   readonly kind: 'local' | 'projected' | 'geographic' | 'geocentric' | 'unknown';
   readonly confidence: 'high' | 'medium' | 'low' | 'none';
   readonly userConfirmed: boolean;
+  /** The name of the local frame the file declares (LOCAL_CS), if any. */
+  readonly localFrameName?: string;
 }
 
 /** Where the caller read the extent, stated inside the file. */
@@ -102,6 +104,10 @@ export function footprintCrsRefusal(crs: FootprintCrs | null | undefined): strin
   if (crs?.kind === 'geocentric') {
     return 'The scan is in a geocentric coordinate system (Earth-centred X/Y/Z), which has no ground plane to draw an outline on. '
       + 'Reproject to a projected or geographic CRS, then export again.';
+  }
+  if (crs?.kind === 'local' && crs.localFrameName) {
+    return `This scan's coordinate system is the local frame ${crs.localFrameName}, with no tie to the Earth, `
+      + 'so its outline cannot be placed on a map.';
   }
   if (!crs || crs.kind === 'local' || crs.kind === 'unknown') {
     return 'The scan has no known coordinate system, so its outline cannot be placed on a map. '

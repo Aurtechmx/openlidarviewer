@@ -55,14 +55,14 @@ import {
   positionGeometry,
 } from 'three/tsl';
 
-import type { ClassState, PointCloud } from '../model/PointCloud';
+import type { ClassState, DerivedRunMark, PointCloud } from '../model/PointCloud';
 import { buildExportAdapter, figureViewContextOf } from './exportAdapter';
 import type { ExportAdapterCloud, ExportCloudCrs } from './exportAdapter';
 import { imageExportModeAvailability, type ExportModeAvailability } from './exportModeAvailability';
-import { buildColorLegend, type ColorLegend } from './colorLegend';
+import { buildColorLegend, type ColorLegend, type IntensityExtent, type ResidentIntensity } from './colorLegend';
 import { resolveSceneOrigin } from '../io/coordinateBridge';
 import type { ClassVisibility } from './class/classVisibility';
-import { ShownPointsMemo, buildPointFilterAccept, elevWindowFieldsFor } from './pointFilterAccept';
+import { INTENSITY_VALID_ATTRIBUTE, ShownPointsMemo, buildPointFilterAccept, elevWindowFieldsFor, intensityValidityData } from './pointFilterAccept';
 import { PHI_CONJUGATE } from './streaming/fadeDither';
 import type { PointFilterWindow } from './pointFilterAccept';
 import { elevationFilterUniform, type UpAxis } from './elevationFilterUniform';
@@ -79,7 +79,7 @@ import {
 import { computeExportFrontier, type FrontierNode } from './streaming/exportFrontier';
 import { intensityFilterUniform } from './intensityFilterUniform';
 import { sceneUpOf } from '../io/sniffFormat';
-import { settleTerrainGatherFrame, UNPROVEN_FRAME_REASON, type TerrainGatherSource, type TerrainUpAxisBasis } from '../terrain/gatherUpAxis';
+import { settleTerrainGatherFrame, unprovenFrameReasonFor, type TerrainGatherSource, type TerrainUpAxisBasis } from '../terrain/gatherUpAxis';
 import type { SourceFormat } from '../io/sniffFormat';
 import { colorForMode, defaultMode, refreshClassificationColours } from './colorModes';
 import type { ColorMode, CoverageColorGrid } from './colorModes';
@@ -108,8 +108,8 @@ import type { SplatMode } from './splatShader';
 import { filterSelectionToVisible, selectByLasso } from './measure/lassoVolume';
 import type { StockpileBandInputs } from './measure/stockpileBandInputs';
 export type { StockpileBandInputs } from './measure/stockpileBandInputs';
-import { computeLassoVolume as computeLassoVolumeWalk, copyPlacedPositions, lassoVisibilityFilters, makeLassoProjector, makeLassoUnprojector, sourcePositions, streamingLassoParts } from './measure/lassoVolumeCompute';
-import type { LassoSelectionBasis, LassoSelectionBasisReport } from './measure/lassoVolumeCompute';
+import { computeLassoVolume as computeLassoVolumeWalk, copyPlacedPositions, drawnLockedEntries, lassoVisibilityFilters, makeLassoProjector, makeLassoUnprojector, sourcePositions, streamingLassoParts } from './measure/lassoVolumeCompute';
+import type { LassoEmptyReason, LassoSelectionBasis, LassoSelectionBasisReport } from './measure/lassoVolumeCompute';
 import { cameraPresetPose, standardViewPose, openingFit, presetInputForBounds, type PresetInput } from './camera/cameraPresets';
 import type { CameraPresetName, StandardView } from './camera/cameraPresets';
 import { followPerspective, LensShift } from './camera/orthoCamera';
@@ -161,7 +161,7 @@ export interface LassoVolumeReturn {
    */
   readonly polygon3D: ReadonlyArray<[number, number, number]>;
   /** Reference Z used by the cut/fill integration. */
-  readonly referenceZ: number;
+  readonly referenceZ: number; /** Drawn lasso, or the selection outline when the drawn shape crosses itself. */ readonly footprintBasis?: 'drawn-lasso' | 'convex-hull';
 }
 import { NavController } from './NavController';
 import type { NavMode, CameraPose } from './NavController';
@@ -174,17 +174,17 @@ import { frameTopDownOrtho } from './export/orthoFraming';
 import { planFigureRender } from './export/figureFraming';
 import { MeasureController } from './measure/MeasureController';
 import {
-  createProfileSectionSeam, STREAMING_SOURCE_ID,
+  createProfileSectionSeam, seamClassesOf, STREAMING_SOURCE_ID,
   type ProfileSectionSeam,
 } from './measure/profileSectionSeam';
 import { gatherVolumeBuffers, samplePolygonVolume, cloudReduction, CUT_FILL_VOLUME_METHOD, type VolumeResult } from './measure/polygonVolumeSample';
 import {
-  integrableClouds, sharedDatumRefusal, noLayerCombines, integrableEntries, streamingMayCombine, producerClassifiesGround,
-  analysisClassification,
+  integrableClouds, sharedDatumRefusal, noLayerCombines, integrableEntries, streamingMayCombine, gatherGroundFacts, gatherReadsLayer,
+  type GatherGroundSource, analysisClassification,
 } from './integrableClouds';
 import type { LayerCompatibility } from '../model/layerCompatibility';
 import {
-  sampleStridedTerrain,
+  sampleStridedTerrain, clipDeclineReason, clipLayersLeftOut,
   type KeyedTerrainStreamBuffer,
   type TerrainStreamBuffer,
   type TerrainWithheldOutcome,
@@ -195,7 +195,7 @@ import {
   applyIndexReclassify,
   type ClassEditResult,
 } from './measure/classificationEditor';
-import { ClassEditHistory, recordClassAttach, recordClassEdit, stepClassEdit } from './measure/classEditHistory';
+import { ClassEditHistory, classStepSummary, handEditedSinceWholeScan, recordClassAttach, recordClassEdit, stepClassEdit, type ClassStepSummary } from './measure/classEditHistory';
 import { ClassificationEpochs } from './measure/classificationEpoch';
 import type { PresetId, SkyPreset, SkyPreset as SkyPresetId } from './inspectionPresets';
 import { applySkyPreset } from './skyPresetApply';
@@ -210,12 +210,12 @@ import { getEdlPreset, type EdlPresetId } from './edlPresets';
 import type { Vec3, VolumeRecord } from './measure/types';
 import { TouchTracker } from './touchTracker';
 import type { GestureDelta } from './touchGesture';
-import { TouchTapGate, doubleClickAction } from './touchTapGate';
+import { TouchTapGate, doubleClickAction, escapeExitsTool } from './touchTapGate';
 import { CameraPoseWatch, DampingSettleGate, FrameDemand, VisibleHeartbeat } from './frameDemand';
 import { resolveStreamingCompatibilityFromCrs, resolvedOrDeclared } from './streamingCompatibility';
-import { InspectTool } from './InspectTool';
+import { InspectTool, resolveWitnessSource } from './InspectTool';
 import { AnnotationController } from './annotate/AnnotationController';
-import { annotationGeorefFor } from './annotate/pickGeoref';
+import { annotationGeorefFor, streamedAnnotationGeoref } from './annotate/pickGeoref';
 import type { SavedCameraState } from './annotate/types';
 import { LiveProbe } from './LiveProbe';
 import { downsampleToBudget } from '../process/voxelDownsample';
@@ -235,7 +235,7 @@ import {
   isIdentityPlacement,
   accumulatorOffset,
   rayOriginToLayer,
-  placePoint, contributorsShareOneOrigin,
+  placePoint, anchoredOnReadLayers,
 } from './layerPlacement';
 import type { LayerSpatialTransform } from '../geo/ProjectSpatialFrame';
 import {
@@ -266,7 +266,7 @@ import { writeFloatColorsInto, toFloatColors } from './colorEncode';
 // scan is opened. `streamingBudget` is a tiny leaf kept static for the
 // synchronous `setStreamingQuality` path.
 import type { StreamingScheduler } from './streaming/StreamingScheduler';
-import { buildResidentSnapshot } from './streaming/residentSnapshot';
+import { buildResidentSnapshot, snapshotValidity, streamedMetadata } from './streaming/residentSnapshot';
 import type { StreamingSource, StreamingSourceKind } from './streaming/StreamingSource';
 import { streamingBudgets, estimateGpuBytes, uploadedAttributesOf } from './streaming/streamingBudget';
 import type { StreamingQuality } from './streaming/streamingBudget';
@@ -498,7 +498,7 @@ const FRAME_SAMPLE_COUNT = 60;
  * mirror exactly — and by the Playwright render tests.
  */
 /** A TSL node value — see the note above on why this is `any`. */
-type TslNode = any; // eslint-disable-line @typescript-eslint/no-explicit-any
+type TslNode = import('./viewerRenderBootstrap').TslNode;
 
 /**
  * Build the circular point-mask opacity node: `positionGeometry.xy` is the
@@ -849,12 +849,12 @@ export class Viewer {
   private readonly _intenFilterMin = uniform(0);
   private readonly _intenFilterMax = uniform(0);
   /**
-   * Materials whose mesh carries the `aIntensity` instance attribute — only
-   * these fold the intensity multiply. A cloud without an intensity channel
-   * (PLY, some PCD) skips the attribute and keeps the prior graph, so the filter
-   * is a silent no-op there, exactly like the class mask.
+   * Materials whose mesh carries `aIntensity`; only these fold the intensity multiply. A cloud
+   * without intensity (PLY, some PCD) keeps the prior graph: the filter is a no-op there, like the class mask.
    */
   private readonly _materialsWithInten = new WeakSet<THREE.PointsNodeMaterial>();
+  /** Intensity carriers that also carry `aIntenValid` (1 measured, 0 missing intensity). */
+  private readonly _materialsWithIntenValid = new WeakSet<THREE.PointsNodeMaterial>();
 
   // Streaming node dissolve (COPC/EPT LOD transition). A fading node folds a
   // per-point OPAQUE screen-door dither into its size graph — a hidden point's
@@ -894,27 +894,23 @@ export class Viewer {
   private readonly _streamingCamPos: [number, number, number] = [0, 0, 0];
   /** Reusable NDC vector for pointer-picking, replaces per-event allocs. */
   private readonly _pickNdc = new THREE.Vector2();
-  /**
-   * RAF token for the debounced resize. The ResizeObserver callback fires
-   * synchronously with every observed size change; during a window drag
-   * that means many calls per frame, each calling `renderer.setSize` +
-   * camera reprojection. RAF-debounce collapses them to one per frame.
-   */
+  /** RAF token for the debounced resize: collapses a drag's many ResizeObserver calls (setSize + reprojection) to one per frame. */
   private _resizeRafId: number | null = null;
 
   /** Colour-legend + scalar-range reads, bound to this Viewer's live state. */
   private readonly _colorLegend: ColorLegend = buildColorLegend({
     activeColorMode: () => this.activeColorMode(),
     firstStaticCloud: () => this._clouds.values().next().value?.cloud ?? null,
+    visibleStaticClouds: () => [...this._clouds.values()].filter((e) => e.mesh.visible).map((e) => e.cloud),
     streaming: () => this._streaming,
     heightPercentileTrim: () => this._heightPercentileTrim,
     projectSharedElevationRange: () => (this._projectSharedElevation ? this.projectSharedElevationRange() : null),
     elevationUnitLabel: () => this._elevationUnitLabel,
     worldUpIsZ: () => this._worldUp.z === 1,
     residentIntensityBuffers: () => {
-      const buffers: ArrayLike<number>[] = [];
-      for (const { decoded } of this._streamingPickData.values()) {
-        if (decoded.intensity && decoded.intensity.length > 0) buffers.push(decoded.intensity);
+      const buffers: ResidentIntensity[] = [];
+      for (const { decoded: d } of this._streamingPickData.values()) {
+        if (d.intensity && d.intensity.length > 0) buffers.push(d.attributeInvalid ? { intensity: d.intensity, invalid: d.attributeInvalid } : d.intensity);
       }
       return buffers;
     },
@@ -1084,7 +1080,7 @@ export class Viewer {
     this._measure.setPicker((ndcX, ndcY) => {
       const hit = this._pickDetailed(ndcX, ndcY), p = hit?.point ?? this._pickStreaming(ndcX, ndcY);
       return p ? { point: [p.x, p.y, p.z], layer: hit?.cloud } : null;
-    });
+    }, (ndcX, ndcY) => this._pickDetailed(ndcX, ndcY, true) !== null); // a miss over a drawn, locked layer says it is locked
     // Profile seam — the chart half of a Profile measurement and the raw
     // section behind it. Both read the scene through one eligibility decision,
     // so a chart and the returns under it can never describe different scenes.
@@ -1112,7 +1108,7 @@ export class Viewer {
             normals: e.cloud.normals,
             classificationFlags: e.cloud.classificationFlags,
           },
-          bounds: null, truncation: e.cloud.metadata?.truncation ?? null, reductionSource: e.cloud, classes: { provenance: e.cloud.classificationProvenance, epoch: this._classEpochs.current(cloudId) },
+          bounds: null, truncation: e.cloud.metadata?.truncation ?? null, pointFormat: e.cloud.metadata?.pointFormat, reductionSource: e.cloud, classes: seamClassesOf(e.cloud, this._classEpochs.current(cloudId)),
         })),
       residentNodes: () =>
         [...this._streamingPickData.values()].map((e) => ({
@@ -1122,9 +1118,9 @@ export class Viewer {
         })),
       streamingMayCombine: (staticCount) => this._streamingMayCombine(staticCount),
       // The configured world up, not a hardcoded [0,0,1]: a Y-up phone scan
-      // gets cut along the wrong axis otherwise (v0.4.4 audit, B1).
+      // gets cut along the wrong axis otherwise.
       worldUp: (): Vec3 => this._measure.worldUp, // the scene's, or the measurement's own layer's while it samples
-      streamingCoverage: () => this._streamingCoverage(), streamingSourceId: () => (this._streaming ? `${STREAMING_SOURCE_ID}:${this._streaming.cloud.name}` : STREAMING_SOURCE_ID),
+      streamingCoverage: () => this._streamingCoverage(), streamingPointFormat: () => this._streaming?.cloud.pointFormat, streamingSourceId: () => (this._streaming ? `${STREAMING_SOURCE_ID}:${this._streaming.cloud.name}` : STREAMING_SOURCE_ID),
     });
     this._measure.setProfileSampler((a, b, opts) => this.profileSeam.sampleSeries(a, b, opts)); this._measure.profileChartRefusal = () => sharedDatumRefusal(this._clouds.values());
     // Volume sampler: visible, unlocked clouds plus resident streaming nodes,
@@ -1138,12 +1134,12 @@ export class Viewer {
           cloudReduction,
         );
         if (total === 0) return null;
-        // Resident-only whenever streaming bytes were in the walk (audit #8).
+        // Resident-only whenever streaming bytes were in the walk.
         return { record: samplePolygonVolume(buffers, total, polygon, referenceZ, up, reductions), residentOnly: streamingPoints > 0 };
       },
     );
-    this._inspect = new InspectTool(this._camera, canvas, {
-      onExit: () => this.setInspectMode(false),
+    this._inspect = new InspectTool(() => this._activeCamera(), canvas, {
+      onExit: () => this.setInspectMode(false), onMoveView: (on) => this.setToolPaused(on), // touch has no Space to hold
     });
     // v0.3.7 photometric witness — feed the inspector the raw positions
     // + sRGB Uint8 colours for any picked point so it can build a
@@ -1151,48 +1147,16 @@ export class Viewer {
     // Walks both static clouds and streaming resident nodes, returning
     // null when the requested layer carries no RGB (the inspector then
     // falls back to the classic numeric card).
-    this._inspect.setPatchProvider((layer, _index) => {
-      // Static cloud — fast path, returns the cloud's own buffers.
-      // PointInfo.layer is populated from `cloud.name` in `_infoForHit`,
-      // so we match by name here.
-      for (const [, entry] of this._clouds) {
-        if (entry.cloud.name === layer) {
-          if (!entry.cloud.colors || entry.cloud.colors.length === 0) return null;
-          return {
-            positions: entry.cloud.positions,
-            colorsU8: entry.cloud.colors,
-          };
-        }
-      }
-      // Streaming resident set — concatenate every node's positions and
-      // colours so the patch-view walks the full resident neighbourhood
-      // around the picked point.
-      const posBuffers: Float32Array[] = [];
-      const colorBuffers: Uint8Array[] = [];
-      let total = 0;
-      for (const { decoded } of this._streamingPickData.values()) {
-        if (
-          decoded.positions &&
-          decoded.positions.length > 0 &&
-          decoded.rgb &&
-          decoded.rgb.length > 0
-        ) {
-          posBuffers.push(decoded.positions);
-          colorBuffers.push(decoded.rgb);
-          total += decoded.positions.length;
-        }
-      }
-      if (total === 0) return null;
-      const positions = new Float32Array(total);
-      const colorsU8 = new Uint8Array(total);
-      let off = 0;
-      for (let i = 0; i < posBuffers.length; i++) {
-        positions.set(posBuffers[i], off);
-        colorsU8.set(colorBuffers[i], off);
-        off += posBuffers[i].length;
-      }
-      return { positions, colorsU8 };
-    });
+    this._inspect.setPatchProvider((info) =>
+      // Static picks are found by layer id; a streaming pick's node-local index
+      // is offset into the joined resident nodes (see resolveWitnessSource).
+      resolveWitnessSource(
+        info,
+        (id) => this._clouds.get(id)?.cloud,
+        [...this._streamingPickData.values()].map((e) => e.decoded),
+        this._streaming?.cloud.renderOrigin,
+      ),
+    );
     this._annotate = new AnnotationController();
     // The annotation editor can link a finding to a measurement — feed it the
     // current measurement list whenever it opens.
@@ -1211,7 +1175,8 @@ export class Viewer {
       // navigation, not the tool — don't place a point / pick / annotation.
       if (this._toolPaused) return;
       if (this._toolMode === 'measure') this._measure.clickAt(e.offsetX, e.offsetY);
-      else if (this._toolMode === 'inspect') this._handleInspectClick(e, canvas);
+      // A click (not an orbit drag) while probing pins that point in Inspect.
+      else if (this._toolMode === 'inspect' || (this._toolMode === 'probe' && this._measure.pressIsTap(e.offsetX, e.offsetY))) this._handleInspectClick(e, canvas);
       else if (this._toolMode === 'annotate') this._handleAnnotateClick(e, canvas);
     };
     this._onCanvasPointerMove = (e) => {
@@ -1228,7 +1193,7 @@ export class Viewer {
       if (
         e.pointerType !== 'touch' ||
         !this._twoFingerTwistEnabled ||
-        this._toolMode !== 'none'
+        (this._toolMode !== 'none' && !this._toolPaused) // a paused tool hands pinch and pan to the camera
       ) {
         return;
       }
@@ -1247,7 +1212,7 @@ export class Viewer {
       this._demand.input();
       this._measure.notePress(e.offsetX, e.offsetY, e.pointerType === 'touch');
       if (e.pointerType !== 'touch') return;
-      if (this._toolMode !== 'none') return;
+      if (this._toolMode !== 'none' && !this._toolPaused) return;
       this._touchTracker.down(e.pointerId, e.offsetX, e.offsetY);
       this._tapGate.down(this._touchTracker.size, e.offsetX, e.offsetY);
       // Capture so moves keep arriving if the finger slides off before lift.
@@ -1273,7 +1238,7 @@ export class Viewer {
     this._onCanvasPointerCancel = (e) => { if (endTouch(e)) this._tapGate.cancel(); };
     this._onWindowKeyDown = (e) => {
       this._demand.input();
-      if (e.code === 'Escape' && this._toolMode !== 'none') this._setToolMode('none');
+      if (escapeExitsTool(e, this._toolMode) && !(this._toolMode === 'measure' && this._measure.dropDraft())) this._setToolMode('none'); // a field keeps its own Esc; the first Esc in Measure clears an open draft
     };
     this._onVisibilityChange = () => {
       if (typeof document === 'undefined') return;
@@ -1412,6 +1377,7 @@ export class Viewer {
       colorForMode(mode, cloud, colorOptsForMode({ cloud, mode }, mode, null, this._heightPercentileTrim, this._coverageGrid ?? undefined)),
       cloud.classification ?? null,
       cloud.intensity ?? null,
+      cloud.attributeInvalid ?? null,
     );
   }
 
@@ -1427,6 +1393,7 @@ export class Viewer {
     colorsU8: Uint8Array,
     classification: ArrayLike<number> | null = null,
     intensity: ArrayLike<number> | null = null,
+    attributeInvalid: ArrayLike<number> | null = null,
   ): PointMeshHandle {
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setAttribute(
@@ -1473,6 +1440,9 @@ export class Viewer {
       intenAttr = new THREE.InstancedBufferAttribute(intenData, 1);
       geometry.setAttribute('aIntensity', intenAttr);
     }
+    // A missing intensity is stored as 0; `aIntenValid` (only on clouds with one) keeps it out of every window.
+    const validData = intenAttr !== null ? intensityValidityData(instanceCount, intensity, attributeInvalid) : null;
+    if (validData !== null) geometry.setAttribute(INTENSITY_VALID_ATTRIBUTE, new THREE.InstancedBufferAttribute(validData, 1));
 
     // `instancedBufferAttribute` is typed as a broad TSL node union. Narrowing it
     // with `NonNullable<typeof material.…>` materialises that union and trips
@@ -1513,6 +1483,7 @@ export class Viewer {
     this._materialsWithElev.add(material);
     // Record intensity carriers so `_applySizeMode` folds the intensity multiply.
     if (intenAttr !== null) this._materialsWithInten.add(material);
+    if (validData !== null) this._materialsWithIntenValid.add(material);
     // A cloud added while a clip is active inherits it from its first frame:
     // `_applySizeMode` below folds the clip multiplier in while one is on.
     this._applySizeMode(material);
@@ -1686,7 +1657,7 @@ export class Viewer {
   layerUp: ((viewerId: string) => [number, number, number] | null) | null = null;
   alignUpToLayer(id: string | null, refreshDatum = false): void { this._upAuthority = id; const up = sceneUpOf(this._clouds, id, this.layerUp), moved = up !== null && this._worldUp.toArray().join() !== up.join(); if (up) { this._worldUp.fromArray(up); } if (moved || refreshDatum) { this._nav.setWorldUp(this._worldUp); this._refreshMeasureDatum(); } }
   /** Size navigation, clip planes and the orbit pivot again from every visible cloud, with the up axis from the last-added one. */
-  reconfigureForClouds(): void { if (this._clouds.size > 0) this._configureForClouds(); }
+  reconfigureForClouds(): void { if (this._clouds.size > 0) { this._configureForClouds(); this._demand.changed('scene-geometry'); } }
 
   /** Detach and fully dispose the current streaming cloud, if any. */
   detachStreamingCloud(): void {
@@ -1730,11 +1701,10 @@ export class Viewer {
     this.requestFrame();
   }
 
+  /** What a layer has proven about the project frame, as last recorded; undefined for an unknown id. */ cloudCompatibility(id: string): LayerCompatibility | undefined { return this._clouds.get(id)?.compatibility; }
   /**
-   * Record what a layer has proven about the project frame. Combined
-   * estimators — terrain, profile, cut/fill volume, lasso — read this and
-   * refuse anything not `verified`, because points from an unproven frame do
-   * not mean the same thing as the ones they would be averaged with.
+   * Record what a layer has proven about the project frame. Combined estimators (terrain, profile, cut/fill volume,
+   * lasso) read this and refuse anything not `verified`: points from an unproven frame do not mean what their neighbours do.
    */
   setCloudCompatibility(id: string, compatibility: LayerCompatibility): void {
     const entry = this._clouds.get(id);
@@ -2000,8 +1970,8 @@ export class Viewer {
    * exporter must not anchor to one. Same `integrableClouds` filter as the
    * gather, so a hidden layer is not counted against it.
    */
-  terrainFrameIsSingleOrigin(): boolean {
-    return contributorsShareOneOrigin(integrableClouds(this._clouds.values()));
+  terrainFrameIsSingleOrigin(anchor?: unknown, readIds?: readonly string[]): boolean { // `anchor`: the cloud whose origin the export would use; `readIds`: the layers a run read (else the ones the gather reads now)
+    return anchoredOnReadLayers(readIds ? readIds.map((id) => this._clouds.get(id)) : integrableClouds(this._clouds.values()), anchor);
   }
 
   clouds(): string[] {
@@ -2013,7 +1983,7 @@ export class Viewer {
   /**
    * Gather a flattened (x,y,z interleaved) positions buffer from all
    * loaded static clouds plus resident streaming nodes, for terrain
-   * analysis. Optionally strided down to at most `maxPoints` so a
+   * analysis, only the points an active clip box keeps. Optionally strided down to at most `maxPoints` so a
    * multi-million-point cloud can be analysed synchronously without
    * freezing the UI; the stride is honest because the resulting coverage
    * and confidence reflect exactly the points passed in. Returns null
@@ -2032,6 +2002,8 @@ export class Viewer {
      * that classifies nothing (all class 0, "created, never classified").
      */
     groundIsDerived: boolean;
+    /** Some static source's ground is not the producer's; whether the static sources' ground is the producer's (unset when none gives ground). */
+    nonProducerGround?: boolean; groundFromProducer?: boolean; sourceEpochs?: Readonly<Record<string, number>>; // the class epoch of each loaded layer read
     residentOnly: boolean;
     sampled: boolean;
     totalPoints: number;
@@ -2061,16 +2033,10 @@ export class Viewer {
     let staticPoints = 0;
     let streamingPoints = 0;
     let anyClass = false;
-    // True when ANY contributing cloud's classification came from the viewer's
-    // heuristic classifier rather than its file. Deliberately pessimistic: one
-    // derived source is enough to stop the review panel calling the resulting
-    // ground a producer's survey classification.
-    // Whether any contributing SOURCE actually classifies ground. Asking
-    // instead whether we had attached a derived classification meant a file
-    // with an all-zeros class array — class 0, never classified — read as
-    // "the file classified this", and the review panel announced classified
-    // ground for a scan its own report called unclassified.
-    let sourceGround = false;
+    // The ground is the producer's only when every static source whose class 2
+    // enters the run (inside the clip, when one is on) is the producer's as
+    // delivered. A stream's ground is not counted.
+    const ground: GatherGroundSource[] = [];
     const staticSources: TerrainGatherSource[] = [];
     const alignedClass = (
       cls: ArrayLike<number> | null | undefined,
@@ -2078,14 +2044,12 @@ export class Viewer {
     ): ArrayLike<number> | undefined =>
       cls?.length === pos.length / 3 ? cls : undefined;
     // Match the picker: only visible, unlocked clouds contribute to the surface.
-    for (const { cloud, placement } of integrableClouds(this._clouds.values())) {
+    for (const [id, { cloud, placement }] of integrableEntries(this._clouds)) {
       if (cloud.positions && cloud.positions.length > 0) {
         const cls = analysisClassification(cloud, cloud.positions.length);
-        if (cls) {
-          anyClass = true;
-          if (producerClassifiesGround(cloud, cls)) sourceGround = true;
-        }
-        staticBuffers.push({ pos: cloud.positions, cls, flags: cloud.classificationFlags, placement });
+        if (cls) anyClass = true;
+        staticBuffers.push({ pos: cloud.positions, cls, flags: cloud.classificationFlags, placement, source: cloud });
+        ground.push({ cloud, cls, id, epoch: this._classEpochs.current(id) });
         staticPoints += cloud.positions.length / 3;
         // Resolved CRS (override applied) when wired, else the declared one; layerPoints reads a local PLY/OBJ's own axis.
         staticSources.push({ format: cloud.sourceFormat, crs: this._exportCrsResolver?.(cloud).resolved ?? cloud.metadata?.crs, layerPoints: cloud.positions });
@@ -2099,26 +2063,21 @@ export class Viewer {
       if (decoded.positions && decoded.positions.length > 0) {
         const cls = alignedClass(decoded.classification, decoded.positions);
         if (cls) anyClass = true;
-        streamingBuffers.push({ key, pos: decoded.positions, cls, flags: decoded.classificationFlags });
+        streamingBuffers.push({ key, pos: decoded.positions, cls, flags: decoded.classificationFlags, source: this._streaming?.cloud });
         streamingPoints += decoded.positions.length / 3;
       }
     }
     const totalPoints = staticPoints + streamingPoints;
-    if (totalPoints === 0) { if (noLayerCombines(this._clouds.values())) this.terrainGatherDecline = UNPROVEN_FRAME_REASON; return null; }
+    if (totalPoints === 0) { if (noLayerCombines(this._clouds.values())) this.terrainGatherDecline = unprovenFrameReasonFor([...this._clouds.values()].filter((e) => e.mesh.visible && !e.locked).map((e) => e.compatibility)); return null; }
 
     // Subsample deterministically: static clouds keep their stable Map order and
     // streaming nodes are ordered by octree key, so the same resident set yields
     // the same points regardless of decode/network arrival timing — the exported
     // grade and contour geometry must not drift run-to-run. Striding happens
     // inside so a multi-million-point cloud is never copied whole.
-    const sample = sampleStridedTerrain(
-      staticBuffers,
-      streamingBuffers,
-      totalPoints,
-      maxPoints,
-      anyClass,
-    );
-    if (!sample) return null;
+    const sampled = sampleStridedTerrain(staticBuffers, streamingBuffers, totalPoints, maxPoints, anyClass, { clip: this._clip, onClipEmpty: (cause) => { this.terrainGatherDecline = clipDeclineReason(cause, clipLayersLeftOut(this._clouds.values(), staticBuffers.length, !!this._streaming && !streamOk)); } });
+    if (!sampled) return null;
+    const { clipGround, ...sample } = sampled;
     // `residentOnly` means a PARTIAL stream — only some octree nodes are
     // resident, so the surface assessment must stay a "Preview". Previously
     // this was hard-wired true for ANY streaming scan, so a fully-streamed COPC
@@ -2129,7 +2088,7 @@ export class Viewer {
     // of the WHOLE extent, not a partial one.
     // A partial stream reports resident-only whether or not a static cloud sits
     // beside it: the static half being complete does not complete the streaming
-    // half (audit #8). It clears only once every known octree node is resident,
+    // half. It clears only once every known octree node is resident,
     // i.e. the working set spans the whole cloud.
     const residentOnly = streamingPoints > 0 && !this.profileSeam.fullyResident();
     // Normalise the buffer into the canonical Z-up survey frame BEFORE anything
@@ -2146,7 +2105,7 @@ export class Viewer {
     return {
       // positions, classification, sampled and the Withheld outcome.
       ...sample,
-      groundIsDerived: !sourceGround,
+      ...gatherGroundFacts(ground, clipGround),
       residentOnly,
       totalPoints,
       sourceUpAxis: frame.up,
@@ -2198,8 +2157,8 @@ export class Viewer {
   /** Draw the clip box in the scene (`null` hides it), outside every clip; `active` while the clip is on. */
   setClipOutline(box: BoxBounds | null, active: boolean): void { (this._clipOutline ??= new ClipOutline(this.derivedLayerHost())).show(box, active); }
 
-  /** The visible scan's extent along its up axis in the clip's frame (see `clipFromBoxMeasurement`). */
-  clipVerticalExtent(): VerticalExtent | null { return verticalExtentOf(this.mergedVisibleBounds(true), this._worldUp.z === 1 ? 2 : 1); }
+  /** The visible scans' extent along the up axis in the clip's frame, with the active scan's when it is hidden: the clip is for it (see `clipFromBoxMeasurement`). */
+  clipVerticalExtent(activeId?: string | null): VerticalExtent | null { const a = activeId ? this._clouds.get(activeId) : undefined; const shown = this.mergedVisibleBounds(true); return verticalExtentOf(a && !a.mesh.visible ? mergePlacedBounds([{ bounds: a.cloud.bounds(), placement: a.placement }], shown) : shown, this._worldUp.z === 1 ? 2 : 1); }
 
   /**
    * Glide the camera to the kept volume of a keep-inside clip, so the orbit
@@ -2218,6 +2177,12 @@ export class Viewer {
 
   /** Whether layer `id` is drawn (the clip's counts and Fit to scan cover the drawn layers). */
   isCloudVisible(id: string): boolean { return this._clouds.get(id)?.mesh.visible === true; }
+  /** For a loaded `cloud`: whether its layer is drawn, and its filter test built as picking builds it (undefined when none applies); `elevWorld` in world units. */
+  pointFilterFor(cloud: PointCloud): { shown: boolean; accept: ((index: number) => boolean) | undefined; window: PointFilterWindow; elevWorld: readonly [number, number] | undefined } {
+    const window = this._currentFilterWindow(this._elevLayerOf(cloud));
+    const shown = [...this._clouds.values()].some((e) => e.cloud === cloud && e.mesh.visible);
+    return { shown, accept: buildPointFilterAccept(sourcePositions(cloud), cloud.classification, cloud.intensity, window, cloud.attributeInvalid), window, elevWorld: this._elevFilterWorld };
+  }
 
   /** The clip's exact CPU "kept of total" for every visible layer and for `id`, placed in the project frame. */
   clipKeptCounts(id: string | null): ClipLayerCount[] {
@@ -2233,7 +2198,7 @@ export class Viewer {
     const on = [...this._clouds].filter(([, e]) => e.mesh.visible);
     if (this._streaming || on.length === 0) return null;
     return this._shownMemo.shown([this._clip, this._classFiltered && Array.from(this._classMaskUniform.array as ArrayLike<number>), this._elevFilterWorld, this._elevGpu.isActive(), this._intenFilterEnabled.value, this._intenFilterMin.value, this._intenFilterMax.value],
-      on.map(([k, e]) => ({ key: [k, e.cloud.pointCount, this.classificationEpoch(k), e.placement ?? null], count: Math.trunc(e.cloud.pointCount), accept: () => this._pickAccept(e.cloud.positions, e.cloud.classification, e.cloud.intensity, this._currentFilterWindow(this._elevLayerOf(e.cloud)), accumulatorOffset(e.placement)) })));
+      on.map(([k, e]) => ({ key: [k, e.cloud.pointCount, this.classificationEpoch(k), e.placement ?? null], count: Math.trunc(e.cloud.pointCount), accept: () => this._pickAccept(e.cloud.positions, e.cloud.classification, e.cloud.intensity, this._currentFilterWindow(this._elevLayerOf(e.cloud)), accumulatorOffset(e.placement), e.cloud.attributeInvalid) })));
   }
 
   /** Exclude (or re-include) a cloud from picking / measuring / inspecting. */
@@ -2242,8 +2207,8 @@ export class Viewer {
     if (entry) { entry.locked = locked; this._measure.invalidateSnap(); }
   }
 
-  /** Whether a cloud is currently locked out of picking. */
-  isCloudLocked(id: string): boolean { return this._clouds.get(id)?.locked === true; }
+  /** Whether a cloud is currently locked out of picking. */ isCloudLocked(id: string): boolean { return this._clouds.get(id)?.locked === true; }
+  /** Whether the terrain and routing gather reads this layer; with `shown`, once it is shown and unlocked and the others drawn as `shown` says. */ gatherReads(id: string, shown?: (k: string) => boolean): boolean { return gatherReadsLayer(this._clouds, id, this._streaming ? { id: this._streaming.cloud.id, joins: (n) => this._streamingMayCombine(n) } : null, shown); }
 
   // ─────────────────────────────────────────────────────────────────────────
   // Colour mode & point size
@@ -2745,23 +2710,24 @@ export class Viewer {
   /** Count a frame change on every cloud; derived codes it leaves stale (see CLASS_FRAME_STALE_NOTICE) bump their epoch. */
   invalidateDerivedClassificationsForFrame(): string[] {
     const marked: string[] = [];
-    for (const [id, e] of this._clouds) { e.cloud.markDerivedClassificationFrameInvalid(); if (e.cloud.classificationIsDerived) { this._classEpochs.bump(id); marked.push(id); } }
+    for (const [id, e] of this._clouds) { e.cloud.markDerivedClassificationFrameInvalid(); if (e.cloud.classificationIsDerived) { this._classEpochs.bumpForFrame(id); marked.push(id); } }
     return marked;
   }
 
   /** The cloud's classification edit epoch (0 = never edited). */
   classificationEpoch(id: string): number { return this._classEpochs.current(id); }
+  /** Edits that changed the cloud's codes since it loaded; a frame change alone does not count. */
+  classCodeChanges(id: string): number { return this._classEpochs.codeChanges(id); }
 
   /** Whether a result stamped at `epoch` was invalidated by a later edit. */
-  isClassificationStale(id: string, epoch: number): boolean {
-    return this._classEpochs.isStale(id, epoch);
-  }
+  isClassificationStale(id: string, epoch: number): boolean { return this._classEpochs.isStale(id, epoch); }
 
   /**
    * Globally rewrite every point whose classification is `fromClass` to
    * `toClass`, then refresh the rendered colours if the cloud is showing
    * its classification mode. Returns the change summary (count, etc.).
    * No-op when the cloud doesn't carry classification data.
+   * @internal A test seam: no UI calls it; tests use it as a reference edit.
    */
   swapClassification(id: string, fromClass: number, toClass: number): ClassEditResult {
     const entry = this._clouds.get(id);
@@ -2780,9 +2746,9 @@ export class Viewer {
    * restore) that also moves the codes' provenance, and `method` names the
    * classifier behind derived codes; Undo steps both back exactly.
    */
-  editClassification(id: string, edit: (buf: Uint8Array) => void, to?: ClassState, method?: string): void {
+  editClassification(id: string, edit: (buf: Uint8Array) => void, to?: ClassState, method?: string, run?: DerivedRunMark): void {
     const entry = this._clouds.get(id);
-    const d = entry && recordClassEdit(this._historyFor(id), entry.cloud, edit, to, method);
+    const d = entry && recordClassEdit(this._historyFor(id), entry.cloud, edit, to, method, run);
     if (d) this._afterClassEdit(id, entry);
   }
 
@@ -2795,18 +2761,11 @@ export class Viewer {
 
   /**
    * Re-classify every point whose horizontal projection falls inside the
-   * given polygon to `newClass`. Polygon vertices are in local render
-   * space. Returns the change summary. No-op when the cloud doesn't
-   * carry classification data or the polygon is under-defined.
-   */
-  /**
-   * Edit per-point classification in place inside a polygon. NOTE for whoever
-   * wires this to a UI tool: an in-place class edit changes the bare-earth
-   * surface, but the terrain-core cache keys classification by a SAMPLED hash —
-   * a small edit can miss every sample and serve a stale core on the next
-   * Analyse. The wiring MUST call `clearTerrainCoreCache()` (or the runner's
-   * reset) after a successful edit / undo so the next analysis recomputes.
-   * There is no live caller yet, so this is a precondition, not a current bug.
+   * polygon (local render space) to `newClass`, and return the change summary.
+   * No-op without classification data or with an under-defined polygon. Any
+   * UI that calls it must drop the terrain-core cache after an edit or undo:
+   * the cache keys classes by a sampled hash a small edit can miss.
+   * @internal A test seam: no UI calls it; tests use it as a reference edit.
    */
   reclassifyInPolygon(
     id: string,
@@ -2842,16 +2801,16 @@ export class Viewer {
    * lasso volume selection (same projector + {@link selectByLasso}) but sets
    * classes instead of integrating volume. No-op without classification, a
    * degenerate lasso, or a zero-size canvas. `lasso` is in CSS pixels.
+   * `onlyFrom` limits the edit to points of that class ("Only change").
    */
   reclassifyLasso(
     id: string,
     lasso: ReadonlyArray<{ readonly x: number; readonly y: number }>,
-    newClass: number,
+    newClass: number, onlyFrom?: number,
   ): ClassEditResult {
     const entry = this._clouds.get(id);
-    if (!entry?.cloud.classification || lasso.length < 3) {
-      return { changedCount: 0, pointCount: 0 };
-    }
+    if (!entry?.cloud.classification) return { changedCount: 0, pointCount: 0, ...(entry ? { noClassification: true as const } : {}) };
+    if (lasso.length < 3) return { changedCount: 0, pointCount: 0 };
     const canvas = this._canvas;
     if (!canvas) return { changedCount: 0, pointCount: 0 };
     const w = canvas.clientWidth;
@@ -2882,72 +2841,72 @@ export class Viewer {
         entry.cloud.classification,
         entry.cloud.intensity,
         this._currentFilterWindow(this._elevLayerOf(entry.cloud)),
+        undefined, entry.cloud.attributeInvalid,
       ),
     });
     // The recolour inside is a `once` reason of its own (`filter`): the edit has
     // happened by the time this returns, so `input()`'s holdover cannot be trusted.
     let result: ClassEditResult = { changedCount: 0, pointCount: entry.cloud.pointCount };
-    this.editClassification(id, (buf) => { result = applyIndexReclassify(buf, indices, newClass); });
+    this.editClassification(id, (buf) => { result = applyIndexReclassify(buf, indices, newClass, onlyFrom); });
     return { ...result, hiddenByFilters: inside - indices.length, selectedCount: inside };
   }
 
   /**
-   * Undo the most recent classification edit on this cloud. Returns true on
-   * success, false when there's nothing to undo. Steps back one edit at a
-   * time; a subsequent {@link redoClassification} re-applies it.
+   * Undo the most recent classification edit on this cloud. Returns what the
+   * step moved, or null when there's nothing to undo. Steps back one edit at
+   * a time; a subsequent {@link redoClassification} re-applies it.
    */
-  undoClassification(id: string): boolean {
+  undoClassification(id: string): ClassStepSummary | null {
     const entry = this._clouds.get(id);
     const h = this._classHistory.get(id);
     const d = entry && h && stepClassEdit(h, entry.cloud, 'undo');
-    if (!d) return false;
+    if (!d) return null;
     this._afterClassEdit(id, entry);
-    return true;
+    return classStepSummary(d);
   }
-
   /**
-   * Redo the most recently undone classification edit. Returns true on
-   * success, false when the redo branch is empty (nothing undone, or a fresh
+   * Redo the most recently undone classification edit. Returns what the step
+   * moved, or null when the redo branch is empty (nothing undone, or a fresh
    * edit cleared it).
    */
-  redoClassification(id: string): boolean {
+  redoClassification(id: string): ClassStepSummary | null {
     const entry = this._clouds.get(id);
     const h = this._classHistory.get(id);
     const d = entry && h && stepClassEdit(h, entry.cloud, 'redo');
-    if (!d) return false;
+    if (!d) return null;
     this._afterClassEdit(id, entry);
-    return true;
+    return classStepSummary(d);
   }
 
   classFilterDrawnCount(id: string): number { const a = this._clouds.get(id)?.mesh.geometry.getAttribute('aClass')?.array, m = this._classMaskUniform.array as number[]; return a ? Array.from(a).filter((c) => m[Math.round(c)] !== 0).length : -1; }
   /** Whether the cloud has a classification edit that can be undone. */
   canUndoClassification(id: string): boolean { return this._classHistory.get(id)?.canUndo ?? false; }
-
   /** Whether the cloud has an undone classification edit that can be redone. */
   canRedoClassification(id: string): boolean { return this._classHistory.get(id)?.canRedo ?? false; }
+  /** Whether points were edited by hand since the last clear, derive or restore; and forget a cloud's class undo steps. */ handEditedSinceWholeScan(id: string): boolean { return handEditedSinceWholeScan(this._classHistory.get(id)); } resetClassHistory(id: string): void { this._classHistory.delete(id); }
 
   /**
-   * Attach a DERIVED (heuristic) classification to a cloud that had none and
-   * switch it to classification colours. The codes come from the unsupervised
-   * `deriveClassification` pipeline (run off-thread via `deriveClassificationAsync`).
+   * Attach a DERIVED (heuristic) classification to a cloud, or replace the
+   * codes it holds. The colour mode is left as it is: the user picks Class.
+   * The codes come from `deriveClassification` (run off-thread).
    *
-   * Display, the legend histogram, the GPU class FILTER, and export all read
-   * the derived codes, so this immediately colours the cloud by class, lets the
-   * legend list AND show/hide the derived classes, and flows the codes into LAS
-   * export — all flagged DERIVED via `cloud.classificationIsDerived`.
+   * Display in Class mode, the legend histogram, the GPU class FILTER and
+   * export all read the derived codes, so the legend can list AND show/hide
+   * the derived classes and the codes flow into LAS export, all flagged
+   * DERIVED via `cloud.classificationIsDerived`.
    *
    * Returns false when the id is unknown; throws on a code/point length
    * mismatch (a caller bug worth surfacing, not swallowing).
    */
-  applyDerivedClassification(id: string, codes: Uint8Array, method?: string): boolean {
+  applyDerivedClassification(id: string, codes: Uint8Array, method?: string, run?: DerivedRunMark): boolean {
     const entry = this._clouds.get(id);
     if (!entry) return false;
     const cloud = entry.cloud;
     // Codes already present (source, cleared or an earlier derive) are
     // replaced in place through the undo history, so Undo brings them back.
     // A cloud with none gets the codes as one undoable step, plus `aClass`.
-    if (codes.length === cloud.pointCount && cloud.classification) this.editClassification(id, (buf) => buf.set(codes), 'derived', method);
-    else { recordClassAttach(this._historyFor(id), cloud, codes, method); this._afterClassEdit(id, entry); }
+    if (codes.length === cloud.pointCount && cloud.classification) this.editClassification(id, (buf) => buf.set(codes), 'derived', method, run);
+    else { recordClassAttach(this._historyFor(id), cloud, codes, method, run); this._afterClassEdit(id, entry); }
     return true;
   }
 
@@ -3245,11 +3204,10 @@ export class Viewer {
   }
 
   /**
-   * The first static cloud's intensity min/max, for seeding the intensity-filter
-   * control. Streaming scans the resident chunks. Null when nothing is loaded or
-   * the cloud has no intensity channel. Logic lives in {@link buildColorLegend}.
+   * The scene-wide intensity-filter extent over the visible layers with intensity
+   * (streaming: resident chunks); null when none. See {@link buildColorLegend}.
    */
-  intensityExtent(): { min: number; max: number } | null {
+  intensityExtent(): IntensityExtent | null {
     return this._colorLegend.intensityExtent();
   }
 
@@ -3314,11 +3272,11 @@ export class Viewer {
     if (chunks.length === 0) return null;
     const crs = s.cloud.crs();
     return buildResidentSnapshot(chunks, {
-      origin: s.cloud.renderOrigin,
+      source: s.cloud, origin: s.cloud.renderOrigin,
       name: s.cloud.name,
       sourceFormat,
       sourcePointCount: s.cloud.sourcePointCount ?? undefined,
-      ...(crs ? { metadata: { crs } } : {}),
+      ...snapshotValidity(s.cloud), ...streamedMetadata(s.cloud, crs),
     });
   }
 
@@ -3568,8 +3526,8 @@ export class Viewer {
    *   the stockpile density can be claimed in points/m². Defaults to true; pass
    *   false for an unknown CRS so the density bar can't award HIGH confidence.
    * @param basis - `'through-surfaces'` (the default, and what every lasso
-   *   volume predating this argument was measured on) takes every depth along
-   *   the ray; `'occluded-excluded'` takes only what the camera can see.
+   *   volume predating this argument was measured on) takes every depth over
+   *   the footprint; `'occluded-excluded'` takes only what the camera can see.
    */
   computeLassoVolume(
     lasso: ReadonlyArray<{ readonly x: number; readonly y: number }>,
@@ -3578,7 +3536,7 @@ export class Viewer {
     densityUnitKnown: boolean = true,
     /** `verticalUnitToMetres`; defaults to `lin`. A compound CRS needs both factors. */
     vert: number = lin,
-    basis: LassoSelectionBasis = 'through-surfaces',
+    basis: LassoSelectionBasis = 'through-surfaces', onEmpty?: (reason: LassoEmptyReason) => void,
   ): LassoVolumeReturn | null {
     const canvas = this._canvas;
     if (!canvas) return null;
@@ -3599,22 +3557,22 @@ export class Viewer {
     const out = computeLassoVolumeWalk({
       host: {
         project, unprojectToHeight: makeLassoUnprojector(cam.matrixWorld.elements, cam.projectionMatrixInverse.elements, w, h, [this._worldUp.x, this._worldUp.y, this._worldUp.z]),
-        integrable,
+        integrable, locked: drawnLockedEntries(this._clouds), // read only for why a shape found too few points
         // Each node carries what it shows: a clip binds a stream as a layer.
         streamingParts: this._streaming && this._streamingMayCombine(integrable.length)
           ? streamingLassoParts(this._streaming.renderer.residentChunks(),
             this._clip?.enabled ? (x, y, z) => clipKeepsPoint(this._clip!, [x, y, z]) : null,
             (c) => this._pickAccept(c.positions, c.classification, c.intensity,
-              this._currentFilterWindow(this._primaryElevLayer())) ?? null) : [],
+              this._currentFilterWindow(this._primaryElevLayer()), undefined, c.attributeInvalid) ?? null) : [],
         wasReduced: (cloud) => cloudReduction(cloud) !== undefined, reductionOf: cloudReduction, worldUp: [this._worldUp.x, this._worldUp.y, this._worldUp.z],
         visibilityFor: (entry, stride) => { const clip = this._clip; const c = entry.cloud;
           return lassoVisibilityFilters(clip?.enabled ? (x, y, z) => clipKeepsPoint(clip, [x, y, z]) : null,
             this._pickAccept(sourcePositions(c), c.classification, c.intensity,
-              this._currentFilterWindow(this._elevLayerOf(c))) ?? null, stride); },
+              this._currentFilterWindow(this._elevLayerOf(c)), undefined, c.attributeInvalid) ?? null, stride); },
       },
       lasso: lasso as ReadonlyArray<{ x: number; y: number }>,
       referencePercentile: percentile,
-      basis,
+      basis, onEmpty,
     });
     if (!out) return null;
 
@@ -3631,7 +3589,7 @@ export class Viewer {
       },
       selectedCount: out.selectedCount,
       selectionByCloudId: out.selectionByCloudId, budget: out.budget,
-      polygon3D: out.polygon3D, referenceZ: out.referenceZ, selectionBasis: out.selectionBasis,
+      polygon3D: out.polygon3D, referenceZ: out.referenceZ, footprintBasis: out.footprintBasis, selectionBasis: out.selectionBasis,
     };
   }
 
@@ -3876,38 +3834,36 @@ export class Viewer {
     }
   }
 
-  /**
-   * Switch the active picking tool. Only one tool owns canvas clicks at a
-   * time, so activating one deactivates the others. Navigation input is frozen
-   * while a click-driven tool is active; the live probe is the exception — it
-   * is a passive hover readout, so navigation stays live during it.
-   */
-  /** True while a modal click-to-act tool (measure / inspect / annotate) is
-   *  armed. Probe keeps navigation live, so it does not count. */
+  /** True while measure / inspect / annotate is armed (probe keeps navigation live). `toolMode` is the raw mode. */
   get toolActive(): boolean {
     return this._toolMode === 'measure' || this._toolMode === 'inspect' || this._toolMode === 'annotate';
   }
+  get toolMode(): ToolMode { return this._toolMode; }
+  get toolPaused(): boolean { return this._toolPaused; } // hold Space, or Move view on the pill or the Inspect card
+  /** The camera the scene and its overlays draw through (the clip box's face handles project with it). */ get activeCamera(): THREE.Camera { return this._activeCamera(); }
 
   /**
-   * Hold-Space "re-orient" pause. While paused, a modal tool stays armed but
-   * camera navigation gets pointer input back (orbit / pan / zoom) and canvas
-   * clicks no longer act on the tool — so the user can reposition the view
-   * mid-draw, then release to resume. No-op unless a modal tool is active.
+   * Hold-Space (or Move view) pause: the tool stays armed, navigation gets the
+   * pointer back (orbit, pan, zoom, pinch) and canvas clicks do not act on the
+   * tool, so the view can move mid-draw. No-op unless a modal tool or the lasso is active.
    */
   setToolPaused(paused: boolean): void {
-    if (!this.toolActive || this._toolPaused === paused) return;
+    if (!(this.toolActive || this._toolMode === 'lasso') || this._toolPaused === paused) return;
     this._toolPaused = paused;
-    this._nav.setInputEnabled(paused); this._measure.setNavigationPaused(paused);
-    // Inspect owns its own cursor; measure / annotate use the crosshair.
-    if (paused) this._canvas.style.cursor = 'grab';
-    else if (this._toolMode === 'inspect') this._canvas.style.cursor = '';
-    else this._canvas.style.cursor = 'crosshair';
+    this._nav.setInputEnabled(paused); this._measure.setNavigationPaused(paused); this._canvas.parentElement?.classList.toggle('olv-tool-paused', paused); // the lasso overlay lets presses through
+    this._canvas.style.cursor = paused ? 'grab' : 'crosshair'; // every modal tool picks with the crosshair
+    if (this._toolMode === 'inspect') this._inspect.setMoveView(paused); // Move view shows pressed
   }
 
   onToolModeChange: ((prev: ToolMode, next: ToolMode) => void) | null = null;
+  /**
+   * Switch the active picking tool. Only one tool owns canvas clicks, so
+   * activating one deactivates the others. Navigation freezes while a
+   * click-driven tool is active, except for the passive live probe.
+   */
   private _setToolMode(mode: ToolMode): void {
     if (mode === this._toolMode) return;
-    this._toolPaused = false; this._measure.setNavigationPaused(false);
+    this._toolPaused = false; this._measure.setNavigationPaused(false); this._canvas.parentElement?.classList.remove('olv-tool-paused');
     const prev = this._toolMode; this._toolMode = mode;
     this._measure.setActive(mode === 'measure');
     this._inspect.setActive(mode === 'inspect');
@@ -4773,7 +4729,7 @@ export class Viewer {
     if (foldLod) node = this._lodSize.apply(node, material);
     if (foldElev) node = node.mul(this._elevGpu.maskMultiplier(material));
     if (foldClass) node = node.mul(this._classMaskMultiplier());
-    if (foldInten) node = node.mul(this._intenMaskMultiplier());
+    if (foldInten) node = node.mul(this._intenMaskMultiplier(material));
     if (foldClip) node = node.mul(this._clipGpu.maskMultiplier());
     if (foldFade) node = node.mul(this._fadeMaskMultiplier(material));
     material.sizeNode = node as typeof material.sizeNode;
@@ -4852,17 +4808,15 @@ export class Viewer {
   }
 
   /**
-   * The per-point intensity-mask multiplier (v0.5.6): reads the `aIntensity`
-   * instance attribute, tests it against the inclusive `[min, max]` window, and
-   * resolves to `1` (in range or filter off) or `0` (out of range). Same
-   * `step` + `mix` construction as the elevation mask — no origin shift, since
-   * intensity is a raw scalar compared directly against the window.
+   * Per-point intensity mask: `aIntensity` inside the inclusive window gives 1, outside 0, filter off 1 (step + mix,
+   * like the elevation mask, no origin shift). `aIntenValid` zeroes a missing intensity.
    */
-  private _intenMaskMultiplier(): TslNode {
+  private _intenMaskMultiplier(material: THREE.PointsNodeMaterial): TslNode {
     const inten: TslNode = attribute('aIntensity');
     const lo: TslNode = step(this._intenFilterMin as TslNode, inten); // inten >= min
     const hi: TslNode = step(inten, this._intenFilterMax as TslNode); // inten <= max
-    const inRange: TslNode = lo.mul(hi);
+    let inRange: TslNode = lo.mul(hi);
+    if (this._materialsWithIntenValid.has(material)) inRange = inRange.mul(attribute(INTENSITY_VALID_ATTRIBUTE) as TslNode);
     return mix(float(1), inRange, this._intenFilterEnabled as TslNode);
   }
 
@@ -5405,12 +5359,12 @@ export class Viewer {
         positions: e.decoded.positions,
         depth: e.depth,
         classification: e.decoded.classification,
-        intensity: e.decoded.intensity,
+        intensity: e.decoded.intensity, attributeInvalid: e.decoded.attributeInvalid,
       })),
       [o.x, o.y, o.z],
       [d.x, d.y, d.z],
       anyFilter || this._clip?.enabled
-        ? (node) => this._pickAccept(node.positions, node.classification, node.intensity, filterWindow, [0, 0, 0])
+        ? (node) => this._pickAccept(node.positions, node.classification, node.intensity, filterWindow, [0, 0, 0], node.attributeInvalid)
         : undefined,
     );
     if (!pick) return null;
@@ -5444,15 +5398,6 @@ export class Viewer {
    * it belongs to and its buffer index alongside the position — or null on a
    * miss. Selection minimises the angular miss, so a near and a far point are
    * judged fairly; only a reasonably on-target hit (~within 4°) is accepted.
-   */
-  /**
-   * Build the per-point `accept` predicate that confines a pick to currently-
-   * visible classes — "you can't click a point you can't see". Returns
-   * `undefined` when no class is hidden (the all-visible hot path) or when the
-   * buffer carries no classification, so the caller passes no predicate and the
-   * search runs exactly as it did pre-feature. When a filter is active, the
-   * predicate consults the same 256-entry mask the GPU uses via `classVisibleAt`,
-   * so screen and pick agree point-for-point.
    */
   /**
    * Snapshot the active filter windows (class + elevation + intensity) in the
@@ -5490,8 +5435,9 @@ export class Viewer {
     intensity: ArrayLike<number> | null | undefined,
     window: PointFilterWindow,
     clipOffset?: readonly [number, number, number],
+    attributeInvalid?: ArrayLike<number> | null,
   ): ((index: number) => boolean) | undefined {
-    const accept = buildPointFilterAccept(positions, classification, intensity, window);
+    const accept = buildPointFilterAccept(positions, classification, intensity, window, attributeInvalid);
     // A clipped-away point is not on screen, so a pick (given the buffer's
     // offset into the clip's frame) cannot land on it either.
     return clipOffset ? clipPickAccept(this._clip, positions, clipOffset, accept) : accept;
@@ -5499,7 +5445,7 @@ export class Viewer {
 
   private _pickDetailed(
     ndcX: number,
-    ndcY: number,
+    ndcY: number, withLocked = false, // true: locked layers too, to tell a click on one from empty space
   ): { cloud: PointCloud; index: number; point: THREE.Vector3 } | null {
     this._pickNdc.set(ndcX, ndcY);
     this._syncActiveCamera();
@@ -5511,7 +5457,7 @@ export class Viewer {
     let bestScore = Infinity;
     for (const entry of this._clouds.values()) {
       const { mesh, cloud, locked, placement } = entry;
-      if (!mesh.visible || locked) continue;
+      if (!mesh.visible || (locked && !withLocked)) continue;
       const filterWindow = this._currentFilterWindow(this._elevLayerOf(cloud)); // per-cloud origin
       // Placement fold (float64-transform.md step 3): the ray drops into the
       // layer's source frame, the pick runs over the raw positions unchanged,
@@ -5521,7 +5467,7 @@ export class Viewer {
         cloud.positions,
         [rayO[0], rayO[1], rayO[2]],
         [d.x, d.y, d.z],
-        this._pickAccept(cloud.positions, cloud.classification, cloud.intensity, filterWindow, accumulatorOffset(placement)),
+        this._pickAccept(cloud.positions, cloud.classification, cloud.intensity, filterWindow, accumulatorOffset(placement), cloud.attributeInvalid),
       );
       if (!hit) continue;
       const score = hit.offset / hit.along; // angular miss
@@ -5560,7 +5506,7 @@ export class Viewer {
    * A click while annotating opens the editor on a hit, or reports a clear miss.
    */
   private _handleAnnotateClick(e: MouseEvent, canvas: HTMLCanvasElement): void {
-    if (this._annotate.isEditing) return;
+    if (!this._annotate.acceptsScenePick) return;
     const ndcX = (e.offsetX / canvas.clientWidth) * 2 - 1;
     const ndcY = -(e.offsetY / canvas.clientHeight) * 2 + 1;
     const detailed = this._pickDetailed(ndcX, ndcY);
@@ -5571,15 +5517,16 @@ export class Viewer {
         e.clientX,
         e.clientY,
         this.getCameraState(),
-        annotationGeorefFor(detailed, detailed ? this._exportCrsResolver?.(detailed.cloud)?.name : undefined),
+        detailed ? annotationGeorefFor(detailed, this._exportCrsResolver?.(detailed.cloud)?.name) : streamedAnnotationGeoref(hit, this._streaming?.cloud, this._resolvedActiveCrs?.().name),
       );
     } else {
-      this._annotate.pickMissed();
+      this._annotate.pickMissed(this._pickDetailed(ndcX, ndcY, true) !== null); // a miss over a drawn, locked layer says it is locked
     }
   }
 
   /** While inspecting, a canvas click selects the point under the cursor. */
   private _handleInspectClick(e: MouseEvent, canvas: HTMLCanvasElement): void {
+    if (this._toolMode === 'probe') this.setInspectMode(true);
     const ndcX = (e.offsetX / canvas.clientWidth) * 2 - 1;
     const ndcY = -(e.offsetY / canvas.clientHeight) * 2 + 1;
     const hit = this._pickDetailed(ndcX, ndcY);
@@ -5597,8 +5544,7 @@ export class Viewer {
       this._organized.publishPick(undefined, 0);
       return;
     }
-    this._inspect.showPoint(null, null);
-    this._organized.publishPick(undefined, 0);
+    this._inspect.showPoint(null, null, this._pickDetailed(ndcX, ndcY, true) !== null); // a miss keeps the current pick; over a drawn, locked layer it says it is locked
   }
 
   /**
@@ -5651,21 +5597,21 @@ export class Viewer {
     point: THREE.Vector3;
     streamingRefining: boolean;
   }): PointInfo {
-    const { decoded, index, point, streamingRefining } = hit;
+    const { decoded, index, point, streamingRefining } = hit, flags = decoded.attributeInvalid?.[index] ?? 0;
     const cloud = this._streaming?.cloud;
     const origin: [number, number, number] = cloud ? cloud.renderOrigin : [0, 0, 0];
-    const rgb: [number, number, number] | null = decoded.rgb
+    const rgb: [number, number, number] | null = decoded.rgb && (flags & 1) === 0
       ? [decoded.rgb[index * 3], decoded.rgb[index * 3 + 1], decoded.rgb[index * 3 + 2]]
       : null;
     const nrm = decoded.normals; // a `.pnts` tile can state them; LAS never does
     return makePointInfo({
       geographicHorizontal: this._inspectGeographicHorizontal,
-      layer: cloud ? cloud.name : 'COPC',
+      layer: cloud ? cloud.name : 'COPC', pointFormat: cloud?.pointFormat,
       index,
       local: [point.x, point.y, point.z],
       origin,
       distance: this._camera.position.distanceTo(point),
-      intensity: decoded.intensity ? decoded.intensity[index] : null,
+      intensity: decoded.intensity && (flags & 2) === 0 ? decoded.intensity[index] : null,
       classification: decoded.classification ? decoded.classification[index] : null,
       rgb,
       returnNumber: decoded.returnNumber ? decoded.returnNumber[index] : undefined,

@@ -1,0 +1,67 @@
+{
+  "version": "1.0.0",
+  "dataType": "binary",
+  "hierarchyType": "json",
+  "span": 128,
+  "points": 3,
+  "bounds": [
+    0,
+    0,
+    0,
+    128,
+    128,
+    128
+  ],
+  "boundsConforming": [
+    0.1,
+    0.1,
+    10,
+    0.3,
+    0.3,
+    100
+  ],
+  "schema": [
+    {
+      "name": "X",
+      "type": "signed",
+      "size": 4,
+      "scale": 0.01
+    },
+    {
+      "name": "Y",
+      "type": "signed",
+      "size": 4,
+      "scale": 0.01
+    },
+    {
+      "name": "Z",
+      "type": "signed",
+      "size": 4,
+      "scale": 0.01
+    },
+    {
+      "name": "Classification",
+      "type": "unsigned",
+      "size": 1
+    },
+    {
+      "name": "ClassFlags",
+      "type": "unsigned",
+      "size": 1
+    },
+    {
+      "name": "Intensity",
+      "type": "unsigned",
+      "size": 2,
+      "scale": 2,
+      "offset": 10
+    },
+    {
+      "name": "GpsTime",
+      "type": "float",
+      "size": 8,
+      "scale": 0.5,
+      "offset": 1000
+    }
+  ]
+}

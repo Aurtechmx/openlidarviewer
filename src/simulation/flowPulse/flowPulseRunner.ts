@@ -56,8 +56,9 @@ import { terrainDtmToFlowGrid, type HorizontalScale, type InterpolatedPolicy } f
 import { basisLimitations, mayReportMetricArea } from '../simulationInputBasis';
 import { sealRunRecord, type FieldSimulationRunRecord } from '../simulationRunRecord';
 import type { FlowGrid } from './flowTypes';
-import type { SimulationInputBasis } from '../simulationInputBasis';
+import type { SimulationCoverage, SimulationInputBasis } from '../simulationInputBasis';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
+import { UNIT_FACTORS } from '../../units/units';
 
 /** Whether depressions are left as they are, or filled into a second surface. */
 export type FlowConditioning = 'raw' | 'priority-flood';
@@ -108,7 +109,9 @@ export interface FlowPulseResult {
 export interface FlowSummary {
   readonly cells: number;
   readonly readableCells: number;
+  /** D8 sinks on the raw terrain, whichever surface the run routed over. */
   readonly sinkCount: number;
+  /** Flats left unresolved on the routed surface. */
   readonly flatCount: number;
   readonly outletCount: number;
   /** Largest upstream cell count on the grid. */
@@ -153,7 +156,7 @@ export interface FlowPulseParams {
   /** The caller's declaration about Withheld points behind the DTM. */
   readonly withheldExcluded: boolean | null;
   /** The caller's declaration of how much of the source the DTM read; absent leaves the grid's own. */
-  readonly inputCoverage?: DtmGrid['coverageMode'];
+  readonly inputCoverage?: SimulationCoverage;
 }
 
 /**
@@ -229,6 +232,12 @@ export function runFlowPulse(
    * caller that has not resolved one still gets an honest sentence.
    */
   verticalUnitLabel: 'm' | 'ft' | 'units' = 'units',
+  /**
+   * Metres per vertical unit, for the depression storage figure. Defaults
+   * from the label: 1 for metres, the international foot for feet, and null
+   * (storage withheld) for unresolved units.
+   */
+  verticalToMetres: number | null = verticalUnitLabel === 'm' ? 1 : verticalUnitLabel === 'ft' ? UNIT_FACTORS.M_PER_FT : null,
 ): FlowPulseResult | FlowRefusal {
   if (!dtm) {
     return {
@@ -260,7 +269,7 @@ export function runFlowPulse(
     ...(params.inputCoverage ? { coverage: params.inputCoverage } : {}),
   });
 
-  if (basis.measuredCells === 0) {
+  if (basis.readableCells === 0) {
     return {
       ok: false, code: 'NO_VALID_CELL',
       reason: params.interpolated === 'block'
@@ -285,7 +294,7 @@ export function runFlowPulse(
   // Always over the UNCONDITIONED grid: see depressionInventory.ts on why the
   // sink count and depression catalogue describe the raw terrain regardless
   // of which surface this run routed over.
-  const depressions = depressionInventory(grid, conditioned, filled, areaResolved);
+  const depressions = depressionInventory(grid, conditioned, filled, areaResolved, verticalUnitLabel === 'units' ? null : verticalToMetres);
 
   let maxUpstream = 0;
   for (const upstream of accumulation.upstreamCells) {
@@ -294,8 +303,11 @@ export function runFlowPulse(
 
   const summary: FlowSummary = {
     cells,
-    readableCells: basis.measuredCells,
-    sinkCount: routed.sinkCount,
+    readableCells: basis.readableCells,
+    // Sinks on the raw terrain whatever surface the run routed over, as the
+    // inventory counts them (docs/terrain-flow-pulse.md): on a conditioned run
+    // the routed count only says that conditioning worked.
+    sinkCount: depressions.sinkCount,
     flatCount: routed.flatCount,
     outletCount: routed.outletCount,
     maxUpstreamCells: maxUpstream,

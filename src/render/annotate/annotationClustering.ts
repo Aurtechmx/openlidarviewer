@@ -176,19 +176,23 @@ export function describeAnnotationGroups(items: readonly ClusterableAnnotation[]
 
 /**
  * Suggest a spatial cell size from the spread of the annotations themselves —
- * roughly a fifth of the largest horizontal extent, so a site with notes spread
- * across it resolves into a handful of areas rather than one blob or one
- * cluster each. Returns `MIN_CELL` when there is nothing to measure.
+ * roughly a fifth of the largest extent along any axis, so a site with notes
+ * spread across it resolves into a handful of areas rather than one blob or one
+ * cluster each. Every axis is read because the local frame may be Y-up (phone
+ * and mesh scans) as well as Z-up, and the cells are cubes over all three.
+ * Returns `MIN_CELL` when there is nothing to measure.
  */
 export function suggestCellSize(annotations: readonly ClusterableAnnotation[]): number {
   if (annotations.length < 2) return MIN_CELL;
-  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  const min = [Infinity, Infinity, Infinity];
+  const max = [-Infinity, -Infinity, -Infinity];
   for (const a of annotations) {
-    if (a.localPosition.x < minX) minX = a.localPosition.x;
-    if (a.localPosition.x > maxX) maxX = a.localPosition.x;
-    if (a.localPosition.y < minY) minY = a.localPosition.y;
-    if (a.localPosition.y > maxY) maxY = a.localPosition.y;
+    const p = [a.localPosition.x, a.localPosition.y, a.localPosition.z];
+    for (let k = 0; k < 3; k++) {
+      if (p[k]! < min[k]!) min[k] = p[k]!;
+      if (p[k]! > max[k]!) max[k] = p[k]!;
+    }
   }
-  const extent = Math.max(maxX - minX, maxY - minY);
+  const extent = Math.max(max[0]! - min[0]!, max[1]! - min[1]!, max[2]! - min[2]!);
   return extent > MIN_CELL ? extent / 5 : MIN_CELL;
 }

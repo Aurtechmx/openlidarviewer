@@ -252,6 +252,53 @@ describe('openConfirm', () => {
   });
 });
 
+describe('openConfirm button roles', () => {
+  async function openWith(extra: Record<string, unknown>) {
+    const { openConfirmChoice } = await import('../src/ui/Modal');
+    void openConfirmChoice({ title: 'Confirm', message: 'Proceed?', ...extra });
+    return BODY.children[BODY.children.length - 1];
+  }
+  const has = (n: FakeEl | null, c: string): boolean => n!.classList.contains(c);
+
+  it('draws the confirm button as the one bright button and Cancel as quiet text', async () => {
+    const backdrop = await openWith({});
+    const ok = backdrop.find('olv-confirm-ok');
+    const cancel = backdrop.find('olv-confirm-cancel');
+    expect(has(ok, 'olv-lt-go')).toBe(true);
+    expect(has(cancel, 'olv-lt-quiet')).toBe(true);
+    expect(has(cancel, 'olv-lt-go')).toBe(false);
+    expect(has(ok, 'is-risk')).toBe(false);
+  });
+
+  it('draws a risky confirm as amber quiet text and Cancel as the bright button', async () => {
+    const backdrop = await openWith({ risk: true });
+    const ok = backdrop.find('olv-confirm-ok');
+    const cancel = backdrop.find('olv-confirm-cancel');
+    expect(has(ok, 'olv-lt-quiet')).toBe(true);
+    expect(has(ok, 'is-risk')).toBe(true);
+    expect(has(ok, 'olv-lt-go')).toBe(false);
+    expect(has(cancel, 'olv-lt-go')).toBe(true);
+  });
+
+  it('gives the bright button to the alternate choice of a risky dialog', async () => {
+    const backdrop = await openWith({ risk: true, alternateLabel: 'Save session first' });
+    const alt = backdrop.find('olv-confirm-alternate');
+    const cancel = backdrop.find('olv-confirm-cancel');
+    expect(has(alt, 'olv-lt-go')).toBe(true);
+    expect(cancel).not.toBe(alt);
+    expect(has(cancel, 'olv-lt-quiet')).toBe(true);
+    expect(has(cancel, 'olv-lt-go')).toBe(false);
+    expect(has(backdrop.find('olv-confirm-ok'), 'is-risk')).toBe(true);
+  });
+
+  it('keeps the button order and the focus on Cancel whatever the roles', async () => {
+    const backdrop = await openWith({ risk: true, alternateLabel: 'Save session first' });
+    const actions = backdrop.find('olv-confirm-actions')!;
+    expect(actions.children.map((c) => c.textContent)).toEqual(['Cancel', 'Save session first', 'Continue']);
+    expect(backdrop.find('olv-confirm-cancel')!.focused).toBe(true);
+  });
+});
+
 describe('openModal over another dialog', () => {
   it('one Escape dismisses the confirm on top and leaves the dialog underneath open', async () => {
     const { wireDialogA11y, openConfirm } = await import('../src/ui/Modal');

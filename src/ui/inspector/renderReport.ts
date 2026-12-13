@@ -31,7 +31,9 @@ function reportRow(row: AnalysisRow, truncate = false): HTMLElement {
   // append the scope provenance after the value so no filtered readout is
   // shown unqualified. A full / absent scope yields an empty stamp and the
   // row renders exactly as it did before class scoping existed.
-  const stamp = row.scope ? scopeStamp(row.scope, classificationLabel) : '';
+  // The classes are named under the format the scope was taken with, when the scan declares one.
+  const format = row.scope?.kind === 'subset' ? row.scope.format : undefined;
+  const stamp = row.scope ? scopeStamp(row.scope, (code) => classificationLabel(code, format)) : '';
   // Truncated declared values keep the verbatim text in the tooltip.
   const valueProps: Parameters<typeof el>[1] = { className: 'olv-report-value' };
   // The figures behind a value (a p-value, a ratio, a count) ride the hover text.

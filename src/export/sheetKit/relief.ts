@@ -25,7 +25,7 @@ export interface ReliefGrid {
   readonly cellY: number;
 }
 
-export interface ReliefLight {
+interface ReliefLight {
   /** Compass azimuth of the light, degrees clockwise from grid north. */
   readonly azimuthDeg: number;
   /** Altitude above the horizon, degrees. */
@@ -140,7 +140,7 @@ export function reliefExaggeration(g: ReliefGrid): number {
   return Math.min(8, Math.max(1, 0.1 / ratio));
 }
 
-export interface ReliefRaster {
+interface ReliefRaster {
   readonly width: number;
   readonly height: number;
   /** RGBA, row 0 at the TOP (north), ready for a PNG encoder. Cells without ground are transparent. */

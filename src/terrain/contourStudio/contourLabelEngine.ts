@@ -42,6 +42,8 @@ export interface ContourLabelAudit {
   readonly suppressedByScale: number;
 }
 
+export interface LabelBox { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number }
+
 export interface LabelEngineParams {
   /** Sheet bounds in map units. */
   readonly page: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
@@ -69,12 +71,20 @@ export interface LabelEngineParams {
    * Unset ⇒ the single-best-run behaviour (one label per contour) is unchanged.
    */
   readonly repeatEveryLen?: number;
+  /** Boxes (map units) already taken on the sheet, such as a spot height, that no label may cover. */
+  readonly taken?: readonly LabelBox[];
+  /**
+   * Least clear space (map units) between a new label's footprint and any
+   * placed label or taken box, in every direction. A label that cannot keep
+   * it is dropped. 0 or unset: labels need only not overlap.
+   */
+  readonly minGap?: number;
   /** Elevation → label text. Default: the number as-is. Inject a locale format. */
   readonly formatValue?: (value: number) => string;
 }
 
 type Pt = [number, number];
-interface Box { minX: number; minY: number; maxX: number; maxY: number }
+type Box = LabelBox;
 
 function supportOf(f: ContourFeature): LabelSupport {
   if (f.grade === 'solid') return 'measured';
@@ -87,6 +97,39 @@ function polylineLength(pts: ReadonlyArray<Pt>): number {
   for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
   return len;
 }
+
+/**
+ * The polyline resampled at a fixed spacing along its length. A contour traced
+ * on a grid steps at up to 90° every cell; measured over a chord of a few cells
+ * those steps are not bends, so curvature is judged on this resampled line.
+ * Every resampled point lies on the original line.
+ */
+function resample(pts: ReadonlyArray<Pt>, step: number): Pt[] {
+  if (pts.length < 2 || !(step > 0)) return pts.slice() as Pt[];
+  const total = polylineLength(pts);
+  const n = Math.max(1, Math.round(total / step));
+  if (n >= pts.length - 1) return pts.slice() as Pt[];
+  // One forward walk: the targets only grow, so the segment cursor never moves
+  // back. Same arithmetic as pointAtFraction, in linear time.
+  const out: Pt[] = [];
+  let i = 1;
+  let acc = 0;
+  let segLen = Math.hypot(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1]);
+  for (let k = 0; k <= n; k++) {
+    const target = total * (k / n);
+    while (acc + segLen < target && i < pts.length - 1) {
+      acc += segLen;
+      i++;
+      segLen = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    }
+    const t = segLen === 0 ? 0 : (target - acc) / segLen;
+    out.push([pts[i - 1][0] + t * (pts[i][0] - pts[i - 1][0]), pts[i - 1][1] + t * (pts[i][1] - pts[i - 1][1])]);
+  }
+  return out;
+}
+
+/** Spacing for the curvature test: a quarter of the straight run a label needs. */
+const RESAMPLE_SHARE = 0.25;
 
 /** Turning angle (radians) at interior vertex i — 0 is straight. */
 function turnAt(pts: ReadonlyArray<Pt>, i: number): number {
@@ -211,8 +254,8 @@ function labelBox(x: number, y: number, w: number, h: number, angle: number): Bo
   const bw = w * c + h * s, bh = w * s + h * c;
   return { minX: x - bw / 2, minY: y - bh / 2, maxX: x + bw / 2, maxY: y + bh / 2 };
 }
-function overlaps(a: Box, b: Box): boolean {
-  return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+function overlaps(a: Box, b: Box, gap = 0): boolean {
+  return a.minX - gap < b.maxX && a.maxX + gap > b.minX && a.minY - gap < b.maxY && a.maxY + gap > b.minY;
 }
 function withinEdge(b: Box, page: LabelEngineParams['page'], margin: number): boolean {
   return b.minX >= page.minX + margin && b.minY >= page.minY + margin && b.maxX <= page.maxX - margin && b.maxY <= page.maxY - margin;
@@ -225,7 +268,8 @@ export function placeContourLabels(
 ): { labels: PlacedLabel[]; audit: ContourLabelAudit } {
   const fmt = params.formatValue ?? String;
   const placed: PlacedLabel[] = [];
-  const placedBoxes: Box[] = [];
+  const placedBoxes: Box[] = [...(params.taken ?? [])];
+  const gap = params.minGap != null && params.minGap > 0 ? params.minGap : 0;
   let candidates = 0, suppressedByCollision = 0, suppressedByCurvature = 0;
   let suppressedBySupport = 0, suppressedByPageEdge = 0, suppressedByScale = 0;
 
@@ -249,7 +293,8 @@ export function placeContourLabels(
     if (params.repeatEveryLen && params.repeatEveryLen > 0) {
       const support = supportOf(f);
       if (support === 'unsupported') { suppressedBySupport++; continue; }
-      const positions = runPlacements(f.coordinates, params.minStraightLen, params.maxCurvature, params.repeatEveryLen);
+      const line = resample(f.coordinates, params.minStraightLen * RESAMPLE_SHARE);
+      const positions = runPlacements(line, params.minStraightLen, params.maxCurvature, params.repeatEveryLen);
       if (positions.length === 0) { suppressedByCurvature++; continue; }
       candidates++;
       const text = fmt(f.value);
@@ -258,14 +303,14 @@ export function placeContourLabels(
         if (params.maxLabels != null && placed.length >= params.maxLabels) break;
         const box = labelBox(pos.x, pos.y, w, params.labelHeight, pos.angle);
         if (!withinEdge(box, params.page, params.edgeMargin)) { suppressedByPageEdge++; continue; }
-        if (placedBoxes.some((b) => overlaps(b, box))) { suppressedByCollision++; continue; }
+        if (placedBoxes.some((b) => overlaps(b, box, gap))) { suppressedByCollision++; continue; }
         placed.push({ value: f.value, text, x: pos.x, y: pos.y, angle: pos.angle, support, isIndex: f.isIndex });
         placedBoxes.push(box);
       }
       continue;
     }
 
-    const run = bestRun(f.coordinates, params.minStraightLen, params.maxCurvature);
+    const run = bestRun(resample(f.coordinates, params.minStraightLen * RESAMPLE_SHARE), params.minStraightLen, params.maxCurvature);
     if (!run) { suppressedByCurvature++; continue; }
     candidates++;
 
@@ -277,7 +322,7 @@ export function placeContourLabels(
     const box = labelBox(run.x, run.y, Math.max(1, text.length) * params.charWidth, params.labelHeight, run.angle);
 
     if (!withinEdge(box, params.page, params.edgeMargin)) { suppressedByPageEdge++; continue; }
-    if (placedBoxes.some((b) => overlaps(b, box))) { suppressedByCollision++; continue; }
+    if (placedBoxes.some((b) => overlaps(b, box, gap))) { suppressedByCollision++; continue; }
 
     placed.push({ value: f.value, text, x: run.x, y: run.y, angle: run.angle, support, isIndex: f.isIndex });
     placedBoxes.push(box);

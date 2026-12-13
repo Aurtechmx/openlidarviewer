@@ -111,7 +111,7 @@ export function assertTerrainAccessGrid(grid: TerrainAccessGrid): void {
  * interface requires the caller to state.
  */
 export interface TerrainAccessProfile {
-  /** Human label for the profile, e.g. "Illustrative — confirm for your platform". */
+  /** Human label for the profile, e.g. "Site ATV, March". */
   readonly name: string;
   /** Rise/run tangent. A move whose longitudinal grade exceeds this is blocked. */
   readonly maxLongitudinalGrade: number;

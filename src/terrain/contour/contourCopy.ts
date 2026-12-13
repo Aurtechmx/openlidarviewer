@@ -22,6 +22,7 @@
 
 import { EVIDENCE_THRESHOLDS, type ContourDisplayGrade } from '../ground/cellConfidence';
 import type { IntervalOption, IntervalGateResult } from './intervalGate';
+import { verticalUnitSuffix } from '../../units/units';
 import type { ClassificationScope } from '../validate/ValidationReport';
 
 /** Plain-language names for the Analyse features. */
@@ -62,26 +63,26 @@ export const WHAT_THIS_ANSWERS: ReadonlyArray<string> = [
  */
 export const METRIC_TOOLTIPS = {
   rmse:
-    'RMSE — the typical vertical error of the surface, measured against ' +
-    'withheld ground checks.',
+    'RMSE: the typical vertical error at held-out scan points, not ' +
+    'independent check points.',
   nva:
-    'NVA-style (hold-out) — the ASPRS 2014 non-vegetated vertical accuracy ' +
-    'FORMULA (1.96 × RMSEz) applied to internally withheld ground points, ' +
-    'NOT independent survey checkpoints.',
+    'NVA-style (hold-out): the ASPRS 2014 non-vegetated vertical accuracy ' +
+    'formula (1.96 × RMSEz) applied to internally withheld ground points, ' +
+    'not independent survey checkpoints.',
   vva:
-    'VVA-style (hold-out) — the ASPRS vegetated vertical accuracy FORMULA ' +
-    '(95th percentile), computed over ALL hold-out residuals, NOT ' +
+    'VVA-style (hold-out): the ASPRS vegetated vertical accuracy formula ' +
+    '(95th percentile), computed over all hold-out residuals, not ' +
     'vegetated-class checkpoints.',
   densityReference:
-    'USGS density reference — which 3DEP nominal-pulse-density floor the ' +
-    'measured GROUND-return density clears, as context only. Ground-return ' +
+    'USGS density reference: which 3DEP nominal-pulse-density floor the ' +
+    'measured ground-return density clears, as context only. Ground-return ' +
     'density is not nominal pulse density (NPD/ANPD), so this is a reference ' +
     'threshold, never a USGS 3DEP quality-level determination.',
   crs:
-    'CRS — coordinate reference system; exports are not georeferenced ' +
+    'CRS: coordinate reference system; exports are not georeferenced ' +
     'without it.',
   verticalDatum:
-    'Vertical datum — the elevation reference; without it, heights are ' +
+    'Vertical datum: the elevation reference; without it, heights are ' +
     'not tied to a known zero.',
 } as const;
 
@@ -157,7 +158,7 @@ function scopeWords(scope: ClassificationScope): string {
 export const GRADE_MEANING: Record<ContourDisplayGrade, string> = {
   solid: 'high-confidence terrain (firm line)',
   dashed: 'lower-confidence terrain (dashed)',
-  gap: 'no reliable data — shown as a break',
+  gap: 'no reliable data: shown as a break',
 };
 
 /**
@@ -229,10 +230,26 @@ export function formatHonestValue(p: HonestValueParams): HonestValueDisplay {
   };
 }
 
+/**
+ * The unit an interval option is written in: the gate's candidates are in the
+ * scan's source vertical unit, so a foot scan reads 'ft'. When the scale is not
+ * known it reads '(vertical unit unverified)', as the map sheet notes do,
+ * never a guessed 'm'.
+ */
+export function intervalOptionUnit(verticalUnitToMetres: number | null | undefined): string {
+  return verticalUnitSuffix(verticalUnitToMetres).trim();
+}
+
+/**
+ * Why the contour line exports are off when a run drew no contour lines. The
+ * Analyse panel's Export lanes and Contour Studio both say this.
+ */
+export const NO_CONTOUR_LINES = 'No contour lines were drawn, so there are none to export.';
+
 /** Plain-language line for one interval option from the gate. */
 export function describeIntervalOption(option: IntervalOption, unit = 'm'): string {
   if (option.supported) return `${option.intervalM} ${unit} contours`;
-  return `${option.intervalM} ${unit} — unavailable (${option.reason})`;
+  return `${option.intervalM} ${unit}: unavailable (${option.reason})`;
 }
 
 /** Plain-language recommendation from a full gate result. */

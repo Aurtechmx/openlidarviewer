@@ -135,10 +135,16 @@ test('P2: a malformed EPSG is refused with its message', async ({ page }, info) 
   await j.step('type 4326junk into Target EPSG', async () => {
     await panel.locator('.olv-bc-pill', { hasText: 'Assign EPSG' }).click();
     await panel.locator('.olv-bc-field', { hasText: 'Target EPSG' }).locator('input').fill('4326junk');
+    const msg = 'The target EPSG must be a whole number such as 32614, or EPSG:32614.';
+    // Export is marked unavailable, with the reason under the summary that describes it.
+    const convert = panel.locator('.olv-bc-convert');
+    await expect(convert).toHaveAttribute('aria-disabled', 'true');
+    await expect(panel.locator('#olv-export-summary-note')).toHaveText(msg);
+    // The export makes the same check when pressed anyway, and writes nothing.
     let fired = false;
     page.once('download', () => { fired = true; });
-    await panel.locator('.olv-bc-convert').click();
-    await expect(panel.locator('.olv-export-status')).toHaveText('The target EPSG must be a whole number such as 32614, or EPSG:32614.');
+    await convert.click({ force: true });
+    await expect(panel.locator('.olv-export-status')).toHaveText(msg);
     expect(fired).toBe(false);
   });
 });

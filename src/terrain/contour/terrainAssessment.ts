@@ -54,11 +54,21 @@
  */
 
 import type { AnalyseContoursResult } from './analyseContours';
+import { analysedEveryPointRead, isSampledBasis, type AnalysedBasis } from '../export/analysedBasis';
+
+/**
+ * What the assessment says of a surface built from the resident nodes of a
+ * stream that has not all arrived. Every product drawn from that surface
+ * carries the same sentence, the contours in the 3D scene among them.
+ */
+export const PARTIAL_STREAM_REASON =
+  'Preliminary: only the streamed-in part of the scan has been analysed so far. Let the full cloud stream in, then re-run for a final assessment.';
 import {
   deriveReadiness,
   joinReasons,
   type SurfaceTier,
   type ReadinessTier,
+  type ReadinessGap,
 } from '../quality/readinessEngine';
 
 /**
@@ -93,6 +103,8 @@ export interface TerrainAssessment {
    * (e.g. "vertical datum unknown") or the surface limitation. '' when Ready.
    */
   readonly exportReason: string;
+  /** What holds export below Ready (CRS, datum, surface), as codes; empty when Ready or Blocked. */
+  readonly exportGaps?: readonly ReadinessGap[];
   /** 0..100, folded in from the composite quality score (single source of truth). */
   readonly score: number;
   /**
@@ -168,17 +180,39 @@ function describeCoverage(mode: string): { value: string; rating: SupportingMetr
  * The supporting metrics with "Scan scope" restated for a display sample. The
  * grid reports 'full' whenever it spans the extent, but a load that held only
  * a sample of the file did not read every point; `sampled` is that fact, from
- * the analysed basis (`isSampledBasis`). A full read returns `metrics` as is.
+ * the analysed basis ({@link scanScopeOf}), and `sampleLabel` its word. A full
+ * read returns `metrics` as is.
+ *
+ * `densityOnSample` is the fitness verdict's own test for a density stated
+ * from a sample. That density is stated, not graded, so its chip takes the
+ * neutral rating instead of a colour the verdict does not give it.
  */
 export function scopeForSampledBasis(
   metrics: ReadonlyArray<SupportingMetric>,
   sampled: boolean,
   sampleLabel = 'display sample',
+  densityOnSample = sampled,
 ): ReadonlyArray<SupportingMetric> {
-  if (!sampled) return metrics;
-  return metrics.map((m) =>
-    m.label === 'Scan scope' && m.value === 'full' ? { label: m.label, value: sampleLabel, rating: 'fair' } : m,
-  );
+  if (!sampled && !densityOnSample) return metrics;
+  return metrics.map((m) => {
+    if (sampled && m.label === 'Scan scope' && m.value === 'full') return { label: m.label, value: sampleLabel, rating: 'fair' };
+    if (densityOnSample && m.label === 'Ground density' && m.rating !== 'unknown') return { ...m, rating: 'unknown' };
+    return m;
+  });
+}
+
+/**
+ * The word the "Scan scope" chip takes for a run's analysed basis, or null
+ * when the grid's own word stands. A display sample, a drawn area and a full
+ * load analysed on a sample say so. A truncated file is not a sample of the
+ * file: the chip names it, and a sample unless the run analysed every point
+ * read, as the Contour Studio claim line does.
+ */
+export function scanScopeOf(basis: AnalysedBasis | null | undefined): string | null {
+  if (basis?.coverage === 'partial' && !basis.area) return analysedEveryPointRead(basis) ? 'truncated file' : 'truncated file, analysis sample';
+  const analysisSample = basis?.coverage === 'full' && isSampledBasis(basis);
+  if (basis?.coverage !== 'sampled' && !analysisSample) return null;
+  return basis?.area ? 'drawn area' : analysisSample ? 'full load, analysis sample' : 'display sample';
 }
 
 /** Band a metric where a HIGHER value is better into good/fair/poor. NaN → 'poor'. */
@@ -209,6 +243,11 @@ export function bandLow(v: number, goodMax: number, fairMax: number): Supporting
  * surface is Good AND CRS + vertical datum are known, else Preview (with a reason
  * naming the gap). Export availability downstream keys off THIS axis.
  */
+/** Why a run on SMRF ground sits below Good; the Terrain panel's wording. */
+export const GROUND_FROM_SMRF_CAP = "ground for this run came from the SMRF filter, not the producer's class 2, so the surface carries lower confidence than one built from producer ground";
+/** The same caveat as one sentence, for the Dataset Story. */
+export const GROUND_FROM_SMRF_NOTE = 'G' + GROUND_FROM_SMRF_CAP.slice(1) + '.';
+
 export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessment {
   const q = result.quality;
   const qs = result.qualityScore;
@@ -278,6 +317,11 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
   if (Number.isFinite(groundRatio) && groundRatio < LOW_GROUND_RATIO) {
     status = capStatus(status, 'Preview');
   }
+  // Ground the run derived with SMRF, not the producer's class 2, carries
+  // lower confidence: the same review level the Terrain panel gives it, so the
+  // report and the Dataset Story cannot call it Good.
+  const groundFromSmrf = result.execution?.ground.source === 'smrf';
+  if (groundFromSmrf) status = capStatus(status, 'Preview');
 
   // ── supporting metrics (real values, each with a plain rating) ────────
   const cov = describeCoverage(coverageMode);
@@ -289,13 +333,18 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
     // the two distinct.
     { label: 'Scan scope', value: cov.value, rating: cov.rating },
     {
+      // On a still-streaming scan the density is of the points loaded so far,
+      // not of the file, so it is labelled that way and not graded: a coarse
+      // first load must not read as a sparse survey.
       label: 'Ground density',
       value:
-        densityInMetres != null && densityInMetres > 0
-          ? `${densityInMetres.toFixed(1)} pts/m²`
-          : 'unknown',
-      rating:
         densityInMetres == null || densityInMetres <= 0
+          ? 'unknown'
+          : coverageMode === 'resident-only'
+            ? `${densityInMetres.toFixed(1)} pts/m² in loaded points`
+            : `${densityInMetres.toFixed(1)} pts/m²`,
+      rating:
+        densityInMetres == null || densityInMetres <= 0 || coverageMode === 'resident-only'
           ? 'unknown'
           : bandHigh(densityInMetres, 2, LOW_DENSITY_PER_M2),
     },
@@ -330,7 +379,7 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
     },
     {
       label: 'CRS',
-      value: crsKnown ? (crs as string) : 'unknown',
+      value: crsKnown ? (crs as string) : result.dtm.localFrameName ? `local frame ${result.dtm.localFrameName}` : 'unknown',
       rating: crsKnown ? 'good' : 'unknown',
     },
     {
@@ -374,17 +423,17 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
   const limiters: string[] = [];
   if (status === 'Blocked') {
     reason = noUsableDtm
-      ? 'No usable bare-earth surface — too little measured ground to contour.'
+      ? 'No usable bare-earth surface: too little measured ground to contour.'
       : (gateReason ?? 'The quality gate blocked this surface for terrain products.');
   } else if (status === 'Good') {
-    reason = `${pctStr(1 - interpFrac)} measured ground — the surface passes the quality gate.`;
+    reason = `${pctStr(1 - interpFrac)} measured ground: the surface passes the quality gate.`;
   } else {
     // Preview / Limited: surface reason only (CRS/datum live on export, below).
     const caps: string[] = [];
     if (coverageMode === 'resident-only') caps.push('only resident streaming nodes were walked');
     else if (coverageMode === 'sampled') caps.push('the surface was built from a sample of the points');
     if (interpFrac > HIGH_INTERP_FRACTION) caps.push(`${pctStr(interpFrac)} of the surface is interpolated`);
-    if (emptyFrac > HIGH_EMPTY_FRACTION) caps.push(`${pctStr(emptyFrac)} of the surveyed area has no data`);
+    if (emptyFrac > HIGH_EMPTY_FRACTION) caps.push(tally.domain === 'selection' ? `${pctStr(emptyFrac)} of the selected area has no data` : `${pctStr(emptyFrac)} of the surveyed area has no data`);
     // `edgeFrac` is cellMetrics.boundaryMeasuredRatio: the fraction of
     // MEASURED cells that sit within a couple of cells of the data boundary.
     // Those cells HAVE real returns; they are just least supported by
@@ -395,10 +444,16 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
     // description.
     if (edgeFrac > HIGH_EDGE_FRACTION) caps.push(`${pctStr(edgeFrac)} of measured cells lie within a few cells of the data boundary, where neighbour support is thinnest`);
     if (densityInMetres != null && densityInMetres < LOW_DENSITY_PER_M2) {
-      caps.push('ground returns are sparse');
+      caps.push(coverageMode === 'resident-only' ? 'ground returns are sparse in the loaded points' : 'ground returns are sparse');
     }
+    if (groundFromSmrf) caps.push(GROUND_FROM_SMRF_CAP);
     // Every cap above has a matching 'poor' chip; only these two poor chips
     // have no cap of their own, yet count toward the Limited rule.
+    // A Preview the gate set with no cap of its own (mean confidence, an
+    // unvalidated hold-out) names the gate's cause, so the panel verdict and
+    // the Dataset Story lead with the reason the report gives.
+    const gateCause = q.readiness === 'previewOnly' && caps.length === 0 ? /^Preview only: (.+?)\.?$/.exec(gateReason ?? '')?.[1] : undefined;
+    if (gateCause) limiters.push(gateCause);
     limiters.push(...caps);
     for (const m of supportingMetrics) {
       if (m.rating !== 'poor') continue;
@@ -410,19 +465,20 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
       // the sparse interpolation / edge figures (which are streaming artefacts
       // that firm up as more nodes arrive). The full breakdown still lives in
       // the supporting metrics + the "Why?" details for anyone who wants it.
-      reason =
-        'Preliminary — only the streamed-in part of the scan has been analysed so far. Let the full cloud stream in, then re-run for a final assessment.';
+      reason = PARTIAL_STREAM_REASON;
     } else if (status === 'Limited') {
       // The surface was downgraded BELOW the gate's preview tier, so do NOT
       // reuse the gate's "Preview only: …" wording — it would contradict the
       // Limited headline. State the Limited framing from the strongest caps.
       reason =
         caps.length > 0
-          ? `Insufficient quality for reliable terrain products — ${joinReasons(caps)}.`
+          ? `Insufficient quality for reliable terrain products: ${joinReasons(caps)}.`
           : 'Insufficient data quality for reliable terrain products.';
     } else {
-      // Preview: the gate's own "Preview only: …" wording matches this tier.
-      reason = gateReason ?? (caps.length > 0 ? capitalise(joinReasons(caps)) + '.' : 'Usable for inspection and measurement, not yet for terrain-product export.');
+      // Preview: the gate's own "Preview only: …" wording matches this tier
+      // when the gate set Preview. A ready gate lowered by a cap here names
+      // the cap; its only reason is a relief note, which caps nothing.
+      reason = (q.readiness === 'previewOnly' ? gateReason : undefined) ?? (caps.length > 0 ? capitalise(joinReasons(caps)) + '.' : 'Usable for inspection and measurement, not yet for terrain-product export.');
     }
   }
 
@@ -435,6 +491,7 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
     surfaceTier: status,
     surfaceReason: reason,
     crsKnown,
+    localFrameName: result.dtm.localFrameName,
     datumKnown,
   });
   const exportReadiness: ExportReadinessStatus = verdict.tier;
@@ -444,13 +501,17 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
   // bestFor speaks to what the SURFACE supports. For a Good surface we only
   // advertise georeferenced DEM export when export readiness actually allows it
   // (known CRS + datum); otherwise we point at measurement/inspection and the
-  // export recommendation is carried separately by exportReason.
+  // export recommendation is carried separately by exportReason. A run that
+  // drew no contour lines names only the DEM, as its Products rows do.
   let bestFor: string;
   if (status === 'Good') {
+    const noLines = q.noContourReason != null || result.model?.features?.length === 0;
     bestFor =
-      exportReadiness === 'Ready'
-        ? 'terrain products, DEM export, measurement and inspection'
-        : 'measurement, inspection and terrain analysis';
+      exportReadiness !== 'Ready'
+        ? 'measurement, inspection and terrain analysis'
+        : noLines
+          ? 'DEM export, measurement and inspection'
+          : 'terrain products, DEM export, measurement and inspection';
   } else if (status === 'Preview') {
     bestFor = 'profile review, measurement and terrain inspection';
   } else if (status === 'Limited') {
@@ -463,7 +524,7 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
   if (status === 'Good') {
     useCaution = '';
   } else if (status === 'Preview') {
-    useCaution = 'terrain products are preliminary — validate independently before relying on them';
+    useCaution = 'terrain products are preliminary: validate independently before relying on them';
   } else if (status === 'Limited') {
     useCaution = 'the surface is too incomplete for reliable terrain products';
   } else {
@@ -483,6 +544,7 @@ export function terrainAssessment(result: AnalyseContoursResult): TerrainAssessm
     status,
     exportReadiness,
     exportReason,
+    exportGaps: verdict.gaps,
     score,
     scoreKnown,
     reason,

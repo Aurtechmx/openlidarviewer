@@ -58,9 +58,9 @@ describe('ExportPanel — LAS 1.2 class-wrap preview, chunk-load failure', () =>
 
     expect(note(root).textContent).toBe(WRAP_PREVIEW_LOAD_FAILED);
     expect(note(root).className).toContain('is-warn');
-    // The checkbox itself is unaffected by the preview failing to load — the
-    // write gate still enforces the rule at Export regardless.
-    expect(checkRow(root, 'Allow classes above 31 to wrap')?.hidden).toBe(false);
+    // With no preview the box waits for the write gate, which still enforces
+    // the rule at Export and names the box in its refusal.
+    expect(checkRow(root, 'Allow classes above 31 to wrap')?.hidden).toBe(true);
     expect(rec.attempts).toBe(1);
 
     // A later, unrelated re-render is what retries — not the failure's own

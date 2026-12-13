@@ -4,6 +4,7 @@
  */
 import type { PDFFont } from 'pdf-lib';
 import { winAnsiSafe } from '../../winAnsiText';
+import { noteFit } from '../../export/sheetKit/primitives';
 
 /** Greedy word wrap against the font's real metrics. WinAnsi-safe first. */
 export function wrapText(s: string, font: PDFFont, size: number, maxW: number): string[] {
@@ -25,6 +26,13 @@ export function wrapText(s: string, font: PDFFont, size: number, maxW: number): 
 }
 
 /** Trim to fit `maxW`, marking the trim so a truncated id never reads whole. */
+/** {@link clipText}, saying in `notes` when it cut `s` (see `noteFit`). */
+export function clipNoted(s: string, font: PDFFont, size: number, maxW: number, notes: string[] | undefined, field: string): string {
+  const shown = clipText(s, font, size, maxW);
+  if (shown !== winAnsiSafe(s)) noteFit(notes, field, shown);
+  return shown;
+}
+
 export function clipText(s: string, font: PDFFont, size: number, maxW: number): string {
   const safe = winAnsiSafe(s);
   if (font.widthOfTextAtSize(safe, size) <= maxW) return safe;

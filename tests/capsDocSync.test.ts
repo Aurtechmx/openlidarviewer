@@ -6,27 +6,33 @@
  * so raising or lowering a cap without updating them fails here.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { MAX_FRAME_LAYERS } from '../src/io/sessionFrame';
 import { MAX_SESSION_MEASUREMENTS } from '../src/io/session';
 import { MAX_SESSION_BYTES } from '../src/app/sessionIo';
 import { MAX_COPC_NODE_BYTES } from '../src/io/copc/copcHierarchy';
 
-const doc = (name: string): string =>
-  readFileSync(fileURLToPath(new URL(`../docs/releases/${name}`, import.meta.url)), 'utf8').replace(/\s+/g, ' ');
+const path = (name: string): string => fileURLToPath(new URL(`../docs/releases/${name}`, import.meta.url));
+const doc = (name: string): string => readFileSync(path(name), 'utf8').replace(/\s+/g, ' ');
+// The v0.7.0 notes are left out of the source archive; their check runs in a checkout.
+const OLD_NOTES = 'RELEASE_NOTES_v0.7.0.md';
 const MIB = 1024 * 1024;
 
 describe('documented caps match the code', () => {
-  const limits = doc('KNOWN_LIMITATIONS_v0.7.0.md');
-  const notes = doc('RELEASE_NOTES_v0.7.0.md');
+  const limits = doc('KNOWN_LIMITATIONS_v0.7.2.md');
+  const sessionCaps = (text: string): void => {
+    expect(text).toContain(`${MAX_FRAME_LAYERS} frame layers`);
+    expect(text).toContain(`${MAX_SESSION_MEASUREMENTS.toLocaleString('en-US')} measurements`);
+    expect(text).toContain(`${MAX_SESSION_BYTES / MIB} MiB`);
+  };
+
+  it.skipIf(!existsSync(path(OLD_NOTES)))('the v0.7.0 notes state the session caps', () => {
+    sessionCaps(doc(OLD_NOTES));
+  });
 
   it('states the session caps', () => {
-    for (const text of [limits, notes]) {
-      expect(text).toContain(`${MAX_FRAME_LAYERS} frame layers`);
-      expect(text).toContain(`${MAX_SESSION_MEASUREMENTS.toLocaleString('en-US')} measurements`);
-      expect(text).toContain(`${MAX_SESSION_BYTES / MIB} MiB`);
-    }
+    sessionCaps(limits);
     // The values themselves, so a change shows in this file too.
     expect([MAX_FRAME_LAYERS, MAX_SESSION_MEASUREMENTS, MAX_SESSION_BYTES]).toEqual([512, 20_000, 64 * MIB]);
   });

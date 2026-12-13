@@ -12,7 +12,10 @@ import { describe, it, expect } from 'vitest';
 import { PointCloud } from '../src/model/PointCloud';
 import { ClassEditHistory, recordClassEdit } from '../src/render/measure/classEditHistory';
 import { buildExportSummary } from '../src/export/exportSummary';
-import { CLEARED_CLASS_NOTE } from '../src/export/clearedClassNote';
+import { CLASS_ORIGIN_UNKNOWN_NOTE, CLASSES_EDITED_IN_VIEWER_TEXT, CLEARED_CLASS_NOTE } from '../src/export/clearedClassNote';
+import { producerClassesEditedInViewer } from '../src/export/fullResClassGuard';
+import { capabilityFor, evaluateCapabilities } from '../src/process/processCapabilities';
+import { legendProvenance } from '../src/app/classLegendRefresh';
 import { exportClassFacts } from '../src/ui/ExportPanel';
 import { exportCloud } from '../src/io/exporters';
 import { buildScanQuality } from '../src/report/ReportScanQuality';
@@ -47,7 +50,7 @@ describe('export summary', () => {
   it('leaves the source and derived wording unchanged', () => {
     const base = { pointCount: 3, format: 'las14' as const, crsMode: 'keep' as const };
     expect(buildExportSummary({ ...base, classification: 'source' }).classificationLabel).toBe('Classification included (source)');
-    expect(buildExportSummary({ ...base, classification: 'derived' }).classificationLabel).toBe('Classification included (derived)');
+    expect(buildExportSummary({ ...base, classification: 'derived' }).classificationLabel).toBe('Classification included (derived by the viewer)');
   });
 });
 
@@ -161,5 +164,102 @@ describe('a hand edit on the cleared layer', () => {
     }
     expect(qa).toMatch(/by hand/);
     expect(meta).toMatch(/by hand/);
+  });
+});
+
+describe('classes of unknown origin are never described as the producer\'s', () => {
+  function unknown(): PointCloud {
+    const pc = classified();
+    pc.markClassOriginUnknown();
+    return pc;
+  }
+
+  it('export summary, Export panel facts and the legend name the unknown origin', () => {
+    const base = { pointCount: 3, format: 'las14' as const, crsMode: 'keep' as const };
+    expect(buildExportSummary({ ...base, classification: 'source', classOriginUnknown: true }).classificationLabel).toBe('Classification included (origin unknown)');
+    expect(exportClassFacts(unknown())).toMatchObject({ classProvenance: 'source', classOriginUnknown: true });
+    expect(exportClassFacts(classified()).classOriginUnknown).toBeUndefined();
+    expect(legendProvenance(unknown())).toBe('unknown');
+    expect(legendProvenance(classified())).toBe('source');
+    expect(CLASS_ORIGIN_UNKNOWN_NOTE).toMatch(/not read as the producer's classes/);
+  });
+
+  it('the report states the unknown origin, not a producer classification', () => {
+    const qa = {
+      coordinateHeadline: 'h', positionLabel: 'p', heightLabel: 'z', positionKnown: true, heightKnown: true,
+      hasClassification: true, classificationDerived: false, classificationOriginUnknown: true, attributes: [],
+    };
+    const note = buildScanQuality(qa).classificationNote;
+    expect(note).toMatch(/origin unknown/);
+    expect(note).not.toMatch(/producer, carried/);
+    const meta: MetadataInputs = {
+      fileName: 'tile.las', format: 'LAS', sourcePointCount: 3, width: 1, depth: 1, height: 1, density: 1,
+      hasRgb: false, hasIntensity: false, hasClassification: true, classificationOriginUnknown: true,
+    };
+    expect(buildDatasetSummary(meta).find((r) => r.label === 'Classification')?.value).toMatch(/origin unknown/);
+  });
+
+  it('Export Health and Process Studio do not call them producer classes', () => {
+    const r = buildExportHealth({ classification: 'unknown' }).rows.find((x) => x.label === 'Classification');
+    expect(r?.value).toMatch(/Origin unknown/);
+    expect(r?.tier).toBe('caution');
+    const s = signalsFromLive({
+      hasStreamingSource: () => false, getStreamingPointCount: () => null, getActivePointCount: () => 3, getResolvedCrs: () => null,
+      getPresentClassCodes: () => [2, 6], getClassificationDerived: () => false, getClassificationOriginUnknown: () => true,
+    })!;
+    expect(s.classificationProvenance).toBe('unknown');
+    expect(deriveScanFacts(s).groundClassified).toBe(false);
+  });
+});
+
+
+describe('the producer\'s classes, edited by hand in the viewer', () => {
+  it('are told apart from producer classes as delivered', () => {
+    const pc = classified();
+    expect(producerClassesEditedInViewer(pc)).toBe(false);
+    pc.classHandEdits = true;
+    expect(producerClassesEditedInViewer(pc)).toBe(true);
+    const fromFile = classified();
+    fromFile.markClassesEdited();
+    expect(producerClassesEditedInViewer(fromFile)).toBe(true);
+    // Codes of unknown origin, derived or cleared codes are not the producer's at all.
+    const unknownOrigin = classified();
+    unknownOrigin.markClassOriginUnknown();
+    unknownOrigin.classHandEdits = true;
+    expect(producerClassesEditedInViewer(unknownOrigin)).toBe(false);
+    const wiped = cleared();
+    wiped.classHandEdits = true;
+    expect(producerClassesEditedInViewer(wiped)).toBe(false);
+  });
+
+  it('the report says they were edited in the viewer, never carried through unchanged', () => {
+    const qa = {
+      coordinateHeadline: 'h', positionLabel: 'p', heightLabel: 'z', positionKnown: true, heightKnown: true,
+      hasClassification: true, classificationDerived: false, classificationHandEdited: true, attributes: [],
+    };
+    const note = buildScanQuality(qa).classificationNote;
+    expect(note).toBe(`Classification: ${CLASSES_EDITED_IN_VIEWER_TEXT}: review the edited classes before trusting.`);
+    expect(note).not.toMatch(/carried through unchanged/);
+    const meta: MetadataInputs = {
+      fileName: 'tile.las', format: 'LAS', sourcePointCount: 3, width: 1, depth: 1, height: 1, density: 1,
+      hasRgb: false, hasIntensity: false, hasClassification: true, classificationHandEdited: true,
+    };
+    expect(buildDatasetSummary(meta).find((r) => r.label === 'Classification')?.value).toContain(CLASSES_EDITED_IN_VIEWER_TEXT);
+    expect(buildScanQuality({ ...qa, classificationHandEdited: false }).classificationNote).toMatch(/carried through unchanged/);
+  });
+
+  it('Process Studio reads them as manual, which never backs trusted ground or a full classification', () => {
+    const s = signalsFromLive({
+      hasStreamingSource: () => false, getStreamingPointCount: () => null, getActivePointCount: () => 3, getResolvedCrs: () => null,
+      getPresentClassCodes: () => [2, 6], getClassificationDerived: () => false, getClassificationHandEdited: () => true,
+    })!;
+    expect(s.classificationProvenance).toBe('manual');
+    expect(s.classification).toBe('partial');
+    const facts = deriveScanFacts({ ...s, groundClassified: true, hasBuildingClass: true });
+    expect(facts.groundClassified).toBe(false);
+    expect(facts.hasBuildingClass).toBe(false);
+    const gaps = capabilityFor(evaluateCapabilities({ scans: [{ ...facts, crs: { kind: 'projected', linearUnitToMetres: 1, linearUnit: 'metre' } as never }] }), 'classify-gaps');
+    expect(gaps?.reasonCode).toBe('GAPS_CLASSIFIABLE');
+    expect(gaps?.reason).toContain("while the producer's classes, edited in the viewer, are preserved");
   });
 });

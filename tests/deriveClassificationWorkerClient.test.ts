@@ -72,15 +72,10 @@ describe('DeriveClassificationWorkerClient — recovery after onerror', () => {
       data: {
         jobId,
         ok: true,
-        codes: new Uint8Array([2]),
-        counts: {},
-        cellSizeM: 1,
-        gridWidth: 1,
-        gridHeight: 1,
-        provenance: 'derived',
-        confidence: 1,
-        classConfidence: {},
-        warnings: [],
+        result: {
+          codes: new Uint8Array([2]), counts: {}, cellSizeM: 1, gridWidth: 1, gridHeight: 1, derived: true,
+          provenance: 'derived', confidence: 1, classConfidence: {}, warnings: [], classifier: {},
+        },
       },
     } as MessageEvent);
     await expect(second).resolves.toMatchObject({ derived: true });
@@ -122,15 +117,10 @@ describe('DeriveClassificationWorkerClient — synchronous postMessage failure',
       data: {
         jobId: id,
         ok: true,
-        codes: new Uint8Array([2]),
-        counts: {},
-        cellSizeM: 1,
-        gridWidth: 1,
-        gridHeight: 1,
-        provenance: 'derived',
-        confidence: 1,
-        classConfidence: {},
-        warnings: [],
+        result: {
+          codes: new Uint8Array([2]), counts: {}, cellSizeM: 1, gridWidth: 1, gridHeight: 1, derived: true,
+          provenance: 'derived', confidence: 1, classConfidence: {}, warnings: [], classifier: {},
+        },
       },
     } as MessageEvent);
     await expect(ok).resolves.toMatchObject({ derived: true });
@@ -162,8 +152,8 @@ describe('DeriveClassificationWorkerClient — abort terminates the computation'
     const id = (fresh.posted[0] as { jobId: number }).jobId;
     fresh.onmessage?.({
       data: {
-        jobId: id, ok: true, codes: new Uint8Array([2]), counts: {}, cellSizeM: 1, gridWidth: 1, gridHeight: 1,
-        provenance: {}, confidence: 1, classConfidence: {}, warnings: [], classifier: {},
+        jobId: id, ok: true, result: { codes: new Uint8Array([2]), counts: {}, cellSizeM: 1, gridWidth: 1, gridHeight: 1, derived: true,
+          provenance: {}, confidence: 1, classConfidence: {}, warnings: [], classifier: {} },
       },
     } as MessageEvent);
     await expect(next).resolves.toMatchObject({ derived: true });
@@ -244,5 +234,52 @@ describe('DeriveClassificationWorkerClient reply deadline', () => {
       vi.useRealTimers();
       warn.mockRestore();
     }
+  });
+});
+
+describe('DeriveClassificationWorkerClient: what the post copies and transfers', () => {
+  class RecordingWorker extends FakeWorker {
+    readonly transfers: Transferable[][] = [];
+    override postMessage(message: unknown, transfer?: Transferable[]): void {
+      super.postMessage(message);
+      this.transfers.push(transfer ?? []);
+    }
+  }
+
+  test('transfers fresh copies of every per-point array and never the caller\'s buffers', async () => {
+    instances = [];
+    vi.stubGlobal('Worker', RecordingWorker);
+    const client = new DeriveClassificationWorkerClient();
+    const pos = positions();
+    const colors = Uint8Array.from([0, 255, 0, 0, 255, 0, 0, 255, 0]);
+    const existing = Uint8Array.from([2, 1, 1]);
+    const run = client.classify(pos, 3, { cellSizeM: 1, colors, existingClassification: existing });
+    const w = instances[0] as RecordingWorker;
+    const sent = w.posted[0] as { options: DeriveClassificationOptions; positions: ArrayBuffer };
+    const transfer = w.transfers[0];
+    expect(transfer).toContain(sent.positions);
+    expect(transfer).toContain((sent.options.colors as Uint8Array).buffer);
+    expect(transfer).toContain(sent.options.existingClassification!.buffer);
+    expect(transfer).not.toContain(colors.buffer);
+    expect(transfer).not.toContain(existing.buffer);
+    expect(transfer).not.toContain(pos.buffer);
+    // The caller's arrays are untouched.
+    expect(Array.from(colors)).toEqual([0, 255, 0, 0, 255, 0, 0, 255, 0]);
+    client.dispose();
+    await expect(run).rejects.toThrow(/disposed/);
+  });
+
+  test('rotates a Y-up cloud while copying, so the worker need not copy again', async () => {
+    instances = [];
+    vi.stubGlobal('Worker', RecordingWorker);
+    const client = new DeriveClassificationWorkerClient();
+    const pos = Float32Array.from([1, 2, 3, 4, 5, 6]);
+    const run = client.classify(pos, 2, { upAxis: 'y' });
+    const sent = (instances[0] as RecordingWorker).posted[0] as { options: DeriveClassificationOptions; positions: ArrayBuffer };
+    expect(Array.from(new Float32Array(sent.positions))).toEqual([1, -3, 2, 4, -6, 5]);
+    expect(sent.options.upAxis).toBe('z');
+    expect(Array.from(pos)).toEqual([1, 2, 3, 4, 5, 6]);
+    client.dispose();
+    await expect(run).rejects.toThrow(/disposed/);
   });
 });

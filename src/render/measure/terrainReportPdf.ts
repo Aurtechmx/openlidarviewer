@@ -96,7 +96,7 @@ function isContent(x: unknown): x is TerrainReportContent {
 }
 
 /** How the report is drawn: its sheet style, and its language (English when absent). */
-export interface TerrainReportRender {
+interface TerrainReportRender {
   readonly style?: SheetStyle | null;
   readonly loadFont?: (name: string) => Promise<Uint8Array>;
   readonly locale?: ExportLocale;
@@ -342,9 +342,5 @@ async function buildTerrainReportPdfStyled(
 }
 
 type Color = ReturnType<typeof rgb>;
-
-// Re-exported for callers that want to colour-key the marks / availability
-// outside the PDF (the colours are documented here as the report's palette).
-export const REPORT_COLORS = { INK, DIM, GOOD, CAUTION, WARN } as const;
 
 export type { TerrainReportContent };

@@ -5,9 +5,10 @@
  * classification runs, and the lasso volume with its selection basis.
  */
 import { scanRequired, type Action } from '../../ui/actionRegistry';
+import { AUTO_CLASSIFY_NAME, FILL_UNCLASSIFIED_NAME } from '../../render/class/classifyCopy';
 import type { Viewer } from '../../render/Viewer';
 import type { WorkflowController } from '../../ui/WorkflowController';
-import type { LassoVolumeTool } from '../../ui/LassoVolumeTool';
+import { toggleLasso, type LassoVolumeTool } from '../../ui/LassoVolumeTool';
 import type { SceneTool } from '../toggleTool';
 import type { MeasurementKind } from '../../render/measure/types';
 import { keyDisplayFor } from '../../ui/keyBindings';
@@ -22,6 +23,8 @@ export interface ToolActionDeps {
   runDeriveClassification: () => Promise<void>;
   runFillUnclassified: () => Promise<void>;
   showLassoToast: (message: string) => void;
+  /** Guidance for a tool the user just chose; falls back to `showLassoToast`. */
+  showToolHint?: (message: string) => void;
   /**
    * The shared scene-tool command (`runSceneTool`). The dock and the keyboard
    * call the same function, so every entry point toggles, records and reveals
@@ -29,6 +32,9 @@ export interface ToolActionDeps {
    */
   runTool: (tool: SceneTool) => void;
   hasScan?: () => boolean;
+  /** Whether a lasso result is waiting to be saved, and the Save that keeps it. */
+  hasPendingLassoSave?: () => boolean;
+  saveLassoVolume?: () => void;
   /** Open a tool's page without toggling the tool. */
   openToolPage?: (page: 'measure') => void;
 }
@@ -46,7 +52,15 @@ const MEASURE_KINDS: ReadonlyArray<readonly [kind: MeasurementKind, title: strin
   ['volume', 'Volume measurement', 'Cut and fill inside a drawn polygon.', ['stockpile', 'cut and fill', 'fill', 'volume']],
 ];
 
+/** Said when a whole-scan class action is offered while only a stream is open. */
+const STREAMING_SCAN = 'Needs a fully loaded scan; it does not run on a streaming one.';
+
 export function contributeToolActions(deps: ToolActionDeps): Action[] {
+  // A stream has no active static scan, so the classify actions cannot run on it.
+  const wholeScanUnavailable = (): string | undefined => {
+    const v = deps.getViewer();
+    return scanRequired(deps.hasScan) ?? (v.hasStreamingCloud && v.clouds().length === 0 ? STREAMING_SCAN : undefined);
+  };
   const actions: Action[] = [];
   actions.push(
     {
@@ -55,7 +69,7 @@ export function contributeToolActions(deps: ToolActionDeps): Action[] {
       keys: keyDisplayFor('tool-measure'),
       title: actionTitle('tool.measure'),
       section: 'Tools',
-      hint: 'Activate the measurement toolbar.',
+      hint: 'Distance, area, height, volume, profile.',
       keywords: ['distance', 'area', 'volume'],
       run: () => {
         deps.runTool('measure');
@@ -126,20 +140,22 @@ export function contributeToolActions(deps: ToolActionDeps): Action[] {
     },
     {
       id: 'tool.classify',
-      title: 'Auto-classify scan (derive)',
+      get unavailable() { return wholeScanUnavailable(); },
+      title: AUTO_CLASSIFY_NAME,
       section: 'Tools',
-      hint: 'Derive a ground / vegetation / building classification for an unclassified scan (heuristic).',
-      keywords: ['classification', 'ground', 'vegetation', 'building', 'segment', 'auto'],
+      hint: 'Derived (heuristic, not survey-grade): estimates ground, vegetation and buildings for a scan without classes.',
+      keywords: ['classify', 'auto-classify', 'classification', 'ground', 'vegetation', 'building', 'trees', 'roofs', 'bare earth', 'ground filter', 'dtm', 'segment', 'auto'],
       run: () => {
         void deps.runDeriveClassification();
       },
     },
     {
       id: 'tool.fillUnclassified',
-      title: 'Fill unclassified points (derive)',
+      get unavailable() { return wholeScanUnavailable(); },
+      title: FILL_UNCLASSIFIED_NAME,
       section: 'Tools',
-      hint: 'Derive only the unclassified points of a partially-classified scan, preserving every producer class (heuristic).',
-      keywords: ['classification', 'fill', 'gaps', 'unclassified', 'producer', 'preserve'],
+      hint: "Derived (heuristic, not survey-grade): classifies only the unclassified points and keeps the file's own classes.",
+      keywords: ['classify', 'classification', 'fill', 'gaps', 'unclassified', 'producer', 'preserve'],
       run: () => {
         void deps.runFillUnclassified();
       },
@@ -152,19 +168,20 @@ export function contributeToolActions(deps: ToolActionDeps): Action[] {
       keys: keyDisplayFor('lasso-toggle'),
       hint: 'Draw a freeform shape to measure a 3D volume.',
       keywords: ['select', 'shape', 'cut', 'fill'],
-      run: () => {
-        if (deps.lassoVolumeTool.enabled) {
-          deps.lassoVolumeTool.disable();
-          deps.getViewer().setLassoMode(false);
-          deps.getViewer().clearSelectionHighlight();
-          deps.showLassoToast('Lasso off — back to navigation.');
-        } else {
-          deps.lassoVolumeTool.enable();
-          deps.getViewer().setLassoMode(true);
-          deps.showLassoToast('Lasso armed — draw a shape on the canvas.');
-        }
-        deps.syncLassoButton();
-      },
+      run: () => toggleLasso(
+        { tool: deps.lassoVolumeTool, viewer: () => deps.getViewer(), syncButton: deps.syncLassoButton, clearPending: () => {} },
+        deps.hasScan ?? (() => true),
+        deps.showToolHint ?? deps.showLassoToast,
+      ),
+    },
+    {
+      id: 'tool.lasso-volume-save',
+      get unavailable() { return deps.hasPendingLassoSave?.() ? undefined : 'Draw a lasso first.'; },
+      title: 'Save last lasso volume',
+      section: 'Tools',
+      hint: 'Keep the last lasso result in the Measurements list.',
+      keywords: ['save', 'keep', 'result'],
+      run: () => deps.saveLassoVolume?.(),
     },
     {
       id: 'tool.lasso-selection-basis',
@@ -180,10 +197,11 @@ export function contributeToolActions(deps: ToolActionDeps): Action[] {
             ? 'through-surfaces'
             : 'occluded-excluded';
         deps.lassoVolumeTool.selectionBasis = next;
+        deps.syncLassoButton(); // the tool pill names the basis
         deps.showLassoToast(
           next === 'occluded-excluded'
-            ? 'Lasso measures visible surfaces only — points hidden behind nearer ones are left out.'
-            : 'Lasso measures all depths along the ray — points behind a surface are included.',
+            ? 'Lasso measures visible surfaces only: points hidden behind nearer ones are left out.'
+            : 'Lasso measures all depths along the ray: points behind a surface are included.',
         );
       },
     },

@@ -96,7 +96,7 @@ test.describe('lab guidance on the lab pages', () => {
     test.setTimeout(180_000);
     await openScan(page, dropTinyPtx);
     const lab = await openLab(page, 'observatory');
-    await expectHeader(lab, /where another setup would help\.$/);
+    await expectHeader(lab, /what stayed hidden behind objects\.$/);
     await expect(lab.locator('.olv-observatory-state-counts')).toContainText(/SURFACE: \d+/, { timeout: 30_000 });
     await expect(lab.locator('.olv-lab-read-title').first()).toHaveText('How to read this');
   });

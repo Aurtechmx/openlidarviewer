@@ -17,7 +17,9 @@
  *   DELIVERABLE-class (DEM export / Contour generation / Map sheet) — these are
  *   a hand-off, so they key off EXPORT READINESS (the surface verdict further
  *   gated by a known CRS + vertical datum, plus the contour gate): Ready ⇒ good;
- *   Preview ⇒ caution; Blocked ⇒ blocked.
+ *   Preview ⇒ caution; Blocked ⇒ blocked. A run that drew no contour lines
+ *   blocks Contour generation and Map sheet, with the reason, while DEM export
+ *   keeps its grade: a flat surface is still a good surface.
  *
  * v0.4.5 convergence: the grading + note table above no longer lives here —
  * it is {@link productGradesFor} in the readiness engine, the SAME table
@@ -32,6 +34,7 @@
 import type { TerrainAssessment } from './terrainAssessment';
 import { productGradesFor } from '../quality/readinessEngine';
 import type { DtmQualityReport } from '../quality/dtmQualityGate';
+import { NO_CONTOUR_LINES } from './contourCopy';
 
 /** A single graded workflow row. */
 export interface WorkflowItem {
@@ -51,17 +54,28 @@ export interface WorkflowItem {
  * already carries — so a row here can never grade apart from the engine's
  * verdict (or from the Terrain Products view downstream).
  *
- * `gate` is accepted for parity with the assessment (the contour gate already
- * feeds export readiness upstream); it is not required to grade the rows, since
- * export readiness already folds the gate's verdict in.
+ * `gate` gives the coverage mode and, when the relief is too small for any
+ * interval, the sentence that says so. Export readiness does not carry that
+ * case: the surface is not blocked for it. `linesDrawn: false` (the run traced
+ * no contour lines) blocks the same two rows with the reason the contour
+ * exports give.
  */
 export function recommendedWorkflows(
   assessment: TerrainAssessment,
   gate?: DtmQualityReport,
+  run?: { readonly linesDrawn?: boolean },
 ): WorkflowItem[] {
   const grades = productGradesFor(assessment.status, assessment.exportReadiness);
   const exportGrade = grades.deliverable.status;
   const note = assessment.deliverableNote ?? grades.deliverable.note;
+
+  // No contour lines: the line-based rows cannot be made, whatever the surface.
+  const noLines =
+    exportGrade === 'blocked'
+      ? undefined
+      : (gate?.noContourReason ?? (run?.linesDrawn === false ? NO_CONTOUR_LINES : undefined));
+  const lineGrade: WorkflowItem['status'] = noLines != null ? 'blocked' : exportGrade;
+  const lineNote = noLines ?? note;
 
   const item = (label: string, status: WorkflowItem['status'], n?: string): WorkflowItem =>
     n != null ? { label, status, note: n } : { label, status };
@@ -73,7 +87,7 @@ export function recommendedWorkflows(
   const partialStream = gate?.coverageMode === 'resident-only';
   const surface: WorkflowItem['status'] =
     partialStream && grades.inspection.status === 'good' ? 'caution' : grades.inspection.status;
-  const surfaceNote = partialStream && surface === 'caution' ? 'preliminary — partial stream' : undefined;
+  const surfaceNote = partialStream && surface === 'caution' ? 'preliminary: partial stream' : undefined;
 
   return [
     // Inspection-class — keyed off Surface Quality.
@@ -82,7 +96,7 @@ export function recommendedWorkflows(
     item('Surface sampling / inspection', surface, surfaceNote),
     // Deliverable-class — keyed off Export Readiness (+ the contour gate upstream).
     item('DEM export', exportGrade, note),
-    item('Contour generation', exportGrade, note),
-    item('Map sheet (PDF)', exportGrade, note),
+    item('Contour generation', lineGrade, lineNote),
+    item('Map sheet (PDF)', lineGrade, lineNote),
   ];
 }

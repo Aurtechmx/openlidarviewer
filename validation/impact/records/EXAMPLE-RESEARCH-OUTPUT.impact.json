@@ -15,7 +15,7 @@
   },
   "verification": {
     "method": "not-verified",
-    "verifiedAt": "2026-07-30",
+    "by": "EXAMPLE: nobody",
     "note": "Nothing was verified. There is nothing to verify: this is a template. A real record names who resolved the identifier and on what date, and the status only becomes \"verified\" once that has happened."
   },
   "relationToProject": {

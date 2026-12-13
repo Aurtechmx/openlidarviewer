@@ -7,7 +7,7 @@
  * written out by hand.
  */
 import { describe, expect, it } from 'vitest';
-import { mainChannel } from '../src/simulation/flowPulse/watershed/mainChannel';
+import { mainChannel, d8LengthBiasForCell } from '../src/simulation/flowPulse/watershed/mainChannel';
 import type { Figure } from '../src/simulation/flowPulse/watershed/catchmentMorphometrics';
 import { CELL_OUTLET, CELL_ROUTED, type FlowGrid } from '../src/simulation/flowPulse/flowTypes';
 import { d8Flow, type D8Result } from '../src/simulation/flowPulse/d8Flow';
@@ -75,7 +75,7 @@ describe('mainChannel', () => {
     expect(ch.profile.distanceM[100]).toBeCloseTo(100, 9);
     expect(ch.profile.elevationM[0]).toBeCloseTo(5, 9);
     expect(ch.profile.elevationM[100]).toBe(0);
-    expect(ch.d8LengthBiasMax).toBe(0.082);
+    expect(ch.d8LengthBiasMax).toBeCloseTo(Math.sqrt(4 - 2 * Math.SQRT2) - 1, 9);
   });
 
   it('scales heights by the vertical unit', () => {
@@ -189,3 +189,31 @@ describe('mainChannel', () => {
     expect(ch.slopeTaylorSchwarz).toEqual({ withheld: 'too-small' });
   });
 });
+
+describe('d8LengthBiasForCell', () => {
+  it('is about 8.24 % on square cells', () => {
+    expect(d8LengthBiasForCell(1, 1)).toBeCloseTo(Math.sqrt(4 - 2 * Math.SQRT2) - 1, 9);
+    expect(d8LengthBiasForCell(2, 2)).toBeCloseTo(0.0824, 4);
+  });
+
+  it('is larger on cells with unequal sides (geographic grid at 60 degrees latitude)', () => {
+    const b = d8LengthBiasForCell(1.0044, 2.00542);
+    expect(b).toBeGreaterThanOrEqual(0.1705);
+    expect(d8LengthBiasForCell(2.00542, 1.0044)).toBeCloseTo(b, 9);
+    // A brute-force check over line directions agrees.
+    let worst = 0;
+    for (let k = 0; k <= 200000; k++) {
+      const th = (k / 200000) * (Math.PI / 2);
+      const u = Math.cos(th) / 1.0044, v = Math.sin(th) / 2.00542;
+      const lo = Math.min(u, v), hi = Math.max(u, v);
+      const axis = u >= v ? 1.0044 : 2.00542;
+      worst = Math.max(worst, lo * Math.hypot(1.0044, 2.00542) + (hi - lo) * axis - 1);
+    }
+    expect(b).toBeCloseTo(worst, 6);
+  });
+
+  it('is NaN for a cell without a size', () => {
+    expect(d8LengthBiasForCell(0, 1)).toBeNaN();
+  });
+});
+

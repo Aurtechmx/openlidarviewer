@@ -106,15 +106,15 @@ export function finaliseComplexityEnvelope(
 ): ComplexityEnvelope {
   const coverage: TerrainCoverageMode = meta?.coverage ?? 'full';
   if (coverage === 'resident-only') {
-    warnings.push('source coverage resident-only — complexity may refine as nodes stream in');
+    warnings.push('source coverage resident-only: complexity may refine as nodes stream in');
   } else if (coverage === 'sampled') {
-    warnings.push('source coverage sampled — complexity reflects the sampled subset only');
+    warnings.push('source coverage sampled: complexity reflects the sampled subset only');
   }
   const voids = support.cellCount - support.validCellCount;
   if (support.cellCount > 0 && voids > 0) {
     const pct = Math.round((100 * voids) / support.cellCount);
     warnings.push(
-      `${voids} of ${support.cellCount} cells (${pct}%) are voids or invalid — summarised over the ${support.validCellCount} valid cells only`,
+      `${voids} of ${support.cellCount} cells (${pct}%) are voids or invalid: summarised over the ${support.validCellCount} valid cells only`,
     );
   }
   const src = meta?.sourcePointCount;

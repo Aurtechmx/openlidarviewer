@@ -409,7 +409,6 @@ describe('axis titles', () => {
   const WORDS: ReadonlyArray<readonly [VerticalReference, string]> = [
     ['orthometric', 'Elevation'],
     ['ellipsoidal', 'Ellipsoidal height'],
-    ['depth', 'Depth'],
     ['unknown', 'Height (datum unknown)'],
     ['local', 'Local height'],
   ];
@@ -421,6 +420,12 @@ describe('axis titles', () => {
       expect(heightAxisTitle(reference, null)).toBe(word);
     });
   }
+
+  it('titles a depth axis with its unit and that it points down', () => {
+    expect(profileHeightWord('depth')).toBe('Depth');
+    expect(heightAxisTitle('depth', 'm')).toBe('Depth (m, down)');
+    expect(heightAxisTitle('depth', null)).toBe('Depth (down)');
+  });
 
   it('claims an elevation only where an orthometric datum was declared', () => {
     for (const [reference] of WORDS) {

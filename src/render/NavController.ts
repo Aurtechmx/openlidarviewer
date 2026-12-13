@@ -27,7 +27,15 @@
  * LAS survey and a Y-up phone scan both navigate correctly.
  */
 
-import * as THREE from 'three/webgpu';
+import {
+  MOUSE,
+  MathUtils,
+  PerspectiveCamera,
+  Quaternion,
+  Spherical,
+  TOUCH,
+  Vector3,
+} from 'three/webgpu';
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
 import { prefersReducedMotion } from '../reducedMotion';
@@ -102,10 +110,10 @@ export interface NavCallbacks {
 export type TweenOutcome = 'none' | 'running' | 'completed' | 'cancelled';
 
 interface Tween {
-  fromPos: THREE.Vector3;
-  toPos: THREE.Vector3;
-  fromTarget: THREE.Vector3;
-  toTarget: THREE.Vector3;
+  fromPos: Vector3;
+  toPos: Vector3;
+  fromTarget: Vector3;
+  toTarget: Vector3;
   elapsed: number;
   duration: number;
 }
@@ -137,7 +145,7 @@ const ORBIT_KEY_SPEED = 1.6;
 const ORBIT_KEY_RATE = 8;
 
 export class NavController {
-  private readonly _camera: THREE.PerspectiveCamera;
+  private readonly _camera: PerspectiveCamera;
   private readonly _canvas: HTMLCanvasElement;
   private readonly _controls: OrbitControls;
   private readonly _cb: NavCallbacks;
@@ -148,9 +156,9 @@ export class NavController {
   // ── Look orientation (walk / fly) ──────────────────────────────────────
   private _yaw = 0;
   private _pitch = 0;
-  private readonly _worldUp = new THREE.Vector3(0, 1, 0);
-  private readonly _refForward = new THREE.Vector3(0, 0, -1);
-  private readonly _refRight = new THREE.Vector3(1, 0, 0);
+  private readonly _worldUp = new Vector3(0, 1, 0);
+  private readonly _refForward = new Vector3(0, 0, -1);
+  private readonly _refRight = new Vector3(1, 0, 0);
 
   // ── Movement state ─────────────────────────────────────────────────────
   private readonly _keys = {
@@ -229,16 +237,16 @@ export class NavController {
   /** Whether this controller currently owns the canvas cursor. */
   private _ownsCursor = false;
   /** OrbitControls one-finger action saved across the pan-mode remap. */
-  private _savedTouchOne: THREE.TOUCH | undefined | null = null;
-  private _savedMouseLeft: THREE.MOUSE | undefined | null = null;
+  private _savedTouchOne: TOUCH | undefined | null = null;
+  private _savedMouseLeft: MOUSE | undefined | null = null;
 
   // ── Scratch vectors (reused to avoid per-frame allocation) ─────────────
-  private readonly _vForward = new THREE.Vector3();
-  private readonly _vHoriz = new THREE.Vector3();
-  private readonly _vRight = new THREE.Vector3();
-  private readonly _vTmp = new THREE.Vector3();
-  private readonly _dollyDir = new THREE.Vector3();
-  private readonly _dollyFwd = new THREE.Vector3();
+  private readonly _vForward = new Vector3();
+  private readonly _vHoriz = new Vector3();
+  private readonly _vRight = new Vector3();
+  private readonly _vTmp = new Vector3();
+  private readonly _dollyDir = new Vector3();
+  private readonly _dollyFwd = new Vector3();
 
   // Pointer position (NDC) captured on the last wheel event, so the inertial
   // dolly can keep zooming toward where the wheel happened (cursor-centred zoom).
@@ -274,7 +282,7 @@ export class NavController {
   private readonly _onCtrlKeyChange: (e: KeyboardEvent) => void;
 
   constructor(
-    camera: THREE.PerspectiveCamera,
+    camera: PerspectiveCamera,
     canvas: HTMLCanvasElement,
     controls: OrbitControls,
     callbacks: NavCallbacks = {},
@@ -316,7 +324,7 @@ export class NavController {
     // middle button away from OrbitControls' default drag-dolly so the two
     // handlers can't fight over the same gesture; wheel dolly is unaffected.
     if (this._handPan) {
-      this._controls.mouseButtons.MIDDLE = null as unknown as THREE.MOUSE;
+      this._controls.mouseButtons.MIDDLE = null as unknown as MOUSE;
     }
     // P2 — take the wheel away from OrbitControls so the app-owned, refresh-rate-
     // independent log-space dolly owns it. In orthographic mode the displayed
@@ -373,20 +381,20 @@ export class NavController {
    * Set the world "up" axis. LAS/LAZ surveys are Z-up; phone scans are Y-up —
    * passing the right axis makes walk/fly and the horizon behave correctly.
    */
-  setWorldUp(up: THREE.Vector3): void {
+  setWorldUp(up: Vector3): void {
     this._worldUp.copy(up).normalize();
     // OrbitControls fixes its orbit pole from `camera.up` once, when it is
     // built, and the camera is built Y-up. Re-derive it here: on a Z-up survey
     // a Y pole turned a vertical drag into a sideways slide or a reversed tilt,
     // depending on which way the camera faced.
     this._camera.up.copy(this._worldUp);
-    const oc = this._controls as unknown as { _quat: THREE.Quaternion; _quatInverse: THREE.Quaternion };
+    const oc = this._controls as unknown as { _quat: Quaternion; _quatInverse: Quaternion };
     oc._quat.setFromUnitVectors(this._worldUp, this._vTmp.set(0, 1, 0));
     oc._quatInverse.copy(oc._quat).invert();
     // Build a stable horizontal reference frame perpendicular to up.
     const seed = Math.abs(this._worldUp.x) < 0.9
-      ? new THREE.Vector3(1, 0, 0)
-      : new THREE.Vector3(0, 1, 0);
+      ? new Vector3(1, 0, 0)
+      : new Vector3(0, 1, 0);
     this._refRight.crossVectors(seed, this._worldUp).normalize();
     this._refForward.crossVectors(this._worldUp, this._refRight).normalize();
   }
@@ -547,7 +555,7 @@ export class NavController {
    * cubic-eased curve enough headroom that the start/stop are felt as
    * acceleration, not snaps.
    */
-  tweenTo(toPos: THREE.Vector3, toTarget: THREE.Vector3, duration = 0.8): void {
+  tweenTo(toPos: Vector3, toTarget: Vector3, duration = 0.8): void {
     // A user who asked the OS for less motion gets the destination on the next
     // frame, through the same tween so every completion path stays one path.
     const d = prefersReducedMotion() ? 0 : duration;
@@ -568,7 +576,7 @@ export class NavController {
    * In orbit mode this recentres the view on the point, keeping the current
    * angle and distance. In walk/fly it flies to a vantage point near it.
    */
-  focusOn(point: THREE.Vector3): void {
+  focusOn(point: Vector3): void {
     if (this._mode === 'orbit' || this._mode === 'pan') {
       const offset = this._vTmp.subVectors(this._camera.position, this._controls.target);
       this.tweenTo(this._vTmp.clone().copy(point).add(offset), point);
@@ -590,8 +598,8 @@ export class NavController {
   /** Glide the camera to a previously captured viewpoint. */
   applyPose(pose: CameraPose): void {
     this.tweenTo(
-      new THREE.Vector3(pose.position[0], pose.position[1], pose.position[2]),
-      new THREE.Vector3(pose.target[0], pose.target[1], pose.target[2]),
+      new Vector3(pose.position[0], pose.position[1], pose.position[2]),
+      new Vector3(pose.target[0], pose.target[1], pose.target[2]),
     );
   }
 
@@ -844,7 +852,7 @@ export class NavController {
   // ─────────────────────────────────────────────────────────────────────────
 
   /** Write the current look direction (yaw + pitch) into `out`. */
-  private _computeForward(out: THREE.Vector3): void {
+  private _computeForward(out: Vector3): void {
     // Horizontal heading from yaw, then tilt by pitch toward world-up.
     this._vHoriz.copy(this._refForward)
       .multiplyScalar(Math.cos(this._yaw))
@@ -866,7 +874,7 @@ export class NavController {
   /** Derive yaw/pitch from the camera's current world direction. */
   private _syncAnglesFromCamera(): void {
     this._camera.getWorldDirection(this._vForward);
-    const dotUp = THREE.MathUtils.clamp(this._vForward.dot(this._worldUp), -1, 1);
+    const dotUp = MathUtils.clamp(this._vForward.dot(this._worldUp), -1, 1);
     this._pitch = Math.asin(dotUp);
     // Horizontal component of the look direction.
     this._vHoriz.copy(this._vForward).addScaledVector(this._worldUp, -dotUp);
@@ -880,7 +888,7 @@ export class NavController {
   }
 
   /** The point the camera is currently looking at (for tween start state). */
-  private _currentLookTarget(): THREE.Vector3 {
+  private _currentLookTarget(): Vector3 {
     if (this._mode === 'orbit' || this._mode === 'pan') return this._controls.target.clone();
     this._computeForward(this._vForward);
     return this._camera.position.clone().add(this._vForward);
@@ -1149,7 +1157,7 @@ export class NavController {
     // Mouse right → look right, mouse left → look left.
     this._yaw += e.movementX * LOOK_SENSITIVITY;
     this._pitch -= e.movementY * LOOK_SENSITIVITY;
-    this._pitch = THREE.MathUtils.clamp(this._pitch, -MAX_PITCH, MAX_PITCH);
+    this._pitch = MathUtils.clamp(this._pitch, -MAX_PITCH, MAX_PITCH);
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -1179,8 +1187,8 @@ export class NavController {
    * the two-finger recogniser owns TWO and OrbitControls only ever sees ONE.
    */
   private _applyDragInputMap(): void {
-    const buttons = this._controls.mouseButtons as { LEFT: THREE.MOUSE | null };
-    const touches = this._controls.touches as { ONE: THREE.TOUCH | null };
+    const buttons = this._controls.mouseButtons as { LEFT: MOUSE | null };
+    const touches = this._controls.touches as { ONE: TOUCH | null };
     if (this._dragTakeoverActive()) {
       if (this._savedMouseLeft === null) this._savedMouseLeft = buttons.LEFT ?? undefined;
       if (this._savedTouchOne === null) this._savedTouchOne = touches.ONE ?? undefined;
@@ -1430,7 +1438,7 @@ export class NavController {
   /** The viewport the rest rule projects through, or null before layout. */
   private _glideView(): GlideView | null {
     return this._canvas.clientHeight > 0
-      ? { heightPx: this._canvas.clientHeight, fovYRad: THREE.MathUtils.degToRad(this._camera.fov) }
+      ? { heightPx: this._canvas.clientHeight, fovYRad: MathUtils.degToRad(this._camera.fov) }
       : null;
   }
 
@@ -1443,7 +1451,7 @@ export class NavController {
    * landing.
    */
   private _cancelMotionExcept(keep: 'orbit' | 'dolly' | null): void {
-    const c = this._controls as unknown as { _sphericalDelta?: THREE.Spherical; _panOffset?: THREE.Vector3 };
+    const c = this._controls as unknown as { _sphericalDelta?: Spherical; _panOffset?: Vector3 };
     if (keep !== 'orbit') {
       c._sphericalDelta?.set(0, 0, 0);
       c._panOffset?.set(0, 0, 0);
@@ -1462,7 +1470,7 @@ export class NavController {
     const c = this._controls as unknown as {
       state?: number;
       _sphericalDelta?: { theta: number; phi: number };
-      _panOffset?: THREE.Vector3;
+      _panOffset?: Vector3;
     };
     if (c.state !== -1 || !c._sphericalDelta || !c._panOffset) return;
     const distance = this._camera.position.distanceTo(this._controls.target);

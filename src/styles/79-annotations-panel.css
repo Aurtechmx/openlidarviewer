@@ -23,10 +23,10 @@
 .olv-ap-search::placeholder { color: var(--text-faint); }
 .olv-ap-search:focus-visible { outline: none; border-color: var(--accent); }
 .olv-ap-list { display: flex; flex-direction: column; gap: var(--space-xs); }
-.olv-ap-empty { font-size: var(--text-xs); color: var(--text-faint); }
+.olv-ap-empty { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); }
 /* Annotation grouping summary — total · category breakdown · areas. */
 .olv-ap-summary {
-  font-size: var(--text-xs); color: var(--text-dim);
+  font-size: var(--text-sm); color: var(--text-dim);
   padding: var(--space-2xs) 0 var(--space-xs);
 }
 .olv-ap-row {
@@ -67,7 +67,7 @@
   gap: var(--space-sm);
   margin: var(--space-sm) 0 var(--space-2xs);
   padding: 0 var(--space-xs) var(--space-2xs) var(--space-sm);
-  border-bottom: 1px solid var(--border-faint, rgba(255, 255, 255, 0.08));
+  border-bottom: 1px solid var(--hairline);
   border-left: 2px solid var(--text-faint);
   font-size: var(--text-2xs);
   font-weight: 600;
@@ -142,7 +142,7 @@
    last and quietest, because a marked status is not a verified repair. */
 .olv-ap-issues {
   display: flex; flex-wrap: wrap; align-items: center;
-  gap: var(--space-xs); margin-bottom: var(--space-md); font-size: var(--text-2xs);
+  gap: var(--space-xs); margin-bottom: var(--space-md); font-size: var(--text-sm);
 }
 .olv-ap-issues-open { font-weight: 600; color: var(--text); }
 .olv-ap-issues-worst { color: var(--olv-sev, var(--text-dim)); }
@@ -200,7 +200,7 @@
   }
 
   /* The left-side panels span the width on phones rather than a narrow column.
-     v0.4.6 (design audit 1.3): cap the stack to the TOP ~52vh and let it scroll
+     Cap the stack to the TOP ~52vh and let it scroll
      INSIDE that band, so the panels never blanket the whole canvas or cover the
      bottom dock + touch HUD. The 3D view keeps the lower half of the screen and
      the verdict card stays reachable by scrolling the band. A true bottom-sheet
@@ -230,12 +230,12 @@
   }
 
   /* Annotation editor — 44 px touch targets for every control. */
-  .olv-anno-editor-cancel, .olv-anno-editor-save, .olv-anno-chip,
+  .olv-anno-editor-cancel, .olv-anno-editor-save, .olv-anno-editor-move, .olv-anno-chip,
   .olv-anno-sev, .olv-anno-status {
     min-height: 44px;
     display: inline-flex; align-items: center; justify-content: center;
   }
-  .olv-anno-editor-title { min-height: 40px; }
+  .olv-anno-editor-title, .olv-anno-editor-observed-input { min-height: 40px; }
   .olv-anno-editor-camera { min-height: 36px; }
 
   /* Annotations panel — touch-sized rows, controls and the sort select. */

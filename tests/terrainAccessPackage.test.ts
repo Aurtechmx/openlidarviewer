@@ -17,6 +17,7 @@ import { compoundWkt, wktForEpsg } from '../src/io/epsgWkt';
 import { buildTerrainAccessConfig, buildTerrainAccessPackage } from '../src/export/terrainAccessPackage';
 import { runTerrainAccess, TERRAIN_ACCESS_DEFAULTS, type TerrainAccessParams } from '../src/simulation/terrainAccess/terrainAccessRunner';
 import { verifyScientificArtifactPassport } from '../src/science/scientificArtifactPassport';
+import { sourceInterpretationOf } from '../src/science/sourceInterpretation';
 import { verifyProcessingManifest } from '../src/science/processingManifest';
 import type { HorizontalScale } from '../src/simulation/terrainAccess/dtmTerrainAccessGrid';
 import type { TerrainAccessProfile } from '../src/simulation/terrainAccess/terrainAccessTypes';
@@ -117,6 +118,12 @@ function jsonOf<T>(zip: Uint8Array, name: string): T {
 }
 
 describe('the package carries every required file', () => {
+  it('gives route grades in degrees first, the tangent second, as the form asks for them', () => {
+    const readme = textOf(buildTerrainAccessPackage(runOf(), { basename: 'ta' }), 'ta-README.txt');
+    expect(readme).toMatch(/  Max longitudinal grade \d+\.\d° \(tangent \d\.\d{3}\)\n/);
+    expect(readme).toMatch(/  Max cross slope        \d+\.\d° \(tangent \d\.\d{3}\)\n/);
+  });
+
   it('describes the processing manifest as a self-consistency check, not tamper-evidence', () => {
     const readme = textOf(buildTerrainAccessPackage(runOf(), { basename: 'ta' }), 'ta-README.txt');
     expect(readme).toContain('hash-chained (a self-consistency check, not a signature)');
@@ -146,6 +153,18 @@ describe('the package carries every required file', () => {
     expect(verifyProcessingManifest(manifest as never).ok).toBe(true);
     const passport = jsonOf(zip, 'ta-scientific-artifact-passport.json');
     expect(verifyScientificArtifactPassport(passport as never)).toBe('VERIFIED');
+  });
+
+  it('the passport states the vertical datum the README names, or unknown without one', () => {
+    const crsOrigin = { source: 'las-vlr', name: 'NAD83(2011) / UTM zone 17N', epsg: 'EPSG:6346', verticalDatum: 'EPSG:5703', verticalSource: 'las-vlr' };
+    const zip = buildTerrainAccessPackage(runOf(), { basename: 'ta', sourceInterpretation: { ...sourceInterpretationOf(undefined, undefined), crsOrigin } });
+    const readme = textOf(zip, 'ta-README.txt');
+    expect(readme).toContain('vertical datum NAVD88 (EPSG:5703)');
+    const passport = jsonOf<{ analysis: { crs: { verticalDatum: string } } }>(zip, 'ta-scientific-artifact-passport.json');
+    expect(passport.analysis.crs.verticalDatum).toBe('NAVD88 (EPSG:5703)');
+    expect(verifyScientificArtifactPassport(passport as never)).toBe('VERIFIED');
+    const bare = jsonOf<{ analysis: { crs: { verticalDatum: string } } }>(buildTerrainAccessPackage(runOf(), { basename: 'ta' }), 'ta-scientific-artifact-passport.json');
+    expect(bare.analysis.crs.verticalDatum).toBe('unknown');
   });
 });
 

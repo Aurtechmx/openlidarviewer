@@ -85,7 +85,7 @@ export interface ProjectInfo {
 }
 
 /** The size facts the Size row reads. */
-export type ProjectSizeFacts = Pick<ProjectInfo, 'width' | 'depth' | 'height' | 'sizeUnit' | 'maxPhysicalDimM'>;
+type ProjectSizeFacts = Pick<ProjectInfo, 'width' | 'depth' | 'height' | 'sizeUnit' | 'maxPhysicalDimM'>;
 
 /** How long the card lingers before fading out on its own. */
 const DISMISS_MS = 7000;
@@ -142,6 +142,9 @@ export class ProjectCard {
 
   constructor() {
     this.element = el('div', { className: 'olv-project-card' });
+    // A card that is not showing stays in the layout at opacity 0, so its
+    // Dismiss button would still take Tab and focus. Inert keeps it out.
+    this.element.inert = true;
   }
 
   /** Populate and reveal the card for a freshly opened scan. */
@@ -171,6 +174,7 @@ export class ProjectCard {
       el('div', { className: 'olv-pc-countdown' }),
     );
 
+    this.element.inert = false;
     this.element.classList.add('olv-visible');
     // The card is the only place this summary appears, and it self-dismisses
     // in a few seconds — a screen-reader user gets one chance to hear it, so
@@ -236,6 +240,7 @@ export class ProjectCard {
     this._info = null;
     this._grid = null;
     this.element.classList.remove('olv-visible');
+    this.element.inert = true;
     if (this._gesture) this._dropGesture();
     appTransientLane().release(this.element);
   }

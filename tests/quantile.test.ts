@@ -28,7 +28,7 @@ describe('quantileSorted (type-7)', () => {
     expect(Number.isNaN(quantileSorted([], 0.5))).toBe(true);
   });
 
-  it('DISAGREES with nearest-rank exactly where the audit predicted', () => {
+  it('DISAGREES with nearest-rank where the two conventions differ', () => {
     // Nearest-rank p95 of 10 elements [1..10]: ceil(0.95·10)−1 = 9 → 10.
     // Type-7: rank 0.95·9 = 8.55 → 9·0.45 + 10·0.55 = 9.55.
     const v = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];

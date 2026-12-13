@@ -9,20 +9,22 @@
  * code rasters it wrote. It computes nothing itself. The builders are the
  * TypeScript modules the application and the tests use, reached through
  * tests/demPackageDriver.test.ts because Node cannot load extensionless
- * TypeScript imports; validation:matrix:update takes the same route.
+ * TypeScript imports; validation:matrix:update takes the same route. It runs
+ * under config/vitest.dem-package.config.ts, which stamps the build identity of this
+ * source tree in place of the fixed identity the test suite uses.
  *
  * <crop> is a crop id under validation/terrain-field/crops (sl-field,
  * whitesands-dune, estonia-tava). <outdir> must be inside this repository, for
  * instance release/dem-package/sl-field: the readers refuse a directory outside
  * the tree they were asked to read, so a path elsewhere is rejected here before
- * anything is built. release/ is git-ignored.
+ * anything is created or built. release/ is git-ignored.
  *
  * Exit 0 when the package was written and every reader's --check passed.
  */
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, realpathSync, mkdirSync } from 'node:fs';
-import { resolve, dirname, relative, isAbsolute, sep } from 'node:path';
+import { resolve, dirname, basename, join, relative, isAbsolute, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { requireBinaryOnPath } from './lib/binaryOnPath.mjs';
 
@@ -37,18 +39,22 @@ if (!existsSync(resolve(ROOT, 'validation/terrain-field/crops', `${crop}.crop.js
   process.exit(2);
 }
 const outDir = resolve(outArg);
-mkdirSync(outDir, { recursive: true });
-const rel = relative(realpathSync(ROOT), realpathSync(outDir));
+/** The real path of `p`, through its nearest existing parent, so nothing is created to find it. */
+function realPathOf(p) {
+  return existsSync(p) ? realpathSync(p) : join(realPathOf(dirname(p)), basename(p));
+}
+const rel = relative(realpathSync(ROOT), realPathOf(outDir));
 if (rel.startsWith('..') || isAbsolute(rel)) {
   console.error(`dem:package: <outdir> must be inside the repository (the readers refuse to read elsewhere); got ${outDir}`);
   process.exit(2);
 }
+mkdirSync(outDir, { recursive: true });
 
 const NPX = requireBinaryOnPath('npx');
 const PYTHON = requireBinaryOnPath('python3');
 
 console.log(`── build the package for ${crop} into ${rel}`);
-const build = spawnSync(NPX, ['vitest', 'run', 'tests/demPackageDriver.test.ts', '--reporter=dot'], {
+const build = spawnSync(NPX, ['vitest', 'run', '--config', 'config/vitest.dem-package.config.ts', 'tests/demPackageDriver.test.ts', '--reporter=dot'], {
   cwd: ROOT,
   stdio: 'inherit',
   env: { ...process.env, OLV_DEM_PACKAGE_CROP: crop, OLV_DEM_PACKAGE_OUT: outDir },

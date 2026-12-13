@@ -85,10 +85,10 @@ export function formatVerticalAccuracy(report: ValidationReport, units = 'm'): s
   const u = ` ${units}`;
   const lines = [
     `Internal vertical residual RMSE: ${a.rmseZ.toFixed(2)}${u} (n=${a.sampleSize}, hold-out)`,
-    `2014-formula NVA analog: ${a.nva95.toFixed(2)}${u} — ` +
-      `hold-out residuals, not an ASPRS checkpoint assessment; assumes normal error`,
-    `P95 absolute residual (2014-formula VVA analog): ${a.vva95.toFixed(2)}${u} — ` +
-      `hold-out, not vegetated-class checkpoints`,
+    `2014-formula NVA analog: ${a.nva95.toFixed(2)}${u} (` +
+      `hold-out residuals, not an ASPRS checkpoint assessment; assumes normal error)`,
+    `P95 absolute residual (2014-formula VVA analog): ${a.vva95.toFixed(2)}${u} (` +
+      `hold-out, not vegetated-class checkpoints)`,
   ];
   // Bias + NMAD expose what RMSE hides: a systematic offset and a robust spread.
   if (Number.isFinite(a.bias)) {
@@ -100,8 +100,8 @@ export function formatVerticalAccuracy(report: ValidationReport, units = 'm'): s
   }
   if (Number.isFinite(a.nmad)) {
     lines.push(
-      `NMAD (robust spread, hold-out): ${a.nmad.toFixed(2)}${u} — outlier-resistant, ` +
-        `trust over RMSE when errors are non-normal`,
+      `NMAD (robust spread, hold-out): ${a.nmad.toFixed(2)}${u} (outlier-resistant, ` +
+        `trust over RMSE when errors are non-normal)`,
     );
   }
   return lines;

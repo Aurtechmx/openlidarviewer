@@ -9,8 +9,8 @@
  */
 
 /** Smallest map frame, px: room for the north arrow beside the data. */
-export const MIN_FRAME_W = 140;
-export const MIN_FRAME_H = 72;
+const MIN_FRAME_W = 140;
+const MIN_FRAME_H = 72;
 /** Widest a 10 px sans-serif character is taken to be, on average over a line, px. */
 const CHAR_W = 6.2;
 /** Clear space between the legend and the title block, px. */
@@ -22,7 +22,7 @@ const MIN_BAR_PX = 60;
 
 const textW = (lines: readonly string[]): number => lines.reduce((w, l) => Math.max(w, l.length * CHAR_W), 0);
 
-export interface SvgSheetLayout {
+interface SvgSheetLayout {
   readonly frameW: number;
   readonly frameH: number;
   /** Left edge of the frame, centred when the page is wider than it. */

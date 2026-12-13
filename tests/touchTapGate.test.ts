@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { TouchTapGate } from '../src/render/touchTapGate';
+import { TouchTapGate, escapeExitsTool } from '../src/render/touchTapGate';
 
 describe('TouchTapGate', () => {
   it('two clean quick taps at the same spot fire a focus on the second up', () => {
@@ -50,5 +50,31 @@ describe('TouchTapGate', () => {
     g.reset();
     g.down(1, 10, 10);
     expect(g.up(0, 1100, 10, 10)).toBeNull(); // no pending anchor after reset
+  });
+});
+
+describe('escapeExitsTool', () => {
+  const esc = (over: Partial<{ code: string; defaultPrevented: boolean; target: unknown }> = {}) =>
+    ({ code: 'Escape', defaultPrevented: false, target: null, ...over }) as Parameters<typeof escapeExitsTool>[0];
+
+  it('leaves an active tool on Esc from the canvas or the page', () => {
+    expect(escapeExitsTool(esc(), 'measure')).toBe(true);
+    expect(escapeExitsTool(esc({ target: { tagName: 'CANVAS' } }), 'lasso')).toBe(true);
+  });
+
+  it('does nothing with no tool, or on another key', () => {
+    expect(escapeExitsTool(esc(), 'none')).toBe(false);
+    expect(escapeExitsTool(esc({ code: 'KeyA' }), 'measure')).toBe(false);
+  });
+
+  it('keeps the tool when Esc was typed in a text field', () => {
+    expect(escapeExitsTool(esc({ target: { tagName: 'INPUT' } }), 'measure')).toBe(false);
+    expect(escapeExitsTool(esc({ target: { tagName: 'TEXTAREA' } }), 'annotate')).toBe(false);
+    const span = { tagName: 'SPAN', parentElement: { tagName: 'DIV', isContentEditable: true } };
+    expect(escapeExitsTool(esc({ target: span }), 'measure')).toBe(false);
+  });
+
+  it('keeps the tool when another control already used the Esc', () => {
+    expect(escapeExitsTool(esc({ defaultPrevented: true }), 'measure')).toBe(false);
   });
 });

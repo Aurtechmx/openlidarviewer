@@ -51,6 +51,9 @@
 .olv-ss-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .olv-ss-text { overflow: hidden; text-overflow: ellipsis; max-width: 36ch; }
 .olv-ss-dataset .olv-ss-text { color: var(--text); }
+/* The coordinate system name takes the room the row has free and is cut only
+   when the row is full; its title holds the whole text (stateStrip.ts). */
+.olv-ss-crs .olv-ss-text { max-width: none; }
 /* The clip item carries the side kept after its count; that phrase must not be cut. */
 .olv-ss-clip .olv-ss-text { max-width: none; overflow: visible; text-overflow: clip; }
 /* The item itself must not shrink or be capped either, or its uncut text paints over

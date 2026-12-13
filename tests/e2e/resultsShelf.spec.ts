@@ -22,6 +22,16 @@ async function openAndMeasure(page: Page): Promise<void> {
 
 const shelf = (page: Page) => page.locator('#olv-left-panels .olv-results-shelf');
 
+/**
+ * The active scan's name: exactly one layer name button is pressed (the
+ * Inspector marks the active row with aria-pressed="true").
+ */
+async function pressedScanName(page: Page): Promise<string> {
+  const pressed = page.locator('.olv-layer .olv-layer-name[aria-pressed="true"]');
+  await expect(pressed).toHaveCount(1);
+  return ((await pressed.textContent()) ?? '').trim();
+}
+
 test.describe('results shelf', () => {
   test.slow();
 
@@ -70,7 +80,7 @@ test.describe('results shelf', () => {
     await expect(group).toHaveAttribute('aria-current', 'true');
     await expect(group).toHaveClass(/is-selected/);
     await expect(page.locator('.olv-export-products-head')).toHaveAttribute('aria-expanded', 'true');
-    await expect(group.locator('button').first()).toBeFocused();
+    await expect(group.locator('button:not([disabled])').first()).toBeFocused();
     await expect(page.locator('.olv-export-product-group.is-selected')).toHaveCount(1);
     await expect(shelf(page).locator('.olv-results-live')).toHaveText(/selected\.$/);
   });
@@ -82,7 +92,8 @@ test.describe('results shelf', () => {
     await page.locator('.olv-add-dataset-row').click();
     await (await chooser).setFiles(MULTICHUNK);
     await expect(page.locator('.olv-layer')).toHaveCount(2, { timeout: 60_000 });
-    const activeBefore = await page.evaluate(() => document.querySelector('.olv-layer.is-active .olv-layer-name')?.textContent ?? null);
+    const activeBefore = await pressedScanName(page);
+    expect(activeBefore.length, 'one scan is active before Focus').toBeGreaterThan(0);
 
     await shelf(page).locator('.olv-results-toggle').click();
     const row = shelf(page).locator('.olv-results-row[data-result-type="measurement"]');
@@ -90,7 +101,7 @@ test.describe('results shelf', () => {
     await expect(row.locator('.olv-results-meta')).toContainText('From dense-grid.ply');
     await row.locator('.olv-results-focus').click();
     await expect(shelf(page).locator('.olv-results-live')).toHaveText(/The active layer is unchanged\./);
-    const activeAfter = await page.evaluate(() => document.querySelector('.olv-layer.is-active .olv-layer-name')?.textContent ?? null);
+    const activeAfter = await pressedScanName(page);
     expect(activeAfter).toBe(activeBefore);
   });
 
@@ -130,6 +141,49 @@ test.describe('results shelf', () => {
     await expect(verdict).toHaveAttribute('data-e2e-mark', '1');
   });
 
+  test('rows: one scan open drops the file part of the name, and the open shelf leaves the page above reachable', async ({ page }) => {
+    await page.setViewportSize({ width: 1360, height: 820 });
+    await page.goto('/?test=1');
+    await dropDenseGridPly(page);
+    await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
+    await page.waitForTimeout(1500);
+    await openAnalysePanel(page);
+    await page.locator('.olv-analyse-run').click();
+    await expect(page.locator('.olv-fit-verdict-text')).toBeVisible({ timeout: 20_000 });
+    await page.locator('.olv-tool', { hasText: 'Measure' }).click();
+    await placeTestDistance(page);
+    await clickTaskBack(page, 'work');
+    await expect(shelf(page).locator('.olv-results-toggle')).toHaveText(/Results · [3-9]/, { timeout: 10_000 });
+    await shelf(page).locator('.olv-results-toggle').click();
+
+    const terrain = shelf(page).locator('.olv-results-row[data-result-type="terrain"]');
+    await expect(terrain.locator('.olv-results-title')).toHaveText('Terrain surface');
+    // The stored name is whole: the button's accessible name and the hover title keep it.
+    await expect(terrain.locator('.olv-results-title')).toHaveAttribute('title', /^Terrain surface, dense-grid/);
+    await expect(terrain.locator('.olv-results-focus')).toHaveAccessibleName(/^Focus Terrain surface, dense-grid/);
+    await expect(terrain).toHaveClass(/is-ready/);
+    // Rows share one height, and the actions are quiet text with a 44 px target.
+    const heights = await shelf(page).locator('.olv-results-row').evaluateAll((rows) => rows.map((r) => Math.round(r.getBoundingClientRect().height)));
+    expect(new Set(heights).size, `row heights ${heights.join(', ')}`).toBe(1);
+    const focus = terrain.locator('.olv-results-focus');
+    expect((await focus.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await focus.evaluate((b) => getComputedStyle(b).borderTopColor)).toMatch(/rgba\(0, 0, 0, 0\)|transparent/);
+
+    // The Tools home above the open shelf: its last row scrolls fully into the one scroller.
+    const body = page.locator('#olv-left-panels .olv-ws-body');
+    const last = page.locator('#olv-ws-mode-work .olv-tool-launcher .olv-tl-row', { hasText: 'Clip box' });
+    await last.scrollIntoViewIfNeeded();
+    const seen = await last.evaluate((row) => {
+      const b = row.closest('.olv-ws-body')!.getBoundingClientRect();
+      const r = row.getBoundingClientRect();
+      return r.top >= b.top - 1 && r.bottom <= b.bottom + 1;
+    });
+    expect(seen, 'Clip box row inside the scroller').toBe(true);
+    const list = (await shelf(page).locator('.olv-results-panel').boundingBox())!;
+    const task = (await body.boundingBox())!;
+    expect(task.y + task.height).toBeLessThanOrEqual(list.y + 1);
+  });
+
   test('lab: Focus on a Flow Pulse run opens the lab page on that run, not the Analyse home', async ({ page }) => {
     await page.goto('/?test=1');
     await dropDenseGridPly(page);
@@ -144,7 +198,11 @@ test.describe('results shelf', () => {
     await expect(labPage).toBeVisible({ timeout: 20_000 });
     const card = labPage.locator('.olv-at-body');
     await expect(card).not.toBeEmpty();
-    const first = await card.innerText();
+    // The run finishes in the background; read the card once its result is drawn.
+    await expect(card).not.toContainText('Running Flow Pulse', { timeout: 30_000 });
+    await expect(card).toContainText('Cells read', { ignoreCase: true });
+    // The line that announces a run just finished belongs to the live run, not to the kept outcome.
+    const first = (await card.innerText()).replace('Flow Pulse run complete.\n', '');
     await page.keyboard.press('Escape');
     await expect(labPage).toBeHidden();
 

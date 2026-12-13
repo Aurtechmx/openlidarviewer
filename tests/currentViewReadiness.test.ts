@@ -63,7 +63,7 @@ function snapshot(facts: Partial<SchedulerReadinessFacts>): StreamingDiagnostics
   return buildStreamingDiagnostics(full, evaluateRefinementReadiness(full), EXTRA);
 }
 
-describe('streamingViewStatus — the current view, not the whole source', () => {
+describe('streamingViewStatus: the current view, not the whole source', () => {
   it('refuses a verdict with no wanted set: indeterminate, no fabricated percentage', () => {
     const v = streamingViewStatus(snapshot({ wantedCount: 0 }), false);
     expect(v.state).toBe('unknown');
@@ -106,7 +106,7 @@ describe('streamingViewStatus — the current view, not the whole source', () =>
       false,
     );
     expect(v.state).toBe('incomplete');
-    expect(v.headline).toBe('Current view incomplete — 1 requested node could not load');
+    expect(v.headline).toBe('Current view incomplete: 1 requested node could not load');
     expect(v.headline).not.toMatch(/ready/);
     expect(v.fraction).toBeCloseTo(0.95, 10);
   });
@@ -116,7 +116,7 @@ describe('streamingViewStatus — the current view, not the whole source', () =>
       snapshot({ wantedCount: 20, residentCount: 18, failedCount: 2 }),
       false,
     );
-    expect(v.headline).toBe('Current view incomplete — 2 requested nodes could not load');
+    expect(v.headline).toBe('Current view incomplete: 2 requested nodes could not load');
   });
 
   it('tells a paused view apart from a failed one', () => {

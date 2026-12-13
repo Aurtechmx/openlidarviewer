@@ -1,0 +1,484 @@
+/* 99y6a-lit-analyse.css: the Analyse tab on the step track (99y6-lit-track.css).
+
+   The home (src/app/workspace/analyseWorkspace.ts, analyseHomeTrack.ts) is a
+   vertical rail. Terrain is the first stop. The second stop, "Use the
+   surface", is where the analyses that read the ground surface branch off:
+   each branch row has a round glyph, its name, its lines of text and a round
+   play mark, in a colour of its own. The analyses that need no terrain are
+   plain rows under the rail. One dot pulses and one button is bright: the
+   terrain run, until a ground surface exists.
+
+   The Terrain page after a run: the verdict with its dot, the next step as the
+   bright button, the leading figures in a well, the notes as notices. The
+   classifier's run shows its four steps as a small track.
+
+   Every colour is a token. A state is never colour alone: a row says it in its
+   badge and its reason, a dot in its glyph. Forced colours are at the end. */
+
+/* ── Home: the rail ───────────────────────────────────────────────────────── */
+.olv-ah-list.olv-lt-rail {
+  --lt-dot-size: 28px;
+  --ah-gutter: calc(var(--lt-dot-size) + var(--space-xl));
+  gap: 0;
+}
+.olv-ah-list.olv-lt-rail .olv-ah-row {
+  padding: 0;
+  border-bottom: 0;
+}
+/* A row's status as plain words in its state colour, not a filled tag. */
+.olv-ah-list.olv-lt-rail .olv-ah-badge {
+  padding: 0;
+  background: none;
+  font-size: var(--text-xs);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* The Terrain stop and the stop the branches leave from. */
+.olv-ah-list.olv-lt-rail > .olv-lt-stop {
+  display: grid;
+  grid-template-columns: var(--lt-dot-size) minmax(0, 1fr);
+  gap: 0 var(--space-xl);
+}
+.olv-ah-step > .olv-lt-stop-body {
+  gap: var(--space-md);
+  padding: var(--space-2xs) 0 var(--space-2xl);
+}
+/* The heading lines up with the dot beside it. Touch layouts keep their own
+   taller target. */
+@media (pointer: fine) and (min-width: 768px) {
+  .olv-ah-step .olv-ah-open { min-height: var(--lt-dot-size); }
+}
+.olv-ah-step .olv-ah-name,
+.olv-ah-stop-title {
+  font: 600 var(--text-lg) / 1.2 var(--font);
+  color: var(--text);
+}
+/* What holds the step back, as a notice. It may take three lines; the whole
+   sentence is still on the Terrain page. */
+.olv-ah-step:is(.is-review, .is-needs, .is-blocked) .olv-ah-reason:not(.olv-lt-fact) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  white-space: normal;
+  color: var(--lt-note-ink);
+  line-height: 1.45;
+}
+/* A finished step folds to its one fact. */
+.olv-ah-reason.olv-lt-fact { white-space: normal; }
+/* The side margin takes back the width of the quiet button's unseen border. */
+.olv-ah-change {
+  margin-top: calc(-1 * var(--space-xs));
+  margin-inline: calc(-1 * var(--lt-quiet-edge));
+  padding: 0;
+}
+.olv-ah-change:hover:not(:disabled) { background: none; }
+.olv-ah-run.olv-lt-go { justify-content: flex-start; }
+.olv-ah-run.olv-lt-go:hover:not(:disabled) { background: var(--ui-accent-a0p24); }
+
+/* The small track on the Terrain stop: points, ground, surface. */
+.olv-ah-mini {
+  max-width: 232px;
+  padding: var(--space-2xs) 0;
+}
+.olv-ah-mini .olv-lt-dot {
+  border-color: color-mix(in srgb, var(--cyan) 55%, transparent);
+  background: var(--well);
+  color: var(--cyan);
+}
+.olv-ah-mini .olv-lt-dot svg { width: 50%; height: 50%; }
+.olv-ah-mini .olv-lt-step { color: var(--text-dim); }
+
+/* ── Home: the second stop and its branches ───────────────────────────────── */
+.olv-ah-stop { list-style: none; }
+.olv-ah-stop > .olv-lt-stop-body {
+  justify-content: center;
+  min-height: var(--lt-dot-size);
+  padding: 0 0 var(--space-lg);
+}
+.olv-ah-stop > .olv-lt-stop-mark > .olv-lt-line { margin-bottom: 0; }
+.olv-ah-branches {
+  grid-column: 2;
+  display: flex; flex-direction: column;
+  gap: var(--space-md);
+  margin: 0; padding: 0;
+  list-style: none;
+}
+.olv-ah-list.olv-lt-rail .olv-ah-branch {
+  --ah-c: var(--cyan);
+  --ah-glyph: 40px;
+  --ah-rail: var(--hairline-strong);
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--ah-glyph) minmax(0, 1fr);
+  gap: var(--space-sm) var(--space-lg);
+  align-items: center;
+  margin-left: 0;
+  padding: var(--space-md) var(--space-lg) var(--space-md) var(--space-md);
+  border: 1px solid var(--hairline);
+  border-radius: calc(var(--ah-glyph) / 2 + var(--space-md)) var(--radius-xl) var(--radius-xl) var(--radius-xl);
+  background: color-mix(in srgb, var(--well) 60%, transparent);
+  transition: border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+}
+.olv-ah-list.olv-lt-rail .olv-ah-branch[data-analysis="contours"] { --ah-c: var(--lt-branch-contours); }
+.olv-ah-list.olv-lt-rail .olv-ah-branch[data-analysis="flow-pulse"] { --ah-c: var(--lt-branch-flow); }
+.olv-ah-list.olv-lt-rail .olv-ah-branch[data-analysis="terrain-access"] { --ah-c: var(--lt-branch-access); }
+.olv-ah-stop.is-open .olv-ah-branch { --ah-rail: var(--accent); }
+/* The branch: a short line from the rail to the row, and the piece of rail
+   that reaches down to it. Lit once a ground surface exists. */
+.olv-ah-branch::before,
+.olv-ah-branch::after {
+  content: "";
+  position: absolute;
+  border-radius: 2px;
+  background: var(--ah-rail);
+  pointer-events: none;
+  transition: background var(--dur-fast) var(--ease-standard);
+}
+.olv-ah-branch::before {
+  top: calc(var(--space-md) + var(--ah-glyph) / 2 - 1px);
+  left: calc(-1px - var(--space-xl) - var(--lt-dot-size) / 2);
+  width: calc(var(--space-xl) + var(--lt-dot-size) / 2);
+  height: 2px;
+}
+.olv-ah-branch::after {
+  top: calc(-1px - var(--space-md));
+  bottom: -1px;
+  left: calc(-2px - var(--space-xl) - var(--lt-dot-size) / 2);
+  width: 2px;
+}
+.olv-ah-branch:first-child::after { top: -1px; }
+/* The rail ends where the last branch leaves it. */
+.olv-ah-branch:last-child::after {
+  bottom: auto;
+  height: calc(var(--space-md) * 2 + var(--ah-glyph) / 2 + 2px);
+}
+.olv-ah-branch:first-child:last-child::after { height: calc(var(--space-md) + var(--ah-glyph) / 2 + 2px); }
+.olv-ah-stop.is-open > .olv-lt-stop-mark > .olv-lt-line {
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--lt-glow);
+}
+.olv-ah-stop.is-open .olv-ah-branch::before,
+.olv-ah-stop.is-open .olv-ah-branch::after { box-shadow: 0 0 8px var(--lt-glow); }
+/* Pointing at a row, or focus inside it, gives the row and its branch the
+   row's own colour. */
+.olv-ah-list.olv-lt-rail .olv-ah-branch:is(:hover, :focus-within) {
+  border-color: color-mix(in srgb, var(--ah-c) 70%, transparent);
+  background: color-mix(in srgb, var(--ah-c) 8%, var(--well));
+}
+.olv-ah-list.olv-lt-rail .olv-ah-branch:is(:hover, :focus-within)::before {
+  background: var(--ah-c);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--ah-c) 70%, transparent);
+}
+.olv-ah-glyph {
+  box-sizing: border-box;
+  align-self: start;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--ah-glyph); height: var(--ah-glyph);
+  /* The ring is a shadow, not a border: the row is already the second bordered box in the rail. */
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ah-c) 55%, transparent);
+  border-radius: 50%;
+  background: var(--well);
+  color: var(--ah-c);
+  transition: box-shadow var(--dur-fast) var(--ease-standard);
+}
+.olv-ah-glyph svg { width: 62%; height: 62%; }
+.olv-ah-branch:is(:hover, :focus-within) > .olv-ah-glyph { box-shadow: inset 0 0 0 1.5px var(--ah-c); }
+/* The glyph and the heading share the first line; the text and the action
+   under them take the row's whole width. */
+.olv-ah-branch-body { display: contents; }
+.olv-ah-branch-body > :not(.olv-ah-head, .olv-ah-open) { grid-column: 1 / -1; }
+.olv-ah-branch :is(.olv-ah-head, .olv-ah-open) {
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-md);
+}
+.olv-ah-branch .olv-ah-name { font-size: var(--text-lg); white-space: nowrap; }
+.olv-ah-branch :is(.olv-ah-head, .olv-ah-open) > .olv-ah-badge { margin-left: 0; white-space: normal; }
+.olv-ah-branch .olv-ah-open > .olv-ah-play { margin-left: auto; }
+/* The round play mark of a branch row. On the row's Run button it leads the
+   words; on a heading that is the row's way in it closes the line. */
+.olv-ah-play {
+  box-sizing: border-box;
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ah-c) 55%, transparent);
+  border-radius: 50%;
+  color: var(--ah-c);
+  transition: background var(--dur-fast) var(--ease-standard), color var(--dur-fast) var(--ease-standard);
+}
+.olv-ah-play svg { width: 44%; height: 44%; }
+.olv-ah-branch .olv-ah-run {
+  justify-content: flex-start;
+  gap: var(--space-md);
+  padding: 0 var(--space-md) 0 0;
+  border-color: transparent;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--text);
+}
+.olv-ah-branch .olv-ah-run:hover { background: none; }
+.olv-ah-branch :is(.olv-ah-run, .olv-ah-open):is(:hover, :focus-visible) > .olv-ah-play {
+  border-color: var(--ah-c);
+  background: var(--ah-c);
+  color: var(--on-accent);
+}
+.olv-ah-branch .olv-ah-open::after { content: none; }
+.olv-ah-branch .olv-ah-open:hover .olv-ah-name { color: var(--text); }
+
+/* ── Home: the rows under the rail ────────────────────────────────────────── */
+.olv-ah-list.olv-lt-rail > .olv-ah-off {
+  gap: var(--space-xs);
+  padding: var(--space-md) 0;
+  border-top: 0.5px solid var(--hairline);
+}
+.olv-ah-list.olv-lt-rail > .olv-lt-stop + .olv-ah-off { margin-top: var(--space-2xl); }
+.olv-ah-dot { --lt-dot-size: 22px; }
+.olv-ah-off > :not(.olv-ah-open) { margin-left: calc(22px + var(--space-md)); }
+
+/* ── Terrain page: the result ─────────────────────────────────────────────── */
+/* The verdict: its dot, then the sentence. The dot says the tone in a mark
+   as well as a colour: a tick when every graded check is ready, a dash when
+   the result has limits, an exclamation mark when it needs review. */
+.olv-fit-verdict {
+  align-items: flex-start;
+  gap: var(--space-lg);
+  padding: 0;
+  border-left: 0;
+  background: none;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+}
+.olv-fit-verdict::before {
+  content: "";
+  box-sizing: border-box;
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px;
+  margin-top: calc((var(--text-lg) * 1.3 - 26px) / 2);
+  border: 1.5px solid var(--lt-ring);
+  border-radius: 50%;
+  background: linear-gradient(currentColor, currentColor) center / 10px 2px no-repeat var(--panel);
+  color: var(--text-dim);
+  font: 700 var(--text-sm) / 1 var(--font);
+}
+.olv-fit-verdict.is-ready::before {
+  content: "\2713";
+  content: "\2713" / "";
+  border-color: transparent;
+  background: linear-gradient(135deg, var(--accent), var(--teal)) border-box;
+  color: var(--on-accent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--lt-glow) 70%, transparent);
+}
+.olv-fit-verdict.is-review::before {
+  content: "!";
+  content: "!" / "";
+  border-color: var(--caution);
+  background: var(--well);
+  color: var(--caution);
+}
+.olv-fit-verdict-text { flex: 1 1 8rem; }
+.olv-fit-verdict > .olv-fit-badge { align-self: center; }
+/* The next step, the page's one bright button after a run. */
+.olv-at-link.is-primary.olv-lt-go {
+  justify-content: flex-start;
+  align-self: flex-start;
+  width: auto;
+  min-height: 40px;
+  padding: var(--space-xs) var(--space-2xl) var(--space-xs) var(--space-sm);
+  border: 1px solid color-mix(in srgb, var(--cyan) 75%, transparent);
+  border-radius: var(--radius-pill);
+  background: var(--ui-accent-a0p14);
+  color: var(--text);
+  box-shadow: 0 0 22px -6px var(--lt-glow);
+}
+.olv-at-link.is-primary.olv-lt-go:hover { background: var(--ui-accent-a0p24); }
+.olv-at-link.olv-lt-go .olv-ah-name { font-size: var(--text-lg); }
+/* The run itself, before a result: the same bright button. Its round play
+   mark is drawn here, so the button's own text stays its whole content. */
+.olv-analyse-run:not(.is-rerun) {
+  position: relative;
+  box-sizing: border-box;
+  display: inline-flex; align-items: center;
+  gap: var(--space-lg);
+  align-self: flex-start;
+  width: auto; max-width: 100%;
+  min-height: 40px;
+  padding: var(--space-xs) var(--space-2xl) var(--space-xs) var(--space-sm);
+  border-width: 1px;
+  border-radius: var(--radius-pill);
+  font: 600 var(--text-lg) / 1.2 var(--font);
+  text-align: start;
+}
+.olv-analyse-run:not(.is-rerun):not(:disabled),
+.olv-analyse-run:not(.is-rerun):not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--cyan) 75%, transparent);
+  background: var(--ui-accent-a0p14);
+  color: var(--text);
+  box-shadow: 0 0 22px -6px var(--lt-glow);
+  transform: none;
+}
+.olv-analyse-run:not(.is-rerun):not(:disabled):hover { background: var(--ui-accent-a0p24); }
+.olv-analyse-run:not(.is-rerun)::before {
+  content: "";
+  flex: none;
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--cyan));
+}
+.olv-analyse-run:not(.is-rerun)::after {
+  content: "";
+  position: absolute;
+  top: 50%; left: calc(var(--space-sm) + 11px);
+  width: 10px; height: 12px;
+  background: var(--on-accent);
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+/* The leading figures of the run, in a well: label left, value right. Each
+   value keeps the colour of its own rating. */
+.olv-analyse-assess-metrics.is-primary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--space-md) var(--space-xl);
+  align-items: baseline;
+  padding: var(--space-xl);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xl);
+  background: var(--well);
+}
+.olv-analyse-assess-metrics.is-primary > .olv-analyse-assess-metric { display: contents; }
+.olv-analyse-assess-metrics.is-primary .olv-analyse-assess-metric-label {
+  font-size: var(--text-sm);
+  color: var(--text-dim);
+}
+.olv-analyse-assess-metrics.is-primary .olv-analyse-assess-metric-value {
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+/* A note on the result: notice ink beside a ring that holds an exclamation
+   mark. */
+.olv-fit-caveat {
+  padding-left: calc(16px + var(--space-md));
+  color: var(--lt-note-ink);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+.olv-fit-caveat::before {
+  content: "!";
+  content: "!" / "";
+  box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center;
+  top: 0;
+  width: 16px; height: 16px;
+  border: 1.5px solid var(--caution);
+  border-radius: 50%;
+  background: var(--well);
+  color: var(--caution);
+  font: 700 var(--text-micro) / 1 var(--font);
+}
+
+/* ── Classifier run: its steps as a small track over the step line ────────── */
+.olv-reclass-track {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.olv-reclass-track:empty { display: none; }
+.olv-reclass-track .olv-lt-track { padding: var(--space-xs) var(--space-xs) var(--space-sm); }
+.olv-reclass-track .olv-lt-step {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.olv-reclass-track .olv-lt-line { flex: 0 0 var(--space-md); }
+/* A label may reach into the gap beside its step, so the longest single word
+   stays whole in the narrow rail. */
+.olv-reclass-track .olv-lt-label {
+  align-self: stretch;
+  margin-inline: calc(-1 * var(--space-xs));
+  overflow-wrap: anywhere;
+}
+
+/* Phone and touch: a 44 px target for every control added here. */
+@media (pointer: coarse), (max-width: 767px) {
+  .olv-at-link.is-primary.olv-lt-go,
+  .olv-analyse-run:not(.is-rerun),
+  .olv-ah-branch .olv-ah-run,
+  .olv-ah-change { min-height: var(--target-touch); }
+  .olv-ah-change { min-width: var(--target-touch); }
+}
+
+/* High contrast: solid rings and lines, no glow. */
+@media (forced-colors: none) {
+  body.olv-theme-high-contrast :is(.olv-ah-glyph, .olv-ah-play, .olv-ah-mini .olv-lt-dot) { border-width: 2px; border-color: currentColor; }
+  body.olv-theme-high-contrast :is(.olv-ah-glyph, .olv-ah-play) { box-shadow: inset 0 0 0 2px currentColor; }
+  body.olv-theme-high-contrast .olv-ah-list.olv-lt-rail .olv-ah-branch { border-color: var(--hairline-strong); background: var(--well); }
+  /* This palette outlines every button, so the quiet one needs room inside. */
+  body.olv-theme-high-contrast .olv-ah-change { padding: 0 var(--space-md); }
+  body.olv-theme-high-contrast .olv-ah-branch::before,
+  body.olv-theme-high-contrast .olv-ah-branch::after,
+  body.olv-theme-high-contrast .olv-ah-stop > .olv-lt-stop-mark > .olv-lt-line,
+  body.olv-theme-high-contrast .olv-fit-verdict.is-ready::before,
+  body.olv-theme-high-contrast :is(.olv-at-link.is-primary.olv-lt-go, .olv-analyse-run:not(.is-rerun):not(:disabled)) { box-shadow: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .olv-ah-branch,
+  .olv-ah-branch::before,
+  .olv-ah-branch::after,
+  .olv-ah-glyph,
+  .olv-ah-play { transition: none; }
+}
+
+/* Forced colours: fills and tints go, so the branch lines, the rings and the
+   well take system colours. */
+@media (forced-colors: active) {
+  .olv-ah-branch::before,
+  .olv-ah-branch::after,
+  .olv-ah-stop.is-open > .olv-lt-stop-mark > .olv-lt-line {
+    forced-color-adjust: none;
+    background: GrayText;
+    box-shadow: none;
+  }
+  .olv-ah-stop.is-open .olv-ah-branch::before,
+  .olv-ah-stop.is-open .olv-ah-branch::after,
+  .olv-ah-stop.is-open > .olv-lt-stop-mark > .olv-lt-line { background: Highlight; }
+  .olv-ah-list.olv-lt-rail .olv-ah-branch { border-color: CanvasText; }
+  .olv-ah-glyph,
+  .olv-ah-play,
+  .olv-ah-mini .olv-lt-dot {
+    border-color: CanvasText;
+    color: CanvasText;
+  }
+  .olv-ah-list.olv-lt-rail .olv-ah-badge,
+  .olv-fit-caveat,
+  .olv-ah-step:is(.is-review, .is-needs, .is-blocked) .olv-ah-reason:not(.olv-lt-fact) { color: CanvasText; }
+  /* Shadows are dropped here, so the glyph ring comes back as a border. */
+  .olv-ah-glyph, .olv-ah-play { border: 1.5px solid CanvasText; }
+  .olv-fit-caveat::before { border-color: CanvasText; color: CanvasText; }
+  .olv-fit-verdict::before {
+    forced-color-adjust: none;
+    border-color: CanvasText;
+    background: linear-gradient(CanvasText, CanvasText) center / 10px 2px no-repeat Canvas;
+    color: CanvasText;
+    box-shadow: none;
+  }
+  .olv-fit-verdict.is-ready::before {
+    border-color: Highlight;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .olv-fit-verdict.is-review::before {
+    border: 2px solid CanvasText;
+    background: Canvas;
+  }
+  .olv-analyse-run:not(.is-rerun)::before,
+  .olv-analyse-run:not(.is-rerun)::after { forced-color-adjust: none; }
+  .olv-analyse-run:not(.is-rerun)::before { background: ButtonText; }
+  .olv-analyse-run:not(.is-rerun)::after { background: ButtonFace; }
+  .olv-analyse-assess-metrics.is-primary { border-color: CanvasText; }
+}

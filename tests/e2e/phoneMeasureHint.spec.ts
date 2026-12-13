@@ -76,7 +76,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 568 }
       await expect(line).toHaveAttribute('role', 'status');
       await expect(line).toHaveAttribute('aria-live', 'polite');
       await expectClearOf(page, ['.olv-measure-hint', '.olv-measure-hint .olv-measure-done']);
-      await activate(page.locator('.olv-measure-hint .olv-measure-done'));
+      await activate(page.locator('.olv-measure-hint .olv-measure-done:not(.olv-inspect-move)'));
       await expect(page.locator(LINE)).toHaveCount(0);
     });
   });

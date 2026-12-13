@@ -19,6 +19,11 @@
  *  - 'not-applicable': the figure has no meaning here (a flat catchment has no
  *    hypsometric curve, an outlet without an elevation has no relief).
  *
+ * Heights come from the grid passed in. The watershed report passes the
+ * filled drainage surface the run routed over, so relief, mean elevation,
+ * mean slope and hypsometry describe that surface, which sits above the
+ * ground wherever a hollow was filled.
+ *
  * Definitions, all metric:
  *  - Area A is the count of valid mask cells times the cell area. `areaBandM2`
  *    is half the cells that touch the outside of the mask (4-neighbours, and
@@ -35,7 +40,7 @@
  *    the origin is known, otherwise the mean height above the outlet.
  *  - Mean slope is the mean over catchment cells of the Horn 3x3 slope, in
  *    percent (rise over run times 100). It uses the shared `hornSlope`, which
- *    reads the real ground beyond the divide, as any slope map does; only
+ *    also reads the surface beyond the divide, as any slope map does; only
  *    NoData neighbours are replaced by the centre cell.
  *  - Hypsometry. Relative height is (z - zmin) / (zmax - zmin) over the
  *    catchment cells. The curve has 20 classes: class k starts at relative

@@ -318,11 +318,13 @@ describe('attribute preservation — LAS 1.2 (formats 0–3)', () => {
     }
   });
 
-  it('return number and return count survive for values 1–7', async () => {
+  it('return number and return count survive for values 1–5; 6 and 7 are written as 5', async () => {
+    // LAS 1.2 defines at most five returns per pulse. The converter refuses a
+    // write that would clamp unless the request allows it.
     const g = attributeCloud();
     const app = await loadLas(buf(writeLas(g, { epsg: 32611 })), 'las', 'rt.las');
-    expect(Array.from(app.returnNumber!)).toEqual(Array.from(g.returnNumber!));
-    expect(Array.from(app.returnCount!)).toEqual(Array.from(g.returnCount!));
+    expect(Array.from(app.returnNumber!)).toEqual([1, 2, 3, 4, 5, 5, 5, 1]);
+    expect(Array.from(app.returnCount!)).toEqual([1, 2, 3, 4, 5, 5, 5, 1]);
   });
 
   it('classification survives exactly for classes 0–31', async () => {
@@ -343,7 +345,7 @@ describe('attribute preservation — LAS 1.2 (formats 0–3)', () => {
     expect(Array.from(app.classification!)).toEqual([0, 1, 0, 31]);
   });
 
-  it('return values outside 1–7 do NOT survive — the 3-bit field clamps', async () => {
+  it('return values outside 1–5 do NOT survive: LAS 1.2 clamps them to 1 and 5', async () => {
     const g = makeGlobal({
       x: [500000, 500001, 500002],
       y: [4100000, 4100001, 4100002],
@@ -352,8 +354,8 @@ describe('attribute preservation — LAS 1.2 (formats 0–3)', () => {
       returnCount: [0, 8, 15],
     });
     const app = await loadLas(buf(writeLas(g, { epsg: 32611 })), 'las', 'rt.las');
-    expect(Array.from(app.returnNumber!)).toEqual([1, 7, 7]);
-    expect(Array.from(app.returnCount!)).toEqual([1, 7, 7]);
+    expect(Array.from(app.returnNumber!)).toEqual([1, 5, 5]);
+    expect(Array.from(app.returnCount!)).toEqual([1, 5, 5]);
   });
 
   it('scan angle, user data and the classification flag bits are written as zero', () => {
@@ -676,17 +678,17 @@ describe('header self-consistency', () => {
     expect(spec.legacyByReturn).toEqual(counted);
   });
 
-  it('LAS 1.2 returns 6–7 land in the top histogram slot, matching the record clamp', () => {
+  it('LAS 1.2 returns 6 and 7 are written as 5 and in no legacy count; each count is exact', () => {
     const g = makeGlobal({
-      x: [1, 2, 3], y: [1, 2, 3], z: [1, 2, 3],
-      returnNumber: [6, 7, 1],
+      x: [1, 2, 3, 4], y: [1, 2, 3, 4], z: [1, 2, 3, 4],
+      returnNumber: [6, 7, 1, 5],
     });
     const spec = readLasBySpec(writeLas(g, {}));
-    // The 5-slot legacy histogram cannot name returns 6–7; both records clamp
-    // to return 7, and both tallies land in slot 5.
-    expect(Array.from(spec.points.returnNumber)).toEqual([6, 7, 1]);
-    expect(spec.legacyByReturn).toEqual([1, 0, 0, 0, 2]);
-    expect(spec.legacyByReturn.reduce((a, b) => a + b, 0)).toBe(3);
+    // The five legacy counts are the actual returns 1 to 5. Returns 6 and 7
+    // are written clamped to 5 and counted in none of them, never folded into
+    // count 5, which holds the one actual fifth return.
+    expect(Array.from(spec.points.returnNumber)).toEqual([5, 5, 1, 5]);
+    expect(spec.legacyByReturn).toEqual([1, 0, 0, 0, 1]);
   });
 
   it('the point data offset lands exactly where the records begin', () => {

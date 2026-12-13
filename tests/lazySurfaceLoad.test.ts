@@ -1,8 +1,8 @@
 /**
  * lazySurfaceLoad.test.ts
  *
- * The shared lazy-load contract every overlay/panel entry point uses
- * (LAZY-1 / LOAD-1): a busy cue on the trigger while the chunk fetches, and
+ * The shared lazy-load contract every overlay/panel entry point uses:
+ * a busy cue on the trigger while the chunk fetches, and
  * on failure — a rejection, OR a resolve to `undefined` the way a stale
  * chunk's cooldown branch produces (see `staleChunkReload.ts`) — a visible
  * report through the bound toast instead of an unhandled rejection.

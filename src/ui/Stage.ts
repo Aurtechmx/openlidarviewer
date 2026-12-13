@@ -1,12 +1,15 @@
 import { el } from './dom';
+import { leadWithGoMark } from './litGo';
 import { SOURCE_FORMATS, XYZ_ALIAS_EXTENSIONS } from '../io/sniffFormat';
-import { openConfirm } from './Modal';
+import { openConfirm, openModal } from './Modal';
+import { createStartControlLoan } from './startControlLoan';
 import { FullscreenToggle } from './FullscreenToggle';
 import { announcePolite } from './politeAnnounce';
 import { setHeaderPopoverOpen } from './headerLift';
 import { UrlFieldMessage } from './urlFieldMessage';
 import { formatByteSize as formatBytes } from '../io/formatByteSize';
 import { isMobileDevice } from './isMobileDevice';
+import { hideTipWithin } from './tipLayer';
 
 /** A built-in sample scan offered on the empty state. */
 export interface Sample {
@@ -221,6 +224,11 @@ export class Stage {
   private _urlInput: HTMLInputElement | null = null;
   /** The currently-streaming URL request's abort controller, if any. */
   private _urlAbortController: AbortController | null = null;
+  /** The Open from URL form and the public dataset picker, which the palette can show while a scan is open. */
+  private _urlRow: HTMLElement | null = null;
+  private _catalogNode: HTMLElement | null = null;
+  /** The one of them now shown in a dialog, put back when the dialog closes. */
+  private readonly _startControlLoan = createStartControlLoan();
   /** Bound handlers kept so dispose can detach them. */
   private readonly _onOnline: () => void;
   private readonly _onOffline: () => void;
@@ -327,18 +335,44 @@ export class Stage {
     this._addDataset.click();
   }
 
+  /**
+   * Show the start screen's Open from URL field or public dataset picker, for
+   * the palette. With the start screen up it is focused there. With a scan
+   * open the same node moves into a dialog and goes back when the dialog
+   * closes, so its checks, its messages and its open path stay the start
+   * screen's own. A scan attaching or the start screen returning closes it.
+   */
+  openStartControl(kind: 'url' | 'catalog'): void {
+    const node = kind === 'url' ? this._urlRow : this._catalogNode;
+    if (!node) return;
+    const field = node.querySelector<HTMLElement>('input, select:not([disabled])');
+    if (!this._empty.classList.contains('olv-hidden')) {
+      node.scrollIntoView?.({ block: 'center' });
+      field?.focus();
+      return;
+    }
+    const title = kind === 'url' ? 'Open from URL' : 'Open public dataset';
+    this._startControlLoan.lend(node, (body, onClose) => openModal({ title, body, onClose }));
+    field?.focus();
+  }
+
   /** Hide the empty state once the first cloud loads. */
   hideEmptyState(): void {
     this._empty.classList.add('olv-hidden');
+    // The same for the app's own tip layer: a tip shown for a welcome control
+    // would stay over the first scan and take the clicks meant for it.
+    hideTipWithin(this._empty);
     // A native tooltip already open over a control outlives the control's
     // hiding until the pointer moves, so it would sit over the first paint of
     // the scan. Clearing the title closes it; showEmptyState puts it back.
     for (const control of this._emptyTitles.keys()) control.title = '';
     this._cancelUrlLoad();
+    this._startControlLoan.end();
   }
 
   /** Show the empty state again (e.g. after the last cloud is removed). */
   showEmptyState(): void {
+    this._startControlLoan.end();
     this._empty.classList.remove('olv-hidden');
     for (const [control, title] of this._emptyTitles) control.title = title;
   }
@@ -537,7 +571,7 @@ export class Stage {
       className: 'olv-empty-title',
       text: 'Inspect LiDAR and 3D scans in your browser',
     });
-    // v0.3.6 desktop-audit fix: one consolidated trust line. Replaces three
+    // One consolidated trust line. Replaces three
     // separate "verified at release time" / "verified at build time" / CORS
     // helper paragraphs that previously stacked across the empty state. The
     // privacy posture is the single most important first-paint signal — give
@@ -590,6 +624,10 @@ export class Stage {
       text: 'Open scan', // registry name, held by ceNames.spec.ts
       title: 'Choose a point-cloud file from your device, or drag one onto the page',
     });
+    // The start screen's one bright button (99y6e-lit-shell.css): the round
+    // mark sits before the label. Decoration, so the button's name is its text.
+    openButton.classList.add('olv-lt-go');
+    leadWithGoMark(openButton, 'open');
     openButton.addEventListener('click', () => fileInput.click());
     this._emptyTitles.set(openButton, openButton.title);
 
@@ -611,6 +649,8 @@ export class Stage {
           title: `Open ${demoSample.label}. Streams over your network, nothing uploaded.`,
         })
       : null;
+    // The other ways in are quiet text beside the bright button.
+    tryButton?.classList.add('olv-lt-quiet');
     if (tryButton && demoSample) {
       this._emptyTitles.set(tryButton, tryButton.title);
       tryButton.addEventListener('click', () => {
@@ -711,6 +751,8 @@ export class Stage {
     // The PC STAC "Search by location" lives inside the catalog panel
     // so it clusters with the curated dropdown.
     const urlRow = this._buildUrlRow(options);
+    this._urlRow = urlRow;
+    this._catalogNode = options.catalogPanel ?? null;
 
     // Convert: a small peer chip beside the primary "Open scan"
     // button (promoted from a buried text link). Clicking it opens the batch
@@ -747,7 +789,10 @@ export class Stage {
           title: 'A quick guided tour of the main tools',
         })
       : null;
-    if (tourChip) tourChip.addEventListener('click', () => options.onStartTour?.());
+    if (tourChip) {
+      tourChip.classList.add('olv-lt-quiet');
+      tourChip.addEventListener('click', () => options.onStartTour?.());
+    }
 
     // One line for the claims the product actually stakes its identity on.
     const trustStrip = el('div', {
@@ -880,7 +925,7 @@ export class Stage {
       `tab's memory and crash. Open anyway?`;
     // Styled confirm, not window.confirm(): the latter is suppressed in many
     // embedded WebViews, which would silently block the load.
-    return openConfirm({ title: 'Open large file?', message, confirmLabel: 'Open anyway' });
+    return openConfirm({ title: 'Open large file?', message, confirmLabel: 'Open anyway', risk: true });
   }
 
   /**

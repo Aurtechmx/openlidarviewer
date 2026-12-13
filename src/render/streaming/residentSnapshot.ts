@@ -17,14 +17,27 @@
  * Pure — no DOM, no three.js, no GPU. Unit-testable in Node.
  */
 
+import { inheritSource } from '../../model/sourceCredit';
 import { markStreamedCloud } from '../../io/streamedClouds';
 import type { DecodedChunk } from '../../io/copc/copcChunkDecode';
-import { PointCloud, type CloudMetadata } from '../../model/PointCloud';
+import { ValidityEvidence } from '../../io/lasExtraBytes';
+import type { CopcHeaderInfo } from '../../io/copc/copcTypes';
+import {
+  ATTR_COLOUR_INVALID,
+  ATTR_INTENSITY_INVALID,
+  ATTR_TIME_INVALID,
+  PointCloud,
+  type CloudMetadata,
+} from '../../model/PointCloud';
+import { streamedSpectral } from '../../io/sourceSpectral';
+import type { CrsInfo } from '../../io/crs';
 import { renderLocalPositions } from '../../model/pointFrames';
 import type { SourceFormat } from '../../io/sniffFormat';
 
 /** Non-geometry inputs the snapshot needs from the streaming source. */
 export interface ResidentSnapshotOptions {
+  /** The streaming source, whose address and credit the snapshot takes. */
+  source?: object;
   /** The render-origin the chunk positions were recentred against. */
   origin: readonly [number, number, number];
   /** Display name (the scan / file name). */
@@ -40,6 +53,35 @@ export interface ResidentSnapshotOptions {
    * Health Check keeps reading the snapshot as internally consistent.
    */
   sourcePointCount?: number;
+  /**
+   * The source's validity evidence. When given, the snapshot (what an export
+   * of a streamed scan writes) keeps a mask bit only for a field the evidence
+   * has settled as a flag across the whole file, never on what the resident
+   * nodes happen to hold.
+   */
+  validityEvidence?: ValidityEvidence;
+}
+
+/**
+ * The metadata a snapshot carries: the CRS, what the display colours cannot
+ * hold, and for a COPC source the GPS time convention and synthetic-return
+ * declaration its LAS header makes.
+ */
+export function streamedMetadata(
+  cloud: Parameters<typeof streamedSpectral>[0],
+  crs: CrsInfo | null,
+): Pick<ResidentSnapshotOptions, 'metadata'> {
+  const spectral = streamedSpectral(cloud);
+  const header = cloud.kind === 'copc'
+    ? (cloud.metadata as { readonly header?: Pick<CopcHeaderInfo, 'gpsTimeType' | 'syntheticReturnNumbers'> } | undefined)?.header
+    : undefined;
+  const metadata: CloudMetadata = {
+    ...(crs ? { crs } : {}),
+    ...(spectral ? { spectral } : {}),
+    ...(header?.gpsTimeType ? { gpsTimeType: header.gpsTimeType } : {}),
+    ...(header?.syntheticReturnNumbers ? { syntheticReturnNumbers: true as const } : {}),
+  };
+  return Object.keys(metadata).length > 0 ? { metadata } : {};
 }
 
 /**
@@ -103,6 +145,20 @@ export function buildResidentSnapshot(
   // half-filled array would report a measured direction for points that state
   // none, and nothing downstream could tell which half was which.
   const normals = everyChunkHas((c) => c.normals, 3) ? new Float32Array(total * 3) : undefined;
+  // The missing-sample mask. A chunk without one has no point marked, so it
+  // contributes zeros; a field that was not a flag in any resident node is
+  // dropped for all of them, and a bit is kept only where the channel it
+  // marks is in the snapshot.
+  let notFlag = 0;
+  let anyMask = false;
+  for (const c of chunks) {
+    notFlag |= c.validityNotFlag ?? 0;
+    if (c.attributeInvalid && c.attributeInvalid.length >= c.pointCount) anyMask = true;
+  }
+  const held = (intensity ? ATTR_INTENSITY_INVALID : 0) | (colors ? ATTR_COLOUR_INVALID : 0) | (gpsTime ? ATTR_TIME_INVALID : 0);
+  const maskKeep = ~notFlag & (opts.validityEvidence ? opts.validityEvidence.settled(held) : held);
+  let attributeInvalid = anyMask && maskKeep !== 0 ? new Uint8Array(total) : undefined;
+  let maskMarked = 0;
 
   let p = 0; // running point offset
   for (const c of chunks) {
@@ -130,8 +186,18 @@ export function buildResidentSnapshot(
     if (colors && c.rgb) colors.set(c.rgb.subarray(0, n * 3), p * 3);
     if (pointSourceId && c.pointSourceId) pointSourceId.set(c.pointSourceId.subarray(0, n), p);
     if (normals && c.normals) normals.set(c.normals.subarray(0, n * 3), p * 3);
+    const m = c.attributeInvalid;
+    if (attributeInvalid && m && m.length >= n) {
+      for (let i = 0; i < n; i++) {
+        const bits = m[i] & maskKeep;
+        attributeInvalid[p + i] = bits;
+        maskMarked |= bits;
+      }
+    }
     p += n;
   }
+
+  if (maskMarked === 0) attributeInvalid = undefined;
 
   const snapshot = new PointCloud({
     positions,
@@ -149,6 +215,7 @@ export function buildResidentSnapshot(
     ...(colors ? { colors } : {}),
     ...(pointSourceId ? { pointSourceId } : {}),
     ...(normals ? { normals } : {}),
+    ...(attributeInvalid ? { attributeInvalid } : {}),
     origin: [opts.origin[0], opts.origin[1], opts.origin[2]],
     sourceFormat: opts.sourceFormat,
     name: opts.name,
@@ -164,5 +231,15 @@ export function buildResidentSnapshot(
   });
   // Exports of this snapshot record that the source digest is not available.
   markStreamedCloud(snapshot);
-  return snapshot;
+  return opts.source ? inheritSource(snapshot, opts.source) : snapshot;
+}
+
+/**
+ * The snapshot option carrying a streamed cloud's validity ledger, when it has
+ * one, so a display-sample export keeps only the mask bits the whole file has
+ * settled as flags.
+ */
+export function snapshotValidity(cloud: object): { validityEvidence?: ValidityEvidence } {
+  const evidence = (cloud as { validityEvidence?: unknown }).validityEvidence;
+  return evidence instanceof ValidityEvidence ? { validityEvidence: evidence } : {};
 }

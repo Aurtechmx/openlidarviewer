@@ -37,6 +37,9 @@ import type {
 import type { ProfileSectionResult } from '../src/render/measure/profileSectionSeam';
 import type { ProfileSectionPoints } from '../src/render/measure/profileSectionBuilder';
 import type { ProfileViewport } from '../src/render/measure/profileViewTransform';
+import { profileAxisUnit } from '../src/render/measure/profileAxes';
+
+const METRES = profileAxisUnit(1);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Recording canvas
@@ -208,8 +211,8 @@ describe('buildProfileSectionImageRequest — assembled from live section state'
       colours,
       bounds: { minChainage: 0, maxChainage: 25, minHeight: 10, maxHeight: 10.9 },
       reference: 'orthometric',
-      unitSuffix: 'm',
-      unitScale: 1,
+      horizontalUnit: METRES,
+      verticalUnit: METRES,
       name: 'Section A',
       generatedAt: '2026-08-28 12:00 UTC',
     });
@@ -225,7 +228,7 @@ describe('buildProfileSectionImageRequest — assembled from live section state'
     expect(request.axes.horizontalUnit).toBe('m');
   });
 
-  it('drops the axis unit when the render scale is not 1', () => {
+  it('names the source unit when it is not the metre', () => {
     const section = makeSection(4);
     const request = buildProfileSectionImageRequest({
       surface: { ctx: new RecordingContext(), setBackingSize: () => {} },
@@ -235,13 +238,13 @@ describe('buildProfileSectionImageRequest — assembled from live section state'
       colours: new Uint8Array(12),
       bounds: { minChainage: 0, maxChainage: 15, minHeight: 10, maxHeight: 10.9 },
       reference: 'unknown',
-      unitSuffix: 'm',
-      unitScale: 0.3048,
+      horizontalUnit: profileAxisUnit(0.3048),
+      verticalUnit: profileAxisUnit(0.3048),
       name: 'Section B',
       generatedAt: null,
     });
-    expect(request.axes.horizontalUnit).toBeNull();
-    expect(request.axes.verticalUnit).toBeNull();
+    expect(request.axes.horizontalUnit).toBe('ft');
+    expect(request.axes.verticalUnit).toBe('ft');
   });
 });
 
@@ -255,8 +258,8 @@ describe('prepareWorkbenchSection.imageRequest — drawn ≤ accepted', () => {
     const plot = prepareWorkbenchSection({
       section,
       canvas: nullContextCanvas(),
-      unitSuffix: 'm',
-      unitScale: 1,
+      horizontalUnit: METRES,
+      verticalUnit: METRES,
     });
     const surface: ProfileImageSurface = { ctx: new RecordingContext(), setBackingSize: () => {} };
     const request = plot.imageRequest(surface, SIZE, { name: 'Live', generatedAt: null });
@@ -303,8 +306,8 @@ function fakePlot(section: ProfileSectionResult): WorkbenchSectionPlot {
         colours,
         bounds: { minChainage: 0, maxChainage: 25, minHeight: 10, maxHeight: 10.9 },
         reference: 'orthometric',
-        unitSuffix: 'm',
-        unitScale: 1,
+        horizontalUnit: METRES,
+        verticalUnit: METRES,
         name: opts.name,
         generatedAt: opts.generatedAt,
       }),

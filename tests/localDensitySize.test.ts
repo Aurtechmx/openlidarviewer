@@ -5,8 +5,7 @@ import { localDensitySizes, autoDensitySizeParams } from '../src/render/localDen
  * tests/localDensitySize.test.ts
  *
  * Regression coverage for the density-adaptive point-sizing formula.
- * v0.3.10 formula-hardening pass — the module had unit-test coverage
- * gap that the Visuals Studio audit flagged. The function is on the
+ * The function is on the
  * hot path for every static-cloud render with adaptive sizing
  * enabled, so silent NaN propagation or divide-by-zero would surface
  * as black-pixel zones in the rendered scan.

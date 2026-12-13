@@ -103,17 +103,18 @@ describe('writeLas', () => {
     expect(view.getUint32(100, true)).toBe(0); // no VLR rather than a corrupt tag
   });
 
-  it('tallies returns > 5 into the TOP legacy slot, matching the record clamp', () => {
-    // returnNumber [1, 6, 9]: the record writer clamps high returns rather
-    // than wrapping them, so the legacy 5-slot histogram must put 6 and 9 in
-    // slot 5 — the old code dropped both into slot 1 (a first-return claim
-    // the records contradict). Hand-computed: [1, 0, 0, 0, 2].
+  it('counts each legacy slot exactly: returns above 5 are in no slot, never folded into slot 5', () => {
+    // returnNumber [1, 6, 9]: the records hold 1, 5 and 5 (LAS 1.2 defines at
+    // most five returns, so 6 and 9 clamp to 5, a write the converter refuses
+    // unless allowed). The five legacy counts are the actual returns 1 to 5,
+    // so neither clamped point is counted. Hand-computed: [1, 0, 0, 0, 0].
     const g = sampleGlobal({ returnNumber: Uint8Array.from([1, 6, 9]) });
     const las = writeLas(g);
     const view = new DataView(las.buffer, las.byteOffset, las.byteLength);
     const byReturn = [0, 1, 2, 3, 4].map((r) => view.getUint32(111 + r * 4, true));
-    expect(byReturn).toEqual([1, 0, 0, 0, 2]);
-    // A missing / zero return still clamps LOW to slot 1.
+    expect(byReturn).toEqual([1, 0, 0, 0, 0]);
+    // A zero return is written as 1 (the converter warns), and counted where
+    // the record puts it.
     const g0 = sampleGlobal({ returnNumber: Uint8Array.from([0, 2, 5]) });
     const las0 = writeLas(g0);
     const v0 = new DataView(las0.buffer, las0.byteOffset, las0.byteLength);
@@ -183,7 +184,8 @@ describe('writeXyz / writeAsc', () => {
     expect(noColor.split('\n')[0]).toBe('500000.123 4100000.000 12.340');
 
     const withColor = writeXyz(sampleGlobal({ colors: Uint8Array.from([1, 2, 3, 4, 5, 6, 7, 8, 9]) }));
-    expect(withColor.split('\n')[0]).toBe('500000.123 4100000.000 12.340 1 2 3');
+    expect(withColor.split('\n')[0]).toBe('# colour: 0-255');
+    expect(withColor.split('\n')[1]).toBe('500000.123 4100000.000 12.340 1 2 3');
   });
 
   it('writes ASC with a CRS header comment and optional intensity column', () => {
@@ -200,5 +202,16 @@ describe('writeXyz / writeAsc', () => {
   it('honours the precision option', () => {
     const xyz = writeXyz(sampleGlobal(), 1);
     expect(xyz.split('\n')[0]).toBe('500000.1 4100000.0 12.3');
+  });
+});
+
+describe('the LAS header creation date', () => {
+  it('is the UTC day of year and year of the given time, and 0 without one', async () => {
+    const { lasCreationDate } = await import('../src/convert/writeLas');
+    expect(lasCreationDate(new Date('2026-11-27T03:33:00Z'))).toEqual({ day: 331, year: 2026 });
+    expect(lasCreationDate(new Date('2024-12-31T23:59:59Z'))).toEqual({ day: 366, year: 2024 });
+    expect(lasCreationDate(new Date('2026-01-01T00:00:00Z'))).toEqual({ day: 1, year: 2026 });
+    expect(lasCreationDate(null)).toEqual({ day: 0, year: 0 });
+    expect(lasCreationDate(new Date(Number.NaN))).toEqual({ day: 0, year: 0 });
   });
 });

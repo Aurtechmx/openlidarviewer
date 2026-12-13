@@ -106,7 +106,11 @@ describe('measure kind tooltips', () => {
     for (const k of kinds.filter((x: { title: string }) => /^(Polyline|Area|Volume)/.test(x.title))) expect(k.title).toMatch(/first vertex, double-click, press Enter/);
     expect(bar.querySelectorAll('.olv-measure-finish')[0]!.title).toMatch(/first vertex, double-clicking the cloud or pressing Enter/);
     expect(bar.querySelectorAll('.olv-measure-undo')[0]!.title).toMatch(/Backspace/);
-    expect(bar.querySelectorAll('.olv-measure-done')[0]!.title).toMatch(/Esc, or clicking the active kind a second time/);
+    const done = bar.querySelectorAll('.olv-measure-done')[0]!.title;
+    expect(done).toMatch(/^Done: save the open measurement/);
+    expect(done).toMatch(/Clicking the active kind again leaves without saving it\. Esc clears it, and a second Esc leaves/);
+    expect(done).not.toMatch(/Same as pressing Esc/);
+    expect(done.length).toBeLessThanOrEqual(160);
   });
 });
 
@@ -135,13 +139,45 @@ describe('too few points and a kind switch', () => {
     measure.dispose();
   });
 
-  it('says a draft was discarded on a kind switch, and stays quiet with none', async () => {
+  it('saves a draft that can be finished on a kind switch, and stays quiet with none', async () => {
     const { measure, inner } = await make('polyline', [P, Q, [1, 1, 0]]);
     measure.setKind('area');
     expect(inner._draft).toBeNull();
-    expect(inner._hintEl.textContent).toMatch(/^Previous polyline draft with 3 points discarded\. /);
+    expect(measure.getMeasurements().map((m) => m.name)).toEqual(['Polyline 1']);
+    expect(inner._hintEl.textContent).toMatch(/^Polyline 1 saved \(3 points\)\. /);
     measure.setKind('polyline');
-    expect(inner._hintEl.textContent).not.toMatch(/discarded/);
+    expect(inner._hintEl.textContent).not.toMatch(/saved|discarded/);
+    measure.dispose();
+  });
+
+  it('names the kind as its button does when a kind switch discards a draft that cannot be finished', async () => {
+    const { measure, inner } = await make('area', [P, Q]);
+    measure.setKind('distance');
+    expect(inner._draft).toBeNull();
+    expect(measure.getMeasurements()).toHaveLength(0);
+    expect(inner._hintEl.textContent).toMatch(/^Area draft \(2 points\) discarded\. /);
+    measure.dispose();
+  });
+
+  it('says why an Area ring with no area is not saved on a kind switch', async () => {
+    const { measure, inner } = await make('area', [P, Q, [2, 0, 0]]);
+    measure.setKind('distance');
+    expect(measure.getMeasurements()).toHaveLength(0);
+    expect(inner._hintEl.textContent).toMatch(/^Area polygon not saved\. /);
+    measure.dispose();
+  });
+});
+
+describe('finishing a path with a double-click', () => {
+  it('drops the second click of the double-click, so the path has no hidden repeated end vertex', async () => {
+    const { measure, inner } = await make('polyline', [P, Q]);
+    const end: Vec3 = [1, 1, 0];
+    measure.addPoint(end);
+    measure.addPoint([...end] as Vec3);
+    expect(inner._draft?.points).toHaveLength(3);
+    // A new spot is still a vertex.
+    measure.addPoint([2, 1, 0]);
+    expect(inner._draft?.points).toHaveLength(4);
     measure.dispose();
   });
 });

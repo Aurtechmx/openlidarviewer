@@ -266,9 +266,14 @@ describe('the consumed-field predicate', () => {
     expect(e57FieldIsConsumed('rlms:amplitude')).toBe(false);
   });
 
-  it('accepts exactly the fourteen fields the merge consumes', () => {
-    // Twelve point fields plus the two attribute-invalid flags the merge counts.
-    expect(E57_CONSUMED_FIELDS.size).toBe(14);
+  it('accepts exactly the eighteen fields the merge consumes', () => {
+    // Twelve point fields, the two attribute-invalid flags the merge counts,
+    // the measured return index and count, and the point time and its flag.
+    expect(E57_CONSUMED_FIELDS.size).toBe(18);
+    expect(e57FieldIsConsumed('timeStamp')).toBe(true);
+    expect(e57FieldIsConsumed('isTimeStampInvalid')).toBe(true);
+    expect(e57FieldIsConsumed('returnIndex')).toBe(true);
+    expect(e57FieldIsConsumed('returnCount')).toBe(true);
     expect(e57FieldIsConsumed('isColorInvalid')).toBe(true);
     expect(e57FieldIsConsumed('isIntensityInvalid')).toBe(true);
     for (const name of E57_CONSUMED_FIELDS) expect(e57FieldIsConsumed(name)).toBe(true);

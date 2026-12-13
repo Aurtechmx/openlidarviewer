@@ -24,7 +24,7 @@ name: Mutation
 # compromised dev dependency can therefore not push a branch or open a pull
 # request, because the token that could is never in the job that runs it.
 #
-# This fails, it does not merely report. `stryker.conf.json` sets break: 75
+# This fails, it does not merely report. `config/stryker.conf.json` sets break: 75
 # against a measured 87.23; the runner breaks on it and
 # collect-mutation-evidence.mjs latches the same threshold a second time, so a
 # regression is a red run whether or not the runner's exit code survives.
@@ -70,6 +70,12 @@ jobs:
       # vitepress's nested esbuild, neither of which this job uses, so install
       # scripts are skipped.
       - run: npm ci --ignore-scripts
+      # The suite includes the GDAL tests, which fail without these tools.
+      - name: Install GDAL, PROJ and Python GDAL
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gdal-bin proj-bin python3-gdal python3-numpy python3-pyproj
       - name: Lockfile is unchanged by a clean install
         run: git diff --exit-code -- package-lock.json
 
@@ -79,11 +85,11 @@ jobs:
       # into a green run.
       - name: Mutation run
         env:
-          # Enables the dashboard reporter to publish the core score. Absent
-          # locally, the reporter skips silently; the run itself is unchanged.
-          # Scoped to this step only.
+          # Lets the dashboard reporter publish the core score. The reporter
+          # is named here, not in config/stryker.conf.json, so a local run sends
+          # nothing. Scoped to this step only.
           STRYKER_DASHBOARD_API_KEY: ${{ secrets.STRYKER_DASHBOARD_API_KEY }}
-        run: npm run mutation
+        run: npm run mutation -- --reporters clear-text,progress,json,dashboard
 
       - name: Record the score, the commit, and this run
         run: node scripts/collect-mutation-evidence.mjs

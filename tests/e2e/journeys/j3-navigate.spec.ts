@@ -24,8 +24,9 @@ async function openTerrain(page: Page): Promise<void> {
   await pinNavigationPanel(page);
   await openWith(page, fixtureBytes('terrain-access-utm.las'), 'terrain-access-utm.las');
   await waitForCameraSettled(page);
-  const dismiss = page.locator('.olv-pc-dismiss');
-  if (await dismiss.isVisible()) await dismiss.click();
+  // Only a showing card: a faded one is inert and the canvas takes the click.
+  const dismiss = page.locator('.olv-project-card.olv-visible .olv-pc-dismiss');
+  if (await dismiss.count()) await dismiss.click({ timeout: 2_000 }).catch(() => {});
 }
 
 /** Points whose projection falls outside the canvas. */

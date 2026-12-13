@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { dropDenseGridPly, openToolPage } from './helpers';
+import { dropDenseGridPly, openToolPage, openClipAdvanced } from './helpers';
 
 type Point = { x: number; y: number; z: number };
 
@@ -39,7 +39,7 @@ test('Box measurement → Use as clipping region → the Clip page shows its bou
 
   const clip = page.locator('.olv-clip-panel');
   await expect(clip).toBeVisible({ timeout: 10_000 });
-  await clip.locator('summary', { hasText: 'Advanced' }).click();
+  await openClipAdvanced(clip);
   const nums = clip.locator('input.olv-clip-num');
   await expect(nums.nth(0)).toBeVisible();
   await expect(nums.nth(0)).toHaveValue('-2.000');
@@ -63,5 +63,9 @@ test('Box measurement on a no-CRS cloud → the scene label reads unit unverifie
   const text = (await label.textContent()) ?? '';
   expect(text).toContain('(unit unverified)');
   expect(text).not.toMatch(/ m\b|m³|cm|dm³/);
-  await expect(page.locator('.olv-mp-value').first()).toHaveText(text);
+  // The drawn label carries the panel's figure, then its support grade.
+  expect(text).toMatch(/ · Unverified$/);
+  const value = page.locator('.olv-mp-value').first();
+  await expect(value).toHaveText(text.replace(/ · Unverified$/, ''));
+  await expect(value).toHaveAttribute('title', /^Unverified:/);
 });

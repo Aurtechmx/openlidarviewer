@@ -25,10 +25,19 @@ import {
   type ContourFeature,
   type ContourLineKind,
 } from '../../terrain/contour/contourFeatureModel';
-import { CONTOUR_SHARE_BASIS, contourShareParts } from '../../terrain/contour/evidenceGrade';
+import { contourShareParts } from '../../terrain/contour/evidenceGrade';
+import { DENSITY_REF_NOTES } from '../../terrain/export/analysedBasis';
+import { compactCredit } from '../../model/sourceCredit';
+import { generatedFrom } from '../../i18n/generatedText';
 import { decimalsForInterval } from '../../terrain/contour/labelPlacement';
-import { placeContourLabels } from '../../terrain/contourStudio/contourLabelEngine';
-import { fitTransform, gridTicks, niceStep, tickDecimals, type Box } from '../../terrain/contour/mapSheetLayout';
+import { placeContourLabels, type LabelBox } from '../../terrain/contourStudio/contourLabelEngine';
+import { drawTextHalo } from '../../export/sheetKit/textHalo';
+import { gridTicks, niceStep, tickDecimals, type Box, type Frame } from '../../terrain/contour/mapSheetLayout';
+import {
+  MAP_PAGE, flowBlocks, flowBlocksLoose, largerMapOrientation, leastColumnHeight, mapArea, planMapPage,
+  type MapPagePlan, type PlacedBlock, type PlanBlock,
+} from '../../terrain/contour/mapSheetPagePlan';
+import { metresPerLinearUnit } from '../../io/crs';
 import { embedSheetFonts, type SheetFonts } from '../../export/sheetKit/fonts';
 import { encodePng } from '../../export/sheetKit/png';
 import {
@@ -41,6 +50,8 @@ import {
 import {
   clipPolyline,
   drawCoordinateTicks,
+  coordinateTickStep,
+  type CoordTick,
   drawDataBlock,
   drawFooter,
   drawLegendRow,
@@ -58,18 +69,21 @@ import {
   sheetText,
   sheetTextWidth,
   wrapSheetText,
+  wrapAtMost,
+  noteFit,
+  wrapAtSlashes,
   type DataRow,
   type LegendKey,
   type NorthSpec,
 } from '../../export/sheetKit/primitives';
-import { SHEET_SPACE, SHEET_TYPE, sheetTokens, tintAt, type SheetRgb, type SheetTokens } from '../../export/sheetKit/tokens';
+import { SHEET_SPACE, SHEET_TYPE, sheetTokensFor, tintAt, type SheetRgb, type SheetTokens } from '../../export/sheetKit/tokens';
 import { scaleBarUnit } from './scaleBar';
 import { mapSheetWords, type MapSheetWords } from '../../export/localizeMapSheet';
 import type { MapSheetKey } from '../../i18n/deliverables/mapSheet';
 import { grouped } from '../../i18n/numberStyle';
-import { drawStyledPurposeAppendix } from './mapSheetStyledAppendix';
+import { drawStyledAppendixOn, drawStyledPurposeAppendix, styledAppendixHeight } from './mapSheetStyledAppendix';
 import {
-  annotationColor, annotationLines, continuationPages, drawMarkLines, drawMarksContinuation, markLinesHeight,
+  annotationColor, annotationCounts, annotationLines, continuationPages, drawMarkLines, drawMarksContinuation, markLinesHeight,
   measurementLetter, measurementLines, orderedAnnotationRows, type MarksContinuation,
 } from './mapSheetStyledMarks';
 
@@ -77,13 +91,28 @@ export { measurementLetter } from './mapSheetStyledMarks';
 export { exportLocale } from '../../i18n/exportLocale';
 import {
   buildMapSheetPdf,
-  contourShareSheetLines,
   mapLinearUnitLabel,
   mapSheetFacts,
+  printedNotes,
   purposeAppendixContent,
   type MapSheetInput,
   type MapSheetFacts,
+  type PurposeAppendixContent,
+  type SheetOrientation,
 } from './mapSheetPdf';
+
+/** Clear space kept around a contour label, in label heights. */
+const LABEL_GAP_HEIGHTS = 1.5;
+
+/**
+ * The relief under the contours, a step quieter than the style's own: the
+ * shading's darkest tone lifted a fifth of the way to its lightest, and the
+ * elevation tint at four fifths, so the contours read first. The ramp uses
+ * the same, so it matches the map.
+ */
+function mapReliefTokens(t: SheetTokens): SheetTokens {
+  return { ...t, shadeLo: t.shadeLo + 0.2 * (t.shadeHi - t.shadeLo), tintAlpha: t.tintAlpha * 0.8 };
+}
 
 /** Thinnest legend swatch, points. */
 const LEGEND_MIN_WIDTH = 0.5;
@@ -96,8 +125,6 @@ const SHEET_PT: Record<NonNullable<MapSheetInput['sheet']>, readonly [number, nu
   a4: [595.28, 841.89],
   a3: [841.89, 1190.55],
 };
-
-interface Frame { x: number; y: number; w: number; h: number }
 
 /** Page points per source unit and the page origin of the map's lower-left. */
 interface MapTransform {
@@ -122,24 +149,29 @@ export async function buildContourSheetPdf(
   input: MapSheetInput,
   opts: { readonly loadFont?: (name: string) => Promise<Uint8Array> } = {},
 ): Promise<Uint8Array> {
-  if (!input.style || input.style === 'classic') return buildMapSheetPdf(input);
-  return buildStyledMapSheetPdf(input, sheetTokens(input.style), opts);
+  if (!input.style || input.style === 'classic') {
+    if (input.orientation !== 'auto') return buildMapSheetPdf(input);
+    // Classic keeps its own layout: Auto turns the page to the extent's longer side.
+    const b = input.model.bbox;
+    return buildMapSheetPdf({ ...input, orientation: b && b.maxX - b.minX > b.maxY - b.minY ? 'landscape' : 'portrait' });
+  }
+  return buildStyledMapSheetPdf(input, sheetTokensFor(input.style, input.background), opts);
 }
 
 /** Build the Light or Dark contour map sheet. */
-export async function buildStyledMapSheetPdf(
+async function buildStyledMapSheetPdf(
   input: MapSheetInput,
   t: SheetTokens,
   opts: { readonly loadFont?: (name: string) => Promise<Uint8Array> } = {},
 ): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const words = mapSheetWords(input.locale, input.onUntranslated);
-  doc.setTitle(input.title == null ? words.say('title') : words.made(input.title), { showInWindowTitleBar: true });
+  doc.setTitle(sheetTitle(input, mapSheetFacts(input, 0), words), { showInWindowTitleBar: true });
   doc.setLanguage(words.tag);
   doc.setAuthor('OpenLiDARViewer');
   if (input.provenance) {
     const p = input.provenance;
-    doc.setSubject(`Source SHA-256: ${sourceSha256Text(p)}; Input SHA-256: ${p.analysisInputSha256 ?? INPUT_NOT_RECORDED_NOTE}; ${crsOriginLine(p.crsOrigin)}`);
+    doc.setSubject(`Source SHA-256: ${sourceSha256Text(p)}; Input SHA-256: ${p.analysisInputSha256 ?? INPUT_NOT_RECORDED_NOTE}; ${crsOriginLine(p.crsOrigin)}${p.notPlaced ? '; not placed (local frame)' : ''}`);
   }
   const stamp = input.generatedAt ?? new Date();
   doc.setCreationDate(stamp);
@@ -147,11 +179,9 @@ export async function buildStyledMapSheetPdf(
   const fonts = await embedSheetFonts(doc, opts.loadFont);
 
   const size = input.sheet ?? 'letter';
-  const orient = input.orientation ?? 'portrait';
-  let [PW, PH] = SHEET_PT[size];
-  if (orient === 'landscape') [PW, PH] = [PH, PW];
-  const page = doc.addPage([PW, PH]);
-  drawPaper(page, t);
+  const choice = input.orientation ?? 'portrait';
+  const [SW, SH] = SHEET_PT[size];
+  const page = doc.addPage([SW, SH]);
 
   const relief = input.relief ? contourSheetRelief(input.relief) : null;
   const bbox = input.model.bbox;
@@ -159,48 +189,93 @@ export async function buildStyledMapSheetPdf(
   const ctx: PanelContext = {
     facts: mapSheetFacts(input, 0), tr: null, offMap: { measurements: 0, annotations: 0 },
     listed: { measurements: input.measurements?.length ?? 0, annotations: annotationRowsOf(input).length },
+    orient: choice === 'landscape' ? 'landscape' : 'portrait',
   };
-  const blocks = panelBlocks(page, input, ctx, relief, t, fonts, size, orient, words);
+  // The purpose appendix: in sheet two's columns when they have room for it,
+  // under them when it fits there whole, and on a sheet of its own otherwise.
+  const purpose = input.purpose;
+  const appendix = purpose
+    ? purposeAppendixContent(purpose, input, { hillshade: relief != null && !t.reliefOff, tint: relief != null && !t.reliefOff && t.tintAlpha > 0, linesOnly: relief != null && t.reliefOff === true, labelsIndexOnly: true })
+    : null;
+  const blocks = sheetBlocks(input, ctx, relief, t, fonts, size, words, appendix);
+  const block = (id: BlockId): SheetBlock | null => blocks.find((b) => b.id === id) ?? null;
   const noMap = !area || (input.model.features.length === 0 && !relief?.extent);
-  // When the panel cannot hold every listed mark, list fewer on sheet one and
-  // continue the rest on sheets of their own, until a layout fits.
-  let layout = chooseLayout(PW, PH, blocks);
-  while (!layout.fits && listFewer(ctx.listed)) layout = chooseLayout(PW, PH, blocks);
-  // The off-map line's room is kept whatever its count, so the count does not
-  // move the layout: it is worked out once, against the final map frame.
-  ctx.offMap = noMap || !area
-    ? { measurements: input.measurements?.length ?? 0, annotations: sheetAnnotations(input).length }
-    : offMapCounts(input, innerOf(layout.frame), fitTransform(area, innerOf(layout.frame)), area);
-  const frame = layout.frame;
+  const extent = noMap || !area ? null : { w: area.maxX - area.minX || 1, h: area.maxY - area.minY || 1 };
+  // A frame with no known unit prints no ratio, so its map is drawn fit-to-frame.
+  const unit = input.linearUnit == null || input.linearUnit === 'unknown' ? null : metresPerLinearUnit(input.linearUnit);
 
-  page.drawRectangle({ x: frame.x, y: frame.y, width: frame.w, height: frame.h, color: pdfColor(t.panel) });
-  if (noMap || !area) {
+  // Sheet one: the map, with the title, the notice, the legend and the scale.
+  // The elevation ramp joins them only where it costs the map nothing.
+  const first = (['header', 'notice', 'legend', 'scale'] as const).map((id) => block(id)!);
+  const ramp = block('ramp');
+  const planOn = (PW: number, PH: number): MapPagePlan => {
+    const spec = { PW, PH, extent, worldUnitToMetres: unit };
+    const plain = planMapPage({ ...spec, blocks: first });
+    if (!ramp) return plain;
+    const withRamp = planMapPage({ ...spec, blocks: [...first, ramp] });
+    return withRamp.fits && mapArea(withRamp) > mapArea(plain) - 0.5 ? withRamp : plain;
+  };
+  const portrait = choice === 'landscape' ? null : planOn(SW, SH);
+  const landscape = choice === 'portrait' ? null : planOn(SH, SW);
+  const orient = portrait && landscape ? largerMapOrientation(portrait, landscape) : portrait ? 'portrait' : 'landscape';
+  const plan = (orient === 'portrait' ? portrait : landscape)!;
+  const [PW, PH] = orient === 'portrait' ? [SW, SH] : [SH, SW];
+  ctx.orient = orient;
+  page.setSize(PW, PH);
+  drawPaper(page, t);
+
+  const frame = plan.frame;
+  if (!t.blankPaper) page.drawRectangle({ x: frame.x, y: frame.y, width: frame.w, height: frame.h, color: pdfColor(t.panel) });
+  if (!extent || !area) {
+    ctx.offMap = { measurements: input.measurements?.length ?? 0, annotations: sheetAnnotations(input).length };
     sheetText(page, words.say('noContours'), frame.x + 12, frame.y + frame.h - 20, { font: fonts.sans, size: 11, color: t.dim }, fonts);
   } else {
-    const inner = innerOf(frame);
-    const fit = fitTransform(area, inner);
-    ctx.tr = { area, scale: fit.scale, ox: fit.ox, oy: fit.oy };
+    // The data at the printed scale, centred in a ground window that fills the frame.
+    const inner = plan.inner;
+    ctx.tr = { area, scale: plan.scale, ox: plan.map.x, oy: plan.map.y };
+    ctx.offMap = offMapCounts(input, inner, ctx.tr, area);
     await drawMapLayers(doc, page, input, t, fonts, frame, inner, ctx.tr, relief, words);
   }
   page.drawRectangle({ x: frame.x, y: frame.y, width: frame.w, height: frame.h, borderColor: pdfColor(t.outline), borderWidth: t.weight.frame });
 
   if (ctx.tr) ctx.facts = mapSheetFacts(input, ctx.tr.scale);
-  for (const { block, panel, y } of layout.placed) block.draw(panel.x, y, panel.w, layout.k);
+  for (const p of plan.placed) block(p.id as BlockId)!.draw(page, p.panel.x, p.y, p.panel.w, plan.k);
   const M = MARGIN;
 
+  // Sheet two: the data, the lists, the accuracy figures and the notes. When
+  // it cannot hold every listed mark it lists fewer, and the rest continue on
+  // sheets of their own.
+  const second = (['data', 'measurements', 'annotations', 'accuracy', 'ramp', 'notes'] as const)
+    .filter((id) => !plan.placed.some((p) => p.id === id))
+    .map((id) => block(id))
+    .filter((b): b is SheetBlock => b !== null);
+  let data = planDataPage(PW, PH, second);
+  while (!data.fits && listFewer(ctx.listed)) data = planDataPage(PW, PH, second);
+
   // Footer: software and build on the left, the deliverable in the middle, page count right.
-  const purpose = input.purpose;
   const rest: MarksContinuation = {
     measurements: (input.measurements ?? []).slice(ctx.listed.measurements),
     measurementStart: ctx.listed.measurements,
     annotations: annotationRowsOf(input).slice(ctx.listed.annotations),
+    annotationCounts: annotationCounts(annotationRowsOf(input)),
   };
   const more = rest.measurements.length + rest.annotations.length > 0 ? continuationPages(rest, [PW, PH], MARGIN, t, fonts, words) : 0;
-  const pages = 1 + more + (purpose ? 1 : 0);
+  // The appendix joins sheet two's columns when they hold it at a readable
+  // type scale, never at the cost of a listed mark; else it follows the
+  // columns whole, or takes the last sheet.
+  const appendixBlocks = (['purpose', 'validation'] as const).map((id) => block(id)).filter((b): b is SheetBlock => b !== null);
+  if (appendixBlocks.length > 0 && more === 0 && data.fits) {
+    const merged = planDataPage(PW, PH, [...second, ...appendixBlocks]);
+    if (merged.fits && merged.k >= Math.min(data.k, MERGE_MIN_SCALE)) data = merged;
+  }
+  const inColumns = data.placed.some((p) => p.id === 'purpose');
+  const appendixTop = data.bottom - SHEET_SPACE.xl;
+  const appendixHere = appendix != null && (inColumns || (more === 0 && data.fits
+    && appendixTop - styledAppendixHeight(appendix, [PW, PH], PW - 2 * M, t, fonts, words) >= M + FOOTER_H));
+  const pages = 2 + more + (appendix && !appendixHere ? 1 : 0);
   const buildText = input.provenance?.build ? `  ·  ${input.provenance.build}` : '';
   const footerLeft = `${words.say('footApp')}${buildText}`;
   drawFooter(page, footerLeft, `1 / ${pages}`, M, PW - M, M, t, fonts, words.draft);
-  if (more > 0) drawMarksContinuation(doc, rest, [PW, PH], MARGIN, footerLeft, 2, pages, t, fonts, words);
   if (purpose) {
     const label = words.say('deliverable', { t_label: purpose.label });
     const w = sheetTextWidth(label, fonts.sansBold, SHEET_TYPE.footer, fonts);
@@ -209,11 +284,77 @@ export async function buildStyledMapSheetPdf(
     sheetText(page, label, lx, ly, { font: fonts.sansBold, size: SHEET_TYPE.footer, color: t.dim }, fonts);
   }
 
-  if (purpose) {
-    const content = purposeAppendixContent(purpose, input, { hillshade: relief != null, tint: relief != null && t.tintAlpha > 0 });
-    drawStyledPurposeAppendix(doc, content, [PW, PH], M, footerLeft, `${pages} / ${pages}`, t, fonts, words);
-  }
+  const page2 = doc.addPage([PW, PH]);
+  drawPaper(page2, t);
+  drawRunningHead(page2, runningName(input, words), M, PH - M, PW - 2 * M, t, fonts);
+  for (const p of data.placed) block(p.id as BlockId)!.draw(page2, p.panel.x, p.y, p.panel.w, data.k);
+  if (appendix && appendixHere && !inColumns) drawStyledAppendixOn(page2, appendix, M, appendixTop, PW - 2 * M, t, fonts, words);
+  drawFooter(page2, footerLeft, `2 / ${pages}`, M, PW - M, M, t, fonts, words.draft);
+  if (more > 0) drawMarksContinuation(doc, rest, [PW, PH], MARGIN, footerLeft, 3, pages, t, fonts, words);
+  if (appendix && !appendixHere) drawStyledPurposeAppendix(doc, appendix, [PW, PH], M, footerLeft, `${pages} / ${pages}`, t, fonts, words);
   return doc.save();
+}
+
+/** Height of the data sheet's running head, to the top of its columns. */
+const DATA_HEAD = SHEET_TYPE.footer + SHEET_SPACE.sm + SHEET_SPACE.lg;
+
+/**
+ * The title as sheet one prints it. A title the app made ("<scan>: Contours")
+ * becomes "<scan> · 5 m contours", since the kicker above it already says
+ * contour map; without a verified vertical unit it is the scan name alone.
+ * A typed title prints as typed.
+ */
+function sheetTitle(input: MapSheetInput, facts: MapSheetFacts, words: MapSheetWords): string {
+  if (input.title == null) return words.say('title');
+  const g = generatedFrom(input.title);
+  if (!g || g.interval !== undefined || !g.base) return words.made(input.title);
+  return facts.verticalUnit && facts.interval !== '—'
+    ? words.say('genTitleInterval', { u_base: g.base, u_v: words.translate(facts.interval) })
+    : g.base;
+}
+
+/** The name the later sheets carry at their head: the scan name of a made title, else the title. */
+function runningName(input: MapSheetInput, words: MapSheetWords): string {
+  if (input.title == null) return words.say('title');
+  const g = generatedFrom(input.title);
+  return g && g.interval === undefined && g.base ? g.base : words.made(input.title);
+}
+
+/** A later sheet's running head: the sheet's name on one line, small, over a rule. */
+function drawRunningHead(page: PDFPage, name: string, x: number, yTop: number, w: number, t: SheetTokens, f: SheetFonts): void {
+  const y = yTop - SHEET_TYPE.footer;
+  sheetText(page, wrapAtMost(name, f.sans, SHEET_TYPE.footer, w, 1, f).lines[0] ?? '', x, y, { font: f.sans, size: SHEET_TYPE.footer, color: t.dim }, f);
+  page.drawLine({ start: { x, y: y - SHEET_SPACE.sm / 2 }, end: { x: x + w, y: y - SHEET_SPACE.sm / 2 }, thickness: t.weight.rule, color: pdfColor(t.rule) });
+}
+
+interface DataPagePlan {
+  readonly k: number;
+  readonly fits: boolean;
+  readonly placed: readonly PlacedBlock[];
+  /** The y of the lowest line the columns reach. */
+  readonly bottom: number;
+}
+
+/**
+ * Sheet two's columns: two on a portrait page, three on a landscape one, as
+ * short as the blocks allow, so what follows them has the rest of the page.
+ * The type scale steps down before a block is left over.
+ */
+function planDataPage(PW: number, PH: number, blocks: readonly SheetBlock[]): DataPagePlan {
+  const M = MARGIN;
+  const cols = PW > PH ? 3 : 2;
+  const gutter = SHEET_SPACE.xl;
+  const colW = (PW - 2 * M - gutter * (cols - 1)) / cols;
+  const top = PH - M - DATA_HEAD, floor = M + FOOTER_H;
+  const panels = (h: number): Frame[] => Array.from({ length: cols }, (_, c) => ({ x: M + c * (colW + gutter), y: top - h, w: colW, h }));
+  if (blocks.length === 0) return { k: 1, fits: true, placed: [], bottom: top };
+  for (const k of SCALES) {
+    const h = leastColumnHeight(blocks, cols, colW, k, BLOCK_GAP);
+    const placed = h <= top - floor ? flowBlocks(blocks, panels(h), k, BLOCK_GAP) : null;
+    if (placed) return { k, fits: true, placed, bottom: top - h };
+  }
+  const k = SCALES[SCALES.length - 1]!;
+  return { k, fits: false, placed: flowBlocksLoose(blocks, panels(top - floor), k, BLOCK_GAP), bottom: floor };
 }
 
 async function drawMapLayers(
@@ -237,24 +378,42 @@ async function drawMapLayers(
     const wPt = (ext.maxX - ext.minX) * tr.scale;
     const hPt = (ext.maxY - ext.minY) * tr.scale;
     const px = rasterSizeFor(wPt, hPt);
-    const raster = contourSheetRaster(input.relief, t, ext, px.width, px.height);
+    const raster = contourSheetRaster(input.relief, mapReliefTokens(t), ext, px.width, px.height);
     const png = await doc.embedPng(await encodePng(raster.rgba, raster.width, raster.height));
     page.drawImage(png, { x: pageX(ext.minX), y: pageY(ext.minY), width: wPt, height: hPt });
   }
 
-  // ── coordinate ticks ─────────────────────────────────────────────────────
+  // The spot heights, placed first so that no contour label or coordinate label is under one.
+  const spots: SpotHeight[] = [];
+  const spot = (p: { x: number; y: number; z: number } | null, shape: 'up' | 'down'): void => {
+    if (!p) return;
+    const px = pageX(p.x), py = pageY(p.y);
+    if (px < inner.x || px > inner.x + inner.w || py < inner.y || py > inner.y + inner.h) return;
+    const label = words.num((p.z + (input.worldOrigin?.z ?? 0)).toFixed(1));
+    const w = sheetTextWidth(label, fonts.mono, SHEET_TYPE.tick, fonts);
+    const lx = px + 5 + w > inner.x + inner.w ? px - 5 - w : px + 5;
+    // The label stays inside the map window, clear of the coordinate labels in the frame's band.
+    const h = SHEET_TYPE.tick + 1;
+    const by = Math.min(inner.y + inner.h - h, Math.max(inner.y, py - 2.5));
+    spots.push({ shape, label, px, py, box: { x: Math.max(inner.x, lx - 1), y: by, w: w + 2, h } });
+  };
+  spot(relief?.highest ?? null, 'up');
+  spot(relief?.lowest ?? null, 'down');
+
+  // ── coordinate ticks, across the whole ground window ─────────────────────
   const origin = input.worldOrigin ?? { x: 0, y: 0 };
   const georef = isGeoreferenced(input);
-  const wMinX = tr.area.minX + origin.x, wMaxX = tr.area.maxX + origin.x;
-  const wMinY = tr.area.minY + origin.y, wMaxY = tr.area.maxY + origin.y;
-  const stepX = niceStep(wMaxX - wMinX, 5);
-  const stepY = niceStep(wMaxY - wMinY, 5);
-  const decX = tickDecimals(stepX), decY = tickDecimals(stepY);
+  const wMinX = tr.area.minX + (inner.x - tr.ox) / tr.scale + origin.x, wMaxX = wMinX + inner.w / tr.scale;
+  const wMinY = tr.area.minY + (inner.y - tr.oy) / tr.scale + origin.y, wMaxY = wMinY + inner.h / tr.scale;
   const labelGrid = input.worldOrigin != null;
   const fmt = (v: number, dec: number, suffix: string): string => (labelGrid ? `${words.num(groupThousands(v.toFixed(dec)))}${georef ? suffix : ''}` : '');
-  const xs = gridTicks(wMinX, wMaxX, stepX).map((w) => ({ at: pageX(w - origin.x), label: fmt(w, decX, ' E') }));
-  const ys = gridTicks(wMinY, wMaxY, stepY).map((w) => ({ at: pageY(w - origin.y), label: fmt(w, decY, ' N') }));
-  drawCoordinateTicks(page, frame, xs, ys, t, fonts);
+  const eastTicks = (step: number): CoordTick[] => gridTicks(wMinX, wMaxX, step).map((w) => ({ at: pageX(w - origin.x), label: fmt(w, tickDecimals(step), ' E') }));
+  const northTicks = (step: number): CoordTick[] => gridTicks(wMinY, wMaxY, step).map((w) => ({ at: pageY(w - origin.y), label: fmt(w, tickDecimals(step), ' N') }));
+  const spotBoxes = spots.flatMap((sp) => [{ x: sp.px - 4, y: sp.py - 4, w: 8, h: 8 }, sp.box]);
+  // Each edge's step is widened from about five ticks until its labels fit, so every tick is labelled.
+  const stepX = coordinateTickStep('east', frame, MAP_PAGE.pad, fonts, spotBoxes, niceStep(wMaxX - wMinX, 5), eastTicks);
+  const stepY = coordinateTickStep('north', frame, MAP_PAGE.pad, fonts, spotBoxes, niceStep(wMaxY - wMinY, 5), northTicks);
+  drawCoordinateTicks(page, frame, eastTicks(stepX), northTicks(stepY), t, fonts, true, MAP_PAGE.pad, spotBoxes);
 
   // ── footprint outline ────────────────────────────────────────────────────
   const PH = page.getHeight();
@@ -301,8 +460,14 @@ async function drawMapLayers(
       // The gap is sized from the label face at its drawn size, plus room for the halo.
       charWidth: (fonts.sansBold.widthOfTextAtSize('0', sz) + 0.4) / tr.scale,
       minFeatureLenForScale: extent * 0.04,
-      indexOnly: input.purpose?.labelsIndexOnly ?? true,
+      // Index contours only, whatever the purpose's label setting: labels on
+      // every contour stack on steep ground. The appendix says so.
+      indexOnly: true,
       maxLabels: 60,
+      taken: spots.map((s) => spotArea(s, tr.scale, pageX, pageY)),
+      // Clear space around each label of 1.5 label heights, along and across
+      // the lines; a label that cannot keep it is dropped.
+      minGap: (LABEL_GAP_HEIGHTS * (sz + 2)) / tr.scale,
       repeatEveryLen: extent * 0.28,
       formatValue: (v) => words.num((v + labelOz).toFixed(dec)),
     }).labels;
@@ -317,9 +482,8 @@ async function drawMapLayers(
       const oy = py - (s * w) / 2 - c * lift;
       const rot = degrees((lab.angle * 180) / Math.PI);
       // A halo: the label drawn in the paper colour around its outline, then on top.
-      for (const [dx, dy] of HALO_OFFSETS) {
-        page.drawText(lab.text, { x: ox + dx, y: oy + dy, size: sz, font, color: pdfColor(t.halo), rotate: rot });
-      }
+      // Filled outlines, not text, so the label is in the text layer once.
+      drawTextHalo(page, lab.text, { x: ox, y: oy, size: sz, font, color: pdfColor(t.halo), rotate: rot }, HALO_OFFSETS);
       page.drawText(lab.text, { x: ox, y: oy, size: sz, font, color: pdfColor(t.contourLabel), rotate: rot });
     }
   }
@@ -328,31 +492,36 @@ async function drawMapLayers(
   drawMarks(page, input, t, fonts, inner, pageX, pageY);
 
   // ── highest and lowest measured ground ───────────────────────────────────
-  if (relief) {
-    const oz = input.worldOrigin?.z ?? 0;
-    const spot = (p: { x: number; y: number; z: number } | null, shape: 'up' | 'down'): void => {
-      if (!p) return;
-      const px = pageX(p.x), py = pageY(p.y);
-      if (px < inner.x || px > inner.x + inner.w || py < inner.y || py > inner.y + inner.h) return;
-      drawMarker(page, shape, px, py, 3, t.ink);
-      const label = words.num((p.z + oz).toFixed(1));
-      const o = { font: fonts.mono, size: SHEET_TYPE.tick, color: t.ink };
-      const w = sheetTextWidth(label, fonts.mono, o.size, fonts);
-      const lx = px + 5 + w > inner.x + inner.w ? px - 5 - w : px + 5;
-      page.drawRectangle({ x: lx - 1, y: py - 2.5, width: w + 2, height: o.size + 1, color: pdfColor(t.halo), opacity: 0.8 });
-      sheetText(page, label, lx, py - 1.5, o, fonts);
-    };
-    spot(relief.highest, 'up');
-    spot(relief.lowest, 'down');
+  for (const s of spots) {
+    drawMarker(page, s.shape, s.px, s.py, 3, t.ink);
+    page.drawRectangle({ x: s.box.x, y: s.box.y, width: s.box.w, height: s.box.h, color: pdfColor(t.halo), opacity: 0.8 });
+    sheetText(page, s.label, s.box.x + 1, s.box.y + 1, { font: fonts.mono, size: SHEET_TYPE.tick, color: t.ink }, fonts);
   }
+}
+
+/** The sheet area a spot height covers, marker and label, in map units. */
+function spotArea(s: SpotHeight, scale: number, pageX: (x: number) => number, pageY: (y: number) => number): LabelBox {
+  const x0 = pageX(0), y0 = pageY(0);
+  const ux = Math.sign(pageX(1) - x0) / scale, uy = Math.sign(pageY(1) - y0) / scale;
+  const xs = [Math.min(s.px - 4, s.box.x), Math.max(s.px + 4, s.box.x + s.box.w)].map((v) => (v - x0) * ux);
+  const ys = [Math.min(s.py - 4, s.box.y), Math.max(s.py + 4, s.box.y + s.box.h)].map((v) => (v - y0) * uy);
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+}
+
+interface SpotHeight {
+  readonly shape: 'up' | 'down';
+  readonly label: string;
+  readonly px: number;
+  readonly py: number;
+  readonly box: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
 }
 
 const HALO_OFFSETS: ReadonlyArray<readonly [number, number]> = [
   [-0.7, 0], [0.7, 0], [0, -0.7], [0, 0.7], [-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5],
 ];
 
-/** `1234567.5` as `1 234 567.5`, the coordinate style the mockups print. */
-export function groupThousands(s: string): string {
+/** `1234567.5` as `1 234 567.5`, the coordinate style the sheet prints. */
+function groupThousands(s: string): string {
   const neg = s.startsWith('-');
   const body = neg ? s.slice(1) : s;
   const [int, frac] = body.split('.');
@@ -360,10 +529,13 @@ export function groupThousands(s: string): string {
   return `${neg ? '-' : ''}${grouped}${frac !== undefined ? `.${frac}` : ''}`;
 }
 
-/** A side-panel block: its height at type scale `k`, and how to draw it. */
-interface PanelBlock {
-  readonly height: (w: number, k: number) => number;
-  readonly draw: (x: number, yTop: number, w: number, k: number) => void;
+/** The blocks a sheet is made of. */
+type BlockId = 'header' | 'notice' | 'legend' | 'ramp' | 'scale' | 'data' | 'measurements' | 'annotations' | 'accuracy' | 'notes' | 'purpose' | 'validation';
+
+/** A block: its height at a width and type scale `k`, and how to draw it on a page. */
+interface SheetBlock extends PlanBlock {
+  readonly id: BlockId;
+  readonly draw: (page: PDFPage, x: number, yTop: number, w: number, k: number) => void;
 }
 
 /** What blocks read when they are drawn: the facts with the final map scale, and the map transform. */
@@ -372,14 +544,10 @@ interface PanelContext {
   tr: MapTransform | null;
   /** Listed measurements and annotations the map does not show. */
   offMap: { measurements: number; annotations: number };
-  /** How many measurements and annotation rows sheet one lists; the rest continue on their own sheets. */
+  /** How many measurements and annotation rows sheet two lists; the rest continue on their own sheets. */
   listed: { measurements: number; annotations: number };
-}
-
-/** The map area inside the frame, where marks are drawn. */
-function innerOf(frame: Frame): Frame {
-  const pad = 6;
-  return { x: frame.x + pad, y: frame.y + pad, w: frame.w - 2 * pad, h: frame.h - 2 * pad };
+  /** The orientation the sheet is drawn in. */
+  orient: SheetOrientation;
 }
 
 /** The line a panel block ends with when some of its marks fall off the map. */
@@ -389,129 +557,40 @@ function offMapLine(n: number, what: 'measurement' | 'annotation', words: MapShe
 }
 
 /** The sheet's name in the scale line, by size and orientation. */
-const SHEET_NAME: Readonly<Record<NonNullable<MapSheetInput['sheet']>, Readonly<Record<NonNullable<MapSheetInput['orientation']>, MapSheetKey>>>> = {
+const SHEET_NAME: Readonly<Record<NonNullable<MapSheetInput['sheet']>, Readonly<Record<SheetOrientation, MapSheetKey>>>> = {
   letter: { portrait: 'letterPortrait', landscape: 'letterLandscape' },
   a4: { portrait: 'a4Portrait', landscape: 'a4Landscape' },
   a3: { portrait: 'a3Portrait', landscape: 'a3Landscape' },
 };
 
-const MARGIN = 30;
-const FOOTER_H = 18;
-const TICK_ROOM = 14;
-/** Space between panel groups: a step above the space inside a group. */
-const BLOCK_GAP = SHEET_SPACE.lg;
-/** Type scales tried, largest first. Below the last, text would print smaller than about 5 points. */
+const MARGIN = MAP_PAGE.margin;
+const FOOTER_H = MAP_PAGE.footer;
+/** Space between blocks: a step above the space inside a group. */
+const BLOCK_GAP = MAP_PAGE.gap;
+/** Type scales sheet two tries, largest first. Below the last, text would print smaller than about 5 points. */
 const SCALES = [1, 0.95, 0.9, 0.85, 0.8, 0.75];
+/** Smallest type scale sheet two takes to hold the purpose appendix in its columns. */
+const MERGE_MIN_SCALE = 0.85;
 
-interface Layout {
-  readonly frame: Frame;
-  readonly k: number;
-  /** False for the fallback, whose last column may run past the panel. */
-  readonly fits: boolean;
-  readonly placed: ReadonlyArray<{ readonly block: PanelBlock; readonly panel: Frame; readonly y: number }>;
-}
-
-/** Flows `blocks` down `panels` in order at scale `k`; null when they do not fit. */
-function flow(blocks: readonly PanelBlock[], panels: readonly Frame[], k: number): Layout['placed'] | null {
-  const out: Array<{ block: PanelBlock; panel: Frame; y: number }> = [];
-  let col = 0;
-  let y = panels[0]!.y + panels[0]!.h;
-  for (const block of blocks) {
-    let h = block.height(panels[col]!.w, k);
-    while (y - h < panels[col]!.y) {
-      col++;
-      if (col >= panels.length) return null;
-      y = panels[col]!.y + panels[col]!.h;
-      h = block.height(panels[col]!.w, k);
-    }
-    out.push({ block, panel: panels[col]!, y });
-    y -= h + BLOCK_GAP * k;
-  }
-  return out;
-}
-
-/**
- * The map frame and panel columns for a page, trying the roomiest map first:
- * a landscape sheet keeps one column beside the map and adds a strip of two
- * columns under the map only when the column cannot hold every block; a
- * portrait sheet puts two columns under the map and makes them taller only
- * when needed. Within each arrangement the type scale steps down before the
- * next arrangement is tried. Every block is always placed.
- */
-function chooseLayout(PW: number, PH: number, blocks: readonly PanelBlock[]): Layout {
-  const M = MARGIN;
-  const candidates: Array<{ frame: Frame; panels: Frame[] }> = [];
-  if (PW > PH) {
-    const panelW = Math.min(310, Math.max(210, PW * 0.3));
-    const mapW = PW - 2 * M - panelW - 24 - TICK_ROOM;
-    const right: Frame = { x: PW - M - panelW, y: M + FOOTER_H, w: panelW, h: PH - 2 * M - FOOTER_H };
-    candidates.push({ frame: { x: M + TICK_ROOM, y: M + FOOTER_H + TICK_ROOM, w: mapW, h: PH - 2 * M - FOOTER_H - TICK_ROOM }, panels: [right] });
-    // A strip of two, then three, columns under the map, taller each time.
-    for (const [cols, share] of [[2, 0.22], [2, 0.3], [3, 0.3], [3, 0.38]] as const) {
-      const stripH = PH * share;
-      const colW = (mapW + TICK_ROOM - 22 * (cols - 1)) / cols;
-      const strip = Array.from({ length: cols }, (_, c) => ({ x: M + c * (colW + 22), y: M + FOOTER_H, w: colW, h: stripH }));
-      candidates.push({
-        frame: { x: M + TICK_ROOM, y: M + FOOTER_H + stripH + TICK_ROOM + 8, w: mapW, h: PH - 2 * M - FOOTER_H - stripH - TICK_ROOM - 8 },
-        panels: [right, ...strip],
-      });
-    }
-  } else {
-    const colGap = 22;
-    const colW = (PW - 2 * M - colGap) / 2;
-    for (const share of [0.34, 0.42, 0.5, 0.58]) {
-      const panelH = PH * share;
-      candidates.push({
-        frame: { x: M + TICK_ROOM, y: M + FOOTER_H + panelH + TICK_ROOM + 10, w: PW - 2 * M - TICK_ROOM, h: PH - 2 * M - FOOTER_H - panelH - TICK_ROOM - 10 },
-        panels: [{ x: M, y: M + FOOTER_H, w: colW, h: panelH }, { x: M + colW + colGap, y: M + FOOTER_H, w: colW, h: panelH }],
-      });
-    }
-  }
-  for (const c of candidates) {
-    for (const k of SCALES) {
-      const placed = flow(blocks, c.panels, k);
-      if (placed) return { frame: c.frame, k, placed, fits: true };
-    }
-  }
-  // Nothing fits: the roomiest arrangement at the smallest scale, blocks stacked
-  // in order down its columns, the last column running on as far as it must.
-  const last = candidates[candidates.length - 1]!;
-  const k = SCALES[SCALES.length - 1]!;
-  const placed: Array<{ block: PanelBlock; panel: Frame; y: number }> = [];
-  let col = 0;
-  let y = last.panels[0]!.y + last.panels[0]!.h;
-  for (const block of blocks) {
-    const h = block.height(last.panels[col]!.w, k);
-    if (y - h < last.panels[col]!.y && col < last.panels.length - 1 && placed.some((p) => p.panel === last.panels[col])) {
-      col++;
-      y = last.panels[col]!.y + last.panels[col]!.h;
-    }
-    placed.push({ block, panel: last.panels[col]!, y });
-    y -= h + BLOCK_GAP * k;
-  }
-  return { frame: last.frame, k, placed, fits: false };
-}
-
-function panelBlocks(
-  page: PDFPage,
+function sheetBlocks(
   input: MapSheetInput,
   ctx: PanelContext,
   relief: ContourSheetRelief | null,
   t: SheetTokens,
   f: SheetFonts,
   size: NonNullable<MapSheetInput['sheet']>,
-  orient: NonNullable<MapSheetInput['orientation']>,
   words: MapSheetWords,
-): PanelBlock[] {
+  appendix: PurposeAppendixContent | null = null,
+): SheetBlock[] {
   const unit = mapLinearUnitLabel(input.linearUnit);
   const vSuffix = ctx.facts.verticalSuffix;
   const zUnit = ctx.facts.verticalUnit;
   const oz = input.worldOrigin?.z ?? 0;
-  const blocks: PanelBlock[] = [];
+  const blocks: SheetBlock[] = [];
   // A translated heading or legend label that is too long for its column wraps.
   const headingLines = (label: string, w: number, k: number): string[] => (words.translated ? wrapSectionLabel(label, w, f, k) : [label]);
   const SL = (label: string, w: number, k: number): number => sectionLinesHeight(headingLines(label, w, k).length, k);
-  const heading = (label: string, x: number, y: number, w: number, k: number): number =>
+  const heading = (page: PDFPage, label: string, x: number, y: number, w: number, k: number): number =>
     drawSectionLines(page, headingLines(label, w, k), x, y, w, t, f, k);
   /** Width of the key column that holds `keys`, at type scale 1, never below `least`. */
   const keyWidth = (least: number, keys: readonly string[]): number =>
@@ -519,26 +598,29 @@ function panelBlocks(
   const noteStep = (k: number): number => SHEET_TYPE.note * k * 1.4;
 
   // ── header ───────────────────────────────────────────────────────────────
-  const title = input.title == null ? words.say('title') : words.made(input.title);
-  const subtitle = input.relief
-    ? words.say('subtitleCells', { n: fmtNum(input.relief.cellSize), t_unit: unit })
-    : words.say('subtitle');
-  const titleLines = (w: number, k: number): { lines: string[]; size: number } => {
+  const title = sheetTitle(input, ctx.facts, words);
+  // The cell size is the Grid row of the data block; the subtitle says what the contours are drawn from.
+  const subtitle = words.say('subtitle');
+  // Two lines at most; a longer title ends in "..." and the dialog says so.
+  const titleLines = (w: number, k: number): { lines: string[]; size: number; cut: boolean } => {
     let sz = SHEET_TYPE.title * k;
     while (sz > 11 * k && sheetTextWidth(title, f.sansBold, sz, f) > w) sz -= 0.5;
-    return { lines: wrapSheetText(title, f.sansBold, sz, w, f).slice(0, 2), size: sz };
+    const fit = wrapAtMost(title, f.sansBold, sz, w, 2, f);
+    return { lines: fit.lines, size: sz, cut: fit.cut };
   };
   const subLines = (w: number, k: number): string[] => wrapSheetText(subtitle, f.sans, SHEET_TYPE.subtitle * k, w, f);
   blocks.push({
+    id: 'header',
     height: (w, k) => {
       const tl = titleLines(w, k);
       return SHEET_TYPE.kicker * k + 6 * k + tl.lines.length * tl.size * 1.15 + 3 * k + subLines(w, k).length * SHEET_TYPE.subtitle * k * 1.35;
     },
-    draw: (x, y, w, k) => {
+    draw: (page, x, y, w, k) => {
       let cy = y - SHEET_TYPE.kicker * k;
       sheetText(page, words.say('kicker'), x, cy, { font: f.sansBold, size: SHEET_TYPE.kicker * k, color: t.accent }, f);
       cy -= 6 * k;
       const tl = titleLines(w, k);
+      if (tl.cut && input.title != null) noteFit(input.fitNotes, 'Title', tl.lines.join(' '));
       for (const ln of tl.lines) {
         cy -= tl.size;
         sheetText(page, ln, x, cy, { font: f.sansBold, size: tl.size, color: t.ink }, f);
@@ -552,6 +634,31 @@ function panelBlocks(
     },
   });
 
+  // ── notice: what the sheet is fit for, beside the title on sheet one ─────
+  // The readiness note and the evidence line, word for word as the accuracy
+  // block prints them.
+  interface Ln { text: string; color: SheetRgb; font: PDFFont }
+  const noticeLines = (w: number, k: number): Ln[] => {
+    const facts = ctx.facts;
+    const sz = SHEET_TYPE.note * k;
+    const out: Ln[] = [];
+    const readyColor = facts.readiness === 'ready' ? t.ink : t.warn;
+    for (const ln of wrapSheetText(words.translate(facts.readinessNote), f.sansBold, sz, w, f)) out.push({ text: ln, color: readyColor, font: f.sansBold });
+    for (const ln of wrapSheetText(words.translate(facts.evidenceLine), f.sans, sz, w, f)) out.push({ text: ln, color: facts.evidenceValidated ? t.dim : t.warn, font: f.sans });
+    return out;
+  };
+  blocks.push({
+    id: 'notice',
+    height: (w, k) => SHEET_TYPE.note * k + (noticeLines(w, k).length - 1) * noteStep(k),
+    draw: (page, x, y, w, k) => {
+      let cy = y - SHEET_TYPE.note * k + noteStep(k);
+      for (const ln of noticeLines(w, k)) {
+        cy -= noteStep(k);
+        sheetText(page, ln.text, x, cy, { font: ln.font, size: SHEET_TYPE.note * k, color: ln.color }, f);
+      }
+    },
+  });
+
   // ── legend: only the line kinds and marks the sheet draws ────────────────
   const kinds = new Set(input.model.features.map((ft) => contourLineKind(ft)));
   const legend: Array<[LegendKey, string]> = [];
@@ -561,12 +668,10 @@ function panelBlocks(
     const st = styledContourStroke(t, isIndex, kind);
     return { kind: 'line', color: st.color, width: Math.max(st.width, LEGEND_MIN_WIDTH), opacity: st.opacity, ...(st.dash ? { dash: st.dash } : {}) };
   };
-  const indexOnly = input.purpose?.labelsIndexOnly ?? true;
-  legend.push([line(true, 'measured'), words.say(indexOnly ? 'indexLabelled' : 'index')]);
-  legend.push([line(false, 'measured'), words.say(indexOnly ? 'interval' : 'intervalLabelled', { u_v: words.translate(ctx.facts.interval) })]);
-  if (kinds.has('sparse')) legend.push([line(false, 'sparse'), words.say('sparse')]);
-  if (kinds.has('interpolated')) legend.push([line(false, 'interpolated'), words.say('filled')]);
-  if (kinds.has('gap')) legend.push([line(false, 'gap'), words.say('gap')]);
+  // Three line styles, as styledContourStroke draws them; the interval is printed under the scale.
+  legend.push([line(true, 'measured'), words.say('indexLabelled')]);
+  if (input.model.features.some((ft) => !ft.isIndex)) legend.push([line(false, 'measured'), words.say('intermediate')]);
+  if (kinds.has('interpolated') || kinds.has('gap')) legend.push([line(false, 'interpolated'), words.say('notMeasured')]);
   if (relief) legend.push([{ kind: 'line', color: t.outline, width: t.weight.outline * 0.75 }, words.say('footprint')]);
   if (relief?.hasHoles) legend.push([{ kind: 'hatch', color: t.hatch, background: t.nodata }, words.say('hole')]);
   if (relief?.highest) legend.push([{ kind: 'marker', color: t.ink, shape: 'up' }, words.say('highest')]);
@@ -574,18 +679,40 @@ function panelBlocks(
   if ((input.measurements?.length ?? 0) > 0) legend.push([{ kind: 'line', color: t.area, width: t.weight.area }, words.say('measurementKey')]);
   if (input.includeAnnotations && (input.annotations?.length ?? 0) > 0) legend.push([{ kind: 'marker', color: t.accent, shape: 'dot' }, words.say('annotationKey')]);
   const legendStep = (k: number): number => SHEET_TYPE.legend * 1.25 * k;
-  const legendLines = (label: string, w: number, k: number): string[] =>
-    (words.translated ? wrapSheetText(label, f.sans, SHEET_TYPE.legend * k, w - LEGEND_TEXT_X, f) : [label]);
+  // The rows sit in up to three columns, filled downwards, as many as the
+  // widest label allows; a label too long for its column wraps.
+  const LEGEND_GUTTER = SHEET_SPACE.md;
+  const legendCols = (w: number, k: number): number => {
+    const widest = Math.max(...legend.map(([, label]) => sheetTextWidth(label, f.sans, SHEET_TYPE.legend * k, f))) + LEGEND_TEXT_X;
+    const column = Math.min(widest, 176 * k);
+    return Math.max(1, Math.min(3, legend.length, Math.floor((w + LEGEND_GUTTER) / (column + LEGEND_GUTTER))));
+  };
+  const legendLines = (label: string, w: number, k: number): string[] => wrapSheetText(label, f.sans, SHEET_TYPE.legend * k, w - LEGEND_TEXT_X, f);
+  /** The legend's columns at width `w`: each a list of rows, and the width of one column. */
+  const legendLayout = (w: number, k: number): { cols: Array<Array<[LegendKey, string[]]>>; colW: number } => {
+    const n = legendCols(w, k);
+    const colW = (w - (n - 1) * LEGEND_GUTTER) / n;
+    const per = Math.ceil(legend.length / n);
+    const cols = Array.from({ length: n }, (_, c) => legend.slice(c * per, (c + 1) * per).map(([key, label]) => [key, legendLines(label, colW, k)] as [LegendKey, string[]]));
+    return { cols: cols.filter((c) => c.length > 0), colW };
+  };
+  const legendColHeight = (rows: Array<[LegendKey, string[]]>, k: number): number =>
+    rows.length * legendRowHeight(k) - legendRowHeight(k) + SHEET_TYPE.legend * k + rows.reduce((a, [, lines]) => a + (lines.length - 1) * legendStep(k), 0);
   blocks.push({
-    height: (w, k) => SL(words.say('legend'), w, k) + legend.length * legendRowHeight(k) - legendRowHeight(k) + SHEET_TYPE.legend * k
-      + legend.reduce((a, [, label]) => a + (legendLines(label, w, k).length - 1) * legendStep(k), 0),
-    draw: (x, y, w, k) => {
-      let cy = heading(words.say('legend'), x, y, w, k);
-      for (const [key, label] of legend) {
-        const [first, ...more] = legendLines(label, w, k);
-        more.forEach((ln, i) => sheetText(page, ln, x + LEGEND_TEXT_X, cy - (i + 1) * legendStep(k), { font: f.sans, size: SHEET_TYPE.legend * k, color: t.ink }, f));
-        cy = drawLegendRow(page, key, first!, x, cy, t, f, k) - more.length * legendStep(k);
-      }
+    id: 'legend',
+    height: (w, k) => SL(words.say('legend'), w, k) + Math.max(...legendLayout(w, k).cols.map((rows) => legendColHeight(rows, k))),
+    draw: (page, x, y, w, k) => {
+      const top = heading(page, words.say('legend'), x, y, w, k);
+      const { cols, colW } = legendLayout(w, k);
+      cols.forEach((rows, c) => {
+        const cx = x + c * (colW + LEGEND_GUTTER);
+        let cy = top;
+        for (const [key, [first, ...more]] of rows) {
+          const next = drawLegendRow(page, key, first!, cx, cy, t, f, k) - more.length * legendStep(k);
+          more.forEach((ln, i) => sheetText(page, ln, cx + LEGEND_TEXT_X, cy - (i + 1) * legendStep(k), { font: f.sans, size: SHEET_TYPE.legend * k, color: t.ink }, f));
+          cy = next;
+        }
+      });
     },
   });
 
@@ -593,10 +720,11 @@ function panelBlocks(
   if (relief && t.tintAlpha > 0 && Number.isFinite(relief.zMin) && relief.zMax > relief.zMin) {
     const elevation = zUnit ? words.say('elevationUnit', { t_unit: zUnit }) : words.say('elevation');
     blocks.push({
+      id: 'ramp',
       height: (w, k) => SL(elevation, w, k) + 34 * k,
-      draw: (x, y, w, k) => {
-        const cy = heading(elevation, x, y, w, k);
-        drawRamp(page, relief, x, cy + 4 * k, w, k, oz, t, f, words);
+      draw: (page, x, y, w, k) => {
+        const cy = heading(page, elevation, x, y, w, k);
+        drawRamp(page, relief, x, cy + 4 * k, w, k, oz, mapReliefTokens(t), f, words);
       },
     });
   }
@@ -614,58 +742,63 @@ function panelBlocks(
     ? [sheetTextWidth(northWords.localUp, f.sansBold, SHEET_TYPE.legend, f), sheetTextWidth(northWords.unknown, f.sans, SHEET_TYPE.note, f)]
     : [sheetTextWidth(northWords[north.kind], f.sansBold, SHEET_TYPE.legend, f)]));
   blocks.push({
-    height: (w, k) => SL(words.say('scale'), w, k) + 44 * k,
-    draw: (x, y, w, k) => {
-      const cy = heading(words.say('scale'), x, y, w, k);
+    id: 'scale',
+    height: (w, k) => SL(words.say('scale'), w, k) + 44 * k + SHEET_TYPE.tick * 1.6 * k,
+    draw: (page, x, y, w, k) => {
+      const cy = heading(page, words.say('scale'), x, y, w, k);
       let by = cy;
       if (ctx.tr) {
         by = drawScaleBar(page, { scalePtPerWorld: ctx.tr.scale, maxBarPt: Math.max(60, w - northRoom), num: words.num, unitFor: (g) => { const u = scaleBarUnit(g, input.linearUnit); return { ...u, unit: words.translate(u.unit) }; } }, x, cy + 2 * k, t, f);
       }
       const n = ctx.facts.scaleN;
       const ratio = n == null ? words.say('scaleUnknown') : n > 0
-        ? words.say('scaleAt', { u_ratio: plain ? ctx.facts.scaleLabel : `1:${grouped(words.locale.numberStyle, n)}`, u_sheet: words.say(SHEET_NAME[size][orient]) })
+        ? words.say('scaleAt', { u_ratio: plain ? ctx.facts.scaleLabel : `1:${grouped(words.locale.numberStyle, n)}`, u_sheet: words.say(SHEET_NAME[size][ctx.orient]) })
         : words.say('scaleNone');
       sheetText(page, ratio, x, by - 4 * k, { font: f.mono, size: SHEET_TYPE.tick, color: t.dim }, f);
+      sheetText(page, words.say('interval', { u_v: words.translate(ctx.facts.interval) }), x, by - 4 * k - SHEET_TYPE.tick * 1.6 * k, { font: f.sans, size: SHEET_TYPE.tick, color: t.dim }, f);
       drawNorthArrow(page, north, x + w - 34, cy - 16 * k, t, f, words.translated ? { ...northWords, right: x + w } : undefined);
     },
   });
 
   // ── data block ───────────────────────────────────────────────────────────
+  const shares = modelLengthShares(input.model);
+  const shareText = (): string => (Number.isFinite(shares.interpolated)
+    ? contourShareParts(shares).map((part) => words.translate(part)).join(' · ')
+    : words.say('sharesNoneShort'));
   const rows = (): DataRow[] => {
     const out: DataRow[] = [
-      { key: words.say('kCrs'), value: ctx.facts.crsNamed ? ctx.facts.crs : words.translate(ctx.facts.crs) },
-      { key: words.say('kVertical'), value: ctx.facts.datumNamed ? ctx.facts.datum : words.translate(ctx.facts.datum) },
+      { key: words.say('kCrs'), value: ctx.facts.crsNamed && !input.provenance?.notPlaced ? ctx.facts.crs : words.translate(ctx.facts.crs) },
+      { key: words.say('kVertical'), value: ctx.facts.datumNamed && !input.provenance?.notPlaced ? ctx.facts.datum : words.translate(ctx.facts.datum) },
     ];
     if (input.relief) out.push({ key: words.say('kGrid'), value: words.say('gridCells', { n: fmtNum(input.relief.cellSize), t_unit: unit }) });
     out.push({ key: words.say('kInterval'), value: words.translate(ctx.facts.interval) });
     if (relief && Number.isFinite(relief.zMin)) {
       out.push({ key: words.say('kRelief'), value: words.translate(`${(relief.zMin + oz).toFixed(1)} – ${(relief.zMax + oz).toFixed(1)}${vSuffix}`) });
       const drawn = relief.measuredCells + relief.filledCells;
-      if (drawn > 0) out.push({ key: words.say('kGround'), value: words.say('groundShares', { n: pct(relief.measuredCells, drawn), m: pct(relief.filledCells, drawn) }) });
+      if (drawn > 0) out.push({ key: words.say('kGroundArea'), value: words.say('groundShares', { n: pct(relief.measuredCells, drawn), m: pct(relief.filledCells, drawn) }) });
     }
+    // Two shares on two bases, each named in its key: grid cells by area, contour lines by length.
+    out.push({ key: words.say('kContourLength'), value: shareText() });
     out.push({ key: words.say('kStyle'), value: words.translate(ctx.facts.styleLabel) });
-    if (relief) out.push({ key: words.say('kShading'), value: words.say('shading') });
+    if (relief && !t.reliefOff) out.push({ key: words.say('kShading'), value: words.say('shading') });
     out.push({ key: words.say('kGenerated'), value: ctx.facts.generated });
     out.push({ key: words.say('kPrepared'), value: ctx.facts.preparedBy });
     return out;
   };
-  const dataKeyW = (): number => keyWidth(64, rows().map((row) => row.key));
-  const shares = modelLengthShares(input.model);
-  const shareText = (): string => (Number.isFinite(shares.interpolated)
-    ? `${contourShareParts(shares).map((part) => words.translate(part)).join(' · ')} ${words.translate(CONTOUR_SHARE_BASIS)}`
-    : words.say('sharesNone'));
-  const shareLines = (w: number, k: number): string[] => words.translated
-    ? wrapSheetText(shareText(), f.sans, SHEET_TYPE.note * k, w, f)
-    : contourShareSheetLines(shares, w, SHEET_TYPE.note * k, (s, sz) => sheetTextWidth(s, f.sans, sz, f));
-  const basisLines = (w: number, k: number): string[] =>
-    ctx.facts.analysedBasis ? wrapSheetText(words.translate(`Analysed basis: ${ctx.facts.analysedBasis}`), f.sans, SHEET_TYPE.note * k, w, f).slice(0, words.translated ? undefined : 4) : [];
+  // Wide enough for the longest key in any language, so no key runs into its value.
+  const dataKeyW = (): number => Math.max(64, ...rows().map((row) => sheetTextWidth(row.key, f.sans, SHEET_TYPE.dataKey, f) + 8));
+  const basisLines = (w: number, k: number): string[] => [
+    ...(ctx.facts.analysedBasis ? wrapSheetText(words.translate(`Analysed basis: ${ctx.facts.analysedBasis}`), f.sans, SHEET_TYPE.note * k, w, f).slice(0, words.translated ? undefined : 4) : []),
+    ...(ctx.facts.upAxis ? wrapSheetText(words.translate(`Up axis: ${ctx.facts.upAxis}`), f.sans, SHEET_TYPE.note * k, w, f) : []),
+  ];
   blocks.push({
-    height: (w, k) => SL(words.say('data'), w, k) + dataBlockHeight(rows(), w, f, dataKeyW(), k) + SHEET_SPACE.xs * k + (shareLines(w, k).length + basisLines(w, k).length) * noteStep(k),
-    draw: (x, y, w, k) => {
-      let cy = heading(words.say('data'), x, y, w, k);
+    id: 'data',
+    height: (w, k) => SL(words.say('data'), w, k) + dataBlockHeight(rows(), w, f, dataKeyW(), k) + SHEET_SPACE.xs * k + basisLines(w, k).length * noteStep(k),
+    draw: (page, x, y, w, k) => {
+      let cy = heading(page, words.say('data'), x, y, w, k);
       cy = drawDataBlock(page, rows(), x, cy, w, t, f, dataKeyW(), k);
       cy += SHEET_TYPE.dataValue * 1.5 * k - noteStep(k) - SHEET_SPACE.xs * k;
-      for (const ln of [...shareLines(w, k), ...basisLines(w, k)]) {
+      for (const ln of basisLines(w, k)) {
         cy -= noteStep(k);
         sheetText(page, ln, x, cy + noteStep(k), { font: f.sans, size: SHEET_TYPE.note * k, color: t.dim }, f);
       }
@@ -681,7 +814,7 @@ function panelBlocks(
     ...(offAtMost > 0 ? wrapSheetText(offMapLine(offAtMost, what, words), f.sans, SHEET_TYPE.note * k, w, f) : []),
   ];
   const tailHeight = (lines: number, k: number): number => (lines > 0 ? SHEET_SPACE.sm * k + lines * noteStep(k) : 0);
-  const drawTail = (x: number, cy: number, w: number, k: number, more: string | null, off: number, what: 'measurement' | 'annotation'): void => {
+  const drawTail = (page: PDFPage, x: number, cy: number, w: number, k: number, more: string | null, off: number, what: 'measurement' | 'annotation'): void => {
     listTail(more, off, what, w, k).forEach((ln, j) => {
       cy -= noteStep(k) + (j === 0 ? SHEET_SPACE.sm * k : 0);
       sheetText(page, ln, x, cy, { font: f.sans, size: SHEET_TYPE.note * k, color: t.dim }, f);
@@ -700,11 +833,12 @@ function panelBlocks(
         : words.say('moreMeasurements', { u_a: measurementLetter(n), u_b: measurementLetter(ms.length - 1) });
     };
     blocks.push({
+      id: 'measurements',
       height: (w, k) => SL(header, w, k) + markLinesHeight(lines(w, k), k) + tailHeight(listTail(more(), ms.length, 'measurement', w, k).length, k),
-      draw: (x, y, w, k) => {
-        const top = heading(header, x, y, w, k) + noteStep(k);
+      draw: (page, x, y, w, k) => {
+        const top = heading(page, header, x, y, w, k) + noteStep(k);
         const cy = lines(w, k).length > 0 ? drawMarkLines(page, lines(w, k), x, top, k, t.area, f) : top;
-        drawTail(x, cy, w, k, more(), ctx.offMap.measurements, 'measurement');
+        drawTail(page, x, cy, w, k, more(), ctx.offMap.measurements, 'measurement');
       },
     });
   }
@@ -712,18 +846,20 @@ function panelBlocks(
   const annRows = annotationRowsOf(input);
   if (annRows.length > 0) {
     const header = words.translate(buildAnnotationReport(sheetAnnotations(input), {}).header);
-    const lines = (w: number, k: number) => annotationLines(annRows.slice(0, ctx.listed.annotations), w, k, t, f, words);
+    const annCounts = annotationCounts(annRows);
+    const lines = (w: number, k: number) => annotationLines(annRows.slice(0, ctx.listed.annotations), w, k, t, f, words, annCounts);
     const more = (): string | null => {
       const n = annRows.length - ctx.listed.annotations;
       if (n <= 0) return null;
       return n === 1 ? words.say('moreAnnotation') : words.say('moreAnnotations', { n });
     };
     blocks.push({
+      id: 'annotations',
       height: (w, k) => SL(header, w, k) + markLinesHeight(lines(w, k), k) + tailHeight(listTail(more(), annRows.length, 'annotation', w, k).length, k),
-      draw: (x, y, w, k) => {
-        const top = heading(header, x, y, w, k) + noteStep(k);
+      draw: (page, x, y, w, k) => {
+        const top = heading(page, header, x, y, w, k) + noteStep(k);
         const cy = lines(w, k).length > 0 ? drawMarkLines(page, lines(w, k), x, top, k, t.ink, f) : top;
-        drawTail(x, cy, w, k, more(), ctx.offMap.annotations, 'annotation');
+        drawTail(page, x, cy, w, k, more(), ctx.offMap.annotations, 'annotation');
       },
     });
   }
@@ -732,31 +868,31 @@ function panelBlocks(
   // The figures as a data block, like the panel's other figures; the sample
   // note, readiness and evidence follow as sentences.
   const ACC_KEY_W = 128;
-  interface Ln { text: string; color: SheetRgb; font: PDFFont }
-  const accRows = (_w: number, k: number): DataRow[] => ctx.facts.accuracyRows.map(([label, value, short]) => {
+  // The analysed basis in the data block says once that the points are a
+  // sample; the density row points to it rather than saying so again.
+  const accRows = (k: number): DataRow[] => ctx.facts.accuracyRows.map(([label, value, short]) => {
     const full = words.translate(label);
     return {
       key: short && sheetTextWidth(full, f.sans, SHEET_TYPE.dataKey * k, f) > ACC_KEY_W * k - 6 ? words.translate(short) : full,
-      value: words.translate(value),
+      value: DENSITY_REF_NOTES.includes(value) && ctx.facts.basisStatesSample ? words.say('accNotStated') : words.translate(value),
     };
   });
-  const accKeyW = (w: number, k: number): number => keyWidth(ACC_KEY_W, accRows(w, k).map((row) => row.key));
-  const accHeading = (): string => words.translate(ctx.facts.accuracyHeading);
-  const accText = (w: number, k: number): Ln[] => {
-    const facts = ctx.facts;
-    const sz = SHEET_TYPE.note * k;
-    const out: Ln[] = [];
-    if (facts.accuracySampleNote) for (const ln of wrapSheetText(words.translate(facts.accuracySampleNote), f.sans, sz, w, f)) out.push({ text: ln, color: t.dim, font: f.sans });
-    const readyColor = facts.readiness === 'ready' ? t.ink : t.warn;
-    for (const ln of wrapSheetText(words.translate(facts.readinessNote), f.sansBold, sz, w, f)) out.push({ text: ln, color: readyColor, font: f.sansBold });
-    for (const ln of wrapSheetText(words.translate(facts.evidenceLine), f.sans, sz, w, f)) out.push({ text: ln, color: facts.evidenceValidated ? t.dim : t.warn, font: f.sans });
-    return out;
-  };
+  const accKeyW = (k: number): number => keyWidth(ACC_KEY_W, accRows(k).map((row) => row.key));
+  // Sheet one's notice states the readiness and the evidence, so this block
+  // does not repeat them, nor "(preview)" in its heading when the notice is
+  // the PREVIEW one. A Ready sheet whose figures are on a sample keeps it.
+  const accHeading = (): string => (ctx.facts.readiness !== 'ready' && ctx.facts.accuracyHeading === 'Hold-out check (preview)'
+    ? words.say('accHoldOut')
+    : words.translate(ctx.facts.accuracyHeading));
+  const accText = (w: number, k: number): Ln[] => (ctx.facts.accuracySampleNote && !ctx.facts.basisStatesSample
+    ? wrapSheetText(words.translate(ctx.facts.accuracySampleNote), f.sans, SHEET_TYPE.note * k, w, f).map((text) => ({ text, color: t.dim, font: f.sans }))
+    : []);
   blocks.push({
-    height: (w, k) => SL(accHeading(), w, k) + dataBlockHeight(accRows(w, k), w, f, accKeyW(w, k), k) + SHEET_SPACE.xs * k + accText(w, k).length * noteStep(k),
-    draw: (x, y, w, k) => {
-      let cy = heading(accHeading(), x, y, w, k);
-      cy = drawDataBlock(page, accRows(w, k), x, cy, w, t, f, accKeyW(w, k), k) - SHEET_SPACE.xs * k + noteStep(k);
+    id: 'accuracy',
+    height: (w, k) => SL(accHeading(), w, k) + dataBlockHeight(accRows(k), w, f, accKeyW(k), k) + (accText(w, k).length > 0 ? SHEET_SPACE.xs * k + accText(w, k).length * noteStep(k) : 0),
+    draw: (page, x, y, w, k) => {
+      let cy = heading(page, accHeading(), x, y, w, k);
+      cy = drawDataBlock(page, accRows(k), x, cy, w, t, f, accKeyW(k), k) - SHEET_SPACE.xs * k + noteStep(k);
       for (const ln of accText(w, k)) {
         cy -= noteStep(k);
         sheetText(page, ln.text, x, cy, { font: ln.font, size: SHEET_TYPE.note * k, color: ln.color }, f);
@@ -765,19 +901,96 @@ function panelBlocks(
   });
 
   // ── notes ────────────────────────────────────────────────────────────────
-  const notes = words.made((input.notes ?? '').trim());
-  if (notes) {
-    const noteLines = (w: number, k: number): string[] => wrapSheetText(notes, f.sans, SHEET_TYPE.note * k, w, f).slice(0, 4);
+  // What the user typed; the note the dialog suggests repeats the data block and is left off.
+  const notes = words.made(printedNotes(input.notes));
+  const credit = input.provenance?.sourceCredit ? compactCredit(input.provenance.sourceCredit) : null;
+  if (notes || credit) {
+    const notesHeading = words.say(notes ? 'projectNotes' : 'creditHeading');
+    // Four lines of the user's notes at most; more ends in "..." and the dialog says so.
+    const typed = (w: number, k: number) => (notes ? wrapAtMost(notes, f.sans, SHEET_TYPE.note * k, w, 4, f) : { lines: [], cut: false });
+    const noteLines = (w: number, k: number): string[] => [
+      ...typed(w, k).lines,
+      // The credit as the provider words it; an address breaks only after a "/".
+      ...(credit ? wrapAtSlashes(credit, f.sans, SHEET_TYPE.note * k, w, f) : []),
+    ];
     blocks.push({
-      height: (w, k) => SL(words.say('projectNotes'), w, k) + noteLines(w, k).length * noteStep(k),
-      draw: (x, y, w, k) => {
-        let cy = heading(words.say('projectNotes'), x, y, w, k) + noteStep(k);
+      id: 'notes',
+      height: (w, k) => SL(notesHeading, w, k) + noteLines(w, k).length * noteStep(k),
+      draw: (page, x, y, w, k) => {
+        let cy = heading(page, notesHeading, x, y, w, k) + noteStep(k);
+        const t4 = typed(w, k);
+        if (t4.cut) noteFit(input.fitNotes, 'Project / Notes', t4.lines.join(' '));
         for (const ln of noteLines(w, k)) {
           cy -= noteStep(k);
           sheetText(page, ln, x, cy, { font: f.sans, size: SHEET_TYPE.note * k, color: t.ink }, f);
         }
       },
     });
+  }
+
+  // ── the purpose appendix, as two blocks for sheet two's columns ──────────
+  // The same content as its own sheet: the purpose, its statement and
+  // settings, then the internal validation note with its warning bar.
+  if (appendix) {
+    const title = words.translate(appendix.title);
+    const statement = (w: number, k: number): string[] => wrapSheetText(words.translate(appendix.statement), f.sans, SHEET_TYPE.note * k, w, f);
+    const settingRows: DataRow[] = appendix.settings.map(([key, value]) => ({ key: words.translate(key), value: words.translate(value) }));
+    const settingKeyW = (w: number): number => Math.min(w * 0.45, Math.max(64, ...settingRows.map((row) => sheetTextWidth(row.key, f.sans, SHEET_TYPE.dataKey, f) + 8)));
+    // Keys too long for a key column (a translated sheet) sit over their values instead.
+    const stacked = (w: number): boolean => settingRows.some((row) => sheetTextWidth(row.key, f.sans, SHEET_TYPE.dataKey, f) + 8 > settingKeyW(w));
+    const stackStep = (k: number): number => SHEET_TYPE.dataValue * 1.5 * k;
+    const stackedLines = (w: number, k: number): Array<{ text: string; key: boolean }> => settingRows.flatMap((row) => [
+      { text: row.key, key: true },
+      ...wrapSheetText(row.value, f.mono, SHEET_TYPE.dataValue * k, w, f).map((text) => ({ text, key: false })),
+    ]);
+    const settingsHeight = (w: number, k: number): number => (stacked(w) ? stackedLines(w, k).length * stackStep(k) : dataBlockHeight(settingRows, w, f, settingKeyW(w), k));
+    blocks.push({
+      id: 'purpose',
+      height: (w, k) => SL(title, w, k) + statement(w, k).length * noteStep(k) + SHEET_SPACE.sm * k + settingsHeight(w, k),
+      draw: (page, x, y, w, k) => {
+        let cy = heading(page, title, x, y, w, k) + noteStep(k);
+        for (const ln of statement(w, k)) {
+          cy -= noteStep(k);
+          sheetText(page, ln, x, cy, { font: f.sans, size: SHEET_TYPE.note * k, color: t.dim }, f);
+        }
+        cy -= noteStep(k) + SHEET_SPACE.sm * k;
+        if (!stacked(w)) { drawDataBlock(page, settingRows, x, cy, w, t, f, settingKeyW(w), k); return; }
+        for (const ln of stackedLines(w, k)) {
+          sheetText(page, ln.text, x, cy, ln.key
+            ? { font: f.sans, size: SHEET_TYPE.dataKey * k, color: t.dim }
+            : { font: f.mono, size: SHEET_TYPE.dataValue * k, color: t.ink }, f);
+          cy -= stackStep(k);
+        }
+      },
+    });
+    const validation = appendix.validation;
+    if (validation) {
+      const inset = SHEET_SPACE.sm;
+      const tone = { warn: t.warn, dim: t.dim, ink: t.ink } as const;
+      const paras = (w: number, k: number): Ln[][] => validation.map((ln) =>
+        wrapSheetText(words.translate(ln.text), f.sans, SHEET_TYPE.note * k, w - inset * k, f).map((text) => ({ text, color: tone[ln.tone], font: f.sans })));
+      const bodyHeight = (w: number, k: number): number => {
+        const ps = paras(w, k);
+        return ps.reduce((a, p) => a + p.length, 0) * noteStep(k) + (ps.length - 1) * SHEET_SPACE.xs * k;
+      };
+      blocks.push({
+        id: 'validation',
+        height: (w, k) => SL(words.say('validation'), w, k) + bodyHeight(w, k),
+        draw: (page, x, y, w, k) => {
+          let cy = heading(page, words.say('validation'), x, y, w, k) + noteStep(k);
+          const top = cy - noteStep(k) + SHEET_TYPE.note * k * 0.75;
+          paras(w, k).forEach((p, i) => {
+            if (i > 0) cy -= SHEET_SPACE.xs * k;
+            for (const ln of p) {
+              cy -= noteStep(k);
+              sheetText(page, ln.text, x + inset * k, cy, { font: ln.font, size: SHEET_TYPE.note * k, color: ln.color }, f);
+            }
+          });
+          const bottom = cy - SHEET_TYPE.note * k * 0.25;
+          page.drawRectangle({ x, y: bottom, width: 2 * k, height: top - bottom, color: pdfColor(t.warn) });
+        },
+      });
+    }
   }
   return blocks;
 }
@@ -795,7 +1008,8 @@ function drawRamp(page: PDFPage, relief: ContourSheetRelief, x: number, yTop: nu
   const sw = w / steps;
   const grey = t.shadeHi;
   for (let i = 0; i < steps; i++) {
-    const c = tintAt(t, (i + 0.5) / steps)!;
+    const c = tintAt(t, (i + 0.5) / steps);
+    if (!c) continue; // a style with no tint ramp
     const a = Math.min(1, t.tintAlpha * 1.6);
     page.drawRectangle({
       x: x + i * sw, y: yTop - histH - rampH, width: sw + 0.2, height: rampH,

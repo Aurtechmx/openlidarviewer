@@ -20,6 +20,7 @@
  * `docs/architecture/architecture-map.md`).
  */
 
+import { creditLines, creditsOfLayers } from '../model/sourceCredit';
 import { sourceInterpretationOf } from '../science/sourceInterpretation';
 import type { ColorMode } from './colorModes';
 import type { PointCloud } from '../model/PointCloud';
@@ -431,6 +432,10 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
       const first = visible[0]!.cloud.name;
       return visible.length === 1 ? first : `${first} + ${visible.length - 1} more`;
     },
+    sourceCredits(): string[] {
+      const streaming = host.streaming();
+      return creditLines(creditsOfLayers([streaming?.cloud, ...visibleEntries().map((e) => e.cloud)]));
+    },
     sourcePointCount(): number | null {
       const streaming = host.streaming();
       if (streaming) return streaming.cloud.sourcePointCount;
@@ -743,5 +748,6 @@ export function figureViewContextOf(
       ? { mode: clip.mode, min: [clip.box.min[0]!, clip.box.min[1]!, clip.box.min[2]!], max: [clip.box.max[0]!, clip.box.max[1]!, clip.box.max[2]!] }
       : null,
     provenanceSource: adapter.provenanceSource?.() ?? null,
+    sourceCredits: adapter.sourceCredits?.() ?? [],
   };
 }

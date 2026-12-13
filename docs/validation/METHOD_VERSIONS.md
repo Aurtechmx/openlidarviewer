@@ -17,6 +17,10 @@ These ids are stamped by the geometry-product builders. Routing them through the
 
 The delivered DTM method is `olv.dtm.geodesic-fill@1`: ground returns are binned to the grid and interior voids are filled by geodesic-distance propagation from measured cells, with an Euclidean inverse-distance prefill only seeding the provisional surface (`src/terrain/ground/geodesicFill.ts`). Earlier releases stamped the same computation as `olv.dtm.idw-fill@2`, an id that named the prefill rather than the algorithm. That id stays registered and marked superseded, so a session or export stamped with it at version 1 or 2 still resolves; its version 2 and `olv.dtm.geodesic-fill@1` describe the same behaviour, and its version 1 is the older fill that reached outside the data footprint. New records are stamped with the new id.
 
+## Ground source, fallback fill and hold-out grid (v0.7.2)
+
+A terrain record names the ground path that ran: `olv.ground.asprs-class2@1` when the returns classified as class 2 were taken as ground, `olv.ground.smrf@1` when the filter ran. A run whose geodesic fill stopped at its search-step ceiling names `olv.dtm.idw-void-fill@1`. `olv.validation.holdout-rmse@3` reads its residuals on the delivered raster, margin included; `@2` laid a grid from the ground returns' own minimum.
+
 ## Stability rule
 
 An id is stable; a behavioural change bumps the `@version`. A number produced by `id@N` must not silently change meaning under the same id and version. When a method changes, its entry in `docs/science/METHOD_REGISTRY.md` and the version stamp move together.

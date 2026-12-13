@@ -38,23 +38,23 @@
 
 import type { TerrainPoint } from '../TerrainContracts';
 import {
-  classifyGroundSmrf,
+  classifyGroundSmrf, DEFAULT_MAX_WINDOW_CELLS,
   groundFromTrustedClassification,
   type GroundFilterParams,
-  type GroundFilterResult,
+  type GroundFilterResult, type GridExtent, type GridExtentOption,
   type VerticalAxis,
 } from '../ground/groundFilter';
 import { rasterizeDtm, type DtmAggregation } from '../ground/rasterizeDtm';
 import { synthesisedNeighbourMask } from '../ground/terrainDerivatives';
 import type { DtmGrid } from '../ground/cellConfidence';
 import { buildSurfaceFromRaster, LIVE_INTERPOLATION } from '../ground/surfaceFromRaster';
-import { LIVE_DTM_AGGREGATION, ASPRS_GROUND_CLASS } from '../ground/liveDtmConstants';
+import { LIVE_DTM_AGGREGATION } from '../ground/liveDtmConstants';
+import { resolveGroundTrust } from '../ground/groundTrust';
 import { computeCellMetrics, type CellMetricsSummary } from '../quality/cellMetrics';
 import { terrainQualityScore, type TerrainQualityScore } from '../quality/terrainQualityScore';
 import { demAccuracyStandards, type DemAccuracyStandards } from '../quality/demAccuracyStandards';
 import {
   buildDsm,
-  emptySurfaceGrid,
   surfaceStats,
   heightAboveGround,
   type SurfaceGrid,
@@ -70,11 +70,16 @@ import {
 import { getTerrainRasterEngine } from '../engine/TerrainRasterEngine';
 import {
   horizontalCellMetresXY,
-  METRES_PER_DEGREE,
   metresPerDegreeLatitude,
-  metresPerDegreeLongitude, assertGeographicLatitudeSupported, gridUnitToMetres,
+  metresPerDegreeLongitude, assertGeographicLatitudeSupported, gridUnitToMetres, gridGeometryInMetres,
 } from '../ground/horizontalScale';
 import { alignedClasses, excludeNonGroundClasses, isNoiseClass, NOISE_CLASSES } from '../ground/classificationFilter';
+import {
+  areaDespiked, areaGroundCounts, areaMedianCount, areaWindow, cropCells, cropDtm, subsetFlags, workingExtent, type AreaReport,
+} from '../ground/areaReport';
+import type { GroundEvidence } from '../groundEvidence';
+import { finitePlanBounds, frameGroundless, measureGroundEvidence } from '../ground/planFrame';
+import { terrainExecution, type TerrainExecution } from '../ground/terrainExecution';
 import { holdoutValidateDtm } from '../validate/holdoutRmse';
 import { makeTrainOnlyReclassifier } from '../validate/trainOnlyReclassify';
 import { splitReliability, type ReliabilitySplit } from '../validate/reliabilitySplit';
@@ -93,6 +98,7 @@ import type { ConfidenceOrderingResult, ValidationReport } from '../validate/Val
 import {
   gateAtLevelOrigin,
   gateIntervals,
+  namedVerticalUnit,
   type IntervalGateParams,
   type IntervalGateResult,
 } from './intervalGate';
@@ -108,7 +114,7 @@ import {
   type ContourShapeStyle,
 } from './contourShapeStyle';
 import type { ContourGeneralizeMode } from './terrainAwareTolerance';
-import { placeLabels, type ContourLabel } from './labelPlacement';
+import { DASHED_LABEL_FLOOR, placeLabels, type ContourLabel } from './labelPlacement';
 import { computeVerticalAccuracy, type VerticalAccuracy } from '../validate/verticalAccuracy';
 import { pointsSha256 } from '../../science/pointsSha256';
 import {
@@ -121,7 +127,12 @@ import {
  * are exactly the parameters the heavy pipeline depends on — none of them
  * change when only the contour interval is re-picked.
  */
-export interface TerrainCoreParams {
+export interface TerrainCoreParams extends GridExtentOption {
+  /**
+   * Set by a drawn-area run: the points hold a margin round the area, and only
+   * the area's cells and points are reported. Needs {@link gridExtent}.
+   */
+  readonly areaReport?: AreaReport;
   /** DTM / contour grid cell size, source linear units. Must be > 0. */
   readonly cellSizeM: number;
   /**
@@ -130,10 +141,15 @@ export interface TerrainCoreParams {
    * units in {@link resolveGroundFilterParams}, never caller-supplied.
    */
   readonly ground?: Partial<
-    Omit<GroundFilterParams, 'cellSizeM' | 'cellSizeZUnits' | 'verticalAxis'>
+    Omit<GroundFilterParams, 'cellSizeM' | 'cellSizeZUnits' | 'verticalAxis' | 'gridExtent'>
   >;
   /** Horizontal CRS (required for usable exports; warns when null). */
   readonly crs?: string | null;
+  /**
+   * Name of the local frame the scan declares (a WKT LOCAL_CS or ENGCRS) when
+   * `crs` is null. The texts then say local frame, not CRS unknown.
+   */
+  readonly localFrameName?: string | null;
   /** Numeric EPSG codes from the resolver — see DtmGrid. */
   horizontalEpsg?: number | null;
   verticalEpsg?: number | null;
@@ -275,6 +291,8 @@ export interface TerrainCoreParams {
    * (demSensitivity.ts, member 3); the interactive analysis never sets it.
    */
   readonly interpolation?: 'idw' | 'geodesic';
+  /** Search-step ceiling of the geodesic fill; the fill's own default when omitted. */
+  readonly geodesicNodeBudget?: number;
 }
 
 /**
@@ -498,8 +516,12 @@ export interface TerrainCore {
   readonly minZ: number;
   /** Max covered elevation, or NaN when there is no coverage. */
   readonly maxZ: number;
-  /** Void-fill method the DTM builder ran with (provenance). */
+  /** Void-fill method that ran: 'idw' also when the geodesic pass was abandoned. */
   readonly interpolation: 'idw' | 'geodesic';
+  /** Ground measured out of the returns read; absent on a hand-built core. */
+  readonly groundEvidence?: GroundEvidence;
+  /** What the run executed. Absent on a hand-built core. */
+  readonly execution?: TerrainExecution;
   /** Per-cell aggregation the live + hold-out DTM rasters used (provenance). */
   readonly aggregation: DtmAggregation;
   /** True when the blunder-only despike pass ran. The trusted authoritative-
@@ -524,6 +546,8 @@ export interface TerrainCore {
     readonly widthM: number;
     readonly depthM: number;
     readonly reliefM: number;
+    /** Area the ground surface covers, m² (the density's footprint). Absent on an older core. */
+    readonly dataAreaM2?: number;
     /**
      * Whether the extents above are genuinely metres.
      *
@@ -568,6 +592,7 @@ export const BLOCKED_CV_PARAMS = {
 
 /** Everything the UI needs from one analysis pass. */
 export interface AnalyseContoursResult {
+  /** The points came from a drawn area (set by the runner). */ readonly drawnArea?: boolean;
   readonly dtm: DtmGrid;
   readonly validation: ValidationReport;
   /** Measured-cell empirical reliability (Wilson CI) vs interpolated model
@@ -668,6 +693,9 @@ export interface AnalyseContoursResult {
   /** ASPRS vertical accuracy derived from the validation pass. */
   readonly accuracy: VerticalAccuracy;
   readonly elevationRangeM: number;
+  /** Passed through from the core. */
+  readonly groundEvidence?: GroundEvidence;
+  readonly execution?: TerrainExecution;
   /** Actual generation parameters used (single source of truth for the README). */
   readonly generationParams: AnalyseGenerationParams;
   readonly warnings: string[];
@@ -713,134 +741,14 @@ function normalisePoints(input: TerrainPointInput): ReadonlyArray<TerrainPoint> 
   return input instanceof Float32Array ? positionsToPoints(input) : input;
 }
 
-/** ASPRS classification code for bare-earth ground returns. */
-// ASPRS ground code — see the shared constants module (re-imported above).
-
-/**
- * Minimum class-2 points for AUTO trust to engage — enough to hold-out
- * cross-validate (which needs ≥ 4 ground returns to split). Below this the
- * classification is too sparse to be the authoritative surface, so the SMRF
- * path runs. `trustGroundClassification: true` bypasses this floor.
- */
-const AUTO_TRUST_MIN_GROUND_POINTS = 4;
-
-/** Resolved trust decision + the class-2 ground point set it will use. */
-interface GroundTrustDecision {
-  /** True when the DTM should be built from the class-2 set, skipping SMRF. */
-  readonly trust: boolean;
-  /** The ASPRS class-2 (ground) points, index-selected from the input. */
-  readonly groundPoints: TerrainPoint[];
-  /** True when trust was explicitly requested but no class-2 points exist. */
-  readonly requestedButUnavailable: boolean;
-}
-
 /** Refusal when an explicit trust request finds no source ground. */
 export const TRUSTED_GROUND_UNAVAILABLE =
   'trusted source-ground treatment unavailable: trustGroundClassification was requested and no ASPRS class 2 (ground) points are present; no substitute ground filter was run';
 
-/**
- * Decide whether to trust an existing ground classification (see
- * {@link TerrainCoreParams.trustGroundClassification}) and, when so, select the
- * class-2 point set to rasterise the DTM from.
- *
- * `keptCandidateCount` is the number of points that survive
- * {@link excludeNonGroundClasses} (the 0/1/2/9 ground candidates). AUTO trust
- * requires EVERY candidate to be class-2, so a cloud with unclassified ground
- * stays on the SMRF path and nothing is silently dropped.
- */
-/**
- * Grid-recommendation geometry, converted to real metres.
- *
- * The recommender selects a cell size and a contour interval from metre
- * ladders, so it must be handed metres. `cellSizeM` is in the SOURCE horizontal
- * unit despite its name, and the elevation range is in the source vertical
- * unit; both used to reach the recommender unconverted, so a US-survey-foot
- * capture was sized about 3.3 times too large and advised accordingly. A
- * geographic frame converts through METRES_PER_DEGREE, a projected frame
- * through its linear unit, and anything else has no scale to convert by and
- * reports that instead of pretending to one.
- */
-function gridGeometryInMetres(
-  params: {
-    isGeographic?: boolean;
-    horizontalUnitToMetres?: number;
-    verticalUnitToMetres?: number;
-    horizontalScaleKnown?: boolean;
-    verticalScaleKnown?: boolean;
-    latitudeDeg?: number | null;
-  },
-  dtm: { cols: number; rows: number; cellSizeM: number },
-  pointCount: number,
-  elevationRangeSourceUnits: number,
-): {
-  pointCount: number; widthM: number; depthM: number; reliefM: number; unitResolved: boolean;
-} {
-  const geographic = params.isGeographic === true;
-  const horiz = params.horizontalUnitToMetres;
-  const horizOk = typeof horiz === 'number' && Number.isFinite(horiz) && horiz > 0;
-  // The frame's statement wins over the factor test: the live runner passes the
-  // placeholder 1 for an unresolved projected frame, which is finite and
-  // positive, so the factor alone called every unreferenced scan resolved.
-  // A geographic frame is metric only once its latitude is known: without it
-  // the east-west span is off by 1/cos φ (×2 at 60°), so it is withheld.
-  const lat = params.latitudeDeg;
-  const latKnown = typeof lat === 'number' && Number.isFinite(lat);
-  const horizResolved = geographic ? latKnown : (params.horizontalScaleKnown ?? horizOk);
-  const horizToM = geographic ? METRES_PER_DEGREE : (horizOk ? horiz : 1);
-  // A geographic frame converts each axis with its own WGS84 degree length at
-  // the grid latitude: the parallel degree (≈ cos φ × the meridional one) for
-  // the east-west width, the meridional degree for the north-south depth.
-  // Without the E–W correction a site at 60 degrees north reported twice its
-  // true width. Unknown latitude keeps the isotropic mean on both axes.
-  const ewToM = geographic ? metresPerDegreeLongitude(lat) : horizToM;
-  const nsToM = geographic ? metresPerDegreeLatitude(lat) : horizToM;
-  const vert = params.verticalUnitToMetres;
-  const vertOk = typeof vert === 'number' && Number.isFinite(vert) && vert > 0;
-  // A geographic frame's z is already metric by convention (the other unit
-  // resolutions in this file fall back to 1 there); a projected frame's vertical
-  // falls back to its horizontal scale. Falling back to METRES_PER_DEGREE here
-  // multiplied a geographic relief by ~111,000.
-  const vertToM = vertOk ? vert : (geographic ? 1 : horizToM);
-  return {
-    pointCount,
-    widthM: dtm.cols * dtm.cellSizeM * ewToM,
-    depthM: dtm.rows * dtm.cellSizeM * nsToM,
-    reliefM: elevationRangeSourceUnits * vertToM,
-    unitResolved: horizResolved,
-  };
-}
-
-function resolveGroundTrust(
-  points: ReadonlyArray<TerrainPoint>,
-  classification: ReadonlyArray<number> | Uint8Array | undefined,
-  keptCandidateCount: number,
-  explicit: boolean | undefined,
-): GroundTrustDecision {
-  const aligned = classification != null && classification.length === points.length;
-  const groundPoints: TerrainPoint[] = [];
-  if (aligned) {
-    for (let i = 0; i < points.length; i++) {
-      if (classification![i] === ASPRS_GROUND_CLASS) groundPoints.push(points[i]);
-    }
-  }
-  const class2Count = groundPoints.length;
-
-  if (explicit === false) {
-    return { trust: false, groundPoints: [], requestedButUnavailable: false };
-  }
-  if (explicit === true) {
-    if (class2Count >= 1) return { trust: true, groundPoints, requestedButUnavailable: false };
-    return { trust: false, groundPoints: [], requestedButUnavailable: true };
-  }
-  // AUTO: a class-2 set of sufficient size, and the classification is
-  // authoritative (every ground candidate is class-2).
-  const auto =
-    class2Count >= AUTO_TRUST_MIN_GROUND_POINTS && class2Count === keptCandidateCount;
-  return {
-    trust: auto,
-    groundPoints: auto ? groundPoints : [],
-    requestedButUnavailable: false,
-  };
+/** The grid the filter and fill run on: a drawn area's extent with its margin, or the extent as given. */
+function workGridExtent(params: TerrainCoreParams): GridExtent | undefined {
+  const { gridExtent: e, areaReport: a } = params;
+  return e && a ? workingExtent(e, params.cellSizeM, a.marginCells) : e;
 }
 
 /**
@@ -887,7 +795,7 @@ export function resolveGroundFilterParams(
   return {
     cellSizeM: params.cellSizeM,
     cellSizeZUnits: params.cellSizeM * (horizToMetres / vertToMetres),
-    maxWindowCells: params.ground?.maxWindowCells ?? 8,
+    maxWindowCells: params.ground?.maxWindowCells ?? DEFAULT_MAX_WINDOW_CELLS,
     slope: params.ground?.slope ?? 0.2,
     elevationThresholdM: (params.ground?.elevationThresholdM ?? 0.5) * zPerMetre,
     maxElevationThresholdM:
@@ -898,7 +806,7 @@ export function resolveGroundFilterParams(
         : undefined,
     // Despike by default in the pipeline (the leaf stays strict-min).
     floorPercentile: params.ground?.floorPercentile ?? 5,
-    verticalAxis,
+    verticalAxis, ...(params.gridExtent ? { gridExtent: workGridExtent(params) } : {}),
   };
 }
 
@@ -933,7 +841,7 @@ export function blockedHoldoutModelOptions(
   despikeApplied: boolean,
   params: Pick<
     TerrainCoreParams,
-    'isGeographic' | 'latitudeDeg' | 'horizontalUnitToMetres' | 'verticalUnitToMetres' | 'interpolation'
+    'isGeographic' | 'latitudeDeg' | 'horizontalUnitToMetres' | 'verticalUnitToMetres' | 'interpolation' | 'geodesicNodeBudget'
   >,
 ): ConstructorParameters<typeof DtmSurfaceModel>[0] {
   return {
@@ -947,6 +855,7 @@ export function blockedHoldoutModelOptions(
     aggregation,
     despike: despikeApplied,
     interpolation: params.interpolation,
+    geodesicNodeBudget: params.geodesicNodeBudget,
     verticalUnitToMetres: params.verticalUnitToMetres,
     isGeographic: params.isGeographic,
     latitudeDeg: params.latitudeDeg,
@@ -962,7 +871,18 @@ export function computeTerrainCore(
   const warnings: string[] = [];
   const verticalAxis: VerticalAxis = params.verticalAxis ?? 'z';
   const crs = params.crs ?? null;
+  const localFrameName = crs == null ? params.localFrameName ?? null : null;
   const verticalDatum = params.verticalDatum ?? null;
+  // A drawn area: points and cells outside it are margin, read but not reported.
+  const report = params.areaReport;
+  if (report && (!params.gridExtent || report.inside.length !== points.length)) {
+    throw new RangeError('computeTerrainCore: an area report needs a grid extent and one flag per point');
+  }
+  const win = report ? areaWindow(params.gridExtent!, params.cellSizeM, report) : null;
+  const reportedPoints = report ? points.filter((_, i) => report.inside[i] === 1) : points;
+  const reportedClasses = report && params.classification
+    ? Uint8Array.from(params.classification).filter((_, i) => report.inside[i] === 1)
+    : params.classification;
 
   // A geographic frame with an unresolvable latitude proceeds with cos φ = 1
   // (no east–west correction) — a deliberate, honest fallback in
@@ -972,7 +892,7 @@ export function computeTerrainCore(
   assertGeographicLatitudeSupported(params.isGeographic, params.latitudeDeg); // beyond ±89° the degree length cannot hold across the grid
   if (params.isGeographic && (params.latitudeDeg == null || !Number.isFinite(params.latitudeDeg))) {
     warnings.push(
-      'Geographic frame with latitude unknown — the east–west scale is ' +
+      'Geographic frame with latitude unknown: the east–west scale is ' +
         'uncorrected (cos φ = 1), so slope/aspect/area derivatives are ' +
         'approximate away from the equator.',
     );
@@ -986,7 +906,7 @@ export function computeTerrainCore(
   // Measured from the same array the filter reads, so the reported share and
   // the exclusion tally cannot disagree.
   const unclassifiedFraction = ((): number | null => {
-    const cls = params.classification;
+    const cls = reportedClasses;
     if (cls == null || cls.length === 0) return null;
     const n = cls.length;
     let unclassified = 0;
@@ -996,11 +916,14 @@ export function computeTerrainCore(
     }
     return n > 0 ? unclassified / n : null;
   })();
-  const groundClassPresent = params.classification != null && Array.prototype.includes.call(params.classification, 2);
+  const groundClassPresent = reportedClasses != null && Array.prototype.includes.call(reportedClasses, 2);
   let groundPts: ReadonlyArray<TerrainPoint> = classFilter.points;
-  if (classFilter.excludedCount > 0) {
+  const excludedByClassification = report
+    ? excludeNonGroundClasses(reportedPoints, reportedClasses, params.excludeClasses).excludedCount
+    : classFilter.excludedCount;
+  if (excludedByClassification > 0) {
     warnings.push(
-      `Excluded ${classFilter.excludedCount} classified vegetation/building/noise return(s) before ground filtering.`,
+      `Excluded ${excludedByClassification.toLocaleString('en-US')} classified vegetation/building/noise return(s) before ground filtering.`,
     );
   }
 
@@ -1043,11 +966,11 @@ export function computeTerrainCore(
     groundPtsForSurface = trust.groundPoints;
     gf = groundFromTrustedClassification(groundPtsForSurface, {
       cellSizeM: params.cellSizeM,
-      verticalAxis,
+      verticalAxis, gridExtent: workGridExtent(params),
     });
     warnings.push(...gf.warnings);
     warnings.push(
-      `Trusted ${gf.groundPointCount} ASPRS class 2 (ground) point(s) as the DTM ` +
+      `Trusted ${(report ? subsetFlags(points, report.inside, groundPtsForSurface).reduce((a, b) => a + b, 0) : gf.groundPointCount).toLocaleString('en-US')} ASPRS class 2 (ground) point(s) as the DTM ` +
         'surface; SMRF ground re-derivation skipped (every ground node is a measured cell).',
     );
     // The class-2 set is authoritative and independent of the hold-out split,
@@ -1067,8 +990,14 @@ export function computeTerrainCore(
     warnings.push(...gf.warnings);
     reclassifyForHoldout = makeTrainOnlyReclassifier(groundParams);
   }
+  // No ground candidate leaves the filter no frame; the tops are still measured.
+  gf = frameGroundless(gf, workGridExtent(params) ?? finitePlanBounds(points, verticalAxis), params.cellSizeM);
   // Every stage below that consumed `groundPts` reads the resolved surface set.
   groundPts = groundPtsForSurface;
+  const groundInside = report ? subsetFlags(points, report.inside, groundPts) : undefined;
+  const reported = groundInside
+    ? areaGroundCounts(groundPts, groundInside, gf.isGround, verticalAxis)
+    : { source: gf.sourcePointCount, analyzed: gf.analyzedPointCount, ground: gf.groundPointCount };
 
   // 2) DTM raster aligned to the filter grid + 3) per-cell confidence.
   // The live surface aggregates each cell by MEDIAN (the robustness upgrade over
@@ -1096,13 +1025,17 @@ export function computeTerrainCore(
   // steep survey node must not be void-filled as a spike. The README derives
   // its provenance from this fact, not a mirrored constant.
   const despikeApplied = !trust.trust;
+  const targetCount = win && raster.cols > 0 ? areaMedianCount(raster.counts, win) : undefined;
   const built = buildSurfaceFromRaster(raster, {
+    targetCount,
     crs,
+    localFrameName,
     horizontalEpsg: params.horizontalEpsg,
     verticalDatum,
     verticalEpsg: params.verticalEpsg,
     despike: despikeApplied,
     interpolation: params.interpolation,
+    geodesicNodeBudget: params.geodesicNodeBudget,
     isGeographic: params.isGeographic,
     // WORLD grid-centre latitude for the confidence roughness slope's cos φ
     // E–W correction (the grid's own originH2 is render-recentred, ≈ 0).
@@ -1110,17 +1043,22 @@ export function computeTerrainCore(
     horizontalUnitToMetres: params.horizontalUnitToMetres,
     verticalUnitToMetres: params.verticalUnitToMetres,
   });
-  if (built.despikedCellCount > 0) {
-    warnings.push(`Removed ${built.despikedCellCount} outlier ground cell(s) before building the surface.`);
+  const despikedCells = win && raster.cols > 0 ? areaDespiked(raster, built.raster, win) : built.despikedCellCount;
+  if (despikedCells > 0) {
+    warnings.push(`Removed ${despikedCells} outlier ground cell(s) before building the surface.`);
   } else if (built.cappedOutlierCount > 0) {
     warnings.push(
-      `Outlier detection flagged ${built.cappedOutlierCount} cells (> 2% of data) — left unchanged; the surface looks noisy rather than spiky.`,
+      `Outlier detection flagged ${built.cappedOutlierCount} cells (> 2% of data): left unchanged; the surface looks noisy rather than spiky.`,
     );
   }
   // Single source of truth for the void-fill method: the README's provenance
   // reads this back off the result, so it can't drift from what actually ran.
-  const interpolation: 'idw' | 'geodesic' = params.interpolation ?? LIVE_INTERPOLATION;
-  let dtm: DtmGrid = { ...built.dtm, cellUnitToMetres: gridUnitToMetres(params) };
+  const interpolation: 'idw' | 'geodesic' = built.dtm.fill?.executed ?? params.interpolation ?? LIVE_INTERPOLATION;
+  let dtm: DtmGrid = {
+    ...(win ? cropDtm(built.dtm, win, { source: reported.ground, analyzed: reported.ground }) : built.dtm),
+    cellUnitToMetres: gridUnitToMetres(params),
+    cellMetresXY: horizontalCellMetresXY(built.dtm.cellSizeM, params.isGeographic, params.latitudeDeg, params.horizontalUnitToMetres),
+  };
   warnings.push(...dtm.warnings);
 
   // Elevation range over covered cells (drives gating + styling).
@@ -1134,7 +1072,7 @@ export function computeTerrainCore(
   const elevationRangeM = Number.isFinite(minZ) ? maxZ - minZ : 0;
 
   // 4) Validation + calibration.
-  const validation = holdoutValidateDtm(groundPts, gf.isGround, {
+  let validation = holdoutValidateDtm(groundPts, gf.isGround, {
     cellSizeM: params.cellSizeM,
     seed: params.holdoutSeed ?? 1,
     verticalAxis,
@@ -1144,6 +1082,7 @@ export function computeTerrainCore(
     aggregation,
     despike: despikeApplied,
     interpolation: params.interpolation,
+    geodesicNodeBudget: params.geodesicNodeBudget,
     isGeographic: params.isGeographic,
     latitudeDeg: params.latitudeDeg,
     verticalUnitToMetres: params.verticalUnitToMetres,
@@ -1161,6 +1100,10 @@ export function computeTerrainCore(
     // surface the user receives.
     reclassifyGround: reclassifyForHoldout,
     reclassificationKind,
+    targetCount,
+    // The raster the surface was built on, margin included.
+    ...(gf.cols > 0 ? { grid: { originH1: gf.originH1, originH2: gf.originH2, cols: gf.cols, rows: gf.rows } } : {}),
+    mayHoldOut: groundInside,
   });
   const confidenceOrdering = checkConfidenceOrdering(validation);
   const accuracy = computeVerticalAccuracy(validation);
@@ -1208,7 +1151,7 @@ export function computeTerrainCore(
     const { getH1, getH2, getV } = axisGetters(verticalAxis);
     const groundXYZ: Array<{ x: number; y: number; z: number }> = [];
     for (let i = 0; i < groundPts.length; i++) {
-      if (gf.isGround[i] !== 1) continue;
+      if (gf.isGround[i] !== 1 || groundInside?.[i] === 0) continue;
       const p = groundPts[i];
       if (!Number.isFinite(getH1(p)) || !Number.isFinite(getH2(p)) || !Number.isFinite(getV(p))) continue;
       groundXYZ.push({ x: getH1(p), y: getH2(p), z: getV(p) });
@@ -1279,6 +1222,16 @@ export function computeTerrainCore(
   if (params.sampled && dtm.coverageMode === 'full') {
     dtm = { ...dtm, coverageMode: 'sampled' };
   }
+  // The hold-out builds its own raster from the training points, which always
+  // reads 'full'. Its record carries the surface's coverage, so an exported
+  // Validation.json does not claim a full walk of a resident-only or sampled run.
+  if (validation.coverageMode !== dtm.coverageMode) {
+    validation = { ...validation, coverageMode: dtm.coverageMode };
+  }
+  // The residuals are metres only when the vertical scale is known (the
+  // declared vertical unit, or the horizontal unit when none is declared); the
+  // record names its unit so Validation.json can say which.
+  validation = { ...validation, residualUnit: verticalScaleResolved && verticalFactorUsable ? 'm' : 'source-z' };
   if (params.withheldExcluded !== undefined) {
     dtm = {
       ...dtm,
@@ -1309,6 +1262,8 @@ export function computeTerrainCore(
         // interval rule (a 1-unit interval on a 0.4–1.2-unit surface crosses 1.0).
         minZ: Number.isFinite(minZ) ? minZ : null,
         maxZ: Number.isFinite(maxZ) ? maxZ : null,
+        // The unit the RMSE above is in, for the reason text; none when unresolved.
+        unitLabel: verticalScaleResolved && verticalFactorUsable ? namedVerticalUnit(vMetresB) : null,
       }
     : null;
   const gate = gateParams ? gateIntervals(gateParams) : EMPTY_GATE;
@@ -1317,7 +1272,7 @@ export function computeTerrainCore(
   // The gate decides whether the UI may offer the terrain-product (contour/DEM) export at all.
   const cellStatusTally = tallyDtmCellStatus(dtm);
   const groundPointRatio =
-    gf.sourcePointCount > 0 ? gf.groundPointCount / gf.sourcePointCount : Number.NaN;
+    reported.source > 0 ? reported.ground / reported.source : Number.NaN;
   // The gate's RMSE field means metres and is judged against a metre floor.
   // On a frame with no resolved vertical scale the residual is in source Z
   // units and used to be handed over regardless, so a foot residual was judged
@@ -1335,8 +1290,10 @@ export function computeTerrainCore(
     groundPointRatio,
     coverageMode: dtm.coverageMode,
     crs,
+    localFrameName,
     verticalDatum,
     recommendedIntervalM: gate.recommendedM,
+    noIntervalReason: gate.reliefTooSmall ?? null,
   };
   const quality = evaluateDtmQuality(qualityInput);
 
@@ -1380,7 +1337,16 @@ export function computeTerrainCore(
   // the honest answer costs nothing but the figure itself.
   // Computed here rather than inline in the returned object: the density
   // reference below needs its horizontal-unit verdict.
-  const gridGeometry = gridGeometryInMetres(params, dtm, gf.analyzedPointCount, elevationRangeM);
+  // The recommender reads the same density the panel reports: the stride-scaled
+  // GROUND count over the covered footprint, not every analysed return. The sampled count over the grid rectangle
+  // read a strided run as sparse ground and advised a grid several rungs coarse.
+  const countScale = Number.isFinite(params.samplePointScale) && (params.samplePointScale as number) > 1
+    ? (params.samplePointScale as number) : 1;
+  const cellMetres = dtm.cellSizeM * horizUnitToMetres;
+  const gridGeometry = {
+    ...gridGeometryInMetres(params, dtm, reported.ground * countScale, elevationRangeM),
+    dataAreaM2: cellMetrics.footprintCellCount * cellMetres * cellMetres,
+  };
   const accuracyStandards = demAccuracyStandards(
     verticalScaleResolved && Number.isFinite(validation.rmse) ? validation.rmse : null,
     verticalScaleResolved && Number.isFinite(validation.p95) ? validation.p95 : null,
@@ -1390,11 +1356,14 @@ export function computeTerrainCore(
     // resolves.
     gridGeometry.unitResolved,
   );
-  // Stride honesty: when the gather strided the cloud, the ground density (and
-  // therefore the USGS 3DEP density reference derived from it) is a uniform-stride
+  // Stride honesty: when the gather strided the cloud, the ground density is a uniform-stride
   // extrapolation from the analysed subsample up to the full scan, NOT a
   // directly counted figure. Surface that the same way the space-scan path does,
-  // so the density figure is never read as an exact, directly-counted one. Only
+  // so the density figure is never read as an exact, directly-counted one. The
+  // loaded points may be the whole file or a display sample, so the caveat says
+  // "all loaded points". A strided basis usually withholds the USGS 3DEP
+  // reference, but a multi-layer gather that is not flagged sampled can still
+  // show it, so the caveat does not mention the reference either way. Only
   // when striding actually happened (scale > 1) and a density was measured.
   const densityScale =
     Number.isFinite(params.samplePointScale) && (params.samplePointScale as number) > 1
@@ -1402,9 +1371,8 @@ export function computeTerrainCore(
       : 1;
   if (densityScale > 1 && cellMetrics.meanDensity > 0) {
     warnings.push(
-      'Ground density is scaled from the analysed subsample to the loaded display sample ' +
-        '(uniform-stride assumption), not counted across the whole file; the USGS 3DEP ' +
-        'density reference is derived from that scaled density.',
+      'Ground density is scaled from the analysed subsample to all loaded points ' +
+        '(uniform-stride assumption), not counted point by point.',
     );
   }
   const coveredCells =
@@ -1429,22 +1397,19 @@ export function computeTerrainCore(
   // Surface models — a top-surface DSM (all returns) on the DTM grid, the
   // height of everything above bare earth (canopy / buildings), and slope +
   // hillshade derived from the bare-earth DTM.
-  // Skip the full-points DSM pass when the DTM has no covered cells — there is
-  // nothing to model, and downstream stats handle the empty grid fine.
+  // Built whatever the DTM holds: a top is measured where the ground is not known.
   const dsmGridSpec = {
     originH1: dtm.originH1, originH2: dtm.originH2,
     cols: dtm.cols, rows: dtm.rows, cellSizeM: dtm.cellSizeM,
   };
   const dtmHasCoverage = dtm.coverage.some((c) => c !== 0);
-  const dsm = dtmHasCoverage
-    ? buildDsm(points, { grid: dsmGridSpec, verticalAxis })
-    : emptySurfaceGrid(dsmGridSpec);
+  const dsm = buildDsm(reportedPoints, { grid: dsmGridSpec, verticalAxis });
   // Above-ground obstruction reads the same top surface without noise
   // returns: one bird return 40 m up must not block a cell. A second grid is
   // built only when the gather read noise; otherwise the DSM is that surface.
-  const obstructionBasis = surfaceSampleBasis(points.length, params, dtm.coverageMode, alignedClasses(params.classification, points.length));
-  const obstructionGrid = dtmHasCoverage && obstructionBasis.noiseExcluded > 0
-    ? buildDsm(points, { grid: dsmGridSpec, verticalAxis, classification: params.classification, excludeClasses: NOISE_CLASSES })
+  const obstructionBasis = surfaceSampleBasis(reportedPoints.length, params, dtm.coverageMode, alignedClasses(reportedClasses, reportedPoints.length));
+  const obstructionGrid = obstructionBasis.noiseExcluded > 0
+    ? buildDsm(reportedPoints, { grid: dsmGridSpec, verticalAxis, classification: reportedClasses, excludeClasses: NOISE_CLASSES })
     : null;
   // Slope/hillshade divide ΔZ (metres) by the horizontal cell size; when the
   // frame is geographic that cell size is in degrees, so convert to metres to
@@ -1474,9 +1439,15 @@ export function computeTerrainCore(
   // raw), so the slope/aspect stage converts the rise with verticalUnitToMetres
   // to keep the rise/run ratio unit-consistent — a state-plane-feet DTM would
   // otherwise report slope ~1/0.3048 ≈ 3.28× too steep.
-  const sa = engine.derivativesSync(
-    dtm.z, dtm.cols, dtm.rows, horizCellEwM, horizCellNsM, params.verticalUnitToMetres,
+  // A drawn area takes its slopes on the grid with the margin, so its edge has real neighbours.
+  const cut = win && dtm.cols > 0 ? win : null;
+  const field = cut ? built.dtm : dtm;
+  const working = engine.derivativesSync(
+    field.z, field.cols, field.rows, horizCellEwM, horizCellNsM, params.verticalUnitToMetres,
   );
+  const sa = cut
+    ? { ...working, slope: cropCells(working.slope, cut, 0), aspect: cropCells(working.aspect, cut, 0) }
+    : working;
   const slopeDegField = new Float32Array(sa.slope.length);
   for (let i = 0; i < sa.slope.length; i++) {
     slopeDegField[i] = (Math.atan(sa.slope[i]) * 180) / Math.PI;
@@ -1484,7 +1455,8 @@ export function computeTerrainCore(
   // Which derivative cells leaned on a value that was not measured there: the
   // outer ring, where a neighbour is extrapolated, plus any hole halo, where a
   // non-finite neighbour was replaced by the centre.
-  const synthesised = synthesisedNeighbourMask(dtm.z, dtm.cols, dtm.rows);
+  const workingSynthesised = synthesisedNeighbourMask(field.z, field.cols, field.rows);
+  const synthesised = cut ? cropCells(workingSynthesised, cut, 0) : workingSynthesised;
   let synthesisedCount = 0;
   for (const flag of synthesised) synthesisedCount += flag;
   // Reported only when it is a material share of the grid — see
@@ -1493,7 +1465,7 @@ export function computeTerrainCore(
     const pct = ((100 * synthesisedCount) / synthesised.length).toFixed(1);
     warnings.push(
       `Slope, aspect and hillshade on ${synthesisedCount} cell(s) (${pct}% of the grid) were computed ` +
-      `using at least one synthesised neighbour — the raster's outer ring, where a neighbour is ` +
+      `using at least one synthesised neighbour: the raster's outer ring, where a neighbour is ` +
       `extrapolated, and any cell beside a void, where a missing neighbour falls back to the centre ` +
       `height. Those values are estimates, not measurements.`,
     );
@@ -1543,6 +1515,11 @@ export function computeTerrainCore(
       })
     : null;
 
+  const execution = terrainExecution({
+    trust: trust.trust, trustRequested: params.trustGroundClassification === true, gf, groundParams, reported, excludedByClassification,
+    cellSize: params.cellSizeM, aggregation, despike: despikeApplied, despikedCells, coverageMode: dtm.coverageMode, fill: built.dtm.fill ?? null,
+    validation, blocked: blockedAccuracy, reliability: reliabilitySplit, seed: params.holdoutSeed ?? 1, blockParams: BLOCKED_CV_PARAMS,
+  });
   return {
     dtm,
     validation,
@@ -1555,7 +1532,7 @@ export function computeTerrainCore(
     qualityScore,
     cellMetrics,
     unclassifiedFraction, groundClassPresent,
-    excludedByClassification: classFilter.excludedCount,
+    excludedByClassification,
     accuracyStandards,
     verticalScaleResolved,
     surface,
@@ -1569,6 +1546,11 @@ export function computeTerrainCore(
     minZ: Number.isFinite(minZ) ? minZ : Number.NaN,
     maxZ: Number.isFinite(maxZ) ? maxZ : Number.NaN,
     interpolation,
+    execution,
+    groundEvidence: measureGroundEvidence(reportedPoints, reportedClasses, groundPts, gf.isGround, {
+      axis: verticalAxis, cellSize: params.cellSizeM, cellMetres: gridGeometry.unitResolved ? params.cellSizeM * horizUnitToMetres : null,
+      sampled: dtm.coverageMode !== 'full' || densityScale > 1, groundInside,
+    }),
     aggregation,
     despikeApplied,
     crs,
@@ -1598,10 +1580,12 @@ function coreResultFields(
   | 'horizontalScaleResolved' | 'confidenceOrdering' | 'confidenceCalibrationApplied'
   | 'confidenceToleranceM' | 'quality' | 'qualityScore' | 'cellMetrics' | 'surface'
   | 'unclassifiedFraction' | 'groundClassPresent' | 'excludedByClassification' | 'accuracyStandards'
-  | 'cellStatusTally' | 'complexity' | 'gridRecommendation' | 'gate' | 'inputSha256'
+  | 'cellStatusTally' | 'complexity' | 'gridRecommendation' | 'gate' | 'inputSha256' | 'execution' | 'groundEvidence'
 > {
   return {
     ...(core.inputSha256 ? { inputSha256: core.inputSha256 } : {}),
+    ...(core.execution ? { execution: core.execution } : {}),
+    ...(core.groundEvidence ? { groundEvidence: core.groundEvidence } : {}),
     dtm,
     validation: core.validation,
     reliabilitySplit: core.reliabilitySplit,
@@ -1615,7 +1599,11 @@ function coreResultFields(
     // gate this result reports (re-evaluated when that is the world-bounds one).
     quality: gate === core.gate || !core.qualityInput
       ? core.quality
-      : evaluateDtmQuality({ ...core.qualityInput, recommendedIntervalM: gate.recommendedM }),
+      : evaluateDtmQuality({
+        ...core.qualityInput,
+        recommendedIntervalM: gate.recommendedM,
+        noIntervalReason: gate.reliefTooSmall ?? null,
+      }),
     qualityScore: core.qualityScore,
     cellMetrics: core.cellMetrics,
     surface: core.surface,
@@ -1643,7 +1631,9 @@ export function contoursFromCore(
   core: TerrainCore,
   intervalParams: IntervalContourParams = {},
 ): AnalyseContoursResult {
-  const { crs, verticalDatum, verticalUnitToMetres, cellSizeM, dtm, minZ, maxZ } = core;
+  const { crs, verticalDatum, cellSizeM, dtm, minZ, maxZ } = core;
+  // The core holds an inert 1 for an unresolved scale; the model states none.
+  const verticalUnitToMetres = core.verticalScaleResolved ? core.verticalUnitToMetres : null;
   // Re-gate on world bounds (minZ + oz, maxZ + oz): the levels `contoursAt`
   // draws are anchored to world elevation through `levelOriginZ`.
   const gate = gateAtLevelOrigin(core.gateParams, core.gate, intervalParams.levelOriginZ);
@@ -1679,6 +1669,7 @@ export function contoursFromCore(
   const gridRecommendation = core.gridGeometry.unitResolved
     ? recommendGrid({
       pointCount: core.gridGeometry.pointCount,
+      dataAreaM2: core.gridGeometry.dataAreaM2,
       widthM: core.gridGeometry.widthM,
       depthM: core.gridGeometry.depthM,
       reliefM: core.gridGeometry.reliefM,
@@ -1688,7 +1679,9 @@ export function contoursFromCore(
 
   // Choose the interval: explicit > recommended.
   const intervalM = intervalParams.intervalM ?? gate.recommendedM ?? null;
-  if (intervalParams.intervalM == null && gate.recommendedM == null) {
+  // Relief too small is a fact about the site, not about reliability; the
+  // quality reasons already say it.
+  if (intervalParams.intervalM == null && gate.recommendedM == null && !gate.reliefTooSmall) {
     warnings.push('no reliable contour interval for this scan');
   }
 
@@ -1722,6 +1715,7 @@ export function contoursFromCore(
       style: { levels: [], warnings: [] },
       model: buildFeatureModel([], [], {
         crs,
+        localFrameName: dtm.localFrameName,
         verticalDatum,
         verticalUnitToMetres,
         intervalM: 0,
@@ -1780,6 +1774,7 @@ export function contoursFromCore(
 
   const model = buildFeatureModel(stitched, style.levels, {
     crs,
+    localFrameName: dtm.localFrameName,
     verticalDatum,
     verticalUnitToMetres,
     intervalM: emittedIntervalM,
@@ -1794,8 +1789,12 @@ export function contoursFromCore(
   const indexPolylines = stitched
     .filter((level) => indexValues.has(level.value))
     .flatMap((level) => level.polylines);
+  // Labelled wherever the line is drawn as solid or dashed, as on the PDF
+  // sheet; a low-confidence gap stays unlabelled. An index line over filled
+  // cells still carries its height.
   const labels = placeLabels(indexPolylines, {
     spacingM: intervalParams.labelSpacingM ?? Math.max(cellSizeM * 25, 1),
+    confidenceFloor: DASHED_LABEL_FLOOR,
   });
 
   return {
@@ -1841,8 +1840,12 @@ function surfaceSampleBasis(
   let noiseExcluded = 0;
   if (classes) for (let i = 0; i < classes.length; i++) if (isNoiseClass(classes[i])) noiseExcluded++;
   const scale = params.samplePointScale;
-  const sourcePoints = Number.isFinite(scale) && (scale as number) > 1 ? Math.round(pointsRead * (scale as number)) : pointsRead;
-  const unread = sourcePoints - pointsRead - (params.withheldExcludedCount ?? 0);
+  // The scale is source points per point read, Withheld ones included, so the
+  // source estimate is built from the same base.
+  const withheld = params.withheldExcludedCount ?? 0;
+  const read = pointsRead + withheld;
+  const sourcePoints = Number.isFinite(scale) && (scale as number) > 1 ? Math.round(read * (scale as number)) : read;
+  const unread = sourcePoints - read;
   return {
     sampled: coverage !== 'full' || unread > 0,
     coverage,

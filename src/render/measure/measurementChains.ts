@@ -40,6 +40,7 @@
 
 import { unresolvedMetricKeys, type AxisSteps } from './geometry';
 import { areaRingVerdict } from './areaValidity';
+import { shownVolumeRecord, volumeFootprintPlanVerdict } from './volumeRecordCheck';
 import type { Measurement, MeasurementKind, UnitSystem } from './types';
 import { displayDecimals, formatArea, formatLength, formatVolume } from './format';
 import { GEOGRAPHIC_NOT_AVAILABLE, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE } from './types';
@@ -214,6 +215,9 @@ export function valueForDimension(
 ): number | null {
   if (m.points.length < 2) return null;
   const p = fH === 1 && fV === 1 ? m.points : m.points.map((q) => toMetricFrame(q, worldUp, fH, fV));
+  // A record that fails the restore check (`volumeRecordCheck.ts`) carries no
+  // fill, cut or net here, as in the exports.
+  const vol = shownVolumeRecord(m, worldUp);
   const storedArea = fH * fH;
   const storedVolume = fH * fH * fV;
 
@@ -227,8 +231,9 @@ export function valueForDimension(
 
     case 'area':
       if (m.kind === 'area' && p.length >= 3) return areaRingVerdict(p).ok ? polygonAreaPlanar(p) : null;
+      // A footprint that is no simple plan ring has no area, as in the exports.
       if (m.kind === 'volume' && p.length >= 3 && m.volume) {
-        return m.volume.footprintArea * storedArea;
+        return volumeFootprintPlanVerdict(m.points, worldUp).ok ? m.volume.footprintArea * storedArea : null;
       }
       if (m.kind === 'box' && p.length >= 2) {
         // For a box, "area" is the horizontal footprint (width × depth), and
@@ -246,7 +251,7 @@ export function valueForDimension(
     case 'volume-fill':
       // A withheld grid figure carries no fill/cut/net — it contributes
       // nothing to a chain total rather than a borrowed cut-and-fill number.
-      if (m.kind === 'volume' && m.volume) return m.volume.fill != null ? m.volume.fill * storedVolume : null;
+      if (vol) return vol.fill != null ? vol.fill * storedVolume : null;
       if (m.kind === 'box' && p.length >= 2) {
         // A clip region spans the scan's full height: no measured volume.
         if (m.clipRegion === true) return null;
@@ -260,11 +265,11 @@ export function valueForDimension(
       return null;
 
     case 'volume-cut':
-      if (m.kind === 'volume' && m.volume) return m.volume.cut != null ? m.volume.cut * storedVolume : null;
+      if (vol) return vol.cut != null ? vol.cut * storedVolume : null;
       return null;
 
     case 'volume-net':
-      if (m.kind === 'volume' && m.volume) return m.volume.net != null ? m.volume.net * storedVolume : null;
+      if (vol) return vol.net != null ? vol.net * storedVolume : null;
       return null;
 
     case 'height':
@@ -403,8 +408,9 @@ export function aggregate(
     // Only with none does a clip region take the blame.
     let reason: string | null = null;
     for (const m of measurements) {
+      const shown = shownVolumeRecord(m, worldUp);
       if (m.kind === 'volume' && m.derivedWithheld) reason = m.derivedWithheld;
-      else if (m.kind === 'volume' && m.volume?.gridAuthority === 'withheld') reason = `Volume withheld: ${m.volume.gridAuthorityReason ?? 'no member has a measured volume'}.`;
+      else if (shown?.gridAuthority === 'withheld') reason = `Volume withheld: ${shown.gridAuthorityReason ?? 'no member has a measured volume'}.`;
       else if (dimension === 'volume-fill' && m.kind === 'box' && m.clipRegion !== true && m.points.length >= 2 && flatBox(m.points[0], m.points[1], worldUp)) reason = BOX_NO_HEIGHT_NOTE;
       if (reason !== null) break;
     }

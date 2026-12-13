@@ -94,7 +94,8 @@ export const SHEET_FONT_FILES = ['figtree/Figtree-Regular.ttf', 'figtree/Figtree
 /**
  * Embed the sheet fonts. Figtree is loaded through `load`; if that fails (an
  * offline copy without the font files, a blocked fetch) the sheet falls back
- * to Helvetica rather than failing the export, and `fallback` says so.
+ * to Helvetica rather than failing the export, `fallback` says so and the
+ * console names the cause.
  */
 export async function embedSheetFonts(
   doc: PDFDocument,
@@ -103,7 +104,9 @@ export async function embedSheetFonts(
   let bytes: Uint8Array[] | null = null;
   try {
     bytes = await Promise.all(SHEET_FONT_FILES.map((f) => load(f)));
-  } catch {
+  } catch (err) {
+    // The sheet still saves; the console says why it is set in a standard font.
+    console.warn('OpenLiDARViewer: sheet fonts did not load; Helvetica used.', err);
     bytes = null;
   }
   // Embed order is fixed so object numbering, and so the saved bytes, stay deterministic.

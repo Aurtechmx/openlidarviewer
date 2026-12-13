@@ -96,7 +96,7 @@ function activeIcon(root: FakeEl): ThemeName | null {
   return ds === 'dark' || ds === 'field' || ds === 'high-contrast' ? ds : null;
 }
 
-describe('ThemeToggle — Blue, Field and High contrast', () => {
+describe('ThemeToggle: Blue, Field and High contrast', () => {
   it('is a button with one icon per palette and the current one lit', async () => {
     const { ThemeToggle } = await import('../src/ui/ThemeToggle');
     const root = new ThemeToggle({ initial: 'dark' }).element as unknown as FakeEl;
@@ -122,9 +122,9 @@ describe('ThemeToggle — Blue, Field and High contrast', () => {
   });
 
   it.each([
-    ['dark', 'Theme: Blue — switch to Field'],
-    ['field', 'Theme: Field — switch to High contrast'],
-    ['high-contrast', 'Theme: High contrast — switch to Blue'],
+    ['dark', 'Theme: Blue. Switch to Field'],
+    ['field', 'Theme: Field. Switch to High contrast'],
+    ['high-contrast', 'Theme: High contrast. Switch to Blue'],
   ] as const)('announces the current and next palette from %s', async (initial, label) => {
     const { ThemeToggle } = await import('../src/ui/ThemeToggle');
     const root = new ThemeToggle({ initial }).element as unknown as FakeEl;
@@ -148,7 +148,7 @@ describe('ThemeToggle — Blue, Field and High contrast', () => {
     toggle.setTheme('high-contrast');
     expect(toggle.theme).toBe('high-contrast');
     expect(activeIcon(root)).toBe('high-contrast');
-    expect(root.attrs['aria-label']).toContain('switch to Blue');
+    expect(root.attrs['aria-label']).toContain('Switch to Blue');
     expect(seen).toEqual([]);
   });
 

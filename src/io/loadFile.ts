@@ -2,7 +2,7 @@ import { createSerialGate } from './serialGate';
 import { sniffFormat, is3dTilesName } from './sniffFormat';
 import type { SourceFormat } from './sniffFormat';
 import { PointCloud } from '../model/PointCloud';
-import type { CloudMetadata } from '../model/PointCloud';
+import type { ClassMark, CloudMetadata } from '../model/PointCloud';
 import type { LoadResult } from './parseBuffer';
 import type { InterpretationLevel } from './probe/formatProbes';
 import { POINT_BUDGET, parseBuffer } from './parseBuffer';
@@ -126,6 +126,7 @@ interface CloudPayload {
   positions: Float32Array;
   colors?: Uint8Array;
   intensity?: Uint16Array;
+  sourceIntensity?: Float64Array;
   classification?: Uint8Array;
   /** Synthetic / Key-point / Withheld / Overlap, one normalised nibble per point. */
   classificationFlags?: Uint8Array;
@@ -140,6 +141,10 @@ interface CloudPayload {
   attributeInvalid?: Uint8Array;
   pointSourceId?: Uint16Array;
   gpsTime?: Float64Array;
+  rgb16?: Uint16Array;
+  nir?: Uint16Array;
+  extraBytes?: Uint8Array;
+  extraBytesRecord?: Uint8Array;
   organizedRange?: OrganizedRangeSet;
   /**
    * Scanner-setup sidecar (OB-INT-02). Plain data, no typed arrays — it
@@ -151,6 +156,8 @@ interface CloudPayload {
   sourceFormat: SourceFormat;
   name: string;
   declaredPointCount?: number;
+  /** Where the codes came from; plain data, cloned like `metadata`. */
+  classMark?: ClassMark;
   metadata?: CloudMetadata;
 }
 
@@ -159,7 +166,7 @@ const MALFORMED_REPLY = 'Parse worker sent a malformed reply.';
 type WorkerReply =
   | ({ type: 'progress' } & ProgressUpdate)
   | ({ type: 'previewChunk' } & PreviewChunk)
-  | { type: 'error'; error: string; category?: LoadErrorCategory; report?: string }
+  | { type: 'error'; error: string; category?: LoadErrorCategory; report?: string; userFacing?: boolean }
   | {
       type: 'done';
       cloud: CloudPayload;
@@ -420,7 +427,7 @@ function nonStreamingOverCeilingRefusal(
   if (file.size <= ceiling) return undefined;
   return new LoadError(
     'memory-constraint',
-    `${formatInfo(format).label} too large for this device — the file is ` +
+    `${formatInfo(format).label} too large for this device: the file is ` +
       `${formatByteSize(file.size)}, already past the ${formatByteSize(ceiling)} this tab ` +
       `can be given, and this format is decoded in full before it can be downsampled, so ` +
       `the open would run the tab out of memory. Convert to COPC/EPT (PDAL or untwine) to ` +
@@ -484,12 +491,12 @@ function buildSourceMetadata(file: File, preflight: FilePreflight): SourceMetada
     // open will be refused. Stating it here is what the user sees before the
     // refusal, and it costs the same two small slices the plan would have.
     meta.warning =
-      `${formatInfo(format).label} declaration unreadable — the file header and XML ` +
+      `${formatInfo(format).label} declaration unreadable: the file header and XML ` +
       `section did not parse, so the memory an open would need cannot be established ` +
       `and the open will be refused. The file may be corrupt or truncated.`;
   } else if (plan?.mayExceedCeiling) {
     meta.warning =
-      `Large ${formatInfo(format).label} (${formatByteSize(file.size)}) — the estimated ` +
+      `Large ${formatInfo(format).label} (${formatByteSize(file.size)}): the estimated ` +
       `memory needed is above what this device can be expected to give the tab, even at ` +
       `the smallest load setting. The open may fail. Convert to COPC/EPT (PDAL or ` +
       `untwine) to stream it instead.`;
@@ -498,14 +505,14 @@ function buildSourceMetadata(file: File, preflight: FilePreflight): SourceMetada
     // size-based guess: the open WILL be refused, and it says why before the
     // user waits for a multi-hundred-megabyte read.
     meta.warning =
-      `${formatInfo(format).label} too large for this device — reading it needs about ` +
+      `${formatInfo(format).label} too large for this device: reading it needs about ` +
       `${formatByteSize(preflight.e57.plan.fullDecodeEstimateBytes)} against a ` +
       `${formatByteSize(preflight.e57.plan.ceilingBytes)} budget, and no sample small ` +
       `enough to fit would be worth showing. Convert to COPC/EPT (PDAL or untwine) to ` +
       `stream it instead.`;
   } else if (preflight.e57 && preflight.e57.plan.stride > 1) {
     meta.warning =
-      `Large ${formatInfo(format).label} (${formatByteSize(file.size)}) — reading every ` +
+      `Large ${formatInfo(format).label} (${formatByteSize(file.size)}): reading every ` +
       `record needs about ${formatByteSize(preflight.e57.plan.fullDecodeEstimateBytes)}, ` +
       `so it will be read as a SAMPLE of one record per ${preflight.e57.plan.stride} ` +
       `(${formatPointCount(preflight.e57.plan.decodedCount)} of ` +
@@ -516,19 +523,19 @@ function buildSourceMetadata(file: File, preflight: FilePreflight): SourceMetada
     // `preflight.largeNonLasFormat` (set above). Either way the user sees it
     // before the expensive parse, not after a silent OOM.
     meta.warning =
-      `Large ${formatInfo(format).label} (${formatByteSize(file.size)}) — decodes fully in ` +
+      `Large ${formatInfo(format).label} (${formatByteSize(file.size)}): decodes fully in ` +
       `memory, so loading may spike RAM.`;
   } else if (preflight.largeStaticLas && plan?.rangedRead && plan.mode === 'stride' && plan.stride > 1) {
     // A display sample: read by ranges and strided, never held whole, so the
     // whole-file caution below would describe a read that does not happen.
     meta.warning =
-      `Large ${formatInfo(format).label} (${formatByteSize(file.size)}) — read as a sample of one ` +
+      `Large ${formatInfo(format).label} (${formatByteSize(file.size)}): read as a sample of one ` +
       `record in ${plan.stride} (${formatPointCount(Math.ceil(plan.sourceCount / plan.stride))} of ` +
       `${formatPointCount(plan.sourceCount)} points). Counts describe the sample. ` +
       `Convert to COPC/EPT (PDAL or untwine) to stream all of it.`;
   } else if (preflight.largeStaticLas) {
     meta.warning =
-      `Large ${formatInfo(format).label} (${formatByteSize(file.size)}) — read fully into ` +
+      `Large ${formatInfo(format).label} (${formatByteSize(file.size)}): read fully into ` +
       `memory. For multi-GB data, convert to COPC/EPT (PDAL or untwine) for streaming.`;
   }
   return meta;
@@ -823,7 +830,7 @@ export async function loadFile(
         // guess. Falls back to a plain Error for untyped worker failures.
         dropWorkerOnChunkFailure(worker, msg);
         reject(
-          msg.category ? new LoadError(msg.category, msg.error, msg.report) : new Error(msg.error),
+          msg.category ? new LoadError(msg.category, msg.error, msg.report, { userFacing: msg.userFacing === true }) : new Error(msg.error),
         );
         return;
       }
@@ -1005,7 +1012,7 @@ export async function decodeFullViaWorker(
         if (msg.type === 'error') {
           dropWorkerOnChunkFailure(worker, msg);
           reject(
-            msg.category ? new LoadError(msg.category, msg.error, msg.report) : new Error(msg.error),
+            msg.category ? new LoadError(msg.category, msg.error, msg.report, { userFacing: msg.userFacing === true }) : new Error(msg.error),
           );
           return;
         }

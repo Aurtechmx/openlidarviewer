@@ -25,7 +25,13 @@
  *    resolved, when a cell length is not a positive number, or when the
  *    catchment has no cells. `horizontalScaleResolved` is optional and
  *    defaults to true, because the report is offered only when the scale is
- *    resolved.
+ *    resolved. The DTM counts are the returns the terrain run analysed; when
+ *    that run read a strided sample of the scan, `groundCountScale` (scan
+ *    points per analysed point, the terrain core's sample scale) lifts the
+ *    count to the whole scan, the same basis the terrain report's density
+ *    uses. A scale below 1 counts as 1. `groundCountScale` in the result is
+ *    the scale applied, or null when the caller did not supply one, so the
+ *    figure is the analysed sample's own density.
  *
  * Verdict, exactly:
  *  - Supported: measured share >= 0.90 AND channel interpolated share <= 0.10
@@ -69,8 +75,10 @@ export interface CatchmentQuality {
   readonly longestFarInterpolatedRun: number;
   readonly touchesEnclosedHole: boolean;
   readonly complete: boolean;
-  /** Ground returns counted per m² of catchment; null when the scale is unresolved. */
+  /** Ground returns per m² of catchment, times `groundCountScale` when given; null when the scale is unresolved. */
   readonly groundPointsPerM2: number | null;
+  /** Scan points per analysed point applied to the density; null when not supplied (analysed sample density). */
+  readonly groundCountScale: number | null;
   readonly verdict: Verdict;
   /** Catalog keys for the wording, in a fixed order. */
   readonly reasons: readonly string[];
@@ -88,6 +96,8 @@ export function catchmentQuality(input: {
   complete: boolean;
   flowGrid: FlowGrid;
   horizontalScaleResolved?: boolean;
+  /** Scan points per analysed point; null or absent when not known. */
+  groundCountScale?: number | null;
 }): CatchmentQuality {
   const { dtm, mask, channel, divide, complete, flowGrid } = input;
   const { cols, rows, cellMetresX, cellMetresY } = flowGrid;
@@ -109,7 +119,9 @@ export function catchmentQuality(input: {
   // --- Ground density ------------------------------------------------------
   const scaleResolved = (input.horizontalScaleResolved ?? true) && isLength(cellMetresX) && isLength(cellMetresY);
   const areaM2 = maskCells * cellMetresX * cellMetresY;
-  const groundPointsPerM2 = scaleResolved && maskCells > 0 ? returns / areaM2 : null;
+  const given = input.groundCountScale;
+  const groundCountScale = given != null && Number.isFinite(given) ? Math.max(1, given) : null;
+  const groundPointsPerM2 = scaleResolved && maskCells > 0 ? (returns * (groundCountScale ?? 1)) / areaM2 : null;
 
   // --- Channel over interpolated ground, by length -------------------------
   let channelLength = 0;
@@ -177,6 +189,7 @@ export function catchmentQuality(input: {
     touchesEnclosedHole,
     complete,
     groundPointsPerM2,
+    groundCountScale,
     verdict,
     reasons,
   };

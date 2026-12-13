@@ -24,6 +24,17 @@ export interface StageOptions {
   readonly announce?: string;
   /** False keeps the busy scan's trail out of this stage's fraction. */
   readonly trail?: boolean;
+  /**
+   * The ordered stages `stage` is one of. With them the status draws the
+   * stages as a row of dots; a stage outside the list, or no list, hides it.
+   */
+  readonly steps?: readonly string[];
+}
+
+/** The stage a plain progress line belongs to, and the ordered stages it is one of. */
+export interface StageTrack {
+  readonly stage: string;
+  readonly steps: readonly string[];
 }
 
 /** One multi-file drop being opened in turn. */
@@ -125,6 +136,16 @@ export class DropZone {
   private readonly _facts: HTMLElement;
   /** A preflight warning, shown under the progress line. */
   private readonly _note: HTMLElement;
+  /**
+   * The stages of an open as a row of dots (99y6e-lit-shell.css): passed ones
+   * filled, the running one ringed with moving dashes leading into it, the
+   * rest waiting. Decoration: the progress line and the progressbar on the
+   * busy slot say the stage.
+   */
+  private readonly _track: HTMLElement;
+  /** The stages last drawn, and how far along, so a repeat draws nothing. */
+  private _trackSteps: readonly string[] | null = null;
+  private _trackAt = -1;
   /** The file name of the open in progress, or '' when none. */
   private _name = '';
   /** The stage last drawn, and the last quarter of it announced. */
@@ -212,6 +233,8 @@ export class DropZone {
     sep.setAttribute('aria-hidden', 'true');
     this._context = el('div', { className: 'olv-toast-context olv-hidden' }, [this._queueLabel, this._file, sep, this._facts]);
     this._note = el('div', { className: 'olv-toast-note olv-hidden' });
+    this._track = el('div', { className: 'olv-toast-track olv-lt-track olv-hidden' });
+    this._track.setAttribute('aria-hidden', 'true');
     const mark = el('span', { className: 'olv-toast-mark' }, [
       el('span', { className: 'olv-toast-dot' }),
       this._scan.element as unknown as HTMLElement,
@@ -232,7 +255,7 @@ export class DropZone {
     ]);
     // Visibility is driven by .olv-hidden so theming + reduced-motion
     // overrides hit the toast the same way they hit every other surface.
-    this.toast = el('div', { className: 'olv-toast olv-hidden' }, [this._context, row, this._note, this._bar]);
+    this.toast = el('div', { className: 'olv-toast olv-hidden' }, [this._context, this._track, row, this._note, this._bar]);
     // An error stays while it is being read or reached: hovering or focusing
     // the toast holds it, and leaving lets the rest of its time run.
     this.toast.addEventListener('pointerenter', () => this._holdError('hover', true));
@@ -347,7 +370,7 @@ export class DropZone {
       `Cancel this file and the ${left} remaining ${left === 1 ? 'file' : 'files'}`,
     );
     const showLabel = q !== null && this._name !== '';
-    this._queueLabel.textContent = showLabel ? `Opening ${q.index} of ${q.total} —` : '';
+    this._queueLabel.textContent = showLabel ? `Opening ${q.index} of ${q.total}:` : '';
     this._queueLabel.classList.toggle('olv-hidden', !showLabel);
   }
 
@@ -426,6 +449,7 @@ export class DropZone {
     this.toast.classList.remove('olv-toast-error');
     this.toast.classList.remove('is-finishing');
     this.toast.classList.add('is-opening', 'is-busy');
+    this._drawTrack(null, -1);
     this._setBar(undefined);
     if (fileName) {
       this._name = fileName;
@@ -464,13 +488,14 @@ export class DropZone {
    * Show a progress message, optionally with a 0..1 completion bar. Pass
    * `null` to hide the toast entirely.
    */
-  setProgress(text: string | null, fraction?: number): void {
+  setProgress(text: string | null, fraction?: number, track?: StageTrack): void {
     if (text === null) {
       this._hide();
       return;
     }
     this._throttle.cancel();
     this._stage = null;
+    this._showStage(track?.stage, track?.steps);
     this._render(text, fraction, true);
     this._announce(text);
   }
@@ -497,9 +522,34 @@ export class DropZone {
     }
     this._throttle.push(() => {
       if (op !== this._op) return;
+      this._showStage(options.stage, options.steps);
       this._render(text, f, options.trail !== false);
       this._announceStage(text, f, changed, options.announce);
     }, immediate);
+  }
+
+  /** Draw the row of dots for `stage`, or hide it when the stage is not one of `steps`. */
+  private _showStage(stage: string | undefined, steps: readonly string[] | undefined): void {
+    const at = steps && stage !== undefined ? steps.indexOf(stage) : -1;
+    this._drawTrack(at >= 0 && steps ? steps : null, at);
+  }
+
+  /**
+   * One dot per stage with a line between each pair. Stages before `at` are
+   * filled and the line after each is lit; stage `at` is the ringed dot and
+   * the line into it shows moving dashes; `at` past the end fills them all.
+   */
+  private _drawTrack(steps: readonly string[] | null, at: number): void {
+    if (steps === this._trackSteps && at === this._trackAt) return;
+    this._trackSteps = steps;
+    this._trackAt = at;
+    this._track.classList.toggle('olv-hidden', steps === null);
+    const parts: HTMLElement[] = [];
+    (steps ?? []).forEach((_, i) => {
+      if (i > 0) parts.push(el('span', { className: `olv-lt-line${i < at || at >= steps!.length ? ' is-lit' : i === at ? ' is-running' : ''}` }));
+      parts.push(el('span', { className: `olv-lt-dot ${i < at ? 'is-done' : i === at ? 'is-next' : 'is-later'}` }));
+    });
+    this._track.replaceChildren(...parts);
   }
 
   /** Draw a busy progress state. */
@@ -601,6 +651,7 @@ export class DropZone {
     this.toast.classList.remove('is-opening', 'is-busy', 'is-finishing');
     this._scan.reset();
     this.toast.classList.add('olv-hidden');
+    this._drawTrack(null, -1);
     this._setBar(undefined);
     this._clearMeter();
     this._clearContext();
@@ -650,6 +701,7 @@ export class DropZone {
     // The load is done; while the scan settles the toast gives the lane to a
     // tool opened meanwhile.
     this.toast.classList.add('is-finishing');
+    if (this._trackSteps) this._drawTrack(this._trackSteps, this._trackSteps.length);
     if (name) this._announce(`Opened ${name}.`, true);
     return this._scan.complete().then(() => {
       if (token !== this._token) return false;
@@ -670,6 +722,7 @@ export class DropZone {
     }
     this.toast.classList.remove('olv-toast-error', 'is-opening', 'is-finishing');
     this.toast.classList.add('is-busy');
+    this._drawTrack(null, -1);
     const text = lines.join('\n');
     this._text.textContent = text;
     this._announce(text);
@@ -709,6 +762,7 @@ export class DropZone {
     this._syncCancel();
     this._setBar(undefined);
     this._clearMeter();
+    this._drawTrack(null, -1);
     this.toast.classList.remove('is-opening', 'is-busy', 'is-finishing');
     this.toast.classList.add('olv-toast-error');
     // The status node is emptied (when it holds the toast's text) so the

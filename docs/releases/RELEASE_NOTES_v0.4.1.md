@@ -42,7 +42,7 @@ browser-native, local-first, nothing uploaded.
 - Typography refresh: Manrope (text) + JetBrains Mono (figures), self-hosted,
   with tabular figures across the data panels.
 
-See [CHANGELOG.md](./CHANGELOG.md) for the full list.
+See [CHANGELOG.md](../../CHANGELOG.md) for the full list.
 
 ## Deploy
 

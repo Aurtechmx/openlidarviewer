@@ -136,6 +136,27 @@ export function packVoxelKey(ix: number, iy: number, iz: number, nx: number, ny:
 }
 
 /**
+ * {@link packVoxelKey} with every axis checked against `[0, n)` first. An
+ * out-of-range index would otherwise pack onto a real cell's key (in a 4x4x4
+ * grid, `(4, 0, 1)` and `(0, 1, 1)` both pack to 20), so this throws instead.
+ * Used wherever a traversal step becomes ledger evidence.
+ */
+export function packVoxelKeyInGrid(
+  ix: number,
+  iy: number,
+  iz: number,
+  grid: { readonly nx: number; readonly ny: number; readonly nz: number },
+): number {
+  if (
+    !Number.isInteger(ix) || !Number.isInteger(iy) || !Number.isInteger(iz) ||
+    ix < 0 || ix >= grid.nx || iy < 0 || iy >= grid.ny || iz < 0 || iz >= grid.nz
+  ) {
+    throw new Error(`packVoxelKeyInGrid: voxel (${ix}, ${iy}, ${iz}) is outside the ${grid.nx}x${grid.ny}x${grid.nz} grid`);
+  }
+  return packVoxelKey(ix, iy, iz, grid.nx, grid.ny);
+}
+
+/**
  * Inverse of {@link packVoxelKey}: recovers `(ix, iy, iz)` from a packed key
  * and the same `nx`/`ny` the key was packed with. Added for O5's frontier
  * adjacency walk (`shadowFrontier.ts`), which needs a frontier voxel's
@@ -400,6 +421,20 @@ export interface VoxelTraversalStep {
  * own `tieRule` field verbatim. A ray grazing a shared corner or edge is not
  * a special case: every axis whose distance to its next boundary equals the
  * current step's minimum advances together, in the same step.
+ *
+ * The same half-open rule bounds the grid: only indices in `[0, n)` on every
+ * axis are cells, so a coordinate on the grid's own max face belongs to no
+ * cell. The walk still runs through such positions (a ray entering on the
+ * max face, or a float entry point a hair outside the box), but a step is
+ * emitted only when all three indices are in range, and the walk stops as
+ * soon as an index leaves the grid in its own stepping direction. A ray
+ * lying on an excluded face, with no motion across it, owns no cell.
+ *
+ * Determinism: each axis's next crossing is computed from its boundary
+ * index, `(min + k*h - origin) / d`, every step, never by accumulating
+ * `tDelta`. Equal crossings are therefore equal bit-for-bit whenever their
+ * expressions are, and the result uses only IEEE-754 basic operations, so it
+ * cannot vary between JavaScript engines.
  */
 export function traverseVoxelSteps(
   origin: Vec3,
@@ -410,49 +445,60 @@ export function traverseVoxelSteps(
   voxelEdge: number,
 ): VoxelTraversalStep[] {
   const h = voxelEdge;
-  const entryPoint: [number, number, number] = [
-    origin[0] + tEntry * direction[0],
-    origin[1] + tEntry * direction[1],
-    origin[2] + tEntry * direction[2],
-  ];
+  const grid = domainGrid(domain, h);
+  const n: readonly [number, number, number] = [grid.nx, grid.ny, grid.nz];
   const voxel: [number, number, number] = [
-    Math.floor((entryPoint[0] - domain.min[0]) / h),
-    Math.floor((entryPoint[1] - domain.min[1]) / h),
-    Math.floor((entryPoint[2] - domain.min[2]) / h),
+    Math.floor((origin[0] + tEntry * direction[0] - domain.min[0]) / h),
+    Math.floor((origin[1] + tEntry * direction[1] - domain.min[1]) / h),
+    Math.floor((origin[2] + tEntry * direction[2] - domain.min[2]) / h),
   ];
   const stepDir: [number, number, number] = [0, 0, 0];
   const tNext: [number, number, number] = [Infinity, Infinity, Infinity];
-  const tDelta: [number, number, number] = [Infinity, Infinity, Infinity];
-  const active: [boolean, boolean, boolean] = [false, false, false];
+  const nextCrossing = (a: number): number =>
+    (domain.min[a] + (stepDir[a] > 0 ? voxel[a] + 1 : voxel[a]) * h - origin[a]) / direction[a];
   for (let a = 0; a < 3; a++) {
     const d = direction[a];
-    if (d === 0) continue;
-    active[a] = true;
+    if (d === 0) {
+      // No motion on this axis: an index outside [0, n) never changes, so
+      // the whole ray lies outside the grid (e.g. along an excluded max face).
+      if (voxel[a] < 0 || voxel[a] >= n[a]) return [];
+      continue;
+    }
     stepDir[a] = d > 0 ? 1 : -1;
-    const boundaryIndex = d > 0 ? voxel[a] + 1 : voxel[a];
-    const boundary = domain.min[a] + boundaryIndex * h;
-    tNext[a] = (boundary - origin[a]) / d;
-    tDelta[a] = Math.abs(h / d);
+    tNext[a] = nextCrossing(a);
   }
 
   const steps: VoxelTraversalStep[] = [];
   let tCursor = tEntry;
   for (;;) {
+    // Leaving the grid in the stepping direction ends the walk: no later
+    // position on this ray can come back into range on that axis.
+    for (let a = 0; a < 3; a++) {
+      if ((stepDir[a] < 0 && voxel[a] < 0) || (stepDir[a] > 0 && voxel[a] >= n[a])) return steps;
+    }
     let axisMin = Infinity;
     for (let a = 0; a < 3; a++) {
-      if (active[a] && tNext[a] < axisMin) axisMin = tNext[a];
+      if (stepDir[a] !== 0 && tNext[a] < axisMin) axisMin = tNext[a];
     }
     const isLast = !Number.isFinite(axisMin) || axisMin >= tExit;
-    const tLeave = isLast ? tExit : axisMin;
-    steps.push({ ix: voxel[0], iy: voxel[1], iz: voxel[2], tEnter: tCursor, tLeave });
+    // A crossing computed a rounding step before the cursor (the entry point
+    // and the plane disagree in the last bit) still never runs time backwards.
+    const tLeave = isLast ? tExit : Math.max(axisMin, tCursor);
+    if (
+      voxel[0] >= 0 && voxel[0] < n[0] &&
+      voxel[1] >= 0 && voxel[1] < n[1] &&
+      voxel[2] >= 0 && voxel[2] < n[2]
+    ) {
+      steps.push({ ix: voxel[0], iy: voxel[1], iz: voxel[2], tEnter: tCursor, tLeave });
+    }
     if (isLast) break;
     for (let a = 0; a < 3; a++) {
-      if (active[a] && tNext[a] === axisMin) {
+      if (stepDir[a] !== 0 && tNext[a] === axisMin) {
         voxel[a] += stepDir[a];
-        tNext[a] += tDelta[a];
+        tNext[a] = nextCrossing(a);
       }
     }
-    tCursor = axisMin;
+    tCursor = tLeave;
   }
   return steps;
 }
@@ -783,7 +829,9 @@ interface AccumulationContext {
 
 /** A finite, positive, normalizable direction; `null` for a degenerate one (F17-style: skipped, not thrown). */
 function normalizeDirection(dx: number, dy: number, dz: number): Vec3 | null {
-  const len = Math.hypot(dx, dy, dz);
+  // Math.sqrt is correctly rounded on every engine; Math.hypot is not
+  // required to be, and V8 and JavaScriptCore differ in its last bit.
+  const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
   if (!(len > 0) || !Number.isFinite(len)) return null;
   return [dx / len, dy / len, dz / len];
 }
@@ -866,7 +914,7 @@ function accumulateReturnedRay(
 
   if (isNoReturn) {
     for (const step of steps) {
-      const key = packVoxelKey(step.ix, step.iy, step.iz, ctx.grid.nx, ctx.grid.ny);
+      const key = packVoxelKeyInGrid(step.ix, step.iy, step.iz, ctx.grid);
       const { slot } = ctx.builder.touch(key, sourceIndex);
       ctx.builder.bumpRow(slot, 'noReturn');
       ctx.builder.bumpSource(slot, sourceIndex, 'noReturn');
@@ -885,7 +933,7 @@ function accumulateReturnedRay(
     else if (step.tLeave <= firstStart) field = 'pass';
     else if (step.tEnter >= lastEnd) field = 'behind';
     if (field === null) continue; // Deliberate gap: no touch() call, so no row at all for this source here (see this function's doc comment).
-    const key = packVoxelKey(step.ix, step.iy, step.iz, ctx.grid.nx, ctx.grid.ny);
+    const key = packVoxelKeyInGrid(step.ix, step.iy, step.iz, ctx.grid);
     const { slot } = ctx.builder.touch(key, sourceIndex);
     ctx.builder.bumpRow(slot, field);
     ctx.builder.bumpSource(slot, sourceIndex, field);
@@ -907,7 +955,7 @@ function accumulateNotReadRay(ctx: AccumulationContext, sourceIndex: number, ori
   if (clip === null) return false;
   const steps = traverseVoxelSteps(origin, direction, clip.tEntry, clip.tExit, ctx.domain, ctx.voxelEdge);
   for (const step of steps) {
-    const key = packVoxelKey(step.ix, step.iy, step.iz, ctx.grid.nx, ctx.grid.ny);
+    const key = packVoxelKeyInGrid(step.ix, step.iy, step.iz, ctx.grid);
     const { slot } = ctx.builder.touch(key, sourceIndex);
     ctx.builder.setNotDecoded(slot, sourceIndex);
   }

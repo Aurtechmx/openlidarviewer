@@ -9,7 +9,7 @@
  *
  * Belongs to the report's lazy chunk.
  */
-import { PDFDocument, rgb, degrees } from 'pdf-lib';
+import { PDFDocument, rgb, degrees, popGraphicsState, pushGraphicsState, setCharacterSpacing } from 'pdf-lib';
 import type { PDFFont, PDFPage, RGB } from 'pdf-lib';
 import type { Verdict } from '../../simulation/flowPulse/watershed/catchmentQuality';
 import { SYMBOL_ONLY_CHARS } from '../sheetKit/fonts';
@@ -28,6 +28,8 @@ export const PALETTE: {
 };
 
 export type PageSize = 'letter' | 'a4';
+/** Portrait is the report's own page; landscape turns the same paper. */
+export type PageOrientation = 'portrait' | 'landscape';
 
 export interface PageCursor {
   page: PDFPage;
@@ -40,6 +42,12 @@ export interface PageCursor {
 }
 
 const SIZES: Record<PageSize, readonly [number, number]> = { letter: [612, 792], a4: [595.28, 841.89] };
+
+/** Width and height of the page, points. */
+export function pageDims(size: PageSize, orientation: PageOrientation = 'portrait'): readonly [number, number] {
+  const [w, h] = SIZES[size];
+  return orientation === 'landscape' ? [h, w] : [w, h];
+}
 const SPINE_W = 34;
 const MARGIN_LEFT = 26;
 const MARGIN_RIGHT = 30;
@@ -53,6 +61,7 @@ const LEAD = 1.4;
 export interface PageContext {
   readonly doc: PDFDocument;
   readonly size: PageSize;
+  readonly orientation?: PageOrientation;
   readonly spine: { readonly id: string; readonly section: string; readonly pageNo: number; readonly status?: string | null; readonly note?: string | null };
   readonly fonts: ReportFonts;
   readonly footer: string;
@@ -208,10 +217,11 @@ export function newPage(
   spine: { readonly id: string; readonly section: string; readonly pageNo: number; readonly status?: string | null; readonly note?: string | null },
   fonts: ReportFonts,
   footer: string,
+  orientation: PageOrientation = 'portrait',
 ): PageCursor {
-  const [w, h] = SIZES[size];
+  const [w, h] = pageDims(size, orientation);
   const page = doc.addPage([w, h]);
-  const ctx: PageContext = { doc, size, spine, fonts, footer };
+  const ctx: PageContext = { doc, size, spine, fonts, footer, ...(orientation === 'landscape' ? { orientation } : {}) };
   page.drawRectangle({ x: 0, y: 0, width: w, height: h, color: PALETTE.paper });
   page.drawRectangle({ x: 0, y: 0, width: SPINE_W, height: h, color: PALETTE.ink });
   const light = hex(0xb9c2cc);
@@ -227,13 +237,14 @@ export function newPage(
     while (chars.length > 0 && trackedWidth(chars.join('') + '...') > room) chars = chars.slice(0, -1);
     sec = chars.join('') + '...';
   }
+  // One rotated text run per font, tracked with character spacing, so copying or searching the page reads the words.
   let along = SPINE_BOTTOM;
+  page.pushOperators(pushGraphicsState(), setCharacterSpacing(track));
   for (const r of splitRuns(sec, fonts.body, fonts)) {
-    for (const ch of r.text) {
-      page.drawText(ch, { x: SPINE_W / 2 + 4.5, y: along, font: r.font, size: SPINE_TEXT, color: light, rotate: degrees(90) });
-      along += r.font.widthOfTextAtSize(ch, SPINE_TEXT) + track;
-    }
+    page.drawText(r.text, { x: SPINE_W / 2 + 4.5, y: along, font: r.font, size: SPINE_TEXT, color: light, rotate: degrees(90) });
+    along += r.font.widthOfTextAtSize(r.text, SPINE_TEXT) + track * [...r.text].length;
   }
+  page.pushOperators(popGraphicsState());
   const pn = String(doc.getPageCount());
   drawRuns(page, pn, (SPINE_W - widthOf(pn, fonts.body, 12.6, fonts)) / 2, 14, { font: fonts.body, size: 12.6, color: light }, fonts);
   const left = SPINE_W + MARGIN_LEFT;
@@ -255,8 +266,12 @@ function need(c: PageCursor): PageContext {
 }
 
 function nextPage(c: PageCursor): PageCursor {
-  const x = need(c);
-  return newPage(x.doc, x.size, x.spine, x.fonts, x.footer);
+  return pageAfter(need(c));
+}
+
+/** A continuation page of the same section, size and orientation. */
+export function pageAfter(x: PageContext, fonts: ReportFonts = x.fonts): PageCursor {
+  return newPage(x.doc, x.size, x.spine, fonts, x.footer, x.orientation);
 }
 
 /** Starts the next page of the same section when `needed` points do not fit. */
@@ -321,7 +336,8 @@ export function table(
   columns: readonly { readonly title: string; readonly align: 'left' | 'right'; readonly width: number }[],
   rows: readonly (readonly string[])[],
   fonts: ReportFonts,
-  opts?: { readonly size?: number },
+  /** `headerSize`: the header type size, for a narrow column whose header word would not fit at the caption size. */
+  opts?: { readonly size?: number; readonly headerSize?: number },
 ): PageCursor {
   need(c);
   // Body size of the cells; the line step scales with it from 9.5 pt on 12.5 pt.
@@ -362,12 +378,13 @@ export function table(
     Math.max(1, ...texts.map((t, i) =>
       wrapBlocks(upper ? headerCase(t) : t, Math.max(1, columns[i]!.width - CELL_GUTTER), size, fonts, font).length)) * TABLE_LINE + 4;
   const titles = columns.map((col) => col.title);
+  const headerSize = opts?.headerSize ?? SZ.caption;
   const header = (cur: PageCursor): PageCursor => {
-    const h = drawRow(cur.page, titles, cur.y, fonts.bodyBold, SZ.caption, PALETTE.mute, true);
+    const h = drawRow(cur.page, titles, cur.y, fonts.bodyBold, headerSize, PALETTE.mute, true);
     rule(cur.page, cur.y - h + 2, 0.8, PALETTE.ink);
     return { ...cur, y: cur.y - h };
   };
-  const hdrH = measure(titles, fonts.bodyBold, SZ.caption, true);
+  const hdrH = measure(titles, fonts.bodyBold, headerSize, true);
   const firstH = rows.length ? measure(rows[0]!, fonts.body, bodySize, false) : 0;
   let cur = header(ensure(c, hdrH + firstH));
   for (const row of rows) {

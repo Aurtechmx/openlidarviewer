@@ -14,6 +14,7 @@ import type { StreamingCoverage } from '../src/render/measure/profileSectionSnap
 import { describe, it, expect } from 'vitest';
 import {
   createProfileSectionSeam,
+  seamClassesOf,
   type ProfileSeamLayer,
   type ProfileSeamResidentNode,
   type ProfileSectionSeamDeps,
@@ -514,7 +515,7 @@ describe('profile section seam — truncated static source', () => {
   });
 });
 
-describe('profile section seam — the request can name its own up axis', () => {
+describe('profile section seam: the request can name its own up axis', () => {
   it('cuts the corridor along the requested up, not the scene one', () => {
     // 3 m off the line sideways in a Z-up scene, 3 m above it in a Y-up one.
     const seam = createProfileSectionSeam(deps({ layers: () => [layer({ id: 'y-up', points: [5, 3, 0] })] }));
@@ -534,10 +535,27 @@ describe('profile section seam: where the classes came from', () => {
   it('says producer for classes read from the file, and only for those', () => {
     expect(recorded()).toBe('producer');
     expect(recorded({ provenance: 'source', epoch: 0 })).toBe('producer');
-    expect(recorded({ provenance: 'source', epoch: 1 })).toBe('derived');
+    // An edit and its Undo leave the file's own classes; hand edits still applied do not.
+    expect(recorded({ provenance: 'source', epoch: 1 })).toBe('producer');
+    // The producer's classes edited by hand are named so, as the returns CSV and the report name them.
+    expect(recorded({ provenance: 'edited', epoch: 1 })).toBe('edited');
     expect(recorded({ provenance: 'derived', epoch: 1 })).toBe('derived');
     expect(recorded({ provenance: 'cleared', epoch: 2 })).toBe('derived');
     expect(recorded({ provenance: 'cleared', epoch: 1 }, [1, 1, 1, 1])).toBe('absent');
     expect(recorded({ provenance: 'none', epoch: 0 }, [])).toBe('absent');
+  });
+  it('says origin unknown for codes an earlier build changed, edited since or not', () => {
+    expect(recorded({ provenance: 'unknown', epoch: 0 })).toBe('origin-unknown');
+    expect(recorded({ provenance: 'unknown', epoch: 3 })).toBe('origin-unknown');
+  });
+  it('reads a loaded cloud as the viewer hands it over', () => {
+    const mark = (originUnknown: boolean) => ({ state: 'source', frame: 0, ...(originUnknown ? { originUnknown: true } : {}) });
+    expect(seamClassesOf({ classificationProvenance: 'source', classMark: mark(true) }, 2)).toEqual({ provenance: 'unknown', epoch: 2 });
+    expect(seamClassesOf({ classificationProvenance: 'source', classMark: mark(false) }, 0)).toEqual({ provenance: 'source', epoch: 0 });
+    // The mark only qualifies source codes: derived or cleared codes keep their state.
+    expect(seamClassesOf({ classificationProvenance: 'derived', classMark: mark(true) }, 1)).toEqual({ provenance: 'derived', epoch: 1 });
+    // Hand edits in this session, or an earlier one the file records, make the producer's codes edited.
+    expect(seamClassesOf({ classificationProvenance: 'source', classMark: mark(false), classHandEdits: true }, 1)).toEqual({ provenance: 'edited', epoch: 1 });
+    expect(seamClassesOf({ classificationProvenance: 'source', classMark: { ...mark(false), edited: true } }, 0)).toEqual({ provenance: 'edited', epoch: 0 });
   });
 });

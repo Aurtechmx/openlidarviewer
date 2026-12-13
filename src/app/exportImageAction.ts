@@ -21,12 +21,14 @@
 import type { ExportMode } from '../export/types';
 import type { Viewer } from '../render/Viewer';
 import { increment as recordUsage } from '../diagnostics/usageCounters';
-import { loadPngWorldFile } from '../lazyChunks';
+import { loadModal, loadPngWorldFile } from '../lazyChunks';
 import { triggerDownload } from '../io/download';
 import { sameExportTarget, EXPORT_SCAN_CHANGED_REFUSAL } from '../export/exportScanIdentity';
 import { recordErrorLedger } from './staleChunkReload';
 import { capturePointExportRequest, writePointExport, type PointExportRequestDeps } from './pointExportRequest';
 import type { ExportFormat } from '../io/exporters';
+import { spectralLosses, spectralLossSentence } from '../convert/spectralLoss';
+import { ATTR_COLOUR_INVALID, countAttributeInvalid } from '../model/PointCloud';
 import { chunkFailureText, classifyLoadError } from './staleChunkReload';
 
 /** The progress surface the action drives (a `DropZone`, structurally). */
@@ -159,6 +161,16 @@ export function settleFileExport(work: PromiseLike<unknown>, progress: ExportIma
   );
 }
 
+/** The explicit choice a quick format needs when it cannot hold every source value. */
+async function confirmReducedCopy(format: ExportFormat, losses: readonly string[]): Promise<boolean> {
+  const { openConfirm } = await loadModal();
+  return openConfirm({
+    title: 'Export a reduced copy',
+    message: `${format.toUpperCase()} cannot hold every value of this source. ${spectralLossSentence(losses)} LAS 1.4 keeps RGB, NIR, measured intensity and extra bytes as stored.`,
+    confirmLabel: 'Export reduced copy',
+  });
+}
+
 /**
  * The quick-format button: capture the request, refuse it plainly when there
  * is nothing to write, otherwise write it and settle the outcome through the
@@ -176,5 +188,16 @@ export function runPointExport(
     // Settled at once, so the button is usable again straight away.
     return Promise.resolve();
   }
-  return settleFileExport(writePointExport(captured.request, io), io.progress);
+  const { request } = captured;
+  // PLY and OBJ have no missing colour: one missing sample leaves colour out of the whole file.
+  const written = request.cloud;
+  const colourMissing = written.colors ? countAttributeInvalid(written.attributeInvalid, ATTR_COLOUR_INVALID, written.pointCount) : 0;
+  const losses = spectralLosses(request.source.metadata?.spectral, { colourMissing }, format);
+  // A filtered file says how much of the scan it holds while it is written.
+  const write = (): Promise<void> => {
+    if (request.selection) io.progress.setProgress(`Exporting ${request.selection}`);
+    return settleFileExport(writePointExport(request, io).then(() => { if (request.selection) io.progress.setProgress(null); }), io.progress);
+  };
+  if (losses.length === 0) return write();
+  return confirmReducedCopy(format, losses).then((ok) => (ok ? write() : undefined));
 }

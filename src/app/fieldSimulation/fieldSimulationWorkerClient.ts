@@ -1,0 +1,169 @@
+/**
+ * fieldSimulationWorkerClient.ts: the page's side of
+ * `fieldSimulationWorker.ts`. A runner owns one worker and one job at a time.
+ *
+ * A new job replaces the one in flight, and a cancel stops it: either way the
+ * worker is terminated (a job is one synchronous task, so nothing else reaches
+ * it) and the replaced job answers null. The inputs are copied to the worker,
+ * never transferred, because the page still reads them.
+ *
+ * Where no worker can be started the job runs on the page, after one frame so
+ * the waiting state paints first, and `onPhase` says so. A job that fails
+ * inside a worker that did start rejects with the kernel's own message.
+ *
+ * Imported by the two labs, so it rides in their lazy chunks (`WORKER_REGISTRY`
+ * entry `fieldSimulation`).
+ */
+import {
+  runFlowPulseJob, runTerrainAccessPreviewJob, runTerrainAccessRouteJob, terrainAccessPreviewOf, terrainAccessResultOf,
+  type FieldSimulationJob, type FieldSimulationReply, type FlowPulseJob, type TerrainAccessPreviewJob, type TerrainAccessRouteJob,
+} from './fieldSimulationJobs';
+import type { FlowPulseResult, FlowRefusal } from '../../simulation/flowPulse/flowPulseRunner';
+import type { TerrainAccessRefusal, TerrainAccessResult } from '../../simulation/terrainAccess/terrainAccessRunner';
+import type { TerrainAccessPreview } from '../../simulation/terrainAccess/terrainAccessPreview';
+
+/** Where a job is: handed to the worker, computing there, or computing on the page. */
+export type FieldSimulationPhase = 'sent' | 'computing' | 'on-page';
+export type PhaseListener = (phase: FieldSimulationPhase) => void;
+
+type Message =
+  | { jobId: number; type: 'started' }
+  | { jobId: number; type: 'done'; reply: FieldSimulationReply }
+  | { jobId: number; type: 'failed'; error: string };
+
+export interface FieldSimulationRunner {
+  /** Each resolves to null when the job was cancelled or replaced by a newer one. */
+  flowPulse(job: FlowPulseJob, onPhase?: PhaseListener): Promise<FlowPulseResult | FlowRefusal | null>;
+  terrainAccessPreview(job: TerrainAccessPreviewJob, onPhase?: PhaseListener): Promise<TerrainAccessPreview | TerrainAccessRefusal | null>;
+  /** `preview` is the map the caller holds; it never leaves the page. */
+  terrainAccessRoute(
+    job: TerrainAccessRouteJob, preview: TerrainAccessPreview | null, onPhase?: PhaseListener,
+  ): Promise<TerrainAccessResult | TerrainAccessRefusal | null>;
+  /** Stop the job in flight, if any. True when there was one. */
+  cancel(): boolean;
+  /** Stop the job in flight and free the worker. */
+  dispose(): void;
+}
+
+interface Pending {
+  readonly id: number;
+  readonly settle: (reply: FieldSimulationReply | null) => void;
+  readonly fail: (err: Error) => void;
+  readonly onPage: () => void;
+  readonly onPhase: PhaseListener | undefined;
+}
+
+const nextFrame = (): Promise<void> => new Promise((resolve) => {
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => resolve());
+  else setTimeout(resolve, 0);
+});
+
+export function createFieldSimulationRunner(): FieldSimulationRunner {
+  let worker: Worker | null = null;
+  /** The worker has answered at least once, so its script loaded. */
+  let spoke = false;
+  /** No worker can be started here: every later job runs on the page. */
+  let unavailable = typeof Worker === 'undefined';
+  let jobs = 0;
+  let pending: Pending | null = null;
+
+  const terminate = (): void => {
+    worker?.terminate();
+    worker = null;
+    spoke = false;
+  };
+
+  const stop = (): boolean => {
+    if (!pending) return false;
+    const old = pending;
+    pending = null;
+    terminate();
+    old.settle(null);
+    return true;
+  };
+
+  function start(): Worker {
+    const w = new Worker(new URL('./fieldSimulationWorker.ts', import.meta.url), { type: 'module' });
+    w.onmessage = (event: MessageEvent<Message>) => {
+      spoke = true;
+      const msg = event.data;
+      if (!pending || msg.jobId !== pending.id) return;
+      if (msg.type === 'started') { pending.onPhase?.('computing'); return; }
+      const done = pending;
+      pending = null;
+      if (msg.type === 'done') done.settle(msg.reply);
+      else done.fail(new Error(msg.error));
+    };
+    const broken = (): void => {
+      const failed = pending;
+      const loaded = spoke;
+      terminate();
+      if (!failed) return;
+      // A worker that never answered did not load: run here instead.
+      if (!loaded) { unavailable = true; failed.onPage(); return; }
+      pending = null;
+      failed.fail(new Error('The background worker stopped before it finished'));
+    };
+    w.onerror = broken;
+    w.onmessageerror = broken;
+    return w;
+  }
+
+  /** Run `job` in the worker, or `inPage` here when there is none. */
+  function run<R>(
+    job: FieldSimulationJob,
+    inPage: () => R,
+    fromReply: (reply: FieldSimulationReply) => R,
+    onPhase: PhaseListener | undefined,
+  ): Promise<R | null> {
+    stop();
+    const id = ++jobs;
+    return new Promise<R | null>((resolve, reject) => {
+      const onPage = (): void => {
+        if (pending?.id !== id) return;
+        onPhase?.('on-page');
+        void nextFrame().then(() => {
+          if (pending?.id !== id) return;
+          pending = null;
+          try { resolve(inPage()); } catch (err) { reject(err); }
+        });
+      };
+      pending = {
+        id, onPage, onPhase, fail: reject,
+        settle: (reply) => {
+          if (reply === null) { resolve(null); return; }
+          try { resolve(fromReply(reply)); } catch (err) { reject(err); }
+        },
+      };
+      if (unavailable) { onPage(); return; }
+      try {
+        worker ??= start();
+        worker.postMessage({ jobId: id, job });
+        onPhase?.('sent');
+      } catch {
+        terminate();
+        unavailable = true;
+        onPage();
+      }
+    });
+  }
+
+  const wrong = (): never => { throw new Error('The background worker answered a different job'); };
+
+  return {
+    flowPulse: (job, onPhase) => run(
+      job, () => runFlowPulseJob(job),
+      (reply) => (reply.kind === 'flow-pulse' ? reply.outcome : wrong()), onPhase,
+    ),
+    terrainAccessPreview: (job, onPhase) => run(
+      job, () => runTerrainAccessPreviewJob(job),
+      (reply) => (reply.kind === 'terrain-access-preview' ? terrainAccessPreviewOf(reply) : wrong()), onPhase,
+    ),
+    terrainAccessRoute: (job, preview, onPhase) => run(
+      job, () => runTerrainAccessRouteJob(job, preview),
+      (reply) => (reply.kind === 'terrain-access-route' ? terrainAccessResultOf(reply, preview) : wrong()), onPhase,
+    ),
+    cancel: stop,
+    dispose: () => { stop(); terminate(); },
+  };
+}

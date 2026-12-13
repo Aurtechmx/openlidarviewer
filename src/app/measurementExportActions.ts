@@ -13,9 +13,10 @@
 import { positionStepsResolver } from './measurementPositionSteps';
 import type { Measurement, MeasureUnitFrame, Vec3 } from '../render/measure/types';
 import type { GeoJsonLonLat, MeasurementExportContext } from '../export/measurementExport';
-import type { SpatialUpAxis } from '../geo/SpatialContext';
+import { spatialContextFrom, type SpatialUpAxis } from '../geo/SpatialContext';
 import type { ReportFinding } from '../render/measure/reportManifest';
 import type { GeoExportContext } from './reportExport';
+import { creditsOfLayers } from '../model/sourceCredit';
 import { framesOfApp, resolveOwnerFrame, type AppFrameSource, type ExportFrame, type OwnerRef } from './measurementExportFrame';
 import { measurementsOwnedByActive, ownershipOf, partitionSessionWork, type OwnershipView } from './measurementOwnership';
 
@@ -24,6 +25,7 @@ import { appToast } from '../ui/panelChrome';
 import { resolveLocalToLonLat, LonLatConversionError } from '../export/lonLatMapper';
 import { lonLatUpAxisRefusal } from '../export/scanFootprint';
 import { resolveVerticalEpsg } from '../geo/height';
+import { geographicHeightAxis } from '../io/crs';
 import { UNIT_FACTORS } from '../units/units';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { SigningError } from '../export/reportSignature';
@@ -368,6 +370,77 @@ function ownerFrameFor(
   return resolveOwnerFrame(entries, framesOfApp(deps.frameSource));
 }
 
+/** What a measurement file is written in: the kept work and the frame of the scan(s) it was taken on. */
+interface FileFrame {
+  readonly measurements: Measurement[];
+  readonly withheld: string | null;
+  readonly up: Vec3;
+  readonly own: { byId: Map<string, Placed> } | null;
+  readonly owned: ExportFrame | null;
+  readonly ownerCount: number;
+  readonly ownerLayers: (object | undefined)[] | null;
+  readonly geo: GeoExportContext;
+  readonly upAxis: SpatialUpAxis;
+}
+
+/**
+ * The frame a measurement file is written in, read as the export reads it:
+ * the exportable work, its shared up, its owning layers and, with several
+ * scans, the owning scan's frame. The refusal sentence when one step refuses;
+ * null when {@link exportableMeasurements} has refused through `deps.refuse`.
+ */
+function measurementFileFrame(snap: MeasureSnapshot, deps: MeasurementExportActionDeps): FileFrame | { refused: string } | null {
+  const layers = deps.layers ? exportLayersOf(deps.layers.view, deps.layers.stableIdFor) : [];
+  const exportable = exportableMeasurements(snap.measurements, deps);
+  if (!exportable.kept) return null;
+  const measurements = exportable.kept;
+  const up = sharedUp(measurements, snap);
+  if ('refused' in up) return up;
+  const sole = solePlacedLayer(layers, deps);
+  const own = layers.length > 1 || sole ? ownLayers(measurements, layers, !deps.frameSource, sole?.stableId ?? null) : null;
+  if (own && 'refused' in own) return own;
+  // Several scans: the file is described by the frame of the scan(s) the
+  // measurements were taken on, and refused when they do not share one.
+  let owned: ExportFrame | null = null;
+  let ownerCount = 0;
+  // Every scan the measurements were taken on is credited, not only the active one.
+  let ownerLayers: (object | undefined)[] | null = null;
+  if (own && deps.frameSource) {
+    const r = resolveOwnerFrame(measurements.map((m) => own.byId.get(m.id)!.owners), framesOfApp(deps.frameSource));
+    if ('refused' in r) return r;
+    owned = r.frame;
+    ownerCount = r.owners.length;
+    const src = deps.frameSource;
+    if (r.owners.length > 1) ownerLayers = r.owners.map((o) => src.cloud(o.viewerId));
+  }
+  // Measurement points are LOCAL (recentered); add the origin back to land them
+  // in the source projected/local frame. `geo()` resolves the origin for
+  // streaming scans too (renderOrigin) — a static-only read would export at
+  // render-frame coordinates.
+  const geo = owned ? owned.geo : deps.geo();
+  const upAxis = owned ? owned.upAxis : deps.upAxis?.() ?? 'unknown';
+  return { measurements, withheld: exportable.withheld, up, own, owned, ownerCount, ownerLayers, geo, upAxis };
+}
+
+/**
+ * Whether the GeoJSON button can write the placed measurements, by the steps
+ * the export runs at click time: the owning scan's frame with several scans
+ * open, then its lon/lat and up-axis gates. Ready when there is nothing to
+ * check yet, or when a refusal that also stops CSV comes first (the click
+ * then says why).
+ */
+export function measurementGeoJsonStatus(deps: MeasurementExportActionDeps): { ready: boolean; reason: string } {
+  const ready = { ready: true, reason: '' };
+  const snap = snapshotMeasure(deps.measure);
+  if (snap.measurements.length === 0) return ready;
+  const frame = measurementFileFrame(snap, { ...deps, refuse: undefined });
+  if (!frame || 'refused' in frame) return ready;
+  const mapper = resolveLocalToLonLat(frame.geo.crs ?? null, frame.geo.origin);
+  if (!mapper.ok) return { ready: false, reason: mapper.reason };
+  const axis = lonLatUpAxisRefusal(frame.upAxis);
+  return axis ? { ready: false, reason: axis } : ready;
+}
+
 /** Export the placed measurements as an open GeoJSON or CSV file. */
 export async function exportMeasurementsFile(
   format: 'geojson' | 'csv',
@@ -377,45 +450,18 @@ export async function exportMeasurementsFile(
   const snap = snapshotMeasure(deps.measure);
   if (snap.measurements.length === 0) return;
   const layers = deps.layers ? exportLayersOf(deps.layers.view, deps.layers.stableIdFor) : [];
-  const exportable = exportableMeasurements(snap.measurements, deps);
-  if (!exportable.kept) return;
-  const measurements = exportable.kept;
-  const withheld = exportable.withheld;
-  const up = sharedUp(measurements, snap);
-  if ('refused' in up) {
-    deps.refuse?.(up.refused);
+  const frame = measurementFileFrame(snap, deps);
+  if (!frame) return;
+  if ('refused' in frame) {
+    deps.refuse?.(frame.refused);
     return;
   }
-  const sole = solePlacedLayer(layers, deps);
-  const own = layers.length > 1 || sole ? ownLayers(measurements, layers, !deps.frameSource, sole?.stableId ?? null) : null;
-  if (own && 'refused' in own) {
-    deps.refuse?.(own.refused);
-    return;
-  }
-  // Several scans: the file is described by the frame of the scan(s) the
-  // measurements were taken on, and refused when they do not share one.
-  let owned: ExportFrame | null = null;
-  let ownerCount = 0;
-  if (own && deps.frameSource) {
-    const r = resolveOwnerFrame(measurements.map((m) => own.byId.get(m.id)!.owners), framesOfApp(deps.frameSource));
-    if ('refused' in r) {
-      deps.refuse?.(r.refused);
-      return;
-    }
-    owned = r.frame;
-    ownerCount = r.owners.length;
-  }
-  // Measurement points are LOCAL (recentered); add the origin back to land them
-  // in the source projected/local frame. `geo()` resolves the origin for
-  // streaming scans too (renderOrigin) — a static-only read would export at
-  // render-frame coordinates.
-  const activeGeo = deps.geo();
-  const geo = owned ? owned.geo : activeGeo;
+  const { measurements, withheld, up, own, owned, ownerCount, ownerLayers, geo } = frame;
   const origin: [number, number, number] = [geo.origin[0], geo.origin[1], geo.origin[2]];
   const generatedAt = deps.now();
   let lonLat: GeoJsonLonLat | undefined;
   if (format === 'geojson') {
-    const placed = geoJsonLonLat(geo, owned ? owned.upAxis : deps.upAxis?.() ?? 'unknown');
+    const placed = geoJsonLonLat(geo, frame.upAxis);
     if ('refused' in placed) {
       deps.refuse?.(placed.refused);
       return;
@@ -444,6 +490,7 @@ export async function exportMeasurementsFile(
       : activeScanBasisOf(geo.source, deps.activeClassificationEpoch());
   const exporter = await deps.loadMeasurementExport();
   const { measurementsToGeoJSON, measurementsToCsv, resolveExportDigests } = exporter;
+  const credits = ownerLayers ? creditsOfLayers(ownerLayers) : undefined;
   const digests = await resolveExportDigests(activeOnly ? geo.source : undefined, geo.crs);
   // From here on only the snapshot is read.
   const ctx: MeasurementExportContext = {
@@ -480,6 +527,7 @@ export async function exportMeasurementsFile(
       interpretation: activeOnly ? geo.interpretation : undefined,
       crs: geo.crs,
       digests,
+      credits,
     },
   };
   let text: string;
@@ -549,14 +597,45 @@ function verticalUnitLabel(toMetres: number | undefined): string {
 }
 
 /**
+ * Whether the horizontal CRS itself is the 3D geographic EPSG:4979, whose
+ * third axis is ellipsoidal height in metres, up. Such a source has no
+ * separate vertical CRS, so the vertical fields alone never saw its heights.
+ *
+ * `metres` only when nothing contradicts the code: no separate vertical CRS,
+ * no down axis, no declared vertical unit other than metres, and, when the
+ * source carried WKT, a WKT whose own height axis is up in metres (or a WKT
+ * that states no axes, so the code's definition stands). `unconfirmed` when
+ * the code is 4979 but one of those disagrees; `no` for every other CRS.
+ */
+function ownEllipsoidalHeight(crs: ResolvedCrs | null): 'metres' | 'unconfirmed' | 'no' {
+  if (!crs || crs.epsg === undefined || !spatialContextFrom(crs).isGeographic) return 'no';
+  if (crs.verticalEpsg !== undefined || crs.verticalDatum?.trim()) return 'no';
+  // A 3D geographic CRS is its own vertical reference: classify its code with
+  // the shared vertical-reference rule, so the WGS 84 3D identity lives in one place.
+  if (spatialContextFrom({ ...crs, verticalEpsg: crs.epsg }).verticalReference !== 'ellipsoidal') return 'no';
+  if (crs.verticalAxisDown) return 'unconfirmed';
+  const declared = crs.verticalUnitToMetres;
+  if (declared !== undefined && !(Math.abs(declared - 1) < 1e-9)) return 'unconfirmed';
+  if (crs.wkt) {
+    const axis = geographicHeightAxis(crs.wkt);
+    const confirmed = axis.kind === 'not-stated'
+      || (axis.kind === 'height' && axis.direction === 'up' && Math.abs(axis.toMetres - 1) < 1e-9);
+    if (!confirmed) return 'unconfirmed';
+  }
+  return 'metres';
+}
+
+/**
  * The GeoJSON height rule, separate from KML's.
  *
  * RFC 7946 section 4 defines a third position element as height in metres
  * above the WGS 84 ellipsoid. An orthometric elevation (NAVD88, EGM96, MSL…)
  * differs from that by the local geoid undulation — tens of metres — and OLV
  * carries no geoid model to convert it. So a height is written only when the
- * source heights already ARE WGS 84 ellipsoidal heights in metres (EPSG:4979)
- * and the horizontal datum was not substituted (no datum caveat): then the
+ * source heights already ARE WGS 84 ellipsoidal heights in metres (EPSG:4979,
+ * named as the vertical CRS or as the 3D geographic CRS itself, see
+ * {@link ownEllipsoidalHeight}) and the horizontal datum was not substituted
+ * (no datum caveat): then the
  * value passes through unchanged and means exactly what RFC 7946 says. Every
  * other case writes 2D positions and keeps the source elevations, their unit
  * and their datum in the feature properties, unconverted.
@@ -567,18 +646,29 @@ export function geoJsonHeightPolicy(
 ): { withAltitude: boolean; note: string; sourceHeights: { verticalDatum: string | null; unit: string } } {
   const datum = crs?.verticalDatum?.trim() || null;
   const code = resolveVerticalEpsg({ verticalEpsg: crs?.verticalEpsg, verticalDatum: datum ?? undefined });
+  const ctx = spatialContextFrom(crs);
   const metric = crs?.verticalUnitToMetres !== undefined && Math.abs(crs.verticalUnitToMetres - 1) < 1e-9;
-  const sourceHeights = { verticalDatum: datum ?? (code !== undefined ? `EPSG:${code}` : null), unit: verticalUnitLabel(crs?.verticalUnitToMetres) };
-  if (code === 4979 && metric && !datumCaveat) {
+  // A separate vertical CRS passes when the shared context classes it as
+  // ellipsoidal (WGS 84 3D), in metres, with the height axis pointing up.
+  const ellipsoidalVertical = ctx.verticalReference === 'ellipsoidal' && metric && !ctx.verticalAxisDown;
+  const own = ownEllipsoidalHeight(crs);
+  const sourceHeights = own === 'metres'
+    ? { verticalDatum: `EPSG:${crs?.epsg}`, unit: verticalUnitLabel(1) }
+    : { verticalDatum: datum ?? (code !== undefined ? `EPSG:${code}` : null), unit: verticalUnitLabel(crs?.verticalUnitToMetres) };
+  if ((ellipsoidalVertical || own === 'metres') && !datumCaveat) {
     return {
       withAltitude: true,
       note: 'The third coordinate is the source height, already metres above the WGS 84 ellipsoid (EPSG:4979), as RFC 7946 defines it; it is passed through unconverted.',
       sourceHeights,
     };
   }
-  const why = datum
-    ? `the source heights are on ${datum}, not metres above the WGS 84 ellipsoid, and no geoid conversion is applied`
-    : 'the source declares no vertical datum';
+  const why = ctx.verticalReference === 'ellipsoidal' && !datumCaveat
+    ? 'the vertical CRS is WGS 84 ellipsoidal, but its heights are not stated as metres up'
+    : datum
+      ? `the source heights are on ${datum}, not metres above the WGS 84 ellipsoid, and no geoid conversion is applied`
+      : own === 'unconfirmed'
+        ? 'the source CRS is EPSG:4979, but its height axis is not stated as metres up'
+        : 'the source declares no vertical datum';
   return {
     withAltitude: false,
     note:
@@ -605,12 +695,18 @@ function csvBasis(
   activeOnly: boolean,
   sourceCount: number,
   sourceName: string | null,
-): { pointBasis: string; classesEdited: boolean | null; sourceName: string | null } {
+): { pointBasis: string; classesEdited: boolean | null; classOriginUnknown?: boolean; classesEditedEarlier?: boolean; sourceName: string | null } {
   if (!activeOnly) {
     return { pointBasis: `Point basis: not recorded (measurements span ${sourceCount} scans)`, classesEdited: null, sourceName: null };
   }
   if (!scan) return { pointBasis: 'Point basis: not recorded (no active scan)', classesEdited: null, sourceName };
-  return { pointBasis: scan.pointBasis, classesEdited: scan.classesEdited, sourceName };
+  return {
+    pointBasis: scan.pointBasis,
+    classesEdited: scan.classesEdited,
+    ...(scan.classOriginUnknown ? { classOriginUnknown: true } : {}),
+    ...(scan.classesEditedEarlier ? { classesEditedEarlier: true } : {}),
+    sourceName,
+  };
 }
 
 /**

@@ -42,6 +42,7 @@ import { decorateViewRail } from './viewRail';
 import { createOverlaySwitches } from '../../ui/OverlaySwitches';
 import { overlayRegistry } from '../overlayRegistry';
 import { createModeHome, type ModeHome } from './modeHome';
+import { activeToolPage, toolRowState } from './toolHomeState';
 import { sessionLog, SESSION_LOG_OPEN_EVENT } from '../sessionLog/sessionLog';
 import { installSessionLogRecorder } from '../sessionLog/sessionLogRecorder';
 import { mountSessionLogPage, openSessionLogDialog, type SessionLogPage } from '../sessionLog/sessionLogPage';
@@ -66,12 +67,13 @@ export interface WorkspaceShellDeps {
     readonly sheetToggle: HTMLElement;
     workspaceDataElements(): { layers: HTMLElement };
     sourceSummary(): string;
+    sourceName?(): string;
     focusLayerHealth(): boolean;
     focusSource(): boolean;
     onSourceChange(fn: () => void): () => void;
     setRevealHost?(fn: ((target: HTMLElement) => void) | null): void;
   };
-  classLegend: Panel & { presentCodes(): number[]; isSampled(): boolean; shareNote?(): string | null; classSummary(): { code: number; name: string; share: number; color: readonly [number, number, number] }[]; getVisibility?(): { hiddenCodes(): number[] } };
+  classLegend: Panel & { presentCodes(): number[]; isSampled(): boolean; shareNote?(): string | null; classSummary(): { code: number; name: string; share: number; color: readonly [number, number, number] }[]; getVisibility?(): { hiddenCodes(): number[] }; classesProvenance?(): string; classesHandEdited?(): boolean; classesFrameStale?(): boolean; classifyOffer?(): { readonly kind: 'auto' | 'fill'; readonly label: string; run(): void } | null };
   annotation: HTMLElement;
   toolLauncher: HTMLElement;
   clip: HTMLElement;
@@ -99,6 +101,8 @@ export interface WorkspaceShellDeps {
   onRoute?: (route: { readonly mode: WorkspaceMode; readonly page: string | null }) => void;
   /** The owners the Results shelf reads. Absent: no shelf. */
   results?: ResultsShelfSources;
+  /** Why a terrain run would read nothing (every open scan hidden or locked); null when a scan is shown and unlocked. */
+  noShownScanReason?: () => string | null;
   /** The CRS service the state strip reads. Absent: no strip. */
   crsService?: StateStripCrs;
 }
@@ -117,15 +121,25 @@ export interface WorkspaceShell {
    */
   openToolPage(page: ToolPage, options?: { readonly reveal?: boolean }): void;
   /**
+   * Open the Classes page for a classify run started elsewhere (the palette,
+   * the Data tab, Process Studio), so its step line, Cancel and result are in
+   * view. Nothing moves when the page is already showing.
+   */
+  openClassesPage(): void;
+  /**
    * For a launcher row: when the tool's panel is already up (its tool on,
    * results placed, or the clip box, which has its own switch), reopen its page
    * and return true, so the row does not switch the tool off.
    */
   resumeToolPage(actionId: string): boolean;
+  /** The state line of a tool's row on the Tools home: "On" while it owns the pointer, else null. */
+  toolRowState(actionId: string): string | null;
   /** On a phone, lower the sheet to its head so the scene takes taps; nothing on desktop. */
   revealScene(): void;
   /** Re-apply the route and re-read the Results shelf's owners. */
   sync(): void;
+  /** Re-read the Analyse home's rows, after a layer is shown, hidden, locked or unlocked. */
+  refreshAnalyse(): void;
   /** How many Ready results the owners hold that are not measurements. */
   readyResultCount(): number;
   /** Re-evaluate the phone sheet and the rail's availability. */
@@ -207,6 +221,7 @@ export function mountWorkspaceShell(d: WorkspaceShellDeps): WorkspaceShell {
     runAction: d.runAction,
     isMobile: () => mobileMql?.matches ?? false,
     hasScan: d.hasScan,
+    noShownScanReason: d.noShownScanReason,
     // A lab opened on a phone raises a lowered sheet so its page is on screen.
     reveal: () => { if (mobileSheet && mobileSheet.getDetent() === 'peek' && mobileMql?.matches) mobileSheet.setDetent('half'); },
     // The Observatory needs declared scanner setups; unknown until a layer is active.
@@ -228,6 +243,8 @@ export function mountWorkspaceShell(d: WorkspaceShellDeps): WorkspaceShell {
     const key = `${r.mode}/${r.page ?? ''}`;
     // Arriving on the Clip page on a phone: half height, so its controls and the scene both show.
     if (key !== lastRoute && key === 'work/clip' && mobileApplied && mobileSheet?.getDetent() === 'full') mobileSheet.setDetent('half');
+    // Arriving on the Contours page: full height, so Contour Studio's purpose, claim and Export share the screen.
+    if (key !== lastRoute && key === 'analyse/contours' && mobileApplied && mobileSheet) mobileSheet.setDetent('full');
     lastRoute = key;
     d.onRoute?.(r);
   }, () => revealRail());
@@ -253,6 +270,7 @@ export function mountWorkspaceShell(d: WorkspaceShellDeps): WorkspaceShell {
       if (m === 'analyse') return analyse.home.querySelector(`.olv-ah-row[data-analysis="${page}"] .olv-ah-badge`)?.textContent ?? null;
       return null;
     },
+    activePage: (m) => (m === 'work' ? activeToolPage(d.results?.viewer) : null),
   });
   // A tab that switches mode opens that mode's home, which offers the
   // remembered page back. Captured before the tab's own handler switches.
@@ -285,8 +303,13 @@ export function mountWorkspaceShell(d: WorkspaceShellDeps): WorkspaceShell {
     classRows: () => d.classLegend.classSummary(),
     classesSampled: () => d.classLegend.isSampled(),
     classShareNote: d.classLegend.shareNote ? () => d.classLegend.shareNote?.() ?? null : undefined,
+    classesProvenance: () => d.classLegend.classesProvenance?.() ?? 'source',
+    classesHandEdited: () => d.classLegend.classesHandEdited?.() ?? false,
+    classesFrameStale: () => d.classLegend.classesFrameStale?.() ?? false,
+    classifyOffer: () => d.classLegend.classifyOffer?.() ?? null,
     storage: storage(),
     sourceSummary: () => d.inspector.sourceSummary(),
+    sourceName: () => d.inspector.sourceName?.() ?? '',
     inspectorCollapsed: rightCollapsed,
     openClasses: () => router?.navigate({ mode: 'data', page: 'classes' }, true),
     openSource: () => { d.inspector.focusSource(); },
@@ -296,7 +319,7 @@ export function mountWorkspaceShell(d: WorkspaceShellDeps): WorkspaceShell {
   });
   refreshDataHome = dataHome.refresh;
   d.addTeardown(d.inspector.onSourceChange(dataHome.refresh));
-  decorateViewRail(d.inspector.element, () => router?.navigate({ mode: 'analyse', page: null }, true));
+  decorateViewRail(d.inspector.element);
   const workspacePanels = {
     dataLayers: dataEls.layers,
     dataHome: dataHome.element,
@@ -531,10 +554,15 @@ export function mountWorkspaceShell(d: WorkspaceShellDeps): WorkspaceShell {
   });
   // Class counts and the rail collapse change outside any route; keep the rows current.
   if (typeof MutationObserver === 'function') {
-    const mo = new MutationObserver(() => dataHome.refresh());
+    // A streamed scan changes the class counts once per node: one refresh per frame.
+    let frame = 0;
+    const mo = new MutationObserver(() => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => { frame = 0; dataHome.refresh(); });
+    });
     mo.observe(d.classLegend.element, { childList: true, subtree: true });
     mo.observe(d.rightRail, { attributes: true, attributeFilter: ['class'] });
-    d.addTeardown(() => mo.disconnect());
+    d.addTeardown(() => { mo.disconnect(); if (frame) cancelAnimationFrame(frame); });
   }
   applyMobileSheet();
 
@@ -551,13 +579,19 @@ export function mountWorkspaceShell(d: WorkspaceShellDeps): WorkspaceShell {
     mobileSheet: sheet,
     showMode: (m) => workspace.setMode(m),
     sync: () => { live.sync(); shelf?.refresh(); syncLog(); },
+    refreshAnalyse: () => analyse.refresh(),
     readyResultCount: () => { shelf?.refresh(); return shelf?.index.entries().filter((e) => e.status === 'ready' && e.type !== 'measurement').length ?? 0; },
+    toolRowState: (id) => toolRowState(id, d.results?.viewer),
     resumeToolPage: (id) => {
       const page = id.slice(5) as ToolPage;
       const node = id.startsWith('tool.') ? pages[page]?.element() : null;
       const up = !!node && !node.classList.contains('olv-hidden') && node.style.display !== 'none';
       if (up) { live.navigate({ mode: 'work', page }, railIntent.startedInRail()); revealRail(); }
       return up;
+    },
+    openClassesPage: () => {
+      const r = live.route();
+      if (r.mode !== 'data' || r.page !== 'classes') live.navigate({ mode: 'data', page: 'classes' }, true);
     },
     openToolPage: (page, options) => {
       live.navigate({ mode: 'work', page }, railIntent.startedInRail());

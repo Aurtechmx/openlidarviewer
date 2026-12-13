@@ -86,8 +86,8 @@ export function legacyClassWrapRefusal(wrap: LegacyClassWrap): string {
 export function legacyClassWrapWarning(points: number): string {
   const tail = 'so 33 reads back as 1 and 64 as 0; use LAS 1.4 to preserve them.';
   return points === 1
-    ? `LAS 1.2 stores 5-bit classes — 1 point with a class > 31 wraps to its low 5 bits (class & 31), ${tail}`
-    : `LAS 1.2 stores 5-bit classes — ${points.toLocaleString('en-US')} points with classes > 31 wrap to their low 5 bits (class & 31), ${tail}`;
+    ? `LAS 1.2 stores 5-bit classes: 1 point with a class > 31 wraps to its low 5 bits (class & 31), ${tail}`
+    : `LAS 1.2 stores 5-bit classes: ${points.toLocaleString('en-US')} points with classes > 31 wrap to their low 5 bits (class & 31), ${tail}`;
 }
 
 /**
@@ -104,16 +104,18 @@ export function previewLegacyClassWrap(
 }
 
 /*
- * Returns. The legacy formats hold the return number and the number of
- * returns in 3 bits each, and `writeLas` clamps both to 7, so return 8 of 12
- * reads back as 7 of 7. The write gate refuses that unless the request sets
- * `allowLegacyReturnClamp`, the same split as the class wrap above.
+ * Returns. LAS 1.2 defines a pulse of at most five returns, so its return
+ * number and number of returns run from 1 to 5, and `writeLas` clamps both to
+ * 5: return 6 of 7 reads back as 5 of 5. The write gate refuses that unless the
+ * request sets `allowLegacyReturnClamp`, the same split as the class wrap
+ * above, and an allowed write records it in the file. A return above 5 written
+ * as 5 is in none of the header's five counts by return.
  */
 
-/** Highest value the legacy 3-bit return fields hold. */
-const LEGACY_MAX_RETURN = 7;
+/** Highest return number and number of returns LAS 1.2 defines. */
+const LEGACY_MAX_RETURN = 5;
 
-/** Points whose return number or number of returns is above 7. */
+/** Points whose return number or number of returns is above 5. */
 export function countLegacyReturnClamp(
   returnNumber: Uint8Array | undefined,
   returnCount: Uint8Array | undefined,
@@ -135,18 +137,24 @@ function pointsLabel(points: number): string {
 /** The refusal, with the count and both ways forward. */
 export function legacyReturnClampRefusal(points: number): string {
   return (
-    `LAS 1.2 was not written. ${pointsLabel(points)} ${points === 1 ? 'has' : 'have'} a return number or number of returns above 7, ` +
-    `which LAS 1.2 clamps to 7, so return 8 of 12 would read back as 7 of 7. ` +
-    `Choose LAS 1.4 to keep them, or tick "${LEGACY_RETURN_CLAMP_OPT_IN}" to write them clamped.`
+    `LAS 1.2 was not written. ${pointsLabel(points)} ${points === 1 ? 'has' : 'have'} a return number or number of returns above 5. ` +
+    `LAS 1.2 defines at most 5 returns per pulse; return 6 of 7, for example, would be written as 5 of 5. ` +
+    `Choose LAS 1.4 to keep them, or tick "${LEGACY_RETURN_CLAMP_OPT_IN}" to write them clamped to 5.`
   );
 }
 
 /** The warning an opted-in write logs. */
 export function legacyReturnClampWarning(points: number): string {
-  return `LAS 1.2 stores returns in 3 bits. ${pointsLabel(points)} with returns above 7 are written clamped to 7; use LAS 1.4 to keep them.`;
+  return (
+    `LAS 1.2 defines at most 5 returns per pulse. ${pointsLabel(points)} with a return number or number of returns above 5 ` +
+    `${points === 1 ? 'is' : 'are'} written clamped to 5, and returns above 5 are in none of the header's five counts; use LAS 1.4 to keep them.`
+  );
 }
 
 /** The line recorded in the written file's provenance. */
 export function legacyReturnClampProvenance(points: number): string {
-  return `LAS 1.2: returns above 7 clamped to 7 on ${pointsLabel(points)}.`;
+  return (
+    `LAS 1.2: returns above 5 clamped to 5 on ${pointsLabel(points)}, so return 6 of 7 reads as 5 of 5; ` +
+    'returns above 5 are in no header count.'
+  );
 }

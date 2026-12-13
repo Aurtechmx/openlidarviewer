@@ -52,12 +52,12 @@ the occupancy mask.
 
 ## References
 
-1. **R terra 1.9.46 on R 4.6.1.** `terra::rasterize(vect(points), rast(ext,
+1. R terra 1.9.46 on R 4.6.1. `terra::rasterize(vect(points), rast(ext,
    res, crs), field = 'z', fun = median)` with extent (0, 50, 0, 50) and
    resolution 1. terra builds the grid from the extent and resolution and
    assigns each point to a cell with its own lookup, so the binning and the
    median are both terra's. This is the independent reference.
-2. **SciPy 1.17.1 with NumPy 2.4.6.**
+2. SciPy 1.17.1 with NumPy 2.4.6.
    `scipy.stats.binned_statistic_2d(x, y, z, statistic='median', bins=[edges,
    edges])`, with edges 0, 1, ..., 50 supplied by this project. SciPy computes
    the median and the bin assignment, but the bin edges, the fixtures and the

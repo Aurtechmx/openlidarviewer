@@ -306,6 +306,47 @@ describe('the annotation editor collects the inspection workflow', () => {
   });
 });
 
+describe('the editor records when an issue was observed', () => {
+  const dateInput = (e: Awaited<ReturnType<typeof editor>>) =>
+    e.el.querySelectorAll('.olv-anno-editor-observed-input')[0] as FakeEl & { value: string };
+
+  it('sits in the status row, starts empty and fills nothing in by itself', async () => {
+    const e = await editor();
+    e.card.open({ x: 0, y: 0, onSave: e.onSave, onCancel: () => {} });
+    e.pick('.olv-anno-sev-high');
+    const input = dateInput(e);
+    expect(input).toBeDefined();
+    expect((input as unknown as { type: string }).type).toBe('date');
+    expect(input.value).toBe('');
+    e.save();
+    expect(e.onSave.mock.calls[0][0].issue).toEqual({ severity: 'high', status: 'open' });
+  });
+
+  it('saves a picked date as local midnight, and a cleared one as no date', async () => {
+    const e = await editor();
+    e.card.open({ x: 0, y: 0, onSave: e.onSave, onCancel: () => {} });
+    e.pick('.olv-anno-sev-low');
+    const input = dateInput(e);
+    input.value = '2026-03-14';
+    input.dispatchEvent({ type: 'input' });
+    expect(e.card.hasUnsavedChanges).toBe(true);
+    e.save();
+    expect(e.onSave.mock.calls[0][0].issue).toEqual({
+      severity: 'low', status: 'open', observedAt: new Date(2026, 2, 14).getTime(),
+    });
+
+    e.card.open({
+      x: 0, y: 0, initial: { issue: { severity: 'low', status: 'open', observedAt: new Date(2026, 2, 14, 15, 30).getTime() } },
+      onSave: e.onSave, onCancel: () => {},
+    });
+    expect(dateInput(e).value).toBe('2026-03-14');
+    dateInput(e).value = '';
+    dateInput(e).dispatchEvent({ type: 'input' });
+    e.save();
+    expect(e.onSave.mock.calls[1][0].issue).toEqual({ severity: 'low', status: 'open' });
+  });
+});
+
 describe('the controller routes issue writes through the model', () => {
   async function controller() {
     const { AnnotationController } = await import('../src/render/annotate/AnnotationController');

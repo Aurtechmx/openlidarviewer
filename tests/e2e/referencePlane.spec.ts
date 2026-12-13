@@ -294,7 +294,7 @@ test('reference plane: three points picked in perspective on known scan points',
   await dropHillsPly(page);
   await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 20_000 });
   await waitForCameraSettled(page);
-  const dismiss = page.locator('.olv-pc-dismiss');
+  const dismiss = page.locator('.olv-project-card.olv-visible .olv-pc-dismiss');
   if (await dismiss.count()) await dismiss.first().click().catch(() => {});
   const section = await openSection(page);
   await section.locator('.olv-refplane-toggle').click();

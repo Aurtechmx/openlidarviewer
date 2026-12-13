@@ -14,7 +14,9 @@
 import type { Viewer } from '../render/Viewer';
 import type { ClassSample, PointCloud } from '../model/PointCloud';
 import type { ClassCountSample } from '../ui/ClassLegendPanel';
+import type { Truncation } from '../io/truncation';
 import type { AppContext } from './appContext';
+import { classCountSampleOf, legendProvenance } from './classLegendRefresh';
 
 export interface ScanServiceDeps {
   /** The lazily-assigned viewer — read through a getter, never captured. */
@@ -163,18 +165,22 @@ export interface ActiveLayerSurfaceDeps<Cloud> {
   setDetail(shown: number, total: number): void;
   /** The Scan Report for the layer, in the class scope the legend now shows. */
   setReport(cloud: Cloud): void;
+  /** The Terrain page's Dataset Story card. Runs last, so it reads the CRS the layer resolved to. */
+  refreshDatasetStory(): void;
 }
 
 /** The fields the refresh reads off the layer's cloud. */
 export interface ActiveLayerCloud {
   readonly pointCount: number;
   readonly declaredPointCount?: number;
-  readonly metadata?: { readonly truncation?: unknown };
+  readonly metadata?: { readonly truncation?: Truncation; readonly pointFormat?: number };
   readonly decodedPointCount?: number;
   readonly classification?: ArrayLike<number>;
   readonly classSample?: ClassSample;
   /** Where the live classes came from: source, cleared, derived or none. */
   readonly classificationProvenance?: string;
+  /** Derived codes Fill unclassified made keep the file's classes; source codes may be of unknown origin. */
+  readonly classMark?: { readonly filled?: boolean; readonly originUnknown?: boolean };
 }
 
 /** A static layer became the active scan: describe it everywhere the open would. */
@@ -186,11 +192,12 @@ export function refreshActiveLayerSurfaces<Cloud extends ActiveLayerCloud>(
   deps.refreshCrs(cloud);
   deps.refreshProvenance(cloud, layerId);
   deps.refreshDatasetIntelligence(cloud);
-  deps.refreshClassLegend(cloud.classification, { loaded: cloud.pointCount, declared: cloud.declaredPointCount, shares: cloud.classSample, scan: layerId }, cloud.classificationProvenance);
+  deps.refreshClassLegend(cloud.classification, { ...classCountSampleOf(cloud), scan: layerId }, legendProvenance(cloud));
   deps.syncColorMode();
   // The file's count, as the open showed it: the decoder may have read only a stride of the records. A truncated file holds no more than the decoder read.
   deps.setDetail(cloud.pointCount, cloud.metadata?.truncation ? Math.max(cloud.pointCount, cloud.decodedPointCount ?? 0) : Math.max(cloud.declaredPointCount ?? 0, cloud.decodedPointCount ?? 0, cloud.pointCount));
   deps.setReport(cloud);
+  deps.refreshDatasetStory();
 }
 
 /** What the shell refreshes when a stream becomes the whole scene again. */
@@ -205,6 +212,8 @@ export interface StreamSurfaceDeps<Stream> {
   reseedLegend(classes: Map<number, number>): void;
   /** The streaming Scan Report, in the legend's class scope. */
   refreshReport(): void;
+  /** The Terrain page's Dataset Story card, after the stream's CRS is back. */
+  refreshDatasetStory(): void;
 }
 
 /**
@@ -219,6 +228,7 @@ export function refreshStreamSurfaces<Stream>(deps: StreamSurfaceDeps<Stream>, s
   deps.refreshDatasetIntelligence(stream);
   deps.reseedLegend(deps.streamClasses());
   deps.refreshReport();
+  deps.refreshDatasetStory();
 }
 
 /**

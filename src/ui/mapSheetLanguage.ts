@@ -5,7 +5,7 @@
  */
 import { exportLanguageControl } from './exportLanguageControl';
 
-export const MAP_SHEET_LANGUAGE_NOTE =
+const MAP_SHEET_LANGUAGE_NOTE =
   'The Light and Dark sheets follow this language. The Classic sheet, the contour SVG and the PNG are in English. Translations are drafts until reviewed.';
 
 /** The language choice for the sheet whose style `styleSelect` picks. */

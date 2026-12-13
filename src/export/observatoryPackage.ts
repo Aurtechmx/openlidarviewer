@@ -41,6 +41,7 @@
  * Pure-data: returns ZIP bytes; no DOM.
  */
 
+import { creditLines, type SourceCredit } from '../model/sourceCredit';
 import { safeEntryName } from './safeText';
 import { observationInputDigest } from '../observation/runRecord';
 import { INPUT_NOT_RECORDED_NOTE, SOURCE_NOT_SUPPLIED_NOTE, sourceSha256Text } from '../science/exportDigestRecord';
@@ -52,7 +53,7 @@ import { buildProcessingManifest, type ManifestParamValue, type ProcessingOpInpu
 import { buildScientificAnalysisRecord } from '../science/scientificAnalysisRecord';
 import { buildScientificArtifactPassport, type PassportEvidence } from '../science/scientificArtifactPassport';
 import { methodRef, methodTag } from '../science/methodRegistry';
-import { BUILD_IDENTITY, buildIdentityProvenance, type BuildIdentity } from '../build/buildIdentity';
+import { BUILD_IDENTITY, buildIdentityProvenance, treeMarker, type BuildIdentity } from '../build/buildIdentity';
 import {
   computeFieldDigest,
   domainGrid,
@@ -83,6 +84,8 @@ export interface ObservatoryPackageOptions {
   /** The resolved CRS at run time, recorded as where the CRS came from; omitted when the caller did not read it. */
   readonly crs?: CrsOriginInput | null;
   readonly sourceSha256?: string | null;
+  /** Credits of the source layer. */
+  readonly sourceCredits?: readonly SourceCredit[];
   /** Why `sourceSha256` is null, when it is. */
   readonly sourceSha256Note?: string | null;
   /** The traversal step budget the run declared (`ObservatoryRunOutcome.declaredStepBudget`); omitted records null in the manifest. */
@@ -385,10 +388,11 @@ function readmeText(record: ObservationRunRecord, opts: {
   readonly softwareVersion: string; readonly crsName: string | null;
   readonly sourceInterpretation: ReturnType<typeof sourceInterpretationOf>;
   readonly sourceSha256: string | null; readonly sourceSha256Note: string | null;
+  readonly sourceCredits?: readonly SourceCredit[];
 }): string {
   const f = record.frontier;
   const lines = [
-    'OpenLiDARViewer — Observatory export',
+    'OpenLiDARViewer: Observatory export',
     '',
     'Observation states, in this bundle\'s own words:',
     '  SURFACE            A source found a surface here.',
@@ -414,11 +418,12 @@ function readmeText(record: ObservationRunRecord, opts: {
     '  SHA256SUMS.txt                SHA-256 of every file above',
     '',
     'Identity',
-    `  OLV version    ${opts.build.version} (${opts.build.commit}${opts.build.dirty ? '+dirty' : ''})`,
+    `  OLV version    ${opts.build.version} (${opts.build.commit}${treeMarker(opts.build)})`,
     `  Generated      ${opts.generationDateIso}`,
     ...sourceInterpretationLines(opts.sourceInterpretation),
     ...(opts.sourceInterpretation.crsOrigin ? [`  ${crsOriginLine(opts.sourceInterpretation.crsOrigin)}`] : []),
     `  Source file    ${record.source.filename ?? 'unknown'}`,
+    ...creditLines(opts.sourceCredits).map((c) => `  Source credit  ${c}`),
     `  Analysis input SHA-256  ${observationInputDigest(record.source) ?? INPUT_NOT_RECORDED_NOTE}`,
     '                 SHA-256 of every resident position the run read (little-endian float32), not of the source file',
     `  Source SHA-256  ${sourceSha256Text({ sourceSha256: opts.sourceSha256, sourceSha256Note: opts.sourceSha256Note })}`,
@@ -561,7 +566,7 @@ export function buildObservatoryPackage(
   const manifest = buildProcessingManifest({ build: softwareVersion, source: record.source.filename, ops, sourceInterpretation });
   entries.push({ name: `${basename}/processing-manifest.json`, bytes: new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`) });
 
-  const readme = readmeText(record, { basename, generationDateIso, build, softwareVersion, crsName: options.crsName ?? null, sourceInterpretation, sourceSha256: options.sourceSha256 ?? null, sourceSha256Note: options.sourceSha256 ? null : (options.sourceSha256Note ?? SOURCE_NOT_SUPPLIED_NOTE) });
+  const readme = readmeText(record, { basename, generationDateIso, build, sourceCredits: options.sourceCredits, softwareVersion, crsName: options.crsName ?? null, sourceInterpretation, sourceSha256: options.sourceSha256 ?? null, sourceSha256Note: options.sourceSha256 ? null : (options.sourceSha256Note ?? SOURCE_NOT_SUPPLIED_NOTE) });
   entries.push({ name: `${basename}/README.md`, bytes: new TextEncoder().encode(readme) });
 
   const fieldBinEntry = entries.find((e) => e.name === `${basename}/field.bin`)!;

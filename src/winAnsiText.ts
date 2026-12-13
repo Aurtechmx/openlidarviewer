@@ -172,7 +172,7 @@ export function clipWithSuffix(
 }
 
 /** Anything that measures text, such as a pdf-lib font. */
-export interface TextMeasurer {
+interface TextMeasurer {
   widthOfTextAtSize(text: string, size: number): number;
 }
 

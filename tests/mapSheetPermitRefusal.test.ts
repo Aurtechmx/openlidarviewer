@@ -15,6 +15,7 @@ vi.mock('../src/io/download', async () =>
   (await import('./helpers/mapSheetDialogHarness')).downloadModuleMock());
 vi.mock('../src/ui/Modal', async () =>
   (await import('./helpers/mapSheetDialogHarness')).modalModuleMock());
+vi.mock('../src/lazyChunks', async (orig) => (await import('./helpers/mapSheetDialogHarness')).lazyChunksWithoutPreview(orig as never));
 
 import { FakeEl } from './helpers/analysePanelDom';
 import { fire, installDialogListeners, recorded as hoisted, slopePositions } from './helpers/mapSheetDialogHarness';
@@ -47,7 +48,7 @@ async function panel(): Promise<Internals> {
   return p as unknown as Internals;
 }
 
-function openDialog(p: Internals): { footer: FakeEl; exportBtn: FakeEl; errLine: FakeEl; prepared: FakeEl & { value: string }; closed: () => number } {
+function openDialog(p: Internals): { body: FakeEl; footer: FakeEl; exportBtn: FakeEl; errLine: FakeEl; prepared: FakeEl & { value: string }; closed: () => number } {
   p._openMapPdfDialog(new FakeEl('button'));
   const rec = hoisted.modals.at(-1);
   if (!rec) throw new Error('the map sheet dialog did not open');
@@ -61,7 +62,7 @@ function openDialog(p: Internals): { footer: FakeEl; exportBtn: FakeEl; errLine:
     | (FakeEl & { value: string })
     | undefined;
   if (!exportBtn || !errLine || !prepared) throw new Error('the dialog is missing its controls');
-  return { footer, exportBtn, errLine, prepared, closed: () => rec.closed };
+  return { body, footer, exportBtn, errLine, prepared, closed: () => rec.closed };
 }
 
 async function settle(): Promise<void> {
@@ -69,20 +70,24 @@ async function settle(): Promise<void> {
 }
 
 describe('map sheet dialog without a granted permit', () => {
-  it('stays open, says why, writes nothing and keeps none of the entered values', async () => {
+  it('stays open, says why in place of the page, writes nothing and keeps none of the entered values', async () => {
     const p = await panel();
     p._contourPdfPermit = null;
     const d = openDialog(p);
     d.prepared.value = 'Field crew 7';
-    fire(d.exportBtn, 'click');
     await settle();
-
-    expect(hoisted.downloads).toHaveLength(0);
-    expect(d.closed()).toBe(0);
+    // No page can be made, so the preview says why and Export stays off.
+    const said = d.body.findByClass('olv-sp-loading')[0]!.textContent;
+    expect(said).toMatch(/map sheet withheld/i);
+    expect(said).toMatch(/Contour Studio/);
+    // …and beside Export, where a phone's Settings tab shows it too.
     expect(d.errLine.style.display).not.toBe('none');
     expect(d.errLine.textContent).toMatch(/map sheet withheld/i);
-    expect(d.errLine.textContent).toMatch(/Contour Studio/);
-    expect(d.exportBtn.disabled).toBe(false);
+    expect(d.exportBtn.disabled).toBe(true);
+    fire(d.exportBtn, 'click');
+    await settle();
+    expect(hoisted.downloads).toHaveLength(0);
+    expect(d.closed()).toBe(0);
 
     // Cancelled, then opened again: the new dialog has the default, not the
     // value of the refused run.

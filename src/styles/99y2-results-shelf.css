@@ -101,7 +101,7 @@
 }
 .olv-results-meta {
   color: var(--text-dim);
-  font: 400 var(--text-xs) / 1.3 var(--font);
+  font: 400 var(--text-sm) / 1.3 var(--font);
   font-variant-numeric: tabular-nums;
 }
 .olv-results-row.is-other-source .olv-results-meta {

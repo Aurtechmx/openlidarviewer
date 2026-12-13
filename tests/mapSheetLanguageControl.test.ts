@@ -47,6 +47,8 @@ describe('the map sheet language choice', () => {
     const src = readFileSync(join(process.cwd(), 'src', 'ui', 'AnalysePanel.ts'), 'utf8');
     expect(src).toMatch(/languageSlot\.append\(m\.mapSheetLanguage\(sheetStyleSel\)\)/);
     expect(src).toMatch(/field\('Sheet style'[^\n]*\n\s*languageSlot,/);
-    expect(src).toMatch(/buildContourSheetPdf\(\{[\s\S]*?locale: exportLocale\(\)/);
+    // The sheet is built in mapSheetBuild.ts, for the dialog's preview and its Export.
+    const build = readFileSync(join(process.cwd(), 'src', 'ui', 'mapSheetBuild.ts'), 'utf8');
+    expect(build).toMatch(/buildContourSheetPdf\(\{[\s\S]*?locale: exportLocale\(\)/);
   });
 });

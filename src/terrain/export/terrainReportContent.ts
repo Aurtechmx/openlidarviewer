@@ -42,7 +42,7 @@
  * so the two can never drift.
  */
 
-import { assessmentOnBasis, DENSITY_REF_SAMPLE_NOTE, readinessOnBasis } from './analysedBasis';
+import { assessmentOnBasis, densityRefNoteFor, readinessOnBasis } from './analysedBasis';
 import { blockedCiClause } from '../validate/holdoutCiText';
 import { BLOCKED_CV_PARAMS, type AnalyseContoursResult } from '../contour/analyseContours';
 import { terrainAssessment } from '../contour/terrainAssessment';
@@ -50,12 +50,14 @@ import { readinessLine } from '../quality/readinessEngine';
 import { recommendedWorkflows, type WorkflowItem } from '../contour/recommendedWorkflow';
 import { terrainProducts } from '../contour/terrainProducts';
 import { explainLimitations } from '../contour/whyNotReasons';
+import type { GroundEvidence } from '../groundEvidence';
 import type { DatasetIntelligence } from '../datasetIntelligence';
 import { METRIC_TOOLTIPS, blockedTreatmentContrast } from '../contour/contourCopy';
 import { horizontalUnitLabel } from '../../units/units';
 import { EVIDENCE_REGISTRY } from '../../validation/claimRegistry.generated';
 import { evidenceLabel, type EvidenceLevel } from '../../validation/evidenceLevel';
 import { dtmCellsEvidenceText, liveDtmGridRule } from '../../validation/scopedEvidence';
+import { interpretationLevelText } from '../../science/sourceInterpretation';
 import {
   buildExportProvenance,
   provenanceLines,
@@ -65,7 +67,11 @@ import {
   type ExportProvenanceOptions,
   NO_RESOLVED_VERTICAL_SCALE,
   contourArtifactClaims,
+  horizontalCrsText,
+  verticalDatumText,
+  notPlacedProvenance,
 } from './exportProvenance';
+import { groundWarningFor } from '../ground/terrainExecution';
 
 const DASH = '—';
 
@@ -125,6 +131,11 @@ export interface TerrainReportContentOptions extends ExportProvenanceOptions {
   readonly linearUnit?: 'metre' | 'foot' | 'us-survey-foot' | 'unknown' | null;
   /** True when the horizontal CRS is geographic — the footprint reads 'degrees'. */
   readonly isGeographic?: boolean | null;
+  /**
+   * True when the scan read has no world origin (the local frame): the report
+   * then names the CRS as the source, not placed, as the contour files do.
+   */
+  readonly notPlaced?: boolean;
 }
 
 /** The complete, pure content model the PDF renderer lays out. */
@@ -173,7 +184,7 @@ export function dtmNotCovered(result: Pick<AnalyseContoursResult, 'dtm'>): strin
 
 /** "E4 — Cross-implementation validated" from the registry level id. */
 function fmtLevel(level: EvidenceLevel): string {
-  return `${level.slice(0, 2)} — ${evidenceLabel(level)}`;
+  return `${level.slice(0, 2)}: ${evidenceLabel(level)}`;
 }
 
 /**
@@ -250,6 +261,18 @@ function markFor(status: WorkflowItem['status']): TerrainReportWorkflow['mark'] 
  * values are reported honestly (em-dash / "unknown"); the footer always carries
  * the not-survey-grade note. Deterministic given a fixed `generatedAt`.
  */
+/** The counts behind a run-measured ground visibility. */
+function groundEvidenceRows(e: GroundEvidence | undefined): TerrainReportRow[] {
+  if (!e) return [];
+  const of = (a: number, b: number): string => `${fmtInt(a)} of ${fmtInt(b)}`;
+  const size = e.cellMetres === null ? `${Number(e.cellSize.toPrecision(3))} units` : `${Number(e.cellMetres.toPrecision(3))} m`;
+  return [
+    { label: 'Class 2 returns (of returns read)', value: e.class2Returns === null ? DASH : of(e.class2Returns, e.returns) },
+    ...(e.unclassifiedReturns === null ? [] : [{ label: 'Unclassified returns (of returns read)', value: of(e.unclassifiedReturns, e.returns) }]),
+    { label: 'Cells with ground returns (of occupied cells)', value: `${of(e.groundCells, e.occupiedCells)}, cells of ${size}` },
+  ];
+}
+
 export function buildTerrainReportContent(
   result: AnalyseContoursResult,
   opts: TerrainReportContentOptions = NO_RESOLVED_VERTICAL_SCALE,
@@ -257,12 +280,15 @@ export function buildTerrainReportContent(
   // The unified provenance — the SAME object every other export stamps — gives
   // the header / footer fields (software, version, date, CRS, datum, coverage,
   // verdicts, accuracy) and guarantees they match the GeoJSON / DXF / map sheet.
-  const provenance = buildExportProvenance(result, opts);
+  const built = buildExportProvenance(result, opts);
+  const provenance = opts.notPlaced ? notPlacedProvenance(built) : built;
   // The top-level verdict the panel renders — Surface Quality + score + reason,
   // and Export Readiness + reason. Single source of truth for the assessment.
   const assessment = assessmentOnBasis(terrainAssessment(result), opts.analysedBasis, result.dtm?.coverageMode);
-  const limitations = explainLimitations(result);
-  const workflowItems = recommendedWorkflows(assessment, result.quality);
+  const limitations = explainLimitations(result, { localFrameName: result.dtm?.localFrameName });
+  const workflowItems = recommendedWorkflows(assessment, result.quality, {
+    linesDrawn: result.model.features.length > 0,
+  });
 
   const dtm = result.dtm;
   const q = result.quality;
@@ -276,7 +302,7 @@ export function buildTerrainReportContent(
   const executiveSummary: TerrainReportSection = {
     title: 'Executive Summary',
     rows: [
-      { label: 'Verdict', value: `${assessment.status} — ${assessment.reason}` },
+      { label: 'Verdict', value: verdictLine(assessment.status, assessment.reason) },
       {
         label: 'Export readiness',
         // The readiness engine's own "Tier — reason" formatting — identical
@@ -291,7 +317,8 @@ export function buildTerrainReportContent(
   // Grid extent = cols/rows × cell size (up to one cell of padding per axis,
   // so not the point footprint). Honest when the grid is absent. "Non-ground
   // classes excluded" is whether the run dropped classified non-ground returns
-  // (excludedByClassification > 0); the ground SOURCE is a separate fact —
+  // (excludedByClassification > 0); the ground SOURCE is a separate fact,
+  // read from the run's execution record. On a result without one:
   // despike is off only on the trusted class-2 path (analyseContours:
   // despikeApplied = !trust.trust), so generationParams.despike === false is
   // the result's own record that ASPRS class 2 built the DTM.
@@ -317,8 +344,16 @@ export function buildTerrainReportContent(
   const density = provenance.pointDensityPerM2;
   const classesExcluded =
     (result.excludedByClassification ?? 0) > 0 ? 'Yes' : 'No';
-  const groundTrusted = result.generationParams?.despike === false;
-  const groundSource = groundTrusted
+  const executedGround = result.execution?.ground.source;
+  const groundTrusted = executedGround ? executedGround === 'class-2' : result.generationParams?.despike === false;
+  // Class 2 built the surface, but the run cannot vouch that it is the
+  // producer's as delivered (edited, derived, or from a stream or area read).
+  const class2Unconfirmed = groundTrusted && opts.groundIsDerived === true;
+  const groundSource = executedGround === 'none'
+    ? 'None (no ground candidates)'
+    : class2Unconfirmed
+    ? 'ASPRS class 2 (not confirmed as the producer\'s)'
+    : groundTrusted
     ? 'ASPRS class 2 (trusted)'
     : 'SMRF filter (classification not trusted)';
 
@@ -343,10 +378,9 @@ export function buildTerrainReportContent(
         ...(intel.groundVisibility.bucket !== 'unknown'
           ? [{
             label: 'Ground visibility',
-            value: intel.groundVisibility.afterClassExclusion
-              ? `${intel.groundVisibility.label} (ground share after excluding classified vegetation and buildings)`
-              : intel.groundVisibility.label,
-          }]
+            value: intel.groundVisibility.label,
+          },
+          ...groundEvidenceRows(intel.groundVisibility.evidence)]
           : []),
         ...(intel.confidence.band !== 'unknown'
           ? [{ label: 'Metric stability', value: intel.confidence.label }]
@@ -366,7 +400,7 @@ export function buildTerrainReportContent(
       { label: 'Used in DTM', value: fmtInt(dtm?.analyzedPointCount) },
       { label: 'Grid extent', value: gridExtent },
       {
-        label: 'Ground density (measured cells, stride-scaled)',
+        label: 'Ground density (measured and interpolated cells, stride-scaled)',
         value: density != null ? `${density.toFixed(1)} pts/m²` : DASH,
       },
       ...intelligenceRows,
@@ -380,10 +414,10 @@ export function buildTerrainReportContent(
         value: provenance.gridExtent,
       },
       { label: 'Analysed basis', value: provenance.analysedBasisLine },
-      { label: 'Interpretation level', value: provenance.sourceInterpretation.interpretationLevel },
+      { label: 'Interpretation level', value: interpretationLevelText(provenance.sourceInterpretation.interpretationLevel) },
       { label: 'Data basis', value: provenance.sourceInterpretation.dataBasis },
-      { label: 'Horizontal CRS', value: provenance.horizontalCrs },
-      { label: 'Vertical datum', value: provenance.verticalDatum },
+      { label: 'Horizontal CRS', value: horizontalCrsText(provenance) },
+      { label: 'Vertical datum', value: verticalDatumText(provenance) },
       { label: 'Non-ground classes excluded', value: classesExcluded },
       { label: 'Ground source', value: groundSource },
       { label: 'Generated', value: fmtGenerated(provenance.generated) },
@@ -439,9 +473,19 @@ export function buildTerrainReportContent(
       // it is. dtmQualityGate documents that the two are not interchangeable,
       // and a reader comparing an unlabelled 37% against an unlabelled 43%
       // cannot tell that they are different questions.
-      { label: 'Measured grid cells (of grid)', value: fmtPct(q?.measuredCellRatio) },
-      { label: 'Interpolated grid cells (of grid)', value: fmtPct(q?.interpolatedCellRatio) },
-      { label: 'Empty grid cells (of grid)', value: fmtPct(q?.emptyCellRatio) },
+      // On a drawn area the gate's shares are of the cells its polygon reaches.
+      ...(q?.emptySelectionRatio == null
+        ? [
+            { label: 'Measured grid cells (of grid)', value: fmtPct(q?.measuredCellRatio) },
+            { label: 'Interpolated grid cells (of grid)', value: fmtPct(q?.interpolatedCellRatio) },
+            { label: 'Empty grid cells (of grid)', value: fmtPct(q?.emptyCellRatio) },
+          ]
+        : [
+            { label: 'Measured grid cells (of selected area)', value: fmtPct(q.measuredCellRatio) },
+            { label: 'Interpolated grid cells (of selected area)', value: fmtPct(q.interpolatedCellRatio) },
+            { label: 'Empty grid cells (of selected area)', value: fmtPct(q.emptyCellRatio) },
+            { label: 'Empty grid cells (of survey inferred from the data)', value: fmtPct(q.emptySurveyRatio) },
+          ]),
       {
         label: 'Interpolated grid cells (of covered surface)',
         value: fmtPct(q?.interpolatedOfSurfaceRatio),
@@ -467,7 +511,7 @@ export function buildTerrainReportContent(
         // the class-2 set, so the ratio is a meaningless 100%; say what
         // happened instead of printing it.
         label: 'Ground share of analysed candidates (after class exclusion)',
-        value: groundTrusted ? 'class 2 trusted' : fmtPct(q?.groundPointRatio),
+        value: class2Unconfirmed ? 'class 2 used as ground' : groundTrusted ? 'class 2 trusted' : fmtPct(q?.groundPointRatio),
       },
       // No pooled confidence row. `meanCellConfidence` averages calibrated
       // measured-cell probabilities with uncalibrated interpolated-cell
@@ -493,7 +537,7 @@ export function buildTerrainReportContent(
   const qlValue =
     hasAcc && provenance.accuracy && provenance.accuracy.usgsDensityReferenceFloor !== 'none'
       ? provenance.accuracy.usgsDensityReferenceFloor
-      : hasAcc && provenance.accuracy?.accuracyOnSample ? DENSITY_REF_SAMPLE_NOTE : DASH;
+      : (hasAcc ? densityRefNoteFor(provenance.accuracy) : null) ?? DASH;
   // Phase 4 honesty figures, single-sourced from the same result the panel
   // shows. ASCII only (the PDF renderer strips non-Latin1), so "<=" not "≤".
   const pctOf = (x: number): string => `${Math.round(x * 100)}%`;
@@ -567,7 +611,7 @@ export function buildTerrainReportContent(
     rows: [
       // No stamped ASPRS figure: show the hold-out RMSEz the tolerance row
       // below already quotes, labelled as hold-out, so the two rows agree.
-      { label: 'Vertical RMSEz', value: rmseText != null && rmseText !== DASH ? rmseText : holdoutRmseText },
+      { label: 'Random hold-out RMSEz', value: rmseText != null && rmseText !== DASH ? rmseText : holdoutRmseText },
       // "-style (hold-out)" / "(estimated)": the report carries the same
       // qualifiers as the Analyse panel and the provenance stamp — hold-out
       // figures via the ASPRS formulas, never a checkpoint assessment.
@@ -583,7 +627,7 @@ export function buildTerrainReportContent(
       // The stride-scaled ground density caveat used to live only in Warnings.
       {
         label: 'USGS density reference',
-        value: qlValue === DASH || qlValue === DENSITY_REF_SAMPLE_NOTE ? qlValue : `>= ${qlValue} floor (stride-scaled ground density)`,
+        value: qlValue === DASH || qlValue === densityRefNoteFor(provenance.accuracy) ? qlValue : `>= ${qlValue} floor (stride-scaled ground density)`,
       },
     ],
   };
@@ -597,7 +641,9 @@ export function buildTerrainReportContent(
     seenWarn.add(t);
     warnings.push(t);
   };
-  for (const w of result.warnings ?? []) pushWarn(w);
+  // When the run cannot vouch for the class 2 that built the surface, the
+  // Ground source row says so, and the warning must not call it trusted.
+  for (const w of result.warnings ?? []) pushWarn(groundWarningFor(w, class2Unconfirmed));
   // Complexity caveats (ordered): envelope warnings + the cited density-
   // reliability caveat, deduped against the run warnings.
   for (const w of cx?.caveats ?? []) pushWarn(w);
@@ -659,7 +705,7 @@ export function buildTerrainReportContent(
     title: 'Terrain Products Available',
     rows: products.map((p) => ({
       label: p.label,
-      value: `${p.note ? `${p.availability} — ${p.note}` : p.availability} · Evidence level: ${p.evidence}`,
+      value: `${p.note ? `${p.availability}: ${p.note}` : p.availability} · Evidence level: ${p.evidence}`,
     })),
   };
 
@@ -685,4 +731,15 @@ export function buildTerrainReportContent(
     // The panel's tooltips verbatim — imported, never retyped.
     definitions: Object.values(METRIC_TOOLTIPS),
   };
+}
+
+/**
+ * The Executive Summary verdict: the status word, then the reason. The gate's
+ * "Preview only: ..." reason already opens with the status, so that opening is
+ * dropped rather than printed twice.
+ */
+export function verdictLine(status: string, reason: string): string {
+  const m = status === 'Preview' ? /^Preview only: (.+)$/.exec(reason) : null;
+  const rest = m ? m[1]!.charAt(0).toUpperCase() + m[1]!.slice(1) : reason;
+  return `${status}: ${rest}`;
 }

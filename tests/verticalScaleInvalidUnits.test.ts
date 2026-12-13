@@ -95,7 +95,6 @@ describe('Classify and Fill unclassified', () => {
       crsService: { crsRevision: () => 0, context: () => ctx },
       toast: (m: string) => toasts.push(m),
       legend: {},
-      setDerivedConfidence: vi.fn(),
       afterDerive: vi.fn(),
     } as unknown as ClassifyActionsDeps;
     const noClasses = new PointCloud({

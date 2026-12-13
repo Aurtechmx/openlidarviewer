@@ -20,6 +20,7 @@ const facts = (over: Partial<FrameFacts> = {}): FrameFacts => ({
   ownOrigin: OWN,
   ancestorOrigins: undefined,
   parentSameOrigin: false,
+  outerAncestorsSameOrigin: false,
   ...over,
 });
 
@@ -50,7 +51,7 @@ describe('decideFramePolicy', () => {
     expect(decideFramePolicy(facts({ ancestorOrigins: [OWN] }), { deployerOrigins: [] })).toEqual({
       kind: 'bridge', origins: [OWN], parentVerified: true,
     });
-    expect(decideFramePolicy(facts({ parentSameOrigin: true }), { deployerOrigins: [] })).toEqual({
+    expect(decideFramePolicy(facts({ parentSameOrigin: true, outerAncestorsSameOrigin: true }), { deployerOrigins: [] })).toEqual({
       kind: 'bridge', origins: [OWN], parentVerified: true,
     });
   });
@@ -106,6 +107,44 @@ describe('parseOriginList and the build-time list', () => {
   });
 });
 
+describe('decideFramePolicy with more than one ancestor', () => {
+  const rules = { deployerOrigins: ['https://portal.example'] };
+
+  it('refuses a same-origin parent that a page on another origin frames', () => {
+    const d = decideFramePolicy(facts({ ancestorOrigins: [OWN, 'https://attacker.example'], parentSameOrigin: true }), rules);
+    expect(d.kind).toBe('safe');
+    expect((d as { reason: string }).reason).toContain('https://attacker.example');
+  });
+
+  it('refuses an allow-listed parent that a page on another origin frames', () => {
+    const d = decideFramePolicy(facts({ ancestorOrigins: ['https://portal.example', 'https://attacker.example'] }), rules);
+    expect(d.kind).toBe('safe');
+  });
+
+  it('allows a chain in which every ancestor is this origin or on the list', () => {
+    expect(decideFramePolicy(facts({ ancestorOrigins: [OWN, 'https://portal.example'], parentSameOrigin: true }), rules)).toEqual({
+      kind: 'bridge', origins: [OWN], parentVerified: true,
+    });
+    expect(decideFramePolicy(facts({ ancestorOrigins: ['https://portal.example', OWN, 'https://portal.example'] }), rules)).toEqual({
+      kind: 'bridge', origins: ['https://portal.example'], parentVerified: true,
+    });
+  });
+
+  it('holds every ancestor to the list as the URL narrowed it', () => {
+    const two = { deployerOrigins: ['https://a.example', 'https://b.example'], requestedOrigins: ['https://a.example'] };
+    expect(decideFramePolicy(facts({ ancestorOrigins: ['https://a.example', 'https://b.example'] }), two).kind).toBe('safe');
+  });
+
+  it('without ancestorOrigins, allows a same-origin parent only when every page above it is this origin too', () => {
+    expect(decideFramePolicy(facts({ parentSameOrigin: true, outerAncestorsSameOrigin: true }), rules)).toEqual({
+      kind: 'bridge', origins: [OWN, 'https://portal.example'], parentVerified: true,
+    });
+    const d = decideFramePolicy(facts({ parentSameOrigin: true, outerAncestorsSameOrigin: false }), rules);
+    expect(d.kind).toBe('safe');
+    expect(decideFramePolicy(facts({ parentSameOrigin: true, outerAncestorsSameOrigin: false }), { deployerOrigins: [] }).kind).toBe('safe');
+  });
+});
+
 describe('readFrameFacts', () => {
   const fake = (over: Record<string, unknown>): Window => over as unknown as Window;
 
@@ -121,7 +160,42 @@ describe('readFrameFacts', () => {
       location: { origin: OWN, ancestorOrigins: [OWN] },
       parent: { location: { origin: OWN } },
     });
-    expect(readFrameFacts(win)).toEqual({ framed: true, ownOrigin: OWN, ancestorOrigins: [OWN], parentSameOrigin: true });
+    expect(readFrameFacts(win)).toMatchObject({ framed: true, ownOrigin: OWN, ancestorOrigins: [OWN], parentSameOrigin: true });
+  });
+
+  /** A window `depth` same-origin frames below `top`; `top` is its own parent. */
+  const under = (top: Record<string, unknown>, depth: number): Window => {
+    top.parent = top;
+    let w = top;
+    for (let i = 0; i < depth; i++) w = { location: { origin: OWN }, parent: w };
+    return fake({ top, location: { origin: OWN }, parent: w });
+  };
+
+  it('finds every page above a same-origin parent readable and on this origin', () => {
+    expect(readFrameFacts(under({ location: { origin: OWN } }, 0))).toMatchObject({ parentSameOrigin: true, outerAncestorsSameOrigin: true });
+    expect(readFrameFacts(under({ location: { origin: OWN } }, 2))).toMatchObject({ parentSameOrigin: true, outerAncestorsSameOrigin: true });
+  });
+
+  it('reports a grandparent whose location cannot be read', () => {
+    const top = {};
+    Object.defineProperty(top, 'location', { get: () => { throw new Error('SecurityError'); } });
+    const facts1 = readFrameFacts(under(top, 1));
+    expect(facts1).toMatchObject({ parentSameOrigin: true, outerAncestorsSameOrigin: false });
+    expect(decideFramePolicy(facts1, { deployerOrigins: ['https://portal.example'] }).kind).toBe('safe');
+  });
+
+  it('reports a readable grandparent on another origin', () => {
+    expect(readFrameFacts(under({ location: { origin: 'https://other.example' } }, 1))).toMatchObject({
+      parentSameOrigin: true, outerAncestorsSameOrigin: false,
+    });
+  });
+
+  it('gives up on a chain of frames with no top', () => {
+    const loopA: Record<string, unknown> = { location: { origin: OWN } };
+    const loopB: Record<string, unknown> = { location: { origin: OWN }, parent: loopA };
+    loopA.parent = loopB;
+    const win = fake({ top: {}, location: { origin: OWN }, parent: loopA });
+    expect(readFrameFacts(win).outerAncestorsSameOrigin).toBe(false);
   });
 
   it('treats a parent whose location throws as cross-origin', () => {

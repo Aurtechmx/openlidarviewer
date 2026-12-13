@@ -30,6 +30,12 @@
   overflow: visible;
 }
 .olv-anno-marker { pointer-events: auto; cursor: pointer; }
+/* The finger-sized hit circle takes the pointer only on a touch screen, so a
+   mouse still reaches the scan right beside a marker. */
+.olv-anno-hit { pointer-events: none; }
+@media (pointer: coarse) {
+  .olv-anno-hit { pointer-events: auto; }
+}
 /* Dark halo keeps the marker readable over a dense, bright cloud. */
 .olv-anno-halo { fill: var(--ui-surface-8-13-20-a-0p82); }
 .olv-anno-disc { stroke: var(--ui-surface-8-13-20-a-0p9); stroke-width: 1; }
@@ -58,6 +64,9 @@
   background: var(--panel); border: 0.5px solid var(--hairline);
   border-radius: var(--radius-lg); padding: var(--space-xl);
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  /* Never taller than the window: in a short one the card scrolls and the
+     buttons stay at its foot. The 8px margins match the clamp in _reposition. */
+  max-height: calc(100vh - 16px); max-height: calc(100dvh - 16px); overflow-y: auto;
 }
 .olv-anno-editor-heading { font-size: var(--text-sm); font-weight: 600; color: var(--text); }
 .olv-anno-editor-title,
@@ -65,7 +74,7 @@
   width: 100%; box-sizing: border-box;
   background: rgba(255, 255, 255, 0.04); color: var(--text);
   border: 0.5px solid var(--hairline); border-radius: var(--radius-sm);
-  padding: var(--space-sm) var(--space-md); font: inherit; font-size: var(--text-sm);
+  padding: var(--space-sm) var(--space-md); font: inherit; font-size: var(--text-body); line-height: var(--leading-body);
 }
 .olv-anno-editor-note { resize: vertical; min-height: 52px; }
 .olv-anno-editor-types { display: flex; gap: var(--space-xs); }
@@ -85,9 +94,19 @@
    third channel, never the only one. */
 .olv-anno-editor-issue { display: flex; flex-direction: column; gap: var(--space-xs); }
 .olv-anno-editor-issue-label { font-size: var(--text-xs); color: var(--text-dim); }
-.olv-anno-editor-issue-hint { font-size: var(--text-2xs); color: var(--text-faint); }
+.olv-anno-editor-issue-hint { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); }
 .olv-anno-editor-sevs { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
-.olv-anno-editor-status { display: flex; gap: var(--space-xs); }
+.olv-anno-editor-status { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+/* The observed date takes its own line under the status pair. */
+.olv-anno-editor-observed {
+  flex: 1 1 100%; display: flex; align-items: center; gap: var(--space-sm);
+  font-size: var(--text-xs); color: var(--text-dim);
+}
+.olv-anno-editor-observed-input {
+  flex: 1; min-width: 0; font: inherit; color: var(--text);
+  background: transparent; border: 0.5px solid var(--hairline); border-radius: var(--radius-sm);
+  padding: var(--space-xs) var(--space-sm);
+}
 .olv-anno-sev,
 .olv-anno-status {
   font-size: var(--text-xs); font-family: var(--font); padding: var(--space-xs) 0;
@@ -116,7 +135,13 @@
   border: 0.5px solid var(--hairline); border-radius: var(--radius-sm);
   padding: var(--space-sm) var(--space-md); font: inherit; font-size: var(--text-sm);
 }
-.olv-anno-editor-actions { display: flex; gap: var(--space-sm); justify-content: flex-end; }
+.olv-anno-editor-actions {
+  display: flex; gap: var(--space-sm); justify-content: flex-end;
+  /* Stays in view while a card taller than the window scrolls. The padding and
+     the equal negative margin give the bar a solid band without moving it. */
+  position: sticky; bottom: 0; flex: none; background: var(--panel);
+  padding: var(--space-sm) 0; margin: calc(-1 * var(--space-sm)) 0;
+}
 .olv-anno-editor-cancel,
 /*
  * Save (primary action) — aligned with the rest of the app's primary
@@ -135,6 +160,14 @@
 }
 .olv-anno-editor-save:hover { background: var(--ui-accent-a0p24); }
 .olv-anno-editor-save:active { transform: scale(0.96); }
+/* Move pin: a secondary action, set apart at the left of the row. */
+.olv-anno-editor-move {
+  margin-right: auto; font-size: var(--text-xs); padding: var(--space-sm) var(--space-md);
+  cursor: pointer; border-radius: var(--radius-sm);
+  color: var(--text); background: transparent; border: 0.5px solid var(--hairline);
+}
+.olv-anno-editor-move:disabled { opacity: 0.5; cursor: default; }
+.olv-anno-editor-move-on { color: var(--accent); border-color: var(--accent); }
 
 /* ── Annotation hint bar ─────────────────────────────────────────────────── */
 .olv-anno-hint {
@@ -225,8 +258,8 @@
 .olv-measure-undo:hover { color: var(--text); }
 .olv-measure-undo:active { transform: scale(0.96); }
 /*
- * Units toggle — demoted from cyan-filled primary to a neutral chip
- * with a small cyan glyph identifying the active unit. Done is now
+ * Units toggle: a neutral chip
+ * with a small cyan glyph identifying the active unit. Done is
  * the only cyan-accent button in the actions row, so the user reads
  * "modifier" vs "exit / primary" by colour alone (Gestalt similarity).
  */
@@ -265,8 +298,8 @@
 .olv-measure-finish:hover { background: var(--ui-accent-a0p24); }
 .olv-measure-finish:active { transform: scale(0.96); }
 
-/* ── Icon-first measurement controls (v0.4.6) ──────────────────────────────
- * The kind picker is now glyph-driven: a custom line-icon per
+/* ── Icon-first measurement controls ───────────────────────────────────────
+ * The kind picker is glyph-driven: a custom line-icon per
  * measurement kind, with the text label kept in the DOM (`.olv-mkind-name`)
  * but visually hidden — the name surfaces on hover (title) and to assistive
  * tech (aria-label). The action controls pair a glyph with a small label.
@@ -315,7 +348,7 @@
   background: var(--ui-surface-8-13-26-a-0p94);
   -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
   border: 0.5px solid var(--ui-accent-a0p42);
-  color: var(--text); font-size: var(--text-2xs); font-variant-numeric: tabular-nums;
+  color: var(--text); font-size: var(--text-sm); font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em; white-space: normal; max-width: 260px; width: max-content;
   line-height: 1.2;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.5), 0 0 14px var(--ui-accent-a0p14);
@@ -367,7 +400,7 @@
 
 /* The measurement and annotation panels stack in one left-side column.
  *
- * `--olv-measure-bar-clear` (v0.4.5 overlap fix) is the measured height of the
+ * `--olv-measure-bar-clear` is the measured height of the
  * measure toolbar plus a column gap while the toolbar is visible — written
  * by a ResizeObserver in main.ts — and 0px whenever it is hidden. The
  * toolbar is centred at the same `top: 56px` band this column anchors to,
@@ -428,7 +461,7 @@
 .olv-result-card, .olv-empty-view {
   background: var(--panel); border: 0.5px solid var(--hairline); border-radius: var(--radius-lg);
   -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
-  box-shadow: var(--shadow-floating); color: var(--text); font-size: var(--text-sm);
+  box-shadow: var(--shadow-floating); color: var(--text); font-size: var(--text-body); line-height: var(--leading-body);
 }
 .olv-result-card { display: flex; flex-direction: column; gap: var(--space-sm); padding: var(--space-lg) var(--space-xl); min-width: 240px; min-height: 0; overflow-y: auto; }
 .olv-result-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-lg); }
@@ -441,7 +474,7 @@
 .olv-result-value { font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .olv-result-value.is-missing { color: var(--text-dim); font-weight: 400; font-size: var(--text-sm); }
 .olv-result-value.is-withheld { opacity: 0.7; text-decoration: underline dotted; }
-.olv-result-caveat { font-size: var(--text-xs); color: var(--text-dim); line-height: 1.4; }
+.olv-result-caveat { font-size: var(--text-sm); color: var(--text-dim); line-height: 1.4; }
 .olv-result-actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 .olv-result-btn {
   font: inherit; font-size: var(--text-xs); cursor: pointer; color: var(--text-dim);

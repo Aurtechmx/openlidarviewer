@@ -20,8 +20,10 @@ import {
   colorByScalar,
   finiteMinMax,
   intensityWindow,
+  maskInvalid,
   UNSTATED_COLOUR_GREY,
 } from '../colorModes';
+import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID } from '../../model/PointCloud';
 import { densityForChunk, defaultCellSizeForSpacing } from '../densityColors';
 import type { DecodedChunk } from '../../io/copc/copcChunkDecode';
 import { renderLocalPositions } from '../../model/pointFrames';
@@ -166,8 +168,9 @@ export function intensityRangeOf(
   decoded: DecodedChunk,
 ): { min: number; max: number } | null {
   if (!decoded.intensity) return null;
-  // The same p2–p98 window the static intensity mode paints against.
-  const r = intensityWindow(decoded.intensity, decoded.pointCount);
+  // The same p2–p98 window the static intensity mode paints against, with
+  // the points the file marks as missing left out.
+  const r = intensityWindow(decoded.intensity, decoded.pointCount, decoded.attributeInvalid);
   return { min: r.min, max: r.max };
 }
 
@@ -214,7 +217,8 @@ export function streamingNodeColors(
       // space (the same room the static-cloud path uses) then quantise
       // back to Uint8 for the streaming colour buffer. The renderer's
       // sRGB / linear convention upstream stays unchanged.
-      if (!rgbAppearance) return src;
+      // A colour the file marks as missing is drawn grey, as for a local file.
+      if (!rgbAppearance) return maskInvalid(src, decoded.attributeInvalid, ATTR_COLOUR_INVALID);
       const len = src.length;
       // Grow the reusable scratch buffers if the current node is
       // bigger than any seen so far. Reuse the head otherwise.
@@ -239,15 +243,14 @@ export function streamingNodeColors(
       }
       // The InstancedBufferAttribute upload copies the bytes — the
       // shared buffer is safe to reuse for the next node.
-      return out.subarray(0, len);
+      return maskInvalid(out.subarray(0, len), decoded.attributeInvalid, ATTR_COLOUR_INVALID);
     }
     case 'intensity':
       if (!decoded.intensity) return channelAbsentColors(n);
-      return colorByIntensity(
-        decoded.intensity,
-        n,
-        ranges.minIntensity,
-        ranges.maxIntensity,
+      return maskInvalid(
+        colorByIntensity(decoded.intensity, n, ranges.minIntensity, ranges.maxIntensity),
+        decoded.attributeInvalid,
+        ATTR_INTENSITY_INVALID,
       );
     case 'classification':
       if (!decoded.classification) return channelAbsentColors(n);

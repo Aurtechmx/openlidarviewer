@@ -15,6 +15,9 @@ import { t } from '../src/simulation/flowPulse/watershed/watershedStrings';
 import { buildValley, type Valley } from './support/watershedValley';
 import { encodeStoredPng } from './support/storedPng';
 import { spyPdf, type PdfSpy } from './support/pdfSpy';
+import { FLOW_PULSE_DEFAULTS, runFlowPulse } from '../src/simulation/flowPulse/flowPulseRunner';
+import { buildWatershedReportModel } from '../src/simulation/flowPulse/watershed/watershedReportModel';
+import { FLOW_PROJECTED_SCALE, FLOW_TEST_IDENTITY, flowDtmOf } from './helpers/flowFixtures';
 
 const FONT_DIR = join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts');
 const fromDisk = async (name: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(FONT_DIR, name)));
@@ -87,11 +90,14 @@ describe('drawMapPage', () => {
     const { s } = await render(v, false);
     expect(s.images).toHaveLength(1);
     const img = s.images[0]!;
+    // The frame is cropped to the grid: the image keeps the ground's aspect and sits centred in the text column.
     const groundAspect = (g.cols * g.cellMetresX) / (g.rows * g.cellMetresY);
-    expect(img.width / img.height).toBeCloseTo(groundAspect, 1);
+    expect(img.width / img.height).toBeGreaterThanOrEqual(groundAspect * 0.98);
+    expect(img.width / img.height).toBeLessThanOrEqual(groundAspect * 1.02);
     const { width } = img.page.getSize();
-    expect(img.x).toBeGreaterThanOrEqual(60);
-    expect(img.x + img.width).toBeLessThanOrEqual(width - 30);
+    expect(img.x).toBeGreaterThanOrEqual(60 - 0.5);
+    expect(img.x + img.width).toBeLessThanOrEqual(width - 30 + 0.5);
+    expect(img.x - 60).toBeCloseTo(width - 30 - (img.x + img.width), 0);
     noTextOffPage(s);
   });
 
@@ -123,6 +129,26 @@ describe('drawMapPage', () => {
     const out = smoothLine(square, true, 1);
     const maxDev = Math.max(...out.map(([x, y]) => Math.min(Math.abs(x), Math.abs(100 - x), Math.abs(y), Math.abs(100 - y))));
     expect(maxDev).toBeLessThan(0.5);
+  });
+
+  it('lists a hollow in the legend when its cells reach the window though its seed cell does not', async () => {
+    // A tall valley down column 10 falling toward row 0, with a trench at rows
+    // 2-12 and the outlet at row 11. The window starts near row 5, so the
+    // trench's seed cell at row 2 lies outside it while rows 5-12 lie inside.
+    const W = 20, H = 60;
+    const dtm = flowDtmOf(Array.from({ length: H }, (_, r) => Array.from({ length: W }, (_, c) => (
+      c === 10 && r >= 2 && r <= 12 ? 3 : 10 + r + 0.5 * Math.abs(c - 10)
+    ))));
+    const result = runFlowPulse(dtm, FLOW_PROJECTED_SCALE, { ...FLOW_PULSE_DEFAULTS }, FLOW_TEST_IDENTITY);
+    if (!result.ok) throw new Error(result.reason);
+    const model = buildWatershedReportModel({
+      result, dtm, outlets: [{ cell: 11 * W + 10, label: 'C1', snappedFromCell: null }], language: 'en', title: 'Trench',
+      thresholdM2: 10, verticalToMetres: 1, originZ: null, crsName: null, generatedAt: new Date('2026-10-25T12:00:00Z'),
+      software: 'OpenLiDARViewer test', sourceSha256: null,
+    });
+    expect(model.sections[0]!.depressions.map((d) => d.seedCell)).toEqual([2 * W + 10]);
+    const { s } = await render({ dtm, result, model }, true);
+    expect(s.texts.map((x) => x.text)).toContain(t('en', 'map.legend.depression'));
   });
 
   it('gives byte-identical output for the same input', async () => {

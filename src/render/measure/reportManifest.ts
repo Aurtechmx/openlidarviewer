@@ -16,9 +16,9 @@
  * says the digest agrees with the contents, which catches an accidental edit
  * made without recomputing it. It proves nothing more: anyone who edits a
  * figure can recompute the digest, so it is a self-consistency check, not a
- * signature. It does not say who produced the report, and the verifier never
- * compares `sourceSha256` against a source file, so it does not prove the
- * report came from that file either. The legacy FNV-1a digest is weaker still,
+ * signature. It does not say who produced the report. The verifier compares
+ * `sourceSha256` with a source file only when the reader picks one, and a
+ * match says only that the file's bytes have that SHA-256. The legacy FNV-1a digest is weaker still,
  * and `verifyReport` reports an FNV-1a match as a checksum match only. The `digestAlgorithm` field
  * names the algorithm so the output is self-describing; a caller may inject the
  * older `fnv1a` checksum for a fast, non-cryptographic digest.

@@ -7,10 +7,9 @@ records how far apart the two measurements are.
 
 This is a property of the capture. It is not a measurement of any software, this
 project's included, and it is not an accuracy figure: neither flight is truth,
-and no surveyed ground control exists for either. What it bounds is how much of
-a single-flight product can be attributed to the ground rather than to the
-flight that observed it. Nothing here is registered as evidence for any claim.
-Whether it ever is, is not this record's decision.
+and no surveyed ground control exists for either. It bounds how much of a
+single-flight product can be attributed to the ground rather than to the flight
+that observed it. Nothing here is registered as evidence for any claim.
 
 ## The data
 
@@ -28,8 +27,8 @@ Their starts are 961.6 s apart. Source: Zenodo 10.5281/zenodo.13864073, CC BY
 4.0. The clouds are not committed; `reference-runs.json` pins them by digest.
 
 Both files carry `Classification = 0`, `NumberOfReturns = 0` and
-`ScanAngleRank = 0` for every point. Ground had to be derived, and neither scan
-geometry nor a published classification was available to lean on.
+`ScanAngleRank = 0` for every point, so ground was derived with no scan geometry
+or published classification to use.
 
 ## What overlaps
 
@@ -40,16 +39,14 @@ by both.
 The shared ground is a narrow diagonal corridor along the mutual edge of the two
 swaths, running up a wooded hillside whose slope over the compared cells has a
 median of 14.9° and a 95th percentile of 33.0°. That corridor is the outer
-margin of each flight's coverage, where incidence angles are worst in both. The
-only place these two flights can be compared is the place each of them is
-weakest.
+margin of each flight's coverage, where incidence angles are worst in both, so
+the only ground the two flights share is where each of them is weakest.
 
 ## Cell size: 1.0 m
 
-Measured, not assumed. After ground classification each flight leaves 19.0 (A)
-and 17.3 (B) ground returns per covered square metre. Running the same rules at
-four cell sizes, with the return floor scaled by area so it means the same
-thing:
+After ground classification each flight leaves 19.0 (A) and 17.3 (B) ground
+returns per covered square metre. The same rules at four cell sizes, with the
+return floor scaled by area:
 
 | cell | shared cells | median ground returns, A / B | comparable cells |
 |---|---|---|---|
@@ -65,9 +62,9 @@ and 11.
 
 Each cell's elevation is a plane fitted to that flight's ground returns and
 evaluated at the cell centre, not the cell mean. On a 30° slope two flights that
-happened to sample opposite halves of a cell differ by about 0.2 m for no reason
-but where their points landed. The plane removes that, and its residual is what
-the exclusion rule tests.
+sampled opposite halves of a cell would differ by about 0.2 m from point
+placement alone; the plane removes that, and its residual is what the exclusion
+rule tests.
 
 ## Exclusion rule, and what it cost
 
@@ -81,11 +78,10 @@ the exclusion rule tests.
 That leaves 1,723 comparable cells, 16.3 % of the shared ones.
 
 E1 and E3 remove cells where one flight only clipped a corner, or the edge of
-the overlap. E2 is the vegetation and structure rule: on a wooded hillside
-carrying standing masonry, a cell whose "ground" returns will not lie on a plane
-is a cell where the ground is not what was measured. Every rule reads one flight
-at a time and none of them sees the difference, so nothing here selects for
-agreement.
+the overlap. E2 is the vegetation and structure rule: on a wooded hillside with
+standing masonry, "ground" returns that do not lie on a plane were not measured
+on the ground. Every rule reads one flight at a time and none sees the
+difference, so nothing here selects for agreement.
 
 ## The difference, B minus A
 
@@ -107,7 +103,7 @@ constant vertical offset is not the dominant term, and an RMS quoted on its own
 would misdescribe this data.
 
 The remaining 2.104 m is not noise either. Subtracting a running local median
-leaves progressively less:
+leaves less the shorter the window:
 
 | window | residual sd | residual NMAD |
 |---|---|---|
@@ -117,15 +113,15 @@ leaves progressively less:
 | 41 m | 1.100 | 0.726 |
 
 The two surfaces agree to about 0.26 m (NMAD) over ten metres and drift apart
-over hundreds. What separates them is a long-wavelength vertical field, not a
-step and not white noise, which is the signature of two independent trajectory
+over hundreds. They are separated by a long-wavelength vertical field, neither a
+step nor white noise, which is the signature of two independent trajectory
 solutions rather than of ranging error.
 
 ## Co-registration
 
-Not assumed. If B is A shifted horizontally by **s**, then `dz = s · grad(z)`,
-so regressing the difference on the terrain gradient reads the shift off
-directly and its constant is the vertical offset.
+If B is A shifted horizontally by *s*, then `dz = s · grad(z)`, so regressing
+the difference on the terrain gradient gives the shift, and its constant is the
+vertical offset.
 
 Over the whole field that fit returns a vertical offset of +1.701 m
 [1.578, 1.835] and an apparent shift of −1.737 m east [−2.185, −1.299] and
@@ -133,11 +129,10 @@ Over the whole field that fit returns a vertical offset of +1.701 m
 resamples. It explains 4.7 % of the variance. The correlations behind it are
 weak: −0.187 with `dz/dx`, −0.128 with `dz/dy`, −0.118 with slope.
 
-That fit cannot be taken at face value. In a corridor this narrow, running
-straight up the fall line, the terrain gradient and the position along the
-corridor are close to the same variable, so a long-wavelength vertical field is
-free to arrive dressed as a horizontal shift. Repeating the fit on the
-difference after the local median is removed separates the two, because a real
+In a corridor this narrow, running straight up the fall line, the terrain
+gradient and the position along the corridor are close to the same variable, so
+a long-wavelength vertical field can appear as a horizontal shift. Repeating the
+fit after the local median is removed separates the two, because a real
 planimetric offset survives detrending and a warp does not:
 
 | window | east shift (95 % CI) | north shift (95 % CI) | R² |
@@ -147,12 +142,10 @@ planimetric offset survives detrending and a warp does not:
 | 25 m | −0.003 [−0.217, +0.216] | −0.005 [−0.208, +0.162] | 0.000003 |
 | 41 m | −0.018 [−0.275, +0.282] | −0.006 [−0.254, +0.212] | 0.00002 |
 
-The metre-scale shift disappears.
-
-What survives is a bound. No horizontal misregistration is resolvable above
-about 0.25 m, and the slope correlation in the raw fit is the vertical field
-showing through the terrain rather than planimetry. The disagreement between
-these two flights is vertical.
+The metre-scale shift disappears after detrending. No horizontal
+misregistration is resolvable above about 0.25 m, and the slope correlation in
+the raw fit is the vertical field showing through the terrain rather than
+planimetry. The disagreement between these two flights is vertical.
 
 ## Controls
 
@@ -174,10 +167,9 @@ matched figure is the last row rather than the first. Against 0.492 m the two
 flights disagree by roughly five times, not by the ten times a comparison
 against the 227 s figure would suggest.
 
-What the control does establish is that the machinery is not manufacturing the
-difference, and that a gap of this size within one flight does not reach 2.36 m.
-What separates the two cases is a second trajectory solution, which the
-within-flight pairs do not have.
+The control shows that the processing does not manufacture the difference, and
+that a gap of this size within one flight does not reach 2.36 m. The two cases
+differ by a second trajectory solution, which the within-flight pairs lack.
 
 Four ways of turning points into a surface, over the identical 1,723 cells:
 
@@ -195,8 +187,8 @@ Decoders were checked too. laspy's `Laszip` (C++ LASzip), `Lazrs` and
 `LazrsParallel` (one Rust codebase, threaded two ways) return byte-identical
 points, and PDAL's own reader agrees on counts and extrema to 6 × 10⁻¹¹ m.
 `LazrsParallel` is laspy's default and shares its upstream with WhiteboxTools,
-which is why WhiteboxTools was not used here as a second opinion on anything
-downstream of a decode.
+so WhiteboxTools was not used as an independent check on anything downstream of
+a decode.
 
 ## Tools
 
@@ -208,9 +200,9 @@ output digests, is in `reference-runs.json`; the six PDAL pipelines are in
 recorded command lines stand in for an image digest.
 
 `filters.smrf` refuses a file whose `NumberOfReturns` is zero. The pipelines
-assign `NumberOfReturns = ReturnNumber` first, which makes every return its own
-last return. That invents nothing, because the file never recorded a pulse's
-return count, so the effect is to use all returns. It is applied identically to
+first assign `NumberOfReturns = ReturnNumber`, which makes every return its own
+last return. The file never recorded a pulse's return count, so this invents
+nothing and has the effect of using all returns. It is applied identically to
 both flights.
 
 ## Files
@@ -229,7 +221,7 @@ It does not say either flight is right.
 
 It does not transfer to another site, another sensor, another overlap geometry,
 or to the interior of a swath rather than its edge. It is one pair of flights
-over 1,723 square metres of one wooded hillside. The finding that travels
+over 1,723 square metres of one wooded hillside. The result that transfers
 furthest is the shape of the disagreement rather than its size: a metre-scale
 vertical field varying over hundreds of metres, under a decimetre of
 short-range scatter, with no resolvable horizontal component.

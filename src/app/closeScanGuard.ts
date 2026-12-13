@@ -14,6 +14,7 @@
 
 import { openConfirmChoice, type ConfirmChoice, type ConfirmOptions } from '../ui/Modal';
 import { describeClassEdits, keepClassEditsLine } from './classEditLayers';
+import { classChangesLeftOutLine, classChangesLeftOutOfLastSave } from './session/classChanges';
 
 /** What closing would discard, as counts and flags read from the owners. */
 export interface DiscardableWork {
@@ -26,6 +27,8 @@ export interface DiscardableWork {
   readonly classEditLayers?: readonly string[];
   /** Ready results held by the Analyse, Observatory, lab and findings owners. */
   readonly results: number;
+  /** An annotation card with unsaved changes is open. The session file does not hold it. */
+  readonly draft?: boolean;
 }
 
 export interface CloseScanGuardDeps {
@@ -36,6 +39,8 @@ export interface CloseScanGuardDeps {
   saveSession?(): Promise<boolean>;
   /** Tell the user the save did not happen and the scan is still open. */
   onSaveFailed?(): void;
+  /** Tell the user why a saved session did not let the scan close. */
+  notify?(message: string): void;
   /** The shared confirm dialog; replaceable in tests. */
   confirm?(opts: ConfirmOptions): Promise<ConfirmChoice>;
 }
@@ -44,7 +49,7 @@ const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n =
 
 /** Whether any kind of discardable work exists. */
 export function hasDiscardableWork(w: DiscardableWork): boolean {
-  return w.measurements > 0 || w.annotations > 0 || w.views > 0 || w.classEdits || w.results > 0;
+  return w.measurements > 0 || w.annotations > 0 || w.views > 0 || w.classEdits || w.results > 0 || w.draft === true;
 }
 
 /** One line naming what closing discards. */
@@ -55,6 +60,7 @@ export function describeDiscardableWork(w: DiscardableWork): string {
   if (w.views) parts.push(plural(w.views, 'saved view'));
   if (w.classEdits) parts.push(describeClassEdits(w.classEditLayers ?? []));
   if (w.results) parts.push(plural(w.results, 'computed result'));
+  if (w.draft) parts.push('an unsaved annotation edit');
   return parts.join(', ');
 }
 
@@ -72,11 +78,12 @@ export function createCloseScanGuard(deps: CloseScanGuardDeps): () => Promise<bo
       deps.close();
       return true;
     }
-    // The session file stores measurements, annotations and saved views, nothing else.
-    const storable = work.measurements > 0 || work.annotations > 0 || work.views > 0;
+    // The session file stores measurements, annotations, saved views and a loaded scan's class changes.
+    const counted = work.measurements > 0 || work.annotations > 0 || work.views > 0;
+    const storable = counted || work.classEdits;
     const save = storable ? deps.saveSession : undefined;
     const lines = [`Closing the scan discards ${describeDiscardableWork(work)}.`];
-    if (storable) lines.push(save ? 'Save the session first to keep your measurements, annotations and views.' : 'This cannot be undone.');
+    if (counted) lines.push(save ? 'Save the session first to keep your measurements, annotations and views.' : 'This cannot be undone.');
     if (work.classEdits) lines.push(keepClassEditsLine(work.classEditLayers ?? []));
     if (work.results > 0 && !storable) lines.push('Computed results can be recomputed by running the analysis again.');
     if (!storable && !work.classEdits && work.results === 0) lines.push('This cannot be undone.');
@@ -87,13 +94,20 @@ export function createCloseScanGuard(deps: CloseScanGuardDeps): () => Promise<bo
       confirmTip: 'Close the scan and discard this work.',
       cancelLabel: 'Cancel',
       cancelTip: 'Keep the scan open and leave everything as it is.',
+      risk: true,
       ...(save ? { alternateLabel: 'Save session first', alternateTip: 'Download the session file, then close the scan.' } : {}),
     });
     if (choice === 'cancel') return false;
     if (choice === 'alternate' && save) {
       let saved = false;
-      try { saved = (await save()) === true; } catch { saved = false; }
+      let why: string | null = null;
+      try { saved = (await save()) === true; } catch (err) { saved = false; why = err instanceof Error && err.message ? err.message : null; }
+      // A save that failed with a reason says it, and the scan stays open.
+      if (!saved && why && deps.notify) { deps.notify(`Session not saved. The scan is still open. ${why}`); return false; }
       if (!saved) { deps.onSaveFailed?.(); return false; }
+      // The save was meant to keep the class changes; when it could not hold them, nothing closes.
+      const leftOut = work.classEdits ? classChangesLeftOutOfLastSave() : [];
+      if (leftOut.length > 0) { deps.notify?.(classChangesLeftOutLine(leftOut)); return false; }
     }
     deps.close();
     return true;

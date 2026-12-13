@@ -26,6 +26,11 @@
  *   node scripts/run-gates.mjs --stop-before=test:smoke   # run only the steps before it
  *   node scripts/run-gates.mjs --only-group=static        # run one group
  *   node scripts/run-gates.mjs --list          # print the serial order and exit
+ *   node scripts/run-gates.mjs --help          # print this usage and exit
+ *
+ * Any other argument, or a value flag given without a value, stops the run
+ * before a step starts. A mistyped flag used to be ignored, and the whole
+ * chain ran in place of the part asked for.
  */
 
 import { spawn } from 'node:child_process';
@@ -41,6 +46,31 @@ const TAIL_LINES = 40;
 const EVIDENCE_LINE = /^(GATE (TALLY|STAGE) .*|\s*[⚠✓]\s+\S*\s*index\s+\d+\s*KiB\s*\/\s*\d+\s*KiB.*)$/;
 
 const args = process.argv.slice(2);
+
+const USAGE = `Usage: node scripts/run-gates.mjs [options]
+
+  --serial              run one step at a time, in chain order
+  --jobs=<n>            parallel pool size (default min(8, cores))
+  --stop-before=<step>  run only the steps before <step>
+  --only-group=<group>  run the steps of one group
+  --list                print the selected steps and exit
+  --help                print this usage and exit`;
+
+const SWITCHES = new Set(['--serial', '--list', '--help', '-h']);
+const VALUED = ['jobs', 'stop-before', 'only-group'];
+for (const a of args) {
+  if (SWITCHES.has(a)) continue;
+  const name = VALUED.find((n) => a === `--${n}` || a.startsWith(`--${n}=`));
+  if (name && a.length > name.length + 3) continue;
+  console.error(name ? `run-gates: --${name} needs a value, as --${name}=<value>` : `run-gates: unknown argument ${a}`);
+  console.error(USAGE);
+  process.exit(2);
+}
+if (args.includes('--help') || args.includes('-h')) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
 const flag = (name) => args.includes(`--${name}`);
 const opt = (name) => args.find((a) => a.startsWith(`--${name}=`))?.split('=').slice(1).join('=');
 

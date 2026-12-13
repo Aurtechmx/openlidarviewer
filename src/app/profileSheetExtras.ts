@@ -31,10 +31,12 @@ import type { ProfileProvenance } from '../render/measure/profileProvenance';
 import type { ContourFeatureModel } from '../terrain/contour/contourFeatureModel';
 import { ownerIdsOf, type OwnedItem } from './measurementOwnership';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
+import { supportAlong, supportBasis } from '../terrain/surface/groundSupport';
 import { annotationToMapXY } from '../render/measure/annotationMapProjection';
+import { sheetReliefFromDtm } from '../export/sheetKit/contourSheetModel';
 
 /** Most returns put on a sheet; a denser corridor is thinned evenly. */
-export const MAX_SHEET_RETURNS = 400_000;
+const MAX_SHEET_RETURNS = 400_000;
 
 /** A fresh terrain analysis of one scan, and the up axis its grid is drawn in. */
 export interface ProfileTerrainRef {
@@ -43,7 +45,7 @@ export interface ProfileTerrainRef {
 }
 
 /** The raw-to-sheet conversion read off a sample pair: chainage × f, (height + datum) × vf. */
-export interface SampleFrame {
+interface SampleFrame {
   readonly f: number;
   readonly vf: number;
   readonly datum: number;
@@ -97,7 +99,7 @@ export function returnsAgree(chainageM: ArrayLike<number>, heightM: ArrayLike<nu
 /** Why a profile's returns are left off the sheet. */
 export const RETURNS_NOT_READ = 'not drawn: a scan this profile was sampled from is hidden or closed';
 export const RETURNS_UNRECORDED = 'not drawn: the profile does not record which of the open scans it was sampled from';
-export const RETURNS_OFF_LINE = 'not drawn: the returns read now do not lie along the sampled line';
+const RETURNS_OFF_LINE = 'not drawn: the returns read now do not lie along the sampled line';
 
 /**
  * The section slots holding returns of the scans the profile was sampled from,
@@ -108,7 +110,7 @@ export const RETURNS_OFF_LINE = 'not drawn: the returns read now do not lie alon
  * that is not open. A stream recorded as "streaming" counts only for work that
  * names no scan. With no record at all, the one open scan is the source.
  */
-export function recordedSlots(
+function recordedSlots(
   m: OwnedItem,
   provenance: ProfileProvenance | undefined,
   section: Pick<ProfileSectionResult, 'sources' | 'streamingSourceId'>,
@@ -319,9 +321,10 @@ export async function profileSheetExtras(
     returnsNote,
     station,
     plan: {
-      relief: { cols: t.dtm.cols, rows: t.dtm.rows, cellSize: t.dtm.cellSizeM, originX: t.dtm.originH1, originY: t.dtm.originH2, z: t.dtm.z, coverage: t.dtm.coverage },
+      relief: sheetReliefFromDtm(t.dtm),
       a: [a.x, a.y], b: [b.x, b.y], unitToMetres: frame.f, corridorM: summary.profileCorridorWidthM ?? null, contours: t.model,
     },
     indexCrossings,
+    support: supportAlong(t.dtm, [a.x, a.y], [b.x, b.y]).map((q) => ({ ...q, partial: supportBasis(t.dtm) !== 'full' })),
   };
 }

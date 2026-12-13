@@ -101,9 +101,9 @@ test('P1: save, reload, reopen: camera, measurement and plane come back; the fil
   });
 });
 
-test('P1: saving a session with class edits warns that the edits are not stored', async ({ page }, info) => {
-  // J8-CLASS: the session file stores the class filter, not per-point classes
-  // (sessionSnapshot.ts). Save session says so, and points to a LAS export.
+test('P1: saving a session with class edits says the edits are stored', async ({ page }, info) => {
+  // J8-CLASS: the session file stores a loaded scan's class changes
+  // (app/session/classChanges.ts). Save session says so.
   test.setTimeout(120_000);
   const j = startJourney(page, info, 'j8');
   const survey = await buildSurveyLas14();
@@ -117,10 +117,11 @@ test('P1: saving a session with class edits warns that the edits are not stored'
     expect(n).toBeGreaterThan(survey.count / 2);
     expect(await page.evaluate(() => (window as unknown as { __OLV_TEST_API__: { classAt: (i: number) => number } }).__OLV_TEST_API__.classAt(1))).toBe(6);
   });
-  await j.step('save the session: the warning names the loss and the way to keep the edits', async () => {
+  await j.step('save the session: the notice says the class changes are in the file', async () => {
     await saveSession(page);
     await expect(page.locator('.olv-lasso-toast-msg')).toContainText('Session saved: ', { timeout: 5_000 });
-    await expect(page.locator('.olv-lasso-toast-msg')).toContainText(SESSION_CLASS_EDITS_NOT_STORED);
+    await expect(page.locator('.olv-lasso-toast-msg')).toContainText('Class changes on survey-14.las are stored in it and return when the same file is opened the same way.');
+    await expect(page.locator('.olv-lasso-toast-msg')).not.toContainText(SESSION_CLASS_EDITS_NOT_STORED);
   });
 });
 

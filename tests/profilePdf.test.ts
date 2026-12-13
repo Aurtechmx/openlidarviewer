@@ -18,6 +18,7 @@ import {
   scaleProfileSamples,
 } from '../src/render/measure/profileSummary';
 import { computeCivilProfileStats } from '../src/render/measure/civilProfileStats';
+import { formatElevation } from '../src/render/measure/format';
 import {
   buildDerivedSurfaceLegend,
   type DerivedSurfaceSource,
@@ -262,6 +263,8 @@ describe('the derived series is named as the legend names it', () => {
       samples,
       percentile: 25,
       corridorHalfWidthM: 12.5,
+      // The sheet prints the width as it prints its other lengths.
+      formatLength: (m) => formatElevation(m, 'metric'),
       sources: SOURCES,
       excludedClasses: NON_GROUND_CLASSES,
     });
@@ -363,6 +366,23 @@ describe('the sheet carries the provenance a reader of the file cannot see', () 
     expect(text).toContain('Total accepted returns: 3.');
     expect(text).toContain('Sources read');
     expect(text).toContain('2 (2 contributing)');
+  });
+
+  it('names codes an earlier build changed as of unknown origin, never derived or producer', async () => {
+    const record = provenanceOf([{ layerId: 'urn:layer:old', displayName: 'Old export', classification: 'origin-unknown' }], [0, 0]);
+    const text = drawnPdfProse(
+      await buildProfilePdf({ name: 'Unknown origin', samples: ramp(16), generatedAt: FIXED_DATE, provenance: record }),
+    );
+    // The source row names the origin as unknown, not derived and not producer.
+    expect(text).toContain('urn:layer:old Old export origin unknown static');
+    expect(text).toContain('Classification provenance: classification of unknown origin');
+    expect(text).not.toContain('OLV-derived');
+    const legend = buildDerivedSurfaceLegend({ samples: ramp(4), sources: [{ classification: 'origin-unknown', read: 'static' }] });
+    expect(legend.lines.join(' ')).toContain('classification of unknown origin');
+    expect(legend.lines.join(' ')).not.toContain('OLV-derived');
+    expect(legend.lines.join(' ')).not.toContain('producer classification');
+    // Class exclusion still applies: the codes are present, only their origin is unknown.
+    expect(legend.exclusionScope).toBe('every-source');
   });
 
   it('states the read scope from the record, not a default', async () => {
@@ -555,6 +575,8 @@ describe('unit system (v0.4.5, B9) — the sheet honours the active toggle end-t
     expect(text.replace(/\s+/g, '')).toContain('ELEV(ft)');
     expect(text).toContain('328.08');
     expect(text).toContain('GRADE = SLOPE FROM CURRENT STATION TO NEXT STATION');
+    // A US survey foot file differs by 2 ppm, so the notes name the foot.
+    expect(text.replace(/\s+/g, ' ')).toContain('Imperial values are in international feet (1 ft = 0.3048 m).');
   });
 
   it('metric stays the default sheet when no unit system is passed', async () => {
@@ -569,6 +591,7 @@ describe('unit system (v0.4.5, B9) — the sheet honours the active toggle end-t
     expect(text).toContain('Chainage (station km+m)');
     expect(text.replace(/\s+/g, '')).toContain('ELEV(m)');
     expect(text).not.toContain('Elevation (ft)');
+    expect(text).not.toContain('international feet');
   });
 });
 

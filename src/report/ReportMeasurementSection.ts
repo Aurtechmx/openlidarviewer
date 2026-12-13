@@ -34,7 +34,7 @@ import {
 // polygon reads the same units in the PDF report as on the overlay — the same
 // surface that produced it. Length and volume keep this module's own
 // cm/ha-free report conventions; only area was drifting (acre vs sq ft).
-import { formatArea, formatVolumeNumber, displayDecimals, volumeCaveatClauses, volumeFiguresWithheld, volumeWithheldClause } from '../render/measure/format';
+import { formatArea, formatGrade, formatLengthInBandOf, formatLengthsInSharedUnit, formatVolumeNumber, displayDecimals, volumeCaveatClauses, volumeFiguresWithheld, volumeWithheldClause, PROFILE_PICKED_POINTS } from '../render/measure/format';
 // The headline VALUES come from the one shared metrics function every other
 // surface (live panel, CSV, GeoJSON, KML, integrity) uses, so the PDF can never
 // diverge again — it was its own second engine that assumed X/Y horizontal +
@@ -44,7 +44,9 @@ import { formatArea, formatVolumeNumber, displayDecimals, volumeCaveatClauses, v
 import {
   areaWithheldNote,
   boxVolumeWithheldNote,
+  footprintWithheldNote,
   measurementMetrics,
+  withCheckedVolumes,
   reducedSampleCaveat,
   supportVerdict,
   refusalNote,
@@ -103,6 +105,21 @@ function formatLinear(metres: number, system: UnitSystem, verified = true): stri
   if (metres >= 1) return `${metres.toFixed(displayDecimals(metres, 2, 4))} m`;
   const cm = metres * 100;
   return `${cm.toFixed(displayDecimals(cm, 1, 4))} cm`;
+}
+
+/**
+ * A profile's height change as its headline states it: signed, in the unit
+ * and at the decimals of the 3D length beside it. A change that rounds to zero
+ * carries no sign.
+ */
+function signedDrop(vertical: number | undefined, length: number | undefined, system: UnitSystem, verified: boolean): string {
+  if (vertical == null || !Number.isFinite(vertical)) return '—';
+  const magnitude = Math.abs(vertical);
+  const text = verified && length != null && Number.isFinite(length)
+    ? formatLengthsInSharedUnit([length, magnitude], system)[1]!
+    : formatLinear(magnitude, system, verified);
+  if (!/[1-9]/.test(text.split(' ')[0]!)) return text;
+  return `${vertical < 0 ? '−' : '+'}${text}`;
 }
 
 /**
@@ -184,7 +201,7 @@ function computeValue(
       // Three outcomes: a finite grade, a genuinely vertical pair (grade omitted
       // but the geometry ran, so `rise_m` is present), or a degenerate/incomplete
       // measurement (nothing computed) which must read "—", not "vertical".
-      if (mm.grade_pct != null) return `${mm.grade_pct.toFixed(2)}%`;
+      if (mm.grade_pct != null) return formatGrade(mm.grade_pct);
       return mm.rise_m != null ? 'vertical' : '—';
     case 'box':
       if (mm.volume_m3 != null) return formatVolume(mm.volume_m3, system, verified);
@@ -192,10 +209,13 @@ function computeValue(
     case 'volume': {
       // The caveat clauses come from the builder the panel also uses
       // (volumeCaveats); the figures are formatted here.
-      if (mm.area_m2 == null) return '—';
-      const area = formatAreaHonest(mm.area_m2, system, verified);
+      // A footprint that is no simple plan ring has no area, and its cut/fill
+      // figures are withheld beside the reason.
+      const footprint = mm.area_m2 == null ? footprintWithheldNote(m, up, unitToMetres, verticalToMetres) : undefined;
+      if (mm.area_m2 == null && !footprint) return '—';
+      const area = mm.area_m2 != null ? formatAreaHonest(mm.area_m2, system, verified) : footprint!;
       const v = m.volume;
-      if (!v) return `${area} footprint · cut/fill —`;
+      if (!v) return footprint ? `${area} · cut/fill —` : `${area} footprint · cut/fill —`;
       if (volumeFiguresWithheld(v) || mm.cut_m3 == null) {
         return `${area} · ${volumeWithheldClause(v)}`;
       }
@@ -279,14 +299,20 @@ function buildProfileExtras(
   const verticalWithheld = steps !== null && unresolvedMetricKeys(m, up, f, vf, steps).includes('vertical_m');
   const fmtM = (v: number | undefined): string =>
     v != null ? formatLinear(v, system, verified) : '—';
+  // These are read between the picked points, and the line says so: the
+  // slopes line below reads the sampled surface, so the two grades can differ.
   const summaryLine =
     `Horizontal ${fmtM(mm.horizontal_m)} · ` +
     `3D ${fmtM(mm.length_m)} · ` +
-    `Δh ${fmtM(mm.vertical_m != null ? Math.abs(mm.vertical_m) : undefined)} · ` +
-    `${mm.grade_pct != null ? `${mm.grade_pct.toFixed(2)}%` : '—'} grade`;
+    `Δh ${signedDrop(mm.vertical_m, mm.length_m, system, verified)} · ` +
+    `${mm.grade_pct != null ? formatGrade(mm.grade_pct).replace(/^-/, '−') : '—'} grade · ` +
+    PROFILE_PICKED_POINTS.toLowerCase();
 
+  // One unit for the whole list, set by the last station, so station 0 does
+  // not read in centimetres beside metres (the panel's banded formatter).
+  const lastChainage = stations[stations.length - 1].chainage * f;
   const stationsLine = stations
-    .map((s) => formatLinear(s.chainage * f, system, verified))
+    .map((s) => (verified ? formatLengthInBandOf(s.chainage * f, lastChainage, system) : formatLinear(s.chainage * f, system, verified)))
     .join(' · ');
 
   const signPrefix = (v: number): string => (v >= 0 ? '+' : '');
@@ -302,7 +328,7 @@ function buildProfileExtras(
     const reason = samples
       ? 'no finite samples along the section.'
       : 'no point-cloud samples attached to this profile.';
-    slopeLine = `Slope summary unavailable — ${reason}`;
+    slopeLine = `Slope summary unavailable: ${reason}`;
   }
 
   // The renderer self-normalises, so the absolute units are immaterial to the
@@ -323,7 +349,7 @@ function buildProfileExtras(
     stationInterval: `Station interval ${formatLinear(interval * f, system, verified)} (${stations.length} stations)`,
     slopeSummary: slopeLine,
     coverageCaveat: m.profileChartResidentOnly
-      ? 'Resident-node analysis only — profile may refine as streaming loads.'
+      ? 'Resident-node analysis only: profile may refine as streaming loads.'
       : undefined,
     chart: !verticalWithheld && chart && chart.filter((s) => Number.isFinite(s.height)).length >= 2 ? chart : undefined,
   };
@@ -410,7 +436,7 @@ export function buildMeasurementRows(
 ): readonly ReportMeasurementRow[] {
   const f = Number.isFinite(unitToMetres) && unitToMetres > 0 ? unitToMetres : 1;
   const vf = Number.isFinite(verticalToMetres) && verticalToMetres > 0 ? verticalToMetres : f;
-  return measurements.map((m) => {
+  return withCheckedVolumes(measurements, worldUp, f, vf).map((m) => {
     const steps = positionSteps?.(m) ?? null;
     const unresolved = unresolvedNote(m, worldUp, f, vf, steps);
     const headlineUnresolved =

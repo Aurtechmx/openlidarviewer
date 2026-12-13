@@ -1,0 +1,648 @@
+/* 99y6-lit-track.css: the step track and the controls that go with it.
+
+   A track is a row or a column of round dots joined by a 2 px line. It is used
+   only where the work has a real order. The finished part of the line is lit;
+   one dot, the next step, pulses. Around it a panel has one bright button (the
+   go pill, or the beam pill for a final export); everything else is a quiet
+   text button or a chip. The DOM helpers are in src/ui/litTrack.ts and the tab
+   track is built by src/ui/tablist.ts.
+
+   Every colour is a token (01-tokens.css), so Field and High contrast follow
+   (03-theme-rails.css). State never rides on colour alone: a dot also changes
+   its glyph, its fill or its ring, and the element beside it carries the state
+   for assistive tech. Motion is the pulsing dot, the moving dashes of a running
+   line and the sheen on a hovered beam pill, and all three stop under
+   prefers-reduced-motion. Forced colours are handled in 99z-forced-colors.css.
+
+   The key cap that sits beside these controls is the existing .olv-key
+   (50-navigation-bar.css). A card of settings also has a slim switch, a
+   two-option text control and a slim slider (.olv-lt-switch, .olv-lt-pick,
+   .olv-lt-range). */
+
+/* ── Dot ──────────────────────────────────────────────────────────────────
+   Decoration (aria-hidden). The plain look is a step still ahead: a grey ring
+   round a number or an icon. --lt-dot-size is set by the context that holds
+   the dot (a small track, a tab); 32 px otherwise. */
+.olv-lt-dot {
+  box-sizing: border-box;
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: var(--lt-dot-size, 32px); height: var(--lt-dot-size, 32px);
+  border: 1.5px solid var(--lt-ring);
+  border-radius: 50%;
+  background: var(--panel);
+  background-origin: border-box;
+  color: var(--text-dim);
+  font: 600 var(--text-sm) / 1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.olv-lt-dot svg { width: 46%; height: 46%; stroke-width: 2.4; }
+/* Done: filled, with a tick. */
+.olv-lt-dot.is-done,
+.olv-lt-tab.is-lit > .olv-lt-dot {
+  border-color: transparent;
+  background-image: linear-gradient(135deg, var(--accent), var(--teal));
+  color: var(--on-accent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--lt-glow) 70%, transparent);
+}
+/* Next: a cyan ring that pulses. The only pulsing thing in a panel. */
+.olv-lt-dot.is-next {
+  border-color: var(--cyan);
+  background: var(--well);
+  color: var(--cyan);
+  animation: olv-lt-ping 1.8s infinite;
+}
+@keyframes olv-lt-ping {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--cyan) 60%, transparent); }
+  70% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--cyan) 0%, transparent); }
+  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--cyan) 0%, transparent); }
+}
+/* Here: where the reader is on a tab track. A steady double ring, no pulse. */
+.olv-lt-dot.is-here,
+.olv-lt-tab.is-active > .olv-lt-dot {
+  border: 2px solid var(--cyan);
+  background: var(--well);
+  color: var(--cyan);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--cyan) 22%, transparent);
+}
+/* Note: an amber ring round an exclamation mark. */
+.olv-lt-dot.is-note {
+  border-color: var(--caution);
+  background: var(--well);
+  color: var(--caution);
+}
+/* Optional: a dashed ring round a plus sign. */
+.olv-lt-dot.is-optional {
+  border-style: dashed;
+  color: var(--text-faint);
+}
+
+/* ── Line ─────────────────────────────────────────────────────────────────
+   Decoration (aria-hidden). Plain until the step before it is finished, lit
+   after, moving dashes while the step it leads into is running. */
+.olv-lt-line {
+  flex: 1 1 0;
+  min-width: 8px;
+  height: 2px;
+  margin-top: calc(var(--lt-dot-size, 32px) / 2 - 1px);
+  border-radius: 2px;
+  background: var(--hairline-strong);
+}
+.olv-lt-line.is-lit {
+  background: linear-gradient(90deg, var(--accent), var(--teal));
+  box-shadow: 0 0 8px var(--lt-glow);
+}
+.olv-lt-line.is-running {
+  background: repeating-linear-gradient(90deg, var(--cyan) 0 6px, transparent 6px 16px);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--lt-glow) 85%, transparent);
+  animation: olv-lt-run 0.7s linear infinite;
+}
+@keyframes olv-lt-run { to { background-position: 16px 0; } }
+@keyframes olv-lt-run-down { to { background-position: 0 16px; } }
+
+/* ── Horizontal track ─────────────────────────────────────────────────────
+   role="list" of steps (role="listitem"): a dot over its label, a line
+   between each pair. */
+.olv-lt-track {
+  display: flex; align-items: flex-start;
+  min-width: 0;
+}
+.olv-lt-track.is-small { --lt-dot-size: 24px; }
+.olv-lt-track.is-small .olv-lt-dot { font-size: var(--text-xs); }
+.olv-lt-step {
+  display: flex; flex-direction: column; align-items: center;
+  gap: var(--space-sm);
+  min-width: 44px;
+  color: var(--text);
+  text-align: center;
+}
+.olv-lt-label { font: 600 var(--text-xs) / 1.2 var(--font); }
+.olv-lt-step.is-done { color: var(--ice); }
+.olv-lt-step.is-later,
+.olv-lt-step.is-optional { color: var(--text-faint); }
+.olv-lt-step.is-note { color: var(--lt-note-ink); }
+
+/* ── Vertical rail ────────────────────────────────────────────────────────
+   .olv-lt-rail stacks stops. A stop is the dot with its line down on the
+   left and the stop's own content on the right. */
+.olv-lt-rail { display: flex; flex-direction: column; }
+.olv-lt-stop {
+  display: grid;
+  grid-template-columns: var(--lt-dot-size, 32px) minmax(0, 1fr);
+  column-gap: var(--space-xl);
+}
+.olv-lt-stop-mark { display: flex; flex-direction: column; align-items: center; }
+.olv-lt-stop-mark > .olv-lt-line {
+  flex: 1 1 auto;
+  width: 2px; min-width: 0;
+  height: auto; min-height: 14px;
+  margin: var(--space-xs) 0;
+}
+.olv-lt-stop-mark > .olv-lt-line.is-lit {
+  background: linear-gradient(180deg, var(--accent), var(--teal));
+}
+.olv-lt-stop-mark > .olv-lt-line.is-running {
+  background: repeating-linear-gradient(180deg, var(--cyan) 0 6px, transparent 6px 16px);
+  animation-name: olv-lt-run-down;
+}
+.olv-lt-stop-body {
+  display: flex; flex-direction: column;
+  gap: var(--space-lg);
+  min-width: 0;
+  padding: var(--space-xs) 0 var(--space-3xl);
+}
+.olv-lt-stop:last-child > .olv-lt-stop-body { padding-bottom: 0; }
+
+/* ── Tab track ────────────────────────────────────────────────────────────
+   A tablist whose tabs are the order of work (src/ui/tablist.ts, `track`).
+   Each tab is a dot holding its icon over its label. The line is drawn in two
+   halves by the dot's pseudo-elements, positioned against the tab: one from
+   the tab's left edge to its dot, one from its dot to its right edge. The
+   tabs sit edge to edge (no gap), so the halves of two neighbours meet at the
+   tab boundary and the line holds whatever width each tab takes. The halves
+   stay inside the tab, so a tab never reports overflow. The tabs before the current one (`is-lit`)
+   are filled and the line up to the current tab is lit; the current tab has
+   a steady double ring. A tab off the track (`is-off-track`) has a dot and no
+   line. */
+.olv-lt-tabs { gap: 0; }
+.olv-lt-tab {
+  --lt-tab-dot: 28px;
+  --lt-tab-pad: var(--space-xs);
+  --lt-tab-line-gap: var(--space-xs);
+  position: relative;
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
+}
+.olv-lt-tab > .olv-lt-dot { --lt-dot-size: var(--lt-tab-dot); }
+.olv-lt-tab > .olv-lt-dot svg { width: 54%; height: 54%; stroke-width: 1.8; }
+.olv-lt-tab-label { white-space: nowrap; }
+.olv-lt-tab:not(.is-off-track) > .olv-lt-dot::before,
+.olv-lt-tab:not(.is-off-track) > .olv-lt-dot::after {
+  content: "";
+  position: absolute;
+  top: calc(var(--lt-tab-pad) + var(--lt-tab-dot) / 2 - 1px);
+  height: 2px;
+  border-radius: 2px;
+  background: var(--hairline-strong);
+  pointer-events: none;
+}
+.olv-lt-tab:not(.is-off-track) > .olv-lt-dot::before {
+  left: 0;
+  right: calc(50% + var(--lt-tab-dot) / 2 + var(--lt-tab-line-gap));
+}
+.olv-lt-tab:not(.is-off-track) > .olv-lt-dot::after {
+  left: calc(50% + var(--lt-tab-dot) / 2 + var(--lt-tab-line-gap));
+  right: 0;
+}
+.olv-lt-tab.is-track-start > .olv-lt-dot::before,
+.olv-lt-tab.is-track-end > .olv-lt-dot::after { content: none; }
+/* Lit: the half after a finished tab's dot, and the half leading into a
+   finished or the current tab's dot. Together one blue to teal line. */
+.olv-lt-tab.is-lit > .olv-lt-dot::after {
+  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent), var(--teal)));
+  box-shadow: 0 0 8px var(--lt-glow);
+}
+.olv-lt-tab.is-lit > .olv-lt-dot::before,
+.olv-lt-tab.is-active > .olv-lt-dot::before {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent), var(--teal)), var(--teal));
+  box-shadow: 0 0 8px var(--lt-glow);
+}
+
+/* The desktop workspace tab strip (73-desktop-workspace.css) as the track. */
+.olv-left-panels.olv-ws-ready .olv-ws-tabs.olv-lt-tabs {
+  gap: 0;
+  padding: var(--space-md) var(--space-sm) var(--space-sm);
+  background: var(--well);
+  border-radius: var(--radius-xl);
+}
+.olv-ws-tab.olv-lt-tab {
+  gap: var(--space-sm);
+  padding: var(--lt-tab-pad) 0 var(--space-xs);
+  font: 500 var(--text-sm) / 1.2 var(--font);
+  letter-spacing: 0;
+  text-transform: none;
+}
+.olv-ws-tab.olv-lt-tab:hover { background: var(--hover-wash); }
+.olv-ws-tab.olv-lt-tab.is-lit { color: var(--ice); }
+.olv-ws-tab.olv-lt-tab.is-active,
+.olv-ws-tab.olv-lt-tab.is-active:hover {
+  color: var(--text);
+  background: transparent;
+  box-shadow: none;
+  font-weight: 600;
+}
+
+/* The phone sheet's tab strip (96-phone-sheet-story.css,
+   99-mobile-gui-refresh.css) as the track. The strip stays where it is and
+   the tab keeps its 44 px height (--m-tab-h), which the dock is seated
+   against: a 22 px dot and a one-line label fit inside it. The ring on the
+   dot marks the current tab, so the underline is dropped. */
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  .olv-msheet-tabs.olv-lt-tabs { gap: 0; background: transparent; }
+  .olv-msheet-tab.olv-lt-tab {
+    --lt-tab-dot: 22px;
+    --lt-tab-pad: 3px;
+    --lt-tab-line-gap: 3px;
+    gap: 3px;
+    padding: var(--lt-tab-pad) 0 0;
+    line-height: 1.2;
+    letter-spacing: 0;
+    text-transform: none;
+  }
+  .olv-msheet-tab.olv-lt-tab.is-lit { color: var(--ice); }
+  .olv-msheet-tab.olv-lt-tab.is-active { color: var(--text); }
+  .olv-msheet-tab.olv-lt-tab.is-active::before { content: none; }
+}
+
+/* ── Go pill ──────────────────────────────────────────────────────────────
+   The one bright button of a panel: the next step. Outlined, with a round
+   gradient mark (.olv-lt-go-mark) at the left holding a play or arrow icon. */
+.olv-lt-go {
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-flex; align-items: center;
+  gap: var(--space-lg);
+  max-width: 100%;
+  min-height: 40px;
+  padding: var(--space-xs) var(--space-2xl) var(--space-xs) var(--space-sm);
+  border: 1px solid color-mix(in srgb, var(--cyan) 75%, transparent);
+  border-radius: var(--radius-pill);
+  background: var(--ui-accent-a0p14);
+  color: var(--text);
+  font: 600 var(--text-lg) / 1.2 var(--font);
+  text-align: start;
+  cursor: pointer;
+  box-shadow: 0 0 22px -6px var(--lt-glow);
+  transition: background var(--dur-fast) var(--ease-standard);
+}
+.olv-lt-go:hover:not(:disabled) { background: var(--ui-accent-a0p24); }
+.olv-lt-go-mark {
+  flex: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 30px; height: 30px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent), var(--cyan));
+  color: var(--on-accent);
+}
+.olv-lt-go-mark svg { width: 14px; height: 14px; stroke-width: 2.6; }
+
+/* ── Beam pill ────────────────────────────────────────────────────────────
+   The final export of a panel, and nothing else: a gradient fill. No pattern
+   on it; a sheen crosses it on hover. */
+.olv-lt-beam {
+  appearance: none;
+  box-sizing: border-box;
+  position: relative;
+  overflow: hidden;
+  display: inline-flex; align-items: center;
+  gap: var(--space-lg);
+  max-width: 100%;
+  min-height: 44px;
+  padding: var(--space-xs) var(--space-2xl) var(--space-xs) var(--space-sm);
+  /* Transparent, so forced colours still draw an edge. */
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(100deg, var(--accent), var(--cyan) 55%, var(--teal));
+  background-origin: border-box;
+  color: var(--on-accent);
+  font: 600 var(--text-lg) / 1.2 var(--font);
+  text-align: start;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 60%, transparent), 0 14px 30px -14px var(--lt-glow);
+}
+.olv-lt-beam::after {
+  content: "";
+  position: absolute; top: 0; bottom: 0; left: 0;
+  width: 26%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--text) 50%, transparent), transparent);
+  transform: translateX(-120%);
+  pointer-events: none;
+}
+.olv-lt-beam:hover:not(:disabled)::after { animation: olv-lt-sheen 1.2s ease-in-out infinite; }
+@keyframes olv-lt-sheen {
+  from { transform: translateX(-120%); }
+  to { transform: translateX(420%); }
+}
+
+/* ── Quiet text button ────────────────────────────────────────────────────
+   Every other action in the panel. `is-risk` is the risky choice: amber
+   text, never a fill. The border is unseen and is there for forced colours,
+   which draw it; the padding gives its width back. */
+.olv-lt-quiet {
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-flex; align-items: center;
+  gap: var(--space-sm);
+  min-height: 32px;
+  padding: 0 calc(var(--space-lg) - var(--lt-quiet-edge));
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--lt-ink);
+  font: 600 var(--text-sm) / 1.2 var(--font);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+}
+.olv-lt-quiet:hover:not(:disabled) { border-color: transparent; color: var(--ice); background: var(--ui-accent-a0p08); }
+.olv-lt-quiet.is-active { border-color: transparent; }
+.olv-lt-quiet.is-risk,
+.olv-lt-quiet.is-risk:hover:not(:disabled) { color: var(--caution); }
+
+/* ── Chip ─────────────────────────────────────────────────────────────────
+   A choice among a few. Pressed (`aria-pressed`), checked (`aria-checked`) or
+   `is-on` fills it. */
+.olv-lt-chip {
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 32px;
+  padding: 0 var(--space-xl);
+  border: 1px solid var(--lt-ring);
+  border-radius: var(--radius-md);
+  background: transparent;
+  background-origin: border-box;
+  color: var(--text);
+  font: 600 var(--text-sm) / 1.2 var(--font);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.olv-lt-chip:hover:not(:disabled) { border-color: var(--cyan); }
+.olv-lt-chip[aria-pressed="true"],
+.olv-lt-chip[aria-checked="true"],
+.olv-lt-chip.is-on {
+  border-color: transparent;
+  background-image: linear-gradient(135deg, var(--accent), var(--cyan));
+  color: var(--on-accent);
+}
+
+/* Shared layout and states of the four controls. In a column each hugs its
+   own text; `is-wide` on a go or beam pill fills the row instead. */
+.olv-lt-go,
+.olv-lt-beam,
+.olv-lt-quiet,
+.olv-lt-chip { align-self: flex-start; }
+.olv-lt-go.is-wide,
+.olv-lt-beam.is-wide { align-self: stretch; width: 100%; }
+.olv-lt-go:focus-visible,
+.olv-lt-beam:focus-visible,
+.olv-lt-quiet:focus-visible,
+.olv-lt-chip:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.olv-lt-go:disabled,
+.olv-lt-beam:disabled,
+.olv-lt-quiet:disabled,
+.olv-lt-chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+/* Phone and touch: a 44 px target. */
+@media (pointer: coarse), (max-width: 767px) {
+  .olv-lt-go,
+  .olv-lt-beam,
+  .olv-lt-quiet,
+  .olv-lt-chip { min-height: var(--target-touch); }
+  .olv-lt-chip { min-width: var(--target-touch); }
+}
+
+/* ── Fact line, notice, well ──────────────────────────────────────────────
+   A settled choice folds to one mono fact line with a quiet "Change" beside
+   it; the fact line is the one place a panel uses the mono face
+   (scripts/lint-mono-usage.mjs). A notice is amber text beside the amber-ring dot. A well is the dark
+   box a result or a group of choices sits in. */
+.olv-lt-fact {
+  margin: 0;
+  color: var(--lt-ink);
+  font: 500 var(--text-sm) / 1.35 var(--mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+  overflow-wrap: anywhere;
+}
+.olv-lt-note {
+  margin: 0;
+  color: var(--lt-note-ink);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+.olv-lt-well {
+  display: flex; flex-direction: column;
+  gap: var(--space-lg);
+  min-width: 0;
+  padding: var(--space-xl);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xl);
+  background: var(--well);
+}
+
+/* ── Switch, pick, range ──────────────────────────────────────────────────
+   Three slim controls for a card of settings.
+
+   Switch: a checkbox (or a button with aria-checked or aria-pressed) drawn as
+   a short track with a round thumb. On is the filled track with the thumb at
+   the far end, so the state is the thumb's place as well as the colour.
+
+   Pick: a choice between two or three options written as text. The chosen
+   option (aria-pressed, aria-checked or `is-active`) is bright with a cyan
+   line under it; there is no box around the group.
+
+   Range: a native slider as a 2 px line with a small round thumb. */
+.olv-lt-switch {
+  appearance: none; -webkit-appearance: none;
+  box-sizing: border-box;
+  flex: none;
+  position: relative;
+  width: 36px; height: 20px;
+  margin: 0; padding: 0;
+  border: 1px solid var(--lt-ring);
+  border-radius: var(--radius-pill);
+  background: var(--well);
+  background-origin: border-box;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
+}
+.olv-lt-switch::before {
+  content: "";
+  position: absolute; top: 50%; left: 2px;
+  width: 14px; height: 14px;
+  border-radius: 50%;
+  background: var(--text-dim);
+  transform: translateY(-50%);
+  transition: left var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+}
+.olv-lt-switch:hover:not(:disabled) { border-color: var(--cyan); }
+.olv-lt-switch:checked,
+.olv-lt-switch[aria-checked="true"],
+.olv-lt-switch[aria-pressed="true"] {
+  border-color: transparent;
+  background-image: linear-gradient(135deg, var(--accent), var(--cyan));
+}
+.olv-lt-switch:checked::before,
+.olv-lt-switch[aria-checked="true"]::before,
+.olv-lt-switch[aria-pressed="true"]::before {
+  left: calc(100% - 16px);
+  background: var(--on-accent);
+}
+.olv-lt-pick {
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--space-xs) var(--space-2xl);
+  min-width: 0;
+}
+.olv-lt-pick-option {
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-flex; align-items: center;
+  min-height: 32px;
+  padding: 0;
+  border: 0 solid transparent;
+  border-bottom-width: 2px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-dim);
+  font: 600 var(--text-sm) / 1.2 var(--font);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard);
+}
+.olv-lt-pick-option:hover:not(:disabled) { color: var(--text); background: transparent; }
+.olv-lt-pick-option[aria-pressed="true"],
+.olv-lt-pick-option[aria-checked="true"],
+.olv-lt-pick-option.is-active {
+  border-color: transparent;
+  border-bottom-color: var(--cyan);
+  background: transparent;
+  color: var(--text);
+}
+.olv-lt-range {
+  appearance: none; -webkit-appearance: none;
+  box-sizing: border-box;
+  width: 100%; height: 20px;
+  margin: 0; padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.olv-lt-range::-webkit-slider-runnable-track {
+  height: 2px;
+  border-radius: 2px;
+  background: var(--hairline-strong);
+}
+.olv-lt-range::-moz-range-track {
+  height: 2px;
+  border-radius: 2px;
+  background: var(--hairline-strong);
+}
+.olv-lt-range::-moz-range-progress {
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent), var(--teal));
+}
+.olv-lt-range::-webkit-slider-thumb {
+  appearance: none; -webkit-appearance: none;
+  width: 14px; height: 14px;
+  margin-top: -6px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cyan);
+}
+.olv-lt-range::-moz-range-thumb {
+  width: 14px; height: 14px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--cyan);
+}
+.olv-lt-switch:focus-visible,
+.olv-lt-pick-option:focus-visible,
+.olv-lt-range:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+.olv-lt-switch:disabled,
+.olv-lt-pick-option:disabled,
+.olv-lt-range:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+/* Phone and touch: a 44 px target. The switch keeps its size and grows its
+   hit area instead. */
+@media (pointer: coarse), (max-width: 767px) {
+  .olv-lt-pick-option { min-height: var(--target-touch); }
+  .olv-lt-range { height: var(--target-touch); }
+  .olv-lt-switch::after {
+    content: "";
+    position: absolute;
+    inset: calc((20px - var(--target-touch)) / 2) calc((36px - var(--target-touch)) / 2);
+  }
+}
+
+/* ── Hidden ───────────────────────────────────────────────────────────────
+   A piece hidden with the hidden attribute stays hidden. Every class above
+   that sets a display is named here, and the rule is !important because a
+   panel may set a display on one of these classes again
+   (tests/litHiddenAttribute.test.ts keeps the list whole). */
+:is(
+  .olv-lt-dot, .olv-lt-track, .olv-lt-step, .olv-lt-tab,
+  .olv-lt-rail, .olv-lt-stop, .olv-lt-stop-mark, .olv-lt-stop-body,
+  .olv-lt-go, .olv-lt-go-mark, .olv-lt-beam,
+  .olv-lt-quiet, .olv-lt-chip, .olv-lt-well,
+  .olv-lt-pick, .olv-lt-pick-option
+)[hidden] { display: none !important; }
+
+/* High contrast: no glow and no fading ring; the rings thicken instead. */
+@media (forced-colors: none) {
+  body.olv-theme-high-contrast .olv-lt-dot.is-next {
+    border-width: 3px;
+    animation: none;
+  }
+  body.olv-theme-high-contrast :is(.olv-lt-dot.is-here, .olv-lt-tab.is-active > .olv-lt-dot) {
+    border-width: 3px;
+    box-shadow: none;
+  }
+  body.olv-theme-high-contrast :is(.olv-lt-go, .olv-lt-beam) { box-shadow: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .olv-lt-dot.is-next,
+  .olv-lt-line.is-running,
+  .olv-lt-beam:hover:not(:disabled)::after { animation: none; }
+  .olv-lt-go,
+  .olv-lt-quiet,
+  .olv-lt-switch,
+  .olv-lt-switch::before,
+  .olv-lt-pick-option { transition: none; }
+}
+
+/* ── Action bar ───────────────────────────────────────────────────────────
+   The bar's tools are quiet buttons, as in the panels: no fill or edge until
+   hovered, ink in the accent, the open tool filled, Close scan in the risk
+   colour. Desktop only: the phone dock keeps its own touch styling. */
+@media (min-width: 768px) and (min-height: 501px), (min-width: 768px) and (pointer: fine) {
+  .olv-dock .olv-tool {
+    padding: 0 calc(var(--space-lg) - var(--lt-quiet-edge));
+    border-color: transparent;
+    border-radius: var(--radius-md);
+    background: transparent;
+    color: var(--lt-ink);
+    font: 600 var(--text-xs) / 1.2 var(--font);
+    transition: color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
+  }
+  .olv-dock .olv-tool:hover:not(:disabled) { border-color: transparent; color: var(--ice); background: var(--ui-accent-a0p08); }
+  .olv-dock .olv-tool.olv-tool-active,
+  .olv-dock .olv-tool.olv-tool-active:hover:not(:disabled) {
+    border-color: transparent;
+    color: var(--ice);
+    background: var(--accent-soft);
+    box-shadow: none;
+  }
+  .olv-dock .olv-tool:disabled { color: var(--text-dim); background: transparent; }
+  .olv-dock .olv-tool-close:not(:disabled),
+  .olv-dock .olv-tool-close:hover:not(:disabled) { border-color: transparent; color: var(--caution); }
+  .olv-dock .olv-tool-close:not(:disabled) { background: transparent; }
+  .olv-dock .olv-tool-close:hover:not(:disabled) { background: color-mix(in srgb, var(--caution) 10%, transparent); }
+}
+/* The 32 px height is for a mouse; a touch screen keeps its 44 px targets. */
+@media (min-width: 768px) and (pointer: fine) {
+  .olv-dock .olv-tool { min-height: 32px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .olv-dock .olv-tool { transition: none; }
+}

@@ -5,7 +5,6 @@
 import { describe, it, expect } from 'vitest';
 import {
   buildDsm,
-  emptySurfaceGrid,
   surfaceStats,
   heightAboveGround,
 } from '../src/terrain/surface/buildDsm';
@@ -60,14 +59,6 @@ describe('buildDsm — top surface (max return per cell)', () => {
     expect(dsm.z[2]).toBe(10);
     expect(dsm.coverage[3]).toBe(0);
     expect(Number.isNaN(dsm.z[3])).toBe(true);
-  });
-
-  it('emptySurfaceGrid is all-NaN with zero coverage', () => {
-    const g = emptySurfaceGrid({ originH1: 0, originH2: 0, cols: 2, rows: 2, cellSizeM: 1 });
-    expect(g.z).toHaveLength(4);
-    expect(Array.from(g.coverage)).toEqual([0, 0, 0, 0]);
-    expect(g.z.every((v) => Number.isNaN(v))).toBe(true);
-    expect(surfaceStats(g).coveredCells).toBe(0);
   });
 
   it('surfaceStats over covered cells', () => {

@@ -17,7 +17,7 @@
 
 import type { ReportScanQuality } from './types';
 import { georefStatus } from '../geo/georefStatus';
-import { CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
+import { CLASS_ORIGIN_UNKNOWN_TEXT, CLASSES_EDITED_IN_VIEWER_TEXT, CLEARED_CLASS_NOTE } from '../export/clearedClassNote';
 
 /**
  * The raw facts the caller reads off the cloud, as primitives only. Kept
@@ -35,6 +35,10 @@ export interface ScanQualityFacts {
   readonly classificationDerived: boolean;
   /** The source classes were cleared in the viewer. */
   readonly classificationCleared?: boolean;
+  /** Source codes of unknown origin: an earlier OpenLiDARViewer build changed them. */
+  readonly classificationOriginUnknown?: boolean;
+  /** The producer's classes, edited by hand in the viewer. */
+  readonly classificationHandEdited?: boolean;
   readonly attributes: readonly { readonly name: string; readonly present: boolean }[];
 }
 
@@ -57,6 +61,8 @@ export function scanQualityFromFacts(facts: ScanQualityFacts): ReportScanQuality
     hasClassification: facts.hasClassification,
     classificationDerived: facts.classificationDerived,
     classificationCleared: facts.classificationCleared,
+    classificationOriginUnknown: facts.classificationOriginUnknown,
+    classificationHandEdited: facts.classificationHandEdited,
     attributes: facts.attributes,
   });
 }
@@ -77,16 +83,22 @@ export interface ScanQualityInput {
   readonly classificationDerived: boolean;
   /** Whether the source classes were cleared in the viewer. */
   readonly classificationCleared?: boolean;
+  /** Whether the source codes are of unknown origin (never stated as the producer's). */
+  readonly classificationOriginUnknown?: boolean;
+  /** Whether the producer's classes were edited by hand in the viewer (never stated as carried through unchanged). */
+  readonly classificationHandEdited?: boolean;
   /** Which point attributes the cloud carries. */
   readonly attributes: readonly { readonly name: string; readonly present: boolean }[];
 }
 
 /** How the classification arose, stated so a reader knows what to trust. */
-function classificationNote(hasClassification: boolean, derived: boolean, cleared?: boolean): string {
+function classificationNote(hasClassification: boolean, derived: boolean, cleared?: boolean, originUnknown?: boolean, handEdited?: boolean): string {
   if (!hasClassification) return 'No classification present.';
   if (cleared) return `Classification: ${CLEARED_CLASS_NOTE}.`;
+  if (originUnknown && !derived) return `Classification: origin unknown (${CLASS_ORIGIN_UNKNOWN_TEXT}).`;
+  if (handEdited && !derived) return `Classification: ${CLASSES_EDITED_IN_VIEWER_TEXT}: review the edited classes before trusting.`;
   return derived
-    ? 'Classification derived in the viewer (heuristic) — review before trusting.'
+    ? 'Classification derived in the viewer (heuristic): review before trusting.'
     : 'Classification supplied by the producer, carried through unchanged.';
 }
 
@@ -98,7 +110,7 @@ function classificationNote(hasClassification: boolean, derived: boolean, cleare
 function buildCaveats(input: ScanQualityInput): string[] {
   const caveats = [
     'This is a data-quality summary, not a survey-grade acceptance certificate.',
-    'Vertical accuracy is not established — no checkpoint comparison was run.',
+    'Vertical accuracy is not established: no checkpoint comparison was run.',
   ];
   if (!input.positionKnown) {
     caveats.push('The scan carries no horizontal CRS, so it is not placed on a map.');
@@ -117,7 +129,7 @@ export function buildScanQuality(input: ScanQualityInput): ReportScanQuality {
     coordinateHeadline: input.coordinateHeadline,
     positionLabel: input.positionLabel,
     heightLabel: input.heightLabel,
-    classificationNote: classificationNote(input.hasClassification, input.classificationDerived, input.classificationCleared),
+    classificationNote: classificationNote(input.hasClassification, input.classificationDerived, input.classificationCleared, input.classificationOriginUnknown, input.classificationHandEdited),
     attributes: input.attributes.map((a) => ({ name: a.name, present: a.present })),
     caveats: buildCaveats(input),
   };

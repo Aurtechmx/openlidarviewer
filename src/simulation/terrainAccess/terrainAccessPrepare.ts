@@ -30,7 +30,7 @@ import {
   assertTerrainAccessGrid, validateProfile, type TerrainAccessGrid, type TerrainAccessProfile,
 } from './terrainAccessTypes';
 import { topBlockReasonSentence } from './terrainAccessExplain';
-import type { SimulationInputBasis } from '../simulationInputBasis';
+import type { SimulationCoverage, SimulationInputBasis } from '../simulationInputBasis';
 import type { TerrainAccessRefusal } from './terrainAccessRunner';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
 
@@ -46,6 +46,8 @@ export interface TerrainAccessPrepareParams {
   readonly interpolated: InterpolatedPolicy;
   readonly maxCells: number;
   readonly withheldExcluded: boolean | null;
+  /** The input coverage to state when the terrain run analysed less than its grid says (a sample or a drawn area). */
+  readonly inputCoverage?: SimulationCoverage;
   /** Above-ground surface, when available; optional per §12.4, and checked for alignment. */
   readonly dsm?: AboveGroundSurface | null;
   /** Region-of-interest mask, when the caller has declared one. */
@@ -145,6 +147,7 @@ export function prepareTerrainAccessRun(
   const built = terrainDtmToAccessGrid(dtm, scale, {
     interpolated: params.interpolated,
     withheldExcluded: params.withheldExcluded,
+    coverage: params.inputCoverage,
     dsm: params.dsm,
     roi: params.roi,
   });
@@ -173,7 +176,7 @@ export function prepareTerrainAccessRun(
     };
   }
 
-  if (basis.measuredCells === 0) {
+  if (basis.readableCells === 0) {
     return {
       ok: false, code: 'INSUFFICIENT_EVIDENCE',
       reason: params.interpolated === 'block'

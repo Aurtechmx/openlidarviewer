@@ -225,6 +225,8 @@ export interface ReportMeasurementRow {
  */
 export interface ReportInputs {
   readonly templateId: ReportTemplateId;
+  /** Letter portrait, the default, or Letter landscape. */
+  readonly orientation?: 'portrait' | 'landscape';
   readonly branding: ReportBranding;
   readonly cover: ReportCoverInputs;
   readonly datasetRows: readonly ReportDatasetRow[];
@@ -280,6 +282,12 @@ export interface ReportInputs {
    * which is the defect the retired `scan-acceptance` template carried.
    */
   readonly scanQuality?: ReportScanQuality;
+  /**
+   * Why the `source-quality` section has no facts, when the report knows:
+   * `'streamed'` for a streamed scan, whose facts are not built. The section
+   * then prints its heading and one line saying it was left out.
+   */
+  readonly scanQualityOmitted?: 'streamed';
   /**
    * The terrain analysis figures, when a terrain analysis ran on this scan.
    * Rendered by the `terrain-summary` section; omitted when absent.

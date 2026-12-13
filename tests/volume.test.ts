@@ -252,7 +252,7 @@ describe('volumeCutFill — Y-up clouds (phone-scan axis)', () => {
 
   // Guards the wiring contract: the caller MUST pass the cloud's real up
   // axis. If the Viewer's volume sampler regresses to a hardcoded Z_UP
-  // (the v0.4.4 audit B1 bug), the same Y-up cloud collapses to a
+  // (a v0.4.4 defect), the same Y-up cloud collapses to a
   // degenerate (collinear) footprint and the volume silently vanishes —
   // a confidently-wrong 0 m³. This pins that the up-axis is load-bearing.
   it('mis-computes the same Y-up cloud if forced to Z-up (regression guard)', () => {

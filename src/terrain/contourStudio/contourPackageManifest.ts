@@ -18,6 +18,7 @@
 import { contourBasis, type ContourFeature } from '../contour/contourFeatureModel';
 import type { ContourGeometryRole } from './contourGeometryProduct';
 import type { ScientificExportDecision } from '../../export/exportManifest';
+import type { AnalysedArea } from '../export/analysedBasis';
 
 /** Sanitize a project name into a filesystem- and zip-safe stem. */
 export function packageStem(raw: string, fallback = 'contour-deliverable'): string {
@@ -114,6 +115,8 @@ export interface PackageEntry {
   readonly status: 'included' | 'omitted';
   /** Present only when omitted — why the file is absent. */
   readonly reason?: string;
+  /** A limit of an included file, printed after its description. */
+  readonly note?: string;
 }
 
 export interface ContourPackageManifest {
@@ -129,7 +132,7 @@ export interface PackageAvailability {
   readonly pdf: boolean;
   readonly analyticalGeojson: boolean;
   readonly cartographicGeojson: boolean;
-  /** The source-CRS sibling, present only when the RFC 7946 file could be written. */
+  /** The contours in the source CRS. */
   readonly nativeGeojson?: boolean;
   readonly cartographicDxf: boolean;
   readonly dtm: boolean;
@@ -141,12 +144,27 @@ export interface PackageAvailability {
   readonly studioJson: boolean;
 }
 
+export interface PackageAnalysis {
+  readonly basis: string;
+  readonly readiness: string;
+  readonly readinessReason: string;
+  readonly interval: string;
+  /** The up axis the analysis used and what settled it; absent when none was recorded. */
+  readonly upAxis?: string;
+  /** The drawn area of an area run; the README prints `basis`, the PDF writes it clause by clause. */
+  readonly area?: AnalysedArea;
+}
+
 export interface PackageInput {
   readonly projectName: string;
   readonly decision: ScientificExportDecision;
   readonly available: PackageAvailability;
   /** Reason to record when a product is omitted (per role). */
   readonly omissionReasons?: Partial<Record<PackageRole, string>>;
+  /** A limit of an included file, per role. */
+  readonly descriptionNotes?: Partial<Record<PackageRole, string>>;
+  /** A description that replaces a file's default one, per role (a scan with no CRS or a local frame). */
+  readonly descriptions?: Partial<Record<PackageRole, string>>;
   readonly provenance: {
     readonly crs: string;
     readonly verticalDatum: string;
@@ -155,6 +173,11 @@ export interface PackageInput {
     readonly software: string;
     readonly softwareVersion: string;
   };
+  /**
+   * Set when no file carries a CRS because the export has no world origin: what
+   * the files hold and why. The README then names the frame and its cause.
+   */
+  readonly localFrame?: { readonly state: string; readonly reason: string };
   /** One-line citation recommendation for the README. */
   readonly citation: string;
   /**
@@ -168,29 +191,43 @@ export interface PackageInput {
    * states the Support raster serializes. Present only when a DTM — and thus a
    * support raster — is in the package; the README then reports the split.
    */
+  /**
+   * What the contours were drawn from: the analysed basis sentence, the export
+   * readiness on that basis with its reason, and the contour interval with its
+   * unit. Absent on paths that record none.
+   */
+  readonly analysis?: PackageAnalysis;
   readonly supportCoverage?: {
     readonly measuredPct: number;
     readonly interpolatedPct: number;
     readonly unsupportedPct: number;
+    /** True when the shares are of a drawn area's cells. */
+    readonly ofSelection?: boolean;
   };
 }
 
 interface FileSpec { role: PackageRole; ext: string; label: string; available: (a: PackageAvailability) => boolean; desc: string }
 
 const FILE_SPECS: readonly FileSpec[] = [
-  { role: 'contour-map-pdf', ext: 'Contour_Report.pdf', label: 'Contour report (PDF)', available: (a) => a.pdf, desc: 'Multipage technical report — contour summary, surface support, validation, method and provenance. Text pages, not a rendered map sheet.' },
-  { role: 'contours-analytical-geojson', ext: 'Contours_Analytical.geojson', label: 'Analytical contours (GeoJSON)', available: (a) => a.analyticalGeojson, desc: 'Exact isolines of the terrain surface — for GIS and reproducibility.' },
+  { role: 'contour-map-pdf', ext: 'Contour_Report.pdf', label: 'Contour report (PDF)', available: (a) => a.pdf, desc: 'Multipage technical report: contour summary, surface support, validation, method and provenance. Text pages, not a rendered map sheet.' },
+  { role: 'contours-analytical-geojson', ext: 'Contours_Analytical.geojson', label: 'Analytical contours (GeoJSON)', available: (a) => a.analyticalGeojson, desc: 'Exact isolines of the terrain surface, in longitude and latitude, for GIS and reproducibility.' },
   { role: 'contours-native-geojson', ext: 'Contours_SourceCRS.geojson', label: 'Contours in the source CRS (GeoJSON)', available: (a) => a.nativeGeojson === true, desc: 'The same lines in the scan’s own projected CRS, declared with the pre-RFC crs member. For GIS that wants the survey grid; not RFC 7946.' },
-  { role: 'contours-cartographic-geojson', ext: 'Contours_Cartographic.geojson', label: 'Cartographic contours (GeoJSON)', available: (a) => a.cartographicGeojson, desc: 'Generalized, labelled lines for presentation — derived from the analytical geometry.' },
+  { role: 'contours-cartographic-geojson', ext: 'Contours_Cartographic.geojson', label: 'Cartographic contours (GeoJSON)', available: (a) => a.cartographicGeojson, desc: 'Generalized lines for presentation, in longitude and latitude, derived from the analytical geometry.' },
   { role: 'contours-cartographic-dxf', ext: 'Contours_Cartographic.dxf', label: 'Cartographic contours (DXF)', available: (a) => a.cartographicDxf, desc: 'The cartographic contours for CAD.' },
   { role: 'dtm-raster', ext: 'DTM.tif', label: 'DTM raster', available: (a) => a.dtm, desc: 'The digital terrain model grid.' },
   { role: 'hillshade-raster', ext: 'Hillshade.tif', label: 'Hillshade raster', available: (a) => a.hillshade, desc: 'A shaded-relief image of the DTM.' },
-  { role: 'support-raster', ext: 'Support.tif', label: 'Support raster', available: (a) => a.support, desc: 'Per-cell support: measured / interpolated / unsupported.' },
+  { role: 'support-raster', ext: 'Support.tif', label: 'Support raster', available: (a) => a.support, desc: 'Per-cell support codes: 2 measured, 1 interpolated, 0 no surface. Cells outside the survey also carry 0; 255 (NoData) marks cells outside a drawn area.' },
   { role: 'uncertainty-raster', ext: 'Uncertainty.tif', label: 'Uncertainty raster', available: (a) => a.uncertainty, desc: 'A model-based support/uncertainty score.' },
-  { role: 'validation-json', ext: 'Validation.json', label: 'Validation (JSON)', available: (a) => a.validationJson, desc: 'The internal validation figures and their scope.' },
+  { role: 'validation-json', ext: 'Validation.json', label: 'Validation (JSON)', available: (a) => a.validationJson, desc: 'The internal validation figures and their scope. The "unit" field names the unit of the error figures.' },
   { role: 'provenance-json', ext: 'Provenance.json', label: 'Provenance (JSON)', available: (a) => a.provenanceJson, desc: 'The canonical scientific-analysis record and build identity.' },
   { role: 'contour-studio-json', ext: 'ContourStudio.json', label: 'Contour Studio state (JSON)', available: (a) => a.studioJson, desc: 'The exact settings that produced this deliverable.' },
 ];
+
+/** Descriptions that replace the CRS wording when the package is in a local frame. */
+const LOCAL_FRAME_DESCS: Partial<Record<PackageRole, string>> = {
+  'contours-native-geojson': 'The contours in the local project frame: offsets with recentred elevations, no crs member. Not georeferenced; not RFC 7946.',
+  'dtm-raster': 'The digital terrain model grid, in the local project frame with recentred heights and no CRS keys.',
+};
 
 /**
  * Build the package manifest. Throws for a blocked decision (§19.4). README and
@@ -199,7 +236,7 @@ const FILE_SPECS: readonly FileSpec[] = [
  */
 export function buildContourPackageManifest(input: PackageInput): ContourPackageManifest {
   if (input.decision.status === 'blocked') {
-    throw new Error('Contour package: the export decision is blocked — no polished package is produced.');
+    throw new Error('Contour package: the export decision is blocked. No polished package is produced.');
   }
   const exploratory = input.decision.status === 'exploratory';
   const stem = packageStem(input.projectName);
@@ -208,7 +245,8 @@ export function buildContourPackageManifest(input: PackageInput): ContourPackage
   for (const spec of FILE_SPECS) {
     const filename = `${stem}_${spec.ext}`;
     if (spec.available(input.available)) {
-      entries.push({ role: spec.role, filename, status: 'included' });
+      const note = input.descriptionNotes?.[spec.role];
+      entries.push({ role: spec.role, filename, status: 'included', ...(note ? { note } : {}) });
     } else {
       entries.push({
         role: spec.role,
@@ -231,10 +269,12 @@ export function buildContourPackageManifest(input: PackageInput): ContourPackage
 function buildReadme(stem: string, entries: readonly PackageEntry[], input: PackageInput, exploratory: boolean): string {
   const included = entries.filter((e) => e.status === 'included');
   const omitted = entries.filter((e) => e.status === 'omitted');
-  const descOf = (role: PackageRole): string => FILE_SPECS.find((s) => s.role === role)?.desc ?? '';
+  const lf = input.localFrame;
+  const descOf = (role: PackageRole): string =>
+    (lf ? LOCAL_FRAME_DESCS[role] : undefined) ?? input.descriptions?.[role] ?? FILE_SPECS.find((s) => s.role === role)?.desc ?? '';
   const lines: string[] = [];
 
-  lines.push(`${stem} — Contour deliverable`, '');
+  lines.push(`${stem}: Contour deliverable`, '');
   if (exploratory) {
     lines.push(
       'EXPLORATORY DELIVERABLE. One or more scientific prerequisites were incomplete, so',
@@ -242,15 +282,26 @@ function buildReadme(stem: string, entries: readonly PackageEntry[], input: Pack
       '',
     );
   }
+  const an = input.analysis;
+  if (an) {
+    lines.push(
+      'Analysis',
+      `  Analysed basis: ${an.basis}`,
+      `  Export readiness: ${an.readiness}${an.readinessReason ? ` (${an.readinessReason})` : ''}`,
+      `  Contour interval: ${an.interval}`,
+      ...(an.upAxis ? [`  Up axis: ${an.upAxis}`] : []),
+      '',
+    );
+  }
   lines.push('Contents');
   for (const e of included) {
     if (e.role === 'readme' || e.role === 'checksums') continue;
-    lines.push(`  ${e.filename} — ${descOf(e.role)}`);
+    lines.push(`  ${e.filename}: ${descOf(e.role)}${e.note ? ` ${e.note}` : ''}`);
   }
-  lines.push('  SHA256SUMS — checksums for the files above.');
+  lines.push('  SHA256SUMS: checksums for the files above.');
   if (omitted.length > 0) {
     lines.push('', 'Not included');
-    for (const e of omitted) lines.push(`  ${e.filename} — omitted: ${e.reason}`);
+    for (const e of omitted) lines.push(`  ${e.filename}: omitted. ${e.reason}`);
   }
 
   lines.push(
@@ -267,12 +318,16 @@ function buildReadme(stem: string, entries: readonly PackageEntry[], input: Pack
     lines.push(
       '',
       'Surface support',
-      '  Per-cell provenance recorded in the Support raster, as a share of the surveyed cells:',
+      `  Per-cell provenance recorded in the Support raster, as a share of the ${sc.ofSelection ? 'selected' : 'surveyed'} cells:`,
       `    Measured:     ${pct(sc.measuredPct)}`,
       `    Interpolated: ${pct(sc.interpolatedPct)}`,
       `    Unsupported:  ${pct(sc.unsupportedPct)}`,
+      '  Support raster codes: 2 measured, 1 interpolated, 0 unsupported (no surface).',
       '  Measured cells hold at least one ground return; interpolated cells are filled from',
       '  nearby measured cells; unsupported cells have no reachable data.',
+      sc.ofSelection
+        ? '  Cells outside the drawn area are NoData (255) and are left out of these shares.'
+        : '  Cells outside the survey also carry code 0 in the raster and are left out of these shares.',
     );
   }
 
@@ -287,15 +342,21 @@ function buildReadme(stem: string, entries: readonly PackageEntry[], input: Pack
     '  position sensitivity and are marked accordingly; unsupported spans are not measured.',
     '',
     'Coordinate reference',
-    `  CRS: ${input.provenance.crs}`,
-    `  Vertical datum: ${input.provenance.verticalDatum}`,
+    ...(lf
+      ? [
+          `  Frame: ${lf.state}. No file in this package carries a CRS.`,
+          `  Why: ${lf.reason}`,
+          `  Source CRS: ${input.provenance.crs}`,
+          `  Source vertical datum: ${input.provenance.verticalDatum}`,
+        ]
+      : [`  CRS: ${input.provenance.crs}`, `  Vertical datum: ${input.provenance.verticalDatum}`]),
     `  Horizontal unit: ${input.provenance.horizontalUnit}`,
     `  Vertical unit: ${input.provenance.verticalUnit}`,
     ...(input.verticalCrsLines ?? []),
     '',
     'Integrity',
     '  Verify files against SHA256SUMS (e.g. `shasum -a 256 -c SHA256SUMS`).',
-    '  A checksum verifies file integrity only — it does not prove authorship.',
+    '  A checksum verifies file integrity only: it does not prove authorship.',
     '',
     'Citation',
     `  ${input.citation}`,

@@ -1,7 +1,7 @@
 /**
  * e57SchemaStrict.test.ts — malformed-schema hardening for the E57 reader.
  *
- * Two defects from the fourth audit pass:
+ * Two defects:
  *   1. bitWidthFor() looped `while (2 ** bits <= range)` with no finite guard —
  *      two individually-finite bounds whose difference overflows to Infinity
  *      (min=-1e308, max=1e308) made it spin forever, hanging the main thread on

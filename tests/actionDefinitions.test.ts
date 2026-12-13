@@ -80,7 +80,7 @@ const {
 } = spies;
 
 import { buildActionRegistry, type ActionRegistryDeps } from '../src/app/actionDefinitions';
-import type { Action } from '../src/ui/actionRegistry';
+import { rankActions, type Action } from '../src/ui/actionRegistry';
 import { keyDisplayFor } from '../src/ui/keyBindings';
 import { WORKFLOW_RECORDER_ENABLED } from '../src/ui/WorkflowController';
 import { CAMERA_PRESET_ORDER } from '../src/render/camera/cameraPresets';
@@ -496,7 +496,7 @@ describe('buildActionRegistry — tools', () => {
     expect(h.lasso.enable).toHaveBeenCalledTimes(1);
     expect(h.lasso.disable).not.toHaveBeenCalled();
     expect(h.viewer.clearSelectionHighlight).not.toHaveBeenCalled();
-    expect(h.toast).toHaveBeenCalledWith('Lasso armed — draw a shape on the canvas.');
+    expect(h.toast).toHaveBeenCalledWith('Lasso volume: drag around the area, release to measure. Esc cancels. Measures all depths along the ray.');
     expect(h.syncLassoButton).toHaveBeenCalledTimes(1);
   });
 
@@ -507,7 +507,7 @@ describe('buildActionRegistry — tools', () => {
     expect(h.lasso.disable).toHaveBeenCalledTimes(1);
     expect(h.lasso.enable).not.toHaveBeenCalled();
     expect(h.viewer.clearSelectionHighlight).toHaveBeenCalledTimes(1);
-    expect(h.toast).toHaveBeenCalledWith('Lasso off — back to navigation.');
+    expect(h.toast).toHaveBeenCalledWith('Lasso off. Back to navigation.');
     expect(h.syncLassoButton).toHaveBeenCalledTimes(1);
   });
 });
@@ -701,6 +701,25 @@ describe('the Analyse entries reach terrain analysis and contours from the palet
     expect(h.openTerrainAnalysis).toHaveBeenCalledTimes(1);
   });
 
+  it('the sheets and packages lead to the place that makes them', () => {
+    const { actions } = harness();
+    const top = (q: string): string[] => rankActions(q, actions).slice(0, 3).map((r) => r.action.id);
+    expect(top('drainage sheet')).toContain('analyse.flowPulse');
+    expect(top('route export')).toContain('analyse.terrainAccess');
+    expect(top('export package')).toContain('analyse.terrainAccess');
+    expect(top('map sheet')).toContain('analyse.contours');
+    expect(top('contour sheet')).toContain('analyse.contours');
+    expect(top('dxf')).toContain('analyse.contours');
+    expect(top('dem')).toContain('analyse.run');
+  });
+
+  it('the lab hints name what each lab exports and keep the screening caveat', () => {
+    const h = harness();
+    expect(h.find('analyse.flowPulse').hint).toContain('Exports a drainage sheet (PDF) and a ZIP package.');
+    expect(h.find('analyse.terrainAccess').hint).toContain('Never a safety or passability guarantee.');
+    expect(h.find('analyse.terrainAccess').hint).toContain('Exports a ZIP package.');
+  });
+
   it('contours are findable by the words someone would type', () => {
     const kw = harness().find('analyse.contours').keywords ?? [];
     for (const word of ['contour', 'isoline', 'create']) expect(kw).toContain(word);
@@ -865,7 +884,7 @@ describe('buildActionRegistry — one name per action (CE-NAME-01)', () => {
     const { ACTION_TITLES, SURFACE_DESCRIPTORS } = await import('../src/ui/actionDescriptors');
     const { actions } = harness();
     const titled = actions.filter((a) => a.id in ACTION_TITLES);
-    expect(titled).toHaveLength(14);
+    expect(titled).toHaveLength(16);
     for (const a of titled) expect(a.title, a.id).toBe(ACTION_TITLES[a.id as keyof typeof ACTION_TITLES]);
     // A control-only descriptor never shadows a palette action.
     for (const d of SURFACE_DESCRIPTORS) expect(actions.some((a) => a.id === d.id), d.id).toBe(false);

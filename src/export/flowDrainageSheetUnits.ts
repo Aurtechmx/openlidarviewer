@@ -9,7 +9,7 @@ import type { ReportLanguage } from '../simulation/flowPulse/watershed/watershed
 import type { ReportGate } from '../simulation/flowPulse/watershed/reportGate';
 
 /** The languages the sheet's catalogs have. */
-export const DRAINAGE_SHEET_LANGUAGES: readonly ReportLanguage[] = ['en', 'es'];
+export const DRAINAGE_SHEET_LANGUAGES: readonly ReportLanguage[] = ['en', 'es', 'pt', 'fr', 'de'];
 
 export type DrainageLinearUnit = 'metre' | 'foot' | 'us-survey-foot' | 'unknown';
 

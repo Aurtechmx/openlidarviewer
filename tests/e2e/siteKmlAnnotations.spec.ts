@@ -144,7 +144,7 @@ test('a streamed COPC scan exports Site KML', async ({ page }) => {
   await expect(site).toBeEnabled({ timeout: 30_000 });
   const kml = await downloadSiteKml(page);
   // The declared extent's outline, placed in zone 13N.
-  const ring = kml.match(/<name>Scan outline<\/name>[\s\S]*?<coordinates>([^<]+)<\/coordinates>/);
+  const ring = kml.match(/<name>Scan bounding rectangle<\/name>[\s\S]*?<coordinates>([^<]+)<\/coordinates>/);
   expect(ring).not.toBeNull();
   for (const pair of ring![1]!.trim().split(/\s+/)) {
     const [lon, lat] = pair.split(',').map(Number);

@@ -30,8 +30,9 @@ npm run validate:zenodo-small -- --setup-venv
 ```
 
 The command looks for the files under `zenodo/15421291/` in the external-data
-cache: the folder given by `--data`, else `$OLV_EXTERNAL_DATA`, else `../SCANS`
-beside the repository. It checks size and SHA-256 against the register before
+cache: the folder given by `--data`, else `$OLV_EXTERNAL_DATA`, else
+`../olv-external-data` beside the repository, and fails when that folder does
+not exist. It checks size and SHA-256 against the register before
 using either file and never downloads. To fetch the files, run
 `node scripts/acquire-dataset.mjs OLV-DS-055-SCANCMP-IPHONE` and the same for
 OLV-DS-056.
@@ -114,23 +115,33 @@ and no short nodes, and the node counts sum to the header's 2,207,759.
 Attributes:
 
 - RGB is stored as 8-bit colour times 256, so the low byte is 0 everywhere.
-  OLV keeps the high byte, which loses nothing here. A LAS export writes each
-  8-bit value times 257, so the 16-bit numbers differ from the source while
-  the 8-bit colour is unchanged.
+  OLV keeps the high byte for display, which loses nothing here.
 - Intensity, classification, return number and number of returns are 0 on
   every point. LAS numbers returns from 1. A LAS export writes 0 as 1 and
-  records that in its log and in the file's text area. That is the only
-  attribute the export changes besides RGB scaling.
+  records that in its log and in the file's text area.
 - The COPC streaming path does not decode scan angle, user data, scanner
   channel, scan direction or edge of flight line. The study reports these as
   unsupported on that path; the serial and pooled paths decode them.
 - The three float64 extra-bytes dimensions, NormalX, NormalY and NormalZ, are
-  not read by any OLV path and are not written on export, so the round trip is
-  not lossless. The COPC hierarchy, the empty WKT record and the qgis
-  statistics EVLR are not carried to the export either.
+  not read into the viewer by any OLV path. The COPC hierarchy and the empty WKT record are not
+  carried to the export; the study lists which EVLRs the export does not carry.
+
+The results describe the 2026-10-28 run. In that run a LAS export wrote each
+8-bit colour value times 257 and left out the normals. Since 2026-11-25 a LAS
+1.4 export keeps the stored 16-bit RGB and the extra-bytes normals; the study
+has not been rerun on iPhone.laz since.
+
+For the export checks, the independent reader takes a SHA-256 over every
+point's integer X, Y, Z with its stored 16-bit RGB, with its extra-bytes values,
+and with both, sorted so point order does not matter and repeated records still
+count. `export:keep:rgb16` passes when the source and export digests are equal,
+and `export:keep:extra-dimensions` when the schema and both digests are equal.
+On a synthetic file the digests stay equal for reordered points and change for
+a one-bit colour change, a removed repeated record and two normals swapped
+between points at the same position.
 
 Colour: the iPhone RGB reads as readable (chromatic fraction 0.90, luminance
-interquartile range 132) and the scan opens in RGB, "true colour — the scan
+interquartile range 132) and the scan opens in RGB, "true colour: the scan
 carries per-point RGB". Both node orders make the same 16-bit colour decision.
 For the near-uniform LA03 colour, `tests/zenodoLa03ColourObserved.test.ts` runs
 on 2,000 real LA03 records (`tests/fixtures/zenodo-15421291/OLV-DS-054-la03-sample.las`,
@@ -147,7 +158,7 @@ Negative controls, run on the real file:
 | cancelled node read | `RangeReadError` with code `aborted` |
 | node range past the end of the file | `LoadError` naming the node and the file size |
 | negative range offset | `RangeReadError` with code `out-of-range` |
-| half of a node's compressed bytes passed straight to the decoder | `LoadError` (malformed-file): the chunk is shorter than the size the hierarchy declares. laz-perf's `ChunkDecoder` takes a pointer and no length; given half of a 458,467-byte node it returned all 92,519 points with no error, and from point 404 on its output depended on the WASM heap bytes after the input. Since the decoder cannot detect this, `decompressChunk` now checks the chunk against the declared node size |
+| half of a node's compressed bytes passed straight to the decoder | `LoadError` (malformed-file): the chunk is shorter than the size the hierarchy declares. Without that check, laz-perf's `ChunkDecoder`, which takes a pointer and no length, returned all 92,519 points of half a 458,467-byte node with no error, and from point 404 on its output depended on the WASM heap bytes after the input |
 | pool workers after a pooled load | all 4 chunk workers closed within 2 s |
 
 ## CRS provenance
@@ -166,7 +177,7 @@ publisher's record description.
 | the app | opening shows "CRS unknown. Coordinates are shown in source units only." with the override control beside it. Choosing EPSG:5514 there updates the section and the Export readiness row to Known without reopening; Vertical datum stays Unknown |
 | coordinates | cloud positions and origin byte-identical before and after each resolution and export; exports under each CRS hold the same integers |
 | session read-back | keeps `catalog-tile` and its asserting party, `user-override`, and `unknown` apart |
-| LAS export | no CRS: no WKT, CRS source `default-assumption`. Catalogue: EPSG:5514 WKT, CRS source `catalog-tile` with the asserting party. Override: WKT, CRS source `user-override`. Assign: WKT plus a `crs-assigned` line stating that coordinates were not moved |
+| LAS export | no CRS: no WKT, CRS origin "from the default for the format". Catalogue: EPSG:5514 WKT, CRS origin "from the catalogue entry" with the asserting party. Override: WKT, CRS origin "from the CRS set in the app". Assign: WKT plus a `crs-assigned` line stating that coordinates were not moved |
 
 OLV has no catalogue entry for this record. The study supplies the
 publisher's statement in the shape the resolver receives for a streamed
@@ -177,10 +188,8 @@ study.
 
 `GroundTruth.xlsx` has two sheets. `TreesPoints` holds 236 trees with
 BM-prefixed identifiers and the columns `x`, `y`, `z`, `Specie`, `DBH_T`,
-`H_T`, `H_Model`, `Volume` and `Pozn`. The workbook does not document them. By
-name, `DBH_T` and `H_T` look like field measurements and `H_Model` and `Volume`
-look modelled; this repository does not rely on that reading and does not use
-the sheet. `ReferencePoints` holds 13 entries: the control point
+`H_T`, `H_Model`, `Volume` and `Pozn`. The workbook does not document them, and
+this repository does not use the sheet. `ReferencePoints` holds 13 entries: the control point
 Auto and the spheres Koule01 to Koule12, with coordinates stored as text. All
 13 match `validation/sphere-accuracy/spheres-epsg5514.csv` by name. The largest
 difference is 5.0e-7 m, which is the CSV's rounding to 6 decimals.
@@ -189,26 +198,16 @@ and coordinate handling. It reads no scan and locates no sphere. The number of
 published decimals says nothing about survey accuracy, and agreement between
 the workbook and the CSV does not show that OLV found the spheres in any scan.
 
-## Defects found and fixed
+## Changes made from this study
 
-- A session read back without the name of the catalogue behind a
-  catalogue-asserted CRS (`src/io/sessionCrs.ts`). Test:
-  `tests/sessionCrsAssertedBy.test.ts`.
-- A LAS export raised return numbers of 0 to 1 without saying so
-  (`src/convert/writeLas.ts`, the clamp in both writers; reported from
-  `src/convert/convertCloud.ts`). Test: `tests/convertReturnZero.test.ts`.
-- Export readiness and the Dataset Story read the file's declared CRS, so
-  after the user assigned EPSG:5514 the Coordinate system row still said
-  Unknown (`src/main.ts`, `buildCurrentStoryInputs`). They now read the
-  resolved CRS. Test: `tests/exportHealthGeoref.test.ts`; the app journey
-  above shows it on the real file.
-- A COPC node chunk shorter than its declared size decoded into a full set
-  of points built partly from unrelated WASM memory
-  (`src/io/copc/copcChunkDecompress.ts`). It is now refused before decoding.
-  Test: `tests/copcTruncatedChunk.test.ts`.
-- An export with an assigned CRS did not record the assignment, so the
-  written WKT read like the source's own declaration
-  (`src/convert/convertCloud.ts`). Test: `tests/convertAssignRecord.test.ts`.
+- A session keeps the name of the catalogue behind a catalogue-asserted CRS.
+- A LAS export that raises return numbers of 0 to 1 says so in its log and
+  text area.
+- Export readiness and the Dataset Story read the resolved CRS, so a CRS the
+  user assigns shows in the Coordinate system row.
+- A COPC node chunk shorter than its declared size is refused before decoding.
+- An export with an assigned CRS records the assignment, so the written WKT
+  does not read like the source's own declaration.
 
 ## Not covered
 
@@ -216,14 +215,10 @@ the workbook and the CSV does not show that OLV found the spheres in any scan.
   worker. The app journey covers open, navigation and CRS assignment; clip,
   measure, export from the UI and reopen were not driven. Firefox and WebKit
   were not run.
-- Opened in the app, iPhone.laz is detected as COPC and streamed
-  (`src/app/openScan.ts`, `detectCopc` before any LAZ loader), so the app
-  itself uses the COPC path, not the serial or pooled LAZ loaders. Its Export
-  readiness Scan scope row therefore reads "Resident preview": the streaming
-  card records `resident-only` coverage at attach time
-  (`src/app/inspectorCardRefreshers.ts`), because residency moves with the
-  view and the budget. That label is accurate for a stream; it does not say
-  whether all 130 nodes happened to be resident.
+- Opened in the app, iPhone.laz is detected as COPC and streamed, so the app
+  uses the COPC path, not the serial or pooled LAZ loaders. Its Export
+  readiness Scan scope row reads "Resident preview", because a stream records
+  `resident-only` coverage at attach time; the label does not say whether all
+  130 nodes happened to be resident.
 - Physical accuracy of any kind, sphere fitting, and the TLS, ZEB and LA03
   files.
-- Normals: OLV does not read LAS extra-bytes dimensions.

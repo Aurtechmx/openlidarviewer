@@ -89,7 +89,7 @@ describe('diagonal moves never pass the shared corner of unsupported cells', () 
     }
   }
 
-  it('the audit case through the full run is refused, not routed as [0, 3]', () => {
+  it('the diagonal-gap case through the full run is refused, not routed as [0, 3]', () => {
     const r = runTerrainAccess(dtmOf([[0, null], [null, 0]]), SCALE,
       { ...PERMISSIVE, vehicleWidth: 0.2 }, 0, 3, TERRAIN_ACCESS_DEFAULTS, IDENTITY);
     expect(r.ok).toBe(false);
@@ -203,7 +203,7 @@ describe('width clearance measures to the blocked cell rectangle and the survey 
     expect(eligibleCells(corridor(), { ...PERMISSIVE, vehicleWidth: 1.2 })).toEqual([]);
   });
 
-  it('the audit case through the full run is refused, not routed as [4, 7, 10]', () => {
+  it('the corridor case through the full run is refused, not routed as [4, 7, 10]', () => {
     const r = runTerrainAccess(dtmOf(Array.from({ length: 5 }, () => [null, 0, null])), SCALE,
       { ...PERMISSIVE, vehicleWidth: 1.2 }, 4, 10, TERRAIN_ACCESS_DEFAULTS, IDENTITY);
     expect(r.ok).toBe(false);

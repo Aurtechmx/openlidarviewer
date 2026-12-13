@@ -9,7 +9,7 @@
 
 import type { PointCloud } from '../../model/PointCloud';
 
-export interface ElevationShade {
+interface ElevationShade {
   /** Shade `cloud`'s interleaved RGB in place; does nothing while it is not ready. */
   shade(cloud: PointCloud, rgb: Uint8Array): void;
   /** The legend sentence for `cloud`, or null when it is not shaded. */

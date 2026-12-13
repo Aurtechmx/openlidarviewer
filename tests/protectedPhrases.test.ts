@@ -65,7 +65,8 @@ describe('checkProtectedPhrases', () => {
     const phrases = JSON.parse(readFileSync(resolve(ROOT, 'scripts/protected-phrases.json'), 'utf8')) as Entry[];
     expect(phrases.length).toBeGreaterThan(200);
     expect(checkProtectedPhrases(phrases, realRead, realList).missing).toEqual([]);
-  });
+    // Reads every source file: about 6 s alone, more under a loaded gate or runner.
+  }, 60_000);
 
   it('fails when a phrase is missing', () => {
     const phrases: Entry[] = [{ id: 'p1', phrase: 'Not survey-grade.', surfaces: ['ui'] }];

@@ -74,8 +74,9 @@ test('under reduced motion the Analyse emblem is static', async ({ page }) => {
     const w = window as unknown as { __busyStatic: string[] | null };
     w.__busyStatic = null;
     const obs = new MutationObserver(() => {
-      const scan = document.querySelector('.olv-analyse-status .olv-busy-scan');
-      if (!scan || w.__busyStatic) return;
+      const card = document.querySelector('.olv-analyse-status .olv-busy-scan--run');
+      const scan = document.querySelector('.olv-analyse-ready.is-skeleton .olv-busy-scan');
+      if (!card || !scan || w.__busyStatic) return;
       const ring = scan.querySelector('.olv-bse-ring circle:not(.is-front)')!;
       const front = scan.querySelector('.olv-bse-ring circle.is-front')!;
       const core = scan.querySelector('.olv-bse-core')!;
@@ -85,6 +86,8 @@ test('under reduced motion the Analyse emblem is static', async ({ page }) => {
         getComputedStyle(front).animationName, getComputedStyle(front).opacity,
         getComputedStyle(core).animationName, getComputedStyle(core).opacity,
         getComputedStyle(axis).animationName, getComputedStyle(axis).opacity,
+        // The run card's own emblem: nothing turns, nothing pulses.
+        ...['.olv-rce-out', '.olv-rce-in', '.olv-rce-core'].map((s) => getComputedStyle(card.querySelector(s)!).animationName),
       ];
       obs.disconnect();
     });
@@ -95,7 +98,7 @@ test('under reduced motion the Analyse emblem is static', async ({ page }) => {
     timeout: 20_000,
   });
   const got = await page.evaluate(() => (window as unknown as { __busyStatic: string[] | null }).__busyStatic);
-  expect(got).toEqual(['none', '0.6', 'none', '0.95', 'none', '1', 'none', '0.9']);
+  expect(got).toEqual(['none', '0.6', 'none', '0.95', 'none', '1', 'none', '0.9', 'none', 'none', 'none']);
   await expect(page.locator('.olv-analyse-panel .olv-busy-scan')).toHaveCount(0);
 });
 
@@ -120,11 +123,11 @@ test('while the analysis runs, the emblem waits in the status line and the readi
       const scan = document.querySelector<SVGElement>('.olv-analyse-status .olv-busy-scan');
       if (!scan || w.__emblemProbe) return;
       w.__emblemProbe = {
-        statusEmblem: scan.classList.contains('olv-busy-scan--emblem'),
+        statusEmblem: scan.classList.contains('olv-busy-scan--run'),
         skeletonEmblem: !!document.querySelector('.olv-analyse-ready.is-skeleton .olv-busy-scan--emblem'),
         ariaHidden: scan.getAttribute('aria-hidden'),
         running: [...new Set(scan.getAnimations({ subtree: true }).map((a) => (a as CSSAnimation).animationName))].sort(),
-        statusText: scan.parentElement!.textContent ?? '',
+        statusText: scan.closest('.olv-analyse-status')!.querySelector('.olv-run-card-title')?.textContent ?? '',
       };
       obs.disconnect();
     });
@@ -139,8 +142,8 @@ test('while the analysis runs, the emblem waits in the status line and the readi
   expect(probe!.statusEmblem).toBe(true);
   expect(probe!.skeletonEmblem).toBe(true);
   expect(probe!.ariaHidden).toBe('true');
-  expect(probe!.statusText).toBe('Analysing…');
-  expect(probe!.running).toEqual(['olv-bse-axis', 'olv-bse-core', 'olv-bse-orbit', 'olv-bse-orbit-front']);
+  expect(probe!.statusText).toBe('Analysing terrain');
+  expect(probe!.running).toEqual(['olv-rce-pulse', 'olv-rce-turn', 'olv-rce-turn-back']);
   // Idle: no emblem left, so nothing of it animates.
   await expect(page.locator('.olv-analyse-panel .olv-busy-scan')).toHaveCount(0);
   const left = await page.evaluate(() =>

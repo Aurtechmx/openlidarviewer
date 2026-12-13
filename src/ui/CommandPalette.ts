@@ -84,11 +84,11 @@ export class CommandPalette {
     });
 
     const hint = el('div', { className: 'olv-palette-hint' }, [
-      el('span', { className: 'olv-palette-hint-key', text: '↑↓' }),
+      el('span', { className: 'olv-palette-hint-key olv-key', text: '↑↓' }),
       el('span', { text: 'navigate' }),
-      el('span', { className: 'olv-palette-hint-key', text: '↵' }),
+      el('span', { className: 'olv-palette-hint-key olv-key', text: '↵' }),
       el('span', { text: 'run' }),
-      el('span', { className: 'olv-palette-hint-key', text: 'Esc' }),
+      el('span', { className: 'olv-palette-hint-key olv-key', text: 'Esc' }),
       el('span', { text: 'close' }),
     ]);
 
@@ -233,7 +233,7 @@ export class CommandPalette {
         if (action.keys) {
           row.append(
             ' ',
-            el('span', { className: 'olv-palette-row-key', text: action.keys }),
+            el('span', { className: 'olv-palette-row-key olv-key', text: action.keys }),
           );
         }
         const idxInRanked = absoluteRow;

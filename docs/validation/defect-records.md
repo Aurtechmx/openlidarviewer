@@ -59,8 +59,8 @@ inferring `green`.
 The registry says what each defect was. The replay asks something narrower: run
 the regression artifact a record names against the tree at tag `v0.6.1` and
 against the current tree, and record what each side did. Reachability at the
-baseline is then established per record by that run, or it is not established and
-the record says so.
+baseline is then established per record by that run, or the record states that it
+is not established.
 
 | file | what it is |
 | --- | --- |
@@ -92,16 +92,14 @@ test title that matched nothing. That is `inconclusive`, which reports on the ru
 rather than on the probe.
 
 `validation/snapshot/` carries its own copy of the three comparison files,
-checked against that snapshot's manifest rather than against the working tree. A
-snapshot built before the states above were separated therefore still reports the
-older bucket names, and rebuilding it with `npm run validation:snapshot` needs an
-environment holding every producer's records. The files under
-`validation/defects/replay/` are the current ones.
+checked against that snapshot's manifest. A snapshot built before the states
+above were separated still reports the older bucket names; the files under
+`validation/defects/replay/` are the current ones. Rebuilding the snapshot
+(`npm run validation:snapshot`) needs every producer's records.
 
-Rewriting a non-discriminating probe so that it fails at the baseline was
-considered for each one and rejected each time. Every such probe sits in a record
+Non-discriminating probes stay as controls: every such probe sits in a record
 that already carries a probe discriminating on the same fault, so a rewritten
-control would restate evidence the record already has. One record fails the other
+probe would restate evidence the record already has. One record fails the other
 way round: the functions its probe would need to call were deleted by the fix, so
 no probe that must pass at the candidate can reach them, and that record reads
 `non-discriminating` instead of reproduced.
@@ -112,11 +110,10 @@ no probe that must pass at the candidate can reach them, and that record reads
 takes the value `none` when no suite did. `discoveryMethod` says how it was
 found instead: `validation suite`, `code review`, `user report` or `unknown`.
 
-They are separate because not every defect here was found by a suite. Several
-came out of a targeted read of the code, and one was recorded as an open gap in
-the v0.6.1 limitations before any of these suites existed. Folding those into a
-suite would inflate the counts the registry exists to report, so
-`check-defect-registry.mjs` fails the registry if the two fields disagree.
+Not every defect here was found by a suite. Several came out of a targeted read
+of the code, and one was recorded as an open gap in the v0.6.1 limitations
+before any of these suites existed. `check-defect-registry.mjs` fails the
+registry if the two fields disagree, so those are not counted as suite finds.
 
 ## Taxonomy
 
@@ -136,8 +133,8 @@ is right, and the split is wrong in two places.
 `KNOWN_LIMITATIONS_v0.6.1.md` records five vertical-unit gaps, not four. Four
 were closed in PR #47: `OLV-DEF-004`, `OLV-DEF-005`, `OLV-DEF-006` and
 `OLV-DEF-007`. The fifth, the RFC 7946 third ordinate, is `OLV-DEF-001` and was
-closed later under PR #68. It is carried from the same audit and was not found
-by a new suite.
+closed later under PR #68. It is carried from the same v0.6.1 limitations list
+and was not found by a new suite.
 
 `OLV-DEF-008`, the despike blunder floor, was found while threading the
 vertical-unit factor through the fill and slope stages in PR #47. It appears in
@@ -172,10 +169,7 @@ limitations documents, not here.
 
 ## Interpretation
 
-Everything above this heading describes what the records contain. What follows
-is reading, and is separable from the records.
-
-The records support the observations below without being extended.
+This section is interpretation, separate from what the records contain.
 
 The suites that found defects found them by comparing a pair of results that had
 to agree: two exporters of one raster, the streaming and static gradings of one
@@ -183,7 +177,7 @@ scan, an independent decoder against the shipped one, a declaration against the
 artifact it describes. None of these is a new idea. Metamorphic relations,
 differential testing against a second implementation and cross-checking against
 an independent oracle are long-standing practice, and this project applies them
-rather than introduces them. What the records support is narrower: on this
+rather than introduces them. The records support a narrower statement: on this
 codebase, a check with a second source of truth found faults that a check
 asserting one path's own output did not.
 
@@ -192,8 +186,7 @@ Several records name a case that pinned the wrong behaviour as expected: a
 foot-vertical ordinate asserted to carry feet, a fixed generating-software
 literal asserted verbatim, a hold-out ratio that only held because of the bug.
 A test written from the code rather than from an external requirement records
-what the code does. That is a property of how those tests were written, and the
-records show it happening more than once.
+what the code does, and the records show this more than once.
 
 Unit and frame handling dominates the categories. That is consistent with a
 codebase where a quantity is derived in more than one place and the derivations

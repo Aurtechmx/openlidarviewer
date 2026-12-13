@@ -1,6 +1,6 @@
 /**
  * profileExportDraft.ts: what was typed in the profile export dialog and not
- * exported, and the paper last exported on.
+ * exported, and the paper, orientation and background last exported with.
  *
  * Held in this tab's memory only, against the measurement itself: closing the
  * scan or importing a session replaces or drops the measurement, and the draft
@@ -8,7 +8,8 @@
  * the company details. Only what the user changed is held, so a field they left
  * alone shows its current value when the dialog opens again.
  */
-import type { ProfilePaper } from '../render/measure/profilePdf';
+import type { ProfileOrientation, ProfilePaper } from '../render/measure/profilePdf';
+import type { SheetBackground } from '../export/sheetKit/tokens';
 
 type Unit = 'metric' | 'imperial' | 'unverified';
 
@@ -24,7 +25,7 @@ interface Draft {
 const drafts = new WeakMap<object, Draft>();
 
 /** The dialog's fields as the draft reads and writes them. */
-export interface DraftForm {
+interface DraftForm {
   readonly scanName: string | null;
   readonly unit: Unit;
   readonly boxes: Readonly<Record<string, { value: string }>>;
@@ -37,7 +38,7 @@ export interface DraftForm {
   readonly unitLabel: string;
 }
 
-export interface OpenDraft {
+interface OpenDraft {
   /** What to say about the details put back, or null when there were none. */
   readonly said: string | null;
   /** The boxes, rows and logo that were put back, by key. */
@@ -126,3 +127,13 @@ let paper: ProfilePaper = 'a3';
 /** The paper the last profile of this session was exported on. */
 export const lastProfilePaper = (): ProfilePaper => paper;
 export function setLastProfilePaper(p: ProfilePaper): void { paper = p; }
+
+// ── orientation and background ─────────────────────────────────────────────
+let orientation: ProfileOrientation = 'auto';
+let background: SheetBackground = 'tinted';
+
+/** The orientation and the Light page background the last profile of this session was exported with. */
+export const lastProfileOrientation = (): ProfileOrientation => orientation;
+export function setLastProfileOrientation(o: ProfileOrientation): void { orientation = o; }
+export const lastProfileBackground = (): SheetBackground => background;
+export function setLastProfileBackground(b: SheetBackground): void { background = b; }

@@ -11,12 +11,14 @@
  *   npm run repro            → also writes the metrics artifacts + figures
  *
  * Metrics:
- *   M1  epoch-registration vertical bias: full-3D ICP absorbs a uniform vertical
- *       change into its z-shift; the horizontal-only constraint preserves it.
+ *   M1  epoch-registration vertical bias on a synthetic pair with no shared CRS,
+ *       matched by index: full-3D ICP absorbs a uniform vertical change into
+ *       its z-shift; the horizontal-only fit (applied DOF yaw+xy) preserves
+ *       it. Epochs that share a declared CRS run no fit (alignEpochs.ts).
  *   M2  planar alignment recovers a known horizontal misregistration.
  *   M3  stockpile ± band coverage: empirical coverage of the reported 1σ band
  *       against nominal on synthetic piles with a noisy top surface.
- *   M4  report digest is deterministic and verifies (tamper-evidence).
+ *   M4  report digest is deterministic and detects a changed finding (unkeyed digest; consistency check, not authentication).
  *   M5  terrain complexity: VRM (Sappington et al. 2007) is slope-independent —
  *       a constant 45° plane scores ~0 while an alternating rough surface scores
  *       high — and TPI (Weiss 2001) localises relief (analytic crest value +
@@ -28,6 +30,7 @@ import { resolve } from 'node:path';
 import { alignEpochClouds } from '../src/terrain/change/alignEpochs';
 import type { EpochCloud } from '../src/terrain/change/compareEpochs';
 import { stockpileVolume, type StockpileInput } from '../src/render/measure/stockpileVolume';
+import { presentStockpileAreaGrid } from '../src/render/measure/stockpilePresenter';
 import { buildReportManifest, verifyReportManifest } from '../src/render/measure/reportManifest';
 import { computeTPI, TPI_CLASS } from '../src/terrain/complexity/terrainPositionIndex';
 import { computeVRM } from '../src/terrain/complexity/vectorRuggedness';
@@ -47,6 +50,30 @@ const gauss = (r: () => number): number => {
   const v = r();
   return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
 };
+
+/**
+ * M3's slab: an L x L top of height H over z=0, 22 x 22 points with Gaussian
+ * noise (sigma 0.1 m) from seed 1000 + trial. True volume L^2 * H.
+ */
+const M3_SLAB = (() => {
+  const L = 10, H = 2;
+  return {
+    L, H, sigmaEps: 0.1, ptsPerSide: 22, trials: 400, trueVolume: L * L * H,
+    polygon: [[0, 0, 0], [L, 0, 0], [L, L, 0], [0, L, 0]] as [number, number, number][],
+  };
+})();
+function m3SlabPoints(trial: number): Float32Array {
+  const { L, H, sigmaEps, ptsPerSide } = M3_SLAB;
+  const r = rng(1000 + trial);
+  const pts: number[] = [];
+  for (let i = 0; i < ptsPerSide; i++)
+    for (let j = 0; j < ptsPerSide; j++) {
+      const x = 0.5 + (i / (ptsPerSide - 1)) * (L - 1);
+      const y = 0.5 + (j / (ptsPerSide - 1)) * (L - 1);
+      pts.push(x, y, H + gauss(r) * sigmaEps);
+    }
+  return Float32Array.from(pts);
+}
 
 const round = (x: number, d = 4): number => Number(x.toFixed(d));
 const mean = (a: number[]): number => a.reduce((s, x) => s + x, 0) / (a.length || 1);
@@ -114,6 +141,9 @@ describe('reproducibility + calibration', () => {
       const after = makeAfter(before, 3, -2, 2, dz);
       const h = alignEpochClouds(cloud(before), cloud(after), { horizontalOnly: true });
       const f = alignEpochClouds(cloud(before), cloud(after), { horizontalOnly: false });
+      // Both fits ran: neither result is the unaligned cloud.
+      expect([h.alignment.applied, h.alignment.appliedDof]).toEqual([true, 'yaw+xy']);
+      expect([f.alignment.applied, f.alignment.appliedDof]).toEqual([true, 'yaw+xyz']);
       const detH = detectedVerticalChange(before, h.after.positions);
       const detF = detectedVerticalChange(before, f.after.positions);
       return { dz, biasHorizontalM: round(Math.abs(detH - dz)), biasFull3dM: round(Math.abs(detF - dz)) };
@@ -149,23 +179,13 @@ describe('reproducibility + calibration', () => {
     // band does, and says "calibrated" only when the 95% Wilson interval of the
     // measured coverage contains 68%. The band is a model term, not a validated
     // interval: its spread term uses NMAD/√n on a cell median.
-    const L = 10, H = 2, sigmaEps = 0.1, ptsPerSide = 22, trials = 400;
-    const trueVolume = L * L * H;
-    const polygon = [[0, 0, 0], [L, 0, 0], [L, L, 0], [0, L, 0]] as [number, number, number][];
+    const { trials, trueVolume, polygon } = M3_SLAB;
     let within1 = 0;
     const relErrs: number[] = [];
     for (let t = 0; t < trials; t++) {
-      const r = rng(1000 + t);
-      const pts: number[] = [];
-      for (let i = 0; i < ptsPerSide; i++)
-        for (let j = 0; j < ptsPerSide; j++) {
-          const x = 0.5 + (i / (ptsPerSide - 1)) * (L - 1);
-          const y = 0.5 + (j / (ptsPerSide - 1)) * (L - 1);
-          pts.push(x, y, H + gauss(r) * sigmaEps);
-        }
       const input: StockpileInput = {
         polygon,
-        positions: Float32Array.from(pts),
+        positions: m3SlabPoints(t),
         base: { mode: 'explicit', z: 0 },
       };
       const res = stockpileVolume(input);
@@ -193,7 +213,25 @@ describe('reproducibility + calibration', () => {
     expect(calibrated).toBe(false);
   });
 
-  test('M4: the report digest is deterministic and tamper-evident', () => {
+  test('M3: the lasso presenter\'s surface term gives the same coverage as stockpileVolume', () => {
+    // The lasso path integrates with presentStockpileAreaGrid over the base
+    // stockpileVolume fits. Over the same explicit base at z=0 (M3 does not
+    // exercise the fitted base or its uncertainty), both give the same volume
+    // and band on every trial, so M3's coverage is also the presenter's.
+    const { trials, trueVolume, polygon } = M3_SLAB;
+    let within1 = 0;
+    for (let t = 0; t < trials; t++) {
+      const positions = m3SlabPoints(t);
+      const res = stockpileVolume({ polygon, positions, base: { mode: 'explicit', z: 0 } });
+      const view = presentStockpileAreaGrid(polygon, positions, { z: 0, uncertainty: 0 }, { sourceComplete: true, sampled: false, streaming: false });
+      expect(view.volumeM3).toBeCloseTo(res.volume, 6);
+      expect(view.surfaceTermM3).toBeCloseTo(res.sigma, 6);
+      if (Math.abs(view.volumeM3 - trueVolume) <= view.surfaceTermM3) within1 += 1;
+    }
+    expect(within1).toBe(242);
+  });
+
+  test('M4: the report digest is deterministic and detects a changed finding (unkeyed digest; consistency check, not authentication)', () => {
     const input = {
       dataset: { id: 'repro-site' },
       generatedAt: '2026-06-30T00:00:00Z',
@@ -203,16 +241,16 @@ describe('reproducibility + calibration', () => {
     };
     const a = buildReportManifest(input);
     const b = buildReportManifest(input);
-    const tampered = { ...a, findings: [{ ...a.findings[0], value: 9999 }] };
+    const changed = { ...a, findings: [{ ...a.findings[0], value: 9999 }] };
     metrics.M4_digest = {
       deterministic: a.digest === b.digest,
       algorithm: a.digestAlgorithm,
       intactVerifies: verifyReportManifest(a),
-      tamperDetected: !verifyReportManifest(tampered),
+      changedFindingDetected: !verifyReportManifest(changed),
     };
     expect(a.digest).toBe(b.digest);
     expect(verifyReportManifest(a)).toBe(true);
-    expect(verifyReportManifest(tampered)).toBe(false);
+    expect(verifyReportManifest(changed)).toBe(false);
   });
 
   test('M5: VRM is slope-independent; TPI localises relief (analytic fixtures)', () => {
@@ -281,7 +319,7 @@ afterAll(() => {
   const m1 = metrics.M1_mean_bias as { horizontalOnlyM: number; full3dM: number };
   const m2 = metrics.M2_alignment_recovery as { residualM: number; recoveryErrorM: number };
   const m3 = metrics.M3_stockpile_band_coverage as { empirical1sigma: number; wilson95: [number, number]; calibrated: boolean; meanRelErrorPct: number; trials: number };
-  const m4 = metrics.M4_digest as { deterministic: boolean; algorithm: string; tamperDetected: boolean };
+  const m4 = metrics.M4_digest as { deterministic: boolean; algorithm: string; changedFindingDetected: boolean };
   const m5 = metrics.M5_terrain_complexity as {
     planeSlopeDeg: number;
     planeVrmMedian: number;
@@ -303,14 +341,16 @@ ground truth. No external data. Regenerate with a single command.
 | M2 | Planar alignment horizontal-recovery error (known 5 m shift) | ${m2.recoveryErrorM} m (residual ${m2.residualM} m) |
 | M3 | Stockpile model band ±1σ empirical coverage (nominal 0.68, ${m3.trials} trials; 95% Wilson interval) | ${m3.empirical1sigma} (${m3.wilson95[0]}–${m3.wilson95[1]}) |
 | M3 | Stockpile mean relative volume error | ${m3.meanRelErrorPct} % |
-| M4 | Report digest deterministic / tamper-detected (${m4.algorithm}) | ${m4.deterministic && m4.tamperDetected ? 'yes / yes' : 'FAIL'} |
+| M4 | Report digest deterministic / detects a changed finding (${m4.algorithm}, unkeyed; consistency check, not authentication) | ${m4.deterministic && m4.changedFindingDetected ? 'yes / yes' : 'FAIL'} |
 | M5 | VRM median ± IQR on a constant ${m5.planeSlopeDeg}° plane (slope-independence) | ${m5.planeVrmMedian} ± ${m5.planeVrmIqr} |
 | M5 | VRM median ± IQR on the alternating rough surface (same 45° faces) | ${m5.roughVrmMedian} ± ${m5.roughVrmIqr} |
 | M5 | TPI at a synthetic ridge crest (analytic truth +5) / classified ridge | ${m5.ridgeCrestTpi} / ${m5.ridgeCrestClassIsRidge ? 'yes' : 'FAIL'} |
 
-M1 evidences the change-detection design choice: a full-3D rigid registration
-absorbs a true uniform vertical change into its z-shift (large detected-change
-error), while the horizontal-only constraint preserves it (near-zero error). M3
+M1 evidences the change-detection design choice on a synthetic pair with no
+shared CRS: a full-3D rigid registration absorbs a true uniform vertical change
+into its z-shift (large detected-change error), while the horizontal-only
+constraint preserves it (near-zero error). Epochs that share a declared CRS are
+compared as supplied and run no fit. M3
 ${m3.calibrated
     ? 'measures a band coverage whose 95% interval contains the nominal 68% on this synthetic slab; that is not a calibration of the band on real surveys.'
     : `measures the model band covering the true volume in ${Math.round(m3.empirical1sigma * 100)}% of trials, whose 95% interval (${Math.round(m3.wilson95[0] * 100)}–${Math.round(m3.wilson95[1] * 100)}%) excludes the nominal 68%: the band is an uncalibrated surface-spread diagnostic, not a confidence interval.`} M5

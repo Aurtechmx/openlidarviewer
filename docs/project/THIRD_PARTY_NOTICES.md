@@ -34,14 +34,18 @@ only the direct entry points.
 | laz-perf | ^0.0.7 | 0.0.7 | Apache-2.0 | https://github.com/hobuinc/laz-perf |
 | pdf-lib | ^1.17.1 | 1.17.1 | MIT | https://github.com/Hopding/pdf-lib |
 | @pdf-lib/fontkit | 1.1.1 | 1.1.1 | MIT | https://github.com/Hopding/fontkit |
+| draco3d | 1.5.7 | 1.5.7 | Apache-2.0 | https://github.com/google/draco |
+| pdfjs-dist | 6.5.438 | 6.5.438 | Apache-2.0 | https://github.com/mozilla/pdf.js |
 | proj4 | ^2.23.0 | 2.23.0 | MIT | https://github.com/proj4js/proj4js |
-| @fontsource-variable/inter | ^5.3.0 | 5.3.0 | OFL-1.1 | https://github.com/rsms/inter |
 | @fontsource/jetbrains-mono | ^5.3.0 | 5.3.0 | OFL-1.1 | https://github.com/JetBrains/JetBrainsMono |
 
 ### Complete bundled set (direct and transitive), grouped by license
 
 The list below is the full production dependency set from `sbom.json`
-(CycloneDX, generated with `--omit dev`): the direct runtime dependencies above
+(CycloneDX, generated with `--omit dev --package-lock-only`, so every package
+`package-lock.json` installs for production is listed, the optional Node canvas
+binding of pdf.js with its build for each platform included, though no part of
+that binding is in the browser build): the direct runtime dependencies above
 plus every transitive package they pull into the production graph. Versions are
 the ones resolved in `package-lock.json` and recorded in `sbom.json`. A few
 entries (`@types/*`, `undici-types`) are TypeScript type declarations that carry
@@ -49,7 +53,7 @@ no executable code; they belong to the production graph and are listed for
 completeness. All of these licenses are permissive and compatible with
 AGPL-3.0-only distribution; none require the distributor to relicense.
 
-MIT (28 packages):
+MIT (42 packages):
 
 - @loaders.gl/core 4.5.5
 - @loaders.gl/draco 4.5.5
@@ -64,6 +68,18 @@ MIT (28 packages):
 - @loaders.gl/worker-utils 4.5.5
 - @math.gl/core 4.1.1
 - @math.gl/types 4.1.1
+- @napi-rs/canvas 1.2.1
+- @napi-rs/canvas-android-arm64 1.2.1
+- @napi-rs/canvas-darwin-arm64 1.2.1
+- @napi-rs/canvas-darwin-x64 1.2.1
+- @napi-rs/canvas-linux-arm-gnueabihf 1.2.1
+- @napi-rs/canvas-linux-arm64-gnu 1.2.1
+- @napi-rs/canvas-linux-arm64-musl 1.2.1
+- @napi-rs/canvas-linux-riscv64-gnu 1.2.1
+- @napi-rs/canvas-linux-x64-gnu 1.2.1
+- @napi-rs/canvas-linux-x64-musl 1.2.1
+- @napi-rs/canvas-win32-arm64-msvc 1.2.1
+- @napi-rs/canvas-win32-x64-msvc 1.2.1
 - @pdf-lib/fontkit 1.1.1
 - @pdf-lib/standard-fonts 1.0.0
 - @pdf-lib/upng 1.0.1
@@ -74,31 +90,33 @@ MIT (28 packages):
 - @types/node 25.9.8
 - json-with-bigint 3.5.12
 - ktx-parse 0.7.1
+- meshoptimizer 1.2.0
 - mgrs 1.0.0
 - pdf-lib 1.17.1
-- proj4 2.22.0
-- three 0.186.1
+- proj4 2.23.0
+- three 0.187.0
 - undici-types 7.24.6
-- wkt-parser 1.5.5
+- wkt-parser 1.9.0
 
-Apache-2.0 (4 packages):
+Apache-2.0 (5 packages):
 
 - apache-arrow 21.2.0
 - draco3d 1.5.7
 - flatbuffers 25.9.23
 - laz-perf 0.0.7
+- pdfjs-dist 6.5.438
 
 MIT AND Zlib (1 package):
 
 - pako 1.0.11 (dual-licensed): both the MIT text and the Zlib text below apply.
 
-0BSD (1 package):
+0BSD (2 packages):
 
+- tslib 1.14.1
 - tslib 2.8.1
 
-SIL Open Font License 1.1 (2 packages):
+SIL Open Font License 1.1 (1 package):
 
-- @fontsource-variable/inter 5.3.0
 - @fontsource/jetbrains-mono 5.3.0
 
 ## Vendored font (committed to the repository, bundled into the shipped build)
@@ -172,7 +190,6 @@ notices are included below.
 | @vitest/coverage-v8 | ^5.1.2 | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
 | @stryker-mutator/core | ^10.1.1 | 10.1.1 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
 | @stryker-mutator/vitest-runner | ^10.1.1 | 10.1.1 | Apache-2.0 | https://github.com/stryker-mutator/stryker-js |
-| @types/proj4 | ^2.19.0 | 2.19.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | @loaders.gl/las | ^4.5.5 | 4.5.5 | MIT | https://github.com/visgl/loaders.gl |
 | @axe-core/playwright | 4.14.1 | 4.14.1 | MPL-2.0 | https://github.com/dequelabs/axe-core-npm |
 
@@ -608,6 +625,13 @@ taken from `validation/datasets/dataset-register.yaml`.
 - Link: <https://www.fisheries.noaa.gov/inport/item/64356>
 - Licence: public domain (work of the U.S. Government); credited as a courtesy
 
+### New York State Southeast Four County 2022 lidar (test excerpts)
+
+- Creator: New York State Office of Information Technology Services, collected under USGS agreement G22AC00442
+- Link: <https://gis.ny.gov/lidar>
+- Terms: the project metadata states "No restrictions apply to these data" and asks that products derived from them acknowledge the New York State Office of Information Technology Services
+- Committed derivative: `tests/fixtures/dem-ny-windows/windows.json` (four 2 m x 2 m windows of ground returns)
+
 ## EPSG coordinate-system parameters
 
 OpenLiDARViewer derives OGC WKT for a set of EPSG codes from their published
@@ -628,21 +652,15 @@ that applies to it; each distinct text is reproduced once at the end.
 
 ### Bundled packages
 
-#### @fontsource-variable/inter 5.3.0
-
-Licence: OFL-1.1. Text: T1.
-
-- Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
-
 #### @fontsource/jetbrains-mono 5.3.0
 
-Licence: OFL-1.1. Text: T2.
+Licence: OFL-1.1. Text: T1.
 
 - Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
 
 #### @loaders.gl/core 4.5.5
 
-Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+Licence: MIT. Text: T2. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
@@ -650,7 +668,7 @@ Licence: MIT. Text: T3. The published package ships no licence file; the text is
 
 #### @loaders.gl/draco 4.5.5
 
-Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+Licence: MIT. Text: T2. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
@@ -658,7 +676,7 @@ Licence: MIT. Text: T3. The published package ships no licence file; the text is
 
 #### @loaders.gl/gltf 4.5.5
 
-Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+Licence: MIT. Text: T2. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
@@ -666,7 +684,7 @@ Licence: MIT. Text: T3. The published package ships no licence file; the text is
 
 #### @loaders.gl/images 4.5.5
 
-Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+Licence: MIT. Text: T2. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
@@ -674,7 +692,7 @@ Licence: MIT. Text: T3. The published package ships no licence file; the text is
 
 #### @loaders.gl/loader-utils 4.5.5
 
-Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+Licence: MIT. Text: T2. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
@@ -682,7 +700,7 @@ Licence: MIT. Text: T3. The published package ships no licence file; the text is
 
 #### @loaders.gl/obj 4.5.5
 
-Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+Licence: MIT. Text: T2. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
@@ -690,7 +708,7 @@ Licence: MIT. Text: T3. The published package ships no licence file; the text is
 
 #### @loaders.gl/ply 4.5.5
 
-Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+Licence: MIT. Text: T2. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
@@ -698,7 +716,7 @@ Licence: MIT. Text: T3. The published package ships no licence file; the text is
 
 #### @loaders.gl/schema 4.5.5
 
-Licence: MIT. Text: T3.
+Licence: MIT. Text: T2.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
@@ -706,7 +724,7 @@ Licence: MIT. Text: T3.
 
 #### @loaders.gl/schema-utils 4.5.5
 
-Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+Licence: MIT. Text: T2. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
@@ -714,7 +732,7 @@ Licence: MIT. Text: T3. The published package ships no licence file; the text is
 
 #### @loaders.gl/textures 4.5.5
 
-Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+Licence: MIT. Text: T2. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
@@ -722,7 +740,7 @@ Licence: MIT. Text: T3. The published package ships no licence file; the text is
 
 #### @loaders.gl/worker-utils 4.5.5
 
-Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
+Licence: MIT. Text: T2. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/loaders.gl-LICENSE.txt.
 
 - Copyright (c) vis.gl contributors
 - Copyright (c) 2015 Uber Technologies, Inc.
@@ -730,7 +748,7 @@ Licence: MIT. Text: T3. The published package ships no licence file; the text is
 
 #### @math.gl/core 4.1.1
 
-Licence: MIT. Text: T4. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/math.gl-LICENSE.txt.
+Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/math.gl-LICENSE.txt.
 
 - Copyright (c) 2017 Uber Technologies, Inc.
 - Copyright (c) 2015, Brandon Jones, Colin MacKenzie IV.
@@ -739,167 +757,246 @@ Licence: MIT. Text: T4. The published package ships no licence file; the text is
 
 #### @math.gl/types 4.1.1
 
-Licence: MIT. Text: T4. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/math.gl-LICENSE.txt.
+Licence: MIT. Text: T3. The published package ships no licence file; the text is the LICENSE of its upstream repository, kept in docs/project/upstream-licences/math.gl-LICENSE.txt.
 
 - Copyright (c) 2017 Uber Technologies, Inc.
 - Copyright (c) 2015, Brandon Jones, Colin MacKenzie IV.
 - Copyright © 2010-2017 three.js authors
 - Copyright 2011-2018 CesiumJS Contributors
 
-#### @pdf-lib/fontkit 1.1.1
+#### @napi-rs/canvas 1.2.1
+
+Licence: MIT. Text: T4.
+
+- Copyright (c) 2020 lynweklm@gmail.com
+- Copyright 2015 The Chromium Authors
+
+#### @napi-rs/canvas-android-arm64 1.2.1
 
 Licence: MIT. Text: T5. The published package ships no licence file; the standard text of its declared licence applies.
+
+- Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states (from the upstream repository; the package names no holder)
+
+#### @napi-rs/canvas-darwin-arm64 1.2.1
+
+Licence: MIT. Text: T5. The published package ships no licence file; the standard text of its declared licence applies.
+
+- Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states (from the upstream repository; the package names no holder)
+
+#### @napi-rs/canvas-darwin-x64 1.2.1
+
+Licence: MIT. Text: T5. The published package ships no licence file; the standard text of its declared licence applies.
+
+- Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states (from the upstream repository; the package names no holder)
+
+#### @napi-rs/canvas-linux-arm-gnueabihf 1.2.1
+
+Licence: MIT. Text: T5. The published package ships no licence file; the standard text of its declared licence applies.
+
+- Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states (from the upstream repository; the package names no holder)
+
+#### @napi-rs/canvas-linux-arm64-gnu 1.2.1
+
+Licence: MIT. Text: T5. The published package ships no licence file; the standard text of its declared licence applies.
+
+- Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states (from the upstream repository; the package names no holder)
+
+#### @napi-rs/canvas-linux-arm64-musl 1.2.1
+
+Licence: MIT. Text: T5. The published package ships no licence file; the standard text of its declared licence applies.
+
+- Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states (from the upstream repository; the package names no holder)
+
+#### @napi-rs/canvas-linux-riscv64-gnu 1.2.1
+
+Licence: MIT. Text: T5. The published package ships no licence file; the standard text of its declared licence applies.
+
+- Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states (from the upstream repository; the package names no holder)
+
+#### @napi-rs/canvas-linux-x64-gnu 1.2.1
+
+Licence: MIT. Text: T5. The published package ships no licence file; the standard text of its declared licence applies.
+
+- Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states (from the upstream repository; the package names no holder)
+
+#### @napi-rs/canvas-linux-x64-musl 1.2.1
+
+Licence: MIT. Text: T5. The published package ships no licence file; the standard text of its declared licence applies.
+
+- Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states (from the upstream repository; the package names no holder)
+
+#### @napi-rs/canvas-win32-arm64-msvc 1.2.1
+
+Licence: MIT. Text: T5. The published package ships no licence file; the standard text of its declared licence applies.
+
+- Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states (from the upstream repository; the package names no holder)
+
+#### @napi-rs/canvas-win32-x64-msvc 1.2.1
+
+Licence: MIT. Text: T5. The published package ships no licence file; the standard text of its declared licence applies.
+
+- Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states (from the upstream repository; the package names no holder)
+
+#### @pdf-lib/fontkit 1.1.1
+
+Licence: MIT. Text: T6. The published package ships no licence file; the standard text of its declared licence applies.
 
 - Copyright Devon Govett (foliojs/fontkit) and Andrew Dillon (Hopding/fontkit fork), the authors named in the package.json files of both repositories (from the upstream repository; the package names no holder)
 
 #### @pdf-lib/standard-fonts 1.0.0
 
-Licence: MIT. Text: T6.
+Licence: MIT. Text: T7.
 
 - Copyright (c) 2018 Andrew Dillon
 
 #### @pdf-lib/upng 1.0.1
 
-Licence: MIT. Text: T7.
+Licence: MIT. Text: T8.
 
 - Copyright (c) 2017 Photopea
 
 #### @probe.gl/env 4.1.1
 
-Licence: MIT. Text: T8.
+Licence: MIT. Text: T9.
 
 - Copyright Vis.gl contributors.
 
 #### @probe.gl/log 4.1.1
 
-Licence: MIT. Text: T8.
+Licence: MIT. Text: T9.
 
 - Copyright Vis.gl contributors.
 
 #### @probe.gl/stats 4.1.2
 
-Licence: MIT. Text: T8.
+Licence: MIT. Text: T9.
 
 - Copyright Vis.gl contributors.
 
 #### @types/geojson 7946.0.16
 
-Licence: MIT. Text: T9.
+Licence: MIT. Text: T10.
 
 - Copyright (c) Microsoft Corporation.
 
 #### @types/node 25.9.8
 
-Licence: MIT. Text: T9.
+Licence: MIT. Text: T10.
 
 - Copyright (c) Microsoft Corporation.
 
 #### apache-arrow 21.2.0
 
-Licence: Apache-2.0. Text: T10.
+Licence: Apache-2.0. Text: T11.
 
 - Copyright 2017-2025 The Apache Software Foundation
 
 #### draco3d 1.5.7
 
-Licence: Apache-2.0. Text: T10. The published package ships no licence file; the standard text of its declared licence applies.
+Licence: Apache-2.0. Text: T11. The published package ships no licence file; the standard text of its declared licence applies.
 
 - Copyright The Draco Authors, Google LLC (https://github.com/google/draco) (from the upstream repository; the package names no holder)
 
 #### flatbuffers 25.9.23
 
-Licence: Apache-2.0. Text: T10.
+Licence: Apache-2.0. Text: T11.
 
 - Copyright Google Inc. and the FlatBuffers authors (https://github.com/google/flatbuffers) (from the upstream repository; the package names no holder)
 
 #### json-with-bigint 3.5.12
 
-Licence: MIT. Text: T11.
+Licence: MIT. Text: T12.
 
 - Copyright (c) 2023 Ivan Korolenko
 
 #### ktx-parse 0.7.1
 
-Licence: MIT. Text: T12.
+Licence: MIT. Text: T13.
 
 - Copyright (c) 2020 Don McCurdy
 
 #### laz-perf 0.0.7
 
-Licence: Apache-2.0. Text: T10. The published package ships no licence file; the standard text of its declared licence applies.
+Licence: Apache-2.0. Text: T11. The published package ships no licence file; the standard text of its declared licence applies.
 
 - Copyright Hobu, Inc. and the laz-perf contributors (https://github.com/hobuinc/laz-perf) (from the upstream repository; the package names no holder)
 
 #### mgrs 1.0.0
 
-Licence: MIT. Text: T13.
+Licence: MIT. Text: T14.
 
 - Copyright (c) 2012, Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons, Olivier Terral, Calvin Metcalf
 
 #### pako 1.0.11
 
-Licence: (MIT AND Zlib). Text: T14, T15.
+Licence: (MIT AND Zlib). Text: T15, T16.
 
 - Copyright (C) 2014-2017 by Vitaly Puzrin and Andrei Tuputcyn
 
 #### pdf-lib 1.17.1
 
-Licence: MIT. Text: T16.
+Licence: MIT. Text: T17.
 
 - Copyright (c) 2019 Andrew Dillon
 
+#### pdfjs-dist 6.5.438
+
+Licence: Apache-2.0. Text: T18.
+
+- No copyright line in the shipped files; the licence text applies as published.
+
 #### proj4 2.23.0
 
-Licence: MIT. Text: T17.
+Licence: MIT. Text: T19.
 
 - Copyright (c) 2014, Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons, Olivier Terral and Calvin Metcalf
 
 #### three 0.187.0
 
-Licence: MIT. Text: T18.
+Licence: MIT. Text: T20.
 
 - Copyright © 2010-2026 three.js authors
 
 #### tslib 2.8.1
 
-Licence: 0BSD. Text: T19.
+Licence: 0BSD. Text: T21.
 
 - Copyright (c) Microsoft Corporation.
 
 #### undici-types 7.24.6
 
-Licence: MIT. Text: T20.
+Licence: MIT. Text: T22.
 
 - Copyright (c) Matteo Collina and Undici contributors
 
 #### wkt-parser 1.9.0
 
-Licence: MIT. Text: T17.
+Licence: MIT. Text: T19.
 
 - Copyright (c) 2014, Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons, Olivier Terral and Calvin Metcalf
 
 #### Olv Font 2.000
 
-Licence: OFL-1.1. Text: T21.
+Licence: OFL-1.1. Text: T23.
 
 - Copyright 2020 The Poppins Project Authors (https://github.com/itfoundry/Poppins)
 - Modified in 2026 for the Olv Font project: horizontal proportions, spacing, additional glyphs and OpenType features. A derivative of Poppins, renamed as the OFL requires.
 
 #### Newsreader google/fonts@e7db6ca6
 
-Licence: OFL-1.1. Text: T22.
+Licence: OFL-1.1. Text: T24.
 
 - Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader)
 
 #### Figtree google/fonts@e7db6ca6
 
-Licence: OFL-1.1. Text: T23.
+Licence: OFL-1.1. Text: T25.
 
 - Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree)
 
 #### spe-check sha256-53229a0e
 
-Licence: MIT. Text: T24.
+Licence: MIT. Text: T26.
 
 - Copyright (c) 2026 A. Urias
 
@@ -920,106 +1017,6 @@ The Apache Software Foundation (http://www.apache.org/).
 ### Licence texts
 
 #### T1: OFL-1.1
-
-Applies to: @fontsource-variable/inter 5.3.0.
-
-```
-Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter) Inter-Italic[opsz,wght].ttf: Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
-
-This Font Software is licensed under the SIL Open Font License, Version 1.1.
-This license is copied below, and is also available with a FAQ at:
-http://scripts.sil.org/OFL
-
-
------------------------------------------------------------
-SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
------------------------------------------------------------
-
-PREAMBLE
-The goals of the Open Font License (OFL) are to stimulate worldwide
-development of collaborative font projects, to support the font creation
-efforts of academic and linguistic communities, and to provide a free and
-open framework in which fonts may be shared and improved in partnership
-with others.
-
-The OFL allows the licensed fonts to be used, studied, modified and
-redistributed freely as long as they are not sold by themselves. The
-fonts, including any derivative works, can be bundled, embedded,
-redistributed and/or sold with any software provided that any reserved
-names are not used by derivative works. The fonts and derivatives,
-however, cannot be released under any other type of license. The
-requirement for fonts to remain under this license does not apply
-to any document created using the fonts or their derivatives.
-
-DEFINITIONS
-"Font Software" refers to the set of files released by the Copyright
-Holder(s) under this license and clearly marked as such. This may
-include source files, build scripts and documentation.
-
-"Reserved Font Name" refers to any names specified as such after the
-copyright statement(s).
-
-"Original Version" refers to the collection of Font Software components as
-distributed by the Copyright Holder(s).
-
-"Modified Version" refers to any derivative made by adding to, deleting,
-or substituting -- in part or in whole -- any of the components of the
-Original Version, by changing formats or by porting the Font Software to a
-new environment.
-
-"Author" refers to any designer, engineer, programmer, technical
-writer or other person who contributed to the Font Software.
-
-PERMISSION & CONDITIONS
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of the Font Software, to use, study, copy, merge, embed, modify,
-redistribute, and sell modified and unmodified copies of the Font
-Software, subject to the following conditions:
-
-1) Neither the Font Software nor any of its individual components,
-in Original or Modified Versions, may be sold by itself.
-
-2) Original or Modified Versions of the Font Software may be bundled,
-redistributed and/or sold with any software, provided that each copy
-contains the above copyright notice and this license. These can be
-included either as stand-alone text files, human-readable headers or
-in the appropriate machine-readable metadata fields within text or
-binary files as long as those fields can be easily viewed by the user.
-
-3) No Modified Version of the Font Software may use the Reserved Font
-Name(s) unless explicit written permission is granted by the corresponding
-Copyright Holder. This restriction only applies to the primary font name as
-presented to the users.
-
-4) The name(s) of the Copyright Holder(s) or the Author(s) of the Font
-Software shall not be used to promote, endorse or advertise any
-Modified Version, except to acknowledge the contribution(s) of the
-Copyright Holder(s) and the Author(s) or with their explicit written
-permission.
-
-5) The Font Software, modified or unmodified, in part or in whole,
-must be distributed entirely under this license, and must not be
-distributed under any other license. The requirement for fonts to
-remain under this license does not apply to any document created
-using the Font Software.
-
-TERMINATION
-This license becomes null and void if any of the above conditions are
-not met.
-
-DISCLAIMER
-THE FONT SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO ANY WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT
-OF COPYRIGHT, PATENT, TRADEMARK, OR OTHER RIGHT. IN NO EVENT SHALL THE
-COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
-INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
-DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
-FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
-OTHER DEALINGS IN THE FONT SOFTWARE.
-```
-
-#### T2: OFL-1.1
 
 Applies to: @fontsource/jetbrains-mono 5.3.0.
 
@@ -1119,7 +1116,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-#### T3: MIT
+#### T2: MIT
 
 Applies to: @loaders.gl/core 4.5.5, @loaders.gl/draco 4.5.5, @loaders.gl/gltf 4.5.5, @loaders.gl/images 4.5.5, @loaders.gl/loader-utils 4.5.5, @loaders.gl/obj 4.5.5, @loaders.gl/ply 4.5.5, @loaders.gl/schema 4.5.5, @loaders.gl/schema-utils 4.5.5, @loaders.gl/textures 4.5.5, @loaders.gl/worker-utils 4.5.5.
 
@@ -1166,7 +1163,7 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and limitations under the License.
 ```
 
-#### T4: MIT
+#### T3: MIT
 
 Applies to: @math.gl/core 4.1.1, @math.gl/types 4.1.1.
 
@@ -1262,7 +1259,97 @@ See the License for the specific language governing permissions and limitations 
 Cesium-derived code can be found in the submodule: modules/3d-tiles
 ```
 
+#### T4: MIT
+
+Applies to: @napi-rs/canvas 1.2.1.
+
+```
+MIT License
+
+Copyright (c) 2020 lynweklm@gmail.com
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+src/svg_doc/broken_image.png is Chromium's broken-image icon
+(third_party/blink/public/default_100_percent/blink/broken_image.png),
+used under the Chromium license:
+
+Copyright 2015 The Chromium Authors
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 #### T5: MIT
+
+Applies to: @napi-rs/canvas-android-arm64 1.2.1, @napi-rs/canvas-darwin-arm64 1.2.1, @napi-rs/canvas-darwin-x64 1.2.1, @napi-rs/canvas-linux-arm-gnueabihf 1.2.1, @napi-rs/canvas-linux-arm64-gnu 1.2.1, @napi-rs/canvas-linux-arm64-musl 1.2.1, @napi-rs/canvas-linux-riscv64-gnu 1.2.1, @napi-rs/canvas-linux-x64-gnu 1.2.1, @napi-rs/canvas-linux-x64-musl 1.2.1, @napi-rs/canvas-win32-arm64-msvc 1.2.1, @napi-rs/canvas-win32-x64-msvc 1.2.1.
+
+```
+MIT License
+
+Copyright (c) 2020 the @napi-rs/canvas authors (https://github.com/Brooooooklyn/canvas), as the LICENSE of @napi-rs/canvas states
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+#### T6: MIT
 
 Applies to: @pdf-lib/fontkit 1.1.1.
 
@@ -1290,7 +1377,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### T6: MIT
+#### T7: MIT
 
 Applies to: @pdf-lib/standard-fonts 1.0.0.
 
@@ -1318,7 +1405,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### T7: MIT
+#### T8: MIT
 
 Applies to: @pdf-lib/upng 1.0.1.
 
@@ -1346,7 +1433,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### T8: MIT
+#### T9: MIT
 
 Applies to: @probe.gl/env 4.1.1, @probe.gl/log 4.1.1, @probe.gl/stats 4.1.2.
 
@@ -1372,7 +1459,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### T9: MIT
+#### T10: MIT
 
 Applies to: @types/geojson 7946.0.16, @types/node 25.9.8.
 
@@ -1400,7 +1487,7 @@ MIT License
     SOFTWARE
 ```
 
-#### T10: Apache-2.0
+#### T11: Apache-2.0
 
 Applies to: apache-arrow 21.2.0, draco3d 1.5.7, flatbuffers 25.9.23, laz-perf 0.0.7.
 
@@ -1608,7 +1695,7 @@ Apache License
    limitations under the License.
 ```
 
-#### T11: MIT
+#### T12: MIT
 
 Applies to: json-with-bigint 3.5.12.
 
@@ -1636,7 +1723,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### T12: MIT
+#### T13: MIT
 
 Applies to: ktx-parse 0.7.1.
 
@@ -1664,7 +1751,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### T13: MIT
+#### T14: MIT
 
 Applies to: mgrs 1.0.0.
 
@@ -1690,7 +1777,7 @@ Copyright (c) 2012, Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons
  DEALINGS IN THE SOFTWARE._
 ```
 
-#### T14: (MIT AND Zlib)
+#### T15: (MIT AND Zlib)
 
 Applies to: pako 1.0.11.
 
@@ -1718,7 +1805,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### T15: Zlib
+#### T16: Zlib
 
 Applies to: pako 1.0.11.
 
@@ -1740,7 +1827,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-#### T16: MIT
+#### T17: MIT
 
 Applies to: pdf-lib 1.17.1.
 
@@ -1768,7 +1855,190 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### T17: MIT
+#### T18: Apache-2.0
+
+Applies to: pdfjs-dist 6.5.438.
+
+```
+Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+```
+
+#### T19: MIT
 
 Applies to: proj4 2.23.0, wkt-parser 1.9.0.
 
@@ -1804,7 +2074,7 @@ Copyright (c) 2014, Mike Adair, Richard Greenwood, Didier Richard, Stephen Irons
  DEALINGS IN THE SOFTWARE._
 ```
 
-#### T18: MIT
+#### T20: MIT
 
 Applies to: three 0.187.0.
 
@@ -1832,7 +2102,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-#### T19: 0BSD
+#### T21: 0BSD
 
 Applies to: tslib 2.8.1.
 
@@ -1851,7 +2121,7 @@ OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
 PERFORMANCE OF THIS SOFTWARE.
 ```
 
-#### T20: MIT
+#### T22: MIT
 
 Applies to: undici-types 7.24.6.
 
@@ -1879,7 +2149,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-#### T21: OFL-1.1
+#### T23: OFL-1.1
 
 Applies to: Olv Font 2.000.
 
@@ -1979,7 +2249,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-#### T22: OFL-1.1
+#### T24: OFL-1.1
 
 Applies to: Newsreader google/fonts@e7db6ca6.
 
@@ -2079,7 +2349,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-#### T23: OFL-1.1
+#### T25: OFL-1.1
 
 Applies to: Figtree google/fonts@e7db6ca6.
 
@@ -2179,7 +2449,7 @@ FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
 ```
 
-#### T24: MIT
+#### T26: MIT
 
 Applies to: spe-check sha256-53229a0e.
 

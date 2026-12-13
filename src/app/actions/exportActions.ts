@@ -1,9 +1,9 @@
 /**
  * exportActions.ts
  *
- * Snapshot, view link, the session file, the PDF report, opening a scan, the
- * export health check and the integrity-report verifier. The verifier chunk
- * loads on demand.
+ * Snapshot, view link, the session file, the PDF report, opening a scan (from
+ * the device, a URL or the public dataset list), the export health check and
+ * the integrity-report verifier. The verifier chunk loads on demand.
  */
 import { pickerAccept } from '../../ui/pickerAccept';
 import { scanRequired, type Action } from '../../ui/actionRegistry';
@@ -12,7 +12,7 @@ import { renderExportHealthPanel } from '../../ui/scanStoryViews';
 import { openModal } from '../../ui/Modal';
 import { el } from '../../ui/dom';
 import { loadReportVerifier } from '../../lazyChunks';
-import { actionTitle } from '../../ui/actionDescriptors';
+import { SAVE_SESSION_HINT, actionTitle } from '../../ui/actionDescriptors';
 import { runWithRetry, type LazyLoadToast } from '../lazySurfaceLoad';
 
 export interface ExportActionDeps {
@@ -30,6 +30,11 @@ export interface ExportActionDeps {
   handleFile: (file: File) => unknown;
   /** Open the device file picker the empty state and "+ Add dataset" use. */
   openScan: () => void;
+  /**
+   * Show the start screen's Open from URL field or public dataset picker:
+   * focused there when the start screen is up, else in a dialog.
+   */
+  openStartControl: (kind: 'url' | 'catalog') => void;
   /** The PDF report with the default template, as the Export panel runs it. */
   exportReport: () => void | Promise<void>;
   buildCurrentStoryInputs: () => ScanStoryInputs;
@@ -68,6 +73,26 @@ export function contributeExportActions(deps: ExportActionDeps): Action[] {
       },
     },
     {
+      id: 'open.url',
+      title: actionTitle('open.url'),
+      section: 'Data',
+      hint: 'Stream a COPC, EPT or 3D Tiles dataset from a URL.',
+      keywords: ['open', 'url', 'link', 'stream', 'remote', 'copc', 'ept', 'tileset', '3d tiles'],
+      run: () => {
+        deps.openStartControl('url');
+      },
+    },
+    {
+      id: 'open.catalog',
+      title: actionTitle('open.catalog'),
+      section: 'Data',
+      hint: 'Stream a verified public LiDAR dataset.',
+      keywords: ['open', 'public', 'dataset', 'catalog', 'catalogue', 'sample', 'lidar', 'location', 'stream'],
+      run: () => {
+        deps.openStartControl('catalog');
+      },
+    },
+    {
       id: 'session.open',
       title: actionTitle('session.open'),
       section: 'Data',
@@ -81,7 +106,7 @@ export function contributeExportActions(deps: ExportActionDeps): Action[] {
       id: 'session.export',
       title: actionTitle('session.export'),
       section: 'Export',
-      hint: 'Save measurements, annotations, views, camera and render settings as an .olvsession file. Class edits are not stored.',
+      hint: SAVE_SESSION_HINT,
       keywords: ['save', 'session', 'olvsession', 'export', 'measurements', 'annotations', 'views', 'json'],
       run: () => {
         void deps.exportSession();
@@ -122,7 +147,7 @@ export function contributeExportActions(deps: ExportActionDeps): Action[] {
       id: 'export.health',
       title: 'Export health check',
       section: 'Export',
-      hint: 'What is about to leave the app: scope, classification, CRS, datum, density, readiness.',
+      hint: 'Check the export before it leaves the app: scope, classification, CRS, datum, density, readiness.',
       keywords: ['export', 'health', 'check', 'hand-off', 'ready', 'before export'],
       run: () => {
         if (deps.hasScan?.() === false) { deps.showLassoToast('No scan open. Open a scan to check it.'); return; }

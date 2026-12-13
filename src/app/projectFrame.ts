@@ -25,6 +25,10 @@
 import { layerUpFrameOf, type LayerFrameCrs } from './layerUpFrames';
 import type { LayerUpFrame } from '../geo/frame/layerUpFrame';
 import type { PointCloud } from '../model/PointCloud';
+import type { ResolvedCrs } from '../geo/CoordinateTypes';
+import type { AnchorStep } from '../export/lonLatMapper';
+import type { CrsService } from '../geo/CrsService';
+import { layerIdentityRefusal, resolveLayers, type LayerFrameService } from './layerFrames';
 import {
   chooseProjectOrigin,
   createProjectFrame,
@@ -32,6 +36,12 @@ import {
   type ProjectSpatialFrame,
   type LayerSpatialTransform,
 } from '../geo/ProjectSpatialFrame';
+import { knownSha256Field } from '../io/sourceFiles';
+import { remoteIdentity, strongEtagOf } from '../io/remoteSourceIdentity';
+import { sourceAddressOf } from '../model/sourceCredit';
+import { loadSessionSourceGate } from '../lazyChunks';
+import type { DigestProgressUi, OpenSource, SourceDecisionRequest } from './sessionSourceGate';
+import type { LiveDigest } from '../io/sessionSourceIdentity';
 import { isZUpFormat, type SourceFormat } from '../io/sniffFormat';
 import type { SessionFrameInput } from '../io/sessionFrame';
 import type { LiveLayerEvidence } from '../io/sessionOwnership';
@@ -64,9 +74,9 @@ export interface ProjectFrameLayer {
    * weighing the horizontal CRS *and* the vertical datum — heights do not align
    * across datums even when the horizontal frame matches — and the layer model's
    * `detectCrsMismatch` already implements exactly that rule for the layer
-   * panel. An earlier version of this module compared horizontal keys itself,
-   * which let the panel flag a pair as mismatched while the frame quietly folded
-   * both their Z origins into one anchor. One authority, not two.
+   * panel. Comparing horizontal keys here instead would let the panel flag a
+   * pair as mismatched while the frame folds both their Z origins into one
+   * anchor, so this module uses the same rule.
    *
    * Defaults to true, so a caller that has no CRS information at all still gets
    * a shared frame.
@@ -300,9 +310,13 @@ export interface ProjectFrameSources {
  * A lone placed layer's scene coordinates are local to its scene origin, so
  * that origin is written as the project origin. A horizontal-only placement
  * then carries a zero Z offset, exactly as the scene does.
+ *
+ * `'sources'` asks instead for the source identity of every open layer, with
+ * no frame: what a session records for its layer groups' members.
  */
-export function projectFrameInputFrom(src: ProjectFrameSources, force = false): SessionFrameInput | null {
+export function projectFrameInputFrom(src: ProjectFrameSources, force: boolean | 'sources' = false): SessionFrameInput | null {
   if (src.layerIds.length === 0) return null;
+  if (force === 'sources') return { projectOrigin: [0, 0, 0], layers: layerSourceInputs(src) };
   // `force`: a save that carries held work needs records to read it through,
   // so a lone layer in its own frame is written as a frame of one, its origin
   // the project origin.
@@ -327,6 +341,7 @@ export function projectFrameInputFrom(src: ProjectFrameSources, force = false): 
       layerId: record.layerId,
       sourceFingerprint: record.fingerprint,
       ...(cloud.sourceDigest ? { contentFingerprint: cloud.sourceDigest } : {}),
+      ...knownSha256Field(cloud),
       sourceName: record.displayName,
       sourceOrigin: [o[0], o[1], o[2]],
       upAxis: isZUpFormat(cloud.sourceFormat) ? 'z' : 'y',
@@ -335,6 +350,31 @@ export function projectFrameInputFrom(src: ProjectFrameSources, force = false): 
     });
   }
   return { projectOrigin: [p[0], p[1], p[2]], layers };
+}
+
+/**
+ * The source identity of every open layer that has one (a proven identity and
+ * a file origin), whatever frame the scene is in, each in its own frame. A
+ * layer without one is left out, not written under facts it does not have.
+ */
+function layerSourceInputs(src: ProjectFrameSources): SessionFrameInput['layers'][number][] {
+  const layers: SessionFrameInput['layers'][number][] = [];
+  for (const id of src.layerIds) {
+    const cloud = src.cloud(id);
+    const record = src.record(id);
+    if (!cloud?.sourceOrigin || !record) continue;
+    const o = cloud.sourceOrigin;
+    layers.push({
+      layerId: record.layerId,
+      sourceFingerprint: record.fingerprint,
+      ...(cloud.sourceDigest ? { contentFingerprint: cloud.sourceDigest } : {}),
+      ...knownSha256Field(cloud),
+      sourceName: record.displayName,
+      sourceOrigin: [o[0], o[1], o[2]],
+      upAxis: isZUpFormat(cloud.sourceFormat) ? 'z' : 'y',
+    });
+  }
+  return layers;
 }
 
 /**
@@ -387,6 +427,9 @@ export interface SessionImportSources {
   fallback(): V3;
   /** The identity record bound to a viewer id: stable id and fingerprint key. */
   record?(viewerId: string): { readonly layerId: string; readonly fingerprint: string } | null;
+  /** The attached streaming source, or null, and the load toast, for the whole-file check. */
+  streaming?(): { readonly name: string } | null;
+  progress?(): DigestProgressUi;
   /** The CRS service, so the restore can state the active scan's resolved up frame. */
   crs?: LayerFrameCrs;
 }
@@ -401,6 +444,8 @@ export function sessionImportOrigins(src: SessionImportSources): {
   projectOrigin: () => V3 | null;
   liveLayers?: () => readonly LiveLayerEvidence[];
   activeUpFrame?: () => LayerUpFrame | null;
+  sourceIdentity?: SessionSourceDeps;
+  layerStableId: (viewerId: string) => string | null;
 } {
   const layerSources = (): LayerOriginSources => ({
     projectOrigin: src.frame()?.projectOrigin,
@@ -417,8 +462,56 @@ export function sessionImportOrigins(src: SessionImportSources): {
     },
     layerOrigin: (layerId) => layerSceneOrigin(layerId, layerSources()),
     projectOrigin: () => src.frame()?.projectOrigin ?? null,
+    layerStableId: (viewerId) => src.stableIdFor(viewerId),
     ...(src.record ? { liveLayers: () => liveLayerEvidence(src) } : {}),
     ...(src.crs ? { activeUpFrame: () => activeUpFrameOf(src, src.crs!) } : {}),
+    ...(src.progress ? { sourceIdentity: sessionSourceDeps(src, src.progress) } : {}),
+  };
+}
+
+/** The whole-file checks around a session save and restore, over the running app. */
+export interface SessionSourceDeps {
+  /** The digest of an open layer's file, or with null of the active scan's. */
+  digest(layerId: string | null): Promise<LiveDigest & { readonly name?: string }>;
+  /** Hash every open file before a save; a sentence when one has no digest. */
+  hashForSave(): Promise<string | null>;
+  /** Ask before work is applied to a source that is not confirmed. */
+  confirm(req: Omit<SourceDecisionRequest, 'cloud'>): Promise<boolean>;
+}
+
+function sessionSourceDeps(src: SessionImportSources, progress: () => DigestProgressUi): SessionSourceDeps {
+  type Keyed = OpenSource & { readonly cloud: object | null };
+  const staticSource = (v: string): Keyed | null => {
+    const cloud = src.cloud(v) as (object & { readonly name?: string }) | null | undefined;
+    return cloud ? { name: cloud.name ?? v, key: cloud, streamed: false, cloud } : null;
+  };
+  const active = (): Keyed | null => {
+    const s = src.streaming?.() ?? null;
+    if (s) return { name: s.name, key: s, streamed: true, cloud: null };
+    const id = src.activeId();
+    return id ? staticSource(id) : null;
+  };
+  const byLayer = (layerId: string | null): Keyed | null => {
+    if (layerId === null) return active();
+    const v = src.viewerIds().find((id) => src.stableIdFor(id) === layerId);
+    return v ? staticSource(v) : null;
+  };
+  return {
+    digest: async (layerId) => {
+      const s = byLayer(layerId);
+      if (!s) return { sha256: null, note: 'not available' };
+      const d = await (await loadSessionSourceGate()).openSourceDigest(s, progress());
+      const remote = s.streamed
+        ? remoteIdentity(sourceAddressOf(s.key), (s.key as { readonly sourceDigest?: string | null }).sourceDigest, strongEtagOf(s.key))
+        : null;
+      return { ...d, name: s.name, ...(remote ? { remote } : {}) };
+    },
+    hashForSave: async () => {
+      const streamed = src.streaming?.() ? active() : null;
+      const open = [...(streamed ? [streamed] : []), ...src.viewerIds().map(staticSource)].filter((s): s is Keyed => s !== null);
+      return (await loadSessionSourceGate()).hashForSave(open, progress());
+    },
+    confirm: async (req) => (await loadSessionSourceGate()).confirmSource({ ...req, cloud: (id) => (byLayer(id)?.cloud ?? null) as PointCloud | null }),
   };
 }
 
@@ -441,10 +534,219 @@ function liveLayerEvidence(src: SessionImportSources): LiveLayerEvidence[] {
       layerId: rec.layerId,
       fingerprint: rec.fingerprint,
       ...(cloud.sourceDigest ? { contentFingerprint: cloud.sourceDigest } : {}),
+      ...knownSha256Field(cloud),
       sourceOrigin: so ? [so[0], so[1], so[2]] : null,
       upAxis: cloud.sourceFormat && isZUpFormat(cloud.sourceFormat) ? 'z' : 'y',
       epsg: cloud.metadata?.crs?.epsg ?? null,
     });
   }
   return out;
+}
+
+/**
+ * Which frame and which scan name a terrain export (DEM, contours, sheet)
+ * describes. The export is anchored at the ACTIVE scan's origin and CRS, but the
+ * terrain gather reads the visible, unlocked layers. With the active scan
+ * hidden, locked or isolated away, the surface is another scan's, so the active
+ * scan's origin must not place it and its name must not label it.
+ *
+ * The answer comes from the layers the RUN read, captured when its gather runs
+ * ({@link captureTerrainRunReads}) and recorded with its result. Showing, hiding or locking a layer
+ * after the run changes what the gather would read now, not what the held
+ * surface is, so it must neither place that surface at another scan's origin
+ * nor relabel a correct export. Live visibility is used only when no run
+ * recorded its reads.
+ * `Viewer` satisfies this interface.
+ */
+export interface TerrainAnchorViewer {
+  terrainFrameIsSingleOrigin(anchor?: unknown, readIds?: readonly string[]): boolean;
+  clouds(): string[];
+  gatherReads(id: string): boolean;
+  getCloud(id: string): { readonly name: string } | undefined;
+}
+
+export interface TerrainExportAnchor {
+  /** The active scan's origin may place the export. */
+  readonly placed: boolean;
+  /** The layers read sit at different origins: the surface is in the project frame. */
+  readonly sharedFrame: boolean;
+  /** The layers read share one origin, but the active scan is not one of them. */
+  readonly anchorNotAnalysed: boolean;
+  /** With `anchorNotAnalysed`, where the scan analysed is now, which picks the step; else null. */
+  readonly anchorStep: AnchorStep | null;
+  /** When one static scan is read and it is not the active one, its name; else null. */
+  readonly analysedName: string | null;
+}
+
+/**
+ * What a terrain run read, captured when its gather runs: the layer ids, each
+ * layer's name, and whether those layers shared one origin then. The names and
+ * the frame outlive the layers, so closing or hiding a scan the run read, during
+ * the compute or after it, does not rename the export after another scan or turn
+ * the reason into the shared-frame one.
+ */
+export interface TerrainRunReads {
+  readonly ids: readonly string[];
+  readonly names: readonly (string | null)[];
+  readonly singleOrigin: boolean;
+}
+
+/** The loaded layers each terrain result read, keyed weakly by the result. */
+const runReads = new WeakMap<object, TerrainRunReads>();
+
+/** The layers a terrain gather read, with their names and frame, taken right after the gather. */
+export function captureTerrainRunReads(ids: readonly string[] | null | undefined, viewer: TerrainAnchorViewer | null | undefined): TerrainRunReads | null {
+  if (!ids || !viewer) return null;
+  // No loaded layer read (a drawn-area run reads the file): the frame is never consulted.
+  if (ids.length === 0) return { ids: [], names: [], singleOrigin: true };
+  return { ids: [...ids], names: ids.map((id) => viewer.getCloud(id)?.name ?? null), singleOrigin: viewer.terrainFrameIsSingleOrigin(undefined, ids) };
+}
+
+/** Record what a terrain run read (captured at its gather) against the result it produced. */
+export function recordTerrainRunReads(result: object | null | undefined, reads: TerrainRunReads | null | undefined): void {
+  if (result && reads) runReads.set(result, reads);
+}
+
+/** What the run behind `result` read, or null when none was recorded. */
+export function terrainRunReads(result: object | null | undefined): TerrainRunReads | null {
+  return (result && runReads.get(result)) ?? null;
+}
+
+/**
+ * The anchor facts for the active cloud (null for a streamed scan). `run`:
+ * what the held result's run read ({@link terrainRunReads}); null judges the
+ * layers the gather reads now.
+ */
+export function terrainExportAnchor(viewer: TerrainAnchorViewer, active: unknown, run: TerrainRunReads | null = null): TerrainExportAnchor {
+  if (!run) {
+    const sharedFrame = !viewer.terrainFrameIsSingleOrigin();
+    const placed = viewer.terrainFrameIsSingleOrigin(active);
+    const read = viewer.clouds().filter((id) => viewer.gatherReads(id));
+    const only = read.length === 1 ? viewer.getCloud(read[0]) : undefined;
+    const analysedName = only && only !== active ? only.name : null;
+    const anchorNotAnalysed = !sharedFrame && !placed;
+    return { placed, sharedFrame, anchorNotAnalysed, anchorStep: anchorNotAnalysed ? 'run' : null, analysedName };
+  }
+  // A layer read and since closed: its frame is the one recorded at the run.
+  const allLoaded = run.ids.every((id) => viewer.getCloud(id) !== undefined);
+  const activeId = active == null ? null : viewer.clouds().find((id) => viewer.getCloud(id) === active) ?? null;
+  const activeRead = activeId !== null && run.ids.includes(activeId);
+  const sharedFrame = allLoaded ? !viewer.terrainFrameIsSingleOrigin(undefined, run.ids) : !run.singleOrigin;
+  const placed = allLoaded ? viewer.terrainFrameIsSingleOrigin(active, run.ids) : run.singleOrigin && (active == null || activeRead);
+  const analysedName = run.ids.length === 1 && !activeRead ? run.names[0] : null;
+  const notRead = active != null && !activeRead;
+  const anchorNotAnalysed = notRead ? !sharedFrame : !sharedFrame && !placed;
+  return { placed, sharedFrame, anchorNotAnalysed, anchorStep: anchorNotAnalysed ? anchorStepFor(viewer, run.ids, allLoaded) : null, analysedName };
+}
+
+/** Where the scans a run read are now, against what a new run would read: the step that leads to a placed export. */
+function anchorStepFor(viewer: TerrainAnchorViewer, runIds: readonly string[], allLoaded: boolean): AnchorStep {
+  if (!allLoaded) return 'reopen';
+  const readNow = viewer.clouds().filter((id) => viewer.gatherReads(id));
+  if (runIds.some((id) => !readNow.includes(id))) return 'show';
+  return readNow.some((id) => !runIds.includes(id)) ? 'hideOthers' : 'run';
+}
+
+/**
+ * The world origin a placed terrain export is anchored at: the active scan's
+ * origin less its offset into the project frame, which the gather folded into
+ * the surface. A scan left on its own after the scan that set the project
+ * origin was closed keeps that offset, so this is the project origin, the same
+ * world place a session that opened only that file uses.
+ */
+export function terrainExportOrigin(origin: readonly number[], offset: readonly number[] | null): [number, number, number] {
+  const d = offset ?? [0, 0, 0];
+  return [origin[0] - d[0], origin[1] - d[1], origin[2] - d[2]];
+}
+
+/**
+ * A terrain run takes every unit, datum and CRS fact from the ACTIVE scan's
+ * CRS context. When the gather leaves the active scan out and a scan it reads
+ * resolves to another CRS, the run would measure and stamp that surface in the
+ * wrong CRS, unit or vertical datum, so it is refused. The reason says why the
+ * active scan is left out and gives a step that leads to a run. Hidden, locked
+ * or isolated away: make the scan to analyse the active scan. Shown and
+ * unlocked: it is not combined with the other shown layers (not mounted in the
+ * project frame, or not proven to share it), so making it active again changes
+ * nothing, and hiding or locking the others analyses it alone.
+ */
+const RUN_LEFT_OUT = {
+  away: ['The active scan is hidden, locked or isolated away', 'Make the scan to analyse the active scan, then run terrain analysis again.'],
+  notCombined: ['The active scan is shown but not combined with the other shown layers', 'Hide or lock the other layers to analyse the active scan alone, then run terrain analysis again.'],
+} as const;
+
+/**
+ * For each part of the CRS facts that can differ: what the scans read have,
+ * and which of their values would then use the wrong one. A vertical part is
+ * named only when the CRS and the unit are the same.
+ */
+const RUN_CRS_DIFFERS = {
+  crsUnit: ['a different CRS and unit', 'figures', 'the wrong CRS and units'],
+  crs: ['a different CRS', 'figures', 'the wrong CRS'],
+  unit: ['a different unit', 'figures', 'the wrong units'],
+  verticalDatum: ['the same CRS and unit but a different vertical datum', 'heights', 'the wrong vertical datum'],
+  verticalUnit: ['the same CRS, unit and vertical datum but a different vertical unit', 'heights', 'the wrong vertical unit'],
+} as const;
+
+/** The CRS facts a terrain run takes from its context: CRS, unit, vertical datum and vertical unit, each as a comparable key. */
+function runCrsParts(r: ResolvedCrs | null): readonly string[] {
+  if (!r) return ['none', 'none', 'none', 'none'];
+  return [
+    JSON.stringify([r.kind, r.epsg ?? null, r.epsg == null ? r.name : null, r.wkt && r.epsg == null ? r.wkt : null]),
+    JSON.stringify(r.linearUnitToMetres), JSON.stringify(r.verticalEpsg ?? null), JSON.stringify(r.verticalUnitToMetres ?? null),
+  ];
+}
+
+/** Which part of the scans read differs from `want`, or null when none does. */
+function runCrsDifference(want: readonly string[], read: ReadonlyArray<readonly string[]>): keyof typeof RUN_CRS_DIFFERS | null {
+  const [crs, unit, datum, vertical] = want.map((part, i) => read.some((r) => r[i] !== part));
+  if (crs || unit) return crs && unit ? 'crsUnit' : crs ? 'crs' : 'unit';
+  return datum ? 'verticalDatum' : vertical ? 'verticalUnit' : null;
+}
+
+/** The step a run refused for combining layers in different frames gives. */
+const RUN_MIXED_STEP = 'Hide or lock the layers in the other coordinate system, or correct their CRS, then run terrain analysis again.';
+
+/**
+ * Why a terrain run (or an export of its result) must not go ahead now, or
+ * null. Every layer the gather reads is resolved on its own (bound override,
+ * else a record stored under its SHA-256, else its declaration):
+ *
+ * - a layer whose stored correction is still pending (its digest is not known
+ *   yet) holds the run until it settles, and one whose file could not be
+ *   identified holds it until the checksum is retried or its CRS confirmed;
+ * - when the active static scan is among them, they must all resolve to one
+ *   frame, or the run would merge surveys in different CRS;
+ * - when the gather leaves the active scan out, a layer it reads in another
+ *   CRS than the active scan is refused, with the step that leads to a run.
+ *
+ * A streamed active scan is not judged.
+ */
+export function terrainRunCrsRefusal(
+  viewer: Pick<TerrainAnchorViewer, 'clouds' | 'gatherReads'> & { getCloud(id: string): PointCloud | undefined; isCloudVisible(id: string): boolean; isCloudLocked(id: string): boolean },
+  active: PointCloud | null,
+  crs: Pick<CrsService, 'current'> & LayerFrameService,
+): string | null {
+  if (!active) return null;
+  const ids = viewer.clouds();
+  const read = ids.filter((id) => viewer.gatherReads(id)).map((id) => viewer.getCloud(id)).filter((c): c is PointCloud => c !== undefined);
+  if (read.length === 0) return null;
+  const pending = layerIdentityRefusal(crs, read, 'run terrain analysis again');
+  if (pending) return pending;
+  const parts = resolveLayers(crs, read).map(runCrsParts);
+  const at = read.indexOf(active);
+  if (at >= 0) {
+    const differs = runCrsDifference(parts[at], parts);
+    if (!differs) return null;
+    const [has, what, wrong] = RUN_CRS_DIFFERS[differs];
+    return `The layers the run would read have ${has}, so combined, their ${what} would use ${wrong}. ${RUN_MIXED_STEP}`;
+  }
+  const differs = runCrsDifference(runCrsParts(crs.current()), parts);
+  if (!differs) return null;
+  // Shown and unlocked yet not read: the gather keeps only the layers it may combine.
+  const id = ids.find((k) => viewer.getCloud(k) === active);
+  const [cause, step] = RUN_LEFT_OUT[id !== undefined && viewer.isCloudVisible(id) && !viewer.isCloudLocked(id) ? 'notCombined' : 'away'];
+  const [has, what, wrong] = RUN_CRS_DIFFERS[differs];
+  const one = read.length === 1;
+  return `${cause}, and the ${one ? 'scan the run would read has' : 'scans the run would read have'} ${has}, so ${one ? 'its' : 'their'} ${what} would use ${wrong}. ${step}`;
 }

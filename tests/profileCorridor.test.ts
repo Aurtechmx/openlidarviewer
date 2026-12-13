@@ -61,6 +61,7 @@ function countsViaPredicate(
       frame.horizontalLength,
       samples,
     );
+    if (bin < 0) continue;
     counts[bin]++;
   }
   return counts;

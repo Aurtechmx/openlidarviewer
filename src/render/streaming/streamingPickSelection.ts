@@ -65,6 +65,8 @@ export interface StreamingPickNode {
    * such filter is active or the node has no intensity channel.
    */
   intensity?: ArrayLike<number>;
+  /** Per-point missing-sample bits, so the intensity filter never passes a missing intensity. */
+  attributeInvalid?: ArrayLike<number>;
 }
 
 /** The result of `selectStreamingPick` when a node was hit. */

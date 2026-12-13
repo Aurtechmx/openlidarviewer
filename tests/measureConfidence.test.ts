@@ -39,7 +39,7 @@ describe('measureConfidence', () => {
     const c = measureConfidence({ ...proven, datumResolved: false });
     expect(c.level).toBe('approximate');
     if (c.level !== 'approximate') return;
-    expect(c.reason).toContain('shared datum unresolved — coordinates are scene-local');
+    expect(c.reason).toContain('shared datum unresolved: coordinates are scene-local');
   });
 
   it('approximate when a height-dependent kind has no known vertical reference', () => {
@@ -78,7 +78,7 @@ describe('measureConfidence', () => {
     expect(c.reason).toContain('unproven');
   });
 
-  it('unavailable when the layer set is incomparable — and it beats every other rule', () => {
+  it('unavailable when the layer set is incomparable, and it beats every other rule', () => {
     const c = measureConfidence({ ...proven, layers: 'incomparable' });
     expect(c.level).toBe('unavailable');
     if (c.level !== 'unavailable') return;

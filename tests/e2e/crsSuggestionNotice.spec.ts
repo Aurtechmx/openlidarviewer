@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { suppressOnboardingTour, waitForLoadIdle } from './helpers';
@@ -10,8 +11,8 @@ import { suppressOnboardingTour, waitForLoadIdle } from './helpers';
  * verified as this file (here a legacy record with no identity), is not
  * applied. Besides the toast, the Inspector's Coordinate system section shows a
  * notice with Apply and Dismiss while the suggestion is pending. Applying it
- * records this file's identity, including the content fingerprint the open
- * took from the file's head and tail.
+ * stores the choice under the file's whole-file SHA-256 (`sha256:<hex>`), once
+ * the background digest has settled.
  */
 
 const FIXTURE = 'evlr-crs-utm15.las';
@@ -64,10 +65,13 @@ test('the Inspector notice applies a remembered CRS and records this file', asyn
   await notice.getByRole('button', { name: 'Apply' }).click();
   await expect(notice).toBeHidden();
   await expect(page.locator('.olv-crs-epsg').first()).toHaveText('EPSG:32615');
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('olv:crs-overrides') ?? '{}'));
-  const record = stored.entries.find((e: { key: string }) => e.key === 'evlr-crs-utm15.las').override;
-  expect(record.identityVersion).toBe(2);
-  expect(record.identity.digest).toMatch(/^olvsrc1-file:[0-9a-f]{64}$/);
+  const sha = createHash('sha256').update(readFileSync(fileURLToPath(new URL(`../fixtures/${FIXTURE}`, import.meta.url)))).digest('hex');
+  const key = `sha256:${sha}`;
+  // The record is written once the background digest settles.
+  await expect.poll(async () => page.evaluate((k) => {
+    const stored = JSON.parse(localStorage.getItem('olv:crs-overrides') ?? '{}');
+    return stored.entries?.find((e: { key: string }) => e.key === k)?.override?.epsg ?? null;
+  }, key), { timeout: 30_000 }).toBe(32615);
 });
 
 test('the Inspector notice dismisses without applying', async ({ page }) => {

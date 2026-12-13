@@ -2,8 +2,8 @@
  * decodePeakMemoryModel.test.ts — the decode-memory guards must bound the TRUE
  * coexisting peak, not just the first decode phase or a single allocation.
  *
- * A release audit found three admissible-but-oversized paths the existing guards
- * let through, plus one error-shape bug:
+ * Three admissible-but-oversized paths the earlier guards let through, plus
+ * one error-shape bug:
  *
  *   1. COPC — the guard charged only laz-perf phase 1 (2·Bc + B_raw). The second
  *      phase (decodeRecords) coexists Bc + B_raw + B_channels, where B_channels
@@ -159,7 +159,7 @@ describe('COPC estimateCopcPeakBytes — the second decode phase is bounded', ()
     const withSemantics = estimateCopcPeakBytes(meta, compressedBytes, 100_000);
     const without = estimateCopcPeakBytes({ ...meta, pointSemantics: false }, compressedBytes, 100_000);
     // The 8 B/point pointSemantics adds is the whole difference — the peak
-    // guard would otherwise silently drop it, as the review found.
+    // guard would otherwise silently drop it.
     expect(withSemantics - without).toBe(8 * 100_000);
   });
 

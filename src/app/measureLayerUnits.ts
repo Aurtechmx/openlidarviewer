@@ -120,10 +120,12 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
         measure.setCrsKnown(f.crsKnown);
         measure.setGeographicCrs(f.geographic, f.verticalRefused);
         measure.setProjectedCrs(f.projected);
+        measure.setVerticalReference(f.verticalReference ?? 'unknown');
         // A CRS assigned, replaced or cleared can move a layer's up axis, so
         // navigation re-aligns first and the cached frames above are dropped;
         // owned work then re-reads its layer's frame and re-cuts what moved.
         src.realignUp?.();
+        measure.restampVerticalReferences();
         measure.refreshUnitFrames();
       });
     },

@@ -79,6 +79,12 @@ export interface LayerHealthInput {
    * know the counts).
    */
   readonly residency?: { readonly resident: number; readonly source: number; readonly truncated?: string } | null;
+  /**
+   * True when the layer's file could not be identified while a stored CRS
+   * correction could apply to it: its CRS is unverified, so its compatibility
+   * is not approved.
+   */
+  readonly identityUnverified?: boolean;
 }
 
 /** One rendered fact. `mono` marks numeric values (coordinates, offsets, mm). */
@@ -111,6 +117,8 @@ export interface CompatibilityReportLayer {
   readonly name: string;
   readonly compatibility: LayerHealthCompatibility | null;
   readonly verticalDatumKnown: boolean;
+  /** See {@link LayerHealthInput.identityUnverified}. */
+  readonly identityUnverified?: boolean;
 }
 
 export interface CompatibilityReportLine {
@@ -130,7 +138,10 @@ const CRS_SOURCE_LABELS: Readonly<Record<string, string>> = {
   'las-evlr': 'extended VLR',
   'copc-meta': 'COPC metadata',
   'ept-srs': 'EPT metadata',
+  'tileset-region': '3D Tiles region',
   'catalog-tile': 'catalog',
+  'text-header': 'file header comment',
+  'e57-header': 'E57 file header',
   'user-override': 'user override',
   override: 'user override',
   'format-specification': 'format specification, metres',
@@ -156,26 +167,26 @@ function compatibilityRow(
       return {
         label,
         value: soleLayer
-          ? 'verified — single layer, self-consistent on its own frame'
-          : 'verified — shares the project horizontal and vertical reference',
+          ? 'verified: single layer, self-consistent on its own frame'
+          : 'verified: shares the project horizontal and vertical reference',
         status: 'ok',
       };
     case 'horizontal-only':
       return {
         label,
-        value: 'horizontal-only — placed in plan, keeps its own heights',
+        value: 'horizontal-only: placed in plan, keeps its own heights',
         status: 'warn',
       };
     case 'unknown':
       return {
         label,
-        value: 'unknown — no declared CRS, a shared frame is not established',
+        value: 'unknown: no declared CRS, a shared frame is not established',
         status: 'warn',
       };
     case 'incompatible':
       return {
         label,
-        value: 'incompatible — a different frame, kept where its file put it',
+        value: 'incompatible: a different frame, kept where its file put it',
         status: 'warn',
       };
     case null:
@@ -207,13 +218,13 @@ function precisionRow(
   // own origin. This precedes the units check: "unknown — units not declared"
   // describes the cost of a mount that is not happening.
   if (identityPlacement) {
-    return { label, value: 'not applicable — no offset applied', status: 'info' };
+    return { label, value: 'not applicable: no offset applied', status: 'info' };
   }
   if (basis === 'geographic') {
     return { label, value: 'no linear budget (degrees)', status: 'warn' };
   }
   if (basis === 'unknown') {
-    return { label, value: 'unknown — units not declared', status: 'warn' };
+    return { label, value: 'unknown: units not declared', status: 'warn' };
   }
   if (mm === null || !Number.isFinite(mm)) {
     return { label, value: 'not applicable', status: 'info' };
@@ -248,7 +259,9 @@ export function buildLayerHealth(input: LayerHealthInput): LayerHealthRow[] {
     const source = input.crsSource
       ? ` (${CRS_SOURCE_LABELS[input.crsSource] ?? input.crsSource})`
       : '';
-    rows.push({ label: 'Coordinate system', value: `${input.crsName}${source}`, status: 'ok' });
+    rows.push(input.identityUnverified
+      ? { label: 'Coordinate system', value: `${input.crsName}${source}: unverified, the file checksum could not be computed, so a saved correction may not be applied`, status: 'warn' }
+      : { label: 'Coordinate system', value: `${input.crsName}${source}`, status: 'ok' });
   }
 
   // One layer has nothing to combine WITH, so "eligible for combined
@@ -258,19 +271,19 @@ export function buildLayerHealth(input: LayerHealthInput): LayerHealthRow[] {
   if (input.soleLayer ?? false) {
     projectFrameRow = {
       label: 'Project frame',
-      value: 'single layer — analysed on its own frame, nothing to combine',
+      value: 'single layer: analysed on its own frame, nothing to combine',
       status: 'info',
     };
   } else if (input.mounted) {
     projectFrameRow = {
       label: 'Project frame',
-      value: 'mounted — eligible for combined results',
+      value: 'mounted: eligible for combined results',
       status: 'ok',
     };
   } else {
     projectFrameRow = {
       label: 'Project frame',
-      value: 'not mounted — kept in its own frame, excluded from combined results',
+      value: 'not mounted: kept in its own frame, excluded from combined results',
       status: 'info',
     };
   }
@@ -296,7 +309,9 @@ export function buildLayerHealth(input: LayerHealthInput): LayerHealthRow[] {
     rows.push({ label: 'Up axis', value: input.upAxis.text, status: b === 'unresolved' ? 'warn' : b === 'explicit' ? 'info' : 'ok' });
   }
   rows.push(
-    compatibilityRow(input.compatibility, input.soleLayer ?? false),
+    input.identityUnverified
+      ? { label: 'Compatibility', value: 'unverified: not combined until the checksum is retried or the header CRS confirmed', status: 'warn' }
+      : compatibilityRow(input.compatibility, input.soleLayer ?? false),
     projectFrameRow,
     input.sourceOrigin === null
       ? { label: 'Source origin', value: 'not declared', status: 'info' }
@@ -307,7 +322,7 @@ export function buildLayerHealth(input: LayerHealthInput): LayerHealthRow[] {
           mono: true,
         },
     input.frameOffset === null
-      ? { label: 'Offset to project', value: 'none — not in a shared frame', status: 'info' }
+      ? { label: 'Offset to project', value: 'none: not in a shared frame', status: 'info' }
       : {
           label: 'Offset to project',
           value: input.frameOffset.map(signedCoord).join(', '),
@@ -324,7 +339,7 @@ export function buildLayerHealth(input: LayerHealthInput): LayerHealthRow[] {
     input.streaming
       ? {
           label: 'Loading',
-          value: 'streaming — resident detail refines as tiles load',
+          value: 'streaming: resident detail refines as tiles load',
           status: 'info',
         }
       : loadingRow(input.residency),
@@ -370,7 +385,7 @@ export function buildCompatibilityReport(
     return { lines: [], verdict: 'No layers loaded.' };
   }
   if (layers.length === 1) {
-    return { lines: [], verdict: 'One layer loaded — cross-layer comparison does not apply.' };
+    return { lines: [], verdict: 'One layer loaded: cross-layer comparison does not apply.' };
   }
 
   const lines: CompatibilityReportLine[] = [];
@@ -381,7 +396,7 @@ export function buildCompatibilityReport(
   const allDatumsKnown = layers.every((l) => l.verticalDatumKnown);
 
   if (allHorizontal) {
-    lines.push({ text: '✓ Shared horizontal reference — layers overlay in plan', status: 'ok' });
+    lines.push({ text: '✓ Shared horizontal reference: layers overlay in plan', status: 'ok' });
   } else {
     // Name each layer that breaks the horizontal frame; a summary "some
     // layers differ" would put the user right back to guessing which.
@@ -390,11 +405,11 @@ export function buildCompatibilityReport(
       lines.push(
         l.compatibility === 'incompatible'
           ? {
-              text: `✗ ${l.name}: different coordinate frame — excluded from combined results`,
+              text: `✗ ${l.name}: different coordinate frame. Excluded from combined results`,
               status: 'warn',
             }
           : {
-              text: `✗ ${l.name}: no declared CRS — compatibility not established`,
+              text: `✗ ${l.name}: no declared CRS. Compatibility not established`,
               status: 'warn',
             },
       );
@@ -402,14 +417,28 @@ export function buildCompatibilityReport(
   }
 
   if (allVerified && allDatumsKnown) {
-    lines.push({ text: '✓ Shared vertical reference — heights comparable', status: 'ok' });
+    lines.push({ text: '✓ Shared vertical reference: heights comparable', status: 'ok' });
   } else if (!allDatumsKnown) {
-    lines.push({ text: '✗ Vertical datum unknown — vertical comparison disabled', status: 'warn' });
+    lines.push({ text: '✗ Vertical datum unknown: vertical comparison disabled', status: 'warn' });
   } else {
     lines.push({
-      text: '✗ Vertical references not proven to match — vertical comparison disabled',
+      text: '✗ Vertical references not proven to match: vertical comparison disabled',
       status: 'warn',
     });
+  }
+
+  // A layer whose file could not be identified may carry a correction that was
+  // not applied: its frame is unproven, whatever its header says.
+  const unverified = layers.filter((l) => l.identityUnverified);
+  for (const l of unverified) {
+    lines.push({ text: `✗ ${l.name}: file checksum not computed, CRS unverified. Not combined until it is retried or confirmed`, status: 'warn' });
+  }
+  if (unverified.length > 0) {
+    return {
+      // A shared reference read from an unverified header is not claimed.
+      lines: lines.filter((l) => l.status !== 'ok'),
+      verdict: 'Not every layer\'s coordinate system is verified, so these layers are not combined until each checksum is retried or its header CRS confirmed.',
+    };
   }
 
   let verdict: string;

@@ -39,11 +39,15 @@ import {
   type WithheldReadCounts,
   type SourceReduction,
 } from '../../science/withheldCounts';
-import { resolveCorridorHalfWidth, profileCorridorAccepts, createProfileHitScratch } from './profileCorridor';
-import type { ProfileProvenanceInput } from './profileProvenance';
+import {
+  resolveCorridorHalfWidth, profileCorridorAccepts, createProfileHitScratch,
+  profileChainageFeedsStation, profileEndSlack, PROFILE_HIT_CHAINAGE,
+} from './profileCorridor';
+import type { ProfileClassificationKind, ProfileProvenanceInput } from './profileProvenance';
 import { NON_GROUND_CLASSES } from '../../terrain/ground/classificationFilter';
 import { cloudReduction, summariseReductions, type CloudReduction, type ReductionSource } from './volumeReduction';
 import { describeSampleBasis } from './profileProvenance';
+import { producerClassesEditedInViewer, type ClassOriginFacts } from '../../model/PointCloud';
 import { buildProfileFrame, type ProfileFrame } from './profileGeometry';
 import {
   extractProfileSectionChunks,
@@ -67,13 +71,36 @@ import type { LayerSpatialTransform } from '../../geo/ProjectSpatialFrame';
 import type { ProfileChartSample, Vec3 } from './types';
 import { combinedTruncationNote, type Truncation } from '../../io/truncation';
 
-/** Where a layer's class codes came from. Cleared codes are no classes, unless some were assigned by hand after. */
-function classesOrigin(c: ProfileSeamLayer['classes'], codes: ArrayLike<number>): 'producer' | 'derived' | 'absent' {
+/**
+ * Where a layer's class codes came from. Cleared codes are no classes, unless
+ * some were assigned by hand after. Codes of unknown origin (`unknown`: an
+ * earlier build changed them) are not the producer's. Producer classes
+ * edited by hand in the viewer (`edited`) are named so, as the returns CSV
+ * and the report name them.
+ */
+function classesOrigin(c: ProfileSeamLayer['classes'], codes: ArrayLike<number>): ProfileClassificationKind {
   if (!c || c.provenance === 'none') return 'producer';
-  if (c.provenance === 'source') return c.epoch > 0 ? 'derived' : 'producer';
+  if (c.provenance === 'unknown') return 'origin-unknown';
+  if (c.provenance === 'source') return 'producer';
+  if (c.provenance === 'edited') return 'edited';
   if (c.provenance !== 'cleared') return 'derived';
   for (let i = 0; i < codes.length; i++) if (codes[i] !== 1) return 'derived';
   return 'absent';
+}
+
+/**
+ * A loaded cloud's class facts as the seam reads them: its provenance, with
+ * source codes of unknown origin (an earlier build changed them) as
+ * `unknown` and producer classes edited by hand in the viewer as `edited`
+ * (`producerClassesEditedInViewer`), and its edit count.
+ */
+export function seamClassesOf(
+  cloud: ClassOriginFacts & { readonly classificationProvenance: string },
+  epoch: number,
+): { readonly provenance: string; readonly epoch: number } {
+  const p = cloud.classificationProvenance;
+  const provenance = p === 'source' && cloud.classMark?.originUnknown === true ? 'unknown' : producerClassesEditedInViewer(cloud) ? 'edited' : p;
+  return { provenance, epoch };
 }
 
 /**
@@ -96,7 +123,7 @@ export interface ProfileSeamLayer extends IntegrableEntry {
   readonly placement?: LayerSpatialTransform | null;
   /** Display name for the provenance record. Absent = the id. */
   readonly displayName?: string;
-  /** The cloud's class provenance and edit count, read as the section is. Absent = classes from the file. */
+  /** The cloud's class provenance (`unknown` for source codes of unknown origin, `edited` for producer classes edited by hand) and edit count, read as the section is. Absent = classes from the file. */
   readonly classes?: { readonly provenance: string; readonly epoch: number };
   /** The source file's truncation, or null / absent for a complete read. */
   readonly truncation?: Truncation | null;
@@ -105,6 +132,8 @@ export interface ProfileSeamLayer extends IntegrableEntry {
    * Read through `cloudReduction` so a whole cloud contributes nothing.
    */
   readonly reductionSource?: ReductionSource | null;
+  /** The point data record format the layer's file declares, when it declares one. */
+  readonly pointFormat?: number;
 }
 
 /** One resident streaming node offered to the seam. */
@@ -141,6 +170,8 @@ export interface ProfileSectionSeamDeps {
   streamingCoverage: () => StreamingCoverage | null;
   /** What the open streaming source is recorded as. Absent = {@link STREAMING_SOURCE_ID}. */
   streamingSourceId?: () => string;
+  /** The point data record format the streamed source declares (COPC), or undefined (EPT). */
+  streamingPointFormat?: () => number | undefined;
 }
 
 /**
@@ -195,6 +226,11 @@ export interface ProfileSectionSourceRef {
   /** A static layer's display name, when it differs from the id. */
   readonly name?: string;
   readonly pointCount: number;
+  /**
+   * The point data record format the source declares (a LAS or LAZ file, a
+   * COPC stream), which names its class codes. Absent when it declares none.
+   */
+  readonly pointFormat?: number;
 }
 
 /** A raw section, with what it was read from and whether that was all of it. */
@@ -430,8 +466,15 @@ function formatInt(n: number): string {
 }
 
 /**
- * The provenance slot of every return the corridor accepts, read from the
- * same buffers (placement applied) and the same half-width the series used.
+ * The provenance slot of every return that feeds a station: inside the
+ * corridor and between the line ends, read from the same buffers (placement
+ * applied) and the same half-width the series used. A return in an end cap
+ * feeds no station, so a scan whose only returns lie there is not listed as
+ * used. The class rule is the sampler's too: a return in an excluded class
+ * (`NON_GROUND_CLASSES`, when a classification channel is aligned) feeds no
+ * station, so it is not counted, and the total equals the station counts.
+ * `corridorSlots` lists the sources with a corridor return before the class
+ * rule, so a scan whose returns there are all excluded still reads as read.
  * Counts only; nothing here changes what the series samples.
  */
 function corridorSlots(
@@ -442,23 +485,32 @@ function corridorSlots(
   positions: Float32Array,
   buffers: readonly ProfileSourceBuffer[],
   bufferSlots: readonly number[],
-): { count: number; sourceSlot: Uint32Array } {
+  classification?: Uint8Array,
+): { count: number; sourceSlot: Uint32Array; corridorSlots: Uint32Array } {
   const frame = buildProfileFrame(a, b, up);
   const band = Math.max(0, halfWidth);
   const bandSq = band * band;
+  const slack = profileEndSlack(frame);
   const out = createProfileHitScratch();
+  const cls = classification?.length === positions.length / 3 ? classification : null;
+  const drop = cls ? new Set<number>(NON_GROUND_CLASSES) : null;
   const slots: number[] = [];
+  const inCorridor = new Set<number>();
   let off = 0;
   buffers.forEach((buf, bi) => {
     const end = off + buf.pos.length;
     for (let i = off; i + 2 < end; i += 3) {
-      if (profileCorridorAccepts(frame, band, bandSq, positions[i]!, positions[i + 1]!, positions[i + 2]!, out)) {
-        slots.push(bufferSlots[bi]!);
+      if (
+        profileCorridorAccepts(frame, band, bandSq, positions[i]!, positions[i + 1]!, positions[i + 2]!, out)
+        && profileChainageFeedsStation(out[PROFILE_HIT_CHAINAGE]!, frame.horizontalLength, slack)
+      ) {
+        inCorridor.add(bufferSlots[bi]!);
+        if (!drop?.has(cls![i / 3]!)) slots.push(bufferSlots[bi]!);
       }
     }
     off = end;
   });
-  return { count: slots.length, sourceSlot: Uint32Array.from(slots) };
+  return { count: slots.length, sourceSlot: Uint32Array.from(slots), corridorSlots: Uint32Array.from(inCorridor) };
 }
 
 export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileSectionSeam {
@@ -538,7 +590,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     // copies (identity while mounting is off = the same bytes as before).
     const { positions, classification } = assembleProfileBuffers(buffers, total, anyClass);
     // `up` is the configured world up — hardcoding [0,0,1] here cut Y-up
-    // phone scans along the wrong axis (v0.4.4 audit, B1).
+    // phone scans along the wrong axis.
     const up = deps.worldUp();
     // Absent/null fields fall back to the standing defaults — the 5 %-of-length
     // auto corridor, p25, 64 bins. Every value that ACTUALLY shaped the
@@ -560,7 +612,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     // "Resident-only" whenever streaming bytes are in the walk and the source
     // is not fully resident: those nodes may still refine the profile as they
     // stream in, and a fully-loaded static cloud beside them does not complete
-    // the streaming part (audit #8: gating on `staticPoints === 0` hid the
+    // the streaming part (gating on `staticPoints === 0` hid the
     // caveat in mixed scenes). Once every known node is resident, the walk
     // covers the whole stream. That is the same test the terrain analysis
     // applies (`fullyResident` below).
@@ -600,8 +652,10 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
               }]
             : []),
         ],
-        accepted: corridorSlots(a, b, up, corridorWidth, positions, buffers, bufferSlots),
+        accepted: corridorSlots(a, b, up, corridorWidth, positions, buffers, bufferSlots, classification),
         excludedClasses: anyClass ? [...NON_GROUND_CLASSES] : [],
+        // A placeholder: the seam does not hold the CRS. The measure controller
+        // replaces it with the scan's units when it stamps the record.
         units: { linearUnit: 'unknown', verticalReference: 'unknown', verticalMetresPerUnit: null },
         ...(withheldReduction ? { reduction: withheldReduction } : {}),
       },
@@ -626,12 +680,15 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
     // absent here too rather than as classification that was never applied.
     let classifiedSources = 0;
     const reductions: Array<CloudReduction | undefined> = [];
+    // A declared format names the source's class codes; EPT's -1 sentinel and an absent one do not.
+    const formatOf = (f: number | undefined): { pointFormat?: number } => (f !== undefined && f >= 0 ? { pointFormat: f } : {});
+    const streamFormat = residents.length > 0 ? deps.streamingPointFormat?.() : undefined;
     for (const { layer, pos } of statics) {
       reductions.push(layer.reductionSource ? cloudReduction(layer.reductionSource) : undefined);
       const slot = sources.length;
       sources.push(viewOf(slot, pos, layer.channels, layer.bounds, layer.placement));
       if (alignedClassification(layer.channels, pos.length) !== undefined) classifiedSources++;
-      refs.push({ slot, kind: 'static', id: layer.id, ...(layer.displayName != null && layer.displayName !== layer.id ? { name: layer.displayName } : {}), pointCount: pos.length / 3 });
+      refs.push({ slot, kind: 'static', id: layer.id, ...(layer.displayName != null && layer.displayName !== layer.id ? { name: layer.displayName } : {}), pointCount: pos.length / 3, ...formatOf(layer.pointFormat) });
     }
     for (const { node, pos } of residents) {
       const slot = sources.length;
@@ -640,7 +697,7 @@ export function createProfileSectionSeam(deps: ProfileSectionSeamDeps): ProfileS
       // origin is the project's.
       sources.push(viewOf(slot, pos, node.channels, null, null));
       if (alignedClassification(node.channels, pos.length) !== undefined) classifiedSources++;
-      refs.push({ slot, kind: 'resident', id: node.key, pointCount: pos.length / 3 });
+      refs.push({ slot, kind: 'resident', id: node.key, pointCount: pos.length / 3, ...formatOf(streamFormat) });
     }
     const extraction = extractProfileSectionChunks({
       frame,

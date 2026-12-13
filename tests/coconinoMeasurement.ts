@@ -109,8 +109,8 @@ const round2 = (x: number): number => Math.round(x * 100) / 100;
  * Percentile of |residual|, delegated to the project's shared type-7 helper.
  *
  * src/terrain/quantile.ts is the one percentile convention for terrain figures
- * and its header asks that a new need import it rather than re-derive its own,
- * which an earlier audit found three files doing. This wrapper exists only to
+ * and its header asks that a new need import it rather than re-derive its own.
+ * This wrapper exists only to
  * name what is being ranked; the arithmetic is not repeated here.
  *
  * The 2026-08-09 Coconino files used a nearest-rank percentile, which is why

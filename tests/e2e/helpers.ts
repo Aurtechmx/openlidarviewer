@@ -324,9 +324,21 @@ export async function dropHillsPly(page: Page): Promise<void> {
  * Wait until no open or session import holds the one-load-at-a-time flag. A
  * drop made while it is held is refused ("Already loading"), so a spec that
  * drops straight after a measurement, a layer or a session appears can lose
- * its file on a loaded machine. Passes at once before the seam has mounted.
+ * its file on a loaded machine. On a page opened with `?test`, it first waits
+ * up to 20 s for the seam to mount, which happens once the viewer has
+ * started, so a drop is not sent to a page that has not finished starting.
+ * A build without the seam (a deploy root) never mounts it; the wait then
+ * ends and the idle check passes as before.
  */
 export async function waitForLoadIdle(page: Page, timeout = 60_000): Promise<void> {
+  const seamWanted = await page.evaluate(() => new URLSearchParams(window.location.search).has('test'));
+  if (seamWanted) {
+    await page.waitForFunction(
+      () => (window as unknown as { __OLV_TEST_API__?: unknown }).__OLV_TEST_API__ !== undefined,
+      undefined,
+      { timeout: Math.min(timeout, 20_000) },
+    ).catch(() => undefined);
+  }
   await page.waitForFunction(() => {
     const api = (window as unknown as { __OLV_TEST_API__?: { isLoading?: () => boolean } }).__OLV_TEST_API__;
     return !api?.isLoading || !api.isLoading();
@@ -863,4 +875,18 @@ export async function assignScanCrs(page: Page, epsg = '32613'): Promise<void> {
   const crs = page.locator('summary', { hasText: 'Coordinate system' }).first();
   if (!(await crs.evaluate((el) => (el.parentElement as HTMLDetailsElement).open))) await crs.click();
   await page.locator('.olv-crs-select').first().selectOption(epsg);
+}
+
+
+/**
+ * Open the clip panel's Advanced section and wait until it is open. The
+ * section can still be moving when the press lands, so it is pressed again
+ * until it opens.
+ */
+export async function openClipAdvanced(scope: Locator): Promise<void> {
+  const advanced = scope.locator('details.olv-clip-advanced');
+  await expect(async () => {
+    if (!(await advanced.evaluate((d) => (d as HTMLDetailsElement).open))) await advanced.locator('summary').click();
+    await expect(advanced).toHaveAttribute('open', '', { timeout: 500 });
+  }).toPass({ timeout: 10_000 });
 }

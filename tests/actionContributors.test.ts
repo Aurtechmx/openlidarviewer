@@ -102,11 +102,41 @@ describe('action contributors', () => {
     expect(actions.find((a) => a.id === 'tool.lasso-volume')!.keys).toBe('L');
   });
 
+  it('classify entries say why they cannot run with no scan or a streaming one', () => {
+    const viewer = { hasStreamingCloud: false, clouds: () => [] as unknown[] };
+    let hasScan = false;
+    const deps = { getViewer: () => viewer as never, workflowController: {} as never, lassoVolumeTool: {} as never, syncLassoButton: vi.fn(), runDeriveClassification: vi.fn(async () => undefined), runFillUnclassified: vi.fn(async () => undefined), showLassoToast: toast, runTool: vi.fn(), hasScan: () => hasScan };
+    const actions = contributeToolActions(deps);
+    const classify = actions.find((a) => a.id === 'tool.classify')!;
+    const fill = actions.find((a) => a.id === 'tool.fillUnclassified')!;
+    expect(classify.unavailable).toBe('Open a scan first.');
+    expect(fill.unavailable).toBe('Open a scan first.');
+    hasScan = true;
+    viewer.hasStreamingCloud = true;
+    expect(classify.unavailable).toBe('Needs a fully loaded scan; it does not run on a streaming one.');
+    expect(fill.unavailable).toBe('Needs a fully loaded scan; it does not run on a streaming one.');
+    viewer.hasStreamingCloud = false;
+    viewer.clouds = () => [{}];
+    expect(classify.unavailable).toBeUndefined();
+  });
+
+  it('classify entries use the button names, mark the result derived first and answer plain words', () => {
+    const deps = { getViewer: () => ({ hasStreamingCloud: false, clouds: () => [] }) as never, workflowController: {} as never, lassoVolumeTool: {} as never, syncLassoButton: vi.fn(), runDeriveClassification: vi.fn(async () => undefined), runFillUnclassified: vi.fn(async () => undefined), showLassoToast: toast, runTool: vi.fn() };
+    const actions = contributeToolActions(deps);
+    const classify = actions.find((a) => a.id === 'tool.classify')!;
+    const fill = actions.find((a) => a.id === 'tool.fillUnclassified')!;
+    expect(classify.title).toBe('Auto-classify scan');
+    expect(fill.title).toBe('Fill unclassified points');
+    for (const a of [classify, fill]) expect(a.hint).toMatch(/^Derived \(heuristic, not survey-grade\): /);
+    for (const word of ['classify', 'auto-classify', 'trees', 'roofs', 'bare earth', 'ground filter', 'dtm']) expect(classify.keywords).toContain(word);
+    expect(fill.keywords).toContain('classify');
+  });
+
   it('analysis and export contributors take two deps each', () => {
     const analysis = contributeAnalysisActions({ terrainAnalysisEntry: {} as never, observatoryEntry: {} as never, buildCurrentStoryInputs: () => ({}) as never, showLassoToast: { show: vi.fn() } });
     expect(analysis.map((a) => a.id)).toEqual(['analyse.run', 'analyse.contours', 'analyse.flowPulse', 'analyse.terrainAccess', 'analyse.observatory', 'story.dataset']);
-    const exp = contributeExportActions({ saveSnapshot: vi.fn(), copyShareLink: vi.fn(), exportSession: vi.fn(), handleFile: vi.fn(), openScan: vi.fn(), exportReport: vi.fn(), buildCurrentStoryInputs: () => ({}) as never, showLassoToast: vi.fn() });
-    expect(exp.map((a) => a.id)).toEqual(['scan.open', 'session.open', 'session.export', 'report.pdf', 'tool.snapshot', 'tool.share', 'export.health', 'report.verify']);
+    const exp = contributeExportActions({ saveSnapshot: vi.fn(), copyShareLink: vi.fn(), exportSession: vi.fn(), handleFile: vi.fn(), openScan: vi.fn(), openStartControl: vi.fn(), exportReport: vi.fn(), buildCurrentStoryInputs: () => ({}) as never, showLassoToast: vi.fn() });
+    expect(exp.map((a) => a.id)).toEqual(['scan.open', 'open.url', 'open.catalog', 'session.open', 'session.export', 'report.pdf', 'tool.snapshot', 'tool.share', 'export.health', 'report.verify']);
   });
 
   it('workflow actions follow the feature flag; help needs the tour and the sheet', () => {
@@ -124,7 +154,7 @@ describe('action contributors', () => {
       ...contributeViewActions({ setTheme: vi.fn(), capture: vi.fn(), compass: {} as never, bookmarks: {} as never, toggleOrbitInvert: vi.fn(), resetNavigation: vi.fn(), toggleReferencePlane: vi.fn(), showTouchGestures: vi.fn(), hasScan: () => false, saveCurrentView: vi.fn(), applyView: vi.fn(), showLassoToast: toast }),
       ...contributeToolActions({ getViewer: () => ({}) as never, workflowController: {} as never, lassoVolumeTool: {} as never, syncLassoButton: vi.fn(), runDeriveClassification: vi.fn(), runFillUnclassified: vi.fn(), showLassoToast: toast, runTool: vi.fn() }),
       ...contributeAnalysisActions({ terrainAnalysisEntry: {} as never, observatoryEntry: {} as never, buildCurrentStoryInputs: () => ({}) as never, showLassoToast: { show: vi.fn() } }),
-      ...contributeExportActions({ saveSnapshot: vi.fn(), copyShareLink: vi.fn(), exportSession: vi.fn(), handleFile: vi.fn(), openScan: vi.fn(), exportReport: vi.fn(), buildCurrentStoryInputs: () => ({}) as never, showLassoToast: vi.fn() }),
+      ...contributeExportActions({ saveSnapshot: vi.fn(), copyShareLink: vi.fn(), exportSession: vi.fn(), handleFile: vi.fn(), openScan: vi.fn(), openStartControl: vi.fn(), exportReport: vi.fn(), buildCurrentStoryInputs: () => ({}) as never, showLassoToast: vi.fn() }),
       ...contributeWorkflowActions({ workflowController: {} as never, startWorkflowRecording: vi.fn(), dispatchWorkflowEvent: vi.fn(), ensureWorkflowConfigPanel: vi.fn(), showLassoToast: toast }),
       ...contributeHelpActions({ getTour: () => null, ensureShortcutSheet: vi.fn() }),
     ];

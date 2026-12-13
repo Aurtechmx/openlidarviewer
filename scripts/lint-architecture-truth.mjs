@@ -109,7 +109,10 @@ const fact = (name, value) => {
   fact('src/styles/*.css lines', styleTotal);
 
   if (existsSync(resolve(ROOT, BASELINE))) {
-    const baseline = JSON.parse(read(BASELINE));
+    let baseline = {};
+    try { baseline = JSON.parse(read(BASELINE)); } catch (err) {
+      problems.push(`${BASELINE} is not valid JSON; it may hold an unresolved merge conflict. ${err.message}`);
+    }
     for (const f of ['src/main.ts', 'src/render/Viewer.ts']) {
       const recorded = baseline.files?.[f]?.lines;
       if (recorded !== undefined && recorded !== monoFiles[f]) {

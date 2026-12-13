@@ -1,12 +1,12 @@
 /**
- * Regression tests for three change-detection defects found by an external
- * audit (v0.7.0):
- *  1. the alignment reported the SOLVER residual (yaw + x/y/z) while applying
- *     only yaw + x/y, and that residual was fed into the LoD as σreg;
- *  2. a missing LoD term dropped the threshold to the 0.10 m fallback even when
- *     the known σz terms implied a much larger one;
- *  3. the grid-origin check used |coord|·1e-9 (5 mm at northing 5e6), passing a
- *     4 mm offset on a 1 cm grid as co-registered.
+ * Change detection, three checks:
+ *  1. the alignment reports the residual of the transform it applies (yaw +
+ *     x/y), not the SOLVER residual (yaw + x/y/z), and that is the σreg fed
+ *     into the LoD;
+ *  2. a missing LoD term does not drop the threshold to the 0.10 m fallback
+ *     when the known σz terms imply a larger one;
+ *  3. the grid-origin check does not scale with |coord| (|coord|·1e-9 is 5 mm
+ *     at northing 5e6), so a 4 mm offset on a 1 cm grid is not co-registered.
  */
 import { describe, expect, it } from 'vitest';
 import { alignEpochClouds, summarizeAlignment } from '../src/terrain/change/alignEpochs';
@@ -55,14 +55,14 @@ describe('registration residuals describe the transform they name', () => {
 });
 
 describe('level of detection: missing information never shrinks known uncertainty', () => {
-  it('audit repro: σz 1 m and 1 m, σreg unavailable → at least 1.96·√2', () => {
+  it('σz 1 m and 1 m, σreg unavailable → at least 1.96·√2', () => {
     const lod = propagatedLevelOfDetection({ sigmaZBeforeM: 1, sigmaZAfterM: 1, sigmaRegM: null });
     expect(lod.valueM).toBeGreaterThanOrEqual(1.96 * Math.hypot(1, 1));
     expect(lod.valueM).toBeCloseTo(2.772, 3);
     expect(lod.basis).toBe('incomplete');
     // The volume band's per-cell σ never implies a larger LoD than the one applied.
     expect(lod.t * lod.cellSigmaM).toBeLessThanOrEqual(lod.valueM + 1e-12);
-    expect(describeLevelOfDetection(lod)[0]).toMatch(/incomplete — lower bound, missing: registration σreg/);
+    expect(describeLevelOfDetection(lod)[0]).toMatch(/incomplete, lower bound, missing: registration σreg/);
   });
 
   it('all terms present → propagated', () => {
@@ -119,11 +119,11 @@ describe('grid identity is checked to float64 representation, not millimetres', 
     expect(cmp.gridMisaligned).toBe(false);
   });
 
-  it('audit repro: a 4 mm offset on 10 mm cells is refused', () => {
+  it('a 4 mm offset on 10 mm cells is refused', () => {
     const cmp = compareDtms(base, { ...base, originH1: base.originH1 + 0.004, z: new Float32Array([0.004]) });
     expect(cmp.coregistered).toBe(false);
     expect(cmp.gridMisaligned).toBe(true);
-    expect(summarizeChange(cmp, { horizontalUnitToMetres: 1 })[0]).toMatch(/Not comparable — the two epochs are not on one grid/);
+    expect(summarizeChange(cmp, { horizontalUnitToMetres: 1 })[0]).toMatch(/Not comparable: the two epochs are not on one grid/);
   });
 
   it('ULP-level jitter at northing 5e6 passes', () => {

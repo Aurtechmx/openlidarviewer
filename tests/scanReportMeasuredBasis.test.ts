@@ -37,7 +37,7 @@ function fullCloud(): PointCloud {
   return new PointCloud({ positions: POS, origin: [0, 0, 0], sourceFormat: 'laz', name: 'full' });
 }
 
-describe('Health Check — duplicate / outlier rows name their sample', () => {
+describe('Health Check: duplicate / outlier rows name their sample', () => {
   test('(1) voxel centroids: Duplicate Points is "Not checked", never "None"', () => {
     // One averaged centroid per voxel cannot collide, so a scan of them is
     // vacuous: "None" would read as a finding about the file.
@@ -73,7 +73,7 @@ describe('Health Check — duplicate / outlier rows name their sample', () => {
   });
 });
 
-describe('Scan Report — provenance labels', () => {
+describe('Scan Report: provenance labels', () => {
   const cloud = new PointCloud({
     positions: POS, origin: [0, 0, 0], sourceFormat: 'laz', name: 'meta',
     metadata: { captureSensor: 'Quantum Spatial', captureDate: 'Jan 12, 2021' },
@@ -89,7 +89,7 @@ describe('Scan Report — provenance labels', () => {
   });
 });
 
-describe('Scan Report — sample and nominal bases', () => {
+describe('Scan Report: sample and nominal bases', () => {
   test('(8) Loaded names both reductions with reconciling counts', () => {
     const v = rowByLabel(scanReport.run(voxelCloud()).rows, 'Loaded').value;
     expect(v).toBe('4 (display sample: stride to 12, then voxel-reduced to 4 centroids)');
@@ -121,19 +121,19 @@ describe('Scan Report — sample and nominal bases', () => {
     const cls = new Uint8Array([1, 1, 1, 2]);
     const rows = scanReport.run(voxelCloud({ classification: cls })).rows;
     expect(rowByLabel(rows, 'Classification').value).toBe(
-      'Yes — codes on 100.0 %, 75.0 % unclassified (code 1) of display sample',
+      'Yes: codes on 100.0 %, 75.0 % unclassified (code 1) of display sample',
     );
     const full = new PointCloud({
       positions: POS, origin: [0, 0, 0], sourceFormat: 'laz', name: 'full',
       classification: new Uint8Array([0, 1, 2, 2]),
     });
     expect(rowByLabel(scanReport.run(full).rows, 'Classification').value).toBe(
-      'Yes — codes on 75.0 %, 25.0 % unclassified (code 1)',
+      'Yes: codes on 75.0 %, 25.0 % unclassified (code 1)',
     );
   });
 });
 
-describe('Scan Report — class scope on a display sample', () => {
+describe('Scan Report: class scope on a display sample', () => {
   test('(11) a solo\'d class keeps the file count, the Loaded row and adds Visible', () => {
     const cloud = voxelCloud({ classification: new Uint8Array([2, 2, 6, 6]) });
     const rows = scanReport.run(cloud, undefined, {
@@ -148,7 +148,7 @@ describe('Scan Report — class scope on a display sample', () => {
   });
 });
 
-describe('Layer Health — loading and vertical unit', () => {
+describe('Layer Health: loading and vertical unit', () => {
   function base(over: Partial<LayerHealthInput> = {}): LayerHealthInput {
     return {
       name: 'a.laz', crsName: 'x', crsSource: 'las-vlr', horizontalUnit: 'metre',
@@ -179,7 +179,7 @@ describe('Layer Health — loading and vertical unit', () => {
   });
 });
 
-describe('Classification row — unclassified codes name the display sample', () => {
+describe('Classification row: unclassified codes name the display sample', () => {
   it('adds "of display sample" to an all-unclassified row on a strided load', () => {
     const c = new PointCloud({
       positions: POS, origin: [0, 0, 0], sourceFormat: 'laz', name: 'strided',

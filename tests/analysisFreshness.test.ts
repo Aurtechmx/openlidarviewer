@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
   analysisFreshnessBreach,
+  classCodeStamp,
+  frameMovedSince,
   FRESHNESS_REFUSALS,
+  FRESHNESS_STANDING,
   type AnalysisFreshnessStamp,
 } from '../src/science/analysisFreshness';
 
@@ -70,5 +73,65 @@ describe('analysisFreshnessBreach', () => {
       expect(text, kind).toMatch(/nothing was written/);
       expect(text, kind).toMatch(/Re-run/);
     }
+  });
+
+  it('states each standing reason without reporting a refused write', () => {
+    expect(Object.keys(FRESHNESS_STANDING).sort()).toEqual(Object.keys(FRESHNESS_REFUSALS).sort());
+    for (const [kind, text] of Object.entries(FRESHNESS_STANDING)) {
+      expect(text, kind).not.toMatch(/nothing was written/);
+      expect(text, kind).toMatch(/unavailable until/);
+    }
+  });
+});
+
+describe('analysisFreshnessBreach with class code counts', () => {
+  const same = (a: string | null, b: string | null) => a === b;
+  const base = { targetId: 'a', classificationEpoch: 1, crsRevision: 0, coverageMode: 'full', classificationCodes: 1, sourceEpochs: { a: 1, b: 0 }, sourceCodes: { a: 1, b: 0 } };
+
+  it('names the frame when the epochs moved only by frame bumps', () => {
+    expect(analysisFreshnessBreach(base, {
+      targetId: 'a', classificationEpoch: 2, crsRevision: 1, classificationCodes: 1,
+      sourceEpoch: (id) => (id === 'a' ? 2 : 1), sourceCodes: (id) => (id === 'a' ? 1 : 0),
+    }, same)).toBe('frame');
+  });
+
+  it('names the classes when a code edit was made on any scan the run read', () => {
+    expect(analysisFreshnessBreach(base, {
+      targetId: 'a', classificationEpoch: 3, crsRevision: 1, classificationCodes: 2,
+      sourceEpoch: (id) => (id === 'a' ? 3 : 0), sourceCodes: (id) => (id === 'a' ? 2 : 0),
+    }, same)).toBe('classification');
+    expect(analysisFreshnessBreach(base, {
+      targetId: 'a', classificationEpoch: 2, crsRevision: 1, classificationCodes: 1,
+      sourceEpoch: (id) => (id === 'a' ? 2 : 1), sourceCodes: (id) => (id === 'a' ? 1 : 1),
+    }, same)).toBe('classification');
+  });
+
+  it('names the classes when the counts are not known, or the frame did not move', () => {
+    const { classificationCodes: _c, sourceCodes: _s, ...noCodes } = base;
+    expect(analysisFreshnessBreach(noCodes, { targetId: 'a', classificationEpoch: 2, crsRevision: 1, classificationCodes: 1 }, same)).toBe('classification');
+    expect(analysisFreshnessBreach(base, {
+      targetId: 'a', classificationEpoch: 2, crsRevision: 1, classificationCodes: 1, sourceEpoch: (id) => (id === 'a' ? 2 : 0),
+    }, same)).toBe('classification');
+    expect(analysisFreshnessBreach(base, { targetId: 'a', classificationEpoch: 2, crsRevision: 0, classificationCodes: 1 }, same)).toBe('classification');
+  });
+});
+
+describe('classCodeStamp and frameMovedSince', () => {
+  it('stamps each source at its gathered epoch, less the frame bumps it carries', () => {
+    // Scan a: gathered at epoch 3 with one frame bump; one edit landed after the gather (epoch 4 now, codes 3 now).
+    const stamped = classCodeStamp({ a: 3, b: 0 }, {
+      activeClassCodeChanges: () => 3,
+      classificationEpochOf: (id) => (id === 'a' ? 4 : 0),
+      classCodeChangesOf: (id) => (id === 'a' ? 3 : 0),
+    });
+    expect(stamped).toEqual({ classificationCodes: 3, sourceCodes: { a: 2, b: 0 } });
+    expect(classCodeStamp({ a: 1 }, {})).toEqual({});
+  });
+
+  it('reads a frame move from the stamp alone', () => {
+    const s: AnalysisFreshnessStamp = { targetId: 'a', classificationEpoch: 0, crsRevision: 2, coverageMode: 'full' };
+    expect(frameMovedSince(s, 2)).toBe(false);
+    expect(frameMovedSince(s, 3)).toBe(true);
+    expect(frameMovedSince(null, 3)).toBe(false);
   });
 });

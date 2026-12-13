@@ -17,7 +17,7 @@
  * transform)` lifted back through the project origin — recovers the same world,
  * so the source frame and the project frame agree on where the point is.
  *
- * The contrast case pins the failure mode the audit surfaced. Deriving world
+ * The contrast case pins the failure mode. Deriving world
  * from the PLACED (project-local) point plus `sourceOrigin` — the shape
  * `Viewer._infoForHit` currently feeds the inspector (src/render/Viewer.ts
  * ~6087) — double-counts the translation and is wrong by exactly
@@ -179,7 +179,7 @@ describe('the non-anchor layer really moves — the transform is non-trivial', (
 
 describe('the placed-point + sourceOrigin path is the wrong frame under a mount', () => {
   it('double-counts the translation for a non-anchor layer', () => {
-    // The audit finding, pinned. `placePoint(sourceLocal, tB)` is the
+    // The failure mode, pinned. `placePoint(sourceLocal, tB)` is the
     // project-local point the picker hands back for the on-screen marker;
     // adding `sourceOrigin` to it (Viewer._infoForHit) yields the true world
     // PLUS `sourceToProject`, so a mounted layer's inspector coordinate is off

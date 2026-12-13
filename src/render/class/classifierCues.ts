@@ -5,7 +5,7 @@
  * from a cloud — RGB (greenness) and LAS return number/count (multi-return ⇒
  * vegetation). Each is included only when it is actually present, so a bare XYZ
  * cloud degrades to geometry-only. Pure: no mutation, no DOM. Kept out of
- * main.ts so both the "Auto-classify scan (derive)" and "Fill unclassified" call sites
+ * main.ts so both the "Auto-classify scan" and "Fill unclassified points" call sites
  * share one honest assembly, and so it is unit-testable.
  */
 
@@ -47,17 +47,9 @@ export function classifierCues(
   };
 }
 
-/**
- * Why the height bands cannot be applied in this frame, or null. The classifier
- * states its height thresholds in metres and restates them in the cloud's
- * vertical unit; a vertical unit the source declares but that cannot be read
- * has no such restatement, and the horizontal unit is not evidence about Z.
- */
-export function classifierVerticalRefusal(ctx: SpatialContext): string | null {
-  return ctx.verticalScaleState === 'invalid'
-    ? 'the height unit of this scan\u2019s coordinate system could not be read, so the metre height bands cannot be applied. Correct the vertical unit of the CRS first.'
-    : null;
-}
+// The frame refusals live with the class-action gates, so the Process Studio
+// verdict reads them without pulling the classifier options in.
+export { classifierVerticalRefusal, classifierHorizontalRefusal } from './classifyOffer';
 
 /**
  * The full classifier options for a cloud in its resolved CRS frame: the optional
@@ -66,8 +58,9 @@ export function classifierVerticalRefusal(ctx: SpatialContext): string | null {
  * mixed-unit cloud classifies the same physical terrain as a metre one; passing
  * the bare cues would run the metre defaults against foot coordinates.
  *
- * A frame with an unreadable vertical unit (see {@link classifierVerticalRefusal})
- * must not reach this function: callers refuse first.
+ * A frame with an unreadable vertical unit or in degrees (see
+ * {@link classifierVerticalRefusal}, {@link classifierHorizontalRefusal}) must
+ * not reach this function: callers refuse first.
  */
 export function classifierOptions(
   cloud: ClassifierCueSource,
@@ -83,9 +76,11 @@ export function classifierOptions(
     // passed: 'unknown' leaves the Z-up default, which fails the same way the
     // whole app does on an unresolved frame rather than guessing a rotation.
     upAxis: ctx.upAxis === 'y' ? 'y' : 'z',
+    // An unknown unit carries a placeholder factor of 1; passing null instead
+    // lets the run say the unit was assumed rather than read 1 as metres.
     ...classifierParamsForFrame({
-      linearUnitToMetres: ctx.linearUnitToMetres,
-      verticalUnitToMetres: verticalMetresPerUnit(ctx, 'horizontal') ?? ctx.linearUnitToMetres,
+      linearUnitToMetres: ctx.linearUnitKnown ? ctx.linearUnitToMetres : null,
+      verticalUnitToMetres: verticalMetresPerUnit(ctx, 'horizontal-when-known') ?? null,
     }),
   };
 }

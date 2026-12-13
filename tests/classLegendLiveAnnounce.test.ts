@@ -1,7 +1,7 @@
 /**
  * classLegendLiveAnnounce.test.ts
  *
- * INSPECT-INSP-1: the Classes legend's filter banner and "classification
+ * The Classes legend's filter banner and "classification
  * unavailable" caption used to carry role="status"/aria-live="polite" on
  * nodes toggled with the `olv-hidden` (display:none) class — the exact
  * pattern the project's own DropZone toast was rebuilt to avoid, because a
@@ -31,7 +31,7 @@ const COUNTS = new Map<number, number>([
   [6, 50],
 ]);
 
-describe('ClassLegendPanel — live announcement', () => {
+describe('ClassLegendPanel: live announcement', () => {
   it('announces the filter banner through the shared live region when a class is hidden', () => {
     const { textOf } = withLiveRegion();
     const panel = new ClassLegendPanel();
@@ -39,11 +39,11 @@ describe('ClassLegendPanel — live announcement', () => {
 
     panel.applyFilter([6]);
 
-    expect(textOf()).toBe('Filtered — showing 2 of 3 classes');
+    expect(textOf()).toBe('Filtered: showing 2 of 3 classes');
     // The visual caption still carries the same text — this is additive,
     // not a replacement for the visible banner.
     const banner = byClass(panel.element as unknown as FakeEl, 'olv-cl-banner');
-    expect(banner?.textContent).toBe('Filtered — showing 2 of 3 classes');
+    expect(banner?.textContent).toBe('Filtered: showing 2 of 3 classes');
   });
 
   it('re-announces when the shown count actually changes, and does not repeat when nothing changed', () => {
@@ -52,18 +52,18 @@ describe('ClassLegendPanel — live announcement', () => {
     panel.setClasses(COUNTS, { loaded: 350 });
 
     panel.applyFilter([6]);
-    expect(history).toEqual(['Filtered — showing 2 of 3 classes']);
+    expect(history).toEqual(['Filtered: showing 2 of 3 classes']);
 
     // Re-rendering for an unrelated reason (palette toggle) with the filter
     // unchanged must not spam a second identical announcement.
     panel.setColorblindSafe(true);
-    expect(history).toEqual(['Filtered — showing 2 of 3 classes']);
+    expect(history).toEqual(['Filtered: showing 2 of 3 classes']);
 
     // Hiding a second class changes the count, so it must announce again.
     panel.applyFilter([6, 2]);
     expect(history).toEqual([
-      'Filtered — showing 2 of 3 classes',
-      'Filtered — showing 1 of 3 classes',
+      'Filtered: showing 2 of 3 classes',
+      'Filtered: showing 1 of 3 classes',
     ]);
   });
 
@@ -83,15 +83,15 @@ describe('ClassLegendPanel — live announcement', () => {
     const panel = new ClassLegendPanel();
     panel.setClasses(new Map(), { loaded: 0 });
 
-    panel.setUnavailableNotice('No classification was changed — the file is too large.');
-    expect(textOf()).toBe('No classification was changed — the file is too large.');
+    panel.setUnavailableNotice('No classification was changed: the file is too large.');
+    expect(textOf()).toBe('No classification was changed: the file is too large.');
 
     // A repeated refusal announces again — a screen-reader user needs told
     // twice, matching politeAnnounce.ts's documented contract.
-    panel.setUnavailableNotice('No classification was changed — the file is too large.');
+    panel.setUnavailableNotice('No classification was changed: the file is too large.');
     expect(history).toEqual([
-      'No classification was changed — the file is too large.',
-      'No classification was changed — the file is too large.',
+      'No classification was changed: the file is too large.',
+      'No classification was changed: the file is too large.',
     ]);
   });
 

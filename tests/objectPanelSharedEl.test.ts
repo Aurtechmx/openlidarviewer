@@ -1,7 +1,7 @@
 /**
  * objectPanelSharedEl.test.ts
  *
- * ANALYSIS-F8: ObjectPanel.ts reimplemented a local `el()` — a strict subset
+ * ObjectPanel.ts reimplemented a local `el()` — a strict subset
  * of `src/ui/dom.ts`'s shared helper missing `ariaLabel`/`unsafeHtml`/`tip`/
  * `href`/`type` — instead of importing the shared one every other panel in
  * this review uses. Pins that the file now imports the shared helper and no

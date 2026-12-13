@@ -35,7 +35,7 @@ describe('formatProgress', () => {
 
   test('a stage with detail appends it after an em dash', () => {
     expect(formatProgress({ stage: 'decoding', detail: '2.1M of 3.6M points' })).toBe(
-      'Decoding points — 2.1M of 3.6M points',
+      'Decoding points: 2.1M of 3.6M points',
     );
   });
 });

@@ -74,7 +74,7 @@ export interface ContourLayerServiceDeps {
 }
 
 export interface ContourLayerService {
-  /** Build or REGENERATE the contour layer for a scan, and draw it. */
+  /** Build or REGENERATE the contour layer for a scan, and draw it. Another scan's contour layer ends. */
   show(input: ContourLayerInput): DerivedLayer;
   /** The layer record for a scan, if one exists. */
   layerFor(scanId: string): DerivedLayer | undefined;
@@ -82,6 +82,8 @@ export interface ContourLayerService {
   setOpacity(scanId: string, opacity: number): DerivedLayer | undefined;
   setHeightOffset(scanId: string, offset: number): DerivedLayer | undefined;
   setIndexEmphasis(scanId: string, on: boolean): DerivedLayer | undefined;
+  /** Drop a scan's contour layer only, and stop drawing it if it is on screen. */
+  removeForScan(scanId: string): void;
   /** Drop every derived layer owned by a scan, and stop drawing it. */
   clearForScan(scanId: string): void;
   /**
@@ -137,6 +139,12 @@ export function createContourLayerService(deps: ContourLayerServiceDeps): Contou
       });
       drawnScanId = input.scanId;
       const id = contourLayerId(input.scanId);
+      // One overlay draws one scan's contours, so another scan's record would
+      // name lines that are no longer drawn: Results would list them and the
+      // Created layers box would switch them. Showing a scan's contours ends it.
+      for (const other of deps.store.list()) {
+        if (other.type === 'contours' && other.id !== id) deps.store.remove(other.id);
+      }
       // `put` REPLACES the record (bumping generation), so the display state the
       // user chose has to be carried across explicitly. Without this, re-running
       // the analysis silently snaps a hidden or faded layer back to fully
@@ -189,6 +197,15 @@ export function createContourLayerService(deps: ContourLayerServiceDeps): Contou
         (id) => deps.store.setStyle(id, { indexEmphasis: on }),
         (o) => { o.setIndexEmphasis(on); },
       );
+    },
+
+    removeForScan(scanId) {
+      deps.store.remove(contourLayerId(scanId));
+      if (drawnScanId === scanId && overlay) {
+        overlay.dispose();
+        overlay = null;
+        drawnScanId = null;
+      }
     },
 
     clearForScan(scanId) {

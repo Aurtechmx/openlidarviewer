@@ -1,5 +1,5 @@
 {
-  "$comment": "The steps of `npm run test:release:execute`, run by scripts/run-gates.mjs. Array order IS the serial order (`--serial`), and every dependency must appear earlier in the array, so the serial order is always a valid schedule. `group` names a set of independent read-only checks that run in parallel with a bounded pool; `@<group>` in `after` waits for every member of that group. `after` orders only: the step runs even if the earlier one failed. `needs` also requires success: the step is reported as skipped (and counts as a failure) when a need failed. The static group runs before anything else because the test buckets regenerate evidence records several static verifiers read, so running them concurrently would race.",
+  "$comment": "The steps of `npm run test:release:execute`, run by scripts/run-gates.mjs. Array order IS the serial order (`--serial`), and every dependency must appear earlier in the array, so the serial order is always a valid schedule. `group` names a set of independent read-only checks that run in parallel with a bounded pool; `@<group>` in `after` waits for every member of that group. `after` orders only: the step runs even if the earlier one failed. `needs` also requires success: the step is reported as skipped (and counts as a failure) when a need failed. The static group runs before anything else because the test buckets regenerate evidence records several static verifiers read, so running them concurrently would race. The test buckets read the source tree, not a build, so they wait only for the static group. Once the static group is done, three lanes start together in the pool of min(8, cores) jobs: the build lane (test:build, which runs tsc, vite build and two vitest files; check:protected-phrases:built; build:live, which runs tsc and vite build --mode live; then check:bundle, check:no-test-seam and check:no-dev-flags), bucket lane one (test:unit, then validation:classifier-corpus:verify) and bucket lane two (test:export, test:ui, test:terrain, test:slow), with test:buckets:verify, benchmark:archive-portability and validation:e5:manifests:verify beside them. So at most two buckets (two vitest workers each) run at once, but test:unit, test:export and test:ui can each run beside a build, and they keep the strict 15 s per-test timeout of scripts/test-bucket.mjs while it runs; --jobs=<n> or --serial runs fewer steps at once. test:terrain also waits for the build checks and benchmark:archive-portability, so test:terrain and test:slow never run beside a build. Each verifier of a generated record waits for the bucket that writes it (tests/releaseEvidenceOrder.test.ts). test:smoke waits for every step before it: it rebuilds dist/, which the build checks read, and it is timing-sensitive.",
   "steps": [
     {
       "script": "typecheck",
@@ -250,6 +250,10 @@
       "group": "static"
     },
     {
+      "script": "lint:doc-ai-tells",
+      "group": "static"
+    },
+    {
       "script": "lint:v070-status",
       "group": "static"
     },
@@ -333,31 +337,53 @@
     {
       "script": "test:buckets:verify",
       "after": [
-        "check:bundle"
+        "@static"
       ]
     },
     {
       "script": "benchmark:archive-portability",
       "after": [
-        "test:buckets:verify"
+        "@static"
+      ]
+    },
+    {
+      "script": "validation:e5:manifests:verify",
+      "after": [
+        "@static"
       ]
     },
     {
       "script": "test:unit",
       "after": [
-        "benchmark:archive-portability"
+        "@static"
       ]
     },
     {
-      "script": "test:export",
+      "script": "validation:classifier-corpus:verify",
       "after": [
         "test:unit"
       ]
     },
     {
-      "script": "test:terrain",
+      "script": "test:export",
+      "after": [
+        "@static"
+      ]
+    },
+    {
+      "script": "test:ui",
       "after": [
         "test:export"
+      ]
+    },
+    {
+      "script": "test:terrain",
+      "after": [
+        "test:ui",
+        "check:bundle",
+        "check:no-test-seam",
+        "check:no-dev-flags",
+        "benchmark:archive-portability"
       ]
     },
     {
@@ -369,36 +395,31 @@
     {
       "script": "validation:ground-metrics:verify",
       "after": [
-        "validation:study:verify"
-      ]
-    },
-    {
-      "script": "validation:classifier-corpus:verify",
-      "after": [
-        "validation:ground-metrics:verify"
-      ]
-    },
-    {
-      "script": "validation:e5:manifests:verify",
-      "after": [
-        "validation:classifier-corpus:verify"
-      ]
-    },
-    {
-      "script": "test:ui",
-      "after": [
-        "validation:e5:manifests:verify"
+        "test:terrain"
       ]
     },
     {
       "script": "test:slow",
       "after": [
-        "test:ui"
+        "test:terrain"
       ]
     },
     {
       "script": "test:smoke",
       "after": [
+        "check:bundle",
+        "check:no-test-seam",
+        "check:no-dev-flags",
+        "test:buckets:verify",
+        "benchmark:archive-portability",
+        "validation:e5:manifests:verify",
+        "test:unit",
+        "validation:classifier-corpus:verify",
+        "test:export",
+        "test:ui",
+        "test:terrain",
+        "validation:study:verify",
+        "validation:ground-metrics:verify",
         "test:slow"
       ],
       "tags": [

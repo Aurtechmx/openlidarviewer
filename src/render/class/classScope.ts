@@ -30,7 +30,7 @@ export type ClassNameFn = (code: number) => string;
  */
 export type ClassScope =
   | { kind: 'full' }
-  | { kind: 'subset'; codes: number[]; totalPresent: number }
+  | { kind: 'subset'; codes: number[]; totalPresent: number; /** The point data record format the scan declares, which names the codes. */ format?: number }
   | { kind: 'notScoped' };
 
 /** The unfiltered scope — every present class is shown. */
@@ -56,6 +56,7 @@ export function scopeFrom(
   visibleCodes: number[],
   presentCodes: number[],
   _nameOf: ClassNameFn,
+  format?: number,
 ): ClassScope {
   const visibleSet = new Set(visibleCodes);
   const present = [...presentCodes].sort((a, b) => a - b);
@@ -63,7 +64,7 @@ export function scopeFrom(
   if (shown.length === present.length) {
     return { kind: 'full' };
   }
-  return { kind: 'subset', codes: shown, totalPresent: present.length };
+  return { kind: 'subset', codes: shown, totalPresent: present.length, ...(format !== undefined ? { format } : {}) };
 }
 
 /**
@@ -73,7 +74,7 @@ export function scopeFrom(
  */
 export function scopeStamp(scope: ClassScope, nameOf: ClassNameFn): string {
   if (scope.kind === 'full') return '';
-  if (scope.kind === 'notScoped') return 'full cloud (header) — not class-scoped';
+  if (scope.kind === 'notScoped') return 'full cloud (header): not class-scoped';
   const names = scope.codes.map(nameOf).join(' + ');
   return `${names} · ${scope.codes.length} of ${scope.totalPresent} classes`;
 }

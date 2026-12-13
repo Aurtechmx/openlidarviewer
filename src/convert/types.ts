@@ -13,6 +13,7 @@ import type { TransformProvenance } from './transformProvenance';
 import type { CrsInfo } from '../io/crs';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import type { DisplaySample } from '../export/exportSummary';
+import type { SelectionCountsCloud } from '../io/olvSelection';
 
 /** Output formats the converter can write. */
 export type ConvertFormat = 'las14' | 'las' | 'laz' | 'xyz' | 'asc';
@@ -67,6 +68,8 @@ export const Y_UP_TO_Z_UP_HINT =
 export interface ConvertOptions {
   /** The output format to write. */
   readonly format: ConvertFormat;
+  /** When the export is written, stamped in a LAS header. Absent ⇒ left unset (0). */
+  readonly createdAt?: Date | null;
   /** CRS handling. Defaults to `keep`. */
   readonly crsMode?: CrsMode;
   /**
@@ -109,6 +112,12 @@ export interface ConvertOptions {
   /** Which part of the scan was written, e.g. a clip; added to the provenance lines. */
   readonly scopeNote?: string | null;
   /**
+   * The cloud a scoped export's points were taken from (the scan before the
+   * clip or filter), whose counts the written selection history states. Absent:
+   * the converted cloud itself.
+   */
+  readonly scopeBasis?: SelectionCountsCloud | null;
+  /**
    * Set when the cloud is the reduced display sample rather than the whole
    * source. Adds a "Display sample" provenance line and a `-sample` filename
    * suffix. Absent for a full-resolution export.
@@ -125,6 +134,14 @@ export interface ConvertOptions {
    */
   readonly classesEdited?: boolean | null;
   /**
+   * Points were reclassified by hand in this session: any edit of source
+   * codes, or an edit since the last clear, derive or restore of cleared or
+   * derived codes (`classesHandEdited` in app/pointExportRequest.ts). A LAS
+   * records it in its class-origin declaration. Absent: source codes count as
+   * edited when `classesEdited` is true; cleared and derived codes do not.
+   */
+  readonly classesHandEdited?: boolean;
+  /**
    * Write LAS 1.2 even when classes above 31 wrap into its 5-bit field. Off by
    * default, and such a write is refused: each wrapped class lands on another
    * valid class (33 reads back as 1, 64 as 0), so the file reads back with no
@@ -132,10 +149,11 @@ export interface ConvertOptions {
    */
   readonly allowLegacyClassWrap?: boolean;
   /**
-   * Write LAS 1.2 even when a return number or number of returns is above 7.
-   * Off by default, and such a write is refused: the 3-bit fields clamp, so
-   * return 8 of 12 reads back as 7 of 7. LAS 1.4 holds up to 15 and needs no
-   * opt-in.
+   * Write LAS 1.2 even when a return number or number of returns is above 5.
+   * Off by default, and such a write is refused: LAS 1.2 defines at most five
+   * returns per pulse, so both fields are written clamped to 5 and return 6 of
+   * 7 reads back as 5 of 5; the file records it. LAS 1.4 holds up to 15 and
+   * needs no opt-in.
    */
   readonly allowLegacyReturnClamp?: boolean;
   /**
@@ -158,6 +176,11 @@ export interface ConvertOptions {
    */
   readonly allowLegacyOverlapDrop?: boolean;
   /**
+   * Write a copy that lacks source NIR, stored RGB precision or waveform
+   * references. Off by default, and such a write is refused with the losses named.
+   */
+  readonly allowSpectralLoss?: boolean;
+  /**
    * Source axis handling. Absent or `preserve`: the source coordinates are
    * written as stored, whatever the scan's shape or the viewer's orientation.
    * `y-up-to-z-up` is the explicit rotation for a local Y-up model.
@@ -174,10 +197,10 @@ export interface ConvertOptions {
 export const LEGACY_CLASS_WRAP_OPT_IN = 'Allow classes above 31 to wrap';
 
 /** The label of the control that sets `allowLegacyReturnClamp`. */
-export const LEGACY_RETURN_CLAMP_OPT_IN = 'Allow returns above 7 to be clamped';
+export const LEGACY_RETURN_CLAMP_OPT_IN = 'Allow returns above 5 to be clamped';
 /** The hint shown under that control. */
 export const LEGACY_RETURN_CLAMP_HINT =
-  'LAS 1.2 keeps 3 bits of return, so return 8 of 12 is written as 7 of 7. Unticked, such a file is refused.';
+  'LAS 1.2 defines at most 5 returns per pulse, so return 6 of 7 is written as 5 of 5. Unticked, such a file is refused.';
 
 /** The label of the control that sets `allowLegacyAcquisitionLoss`. */
 export const LEGACY_ACQUISITION_LOSS_OPT_IN = 'Allow scan angles to clip and scanner channels to be dropped';

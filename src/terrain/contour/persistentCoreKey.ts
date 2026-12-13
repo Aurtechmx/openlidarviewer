@@ -64,8 +64,10 @@ export const PERSISTENT_CORE_KEY_VERSION = 2;
  */
 export const TERRAIN_CORE_METHOD_IDS: readonly string[] = [
   'olv.ground.smrf',
+  'olv.ground.asprs-class2',
   'olv.class.derived-heuristic',
   'olv.dtm.geodesic-fill',
+  'olv.dtm.idw-void-fill',
   'olv.terrain.slope-horn',
   'olv.terrain.vrm',
   'olv.terrain.tpi',

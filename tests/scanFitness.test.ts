@@ -33,7 +33,7 @@ function base(over: Partial<FitnessInputs> = {}): FitnessInputs {
 const tone = (f: ReturnType<typeof buildScanFitness>, key: FitnessKey): FitnessTone =>
   f.dimensions.find((d) => d.key === key)!.tone;
 
-describe('buildScanFitness — scorecard tones', () => {
+describe('buildScanFitness: scorecard tones', () => {
   it('all-pass scan → every dimension ready, positive verdict, tier badge earned', () => {
     const f = buildScanFitness(base());
     expect(f.overallTone).toBe<FitnessTone>('ready');
@@ -80,7 +80,7 @@ describe('buildScanFitness — scorecard tones', () => {
   });
 });
 
-describe('buildScanFitness — unit-correct accuracy bucketing', () => {
+describe('buildScanFitness: unit-correct accuracy bucketing', () => {
   it('buckets a feet RMSE against metric thresholds, not raw feet', () => {
     // 0.5 ft = 0.1524 m → "okay" (≤ 0.3 m). Bucketing on raw 0.5 would be "review".
     const f = buildScanFitness(base({ verticalRmse: 0.5, unit: 'ft', unitToMetres: 0.3048 }));
@@ -89,11 +89,11 @@ describe('buildScanFitness — unit-correct accuracy bucketing', () => {
   });
 });
 
-describe('buildScanFitness — provisional (streaming / partial) state', () => {
+describe('buildScanFitness: provisional (streaming / partial) state', () => {
   it('partial coverage marks provisional, prefixes the verdict, and voids the badge', () => {
     const f = buildScanFitness(base({ coverageMode: 'resident-only' }));
     expect(f.provisional).toBe(true);
-    expect(f.verdict).toMatch(/^still streaming/i);
+    expect(f.verdict).toMatch(/^only the loaded part of the scan was analysed\./i);
     expect(f.tierBadge).toBeNull(); // a partial grade can't earn a tier
   });
   it('a full-cloud grade is not provisional and can earn its badge', () => {
@@ -123,13 +123,29 @@ describe('buildScanFitness — provisional (streaming / partial) state', () => {
     expect(f.verdict).not.toMatch(/surface was built/);
   });
 
-  it('resident-only (real streaming) still says "still streaming"', () => {
+  it('resident-only (real streaming) says only the loaded part was analysed', () => {
     const f = buildScanFitness(base({ coverageMode: 'resident-only' }));
-    expect(f.verdict).toMatch(/^still streaming/i);
+    expect(f.verdict).toMatch(/only the loaded part of the scan was analysed/i);
+    expect(f.verdict).not.toMatch(/sample/i);
+  });
+
+  it('a streaming Preview states the partial load once and counts the other causes', () => {
+    const f = buildScanFitness(base({
+      status: 'Preview',
+      coverageMode: 'resident-only',
+      assessmentLimiters: [
+        'only resident streaming nodes were walked',
+        '72% of the surface is interpolated',
+        'ground returns are sparse in the loaded points',
+        'DTM quality 40/100 is rated poor',
+      ],
+    }));
+    expect(f.verdict).toBe('Preview: only the loaded part of the scan was analysed (+3 more to review).');
+    expect(f.verdict).not.toMatch(/walked|still streaming/i);
   });
 });
 
-describe('buildScanFitness — verdict leads with the most use-limiting axis (not array order)', () => {
+describe('buildScanFitness: verdict leads with the most use-limiting axis (not array order)', () => {
   it('coverage outranks georeferencing as the lead limiter', () => {
     // Both coverage and georeferencing are reviewed; coverage must lead.
     const f = buildScanFitness(base({
@@ -140,7 +156,7 @@ describe('buildScanFitness — verdict leads with the most use-limiting axis (no
   });
 });
 
-describe('buildScanFitness — verdict is willing to be negative', () => {
+describe('buildScanFitness: verdict is willing to be negative', () => {
   it('blocked → an unambiguous "not usable" verdict', () => {
     const f = buildScanFitness(base({ status: 'Blocked' }));
     expect(f.verdict).toMatch(/not usable/i);
@@ -154,7 +170,7 @@ describe('buildScanFitness — verdict is willing to be negative', () => {
       notSurveyGrade: true,
     }));
     // Verdict leads with "Limited" (not "Preview only") to match the hero tier.
-    expect(f.verdict).toMatch(/^Limited —/);
+    expect(f.verdict).toMatch(/^Limited:/);
     expect(f.verdict).not.toMatch(/preview only/i);
     expect(f.overallTone).toBe<FitnessTone>('review');
     expect(f.verdict).toMatch(/more to review/i);
@@ -162,16 +178,16 @@ describe('buildScanFitness — verdict is willing to be negative', () => {
 
   it("the verdict's lead word tracks the status tier (Limited / Preview / Good)", () => {
     const limited = buildScanFitness(base({ status: 'Limited', measuredFraction: 0.3 }));
-    expect(limited.verdict).toMatch(/^Limited —/);
+    expect(limited.verdict).toMatch(/^Limited:/);
     const preview = buildScanFitness(base({ status: 'Preview', measuredFraction: 0.3 }));
-    expect(preview.verdict).toMatch(/^Preview only —/);
+    expect(preview.verdict).toMatch(/^Preview only:/);
     // A Good gate with a soft caveat reads positive, never "Preview only".
     const goodCaveat = buildScanFitness(base({ status: 'Good', unclassifiedFraction: null, hasGroundClass: false }));
     expect(goodCaveat.verdict).toMatch(/^Usable, with caveats/);
   });
 });
 
-describe('buildScanFitness — classification limiter wording', () => {
+describe('buildScanFitness: classification limiter wording', () => {
   it('names unclassified points, not missing ground, when ground classes are present', () => {
     const f = buildScanFitness(base({ unclassifiedFraction: 0.508 }));
     expect(f.verdict).toMatch(/most points are unclassified \(51%\)/);
@@ -183,7 +199,7 @@ describe('buildScanFitness — classification limiter wording', () => {
   });
 });
 
-describe('buildScanFitness — tier badge is earned, never overclaimed', () => {
+describe('buildScanFitness: tier badge is earned, never overclaimed', () => {
   it('no badge when density is below floor even if a QL is supplied', () => {
     expect(buildScanFitness(base({ groundDensityPerM2: 0.9 })).tierBadge).toBeNull();
   });
@@ -195,7 +211,7 @@ describe('buildScanFitness — tier badge is earned, never overclaimed', () => {
   });
 });
 
-describe('buildScanFitness — non-hideable caveats', () => {
+describe('buildScanFitness: non-hideable caveats', () => {
   it('held-out RMSE carries the "not independent checkpoints" caveat', () => {
     const f = buildScanFitness(base({ notSurveyGrade: true }));
     expect(f.caveats.some((c) => /internal consistency/i.test(c))).toBe(true);
@@ -218,7 +234,7 @@ describe('buildScanFitness — non-hideable caveats', () => {
   });
 });
 
-describe('buildScanFitness — density reports a measurement, not a quality level', () => {
+describe('buildScanFitness: density reports a measurement, not a quality level', () => {
   const summary = (d: number): string =>
     buildScanFitness(base({ groundDensityPerM2: d })).dimensions.find((x) => x.key === 'density')!.summary;
 
@@ -253,7 +269,7 @@ describe('buildScanFitness — density reports a measurement, not a quality leve
   });
 });
 
-describe('buildScanFitness — density regularity readout (median vs mean)', () => {
+describe('buildScanFitness: density regularity readout (median vs mean)', () => {
   const densitySummary = (f: ReturnType<typeof buildScanFitness>): string =>
     f.dimensions.find((d) => d.key === 'density')!.summary;
 
@@ -273,7 +289,7 @@ describe('buildScanFitness — density regularity readout (median vs mean)', () 
     expect(s).not.toMatch(/median\/mean/i);
   });
 
-  it('the readout retunes no tone — a low median still grades on the mean', () => {
+  it('the readout retunes no tone: a low median still grades on the mean', () => {
     // Mean clears QL1 (ready); a far-lower median only reports a ratio, never a downgrade.
     const f = buildScanFitness(base({ groundDensityPerM2: 12, medianGroundDensityPerM2: 3 }));
     expect(tone(f, 'density')).toBe<FitnessTone>('ready');
@@ -292,7 +308,7 @@ describe('buildScanFitness — density regularity readout (median vs mean)', () 
   });
 });
 
-describe('buildScanFitness — unverified units fail closed', () => {
+describe('buildScanFitness: unverified units fail closed', () => {
   const summary = (f: ReturnType<typeof buildScanFitness>, key: FitnessKey): string =>
     f.dimensions.find((d) => d.key === key)!.summary;
 
@@ -330,5 +346,13 @@ describe('buildScanFitness — unverified units fail closed', () => {
     expect(tone(f, 'density')).toBe<FitnessTone>('ready');
     expect(tone(f, 'accuracy')).toBe<FitnessTone>('ready');
     expect(f.tierBadge).toBe('≥ QL1 density reference');
+  });
+});
+
+describe('buildScanFitness: a gate-only Preview on a full read', () => {
+  it('leads with the gate cause the report gives, not a full-cloud re-run', () => {
+    const f = buildScanFitness(base({ status: 'Preview', coverageMode: 'full', assessmentLimiters: ['mean confidence is low'] }));
+    expect(f.verdict).toBe('Preview only: mean confidence is low.');
+    expect(f.verdict).not.toContain('full cloud');
   });
 });

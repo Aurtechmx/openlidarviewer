@@ -128,6 +128,11 @@ function readyResult(): AnalyseContoursResult {
       confidence: 74,
       warnings: ['Ground return density is below 4 pts/m²; ruggedness is less reliable.'],
     },
+    execution: {
+      ground: { source: 'smrf', trust: null, settings: { slope: 0.2 }, excludedByClassification: 0, groundReturns: 900_000, marginGroundReturns: 0 },
+      surface: { cellSize: 1, aggregation: 'median', despike: true, despikedCells: 0, coverageMode: 'full', fill: { requested: 'geodesic', executed: 'geodesic', voidCells: 5 } },
+      validations: { holdout: { seed: 1, fraction: 0.2, sampleSize: 900 }, spatialBlock: null, reliability: null },
+    },
     generationParams: {
       interpolation: 'geodesic',
       contourStyle: 'generalized',
@@ -411,6 +416,7 @@ describe('accuracy — the declared parameters are the parameters that ran', () 
     const bare = readyResult();
     delete (bare as unknown as Record<string, unknown>).complexity;
     delete (bare as unknown as Record<string, unknown>).accuracyStandards;
+    (bare.execution!.validations as { holdout: unknown }).holdout = null;
     const methods = processingManifestFromProvenance(buildExportProvenance(bare, OPTS)).ops.map(
       (o) => o.method,
     );
@@ -426,22 +432,22 @@ describe('accuracy — the declared parameters are the parameters that ran', () 
     }
   });
 
-  test('GAP (pinned): the contour interval op binds `intervalM` whatever the vertical unit is', () => {
-    // The interval is in the SOURCE vertical unit — the text stamp says so
-    // ("1 ft"), and the top-level provenance carries `contourIntervalUnit`. The
-    // manifest op does not: its key is `intervalM` and it binds no unit, so an
-    // op read on its own reads a foot interval as metres.
+  test('the contour interval op binds the interval with its vertical unit', () => {
+    // The interval is in the SOURCE vertical unit: the text stamp says so
+    // ("1 ft"), and the op binds `interval` with `intervalUnit` beside it, so an
+    // op read on its own does not read a foot interval as metres.
     const foot = readyProvenance({ verticalUnitToMetres: 0.3048 });
     expect(foot.contourIntervalUnit).toBe('ft');
     expect(provenanceLines(foot).join('\n')).toMatch(/Contour interval\s+1 ft\b/);
 
     const op = processingManifestFromProvenance(foot).ops.at(-1)!;
-    expect(op.params.intervalM).toBe(1);
-    expect(Object.keys(op.params)).not.toContain('intervalUnit');
-    // The metre run and the foot run bind identical parameters, so the op alone
-    // cannot tell the two intervals apart.
+    expect(op.params.interval).toBe(1);
+    expect(op.params.intervalUnit).toBe('ft');
+    expect(Object.keys(op.params)).not.toContain('intervalM');
+    // The metre run and the foot run no longer bind identical parameters.
     const metreOp = processingManifestFromProvenance(readyProvenance()).ops.at(-1)!;
-    expect(op.params).toEqual(metreOp.params);
+    expect(metreOp.params.intervalUnit).toBe('m');
+    expect(op.params).not.toEqual(metreOp.params);
   });
 
   test('GAP (pinned): the top-level provenance block omits the generalization tolerance', () => {
@@ -831,8 +837,9 @@ describe('limitation propagation — a downgraded product says so in the file', 
     expect(permit.caveats).toEqual([...stamp.caveats]);
 
     const lines = provenanceLines(p).join('\n');
-    expect(lines).toContain('Export permit');
-    expect(lines).toContain('EXPLORATORY');
+    // The text line names the permit once; the watermark word in capitals
+    // is the label's own word, so it is not repeated after a colon.
+    expect(lines).toMatch(/^Export permit\s+Exploratory$/m);
   });
 
   test('a blocked export mints no stamp, so no file can carry a permit it was refused', () => {

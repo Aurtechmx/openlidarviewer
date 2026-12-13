@@ -158,8 +158,8 @@ export function computeVRM(
   const fullWindow = window * window;
 
   if (n === 0 || slope.length < n || aspect.length < n) {
-    if (n > 0) warnings.push('slope/aspect shorter than cols×rows — no cells analysed');
-    warnings.push('empty grid — no VRM computed');
+    if (n > 0) warnings.push('slope/aspect shorter than cols×rows: no cells analysed');
+    warnings.push('empty grid: no VRM computed');
     return emptyVrmResult(vrm, n, warnings, params.meta);
   }
 
@@ -220,13 +220,13 @@ export function computeVRM(
   }
 
   if (validCellCount === 0) {
-    warnings.push('no valid cells — VRM undefined everywhere');
+    warnings.push('no valid cells: VRM undefined everywhere');
     return emptyVrmResult(vrm, n, warnings, params.meta);
   }
 
   if (truncatedWindowCount > 0) {
     warnings.push(
-      `${truncatedWindowCount} of ${validCellCount} windows truncated at grid border or NoData — edge VRM rests on fewer normals`,
+      `${truncatedWindowCount.toLocaleString('en-US')} of ${validCellCount.toLocaleString('en-US')} windows truncated at grid border or NoData: edge VRM rests on fewer normals`,
     );
   }
 

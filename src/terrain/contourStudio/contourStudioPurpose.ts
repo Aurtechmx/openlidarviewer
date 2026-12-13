@@ -97,7 +97,7 @@ export const PURPOSE_META: Readonly<Record<ContourStudioPurpose, PurposeMeta>> =
   custom: {
     id: 'custom',
     label: 'Custom',
-    summary: 'Neutral defaults — you drive every setting.',
+    summary: 'Neutral defaults: you drive every setting.',
   },
 };
 

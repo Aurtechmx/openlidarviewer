@@ -22,6 +22,13 @@
  *     surface BEHIND it through the same camera ray. That gives a true
  *     volumetric pick, not a screen-space "everything currently
  *     visible" snapshot.
+ *   - A VOLUME is measured over the footprint in plan, so its points are
+ *     the ones that stand over the footprint (`selectOverFootprint`). The
+ *     screen test follows camera rays, and in a perspective view a ray leans
+ *     away from the point below the camera: ground raised above the base near
+ *     the footprint's edge projects outside the drawn shape although it
+ *     stands over the footprint. The screen pick still sets the base height
+ *     the footprint is first laid at, and it is what a class edit takes.
  *
  * Which of those two a measurement wants is not a fixed answer — a stockpile
  * against open ground wants every depth, a building does not — so it is a
@@ -45,6 +52,7 @@ import {
 } from './volume';
 import type { VolumeResult } from './volume';
 import { quantile } from '../../terrain/quantile';
+import { validatePolygon } from './polygonHygiene';
 
 /** A 2D point in screen space (pixel coordinates). */
 export interface Vec2 {
@@ -185,6 +193,77 @@ export function selectByLassoWithDepth(input: LassoSelectionInput): LassoSelecti
 }
 
 /**
+ * A test for whether a point stands over a footprint in plan: a bounding-box
+ * test in plan first, so the polygon test only runs near the footprint. The
+ * plan coordinates and the polygon test are the ones `volumeCutFill`
+ * integrates with, so a point this accepts is one the integration counts. A
+ * point with a non-finite coordinate is never accepted, as the screen test
+ * never accepts one.
+ */
+export function overFootprint(
+  footprint: ReadonlyArray<Vec3>,
+  up: Vec3,
+): (x: number, y: number, z: number) => boolean {
+  const ring = footprint.map((v) => horizontalProjection(v, up));
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const v of ring) {
+    minX = Math.min(minX, v.x);
+    maxX = Math.max(maxX, v.x);
+    minY = Math.min(minY, v.y);
+    maxY = Math.max(maxY, v.y);
+  }
+  const { east, north, zAligned } = horizontalBasis(up);
+  return (x, y, z) => {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return false;
+    const hx = zAligned ? x : x * east[0] + y * east[1] + z * east[2];
+    const hy = zAligned ? y : x * north[0] + y * north[1] + z * north[2];
+    if (hx < minX || hx > maxX || hy < minY || hy > maxY) return false;
+    return pointInPolygon2D(hx, hy, ring);
+  };
+}
+
+/**
+ * The points that stand over a footprint in plan, each with its projection
+ * kept for the depth test: the shape {@link selectByLassoWithDepth} returns,
+ * so either can feed the lasso walk. The points are in the frame the footprint
+ * was laid in.
+ *
+ * A point over the footprint that the projector clips (behind the camera, past
+ * the far plane) is still taken, with NaN screen values, which the depth test
+ * reads as visible. Two passes, as in `selectByLassoWithDepth`: count, then
+ * fill arrays allocated once.
+ */
+export function selectOverFootprint(
+  positions: Float32Array,
+  footprint: ReadonlyArray<Vec3>,
+  up: Vec3,
+  project: ScreenProjector,
+): LassoSelectionWithDepth {
+  const over = overFootprint(footprint, up);
+  const n = positions.length / 3;
+  let accepted = 0;
+  for (let i = 0; i < n; i++) {
+    if (over(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])) accepted++;
+  }
+  const indices = new Int32Array(accepted);
+  const screenX = new Float64Array(accepted);
+  const screenY = new Float64Array(accepted);
+  const depth = new Float64Array(accepted);
+  let w = 0;
+  for (let i = 0; i < n; i++) {
+    const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
+    if (!over(x, y, z)) continue;
+    const s = project(x, y, z);
+    indices[w] = i;
+    screenX[w] = s ? s.x : Number.NaN;
+    screenY[w] = s ? s.y : Number.NaN;
+    depth[w] = s?.depth ?? Number.NaN;
+    w++;
+  }
+  return { indices, screenX, screenY, depth, count: w };
+}
+
+/**
  * Visibility filters a lasso selection must respect before it is allowed to
  * EDIT points (as opposed to merely measure them). Both are optional — an
  * absent predicate means "that filter isn't active" and costs nothing.
@@ -299,6 +378,37 @@ export function convexHull2D(points: ReadonlyArray<Vec2>): Vec2[] {
 export function percentile(values: ReadonlyArray<number>, percentile: number): number {
   // The shared type-7 `quantile` filters to finite values BEFORE sorting.
   return quantile(values, percentile);
+}
+
+/**
+ * The reference height of a packed lasso selection: the `p` percentile of its
+ * heights along `up`, as {@link volumeFromLassoWithFootprint} takes it when
+ * every point is selected. NaN when no height is finite.
+ */
+export function lassoReferenceHeight(positions: Float32Array, up: Vec3, p: number): number {
+  const { u, zAligned } = horizontalBasis(up);
+  const n = positions.length / 3;
+  const zs: number[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = positions[i * 3], y = positions[i * 3 + 1], z = positions[i * 3 + 2];
+    zs[i] = zAligned ? z : x * u[0] + y * u[1] + z * u[2];
+  }
+  return percentile(zs, p);
+}
+
+/**
+ * The drawn footprint when it can stand as a volume's footprint, else null:
+ * three or more finite vertices, an area in plan, and a ring that does not
+ * cross itself. A stroke that crosses itself (an overshoot past the start, a
+ * loop at the end) is not usable, because the integration would reject it and
+ * return zeros; the selection's convex hull then stands in, labelled as such.
+ */
+export function usableFootprint(drawn: ReadonlyArray<Vec3> | null, up: Vec3): ReadonlyArray<Vec3> | null {
+  if (drawn === null || drawn.length < 3) return null;
+  if (!drawn.every((v) => Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]))) return null;
+  const ring = drawn.map((v) => horizontalProjection(v, up));
+  if (!(polygonHorizontalArea(ring) > 0)) return null;
+  return validatePolygon(ring).validity === 'ok' ? drawn : null;
 }
 
 /** Inputs to `volumeFromLasso`. */
@@ -491,11 +601,8 @@ export function volumeFromLassoWithFootprint(
   // value works — refZ is the cleanest.
   // Lift back through the same basis. For Z-up this is exactly [x, y, refZ],
   // byte-for-byte what it always was.
-  const drawn = input.footprint?.(refZ) ?? null;
-  const useDrawn = drawn !== null && drawn.length >= 3
-    && drawn.every((v) => Number.isFinite(v[0]) && Number.isFinite(v[1]) && Number.isFinite(v[2]))
-    && polygonHorizontalArea(drawn.map(toPlane)) > 0;
-  const polygon: Vec3[] = useDrawn ? drawn.map((v) => [v[0], v[1], v[2]] as Vec3) : hull2D.map((p) => (basis.zAligned
+  const drawn = usableFootprint(input.footprint?.(refZ) ?? null, up);
+  const polygon: Vec3[] = drawn ? drawn.map((v) => [v[0], v[1], v[2]] as Vec3) : hull2D.map((p) => (basis.zAligned
     ? ([p.x, p.y, refZ] as Vec3)
     : ([
       basis.east[0] * p.x + basis.north[0] * p.y + basis.u[0] * refZ,
@@ -513,6 +620,6 @@ export function volumeFromLassoWithFootprint(
     result,
     polygon3D: polygon,
     referenceZ: refZ,
-    footprintBasis: useDrawn ? 'drawn-lasso' : 'convex-hull',
+    footprintBasis: drawn ? 'drawn-lasso' : 'convex-hull',
   };
 }

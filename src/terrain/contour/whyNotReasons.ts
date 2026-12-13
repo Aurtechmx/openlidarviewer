@@ -60,9 +60,16 @@ const finite = (n: number | null | undefined): number =>
  * Explain why an analysed surface sits short of fully-good, and how to improve
  * it. Emits only the causes that genuinely apply; deduplicates by key; keeps
  * every figure honest (straight from the gate, never fabricated).
+ *
+ * `frame.localFrameName`: the scan declares a local frame (a WKT LOCAL_CS or
+ * ENGCRS) by that name. Its CRS is then local, not unknown, and the cause says so.
  */
-export function explainLimitations(result: AnalyseContoursResult): Limitations {
+export function explainLimitations(
+  result: AnalyseContoursResult,
+  frame: { readonly localFrameName?: string | null } = {},
+): Limitations {
   const q = result.quality;
+  const localFrameName = frame.localFrameName === undefined ? result.dtm?.localFrameName : frame.localFrameName;
   const acc = result.accuracyStandards;
   const coverageMode = result.dtm?.coverageMode ?? q.coverageMode;
 
@@ -93,11 +100,14 @@ export function explainLimitations(result: AnalyseContoursResult): Limitations {
   // ── low measured coverage / high empty ratio ──────────────────────────
   // Of the surveyed area: no-data outside the survey (the rest of a strip's
   // bounding grid) is not a gap to fill.
-  const emptyFrac = finite(q.emptySurveyRatio ?? q.emptyCellRatio);
+  const selectionFrac = q.emptySelectionRatio;
+  const emptyFrac = finite(selectionFrac ?? q.emptySurveyRatio ?? q.emptyCellRatio);
   if (Number.isFinite(emptyFrac) && emptyFrac > HIGH_EMPTY_FRACTION) {
     emit(
       'empty',
-      `${pct(emptyFrac)} of the surveyed area has no data at all.`,
+      selectionFrac == null
+        ? `${pct(emptyFrac)} of the surveyed area has no data at all.`
+        : `${pct(emptyFrac)} of the selected area has no data at all.`,
       'Extend coverage over the gaps and fly more passes so the grid fills in.',
     );
   }
@@ -125,7 +135,7 @@ export function explainLimitations(result: AnalyseContoursResult): Limitations {
   const lowConf = Number.isFinite(meanConf) && meanConf < LOW_CONFIDENCE;
   if (lowGround || lowConf) {
     const text = lowGround
-      ? `Ground returns are sparse — only ${pct(groundRatio)} of returns reached bare earth.`
+      ? `Ground returns are sparse: only ${pct(groundRatio)} of returns reached bare earth.`
       : 'Ground returns are low-confidence here.';
     emit(
       'ground-visibility',
@@ -144,11 +154,13 @@ export function explainLimitations(result: AnalyseContoursResult): Limitations {
     );
   }
 
-  // ── CRS unknown ───────────────────────────────────────────────────────
+  // ── CRS unknown, or a declared local frame ────────────────────────────
   if (!q.crsKnown) {
     emit(
       'crs',
-      'The coordinate system (CRS) is unknown.',
+      localFrameName
+        ? `The coordinate system is the local frame ${localFrameName}, with no tie to the Earth.`
+        : 'The coordinate system (CRS) is unknown.',
       'Assign or provide the CRS so the surface is georeferenced.',
     );
   }

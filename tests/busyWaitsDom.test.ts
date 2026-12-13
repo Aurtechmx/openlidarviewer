@@ -288,4 +288,28 @@ describe('a running task in the strip', () => {
     showBusyWaits(liveTasks(5000));
     expect(waitOf(sheet)).toBeUndefined();
   });
+  it('writes the time on the elapsed line of a run card, each second, and speaks only every 30 s', () => {
+    const node = (tag: string, cls: string, ...kids: (FakeNode | string)[]): FakeNode => {
+      const n = new FakeNode(tag);
+      n.className = cls;
+      n.append(...kids);
+      return n;
+    };
+    const slot = node('span', `olv-run-card-elapsed ${BUSY_WAIT_CLASS}`);
+    const head = node('span', 'olv-run-card-head', node('span', 'olv-run-card-mark', indicator(null)), node('span', 'olv-run-card-title', 'Analysing terrain'), slot);
+    const status = host('p', node('span', 'olv-run-card', head, node('div', 'olv-lt-track', 'Points')));
+    const announce = vi.fn();
+    tick(0, announce);
+    expect(slot.textContent).toBe('');
+    for (let s = 1; s <= 29; s++) {
+      tick(s * 1000, announce);
+      expect(slot.textContent).toBe(`${s} s elapsed`);
+    }
+    expect(announce).not.toHaveBeenCalled();
+    tick(30_000, announce);
+    expect(announce.mock.calls.map((c) => c[0])).toEqual(['Analysing terrain: 30 s elapsed.']);
+    // No second text beside the card, and the task is named by the title alone.
+    expect(waitOf(status)).toBeUndefined();
+    expect(liveTasks(30_000).map((t) => t.label)).toEqual(['Analysing terrain']);
+  });
 });

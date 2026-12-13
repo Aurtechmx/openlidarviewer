@@ -66,6 +66,32 @@ describe('createToastHost', () => {
     expect(root.children.some((c) => c.tagName === 'button')).toBe(false);
   });
 
+  it('renders several actions as buttons in order, each firing its own callback', () => {
+    const body = new FakeEl('body');
+    const toast = createToastHost(() => body as unknown as HTMLElement);
+    const save = vi.fn();
+    const details = vi.fn();
+    toast.show('Lasso volume', [{ label: 'Save', onClick: save }, { label: 'Details', onClick: details }]);
+    const buttons = body.children[0].children.filter((c) => c.tagName === 'button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Save', 'Details']);
+    buttons[1].click();
+    expect(details).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('marks the action named as the bright one, and the others quiet, without moving a button', () => {
+    const body = new FakeEl('body');
+    const toast = createToastHost(() => body as unknown as HTMLElement);
+    toast.show('Session restored', [{ label: 'Keep', onClick: vi.fn() }, { label: 'Open scan', onClick: vi.fn(), primary: true }]);
+    const buttons = body.children[0].children.filter((c) => c.tagName === 'button');
+    expect(buttons.map((b) => b.textContent)).toEqual(['Keep', 'Open scan']);
+    expect(buttons.map((b) => b.className)).toEqual(['olv-lasso-toast-action is-quiet', 'olv-lasso-toast-action is-primary']);
+    // With no action named, the buttons carry no extra class: the first is the bright one.
+    toast.show('Lasso volume', [{ label: 'Save', onClick: vi.fn() }, { label: 'Details', onClick: vi.fn() }]);
+    const plain = body.children[0].children.filter((c) => c.tagName === 'button');
+    expect(plain.map((b) => b.className)).toEqual(['olv-lasso-toast-action', 'olv-lasso-toast-action']);
+  });
+
   it('dismissSuggestion hides a toast offering an action and leaves a plain message alone', () => {
     const body = new FakeEl('body');
     const toast = createToastHost(() => body as unknown as HTMLElement);

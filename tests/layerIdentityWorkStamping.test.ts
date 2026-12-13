@@ -35,7 +35,7 @@ function volumeRecord(): VolumeRecord {
     cut: 4,
     net: 6,
     referenceZ: 1,
-    footprintArea: 20,
+    footprintArea: 2,
     pointsInPolygon: 100,
     densityNative: 5,
     confidence: 'high',

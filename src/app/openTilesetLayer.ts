@@ -30,6 +30,7 @@
  * transport and PNTS decoder are a chunk nothing in the startup shell needs.
  */
 
+import { bindRemoteSource } from '../io/catalog/curatedLocations';
 import { UrlFieldMessage } from '../ui/urlFieldMessage';
 import { LoadCancelledError } from '../io/loadFile';
 import { describeLoadError } from '../io/loadErrors';
@@ -156,7 +157,7 @@ export async function openRemoteTileset(
   deps: OpenStreamingDeps,
 ): Promise<void> {
   if (deps.isLoading()) {
-    deps.showToast('Already loading — cancel the current load first.');
+    deps.showToast('Already loading: cancel the current load first.');
     return;
   }
   // Claimed synchronously, as on every other open: each await below yields to
@@ -226,6 +227,7 @@ export async function openRemoteTileset(
     if (controller.signal.aborted) throw new LoadCancelledError();
 
     const cloud = new TilesetStreamingSource(url, tilesetDisplayName(url), url, transport, tileset);
+    bindRemoteSource(cloud, url);
     if (cloud.octree.nodes().length === 0) {
       throw new TilesetRefusal('This tileset declares no tile with point content.');
     }

@@ -127,6 +127,9 @@ const OWNERS: ReadonlyArray<readonly [string, RenderInvalidationReason]> = [
   ['redoClassification', 'filter'],
   // The recorded class edit those run through, and the two editors that now
   // share it (Clear classifications rides it too, from the lazy panel).
+  // Sizing navigation and the clip planes again changes what the next frame
+  // shows, and its one caller runs after a stream has closed.
+  ['reconfigureForClouds', 'scene-geometry'],
   ['editClassification', 'filter'],
   ['swapClassification', 'filter'],
   ['reclassifyInPolygon', 'filter'],

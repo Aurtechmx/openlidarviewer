@@ -91,8 +91,8 @@ export function depage(buffer: ArrayBuffer, pageSize: number, fileBytes?: number
     throw new Error(
       `E57 file is truncated: ${src.length} bytes is not a whole number of ` +
         `${pageSize}-byte pages (${src.length % pageSize} bytes past the last ` +
-        'complete page). A short final page carries no verifiable checksum, ' +
-        'so the file is refused rather than read unverified.',
+        'complete page). The file is not opened: a short final page has no ' +
+        'checksum to verify.',
     );
   }
   const pageCount = src.length / pageSize;
@@ -140,7 +140,7 @@ export function depagePages(
         `E57 file is corrupt: page ${firstPageIndex + p} of ${totalPageCount} ` +
           `failed its CRC-32C checksum (stored 0x${stored.toString(16).padStart(8, '0')}, ` +
           `computed 0x${computed.toString(16).padStart(8, '0')}). ` +
-          'Refusing the file rather than reading damaged point data.',
+          'The file is not opened, so no damaged point data is read.',
       );
     }
     logical.set(pages.subarray(start, start + payload), p * payload);

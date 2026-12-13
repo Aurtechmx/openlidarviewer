@@ -59,6 +59,17 @@ export interface CellStatusTally {
    * grid (treated as 0).
    */
   readonly outsideCoverage?: number;
+  /**
+   * Present on a drawn area: every count above is of the cells its polygon
+   * reaches, and `outsideCoverage` is 0 because a missing selected cell is
+   * missing wherever it lies.
+   */
+  readonly domain?: 'selection';
+  /**
+   * The missing selected cells that reach the grid border through missing
+   * cells: outside the survey inferred from the data alone.
+   */
+  readonly missingOutsideSurvey?: number;
 }
 
 /**
@@ -103,7 +114,13 @@ export function classifyCellStatus(dtm: DtmGrid, params: CellStatusParams = {}):
 
 /** Classify and tally a DTM grid, separating no-data outside the surveyed area. */
 export function tallyDtmCellStatus(dtm: DtmGrid, params: CellStatusParams = {}): CellStatusTally {
-  return tallyCellStatus(classifyCellStatus(dtm, params), outsideCoverageMask(dtm.coverage, dtm.cols, dtm.rows));
+  const statuses = classifyCellStatus(dtm, params);
+  const outside = outsideCoverageMask(dtm.coverage, dtm.cols, dtm.rows);
+  const selection = dtm.selection;
+  if (!selection) return tallyCellStatus(statuses, outside);
+  const inside = (_: number, i: number): boolean => selection[i] === 1;
+  const t = tallyCellStatus(statuses.filter(inside), outside.filter(inside));
+  return { ...t, outsideCoverage: 0, domain: 'selection', missingOutsideSurvey: t.outsideCoverage ?? 0 };
 }
 
 /**

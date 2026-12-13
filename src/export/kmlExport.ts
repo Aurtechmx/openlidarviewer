@@ -21,6 +21,7 @@
  * content is XML-escaped (& < > " ').
  */
 
+import { sourceRecordText } from '../model/sourceRecord';
 import type { AxisSteps } from '../render/measure/geometry';
 import type { ExportDigests } from '../science/exportDigestRecord';
 import { lightProvenance, lightProvenanceLine, type LightProvenanceInput } from './lightProvenance';
@@ -34,9 +35,19 @@ import {
   supportVerdict,
   plainDecimal,
   areaWithheldNote,
+  footprintWithheldNote,
+  volumeFiguresWithheldNote,
+  volumePreviewNote,
+  withCheckedVolumes,
   angleWithheldNote,
   unresolvedNote,
   collapsedGeometryReason,
+  signedLonLatRingArea,
+  crossesAntimeridian,
+  ANTIMERIDIAN_WITHHELD,
+  RING_NOT_SIMPLE_WITHHELD,
+  ringCrossingWithheld,
+  simpleRingDecimals,
 } from './measurementExport';
 import { verticalReferenceKey } from '../model/layerCompatibility';
 import type { LocalToLonLatSourceZ } from './lonLatMapper';
@@ -137,11 +148,10 @@ export interface KmlExportInput {
 /**
  * The vertical references for which KML `absolute` is a TRUE statement.
  *
- * `absolute` in KML 2.2 means metres above MEAN SEA LEVEL specifically. The
- * gate here used to be "a datum string exists and the unit factor is 1", which
- * a WGS 84 ellipsoidal height passes — and an ellipsoidal height is not a
- * sea-level height, it is off by the geoid separation, tens of metres in
- * places. A depth axis passes that gate too and is sign-flipped as well.
+ * `absolute` in KML 2.2 means metres above MEAN SEA LEVEL specifically. A
+ * datum string with a unit factor of 1 is not enough: a WGS 84 ellipsoidal
+ * height is off from a sea-level height by the geoid separation, tens of
+ * metres in places, and a depth axis is sign-flipped as well.
  *
  * So this is an allow-list, not a deny-list: an unrecognised reference does
  * not qualify. Keys are {@link verticalReferenceKey} identities, so a datum
@@ -169,12 +179,10 @@ export function kmlAltitudeMode(
   verticalDatum: string | null | undefined,
   verticalUnitToMetres: number | undefined,
 ): { mode: 'absolute' | 'clampToGround'; reason: string } {
-  // Fail closed. This read `=== undefined || ≈1`, so a source that declared a
-  // recognised orthometric datum but never declared its vertical UNIT was
-  // written as absolute metres above sea level. Absence of a unit is not
-  // evidence of metres, and the value arriving here comes through a path that
-  // can fall back to the HORIZONTAL factor — so a foot-based scan could
-  // present as metric. The unit must be stated, finite, and one.
+  // Fail closed: the vertical unit must be stated, finite, and one. An absent
+  // unit is not evidence of metres, and the value arriving here comes through
+  // a path that can fall back to the HORIZONTAL factor, so a foot-based scan
+  // could otherwise present as metric.
   const metric =
     verticalUnitToMetres !== undefined
     && Number.isFinite(verticalUnitToMetres)
@@ -261,6 +269,20 @@ function fmt(n: number): string {
 }
 
 /**
+ * Format a longitude or latitude to at most 8 decimals (about 1 mm), the
+ * GeoJSON writer's precision, trailing zeros trimmed. Written in plain decimal
+ * notation: a value below 1e-6 never appears in exponent form. A polygon ring
+ * that needs a finer step to stay simple passes more `decimals` (the GeoJSON
+ * writer's rule, see simpleRingDecimals).
+ */
+function fmtDeg(n: number, decimals = 8): string {
+  const f = 10 ** decimals;
+  const r = Math.round(n * f) / f;
+  const text = r.toFixed(decimals).replace(/\.?0+$/, '');
+  return text === '-0' ? '0' : text;
+}
+
+/**
  * A single "lon,lat,alt" tuple in KML order, refusing anything that is not a
  * real geographic position.
  *
@@ -270,7 +292,7 @@ function fmt(n: number): string {
  * projected easting that reached here as a longitude is perfectly finite and
  * still impossible.
  */
-function coord(lonLatAlt: readonly [number, number, number], withAltitude: boolean): string {
+function coord(lonLatAlt: readonly [number, number, number], withAltitude: boolean, decimals = 8): string {
   const [lon, lat, alt] = lonLatAlt;
   if (!Number.isFinite(lon) || !Number.isFinite(lat) || !Number.isFinite(alt)) {
     throw new KmlCoordinateError(
@@ -279,19 +301,21 @@ function coord(lonLatAlt: readonly [number, number, number], withAltitude: boole
   }
   if (lon < -180 || lon > 180) {
     throw new KmlCoordinateError(
-      `Longitude ${lon} is outside -180..180 — these look like projected coordinates, not degrees.`,
+      `Longitude ${lon} is outside -180..180: these look like projected coordinates, not degrees.`,
     );
   }
   if (lat < -90 || lat > 90) {
     throw new KmlCoordinateError(
-      `Latitude ${lat} is outside -90..90 — these look like projected coordinates, not degrees.`,
+      `Latitude ${lat} is outside -90..90: these look like projected coordinates, not degrees.`,
     );
   }
   // A 2D tuple when the vertical reference is unproven: `clampToGround` tells
   // a compliant reader to ignore the ordinate, but writing it anyway leaves a
   // number in the file that another tool will happily read back as a height.
   // Omitting it is the only form that cannot be mistaken for a claim.
-  return withAltitude ? `${fmt(lon)},${fmt(lat)},${fmt(alt)}` : `${fmt(lon)},${fmt(lat)}`;
+  const x = fmtDeg(lon, decimals);
+  const y = fmtDeg(lat, decimals);
+  return withAltitude ? `${x},${y},${fmt(alt)}` : `${x},${y}`;
 }
 
 /** Map LOCAL points to a space-separated KML <coordinates> string. */
@@ -299,8 +323,9 @@ function coordsOf(
   points: readonly Vec3[],
   toLonLat: KmlExportInput['toLonLat'],
   withAltitude: boolean,
+  decimals = 8,
 ): string {
-  return points.map((p) => coord(toLonLat(p), withAltitude)).join(' ');
+  return points.map((p) => coord(toLonLat(p), withAltitude, decimals)).join(' ');
 }
 
 /** The shared provenance + caveat block appended to every description. */
@@ -354,7 +379,9 @@ function description(lines: readonly string[]): string {
   const body = lines
     .filter((l) => l.length > 0)
     .flatMap((l) => l.split(/\r?\n/))
-    .map(esc)
+    // `&#39;` for the HTML layer: `&apos;` is not HTML 4, and some KML
+    // readers render the description as HTML 4, showing it as written.
+    .map((l) => esc(l).replaceAll('&apos;', '&#39;'))
     .join('<br>');
   return `<description>${esc(body)}</description>`;
 }
@@ -368,6 +395,7 @@ function annotationPlacemark(a: Annotation, input: KmlExportInput): string {
   ]);
   const lines = [
     a.note ?? '',
+    a.sourceRecord ? sourceRecordText(a.sourceRecord) : '',
     `Category: ${a.type}`,
     sourceElevationLine(input, lonLatAlt[2]),
     caveatBlock(input),
@@ -399,25 +427,63 @@ function metricsLine(m: Measurement, input: KmlExportInput): string {
     if (parts.length === 0) return `Figures ${note0}.`;
     return `Measured (${input.unitLabel}): ${parts.join(', ')}. Other figures ${note0}.`;
   }
-  const note = areaWithheldNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres)
+  let note = areaWithheldNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres)
+    ?? footprintWithheldNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres)
     ?? angleWithheldNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres)
     ?? unresolvedNote(m, input.up, input.unitToMetres, input.verticalUnitToMetres, steps);
+  const vNote = volumeFiguresWithheldNote(m) ?? volumePreviewNote(m);
+  if (vNote) note = note ? `${note}. ${vNote}` : vNote;
   if (parts.length === 0) return note ?? '';
   const line = `Measured (${input.unitLabel}): ${parts.join(', ')}`;
   return note ? `${line}. ${note}` : line;
+}
+
+/** The degree step KML coordinates are written at (see {@link fmtDeg}). */
+const KML_DEGREE_STEP = 1e-8;
+
+/** The written lon/lat plan of local points, as {@link fmtDeg} writes them. */
+function writtenPlan(points: readonly Vec3[], input: KmlExportInput, decimals = 8): number[][] {
+  return points.map((p) => {
+    const [lon, lat] = input.toLonLat(p);
+    return [Number(fmtDeg(lon, decimals)), Number(fmtDeg(lat, decimals))];
+  });
 }
 
 /** The reason a clamped (2D) placemark geometry would collapse, or null. */
 function kmlCollapse(m: Measurement, input: KmlExportInput): string | null {
   const area = isAreaKind(m.kind);
   if (m.points.length < (area ? 3 : 2)) return null;
-  const plan = m.points.map((p) => {
-    const [lon, lat] = input.toLonLat(p);
-    return [Number(fmt(lon)), Number(fmt(lat))];
-  });
+  const plan = writtenPlan(m.points, input);
   // A non-finite position is coord()'s refusal to make, not a collapse.
   if (plan.some((q) => !Number.isFinite(q[0]) || !Number.isFinite(q[1]))) return null;
-  return collapsedGeometryReason(area ? 'Polygon' : 'LineString', plan);
+  return collapsedGeometryReason(area ? 'Polygon' : 'LineString', plan, KML_DEGREE_STEP);
+}
+
+/**
+ * The ring's vertices in counterclockwise order on the written map
+ * coordinates. KML readers fill a polygon's front face from counterclockwise
+ * order, and the GeoJSON export of the same parcel is already counterclockwise.
+ * Whole vertices are reversed, so any altitude stays on its own vertex.
+ */
+function counterclockwise(points: readonly Vec3[], input: KmlExportInput, decimals = 8): Vec3[] {
+  return signedLonLatRingArea(writtenPlan(points, input, decimals)) < 0 ? points.slice().reverse() : points.slice();
+}
+
+/**
+ * How an area-like ring is written: the decimals that keep its lon/lat ring
+ * simple, or why it is withheld. A measured ring that crosses itself is
+ * withheld in either altitude mode. A ring with no plan area (a vertical wall
+ * drawn with absolute altitude) has no plan ring to test and keeps 8 decimals.
+ */
+function kmlRing(m: Measurement, input: KmlExportInput): { decimals: number } | { withheld: string } {
+  const crossing = ringCrossingWithheld(m, input.up, input.unitToMetres, input.verticalUnitToMetres);
+  if (crossing) return { withheld: crossing };
+  const plan = writtenPlan(m.points, input);
+  if (plan.some((q) => !Number.isFinite(q[0]) || !Number.isFinite(q[1]))) return { decimals: 8 };
+  if (collapsedGeometryReason('Polygon', plan, KML_DEGREE_STEP)) return { decimals: 8 };
+  const unrounded = m.points.map((p) => input.toLonLat(p));
+  const decimals = simpleRingDecimals(unrounded);
+  return decimals === null ? { withheld: RING_NOT_SIMPLE_WITHHELD } : { decimals };
 }
 
 /** Area-like kinds become a closed <Polygon>; everything else a <LineString>. */
@@ -435,6 +501,7 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
   const lines = [
     metricsLine(m, input),
     support ? `Support grade: ${support}` : '',
+    m.sourceRecord ? sourceRecordText(m.sourceRecord) : '',
     `Kind: ${m.kind}`,
     m.kind === 'volume' && m.volume?.method ? `Volume method: ${m.volume.method}` : '',
     first ? sourceElevationLine(input, first[2]) : '',
@@ -446,24 +513,38 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
   // or a purely vertical line collapses there (the GeoJSON writer's rule), so
   // the placemark keeps its description and carries no geometry. With
   // absolute altitude KML draws the 3D shape, which stays valid.
-  const collapsed = withAltitude ? null : kmlCollapse(m, input);
+  // Across ±180° the written degrees are not a plane and a reader joins the
+  // ends the long way round the Earth, in either altitude mode. The same
+  // edge test as the GeoJSON writer, on the coordinates as written here.
+  const crossing = m.points.length >= (isAreaKind(m.kind) ? 3 : 2)
+    && crossesAntimeridian(isAreaKind(m.kind) ? 'Polygon' : 'LineString', writtenPlan(m.points, input));
+  const flat = crossing ? ANTIMERIDIAN_WITHHELD : withAltitude ? null : kmlCollapse(m, input);
+  const ringPlan = !flat && isAreaKind(m.kind) && m.points.length >= 3 ? kmlRing(m, input) : null;
+  const collapsed = flat ?? (ringPlan && 'withheld' in ringPlan ? ringPlan.withheld : null);
+  const decimals = ringPlan && 'decimals' in ringPlan ? ringPlan.decimals : 8;
   const desc = description(collapsed ? [...lines, collapsed] : lines);
   if (collapsed) return ['<Placemark>', `<name>${esc(m.name)}</name>`, desc, '</Placemark>'].join('');
 
   if (isAreaKind(m.kind)) {
     if (m.points.length < 3) return null;
-    const ring = m.points.slice();
-    ring.push(m.points[0]); // close the outer ring
+    // A KML polygon's front face is counterclockwise in either altitude mode,
+    // so the winding is set on the written map coordinates. A ring with no
+    // plan area (a vertical wall drawn with absolute altitude) has no plan
+    // winding and keeps its drawn order.
+    const ring = counterclockwise(m.points, input, decimals);
+    ring.push(ring[0]); // close the outer ring
     return [
       '<Placemark>',
       `<name>${esc(m.name)}</name>`,
       desc,
       POLYGON_STYLE_URL,
       '<Polygon>',
+      // On the Polygon, where KML readers look for it, and on the ring as well.
+      `<altitudeMode>${altMode(input).mode}</altitudeMode>`,
       '<outerBoundaryIs>',
       '<LinearRing>',
       `<altitudeMode>${altMode(input).mode}</altitudeMode>`,
-      `<coordinates>${coordsOf(ring, input.toLonLat, withAltitude)}</coordinates>`,
+      `<coordinates>${coordsOf(ring, input.toLonLat, withAltitude, decimals)}</coordinates>`,
       '</LinearRing>',
       '</outerBoundaryIs>',
       '</Polygon>',
@@ -505,8 +586,8 @@ function viewpointPlacemark(v: KmlViewpoint, input: KmlExportInput): string {
     `<name>${esc(v.name)}</name>`,
     description(['Saved viewpoint', sourceElevationLine(input, anchor[2]), caveatBlock(input)]),
     '<LookAt>',
-    `<longitude>${fmt(anchor[0])}</longitude>`,
-    `<latitude>${fmt(anchor[1])}</latitude>`,
+    `<longitude>${fmtDeg(anchor[0])}</longitude>`,
+    `<latitude>${fmtDeg(anchor[1])}</latitude>`,
     // Zero unless the height is a proven sea-level metre value — the same
     // policy the geometry applies, so the camera cannot restate a claim the
     // features were denied.
@@ -544,12 +625,12 @@ const POLYGON_STYLE = [
 ].join('');
 const POLYGON_STYLE_URL = `<styleUrl>#${POLYGON_STYLE_ID}</styleUrl>`;
 
-/** The scan outline as a clamped polygon; every vertex passes the same domain check as a feature. */
+/** The scan's bounding rectangle as a clamped polygon; every vertex passes the same domain check as a feature. */
 function siteOutlinePlacemark(outline: KmlSiteOutline): string {
   const coords = outline.ring.map(([lon, lat]) => coord([lon, lat, 0], false)).join(' ');
   return [
     '<Placemark>',
-    '<name>Scan outline</name>',
+    '<name>Scan bounding rectangle</name>',
     description([`The scanned area's bounding rectangle, from ${outline.basis}.`]),
     POLYGON_STYLE_URL,
     '<Polygon>',
@@ -569,7 +650,7 @@ export function buildKml(input: KmlExportInput, digests?: ExportDigests): string
   if (digests && input.provenance) input = { ...input, provenance: { ...input.provenance, digests } };
   const placemarks: string[] = [];
   for (const a of input.annotations) placemarks.push(annotationPlacemark(a, input));
-  for (const m of input.measurements) {
+  for (const m of withCheckedVolumes(input.measurements, input.up, input.unitToMetres, input.verticalUnitToMetres)) {
     const pm = measurementPlacemark(m, input);
     if (pm) placemarks.push(pm);
   }
@@ -624,6 +705,8 @@ export interface KmlFootprintInput {
   readonly shape?: FootprintShape;
   /** The "not survey-grade" caveat, the same one every other product carries. */
   readonly notSurveyGradeNote: string;
+  /** The credit the source's publisher asks for, when one is recorded. */
+  readonly sourceCredit?: string | null;
   /**
    * The mapper's datum caveat when the source is not exact WGS 84 (NAD83 or a
    * null-shift datum such as ETRS89), so
@@ -675,6 +758,7 @@ export function buildFootprintKml(input: KmlFootprintInput): string {
     `Source CRS: ${crs}. Extent read from ${input.extentBasis}.`,
     'Heights are clamped to ground: an outline states where the scan is, not how high it is.',
     input.notSurveyGradeNote,
+    ...(input.sourceCredit ? [`Source credit: ${input.sourceCredit}`] : []),
   ];
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',

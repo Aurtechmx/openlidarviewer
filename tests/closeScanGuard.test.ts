@@ -38,6 +38,18 @@ describe('close scan guard', () => {
     expect(t.close).not.toHaveBeenCalled();
   });
 
+  it('asks first when the only work is an annotation card with unsaved changes', async () => {
+    const t = setup({ draft: true });
+    expect(hasDiscardableWork({ ...NONE, draft: true })).toBe(true);
+    await t.guard();
+    expect(t.confirm).toHaveBeenCalledTimes(1);
+    const message = t.confirm.mock.calls[0]![0].message;
+    expect(message).toContain('Closing the scan discards an unsaved annotation edit.');
+    expect(message).toContain('This cannot be undone.');
+    expect(t.confirm.mock.calls[0]![0].alternateLabel).toBeUndefined();
+    expect(t.close).not.toHaveBeenCalled();
+  });
+
   it('leaves everything untouched on cancel', async () => {
     const t = setup({ measurements: 1 }, 'cancel');
     expect(await t.guard()).toBe(false);
@@ -77,12 +89,13 @@ describe('close scan guard', () => {
     expect(t.onSaveFailed).toHaveBeenCalledTimes(1);
   });
 
-  it('offers no save when class edits are the only work, and says the session does not store them', async () => {
+  it('offers the save when class edits are the only work, and says the session stores them when they fit', async () => {
     const t = setup({ classEdits: true });
     await t.guard();
     const o = t.confirm.mock.calls[0]![0];
-    expect(o.alternateLabel).toBeUndefined();
-    expect(o.message).toContain('does not store class edits');
+    expect(o.alternateLabel).toBe('Save session first');
+    expect(o.message).toContain('Save session stores class changes when they fit in the file');
+    expect(o.message).toContain('export the scan as LAS');
     expect(o.message).not.toContain('Save the session first');
   });
 

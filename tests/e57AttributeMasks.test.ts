@@ -27,6 +27,8 @@ import { colorForMode, rampRangeForMode, UNSTATED_COLOUR_GREY } from '../src/ren
 import { rgbAutoNormalize } from '../src/render/rgbAutoNormalize';
 import { buildColorLegend } from '../src/render/colorLegend';
 import { convertCloud } from '../src/convert/convertCloud';
+import { SPECTRAL_LOSS_OPT_IN, spectralLosses } from '../src/convert/spectralLoss';
+import { exportClassFacts } from '../src/ui/ExportPanel';
 import { cloudToGlobal } from '../src/convert/globalPoints';
 import { scanReport } from '../src/analysis/modules/scanReport';
 import { READ_EVERY_RECORD, scan, parseResult } from './helpers/e57ScanFixtures';
@@ -254,11 +256,13 @@ describe('exports write a flagged value as unavailable', () => {
     return load();
   }
 
-  it('CSV leaves the field empty and keeps the column count, with a note', async () => {
+  it('CSV leaves the field empty and keeps the column count, header first', async () => {
     const lines = toCsv(await loaded()).trim().split('\n');
-    expect(lines[0]).toMatch(/^# .*colour \(2 points\) and intensity \(2 points\).*empty field.*unavailable/);
-    const header = lines[1].split(',');
-    const rows = lines.slice(2).map((l) => l.split(','));
+    // No note line: default CSV readers take the first line as the header.
+    expect(lines.some((l) => l.startsWith('#'))).toBe(false);
+    const header = lines[0].split(',');
+    const rows = lines.slice(1).map((l) => l.split(','));
+    expect(rows).toHaveLength(4);
     expect(header.slice(3)).toEqual(['r', 'g', 'b', 'intensity']);
     for (const r of rows) expect(r).toHaveLength(header.length);
     expect(rows[0].slice(3)).toEqual(['10', '20', '30', '']);
@@ -283,6 +287,20 @@ describe('exports write a flagged value as unavailable', () => {
     const obj = toObj(cloud);
     expect(obj).toMatch(/# colour omitted: 2 points are flagged invalid/);
     expect(obj.split('\n').filter((l) => l.startsWith('v '))[0].split(' ')).toHaveLength(4);
+    // The written file names it as a reduced copy too.
+    expect(ply).toMatch(/reduced copy of the source: colour is left out of the whole file because 2 points have no colour measurement, which PLY cannot mark/);
+    expect(obj).toMatch(/reduced copy of the source: colour is left out of the whole file because 2 points have no colour measurement, which OBJ cannot mark/);
+  });
+
+  it('PLY and OBJ quick exports ask for a reduced copy; XYZ and CSV do not', async () => {
+    const cloud = await loaded();
+    const source = exportClassFacts(cloud).spectral;
+    for (const target of ['ply', 'obj'] as const) {
+      expect(spectralLosses(source, {}, target).join(' ')).toContain('2 points have no colour measurement');
+    }
+    for (const target of ['xyz', 'csv', 'las14'] as const) {
+      expect(spectralLosses(source, {}, target).join(' ')).not.toContain('colour measurement');
+    }
   });
 
   it('XYZ conversion writes nan colour and records it', async () => {
@@ -303,23 +321,64 @@ describe('exports write a flagged value as unavailable', () => {
     expect(rows.map((r) => r[3])).toEqual(['nan', '200', 'nan', '400']);
   });
 
-  it('LAS 1.2 conversion omits colour and intensity for the whole file and counts them', async () => {
-    const { file } = convertCloud(await loaded(), { format: 'las' });
+  it('LAS 1.2 conversion refuses a missing intensity unless a reduced copy is allowed', async () => {
+    const refused = convertCloud(await loaded(), { format: 'las' });
+    expect(refused.file).toBeNull();
+    expect(JSON.stringify(refused.report.log)).toMatch(/2 points with no intensity measurement are written with intensity 0/);
+    expect(JSON.stringify(refused.report.log)).toMatch(/colour is left out of the whole file because 2 points have no colour measurement, which LAS 1.2 cannot mark/i);
+    expect(JSON.stringify(refused.report.log)).toContain(SPECTRAL_LOSS_OPT_IN);
+
+    const { file } = convertCloud(await loaded(), { format: 'las', allowSpectralLoss: true });
     const bytes = file!.bytes;
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    // Point data record format 0 or 1: no colour. Intensity is 0 on every record.
+    // Point data record format 0 or 1: no colour. The measured intensities
+    // stay; the missing ones are 0.
     expect(view.getUint8(104)).toBeLessThan(2);
     const offset = view.getUint32(96, true);
     const recLen = view.getUint16(105, true);
-    for (let i = 0; i < 4; i++) expect(view.getUint16(offset + i * recLen + 12, true)).toBe(0);
-    expect(text(bytes)).toMatch(/Conversion event attribute-invalid: .*colour \(2 points\) and intensity \(2 points\)/);
+    const written = [0, 1, 2, 3].map((i) => view.getUint16(offset + i * recLen + 12, true));
+    expect(written[0]).toBe(0);
+    expect(written[2]).toBe(0);
+    expect(written[1]).toBeGreaterThan(0);
+    expect(written[3]).toBeGreaterThan(written[1]);
+    expect(text(bytes)).toMatch(/Conversion event attribute-invalid: .*colour \(2 points\)/);
+    expect(text(bytes)).toMatch(/2 points with no intensity measurement/);
+    expect(text(bytes)).toMatch(/colour is left out of the whole file because 2 points have no colour measurement/i);
   });
 
-  it('LAS 1.4 conversion omits colour and says so', async () => {
+  it('LAS 1.2 refuses a missing colour alone until a reduced copy is allowed', async () => {
+    mockedParse.mockReturnValue(
+      parseResult([
+        scan('c', 2, { ...xyz(2), colorRed: f64(1, 2), colorGreen: f64(1, 2), colorBlue: f64(1, 2), isColorInvalid: f64(0, 1) }),
+      ]),
+    );
+    const refused = convertCloud(await load(), { format: 'las' });
+    expect(refused.file).toBeNull();
+    expect(JSON.stringify(refused.report.log)).toContain('1 point has no colour measurement, which LAS 1.2 cannot mark');
+    expect(JSON.stringify(refused.report.log)).toContain(SPECTRAL_LOSS_OPT_IN);
+    const { file } = convertCloud(await load(), { format: 'las', allowSpectralLoss: true });
+    const view = new DataView(file!.bytes.buffer, file!.bytes.byteOffset, file!.bytes.byteLength);
+    expect(view.getUint8(104)).toBeLessThan(2);
+    expect(text(file!.bytes)).toContain('Reduced copy of the source. Colour is left out of the whole file');
+  });
+
+  it('LAS 1.4 conversion keeps the measured colours and marks the missing ones', async () => {
     const { file } = convertCloud(await loaded(), { format: 'las14' });
     const view = new DataView(file!.bytes.buffer, file!.bytes.byteOffset, file!.bytes.byteLength);
-    expect(view.getUint8(104)).toBe(6);
-    expect(text(file!.bytes)).toMatch(/Conversion event attribute-invalid/);
+    expect(view.getUint8(104)).toBe(7);
+    const offset = view.getUint32(96, true);
+    const recLen = view.getUint16(105, true);
+    // Point format 7 RGB at byte 30; flagged points 1 and 2 hold 0.
+    const red = [0, 1, 2, 3].map((i) => view.getUint16(offset + i * recLen + 30, true));
+    expect(red[0]).toBeGreaterThan(0);
+    expect(red[1]).toBe(0);
+    expect(red[2]).toBe(0);
+    expect(red[3]).toBeGreaterThan(red[0]);
+    expect(text(file!.bytes)).toMatch(/Conversion event attribute-invalid: 2 points have no colour measurement/);
+    expect(text(file!.bytes)).toContain('rgb_valid');
+    // The missing intensities are marked in an Extra Bytes field, not lost.
+    expect(text(file!.bytes)).toMatch(/2 points have no intensity measurement/);
+    expect(text(file!.bytes)).toContain('intensity_valid');
   });
 
   it('LAS conversion keeps colour when only intensity is flagged', async () => {
@@ -335,10 +394,10 @@ describe('exports write a flagged value as unavailable', () => {
         }),
       ]),
     );
-    const { file } = convertCloud(await load(), { format: 'las' });
+    const { file } = convertCloud(await load(), { format: 'las', allowSpectralLoss: true });
     const view = new DataView(file!.bytes.buffer, file!.bytes.byteOffset, file!.bytes.byteLength);
     expect(view.getUint8(104)).toBe(2);
-    expect(text(file!.bytes)).toMatch(/intensity \(1 point\)/);
+    expect(text(file!.bytes)).toMatch(/1 point with no intensity measurement/);
     expect(text(file!.bytes)).not.toMatch(/colour \(/);
   });
 });

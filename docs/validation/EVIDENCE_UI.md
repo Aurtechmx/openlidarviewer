@@ -1,9 +1,8 @@
 # Evidence UI/UX principles
 
-Governs every UI element added by the research-hardening phases: the evidence
-badges (Phase 17), the confidence relabelling and NVA/VVA/QL wording (Phase 2),
-and the evidence sections in reports. Applies Gestalt organisation and design
-excellence on top of the app's existing design system, not a new look.
+Governs the evidence badges, the confidence labels and NVA/VVA/QL wording, and
+the evidence sections in reports. Builds on the app's existing design system
+rather than a new look.
 
 ## Rule 0: Extend the existing system, don't reinvent it
 
@@ -11,10 +10,9 @@ OpenLiDARViewer already makes deliberate design choices: a tinted-dark theme
 (not `#000`), Olv Font display + JetBrains Mono for numerics, a restrained
 palette driven by CSS tokens (`--accent`, `--hairline`, `--text`, `--text-dim`,
 `--text-faint`, the `--space-*` scale), and an established chip pattern
-(`.olv-prov-confidence`). Design excellence here = **reuse those tokens and the
-chip pattern** so evidence UI feels native. No new fonts, no gradients, no
-decorative colour, no alarm-red. The data is the figure; evidence is a quiet
-qualifier.
+(`.olv-prov-confidence`). Here that means reusing those tokens and the chip
+pattern, so evidence UI feels native. No new fonts, no gradients, no
+decorative colour, no alarm-red.
 
 ## The evidence badge
 
@@ -25,8 +23,7 @@ for a below-required export).
 
 - Similarity (learn it once). Identical shape, size, and typography for every
   badge, matching `.olv-prov-confidence` (text-2xs, uppercase, letter-spacing,
-  0.5px hairline border, `--radius-xs`). A user learns the vocabulary once and
-  reads it anywhere.
+  0.5px hairline border, `--radius-xs`).
 - Proximity + continuity. The badge sits immediately beside the value/claim
   it qualifies, baseline-aligned: never floating in a corner. One badge per
   output.
@@ -35,9 +32,9 @@ for a below-required export).
   `Synthetic` use `--text-dim` on a hairline; `Exploratory` / `Not assessed`
   recede to `--text-faint`. An unvalidated badge must never be louder than the
   measurement it sits next to.
-- Restraint. No icon-as-decoration. The chip is the signal.
+- Restraint. No decorative icons.
 
-## The confidence split (Phase 2): encode the distinction visually
+## The confidence split: encode the distinction visually
 
 The two confidence concepts must never look the same (Gestalt similarity: same
 look ⇒ same meaning):
@@ -55,9 +52,7 @@ Both live in the same card (common region) but read as two different things.
 Evidence detail (what was / wasn't validated, tolerance, dataset/domain, method
 version, assumptions, link to evidence) belongs inside the existing card
 (Provenance / the product's section), revealed on hover / activation, not printed
-always-on. This keeps the dense left rail uncluttered (the same discipline as the
-object/E57 declutter) while the depth stays one interaction away. Enclose it in
-the card's region; don't scatter it.
+always-on. Enclose it in the card's region; don't scatter it.
 
 ## Export controls follow the gate, visibly
 
@@ -82,9 +77,9 @@ dividers (no full-cell table borders), generous margins, one accent. Add:
 - one "Evidence & limitations" table: `product · evidence level · approved
   claim · prohibited claim`, horizontal-rule rows only.
 
-The prohibited-claim column is the honesty guardrail rendered for the reader.
+The prohibited-claim column shows the reader what may not be claimed.
 
-## Review checklist (every phase's UI must pass)
+## Review checklist (every evidence UI change must pass)
 
 - [ ] Reuses existing tokens + the chip pattern; no new fonts/gradients/alarm colour.
 - [ ] One badge per output, adjacent + baseline-aligned to its value (proximity, continuity).

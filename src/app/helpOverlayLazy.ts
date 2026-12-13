@@ -38,10 +38,10 @@ export interface HelpOverlayLazyDeps {
   /**
    * Where a chunk-load failure is reported, with a "Try again" action — the
    * same contract `main.ts`'s `importSession` wrapper already gives the
-   * session-restore chunk (LAZY-1).
+   * session-restore chunk.
    */
   toast: LazyLoadToast;
-  /** The Help button, so it disables and gets `aria-busy` while the chunk fetches (LOAD-1). Optional: a caller with no such button just skips the cue. */
+  /** The Help button, so it disables and gets `aria-busy` while the chunk fetches. Optional: a caller with no such button just skips the cue. */
   trigger?: LazyLoadTrigger;
 }
 
@@ -54,7 +54,7 @@ export function createHelpOverlayLazy(overlayHost: HTMLElement, deps: HelpOverla
   }, 'help overlay', deps.toast, deps.trigger);
 
   // `ensure(onReady)` replays the requested action once the chunk resolves —
-  // this attempt, or a LATER one from the toast's "Try again" (LAZY-1): a
+  // this attempt, or a LATER one from the toast's "Try again": a
   // retry that only re-fetched bytes nothing then consumed would look like
   // it did nothing.
   return {

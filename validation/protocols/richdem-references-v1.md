@@ -55,18 +55,18 @@ order unless it says otherwise. Cell size 3 m on both axes.
 
 ## Checks against RichDEM
 
-**R1, filled elevation.** `priorityFlood(grid, { epsilon: 'float64-step',
+R1, filled elevation. `priorityFlood(grid, { epsilon: 'float64-step',
 noData })` on `testdem1.dem`, for `noData` `wall` and `outlet` (the grid has no
 NoData, so both must give the same result). `spillLevel` equals
 `testdem1.all.out` on all 100 cells, and `filledCells` marks exactly the 9
 cells the reference raises.
 
-**R2, depression inventory.** From the same run, `depressionInventory(grid,
+R2, depression inventory. From the same run, `depressionInventory(grid,
 conditioned, filled, true)` lists exactly the three reference depressions:
 for each, the same lowest member cell, cell count, area (cells x 9 m2),
 maximum fill depth 2 and outlet elevation equal to its fill level 2.
 
-**R3, accumulation.** A D8 routing result is built from `testdem1.d8` (code k
+R3, accumulation. A D8 routing result is built from `testdem1.d8` (code k
 sends a cell to the neighbour at `d8x[k]`, `d8y[k]` in the file's
 orientation; a neighbour off the grid or code 0 means no receiver) and passed
 to `flowAccumulation`. `upstreamCells` equals `testdem1.out` on all 100 cells.
@@ -75,12 +75,12 @@ check how Flow Pulse would choose the directions.
 
 ## Hand-derived checks on the example grids (not a RichDEM comparison)
 
-**H1, `pit.dem`.** Conditioned as in R1 with NoData as a wall: one depression,
+H1, `pit.dem`. Conditioned as in R1 with NoData as a wall: one depression,
 8 cells (the two rows of 5 inside the ring), each raised by 1 to a spill level
 of 6, maximum fill depth 1, outlet elevation 6, area 72 m2, fill volume
 (`fillDepthSum` x 9 m2) 72 m3.
 
-**H2, `garbrecht.dem`.** Raw D8: 22 flat cells (the interior cells at 6 that
+H2, `garbrecht.dem`. Raw D8: 22 flat cells (the interior cells at 6 that
 do not touch the lower edge cell at 5), 0 sinks. Conditioned as in R1: 0 flats,
 0 sinks, and the one lower edge cell (row 6, column 2 counted from the north
 and west) accumulates all 49 cells.
@@ -133,9 +133,5 @@ defect in Flow Pulse was found.
 
 ## Note, 2026-10-25
 
-The first line of the "Not matched, and why" list that names RichDEM's breaching
-tests (from Lindsay (2016) breaching; Flow Pulse does not breach) was reworded
-after the result was recorded, in commit `bf1a4b8c0`. It named the breaching
-test directory as a path, which the link check reads as a path in this
-repository, and now names it in words. No check, expectation, threshold or
-result changed.
+Reworded in `bf1a4b8c0` to name RichDEM's breaching tests in words; no check,
+expectation, threshold or result changed.

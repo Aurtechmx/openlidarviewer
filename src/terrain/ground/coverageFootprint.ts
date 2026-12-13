@@ -80,6 +80,16 @@ export function outsideCoverageMask(coverage: Uint8Array, cols: number, rows: nu
   return borderConnected(coverage, cols, rows);
 }
 
+/**
+ * Cells outside what a grid reports (1 = outside): for a drawn area, the cells
+ * its polygon does not reach; otherwise {@link outsideCoverageMask}.
+ */
+export function outsideReportMask(g: {
+  readonly coverage: Uint8Array; readonly cols: number; readonly rows: number; readonly selection?: Uint8Array;
+}): Uint8Array {
+  return g.selection ? g.selection.map((s) => (s === 1 ? 0 : 1)) : outsideCoverageMask(g.coverage, g.cols, g.rows);
+}
+
 /** Cells with `mask[i] === 0` that reach the grid border through such cells (4-connected). */
 function borderConnected(mask: Uint8Array, cols: number, rows: number): Uint8Array {
   const n = cols * rows;

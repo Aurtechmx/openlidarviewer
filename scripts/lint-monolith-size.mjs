@@ -123,6 +123,10 @@ if (isCliEntry(import.meta.url)) {
   try {
     baseline = JSON.parse(readFileSync(BASELINE, 'utf8'));
   } catch (err) {
+    if (err instanceof SyntaxError) {
+      console.error(`lint:monolith-size FAILED\n\n  ${BASELINE} is not valid JSON; it may hold an unresolved merge conflict. ${err.message}`);
+      process.exit(1);
+    }
     if (err?.code !== 'ENOENT') throw err;
   }
   const grown = collectGrowth(current, baseline);

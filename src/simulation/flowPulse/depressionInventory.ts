@@ -38,6 +38,15 @@
  * unless it is entirely enclosed by NoData, which `cellsUnreachable` already
  * covers separately and which this module leaves the elevation `null` for.
  *
+ * ── TERRAIN STORAGE TO SPILL ────────────────────────────────────────────────
+ * Per depression, the sum of (spill level minus original height) over its
+ * cells, times the cell area, with the vertical unit converted to metres:
+ * the water the mapped ground would hold before it spills. The spill level is
+ * the epsilon-free one, so the rise that gives a filled flat a direction never
+ * counts. It assumes the mapped surface holds the water; a culvert or buried
+ * drain can change what actually ponds. Raw mode, an unresolved horizontal
+ * scale or a vertical unit not known in metres leave it null, with the reason.
+ *
  * ── DETERMINISTIC ORDERING ──────────────────────────────────────────────────
  * Depressions rank largest cell count first; single-cell raw candidates,
  * which carry no size to rank by, are ordered by grid position instead. Both
@@ -50,6 +59,9 @@
 import { CELL_SINK, D8_NEIGHBOURS, type FlowGrid } from './flowTypes';
 import { d8Flow } from './d8Flow';
 import type { PriorityFloodResult } from './priorityFlood';
+
+/** Why a depression's storage is empty. */
+export type StorageWithheld = 'raw' | 'horizontal-unresolved' | 'vertical-unresolved';
 
 /** One sink candidate (raw mode) or one filled depression (conditioned mode). */
 export interface DepressionEntry {
@@ -72,6 +84,13 @@ export interface DepressionEntry {
   readonly outletElevation: number | null;
   /** Lowest linear cell index among this depression's members. */
   readonly seedCell: number;
+  /**
+   * Terrain storage to spill in cubic metres: the summed epsilon-free fill
+   * depth times the cell area. Null when `storageWithheld` says why.
+   */
+  readonly storageM3: number | null;
+  /** Why `storageM3` is null; null when it is given. */
+  readonly storageWithheld: StorageWithheld | null;
 }
 
 /** The catalogue for one run. */
@@ -124,12 +143,15 @@ const EMPTY: readonly DepressionEntry[] = Object.freeze([]);
  * is `filledCells(rawGrid, conditioned)`, computed once by the caller rather
  * than recomputed here). `areaResolved` gates every square-metre figure, the
  * same declaration {@link mayReportMetricArea} makes for the rest of a run.
+ * `verticalToMetres` converts the grid's heights to metres for the storage
+ * figure; null (the default) leaves storage empty rather than assume metres.
  */
 export function depressionInventory(
   rawGrid: FlowGrid,
   conditioned: PriorityFloodResult | null,
   filled: Uint8Array | null,
   areaResolved: boolean,
+  verticalToMetres: number | null = null,
 ): DepressionInventoryResult {
   const { cols, rows, valid, z } = rawGrid;
   const n = cols * rows;
@@ -150,13 +172,16 @@ export function depressionInventory(
       maxFillDepth: null,
       outletElevation: null,
       seedCell,
+      storageM3: null,
+      storageWithheld: 'raw' as const,
     }));
     return {
       sinkCount,
       filledCellCount: 0,
       depressions: depressions.length > 0 ? depressions : EMPTY,
-      largestCells: 0,
-      largestAreaM2: null,
+      // Every raw candidate is one cell, so the largest is one cell too.
+      largestCells: depressions.length > 0 ? 1 : 0,
+      largestAreaM2: depressions.length > 0 && areaResolved ? cellAreaM2 : null,
       largestMaxFillDepth: null,
       largestOutletElevation: null,
     };
@@ -192,18 +217,24 @@ export function depressionInventory(
     components.push(members);
   }
 
-  interface Raw { cells: number; maxFillDepth: number; outletElevation: number | null; seedCell: number }
+  const vertical = verticalToMetres != null && Number.isFinite(verticalToMetres) && verticalToMetres > 0 ? verticalToMetres : null;
+  const storageWithheld: StorageWithheld | null = !areaResolved ? 'horizontal-unresolved'
+    : vertical === null ? 'vertical-unresolved' : null;
+
+  interface Raw { cells: number; maxFillDepth: number; depthSum: number; outletElevation: number | null; seedCell: number }
   let filledCellCount = 0;
   const raw: Raw[] = [];
   for (const members of components) {
     filledCellCount += members.length;
     let maxFillDepth = 0;
+    let depthSum = 0;
     let outletElevation: number | null = null;
     let seedCell = members[0];
     for (const c of members) {
       if (c < seedCell) seedCell = c;
       const depth = conditioned.spillLevel[c] - z[c];
       if (depth > maxFillDepth) maxFillDepth = depth;
+      if (depth > 0) depthSum += depth;
 
       const col = c % cols;
       const row = (c - col) / cols;
@@ -220,7 +251,7 @@ export function depressionInventory(
         if (outletElevation === null || rim < outletElevation) outletElevation = rim;
       }
     }
-    raw.push({ cells: members.length, maxFillDepth, outletElevation, seedCell });
+    raw.push({ cells: members.length, maxFillDepth, depthSum, outletElevation, seedCell });
   }
 
   raw.sort((a, b) => (b.cells - a.cells) || (a.seedCell - b.seedCell));
@@ -231,6 +262,8 @@ export function depressionInventory(
     maxFillDepth: d.maxFillDepth,
     outletElevation: d.outletElevation,
     seedCell: d.seedCell,
+    storageM3: storageWithheld === null ? d.depthSum * cellAreaM2 * (vertical as number) : null,
+    storageWithheld,
   }));
 
   const largest = depressions.length > 0 ? depressions[0] : null;

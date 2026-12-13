@@ -16,6 +16,7 @@
  */
 import { keyForDataset, type CrsOverride } from '../geo/CrsOverrideStore';
 import { DEFAULT_CRS_OVERRIDE_PORT, OVERRIDE_IDENTITY_VERSION, type CatalogItemIdentity, type CrsOverridePort } from '../geo/CrsService';
+import { noteAcquisition } from '../io/catalog/curatedLocations';
 import type { PcStacItem } from '../io/catalog/planetaryComputer';
 import { remoteCopcName } from './remoteSourceNaming';
 
@@ -59,6 +60,7 @@ export function catalogueOverrideFor(item: PcStacItem): {
  * write its catalogue EPSG record.
  */
 export function recordCatalogueCrs(item: PcStacItem, port: Pick<CrsOverridePort, 'set'> = DEFAULT_CRS_OVERRIDE_PORT): void {
+  noteAcquisition(item.assetUrl, item.datetime);
   const key = assetKey(item.assetUrl);
   const [w, s, e, n] = item.bbox;
   if (key) picks.set(key, { id: item.id, bbox: [w, s, e, n] });

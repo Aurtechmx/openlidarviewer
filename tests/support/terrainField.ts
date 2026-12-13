@@ -60,6 +60,19 @@ export function streamLabGround(): TerrainPoint[] {
   return pts;
 }
 
+/**
+ * Every StREAM return (ground, vegetation and unclassified) as absolute
+ * TerrainPoints in file order, with the survey classification aligned to them.
+ */
+export function streamLabAll(): { points: TerrainPoint[]; classification: Uint8Array } {
+  const { n, xyz, cls } = readStreamLab();
+  const points: TerrainPoint[] = new Array(n);
+  for (let i = 0; i < n; i++) {
+    points[i] = { x: xyz[i * 3] + SL_GRID.originH1, y: xyz[i * 3 + 1] + SL_GRID.originH2, z: xyz[i * 3 + 2] };
+  }
+  return { points, classification: Uint8Array.from(cls) };
+}
+
 // ── Estonia National LiDAR (EPSG:3301 L-EST97, Lambert Conformal Conic) ───────
 export const EST_GROUND = resolve(DIR, 'crops/estonia-tava__ground.f32');
 export const EST_REF_BINCELL = resolve(DIR, 'references/estonia-tava__bincell-dtm.asc');

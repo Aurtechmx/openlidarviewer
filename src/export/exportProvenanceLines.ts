@@ -14,10 +14,11 @@
  */
 
 import { singleLine } from './safeText';
-import { BUILD_IDENTITY, type BuildIdentity } from '../build/buildIdentity';
+import { CLASS_ORIGIN_UNKNOWN_TEXT } from './clearedClassNote';
+import { BUILD_IDENTITY, treeMarker, type BuildIdentity } from '../build/buildIdentity';
 import { classificationDiffersFromSource } from './fullResClassGuard';
 import { pointBasisLine } from './exportSummary';
-import { truncationOf, type Truncation } from '../io/truncation';
+import { truncatedBasisLine, truncationOf, type Truncation } from '../io/truncation';
 import { crsOriginLine } from '../science/crsOrigin';
 import { sourceSha256Text } from '../science/exportDigestRecord';
 import { lightProvenance, type LightProvenanceInput } from './lightProvenance';
@@ -26,8 +27,7 @@ import { lightProvenance, type LightProvenanceInput } from './lightProvenance';
 export function softwareLine(id: Pick<BuildIdentity, 'version' | 'commit' | 'dirty'> = BUILD_IDENTITY): string {
   const hasCommit = id.commit.length > 0 && id.commit !== 'unknown';
   if (!hasCommit) return `Software: OpenLiDARViewer ${id.version}`;
-  const dirty = id.dirty ? '+dirty' : '';
-  return `Software: OpenLiDARViewer ${id.version} (${id.commit}${dirty})`;
+  return `Software: OpenLiDARViewer ${id.version} (${id.commit}${treeMarker(id)})`;
 }
 
 /** "Source file: scan.las"; any directory part is stripped so no host path is written. */
@@ -39,11 +39,47 @@ export function sourceFileLine(name: string | null | undefined): string {
 
 /**
  * "Classes edited in app: yes" or "... no"; when the export leaves the classes
- * out, the file has none to describe.
+ * out, the file has none to describe. Source codes of unknown origin (an
+ * earlier build changed them without recording how) are never "no": the line
+ * says the origin is unknown, and whether they were also edited since.
  */
-export function classEditLine(edited: boolean, omitted = false): string {
+export function classEditLine(edited: boolean, omitted = false, editedEarlier = false, originUnknown = false): string {
   if (omitted) return 'Classes edited in app: not applicable (classes omitted)';
+  if (originUnknown) return `Classes edited in app: origin unknown (${CLASS_ORIGIN_UNKNOWN_TEXT})${edited || editedEarlier ? '; edited by hand since' : ''}`;
+  // Codes reopened from an OpenLiDARViewer file that says they were edited by hand.
+  if (!edited && editedEarlier) return 'Classes edited in app: yes, in an earlier session (as the source file records)';
   return `Classes edited in app: ${edited ? 'yes' : 'no'}`;
+}
+
+/** The derived-class facts of one cloud: its provenance and the run's mark. */
+export interface DerivedClassFacts {
+  readonly provenance: string;
+  /** `methodRegistry` id@version of the classifier. */
+  readonly method?: string;
+  /** Fill unclassified: the producer classes were kept, only the gaps derived. */
+  readonly filled?: boolean;
+}
+
+/**
+ * "Classes: derived by the viewer (heuristic, <method>), not survey-grade..."
+ * for codes the viewer's classifier wrote, so a file that leaves the app still
+ * says its classes are derived. Null when the codes are not derived or the
+ * export leaves the classes out.
+ */
+export function derivedClassLine(f: DerivedClassFacts, omitted = false): string | null {
+  if (omitted || f.provenance !== 'derived') return null;
+  const by = `derived by the viewer (heuristic${f.method ? `, ${singleLine(f.method)}` : ''}), not survey-grade. Validate before use.`;
+  return f.filled ? `Classes: producer classes kept; unclassified points ${by}` : `Classes: ${by}`;
+}
+
+/**
+ * "Classes: origin unknown (...)" for source codes an earlier
+ * OpenLiDARViewer build changed without recording how, so the file never
+ * reads them as the producer's classes. Null otherwise, or when the export
+ * leaves the classes out.
+ */
+export function unknownClassOriginLine(originUnknown: boolean, omitted = false): string | null {
+  return originUnknown && !omitted ? `Classes: origin unknown (${CLASS_ORIGIN_UNKNOWN_TEXT})` : null;
 }
 
 /** The classification facts of one cloud, as the class-edit line reads them. */
@@ -67,8 +103,6 @@ export interface PointBasisCloud {
   readonly metadata?: { readonly truncation?: Truncation } | null;
 }
 
-const count = (n: number): string => n.toLocaleString('en-US');
-
 /**
  * The point-basis line for a loaded cloud.
  *
@@ -88,10 +122,7 @@ export function pointBasisOfCloud(c: PointBasisCloud, reduced: boolean | null): 
   const declared = c.sourceDeclaredPointCount ?? c.declaredPointCount;
   if (trunc) {
     const sampled = reduced ?? ((c.loadStride ?? 1) > 1 || c.pointCount < trunc.read);
-    if (sampled && c.pointCount < trunc.read) {
-      return `Point basis: truncated file, display sample (${count(c.pointCount)} held of ${count(trunc.read)} read of ${count(trunc.declared)} declared points)`;
-    }
-    return `Point basis: truncated file (${count(trunc.read)} of ${count(trunc.declared)} declared points read)`;
+    return truncatedBasisLine(trunc, c.pointCount, sampled);
   }
   const larger = declared !== undefined && Number.isFinite(declared) && declared > c.pointCount ? declared : null;
   // "Full file" only when the cloud holds every declared point; a re-decode
@@ -107,6 +138,10 @@ export interface MeasurementCsvBasis {
   readonly pointBasis: string;
   /** Classes edited in the app; null when not recorded (several scans, or none active). */
   readonly classesEdited: boolean | null;
+  /** The scan's source codes are of unknown origin (`ClassMark.originUnknown`). */
+  readonly classOriginUnknown?: boolean;
+  /** The scan's codes were read from a file that says they were edited by hand (`ClassMark.edited`). */
+  readonly classesEditedEarlier?: boolean;
   /** Full source file name when one scan is the source; else the record's basename is used. */
   readonly sourceName?: string | null;
 }
@@ -121,7 +156,7 @@ export function measurementCsvProvenance(input: LightProvenanceInput, basis: Mea
   const p = lightProvenance(input);
   const edited = basis.classesEdited === null
     ? 'Classes edited in app: not recorded'
-    : classEditLine(basis.classesEdited);
+    : classEditLine(basis.classesEdited, false, basis.classesEditedEarlier === true, basis.classOriginUnknown === true);
   const lines = [
     'OpenLiDARViewer measurement CSV provenance',
     softwareLine({ version: p.version, commit: p.commit, dirty: p.dirty }),

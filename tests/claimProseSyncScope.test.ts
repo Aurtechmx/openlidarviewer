@@ -45,7 +45,7 @@ describe('recognising a versioned release document', () => {
   });
 
   it('treats everything else as a living document', () => {
-    expect(releaseVersionOf('ARTIFACT_EVALUATION.md')).toBeNull();
+    expect(releaseVersionOf('docs/governance/ARTIFACT_EVALUATION.md')).toBeNull();
     expect(releaseVersionOf('docs/validation/EVIDENCE_MODEL.md')).toBeNull();
     expect(releaseVersionOf('docs/project/CLAIMS_AND_LIMITATIONS.md')).toBeNull();
     // Not under docs/releases/, so the version in the name does not scope it.
@@ -55,7 +55,7 @@ describe('recognising a versioned release document', () => {
 
 describe('a living document is held to the live register', () => {
   it('takes the live count whatever the tags say', () => {
-    const r = call('ARTIFACT_EVALUATION.md', 14, ['v0.6.6'], { 'v0.6.6': 12 });
+    const r = call('docs/governance/ARTIFACT_EVALUATION.md', 14, ['v0.6.6'], { 'v0.6.6': 12 });
     expect(r.count).toBe(14);
     expect(r.basis).toBe('the register');
   });

@@ -4,63 +4,58 @@ import { fileURLToPath } from 'node:url';
 import { bringPhoneToastForward, dropTinyLas, dropTerrainAccessUtmLas } from './helpers';
 
 /**
- * responsiveLayout.spec.ts — the v0.7 layout-lane audit's own regression
- * gate.
+ * responsiveLayout.spec.ts: layout checks across viewport widths.
  *
- * Six findings shared one root cause: a surface that read fine at the
- * project's usual widths broke at one it hadn't been checked at — the
- * Open-from-URL row at 320px, the onboarding tour card at 320-375px, the
+ * Six surfaces that read fine at the project's usual widths can break at
+ * others: the Open-from-URL row at 320px, the onboarding tour card at 320-375px, the
  * tool dock clipping Close at 768px, the coordinate HUD under the dock at
  * every desktop width, the DropZone toast overflowing on a long filename,
- * and the scan-type segment clipping mid-word. Each got its own targeted
- * fix and CSS-source regression pin (tests/responsiveLayoutStyles.test.ts).
+ * and the scan-type segment clipping mid-word. Each also has a CSS-source
+ * check (tests/responsiveLayoutStyles.test.ts).
  *
  * Two kinds of live coverage live here. The width sweep below (the empty
  * state, a loaded scan, and the tour, at 320/375/768/1280px) is a generic
- * chrome-overflow check and genuinely exercises three of the six: SHELL-F1
- * (Open-from-URL at 320px), OVERLAYS-TOUR-1 (the tour card), and SWEEP-F1
- * (the dock at 768px) — all three break the sweep's own generic invariants
+ * chrome-overflow check and genuinely exercises three of the six:
+ * Open-from-URL at 320px, the tour card, and
+ * the dock at 768px. All three break the sweep's own generic invariants
  * (page scroll, a CHROME_SELECTOR control past the viewport edge). Two more
- * findings get their own dedicated test below the sweep, because triggering
+ * cases get their own dedicated test below the sweep, because triggering
  * them needs a specific action the generic sweep never takes: dropping a
- * file with a long unbroken name (OVERLAYS-TOAST-1 / INTAKE-F5), and
- * opening the phone Layers sheet (CRITIC-GAP-3's 44px isolate/lock touch
- * target, folded in here rather than a seventh file since it shares this
- * spec's drop-a-scan-and-measure shape).
+ * file with a long unbroken name, and
+ * opening the phone Layers sheet (the 44px isolate/lock touch
+ * target, which shares this spec's drop-a-scan-and-measure shape).
  *
- * The remaining three — SHELL-F2 (the coordinate HUD's stacking),
- * INSPECT-INSP-2 (the auto-detected "Auto (Interior)" label), and SHELL-F6
- * (the classic-scrollbar selector list) — stay pinned only by
- * responsiveLayoutStyles.test.ts's source-text regression tests, not by any
+ * The remaining three (the coordinate HUD's stacking,
+ * the auto-detected "Auto (Interior)" label, and
+ * the classic-scrollbar selector list) are checked only by
+ * responsiveLayoutStyles.test.ts's source-text tests, not by any
  * live rendered assertion here or elsewhere. Each hits a real reachability
- * wall, not an oversight:
- *   - SHELL-F2: the HUD only mounts on the first probe-hover pick against a
+ * wall:
+ *   - The HUD only mounts on the first probe-hover pick against a
  *     real WebGL raycast (src/app/coordinateHudLazy.ts /
- *     coordinateHudMount.ts, both outside this lane) — no test seam exists
+ *     coordinateHudMount.ts) — no test seam exists
  *     for it, and this project already treats canvas-click → raycast as too
  *     flaky for headless e2e (see measure.spec.ts's `?test=1` /
  *     `__OLV_TEST_API__.placeMeasurementPoint` seam and its comment on why
  *     the canvas-click path itself is still hand-tested per release).
- *   - INSPECT-INSP-2: the long "Auto (Interior)" label only appears while
- *     auto-detection is genuinely unsettled (src/terrain/scanShape.ts,
- *     outside this lane) — reaching it needs a synthetic point cloud that
+ *   - The long "Auto (Interior)" label only appears while
+ *     auto-detection is genuinely unsettled (src/terrain/scanShape.ts) — reaching it needs a synthetic point cloud that
  *     clears that module's floor/wall/ceiling coverage thresholds, which
- *     are undocumented and owned elsewhere; a fixture tuned to them today
+ *     are undocumented; a fixture tuned to them today
  *     would silently stop proving anything the moment those thresholds move.
- *   - SHELL-F6: `::-webkit-scrollbar` computed style is not something
+ *   - `::-webkit-scrollbar` computed style is not something
  *     `getComputedStyle` can read back reliably, so there is no live
  *     assertion that would test more than "the selector list contains this
- *     string" — which the vitest pin already asserts directly, and this
- *     Mac's own scrollbars are the macOS overlay style regardless (an
- *     interactive check here confirmed `.olv-classic-scrollbars` never
- *     applies on this host), so a rendered check could pass for a reason
- *     that has nothing to do with the fix.
+ *     string", which the vitest check already asserts directly. macOS
+ *     scrollbars are the overlay style regardless, so
+ *     `.olv-classic-scrollbars` never applies there and a rendered check
+ *     could pass for a reason that has nothing to do with the rule.
  */
 
 const WIDTHS = [320, 375, 768, 1280] as const;
 const HEIGHT = 900;
 
-/** Chrome-level controls the audit's findings live on — not panel-internal
+/** Chrome-level controls under test, not panel-internal
  * rows, which have their own scroll containers and are out of this spec's
  * scope. */
 const CHROME_SELECTOR = [
@@ -196,9 +191,9 @@ test.describe('responsive layout — no overflow, no clipped controls', { tag: '
   });
 });
 
-test.describe('responsive layout — findings the generic sweep cannot trigger', () => {
-  // OVERLAYS-TOAST-1 / INTAKE-F5: the DropZone toast's Cancel control ran
-  // past the card edge on an unbroken long filename. `dropTinyLas` (used by
+test.describe('responsive layout — cases the generic sweep cannot trigger', () => {
+  // The DropZone toast's Cancel control must stay on the card with an
+  // unbroken long filename. `dropTinyLas` (used by
   // the sweep above) drops `tiny.las` — 8 characters, nowhere near the
   // ~50-90+ char threshold that actually triggers the overflow — so this
   // gets its own drop with a synthesised long name.
@@ -212,8 +207,7 @@ test.describe('responsive layout — findings the generic sweep cannot trigger',
     const bytes = readFileSync(
       fileURLToPath(new URL('../../public/samples/tiny.las', import.meta.url)),
     );
-    // 90 unbroken characters, no delimiters — matches the fix's own
-    // reproduction threshold.
+    // 90 unbroken characters, no delimiters: past the overflow threshold.
     const longName = `${'a'.repeat(90)}.las`;
 
     // Drop and read the toast in ONE evaluate call: `DropZone.setOpening`
@@ -252,7 +246,7 @@ test.describe('responsive layout — findings the generic sweep cannot trigger',
     expect(measured.pageOverflow).toBeLessThanOrEqual(0);
   });
 
-  // CRITIC-GAP-3: the phone Inspector layer row's isolate/lock buttons had
+  // The phone Inspector layer row's isolate/lock buttons had
   // no explicit touch-target floor, rendering at their glyph's natural
   // ~12-15px box instead of the 44px `.olv-layer-x` beside them already got.
   test('the phone Data sheet grows isolate/lock to a 44px touch target', async ({ page }) => {
@@ -432,7 +426,7 @@ for (const [width, height] of [[320, 700], [375, 812], [390, 844], [430, 932]] a
     const strip = page.locator('.olv-state-strip');
     await expect(strip).toBeVisible();
     await bringPhoneToastForward(page);
-    for (const text of ['Saved.', 'Terrain scan ready — grade the surface and build contours? Nothing uploaded. '.repeat(3)]) {
+    for (const text of ['Saved.', 'Terrain scan ready: grade the surface and build contours? Nothing uploaded. '.repeat(3)]) {
       await page.evaluate((t) => { document.querySelector('.olv-lasso-toast-msg')!.textContent = t; }, text);
       await waitForChromeClearance(page);
       const [t, s] = await page.evaluate(() => [

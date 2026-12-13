@@ -15,12 +15,14 @@
 import type { AnalyseContoursResult } from '../contour/analyseContours';
 import type { ContourStudioState } from './contourStudioState';
 import type { ContourStudioLaunchState } from './contourStudioLaunchState';
+import { groundSourceOf } from './contourStudioLaunchStateFromResult';
 import {
   buildContourLevelDefinition,
   formatContourInterval,
   contourUnitClaim,
 } from './contourLevelDefinition';
-import type { LinearUnitScale } from '../../units/units';
+import { blockedCiClause } from '../validate/holdoutCiText';
+import { verticalUnitLabel, type LinearUnitScale } from '../../units/units';
 
 export interface ReviewRow {
   readonly key: 'source' | 'grid' | 'interval' | 'support' | 'validation' | 'output' | 'evidence';
@@ -97,6 +99,48 @@ function zUnit(result: AnalyseContoursResult, input: ContourReviewInput): string
   return result.verticalScaleResolved && input.verticalUnit.known ? 'm' : 'source Z units';
 }
 
+/**
+ * The DTM cell the deliverable is built on, in its horizontal unit: "1.56 m",
+ * "18.16 ft (5.54 m)", "0.00001° (about 0.78 × 1.11 m)" on a geographic grid
+ * whose ground size is known, or the bare value marked unverified when no
+ * linear scale resolved. An older cached core states no scale and reads as
+ * metres, as the grid rule does.
+ */
+function gridCellInUse(
+  dtm: {
+    readonly cellSizeM: number;
+    readonly cellUnitToMetres?: number | null;
+    readonly cellMetresXY?: { readonly x: number; readonly y: number } | null;
+  },
+  horizontalScaleResolved: boolean | undefined,
+): {
+  readonly text: string;
+  readonly unitKnown: boolean;
+} {
+  const c = dtm.cellSizeM;
+  const f = dtm.cellUnitToMetres === undefined ? 1 : dtm.cellUnitToMetres;
+  if (f == null || !Number.isFinite(f) || f <= 0) {
+    // A geographic grid has no single metre factor: its cell is in degrees and
+    // the core states the ground size per axis.
+    const xy = dtm.cellMetresXY;
+    if (horizontalScaleResolved === true && xy && Number.isFinite(xy.x) && Number.isFinite(xy.y)) {
+      return { text: `${degrees(c)}° (about ${num(xy.x)} × ${num(xy.y)} m)`, unitKnown: true };
+    }
+    return { text: `${num(c)} (units unverified)`, unitKnown: false };
+  }
+  const label = verticalUnitLabel(f);
+  if (label === 'm') return { text: `${num(c)} m`, unitKnown: true };
+  return { text: `${num(c)} ${label} (${num(c * f)} m)`, unitKnown: true };
+}
+
+/** A degree value with three significant digits, written out in full. */
+function degrees(v: number): string {
+  if (!(v > 0) || !Number.isFinite(v)) return String(v);
+  const decimals = Math.min(15, Math.max(0, 2 - Math.floor(Math.log10(v))));
+  const text = v.toFixed(decimals);
+  return text.includes('.') ? text.replace(/\.?0+$/, '') : text;
+}
+
 /** Build the review-bar rows from a completed analysis result. Pure. */
 export function buildContourReviewSummary(
   result: AnalyseContoursResult,
@@ -122,11 +166,17 @@ export function buildContourReviewSummary(
   // a measured cell existed, so a scan with 0% classification coverage — whose
   // ground came from the viewer's geometric filter — presented a derived
   // estimate as a producer's survey classification. Unknown counts as derived:
-  // silence must not be upgraded into a claim.
+  // silence must not be upgraded into a claim. `groundIsDerived` means "not
+  // confirmed as the producer's class 2 as delivered": it also holds for class 2
+  // streamed, read for a drawn area, or edited by hand, where no classifier
+  // ran. So the wording claims only the lack of confirmation.
   const groundDerived = input.groundIsDerived !== false;
+  // An SMRF run names the filter, as the Terrain page and the files do.
+  const smrf = groundDerived && groundSourceOf(result) === 'smrf';
   let sourceValue: string;
   if (tally.measured === 0) sourceValue = 'No ground source';
-  else if (groundDerived) sourceValue = 'Derived ground (not from the source file)';
+  else if (smrf) sourceValue = 'Ground from the SMRF filter';
+  else if (groundDerived) sourceValue = 'Ground not confirmed as the producer’s';
   else sourceValue = 'Classified ground';
   let sourceConfidence: ReviewRow['confidence'];
   if (tally.measured === 0) sourceConfidence = 'low';
@@ -139,9 +189,11 @@ export function buildContourReviewSummary(
     value: sourceValue,
     rationale: [
       `${tally.measured.toLocaleString('en-US')} measured ground cells`,
-      `${pct(covered / total)} of the surveyed area is covered`,
+      `${pct(covered / total)} of the ${tally.domain === 'selection' ? 'selected' : 'surveyed'} area is covered`,
       ...(tally.measured > 0 && groundDerived
-        ? ['Ground was derived by the viewer’s classifier, not read from the source file. Validate before using it as survey ground.']
+        ? [smrf
+          ? 'Ground for this run came from the SMRF filter, not the producer’s class 2. Validate before using it as survey ground.'
+          : 'Ground is not confirmed as the producer’s class 2 as delivered. Validate before using it as survey ground.']
         : []),
     ],
     // Derived ground caps at medium however dense it is: density is not
@@ -150,29 +202,33 @@ export function buildContourReviewSummary(
   });
 
   // ── Grid ────────────────────────────────────────────────────────────────
-  // Null when no linear unit resolved: the recommender picks from metre
-  // ladders, so it is withheld rather than run on unconverted source
-  // coordinates. The row still appears, saying why there is no number.
+  // The grid the deliverable is built on: the DTM's own cell. The Studio has
+  // no grid control, so the recommendation is advice only, and the row used
+  // to show it as if the files used it. It stays in the rationale.
+  // The recommendation is null when no linear unit resolved: the recommender
+  // picks from metre ladders, so it is withheld rather than run on unconverted
+  // source coordinates.
   const grid = result.gridRecommendation;
-  rows.push(grid === null
-    ? {
-      key: 'grid',
-      label: 'Grid',
-      value: 'no recommendation',
-      rationale: [
-        'The grid and interval ladders are in metres, and this scan has no resolved '
-        + 'linear unit, so any recommendation would be sized for the wrong site. '
-        + 'Confirm the source CRS to get one.',
-      ],
-      confidence: 'low',
-    }
-    : {
-      key: 'grid',
-      label: 'Grid',
-      value: `${num(grid.cellSizeM)} m · recommended`,
-      rationale: grid.reasons.length > 0 ? grid.reasons : ['Recommended from ground spacing and memory budget.'],
-      confidence: 'high',
-    });
+  const used = gridCellInUse(result.dtm, result.horizontalScaleResolved);
+  const recommendationNotes = grid === null
+    ? [
+      'No grid recommendation: the grid and interval ladders are in metres, and this scan '
+      + 'has no resolved linear unit. Confirm the source CRS to get one.',
+    ]
+    : [
+      'The recommendation is advice. Contour Studio does not change the grid.',
+      ...(grid.reasons.length > 0 ? grid.reasons : ['Recommended from ground spacing and memory budget.']),
+    ];
+  rows.push({
+    key: 'grid',
+    label: 'Grid',
+    value: `${used.text} · in use`,
+    rationale: [
+      `The deliverable is built on ${result.dtm.cols.toLocaleString('en-US')} × ${result.dtm.rows.toLocaleString('en-US')} cells of ${used.text}.`,
+      ...recommendationNotes,
+    ],
+    confidence: used.unitKnown ? 'high' : 'low',
+  });
 
   // ── Interval (unit-safe, PR3) ─────────────────────────────────────────────
   // Review the interval that SHIPS, not the one the gate would have picked.
@@ -184,8 +240,10 @@ export function buildContourReviewSummary(
   // their own interval, the review evaluated one number while the deliverable
   // carried another, and the verdict beside it described an interval that was
   // not in the file.
-  const shippedIntervalSource =
-    result.intervalM ?? result.gate.recommendedM ?? grid?.contourIntervalM ?? null;
+  // The grid recommendation's interval is not a fallback: it is advice from a
+  // metre ladder that no gate scored, and when the gate offers nothing no line
+  // was drawn at it either.
+  const shippedIntervalSource = result.intervalM ?? result.gate.recommendedM ?? null;
   if (shippedIntervalSource != null && Number.isFinite(shippedIntervalSource) && shippedIntervalSource > 0) {
     const def = buildContourLevelDefinition({
       intervalSource: shippedIntervalSource,
@@ -247,7 +305,9 @@ export function buildContourReviewSummary(
       key: 'interval',
       label: 'Interval',
       value: 'none supportable',
-      rationale: result.gate.warnings.length > 0 ? result.gate.warnings : ['No interval is supportable for this surface.'],
+      rationale: result.gate.reliefTooSmall
+        ? [result.gate.reliefTooSmall, ...result.gate.warnings]
+        : result.gate.warnings.length > 0 ? result.gate.warnings : ['No interval is supportable for this surface.'],
       confidence: 'low',
     });
   }
@@ -284,14 +344,25 @@ export function buildContourReviewSummary(
   });
 
   // ── Validation ────────────────────────────────────────────────────────────
+  // Two different tests, labelled as the terrain report labels them: the
+  // random hold-out scores scattered points between ground neighbours; only
+  // the blocked pass withholds whole areas, so only it is a spatial figure.
   const rmse = result.validation.rmse;
+  const zu = zUnit(result, input);
+  // Two decimals and the unit on each figure, as the terrain report prints them.
+  const fmtZ = (x: number): string => `${x.toFixed(2)} ${zu}`;
+  const randomPart = Number.isFinite(rmse)
+    ? `Random hold-out RMSEz ${fmtZ(rmse)}`
+    : 'Random hold-out RMSEz not available';
+  const blk = result.blockedAccuracy;
+  const blockedPart = blk != null && blk.n > 0 && Number.isFinite(blk.rmse)
+    ? `Blocked RMSE (spatial CV) ${fmtZ(blk.rmse)} (${blockedCiClause(blk, fmtZ)})`
+    : null;
   rows.push({
     key: 'validation',
     label: 'Validation',
-    value: Number.isFinite(rmse)
-      ? `Spatial internal · RMSE ${num(rmse)} ${zUnit(result, input)}`
-      : 'Spatial internal',
-    rationale: ['Internal hold-out validation only — no independent checkpoints were provided.'],
+    value: blockedPart ? `${blockedPart} · ${randomPart}` : `${randomPart} · Blocked spatial CV not run`,
+    rationale: ['Internal hold-out validation only: no independent checkpoints were provided.'],
     confidence: 'medium',
   });
 

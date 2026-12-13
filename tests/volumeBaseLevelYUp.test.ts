@@ -15,15 +15,15 @@ function row(csv: string): Record<string, string> {
   return Object.fromEntries(keys.map((k, i) => [k, cells[i] ?? '']));
 }
 
-describe('base_level on a Y-up frame', () => {
+describe('base_level_m on a Y-up frame', () => {
   it('reads the height along the frame up axis, not the third coordinate', () => {
     const ctx: MeasurementExportContext = { toOutput: (p) => [p[0], p[1] + 400, p[2]], up: Y, unitToMetres: 1 };
-    expect(row(measurementsToCsv([m], ctx)).base_level).toBe('412.35');
+    expect(row(measurementsToCsv([m], ctx)).base_level_m).toBe('412.35');
   });
 
   it('keeps the Z-up reading', () => {
     const ringZ: Vec3[] = [[0, 0, 12.0], [10, 0, 12.5], [10, 10, 12.35], [0, 10, 13.0]];
     const ctx: MeasurementExportContext = { toOutput: (p) => [p[0], p[1], p[2] + 400], up: [0, 0, 1], unitToMetres: 1 };
-    expect(row(measurementsToCsv([{ ...m, points: ringZ } as Measurement], ctx)).base_level).toBe('412.35');
+    expect(row(measurementsToCsv([{ ...m, points: ringZ } as Measurement], ctx)).base_level_m).toBe('412.35');
   });
 });

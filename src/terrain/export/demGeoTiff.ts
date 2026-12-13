@@ -41,10 +41,13 @@ export interface DemGeoTiffInput {
   /** World Y (north) of the lower-left corner of the lower-left cell. */
   readonly yllCorner: number;
   /**
-   * Sentinel written for empty cells. Omitted: -9999, or for float32 bands a
+   * Sentinel written for empty cells. Omitted: for float32 bands -9999, or a
    * value below every written height when one equals -9999 as a float32
-   * ({@link chooseNoData}). A given value that a written sample equals is
-   * refused with {@link NoDataCollisionError}, in every band.
+   * ({@link chooseNoData}); for unsigned bands the largest value of the type
+   * (255 for uint8, 4294967295 for uint32). A given value for an unsigned band
+   * must be an integer the type holds, or it is refused with a RangeError. A
+   * given value that a written sample equals is refused with
+   * {@link NoDataCollisionError}, in every band.
    */
   readonly noData?: number;
   /**
@@ -87,6 +90,12 @@ export interface DemGeoTiffInput {
 
 /** Sample type of one GeoTIFF band. */
 export type GeoTiffSampleType = 'float32' | 'uint8' | 'uint32';
+
+/** Largest value of each unsigned sample type: the default NoData for it. */
+const UNSIGNED_MAX: Readonly<Record<Exclude<GeoTiffSampleType, 'float32'>, number>> = {
+  uint8: 0xff,
+  uint32: 0xffffffff,
+};
 
 /** One band of a multi-band GeoTIFF. */
 export interface GeoTiffBand {
@@ -385,6 +394,26 @@ function align2(n: number): number {
   return n % 2 === 0 ? n : n + 1;
 }
 
+/**
+ * The grid row written as raster row `r`. Raster row 0 is the NORTH edge, the
+ * grid's last row. Shared with the DEM surface digest so both read one order.
+ */
+export function northFirstGridRow(r: number, rows: number): number {
+  return rows - 1 - r;
+}
+
+/**
+ * The value a raster stores for grid cell `i`: the height when the cell is
+ * covered and finite, else the NoData value. Shared with the DEM surface
+ * digest so it hashes exactly what the writer stores.
+ */
+export function writtenSample(
+  values: ArrayLike<number>, coverage: ArrayLike<number>, i: number, noData: number,
+): number {
+  const x = values[i];
+  return coverage[i] !== 0 && Number.isFinite(x) ? x : noData;
+}
+
 export function writeGeoTiff(input: DemGeoTiffInput): Uint8Array {
   const { cols, rows, cellSize, xllCorner, yllCorner } = input;
   // Guard for a coordinate-bearing writer: the strip loop reads values[i] /
@@ -425,7 +454,15 @@ export function writeGeoTiff(input: DemGeoTiffInput): Uint8Array {
     noData = input.noData ?? chooseNoData(covered, opts);
     if (input.noData != null) assertNoDataClear(covered, noData, opts);
   } else {
-    noData = input.noData ?? -9999;
+    // An unsigned band cannot hold -9999: it would wrap to 241 or 4294957297
+    // in the pixels while GDAL_NODATA said -9999. The default is the largest
+    // value of the type, and a given value must be one the type can hold, so
+    // the pixels and the tag carry the same number.
+    const max = UNSIGNED_MAX[sampleType];
+    if (input.noData != null && !(Number.isInteger(input.noData) && input.noData >= 0 && input.noData <= max)) {
+      throw new RangeError(`writeGeoTiff: noData ${input.noData} is not an integer from 0 to ${max} for a ${sampleType} band`);
+    }
+    noData = input.noData ?? max;
     const asWritten = (v: number): number => (sampleType === 'uint8' ? v & 0xff : v >>> 0);
     for (const g of covered) {
       for (let i = 0; i < g.values.length; i++) {
@@ -611,14 +648,11 @@ export function writeGeoTiff(input: DemGeoTiffInput): Uint8Array {
   // cell, a uint32 band four.
   let o = stripOffset;
   for (let r = 0; r < rows; r++) {
-    const gridRow = rows - 1 - r;
-    const base = gridRow * cols;
+    const base = northFirstGridRow(r, rows) * cols;
     for (let c = 0; c < cols; c++) {
       const i = base + c;
-      const covered = input.coverage[i] !== 0;
       for (let b = 0; b < nBands; b++) {
-        const x = bands[b].values[i];
-        const v = covered && Number.isFinite(x) ? x : noData;
+        const v = writtenSample(bands[b].values, input.coverage, i, noData);
         if (sampleType === 'uint8') {
           out[o] = v & 0xff;
           o += 1;

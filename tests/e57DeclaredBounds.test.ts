@@ -335,7 +335,7 @@ const OPENPIT = process.env.OLV_E57_OPENPITMINE ?? '';
 const withExtension = OPENPIT && existsSync(OPENPIT) ? describe : describe.skip;
 
 withExtension('E57 unknown vendor extension (libE57 openpitmine, Riegl rlms)', () => {
-  it('reads the file, keeps the extension namespaced, and does not warn', () => {
+  it('reads the file, keeps the extension namespaced, and notes only its images', () => {
     const r = parseE57(bufferOf(OPENPIT));
     expect(r.scans.length, 'every station decodes').toBeGreaterThan(1);
     const s = r.scans[0];
@@ -351,9 +351,12 @@ withExtension('E57 unknown vendor extension (libE57 openpitmine, Riegl rlms)', (
     expect(extension.length, 'rlms fields are carried, not dropped').toBeGreaterThan(0);
     for (const c of extension) expect(c).toMatch(/^rlms:[a-zA-Z]+$/);
 
-    // An unknown extension is not a defect, so it must not raise one.
-    const warnings = (r as unknown as { warnings?: unknown[] }).warnings ?? [];
-    expect(warnings, 'an unrecognised namespace is not a warning').toEqual([]);
+    // An unknown extension is not a defect, so it must not raise one. The file
+    // also holds 21 images under images2D (10 scans, 21 images in its XML),
+    // and the one notice is that they are not displayed.
+    expect(r.warnings, 'an unrecognised namespace is not a warning').toEqual([
+      'The file holds 21 images (images2D); images are not displayed.',
+    ]);
   }, 300_000);
 
   it('decodes coordinates that did not shift by an extension field width', () => {

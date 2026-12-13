@@ -12,10 +12,14 @@
  *
  * What a match means: neither digest is keyed, so anyone who edits the body
  * can recompute a matching digest. A match catches accidental edits only; it
- * does not show who made the report, and `sourceSha256` is never compared
- * against a source file. `cryptographic` records whether the digest is SHA-256
+ * does not show who made the report. `cryptographic` records whether the digest is SHA-256
  * or the legacy FNV-1a checksum, and an FNV-1a match is reported as a checksum
  * match, so the file-named algorithm cannot upgrade the wording.
+ *
+ * Source match: {@link checkReportSource} hashes a file the user picks and
+ * compares it with the report's stamped whole-file `sourceSha256`. It is a
+ * third verdict, kept apart from the digest and the signature: it says only
+ * whether the file's bytes have the recorded SHA-256.
  *
  * Pure: no DOM. The lazy `src/ui/reportVerifier.ts` dialog renders the result.
  */
@@ -48,6 +52,11 @@ export interface VerifyReportResult {
    * field. Unsigned reports leave it undefined and read as before.
    */
   readonly signature?: SignatureVerdict;
+  /**
+   * The source-file comparison, present only once the reader picked a file.
+   * Independent of `valid` and `signature`.
+   */
+  readonly source?: SourceMatchVerdict;
   /** A short, user-facing summary line. */
   readonly reason: string;
 }
@@ -181,4 +190,91 @@ export async function verifyReportFileWithSignature(
     };
   }
   return { ...base, signature };
+}
+
+/** The whole-file source digest a report records, or why it records none. */
+export type RecordedSource =
+  | { readonly sha256: string }
+  | { readonly sha256: null; readonly reason: string };
+
+/** What came of picking a source file. */
+export type PickedSource =
+  | { readonly kind: 'hashed'; readonly sha256: string }
+  | { readonly kind: 'read-failed' }
+  | { readonly kind: 'cancelled' };
+
+/** Whether a picked file's bytes have the SHA-256 the report records. */
+export interface SourceMatchVerdict {
+  readonly status: 'match' | 'mismatch' | 'unverified';
+  readonly reason: string;
+}
+
+/** Hashes a whole file; null when it could not be read in full. */
+export type SourceFileDigest = (file: File, signal?: AbortSignal) => Promise<string | null>;
+
+const SHA256_HEX = /^[0-9a-f]{64}$/i;
+
+/** The note an analysis that combined several inputs stamps in place of a digest. */
+const MULTIPLE_SOURCES = /combined \d+ sources/;
+
+/** Read the stamped `dataset.sourceSha256` from a report. Never throws. */
+export function recordedSourceDigest(jsonText: string): RecordedSource {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(jsonText);
+  } catch {
+    return { sha256: null, reason: 'This file is not a report, so there is no source digest to compare.' };
+  }
+  const dataset = typeof raw === 'object' && raw !== null ? (raw as { dataset?: unknown }).dataset : undefined;
+  const d = typeof dataset === 'object' && dataset !== null ? dataset as { sourceSha256?: unknown; sourceSha256Note?: unknown } : {};
+  const sha = d.sourceSha256;
+  const note = typeof d.sourceSha256Note === 'string' ? d.sourceSha256Note : '';
+  if (typeof sha === 'string' && SHA256_HEX.test(sha)) return { sha256: sha.toLowerCase() };
+  if (sha === undefined) {
+    return { sha256: null, reason: 'This report records no source digest, so no file can be compared with it. Reports from older versions do not carry one.' };
+  }
+  if (sha === null && MULTIPLE_SOURCES.test(note)) {
+    return { sha256: null, reason: 'This report was made from several source files and records no single source digest, so one file cannot be compared with it.' };
+  }
+  if (sha === null) {
+    return { sha256: null, reason: note ? `This report records no source digest (${note}), so no file can be compared with it.` : 'This report records no source digest, so no file can be compared with it.' };
+  }
+  return { sha256: null, reason: 'The source digest in this report is not a SHA-256 value, so no file can be compared with it.' };
+}
+
+/** Compare a picked file's digest with the recorded one. */
+export function sourceMatchVerdict(recorded: RecordedSource, picked: PickedSource): SourceMatchVerdict {
+  if (recorded.sha256 === null) return { status: 'unverified', reason: recorded.reason };
+  if (picked.kind === 'cancelled') return { status: 'unverified', reason: 'No file was chosen, so the source is unverified.' };
+  if (picked.kind === 'read-failed') return { status: 'unverified', reason: 'The file could not be read in full, so the source is unverified.' };
+  if (picked.sha256.toLowerCase() === recorded.sha256) {
+    return { status: 'match', reason: 'The SHA-256 of the chosen file\'s bytes is the same as the source digest this report records. Only the bytes are compared, not the file name.' };
+  }
+  return { status: 'mismatch', reason: 'The SHA-256 of the chosen file\'s bytes differs from the source digest this report records.' };
+}
+
+/**
+ * Hash `file` and compare it with the report's recorded source digest. `null`
+ * means the picker was cancelled. Never throws.
+ */
+export async function checkReportSource(
+  jsonText: string,
+  file: File | null,
+  hash: SourceFileDigest,
+  signal?: AbortSignal,
+): Promise<SourceMatchVerdict> {
+  const recorded = recordedSourceDigest(jsonText);
+  if (recorded.sha256 === null || !file) return sourceMatchVerdict(recorded, { kind: 'cancelled' });
+  let sha: string | null;
+  try {
+    sha = await hash(file, signal);
+  } catch {
+    sha = null;
+  }
+  return sourceMatchVerdict(recorded, sha ? { kind: 'hashed', sha256: sha } : { kind: 'read-failed' });
+}
+
+/** Attach a source verdict without touching the digest or signature verdicts. */
+export function withSourceVerdict(result: VerifyReportResult, source: SourceMatchVerdict): VerifyReportResult {
+  return { ...result, source };
 }

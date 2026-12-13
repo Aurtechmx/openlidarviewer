@@ -25,6 +25,7 @@ import {
 } from '../src/simulation/flowPulse/flowPulseRunner';
 import { verifyScientificArtifactPassport } from '../src/science/scientificArtifactPassport';
 import { verifyProcessingManifest } from '../src/science/processingManifest';
+import { sourceInterpretationOf } from '../src/science/sourceInterpretation';
 import { sha256Hex } from '../src/terrain/export/sha256';
 import {
   FLOW_PROJECTED_SCALE as projected,
@@ -32,6 +33,7 @@ import {
   flowDtmOf as dtmOf,
 } from './helpers/flowFixtures';
 import { extractEntry, textOf, jsonOf } from './helpers/zipReader';
+import { flowTerrainCaveat } from '../src/process/flowTerrainCaveat';
 
 const params = (over: Partial<FlowPulseParams> = {}): FlowPulseParams => ({ ...FLOW_PULSE_DEFAULTS, ...over });
 
@@ -218,6 +220,31 @@ describe('the package carries every required file', () => {
     expect(verifyScientificArtifactPassport(passport, { artifactBytes: accumulationBytes })).toBe('VERIFIED');
   });
 
+  it('counts sinks on the raw terrain in the README and summary of a conditioned run', () => {
+    const zip = buildFlowPulsePackage(runOf({ conditioning: 'priority-flood' }), { basename: 'flow' });
+    expect(textOf(zip, 'flow-README.txt')).toContain('Sinks on raw terrain   1');
+    expect(textOf(zip, 'flow-summary.csv')).toContain('\nsinkCount,1\n');
+  });
+
+  it('gives the largest raw candidate as one cell in the summary, as the inventory lists it', () => {
+    const zip = buildFlowPulsePackage(runOf({ conditioning: 'raw' }), { basename: 'flow' });
+    const summary = textOf(zip, 'flow-summary.csv');
+    expect(summary).toContain('\ndepressionCount,1\n');
+    expect(summary).toContain('\nlargestDepressionCells,1\n');
+    expect(summary).toContain('\nlargestDepressionAreaM2,1\n');
+  });
+
+  it('states in the passport the vertical datum the README names, or unknown without one', () => {
+    const crsOrigin = { source: 'las-vlr', name: 'NAD83(2011) / UTM zone 17N', epsg: 'EPSG:6346', verticalDatum: 'EPSG:5703', verticalSource: 'las-vlr' };
+    const zip = buildFlowPulsePackage(runOf(), { basename: 'flow', sourceInterpretation: { ...sourceInterpretationOf(undefined, undefined), crsOrigin } });
+    expect(textOf(zip, 'flow-README.txt')).toContain('vertical datum NAVD88 (EPSG:5703)');
+    const passport = jsonOf(zip, 'flow-scientific-artifact-passport.json') as { analysis: { crs: { verticalDatum: string } } };
+    expect(passport.analysis.crs.verticalDatum).toBe('NAVD88 (EPSG:5703)');
+    expect(verifyScientificArtifactPassport(passport as never, { artifactBytes: extractEntry(zip, 'flow-accumulation.asc')! })).toBe('VERIFIED');
+    const bare = jsonOf(buildFlowPulsePackage(runOf(), { basename: 'flow' }), 'flow-scientific-artifact-passport.json') as { analysis: { crs: { verticalDatum: string } } };
+    expect(bare.analysis.crs.verticalDatum).toBe('unknown');
+  });
+
   it('writes a processing manifest that verifies intact', () => {
     const zip = buildFlowPulsePackage(runOf({ conditioning: 'priority-flood' }), { basename: 'flow' });
     const manifest = jsonOf(zip, 'flow-processing-manifest.json') as Parameters<typeof verifyProcessingManifest>[0];
@@ -334,6 +361,35 @@ describe('the README states an unusable terrain run', () => {
     expect(readme).toContain('99% of the ground surface is interpolated, not measured');
   });
 
+  it('names the partial basis, not the interpolated share, as the cause on a sampled run', () => {
+    const zip = buildFlowPulsePackage(runOf(), {
+      basename: 'flow', terrainCaveat: { verdict: 'Preview', interpolatedPercent: 2, partialBasis: true, heldByBasis: true },
+    });
+    const readme = textOf(zip, 'flow-README.txt');
+    expect(readme).toContain('  Cause            only part of the scan was analysed');
+    expect(readme).toContain('Terrain verdict    Preview, only part of the scan was analysed; 2% of the ground surface is interpolated, not measured');
+    expect(readme).not.toContain('Preview (2% of the ground surface');
+  });
+
+  it('keeps the surface grade as the reason on a Blocked run that read part of the scan', () => {
+    const readme = textOf(buildFlowPulsePackage(runOf(), {
+      basename: 'flow', terrainCaveat: flowTerrainCaveat({ readiness: 'blocked', interpolatedOfSurfaceRatio: 0.99 }, true)!,
+    }), 'flow-README.txt');
+    expect(readme).not.toContain('Cause');
+    expect(readme).not.toContain('Blocked, only part');
+    expect(readme).toContain('  Coverage         only part of the scan was analysed');
+    expect(readme).toContain('Terrain verdict    Blocked (99% of the ground surface is interpolated, not measured); also, only part of the scan was analysed');
+  });
+
+  it('keeps the surface grade as the reason on a Preview surface that read part of the scan', () => {
+    const readme = textOf(buildFlowPulsePackage(runOf(), {
+      basename: 'flow', terrainCaveat: flowTerrainCaveat({ readiness: 'previewOnly', interpolatedOfSurfaceRatio: 0.4 }, true)!,
+    }), 'flow-README.txt');
+    expect(readme).not.toContain('Cause');
+    expect(readme).not.toContain('Preview, only part');
+    expect(readme).toContain('Terrain verdict    Preview (40% of the ground surface is interpolated, not measured); also, only part of the scan was analysed');
+  });
+
   it('carries no banner for a usable surface', () => {
     const readme = textOf(buildFlowPulsePackage(runOf(), { basename: 'flow' }), 'flow-README.txt');
     expect(readme).not.toContain('NOT USABLE');
@@ -348,6 +404,52 @@ describe('README figures are rounded', () => {
     const readme = textOf(buildFlowPulsePackage(r, { basename: 'flow' }), 'flow-README.txt');
     expect(readme).not.toMatch(/\d\.\d{4,}/);
     expect(readme).toMatch(/Cell size\s+0\.3 m/);
+  });
+});
+
+/** A dome: every border cell is level and drains off the grid, so no drainage enters from the survey edge. */
+const domeDtm = () => dtmOf([
+  [0, 0, 0, 0, 0],
+  [0, 1, 1, 1, 0],
+  [0, 1, 2, 1, 0],
+  [0, 1, 1, 1, 0],
+  [0, 0, 0, 0, 0],
+]);
+
+describe('the largest contributing area carries its lower bound', () => {
+  const areaLine = (zip: Uint8Array) => textOf(zip, 'flow-README.txt').split('\n').find((l) => l.includes('Largest contributing area'));
+  const summaryRow = (zip: Uint8Array, key: string) => textOf(zip, 'flow-summary.csv').split('\n').find((l) => l.startsWith(`${key},`));
+
+  it('reads "at least" in the README and true in summary.csv when the largest drainage reaches the survey edge', () => {
+    // The bowl's rim drains inward, so ground outside the survey may also drain to its outlet.
+    const zip = buildFlowPulsePackage(runOf({ conditioning: 'priority-flood' }), { basename: 'flow' });
+    expect(areaLine(zip)).toBe('  Largest contributing area   at least 25 m2 (reaches the survey edge)');
+    expect(summaryRow(zip, 'maxContributingAreaM2')).toBe('maxContributingAreaM2,25');
+    expect(summaryRow(zip, 'maxContributingAreaIsLowerBound')).toBe('maxContributingAreaIsLowerBound,true');
+  });
+
+  it('keeps the figure plain and writes false when the largest drainage stays inside the survey', () => {
+    const r = runFlowPulse(domeDtm(), projected, params(), identity);
+    if (!r.ok) throw new Error(`fixture run refused: ${r.code}`);
+    const zip = buildFlowPulsePackage(r, { basename: 'flow' });
+    expect(areaLine(zip)).toBe('  Largest contributing area   3 m2');
+    expect(summaryRow(zip, 'maxContributingAreaIsLowerBound')).toBe('maxContributingAreaIsLowerBound,false');
+  });
+
+  it('lists the edge-contamination step in the manifest of a package with no path or catchment', () => {
+    const r = runFlowPulse(domeDtm(), projected, params(), identity);
+    if (!r.ok) throw new Error(`fixture run refused: ${r.code}`);
+    const zip = buildFlowPulsePackage(r, { basename: 'flow' });
+    expect(textOf(zip, 'flow-processing-manifest.json')).toContain('olv.simulation.terrain-flow.edge-contamination@1');
+  });
+
+  it('leaves the bound empty when the area is withheld', () => {
+    const r = runFlowPulse(bowlDtm(), { ...projected, resolved: false }, params(), identity);
+    if (!r.ok) throw new Error(`fixture run refused: ${r.code}`);
+    const zip = buildFlowPulsePackage(r, { basename: 'flow' });
+    expect(areaLine(zip)).toBe('  Largest contributing area   withheld (horizontal scale unresolved)');
+    expect(summaryRow(zip, 'maxContributingAreaM2')).toBe('maxContributingAreaM2,');
+    expect(summaryRow(zip, 'maxContributingAreaIsLowerBound')).toBe('maxContributingAreaIsLowerBound,');
   });
 });
 

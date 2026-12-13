@@ -758,9 +758,9 @@ export function planE57Decode(input: E57DecodePlanInput): E57DecodePlan {
 export function e57TooLargeMessage(name: string, plan: E57DecodePlan): string {
   return (
     `${name} is too large for this device's memory. Reading it needs about ` +
-    `${formatByteSize(plan.fullDecodeEstimateBytes)} — an E57 decode holds the file, a ` +
+    `${formatByteSize(plan.fullDecodeEstimateBytes)}: an E57 decode holds the file, a ` +
     `checksum-stripped copy of it, and one Float64 column per attribute per scan all at ` +
-    `once — against a ${formatByteSize(plan.ceilingBytes)} budget for this device. ` +
+    `once: against a ${formatByteSize(plan.ceilingBytes)} budget for this device. ` +
     `Sampling it down far enough to fit would leave too few points to be worth showing. ` +
     `Convert it to COPC or EPT (PDAL or untwine) and open that instead: those stream ` +
     `rather than decoding the whole file.`

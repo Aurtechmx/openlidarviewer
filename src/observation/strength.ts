@@ -35,7 +35,8 @@ import {
   stepOverlapsAnyWindow,
   traverseVoxelSteps,
   clipRayToDomain,
-  packVoxelKey,
+  packVoxelKeyInGrid,
+  domainGrid,
   resolveRayReturnRanges,
   type ObservationDomain,
 } from './ledger';
@@ -115,7 +116,9 @@ export interface StrengthHitSample {
 type Vec3 = readonly [number, number, number];
 
 function normalizeDirection(dx: number, dy: number, dz: number): Vec3 | null {
-  const len = Math.hypot(dx, dy, dz);
+  // Math.sqrt is correctly rounded on every engine; Math.hypot is not
+  // required to be, and V8 and JavaScriptCore differ in its last bit.
+  const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
   if (!(len > 0) || !Number.isFinite(len)) return null;
   return [dx / len, dy / len, dz / len];
 }
@@ -164,6 +167,7 @@ export function accumulateStrengthHitSamples(
   returnCounts?: Uint16Array,
 ): readonly { readonly key: number; readonly sample: StrengthHitSample }[] {
   const n = chunk.originIndex.length;
+  const grid = { ...domainGrid(domain, voxelEdge), nx: gridNx, ny: gridNy };
   if (returnTable !== undefined && (returnCounts === undefined || returnCounts.length !== n)) {
     throw new Error('accumulateStrengthHitSamples: a chunk with a returnTable needs a matching returnCounts array (one entry per ray)');
   }
@@ -183,7 +187,7 @@ export function accumulateStrengthHitSamples(
     for (const step of steps) {
       if (!stepOverlapsAnyWindow(step, windows)) continue;
       const overlapIndex = windows.findIndex((w) => step.tEnter < w.hi && step.tLeave > w.lo);
-      const key = packVoxelKey(step.ix, step.iy, step.iz, gridNx, gridNy);
+      const key = packVoxelKeyInGrid(step.ix, step.iy, step.iz, grid);
       out.push({ key, sample: { sourceIndex, direction, range: ranges[overlapIndex]! } });
     }
   }
@@ -282,7 +286,10 @@ export function computeStrengthComponents(
     }
   }
   const n = samples.length;
-  const meanNorm = Math.hypot(sx / n, sy / n, sz / n);
+  const mx = sx / n;
+  const my = sy / n;
+  const mz = sz / n;
+  const meanNorm = Math.sqrt(mx * mx + my * my + mz * mz); // not Math.hypot: engine-independent rounding
   const angularSpread = Math.min(1, Math.max(0, 1 - meanNorm));
   const rangeFit = inBand / n;
   const incidence = normal === null ? Number.NaN : medianCosine(cosines);

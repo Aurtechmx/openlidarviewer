@@ -24,10 +24,21 @@ export interface ActiveToolViewer {
   readonly measureMode: boolean;
   readonly inspectMode: boolean;
   readonly annotateMode: boolean;
-  readonly measure: { readonly kind: string; firstVertexForClose(): unknown; finishCurrent(): void };
+  /** The live probe: a hover readout that keeps navigation live. */
+  readonly probeMode?: boolean;
+  /** Paused so the view can move (hold Space, or the pill's Move view). */
+  readonly toolPaused?: boolean;
+  readonly measure: {
+    readonly kind: string; readonly drafting?: boolean; readonly draftPointCount?: number;
+    firstVertexForClose(): unknown; finishCurrent(): void;
+    /** Clear an open draft and keep the tool; false with none (the first Esc). */
+    dropDraft?(): boolean;
+  };
   setMeasureMode(on: boolean): void;
   setInspectMode(on: boolean): void;
   setAnnotateMode(on: boolean): void;
+  setProbeMode?(on: boolean): void;
+  setToolPaused?(paused: boolean): void;
 }
 
 /** What the pointer is doing for each measurement kind. */
@@ -43,7 +54,8 @@ const MEASURE_LABEL: Record<string, string> = {
   volume: 'Measuring volume',
 };
 
-export interface ArmedLasso { readonly key: string; readonly label: string; cancel(): void }
+/** `pausable`: the viewer owns this lasso's mode, so Move view can pause it. */
+interface ArmedLasso { readonly key: string; readonly label: string; cancel(): void; readonly pausable?: boolean }
 
 export interface ActiveToolInputs {
   viewer: ActiveToolViewer | null;
@@ -56,29 +68,41 @@ export interface ActiveToolInputs {
 /** The pill's snapshot, read from the controllers. Pure. */
 export function readActiveTool({ viewer: v, lasso }: ActiveToolInputs): ActiveToolSnapshot {
   const chips: string[] = [];
-  if (lasso) return { mode: { key: lasso.key, label: lasso.label, cancel: () => lasso.cancel() }, chips };
+  // Move view: the viewer's own pause, the one hold-Space uses.
+  const pause = v?.setToolPaused ? { paused: v.toolPaused === true, setPaused: (on: boolean) => v.setToolPaused?.(on) } : {};
+  if (lasso) return { mode: { key: lasso.key, label: lasso.label, cancel: () => lasso.cancel(), ...(lasso.pausable ? pause : {}) }, chips };
   if (!v) return { mode: null, chips };
   if (v.measureMode) {
-    const kind = v.measure.kind;
+    const m = v.measure;
+    const kind = m.kind;
     // The controller's own readiness: a polygon-type draft with enough
     // vertices to close (the same test its Finish polygon button uses).
-    const canFinish = v.measure.firstVertexForClose() !== null;
+    const canFinish = m.firstVertexForClose() !== null;
+    const n = m.draftPointCount ?? 0;
+    // With a draft open, Cancel clears it first, as the first Esc does.
+    const clears = m.drafting === true && typeof m.dropDraft === 'function';
     return {
       mode: {
         key: `measure:${kind}`,
         label: MEASURE_LABEL[kind] ?? 'Measuring',
-        finish: canFinish ? () => v.measure.finishCurrent() : null,
-        cancel: () => v.setMeasureMode(false),
+        detail: n > 0 ? `${n} point${n === 1 ? '' : 's'}` : undefined,
+        finish: canFinish ? () => m.finishCurrent() : null,
+        cancel: () => { if (!(clears && m.dropDraft?.())) v.setMeasureMode(false); },
+        cancelLabel: clears ? 'Clear draft' : undefined,
+        ...pause,
       },
       chips,
     };
   }
   if (v.annotateMode) {
-    return { mode: { key: 'annotate', label: 'Adding annotation', cancel: () => v.setAnnotateMode(false) }, chips };
+    return { mode: { key: 'annotate', label: 'Adding annotation', cancel: () => v.setAnnotateMode(false), ...pause }, chips };
   }
   if (v.inspectMode) {
-    return { mode: { key: 'inspect', label: 'Inspecting points', cancel: () => v.setInspectMode(false) }, chips };
+    return { mode: { key: 'inspect', label: 'Inspecting points', cancel: () => v.setInspectMode(false), ...pause }, chips };
   }
+  // The probe reads the point under a hovering pointer and leaves navigation
+  // live, so it has no pause; Cancel is its way out where there is no Esc.
+  if (v.probeMode && v.setProbeMode) return { mode: { key: 'probe', label: 'Reading points on hover', cancel: () => v.setProbeMode?.(false) }, chips };
   return { mode: null, chips };
 }
 
@@ -89,6 +113,8 @@ export interface ActiveToolWiringDeps {
   lasso?: () => ArmedLasso | null;
   /** The stage overlay the pill floats in. */
   mount: HTMLElement;
+  /** Told whenever the pill starts or stops showing Move view, so the hold-Space prompt is not shown twice. */
+  onMoveView?: (offered: boolean) => void;
   /** The tools' hint bars, observed for mode, kind and draft changes. */
   watch: readonly HTMLElement[];
   doc?: Pick<Document, 'addEventListener' | 'removeEventListener'>;
@@ -143,10 +169,14 @@ export function wireActiveToolIndicator(d: ActiveToolWiringDeps): ActiveToolWiri
       setClass('olv-ati-settled', true);
     });
   };
+  let moveOffered = false;
   const refresh = (): void => {
     const was = !pill.hidden;
-    indicator.update(readActiveTool({ viewer: d.viewer(), lasso: d.lasso?.() ?? null }));
+    const snapshot = readActiveTool({ viewer: d.viewer(), lasso: d.lasso?.() ?? null });
+    indicator.update(snapshot);
     const shown = !pill.hidden;
+    const offered = shown && !!snapshot.mode?.setPaused;
+    if (offered !== moveOffered) { moveOffered = offered; d.onMoveView?.(offered); }
     // A fresh entrance (however the pill was hidden) starts unsettled.
     if (shown && !was) settle(false);
     settle(shown);
@@ -165,6 +195,10 @@ export function wireActiveToolIndicator(d: ActiveToolWiringDeps): ActiveToolWiri
   const doc = d.doc ?? document;
   const events = ['click', 'change', 'keyup'] as const;
   for (const t of events) doc.addEventListener(t, later, true);
+  // Holding Space pauses the tool in the window's keydown handler, which runs
+  // after this capture listener and its microtasks: read once that is done.
+  const afterKeydown = (): void => { setTimeout(later, 0); };
+  doc.addEventListener('keydown', afterKeydown, true);
 
   const win = typeof window === 'undefined' ? null : window;
   const onResize = (): void => placeActiveToolPill(indicator.element, d.mount);
@@ -188,7 +222,9 @@ export function wireActiveToolIndicator(d: ActiveToolWiringDeps): ActiveToolWiri
       win?.removeEventListener('resize', onResize);
       seat();
       settle(false);
+      if (moveOffered) { moveOffered = false; d.onMoveView?.(false); }
       for (const t of events) doc.removeEventListener(t, later, true);
+      doc.removeEventListener('keydown', afterKeydown, true);
       indicator.dispose();
       indicator.element.remove();
     },

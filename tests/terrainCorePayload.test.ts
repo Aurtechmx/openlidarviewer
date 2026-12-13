@@ -96,6 +96,39 @@ describe('terrain core payload', () => {
     expect(encodeTerrainCore({ ...core, crs: new Date() } as unknown as TerrainCore)).toBeNull();
   });
 
+  it('is at least version 7, so a core cached before the strict interval gate misses', () => {
+    // The gate, the quality verdict and the hold-out record are baked into the
+    // core. A version-6 core would bring back the gate that counted a level on
+    // the lowest point and the RMSE reason without its unit.
+    expect(TERRAIN_CORE_PAYLOAD_VERSION).toBeGreaterThanOrEqual(7);
+  });
+
+  it('is at least version 8, so a core cached before its hold-out named the residual unit misses', () => {
+    // A version-7 core restored from the persistent cache has no residualUnit,
+    // so its Validation.json would say "unknown" on a scan whose figures are
+    // metres.
+    expect(TERRAIN_CORE_PAYLOAD_VERSION).toBeGreaterThanOrEqual(8);
+    const bytes = encodeTerrainCore(core)!;
+    const hlen = new DataView(bytes.buffer).getUint32(0, true);
+    const header = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + hlen)));
+    header.format = 7;
+    const h2 = new TextEncoder().encode(JSON.stringify(header));
+    const out = new Uint8Array(4 + h2.byteLength + (bytes.byteLength - 4 - hlen));
+    new DataView(out.buffer).setUint32(0, h2.byteLength, true);
+    out.set(h2, 4);
+    out.set(bytes.subarray(4 + hlen), 4 + h2.byteLength);
+    expect(decodeTerrainCore(out)).toEqual({ failure: 'format-mismatch' });
+  });
+
+  it('a restored core keeps the unit of its hold-out residuals', () => {
+    expect(core.validation.residualUnit).toBe('m');
+    const back = (decodeTerrainCore(encodeTerrainCore(core)!) as { core: TerrainCore }).core;
+    expect(back.validation.residualUnit).toBe('m');
+    const sourceZ = { ...core, validation: { ...core.validation, residualUnit: 'source-z' as const } };
+    const back2 = (decodeTerrainCore(encodeTerrainCore(sourceZ)!) as { core: TerrainCore }).core;
+    expect(back2.validation.residualUnit).toBe('source-z');
+  });
+
   it('misses a payload of another format version instead of guessing', () => {
     const bytes = encodeTerrainCore(core)!;
     const hlen = new DataView(bytes.buffer).getUint32(0, true);

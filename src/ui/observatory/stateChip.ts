@@ -43,7 +43,7 @@ const BASIS_CHIPS: Readonly<Record<ObservatoryBasis, ChipSpec>> = {
   sampled: { glyph: '▣', word: 'SAMPLED', tip: 'A stride or threshold skipped some records; skipped voxels read NOT_READ, never SURFACE or OBSERVED_EMPTY.' },
 };
 
-const SUGGESTED_STATION_CHIP: ChipSpec = { glyph: '☆', word: 'SUGGESTED STATION', tip: 'A candidate next station — not observed, never entered into the evidence ledger.' };
+const SUGGESTED_STATION_CHIP: ChipSpec = { glyph: '☆', word: 'SUGGESTED STATION', tip: 'A candidate next station: not observed, never entered into the evidence ledger.' };
 
 export function originChip(status: ObservationOriginStatus): HTMLSpanElement {
   const spec = ORIGIN_CHIPS[status];

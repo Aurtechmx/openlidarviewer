@@ -96,7 +96,7 @@ const PRESETS: ReadonlyArray<RgbAppearancePreset> = [
   {
     id: 'natural',
     label: 'Natural',
-    description: 'Identity — show scan RGB as captured.',
+    description: 'Identity: show scan RGB as captured.',
     settings: { exposure: 1, contrast: 1, saturation: 1, gamma: 1, temperature: 0, tint: 0 },
   },
   {
@@ -121,7 +121,7 @@ const PRESETS: ReadonlyArray<RgbAppearancePreset> = [
   {
     id: 'drone-rgb',
     label: 'Drone RGB',
-    description: 'Aerial mapping defaults — gentle warmth corrects the blue cast of high-altitude flights, mild contrast lift, clarified shadows.',
+    description: 'Aerial mapping defaults: gentle warmth corrects the blue cast of high-altitude flights, mild contrast lift, clarified shadows.',
     settings: { exposure: 1.05, contrast: 1.15, saturation: 1.05, gamma: 1.0, temperature: 0.1, tint: 0 },
   },
   {
@@ -133,7 +133,7 @@ const PRESETS: ReadonlyArray<RgbAppearancePreset> = [
   {
     id: 'infrastructure',
     label: 'Infrastructure',
-    description: 'Buildings, towers, utilities — strong contrast surfaces edges, neutral white balance keeps brick / concrete tones accurate.',
+    description: 'Buildings, towers, utilities: strong contrast surfaces edges, neutral white balance keeps brick / concrete tones accurate.',
     settings: { exposure: 1.0, contrast: 1.35, saturation: 0.95, gamma: 0.95, temperature: 0, tint: 0 },
   },
   // v0.3.7 final-polish "best appearance" bundle. The Inspector pairs
@@ -142,7 +142,7 @@ const PRESETS: ReadonlyArray<RgbAppearancePreset> = [
   {
     id: 'photoreal-rgb',
     label: 'Photoreal RGB',
-    description: 'Photoreal one-click bundle — gentle exposure lift, mild gamma curve, light contrast and saturation boost. Pairs with EDL Subtle + Studio Dark for the documented release-default look.',
+    description: 'Gentle exposure lift, mild gamma curve, light contrast and saturation boost. Pairs with EDL Subtle + Studio Dark.',
     settings: { exposure: 1.15, contrast: 1.12, saturation: 1.08, gamma: 1.10, temperature: 0, tint: 0 },
   },
 ];
@@ -235,11 +235,10 @@ export function applyRgbAppearance(
   // the magenta-green axis is single-knob controllable.
   // Max swing is ±25% per channel — gentle enough that a full slider
   // shifts white balance noticeably without destroying neutrality.
-  // Tint was originally ±15 % per channel — bumped to ±25 % so a full
-  // tint drag produces the same magnitude of visual shift as a full
-  // temperature drag (users reported tint "doesn't do anything" even
-  // when the maths was running correctly — the gain was just too soft
-  // to register against streaming COPC's tone-mapped surface).
+  // Tint is ±25 % per channel so a full tint drag produces the same
+  // magnitude of visual shift as a full temperature drag. At ±15 % the
+  // gain is too soft to register against streaming COPC's tone-mapped
+  // surface.
   const tempGainR = 1 + 0.25 * temperature;
   const tempGainB = 1 - 0.25 * temperature;
   const tintGainR = 1 + 0.25 * tint;

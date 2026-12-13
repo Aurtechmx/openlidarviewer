@@ -34,6 +34,7 @@ export class FakeEl {
     this.tagName = tagName;
   }
 
+  focus(): void {}
   set textContent(v: string) {
     this._text = v;
   }

@@ -54,3 +54,15 @@ describe('QaService.gateFor — products fail independently', () => {
     expect(svc.worst()).toBe('pass');
   });
 });
+
+describe('terrain readiness wording', () => {
+  it('states class 2 is in the file without claiming the run trusts it', async () => {
+    const { runQaChecks } = await import('../src/qa/qaChecks');
+    const { deriveScanFacts } = await import('../src/process/scanFacts');
+    const f = deriveScanFacts({ classification: 'full', classificationProvenance: 'producer', groundClassified: true });
+    const c = runQaChecks(f).find((x) => x.id === 'TERRAIN_READINESS')!;
+    expect(c.status).toBe('pass');
+    expect(c.reason).not.toMatch(/Trusted/);
+    expect(c.reason).toMatch(/SMRF filter/);
+  });
+});

@@ -58,7 +58,7 @@ export async function planOutOfCore(
       pointCount: header.pointCount,
       recordLength: header.pointDataRecordLength,
       chunkCount: null,
-      reason: 'Uncompressed LAS — bounded, randomly-addressable record slices.',
+      reason: 'Uncompressed LAS: bounded, randomly-addressable record slices.',
     };
   }
 
@@ -70,7 +70,7 @@ export async function planOutOfCore(
       pointCount: header.pointCount,
       recordLength: null,
       chunkCount: table.chunks.length,
-      reason: `Chunked LAZ (compressor ${table.compressor}) — ${table.chunks.length} independently-decodable chunks.`,
+      reason: `Chunked LAZ (compressor ${table.compressor}): ${table.chunks.length} independently-decodable chunks.`,
     };
   }
 
@@ -80,6 +80,6 @@ export async function planOutOfCore(
     pointCount: header.pointCount,
     recordLength: null,
     chunkCount: null,
-    reason: `LAZ without a usable chunk table (${table.reason}) — safe whole-file fallback.`,
+    reason: `LAZ without a usable chunk table (${table.reason}): safe whole-file fallback.`,
   };
 }

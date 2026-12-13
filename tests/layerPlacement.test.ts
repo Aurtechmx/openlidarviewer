@@ -161,13 +161,19 @@ describe('contributorsShareOneOrigin', () => {
     ])).toBe(false);
   });
 
-  it('is false for a single PLACED contributor, whose surface is in the project frame', () => {
-    // One visible placed layer beside a hidden anchor: the origins trivially
-    // agree (there is one), but the gather folded the placement in, so the
-    // surface sits at sourceOrigin + sourceToProject, not at sourceOrigin.
-    // Anchoring the export at sourceOrigin shifted every coordinate by 1 km.
+  it('is true for a single PLACED contributor, anchored at its origin less its placement', () => {
+    // A scan left on its own after the scan that set the project origin was
+    // closed: its surface is in the project frame, one translation from its
+    // own origin, so the export is anchored at the project origin.
     expect(contributorsShareOneOrigin([
       { placement: placed, cloud: { sourceOrigin: O } },
+    ])).toBe(true);
+  });
+
+  it('is false for a placed contributor read with another at the same origin', () => {
+    expect(contributorsShareOneOrigin([
+      { placement: placed, cloud: { sourceOrigin: O } },
+      { placement: null, cloud: { sourceOrigin: O } },
     ])).toBe(false);
   });
 

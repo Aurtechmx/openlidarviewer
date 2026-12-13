@@ -23,8 +23,17 @@ function resultStub(over: {
   intervalM?: number | null; gateOptions?: { intervalM: number; supported: boolean; reason: string }[];
   reasons?: string[]; rmse?: number; gateWarnings?: string[];
   verticalScaleResolved?: boolean;
+  dtmCellSize?: number; cellUnitToMetres?: number | null;
+  cellMetresXY?: { x: number; y: number }; horizontalScaleResolved?: boolean;
 }): AnalyseContoursResult {
   return {
+    // The grid the deliverable is built on, in the scan's horizontal unit.
+    dtm: {
+      cellSizeM: over.dtmCellSize ?? 0.25, cols: 40, rows: 25,
+      cellUnitToMetres: 'cellUnitToMetres' in over ? over.cellUnitToMetres : 1,
+      ...(over.cellMetresXY ? { cellMetresXY: over.cellMetresXY } : {}),
+    },
+    horizontalScaleResolved: over.horizontalScaleResolved ?? true,
     cellStatusTally: {
       measured: over.measured ?? 800, interpolated: over.interpolated ?? 150,
       empty: over.empty ?? 50,
@@ -78,6 +87,51 @@ describe('buildContourReviewSummary', () => {
     expect(grid.rationale).toContain('spacing rationale');
   });
 
+  it('shows the grid the deliverable is built on, not the recommendation', () => {
+    // The Studio has no grid control, so a recommended 5 m grid is never used.
+    const s = buildContourReviewSummary(
+      resultStub({ cellSizeM: 5, dtmCellSize: 1.55859375, reasons: ['Recommended grid 5 m: point spacing.'] }),
+      metreInput(AVAILABLE),
+    );
+    const grid = s.rows.find((r) => r.key === 'grid')!;
+    expect(grid.value).toBe('1.559 m · in use');
+    expect(grid.rationale[0]).toBe('The deliverable is built on 40 × 25 cells of 1.559 m.');
+    expect(grid.rationale).toContain('The recommendation is advice. Contour Studio does not change the grid.');
+    expect(grid.rationale).toContain('Recommended grid 5 m: point spacing.');
+  });
+
+  it('writes a foot grid in feet with its metre size, and an unverified unit as such', () => {
+    const ft = buildContourReviewSummary(
+      resultStub({ cellSizeM: 10, dtmCellSize: 18.16141, cellUnitToMetres: 0.3048 }),
+      metreInput(AVAILABLE),
+    ).rows.find((r) => r.key === 'grid')!;
+    expect(ft.value).toBe('18.161 ft (5.536 m) · in use');
+    const unknown = buildContourReviewSummary(
+      resultStub({ dtmCellSize: 2, cellUnitToMetres: null }),
+      metreInput(AVAILABLE),
+    ).rows.find((r) => r.key === 'grid')!;
+    expect(unknown.value).toBe('2 (units unverified) · in use');
+    expect(unknown.confidence).toBe('low');
+  });
+
+  it('writes a geographic grid in degrees with its ground size', () => {
+    // A geographic grid has no metre factor, and its cell is a small number of
+    // degrees that must not round to "0".
+    const geo = buildContourReviewSummary(
+      resultStub({ dtmCellSize: 0.00001, cellUnitToMetres: null, cellMetresXY: { x: 0.7802, y: 1.1116 } }),
+      metreInput(AVAILABLE),
+    ).rows.find((r) => r.key === 'grid')!;
+    expect(geo.value).toBe('0.00001° (about 0.78 × 1.112 m) · in use');
+    expect(geo.rationale[0]).toBe('The deliverable is built on 40 × 25 cells of 0.00001° (about 0.78 × 1.112 m).');
+    expect(geo.confidence).toBe('high');
+    // An unresolved frame keeps the unverified mark even with a nominal size.
+    const unresolved = buildContourReviewSummary(
+      resultStub({ dtmCellSize: 2, cellUnitToMetres: null, cellMetresXY: { x: 2, y: 2 }, horizontalScaleResolved: false }),
+      metreInput(AVAILABLE),
+    ).rows.find((r) => r.key === 'grid')!;
+    expect(unresolved.value).toBe('2 (units unverified) · in use');
+  });
+
   it('does not caption the validation RMSE metres on an unresolved vertical scale', () => {
     // `holdoutRmse` scales residuals by verticalUnitToMetres and falls back to
     // an inert 1, so on a frame that resolved no vertical scale this figure is
@@ -108,21 +162,19 @@ describe('buildContourReviewSummary', () => {
     expect(interval.value).not.toMatch(/\bm\b/); // no fabricated metre unit
   });
 
-  it('interval row is cartographic-only when the gate refused but the grid suggests a metre interval', () => {
-    // Regression: gate.recommendedM null (interval gate refused any metric
-    // interval) but grid.contourIntervalM is a valid 0.5 m fallback on a
-    // projected metre CRS with a known unit. The review must not label the
-    // grid fallback "supported (internal)" — support the gate refused cannot
-    // be reasserted from a geometry-only suggestion.
+  it('interval row does not name the grid suggestion when the gate refused every interval', () => {
+    // gate.recommendedM null and no interval chosen: nothing was drawn, so the
+    // grid recommender's 0.5 m is not an interval in use and is not reviewed
+    // as one.
     const s = buildContourReviewSummary(
       resultStub({ recommendedM: null, contourIntervalM: 0.5 }),
       metreInput(AVAILABLE),
     );
     const interval = s.rows.find((r) => r.key === 'interval')!;
-    expect(interval.value).toContain('0.5 m');
-    expect(interval.value).toContain('cartographic-only');
-    expect(interval.value).not.toContain('supported (internal)');
-    expect(interval.confidence).toBe('medium');
+    expect(interval.value).toBe('none supportable');
+    expect(interval.value).not.toContain('0.5');
+    expect(interval.rationale.join(' ')).not.toContain('gate-evaluated');
+    expect(interval.confidence).toBe('low');
   });
 
   it('interval row reports none when nothing is supportable', () => {
@@ -206,11 +258,21 @@ describe('ground source provenance', () => {
   const sourceRow = (groundIsDerived: boolean) =>
     buildContourReviewSummary(resultStub({}), { ...metreInput(AVAILABLE), groundIsDerived }).rows.find((r) => r.key === 'source')!;
 
-  it('says derived when the classification was derived by the viewer', () => {
+  it('says the ground is not confirmed when the run cannot vouch for it', () => {
     const row = sourceRow(true);
-    expect(row.value).toMatch(/derived/i);
+    expect(row.value).toBe('Ground not confirmed as the producer’s');
     expect(row.value).not.toMatch(/^Classified ground$/);
-    expect(row.rationale.join(' ')).toMatch(/not from the source file|derived/i);
+    expect(row.rationale.join(' ')).toContain('Ground is not confirmed as the producer’s class 2 as delivered.');
+  });
+
+  it('claims neither a classifier nor a source other than the file', () => {
+    // The flag also holds for streamed, drawn-area or hand-edited class 2,
+    // where no classifier ran and the ground did come from the file.
+    const row = sourceRow(true);
+    for (const text of [row.value, ...row.rationale]) {
+      expect(text).not.toMatch(/classifier/i);
+      expect(text).not.toMatch(/not from the source file|not read from the source file/i);
+    }
   });
 
   it('says classified only when the source file carried the classification', () => {
@@ -287,12 +349,28 @@ describe('the validation row will not caption a residual "m" on an unverified fr
     const input: ContourReviewInput = { ...metreInput(EXPLORATORY), verticalUnit: unknownUnit() };
     const s = buildContourReviewSummary(resultStub({ rmse: 0.715 }), input);
     const validation = s.rows.find((r) => r.key === 'validation')!;
-    expect(validation.value).toContain('0.715 source Z units');
-    expect(validation.value).not.toMatch(/0\.715 m\b/);
+    expect(validation.value).toContain(`${(0.715).toFixed(2)} source Z units`);
+    expect(validation.value).not.toMatch(/0\.7\d m\b/);
   });
 
   it('says metres when both the analysis and the studio frame resolved one', () => {
     const s = buildContourReviewSummary(resultStub({ rmse: 0.715 }), metreInput(AVAILABLE));
-    expect(s.rows.find((r) => r.key === 'validation')!.value).toContain('0.715 m');
+    expect(s.rows.find((r) => r.key === 'validation')!.value).toContain(`${(0.715).toFixed(2)} m`);
+  });
+});
+
+describe('the validation row labels each RMSE by the test that produced it', () => {
+  it('shows the blocked spatial-CV RMSE as the spatial figure and the hold-out as random', () => {
+    const r = resultStub({ rmse: 0.0484 }) as unknown as Record<string, unknown>;
+    r.blockedAccuracy = { rmse: 0.207, n: 400, ciStatus: 'computed', ciUnavailableReason: null, ciLow: 0.185, ciHigh: 0.234, ciLevel: 0.95 };
+    const row = buildContourReviewSummary(r as unknown as AnalyseContoursResult, metreInput(AVAILABLE)).rows.find((x) => x.key === 'validation')!;
+    expect(row.value).toBe('Blocked RMSE (spatial CV) 0.21 m (95% CI 0.18 m-0.23 m) · Random hold-out RMSEz 0.05 m');
+    expect(row.value).not.toContain('Spatial internal');
+  });
+
+  it('never calls the hold-out figure spatial when no blocked pass ran', () => {
+    const row = buildContourReviewSummary(resultStub({ rmse: 0.0484 }), metreInput(AVAILABLE)).rows.find((x) => x.key === 'validation')!;
+    expect(row.value).toBe('Random hold-out RMSEz 0.05 m · Blocked spatial CV not run');
+    expect(row.value.toLowerCase()).not.toContain('spatial internal');
   });
 });

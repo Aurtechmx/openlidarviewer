@@ -133,7 +133,7 @@ function kvValue(lines: readonly string[], key: string): string {
 
 // ── 1. the verdict matrix (hand-computed) ────────────────────────────────────
 
-describe('deriveReadiness — tier + reason matrix', () => {
+describe('deriveReadiness: tier + reason matrix', () => {
   it('Good surface + CRS + datum known ⇒ Ready with an empty reason', () => {
     const v = deriveReadiness({
       surfaceTier: 'Good', surfaceReason: 'fine', crsKnown: true, datumKnown: true,
@@ -164,7 +164,7 @@ describe('deriveReadiness — tier + reason matrix', () => {
       });
       expect(v.tier).toBe('Preview');
       expect(v.reason).toBe(
-        'surface quality is below export grade — validate before hand-off',
+        'surface quality is below export grade; validate before hand-off',
       );
     }
   });
@@ -174,31 +174,31 @@ describe('deriveReadiness — tier + reason matrix', () => {
       surfaceTier: 'Limited', surfaceReason: 'capped', crsKnown: false, datumKnown: true,
     });
     expect(v.reason).toBe(
-      'surface quality is below export grade; CRS unknown — validate before hand-off',
+      'surface quality is below export grade; CRS unknown; validate before hand-off',
     );
     const both = deriveReadiness({
       surfaceTier: 'Preview', surfaceReason: 'capped', crsKnown: false, datumKnown: false,
     });
     expect(both.reason).toBe(
-      'surface quality is below export grade; CRS unknown and vertical datum unknown — validate before hand-off',
+      'surface quality is below export grade; CRS unknown and vertical datum unknown; validate before hand-off',
     );
   });
 
   it('Blocked surface ⇒ Blocked, quoting the surface reason verbatim', () => {
     const v = deriveReadiness({
       surfaceTier: 'Blocked',
-      surfaceReason: 'No usable bare-earth surface — too little measured ground to contour.',
+      surfaceReason: 'No usable bare-earth surface: too little measured ground to contour.',
       crsKnown: true,
       datumKnown: true,
     });
     expect(v.tier).toBe('Blocked');
     expect(v.reason).toBe(
-      'No usable bare-earth surface — too little measured ground to contour.',
+      'No usable bare-earth surface: too little measured ground to contour.',
     );
   });
 });
 
-describe('deriveReadiness / productGradesFor — product grades', () => {
+describe('deriveReadiness / productGradesFor: product grades', () => {
   it('Ready ⇒ both classes good, no notes', () => {
     const g = productGradesFor('Good', 'Ready');
     expect(g.inspection).toEqual({ status: 'good', statusWord: 'Ready', glyph: '✓' });
@@ -215,7 +215,7 @@ describe('deriveReadiness / productGradesFor — product grades', () => {
   it('sub-Good surface at Preview ⇒ deliverables caution: preview-only note', () => {
     for (const surfaceTier of ['Preview', 'Limited'] as const) {
       const g = productGradesFor(surfaceTier, 'Preview');
-      expect(g.deliverable.note).toBe('preview only — additional validation recommended');
+      expect(g.deliverable.note).toBe('preview only: additional validation recommended');
     }
   });
 
@@ -239,10 +239,10 @@ describe('deriveReadiness / productGradesFor — product grades', () => {
   });
 });
 
-describe('productReasonFor — the per-product reason selection matrix', () => {
-  const SURFACE = 'Insufficient quality for reliable terrain products — 72% of the surface is interpolated.';
+describe('productReasonFor: the per-product reason selection matrix', () => {
+  const SURFACE = 'Insufficient quality for reliable terrain products: 72% of the surface is interpolated.';
   const EXPORT_GEOREF = 'CRS unknown and vertical datum unknown';
-  const EXPORT_SUBGOOD = 'surface quality is below export grade — validate before hand-off';
+  const EXPORT_SUBGOOD = 'surface quality is below export grade; validate before hand-off';
 
   it('good rows carry NO reason, in either class', () => {
     for (const productClass of ['inspection', 'deliverable'] as const) {
@@ -265,17 +265,17 @@ describe('productReasonFor — the per-product reason selection matrix', () => {
     expect(
       productReasonFor({
         status: 'blocked', productClass: 'inspection', surfaceTier: 'Blocked',
-        surfaceReason: 'No usable bare-earth surface — too little measured ground to contour.',
-        exportReason: 'No usable bare-earth surface — too little measured ground to contour.',
+        surfaceReason: 'No usable bare-earth surface: too little measured ground to contour.',
+        exportReason: 'No usable bare-earth surface: too little measured ground to contour.',
       }),
-    ).toBe('No usable bare-earth surface — too little measured ground to contour.');
+    ).toBe('No usable bare-earth surface: too little measured ground to contour.');
   });
 
   it('deliverable caution on a Good surface → the export reason naming the exact georef gap', () => {
     expect(
       productReasonFor({
         status: 'caution', productClass: 'deliverable', surfaceTier: 'Good',
-        surfaceReason: '100% measured ground — the surface passes the quality gate.',
+        surfaceReason: '100% measured ground: the surface passes the quality gate.',
         exportReason: EXPORT_GEOREF, note: 'georeferencing incomplete',
       }),
     ).toBe(EXPORT_GEOREF);
@@ -287,7 +287,7 @@ describe('productReasonFor — the per-product reason selection matrix', () => {
         productReasonFor({
           status: 'caution', productClass: 'deliverable', surfaceTier,
           surfaceReason: SURFACE, exportReason: EXPORT_SUBGOOD,
-          note: 'preview only — additional validation recommended',
+          note: 'preview only: additional validation recommended',
         }),
       ).toBe(SURFACE);
     }
@@ -304,13 +304,13 @@ describe('productReasonFor — the per-product reason selection matrix', () => {
     ).toBe('Too little coverage to form a surface.');
   });
 
-  it('falls back down the chain when richer strings are blank — note last, never undefined prose', () => {
+  it('falls back down the chain when richer strings are blank: note last, never undefined prose', () => {
     // No surface reason → export reason.
     expect(
       productReasonFor({
         status: 'caution', productClass: 'deliverable', surfaceTier: 'Limited',
         surfaceReason: '', exportReason: EXPORT_SUBGOOD,
-        note: 'preview only — additional validation recommended',
+        note: 'preview only: additional validation recommended',
       }),
     ).toBe(EXPORT_SUBGOOD);
     // Nothing but the row note → the note.
@@ -331,7 +331,7 @@ describe('productReasonFor — the per-product reason selection matrix', () => {
 });
 
 describe('vocabulary helpers', () => {
-  it('statusWordFor / glyphFor — the one grade → word/glyph table', () => {
+  it('statusWordFor / glyphFor: the one grade → word/glyph table', () => {
     expect(statusWordFor('good')).toBe('Ready');
     expect(statusWordFor('caution')).toBe('Preview');
     expect(statusWordFor('blocked')).toBe('Blocked');
@@ -340,14 +340,14 @@ describe('vocabulary helpers', () => {
     expect(glyphFor('blocked')).toBe('✕');
   });
 
-  it('readinessLine — "Tier — reason", or just the tier when Ready', () => {
+  it('readinessLine ("Tier) reason", or just the tier when Ready', () => {
     expect(readinessLine('Ready', '')).toBe('Ready');
     expect(readinessLine('Preview', 'vertical datum unknown')).toBe(
-      'Preview — vertical datum unknown',
+      'Preview: vertical datum unknown',
     );
   });
 
-  it('joinReasons — "a", "a and b", "a, b, and c"', () => {
+  it('joinReasons: "a", "a and b", "a, b, and c"', () => {
     expect(joinReasons(['a'])).toBe('a');
     expect(joinReasons(['a', 'b'])).toBe('a and b');
     expect(joinReasons(['a', 'b', 'c'])).toBe('a, b, and c');
@@ -356,12 +356,12 @@ describe('vocabulary helpers', () => {
 
 // ── 2. single-source contract ────────────────────────────────────────────────
 
-describe('single source — every consumer is a view over the engine output', () => {
+describe('single source: every consumer is a view over the engine output', () => {
   it('all consumers quote the engine verdict for a georef-gapped run (no parallel derivation)', () => {
     const result = noDatumResult();
     const expected = actualEngine.deriveReadiness({
       surfaceTier: 'Good',
-      surfaceReason: '100% measured ground — the surface passes the quality gate.',
+      surfaceReason: '100% measured ground: the surface passes the quality gate.',
       crsKnown: true,
       datumKnown: false,
     });
@@ -402,6 +402,7 @@ describe('single source — every consumer is a view over the engine output', ()
     const sentinel: ReadinessVerdict = {
       tier: 'Preview',
       reason: 'SENTINEL-REASON minted only by the engine',
+      gaps: ['datum'],
       productGrades: actualEngine.productGradesFor('Good', 'Preview'),
     };
     vi.mocked(deriveReadiness).mockReturnValue(sentinel);
@@ -422,14 +423,14 @@ describe('single source — every consumer is a view over the engine output', ()
     // Provenance (and through it every exporter stamp) prints the sentinel.
     const lines = provenanceLines(buildExportProvenance(result, OPTS));
     expect(kvValue(lines, 'Export readiness')).toBe(
-      'Preview — SENTINEL-REASON minted only by the engine',
+      'Preview: SENTINEL-REASON minted only by the engine',
     );
 
     // The Terrain Intelligence Report quotes it in both readiness rows.
     const report = buildTerrainReportContent(result, OPTS);
     const summary = report.sections.find((s) => s.title === 'Executive Summary')!;
     expect(summary.rows.find((r) => r.label === 'Export readiness')!.value).toBe(
-      'Preview — SENTINEL-REASON minted only by the engine',
+      'Preview: SENTINEL-REASON minted only by the engine',
     );
     const assessSection = report.sections.find((s) => s.title === 'Terrain Assessment')!;
     expect(assessSection.rows.find((r) => r.label === 'Export note')!.value).toBe(

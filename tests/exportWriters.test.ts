@@ -5,6 +5,8 @@
 import { describe, it, expect } from 'vitest';
 import { toGeoJSON, geojsonString } from '../src/terrain/contour/geojsonContours';
 import { svgContours } from '../src/terrain/contour/svgContours';
+import { svgContoursStyled } from '../src/terrain/contour/svgContoursStyled';
+import { sheetTokens } from '../src/export/sheetKit/tokens';
 import { dxfContours } from '../src/terrain/contour/dxfContours';
 import type {
   ContourFeature,
@@ -71,6 +73,7 @@ function model(features: ContourFeature[], crs: string | null = 'EPSG:32610'): C
   return {
     features,
     crs,
+    verticalUnitToMetres: 1,
     verticalDatum: 'EPSG:5703',
     intervalM: 1,
     contourStyle: 'smooth',
@@ -206,6 +209,26 @@ describe('svgContours', () => {
     expect(svg).toContain('site- -a- - -b-');
   });
 
+  it('drops XML-illegal control characters from the title and provenance in every SVG style', () => {
+    // XML 1.0 forbids these code points even when escaped, so one stray byte in
+    // a CRS name or a source label would make the whole SVG unreadable.
+    const prov = { ...PROV, source: 'site\u0001a', horizontalCrs: 'WGS 84\u001b / UTM\uffff', verticalDatum: 'NAVD88\u000b' };
+    const m = model([feat('solid', [[0, 0], [10, 0]], 10, true)], 'WGS 84\u001b / UTM\uffff');
+    const outputs = [
+      svgContours(m, { provenance: prov }),
+      svgContoursStyled(m, { tokens: sheetTokens('light'), provenance: prov }),
+      svgContoursStyled(m, { tokens: sheetTokens('dark'), provenance: prov }),
+    ];
+    for (const svg of outputs) {
+      expect(svg).not.toMatch(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/);
+      expect(svg).toContain('sitea');
+      expect(svg).toContain('WGS 84 / UTM');
+      for (const body of [...svg.matchAll(/<!--([\s\S]*?)-->/g)].map((x) => x[1])) {
+        expect(body).not.toContain('--');
+      }
+    }
+  });
+
   it('labels the vertical RMSEz in metres even on a feet-unit sheet', () => {
     // rmseZM is metre-denominated (the *M contract; holdoutRmse scales by
     // verticalUnitToMetres), while unitLabel is the sheet's linear unit. A
@@ -218,8 +241,8 @@ describe('svgContours', () => {
       },
       unitLabel: 'ft',
     });
-    expect(svg).toContain('Vertical RMSEz: 0.10 m');
-    expect(svg).not.toContain('Vertical RMSEz: 0.10 ft');
+    expect(svg).toContain('Random hold-out RMSEz: 0.10 m');
+    expect(svg).not.toContain('Random hold-out RMSEz: 0.10 ft');
   });
 
   it('flips Y so larger world-Y maps nearer the top (smaller svg-Y)', () => {
@@ -248,7 +271,7 @@ describe('dxfContours', () => {
   it('is a well-formed minimal DXF (a 999 provenance comment then SECTION)', () => {
     // Leads with a group-code-999 comment (ignored by CAD readers) naming the
     // contour shape style, immediately followed by the first SECTION.
-    expect(dxf).toMatch(/^999\n[^\n]*\n0\nSECTION/);
+    expect(dxf).toMatch(/^(999\n[^\n]*\n)+0\nSECTION/);
     expect(dxf).toMatch(/\nENTITIES\n/);
     expect(dxf.trimEnd().endsWith('EOF')).toBe(true);
   });
@@ -338,8 +361,8 @@ describe('contour basis in every writer', () => {
 
   it('DXF: sparse intermediate ground on its own layer, interpolated and gap stay uncertain', () => {
     const dxf = dxfContours(split);
-    expect(dxf).toMatch(/\n0\nLAYER\n2\nCONTOUR_SPARSE\n/);
-    const layers = [...dxf.matchAll(/\n0\nLWPOLYLINE\n8\n(\w+)\n/g)].map((m) => m[1]);
+    expect(dxf).toMatch(/\n2\nCONTOUR_SPARSE\n70\n0\n62\n9\n/);
+    const layers = [...dxf.matchAll(/\n0\nLWPOLYLINE\n[^]*?\n8\n(\w+)\n/g)].map((m) => m[1]);
     expect(layers).toEqual(['CONTOUR_INTER', 'CONTOUR_SPARSE', 'CONTOUR_UNCERTAIN', 'CONTOUR_UNCERTAIN', 'CONTOUR_UNCERTAIN']);
   });
 });

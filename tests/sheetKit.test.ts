@@ -17,7 +17,7 @@ import {
 } from '../src/export/sheetKit/relief';
 import {
   drawDataBlock, drawScaleBar, drawNorthArrow, drawLegendRow, drawCoordinateTicks, drawFooter, drawSectionLabel,
-  drawPaper, wrapSheetText,
+  drawPaper, wrapSheetText, coordinateTickStep, placeCoordinateLabels,
 } from '../src/export/sheetKit/primitives';
 import { hillshade } from '../src/simulation/flowPulse/flowHillshade';
 import { scaleBarUnit } from '../src/render/measure/scaleBar';
@@ -277,6 +277,25 @@ describe('sheet furniture', () => {
     expect(spy.texts.map((x) => x.text)).toContain('2000');
   });
 
+  it('scale bar unit clears the last tick value', async () => {
+    for (const [scale, unit] of [[0.5, 'metre'], [1, 'metre'], [0.1, 'foot'], [0.05, 'foot']] as const) {
+      const { spy, f, page } = await sheet();
+      drawScaleBar(page, { scalePtPerWorld: scale, maxBarPt: 230, unitFor: (g: number) => scaleBarUnit(g, unit) }, 900, 300, sheetTokens('light'), f);
+      const last = spy.texts.at(-2)!, u = spy.texts.at(-1)!;
+      expect(u.x).toBeGreaterThanOrEqual(last.x + last.width + 3 - 1e-9);
+    }
+  });
+
+  it('scale bar unit keeps its place when the last tick value is short', async () => {
+    const { spy, f, page } = await sheet();
+    drawScaleBar(page, { scalePtPerWorld: 100, maxBarPt: 230, unitFor: (g: number) => scaleBarUnit(g, 'metre') }, 900, 300, sheetTokens('light'), f);
+    // A 2 m bar of 200 points ends at 1100; '2' is short enough that the unit stays 6 points past it.
+    const last = spy.texts.at(-2)!;
+    expect(last.text).toBe('2');
+    expect(last.x + last.width / 2).toBeCloseTo(1100, 6);
+    expect(spy.texts.at(-1)!.x).toBeCloseTo(1106, 6);
+  });
+
   it('north arrow: grid, true north with its angle, and a local frame that claims no bearing', async () => {
     const { spy, f, page } = await sheet();
     const t = sheetTokens('light');
@@ -311,6 +330,141 @@ describe('sheet furniture', () => {
     drawCoordinateTicks(page, frame, [{ at: 100, label: '-1 384 000' }, { at: 2000, label: 'off' }], [{ at: 200, label: '1 483 900' }], sheetTokens('light'), f);
     const texts = spy.texts.map((x) => [x.text, x.rotated]);
     expect(texts).toEqual([['-1 384 000', false], ['1 483 900', true]]);
+  });
+
+  it('coordinate ticks with a band: every label inside the frame, in the band, beside its tick', async () => {
+    const { spy, f, page } = await sheet();
+    const frame = { x: 60, y: 60, w: 800, h: 600 };
+    const band = 8;
+    const xs = [{ at: 61, label: '384 000 E' }, { at: 400, label: '384 500 E' }, { at: 858, label: '385 000 E' }];
+    const ys = [{ at: 61, label: '483 900 N' }, { at: 300, label: '484 000 N' }, { at: 659, label: '484 400 N' }];
+    drawCoordinateTicks(page, frame, xs, ys, sheetTokens('light'), f, true, band);
+    const asc = f.mono.heightAtSize(7, { descender: false });
+    for (const t of spy.texts) {
+      if (t.rotated) {
+        // Rotated a quarter turn: the glyphs reach left of x by their height, and run up from y.
+        expect(t.x - asc, t.text).toBeGreaterThanOrEqual(frame.x);
+        expect(t.x, t.text).toBeLessThanOrEqual(frame.x + band);
+        expect(t.y, t.text).toBeGreaterThanOrEqual(frame.y + band);
+        expect(t.y + t.width, t.text).toBeLessThanOrEqual(frame.y + frame.h - band + 1e-6);
+        const at = ys.find((c) => c.label === t.text)!.at;
+        expect(t.y >= at + 1 || t.y + t.width <= at - 1, t.text).toBe(true);
+      } else {
+        expect(t.y, t.text).toBeGreaterThanOrEqual(frame.y);
+        expect(t.y + asc, t.text).toBeLessThanOrEqual(frame.y + band);
+        expect(t.x, t.text).toBeGreaterThanOrEqual(frame.x + band);
+        expect(t.x + t.width, t.text).toBeLessThanOrEqual(frame.x + frame.w - band + 1e-6);
+        const at = xs.find((c) => c.label === t.text)!.at;
+        expect(t.x >= at + 1 || t.x + t.width <= at - 1, t.text).toBe(true);
+      }
+    }
+    expect(spy.texts).toHaveLength(6);
+  });
+
+  it('coordinate ticks with a band: labels on one edge never overlap, and one with no clear place is left off while its tick stays', async () => {
+    const { spy, f, page } = await sheet();
+    const frame = { x: 60, y: 60, w: 800, h: 600 };
+    const band = 8;
+    // Two northings near the top corner and two eastings near the right corner, closer together than a label is long.
+    const ys = [{ at: 640, label: '102 000 N' }, { at: 652, label: '102 010 N' }];
+    const xs = [{ at: 830, label: '433 000 E' }, { at: 845, label: '433 010 E' }];
+    drawCoordinateTicks(page, frame, xs, ys, sheetTokens('light'), f, true, band);
+    const asc = f.mono.heightAtSize(7, { descender: false });
+    const rects = spy.texts.map((t) => (t.rotated ? { x: t.x - asc, y: t.y, w: asc, h: t.width } : { x: t.x, y: t.y, w: t.width, h: asc }));
+    for (let i = 0; i < rects.length; i++) for (let j = i + 1; j < rects.length; j++) {
+      const r = rects[i]!, q = rects[j]!;
+      expect(r.x < q.x + q.w && q.x < r.x + r.w && r.y < q.y + q.h && q.y < r.y + r.h, `${spy.texts[i]!.text} over ${spy.texts[j]!.text}`).toBe(false);
+    }
+    expect(spy.texts.filter((t) => t.rotated).length).toBe(1);
+    expect(spy.texts.filter((t) => !t.rotated).length).toBe(1);
+    // A label left off keeps its tick: one mark per tick on each edge.
+    for (const t of spy.texts) {
+      if (t.rotated) expect(t.y + t.width).toBeLessThanOrEqual(frame.y + frame.h - band + 1e-6);
+      else expect(t.x + t.width).toBeLessThanOrEqual(frame.x + frame.w - band + 1e-6);
+    }
+  });
+
+  it('coordinate ticks with a band: a label moves along its edge clear of a box it must not cover, or is left off', async () => {
+    const { spy, f, page } = await sheet();
+    const frame = { x: 60, y: 60, w: 800, h: 600 };
+    const band = 8;
+    // A spot height marker and its label at the lower-left corner of the map, reaching into the band.
+    const avoid = [{ x: 64, y: 64, w: 40, h: 10 }];
+    drawCoordinateTicks(page, frame, [{ at: 70, label: '433 000 E' }], [{ at: 70, label: '100 000 N' }], sheetTokens('light'), f, true, band, avoid);
+    const asc = f.mono.heightAtSize(7, { descender: false });
+    const hit = (r: { x: number; y: number; w: number; h: number }): boolean => avoid.some((a) => r.x < a.x + a.w && a.x < r.x + r.w && r.y < a.y + a.h && a.y < r.y + r.h);
+    // The northing fits past the box near its tick; the easting would end up a box's length from its tick, so it is left off.
+    expect(spy.texts.map((t) => t.text)).toEqual(['100 000 N']);
+    for (const t of spy.texts) {
+      const r = t.rotated ? { x: t.x - asc, y: t.y, w: asc, h: t.width } : { x: t.x, y: t.y, w: t.width, h: asc };
+      expect(hit(r), t.text).toBe(false);
+      if (t.rotated) expect(t.y + t.width).toBeLessThanOrEqual(frame.y + frame.h - band + 1e-6);
+      else expect(t.x + t.width).toBeLessThanOrEqual(frame.x + frame.w - band + 1e-6);
+    }
+  });
+
+  it('coordinate tick step: widened from the starting step until the labels are a label and a half-height apart', async () => {
+    const { f } = await sheet();
+    const band = 8;
+    const asc = f.mono.heightAtSize(7, { descender: false });
+    // A 200 pt edge for 100 m of ground: 2 pt a metre.
+    const frame = { x: 60, y: 60, w: 200, h: 400 };
+    const ticksFor = (step: number) => {
+      const out = [];
+      for (let v = Math.ceil(432990 / step) * step; v <= 433090; v += step) out.push({ at: frame.x + (v - 432990) * 2, label: `${v} E` });
+      return out;
+    };
+    const longest = (step: number): number => Math.max(...ticksFor(step).map((c) => f.mono.widthOfTextAtSize(c.label, 7)));
+    const step = coordinateTickStep('east', frame, band, f, [], 5, ticksFor);
+    // 5 m (10 pt), 10 m and 20 m are closer than a label is long; 2.5 is one of the steps tried.
+    expect(step * 2).toBeGreaterThanOrEqual(longest(step) + 1.5 * asc);
+    expect(step).toBe(25);
+    const placed = placeCoordinateLabels('east', frame, ticksFor(step), f, band, []);
+    expect(placed.every((p) => p !== null)).toBe(true);
+    expect(placed.length).toBeGreaterThanOrEqual(2);
+    // A step that already fits is kept.
+    expect(coordinateTickStep('east', { ...frame, w: 2000 }, band, f, [], 50, (s) => ticksFor(s).map((c) => ({ ...c, at: frame.x + (c.at - frame.x) * 10 })))).toBe(50);
+  });
+
+  it('coordinate tick step: an edge too short for two labels keeps one labelled tick, and a box in the band widens the step', async () => {
+    const { f } = await sheet();
+    const band = 8;
+    // 70 pt of edge for 50 m: room for one 433 0xx N label only.
+    const frame = { x: 60, y: 60, w: 400, h: 70 };
+    const ticksFor = (step: number) => {
+      const out = [];
+      for (let v = Math.ceil(100000 / step) * step; v <= 100050; v += step) out.push({ at: frame.y + (v - 100000) * 1.4, label: `${v} N` });
+      return out;
+    };
+    const step = coordinateTickStep('north', frame, band, f, [], 10, ticksFor);
+    const placed = placeCoordinateLabels('north', frame, ticksFor(step).filter((c) => c.at >= frame.y && c.at <= frame.y + frame.h), f, band, []);
+    expect(placed.filter((p) => p !== null).length).toBeGreaterThanOrEqual(1);
+    expect(placed.every((p) => p !== null)).toBe(true);
+    // A spot height across the middle of the left band: the step is widened past it so no label is left off.
+    const tall = { x: 60, y: 60, w: 400, h: 400 };
+    const along = (step: number) => {
+      const out = [];
+      for (let v = Math.ceil(100000 / step) * step; v <= 100100; v += step) out.push({ at: tall.y + (v - 100000) * 4, label: `${v} N` });
+      return out;
+    };
+    const avoid = [{ x: 60, y: 200, w: 30, h: 60 }];
+    const s = coordinateTickStep('north', tall, band, f, avoid, 10, along);
+    expect(placeCoordinateLabels('north', tall, along(s), f, band, [...avoid]).every((p) => p !== null)).toBe(true);
+  });
+
+  it('coordinate labels: when setting each after its tick leaves one off, they are set before their ticks instead', async () => {
+    const { f } = await sheet();
+    const band = 8;
+    const frame = { x: 60, y: 60, w: 400, h: 132 };
+    const len = f.mono.widthOfTextAtSize('4 501 010 N', 7);
+    // Two ticks 60 pt apart with a spot height just above the upper one: after its tick the upper label would cover it.
+    const ticks = [{ at: 115, label: '4 501 010 N' }, { at: 175, label: '4 501 020 N' }];
+    const avoid = [{ x: 60, y: 176, w: 8, h: 8 }];
+    const placed = placeCoordinateLabels('north', frame, ticks, f, band, [...avoid]);
+    expect(placed.every((p) => p !== null)).toBe(true);
+    const [a, b] = placed as number[];
+    expect(a + len).toBeLessThanOrEqual(b);
+    expect(b + len).toBeLessThanOrEqual(176);
   });
 
   it('section label upper-cases, footer prints both ends, wrap respects the width', async () => {

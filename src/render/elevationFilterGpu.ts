@@ -27,10 +27,7 @@ import { float, mix, step, uniform, attribute } from 'three/tsl';
 import type * as THREE from 'three/webgpu';
 
 import type { ElevMaterialWindow } from './elevationWindowResolver';
-
-/** The dynamically-typed TSL node chain, matching the `Viewer` convention. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type TslNode = any;
+import type { TslNode } from './viewerRenderBootstrap';
 
 /**
  * Resolves the attribute-space window for one material. Installed by the Viewer,

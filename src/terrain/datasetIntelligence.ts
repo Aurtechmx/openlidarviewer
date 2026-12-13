@@ -50,6 +50,7 @@ import type {
   TerrainCoverageMeta,
   TerrainCoverageMode,
 } from './TerrainContracts';
+import { groundEvidenceScore, groundEvidenceText, type GroundEvidence } from './groundEvidence';
 import type { TerrainSuggestionResult } from '../render/terrainSuggestion';
 
 // ── Output buckets ─────────────────────────────────────────────────
@@ -96,6 +97,8 @@ export type IntelCoverageMeta = Omit<TerrainCoverageMeta, 'coverage'> & {
   readonly sourceComplete?: boolean;
   /** Points held in memory for display when a static load was strided. */
   readonly displayPointCount?: number;
+  /** The file holds fewer records than its header declares: a partial read, not a sample. */
+  readonly truncated?: boolean;
 };
 
 /** The Dataset Intelligence rows that carry a bucket. */
@@ -192,13 +195,8 @@ export interface DatasetIntelligenceInput {
   readonly elevationVariance?: number;
   /** Optional terrain-suggestion (classification histogram). */
   readonly terrainSuggestion?: TerrainSuggestionResult;
-  /**
-   * Ground returns as a share of the analysed candidates left after classes
-   * 3-7/18 are excluded, 0..1, as a finished terrain run measured it
-   * (`quality.groundPointRatio`). Feeds the ground-visibility
-   * bucket when no load-time classification histogram was attached.
-   */
-  readonly groundPointRatio?: number;
+  /** Ground a finished terrain run measured out of every return it read. */
+  readonly groundEvidence?: GroundEvidence;
   /** True once a terrain run's values have been folded in — drives the engine status. */
   readonly engineRan?: boolean;
   /**
@@ -218,6 +216,11 @@ export interface DatasetIntelligenceInput {
    * users can tell which v0.3.x cut produced the summary.
    */
   readonly metricVersion?: string;
+  /**
+   * The terrain verdict on screen already says only the streamed-in part was
+   * analysed, so the coverage row does not repeat it as a callout.
+   */
+  readonly scopeStatedByBanner?: boolean;
 }
 
 /**
@@ -259,10 +262,12 @@ export interface DatasetIntelligence {
     readonly bucket: GroundVisibilityBucket;
     readonly label: string;
     /**
-     * True when the bucket was read from a terrain run's ground share, which is
-     * counted after classes 3-7/18 are excluded, not from the source's classes.
+     * The counts behind a run-measured bucket; absent when it was read from the
+     * load-time classes.
      */
-    readonly afterClassExclusion?: boolean;
+    readonly evidence?: GroundEvidence;
+    /** {@link evidence} as a sentence. */
+    readonly detail?: string;
   };
   readonly coverage: {
     readonly bucket: CoverageBucket;
@@ -518,6 +523,7 @@ export function complexityLabel(b: ComplexityBucket): string {
  *   - terrainSuggestion.groundFraction: the share of points already
  *     classified as ground in the source file.
  *   - terrainSuggestion.vegetationFraction: penalises dense canopy.
+ *   - groundEvidence: what a finished terrain run measured, in place of both.
  *   - meanRoughness: high local roughness pushes the bucket down.
  *
  * Returns 'poor' when nothing useful is available — the UI then
@@ -526,16 +532,14 @@ export function complexityLabel(b: ComplexityBucket): string {
 export function classifyGroundVisibility(
   input: Pick<
     DatasetIntelligenceInput,
-    'terrainSuggestion' | 'meanRoughness' | 'residentDensity' | 'groundPointRatio'
+    'terrainSuggestion' | 'meanRoughness' | 'residentDensity' | 'groundEvidence'
   >,
 ): GroundVisibilityBucket {
-  // A run-measured ground share stands in for the load-time histogram when
-  // no histogram was attached (same quantity: ground returns / all returns).
+  // What a run measured replaces the load-time histogram: the lower of the
+  // class 2 share of all returns and the share of occupied cells with ground.
+  const measured = input.groundEvidence ? groundEvidenceScore(input.groundEvidence) : null;
   const suggest =
-    input.terrainSuggestion ??
-    (input.groundPointRatio !== undefined && Number.isFinite(input.groundPointRatio)
-      ? { groundFraction: input.groundPointRatio, vegetationFraction: 0 }
-      : undefined);
+    measured === null ? input.terrainSuggestion : { groundFraction: measured, vegetationFraction: 0 };
   const haveClass = suggest !== undefined && Number.isFinite(suggest.groundFraction);
   const haveRough = input.meanRoughness !== undefined && Number.isFinite(input.meanRoughness);
   const haveDensity =
@@ -589,13 +593,23 @@ export function classifyCoverage(meta: IntelCoverageMeta | undefined): CoverageB
   return meta.coverage;
 }
 
-/** Human label for a coverage bucket. */
-export function coverageLabel(b: CoverageBucket): string {
+/** Coverage row label for a truncated file, whatever the bucket. */
+export const TRUNCATED_COVERAGE_LABEL = 'Truncated file';
+/** Coverage caveat for a truncated file. */
+export const TRUNCATED_COVERAGE_WARNING = 'The file is truncated: figures describe the points read, not the whole file.';
+
+/**
+ * Human label for a coverage bucket. A truncated file is named as such, never
+ * a sample; one the loader also reduced for display states both facts.
+ */
+export function coverageLabel(b: CoverageBucket, truncated = false): string {
+  if (truncated && b === 'display-sample') return `${TRUNCATED_COVERAGE_LABEL} · display sample`;
+  if (truncated && b !== 'full') return TRUNCATED_COVERAGE_LABEL;
   switch (b) {
     case 'full':
-      return 'Full Dataset';
+      return 'Full dataset';
     case 'resident-only':
-      return 'Resident Nodes';
+      return 'Resident nodes';
     case 'sampled':
       return 'Sampled points';
     case 'display-sample':
@@ -620,18 +634,24 @@ export function compactPointCount(n: number): string {
 export function coverageStreamingWarning(
   b: CoverageBucket,
   counts?: { readonly shown?: number; readonly total?: number },
+  truncated = false,
 ): string | undefined {
   if (b === 'full') return undefined;
+  if (truncated && b !== 'display-sample') return TRUNCATED_COVERAGE_WARNING;
   if (b === 'resident-only') {
     return 'Analysis is based on currently loaded data. Results may change as additional points stream.';
   }
   if (b === 'display-sample') {
     const shown = counts?.shown;
     const total = counts?.total;
+    // A truncated file's total is the points read, so the sample is of those.
     const nums =
       shown !== undefined && total !== undefined && Number.isFinite(shown) && Number.isFinite(total) && total > shown
-        ? ` ${compactPointCount(shown)} of ${compactPointCount(total)} points.`
+        ? ` ${compactPointCount(shown)} of ${compactPointCount(total)} points${truncated ? ' read' : ''}.`
         : '';
+    if (truncated) {
+      return `Display sample${nums ? `:${nums}` : '.'} The file is truncated, so figures describe a sample of the points read.`;
+    }
     return `Display sample${nums ? `:${nums}` : '.'} Figures describe the sample, not every point.`;
   }
   return 'Analysis read a sample of the loaded points. Figures describe the sample, not every point.';
@@ -686,6 +706,7 @@ export function summariseDataset(input: DatasetIntelligenceInput): DatasetIntell
   const complexityBucket = derived ? derived.bucket : classifyComplexity(input);
   const groundBucket = classifyGroundVisibility(input);
   const coverageBucket = classifyCoverage(input.coverageMeta);
+  const truncated = input.coverageMeta?.truncated === true;
   // v0.3.10 honesty pass — when no engine pass has produced a confidence
   // value, render "—" instead of fabricating a "0%" / "60%" badge. The
   // band returns 'unknown' for the same input so the chip styling
@@ -710,23 +731,24 @@ export function summariseDataset(input: DatasetIntelligenceInput): DatasetIntell
     groundVisibility: {
       bucket: groundBucket,
       label: groundVisibilityLabel(groundBucket),
-      // The run's ratio is counted after classes 3-7/18 were dropped, so it is
-      // not a share of all returns; say so wherever the bucket is shown.
-      ...(!input.terrainSuggestion && input.groundPointRatio != null
-        ? { afterClassExclusion: true }
+      ...(input.groundEvidence && groundEvidenceScore(input.groundEvidence) !== null
+        ? { evidence: input.groundEvidence, detail: groundEvidenceText(input.groundEvidence) }
         : {}),
     },
     coverage: {
       bucket: coverageBucket,
-      label: coverageLabel(coverageBucket),
-      streamingWarning: coverageStreamingWarning(coverageBucket, {
-        shown: input.coverageMeta?.displayPointCount,
-        total: input.coverageMeta?.sourcePointCount,
-      }),
+      label: coverageLabel(coverageBucket, truncated),
+      // A streamed-in scope the terrain verdict already states is not said twice.
+      streamingWarning: coverageBucket === 'resident-only' && input.scopeStatedByBanner
+        ? undefined
+        : coverageStreamingWarning(coverageBucket, {
+          shown: input.coverageMeta?.displayPointCount,
+          total: input.coverageMeta?.sourcePointCount,
+        }, truncated),
     },
     confidence: { value: confidenceValue, band, label: confidenceLabel },
     details: {
-      coverageMode: coverageLabel(coverageBucket),
+      coverageMode: coverageLabel(coverageBucket, truncated),
       sourcePointCount:
         typeof input.coverageMeta?.sourcePointCount === 'number'
           ? input.coverageMeta.sourcePointCount
@@ -765,4 +787,30 @@ function normalise01(value: number | undefined, lo: number, hi: number): number 
   if (value === undefined || !Number.isFinite(value)) return 0;
   if (hi <= lo) return 0;
   return clamp01((value - lo) / (hi - lo));
+}
+
+// ─── Streaming scope stated by the terrain verdict ──────────────────────────
+// The terrain panel records whether the verdict it shows says that only the
+// streamed-in part of the scan was analysed; the Inspector card refreshers
+// pass it to the card as `scopeStatedByBanner`, so the coverage callout does
+// not say the same thing beside it.
+
+let scopeBannerShown = false;
+const scopeBannerListeners = new Set<() => void>();
+
+/** Record whether the terrain verdict on screen states the streamed-in scope. */
+export function setStreamingScopeBannerShown(next: boolean): void {
+  if (next === scopeBannerShown) return;
+  scopeBannerShown = next;
+  for (const fn of scopeBannerListeners) fn();
+}
+
+export function streamingScopeBannerShown(): boolean {
+  return scopeBannerShown;
+}
+
+/** Call `fn` whenever that verdict appears or goes. Returns the unsubscribe. */
+export function onStreamingScopeBannerChange(fn: () => void): () => void {
+  scopeBannerListeners.add(fn);
+  return () => scopeBannerListeners.delete(fn);
 }

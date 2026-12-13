@@ -143,7 +143,7 @@ export async function renderExport(
   }
   if (!factory.isAvailable(context)) {
     const reason = factory.unavailableReason?.(context) ?? 'unavailable on this cloud';
-    throw new Error(`renderExport: mode "${mode}" is not available — ${reason}`);
+    throw new Error(`renderExport: mode "${mode}" is not available (${reason})`);
   }
   return factory.render(context, options);
 }

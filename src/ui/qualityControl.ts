@@ -212,8 +212,8 @@ export class QualityControl {
   }
 
   /** Build the panel on first open; later opens reuse it. Busy + failure
-   *  states are the shared contract every lazy overlay entry point uses
-   *  (LAZY-1 / LOAD-1) — a disabled, `aria-busy` button while the chunk
+   *  states are the shared contract every lazy overlay entry point uses:
+   *  a disabled, `aria-busy` button while the chunk
    *  fetches, and a toast with a "Try again" action if it fails, instead of
    *  a silent unhandled rejection. */
   private async _ensurePanel(): Promise<QualityPanel | undefined> {

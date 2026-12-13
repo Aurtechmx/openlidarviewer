@@ -19,7 +19,9 @@
  */
 
 import type { CrsInfo, CrsLinearUnit } from '../io/crs';
-import { crsFromWkt, metresPerLinearUnit } from '../io/crs';
+import { crsFromEpsg, crsFromWkt, decodeLasText, metresPerLinearUnit } from '../io/crs';
+import { spatialContextFrom, verticalMetresPerUnit } from '../geo/SpatialContext';
+import { isGeographicEpsg } from './epsg';
 import { parseLasHeader } from '../io/lasHeader';
 import { resolveVerticalGeoKeys, verticalUnitName } from '../terrain/export/demGeoTiff';
 
@@ -83,6 +85,8 @@ export function planLasVertical(
   src: SourceUnitFacts,
   hasSourceCrs: boolean,
   mode: 'keep' | 'assign' | 'reproject',
+  /** Metres per height unit a reader would assume from the output's horizontal CRS, or undefined. */
+  targetAssumed?: number,
 ): LasVerticalPlan {
   if (!hasSourceCrs) {
     return { ok: true, verticalEpsg: null, unitCode: null, expectedToMetres: undefined, unknown: false, warning: null };
@@ -104,6 +108,8 @@ export function planLasVertical(
           'Nothing was written, because any of those units would misstate every height.',
       };
     }
+    const unknown = unknownHeightRefusal(mode, implied, targetAssumed);
+    if (unknown) return { ok: false, message: unknown };
     const unitCode = mode === 'keep' || implied === undefined ? null : UNIT_CODE[src.linearUnit];
     return { ok: true, verticalEpsg: vEpsg, unitCode, expectedToMetres: implied, unknown: false, warning: null };
   }
@@ -160,6 +166,66 @@ export function planLasVertical(
 }
 
 /**
+ * Metres per height unit a reader assumes for a file in `epsg` that declares
+ * no vertical unit (its horizontal unit when that is a length), or undefined.
+ */
+export function assumedHeightScaleOf(epsg: number | null | undefined, geographic: boolean): number | undefined {
+  if (epsg == null || geographic || isGeographicEpsg(epsg)) return undefined;
+  return verticalMetresPerUnit(spatialContextFrom(crsFromEpsg(epsg, { isGeographic: false })), 'horizontal-when-known');
+}
+
+/**
+ * Why an Assign or Reproject must not write heights whose unit the source
+ * never established (no vertical unit, and a horizontal unit that is not a
+ * length, such as degrees) into a frame where a reader would take them for
+ * lengths in the new horizontal unit. Null when the write may go ahead.
+ */
+function unknownHeightRefusal(
+  mode: 'keep' | 'assign' | 'reproject',
+  sourceAssumed: number | undefined,
+  targetAssumed: number | undefined,
+): string | null {
+  if (mode === 'keep' || sourceAssumed !== undefined || targetAssumed === undefined) return null;
+  return (
+    'Height unit not established: the source declares no vertical unit and its horizontal unit is not a length, so the unit of its heights is unknown. ' +
+    `In the output CRS a reader would take them as ${targetAssumed} m per unit. Nothing was written. ` +
+    'Set the vertical unit of the source CRS and export again, or export with Keep.'
+  );
+}
+
+/** How an ASCII export states the unit of its heights. */
+export type TextVerticalPlan =
+  | {
+      readonly ok: true;
+      /** Metres per height unit for the `# vertical-unit:` line; null writes none, NaN says unreadable. */
+      readonly toMetres: number | null;
+      /** True when that unit was assumed from the source horizontal unit, not declared. */
+      readonly assumed: boolean;
+    }
+  | { readonly ok: false; readonly message: string };
+
+/**
+ * The `# vertical-unit:` line of an XYZ or ASC conversion. A declared unit is
+ * written as before. An undeclared one, read in the source horizontal unit, is
+ * written and marked assumed when Assign or Reproject would change the unit a
+ * reader assumes. Unknown heights that the output would make look like lengths
+ * refuse the write. Keep mode writes only a declared unit.
+ */
+export function planTextVertical(
+  declared: number | null,
+  sourceAssumed: number | undefined,
+  mode: 'keep' | 'assign' | 'reproject',
+  targetAssumed: number | undefined,
+): TextVerticalPlan {
+  if (declared !== null || mode === 'keep') return { ok: true, toMetres: declared, assumed: false };
+  const refusal = unknownHeightRefusal(mode, sourceAssumed, targetAssumed);
+  if (refusal) return { ok: false, message: refusal };
+  if (sourceAssumed === undefined) return { ok: true, toMetres: null, assumed: false };
+  const same = targetAssumed !== undefined && Math.abs(targetAssumed - sourceAssumed) < 1e-12;
+  return same ? { ok: true, toMetres: null, assumed: false } : { ok: true, toMetres: sourceAssumed, assumed: true };
+}
+
+/**
  * Re-read the written LAS and return why it must not be delivered, or null.
  * Checks that the Z range is the source's and that the vertical scale a reader
  * applies to it is the one the plan established.
@@ -209,16 +275,17 @@ function wktRecord(bytes: Uint8Array): string | null {
     }
     return out;
   };
+  const text = (at: number, len: number): string => decodeLasText(bytes.subarray(at, Math.min(bytes.byteLength, at + len)));
   let p = v.getUint16(94, true);
   for (let i = 0; i < v.getUint32(100, true) && p + 54 <= bytes.byteLength; i++) {
     const len = v.getUint16(p + 20, true);
-    if (ascii(p + 2, 16) === 'LASF_Projection' && v.getUint16(p + 18, true) === 2112) return ascii(p + 54, len);
+    if (ascii(p + 2, 16) === 'LASF_Projection' && v.getUint16(p + 18, true) === 2112) return text(p + 54, len);
     p += 54 + len;
   }
   let e = Number(v.getBigUint64(235, true));
   for (let i = 0; i < v.getUint32(243, true) && e > 0 && e + 60 <= bytes.byteLength; i++) {
     const len = Number(v.getBigUint64(e + 20, true));
-    if (ascii(e + 2, 16) === 'LASF_Projection' && v.getUint16(e + 18, true) === 2112) return ascii(e + 60, len);
+    if (ascii(e + 2, 16) === 'LASF_Projection' && v.getUint16(e + 18, true) === 2112) return text(e + 60, len);
     e += 60 + len;
   }
   return null;

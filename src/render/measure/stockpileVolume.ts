@@ -49,6 +49,7 @@ import {
 } from './volume';
 import type { PolygonValidity } from './polygonHygiene';
 import { capConfidenceByCoverage } from './measureDerivations';
+import { interpolatedSharePercent, outsideSharePercent } from './volumeSupportRules';
 import { WelfordStats } from '../../process/numerics';
 import { quantileSorted } from '../../terrain/quantile';
 
@@ -213,7 +214,7 @@ const MIN_RELIABLE_POINTS = 100;
  * UNVERIFIED_UNIT_CAVEAT and the footprint-area / epoch-cut-fill fail-closed seams.
  */
 const UNIT_UNVERIFIED_CAVEAT =
-  'Coordinate units are unverified — the volume, footprint and thickness assume metres; confirm the source CRS before relying on the figures.';
+  'Coordinate units are unverified: the volume, footprint and thickness assume metres; confirm the source CRS before relying on the figures.';
 
 function isZUp(up: Vec3): boolean {
   return Math.abs(up[2] - 1) < 1e-6 && Math.abs(up[0]) < 1e-6 && Math.abs(up[1]) < 1e-6;
@@ -412,10 +413,10 @@ function stdDev(values: ArrayLike<number>): number {
 function interpCaveat(interp: number | undefined, excluded: number | undefined, caveats: string[]): string[] {
   const out = [...caveats];
   if (excluded !== undefined && excluded > 0.005) {
-    out.unshift(`${(excluded * 100).toFixed(0)}% of the footprint lies outside the scanned extent and is left out of the volume.`);
+    out.unshift(`${outsideSharePercent(excluded)} of the footprint lies outside the scanned extent and is left out of the volume.`);
   }
   if (interp !== undefined && interp > 0.005) {
-    out.unshift(`${(interp * 100).toFixed(0)}% of the footprint surface is interpolated from neighbouring cells.`);
+    out.unshift(`${interpolatedSharePercent(interp)} of the footprint surface is interpolated from neighbouring cells.`);
   }
   return out;
 }
@@ -449,12 +450,12 @@ function buildCaveats(
   const out: string[] = [];
   if (pointsInPolygon < MIN_RELIABLE_POINTS) {
     out.push(
-      `Only ${pointsInPolygon} points fell inside the footprint — the volume is indicative, not measured.`,
+      `Only ${pointsInPolygon} points fell inside the footprint: the volume is indicative, not measured.`,
     );
   }
   if (sourceReduced) {
     out.push(
-      'This cloud was reduced to fit your device, so the inside points are a representative sample of a denser survey — the ± band reflects that thinner sample.',
+      'This cloud was reduced to fit your device, so the inside points are a representative sample of a denser survey: the ± band reflects that thinner sample.',
     );
   }
   if (relErr > 0.15) {
@@ -475,7 +476,7 @@ function buildCaveats(
     'Surface noise is assumed spatially independent; the true error is larger if it is correlated.',
   );
   if (confidence === 'high') {
-    out.unshift('Dense, even coverage with a clean base — suitable for a documented stockpile figure once validated.');
+    out.unshift('Dense, even coverage with a clean base: suitable for a documented stockpile figure once validated.');
   }
   // Fail closed on an unverified scale: with an unknown horizontal unit every
   // metre figure is an assume-metres default, so lead with the disclosure rather

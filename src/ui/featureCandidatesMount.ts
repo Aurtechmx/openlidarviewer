@@ -223,7 +223,7 @@ function buildReview(
     root.append(
       el('p', {
         className: 'olv-feature-note olv-feature-derived',
-        text: 'These candidates are built on the viewer’s own heuristic classification, not classes from the file — a candidate about a guess.',
+        text: 'These candidates are built on the viewer’s own heuristic classification, not on classes from the file, so each candidate rests on a guessed class.',
       }),
     );
   }
@@ -273,7 +273,7 @@ function statusChips(
         ? 'Mark this candidate as accepted.'
         : value === 'rejected'
           ? 'Mark this candidate as rejected.'
-          : 'Reset this candidate to pending — no decision recorded yet.';
+          : 'Reset this candidate to pending: no decision recorded yet.';
     const btn = el('button', { className: 'olv-feature-chip', text: label, tip });
     btn.type = 'button';
     btn.addEventListener('click', () => {
@@ -299,7 +299,7 @@ function renderBuildingSection(
 ): HTMLElement {
   const section = el('div', { className: 'olv-feature-section' });
   section.append(
-    el('h4', { text: `Building footprints — ${buildings.length} candidate(s)` }),
+    el('h4', { text: `Building footprints: ${buildings.length} candidate(s)` }),
   );
   section.append(
     el('p', {
@@ -404,14 +404,14 @@ function buildFootprintExport(
       // Two different reasons, and sending the user to fix the CRS when the real
       // problem is the up-axis would waste their time.
       status.textContent = axisRefusal
-        ?? 'Not exported — this scan has no coordinate reference system that can be '
+        ?? 'Not exported: this scan has no coordinate reference system that can be '
           + 'converted to longitude and latitude, and GeoJSON positions are defined '
           + 'in WGS 84. Assign or correct the CRS, then export.';
       return;
     }
     const geojson = acceptedFootprintGeoJson(buildings, review, crsLabel, toLonLat, withheld);
     if (!geojson) {
-      status.textContent = 'No accepted footprints to export — accept at least one candidate first.';
+      status.textContent = 'No accepted footprints to export: accept at least one candidate first.';
       return;
     }
     const blob = new Blob([JSON.stringify(geojson, null, 2)], { type: 'application/geo+json' });
@@ -428,11 +428,11 @@ function renderConductorSection(
   review: CandidateReviewStore,
 ): HTMLElement {
   const section = el('div', { className: 'olv-feature-section' });
-  section.append(el('h4', { text: `Conductor fit — ${conductors.length} candidate(s)` }));
+  section.append(el('h4', { text: `Conductor fit: ${conductors.length} candidate(s)` }));
   section.append(
     el('p', {
       className: 'olv-feature-note',
-      text: 'A single parabolic fit over all wire-classified points — a small-sag approximation, not a calibrated catenary. The fit is declined when the points are not linear enough to be one span.',
+      text: 'A single parabolic fit over all wire-classified points: a small-sag approximation, not a calibrated catenary. The fit is declined when the points are not linear enough to be one span.',
     }),
   );
   if (conductors.length === 0) {

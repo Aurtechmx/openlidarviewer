@@ -17,7 +17,7 @@ import { runQaChecks, type QaCheck } from '../qa/qaChecks';
 import type { PreflightActionId, ToolId } from './toolPreflight';
 // TYPE-ONLY: the preflight model rides a lazy chunk.
 import type { PreflightView } from '../app/toolPreflightRuntime';
-import { productVerdict, type ProductVerdict } from './productVerdict';
+import { productVerdict, contoursNotDrawn, type ProductVerdict } from './productVerdict';
 import { NEEDS_STATIONS } from './labGuideCopy';
 
 export { productVerdict, type ProductVerdict };
@@ -70,12 +70,68 @@ export interface AnalysisStatusInput {
   /** The last run's own usability, or null before a run. */
   readonly terrainRun?: TerrainRunUsability | null;
   /**
+   * Why the last terrain run on this scan drew no contour lines, as its
+   * launcher and Products rows say it. Absent when lines were drawn or no run
+   * on this scan is held.
+   */
+  readonly noContourReason?: string | null;
+  /**
+   * Why the last terrain run on this scan is out of date (classes, CRS or clip
+   * changed), as its stale notice says it. Its DTM, contours and the labs
+   * that read its DTM then read Review with this reason, never Ready; a
+   * Blocked verdict keeps its own reason. Absent when the run is current or
+   * none on this scan is held.
+   */
+  readonly staleReason?: string | null;
+  /**
+   * Why a terrain run would read nothing: scans are open but none is both
+   * shown and unlocked (`noShownScanReason` in terrainAnalysisRunner.ts). Before a
+   * run, the Terrain row and the rows that run terrain first are Blocked with
+   * it, so the verdict says what the run's refusal says. Absent or null when a
+   * shown, unlocked scan is open.
+   */
+  readonly noShownScanReason?: string | null;
+  /**
    * Whether the active scan declares scanner setups (station positions).
    * False blocks the Observatory row; absent means not known and changes nothing.
    */
   readonly hasStations?: boolean;
   /** True when the app can carry out a preflight remediation. */
   readonly canRemediate?: (action: PreflightActionId, tool: ToolId) => boolean;
+  /**
+   * The verdicts the last terrain run was built on, from what that run
+   * analysed (every scan it read, and the ground it executed). Once the run
+   * has produced a product, its row reads this in place of the active scan's
+   * verdict, so the row says what the exports say. Absent before a run.
+   */
+  readonly runCapabilities?: {
+    readonly dtm?: RunCapability;
+    readonly contours?: RunCapability;
+    /**
+     * True when the run no longer matches the scan (classes, CRS or clip
+     * changed). Its verdicts are then a ceiling on the live verdict: the row
+     * can drop with the scan but never rise above the run. A run on another
+     * scan passes no capabilities at all.
+     */
+    readonly stale?: boolean;
+  };
+}
+
+/** One capability verdict of a terrain run. */
+export interface RunCapability {
+  readonly readiness: Readiness;
+  readonly reason?: string;
+}
+
+/**
+ * The run's own verdict for a product it produced, keeping the preflight entry
+ * for its remedies. A stale run's verdict only caps the live one: a product the
+ * run rated Review does not read Ready until a new run lands.
+ */
+function withRun(v: ProductVerdict, run: RunCapability | undefined, stale = false): ProductVerdict {
+  if (!run) return v;
+  if (stale && RANK[run.readiness] <= RANK[v.status]) return v;
+  return { status: run.readiness, reason: run.reason, preflight: v.preflight };
 }
 
 const LABEL: Readonly<Record<AnalysisId, string>> = {
@@ -146,11 +202,17 @@ function preflightRemedy(v: ProductVerdict, can: AnalysisStatusInput['canRemedia
 /** The contours status shown on the Terrain page link and the Contours page. */
 export function contoursStatus(input: AnalysisStatusInput): Omit<AnalysisRow, 'id' | 'label'> {
   if (!input.facts) return { status: 'blocked', reason: 'Load a scan first.', remedy: null, needs: NEEDS_SCAN };
+  // A run that made the DTM but drew no lines is a terrain run: running it
+  // again changes nothing, so the row gives the run's reason and no step back.
+  const notDrawn = contoursNotDrawn(input.produced, input.noContourReason);
+  if (notDrawn) return { ...notDrawn, remedy: null };
   if (!input.produced.has('contours')) {
     return { status: 'blocked', reason: 'Contours come from a terrain run. Run terrain analysis first.', remedy: PREPARE_TERRAIN, needs: NEEDS_TERRAIN };
   }
-  const v = productVerdict(input.facts, input.view, 'contours');
+  const v = withRun(productVerdict(input.facts, input.view, 'contours'), input.runCapabilities?.contours, input.runCapabilities?.stale === true);
   const c = capByRun({ status: v.status, reason: v.reason ?? 'Contours from the latest terrain run.' }, input.terrainRun);
+  // An out-of-date run's exports are refused, so its contours wait for a new run.
+  if (input.staleReason && c.status !== 'blocked') return { status: 'review', reason: input.staleReason, remedy: null };
   return { status: c.status, reason: c.reason ?? 'Contours from the latest terrain run.', remedy: null };
 }
 
@@ -163,8 +225,8 @@ export function analysisRows(input: AnalysisStatusInput): AnalysisRow[] {
   if (!facts) {
     return ids.map((id) => ({ id, label: LABEL[id], status: 'blocked', reason: 'Load a scan first.', remedy: null, needs: NEEDS_SCAN }));
   }
-  const dtm = productVerdict(facts, input.view, 'dtm');
   const hasDtm = input.produced.has('dtm');
+  const dtm = withRun(productVerdict(facts, input.view, 'dtm'), hasDtm ? input.runCapabilities?.dtm : undefined, input.runCapabilities?.stale === true);
   const row = (id: AnalysisId, status: AnalysisStatus, reason: string | undefined, remedy: AnalysisRemedy | null = null, needs?: string): AnalysisRow => {
     const r: AnalysisRow = {
       id, label: LABEL[id], status,
@@ -178,7 +240,11 @@ export function analysisRows(input: AnalysisStatusInput): AnalysisRow[] {
     switch (id) {
       case 'terrain': {
         const base = { status: dtm.status, reason: hasDtm && dtm.status === 'ready' ? 'The latest run produced a DTM.' : dtm.reason };
+        // No shown, unlocked scan: the run refuses, so nothing reads as ready.
+        if (!hasDtm && input.noShownScanReason && dtm.status !== 'blocked') return row(id, 'blocked', input.noShownScanReason);
         const t = capByRun(base, hasDtm ? input.terrainRun : null);
+        // An out-of-date run's DTM is not done: it waits for a new run.
+        if (hasDtm && input.staleReason && t.status !== 'blocked') return row(id, 'review', input.staleReason);
         return row(id, t.status, t.reason, t.byRun ? null : preflightRemedy(dtm, input.canRemediate));
       }
       case 'flow-pulse':
@@ -187,12 +253,15 @@ export function analysisRows(input: AnalysisStatusInput): AnalysisRow[] {
         // runs terrain first, so only a blocker on that run stops them.
         if (!hasDtm) {
           if (dtm.status === 'blocked') return row(id, 'blocked', dtm.reason, preflightRemedy(dtm, input.canRemediate));
+          if (input.noShownScanReason) return row(id, 'blocked', input.noShownScanReason);
           return { id, label: LABEL[id], status: 'blocked', reason: 'No terrain run yet. Running the lab runs terrain first.', remedy: null, needs: TERRAIN_FIRST };
         }
         // A DTM-dependent row is never better than the Terrain run it reads.
         // Running terrain again changes nothing, so a capped row offers no
         // way back to Terrain; only a fix the app can apply is offered.
         const c = capByRun({ status: dtm.status, reason: dtm.status === 'ready' ? 'Reads the DTM from the latest terrain run.' : dtm.reason }, input.terrainRun);
+        // An out-of-date run's DTM is not current: the lab waits for a new run.
+        if (input.staleReason && c.status !== 'blocked') return row(id, 'review', `Terrain run: ${input.staleReason}`);
         if (c.byRun) return row(id, c.status, `Terrain run: ${c.reason}`, preflightRemedy(dtm, input.canRemediate));
         return row(id, c.status, c.reason);
       }

@@ -161,7 +161,7 @@ const MARK: Record<LegStatus, string> = { pass: 'PASS', fail: 'FAIL', skipped: '
 /** Render the report as fixed-width text for a terminal or a log. */
 export function renderReport(report: TerrainValidationReport): string {
   const lines: string[] = [];
-  lines.push('Terrain validation — OLV terrain outputs vs independent references');
+  lines.push('Terrain validation: OLV terrain outputs vs independent references');
   lines.push('='.repeat(66));
   for (const leg of report.legs) {
     const head = `  [${MARK[leg.status]}] ${leg.title}`;
@@ -172,7 +172,7 @@ export function renderReport(report: TerrainValidationReport): string {
   lines.push(`  ${s.passed} passed, ${s.failed} failed, ${s.skipped} skipped of ${s.total}`);
   lines.push(`  VERDICT: ${report.verdict}`);
   if (report.verdict === 'REVIEW' && s.skipped > 0) {
-    lines.push(`  (REVIEW: ${s.skipped} leg(s) skipped — their reference or crop fixture was absent,`);
+    lines.push(`  (REVIEW: ${s.skipped} leg(s) skipped: their reference or crop fixture was absent,`);
     lines.push('   so those checks did not run. Full coverage is required for PASS.)');
   }
   return lines.join('\n');

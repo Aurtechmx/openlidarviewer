@@ -10,15 +10,19 @@ import { PDFDocument, PDFPage } from 'pdf-lib';
 import {
   buildWatershedReportPdf,
   renderWatershedReport,
+  HOLLOWS_HEADER_SIZE,
+  hollowsColumns,
+  storageText,
   watershedReportFilename,
   type ReportPageTag,
+  checkOnSiteText,
 } from '../src/export/watershedReport/watershedReportPdf';
-import { CATALOG, formatArea, t, type StringKey } from '../src/simulation/flowPulse/watershed/watershedStrings';
-import { formatPercent, withheldText } from '../src/simulation/flowPulse/watershed/watershedNarrative';
+import { CATALOG, formatArea, formatNumber, t, type StringKey } from '../src/simulation/flowPulse/watershed/watershedStrings';
+import { formatHeight, formatPercent, withheldText } from '../src/simulation/flowPulse/watershed/watershedNarrative';
 import type { CatchmentSection, ReportLanguage, WatershedReportModel } from '../src/simulation/flowPulse/watershed/watershedReportModel';
 import { buildValley, type Valley } from './support/watershedValley';
 import { embedReportFonts } from '../src/export/sheetKit/fonts';
-import { PALETTE, drawRuns } from '../src/export/watershedReport/pageKit';
+import { PALETTE, drawRuns, headerCase, widthOf } from '../src/export/watershedReport/pageKit';
 import { encodeStoredPng } from './support/storedPng';
 
 const FONT_DIR = join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts');
@@ -202,6 +206,54 @@ describe('buildWatershedReportPdf', () => {
     const deep = s.depressions.length - shallow;
     if (deep > 0 && shallow > 0) expect(all).toContain(`plus ${shallow} shallower than 0.1 m`);
   }, 240_000);
+
+  it('lists terrain storage to spill beside each hollow, in cubic metres', async () => {
+    const v = buildValley({ verticalUnitLabel: 'm' });
+    const all = joined(await drawnTexts(v.model, v)).replace(/\u00a0/g, ' ');
+    expect(all).toMatch(/STORAGE TO SPILL \(M³\)/i);
+    const listed = v.model.sections[0]!.depressions.filter((d) => d.maxFillDepth === null || d.maxFillDepth >= 0.1);
+    expect(listed.length).toBeGreaterThan(0);
+    for (const d of listed) {
+      expect(d.storageM3).not.toBeNull();
+      expect(all).toContain(storageText({ lang: 'en', numberStyle: 'point' }, d).replace(/\u00a0/g, ' '));
+    }
+  }, 240_000);
+
+  it('names the ground and the filled drainage surface on every main-channel profile', async () => {
+    const v = valleys.en!;
+    const texts = await drawnTexts(v.model, v);
+    const profiles = texts.filter((x) => x === t('en', 'figures.profile')).length;
+    expect(profiles).toBe(v.model.sections.length);
+    expect(texts.filter((x) => x === t('en', 'chart.profile.filled'))).toHaveLength(profiles);
+    expect(texts.filter((x) => x === t('en', 'chart.profile.ground'))).toHaveLength(profiles);
+  }, 240_000);
+
+  it('fits every hollows header word in its column, in every language, on letter and A4', async () => {
+    const f = await embedReportFonts(await PDFDocument.create(), loadFont);
+    // The details page: spine 34 pt, margins 26 and 30 pt; the right column starts 9 pt past 54 % of the text width.
+    for (const pageW of [612, 595.28]) {
+      const left = 34 + 26;
+      const right = pageW - 30;
+      const width = right - (Math.round(left + (right - left) * 0.54) + 9);
+      for (const lang of ['en', 'es', 'pt', 'fr', 'de'] as const) {
+        for (const col of hollowsColumns({ lang, numberStyle: 'point' }, width)) {
+          for (const word of headerCase(col.title).split(' ')) {
+            expect(widthOf(word, f.bodyBold, HOLLOWS_HEADER_SIZE, f), `${lang} ${pageW}: ${word}`).toBeLessThanOrEqual(col.width - 6);
+          }
+        }
+      }
+    }
+  });
+
+  it('writes "not given" for storage when the run states no vertical unit', async () => {
+    const v = valleys.en!;
+    expect(v.model.sections[0]!.depressions[0]!.storageWithheld).toBe('vertical-unresolved');
+    expect(storageText({ lang: 'en', numberStyle: 'point' }, { storageM3: null })).toBe(t('en', 'method.notGiven'));
+    const all = joined(await drawnTexts(v.model, v)).replace(/\u00a0/g, ' ');
+    const d = v.model.sections[0]!.depressions[0]!;
+    expect(all).toContain(`${d.rank} ${formatNumber('point', d.areaM2!, 0)}`);
+    expect(all).toMatch(/STORAGE TO SPILL \(M³\) ON A FLOW LINE 1 [\d,]+ [<\d.\s]+ not given (yes|no)/i);
+  }, 240_000);
 });
 
 describe('open catchments and withheld densities', () => {
@@ -246,7 +298,32 @@ describe('open catchments and withheld densities', () => {
       const all = joined(await drawnTexts(v.model, v));
       expect(all).not.toMatch(/Kirpich|Témez|rational method|método racional|m³\/s|minut/i);
       expect(all).toContain(t(lang, 'limits.notComputed').replace(/\s+/g, ' '));
+      // The valley's main channel crosses a filled pit, so the limit names its deepest fill.
+      const deepest = Math.max(...v.model.sections.map((s) => s.channelFillDepthM ?? 0));
+      expect(deepest).toBeGreaterThan(0.1);
+      const depth = formatHeight(v.model.numberStyle, deepest);
+      expect(all).toContain(t(lang, 'limits.filledSurfaceDepth', { depth }).replace(/\s+/g, ' '));
     }
+  }, 240_000);
+
+  // One render per test, so each language and case has its own time and result.
+  it.each(['en', 'es'] as const)('names the fill depth on the main channel only from 0.1 m (%s)', async (lang) => {
+    const v = valleys[lang]!;
+    const shallow = { ...v.model, sections: v.model.sections.map((s) => ({ ...s, channelFillDepthM: 0.04 })) } as WatershedReportModel;
+    const tiny = joined(await drawnTexts(shallow, v));
+    expect(tiny).toContain(t(lang, 'limits.filledSurface').replace(/\s+/g, ' '));
+    const under = `< ${formatHeight(v.model.numberStyle, 0.1)}`;
+    expect(tiny).not.toContain(t(lang, 'limits.filledSurfaceDepth', { depth: under }).replace(/\s+/g, ' '));
+  }, 240_000);
+
+  it.each(['en', 'es'] as const)('leaves the fill limit out when no studied catchment was filled (%s)', async (lang) => {
+    const v = valleys[lang]!;
+    const dry = { ...v.model, sections: v.model.sections.map((s) => ({ ...s, depressions: [], checkOnSite: null, channelFillDepthM: 0 })) } as WatershedReportModel;
+    const none = joined(await drawnTexts(dry, v));
+    expect(none).toContain(t(lang, 'limits.notComputed').replace(/\s+/g, ' '));
+    expect(none).not.toContain(t(lang, 'limits.filledSurface').replace(/\s+/g, ' '));
+    const head = t(lang, 'limits.filledSurfaceDepth', { depth: '\u0000' }).split('\u0000')[0]!.replace(/\s+/g, ' ');
+    expect(none).not.toContain(head);
   }, 240_000);
 
   it('shows no empty verdict table and no catchment-page limit when no catchment was studied', async () => {
@@ -254,11 +331,53 @@ describe('open catchments and withheld densities', () => {
       const v = valleys[lang]!;
       const none = { ...v.model, sections: [] } as WatershedReportModel;
       const all = joined(await drawnTexts(none, v));
-      expect(all).toContain(t(lang, 'quality.noCatchment').replace(/\s+/g, ' '));
+      // No verdict section at all, and the appendix keeps only the terms the pages use.
+      expect(all).not.toContain(t(lang, 'quality.verdictsTitle'));
+      expect(all).toContain(t(lang, 'limits.title'));
+      expect(all).toContain(t(lang, 'appendix.strahler.term'));
+      expect(all).not.toContain(t(lang, 'appendix.gravelius.term'));
       expect(all).not.toContain(t(lang, 'limits.notComputed').replace(/\s+/g, ' '));
+      expect(all).not.toContain(t(lang, 'limits.filledSurface').replace(/\s+/g, ' '));
       // The verdict table's own column heading is not drawn.
       expect(all.toLowerCase()).not.toContain(t(lang, 'quality.pointDensity').toLowerCase());
     }
+  }, 240_000);
+
+  it('lists only the methods the run used, and no filled-hollow text on a raw run', async () => {
+    const v = valleys.en!;
+    const norm = (k: StringKey) => t('en', k).replace(/\s+/g, ' ');
+    const filled = joined(await drawnTexts(v.model, v));
+    expect(filled).toContain(norm('method.methodsList'));
+    expect(filled).toContain(norm('guide.item3'));
+    expect(filled).toContain(norm('limits.filled'));
+    // No studied catchment: no catchment-study methods.
+    const noStudy = joined(await drawnTexts({ ...v.model, sections: [] } as WatershedReportModel, v));
+    expect(noStudy).toContain(norm('method.methodsListNoStudy'));
+    expect(noStudy).not.toContain('catchment shape and relief');
+    // A raw run filled nothing: no Priority-Flood method, filled-hollow guide or limit.
+    const rawIds = v.model.provenance.methodIds.filter((id) => !id.includes('priority-flood'));
+    const raw = joined(await drawnTexts({ ...v.model, provenance: { ...v.model.provenance, methodIds: rawIds } } as WatershedReportModel, v));
+    expect(raw).toContain(norm('method.methodsListRaw'));
+    expect(raw).not.toContain('Priority-Flood depression filling');
+    expect(raw).not.toContain(norm('guide.item3'));
+    expect(raw).toContain(norm('guide.item3Raw'));
+    expect(raw).not.toContain(norm('limits.filled'));
+    expect(raw).not.toContain(norm('limits.filledSurface'));
+    // Appendix A defines no Priority-Flood filling on a raw run.
+    expect(filled).toContain(norm('appendix.fill.def'));
+    expect(raw).not.toContain(norm('appendix.fill.def'));
+    expect(raw).not.toContain('routed over them');
+  }, 240_000);
+
+  it('keys the routed trace as not filled on a raw run', async () => {
+    const v = valleys.en!;
+    const rawIds = v.model.provenance.methodIds.filter((id) => !id.includes('priority-flood'));
+    const texts = await drawnTexts({ ...v.model, provenance: { ...v.model.provenance, methodIds: rawIds } } as WatershedReportModel, v);
+    const profiles = texts.filter((x) => x === t('en', 'figures.profile')).length;
+    expect(profiles).toBe(v.model.sections.length);
+    expect(texts.filter((x) => x === t('en', 'chart.profile.filled'))).toHaveLength(0);
+    expect(texts.filter((x) => x === t('en', 'chart.profile.routed'))).toHaveLength(profiles);
+    expect(texts.filter((x) => x === t('en', 'chart.profile.ground'))).toHaveLength(profiles);
   }, 240_000);
 
   it('states how much of the grid has elevation next to the measured share on the cover', async () => {
@@ -327,5 +446,21 @@ describe('watershedReportFilename', () => {
   it('names the file by base and language', () => {
     expect(watershedReportFilename('site', 'en')).toBe('site-watershed-report-en.pdf');
     expect(watershedReportFilename('site', 'es')).toBe('site-watershed-report-es.pdf');
+  });
+});
+
+describe('check on site callout', () => {
+  const hollow = (maxFillDepthM: number | null) => ({ areaM2: 1843, maxFillDepthM });
+  it('gives the depth, says "less than" for a shallow hollow, and leaves the depth out when not known in metres', () => {
+    const en = { lang: 'en', numberStyle: 'point' } as never;
+    const plain = (x: string) => x.replace(/\u00a0/g, ' ');
+    expect(plain(checkOnSiteText(en, hollow(1.052)))).toContain('(1,843 m², up to 1.1 m deep)');
+    expect(plain(checkOnSiteText(en, hollow(0.04)))).toContain('(1,843 m², less than 0.1 m deep)');
+    expect(plain(checkOnSiteText(en, hollow(null)))).toContain('(1,843 m²), and a culvert');
+    for (const lang of ['es', 'pt', 'fr', 'de'] as const) {
+      const text = checkOnSiteText({ lang, numberStyle: 'comma' } as never, hollow(0.04));
+      expect(text).not.toContain('<');
+      expect(text).toContain('0,1');
+    }
   });
 });

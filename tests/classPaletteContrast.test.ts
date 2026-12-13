@@ -115,6 +115,21 @@ for (const cvd of [false, true]) {
       }
     });
 
+    it('gives no two class codes the same colour', () => {
+      const seen = new Map<string, number>();
+      for (const code of MAPPED) {
+        const key = color(code).join(',');
+        expect(seen.get(key), `class ${code} repeats class ${seen.get(key)}`).toBeUndefined();
+        seen.set(key, code);
+      }
+    });
+
+    it('keeps bridge deck apart from low and high noise, which a highway scan holds together', () => {
+      for (const other of [7, 18]) {
+        expect(deltaE2000(color(17), color(other)), `classes 17 vs ${other}`).toBeGreaterThanOrEqual(20);
+      }
+    });
+
     it('separates ground from ignored ground and unclassified, and noise from buildings', () => {
       const pairs: [number, number][] = [[2, 20], [2, 1], [7, 18], [7, 6], [18, 6]];
       for (const [a, b] of pairs) {

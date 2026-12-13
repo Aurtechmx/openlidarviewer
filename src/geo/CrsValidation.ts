@@ -164,7 +164,7 @@ export function validateCrsForMeasurement(
       canDisplayMetric: false,
       canSaveMeasurement: false,
       reason: `Linear unit ratio is invalid (${ratio}).`,
-      suggestion: 'Pick a CRS in the Inspector — the loaded metadata is corrupt.',
+      suggestion: 'Pick a CRS in the Inspector: the loaded metadata is corrupt.',
     };
   }
 

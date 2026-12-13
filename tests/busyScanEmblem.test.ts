@@ -4,8 +4,9 @@
  *
  * The emblem is decorative (aria-hidden, no text): a sphere, a flare, two
  * dotted rings turning opposite ways and a mirrored, tapering axis of dots.
- * Analysis runs (the Analyse status line and readiness skeleton, Observatory)
- * wait on it; file loads, streaming and exports keep the progress trail.
+ * Analysis runs wait on it inside the run card (`showRunCard`, the single
+ * entry point for a run), and the readiness skeleton shows it bare; file
+ * loads, streaming and exports keep the progress trail.
  * Under reduced motion the stylesheet shows the emblem at rest.
  */
 
@@ -85,12 +86,13 @@ describe('Analyse panel waiting state', () => {
     return { panel, root, status, readiness };
   }
 
-  it('waits on the emblem in the status line and the middle skeleton card', async () => {
+  it('waits on the run card emblem in the status line and the small emblem in the middle skeleton card', async () => {
     const { panel, status, readiness } = await freshPanel();
     panel.setBusy(true);
-    expect(status.findByClass('olv-busy-scan--emblem')).toHaveLength(1);
+    expect(status.findByClass('olv-busy-scan--run')).toHaveLength(1);
+    expect(status.findByClass('olv-busy-scan--emblem')).toHaveLength(0);
     expect(status.findByClass('olv-bs-seg')).toHaveLength(0);
-    expect(status.textContent).toBe('Analysing…');
+    expect(status.findByClass('olv-run-card-title')[0].textContent).toBe('Analysing terrain');
     const cards = readiness.findByClass('is-skeleton');
     expect(cards).toHaveLength(3);
     expect(cards.map((c) => c.findByClass('olv-busy-scan--emblem').length)).toEqual([0, 1, 0]);
@@ -106,11 +108,25 @@ describe('Analyse panel waiting state', () => {
 
 describe('analysis runs use the emblem; loads, streaming and exports keep the trail', () => {
   const calls = (rel: string) => [...read(rel).matchAll(/showBusyScan\([^;]*\);/g)].map((m) => m[0]);
+  const cards = (rel: string) => [...read(rel).matchAll(/showRunCard\([^;]*\);/g)].map((m) => m[0]);
 
-  it('Observatory, Flow Pulse and Terrain Access runs wait on the emblem', () => {
-    expect(calls('../src/ui/observatory/observatoryPanel.ts')).toEqual(["showBusyScan(status, 'Running…', 'emblem');"]);
-    expect(calls('../src/ui/fieldSimulation/flowPulseLab.ts')).toContain("showBusyScan(busyLine, 'Running Flow Pulse…', 'emblem');");
-    expect(calls('../src/ui/fieldSimulation/terrainAccessLab.ts')).toContain("showBusyScan(busyLine, 'Finding a route…', 'emblem');");
+  it('the run card always holds its own emblem', () => {
+    expect(read('../src/ui/runCard.ts')).toContain("el('span', { className: 'olv-run-card-mark' }, [createRunEmblem() as unknown as Node])");
+  });
+
+  it('terrain, Observatory, Flow Pulse and Terrain Access runs wait on the run card', () => {
+    expect(cards('../src/ui/AnalysePanel.ts')).toEqual(['showRunCard(this._status, text, { track: terrainRunTrack() });']);
+    expect(read('../src/ui/AnalysePanel.ts')).toContain("setBusy(busy: boolean, text = 'Analysing terrain')");
+    expect(cards('../src/ui/observatory/observatoryPanel.ts')).toEqual(["showRunCard(status, 'Running Observatory');"]);
+    expect(calls('../src/ui/observatory/observatoryPanel.ts')).toEqual([]);
+    expect(cards('../src/ui/fieldSimulation/flowPulseLab.ts')).toEqual(["showRunCard(busyLine, 'Running Flow Pulse', { cancel });"]);
+    // The card takes its title from the caller: the map build and the route search share it.
+    expect(cards('../src/ui/fieldSimulation/terrainAccessLab.ts')).toEqual(['showRunCard(busyLine, label, { cancel });']);
+    expect(read('../src/ui/fieldSimulation/terrainAccessLab.ts')).toContain("waiting('Finding a route', 'route', ticket)");
+    // No run shows the bare emblem beside a line of text any more.
+    for (const rel of ['../src/ui/AnalysePanel.ts', '../src/ui/fieldSimulation/flowPulseLab.ts', '../src/ui/fieldSimulation/terrainAccessLab.ts']) {
+      for (const c of calls(rel)) expect(c).not.toContain('emblem');
+    }
   });
 
   it('exports keep the trail', () => {

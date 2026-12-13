@@ -23,6 +23,17 @@ export type LoadStage =
   | 'uploading'
   | 'rendering';
 
+/** Every load stage, in pipeline order: what the load status draws as its row of dots. */
+export const LOAD_STAGES: readonly LoadStage[] = [
+  'detecting-format',
+  'reading-file',
+  'parsing-metadata',
+  'decoding',
+  'optimizing',
+  'uploading',
+  'rendering',
+];
+
 /** A single progress event emitted while a file loads. */
 export interface ProgressUpdate {
   /** Which pipeline stage this update belongs to. */
@@ -56,5 +67,5 @@ export function loadStageLabel(stage: LoadStage): string {
 /** Format a progress update as a single status line for the toast. */
 export function formatProgress(update: ProgressUpdate): string {
   const label = loadStageLabel(update.stage);
-  return update.detail ? `${label} — ${update.detail}` : `${label}…`;
+  return update.detail ? `${label}: ${update.detail}` : `${label}…`;
 }

@@ -43,21 +43,21 @@ export function evidenceNote(claimId: string): string {
       current != null && evidenceRank(current) >= evidenceRank(INDEPENDENCE_FLOOR);
     return crossValidated
       ? (
-        'Evidence: exploratory export — this product is cross-implementation ' +
+        'Evidence: exploratory export. This product is cross-implementation ' +
         'validated against an independent implementation, but below its required ' +
         'level (not field-validated against ground control). Do not present it ' +
         'as a validated deliverable.'
       )
       : (
-        'Evidence: exploratory export — this product is below its required evidence ' +
+        'Evidence: exploratory export. This product is below its required evidence ' +
         'level (not cross-validated against an independent implementation, and not ' +
         'field-validated). Do not present it as a validated deliverable.'
       );
   }
   if (d.allowed) {
-    return 'Evidence: validated export — this product meets its required evidence level.';
+    return 'Evidence: validated export. This product meets its required evidence level.';
   }
-  return 'Evidence: export refused — this product is not exportable at its current evidence level.';
+  return 'Evidence: export refused. This product is not exportable at its current evidence level.';
 }
 
 /** True when the product may only leave the app as an exploratory artifact. */
@@ -87,7 +87,7 @@ export function unverifiedUnitsCaveat(unitsVerified: boolean): string {
   if (unitsVerified) return '';
   return (
     ' Units unverified: this scan has no known CRS scale, so lengths, areas and ' +
-    'volumes are in the source render units — treat the metre labels as nominal, ' +
+    'volumes are in the source render units: treat the metre labels as nominal, ' +
     'not confirmed metres.'
   );
 }

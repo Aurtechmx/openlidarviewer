@@ -10,10 +10,12 @@ import { describe, expect, it } from 'vitest';
 import { PROFILE_SERIES_METHOD_TAG } from '../src/render/measure/profileSampler';
 import { LABEL_SETS, PAIRED_DIR, pairedDecision, pairedTable, RULES, type PairedTable, type Rule } from './support/profilePaired';
 
-const recorded = JSON.parse(readFileSync(join(PAIRED_DIR, 'results.json'), 'utf8')) as {
-  table: PairedTable;
-  decision: { rule: Rule };
-};
+// results.json is the 2026-11-04 record, kept as it was. The sampler has
+// since stopped feeding end stations from points past the line ends, which
+// moves every figure, so the check reproduces the dated re-run instead.
+type Recorded = { table: PairedTable; decision: { rule: Rule } };
+const frozen = JSON.parse(readFileSync(join(PAIRED_DIR, 'results.json'), 'utf8')) as Recorded;
+const recorded = JSON.parse(readFileSync(join(PAIRED_DIR, 'results-2026-12-09.json'), 'utf8')) as Recorded;
 const table = pairedTable();
 
 describe('profile ground-first rule, paired test', () => {
@@ -40,11 +42,16 @@ describe('profile ground-first rule, paired test', () => {
 
   it('a filter costs more on flat ground than on the 30 % slope, for the ground-first rule', () => {
     const cost = (bg: string): number => table[bg]!.filter['ground-first'].E - table[bg]!.classified['ground-first'].E;
-    expect(cost('flat')).toBeGreaterThan(cost('rampx30') + 0.05);
+    // 0.049 against 0.001 in the re-run (0.090 against 0.003 in the first
+    // record, when cap points still fed the end stations).
+    expect(cost('flat')).toBeGreaterThan(cost('rampx30') + 0.04);
   });
 
   it('reproduces the protocol\'s outcome, and the app keeps the all-returns rule', () => {
     expect(pairedDecision(table).rule).toBe(recorded.decision.rule);
-    expect(PROFILE_SERIES_METHOD_TAG).toBe('olv.profile.corridor-percentile@2');
+    expect(recorded.decision.rule).toBe(frozen.decision.rule);
+    // @2 when the protocol ran; @4 since end stations read only points between
+    // the line ends. @3 was the protocol's name for ground-first and never shipped.
+    expect(PROFILE_SERIES_METHOD_TAG).toBe('olv.profile.corridor-percentile@4');
   });
 });

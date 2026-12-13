@@ -12,10 +12,14 @@
  *   - a recount whenever the points under the clip change: a layer added,
  *     removed, shown, hidden or placed, another layer made active, or the
  *     active layer reloaded at another density. These are read from the
- *     viewer after each drawn frame (every such change redraws), so no load,
- *     layer or placement path has to remember to call in;
+ *     viewer after each drawn frame (every such change but the active scan
+ *     redraws), so no load, layer or placement path has to remember to call
+ *     in; a change of active scan is read when it happens;
  *   - the Empty view card in the same lane, for when the clip and the
- *     filters leave nothing drawn (`emptyViewMount.ts`).
+ *     filters leave nothing drawn (`emptyViewMount.ts`);
+ *   - face handles on the box while the Clip page is open (`clipHandles.ts`):
+ *     a drag moves one face, the fields follow live, Undo resize takes the
+ *     whole drag back and Esc cancels it.
  *
  * Everything is reached through accessors, so the deferred Viewer is read at
  * call time and nothing here runs before a scan exists.
@@ -28,7 +32,8 @@ import { sumClipCounts } from '../render/clip/clipBox';
 import { fitMergedBounds } from '../render/clip/fitBoundsInProject';
 import { toggleTool } from './toggleTool';
 import { allScansHidden, mountEmptyView, type EmptyViewDeps } from './emptyViewMount';
-import { worldCoordLabels } from '../render/pointInfo';
+import { heightRowLabel, worldCoordLabels } from '../render/pointInfo';
+import { ClipHandles } from '../render/clip/clipHandles';
 import type { WorkflowController } from '../ui/WorkflowController';
 import type { Viewer } from '../render/Viewer';
 import type { WorkspaceRouter } from './workspace/workspaceRouter';
@@ -42,6 +47,12 @@ export interface ClipMountDeps extends Omit<ClipFlowShell, 'clipPanel' | 'viewer
   readonly workflow: Pick<WorkflowController, 'capture'>;
   /** The class and range filters the Empty view card names and resets. */
   readonly emptyView: EmptyViewDeps;
+  /** The stage overlay the face handles float in (the canvas's size); without it there are no handles. */
+  readonly handleHost?: HTMLElement;
+  /** Told when another scan becomes active, so its count is taken without waiting for a drawn frame. */
+  readonly onActiveChange?: (fn: () => void) => () => void;
+  /** The scene origin the clip bounds are offset from (placement-aware), for the Advanced origin line. */
+  readonly sceneOrigin?: () => readonly [number, number, number];
 }
 
 export interface ClipMount {
@@ -66,7 +77,33 @@ export function clipCountFor(v: Viewer | null, activeId: string | null): ClipKep
     sourceTotal: declared !== undefined && Number.isFinite(declared) && declared > sum.total ? declared : null,
     name: cloud?.name ?? null,
     scansHidden: allScansHidden(v),
+    activeHidden: !v.isCloudVisible(activeId),
   };
+}
+
+/**
+ * Call `changed` when the data under the clip moves: read after each drawn
+ * frame, and when another scan becomes active, which need not draw a frame
+ * (the strip and the Export scope would keep the last scan's figures until
+ * one is drawn). `onFrame` runs on every drawn frame. Returns a stop function.
+ */
+export function watchClipData(
+  v: Pick<Viewer, 'clouds' | 'isCloudVisible' | 'getCloud' | 'layerProjectOffset' | 'onDrawnFrame'>,
+  activeId: () => string | null,
+  onActiveChange: ((fn: () => void) => () => void) | undefined,
+  changed: () => void,
+  onFrame: () => void = () => {},
+): () => void {
+  let key = clipDataKey(v, activeId());
+  const recount = (): void => {
+    const next = clipDataKey(v, activeId());
+    if (next === key) return;
+    key = next;
+    changed();
+  };
+  const offFrame = v.onDrawnFrame(() => { onFrame(); recount(); });
+  const offActive = onActiveChange?.(recount);
+  return () => { offFrame(); offActive?.(); };
 }
 
 /**
@@ -85,18 +122,20 @@ export function mountClip(d: ClipMountDeps): ClipMount {
   // Before the panel: its constructor applies, so `watch` may run from inside it.
   const emptyView = mountEmptyView({ ...d.emptyView, clip: { get enabled() { return clipPanel.enabled; }, clear: () => clipPanel.clear() } });
   let watching: (() => void) | null = null;
-  let key = '';
+  // Before the panel: its constructor draws (hides) the outline, which reaches the handles.
+  const handles = d.handleHost ? new ClipHandles({
+    host: d.handleHost,
+    camera: () => live()?.activeCamera ?? null,
+    // A picking tool (Draw clipping box arms Measure) owns the pointer: the handles step aside.
+    enabled: () => live()?.toolActive !== true,
+    onDrag: (box) => clipPanel.previewBounds(box),
+    onEnd: (before, after) => { if (after) clipPanel.offerUndoResize(before); else clipPanel.cancelPreview(before); },
+  }) : null;
   /** Once the viewer is up, recount when the data under the clip changes. */
   const watch = (v: Viewer): void => {
     if (watching) return;
     emptyView.watch(v);
-    key = clipDataKey(v, d.activeId());
-    watching = v.onDrawnFrame(() => {
-      const next = clipDataKey(v, d.activeId());
-      if (next === key) return;
-      key = next;
-      clipPanel.invalidateCount();
-    });
+    watching = watchClipData(v, d.activeId, d.onActiveChange, () => clipPanel.invalidateCount(), () => handles?.update());
   };
   const clipPanel = new ClipPanel({
     // The constructor's setVisible(false) → onApply(null) fires before the
@@ -107,7 +146,7 @@ export function mountClip(d: ClipMountDeps): ClipMount {
       watch(v);
       v.setClip(clip);
     },
-    onOutline: (box, active) => live()?.setClipOutline(box, active),
+    onOutline: (box, active, pageOpen) => { live()?.setClipOutline(box, active); handles?.setBox(pageOpen ? box : null); },
     fitBounds: () => fitMergedBounds(live()?.mergedVisibleBounds(true) ?? null),
     onFocus: () => focusClip(live(), d.toast),
     canFocus: () => canFocusClip(live()),
@@ -116,6 +155,12 @@ export function mountClip(d: ClipMountDeps): ClipMount {
     units: () => {
       const l = worldCoordLabels(d.crs.current() ?? undefined);
       return [l.xUnit.trim(), l.yUnit.trim(), l.zUnit.trim()];
+    },
+    // The same axis names and datum-aware height label as the Inspect card's World group.
+    origin: () => {
+      if (!d.sceneOrigin || !d.activeId()) return null;
+      const crs = d.crs.current() ?? undefined;
+      return { value: d.sceneOrigin(), labels: { ...worldCoordLabels(crs), z: heightRowLabel(crs) } };
     },
   });
   let flow: ClipFlow | null = null;

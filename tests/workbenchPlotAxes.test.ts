@@ -30,6 +30,11 @@ import {
 import { fitProfileView } from '../src/render/measure/profileViewTransform';
 import type { ProfileViewport } from '../src/render/measure/profileViewTransform';
 import type { ProfileSectionResult } from '../src/render/measure/profileSectionSeam';
+import { axisSpanCaption, profileAxisUnit } from '../src/render/measure/profileAxes';
+import { profileVerticalScale } from '../src/app/measurementExportFrame';
+import { spatialContextFrom } from '../src/geo/SpatialContext';
+
+const METRES = profileAxisUnit(1);
 
 /** One `fillText` call, as the plot made it. */
 interface DrawnText {
@@ -134,8 +139,8 @@ describe('the workbench plot carries axis indicators', () => {
     prepareWorkbenchSection({
       section: rampSection(200),
       canvas,
-      unitSuffix: 'm',
-      unitScale: 1,
+      horizontalUnit: METRES,
+      verticalUnit: METRES,
       reference: 'orthometric',
     });
     const drawn = canvas.ctx.texts.map((t) => t.text);
@@ -155,8 +160,8 @@ describe('the workbench plot carries axis indicators', () => {
     prepareWorkbenchSection({
       section: rampSection(200),
       canvas,
-      unitSuffix: 'm',
-      unitScale: 1,
+      horizontalUnit: METRES,
+      verticalUnit: METRES,
       reference: 'unknown',
     });
     const drawn = canvas.ctx.texts.map((t) => t.text);
@@ -164,15 +169,30 @@ describe('the workbench plot carries axis indicators', () => {
     expect(drawn.join(' ')).not.toContain('Elevation');
   });
 
+  it('titles a depth section as depth pointing down, on screen and in the PNG request', () => {
+    const canvas = new FakeCanvas(640, 320);
+    const plot = prepareWorkbenchSection({ section: rampSection(200), canvas, horizontalUnit: METRES, verticalUnit: METRES, reference: 'depth' });
+    const drawn = canvas.ctx.texts.map((t) => t.text);
+    expect(drawn).toContain('Depth (m, down)');
+    expect(drawn.join(' ')).not.toMatch(/Elevation|Height/);
+    expect(plot.view.detail.find((r) => r.label === 'Vertical axis')?.value).toMatch(/^Depth \(m, down\)\./);
+    // The row is a caveat about the axis, so the panel shows it as a notice; a figure is not one.
+    expect(plot.view.detail.find((r) => r.label === 'Vertical axis')?.note).toBe(true);
+    expect(plot.view.detail.find((r) => r.label === 'Depth span')?.note).toBeUndefined();
+    expect(plot.view.detail.some((r) => r.label === 'Depth span')).toBe(true);
+    const req = plot.imageRequest({ ctx: canvas.ctx as never, setBackingSize: () => {} }, { width: 640, height: 320, devicePixelRatio: 1 }, { name: 'x', generatedAt: null });
+    expect(req.axes.reference).toBe('depth');
+  });
+
   it('says nothing about a datum a caller did not state', () => {
     // No `reference` at all is the same case as an unresolved CRS, and the
     // plot must default to the honest wording rather than to an elevation.
     const canvas = new FakeCanvas(640, 320);
-    prepareWorkbenchSection({ section: rampSection(200), canvas, unitSuffix: 'm', unitScale: 1 });
+    prepareWorkbenchSection({ section: rampSection(200), canvas, horizontalUnit: METRES, verticalUnit: METRES });
     expect(canvas.ctx.texts.map((t) => t.text).join(' ')).toContain('Height (datum unknown)');
   });
 
-  it('prints bare numbers on a frame whose render units are not the stated unit', () => {
+  it('names the source unit of a foot frame on both axes', () => {
     // A foot-CRS scan: the spans in the detail list are converted to metres,
     // but the ticks are read off the section in its own units, so the axis
     // must not label them with a unit they are not in.
@@ -180,12 +200,13 @@ describe('the workbench plot carries axis indicators', () => {
     prepareWorkbenchSection({
       section: rampSection(200),
       canvas,
-      unitSuffix: 'm',
-      unitScale: 0.3048,
+      horizontalUnit: profileAxisUnit(0.3048),
+      verticalUnit: profileAxisUnit(0.3048),
       reference: 'unknown',
     });
     const drawn = canvas.ctx.texts.map((t) => t.text);
-    expect(drawn).toContain('Chainage');
+    expect(drawn).toContain('Chainage (ft)');
+    expect(drawn).toContain('Height (datum unknown) (ft)');
     expect(drawn).not.toContain('Chainage (m)');
   });
 
@@ -195,8 +216,8 @@ describe('the workbench plot carries axis indicators', () => {
     prepareWorkbenchSection({
       section: rampSection(200),
       canvas,
-      unitSuffix: 'm',
-      unitScale: 1,
+      horizontalUnit: METRES,
+      verticalUnit: METRES,
       reference: 'unknown',
     });
     // The tick labels are the centred, bottom-aligned run; the two titles are
@@ -243,8 +264,8 @@ describe('the workbench plot carries axis indicators', () => {
     prepareWorkbenchSection({
       section: farFieldSection(200),
       canvas,
-      unitSuffix: 'm',
-      unitScale: 1,
+      horizontalUnit: METRES,
+      verticalUnit: METRES,
       reference: 'unknown',
     });
     const ticks = canvas.ctx.texts
@@ -302,8 +323,8 @@ describe('the workbench plot carries axis indicators', () => {
     prepareWorkbenchSection({
       section: rampSection(200),
       canvas,
-      unitSuffix: 'm',
-      unitScale: 1,
+      horizontalUnit: METRES,
+      verticalUnit: METRES,
       reference: 'unknown',
     });
     const left = canvas.ctx.texts.filter((t) => t.align === 'left' && t.baseline === 'middle');
@@ -337,8 +358,8 @@ describe('the workbench plot reads heights in the source frame', () => {
     prepareWorkbenchSection({
       section: rampSection(200),
       canvas,
-      unitSuffix: 'm',
-      unitScale: 1,
+      horizontalUnit: METRES,
+      verticalUnit: METRES,
       reference: 'unknown',
     });
     const title = canvas.ctx.texts.find((t) => t.align === 'right' && t.baseline === 'bottom');
@@ -352,5 +373,51 @@ describe('the workbench plot reads heights in the source frame', () => {
         `"${t.text}" runs into "${title.text}"`,
       ).toBeLessThan(titleLeft);
     }
+  });
+});
+
+describe('each axis carries its own unit', () => {
+  const FT = 0.3048, US = 1200 / 3937;
+  const name: Array<[number | null, string]> = [[1, 'm'], [FT, 'ft'], [US, 'ftUS'], [null, 'unit unverified']];
+  for (const [hm, hName] of name) {
+    for (const [vm, vName] of name) {
+      it(`${hName} along, ${vName} up, on screen and in the image request`, () => {
+        const section = rampSection(200);
+        const canvas = new FakeCanvas(640, 320);
+        const plot = prepareWorkbenchSection({
+          section, canvas, horizontalUnit: profileAxisUnit(hm), verticalUnit: profileAxisUnit(vm), reference: 'orthometric',
+        });
+        const drawn = canvas.ctx.texts.map((t) => t.text);
+        expect(drawn).toContain(`Chainage (${hName})`);
+        expect(drawn).toContain(`Elevation (${vName})`);
+        const row = (label: string) => plot.view.detail.find((r) => r.label === label)!.value;
+        const h = [...section.points.height], c = [...section.points.chainage];
+        expect(row('Height span')).toBe(axisSpanCaption((Math.max(...h) - Math.min(...h)) * (vm ?? 1), vm === null ? 'unit unverified' : 'm'));
+        expect(row('Returns chainage span (incl. end caps)')).toBe(axisSpanCaption((Math.max(...c) - Math.min(...c)) * (hm ?? 1), hm === null ? 'unit unverified' : 'm'));
+        const req = plot.imageRequest({ ctx: canvas.ctx as never, setBackingSize: () => {} }, { width: 640, height: 320, devicePixelRatio: 1 }, { name: 'x', generatedAt: null });
+        expect([req.axes.horizontalUnit, req.axes.verticalUnit]).toEqual([hName, vName]);
+      });
+    }
+  }
+
+  it('the same 10 ft separation reads 3.048 m from a foot file and a metre file', () => {
+    const span = (scale: number, toMetres: number): string => {
+      const base = rampSection(2);
+      const section = { ...base, points: { ...base.points, height: Float64Array.from([0, 10 * scale]) } };
+      return prepareWorkbenchSection({ section, canvas: new FakeCanvas(640, 320), horizontalUnit: profileAxisUnit(1), verticalUnit: profileAxisUnit(toMetres) })
+        .view.detail.find((r) => r.label === 'Height span')!.value;
+    };
+    expect(span(1, FT)).toBe(span(FT, 1));
+    expect(span(1, FT)).toBe('3.0480 m');
+  });
+
+  it('reads an undeclared height unit from a known horizontal one, and says so', () => {
+    const crs = (over: object) => spatialContextFrom({ kind: 'projected', source: 'las-vlr', epsg: 26912, name: 'UTM 12N', linearUnit: 'metre', linearUnitToMetres: 1, ...over } as never);
+    expect(profileVerticalScale(crs({ verticalUnitToMetres: FT }))).toEqual({ toMetres: FT, assumed: false });
+    expect(profileVerticalScale(crs({}))).toEqual({ toMetres: 1, assumed: true });
+    expect(profileVerticalScale(crs({ verticalUnitToMetres: 0 }))).toEqual({ toMetres: null, assumed: false });
+    expect(profileVerticalScale(crs({ verticalLinearUnit: 'unknown' }))).toEqual({ toMetres: null, assumed: false });
+    expect(profileVerticalScale(crs({ kind: 'geographic', epsg: 4326, linearUnit: 'unknown' }))).toEqual({ toMetres: null, assumed: false });
+    expect(profileAxisUnit(1, true)).toEqual({ axis: 'm, height unit not declared', value: 'm, height unit not declared', scale: 1 });
   });
 });

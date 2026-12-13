@@ -4,10 +4,11 @@
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { snapshotTree, describeTreeChange } from './support/treeSnapshot';
+import { requestedWrites } from './treeUnchangedSetup';
 
 const dirs: string[] = [];
 const tmp = (tag: string) => {
@@ -84,6 +85,35 @@ describe('working-tree check', () => {
     const before = snapshotTree(d)!;
     writeFileSync(join(d, 'doc.md'), 'local edit\n| injected row |\n');
     expect(describeTreeChange(before, snapshotTree(d)!)).toContain('edited again');
+  });
+
+  it('leaves out only the file a baseline command was asked to write', () => {
+    const d = repo();
+    mkdirSync(join(d, 'docs/validation'), { recursive: true });
+    const baseline = 'docs/validation/profile-section-baseline.json';
+    const exempt = requestedWrites({ PROFILE_SECTION_WRITE: '1' });
+    expect(exempt).toEqual([baseline]);
+    const before = snapshotTree(d, exempt)!;
+    writeFileSync(join(d, baseline), '{}\n');
+    expect(describeTreeChange(before, snapshotTree(d, exempt)!)).toBeNull();
+    writeFileSync(join(d, 'doc.md'), 'committed\n| injected row |\n');
+    expect(describeTreeChange(before, snapshotTree(d, exempt)!)).toContain('doc.md');
+  });
+
+  it('leaves out a tracked baseline that is rewritten, and nothing without the flag', () => {
+    const d = repo();
+    const baseline = 'docs/validation/streaming-navigation-baseline.json';
+    mkdirSync(join(d, 'docs/validation'), { recursive: true });
+    writeFileSync(join(d, baseline), '{"run":1}\n');
+    spawnSync('git', ['add', '.'], { cwd: d });
+    spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'baseline'], { cwd: d });
+    expect(requestedWrites({})).toEqual([]);
+    const exempt = requestedWrites({ STREAMING_NAV_WRITE: '1' });
+    const guarded = snapshotTree(d)!;
+    const before = snapshotTree(d, exempt)!;
+    writeFileSync(join(d, baseline), '{"run":2}\n');
+    expect(describeTreeChange(before, snapshotTree(d, exempt)!)).toBeNull();
+    expect(describeTreeChange(guarded, snapshotTree(d)!)).toContain(baseline);
   });
 
   it('is skipped outside a git checkout', () => {

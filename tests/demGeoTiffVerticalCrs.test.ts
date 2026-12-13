@@ -19,6 +19,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
+import { requireGdalTools } from './helpers/requireGdal';
 import {
   writeGeoTiff,
   resolveVerticalGeoKeys,
@@ -32,6 +33,9 @@ import { sha256Hex } from '../src/terrain/export/sha256';
 import { extractEntry } from './helpers/zipReader';
 import { DEM_PKG_OPTS, demResultFor } from './helpers/demPackageFixture';
 import type { SensitivityMemberGrid } from '../src/terrain/export/demSensitivity';
+
+// GDAL and PROJ are required here: a missing tool fails this file (tests/helpers/requireGdal.ts).
+requireGdalTools();
 
 const GEO_KEY_DIRECTORY = 34735;
 const GDAL_METADATA = 42112;
@@ -280,6 +284,12 @@ describe('DEM package vertical keys', () => {
     expect(header[2]).toBe(0);
   });
 
+  it('records the height unit on the CHM as its band unit', () => {
+    const bytes = pkg(5703, US_FT).get('terrain-chm.tif');
+    expect(geoKeys(bytes).keys.has(4096)).toBe(false);
+    expect(gdalMetadata(bytes)).toContain('>US survey foot</Item>');
+  });
+
   it('turns a contradictory source into a README note and a DTM without a vertical CRS', () => {
     const p = pkg(6360, 1);
     for (const k of ['dtm', 'dsm']) {
@@ -311,6 +321,7 @@ describe('DEM package vertical keys', () => {
   });
 
   // None of these rasters carries a vertical key, so their bytes are pinned.
+  // The CHM digest moved when it gained its band unit (metre here).
   it('leaves the CHM, evidence, sensitivity and attention rasters byte-identical', () => {
     const p = pkg(5703, 1);
     const digest = (name: string) => sha256Hex(p.get(name));
@@ -324,7 +335,7 @@ describe('DEM package vertical keys', () => {
 });
 
 const PINNED = {
-  chm: 'ba439ff08e6d999bbad53101f72ed1b05fc3c5d75b4fd5dde533c15837cb9bbf',
+  chm: '786513749c12adc3e1ceeba9ed2b6e63ca6fc7067fcaabf5fb7b25673ffe61be',
   evidence: '872b7475b84e89377c7e19e8302ae22e88ddab246526b7d69e147c4d4ce998a7',
   sensitivity: 'ddceaf811d6b1b3c9a8e22bcde14b2438b6e3a48fb1d796cbf47e7b89c1cd225',
   attention: 'e30701153d75554e59a2ae81998c64cf96295db41de0ff5d5f210b2b52c0ef05',

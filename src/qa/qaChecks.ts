@@ -13,6 +13,7 @@
 import type { ScanFacts } from '../process/ProcessPlan';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
 import { TRUNCATED_REASON } from '../io/truncation';
+import { untrustedClassesSentence } from '../process/scanFacts';
 
 export type QaStatus = 'pass' | 'review' | 'block';
 
@@ -53,11 +54,28 @@ function spatialReference(f: ScanFacts): QaCheck {
   }
   return {
     id: 'SPATIAL_REFERENCE', label: 'Spatial reference', status: 'block',
-    reason: 'No coordinate reference with a known linear unit — metric products are blocked until it is set.',
+    reason: 'No coordinate reference with a known linear unit: metric products are blocked until it is set.',
   };
 }
 
-/** Cloud quality: is the point spacing measured and reasonable? */
+/**
+ * Cloud quality: is the point spacing measured and reasonable? The figure is
+ * `medianNeighbourSpacing` (terrain/objectMetrics.ts): the median
+ * nearest-neighbour distance of a strided sample, scaled by √(sample / total).
+ * That scaling assumes randomly scattered points on one surface, so on a
+ * regular grid or a layered scan it reads below the true median
+ * nearest-neighbour distance (0.20 m on a 0.25 m grid). The text calls it an
+ * estimate and names the method. A truncated file is scaled to the records
+ * read, and the text names that count.
+ */
+function spacingEstimateMethod(pointsRead: number | undefined): string {
+  const scaledTo = pointsRead === undefined ? 'the full point count' : `the ${pointsRead.toLocaleString('en-US')} points read`;
+  return `the median nearest-neighbour distance in a sample of the points, scaled to ${scaledTo}. `
+    + SPACING_ESTIMATE_CAVEAT;
+}
+const SPACING_ESTIMATE_CAVEAT =
+  'It assumes randomly scattered points on one surface, so it can read low on gridded or layered scans.';
+
 function cloudQuality(f: ScanFacts): QaCheck {
   if (f.medianSpacing === undefined || !Number.isFinite(f.medianSpacing)) {
     return { id: 'CLOUD_QUALITY', label: 'Cloud quality', status: 'review', reason: 'Point spacing has not been measured yet.' };
@@ -65,7 +83,7 @@ function cloudQuality(f: ScanFacts): QaCheck {
   if (f.medianSpacing <= 0) {
     return { id: 'CLOUD_QUALITY', label: 'Cloud quality', status: 'review', reason: 'Measured point spacing is not positive; treat density as unverified.' };
   }
-  return { id: 'CLOUD_QUALITY', label: 'Cloud quality', status: 'pass', reason: `Median point spacing ~${f.medianSpacing.toFixed(2)} m.` };
+  return { id: 'CLOUD_QUALITY', label: 'Cloud quality', status: 'pass', reason: `Point spacing estimate ~${f.medianSpacing.toFixed(2)} m: ${spacingEstimateMethod(f.spacingPointsRead)}` };
 }
 
 /** Coverage honesty: a resident-only streaming view is not the whole cloud. */
@@ -79,13 +97,35 @@ function coverage(f: ScanFacts): QaCheck {
   if (f.coverage === 'sampled') {
     return { id: 'COVERAGE', label: 'Coverage', status: 'review', reason: 'Only a sampled subset is available; whole-dataset products are limited.' };
   }
-  return { id: 'COVERAGE', label: 'Coverage', status: 'review', reason: 'Only the resident set is available; whole-dataset products cannot be produced from this view.' };
+  return { id: 'COVERAGE', label: 'Coverage', status: 'review', reason: 'The resident set of a streamed scan changes with the view, so whole-dataset products cannot be produced from this view.' };
+}
+
+/** Why the class checks wait on a streamed scan whose class codes have not arrived. */
+export const STREAM_CLASSES_PENDING =
+  'No class codes have streamed in yet, so this check cannot be made. Let more of the scan stream in.';
+
+/**
+ * A streamed scan's class codes arrive with its nodes, so none yet is not none
+ * in the file. A source that declares no classification channel never sends
+ * any, so for it none is final.
+ */
+function streamClassesPending(f: ScanFacts): boolean {
+  return f.classification === 'none' && f.kind === 'streaming' && f.streamHasClassChannel !== false;
 }
 
 /** Classification: is any producer/derived classification present? */
 function classification(f: ScanFacts): QaCheck {
+  if (streamClassesPending(f)) {
+    return { id: 'CLASSIFICATION', label: 'Classification', status: 'review', reason: STREAM_CLASSES_PENDING };
+  }
   if (f.classification === 'none') {
     return { id: 'CLASSIFICATION', label: 'Classification', status: 'review', reason: 'No classification is present; classify before class-dependent products.' };
+  }
+  // Presence below `full` also covers classes that are not the producer's,
+  // whatever their coverage, so those say why rather than calling them partial.
+  const prov = f.classificationProvenance;
+  if (prov === 'derived' || prov === 'manual' || prov === 'cleared' || prov === 'unknown') {
+    return { id: 'CLASSIFICATION', label: 'Classification', status: 'review', reason: `${untrustedClassesSentence(f)} Class-dependent products need review.` };
   }
   if (f.classification === 'partial') {
     return { id: 'CLASSIFICATION', label: 'Classification', status: 'review', reason: 'Classification is partial; some class-dependent products may be incomplete.' };
@@ -96,7 +136,10 @@ function classification(f: ScanFacts): QaCheck {
 /** Terrain readiness: is there trustworthy ground for a bare-earth surface? */
 function terrainReadiness(f: ScanFacts): QaCheck {
   if (f.groundClassified) {
-    return { id: 'TERRAIN_READINESS', label: 'Terrain readiness', status: 'pass', reason: 'Trusted ground (class 2) is present for a bare-earth surface.' };
+    return { id: 'TERRAIN_READINESS', label: 'Terrain readiness', status: 'pass', reason: 'Producer class 2 ground is present in the file. A terrain run checks whether it can use it as delivered or must derive ground with the SMRF filter.' };
+  }
+  if (streamClassesPending(f)) {
+    return { id: 'TERRAIN_READINESS', label: 'Terrain readiness', status: 'review', reason: STREAM_CLASSES_PENDING };
   }
   return { id: 'TERRAIN_READINESS', label: 'Terrain readiness', status: 'review', reason: 'No trusted ground; a DTM would need ground to be derived first.' };
 }

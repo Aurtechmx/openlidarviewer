@@ -205,7 +205,7 @@ describe('convertCloud — assign-EPSG validation', () => {
   });
 });
 
-describe('runBatch — .prj sidecar for ASCII outputs', () => {
+describe('runBatch: .prj sidecar for ASCII outputs', () => {
   it('emits a .prj carrying the source WKT next to the XYZ output', async () => {
     const decode: DecodeFn = async () =>
       new PointCloud({

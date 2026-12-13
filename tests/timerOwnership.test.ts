@@ -22,13 +22,15 @@ const ACCEPTED: Record<string, readonly Site[]> = {
   'src/ui/qualityControl.ts': [{ kind: 'setInterval', count: 1, owner: 'precision line refresh; runs only while the Performance panel is open, cleared on close and dispose' }],
   'src/ui/WorkflowController.ts': [{ kind: 'setInterval', count: 1, owner: 'record countdown; bounded to countdownSeconds, cancelCountdown() clears it' }],
   'src/render/frameScheduler.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'the render loop; FrameDemand.dispose() cancels it (lifetime: viewer)' }],
+  'src/ui/pdfPreview/pdfPreviewPane.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'export preview redraw: one frame per scroll, zoom or resize, not repeating; dispose() cancels a pending one when the dialog closes' }],
   'src/perf/frameTelemetry.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'debug frame sampler; stop() cancels it via DebugOverlay.stop()' }],
+  'src/app/workspace/workspaceShell.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot Data home refresh per batch of class-legend changes; the shell teardown cancels it' }],
   'src/app/sessionLog/sessionLogPage.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot repaint per batch of log entries; skipped once the page is disposed' }],
   'src/render/Viewer.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot: resize debounce (cancelled on dispose)' }],
   'src/ui/analyseSurfaceTiles.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot coalesced repaint; cancelled on tile teardown' }],
   'src/ui/onboarding/bootTour.ts': [{ kind: 'requestAnimationFrame', count: 2, owner: 'one-shot double-frame deferral of tour start' }],
-  'src/ui/fieldSimulation/flowPulseLab.ts': [{ kind: 'requestAnimationFrame', count: 2, owner: 'one-shot yield to the next frame before a run; one-shot coalesced rainfall redraw, at most one pending frame, cancelled by the lab dispose' }],
-  'src/ui/fieldSimulation/terrainAccessLab.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot yield so the run card paints before the route search' }],
+  'src/ui/fieldSimulation/flowPulseLab.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot coalesced rainfall redraw, at most one pending frame' }],
+  'src/app/fieldSimulation/fieldSimulationWorkerClient.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot yield to the next frame before a job runs on the page, when no worker is available' }],
   'src/ui/ColorbarOverlay.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot coalesced hover-marker redraw, at most one pending frame' }],
   'src/ui/MeasurePanel.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot coalesced profile-chart redraw on resize, at most one pending frame; the observer that queues it is disconnected when the row is rebuilt' }],
   'src/app/profileWorkbenchSection.ts': [{ kind: 'requestAnimationFrame', count: 2, owner: 'one-shot deferred run' }],
@@ -39,7 +41,10 @@ const ACCEPTED: Record<string, readonly Site[]> = {
   'src/ui/stateStrip.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot deferred write of the measured strip height, only when the strip height changes; superseded by the next change' }],
   'src/ui/fieldSimulation/labGridPaint.ts': [{ kind: 'requestAnimationFrame', count: 3, owner: 'route/path draw-in bounded to its duration and cancelled by the grid; one-shot resize redraw cancelled by the onWidthChange disposer; both reached from the lab dispose' }],
   'src/ui/fieldSimulation/flowParticles.ts': [{ kind: 'requestAnimationFrame', count: 2, owner: 'flow-particle loop: runs only while on screen, visible, unpaused and motion allowed; FlowParticles.dispose() cancels it from the lab dispose' }],
+  'src/app/groundComparisonWatch.ts': [{ kind: 'setInterval', count: 1, owner: 'input check of a drawn ground comparison; runs only while one is drawn, cleared when it is turned off, dropped or its dock is released' }],
   'src/ui/ProjectCard.ts': [{ kind: 'setTimeout-rearm', count: 1, owner: 'fade hand-off poll; bounded by FADE_WAIT_CEILING_MS' }],
+  'src/ui/ClipPanel.ts': [{ kind: 'setTimeout-rearm', count: 1, owner: 'held clip step button repeat: runs only while a finger is down on it; pointerup, pointercancel, pointerleave and the click clear it' }],
+  'src/render/clip/clipHandles.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot coalesced live update per frame during a face-handle drag, at most one pending frame; the drag end cancels it' }],
 };
 
 const ROOT = join(__dirname, '..');

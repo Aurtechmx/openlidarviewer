@@ -159,4 +159,67 @@ describe('renderContourStudioLauncher', () => {
     const card = renderContourStudioLauncher(AVAILABLE) as unknown as FakeEl;
     expect(card.byClass('olv-contour-launcher-reasons')).toHaveLength(0);
   });
+
+  it('a blocked card still offers the DEM package, opening Export at it', () => {
+    const onOpenDemExport = vi.fn();
+    const onLaunch = vi.fn();
+    const card = renderContourStudioLauncher(UNAVAILABLE, { onLaunch, onOpenDemExport }) as unknown as FakeEl;
+    const links = card.byClass('olv-contour-launcher-dem');
+    expect(links).toHaveLength(1);
+    const link = links[0] as FakeEl & { title: string };
+    expect(link.tagName).toBe('BUTTON');
+    expect(link.type).toBe('button');
+    expect(link.disabled).toBe(false);
+    expect(link.textContent).toBe('Open the DEM package in Export');
+    expect(link.title).toBe('The DEM package does not need contours. This opens Export with it selected.');
+    // After the blocked action: the reasons, the disabled action, then the way out.
+    expect(card.children.indexOf(link)).toBe(card.children.length - 1);
+    expect(card.firstTag('button')!.disabled).toBe(true);
+    link.click();
+    expect(onOpenDemExport).toHaveBeenCalledTimes(1);
+    expect(onLaunch).not.toHaveBeenCalled();
+  });
+
+  it('says Export did not open when the DEM link reaches nothing', () => {
+    const card = renderContourStudioLauncher(UNAVAILABLE, { onOpenDemExport: () => false }) as unknown as FakeEl;
+    const link = card.byClass('olv-contour-launcher-dem')[0]!;
+    link.click();
+    expect(link.disabled).toBe(true);
+    const notes = card.byClass('olv-contour-launcher-dem-note');
+    expect(notes).toHaveLength(1);
+    expect(notes[0]!.textContent).toBe('Export is not available in this view.');
+    // A link that opened Export adds nothing.
+    const opened = renderContourStudioLauncher(UNAVAILABLE, { onOpenDemExport: () => true }) as unknown as FakeEl;
+    opened.byClass('olv-contour-launcher-dem')[0]!.click();
+    expect(opened.byClass('olv-contour-launcher-dem-note')).toHaveLength(0);
+  });
+
+  it('shows no DEM link when the host gives no way to open Export', () => {
+    const card = renderContourStudioLauncher(UNAVAILABLE) as unknown as FakeEl;
+    expect(card.byClass('olv-contour-launcher-dem')).toHaveLength(0);
+  });
+
+  it('a run that drew no lines opens the Studio without promising contour lines', () => {
+    const onLaunch = vi.fn();
+    const state: ContourStudioLaunchState = {
+      ...EXPLORATORY, title: 'No contour lines for this surface', actionLabel: 'Open Contour Studio', noContourLines: true,
+    } as ContourStudioLaunchState;
+    const card = renderContourStudioLauncher(state, { onLaunch }) as unknown as FakeEl;
+    const button = card.firstTag('button')! as FakeEl & { title: string };
+    expect(button.textContent).toBe('Open Contour Studio');
+    expect(button.title).toBe('Open Contour Studio. There are no contour lines to export for this surface.');
+    button.click();
+    expect(onLaunch).toHaveBeenCalledTimes(1);
+    const avail = renderContourStudioLauncher({ ...AVAILABLE, actionLabel: 'Open Contour Studio', noContourLines: true } as ContourStudioLaunchState) as unknown as FakeEl;
+    expect((avail.firstTag('button')! as FakeEl & { title: string }).title).toBe('Open Contour Studio. There are no contour lines to export for this surface.');
+    const other = renderContourStudioLauncher(EXPLORATORY) as unknown as FakeEl;
+    expect((other.firstTag('button')! as FakeEl & { title: string }).title).toBe('Open Contour Studio to generate contour lines for this terrain.');
+  });
+
+  it('keeps the DEM link off cards that open Contour Studio, where the DEM sits', () => {
+    for (const state of [EXPLORATORY, AVAILABLE]) {
+      const card = renderContourStudioLauncher(state, { onOpenDemExport: vi.fn() }) as unknown as FakeEl;
+      expect(card.byClass('olv-contour-launcher-dem')).toHaveLength(0);
+    }
+  });
 });

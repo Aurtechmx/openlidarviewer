@@ -26,6 +26,7 @@ import {
   pickFormat,
   checkRow,
   setCheckbox,
+  tickShown,
   panelFor,
   exportStatus as status,
   pressExport,
@@ -173,6 +174,8 @@ describe('several losses at once', () => {
     const { file, report } = legacy(await everyLoss(), { ...OTHERS, ...REINTERPRET, ...OVERLAP_DROP });
     expect(file).not.toBeNull();
     const warns = report.events!.filter((e) => e.level === 'warn');
+    // Return 9 is written as 5; the return-clamp warning also says the five
+    // legacy counts leave it out, so no separate header-count notice is made.
     expect(warns.map((e) => e.id)).toEqual(['class-wrap', 'return-clamp', 'scan-angle-clipped', 'scanner-channel-dropped', 'class-meaning-19', 'overlap-dropped']);
     expect(warns.every((e) => e.acknowledged)).toBe(true);
   });
@@ -217,28 +220,30 @@ describe('the Export panel', () => {
     pickFormat(root, 'LAS 1.2');
     setCheckbox(root, 'Include classification', false);
     expect(checkRow(root, LEGACY_CLASS_REINTERPRETATION_OPT_IN)!.hidden).toBe(true);
-    expect(checkRow(root, LEGACY_OVERLAP_DROP_OPT_IN)!.hidden).toBe(false);
+    expect(checkRow(root, LEGACY_OVERLAP_DROP_OPT_IN)!.hidden).toBe(true);
     await pressExport(root);
     expect(hoisted.downloads).toEqual([]);
     expect(status(root).textContent).toContain(LEGACY_OVERLAP_DROP_OPT_IN);
-    setCheckbox(root, LEGACY_OVERLAP_DROP_OPT_IN, true);
+    expect(checkRow(root, LEGACY_CLASS_REINTERPRETATION_OPT_IN)!.hidden).toBe(true);
+    tickShown(root, LEGACY_OVERLAP_DROP_OPT_IN);
     await pressExport(root);
     expect(hoisted.downloads).toHaveLength(1);
   });
 
-  it('shows both opt-ins for LAS 1.2 only', async () => {
+  it('shows for LAS 1.2 only the opt-in the refusal names', async () => {
     const root = await panelFor(await reinterpreted());
     expect(checkRow(root, LEGACY_CLASS_REINTERPRETATION_OPT_IN)!.hidden).toBe(true);
     expect(checkRow(root, LEGACY_OVERLAP_DROP_OPT_IN)!.hidden).toBe(true);
     pickFormat(root, 'LAS 1.2');
+    expect(checkRow(root, LEGACY_CLASS_REINTERPRETATION_OPT_IN)!.hidden).toBe(true);
+    await pressExport(root);
     expect(checkRow(root, LEGACY_CLASS_REINTERPRETATION_OPT_IN)!.hidden).toBe(false);
-    expect(checkRow(root, LEGACY_OVERLAP_DROP_OPT_IN)!.hidden).toBe(false);
+    expect(checkRow(root, LEGACY_OVERLAP_DROP_OPT_IN)!.hidden).toBe(true);
   });
 
   it('refuses the reinterpreted write, keeps LAS 1.2 selected, and writes once its opt-in is ticked', async () => {
     const root = await panelFor(await reinterpreted());
     pickFormat(root, 'LAS 1.2');
-    setCheckbox(root, LEGACY_OVERLAP_DROP_OPT_IN, true);
     await pressExport(root);
     expect(hoisted.downloads).toEqual([]);
     expect(status(root).className).toContain('is-error');
@@ -247,7 +252,7 @@ describe('the Export panel', () => {
     const selected = root.findByClass('olv-bc-pill').find((p) => p.className.includes('is-active'));
     expect(selected?.textContent).toBe('LAS 1.2');
 
-    setCheckbox(root, LEGACY_CLASS_REINTERPRETATION_OPT_IN, true);
+    tickShown(root, LEGACY_CLASS_REINTERPRETATION_OPT_IN);
     await pressExport(root);
     expect(hoisted.downloads).toHaveLength(1);
     expect(readLas(hoisted.downloads[0].bytes).version).toBe('1.2');

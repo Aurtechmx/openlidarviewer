@@ -164,6 +164,6 @@ test('an extension-less XYZ text file opens with the PROBABLE notice and level',
     { timeout: 10_000 },
   );
   await page.locator('summary', { hasText: 'Provenance' }).click();
-  await expect(page.locator('.olv-provenance .olv-prov-signal').filter({ hasText: 'interpretation level PROBABLE' }))
+  await expect(page.locator('.olv-provenance .olv-prov-signal').filter({ hasText: 'interpretation level probable' }))
     .toBeVisible({ timeout: 10_000 });
 });

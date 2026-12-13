@@ -48,29 +48,42 @@ function verdict(scans: ScanFacts[], product: ProductId, projectFrameCompatible?
 }
 
 describe('classify-gaps', () => {
-  it('ready on an unclassified full scan', () => {
-    expect(verdict([scan()], 'classify-gaps').readiness).toBe('ready');
+  /** File classes with some points still unclassified: what Fill unclassified runs on. */
+  const partly = { classification: 'partial', classificationProvenance: 'producer' } as const;
+  it('ready on a partly classified scan whose classes are the file\'s', () => {
+    expect(verdict([scan(partly)], 'classify-gaps').readiness).toBe('ready');
   });
-  it('review when already fully classified (preserve producer classes)', () => {
-    const v = verdict([scan({ classification: 'full' })], 'classify-gaps');
-    expect(v.readiness).toBe('review');
+  it('blocked on a scan with no classes: there are none to keep, Auto-classify is the step', () => {
+    const v = verdict([scan()], 'classify-gaps');
+    expect(v.readiness).toBe('blocked');
+    expect(v.reasonCode).toBe('NO_FILE_CLASSES');
+    expect(v.reason).toMatch(/Auto-classify scan/);
+  });
+  it('blocked when already fully classified: there is nothing to fill', () => {
+    const v = verdict([scan({ classification: 'full', classificationProvenance: 'producer' })], 'classify-gaps');
+    expect(v.readiness).toBe('blocked');
     expect(v.reasonCode).toBe('ALREADY_CLASSIFIED');
   });
-  it('review on resident-only streaming coverage', () => {
-    const v = verdict([scan({ kind: 'streaming', coverage: 'resident-only' })], 'classify-gaps');
+  it('blocked on a streaming scan: the fill needs a loaded scan', () => {
+    const v = verdict([scan({ ...partly, kind: 'streaming', coverage: 'resident-only' })], 'classify-gaps');
+    expect(v.readiness).toBe('blocked');
+    expect(v.reasonCode).toBe('STREAMING_SCAN');
+  });
+  it('review on a sampled load', () => {
+    const v = verdict([scan({ ...partly, coverage: 'sampled' })], 'classify-gaps');
     expect(v.readiness).toBe('review');
-    expect(v.reasonCode).toBe('PARTIAL_COVERAGE');
+    expect(v.reasonCode).toBe('SAMPLED');
   });
   it('blocked with no points', () => {
     expect(verdict([scan({ pointCount: 0 })], 'classify-gaps').readiness).toBe('blocked');
   });
   it('review when the linear unit is unknown (physical thresholds cannot be normalized)', () => {
-    const v = verdict([scan({ crs: crs({ linearUnit: 'unknown' }) })], 'classify-gaps');
+    const v = verdict([scan({ ...partly, crs: crs({ linearUnit: 'unknown' }) })], 'classify-gaps');
     expect(v.readiness).toBe('review');
     expect(v.reasonCode).toBe('UNIT_UNKNOWN');
   });
   it('review when the CRS is missing entirely (fail closed, not assumed metre)', () => {
-    const v = verdict([scan({ crs: null })], 'classify-gaps');
+    const v = verdict([scan({ ...partly, crs: null })], 'classify-gaps');
     expect(v.readiness).toBe('review');
     expect(v.reasonCode).toBe('UNIT_UNKNOWN');
   });
@@ -84,6 +97,12 @@ describe('dtm — fail closed on unit and coverage', () => {
     const v = verdict([scan({ groundClassified: false })], 'dtm');
     expect(v.readiness).toBe('review');
     expect(v.reasonCode).toBe('GROUND_DERIVED');
+    expect(v.reason).toMatch(/producer's class 2 as delivered/);
+  });
+  it('names the SMRF filter when the run derived ground with it', () => {
+    const v = verdict([scan({ groundClassified: false, groundSource: 'smrf' })], 'dtm');
+    expect(v.reasonCode).toBe('GROUND_DERIVED');
+    expect(v.reason).toMatch(/^Ground for this run came from the SMRF filter/);
   });
   it('review when the linear unit is unknown', () => {
     const v = verdict([scan({ groundClassified: true, crs: crs({ linearUnit: 'unknown' }) })], 'dtm');
@@ -246,6 +265,15 @@ describe('a scan that states no point total', () => {
       expect(v.reasonCode).not.toBe('NO_POINTS');
       expect(v.reason).not.toMatch(/no points/i);
     });
+  }
+
+  it('refuses classify-gaps for the reason the fill refuses: the scan is streaming', () => {
+    const v = verdict([unstated], 'classify-gaps');
+    expect(v.readiness).toBe('blocked');
+    expect(v.reasonCode).toBe('STREAMING_SCAN');
+  });
+
+  for (const product of ['dtm', 'dsm'] as ProductId[]) {
 
     it(`does not refuse ${product} outright over an absent count`, () => {
       expect(verdict([unstated], product).readiness).not.toBe('blocked');
@@ -317,5 +345,27 @@ describe('a scan that states a real point total', () => {
     expect(verdict([scan({ kind: 'streaming', coverage: 'resident-only' })], 'dtm').reasonCode).toBe('RESIDENT_ONLY');
     expect(verdict([scan({ crs: null })], 'dsm').reasonCode).toBe('UNIT_UNKNOWN');
     expect(verdict([scan()], 'dtm').reasonCode).toBe('GROUND_DERIVED');
+  });
+});
+
+/**
+ * A terrain run over a drawn area read every point inside the area, so its
+ * partial-coverage verdict says the drawn area was analysed, not that a sample
+ * of the scan was read.
+ */
+describe('a drawn-area run is stated as the drawn area, not a sample', () => {
+  const plan = (s: ScanFacts) => evaluateCapabilities({ scans: [s] });
+  it('the DTM and DSM verdicts open with the drawn area', () => {
+    const area = scan({ coverage: 'sampled', drawnArea: true, groundClassified: true });
+    for (const p of ['dtm', 'dsm'] as ProductId[]) {
+      const c = capabilityFor(plan(area), p)!;
+      expect(c.readiness).toBe('review');
+      expect(c.reason).toBe('Only the drawn area was analysed, so a surface can be built for inspection but a whole-dataset product is withheld until the full cloud is analysed.');
+      expect(c.reason).not.toMatch(/sample/);
+    }
+  });
+  it('a sampled read keeps the sample wording', () => {
+    const c = capabilityFor(plan(scan({ coverage: 'sampled', groundClassified: true })), 'dtm')!;
+    expect(c.reason).toMatch(/^Only a sample of the scan was read/);
   });
 });

@@ -612,6 +612,7 @@ describe('the presenter says why, rather than showing an empty plot', () => {
       profile: () => null,
       sectionChunks: emptyWalk,
       metresPerUnit: () => null,
+      verticalScale: () => ({ toMetres: null, assumed: false }),
       devicePixelRatio: () => 1,
     });
     expect(rec.status).toEqual(['This profile no longer has two endpoints to section.']);
@@ -624,6 +625,7 @@ describe('the presenter says why, rather than showing an empty plot', () => {
       profile: () => ({ a: [0, 0, 0], b: [10, 0, 0], corridorWidth: null }),
       sectionChunks: emptyWalk,
       metresPerUnit: () => null,
+      verticalScale: () => ({ toMetres: null, assumed: false }),
       devicePixelRatio: () => 1,
     });
     // The working line first: the dock is mounted before the walk answers.
@@ -658,6 +660,7 @@ describe('the plot is redrawn whenever its box changes', () => {
         return section;
       },
       metresPerUnit: () => null,
+      verticalScale: () => ({ toMetres: null, assumed: false }),
       devicePixelRatio: () => 2,
       observeCanvasSize: observe,
     };
@@ -731,6 +734,7 @@ describe('the span figures describe the corridor, not the drawn subset', () => {
         return section;
       },
       metresPerUnit: () => null,
+      verticalScale: () => ({ toMetres: null, assumed: false }),
       devicePixelRatio: () => 1,
       // A section this size outlasts one slice of the display selection, so
       // the remaining slices are run here rather than on a frame callback.
@@ -768,6 +772,7 @@ describe('the corridor is walked across frames', () => {
         return sectionWithOutlierAtIndexOne(64);
       },
       metresPerUnit: () => null,
+      verticalScale: () => ({ toMetres: null, assumed: false }),
       devicePixelRatio: () => 1,
       now: () => clock,
       scheduleSlice: (run) => queued.push(run),
@@ -799,6 +804,7 @@ describe('the corridor is walked across frames', () => {
         return sectionWithOutlierAtIndexOne(120_002);
       },
       metresPerUnit: () => null,
+      verticalScale: () => ({ toMetres: null, assumed: false }),
       devicePixelRatio: () => 1,
       // Every reading advances the clock, so a slice ends after a step or two
       // whatever the machine underneath is doing.
@@ -843,6 +849,7 @@ describe('the corridor is walked across frames', () => {
         return sectionWithOutlierAtIndexOne(8);
       },
       metresPerUnit: () => null,
+      verticalScale: () => ({ toMetres: null, assumed: false }),
       devicePixelRatio: () => 1,
       now: () => clock,
       scheduleSlice: (run) => queued.push(run),

@@ -33,9 +33,9 @@ const read = (p: string): string => readFileSync(resolve(ROOT, p), 'utf8');
  */
 const DOCS = [
   'docs/releases/archive/REPRODUCIBILITY_v0.6.8.md',
-  'REVIEWER_QUICKSTART.md',
-  'REPRODUCIBILITY.md',
-  'ARTIFACT_EVALUATION.md',
+  'docs/governance/REVIEWER_QUICKSTART.md',
+  'docs/governance/REPRODUCIBILITY.md',
+  'docs/governance/ARTIFACT_EVALUATION.md',
 ] as const;
 
 const GATE_SH = 'scripts/gate.sh';
@@ -136,6 +136,36 @@ describe('the reproduction instructions match the gate script', () => {
         }
       }
     }
+  });
+
+  it('reads the verdict from the exit status, not the GATE EXIT line', () => {
+    // gate.sh prints GATE EXIT before the release-mode dirty-tree refusal and
+    // the evidence step, both of which can still exit 1.
+    const exitAt = gate.indexOf('echo "GATE EXIT: ${OVERALL}"');
+    expect(exitAt).toBeGreaterThan(0);
+    expect(gate.indexOf('collect-evidence.mjs', exitAt), 'the evidence step no longer runs after GATE EXIT').toBeGreaterThan(exitAt);
+    const version = (JSON.parse(read('package.json')) as { version: string }).version;
+    const paths = [...DOCS.slice(1), 'docs/architecture/architecture-map.md', `docs/releases/REPRODUCIBILITY_v${version}.md`];
+    const BANNER_IS_VERDICT = /verdict (?:from|is) (?:its |the )?`?GATE EXIT|GATE EXIT[^.]*only trustworthy/i;
+    for (const path of paths) {
+      const text = read(path).replace(/\s*\n\s*/g, ' ');
+      expect(BANNER_IS_VERDICT.exec(text)?.[0], `${path} reads the verdict from the GATE EXIT line`).toBeUndefined();
+    }
+    expect(read('docs/governance/REPRODUCIBILITY.md')).toMatch(/verdict is (?:its|the command's) exit status/);
+  });
+
+  it('labels every non-gate command in the REPRODUCIBILITY table that mentions the gate as a stage of it', () => {
+    const rows = read('docs/governance/REPRODUCIBILITY.md').split('\n').filter((l) => /^\|[^|]+\|[^|]+\|\s*$/.test(l));
+    expect(rows.length).toBeGreaterThan(2);
+    let gateRow = false;
+    for (const row of rows) {
+      const [purpose, command] = row.split('|').slice(1, 3).map((c) => c.trim());
+      if (command.includes('OLV_GATE_MODE=release npm run gate')) gateRow = true;
+      const named = /`(?:[A-Z_]+=\S+ )?npm run ([\w:]+)`/.exec(command);
+      if (named === null || named[1] === 'gate' || !/\bgate\b/i.test(purpose)) continue;
+      expect(purpose, `REPRODUCIBILITY.md labels "npm run ${named[1]}" as a gate`).toMatch(/static stage/i);
+    }
+    expect(gateRow, 'the command table has no row for OLV_GATE_MODE=release npm run gate').toBe(true);
   });
 
   it('names only npm scripts that exist', () => {

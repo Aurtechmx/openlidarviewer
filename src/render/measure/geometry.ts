@@ -425,7 +425,7 @@ export function upAxisIndex(up: Vec3): AxisIndex {
   }
   throw new Error(
     `Box measurements need an axis-aligned up vector (X, Y or Z); got [${up.join(', ')}]. ` +
-      `A box is stored as min/max corners, so a tilted frame has no honest height — ` +
+      `A box is stored as min/max corners, so a tilted frame has no defined height: ` +
       `measuring it would report the extent along the nearest axis instead.`,
   );
 }

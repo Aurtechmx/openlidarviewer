@@ -365,7 +365,7 @@ describe('LAS conversion keeps the declared vertical unit (load → resolve → 
     });
   }
 
-  it('the audit case: Keep from the resolved CRS matches Keep from the declared CRS', () => {
+  it('Keep from the resolved CRS matches Keep from the declared CRS', () => {
     for (const format of FORMATS) {
       const { cloud, resolved } = load(sourceLas({ epsg: 32613, linearUnitCode: 9001, verticalEpsg: 6360, verticalUnitCode: 9003 }), 'mixed-units.las');
       const viaResolved = convertOk(cloud, { format, crsMode: 'keep', resolvedSourceCrs: resolved });

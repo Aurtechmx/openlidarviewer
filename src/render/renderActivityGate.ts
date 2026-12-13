@@ -91,6 +91,16 @@ export interface RenderActivitySignals {
    * from a once-reason and also what makes an unreleased one a battery bug.
    */
   readonly invalidated: boolean;
+  /**
+   * This frame is a heartbeat on the scheduler's long idle interval
+   * (`IDLE_HEARTBEAT_SLOW_MS` in `frameScheduler.ts`).
+   *
+   * A scheduler that has been idle for a while wakes once per idle draw
+   * instead of once per counted frame, so there are no skipped frames left to
+   * count: the wake itself is the heartbeat render. Absent or false on every
+   * other frame, where the idle counter below decides as before.
+   */
+  readonly idleDue?: boolean;
 }
 
 /**
@@ -204,8 +214,9 @@ export class RenderActivityGate {
    * latency; commit work draws so geometry that has reached the GPU is on the
    * screen rather than waiting for a heartbeat; a dissolve draws so it is a
    * fade rather than two steps; a served invalidation draws because something
-   * asked for this frame on purpose; otherwise the heartbeat draws once the
-   * idle counter reaches the threshold. The boundary is
+   * asked for this frame on purpose; a heartbeat on the long idle interval
+   * draws, being the only frame of its period; otherwise the heartbeat draws
+   * once the idle counter reaches the threshold. The boundary is
    * `now < until`, so the expiry instant is already idle.
    */
   shouldRender(now: number, signals: RenderActivitySignals): boolean {
@@ -215,6 +226,7 @@ export class RenderActivityGate {
     if (signals.commitWork) return true;
     if (signals.fading) return true;
     if (signals.invalidated) return true;
+    if (signals.idleDue) return true;
     return this._idleHeartbeat >= IDLE_HEARTBEAT_FRAMES;
   }
 

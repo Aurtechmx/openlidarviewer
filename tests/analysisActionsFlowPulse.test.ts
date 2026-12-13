@@ -182,3 +182,109 @@ describe('one click to a lab result: terrain runs first when there is none', () 
     expect(events.slice(1)).toEqual(['preparing', 'open:none', 'preparing-closed']);
   });
 });
+
+describe('a lab run while the held terrain result is out of date', () => {
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+  /** A panel holding an out-of-date result; `lands` says whether the next terrain run makes a current one. */
+  function staleDeps(lands: boolean, otherScan: string | null = null) {
+    let current = false;
+    const surface = { dtm: 'surface' };
+    const run = vi.fn(async () => { events.push('terrain-run'); current = lands; });
+    const showPanel = vi.fn(async () => ({
+      hasResult: current,
+      held: true,
+      otherScan: current ? null : otherScan,
+      flowInput: current ? (surface as never) : null,
+      terrainAccessInput: current ? (surface as never) : null,
+    }));
+    const showPage = vi.fn((page: string) => { events.push(`page:${page}`); });
+    return fakeDeps({ terrainAnalysisEntry: { showAnalyseMode: vi.fn(), showPanel, showPage, run } });
+  }
+
+  for (const [id, prefix, kind] of [['analyse.flowPulse', '', 'flow-pulse'], ['analyse.terrainAccess', 'ta-', 'terrain-access']] as const) {
+    it(`${id}: runs terrain on the Terrain page and leaves the lab page alone when the run makes no current result`, async () => {
+      const { requestResultReopen, resultReopenPending } = await import('../src/app/results/resultSignals');
+      const deps = staleDeps(false);
+      requestResultReopen(kind);
+      contributeAnalysisActions(deps).find((a) => a.id === id)!.run();
+      await settle();
+      // No progress page replaced the lab, and no notice was opened over it.
+      expect(events).toEqual(['page:terrain', 'terrain-run']);
+      expect(deps.terrainAnalysisEntry.showAnalyseMode).toHaveBeenCalled();
+      // A Results Focus waiting on the lab is dropped, so nothing pulls the reader off the Terrain page.
+      expect(resultReopenPending(kind)).toBe(false);
+    });
+
+    it(`${id}: shows no panel and opens nothing when the scan closed while terrain ran`, async () => {
+      const { requestResultReopen, resultReopenPending } = await import('../src/app/results/resultSignals');
+      let scanOpen = true;
+      const deps = staleDeps(true);
+      deps.hasScan = () => scanOpen;
+      const run = deps.terrainAnalysisEntry.run as unknown as { mockImplementationOnce(f: () => Promise<void>): void };
+      run.mockImplementationOnce(async () => { events.push('terrain-run'); scanOpen = false; });
+      requestResultReopen(kind);
+      contributeAnalysisActions(deps).find((a) => a.id === id)!.run();
+      await settle();
+      expect(events).toEqual(['page:terrain', 'terrain-run']);
+      // showPanel sets the panel visible: the only call is the one before the run.
+      expect(deps.terrainAnalysisEntry.showPanel).toHaveBeenCalledTimes(1);
+      expect(resultReopenPending(kind)).toBe(false);
+    });
+
+    it(`${id}: opens the lab on the new result when the run makes a current one`, async () => {
+      const deps = staleDeps(true);
+      contributeAnalysisActions(deps).find((a) => a.id === id)!.run();
+      await settle();
+      expect(events).toEqual(['page:terrain', 'terrain-run', `${prefix}open:surface`]);
+    });
+
+    it(`${id}: answers a waiting Results Focus before terrain runs, so its fallback cannot leave the Terrain page`, async () => {
+      const { requestResultReopen, resultReopenPending } = await import('../src/app/results/resultSignals');
+      const deps = staleDeps(true);
+      let finish = (): void => {};
+      const gate = new Promise<void>((r) => { finish = r; });
+      const run = deps.terrainAnalysisEntry.run;
+      deps.terrainAnalysisEntry = { ...deps.terrainAnalysisEntry, run: () => gate.then(() => run()) };
+      requestResultReopen(kind);
+      contributeAnalysisActions(deps).find((a) => a.id === id)!.run();
+      await settle();
+      // Terrain is still running on the Terrain page, and nothing waits on the lab.
+      expect(events).toEqual(['page:terrain']);
+      expect(resultReopenPending(kind)).toBe(false);
+      finish();
+      await settle();
+      expect(events).toEqual(['page:terrain', 'terrain-run', `${prefix}open:surface`]);
+    });
+
+    it(`${id}: a Results Focus on a run from another scan runs nothing and names that scan`, async () => {
+      const { requestResultReopen, resultReopenPending } = await import('../src/app/results/resultSignals');
+      const toast = fakeToast();
+      const deps = staleDeps(true, 'north.laz');
+      deps.showLassoToast = toast;
+      requestResultReopen(kind);
+      contributeAnalysisActions(deps).find((a) => a.id === id)!.run();
+      await settle();
+      expect(events).toEqual([]);
+      expect(deps.terrainAnalysisEntry.run).not.toHaveBeenCalled();
+      expect(resultReopenPending(kind)).toBe(false);
+      const name = kind === 'flow-pulse' ? 'Flow Pulse' : 'Terrain Access';
+      expect(toast.calls.map((c) => c.message)).toEqual([`The ${name} run was not opened: it is from north.laz. Make that scan active, then press Focus again.`]);
+    });
+
+    it(`${id}: run from the palette or the active scan's row while another scan's result is held, terrain runs on the active scan`, async () => {
+      const deps = staleDeps(true, 'north.laz');
+      contributeAnalysisActions(deps).find((a) => a.id === id)!.run();
+      await settle();
+      expect(events).toEqual(['page:terrain', 'terrain-run', `${prefix}open:surface`]);
+    });
+  }
+});
+
+describe('Flow Pulse in the palette', () => {
+  it('says in plain words what it does, keeps the model caveat, and still finds d8 and dtm', () => {
+    const action = flowPulseAction(fakeDeps());
+    expect(action.title).toBe('Flow Pulse: drainage paths and catchments');
+    expect(action.hint).toBe('See where water would run over the ground and what drains to a point, with an estimated peak flow. Model output, not observation. Exports a drainage sheet (PDF) and a ZIP package.');
+    expect(action.keywords).toEqual(expect.arrayContaining(['d8', 'dtm', 'lab', 'simulation']));
+  });
+});

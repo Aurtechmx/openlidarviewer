@@ -61,6 +61,8 @@ export interface DtmSurfaceOptions {
   readonly despike?: boolean;
   /** Void-fill method of the delivered surface; omitted → the builder's default. */
   readonly interpolation?: 'idw' | 'geodesic';
+  /** Search-step ceiling of the geodesic fill. */
+  readonly geodesicNodeBudget?: number;
   readonly targetCount?: number;
 }
 
@@ -108,6 +110,7 @@ export class DtmSurfaceModel implements SurfaceModel {
       // variant of it. Omitted → undefined → the live builder's default (on).
       despike: this.opts.despike,
       interpolation: this.opts.interpolation,
+      geodesicNodeBudget: this.opts.geodesicNodeBudget,
     });
     this.z = dtm.z;
     this.coverage = dtm.coverage;

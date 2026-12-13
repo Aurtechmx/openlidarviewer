@@ -80,3 +80,30 @@ export function deploySmokeStructureProblems(value) {
   }
   return problems;
 }
+
+const FULL_COMMIT = /^[0-9a-f]{40}$/;
+
+/**
+ * The commit a deploy-smoke result names, and why it cannot name one.
+ *
+ * `repoCommit` is what the repository says it is: git HEAD, or the verified
+ * source identity of a source archive with no git. `deployIdentity` is the
+ * parsed `build-identity.json` from the extracted deploy archive; its commit
+ * counts only when the build reports a clean tree. When both are present they
+ * must agree, so the result cannot name one commit while the bytes it smoked
+ * say another. With no repository commit, the archive's own clean identity
+ * names the commit. The digest binding is separate and unchanged.
+ *
+ * Returns `{ commit, problem }`; `problem` is a sentence or null.
+ */
+export function deploySmokeCommit({ repoCommit, deployIdentity }) {
+  const built = deployIdentity && typeof deployIdentity === 'object' ? deployIdentity : null;
+  const deployCommit = built && built.dirty === false && typeof built.commitFull === 'string' && FULL_COMMIT.test(built.commitFull)
+    ? built.commitFull
+    : null;
+  const repo = typeof repoCommit === 'string' && FULL_COMMIT.test(repoCommit) ? repoCommit : null;
+  if (repo && deployCommit && repo !== deployCommit) {
+    return { commit: null, problem: `the archive was built from ${deployCommit}, but this tree is ${repo}` };
+  }
+  return { commit: repo ?? deployCommit, problem: null };
+}

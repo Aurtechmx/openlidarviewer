@@ -332,12 +332,27 @@ export function writeTerrainEvidenceGeoTiff(dtm: EvidenceGrid, geo: EvidenceGeor
   });
 }
 
+/** Wrap a README note to 74 characters under a two-space indent. */
+function wrapEvidenceNote(text: string): string[] {
+  const out: string[] = [];
+  let line = '';
+  for (const word of text.split(' ')) {
+    if (line && line.length + 1 + word.length > 70) {
+      out.push(`  ${line}`);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) out.push(`  ${line}`);
+  return out;
+}
+
 /** README lines describing the evidence raster. */
 export function terrainEvidenceReadmeLines(
   filename: string,
   horizontalUnit: string,
   verticalUnit = 'unknown',
   frameResolved = true,
+  unresolvedCause = 'The vertical unit or CRS of this package is unresolved',
 ): string[] {
   const within = EVIDENCE_STATE_PARAMS.edgeAffectedWithinCells;
   return [
@@ -369,7 +384,7 @@ export function terrainEvidenceReadmeLines(
     `                                   times the cell size, in ${horizontalUnit}.`,
     ...(frameResolved
       ? []
-      : [`  The vertical unit or CRS of this package is unresolved, so every cell`, `  with a height has cell_state 6.`]),
+      : wrapEvidenceNote(`${unresolvedCause}, so every cell with a height has cell_state 6.`)),
     `  Method ${TERRAIN_EVIDENCE_METHOD_ID}`,
     ``,
   ];

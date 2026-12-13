@@ -14,7 +14,7 @@ import { buildScanStory, buildExportHealth, type ScanStoryInputs } from '../src/
 beforeAll(installRecordingDom);
 
 // Import AFTER the stub is installed (el() touches document at call time only).
-const { renderDatasetStoryCard, renderExportHealthPanel, exportHealthHeader } = await import('../src/ui/scanStoryViews');
+const { renderDatasetStoryCard, renderExportHealthPanel, exportHealthHeader, calmHealthRows } = await import('../src/ui/scanStoryViews');
 
 const GOOD: ScanStoryInputs = {
   captureLabel: 'Aerial / airborne ALS',
@@ -100,7 +100,7 @@ describe('renderExportHealthPanel', () => {
     expect(text).toContain('Review before hand-off · 3 items');
     expect(text).not.toContain('Export with caution');
     expect(text).toContain('heuristic');
-    expect(text).toContain('support 0.42');
+    expect(text).toContain('Ground support 0.42 (heuristic, not accuracy)');
     expect(node.allClasses()).toContain('is-caution');
   });
 });
@@ -144,5 +144,98 @@ describe('export readiness tone', () => {
 
   it('a clean scan is simply ready', () => {
     expect(exportHealthHeader(buildExportHealth(GOOD))).toEqual({ text: 'Ready to export', tone: 'ready' });
+  });
+});
+
+describe('which rows of the check may fold', () => {
+  const walk = (n: RecordingEl): RecordingEl[] => [n, ...n.children.flatMap(walk)];
+  const has = (n: RecordingEl, name: string): boolean => n.className.split(' ').includes(name);
+  const rowsOf = (n: RecordingEl): RecordingEl[] => walk(n).filter((e) => has(e, 'olv-health-row'));
+  const block = (n: RecordingEl): RecordingEl => walk(n).find((e) => has(e, 'olv-health-rows'))!;
+  const calm = (n: RecordingEl): string[] => rowsOf(n).filter((r) => has(r, 'is-calm')).map((r) => r.children[1].textContent);
+  const loud = (n: RecordingEl): string[] => rowsOf(n).filter((r) => !has(r, 'is-calm')).map((r) => r.children[1].textContent);
+  const render = (i: ScanStoryInputs, actions?: { scope?: string }): RecordingEl =>
+    renderExportHealthPanel(buildExportHealth(i), actions) as unknown as RecordingEl;
+
+  it('marks every row calm when nothing limits the export', () => {
+    const node = render(GOOD);
+    expect(loud(node)).toEqual([]);
+    expect(calm(node)).toHaveLength(rowsOf(node).length);
+    expect(has(block(node), 'is-all-calm')).toBe(true);
+    expect(calmHealthRows(node as unknown as HTMLElement)).toEqual(rowsOf(node));
+  });
+
+  it('keeps Preview only terrain products in view', () => {
+    const node = render({ ...GOOD, terrainExportReadiness: 'Preview' });
+    expect(node.textContent).toContain('Preview only');
+    expect(loud(node)).toEqual(['Terrain products']);
+    expect(has(block(node), 'is-all-calm')).toBe(false);
+    expect(calmHealthRows(node as unknown as HTMLElement)).toHaveLength(rowsOf(node).length - 1);
+  });
+
+  it('keeps cleared classes in view', () => {
+    const node = render({ ...GOOD, classification: 'cleared' });
+    expect(node.textContent).toContain('Cleared in viewer');
+    expect(loud(node)).toEqual(['Classification']);
+  });
+
+  it('keeps the scope in view while a clip limits it, though its state is good', () => {
+    const node = render(GOOD, { scope: 'Clipped: 10 of 20 points' });
+    const scope = rowsOf(node).find((r) => r.children[1].textContent === 'Scan scope')!;
+    expect(scope.className).toContain('is-good');
+    expect(scope.textContent).toContain('Clipped: 10 of 20 points');
+    expect(loud(node)).toEqual(['Scan scope']);
+    expect(has(block(node), 'is-all-calm')).toBe(false);
+  });
+
+  it('keeps every caution and blocked row in view and folds only good and info rows', () => {
+    const node = render({ ...GOOD, coverageMode: 'sampled', crsKnown: false, datumKnown: undefined, surfaceTier: 'Blocked' });
+    // The scope item above states the sampled scope, and the no-CRS item the
+    // missing coordinate system, so those rows are left out.
+    expect(loud(node)).toEqual(['Terrain products']);
+    expect(calm(node)).toContain('Vertical datum');
+    for (const r of rowsOf(node)) {
+      const quiet = has(r, 'is-good') || has(r, 'is-info');
+      expect(has(r, 'is-calm')).toBe(quiet);
+    }
+  });
+
+  it('states a missing coordinate system and datum once: the items, without the Unknown rows', () => {
+    const node = render({ ...GOOD, crsKnown: false, datumKnown: false });
+    expect(node.textContent).toContain('No coordinate system: the file keeps its coordinates but cannot be georeferenced.');
+    expect(node.textContent).toContain('Vertical datum unknown: heights are not tied to a datum.');
+    const labels = rowsOf(node).map((r) => r.children[1].textContent);
+    expect(labels).not.toContain('Coordinate system');
+    expect(labels).not.toContain('Vertical datum');
+  });
+
+  it('states a streamed-in scope once: the item, without the scope and preview-only rows', () => {
+    const node = render({ ...GOOD, coverageMode: 'resident-only' });
+    expect(node.textContent).toContain('Streamed-in part only: let the full cloud stream in before hand-off.');
+    const labels = rowsOf(node).map((r) => r.children[1].textContent);
+    expect(labels).not.toContain('Scan scope');
+    expect(labels).not.toContain('Terrain products');
+    // A clip is a fact the item does not state, so the scope row stays for it.
+    const clipped = render({ ...GOOD, coverageMode: 'resident-only' }, { scope: 'Clip: 10 of 20 points' });
+    expect(rowsOf(clipped).map((r) => r.children[1].textContent)).toContain('Scan scope');
+  });
+
+  it('knows no calm rows for a block it did not build', () => {
+    expect(calmHealthRows({} as HTMLElement)).toEqual([]);
+  });
+});
+
+describe('renderDatasetStoryCard: the terrain verdict cause', () => {
+  it('states the gate cause beside the Preview pill, apart from the scan limiter', () => {
+    const cause = 'Preview only: mean confidence is low.';
+    const story = buildScanStory({ ...GOOD, surfaceTier: 'Preview', density: 'sparse', terrainVerdictNote: cause });
+    expect(story.verdictCause).toBe(cause);
+    expect(story.primaryLimiter).toBe('Low point density');
+    const text = (renderDatasetStoryCard(story) as unknown as RecordingEl).textContent;
+    expect(text).toMatch(/Terrain verdict\s*Preview only: mean confidence is low\./);
+  });
+
+  it('states no cause on a Good surface', () => {
+    expect(buildScanStory(GOOD).verdictCause).toBeUndefined();
   });
 });

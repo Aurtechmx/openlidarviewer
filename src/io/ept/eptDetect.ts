@@ -79,7 +79,7 @@ export function parseEptMetadata(text: string): EptDetection {
   if (!version.startsWith('1.')) {
     return {
       isEpt: false,
-      reason: `Unsupported EPT version ${version} — only EPT 1.x is supported.`,
+      reason: `Unsupported EPT version ${version}: only EPT 1.x is supported.`,
     };
   }
 
@@ -88,7 +88,7 @@ export function parseEptMetadata(text: string): EptDetection {
   if (dataType !== 'laszip' && dataType !== 'binary' && dataType !== 'zstandard') {
     return {
       isEpt: false,
-      reason: `Unsupported EPT dataType "${String(dataType)}" — expected laszip / binary / zstandard.`,
+      reason: `Unsupported EPT dataType "${String(dataType)}": expected laszip / binary / zstandard.`,
     };
   }
   // The metadata schema admits 'zstandard', but the runtime tile decoder
@@ -100,7 +100,7 @@ export function parseEptMetadata(text: string): EptDetection {
     return {
       isEpt: false,
       reason:
-        'zstandard-encoded EPT is not supported — re-encode the dataset to ' +
+        'zstandard-encoded EPT is not supported: re-encode the dataset to ' +
         'laszip with Entwine before streaming.',
     };
   }
@@ -110,7 +110,7 @@ export function parseEptMetadata(text: string): EptDetection {
   if (hierarchyType !== 'json') {
     return {
       isEpt: false,
-      reason: `Unsupported EPT hierarchyType "${String(hierarchyType)}" — expected json.`,
+      reason: `Unsupported EPT hierarchyType "${String(hierarchyType)}": expected json.`,
     };
   }
 

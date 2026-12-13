@@ -66,6 +66,7 @@ function makeRecord(): Json {
     verification: {
       method: 'identifier-resolved',
       verifiedAt: '2026-05-02',
+      by: 'test author',
       note: 'the DOI resolved to the paper named above',
     },
     relationToProject: { byProjectMembers: false, selfReported: false },
@@ -179,6 +180,50 @@ describe('verify-impact-record', () => {
     const r = check((rec) => { rec.verification.verifiedAt = '2026-04-01'; });
     expect(r.code).toBe(1);
     expect(rules(r.out)).toContain('I5-DATES');
+  });
+
+  it('I5 rejects a check dated later than today', () => {
+    const r = check((rec) => { rec.verification.verifiedAt = '2999-01-01'; });
+    expect(r.code).toBe(1);
+    expect(rules(r.out)).toEqual(['I5-DATES']);
+    expect(r.out).toContain('verification.verifiedAt 2999-01-01 is later than today');
+  });
+
+  it('I5 rejects a source fetched later than today', () => {
+    const r = check((rec) => {
+      rec.source.retrievedAt = '2999-01-01';
+      rec.verification.verifiedAt = '2999-01-02';
+    });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain('source.retrievedAt 2999-01-01 is later than today');
+  });
+
+  it('I5 rejects a checked record with no verifiedAt', () => {
+    const r = check((rec) => { delete rec.verification.verifiedAt; });
+    expect(r.code).toBe(1);
+    expect(rules(r.out)).toEqual(['I5-DATES']);
+  });
+
+  it('accepts a not-verified record with no verifiedAt', () => {
+    const r = check((rec) => {
+      rec.status = 'pending';
+      rec.verification.method = 'not-verified';
+      delete rec.verification.verifiedAt;
+    });
+    expect(r.out).toContain('verify:impact-record OK');
+    expect(r.code).toBe(0);
+  });
+
+  it('I1 rejects a record that does not say who checked it', () => {
+    const r = check((rec) => { delete rec.verification.by; });
+    expect(r.code).toBe(1);
+    expect(rules(r.out)).toContain('I1-SCHEMA');
+  });
+
+  it('I9 rejects a verification.by too short to name anyone', () => {
+    const r = check((rec) => { rec.verification.by = ' x '; });
+    expect(r.code).toBe(1);
+    expect(rules(r.out)).toEqual(['I9-CHECKED-BY']);
   });
 
   it('I6 rejects our own work filed as institutional adoption', () => {

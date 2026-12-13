@@ -10,7 +10,7 @@
  * Pure: no DOM, no proj4.
  */
 
-import { isEpsgCodeInRange, type ResolvedCrs } from '../geo/CoordinateTypes';
+import { isEpsgCodeInRange, type CrsSource, type ResolvedCrs } from '../geo/CoordinateTypes';
 
 /**
  * A resolved CRS as it is written into a session file. Structurally identical
@@ -26,11 +26,18 @@ const CRS_SOURCES = [
   'las-evlr',
   'copc-meta',
   'ept-srs',
+  'tileset-region',
   'catalog-tile',
+  'text-header',
+  'e57-header',
   'user-override',
   'format-specification',
   'default-assumption',
 ] as const;
+// Fails to compile when a CrsSource value is missing from the list above, so a
+// session never drops a CRS whose source the app can produce.
+const _everySourceListed: Exclude<CrsSource, (typeof CRS_SOURCES)[number]> extends never ? true : never = true;
+void _everySourceListed;
 const CRS_CONFIDENCES = ['high', 'medium', 'low', 'none'] as const;
 const CRS_LINEAR_UNITS = ['metre', 'foot', 'us-survey-foot', 'unknown'] as const;
 

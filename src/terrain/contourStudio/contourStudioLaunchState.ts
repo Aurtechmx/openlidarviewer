@@ -50,6 +50,14 @@ export interface ContourStudioPrerequisites {
 
   /** A contour interval could be recommended for this surface. */
   readonly intervalRecommended: boolean;
+  /**
+   * Why the run drew no contour lines (the gate's relief sentence, or the
+   * export sentence), when it drew none. Omitted when lines exist. It changes
+   * only the wording and the Contours check, never the status: the DEM keeps
+   * the permit the other prerequisites give it. It replaces the no-interval
+   * reason when no interval was recommended.
+   */
+  readonly noContourReason?: string;
 
   /** Vertical units are known (metre/foot) vs unknown/local. */
   readonly verticalUnitsKnown: boolean;
@@ -70,12 +78,21 @@ export interface ContourStudioPrerequisites {
    * permit treats a missing capability verdict as a shortfall regardless.
    */
   readonly coverage?: 'full' | 'sampled' | 'resident-only' | 'partial';
+  /** The `sampled` coverage is a drawn area read from the source. */
+  readonly drawnArea?: boolean;
   /**
-   * The ground the surface stands on was derived by the filter, not read from
-   * a producer class. The capability model rates that product `review`; the
-   * launcher must not say "available" over it.
+   * The ground the surface stands on is not confirmed as the producer's
+   * class 2 as delivered: the filter derived it, or the class 2 was edited,
+   * derived in the viewer or read from a source the gather cannot vouch for.
+   * The capability model rates that product `review`; the launcher must not
+   * say "available" over it.
    */
   readonly groundIsDerived?: boolean;
+  /**
+   * The run's ground source. With `groundIsDerived`, 'smrf' names the SMRF
+   * filter in the reason, as the capability model and the report do.
+   */
+  readonly groundSource?: 'class-2' | 'smrf';
 
   /**
    * Fraction of the selected surface that is unsupported (no measured or
@@ -122,6 +139,8 @@ export type ContourStudioLaunchState =
       readonly visible: true;
       readonly actionEnabled: true;
       readonly actionLabel: string;
+      /** The run drew no contour lines; only the DEM can be exported. */
+      readonly noContourLines?: true;
     }
   | {
       readonly status: 'available';
@@ -130,6 +149,8 @@ export type ContourStudioLaunchState =
       readonly visible: true;
       readonly actionEnabled: true;
       readonly actionLabel: string;
+      /** The run drew no contour lines; only the DEM can be exported. */
+      readonly noContourLines?: true;
     };
 
 /** Concise disabled/exploratory reasons (spec §4.3), computed from the facts. */
@@ -153,11 +174,25 @@ const REASON = {
   noInterval: 'No contour interval could be recommended for this surface.',
   sampled:
     'Only a sample of the scan was read; a whole-dataset deliverable cannot be claimed until the full cloud is analysed.',
+  area:
+    'Only the drawn area was read; a whole-dataset deliverable cannot be claimed from it.',
   partial: TRUNCATED_REASON,
   residentOnly:
-    'Only the resident streaming set is loaded; a whole-dataset deliverable cannot be claimed until the full cloud is graded.',
+    'The analysis read the resident streaming set, which changes with the view; a whole-dataset deliverable cannot be claimed from it.',
   derivedGround:
-    'Ground was derived by the filter, not read from a producer class; the surface carries lower confidence than one built from classified ground.',
+    "Ground is not confirmed as the producer's class 2 as delivered, so the surface carries lower confidence than one built from producer ground.",
+  smrfGround:
+    "Ground for this run came from the SMRF filter, not the producer's class 2, so the surface carries lower confidence than one built from producer ground.",
+} as const;
+
+/**
+ * Launcher wording for a run that drew no contour lines. It states only that
+ * none were drawn; the reasons list says why when the gate knows.
+ */
+const NO_LINES_COPY = {
+  title: 'No contour lines for this surface',
+  message: 'No contour lines were drawn for this surface. Its DEM can still be exported.',
+  actionLabel: 'Open Contour Studio',
 } as const;
 
 /**
@@ -221,16 +256,20 @@ export function evaluateContourStudioLaunchState(
   // cap the result to exploratory (visual/inspection) rather than validated.
   const exploratoryReasons: string[] = [];
   if (prereqs.streaming) exploratoryReasons.push(REASON.streaming);
-  if (prereqs.coverage === 'sampled') exploratoryReasons.push(REASON.sampled);
+  if (prereqs.coverage === 'sampled') exploratoryReasons.push(prereqs.drawnArea ? REASON.area : REASON.sampled);
   if (prereqs.coverage === 'partial') exploratoryReasons.push(REASON.partial);
   if (prereqs.coverage === 'resident-only') exploratoryReasons.push(REASON.residentOnly);
-  if (prereqs.groundIsDerived) exploratoryReasons.push(REASON.derivedGround);
+  if (prereqs.groundIsDerived) exploratoryReasons.push(prereqs.groundSource === 'smrf' ? REASON.smrfGround : REASON.derivedGround);
   if (!prereqs.verticalUnitsKnown) exploratoryReasons.push(REASON.unknownVertical);
   if (!prereqs.crsProjected) exploratoryReasons.push(unprojectedReason(prereqs.crsKind));
-  if (!prereqs.intervalRecommended) exploratoryReasons.push(REASON.noInterval);
+  const noLines = prereqs.noContourReason;
+  if (!prereqs.intervalRecommended) exploratoryReasons.push(noLines ?? REASON.noInterval);
   if (!prereqs.supportSufficient) exploratoryReasons.push(REASON.sparseSupport);
 
   if (exploratoryReasons.length > 0) {
+    if (noLines) {
+      return { status: 'exploratory', ...NO_LINES_COPY, reasons: exploratoryReasons, visible: true, actionEnabled: true, noContourLines: true };
+    }
     return {
       status: 'exploratory',
       title: 'Exploratory contours available',
@@ -245,6 +284,10 @@ export function evaluateContourStudioLaunchState(
     };
   }
 
+  if (noLines) {
+    return { status: 'available', ...NO_LINES_COPY, visible: true, actionEnabled: true, noContourLines: true };
+  }
+
   return {
     status: 'available',
     title: 'Contour deliverable available',
@@ -254,6 +297,23 @@ export function evaluateContourStudioLaunchState(
     visible: true,
     actionEnabled: true,
     actionLabel: 'Create Contour Deliverable',
+  };
+}
+
+/**
+ * The launcher for a held result that is out of date: its clip box, classes or
+ * frame changed after the run, so every export from it is refused until
+ * Analyse is run again. It replaces whatever the result alone would offer.
+ * `reason` is the standing out-of-date sentence for what changed.
+ */
+export function staleContourStudioLaunchState(reason: string): ContourStudioLaunchState {
+  return {
+    status: 'unavailable',
+    title: 'Contours out of date',
+    message: 'This terrain result is out of date. Run Analyse again before exporting contours or the DEM.',
+    reasons: [reason],
+    visible: true,
+    actionEnabled: false,
   };
 }
 

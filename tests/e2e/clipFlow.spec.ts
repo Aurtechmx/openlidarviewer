@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
-import { dropDenseGridPly, openToolPage, railChromeSettled } from './helpers';
+import { dropDenseGridPly, openToolPage, railChromeSettled, openClipAdvanced } from './helpers';
 
 /**
  * Clip flow and the result card.
@@ -64,7 +64,7 @@ test('Clip page: Draw clipping box → Isolate this box → chip → Keep inside
   await clip.locator('.olv-bc-pill', { hasText: 'Outside' }).click();
   await expect(chip).toHaveText(/^Clipped: [\d,]+ of 3,600 points · Showing outside box$/);
 
-  await clip.locator('summary', { hasText: 'Advanced' }).click();
+  await openClipAdvanced(clip);
   const xMax = clip.locator('input.olv-clip-num').nth(1);
   await expect(xMax).toBeVisible();
   await expect(xMax).toHaveValue('2.000');

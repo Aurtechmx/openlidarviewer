@@ -16,6 +16,9 @@
  * absolute floor silently means source units.
  */
 
+/** Default neighbourhood radius of the local median, in cells. */
+export const DESPIKE_RADIUS_CELLS = 1;
+
 export interface DespikeParams {
   /** Neighbourhood radius (cells) for the local median. Default 1 (3×3). */
   readonly radius?: number;
@@ -60,7 +63,7 @@ export function findSpikes(
 ): Uint8Array {
   const n = cols * rows;
   const out = new Uint8Array(n);
-  const radius = Math.max(1, Math.floor(params.radius ?? 1));
+  const radius = Math.max(1, Math.floor(params.radius ?? DESPIKE_RADIUS_CELLS));
   const madThreshold = params.madThreshold ?? 5;
   const minDev = Math.max(0, params.minDeviationM ?? 0.05);
   const minNeighbours = Math.max(1, params.minNeighbours ?? 4);

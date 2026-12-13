@@ -99,9 +99,10 @@ describe('deriveClassification — synthetic ground / building / tree', () => {
   it('reports progress phases without changing the output', () => {
     const phases: string[] = [];
     const withPhases = deriveClassification(
-      scene.positions, scene.count, { cellSizeM: 1 }, (p) => phases.push(p),
+      scene.positions, scene.count, { cellSizeM: 1 }, (p, f) => { if (f === undefined) phases.push(p); },
     );
-    // The four pipeline phases fire in order.
+    // The four pipeline phases start in order (a call with a fraction is a
+    // progress beat inside the phase already named).
     expect(phases).toEqual([
       'Building ground surface', 'Filtering ground', 'Height above ground', 'Classifying',
     ]);

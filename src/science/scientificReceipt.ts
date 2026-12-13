@@ -16,11 +16,14 @@
 import type { ScientificAnalysisRecord } from './scientificAnalysisRecord';
 import { methodTag } from './methodRegistry';
 import { canonicalJson } from '../canonicalHash';
+import { treeState } from '../build/buildIdentity';
+
+const TREE_NOTE = { clean: '', modified: ' (dirty)', unknown: ' (source tree not checked)' } as const;
 
 export interface ScientificReceipt {
   readonly kind: string;
   readonly source: string | null;
-  readonly build: { readonly commit: string; readonly dirty: boolean };
+  readonly build: { readonly commit: string; readonly dirty: boolean | null };
   readonly crs: {
     readonly horizontal: string;
     readonly horizontalKnown: boolean;
@@ -91,7 +94,7 @@ export function renderReceiptText(receipt: ScientificReceipt): string {
   lines.push(`Evidence     ${receipt.evidenceGrade}`);
   if (receipt.authorization) lines.push(`Authorization ${receipt.authorization}`);
   lines.push(`Digest       ${receipt.digest}`);
-  lines.push(`Build        ${receipt.build.commit}${receipt.build.dirty ? ' (dirty)' : ''}`);
+  lines.push(`Build        ${receipt.build.commit}${TREE_NOTE[treeState(receipt.build)]}`);
   lines.push(`Generated    ${receipt.generatedAt}`);
   return lines.join('\n');
 }

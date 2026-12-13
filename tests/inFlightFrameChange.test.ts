@@ -51,7 +51,9 @@ describe('the runner stakes its own frame', () => {
   it('hands the computation\'s own frame to the panel instead of letting it guess', async () => {
     const src = await import('node:fs').then((fs) =>
       fs.readFileSync('src/app/terrainAnalysisRunner.ts', 'utf8'));
-    expect(src).toMatch(/analysePanel\.update\(result, \{ targetId: runDatasetId, crsRevision: runCrsRevision \}\)/);
+    // The clip the points were gathered through travels with them.
+    // So do the class epochs of the loaded scans they were gathered from.
+    expect(src).toMatch(/analysePanel\.update\(result, \{ targetId: runDatasetId, crsRevision: runCrsRevision, \.\.\.\(runClipKey !== undefined \? \{ clipKey: runClipKey \} : \{\}\), \.\.\.\(gathered\.sourceEpochs \? \{ sourceEpochs: gathered\.sourceEpochs \} : \{\}\) \}\)/);
   });
 });
 
@@ -63,10 +65,10 @@ describe('derived classification stakes its frame too', () => {
     const fn = src.slice(src.indexOf('async function performClassificationDerive('));
     const body = fn.slice(0, fn.indexOf('\n}\n'));
     expect(body).toMatch(/const deriveCrsRevision = d\.crsService\.crsRevision\(\)/);
-    expect(body).toMatch(/d\.crsService\.crsRevision\(\) !== deriveCrsRevision/);
+    expect(body).toMatch(/d\.crsService\.crsRevision\(\) === deriveCrsRevision/);
     expect(body.indexOf('const deriveCrsRevision')).toBeLessThan(body.indexOf('await deriveClassificationAsync'));
-    expect(body.indexOf('!== deriveCrsRevision')).toBeGreaterThan(body.indexOf('await deriveClassificationAsync'));
-    expect((src.match(/await performClassificationDerive\(/g) ?? [])).toHaveLength(2);
+    expect(body.indexOf('if (!stillCurrent())')).toBeGreaterThan(body.indexOf('await deriveClassificationAsync'));
+    expect((src.match(/performClassificationDerive\(d, cloud,/g) ?? [])).toHaveLength(2);
   });
 });
 
@@ -108,6 +110,21 @@ describe('space exports refuse a moved scan or frame', () => {
 
   it('refuses after a CRS correction, which rescales every dimension', () => {
     expect(spaceContextStillCurrent(stamp, { targetId: 'scan-a', crsRevision: 5 })).toBe(false);
+  });
+
+  it('refuses after the clip box moved, which changes the points measured and traced', () => {
+    const clipped = { ...stamp, clipKey: 'keep-inside|0,0,0|1,1,1' };
+    expect(spaceContextStillCurrent(clipped, { ...clipped })).toBe(true);
+    expect(spaceContextStillCurrent(clipped, { ...stamp, clipKey: '' })).toBe(false);
+    expect(spaceContextStillCurrent(clipped, { ...stamp, clipKey: 'keep-outside|0,0,0|1,1,1' })).toBe(false);
+    expect(spaceContextStillCurrent(stamp, { ...stamp, clipKey: '' })).toBe(true);
+  });
+
+  it('the shell checks the clip box and re-measures the report on every clip change', async () => {
+    const src = await import('node:fs').then((fs) => fs.readFileSync('src/main.ts', 'utf8'));
+    expect(src).toMatch(/spaceContextStillCurrent\(c, \{[^}]*clipKey: terrainRunner\.clipKey\(\)/);
+    expect(src).toMatch(/clipPanel\.subscribe\(\(\) => routeCoordinator\.remeasureForClip\(\)\)/);
+    expect(src).toMatch(/crsRevision: \(\) => crsService\.crsRevision\(\), clipKey: \(\) => terrainRunner\.clipKey\(\)/);
   });
 
   it('every space handler guards EVERY await that precedes a live read', async () => {

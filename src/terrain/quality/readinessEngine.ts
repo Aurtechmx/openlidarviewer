@@ -43,6 +43,7 @@
  *
  * Pure data: no DOM, no three.js, no I/O. Deterministic.
  */
+import { crsGap } from './dtmQualityGate';
 
 /** SURFACE QUALITY tier — internal validity of the surface (CRS-independent). */
 export type SurfaceTier = 'Good' | 'Preview' | 'Limited' | 'Blocked';
@@ -73,12 +74,17 @@ export interface ProductGrades {
   readonly deliverable: ProductGrade;
 }
 
+/** One thing that holds export below Ready: no CRS, no vertical datum, or a surface below Good. */
+export type ReadinessGap = 'crs' | 'datum' | 'surface';
+
 /** The single export-readiness verdict every consumer renders a view of. */
 export interface ReadinessVerdict {
   /** Ready / Preview / Blocked. */
   readonly tier: ReadinessTier;
   /** Why the tier sits below Ready, or '' when Ready. */
   readonly reason: string;
+  /** What holds a Preview tier below Ready, in reason order; empty when Ready or Blocked. */
+  readonly gaps: readonly ReadinessGap[];
   /** Per-product-class grades derived from the same tier. */
   readonly productGrades: ProductGrades;
 }
@@ -94,6 +100,8 @@ export interface ReadinessInputs {
   readonly surfaceReason: string;
   /** True when a horizontal CRS is known. */
   readonly crsKnown: boolean;
+  /** Name of the local frame the scan declares when no CRS is known. */
+  readonly localFrameName?: string | null;
   /** True when a vertical datum is known. */
   readonly datumKnown: boolean;
 }
@@ -127,7 +135,7 @@ export function glyphFor(status: ProductGradeStatus): ProductGrade['glyph'] {
  * (em-dash separated; just the tier when the reason is empty/Ready).
  */
 export function readinessLine(tier: ReadinessTier, reason: string): string {
-  return reason ? `${tier} — ${reason}` : tier;
+  return reason ? `${tier}: ${reason}` : tier;
 }
 
 /** Join reason fragments into one sentence: "a, b and c". */
@@ -180,7 +188,7 @@ function deliverableNote(
   // caution: a known georef gap means the surface is fine but the hand-off
   // frame is incomplete; otherwise the surface itself is only preview-grade.
   const georefOnly = surfaceTier === 'Good' && tier === 'Preview';
-  return georefOnly ? 'georeferencing incomplete' : 'preview only — additional validation recommended';
+  return georefOnly ? 'georeferencing incomplete' : 'preview only: additional validation recommended';
 }
 
 function grade(status: ProductGradeStatus, note?: string): ProductGrade {
@@ -239,7 +247,8 @@ function pickReason(...candidates: Array<string | undefined>): string | undefine
  *   - deliverable rows, blocked → the surface reason verbatim ({@link
  *     deriveReadiness} already makes the gate's words THE export reason),
  *     then the export reason, then the note ("quality gate stopped this
- *     surface");
+ *     surface"). When the surface itself is not Blocked, the row was blocked
+ *     for a reason of its own (no contour lines drawn), so its note leads;
  *   - deliverable rows, caution on a Good surface → the export reason (it
  *     names the exact georef gap, e.g. "vertical datum unknown"), then the
  *     note ("georeferencing incomplete");
@@ -252,7 +261,11 @@ export function productReasonFor(input: ProductReasonInputs): string | undefined
   const { status, productClass, surfaceTier, surfaceReason, exportReason, note } = input;
   if (status === 'good') return undefined;
   if (productClass === 'inspection') return pickReason(surfaceReason, note);
-  if (status === 'blocked') return pickReason(surfaceReason, exportReason, note);
+  if (status === 'blocked') {
+    return surfaceTier === 'Blocked'
+      ? pickReason(surfaceReason, exportReason, note)
+      : pickReason(note, surfaceReason, exportReason);
+  }
   return surfaceTier === 'Good'
     ? pickReason(exportReason, note)
     : pickReason(surfaceReason, exportReason, note);
@@ -272,11 +285,12 @@ export function deriveReadiness(input: ReadinessInputs): ReadinessVerdict {
   const { surfaceTier, surfaceReason, crsKnown, datumKnown } = input;
 
   const georefGaps: string[] = [];
-  if (!crsKnown) georefGaps.push('CRS unknown');
+  if (!crsKnown) georefGaps.push(crsGap(input.localFrameName));
   if (!datumKnown) georefGaps.push('vertical datum unknown');
 
   let tier: ReadinessTier;
   let reason: string;
+  const gaps: ReadinessGap[] = [];
   if (surfaceTier === 'Blocked') {
     tier = 'Blocked';
     reason = surfaceReason;
@@ -286,19 +300,22 @@ export function deriveReadiness(input: ReadinessInputs): ReadinessVerdict {
   } else {
     tier = 'Preview';
     const surfaceBelowGood = surfaceTier !== 'Good';
+    if (!crsKnown) gaps.push('crs');
+    if (!datumKnown) gaps.push('datum');
+    if (surfaceBelowGood) gaps.push('surface');
     if (georefGaps.length > 0 && surfaceBelowGood) {
       // BOTH hold export back: name the surface limitation AND the georef gap,
       // as one readable sentence. Naming only the georef gap would wrongly
       // imply that supplying a CRS/datum alone makes the surface exportable.
-      reason = `surface quality is below export grade; ${joinReasons(georefGaps)} — validate before hand-off`;
+      reason = `surface quality is below export grade; ${joinReasons(georefGaps)}; validate before hand-off`;
     } else if (georefGaps.length > 0) {
       // Surface is Good — georeferencing is the only reason export is held back.
       reason = joinReasons(georefGaps);
     } else {
       // Surface itself is below Good — that's why export isn't ready.
-      reason = 'surface quality is below export grade — validate before hand-off';
+      reason = 'surface quality is below export grade; validate before hand-off';
     }
   }
 
-  return { tier, reason, productGrades: productGradesFor(surfaceTier, tier) };
+  return { tier, reason, gaps, productGrades: productGradesFor(surfaceTier, tier) };
 }

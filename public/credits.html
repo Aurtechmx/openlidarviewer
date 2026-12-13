@@ -23,7 +23,7 @@
       <thead><tr><th>Dataset</th><th>Provider</th><th>Terms</th></tr></thead>
       <tbody>
         <tr>
-          <td>San Francisco · Los Angeles block 2 · Denver Metro (DRCOG) · Grand Canyon NP</td>
+          <td>San Francisco · Channel Islands (Los Angeles block 2) · Boulder and north Front Range (DRCOG block 1) · Grand Canyon NP</td>
           <td><strong>USGS 3DEP</strong></td>
           <td>Public domain</td>
         </tr>
@@ -69,6 +69,7 @@
 
     <h2>License and source</h2>
     <p>
+      Copyright (C) 2026 Aur Technologies and OpenLiDARViewer contributors.
       OpenLiDARViewer v0.6.7 and later is licensed under the
       <a href="https://www.gnu.org/licenses/agpl-3.0.html">GNU Affero General
       Public License v3.0 only</a> (AGPL-3.0-only). Releases through v0.6.6 were
@@ -78,7 +79,7 @@
       <a data-olv-source href="https://github.com/aurtechmx/openlidarviewer">on GitHub<span data-olv-source-label></span></a>.
       Commercial licensing is available separately from Aur Technologies for
       eligible components and use cases; write to
-      <a href="mailto:alex@aurtech.mx">alex@aurtech.mx</a>.
+      <a href="mailto:info@aurtech.mx">info@aurtech.mx</a>.
     </p>
     <p>
       OpenLiDARViewer is provided as is, without warranty of any kind; see
@@ -114,14 +115,19 @@
       <li><strong>loaders.gl</strong>, glTF, OBJ and PLY parsing (MIT). LAS is parsed by the project's own reader.</li>
       <li><strong>proj4js</strong>, coordinate-system transforms (MIT)</li>
       <li><strong>pdf-lib</strong>, the PDF reports (MIT)</li>
+      <li><strong>fontkit</strong> (@pdf-lib/fontkit), embeds the export sheets' fonts in their PDFs (MIT)</li>
+      <li><strong>pdf.js</strong> (pdfjs-dist), draws the export preview from the PDF the export will save (Apache-2.0)</li>
       <li><strong>laz-perf</strong>, the in-browser LAZ decoder (Apache-2.0)</li>
+      <li><strong>Draco</strong> (draco3d, The Draco Authors), the decoder for Draco-compressed glTF (Apache-2.0)</li>
       <li><strong>spe-check</strong> (A. Urias, MIT), the draw precision bound, from "Per-Draw Precision Bounds for Large-Coordinate Rendering in WebGL2 and WebGPU"</li>
     </ul>
     <p>
-      Fonts: <strong>Olv Font</strong>, a modified version of Poppins by the
-      Poppins Project Authors, <strong>Inter</strong> by Rasmus Andersson, and
-      <strong>JetBrains Mono</strong> by the JetBrains Mono authors. All three
-      are under the SIL Open Font License.
+      The viewer uses the fonts <strong>Olv Font</strong>, a modified version of
+      Poppins by the Poppins Project Authors, and <strong>JetBrains Mono</strong>
+      by the JetBrains Mono authors. The PDF export sheets embed
+      <strong>Figtree</strong> by the Figtree Project Authors, and the watershed
+      study also embeds <strong>Newsreader</strong> by the Newsreader Project
+      Authors. All four are under the SIL Open Font License.
     </p>
     <h2>Validation datasets</h2>
     <p>
@@ -191,6 +197,13 @@
         3D Elevation Program, catalogued at
         <a href="https://www.fisheries.noaa.gov/inport/item/64356">NOAA InPort item 64356</a>.
         Public domain; credited as a courtesy. Register id OLV-DS-093.
+      </li>
+      <li>
+        <strong>New York State Southeast Four County 2022 lidar</strong>, by the
+        New York State Office of Information Technology Services, from the
+        <a href="https://gis.ny.gov/lidar">NYS GIS Clearinghouse</a>. The metadata
+        states that no restrictions apply; four small windows of ground returns are
+        kept as test data.
       </li>
     </ul>
 

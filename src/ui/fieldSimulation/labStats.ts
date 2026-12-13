@@ -12,13 +12,15 @@ export interface LabStat {
   readonly value: string;
   /** Unit after the figure; empty for a plain count. */
   readonly unit?: string;
+  /** One short line on what the figure means, shown as the label's tip. */
+  readonly tip?: string;
 }
 
 export function labStatRow(title: string, stats: readonly LabStat[]): HTMLElement {
   // The wrapper is the size container: two columns in a narrow panel, four in a wide one.
   const list = el('dl', { className: 'olv-lab-stats', ariaLabel: title }, stats.map((s) =>
     el('div', { className: 'olv-lab-stat' }, [
-      el('dt', { className: 'olv-lab-stat-label', text: s.label }),
+      el('dt', { className: 'olv-lab-stat-label', text: s.label, ...(s.tip ? { tip: s.tip } : {}) }),
       el('dd', { className: 'olv-lab-stat-value' }, [
         el('span', { className: 'olv-lab-stat-num', text: s.value }),
         ...(s.unit ? [el('span', { className: 'olv-lab-stat-unit', text: s.unit })] : []),

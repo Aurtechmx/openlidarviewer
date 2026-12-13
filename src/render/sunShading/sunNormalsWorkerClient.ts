@@ -15,7 +15,7 @@ export const CHUNK_POINTS = 1_000_000;
 /** Points the spacing estimate looks at. */
 const SAMPLE_POINTS = 200_000;
 /** Silence after which the worker counts as hung; the fit is the longest step. */
-export const REPLY_DEADLINE_MS = 120_000;
+const REPLY_DEADLINE_MS = 120_000;
 
 /** Thrown when a cloud has no extent to take a direction from. */
 export class NoSurfaceError extends Error {}

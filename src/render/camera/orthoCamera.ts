@@ -10,13 +10,13 @@
  * the controls.
  */
 
-import * as THREE from 'three';
+import { OrthographicCamera, type Camera, type PerspectiveCamera, type Vector3 } from 'three';
 import { orthoHalfExtents } from './orthoProjection';
 import { clampReserve } from './cameraPresets';
 
 /** A fresh orthographic camera sharing the perspective camera's depth range. */
-export function makeOrthoCamera(near: number, far: number): THREE.OrthographicCamera {
-  return new THREE.OrthographicCamera(-1, 1, 1, -1, near, far);
+export function makeOrthoCamera(near: number, far: number): OrthographicCamera {
+  return new OrthographicCamera(-1, 1, 1, -1, near, far);
 }
 
 /**
@@ -24,7 +24,7 @@ export function makeOrthoCamera(near: number, far: number): THREE.OrthographicCa
  * matrix, so the inactive camera holds the same pose as the active one — a
  * projection switch then changes only the projection, never the framing.
  */
-export function syncCameraPose(dst: THREE.Camera, src: THREE.Camera): void {
+export function syncCameraPose(dst: Camera, src: Camera): void {
   dst.position.copy(src.position);
   dst.quaternion.copy(src.quaternion);
   dst.updateMatrixWorld(true);
@@ -37,7 +37,7 @@ export function syncCameraPose(dst: THREE.Camera, src: THREE.Camera): void {
  * (zoom-1) extent and dolly rides on top.
  */
 export function fitOrthoFrustum(
-  camera: THREE.OrthographicCamera,
+  camera: OrthographicCamera,
   radius: number,
   aspect: number,
   near: number,
@@ -66,9 +66,9 @@ export function fitOrthoFrustum(
  * width / height, so the horizontal extent stretches by it.
  */
 export function followPerspective(
-  ortho: THREE.OrthographicCamera,
-  persp: THREE.PerspectiveCamera,
-  target: THREE.Vector3,
+  ortho: OrthographicCamera,
+  persp: PerspectiveCamera,
+  target: Vector3,
   fovDeg: number,
   aspect: number,
   near: number,
@@ -109,8 +109,8 @@ export function orthoAspect(aspect: number): number {
  * follows the shift.
  */
 export function setLensShift(
-  persp: THREE.PerspectiveCamera,
-  ortho: THREE.OrthographicCamera,
+  persp: PerspectiveCamera,
+  ortho: OrthographicCamera,
   ndcY: number,
 ): void {
   if (ndcY === 0) {
@@ -134,10 +134,10 @@ export class LensShift {
   /** True from an opening fit until a saved view, preset or standard view clears it. */
   private _fitted = false;
 
-  private readonly _persp: () => THREE.PerspectiveCamera;
-  private readonly _ortho: () => THREE.OrthographicCamera;
+  private readonly _persp: () => PerspectiveCamera;
+  private readonly _ortho: () => OrthographicCamera;
 
-  constructor(persp: () => THREE.PerspectiveCamera, ortho: () => THREE.OrthographicCamera) {
+  constructor(persp: () => PerspectiveCamera, ortho: () => OrthographicCamera) {
     this._persp = persp;
     this._ortho = ortho;
   }

@@ -35,3 +35,19 @@ export function productVerdict(facts: ScanFacts, view: PreflightView | undefined
   const cap = ProcessService.fromFacts([facts]).capability(id);
   return { status: cap?.readiness ?? 'blocked', reason: cap?.reason, preflight: undefined };
 }
+
+/** A run that made a DTM but drew no lines, when the run gives no reason of its own. */
+export const NO_LINES_DRAWN = 'The latest terrain run drew no contour lines.';
+
+/**
+ * The Contours verdict once a terrain run made the DTM and drew no lines, or
+ * null when that is not what the produced set says. Running again changes
+ * nothing, so it is Blocked with the run's reason and offers no remedy.
+ */
+export function contoursNotDrawn(
+  produced: ReadonlySet<ProductId>,
+  noContourReason: string | null | undefined,
+): { readonly status: 'blocked'; readonly reason: string } | null {
+  if (!produced.has('dtm') || produced.has('contours')) return null;
+  return { status: 'blocked', reason: noContourReason ?? NO_LINES_DRAWN };
+}

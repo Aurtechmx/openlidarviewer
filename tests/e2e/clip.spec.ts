@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { openExpandedPanel, showWorkspaceMode } from './helpers';
+import { openExpandedPanel, showWorkspaceMode, openClipAdvanced } from './helpers';
 
 /**
  * An active clip box shows outside the Clip page: on the state strip, in the
@@ -11,7 +11,7 @@ import { openExpandedPanel, showWorkspaceMode } from './helpers';
 test('an active clip is stated on the strip, in Export and in the written file', async ({ page }) => {
   const panel = await openExpandedPanel(page, 'work', '.olv-clip-panel');
   await panel.locator('label', { hasText: 'Clip the scan to this box' }).click();
-  await panel.locator('summary', { hasText: 'Advanced' }).click();
+  await openClipAdvanced(panel);
   const xMax = panel.locator('input.olv-clip-num').nth(1);
   // Typed text applies on Enter (or leaving the field), not per keystroke.
   await xMax.fill('0');
@@ -29,6 +29,8 @@ test('an active clip is stated on the strip, in Export and in the written file',
   const exp = page.locator('.olv-export-panel');
   await expect(exp).toBeVisible({ timeout: 20_000 });
   if (await exp.evaluate((el) => el.classList.contains('olv-collapsed'))) await exp.locator('.olv-panel-head').click();
+  // The clipped scope shows without opening Details.
+  await expect(exp.locator('.olv-health-row', { hasText: 'Scan scope' })).toBeVisible();
   await expect(exp.locator('.olv-health-row', { hasText: 'Scan scope' })).toContainText(scope);
   await expect(exp.locator('.olv-export-summary')).toContainText(`${keptCount} points`);
 

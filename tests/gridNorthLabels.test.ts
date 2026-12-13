@@ -3,14 +3,20 @@
  *
  * A projected scan's +Y axis is grid north. True north differs from it by the
  * meridian convergence: 1.29 degrees for EPSG:32612 at (-109, 40) by PROJ,
- * 2.27 degrees at a zone edge at 49 N, and at most 2.98 degrees at 84 N. The map sheet arrow and the
- * distance headline's bearing are measured against +Y, so they must say grid,
- * and a scan with no CRS has no north of any kind.
+ * 2.27 degrees at a zone edge at 49 N, and at most 2.98 degrees at 84 N. The map sheet arrow says
+ * grid unless it is given true north and turned by it; the distance headline's bearing is measured
+ * against +Y, so it says grid; and a scan with no CRS has no north of any kind.
  */
 
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { PDFPage } from 'pdf-lib';
 import { inflateSync } from 'node:zlib';
 import { buildMapSheetPdf } from '../src/render/measure/mapSheetPdf';
+import { buildContourSheetPdf } from '../src/render/measure/mapSheetStyled';
+import { styledSheetInputs, type SheetDtm } from '../src/export/sheetKit/sheetInputs';
+import { trueNorthFromGridDeg } from '../src/export/sheetKit/trueNorth';
 import type { ContourFeatureModel } from '../src/terrain/contour/contourFeatureModel';
 import type { Vec3 } from '../src/render/navMath';
 import { installFakeDom } from './support/measurePanelDom';
@@ -62,6 +68,103 @@ describe('map sheet orientation arrow', () => {
     expect(runs).toContain('local grid up');
     expect(runs).toContain('true north unknown');
     expect(runs).not.toContain('Grid N');
+  });
+});
+
+const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await readFile(join(process.cwd(), 'src', 'export', 'sheetKit', 'fonts', n)));
+
+describe('Classic map sheet true-north arrow', () => {
+  const dtm = { cols: 2, rows: 2, cellSizeM: 1, originH1: 0, originH2: 0, z: [0, 0, 0, 0], coverage: [1, 1, 1, 1], horizontalEpsg: 32612 } as SheetDtm;
+  const bbox = model.bbox!;
+  // UTM 12N central meridian is -111. Map centres (bbox centre plus origin) west of, on and east of it.
+  // In the northern hemisphere meridians lean toward the central meridian, so true north is east of
+  // grid north (positive) west of it, and west of grid north (negative) east of it.
+  const cases = [
+    { name: 'west of the central meridian', origin: { x: 300000, y: 4400000 }, sign: 1 },
+    { name: 'on the central meridian', origin: { x: 500000 - 50, y: 4400000 }, sign: 0 },
+    { name: 'east of the central meridian', origin: { x: 700000, y: 4400000 }, sign: -1 },
+  ];
+
+  for (const c of cases) {
+    it(`gives Classic the styled sheet's angle ${c.name}`, () => {
+      const classic = styledSheetInputs('classic', dtm, bbox, c.origin).trueNorth;
+      const light = styledSheetInputs('light', dtm, bbox, c.origin).trueNorth;
+      const direct = trueNorthFromGridDeg(32612, 50 + c.origin.x, 30 + c.origin.y);
+      expect(light).not.toBeNull();
+      expect(classic).toEqual(light);
+      expect(classic!.convergenceDeg).toBeCloseTo(direct!, 12);
+      if (c.sign === 0) expect(Math.abs(classic!.convergenceDeg)).toBeLessThan(1e-3);
+      else expect(Math.sign(classic!.convergenceDeg)).toBe(c.sign);
+    });
+  }
+
+  it('draws "True N" and the angle caption on a projected CRS', async () => {
+    const origin = cases[0]!.origin;
+    const tn = styledSheetInputs('classic', dtm, bbox, origin).trueNorth;
+    const runs = drawnText(
+      await buildContourSheetPdf({ model, labels: [], crs: 'WGS 84 / UTM zone 12N', worldOrigin: origin, style: 'classic', orientation: 'portrait', trueNorth: tn }),
+    );
+    expect(runs).toContain('True N');
+    expect(runs).toContain(`${Math.abs(tn!.convergenceDeg).toFixed(2)}° E of grid N`);
+    expect(runs).not.toContain('Grid N');
+  });
+
+  it('draws a west caption east of the central meridian', async () => {
+    const origin = cases[2]!.origin;
+    const tn = styledSheetInputs('classic', dtm, bbox, origin).trueNorth;
+    const runs = drawnText(await buildMapSheetPdf({ model, labels: [], crs: 'WGS 84 / UTM zone 12N', worldOrigin: origin, trueNorth: tn }));
+    expect(runs).toContain(`${Math.abs(tn!.convergenceDeg).toFixed(2)}° W of grid N`);
+  });
+
+  it('keeps "Grid N" with no projection definition', async () => {
+    const tn = styledSheetInputs('classic', { ...dtm, horizontalEpsg: null }, bbox, { x: 500000, y: 4400000 }).trueNorth;
+    expect(tn).toBeNull();
+    const runs = drawnText(await buildMapSheetPdf({ model, labels: [], crs: 'WGS 84 / UTM zone 12N', worldOrigin: { x: 500000, y: 4400000 }, trueNorth: tn }));
+    expect(runs).toContain('Grid N');
+    expect(runs).not.toContain('True N');
+  });
+
+  it('keeps the local-frame note when north is unknown, even with an angle', async () => {
+    const runs = drawnText(await buildMapSheetPdf({ model: { ...model, crs: null }, labels: [], crs: null, trueNorth: { convergenceDeg: 1.5 } }));
+    expect(runs).toContain('true north unknown');
+    expect(runs).not.toContain('True N');
+    expect(runs.some((r) => /of grid N/.test(r))).toBe(false);
+  });
+
+  it('keeps "Grid N" on a Y-up scan', async () => {
+    const origin = { x: 700000, y: 4400000 };
+    const tn = styledSheetInputs('classic', dtm, bbox, origin, 'y').trueNorth;
+    expect(tn).toBeNull();
+    const runs = drawnText(
+      await buildMapSheetPdf({ model, labels: [], crs: 'WGS 84 / UTM zone 12N', worldOrigin: origin, trueNorth: tn, sceneUpAxis: 'y' }),
+    );
+    expect(runs).toContain('Grid N');
+    expect(runs).not.toContain('True N');
+  });
+
+  it('keeps "Grid N" on a Y-up scan on the Light sheet too', async () => {
+    const origin = { x: 700000, y: 4400000 };
+    const tn = styledSheetInputs('light', dtm, bbox, origin, 'y');
+    expect(tn.trueNorth).toBeNull();
+    expect(tn.relief).not.toBeNull();
+    expect(styledSheetInputs('dark', dtm, bbox, origin, 'y').trueNorth).toBeNull();
+    const texts: string[] = [];
+    const orig = PDFPage.prototype.drawText;
+    const spy = vi.spyOn(PDFPage.prototype, 'drawText').mockImplementation(function (this: PDFPage, text: string, o?: unknown) {
+      texts.push(text);
+      return orig.call(this, text, o as never);
+    });
+    try {
+      await buildContourSheetPdf(
+        { model, labels: [], crs: 'WGS 84 / UTM zone 12N', worldOrigin: origin, style: 'light', orientation: 'portrait', trueNorth: tn.trueNorth, sceneUpAxis: 'y' },
+        { loadFont },
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(texts).toContain('Grid N');
+    expect(texts).not.toContain('True N');
+    expect(texts.some((t) => /of grid N/.test(t))).toBe(false);
   });
 });
 

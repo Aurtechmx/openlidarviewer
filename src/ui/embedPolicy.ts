@@ -12,10 +12,13 @@
  *     empty by default) that a visitor's URL cannot change.
  *
  * The URL may narrow the deployer's list to the origins a given embed wants. It
- * can never add to it. Where the browser reports the framing origin
- * (`location.ancestorOrigins`), the decision is made on that origin; elsewhere
- * a same-origin parent is detected by reading its location, and a cross-origin
- * parent is left to the origin check on each message.
+ * can never add to it. Where the browser reports the framing origins
+ * (`location.ancestorOrigins`), every one of them, up to the top page, must be
+ * trusted, as a `frame-ancestors` header would require. Elsewhere a same-origin
+ * parent is detected by reading its location, and so is each page above it: one
+ * that cannot be read, or is on another origin, cannot be named and is not
+ * trusted. A cross-origin parent the browser will not name is left to the
+ * origin check on each message.
  *
  * When the page is framed and no rule matches it runs in safe mode: the bridge
  * is off and the app shows a notice instead of its interface.
@@ -36,6 +39,12 @@ export interface FrameFacts {
   readonly ancestorOrigins: readonly string[] | undefined;
   /** The parent's location could be read, which only a same-origin parent allows. */
   readonly parentSameOrigin: boolean;
+  /**
+   * Every page above a same-origin parent, up to the top, could be read and is
+   * on this page's origin. True when that parent is the top page. False when
+   * the parent is not same-origin.
+   */
+  readonly outerAncestorsSameOrigin: boolean;
 }
 
 /** The rules a framing parent is held to. */
@@ -90,17 +99,47 @@ export function decideFramePolicy(facts: FrameFacts, rules: FrameRules): FrameDe
   const trusted = [facts.ownOrigin, ...cross.filter((o) => o !== facts.ownOrigin)];
 
   const parent = facts.ancestorOrigins?.[0];
-  if (parent !== undefined) {
-    return trusted.includes(parent)
+  if (facts.ancestorOrigins !== undefined && parent !== undefined) {
+    // Every ancestor, not only the parent: a trusted page that a hostile page
+    // frames would otherwise put the viewer inside that hostile page.
+    const stranger = facts.ancestorOrigins.find((o) => !trusted.includes(o));
+    return stranger === undefined
       ? { kind: 'bridge', origins: [parent], parentVerified: true }
-      : { kind: 'safe', reason: `framed by ${parent}, which is not an allowed embedding origin` };
+      : { kind: 'safe', reason: `framed by ${stranger}, which is not an allowed embedding origin` };
   }
-  if (facts.parentSameOrigin) return { kind: 'bridge', origins: trusted, parentVerified: true };
+  if (facts.parentSameOrigin) {
+    return facts.outerAncestorsSameOrigin
+      ? { kind: 'bridge', origins: trusted, parentVerified: true }
+      : { kind: 'safe', reason: 'framed through a page on this origin by a page that cannot be identified' };
+  }
   // A cross-origin parent the browser will not name. With nothing on the list
   // no parent can be trusted. With a list, the bridge only speaks to and
   // accepts messages from those origins, which the parent's own origin must match.
   if (cross.length > 0) return { kind: 'bridge', origins: trusted, parentVerified: false };
   return { kind: 'safe', reason: 'framed by a cross-origin page and no embedding origin is allowed' };
+}
+
+/** More nested frames than any real page has; a longer chain is not followed. */
+const MAX_ANCESTOR_DEPTH = 64;
+
+/**
+ * Whether every page above `win.parent` is readable and on `win`'s origin.
+ * Only meaningful when `win.parent` itself is same-origin.
+ */
+function outerAncestorsAreSameOrigin(win: Window): boolean {
+  try {
+    let page = win.parent;
+    for (let i = 0; i < MAX_ANCESTOR_DEPTH; i++) {
+      const above = page.parent;
+      if (above === page) return true;
+      // Reading a cross-origin page's location throws.
+      if (above.location.origin !== win.location.origin) return false;
+      page = above;
+    }
+  } catch {
+    return false;
+  }
+  return false;
 }
 
 /** Read how `win` is framed. */
@@ -111,7 +150,9 @@ export function readFrameFacts(win: Window): FrameFacts {
   } catch {
     framed = true;
   }
-  if (!framed) return { framed, ownOrigin: win.location.origin, ancestorOrigins: undefined, parentSameOrigin: false };
+  if (!framed) {
+    return { framed, ownOrigin: win.location.origin, ancestorOrigins: undefined, parentSameOrigin: false, outerAncestorsSameOrigin: false };
+  }
   const list = (win.location as Location & { ancestorOrigins?: ArrayLike<string> }).ancestorOrigins;
   let parentSameOrigin = false;
   try {
@@ -125,5 +166,6 @@ export function readFrameFacts(win: Window): FrameFacts {
     ownOrigin: win.location.origin,
     ancestorOrigins: list && list.length > 0 ? Array.from(list) : undefined,
     parentSameOrigin,
+    outerAncestorsSameOrigin: parentSameOrigin && outerAncestorsAreSameOrigin(win),
   };
 }

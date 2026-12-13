@@ -8,7 +8,7 @@
 .olv-fit-verdict {
   --fit-rule: var(--hairline-strong);
   display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-xs);
-  font-size: var(--text-sm); font-weight: 500; line-height: 1.45; color: var(--text);
+  font-size: var(--text-body); font-weight: 500; line-height: 1.45; color: var(--text);
   padding: var(--space-sm) var(--space-md); border-radius: 2px;
   background: color-mix(in srgb, var(--fit-rule) 9%, transparent);
   border-left: 2px solid var(--fit-rule);
@@ -37,9 +37,9 @@
 .olv-fit-row.is-ready .olv-fit-tone { color: var(--rating-excellent); }
 .olv-fit-row.is-okay .olv-fit-tone { color: var(--rating-good); }
 .olv-fit-row.is-review .olv-fit-tone { color: var(--rating-weak); }
-.olv-fit-sum { grid-row: 2; grid-column: 2 / 4; font-size: var(--text-2xs); color: var(--text-faint); line-height: 1.35; }
+.olv-fit-sum { grid-row: 2; grid-column: 2 / 4; font-size: var(--text-sm); color: var(--text-faint); line-height: 1.35; }
 .olv-fit-caveat {
-  font-size: var(--text-2xs); color: var(--rating-good); line-height: 1.4;
+  font-size: var(--text-sm); color: var(--rating-good); line-height: 1.4;
   padding-left: var(--space-md); position: relative;
 }
 .olv-fit-caveat::before { content: '⚠'; position: absolute; left: 0; }
@@ -50,32 +50,32 @@
 
 /* Recommended grid / interval. */
 .olv-analyse-recommend-box { display: flex; flex-direction: column; gap: var(--space-2xs); margin: var(--space-sm) 0; }
-.olv-analyse-reco { font-size: var(--text-2xs); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+.olv-analyse-reco { font-size: var(--text-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; }
 /* Quality gate reasons. */
 .olv-analyse-quality { display: flex; flex-direction: column; gap: var(--space-xs); margin: var(--space-xs) 0; }
-/* v0.4.6: quality-gate reason rides the shared caveat primitive (tinted
+/* Quality-gate reason rides the shared caveat primitive (tinted
    bg + left-rule) so a Blocked/Preview reason reads as the same honest
    limit as every other caveat in the product. */
 .olv-analyse-reason {
-  font-size: var(--text-xs); color: var(--text-dim); overflow-wrap: anywhere;
+  font-size: var(--text-sm); color: var(--text-dim); overflow-wrap: anywhere;
   padding: var(--space-sm) var(--space-md);
   background: var(--caveat-tint);
   border-left: 2px solid var(--caveat-rule);
   border-radius: 2px; line-height: 1.45;
 }
 /* Coverage & confidence. */
-/* Export gate note — honest limit, rides the caveat primitive (v0.4.6). */
+/* Export gate note: an honest limit, so it rides the caveat primitive. */
 .olv-analyse-export-note {
-  font-size: var(--text-2xs); color: var(--text-dim); margin: var(--space-xs) 0 0; overflow-wrap: anywhere;
+  font-size: var(--text-sm); color: var(--text-dim); margin: var(--space-xs) 0 0; overflow-wrap: anywhere;
   padding: var(--space-xs) var(--space-md);
   background: var(--caveat-tint);
   border-left: 2px solid var(--caveat-rule);
   border-radius: 2px; line-height: 1.45;
 }
-/* DEM export honesty caveat — rides the shared caveat primitive (v0.4.6)
+/* DEM export honesty caveat: rides the shared caveat primitive
    so it reads identically to every other honest limit. */
 .olv-analyse-dem-note {
-  flex-basis: 100%; font-size: var(--text-2xs); color: var(--text-dim);
+  flex-basis: 100%; font-size: var(--text-sm); color: var(--text-dim);
   margin: var(--space-xs) 0 0; overflow-wrap: anywhere;
   padding: var(--space-sm) var(--space-md);
   background: var(--caveat-tint);

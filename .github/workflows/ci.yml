@@ -10,9 +10,13 @@ on:
 
 # Least privilege: every job only needs to read the checked-out code. Matches
 # the security workflow; tighten so a compromised action can't write to the repo
-# or mint tokens. Declared per job rather than once at the top: a workflow-level
-# grant is inherited by anything added later, including a job that should have
-# had none, so each job below states what it needs.
+# or mint tokens. Declared per job rather than as a grant at the top: a
+# workflow-level grant is inherited by anything added later, including a job
+# that should have had none, so each job below states what it needs. The
+# top level grants nothing, so a job added without its own block gets no token
+# rather than the repository default.
+permissions: {}
+
 jobs:
   # Static checks + both build contracts. Cheap and fast; everything else
   # depends on it so a typecheck or bundle regression fails before the heavier
@@ -39,10 +43,13 @@ jobs:
       # five failures still fail the job. Each attempt reads the registry keys
       # and attestations into an empty cache: the npm cache restored for this
       # lockfile can hold copies that fail the check (EMISSINGSIGNATUREKEY).
+      # The check runs with a pinned npm: the npm that ships with Node 22 fails
+      # it on @babel/types 8.1.0 with EMISSINGSIGNATUREKEY, and 11.21.3 verifies
+      # the same tree. The install above stays on the bundled npm.
       - name: Registry signatures verify
         run: |
           for attempt in 1 2 3 4 5; do
-            npm audit signatures --cache "$(mktemp -d)" && exit 0
+            npx --yes npm@11.21.3 audit signatures --cache "$(mktemp -d)" && exit 0
             echo "npm audit signatures failed (attempt $attempt of 5)"
             [ "$attempt" -lt 5 ] && sleep $((attempt * 30))
           done
@@ -137,6 +144,8 @@ jobs:
         run: npm run lint:upload-queue-seam
       - name: Claims-language lint (no comparative marketing claims in public docs)
         run: npm run lint:claims-language
+      - name: Doc wording lint (no stock AI words, chat phrases or dash punctuation in public docs)
+        run: npm run lint:doc-ai-tells
       - name: Archive-vocab lint (shipped files stay in a product-facing voice)
         run: npm run lint:archive-vocab
       - name: Protected statements (each required phrase is still in src/, and its constant still used)
@@ -231,12 +240,24 @@ jobs:
           node-version-file: '.nvmrc'
           cache: npm
       - run: npm ci --ignore-scripts
-      # tests/demGeoTiffGdal.test.ts reads the DEM GeoTIFFs back with GDAL's
-      # command-line tools and skips itself when they are absent. Installing
-      # them here makes those checks run in CI rather than skip.
-      - name: Install GDAL command-line tools (terrain bucket)
+      # The terrain and export buckets hold the GDAL tests, which fail when
+      # GDAL, PROJ or Python osgeo.gdal, NumPy or pyproj is missing
+      # (tests/helpers/requireGdal.ts). The Microsoft apt source is removed
+      # first: it has answered 403 and failed apt-get update.
+      - name: Install GDAL, PROJ and Python GDAL (terrain and export buckets)
+        if: matrix.bucket == 'terrain' || matrix.bucket == 'export'
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gdal-bin proj-bin python3-gdal python3-numpy python3-pyproj
+      # Linux run of the committed GDAL references on every pull request. The
+      # apt GDAL above has no `gdal` command, so the locked conda GDAL is used.
+      - name: Install GDAL for the reference check (terrain bucket)
         if: matrix.bucket == 'terrain'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends gdal-bin proj-bin
+        run: scripts/install-reference-gdal.sh "$RUNNER_TEMP/gdal"
+      - name: Reference outputs reproduce (terrain bucket)
+        if: matrix.bucket == 'terrain'
+        run: npm run verify:reference-reproducibility
       # scripts/test-bucket.mjs is the SINGLE source of the worker cap (2, to
       # match these ~2-core runners): passing --maxWorkers here as well would
       # make vitest reject a duplicate single-value option before any test runs.
@@ -404,7 +425,11 @@ jobs:
     permissions:
       contents: read
     needs: verify
-    timeout-minutes: 45
+    # The hosted run took about 30 minutes before the selected-area terrain
+    # tests, which run whole analyses under instrumentation, were added. The
+    # sheet PDF tests (every export language and sheet style) take several
+    # minutes each under instrumentation.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -429,6 +454,12 @@ jobs:
       # suite reads. Playwright browsers come from an explicit
       # `playwright install` step, which this flag does not touch.
       - run: npm ci --ignore-scripts
+      # The suite includes the GDAL tests, which fail without these tools.
+      - name: Install GDAL, PROJ and Python GDAL
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gdal-bin proj-bin python3-gdal python3-numpy python3-pyproj
       - name: Collect coverage
         run: npm run coverage
       - name: Upload to Codecov
@@ -584,7 +615,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version-file: '.nvmrc'
           cache: npm
       - run: npm ci --ignore-scripts
       # scripts/verify-release-assets.mjs needs `unzip`, and its unit test
@@ -616,7 +647,7 @@ jobs:
       - name: Install Playwright Chromium
         run: npx playwright install chromium
       - name: Startup smoke at five viewport widths (320 / 375 / 767 / 768 / 1440)
-        # playwright.widths.config.ts reuses the base config's webServer, so
+        # config/playwright.widths.config.ts reuses the base config's webServer, so
         # the production build and the preview server are paid for once and
         # all five widths share them. 767 and 768 straddle the mobile/desktop
         # breakpoint in src/style.css, which is the boundary a layout
@@ -706,14 +737,46 @@ jobs:
           node-version-file: '.nvmrc'
           cache: npm
       - run: npm ci --ignore-scripts
+      # The buckets include the GDAL tests, which fail without these tools.
+      - name: Install GDAL, PROJ and Python GDAL
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gdal-bin proj-bin python3-gdal python3-numpy python3-pyproj
       - name: Test bucket in the published tree — ${{ matrix.bucket }} (shard ${{ matrix.shard }})
         run: npm run verify:archive-tests -- ${{ matrix.install && '--install' || '' }} ${{ matrix.bucket }} -- --shard=${{ matrix.shard }} --reporter=dot
+
+  # The DEM raster checks with GDAL, PROJ and Python osgeo.gdal + NumPy.
+  # scripts/test-gdal.mjs fails when any of them is skipped, and refuses
+  # OLV_ALLOW_NO_GDAL, so this job proves they ran.
+  gdal:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: verify
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: '.nvmrc'
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Install GDAL, PROJ and Python GDAL
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gdal-bin proj-bin python3-gdal python3-numpy python3-pyproj
+      - name: GDAL raster tests (no skips)
+        run: npm run test:gdal
 
   ci-green:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    needs: [verify, test, archive-tests, smoke, e2e-deterministic, e2e-firefox, e2e-webkit, windows, npm-audit]
+    needs: [verify, test, gdal, archive-tests, smoke, e2e-deterministic, e2e-firefox, e2e-webkit, windows, npm-audit]
     if: always()
     steps:
       - name: Every blocking job succeeded

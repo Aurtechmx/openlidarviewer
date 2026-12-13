@@ -141,7 +141,7 @@ describe('what the policy may not touch', () => {
   });
 });
 
-describe('the audit this policy records', () => {
+describe('the product list this policy records', () => {
   /** The directories holding the products the phase asks about. */
   const SCIENTIFIC_DIRS = ['terrain', 'analysis', 'registration', 'render/measure'];
 
@@ -163,7 +163,7 @@ describe('the audit this policy records', () => {
   }
 
   it('only terrain, change, the volume walks, the profile walks and the scan report density consult the Withheld bit', () => {
-    // This pins the audit rather than the intent. When a product starts
+    // This pins the current list rather than the intent. When a product starts
     // applying the policy, this fails: update the list here and record the
     // before-and-after for that product, because its numbers moved.
     //

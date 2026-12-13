@@ -3,8 +3,9 @@
  *
  * English is the source language: every catalog is written in English first
  * and the other languages are typed against its keys, so a missing entry
- * fails the build. A language not yet reviewed by a geomatics reviewer is
- * marked `reviewed: false`; its exports say so in their provenance.
+ * fails the build. Every language but English is a draft until a geomatics
+ * reviewer signs it off; until then it is marked `reviewed: false` and its
+ * exports say so. The deliverable catalogs point here for this rule.
  *
  * The fonts every sheet style uses cover these languages: WinAnsi (Classic)
  * keeps U+00A0 to U+00FF, and the Figtree faces of the Light and Dark styles
@@ -14,7 +15,7 @@ import type { NumberStyle } from './numberStyle';
 
 export type ExportLanguage = 'en' | 'es' | 'pt' | 'fr' | 'de';
 
-export interface ExportLanguageInfo {
+interface ExportLanguageInfo {
   readonly id: ExportLanguage;
   /** The language's own name, as the picker shows it. */
   readonly name: string;

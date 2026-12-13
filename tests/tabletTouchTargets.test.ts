@@ -89,7 +89,8 @@ describe('tablet touch targets', () => {
     expect(CSS).toMatch(/^\.olv-check-hit \{ display: inline-flex;/m);
     expect(mediaBody(CSS)).toContain('.olv-check-hit { min-width: 44px; min-height: 44px;');
     const src = readFileSync(fileURLToPath(new URL('../src/ui/ClassLegendPanel.ts', import.meta.url)), 'utf8');
-    expect(src).toContain("el('label', { className: 'olv-check-hit' }, [check])");
+    // The 44 px box holds the checkbox inside the row's one label, which also holds the swatch and name.
+    expect(src).toContain("el('label', { className: 'olv-cl-toggle' }, [el('span', { className: 'olv-check-hit' }, [check]), swatch, label])");
   });
 
   it('sizes the location bar, catalogue inputs and the View panel head', () => {

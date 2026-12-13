@@ -123,7 +123,7 @@ describe('navJankResults', () => {
   });
 
   it('names the file by day, short sha and machine tag', () => {
-    expect(resultFileName(new Date('2026-09-25T12:00:00Z'), 'ac06ddf8deadbeef', 'mbp local')).toBe('2026-09-25-ac06ddf8-mbp-local.json');
+    expect(resultFileName(new Date('2026-09-25T12:00:00Z'), 'ac06ddf8deadbeef', 'dev machine')).toBe('2026-09-25-ac06ddf8-dev-machine.json');
   });
 });
 

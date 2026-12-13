@@ -354,6 +354,36 @@ describe('Profile Workbench — the non-modal contract', () => {
     expect(host.root.children).toHaveLength(0);
   });
 
+  it('Escape in the name field puts the saved name back and keeps the panel open', async () => {
+    const host = new FakeHost();
+    const renamed: string[] = [];
+    const { handle, root } = await mount(host, { title: 'Profile 1', onRename: (n) => renamed.push(n) });
+    const input = root.byClass('olv-workbench-title-input')! as FakeEl & { value: string };
+    expect(input.title).toBe('Rename this profile. Enter saves, Esc cancels.');
+    input.value = 'Half typ';
+    const ev = root.dispatch('keydown', { key: 'Escape', target: input });
+    expect(input.value).toBe('Profile 1');
+    expect(ev.propagationStopped).toBe(true);
+    expect(handle.collapsed()).toBe(false);
+    expect(host.root.children).toHaveLength(1);
+    expect(renamed).toEqual([]);
+  });
+
+  it('the Close tip states the two Escape steps, and Escape is announced where it acts', async () => {
+    const host = new FakeHost();
+    const { handle, root } = await mount(host);
+    const close = root.byClass('olv-workbench-close')!;
+    const collapse = root.findByText('Collapse')[0];
+    expect(close.ownText()).toBe('Close Profile Workbench');
+    expect(close.getAttribute('aria-label')).toBe('Close Profile Workbench');
+    expect(close.dataset.tip).toContain('Esc inside the panel collapses it, Esc again closes it');
+    expect(collapse.getAttribute('aria-keyshortcuts')).toBe('Escape');
+    expect(close.getAttribute('aria-keyshortcuts')).toBeNull();
+    handle.setCollapsed(true);
+    expect(collapse.getAttribute('aria-keyshortcuts')).toBeNull();
+    expect(close.getAttribute('aria-keyshortcuts')).toBe('Escape');
+  });
+
   it('ignores an Escape whose focus is outside, leaving the press to the app', async () => {
     const host = new FakeHost();
     const { handle, root } = await mount(host);
@@ -374,11 +404,14 @@ describe('Profile Workbench — structure', () => {
     const canvas = handle.canvas as unknown as FakeEl;
 
     expect(canvas.tagName).toBe('canvas');
-    expect(canvas.getAttribute('role')).toBe('img');
-    expect((canvas.getAttribute('aria-label') ?? '').length).toBeGreaterThan(20);
+    // Focusable, so the returns can be stepped through from the keyboard.
+    expect(canvas.getAttribute('role')).toBe('application');
+    expect(canvas.getAttribute('tabindex')).toBe('0');
+    expect(canvas.getAttribute('aria-label')).toContain('Left and Right arrows');
 
     // Nothing selected reads as nothing selected, not as an empty panel.
     expect(root.textContent).toContain('No return selected.');
+    expect(root.textContent).toContain('double-click it to centre the 3D view on it');
 
     handle.setDetail([
       { label: 'Station', value: '12.480 m' },
@@ -651,5 +684,156 @@ describe('Profile Workbench: the returns export', () => {
     expect(status.textContent).toBe('Not exported: draw a shorter profile.');
     await settle(() => btn.textContent === 'Export returns');
     expect(btn.textContent).toBe('Export returns');
+  });
+});
+
+describe('Profile Workbench: Compare ground methods', () => {
+  const find = (root: FakeEl, text: string): FakeEl | undefined => root.tree().find((n) => n.tagName === 'button' && n.textContent === text);
+
+  it('is absent without a host for it', async () => {
+    const { root } = await mount(new FakeHost(1000));
+    expect(find(root, 'Compare ground methods')).toBeUndefined();
+  });
+
+  it('is pressed only while the host shows the comparison, and a press while running cancels', async () => {
+    const asked: boolean[] = [];
+    let answer!: (shown: boolean) => void;
+    const { root } = await mount(new FakeHost(1000), {
+      onToggleGroundCompare: (on) => { asked.push(on); return on ? new Promise((r) => { answer = r; }) : Promise.resolve(false); },
+    });
+    const btn = find(root, 'Compare ground methods')!;
+    btn.dispatch('click', {});
+    expect(btn.textContent).toBe('Cancel comparison');
+    btn.dispatch('click', {});
+    answer(false);
+    await settleText(btn);
+    expect(asked).toEqual([true, false]);
+    expect(btn.getAttribute('aria-pressed')).toBe('false');
+    btn.dispatch('click', {});
+    answer(true);
+    await settleText(btn);
+    expect(btn.getAttribute('aria-pressed')).toBe('true');
+    btn.dispatch('click', {});
+    await settleText(btn);
+    expect(asked).toEqual([true, false, true, false]);
+    expect(btn.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  async function settleText(btn: FakeEl): Promise<void> {
+    for (let i = 0; i < 20 && btn.textContent !== 'Compare ground methods'; i++) await Promise.resolve();
+    expect(btn.textContent).toBe('Compare ground methods');
+  }
+});
+
+describe('Profile Workbench: one bright button, quiet buttons, chips and notices', () => {
+  const all = (): ProfileWorkbenchOptions => ({
+    onExportPdf: () => Promise.resolve(),
+    onExportImage: () => Promise.resolve(),
+    onExportReturns: () => Promise.resolve(null),
+    onToggleCorridor: () => {},
+    onToggleGroundCompare: () => Promise.resolve(false),
+  });
+  const named = (root: FakeEl, text: string): FakeEl => root.tree().find((n) => n.tagName === 'button' && n.textContent === text)!;
+  // The fake element cannot take a class off `className`, so whether Re-read
+  // section is hidden is not read here: it is the only go pill, and the tests
+  // below read the beam, which is the bright button whenever it is hidden.
+  const withClass = (root: FakeEl, cls: string): string[] =>
+    root.tree().filter((n) => n.tagName === 'button' && n.allClasses().includes(cls)).map((n) => n.textContent);
+  const statusOf = (root: FakeEl): FakeEl => root.tree().find((n) => n.getAttribute('role') === 'status')!;
+
+  it('makes the PDF sheet the one bright button while the section is current', async () => {
+    const { root } = await mount(new FakeHost(1000), all());
+    expect(withClass(root, 'olv-lt-beam')).toEqual(['Export PDF']);
+    expect(withClass(root, 'olv-lt-go')).toEqual(['Re-read section']);
+    for (const quiet of ['Export PNG', 'Export returns', 'Collapse', 'Close Profile Workbench']) {
+      expect(named(root, quiet).allClasses(), quiet).toContain('olv-lt-quiet');
+    }
+    for (const chip of ['Sample corridor', 'Compare ground methods']) {
+      expect(named(root, chip).allClasses(), chip).toContain('olv-lt-chip');
+    }
+  });
+
+  it('keeps Collapse and Close in a group of their own, after the tools, so a wrapped tool row cannot push them down', async () => {
+    const { root } = await mount(new FakeHost(1000), all());
+    const head = root.byClass('olv-workbench-head')!;
+    expect(head.children.map((c) => c.className)).toEqual(['olv-workbench-titles', 'olv-workbench-actions', 'olv-workbench-panel-actions']);
+    expect(root.byClass('olv-workbench-panel-actions')!.children.map((c) => c.textContent)).toEqual(['Collapse', 'Close Profile Workbench']);
+    const tools = root.byClass('olv-workbench-actions')!.children.map((c) => c.textContent);
+    expect(tools).toContain('Export PDF');
+    expect(tools).not.toContain('Collapse');
+    // Tab order is the order in the tree: the tools, then Collapse, then Close.
+    const buttons = root.tree().filter((n) => n.tagName === 'button').map((n) => n.textContent);
+    expect(buttons.slice(-2)).toEqual(['Collapse', 'Close Profile Workbench']);
+  });
+
+  it('hands the bright button to Re-read section while the section is out of date, and back', async () => {
+    const { handle, root } = await mount(new FakeHost(1000), all());
+    handle.setStale!('The line changed.', () => {});
+    expect(withClass(root, 'olv-lt-go')).toEqual(['Re-read section']);
+    expect(withClass(root, 'olv-lt-beam')).toEqual([]);
+    expect(named(root, 'Export PDF').allClasses()).toContain('olv-lt-quiet');
+    expect(named(root, 'Export PDF').allClasses()).not.toContain('olv-lt-beam');
+    handle.setStale!(null);
+    expect(withClass(root, 'olv-lt-beam')).toEqual(['Export PDF']);
+    expect(named(root, 'Export PDF').allClasses()).not.toContain('olv-lt-quiet');
+  });
+
+  it('has no bright button where the host offers no sheet and the section is current', async () => {
+    const { root } = await mount(new FakeHost(1000));
+    expect(withClass(root, 'olv-lt-beam')).toEqual([]);
+  });
+
+  it('marks the out-of-date line as a notice, word for word, and a plain status as plain', async () => {
+    const { handle, root } = await mount(new FakeHost(1000), all());
+    const status = statusOf(root);
+    handle.setStatus('Showing 12 returns.');
+    expect(status.allClasses()).not.toContain('is-note');
+    handle.setStale!('The line changed.', () => {});
+    expect(status.textContent).toBe('The line changed.');
+    expect(status.allClasses()).toContain('is-note');
+    handle.setStale!(null);
+    expect(status.textContent).toBe('');
+    expect(status.allClasses()).not.toContain('is-note');
+    handle.setStatus('No returns fell inside this corridor.', 'note');
+    expect(status.allClasses()).toContain('is-note');
+    handle.setStatus('Showing 12 returns.');
+    expect(status.allClasses()).not.toContain('is-note');
+  });
+
+  it('marks a refusal as a notice', async () => {
+    const e = new Error('Not exported: draw a shorter profile.');
+    e.name = 'ProfileReturnsRefusal';
+    const { root } = await mount(new FakeHost(1000), { onExportReturns: () => Promise.reject(e) });
+    named(root, 'Export returns').dispatch('click', {});
+    const status = statusOf(root);
+    for (let i = 0; i < 50 && status.textContent === ''; i++) await Promise.resolve();
+    expect(status.textContent).toBe('Not exported: draw a shorter profile.');
+    expect(status.allClasses()).toContain('is-note');
+  });
+
+  it('shows the scope as a fact line and the basis caution as a notice', async () => {
+    const { handle, root } = await mount(new FakeHost(1000), { scope: 'Line A' });
+    expect(root.byClass('olv-workbench-scope')!.allClasses()).toContain('olv-lt-fact');
+    handle.setGroundBasis('Heights were not checked.');
+    const basis = root.byClass('olv-workbench-basis')!;
+    expect(basis.allClasses()).toContain('olv-lt-note');
+    expect(basis.getAttribute('role')).toBe('note');
+    expect(basis.textContent).toBe('Heights were not checked.');
+  });
+
+  it('keeps a short figure on one line and sets a caveat row apart, with every word', async () => {
+    const { handle, root } = await mount(new FakeHost(1000));
+    const caveat = 'Neither line was checked against survey control.';
+    handle.setDetail([
+      { label: 'Height span', value: '12.40 m' },
+      { label: 'Reading it', value: caveat, note: true },
+    ]);
+    const rows = root.tree().filter((n) => n.allClasses().includes('olv-workbench-detail-row'));
+    expect(rows).toHaveLength(2);
+    expect(rows[0]!.allClasses()).toContain('is-figure');
+    expect(rows[0]!.allClasses()).not.toContain('is-note');
+    expect(rows[1]!.allClasses()).toContain('is-note');
+    expect(rows[1]!.allClasses()).not.toContain('is-figure');
+    expect(rows[1]!.textContent).toContain(caveat);
   });
 });

@@ -18,16 +18,21 @@
  * v0.6 decomposition (see `docs/architecture/architecture-map.md`).
  */
 
+import { isGzipHead } from '../io/gzipMagic';
 import { takeReloadBudget } from './fullFileActions';
+import { classCountSampleOf, legendProvenance } from './classLegendRefresh';
 import { sourcePositions } from '../model/pointFrames';
 import { isSessionFile } from '../io/sessionFile';
 import { scanFactsFromStatic } from './sessionScanFacts';
-import { heldSessionWork, takePendingSessionRestore } from './pendingSessionRestore';
-export { clearPendingSessionRestore, heldSessionWork, sessionSaveRefusal, snapshotRefusal } from './pendingSessionRestore';
+import { offerSessionAwaitingScan, sessionRestoreOvertaken, sessionRestoreSince, sessionWorkWaits, takePendingSessionRestore } from './pendingSessionRestore';
+import { applyImportedCredits } from '../io/sessionCredits';
+export { clearPendingSessionRestore, heldSessionClassChanges, heldSessionWork, sessionSaveRefusal, snapshotRefusal } from './pendingSessionRestore';
+// The shell binds held work to the recovery journal and to a streamed open through this.
+export { heldWorkRecovery } from './heldWorkRecoveryDeps';
 import { rememberCloudFile } from '../io/sourceFiles';
 export { sourceDigestReady } from '../io/sourceFiles';
 import { detectCopc } from '../io/copc/copcDetect';
-import { formatProgress, loadStageLabel } from '../io/loadProgress';
+import { formatProgress, loadStageLabel, LOAD_STAGES } from '../io/loadProgress';
 import { loadContextFacts, streamingContextFacts } from '../io/loadScope';
 import { sniffFormat } from '../io/sniffFormat';
 import { describeLoadError, graphicsReady, LoadError } from '../io/loadErrors';
@@ -64,7 +69,8 @@ import type { LayerIdentityService } from './layerIdentityService';
 import type { InspectorCardRefreshers } from './inspectorCardRefreshers';
 import type { CrsCoordinator } from './crsCoordinator';
 import type { ViewBookmarksService } from './viewBookmarks';
-import { loadPreviewCloud, loadLoadDiagnostics, loadExportDigests } from '../lazyChunks';
+import { loadPreviewCloud, loadLoadDiagnostics, loadGunzipFile } from '../lazyChunks';
+import { prefetchDigestWhenIdle } from './sourceDigestPrefetch';
 import type { PreviewCloudHandle, PreviewCloudViewer } from './previewCloud';
 import type { PreviewChunk } from '../io/loadLas';
 import { PREVIEW_MAX_POINTS } from '../render/previewLimits';
@@ -109,7 +115,7 @@ export interface OpenScanDeps {
   /** The live Viewer (a late-bound `let` in the shell). */
   getViewer: () => Viewer;
   /** Route an `.olvsession` to the session loader (the shell's `importSession`). */
-  importSession: (file: File, opts?: { reapply?: boolean }) => Promise<unknown>;
+  importSession: (file: File, opts?: { reapply?: boolean; awaiting?: number; since?: number }) => Promise<unknown>;
   /**
    * Restore session work an earlier import held for a scan that was not open,
    * when it belongs to the layer with this viewer id (just opened).
@@ -261,7 +267,7 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
   // whose NAME the host controls (main.ts), so a `x.olvsession` name could
   // otherwise reach the session loader unthrottled and stack repeated restores.
   if (deps.isLoading()) {
-    deps.showToast('Already loading — cancel the current load first.');
+    deps.showToast('Already loading: cancel the current load first.');
     return;
   }
   // Claim the flag SYNCHRONOUSLY — the `await`s below yield to the event loop,
@@ -324,7 +330,12 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
     // the loader's preflight (16 KiB). They used to read the same prefix three
     // times, sequentially, on the main thread. The range-source module for
     // COPC is part of the lazy COPC chunk.
-    const headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
+    let headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
+    // A .las.gz opens as the LAS it holds (gunzipFile.ts), read from its own head.
+    if (isGzipHead(headSlice)) {
+      file = await (await loadGunzipFile()).gunzipIfGzip(file, { signal: controller.signal });
+      headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
+    }
     if (detectCopc(headSlice).isCopc) {
       showFacts(streamingContextFacts('copc'));
       await deps.openLocalCopc(file, controller.signal);
@@ -427,6 +438,7 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
           deps.dropZone.setStageProgress(formatProgress(u), u.fraction, {
             op,
             stage: u.stage,
+            steps: LOAD_STAGES,
             announce: loadStageLabel(u.stage),
             trail: u.stage !== 'reading-file',
           });
@@ -457,7 +469,7 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       },
     );
     await attachStaticCloud(result, { file, signal: controller.signal, preview, sourceDigest, replaced: sample?.replaced }, deps);
-    if (sample && !controller.signal.aborted) deps.showToast(sample.notice(result.cloud.pointCount, result.originalPointCount));
+    if (sample && !controller.signal.aborted) deps.showToast(sample.notice(result.cloud.pointCount, result.originalPointCount, result.cloud.decodedPointCount));
   } catch (err) {
     deps.dropZone.setCancelHandler(null);
     if (preview) takeDownPreview(deps, preview);
@@ -484,17 +496,6 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
   } finally {
     deps.setLoading(false);
   }
-}
-
-/**
- * Hash the scan's source file once the open has settled, so the first report
- * or contour export does not stall on a whole-file checksum. The hash runs in
- * a worker; a large file takes tens of seconds, which this hides.
- */
-function prefetchDigestWhenIdle(cloud: object): void {
-  const start = (): void => { void loadExportDigests().then((m) => m.prefetchSourceDigest(cloud), () => {}); };
-  const idle = (globalThis as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-  setTimeout(() => (idle ? idle(start, { timeout: 5000 }) : start()), 2000);
 }
 
 /** Hide the status for a cancelled open, saying so politely where supported. */
@@ -600,7 +601,7 @@ export async function attachStaticCloud(
 
   // The card describes the scan opened before this one; this scan raises its own.
   deps.hideProjectCard?.();
-  deps.dropZone.setProgress(formatProgress({ stage: 'uploading' }));
+  deps.dropZone.setProgress(formatProgress({ stage: 'uploading' }), undefined, { stage: 'uploading', steps: LOAD_STAGES });
   // The content fingerprint was hashed while the file decoded. It is awaited
   // after the "Preparing display" line is written, so a slow digest never
   // holds the decode's last line on screen ahead of the attach.
@@ -615,6 +616,8 @@ export async function attachStaticCloud(
   // `hideEmptyState` so the frame it buys shows the empty state the user is
   // already looking at, not a blank stage with no cloud in it yet.
   await new Promise((resolve) => setTimeout(resolve, 0));
+  // A project imported before this scan opened may hold its credit.
+  applyImportedCredits([result.cloud]);
   // A static load replaces any open streaming scan once the replacement
   // exists. A failed or cancelled parse above leaves the current scene as it
   // stood. The abort check sits AHEAD of the first scene change
@@ -719,7 +722,7 @@ export async function attachStaticCloud(
   try { deps.crsCoordinator.refreshCrsForStaticCloud(result.cloud); }
   catch (err) { if (deps.debug) console.warn('[crs] refreshCrsForStaticCloud threw', err); }
 
-  deps.dropZone.setProgress(formatProgress({ stage: 'rendering' }));
+  deps.dropZone.setProgress(formatProgress({ stage: 'rendering' }), undefined, { stage: 'rendering', steps: LOAD_STAGES });
   // Second paint yield, same reason as the one above the GPU attach: framing
   // and the first colour pass are synchronous, so "Rendering" needs a frame
   // to reach the screen. No abort check here on purpose. This is past the
@@ -752,7 +755,7 @@ export async function attachStaticCloud(
   // couldn't navigate around, and the backend indicator stuck at
   // "initialising…". Critical reveal first, decorations second.
   deps.dock.setBackend(viewer.activeBackend());
-  // v0.3.6 design-audit fix: reveal the dock at attach. It stays hidden
+  // Reveal the dock at attach. It stays hidden
   // through the empty state so eight dimmed tools don't clutter the
   // primary CTA on mobile.
   deps.dock.setEmpty(false);
@@ -775,6 +778,8 @@ export async function attachStaticCloud(
   // A session imported before any scan was open is applied again below,
   // matched and rebased onto this scan, so its restored work is not cleared.
   const pendingSession = takePendingSessionRestore();
+  // Its place in the order of session imports, so one the user makes meanwhile wins.
+  const reapplySince = sessionRestoreSince();
   const freshProject = shouldResetSavedWork(viewer.clouds().length);
   if (freshProject && !pendingSession) { deps.bookmarks.clear(); viewer.annotate.reset(); }
   deps.refreshAnnotationPanel();
@@ -885,19 +890,43 @@ export async function attachStaticCloud(
   // The waiting session is matched against this scan and rebased once. On a
   // refusal its toast says why, and the work restored in the session's own
   // frame is removed rather than left misplaced on this scan, along with the
-  // clip box and point filters the import applied to the empty viewer.
+  // clip box and point filters the import applied to the empty viewer. A
+  // session the user imported meanwhile owns the scene, so nothing is cleared.
+  // The scan is usable while the session is checked: work the user places
+  // meanwhile is theirs, so a refusal removes only what the session restored.
   if (pendingSession && freshProject) {
-    void deps.importSession(pendingSession, { reapply: true }).then((ok) => {
-      if (ok !== false || deps.scans.activeId !== id) return;
-      viewer.measure.clear(); viewer.annotate.reset(); deps.bookmarks.clear(); deps.inspector.setViews([]);
+    const restoredM = new Set(viewer.measure.getMeasurements().map((m) => m.id));
+    const restoredA = new Set(viewer.annotate.getAnnotations().map((a) => a.id));
+    void deps.importSession(pendingSession, { reapply: true, since: reapplySince }).then((ok) => {
+      if (ok !== false || deps.scans.activeId !== id || sessionRestoreOvertaken(reapplySince)) return;
+      const placedSince = viewer.measure.getMeasurements().some((m) => !restoredM.has(m.id))
+        || viewer.annotate.getAnnotations().some((a) => !restoredA.has(a.id));
+      if (placedSince) {
+        for (const m of restoredM) viewer.measure.removeMeasurement(m);
+        for (const a of restoredA) viewer.annotate.remove(a);
+        // The removed annotations were in the session's frame: no undo brings them back.
+        viewer.annotate.resetHistory();
+      } else {
+        viewer.measure.clear(); viewer.annotate.reset();
+      }
+      deps.bookmarks.clear(); deps.inspector.setViews([]);
       deps.retireSceneState?.();
       deps.refreshAnnotationPanel();
     });
   }
 
+  // A session refused because another scan was open is offered to this one,
+  // alone or beside others, through the same import and match a dropped
+  // session meets: it applies here only if this is its scan.
+  const offered = pendingSession ? null : offerSessionAwaitingScan(deps.importSession);
+
   // Work an earlier import held because its scan was not open is placed on
-  // this scan when it maps to it. A waiting session is applied whole instead.
-  if (!pendingSession && heldSessionWork()) void deps.restoreHeldWork?.(id);
+  // this scan when it maps to it. A waiting session is applied whole instead,
+  // and the held work is offered only when it did not apply.
+  if (!pendingSession && sessionWorkWaits()) {
+    if (offered) void offered.then((applied) => { if (!applied && sessionWorkWaits()) void deps.restoreHeldWork?.(id); });
+    else void deps.restoreHeldWork?.(id);
+  }
 
   // The render-quality controls reflect the viewer's state — EDL defaults
   // depend on the GPU backend, known only once `viewer.ready` resolved.
@@ -930,13 +959,7 @@ export async function attachStaticCloud(
   try {
     // Counts come from the points actually loaded, so hand the legend the
     // loaded-versus-declared basis: a strided load labels them as a sample.
-    deps.refreshClassLegend(result.cloud.classification, {
-      loaded: result.cloud.pointCount,
-      declared: result.cloud.declaredPointCount,
-      // Shares are stated from the decoded records' classes, not the voxel centroids.
-      shares: result.cloud.classSample,
-      scan: id,
-    }, result.cloud.classificationProvenance);
+    deps.refreshClassLegend(result.cloud.classification, { ...classCountSampleOf(result.cloud), scan: id }, legendProvenance(result.cloud));
   } catch (err) {
     if (deps.debug) console.warn('[class-legend] refresh threw', err);
   }

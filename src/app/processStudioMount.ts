@@ -30,7 +30,7 @@ import { classifyLoadError, reportChunkFailure } from './staleChunkReload';
 import { ProcessStudioPanel } from '../ui/ProcessStudioPanel';
 import { deriveScanFacts } from '../process/scanFacts';
 import type { RawScanSignals } from '../process/scanFacts';
-import type { ScanFacts, ProductId } from '../process/ProcessPlan';
+import type { ScanFacts, ProductId, ClassActionGates } from '../process/ProcessPlan';
 import type { CrsInfo } from '../io/crs';
 import { datasetIdentity, type DatasetIdentity } from '../geo/CrsService';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
@@ -45,10 +45,15 @@ import type { PreflightActionRunner, PreflightView } from './toolPreflightRuntim
 import { loadToolPreflight } from '../lazyChunks';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
 import { medianNeighbourSpacing } from '../terrain/objectMetrics';
+import { spacingInHorizontalUnits } from '../units/units';
+import { resolveLayerUpFrame, spatialUpAxisOf } from '../geo/frame/layerUpFrame';
+import type { SourceFormat } from '../io/sniffFormat';
 import { truncationOf } from '../io/truncation';
+import { classCodesAutoTrustGround } from '../terrain/ground/groundTrust';
+import { producerClassesEditedInViewer } from '../export/fullResClassGuard';
+import { autoClassifyRefusal, fillUnclassifiedRefusal } from '../render/class/classifyOffer';
 
-/** LAS standard classification codes the panel keys ground/building on. */
-const CLASS_GROUND = 2;
+/** LAS standard classification code the panel keys building on. */
 const CLASS_BUILDING = 6;
 
 /**
@@ -88,20 +93,39 @@ export interface LiveScanAccessors {
   getResolvedCrs(): CrsInfo | ResolvedCrs | null | undefined;
   /** Classification codes currently present on the active scan (empty when none). */
   getPresentClassCodes(): readonly number[];
+  /**
+   * Streaming only: whether the source declares a classification channel.
+   * Omitted when not known; the checks then wait for class codes.
+   */
+  getStreamingHasClassChannel?(): boolean | undefined;
   /** True when the present classification was DERIVED by OLV (heuristic), not
    *  carried by the producer. Distinguishes trusted vs derived ground/buildings. */
   getClassificationDerived(): boolean;
   /** True when the source classes were cleared in the viewer. */
   getClassificationCleared?(): boolean;
+  /** Source codes of unknown origin: an earlier build changed them, not known how. Never read as producer classes. */
+  getClassificationOriginUnknown?(): boolean;
+  /** The producer's classes, edited by hand in the viewer (this session or an earlier one). Never trusted as producer classes. */
+  getClassificationHandEdited?(): boolean;
+  /** With derived classes: Fill unclassified made them and kept the file's other classes (`filledEdited` when those hold hand edits). */
+  getClassificationFilled?(): 'filled' | 'filledEdited' | null;
+  /**
+   * What Fill unclassified and Auto-classify answer for the active scan, from
+   * their own gates on the live cloud. Omitted: the capability model falls
+   * back to what the provenance alone settles.
+   */
+  getClassActions?(): ClassActionGates | null | undefined;
   /**
    * The active STATIC cloud's raw positions (local, source units) and the point
    * total its header declared, for the one cheap probe this module runs: median
    * nearest-neighbour spacing. Optional, and null when no static cloud is
    * loaded; either absence simply leaves `medianSpacing` unstated, which the QA
    * cloud-quality check reads as review ("not measured yet"), never a figure.
+   * `upAxis` is the layer's resolved up axis: heights in another unit than the
+   * grid are rescaled only along a resolved Z.
    */
   getActiveCloudData?():
-    | { readonly positions: Float32Array; readonly declaredPointCount?: number | null; readonly truncated?: boolean }
+    | { readonly positions: Float32Array; readonly declaredPointCount?: number | null; readonly truncated?: boolean; readonly readPointCount?: number; readonly upAxis?: ReturnType<typeof spatialUpAxisOf> }
     | null
     | undefined;
 }
@@ -117,17 +141,23 @@ const spacingProbeCache = new WeakMap<Float32Array, number>();
 
 /** The memoised probe. Loaded positions can be a uniform display sample of the
  *  file, so the header's declared total feeds the estimator's √(P/N) density
- *  correction and the figure describes the SCAN, not the sample. */
+ *  correction and the figure describes the SCAN, not the sample. A truncated
+ *  file's records read replace that total: the rest were never in the file. `zScale`
+ *  puts heights held in another unit into the horizontal unit first. */
 function probedSpacingSourceUnits(data: {
   readonly positions: Float32Array;
   readonly declaredPointCount?: number | null;
-}): number {
-  const hit = spacingProbeCache.get(data.positions);
+  readonly readPointCount?: number;
+}, zScale = 1): number {
+  const xyz = data.positions;
+  const total = data.readPointCount ?? data.declaredPointCount;
+  if (zScale !== 1) return spacingInHorizontalUnits(xyz, total, zScale, medianNeighbourSpacing);
+  const hit = spacingProbeCache.get(xyz);
   if (hit !== undefined) return hit;
-  const value = medianNeighbourSpacing(data.positions, {
-    sourcePointCount: data.declaredPointCount ?? undefined,
+  const value = medianNeighbourSpacing(xyz, {
+    sourcePointCount: total ?? undefined,
   });
-  spacingProbeCache.set(data.positions, value);
+  spacingProbeCache.set(xyz, value);
   return value;
 }
 
@@ -155,11 +185,12 @@ export function signalsFromLive(a: LiveScanAccessors): RawScanSignals | null {
   const codes = a.getPresentClassCodes();
   const hasClasses = codes.length > 0;
   // Provenance: a classification OLV derived is `derived` (heuristic); one the
-  // producer carried is `producer` (trusted). This keeps OLV-derived class-2
-  // from reading as surveyed ground in the capability model.
+  // producer carried is `producer` (trusted), and `manual` once it was edited
+  // by hand in the viewer. This keeps OLV-derived or hand-set class-2 from
+  // reading as surveyed ground in the capability model.
   const classificationProvenance = !hasClasses
     ? 'none'
-    : a.getClassificationCleared?.() ? 'cleared' : (a.getClassificationDerived() ? 'derived' : 'producer');
+    : a.getClassificationCleared?.() ? 'cleared' : a.getClassificationDerived() ? 'derived' : a.getClassificationOriginUnknown?.() ? 'unknown' : a.getClassificationHandEdited?.() ? 'manual' : 'producer';
   // Presence: `full` needs a static cloud, a producer classification and no
   // class 0 / class 1 in the legend, i.e. every loaded point carries a real
   // class. Anything weaker stays at the `partial` floor as before.
@@ -194,25 +225,42 @@ export function signalsFromLive(a: LiveScanAccessors): RawScanSignals | null {
       ? 'full'
       : 'partial';
   const crs = a.getResolvedCrs() ?? null;
+  let classActions: ClassActionGates | null | undefined;
+  try {
+    classActions = a.getClassActions?.();
+  } catch {
+    classActions = undefined;
+  }
   // Median spacing, in METRES: the memoised probe over the static cloud's
   // positions, scaled by the resolved unit. Withheld (leaving the QA check at
   // its honest "not measured" review) for a streaming scan, an absent data
   // read, an unknown linear unit, or a probe that measured nothing. A throwing
   // read also withholds it rather than costing the whole signal set.
   let medianSpacing: number | undefined;
+  let spacingPointsRead: number | undefined;
   if (!isStreaming && crs != null && isLinearUnitKnown(crs)) {
     try {
       const data = a.getActiveCloudData?.();
       const u2m = crs.linearUnitToMetres;
       if (data != null && Number.isFinite(u2m) && u2m > 0) {
-        const spacing = probedSpacingSourceUnits(data) * u2m;
-        if (Number.isFinite(spacing) && spacing > 0) medianSpacing = spacing;
+        // Heights in another unit than the grid are put in the grid's unit first,
+        // along Z only: with no resolved Z up the third axis may not be height.
+        const vu = crs.verticalUnitToMetres;
+        const zScale = data.upAxis === 'z' && vu != null && Number.isFinite(vu) && vu > 0 ? vu / u2m : 1;
+        const spacing = probedSpacingSourceUnits(data, Math.abs(zScale - 1) < 1e-12 ? 1 : zScale) * u2m;
+        if (Number.isFinite(spacing) && spacing > 0) {
+          medianSpacing = spacing;
+          if (data.truncated === true && data.readPointCount != null) spacingPointsRead = data.readPointCount;
+        }
       }
     } catch {
       medianSpacing = undefined;
     }
   }
   const pointCount = isStreaming ? streamPts : staticPts;
+  const classesFilled = a.getClassificationFilled?.() ?? null;
+  // A stream whose source has no classification channel never sends class codes.
+  const classChannel = isStreaming ? a.getStreamingHasClassChannel?.() : undefined;
   return {
     kind: isStreaming ? 'streaming' : 'static',
     // Streaming keeps its own default ('resident-only'); a static sample is
@@ -225,9 +273,14 @@ export function signalsFromLive(a: LiveScanAccessors): RawScanSignals | null {
     crs,
     classification,
     classificationProvenance,
+    ...(classificationProvenance === 'derived' && classesFilled ? { classesFilled } : {}),
     ...(medianSpacing === undefined ? {} : { medianSpacing }),
-    groundClassified: codes.includes(CLASS_GROUND),
+    ...(spacingPointsRead === undefined ? {} : { spacingPointsRead }),
+    ...(classActions ? { classActions } : {}),
+    // The run's own AUTO trust rule: every ground candidate is class 2.
+    groundClassified: classCodesAutoTrustGround(codes),
     hasBuildingClass: codes.includes(CLASS_BUILDING),
+    ...(classChannel === undefined ? {} : { streamHasClassChannel: classChannel }),
   };
 }
 
@@ -241,6 +294,25 @@ export interface ProcessStudioDeps {
   preflight?: PreflightLiveReads;
   /** What the app can do about a remediation. Omitted ⇒ every action is guidance. */
   actions?: PreflightActionHost;
+  /**
+   * True while the last terrain run was made on a scan other than the active
+   * one. Its products then read as not made, and read as made again once
+   * that scan is active. Omitted ⇒ never.
+   */
+  runIsForOtherScan?(): boolean;
+  /**
+   * True while the last terrain run is out of date: another scan is active, or
+   * its classes, coordinate system or clip box changed. Its exports wait for a
+   * new run, so the panel's rows read its products as not made until it is
+   * current again. The state keeps them (see {@link ProcessStudioState.produced}).
+   * Omitted ⇒ never.
+   */
+  runIsStale?(): boolean;
+  /**
+   * Why the last terrain run on this scan drew no contour lines, or null when
+   * it drew some or none is held. The Contours row shows it after such a run.
+   */
+  runNoContourReason?(): string | null;
 }
 
 /**
@@ -257,10 +329,25 @@ export function resolveActiveScanFacts(deps: ProcessStudioDeps): ScanFacts | nul
   return raw ? deriveScanFacts(raw) : null;
 }
 
+/**
+ * The products a terrain run made: the DTM, and the contours only when lines
+ * were drawn. A run whose interval crosses no level made no contours, and the
+ * Products list must not say it did.
+ */
+export function productsMadeByRun(result: { readonly model: { readonly features: { readonly length: number } } }): ProductId[] {
+  return result.model.features.length > 0 ? ['dtm', 'contours'] : ['dtm'];
+}
+
 export interface MountedProcessStudio {
   readonly panel: ProcessStudioPanel;
   /** Re-read live signals and repaint. Safe to call on every scan change. */
   refresh(): void;
+  /**
+   * Repaint when the streamed class codes differ from the ones seen at the
+   * last call, so the checks follow classes that stream in after the scan
+   * opened. A repeat of the same codes costs one sort and no repaint.
+   */
+  refreshOnClassCodes(codes: readonly number[]): void;
   /** Mark products as generated (e.g. DTM + contours after an analysis run). */
   markProduced(ids: readonly ProductId[]): void;
   /** Clear the produced set (e.g. on scan change) so a new scan starts un-produced. */
@@ -285,8 +372,14 @@ export interface MountedProcessStudio {
 export interface ProcessStudioState {
   readonly facts: ScanFacts | null;
   readonly view: PreflightView | undefined;
+  /**
+   * What the last run made, empty while it belongs to another scan. Unlike the
+   * panel's own rows, a stale run on this scan keeps its products here.
+   */
   readonly produced: ReadonlySet<ProductId>;
 }
+
+const sameIds = (a: ReadonlySet<ProductId>, b: ReadonlySet<ProductId>): boolean => a.size === b.size && [...a].every((id) => b.has(id));
 
 /**
  * Create the panel and return it plus a `refresh()` bound to `deps`.
@@ -338,16 +431,51 @@ export function createProcessStudio(deps: ProcessStudioDeps): MountedProcessStud
     ensureRuntime();
     return runtime && deps.preflight ? runtime.preflightView(deps.preflight) : undefined;
   };
+  /** What the last run made. Kept across a switch to another scan, dropped on close. */
+  let made: ReadonlySet<ProductId> = new Set();
+  /** Whether the last run is held but not current: it belongs to another scan, or its exports wait for a new run. */
+  const runAside = (): boolean => deps.runIsForOtherScan?.() === true || deps.runIsStale?.() === true;
+  /** The products this panel shows: none while the last run belongs to another scan or is out of date. */
+  const shown = (): ReadonlySet<ProductId> => (runAside() ? new Set() : made);
+  /**
+   * The products {@link MountedProcessStudio.state} reports: none only while the
+   * run belongs to another scan. A stale run on this scan keeps them, so the
+   * Analyse home can still cap its rows by that run's verdict.
+   */
+  const held = (): ReadonlySet<ProductId> => (deps.runIsForOtherScan?.() === true ? new Set() : made);
+  /** The run's no-lines reason, read where the Analyse home reads it. */
+  const noLines = (): string | null => (runAside() ? null : deps.runNoContourReason?.() ?? null);
+  let lastShown: ReadonlySet<ProductId> = new Set();
+  let lastNoLines: string | null = null;
+  /** The class codes the last {@link MountedProcessStudio.refreshOnClassCodes} repainted for; any other repaint clears it. */
+  let classKey: string | null = null;
   function repaint(): void {
+    classKey = null;
     const facts = resolveActiveScanFacts(deps);
     const view = preflight();
+    if (!facts) made = new Set();
+    const produced = shown();
+    const reason = noLines();
+    if (!sameIds(produced, lastShown) || reason !== lastNoLines) panel.setProduced(produced, reason);
+    lastShown = produced;
+    lastNoLines = reason;
     panel.update(facts, view);
-    last = { facts, view, produced: facts ? last.produced : new Set() };
+    last = { facts, view, produced: held() };
     notify();
   }
   function setProduced(ids: readonly ProductId[]): void {
-    panel.setProduced(ids);
-    last = { ...last, produced: new Set(ids) };
+    made = new Set(ids);
+    lastShown = shown();
+    lastNoLines = noLines();
+    panel.setProduced(lastShown, lastNoLines);
+    // Facts read again, so checks shown beside the run's result describe the
+    // scan as it is now: a streamed scan's class codes arrive after it opens.
+    const facts = resolveActiveScanFacts(deps);
+    if (facts) {
+      const view = preflight();
+      panel.update(facts, view);
+      last = { facts, view, produced: held() };
+    } else last = { ...last, produced: held() };
     notify();
   }
   panel.update(null);
@@ -358,6 +486,12 @@ export function createProcessStudio(deps: ProcessStudioDeps): MountedProcessStud
     panel,
     refresh() {
       repaint();
+    },
+    refreshOnClassCodes(codes) {
+      const key = [...codes].sort((a, b) => a - b).join(',');
+      if (key === classKey) return;
+      repaint();
+      classKey = key;
     },
     markProduced: setProduced,
     clearProduced: () => setProduced([]),
@@ -383,7 +517,7 @@ export interface StudioViewer {
    * null for a format that states no total and is never read as an answer to
    * that question.
    */
-  readonly streamingCloud: { readonly sourcePointCount: number | null } | null;
+  readonly streamingCloud: { readonly sourcePointCount: number | null; availableColorModes?(): readonly string[] } | null;
   /** Every loaded static layer's id. */
   clouds(): readonly string[];
   getCloud(id: string):
@@ -415,7 +549,10 @@ export interface ProcessStudioShell {
         readonly pointCount: number;
         readonly positions?: Float32Array;
         readonly declaredPointCount?: number;
+        readonly sourceFormat?: SourceFormat;
         readonly classificationProvenance?: string;
+        readonly classification?: ArrayLike<number> | null;
+        readonly classMark?: { readonly originUnknown?: boolean; readonly edited?: boolean; readonly filled?: boolean };
         readonly metadata?: { readonly truncation?: { readonly read: number; readonly declared: number } };
   /** Loader stride; > 1 means the resident points are a display sample. */
   readonly loadStride?: number;
@@ -433,6 +570,8 @@ export interface ProcessStudioShell {
   classLegend: {
     presentCodes(): readonly number[];
     classificationIsDerived(): boolean;
+    /** The legend's provenance word: `filled` and `filledEdited` mark Fill unclassified. */
+    classesProvenance?(): string;
   };
   /** Resolve a NON-active layer's CRS the way the Inspector shows it (override applied). */
   resolveLayerCrs(name: string, detected: CrsInfo | null | undefined, identity?: DatasetIdentity): CrsInfo | ResolvedCrs | null;
@@ -447,6 +586,12 @@ export interface ProcessStudioShell {
   focusLayers(): void;
   /** Open the add-a-dataset file picker (the `load-second-scan` remediation). */
   addDataset(): void;
+  /** True while the last terrain run was made on a scan other than the active one. */
+  runIsForOtherScan?(): boolean;
+  /** True while the last terrain run is out of date (see {@link ProcessStudioDeps.runIsStale}). */
+  runIsStale?(): boolean;
+  /** Why the last terrain run on this scan drew no contour lines, or null. */
+  runNoContourReason?(): string | null;
 }
 
 /**
@@ -487,20 +632,38 @@ export function createProcessStudioFromShell(shell: ProcessStudioShell): Mounted
     // Resolved CRS (override applied), not raw metadata — Studio agrees with the Inspector (C7).
     getResolvedCrs: () => shell.crsService.current(),
     getPresentClassCodes: () => shell.classLegend.presentCodes(),
+    getStreamingHasClassChannel: () => shell.getViewer().streamingCloud?.availableColorModes?.().includes('classification'),
     getClassificationDerived: () => shell.classLegend.classificationIsDerived(),
     getClassificationCleared: () => shell.getActiveCloud()?.classificationProvenance === 'cleared',
+    getClassificationOriginUnknown: () => shell.getActiveCloud()?.classificationProvenance === 'source' && shell.getActiveCloud()?.classMark?.originUnknown === true,
+    getClassificationHandEdited: () => producerClassesEditedInViewer(shell.getActiveCloud()),
+    getClassificationFilled: () => {
+      const p = shell.classLegend.classesProvenance?.();
+      return p === 'filled' || p === 'filledEdited' ? p : null;
+    },
+    // The class actions' own gates on the cloud they would run on, so a step
+    // never reads ready where its action refuses.
+    getClassActions: () => {
+      const cloud = shell.getActiveCloud() ?? null;
+      const ctx = { streaming: shell.getActiveLayerId() != null || shell.getViewer().streamingCloud != null, frame: shell.crsService.context() };
+      return { fill: fillUnclassifiedRefusal(cloud, ctx), auto: autoClassifyRefusal(cloud, ctx) };
+    },
     // The spacing probe's input: the active static cloud's own buffer and its
     // header-declared total. A cloud without positions (or no cloud) is "no
     // data", and the spacing signal stays unstated.
     getActiveCloudData: () => {
       const cloud = shell.getActiveCloud();
-      return cloud?.positions
-        ? { positions: cloud.positions, declaredPointCount: cloud.declaredPointCount ?? null, truncated: truncationOf(cloud) !== null }
-        : null;
+      if (!cloud?.positions) return null;
+      const upAxis = cloud.sourceFormat ? spatialUpAxisOf(resolveLayerUpFrame({ format: cloud.sourceFormat, crs: shell.crsService.current() })) : 'unknown';
+      const cut = truncationOf(cloud);
+      return { positions: cloud.positions, declaredPointCount: cloud.declaredPointCount ?? null, truncated: cut !== null, ...(cut ? { readPointCount: cut.read } : {}), upAxis };
     },
   };
   return createProcessStudio({
     getSignals: () => signalsFromLive(accessors),
+    runIsForOtherScan: () => shell.runIsForOtherScan?.() === true,
+    runIsStale: () => shell.runIsStale?.() === true,
+    runNoContourReason: () => shell.runNoContourReason?.() ?? null,
     preflight: {
       getActiveSignals: () => signalsFromLive(accessors),
       getSpatialContext: () => shell.crsService.context(),

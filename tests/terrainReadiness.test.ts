@@ -40,6 +40,27 @@ describe('computeTerrainReadiness', () => {
     expect(r.groundConfidence.value).not.toMatch(/%/);
     expect(r.groundConfidence.detail).toMatch(/mean score: measured cells \d+\/100 · interpolated cells (\d+\/100|none)/);
     expect(r.groundConfidence.detail).not.toMatch(/%/);
+    // The coverage share names its base: the whole grid, not the surveyed area.
+    if (r.contoursRecommended) expect(r.contourReadiness.detail).toMatch(/^Coverage \d+% of grid · /);
+  });
+
+  it('names the selected area as the coverage base on a drawn-area run', () => {
+    const base = analyseContours(densePlane(), { cellSizeM: 2, crs: 'EPSG:32610' });
+    expect(base.gate.recommendedM).not.toBeNull();
+    const n = base.dtm.coverage.length;
+    // Select the first half of the grid and mark half of the selection as gap.
+    const selection = new Uint8Array(n);
+    const coverage = new Uint8Array(base.dtm.coverage);
+    const half = Math.floor(n / 2);
+    for (let i = 0; i < half; i++) selection[i] = 1;
+    for (let i = 0; i < n; i++) if (i >= Math.floor(half / 2)) coverage[i] = 0;
+    const result = { ...base, dtm: { ...base.dtm, coverage, selection } };
+    const r = computeTerrainReadiness(result);
+    // Covered share of the SELECTED cells, labelled as such (not "of grid").
+    const covered = Math.floor(half / 2);
+    const expected = Math.round((covered / half) * 100);
+    expect(r.contourReadiness.detail).toMatch(new RegExp(`^Coverage ${expected}% of the selected area · `));
+    expect(r.contourReadiness.detail).not.toMatch(/of grid/);
   });
 
   it('reports unavailable contour readiness when no points are given', () => {

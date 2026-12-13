@@ -1,7 +1,7 @@
 /**
  * MobileSheet.ts
  *
- * The phone bottom-sheet (design audit 1.3 follow-up). Below the mobile
+ * The phone bottom-sheet. Below the mobile
  * breakpoint the floating desktop panels do not fit side-by-side, so a single
  * bottom sheet hosts them all behind the desktop rail's own tabs:
  *
@@ -41,7 +41,8 @@
 
 import { el } from './dom';
 import { buildTablist, type Tablist } from './tablist';
-import { workspaceModeLabel, workspaceModeTitle, type WorkspaceMode } from './workspace/DesktopWorkspace';
+import { workspaceModeIcon, workspaceModeLabel, workspaceModeTitle, type WorkspaceMode } from './workspace/DesktopWorkspace';
+import { ICON_TAB_VIEW } from './workspace/workspaceTabIcons';
 
 /** The phone tabs: the four workspace modes plus the Inspector's View. */
 export type MobileTab = WorkspaceMode | 'view';
@@ -73,9 +74,9 @@ const MODE_TABS: readonly WorkspaceMode[] = ['data', 'work', 'analyse', 'output'
 export const VIEW_SUBTITLE = 'How the scan is drawn';
 
 /** Labels and tips come from the desktop modes, so both say the same thing. */
-export const TABS: ReadonlyArray<{ id: MobileTab; label: string; title: string }> = [
-  ...MODE_TABS.map((m) => ({ id: m, label: workspaceModeLabel(m), title: workspaceModeTitle(m) })),
-  { id: 'view', label: 'View', title: `${VIEW_SUBTITLE}: colour, point size, rendering, visuals.` },
+export const TABS: ReadonlyArray<{ id: MobileTab; label: string; title: string; icon: string }> = [
+  ...MODE_TABS.map((m) => ({ id: m, label: workspaceModeLabel(m), title: workspaceModeTitle(m), icon: workspaceModeIcon(m) })),
+  { id: 'view', label: 'View', title: `${VIEW_SUBTITLE}: colour, point size, rendering, visuals.`, icon: ICON_TAB_VIEW },
 ];
 
 /** Movement (px) below which a pointer gesture counts as a tap, not a drag. */
@@ -186,8 +187,11 @@ export class MobileSheet {
     this._detent = opts.initialDetent ?? (opts.initialExpanded ? 'full' : 'peek');
 
     // ── tablist (the segmented control) ────────────────────────────────────
+    // The four modes are the order of work and form the track; View stands
+    // beside it with its own dot.
     this._tablist = buildTablist<MobileTab>({
       items: TABS,
+      track: MODE_TABS,
       tablistClassName: 'olv-msheet-tabs',
       tablistLabel: 'Panel group',
       tabClassName: 'olv-msheet-tab',

@@ -46,7 +46,7 @@ export const contourMapExporter: ExportFactory = {
     const h = sourceHeightExtent(context.adapter);
     if (!h) return 'No cloud is loaded.';
     if (h.range <= 0.1) {
-      return 'Cloud has < 10 cm of elevation range — no contour lines to draw.';
+      return 'Cloud has < 10 cm of elevation range: no contour lines to draw.';
     }
     return 'Contour Map is unavailable on this cloud.';
   },
@@ -58,7 +58,7 @@ export const contourMapExporter: ExportFactory = {
     // Source heights on the up axis, matching the elevation colorbar labels.
     const h = sourceHeightExtent(context.adapter);
     if (!h) {
-      throw new Error('Contour: no cloud loaded — cannot describe the export.');
+      throw new Error('Contour: no cloud loaded. Cannot describe the export.');
     }
     const interval = options.interval ?? DEFAULT_INTERVAL_M;
     const showLabels = options.labels !== false;
@@ -77,8 +77,8 @@ export const contourMapExporter: ExportFactory = {
     if (expectedLines > 4096) {
       throw new Error(
         `Contour interval ${interval} ${uLabel} produces ${expectedLines} ` +
-        `contour levels over the ${formatLinear(zRange, unit)} elevation range ` +
-        `— too many to draw cleanly. Pick a larger interval.`,
+        `contour levels over the ${formatLinear(zRange, unit)} elevation range, ` +
+        `too many to draw cleanly. Pick a larger interval.`,
       );
     }
 

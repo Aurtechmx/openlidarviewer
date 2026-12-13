@@ -86,8 +86,8 @@ describe('the whole docs tree', () => {
       cwd: ROOT, encoding: 'utf8',
     });
     expect(out).toContain('lint:doc-narration OK');
-    // Reads, not merely lists. An earlier version reported a confident count
-    // while a bad pathspec skipped every top-level document. The count must
+    // Reads, not merely lists. A bad pathspec can skip every top-level
+    // document while the count still looks confident. The count must
     // match the Markdown files on disk, so a walk that skips a directory fails
     // here. A fixed floor would fail in the source archive, which ships fewer
     // documents than the repository.

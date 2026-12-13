@@ -59,7 +59,8 @@ export function valleyHeight(c: number, r: number): number | null {
  * `withOpen` adds a third outlet, C3, at the terminal of an edge-contaminated
  * watershed, so its catchment is open.
  */
-export function buildValley(opts: { language?: ReportLanguage; crsName?: string | null; scale?: HorizontalScale; cellSizeM?: number; withOpen?: boolean } = {}): Valley {
+/** `verticalUnitLabel` is the run's own vertical unit; left out, the run states none, as the frozen sheets were made. */
+export function buildValley(opts: { language?: ReportLanguage; crsName?: string | null; scale?: HorizontalScale; cellSizeM?: number; withOpen?: boolean; verticalUnitLabel?: 'm' } = {}): Valley {
   const rows = Array.from({ length: ROWS }, (_, r) => Array.from({ length: COLS }, (_, c) => valleyHeight(c, r)));
   const dtm = flowDtmOf(rows, { cellSizeM: opts.cellSizeM ?? 3 });
   for (let r = 0; r < ROWS; r++) {
@@ -74,7 +75,7 @@ export function buildValley(opts: { language?: ReportLanguage; crsName?: string 
     }
   }
   (dtm as { analyzedPointCount: number }).analyzedPointCount = COLS * ROWS * 9;
-  const result = runFlowPulse(dtm, opts.scale ?? FLOW_PROJECTED_SCALE, { ...FLOW_PULSE_DEFAULTS }, FLOW_TEST_IDENTITY);
+  const result = runFlowPulse(dtm, opts.scale ?? FLOW_PROJECTED_SCALE, { ...FLOW_PULSE_DEFAULTS }, FLOW_TEST_IDENTITY, opts.verticalUnitLabel);
   if (!result.ok) throw new Error(result.reason);
   const up = result.accumulation.upstreamCells;
   const best = (row: number, pred: (c: number) => boolean) => {

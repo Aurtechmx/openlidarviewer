@@ -346,7 +346,7 @@ export async function readExactlyBounded(
   if (!Number.isSafeInteger(expectedBytes) || expectedBytes < 0) {
     throw new RangeReadError(
       'out-of-range',
-      `Refusing to read a body of ${expectedBytes} bytes — not a valid length.`,
+      `Refusing to read a body of ${expectedBytes} bytes: not a valid length.`,
     );
   }
   const declared = declaredBodyLength(response);
@@ -413,7 +413,7 @@ export async function readExactlyBounded(
     if (err instanceof BoundedReadStall) {
       throw new RangeReadError(
         'timeout',
-        `Range read stalled — ${err.message}. The server sent headers but stopped sending data.`,
+        `Range read stalled: ${err.message}. The server sent headers but stopped sending data.`,
       );
     }
     if (err instanceof RangeReadError) throw err;
@@ -454,7 +454,7 @@ export async function readAtMostBounded(
     throw new BoundedReadError(
       what,
       maxBytes,
-      `Refusing to read ${what} with a ${maxBytes}-byte ceiling — not a valid limit.`,
+      `Refusing to read ${what} with a ${maxBytes}-byte ceiling: not a valid limit.`,
     );
   }
   const declared = declaredBodyLength(response);
@@ -533,7 +533,7 @@ export async function readAtMostBounded(
           throw new BoundedReadError(
             what,
             maxBytes,
-            `${what} sent more than its declared ${declared} bytes — refusing to read further.`,
+            `${what} sent more than its declared ${declared} bytes: refusing to read further.`,
           );
         }
         ensureCapacity(filled + value.byteLength);
@@ -546,7 +546,7 @@ export async function readAtMostBounded(
         throw new BoundedReadError(
           what,
           maxBytes,
-          `${what} stalled — ${err.message}. The server sent headers but stopped sending data.`,
+          `${what} stalled: ${err.message}. The server sent headers but stopped sending data.`,
           'stalled',
         );
       }
@@ -581,7 +581,7 @@ export async function readAtMostBounded(
         throw new BoundedReadError(
           what,
           unknownMax,
-          `${what} exceeds the ${unknownMax}-byte unknown-length limit — refusing to read further.`,
+          `${what} exceeds the ${unknownMax}-byte unknown-length limit: refusing to read further.`,
         );
       }
       chunks.push(value);
@@ -593,7 +593,7 @@ export async function readAtMostBounded(
       throw new BoundedReadError(
         what,
         maxBytes,
-        `${what} stalled — ${err.message}. The server sent headers but stopped sending data.`,
+        `${what} stalled: ${err.message}. The server sent headers but stopped sending data.`,
         'stalled',
       );
     }

@@ -17,6 +17,8 @@
  * Pure data: no DOM, no three.js, no I/O. Deterministic.
  */
 
+import { verticalUnitLabel } from '../../units/units';
+
 /** One candidate interval and whether it is honestly supported. */
 export interface IntervalOption {
   readonly intervalM: number;
@@ -31,6 +33,12 @@ export interface IntervalGateResult {
   /** Recommended default interval, or null when nothing is supportable. */
   readonly recommendedM: number | null;
   readonly warnings: string[];
+  /**
+   * Set only when every candidate was refused because it draws no line, so the
+   * relief is too small for the finest interval offered. It says so with the
+   * figures, apart from a refusal for vertical error.
+   */
+  readonly reliefTooSmall?: string;
 }
 
 /** Inputs to {@link gateIntervals}. */
@@ -62,11 +70,11 @@ export interface IntervalGateParams {
   /**
    * Absolute elevation bounds of the surface (source units). When BOTH are
    * finite the coarse-interval rule uses the EXACT level-crossing test —
-   * an interval is supported iff a multiple of it falls inside [minZ, maxZ]
-   * (`ceil(minZ/i)·i ≤ maxZ`). Without them the gate falls back to the
+   * an interval is supported iff a multiple of it falls strictly inside
+   * (minZ, maxZ), the rule `contoursAt` traces by. Without them the gate falls back to the
    * range-only heuristic `i < range`, which FALSELY rejects e.g.
    * minZ 0.4 / maxZ 1.2 at interval 1 (range 0.8 < 1, yet the level 1.0
-   * exists) — the audit's `intervalGate` finding.
+   * exists).
    *
    * The bounds must be in the frame the contour levels are anchored to: when
    * levels sit on multiples of the interval in WORLD elevation (a recentred
@@ -75,9 +83,33 @@ export interface IntervalGateParams {
    */
   readonly minZ?: number | null;
   readonly maxZ?: number | null;
+  /**
+   * The source vertical unit the RMSE and the intervals are in ('m', 'ft'),
+   * printed after the RMSE in a reason. Omitted when the unit is not known, so
+   * the figure carries no unit rather than a wrong one.
+   */
+  readonly unitLabel?: string | null;
 }
 
 const DEFAULT_CANDIDATES = [0.5, 1, 2, 5, 10] as const;
+
+/** The reason an interval with no level strictly inside the relief is refused. */
+const NO_LINES_REASON = 'coarser than the elevation range: yields no contours';
+
+/** A figure to three significant digits, without trailing zeros. */
+function short(v: number): string {
+  return String(Number(v.toPrecision(3)));
+}
+
+/**
+ * 'm' or 'ft' for a metres-per-unit scale of the metre or a foot, else null:
+ * the label a gate reason may print after a source-unit figure.
+ */
+export function namedVerticalUnit(metresPerUnit: number | null | undefined): 'm' | 'ft' | null {
+  if (metresPerUnit == null) return null;
+  const label = verticalUnitLabel(metresPerUnit);
+  return label === 'units' ? null : label;
+}
 
 /**
  * Decide which contour intervals are honestly supported and recommend a
@@ -102,18 +134,24 @@ export function gateIntervals(params: IntervalGateParams): IntervalGateResult {
     Number.isFinite(params.minZ) &&
     Number.isFinite(params.maxZ) &&
     (params.maxZ as number) >= (params.minZ as number);
-  // True when NO contour level (multiple of `intervalM`) falls inside the
-  // surface's elevation span. The first candidate level at or above minZ is
-  // `ceil(minZ/i)·i`; if even that exceeds maxZ, the interval yields nothing.
-  const yieldsNoContours = (intervalM: number): boolean =>
-    hasBounds
-      ? Math.ceil((params.minZ as number) / intervalM) * intervalM > (params.maxZ as number)
-      : intervalM >= range;
+  // True when NO contour level (multiple of `intervalM`) lies STRICTLY inside
+  // the surface's elevation span. `contoursAt` traces nothing at a level equal
+  // to minZ or maxZ (every crossing there is a single point), so a level on a
+  // bound does not count. The first level above minZ is `ceil(minZ/i)·i`, or
+  // the next one when that equals minZ; the interval yields lines only when it
+  // is below maxZ.
+  const yieldsNoContours = (intervalM: number): boolean => {
+    if (!hasBounds) return intervalM >= range;
+    const lo = params.minZ as number;
+    let first = Math.ceil(lo / intervalM) * intervalM;
+    if (!(first > lo)) first += intervalM;
+    return !(first < (params.maxZ as number));
+  };
   if (!hasRmse) {
-    warnings.push('no validation RMSE provided — interval support judged on elevation range only');
+    warnings.push('no validation RMSE provided: interval support judged on elevation range only');
   }
   if (range <= 0) {
-    warnings.push('elevation range is zero — no contours possible');
+    warnings.push('elevation range is zero: no contours possible');
   }
 
   const options: IntervalOption[] = candidates
@@ -121,20 +159,20 @@ export function gateIntervals(params: IntervalGateParams): IntervalGateResult {
     .sort((a, b) => a - b)
     .map((intervalM) => {
       if (range <= 0) {
-        return { intervalM, supported: false, reason: 'flat surface — no elevation range' };
+        return { intervalM, supported: false, reason: 'flat surface: no elevation range' };
       }
       if (hasRmse && intervalM < minByError) {
         return {
           intervalM,
           supported: false,
-          reason: `finer than ${rmseMultiple}× surface error (RMSE ${(params.rmseM as number).toFixed(2)})`,
+          reason: `finer than ${rmseMultiple}× surface error (RMSE ${(params.rmseM as number).toFixed(2)}${params.unitLabel ? ` ${params.unitLabel}` : ''})`,
         };
       }
       if (yieldsNoContours(intervalM)) {
         return {
           intervalM,
           supported: false,
-          reason: 'coarser than the elevation range — yields no contours',
+          reason: NO_LINES_REASON,
         };
       }
       return { intervalM, supported: true, reason: '' };
@@ -153,6 +191,21 @@ export function gateIntervals(params: IntervalGateParams): IntervalGateResult {
   }
   if (recommendedM == null && supported.length > 0) {
     recommendedM = supported.at(-1)!;
+  }
+
+  // Every candidate refused only because it draws no line: the surface is too
+  // flat for the finest interval, which is not a vertical-error verdict.
+  const noLines = options.length > 0 && range > 0 && options.every((o) => !o.supported && o.reason === NO_LINES_REASON);
+  if (recommendedM == null && noLines) {
+    const unit = params.unitLabel ? ` ${params.unitLabel}` : '';
+    return {
+      options,
+      recommendedM,
+      warnings,
+      reliefTooSmall:
+        `The relief (${short(range)}${unit}) is too small for the finest contour interval offered `
+        + `(${short(options[0].intervalM)}${unit}), so no contours are drawn.`,
+    };
   }
 
   return { options, recommendedM, warnings };

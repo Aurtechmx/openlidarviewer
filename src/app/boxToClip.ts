@@ -53,13 +53,18 @@ export function useBoxAsClip(deps: BoxToClipDeps, id: string, opts: BoxToClipOpt
   deps.adoptClip(result.clip);
   deps.openClipPage();
   deps.frameClip?.();
-  deps.toast(boxClipToast(result.heightExtended?.reason ?? null));
+  deps.toast(boxClipToast(result.heightExtended?.reason ?? null, (m as { name?: string } | undefined)?.name));
   return true;
 }
 
-/** What the toast says after a box became the clip, by why its height changed (if it did). */
-export function boxClipToast(height: 'flat' | 'footprint' | null): string {
-  const edit = 'Edit the bounds on Tools → Clip box.';
+/**
+ * What the toast says after a box became the clip, by why its height changed
+ * (if it did). The clip is a copy, so it also says the drawn box stays in
+ * Measurements (`name`, as the list shows it) and that deleting it leaves the clip.
+ */
+export function boxClipToast(height: 'flat' | 'footprint' | null, name?: string): string {
+  const kept = `${name ? name : 'The box'} stays in Measurements. Deleting it does not change the clip.`;
+  const edit = `Edit the bounds on Tools → Clip box. ${kept}`;
   if (height === 'footprint') return `Clipping to the box at the scan's full height: showing every point above and below its footprint. ${edit}`;
   if (height === 'flat') return `Clipping to the box: showing points inside it. The box was flat, so its height now spans the whole scan. ${edit}`;
   return `Clipping to the box: showing points inside it. ${edit}`;

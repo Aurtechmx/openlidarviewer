@@ -2,7 +2,7 @@
  * mapSheetNotes.test.ts: the map sheet dialog's Notes and Prepared by. A
  * generated note is made again from the scan, CRS and interval drawn; typed
  * text stays with the scan it was typed for; Prepared by is suggested from the
- * company details and never written back.
+ * company details and written back to this device only while Remember is ticked.
  */
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { computeTerrainCore, contoursFromCore } from '../src/terrain/contour/analyseContours';
@@ -10,11 +10,12 @@ import type { AnalyseContoursResult, TerrainCoreParams } from '../src/terrain/co
 
 vi.mock('../src/io/download', async () => (await import('./helpers/mapSheetDialogHarness')).downloadModuleMock());
 vi.mock('../src/ui/Modal', async () => (await import('./helpers/mapSheetDialogHarness')).modalModuleMock());
+vi.mock('../src/lazyChunks', async (orig) => (await import('./helpers/mapSheetDialogHarness')).lazyChunksWithoutPreview(orig as never));
 const store = vi.hoisted(() => ({ remembered: null as null | Record<string, string>, writes: 0 }));
 vi.mock('../src/ui/companyStore', () => ({ rememberedCompany: () => store.remembered, rememberCompany: () => { store.writes++; return true; } }));
 
 import { FakeEl } from './helpers/analysePanelDom';
-import { fire, installDialogListeners, recorded, slopePositions } from './helpers/mapSheetDialogHarness';
+import { enabled, fire, installDialogListeners, recorded, settingsForm, slopePositions } from './helpers/mapSheetDialogHarness';
 import { companyDetails, setCompanyDetails } from '../src/model/deliverableFields';
 import { mapNotes } from '../src/render/measure/mapSheetExportOptions';
 
@@ -40,9 +41,10 @@ async function panelOn(first: Scan) {
   });
   const live = p as unknown as {
     _openMapPdfDialog(b: unknown): void;
-    _buildAndDownloadMapPdf(r: AnalyseContoursResult, o: Printed): Promise<{ ok: true }>;
+    _buildMapPdf(r: AnalyseContoursResult, o: Printed): Promise<{ ok: true; bytes: Uint8Array; fileName: string }>;
   };
-  live._buildAndDownloadMapPdf = async (_r, o) => { printed.push(o); return { ok: true }; };
+  // Each build is recorded; the preview builds on opening and on each change, and Export once more.
+  live._buildMapPdf = async (_r, o) => { printed.push(o); return { ok: true, bytes: new Uint8Array([1]), fileName: 'map.pdf' }; };
   const open = () => {
     live._openMapPdfDialog(new FakeEl('button'));
     const rec = recorded.modals.at(-1)!;
@@ -52,8 +54,13 @@ async function panelOn(first: Scan) {
       notes, prepared: inputs.find((n) => n.placeholder?.startsWith('Name or organisation'))!,
       selects: inputs.filter((n) => n.tagName.toLowerCase() === 'select'),
       close: () => fire((rec.footer as FakeEl).findByText('Cancel')[0], 'click'),
+      /** Export what was typed: the preview is told of the change, as typing tells it, then saved. */
       export: async () => {
-        fire((rec.footer as FakeEl).findByText('Export PDF')[0], 'click');
+        const go = (rec.footer as FakeEl).findByText('Export PDF')[0];
+        fire(settingsForm(rec.body as FakeEl), 'input');
+        await new Promise((r) => setTimeout(r, 10));
+        await enabled(go);
+        fire(go, 'click');
         for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 0));
       },
     };
@@ -85,7 +92,7 @@ describe('map sheet notes', () => {
     t.regen.mockImplementation(async () => contoursFromCore(core(A.crs), { intervalM: 2 }));
     await d.export();
     expect(t.regen).toHaveBeenCalled();
-    expect(t.printed[0]!.notes).toBe('Contours from river · interval 2 m · EPSG:32610');
+    expect(t.printed.at(-1)!.notes).toBe('Contours from river · interval 2 m · EPSG:32610');
   });
 
   it('typed notes stay with their scan and print as typed', async () => {
@@ -93,7 +100,7 @@ describe('map sheet notes', () => {
     let d = t.open();
     d.notes.value = 'Bank survey, phase 2';
     await d.export();
-    expect(t.printed[0]!.notes).toBe('Bank survey, phase 2');
+    expect(t.printed.at(-1)!.notes).toBe('Bank survey, phase 2');
     t.analyse(B);
     d = t.open();
     expect(d.notes.value).toContain('quarry');
@@ -117,13 +124,13 @@ describe('map sheet notes', () => {
 });
 
 describe('map sheet Prepared by', () => {
-  it('is suggested from the company details, follows them, and never writes back', async () => {
+  it('is suggested from the company details, follows them, and typing alone writes nothing back', async () => {
     store.remembered = { company: 'Remembered Co', preparedBy: 'R. Person' };
     const t = await panelOn(A);
     let d = t.open();
     expect(d.prepared.value).toBe('R. Person');
     await d.export();
-    expect(t.printed[0]!.preparedBy).toBe('R. Person');
+    expect(t.printed.at(-1)!.preparedBy).toBe('R. Person');
     setCompanyDetails({ company: 'Given Co' });
     d = t.open();
     expect(d.prepared.value).toBe('Given Co');

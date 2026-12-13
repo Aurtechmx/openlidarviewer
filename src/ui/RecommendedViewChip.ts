@@ -12,6 +12,7 @@
 import { el } from './dom';
 import { CAMERA_PRESET_LABEL } from '../render/camera/cameraPresets';
 import type { ViewRecommendation } from '../render/camera/recommendView';
+import { appTransientLane } from './transientLane';
 
 /** How long the chip stays up before auto-hiding, in ms. */
 const AUTO_HIDE_MS = 9000;
@@ -112,7 +113,9 @@ export class RecommendedViewChip {
     this._returnFocusTo =
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     this.element.classList.remove('olv-hidden');
-    this._arm();
+    // On a phone the chip queues behind any other transient card (the
+    // recovery notice, a toast) and its timer starts once it is on screen.
+    appTransientLane().claim(this.element, () => this._arm());
   }
 
   /**
@@ -128,6 +131,7 @@ export class RecommendedViewChip {
     this._focusedInside = false;
     const hadFocus = this.element.contains(document.activeElement);
     this.element.classList.add('olv-hidden');
+    appTransientLane().release(this.element);
     if (hadFocus) {
       const target = this._returnFocusTo;
       if (target && document.contains(target)) target.focus();

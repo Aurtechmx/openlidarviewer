@@ -50,7 +50,7 @@ import { eptStringToKey } from '../../io/ept/eptTypes';
 import { eptHierarchyUrl, eptTileUrl } from '../../io/ept/eptUrls';
 import { fingerprintParts } from '../../io/sourceFingerprint';
 import { canonicalJson } from '../../canonicalHash';
-import { decodeEptBinaryTile } from '../../io/ept/eptBinaryDecode';
+import { decodeEptBinaryTile, eptFlagLayoutNotes } from '../../io/ept/eptBinaryDecode';
 import { EptOctree } from './EptOctree';
 import { nextStreamingScanId } from './streamingScanId';
 import type { CrsInfo } from '../../io/crs';
@@ -217,6 +217,9 @@ export class EptStreamingPointCloud implements StreamingSource {
       const root = enc.encode(rootHierarchy);
       cloud.sourceDigest = await fingerprintParts('ept', manifest.byteLength + root.byteLength, [manifest, root]);
     }
+    cloud._onNotice = onNotice;
+    // A flag layout the decoder cannot read is said before any return is used.
+    if (metadata.dataType === 'binary') for (const note of eptFlagLayoutNotes(metadata.schema)) cloud._notify(note);
     if (!octree.fullyLoaded) {
       // Fire-and-forget: the coarse cloud already renders, so a failed or
       // aborted deepening just leaves the scheduler fewer deep nodes to choose.
@@ -421,7 +424,7 @@ export class EptStreamingPointCloud implements StreamingSource {
     rgbEightBit?: boolean,
     pointSemantics?: boolean,
   ): DecodedChunk {
-    return decodeEptBinaryTile(
+    const decoded = decodeEptBinaryTile(
       buffer,
       pointCount,
       this.metadata.schema,
@@ -430,7 +433,42 @@ export class EptStreamingPointCloud implements StreamingSource {
       undefined,
       pointSemantics,
     );
+    for (const note of decoded.attributeNotes ?? []) this._notify(note);
+    if (decoded.classificationFlagConflicts) {
+      this.classificationFlagConflicts += decoded.classificationFlagConflicts;
+      const n = this.classificationFlagConflicts;
+      this._notify(
+        `This EPT dataset states classification flags twice, and the two disagree on ${n.toLocaleString('en-US')} ` +
+          `point${n === 1 ? '' : 's'} decoded so far. Those flags are unknown; the points are left out of terrain as withheld.`,
+        'flag-conflict',
+      );
+    }
+    return decoded;
   }
+
+  /** Points decoded so far whose packed and separate classification flags disagree. */
+  classificationFlagConflicts = 0;
+  private _onNotice: ((message: string) => void) | undefined;
+  private readonly _noticed = new Set<string>();
+  private _conflictTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /** Show `message` once; a keyed message is batched so a running count shows once per second. */
+  private _notify(message: string, key?: string): void {
+    if (!key) {
+      if (this._noticed.has(message)) return;
+      this._noticed.add(message);
+      this._onNotice?.(message);
+      return;
+    }
+    this._pendingKeyed = message;
+    if (this._conflictTimer !== null) return;
+    this._conflictTimer = setTimeout(() => {
+      this._conflictTimer = null;
+      if (this._pendingKeyed) this._onNotice?.(this._pendingKeyed);
+      this._pendingKeyed = null;
+    }, 1000);
+  }
+  private _pendingKeyed: string | null = null;
 
   /** The dataset's dataType — `binary` / `laszip` / `zstandard`. */
   get dataType(): EptDataType {

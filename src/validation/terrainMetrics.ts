@@ -67,7 +67,7 @@ export function gridErrorStats(
   // produced, and the missing tenth vanished from the evidence.
   if (ours.length !== ref.length) {
     throw new RangeError(
-      `gridErrorStats: ${ours.length} candidate values against ${ref.length} reference values — length mismatch.`,
+      `gridErrorStats: ${ours.length} candidate values against ${ref.length} reference values: length mismatch.`,
     );
   }
   const n = ours.length;
