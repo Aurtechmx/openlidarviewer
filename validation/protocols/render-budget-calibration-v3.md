@@ -110,8 +110,7 @@ Unchanged from v1 and v2:
 
 - Fixed: `?governor=on`. Calibrated: `?governor=calibrate`.
 - A: OLV-DS-090-JEMEZ-SNOWOFF-2010-FOREST (development set).
-  B: OLV-DS-093-ROGUE-SISKIYOU-2019-10TDM3449 (held out). No other dataset;
-  autzen is not used.
+  B: OLV-DS-093-ROGUE-SISKIYOU-2019-10TDM3449 (held out). No other dataset is used.
 - 7 alternating fixed/calibrated pairs per dataset and rate, each session one
   headed Chromium `@bench` run of `tests/e2e/navJank.spec.ts` with one cold and
   one warm run per trajectory (orbit, flythrough, zoomShock, scrub,

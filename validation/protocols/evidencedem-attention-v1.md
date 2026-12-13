@@ -118,14 +118,13 @@ part of this record.
 
 The attention raster is on by default only when its added cost is at most 10%
 of the DEM package export time, measured on OLV-DS-090 (Jemez River Basin
-snow-off tile `ot_356000_3972000_1.laz`) before merging. Otherwise it is
+snow-off tile `ot_356000_3972000_1.laz`) before the default is set. Otherwise it is
 written only on request. The measurement is recorded below.
 
 ## Method ids
 
 The sensitivity raster's method id is `olv.terrain.evidence.sensitivity`, the
-id the specification names. It replaces `olv.terrain.sensitivity.ensemble`
-before any release shipped the old id.
+id the specification names.
 
 ### Measurement (2026-09-26)
 

@@ -1,7 +1,6 @@
 # Architecture map
 
-The module graph as it stands and the shape the decomposition is moving it
-toward. `scripts/lint-layer-boundaries.mjs` enforces the dependency direction
+The module graph. `scripts/lint-layer-boundaries.mjs` enforces the dependency direction
 below.
 
 ## Dependency direction
@@ -31,7 +30,7 @@ from the tree and fails when a cell drifts.
 | Export / report | `src/export`, `src/report`, `src/convert` | ~31k | Studio exporters, PDF/report builders, batch conversion. |
 | Application services | `src/app` | ~45k | Composition root and the services that own shared state. |
 | UI | `src/ui` | ~58k | Panels, Inspector, Studio surfaces, onboarding. |
-| Shell | `src/main.ts` | 4,019 | Wiring. A monolith under decomposition. |
+| Shell | `src/main.ts` | 4,019 | Wiring. |
 
 ## Composition root
 
@@ -57,21 +56,12 @@ shell-local composition and lifecycle state. A block of orchestration can
 therefore move into its own module and close over services instead of
 file-scope `let`s.
 
-## The two monoliths, and the target shape
+## Extraction from `main.ts` and `Viewer.ts`
 
-The decomposition is finished when every cluster with a clear boundary and a
-Node-test payoff is extracted and tested, and the view-bound remainder is
-listed below. A cluster qualifies for extraction when its logic can be decided
-without three.js or the DOM; GPU material setup, scene-graph wiring, camera
-manipulation and event plumbing stay. A line target is not the exit condition,
-because it can be met by moving view-bound glue into a host module that
-re-exposes the whole class, which decouples nothing and adds no test.
-
-`< 2,500` for `main.ts` and `< 2,000` for `Viewer.ts` are recorded as a
-directional `goal` in `docs/validation/monolith-size-baseline.json`, but no
-guard enforces them. `lint:monolith-size` enforces only that neither file
-grows: the counts ratchet down, so a decomposition step cannot be undone
-unnoticed.
+Logic that can be decided without three.js or the DOM is extracted into
+modules with Node tests; GPU material setup, scene-graph wiring, camera
+manipulation and event plumbing stay in the view. `lint:monolith-size` fails if
+`main.ts` or `Viewer.ts` grows.
 
 ### Extracted modules with Node tests
 
@@ -152,22 +142,15 @@ workflow, help), each taking only the collaborators its actions use; the shell
 builds the registry on the first palette, sheet or Dataset Story use from a lazy
 chunk. No block with a Node-test payoff is listed for the shell.
 
-`src/render/Viewer.ts` (5,870): the constructor and a handful of large
-methods dominate:
+`src/render/Viewer.ts` (5,870): its largest block is the constructor. Spans are
+read from the TypeScript symbol graph.
 
-Spans are read from the TypeScript symbol graph.
-
-| Block | Lines | Extraction target |
-|---|---:|---|
-| `constructor` | 435 | controls, tools and listener wiring (view-bound remainder) |
-
-Each extraction is one gated step: move the block, pass its collaborators as
-parameters, keep the deterministic e2e project green, and re-run the coverage
-ratchet. Behaviour does not change.
+| Block | Lines |
+|---|---:|
+| `constructor` | 435 |
 
 The file is long because of breadth (roughly 110 fields and 200 methods), not
-because a few blocks are large, so the line count falls slowly as testable
-logic leaves.
+because a few blocks are large.
 
 The streaming cluster's behavioural boundary (session assembly and the
 `StreamingRenderer` host) is behind `StreamingHost` / `StreamingRendererHost`.
@@ -198,8 +181,7 @@ disagree on a key, or when a non-action binding has no line for Help.
 ## Test and gate topology
 
 - Unit / integration: `tests/*.test.ts`, run in sharded buckets
-  (`scripts/test-bucket.mjs`) because one large vitest process can fail to
-  terminate on a constrained runner.
+  (`scripts/test-bucket.mjs`).
 - End-to-end: `tests/e2e/*.spec.ts`, split into two Playwright projects:
   `deterministic` (blocking) and `gpu` (advisory, `@gpu`-tagged).
   Untagged specs block by default.
@@ -214,5 +196,4 @@ disagree on a key, or when a non-action binding has no line for Help.
 
 `tests/architectureMap.test.ts` checks every module path named above; if a
 path disappears or moves, the test fails and this page is updated in the same
-change. A destination marked *(planned)* is an extraction target that does not
-exist yet, and the check skips it until the marker is removed.
+change.

@@ -53,13 +53,12 @@ analysis modules must not import the renderer.
 
 ### Branching, and reading your own diff
 
-Cut every branch from current `main`. When a branch has to start from another
-open PR, name that PR on the `Stacked on:` line, because it changes how the
+Cut every branch from current `main`. When a branch has to start from another open PR, name that PR on the `Stacked on:` line, because it changes how the
 branch has to be landed.
 
 Branches are squash merged. After the parent PR is squash merged, rebase onto
-current `main`. `npm run lint:pr-hygiene` reports the
-count, and CI runs it on every PR.
+current `main`. `npm run lint:pr-hygiene` checks this,
+and CI runs it on every PR.
 
 The three-dot form lists what a reviewer sees in the PR; the two-argument form
 lists how the two trees differ right now:

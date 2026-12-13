@@ -47,24 +47,15 @@ has explicitly opted into. The lowest of the three wins, a rung is granted
 whole or not at all, and with nothing opted into every combination of the three
 returns `source`.
 
-Related notes, all engineering rather than release material:
-
-- [Bundle strategy](architecture/continuity-bundle-strategy.md): why the whole subsystem is lazy
-- [Temporal block buffers](architecture/temporal-block-buffers.md): an optimisation investigated and not built
-- [Edge-aware kernel](architecture/edge-aware-kernel.md): why the cheap design does not work
-- [Oriented footprints](architecture/oriented-footprints.md): normals, and the stance they already have here
-
 ## Benchmarks
 
-There is no benchmark report, and the gap is the point of this section rather
-than an omission from it. The field is not wired into the renderer, so no frame
+There is no benchmark report. The field is not wired into the renderer, so no frame
 has ever been drawn through it and there is nothing whose time could be taken.
 
-A device probe has since been run and is recorded in
-`validation/renderer-capability/`. The browser this project previews in exposes
-a WebGPU adapter and a WebGL 2 context that accepts every history format, so
-the obstacle is the wiring rather than the hardware. One machine is not a
-browser matrix, and there is still no phone, tablet or WebKit device.
+A device probe on one desktop browser is recorded in
+`validation/renderer-capability/`. It exposes a WebGPU adapter and a WebGL 2
+context that accepts every history format. No phone, tablet or WebKit device
+has been probed.
 
 Two measurements stand apart from the rest.
 
@@ -80,8 +71,7 @@ anything about the field itself, which has never drawn a frame here.
 Those two numbers were read from a live browser session and no machine-readable
 artifact was kept, so they cannot be reproduced from this repository. They are
 reported because the measurement happened, and flagged because a reader cannot
-check them. The benchmark record schema added later exists so that the next
-measurement does not have this problem.
+check them.
 
 Bundle cost, measured with live builds at both ends. The subsystem adds two
 kilobytes to the eager entry while unwired, and importing its four decision
@@ -175,8 +165,7 @@ tolerance, the reconstruction share ceiling and the coverage-need spacing. Each
 says so where it is defined. The figures that belong there come from real
 scenes at several densities.
 
-Mobile is capped at coverage sizing, which reconstructs nothing, and the cap
-lifts only on measured frame evidence from a device class somebody benchmarked.
+Mobile is capped at coverage sizing, which reconstructs nothing.
 
 The field is off. Nothing above changes a shipped build today, and the
 scientific-regression gate records that the subsystem altered no measured value

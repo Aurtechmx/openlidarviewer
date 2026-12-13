@@ -44,7 +44,7 @@ Enable hardware acceleration and close unneeded tabs when loading large point cl
 
 ## Benchmarks
 
-Real-world figures (a 9.6 M-point drone LAZ survey and a 55 K-point phone scan, both opened from one drag-and-drop on a 2023 laptop (M3 Max)) are recorded in [`benchmarks.md`](benchmarks.md), alongside synthetic streaming tests up to 1 billion points. Hardware, browser, dataset, and the rendering detail you pick all change the numbers; the published figures are field observations, not a formal benchmark suite.
+Real-world figures for a 9.6 M-point drone LAZ survey and a 55 K-point phone scan, each opened by drag-and-drop on a 2023 M3 Max laptop, are recorded in [`benchmarks.md`](benchmarks.md), alongside synthetic streaming tests up to 1 billion points. Hardware, browser, dataset, and the rendering detail you pick all change the numbers; the published figures are field observations, not a formal benchmark suite.
 
 ## Mobile performance
 

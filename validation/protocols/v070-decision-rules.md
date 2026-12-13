@@ -10,7 +10,7 @@ records the change and the reason in this file.
 The sidecar is additive: a new field on `CloudMetadata`, with every existing
 field unchanged, including the first-block `scannerOrigin` of PTX.
 
-Approved when all of the following hold in the O0 report:
+Approved when all of the following hold:
 
 1. A single-station load produces the same `PointCloud` fields and bytes as
    before, and the sidecar is absent or empty for it.
@@ -29,7 +29,7 @@ Refused, and returned for a different design, when a single-station load
 would change, or when a per-record index would be allocated for sources with
 one station.
 
-## D2. Stockpile canonical estimator (L05)
+## D2. Stockpile canonical estimator
 
 Candidates: the point-sample cut and fill integration (`volumeCutFill`) and
 the area-weighted grid (`stockpileAreaGrid`).
@@ -53,8 +53,7 @@ Decision:
 3. Otherwise the cut and fill integration stays canonical, and the toast
    labels the grid figure as a cross-check.
 4. Either outcome moves an exported value or its label, so the switch lands
-   as a method version change with the unit handling and coverage verdict
-   that L05 names, and the stored records keep their `id@version` tag.
+   as a method version change with its unit handling and coverage verdict, and the stored records keep their `id@version` tag.
 
 No threshold in this rule is adjusted after the measurement is read.
 

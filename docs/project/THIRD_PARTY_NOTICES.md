@@ -195,7 +195,7 @@ notices are included below.
 
 ## Notices for emitted runtime helpers and PDF font metrics
 The production chunks named `preload-helper-*.js` and `rolldown-runtime-*.js`
-carry code emitted by Vite 8.3.5 and Rolldown 1.2.3. The following are the
+carry code emitted by Vite 8.4.1 and Rolldown 1.3.4. The following are the
 upstream notices for Vite core, Rolldown and the components credited by Rolldown.
 
 ### Vite core
@@ -307,40 +307,11 @@ installed packages. Points it cannot read from the packages themselves:
   @math.gl packages from 4.1.1 ship no LICENSE file. The LICENSE of each
   upstream repository, at tags v4.5.5 (visgl/loaders.gl) and v4.1.1
   (visgl/math.gl), is kept in `docs/project/upstream-licences/` and reproduced
-  with its copyright lines. Copy it again when either package moves to a release
-  with a different LICENSE.
+  with its copyright lines.
 - pako is distributed under `(MIT AND Zlib)`. Its own code is Copyright (C)
   2014-2017 Vitaly Puzrin and Andrei Tuputcyn; the zlib algorithms it ports are
   (C) 1995-2017 Jean-loup Gailly and Mark Adler. Both texts are reproduced.
 - tslib is 0BSD, which requires no attribution; its text is reproduced anyway.
-
-The table above lists the development tools. Notices for the runtime helpers
-emitted into the browser bundle are reproduced separately above.
-
-## How to refresh this notice
-
-The "Complete bundled set" list must match the production dependency set in
-`sbom.json` (regenerate it with
-`npx @cyclonedx/cyclonedx-npm --omit dev --output-file sbom.json`). When a
-dependency changes:
-
-1. Regenerate `sbom.json` and diff its component set against the "Complete
-   bundled set" list above.
-2. For each added package, identify the license from its upstream repository
-   (the `LICENSE` file, or `license` field in its `package.json`) and add it to
-   the matching license group. Add its declared range to the direct-dependency
-   table too if it is a new direct dependency.
-3. Run `node scripts/gen-third-party-notices.mjs` to regenerate the copyright
-   lines and licence texts from `node_modules`. If a new licence appears,
-   confirm it is compatible with AGPL-3.0-only distribution, and flag it here if
-   it is not.
-4. For a removed package, drop it from the list (and the table, if direct).
-   Leave a license-text block intact unless every package under it is gone.
-
-`node scripts/lint-sbom.mjs` fails if any `sbom.json` component is absent from
-this file or from the generated licence section, so a regenerated SBOM that
-drifts from this notice is caught in CI. `npm run lint:notices` regenerates the
-section in memory and fails if the committed text differs.
 
 ## Test fixtures (not shipped in the deployed app)
 
@@ -432,9 +403,6 @@ test suite; they are not part of the published web app.
   Copyright (c) 2013, Point Cloud Library (PCL), released under the BSD
   3-Clause licence; the upstream `LICENSE` is kept beside the file. Used to
   exercise the compressed PCD reader; not shipped in the deployed app.
-- iPhone/iPad LiDAR handheld-scan example (added in v0.5.7): a scan captured
-  and provided by the project maintainer; licensed under the project's terms.
-  Used to build and test the handheld-scan auto-detection.
 - Generated synthetic fixtures (`tests/fixtures/**`, `tests/fixtures/copc/
   synthCopc.ts`, `public/samples/tiny.*`): created by the project, no
   third-party data; the preferred source for deterministic profile/detection
@@ -592,8 +560,8 @@ taken from `validation/datasets/dataset-register.yaml`.
 - Link: <https://doi.org/10.5281/zenodo.18790150>
 - Licence: CC BY 4.0, <https://creativecommons.org/licenses/by/4.0/>
 - Upstream elevations: IGN BD ALTI 25 m, published by IGN under Licence
-  Ouverte 2.0 (Etalab), <https://www.data.gouv.fr/datasets/bd-alti-r-1>
-  (checked 2026-10-25). The Zenodo depositor does not state the upstream
+  Ouverte 2.0 (Etalab), <https://www.data.gouv.fr/datasets/bd-alti-r-1>.
+  The Zenodo depositor does not state the upstream
   licence; the CC BY 4.0 record above is the licence relied on for the derived
   grids.
 - Modified: a 589 x 294 window of the elevation, direction and accumulation

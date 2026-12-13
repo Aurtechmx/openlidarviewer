@@ -1,7 +1,6 @@
 # Observatory: analytic fixtures and oracles
 
-Standard-library Python oracles for `src/observation/` (`docs/observatory/SPEC.md`
-OB-INT-09), registered in `validation/external-oracles/oracle-registry.json`
+Standard-library Python oracles for `src/observation/`, registered in `validation/external-oracles/oracle-registry.json`
 under the `olv-observatory-analytic-oracle` lineage, roles `analytic-truth`
 and `generator-truth` only.
 
@@ -20,10 +19,10 @@ and `generator-truth` only.
 
 ## What agreement does and does not establish
 
-The oracles are written from `docs/observatory/SPEC.md` and this project's own
+The oracles are written from the Observatory specification and this project's own
 preregistered protocol, not from a published external reference or from the
 TypeScript they are compared with. Agreement catches a transcription slip on
-either side. It is not external validation, since a shared misreading of SPEC
+either side. It is not external validation, since a shared misreading of the specification
 would survive it. `state_table.py`'s lattice is bounded and explicit (see its
 header), not a claim of coverage beyond what it enumerates.
 

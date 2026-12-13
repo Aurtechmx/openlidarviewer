@@ -45,8 +45,7 @@ stop at the first failure, and nothing partial is computed when it is closed.
 
 ## Statistics reported
 
-Once the gate passes, `src/validation/checkpointAccuracy.ts` (the existing,
-already-tested accuracy engine, reused here rather than reimplemented) computes
+Once the gate passes, `src/validation/checkpointAccuracy.ts` computes
 the following pooled and per-stratum, over signed residuals `measured − reference`:
 bias (mean residual), RMSE (root mean square residual), median, NMAD
 (1.4826 × median absolute deviation from the median), P90 and P95 of the
@@ -69,8 +68,8 @@ then rasterises the same way.
 
 The gap between pathway A and pathway B accuracy figures is the ground
 classifier's own accuracy penalty, isolated from the surface builder's. The
-harness currently exercises pathway A; pathway B is future work using the same
-gate and the same statistics.
+harness runs pathway A only. Pathway B is not implemented, so no figure yet
+isolates the ground classifier's penalty.
 
 ## Reference fixture
 

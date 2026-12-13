@@ -139,7 +139,7 @@
         "name": "npm",
         "url": "https://www.npmjs.com"
       },
-      "downloadUrl": "https://www.npmjs.com/package/@fontsource/jetbrains-mono"
+      "downloadUrl": "https://www.npmjs.com/package/@pdf-lib/fontkit"
     },
     {
       "@type": "SoftwareApplication",
@@ -151,7 +151,7 @@
         "name": "npm",
         "url": "https://www.npmjs.com"
       },
-      "downloadUrl": "https://www.npmjs.com/package/@fontsource/jetbrains-mono"
+      "downloadUrl": "https://www.npmjs.com/package/draco3d"
     },
     {
       "@type": "SoftwareApplication",
@@ -187,7 +187,7 @@
         "name": "npm",
         "url": "https://www.npmjs.com"
       },
-      "downloadUrl": "https://www.npmjs.com/package/@fontsource/jetbrains-mono"
+      "downloadUrl": "https://www.npmjs.com/package/pdfjs-dist"
     },
     {
       "@type": "SoftwareApplication",

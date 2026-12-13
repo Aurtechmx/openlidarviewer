@@ -1,10 +1,10 @@
 # Project spatial frame: design
 
-Status: wired. This document specifies the shared project coordinate frame.
-The value types and transform math (`src/geo/ProjectSpatialFrame.ts`), frame
-ownership (`src/app/projectFrame.ts`), mounting each layer through its Float64
-placement (see [float64-transform.md](float64-transform.md)) and saving the
-frame in the session have landed.
+This document specifies the shared project coordinate frame: the value types
+and transform math (`src/geo/ProjectSpatialFrame.ts`), frame ownership
+(`src/app/projectFrame.ts`), mounting each layer through its Float64 placement
+(see [float64-transform.md](float64-transform.md)) and the frame saved in the
+session.
 
 ## The problem
 

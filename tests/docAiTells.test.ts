@@ -185,10 +185,9 @@ describe('scope', () => {
     expect(isInScope('docs/releases/KNOWN_LIMITATIONS_v0.7.2.md')).toBe(true);
 
     expect(isInScope('docs/releases/RELEASE_NOTES_v0.7.1.md')).toBe(false);
-    expect(isInScope('docs/releases/V070_IMPLEMENTATION_LEDGER.md')).toBe(false);
     expect(isInScope('docs/releases/archive/RELEASE_NOTES_v0.6.9.md')).toBe(false);
     expect(isInScope('docs/release/ERRATUM_v0.6.2.md')).toBe(false);
-    expect(isInScope('docs/validation/evidence/release-gate-v0.6.3/summary.md')).toBe(false);
+    expect(isInScope('docs/validation/evidence/portability-v0.6.2/PROVENANCE.md')).toBe(false);
     expect(isInScope('docs/project/THIRD_PARTY_NOTICES.md')).toBe(false);
     expect(isInScope('docs/upstream-licences/proj.md')).toBe(false);
     expect(isInScope('LICENSE.md')).toBe(false);
@@ -202,6 +201,5 @@ describe('scope', () => {
     expect(files).toContain('docs/USER_GUIDE.md');
     expect(files.some((f) => f.startsWith('docs/architecture/'))).toBe(true);
     expect(files.some((f) => f.includes('/archive/'))).toBe(false);
-    expect(files).not.toContain('docs/releases/V070_CURRENT_STATUS.md');
   });
 });

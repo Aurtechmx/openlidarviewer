@@ -77,7 +77,7 @@ if the panel that wrote it changes or is withdrawn. The Flow Pulse Lab and
 Terrain Access Lab panels themselves stay preview.
 
 Hidden. The code is in the source tree and is not offered to users. It makes
-no promise of any kind. A public document may name a hidden capability only to say it is not available.
+no promise of any kind.
 
 A capability moves one step up, hidden to preview or preview to stable, in a
 commit that changes the manifest together with the code that reaches it.

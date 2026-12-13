@@ -16,7 +16,7 @@
 
 `z = a·x² + b·y² + c·x·y + d·x + e·y`, so the gradient is exact and the test compares against a closed form as well as against GDAL. 120 × 100 cells at 1 m, slope range about 0.05°–16.4°.
 
-`a ≠ b` breaks the x/y transpose, and the cross and linear terms break the mirror symmetries. A pure `a·x² + b·y²` is even in both axes, so a north–south flip leaves every slope value unchanged. That flip is the main hazard here, because ASCII Grid writes the northern row first while our kernel treats `row+1` as north. An earlier version of this fixture had that hole: a deliberately flipped reference passed. Do not simplify the surface.
+`a ≠ b` breaks the x/y transpose, and the cross and linear terms break the mirror symmetries. A pure `a·x² + b·y²` is even in both axes, so a north–south flip leaves every slope value unchanged. That flip is the main hazard here, because ASCII Grid writes the northern row first while our kernel treats `row+1` as north. Do not simplify the surface.
 
 ## Producing the reference
 

@@ -43,9 +43,8 @@ the merged pull-request body, and the regression test named in the record.
 The test suite as it stood at tag `v0.6.1`: every file under `tests/` at that
 tag, run by vitest with no environment gating.
 
-It was established by running it, not inferred. A worktree at `v0.6.1` with
-`node_modules` linked from the working tree, then `npx vitest run`. The exit
-code, the file counts and the test counts are recorded in the registry's
+It was established by running vitest on a checkout of `v0.6.1`, not
+inferred. The exit code, the file counts and the test counts are recorded in the registry's
 `conventionalSuiteDefinition` block.
 
 This value does not say that any test in that run exercised the defect: seventeen records sit in code that was present at
@@ -126,8 +125,8 @@ table. The primary-category table is reported on its own alongside them.
 
 ## A correction to the changelog's composition
 
-The 0.6.2 changelog says eighteen defects are fixed, "four carried from the
-v0.6.1 vertical-unit audit, fourteen found by the new suites". The total of eighteen
+The 0.6.2 changelog says eighteen defects are fixed: four carried from the
+v0.6.1 vertical-unit limitations and fourteen found by the new suites. The total of eighteen
 is right, and the split is wrong in two places.
 
 `KNOWN_LIMITATIONS_v0.6.1.md` records five vertical-unit gaps, not four. Four

@@ -240,8 +240,8 @@ the sensitivity evidence that lidar structural-complexity metrics degrade
 with point density.
 
 The Dataset Intelligence "Terrain Complexity" row is
-backed by the real VRM band after a run (numeric median + IQR, window and
-units in the hover/details; ": " until then). The Analyse panel adds a
+backed by the real VRM band after a run (numeric median and IQR, window and
+units in the hover or details; a dash until then). The Analyse panel adds a
 derived-metrics line under the Terrain Assessment. The terrain report and
 every export's provenance record the metric names, the window or radius in
 cells and in ground units, the Z units, the Horn slope/aspect convention note,
@@ -313,5 +313,5 @@ data and procedures.
 
 The DTM itself is not drawn as a surface in the scene; it appears as the 2D
 preview tiles in the Analyse panel and as the exported rasters. For how each
-terrain product is validated (and the manual pre-release checks) see
+terrain product is validated, see
 [validation/terrain-validation-matrix.md](../validation/terrain-validation-matrix.md).
