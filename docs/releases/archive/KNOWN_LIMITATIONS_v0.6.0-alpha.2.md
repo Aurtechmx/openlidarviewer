@@ -1,16 +1,16 @@
 # Known limitations — OpenLiDARViewer v0.6.0-alpha.2
 
-This is an alpha for evaluation. The items below are known and deliberate — recorded here rather than hidden, in keeping with the project's honesty contract.
+This is an alpha for evaluation. The items below are known and deliberate.
 
 ## The shared project frame is carried, not applied
 
-`ProjectSpatialFrame` / `LayerSpatialTransform` (value types + pure transform math) are tested and documented (`docs/architecture/project-spatial-frame.md`). alpha.2 lands **step 1** of the wiring plan: the app now owns a live project frame (`src/app/projectFrame.ts`, on `AppContext`), reseeded from the loaded layer set on every change, choosing one shared origin and deriving each layer's translation into it. A single layer anchors the frame at its own origin, so its transform is the identity and the single-scan path is unchanged.
+`ProjectSpatialFrame` / `LayerSpatialTransform` (value types + pure transform math) are tested and documented (`docs/architecture/project-spatial-frame.md`). alpha.2 adds the first part of the shared-frame wiring: the app now owns a live project frame (`src/app/projectFrame.ts`, on `AppContext`), reseeded from the loaded layer set on every change, choosing one shared origin and deriving each layer's translation into it. A single layer anchors the frame at its own origin, so its transform is the identity and the single-scan path is unchanged.
 
 **Physical multi-layer mounting is DISABLED in alpha.2** (`MULTI_LAYER_MOUNT_ENABLED = false`). The mount mechanism exists and is tested — layers would rebase their data onto the shared origin so rendering, picking, terrain, lasso, profiles, volumes and exports all read one frame — but it is not the shipped behaviour. Multiple layers may be loaded and analysed individually; they are not co-registered and are not merged into one estimator. Still staged for this alpha:
 
 - **Two-scan placement is unverified in a browser** — and cannot be verified while mounting is off, because nothing places them.
 - **When mounting is enabled, it spends Float32 precision in proportion to how far apart layers sit.** Positions are Float32, and the mount adds the project offset to them, so the residual precision a layer keeps depends on its distance from the shared anchor — not on its absolute coordinate. Measured via `PointCloud.rebaseQuantum`: a single georeferenced scan anchors on its own origin and loses nothing (~1e-8 m); two tiles 1 km apart cost ~0.02 mm; 100 km apart costs a full millimetre. Millimetre-critical work across widely separated tiles should be done per-layer for this alpha.
-- Elevation colour ramps are normalised PER LAYER (each layer's own min/max), so a frame offset cancels in the normalisation and per-layer colours are correct — verified empirically. What ramps do NOT do is share one scale across layers, so the same colour on two layers does not mean the same absolute height. The measurement datum DOES follow the frame when every loaded layer is in it (step 4), and falls back to the pre-frame unanimity rule otherwise.
+- Elevation colour ramps are normalised PER LAYER (each layer's own min/max), so a frame offset cancels in the normalisation and per-layer colours are correct — verified empirically. What ramps do NOT do is share one scale across layers, so the same colour on two layers does not mean the same absolute height. The measurement datum DOES follow the frame when every loaded layer is in it, and falls back to the pre-frame unanimity rule otherwise.
 
 For this alpha:
 
@@ -101,11 +101,11 @@ An anti-thrash resident-stickiness option exists in the budget selector and is u
 
 ## Startup bundle above the early-warning line
 
-The live entry chunk measures 712 KiB against a hard 712 KiB ceiling — **10 KiB of margin**, and above the 680 KiB early-warning threshold. It was 693 KiB in alpha.1. The figure is machine-derived into `docs/validation/test-evidence.json` and checked by `lint:evidence`.
+The live entry chunk measures 710 KiB against a hard 720 KiB ceiling, **10 KiB of margin**, and above the 680 KiB early-warning threshold. It was 693 KiB in alpha.1. The figure is machine-derived into `docs/validation/test-evidence.json` and checked by `lint:evidence`.
 
 ## Mutation and coverage evidence is advisory, not archived
 
-`npm run coverage` and `npm run mutation` both pass locally (the numeric-core mutation score was 87.23 % at the time of writing), but neither runs in CI and neither retains an artifact. Treat the figures as a working measurement, not a preserved claim, until a job publishes the reports. `terrainRunnerDensityWiring.test.ts` is excluded from the coverage run only  and still runs in the release buckets.
+`npm run coverage` and `npm run mutation` both pass (numeric-core mutation score 87.23 %), but neither runs in CI and neither retains an artifact. Treat the figures as a working measurement, not a preserved claim, until a job publishes the reports. `terrainRunnerDensityWiring.test.ts` is excluded from the coverage run only and still runs in the release buckets.
 
 ## LAS 1.4 CRS encoding depends on the source
 

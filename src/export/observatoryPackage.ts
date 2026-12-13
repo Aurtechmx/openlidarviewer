@@ -1,6 +1,6 @@
 /**
- * observatoryPackage.ts — the Observatory deliverable (docs/observatory/SPEC.md
- * §8 OB-EXP-01/02, phase O7).
+ * observatoryPackage.ts — the Observatory deliverable (docs/observatory/methods.md
+ * OB-EXP-01/02, phase O7).
  *
  * Follows `src/export/flowPulsePackage.ts`'s own pattern — a pure function
  * from a completed run to ZIP bytes, a self-documenting README, a passport

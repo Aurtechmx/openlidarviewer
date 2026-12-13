@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """OB-SH-01/02 shadow frontier, written independently of the viewer (analytic-truth).
 
-A second implementation of docs/observatory/SPEC.md SS2.4/SS5.4's frontier
+A second implementation of docs/observatory/SPEC.md (as of tag v0.7.2) SS2.4/SS5.4's frontier
 definition ("the set of SURFACE or OBSERVED_EMPTY voxels 6-adjacent to a
 SHADOWED, UNADDRESSED or NO_RETURN_PATH voxel"), derived from that prose
 alone, not from src/observation/shadowFrontier.ts. It walks a small, fully

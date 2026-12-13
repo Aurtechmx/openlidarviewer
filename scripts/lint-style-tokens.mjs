@@ -9,7 +9,7 @@
  * counts them per file and fails when any file holds more than its banked
  * count, or when a file that is not banked holds any. A file may only go down.
  *
- * Counting method (COMMUNITY_SPEC.md §2): every `.css` file under `src/`
+ * Counting method (docs/ux/PRINCIPLES.md): every `.css` file under `src/`
  * except `01-tokens.css`, with comments removed. A colour literal is a hex
  * colour (`#` and 3 to 8 hex digits) or an `rgb()`, `rgba()`, `hsl()` or
  * `hsla()` call, counted in declaration values only, so an id selector such as

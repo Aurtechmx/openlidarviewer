@@ -1,5 +1,5 @@
 /**
- * rays.ts — the ray builder (docs/observatory/SPEC.md §5.1, OB-RAY-01..05).
+ * rays.ts — the ray builder (docs/observatory/methods.md, OB-RAY-01..05).
  *
  * `olv.observation.rays`, phase O3. Turns a gridded source's fitted angular
  * parameterisation (`acquisitionCoverage.ts`) plus its acquisition grid

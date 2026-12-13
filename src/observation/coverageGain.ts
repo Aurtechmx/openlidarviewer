@@ -1,6 +1,6 @@
 /**
- * coverageGain.ts — `olv.observation.coverage-gain` (docs/observatory/SPEC.md
- * §5.6, OB-GAIN-01..03, OB-GAIN-05). Phase O10.
+ * coverageGain.ts — `olv.observation.coverage-gain` (docs/observatory/methods.md
+ * OB-GAIN-01..03, OB-GAIN-05). Phase O10.
  *
  * Coverage Gain counts voxels a hypothetical station would newly address. It
  * is not an information-theoretic quantity.

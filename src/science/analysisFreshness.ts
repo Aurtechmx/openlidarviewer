@@ -155,7 +155,7 @@ export function classCodeStamp(
 }
 
 /**
- * Observatory's extension of the stamp above (`docs/observatory/SPEC.md` §4
+ * Observatory's extension of the stamp above (docs/observatory/methods.md
  * OB-INT-03). It extends {@link AnalysisFreshnessStamp} rather than
  * duplicating it: an Observatory run is refused on every fact a terrain
  * result is refused on, plus five more an evidence ledger additionally

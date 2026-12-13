@@ -1,6 +1,6 @@
 /**
  * acquisitionStationsRemap.test.ts — the station-sidecar compaction remap
- * (docs/observatory/SPEC.md §4 OB-INT-02), isolated from any loader.
+ * (docs/observatory/methods.md OB-INT-02), isolated from any loader.
  *
  * Mirrors `organizedRangeRemap.ts`'s own tests in spirit: pin the remap
  * against hand-computed `CompactionWitness` values so the boundary arithmetic

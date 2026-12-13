@@ -57,6 +57,15 @@ const RELEASE_FACING = [
   /^validation\//,
 ];
 
+/**
+ * Citations in preregistered records that name a document removed after the
+ * record was written. A preregistered record cannot change except by a new
+ * version, so the citation stays. The cited file is still at the named tag.
+ */
+const FROZEN_CITATIONS = new Map([
+  ['validation/protocols/observatory-o11-v1.md', { paths: ['docs/observatory/SPEC.md'], tag: 'v0.7.2' }],
+]);
+
 /** Directories a filesystem walk must not enter: never tracked, or generated. */
 const WALK_SKIP = new Set([
   '.git',
@@ -169,6 +178,7 @@ for (const file of markdownFiles()) {
     // Resolve against the document, then against the repository root: prose
     // cites both ways and both are legitimate.
     if (existsSync(resolve(base, ref)) || existsSync(join(ROOT, ref))) continue;
+    if (FROZEN_CITATIONS.get(file)?.paths.includes(ref)) continue;
     problems.push(`${file}: ${ref}`);
   }
 }

@@ -1,6 +1,6 @@
 /**
  * AcquisitionStations.ts — the scanner-setup sidecar behind a display cloud
- * (docs/observatory/SPEC.md §4 OB-INT-02).
+ * (docs/observatory/methods.md OB-INT-02).
  *
  * A multi-scan E57 or multi-block PTX file registers several scanner setups
  * into one merged cloud, and the merge is exactly what a display cloud needs

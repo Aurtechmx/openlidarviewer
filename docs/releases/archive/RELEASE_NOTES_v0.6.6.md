@@ -49,7 +49,7 @@ Z-up station positions move by at most 6.8e-13 and station counts are unchanged.
 - an inspection issue workflow on annotations, carrying a severity, an open or resolved status and an observation date, with an issue list ordered worst first and a roll-up of what is still open;
 - one Speed to Quality performance control with an Auto position and an Advanced disclosure that keeps every underlying knob individually settable;
 - a top-down orthographic Plan view, reachable from the navigation bar and the command palette, which restores the scene you left rather than the one it drew;
-- vertical orbit is inverted by default, so dragging down raises the viewpoint. The Nira preset selects no inversion on either axis, and a stored preference of either sign is kept;
+- vertical orbit is inverted by default, so dragging down raises the viewpoint. One preset selects no inversion on either axis, and a stored preference of either sign is kept;
 - tool preflight in Process Studio: a blocked or review-only tool states the condition that limits it and offers the shortest action that lifts it, and the measurement tools gained a readiness surface they did not have.
 
 The performance control is display and streaming only. It drives the streaming preset, the resident point budget, concurrent decodes, the device-pixel-ratio ceiling, Eye Dome Lighting and antialiasing. It does not touch the static load budget, which voxel-reduces the decoded cloud that terrain analysis reads, along with measurement and export, so no slider position can change a measured number, a terrain product or a reported claim. The panel says so where the control is.
@@ -63,7 +63,7 @@ The Krovák definition uses a seven-parameter Bursa-Wolf shift. It agrees with a
 
 ### Foundations added for a later release, not reachable in v0.6.6
 
-Each of these is implemented and tested, and nothing in the running application passes through it. They are listed so the source is not mistaken for dead code, and they are not features of this release.
+Each of these is implemented and tested, and nothing in the running application passes through it. They are not features of this release.
 
 - parsers for 3D Tiles `tileset.json` and PNTS;
 - a local out-of-core read planner, and a cross-CRS project placement planner;
@@ -71,7 +71,7 @@ Each of these is implemented and tested, and nothing in the running application 
 
 ## Also in this release
 
-Two more foundations appear below, alongside those listed under Reading more data: `ProductExecutorRegistry` and the feature-extraction service. Nothing in the running application passes through either, so treat them as groundwork rather than as behaviour you can exercise.
+Two more foundations appear below, alongside those listed under Foundations added for a later release: `ProductExecutorRegistry` and the feature-extraction service. Nothing in the running application passes through either, so treat them as groundwork rather than as behaviour you can exercise.
 
 - a project-wide elevation colour scale, opt-in, applied per frame, so two scans in one project can share a range instead of each stretching its own;
 - classifier v3: a structural-verticality cue and a wall-rescue pass;
@@ -79,7 +79,7 @@ Two more foundations appear below, alongside those listed under Reading more dat
 - a product executor registry foundation that invokes a registered compute core through `ProcessService.runIfAuthorized`, preparing one fail-closed execution seam; production product routes do not pass through it yet;
 - streaming corrections: in-flight decodes get eviction hysteresis and the budget counts decoded-pending nodes, while a partial stream stays resident-only beside a static cloud;
 - the Clip panel is reachable on mobile, and one font policy now covers every panel, enforced by a lint;
-- the evidence record's `packageLockSha256` and `sbom.sha256` are checked against the files on disk. A record describing a different commit than the checkout now says so;
+- the evidence record's `packageLockSha256` and `sbom.sha256` are checked against the files on disk. A record describing a different commit than the checkout now says so.
 
 ## DSM, DTM and CHM reach cross-implementation evidence
 

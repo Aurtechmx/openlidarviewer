@@ -174,7 +174,7 @@ export function iconButton(props: IconButtonProps): HTMLButtonElement {
 export interface ChipProps {
   /** Small symbol shown before the word (e.g. a glyph character, never an icon font). */
   glyph: string;
-  /** The badge's word(s), exactly as the caller's own vocabulary declares them (e.g. Observatory's `stateChip`, `docs/observatory/SPEC.md` OB-UI-02). */
+  /** The badge's word(s), exactly as the caller's own vocabulary declares them (e.g. Observatory's `stateChip`, docs/observatory/methods.md OB-UI-02). */
   word: string;
   className: string;
   /** `data-tip` explanation of what the badge means, required so every chip carries one. */

@@ -11,15 +11,14 @@ browser-native and local-first. Nothing is uploaded.
 The terrain core now computes the Vector Ruggedness Measure (VRM —
 Sappington, Longshore & Thompson 2007, doi:10.2193/2005-723) and the
 Topographic Position Index with the Weiss (2001) six-class slope position,
-implemented from the primary literature (no third-party implementation was
-consulted; pyTopoComplexity is AGPL prior art and was not read). Both ride
+implemented from the primary literature. Both ride
 the existing Horn slope/aspect grids and run alongside the heavy core in the
 worker — off the interactive path, never eagerly at scan attach.
 
 VRM was chosen deliberately because it is slope-decoupled: a smooth 45°
 plane scores ~0 ruggedness while an equally steep rough surface scores high,
 so steepness is never mistaken for complexity. Surface-area and TRI-style
-measures, which conflate the two, were evaluated and rejected.
+measures, which conflate the two, are not used.
 
 Every figure states its parameters: VRM as median + IQR over a 3×3-cell
 window (ground-metre size stated), dimensionless; TPI in the grid's own Z
@@ -51,7 +50,7 @@ threshold reported for detailed terrain/vegetation complexity (Münzinger et
 al. 2022, doi:10.1016/j.ufug.2022.127637); treat complexity as indicative."*
 It is a warning, never a block — tested present at 2 pts/m² and absent at 6.
 
-## Correctness and honesty fixes
+## Correctness fixes
 
 This release also lands a set of data-correctness fixes, each pinned by a
 hand-computed regression test, and a set of labelling corrections where a
@@ -67,7 +66,7 @@ Data correctness:
   black or split colour depth across tiles.
 - **E57 multi-scan merges** — a scan without Cartesian X/Y/Z (for example a
   spherical-only scan) is now skipped cleanly: no phantom points at the
-  origin, honest point counts and bounds, and a load warning in the Scan
+  origin, correct point counts and bounds, and a load warning in the Scan
   Report that names the skipped scan. Normals now rotate with each scan's
   pose, and malformed pose quaternions are normalised (or replaced by the
   identity) with a warning instead of silently distorting geometry.
@@ -77,7 +76,7 @@ Data correctness:
   saddle cells are resolved with the exact bilinear rule, fixing mislinked
   contour topology around asymmetric ridges and cols.
 
-Honest labels:
+Label fixes:
 
 - Vertical-accuracy figures are labelled **NVA-style / VVA-style (hold-out)**
   with tooltips stating they come from internally withheld points via the
@@ -93,7 +92,7 @@ Honest labels:
   area** rather than "true surface area", and geographic scans analysed
   without a known latitude now warn that east–west scaling is uncorrected.
 
-## Declared source metadata, and an honest inspection PDF
+## Declared source metadata, and an accurate inspection PDF
 
 Some files say what they are. A metadata-rich E57 can declare its creator,
 licence, coordinate conventions, sensor fields, and even a custom
@@ -125,9 +124,8 @@ makes the file's own voice the primary source:
 
 The inspection PDF also had four rendering defects, all fixed and pinned by
 a content-stream-parsing layout test: a page-1 overlap where a failed
-provenance section let later headings draw over already-rendered text (a
-citation glyph outside WinAnsi was the trigger; failed sections now also
-resume on a fresh page as defence in depth); section-heading underlines that
+provenance section let later headings draw over already-rendered text
+(failed sections now resume on a fresh page); section-heading underlines that
 stopped after the first few characters (now the measured text width); ASCII
 fallbacks where WinAnsi has the real glyph (m² / — / 1.96 × now print as
 themselves); and a pagination rule that could orphan a heading or leave a
@@ -135,20 +133,17 @@ near-empty trailing page (small sections now keep-with-next).
 
 ## The intensity channel survives export now
 
-A user exported a 1.56-million-point E57 to CSV and got an intensity column
-containing only 0 and 1. The file itself declares a continuous float
-intensity (limits 0.2800009–0.7380647); the loader was rounding those
-floats straight into a 16-bit integer store, so the entire channel collapsed
-to two values the moment the file was opened — the CSV writer merely
-exported the wreckage, and the intensity colour ramp saw the same two-tone
-channel. This is a data-destroying bug and the headline fix of this build:
+An E57 that declares a continuous float intensity lost it on import: the
+loader rounded those floats straight into a 16-bit integer store, so the
+channel collapsed to 0 and 1 the moment the file was opened, and CSV export
+and the intensity colour ramp carried the same two values. This is the main
+fix of this build:
 
 - **Unit-range float intensity now rescales ×65535 into the 16-bit store**
   (the same rule the PTS and PCD loaders already followed), using the file's
   declared intensity limits when present and the observed range when not.
-  Wider-than-unit ranges are stored raw, as before. Against the user's
-  actual file the channel now spans 18,350–48,369 — continuous — and the
-  CSV/XYZ exports carry those 0–65535 integers.
+  Wider-than-unit ranges are stored raw, as before. The channel stays
+  continuous, and the CSV/XYZ exports carry the 0–65535 integers.
 - **PLY and OBJ respect geographic coordinates** — the v0.4.5 fix that gave
   lat/lon exports 7 decimal places (3 dp of a degree is ~110 m of error)
   had only reached XYZ/CSV; PLY and OBJ now use the same formatter.
@@ -189,13 +184,8 @@ TPI ridge-crest value (+5 exactly, classified `ridge`) — each with the
 derived confidence envelope. Unit fixtures prove VRM is identical across
 feet/metre CRSs and that TPI scales exactly with the Z unit.
 
-The release gate for this build ran the type check, the lint guards, both
-builds, the bundle budget, the post-build chunk-isolation contract, and all
-five test buckets green — 4,184 tests passed (30 skipped) across 361 test
-files, with the index bundle at 755 KiB against its 760 KiB ceiling (the
-declared-metadata keyword scan and its wording live in the lazy loader
-chunk, and the new provenance/disclosure headers live in the lazy exporters
-chunk, so the startup shell stayed flat). The figure step of `npm run
+4,184 tests passed (30 skipped) across 361 test files, with the index bundle
+at 755 KiB against its 760 KiB ceiling. The figure step of `npm run
 repro` needs Python + matplotlib; the metrics table is written without it.
 
 See [CHANGELOG.md](../../CHANGELOG.md) for the full list.

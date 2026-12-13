@@ -2,7 +2,7 @@
  * reliabilitySplit.ts
  *
  * Keeps two different quantities from being reported as if they were the same
- * thing (research-hardening Phase 4, and the visual split EVIDENCE_UI.md asks
+ * thing (research-hardening Phase 4, and the visual split the evidence display asks
  * for). A DTM cell is either:
  *
  *   - MEASURED — it contains real ground returns. Here we can state an

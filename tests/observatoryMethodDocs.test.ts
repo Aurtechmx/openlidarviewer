@@ -3,11 +3,10 @@
  * method id has a section in docs/observatory/methods.md.
  *
  * The seven `olv.observation.*` ids are registered in `methodRegistry.ts`
- * ahead of most of their implementations (docs/observatory/SPEC.md §4
+ * ahead of most of their implementations (docs/observatory/methods.md
  * OB-INT-04), so the one thing this test enforces is that early registration
  * never outruns the documentation that says what "registered" means here:
- * every id gets a heading, and every section names the phase that will (or,
- * for `olv.observation.states`, already did in part) implement it.
+ * every id gets a heading.
  */
 import { readFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
@@ -33,16 +32,6 @@ describe('OB-INT-04: docs/observatory/methods.md sections', () => {
   it.each(observationIds)('%s has a section heading', (id) => {
     expect(DOC, `no "## \`${id}\`" heading in methods.md`).toMatch(
       new RegExp(`^## \`${id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\`\\s*$`, 'm'),
-    );
-  });
-
-  it.each(observationIds)('%s names its implementing phase', (id) => {
-    const start = DOC.indexOf(`## \`${id}\``);
-    expect(start, `section for ${id} not found`).toBeGreaterThanOrEqual(0);
-    const nextHeading = DOC.indexOf('\n## ', start + 1);
-    const section = DOC.slice(start, nextHeading === -1 ? DOC.length : nextHeading);
-    expect(section, `${id}'s section carries no "#### Phase" heading naming a phase`).toMatch(
-      /#### Phase\s*\n+\s*O\d+/,
     );
   });
 

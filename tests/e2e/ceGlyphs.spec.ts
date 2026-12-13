@@ -1,6 +1,6 @@
 /**
  * ceGlyphs.spec.ts: glyph-only state renders are pairwise distinct
- * (COMMUNITY_SPEC.md CE-STRIP-04).
+ * (docs/ux/PRINCIPLES.md).
  *
  * A state mark may be drawn as its glyph alone, beside words that name the row
  * rather than the state. The glyph then has to identify the state by shape:

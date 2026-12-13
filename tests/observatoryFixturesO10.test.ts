@@ -1,6 +1,6 @@
 /**
- * observatoryFixturesO10.test.ts — F11, F12 and F15 (docs/observatory/SPEC.md
- * §9.1) for phase O10.
+ * observatoryFixturesO10.test.ts — F11, F12 and F15 (docs/observatory/methods.md)
+ * for phase O10.
  *
  * F11 and F12 run twice. First over the declared field in
  * `validation/observatory/fixtures/f11-coverage-gain.json`, where every term

@@ -13,7 +13,7 @@
  *
  * The journeys always run and assert their success signal. They write the
  * baseline only when OLV_CE_METRICS names an output file:
- *   OLV_CE_METRICS=docs/ux/metrics/ce-c0.json npx playwright test ceJourneys --project=deterministic --workers=1
+ *   OLV_CE_METRICS=/tmp/ce-metrics.json npx playwright test ceJourneys --project=deterministic --workers=1
  * One worker, so a single run collects every journey into one file.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test';
@@ -276,7 +276,7 @@ test.describe('CE wayfinding journeys', () => {
   test.afterAll(() => {
     if (!OUT) return;
     const doc = {
-      spec: 'docs/ux/COMMUNITY_SPEC.md section 11.4',
+      spec: 'docs/ux/PRINCIPLES.md',
       // The phase is the file's own name: ce-c1.json records C1.
       phase: (/ce-(\w+)\.json$/.exec(OUT)?.[1] ?? 'c0').toUpperCase(),
       project: 'deterministic',

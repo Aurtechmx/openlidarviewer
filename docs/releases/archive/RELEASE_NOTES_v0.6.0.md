@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.6.0
 
-v0.6.0 is the stable release of the v0.6 line. Its spatial operations are now deterministic and non-destructive, its measurements and layers describe their own context. Version-controlled policy governs the release process, its claims and its limitations. Rendering and navigation behaviour are unchanged from alpha.3. OpenLiDARViewer remains browser-native and local-first: local files stay on the user's device, and no account is required.
+v0.6.0 is the stable release of the v0.6 line. Its spatial operations are now deterministic and non-destructive, and its measurements and layers describe their own context. Version-controlled policy governs the release process, its claims and its limitations. Rendering and navigation behaviour are unchanged from alpha.3. OpenLiDARViewer remains browser-native and local-first: local files stay on the user's device, and no account is required.
 
 ## Immutable source geometry
 

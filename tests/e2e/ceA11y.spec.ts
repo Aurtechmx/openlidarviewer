@@ -1,6 +1,6 @@
 /**
  * ceA11y.spec.ts: an automated accessibility audit of the main surfaces
- * (COMMUNITY_SPEC.md CE-ASK-04).
+ * (docs/ux/PRINCIPLES.md).
  *
  * axe-core (through @axe-core/playwright, a development-only dependency) runs
  * against six surfaces at desktop size and at 390x844: the empty state, a

@@ -11,7 +11,7 @@ The version-agnostic toolchain, pinning, and method are in [REPRODUCIBILITY.md](
 
 ```
 npm run gate          # the whole battery, then a literal "GATE EXIT: <code>"
-npm run test:release:tag   # the gate plus the full Playwright suite; run before tagging
+npm run test:release:tag   # the gate plus the full Playwright suite
 ```
 
 `npm run gate` is the only command whose result should be quoted. It writes
@@ -20,9 +20,8 @@ npm run test:release:tag   # the gate plus the full Playwright suite; run before
 passed, so a failing gate cannot refresh the figures it failed to earn.
 
 Every test count in these documents is read out of that evidence file and
-checked by `npm run lint:evidence`. Do not type the numbers in. This release re-baselines the figures, since
-the three regression tests and the benchmark framework's own tests changed the
-counts.
+checked by `npm run lint:evidence`. The counts changed in this release because three
+regression tests and the benchmark framework's own tests were added.
 
 Take the exit status from the `GATE EXIT:` line, not from the last lines of
 output. Piping the gate into `tee` or `tail` reports the exit code of `tee`,

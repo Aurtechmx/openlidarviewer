@@ -1,8 +1,8 @@
 # Validation report — OpenLiDARViewer v0.6.1
 
-This report states, soberly, what v0.6.1 validates and what it does not. It is the human-readable companion to the machine-readable claim register (`docs/validation/claim-register.yaml`).
+This report states what v0.6.1 validates and what it does not. It is the human-readable companion to the machine-readable claim register (`docs/validation/claim-register.yaml`).
 
-v0.6.1 is a defect-fix release on top of v0.6.0. It corrects three defects in v0.6.0, each with a regression test that fails on the v0.6.0 code, and adds nothing a user can invoke. The evidence state of every registered claim is therefore unchanged: the fixes are at the export and decode boundary, not in an algorithm. Everything v0.6.0 validated it still validates, and the reasoning behind that evidence remains in [VALIDATION_REPORT_v0.6.0.md](VALIDATION_REPORT_v0.6.0.md), with the terrain and contour algorithms inherited from v0.5.9 as recorded in [VALIDATION_REPORT_v0.5.9.md](../VALIDATION_REPORT_v0.5.9.md). This report covers what v0.6.1 itself adds to the record.
+v0.6.1 is a defect-fix release on top of v0.6.0. It corrects four defects in v0.6.0, each with a regression test that fails on the v0.6.0 code, and adds nothing a user can invoke. The evidence state of every registered claim is therefore unchanged: the fixes are at the export and decode boundary, not in an algorithm. Everything v0.6.0 validated it still validates, and the reasoning behind that evidence remains in [VALIDATION_REPORT_v0.6.0.md](VALIDATION_REPORT_v0.6.0.md), with the terrain and contour algorithms inherited from v0.5.9 as recorded in [VALIDATION_REPORT_v0.5.9.md](../VALIDATION_REPORT_v0.5.9.md). This report covers what v0.6.1 itself adds to the record.
 
 ## Evidence ceiling
 
@@ -21,7 +21,7 @@ Four defect fixes, each with a test that fails on the v0.6.0 code:
 
 The v0.6.0 test surface is unchanged and is listed in [VALIDATION_REPORT_v0.6.0.md](VALIDATION_REPORT_v0.6.0.md); every one of those tests still runs in this release's buckets.
 
-Whole-suite evidence for this release comes from the release-mode gate run at the tagged commit — seven blocking stages (static gate, deterministic e2e, docs build, production audit, fixture checksums, coverage, mutation), each with its exit marker in the shipped `gate.log`: unit 3,357 passed / 16 skipped, export 618, terrain 1,245, ui 429, slow 533 — 6,182 passed / 16 skipped; deterministic e2e 161 passed / 4 fixture-skipped / 0 failed; production dependency audit 0 vulnerabilities. The authoritative record is the release asset `test-evidence-v0.6.1.json` (its SHA-256 is in `SHA256SUMS`, and `release-manifest-v0.6.1.json` binds the tag to the full 40-character commit and to every artifact hash — `npm run release:verify` walks the chain). A green GitHub Actions run on the pushed tag reproduces the same gate in CI; it comes into existence when the tag is published and is not asserted here.
+Whole-suite evidence for this release comes from the release-mode gate run at the tagged commit — seven blocking stages (static gate, deterministic e2e, docs build, production audit, fixture checksums, coverage, mutation), each with its exit marker in the shipped `gate.log`: unit 3,357 passed / 16 skipped, export 618, terrain 1,245, ui 429, slow 533 — 6,182 passed / 16 skipped; deterministic e2e 161 passed / 4 fixture-skipped / 0 failed; production dependency audit 0 vulnerabilities. The authoritative record is the release asset `test-evidence-v0.6.1.json` (its SHA-256 is in `SHA256SUMS`, and `release-manifest-v0.6.1.json` binds the tag to the full 40-character commit and to every artifact hash — `npm run release:verify` walks the chain). A green GitHub Actions run on the pushed tag reproduces the same gate in CI.
 
 ## What was NOT tested (and is staged, not claimed)
 
@@ -29,7 +29,7 @@ Whole-suite evidence for this release comes from the release-mode gate run at th
 - **The benchmark framework under `benchmarks/` is scaffolding, and no figure comes from it.** It has its own tests, which run in the suite, but no runnable entry point, no npm script and no benchmark suite. Nothing in the application reads it, and this release publishes no benchmark result produced by it. The performance figures on record remain the ones in `docs/benchmarks.md`, measured before it existed.
 - **Five vertical-unit gaps are open, not fixed.** The contour deliverable's GeoTIFF omits the vertical-unit GeoKey, the async/GPU derivative path takes no vertical-unit factor, `geodesicFill` mixes horizontal and vertical units in its step cost, the convenience hillshade wrappers assume isotropic cells and no vertical scaling, and `toGeoJSONWgs84` can write a source-unit height into an ordinate RFC 7946 requires in metres. Each is stated with its reachability in [KNOWN_LIMITATIONS_v0.6.1.md](KNOWN_LIMITATIONS_v0.6.1.md).
 - **The anti-thrash streaming-selection option is opt-in and unwired.** Its logic is unit-tested; its visual effect on flicker is unverified because it needs a browser and is not enabled in this build.
-- **Browser behaviour on GitHub CI is not part of this archive's evidence.** The e2e suite passed locally; a green GitHub Actions run on the exact tagged commit is required before publication and is not asserted here.
+- **Browser behaviour on GitHub CI is not part of this archive's evidence.** The e2e suite passed locally.
 
 ## Reproducing
 

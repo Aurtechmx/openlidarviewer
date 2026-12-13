@@ -2,7 +2,7 @@
 """OB-STR-01 observation-strength components, written independently of the
 viewer (analytic-truth).
 
-A second implementation of docs/observatory/SPEC.md §2.5's five bounded
+A second implementation of docs/observatory/SPEC.md (as of tag v0.7.2) §2.5's five bounded
 components, derived from that prose directly rather than from
 src/observation/strength.ts:
 

@@ -2,7 +2,7 @@
 """OB-GAIN-03/OB-GAIN-04 Coverage Gain terms and greedy selection, written
 independently of the viewer (analytic-truth).
 
-A second implementation of docs/observatory/SPEC.md §5.6, derived from that
+A second implementation of docs/observatory/SPEC.md (as of tag v0.7.2) §5.6, derived from that
 prose and from docs/observatory/methods.md's `olv.observation.coverage-gain`
 and `olv.observation.station-suggestion` sections rather than from
 src/observation/coverageGain.ts:

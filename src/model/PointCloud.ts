@@ -493,7 +493,7 @@ export interface PointCloudOptions {
    */
   organizedRange?: OrganizedRangeSet;
   /**
-   * Scanner-setup sidecar (docs/observatory/SPEC.md §4 OB-INT-02): which
+   * Scanner-setup sidecar (docs/observatory/methods.md OB-INT-02): which
    * record range of this cloud came from which declared station.
    *
    * A DEDICATED field, sibling to {@link organizedRange} and for the same

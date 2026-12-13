@@ -1,9 +1,8 @@
 # Interface principles
 
 These are the rules OpenLiDARViewer's interface follows. They apply to every
-surface, on desktop and phone. Rule IDs (`UX-D1` and so on) are how specs,
-tests and pull requests refer to them. The community wayfinding requirements in
-[COMMUNITY_SPEC.md](COMMUNITY_SPEC.md) implement a subset of these rules.
+surface, on desktop and phone. Rule IDs (`UX-D1` and so on) are how tests and
+pull requests refer to them.
 
 ## Design intent
 
@@ -24,7 +23,7 @@ question it answers.
 | Left rail | What do I want to do? | Task selection: modes and their pages |
 | Context tool panel | How do I do the current task? | Settings, steps and result summary for the active task |
 | Viewport | Where is it? | The scan, direct manipulation, spatial overlays |
-| Right side | How is it drawn? | View settings today; a selection inspector in a later edition |
+| Right side | How is it drawn? | View settings |
 | Status strip | What must stay knowable? | Units, reference, data basis, processing state |
 | Workspace page | This is now the task | Deep work: tables, charts, multi-step analysis |
 | Modal | Answer this first | Short blocking decisions only |
@@ -182,34 +181,6 @@ A surface people keep open while looking at the point cloud is not a modal.
   route changes are announced once, politely.
 - Colour is never the only carrier of state; glyphs and text back it up, and
   glyph-only renders are pairwise distinct.
-
-## Review checklist
-
-Before a change to a surface merges, check:
-
-- [ ] Each new control sits on the surface whose question it answers.
-- [ ] The panel still has one dominant purpose and at most one primary action per state.
-- [ ] The panel has one bright button, a track is drawn only for ordered steps, and no rail nests a third bordered box.
-- [ ] Nothing that affects validity moved behind hover or an extra disclosure.
-- [ ] Every new label matches the action registry.
-- [ ] Units sit beside values; numbers use tabular figures.
-- [ ] Empty and error states name the next action.
-- [ ] There is a visible, labelled way back, and Escape does the same.
-- [ ] Targets, focus, non-drag alternatives and reduced motion are covered.
-- [ ] The change spends no more than the workflow's novelty budget.
-
-### The 3-second orientation test
-
-Show a screenshot of the changed surface to someone who has not seen it for
-three seconds. They should be able to say where they are in the application
-and what data is open. If they cannot, the change needs a clearer location or
-status.
-
-### The return-after-interruption test
-
-Leave the application mid-task, switch to something else, and come back. Without
-clicking, it should be clear which task was active, what state it is in, and
-what the next step is.
 
 ## Sources
 

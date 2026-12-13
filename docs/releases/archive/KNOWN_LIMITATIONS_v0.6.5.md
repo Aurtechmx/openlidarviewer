@@ -12,11 +12,11 @@ Building classification now requires firmer ground support beneath a candidate r
 
 Automatic classification reads the return number, so a multi-return point is treated as vegetation rather than as a single hard surface. This is a heuristic over the return metadata the source carries. It is not a validated land-cover classifier, and it inherits whatever the source's return numbering encodes.
 
-## Multi-layer mounting: enabled, with one precision refinement outstanding
+## Multi-layer mounting: enabled
 
 Physical multi-layer mounting is enabled in v0.6.5. Two georeferenced layers that declare the same projected CRS mount into one shared project frame at their real separation, non-destructively: the placement is a Float64 transform on the mesh, the source vertices are never rewritten, and each boundary recovers the world coordinate in the frame it names (picking and inspection through `worldXYZ`, reclassify and the project-frame estimators through the placement fold, exporters through each layer's own source origin). That per-boundary invariance under a non-identity mount is pinned by `tests/frameWorldCoords.test.ts`. The browser mount is pinned by `tests/e2e/twoScanMount.spec.ts`: real separation, source geometry untouched, and a layer that does not move when a sibling is added or removed.
 
-One item is a precision refinement rather than a correctness defect. For far-apart mounts the Float32 GPU residual grows with separation. It is bounded and refused past 1 mm by the mount-precision gate (geographic frames refused outright), so a placement that cannot hold a millimetre never mounts. One acceptance-battery item is still open: a dedicated browser assertion that picks and measures a point on a mounted non-anchor tile, rather than exercising that path only through the full application e2e. The underlying coordinate is already the value `frameWorldCoords` proves. Incompatible layers (a different or absent CRS) carry no placement and stay in their own frame, so combined estimators refuse rather than average unlike frames.
+For far-apart mounts the Float32 GPU residual grows with separation. It is bounded and refused past 1 mm by the mount-precision gate (geographic frames refused outright), so a placement that cannot hold a millimetre never mounts. No dedicated browser test yet picks and measures a point on a mounted non-anchor tile; that path is exercised only through the full application e2e. The underlying coordinate is already the value `frameWorldCoords` proves. Incompatible layers (a different or absent CRS) carry no placement and stay in their own frame, so combined estimators refuse rather than average unlike frames.
 
 ## Cross-layer results require proven frame compatibility
 
@@ -44,7 +44,7 @@ The live entry chunk is measured into `docs/validation/test-evidence.json` and c
 
 ## Mutation and coverage evidence is advisory, not archived
 
-`npm run coverage` and `npm run mutation` both pass. Coverage is a blocking stage of the release-mode gate and its output ships inside `gate.log`. Mutation runs on its own schedule, and the release record cites that run, its score and the commit it was measured at, refusing the release outright when no result exists. Ordinary branch CI runs neither, so between releases treat the figures as a working measurement rather than a preserved claim.
+`npm run coverage` and `npm run mutation` both pass. Coverage is a blocking stage of the release-mode gate and its output ships inside `gate.log`. Mutation runs on its own schedule, and the release record cites that run, its score and the commit it was measured at. Ordinary branch CI runs neither, so between releases treat the figures as a working measurement rather than a preserved claim.
 
 ## Evidence ceiling: five cross-implemented products, no field validation
 
@@ -56,7 +56,7 @@ Unchanged from prior releases: the viewer does not reproject between coordinate 
 
 ## Axis and compound-unit handling is correct but not yet uniform
 
-An explicit model spanning up-axis, horizontal unit, vertical unit and CRS now exists as `SpatialContext` (`src/geo/SpatialContext.ts`), but not every metric path consumes it yet, so an unusual combination can still be silently plausible where a caller reads the raw fields instead of the model. A box measurement is stored as axis-aligned min/max corners and throws on a genuinely tilted up vector rather than reporting the extent along the nearest axis. No scan the viewer sets can currently trigger that, so the refusal guards the contract rather than gating a feature. The fail-closed refusal above bounds the risk on paths that do not yet read `SpatialContext`.
+An explicit model spanning up-axis, horizontal unit, vertical unit and CRS now exists as `SpatialContext` (`src/geo/SpatialContext.ts`), but not every metric path consumes it yet, so an unusual combination can still be silently plausible where a caller reads the raw fields instead of the model. A box measurement is stored as axis-aligned min/max corners and throws on a genuinely tilted up vector rather than reporting the extent along the nearest axis. No scan the viewer loads can currently trigger that, so the refusal guards the contract rather than gating a feature. The fail-closed refusal above bounds the risk on paths that do not yet read `SpatialContext`.
 
 ## Compatibility fallback verified against a forced configuration, not every device
 

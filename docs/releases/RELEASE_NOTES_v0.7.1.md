@@ -51,15 +51,15 @@ v0.6.6 remain available under MIT.
 - The PDF profile summary labels its third figure as net rise over run, the summed rise over the summed run.
 - PDF measurement rows print the value the Measurements panel shows, in the same units and precision.
 - Scan Report density and spacing say "(bounding-box estimate)".
-- The lasso volume tool draws on the built app again. Its overlay set its size in a way the page's Content-Security-Policy blocks.
+- The lasso volume tool draws on the built app again.
 - Volumes show five significant figures. A box with no height withholds its volume, a box drawn with Draw clipping box is a clip region with no volume, and chain totals leave clip regions out.
 - The measurement CSV fills the run, rise, grade and angle of a Distance.
 - A vertex released before the next frame lands where the pointer was let go, a drag follows one pointer and is cancelled cleanly, and dragging a box corner past the opposite corner no longer moves that corner. The vertex touch target is 44 px on a touch screen.
 - A double-click while a tool is paused with Space focuses the camera and keeps the measurement open.
 - The profile's compact chart draws heights at the same scale as distances by default and says so. The chips offer 5×, 10× and 20× exaggeration and Fit, and Fit states the exaggeration it took.
-- The automatic corridor of a new profile stops at a 5 m half-width instead of growing with the line, on a scan with a known metre scale. Without one it stays 5 % of the line's length. On transects of a real survey, a 37 m corridor read up to 1.0 m RMS from a narrow line of ground returns, against 0.10 to 0.19 m at 5 m.
+- The automatic corridor of a new profile stops at a 5 m half-width instead of growing with the line, on a scan with a known metre scale. Without one it stays 5 % of the line's length. On measured transects, a 37 m corridor read up to 1.0 m RMS from a narrow line of ground returns, against 0.10 to 0.19 m at 5 m.
 - The result card's Delete deletes through the measurement controller, so it works before the Measurements panel has loaded. The stockpile toast shows five significant figures, and a volume chain with no measured volume states a member's own reason, blaming a clip region only when no member gives one.
-- The Profile Workbench always opens showing the section. Once it had been collapsed, with its button or with Escape, every later open showed only its header strip until Expand was pressed.
+- The Profile Workbench always opens showing the section.
 - A profile's PDF, station CSV and workbench image name the scan the profile was measured on, in that scan's coordinate system, and are withheld with the step to take when the source cannot be settled. The Profile Workbench opens only while a scan the profile was measured on is active.
 - The profile PDF prints at standard horizontal and vertical scales, its axes contain the sampled minimum and maximum, and the scale line prints the scale that is drawn. It adds a station band at round chainages, the steepest grade over one station pair and over a stated minimum distance and the rise between the picked endpoints.
 - A profile records how it was sampled when it is committed and when it is resampled. On a streamed scan, the points note says how many loaded points were analysed. The workbench chainage span row says it includes the end caps.
@@ -102,7 +102,7 @@ v0.6.6 remain available under MIT.
 - A restored session checks its source file and does not apply saved state to a file that has changed.
 - A new app version does not reload the page by itself while saved views or held session work are open. It asks first. A failed automatic upgrade keeps the saved offline copy, and offline, a part of the app that cannot load says so and offers no reload.
 - Make available offline saves a copy only when the index.html it fetches matches the SHA-256 recorded in the build's asset manifest and every bundle the page loads is listed there. If the site changes during a save, nothing is written, the earlier offline copy is kept, and the page says to reload and try again.
-- Every file in the offline copy is checked against the SHA-256 in the asset manifest before it is stored. A host that answers a script request with an HTML page and status 200 no longer leaves a copy that cannot start. Background refreshes of cached files use the same check.
+- Every file in the offline copy is checked against the SHA-256 in the asset manifest before it is stored. The offline copy no longer fails to start when a host returns an HTML page for a script. Background refreshes of cached files use the same check.
 - Two deployments on one origin, such as `/a/` and `/b/`, keep separate offline copies. Saving or removing the copy at one path leaves the other path's copy alone.
 - The notice about unsaved work from another file has Keep for later and no longer covers an open annotation form. The session recovery notice sits beside the left rail.
 - The command palette runs the command its row shows when results from several sections are ranked together.
@@ -117,7 +117,6 @@ v0.6.6 remain available under MIT.
 - The build ships `PRIVACY.md`, and the third-party notices add the missing entries and test fixture licences, including the Newsreader and Figtree fonts (OFL) used by the drainage sheet.
 - `npm run dem:package -- <crop> <outdir>` writes the DEM package from a committed crop and checks it with the three Python readers.
 - The release workflow sets `SOURCE_DATE_EPOCH` to the tagged commit's time.
-- The release workflow waits for the tag's own CI run when an older run at the same commit has already failed, instead of stopping at once. A passing run is still required.
 - The DEM package carries a QGIS `.qml` style for its evidence, attention and sensitivity rasters, and its README lists every code.
 - CITATION.cff, codemeta.json and .zenodo.json carry the same metadata, and a lint checks them.
 - The method id `olv.dtm.idw-fill` is now `olv.dtm.geodesic-fill@1`. The old id still resolves, and a cached terrain core is rebuilt once.
@@ -129,7 +128,7 @@ v0.6.6 remain available under MIT.
 - Six RichDEM test grids agree with Flow Pulse as corroboration. No level changes from them.
 - D8 tie order, flat resolution, flow length and the peak-flow estimate were not compared. Agreement on archival data is not field validation.
 - Flow Pulse exports a drainage sheet PDF next to Drainage in 3D. A dialog chooses its sections: drainage map, hydrology summary, traced path and catchment, and depression table. The sheet has a cover page, a site map with labelled catchments, catchment pages and an appendix of definitions and sources. Every page is marked PREVIEW, and a long scan name is shortened so the footer stays clear of that label.
-- The cover of the drainage and watershed sheets gives two watershed counts: those over 1 % of the area and the smaller ones. It used to give only the first, which did not match the outlet count on the other pages. The depression table note reads, for example, "25 of 1,464 depressions shown".
+- The cover of the drainage and watershed sheets gives two watershed counts: those over 1 % of the area and the smaller ones. The depression table note reads, for example, "25 of 1,464 depressions shown".
 - Flow Pulse and Terrain Access packages write a `.prj` beside their placed rasters when the scan has an EPSG code but no WKT, and their READMEs say the `.prj` carries the source CRS definition.
 
 ## Format robustness
@@ -162,7 +161,6 @@ The scan report has a "Storage history" row for LAS and LAZ files opened from di
 - The field-study verifier requires a per-operator independence record. It rejects statistics that cannot hold together, such as a bias above the RMSE or an RMSE above the largest residual.
 - An RMSE below the stated instrument accuracy (F17) is a warning. It fails only below the 1% χ² bound.
 - The evidence record lists 18 E4 claims, and `lint:evidence` fails when that count differs from the register.
-- A new lint keeps claim and terrain-matrix wording in line with each protocol's freeze status.
 
 ## Claims language
 

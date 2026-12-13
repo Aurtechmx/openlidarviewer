@@ -84,7 +84,6 @@ export const CURRENT_DOCS = [
   'docs/methods/terrain-access.md',
   'docs/methods/terrain-flow-pulse.md',
   'docs/methods/terrain-intelligence.md',
-  'docs/observatory/SPEC.md',
   'docs/observatory/methods.md',
   'docs/project/CLAIMS_AND_LIMITATIONS.md',
   'docs/project/STABILITY_POLICY.md',
@@ -113,7 +112,6 @@ export const CURRENT_DOCS = [
   'docs/architecture/heavy-cloud-native.md',
   'docs/architecture/project-spatial-frame.md',
   'docs/architecture/spatial-context-consumers.md',
-  'docs/ux/COMMUNITY_SPEC.md',
   'docs/ux/PRINCIPLES.md',
 ];
 

@@ -59,8 +59,7 @@ Older report-template identifiers map to the nearest current template, so
 existing sessions and integrations still open.
 
 The Scan Acceptance template is gone. Its metadata-presence rows did not amount
-to an acceptance test; acceptance reporting should return only when it is backed
-by explicit, data-derived checks and user-defined criteria.
+to an acceptance test.
 
 ## More accurate scan-health reporting
 

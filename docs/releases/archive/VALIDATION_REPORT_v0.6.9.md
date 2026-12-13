@@ -41,7 +41,7 @@ recorded inside it rather than at the final commit.
 The persistent core is keyed by the identity of the analysed input, not of the
 file, and any mismatch recomputes. The benchmark record reports byte-identical
 grids between a fresh compute and a restore, on Chromium against real OPFS at
-revision c14cc2c1 plus the benchmark commit. It is a restore-versus-compute
+revision c14cc2c1. It is a restore-versus-compute
 measurement at that revision, not a final-commit figure.
 
 The worker fallback budgets are measured in Node as a proxy for the main thread
@@ -56,7 +56,7 @@ the lint scripts, the test buckets, the build and the bundle budget. It then run
 the dataset and validation verifiers, the freeze and snapshot verifiers, archive
 portability and the smoke suites.
 The deterministic e2e
-suite reports 207 passed and 5 skipped on this tree; the five skips are the fixture-gated COPC specs. The blocking answer for the tag is the CI run on the tagged commit. The eager entry measures 803 KiB against its 812
+suite reports 207 passed and 5 skipped on this tree; the five skips are the fixture-gated COPC specs. The eager entry measures 803 KiB against its 812
 KiB ceiling. The figures in this document come from
 `docs/validation/test-evidence.json`, which records `releaseAuthoritative:
 false` because a development run produced it.

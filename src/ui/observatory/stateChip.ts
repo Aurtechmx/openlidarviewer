@@ -1,5 +1,5 @@
 /**
- * stateChip.ts — OB-UI-02's seven badges (`docs/observatory/SPEC.md` §8):
+ * stateChip.ts — OB-UI-02's seven badges (docs/observatory/methods.md):
  * `DECLARED ORIGIN`, `ASSUMED ORIGIN`, `RECONSTRUCTED ORIGIN`,
  * `SOURCE COMPLETE`, `RESIDENT ONLY`, `SAMPLED`, `SUGGESTED STATION`.
  *

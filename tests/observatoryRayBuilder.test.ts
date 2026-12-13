@@ -1,6 +1,6 @@
 /**
  * observatoryRayBuilder.test.ts — OB-RAY-01, OB-RAY-02, OB-RAY-04, OB-RAY-05
- * (docs/observatory/SPEC.md §5.1, phase O3).
+ * (docs/observatory/methods.md, phase O3).
  *
  * F5/F6/F16's ray-level fixtures live in
  * `tests/observatoryFixtureF5F6F16.test.ts`; this file covers the rest of

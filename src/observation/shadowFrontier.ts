@@ -1,6 +1,6 @@
 /**
- * shadowFrontier.ts — `olv.observation.shadow-frontier` (docs/observatory/SPEC.md
- * §2.4, §5.4, OB-SH-01..02, phase O5).
+ * shadowFrontier.ts — `olv.observation.shadow-frontier` (docs/observatory/methods.md
+ * OB-SH-01..02, phase O5).
  *
  * SPEC §2.4: "the set of `SURFACE` or `OBSERVED_EMPTY` voxels 6-adjacent to a
  * `SHADOWED`, `UNADDRESSED` or `NO_RETURN_PATH` voxel." This module walks the

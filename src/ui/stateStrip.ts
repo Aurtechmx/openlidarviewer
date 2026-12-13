@@ -1,5 +1,5 @@
 /**
- * stateStrip.ts — the scientific state strip (COMMUNITY_SPEC §9).
+ * stateStrip.ts — the scientific state strip (docs/ux/PRINCIPLES.md).
  *
  * One row of labelled buttons across the foot of the viewport (desktop) or
  * above the dock (phone), shown while a scan is open. Each button states one

@@ -12,7 +12,7 @@ OpenLiDARViewer remains browser-native and local-first: local files stay on the 
 ## Feature extraction and registration
 
 - a feature-extraction core turns classified building points into footprint candidates: occupancy grid, connected components, boundary trace, Douglas-Peucker simplification, and a dominance-gated orthogonalisation, exported as RFC 7946 GeoJSON whose properties mark the polygons as derived candidates, not surveyed outlines. A conductor primitive fits a principal-direction centerline and a quadratic sag to linear point sets, behind a linearity gate;
-- a registration core lands the rigid-alignment maths (a Kabsch/Horn solve, a trimmed general ICP, tie-point alignment, and a non-destructive Float64 transform store). The two-scan mount is enabled in this release: two georeferenced tiles that declare the same projected CRS place into one shared frame at their real separation, non-destructively. The rigid-alignment cores are pure and tested; the interactive surfaces that drive registration from tie points are staged for a later cycle.
+- a registration core lands the rigid-alignment maths (a Kabsch/Horn solve, a trimmed general ICP, tie-point alignment, and a non-destructive Float64 transform store). The two-scan mount is enabled in this release: two georeferenced tiles that declare the same projected CRS place into one shared frame at their real separation, non-destructively. The rigid-alignment cores are pure and tested; the interactive surfaces that drive registration from tie points are planned for a later release.
 
 ## Terrain evidence on real airborne LiDAR
 

@@ -2,10 +2,9 @@
 
 One section per `olv.observation.*` id in `src/science/methodRegistry.ts`
 (OB-INT-04). Each section states whether
-the method has an implementation behind it and names the phase of
-`docs/observatory/SPEC.md` §10 that built it.
+the method has an implementation behind it.
 `tests/observatoryMethodDocs.test.ts` (OB-INT-04) checks that every registered
-`observation`-category id has a section here with a Phase heading.
+`observation`-category id has a section here.
 
 `lint:claim-register`, `lint:claims-language` and `lint:architecture-truth`
 govern what may be claimed elsewhere about Observatory.
@@ -20,10 +19,6 @@ and F16 ray-level fixtures. On a live scene the Observatory coordinator
 (`src/app/observatoryFromCloud.ts`) calls `buildUnstructuredSourceRays` over
 the scan's resident records and declared stations; `buildGriddedSourceRays`
 runs in the fixture tests.
-
-#### Phase
-
-O3 (ray builder); wired to a live scene in O9.
 
 Builds one ray per grid cell for a gridded source (PTX, structured E57,
 organized PCD with an origin), direction from the source's fitted angular
@@ -40,7 +35,7 @@ table as `NOT_READ` rather than as missing evidence. `SOURCE_INVALID` and `SOURC
 all, though both are still counted (OB-RAY-01). A posed unstructured E57
 point instead gets one ray with direction `normalize(hit - origin)` and range
 `||hit - origin||`, computed in Float64 in the station's own frame before any
-recentring (SPEC §5.1 OB-RAY-02).
+recentring (OB-RAY-02).
 
 Structured E57's own pose gap (`E57GridBuilder.frame()` never sets
 `OrganizedRangeFrame.acquisitionPose`, unlike PTX and PCD) is resolved without
@@ -81,20 +76,16 @@ subsampled field carries basis `sampled`.
 #### Status
 
 The traversal and ledger accumulation (`src/observation/ledger.ts`) are
-implemented and tested against F8, F9 and a dedicated budget-refusal test (phase O4). An optional per-entry `RayPartitionChunkEntry.maxRange` bounds a no-return ray's own traversal (needed for F7's
+implemented and tested against F8, F9 and a dedicated budget-refusal test. An optional per-entry `RayPartitionChunkEntry.maxRange` bounds a no-return ray's own traversal (needed for F7's
 unaddressed pocket; see this section's "declared maximum range" note below),
 and `tests/observatoryFixturesO5EndToEnd.test.ts` drives real
 `buildGriddedSourceRays` output through this traversal for F1, F2, F3 and
 F7. On a live scene, `src/app/observatoryFromCloud.ts` runs
 `runObservationLedger` over the scan's resident rays.
 
-#### Phase
-
-O4 (traversal and ledger); `maxRange` added in O5; wired to a live scene in O9.
-
 Traverses every built ray against a sparse voxel table by 3D DDA (Amanatides
 and Woo, 1987), accumulating `hit`, `pass`, `behind` and `noReturn` per
-voxel, per source and in aggregate (SPEC §5.2 OB-LED-01).
+voxel, per source and in aggregate (OB-LED-01).
 
 #### Assumptions
 
@@ -110,7 +101,7 @@ sums it across partitions, and `runObservationLedger`'s `'ok'` result exposes
 it as `rejectionRatio`. The tie rule for a ray running exactly along a voxel
 face is written down and tested with axis-aligned and grazing cases (F8,
 scored directly against the frozen Python oracle, on the
-exact-rational fixture coordinates from O1). The same half-open rule
+exact-rational fixture coordinates). The same half-open rule
 bounds the grid: only indices in `[0, n)` are cells, so the domain's own max
 faces belong to no cell. A ray entering on a max face is credited only from
 the first cell inside, a ray lying on a max face is credited nothing, and the
@@ -131,8 +122,8 @@ end (OB-RAY-03); a voxel's span strictly between two returns' windows gets no
 counter AND no row at all, a deliberate reading: `ObservationLedgerRow.
 presence`'s own doc comment defines "touched" as hit, pass, behind, noReturn
 or notDecoded, and a gap voxel is none of those, unlike a not-read ray, which
-always gets a presence-only row because `notDecoded` is on that list. SPEC's
-"declared maximum range" (§5.2) is the domain bound unless a station declares
+always gets a presence-only row because `notDecoded` is on that list. The
+"declared maximum range" is the domain bound unless a station declares
 its own (`maxRange` on `ObservationFieldStation`/`StationAngularDomain`, needed
 for F7, a pocket inside a station's angular band but beyond its declared
 range). When a station declares a maximum range,
@@ -245,8 +236,8 @@ bit-equal. The gridded ray builder still derives directions with
 
 The pure per-voxel decision function (`deriveObservationState`,
 `src/observation/stateTable.ts`) is implemented and tested against an
-independent oracle over 7,504 preregistered lattice rows (phase O1,
-`tests/observatoryStateTable.test.ts`). `src/observation/observationField.ts` applies it to a real ledger:
+independent oracle over 7,504 preregistered lattice rows
+(`tests/observatoryStateTable.test.ts`). `src/observation/observationField.ts` applies it to a real ledger:
 `isVoxelAddressed` (a closed-form spherical-coordinate test against a
 station's declared azimuth/elevation band and optional range window) and
 `classifyObservationField` (assembling `deriveObservationState`'s
@@ -256,15 +247,10 @@ domain grid). Scored against F1 through F4, plus F7 and F17
 `src/app/observatoryFromCloud.ts` runs `classifyObservationField` over the
 ledger it builds from the scan.
 
-#### Phase
-
-O1 (state function); applied to a ledger in O5; wired to a live scene in O9.
-
 Maps one voxel's per-source counters to one of nine states by the precedence
-table SPEC §2.4 gives as the whole rule (`NOT_READ` first, then `CONFLICT`,
+order, which is the whole rule (`NOT_READ` first, then `CONFLICT`,
 `SURFACE`, `PARTIAL`, `OBSERVED_EMPTY`, `SHADOWED`, `NO_RETURN_PATH`,
-`UNADDRESSED`, `OUTSIDE_DOMAIN` last though numbered last in the table
-itself).
+`UNADDRESSED` and `OUTSIDE_DOMAIN`).
 
 #### Assumptions
 
@@ -274,7 +260,7 @@ the complement of `SURFACE` and `OBSERVED_EMPTY`, closing a combination the
 three literal band definitions jointly miss (zero hits with a pass count
 under `n_min`).
 
-`isVoxelAddressed` (O5) reads a station's declared domain as a spherical
+`isVoxelAddressed` reads a station's declared domain as a spherical
 azimuth/elevation band plus an optional `[minRange, maxRange]`, evaluated
 against the voxel centre in the station's own Float64 frame; it does not
 consult `acquisitionCoverage`'s fitted per-cell parameterisation, since that
@@ -307,13 +293,9 @@ Pure function. No floating-point reduction order to fix.
 
 #### Status
 
-Implemented in v0.7 (phase O6): `strength.ts` computes all five §2.5
+Implemented in v0.7: `strength.ts` computes all five
 components and the OB-STR-02 composite. Nothing in the production graph
 computes it for a run record, the panel or a presentation surface yet.
-
-#### Phase
-
-O6 (strength components).
 
 Computes, per `SURFACE` voxel: `sources` (distinct sources with `hit > 0`,
 read straight off an `ObservationLedgerRow`'s own `perSource`, no per-ray
@@ -324,7 +306,7 @@ voxel's resident-point covariance, or source normals when present), `rangeFit` (
 the declared useful range band, the same `minRange`/`maxRange` concept
 `StationAngularDomain` already declares, `observationField.ts`), and
 `consistency` (the hit fraction `f`, `row.counters.hit / (hit + pass)`)
-(SPEC §2.5 OB-STR-01).
+(OB-STR-01).
 
 `angularSpread`, `incidence` and `rangeFit` need per-hitting-ray direction
 and range, which the ledger's own counters do not retain (only counts).
@@ -353,7 +335,7 @@ eigenvector). The normal fit, the per-ray `|cos i|` and the median live in
 uses for its incidence term, so the two methods share one incidence
 estimate. The eigen solve there is closed form (the trigonometric solution
 of the characteristic cubic, then a cross product of two rows of `C − λI`);
-SPEC §2.5 names `symEig3`, and `tests/observatoryCoverageGain.test.ts` checks
+the method names `symEig3`, and `tests/observatoryCoverageGain.test.ts` checks
 the closed form against `src/math/symEig3.ts` on 500 covariances (eigenvalues
 to 1e-10, normal direction to 1e-8).
 
@@ -364,8 +346,8 @@ itself (an unbounded integer before the saturating map) and any component
 returned as `NaN` when there is no evidence to form it (no hitting-ray
 sample at all, or `hit + pass = 0` for `consistency`, or no normal supplied
 for `incidence`). `NaN` here means "not computable from present evidence",
-never zero. `sources` enters through a declared saturating map; SPEC's own
-worked example, `min(sources, 3) / 3`, is `SOURCES_SATURATION_CAP_EXAMPLE` /
+never zero. `sources` enters through a declared saturating map; the worked
+example, `min(sources, 3) / 3`, is `SOURCES_SATURATION_CAP_EXAMPLE` /
 `saturatedSources()` in `strength.ts`, overridable per caller and recorded
 beside the composite's weights when it is. `computeStrengthComposite`
 excludes a `NaN` component from both the weighted sum and the weight total,
@@ -378,7 +360,7 @@ unrepresentable.
 
 #### Parameters
 
-`StrengthCompositeWeights`, once declared by a caller. SPEC does not fix
+`StrengthCompositeWeights`, once declared by a caller. The method does not fix
 them itself. `StrengthRangeBand.minRange`/`maxRange` (`rangeFit`'s declared
 useful range band) likewise comes from the caller, typically a station's own
 `StationAngularDomain` fields; either bound omitted means unbounded on that
@@ -411,7 +393,7 @@ partition-split F1 chunk in `tests/observatoryStrength.test.ts`.
 
 `SHADOWED_s` (`behind_s > 0`, `hit_s = 0`, `pass_s = 0`, inside `s`'s
 addressed angular domain) is `deriveObservationState`'s own rule, already
-implemented and tested at O1/O5 (`olv.observation.states`, above). This
+implemented and tested (`olv.observation.states`, above). This
 method's own new code is the frontier walk: `computeShadowFrontier`
 (`src/observation/shadowFrontier.ts`), a 6-adjacency test over a classified
 field's `stateByKey` map, scored against an independent Python oracle
@@ -419,12 +401,8 @@ field's `stateByKey` map, scored against an independent Python oracle
 grid built to exercise every adjacency kind separately and several
 non-adjacent neighbour states (`tests/observatoryFixturesO5.test.ts`).
 
-#### Phase
-
-O5 (states, conflict, shadow, frontier).
-
 Computes, for source `s`, `SHADOWED_s` voxels (`behind_s > 0`, `hit_s = 0`,
-`pass_s = 0`, inside `s`'s addressed angular domain, SPEC §2.4), and the
+`pass_s = 0`, inside `s`'s addressed angular domain), and the
 shadow frontier: the set of `SURFACE` or `OBSERVED_EMPTY` voxels 6-adjacent
 to a `SHADOWED`, `UNADDRESSED` or `NO_RETURN_PATH` voxel (OB-SH-01).
 
@@ -468,16 +446,11 @@ directly against the Python oracle above.
 
 #### Status
 
-Implemented in phase O10 (`src/observation/coverageGain.ts`), run by the
+Implemented in `src/observation/coverageGain.ts`, run by the
 Observatory panel after every committed evidence run and written to
 `candidates.csv`.
 
-#### Phase
-
-O10 (Coverage Gain and station suggestion).
-
-Coverage Gain counts voxels a hypothetical station would newly address
-(SPEC §5.6). It is not an information-theoretic quantity and is never named
+Coverage Gain counts voxels a hypothetical station would newly address. It is not an information-theoretic quantity and is never named
 as one. For candidate `c`:
 
 ```text
@@ -565,16 +538,12 @@ exactly and sums to 1e-9.
 
 #### Status
 
-Implemented in phase O10 (`src/observation/stationSuggestion.ts`).
+Implemented in `src/observation/stationSuggestion.ts`.
 
-#### Phase
-
-O10 (Coverage Gain and station suggestion).
-
-Greedy sequential selection (SPEC §5.6 OB-GAIN-04). Each round scores every
+Greedy sequential selection (OB-GAIN-04). Each step scores every
 unpicked candidate, picks the highest gain (ties to the lower candidate
 index), and adds the voxels its planning rays reach to a hypothetical covered
-set. Later rounds re-score against that set: a covered voxel carries no
+set. Later steps re-score against that set: a covered voxel carries no
 weight and counts as redundant. The pass stops at the declared station count,
 or earlier when no remaining gain is positive, and records why.
 
@@ -586,9 +555,10 @@ covered set is the hypothetical copy of the ledger; the canonical rows and
 state map are only read. A suggested station is labelled "SUGGESTED STATION
 (not observed)" in the panel and in `candidates.csv`, never enters the
 ledger or the station list, and never changes `fieldDigest` (OB-INV-05). The
-3D view does not draw suggested stations in this release.
+3D view draws each suggested station as a hollow dashed ring with the same
+label.
 
-SPEC defines, for v0.7, only the `ReachabilityProvider` interface
+v0.7 defines only the `ReachabilityProvider` interface
 (`reachable`, `unreachable` or `unknown`, each with an evidence reference)
 with no implementation behind it (OB-GAIN-06). The panel states that
 reachability is not checked and offers no reachable mode.

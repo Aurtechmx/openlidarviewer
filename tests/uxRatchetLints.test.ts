@@ -1,6 +1,6 @@
 /**
  * uxRatchetLints.test.ts: the counting rules behind lint:style-tokens,
- * lint:tooltip-length and lint:ux-rules (COMMUNITY_SPEC.md §11.3).
+ * lint:tooltip-length and lint:ux-rules (docs/ux/PRINCIPLES.md).
  */
 
 import { describe, it, expect } from 'vitest';

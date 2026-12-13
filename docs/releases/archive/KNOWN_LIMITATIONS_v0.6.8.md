@@ -34,7 +34,7 @@ integration, not the maths.
 ## Firefox and WebKit are advisory in CI
 
 The blocking browser gate is Chromium. Firefox and WebKit run the full
-deterministic suite, and a regression in either would not by itself stop a
+deterministic suite; their results are reported but do not block a
 release.
 
 ## Remaining measurement basis limitations
@@ -114,7 +114,7 @@ frame, which is the frame its coordinates were already in. A terrain export
 whose contributing layers disagree on their origin publishes no world origin at
 all, rather than anchoring the combined surface to whichever layer was active.
 
-## Multi-layer mounting is enabled, with a precision refinement outstanding
+## Multi-layer mounting is enabled
 
 Physical multi-layer mounting ships enabled. Two georeferenced layers declaring
 the same projected CRS mount into one shared project frame at their real

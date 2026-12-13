@@ -1,16 +1,16 @@
 # Known limitations — OpenLiDARViewer v0.6.0
 
-This is the stable v0.6.0 release. The items below are known and deliberate — recorded here rather than hidden, in keeping with the project's honesty contract.
+This is the stable v0.6.0 release. The items below are known and deliberate.
 
 ## The shared project frame is carried, not applied
 
-`ProjectSpatialFrame` / `LayerSpatialTransform` (value types + pure transform math) are tested and documented (`docs/architecture/project-spatial-frame.md`). This release carries **step 1** of the wiring plan: the app now owns a live project frame (`src/app/projectFrame.ts`, on `AppContext`), reseeded from the loaded layer set on every change, choosing one shared origin and deriving each layer's translation into it. A single layer anchors the frame at its own origin, so its transform is the identity and the single-scan path is unchanged.
+`ProjectSpatialFrame` / `LayerSpatialTransform` (value types + pure transform math) are tested and documented (`docs/architecture/project-spatial-frame.md`). This release carries the first part of the shared-frame wiring: the app now owns a live project frame (`src/app/projectFrame.ts`, on `AppContext`), reseeded from the loaded layer set on every change, choosing one shared origin and deriving each layer's translation into it. A single layer anchors the frame at its own origin, so its transform is the identity and the single-scan path is unchanged.
 
 **Physical multi-layer mounting is DISABLED in v0.6.0** (`MULTI_LAYER_MOUNT_ENABLED = false`). The mount mechanism exists and is tested — a layer's placement in the project frame is a per-layer Float64 translation held beside the cloud, applied per mesh by the renderer and per read by the analysis consumers, so rendering, picking, terrain, lasso, profiles, volumes and exports all read one frame — but it is not the shipped behaviour. Multiple layers may be loaded and analysed individually; they are not co-registered and are not merged into one estimator. Two-layer placement has not been verified in a browser. Still staged for this release:
 
 - **Two-scan placement is unverified in a browser** — and cannot be verified while mounting is off, because nothing places them.
 - **Mounting no longer rewrites the data.** Earlier alphas mounted by adding the project offset into the Float32 positions in place, which was lossy and made the round trip inexact. Source geometry is now immutable (pinned by `tests/sourceGeometryImmutable.test.ts`), and mount and unmount are exact inverses. The millimetre-precision refusal gates remain as conservative admission rules (two tiles 1 km apart ~0.02 mm; 100 km a full millimetre).
-- Elevation colour ramps are normalised PER LAYER (each layer's own min/max), so a frame offset cancels in the normalisation and per-layer colours are correct — verified empirically. What ramps do NOT do is share one scale across layers, so the same colour on two layers does not mean the same absolute height. The measurement datum DOES follow the frame when every loaded layer is in it (step 4), and falls back to the pre-frame unanimity rule otherwise.
+- Elevation colour ramps are normalised PER LAYER (each layer's own min/max), so a frame offset cancels in the normalisation and per-layer colours are correct — verified empirically. What ramps do NOT do is share one scale across layers, so the same colour on two layers does not mean the same absolute height. The measurement datum DOES follow the frame when every loaded layer is in it, and falls back to the pre-frame unanimity rule otherwise.
 
 For this release:
 
@@ -71,7 +71,7 @@ alphas disclosed here is removed; positions stay byte-identical through mount, u
 read path, pinned by test. The refusal gates above are kept unchanged as
 conservative admission rules — they still quote the retired mechanism's
 measured cost — and multi-layer mounting itself remains disabled and
-browser-unverified (step 6).
+browser-unverified.
 
 ## Contour GeoJSON ships in two frames
 
@@ -110,7 +110,7 @@ The live entry chunk measures 718 KiB against a hard 720 KiB ceiling — **2 KiB
 
 ## Mutation and coverage evidence is advisory, not archived
 
-`npm run coverage` and `npm run mutation` both pass (numeric-core mutation score 87.23 % at the time of writing). The release-mode gate runs both as blocking stages, records them in the attached evidence, and ships their output inside `gate.log`; ordinary branch CI still runs neither, so between releases treat the figures as a working measurement rather than a preserved claim. `terrainRunnerDensityWiring.test.ts` is excluded from the coverage run only  and still runs in the release buckets.
+`npm run coverage` and `npm run mutation` both pass (numeric-core mutation score 87.23 % at the time of writing). The release-mode gate runs both as blocking stages, records them in the attached evidence, and ships their output inside `gate.log`; ordinary branch CI still runs neither, so between releases treat the figures as a working measurement rather than a preserved claim. `terrainRunnerDensityWiring.test.ts` is excluded from the coverage run only and still runs in the release buckets.
 
 ## LAS 1.4 CRS encoding depends on the source
 

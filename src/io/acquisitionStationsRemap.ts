@@ -1,6 +1,6 @@
 /**
  * acquisitionStationsRemap.ts — carrying station record ranges through
- * sanitation (docs/observatory/SPEC.md §4 OB-INT-02).
+ * sanitation (docs/observatory/methods.md OB-INT-02).
  *
  * Sanitation compacts survivors, so any drop shifts every record index after
  * the first casualty — the same shift `organizedRangeRemap.ts` carries the

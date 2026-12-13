@@ -1,6 +1,6 @@
 /**
  * ceTargets.spec.ts: the controls this release adds or relabels are big
- * enough to hit (COMMUNITY_SPEC.md §11.1, PRINCIPLES.md accessibility).
+ * enough to hit (docs/ux/PRINCIPLES.md accessibility).
  *
  * At least 24 by 24 CSS px everywhere (WCAG 2.2 success criterion 2.5.8,
  * level AA). On a touch viewport the house target is 44 by 44 CSS px; that

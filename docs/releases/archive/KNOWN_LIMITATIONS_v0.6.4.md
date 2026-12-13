@@ -1,6 +1,6 @@
 # Known limitations: OpenLiDARViewer v0.6.4
 
-This release sharpens classification, hardens the report and export surfaces against unknown coordinate units, and finishes interface work from v0.6.3. The limits below are the v0.6.3 limits with the classification note updated for the new building ground-support gate, plus what in this release newly named as uncovered.
+This release sharpens classification, hardens the report and export surfaces against unknown coordinate units, and finishes interface work from v0.6.3. The limits below are the v0.6.3 limits with the classification note updated for the new building ground-support gate, plus what this release newly names as uncovered.
 
 ## Building classification: the ground-support gate is evaluated on synthetic scenes only
 
@@ -38,7 +38,7 @@ The live entry chunk is measured into `docs/validation/test-evidence.json` and c
 
 ## Mutation and coverage evidence is advisory, not archived
 
-`npm run coverage` and `npm run mutation` both pass. Coverage is a blocking stage of the release-mode gate and its output ships inside `gate.log`. Mutation runs on its own schedule, and the release record cites that run, its score and the commit it was measured at, refusing the release outright when no result exists. Ordinary branch CI runs neither, so between releases treat the figures as a working measurement rather than a preserved claim.
+`npm run coverage` and `npm run mutation` both pass. Coverage is a blocking stage of the release-mode gate and its output ships inside `gate.log`. Mutation runs on its own schedule, and the release record cites that run, its score and the commit it was measured at. Ordinary branch CI runs neither, so between releases treat the figures as a working measurement rather than a preserved claim.
 
 ## Evidence ceiling: three cross-implemented products, no field validation
 
@@ -50,7 +50,7 @@ Unchanged from prior releases: the viewer does not reproject between coordinate 
 
 ## Axis and compound-unit handling is correct but not yet uniform
 
-An explicit model spanning up-axis, horizontal unit, vertical unit and CRS now exists as `SpatialContext` (`src/geo/SpatialContext.ts`), but not every metric path consumes it yet, so an unusual combination can still be silently plausible where a caller reads the raw fields instead of the model. A box measurement is stored as axis-aligned min/max corners and throws on a genuinely tilted up vector rather than reporting the extent along the nearest axis. No scan the viewer sets can currently trigger that, so the refusal guards the contract rather than gating a feature.
+An explicit model spanning up-axis, horizontal unit, vertical unit and CRS now exists as `SpatialContext` (`src/geo/SpatialContext.ts`), but not every metric path consumes it yet, so an unusual combination can still be silently plausible where a caller reads the raw fields instead of the model. A box measurement is stored as axis-aligned min/max corners and throws on a genuinely tilted up vector rather than reporting the extent along the nearest axis. No scan the viewer loads can currently trigger that, so the refusal guards the contract rather than gating a feature.
 
 ## Compatibility fallback verified against a forced configuration, not every device
 

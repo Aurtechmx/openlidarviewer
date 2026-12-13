@@ -1,6 +1,6 @@
 # Known limitations: OpenLiDARViewer v0.6.7
 
-v0.6.7 is a licensing and engineering-hardening release. It changes the license to AGPL-3.0-only, hardens the read paths against malformed and oversized input, and adds out-of-core streaming for heavy local files and 3D Tiles implicit tiling. It also promotes five products to E4, taking the register from twelve to seventeen products at cross-implementation validation; each promotion is a cross-implementation check on frozen synthetic or analytic fixtures, not survey-grade accuracy, and no product reaches E5. Every limit below is inherited from `KNOWN_LIMITATIONS_v0.6.6.md` except where in this release's engineering or the five promotions changed the wording. The full inherited list is that file; the sections here restate the load-bearing limits and the boundary of the new engineering.
+v0.6.7 is a licensing and engineering-hardening release. It changes the license to AGPL-3.0-only, hardens the read paths against malformed and oversized input, and adds out-of-core streaming for heavy local files and 3D Tiles implicit tiling. It also promotes five products to E4, taking the register from twelve to seventeen products at cross-implementation validation; each promotion is a cross-implementation check on frozen synthetic or analytic fixtures, not survey-grade accuracy, and no product reaches E5. Every limit below is inherited from `KNOWN_LIMITATIONS_v0.6.6.md` except where this release's engineering or the five promotions changed the wording. The full inherited list is that file; the sections here restate the load-bearing limits and the boundary of the new engineering.
 
 ## Five promotions in this release, all cross-implementation on synthetic or analytic fixtures
 
@@ -18,7 +18,7 @@ Quadtree and octree implicit subtrees now open and stream. This is the implicit 
 
 One shared decoded-byte budget caps the LAZ chunk table, the LAZ chunks and windows, the LAS record batches, the COPC nodes and the out-of-core tiles together, so a malformed multi-gigabyte input is refused before it allocates past that budget. What this bounds is allocation from a hostile or truncated file. It is not a claim that every well-formed file within the budget decodes correctly, which is what the format conformance tests cover, and it does not change the numbers a good file produces.
 
-## Multi-layer mounting: enabled, with one precision refinement outstanding
+## Multi-layer mounting: enabled
 
 Physical multi-layer mounting is enabled. Two georeferenced layers that declare the same projected CRS mount into one shared project frame at their real separation, non-destructively, and each boundary recovers the world coordinate in the frame it names. For far-apart mounts the Float32 GPU residual grows with separation. It is bounded and refused past 1 mm by the mount-precision gate, so a placement that cannot hold a millimetre never mounts. Incompatible layers carry no placement and stay in their own frame.
 

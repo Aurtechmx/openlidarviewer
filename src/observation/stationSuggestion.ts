@@ -1,6 +1,6 @@
 /**
  * stationSuggestion.ts — `olv.observation.station-suggestion`
- * (docs/observatory/SPEC.md §5.6, OB-GAIN-04, OB-GAIN-06, OB-INV-05). Phase O10.
+ * (docs/observatory/methods.md, OB-GAIN-04, OB-GAIN-06, OB-INV-05). Phase O10.
  *
  * Greedy sequential selection over Coverage Gain candidates
  * (`coverageGain.ts`). After a station is picked, the voxels its planning

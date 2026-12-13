@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """OB-ST-01 state table, written independently of the viewer (analytic-truth).
 
-This is a second implementation of docs/observatory/SPEC.md SS2.2-SS2.4 and of
+This is a second implementation of docs/observatory/SPEC.md (as of tag v0.7.2) SS2.2-SS2.4 and of
 validation/protocols/observatory/OB-ST-THRESHOLDS.protocol.json's boundary
 rules, derived from those documents rather than from
 src/observation/stateTable.ts. It enumerates the bounded lattice described in

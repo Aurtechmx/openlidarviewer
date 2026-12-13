@@ -1,6 +1,6 @@
 /**
- * observatoryLedgerTraversal.test.ts — OB-LED-01..05 (docs/observatory/SPEC.md
- * §5.2, phase O4). F8 (against the frozen Python oracle), F9 (chunk order and
+ * observatoryLedgerTraversal.test.ts — OB-LED-01..05 (docs/observatory/methods.md
+ * phase O4). F8 (against the frozen Python oracle), F9 (chunk order and
  * partition count) and the budget-refusal test, phase O4's exit evidence.
  *
  * F9's worker-count axis is read as in-process PARTITION count (1, 2, 5), per

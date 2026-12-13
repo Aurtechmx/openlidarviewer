@@ -9,7 +9,7 @@ import type { ObservationState, SourceObservationRecord } from '../src/observati
 /**
  * OB-ST-01 exhaustive-lattice test. The lattice itself is enumerated once, in
  * Python, by validation/observatory/oracle/state_table.py (an independent
- * restatement of docs/observatory/SPEC.md §2.2-§2.4, not a transliteration of
+ * restatement of docs/observatory/methods.md, not a transliteration of
  * stateTable.ts) and frozen to the JSON this test reads. Replaying frozen,
  * fully-explicit rows means the two implementations are compared only on the
  * state they assign a given input, never on how the lattice was generated —

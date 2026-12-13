@@ -1,5 +1,5 @@
 /**
- * ceStrip.spec.ts — the scientific state strip (COMMUNITY_SPEC §9, CE-STRIP).
+ * ceStrip.spec.ts — the scientific state strip (docs/ux/PRINCIPLES.md).
  *
  * On four fixtures each fact is visible in the strip without hover:
  *   • unknown vertical: a UTM LAS with no vertical datum

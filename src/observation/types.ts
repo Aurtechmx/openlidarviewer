@@ -1,5 +1,5 @@
 /**
- * types.ts — Observation model vocabulary (docs/observatory/SPEC.md §2, §4 OB-INT-06).
+ * types.ts — Observation model vocabulary (docs/observatory/methods.md OB-INT-06).
  *
  * Pure data and pure helpers only: no DOM, `three` or `ui/` imports (OB-INT-01).
  * Nothing here reads a `PointCloud` or a raw `.positions` array. The ray builder

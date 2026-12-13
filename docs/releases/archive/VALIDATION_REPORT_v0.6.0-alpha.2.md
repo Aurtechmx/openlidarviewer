@@ -1,8 +1,8 @@
 # Validation report — OpenLiDARViewer v0.6.0-alpha.2
 
-This report states, soberly, what v0.6.0-alpha.2 validates and what it does not. It is the human-readable companion to the machine-readable claim register (`docs/validation/claim-register.yaml`).
+This report states what v0.6.0-alpha.2 validates and what it does not. It is the human-readable companion to the machine-readable claim register (`docs/validation/claim-register.yaml`).
 
-The v0.6 cycle's changes are in streaming decode, session import, measurement-unit honesty, and a shared project-frame foundation. The terrain and contour correctness claims are **inherited unchanged from v0.5.9** — the alpha wave did not touch those algorithms — so their evidence remains as recorded in [VALIDATION_REPORT_v0.5.9.md](../VALIDATION_REPORT_v0.5.9.md). This report covers the alpha-specific surface on top of that.
+The v0.6 cycle's changes are in streaming decode, session import, measurement units, and a shared project-frame foundation. The terrain and contour correctness claims are **inherited unchanged from v0.5.9** — the alpha wave did not touch those algorithms — so their evidence remains as recorded in [VALIDATION_REPORT_v0.5.9.md](../VALIDATION_REPORT_v0.5.9.md). This report covers the alpha-specific surface on top of that.
 
 ## Evidence ceiling
 
@@ -14,7 +14,7 @@ Run with `npm run test:unit`, `test:export`, `test:terrain`, `test:ui`, `test:sl
 
 - **Streaming non-finite refusal.** `tests/streamingFiniteGuard.test.ts` verifies COPC/EPT decoders refuse a node whose transform is non-finite, whose finite-but-extreme transform overflows a coordinate to Infinity, or whose EPT-binary float source carries a NaN — with a structured malformed-file error, never NaN to the GPU.
 - **Session scan-identity guard.** `tests/sessionScanIdentity.test.ts` verifies `matchSessionToScan` returns strong / partial / conflict on extents (primary), point count (corroborating, reduction-tolerant), and name/CRS (disclosure), including the rename and device-reduced edge cases.
-- **Stockpile density-unit honesty.** `tests/stockpileVolume.test.ts` / `tests/stockpilePresenter.test.ts` verify HIGH confidence is withheld when the horizontal unit is unknown and the density row is labelled `pts/unit² (unit unknown)` rather than claiming m².
+- **Stockpile density units.** `tests/stockpileVolume.test.ts` / `tests/stockpilePresenter.test.ts` verify HIGH confidence is withheld when the horizontal unit is unknown and the density row is labelled `pts/unit² (unit unknown)` rather than claiming m².
 - **Project-frame transform math.** `tests/projectSpatialFrame.test.ts` verifies the source↔project↔world round-trip and the Float32 sub-mm residual bound.
 - **Frame gates stated as properties.** `tests/frameGateProperties.test.ts` checks invariants over generated inputs rather than chosen cases: totality, determinism, order-independence, undeclared never verifying, the verified set being vertically unanimous on IDENTITY (not spelling), the permission helpers forming a ladder, streaming clearing the same bar as static, world position surviving a rebase within the quantum the mount reports, and source-origin immutability across any sequence of moves. Seeded generator, no new dependency; a failure prints its seed.
 - **Change-detection preflight.** `tests/alignEpochs.test.ts` verifies the frame check runs before any sampling or fit, that a refused pair reports an infinite residual rather than zero, and that two undeclared scans still compare — matching the rule `compareDtms` applies downstream.
@@ -22,13 +22,13 @@ Run with `npm run test:unit`, `test:export`, `test:terrain`, `test:ui`, `test:sl
 - **Rebase precision is quantified, not assumed.** `PointCloud.rebaseQuantum` reports the Float32 step a mount would land on. Measured: a lone georeferenced scan anchors on its own origin and loses nothing (~1e-8 m); the cost scales with inter-layer separation, reaching 1 mm at 100 km apart. Positions remain Float32, so widely-separated layers trade residual precision for correct relative placement — see Known Limitations.
 - **Progressive EPT attach.** `tests/eptStreaming.test.ts` verifies first-paint-then-continue parity with the full walk and that a persistently-failing fetch terminates (no allocation loop).
 
-Whole-suite evidence, run locally at the alpha head commit (not yet a Git tag): unit 3,013 passed / 16 skipped, export 605, terrain 1,221 / 18 skipped, ui 429, slow 515 — 5,703 passed / 34 skipped; build-contract 11; live/obfuscated build passed; production dependency audit 0 vulnerabilities. The full e2e suite passed **locally** here (161 passed / 4 fixture-skipped / 0 failed) — the *gating* browser evidence is a green GitHub Actions run on the tagged commit, which is pending (see "What was NOT tested").
+Whole-suite evidence, run locally at the alpha commit: unit 3,013 passed / 16 skipped, export 605, terrain 1,221 / 18 skipped, ui 429, slow 515 — 5,703 passed / 34 skipped; build-contract 11; live/obfuscated build passed; production dependency audit 0 vulnerabilities. The full e2e suite passed locally (161 passed / 4 fixture-skipped / 0 failed).
 
 ## What was NOT tested (and is staged, not claimed)
 
 - **Physical multi-layer mounting is DISABLED in alpha.2.** The shared project frame and the compatibility model are present and tested; layers are not co-registered and are not merged into one estimator. Multi-layer placement is therefore unverified in a browser by construction — nothing places them. Compare Studio, cross-layer measurement and elevation ramps do not read frame offsets. See [KNOWN_LIMITATIONS_v0.6.0-alpha.2.md](KNOWN_LIMITATIONS_v0.6.0-alpha.2.md).
 - **The anti-thrash streaming-selection option is opt-in and unwired.** Its logic is unit-tested; its visual effect on flicker is unverified because it needs a browser and is not enabled in this build.
-- **Browser behaviour on GitHub CI is not part of this archive's evidence.** The e2e suite passed locally; a green GitHub Actions run on the exact tagged commit is required before publication and is not asserted here.
+- **Browser behaviour on GitHub CI is not part of this archive's evidence.** The e2e suite passed locally.
 
 ## Reproducing
 

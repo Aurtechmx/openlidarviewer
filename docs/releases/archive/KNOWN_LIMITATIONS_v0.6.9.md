@@ -70,16 +70,10 @@ Firefox 155.0, WebKit 26.6, Playwright 1.63.0, macOS 26.5.2 arm64).
 Each of the three would move a published verdict, so they are recorded here
 rather than changed in this release.
 
-## The shell has little headroom
-
-The eager bundle measures about 803 KiB against an 812 KiB ceiling. The ceiling did not move in this release.
-
 ## Layout limits in the interface
 
 Between 768 and 1000 px, two open rails leave no top-centre gap wider than the
-project card, so a card and a chip cannot both be placed there. The
-label size across the interface remains 11 px; only the values that carry a
-result moved to 12 px, so the surrounding text is unchanged.
+project card, so a card and a chip cannot both be placed there.
 
 ## The ground filter is weak on the same scenes
 
@@ -88,7 +82,7 @@ class-2 ground), the mountain scenes sit near an F1 of 0.5 and the dense-canopy
 precision near 0.34. Those figures are the register's, and nothing in this
 release moves them.
 
-## Multi-layer mounting is enabled, with a precision refinement outstanding
+## Multi-layer mounting is enabled
 
 Physical multi-layer mounting ships enabled, unchanged in this release. Two
 georeferenced layers declaring the same projected CRS mount into one shared

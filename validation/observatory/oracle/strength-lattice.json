@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "description": "Hand-picked cases for docs/observatory/SPEC.md §2.5's five observation-strength components. Every direction is dyadic-exact (axis-aligned or a simple diagonal) so cross-implementation comparison needs only a small float tolerance, not exact-rational stepping.",
+  "description": "Hand-picked cases for docs/observatory/SPEC.md (as of tag v0.7.2) §2.5's five observation-strength components. Every direction is dyadic-exact (axis-aligned or a simple diagonal) so cross-implementation comparison needs only a small float tolerance, not exact-rational stepping.",
   "cases": [
     {
       "id": "single-source-single-direction",

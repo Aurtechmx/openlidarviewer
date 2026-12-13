@@ -481,7 +481,7 @@
       "installationMethod": "in-repository; run with the interpreter .python-version pins",
       "sourceRevision": null,
       "independenceNotes": [
-        "Written from docs/observatory/SPEC.md §2.2-§2.4 and validation/protocols/observatory/OB-ST-THRESHOLDS.protocol.json's boundary rules, not from src/observation/stateTable.ts. Not external validation: both are this project's own documents, so a shared misreading of SPEC would survive agreement between the two implementations. See this file's own module docstring."
+        "Written from docs/observatory/SPEC.md (as of tag v0.7.2) §2.2-§2.4 and validation/protocols/observatory/OB-ST-THRESHOLDS.protocol.json's boundary rules, not from src/observation/stateTable.ts. Not external validation: both are this project's own documents, so a shared misreading of SPEC would survive agreement between the two implementations. See this file's own module docstring."
       ],
       "limitations": [
         "Checks a pure classification function against a bounded, explicitly enumerated lattice of counter combinations (see state-table-lattice.json), not against any real scan.",
@@ -510,7 +510,7 @@
       "installationMethod": "in-repository; run with the interpreter .python-version pins",
       "sourceRevision": null,
       "independenceNotes": [
-        "Implements Amanatides & Woo (1987) 3D DDA traversal and slab-method AABB clipping directly from their published definitions, stepping in exact rational arithmetic (fractions.Fraction) rather than the floating-point the TypeScript traversal (docs/observatory/SPEC.md OB-LED-01, implemented starting phase O4) will use. The written tie rule for a ray exactly on a voxel face or corner is this oracle's own statement, not a transcription of any TypeScript code, since no TypeScript traversal exists yet.",
+        "Implements Amanatides & Woo (1987) 3D DDA traversal and slab-method AABB clipping directly from their published definitions, stepping in exact rational arithmetic (fractions.Fraction) rather than the floating-point the TypeScript traversal (docs/observatory/SPEC.md (as of tag v0.7.2) OB-LED-01, implemented starting phase O4) will use. The written tie rule for a ray exactly on a voxel face or corner is this oracle's own statement, not a transcription of any TypeScript code, since no TypeScript traversal exists yet.",
         "Shares its lineageGroup with olv-observatory-state-table-py for the reason stated on that entry."
       ],
       "limitations": [
@@ -539,7 +539,7 @@
       "installationMethod": "in-repository; run with the interpreter .python-version pins",
       "sourceRevision": null,
       "independenceNotes": [
-        "Written from docs/observatory/SPEC.md §2.4/§5.4's frontier definition directly, not from src/observation/shadowFrontier.ts. Not external validation: both are this project's own documents, so a shared misreading of SPEC would survive agreement between the two implementations. See this file's own module docstring.",
+        "Written from docs/observatory/SPEC.md (as of tag v0.7.2) §2.4/§5.4's frontier definition directly, not from src/observation/shadowFrontier.ts. Not external validation: both are this project's own documents, so a shared misreading of SPEC would survive agreement between the two implementations. See this file's own module docstring.",
         "Shares its lineageGroup with olv-observatory-state-table-py and olv-observatory-ray-aabb-traversal-py for the reason stated on the first of those entries."
       ],
       "limitations": [
@@ -568,7 +568,7 @@
       "installationMethod": "in-repository; run with the interpreter .python-version pins",
       "sourceRevision": null,
       "independenceNotes": [
-        "Written from docs/observatory/SPEC.md §2.5's five component definitions directly, not from src/observation/strength.ts. Not external validation: both are this project's own documents, so a shared misreading of SPEC §2.5 would survive agreement between the two implementations. See this file's own module docstring.",
+        "Written from docs/observatory/SPEC.md (as of tag v0.7.2) §2.5's five component definitions directly, not from src/observation/strength.ts. Not external validation: both are this project's own documents, so a shared misreading of SPEC §2.5 would survive agreement between the two implementations. See this file's own module docstring.",
         "Shares its lineageGroup with olv-observatory-state-table-py, olv-observatory-ray-aabb-traversal-py and olv-observatory-shadow-frontier-py for the reason stated on the first of those entries."
       ],
       "limitations": [
@@ -598,7 +598,7 @@
       "installationMethod": "in-repository; run with the interpreter .python-version pins",
       "sourceRevision": null,
       "independenceNotes": [
-        "Written from docs/observatory/SPEC.md §5.6 and docs/observatory/methods.md's coverage-gain and station-suggestion sections, not from src/observation/coverageGain.ts or stationSuggestion.ts. Traverses planning rays with ray_aabb_traversal.py's own slab clip and Amanatides & Woo traversal in exact rational arithmetic, and sums the gain terms as fractions. Not external validation: both implementations follow this project's own SPEC, so a shared misreading would survive agreement.",
+        "Written from docs/observatory/SPEC.md (as of tag v0.7.2) §5.6 and docs/observatory/methods.md's coverage-gain and station-suggestion sections, not from src/observation/coverageGain.ts or stationSuggestion.ts. Traverses planning rays with ray_aabb_traversal.py's own slab clip and Amanatides & Woo traversal in exact rational arithmetic, and sums the gain terms as fractions. Not external validation: both implementations follow this project's own SPEC, so a shared misreading would survive agreement.",
         "Shares its lineageGroup with olv-observatory-state-table-py, olv-observatory-ray-aabb-traversal-py, olv-observatory-shadow-frontier-py and olv-observatory-strength-py for the reason stated on the first of those entries."
       ],
       "limitations": [

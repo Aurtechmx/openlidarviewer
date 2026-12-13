@@ -1,6 +1,6 @@
 # Known limitations — OpenLiDARViewer v0.6.0-alpha.1
 
-This is an alpha for evaluation. The items below are known and deliberate — recorded here rather than hidden, in keeping with the project's honesty contract.
+This is an alpha for evaluation. The items below are known and deliberate.
 
 ## Shared project frame is a foundation, not an active system
 

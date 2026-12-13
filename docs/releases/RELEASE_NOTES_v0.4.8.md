@@ -26,7 +26,7 @@ uploaded.
   the result toast, so a derived classification reads as "trust this a lot" or
   "rough visual aid" rather than landing unqualified. Confidence drops on sparse,
   void-ridden, or coarse-grid scans — exactly when a heuristic is least reliable.
-- **Void-honest heights** — the classifier fabricates a bare-earth surface inside
+- **Void-aware heights** — the classifier fabricates a bare-earth surface inside
   data gaps to keep the math finite, but it no longer pretends that surface is
   real: a tall point whose height rests mostly on hole-filled void is left
   **Unclassified** rather than guessed, and the run raises a plain warning naming
@@ -50,7 +50,7 @@ uploaded.
   visible. The recipe stays additive: older sessions load unchanged, and a
   session with no filter behaves as before.
 
-## Honesty
+## Disclosure
 
 - A scan that already carries a real producer classification (any ASPRS class ≥
   2) is **left untouched** — Classify never overwrites a surveyor's classes. The
@@ -86,7 +86,7 @@ uploaded.
   check, the bucket partition check, and all four test buckets.
 - Tested cores without an interface yet: a measurement → GeoJSON/CSV serializer, a
   two-epoch DTM change-detection engine (with Level-of-Detection thresholding and
-  co-registration honesty flags), an axis-aligned clipping-box region core, and a
+  co-registration flags), an axis-aligned clipping-box region core, and a
   breadth-first full-cloud sampling planner. None is reachable from the interface in this release.
 
 Derived classification is a geometry-and-colour heuristic for visual inspection

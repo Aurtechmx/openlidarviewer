@@ -1,6 +1,6 @@
 /**
  * runRecord.ts — the record one Observatory evidence run leaves behind
- * (docs/observatory/SPEC.md §4 OB-INT-05, phase O7).
+ * (docs/observatory/methods.md OB-INT-05, phase O7).
  *
  * Follows `src/simulation/simulationRunRecord.ts`'s own pattern (source,
  * basis, model id and version, input digest, SHA-256 over canonical JSON)

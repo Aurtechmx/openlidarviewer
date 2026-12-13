@@ -425,7 +425,7 @@
       "why": "OB-SES-01's session commit gate (commitObservationSession, wiring the existing observationFreshnessBreach into an actual commit path for the first time) and rerun-digest check (verifyObservationRerun), tested against F14 (ROI changed mid-run refuses with reason 'roi'). Phase O7. No production module calls it yet: nothing in the production graph holds a live ObservationFreshnessStamp to commit against, which needs a coordinator (O9).",
       "graduation": "Reachable when a coordinator (O9) commits a real run's session against a live freshness stamp and offers a rerun on reload.",
       "review": "2027-03-31",
-      "declaredIn": "docs/observatory/SPEC.md"
+      "declaredIn": "docs/observatory/methods.md"
     },
     {
       "path": "src/render/observation/observationColorModes.ts",
@@ -433,7 +433,7 @@
       "why": "OB-PR-01's per-point colour builder (buildObservationPointColors: observationState/observationStrength/observationHitFraction over a cloud's own positions and a classified field), pure and unit-tested including an OB-INV-06 digest-stability check (phase O8). No production module calls it yet: nothing in the production graph holds a resident cloud paired with a live classified field to colour, which needs a coordinator (O9).",
       "graduation": "Reachable when a coordinator (O9) calls it for a real resident cloud against a real field version.",
       "review": "2027-03-31",
-      "declaredIn": "docs/observatory/SPEC.md"
+      "declaredIn": "docs/observatory/methods.md"
     },
     {
       "path": "src/render/observation/ObservationPointOverlay.ts",
@@ -441,7 +441,7 @@
       "why": "OB-PR-01's per-point presentation overlay: a standalone THREE.Points object (never the scan's own render mesh) whose position attribute is built once and whose colour attribute alone is replaced per field version, tested for the no-geometry-rebuild guarantee (phase O8). No `lazyChunks.ts` loader exists for it yet: an unreferenced loader is dead code the bundler drops before emitting a chunk, which trips `olv-chunk-emission-guard` (learned during this phase). Adding that loader is deferred to the coordinator (O9), which will call it from a real mount and can register `lazyChunks.ts`'s Flow-Pulse-style invalidator for scan close, CRS change and reclassification in the same change.",
       "graduation": "Reachable when a coordinator (O9) adds a called `lazyChunks.ts` loader and mounts it on a real resident cloud.",
       "review": "2027-03-31",
-      "declaredIn": "docs/observatory/SPEC.md"
+      "declaredIn": "docs/observatory/methods.md"
     }
   ]
 }

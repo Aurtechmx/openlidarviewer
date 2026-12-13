@@ -886,7 +886,7 @@ export function invalidateTerrainAccessOverlay(): void {
 
 /**
  * The Observatory panel (Sources/Evidence/Shadow/Planning/Record, SPEC
- * docs/observatory/SPEC.md OB-UI-01) and its runner. Opened only from the
+ * docs/observatory/methods.md OB-UI-01) and its runner. Opened only from the
  * command palette, so it stays out of the startup shell (O9's exit evidence
  * names one lazy chunk).
  */

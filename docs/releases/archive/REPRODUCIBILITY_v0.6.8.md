@@ -4,7 +4,7 @@ The version-agnostic toolchain, pinning, and method are in [REPRODUCIBILITY.md](
 
 ## Validation baseline
 
-The frozen validation snapshot under `validation/snapshot/` is the 0.6.2 validation baseline, carried forward. 0.6.3 through 0.6.8 added features and evidence but did not re-run the cross-platform portability workflow or the defect-registry run, so the snapshot's defect registry, portability record (`docs/validation/evidence/portability-v0.6.2/`), and build-identity are the 0.6.2 ones, unchanged because the runs that would refresh them were not repeated. Its checks still hold on its own bytes; it is a baseline this release inherits, not a fresh 0.6.8 run. v0.6.8 promotes no claim, so no new study feeds this inherited baseline either. The register stands at 17 products at E4 and none at E5, unchanged (see `VALIDATION_REPORT_v0.6.8.md`).
+The frozen validation snapshot under `validation/snapshot/` is the 0.6.2 validation baseline, carried forward. 0.6.3 through 0.6.8 added features and evidence but did not re-run the cross-platform portability workflow or the defect-registry run, so the snapshot's defect registry, portability record (`docs/validation/evidence/portability-v0.6.2/`), and build-identity are the 0.6.2 ones, unchanged. Its checks still hold on its own bytes; it is a baseline this release inherits, not a fresh 0.6.8 run. v0.6.8 promotes no claim, so no new study feeds this inherited baseline either. The register stands at 17 products at E4 and none at E5, unchanged (see `VALIDATION_REPORT_v0.6.8.md`).
 
 ## Toolchain
 
@@ -26,7 +26,7 @@ The figures published for this release come from release mode. Development mode 
 
 Only a gate run should be quoted, and only a passing one refreshes evidence, so a failing gate cannot refresh the figures it failed to earn. `npm run test:release:tag` is not a gate run: it chains the static stage and the full Playwright suite directly, printing no `GATE EXIT:` line, writing no `release/gate.log` and regenerating no evidence.
 
-Every test count in these documents is read out of that evidence file and checked by `npm run lint:evidence`. Do not type the numbers in.
+Every test count in these documents is read out of that evidence file and checked by `npm run lint:evidence`.
 
 Take the exit status from the `GATE EXIT:` line, not from the last lines of output. Piping the gate into `tee` or `tail` reports the exit code of `tee`, which is essentially always 0, and the summary above it can read entirely green while the run failed. The line is written once, at the end, after every stage has reported. Read it, and nothing else, for the pass or fail verdict.
 

@@ -37,7 +37,7 @@ export type MethodCategory =
   | 'density'
   /** A declared model applied to a measured product, producing a simulated result. */
   | 'simulation'
-  /** Ray-and-voxel scanner-visibility evidence (Observatory, docs/observatory/SPEC.md). */
+  /** Ray-and-voxel scanner-visibility evidence (Observatory, docs/observatory/methods.md). */
   | 'observation'
   /** Bounds on numerical error in how the viewer represents or draws coordinates. */
   | 'precision'
@@ -1009,7 +1009,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   ),
   // The seven ids below are registered EARLY, before their methods exist,
   // under the maintainer's Observatory decision-rule approval
-  // (docs/observatory/SPEC.md §4 OB-INT-04; validation/protocols/v070-decision-rules.md).
+  // (docs/observatory/methods.md OB-INT-04; validation/protocols/v070-decision-rules.md).
   // Reserving the id and version-1 now means a later phase's first commit
   // cannot collide with a name or number someone already used informally.
   // Every summary below says plainly whether the method has code behind it
@@ -1049,7 +1049,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'observation states is implemented and tested against an independent oracle over 7,504 preregistered ' +
       'lattice rows (phase O1). It is not yet reachable from a live scene: nothing in the production graph ' +
       'builds an evidence ledger to call it with, which needs the ray builder and traversal (O3/O4).',
-    'Internal composition of the state-transition rules (docs/observatory/SPEC.md §2.2-§2.4); no single source method.',
+    'Internal composition of the state-transition rules (docs/observatory/methods.md); no single source method.',
     'src/observation/stateTable.ts',
   ),
   'olv.observation.strength': observationMethod(
@@ -1062,7 +1062,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       "same clip/DDA/hit-window primitives the O4 ledger traversal uses. incidence's normal is the smallest-eigenvalue eigenvector " +
       "of the resident points' covariance (fitNormalFromResidentPoints, in incidence.ts, shared with Coverage Gain) or supplied directly. Not yet wired into a run record " +
       "or any presentation surface (O7/O9).",
-    'Internal composition of the strength components (docs/observatory/SPEC.md §2.5); no single source method.',
+    'Internal composition of the strength components (docs/observatory/methods.md); no single source method.',
     'src/observation/strength.ts',
   ),
   'olv.observation.shadow-frontier': observationMethod(

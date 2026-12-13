@@ -1,6 +1,6 @@
 /**
- * ledger.ts — voxel evidence ledger storage and traversal (docs/observatory/SPEC.md
- * §5.2, OB-LED-01..05). Phase O4.
+ * ledger.ts — voxel evidence ledger storage and traversal (docs/observatory/methods.md
+ * OB-LED-01..05). Phase O4.
  *
  * Implements the 3D DDA traversal (Amanatides & Woo, 1987), the domain/voxel
  * key packing, the declared work-budget checks (OB-LED-03/04) and the

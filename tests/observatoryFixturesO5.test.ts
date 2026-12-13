@@ -1,6 +1,6 @@
 /**
  * observatoryFixturesO5.test.ts — Observatory phase O5's own exit evidence
- * (docs/observatory/SPEC.md §9.1: F1-F7, F17) plus the shadow-frontier
+ * (docs/observatory/methods.md: F1-F7, F17) plus the shadow-frontier
  * oracle agreement (§9.2).
  *
  * `deriveObservationState` (`stateTable.ts`) was built and exhaustively

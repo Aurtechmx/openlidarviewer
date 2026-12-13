@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * generate-observatory-fixtures.mjs — deterministic analytic scenes for
- * Observatory (docs/observatory/SPEC.md §9.1), at the level O1 needs: F1's
+ * Observatory (docs/observatory/methods.md), at the level O1 needs: F1's
  * geometry (consumed starting the ray builder, O3) and F8's DDA cases
  * (consumed by validation/observatory/oracle/ray_aabb_traversal.py now, and
  * by the TypeScript DDA itself starting O4).
@@ -128,7 +128,7 @@ export function buildF8Cases() {
  * F5: a PTX-shaped grid whose top row is `0 0 0` sky samples (SPEC §9.1,
  * O3's ray-level slice). Ray-level pass condition: a sky cell's ray is a
  * returned ray with `NaN` range, never a not-read ray and never "no ray"
- * (`docs/observatory/SPEC.md` OB-RAY-01, `NO_RETURN` gives a no-return ray).
+ * (docs/observatory/methods.md OB-RAY-01, `NO_RETURN` gives a no-return ray).
  */
 export function buildF5Scene() {
   return {
@@ -288,7 +288,7 @@ export function buildF7Scene() {
 }
 
 /**
- * F11/F12 (docs/observatory/SPEC.md §9.1): Coverage Gain over F1's wall and
+ * F11/F12 (docs/observatory/methods.md): Coverage Gain over F1's wall and
  * room, declared as a classified field rather than traversed, so the scoring
  * oracle (`validation/observatory/oracle/coverage_gain.py`) and the
  * TypeScript scorer read the same states without either depending on the

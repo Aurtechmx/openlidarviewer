@@ -48,7 +48,7 @@ The limits of both are the fixtures. The profile clouds are synthetic and hold e
 
 Whole-suite evidence for this release comes from the release-mode gate run at the tagged commit, with an exit marker per blocking stage in the shipped `gate.log`. The authoritative record is the release asset `test-evidence-v0.6.6.json`; its SHA-256 is in `SHA256SUMS`, and `release-manifest-v0.6.6.json` binds the tag to the full 40-character commit and to every artifact hash, which `npm run release:verify` walks. Published totals are read from `docs/validation/test-evidence.json` rather than entered by hand, and `npm run lint:evidence` checks the documents against it.
 
-The promoted grades are covered by the recompute-and-compare tests above, by the study manifests the study verifier walks (`npm run validation:study:verify`), and by the reference-slot honesty tests (`tests/crossCheck.test.ts`, `tests/crossImplementationManifest.test.ts`) that pin which slots are supplied and confirm the rest stay pending.
+The promoted grades are covered by the recompute-and-compare tests above, by the study manifests the study verifier walks (`npm run validation:study:verify`), and by the reference-slot tests (`tests/crossCheck.test.ts`, `tests/crossImplementationManifest.test.ts`) that pin which slots are supplied and confirm the rest stay pending.
 
 ## What was NOT tested (and is not claimed)
 

@@ -1,6 +1,6 @@
 /**
  * strength.ts — observation-strength component computation
- * (docs/observatory/SPEC.md §2.5, §5.5, OB-STR-01..02). Phase O6.
+ * (docs/observatory/methods.md, OB-STR-01..02). Phase O6.
  *
  * `olv.observation.strength`. Computes the five bounded components §2.5
  * names for a `SURFACE` voxel, from the same evidence the ledger (O4) and

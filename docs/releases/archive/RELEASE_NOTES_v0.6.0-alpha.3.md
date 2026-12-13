@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.6.0-alpha.3
 
-A refinement and release-hardening cut. Open alpha.3 next to alpha.2 and the viewer looks and moves the same: no rendering or navigation behaviour changed in this cut. What changed is underneath. Two exports stopped stating things that were not true, more of the two largest files became testable, and the release process was rebuilt so the published source, evidence, manifest and packaged artifacts all point back to the same tagged revision.
+A refinement and release-hardening cut. Open alpha.3 next to alpha.2 and the viewer looks and moves the same: no rendering or navigation behaviour changed in this cut. What changed is underneath. Two exports stopped stating things that were not true, and the release process was rebuilt so the published source, evidence, manifest and packaged artifacts all point back to the same tagged revision.
 
 This is still a pre-release for evaluation. Interfaces and internals may change before v0.6.0, so pin the exact tag if you depend on current behaviour.
 
@@ -19,8 +19,6 @@ Nothing in this cut changes navigation. The two fixes that made movement steadie
 Opening a COPC used to make every refining region pulse. That was replaced with an opaque per-point dissolve. No transparency, no depth sorting, and eye-dome lighting stays exact. Dragging the camera also ran a GPU pick every frame for the live probe readout; that is skipped while a drag is active.
 
 Flicker at the streaming budget boundary is not fixed. An anti-thrash option that keeps resident nodes sticky exists in the budget selector and is unit-tested, but it is opt-in and not wired into the live scheduler. Some pulsing at the boundary may remain in this build.
-
-The frame decision itself did become testable this cut. Whether the loop draws a given frame, which was a private method reading the clock directly, is now a module that takes the clock as an argument, with tests over the holdover-expiry boundary, the idle heartbeat and the priority order between the reasons to draw. Behaviour is preserved.
 
 ## Runtime validation
 
@@ -74,7 +72,6 @@ Most of it is invisible once the viewer loads. Its value is that a published rel
 
 * Point-cloud text exports disclose when the written file is a sample of the source rather than the whole scan.
 * The classification report row states coverage instead of channel presence, so an unclassified file no longer reads as classified.
-
 * Strict packaging requires authoritative evidence whose version, tag and commit match `HEAD`.
 * Release artifacts are handed between CI jobs through one flat payload instead of mixed directory layouts.
 * All mandatory release stages are recorded in the canonical gate output, so a green exit can no longer mean that only the static gate ran.
@@ -137,4 +134,3 @@ Cite OpenLiDARViewer with the metadata in `CITATION.cff`:
 Live demo: [lidar.aurtech.mx](https://lidar.aurtech.mx/)
 GitHub: [Aurtechmx/openlidarviewer](https://github.com/Aurtechmx/openlidarviewer)
 
-Open Source • Open Data • Open Exploration

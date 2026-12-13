@@ -1,6 +1,6 @@
 /**
- * observationField.ts — OB-ST-01 wired to a real ledger (docs/observatory/SPEC.md
- * §2, §5.3, phase O5).
+ * observationField.ts — OB-ST-01 wired to a real ledger (docs/observatory/methods.md
+ * phase O5).
  *
  * `stateTable.ts`'s `deriveObservationState` (O1) is a pure function of a
  * per-voxel `SourceObservationRecord[]` plus `insideDomain`. Nothing before

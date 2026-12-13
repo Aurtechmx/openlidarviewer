@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.6.9
 
-v0.6.9 changes how a stockpile volume is computed, opens a local LAZ file progressively instead of after a full decode, keeps a terrain core on the device across a reopen.
+v0.6.9 changes how a stockpile volume is computed, opens a local LAZ file progressively instead of after a full decode, and keeps a terrain core on the device across a reopen.
 
 One measurement method changed. No product changed evidence level. The register holds 34 claims, 2 at E1, 6 at E2, 9 at E3 and 17 at E4, none at E5.
 
@@ -30,7 +30,7 @@ Measured figures for the open path are recorded in `docs/validation/local-laz-op
 
 A computed TerrainCore is persisted to the Origin Private File System and restored when the same analysis is asked for again. The key is the identity of the analysed input, not of the file: a SHA-256 over the analysed positions, a SHA-256 over the classification, the core parameters, and the method generation. Any mismatch recomputes. Only cores that took at least a second to compute are persisted, and the store is bounded to 512 MiB by least-recent use.
 
-`docs/validation/terrain-core-opfs-restore-baseline.json` records the benchmark, taken on Chromium against real OPFS at revision c14cc2c1 plus the benchmark commit: fresh compute of 6.6 s, 6.2 s and 9.4 s against restore medians of 24 ms, 62 ms and 96 ms at 100k, 500k and 1M points, with byte-identical grids. `docs/terrain-intelligence.md` describes the cache.
+`docs/validation/terrain-core-opfs-restore-baseline.json` records the benchmark, taken on Chromium against real OPFS at revision c14cc2c1: fresh compute of 6.6 s, 6.2 s and 9.4 s against restore medians of 24 ms, 62 ms and 96 ms at 100k, 500k and 1M points, with byte-identical grids. `docs/terrain-intelligence.md` describes the cache.
 
 ## Work that cannot run on the main thread refuses
 

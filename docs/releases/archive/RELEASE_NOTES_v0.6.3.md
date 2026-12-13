@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.6.3
 
-v0.6.3 is a correction and platform-parity release. It corrects defects in the viewer, its calculations and its Windows behaviour, hardens how a scan loads and how a second scan opens, adds a ground-classification comparison against PDAL, and lands the first half of a streaming-performance change that stays off until browser evidence supports enabling it. The measured figures in this document come from the release-mode gate run at the tagged commit.
+v0.6.3 is a correction and platform-parity release. It corrects defects in the viewer, its calculations and its Windows behaviour, hardens how a scan loads and how a second scan opens, adds a ground-classification comparison against PDAL, and lands the first half of a streaming-performance change that is off by default. The measured figures in this document come from the release-mode gate run at the tagged commit.
 
 OpenLiDARViewer remains browser-native and local-first: local files stay on the user's device, and no account is required.
 

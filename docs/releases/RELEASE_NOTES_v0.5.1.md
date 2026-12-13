@@ -1,10 +1,10 @@
 # OpenLiDARViewer v0.5.1
 
-A point release on the v0.5 line: an auditable confidence band on lasso volumes,
+A point release on the v0.5 line: a confidence band with its terms shown on lasso volumes,
 hand editing of the classification, and a verifiable integrity report on export.
 Still browser-native and local-first. Nothing is uploaded.
 
-## Measure with an auditable band
+## Measure with a confidence band
 
 Stockpile and earthworks volumes drawn with the lasso now report a ± confidence
 band. The band combines two sources of error: the point sampling, and a
@@ -51,7 +51,7 @@ so noise never reads as a confident gain or loss.
 - **Imported render state is range-checked.** A point size or field of view read
   from a saved session is clamped to a sane range, so a corrupted session file
   cannot load the viewer into an unusable display.
-- **Stockpile base-plane honesty.** Base uncertainty now models the systematic
+- **Stockpile base-plane uncertainty.** Base uncertainty now models the systematic
   mis-fit of a flat base under sloped ground, not just point scatter.
 
 The confidence figures and quality grades describe the delivered data; they are

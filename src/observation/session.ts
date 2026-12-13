@@ -1,6 +1,6 @@
 /**
  * session.ts — OB-SES-01: the Observatory session record and its commit gate
- * (docs/observatory/SPEC.md §8, phase O7).
+ * (docs/observatory/methods.md, phase O7).
  *
  * "A session stores the parameters and the fieldDigest, not the field. On
  * reload it offers a rerun, and marks the result current only when the rerun
