@@ -3615,8 +3615,8 @@ onboarding tour.
 - Georeferenced ortho export. On a scan with a known CRS and world origin,
   the Studio's "View capture" (Orthographic RGB) button now renders a true
   top-down orthographic frame of the full footprint and downloads it as a
-  small ZIP — the PNG plus a `.pgw` world file and a `.prj` — that QGIS and
-  ArcGIS place exactly. The framed render is the only raster an affine
+  small ZIP — the PNG plus a `.pgw` world file and a `.prj` — that GIS
+  software places exactly. The framed render is the only raster an affine
   world file can describe, so the perspective view capture is
   never given one: scans without a CRS or origin, multi-cloud sessions
   with conflicting frames, and class-filtered exports (whose caveat banner
@@ -3975,8 +3975,8 @@ A correctness and hardening release.
   (.tif), with a .prj CRS sidecar when known and a metadata README (CRS,
   vertical datum, cell size, units, RMSEz / NVA / VVA, USGS Quality Level, and
   coverage). GeoTIFF carries its CRS by EPSG GeoKeys and a north-up
-  ModelTiepoint, so it drops straight into QGIS / ArcGIS / GDAL. The raster
-  writers ride a lazy chunk, and the export stays available even when the
+  ModelTiepoint, so GIS software places it directly. The raster writers ride
+  a lazy chunk, and the export stays available even when the
   contour quality gate would block the vector exports.
 - An "Analyse" button in the tool dock toggles the terrain analysis panel, so
   it can always be re-opened after it's closed — including when selecting the

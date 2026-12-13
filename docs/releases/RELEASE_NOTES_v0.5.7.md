@@ -42,7 +42,7 @@ profile headline. Every value sits under an explicit "Declared by the file — n
 verified" qualifier and is shown verbatim. Nothing on this card is inferred, and
 when the file declares it is not survey grade, the card says so.
 
-The glTF `asset.generator` stamp (Polycam, Scaniverse, RealityKit, and similar)
+The glTF `asset.generator` stamp written by phone capture apps
 and a texture/material presence flag are now read on load and feed the display
 profile, so a textured handheld capture is recognised as a capture rather than a
 bare CAD mesh.
