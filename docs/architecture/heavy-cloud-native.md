@@ -28,13 +28,13 @@ Chunked readers                       src/io/heavy/
   └─ lazChunkTable     LAZ: native chunk-table decode → independent chunks
   │        each chunk decodes in parallel across a worker pool
   ▼
-OlvOocIndexer                         (phase 1)
+OlvOocIndexer
   │  two-pass octree bucketing, spilling node buffers to OPFS
   ▼
-OLV Tile Store                        (phase 2)
+OLV Tile Store
   │  manifest + plaintext hierarchy + per-node tiles, in OPFS
   ▼
-OlvTileSource                         (phase 3)
+OlvTileSource
   │  a RangeSource-backed peer of CopcSource / EPT
   ▼
 Existing streaming engine             (unchanged)
@@ -76,11 +76,9 @@ Pointwise-compressed LAZ (compressor 1, written by pre-2011 tools) has no
 chunk table and takes the whole-file path, as do files whose chunk-table offset
 is the `-1` sentinel (an interrupted writer).
 
-## Performance target
+## Decode performance
 
-The goal for chunked LAZ on a multi-core device is to decode faster than any
-available loader for the same file, as measured rather than asserted. The
-`loaderComparison` suite (`npm run benchmark:loaders`,
+The `loaderComparison` suite (`npm run benchmark:loaders`,
 `benchmarks/runner/loaderComparison.ts`) writes a hashed, host-stamped,
 `benchmark:verify`-checked result tree and times OLV's `loadLas` against
 loaders.gl's LASLoader on identical, in-repo-generated LAS files;
@@ -109,23 +107,23 @@ For uncompressed LAS, decode is close to a memcpy and every loader is
 I/O-bound, so the benefit is bounded memory and progressive paint rather than
 a large multiplier. The benchmark reports the two formats separately.
 
-## Components
+## Modules
 
-- Phase 0: `src/io/heavy/`: native arithmetic decoder (chunk-table subset), LAZ chunk-table parser and sliced LAS batch reader, all over `RangeSource` and all Node-testable.
-- Phase 1: `OlvOocIndexer`: two-pass out-of-core octree build (bounds and histogram pass, bucketing pass), with node buffers spilled to OPFS.
-- Phase 2: OLV Tile Store: OPFS layout with a manifest, a plaintext hierarchy and per-node tiles in the store's own binary framing.
-- Phase 3: `OlvTileSource` and an OPFS-directory `RangeSource`; `loadPlan` routes over-ceiling plain files to build-then-stream.
-- Phase 4 is not built: a LAZ encoder for single-file `.copc.laz` output from the Tile Store.
+- `src/io/heavy/`: native arithmetic decoder (chunk-table subset), LAZ chunk-table parser and sliced LAS batch reader, all over `RangeSource` and all Node-testable.
+- `OlvOocIndexer`: two-pass out-of-core octree build (bounds and histogram pass, bucketing pass), with node buffers spilled to OPFS.
+- OLV Tile Store: OPFS layout with a manifest, a plaintext hierarchy and per-node tiles in the store's own binary framing.
+- `OlvTileSource` and an OPFS-directory `RangeSource`; `loadPlan` routes over-ceiling plain files to build-then-stream.
+- A LAZ encoder for single-file `.copc.laz` output from the Tile Store is not built.
 
 ## Status
 
-Phases 0 to 3 are built as libraries and tested in Node against a memory spill
+These modules are built as libraries and tested in Node against a memory spill
 store: the chunk readers, the indexer, the tile store and its parsers, the tile
 decoder, `buildTileStoreFromLas`, and `OlvTileSource`. `loadPlan` sets
 `buildThenStream` for an uncompressed LAS whose whole-file buffer would exceed
 the memory ceiling.
 
-In the browser, phase 3 is wired for uncompressed LAS. `src/app/openScan.ts`
+In the browser, the tile source is wired for uncompressed LAS. `src/app/openScan.ts`
 calls `openLocalHeavyLas`, which reads only the header and acts on the plan's
 `buildThenStream` verdict. It runs `storagePreflight` and dispatches the index
 build to `localOocIndexerWorker`, which wraps the `File` in a
@@ -154,7 +152,7 @@ Risks). Multi-GB loads have not been measured in the browser. The
 worker message boundary, real OPFS and real streaming attach run only in the
 browser; Node coverage stops at the fake interfaces.
 
-Phase 0 is independently useful: chunk-parallel decode speeds up in-memory
+The chunked readers are useful on their own: chunk-parallel decode speeds up in-memory
 loads (every chunk still decodes, on all cores), and the sliced LAS reader
 removes the 2 GB limit for stride viewing without the indexer.
 
@@ -171,10 +169,10 @@ removes the 2 GB limit for stride viewing without the indexer.
 
 ## Risks
 
-- OPFS footprint (phases 1 and 2): uncompressed tiles cost ~30 B/point on
+- OPFS footprint: uncompressed tiles cost ~30 B/point on
   disk, so a 500 M-point cloud needs ~15 GB free. The indexer checks available
   quota before starting and reports the requirement.
-- Two-pass build time (phase 1): the indexer reads the file twice, which for
+- Two-pass build time: the indexer reads the file twice, which for
   LAZ means two decompression passes, both chunk-parallel. The build shows
   progress and cancels cleanly. Its OPFS store is a persistent local cache: a
   later open of the same source reuses the built index after a
@@ -182,9 +180,7 @@ removes the 2 GB limit for stride viewing without the indexer.
   browser or user may clear origin-private storage, and the indexer evicts
   least-recently-used stores past a soft byte cap), so caches do not
   accumulate without bound.
-- Native decoder conformance (phase 0): the round-trip test checks the decoder
+- Native decoder conformance: the round-trip test checks the decoder
   against its own mirror encoder, which cannot catch a misreading of the
   laszip stream format shared by both. The invariant checks catch gross
-  divergence on any real file at open time, and the phase-0 gate includes a
-  conformance run against files written by mainstream laszip tooling before
-  the fast path is enabled by default.
+  divergence on any real file at open time.

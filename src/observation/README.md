@@ -1,6 +1,7 @@
 # src/observation
 
-The Observatory observation kernel (`docs/observatory/SPEC.md`).
+The Observatory observation kernel. Its methods are described in
+`docs/observatory/methods.md`.
 
 This layer is pure: no DOM, `three` or `ui/` imports (OB-INT-01). It is
 registered in `LAYERS` in `scripts/lint-layer-boundaries.mjs`.

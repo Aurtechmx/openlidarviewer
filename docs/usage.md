@@ -178,7 +178,7 @@ Apply profile and Find route work in the background with Cancel. A cancelled sea
 
 Choose Terrain and run the analysis. The viewer classifies the ground, builds a bare-earth surface (a DTM), and grades how trustworthy that surface is across the site. After a run the Terrain page leads with the verdict and Make contours, which opens Contour Studio. Below it, Why? holds the processing stages, each product's verdict and the quality checks; Evidence holds the detailed figures and the surface models; Method holds the scan-type override.
 
-Contours, drawn into the scene as their own layer, at the interval the analysis judges this surface can support. On a streamed COPC or EPT scan they are drawn from the nodes loaded when the analysis ran and are not redrawn as more arrive; a note under Contours in 3D says when only the streamed-in part was analysed. Contours has its own page under Terrain, with Contour Studio and the layer controls.
+Contours are drawn into the scene as their own layer, at the interval the analysis judges this surface can support. On a streamed COPC or EPT scan they are drawn from the nodes loaded when the analysis ran and are not redrawn as more arrive; a note under Contours in 3D says when only the streamed-in part was analysed. Contours has its own page under Terrain, with Contour Studio and the layer controls.
 
 The grade reports gaps. A scan that only measured part of the ground says so, and the filled-in areas are not graded as survey quality.
 
@@ -303,7 +303,7 @@ Once a run has drawn an overlay in the 3D view, a Created layers list on the Dat
 
 Two kinds of point are treated apart. A point with the LAS Withheld flag is shown and exported with its flag intact, but terrain analysis, profiles, the volume tools and the Scan Report's extent, density and spacing leave it out and say how many. Points in the noise classes 7 and 18 are left out of the volume tools and the elevation comparison, which state how many, and a Height that includes them says "(includes noise classes 7 and 18)". Overlap-flagged points are never left out. The Scan Report's Density and Spacing are worked out over the bounding box of the points and say "(bounding-box estimate)", so a diagonal strip or coverage with gaps reads sparser than it is.
 
-To correct classes by hand, open Fix by hand and pick a class under Change to. Then press Draw to reclassify and draw around the points to change. On a scan with no classes, run Auto-classify scan first. The list holds the classes the scan's LAS point format defines; a PLY, XYZ or E57 scan is offered the classes every LAS format shares. Only change points that are limits the edit to one class, so the ground and trees inside the shape keep theirs. Keep drawing (on by default on touch devices) lets you draw several shapes in a row. Esc or Cancel on the tool pill stops. Undo and Redo say how many points moved, and your source file is never modified.
+To correct classes by hand, open Fix by hand and pick a class under Change to. Then press Draw to reclassify and draw around the points to change. On a scan with no classes, run Auto-classify scan first. The list holds the classes the scan's LAS point format defines; a PLY, XYZ or E57 scan is offered the classes every LAS format shares. "Only change points that are" limits the edit to one class, so the ground and trees inside the shape keep theirs. Keep drawing (on by default on touch devices) lets you draw several shapes in a row. Esc or Cancel on the tool pill stops. Undo and Redo say how many points moved, and your source file is never modified.
 
 To replace the file's classes, press Clear classes at the end of Fix by hand. Every point becomes class 1 (Unclassified) in the viewer; the file on disk keeps its classes. A note offers Undo and Restore earlier classes. Auto-classify scan then runs on the cleared scan.
 
@@ -426,7 +426,7 @@ Who may embed the viewer is decided in two places, and a host should set both.
 
 The first place is the response headers sent by the deployer's server. The shipped deploy headers set `Content-Security-Policy: frame-ancestors 'self'`, so out of the box a browser lets the viewer embed only in a page on the same origin. To embed it cross-origin, edit that directive to a deliberate allow-list, for example `frame-ancestors 'self' https://portal.example.org`, in both `public/.htaccess` and `public/_headers`.
 
-The second place is the viewer itself. A static host that cannot send headers (a static host or an object-store bucket) cannot set `frame-ancestors`, so the browser lets any page frame the viewer there. The page that frames the viewer also chooses its URL, so the viewer decides which parent to trust:
+The second place is the viewer itself. A host that cannot send headers (a static host or an object-store bucket) cannot set `frame-ancestors`, so the browser lets any page frame the viewer there. The page that frames the viewer also chooses its URL, so the viewer decides which parent to trust:
 
 - A parent on the viewer's own origin is always trusted, with no configuration. A page served from the same origin needs nothing.
 - A parent on another origin is trusted only if the deployer built the viewer with that origin in `OLV_EMBED_ORIGINS`, a comma-separated list of origins that is empty by default:

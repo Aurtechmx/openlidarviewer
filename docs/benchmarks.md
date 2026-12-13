@@ -675,8 +675,7 @@ Browser: Brave. Rendering backend: WebGPU.
 
 ## Test 1: Drone LiDAR survey (LAZ)
 
-A georeferenced drone survey: the kind of file the project is squarely aimed
-at.
+A georeferenced drone survey.
 
 | | |
 |---|---|
@@ -684,21 +683,18 @@ at.
 | Size | 75.7 MB |
 | Points | 9,597,830 |
 | Format | Compressed LAZ, georeferenced |
-| Capture | DJI Matrice 300 RTK with a Zenmuse L1 sensor, UAV flight at 50 m above ground, flown 2021-09-16 |
 | Attributes | Intensity and classification present (classification codes are all 0: never classified) |
 
 The file opens, recentres its large UTM coordinates and renders. It is over
 the on-screen point budget, so it is voxel-downsampled on load and the viewer
 shows the `shown / total` count.
 
-In a Linux reference run the parse stage for this file took 15.5 s, and the
-viewer kept about 3.7M points on screen. It has not been re-measured on the
-test machine.
+A Linux run measured the parse stage for this file at 15.5 s, with about 3.7M
+points kept on screen. This figure was not measured on the test machine.
 
 This file's LAS header carries no System Identifier or Generating Software, so
-the Scan Report shows no capture-sensor row. The sensor noted above comes from
-the flight record, not from the file: many LiDAR exports leave those header
-fields blank.
+the Scan Report shows no capture-sensor row. Many LiDAR exports leave those
+header fields blank.
 
 ## Test 2: phone LiDAR scan (glTF)
 
@@ -922,7 +918,6 @@ machine, not a reproducibility hash: timings never repeat exactly, so the
 normal gate never regenerates or diffs it (the writer is gated behind
 `STREAMING_NAV_WRITE=1`). It shows the evictions, thrash events and queue-wait
 tail.
-
 
 ---
 

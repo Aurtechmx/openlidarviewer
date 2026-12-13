@@ -1,7 +1,6 @@
 # Architecture map
 
-The module graph as it stands and the shape the decomposition is moving it
-toward. `scripts/lint-layer-boundaries.mjs` enforces the dependency direction
+The module graph. `scripts/lint-layer-boundaries.mjs` enforces the dependency direction
 below.
 
 ## Dependency direction
@@ -143,18 +142,15 @@ workflow, help), each taking only the collaborators its actions use; the shell
 builds the registry on the first palette, sheet or Dataset Story use from a lazy
 chunk. No block with a Node-test payoff is listed for the shell.
 
-`src/render/Viewer.ts` (5,870): the constructor and a handful of large
-methods dominate:
+`src/render/Viewer.ts` (5,870): its largest block is the constructor. Spans are
+read from the TypeScript symbol graph.
 
-Spans are read from the TypeScript symbol graph.
-
-| Block | Lines | Extraction target |
-|---|---:|---|
-| `constructor` | 435 | controls, tools and listener wiring (view-bound remainder) |
+| Block | Lines |
+|---|---:|
+| `constructor` | 435 |
 
 The file is long because of breadth (roughly 110 fields and 200 methods), not
-because a few blocks are large, so the line count falls slowly as testable
-logic leaves.
+because a few blocks are large.
 
 The streaming cluster's behavioural boundary (session assembly and the
 `StreamingRenderer` host) is behind `StreamingHost` / `StreamingRendererHost`.

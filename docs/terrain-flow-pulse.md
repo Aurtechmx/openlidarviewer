@@ -92,7 +92,7 @@ assumes the mapped ground holds the water; a culvert or buried drain can
 change what ponds. It is left empty in raw mode or when the units are not
 known in metres.
 
-Sinks on raw terrain is counted on the raw surface, so a raw run and a
+"Sinks on raw terrain" is counted on the raw surface, so a raw run and a
 conditioned run over the same terrain give the same figure. Flats and outlets
 are counted on the surface the run routed over.
 

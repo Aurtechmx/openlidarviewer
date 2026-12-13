@@ -94,7 +94,7 @@ a `windows-latest` runner and blocks merges through `ci-green`.
 - `npm run dev`, `npm run build`, `npm run preview`
 - `npm run typecheck`
 - `npm run test:buckets:verify`
-- `npm run test:unit`: the suite runs, but two suites fail (see below). CI
+- `npm run test:unit`: the suite runs, but one case fails (see below). CI
   runs shard 1/3; the other buckets use the same runner.
 - `npm run lint:position-access`, `lint:layer-boundaries`,
   `lint:main-deferral`, `lint:inline-imports`, `lint:unsafe-html`,

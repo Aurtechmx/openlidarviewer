@@ -1,4 +1,4 @@
-# The Float64 transform: removing the destructive rebase
+# The Float64 transform
 
 Mounting is a Float64 placement (`Viewer.setLayerPlacement`);
 `PointCloud.rebaseOrigin`, `restoreSourceFrame` and `isRebased` no longer
@@ -16,7 +16,7 @@ the browser, and multi-layer mounting is on (`MULTI_LAYER_MOUNT_ENABLED` in
 
 Mounting previously called `PointCloud.rebaseOrigin`, which rewrote every
 Float32 position in place and moved `origin` so that `local + origin` was
-preserved. This had two defects, both disclosed in the earlier alpha releases:
+preserved. This had two defects:
 the source geometry was not immutable, and the round trip was not exact,
 because the rewrite re-quantised to the Float32 lattice at the new origin
 (measured at ~0.06 mm per km of separation, saturating after the first cycle).
@@ -40,8 +40,7 @@ non-destructive spatial operations.
 
 ## Coordinate space by consumer class
 
-Source-frame consumers read `sourceOrigin` since the alpha.3 accessor
-migration. The remaining classes:
+Source-frame consumers read `sourceOrigin`. The other classes:
 
 | Consumer class | Space needed | How the placement is applied |
 |---|---|---|

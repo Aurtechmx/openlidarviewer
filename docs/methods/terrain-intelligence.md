@@ -240,8 +240,8 @@ the sensitivity evidence that lidar structural-complexity metrics degrade
 with point density.
 
 The Dataset Intelligence "Terrain Complexity" row is
-backed by the real VRM band after a run (numeric median + IQR, window and
-units in the hover/details; ": " until then). The Analyse panel adds a
+backed by the real VRM band after a run (numeric median and IQR, window and
+units in the hover or details; a dash until then). The Analyse panel adds a
 derived-metrics line under the Terrain Assessment. The terrain report and
 every export's provenance record the metric names, the window or radius in
 cells and in ground units, the Z units, the Horn slope/aspect convention note,

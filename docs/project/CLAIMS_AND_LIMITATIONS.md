@@ -65,7 +65,7 @@ Marketing superlatives, "best", "industry-leading", "most accurate",
   while aspect's was carried over from slope and adopted with its result).
   `MEAS-AREA` agrees with GDAL/OGR polygon area on a planar-polygon fixture to
   machine precision. This validates those algorithms on one fixture each. Aspect is compared as a circular quantity, and only where the
-  surface is steeper than 2°, a level cell has no aspect to compare. The
+  surface is steeper than 2°, because a level cell has no aspect to compare. The
   hillshade tolerance test on its own is a weak check: GDAL encodes the shared
   intensity as `1 + 254·h` where OLV writes `255·h`, and that fixed offset
   consumes most of the one-level budget on its own, so the hillshade claim

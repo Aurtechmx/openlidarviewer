@@ -480,7 +480,7 @@ means here.
 
 That digest does not cover the routed arrays byte for byte. A second figure,
 `result.fieldDigest`, computed in
-`src/simulation/flowPulse/flowFieldDigest.ts`: a second SHA-256 over the
+`src/simulation/flowPulse/flowFieldDigest.ts`, is a second SHA-256 over the
 receiver, direction and status arrays, the upstream counts, and the
 conditioned elevations when conditioning ran. The conditioned elevations
 are hashed at Float32, the precision of the DTM they came from, although

@@ -12,7 +12,7 @@ and gate logic live in [`src/validation/evidenceLevel.ts`](../../src/validation/
 
 ## The ladder
 
-Ordered weakest → strongest; higher is stronger.
+Ordered weakest to strongest.
 
 | Level | Meaning |
 |---|---|
@@ -159,7 +159,9 @@ when the mechanism is run against real data and the result committed.
   in [`cross-implementation.md`](./cross-implementation.md). `REFERENCE_SLOTS` holds
   16 slots. Thirteen are `supplied`, each an independent comparison against a
   tool such as GDAL, PDAL, SAGA, R or PROJ on a frozen fixture. Three are
-  `pending` (GROUND-FILTER, CHANGE-RASTER, CHANGE-VOLUME). No reference output
+  `pending`: GROUND-FILTER, and CHANGE-RASTER and CHANGE-VOLUME, whose GRASS
+  references are committed and agree but whose protocols were frozen together
+  with their results. No reference output
   is bundled for a slot that has not been compared, and none is fabricated.
   The 18 claims at E4 in the claim register are a separate count.
 - Internal error. `src/terrain/validate/spatialBlockHoldout.ts` adds a

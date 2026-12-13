@@ -165,7 +165,7 @@ For large datasets, stream COPC (`.copc.laz`) or EPT (`ept.json`), which load pr
 <details>
 <summary><b>Format matrix and compatibility notes</b></summary>
 
-That covers phone and mobile scan exports (PLY, OBJ, GLB/GLTF; `USDZ` needs conversion first), terrestrial laser-scanner data (E57, PTX, PTS), georeferenced drone LiDAR (LAS/LAZ) and PCD in all three encodings. E57 support is a tested subset; no conformance to ASTM E2807 is claimed. Large COPC and EPT datasets stream progressively from disk or a URL with bounded memory.
+OLV reads phone and mobile scan exports (PLY, OBJ, GLB/GLTF; `USDZ` needs conversion first), terrestrial laser-scanner data (E57, PTX, PTS), georeferenced drone LiDAR (LAS/LAZ) and PCD in all three encodings. E57 support is a tested subset; no conformance to ASTM E2807 is claimed. Large COPC and EPT datasets stream progressively from disk or a URL with bounded memory.
 
 Format support depends on the device (browser memory, GPU capacity) and on the data: its size, how it was preprocessed, and how complete OLV's reader for that format is. The per-format detail, including scanner and app compatibility, is the format matrix in [`docs/supported-formats.md`](supported-formats.md).
 </details>

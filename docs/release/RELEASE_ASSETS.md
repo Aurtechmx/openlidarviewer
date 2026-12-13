@@ -93,15 +93,18 @@ and must not be cited as release evidence.
 
 ## The Software Heritage identifier
 
-`.zenodo.json` carries no Software Heritage relation at tag time, and a lint
-refuses one: no archival visit can precede the tag, so an `isIdenticalTo`
-relation written before it names a different state.
+`.zenodo.json` carries one Software Heritage relation: `isSupplementTo` a
+snapshot of the repository (`swh:1:snp:`), the same snapshot `CITATION.cff` and
+`codemeta.json` name, as `lint:archive-metadata` checks. It carries no identity
+relation (`isIdenticalTo` or `isVersionOf`) at tag time, and `lint:license`
+refuses one that names anything other than a release or a directory: no
+archival visit can precede the tag, so an identity relation written before it
+names a different state.
 
-After the tag is public, request an archival visit at
-<https://archive.softwareheritage.org/save/>, wait for the visit to complete,
-and add the release identifier (`swh:1:rel:`, resolved from the tag) to the
-Zenodo record as a metadata edit. Zenodo permits metadata edits without a new
-version, so the deposit's files and DOI are unchanged.
+The release identifier (`swh:1:rel:`, resolved from the tag) is added to the
+Zenodo record as a metadata edit once the tag is archived. Zenodo permits
+metadata edits without a new version, so the deposit's files and DOI are
+unchanged.
 
 ## Reproducing the source archive
 

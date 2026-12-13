@@ -307,8 +307,7 @@ installed packages. Points it cannot read from the packages themselves:
   @math.gl packages from 4.1.1 ship no LICENSE file. The LICENSE of each
   upstream repository, at tags v4.5.5 (visgl/loaders.gl) and v4.1.1
   (visgl/math.gl), is kept in `docs/project/upstream-licences/` and reproduced
-  with its copyright lines. Copy it again when either package moves to a release
-  with a different LICENSE.
+  with its copyright lines.
 - pako is distributed under `(MIT AND Zlib)`. Its own code is Copyright (C)
   2014-2017 Vitaly Puzrin and Andrei Tuputcyn; the zlib algorithms it ports are
   (C) 1995-2017 Jean-loup Gailly and Mark Adler. Both texts are reproduced.
@@ -561,8 +560,8 @@ taken from `validation/datasets/dataset-register.yaml`.
 - Link: <https://doi.org/10.5281/zenodo.18790150>
 - Licence: CC BY 4.0, <https://creativecommons.org/licenses/by/4.0/>
 - Upstream elevations: IGN BD ALTI 25 m, published by IGN under Licence
-  Ouverte 2.0 (Etalab), <https://www.data.gouv.fr/datasets/bd-alti-r-1>
-  (checked 2026-10-25). The Zenodo depositor does not state the upstream
+  Ouverte 2.0 (Etalab), <https://www.data.gouv.fr/datasets/bd-alti-r-1>.
+  The Zenodo depositor does not state the upstream
   licence; the CC BY 4.0 record above is the licence relied on for the derived
   grids.
 - Modified: a 589 x 294 window of the elevation, direction and accumulation
