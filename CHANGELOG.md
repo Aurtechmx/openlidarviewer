@@ -23,7 +23,7 @@ and methods and test results are in
 - A live preview in the profile and contour map export dialogs, drawn from the PDF itself, with zoom and pages; on a phone it sits under a Preview tab. Export saves the page shown, and waits while a change is being drawn. A sheet that shortens typed text says which field. If the page cannot be drawn in the browser, Export still saves the sheet and says so.
 - Orientation choices: Auto, Portrait or Landscape for profile and contour map sheets (Auto picks the larger drawing), Portrait or Landscape for the drainage sheet, and Landscape for the scan report.
 - A Background choice for Light profile and contour map sheets: Tinted, White, or White with lines only. White fills no page background, and lines only also leaves off the relief and tint and says so on the sheet.
-- Export languages: Spanish (Mexico), Portuguese (Brazil), French and German for the Light and Dark sheets, the terrain report, the Contour Studio PDF, the space and object report, the floor plan preview, the Studio image card and the drainage sheet, with 1,234.5 or 1 234,5 numbers. The language is chosen at export, apart from the app's language. The translations have not yet been reviewed, and each sheet says so; a report holding an untranslated sentence is written in English and says so. Text you type is printed as typed, and data files stay in English.
+- Export languages: Spanish (Mexico), Portuguese (Brazil), French and German for the Light and Dark sheets, the terrain report, the Contour Studio PDF, the space and object report, the floor plan preview, the Studio image card and the drainage sheet, with 1,234.5 or 1 234,5 numbers. The language is chosen at export, apart from the app's language. A report holding an untranslated sentence is written in English and says so. Text you type is printed as typed, and data files stay in English.
 - The drainage sheet carries a scale bar, a north arrow and the sheet's coordinate system.
 - A contour map PNG, from the Export tab or Contour Studio, with the export provenance in the PNG text. The contour SVG uses the last sheet style, with the relief embedded.
 - Light and Dark sheets set figures in Figtree with tabular numerals and embed every font. The offline copy includes the sheet typefaces and the browser check script.
@@ -132,7 +132,7 @@ and methods and test results are in
 
 ### Fixed
 
-- The Flow Pulse and Terrain Access map no longer redraws on a one-pixel width change, which could keep the panel moving in some browsers.
+- The Flow Pulse and Terrain Access panel no longer keeps shifting in some browsers.
 - Switching the active scan, editing classes on a scan a run read, changing the coordinate system or moving the clip box marks the terrain result out of date. Its exports, contours and lab results are held until Analyse runs again, and the Terrain page, the Analyse rows, Contour Studio, the Export review, the Dataset Story, Process Studio and the Inspector name the cause. A class edit on a scan the run did not read leaves the result current.
 - Making the analysed scan active again brings its result back, current if nothing it read has changed. While another scan is active, the Analyse pages treat it as not analysed.
 - Flow Pulse runs and Terrain Access routes belong to the terrain surface they were built on. Results lists them as Out of date, and hides them in 3D, while that surface is not current; they come back when it is. A class edit, a coordinate system change or a new terrain run removes them.
@@ -323,7 +323,7 @@ and methods and test results are in
 - Grouped numbers no longer follow the browser's language.
 - Report signing asks the browser to keep the key and says when it cannot.
 - Copy diagnostics reports iPadOS for an iPad that asks for desktop sites.
-- Scratch canvases are freed once an image is encoded, so repeated image exports on an iPhone do not run out of canvas memory.
+- Repeated image exports on an iPhone no longer run out of canvas memory.
 - The phone sheet keeps its tabs clear of the notch in landscape, and the recovery notice on a phone is one line with Review.
 - Dropping a folder says it cannot be opened, and files dropped with it still open.
 - ChromeOS uses its Arial-compatible font while the interface font loads.
@@ -369,8 +369,8 @@ and methods and test results are in
 - Several badges and the Navigation button draw their borders, fill and contrast again.
 - A streamed LAS or LAZ export with a clip box refuses and writes nothing when the file reads back differently on its second pass. Earlier the export could finish with zero-filled points at the crop origin.
 - A streamed export of a LAS shorter than its header declares is refused, and the message gives both point counts. Open the file in full to export it with the shortfall recorded.
-- The export sheet preview resets when a sheet opens but its first page cannot be drawn, so it no longer shows controls for a closed sheet.
-- A LAS or LAZ streamed from disk gets its own refusal when another scan is open or its file is no longer held; earlier the message said the export was for COPC scans only.
+- The export preview no longer shows controls for a sheet whose first page could not be drawn.
+- Exporting a LAS or LAZ streamed from disk while another scan is open, or after its file is no longer available, is refused with a message that gives that reason.
 
 ### Validation
 
@@ -380,7 +380,7 @@ and methods and test results are in
 - `npm run dem:package` refuses an output folder outside the repository, and the Estonia example's ASCII grids get a `.prj`.
 - A file fetched by hand can be checked against the register with `--file`, and one file URL with two different hashes is rejected.
 - A CI job, `gdal`, reads every DEM package raster back with GDAL, PROJ and Python, and the GDAL tests fail when a tool is missing.
-- The Zenodo small study compares exported colour and normals with the source.
+- The [Zenodo small study](docs/validation/zenodo-small-study.md) compares exported colour and normals with the source.
 - The profile reference figures were updated for the new station rule.
 
 ### Security
@@ -396,10 +396,6 @@ and methods and test results are in
 - The Content-Security-Policy no longer lets a worker start from a `blob:` URL.
 
 ## [0.7.1] - 2026-11-11
-
-The walkthrough of every workflow in the packaged build was done on the public
-Virginia Tech StREAM Lab Spring 2026 drone lidar scans (OpenTopography,
-https://doi.org/10.5069/G9NZ85W7).
 
 ### Added
 
@@ -463,7 +459,6 @@ https://doi.org/10.5069/G9NZ85W7).
 - The drainage and watershed sheet cover counts both the watersheds over 1 % of the area and the smaller ones, in English and Spanish, so the total matches the outlet count. The depression table note reads "25 of 1,464 depressions shown".
 - The random and blocked hold-out checks rebuild the surface with the void-fill method the delivered surface used, and the confidence curve for measured cells is fitted on measured samples only.
 - On a display-sampled scan, the first terrain run's Dataset Story no longer lists products under Best for while Export readiness says Preview.
-- The release check that waits for CI at the tagged commit keeps polling for the tag's own run when only an older run at that commit has failed.
 - Sum and Average on a chain with no contributing row show no figure instead of 0. Cut and Net give a withheld polygon's reason, as Fill does.
 - The Results shelf names the layer a measurement was picked on, and says when that layer is closed.
 - The class filter stays on when the active layer changes. A layer with no classes clears it with a message.
@@ -499,7 +494,7 @@ https://doi.org/10.5069/G9NZ85W7).
 - A buffer view with a byte stride of 0, or a stride that is not a multiple of four, opens when its bytes are present; the parser reads both correctly.
 - A refused Profile Workbench says "Not opened" and names reopening the Workbench as the step, instead of "Not exported ... export again". A profile across scans whose heights carry no shared vertical reference names the step to take.
 - The profile's compact chart draws heights at the same scale as distances by default and says so ("1:1"); the chips offer 5×, 10× and 20× vertical exaggeration and Fit, and the Fit badge states the exaggeration the relief took to fill the chart. Before, the relief always filled the chart height, so 1 m of rise over 300 m read like a ridge, and the stretch was not stated. The chart is drawn again at its real size on mount and on resize, so the stated ratio holds.
-- The automatic corridor of a new profile stops at a 5 m half-width on a scan with a known metre scale. It was always 5 % of the line's length, 37 m on a 740 m line, and it stays so where no metre scale resolved or the frame is geographic. On transects of a real survey, a 37 m corridor read up to 1.0 m RMS from a narrow line of ground returns, against 0.10 to 0.19 m at 5 m. A wider corridor can still be chosen, and a saved profile keeps its recorded width.
+- The automatic corridor of a new profile stops at a 5 m half-width on a scan with a known metre scale. It was always 5 % of the line's length, 37 m on a 740 m line, and it stays so where no metre scale resolved or the frame is geographic. On measured transects, a 37 m corridor read up to 1.0 m RMS from a narrow line of ground returns, against 0.10 to 0.19 m at 5 m. A wider corridor can still be chosen, and a saved profile keeps its recorded width.
 - The DTM evidence rule read the run's cell size as metres whatever the scan's horizontal unit, so on a scan in feet the terrain report, the DEM package evidence contract and the export provenance could state E4 for a cell size outside the studied range, or withhold it for one inside. The cell size is converted first, and a geographic grid is not covered.
 - On a sampled terrain run the Ground detail row said the density was not compared with the QL figures while the verdict named the pulse-density reference as the limiter. The sampled figure is stated and not graded.
 - The measurement CSV and GeoJSON wrote `base_level` from the third coordinate, which on a Y-up scan is not the height. It is read along the frame's up axis as the output carries it.
@@ -507,7 +502,7 @@ https://doi.org/10.5069/G9NZ85W7).
 - The session-saved toast counted every measurement in the scene rather than the file's contents, and replaced the toast saying which work was left out. It now counts what the file holds and carries that sentence.
 - Two coordinate systems with no EPSG code and the same name were treated as one frame by the change-detection frame check while the layer check called them incompatible. Both now compare the definition, and a bare name is unverified.
 - A WKT2 CRS spelt `PROJECTEDCRS` or `GEOGRAPHICCRS` was read as no CRS at all.
-- The result card's Delete asked the Measurements panel to delete, which did nothing before the panel's code had loaded; the card hid and the measurement stayed. It now deletes through the measurement controller, which needs no panel code.
+- The result card's Delete deletes the measurement even before the Measurements panel has loaded. Before, the card hid and the measurement stayed.
 - The stockpile toast and breakdown rounded the volume to whole cubic metres while the headline beside them showed five significant figures. The volume shows five significant figures there too, and the ± terms show two, as an uncertainty is stated.
 - An error toast held while hovered or focused let go when the other of the two ended: a focused toast hid after the pointer passed over it, and a hovered one hid after a control inside lost focus. Each hold is tracked on its own.
 - A volume chain that mixed a clip-region box with a polygon whose volume was withheld for its own reason blamed the clip region. A chain with no measured volume now states the first member's own reason instead of reading 0, and blames a clip region only when no member gives a reason. A box with no height no longer adds a 0 to a volume chain.
@@ -521,7 +516,6 @@ https://doi.org/10.5069/G9NZ85W7).
 - A COPC node whose compressed bytes are shorter than the size its hierarchy declares is refused as malformed. The LAZ decoder has no length check of its own and used to return a full set of points, partly decoded from memory past the end of the data.
 - A chunked LAZ file is held to the same rule: a chunk whose bytes differ from the size in the file's chunk table, shorter or longer, is refused as malformed. A COPC node longer than its declared size is refused too.
 - A saved session or recovery copy keeps the Created layers state of every overlay that exists. Up to 32 choices are kept, and choices for overlays not yet regenerated used to fill that limit first, so a session with 32 of them dropped the state of the overlays on screen. Overlays that exist now come first, then pending choices for known overlays.
-- `lint:module-graph --baseline` with no file now exits 2 with a usage message. It used to fall back to the committed baseline.
 - The Coordinate system and Vertical datum rows in Export readiness and the Dataset Story follow the coordinate system in use, including one chosen in the Coordinate system section. They used to read only what the file declared, so a scan with an assigned CRS still showed Unknown until it was reopened.
 - An export with an assigned CRS records the assignment in the file. The text record now carries a crs-assigned line naming the EPSG and stating that coordinates were not moved; before, the written WKT read like the source's own declaration.
 - A LAS export says when it writes a return number or number of returns of 0 as 1. LAS starts both at 1 and the writers raise a 0 to 1; that change was not reported before. It now appears in the export log and as a conversion event in the file's own text record.
@@ -554,11 +548,11 @@ https://doi.org/10.5069/G9NZ85W7).
 - A remote COPC whose server answers a range request with 416 is reported as a file that changed on the server, or as a read past its end, instead of an unexpected-status transport error.
 - A remote COPC read cancelled while its data is arriving, or cut off when the connection drops, now fails with a clear cancelled or connection-closed reason instead of a raw browser error.
 - On a streamed scan, the clip box, Fit to scan, the clip's height and the reference plane follow the scan's data extent. They used to follow the octree's root cube, so the box was roughly as tall as it was wide.
-- The lasso volume tool draws again on the built app. Its overlay set its size through a script-written `style` attribute, which the page's Content-Security-Policy blocks, so a drag drew nothing. The overlay now takes its layout from the stylesheet, and `npm run lint:no-inline-style-attr` fails on script-written style attributes in `src/`. It also catches unquoted and `${...}`-filled `style=` in markup, and a `//` inside a string no longer hides the rest of the line from it.
+- The lasso volume tool draws again on the built app. Before, a drag drew nothing.
 - Displayed volumes show 5 significant figures, the rule lengths and areas already follow, instead of two fixed decimals. This applies to the lasso result, the measurement panels and the PDF report: 499,909.60 m³ now reads 499,910 m³. CSV and GeoJSON exports keep the full values. A display-sample preview also says that its figure can change between runs.
 - The box measurement's volume, the stockpile volume and the change-detection volumes and their ± band now use the same 5-significant-figure rule as the other displayed volumes; the stockpile's ± figures show two significant figures. A box volume read with up to 6 decimals (0.31680 m³ now reads 0.3168 m³), the stockpile ± figures were whole numbers (± 0.42 m³ read ± 0 m³), and change volumes had one decimal.
 - The readiness card's Ground confidence printed the measured-cell and interpolated-cell mean confidence as "78% measured · 40% interpolated", which read as shares of the surface and disagreed with the Measured coverage card beside it. It now shows the measured-cell mean as 78/100 and names both means in its detail line ("measured cells 78/100 · interpolated cells 40/100"); the Inspector's Metric stability row reads "78/100 on measured cells". The share of measured and interpolated cells is on the Measured coverage card only.
-- The scan fitness Classification row said "No ground classification" on a file whose returns carry class 2 whenever it had no vegetation, building or noise returns, because it tested for excluded classes instead of ground. It now reads ground as provided when the analysed codes include class 2 and the classification came from the file, matching the Terrain readiness check.
+- The scan fitness Classification row said "No ground classification" on a file whose returns carry class 2 whenever it had no vegetation, building or noise returns. It now reads ground as provided when the analysed codes include class 2 and the classification came from the file, matching the Terrain readiness check.
 - A Box with both corners at one height, such as a footprint drawn with Draw clipping box on level ground, read "0 m³". It has no height, so its volume is withheld: the panel reads "no volume: set a height", the CSV evidence cell and the report finding state the reason, and the GeoJSON carries `volume_withheld` instead of `volume_m3`. Width, depth and the clip are unchanged.
 - A box drawn with Draw clipping box is recorded as a clip region. It reads "21.0 m × 23.0 m · clip region: full scan height" with no height or volume, the CSV evidence cell and report finding say why, and the GeoJSON carries `volume_withheld`. It becomes a clip at the scan's full height also from the Measurements row and after a session reload. A box drawn with the Box tool keeps its height and volume.
 - A page opened from the Tools or Data tab now shows a "← Back to Tools" (or Data) button under its title on a desktop, as Analyse pages already did. The only way back used to be the small crumb in the top bar. The button goes to the same place as the crumb and Escape; the crumb's Back shows while the left panel is collapsed.
@@ -596,12 +590,15 @@ https://doi.org/10.5069/G9NZ85W7).
 - An undo or edit of another scan's classes recounted the Classes list with that scan's codes while a different scan was active. The list now recounts only for the active scan.
 - The Terrain page's clip note said terrain results cover the whole scan. They cover the loaded points of the visible scans, which on a large or streaming scan is a sample of the file, and the note now says so.
 - After a scan was removed, the contour map sheet's title, notes and file name, the Terrain Intelligence report's scan name and other terrain exports still named the last scan opened. They now name the active scan.
-- Dragging a box measurement's corner past the opposite corner moved that corner too: each step resized the box as the last step had left it, so the box shrank to the last step and followed the pointer, and a release could save a box of zero size. Every step now resizes from the box as the drag began, with the opposite corner fixed.
+- Dragging a box measurement's corner past the opposite corner moved that corner too, and a release could save a box of zero size. The opposite corner now stays fixed.
 - Reset filters or Turn off clip on the empty-view card dropped keyboard focus to the page when the card closed. Focus now moves to the scan view.
 - With two scans open, a profile's PDF, station CSV and workbench image took the selected scan's name and CRS, so selecting the other scan relabelled a profile measured on the first. They now name the scan the profile was measured on, in its own CRS, and are withheld with a reason when that cannot be settled.
 - A glTF or GLB whose buffer is embedded as a data: URI opened no points on a deployment that serves the supplied headers, which allow connections only to the site and to HTTPS. The buffer is now decoded in memory; a malformed one is refused with a reason, and external references stay refused.
 - The Results shelf titled a kept terrain result with the selected scan's name rather than the scan it was computed on. It now keeps the name the result was computed on.
 - On a phone, the layer name that makes a scan active was 17 px tall. It is now a 44 px target, and the CRS badge beside it narrows first so the row fits at 320 px.
+- With two scans open, a note is owned by the scan it was placed on, not the selected scan. Notes placed while only one scan was open belong to that scan once a second static scan is opened. Reopening a session saved with several scans no longer gives notes that record no scan to the selected one; they stay without an owner.
+- Opening a second scan no longer empties the saved-view list while the views are still stored.
+- Cancelling a scan open while the replace question is settling stops the open. Before, the open scan and its work were replaced anyway.
 
 ### Validation
 
@@ -614,13 +611,7 @@ https://doi.org/10.5069/G9NZ85W7).
 - An RMSE below the reference instrument's stated accuracy is now a warning. The verifier fails it only when n·RMSE²/σ² is below the lower 1% quantile of χ² with n degrees of freedom.
 - The live DTM's median gridding on measured cells agreed with R terra and SciPy on eight seeded point clouds (18498 and 18655 cells, within the 1e-6 m tolerance registered before the references were generated; occupancy masks match). The DTM claim now names this scope. Interpolated (filled) cells are not covered. The evidence resolver maps the live DTM's measured cells to that parameter set (E4) and leaves filled cells not covered, and the terrain report, the DEM package evidence contract and the export provenance name measured cells.
 - `npm run validate:zenodo-small` now fails a comparison when the reference has an attribute that OLV reads for that format but OLV's output lacks it, including the comparisons of OLV's LAS exports. Attributes a path does not read, such as the scan angle and flag fields on the COPC streaming path, are still reported as not compared.
-- `npm run lint:position-access` fails with a message naming the missing file when its baseline or frames file is absent, instead of writing new ones. It writes them only with `--update`. `--baseline` and `--frames` point it at other copies of those files.
-- With two scans open, a note is owned by the scan it was placed on, not the selected scan. Notes placed while only one scan was open belong to that scan once a second static scan is opened. Reopening a session saved with several scans no longer gives notes that record no scan to the selected one; they stay without an owner.
-- Opening a second scan no longer empties the saved-view list while the views are still stored.
-- Cancelling a scan open while the replace question is settling stops the open. Before, the open scan and its work were replaced anyway.
 - `npm run validate:zenodo-small` fails when one of its OLV exports was not written. Before, the run skipped every check for that export and still reported passed.
-- The unreachable-module lint tests edit a temporary copy of `docs/validation/unreachable-modules.json`, through a new `--register <file>` option, instead of rewriting the committed file while other tests read it.
-- The `lint:evidence` and defect chronology tests corrupt temporary copies of the release documents and the chronology CSV, through new `--doc-root <dir>` and `--views <dir>` options, instead of rewriting the committed files while other checks read them.
 
 ### Security
 
@@ -648,7 +639,6 @@ https://doi.org/10.5069/G9NZ85W7).
 - The Terrain Access map paints eligible cells with a cividis ramp on extra cost, hatches blocked cells, dots cells without enough evidence and draws the route with a cased line, and the Flow Pulse grid paints log upstream counts with viridis over a hillshade, draws outlets, sinks and flats, and moves small dots along the flow directions with a pause control. Both grids are drawn north-up, which they were not before, and the legends show the ramp and its unit. Reduced motion draws the route and path at once.
 - A reference plane in the View panel (Reference plane section, `B`, or Toggle reference plane in the command palette), off by default. It draws a horizontal grid, one of two vertical grids, or a plane through three picked points, at an elevation the user sets by typing, by a picked point, or by the scan minimum, which the panel labels as the lowest point in the scan and not ground. The horizontal origin defaults to the scan centre rounded to the grid, and the readout says so. Automatic spacing follows a 1, 2, 5 progression about 50 to 100 px apart with hysteresis, or a fixed spacing can be typed. The grid covers the scan plus one scan size, and lines fade from full strength at 14 px apart on screen to nothing at 6 px, and at the grid's edge. A fixed spacing is raised to at least one millionth of the scan size, values beyond 1e9 are refused, and the plane is not drawn when the open layers share no datum. Lengths read metres or feet only when the coordinate system resolves the unit, and "units" otherwise, including for geographic degrees. Three picks in a line, or within one thousandth of their spread of a line, are refused. The plane is drawn anchor-relative from Float64 positions, is visual only (no analysis, measurement or digest reads it, which `tests/workplaneAnalysisInvariance.test.ts` checks), appears in a Save view snapshot only while drawn with an `olv:reference-plane` provenance chunk, never appears in a Visual Export Studio image, and is saved in the session file.
 - An active-tool pill near the bottom of the viewport names the pointer tool that owns clicks ("Measuring distance", "Drawing box", "Adding annotation", "Inspecting points") and shows nothing while the scene is only orbited. Cancel runs the same exit as Esc, and Finish appears only when the tool has a polyline or area draft open. Clipping left on shows as a separate "Clip on" chip, not as an active tool. The Tools launcher now updates its rows in place, so a refresh keeps focus and hover on an unchanged row.
-
 - Optional signature for integrity reports. "Sign this report" in the Export panel (off by default) adds an ECDSA P-256 / SHA-256 signature made with a key created in this browser, stored non-extractable in IndexedDB. The signature covers the same canonical report body as the digest, plus the algorithm, key id, the signer's claimed time, the app version and an optional signer label. "Show my public key" and "Copy public key" export the public half. The report verifier reports a valid signature from an unknown key as "Signed, signer unverified", can compare the signer against a public key you supply, and fails a report whose signature is invalid, malformed or unsupported. A signed report fails verification if its figures or signed metadata change. Every signed report carries the key's id, so reports signed with one key can be linked; a Delete signing key control removes the key. Unsigned reports verify exactly as before.
 - Closing a scan that holds measurements, annotations, saved views, class edits that differ from the file or computed results now asks first. The dialog names what would be lost, keeps Cancel focused, offers Save session first where the session file can hold the work (measurements, annotations, views), and closes on Close without saving, or after the session is saved with Save session first. Escape and a click outside cancel and leave the scan as it is. A scan with none of that closes at once, as before.
 - The Data tab shows the class list open for a classified scan: each class with its code, name, share of points and legend colour, a collapse control that remembers its state, and an Open Classes button to the full page. A scan with no classification keeps the compact "None detected" row. The rows only display; they never change a class.
@@ -670,13 +660,11 @@ https://doi.org/10.5069/G9NZ85W7).
 - Flow Pulse draws flow accumulation as a drainage network. In the 3D view and on the Lab grid only cells whose log-scaled upstream count is at least 0.4 are drawn, as lines that are wider and brighter (deep blue to near white) where more cells drain through, over a dark casing; the scan stays visible between lines. The Lab grid's base is a grey hillshade lit from the north-west, and its moving particles follow the lines with fading trails. Upstream counts are counts of cells, not water. Results, digests and exports are unchanged.
 - In the 3D view, Flow Pulse drainage lines follow each channel as one smoothed ribbon draped on the terrain, with tributaries joining their trunks at their own width and widths tapering along the line, in place of straight cell-to-cell segments. Results, digests and exports are unchanged.
 - The curated dataset list holds six entries instead of twelve. Dropped: the 2010 San Francisco Coast and Golden Gate surveys, whose extents are mostly open water; Los Angeles 2016, superseded by Los Angeles block 2; and the second and third Denver DRCOG and the second Grand Canyon entries, which duplicated a denser one. All six were re-checked on 2026-10-19 (range request, CORS from the app origin, first data tile) and carry that date. The credits page states that sample data comes with no warranty and can be withdrawn by its provider.
-- The v0.7 implementation ledger and its generated status table are no longer in the source archive; they stay in the repository. lint:known-limitations and lint:v070-status skip with a printed notice when run from an archive, and still fail in a git checkout when the ledger is missing.
 - The georeferenced orthographic PNG (PNG + .pgw + .prj) now has transparent no-data: pixels with no points have alpha 0 and pixels with points have alpha 255, with no partly transparent pixels. The PNG carries an `olv:nodata` text chunk that says so. The world file, the raster size and the colours of fully covered pixels are unchanged; a pixel at least half covered is written opaque with its point colour. Screen rendering and every other snapshot or export stay opaque.
 - The Data › Classes and Analyse › Terrain pages use the View panel's chips, section labels, rows and notes. The header Back shows only its arrow where the next crumb already names the page, and the left panel's card edge sits on its scroller, so content no longer runs under the Results bar or the page title.
 - The "Two scans loaded" before/after prompt is offered only when the two scans can be compared in one horizontal frame and neither is a truncated load. Otherwise no prompt is shown; Compare in the Inspector is unchanged.
 - Interface themes are now Blue, Field and an upgraded High contrast; the Light theme is retired and saved Light choices move to Field. High contrast now uses a pure black page, opaque panels, 2 px solid edges and a 3 px focus ring.
-- A file that cannot be read as a point cloud now also says "To view a scan, open an E57 or LAS version of the file." The reason and Copy report stay as before.
-- A file that cannot be read as a point cloud now also names the formats that open, unless its explanation already does. Other load errors keep their own wording. Copy report stays as before.
+- A file that cannot be read as a point cloud now also names the formats that open, unless its explanation already does, and says "To view a scan, open an E57 or LAS version of the file." Other load errors keep their own wording. The reason and Copy report stay as before.
 - While a file opens, the status keeps its name, detected format and loading scope on one line ("Sampled load", "Thinned for display", "Standard load" or "Streaming", read off the load plan) and any preflight warning under the progress line. Reading a file reports bytes read against its size. Repeated updates are paced, and screen readers hear each stage and every quarter of the read rather than every update. Display only: decoding, sampling, memory limits and exports are unchanged.
 - The navigation modes are one compact segmented control, Orbit | Walk | Fly | Pan, with Frame all beside it, in place of the triangle of round pads. Shortcuts, pointer lock, the Pan availability rule, the speed slider, the camera presets, orthographic, Plan View and the Navigation panel (H) behave as before.
 - The six axis views (Top, Bottom, Front, Back, Left, Right) moved from the Navigation panel to a "More" menu beside the mode selector, so they stay one click away with the panel closed or the view cube off. They are still in the command palette. The menu opens only when clicked and is not remembered.
@@ -689,8 +677,6 @@ https://doi.org/10.5069/G9NZ85W7).
 - While a clip is on, a small "Clipping on · Showing inside box" (or outside) chip with a Turn off button shows at the top of the viewport, below the recommended-view chip, so a missing part of the cloud has a visible reason. It reads the Clip panel's state, leaves the kept-point figure to the status strip, and goes away when the clip is turned off or the scan is closed.
 - The class palette has higher contrast against the dark canvas and wider separation between classes. Every class colour reaches 3:1 contrast against the scene background, and Ground and Ignored Ground, which were nearly the same colour, are now an ochre and a pale sand. The colourblind palette is updated to match within its Okabe-Ito scheme.
 - The intensity colour ramp defaults to the 2nd to 98th percentile of the loaded sample instead of the raw minimum and maximum, so a few saturated returns no longer wash out the ramp. The colorbar names the window and the sample it was taken from.
-- The release workflow's `release-ready` job also needs a new `ci-at-tag` job, which reads the CI workflow's push-event runs for the tagged commit through the GitHub API and passes only when a completed run there has `ci-green` and every job it needs at `success`. A failed API call is retried twice before the job fails. A run missing after 15 minutes, pending after 120 minutes, or with a cancelled, skipped or failed required job keeps the release not ready. Publishing the draft release stays manual.
-- `npm run benchmark:archive-portability` in a source tree with no Git repository and no `--archive` (or `OLV_ARCHIVE_DIR`) reports the check as skipped and says how to run it, instead of exiting with an error. The publication battery records the suite as skipped with the same reason, not as passed.
 - Development dependencies vue and @vue/server-renderer 3.5.44, source-map-js 1.2.2 and fast-uri 3.1.8, updated inside their existing ranges. `npm audit` over the full tree reported 0 vulnerabilities at release; the production set was already 0.
 - The View Inspector opens in Basic detail, with a Basic | Advanced switch at the top. Basic keeps colour mode, quick appearance presets, point size, the essential rendering toggles, saved views, layers, the dataset summary, layer health and the coordinate system. Advanced adds the full Visuals Studio, detailed rendering and navigation settings, white balance, the reference plane, the elevation and intensity filters, provenance, the scan report, Detail and session stats. Sections stay mounted and keep their open state. While Basic hides an active filter, declared limitations or scan report warnings, a notice names it and shows the section in one click, and links that open a hidden section reveal it. The choice is stored with the other Inspector section states.
 - Visible interface text spells colour the British way throughout: the View panel section is "Colour by", and the streaming panel colour chip and its tooltips read "Colour". Code names, file formats and LAS field names are unchanged.
@@ -725,7 +711,7 @@ https://doi.org/10.5069/G9NZ85W7).
 - A terrain surface holds an elevation only inside the data's coverage: measured cells, gaps narrower than 16 cells, and holes the data surrounds. The void fill reached up to 24 cells past the edge of the data, so on a narrow survey strip contours, gap lines, Flow Pulse routes and Terrain Access costs appeared on empty ground beside it. Those cells now read as no data, and the no-data, void and unsupported shares in the terrain verdict, the contour review and the deliverable README are of the surveyed area, so the empty corners of a strip's grid do not count against it. The DTM method is `olv.dtm.idw-fill@2`.
 - An E57 file can no longer make the reader allocate columns far beyond its size. Integer fields declared with a zero bit width add nothing to the minimum record size yet each decoded to 8 bytes per record, so a 64 MB file with 100 such fields asked for about 51 GB. A point prototype is now limited to 64 fields, a record whose fields hold no stored bits is refused, and the decoded columns are limited to 4 GB before any is allocated. The E57 XML depth limit is reported as a malformed file, like the other XML limits, and attribute text is read in linear time.
 - Terrain analysis runs on a Web Mercator scan, such as a streamed USGS EPT dataset, instead of refusing it. Slopes, areas and densities use the WGS 84 ground scale at the scan's latitude (about 0.77 at Denver), checked against the geodesic distance of a 100 m grid step at 0°, 20°, 39.8°, 60° and 75°, and a 20° ground slope reads 20.0° through the real terrain core. The Analyse panel states the latitude, the factor and the largest error one factor leaves across the scan, and refuses a scan whose length or horizontal cell-area approximation passes 1% (a whole regional dataset), or whose position cannot be read, saying to zoom in or reproject. The coordinates and the DEM georeference stay in Web Mercator. The Measure tool, the scan report and change detection still withhold horizontal ground figures on Web Mercator. Refusals for the frame or scale read "Terrain analysis did not run." instead of "Analysis failed:".
-- A refusal shown on the start screen is readable. The open toast had no stacking order, so the start screen's title and logo painted over it; it now sits on the raised layer the design tokens reserve for it.
+- A refusal shown on the start screen is readable. The start screen's title and logo no longer cover it.
 - The storage refusal for a large LAS or LAZ states the file, its point count, the browser storage needed and available, and the remedy (convert to COPC, or free disk space) in two short paragraphs. The full calculation is in Copy report.
 - A chunked LAZ in point formats 0 to 3, the LAS 1.0 to 1.3 formats most airborne surveys ship in, streams out of core and opens as a sample like formats 6 to 8. It was refused when too large to load whole. A sample of a chunked LAZ now takes an equal share from points spread across the whole file; it stopped at the target before the last part of the file.
 - A large LAS or LAZ whose index cannot be built, because browser storage is too small, absent or cannot be read, opens as an evenly spread sample of the file, as many points as the device's render budget holds (1.2 to 3 million on a desktop), instead of being refused. The notice states the figures and that the view is a sample. The sample carries the file's own CRS, name and provenance, read from the file even without browser storage; the Inspector counts it as the points shown against the file's total and the scan report says it is a sample. Nothing of a scan it replaces stays on screen. A file too small to sample is still refused.
@@ -736,10 +722,10 @@ https://doi.org/10.5069/G9NZ85W7).
 - Development dependencies: vite 8.3.5, vitest and @vitest/coverage-v8 5.0.5, vite 6.4.5 under vitepress, and zod 4.6.7 under the mutation-testing tools. The full dependency audit reports no vulnerabilities.
 - Release evidence and the release manifest take their channel from the version: 0.7.0 is recorded as stable and a version such as 0.7.0-alpha.1 as a prerelease. Both used to label every authoritative release a prerelease. A manifest is refused when the evidence's channel or tag does not match the version, and development records keep the development channel.
 - A geographic (degree) scan beyond ±89° latitude is refused by terrain analysis with a reason naming a polar projected CRS. The east–west degree length used to be computed for 89° at any higher latitude: at 89.9° that is 1,949 m per degree instead of 195 m, and a 45° east–west plane read 5.7°. The longitude degree is now the ellipsoid's at the latitude asked, everywhere it is used, and the refusal is made before the terrain worker runs, so a large scan reports the latitude reason rather than a main-thread size limit.
-- The build identity and the checks that read Git history use this project's repository only. A source archive extracted inside an unrelated Git checkout took that checkout's commit as its build identity, and three history checks read the other repository and failed. Every script that runs Git, the Vite build identity and the packaging and gate scripts now stop Git's repository search at the project root, through scripts/lib/confineGit.mjs.
+- The build identity and the checks that read Git history use this project's repository only. A source archive extracted inside an unrelated Git checkout took that checkout's commit as its build identity, and three history checks read the other repository and failed. Every script that runs Git, the Vite build identity and the packaging and gate scripts now stop Git's repository search at the project root.
 - The stockpile model band is no longer described as calibrated. The reproducibility pack's M3 metric reported calibration while its own measurement was 60.5% coverage (95% interval 55.6–65.2%) against a nominal 68%; it now records the interval, states calibration only when the interval contains the nominal value, and generates its prose from that. The band's rows read "Surface spread term" and "Base-plane term", and the claim register, method summary and code comments state that its spread term applies a mean's standard-error form to a cell median.
 - The stockpile volume claim no longer says a density gradient cannot bias the figure. Area weighting removes unequal weighting between cells; within a cell, where the points fall still moves the median on a surface that varies inside it. The claim register, method summaries and code comments say so, and tests characterise the bias: −6.25% on a ramp with points shifted toward each cell's low side.
-- In Safari, a file a loader refuses shows the loader's reason, such as the Draco refusal, instead of the generic decoding-failure message. The parse worker could hold two copies of the error class, and the copy it checked did not match the one the loader threw.
+- In Safari, a file a loader refuses shows the loader's reason, such as the Draco refusal, instead of the generic decoding-failure message.
 - Contours drawn over a georeferenced PLY or OBJ are no longer rotated and mirrored; the overlay follows the terrain gather's up axis.
 - The Scan Report, PDF scan metadata, feature candidates and acquisition-coverage fit read each layer's up axis, so a PLY under a CRS reports footprint X by Y and height as the Z span. A glTF under a CRS withholds those figures.
 - The coordinate-system notice that a session sets stays visible with its Keep action, and names the CRS actually applied.
@@ -748,16 +734,15 @@ https://doi.org/10.5069/G9NZ85W7).
 - An unreadable vertical unit is no longer replaced by the horizontal unit in the full-cloud grade, Classify and scan-type routing.
 - A CRS change notifies measurement subscribers once, after profile and volume results are re-cut.
 - The embed frame guard fails closed, and packaging refuses an embed allow-list left in the shell unless `OLV_ALLOW_EMBED_ORIGINS=1`.
-- The gate runner only empties a step log directory inside `release/`.
-- The CSP lint catches `<a href="x"onclick=…>`, skips commented policy lines, and Dependabot's GitHub Actions entry waits 7 days before offering a release, as npm does (Dependabot takes no separate major-version delay for actions).
+- The CSP lint catches `<a href="x"onclick=…>` and skips commented policy lines.
 - A WKT vertical unit is read by its conversion factor. UNIT["centimetre",0.01] and UNIT["millimetre",0.001] matched the metre name and resolved to 1 m per unit, so a 100-unit rise read 100 m in Measure and in the CSV vertical_m column instead of 1 m and 0.1 m. A yard (0.9144) or any other unit name with a valid factor resolved to unknown. The declared factor is now kept for WKT1 UNIT and WKT2 LENGTHUNIT, in compound and standalone vertical CRSs, and the 100-unit yard rise reads 91.44 m, as PDAL reads it. The unit is named metre, foot or US survey foot only when the factor is that unit. A name that disagrees with its factor, such as UNIT["metre",0.3048], is converted by the factor and the conflict is noted.
-- A declared vertical unit that cannot be read (an angular unit, or a missing, zero, negative or non-finite factor) no longer produces metre heights. An angular VerticalUnitsGeoKey beside NAVD88 marked the vertical unit unknown, yet Measure and the CSV printed the 100-unit rise as 100 m, because the export frame replaced the missing factor with 1 and judged units by the horizontal scale alone. The vertical scale is now carried as valid, absent or invalid. An invalid one withholds every height and every figure built on one (3D length, tilted area, angle, grade, profile, box, volume) in the readout, trust grade, chain totals, lasso volume, CSV, GeoJSON, KML, PDF, findings and integrity report, with "height unit could not be interpreted". Plan figures are kept. The state follows each measurement's own layer, a saved session and a delayed export, and an invalid factor set on the measure tool no longer falls back to the horizontal unit.
+- A declared vertical unit that cannot be read (an angular unit, or a missing, zero, negative or non-finite factor) no longer produces metre heights. An angular VerticalUnitsGeoKey beside NAVD88 marked the vertical unit unknown, yet Measure and the CSV printed the 100-unit rise as 100 m. The vertical scale is now carried as valid, absent or invalid. An invalid one withholds every height and every figure built on one (3D length, tilted area, angle, grade, profile, box, volume) in the readout, trust grade, chain totals, lasso volume, CSV, GeoJSON, KML, PDF, findings and integrity report, with "height unit could not be interpreted". Plan figures are kept. The state follows each measurement's own layer, a saved session and a delayed export, and an invalid factor set on the measure tool no longer falls back to the horizontal unit.
 - LAS conversion refuses a source whose vertical unit cannot be read, or whose vertical unit is not metre, foot or US survey foot, with the reason. Such a file was written with no vertical unit, which readers take as the horizontal unit.
 - A projected CRS unit is read by its factor too. UNIT["centimetre",0.01], millimetre and kilometre matched the metre name and carried the token metre beside their factor, so labels read metres and LAS 1.2 output stamped ProjLinearUnits metre on centimetre coordinates. The unit is named metre, foot or US survey foot only when the factor is that unit; any other valid factor is kept and converts every horizontal figure, and its labels read "units of 0.01 m". LAS 1.2 output refuses such a unit, and LAS 1.4 keeps the source WKT that states it.
 - Opening a session compares its unit claims with the scan by metres per unit. A session saved on a centimetre grid was not flagged against a metre scan, because the unknown token of a unit known by its factor read as no claim. A horizontal or recorded vertical factor that differs by more than 1e-9 relative now refuses the restore as a metre and foot mismatch does; a named foot and a declared 0.3048 agree, and a unit absent on either side is still no claim.
 - Terrain analysis no longer rotates a PLY or OBJ scan whose shape reads as Y-up when the scan has a CRS. A surveyed facade PLY under EPSG:32613 was rotated from (x, y, z) to (x, -z, y) before the DTM, contours, map sheet and terrain exports were built. A PLY or OBJ under a CRS, from the file or assigned in the app, is now analysed as stored with sourceUpAxis z. A glTF or GLB under a CRS is declined with a reason that names the CRS and how to reconcile the axes. Up-axis detection is used only for a mesh with no CRS or set to Local, and the Analyse panel states the detected axis and any rotation.
 - Terrain analysis reads a glTF or GLB with no CRS as Y-up, as the glTF specification states, instead of detecting its axis from the point layout. A 60 m wide, 60 m tall, 0.1 m thick wall stored Y-up read as Z-up, so it was routed as terrain and gridded with its 0.1 m thickness as the elevation range. It is now rotated to Z-up as (x, -z, y), routed as a wall, and the Analyse panel says it was rotated. Each layer's up axis is settled on its own before layers are combined: a PLY or OBJ with no CRS is read from its own points, not from the union with other layers, and layers whose up axes differ are declined until one side is hidden or locked.
-- A PLY or OBJ under a projected CRS is measured, navigated and exported along Z, the axis terrain analysis and conversion already used. Measurement owner frames read the source format alone, so on a PLY under EPSG:32613 a 100 m rise read 0.0 cm (vertical_m 0) and a 100 m step north read 100.00 m (vertical_m 100) in the panel and the CSV, while a LAS read both correctly. One per-layer rule (src/geo/frame/layerUpFrame.ts) now settles each layer's up axis and its basis (specification, CRS, detected, explicit or unresolved) for measurement owner frames of active and inactive layers, the terrain gather, the converter, navigation up, standard views and the view cube, the coordinate readout, and the CSV, GeoJSON, KML, integrity report and PDF. A measurement on a glTF or GLB under a CRS prints the reason in place of any height, grade, profile, box or volume figure; its CSV and GeoJSON exports are refused and the PDF leaves it out with the reason. Assigning, replacing or clearing a CRS re-reads the axis of existing measurements, re-cuts their profiles and volumes and re-aligns navigation; stored coordinates do not move. Height colouring, the project elevation scale, the elevation filter and the colour legend use the same axis; when a CRS change moves it, colours and the legend are rebuilt and an active elevation filter is re-applied along the new axis, or cleared with the reason when its window no longer describes the scene's heights. A session records the resolved axis and basis beside the format axis, and each profile chart and volume records the axis it was cut along; on reopen a stored value is shifted only along that axis, and one cut along an axis the layer no longer resolves to (a file saved before this change, or a CRS changed since) is re-cut along the resolved frame, or withheld with the reason until it can be. Work held for a scan that is not open keeps its recorded cut axis; when none was recorded, its stored chart or cut and fill is withheld rather than moved along the format axis, and re-cut when the scan opens. Layer Health shows an Up axis row with the axis and its basis. A PLY or OBJ with no CRS keeps the Y-up rule. XYZ, E57, PCD, PTX, PTS and PNTS scans are read Z-up by the GeoJSON and Site KML gates, as terrain, measurement and the footprint already read them.
+- A PLY or OBJ under a projected CRS is measured, navigated and exported along Z, the axis terrain analysis and conversion already used. Measurement owner frames read the source format alone, so on a PLY under EPSG:32613 a 100 m rise read 0.0 cm (vertical_m 0) and a 100 m step north read 100.00 m (vertical_m 100) in the panel and the CSV, while a LAS read both correctly. One per-layer rule now settles each layer's up axis and its basis (specification, CRS, detected, explicit or unresolved) for measurement owner frames of active and inactive layers, the terrain gather, the converter, navigation up, standard views and the view cube, the coordinate readout, and the CSV, GeoJSON, KML, integrity report and PDF. A measurement on a glTF or GLB under a CRS prints the reason in place of any height, grade, profile, box or volume figure; its CSV and GeoJSON exports are refused and the PDF leaves it out with the reason. Assigning, replacing or clearing a CRS re-reads the axis of existing measurements, re-cuts their profiles and volumes and re-aligns navigation; stored coordinates do not move. Height colouring, the project elevation scale, the elevation filter and the colour legend use the same axis; when a CRS change moves it, colours and the legend are rebuilt and an active elevation filter is re-applied along the new axis, or cleared with the reason when its window no longer describes the scene's heights. A session records the resolved axis and basis beside the format axis, and each profile chart and volume records the axis it was cut along; on reopen a stored value is shifted only along that axis, and one cut along an axis the layer no longer resolves to (a file saved before this change, or a CRS changed since) is re-cut along the resolved frame, or withheld with the reason until it can be. Work held for a scan that is not open keeps its recorded cut axis; when none was recorded, its stored chart or cut and fill is withheld rather than moved along the format axis, and re-cut when the scan opens. Layer Health shows an Up axis row with the axis and its basis. A PLY or OBJ with no CRS keeps the Y-up rule. XYZ, E57, PCD, PTX, PTS and PNTS scans are read Z-up by the GeoJSON and Site KML gates, as terrain, measurement and the footprint already read them.
 - Compare elevation no longer registers two epochs that declare the same horizontal CRS. They are compared in their supplied coordinates, and the panel and registration record state that no registration was estimated and that registration uncertainty is not quantified. On two 51 x 51 lattices with identical XY on a 0.5 slope, a +1 m uplift applied a 0.40 m x shift and read a mean change of 0.800 m; it now applies no shift and reads 1.000 m. Slope 1 read 0.458 m.
 - Epoch alignment of pairs without a common declared CRS is refused as unobservable when the surface does not constrain yaw, x, y and z independently. The test runs on the point-to-plane information matrix before damping, and a plane or a single slope is refused. The record keeps the fitting residual, the residual at the applied pose and the registration uncertainty (not quantified) as separate fields. `olv.registration.epoch-horizontal-icp` is now version 3.
 - LAS 1.4 export (point formats 6 and 7) always writes the coordinate system as an OGC WKT record (2112) and sets global encoding bit 4 when the file is georeferenced. A CRS known only from GeoTIFF keys was written as GeoKeys with bit 4 clear and reported as kept, and PDAL read such a file with an empty SRS. The source WKT is used when it is valid; otherwise the WKT is built from EPSG definitions checked against PROJ 9.8.1 (EPSG v12.029), as a compound with the vertical CRS when the vertical code is one of the stored ones. A WKT longer than 65,535 bytes is written as an extended VLR. A CRS with no stored definition is refused with a message that names the code and offers LAS 1.2.
@@ -880,7 +865,7 @@ https://doi.org/10.5069/G9NZ85W7).
 - Measurement labels drawn in the scene now use the scan's unit status, as the Measurements panel does. A box or profile on a scan with no CRS read "13.200 m × 4.8000 m × 0.5000 cm · 317 dm³"; it now reads source units marked "(unit unverified)". On a confirmed metric or foot scan, the box sides share one unit and precision with the volume in the cube of that unit, the profile length and drop share one unit, and a height on a geographic frame no longer draws its horizontal leg in degrees.
 - The view cube's faces, edges and corners no longer overlap at any camera orientation. A press on a face could fire an edge or corner target in WebKit, which hit-tests CSS 3D differently. Faces are now 2D parallelograms and every target is placed from the projected geometry: a face turned away is hidden, and an edge or corner that would cover a face's centre or another target is hidden.
 - The active-tool pill no longer covers the bottom tool dock while it appears. It used to show at its stylesheet fallback spot and then glide up into place, overlapping the dock for roughly the first 100 ms. It is now seated while invisible and revealed on the next frame at its settled place; the entrance fades opacity only, and only an already-settled pill glides when it is re-seated. Reduced motion turns both off.
-- The clip box now changes what is drawn. The viewer set `material.clippingPlanes`, which the WebGPU renderer (and its WebGL 2 backend) ignores, so the whole scan kept drawing while the readout said "1,093 of 35,291 points kept". The clip is a per-point keep test folded into the point size graph, like the class, elevation and intensity filters, so Inside, Outside, an Advanced bounds edit and Fit to scan all take effect on the next frame with no shader rebuild. Streaming nodes and clouds added while a clip is on carry it too.
+- The clip box now changes what is drawn. Before, the whole scan kept drawing while the readout said "1,093 of 35,291 points kept". Inside, Outside, an Advanced bounds edit and Fit to scan take effect on the next frame, and streaming nodes and clouds added while a clip is on carry it too.
 - A Box drawn from two picks on the ground clipped to a slab a few centimetres thick, a 2D slice of the scan. When the box's height is under 5% of the scan's vertical range, "Use as clipping region" and "Isolate this box" give the clip the scan's full height and the toast says so. The measurement itself is left as drawn, and a box with no width or depth is still refused.
 - Clicks, double-click focus, the F key, the hover probe and measurement vertices could land on points a clip had hidden, so focus flew to an invisible point and the orbit pivot sat in empty space. Picking now skips clipped-away points, and isolating a box glides the camera to the kept volume so orbit and zoom pivot there. The pick scan also asks the filter only about points that would win, instead of every point.
 - Floating hints, toasts and notices no longer overlap each other. The latest-result card and the clip chip drop below a progress toast or the project card, not only the measurement toolbar. The hold-Space hint shown while a tool is active lifts above a bottom toast or the first-run hint instead of sitting on the same line, and the active-tool pill sits above that hint. The reload-recovery notice lifts above the dock, the phone status strip, the navigation row and any bottom toast in its corner.
@@ -893,13 +878,12 @@ https://doi.org/10.5069/G9NZ85W7).
 - A two-finger pinch keeps the point under the fingers in the perspective view when the opening fit has lifted the scan above the bottom bar. The lens shift was subtracted only in the orthographic view, so on a tablet the pinched point slid about 90 px.
 - On a touch tablet narrower than 820 px in portrait (768 px on a small tablet) the header fits the screen. The GitHub link is hidden there and stays reachable from the Credits page; the link had sat past the right edge.
 - On a phone the recommended-view chip's Apply and Dismiss buttons are 44 px touch targets; Dismiss was 22 by 20 px.
-
 - The epoch alignment reported the solver's residual (yaw plus x/y/z) while applying only yaw and x/y, so two identical surfaces 1 m apart vertically read "0.00 m residual". It now reports both: the residual re-measured at the pose actually applied and the solver fit residual, each labelled. Neither is used as the registration term of the level of detection any more; σreg is accepted only from an independent assessment on stable reference areas, which the app does not have yet, so σreg is unavailable.
 - Two DTMs are compared cell for cell only when their origins and cell sizes agree to four float64 ulps, capped at 1e-6 of a cell. The old origin tolerance was |coordinate|·1e-9, 5 mm at a northing of 5,000,000, and passed a 4 mm offset on 1 cm cells; such pairs are now refused as not on one grid.
 - A measurement exports through the scan it was taken on. The GeoJSON, CSV and integrity report placed each measurement at its own scan's origin but labelled and converted it with the active scan's CRS, unit scales, up axis and source digest, so a UTM 12N measurement exported while a UTM 13N scan was active came out at longitude -105 instead of -111 under scan A's name. Each measurement now takes its CRS (a remembered override included), horizontal and vertical unit scales, up axis, CRS label, longitude/latitude mapping and source digest from its own scan, so the active scan no longer changes another scan's output. Measurements on scans whose frames differ are refused together, naming the scans, instead of being mixed; scans that share a frame still export together.
 - Measurement outputs no longer borrow the active scan's context. When a measurement's owning scan, frame or permissions cannot be resolved, the result is withheld with a stated reason:
   - The PDF report holds only the measurements the active scan owns. A 10 m measurement on scan A had printed as 3.0480 m in scan B's report when B was in US survey feet; it is now left out, and the Measurements section states how many were withheld and why. The site KML applies the same rule and states it in the document description.
-  - A measurement owned by a Web Mercator, geographic or geocentric scan keeps its refusal when another scan is active. The per-scan export frame derived its permission from "unit known and not geographic", so a Web Mercator owner exported `length_m` 10 while a UTM scan was active. The export frame now carries the frame's canonical permissions, `horizontalMetricRefused` and the new `verticalMetricRefused`, the same two flags the live Measure tool is set from; a known metre unit alone never permits a distance.
+  - A measurement owned by a Web Mercator, geographic or geocentric scan keeps its refusal when another scan is active; a Web Mercator owner used to export `length_m` 10 while a UTM scan was active. Exports now use the same permissions as the live Measure tool, and a known metre unit alone never permits a distance.
   - Adding findings converts only the measurements the active scan owns, in that scan's units and permissions. A measurement whose scan was closed had become a finding through the active scan (a 10 ft length labelled 10 m), and one taken on scan A was exported inside `b-findings.json` with B's dataset identity, CRS and digest. Both are now refused with a message naming the reason, so a findings report for a dataset holds only that dataset's findings.
   - A geocentric frame refuses heights as well as lengths. ECEF Z points at the North Pole, not up at the site, so a segment along it had read "height 1.0000 source units". A frame with no valid local vertical (geocentric, or a depth-positive-down reference) now withholds heights, grades, profiles and volumes in the live readout, the trust grade, the measurement chains, the profile CSV and every export; geographic and Web Mercator frames keep heights.
   - The integrity report records the classification epoch of the scan it names rather than the active scan's (A at epoch 3 with B active at 7 had recorded 7). A report whose measurements span two scans is refused, because it holds one dataset identity and one epoch.
@@ -910,7 +894,6 @@ https://doi.org/10.5069/G9NZ85W7).
 - The Analyse ground density read high, and higher the more the load was thinned. It averaged per-cell densities over occupied cells only, which is the mean of a count given at least one point: a true 2 pts/m² read about 2.3 at full sampling and about 11 at a stride of 10. It is now the scaled ground-return count divided by the area of the ground surface's covered cells (measured plus interpolated), and the median is taken over blocks sized to hold about 20 analysed points. The quality score, the readiness cap, the USGS 3DEP density reference, the report, the map sheet and the panel all read the corrected figure.
 - `HOLDOUT-RMSE` and `NVA-VVA` are scoped to what their R study exercises: RMSE, bias and the NVA figure recomputed from frozen residual vectors through checkpointAccuracy and computeVerticalAccuracy, not the hold-out procedure. The VVA-style P95, which the study excludes, is a new claim, `VVA-P95`, at E3, so the register holds 38 claims, 17 at E4. The two P95 conventions (type 7 in the hold-out, nearest rank in checkpoint accuracy) are documented, and the 0.6.7 entry now names R 4.6.1.
 - The measured-cell reliability interval says it is narrower than nominal, because its tolerance comes from the same residuals and they are spatially correlated. Known limitations also states that the hold-out grid origin differs from the delivered grid.
-
 - Flow Pulse no longer counts a level plateau as a depression. A cell counts as filled only when its original height is strictly below the spill level it was reached from (Barnes, Lehman & Mulla 2014); a flat that conditioning tilts by the epsilon so it can drain is counted separately. On a 41 x 41 plateau at 100 m with a 99 m edge, a conditioned run reported 1,482 raised cells, a 0.019 deepest fill and one 1,482-cell depression; it now reports none. Fill depth is the spill level minus the original height, without the epsilon added along a filled depression. `olv.simulation.terrain-flow.priority-flood` moves to v3, its `.gap-outlet` variant to v2 and `olv.simulation.terrain-flow.depression-inventory` to v2; the conditioned surface itself is unchanged.
 - Terrain Access gates and reports a move's grade from the move itself. The longitudinal grade of an edge is now the largest of the Horn gradient along the heading at either end cell and the edge's own rise over its length, and its cross slope the larger of the two end cells' sideways components, so a move and its reverse get the same figures. Previously only the from-cell gradient was used: in a V-shaped valley with 0.8 side slopes, the climb out of the floor read as level and passed a 0.3 limit while the reverse move was blocked. Route diagnostics and the Lab show the same per-edge grade, the p95 grade and cross slope are weighted by edge length, and each cost driver is summed as edge length times its weighted share, as in the route cost. `olv.simulation.terrain-access.cost-map` is registered at v3, and four Terrain Access oracle fixtures (TA-3 control, TA-4, TA-8 unset, TA-10) have new expected costs, regenerated from the updated independent oracle.
 - Building a Terrain Access grid from a DTM whose vertical unit factor is unresolved now throws instead of reading elevations as metres.
@@ -968,7 +951,7 @@ https://doi.org/10.5069/G9NZ85W7).
 - The provenance line "Classes edited in app" read "yes" in a file whose classes were left out. It now reads "not applicable (classes omitted)" in LAS, XYZ and ASC output.
 - An E57 with points the loader dropped as non-finite declared those points as part of the file, so its cloud counted as a display sample and "Export all points" refused it. The declared and decoded counts now exclude the dropped points.
 - A newline in an input file's name or CRS name started a new line in XYZ and ASC headers and in provenance text. Every header line, provenance line and download name now has CR, LF, the Unicode line separators and other control characters replaced, and bidi and zero-width characters removed. File and entry names also lose Windows-reserved characters and trailing dots, get a leading underscore on device names such as `CON` or `LPT1.las`, and stop at 200 UTF-8 bytes with the extension kept. A leading dot becomes `_`, so no export name is a hidden file, and soft hyphens, word joiners and the Arabic letter mark are removed.
-- `buildZip` refuses an entry name with a control character, a backslash, an absolute path or a `.` or `..` segment. The DEM, contour, Flow Pulse, Terrain Access, Observatory and Studio PNG packages pass the layer or file name through `safeEntryName`, so a name such as `site/a\b` still exports, as `b`.
+- Package entry names with a control character, a backslash, an absolute path or a `.` or `..` segment are refused. The DEM, contour, Flow Pulse, Terrain Access, Observatory and Studio PNG packages clean the layer or file name, so a name such as `site/a\b` still exports, as `b`.
 - The export summary said "Classification included" for XYZ and ASC, which have no class column. It now says "Classification not written (XYZ has no class column)" and shows no derived or cleared class warning for those formats.
 - Batch conversions tagged the output with the input file's CRS but recorded "CRS source unknown". They now record the CRS the file declares.
 - XYZ and ASC exports left out class, class flags, returns, GPS time, scan angle, point source id, user data, scanner channel, scan direction and edge of flight line, and intensity or colour, without a trace. The header and the report now carry a `Conversion event ascii-fields-dropped:` line naming each one.
@@ -1004,7 +987,7 @@ https://doi.org/10.5069/G9NZ85W7).
 - The technical report's Dataset summary Height row now carries "(includes noise classes 7 and 18)" whenever the on-screen Scan Report does.
 - The technical report's Exported stamp and the scan-report footer now print UTC with the zone named, matching the map sheet.
 - The dock button that closes a scan is named Close scan, and on a phone it sits under More instead of beside Frame, Measure, Inspect and Annotate, so one stray tap no longer discards the scan. It keeps its rose tint, its own group and its 44 px target, and tablet and desktop layouts are unchanged.
-- On a tablet (a touch screen at least 768 px wide and 600 px tall whose primary pointer is coarse with no hover, which includes a tablet with an attached trackpad) the controls outside the rails, dock and dialogs are 44 px targets, and panel close buttons and Frame all are 48 px. This covers the navigation card and its speed slider, the scan-state items, the empty state, the command palette, the shortcut sheet, the tour, the floating panels, the location bar buttons, the catalogue inputs, the View panel head, and checkbox labels in the rails. The view cube grows to 144 px with 44 px circular buttons (a long label wraps instead of widening) and moves right of the left rail while it is open. The class, layer and group visibility checkboxes now sit inside a label, which is a 44 px box on a tablet; the label element and its inline-flex rule exist on every device. Mouse and phone layouts keep their sizes.
+- On a tablet (a touch screen at least 768 px wide and 600 px tall whose primary pointer is coarse with no hover, which includes a tablet with an attached trackpad) the controls outside the rails, dock and dialogs are 44 px targets, and panel close buttons and Frame all are 48 px. This covers the navigation card and its speed slider, the scan-state items, the empty state, the command palette, the shortcut sheet, the tour, the floating panels, the location bar buttons, the catalogue inputs, the View panel head, and checkbox labels in the rails. The view cube grows to 144 px with 44 px circular buttons (a long label wraps instead of widening) and moves right of the left rail while it is open. The class, layer and group visibility checkboxes now sit inside a label, which is a 44 px box on a tablet. Mouse and phone layouts keep their sizes.
 - The Export button tooltip no longer says a class filter limits what is written. Only an active clip limits a point-cloud export; hidden or soloed classes affect image exports only.
 - On a phone the Measure and Inspect instruction (for example "Select the second point") was hidden, so only a pulsing dot said what to do next and screen readers got nothing. A compact status line beside the tool rail now shows it, up to two lines, and announces each change once.
 - Profile exports are saved as `<scan name>-profile-<profile name>.pdf` (and `.csv`, `.png`), the style the map and report exports use, instead of the profile name alone. The sheet's PROJECT field names the scan, with the profile name beside the sheet name, and the horizontal CRS states its code once and is no longer cut off.
@@ -1023,16 +1006,15 @@ https://doi.org/10.5069/G9NZ85W7).
 - On desktop the rail task header no longer repeats the header Back ("← Data" twice): while the location bar shows a Back to the same place, the rail shows only the page title. The rail keeps its Back while a workspace is open, when the header Back closes that workspace, and on the phone sheet.
 - The E57 reader refuses an XML section with more than 200,000 elements or 400,000 attributes, with an error that names the limit. A file of 2 million empty elements, about 8 MB of XML, held about 1.3 GB of heap while it was parsed. The files in the libE57Format corpus, the PDAL sample and the project fixtures hold 8 to 60 elements.
 - A PCD whose SIZE or COUNT entry for a declared field is zero, negative, fractional or not a number, or whose binary header gives fewer SIZE entries than fields, is refused. Such a header made the record size 0, which switched off the length checks while the loader still read POINTS records: a 200-byte file with POINTS 20000000 built a 20-million-point cloud. A repeated POINTS or SIZE line is read as the first one, the line the loader uses.
-- EPT hierarchy loading stops at 2,000,000 nodes, the ceiling COPC already had, with an error entry and a notice that part of the scene is missing. The 4096-file limit alone admitted tens of millions of nodes. `EptStreamingPointCloud.open` takes an optional notice callback and the octree exposes `capNotice`.
+- EPT hierarchy loading stops at 2,000,000 nodes, the ceiling COPC already had, with an error entry and a notice that part of the scene is missing. The 4096-file limit alone admitted tens of millions of nodes.
 - A COPC hierarchy entry that declares a data node larger than 128 MiB is dropped, and a read of such a node is refused. The size is an int32 from the file, so an entry could ask for 2 GiB.
 - A range read of an exact length no longer allocates the full length before any byte arrives. A server that accepted a 1000 MB request and sent nothing held 1000 MB; the buffer now starts at 16 MiB and grows to the requested length once the bytes have filled it. A body shorter or longer than requested is still an error.
 - An EPT manifest whose schema lists more than 64 attributes is refused, and the duplicate-name check is linear. A schema of 60,000 attributes took 3.7 s to check.
 - A glTF or GLB is checked before parsing: an accessor with no bufferView, or a sparse accessor, whose zero-filled size (all such accessors together) exceeds 12 bytes per permitted vertex, 96 MB at the vertex cap, and an accessor count that is not a non-negative whole number, are refused. A 400-byte GLB declaring 300 million vertices reserved 3.6 GB.
-- A glTF or GLB that lists KHR_draco_mesh_compression is refused with a message that the Draco decoder is not bundled. The glTF loader's library loader would otherwise fetch a decoder from a public CDN and evaluate it. `decompressMeshes` is off and the extension is excluded as well, and the comments in `loaderConfig.ts` now say that Draco is not bundled.
-- A corrupt LAZ stream is reported as a malformed-file error. laz-perf threw a bare string for 87 of 400 mutated headers, which reached the caller with no category. A COPC file whose point record length is shorter than its point data record format requires is refused, as a LAS header already was.
+- A glTF or GLB that lists KHR_draco_mesh_compression is refused with a message that the Draco decoder is not bundled. The glTF loader's library loader would otherwise fetch a decoder from a public CDN and evaluate it.
+- A corrupt LAZ stream is reported as a malformed-file error. A COPC file whose point record length is shorter than its point data record format requires is refused, as a LAS header already was.
 - The remote URL host filter (COPC, EPT and 3D Tiles) refuses bare single-label host names such as `intranet`, the `.lan`, `.home.arpa`, `.intranet`, `.corp`, `.private` and `.localdomain` suffixes, IPv4 `192.0.0.0/24`, `198.18.0.0/15` and `224.0.0.0` up to `255.255.255.255`, and the IPv6 forms `::/96`, `64:ff9b::/96`, `2002::/16`, `2001::/32`, `fec0::/10`, `ff00::/8` and `100::/64`. IPv4-mapped and IPv4-translated IPv6 hosts are judged by the IPv4 address they carry. A name that resolves to a private address through DNS cannot be refused on its text.
 - KML and floor plan SVG text drops the control characters XML 1.0 cannot carry (U+0000 to U+0008, U+000B, U+000C, U+000E to U+001F, U+FFFE, U+FFFF), and a measurement CSV cell holding a bare carriage return is quoted.
-
 - The Export panel and the batch converter select LAS 1.2 and say why when LAS 1.4 cannot carry the CRS the export writes (a State Plane code, EPSG:28992 or EPSG:3006 has no stored WKT). The default export used to fail after Export was pressed. A kept CRS is still judged per file in the batch converter, and its row names LAS 1.2 as the way forward.
 - The LAS 1.4 refusal ahead of the write now runs with the horizontal unit the writer uses, so a WKT-only foot grid with feet heights and no vertical datum is no longer refused by the check and accepted by the writer.
 - A glTF or GLB with Draco compression shows its own refusal ("The Draco decoder is not bundled with this viewer…") when opened in the browser. The parse worker sent only the category, so the page showed "This file type isn't supported yet." in its place.
@@ -1050,7 +1032,7 @@ https://doi.org/10.5069/G9NZ85W7).
 - The measurement overlay draws at most 400 labels per frame (the measurement being drawn first, then those nearest the screen centre), and lays them out on a spatial grid.
 - Embedding: `?embedParent=` and `?embedOrigins=` only request an origin. The viewer talks to a same-origin parent, or to a parent whose origin the deployer compiled in with `OLV_EMBED_ORIGINS` (empty by default). A page framed by anything else shows a notice with a link to open the viewer in its own tab and does not start. This matters on hosts that cannot send `frame-ancestors`. `load-file` is capped at 256 MiB. See docs/usage.md.
 - A live build never includes the Playwright test seam, even with `OLV_TEST_SEAM=1` exported. `npm run package` and the deploy smoke run the seam, dev-flag and CSP checks on the files that ship.
-- The credits page loads its styles from `credits.css` instead of an inline style the policy did not name, and `lint:csp-html` and `check:built-csp` now check every page's inline script and style hashes against the policy. `brand-mark-light.svg` is no longer cached as immutable. `lint:unsafe-html` covers `insertAdjacentHTML`, `outerHTML`, `createContextualFragment`, `DOMParser`, `document.write` and multi-line values.
+- The credits page loads its styles from `credits.css` instead of an inline style the policy did not name, and every page's inline script and style hashes are checked against the policy. `brand-mark-light.svg` is no longer cached as immutable.
 
 ## [0.7.0-alpha.1] - 2026-09-18
 
@@ -1061,7 +1043,6 @@ are not release-authoritative.
 
 - ASPRS class semantics come from one module rather than a table in each of eight places, and names are keyed by the point data record format. Class 12 is Overlap Points under formats 0 to 5 and reserved from format 6, where overlap is carried by a classification flag instead. Codes 19 to 22 are named, 23 to 63 are reserved, and only 64 and above are user definable. The tables were verified against the ASPRS LAS Specification 1.4 R15, Tables 8, 9, 16 and 17.
 - Classification flags survive a load. Synthetic, Key-Point, Withheld and Overlap are read from both record layouts, normalised to one representation, carried on the point model through the sanitizer, and written back by both LAS writers. Round-trip tests write, decode and compare, covering every extended flag combination.
-- `lint:disposal-registry` reads `docs/disposal-contracts.md` and refuses a resource documented with no owner or no disposal trigger.
 
 ### Fixed
 
@@ -1081,7 +1062,7 @@ are not release-authoritative.
 
 - The interactive stockpile volume is integrated over a grid instead of summed over a point sample. Each cell is clipped to the lasso polygon and contributes the median surface within it, registered as `olv.volume.stockpile-area-grid` at method generation 2, replacing `olv.volume.stockpile`. The estimate is live in the lasso toast with its authority on the result: MEASURED on a fully resident source, PREVIEW while it is not, and withheld where the scope does not support a figure. The claim VOL-STOCKPILE stays at E3. The canonical stockpile record beyond the toast is not integrated: the session record, the technical report and the measurement CSV still carry the point-sample cut and fill volume record.
 - A local LAZ opens progressively; an ordinary LAS still reads whole under the memory guard, or through the out-of-core index when it is heavy. The header prefix is read first, a parse worker frames the file from it, a range source reads the chunk table, and chunks decode from a pool, so the file is never resident whole. A stand-in preview cloud is drawn while the decode continues, sampled by one global stride so only the preview budget crosses the worker boundary, the smaller of the render budget and 2,000,000 points. The load telemetry names the file, its bytes, the declared point count, the point format, the chunk count, the stride, the preview budget, and the requested, unique and re-read bytes. Measurements are in `docs/validation/local-laz-open-baseline.json`.
-- A computed TerrainCore is persisted to the Origin Private File System and restored when the same analysis is asked for again. The key is the identity of the analysed input, a SHA-256 over the analysed positions and a SHA-256 over the classification with the core parameters and the method generation, not the identity of the file, and any mismatch recomputes. Only cores that took at least a second are persisted, and the store is bounded to 512 MiB by least-recent use. The benchmark in `docs/validation/terrain-core-opfs-restore-baseline.json` records fresh computes of 6.6 s, 6.2 s and 9.4 s against restore medians of 24 ms, 62 ms and 96 ms at 100k, 500k and 1M points, on Chromium against real OPFS at revision c14cc2c1 plus the benchmark commit, with byte-identical grids. `docs/terrain-intelligence.md` describes the cache.
+- A computed TerrainCore is persisted to the Origin Private File System and restored when the same analysis is asked for again. The key is the identity of the analysed input, a SHA-256 over the analysed positions and a SHA-256 over the classification with the core parameters and the method generation, not the identity of the file, and any mismatch recomputes. Only cores that took at least a second are persisted, and the store is bounded to 512 MiB by least-recent use. The benchmark in `docs/validation/terrain-core-opfs-restore-baseline.json` records fresh computes of 6.6 s, 6.2 s and 9.4 s against restore medians of 24 ms, 62 ms and 96 ms at 100k, 500k and 1M points, on Chromium against real OPFS, with byte-identical grids. `docs/terrain-intelligence.md` describes the cache.
 - The Tools tab opens with a launcher card that lists Measure, Inspect point, Annotate and Clip box from the action registry with their keys and hints, counts what the session has placed so far, and collapses to a strip while a tool panel is active. Probe stays on the dock only.
 - Help is derived from the action registry, the key binding table and the help catalog, covering 7 topics with search.
 - One authorization backbone sits behind every contour permit, and a granted decision always states its claim set.
@@ -1091,19 +1072,15 @@ are not release-authoritative.
 
 - A worker failure falls back to the main thread only for workloads measured as safe: 25,000 points and 1,000 estimated cells for terrain, 1,000,000 points for classification, from `docs/validation/sync-fallback-budget-baseline.json`. Anything larger refuses with a typed error stating that nothing was produced. Both worker clients hold a 120 s reply deadline, and the Analyse panel says when a result was computed on the main thread.
 - Four numeric paths were rewritten for speed and held to byte identity against the code they replace: DTM cell samples are stored contiguously for the sorted aggregations, the ICP target is indexed once and the solver's buffers reused, the voxel accumulator is typed with an open-addressing lookup, and the two square-opening implementations in the morphology step are tested against each other. The timings, including a DTM aggregation median falling from 994 ms to 168 ms, are in `docs/validation/local-laz-open-baseline.json` at the revisions recorded there.
-- `src/main.ts` goes from 5,557 lines to 4,977 and `src/render/Viewer.ts` from 6,423 to 6,223, with the Analyse panel at 2,911. The module graph holds 841 modules and no cycles. The scan route, the Viewer-to-Inspector visual synchronisation and the streaming panel controls each moved into a coordinator over narrow ports, the action registry is split into contributors and built lazily, the Viewer's render core is built in a bootstrap module, and the Analyse panel's raster and relief previews moved into a surface-tiles module. Fan-out on the concentration modules is watched and printed as a table: 112, 77 and 23.
 - The source file is hashed in the indexer worker rather than on the main thread, and the load budget reads a device signal with the voxel reduction bounded.
 - Headings are sentence case, values that carry the result take a focal size, hairlines are fewer, and motion is bounded under a reduced-motion preference.
 - One owner holds the top-centre lane, the project card first and the recommended-view chip after it. Between 768 and 1100 px the dock folds Snapshot, Copy view link and Probe into More. The touch hint yields after the first gesture and is reopenable from the palette. On a phone the results come first and the sheet opens to half height when a run completes.
 - Scientific state reads in one grammar across the interface, a glyph and a word, Export Health rows carry a glyph as a second channel, and the informational tier is styled.
 - Analyse status is announced in a live region, the report verifier traps focus, a disabled export product explains why, ten empty states say what fills them, and the load stages read "Reading metadata" and "Preparing display".
 - A classification run names an assumed unit and reports support rather than a percentage, and the corpus test is gated on the method identity with abort terminating the worker.
-- The module-graph lint refuses to bank a raise and records fan-in, and a deposited release's limitations document keeps the counts it shipped with.
 - The dev-tooling dependency group was bumped, including `@loaders.gl/las` from 4.4.5 to 4.5.1, and the bundler it pulls is pinned.
-
 - Panel rows lead with the result: values take a 12 px size while labels stay at 11 px, the readouts that carry figures use tabular numbers, the dock and the workspace tab strip are concentric with what they contain, floating surfaces share one layered shadow, and a press has one scale.
 - Layer Health folds frame and mount detail behind a disclosure when one layer is loaded, the Export summary keeps a neutral line and moves its caveat to a note, Provenance bounds read label left and figure right with the citation below, Workflow, RGB and Background are collapsible with their open state remembered, and Scan Intelligence replaces three unknown rows with one line.
-- The persistent-core key comment names the store that now exists, and the unreachable register states the passport's remaining conditions as integration rather than canonicalisation.
 
 ### Fixed
 
@@ -1112,12 +1089,10 @@ are not release-authoritative.
 - A coordinate-system refusal links to the Help topic that explains it, and a shadowed help-overlay key binding is removed.
 - A torn out-of-core index left payload files it no longer named; those are swept.
 - The confidence surface no longer describes itself as calibrated, and the pooled row is dropped.
-- Each reason string names the condition it reports.
 - Scan output states the real analysed basis, withholds a capture type it has no evidence for, and analysis is reachable from the palette.
-- A non-finite digest is refused, the layer table is derived rather than assembled twice, and navigation listeners are released.
+- A non-finite digest is refused.
 - The Output panel's findings ledger is styled, empty launchers are hidden, and a site KML is written without measurements.
 - The palette's hover follows the pointer only after the pointer moves, and the empty-state tooltip closes when the stage hides.
-
 - A streaming source counts as complete only once its hierarchy is, not once every node known so far is resident. An EPT source opens shallow and deepens afterwards, so the stockpile authority, the profile provenance and the terrain resident-only flag read a coverage answer that can be unknown.
 - Terrain Intelligence Report rows wrap a long label inside its column, a scan name wider than the page shrinks to fit, a verdict reason is printed once, and the stride-scaled ground density warning says the scale reaches the loaded display sample rather than the whole file.
 - Export Health names a strided local file as a display sample instead of reporting an unknown scope, and the Layer Health loading row says which count is declared and which is resident.
@@ -1141,12 +1116,12 @@ are not release-authoritative.
 ### Changed
 
 - Scan output names the population each number describes. A strided load carries the declared count, the decoded subset and a smaller analysis gather, and rows across the Scan Report, the dataset card, the Analyse fitness summary and the terrain and technical PDFs previously stated a figure without saying which. Classification reports its measured unclassified share rather than a hardcoded zero, the dataset card reports the resident count labelled `display-sample` rather than the declared count labelled `full`, and "Captured" and "Capture Sensor" are now "File created" and "System identifier", which is what those header fields hold.
-- The canonical toolchain moves to Node 22.18.0 with npm 10.9.3, and the verifier reads the pin instead of a hardcoded version.
+- The canonical toolchain moves to Node 22.18.0 with npm 10.9.3.
 - The hold-out validation refuses an invalid split fraction, cell size or seed, a ground mask that does not cover the cloud, and a requested train-only reclassification that could not be produced, reporting the reason instead of substituting a default or the whole-cloud figure. Its record names which ground classification the surface was fitted from: `whole-cloud`, `train-only`, or `fixed-source-classification` when class 2 was trusted, and the spatially blocked figure records the same. The panel and report describe the contrast between the two figures from those records rather than asserting that the blocked figure predicts across a gap or runs larger.
 - Residual figures are captioned in the unit they are in. On a frame with no stated vertical scale the panel, the terrain PDF, the review bar and `validation.json` say source Z units, and the ASPRS-style RMSEz, NVA and VVA fields are withheld.
 - Two-epoch change reports no cut and fill volume and no elevation difference when the epochs cannot be confirmed to share a frame, when their grids differ in cell size, dimensions or origin, or when only one epoch's vertical scale resolves. The difference raster is exported only from a fully co-registered pair. Volumes use compensated sums, no comparable cells yields no value rather than zero, and the uncertainty band describes the raw net it accompanies.
 - Checkpoint accuracy validates the per-stratum minimum and the output of a supplied uncertainty combination, refusing the record when either is unusable.
-- The analysis receives whether the frame resolved a scale separately from the geometry factor, so the unit withholding above is reachable from the application; a placeholder factor of 1 had made it dead code on the live path.
+- The analysis now receives whether the frame resolved a scale separately from the geometry factor, so the unit withholding above applies in the app.
 - A comparison with no cell measured in both epochs reports that instead of a NaN volume and offers no raster; a geographic pair keeps its elevation differences.
 - Re-resolving an unchanged coordinate system does not count as a frame change, so derived classifications, the terrain cache and the on-screen result survive an additive layer open; an invalidated derived classification is withheld from feature extraction.
 - A terrain export from a placed layer publishes no origin rather than the layer's own.
@@ -1162,7 +1137,7 @@ are not release-authoritative.
 - A lasso reclassify into a class the class filter was hiding landed the edit and hid its own result in the same frame, so the tool read as inert. The target class is revealed and the toast says the filter was opened. The user's other hidden classes stay hidden, and the derived-provenance caption survives the edit.
 - The contour map sheet prints the build that drew it, in the footer, from the same provenance every other export stamps. A printed sheet could not be traced to the code that produced it.
 - Moving the mouse over a parked scene changed its shading: pointer movement read as camera movement, so Eye Dome Lighting cut out and the pixel ratio dropped for a third of a second. Colour-mode switches, filter changes and canvas resizes did the same. Camera motion now carries its own signal, and walk and fly, which move the camera outside the orbit controls, are read from the camera pose each frame.
-- Six modules each declared their own metre-to-foot factor, two of them rounded, so one length converted two ways depending on the surface that displayed it. A lint now compares conversion factors by value rather than by spelling.
+- Six modules each declared their own metre-to-foot factor, two of them rounded, so one length converted two ways depending on the surface that displayed it.
 - Adaptive precision banded on the raw float, so a value one unit in the last place below a decade gained a spurious significant digit and an exact 10 ft span read `10.0000 ft`.
 - A focused resize grip resized its panel and orbited the camera at once, because the camera's focus guard recognised only input, textarea and select elements.
 - The reclassify lasso painted above the panels and swallowed clicks meant for them.
@@ -1185,7 +1160,7 @@ are not release-authoritative.
 
 ### Evidence
 
-- No product changed evidence level. The register holds 34 claims: 2 at E1, 6 at E2, 9 at E3 and 17 at E4, with none at E5. The E5 work this cycle registers the Rogue tiles, makes the dev and holdout split deterministic and exposure-honest, and recomputes manifest invariants. The holdout has not been run.
+- No product changed evidence level. The register holds 34 claims: 2 at E1, 6 at E2, 9 at E3 and 17 at E4, with none at E5. No field holdout has been run.
 
 ## [0.6.7] - 2026-08-29
 
@@ -1200,12 +1175,12 @@ are not release-authoritative.
 
 ### Changed
 
-- Five products reach `E4_CROSS_IMPLEMENTATION_VALIDATED` this cycle, taking the register from twelve to seventeen products at E4. Each was checked against an independent implementation on frozen synthetic or analytic fixtures; none is field accuracy against a surveyed reference, and no product reaches E5.
+- Five products reach `E4_CROSS_IMPLEMENTATION_VALIDATED` in this release, taking the register from twelve to seventeen products at E4. Each was checked against an independent implementation on frozen synthetic or analytic fixtures; none is field accuracy against a surveyed reference, and no product reaches E5.
 - `CRS-UTM-PROJECTION` reaches `E4_CROSS_IMPLEMENTATION_VALIDATED` as a new claim. A WGS-84 latitude and longitude projected to a WGS-84 UTM zone, hemisphere, easting and northing was checked against GeographicLib 2.7 and PROJ 9.8.1 over 36 frozen geodetic fixtures. Zone and hemisphere matched on all 36, including the widened Norway zone 32V and the Svalbard zones 31X, 33X, 35X and 37X; easting and northing agreed with both to under 1.5 mm, the largest differences being 4.531e-4 m in easting and 9.521e-4 m in northing. PROJ and GeographicLib agree with each other to 2.0e-9 m, so the residual is attributable to the candidate (study `CRS-UTM-PROJ-GEOGRAPHICLIB-THIRTYSIX-FIXTURES`). The datum is WGS 84 on both sides, so no datum transformation, PROJ grid, vertical reference or ECEF conversion is exercised; latitudes outside 80S to 84N are refused; and agreement with two implementations is not accuracy against a surveyed monument.
 - `CHANGE-RASTER` reaches `E4_CROSS_IMPLEMENTATION_VALIDATED` from E2. Per-cell change was checked against GRASS 8.5.0 `r.mapcalc` over eight synthetic epoch pairs under protocol `PROTO-CHANGE-GRASS-MAPCALC`. Both sides select the same 3007 comparable cells, including a pair with holes in one epoch, and the largest relative difference is 7e-6 under a 1e-5 gate derived from Float32 storage (study `CHANGE-RASTER-GRASS-MAPCALC-EIGHT-PAIRS`). Only one-metre metre-CRS square-cell grids were compared; agreement on synthetic epoch pairs is not accuracy against surveyed field change; per-cell LoD95 is pending and co-registration error is absent by construction.
 - `CHANGE-VOLUME` reaches `E4_CROSS_IMPLEMENTATION_VALIDATED` from E2. Integrated cut and fill volume was checked against GRASS 8.5.0 `r.univar` over the same eight synthetic epoch pairs, and against the closed-form integral each pair was built from, agreeing with both to within 1e-6 (study `CHANGE-VOLUME-GRASS-MAPCALC-EIGHT-PAIRS`). The same scope holds as for the raster, and change-volume uncertainty stays exploratory.
 - `HOLDOUT-RMSE` and `NVA-VVA` reach `E4_CROSS_IMPLEMENTATION_VALIDATED` from E3. The internal holdout accuracy statistics were recomputed in base R 4.6.1 over six frozen residual vectors: bias, RMSE and max absolute residual agree to about 4.4e-16, and the 95 percent figure (1.96 times the pooled RMSE) agrees to about 8.9e-16 (studies `ACCURACY-RMSE-R-RESIDUALS` and `ACCURACY-NVA95-R-RESIDUALS`). The R leg establishes the computation, not accuracy: it confirms RMSE is the raw second moment and not a standard deviation, and that the multiplier is applied correctly. These are internal holdout diagnostics, so the held-out points share the source of the interpolated ones; this is not independent checkpoint accuracy and not ASPRS NVA/VVA compliance, and both claims still require E5. Median, NMAD and P95 are excluded from the R comparison because R interpolates quantiles at type 7 while the code takes the nearest rank.
-- A memory-safety hardening wave, worked from an adversarial audit of the read paths. One shared decoded-byte budget now caps the LAZ chunk table, the LAZ chunks and windows, the LAS record batches, the COPC nodes and the out-of-core tiles together, so a malformed multi-gigabyte input is refused before it can allocate past that budget. The out-of-core store in the Origin Private File System is leak-free: every open takes a unique id, the store is promoted only inside the failure guard, each cancel or attach path either commits the store or deletes it, a short write is handled rather than left behind, and a startup janitor sweeps any store a previous session abandoned. First-node streaming admission reads the device it runs on, an over-ceiling non-streaming format fails closed, size caps were added to the batch converter and the metadata readers, and a truncated tile or source is refused rather than presented as a smaller complete scan.
+- Memory-safety hardening of the read paths. One shared decoded-byte budget now caps the LAZ chunk table, the LAZ chunks and windows, the LAS record batches, the COPC nodes and the out-of-core tiles together, so a malformed multi-gigabyte input is refused before it can allocate past that budget. The out-of-core store in the Origin Private File System is leak-free: every open takes a unique id, the store is promoted only inside the failure guard, each cancel or attach path either commits the store or deletes it, a short write is handled rather than left behind, and a startup janitor sweeps any store a previous session abandoned. First-node streaming admission reads the device it runs on, an over-ceiling non-streaming format fails closed, size caps were added to the batch converter and the metadata readers, and a truncated tile or source is refused rather than presented as a smaller complete scan.
 
 ### Fixed
 
@@ -1219,8 +1194,7 @@ are not release-authoritative.
 
 ### Added
 
-- An opt-in terrain-aware mode for cartographic contour generalization. Where the shipped pass applies one simplification tolerance to every line, terrain-aware scales that tolerance per feature from what the feature is: interpolated or low-confidence support, and small closed summits and depressions, keep more of their shape, while long strongly-measured lines generalize at the full tolerance. The per-feature factor is clamped so it can only ever make a line more faithful than the uniform pass, so the chosen tolerance remains the bound on every line, and the honesty-gated simplifier still refuses to drop a gap or low-confidence vertex under either mode. Exports record which pass ran, `olv.contour.generalize.terrain-adaptive@1` or `olv.contour.generalize@1`. Uniform stays the default, so contour geometry is unchanged for every existing purpose unless the mode is selected.
-
+- An opt-in terrain-aware mode for cartographic contour generalization. Where the shipped pass applies one simplification tolerance to every line, terrain-aware scales that tolerance per feature from what the feature is: interpolated or low-confidence support, and small closed summits and depressions, keep more of their shape, while long strongly-measured lines generalize at the full tolerance. The per-feature factor is clamped so it can only ever make a line more faithful than the uniform pass, so the chosen tolerance remains the bound on every line, and the confidence-gated simplifier still refuses to drop a gap or low-confidence vertex under either mode. Exports record which pass ran, `olv.contour.generalize.terrain-adaptive@1` or `olv.contour.generalize@1`. Uniform stays the default, so contour geometry is unchanged for every existing purpose unless the mode is selected.
 - Contours draw over the point cloud in the 3D scene as a derived layer, with panel controls for visibility, index emphasis, opacity and vertical lift. Solid and dashed support differ by colour and alpha rather than dash pattern, and a segment crossing a data gap is not drawn, so a drawn line never spans unmeasured ground. Re-analysis regenerates the layer in place and closing its source scan removes it. Each layer carries the digest of the analysis receipt that produced it, built through the provenance path exports already use. Receipts for the other analytical products need analysis-time provenance and are not included.
 - An opt-in resident-stickiness pass for the streaming selector, enabled with `?stickiness=on`, which holds an already-resident node against a marginally better competitor to reduce swap churn at the point-budget boundary. A node with a finer candidate beneath it in the same tick competes on its raw score with no bonus, so retention cannot stall refinement. The default is unchanged and reproduces the v0.6.5 selection exactly; the option is not yet measured in a browser.
 - A Work workspace mode that gathers the scene-work tools in one place, an Output panel that consolidates every export behind one surface, and a slimmer Streaming panel whose saved views moved to the Inspector. Process Studio reports live product status and can be docked from the command palette.
@@ -1231,11 +1205,11 @@ are not release-authoritative.
 - Krovák (EPSG:5514) ingest, iPhone PDRF7 reading, and footprint reprojection for any proj4-defined projected CRS rather than UTM alone. The Krovák definition uses a seven-parameter Bursa-Wolf shift, which agrees with authoritative PROJ to about 5 cm where the naive three-parameter shift is roughly 10 m out.
 - Parsers for 3D Tiles `tileset.json` and PNTS, a local out-of-core read planner, and a cross-CRS project placement planner.
 - Tie-point rigid registration with control-network validation, and a single planar ICP solver that the registration model now selects directly instead of refusing the planar case.
-- A derived-layer model and store, a feature-extraction service over the building and conductor cores, a scientific receipt serializer over the analysis record, and a product executor registry: a foundation that invokes a registered compute core through `ProcessService.runIfAuthorized`, preparing one fail-closed execution seam. Production product routes do not pass through it yet, so it constrains nothing on its own in this release.
+- A derived-layer model and store, a feature-extraction service over the building and conductor cores, a scientific receipt serializer over the analysis record, and a product executor registry. Production product routes do not use the registry yet, so it constrains nothing on its own in this release.
 - Classifier v3: a structural-verticality cue and a wall-rescue pass.
 - A Plan view: a top-down orthographic working view reachable from a chip in the navigation bar's Views row and from the command palette. Entering captures the mode and projection first, so leaving restores the scene as it was rather than as plan mode rewrote it, and aiming the camera elsewhere or turning the projection off drops the claim instead of holding a stale one.
 - Tool preflight in Process Studio. A product or measurement tool that is blocked or review-only now says which condition limits it and offers the shortest action that lifts it, and the measurement tools gained a readiness surface they did not have. Conditions that no control can lift, such as waiting for coverage, read as guidance rather than as a button that does nothing.
-- Absolute-accuracy evidence from surveyed reference spheres, gating the measurement leg and recording the findings that did not clear it.
+- Absolute-accuracy evidence from surveyed reference spheres, with the results that did not pass recorded.
 
 ### Changed
 
@@ -1245,7 +1219,7 @@ are not release-authoritative.
 - `CHANGE-VOLUME` reaches `E2_ANALYTICALLY_VERIFIED`. Cut/fill volumes are checked against integrals solved on paper over analytic surface pairs: parallel planes at a fixed separation (area times separation, bit-exact), a plane tilted about the footprint centroid (same volume, since cell-centre quadrature is exact for a linear surface), a quadratic dome whose cell-centre sum and true integral differ by the closed-form defect k·L²s²/6 (so halving the cell size quarters the error), a cone against πR²H/3 and against its own level-of-detection truncation, a saddle whose lobes cancel, and a surface differenced against itself. The oracle enters at the grid pair, so it covers the integration and not the DTM build feeding it.
 - `UNCERTAINTY-BAND` reaches `E2_ANALYTICALLY_VERIFIED`. The band is checked against the scaling laws its documented error model implies rather than against its own formula: the random term grows as the square root of the changed-cell count while the systematic co-registration term grows linearly with it, so relative error falls as 1/√N under survey noise and does not move at all under a registration bias. A single cell that just clears the level of detection sits exactly at the band's 95% detection threshold in volume terms, tying the two modules to one convention.
 - E57 ingestion (`E57-INGEST`) reaches `E4_CROSS_IMPLEMENTATION_VALIDATED`. The decoded cartesian coordinates, namespaced surface normals and colour of a public CC-BY terrestrial scan were compared against PDAL 2.10.2 `readers.e57` over all 1,788,994 points and nine dimensions, as an exact quantised integer sum at a 1×10⁻⁶ quantum: a single point wrong by one micrometre fails the comparison instead of being absorbed into a mean. Every dimension agreed exactly (study `E57-INGEST-PDAL-CROSS-DECODE`). Intensity sits outside the comparison because PDAL rescales it by 65535/(max − min) without subtracting the minimum, so the two sides report different numbers for the same file. The scan is a CloudCompare re-export rather than a scanner-native write, so vendor extension blocks, multi-scan files and spherical coordinates are untested. Twelve products are now at E4.
-- The terrain and measurement algorithms changed in this cycle. What changed is stated in Fixed below: the scan-shape aspect denominator, the reported dimensions of a scanned space, unit handling across the measurement and classification chains, the ICP overlap refusal, the change-volume band, and the USGS Quality Level floor. The contour generalization mode added above is opt-in and off by default, so contour geometry is unchanged for every existing purpose unless the mode is selected. The interactive surfaces added this cycle are listed in Added above.
+- The terrain and measurement algorithms changed in this release. What changed is stated in Fixed below: the scan-shape aspect denominator, the reported dimensions of a scanned space, unit handling across the measurement and classification chains, the ICP overlap refusal, the change-volume band, and the USGS Quality Level floor. The contour generalization mode added above is opt-in and off by default, so contour geometry is unchanged for every existing purpose unless the mode is selected. The interactive surfaces added in this release are listed in Added above.
 
 ### Fixed
 
@@ -1256,7 +1230,7 @@ are not release-authoritative.
 - The reported L x W of a scanned space came from a rectangle whose direction was taken from the covariance eigenvectors of the footprint. A square room and a round one have no dominant direction, so sampling noise chose it and the rectangle drifted toward the diagonal: an 8 by 8 metre room read between 8.51 and 11.31 metres across twenty samplings of the same geometry, and a 29 by 14 room read 15.25 wide. Both sides now come from the smallest rectangle enclosing the footprint, the same one the scan-shape routing measures, so the panel and the router describe one rectangle and a room reads the same on every scan of it. The square room reads 8.00 and the 29 by 14 room reads 14.00.
 - Classification reads review rather than ready when the source unit is unknown, and a resident-only surface reads review rather than blocked.
 - Streaming corrections: in-flight decodes get eviction hysteresis and the budget counts decoded-pending nodes; a partial stream stays resident-only beside a static cloud; the streaming panel no longer reads ready with decoded-pending nodes.
-- The Clip panel is reachable on mobile, the app lands on Data mode before render rather than after `openScan` resolves, and the layer Remove button is no longer overlapped by the workspace scrollbar.
+- The Clip panel is reachable on mobile, the app opens in Data mode before the first render, and the layer Remove button is no longer overlapped by the workspace scrollbar.
 - One font policy across all panels, enforced by a lint, with the Analyse and Streaming panels snapped to the type-scale tokens.
 - A two-epoch change volume with no error budget at all is no longer reported as certain. Both terms of the band are built from caller-supplied numbers, so a level of detection of 0 with no co-registration RMSE collapsed the band to ±0, which cleared every threshold in the module and graded the least supported result available as detectable at 0% relative error and high confidence. An empty budget now reports as unquantified, and the compare panel says the ±0 band bounds nothing and names what to supply. A comparison with no changed cells is handled the same way.
 - `ScanShape.aspect` divided the vertical extent by the longer side of the axis-aligned horizontal bounding box, which is a property of the source CRS axes rather than of the scan, so one scene read 0.17454 unrotated and 0.12446 at 45 degrees. Three comparisons against two thresholds route terrain on that value, so a scan near a threshold routed on how it happened to be oriented on disk. The denominator is now the longer side of the minimum-area rectangle enclosing the horizontal outline, which reproduces the axis-aligned extent on an axis-aligned footprint and gives 2r on a disc, so both thresholds keep their meaning. The value now holds through a sweep of angles and is exact on the four quarter turns. A hull of more than 512 vertices, which a densely sampled convex outline such as a silo wall or a scanner's outer ring produces, has the rectangle scan measure a uniformly spaced subset of it, and that subset is anchored to the hull's first vertex, so the measured size can still move by up to 1.9e-5 under rotation there; at or below 512 vertices the hull is measured whole. Every fixture keeps its kind, spaceKind, nonTerrain, up and confidence, and the largest aspect movement is 2.0 per cent. The `extent` field is untouched and still follows the axes.
@@ -1298,7 +1272,7 @@ Full notes: [RELEASE_NOTES_v0.6.5.md](docs/releases/archive/RELEASE_NOTES_v0.6.5
   of 528 artifact roof points and keeps every real-building point.
 - A standalone Auto-classify button in the Edit-classes panel, so
   classification runs on demand rather than only on load.
-- `llms.txt` and `robots.txt` for automated-reader discoverability.
+- `robots.txt` and an `llms.txt` site summary.
 
 ### Changed
 
@@ -1311,7 +1285,7 @@ Full notes: [RELEASE_NOTES_v0.6.5.md](docs/releases/archive/RELEASE_NOTES_v0.6.5
 - Four report and UI surfaces fail closed on an unknown CRS linear unit rather
   than presenting a length in an unstated unit. Annotation `worldPosition` is
   populated and the report frame is labelled.
-- Remote COPC streaming replacement is transactional (gate F4): a failed swap
+- Remote COPC streaming replacement is transactional: a failed swap
   no longer leaves the previous session partly torn down.
 - The mobile GUI is restyled to match the console layout used on desktop, and
   the README is decluttered and leads with a hero image.
@@ -1350,12 +1324,7 @@ Full notes: [RELEASE_NOTES_v0.6.5.md](docs/releases/archive/RELEASE_NOTES_v0.6.5
 
 ### Changed
 
-- Mutation testing moved out of the tag-time gate. It ran roughly two hours of
-  the v0.6.2 release gate's 2 h 20 m, against three numeric modules, and forced
-  the gate job's timeout from 90 to 300 minutes. It now runs weekly and on
-  demand in `.github/workflows/mutation.yml`. The release gate's timeout is
-  back to 60 minutes, which is the twenty minutes the remaining stages measured
-  plus headroom.
+- Mutation testing runs weekly and on demand in `.github/workflows/mutation.yml` instead of at release time. The release gate's timeout is back to 60 minutes.
 - The release record cites the mutation result instead of reproducing it.
   `mutation` left `MANDATORY_RELEASE_STAGES` and joined a new
   `DEFERRED_RELEASE_STAGES`. A deferred stage is always written into the record
@@ -1376,11 +1345,7 @@ Full notes: [RELEASE_NOTES_v0.6.5.md](docs/releases/archive/RELEASE_NOTES_v0.6.5
 ### Notes
 
 - `docs/validation/mutation-evidence.json` is produced by the Mutation
-  workflow; the repository does not ship a seeded copy, because there is no
-  honest way to write one without running the measurement. Dispatch that
-  workflow once before the next tag, or run the release gate with
-  `OLV_GATE_MUTATION=1`, which runs the stage inline and cites the release
-  commit directly.
+  workflow; the repository does not ship a seeded copy.
 
 ## [0.6.2] - 2026-07-27
 
@@ -1389,7 +1354,7 @@ reproducibility, scaling, cross-platform portability, GPU-versus-CPU backend
 equivalence, failure recovery, provenance integrity, contour correctness, LAS
 round-trip fidelity, unit integrity and archive portability. Eighteen defects
 are fixed. Twelve were exposed by a validation suite; six came from code review,
-five of those carried from the v0.6.1 vertical-unit audit. Seventeen were missed
+five of those left over from the v0.6.1 vertical-unit fixes. Seventeen were missed
 by the test suite as it stood at v0.6.1, which passes on the defective code. The
 eighteenth cannot be evaluated against that suite, because the module carrying
 two of its three faults did not exist then. Per-defect records are in
@@ -1406,7 +1371,7 @@ hosts and real scan data are outside it.
 
 Four defects reached published v0.6.1 output. `docs/release/ERRATUM_v0.6.2.md`
 states, for each, what the software did, which outputs carry the error and what
-recovers a correct figure. Open limits are in `KNOWN_LIMITATIONS_v0.6.2.md`.
+recovers a correct figure.
 
 ### Fixed
 
@@ -1444,24 +1409,13 @@ recovers a correct figure. Open limits are in `KNOWN_LIMITATIONS_v0.6.2.md`.
 - **The asynchronous and GPU derivative path carries the vertical-unit
   factor.** The async derivatives entry, the GPU kernel and the f32 reference
   took no `zScale`, so a foot-vertical grid came back about 3.28x too steep on
-  every path except the synchronous one the pipeline uses today. The
-  equivalence probe ran both sides at `zScale` 1 and could not see it; it now
-  runs a foot-vertical pass as well. This closes the limitation recorded for
-  v0.6.1.
+  every path except the synchronous one the pipeline uses today.
 - **`geodesicFill` walks in metres.** The step cost added a horizontal step in
   raw source units to a rise in vertical units. On a degree grid the step was
   about 1e-5 beside metre heights, so the cost went essentially vertical-only
   and the down-weighting of a walk over a ridge degenerated. The step now comes
   from the same per-axis metre conversion the slope stage uses, and the rise is
-  converted too. This closes the limitation recorded for v0.6.1; see the
-  correction below for its real scope.
-- **The unused elevation-grid hillshade wrappers are deleted.**
-  `computeSlopeDegrees` and `computeHillshade` hard-coded square cells, skipped
-  the cos(latitude) correction and defaulted the vertical scale to 1. No
-  production code called them. The live pipeline runs `hornSlopeAspect` with
-  per-axis metres and a vertical factor and shades from the result; the truth
-  tests now exercise that live two-step path. This closes the limitation
-  recorded for v0.6.1.
+  converted too. See the correction below for its real scope.
 - **The despike blunder floor is measured in metres.** `minDeviationM` is a
   metres constant, but the heights it was compared against are in native source
   units, so the 30 cm floor acted as 30 cm only on metric data. On a
@@ -1472,9 +1426,7 @@ recovers a correct figure. Open limits are in `KNOWN_LIMITATIONS_v0.6.2.md`.
 - **The PDF report footprint reads a Y-up scan on the right axes.** The PDF path
   fed raw X/Y/Z bounds into `footprintMetres`, which assumed Z-up. A PLY, OBJ or
   glTF scan therefore printed its height as Depth, divided the point count by a
-  vertical cross-section, and put the vertical unit factor on a ground span. The
-  on-screen Scan Report has swizzled by `isZUpFormat` since it was written, so
-  the two disagreed on every mesh-format scan. See the erratum for the figures a
+  vertical cross-section, and put the vertical unit factor on a ground span. The on-screen Scan Report was already correct, so the two disagreed on every mesh-format scan. See the erratum for the figures a
   v0.6.1 report carries.
 - **The streaming header box converts to cubic metres before density is
   tiered.** The static refresher scaled the bounding box by the CRS unit factors
@@ -1526,9 +1478,7 @@ recovers a correct figure. Open limits are in `KNOWN_LIMITATIONS_v0.6.2.md`.
   so a run whose provenance carried a warning shipped a GeoJSON declaring an
   empty list while every text stamp of the same run printed it. The file now
   carries the de-duplicated union of both sources, model order then provenance
-  order, which is stable because these artifacts are hashed. The writer's own
-  copy of the not-survey-grade sentence is gone; it reads `NOT_SURVEY_GRADE_NOTE`,
-  so a GeoJSON reader and a DXF, SVG or README reader get the same string.
+  order, which is stable because these artifacts are hashed. The GeoJSON now carries the same not-survey-grade sentence as the DXF, SVG and README.
 - **A LAS file names the build that produced it.** The 32-byte generating
   software field was the fixed literal `OpenLiDARViewer converter`, so a LAS file
   could not answer which version or commit produced it while every other export
@@ -1537,11 +1487,6 @@ recovers a correct figure. Open limits are in `KNOWN_LIMITATIONS_v0.6.2.md`.
   commit hash names a build that does not exist, so the commit is dropped entire
   rather than truncated, an unresolved commit is never written, and when
   `+dirty` pushes the string past 32 bytes the commit goes with the marker.
-- **The source archive no longer ships release pages whose include target is
-  excluded.** Each `docs-site/releases/v0.4.x` and `v0.5.x` page is a bare
-  `@include` of a `RELEASE_NOTES` file that `.gitattributes` already excludes, so
-  the archive carried 15 pages that resolved to nothing. The sidebar reads the
-  releases directory, so it follows the pages.
 
 ### Corrected
 
@@ -1616,12 +1561,7 @@ affected and what recovers a correct figure.
   cell. The limit is recorded in the fixture README and in
   `docs/validation/THREATS_TO_VALIDITY.md`. The single-direction model only;
   `computeMultiHillshade` keeps its own claim and its own level.
-- **The development toolchain moves to TypeScript 7.0.2, Vite 8.1.5 and
-  Playwright 1.62.0.** TypeScript 7 is the native compiler and a major version,
-  so the whole gate was re-run against it: the typecheck, all five test buckets
-  and both builds pass with no change to application source. All three packages
-  are development-only, so the shipped runtime dependency set and the SBOM are
-  untouched. Vite 8.1.5 splits the output into 153 chunks where 8.0.12 produced
+- **The development toolchain moves to TypeScript 7.0.2, Vite 8.1.5 and Playwright 1.62.0.** All three packages are development-only, so the shipped runtime dependency set and the SBOM are untouched, and application source did not change. Vite 8.1.5 splits the output into 153 chunks where 8.0.12 produced
   140, which moves about 62 KiB out of the entry chunk; the total emitted
   JavaScript and the obfuscation coverage of the live build are unchanged.
 
@@ -1675,28 +1615,13 @@ affected and what recovers a correct figure.
 - **Opening a remote streaming source replaces the streaming source already
   open.** A COPC or EPT source opened by URL, including from the curated
   picker, closes any open stream and clears the open static layers before it
-  attaches (`src/main.ts:6691`, `6729` for EPT, and the equivalent
-  `clearOpenStaticLayers()` at `6434` for COPC). Only one remote stream is
+  attaches. Only one remote stream is
   resident at a time. Static local scans differ: they accumulate as separate
-  layers, each listed in the LAYERS panel with its own removal control. The
-  source comment at `src/main.ts:6098` records the split, and streaming
-  exclusivity is the intended behaviour, but no user-facing or release document
-  states it. What the limitations documents do say is that streaming sources
-  "are never merged with static ones", which a reader can take to mean two
-  streams merge with each other. They do not; the second one replaces the
-  first. Reachable in normal use, and confirmed by loading the curated Swiss
-  COPC tile and then opening an adjacent tile by URL, which left only the
-  second loaded. There is no known effect on the correctness of any result: the
+  layers, each listed in the LAYERS panel with its own removal control. Streaming exclusivity is intended: a second stream replaces the first and
+  does not merge with it. There is no known effect on the correctness of any result: the
   remaining stream is analysed in its own frame, as a single stream always was.
-  The cost is workflow and expectation. It also means multi-layer behaviour
-  cannot be exercised with two remote streams, so the multi-layer work that is
-  staged behind `MULTI_LAYER_MOUNT_ENABLED` can only be exercised with static
-  scans. No workaround places two streams in one session. Nothing is scheduled;
-  concurrent streaming sources depend on the same shared-frame work that
-  physical multi-layer mounting waits on.
-- **What the new suites name as uncovered.** Each suite states its own gaps
-  rather than leaving them implicit, and `KNOWN_LIMITATIONS_v0.6.2.md` carries
-  the list in full: GPU-computed derivatives beyond the two engine probe
+  The cost is workflow and expectation. Two remote streams cannot be placed in one session; multi-layer work applies to static scans only.
+- **Not covered by the new suites:** GPU-computed derivatives beyond the two engine probe
   surfaces, render-space lengths and the measurement HUD, rasterised report
   composition, LAZ output (the application has no encoder, so there is no LAZ
   file of its own to read back), third-party writer conformance, `npm ci` and a
@@ -1711,9 +1636,7 @@ affected and what recovers a correct figure.
 
 ## [0.6.1] - 2026-07-25
 
-A defect-fix release. Three vertical-reference and input-guard defects found by
-an audit of the v0.6.0 archive, each with a regression test that fails on the
-v0.6.0 code. Nothing in the viewer's behaviour changes otherwise, and no
+A defect-fix release. Three vertical-reference and input-guard defects in v0.6.0 are fixed, each with a regression test. Nothing in the viewer's behaviour changes otherwise, and no
 dependency was added.
 
 ### Fixed
@@ -1750,14 +1673,6 @@ dependency was added.
 - `CITATION.cff` carries the Zenodo DOIs for the archived release and for all
   versions.
 
-### Added
-
-- Benchmark framework scaffolding under `benchmarks/framework/`,
-  `benchmarks/fixtures/` and `benchmarks/pipeline/`. This is internal
-  scaffolding with its own tests and no runnable entry point: there is no npm
-  script, no benchmark suite, and nothing in the application changes. It is
-  recorded here because it is in the tree, not because it does anything yet.
-
 ## [0.6.0] - 2026-07-24
 
 The stable v0.6 release. Spatial operations are deterministic, explicit and
@@ -1772,110 +1687,47 @@ lint:claims-language. Full detail in RELEASE_NOTES_v0.6.0.md.
 
 ## [0.6.0-alpha.3] - 2026-07-23
 
-A decomposition and precision-groundwork cut, on the same footing as alpha.2:
-almost nothing changes in the viewer. It continues pulling testable logic out
-of the two monoliths, adds guards so that work cannot regress, and measures the
-one open coordinate-integrity item so the fix has a number to beat. Alpha
+A precision-groundwork cut: almost nothing changes in the viewer. Alpha
 caveat unchanged: for evaluation, and interfaces may still move before v0.6.0.
-
-### Changed
-
-- **The two monoliths shed more testable logic.** Extracted, each with Node
-  tests it could not have while on the class: the lasso-volume walk, the
-  two-finger tracking state machine, the render-frame decision, the streaming
-  compatibility boundary (`src/render/*`), and from `main.ts` the remote-source
-  naming/error text and two measure helpers (`src/app/remoteSourceNaming.ts`,
-  `src/render/measure/measureDerivations.ts`). `Viewer.ts` 7,297 to 7,127,
-  `main.ts` 7,636 to 7,520. The decomposition's exit condition is now the
-  extraction of every cluster with a real boundary and a test payoff, not a
-  line count — a hard line target rewards relocating glue.
 
 ### Added
 
-- **Two shrink-only ratchets** (`lint:position-access`, `lint:monolith-size`):
-  the world-coordinate read surface and the two large files may fall, never
-  grow, so a decomposition step cannot be quietly undone and no vanity
-  extraction is forced. Both run in the release gate.
 - **A measured baseline for the in-place rebase** (`tests/rebasePrecisionBaseline`).
   The open Float32-transform item is bounded and does not compound: a mount and
   unmount moves a point 0.06 mm at 1 km, 3.9 mm at 100 km, and repeated cycles
-  do not add to it. The defect is exact reversibility, not drift, which is a
-  smaller problem than assumed and is what the Float64 migration will close.
-- **A slope cross-implementation harness** (`tests/slopeCrossCheck`), ready for
-  a GDAL reference to move `SLOPE-RASTER` from E3 to E4. The check stays skipped
-  and the claim stays `pending` until the reference file is supplied.
+  do not add to it. The defect is exact reversibility, not drift.
+- **A slope cross-implementation harness** (`tests/slopeCrossCheck`) against a
+  GDAL reference. The check is skipped and `SLOPE-RASTER` stays at E3.
 
 ## [0.6.0-alpha.2] - 2026-07-21
 
-A stabilization cut. Almost nothing here is visible in the viewer: it makes the
-test gates mean what they claim, starts the decomposition of the two monoliths,
-and writes down the architecture so the rest of the work has a target. Alpha
+A stabilization cut. Almost nothing here is visible in the viewer. Alpha
 caveat unchanged: this cut is for evaluation, and interfaces may still move
 before v0.6.0.
 
 ### Changed
 
-- **The end-to-end suite actually gates now.** 161 of the 166 e2e specs ran under
-  `continue-on-error`, so only the smoke and mobile specs (about twelve tests)
-  could ever block a build — a regression in any of the rest shipped green, which
-  is the shape of gap that let a streaming blank-render bug reach a release.
-  Playwright now has two projects: `deterministic` (blocking) and `gpu`
-  (advisory, `@gpu`-tagged). 165 specs block; only the real-WebGPU equivalence
-  probe stays advisory, because it legitimately falls back on a headless runner.
-  An untagged spec blocks by default, so a new spec gates until it is shown to be
-  GPU-variable.
-- **No module-level mutable application state remains in `main.ts`.** The saved
-  views, active-scan selection and scan-route clusters moved onto `AppContext`
-  behind services (`viewBookmarks`, `ScanService`, `ScanRouteService`), joining
-  `LayerService`. Eleven copies of `activeId ? getCloud(activeId) : null` became
-  one `activeCloud()`, and the twice-spelled route-pinned predicate became one
-  getter. This is a coupling change, not a size one — `main.ts` moved 7,587 to
-  7,574 lines. Its value is that the orchestration blocks can now close over
-  services instead of file-scope `let`s, which is what makes them movable at all.
-
-### Added
-
-- **A coverage ratchet over the pure modules** (`npm run coverage`): the numeric,
-  geometric and model code a unit test can genuinely pin, deliberately excluding
-  the render and UI layers and the two monoliths, where a repo-wide percentage is
-  a number nobody acts on. Baseline lines 90.57 / statements 89.19 / functions
-  87.75 / branches 82.73, with thresholds just underneath.
-- **A mutation gate over the numeric core** (`npm run mutation`, advisory): the
-  formulas where a wrong number is a silent scientific error rather than a crash.
-  It earned its place immediately — `hornSlopeAspect`'s degenerate-input guard had
-  17 surviving mutants, meaning a zero or NaN cell size could have produced an
-  Infinity slope that propagates into confidence grades, RMSE bands and terrain
-  ruggedness. Coverage rated that file ~90% because the lines *ran*. Now pinned;
-  score 85.11 to 87.23.
-- **An architecture map** (`docs/architecture/architecture-map.md`) with a drift
-  check: every module path it names must resolve, or the test fails and the page
-  moves in the same change. It caught itself on the first run.
-- **A streaming origin-localisation guard.** The scheduler tests only ever used a
-  cube at the origin, where subtracting the render origin is a no-op — so the
-  alpha.1 EPT blank-render bug could not have been caught there. A case at
-  UTM-scale coordinates now fails if that path regresses.
-
-### Maintenance
-
-- The stabilization work is tracked against measured baselines, separating
-  what is provable in a sandbox from what needs a browser or a workstation.
-  `docs/architecture/architecture-map.md` carries the module graph and the
-  decomposition targets.
+- **The end-to-end suite gates.** Before this release, 161 of the 166 e2e specs
+  ran under `continue-on-error`, so only the smoke and mobile specs (about twelve
+  tests) could block a build. Playwright now has two projects: `deterministic`
+  (blocking) and `gpu` (advisory, `@gpu`-tagged). 165 specs block; only the
+  real-WebGPU equivalence probe stays advisory, because it falls back when no
+  WebGPU adapter is available. An untagged spec blocks by default.
 
 ## [0.6.0-alpha.1] - 2026-07-18
 
-First alpha of the v0.6 cycle: startup and streaming performance, a correctness-and-honesty hardening pass across the streaming, loader, and measurement paths, the foundation for a shared project coordinate frame, and the start of the internal restructuring that the v0.6 workflow features build on. Alpha caveat: this cut is for evaluation; interfaces and internals may still change before v0.6.0.
+First alpha of the v0.6 cycle: startup and streaming performance, a correctness hardening pass across the streaming, loader, and measurement paths, and the foundation for a shared project coordinate frame. Alpha caveat: this cut is for evaluation; interfaces and internals may still change before v0.6.0.
 
 ### Added
 
 - **Stale-chunk recovery.** A tab left open across a deploy no longer breaks the first action that touches a swept-away code chunk: the failed dynamic import is classified (across Chromium/Firefox/Safari/Vite phrasings) and the page reloads once, guarded by a per-tab cooldown so a persistent failure surfaces an error instead of a reload loop. URL and query are preserved.
-- **Dependency-singleton guard.** `npm run check:deps` fails the release gate if a second copy of three, laz-perf, proj4, or pdf-lib ever enters the tree (duplicate decoder/geometry state is a correctness risk, not just bloat); Vite dedupe backs it up at resolve time. A real duplicate laz-perf was collapsed by removing the unused `@loaders.gl/las` dependency.
+- A duplicate copy of laz-perf was removed with the unused `@loaders.gl/las` dependency, and a check keeps single copies of three, laz-perf, proj4 and pdf-lib.
 - **Progressive streaming hierarchy.** Large public EPT datasets expose thousands of hierarchy sub-files; loading them all before the first points render made big projects look hung. The walk is split into a bounded first-paint pass plus a resumable background continuation, and the frontier drops every attempted key so a persistently-failing fetch can't spin into an allocation loop.
 - **Shared project coordinate-frame foundation.** Value types (`ProjectSpatialFrame`, `LayerSpatialTransform`) and pure Float64 transform math for expressing multiple layers in one authoritative frame, so georeferenced scans with different origins can occupy their true relative positions rather than overlapping near local zero. The tested foundation ships; the scene wiring is staged and documented in `docs/architecture/project-spatial-frame.md`.
 
 ### Changed
 
-- **Startup bundle.** The Analyse and Object panels now mount on first scan load instead of at boot, cutting the live entry chunk from 792 KiB; the bundle-budget guard's ceiling drops 800 → 720 KiB with an early-warning threshold at 680 so the win cannot silently erode. After the alpha hardening the live entry measures 693 KiB — within the 720 ceiling, above the 680 warning line.
+- The Analyse and Object panels now mount on first scan load instead of at boot, so the startup bundle shrinks from 792 KiB to 693 KiB, within a 720 KiB ceiling.
 - **Live probe pauses during camera drags.** The hover readout's detailed GPU pick is skipped while the user is actively orbiting or panning — you are navigating, not reading a value — and fires once as soon as the drag settles.
 - **Measurement station tables build lazily.** Station rows render when their section is first expanded; exports are byte-identical.
 - **Start-screen theming and layout.** The start-screen backdrop follows the selected theme, so Light and High-contrast re-theme the whole page rather than only the centre panel. A "Try a sample scan" action sits under the primary button for a visitor with no file on hand, the brand mark carries one slow drift that respects reduced-motion, and the format converter is a secondary link rather than a competing button.
@@ -1888,7 +1740,7 @@ First alpha of the v0.6 cycle: startup and streaming performance, a correctness-
 - **COPC/EPT refinement flicker.** Streaming LOD transitions cross-faded with `transparent: true` while keeping depth writes for EDL, so overlapping coarse/fine layers z-fought and refining regions pulsed while a cloud streamed in. Transitions are now an opaque per-point dither dissolve driven through the size graph — no transparency, no z-fight, EDL stays exact — and an evicted node dissolves out from its current density instead of snapping to full.
 - **Non-finite streaming nodes are refused.** The central sanitiser cleans file-loaded clouds but by contract skips streaming buffers; the COPC/EPT decoders now reject a node whose transform (a malformed header scale/offset/origin) or whose float source carries a NaN, with a structured error the scheduler backs off — instead of sending NaN to the GPU.
 - **Sessions no longer rebase onto the wrong scan.** Import checks a session's stored scan fingerprint (extents primary, point count corroborating, name/CRS disclosure) against the loaded scan before rebasing its geometry: a clear mismatch is refused, a partial match disclosed, rather than silently realigning one scan's analysis onto another.
-- **Stockpile confidence is honest about units.** A points/m² density can no longer earn HIGH confidence when the horizontal CRS unit is unknown (an unknown unit was silently treated as metres); the density row is labelled accordingly.
+- **Stockpile confidence respects units.** A points/m² density can no longer earn HIGH confidence when the horizontal CRS unit is unknown (an unknown unit was silently treated as metres); the density row is labelled accordingly.
 - **Profile elevations read against the right datum**, and the distance formatter no longer renders negative heights as centimetres.
 - **Central non-finite sanitation across every file loader**, PCD included, and streaming elevation ranges now read from decoded data bounds rather than the octree cube, so a tall cube can't inflate the elevation legend. Streaming-only session exports store the active geographic origin instead of `[0,0,0]`.
 - **Partial session matches now ask before applying.** A session whose scan fingerprint neither clearly matches nor clearly conflicts with the loaded scan no longer restores automatically — it surfaces an "Apply anyway" confirmation, so an unverified match can't quietly place measurements on the wrong scan.
@@ -1896,10 +1748,7 @@ First alpha of the v0.6 cycle: startup and streaming performance, a correctness-
 
 ### Maintenance
 
-- **Composition root.** New `AppRuntime`/`AppContext` own the shared application state (layer visibility/solo/comparison, active-scan selection, saved views) that previously lived in module-level mutables, and the first extracted service (`LayerService`) manages the layer list against it. Behaviour-preserving; groundwork for the v0.6 decomposition.
-- **Anti-thrash streaming selection (opt-in).** The budget selector can give an already-shown node a small score bonus so budget-boundary noise can't bump it out and force a re-fade — the "regions pulsing" flicker — with a node being refined away exempt so LOD never freezes. Unit-tested and off by default: enabling it live needs reconciling with eviction protection and visual verification in a browser, so no behaviour changes in this cut.
-- **Single-file test runner.** `npm run test:file <path>` mirrors the release buckets' terminating policy with a wall-clock watchdog and a greppable exit line, for fast red-to-green iteration without a full bucket.
-- **Sub-sharded test buckets, everywhere.** The bucket runner grew a `--shards=N` mode that runs a bucket as N sequential deterministic slices (fresh vitest process each), so no single process holds hundreds of files — the shape that can fail to terminate ("Worker exited unexpectedly") at shutdown on a constrained machine. `test:release` uses it (unit ×3, terrain ×2, slow ×2); CI runs the same slices in parallel via `--shard=i/N`. The slices partition each bucket exactly.
+- **Anti-thrash streaming selection (opt-in).** The budget selector can give an already-shown node a small score bonus so budget-boundary noise can't bump it out and force a re-fade — the "regions pulsing" flicker — with a node being refined away exempt so LOD never freezes. Off by default; no behaviour changes in this cut.
 
 ## [0.5.9] - 2026-07-15
 
@@ -1907,39 +1756,38 @@ v0.5.9 launches Contour Studio — a post-analysis workflow that turns a correct
 
 ### Added
 
-- **Verifiable processing-provenance manifest (schema 1).** Every terrain export's provenance now embeds one ordered, hash-chained record of the methods and final parameters that produced it (`processingManifest` beside the scientific record in the GeoJSON metadata, plus a one-line `Manifest` stamp — schema, shortened chain head, op count — in the DXF/SVG/README text block). Each op folds the previous hash plus its canonical serialization into a SHA-256 chain seeded from the manifest envelope (schema, build identity, source name), so editing any op, reordering, truncating, or rewording the envelope breaks verification at exactly the first altered position (`verifyProcessingManifest` reports the index). Parameters are bound only where the provenance carries them (coverage scope, VRM/TPI windows and radii, contour interval and shape style); an op whose settings never reached the provenance says `params not captured in this slice` instead of fabricating values. Honesty boundary: this is a *verify-only* record — ordering, parameters, tamper-evidence — not an execution recipe, and no executor consumes it. Saving a `.olvsession` after an analysis fills the v7-reserved `processingManifest` slot with the same manifest, so the session file carries the audit record of the numbers on screen.
-- **Labelled colorbar legend — live and burned into figures.** A quantitative figure needs a labelled min/max colorbar, so the continuous scalar colour modes (elevation, intensity, GPS time, return number) now carry one on two single-sourced surfaces: a dismissible on-screen legend near the viewport (a lazy chunk — an RGB-only session never downloads it) and a burn-in on the right edge of saved views and Studio image exports, positioned clear of the scale bar, scan-report card, and class-scope banner. Both consumers read ONE spec-builder that labels the exact window the pixels normalise against (`rampRangeForMode` — the same function the colouring pass paints with; streaming legends read the renderer's seeded cloud-global ranges verbatim, and static and streaming paths drive the same overlay). Honesty rules throughout: the elevation unit comes from the resolved CRS (user overrides included) and an unknown unit shows no suffix — never a guessed "m"; a percentile-trimmed ramp is annotated "p5–p95 window" so clipped endpoints are never mistaken for true extremes; intensity renders a GRAYSCALE bar because that is how the points are actually painted, with no unit (a raw DN); GPS time is normalised to seconds from the window start and says so; and the categorical modes (RGB, classification, and friends) get no continuous bar at all — it would invent an ordering the renderer never used.
-- **Named, restorable view states (session schema v7).** A saved view is no longer just a camera bookmark: pressing `V` (or Save current view in the panel, or "Save view state" in the command palette) captures the camera together with the clip box, colour mode, class filter, elevation/intensity filter windows, and render settings, and restoring the view reapplies the lot — camera strictly last, so nothing re-frames after the pose lands. States are serialized per-view in the `.olvsession` file through the same tolerant sub-parsers as the session's global fields, so a paper can cite "Figure 3 = view state 'north-scarp'" and a reviewer with the same scan regenerates it. The session schema bumps to v7 in this one coordinated step: it also reserves an opaque top-level `processingManifest` slot (passthrough, unvalidated) so the verifiable-processing-manifest workstream lands without another version bump. Migration is additive and honest — a v6 file imports with its camera-only views intact and restoring them behaves exactly as before (not even the FOV is touched), a bundle-free view still serializes byte-identically to the v6 writer's output, and unsupported future versions are still rejected. Streaming caveat: on a COPC/EPT scan a restored state reproduces the same settings over whatever detail is resident — the same picture, not a claim of identical point membership.
-- **GPS-time and return-number colour modes.** Two continuous scalar colour modes join the chip row in the Inspector and the streaming panel, data-gated on their channel: "GPS time" ramps acquisition time (dark early → bright late) and "Return" ramps return ordinals (dark first → bright last), both defaulting to the colourblind-safe Cividis palette and available in the static and COPC/EPT streaming pipelines alike. Streaming nodes colour against one cloud-global window seeded from the coarsest resident node, so adjacent nodes never band at shared edges; the GPS-time range is percentile-clipped through the same core as elevation, so one garbage timestamp cannot compress the whole ramp, and non-finite values from a malformed chunk cannot poison the window. Honesty gate: classification keeps its categorical palette and `pointSourceId` deliberately gets no ramp mode — sequential colour on unordered flight-line ids would invent an ordering the data does not have.
+- **Verifiable processing-provenance manifest (schema 1).** Every terrain export's provenance now embeds one ordered, hash-chained record of the methods and final parameters that produced it (`processingManifest` beside the scientific record in the GeoJSON metadata, plus a one-line `Manifest` stamp — schema, shortened chain head, op count — in the DXF/SVG/README text block). Each op folds the previous hash plus its canonical serialization into a SHA-256 chain seeded from the manifest envelope (schema, build identity, source name), so editing any op, reordering, truncating, or rewording the envelope breaks verification at exactly the first altered position (`verifyProcessingManifest` reports the index). Parameters are bound only where the provenance carries them (coverage scope, VRM/TPI windows and radii, contour interval and shape style); an op whose settings never reached the provenance says `params not captured in this slice` instead of fabricating values. Scope: this is a *verify-only* record — ordering, parameters, tamper-evidence — not an execution recipe, and no executor consumes it. Saving a `.olvsession` after an analysis fills the v7-reserved `processingManifest` slot with the same manifest, so the session file carries the provenance record of the numbers on screen.
+- **Labelled colorbar legend — live and burned into figures.** A quantitative figure needs a labelled min/max colorbar, so the continuous scalar colour modes (elevation, intensity, GPS time, return number) now carry one on two single-sourced surfaces: a dismissible on-screen legend near the viewport (a lazy chunk — an RGB-only session never downloads it) and a burn-in on the right edge of saved views and Studio image exports, positioned clear of the scale bar, scan-report card, and class-scope banner. Both consumers read ONE spec-builder that labels the exact window the pixels normalise against (`rampRangeForMode` — the same function the colouring pass paints with; streaming legends read the renderer's seeded cloud-global ranges verbatim, and static and streaming paths drive the same overlay). Rules throughout: the elevation unit comes from the resolved CRS (user overrides included) and an unknown unit shows no suffix — never a guessed "m"; a percentile-trimmed ramp is annotated "p5–p95 window" so clipped endpoints are never mistaken for true extremes; intensity renders a GRAYSCALE bar because that is how the points are actually painted, with no unit (a raw DN); GPS time is normalised to seconds from the window start and says so; and the categorical modes (RGB, classification, and friends) get no continuous bar at all — it would invent an ordering the renderer never used.
+- **Named, restorable view states (session schema v7).** A saved view is no longer just a camera bookmark: pressing `V` (or Save current view in the panel, or "Save view state" in the command palette) captures the camera together with the clip box, colour mode, class filter, elevation/intensity filter windows, and render settings, and restoring the view reapplies the lot — camera strictly last, so nothing re-frames after the pose lands. States are serialized per-view in the `.olvsession` file through the same tolerant sub-parsers as the session's global fields, so a paper can cite "Figure 3 = view state 'north-scarp'" and a reviewer with the same scan regenerates it. The session schema is v7; it also reserves an opaque top-level `processingManifest` slot (passthrough, unvalidated). Migration is additive — a v6 file imports with its camera-only views intact and restoring them behaves exactly as before (not even the FOV is touched), a bundle-free view still serializes byte-identically to the v6 writer's output, and unsupported future versions are still rejected. Streaming caveat: on a COPC/EPT scan a restored state reproduces the same settings over whatever detail is resident — the same picture, not a claim of identical point membership.
+- **GPS-time and return-number colour modes.** Two continuous scalar colour modes join the chip row in the Inspector and the streaming panel, data-gated on their channel: "GPS time" ramps acquisition time (dark early → bright late) and "Return" ramps return ordinals (dark first → bright last), both defaulting to the colourblind-safe Cividis palette and available in the static and COPC/EPT streaming pipelines alike. Streaming nodes colour against one cloud-global window seeded from the coarsest resident node, so adjacent nodes never band at shared edges; the GPS-time range is percentile-clipped through the same core as elevation, so one garbage timestamp cannot compress the whole ramp, and non-finite values from a malformed chunk cannot poison the window. Gate: classification keeps its categorical palette and `pointSourceId` deliberately gets no ramp mode — sequential colour on unordered flight-line ids would invent an ordering the data does not have.
 - **Terrain Products launcher.** After analysis, the crowded panel no longer shows contour export controls inline; it shows a noticed launcher whose state (hidden / unavailable / exploratory / available) is computed from the analysis result and the CRS frame. The contour export controls move into a gated container revealed only when the launcher's action fires. The launcher, its state adapter, and its strings load lazily (a separate chunk), keeping Contour Studio out of the startup shell.
 - **Contour Studio state + purpose model.** A serializable state (schema 1) with deterministic serialization, a schema-versioned parse with a migration seam, and a stable content hash. Five purpose presets (Engineering Plan, Survey Review, Terrain Research, Presentation Map, Custom) are bundles of defaults only; selecting one changes presentation settings and preserves user overrides, and cannot raise an evidence level because the state carries no evidence field.
 - **Unit-safe contour level definitions.** Contour interval and base elevation are recorded in both the source vertical unit and metres, with the metre value null when the vertical unit is unknown, so a source-unit number is never presented as metres. Metric contour support is claimed only on a known vertical unit and a projected CRS; feet show a metric equivalent; unknown units render as "units unverified".
 - **Contour Studio workspace + recommendations.** A workspace shell (purpose cards, an evidence ladder tied to the real launch state, and an export bar) and a review-bar model that surfaces the analysis's own grid and interval recommendations with their rationale. All of it loads lazily.
 - **Analytical/cartographic geometry split.** Exact analytical isolines and a generalized cartographic product that references the analytical hash, records displacement statistics and a topology flag, and is never labelled exact. Cartographic exports apply a bounded per-purpose generalization tolerance; a terrain-aware per-feature variant (scaling tolerance by support, confidence, closure, and length within a bounded band) exists in the module library but is not the shipped export path.
-- **Print-aware label engine.** Places contour labels on straight, low-curvature, supported runs with a suppression audit; an unsupported span is never labelled as if measured.
-- **Evidence-gated exports.** A registry of the scientific exporters and one resolver that returns validated / exploratory / blocked and can only downgrade; a multipage PDF content model and a complete-deliverable-package model that omit unavailable files honestly, watermark exploratory output, and refuse to build a polished deliverable when blocked.
+- **Print-aware label engine.** Places contour labels on straight, low-curvature, supported runs and records which labels it suppressed; an unsupported span is never labelled as if measured.
+- **Evidence-gated exports.** A registry of the scientific exporters and one resolver that returns validated / exploratory / blocked and can only downgrade; a multipage PDF content model and a complete-deliverable-package model that omit unavailable files, watermark exploratory output, and refuse to build a polished deliverable when blocked.
 - **Publication artifacts.** `VALIDATION_REPORT_v0.5.9.md`, `docs/validation/THREATS_TO_VALIDITY.md`, `docs/validation/METHOD_VERSIONS.md`, `ARTIFACT_EVALUATION.md`, `REPRODUCIBILITY.md`, `DATA_AVAILABILITY.md`, a contour validation case manifest, and analytic contour validation (cone, paraboloid, tilted-plane) checked against closed-form truth.
-- **Trimmed ICP registration.** Robust correspondence trimming with a median-based warm-start, so change-detection alignment resists gross blunders and scattered outliers instead of collapsing. Diagnostics (inlier fraction over the whole cloud, kept-set RMS) are reported honestly.
+- **Trimmed ICP registration.** Robust correspondence trimming with a median-based warm-start, so change-detection alignment resists gross blunders and scattered outliers instead of collapsing. Diagnostics (inlier fraction over the whole cloud, kept-set RMS) are reported.
 
 ### Fixed
 
 - **Hold-out validation runs train-only on the shipped path.** Ground classification is re-run per fold with the held-out points excluded, closing the classify-before-split optimism. The analyser (`computeTerrainCore`) passes a train-only reclassifier that re-runs the SAME SMRF classifier with the SAME resolved parameters on the training points only, so a held-out point never helps decide its own ground membership; the report's full-cloud disclosure is off because the leak is removed, not restated. Cost is bounded: the hold-out is a single deterministic split — one extra SMRF pass over the training share of the already-capped analysed cloud (ground-filter cost ≤ 2× per run). `olv.validation.holdout-rmse` is version 2. The spatially-blocked diagnostic still scores against the full-cloud mask and its threats-to-validity disclosure stands.
-- **Contour Studio purposes export distinct geometry.** Selecting a purpose previously exported the on-screen default geometry byte-for-byte — the purpose changed only a provenance line, and the file was stamped with a `terrain-adaptive` generalize method whose module has no production caller. Each purpose now carries a bounded generalization tolerance (Survey Review 0 = exact analytical isolines; Terrain Research 0.25, Engineering Plan 0.5, Presentation Map 1.0, Custom 0.5 cells), so the four cartographic purposes serialize pairwise-distinct vertices; the exact tolerance and the honest `olv.contour.generalize` method id travel into the export provenance and the processing manifest, so a deliverable names the epsilon it used.
+- **Contour Studio purposes export distinct geometry.** Selecting a purpose previously exported the on-screen default geometry byte-for-byte — the purpose changed only a provenance line, and the file was stamped with a `terrain-adaptive` generalize method that did not run. Each purpose now carries a bounded generalization tolerance (Survey Review 0 = exact analytical isolines; Terrain Research 0.25, Engineering Plan 0.5, Presentation Map 1.0, Custom 0.5 cells), so the four cartographic purposes serialize pairwise-distinct vertices; the exact tolerance and the `olv.contour.generalize` method id travel into the export provenance and the processing manifest, so a deliverable names the epsilon it used.
 - **The Complete (ZIP) deliverable reflects the selected purpose.** It previously always bundled the exact analytical geometry and recorded no purpose; it now bundles the geometry for the chosen purpose (Survey Review's analytical isolines, or a cartographic purpose's generalized geometry at its tolerance) and stamps the geometry method, purpose, and tolerance into the deliverable provenance. The stamp is written only when the geometry is regenerated at the purpose's style, so it can never describe a bundle it does not match.
 - **Complete-deliverable PDF named for what it is.** The multipage PDF inside the complete ZIP is a text technical report (contour summary, surface support, validation, method and provenance), not a rendered map sheet — only the standalone map-sheet PDF draws an actual map. It is now named `Contour_Report.pdf` ("Contour report (PDF)") instead of `Contour_Map.pdf`.
-- **Honest elevation unit in the complete deliverable.** The deliverable README and PDF no longer assert that the vertical unit equals the horizontal unit; they report the real Z-axis unit when the CRS declares one separately, and "unknown" otherwise, so a foot-based scan never prints an unverified elevation unit.
+- **Correct elevation unit in the complete deliverable.** The deliverable README and PDF no longer assert that the vertical unit equals the horizontal unit; they report the real Z-axis unit when the CRS declares one separately, and "unknown" otherwise, so a foot-based scan never prints an unverified elevation unit.
 - **Self-validating confidence calibration.** The reported calibration quality is now computed by deterministic K-fold cross-fitting, so no sample is scored by a calibrator trained on it. Out-of-fold reliability and Brier score are exposed.
 - **Unit overclaiming on elevation.** Picked-point elevation no longer prints metres on a foot vertical datum or unknown units, and space reports no longer say "metres (assumed)" on unknown-scale data. Both route through the typed-unit helpers.
-- **Signed EPT URLs keep their credential past the manifest.** A remote EPT manifest URL carrying an auth query (`?token=…`, an Azure SAS, a CDN signature) validated and loaded `ept.json`, then dropped the query when deriving the dataset directory — so the first `ept-hierarchy/…` request went out unsigned and 401/403'd. The query now rides every derived hierarchy and tile request. A per-object presigned signature bound to `ept.json` alone still cannot authorise the sibling hierarchy files; that case stays an honest hierarchy-fetch error rather than a silent stall.
+- **Signed EPT URLs keep their credential past the manifest.** A remote EPT manifest URL carrying an auth query (`?token=…`, an Azure SAS, a CDN signature) validated and loaded `ept.json`, then dropped the query when deriving the dataset directory — so the first `ept-hierarchy/…` request went out unsigned and 401/403'd. The query now rides every derived hierarchy and tile request. A per-object presigned signature bound to `ept.json` alone still cannot authorise the sibling hierarchy files; that case stays a hierarchy-fetch error rather than a silent stall.
 - **Service worker caches only the build's own hashed bundles.** The offline worker cached anything under `/assets/` by path prefix, so a point cloud or EPT hierarchy a self-hoster placed there would have been written to Cache Storage — contradicting the worker's stated privacy contract. It now requires a Vite content-hash and a known application extension, so a `.las` / `.laz` / `.copc.laz` / `.bin` / `.zst` / `ept.json` / hierarchy file under `/assets/` is never cached. Covered by a test across those extensions and directories.
-- **Restored real elevations in the contour map, DEM rasters, and complete deliverable.** A recentred scan's exports carried recentred-negative heights (a DTM of −450..−210 m where the source is ~+210..+450): the dropped vertical origin was already added back for measurements and vector contours, but not for the map-sheet labels or the DTM/DSM rasters. The map-sheet elevation labels, the DEM package's DTM/DSM `.asc`/`.tif`, and the complete deliverable's DTM GeoTIFF now add it back (a covered-cell-only copy — CHM stays a height difference, and the source grid is never mutated). Only the numbers are corrected; the vertical datum stays honestly "unknown".
-- **Contour map sheet redesigned toward an official-grade deliverable.** One line-style table (shared with the legend so they cannot desync) gives a continuous hierarchy — a bold measured index skeleton, lighter measured intermediate, a lighter continuous tint for interpolated, and a broken line only for low-confidence gaps — so a heavily-interpolated preview reads as signal rather than dashed noise. The print-aware label engine now places the map's index labels (upright, on straight supported runs, collision-avoided, repeated along each line at print scale), an interior tick-cross graticule, a double map neatline and an outer sheet neatline, an explicit "local grid up — true north unknown" note in place of a compass arrow on an ungeoreferenced scan, and a three-column ruled title block whose PREVIEW / evidence verdict is wrapped within its column so it can no longer overlap the legend. Every honesty disclosure — preview readiness, interpolated fraction, the evidence-gate line, and the unknown-datum caveat — is preserved.
+- **Restored real elevations in the contour map, DEM rasters, and complete deliverable.** A recentred scan's exports carried recentred-negative heights (a DTM of −450..−210 m where the source is ~+210..+450): the dropped vertical origin was already added back for measurements and vector contours, but not for the map-sheet labels or the DTM/DSM rasters. The map-sheet elevation labels, the DEM package's DTM/DSM `.asc`/`.tif`, and the complete deliverable's DTM GeoTIFF now add it back (a covered-cell-only copy — CHM stays a height difference, and the source grid is never mutated). Only the numbers are corrected; the vertical datum stays "unknown".
+- **Contour map sheet redesigned toward an official-grade deliverable.** One line-style table (shared with the legend so they cannot desync) gives a continuous hierarchy — a bold measured index skeleton, lighter measured intermediate, a lighter continuous tint for interpolated, and a broken line only for low-confidence gaps — so a heavily-interpolated preview reads as signal rather than dashed noise. The print-aware label engine now places the map's index labels (upright, on straight supported runs, collision-avoided, repeated along each line at print scale), an interior tick-cross graticule, a double map neatline and an outer sheet neatline, an explicit "local grid up — true north unknown" note in place of a compass arrow on an ungeoreferenced scan, and a three-column ruled title block whose PREVIEW / evidence verdict is wrapped within its column so it can no longer overlap the legend. Every disclosure — preview readiness, interpolated fraction, the evidence-gate line, and the unknown-datum caveat — is preserved.
 
 ### Changed
 
-- **Terrain intelligence report joins the unified evidence gate.** The report was the last Contour Studio product with a standalone gate; its Studio export now mints a permit through the same central evidence resolver as the vectors, map PDF, DEM package and complete deliverable (`contour.report`, governed by the DTM claim — the report can never claim more than the surface it summarises). A blocked permit refuses the export with the same blocked-button feedback as the other products; a granted permit's decision (validated / exploratory + watermark) is stamped into the report's provenance footer. The resolver only ever downgrades, and the report keeps honestly describing preview/blocked verdicts in its body; the direct panel convenience button keeps its own availability (no stamp), as the DEM's does.
+- **Terrain intelligence report joins the unified evidence gate.** The report was the last Contour Studio product with a standalone gate; its Studio export now mints a permit through the same central evidence resolver as the vectors, map PDF, DEM package and complete deliverable (`contour.report`, governed by the DTM claim — the report can never claim more than the surface it summarises). A blocked permit refuses the export with the same blocked-button feedback as the other products; a granted permit's decision (validated / exploratory + watermark) is stamped into the report's provenance footer. The resolver only ever downgrades, and the report keeps describing preview/blocked verdicts in its body; the direct panel convenience button keeps its own availability (no stamp), as the DEM's does.
 - **Evidence gate coverage.** Measurements CSV, the integrity report, and the map-sheet PDF now route their claim status through the one central evidence gate rather than exporting ungated. The `exportGate` / `isValidatedExport` API is unchanged.
-- **`test:release` runs the blocking mobile smoke.** The release command now includes the mobile responsive smoke (320 / 375 px, `visualsStudioMobile.spec.ts`) that CI already gates on, so the local release gate is a true superset of CI's blocking browser checks instead of omitting one.
 
 ## [0.5.8] - 2026-07-08
 
@@ -1962,8 +1810,6 @@ viewer from asserting units it does not know.
 - **Method registry.** A single catalogue of the scientific methods the viewer
   runs, each with a stable `id@version`, so provenance and reports can name the
   exact algorithm and revision behind a number.
-- **Architecture cleanup plan.** `docs/architecture/v0.5.8-cleanup-plan.md`
-  records the staged program and its current state.
 
 ### Fixed
 
@@ -1972,7 +1818,7 @@ viewer from asserting units it does not know.
   therefore read as metres, and an unknown-unit scan asserted metres it never
   knew. Axes now follow the CRS's own linear unit (metre, foot), and an unknown
   unit shows no suffix instead of claiming metres.
-- **Contour interval gate on foot data.** The interval honesty-gate compared the
+- **Contour interval gate on foot data.** The interval gate compared the
   metre-valued hold-out RMSE against source-unit contour intervals, so a foot-CRS
   surface could offer intervals finer than its true vertical error. The RMSE is
   now expressed in the interval's own units before gating; the recommendation is
@@ -1980,23 +1826,17 @@ viewer from asserting units it does not know.
 - **Unit constructors reject non-finite input.** The branded-unit constructors
   now throw on NaN / ±Infinity, catching a poison value at its source instead of
   letting it propagate through every downstream computation.
-- **Validation honesty.** The hold-out report now states explicitly that it
+- **Validation scope.** The hold-out report now states explicitly that it
   withholds points from the surface fit only — ground classification runs over
   the full cloud — a mild optimism versus true classify-inside-fold validation.
 - **Packaging.** An unanchored `build` entry in `.gitignore` had been silently
   excluding `src/build/buildIdentity.ts` from the source archive, breaking a
-  clean checkout's typecheck and build. The ignore patterns are now root-anchored,
-  the file is tracked, and a new `lint:no-ignored-src` gate fails the build if any
-  source file is ever git-ignored.
+  clean checkout's typecheck and build. The file is now included.
 
 ### Changed
 
-- **Claim register is generated, not hand-mirrored.** The runtime evidence
-  registry is now generated from `docs/validation/claim-register.yaml`
-  (`npm run gen:claim-registry`); `lint:claim-register` fails if the generated
-  output drifts from the YAML, removing the two-place edit.
-- **Plain-build chunk-isolation ceiling raised 516 → 520 KiB.** A committed
-  contract decision: the boot-time input-aware mobile detection and the sub-KB
+- **Plain-build chunk-isolation ceiling raised 516 → 520 KiB.** The boot-time
+  input-aware mobile detection and the sub-KB
   scientific-record / export-provenance triggers added ~3.4 KB of eager shell
   surface since v0.5.6 (index measured 529,464 B, 1,080 B over the prior
   ceiling). The heavy code still rides lazy chunks — the shell-leak fingerprint
@@ -2007,7 +1847,7 @@ viewer from asserting units it does not know.
 
 ## [0.5.7] - 2026-07-05
 
-Object and E57 capture honesty, plus an explicit evidence model. v0.5.7 makes
+Object and E57 capture reporting, plus an explicit evidence model. v0.5.7 makes
 the viewer read a scan for what it is — a compact object, an interior, or a
 local-frame terrestrial/handheld capture — and stops applying airborne-survey
 and terrain framing where it does not belong. It also replaces the old single
@@ -2043,7 +1883,7 @@ states how strongly it is supported.
 - **The capture-type classifier is now shape-aware.** A compact object or
   interior can no longer be labelled drone/aerial/spaceborne from point density
   alone — airborne capture is ruled out by geometry and the verdict is demoted to
-  an honest "ground-based, method not determined" rather than a fabricated one.
+  a "ground-based, method not determined" rather than a fabricated one.
   Direct evidence (software/sensor strings, the file's own declaration) still
   wins.
 - **The Coordinate-system section hides for local-frame scans** (terrestrial /
@@ -2118,7 +1958,7 @@ files never leave the device.
 
 - Elevation/intensity filtering uses a single up-axis and reference origin, so a
   session with multiple layers at differing origins or mixed Z-up/Y-up axes may
-  filter some layers inconsistently. Per-layer filtering is planned.
+  filter some layers inconsistently.
 
 ## [0.5.5] - 2026-07-03
 
@@ -2234,12 +2074,9 @@ density caveat carried everywhere the number appears.
   asserted. Unit fixtures prove VRM is identical across feet/metre CRSs
   (dimensionless) and that TPI scales exactly with the Z unit.
 
-### Scientific-audit response
+### Correctness and wording fixes
 
-A scientific audit of this release was answered in two groups: data-
-correctness defects, each landed with a hand-computed regression test, and
-honesty corrections — places where a formula was right but its label
-claimed more than it measured. Formulas in the second group are unchanged;
+Two groups: data-correctness defects, each with a hand-computed regression test, and wording corrections where a formula was right but its label claimed more than it measured. Formulas in the second group are unchanged;
 the claims now state their true strength.
 
 Data correctness:
@@ -2255,7 +2092,7 @@ Data correctness:
   decode-metadata seam — the old unconditional `>> 8` rendered such clouds
   black, and a per-tile decision could have split one cloud into two colour
   depths.
-- **E57 scans without Cartesian X/Y/Z are skipped honestly.** A spherical-
+- **E57 scans without Cartesian X/Y/Z are skipped.** A spherical-
   only scan used to inflate the merged allocation and leave phantom
   zero-coordinate points parked at the local origin; it now contributes
   nothing to counts, bounds, or attribute decisions, and a load warning
@@ -2268,14 +2105,14 @@ Data correctness:
 - **Over-cap contour levels are thinned evenly, not truncated from the top.**
   The old cap deleted every level above it — summits vanished. Every k-th
   level is now kept with the top level forced in, so the minimum and maximum
-  survive at an honestly-stated effective interval of k× the requested one.
+  survive at a stated effective interval of k× the requested one.
 - **Marching-squares saddles use the exact bilinear decider.** Connectivity
   now flips at the bilinear saddle value z* = (v0·v2 − v1·v3)/(v0+v2−v1−v3)
   rather than the corner mean — identical on symmetric saddles, correct on
   asymmetric ones where a dominant corner dragged the mean above the true
   saddle and mislinked the contour topology.
 
-Honesty (labels fixed, math unchanged):
+Label fixes (math unchanged):
 
 - **NVA/VVA are labelled "NVA-style / VVA-style (hold-out)"** everywhere they
   face the user, with tooltips disclosing that the figures apply the ASPRS
@@ -2304,12 +2141,7 @@ Honesty (labels fixed, math unchanged):
 
 ### Declared source metadata (E57) and inspection-PDF fixes
 
-A metadata-rich E57 probe file exposed two gaps: the viewer surfaced almost
-none of what the file declared about itself, and the Engineering Inspection
-PDF asserted a density-derived capture type ("Drone-mounted LiDAR") over a
-file whose own metadata declares a synthetic origin. Both are provenance
-problems; both now honour the same rule — the viewer reports what the file
-DECLARES, labelled as declared and never as verified.
+The viewer now reports what an E57 file declares about itself, labelled as declared and never as verified, and the Engineering Inspection PDF no longer asserts a density-derived capture type over a file that declares a synthetic origin.
 
 Added:
 
@@ -2370,10 +2202,10 @@ Fixed (Engineering Inspection PDF):
   and breaks as one unit when it doesn't — no orphaned headings, no
   near-empty trailing page holding a two-line block.
 
-### Point-cloud export correctness and provenance (verified against real user exports)
+### Point-cloud export correctness and provenance
 
-Real-world CSV/OBJ exports of a metadata-rich E57 exposed one
-data-destroying defect and two disclosure gaps, all fixed here:
+One data-destroying defect and two disclosure gaps in point-cloud export are
+fixed:
 
 Data correctness:
 
@@ -2386,15 +2218,14 @@ Data correctness:
   ≤ 1 when the file declares no limits) rescales ×65535 into the 16-bit
   store — absolute scaling, never min–max stretching — while wider ranges
   stay raw. Exports carry the stored 0–65535 integers, and the channel stays
-  continuous. Red-green pinned:
-  the pre-fix fixture read `[0, 1, 1]`.
+  continuous.
 - **PLY and OBJ write geographic coordinates at 7 dp.** The v0.4.5 lat/lon
   precision fix (3 dp of a degree is ~110 m) reached only XYZ/CSV; the PLY
   and OBJ writers kept millimetre-style 3 dp on degrees. Both now use the
   same geographic-aware formatter; Z stays 3 dp, projected/local exports are
   byte-identical.
 
-Honest disclosure:
+Disclosure:
 
 - **Declared provenance rides the export headers.** XYZ (`#`), PLY
   (`comment`) and OBJ (`#`) exports of a cloud with declared source metadata
@@ -2418,8 +2249,7 @@ Honest disclosure:
 
 A hardening patch on v0.5. Change detection gains real epoch alignment, the
 viewer installs and runs offline (PWA), and a one-command harness reproduces
-the evaluation — on top of seventeen defect fixes from two audit passes: nine
-terrain/profile hardenings and eight Phase 0 Criticals.
+the evaluation. It also fixes seventeen defects: nine in terrain and profiles and eight in change detection, editing, sessions and offline.
 
 ### Changed
 
@@ -2457,8 +2287,7 @@ terrain/profile hardenings and eight Phase 0 Criticals.
   a full-3D fit absorbs it), planar-alignment recovery, stockpile ±-band coverage
   (empirical vs nominal 0.68), and report-digest determinism. The coverage and
   bias checks also run as a CI-guarded unit test, so the uncertainty claims are
-  tested rather than asserted. A `REVIEWER_QUICKSTART.md` gives the
-  clone → test → repro → verify path.
+  tested rather than asserted. `docs/governance/REVIEWER_QUICKSTART.md` gives the clone → test → repro → verify path.
 
 ### Fixed
 
@@ -2488,9 +2317,7 @@ terrain/profile hardenings and eight Phase 0 Criticals.
   (unit-tested), and the worker's sample-dataset cache exclusion resolves
   against its registration scope the same way.
 
-Nine correctness hardenings from the v0.4.x terrain/profile audit, ported onto
-the 0.5 pipeline (each verified at its current location before fixing, every
-new expectation hand-computed):
+Nine terrain and profile correctness fixes:
 
 - **Geographic (lat/lon) scans no longer collapse to a 1-cell grid.** The
   analysis runner's cell-size floor was a raw `0.25` in SOURCE units — on a
@@ -2498,7 +2325,7 @@ new expectation hand-computed):
   extent to 1–2 cells. The floor is now 0.25 metres expressed in the source
   unit (degrees ÷ metres-per-degree, feet ÷ metres-per-foot; metres unchanged).
   Two-epoch change detection's shared grid had the same unit-blind floor and
-  gets the same fix, with each cloud's CRS units threaded honestly from the
+  gets the same fix, with each cloud's CRS units threaded from the
   loaded metadata (and surviving epoch alignment).
 - **cos φ everywhere derivatives run, from the WORLD latitude.** v0.5.0 made
   the hold-out and cell-confidence slope fields per-axis, but both derived the
@@ -2507,8 +2334,7 @@ new expectation hand-computed):
   (cloud origin + local bbox centre) and threads it through the pipeline; the
   main derivative stage (slope/aspect/hillshade) is per-axis too, through the
   whole TerrainRasterEngine — CPU reference, the WGSL Horn kernel's uniform,
-  and the per-session equivalence probe, which now runs an anisotropic pass so
-  a GPU kernel that ignores the second axis can never pass the gate. Per-cell
+  and the per-session equivalence probe, which now runs an anisotropic pass. Per-cell
   densities (and the USGS QL graded from them) fold the cos φ cell-area
   anisotropy in as √(cos φ). The CPU remains the reference by contract.
 - **One percentile convention.** Three conventions coexisted: nearest-rank in
@@ -2550,9 +2376,7 @@ new expectation hand-computed):
   the caveat, and the Measurements panel shows a persistent notice while the
   frame is geographic. Symmetric on a user override to a projected CRS.
 
-Eight Critical-severity fixes from the Phase 0 baseline audit of the v0.5.x
-line (each reproduced with a failing test before the fix wherever the surface
-allows):
+Eight further fixes:
 
 - **Applying epoch alignment no longer degrades a georeferenced survey.** The
   aligned after cloud was stored as ABSOLUTE world coordinates in a
@@ -2610,7 +2434,7 @@ allows):
 - **The clip box survives a session round-trip.** The v5 session schema
   documents a clip round-trip and the import side has restored it since v5,
   but export never emitted the clip — no session written by this app could
-  carry one. Emitting it exposed two more gaps, fixed together: the
+  carry one. Two related fixes: the
   reveal-time auto-frame destroyed a clip restored before the scan appeared
   (now skipped when the viewer already holds one), and the Clip panel never
   reflected a restored box (it now adopts the state — inputs, mode pills,
@@ -2626,8 +2450,7 @@ allows):
 ## [0.5.2] - 2026-06-29
 
 A polish release: a stronger integrity digest, a richer earthwork report, an
-opt-in on-canvas compass, and a build guard that closes the live-only 404 class
-for good.
+opt-in on-canvas compass, and a build check against a deploy-only 404.
 
 ### Changed
 
@@ -2644,17 +2467,11 @@ for good.
 ### Added
 
 - **On-canvas compass / ViewCube (opt-in).** A small compass gizmo shows which
-  way the camera faces and snaps to a standard view on click. Behind `?viewcube=1`
-  while it gets on-device verification; the heading/face math is unit-tested and
+  way the camera faces and snaps to a standard view on click. Behind `?viewcube=1`; not yet verified on devices; the heading/face math is unit-tested and
   the widget loads lazily.
 - **Build guard against inline dynamic imports.** A new `lint:inline-imports`
   check fails the build if a runtime `import('./…')` reappears in `main.ts`,
-  where the obfuscator could scramble the specifier into a deploy-only 404. Wired
-  into the release gate and CI.
-- **Release-sync guard.** A new `lint:release-sync` check fails the build unless
-  the version in `package.json`, the lockfile, the README's current-release line,
-  the changelog section, and the release-notes file all agree. Wired into the
-  release gate and CI.
+  where the obfuscator could scramble the specifier into a deploy-only 404.
 - **The integrity report records the version that produced it.** The exported
   report manifest now carries the app version, so a reader can tell whether a
   newer build would grade or label the scan differently. The field is covered by
@@ -2671,12 +2488,11 @@ for good.
 
 ### Foundations
 
-These tested cores ship in source ahead of the interface that will use them, the
-project's usual pattern:
+Tested cores in the source with no interface yet:
 
 - **Planar ICP alignment** (`icpRegister`) — coarse rigid alignment of one cloud
   onto another (3-D translation + yaw) with a reported RMS residual that refuses
-  a fit it can't trust. The honest prerequisite for aligning two epochs before a
+  a fit it can't trust. The prerequisite for aligning two epochs before a
   change comparison.
 - **Export-staleness helper** (`exportStaleness`) — compares a stamped producing
   version against the running one, so an export from an older build can be
@@ -2686,8 +2502,7 @@ project's usual pattern:
 
 - **Lighter startup.** The workflow-recorder settings popup now loads on first
   open instead of riding in the eager startup bundle, trimming the live index
-  chunk (757 → 750 KiB) and shaving a little off first paint. The bundle ceiling
-  was lowered to match, so the saved room can't silently creep back.
+  chunk (757 → 750 KiB) and shaving a little off first paint.
 - The opt-in on-canvas compass animation loop pauses while the browser tab is
   hidden rather than running every frame in the background.
 
@@ -2705,8 +2520,8 @@ project's usual pattern:
 
 ## [0.5.1] - 2026-06-28
 
-Deepens the honest-uncertainty work. Stockpile/earthworks volume now reports an auditable
-confidence band, manual classification editing lands end-to-end (class picker,
+Deepens the uncertainty work. Stockpile/earthworks volume now reports a
+confidence band with its terms shown, manual classification editing lands end-to-end (class picker,
 lasso reclassify, multi-step undo/redo), and measurements export as a
 tamper-evident integrity report. Adds two-epoch change-detection uncertainty and
 edit-aware provenance so an edited classification can never silently outlive the
@@ -2718,7 +2533,7 @@ numbers computed from it.
   readout carries a ± band that states its own uncertainty — a sampling-error
   term (area·σ/√N) and a systematic base-plane term (a single horizontal base
   under sloped ground biases every thickness the same direction) combined in
-  quadrature — plus a show-the-math breakdown and honest caveats.
+  quadrature — plus a show-the-math breakdown and caveats.
 - **Manual classification editing.** A class picker and a lasso-reclassify tool
   with real multi-step undo/redo, lazy-loaded beside the classification legend.
   Edits mutate the live class channel, so they round-trip straight into LAS
@@ -2766,9 +2581,9 @@ numbers computed from it.
 
 ### Fixed
 
-- **Stockpile base-plane honesty.** Base uncertainty now models the systematic
+- **Stockpile base-plane uncertainty.** Base uncertainty now models the systematic
   mis-fit of a flat base under sloped ground, not just point scatter — a sloped
-  apron honestly widens the band instead of reporting a confidently-narrow
+  apron widens the band instead of reporting a confidently-narrow
   number.
 - **Sampling-error self-consistency.** The √N in the stockpile sampling error is
   taken over the same finite inside-height population its σ is computed on.
@@ -2793,7 +2608,7 @@ Opens the v0.5 line (Measure · Place · Compare · Share): point snapping, KML
 export, the Layers panel (isolate / lock / CRS-mismatch flagging), two-epoch
 change detection, and the clip box. The line also gained a full-cloud quality
 grade for streaming scans, an Evidence Capsule that carries trust grades inside
-the shared session, per-measurement honesty grading, and a substantial
+the shared session, per-measurement trust grading, and a substantial
 correctness, units, performance, and security hardening pass.
 
 ### Added
@@ -2804,9 +2619,9 @@ correctness, units, performance, and security hardening pass.
   graded in true metres via the vertical CRS unit. The grade is discarded if the
   scan is detached or replaced mid-decode.
 - **Evidence Capsule.** Trust grades and provenance travel inside the shared
-  `.olvsession`, so a re-opened session shows the same honesty assessment it was
+  `.olvsession`, so a re-opened session shows the same trust assessment it was
   saved with.
-- **Per-measurement honesty grade.** Each measurement carries a red/yellow/green
+- **Per-measurement trust grade.** Each measurement carries a red/yellow/green
   grade with a "show why" breakdown and a refusal gate when the data can't
   support the claim.
 - **Instant analysis-on-drop.** Dropping a scan surfaces the most relevant
@@ -2815,9 +2630,7 @@ correctness, units, performance, and security hardening pass.
   open-from-URL path consistently.
 - **Drone capture-type classification** for dense low-altitude UAV flights, with
   capture-type confidence surfaced.
-- **Elevation-difference export** (`.asc`) that honours the active clip box, plus
-  three roadmap on-ramps (3D Tiles guidance, COPC conversion, co-registration
-  checklist).
+- **Elevation-difference export** (`.asc`) that honours the active clip box, plus guidance for 3D Tiles, COPC conversion and co-registration.
 
 ### Performance
 
@@ -2840,8 +2653,7 @@ correctness, units, performance, and security hardening pass.
   OBJ, GLB/GLTF exports), while the reference plane was already derived along
   the cloud's real up-axis — so the height axis and the reference disagreed and
   the reported cut/fill volume was wrong. The volume sampler now reads the
-  configured world up (`_worldUp`), matching the profile sampler's earlier B1
-  fix. Z-up surveys (LAS/LAZ/E57) and the streaming COPC/EPT path — Z-up by
+  configured world up (`_worldUp`), as the profile sampler already does. Z-up surveys (LAS/LAZ/E57) and the streaming COPC/EPT path — Z-up by
   spec — are unaffected.
 - **Clip control no longer throws on a fresh page.** The clip panel cleared its
   state during construction, which fired before the deferred 3D viewer existed
@@ -2899,7 +2711,7 @@ correctness, units, performance, and security hardening pass.
 
 ### Changed
 
-- **File-scale honesty across every surface.** Large clouds are strided for
+- **File-scale figures across every surface.** Large clouds are strided for
   display, so the rendered count is a subset. The Scan Report, the Engineering
   Inspection PDF, the Provenance density, and the Layers chip now report the
   file's true point count and areal density (back-scaled from the sample), with
@@ -2908,7 +2720,7 @@ correctness, units, performance, and security hardening pass.
 - **Capture-type detection.** Dense drone surveys (UAV LiDAR, ~100–1000 pts/m²
   over an open mapping footprint) classify as drone-mounted LiDAR rather than
   Terrestrial Laser Scan, matching the cited density literature.
-- **Honest classification + terrain wording.** A classification dimension that
+- **Accurate classification + terrain wording.** A classification dimension that
   carries no assigned classes reads "Present, unclassified" instead of a bare
   "Yes"; the Terrain Intelligence Report labels its ground-point counts "Ground
   points / Used in DTM" rather than the misreadable "Source points".
@@ -2926,7 +2738,7 @@ correctness, units, performance, and security hardening pass.
   evidence grades.
 - Vertical units are honoured: `VerticalUnitsGeoKey` (4099) and the WKT vertical
   `UNIT` are parsed, and Z is scaled to metres for accuracy bucketing.
-- Honest height wording for georeferenced scans. A horizontally-georeferenced
+- Accurate height wording for georeferenced scans. A horizontally-georeferenced
   scan with an undeclared vertical datum (common for drone LiDAR — absolute
   Z, no `VerticalCRS`) now reads "elevation datum not declared" rather than
   "heights are relative." Its heights are absolute; only the datum is unverified.
@@ -2934,8 +2746,6 @@ correctness, units, performance, and security hardening pass.
 
 ### Under the hood
 
-- A tested orchestration seam for the full-cloud grade (plan → coverage →
-  back-scaled grade) landed ahead of its streaming surface.
 - Brand assets trimmed ~1.05 MB from the deploy: the mark and favicon are
   re-rastered to display size, and the unused full-resolution logo master moved
   out of the shipped bundle (kept in the repo for regenerating share cards).
@@ -2955,10 +2765,7 @@ correctness, units, performance, and security hardening pass.
 
 - **Curated datasets restricted to confirmed-open sources.** The public-LiDAR
   picker now lists only datasets with a confirmed open licence — USGS 3DEP
-  (public domain) and the swisstopo / GURS / AHN national programmes. Sample
-  datasets whose licence could not be confirmed were removed, and the bundled
-  "Public streaming demo" button (which pointed at an unlicensed demo bucket) was
-  removed; the open-from-URL field still accepts any COPC/EPT URL.
+  (public domain) and the swisstopo / GURS / AHN national programmes. Sample datasets without a confirmed open licence and the "Public streaming demo" button were removed; the open-from-URL field still accepts any COPC/EPT URL.
 - **Sessions remember the class-visibility filter.** Hiding classes (e.g. "ground
   only") and exporting an `.olvsession` now carries that filter; re-importing
   restores it. Schema v5, strictly additive — older sessions load unchanged.
@@ -2973,14 +2780,11 @@ correctness, units, performance, and security hardening pass.
 
 ### Under the hood
 
-- Tested, pure cores landed ahead of their interactive surfaces: measurement
-  GeoJSON/CSV export, two-epoch DTM change detection, an axis-aligned clipping-box
-  region core, a breadth-first full-cloud sampling planner, and a gzip (`.las.gz`)
-  export path. Each is unit-tested in isolation; the UI that drives them follows.
+- Tested cores with no interface yet: measurement GeoJSON/CSV export, two-epoch DTM change detection, an axis-aligned clipping-box region core, a breadth-first full-cloud sampling planner, and a gzip (`.las.gz`) export path.
 
 ## [0.4.7] - 2026-06-15
 
-A correctness and honesty pass across the load, export, and analysis paths,
+A correctness pass across the load, export, and analysis paths,
 alongside a few accessibility and workflow additions.
 
 ### Added
@@ -3024,7 +2828,7 @@ alongside a few accessibility and workflow additions.
   NaN without raising an error) is now treated as a failed transform: the
   coordinates are left in their source system and the converter reports how many
   points were affected, instead of writing a file with NaN coordinates.
-- **Contour map sheet reports an unmeasured interpolation honestly.** When there
+- **Contour map sheet reports an unmeasured interpolation.** When there
   are no contours to measure, the legend reads "Interpolated fraction — not
   measured" instead of a fabricated "0% interpolated".
 - **Measured areas read the same in the PDF report as on screen.** The report's
@@ -3050,7 +2854,6 @@ alongside a few accessibility and workflow additions.
 - **Large text scans load on tighter memory.** The XYZ/CSV loader releases its
   intermediate buffers as it builds the final arrays, lowering peak memory by a
   full copy of the cloud on the largest files.
-
 - **One byte-size formatter** is shared across the stage, batch converter, debug
   overlay, and streaming panels, so a file size reads identically everywhere.
 - **The unit test suite is split into four buckets** (`test:unit`,
@@ -3059,21 +2862,7 @@ alongside a few accessibility and workflow additions.
 
 ## [0.4.6] - 2026-06-14
 
-Phase 1 of the design audit (visual-only; verdict-as-hero, two-tier surfaces,
-quieter typography, mobile reflow, surface-quality chip density reduction) lands
-alongside the GPU compute seam — the TerrainRasterEngine with equivalence-gated
-WebGPU derivative/scatter kernels where the CPU stays the reference and the GPU
-must prove per-session equivalence before it is trusted, falling back silently
-otherwise. The interior floor plan remains an experimental PREVIEW, now backed by
-an explicit wall-graph reconstruction and flood-fill room segmentation with
-claim-accurate labels throughout. Plus nine label-vs-value drift fixes (incl.
-foot-CRS / geographic-unit correctness and the edge-risk wording) and mobile
-touch-target / safe-area improvements. Three more visible improvements:
-the plumbed-but-headless floor-plan export knobs get a small
-UI (still an experimental PREVIEW), the last flagged capture-quality
-label-vs-value drift ("Coverage … % of footprint" → "Bounding area filled") is
-closed, and the streaming loader's indeterminate text becomes an honest
-determinate resident-node progress bar.
+A visual refresh (verdict first, two-tier surfaces, quieter typography, mobile reflow, fewer surface-quality chips) and a WebGPU compute path for terrain derivatives and scatter, where the CPU stays the reference and the GPU is used only after it matches the CPU in the session. The interior floor plan remains an experimental PREVIEW, now with wall-graph reconstruction and flood-fill room segmentation. Also: nine label-versus-value fixes (including foot-CRS and geographic units and the edge-risk wording), floor-plan export options, a "Bounding area filled" coverage label, a determinate streaming progress bar, and mobile touch-target and safe-area improvements.
 
 ### Navigation, tooling & hardening
 
@@ -3096,9 +2885,6 @@ determinate resident-node progress bar.
   long filenames; the contour-interval unit now matches the scale bar (m / ft);
   and an ungeoreferenced sheet drops the E/N graticule suffixes and the north
   arrow rather than implying a compass frame it doesn't have.
-- **Security.** Parameter-derived button labels are escaped via `textContent`;
-  only trusted static icon SVG passes through the raw-markup path, each site
-  registered on the `unsafeHtml` review allowlist.
 - **Smaller polish.** "Solo" is disabled when only one class is present; the
   `?debug` overlay clarifies the wall-clock load total, reports the CPU/GPU
   terrain compute path, and stops printing a false "0 draw calls"; and the
@@ -3107,75 +2893,27 @@ determinate resident-node progress bar.
 
 ### Design
 
-Phase 1 of the v0.4.6 design audit — a visual-only pass (no logic, data, or
-component-behaviour changes; every selector preserved, all unit tests
-stay green) that evolves the existing `src/style.css` token system to make the
-honesty-first verdict the unmistakable hero and calm everything around it.
-Dark, Light, and High-contrast themes all verified WCAG AA on the new
-combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
+A visual-only pass with no logic, data or behaviour changes. Dark, Light and High-contrast themes meet WCAG AA on the new combinations (verdict on card at least 5.8:1 in every theme; primary action at least 4.9:1).
 
-- **Two-tier surfaces (audit 1.2).** New `--panel-raised` / `--panel-recessive`
-  / `--shadow-raised` / `--hairline-strong` tokens (defined in `:root` and
-  overridden per theme). The Analyse verdict card and the Inspector "Color by"
-  control rail now read RAISED (lift shadow, firmer edge); the secondary
-  stacked left panels (Measure / Annotation / ClassLegend / Export / Object)
-  drop to a RECESSIVE translucent fill and lift back to the full panel on
-  hover/focus-within — focal hierarchy at last, costing one token pair.
-- **Verdict as hero (audit 1.1).** `.olv-analyse-assess-verdict` jumps from a
-  hard-coded 19px to `--text-2xl`; the full-card rating tint (previously only
-  on `is-blocked`) now applies to ALL states (good / preview / limited /
-  blocked) at low alpha, so the card's background subtly carries the verdict
-  colour. The card rises + fades in last (reusing `olv-ready-in`) so the eye
-  lands on the truth first.
-- **Quieter typography (audit 2.1).** `text-transform: uppercase` + `var(--mono)`
-  are now reserved for top-level section labels and honest-status WORDS
-  (Ready/Preview/Blocked). Sub-group eyebrows and metric sublabels —
-  `.olv-visuals-group-label`, `.olv-render-sublabel`,
-  `.olv-analyse-assess-metric-label`, `.olv-analyse-workflow-head`,
-  `.olv-analyse-products-head`, `.olv-analyse-why-subhead`,
-  `.olv-object-subhead`, `.olv-getstarted-eyebrow`,
-  `.olv-analyse-product-reason-label` — move to calm sentence-case Manrope.
-  Tabular numeric/coordinate readouts stay monospace (untouched).
-- **Honesty as a visible system (audit 2.4).** A single reusable `.olv-caveat`
-  primitive (left-rule + tinted bg, modelled on `.olv-di-warning`) with
-  `--caveat-rule` / `--caveat-tint` tokens, applied uniformly to every honest
-  limit: Suitability caveats (`.olv-object-note`), Blocked/Preview reasons
-  (`.olv-analyse-reason`, `.olv-analyse-product-reason`), and export notes
-  (`.olv-analyse-dem-note`, `.olv-analyse-export-note`). The
-  "Private · on your device" trust pill (`.olv-badge`) is elevated to a
-  confident pill with a CSS-drawn lock glyph and a firmer accent edge.
-- **One primary action per state (audit 1.4).** A reusable `.olv-primary-action`
-  recipe (solid `--accent` fill, `--on-accent` ink, weight 600 — modelled on
-  the lasso toast) promoted in place onto the single primary of each state
-  (fresh Run analysis, the DEM/Report download, Convert) so it's unmistakable;
-  secondaries stay quiet outline/ghost.
-- **Mobile reflow (audit 1.3, CSS-achievable part).** Below 767px the
-  `.olv-left-panels` stack is capped to the top ~52vh with internal scroll and
-  a soft bottom fade, so panels no longer blanket the canvas or the bottom dock
-  and the verdict stays reachable. (A true single bottom-sheet with a
-  View · Analyse · Layers segmented control needs JS — flagged as a follow-up.)
-- **Surface-quality chip saturation (density reduction).** The Analyse verdict
-  showed nine supporting-metric chips as one flat pile under the verdict +
-  reason + export readiness + product rows — a lot to parse at once. The chips
-  are now TIERED without hiding anything a trust decision needs: an
-  always-visible PRIMARY row carries the three decisive chips (DTM quality, the
-  headline number; Coverage, the frame; and the single WORST-rated remaining
-  signal, so whatever is actually dragging the surface down is never buried),
-  and the full nine move into an "All metrics" `<details>` disclosure grouped
-  into meaningful clusters — **Coverage** (Coverage / Empty cells /
-  Interpolation), **Surface** (Ground density / DTM quality / Edge risk),
-  **Accuracy** (Vertical RMSE), **Georef** (CRS / Vertical datum) — instead of
-  a flat list. The disclosure defaults OPEN on desktop and COLLAPSED on mobile
-  (`_syncMetricsDisclosure`, a `matchMedia('(max-width: 640px)')` check; no chip
-  is ever removed from the DOM, only the default open-state differs). A Georef
-  cluster whose chips are all "unknown" is dimmed (`.is-uninformative`) since it
-  adds nothing beyond the export-readiness line already shown. Honesty-first:
-  the verdict, score, export readiness, reason, terrain-product rows and "Why?"
-  causes all stay always-visible above the disclosure — only the full numeric
-  breakdown is progressively disclosed. CSS + small-DOM grouping only
-  (`_renderAssessMetrics` in `AnalysePanel.ts`); no selector consumed by a test
-  changed. (A true single mobile bottom-sheet for the whole panel remains the
-  flagged JS follow-up from audit 1.3.)
+- **Two-tier surfaces.** The Analyse verdict card and the Inspector "Color by"
+  control rail read raised (lift shadow, firmer edge); the secondary stacked left
+  panels drop to a recessive translucent fill and lift back to the full panel on
+  hover or focus.
+- **Verdict first.** The verdict text is larger, the card carries a faint tint of
+  the verdict colour in every state, and the card appears last.
+- **Quieter typography.** Uppercase monospace is reserved for top-level section
+  labels and status words (Ready, Preview, Blocked). Sub-group labels move to
+  sentence case; numeric and coordinate readouts stay monospace.
+- **Caveats look the same everywhere.** Suitability caveats, Blocked and Preview
+  reasons and export notes share one left-rule style. The "Private · on your
+  device" pill gains a lock glyph and a firmer edge.
+- **One primary action per state.** The single primary action of each state
+  (Run analysis, the DEM or Report download, Convert) has a solid accent fill;
+  secondary actions stay outlined.
+- **Mobile reflow.** Below 767 px the left panel stack is capped to the top
+  ~52% of the screen with internal scroll, so panels no longer cover the canvas
+  or the bottom dock.
+- **Surface-quality chips are tiered.** An always-visible primary row carries the three decisive chips (DTM quality; Coverage; and the worst-rated remaining signal), and all nine move into an "All metrics" disclosure grouped into Coverage, Surface, Accuracy and Georef clusters. The disclosure is open by default on desktop and collapsed on mobile, and no chip is removed. A Georef cluster whose chips are all "unknown" is dimmed. The verdict, score, export readiness, reason, terrain-product rows and "Why?" causes stay visible above the disclosure.
 
 ### Added
 
@@ -3193,11 +2931,8 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   control only chooses an extraction policy and does not imply survey-grade
   output. a11y: the segments are a real radio group (`role="radiogroup"`, named
   `<input type="radio">` + `<label>` chips, focus ring); the toggle is a labelled
-  `<input type="checkbox">`. The honesty footer on the sheet still states which
-  wall policy was used. Tests: `tests/floorPlanExportOptions.test.ts` (control
-  defaults match `FLOOR_PLAN_EXPORT_DEFAULTS` / `FLOORPLAN_OPTIONS`; selecting a
-  Walls segment or toggling Adaptive height flows into `floorPlanOptions()` — the
-  object spread into `FloorPlanParams`; the getter returns a copy).
+  `<input type="checkbox">`. The disclosure footer on the sheet still states which
+  wall policy was used.
 - **Determinate streaming-progress treatment (StreamingPanel).** The
   "Refining visible detail…" phase now carries a thin brand-gradient progress
   bar showing the RESIDENT-node fraction (loaded ÷ known nodes) over the faint
@@ -3207,44 +2942,8 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   rather than fabricating a percentage. HONESTY: the bar reflects what is LOADED
   into the scene (resident octree nodes), explicitly labelled "resident" — it is
   not a download percentage (a streaming source has no fixed total bytes). New
-  pure `streamingProgress()` helper carries the fraction/label logic. Tests:
-  `tests/streamingProgress.test.ts` (hand-computed fraction incl. clamp to [0,1]
-  and the unknown-total → indeterminate fallback, and the same-unit millions
-  points readout).
-- **GPU compute phase 2 — DTM min/count scatter on the GPU**
-  (`src/terrain/engine/dtmScatter.ts`, `gpuBackend.ts`, `TerrainRasterEngine.ts`).
-  The TerrainRasterEngine gains a `scatterMinCount` entry: point→cell binning
-  for the INTEGER-STABLE DTM reductions — per-cell `min` elevation and per-cell
-  `count` (the density layer) — as WGSL compute. Float min has no
-  `atomic<f32>` in WebGPU, so the kernel mins in u32 space through an
-  ORDER-PRESERVING bit key (the radix-sort trick: flip the sign bit for
-  non-negative floats, all bits for negatives — u32 comparison then matches
-  f32 numeric comparison), with `atomicMin` on the keys and `atomicAdd` on the
-  counts; a finalize pass decodes the winning key back to f32 (or the canonical
-  NaN `Float32Array.fill(NaN)` stores, for empty cells). Because min and count
-  are order-INDEPENDENT, the equivalence is EXACT, not tolerance-bounded: the
-  once-per-session probe now also scatters a synthetic 24×24 grid (dense
-  contention cells, genuinely-empty cells, ±elevations, out-of-grid edge-clamp)
-  and asserts the GPU grid is BIT-equal to the CPU reference
-  (`scatterMinCountReference`, the exact transcription of `rasterizeDtm('min')`
-  — and byte-identical to it on the f32 point buffers the pipeline feeds). The
-  engine routes scatter to the GPU only when `probe.scatterExact === true`,
-  with the same auto-fallback + telemetry as the derivative kernels (a dispatch
-  throw demotes the session to CPU and the call is recomputed on the reference).
-  `mean` (a float sum that reassociates), `median`, `percentile`, and `robust`
-  are NOT atomics-tractable and stay on the CPU `rasterizeDtm` — only the
-  min/count/density paths move, per the tech evaluation; the synchronous
-  contour pipeline keeps calling the CPU `gridFromPoints` (the async
-  GPU-eligible scatter is wired and proven, adopted when that stage goes async
-  next phase, mirroring the phase-1 derivatives discipline). Tests:
-  `tests/terrainRasterEngine.test.ts` (ordered-key round-trip + monotonicity,
-  a hand-computed tiny-grid scatter, reference-vs-`rasterizeDtm` byte-equality,
-  exact scatter probe gating + diverging-scatter fallback) and
-  `tests/gpuBackendDispatch.test.ts` (mock-device scatter+finalize dispatch:
-  buffer sizes/usages, sentinel-seeded key buffer, uniform packing, two-pass
-  geometry, cleanup); `tests/e2e/gpuDerivatives.spec.ts` now also asserts the
-  real-device scatter is exact (a `false` is the same forbidden divergence as a
-  derivative mismatch).
+  pure `streamingProgress()` helper carries the fraction/label logic.
+- **GPU DTM min and count scatter.** Per-cell minimum elevation and point count can run as WebGPU compute, used only when a per-session check finds the GPU grid bit-equal to the CPU reference; otherwise the CPU runs. Mean, median, percentile and robust reductions stay on the CPU, and the contour pipeline still uses the CPU path.
 - **Floor plan: adaptive wall-slice height band**
   (`src/terrain/space/floorplan/wallSlice.ts`). The hardcoded 0.7–1.8 m wall
   band now ADAPTS: `detectWallBand` builds a z-histogram of returns above the
@@ -3256,12 +2955,9 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   off-centre evidence — a normal full-height room (uniform wall density) keeps
   the well-tested fixed band by a centre-preference tie-break — and falls back
   to the fixed band, then the widened retry, then full height. `floorBasis`
-  gains a `bandBasis` companion ('fixed' | 'adaptive') and the sheet's honesty
+  gains a `bandBasis` companion ('fixed' | 'adaptive') and the sheet's disclosure
   footer says when the band was re-centred. Default on; `adaptiveBand: false`
-  pins the fixed band. Tests in `tests/floorPlan.test.ts` (the detector on
-  hand-built histograms: uniform→fixed, high-zone→re-centre, narrow
-  spike→reject, floor-clearance clamp) and an end-to-end high-clerestory room
-  that climbs onto the 2.0–3.2 m walls and excludes the 0.5–0.9 m clutter.
+  pins the fixed band.
 - **Floor plan: furniture height-profile classifier feature**
   (`regularize.ts`, `occupancyGrid.ts`, `wallSlice.ts`). The wall slice now
   keeps per-band-point elevation (`zs`), and `extractFloorPlan` bins it into a
@@ -3274,10 +2970,7 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   combination that reads as a column. The feature only ever RESCUES a compact
   component into walls on strong vertical evidence (never demotes a
   footprint-wall, so door-jamb safety is untouched), and is a no-op when no
-  profile is supplied (pre-v0.4.6 behaviour). Tests in
-  `tests/floorPlanRealism.test.ts` (a tall thin column kept vs a low cabinet
-  lifted, a wide full-height wardrobe staying furniture, footprint-only when no
-  profile).
+  profile is supplied (pre-v0.4.6 behaviour).
 - **Floor plan: plumbed extraction options (snap mode + adaptive band)**
   (`extractFloorPlan.ts`, `main.ts`). `FloorPlanParams` gains `adaptiveBand`
   and `snapMode`, threaded into the wall slice and the vectoriser's
@@ -3285,50 +2978,7 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   a single documented `FLOORPLAN_OPTIONS` object (sane defaults — adaptive band
   on, snap auto) into BOTH export paths (the PDF report's embedded plan and the
   standalone SVG sheet), so the two can never extract with different settings.
-  A dedicated ObjectPanel control is deferred — the plumbed options object is
-  the seam a future control would set; the honesty footer already reports the
-  band basis and snap policy used. Test: the pipeline suite asserts
-  `bandBasis`, the adaptive re-centre note, and `snapMode: 'off'` are honoured.
-- **TerrainRasterEngine seam + WebGPU derivative kernels**
-  (`src/terrain/engine/`). One interface now owns terrain raster
-  construction — `groundFilterPass` (SMRF), `gridFromPoints` (DTM
-  rasterisation), and the grid-in → grid-out derivatives (Horn
-  slope/aspect, ESRI hillshade) — behind two backends. The `cpuBackend` is
-  PURE DELEGATION to the existing tested functions (`classifyGroundSmrf`,
-  `rasterizeDtm`, `hornSlopeAspect`, `shadeFromSlopeAspect`): no logic
-  moved, byte-identical outputs, and it remains the REFERENCE
-  implementation and the always-available fallback (WebGL2-only devices
-  run it unchanged). The `gpuBackend` ships the embarrassingly-parallel
-  DERIVATIVES kernels only this phase — Horn slope/aspect and hillshade as
-  WGSL compute, mirroring the CPU operation-for-operation (northing-up
-  aspect negation, edge clamp, non-finite→centre fallback via a CPU-built
-  validity mask since WGSL NaN tests are driver-unreliable, half-UP shade
-  rounding); point→grid scatter and the ground filter stay on the CPU
-  functions even when GPU is active (atomics-bound, deferred per the tech
-  evaluation). Honesty-first by construction: a once-per-session
-  EQUIVALENCE PROBE runs both backends on a synthetic 64×64 grid (hills +
-  ramp + NaN holes + an exactly-flat patch) and the GPU is only activated
-  if it agrees per-cell within 1e-4 (slope rise/run; aspect compared as an
-  angular distance, only above a 1e-6 slope floor where direction is
-  numerically meaningful) and ±1 grey level of shade — f64-vs-f32
-  float-order and driver FMA/atan2-precision caveats are documented at the
-  seam, and a GPU that diverges is a FAILURE, not a fast answer. Missing
-  `navigator.gpu`, a failed device request, a failed probe, or a later
-  dispatch throw each pin the session to CPU — silent to the user, but
-  recorded in compute-path telemetry (`getLastTerrainRasterComputePath`,
-  mirroring the worker-path telemetry), and a failed dispatch is recomputed
-  on CPU so callers always get the reference answer. The contour
-  pipeline's derivative stage now routes through the engine's synchronous
-  CPU-reference entries (byte-identical to before — the async entries are
-  the GPU-eligible ones the stage adopts when it goes async next phase).
-  Tests: `tests/terrainRasterEngine.test.ts` (delegation byte-equality,
-  the f32 kernel-transcription equivalence harness across synthetic grids,
-  every fallback reason, probe idempotence) and
-  `tests/gpuBackendDispatch.test.ts` (mock-device dispatch plumbing:
-  buffer sizes/usages, uniform packing, workgroup geometry, cleanup);
-  real-GPU verification is the self-skipping browser gate
-  `tests/e2e/gpuDerivatives.spec.ts`, which fails loudly on a probe
-  mismatch.
+- **Terrain raster engine with WebGPU derivative kernels.** Horn slope and aspect and hillshade can run as WebGPU compute. The CPU stays the reference and the fallback: once per session both run on a synthetic 64 x 64 grid, and the GPU is used only if it agrees per cell within 1e-4 (slope rise over run; aspect as an angular distance above a 1e-6 slope floor) and within one grey level of shade. No WebGPU, a failed device request, a failed check or a later dispatch error keeps the session on the CPU, and a failed dispatch is recomputed on the CPU. Scatter and the ground filter stay on the CPU.
 - **Wall graph** (`src/terrain/space/floorplan/wallGraph.ts`). The centerline
   skeleton (centerline.ts) is lifted into an explicit topological model:
   junction cells (≥ 3 skeleton neighbours, clustered 8-connectedly) and free
@@ -3347,18 +2997,13 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   width exactly for both parities: the reconstruction never fattens a wall
   beyond the evidence and never recedes its faces (sheet W × D keeps agreeing
   with the Space panel). Falls back to the normalised mask (and drops the
-  graph claim) when the graph is degenerate. Truth-grid tests
-  (`tests/floorPlanWallGraph.test.ts`): T / + / L junction topologies, loop
-  self-edges, hand-computed edge thickness (3-cell strip → ≈ 0.2 m half),
-  half-observed runs reading ≈ 0.5, odd AND even strip widths round-tripping
-  exactly, L-corner closure with bounded mass growth, watertight loop
-  extrusion, and the open-chain snap's fixed/free end contracts.
+  graph claim) when the graph is degenerate.
 - **Room segmentation** (`src/terrain/space/floorplan/roomDetect.ts`). Flood
   fill of the free space bounded by the graph-extruded walls PLUS the
   classified doorways' jamb-to-jamb spans (painted as temporary barriers — a
   door separates the rooms it connects). Chosen over planar graph faces
   deliberately: faces need a closed embedding and collapse on gappy real
-  scans, while flood fill degrades gracefully. Honesty rules by construction:
+  scans, while flood fill degrades gracefully. Rules by construction:
   door-separated rooms stay DISTINCT (merging through classified doorways
   stays off); 'unknown' gaps are NEVER closed, so an unscanned divider merges
   its regions instead of fabricating a wall; a region leaking to the grid
@@ -3366,18 +3011,12 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   polygon (existing trace + simplify machinery), area measured on the REGION
   MASK (not the simplified polygon), and a label anchor at the pole of
   inaccessibility (chamfer maximum) so labels sit inside L-shaped rooms.
-  Regions under the architectural minimum room area (`ROOM_MIN_AREA_M2`, 4 m²
-  — see the same-day calibration fix below) are slivers and dropped; the room
-  list is also suppressed in favour of an honest "Open space" / "could not
+  Regions under the architectural minimum room area (4 m²) are slivers and dropped; the room
+  list is also suppressed in favour of an "Open space" / "could not
   segment" outcome when it would not faithfully describe the floor; at most 16
-  rooms are reported, largest first. Tests (`tests/floorPlanRooms.test.ts`):
-  hand-counted two-room grid
-  (320 / 324 cells exactly, including the provable 4-cell door-barrier bite),
-  open-plan merge, unknown-gap non-closure, exterior leak → no rooms,
-  sub-1 m² sliver rejection, exact L-enclosure area; end-to-end two-room scan
-  with a 0.9 m door → exactly 2 rooms within ±2% of the hand-computed
-  interiors (39.105 / 38.71 m²), a 2 m unknown gap → ONE merged room, and an
-  L-shaped scan → one room at the hand-counted 58.66 m².
+  rooms are reported, largest first. On synthetic scans, a two-room scan with a
+  0.9 m door gives exactly 2 rooms within ±2% of the hand-computed interiors,
+  and a 2 m unknown gap gives one merged room.
 - **Rooms on the artifacts.** The SVG sheet labels each room
   "Room N · 12.3 m²" (sq ft under the imperial unit system) at its pole of
   inaccessibility when the text fits, prints a "Room schedule (flood-fill of
@@ -3399,8 +3038,7 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   treats any dismissal (Escape / backdrop / close-X) as "no". Wired into all
   three former native prompts: the mobile large-file open gate and the sample
   download gate (`Stage.ts`, now async), and the reset-session-stats gate
-  (`Inspector.ts`). Tests: `tests/modalConfirm.test.ts` (resolve semantics,
-  settle-once idempotence, Cancel-focus default, multi-line message split).
+  (`Inspector.ts`).
 - **Gated-control reasons are now visible, not hover-only.** Two disabled
   controls whose "why" lived only in a `title` tooltip — invisible on touch,
   which has no hover — now restate the reason as a visible line in the flow:
@@ -3411,7 +3049,7 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
 
 ### Changed
 
-- **Honest capture-quality coverage label (last drift fix).** The Capture
+- **Capture-quality coverage label.** The Capture
   quality "Coverage … % of footprint" row (hint "Share of the footprint with
   returns") implied a share of a traced room outline, but the value is computed
   as occupied cells ÷ (cols × rows) over the scan's axis-aligned BOUNDING-BOX
@@ -3419,20 +3057,8 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   with a bare `%` value and a hint that says exactly that ("Share of the scan's
   bounding-box footprint grid whose cells contain returns — a fill ratio of the
   extent, not of a measured room outline"), in both the ObjectPanel row and the
-  report-PDF layout, so label == computation. The math is unchanged. Tests:
-  `tests/coverageLabelHonesty.test.ts` (pins the new "Bounding area filled" label
-  — bare `%`, fill-ratio hint — in both surfaces and guards the old
-  "% of footprint" / "Share of the footprint" phrasing from regressing).
-- **Mobile touch targets bumped to ≥ 44 px** (the long-deferred mobile audit
-  box from 0.4.4). On phones (`max-width: 767px`), the tool-dock chips
-  (`.olv-dock .olv-tool`, previously 32 px), the batch-converter format / CRS
-  pills (`.olv-bc-pill`), the measure-toolbar chain-operation chips
-  (`.olv-mp-chain-chip`), the camera-preset chips (`.olv-cam-chip`), and the
-  styled-confirm buttons now meet Apple's 44 px minimum tap height. Dock width
-  stays content-driven (with a 44 px floor) so the six-button row still fits
-  the narrowest iPhone — height carries the tap area in a dense horizontal
-  toolbar. All rules live inside the phone media query, so desktop density is
-  untouched.
+  report-PDF layout, so label == computation. The math is unchanged.
+- **Mobile touch targets are at least 44 px.** On phones, the tool-dock chips (previously 32 px), the batch-converter format and CRS pills, the measure-toolbar chain-operation chips, the camera-preset chips and the styled-confirm buttons meet the 44 px minimum tap height. Dock width stays content-driven (with a 44 px floor) so the six-button row still fits the narrowest iPhone. Desktop density is untouched.
 - **Notch-safe toasts.** The lasso-result toast and the load-progress toast now
   subtract `env(safe-area-inset-left/right)` from their max-width so a
   landscape side-notch (sensor housing / rounded corner) can never clip them.
@@ -3441,69 +3067,26 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
 
 ### Fixed
 
-- **Streaming scheduler per-tick allocation storm slowed the computer after
-  opening a project** (`StreamingNodeStore.ts`, `StreamingScheduler.ts`).
-  On a large streamed COPC the view-dependent scheduler runs ~10×/s for the
-  whole session. Each tick walked `octree.nodes()` — `[...map.values()]`, a
-  throwaway full-hierarchy array — THREE times: the "reconsider queued" reset pass, the full rescore,
-  and (via `store.resident()` = `all().filter(...)`) the eviction pass, which
-  allocated TWO such arrays. So every idle tick allocated ~3–4 full-hierarchy
-  arrays and re-scanned every node just to touch a few hundred — GC churn +
-  walk cost that scaled with the WHOLE octree, not the working set, and bogged
-  the main thread the entire time the cloud was open (the stable-camera fast
-  path skipped the *scoring* but NOT these walks). The store now maintains
-  `resident` / `queued` SETS at every `setState` transition and exposes
-  zero-allocation iterators (`iterate()`, `residentNodes()`, `queuedNodes()`);
-  the scheduler's per-tick passes are now O(resident)/O(queued) with no
-  per-tick array allocation. The dominant per-frame cost on scan-open is gone.
-  (Investigated and ruled OUT as the open-path regression: the WebGPU
-  equivalence probe — gated behind Analyse via `analyseContours.ts`, idempotent
-  one-shot, never on the open path — and the O(N) brute-force hover pick, which
-  only fires on pointer-move with the measure/probe tool armed, not at
-  scan-open.) Guard test in `tests/streamingOctree.test.ts` proves the
-  maintained sets stay bit-identical to a ground-truth `all().filter` walk
-  across every lifecycle transition.
-- **Big open interior misdetected as terrain — "Treat as" never auto-committed
-  to Interior** (`scanShape.ts`). On a large open interior scan the "Treat as"
-  control would not commit to Interior automatically and had to be set by
-  hand. Root cause was DETECTION, not the commit mechanism:
-  `classifyScanShape` read a large open interior as TERRAIN. A 360 scanner sees a HIGH ceiling only at grazing
-  angle, so full-height `wallCoverage` AND `ceilingCoverage` both landed ~12–22%
-  — under the strict `WALL_INTERIOR` (0.25) and `ENCLOSURE_COVER` (0.45) bars —
-  while the densely-sampled floor (≈100%) looked like a flat field. With the
-  verdict at terrain, the planner correctly REFUSED the mid-session terrain flip,
-  so no commit ever fired and the pill stayed on Auto past `SETTLE_RETRY_CAP`.
-  The fix adds an **open-interior path**: accept a much lower wall-OR-ceiling
-  presence (`WALL_OR_CEILING_OPEN_INTERIOR`, 0.10), safe because
-  `floorCoverage ≥ 0.5` AND `overhangFraction ≥ 0.15` each independently exclude
-  every terrain case (flat AND steep hilly terrain measure ~10–15% floor and ~0%
-  overhang in testing). The verdict now reads `interior` (own honest 0.7
-  confidence, "open interior space — high or sparsely-scanned ceiling"); the
-  settle one-shot then commits the pill on its own. New test in
-  `tests/scanShape.test.ts` reproduces this shape signature
-  (sparse ceiling, partial walls, full floor) and pins interior, with the
-  terrain/forest controls verifying no regression.
+- **Streaming no longer slows the computer after a project opens.** On a large streamed COPC the scheduler walked the whole node hierarchy several times on every tick, about ten times a second, for the whole session. Each tick now visits only resident and queued nodes.
+- **A large open interior is no longer read as terrain.** "Treat as" never switched to Interior on its own. A 360 scanner sees a high ceiling only at a grazing angle, so wall and ceiling coverage landed around 12 to 22%, under the 25% wall and 45% enclosure thresholds. Scans with at least 50% floor coverage and at least 15% overhang now need only 10% wall or ceiling presence; flat and steep terrain measured about 10 to 15% floor and about 0% overhang in testing. Such scans read as interior with 0.7 confidence.
 - **Floor-plan region areas exceeded the stated floor area — incoherent sheet**
   (`floorPlanSvg.ts`). The per-region breakdown could sum to MORE than the
   headline floor area. The two figures measured different things: `floorAreaM2`
   is the NET scanned presence mask (measured before closing), while the region
   rings are vectorised from the CLOSED, hole-healed, outward-simplified mask, so
   their polygon sum is a GROSS extent that overshot. A region sum larger than the
-  stated floor is incoherent on an honesty-first sheet, so a new
-  `regionAreaReconcileScale` proportionally scales the regions down (factor ≤ 1,
-  never up) so the breakdown sums to the floor area exactly — relative extents
-  stay honest, no figure ever exceeds the headline. Applied to BOTH the footer
+  stated floor would contradict the sheet, so the region areas are scaled down proportionally (never up) so the breakdown sums to the floor area exactly — relative extents
+  stay accurate, no figure ever exceeds the headline. Applied to BOTH the footer
   sum and the in-plan per-region labels so the sheet never shows two areas for
-  one region. New test in `tests/floorPlanQuickWins.test.ts`.
+  one region.
 - **Floor-plan furniture-hint clutter — grey specks stippled the sheet**
   (`extractFloorPlan.ts`). The contents classifier on a cluttered 360 interior
   could lift dozens of compact islands and drew every one as a grey hint blob — noise, not
   a layout aid. The drawn set is now capped at the `MAX_CONTENTS_HINTS` (12)
   LARGEST by footprint after a sub-`MIN_CONTENTS_HINT_M2` (0.12 m²) speck filter
-  — same found-vs-drawn honesty pattern as `MAX_UNKNOWN_GAPS`. The footer states
+  — same found-vs-drawn pattern as `MAX_UNKNOWN_GAPS`. The footer states
   the full found count, how many were drawn, and that the smallest were omitted
-  to keep the sheet legible. New test in `tests/floorPlanRealism.test.ts` (many
-  islands classified, ≤ 12 drawn, honest footer wording).
+  to keep the sheet legible.
 - **Floor-plan room segmentation calibration — no fake room schedule on an
   open plan** (`roomDetect.ts`, `extractFloorPlan.ts`, `floorPlanSvg.ts`).
   On an open interior the open floor can LEAK to the
@@ -3511,24 +3094,18 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   classified the whole interior as exterior and the only enclosed regions were
   tiny sealed pockets between wall fragments — the sheet then printed a room
   schedule of small pockets, which read as broken. Three changes
-  recalibrate it honestly: (a) the architectural **minimum room area** is raised
+  recalibrate it: (a) the architectural **minimum room area** is raised
   from 1.0 m² to **4.0 m²** (`ROOM_MIN_AREA_M2`, parameterised — a 1–3 m² flood
   pocket is not a room; sub-threshold pockets are DROPPED, never numbered);
   (b) a **"could not segment" / open-plan guard** — when the kept rooms cover
   less than `ROOM_COVERAGE_MIN_FRAC` (35%) of the scanned floor area, the room
-  list is suppressed and the model reports an honest outcome instead: a single
+  list is suppressed and the model reports a plain outcome instead: a single
   **Open space · ~N m²** when one connected region dominates the floor
   (`OPEN_SPACE_MIN_FRAC`, 55%), else **"Rooms could not be reliably segmented
   from the wall returns"** — no fabricated schedule, while the wall poché,
   overall dimensions, and floor area still render; (c) a single unpartitioned
   region (no doorway split, not ≥2 rooms) that covers most of the floor is now
-  presented as one **Open space** rather than "Room 1" of a schedule. The
-  echo-collapse pass (`centerline.ts`) was re-verified — its output is a strict
-  subset of the input wall mask (it only removes excess double-scanned wall
-  mass, never erodes past raw returns), so the "25 m²-removed" figure is
-  legitimate double-wall collapse, NOT the cause of the leak; left as-is and
-  confirmed by the existing subset test. The room detector now takes the
-  scanned floor area so it can apply the guard. New tests in
+  presented as one **Open space** rather than "Room 1" of a schedule. New tests in
   `tests/floorPlanRooms.test.ts`: the raised min-area floor (9 m² enclosure is a
   room, 3.24 m² is not), the leaking-open-plan pathology in miniature → NOT a
   room schedule (`unsegmented`), one dominant region → `open-space`, threshold
@@ -3543,31 +3120,10 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   now stays visible as a lead note; the remaining secondary caveats fold into
   ONE collapsed `<details>` disclosure ("About these figures (N) ▸") with native
   `<summary>` keyboard + `aria-expanded` semantics, a rotating caret, and a
-  focus ring. Nothing is removed: the collapsed content stays in the DOM (the
-  `currently loaded / streamed` and other strings remain reachable by tests and
-  assistive tech, just hidden until expanded), and the floor-plan
+  focus ring. Nothing is removed: the collapsed content stays in the DOM (the collapsed text stays available to assistive technology), and the floor-plan
   "experimental — requires visual validation" note stays visible when the
-  preview button is present. The AnalysePanel was reviewed and left unchanged —
-  its quality `reasons` already live inside the collapsed "Details" disclosure,
-  so it had no surface-level pile-up. Pinned in `tests/objectPanelSpace.test.ts`
-  (one disclosure, lead kept visible, every secondary caveat still in the DOM).
-- **Edge-risk wording bug (Analyse "Why?" panel).** The surface-quality
-  "Why? / How to improve" engine (`whyNotReasons.ts`) still described the
-  high-edge-risk cause as "`N%` of cells are a long interpolation from real
-  returns" — the wording that belongs to the gate's *tally* metric
-  (`dtmCellStatus 'edgeRisk'`: interpolated cells far from any measurement).
-  But the value it prints, `quality.edgeRiskRatio`, is wired from
-  `cellMetrics.edgeRiskRatio` (`analyseContours.ts`) — the fraction of
-  *measured* cells that sit near the data boundary (real returns, just least
-  neighbour support). The same mislabel was fixed in `terrainAssessment.ts`
-  before, but this second copy — which renders in the SAME surface-quality
-  section, directly below the verdict — was missed, so a user could see the
-  EDGE RISK chip (e.g. 53%) and a contradictory "long interpolation" reason at
-  once. The cause now reads "`N%` of measured cells sit at the edge of the
-  data, where the surface is least supported", matching the chip and the
-  assessment reason verbatim. Pinned in `tests/whyNotReasons.test.ts` (the
-  metric is no longer called "long interpolation"; the gate's own tally metric
-  in `tests/dtmQuality.test.ts` legitimately keeps that phrasing).
+  preview button is present.
+- **Edge-risk wording in the Analyse "Why?" panel.** The reason for high edge risk now reads "N% of measured cells sit at the edge of the data, where the surface is least supported", matching the chip, instead of calling those cells a long interpolation. This is a second place with the wording fixed in 0.4.5.
 - Sparse-regime doorway-close cap (`closeRadiusCells`): the closing radius
   was floored at 1 cell to heal hairline gaps, but in the sparse regime the
   adaptive cell can GROW to 0.3 m, where radius 1 bridges up to
@@ -3576,14 +3132,13 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   diagonally (2·√2·cell < keepOpen); past that, closing is disabled outright
   (the grown rasterisation has already fused returns within each fat cell, so
   the hairline-heal duty is moot). A door survives at EVERY cell size by
-  construction. Pinned in `tests/floorPlan.test.ts` (0.21 m → 1; 0.25 m and
-  0.30 m → 0; radius-0 closing is the identity).
+  construction.
 - The Space Report PDF's embedded floor-plan dimension line now honours the
   caller's unit system (imperial prints feet first, metric metres first),
   matching the standalone SVG sheet and the measurement panel —
   `buildSpaceReportPdf` gains `unitSystem`, threaded from the live
   measurement unit system in `main.ts`.
-- **Stride-scaled USGS QL presented as exact (terrain honesty asymmetry).**
+- **Stride-scaled USGS QL presented as exact (terrain asymmetry).**
   When the gather strides a huge cloud (≤300k points), ground density is scaled
   back to the full scan by a uniform-stride assumption (`samplePointScale`),
   and that scaled density grades the USGS 3DEP Quality Level. The space-scan
@@ -3594,11 +3149,11 @@ combinations (verdict-on-card ≥5.8:1 in every theme; primary action ≥4.9:1).
   (`samplePointScale > 1`) — surfaced verbatim in the exported PDF report's
   Warnings section — and the Analyse panel's QL hint carries the same note, so
   the QL grade reads as the estimate it is. No caveat is emitted on an
-  un-strided (scale 1) run. Pinned in `tests/densitySampleScale.test.ts`.
+  un-strided (scale 1) run.
 
 ## [0.4.5] - 2026-06-10
 
-The honesty-and-deliverables release: one readiness engine behind every export
+The deliverables release: one readiness engine behind every export
 verdict, a colourblind-safe confidence overlay, profile intelligence (summary,
 station table, CSV, sampler controls), the Terrain Intelligence Report,
 workflow presets, true measurement units on foot-CRS scans, and an accessible
@@ -3606,29 +3161,8 @@ onboarding tour.
 
 ### Fixed
 
-- (2026-06-12 amendment) The streaming settle one-shot could STILL leave an
-  interior scan uncommitted — the field report after the depth-gate +
-  spend-on-verdict fix below. The remaining hole was the spend rule itself:
-  "spend once detection reached a verdict" also spent on a verdict the
-  planner REFUSED. Past the depth gate the resident set can still be
-  ceiling-heavy (the gather walks the coarse nodes first), so the settled
-  evaluation can read TERRAIN against a standing interior route; the
-  mid-session no-flip guard rightly refuses that flip — no apply, no commit —
-  but the one-shot counted it as "reached a verdict", spent itself, and the
-  "Treat as" pill stayed on Auto forever while the panel showed Interior.
-  `settleOneShotSpent` now spends only when the verdict actually LANDED
-  (the planner applied it, or the settled soft-commit fired) or when no
-  commit can ever come (pinned / manual override); a refused verdict and an
-  undecidable frame both RE-ARM the one-shot. Re-attempts are gated on the
-  resident set actually changing (re-reading an identical idle frame cannot
-  change the verdict; a failed gather may retry at once) and bounded by
-  `SETTLE_RETRY_CAP` (40) so a permanently refused scan can never
-  re-classify on every poll forever. The exact failure sequence is pinned in
-  `tests/streamingSettleCommit.test.ts`: settle at depth 2 reads terrain
-  (refused, one-shot stays armed, no churn on the unchanged frame) → a later
-  ready poll on grown geometry reads interior → the Interior pill commits;
-  plus the retry-cap bound.
-- (2026-06-12 amendment) Opening the interior floor-plan SVG (or the Space
+- On a streamed interior scan, the "Treat as" control could stay on Auto while the panel showed Interior. A settled verdict that the planner refused no longer ends the settle check; it retries when the loaded set changes, up to 40 times.
+- Opening the interior floor-plan SVG (or the Space
   Report PDF embedding the same model) could make the machine crawl on a
   dense scan: the emitted geometry was unbounded. The DECORATIVE scanned-
   floor fill traced every furniture-occlusion shadow and unhealed pinhole
@@ -3647,7 +3181,7 @@ onboarding tour.
   byte-size pinned in `tests/floorPlanBudget.test.ts`; the same budgeted
   model feeds the PDF embed. Floor AREA is still measured on the raw
   presence mask before any of this — the printed figure is unaffected.
-- (2026-06-12 amendment) The floor-plan sheet reads like an actual floor
+- The floor-plan sheet reads like an actual floor
   plan: overall W × D dimension lines are drawn architecturally (extension
   lines off the plan corners, 45° ticks, the measurement written on the
   line, depth label rotated along its line); the dims line prints the floor
@@ -3657,7 +3191,7 @@ onboarding tour.
   the wall poché renders at a 0.10 m architectural minimum (a stud wall is
   ≥ ~0.09 m — the 5 cm mask-cell strip read toy-like), with the stroke
   symmetrically widening the traced strip and a footer note keeping the
-  honest MEASURED thickness on the sheet. Geometry is untouched and walls
+  MEASURED thickness on the sheet. Geometry is untouched and walls
   measured at/above the minimum keep a hairline outline only.
 - With "Treat scan as" on Auto, the terrain Surface-Quality/Analyse panel
   could surface on its own for a scan whose settled verdict is interior: a
@@ -3687,33 +3221,8 @@ onboarding tour.
   fires when the settled verdict matches the route actually standing (a
   settled terrain read against a standing interior route never claims the
   pill — the routing guard refused it). Sparse mid-stream frames only ever
-  route, never commit. Route-matrix
-  tests pin every cell: interior/object-detected + Auto ⇒ Object panel, no
-  terrain panel, no run; terrain-detected ⇒ panel shown collapsed, still no
-  auto-run; hatch and manual overrides still run; re-evaluation never flips
-  to terrain and still rescues an early terrain misread into interior.
-- The settled soft-commit above could silently never land on a streamed scan:
-  the "Streaming ready" poll fired the settle one-shot on the FIRST
-  scheduler-idle frame and spent it unconditionally — but the scheduler often
-  reads idle at the root level (depth 0, the same reality the streaming
-  benchmark's coarse-stable guard documents) long before the cloud fills in,
-  so the one-shot ran on a sparse frame whose verdict was terrain (refused by
-  the mid-session no-flip guard — no apply, no commit) or undecidable (gather
-  empty — no commit possible), and the GENUINE settle later could never move
-  the "Treat as" pill off Auto ("Streaming ready" + Terrain disabled with the
-  interior reason + Auto still selected). Two guards now keep the one-shot
-  THE settled verdict: a depth gate (`settleTargetDepth` — the settled
-  evaluation isn't even attempted until the resident set spans the
-  hierarchy's own depth, capped at 2, mirroring the coarse-stable guard) and
-  spend-on-verdict (`settleOneShotSpent` — `applyScanRoute` reports whether
-  detection actually reached a verdict, or routing is pinned/manual; an
-  undecidable frame leaves the one-shot armed so the next ready poll retries
-  on fuller geometry). Routing semantics are unchanged — a reached verdict is
-  final whatever the planner did with it. The screenshot sequence is pinned
-  end-to-end against the real planner + "Treat as" control (stream → early
-  interior verdict → Object panel → settle confirms the same verdict ⇒ the
-  Interior pill commits), alongside the premature-root-idle and
-  undecidable-frame regressions (`tests/streamingSettleCommit.test.ts`).
+  route, never commit.
+- On a streamed scan the settled "Treat as" verdict could be taken from a sparse early frame. The settle check now waits until the loaded set spans the hierarchy's depth (capped at 2), and an undecidable frame leaves it armed for the next poll.
 - The interior floor-plan export was replaced with a wall-trace extraction
   pipeline (preview — the export is labelled "Floor plan preview" and marked
   experimental, pending visual validation against real scans). The old
@@ -3733,8 +3242,7 @@ onboarding tour.
   fill, a scale bar and overall dimensions in the measurement panel's unit
   system (metric or imperial first), the local-frame orientation note, and
   the standing suitability caveat; the Space Report PDF embeds the same
-  model. Hardened against the 360-scan failure modes the first cut
-  still tripped over: the export now re-gathers at the terrain budget
+  model. For 360 scans: the export now re-gathers at the terrain budget
   (300 k points) instead of reusing the 60 k routing snapshot, the wall-mask
   cell GROWS (to ≤ 0.3 m, still under any doorway) when the slice is too
   sparse to support 5 cm cells instead of starving into speckle, the slice
@@ -3745,7 +3253,7 @@ onboarding tour.
   (plus one widened-band retry) instead of smearing floor + furniture +
   ceiling into the "walls" at full height — the floor FILL still requires a
   real detected floor plane, and the sheet states which basis was used.
-  A realism pass (`floorplan/regularize.ts`) then makes the honest trace
+  A realism pass (`floorplan/regularize.ts`) then makes the trace
   READ like a floor plan: compact off-wall islands in the wall mask —
   furniture, shelving, plants caught by the wall-height band — are lifted
   out of the wall
@@ -3760,8 +3268,7 @@ onboarding tour.
   (`floorplan/centerline.ts`), aimed at the remaining artifact classes
   (blobby double-wall mass with voids punched through it, splatter-shaped
   contents hints, and gaps the sheet could not tell apart from doorways),
-  promotes the wall-thickness normalisation that
-  was deferred: a chamfer distance transform plus Zhang-Suen thinning fit a
+  adds wall-thickness normalisation: a chamfer distance transform plus Zhang-Suen thinning fit a
   centerline through every wall strip (loops and door gaps preserved by
   construction), medial-axis spurs shorter than the local half-thickness are
   pruned, and the walls re-extrude at min(local, measured-median) thickness
@@ -3773,12 +3280,12 @@ onboarding tour.
   far thicker than the building's walls (kitchen islands, sofa groups)
   demote from the poché to the contents layer instead of being traced as
   fake architecture. Contents hints simplify to the convex hull per blob —
-  the honest "something stands here, about this big" footprint instead of
+  the "something stands here, about this big" footprint instead of
   raster splatter. And wall gaps are now CLASSIFIED by jamb evidence
   (`classifyWallGaps`): two wall ends whose runs point at each other
   squarely (within ~23°) across a clear 0.55–1.4 m opening are a doorway
   and stay genuinely open; facing ends without that evidence — ragged/skewed
-  ends, non-door widths up to 2.5 m — are honest UNKNOWN gaps drawn as a
+  ends, non-door widths up to 2.5 m — are UNKNOWN gaps drawn as a
   dashed line on the SVG sheet and the Space Report PDF ("the wall may
   continue here; the scan can't say"), and anything wider stays an
   undecorated hole. The sheet's footer reports the collapsed echo mass, the
@@ -3786,25 +3293,7 @@ onboarding tour.
   the Space panel also stop disagreeing about size: the panel's
   dimensions now clip 360 noise arms with the SAME dense-footprint rule the
   plan uses (the model exposes the clip bbox), and both report the strays
-  they excluded. Synthetic-room tests pin walls to within 5 cm + one cell,
-  door preservation, floor area to ±2%, an L-shaped room's reflex corner,
-  50% wall-dropout healing, a sealed two-room scan keeping BOTH room
-  interiors (every loop above the speckle floor survives, never just the
-  largest), a 4%-density strided sample staying traceable via the grown
-  cell, a 20 m noise arm being clipped (extents stay the room's), the
-  percentile and widened-band anchors, and the honest empty result below
-  500 points; the realism round adds a 1 × 0.5 m mid-room island leaving
-  the poché for a contents hint, a jittered wall straightening to one line,
-  a 0.15 m stub spur dying while both door jambs survive, hand-truth jog /
-  spike / sliver cases, and a plan-vs-panel extents cross-check on the
-  noise-arm scene; the centerline round adds hand-computed chamfer
-  distances, a fat strip thinning to a 1-cell line and a wall loop keeping
-  its loop, spur-prune survivor/victim pairs, a clean room round-tripping
-  through the normaliser vs a 0.5 m echo-fattened wall collapsing to the
-  median, a free-standing fat mass demoting to contents, square-jamb /
-  skewed / over-wide / L-corner gap classification truth, convex-hull
-  containment, and an end-to-end double-walled room whose door classifies
-  by its jambs while the echo mass collapses.
+  they excluded. Tested on synthetic rooms: walls within 5 cm plus one cell, doors kept open, floor area within ±2%, and an empty result below 500 points.
 - The surface-quality panel's reason sentence no longer mislabels the
   edge-risk chip's figure. The chip (cellMetrics' edge-risk ratio) counts
   MEASURED cells sitting near the data boundary — cells with real returns
@@ -3821,37 +3310,12 @@ onboarding tour.
   anchored to the same `top: 56px` band, and entering measure mode
   auto-opens the Measurements panel into that column — so the panel painted
   over the toolbar's left half and hid the first kind pills (Distance /
-  Polyline / Area…). The toolbar's height is dynamic (pills wrap at narrow
-  widths, Finish polygon comes and goes), so instead of a static offset a
-  ResizeObserver now mirrors the toolbar's real height into a CSS custom
-  property (`--olv-measure-bar-clear`) that pushes the panel column — and
-  its scroll budget — below the toolbar while it is visible, at every
-  viewport width including phones, and snaps it back up when measure mode
-  exits. The embed's `?measurements=1` path gets the same guard.
-- Hardened the measurement stack against crash-class degenerate inputs after
-  a report of the app dying mid-session with many chained distance
-  measurements placed. The measurement-label collision layout — which runs
-  inside the per-frame render loop and scales with the number of placed
-  measurements — is now bounded by construction: a non-finite label anchor (a
-  vertex projected at the camera plane) is placed as-is instead of joining
-  collision tests, a push-down move must make strict progress so a float
-  boundary can never re-trigger forever, and a hard pass cap converts any
-  residual pathology into a cosmetic overlap instead of a frozen tab. The
-  profile chart's elevation-tick and station-grid walks, and the profile
-  PDF's grid loops, are guarded the same way: a denormal elevation span used
-  to underflow the tick step to zero and push gridlines until the tab ran out
-  of memory, and a corrupt (non-finite) chainage sample made the station walk
-  infinite — both now degrade to an honest minimal axis or the "nothing to
-  plot" branch. Chain aggregates and the station table tolerate unknown
-  measurement kinds / dimensions from forward-compat session files instead
-  of throwing in the panel's render path, and every degenerate unit factor,
-  zero-length segment and NaN value is pinned to its honest "—" fallback by
-  a new regression suite (`tests/measureCrashGuards.test.ts`).
+  Polyline / Area…). The panel column now sits below the toolbar at its real height while measure mode is on, at every width, and moves back up when measure mode ends. The embed's `?measurements=1` path gets the same guard.
+- The measurement stack is hardened against degenerate inputs that could freeze or crash the tab. The label collision layout is bounded: a non-finite label anchor is placed as-is, a push-down move must make progress, and a pass cap turns any residual case into a cosmetic overlap. The profile chart's tick and station walks and the profile PDF's grid loops are guarded the same way, so a denormal elevation span or a non-finite chainage sample degrades to a minimal axis or the "nothing to plot" branch. Chain aggregates and the station table tolerate unknown measurement kinds from newer session files, and every degenerate unit factor, zero-length segment and NaN value falls back to "—".
 - Replaced the "Fitness-for-use" wording stamped on PDF reports and export
   provenance (profile sheets, terrain/space reports, DXF/SVG/GeoJSON/README
   stamps) with plain language. The standing note now reads "Suitability: not
-  survey-grade unless validated against ground-truth control." — same honesty
-  contract, no QA jargon.
+  survey-grade unless validated against ground-truth control."
 - Clicking "Terrain" in the TREAT SCAN AS control on an interior / object
   scan no longer shuts the Space/Object panel down into a dead end. The
   click tore the panel down and handed off to the Analyse panel still in its
@@ -3863,7 +3327,7 @@ onboarding tour.
   deliberate override); when terrain IS forced, the Analyse panel expands so
   the result and the way back are on screen; and switching back to
   Object / Interior / Auto always restores the Space/Object panel — even if
-  geometry gathering fails at that moment it renders its honest empty state
+  geometry gathering fails at that moment it renders its empty state
   instead of tearing down.
 - The live-deployment build no longer loses lazy feature chunks. Four
   dynamic `import()` calls lived inline in modules the deploy transform
@@ -3871,10 +3335,7 @@ onboarding tour.
   catalog search and the Visuals Studio Auto-balance chunks were silently
   never emitted (both features dead on the deployed site, working in a
   source checkout), and the idle-time LAS-loader pre-warm fetched a raw
-  `/assets/io/loadLas` URL — a 404 logged on every boot. All four imports
-  now route through the `lazyChunks.ts` seam that exists for exactly this,
-  and the chunk-emission guard pins them so a re-inline fails the build
-  loudly instead of shipping silently broken features.
+  `/assets/io/loadLas` URL — a 404 logged on every boot. All four now load on the deployed site.
 - The Space panel no longer reports sideways metrics on 360-style interiors
   whose walls are densely scanned and whose floor is sparse or cluttered. The
   up-axis detector used to crown a dense flat wall as the "floor" — every
@@ -3897,9 +3358,7 @@ onboarding tour.
   every readout: the distance/area/volume headlines, the on-canvas labels,
   the live placement hints, chain aggregates, the profile chart axes, the
   profile summary, the station data and the CSV/PDF exports. The scan CRS's
-  linear-unit factor (the same seam the terrain and space panels already
-  read) is now threaded into the measurement controller and applied exactly
-  once at its display boundary — lengths ×f, areas ×f², volumes ×f³, and the
+  linear-unit factor is now applied exactly once at its display boundary — lengths ×f, areas ×f², volumes ×f³, and the
   profile sample series before it fans out — so formatted labels and raw
   chart numerals can never disagree. The measurement table in generated
   report PDFs (all six Report Engine templates) applies the same factor at
@@ -3913,7 +3372,7 @@ onboarding tour.
   measurement when it commits, the resolved CRS and vertical datum are read
   at export time, and all of it lands on the sheet — in the summary block
   and in a compact provenance line in the header.
-- The profile chart's vertical-scale control is now honest. The chips said
+- The profile chart's vertical-scale control is now accurate. The chips said
   "1:1 / 2:1 / 5:1 / 10:1", but the chart never drew true ratios — it
   stretches with the resizable panel, so "1:1" depended on how the panel was
   dragged, and at higher settings the curve silently spilled past the plot
@@ -3926,11 +3385,7 @@ onboarding tour.
   into duplicates on sub-metre relief — they carry the decimals the tick
   step needs instead of rounding to whole feet. The chart tooltip's Δh also
   honours the unit toggle now, instead of always printing metres.
-- The profile PDF sheet honours the unit toggle. The builder grew imperial
-  support in this cycle's unit sweep — feet on the elevation axis and grid,
-  US 100-ft stationing on the chainage axis, converted summary and station
-  table — but the export button never told it which system was active, so
-  every sheet still printed metric regardless. The panel now passes the
+- The profile PDF sheet honours the unit toggle; before, every sheet printed metric. The panel now passes the
   same unit system the chart and CSV already read, and a sheet exported in
   imperial mode is imperial end-to-end: axes, gridline labels, summary
   block (length, relief, gain/loss, extremes, corridor) and the station
@@ -3973,8 +3428,7 @@ onboarding tour.
   pipeline. It used to skip the blunder despike and the extrapolation guard
   and dropped the horizontal-unit scale, so the RMSE — and the confidence
   calibration fitted from it — measured a *different* surface than the one
-  delivered. Both paths now construct their grid through one shared
-  raster→grid constructor, making the divergence structurally impossible.
+  delivered. Both now build the same surface.
   The per-slope/zone residual tables also bin points with the same floor
   convention the raster was built with; the old `Math.round` attributed
   half of every cell's points to the neighbouring cell. The confidence
@@ -3990,7 +3444,6 @@ onboarding tour.
   bounds are written from the quantised values the records reconstruct,
   not the raw input doubles — strict validators no longer flag points
   "outside the header bounds" by half a scale step.
-
 - The onboarding tour is no longer keyboard- and screen-reader-hostile.
   Key terms in step copy ("colour mode", "Visuals Studio", "Chain") used
   to read as raw selection-blue text; they now render as properly themed
@@ -4003,21 +3456,11 @@ onboarding tour.
   does what the welcome copy always promised — skips the tour and
   remembers that, instead of silently re-showing it next session. The
   step text is a polite live region, so each step's copy is actually
-  announced even though focus stays parked on Next. The "Open a scan"
-  step now spotlights the empty state's real open button — its old
-  selector pointed at a dock button that has never existed, so the
-  spotlight silently failed on every first run — the Measure step gained
-  a stable hook on the dock button (its old selector matched only the
-  enabled-state tooltip text), and a step whose target is present but
-  hidden (the dock collapses on the empty state) now centres its card
-  instead of pinning a 16-pixel spotlight to the screen corner.
+  announced even though focus stays parked on Next. The "Open a scan" step now spotlights the empty state's open button, the Measure step points at the right dock button, and a step whose target is hidden centres its card.
 
 ### Added
 
-- (2026-06-12 amendment) Floor Plan Preview sheet refinements — presentation
-  and threading over data the pipeline already computes (the wall-graph /
-  room-segmentation engine itself stays scheduled for 0.4.6; the export
-  remains a labelled, experimental preview):
+- Floor Plan Preview sheet refinements (the export remains a labelled, experimental preview):
   - ARCHITECTURAL SHEET STYLING: the wall poché prints in near-black #111
     architectural ink on the white sheet (theme-agnostic), dimension and
     extension lines draw thinner (0.55 px), every CLASSIFIED doorway gets a
@@ -4029,28 +3472,17 @@ onboarding tour.
   - APPROXIMATE REGION AREAS: each kept floor-fill region prints its own
     polygon area ("≈ 12.3 m²") centred in regions ≥ 3 m² whose extent fits
     the label (centroid-inside check, no label squeezed into a sliver), and
-    the footer lists every region's area. Labelled honestly as approximate
-    scanned-floor extents — these are the floor-fill regions, NOT
-    wall-measured rooms (that needs the 0.4.6 wall graph).
+    the footer lists every region's area. Labelled as approximate
+    scanned-floor extents — these are the floor-fill regions, not wall-measured rooms.
   - WALL CONFIDENCE: every wall ring now carries an OBSERVED fraction —
     its outline sampled against the PRE-CLOSE density mask, so cells filled
     by morphological closing read as interpolation, not observation
     (`wallRingObservedFrac`, threaded through the model). Rings under 60%
     observed (`OBSERVED_FRAC_MIN`) render as a yellow-tinted poché with the
-    footer note "Tinted walls: interpolated from sparse evidence…" — coarse
-    and honest, a boundary-sample statistic, not a survey confidence figure.
+    footer note "Tinted walls: interpolated from sparse evidence…" — coarse,
+    a boundary-sample statistic, not a survey confidence figure.
     Hole rings follow their containing outer so the poché stays punched.
-  - SNAP CONTROL: the dominant-axis snap is now governed by a documented
-    `SNAP_MODE` constant in `vectorize.ts` — 'auto' (default: snap only when
-    the direction histogram is clearly bimodal at ~90°, exactly the previous
-    behaviour), 'off' (never snap), 'strong' (force the strongest axis when
-    the auto gates fail; the sheet footer then says right angles may be
-    assumed where the scan shows none). A UI control is deferred; the
-    resolver (`resolveSnapAxes`) reports mode + forced-ness for the footer.
-  All four are pinned in `tests/floorPlanQuickWins.test.ts` (door-arc count
-  and radius per classified doorway, area labels within ±2% of the region
-  polygon area, observed-fraction threshold + tint partition, snap modes),
-  and the sheet was render-verified in headless Chromium.
+  - SNAP CONTROL: the dominant-axis snap has three modes: auto (default: snap only when the direction histogram is clearly bimodal at about 90°), off (never snap) and strong; under strong the sheet footer says right angles may be assumed where the scan shows none.
 - A colourblind-safe "Confidence" colour mode — the Cividis twin of the
   Coverage trust overlay. The coverage mode's traffic-light ramp says the
   right thing but says it in colours ~8 % of users cannot tell apart, so
@@ -4074,20 +3506,13 @@ onboarding tour.
 - Real raster icons for the web manifest. The manifest declared only the
   SVG favicon, so the installable-app baseline (a 192 px and a 512 px
   PNG) was unmet and install surfaces fell back to whatever they could
-  scrape. `public/icon-192.png` and `public/icon-512.png` are rasterised
-  from the official logo asset (see the brand bullet under Changed) by a
-  new `scripts/make-brand-rasters.py` (Pillow, supersampled master so
-  edges stay crisp at 192 px) and declared in `manifest.webmanifest`
-  with `purpose: "any maskable"`. The same script also renders the
-  180 px apple-touch-icon, the 16/32/48 `favicon.ico`, the vector
-  `favicon.svg` and the `og-card.jpg` share image from the identical
-  source, so every identity surface regenerates from the one logo file.
+  scrape. `public/icon-192.png` and `public/icon-512.png` are rendered from the logo and declared in `manifest.webmanifest` with `purpose: "any maskable"`, along with the 180 px apple-touch-icon, the 16/32/48 `favicon.ico`, the vector `favicon.svg` and the `og-card.jpg` share image.
 - Terrain Intelligence Report. One click on the Analyse panel
   ("Intelligence report (PDF)", next to the DEM and map-sheet exports)
   assembles everything the app already computed about a surface into a
   client-facing PDF. It opens with an Executive Summary — the assessment's
   own verdict sentence (status plus reason), the export readiness with its
-  reason, and what the surface is honestly best for; never new prose —
+  reason, and what the surface is best for; never new prose —
   then Dataset Statistics: scan metadata plus, when the Inspector's
   Dataset Intelligence card has them, the card's exact density /
   complexity / ground-visibility / metric-stability bucket labels (the
@@ -4099,11 +3524,7 @@ onboarding tour.
   checklist, the SAME six-product Terrain Products status list the panel
   leads with — one projection feeds both, so the PDF and the panel can
   never grade a product apart — and how-to-improve fixes when the surface
-  is not fully good. Every string is sourced from an existing module — the
-  report can never disagree with the on-screen panel — and the footer
-  carries the same unified provenance block (software version, metric
-  version, CRS, datum, coverage mode) every other export stamps, pinned by
-  the cross-export provenance-consistency test. Unknown values print as
+  is not fully good. Unknown values print as
   em-dashes, never fabricated zeros, and the standing not-survey-grade
   note is always present.
 - Workflow presets in the Visuals Studio. A new chip row — Terrain ·
@@ -4167,9 +3588,7 @@ onboarding tour.
   Profiles, Measurements, Terrain review, DTM/DEM export, Contours, Map
   sheet — each marked Ready ✓ / Preview ⚠ / Blocked ✕, and every product
   sitting below Ready carrying its own full "Reason:" line on a second row
-  that wraps (the first cut ellipsized the reason into one line — "Preview
-  Insufficient qua…"). The reason is the most specific string the readiness
-  engine already minted for that product (`productReasonFor`): the export
+  that wraps. The reason is the most specific reason already computed for that product: the export
   reason naming the exact georeferencing gap ("vertical datum unknown") when
   that is what holds a deliverable back, otherwise the assessment's surface
   line quoting the measured figure ("50% of the surface is interpolated"),
@@ -4182,7 +3601,7 @@ onboarding tour.
   collapsed.
 - Contour DXF files now open in CAD with their units declared and their
   labels attached. A minimal HEADER section carries `$INSUNITS` (metres by
-  default, feet / US survey feet when the CRS resolves to them, honest
+  default, feet / US survey feet when the CRS resolves to them,
   "unitless" when unknown), so imports stop prompting for — or silently
   assuming — drawing units. The elevation labels that previously existed
   only in the SVG and PDF now ride along as TEXT entities on their own
@@ -4198,94 +3617,19 @@ onboarding tour.
   top-down orthographic frame of the full footprint and downloads it as a
   small ZIP — the PNG plus a `.pgw` world file and a `.prj` — that QGIS and
   ArcGIS place exactly. The framed render is the only raster an affine
-  world file can honestly describe, so the perspective view capture is
+  world file can describe, so the perspective view capture is
   never given one: scans without a CRS or origin, multi-cloud sessions
   with conflicting frames, and class-filtered exports (whose caveat banner
   would corrupt a placed raster's pixels) all keep the existing bare-PNG
-  download and filename. The `.prj` is deliberately impossible to attach
-  to local-frame coordinates (the v0.4.3 contour-georeferencing lesson,
-  applied by construction).
+  download and filename.
 
 ### Changed
 
-- (2026-06-12 amendment) Claim-accuracy wording pass on the two places the
-  product talked itself up beyond its validation evidence. The interior
-  floor-plan export is now labelled **"Floor plan preview"** everywhere the
-  user sees it — the Space-panel button (with an "experimental — requires
-  visual validation" note beside it), the standalone SVG sheet (subtitle
-  "Floor Plan Preview — approximate wall-trace sketch" plus the same
-  experimental caveat in the footer's warning style), and the Space Report
-  PDF's embedded-plan section — code and module names are unchanged. And the
-  standing deliverable-note wording minted by the readiness engine changed
-  from "preview only — not for final deliverables" to **"preview only —
-  additional validation recommended"** at its single source
-  (`readinessEngine.deliverableNote`), so every consumer — the workflow
-  checklist, Terrain Products rows, the Terrain Intelligence Report, and
-  every DXF/SVG/GeoJSON/README provenance stamp — inherits the new wording
-  verbatim; docs and the pinned test literals were updated to match. No
-  behaviour change, wording only.
-- The workflow recorder is disabled for this release (product decision).
-  Its original `Cmd/Ctrl+Shift+R` chord collided with the browser's
-  hard-refresh — toggling a recording reloaded the page and lost the live
-  session — and rather than ship a mid-cycle rebind that risks fresh
-  shortcut-collision confusion, the feature is switched off entirely while
-  the "Replay a workflow file…" experience (the recipient must already have
-  the same scan open) gets a proper design pass. The shortcut, the three
-  Workflow command-palette actions, the shortcut-sheet entries and the
-  recording badge are all absent in this build; `.olvworkflow` recording and
-  replay will return in a later release. When it does, the shortcut will be
-  `Cmd/Ctrl+Shift+U`: `U` is unbound in Chrome, Firefox and Safari, Edge's
-  Read Aloud on `Ctrl+Shift+U` is page-interceptable (unlike reserved combos
-  such as `Cmd+Shift+W` / `Cmd+Shift+T`), and no in-app binding uses `U`,
-  bare or modified. The recorder engine and its unit tests remain in the
-  tree behind the `WORKFLOW_RECORDER_ENABLED` flag in
-  `src/ui/WorkflowController.ts`.
-- The export-readiness verdict now has exactly one author. The same
-  judgement — Ready / Preview / Blocked, the reason naming what holds it
-  back, and the per-product good / caution / blocked grades — was derived
-  or re-quoted with private mapping tables in four places (the terrain
-  assessment minted the tier and reason inline, the recommended-workflow
-  checklist re-graded it with its own note table, the Terrain Products
-  list renamed the grades with a third table, and the provenance stamp
-  and report rows each formatted the "Tier — reason" line themselves), so
-  a future edit to any one table could have let an exported file grade a
-  product differently from the panel. All of it now lives in
-  `terrain/quality/readinessEngine.ts` — one `deriveReadiness` function
-  returning `{tier, reason, productGrades}`, plus the shared word / glyph
-  vocabulary and the one "Tier — reason" formatter — and every former
-  author is a view over its output. No string changed: the engine was
-  conformed to the existing wording, and the provenance-consistency and
-  report-content suites pass unchanged; a new suite pins the
-  single-source contract by swapping the engine's verdict for a sentinel
-  and watching it surface verbatim in the assessment, the workflow
-  checklist, the products list, every provenance stamp and the report.
-- The brand now derives from the official OpenLiDARViewer logo file — no
-  redrawn geometry anywhere. The invented orbit-rings mark that
-  previously carried the identity (and the interim plain placeholder
-  tile that briefly replaced it) are both gone; every identity surface
-  is produced from the delivered asset itself. `public/brand-logo.svg`
-  is the logo verbatim (the point-cloud-orb mark plus its raster
-  wordmark band), and `public/brand-mark.svg` is the same file with only
-  its root viewBox cropped to the mark region — nothing repainted. The
-  in-app top bar and empty-state hero render that mark via `<img src>`
-  (the asset never passes through the `unsafeHtml` escape hatch, so the
-  XSS-guard allowlist keeps no brand entries), with the wordmark kept as
-  real text beside/beneath it for light-theme and screen-reader
-  legibility. All raster assets are RASTERISED from the logo file by the
-  new `scripts/make-brand-rasters.py` (which retires the Pillow redraw
-  script `make-manifest-icons.py`): `favicon.svg` is the mark's own
-  pixels downscaled onto the #0a0e1a plate for contrast,
-  `icon-192.png` / `icon-512.png` put the mark on the rounded brand-dark
-  plate, `apple-touch-icon.png` is full-bleed with no alpha for iOS,
-  `favicon.ico` (16/32/48) is the real asset downscaled — soft at 16 px
-  by honest choice rather than redrawn — and `og-card.jpg` (1200×630)
-  now carries the full official lockup on the deep-navy field with the
-  "Visualize. Explore. Understand." tagline in cyan beneath it.
-  `public/BRANDING-TODO.txt` is deleted: the logo arrived.
+- The workflow recorder is disabled in this release. Its `Cmd/Ctrl+Shift+R` shortcut collided with the browser's hard refresh, which reloaded the page and lost the session. The shortcut, the three Workflow palette actions, the shortcut-sheet entries and the recording badge are absent in this build.
+- The export-readiness verdict comes from one source, so the panel, the workflow checklist, the products list, every provenance stamp and the report always agree. No wording changed.
+- The brand mark, favicons, app icons and share card are produced from the official OpenLiDARViewer logo file.
 
 ## [0.4.4] - 2026-06-09
-
-Final release. Sections below fold in the post-audit hardening batch.
 
 ### Added
 
@@ -4293,12 +3637,10 @@ Final release. Sections below fold in the post-audit hardening batch.
   as before, and a toast names it and reports how many companions were
   ignored, pointing at the batch converter — instead of silently discarding
   everything past the first file.
-
 - The batch converter can write LAS 1.4 (point data record formats 6/7), and
   it is now the default output format. The extended records carry the full
   8-bit classification, so classes above 31 — class 64, vendor codes up to
-  255 — survive conversion intact where LAS 1.2's 5-bit field destroyed them
-  (the audit defect). Format 7 is picked automatically when the cloud has
+  255, survive conversion intact where LAS 1.2's 5-bit field destroyed them. Format 7 is picked automatically when the cloud has
   colour (RGB upscaled 8→16 bit losslessly), format 6 otherwise; up to 15
   returns are tallied into the extended uint64 by-return counts. When the
   source carries a WKT CRS and coordinates are kept, the WKT travels into the
@@ -4324,9 +3666,8 @@ Final release. Sections below fold in the post-audit hardening batch.
   the toggle state, and the dock no longer shifts layout on every toggle.
 - The synchronous main-thread terrain fallback (used only when the analysis
   worker fails) now has a 1 M-point ceiling. Every production caller strides
-  the analysis sample to ≤ 300 000 points, so the ceiling never fires today —
-  it protects future full-resolution callers from a silent main-thread freeze
-  by failing with a clear message instead.
+  the analysis sample to at most 300,000 points, so the ceiling does not fire
+  today; a larger input fails with a clear message instead of freezing.
 
 ### Fixed
 
@@ -4336,10 +3677,9 @@ Final release. Sections below fold in the post-audit hardening batch.
   `TERRAIN_METRIC_VERSION` was not bumped when 0.4.4 changed the metric
   definitions (the aspect north–south mirror fix, cell-centre contour
   registration, and the compound-WKT horizontal-unit fix all change what the
-  metrics report for the same cloud); it now reads v0.4.4 and its doc comment
-  records why.
+  metrics report for the same cloud); it now reads v0.4.4.
 - The Dataset Intelligence card's "Analyzed Points" row no longer reads "0"
-  forever on streamed COPC / EPT scans. The attach-time summary honestly
+  forever on streamed COPC / EPT scans. The attach-time summary
   starts at 0 (nothing analysed yet), but nothing ever updated it; a finished
   terrain run now folds its real analysed-point count — the same
   `dtm.analyzedPointCount` the terrain report's "Analysed points" row prints —
@@ -4360,9 +3700,6 @@ Final release. Sections below fold in the post-audit hardening batch.
   and EPSG stamp: the map context now falls back to the streaming source's
   render origin and CRS when no static cloud is active, instead of silently
   degrading to a local frame.
-- The scalar sRGB → linear EOTF copies in the photometric patch view and the
-  colour-provenance card now delegate to the shared seam in `colorEncode.ts`,
-  so the curve can no longer drift from what the GPU pipeline applies.
 - Eye Dome Lighting obscurance is no longer computed in the wrong depth space.
   The renderer draws with a logarithmic depth buffer, but the EDL pass was
   inverting its depth samples with the standard perspective formula
@@ -4373,10 +3710,7 @@ Final release. Sections below fold in the post-audit hardening batch.
   `eyeDist = near′ · 2^(depth · log2(far / near′))` with `near′ = max(near,
   1e-6)` — the exact inverse of three.js's near-anchored log-depth encoding on
   both the WebGPU backend and the WebGL 2 fallback — and keeps the perspective
-  path for a renderer built without log depth. The depth mode is read back off
-  the renderer at construction rather than assumed, and the inversion is
-  pinned CPU-side by new unit tests (`logDepthToEyeDistance` in `edl.ts`),
-  following the same mirrored-math pattern as the splat shader.
+  path for a renderer built without log depth.
 - Clicking Cancel on an in-flight "Open from URL" load no longer instantly
   restarts the very load it just aborted. The cancel handler flipped the
   button back to `type="submit"` while the click event was still
@@ -4403,8 +3737,7 @@ Final release. Sections below fold in the post-audit hardening batch.
 
 ### Earlier in this release
 
-A correctness and hardening release driven by a full-codebase audit. Every fix
-below was verified against the v0.4.3 source before being applied.
+A correctness and hardening release.
 
 ### Fixed — survey-output correctness
 
@@ -4480,7 +3813,7 @@ below was verified against the v0.4.3 source before being applied.
   Interior) in both the terrain Analyse panel and the Space / Object panel lets
   you correct a misjudged scan in one click. A non-auto choice takes precedence
   over auto-detection, stays pinned while the cloud streams in, and resets to
-  Auto on each new scan. Metrics are still computed honestly for the chosen
+  Auto on each new scan. Metrics are still computed for the chosen
   type; the panel notes when the type was set manually.
 
 ### Changed
@@ -4509,7 +3842,7 @@ below was verified against the v0.4.3 source before being applied.
   consistent everywhere it appears — it always means the share of the captured
   surface that is interpolated rather than measured, no longer diluted by empty
   cells in some views.
-- Export honesty wording is tighter: a georeferencing gap (unknown CRS / datum)
+- Export wording is tighter: a georeferencing gap (unknown CRS / datum)
   is only listed as an export reason when it actually holds the export back
   below the surface quality, and when a surface is both below grade AND not
   georeferenced the export reason now names both, rather than only the
@@ -4566,7 +3899,7 @@ below was verified against the v0.4.3 source before being applied.
   Analyse export section and the map-PDF dialog) chooses how the contour lines
   are shaped — As measured (crisp), Smooth, Rounded, Generalized, or
   Semi-geometric — and applies to every contour export (PDF, SVG, DXF, GeoJSON).
-  Smoothing stays honesty-gated: it never moves a low-confidence vertex or
+  Smoothing stays confidence-gated: it never moves a low-confidence vertex or
   bridges a data gap, so a dashed / uncertain run can't be reshaped into a
   confident line, and each exported file is stamped with the style it was made
   with. The on-screen contours are unchanged (the default matches the previous
@@ -4578,13 +3911,13 @@ below was verified against the v0.4.3 source before being applied.
   overall dimensions (L x W x H, in metres and feet), floor area, ceiling
   height, enclosed volume, floor / wall / ceiling plane detection, storey count,
   and a capture-quality block (point count, density, coverage, RGB) — with the
-  same honesty caveats as terrain (figures are based on the loaded / streamed
+  same caveats as terrain (figures are based on the loaded / streamed
   data, ceilings are often sparsely captured, nothing is survey-certified).
   Terrain contour analysis stays one click away for any scan. Object scans get a
   matching report at the same depth — oriented and axis-aligned dimensions
   (metres and feet), largest dimension, bounding-envelope volume (m³ and ft³),
   an approximate bounding-box surface area, and the same capture-quality block —
-  with the figures honestly labelled as bounding envelopes, not solid or mesh
+  with the figures labelled as bounding envelopes, not solid or mesh
   measurements. Scan-type detection is more robust: an interior is recognised
   from its floor plus wall / floor-to-ceiling columns (so a real multi-room or
   360 house with a partial, occluded ceiling is no longer mistaken for terrain),
@@ -4619,8 +3952,8 @@ below was verified against the v0.4.3 source before being applied.
   "vertical datum unknown"), even when the surface itself is good. The Analyse
   panel shows both axes; DEM and contour/map exports key off Export Readiness;
   and the DEM/map deliverables still carry their preliminary caveat whenever the
-  georeferenced hand-off is not export-ready. The honesty contract is unchanged
-  — an unknown datum still blocks an export-ready verdict and nothing claims
+  georeferenced hand-off is not export-ready. As before,
+  an unknown datum still blocks an export-ready verdict and nothing claims
   survey-grade.
 
 ## [0.4.1] - 2026-06-04
@@ -4685,7 +4018,6 @@ below was verified against the v0.4.3 source before being applied.
   readiness now read as a row each — the label and supporting line on the
   left, a large figure with its unit and a colour-coded rating pill on the
   right — so the headline number and its rating are scannable at a glance.
-
 - Point cloud format converter: batch-convert files from the start screen, plus
   an in-project Export panel. Reads LAS, LAZ, XYZ and ASC; writes LAS, XYZ and
   ASC with a CRS assign or reproject step and an optional full-resolution pass.

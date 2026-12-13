@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.6.3
 
-v0.6.3 is a correction and platform-parity release. It corrects defects in the viewer, its calculations and its Windows behaviour, hardens how a scan loads and how a second scan opens, adds a ground-classification comparison against PDAL, and lands the first half of a streaming-performance change that stays off until browser evidence supports enabling it. The measured figures in this document come from the release-mode gate run at the tagged commit.
+v0.6.3 is a correction and platform-parity release. It corrects defects in the viewer, its calculations and its Windows behaviour, hardens how a scan loads and how a second scan opens, adds a ground-classification comparison against PDAL, and lands the first half of a streaming-performance change that is off by default. The measured figures in this document come from the release-mode gate run at the tagged commit.
 
 OpenLiDARViewer remains browser-native and local-first: local files stay on the user's device, and no account is required.
 
@@ -58,7 +58,7 @@ v0.6.3 compares the built-in ground filter against PDAL on five synthetic scenes
 - the three mutations that survived the full gate at v0.6.2 are closed: the contour saddle equality boundary, the removed `summary.html` artifact check, and a document the shipped markdown still referenced;
 - mutation testing moved out of the tag-time gate into a scheduled workflow; the release record cites the score with the commit and run behind it, and is refused when no result exists or the cited score sits below the break threshold. The current campaign scores 96.81 over 188 mutants, up from 87.23 at v0.6.2, with 46 of the 182 detected mutants killed by timeout rather than by an assertion, so the composition is published alongside the score;
 - a frame-performance record refuses to pool runs from different machines, browsers or backends, and records a missing measurement as absent rather than as zero;
-- a gate asserts the upload queue is still reachable from the streaming path, after it shipped written and tested but unconnected for a full release.
+- a gate asserts the upload queue is reachable from the streaming path.
 
 ## Repository and provenance
 

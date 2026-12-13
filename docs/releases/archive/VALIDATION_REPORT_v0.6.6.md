@@ -2,7 +2,7 @@
 
 This report states what v0.6.6 validates and what it does not. It is the human-readable companion to the machine-readable claim register (`docs/validation/claim-register.yaml`).
 
-v0.6.6 promotes evidence grades and also ships new interactive surfaces; this report covers the grades. The behaviour changes that bear on a reported number are listed in the release notes and summarised here: a change-volume band with no error budget in it is no longer reported as certain, the USGS Quality Level floor for QL3 was corrected, and a run of unit handling fixes runs through the measurement and classification chains. The interactive surfaces added this cycle, including layer groups, the annotation issue workflow and the Speed to Quality control, carry no evidence claim of their own: the performance control is display and streaming only and cannot move a computed quantity. Evidence grades not named here are inherited from v0.6.5 and are not restated. This report covers the grades that moved and the boundary of the evidence behind them.
+v0.6.6 promotes evidence grades and also ships new interactive surfaces; this report covers the grades. The behaviour changes that bear on a reported number are listed in the release notes and summarised here: a change-volume band with no error budget in it is no longer reported as certain, the USGS Quality Level floor for QL3 was corrected, and a run of unit handling fixes runs through the measurement and classification chains. The interactive surfaces added in this release, including layer groups, the annotation issue workflow and the Speed to Quality control, carry no evidence claim of their own: the performance control is display and streaming only and cannot move a computed quantity. Evidence grades not named here are inherited from v0.6.5 and are not restated. This report covers the grades that moved and the boundary of the evidence behind them.
 
 ## What moved
 
@@ -48,7 +48,7 @@ The limits of both are the fixtures. The profile clouds are synthetic and hold e
 
 Whole-suite evidence for this release comes from the release-mode gate run at the tagged commit, with an exit marker per blocking stage in the shipped `gate.log`. The authoritative record is the release asset `test-evidence-v0.6.6.json`; its SHA-256 is in `SHA256SUMS`, and `release-manifest-v0.6.6.json` binds the tag to the full 40-character commit and to every artifact hash, which `npm run release:verify` walks. Published totals are read from `docs/validation/test-evidence.json` rather than entered by hand, and `npm run lint:evidence` checks the documents against it.
 
-The two promoted grades are covered by the recompute-and-compare test above, by the study manifests the study verifier walks (`npm run validation:study:verify`), and by the reference-slot honesty tests (`tests/crossCheck.test.ts`, `tests/crossImplementationManifest.test.ts`) that pin which slots are supplied and confirm the rest stay pending.
+The promoted grades are covered by the recompute-and-compare tests above, by the study manifests the study verifier walks (`npm run validation:study:verify`), and by the reference-slot tests (`tests/crossCheck.test.ts`, `tests/crossImplementationManifest.test.ts`) that pin which slots are supplied and confirm the rest stay pending.
 
 ## What was NOT tested (and is not claimed)
 

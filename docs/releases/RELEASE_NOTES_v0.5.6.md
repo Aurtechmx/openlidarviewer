@@ -64,8 +64,7 @@ a scan is open.
 
 Elevation and intensity filtering uses a single up-axis and one reference origin.
 A session with several layers at different origins, or a mix of Z-up and Y-up
-layers, can filter some layers inconsistently. Per-layer filtering is planned;
-the design is written up in `docs/gate2-per-cloud-filter-plan.md`.
+layers, can filter some layers inconsistently.
 
 ## Compatibility and scope
 

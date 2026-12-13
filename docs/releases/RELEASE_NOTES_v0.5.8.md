@@ -43,7 +43,5 @@ produced it and to the paper that specifies it.
 - A CI layer-boundary check fails the build if a science or core module
   (`terrain`, `validation`, `analysis`, `science`) imports the UI layer or
   three.js, keeping those modules pure and worker-safe.
-- The staged cleanup program and its current state are recorded in
-  `docs/architecture/v0.5.8-cleanup-plan.md`.
 
 Full history is in [CHANGELOG.md](../../CHANGELOG.md).

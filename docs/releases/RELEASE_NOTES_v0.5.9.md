@@ -1,4 +1,4 @@
-v0.5.9 begins Contour Studio: a post-analysis workflow that turns a correctly analyzed LiDAR scan into an evidence-aware contour deliverable, kept out of the crowded analysis panel. This build lands the first foundation for that workflow together with a batch of scientific-correctness and honesty fixes that stand on their own.
+v0.5.9 begins Contour Studio: a post-analysis workflow that turns a correctly analyzed LiDAR scan into an evidence-aware contour deliverable. This build lands the first foundation for that workflow together with a batch of scientific-correctness fixes that stand on their own.
 
 v0.5.8 tied every output to the build, method, and unit assumptions that produced it. v0.5.9 carries that discipline into terrain deliverables and into the validation path behind them.
 
@@ -16,13 +16,13 @@ Hold-out RMSE re-runs ground classification per fold with the held-out points ex
 
 Confidence calibration no longer reports its quality on the same samples it was fit on. Reported reliability and Brier score are computed by deterministic K-fold cross-fitting, so no sample is scored by a calibrator trained on it.
 
-## Unit honesty
+## Units
 
 Picked-point elevation stops asserting metres it does not know. A foot vertical datum prints feet, a metre datum prints metres, and an unknown or local vertical scale prints no suffix rather than a fabricated metre value. Space reports no longer label unknown-scale data as "metres (assumed)".
 
 ## Evidence gate coverage
 
-Measurements CSV, the integrity report, and the map-sheet PDF now route their claim status through the one central evidence gate instead of exporting ungated. Unvalidated products carry the exploratory status honestly; nothing is promoted to validated that the registry does not support.
+Measurements CSV, the integrity report, and the map-sheet PDF now route their claim status through the one central evidence gate instead of exporting ungated. Unvalidated products carry the exploratory status; nothing is promoted to validated that the registry does not support.
 
 ## Registration
 

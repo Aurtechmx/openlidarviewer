@@ -38,7 +38,7 @@ New in this build:
   the filter, in `docs/validation/METHOD_VERSIONS.md`.
 - The depth-buffer record in `validation/performance/depth-mode` is one run on
   one laptop. It is not a performance claim for other hardware.
-- The Zenodo small study's export checks compare digests of the stored
+- The [Zenodo small study](../validation/zenodo-small-study.md)'s export checks compare digests of the stored
   16-bit colour and the extra-bytes values. The Zenodo study was not re-run
   after this change.
 - Point lists keep CSV field positions, report every skipped record with its

@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.6.4
 
-v0.6.4 sharpens classification, tightens the report and export surfaces around unknown coordinate units, and finishes the interface work started in v0.6.3. It adds a ground-support gate for building classification and records a synthetic evaluation of it, makes automatic classification return-number aware, and adds a standalone auto-classify control that keeps the scan's natural colour. It also lands a WebGL 2 fallback that fixes an iOS WebKit open crash. The measured figures in this document come from the release-mode gate run at the tagged commit.
+v0.6.4 sharpens classification, tightens the report and export surfaces around unknown coordinate units, and finishes the interface work started in v0.6.3. It adds a ground-support gate for building classification and records a synthetic evaluation of it, makes automatic classification return-number aware, and adds a standalone auto-classify control that keeps the scan's natural colour. It also lands a WebGL 2 fallback that fixes an iOS WebKit open crash.
 
 OpenLiDARViewer remains browser-native and local-first: local files stay on the user's device, and no account is required.
 
@@ -20,11 +20,11 @@ OpenLiDARViewer remains browser-native and local-first: local files stay on the 
 
 ## Streaming
 
-- remote COPC streaming replacement is transactional: opening a second remote source no longer leaves the previous session partly torn down if the swap does not complete (gate F4).
+- remote COPC streaming replacement is transactional: opening a second remote source no longer leaves the previous session partly torn down if the swap does not complete.
 
 ## Multi-layer mounting
 
-- multi-layer mounting is disabled in v0.6.4 while the per-layer frame fixes land, and the flag is guarded so the state cannot drift on. Multiple layers still load and are analysed individually.
+- multi-layer mounting is disabled in v0.6.4. Multiple layers still load and are analysed individually.
 
 ## Interface
 

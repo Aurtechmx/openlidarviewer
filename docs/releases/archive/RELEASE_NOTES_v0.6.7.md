@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.6.7
 
-v0.6.7 changes the license to AGPL-3.0-only and hardens the read paths so a malformed or oversized file is refused before it can allocate past budget. Two ingest paths are wired: heavy local files stream out of core rather than loading whole, and 3D Tiles implicit tiling opens where an earlier release read only an explicit hierarchy. Five claims reach cross-implementation evidence this cycle, and the Measurements rail was reworked so its readouts are no longer cut.
+v0.6.7 changes the license to AGPL-3.0-only and hardens the read paths so a malformed or oversized file is refused before it can allocate past budget. Two ingest paths are wired: heavy local files stream out of core rather than loading whole, and 3D Tiles implicit tiling opens where an earlier release read only an explicit hierarchy. Five claims reach cross-implementation evidence in this release, and the Measurements rail was reworked so its readouts are no longer cut.
 
 OpenLiDARViewer remains browser-native and local-first: local files stay on the user's device, and no account is required.
 
@@ -28,7 +28,7 @@ Quadtree and octree implicit subtrees now open and stream, where an earlier rele
 
 ## Memory-safety hardening
 
-Worked from an adversarial audit of the read paths, this wave changes how the viewer behaves on a hostile or oversized file, not what it computes on a good one. One shared budget caps the LAZ, LAS, COPC and out-of-core readers together, so a malformed multi-gigabyte input is refused before it can allocate past that budget. The COPC, EPT and PNTS decoders account for the full working set of a decode, not only its final arrays, and use a lower ceiling on a phone. Remote transport caps an unknown-length body and a mobile tile to what the decoder is allowed, and cancels abandoned response bodies. EPT and COPC refuse to call a partially loaded cloud complete, and refuse a tile whose declared point count disagrees with its hierarchy. The out-of-core store is leak-free, with a startup janitor that sweeps any store a previous session abandoned.
+This changes how the viewer behaves on a hostile or oversized file, not what it computes on a good one. One shared budget caps the LAZ, LAS, COPC and out-of-core readers together, so a malformed multi-gigabyte input is refused before it can allocate past that budget. The COPC, EPT and PNTS decoders account for the full working set of a decode, not only its final arrays, and use a lower ceiling on a phone. Remote transport caps an unknown-length body and a mobile tile to what the decoder is allowed, and cancels abandoned response bodies. EPT and COPC refuse to call a partially loaded cloud complete, and refuse a tile whose declared point count disagrees with its hierarchy. The out-of-core store is leak-free, with a startup janitor that sweeps any store a previous session abandoned.
 
 ## Interface
 
@@ -45,7 +45,7 @@ The Measurements panel now fills the workspace rail, so the Data, Work, Analyse 
 
 ## Known limitations
 
-The complete list is in `KNOWN_LIMITATIONS_v0.6.7.md`. It carries the v0.6.6 limits forward. The two monoliths are unchanged this cycle, there is still no cross-CRS reprojection into a common viewer frame, and the residual streaming flicker at the point-budget boundary is unchanged in the default configuration.
+The complete list is in `KNOWN_LIMITATIONS_v0.6.7.md`. It carries the v0.6.6 limits forward. There is still no cross-CRS reprojection into a common viewer frame, and the residual streaming flicker at the point-budget boundary is unchanged in the default configuration.
 
 ## Compatibility
 

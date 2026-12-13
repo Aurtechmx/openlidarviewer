@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.6.1
 
-v0.6.1 is a patch release. It fixes four defects found by auditing the v0.6.0 archive after publication, three of which produced wrong or missing information in a file a reader had no way to question. Behaviour is otherwise unchanged from v0.6.0. OpenLiDARViewer remains browser-native and local-first: local files stay on the user's device, and no account is required.
+v0.6.1 is a patch release. It fixes four defects in v0.6.0, three of which produced wrong or missing information in a file a reader had no way to question. Behaviour is otherwise unchanged from v0.6.0. OpenLiDARViewer remains browser-native and local-first: local files stay on the user's device, and no account is required.
 
 ## Corrected exports and declarations
 
@@ -12,7 +12,7 @@ v0.6.1 is a patch release. It fixes four defects found by auditing the v0.6.0 ar
 ## Corrected failure handling
 
 - an unterminated CDATA section, comment or processing instruction sent the E57 XML parser back over the same bytes indefinitely;
-- that parser runs inside the shared, gated parse worker, so the worker spun, the load never settled, and the gate admitting the next file was released in a block that never ran, hanging every subsequent load in the session until the page was reloaded;
+- the load never settled, and every subsequent load in the session hung until the page was reloaded;
 - each unterminated construct now fails with a structured error;
 - the EPT laszip decoder was the one streaming path without the finite-position backstop its two siblings apply, so a header carrying an extreme but structurally valid scale could overflow to infinite coordinates and reach the renderer as a blank cloud with no error reported;
 - that decoder now refuses such a node with the same structured error the COPC and EPT binary decoders raise.
@@ -30,7 +30,7 @@ The scientific evidence is unchanged from v0.6.0. One E4 claim is registered: SL
 
 ## Known limitations
 
-The complete list is in `KNOWN_LIMITATIONS_v0.6.1.md`. Five audit findings are recorded there as open:
+The complete list is in `KNOWN_LIMITATIONS_v0.6.1.md`. Five open vertical-unit gaps are recorded there:
 
 - the contour deliverable's GeoTIFF omits the vertical-units key that the standalone DEM package writes;
 - the asynchronous terrain-derivative path takes no vertical-unit factor, unreachable today but would produce a wrong slope if that path were adopted;
@@ -38,7 +38,7 @@ The complete list is in `KNOWN_LIMITATIONS_v0.6.1.md`. Five audit findings are r
 - the unused hillshade convenience wrappers assume square cells and metric heights;
 - the RFC 7946 contour writer can place an elevation in the third ordinate where the standard requires metres.
 
-Everything disclosed for v0.6.0 still applies, including the two monoliths, multi-layer mounting remaining disabled, the absence of cross-system reprojection, and the E3 evidence ceiling on every terrain product except the registered slope claim.
+Everything disclosed for v0.6.0 still applies, including multi-layer mounting remaining disabled, the absence of cross-system reprojection, and the E3 evidence ceiling on every terrain product except the registered slope claim.
 
 ## Compatibility
 

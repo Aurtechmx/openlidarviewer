@@ -59,8 +59,7 @@ Older report-template identifiers map to the nearest current template, so
 existing sessions and integrations still open.
 
 The Scan Acceptance template is gone. Its metadata-presence rows did not amount
-to an acceptance test; acceptance reporting should return only when it is backed
-by explicit, data-derived checks and user-defined criteria.
+to an acceptance test.
 
 ## More accurate scan-health reporting
 
@@ -111,22 +110,6 @@ report-template identifiers fall back to supported templates.
 ```bash
 npm ci
 npm run test:release
-```
-
-To check the main v0.5.5 changes directly:
-
-```bash
-npx vitest run \
-  tests/panMath.test.ts \
-  tests/wheelDollyMath.test.ts \
-  tests/adaptiveDpr.test.ts \
-  tests/refinementPhase.test.ts \
-  tests/splatShader.test.ts \
-  tests/frameTelemetry.test.ts \
-  tests/metricsJson.test.ts \
-  tests/reportTemplateGoldens.test.ts \
-  tests/healthCheck.test.ts \
-  tests/scanReport.test.ts
 ```
 
 See CHANGELOG.md for the implementation-level history.
