@@ -108,8 +108,8 @@ digests and the tests that pin each rule.
 ## Release records
 
 Every version keeps four documents: release notes, validation report,
-reproducibility record, known limitations. The v0.7 sets and the
-notes of v0.5 and earlier sit in [releases/](releases/); the v0.6 series is
+reproducibility record, known limitations. The current release's set and
+the notes of v0.5 and earlier sit in [releases/](releases/); the v0.6 series is
 in [releases/archive/](releases/archive/). The current set is linked below.
 
 | Document | What it covers |
