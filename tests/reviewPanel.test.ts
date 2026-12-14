@@ -115,6 +115,13 @@ describe('review panel', () => {
     expect(findContaining(root, 'Attached but not in the package: site photo.jpg, field note.pdf.')).toBeTruthy();
   });
 
+  it('names a packaged image layer and its opacity', async () => {
+    const { root } = await make({ m: manifest({ imageLayer: { path: 'image/ortho.tif', name: 'ortho.tif', opacity: 0.5 } }) });
+    expect(findContaining(root, 'Image layer: ortho.tif, at 50 % opacity. It is drawn under the scan once a scan from the package is open.')).toBeTruthy();
+    const plain = await make();
+    expect(findContaining(plain.root, 'Image layer:')).toBeFalsy();
+  });
+
   it('offers no scan, restore or view actions in the author preview, and offers the download', async () => {
     const { root, calls, button } = await make({ mode: 'preview' });
     expect((button('Restore findings') as unknown as { hidden: boolean }).hidden).toBe(true);

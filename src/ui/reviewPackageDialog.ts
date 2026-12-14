@@ -50,6 +50,7 @@ export interface ReviewPackageChoices {
 const SNAPSHOT = '\u0000snapshot';
 
 function megabytes(bytes: number): string {
+  if (bytes < 100 * 1024) return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString('en-US')} KB`;
   return `${(bytes / (1024 * 1024)).toLocaleString('en-US', { maximumFractionDigits: 1 })} MB`;
 }
 
