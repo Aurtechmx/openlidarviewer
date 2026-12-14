@@ -136,7 +136,7 @@ describe('action contributors', () => {
     const analysis = contributeAnalysisActions({ terrainAnalysisEntry: {} as never, observatoryEntry: {} as never, buildCurrentStoryInputs: () => ({}) as never, showLassoToast: { show: vi.fn() } });
     expect(analysis.map((a) => a.id)).toEqual(['analyse.run', 'analyse.contours', 'analyse.flowPulse', 'analyse.terrainAccess', 'analyse.observatory', 'story.dataset']);
     const exp = contributeExportActions({ saveSnapshot: vi.fn(), copyShareLink: vi.fn(), exportSession: vi.fn(), handleFile: vi.fn(), openScan: vi.fn(), openStartControl: vi.fn(), exportReport: vi.fn(), buildCurrentStoryInputs: () => ({}) as never, showLassoToast: vi.fn() });
-    expect(exp.map((a) => a.id)).toEqual(['scan.open', 'open.url', 'open.catalog', 'session.open', 'session.export', 'report.pdf', 'tool.snapshot', 'tool.share', 'export.health', 'report.verify']);
+    expect(exp.map((a) => a.id)).toEqual(['scan.open', 'open.url', 'open.catalog', 'session.open', 'session.export', 'review.create', 'review.open', 'report.pdf', 'tool.snapshot', 'tool.share', 'export.health', 'report.verify']);
   });
 
   it('workflow actions follow the feature flag; help needs the tour and the sheet', () => {

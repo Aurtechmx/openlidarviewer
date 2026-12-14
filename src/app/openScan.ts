@@ -22,7 +22,7 @@ import { isGzipHead } from '../io/gzipMagic';
 import { takeReloadBudget } from './fullFileActions';
 import { classCountSampleOf, legendProvenance } from './classLegendRefresh';
 import { sourcePositions } from '../model/pointFrames';
-import { isSessionFile } from '../io/sessionFile';
+import { isReviewPackageFile, isSessionFile } from '../io/sessionFile';
 import { scanFactsFromStatic } from './sessionScanFacts';
 import { offerSessionAwaitingScan, sessionRestoreOvertaken, sessionRestoreSince, sessionWorkWaits, takePendingSessionRestore } from './pendingSessionRestore';
 import { applyImportedCredits } from '../io/sessionCredits';
@@ -254,6 +254,8 @@ export interface OpenScanDeps {
   getStreamingDeps: () => OpenStreamingDeps;
   /** Open a GeoTIFF as an image layer over the scan. */
   openImageLayer?: (file: File) => Promise<void>;
+  /** Open a review package in the review panel; the scene is not changed. */
+  openReviewPackage?: (file: File) => Promise<void>;
 }
 
 /** Load a dropped or sampled File: parse, render, and populate the Inspector. */
@@ -290,6 +292,15 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       deps.setLoading(false);
       // setError ends the operation, so a session error stays on screen.
       if (deps.dropZone.operation === op) deps.dropZone.setProgress(null);
+    }
+    return;
+  }
+  // A review package opens in its panel; scans open from there, one at a time.
+  if (deps.openReviewPackage && isReviewPackageFile(file.name)) {
+    try {
+      await deps.openReviewPackage(file);
+    } finally {
+      deps.setLoading(false);
     }
     return;
   }

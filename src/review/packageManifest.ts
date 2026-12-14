@@ -57,10 +57,24 @@ export interface ReviewView {
   readonly sessionView: number | null;
 }
 
+/** A linked measurement's figure as the author's viewer stated it, in the scan's units. */
+export interface ReviewMeasurement {
+  readonly label: string;
+  /** Null when the figure was withheld; the caveats say why. */
+  readonly value: number | null;
+  readonly unit: string;
+  /** 1σ, when the measurement carries one. */
+  readonly sigma?: number;
+  readonly caveats: readonly string[];
+}
+
 export interface ReviewFinding {
   /** The annotation id in the packaged session. */
   readonly id: string;
   readonly title: string;
+  /** The annotation's note, as written. */
+  readonly note?: string;
+  readonly measurement?: ReviewMeasurement;
   readonly sourceId?: string;
   readonly viewId?: string;
   readonly thumbnail?: string;
@@ -102,6 +116,16 @@ const PROJECT_KEYS = 20;
 const TEXT_MAX = 2000;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const NOTE_MAX = 4000;
+
+function parseMeasurement(m: unknown): ReviewMeasurement | null {
+  if (!isObj(m) || typeof m.label !== 'string' || m.label.length > 300 || typeof m.unit !== 'string' || m.unit.length > 40) return null;
+  if (!(m.value === null || (typeof m.value === 'number' && Number.isFinite(m.value)))) return null;
+  if (m.sigma !== undefined && !(typeof m.sigma === 'number' && Number.isFinite(m.sigma) && m.sigma >= 0)) return null;
+  const caveats = m.caveats === undefined ? [] : m.caveats;
+  if (!Array.isArray(caveats) || caveats.length > 20 || !caveats.every((c) => typeof c === 'string' && c.length <= 1000)) return null;
+  return { label: m.label, value: m.value as number | null, unit: m.unit, ...(m.sigma !== undefined ? { sigma: m.sigma as number } : {}), caveats: caveats as string[] };
+}
 const str = (v: unknown, max = TEXT_MAX): v is string => typeof v === 'string' && v.length <= max;
 const strArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => str(x));
 
@@ -252,9 +276,14 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     const attachments = f.attachments === undefined ? [] : f.attachments;
     if (!strArr(attachments)) fail(`Finding "${f.title}" has an invalid attachment list.`);
     else for (const a of attachments) needs(a, 'attachment', `Attachment "${a}" of finding "${f.title}"`);
+    if (f.note !== undefined && !str(f.note, NOTE_MAX)) fail(`Finding "${f.title}" has an invalid note.`);
+    const measurement = f.measurement === undefined ? undefined : parseMeasurement(f.measurement);
+    if (measurement === null) fail(`Finding "${f.title}" has an invalid measurement.`);
     findings.push({
       id: f.id,
       title: f.title,
+      ...(str(f.note, NOTE_MAX) ? { note: f.note } : {}),
+      ...(measurement ? { measurement } : {}),
       ...(str(f.sourceId, 100) ? { sourceId: f.sourceId } : {}),
       ...(str(f.viewId, 100) ? { viewId: f.viewId } : {}),
       ...(str(f.thumbnail, 500) ? { thumbnail: f.thumbnail } : {}),

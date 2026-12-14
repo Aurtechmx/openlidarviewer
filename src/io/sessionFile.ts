@@ -20,3 +20,10 @@ export const SESSION_EXTENSION = '.olvsession';
 export function isSessionFile(name: string): boolean {
   return name.toLowerCase().endsWith(SESSION_EXTENSION);
 }
+
+/** A review package: a ZIP holding a session, its report and files, opened read-only. */
+export const REVIEW_PACKAGE_EXTENSION = '.olvreview';
+
+export function isReviewPackageFile(name: string): boolean {
+  return name.toLowerCase().endsWith(REVIEW_PACKAGE_EXTENSION);
+}

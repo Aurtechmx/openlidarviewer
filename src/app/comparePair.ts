@@ -4,7 +4,7 @@
  * decides WHICH two loaded clouds are compared and whether a finished run may
  * still publish its result.
  */
-
+import type { EpochComparison } from '../terrain/change/compareDtms';
 
 export interface CompareChoice {
   readonly id: string;
@@ -255,6 +255,12 @@ export interface HeldDifference {
   readonly sidecars?: readonly { readonly suffix: string; readonly text: string }[];
   readonly before: CompareParticipant;
   readonly after: CompareParticipant;
+  /** The run's result, for a review package's comparison section. */
+  readonly comparison?: {
+    readonly cmp: EpochComparison;
+    readonly horizontalUnitToMetres: number;
+    readonly resultLines: readonly string[];
+  };
 }
 
 export interface CompareDifferenceDeps {

@@ -419,7 +419,12 @@ export function classificationShare(cloud: {
  * sections the engine dropped (empty when the PDF is whole); the caller tells
  * the user, once the progress toast is out of the way.
  */
-export async function generateReportPdf(templateId: string, deps: ReportExportDeps): Promise<readonly string[]> {
+export async function generateReportPdf(
+  templateId: string,
+  deps: ReportExportDeps,
+  /** Where the PDF goes; a download by default. */
+  deliver: (blob: Blob, fileName: string) => void = triggerDownload,
+): Promise<readonly string[]> {
   // the report flow needs the Viewer state; ensure it's loaded.
   await deps.viewerReady;
   const viewer = deps.getViewer();
@@ -705,7 +710,7 @@ export async function generateReportPdf(templateId: string, deps: ReportExportDe
   // The download filename now mirrors the template choice so the
   // user's Downloads folder distinguishes a Survey Summary from an
   // Engineering Inspection at a glance.
-  triggerDownload(result.blob, `${exportFileStem}-${validatedTemplateId}.pdf`);
+  deliver(result.blob, `${exportFileStem}-${validatedTemplateId}.pdf`);
   // Per-section render failures are caught by the engine's isolation pass and
   // surfaced as a `failedSections` list: the PDF still ships but misses those
   // sections. The caller warns once its progress toast is gone.

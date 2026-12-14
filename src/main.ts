@@ -214,7 +214,7 @@ import {
   loadActionRegistry,
   loadToolLauncher, loadActiveToolStatus,
   loadWorkspaceShell,
-  loadStockpilePresenter, loadSessionIo, loadAnalysisModules, loadRecovery, loadSessionSnapshot, loadRemoteDeepLink, loadSnapshotAction, loadModal, loadImageLayerWiring,
+  loadStockpilePresenter, loadSessionIo, loadAnalysisModules, loadRecovery, loadSessionSnapshot, loadRemoteDeepLink, loadSnapshotAction, loadModal, loadImageLayerWiring, loadReviewPackageWiring,
 } from './lazyChunks';
 // Local-first usage counter. Categorical event counts only; stays in
 // localStorage; never transmitted. The `?notelemetry=1` URL flag suppresses
@@ -1329,7 +1329,7 @@ const ensureActionRegistry = retryableOnce((): Promise<Action[]> => loadActionRe
   ensureWorkflowConfigPanel,
   ensureShortcutSheet: () => ensureShortcutSheet((sheet) => sheet.open()), // wrapped so a "Try again" retry opens the sheet too
   hasScan: () => viewerReady && hasScan(),
-  saveSnapshot, copyShareLink, exportSession: saveSessionFromUser, handleFile, openScan: () => stage.promptAddDataset(), openStartControl: (kind) => stage.openStartControl(kind), exportReport: () => exportReportPdf(null),
+  saveSnapshot, copyShareLink, exportSession: saveSessionFromUser, handleFile, openScan: () => stage.promptAddDataset(), openStartControl: (kind) => stage.openStartControl(kind), exportReport: () => exportReportPdf(null), createReviewPackage: () => loadReviewPackageWiring().then((m) => m.createReviewPackage(reviewShell())),
   terrainAnalysisEntry: {
     showAnalyseMode: () => showWorkspaceMode('analyse'), showPage: (page) => workspaceShell?.openAnalysePage(page),
     showPanel: () => ensureAnalysePanel().then((p) => { p.setVisible(true); return { hasResult: p.currentResultForProvenance() != null, held: p.currentResult() != null, otherScan: p.runIsForOtherScan() ? p.resultRef()?.filename ?? '' : null, flowInput: p.flowPulseInput(), terrainAccessInput: p.terrainAccessInput() }; }),
@@ -3381,7 +3381,7 @@ async function importSession(file: File, opts: { skipScanConfirm?: boolean; reap
  */
 const openScanDeps: OpenScanDeps = {
   get viewerReady() { return ensureViewer(); },
-  getViewer: () => viewer, openImageLayer: (f) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast }).open(f)),
+  getViewer: () => viewer, openReviewPackage: (f) => loadReviewPackageWiring().then((m) => m.openReviewPackageFile(f, reviewShell())), openImageLayer: (f) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast }).open(f)),
   importSession, restoreHeldWork: (v) => loadSessionIo().then((m) => m.restoreHeldSessionWork(sessionIoDeps, runtime.layerIdentity.stableIdFor(v))).catch(() => 0),
   isLoading: () => loading,
   setLoading: (v) => { loading = v; if (v) pcOpener.claimOpen(); },
@@ -3431,7 +3431,7 @@ const openScanDeps: OpenScanDeps = {
 };
 
 /** Load a File in place: the rail keeps its mode; the load status shows on the stage. */
-function handleFile(file: File): Promise<void> { return openScan(file, openScanDeps); }
+function handleFile(file: File): Promise<void> { return openScan(file, openScanDeps); } function reviewShell() { return { get viewer() { return viewer; }, stableIdFor: (v: string) => runtime.layerIdentity.stableIdFor(v), sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast, applyView, handleFile, importSession: (f: File) => importSession(f), heldComparison: () => inspector.compareDifference.current(), setBusy: (t: string | null) => dropZone.setProgress(t), measurementFigure: (id: string) => loadMeasurementExportActions().then((m) => m.collectMeasurementFindings(measurementExportActionDeps(viewer), id)), report: (deliver: (b: Blob, n: string) => void) => loadReportEngine().then((e) => runGenerateReportPdf(e.DEFAULT_TEMPLATE_ID, reportExportDeps, deliver)), sessionJson: async (): Promise<string | { refused: string }> => { const refused = sessionSaveRefusal({ hasScan: !!scans.activeExportTargetId(), heldWork: !!heldSessionWork(), savedViews: viewBookmarks.savedViews.length }); if (refused) return { refused }; await sessionIoDeps.sourceIdentity?.hashForSave().catch(() => null); const m = { ...(await loadSession()), ...(await loadExportProvenance()), ...(await loadSessionSnapshot()) }; return m.serializeActiveSession(m, { ...sessionSnapshotDeps, classChanges: true }); } }; }
 
 /**
  * Remote / streaming opens — thin callers over the extracted

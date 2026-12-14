@@ -37,6 +37,8 @@ export interface ExportActionDeps {
   openStartControl: (kind: 'url' | 'catalog') => void;
   /** The PDF report with the default template, as the Export panel runs it. */
   exportReport: () => void | Promise<void>;
+  /** Choose findings, views and files, preview them, and write a review package. */
+  createReviewPackage?: () => unknown;
   buildCurrentStoryInputs: () => ScanStoryInputs;
   /** Where a failed verifier load shows, with a Try again action. */
   showLassoToast: LazyLoadToast['show'];
@@ -110,6 +112,27 @@ export function contributeExportActions(deps: ExportActionDeps): Action[] {
       keywords: ['save', 'session', 'olvsession', 'export', 'measurements', 'annotations', 'views', 'json'],
       run: () => {
         void deps.exportSession();
+      },
+    },
+    {
+      id: 'review.create',
+      get unavailable() { return deps.createReviewPackage ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
+      title: actionTitle('review.create'),
+      section: 'Export',
+      hint: 'Package findings, saved views, the report and files for someone to review.',
+      keywords: ['review', 'package', 'olvreview', 'share', 'handoff', 'findings', 'zip', 'deliverable'],
+      run: () => {
+        void deps.createReviewPackage?.();
+      },
+    },
+    {
+      id: 'review.open',
+      title: actionTitle('review.open'),
+      section: 'Data',
+      hint: 'Open an .olvreview package to read its report and findings.',
+      keywords: ['review', 'package', 'olvreview', 'open', 'findings', 'report'],
+      run: () => {
+        pickFile('.olvreview,application/zip', (file) => void deps.handleFile(file));
       },
     },
     {
