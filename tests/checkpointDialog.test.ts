@@ -19,7 +19,7 @@ describe('checkpoint result lines', () => {
     expect(lines).toEqual([
       'Checkpoints in the file: 4. Not read: 0. Outside the terrain: 1. Not independent: 0.',
       'Independent checkpoints on the terrain: 3. With a height: 2. Over a cell with no height: 1.',
-      'Of those with a height, 1 are on interpolated cells.',
+      'Of those with a height, 1 is on interpolated cells.',
       'Within ±0.15 m: 1 of 3.',
       'No accuracy figure: 2 independent checkpoints with a height, fewer than 20.',
     ]);

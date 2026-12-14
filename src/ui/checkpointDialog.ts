@@ -52,7 +52,7 @@ export function checkpointSummaryLines(sum: CheckpointSummary, samples: readonly
     `Independent checkpoints on the terrain: ${n(sum.eligible)}. With a height: ${n(sum.returned)}. Over a cell with no height: ${n(sum.nodata)}.`,
   ];
   const interpolated = samples.filter((s) => s.eligible && s.provenance === 'interpolated').length;
-  if (interpolated > 0) lines.push(`Of those with a height, ${n(interpolated)} are on interpolated cells.`);
+  if (interpolated > 0) lines.push(`Of those with a height, ${n(interpolated)} ${interpolated === 1 ? 'is' : 'are'} on interpolated cells.`);
   if (tolerance !== null && sum.withinTolerance !== null) lines.push(`Within ±${tolerance} ${u}: ${n(sum.withinTolerance)} of ${n(sum.eligible)}.`);
   const a = sum.accuracy;
   if (a.status === 'reported') {
