@@ -305,7 +305,8 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
     return;
   }
   // A TIFF is an image, not a scan: it opens as an image layer over the scan.
-  if (deps.openImageLayer && isTiffHead(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
+  // The name decides, so other files show the opening status without a read first.
+  if (deps.openImageLayer && /\.tiff?$/i.test(file.name) && isTiffHead(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
     try {
       await deps.viewerReady;
       await deps.openImageLayer(file);
