@@ -144,6 +144,7 @@ export interface GroundSelectionRequest {
   readonly footprint?: Footprint;
   readonly signal?: AbortSignal;
   readonly partBytes?: number;
+  /** Pass 1 counts; with a budget, pass 2 counts cells per spacing; the last pass selects. */
   readonly onProgress?: (pass: number, done: number, total: number) => void;
 }
 
@@ -244,7 +245,7 @@ export async function selectGroundPoints(req: GroundSelectionRequest): Promise<G
   const grid = gridFor(spacing)!;
   const selector = new GroundGridSelector(grid);
   const again = zeroCounts();
-  await walk(3, (i, X, Y, Z) => selector.add(i, X, Y, Z), box, again, fields);
+  await walk(req.spacing !== undefined ? 2 : 3, (i, X, Y, Z) => selector.add(i, X, Y, Z), box, again, fields);
   if (again.eligible !== counts.eligible || again.records !== counts.records) {
     throw new GroundSelectionRefusal('The file changed while it was being read. Open it again and repeat the export.');
   }

@@ -139,7 +139,7 @@ export function openGroundPointsDialog(d: GroundPointsDialogInput): void {
     status.textContent = 'Reading the file…';
     void d
       .preview(req, ctl.signal, (pass, fraction) => {
-        if (run === ctl) status.textContent = `Reading the file (pass ${pass})… ${Math.floor(fraction * 100)}%`;
+        if (run === ctl) status.textContent = `Reading the file (pass ${pass} of ${req.spacing !== undefined ? 2 : 3})… ${Math.floor(fraction * 100)}%`;
       })
       .then(
         (s) => {
