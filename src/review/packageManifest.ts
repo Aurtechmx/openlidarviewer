@@ -1,0 +1,249 @@
+/**
+ * packageManifest.ts: the manifest of a review package (`.olvreview`).
+ *
+ * A review package is a ZIP with `review.json` at its root. The manifest lists
+ * every other file in the archive with its type, size and SHA-256, the scans
+ * the review was made on, and the findings and saved views a recipient can
+ * open. Viewer state travels as an ordinary session file inside the package.
+ *
+ * Pure: no DOM, no I/O. {@link parseReviewManifest} checks the manifest against
+ * the archive's directory before anything else is read.
+ */
+import type { RemoteIdentity } from '../io/remoteSourceIdentity';
+import { unsafeEntryName } from '../export/safeText';
+import type { ZipDirEntry } from '../io/zipRead';
+
+export const REVIEW_PACKAGE_FORMAT = 'olv-review-package';
+export const REVIEW_PACKAGE_VERSION = 1;
+export const REVIEW_MANIFEST_PATH = 'review.json';
+export const REVIEW_PACKAGE_EXTENSION = '.olvreview';
+
+export type ReviewArtifactType = 'session' | 'report' | 'thumbnail' | 'attachment' | 'comparison' | 'source';
+
+export interface ReviewArtifact {
+  /** Path inside the archive. */
+  readonly path: string;
+  readonly type: ReviewArtifactType;
+  readonly mediaType: string;
+  readonly bytes: number;
+  readonly sha256: string;
+}
+
+/** A scan the review was made on. */
+export interface ReviewSource {
+  readonly id: string;
+  /** File name as the author opened it. A label, not an identity. */
+  readonly name: string;
+  /** Whole-file SHA-256, or null with the reason in `sha256Note`. */
+  readonly sha256: string | null;
+  readonly sha256Note?: string;
+  /** Identity of a remote stream, when the source was opened from a URL. */
+  readonly remote?: RemoteIdentity;
+  readonly pointCount?: number;
+  readonly crs?: string;
+  /** Path of the scan inside the archive, when the author included it. */
+  readonly path?: string;
+}
+
+export interface ReviewView {
+  readonly id: string;
+  readonly title: string;
+  readonly sourceIds: readonly string[];
+  readonly thumbnail?: string;
+}
+
+export interface ReviewFinding {
+  /** The annotation id in the packaged session. */
+  readonly id: string;
+  readonly title: string;
+  readonly sourceId?: string;
+  readonly viewId?: string;
+  readonly thumbnail?: string;
+  readonly attachments: readonly string[];
+}
+
+export interface ReviewManifest {
+  readonly format: typeof REVIEW_PACKAGE_FORMAT;
+  readonly version: number;
+  readonly title: string;
+  /** ISO timestamp. */
+  readonly createdAt: string;
+  readonly generator: { readonly app: string; readonly version: string; readonly commit: string };
+  /** Author-supplied project details, shown as written. */
+  readonly project: Readonly<Record<string, string>>;
+  readonly session: string | null;
+  readonly reports: readonly string[];
+  readonly sources: readonly ReviewSource[];
+  readonly views: readonly ReviewView[];
+  readonly findings: readonly ReviewFinding[];
+  readonly artifacts: readonly ReviewArtifact[];
+}
+
+export type ManifestResult = { readonly ok: true; readonly manifest: ReviewManifest } | { readonly ok: false; readonly problems: readonly string[] };
+
+const SHA256 = /^[0-9a-f]{64}$/;
+const PROJECT_KEYS = 20;
+const TEXT_MAX = 2000;
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown, max = TEXT_MAX): v is string => typeof v === 'string' && v.length <= max;
+const strArr = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => str(x));
+
+/**
+ * Check a parsed `review.json` against the archive directory. Returns the
+ * typed manifest, or every problem found so the message can name them.
+ */
+export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): ManifestResult {
+  const problems: string[] = [];
+  const fail = (p: string) => problems.push(p);
+  if (!isObj(raw) || raw.format !== REVIEW_PACKAGE_FORMAT) return { ok: false, problems: ['This is not an OLV review package.'] };
+  if (typeof raw.version !== 'number' || !Number.isInteger(raw.version)) return { ok: false, problems: ['The package has no format version.'] };
+  if (raw.version > REVIEW_PACKAGE_VERSION) {
+    return { ok: false, problems: [`The package was made by a newer OLV (format ${raw.version}); this version reads format ${REVIEW_PACKAGE_VERSION}.`] };
+  }
+  if (raw.version < 1) return { ok: false, problems: ['The package format version is not valid.'] };
+
+  if (!str(raw.title, 300)) fail('The package title is missing.');
+  if (!str(raw.createdAt, 40) || Number.isNaN(Date.parse(raw.createdAt))) fail('The creation time is missing or not a date.');
+  const gen = raw.generator;
+  if (!isObj(gen) || !str(gen.app, 100) || !str(gen.version, 40) || !str(gen.commit, 64)) fail('The generator record is missing.');
+  const project: Record<string, string> = {};
+  if (raw.project !== undefined) {
+    if (!isObj(raw.project) || Object.keys(raw.project).length > PROJECT_KEYS) fail('The project details are not valid.');
+    else for (const [k, v] of Object.entries(raw.project)) {
+      if (str(k, 100) && str(v)) project[k] = v;
+      else fail(`The project detail "${k.slice(0, 100)}" is not text.`);
+    }
+  }
+
+  // Artifacts: every listed file is in the archive with the listed size, and
+  // every file in the archive other than the manifest is listed.
+  const members = new Map(dir.map((e) => [e.name, e]));
+  const artifacts: ReviewArtifact[] = [];
+  const listed = new Set<string>();
+  if (!Array.isArray(raw.artifacts)) fail('The artifact list is missing.');
+  else for (const a of raw.artifacts) {
+    if (!isObj(a) || !str(a.path, 500) || !str(a.type, 40) || !str(a.mediaType, 100) || typeof a.bytes !== 'number' || !str(a.sha256, 64)) {
+      fail('An artifact record is incomplete.');
+      continue;
+    }
+    if (unsafeEntryName(a.path) || a.path === REVIEW_MANIFEST_PATH) {
+      fail(`The artifact path "${a.path}" is not allowed.`);
+      continue;
+    }
+    if (!['session', 'report', 'thumbnail', 'attachment', 'comparison', 'source'].includes(a.type)) {
+      fail(`"${a.path}" has an unknown type.`);
+      continue;
+    }
+    if (!SHA256.test(a.sha256)) fail(`"${a.path}" has no valid SHA-256.`);
+    if (listed.has(a.path)) fail(`"${a.path}" is listed twice.`);
+    listed.add(a.path);
+    const member = members.get(a.path);
+    if (!member) fail(`"${a.path}" is listed but missing from the package.`);
+    else if (member.size !== a.bytes) fail(`"${a.path}" has a different size from the one listed.`);
+    artifacts.push({ path: a.path, type: a.type as ReviewArtifactType, mediaType: a.mediaType, bytes: a.bytes, sha256: a.sha256 });
+  }
+  for (const name of members.keys()) {
+    if (name !== REVIEW_MANIFEST_PATH && !listed.has(name)) fail(`"${name}" is in the package but not listed.`);
+  }
+  const typeOf = new Map(artifacts.map((a) => [a.path, a.type]));
+  const needs = (path: unknown, type: ReviewArtifactType, what: string): path is string => {
+    if (!str(path, 500) || typeOf.get(path) !== type) {
+      fail(`${what} does not point to a packaged ${type}.`);
+      return false;
+    }
+    return true;
+  };
+
+  let session: string | null = null;
+  if (raw.session !== null && raw.session !== undefined && needs(raw.session, 'session', 'The session entry')) session = raw.session;
+  const reports: string[] = [];
+  if (!strArr(raw.reports)) fail('The report list is missing.');
+  else for (const r of raw.reports) if (needs(r, 'report', `Report "${r}"`)) reports.push(r);
+
+  const sources: ReviewSource[] = [];
+  const sourceIds = new Set<string>();
+  if (!Array.isArray(raw.sources)) fail('The source list is missing.');
+  else for (const s of raw.sources) {
+    if (!isObj(s) || !str(s.id, 100) || !str(s.name, 500) || !(s.sha256 === null || str(s.sha256, 64))) {
+      fail('A source record is incomplete.');
+      continue;
+    }
+    if (sourceIds.has(s.id)) fail(`Source "${s.id}" is listed twice.`);
+    sourceIds.add(s.id);
+    if (s.sha256 !== null && !SHA256.test(s.sha256)) fail(`Source "${s.name}" has no valid SHA-256.`);
+    if (s.sha256 === null && !str(s.sha256Note)) fail(`Source "${s.name}" has no SHA-256 and no reason for it.`);
+    if (s.path !== undefined) needs(s.path, 'source', `Source "${s.name}"`);
+    const remote = isObj(s.remote) && str(s.remote.address) && str(s.remote.headFingerprint) ? (s.remote as unknown as RemoteIdentity) : undefined;
+    sources.push({
+      id: s.id,
+      name: s.name,
+      sha256: s.sha256,
+      ...(str(s.sha256Note) ? { sha256Note: s.sha256Note } : {}),
+      ...(remote ? { remote } : {}),
+      ...(typeof s.pointCount === 'number' && Number.isFinite(s.pointCount) ? { pointCount: s.pointCount } : {}),
+      ...(str(s.crs, 200) ? { crs: s.crs } : {}),
+      ...(str(s.path, 500) ? { path: s.path } : {}),
+    });
+  }
+
+  const views: ReviewView[] = [];
+  const viewIds = new Set<string>();
+  if (!Array.isArray(raw.views)) fail('The view list is missing.');
+  else for (const v of raw.views) {
+    if (!isObj(v) || !str(v.id, 100) || !str(v.title, 300) || !strArr(v.sourceIds)) {
+      fail('A saved view record is incomplete.');
+      continue;
+    }
+    if (viewIds.has(v.id)) fail(`View "${v.id}" is listed twice.`);
+    viewIds.add(v.id);
+    for (const id of v.sourceIds) if (!sourceIds.has(id)) fail(`View "${v.title}" names an unknown source.`);
+    if (v.thumbnail !== undefined) needs(v.thumbnail, 'thumbnail', `The thumbnail of view "${v.title}"`);
+    views.push({ id: v.id, title: v.title, sourceIds: v.sourceIds, ...(str(v.thumbnail, 500) ? { thumbnail: v.thumbnail } : {}) });
+  }
+
+  const findings: ReviewFinding[] = [];
+  const findingIds = new Set<string>();
+  if (!Array.isArray(raw.findings)) fail('The finding list is missing.');
+  else for (const f of raw.findings) {
+    if (!isObj(f) || !str(f.id, 100) || !str(f.title, 300)) {
+      fail('A finding record is incomplete.');
+      continue;
+    }
+    if (findingIds.has(f.id)) fail(`Finding "${f.id}" is listed twice.`);
+    findingIds.add(f.id);
+    if (f.sourceId !== undefined && !(str(f.sourceId, 100) && sourceIds.has(f.sourceId))) fail(`Finding "${f.title}" names an unknown source.`);
+    if (f.viewId !== undefined && !(str(f.viewId, 100) && viewIds.has(f.viewId))) fail(`Finding "${f.title}" names an unknown view.`);
+    if (f.thumbnail !== undefined) needs(f.thumbnail, 'thumbnail', `The thumbnail of finding "${f.title}"`);
+    const attachments = f.attachments === undefined ? [] : f.attachments;
+    if (!strArr(attachments)) fail(`Finding "${f.title}" has an invalid attachment list.`);
+    else for (const a of attachments) needs(a, 'attachment', `Attachment "${a}" of finding "${f.title}"`);
+    findings.push({
+      id: f.id,
+      title: f.title,
+      ...(str(f.sourceId, 100) ? { sourceId: f.sourceId } : {}),
+      ...(str(f.viewId, 100) ? { viewId: f.viewId } : {}),
+      ...(str(f.thumbnail, 500) ? { thumbnail: f.thumbnail } : {}),
+      attachments: strArr(attachments) ? attachments : [],
+    });
+  }
+
+  if (problems.length > 0) return { ok: false, problems };
+  return {
+    ok: true,
+    manifest: {
+      format: REVIEW_PACKAGE_FORMAT,
+      version: raw.version,
+      title: raw.title as string,
+      createdAt: raw.createdAt as string,
+      generator: { app: (gen as Record<string, string>).app!, version: (gen as Record<string, string>).version!, commit: (gen as Record<string, string>).commit! },
+      project,
+      session,
+      reports,
+      sources,
+      views,
+      findings,
+      artifacts,
+    },
+  };
+}
