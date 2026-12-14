@@ -122,7 +122,7 @@ export function contributeExportActions(deps: ExportActionDeps): Action[] {
       title: actionTitle('review.create'),
       section: 'Export',
       hint: 'Package findings, saved views, the report and files for someone to review.',
-      keywords: ['review', 'package', 'olvreview', 'share', 'handoff', 'findings', 'zip', 'deliverable'],
+      keywords: ['review', 'package', 'olvreview', 'share', 'send', 'findings', 'zip', 'deliverable'],
       run: () => {
         void deps.createReviewPackage?.();
       },

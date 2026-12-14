@@ -30,7 +30,7 @@ describe('attachmentSlug', () => {
     expect(attachmentSlug('Grieta – muro norte.png')).toBe('grieta-muro-norte');
     expect(attachmentSlug('Ñandú.JPG')).toBe('nandu');
     expect(attachmentSlug('日本.pdf')).toBe('file');
-    expect(attachmentSlug('SL_Spring2026_classified_projected_clipped_1-technical-report.pdf')).toBe('sl-spring2026-classified-projected-clipped-1-technical');
+    expect(attachmentSlug('North_quarry_2026_classified_projected_clipped_2-technical-report.pdf')).toBe('north-quarry-2026-classified-projected-clipped-2-technical');
     expect(attachmentSlug(`${'a'.repeat(70)}.pdf`)).toBe('a'.repeat(60));
   });
 });

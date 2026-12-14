@@ -6,6 +6,7 @@
  * coordinate system is geographic, or for a Y-up scan.
  */
 import { triggerDownload } from '../io/download';
+import { UNIT_FACTORS } from '../units/units';
 import { checkpointResultsCsv, sampleCheckpoints, summariseCheckpoints } from '../validation/checkpointTerrain';
 import { openCheckpointDialog } from '../ui/checkpointDialog';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
@@ -32,8 +33,8 @@ export interface CheckpointShell {
 export function unitSymbol(toMetres: number | null): string | null {
   if (toMetres === null) return null;
   if (Math.abs(toMetres - 1) < 1e-12) return 'm';
-  if (Math.abs(toMetres - 0.3048) < 1e-12) return 'ft';
-  if (Math.abs(toMetres - 1200 / 3937) < 1e-12) return 'ftUS';
+  if (Math.abs(toMetres - UNIT_FACTORS.M_PER_FT) < 1e-12) return 'ft';
+  if (Math.abs(toMetres - UNIT_FACTORS.M_PER_US_FT) < 1e-12) return 'ftUS';
   return null;
 }
 

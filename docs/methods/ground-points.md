@@ -50,6 +50,8 @@ When two returns have equal `d`, the one with the lower record index (position i
 
 An empty cell has no row. No value is interpolated.
 
+One export keeps at most 10,000,000 rows. A spacing that would keep more is refused.
+
 ## Row order
 
 Rows are written by cell row `j` ascending, then cell column `i` ascending.
