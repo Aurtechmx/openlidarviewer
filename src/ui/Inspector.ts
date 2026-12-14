@@ -588,6 +588,8 @@ export class Inspector {
   private readonly _sheetHead!: HTMLElement;
   private readonly _cb: InspectorCallbacks;
   private readonly _layers = el('div', { className: 'olv-layers' });
+  /** Holds the image layer's row, below the scan rows. */
+  readonly imageLayerSlot = el('div', { className: 'olv-image-layers' });
   private readonly _chips = el('div', { className: 'olv-chips' });
   /**
    * Visible reason shown below the colour-mode rail while the analysis-gated
@@ -1171,6 +1173,7 @@ export class Inspector {
     // whether or not any group exists yet.
     this._layersSection.insertBefore(this._groupBar, this._layers);
     this._layersSection.insertBefore(this._groupLoadError, this._layers);
+    this._layersSection.append(this.imageLayerSlot);
     // Height percentile-trim row, mounted inside "Color by" beneath the chip
     // rail and shown only while colouring BY elevation. It clips the top/bottom
     // N% of heights from the COLOUR RAMP so tall outliers (a bird, a mast) don't

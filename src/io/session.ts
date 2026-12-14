@@ -42,6 +42,7 @@ import type { MeasurementTrust, TrustGrade } from '../render/measure/measurement
 import type { Annotation, SavedCameraState, Vec3Object } from '../render/annotate/types';
 import { freshAnnotationId, isAnnotationType } from '../render/annotate/types';
 import { parseIssueDetails } from '../render/annotate/issueWorkflow';
+import { parseAttachmentRefs } from '../model/annotationAttachments';
 import type { ColorMode } from '../render/colorModes';
 import type { PointSizeMode } from '../render/pointStyle';
 import type { CrsKind, ResolvedCrs } from '../geo/CoordinateTypes';
@@ -2210,6 +2211,9 @@ function parseAnnotations(v: unknown): Annotation[] {
     // failing the import; a block that is not an object is treated as absent.
     const issue = parseIssueDetails(item.issue);
     if (issue) annotation.issue = issue;
+    // Attachment references only; the bytes are not part of a session file.
+    const attachments = parseAttachmentRefs(item.attachments);
+    if (attachments.length > 0) annotation.attachments = attachments;
     out.push(annotation);
   }
   return out;

@@ -67,6 +67,8 @@ export interface NavBarWiring {
   readonly applyCameraPreset: (name: CameraPresetName) => boolean;
   /** Frame all: an oblique overview, so Plan View no longer holds. */
   readonly frameAll: () => void;
+  /** Frame a scene-space box: straight down while Plan View holds, otherwise the oblique fit; Plan View hears either. */
+  readonly frameBox: (min: readonly [number, number, number], max: readonly [number, number, number]) => void;
   /** Frame all already ran inside the viewer (its R key); tell Plan View. */
   readonly noteFrameAll: () => void;
   /**
@@ -158,6 +160,17 @@ export function createNavBarWiring(deps: NavBarWiringDeps): NavBarWiring {
     noteFrameAll();
   };
 
+  const frameBox = (min: readonly [number, number, number], max: readonly [number, number, number]): void => {
+    const v = deps.getViewer();
+    if (!v) return;
+    if (plan?.active) {
+      if (v.setCameraPreset('top', { min, max })) plan.noteCameraPreset('top');
+      return;
+    }
+    v.frameExtent(min, max);
+    noteFrameAll();
+  };
+
   const pressFrameAll = (): void => {
     frameAll();
     deps.capture?.({ type: 'frame-all' });
@@ -207,6 +220,7 @@ export function createNavBarWiring(deps: NavBarWiringDeps): NavBarWiring {
     setOrthographic,
     applyCameraPreset,
     frameAll,
+    frameBox,
     noteFrameAll: () => {
       noteFrameAll();
       deps.capture?.({ type: 'frame-all' });

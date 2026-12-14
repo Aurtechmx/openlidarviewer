@@ -28,8 +28,10 @@ import type { WorkOwnership } from '../../model/workOwnership';
 import type { AnnotationGeoref } from './pickGeoref';
 import { AnnotationOverlay } from './AnnotationOverlay';
 import type { AnnotationEditor } from '../../ui/AnnotationEditor';
-import { loadAnnotationEditor } from '../../lazyChunks';
+import { loadAnnotationEditor, loadAttachmentViewer } from '../../lazyChunks';
 import { el } from '../../ui/dom';
+import { AttachmentRefusal, AttachmentStore, describeAttachment, type AttachmentRef } from '../../model/annotationAttachments';
+import type { AttachmentRowSource } from '../../ui/annotationAttachmentRow';
 
 /** A measurement the annotation editor can offer to link against. */
 export interface MeasurementRef {
@@ -93,6 +95,8 @@ export class AnnotationController {
   private _editingId: string | null = null;
   private _editorLoad: Promise<AnnotationEditor> | null = null;
   private readonly _editorSlot: HTMLElement = el('div', { className: 'olv-hidden' });
+  /** Bytes of attached files, by SHA-256, for this document. Cleared on reset. */
+  readonly attachments = new AttachmentStore();
   private _disposed = false;
   private readonly _hint: HTMLElement;
   private readonly _hintText: HTMLElement;
@@ -311,6 +315,7 @@ export class AnnotationController {
       positionNote: georef ? null : VIEWER_FRAME_ONLY,
       showCamera: cameraState !== undefined,
       measurements: this._measurements(),
+      attachments: this._attachmentSource([]),
       onSave: (fields) => {
         if (georef?.pickedCloud !== undefined && this._isLoaded && !this._isLoaded(georef.pickedCloud)) {
           this._setHint('The scan this point was picked on was closed, so the annotation was not saved');
@@ -331,6 +336,7 @@ export class AnnotationController {
               }
             : {}),
           ...(fields.captureCamera && cameraState ? { cameraState } : {}),
+          ...(fields.attachments && fields.attachments.length > 0 ? { attachments: fields.attachments } : {}),
           ...(fields.linkedMeasurementId
             ? { linkedMeasurementId: fields.linkedMeasurementId }
             : {}),
@@ -485,8 +491,9 @@ export class AnnotationController {
         issue: a.issue ?? null,
       },
       measurements: this._measurements(),
+      attachments: this._attachmentSource(a.attachments ?? []),
       onSave: (fields) => {
-        const edit = { title: fields.title, note: fields.note, type: fields.type, linkedMeasurementId: fields.linkedMeasurementId };
+        const edit = { title: fields.title, note: fields.note, type: fields.type, linkedMeasurementId: fields.linkedMeasurementId, ...(fields.attachments ? { attachments: fields.attachments } : {}) };
         const now = this.get(id);
         // A Save that changed nothing is no edit: no undo step, no new edit time.
         if (now && sameAnnotation(now, fields.issue ? attachIssue(editAnnotation(now, edit), fields.issue) : editAnnotation(now, edit))) return;
@@ -755,11 +762,34 @@ export class AnnotationController {
   reset(): void {
     this.resetHistory();
     this.closeEditor();
+    this.attachments.clear();
     if (this._annotations.length === 0) return;
     this._annotations = [];
     this._selectedId = null;
     this._sync();
     this._emit();
+  }
+
+  /** The card's Attachments row: files are checked, kept by SHA-256, and listed by reference. */
+  private _attachmentSource(list: readonly AttachmentRef[]): AttachmentRowSource {
+    return {
+      list,
+      add: async (file) => {
+        try {
+          const ref = await describeAttachment(file, file.name);
+          this.attachments.put(ref, file);
+          return ref;
+        } catch (e) {
+          return e instanceof AttachmentRefusal ? e.message : `${file.name} could not be attached.`;
+        }
+      },
+      held: (ref) => this.attachments.has(ref),
+      open: (ref) => {
+        const blob = this.attachments.get(ref);
+        if (!blob) return;
+        void loadAttachmentViewer().then((m) => m.openAttachmentBlob(ref.name, ref.mediaType, blob), () => this._setHint(`${ref.name} could not be opened.`));
+      },
+    };
   }
 
   /** Forget the undo and redo history; the annotations stay. */

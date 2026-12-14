@@ -63,6 +63,9 @@ export interface ActionRegistryDeps {
   /** Show the start screen's Open from URL field or public dataset picker. */
   openStartControl: (kind: 'url' | 'catalog') => void;
   exportReport: () => void | Promise<void>;
+  createReviewPackage?: () => unknown;
+  exportGroundPoints?: () => unknown;
+  checkpointCompare?: () => void;
   terrainAnalysisEntry: TerrainAnalysisEntryDeps;
   observatoryEntry: ObservatoryEntryDeps;
   runFillUnclassified: () => Promise<void>;
@@ -129,6 +132,7 @@ export function buildActionRegistry(deps: ActionRegistryDeps): Action[] {
     buildCurrentStoryInputs: deps.buildCurrentStoryInputs,
     showLassoToast: { show: deps.showLassoToast },
     hasScan: deps.hasScan,
+    ...(deps.checkpointCompare ? { checkpointCompare: deps.checkpointCompare } : {}),
   });
   const exports_ = contributeExportActions({
     saveSnapshot: deps.saveSnapshot,
@@ -138,6 +142,8 @@ export function buildActionRegistry(deps: ActionRegistryDeps): Action[] {
     openScan: deps.openScan,
     openStartControl: deps.openStartControl,
     exportReport: deps.exportReport,
+    ...(deps.createReviewPackage ? { createReviewPackage: deps.createReviewPackage } : {}),
+    ...(deps.exportGroundPoints ? { exportGroundPoints: deps.exportGroundPoints } : {}),
     buildCurrentStoryInputs: deps.buildCurrentStoryInputs,
     showLassoToast: deps.showLassoToast,
     hasScan: deps.hasScan,

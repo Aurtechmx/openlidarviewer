@@ -98,71 +98,15 @@ import { isGeographicEpsg } from '../convert/epsg';
 import type { ProgressUpdate } from './loadProgress';
 import { mixedSelection, readXyzSelectionLine, repeatedRows, selectionRows, type InheritedSelection, type SelectionRows } from './olvSelection';
 import { CLASS_ORIGIN_UNKNOWN_NOTE } from '../export/clearedClassNote';
+import { semicolonSeparated, splitCsv, splitTabs, splitWhitespace, unquote } from './delimitedText';
 
 /** Field separators that keep field positions. Null: runs of whitespace. */
 type Separator = ',' | ';' | '\t' | null;
-
-/** Split a line on single commas (or semicolons), keeping empty fields and honouring double quotes. */
-function splitCsv(line: string, sep: ',' | ';' = ','): string[] {
-  if (!line.includes('"')) return line.split(sep).map((f) => f.trim());
-  const out: string[] = [];
-  let field = '';
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (quoted) {
-      if (ch === '"' && line[i + 1] === '"') { field += '"'; i++; }
-      else if (ch === '"') quoted = false;
-      else field += ch;
-    } else if (ch === '"') {
-      quoted = true;
-    } else if (ch === sep) {
-      out.push(field.trim());
-      field = '';
-    } else {
-      field += ch;
-    }
-  }
-  out.push(field.trim());
-  return out;
-}
-
-/** Split a whitespace-delimited line into its values. */
-function splitWhitespace(line: string): string[] {
-  return line.split(/\s+/).filter((t) => t.length > 0);
-}
-
-/** Split a line on single tabs, keeping empty fields. Trailing empty fields are dropped. */
-function splitTabs(line: string): string[] {
-  const out = line.split('\t').map((f) => f.trim());
-  while (out.length > 0 && out[out.length - 1] === '') out.pop();
-  return out;
-}
-
-/**
- * True when a line is a semicolon-separated record or header: two or more
- * semicolons, no comma, and a first field that is one value or a name. A
- * whitespace record whose last column holds semicolons (`1 2 3 a;b;c`) is not.
- */
-function semicolonSeparated(line: string): boolean {
-  if (line.includes(',') || line.startsWith(';')) return false;
-  const parts = line.split(';');
-  if (parts.length < 3) return false;
-  const first = parts[0]!.trim();
-  return !/\s/.test(first) || !/^[-+.\d]/.test(first);
-}
 
 /** Split a line of fields by its separator. */
 function splitBy(line: string, sep: Separator): string[] {
   if (sep === ',' || sep === ';') return splitCsv(line, sep);
   return sep === '\t' ? splitTabs(line) : splitWhitespace(line);
-}
-
-/** A column name without the quotes around it. */
-function unquote(raw: string): string {
-  const s = raw.trim();
-  const q = /^(["'])(.*)\1$/.exec(s);
-  return q ? q[2]!.trim() : s;
 }
 
 /**

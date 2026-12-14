@@ -15,6 +15,7 @@ import type { NavMode } from '../NavController';
 import type { WorkOwnership } from '../../model/workOwnership';
 import type { SourceRecord } from '../../model/sourceRecord';
 import type { IssueDetails } from './issueWorkflow';
+import type { AttachmentRef } from '../../model/annotationAttachments';
 
 /** The four annotation categories — each drives a distinct marker style. */
 export type AnnotationType = 'note' | 'info' | 'warning' | 'issue';
@@ -134,6 +135,12 @@ export interface Annotation {
    * status it was never given.
    */
   issue?: IssueDetails;
+  /**
+   * Photos and PDFs attached to this annotation, as references (see
+   * `model/annotationAttachments.ts`). The bytes are held for the session and carried
+   * in a review package, not in the session file. Absent means none.
+   */
+  attachments?: AttachmentRef[];
 }
 
 /** Type guard for a valid {@link AnnotationType}. */
@@ -184,6 +191,7 @@ export interface NewAnnotation {
   crs?: string;
   cameraState?: SavedCameraState;
   linkedMeasurementId?: string;
+  attachments?: readonly AttachmentRef[];
 }
 
 /**
@@ -207,6 +215,7 @@ export function createAnnotation(input: NewAnnotation, now: number = Date.now())
   if (input.crs) a.crs = input.crs;
   if (input.cameraState) a.cameraState = input.cameraState;
   if (input.linkedMeasurementId) a.linkedMeasurementId = input.linkedMeasurementId;
+  if (input.attachments && input.attachments.length > 0) a.attachments = input.attachments.map((r) => ({ ...r }));
   return a;
 }
 
@@ -217,6 +226,8 @@ export interface AnnotationEdit {
   type?: AnnotationType;
   /** A measurement id to link, or `null` to clear an existing link. */
   linkedMeasurementId?: string | null;
+  /** The full attachment list after the edit; an empty list removes them all. */
+  attachments?: readonly AttachmentRef[];
 }
 
 /**
@@ -244,6 +255,10 @@ export function editAnnotation(
   if (edit.linkedMeasurementId !== undefined) {
     if (edit.linkedMeasurementId === null) delete next.linkedMeasurementId;
     else next.linkedMeasurementId = edit.linkedMeasurementId;
+  }
+  if (edit.attachments !== undefined) {
+    if (edit.attachments.length === 0) delete next.attachments;
+    else next.attachments = [...edit.attachments];
   }
   return next;
 }

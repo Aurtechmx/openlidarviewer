@@ -252,13 +252,6 @@
       "review": "2027-08-27"
     },
     {
-      "path": "src/validation/checkpointAccuracy.ts",
-      "status": "validation-only",
-      "why": "Statistics over independent checkpoints, with the leakage refusal. Consumed by the field-study tests and scripts/verify-field-study.mjs.",
-      "graduation": "None. This module produces or checks evidence and must stay out of the application graph. If production ever reaches it, that is the defect, not the fix.",
-      "review": "2027-08-27"
-    },
-    {
       "path": "src/validation/classificationAgreement.ts",
       "status": "validation-only",
       "why": "Label-agreement statistics for ground filtering, consumed by the classification and PDAL agreement tests and scripts/verify-ground-filter-metrics.mjs.",

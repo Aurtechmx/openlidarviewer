@@ -1,0 +1,155 @@
+/**
+ * reviewPanel.test.ts: the review package side panel.
+ *
+ * Findings show their note, figure and caveats before any scan is open. A
+ * saved view opens only after the findings are restored, and never on a scan
+ * whose SHA-256 differs from the package. A changed file is named and not
+ * shown. The author's preview offers no actions that would change the
+ * author's own session. An unquantified comparison says so.
+ */
+import { describe, it, expect, beforeAll } from 'vitest';
+import { FakeEl, findContaining } from './support/measurePanelDom';
+import type { ReviewManifest } from '../src/review/packageManifest';
+import type { ComparisonSummary } from '../src/review/packageComparison';
+
+beforeAll(() => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  g.document = { createElement: (tag: string) => new FakeEl(tag), createElementNS: (_ns: string, tag: string) => new FakeEl(tag) };
+  g.HTMLInputElement = class HTMLInputElement {};
+  g.HTMLAnchorElement = class HTMLAnchorElement {};
+  g.URL = Object.assign(URL, { revokeObjectURL: () => {} });
+});
+
+const sha = (c: string) => c.repeat(64);
+
+function manifest(extra: Partial<ReviewManifest> = {}): ReviewManifest {
+  return {
+    format: 'olv-review-package',
+    version: 1,
+    title: 'North wall',
+    createdAt: '2026-12-14T10:00:00.000Z',
+    generator: { app: 'OpenLiDARViewer', version: '0.7.3', commit: 'abcdef1234567' },
+    project: { 'Prepared by': 'Survey team' },
+    session: 'session/review.olvsession',
+    reports: ['report/scan-report.pdf'],
+    sources: [{ id: 'L1', name: 'north.laz', sha256: sha('a') }],
+    views: [{ id: 'v1', title: 'Crack', sourceIds: ['L1'], sessionView: 0 }],
+    findings: [
+      {
+        id: 'a1',
+        title: 'Crack',
+        sourceId: 'L1',
+        viewId: 'v1',
+        note: 'Runs along the joint.',
+        measurement: { label: 'Crack length', value: 2.04, unit: 'm', sigma: 0.03, caveats: ['Support grade: Good'] },
+        attachments: ['attachments/photo.png'],
+      },
+    ],
+    artifacts: [
+      { path: 'session/review.olvsession', type: 'session', mediaType: 'application/json', bytes: 10, sha256: sha('b') },
+      { path: 'report/scan-report.pdf', type: 'report', mediaType: 'application/pdf', bytes: 10, sha256: sha('c'), name: 'scan-report.pdf' },
+      { path: 'attachments/photo.png', type: 'attachment', mediaType: 'image/png', bytes: 10, sha256: sha('d'), name: 'photo.png' },
+    ],
+    ...extra,
+  };
+}
+
+async function make(opts: { mode?: 'preview' | 'review'; failed?: { path: string; message: string }[]; comparison?: ComparisonSummary | null; m?: ReviewManifest } = {}) {
+  const { createReviewPanel } = await import('../src/ui/reviewPanel');
+  const calls: string[] = [];
+  const p = createReviewPanel({
+    manifest: opts.m ?? manifest(),
+    fileName: 'north.olvreview',
+    mode: opts.mode ?? 'review',
+    failedFiles: opts.failed ?? [],
+    comparison: opts.comparison ?? null,
+    imageUrl: async () => null,
+    openArtifact: (path) => calls.push(`open ${path}`),
+    openIncludedScan: (id) => calls.push(`scan ${id}`),
+    checkMyCopy: (id) => calls.push(`copy ${id}`),
+    restoreFindings: () => calls.push('restore'),
+    openSavedView: (v, f) => calls.push(`view ${v} ${f}`),
+    ...(opts.mode === 'preview' ? { download: () => calls.push('download') } : {}),
+    onClose: () => calls.push('close'),
+  });
+  const root = p.element as unknown as FakeEl;
+  const buttons = () => root.querySelectorAll('button');
+  const button = (text: string) => buttons().find((b) => b.textContent === text);
+  return { p, root, calls, button, buttons };
+}
+
+describe('review panel', () => {
+  it('shows each finding before a scan is open, and opens its view only after restore on a matching scan', async () => {
+    const { p, root, calls, button } = await make();
+    expect(findContaining(root, 'All 3 files match the SHA-256 recorded')).toBeTruthy();
+    expect(findContaining(root, 'Runs along the joint.')).toBeTruthy();
+    expect(findContaining(root, 'Crack length: 2.040 m ± 0.030 m (1σ)')).toBeTruthy();
+    expect(findContaining(root, 'Support grade: Good')).toBeTruthy();
+    const view = button('Open saved view')!;
+    expect(view.disabled).toBe(true);
+    expect(findContaining(root, 'Opens after Restore findings.')).toBeTruthy();
+    p.setRestore('restored');
+    expect(view.disabled).toBe(false);
+    view.click();
+    expect(calls).toContain('view v1 a1');
+    p.setSource('L1', { kind: 'different' });
+    expect(view.disabled).toBe(true);
+    expect(findContaining(root, 'Different file: the SHA-256 does not match the package.')).toBeTruthy();
+    expect(findContaining(root, 'does not match the package, so the view is not opened')).toBeTruthy();
+    p.setSource('L1', { kind: 'unchecked', reason: 'the package records no whole-file SHA-256 for north.laz.' });
+    expect(findContaining(root, 'Its scan was opened without a hash check.')).toBeTruthy();
+  });
+
+  it('names a changed file and does not offer it', async () => {
+    const { root, button } = await make({ failed: [{ path: 'attachments/photo.png', message: '"attachments/photo.png" does not match its recorded SHA-256.' }] });
+    expect(findContaining(root, '2 of 3 files match their recorded SHA-256')).toBeTruthy();
+    expect(findContaining(root, 'photo.png (changed, not shown)')).toBeTruthy();
+    expect(button('photo.png')).toBeUndefined();
+    expect(button('Open scan-report.pdf')).toBeTruthy();
+  });
+
+  it('names attachments the package does not carry', async () => {
+    const base = manifest();
+    const m = { ...base, findings: [{ ...base.findings[0]!, attachmentsLeftOut: ['site photo.jpg', 'field note.pdf'] }] };
+    const { root } = await make({ m });
+    expect(findContaining(root, 'Attached but not in the package: site photo.jpg, field note.pdf.')).toBeTruthy();
+  });
+
+  it('offers no scan, restore or view actions in the author preview, and offers the download', async () => {
+    const { root, calls, button } = await make({ mode: 'preview' });
+    expect((button('Restore findings') as unknown as { hidden: boolean }).hidden).toBe(true);
+    expect(button('Open saved view')).toBeUndefined();
+    expect(button('Open my copy')).toBeUndefined();
+    expect(findContaining(root, 'The recipient opens their own copy')).toBeTruthy();
+    expect(findContaining(root, 'Saved view: Crack')).toBeTruthy();
+    button('Download package')!.click();
+    expect(calls).toContain('download');
+  });
+
+  it('states an unquantified comparison and withheld quantities as such', async () => {
+    const comparison: ComparisonSummary = {
+      format: 'olv-review-comparison',
+      version: 1,
+      signConvention: 'Positive values are gains from before to after.',
+      before: { sourceId: 'L1', name: 'north.laz', acquired: '2026-01-10' },
+      after: { sourceId: 'L2', name: 'north-2.laz', acquired: null },
+      coregistered: true,
+      notes: [],
+      levelOfDetection: { valueM: 0.05, basis: 'surface roughness', missingTerms: ['registration'], defaultFloor: false },
+      coverage: { cells: 1000, comparable: 800, comparableFraction: 0.8, comparableAreaM2: 800, cellSizeM: 1 },
+      quantities: null,
+      quantitiesWithheld: 'too few comparable cells',
+      uncertainty: { status: 'unquantified', missingTerms: ['registration'] },
+      changeMap: { path: 'comparison/change.png', legend: [] },
+      differenceRaster: null,
+      beforeViewId: null,
+      afterViewId: null,
+      resultLines: [],
+    };
+    const { root } = await make({ comparison });
+    expect(findContaining(root, 'Uncertainty: Unquantified (missing registration).')).toBeTruthy();
+    expect(findContaining(root, 'Quantities withheld: too few comparable cells')).toBeTruthy();
+    expect(findContaining(root, 'acquisition date not given')).toBeTruthy();
+    expect(findContaining(root, 'The quantities apply to these cells only.')).toBeTruthy();
+  });
+});

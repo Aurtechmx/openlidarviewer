@@ -221,7 +221,7 @@ export function compareLoadedLayers({ inspector, viewer, crsService, digestOf }:
       const crsOf = (c: PointCloud) => resolveLayerCrs(crsService, c), rasterCrs = crsOf(a);
       const grid = { diff: ascDiff, ncols: dtms.cols, nrows: dtms.rows, cellSizeM: dtms.cellSizeM, xllCorner: dtms.before.originH1, yllCorner: dtms.before.originH2 };
       try {
-        inspector.compareDifference.hold({ stem: `${names.before.stem}-to-${names.after.stem}-difference`, ...packageChangeRaster(grid, { crs: rasterCrs, afterCrs: crsOf(b), valueUnit: gridUnitToMetres === 1 ? 'metre' : rasterCrs.linearUnit, beforeScan: names.before.metadata, afterScan: names.after.metadata, beforePoints, afterPoints, levelOfDetection: cmp.levelOfDetection }) });
+        inspector.compareDifference.hold({ comparison: { cmp, horizontalUnitToMetres: gridUnitToMetres, resultLines }, stem: `${names.before.stem}-to-${names.after.stem}-difference`, ...packageChangeRaster(grid, { crs: rasterCrs, afterCrs: crsOf(b), valueUnit: gridUnitToMetres === 1 ? 'metre' : rasterCrs.linearUnit, beforeScan: names.before.metadata, afterScan: names.after.metadata, beforePoints, afterPoints, levelOfDetection: cmp.levelOfDetection }) });
       } catch (err) {
         if (!(err instanceof ChangeRasterRefusal)) throw err;
         inspector.setDifferenceAvailable(false); inspector.setCompareResult([...resultLines, err.message]); return;

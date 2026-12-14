@@ -1,0 +1,158 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://openlidarviewer.org/schemas/ground-points-metadata-1.json",
+  "title": "OLV ground points metadata",
+  "description": "metadata.json written beside ground-points.csv by the ground points export. See docs/methods/ground-points.md.",
+  "type": "object",
+  "required": ["schema", "schemaVersion", "createdAt", "software", "source", "coordinateReference", "selection", "counts", "coordinates", "csv", "limitations"],
+  "properties": {
+    "schema": { "const": "olv-ground-points" },
+    "schemaVersion": { "const": 1 },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "software": {
+      "type": "object",
+      "required": ["app", "version", "commit"],
+      "properties": { "app": { "type": "string" }, "version": { "type": "string" }, "commit": { "type": "string" } }
+    },
+    "source": {
+      "type": "object",
+      "required": ["file", "sha256", "lasVersion", "pointFormat", "declaredRecords", "recordsRead", "readInFull", "scale", "offset"],
+      "properties": {
+        "file": { "type": "string" },
+        "sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+        "sha256Note": { "type": "string" },
+        "lasVersion": { "type": "string" },
+        "pointFormat": { "type": "integer", "minimum": 0, "maximum": 10 },
+        "declaredRecords": { "type": "integer", "minimum": 0 },
+        "recordsRead": { "type": "integer", "minimum": 0 },
+        "readInFull": { "type": "boolean" },
+        "scale": { "$ref": "#/$defs/xyz" },
+        "offset": { "$ref": "#/$defs/xyz" }
+      }
+    },
+    "coordinateReference": {
+      "type": "object",
+      "required": ["horizontal", "horizontalName", "horizontalUnit", "vertical", "heightUnit"],
+      "properties": {
+        "horizontal": { "type": "string", "description": "EPSG:code when the file names one, else the CRS name." },
+        "horizontalName": { "type": "string" },
+        "horizontalUnit": { "type": "string" },
+        "vertical": { "type": "string", "description": "EPSG:code, a datum name, or unknown." },
+        "heightUnit": { "type": "string" }
+      }
+    },
+    "selection": {
+      "type": "object",
+      "required": ["method", "methodVersion", "eligibility", "footprint", "spacing", "gridOrigin", "cellRule", "choice", "tieRule", "rowOrder"],
+      "properties": {
+        "method": { "const": "nearest-return-to-cell-centre" },
+        "methodVersion": { "const": 1 },
+        "eligibility": { "type": "string" },
+        "footprint": {
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["minX", "minY", "maxX", "maxY", "edges"],
+              "properties": {
+                "minX": { "type": "number" },
+                "minY": { "type": "number" },
+                "maxX": { "type": "number" },
+                "maxY": { "type": "number" },
+                "edges": { "type": "string" }
+              }
+            }
+          ]
+        },
+        "spacing": {
+          "type": "object",
+          "required": ["value", "unit", "recordUnits"],
+          "properties": {
+            "value": { "type": "number", "exclusiveMinimum": 0 },
+            "unit": { "type": "string" },
+            "recordUnits": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "minItems": 2, "maxItems": 2 }
+          }
+        },
+        "gridOrigin": {
+          "type": "object",
+          "required": ["survey", "recordUnits"],
+          "properties": {
+            "survey": { "type": "array", "items": { "type": "string" }, "minItems": 2, "maxItems": 2 },
+            "recordUnits": { "type": "array", "items": { "type": "integer" }, "minItems": 2, "maxItems": 2 }
+          }
+        },
+        "cellRule": { "type": "string" },
+        "choice": { "type": "string" },
+        "tieRule": { "type": "string" },
+        "rowOrder": { "type": "string" },
+        "budgetLadder": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["spacing", "cells"],
+            "properties": { "spacing": { "type": "number" }, "cells": { "type": ["integer", "null"], "minimum": 0 }, "moreThan": { "type": "integer", "minimum": 0 } }
+          }
+        }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "required": ["records", "ground", "withheld", "synthetic", "outsideFootprint", "eligible", "selected"],
+      "properties": {
+        "records": { "type": "integer", "minimum": 0 },
+        "ground": { "type": "integer", "minimum": 0 },
+        "withheld": { "type": "integer", "minimum": 0 },
+        "synthetic": { "type": "integer", "minimum": 0 },
+        "outsideFootprint": { "type": "integer", "minimum": 0 },
+        "eligible": { "type": "integer", "minimum": 0 },
+        "selected": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "coordinates": {
+      "type": "object",
+      "required": ["frame", "columns", "decimals", "rounding", "checks"],
+      "properties": {
+        "frame": { "enum": ["survey", "local"] },
+        "columns": { "const": ["x", "y", "z"] },
+        "decimals": { "type": "array", "items": { "type": "integer", "minimum": 0 }, "minItems": 3, "maxItems": 3 },
+        "rounding": { "type": "string" },
+        "localOrigin": { "type": "array", "items": { "type": "string" }, "minItems": 3, "maxItems": 3 },
+        "transform": { "type": "string" },
+        "checks": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "required": ["sourceRecord", "survey"],
+            "properties": {
+              "sourceRecord": { "type": "integer", "minimum": 0 },
+              "survey": { "type": "array", "items": { "type": "string" }, "minItems": 3, "maxItems": 3 },
+              "local": { "type": "array", "items": { "type": "string" }, "minItems": 3, "maxItems": 3 }
+            }
+          }
+        }
+      },
+      "if": { "properties": { "frame": { "const": "local" } } },
+      "then": { "required": ["localOrigin", "transform"] }
+    },
+    "csv": {
+      "type": "object",
+      "required": ["file", "rows", "bytes", "sha256", "encoding", "separator", "decimalMark"],
+      "properties": {
+        "file": { "const": "ground-points.csv" },
+        "rows": { "type": "integer", "minimum": 0 },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "encoding": { "const": "UTF-8" },
+        "separator": { "const": "," },
+        "decimalMark": { "const": "." }
+      }
+    },
+    "limitations": { "type": "array", "items": { "type": "string" } },
+    "attribution": { "type": "string" },
+    "license": { "type": "string" }
+  },
+  "$defs": {
+    "xyz": { "type": "array", "items": { "type": "number" }, "minItems": 3, "maxItems": 3 }
+  }
+}

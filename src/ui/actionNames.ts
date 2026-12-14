@@ -44,6 +44,8 @@ export const OPEN_PUBLIC_DATASET = 'Open public dataset…';
 export const CLOSE_SCAN = 'Close scan';
 export const SAVE_SESSION = 'Save session';
 export const OPEN_SESSION = 'Open session';
+export const CREATE_REVIEW_PACKAGE = 'Create review package';
+export const OPEN_REVIEW_PACKAGE = 'Open review package';
 export const REPORT_PDF = 'Scan report (PDF)';
 
 /**

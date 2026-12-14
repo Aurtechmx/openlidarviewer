@@ -1,0 +1,687 @@
+/**
+ * geotiffRead.ts: read a local GeoTIFF image for display as a map layer.
+ *
+ * Reads classic TIFF and BigTIFF, in either byte order, with strips or tiles,
+ * chunky or planar layout. Supports 8-bit unsigned samples (grey, RGB, palette,
+ * with or without alpha), no compression, LZW and Deflate, and the horizontal
+ * predictor. Other layouts are refused with a reason.
+ *
+ * Georeferencing comes from ModelTransformation, or ModelTiepoint with
+ * ModelPixelScale, and the CRS from the GeoKeys. Transparency comes from an
+ * alpha sample, the GDAL_NODATA tag, or an internal mask. Reduced-resolution
+ * images (overviews) are listed so a caller can decode one within a pixel
+ * budget.
+ *
+ * No DOM. Reads from a Blob in ranges.
+ */
+import { crsFromGeoTiff, type CrsInfo } from './crs';
+
+export class GeoTiffError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'GeoTiffError';
+  }
+}
+
+/** Pixel (column, row) to map (x, y): x = a·col + b·row + c, y = d·col + e·row + f, at pixel corners. */
+export interface Affine {
+  readonly a: number;
+  readonly b: number;
+  readonly c: number;
+  readonly d: number;
+  readonly e: number;
+  readonly f: number;
+}
+
+export interface GeoTiffImageInfo {
+  readonly width: number;
+  readonly height: number;
+  /** IFD index in the file. */
+  readonly ifd: number;
+}
+
+export interface GeoTiffInfo {
+  readonly bigTiff: boolean;
+  readonly width: number;
+  readonly height: number;
+  readonly samplesPerPixel: number;
+  readonly photometric: number;
+  readonly compression: number;
+  readonly hasAlpha: boolean;
+  readonly noData: number | null;
+  readonly hasMask: boolean;
+  /** Pixel corner to map, for the full-resolution image. */
+  readonly transform: Affine | null;
+  /** True when the transform rotates or shears the image. */
+  readonly rotated: boolean;
+  readonly crs: CrsInfo | null;
+  /** Full resolution first, then reduced-resolution images by decreasing size. */
+  readonly images: readonly GeoTiffImageInfo[];
+}
+
+export interface DecodedImage {
+  readonly width: number;
+  readonly height: number;
+  /** RGBA, 4 bytes per pixel, row-major from the top-left. */
+  readonly rgba: Uint8ClampedArray;
+  /** Pixel corner to map for this image's pixels. */
+  readonly transform: Affine | null;
+}
+
+// ── Byte access ─────────────────────────────────────────────────────────────
+
+class Reader {
+  private readonly blob: Blob;
+  constructor(blob: Blob) {
+    this.blob = blob;
+  }
+  get size(): number {
+    return this.blob.size;
+  }
+  async bytes(offset: number, length: number): Promise<Uint8Array> {
+    if (offset < 0 || length < 0 || offset + length > this.blob.size) {
+      throw new GeoTiffError('The file refers to data past its end; it is truncated or damaged.');
+    }
+    return new Uint8Array(await this.blob.slice(offset, offset + length).arrayBuffer());
+  }
+}
+
+const TYPE_SIZE: Record<number, number> = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 16: 8, 17: 8, 18: 8 };
+
+interface Entry {
+  readonly tag: number;
+  readonly type: number;
+  readonly count: number;
+  readonly bytes: Uint8Array;
+}
+
+type Ifd = Map<number, Entry>;
+
+interface Layout {
+  readonly le: boolean;
+  readonly big: boolean;
+}
+
+function readValues(e: Entry, le: boolean): number[] {
+  const v = new DataView(e.bytes.buffer, e.bytes.byteOffset, e.bytes.byteLength);
+  const out: number[] = [];
+  for (let i = 0; i < e.count; i++) {
+    switch (e.type) {
+      case 1:
+      case 7:
+        out.push(v.getUint8(i));
+        break;
+      case 6:
+        out.push(v.getInt8(i));
+        break;
+      case 3:
+        out.push(v.getUint16(i * 2, le));
+        break;
+      case 8:
+        out.push(v.getInt16(i * 2, le));
+        break;
+      case 4:
+        out.push(v.getUint32(i * 4, le));
+        break;
+      case 9:
+        out.push(v.getInt32(i * 4, le));
+        break;
+      case 5:
+        out.push(v.getUint32(i * 8, le) / v.getUint32(i * 8 + 4, le));
+        break;
+      case 10:
+        out.push(v.getInt32(i * 8, le) / v.getInt32(i * 8 + 4, le));
+        break;
+      case 11:
+        out.push(v.getFloat32(i * 4, le));
+        break;
+      case 12:
+        out.push(v.getFloat64(i * 8, le));
+        break;
+      case 16:
+      case 18:
+        out.push(Number(v.getBigUint64(i * 8, le)));
+        break;
+      case 17:
+        out.push(Number(v.getBigInt64(i * 8, le)));
+        break;
+      default:
+        throw new GeoTiffError(`The file uses an unknown TIFF field type ${e.type}.`);
+    }
+  }
+  return out;
+}
+
+const MAX_IFDS = 64;
+const MAX_ENTRIES = 4096;
+const MAX_FIELD_BYTES = 64 * 1024 * 1024;
+
+async function readIfds(r: Reader): Promise<{ layout: Layout; ifds: Ifd[] }> {
+  const head = await r.bytes(0, Math.min(16, r.size));
+  if (head.length < 8) throw new GeoTiffError('The file is too short to be a TIFF.');
+  const order = String.fromCharCode(head[0]!, head[1]!);
+  if (order !== 'II' && order !== 'MM') throw new GeoTiffError('The file is not a TIFF.');
+  const le = order === 'II';
+  const hv = new DataView(head.buffer);
+  const version = hv.getUint16(2, le);
+  let big: boolean;
+  let next: number;
+  if (version === 42) {
+    big = false;
+    next = hv.getUint32(4, le);
+  } else if (version === 43) {
+    if (head.length < 16 || hv.getUint16(4, le) !== 8) throw new GeoTiffError('The BigTIFF header is not valid.');
+    big = true;
+    next = Number(hv.getBigUint64(8, le));
+  } else {
+    throw new GeoTiffError('The file is not a TIFF.');
+  }
+  const ifds: Ifd[] = [];
+  const seen = new Set<number>();
+  while (next !== 0) {
+    if (seen.has(next) || ifds.length >= MAX_IFDS) throw new GeoTiffError('The TIFF directory chain loops or is too long.');
+    seen.add(next);
+    const cntBytes = await r.bytes(next, big ? 8 : 2);
+    const cv = new DataView(cntBytes.buffer);
+    const n = big ? Number(cv.getBigUint64(0, le)) : cv.getUint16(0, le);
+    if (n > MAX_ENTRIES) throw new GeoTiffError('A TIFF directory has too many entries.');
+    const entrySize = big ? 20 : 12;
+    const start = next + (big ? 8 : 2);
+    const block = await r.bytes(start, n * entrySize + (big ? 8 : 4));
+    const bv = new DataView(block.buffer);
+    const ifd: Ifd = new Map();
+    for (let i = 0; i < n; i++) {
+      const p = i * entrySize;
+      const tag = bv.getUint16(p, le);
+      const type = bv.getUint16(p + 2, le);
+      const count = big ? Number(bv.getBigUint64(p + 4, le)) : bv.getUint32(p + 4, le);
+      const size = (TYPE_SIZE[type] ?? 0) * count;
+      if (!TYPE_SIZE[type]) continue;
+      if (size > MAX_FIELD_BYTES) throw new GeoTiffError('A TIFF field is too large.');
+      const inline = big ? 8 : 4;
+      let bytes: Uint8Array;
+      if (size <= inline) bytes = block.slice(p + (big ? 12 : 8), p + (big ? 12 : 8) + size);
+      else {
+        const off = big ? Number(bv.getBigUint64(p + 12, le)) : bv.getUint32(p + 8, le);
+        bytes = await r.bytes(off, size);
+      }
+      ifd.set(tag, { tag, type, count, bytes });
+    }
+    ifds.push(ifd);
+    next = big ? Number(bv.getBigUint64(n * entrySize, le)) : bv.getUint32(n * entrySize, le);
+  }
+  if (ifds.length === 0) throw new GeoTiffError('The TIFF holds no image.');
+  return { layout: { le, big }, ifds };
+}
+
+const T = {
+  NewSubfileType: 254,
+  ImageWidth: 256,
+  ImageLength: 257,
+  BitsPerSample: 258,
+  Compression: 259,
+  Photometric: 262,
+  StripOffsets: 273,
+  SamplesPerPixel: 277,
+  RowsPerStrip: 278,
+  StripByteCounts: 279,
+  PlanarConfig: 284,
+  Predictor: 317,
+  ColorMap: 320,
+  TileWidth: 322,
+  TileLength: 323,
+  TileOffsets: 324,
+  TileByteCounts: 325,
+  ExtraSamples: 338,
+  SampleFormat: 339,
+  ModelPixelScale: 33550,
+  ModelTiepoint: 33922,
+  ModelTransformation: 34264,
+  GeoKeyDirectory: 34735,
+  GeoDoubleParams: 34736,
+  GeoAsciiParams: 34737,
+  GdalNoData: 42113,
+} as const;
+
+function num(ifd: Ifd, tag: number, le: boolean, fallback?: number): number {
+  const e = ifd.get(tag);
+  if (!e) {
+    if (fallback === undefined) throw new GeoTiffError(`The TIFF lacks a required field (${tag}).`);
+    return fallback;
+  }
+  return readValues(e, le)[0]!;
+}
+
+function nums(ifd: Ifd, tag: number, le: boolean): number[] | null {
+  const e = ifd.get(tag);
+  return e ? readValues(e, le) : null;
+}
+
+/** GeoKey arrays re-encoded as little-endian bytes, the layout `crsFromGeoTiff` reads. */
+function leBytes(e: Entry, le: boolean, width: 2 | 8): Uint8Array {
+  if (le) return e.bytes;
+  const vals = readValues(e, le);
+  const out = new Uint8Array(vals.length * width);
+  const v = new DataView(out.buffer);
+  vals.forEach((x, i) => (width === 2 ? v.setUint16(i * 2, x, true) : v.setFloat64(i * 8, x, true)));
+  return out;
+}
+
+function geoKey(ifd: Ifd, le: boolean, key: number): number | null {
+  const keys = nums(ifd, T.GeoKeyDirectory, le);
+  if (!keys) return null;
+  for (let i = 4; i + 3 < keys.length; i += 4) if (keys[i] === key && keys[i + 1] === 0) return keys[i + 3]!;
+  return null;
+}
+
+function transformOf(ifd: Ifd, le: boolean): Affine | null {
+  const m = nums(ifd, T.ModelTransformation, le);
+  let t: Affine | null = null;
+  if (m && m.length >= 16) {
+    t = { a: m[0]!, b: m[1]!, c: m[3]!, d: m[4]!, e: m[5]!, f: m[7]! };
+  } else {
+    const tie = nums(ifd, T.ModelTiepoint, le);
+    const sc = nums(ifd, T.ModelPixelScale, le);
+    if (tie && tie.length >= 6 && sc && sc.length >= 2) {
+      const [i, j, , x, y] = tie as [number, number, number, number, number];
+      t = { a: sc[0]!, b: 0, c: x - i * sc[0]!, d: 0, e: -sc[1]!, f: y + j * sc[1]! };
+    }
+  }
+  if (!t) return null;
+  if (![t.a, t.b, t.c, t.d, t.e, t.f].every(Number.isFinite) || t.a * t.e - t.b * t.d === 0) {
+    throw new GeoTiffError('The image georeferencing is not valid.');
+  }
+  // GTRasterTypeGeoKey 2 = PixelIsPoint: the tie point is a pixel centre.
+  if (geoKey(ifd, le, 1025) === 2) t = { ...t, c: t.c - (t.a + t.b) / 2, f: t.f - (t.d + t.e) / 2 };
+  return t;
+}
+
+interface ImageIfd {
+  readonly ifd: Ifd;
+  readonly index: number;
+  readonly width: number;
+  readonly height: number;
+  readonly kind: 'main' | 'overview' | 'mask' | 'overview-mask' | 'other';
+}
+
+function classify(ifds: Ifd[], le: boolean): ImageIfd[] {
+  return ifds.map((ifd, index) => {
+    const sub = num(ifd, T.NewSubfileType, le, 0);
+    const width = num(ifd, T.ImageWidth, le);
+    const height = num(ifd, T.ImageLength, le);
+    const isMask = (sub & 4) !== 0 && num(ifd, T.Photometric, le, 0) === 4;
+    const reduced = (sub & 1) !== 0;
+    const kind = index === 0 ? 'main' : isMask ? (reduced ? 'overview-mask' : 'mask') : reduced ? 'overview' : 'other';
+    return { ifd, index, width, height, kind };
+  });
+}
+
+/** Read the structure, georeferencing and CRS without decoding pixels. */
+export async function readGeoTiffInfo(blob: Blob): Promise<GeoTiffInfo> {
+  const r = new Reader(blob);
+  const { layout, ifds } = await readIfds(r);
+  const { le, big } = layout;
+  const all = classify(ifds, le);
+  const main = all[0]!;
+  const ifd = main.ifd;
+  checkSupported(ifd, le);
+  const samples = num(ifd, T.SamplesPerPixel, le, 1);
+  const photometric = num(ifd, T.Photometric, le);
+  const extra = nums(ifd, T.ExtraSamples, le) ?? [];
+  const keyEntry = ifd.get(T.GeoKeyDirectory);
+  let crs: CrsInfo | null = null;
+  if (keyEntry) {
+    const ascii = ifd.get(T.GeoAsciiParams)?.bytes ?? null;
+    const dbl = ifd.get(T.GeoDoubleParams);
+    try {
+      crs = crsFromGeoTiff(leBytes(keyEntry, le, 2), ascii, dbl ? leBytes(dbl, le, 8) : null);
+    } catch {
+      crs = null;
+    }
+  }
+  const nd = ifd.get(T.GdalNoData);
+  const noDataText = nd ? new TextDecoder().decode(nd.bytes).replace(/\0+$/, '').trim() : '';
+  const noData = noDataText !== '' && Number.isFinite(Number(noDataText)) ? Number(noDataText) : null;
+  const transform = transformOf(ifd, le);
+  const overviews = all.filter((i) => i.kind === 'overview' && i.width < main.width).sort((a, b) => b.width - a.width);
+  return {
+    bigTiff: big,
+    width: main.width,
+    height: main.height,
+    samplesPerPixel: samples,
+    photometric,
+    compression: num(ifd, T.Compression, le, 1),
+    hasAlpha: extra.some((x) => x === 1 || x === 2),
+    noData,
+    hasMask: all.some((i) => i.kind === 'mask'),
+    transform,
+    rotated: transform !== null && (transform.b !== 0 || transform.d !== 0),
+    crs,
+    images: [main, ...overviews].map((i) => ({ width: i.width, height: i.height, ifd: i.index })),
+  };
+}
+
+function checkSupported(ifd: Ifd, le: boolean): void {
+  const bits = nums(ifd, T.BitsPerSample, le) ?? [1];
+  const fmt = nums(ifd, T.SampleFormat, le) ?? [1];
+  const comp = num(ifd, T.Compression, le, 1);
+  const photometric = num(ifd, T.Photometric, le);
+  const predictor = num(ifd, T.Predictor, le, 1);
+  if (![1, 5, 8, 32946].includes(comp)) {
+    const name = comp === 7 || comp === 6 ? 'JPEG' : comp === 50001 ? 'WebP' : comp === 34887 ? 'LERC' : comp === 50000 ? 'ZSTD' : `method ${comp}`;
+    throw new GeoTiffError(`The image uses ${name} compression; OLV reads uncompressed, LZW and Deflate GeoTIFFs.`);
+  }
+  if (!bits.every((b) => b === 8) || !fmt.every((f) => f === 1)) {
+    throw new GeoTiffError('The image does not use 8-bit unsigned samples; OLV shows 8-bit imagery such as orthomosaics.');
+  }
+  if (![0, 1, 2, 3].includes(photometric)) throw new GeoTiffError(`The image uses colour model ${photometric}, which OLV does not read.`);
+  if (photometric === 3 && !ifd.get(T.ColorMap)) throw new GeoTiffError('The palette image has no colour map.');
+  if (predictor !== 1 && predictor !== 2) throw new GeoTiffError('The image uses a predictor OLV does not read.');
+  // Bound what one block can allocate before any block is read.
+  const spp = num(ifd, T.SamplesPerPixel, le, 1);
+  if (!Number.isInteger(spp) || spp < 1 || spp > 5) throw new GeoTiffError(`The image has ${spp} samples per pixel; OLV reads 1 to 5.`);
+  if (bits.length !== 1 && bits.length !== spp) throw new GeoTiffError('The image lists a sample size for a different number of samples than it has.');
+  if (ifd.get(T.TileWidth)) {
+    const tw = num(ifd, T.TileWidth, le);
+    const th = num(ifd, T.TileLength, le);
+    if (!(tw >= 1 && th >= 1 && tw <= 4096 && th <= 4096)) throw new GeoTiffError('The image uses tiles larger than 4096 pixels, which OLV does not read.');
+  }
+}
+
+// ── Decompression ───────────────────────────────────────────────────────────
+
+/** TIFF LZW (MSB-first codes, early change). */
+export function lzwDecode(input: Uint8Array, expected: number): Uint8Array {
+  const out = new Uint8Array(expected);
+  let op = 0;
+  const prefix = new Int32Array(4096);
+  const suffix = new Uint8Array(4096);
+  const length = new Uint16Array(4096);
+  for (let i = 0; i < 256; i++) {
+    suffix[i] = i;
+    length[i] = 1;
+    prefix[i] = -1;
+  }
+  let next = 258;
+  let width = 9;
+  let bitPos = 0;
+  let old = -1;
+  const totalBits = input.length * 8;
+  const readCode = (): number => {
+    if (bitPos + width > totalBits) return 257;
+    let code = 0;
+    for (let k = 0; k < width; k++) {
+      const bit = (input[(bitPos + k) >> 3]! >> (7 - ((bitPos + k) & 7))) & 1;
+      code = (code << 1) | bit;
+    }
+    bitPos += width;
+    return code;
+  };
+  const write = (code: number): number => {
+    const len = length[code]!;
+    if (op + len > expected) throw new GeoTiffError('An LZW block decodes to more data than expected.');
+    let c = code;
+    for (let k = len - 1; k >= 0; k--) {
+      out[op + k] = suffix[c]!;
+      c = prefix[c]!;
+    }
+    const first = out[op]!;
+    op += len;
+    return first;
+  };
+  for (;;) {
+    const code = readCode();
+    if (code === 257) break;
+    if (code === 256) {
+      next = 258;
+      width = 9;
+      old = -1;
+      continue;
+    }
+    if (old === -1) {
+      if (code > 255) throw new GeoTiffError('An LZW block is damaged.');
+      write(code);
+      old = code;
+      continue;
+    }
+    let first: number;
+    if (code < next) {
+      first = write(code);
+      if (next < 4096) {
+        prefix[next] = old;
+        suffix[next] = first;
+        length[next] = length[old]! + 1;
+        next++;
+      }
+    } else if (code === next) {
+      // The new code is the old string plus its own first byte.
+      const oldFirst = (() => {
+        let c = old;
+        while (prefix[c]! !== -1) c = prefix[c]!;
+        return suffix[c]!;
+      })();
+      if (next >= 4096) throw new GeoTiffError('An LZW block is damaged.');
+      prefix[next] = old;
+      suffix[next] = oldFirst;
+      length[next] = length[old]! + 1;
+      next++;
+      write(code);
+    } else {
+      throw new GeoTiffError('An LZW block is damaged.');
+    }
+    old = code;
+    if (next + 1 >= 1 << width && width < 12) width++;
+  }
+  return op === expected ? out : out.subarray(0, op);
+}
+
+async function inflate(input: Uint8Array, expected: number): Promise<Uint8Array> {
+  if (typeof DecompressionStream === 'undefined') throw new GeoTiffError('This browser cannot unpack Deflate data.');
+  const stream = new Blob([input as Uint8Array<ArrayBuffer>]).stream().pipeThrough(new DecompressionStream('deflate'));
+  const reader = stream.getReader();
+  const out = new Uint8Array(expected);
+  let n = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (n + value.length > expected) throw new GeoTiffError('A Deflate block decodes to more data than expected.');
+      out.set(value, n);
+      n += value.length;
+    }
+  } catch (e) {
+    await reader.cancel().catch(() => undefined);
+    if (e instanceof GeoTiffError) throw e;
+    throw new GeoTiffError('A Deflate block is damaged.');
+  }
+  return n === expected ? out : out.subarray(0, n);
+}
+
+// ── Decoding ────────────────────────────────────────────────────────────────
+
+interface Blocks {
+  readonly offsets: number[];
+  readonly counts: number[];
+  readonly bw: number;
+  readonly bh: number;
+  readonly across: number;
+  readonly tiled: boolean;
+}
+
+function blocksOf(ifd: Ifd, le: boolean, width: number, height: number): Blocks {
+  const tw = ifd.get(T.TileWidth);
+  if (tw) {
+    const bw = num(ifd, T.TileWidth, le);
+    const bh = num(ifd, T.TileLength, le);
+    const offsets = nums(ifd, T.TileOffsets, le);
+    const counts = nums(ifd, T.TileByteCounts, le);
+    if (!offsets || !counts || bw <= 0 || bh <= 0) throw new GeoTiffError('The tiled image lacks its tile table.');
+    return { offsets, counts, bw, bh, across: Math.ceil(width / bw), tiled: true };
+  }
+  const rows = Math.min(num(ifd, T.RowsPerStrip, le, height), height);
+  const offsets = nums(ifd, T.StripOffsets, le);
+  const counts = nums(ifd, T.StripByteCounts, le);
+  if (!offsets || !counts || rows <= 0) throw new GeoTiffError('The image lacks its strip table.');
+  return { offsets, counts, bw: width, bh: rows, across: 1, tiled: false };
+}
+
+async function decodeBlock(r: Reader, ifd: Ifd, le: boolean, offset: number, count: number, expected: number, bitsPerRowUnit: { rowBytes: number; spp: number }): Promise<Uint8Array> {
+  if (count === 0) return new Uint8Array(expected);
+  const raw = await r.bytes(offset, count);
+  const comp = num(ifd, T.Compression, le, 1);
+  let data: Uint8Array;
+  if (comp === 1) data = raw.length >= expected ? raw.subarray(0, expected) : raw;
+  else if (comp === 5) data = lzwDecode(raw, expected);
+  else data = await inflate(raw, expected);
+  if (data.length < expected) {
+    const full = new Uint8Array(expected);
+    full.set(data);
+    data = full;
+  }
+  if (num(ifd, T.Predictor, le, 1) === 2) {
+    const { rowBytes, spp } = bitsPerRowUnit;
+    for (let row = 0; row * rowBytes < expected; row++) {
+      const base = row * rowBytes;
+      for (let i = spp; i < rowBytes; i++) data[base + i] = (data[base + i]! + data[base + i - spp]!) & 0xff;
+    }
+  }
+  return data;
+}
+
+/** Decode the 8-bit samples of one IFD into an array of `spp` planes-or-chunky bytes, as chunky. */
+async function decodeSamples(r: Reader, ifd: Ifd, le: boolean, width: number, height: number, spp: number, signal?: AbortSignal): Promise<Uint8Array> {
+  const planar = num(ifd, T.PlanarConfig, le, 1) === 2 && spp > 1;
+  const b = blocksOf(ifd, le, width, height);
+  const out = new Uint8Array(width * height * spp);
+  const blocksPerPlane = b.tiled ? b.across * Math.ceil(height / b.bh) : Math.ceil(height / b.bh);
+  const planes = planar ? spp : 1;
+  const unit = planar ? 1 : spp;
+  if (b.offsets.length < blocksPerPlane * planes || b.counts.length < blocksPerPlane * planes) {
+    throw new GeoTiffError('The image block table is shorter than the image.');
+  }
+  for (let p = 0; p < planes; p++) {
+    for (let k = 0; k < blocksPerPlane; k++) {
+      signal?.throwIfAborted();
+      const bx = b.tiled ? (k % b.across) * b.bw : 0;
+      const by = b.tiled ? Math.floor(k / b.across) * b.bh : k * b.bh;
+      const bh = b.tiled ? b.bh : Math.min(b.bh, height - by);
+      const rowBytes = b.bw * unit;
+      const data = await decodeBlock(r, ifd, le, b.offsets[p * blocksPerPlane + k]!, b.counts[p * blocksPerPlane + k]!, rowBytes * bh, { rowBytes, spp: unit });
+      const w = Math.min(b.bw, width - bx);
+      for (let y = 0; y < bh && by + y < height; y++) {
+        const src = y * rowBytes;
+        const dst = ((by + y) * width + bx) * spp;
+        if (planar) for (let x = 0; x < w; x++) out[dst + x * spp + p] = data[src + x]!;
+        else out.set(data.subarray(src, src + w * spp), dst);
+      }
+    }
+  }
+  return out;
+}
+
+/** A 1-bit transparency mask (GDAL internal mask), 1 = visible. */
+async function decodeMask(r: Reader, ifd: Ifd, le: boolean, width: number, height: number, signal?: AbortSignal): Promise<Uint8Array | null> {
+  if (num(ifd, T.Compression, le, 1) === 7) return null;
+  const b = blocksOf(ifd, le, width, height);
+  const out = new Uint8Array(width * height);
+  const rowBytes = Math.ceil(b.bw / 8);
+  const blocks = b.tiled ? b.across * Math.ceil(height / b.bh) : Math.ceil(height / b.bh);
+  for (let k = 0; k < blocks; k++) {
+    signal?.throwIfAborted();
+    const bx = b.tiled ? (k % b.across) * b.bw : 0;
+    const by = b.tiled ? Math.floor(k / b.across) * b.bh : k * b.bh;
+    const bh = b.tiled ? b.bh : Math.min(b.bh, height - by);
+    const data = await decodeBlock(r, ifd, le, b.offsets[k]!, b.counts[k]!, rowBytes * bh, { rowBytes, spp: 1 });
+    for (let y = 0; y < bh && by + y < height; y++) {
+      for (let x = 0; x < b.bw && bx + x < width; x++) {
+        out[(by + y) * width + bx + x] = (data[y * rowBytes + (x >> 3)]! >> (7 - (x & 7))) & 1;
+      }
+    }
+  }
+  return out;
+}
+
+export interface DecodeOptions {
+  /** Most pixels to decode; the largest image within it is chosen. */
+  readonly maxPixels?: number;
+  /** Longest side to decode, for a GPU texture limit. */
+  readonly maxSide?: number;
+  readonly signal?: AbortSignal;
+}
+
+export const DEFAULT_MAX_PIXELS = 16 * 1024 * 1024;
+
+/** Decode the largest image (full resolution or overview) within the pixel budget, as RGBA. */
+export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeOptions = {}): Promise<DecodedImage> {
+  const max = opts.maxPixels ?? DEFAULT_MAX_PIXELS;
+  const side = opts.maxSide ?? Infinity;
+  const pick = info.images.find((i) => i.width * i.height <= max && i.width <= side && i.height <= side);
+  if (!pick) {
+    throw new GeoTiffError(
+      `The image is ${info.width.toLocaleString('en-US')} × ${info.height.toLocaleString('en-US')} pixels with no overview small enough to show. Add overviews (for example with gdaladdo) and open it again.`,
+    );
+  }
+  const r = new Reader(blob);
+  const { layout, ifds } = await readIfds(r);
+  const le = layout.le;
+  const all = classify(ifds, le);
+  const img = all[pick.ifd]!;
+  checkSupported(img.ifd, le);
+  const spp = num(img.ifd, T.SamplesPerPixel, le, 1);
+  const photometric = num(img.ifd, T.Photometric, le);
+  const extra = nums(img.ifd, T.ExtraSamples, le) ?? [];
+  const samples = await decodeSamples(r, img.ifd, le, img.width, img.height, spp, opts.signal);
+
+  const colorBands = photometric === 2 ? 3 : 1;
+  if (spp < colorBands) throw new GeoTiffError('The image has fewer samples than its colour model needs.');
+  const alphaAt = extra.findIndex((x) => x === 1 || x === 2);
+  const alphaSample = alphaAt >= 0 ? colorBands + alphaAt : -1;
+  const palette = photometric === 3 ? nums(img.ifd, T.ColorMap, le) : null;
+  const n = img.width * img.height;
+  const rgba = new Uint8ClampedArray(n * 4);
+  for (let i = 0; i < n; i++) {
+    const s = i * spp;
+    let rr: number;
+    let gg: number;
+    let bb: number;
+    if (photometric === 2) {
+      rr = samples[s]!;
+      gg = samples[s + 1]!;
+      bb = samples[s + 2]!;
+    } else if (photometric === 3) {
+      const v = samples[s]!;
+      rr = palette![v]! >> 8;
+      gg = palette![256 + v]! >> 8;
+      bb = palette![512 + v]! >> 8;
+    } else {
+      const v = photometric === 0 ? 255 - samples[s]! : samples[s]!;
+      rr = gg = bb = v;
+    }
+    let a = alphaSample >= 0 ? samples[s + alphaSample]! : 255;
+    if (info.noData !== null) {
+      let all = true;
+      for (let k = 0; k < colorBands; k++) if (samples[s + k] !== info.noData) all = false;
+      if (all) a = 0;
+    }
+    rgba[i * 4] = rr;
+    rgba[i * 4 + 1] = gg;
+    rgba[i * 4 + 2] = bb;
+    rgba[i * 4 + 3] = a;
+  }
+  // The mask of the same size, when the file has one.
+  const mask = all.find((m) => (m.kind === 'mask' || m.kind === 'overview-mask') && m.width === img.width && m.height === img.height);
+  if (mask) {
+    const bits = await decodeMask(r, mask.ifd, le, img.width, img.height, opts.signal);
+    if (bits) for (let i = 0; i < n; i++) if (!bits[i]) rgba[i * 4 + 3] = 0;
+  }
+  const t = info.transform;
+  const sx = info.width / img.width;
+  const sy = info.height / img.height;
+  const transform = t ? { a: t.a * sx, b: t.b * sy, c: t.c, d: t.d * sx, e: t.e * sy, f: t.f } : null;
+  return { width: img.width, height: img.height, rgba, transform };
+}
+
+/** Map coordinates of a pixel corner. */
+export function pixelToMap(t: Affine, col: number, row: number): [number, number] {
+  return [t.a * col + t.b * row + t.c, t.d * col + t.e * row + t.f];
+}

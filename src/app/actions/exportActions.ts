@@ -37,6 +37,10 @@ export interface ExportActionDeps {
   openStartControl: (kind: 'url' | 'catalog') => void;
   /** The PDF report with the default template, as the Export panel runs it. */
   exportReport: () => void | Promise<void>;
+  /** Choose findings, views and files, preview them, and write a review package. */
+  createReviewPackage?: () => unknown;
+  /** Select ground returns one per grid cell from the scan's file, preview, and save. */
+  exportGroundPoints?: () => unknown;
   buildCurrentStoryInputs: () => ScanStoryInputs;
   /** Where a failed verifier load shows, with a Try again action. */
   showLassoToast: LazyLoadToast['show'];
@@ -110,6 +114,38 @@ export function contributeExportActions(deps: ExportActionDeps): Action[] {
       keywords: ['save', 'session', 'olvsession', 'export', 'measurements', 'annotations', 'views', 'json'],
       run: () => {
         void deps.exportSession();
+      },
+    },
+    {
+      id: 'review.create',
+      get unavailable() { return deps.createReviewPackage ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
+      title: actionTitle('review.create'),
+      section: 'Export',
+      hint: 'Package findings, saved views, the report and files for someone to review.',
+      keywords: ['review', 'package', 'olvreview', 'share', 'send', 'findings', 'zip', 'deliverable'],
+      run: () => {
+        void deps.createReviewPackage?.();
+      },
+    },
+    {
+      id: 'export.groundPoints',
+      get unavailable() { return deps.exportGroundPoints ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
+      title: 'Export ground points',
+      section: 'Export',
+      hint: 'Select ground returns one per grid cell and save them as CSV with metadata.',
+      keywords: ['ground', 'points', 'csv', 'grid', 'thin', 'sample', 'export', 'class 2', 'terrain', 'open data'],
+      run: () => {
+        void deps.exportGroundPoints?.();
+      },
+    },
+    {
+      id: 'review.open',
+      title: actionTitle('review.open'),
+      section: 'Data',
+      hint: 'Open an .olvreview package to read its report and findings.',
+      keywords: ['review', 'package', 'olvreview', 'open', 'findings', 'report'],
+      run: () => {
+        pickFile('.olvreview,application/zip', (file) => void deps.handleFile(file));
       },
     },
     {

@@ -20,7 +20,8 @@ function setup() {
     // The ViewCube's turn-in-place: keeps pivot and distance, so it never refits.
     orientView(dir: readonly number[]) { calls.push(`orient:${dir.map((d) => Math.round(d * 100) / 100).join(',')}`); this.navMode = 'orbit'; return true; },
     frameAll() { calls.push('frameAll'); },
-    setCameraPreset(name: string) { calls.push(`preset:${name}`); return true; },
+    frameExtent(min: readonly number[], max: readonly number[]) { calls.push(`extent:${min.join(',')}:${max.join(',')}`); },
+    setCameraPreset(name: string, extent?: { min: readonly number[]; max: readonly number[] }) { calls.push(extent ? `preset:${name}:${extent.min.join(',')}:${extent.max.join(',')}` : `preset:${name}`); return true; },
   };
   const planStates: boolean[] = [];
   const orthoChip: boolean[] = [];
@@ -162,6 +163,21 @@ describe('palette and shortcut routes while Plan View is on', () => {
     expect(viewer.orthographic).toBe(false);
     expect(orthoChip.at(-1)).toBe(false);
     expect(calls.filter((c) => c.startsWith('mode:'))).toEqual([]);
+  });
+
+  it('framing a box keeps plan mode looking straight down at that box', async () => {
+    const a = await inPlan();
+    a.wiring.frameBox([0, 0, 5], [10, 20, 5]);
+    a.settle();
+    expect(a.calls).toEqual(['preset:top:0,0,5:10,20,5']);
+    expect(a.planStates.at(-1)).toBe(true);
+  });
+
+  it('framing a box outside plan mode takes the oblique fit', () => {
+    const t = setup();
+    t.wiring.frameBox([0, 0, 5], [10, 20, 5]);
+    expect(t.calls).toEqual(['extent:0,0,5:10,20,5']);
+    expect(t.planStates.includes(true)).toBe(false);
   });
 
   it('frame all, from the bar, the palette or the R key, leaves plan mode', async () => {

@@ -1,0 +1,172 @@
+/**
+ * assemblePackage.ts: turn the author's choices into the input for
+ * `buildReviewPackage`.
+ *
+ * The packaged session is the Save session file with the views the chosen
+ * findings need appended; nothing else in it changes. Files that cannot be
+ * packaged are left out and named, with the reason, in `notes`.
+ *
+ * Pure: no DOM, no viewer.
+ */
+import { parseSession, sessionReopenProblem } from '../io/session';
+import type { AttachmentRef } from '../model/annotationAttachments';
+import type { RemoteIdentity } from '../io/remoteSourceIdentity';
+import type { PackageFile, PackageScan, ReviewPackageInput } from './buildPackage';
+import type { ReviewComparison, ReviewManifest, ReviewMeasurement, ReviewView } from './packageManifest';
+import { planAttachmentFiles, attachmentSlug } from './packageAttachments';
+import { planPackageViews, type FindingViewChoice } from './packageViews';
+import type { ComparisonSection } from './packageComparison';
+
+export interface AssembleSource {
+  /** The scan's stable layer id; annotations name their scan by it. */
+  readonly id: string;
+  readonly name: string;
+  readonly sha256: string | null;
+  readonly sha256Note?: string;
+  readonly remote?: RemoteIdentity;
+  readonly pointCount?: number;
+  readonly crs?: string;
+  /** The local file, when the scan was opened from one. */
+  readonly file: File | null;
+}
+
+export interface AssembleInput {
+  readonly title: string;
+  readonly project: Readonly<Record<string, string>>;
+  readonly createdAt: string;
+  readonly generator: ReviewManifest['generator'];
+  /** The Save session file. */
+  readonly sessionJson: string;
+  readonly findings: ReadonlyArray<{ readonly id: string; readonly choice: FindingViewChoice }>;
+  readonly sources: readonly AssembleSource[];
+  readonly includeScans: boolean;
+  readonly report: { readonly name: string; readonly bytes: Uint8Array } | null;
+  /** A JPEG of the view when the package was made. */
+  readonly overview: Uint8Array | null;
+  readonly attachmentBlob: (ref: AttachmentRef) => Blob | undefined;
+  /** Each finding's linked measurement figure, by finding id. */
+  readonly measurements?: ReadonlyMap<string, ReviewMeasurement>;
+  readonly comparison?: { readonly section: ComparisonSection; readonly beforeSourceId: string; readonly afterSourceId: string };
+  readonly signal?: AbortSignal;
+}
+
+export interface AssembledPackage {
+  readonly input: ReviewPackageInput;
+  /** What was left out, each with its reason. */
+  readonly notes: readonly string[];
+}
+
+export const PACKAGED_SESSION_PATH = 'session/review.olvsession';
+export const OVERVIEW_PATH = 'views/overview.jpg';
+
+function scanPath(name: string, taken: Set<string>): string {
+  const dot = name.lastIndexOf('.');
+  const ext = dot > 0 ? name.slice(dot + 1).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8) : '';
+  const stem = attachmentSlug(dot > 0 ? name.slice(0, dot) : name);
+  let path = `sources/${stem}${ext ? `.${ext}` : ''}`;
+  for (let n = 2; taken.has(path); n++) path = `sources/${stem}-${n}${ext ? `.${ext}` : ''}`;
+  taken.add(path);
+  return path;
+}
+
+export async function assembleReviewPackage(a: AssembleInput): Promise<AssembledPackage> {
+  const notes: string[] = [];
+  const session = parseSession(a.sessionJson);
+  const byId = new Map(session.annotations.map((x) => [x.id, x]));
+  const chosen = a.findings.map((f) => {
+    const ann = byId.get(f.id);
+    if (!ann) throw new Error(`The finding "${f.id}" is not in the saved session.`);
+    return ann;
+  });
+
+  const plan = await planAttachmentFiles(chosen, a.attachmentBlob, a.signal);
+  for (const m of plan.missing) {
+    notes.push(`${m.name} on “${m.findingTitle}” is left out: ${m.reason === 'changed' ? 'its bytes no longer match the file that was attached' : 'its bytes are not held in this session'}.`);
+  }
+
+  const sourceIds = a.sources.map((s) => s.id);
+  const known = new Set(sourceIds);
+  const sourceOf = (layerId: string | undefined): string | undefined =>
+    layerId && known.has(layerId) ? layerId : sourceIds.length === 1 ? sourceIds[0] : undefined;
+
+  const planned = planPackageViews(
+    session,
+    a.findings.map((f) => {
+      const sourceId = sourceOf(byId.get(f.id)!.layerId);
+      const leftOut = plan.missing.filter((m) => m.findingId === f.id).map((m) => m.name);
+      return { id: f.id, ...(sourceId ? { sourceId } : {}), choice: f.choice, attachments: plan.byFinding.get(f.id) ?? [], ...(leftOut.length > 0 ? { attachmentsLeftOut: leftOut } : {}) };
+    }),
+    sourceIds,
+  );
+  for (const w of planned.withoutView) notes.push(`“${byId.get(w.id)!.title}” has no saved view: ${w.reason}`);
+
+  const raw = JSON.parse(a.sessionJson) as Record<string, unknown>;
+  raw.views = planned.session.views;
+  // Only the chosen findings travel: an unticked annotation stays with the author.
+  const keep = new Set(a.findings.map((f) => f.id));
+  if (Array.isArray(raw.annotations)) raw.annotations = raw.annotations.filter((x) => typeof x === 'object' && x !== null && keep.has((x as { id?: unknown }).id as string));
+  const sessionText = JSON.stringify(raw);
+  const problem = sessionReopenProblem(sessionText);
+  if (problem) throw new Error(`The packaged session would not reopen: ${problem}`);
+
+  const files: PackageFile[] = [
+    { path: PACKAGED_SESSION_PATH, type: 'session', mediaType: 'application/json', bytes: new TextEncoder().encode(sessionText) },
+  ];
+  if (a.report) files.push({ path: `report/${attachmentSlug(a.report.name.replace(/\.pdf$/i, ''))}.pdf`, type: 'report', mediaType: 'application/pdf', bytes: a.report.bytes, name: a.report.name });
+  const views: ReviewView[] = [...planned.views];
+  if (a.overview) {
+    files.push({ path: OVERVIEW_PATH, type: 'thumbnail', mediaType: 'image/jpeg', bytes: a.overview });
+    views.unshift({ id: 'overview', title: 'View when the package was made', sourceIds, thumbnail: OVERVIEW_PATH, sessionView: null });
+  }
+  files.push(...plan.files);
+
+  let comparison: ReviewComparison | undefined;
+  if (a.comparison) {
+    const { section, beforeSourceId, afterSourceId } = a.comparison;
+    if (known.has(beforeSourceId) && known.has(afterSourceId) && beforeSourceId !== afterSourceId) {
+      files.push(...section.files);
+      comparison = { summary: section.summaryPath, beforeSourceId, afterSourceId };
+    } else {
+      notes.push('The comparison is left out: its two scans are not both among the packaged sources.');
+    }
+  }
+
+  const scans: PackageScan[] = [];
+  const taken = new Set<string>();
+  const sources = a.sources.map((s) => ({
+    id: s.id,
+    name: s.name,
+    sha256: s.sha256,
+    ...(s.sha256 ? {} : { sha256Note: s.sha256Note ?? 'not computed' }),
+    ...(s.remote ? { remote: s.remote } : {}),
+    ...(s.pointCount !== undefined ? { pointCount: s.pointCount } : {}),
+    ...(s.crs ? { crs: s.crs } : {}),
+  }));
+  if (a.includeScans) {
+    for (const s of a.sources) {
+      if (!s.file) notes.push(`${s.name} is not included: it was not opened from a local file${s.remote ? ', so the package refers to its address' : ''}.`);
+      else if (!s.sha256) notes.push(`${s.name} is not included: it has no whole-file SHA-256 (${s.sha256Note ?? 'not computed'}).`);
+      else scans.push({ sourceId: s.id, path: scanPath(s.name, taken), file: s.file, sha256: s.sha256 });
+    }
+  }
+
+  return {
+    input: {
+      title: a.title,
+      createdAt: a.createdAt,
+      generator: a.generator,
+      project: a.project,
+      files,
+      scans,
+      sources,
+      views,
+      findings: planned.findings.map((f) => {
+        const note = byId.get(f.id)!.note;
+        const measurement = a.measurements?.get(f.id);
+        return { ...f, ...(note ? { note } : {}), ...(measurement ? { measurement } : {}) };
+      }),
+      ...(comparison ? { comparison } : {}),
+    },
+    notes,
+  };
+}

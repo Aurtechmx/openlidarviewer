@@ -22,7 +22,7 @@ import { isGzipHead } from '../io/gzipMagic';
 import { takeReloadBudget } from './fullFileActions';
 import { classCountSampleOf, legendProvenance } from './classLegendRefresh';
 import { sourcePositions } from '../model/pointFrames';
-import { isSessionFile } from '../io/sessionFile';
+import { isReviewPackageFile, isSessionFile } from '../io/sessionFile';
 import { scanFactsFromStatic } from './sessionScanFacts';
 import { offerSessionAwaitingScan, sessionRestoreOvertaken, sessionRestoreSince, sessionWorkWaits, takePendingSessionRestore } from './pendingSessionRestore';
 import { applyImportedCredits } from '../io/sessionCredits';
@@ -75,6 +75,7 @@ import type { PreviewCloudHandle, PreviewCloudViewer } from './previewCloud';
 import type { PreviewChunk } from '../io/loadLas';
 import { PREVIEW_MAX_POINTS } from '../render/previewLimits';
 import { timeToNextDraw } from '../render/drawSignal';
+import { isTiffHead } from '../io/tiffSignature';
 
 /**
  * The Layers chip names the FILE, so it shows the file total (the same count
@@ -251,6 +252,10 @@ export interface OpenScanDeps {
    * `openStreamingDeps` is constructed after `openScanDeps` in the shell.
    */
   getStreamingDeps: () => OpenStreamingDeps;
+  /** Open a GeoTIFF as an image layer over the scan. */
+  openImageLayer?: (file: File) => Promise<void>;
+  /** Open a review package in the review panel; the scene is not changed. */
+  openReviewPackage?: (file: File) => Promise<void>;
 }
 
 /** Load a dropped or sampled File: parse, render, and populate the Inspector. */
@@ -287,6 +292,26 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       deps.setLoading(false);
       // setError ends the operation, so a session error stays on screen.
       if (deps.dropZone.operation === op) deps.dropZone.setProgress(null);
+    }
+    return;
+  }
+  // A review package opens in its panel; scans open from there, one at a time.
+  if (deps.openReviewPackage && isReviewPackageFile(file.name)) {
+    try {
+      await deps.openReviewPackage(file);
+    } finally {
+      deps.setLoading(false);
+    }
+    return;
+  }
+  // A TIFF is an image, not a scan: it opens as an image layer over the scan.
+  // The name decides, so other files show the opening status without a read first.
+  if (deps.openImageLayer && /\.tiff?$/i.test(file.name) && isTiffHead(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
+    try {
+      await deps.viewerReady;
+      await deps.openImageLayer(file);
+    } finally {
+      deps.setLoading(false);
     }
     return;
   }

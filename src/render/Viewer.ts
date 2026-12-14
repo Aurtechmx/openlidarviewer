@@ -3942,6 +3942,7 @@ export class Viewer {
     this._frameBox(new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)));
   }
 
+  /** Glide to the oblique fit of a scene-space box, as Frame all does for the scans. */ frameExtent(min: readonly [number, number, number], max: readonly [number, number, number]): void { this._frameBox(new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max))); }
   /** The stand-in is gone; navigation follows the layers again. */
   previewCloudEnded(): void {
     this._nav.setHasCloud(navigationAvailable(this._clouds.size, this._streaming !== null));
@@ -3980,8 +3981,8 @@ export class Viewer {
    * Jump the camera to a named pose — Top, Iso, Oblique, or Planar (pure math
    * in `cameraPresets`). True when the tween fired, false with no visible cloud.
    */
-  setCameraPreset(name: CameraPresetName): boolean {
-    const input = this._presetInput();
+  setCameraPreset(name: CameraPresetName, extent?: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] }): boolean {
+    const input = this._presetInput(extent && new THREE.Box3(new THREE.Vector3(...extent.min), new THREE.Vector3(...extent.max)));
     if (!input) return false;
     this._setLensShift(null);
     const pose = cameraPresetPose(name, input);
@@ -3993,9 +3994,8 @@ export class Viewer {
     return true;
   }
 
-  /** What the preset and standard-view fits read: the visible bounds, up axis, lens and aspect. */
-  private _presetInput(): PresetInput | null {
-    const box = this._visibleBoundingBox();
+  /** What the preset and standard-view fits read: `box` or the visible bounds, up axis, lens and aspect. */
+  private _presetInput(box: THREE.Box3 | null = this._visibleBoundingBox()): PresetInput | null {
     if (!box) return null;
     const lens = { fovDeg: this._camera.fov, aspect: this._camera.aspect };
     return presetInputForBounds(box, this._worldUp, this._horizontalAxis(), lens);

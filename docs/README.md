@@ -103,6 +103,8 @@ digests and the tests that pin each rule.
 | [methods/terrain-intelligence.md](methods/terrain-intelligence.md) | The terrain pipeline file by file, the shared result contracts, the assessment rules and the terrain core cache key. |
 | [methods/terrain-flow-pulse.md](methods/terrain-flow-pulse.md) | Priority-Flood and D8 detail, the depression inventory, registered method ids, the run record and field digest, and the package layout. |
 | [methods/terrain-access.md](methods/terrain-access.md) | Step-height maths, the cost model, the A* tie-break, refusal codes, input digests and the export package. |
+| [methods/checkpoints.md](methods/checkpoints.md) | Checkpoint CSV columns, containing-cell placement, statuses, usage rules and the figures. |
+| [methods/ground-points.md](methods/ground-points.md) | The ground points selection specification, metadata schema and reproducible fixture. |
 
 ## Release records
 

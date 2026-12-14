@@ -1,0 +1,158 @@
+/**
+ * buildPackage.ts: assemble a review package from what the author selected.
+ *
+ * Small files (session, reports, thumbnails, attachments, comparison outputs)
+ * arrive as bytes. A scan the author chose to include arrives as a File and is
+ * stored as is, streamed once for its CRC-32 so it is never copied into one
+ * buffer. The manifest records each file's SHA-256; a scan's SHA-256 is the
+ * whole-file digest the source check already computed.
+ *
+ * No DOM. Returns the archive as a Blob.
+ */
+import { crc32, zipStoreParts, ZIP_MAX_TOTAL_BYTES } from '../convert/zipStore';
+import { unsafeEntryName } from '../export/safeText';
+import {
+  REVIEW_MANIFEST_PATH,
+  REVIEW_PACKAGE_FORMAT,
+  REVIEW_PACKAGE_VERSION,
+  type ReviewArtifact,
+  type ReviewArtifactType,
+  type ReviewComparison,
+  type ReviewFinding,
+  type ReviewManifest,
+  type ReviewSource,
+  type ReviewView,
+} from './packageManifest';
+
+export interface PackageFile {
+  readonly path: string;
+  readonly type: Exclude<ReviewArtifactType, 'source'>;
+  readonly mediaType: string;
+  readonly bytes: Uint8Array;
+  /** Name to show the reader, when it differs from the path. */
+  readonly name?: string;
+}
+
+/** A scan to place in the package. Its SHA-256 must already be known. */
+export interface PackageScan {
+  readonly sourceId: string;
+  readonly path: string;
+  readonly file: Blob;
+  readonly sha256: string;
+}
+
+export interface ReviewPackageInput {
+  readonly title: string;
+  readonly createdAt: string;
+  readonly generator: ReviewManifest['generator'];
+  readonly project: Readonly<Record<string, string>>;
+  readonly files: readonly PackageFile[];
+  readonly scans: readonly PackageScan[];
+  readonly sources: readonly Omit<ReviewSource, 'path'>[];
+  readonly views: readonly ReviewView[];
+  readonly findings: readonly ReviewFinding[];
+  readonly comparison?: ReviewComparison;
+}
+
+export interface BuildOptions {
+  readonly signal?: AbortSignal;
+  /** Fraction of scan bytes read for their CRC-32. */
+  readonly onProgress?: (fraction: number) => void;
+}
+
+export async function sha256OfBytes(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function crcOfBlob(blob: Blob, onBytes: (n: number) => void, signal?: AbortSignal): Promise<number> {
+  const reader = blob.stream().getReader();
+  let crc = 0;
+  try {
+    for (;;) {
+      if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
+      const { done, value } = await reader.read();
+      if (done) return crc;
+      crc = crc32(value, crc);
+      onBytes(value.length);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** The manifest and archive for `input`. Throws with a plain reason when the selection cannot be packaged. */
+export async function buildReviewPackage(
+  input: ReviewPackageInput,
+  opts: BuildOptions = {},
+): Promise<{ readonly manifest: ReviewManifest; readonly blob: Blob }> {
+  const paths = new Set<string>();
+  for (const p of [...input.files.map((f) => f.path), ...input.scans.map((s) => s.path)]) {
+    const unsafe = unsafeEntryName(p);
+    if (unsafe || p === REVIEW_MANIFEST_PATH) throw new Error(`Cannot package "${p}": ${unsafe ?? 'the name is reserved'}.`);
+    if (paths.has(p)) throw new Error(`Cannot package "${p}" twice.`);
+    paths.add(p);
+  }
+  const sourceIds = new Set(input.sources.map((s) => s.id));
+  for (const s of input.scans) {
+    if (!sourceIds.has(s.sourceId)) throw new Error(`The included scan "${s.path}" has no source record.`);
+    if (!/^[0-9a-f]{64}$/.test(s.sha256)) throw new Error(`The included scan "${s.path}" has no whole-file SHA-256.`);
+  }
+
+  const artifacts: ReviewArtifact[] = [];
+  const entries: Array<{ name: string; size: number; crc: () => number; parts: Array<Blob | Uint8Array<ArrayBuffer>> }> = [];
+  for (const f of input.files) {
+    artifacts.push({
+      path: f.path,
+      type: f.type,
+      mediaType: f.mediaType,
+      bytes: f.bytes.length,
+      sha256: await sha256OfBytes(f.bytes),
+      ...(f.name !== undefined ? { name: f.name } : {}),
+    });
+    const crc = crc32(f.bytes);
+    entries.push({ name: f.path, size: f.bytes.length, crc: () => crc, parts: [f.bytes as Uint8Array<ArrayBuffer>] });
+  }
+
+  const scanTotal = input.scans.reduce((n, s) => n + s.file.size, 0);
+  let read = 0;
+  for (const s of input.scans) {
+    const crc = await crcOfBlob(
+      s.file,
+      (n) => {
+        read += n;
+        opts.onProgress?.(scanTotal > 0 ? read / scanTotal : 1);
+      },
+      opts.signal,
+    );
+    artifacts.push({ path: s.path, type: 'source', mediaType: 'application/octet-stream', bytes: s.file.size, sha256: s.sha256 });
+    entries.push({ name: s.path, size: s.file.size, crc: () => crc, parts: [s.file] });
+  }
+
+  const scanPath = new Map(input.scans.map((s) => [s.sourceId, s.path]));
+  const sessionFile = input.files.find((f) => f.type === 'session');
+  const manifest: ReviewManifest = {
+    format: REVIEW_PACKAGE_FORMAT,
+    version: REVIEW_PACKAGE_VERSION,
+    title: input.title,
+    createdAt: input.createdAt,
+    generator: input.generator,
+    project: input.project,
+    session: sessionFile ? sessionFile.path : null,
+    reports: input.files.filter((f) => f.type === 'report').map((f) => f.path),
+    sources: input.sources.map((s) => (scanPath.has(s.id) ? { ...s, path: scanPath.get(s.id)! } : s)),
+    views: input.views,
+    findings: input.findings,
+    ...(input.comparison ? { comparison: input.comparison } : {}),
+    artifacts,
+  };
+  const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2) + '\n');
+  const manifestCrc = crc32(json);
+  const total = entries.reduce((n, e) => n + e.size + 76 + 2 * e.name.length, json.length + 22);
+  if (total > ZIP_MAX_TOTAL_BYTES) throw new Error('The package would be over 4 GiB. Leave the scans out and send them separately.');
+  const parts = zipStoreParts<Blob | Uint8Array<ArrayBuffer>>([
+    { name: REVIEW_MANIFEST_PATH, size: json.length, crc: () => manifestCrc, parts: [json] },
+    ...entries,
+  ]);
+  return { manifest, blob: new Blob(parts, { type: 'application/zip' }) };
+}

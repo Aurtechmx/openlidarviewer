@@ -1,0 +1,141 @@
+/**
+ * imageLayerService.test.ts: opening a GeoTIFF over a scan draws it once,
+ * places it again when the frame changes, hides it with the reason when the
+ * frame stops matching, previews an image it cannot place, and removes cleanly.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import type { ScanFrame } from '../src/app/imageLayerPlacement';
+import { resolvedFromCrsInfo } from '../src/geo/CoordinateTypes';
+import type { CrsInfo } from '../src/io/crs';
+import { isTiffHead } from '../src/io/tiffSignature';
+
+const rows: Array<{ state: unknown; removed: boolean; opts: Record<string, (...a: unknown[]) => void> }> = [];
+const previews: string[] = [];
+vi.mock('../src/ui/imageLayerRow', () => ({
+  buildImageLayerRow: (opts: Record<string, (...a: unknown[]) => void>) => {
+    const row = { state: null as unknown, removed: false, opts };
+    rows.push(row);
+    return { element: { remove: () => (row.removed = true) }, setState: (s: unknown) => (row.state = s) };
+  },
+  openImagePreview: (_name: string, _img: unknown, reason: string) => previews.push(reason),
+}));
+
+const { createImageLayerService } = await import('../src/app/imageLayerService');
+
+/** A 2 x 2 grey GeoTIFF, uncompressed, with a UTM tie point and EPSG key. */
+function tinyGeoTiff(epsg: number): Blob {
+  const entries: Array<[number, number, number[]]> = [
+    [256, 3, [2]], [257, 3, [2]], [258, 3, [8]], [259, 3, [1]], [262, 3, [1]], [273, 4, [0]], [277, 3, [1]], [278, 3, [2]], [279, 4, [4]],
+    [33550, 12, [1, 1, 0]], [33922, 12, [0, 0, 0, 500000, 4100002, 0]], [34735, 3, [1, 1, 0, 2, 1024, 0, 1, 1, 3072, 0, 1, epsg]],
+  ];
+  const size: Record<number, number> = { 3: 2, 4: 4, 12: 8 };
+  const n = entries.length;
+  const ifdAt = 8;
+  let extra = ifdAt + 2 + n * 12 + 4;
+  const blobs: Array<[number, Uint8Array]> = [];
+  const dir = new DataView(new ArrayBuffer(2 + n * 12 + 4));
+  dir.setUint16(0, n, true);
+  entries.forEach(([tag, type, vals], i) => {
+    const b = new Uint8Array(vals.length * size[type]!);
+    const v = new DataView(b.buffer);
+    vals.forEach((x, k) => (type === 3 ? v.setUint16(k * 2, x, true) : type === 4 ? v.setUint32(k * 4, x, true) : v.setFloat64(k * 8, x, true)));
+    const p = 2 + i * 12;
+    dir.setUint16(p, tag, true);
+    dir.setUint16(p + 2, type, true);
+    dir.setUint32(p + 4, vals.length, true);
+    if (b.length <= 4) new Uint8Array(dir.buffer).set(b, p + 8);
+    else {
+      dir.setUint32(p + 8, extra, true);
+      blobs.push([extra, b]);
+      extra += b.length;
+    }
+  });
+  const pixelsAt = extra;
+  dir.setUint32(2 + 5 * 12 + 8, pixelsAt, true);
+  const file = new Uint8Array(pixelsAt + 4);
+  file.set([0x49, 0x49, 42, 0, ifdAt, 0, 0, 0]);
+  file.set(new Uint8Array(dir.buffer), ifdAt);
+  for (const [at, b] of blobs) file.set(b, at);
+  file.set([10, 20, 30, 40], pixelsAt);
+  return new File([file], 'ortho.tif');
+}
+
+const crs = (epsg: number) => resolvedFromCrsInfo({ source: 'epsg', name: `EPSG:${epsg}`, epsg, linearUnit: 'metre', linearUnitToMetres: 1, isGeographic: false } as unknown as CrsInfo, 'las-vlr');
+
+describe('image layer service', () => {
+  let frame: ScanFrame | null;
+  let overlay: { show: ReturnType<typeof vi.fn>; setVisible: ReturnType<typeof vi.fn>; setOpacity: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
+  const toasts: string[] = [];
+  const framed: number[][] = [];
+  const service = () =>
+    createImageLayerService({
+      overlayHost: () => ({ add: () => undefined, remove: () => undefined, requestFrame: () => undefined }) as never,
+      loadOverlay: async () => ({ ImageLayerOverlay: function () { return overlay; } as never }),
+      scanFrame: () => frame,
+      slot: () => ({ append: () => undefined }) as never,
+      frameBox: (...b) => framed.push(b),
+      toast: (m) => toasts.push(m),
+    });
+
+  beforeEach(() => {
+    rows.length = 0;
+    previews.length = 0;
+    toasts.length = 0;
+    framed.length = 0;
+    frame = { crs: crs(32612), sourceOrigin: [500000, 4100000, 100], layerOffset: [0, 0, 0], upAxis: 'z', sceneMinZ: 0, sceneMaxZ: 10 };
+    overlay = { show: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), dispose: vi.fn() };
+  });
+
+  it('recognises TIFF and BigTIFF heads only', () => {
+    expect(isTiffHead(Uint8Array.from([0x49, 0x49, 42, 0]))).toBe(true);
+    expect(isTiffHead(Uint8Array.from([0x4d, 0x4d, 0, 43]))).toBe(true);
+    expect(isTiffHead(Uint8Array.from([0x4c, 0x41, 0x53, 0x46]))).toBe(false);
+  });
+
+  it('draws the image at its place, frames it, and does not upload again for an unchanged frame', async () => {
+    const s = service();
+    await s.open(tinyGeoTiff(32612) as File);
+    expect(overlay.show).toHaveBeenCalledTimes(1);
+    const content = overlay.show.mock.calls[0]![0];
+    expect(content.corners[0]).toEqual([0, 2]);
+    expect(content.corners[2]).toEqual([2, 0]);
+    expect(Array.from(content.rgba.subarray(0, 4))).toEqual([10, 10, 10, 255]);
+    expect(framed).toHaveLength(1);
+    s.replace();
+    expect(overlay.show).toHaveBeenCalledTimes(1);
+    frame = { ...frame!, layerOffset: [5, 0, 0] };
+    s.replace();
+    expect(overlay.show).toHaveBeenCalledTimes(2);
+  });
+
+  it('hides the image with the reason when the frame stops matching', async () => {
+    const s = service();
+    await s.open(tinyGeoTiff(32612) as File);
+    frame = { ...frame!, crs: crs(32613) };
+    s.replace();
+    expect(overlay.setVisible).toHaveBeenLastCalledWith(false);
+    expect((rows[0]!.state as { placed: boolean; reason: string }).reason).toMatch(/does not reproject/);
+    frame = null;
+    s.replace();
+    expect((rows[0]!.state as { reason: string }).reason).toMatch(/No scan/);
+  });
+
+  it('previews an image it cannot place, with the reason, and draws nothing', async () => {
+    const s = service();
+    await s.open(tinyGeoTiff(32613) as File);
+    expect(previews).toHaveLength(1);
+    expect(previews[0]).toMatch(/does not reproject/);
+    expect(overlay.show).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(0);
+  });
+
+  it('removes the layer and its row, and refuses a file that is not a GeoTIFF', async () => {
+    const s = service();
+    await s.open(tinyGeoTiff(32612) as File);
+    rows[0]!.opts.onRemove!();
+    expect(overlay.dispose).toHaveBeenCalledTimes(1);
+    expect(rows[0]!.removed).toBe(true);
+    await s.open(new File([new Uint8Array([0x49, 0x49, 42, 0, 1, 2])], 'broken.tif'));
+    expect(toasts[0]).toMatch(/^broken\.tif: /);
+  });
+});

@@ -87,7 +87,7 @@ import type { ReportFinding } from '../render/measure/reportManifest';
 import type { SessionFindings } from '../render/measure/sessionFindings';
 import type { MountedFindingsPanel } from './findingsPanel';
 import { buildReportSigningControls } from './reportSigningControls';
-import { OPEN_SESSION, SAVE_SESSION, SAVE_SESSION_HINT } from './actionNames';
+import { CREATE_REVIEW_PACKAGE, OPEN_REVIEW_PACKAGE, OPEN_SESSION, SAVE_SESSION, SAVE_SESSION_HINT } from './actionNames';
 
 const NO_TERRAIN_RESULT = 'Run a terrain analysis first.';
 const TERRAIN_LANE_WAITING = `DEM package (ZIP), Contour map sheet (PDF) and Contour map (PNG) show here once a terrain run exists. ${NO_TERRAIN_RESULT}`;
@@ -390,7 +390,7 @@ export interface ExportPanelCallbacks {
 }
 
 /** The registry actions the Session row runs. */
-type SessionActionId = 'session.export' | 'session.open';
+type SessionActionId = 'session.export' | 'session.open' | 'review.create' | 'review.open' | 'export.groundPoints';
 
 /** A product the Products lane can mark with {@link ExportPanel.select}. */
 type ExportProduct = 'measurements' | 'findings' | 'terrain-dem' | 'contours' | 'contours-png';
@@ -1543,7 +1543,13 @@ export class ExportPanel {
       sessionRow.append(
         sessionButton('session.export', SAVE_SESSION, SAVE_SESSION_HINT),
         sessionButton('session.open', OPEN_SESSION, 'Open a saved .olvsession beside the same scan file.'),
+        sessionButton('review.create', CREATE_REVIEW_PACKAGE, 'Package findings, saved views, the report and files for someone to review.'),
+        sessionButton('review.open', OPEN_REVIEW_PACKAGE, 'Open an .olvreview package to read its report and findings.'),
       );
+      const groundRow = el('div', { className: 'olv-export-product-actions' }, [
+        sessionButton('export.groundPoints', 'Ground points (CSV)', 'Select ground returns one per grid cell from the scan file and save them as CSV with metadata.'),
+      ]);
+      content.append(this._productGroup('Ground points', groundRow));
       const group = this._productGroup('Session', sessionRow);
       group.append(note);
       content.append(group);

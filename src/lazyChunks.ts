@@ -904,6 +904,30 @@ export const loadObservatoryRun = () => import('./app/openObservatoryRun');
 /** The Observatory's empty-space slice plane and station markers, drawn once a run commits. */
 export const loadObservatoryOverlay = () => import('./render/ObservatoryOverlay');
 
+/** Shows an attached photo or opens an attached PDF, on first use. */
+export const loadAttachmentViewer = () => import('./ui/attachmentViewer');
+
+/** The image layer's scene quad, reached only when a GeoTIFF is opened over a scan. */
+export const loadImageLayerOverlay = () => import('./render/ImageLayerOverlay');
+
+/** The image layer's session service, built the first time a GeoTIFF is opened. */
+export const loadImageLayerWiring = () => import('./app/imageLayerWiring');
+export const loadReviewPackageWiring = () => import('./app/reviewPackageWiring');
+export const loadGroundPointsWiring = () => import('./app/groundPointsWiring');
+export const loadCheckpointWiring = () => import('./app/checkpointWiring');
+
+let imageLayerReplacer: (() => void) | null = null;
+
+/** Called by the image layer service, once, when it is built. */
+export function registerImageLayerReplacer(fn: (() => void) | null): void {
+  imageLayerReplacer = fn;
+}
+
+/** Place the image layer again after the scan or its frame changed; a no-op before any image was opened. */
+export function replaceImageLayer(): void {
+  imageLayerReplacer?.();
+}
+
 /** The Observatory export package builder, reached only from its Export action. */
 export const loadObservatoryPackage = () => import('./export/observatoryPackage');
 

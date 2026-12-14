@@ -827,12 +827,16 @@ export async function exportMeasurementIntegrityReport(
  */
 export async function collectMeasurementFindings(
   deps: MeasurementExportActionDeps,
+  /** Only this measurement, with no refusal notices: one figure for one review package finding. */
+  only?: string,
 ): Promise<readonly ReportFinding[]> {
   // Read at one instant, before the lazy import.
   const snap = snapshotMeasure(deps.measure);
-  if (snap.measurements.length === 0) return [];
-  const { own, withheld } = measurementsOwnedByActive(snap.measurements, ownershipViewFor(deps));
-  if (withheld) deps.refuse?.(`Not added as findings: ${withheld}`);
+  const measured = only === undefined ? snap.measurements : snap.measurements.filter((m) => m.id === only);
+  if (measured.length === 0) return [];
+  const refuse = only === undefined ? deps.refuse : undefined;
+  const { own, withheld } = measurementsOwnedByActive(measured, ownershipViewFor(deps));
+  if (withheld) refuse?.(`Not added as findings: ${withheld}`);
   if (own.length === 0) return [];
   // The active scan's frame, from the canonical context when the app supplies
   // it, else the live measure view (fed from the same context).
@@ -845,7 +849,7 @@ export async function collectMeasurementFindings(
   const unitsVerified = frame ? frame.unitsVerified : snap.unitsVerified;
   const up = sharedUp(own, snap);
   if ('refused' in up) {
-    deps.refuse?.(`Not added as findings: ${up.refused.replace(/^Not exported: /, '')}`);
+    refuse?.(`Not added as findings: ${up.refused.replace(/^Not exported: /, '')}`);
     return [];
   }
   const { measurementsToFindings } = await deps.loadMeasurementReport();

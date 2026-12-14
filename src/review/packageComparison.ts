@@ -1,0 +1,244 @@
+/**
+ * packageComparison.ts: freeze a two-epoch comparison into a review package.
+ *
+ * The section records what the Compare run produced, not a new computation:
+ * the two sources in epoch order, the applied level of detection, coverage,
+ * the thresholded and raw quantities, and the run's own result lines. A
+ * change map image and, when the run produced one, the georeferenced
+ * difference raster travel with it.
+ *
+ * Quantities are withheld whenever the comparison withheld them (frames not
+ * confirmed, a measured grid defect, an unknown linear unit, a geographic
+ * grid). Uncertainty is "quantified" only when every term of the level of
+ * detection was known; otherwise it is "unquantified" and lists what is missing.
+ */
+import type { EpochComparison } from '../terrain/change/compareDtms';
+import { encodePng } from '../export/sheetKit/png';
+import type { PackageFile } from './buildPackage';
+
+export const COMPARISON_FORMAT = 'olv-review-comparison';
+export const COMPARISON_VERSION = 1;
+
+export interface ComparisonEpoch {
+  readonly sourceId: string;
+  readonly name: string;
+  /** ISO date the author gave for the acquisition, or null when none was given. */
+  readonly acquired: string | null;
+}
+
+export interface ComparisonSectionInput {
+  readonly before: ComparisonEpoch;
+  readonly after: ComparisonEpoch;
+  readonly comparison: EpochComparison;
+  /** Horizontal grid unit in metres (1 for a metre CRS). */
+  readonly horizontalUnitToMetres: number;
+  /** The Compare panel's result lines, as shown. */
+  readonly resultLines: readonly string[];
+  /** The difference raster files, when the run produced them. */
+  readonly raster?: { readonly stem: string; readonly asc: string; readonly sidecars: readonly { readonly suffix: string; readonly text: string }[] };
+  /** Saved views showing each epoch with one camera, extent and elevation scale. */
+  readonly beforeViewId?: string;
+  readonly afterViewId?: string;
+}
+
+export interface ComparisonQuantities {
+  readonly gainM3: number;
+  readonly lossM3: number;
+  /** Net over every comparable cell, no threshold. */
+  readonly rawNetM3: number;
+  /** Net over cells above the level of detection only. */
+  readonly thresholdedNetM3: number;
+  readonly areaAboveLodFraction: number;
+  readonly maxGainM: number;
+  readonly maxLossM: number;
+}
+
+export interface ComparisonSummary {
+  readonly format: typeof COMPARISON_FORMAT;
+  readonly version: number;
+  readonly signConvention: string;
+  readonly before: ComparisonEpoch;
+  readonly after: ComparisonEpoch;
+  readonly coregistered: boolean;
+  readonly notes: readonly string[];
+  readonly levelOfDetection: {
+    readonly valueM: number;
+    readonly basis: string;
+    readonly missingTerms: readonly string[];
+    readonly defaultFloor: boolean;
+  };
+  readonly coverage: {
+    readonly cells: number;
+    readonly comparable: number;
+    readonly comparableFraction: number;
+    readonly comparableAreaM2: number | null;
+    readonly cellSizeM: number;
+  };
+  readonly quantities: ComparisonQuantities | null;
+  readonly quantitiesWithheld: string | null;
+  readonly uncertainty:
+    | { readonly status: 'quantified'; readonly cellSigmaM: number }
+    | { readonly status: 'unquantified'; readonly missingTerms: readonly string[] };
+  readonly changeMap: { readonly path: string; readonly legend: readonly { readonly label: string; readonly rgba: readonly number[] }[] };
+  readonly differenceRaster: string | null;
+  readonly beforeViewId: string | null;
+  readonly afterViewId: string | null;
+  readonly resultLines: readonly string[];
+}
+
+export interface ComparisonSection {
+  readonly files: PackageFile[];
+  readonly summary: ComparisonSummary;
+  readonly summaryPath: string;
+}
+
+/** Why the comparison's quantities are not stated, or null when they are. */
+export function withheldReason(c: EpochComparison): string | null {
+  if (c.frameIncompatible) return 'The two scans are in different coordinate frames.';
+  if (c.gridMisaligned) return 'The two surfaces are not on one grid.';
+  if (c.horizontalUnitUnknown) return 'The horizontal linear unit is not known.';
+  if (c.volumesComputable === false) return 'The grid is in degrees, so areas and volumes cannot be stated in metres.';
+  if (!c.coregistered) return 'The two scans could not be confirmed to share one frame.';
+  if (c.result.stats.comparable === 0) return 'No cell has heights in both scans.';
+  return null;
+}
+
+const NO_CHANGE: readonly number[] = [190, 190, 190, 255];
+const GAIN = [
+  [158, 202, 225, 255],
+  [66, 146, 198, 255],
+  [8, 69, 148, 255],
+] as const;
+const LOSS = [
+  [253, 174, 107, 255],
+  [230, 85, 13, 255],
+  [140, 45, 4, 255],
+] as const;
+
+/** Legend of the change map: grey within the level of detection, three steps each way by multiples of it. */
+export function changeMapLegend(lodM: number): { label: string; rgba: readonly number[] }[] {
+  const m = (k: number) => `${(k * lodM).toFixed(3)} m`;
+  return [
+    { label: `Loss beyond ${m(4)}`, rgba: LOSS[2] },
+    { label: `Loss ${m(2)} to ${m(4)}`, rgba: LOSS[1] },
+    { label: `Loss ${m(1)} to ${m(2)}`, rgba: LOSS[0] },
+    { label: `Within ±${m(1)} (no detectable change)`, rgba: NO_CHANGE },
+    { label: `Gain ${m(1)} to ${m(2)}`, rgba: GAIN[0] },
+    { label: `Gain ${m(2)} to ${m(4)}`, rgba: GAIN[1] },
+    { label: `Gain beyond ${m(4)}`, rgba: GAIN[2] },
+    { label: 'No height in one or both scans', rgba: [0, 0, 0, 0] },
+  ];
+}
+
+/** Change map pixels, north row first, from a south-row-first difference grid in metres. */
+export function changeMapRgba(diff: Float32Array, width: number, height: number, lodM: number): Uint8Array {
+  const out = new Uint8Array(width * height * 4);
+  for (let r = 0; r < height; r++) {
+    const src = (height - 1 - r) * width;
+    for (let c = 0; c < width; c++) {
+      const v = diff[src + c]!;
+      let rgba: readonly number[];
+      if (!Number.isFinite(v)) rgba = [0, 0, 0, 0];
+      else {
+        const a = Math.abs(v);
+        if (a <= lodM) rgba = NO_CHANGE;
+        else {
+          const step = a <= 2 * lodM ? 0 : a <= 4 * lodM ? 1 : 2;
+          rgba = v > 0 ? GAIN[step] : LOSS[step];
+        }
+      }
+      out.set(rgba, (r * width + c) * 4);
+    }
+  }
+  return out;
+}
+
+const enc = (s: string) => new TextEncoder().encode(s);
+
+export async function buildComparisonSection(input: ComparisonSectionInput): Promise<ComparisonSection> {
+  const c = input.comparison;
+  const s = c.result.stats;
+  const lod = c.levelOfDetection;
+  const withheld = withheldReason(c);
+  const unit = input.horizontalUnitToMetres;
+  const cellAreaM2 = (c.result.cellSizeM * unit) ** 2;
+  const mapPath = 'comparison/change-map.png';
+  const png = await encodePng(changeMapRgba(c.result.diff, c.result.width, c.result.height, lod.valueM), c.result.width, c.result.height);
+  const files: PackageFile[] = [{ path: mapPath, type: 'comparison', mediaType: 'image/png', bytes: png }];
+  let rasterPath: string | null = null;
+  if (input.raster && withheld === null) {
+    rasterPath = `comparison/${input.raster.stem}.asc`;
+    files.push({ path: rasterPath, type: 'comparison', mediaType: 'text/plain', bytes: enc(input.raster.asc) });
+    for (const sc of input.raster.sidecars) {
+      files.push({ path: `comparison/${input.raster.stem}${sc.suffix}`, type: 'comparison', mediaType: 'text/plain', bytes: enc(sc.text) });
+    }
+  }
+  const quantified = lod.basis === 'propagated' && lod.missing.length === 0;
+  const summary: ComparisonSummary = {
+    format: COMPARISON_FORMAT,
+    version: COMPARISON_VERSION,
+    signConvention: 'After minus before. A positive value is a gain in height, a negative value a loss.',
+    before: input.before,
+    after: input.after,
+    coregistered: c.coregistered,
+    notes: [...c.coregistrationNotes, ...c.result.warnings],
+    levelOfDetection: { valueM: lod.valueM, basis: lod.basis, missingTerms: [...lod.missing], defaultFloor: lod.floorApplied },
+    coverage: {
+      cells: s.cells,
+      comparable: s.comparable,
+      comparableFraction: s.cells > 0 ? s.comparable / s.cells : 0,
+      comparableAreaM2: withheld === null ? s.comparable * cellAreaM2 : null,
+      cellSizeM: c.result.cellSizeM * unit,
+    },
+    quantities:
+      withheld === null
+        ? {
+            gainM3: s.gainVolumeM3,
+            lossM3: s.lossVolumeM3,
+            rawNetM3: s.rawNetVolumeM3,
+            thresholdedNetM3: s.netVolumeM3,
+            areaAboveLodFraction: s.areaAboveLoDFraction,
+            maxGainM: s.maxGainM,
+            maxLossM: s.maxLossM,
+          }
+        : null,
+    quantitiesWithheld: withheld,
+    uncertainty: quantified ? { status: 'quantified', cellSigmaM: lod.cellSigmaM } : { status: 'unquantified', missingTerms: lod.missing.length > 0 ? [...lod.missing] : [lod.basis] },
+    changeMap: { path: mapPath, legend: changeMapLegend(lod.valueM) },
+    differenceRaster: rasterPath,
+    beforeViewId: input.beforeViewId ?? null,
+    afterViewId: input.afterViewId ?? null,
+    resultLines: [...input.resultLines],
+  };
+  const summaryPath = 'comparison/summary.json';
+  files.unshift({ path: summaryPath, type: 'comparison', mediaType: 'application/json', bytes: enc(JSON.stringify(summary, null, 2) + '\n') });
+  return { files, summary, summaryPath };
+}
+
+const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const txt = (v: unknown, max = 2000): v is string => typeof v === 'string' && v.length <= max;
+const txts = (v: unknown, n = 50): v is string[] => Array.isArray(v) && v.length <= n && v.every((x) => txt(x));
+const optTxt = (v: unknown): boolean => v === null || txt(v, 300);
+
+/** A packaged comparison summary with every field the review screen reads checked, or null. */
+export function parseComparisonSummary(raw: unknown): ComparisonSummary | null {
+  if (!isRec(raw) || raw.format !== COMPARISON_FORMAT || raw.version !== COMPARISON_VERSION) return null;
+  const epochOk = (e: unknown) => isRec(e) && txt(e.sourceId, 200) && txt(e.name, 300) && (e.acquired === null || txt(e.acquired, 40));
+  if (!txt(raw.signConvention) || !epochOk(raw.before) || !epochOk(raw.after) || typeof raw.coregistered !== 'boolean' || !txts(raw.notes)) return null;
+  const lod = raw.levelOfDetection;
+  if (!isRec(lod) || !fin(lod.valueM) || !txt(lod.basis, 300) || !txts(lod.missingTerms) || typeof lod.defaultFloor !== 'boolean') return null;
+  const cov = raw.coverage;
+  if (!isRec(cov) || !fin(cov.cells) || !fin(cov.comparable) || !fin(cov.comparableFraction) || !(cov.comparableAreaM2 === null || fin(cov.comparableAreaM2)) || !fin(cov.cellSizeM)) return null;
+  const q = raw.quantities;
+  if (q !== null && !(isRec(q) && ['gainM3', 'lossM3', 'rawNetM3', 'thresholdedNetM3', 'areaAboveLodFraction', 'maxGainM', 'maxLossM'].every((k) => fin(q[k])))) return null;
+  if (!(raw.quantitiesWithheld === null || txt(raw.quantitiesWithheld))) return null;
+  const u = raw.uncertainty;
+  if (!isRec(u) || !((u.status === 'quantified' && fin(u.cellSigmaM)) || (u.status === 'unquantified' && txts(u.missingTerms)))) return null;
+  const cm = raw.changeMap;
+  const byte = (n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 255;
+  if (!isRec(cm) || !txt(cm.path, 500) || !Array.isArray(cm.legend) || cm.legend.length > 20) return null;
+  if (!cm.legend.every((l) => isRec(l) && txt(l.label, 200) && Array.isArray(l.rgba) && (l.rgba.length === 3 || l.rgba.length === 4) && l.rgba.every(byte))) return null;
+  if (!optTxt(raw.differenceRaster) || !optTxt(raw.beforeViewId) || !optTxt(raw.afterViewId) || !txts(raw.resultLines)) return null;
+  return raw as unknown as ComparisonSummary;
+}

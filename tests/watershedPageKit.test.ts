@@ -271,14 +271,14 @@ describe('page kit', () => {
 });
 
 describe('fitFooter', () => {
-  const footer = 'SL_Spring2026_classified_projected_clipped_1 · drainage sheet';
+  const footer = 'North_quarry_2026_classified_projected_clipped_2 · drainage sheet';
   it('keeps a footer that fits', () => {
     expect(fitFooter(footer, 2000, fonts)).toBe(footer);
   });
   it('shortens a long title and keeps the sheet name whole', () => {
     const room = 150;
     const out = fitFooter(footer, room, fonts);
-    expect(out).toMatch(/^SL_Spring.*\.\.\. · drainage sheet$/);
+    expect(out).toMatch(/^North_quarry.*\.\.\. · drainage sheet$/);
     expect(widthOf(out, fonts.body, 10.5, fonts)).toBeLessThanOrEqual(room + 0.5);
   });
 });

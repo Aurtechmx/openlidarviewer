@@ -1,0 +1,154 @@
+/**
+ * reviewPackageManifest.test.ts: the review package manifest checked against
+ * the archive directory.
+ */
+import { describe, it, expect } from 'vitest';
+import { parseReviewManifest, REVIEW_PACKAGE_VERSION } from '../src/review/packageManifest';
+import type { ZipDirEntry } from '../src/io/zipRead';
+
+const H = (c: string) => c.repeat(64);
+
+function dir(entries: Record<string, number>): ZipDirEntry[] {
+  return Object.entries(entries).map(([name, size]) => ({ name, size, compressedSize: size, method: 0, crc: 0, headerOffset: 0 }));
+}
+
+function base(): Record<string, unknown> {
+  return {
+    format: 'olv-review-package',
+    version: 1,
+    title: 'Quarry face review',
+    createdAt: '2026-12-14T10:00:00.000Z',
+    generator: { app: 'OpenLiDARViewer', version: '0.7.3', commit: 'abc1234' },
+    project: { site: 'North pit' },
+    session: 'session/review.olvsession',
+    reports: ['report/report.pdf'],
+    sources: [{ id: 's1', name: 'scan.laz', sha256: H('a') }],
+    views: [{ id: 'v1', title: 'Overview', sourceIds: ['s1'], thumbnail: 'views/v1.png', sessionView: 0 }],
+    findings: [{ id: 'ann-1', title: 'Crack', sourceId: 's1', viewId: 'v1', attachments: [] }],
+    artifacts: [
+      { path: 'session/review.olvsession', type: 'session', mediaType: 'application/json', bytes: 100, sha256: H('b') },
+      { path: 'report/report.pdf', type: 'report', mediaType: 'application/pdf', bytes: 200, sha256: H('c') },
+      { path: 'views/v1.png', type: 'thumbnail', mediaType: 'image/png', bytes: 50, sha256: H('d') },
+    ],
+  };
+}
+const baseDir = () => dir({ 'review.json': 10, 'session/review.olvsession': 100, 'report/report.pdf': 200, 'views/v1.png': 50 });
+
+describe('parseReviewManifest', () => {
+  it('accepts a complete minimal package', () => {
+    const r = parseReviewManifest(base(), baseDir());
+    expect(r.ok).toBe(true);
+    if (r.ok) {
+      expect(r.manifest.findings[0]).toEqual({ id: 'ann-1', title: 'Crack', sourceId: 's1', viewId: 'v1', attachments: [] });
+      expect(r.manifest.project).toEqual({ site: 'North pit' });
+    }
+  });
+
+  it('keeps the names of attachments left out, and refuses a malformed list', () => {
+    const m = base();
+    (m.findings as Record<string, unknown>[])[0]!.attachmentsLeftOut = ['site photo.jpg'];
+    const r = parseReviewManifest(m, baseDir());
+    expect(r.ok && r.manifest.findings[0]!.attachmentsLeftOut).toEqual(['site photo.jpg']);
+    (m.findings as Record<string, unknown>[])[0]!.attachmentsLeftOut = [42];
+    const bad = parseReviewManifest(m, baseDir());
+    expect(bad.ok).toBe(false);
+    expect(!bad.ok && bad.problems.join(' ')).toContain('invalid list of attachments left out');
+  });
+
+  it('accepts a package with no session and no scans included', () => {
+    const m = base();
+    m.session = null;
+    m.artifacts = (m.artifacts as unknown[]).slice(1);
+    (m.views as Record<string, unknown>[])[0]!.sessionView = null;
+    const r = parseReviewManifest(m, dir({ 'review.json': 10, 'report/report.pdf': 200, 'views/v1.png': 50 }));
+    expect(r.ok).toBe(true);
+  });
+
+  it('rejects something that is not a review package', () => {
+    expect(parseReviewManifest({ format: 'other' }, baseDir())).toEqual({ ok: false, problems: ['This is not an OLV review package.'] });
+  });
+
+  it('names a newer format version', () => {
+    const m = { ...base(), version: REVIEW_PACKAGE_VERSION + 1 };
+    const r = parseReviewManifest(m, baseDir());
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.problems[0]).toMatch(/newer OLV/);
+  });
+
+  it('reports a listed file missing from the archive', () => {
+    const d = baseDir().filter((e) => e.name !== 'views/v1.png');
+    const r = parseReviewManifest(base(), d);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.problems).toContain('"views/v1.png" is listed but missing from the package.');
+  });
+
+  it('reports a file in the archive that is not listed', () => {
+    const r = parseReviewManifest(base(), [...baseDir(), ...dir({ 'extra.exe': 5 })]);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.problems).toContain('"extra.exe" is in the package but not listed.');
+  });
+
+  it('leaves a size that differs from the listed one to the per-file read', () => {
+    const d = baseDir().map((e) => (e.name === 'report/report.pdf' ? { ...e, size: 201 } : e));
+    expect(parseReviewManifest(base(), d).ok).toBe(true);
+  });
+
+  it('rejects unsafe artifact paths and the manifest path itself', () => {
+    for (const path of ['../x', 'review.json']) {
+      const m = base();
+      (m.artifacts as Record<string, unknown>[])[0]!.path = path;
+      expect(parseReviewManifest(m, baseDir()).ok).toBe(false);
+    }
+  });
+
+  it('rejects a reference to an unknown view, source or wrong artifact type', () => {
+    const cases: Array<(m: Record<string, unknown>) => void> = [
+      (m) => ((m.findings as Record<string, unknown>[])[0]!.viewId = 'nope'),
+      (m) => ((m.findings as Record<string, unknown>[])[0]!.sourceId = 'nope'),
+      (m) => ((m.views as Record<string, unknown>[])[0]!.sourceIds = ['nope']),
+      (m) => (m.reports = ['views/v1.png']),
+      (m) => ((m.findings as Record<string, unknown>[])[0]!.attachments = ['report/report.pdf']),
+    ];
+    for (const change of cases) {
+      const m = base();
+      change(m);
+      expect(parseReviewManifest(m, baseDir()).ok).toBe(false);
+    }
+  });
+
+  it('links a view to a saved view of the packaged session, and only when there is a session', () => {
+    const ok = parseReviewManifest(base(), baseDir());
+    expect(ok.ok && ok.manifest.views[0]!.sessionView).toBe(0);
+    const m = base();
+    (m.views as Record<string, unknown>[])[0]!.sessionView = -1;
+    expect(parseReviewManifest(m, baseDir()).ok).toBe(false);
+    const n = base();
+    n.session = null;
+    n.artifacts = (n.artifacts as unknown[]).slice(1);
+    expect(parseReviewManifest(n, dir({ 'review.json': 10, 'report/report.pdf': 200, 'views/v1.png': 50 })).ok).toBe(false);
+  });
+
+  it('requires a reason when a source has no SHA-256', () => {
+    const m = base();
+    (m.sources as Record<string, unknown>[])[0]!.sha256 = null;
+    expect(parseReviewManifest(m, baseDir()).ok).toBe(false);
+    (m.sources as Record<string, unknown>[])[0]!.sha256Note = 'streamed from a URL';
+    expect(parseReviewManifest(m, baseDir()).ok).toBe(true);
+  });
+
+  it('rejects malformed digests and duplicate ids', () => {
+    const m1 = base();
+    (m1.artifacts as Record<string, unknown>[])[0]!.sha256 = 'XYZ';
+    expect(parseReviewManifest(m1, baseDir()).ok).toBe(false);
+    const m2 = base();
+    m2.findings = [...(m2.findings as unknown[]), ...(m2.findings as unknown[])];
+    expect(parseReviewManifest(m2, baseDir()).ok).toBe(false);
+  });
+
+  it('reads findings written without an attachment list as having none', () => {
+    const m = base();
+    delete (m.findings as Record<string, unknown>[])[0]!.attachments;
+    const r = parseReviewManifest(m, baseDir());
+    expect(r.ok && r.manifest.findings[0]!.attachments).toEqual([]);
+  });
+});
