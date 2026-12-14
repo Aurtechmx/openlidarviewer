@@ -25,7 +25,7 @@ async function input(withScan: boolean): Promise<ReviewPackageInput> {
     ],
     scans: withScan ? [{ sourceId: 's1', path: 'sources/scan.laz', file: new Blob([scan]), sha256: sha }] : [],
     sources: [{ id: 's1', name: 'scan.laz', sha256: sha }],
-    views: [{ id: 'v1', title: 'Overview', sourceIds: ['s1'], thumbnail: 'views/v1.png' }],
+    views: [{ id: 'v1', title: 'Overview', sourceIds: ['s1'], thumbnail: 'views/v1.png', sessionView: 0 }],
     findings: [{ id: 'ann-1', title: 'Crack', sourceId: 's1', viewId: 'v1', attachments: [] }],
   };
 }

@@ -51,6 +51,8 @@ export interface ReviewView {
   readonly title: string;
   readonly sourceIds: readonly string[];
   readonly thumbnail?: string;
+  /** Position of the view in the packaged session's saved views, which hold its camera and display settings. */
+  readonly sessionView: number | null;
 }
 
 export interface ReviewFinding {
@@ -201,7 +203,16 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     viewIds.add(v.id);
     for (const id of v.sourceIds) if (!sourceIds.has(id)) fail(`View "${v.title}" names an unknown source.`);
     if (v.thumbnail !== undefined) needs(v.thumbnail, 'thumbnail', `The thumbnail of view "${v.title}"`);
-    views.push({ id: v.id, title: v.title, sourceIds: v.sourceIds, ...(str(v.thumbnail, 500) ? { thumbnail: v.thumbnail } : {}) });
+    const sv = v.sessionView ?? null;
+    if (sv !== null && !(Number.isInteger(sv) && (sv as number) >= 0)) fail(`View "${v.title}" names an invalid session view.`);
+    if (sv !== null && session === null) fail(`View "${v.title}" names a session view but the package has no session.`);
+    views.push({
+      id: v.id,
+      title: v.title,
+      sourceIds: v.sourceIds,
+      ...(str(v.thumbnail, 500) ? { thumbnail: v.thumbnail } : {}),
+      sessionView: Number.isInteger(sv) ? (sv as number) : null,
+    });
   }
 
   const findings: ReviewFinding[] = [];

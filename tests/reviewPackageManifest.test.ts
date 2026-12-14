@@ -23,7 +23,7 @@ function base(): Record<string, unknown> {
     session: 'session/review.olvsession',
     reports: ['report/report.pdf'],
     sources: [{ id: 's1', name: 'scan.laz', sha256: H('a') }],
-    views: [{ id: 'v1', title: 'Overview', sourceIds: ['s1'], thumbnail: 'views/v1.png' }],
+    views: [{ id: 'v1', title: 'Overview', sourceIds: ['s1'], thumbnail: 'views/v1.png', sessionView: 0 }],
     findings: [{ id: 'ann-1', title: 'Crack', sourceId: 's1', viewId: 'v1', attachments: [] }],
     artifacts: [
       { path: 'session/review.olvsession', type: 'session', mediaType: 'application/json', bytes: 100, sha256: H('b') },
@@ -48,6 +48,7 @@ describe('parseReviewManifest', () => {
     const m = base();
     m.session = null;
     m.artifacts = (m.artifacts as unknown[]).slice(1);
+    (m.views as Record<string, unknown>[])[0]!.sessionView = null;
     const r = parseReviewManifest(m, dir({ 'review.json': 10, 'report/report.pdf': 200, 'views/v1.png': 50 }));
     expect(r.ok).toBe(true);
   });
@@ -102,6 +103,18 @@ describe('parseReviewManifest', () => {
       change(m);
       expect(parseReviewManifest(m, baseDir()).ok).toBe(false);
     }
+  });
+
+  it('links a view to a saved view of the packaged session, and only when there is a session', () => {
+    const ok = parseReviewManifest(base(), baseDir());
+    expect(ok.ok && ok.manifest.views[0]!.sessionView).toBe(0);
+    const m = base();
+    (m.views as Record<string, unknown>[])[0]!.sessionView = -1;
+    expect(parseReviewManifest(m, baseDir()).ok).toBe(false);
+    const n = base();
+    n.session = null;
+    n.artifacts = (n.artifacts as unknown[]).slice(1);
+    expect(parseReviewManifest(n, dir({ 'review.json': 10, 'report/report.pdf': 200, 'views/v1.png': 50 })).ok).toBe(false);
   });
 
   it('requires a reason when a source has no SHA-256', () => {
