@@ -3,7 +3,7 @@
  * read back pixel for pixel, with their georeferencing and CRS.
  */
 import { describe, it, expect } from 'vitest';
-import { decodeGeoTiff, lzwDecode, pixelToMap, readGeoTiffInfo, GeoTiffError } from '../src/io/geotiffRead';
+import { decodeGeoTiff, lzwDecode, pixelToMap, readGeoTiffInfo, GeoTiffError, type TileImageDecoder } from '../src/io/geotiffRead';
 
 // ── A small TIFF writer for tests ───────────────────────────────────────────
 
@@ -16,7 +16,9 @@ interface ImageSpec {
   pixels: Uint8Array;
   spp: number;
   photometric: number;
-  compression?: 1 | 5 | 8;
+  compression?: 1 | 5 | 7 | 8 | 50001;
+  /** Packs one block for compression 7 or 50001. */
+  encode?: (raw: Uint8Array) => Uint8Array;
   predictor?: 1 | 2;
   tile?: number;
   rowsPerStrip?: number;
@@ -148,7 +150,7 @@ async function tiff(images: ImageSpec[], opts: { le?: boolean; big?: boolean } =
   for (const img of images) {
     const raw = blocks(img);
     const comp = img.compression ?? 1;
-    const packed = await Promise.all(raw.map((b) => (comp === 5 ? lzwEncode(b) : comp === 8 ? zlib(b) : Promise.resolve(b))));
+    const packed = await Promise.all(raw.map((b) => (img.encode ? Promise.resolve(img.encode(b)) : comp === 5 ? lzwEncode(b) : comp === 8 ? zlib(b) : Promise.resolve(b))));
     const offsets = packed.map(place);
     const offType = big ? 16 : 4;
     const fields: Field[] = [
@@ -376,6 +378,55 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     await expect(decodeGeoTiff(blob, info, { maxPixels: 100 })).rejects.toThrow(/overview/);
   });
 
+  // Stand-in tile codec: a block is [bw, bh, spp] then its chunky samples.
+  const pack = (bw: number, bh: number, spp: number) => (raw: Uint8Array) => Uint8Array.of(bw, bh, spp, ...raw);
+  const fakeDecoder = (seen: Array<{ mime: string; bytes: Uint8Array }>): TileImageDecoder => async (bytes, mime) => {
+    seen.push({ mime, bytes });
+    const body = mime === 'image/jpeg' ? bytes.subarray(3, bytes.length - 2) : bytes; // after FFD8 + one table byte, before FFD9
+    const [bw, bh, spp] = [body[0]!, body[1]!, body[2]!];
+    const data = new Uint8ClampedArray(bw * bh * 4);
+    for (let i = 0; i < bw * bh; i++) {
+      for (let k = 0; k < 3; k++) data[i * 4 + k] = body[3 + i * spp + (spp === 1 ? 0 : k)]!;
+      data[i * 4 + 3] = spp === 4 ? body[3 + i * spp + 3]! : 255;
+    }
+    return { width: bw, height: bh, data };
+  };
+
+  it('decodes JPEG YCbCr tiles with shared tables through the tile decoder', async () => {
+    const px = rgb(6, 5);
+    const blob = await tiff([{
+      width: 6, height: 5, pixels: px, spp: 3, photometric: 6, compression: 7, tile: 4,
+      encode: (raw) => Uint8Array.of(0xff, 0xd8, ...pack(4, 4, 3)(raw), 0xff, 0xd9),
+      fields: [...geo(), { tag: 347, type: 1, values: [0xff, 0xd8, 0xab, 0xff, 0xd9] }],
+    }]);
+    const info = await readGeoTiffInfo(blob);
+    const seen: Array<{ mime: string; bytes: Uint8Array }> = [];
+    const out = await decodeGeoTiff(blob, info, { tileDecoder: fakeDecoder(seen) });
+    expect(seen).toHaveLength(4);
+    expect(seen.every((s) => s.mime === 'image/jpeg' && s.bytes[0] === 0xff && s.bytes[1] === 0xd8 && s.bytes[2] === 0xab)).toBe(true);
+    expectRgb(out.rgba, px, 30);
+  });
+
+  it('decodes grey JPEG strips and RGBA WebP tiles', async () => {
+    const grey = Uint8Array.from({ length: 12 }, (_, i) => i * 20);
+    const g = await tiff([{ width: 4, height: 3, pixels: grey, spp: 1, photometric: 1, compression: 7, rowsPerStrip: 3, encode: (raw) => Uint8Array.of(0xff, 0xd8, 0, ...pack(4, 3, 1)(raw), 0xff, 0xd9), fields: geo() }]);
+    const go = await decodeGeoTiff(g, await readGeoTiffInfo(g), { tileDecoder: fakeDecoder([]) });
+    for (let i = 0; i < 12; i++) expect([go.rgba[i * 4], go.rgba[i * 4 + 3]]).toEqual([grey[i], 255]);
+    const rgba = Uint8Array.from({ length: 4 * 4 * 4 }, (_, i) => (i * 7) & 0xff);
+    const w = await tiff([{ width: 4, height: 4, pixels: rgba, spp: 4, photometric: 2, extraSamples: [2], compression: 50001, tile: 4, encode: pack(4, 4, 4), fields: geo() }]);
+    const wo = await decodeGeoTiff(w, await readGeoTiffInfo(w), { tileDecoder: fakeDecoder([]) });
+    expect(Array.from(wo.rgba)).toEqual(Array.from(rgba));
+  });
+
+  it('refuses JPEG in RGB or planar layout and WebP in grey', async () => {
+    const rgbJpeg = await tiff([{ width: 4, height: 4, pixels: rgb(4, 4), spp: 3, photometric: 2, compression: 7, encode: (r) => r }]);
+    await expect(readGeoTiffInfo(rgbJpeg)).rejects.toThrow(/grey or YCbCr/);
+    const planarJpeg = await tiff([{ width: 4, height: 4, pixels: rgb(4, 4), spp: 3, photometric: 6, compression: 7, planar: true, encode: (r) => r }]);
+    await expect(readGeoTiffInfo(planarJpeg)).rejects.toThrow(/separate planes/);
+    const greyWebp = await tiff([{ width: 4, height: 4, pixels: new Uint8Array(16), spp: 1, photometric: 1, compression: 50001, encode: (r) => r }]);
+    await expect(readGeoTiffInfo(greyWebp)).rejects.toThrow(/RGB or RGBA/);
+  });
+
   it('refuses what it does not read, naming why', async () => {
     const jpeg = await tiff([{ width: 4, height: 4, pixels: new Uint8Array(48), spp: 3, photometric: 2 }]);
     const bytes = new Uint8Array(await jpeg.arrayBuffer());
@@ -383,8 +434,8 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     const v = new DataView(bytes.buffer);
     const ifd = v.getUint32(4, true);
     const n = v.getUint16(ifd, true);
-    for (let i = 0; i < n; i++) if (v.getUint16(ifd + 2 + i * 12, true) === 259) v.setUint16(ifd + 2 + i * 12 + 8, 7, true);
-    await expect(readGeoTiffInfo(new Blob([bytes]))).rejects.toThrow(/JPEG compression/);
+    for (let i = 0; i < n; i++) if (v.getUint16(ifd + 2 + i * 12, true) === 259) v.setUint16(ifd + 2 + i * 12 + 8, 34887, true);
+    await expect(readGeoTiffInfo(new Blob([bytes]))).rejects.toThrow(/LERC compression/);
     const sixteen = await tiff([{ width: 4, height: 4, pixels: new Uint8Array(16), spp: 1, photometric: 1, bits: 16 }]);
     await expect(readGeoTiffInfo(sixteen)).rejects.toThrow(/8-bit/);
     await expect(readGeoTiffInfo(new Blob([new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9])]))).rejects.toThrow(GeoTiffError);

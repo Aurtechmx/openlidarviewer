@@ -4,7 +4,8 @@
  * Reads classic TIFF and BigTIFF, in either byte order, with strips or tiles,
  * chunky or planar layout. Supports 8-bit unsigned samples (grey, RGB, palette,
  * with or without alpha), no compression, LZW and Deflate, and the horizontal
- * predictor. Other layouts are refused with a reason.
+ * predictor. JPEG (grey or YCbCr) and WebP tiles are decoded by the browser's
+ * image decoder. Other layouts are refused with a reason.
  *
  * Georeferencing comes from ModelTransformation, or ModelTiepoint with
  * ModelPixelScale, and the CRS from the GeoKeys. Transparency comes from an
@@ -240,6 +241,7 @@ const T = {
   GeoKeyDirectory: 34735,
   GeoDoubleParams: 34736,
   GeoAsciiParams: 34737,
+  JPEGTables: 347,
   GdalNoData: 42113,
 } as const;
 
@@ -367,14 +369,23 @@ function checkSupported(ifd: Ifd, le: boolean): void {
   const comp = num(ifd, T.Compression, le, 1);
   const photometric = num(ifd, T.Photometric, le);
   const predictor = num(ifd, T.Predictor, le, 1);
-  if (![1, 5, 8, 32946].includes(comp)) {
-    const name = comp === 7 || comp === 6 ? 'JPEG' : comp === 50001 ? 'WebP' : comp === 34887 ? 'LERC' : comp === 50000 ? 'ZSTD' : `method ${comp}`;
-    throw new GeoTiffError(`The image uses ${name} compression; OLV reads uncompressed, LZW and Deflate GeoTIFFs.`);
+  if (![1, 5, 7, 8, 32946, 50001].includes(comp)) {
+    const name = comp === 6 ? 'old-style JPEG' : comp === 34887 ? 'LERC' : comp === 50000 ? 'ZSTD' : `method ${comp}`;
+    throw new GeoTiffError(`The image uses ${name} compression; OLV reads uncompressed, LZW, Deflate, JPEG and WebP GeoTIFFs.`);
   }
   if (!bits.every((b) => b === 8) || !fmt.every((f) => f === 1)) {
     throw new GeoTiffError('The image does not use 8-bit unsigned samples; OLV shows 8-bit imagery such as orthomosaics.');
   }
-  if (![0, 1, 2, 3].includes(photometric)) throw new GeoTiffError(`The image uses colour model ${photometric}, which OLV does not read.`);
+  const spp0 = num(ifd, T.SamplesPerPixel, le, 1);
+  const planar0 = num(ifd, T.PlanarConfig, le, 1) === 2 && spp0 > 1;
+  if (comp === 7) {
+    if (planar0) throw new GeoTiffError('The JPEG image stores its colours in separate planes, which OLV does not read.');
+    if (!((photometric === 6 && spp0 === 3) || (photometric === 1 && spp0 === 1))) {
+      throw new GeoTiffError('OLV reads JPEG GeoTIFFs in grey or YCbCr colour, with no extra samples.');
+    }
+  } else if (comp === 50001) {
+    if (planar0 || photometric !== 2 || (spp0 !== 3 && spp0 !== 4)) throw new GeoTiffError('OLV reads WebP GeoTIFFs in RGB or RGBA colour.');
+  } else if (![0, 1, 2, 3].includes(photometric)) throw new GeoTiffError(`The image uses colour model ${photometric}, which OLV does not read.`);
   if (photometric === 3 && !ifd.get(T.ColorMap)) throw new GeoTiffError('The palette image has no colour map.');
   if (predictor !== 1 && predictor !== 2) throw new GeoTiffError('The image uses a predictor OLV does not read.');
   // Bound what one block can allocate before any block is read.
@@ -525,10 +536,65 @@ function blocksOf(ifd: Ifd, le: boolean, width: number, height: number): Blocks 
   return { offsets, counts, bw: width, bh: rows, across: 1, tiled: false };
 }
 
-async function decodeBlock(r: Reader, ifd: Ifd, le: boolean, offset: number, count: number, expected: number, bitsPerRowUnit: { rowBytes: number; spp: number }): Promise<Uint8Array> {
+/** Decodes one complete JPEG or WebP image to RGBA. */
+export type TileImageDecoder = (bytes: Uint8Array, mime: 'image/jpeg' | 'image/webp') => Promise<{ width: number; height: number; data: Uint8ClampedArray }>;
+
+/** The browser's image decoder, reading pixels back without colour management or premultiplied alpha. */
+export const browserTileDecoder: TileImageDecoder = async (bytes, mime) => {
+  if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas === 'undefined') {
+    throw new GeoTiffError(`This browser cannot decode ${mime === 'image/jpeg' ? 'JPEG' : 'WebP'} image tiles.`);
+  }
+  let bmp: ImageBitmap;
+  try {
+    bmp = await createImageBitmap(new Blob([bytes as Uint8Array<ArrayBuffer>], { type: mime }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+  } catch {
+    throw new GeoTiffError(`A ${mime === 'image/jpeg' ? 'JPEG' : 'WebP'} tile in the image could not be decoded.`);
+  }
+  const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new GeoTiffError('This browser cannot read image tiles back.');
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  return { width: img.width, height: img.height, data: img.data };
+};
+
+/** A complete JPEG from a TIFF JPEG block: the shared tables, then the block without its own start marker. */
+function jpegWithTables(tables: Uint8Array | null, block: Uint8Array): Uint8Array {
+  if (!tables || tables.length < 4 || block.length < 2) return block;
+  const head = tables.subarray(0, tables.length - 2); // drop the tables' end-of-image marker
+  const body = block[0] === 0xff && block[1] === 0xd8 ? block.subarray(2) : block;
+  const out = new Uint8Array(head.length + body.length);
+  out.set(head);
+  out.set(body, head.length);
+  return out;
+}
+
+async function decodeImageBlock(raw: Uint8Array, ifd: Ifd, le: boolean, comp: number, rowBytes: number, expected: number, spp: number, decoder: TileImageDecoder): Promise<Uint8Array> {
+  const tablesEntry = ifd.get(T.JPEGTables);
+  const tables = comp === 7 && tablesEntry ? Uint8Array.from(readValues(tablesEntry, le)) : null;
+  const bytes = comp === 7 ? jpegWithTables(tables, raw) : raw;
+  const img = await decoder(bytes, comp === 7 ? 'image/jpeg' : 'image/webp');
+  const bw = rowBytes / spp;
+  const bh = expected / rowBytes;
+  const out = new Uint8Array(expected);
+  const w = Math.min(bw, img.width);
+  const h = Math.min(bh, img.height);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const s = (y * img.width + x) * 4;
+      const d = y * rowBytes + x * spp;
+      for (let k = 0; k < spp; k++) out[d + k] = img.data[s + k]!;
+    }
+  }
+  return out;
+}
+
+async function decodeBlock(r: Reader, ifd: Ifd, le: boolean, offset: number, count: number, expected: number, bitsPerRowUnit: { rowBytes: number; spp: number }, decoder: TileImageDecoder = browserTileDecoder): Promise<Uint8Array> {
   if (count === 0) return new Uint8Array(expected);
   const raw = await r.bytes(offset, count);
   const comp = num(ifd, T.Compression, le, 1);
+  if (comp === 7 || comp === 50001) return decodeImageBlock(raw, ifd, le, comp, bitsPerRowUnit.rowBytes, expected, bitsPerRowUnit.spp, decoder);
   let data: Uint8Array;
   if (comp === 1) data = raw.length >= expected ? raw.subarray(0, expected) : raw;
   else if (comp === 5) data = lzwDecode(raw, expected);
@@ -549,7 +615,7 @@ async function decodeBlock(r: Reader, ifd: Ifd, le: boolean, offset: number, cou
 }
 
 /** Decode the 8-bit samples of one IFD into an array of `spp` planes-or-chunky bytes, as chunky. */
-async function decodeSamples(r: Reader, ifd: Ifd, le: boolean, width: number, height: number, spp: number, signal?: AbortSignal): Promise<Uint8Array> {
+async function decodeSamples(r: Reader, ifd: Ifd, le: boolean, width: number, height: number, spp: number, signal?: AbortSignal, decoder?: TileImageDecoder): Promise<Uint8Array> {
   const planar = num(ifd, T.PlanarConfig, le, 1) === 2 && spp > 1;
   const b = blocksOf(ifd, le, width, height);
   const out = new Uint8Array(width * height * spp);
@@ -566,7 +632,7 @@ async function decodeSamples(r: Reader, ifd: Ifd, le: boolean, width: number, he
       const by = b.tiled ? Math.floor(k / b.across) * b.bh : k * b.bh;
       const bh = b.tiled ? b.bh : Math.min(b.bh, height - by);
       const rowBytes = b.bw * unit;
-      const data = await decodeBlock(r, ifd, le, b.offsets[p * blocksPerPlane + k]!, b.counts[p * blocksPerPlane + k]!, rowBytes * bh, { rowBytes, spp: unit });
+      const data = await decodeBlock(r, ifd, le, b.offsets[p * blocksPerPlane + k]!, b.counts[p * blocksPerPlane + k]!, rowBytes * bh, { rowBytes, spp: unit }, decoder);
       const w = Math.min(b.bw, width - bx);
       for (let y = 0; y < bh && by + y < height; y++) {
         const src = y * rowBytes;
@@ -607,6 +673,8 @@ export interface DecodeOptions {
   /** Longest side to decode, for a GPU texture limit. */
   readonly maxSide?: number;
   readonly signal?: AbortSignal;
+  /** Decoder for JPEG and WebP tiles; the browser's by default. */
+  readonly tileDecoder?: TileImageDecoder;
 }
 
 export const DEFAULT_MAX_PIXELS = 16 * 1024 * 1024;
@@ -628,9 +696,10 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
   const img = all[pick.ifd]!;
   checkSupported(img.ifd, le);
   const spp = num(img.ifd, T.SamplesPerPixel, le, 1);
-  const photometric = num(img.ifd, T.Photometric, le);
+  // JPEG YCbCr tiles come out of the decoder as RGB.
+  const photometric = num(img.ifd, T.Photometric, le) === 6 ? 2 : num(img.ifd, T.Photometric, le);
   const extra = nums(img.ifd, T.ExtraSamples, le) ?? [];
-  const samples = await decodeSamples(r, img.ifd, le, img.width, img.height, spp, opts.signal);
+  const samples = await decodeSamples(r, img.ifd, le, img.width, img.height, spp, opts.signal, opts.tileDecoder);
 
   const colorBands = photometric === 2 ? 3 : 1;
   if (spp < colorBands) throw new GeoTiffError('The image has fewer samples than its colour model needs.');

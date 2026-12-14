@@ -243,7 +243,7 @@ the space report and floor plan.
 
 ### GeoTIFF formats the image layer reads
 
-The image layer reads classic TIFF and BigTIFF in either byte order, with strips or tiles and chunky or planar layout. Samples must be 8-bit unsigned, in grey, RGB or palette colour, with or without alpha, and 1 to 5 samples per pixel. Uncompressed, LZW and Deflate data are read, with or without the horizontal predictor. JPEG, WebP, LERC and ZSTD compression, other bit depths, floating-point samples, other colour models and tiles larger than 4096 pixels are refused with the reason.
+The image layer reads classic TIFF and BigTIFF in either byte order, with strips or tiles and chunky or planar layout. Samples must be 8-bit unsigned, in grey, RGB or palette colour, with or without alpha, and 1 to 5 samples per pixel. Uncompressed, LZW and Deflate data are read, with or without the horizontal predictor. JPEG tiles are read in grey or YCbCr colour and WebP tiles in RGB or RGBA, decoded by the browser's image decoder; JPEG in RGB colour or in separate planes is refused. Old-style JPEG, LERC and ZSTD compression, other bit depths, floating-point samples, other colour models and tiles larger than 4096 pixels are refused with the reason.
 
 ### GeoTIFF size
 
