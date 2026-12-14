@@ -160,7 +160,11 @@ def main():
     check(abs(min(zs) - float(mins[2])) < 1e-6 and abs(max(zs) - float(maxs[2])) < 1e-6, "GDAL z range differs")
     srs = osr.SpatialReference()
     code = meta["coordinateReference"]["horizontal"]
-    check(code.startswith("EPSG:") and srs.ImportFromEPSG(int(code[5:])) == 0, f"OSR cannot read {code}")
+    wkt = meta["coordinateReference"].get("horizontalWkt")
+    if wkt:
+        check(srs.ImportFromWkt(wkt) == 0, "OSR cannot read the horizontal WKT")
+    else:
+        check(code.startswith("EPSG:") and srs.ImportFromEPSG(int(code[5:])) == 0, f"OSR cannot read {code}")
     check(srs.GetLinearUnitsName() in ("metre", "meter"), f"{code} unit is {srs.GetLinearUnitsName()}")
 
     # 3. Selection again from the source file.

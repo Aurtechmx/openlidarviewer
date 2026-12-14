@@ -361,6 +361,7 @@ export async function buildGroundPointsOutput(o: GroundPointsOutputInput): Promi
     coordinateReference: {
       horizontal: s.crs.epsg !== undefined ? `EPSG:${s.crs.epsg}` : s.crs.name,
       horizontalName: s.crs.name,
+      ...(s.crs.epsg === undefined && s.crs.wkt ? { horizontalWkt: s.crs.wkt } : {}),
       horizontalUnit: unit,
       vertical: s.crs.verticalEpsg !== undefined ? `EPSG:${s.crs.verticalEpsg}` : s.crs.verticalDatum ?? 'unknown',
       heightUnit: vUnit,
@@ -446,6 +447,7 @@ export function groundPointsReadme(m: Record<string, unknown>): string {
     '## Coordinates',
     '',
     `- Horizontal: ${crs.horizontal}${crs.horizontalName && crs.horizontalName !== crs.horizontal ? ` (${crs.horizontalName})` : ''}, ${crs.horizontalUnit}. Vertical: ${crs.vertical}, ${crs.heightUnit}.`,
+    ...(crs.horizontalWkt ? ['- The full horizontal definition (WKT) is in metadata.json under coordinateReference.horizontalWkt.'] : []),
     `- ${String(co.rounding)}.`,
   ];
   if (co.frame === 'local') {

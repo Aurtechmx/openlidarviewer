@@ -672,7 +672,7 @@ The comparison section records the Compare result as it was run; it is not compu
 
 ### Checkpoint input
 
-Checkpoints are compared with the terrain from the current terrain run, so terrain analysis must run first. Terrain in a geographic CRS, with no world position, or with a horizontal unit other than metres, international feet or US survey feet is refused, as is a Y-up scan. X, Y and Z must already be in the terrain's horizontal CRS and unit, with heights in the scan's vertical frame; no datum or unit conversion is applied. The file needs a header row, and is read up to 100,000 checkpoints.
+Checkpoints are compared with the terrain from the current terrain run, so terrain analysis must run first. Terrain in a geographic CRS, with no world position, or with a horizontal unit other than metres, international feet or US survey feet is refused, as is terrain whose height unit differs from its horizontal unit, and a Y-up scan. X, Y and Z must already be in the terrain's horizontal CRS and unit, with heights in the scan's vertical frame; no datum or unit conversion is applied. The file needs a header row, and is read up to 100,000 checkpoints.
 
 ### Checkpoint placement
 
@@ -824,7 +824,7 @@ The reproduction pack's metrics match exactly only under the Node version in
 
 ### Ground points input
 
-The export reads a scan opened from a local LAS or LAZ file, record by record and in full. A file that ends before its declared record count is refused. The file must name a projected CRS with a known horizontal unit; a file without a CRS, in degrees, or with an unknown unit is refused. Only returns classified 2 (ground) in the file are used, without checking the classification, and withheld and synthetic returns are left out. A file with no class 2 returns is refused. The spacing must be a whole number of the file's coordinate steps on both axes. One export keeps at most 10,000,000 rows; a spacing that would keep more is refused.
+The export reads a scan opened from a local LAS or LAZ file, record by record and in full. A file that ends before its declared record count is refused. The file must name a projected CRS with a known horizontal unit; a file without a CRS, in degrees, or with an unknown unit is refused. Only returns classified 2 (ground) in the file are used, without checking the classification, and withheld and synthetic returns are left out. A file with no class 2 returns is refused. When the file defines its CRS by WKT with no EPSG code, the metadata carries that WKT. The spacing must be a whole number of the file's coordinate steps on both axes. One export keeps at most 10,000,000 rows; a spacing that would keep more is refused.
 
 ### What ground points rows mean
 

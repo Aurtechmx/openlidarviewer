@@ -73,7 +73,7 @@ Each value is the record integer times the scale plus the offset, written in ful
 
 To recover survey coordinates from a local file, add `localOrigin` to each value as a decimal. The three control rows in `coordinates.checks` give their source record index and their survey (and local) coordinates for checking. They are chosen to be not collinear, at three elevations where the selection allows.
 
-The vertical reference and height unit are recorded separately from the horizontal reference. A vertical datum that the file does not record is written as `unknown`.
+When the file defines its horizontal system by WKT with no EPSG code, `metadata.json` also carries that WKT as `horizontalWkt`. The vertical reference and height unit are recorded separately from the horizontal reference. A vertical datum that the file does not record is written as `unknown`.
 
 ## Reproducing the selection
 

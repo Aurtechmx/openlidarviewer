@@ -36,6 +36,7 @@
       "properties": {
         "horizontal": { "type": "string", "description": "EPSG:code when the file names one, else the CRS name." },
         "horizontalName": { "type": "string" },
+        "horizontalWkt": { "type": "string", "description": "The WKT from the source file, when the file names no EPSG code." },
         "horizontalUnit": { "type": "string" },
         "vertical": { "type": "string", "description": "EPSG:code, a datum name, or unknown." },
         "heightUnit": { "type": "string" }

@@ -60,6 +60,7 @@ describe('checkpoint check: refusals', () => {
     ['no world position', terrain({ worldOriginZ: null }), 'The terrain has no world position, so surveyed coordinates cannot be placed on it.'],
     ['an unknown unit', terrain({ resolvedUnitToMetres: 0.5 }), 'The terrain\'s horizontal unit is not known, so surveyed coordinates cannot be placed on it.'],
     ['no unit at all', terrain({ resolvedUnitToMetres: null }), 'The terrain\'s horizontal unit is not known, so surveyed coordinates cannot be placed on it.'],
+    ['a height unit unlike the horizontal unit', terrain({ resolvedUnitToMetres: 1200 / 3937, verticalUnitToMetres: 1 }), 'The terrain\'s height unit differs from its horizontal unit (m against ftUS). Checkpoints are compared when both are the same unit.'],
   ];
   for (const [what, input, message] of cases) {
     it(`refuses ${what} without opening the dialog`, async () => {
@@ -72,6 +73,16 @@ describe('checkpoint check: refusals', () => {
 });
 
 describe('checkpoint check: dialog, comparison and CSV', () => {
+  it('opens when the height unit matches the horizontal unit or is not known', async () => {
+    for (const v of [1, null]) {
+      const before = dialogs.length;
+      const { shell, toasts } = shellWith(terrain({ resolvedUnitToMetres: 1, verticalUnitToMetres: v }));
+      await openCheckpointCheck(shell);
+      expect(toasts).toEqual([]);
+      expect(dialogs.length).toBe(before + 1);
+    }
+  });
+
   it('labels the dialog with the terrain CRS and unit', async () => {
     const { shell, toasts } = shellWith(terrain({ resolvedUnitToMetres: 1200 / 3937 }));
     await openCheckpointCheck(shell);
