@@ -3942,11 +3942,7 @@ export class Viewer {
     this._frameBox(new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)));
   }
 
-  /** Glide to the oblique fit of a scene-space box, as Frame all does for the scans. */
-  frameExtent(min: readonly [number, number, number], max: readonly [number, number, number]): void {
-    this._frameBox(new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max)));
-  }
-
+  /** Glide to the oblique fit of a scene-space box, as Frame all does for the scans. */ frameExtent(min: readonly [number, number, number], max: readonly [number, number, number]): void { this._frameBox(new THREE.Box3(new THREE.Vector3(...min), new THREE.Vector3(...max))); }
   /** The stand-in is gone; navigation follows the layers again. */
   previewCloudEnded(): void {
     this._nav.setHasCloud(navigationAvailable(this._clouds.size, this._streaming !== null));
