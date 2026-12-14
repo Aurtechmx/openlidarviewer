@@ -38,7 +38,7 @@
  * the streaming pipeline detects the format by URL pattern.
  */
 
-import { acquisitionPeriod, bindSource, canonicalSource, type SourceCredit } from '../../model/sourceCredit';
+import { acquisitionPeriod, bindSource, canonicalSource, creditLine, shortCredit, type SourceCredit } from '../../model/sourceCredit';
 import type { LatLonBbox } from './types';
 
 /**
@@ -335,12 +335,13 @@ export function curatedSizeBytes(loc: CuratedLocation): number | undefined {
 }
 
 /** The credit an exported file carries for a curated source. */
-function curatedExportCredit(loc: CuratedLocation, source: string = loc.streamUrl): SourceCredit {
+function curatedExportCredit(loc: CuratedLocation, source: string = loc.streamUrl, tile: string | null = null): SourceCredit {
+  const survey = tile === null ? loc.survey : loc.survey.replace(/\btile \S+/, `tile ${tile}`);
   return {
     requiredCredit: loc.attribution,
     provider: loc.publisher,
-    survey: loc.survey,
-    tile: /\btile (\S+)/.exec(loc.survey)?.[1] ?? null,
+    survey,
+    tile: /\btile (\S+)/.exec(survey)?.[1] ?? null,
     period: loc.period,
     source,
     terms: CURATED_LICENSE_LABELS[loc.licenseId],
@@ -359,6 +360,30 @@ function curatedLocationFor(url: string): CuratedLocation | undefined {
   return key === null ? undefined : CURATED_LOCATIONS.find((l) => datasetKey(l.streamUrl) === key);
 }
 
+/** The folder of a COPC file address, and the file's tile name. */
+function copcTileOf(url: string): { folder: string; tile: string } | null {
+  const key = datasetKey(url);
+  const m = key === null ? null : /^(.*\/)([^/]+)\.copc\.laz$/i.exec(key);
+  if (!m) return null;
+  let tile = m[2]!;
+  try { tile = decodeURIComponent(tile); } catch { /* keep the raw name */ }
+  return { folder: m[1]!, tile };
+}
+
+/**
+ * The curated survey an address belongs to: the record for that address, or
+ * for a COPC tile, the record of a curated COPC tile in the same folder on the
+ * same host, with the tile name from the address.
+ */
+function curatedSurveyFor(url: string): { loc: CuratedLocation; tile: string | null } | undefined {
+  const exact = curatedLocationFor(url);
+  if (exact) return { loc: exact, tile: null };
+  const here = copcTileOf(url);
+  if (!here) return undefined;
+  const loc = CURATED_LOCATIONS.find((l) => l.format === 'copc' && copcTileOf(l.streamUrl)?.folder === here.folder);
+  return loc ? { loc, tile: here.tile } : undefined;
+}
+
 /** Acquisition periods of the tiles picked from the U.S. search, by address without its query. */
 const acquisitions = new Map<string, string>();
 export function noteAcquisition(url: string, when: { readonly start: string; readonly end?: string } | undefined): void {
@@ -371,9 +396,9 @@ const PC_3DEP_HOST = /^usgslidar[a-z]*\.blob\.core\.windows\.net$/i;
 
 /** The credit of the public dataset at `url`, or null when no catalog knows the address. */
 export function creditForUrl(url: string): SourceCredit | null {
-  const loc = curatedLocationFor(url);
+  const found = curatedSurveyFor(url);
   const source = canonicalSource(url);
-  if (loc) return curatedExportCredit(loc, source);
+  if (found) return curatedExportCredit(found.loc, source, found.tile);
   let u: URL;
   try { u = new URL(url); } catch { return null; }
   if (!PC_3DEP_HOST.test(u.host)) return null;
@@ -390,6 +415,13 @@ export function creditForUrl(url: string): SourceCredit | null {
     terms: 'public domain',
     termsUrl: 'https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits',
   };
+}
+
+/** The on-screen credit for a streamed curated source: the export credit line without its address and terms. */
+export function curatedCreditText(url: string): string | undefined {
+  if (!curatedSurveyFor(url)) return undefined;
+  const credit = creditForUrl(url);
+  return credit ? shortCredit(creditLine(credit)).replace(/\.$/, '') : undefined;
 }
 
 /** Bind a layer opened from an address to that address and its dataset's credit. */
@@ -409,7 +441,7 @@ export function bindRemoteSource(layer: object, url: string): void {
 export function curatedCreditFor(
   url: string,
 ): { attribution: string; licenseId: CuratedLicenseId; licenseUrl: string } | undefined {
-  const loc = curatedLocationFor(url);
+  const loc = curatedSurveyFor(url)?.loc;
   if (!loc) return undefined;
   return { attribution: loc.attribution, licenseId: loc.licenseId, licenseUrl: loc.licenseUrl };
 }

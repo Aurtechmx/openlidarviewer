@@ -10,7 +10,7 @@ below. To change or remove a dataset, email info@aurtech.mx.
 | --- | --- | --- |
 | San Francisco · Channel Islands (Los Angeles block 2) · Boulder and north Front Range (DRCOG block 1) · Grand Canyon NP | USGS 3DEP | Public domain |
 | Switzerland: swisssurface3D (2022) | swisstopo, via FLAI | [swisstopo free geodata terms](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices), © swisstopo |
-| Slovenia: GURS CLSS (2023) | GURS, via FLAI | CC BY 4.0 (© GURS) |
+| Slovenia: GURS CLSS (2023) | GURS, via FLAI | CC BY 4.0 (© GURS. Surveying and Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS), 2023) |
 
 The sample datasets are shown for demonstration. They are the publishers' data as
 published, with no warranty from OpenLiDARViewer of their accuracy, completeness

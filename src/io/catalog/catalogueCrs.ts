@@ -63,14 +63,28 @@ export const CATALOGUE_CRS_ASSERTIONS: Readonly<Record<string, CatalogueCrsAsser
   },
 };
 
+/** The folder of a COPC tile address, or null for any other address. */
+function copcFolder(key: string): string | null {
+  return /^(https?:\/\/[^?#]*\/)[^/?#]+\.copc\.laz$/i.exec(key)?.[1] ?? null;
+}
+
+/** The assertion of a curated COPC tile in the same folder: another tile of the same product. */
+function sameProductTile(key: string): CatalogueCrsAssertion | undefined {
+  const folder = copcFolder(key);
+  if (folder === null) return undefined;
+  const hit = Object.keys(CATALOGUE_CRS_ASSERTIONS).find((u) => copcFolder(u) === folder);
+  return hit === undefined ? undefined : CATALOGUE_CRS_ASSERTIONS[hit];
+}
+
 /**
- * The asserted CRS for a curated stream URL, or null when the URL carries no
+ * The asserted CRS for a curated stream URL, or for another COPC tile in the
+ * same folder, or null when the URL carries no
  * assertion. Projected, metres on both axes.
  */
 export function catalogueCrsFor(url: string): CrsInfo | null {
   // A signed address is the same tile.
   const key = canonicalSource(url);
-  const a = Object.hasOwn(CATALOGUE_CRS_ASSERTIONS, key) ? CATALOGUE_CRS_ASSERTIONS[key] : undefined;
+  const a = Object.hasOwn(CATALOGUE_CRS_ASSERTIONS, key) ? CATALOGUE_CRS_ASSERTIONS[key] : sameProductTile(key);
   if (!a) return null;
   return {
     source: 'epsg',

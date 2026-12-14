@@ -4,6 +4,11 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ## [Unreleased]
 
+### Fixed
+
+- A tile opened from the same folder as a catalogue tile carries that survey's credit and licence on screen and in exports, with its own tile name.
+- The streaming panel credits a catalogue source with its publisher, data and date.
+
 ## [0.7.2] - 2026-12-13
 
 Released with the version DOI https://doi.org/10.5281/zenodo.25102988.
