@@ -1,8 +1,8 @@
 # Interface principles
 
 These are the rules OpenLiDARViewer's interface follows. They apply to every
-surface, on desktop and phone. Rule IDs (`UX-D1` and so on) are how specs,
-tests and pull requests refer to them. The community wayfinding requirements in
+surface, on desktop and phone. Rule IDs (`UX-D1` and so on) are how tests and
+pull requests refer to them. The community wayfinding requirements in
 [COMMUNITY_SPEC.md](COMMUNITY_SPEC.md) implement a subset of these rules.
 
 ## Design intent
@@ -24,7 +24,7 @@ question it answers.
 | Left rail | What do I want to do? | Task selection: modes and their pages |
 | Context tool panel | How do I do the current task? | Settings, steps and result summary for the active task |
 | Viewport | Where is it? | The scan, direct manipulation, spatial overlays |
-| Right side | How is it drawn? | View settings today; a selection inspector in a later edition |
+| Right side | How is it drawn? | View settings |
 | Status strip | What must stay knowable? | Units, reference, data basis, processing state |
 | Workspace page | This is now the task | Deep work: tables, charts, multi-step analysis |
 | Modal | Answer this first | Short blocking decisions only |
@@ -182,59 +182,6 @@ A surface people keep open while looking at the point cloud is not a modal.
   route changes are announced once, politely.
 - Colour is never the only carrier of state; glyphs and text back it up, and
   glyph-only renders are pairwise distinct.
-
-## Review checklist
-
-Before a change to a surface merges, check:
-
-- [ ] Each new control sits on the surface whose question it answers.
-- [ ] The panel still has one dominant purpose and at most one primary action per state.
-- [ ] The panel has one bright button, a track is drawn only for ordered steps, and no rail nests a third bordered box.
-- [ ] Nothing that affects validity moved behind hover or an extra disclosure.
-- [ ] Every new label matches the action registry.
-- [ ] Units sit beside values; numbers use tabular figures.
-- [ ] Empty and error states name the next action.
-- [ ] There is a visible, labelled way back, and Escape does the same.
-- [ ] Targets, focus, non-drag alternatives and reduced motion are covered.
-- [ ] The change spends no more than the workflow's novelty budget.
-
-### The 3-second orientation test
-
-Show a screenshot of the changed surface to someone who has not seen it for
-three seconds. They should be able to say where they are in the application
-and what data is open. If they cannot, the change needs a clearer location or
-status.
-
-### The return-after-interruption test
-
-Leave the application mid-task, switch to something else, and come back. Without
-clicking, it should be clear which task was active, what state it is in, and
-what the next step is.
-
-## Direction for later editions
-
-The items below are directions, not commitments. None is scheduled.
-
-- Results as selectable objects. A measurement, profile or contour set is
-  an object in the scene with a name, a source, and a stale state when its
-  inputs change.
-- Selection-driven inspector. The right side shows the selected object's
-  properties and validity; view settings move to their own surface.
-- Local truth lens. A movable region in the viewport that shows density,
-  classification or validity for the points under it, without changing the
-  global view.
-- Linked selection. Selecting in 3D, a profile, a histogram or a table
-  highlights the same points in the others.
-- Sensitivity preview as interaction. Dragging a parameter shows how the
-  result would change before it is committed.
-- Spatial provenance. Where a result came from is shown in space: the
-  points, extent and filters it used.
-- Compare everywhere. Comparison as a verb available on any pair of
-  compatible results.
-- Spatial history and ghost states. Earlier states of a result stay
-  visible as faint outlines, so change is seen rather than remembered.
-- Command palette aliases. The palette accepts the words people use for an
-  action, not only its registry name.
 
 ## Sources
 

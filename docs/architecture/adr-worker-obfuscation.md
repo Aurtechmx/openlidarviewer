@@ -15,13 +15,11 @@ The transform's stringArray pass rewrites string literals. Applied to a module
 that holds a worker URL or a dynamic `import()` of a worker client, it scrambles
 the specifier, Vite can no longer read it statically, and the worker chunk never
 emits. At runtime the dynamic import 404s, which surfaces as `vite:preloadError`
-and forces a full page reload. This is the #266 production crash.
+and forces a full page reload.
 
 `vite.config.ts` guarded against this with two hand-maintained lists: the
 transform `exclude` patterns and the chunk-emission pin list. Both named workers
-by hand. A worker added to the codebase but missed from either list shipped
-broken. The lists were parallel, unenforced, and drifted apart as workers grew,
-so the crash class stayed live even after each individual fix.
+by hand, so a worker missing from either list would ship without its chunk.
 
 ## Decision
 
@@ -48,28 +46,7 @@ single source fails the build and the test suite rather than shipping a 404.
 
 Adding a worker means appending one registry entry. The obfuscation exclude, the
 chunk pins, and the emission assertions follow from it. With one list, the
-parallel-list drift that produced #266 has nothing left to drift against.
+two lists can no longer disagree.
 
 The transform itself is unchanged. The live build still obfuscates
 the app's own source.
-
-## The larger option: remove obfuscation from the official live build
-
-A broader question this ADR does not decide is whether the official live build
-should obfuscate at all.
-
-The obfuscation is source-hiding, not a security control. The readable source
-lives on GitHub under the project's licence, so the transform hides nothing an
-interested reader cannot already get. Against that, it carries real cost. It is
-the direct cause of the #266 crash class. It forces a growing exclude list of
-per-point hot loops that would otherwise run slower on the deployed site. It adds
-build time and bundle weight. The registry removes the worst failure mode but not
-the underlying liability.
-
-Removing the transform would delete that liability outright: no worker exclude
-list to keep complete, no per-point performance carve-outs, a smaller and faster
-deployed bundle, and one build path instead of two.
-
-This ADR recommends removing JS obfuscation from the official live build and
-does not do it here. That change alters the shipped artifact, so it belongs in a
-separate change with its own review, apart from this reliability fix.

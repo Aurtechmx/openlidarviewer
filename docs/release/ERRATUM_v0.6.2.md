@@ -11,13 +11,11 @@ supported.
 
 ## 1. The geodesic fill scope statement in `KNOWN_LIMITATIONS_v0.6.1.md` is wrong
 
-`KNOWN_LIMITATIONS_v0.6.1.md` says of the `geodesicFill` unit-mixing defect that
+`KNOWN_LIMITATIONS_v0.6.1.md` says of the geodesic void-fill unit-mixing defect that
 it "affects the non-default geodesic interpolation mode only; the default fill
 is unaffected". Both halves of that sentence are false.
 
-`src/terrain/ground/surfaceFromRaster.ts` exports
-`LIVE_INTERPOLATION = 'geodesic'`, and `src/terrain/contour/analyseContours.ts`
-reads that constant on the live path. Geodesic is not an optional mode. It is
+Geodesic is not an optional mode: the live terrain path uses it. It is
 the void fill that built every DTM surface the application produced, including
 the surface the hold-out validation measures.
 
@@ -54,9 +52,9 @@ projected scan needs no action, because its heights did not move.
 
 ## 2. PDF report footprint read a Y-up scan's extents as Z-up
 
-`footprintMetres` (`src/report/reportFootprint.ts`) assumed the source frame was
+The PDF report's footprint calculation assumed the source frame was
 Z-up. PLY, OBJ and glTF load in their native Y-up frame, where Y carries height
-and Z carries ground depth. The on-screen Scan Report swizzled by `isZUpFormat`
+and Z carries ground depth. The on-screen Scan Report swapped the axes for those formats
 and was correct; the PDF path did not, so the two disagreed on every mesh-format
 scan.
 
@@ -81,19 +79,18 @@ swap does not recover the figures. Regenerate the report in v0.6.2.
 
 ## 3. A declared linear unit that could not be resolved was answered as metres
 
-`crsFromGeoTiff` (`src/io/crs.ts`) mapped `ProjLinearUnitsGeoKey` (3076) through
+Reading a CRS from GeoTIFF keys mapped `ProjLinearUnitsGeoKey` (3076) through
 a table of 9001 metre, 9002 international foot and 9003 US survey foot. A
 projected CRS declaring any other code fell through to the projected-CRS default
-of metre with a factor of 1. For a British-foot CRS (9095), `toMetres(100)`
-returned 100 where roughly 30.48 is correct. Every length, area, volume or
+of metre with a factor of 1. For a British-foot CRS (9095), converting 100 units
+to metres gave 100 where roughly 30.48 is correct. Every length, area, volume or
 density derived from such a file went to the page in metres while the numbers
-were still in the source unit. The wrong answer was also unreachable by any
-gate: a file declaring a unit the software cannot honour resolved identically to
-a file declaring no unit at all, so nothing downstream could tell the two apart
-and no refusal could fire.
+were still in the source unit. No warning was shown, because a file declaring a
+unit the software cannot honour was treated the same as a file declaring no
+unit.
 
-v0.6.2 resolves a declared-but-unmappable code to `unknown`, which the
-downstream `linearUnit !== 'unknown'` gates read and withhold the label for. An
+v0.6.2 resolves a declared-but-unmappable code to unknown, and every figure
+that needs a known unit then withholds its metre label. An
 absent key still takes the GeoTIFF default.
 
 The correction makes such a file refusable, not convertible. The application
@@ -107,17 +104,17 @@ carrying a GeoKeyDirectory.
 
 ## 4. LAS 1.4 vertical CRS was discarded on read
 
-`parseCrsFromVlrs` (`src/io/crs.ts`) treated the OGC WKT record and the
-GeoKeyDirectory record as alternatives: when a WKT was present it returned
-`crsFromWkt(...)` and dropped the GeoKeyDirectory entirely.
+Reading a CRS from LAS VLRs treated the OGC WKT record and the
+GeoKeyDirectory record as alternatives: when a WKT was present it used the WKT
+alone and dropped the GeoKeyDirectory entirely.
 
 This application's own LAS 1.4 writer places the vertical datum (GeoKey 4096)
 and the vertical unit (4099) beside a horizontal-only WKT. That is what LAS 1.4
 permits, and it is what v0.6.1 changed the writer to do. Most WKT describes the
-horizontal frame only, including every WKT `wktForEpsg` derives, so the read path
+horizontal frame only, including every WKT the application derives from an EPSG code, so the read path
 threw away the only record carrying the vertical.
 
-`verticalEpsg` and the vertical unit read back as `undefined`.
+The vertical datum and the vertical unit read back as missing.
 
 A file declaring neither leaves the terrain tools falling back to metres, so a
 NAVD88 height in US survey feet was taken for metres, wrong by a factor of 3.28.
@@ -125,7 +122,7 @@ Every elevation inherits that, and so does every contour interval, slope figure
 and cut/fill volume computed from it. The written files are correct, because the
 loss is on read: the defect does not damage an archive, it damages what was
 computed from one. Affects every file this application wrote as LAS 1.4 with a
-source WKT or a `wktForEpsg`-derived one, whenever that file was opened again in
+source WKT or one the application derived, whenever that file was opened again in
 v0.6.1.
 
 Recovery: reopen the file in v0.6.2 and regenerate anything derived from it. The

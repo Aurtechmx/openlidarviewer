@@ -11,14 +11,8 @@
  *   (b) every clause naming a CI leg (Chromium, Firefox, WebKit, Windows) as
  *       advisory or as blocking must agree with the `needs` list of the
  *       `ci-green` job in .github/workflows/ci.yml;
- *   (c) every ledger id the document cites in a sentence that calls it open
- *       must not read FIXED in the ledger table, and each phrase in
- *       PHRASE_GUARDS must not appear while its ledger id reads FIXED.
- *
- * The ledger is repository-only: the source archive does not ship it. In a git
- * checkout a missing ledger is a problem. In an extracted archive (no `.git`)
- * part (c) is skipped with an explicit notice, because there is nothing to
- * compare against; (a) and (b) still run.
+ *   (c) no phrase in PHRASE_GUARDS may appear: each is a sentence that was
+ *       true in an earlier release and is false now.
  *
  * The rule logic is a pure function of a `read(path)` accessor, so
  * tests/knownLimitationsLint.test.ts can feed it stale text without touching
@@ -32,7 +26,6 @@ import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { isCliEntry } from './lib/isCliEntry.mjs';
-import { LEDGER_PATH, isGitCheckout, ledgerSkipNotice } from './lib/repoOnlyDocs.mjs';
 
 export const BUNDLE_TOLERANCE_KIB = 2;
 
@@ -45,21 +38,20 @@ export const LEG_JOBS = {
 };
 
 /**
- * Sentences that were true once and are false while the named ledger entry
- * reads FIXED. Each is a pattern over whitespace-collapsed document text.
+ * Sentences that were true in an earlier release and are false now. Each is a
+ * pattern over whitespace-collapsed document text.
  */
 export const PHRASE_GUARDS = [
-  { id: 'L26', pattern: /polygon Volume tool[^.]*still read/i, what: 'the polygon Volume tool reading Withheld points' },
-  { id: 'L26', pattern: /Withheld point as an ordinary return/i, what: 'Withheld points read as ordinary returns' },
-  { id: 'L26', pattern: /Withheld points were excluded is not recorded for the terrain/i, what: 'terrain not recording the Withheld exclusion' },
-  { id: 'L13', pattern: /Firefox, WebKit and Windows do not/i, what: 'Firefox, WebKit and Windows as non-blocking' },
-  { id: 'L13', pattern: /browser matrix is advisory/i, what: 'the browser matrix as advisory' },
-  { id: 'L05', pattern: /stockpile split was half closed/i, what: 'the stockpile split as half closed' },
+  { pattern: /polygon Volume tool[^.]*still read/i, what: 'the polygon Volume tool reading Withheld points' },
+  { pattern: /Withheld point as an ordinary return/i, what: 'Withheld points read as ordinary returns' },
+  { pattern: /Withheld points were excluded is not recorded for the terrain/i, what: 'terrain not recording the Withheld exclusion' },
+  { pattern: /Firefox, WebKit and Windows do not/i, what: 'Firefox, WebKit and Windows as non-blocking' },
+  { pattern: /browser matrix is advisory/i, what: 'the browser matrix as advisory' },
+  { pattern: /stockpile split was half closed/i, what: 'the stockpile split as half closed' },
 ];
 
 const ADVISORY = /\badvisory\b|\bnon-blocking\b|\bdo(?:es)? not(?=\s*(?:block\b|,|$))/i;
 const BLOCKING = /\bblocks?\b|\bblocking\b/i;
-const OPEN_WORDS = /\b(?:open|outstanding|unresolved|not fixed)\b/i;
 
 /** `ci-green`'s `needs`, or null when the job or its list cannot be found. */
 export function ciGreenNeeds(ciYaml) {
@@ -74,15 +66,6 @@ export function indexCeilingKiB(budgetSource) {
   return m ? Number(m[1]) : null;
 }
 
-/** Map of ledger id to the status its summary table records. */
-export function ledgerStatuses(ledger) {
-  const out = new Map();
-  for (const m of ledger.matchAll(/^\|\s*(L\d+)\s*\|[^|]*\|[^|]*\|[^|]*\|\s*([A-Z][A-Z ]*?)\s*\|/gm)) {
-    out.set(m[1], m[2]);
-  }
-  return out;
-}
-
 /** Split prose into clauses at sentence ends and semicolons. */
 function clauses(text) {
   return text.split(/(?<=[.;])\s+|;\s*/).map((c) => c.trim()).filter(Boolean);
@@ -90,11 +73,8 @@ function clauses(text) {
 
 /**
  * @param {(path: string) => string | null} read
- * @param {{ archive?: boolean }} [options] `archive: true` when running from an
- *   extracted source archive, where the ledger is absent by design. Defaults
- *   to false, so a missing ledger is an error unless the caller says otherwise.
  */
-export function collectKnownLimitationsProblems(read, { archive = false } = {}) {
+export function collectKnownLimitationsProblems(read) {
   const problems = [];
   const notices = [];
   const pkgText = read('package.json');
@@ -150,26 +130,9 @@ export function collectKnownLimitationsProblems(read, { archive = false } = {}) 
     }
   }
 
-  // ── (c) ledger ids and phrase guards ─────────────────────────────────────
-  const ledgerText = read(LEDGER_PATH);
-  if (ledgerText == null) {
-    if (archive) notices.push(ledgerSkipNotice('lint:known-limitations (c) ledger ids and phrase guards'));
-    else problems.push(`${LEDGER_PATH} is missing.`);
-  } else {
-    const status = ledgerStatuses(ledgerText);
-    for (const clause of clauses(text)) {
-      if (!OPEN_WORDS.test(clause)) continue;
-      for (const m of clause.matchAll(/\b(L\d+)\b/g)) {
-        if (status.get(m[1]) === 'FIXED') {
-          problems.push(`${DOC}: "${clause.slice(0, 80)}" cites ${m[1]} as open; the ledger records it FIXED.`);
-        }
-      }
-    }
-    for (const g of PHRASE_GUARDS) {
-      if (status.get(g.id) === 'FIXED' && g.pattern.test(text)) {
-        problems.push(`${DOC}: still describes ${g.what}; ${g.id} is FIXED in the ledger.`);
-      }
-    }
+  // ── (c) phrase guards ────────────────────────────────────────────────────
+  for (const g of PHRASE_GUARDS) {
+    if (g.pattern.test(text)) problems.push(`${DOC}: still describes ${g.what}, which is no longer true.`);
   }
 
   return { problems, notices, doc: DOC };
@@ -178,14 +141,10 @@ export function collectKnownLimitationsProblems(read, { archive = false } = {}) 
 if (isCliEntry(import.meta.url)) {
   const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const read = (p) => (existsSync(resolve(ROOT, p)) ? readFileSync(resolve(ROOT, p), 'utf8') : null);
-  const archive = !isGitCheckout(ROOT);
-  const { problems, notices, doc } = collectKnownLimitationsProblems(read, { archive });
+  const { problems, notices, doc } = collectKnownLimitationsProblems(read);
   for (const n of notices) console.log(n);
   if (problems.length === 0) {
-    const against = notices.length > 0
-      ? 'the bundle ceiling, the evidence record and ci-green (the ledger check was skipped)'
-      : 'the bundle ceiling, the evidence record, ci-green and the ledger';
-    console.log(`lint:known-limitations OK: ${doc ?? 'no limitations document for this version'} agrees with ${against}.`);
+    console.log(`lint:known-limitations OK: ${doc ?? 'no limitations document for this version'} agrees with the bundle ceiling, the evidence record and ci-green.`);
     process.exit(0);
   }
   console.error('lint:known-limitations FAILED');

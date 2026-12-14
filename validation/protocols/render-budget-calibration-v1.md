@@ -59,7 +59,7 @@ starting level.
 - A: OLV-DS-090-JEMEZ-SNOWOFF-2010-FOREST (development set).
 - B: OLV-DS-093-ROGUE-SISKIYOU-2019-10TDM3449 (held out).
 
-No other dataset is used. Autzen is not used.
+No other dataset is used.
 
 ## Runs
 

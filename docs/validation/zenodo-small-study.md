@@ -158,7 +158,7 @@ Negative controls, run on the real file:
 | cancelled node read | `RangeReadError` with code `aborted` |
 | node range past the end of the file | `LoadError` naming the node and the file size |
 | negative range offset | `RangeReadError` with code `out-of-range` |
-| half of a node's compressed bytes passed straight to the decoder | `LoadError` (malformed-file): the chunk is shorter than the size the hierarchy declares. Without that check, laz-perf's `ChunkDecoder`, which takes a pointer and no length, returned all 92,519 points of half a 458,467-byte node with no error, and from point 404 on its output depended on the WASM heap bytes after the input |
+| half of a node's compressed bytes passed straight to the decoder | `LoadError` (malformed-file): the chunk is shorter than the size the hierarchy declares |
 | pool workers after a pooled load | all 4 chunk workers closed within 2 s |
 
 ## CRS provenance

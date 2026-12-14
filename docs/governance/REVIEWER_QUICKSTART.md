@@ -67,9 +67,6 @@ npm run build && npm run preview
 # the command palette action "Verify integrity report…" on that file.
 ```
 
-The build, the preview server and the analysis all run on your machine, and the
-browser uploads no data.
-
 ## Verifying a published release
 
 ```bash

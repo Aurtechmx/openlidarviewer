@@ -6,10 +6,8 @@ AGPL edition and a separate commercial edition of OpenLiDARViewer in step. You
 keep the copyright in your contribution. You grant Aur Technologies the rights
 described below so your contribution can be distributed under both licenses.
 
-> Draft for review. This text is a working Contributor License Agreement based
-> on the widely used Apache Individual CLA, adapted to grant dual-licensing
-> rights. Aur Technologies should have it reviewed by legal counsel before
-> asking contributors to sign it.
+> Draft. This text is based on the Apache Individual CLA, adapted to grant
+> dual-licensing rights.
 
 You accept this Agreement by signing it (for example through a CLA assistant on
 a pull request) or by stating your acceptance in a contribution, as the project

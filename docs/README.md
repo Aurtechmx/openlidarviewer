@@ -66,7 +66,6 @@ The whole collection lives in [validation/](validation/), and these are the entr
 | Document | What it covers |
 | --- | --- |
 | [validation/EVIDENCE_MODEL.md](validation/EVIDENCE_MODEL.md) | The E1 to E5 evidence ladder, and what a promotion requires. |
-| [validation/EVIDENCE_UI.md](validation/EVIDENCE_UI.md) | How evidence level reaches the person reading a result on screen. |
 | [validation/METHOD_VERSIONS.md](validation/METHOD_VERSIONS.md) | Version history for each method, so an old figure stays attributable. |
 | [validation/THREATS_TO_VALIDITY.md](validation/THREATS_TO_VALIDITY.md) | Where the validation could be wrong. |
 | [validation/cross-implementation.md](validation/cross-implementation.md) | Agreement against independent implementations such as PDAL and GDAL. |
@@ -108,8 +107,8 @@ digests and the tests that pin each rule.
 ## Release records
 
 Every version keeps four documents: release notes, validation report,
-reproducibility record, known limitations. The current release's set and
-the notes of v0.5 and earlier sit in [releases/](releases/); the v0.6 series is
+reproducibility record, known limitations. The v0.4, v0.5 and v0.7 documents,
+the current release's included, sit in [releases/](releases/); the v0.6 series is
 in [releases/archive/](releases/archive/). The current set is linked below.
 
 | Document | What it covers |
@@ -118,6 +117,6 @@ in [releases/archive/](releases/archive/). The current set is linked below.
 | [releases/VALIDATION_REPORT_v0.7.2.md](releases/VALIDATION_REPORT_v0.7.2.md) | The evidence standing behind that release. |
 | [releases/REPRODUCIBILITY_v0.7.2.md](releases/REPRODUCIBILITY_v0.7.2.md) | How to rebuild the release and reproduce its figures. |
 | [RELEASE_NOTES_v0.7.1.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.1/docs/releases/RELEASE_NOTES_v0.7.1.md) | The published v0.7.1 release, on its tag. Its validation report, reproducibility record and known limitations sit beside it there. |
-| [RELEASE_NOTES_v0.7.0.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.0/docs/releases/RELEASE_NOTES_v0.7.0.md) | The published v0.7.0 release, on its tag. Its validation report, reproducibility record and known limitations sit beside it there. |
+| [RELEASE_NOTES_v0.7.0.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.0/docs/releases/RELEASE_NOTES_v0.7.0.md) | The published v0.7.0 release, on its tag. |
 | [release/RELEASE_ASSETS.md](release/RELEASE_ASSETS.md) | What ships with a release, and how each asset is produced. |
 | [release/ERRATUM_v0.6.2.md](release/ERRATUM_v0.6.2.md) | A correction to a published release. |

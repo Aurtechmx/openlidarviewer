@@ -9,8 +9,7 @@ scan or measurements. The viewer has no usage analytics or telemetry service.
 The viewer downloads its application files from the site serving it. When you
 open a remote dataset or sample, it requests the file or the tiles needed for
 the view directly from the dataset host. Each host receives the connection's
-IP address and the requested URLs. Hosting providers set their own access-log
-and retention policies.
+IP address and the requested URLs.
 
 When you run a location search in the public LiDAR catalogue, the viewer sends
 a geographic bounding box centred on the coordinates you entered to Microsoft
@@ -18,6 +17,14 @@ Planetary Computer. Opening a result sends the tile URL to Microsoft's signing
 service and then requests the tile from its host. Add `?notelemetry=1` to the
 viewer URL to disable the public catalogue and local usage counters. You can
 still choose to open a remote dataset or sample.
+
+## The hosted viewer
+
+The OpenLiDARViewer project runs the viewer at app.openlidarviewer.org on a
+web hosting service. The project does not collect, keep or review access logs.
+The hosting service may record standard server logs, including IP addresses,
+under its own privacy policy. A copy of the viewer hosted elsewhere is run by
+whoever hosts it. Send privacy questions to info@aurtech.mx.
 
 ## What the browser keeps
 

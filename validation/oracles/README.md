@@ -126,8 +126,7 @@ prebuilt binary for Node 26 and falls back to a node-gyp build that fails.
 npm run verify:oracle-versions
 ```
 
-It is a step of the release gate (`scripts/gates.json`, static group, after
-`lint:oracle-consensus`) and of the CI workflow. It reads the versions the
+It runs in CI and before each release. It reads the versions the
 records already state, in `validation/cross-implementation/studies/*.study.json`
 and in every `environment` block under `validation/`, runs each oracle's own
 version command, and compares.

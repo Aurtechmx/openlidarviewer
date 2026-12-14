@@ -6,8 +6,6 @@ implemented in v0.7.x and is kept as the design record; the release notes
 describe the shipped behaviour.
 
 The rules behind these requirements are in [PRINCIPLES.md](PRINCIPLES.md).
-Work the principles describe but this file does not name is left for later
-editions (see [Direction for later editions](PRINCIPLES.md#direction-for-later-editions)).
 Requirement IDs (`CE-…`) are how tests and pull requests refer to this
 document.
 
@@ -80,9 +78,7 @@ except `01-tokens.css`, with `/* … */` comments removed. A colour literal is a
 hex colour (`#` plus 3 to 8 hex digits) or an `rgb()`, `rgba()`, `hsl()` or
 `hsla()` call; unique values are compared lowercased with whitespace removed.
 A px font size is a `font` or `font-size` declaration containing a px length.
-C1 re-baselines the colour and font numbers with the lint it adds. The
-surfaces, duplicates and dead ends behind this table are in
-[NAVIGATION_MAP.md](NAVIGATION_MAP.md).
+C1 re-baselines the colour and font numbers with the lint it adds.
 
 The top bar has no back-to-centre control. Back on task pages, the 24 and
 44 CSS px pointer targets and the single rail surface existed before this
@@ -362,7 +358,7 @@ Each phase passed its gates before the next started.
 
 | Phase | Scope | Exit evidence |
 | --- | --- | --- |
-| C0 | Survey and map. Re-verify §2. Write `docs/ux/NAVIGATION_MAP.md`: every surface, how it is entered and left, its names, and the duplicates list. Panel pressure inventory: every visible element assigned one surface role from [PRINCIPLES.md](PRINCIPLES.md#surface-roles), with duplicates and mixed responsibilities listed. Confirm strip providers (CE-STRIP-00). Build the journey recorder and record the J1 to J7 baseline and screenshots. | Map, inventory, baseline JSON, screenshots |
+| C0 | Survey and map. Re-verify §2. Write a navigation map: every surface, how it is entered and left, its names, and the duplicates list. Panel pressure inventory: every visible element assigned one surface role from [PRINCIPLES.md](PRINCIPLES.md#surface-roles), with duplicates and mixed responsibilities listed. Confirm strip providers (CE-STRIP-00). Build the journey recorder and record the J1 to J7 baseline and screenshots. | Map, inventory, baseline JSON, screenshots |
 | C1 | Action labels from the registry, glyph fix, token and tooltip ratchets, `ceGlyphs` and `ceTargets` specs | Unit and e2e green; ratchets live in `test:release` |
 | C2 | Location bar, palette Go to, exit convention on every surface | `ceLocation`, `cePaletteGoTo`, `ceExit` green; J4 passes |
 | C3 | Labs to Analyse pages with purpose, readiness, stages, reading aid and first-use example (per CE-ASK-07); right rail renamed View; mode home and Continue (per CE-ASK-01); registry labels on every duplicate | `ceLabsAsPages`, `ceLabGuidance`, `ceModeHome` green; J7 better than its C0 baseline; migrated lab specs green with unchanged scientific assertions |

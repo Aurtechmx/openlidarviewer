@@ -32,9 +32,9 @@ Observatory is deterministic geometry. It adds no learned inference, no model we
 
 ---
 
-## 1. Verified baseline (re-verify in Phase O0)
+## 1. Verified baseline
 
-Read from `openlidarviewer-v0.7.0-alpha.1-source-20260922-2110.zip` (SHA-256 `1b750dcb55499d68f938c409c3193bf8000d7ebc20bd98276b5ca8de9cb91a3`). Where the working tree differs, the tree wins and the difference goes in the O0 report.
+Read from `openlidarviewer-v0.7.0-alpha.1-source-20260922-2110.zip` (SHA-256 `1b750dcb55499d68f938c409c3193bf8000d7ebc20bd98276b5ca8de9cb91a3`). Where the working tree differs, the tree wins.
 
 ### 1.1 What Observatory builds on
 
@@ -57,7 +57,7 @@ Read from `openlidarviewer-v0.7.0-alpha.1-source-20260922-2110.zip` (SHA-256 `1b
 | Frame demand | `src/render/frameDemand.ts`, `renderInvalidation.ts` (`gpu-commit-pending`, `streaming-ready` reasons), `renderActivityGate.ts` | The earlier "final committed node never painted until the heartbeat" risk is handled by `commitPending` plus `commitWork`. Covered by `tests/frameDemand.test.ts` and `tests/invalidationDrawsFrame.test.ts`. |
 | Frame budget | `src/render/perf/frameBudgetGovernor.ts` | Pure, presentation-only, with hysteresis. Wired behind `?governor=on` (`src/render/perf/governorWiring.ts`); off by default. |
 | Presentation reconstruction | `src/render/continuity/`, `docs/continuity-field.md` | The project's direct / accumulated / reconstructed vocabulary. Reconstructed pixels are structurally unpickable. |
-| Gates and registries | method registry, claim register, oracle registry, V070 ledger, unreachable-module register, layer-boundary lint, position-access ratchet, monolith ratchet, `lazyChunks.ts`, `WORKER_REGISTRY`, test-bucket map | Same constraints as SensorPrint SPEC §1.2. |
+| Gates and registries | method registry, claim register, oracle registry, unreachable-module register, layer-boundary lint, position-access ratchet, monolith ratchet, `lazyChunks.ts`, `WORKER_REGISTRY`, test-bucket map | Same constraints as SensorPrint SPEC §1.2. |
 
 ### 1.2 What does not exist
 

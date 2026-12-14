@@ -78,7 +78,7 @@ It does not validate the choice of Horn or `computeMultiHillshade` (a different 
 ## Do not
 
 - Widen the tolerance. 1.0 on the 0–255 scale is pre-registered in `REFERENCE_SLOTS`. A future miss is a finding about the hillshade implementation, not a reason to change the number.
-- Change our encoding to match GDAL's. `255·h` is what the product ships and the renderer expects. The test characterises the offset; no source under `src/terrain/` was changed for this.
+- Change our encoding to match GDAL's. `255·h` is what the product ships and the renderer expects. The test characterises the offset.
 - Divide the encoding difference out of the reported figures. The GDAL leg would look perfect and hide that the offset uses up the tolerance.
 - Compare against a multidirectional or combined hillshade. It is a different model and a different claim.
 - Have the test invoke GDAL. It reads the committed file, so CI needs no GDAL.

@@ -2,8 +2,7 @@
  * reliabilitySplit.ts
  *
  * Keeps two different quantities from being reported as if they were the same
- * thing (research-hardening Phase 4, and the visual split EVIDENCE_UI.md asks
- * for). A DTM cell is either:
+ * thing. A DTM cell is either:
  *
  *   - MEASURED — it contains real ground returns. Here we can state an
  *     *empirical reliability*: of the held-out points that landed on measured

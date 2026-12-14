@@ -247,7 +247,7 @@ export default defineConfig({
 
     footer: {
       message: 'AGPL-3.0-only licensed. Local files are not uploaded.',
-      copyright: `© Aur Technologies. OpenLiDARViewer v${pkg.version}`,
+      copyright: `© Aur Technologies and OpenLiDARViewer contributors. OpenLiDARViewer v${pkg.version}`,
     },
 
     search: { provider: 'local' },

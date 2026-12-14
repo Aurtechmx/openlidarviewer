@@ -1,7 +1,7 @@
 /**
  * layerPlacement.ts — the fold operations for a layer's Float64 placement.
  *
- * Step 3 of the flip sequence (docs/architecture/float64-transform.md): the
+ * Cross-layer placement (docs/architecture/float64-transform.md): the
  * cross-layer consumers — picking, terrain gather, lasso, profiles, volumes,
  * camera bounds — learn a layer's `sourceToProject` translation WITHOUT the
  * data ever moving. Each consumer folds the translation at its own boundary

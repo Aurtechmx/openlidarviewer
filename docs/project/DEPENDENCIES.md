@@ -93,7 +93,7 @@ tooling and none reaches the deploy archive.
 | texture-compressor | local stub | no package in the current tree depends on it, so the override has no effect |
 
 The `vite` override applies to `vitepress` alone, so the application builds on
-Vite 8.3.8, and `npm run docs:build` passes on the overridden tree. The current
+Vite 8.4.1, and `npm run docs:build` passes on the overridden tree. The current
 entry-chunk size is `bundle.liveEntryKiB` in `docs/validation/test-evidence.json`.
 
 `@napi-rs/canvas` (about 28 MB installed) is not stubbed. `pdfjs-dist` declares
@@ -101,10 +101,10 @@ it as an optional dependency for drawing pages under Node. The app runs pdf.js
 only in the browser, where that Node branch never runs, and the Node tests
 replace pdf.js with a mock.
 
-## Deferred upgrades
+## Held versions
 
-Major GitHub Actions upgrades wait for a dedicated update. VitePress stays at
-1.6.4, the latest stable release; 2.0.0 has only alpha builds.
+VitePress stays at 1.6.4, the latest stable release; 2.0.0 has only alpha
+builds.
 
 ## How to reproduce
 

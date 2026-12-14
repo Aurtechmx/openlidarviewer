@@ -313,10 +313,9 @@ export function collectReleaseTruthProblems(read) {
   }
 
   // ── 7. The shipped asset index documents the full asset set ───────────────
-  // docs/project/RELEASE_CHECKLIST.md is an internal process aid and is export-ignored, so
-  // the source archive cannot depend on it. The public, shipped index of what a
-  // release attaches is docs/release/RELEASE_ASSETS.md — assert the asset set
-  // there, so this lint passes from inside the extracted archive too.
+  // The public, shipped index of what a release attaches is
+  // docs/release/RELEASE_ASSETS.md. Assert the asset set there, so this lint
+  // passes from inside the extracted archive too.
   {
     const text = read(RELEASE_ASSETS);
     if (text == null) problems.push(`${RELEASE_ASSETS} is missing.`);

@@ -10,7 +10,7 @@ Compares OLV's terrain outputs on real, DOI-cited airborne LiDAR with independen
 - `tests/terrainFieldValidation.test.ts`: drives OLV's real terrain core headless and compares. Skips when a reference is absent; the references are committed, so it runs in CI with no PDAL/GDAL/scipy and no raw cloud present.
 - `scripts/terrain-field/generate-*.mjs`: the reproduction record (exact PDAL/scipy/GDAL commands). Not run in CI.
 
-`sourceId` is local to this harness and is not a `datasetId` in `validation/datasets/dataset-register.yaml`. The register requires a named licence and a digest of the fetched bytes, and three acquisitions have neither recorded: the raw StREAM Lab, Hyytiälä and Pangandaran clouds have no sha256, and the Zenodo terms of the last two were never resolved to a named licence. `npm run lint:terrain-field-ids` (in the release gate) fails if a crop uses `datasetId` or cites a handle that no manifest record declares.
+`sourceId` is local to this harness and is not a `datasetId` in `validation/datasets/dataset-register.yaml`. The register requires a named licence and a digest of the fetched bytes, and three acquisitions have neither recorded: the raw StREAM Lab, Hyytiälä and Pangandaran clouds have no sha256, and the Zenodo terms of the last two were never resolved to a named licence. `npm run lint:terrain-field-ids` fails if a crop uses `datasetId` or cites a handle that no manifest record declares.
 
 ## Building the DEM package from a crop
 
