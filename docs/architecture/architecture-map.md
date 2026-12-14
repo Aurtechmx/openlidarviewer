@@ -22,14 +22,14 @@ from the tree and fails when a cell drifts.
 | Layer | Path | Size | Role |
 |---|---|---:|---|
 | Core numerics | `src/process`, `src/numeric.ts`, `src/units` | ~3.8k | Compensated sums, Welford, unit types. No dependencies. |
-| Model | `src/model` | ~5.2k | `PointCloud`, layer model. Plain data. |
+| Model | `src/model` | ~5.3k | `PointCloud`, layer model. Plain data. |
 | Geo | `src/geo` | ~6.9k | CRS math, `ProjectSpatialFrame`, transforms. |
-| Science domain | `src/terrain`, `src/validation`, `src/analysis`, `src/science` | ~61k | Ground filtering, DTM, contours, derivatives, hold-out RMSE, evidence model. UI-free by lint. |
-| I/O | `src/io` | ~53k | Format loaders (LAS/LAZ/PLY/PCD/PTX/E57/…), COPC + EPT streaming sources, range transports, session. |
+| Science domain | `src/terrain`, `src/validation`, `src/analysis`, `src/science` | ~62k | Ground filtering, DTM, contours, derivatives, hold-out RMSE, evidence model. UI-free by lint. |
+| I/O | `src/io` | ~54k | Format loaders (LAS/LAZ/PLY/PCD/PTX/E57/…), COPC + EPT streaming sources, range transports, session. |
 | Render | `src/render` | ~94k | three.js/WebGPU scene, streaming scheduler, measurement tools, colour modes. |
 | Export / report | `src/export`, `src/report`, `src/convert` | ~31k | Studio exporters, PDF/report builders, batch conversion. |
-| Application services | `src/app` | ~45k | Composition root and the services that own shared state. |
-| UI | `src/ui` | ~58k | Panels, Inspector, Studio surfaces, onboarding. |
+| Application services | `src/app` | ~46k | Composition root and the services that own shared state. |
+| UI | `src/ui` | ~59k | Panels, Inspector, Studio surfaces, onboarding. |
 | Shell | `src/main.ts` | 4,019 | Wiring. |
 
 ## Composition root

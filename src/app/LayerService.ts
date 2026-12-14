@@ -304,7 +304,8 @@ export function createLayerService(deps: LayerServiceDeps): LayerService {
     const v = getViewer();
     getInspector().setCompareChoices(v.clouds().map((id) => { const c = v.getCloud(id); return { id, name: c?.name ?? id, sha256: knownSourceSha256(c) }; }));
   };
-  onSourceDigestSettled(() => { if (getViewer().clouds().length >= 2) publishCompareChoices(); });
+  // A digest can settle before the viewer exists (a review package checks the recipient's copy on the start screen).
+  onSourceDigestSettled(() => { if (((getViewer() as Viewer | null)?.clouds().length ?? 0) >= 2) publishCompareChoices(); });
 
   function buildLayerInfos(): LayerInfo[] {
     const viewer = getViewer();

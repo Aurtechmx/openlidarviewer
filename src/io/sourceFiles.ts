@@ -23,7 +23,18 @@ const settledDigests = new WeakMap<File, string>();
 export function markSourceDigestSettled(file: File, sha256: string): void {
   settledDigests.set(file, sha256);
   failedDigests.delete(file);
-  for (const fn of settledListeners) fn();
+  notifySettled();
+}
+
+/** Run every listener; one that throws is reported without stopping the rest or the caller. */
+function notifySettled(): void {
+  for (const fn of settledListeners) {
+    try {
+      fn();
+    } catch (e) {
+      queueMicrotask(() => { throw e; });
+    }
+  }
 }
 
 /** Files whose whole-file digest could not be computed (not cancelled: failed). */
@@ -33,7 +44,7 @@ const failedDigests = new WeakSet<File>();
 export function markSourceDigestFailed(file: File): void {
   if (settledDigests.has(file)) return;
   failedDigests.add(file);
-  for (const fn of settledListeners) fn();
+  notifySettled();
 }
 
 /** The whole-file SHA-256 of `file` once computed, or null. */

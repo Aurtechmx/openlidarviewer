@@ -312,8 +312,13 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       panel?.setSource(sourceId, { kind: 'different' });
       return;
     }
-    markSourceDigestSettled(file, want);
-    await shell.handleFile(file);
+    try {
+      markSourceDigestSettled(file, want);
+      await shell.handleFile(file);
+    } catch (e) {
+      panel?.setSource(sourceId, { kind: 'failed', message: `The file matches the package but did not open: ${e instanceof Error ? e.message : String(e)}` });
+      return;
+    }
     if (abort.signal.aborted) return;
     const opened = shell.viewer.clouds().some((id) => {
       const c = shell.viewer.getCloud(id);
