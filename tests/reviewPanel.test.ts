@@ -108,6 +108,13 @@ describe('review panel', () => {
     expect(button('Open scan-report.pdf')).toBeTruthy();
   });
 
+  it('names attachments the package does not carry', async () => {
+    const base = manifest();
+    const m = { ...base, findings: [{ ...base.findings[0]!, attachmentsLeftOut: ['site photo.jpg', 'field note.pdf'] }] };
+    const { root } = await make({ m });
+    expect(findContaining(root, 'Attached but not in the package: site photo.jpg, field note.pdf.')).toBeTruthy();
+  });
+
   it('offers no scan, restore or view actions in the author preview, and offers the download', async () => {
     const { root, calls, button } = await make({ mode: 'preview' });
     expect((button('Restore findings') as unknown as { hidden: boolean }).hidden).toBe(true);

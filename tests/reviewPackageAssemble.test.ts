@@ -82,6 +82,8 @@ describe('assembleReviewPackage', () => {
     expect(m.views[0]).toMatchObject({ id: 'overview', thumbnail: OVERVIEW_PATH, sessionView: null });
 
     expect(crack.attachments).toHaveLength(1);
+    expect(crack.attachmentsLeftOut).toEqual(['gone.pdf']);
+    expect(spall.attachmentsLeftOut).toBeUndefined();
     const att = m.artifacts.find((x) => x.path === crack.attachments[0]);
     expect(att).toMatchObject({ type: 'attachment', name: 'Pier 2 crack.png' });
     expect((await pkg.readArtifact(att!.path)).ok).toBe(true);

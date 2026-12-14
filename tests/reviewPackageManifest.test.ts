@@ -44,6 +44,17 @@ describe('parseReviewManifest', () => {
     }
   });
 
+  it('keeps the names of attachments left out, and refuses a malformed list', () => {
+    const m = base();
+    (m.findings as Record<string, unknown>[])[0]!.attachmentsLeftOut = ['site photo.jpg'];
+    const r = parseReviewManifest(m, baseDir());
+    expect(r.ok && r.manifest.findings[0]!.attachmentsLeftOut).toEqual(['site photo.jpg']);
+    (m.findings as Record<string, unknown>[])[0]!.attachmentsLeftOut = [42];
+    const bad = parseReviewManifest(m, baseDir());
+    expect(bad.ok).toBe(false);
+    expect(!bad.ok && bad.problems.join(' ')).toContain('invalid list of attachments left out');
+  });
+
   it('accepts a package with no session and no scans included', () => {
     const m = base();
     m.session = null;

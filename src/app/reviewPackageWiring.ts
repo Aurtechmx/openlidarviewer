@@ -76,7 +76,7 @@ async function sourcesOf(shell: ReviewShell): Promise<AssembleSource[]> {
       sha256: sha256Hex(d?.sha256),
       ...(d && !d.sha256 && d.note ? { sha256Note: d.note } : {}),
       ...(d?.remote ? { remote: d.remote } : {}),
-      pointCount: cloud.pointCount,
+      ...(cloud.sourceDeclaredPointCount ?? cloud.declaredPointCount ? { pointCount: cloud.sourceDeclaredPointCount ?? cloud.declaredPointCount } : {}),
       ...(cloud.metadata?.crs?.epsg ? { crs: `EPSG:${cloud.metadata.crs.epsg}` } : {}),
       file: cloudFileOf(cloud) ?? null,
     });

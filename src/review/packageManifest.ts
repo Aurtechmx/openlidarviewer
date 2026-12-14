@@ -79,6 +79,8 @@ export interface ReviewFinding {
   readonly viewId?: string;
   readonly thumbnail?: string;
   readonly attachments: readonly string[];
+  /** Names of files attached to the finding that the package does not carry. */
+  readonly attachmentsLeftOut?: readonly string[];
 }
 
 export interface ReviewManifest {
@@ -277,6 +279,9 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     if (!strArr(attachments)) fail(`Finding "${f.title}" has an invalid attachment list.`);
     else for (const a of attachments) needs(a, 'attachment', `Attachment "${a}" of finding "${f.title}"`);
     if (f.note !== undefined && !str(f.note, NOTE_MAX)) fail(`Finding "${f.title}" has an invalid note.`);
+    const leftOut = f.attachmentsLeftOut;
+    const leftOutOk = Array.isArray(leftOut) && leftOut.length <= 20 && leftOut.every((n) => str(n, 300));
+    if (leftOut !== undefined && !leftOutOk) fail(`Finding "${f.title}" has an invalid list of attachments left out.`);
     const measurement = f.measurement === undefined ? undefined : parseMeasurement(f.measurement);
     if (measurement === null) fail(`Finding "${f.title}" has an invalid measurement.`);
     findings.push({
@@ -288,6 +293,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
       ...(str(f.viewId, 100) ? { viewId: f.viewId } : {}),
       ...(str(f.thumbnail, 500) ? { thumbnail: f.thumbnail } : {}),
       attachments: strArr(attachments) ? attachments : [],
+      ...(leftOutOk && (leftOut as string[]).length > 0 ? { attachmentsLeftOut: leftOut as string[] } : {}),
     });
   }
 

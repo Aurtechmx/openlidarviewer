@@ -93,7 +93,8 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
     session,
     a.findings.map((f) => {
       const sourceId = sourceOf(byId.get(f.id)!.layerId);
-      return { id: f.id, ...(sourceId ? { sourceId } : {}), choice: f.choice, attachments: plan.byFinding.get(f.id) ?? [] };
+      const leftOut = plan.missing.filter((m) => m.findingId === f.id).map((m) => m.name);
+      return { id: f.id, ...(sourceId ? { sourceId } : {}), choice: f.choice, attachments: plan.byFinding.get(f.id) ?? [], ...(leftOut.length > 0 ? { attachmentsLeftOut: leftOut } : {}) };
     }),
     sourceIds,
   );

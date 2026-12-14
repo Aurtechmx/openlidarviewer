@@ -32,10 +32,12 @@ export function attachmentSlug(name: string): string {
     .replace(/[̀-ͯ]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-    .replace(/-+$/g, '');
-  return ascii.length > 0 ? ascii : 'file';
+    .replace(/^-+|-+$/g, '');
+  // Past 60 characters, end at the last word break so no word is cut short.
+  const head = ascii.slice(0, 61);
+  const brk = head.lastIndexOf('-');
+  const short = ascii.length <= 60 ? ascii : brk >= 20 ? head.slice(0, brk) : ascii.slice(0, 60).replace(/-+$/g, '');
+  return short.length > 0 ? short : 'file';
 }
 
 export async function planAttachmentFiles(

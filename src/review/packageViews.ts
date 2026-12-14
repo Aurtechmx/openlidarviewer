@@ -22,6 +22,7 @@ export interface PackageFindingInput {
   readonly choice: FindingViewChoice;
   readonly thumbnail?: string;
   readonly attachments?: readonly string[];
+  readonly attachmentsLeftOut?: readonly string[];
 }
 
 export interface PlannedPackageViews {
@@ -104,6 +105,7 @@ export function planPackageViews(
       ...(viewId ? { viewId } : {}),
       ...(f.thumbnail ? { thumbnail: f.thumbnail } : {}),
       attachments: f.attachments ?? [],
+      ...(f.attachmentsLeftOut && f.attachmentsLeftOut.length > 0 ? { attachmentsLeftOut: f.attachmentsLeftOut } : {}),
     });
   }
   return { session: { ...session, views }, views: out, findings: result, withoutView };

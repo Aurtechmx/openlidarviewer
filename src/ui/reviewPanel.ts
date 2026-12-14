@@ -210,6 +210,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
         measure ? el('div', { className: 'olv-review-figure-line', text: measure }) : null,
         ...(f.measurement?.caveats ?? []).map((c) => el('div', { className: 'olv-review-basis', text: c })),
         atts.length > 0 ? el('div', { className: 'olv-review-attachments' }, [el('span', { text: 'Attachments: ' }), ...atts]) : null,
+        f.attachmentsLeftOut ? el('div', { className: 'olv-review-basis', text: `Attached but not in the package: ${f.attachmentsLeftOut.join(', ')}.` }) : null,
         open ? el('div', { className: 'olv-review-actions' }, [open]) : el('div', { className: 'olv-review-basis', text: view ? `Saved view: ${view.title}` : 'No saved view.' }),
         why,
       ].filter((k): k is HTMLElement => k !== null));
