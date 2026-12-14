@@ -374,7 +374,7 @@ export async function buildGroundPointsOutput(o: GroundPointsOutputInput): Promi
       frame: o.frame,
       columns: ['x', 'y', 'z'],
       decimals: writers.map((w) => w.decimals),
-      rounding: 'none: each value is the record integer times the scale plus the offset, written in full',
+      rounding: 'Not rounded: each value is the record integer times the scale plus the offset, written in full',
       ...(origin
         ? {
             localOrigin: [survey[0]!.format(origin[0]!), survey[1]!.format(origin[1]!), survey[2]!.format(origin[2]!)],
@@ -402,6 +402,12 @@ export async function buildGroundPointsOutput(o: GroundPointsOutputInput): Promi
 }
 
 /** A short account of the files for a reader without OLV. */
+/** A linear unit name for a count: "1 metre", "2 metres", "2 US survey feet". */
+function unitWord(unit: string, value: number): string {
+  if (value === 1) return unit;
+  return unit.endsWith('foot') ? `${unit.slice(0, -4)}feet` : `${unit}s`;
+}
+
 export function groundPointsReadme(m: Record<string, unknown>): string {
   const src = m.source as Record<string, unknown>;
   const crs = m.coordinateReference as Record<string, string>;
@@ -413,7 +419,7 @@ export function groundPointsReadme(m: Record<string, unknown>): string {
   const out = [
     '# Ground points',
     '',
-    `Ground returns from \`${String(src.file)}\`, one per ${sp.value} ${sp.unit} grid cell: ${n(c.selected!)} rows from ${n(c.eligible!)} eligible ground returns.`,
+    `Ground returns from \`${String(src.file)}\`, one per grid cell of ${sp.value} ${unitWord(sp.unit, sp.value)}: ${n(c.selected!)} rows from ${n(c.eligible!)} eligible ground returns.`,
     '',
     '## Files',
     '',
@@ -430,7 +436,7 @@ export function groundPointsReadme(m: Record<string, unknown>): string {
     '',
     '## Coordinates',
     '',
-    `- Horizontal: ${crs.horizontal} (${crs.horizontalName}), ${crs.horizontalUnit}. Vertical: ${crs.vertical}, ${crs.heightUnit}.`,
+    `- Horizontal: ${crs.horizontal}${crs.horizontalName && crs.horizontalName !== crs.horizontal ? ` (${crs.horizontalName})` : ''}, ${crs.horizontalUnit}. Vertical: ${crs.vertical}, ${crs.heightUnit}.`,
     `- ${String(co.rounding)}.`,
   ];
   if (co.frame === 'local') {

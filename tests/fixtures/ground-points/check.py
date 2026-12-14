@@ -1,8 +1,11 @@
 """Independent check of an OLV ground points export.
 
 Usage: python3 check.py SOURCE.las EXPORT_DIR
+       python3 check.py --no-source EXPORT_DIR
 
 EXPORT_DIR holds ground-points.csv and metadata.json from one export.
+--no-source runs checks 1 and 2 only, for a source this script cannot parse
+(LAZ, for example).
 
 1. Reads ground-points.csv with the csv module and metadata.json with the
    json module: header, row count, CSV SHA-256, axis order, units, bounds,
@@ -106,7 +109,8 @@ def reference_select(scale, offset, records, spacing, footprint):
 
 
 def main():
-    las_path, export_dir = Path(sys.argv[1]), Path(sys.argv[2])
+    las_path = None if sys.argv[1] == "--no-source" else Path(sys.argv[1])
+    export_dir = Path(sys.argv[2])
     csv_path = export_dir / "ground-points.csv"
     meta = json.loads((export_dir / "metadata.json").read_text(encoding="utf-8"))
     raw = csv_path.read_bytes()
@@ -160,6 +164,9 @@ def main():
     check(srs.GetLinearUnitsName() in ("metre", "meter"), f"{code} unit is {srs.GetLinearUnitsName()}")
 
     # 3. Selection again from the source file.
+    if las_path is None:
+        finish(len(body))
+        return
     scale, offset, records = read_las(las_path)
     sel = meta["selection"]
     (ox, oy), eligible, picked = reference_select(scale, offset, records, sel["spacing"]["value"], sel["footprint"])
@@ -170,11 +177,15 @@ def main():
         want = [Decimal(x) * dec(scale[0]) + dec(offset[0]), Decimal(y) * dec(scale[1]) + dec(offset[1]), Decimal(z) * dec(scale[2]) + dec(offset[2])]
         check(want == row, f"record {k}: reference {want} differs from CSV {row}")
 
+    finish(len(body))
+
+
+def finish(rows):
     if failures:
         for f in failures:
             print("FAIL:", f, file=sys.stderr)
         sys.exit(1)
-    print("check.py: all checks passed")
+    print(f"check.py: all checks passed ({rows} rows)")
 
 
 main()

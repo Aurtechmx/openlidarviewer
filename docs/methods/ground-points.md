@@ -88,6 +88,12 @@ The survey includes a return on a cell edge, two returns at equal distance from 
 python3 tests/fixtures/ground-points/check.py tests/fixtures/ground-points/survey.las path/to/export
 ```
 
+For an export from a LAZ file, `--no-source` in place of the LAS path runs the file checks without the selection check:
+
+```bash
+python3 tests/fixtures/ground-points/check.py --no-source path/to/export
+```
+
 `tests/groundPointsFixture.test.ts` runs the export on the fixture for several read part sizes and a German number locale, compares the CSV byte for byte, and runs `check.py` on both frames.
 
 ## Limitations

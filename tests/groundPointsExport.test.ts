@@ -188,7 +188,9 @@ describe('buildGroundPointsOutput', () => {
 
   it('writes a README that names the method, counts and frame', async () => {
     const out = await output(await selectGroundPoints({ file: lasFile(survey()), spacing: 10 }), 'local');
-    expect(out.readme).toMatch(/one per 10 metre grid cell/);
+    expect(out.readme).toMatch(/one per grid cell of 10 metres:/);
+    expect(out.readme).not.toMatch(/EPSG:32612 \(EPSG:32612\)/);
+    expect(out.readme).toMatch(/- Not rounded: each value/);
     expect(out.readme).toMatch(/local \+ localOrigin/);
     expect(out.readme).not.toMatch(/undefined|NaN/);
   });
