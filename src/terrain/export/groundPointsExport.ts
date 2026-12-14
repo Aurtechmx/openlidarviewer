@@ -21,6 +21,8 @@ import {
   defaultOrigin,
   GroundGridSelector,
   OccupiedCellCounter,
+  GroundCellLimitError,
+  MAX_SELECTED_CELLS,
   spacingForBudget,
   spacingInRecordUnits,
   SPACING_LADDER,
@@ -157,7 +159,7 @@ export interface GroundSelection {
   /** Minimum eligible Z, the default vertical origin of the local frame. */
   readonly minZ: number;
   /** Occupied cells per ladder spacing, when a budget chose the spacing. */
-  readonly ladder: ReadonlyArray<{ readonly spacing: number; readonly cells: number }> | null;
+  readonly ladder: ReadonlyArray<{ readonly spacing: number; readonly cells: number } | { readonly spacing: number; readonly cells: null; readonly moreThan: number }> | null;
   readonly rows: readonly SelectedReturn[];
 }
 
@@ -231,10 +233,12 @@ export async function selectGroundPoints(req: GroundSelectionRequest): Promise<G
     spacing = req.spacing;
   } else {
     const usable = SPACING_LADDER.filter((s) => gridFor(s) !== null);
-    const counter = new OccupiedCellCounter(usable.map((s) => gridFor(s)!));
+    const counter = new OccupiedCellCounter(usable.map((s) => gridFor(s)!), Math.min(req.budget!, MAX_SELECTED_CELLS));
+    // Counting a spacing stops once it passes the budget, so its exact count is not known.
     await walk(2, (_i, X, Y) => counter.add(X, Y), box, zeroCounts(), fields);
     const cells = counter.counts();
-    ladder = usable.map((s, k) => ({ spacing: s, cells: cells[k]! }));
+    const cap = Math.min(req.budget!, MAX_SELECTED_CELLS);
+    ladder = usable.map((s, k) => (cells[k]! <= cap ? { spacing: s, cells: cells[k]! } : { spacing: s, cells: null, moreThan: cap }));
     const chosen = spacingForBudget(usable, cells, req.budget!);
     if (chosen === null) {
       throw new GroundSelectionRefusal(`Even the widest offered spacing keeps more than ${req.budget!.toLocaleString('en-US')} points.`);
@@ -245,7 +249,12 @@ export async function selectGroundPoints(req: GroundSelectionRequest): Promise<G
   const grid = gridFor(spacing)!;
   const selector = new GroundGridSelector(grid);
   const again = zeroCounts();
-  await walk(req.spacing !== undefined ? 2 : 3, (i, X, Y, Z) => selector.add(i, X, Y, Z), box, again, fields);
+  try {
+    await walk(req.spacing !== undefined ? 2 : 3, (i, X, Y, Z) => selector.add(i, X, Y, Z), box, again, fields);
+  } catch (e) {
+    if (e instanceof GroundCellLimitError) throw new GroundSelectionRefusal(e.message);
+    throw e;
+  }
   if (again.eligible !== counts.eligible || again.records !== counts.records) {
     throw new GroundSelectionRefusal('The file changed while it was being read. Open it again and repeat the export.');
   }

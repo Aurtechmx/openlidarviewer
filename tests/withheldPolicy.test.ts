@@ -191,7 +191,9 @@ describe('the product list this policy records', () => {
     // carries each source's flags channel to that assembly unmodified and
     // tests no bit of its own. Compare
     // elevation filters each epoch (terrain/change/compareEpochs.ts); see
-    // tests/withheldChangeFeatures.test.ts.
+    // tests/withheldChangeFeatures.test.ts. The ground points export
+    // (terrain/export/groundPointsExport.ts) leaves Withheld returns out of
+    // the eligible set and counts them; see tests/groundPointsExport.test.ts.
     const reading = SCIENTIFIC_DIRS.flatMap(filesReadingFlags);
     expect(reading.sort()).toEqual([
       'analysis/scanReport.ts',
@@ -203,6 +205,7 @@ describe('the product list this policy records', () => {
       'render/measure/profileSectionSeam.ts',
       'render/measure/volume.ts',
       'terrain/compareEpochs.ts', // terrain/change/compareEpochs.ts; the walk keeps only the top directory
+      'terrain/groundPointsExport.ts', // terrain/export/groundPointsExport.ts
       'terrain/withheldAwareTerrainGather.ts',
     ]);
   });

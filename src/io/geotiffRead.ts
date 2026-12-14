@@ -377,6 +377,15 @@ function checkSupported(ifd: Ifd, le: boolean): void {
   if (![0, 1, 2, 3].includes(photometric)) throw new GeoTiffError(`The image uses colour model ${photometric}, which OLV does not read.`);
   if (photometric === 3 && !ifd.get(T.ColorMap)) throw new GeoTiffError('The palette image has no colour map.');
   if (predictor !== 1 && predictor !== 2) throw new GeoTiffError('The image uses a predictor OLV does not read.');
+  // Bound what one block can allocate before any block is read.
+  const spp = num(ifd, T.SamplesPerPixel, le, 1);
+  if (!Number.isInteger(spp) || spp < 1 || spp > 5) throw new GeoTiffError(`The image has ${spp} samples per pixel; OLV reads 1 to 5.`);
+  if (bits.length !== 1 && bits.length !== spp) throw new GeoTiffError('The image lists a sample size for a different number of samples than it has.');
+  if (ifd.get(T.TileWidth)) {
+    const tw = num(ifd, T.TileWidth, le);
+    const th = num(ifd, T.TileLength, le);
+    if (!(tw >= 1 && th >= 1 && tw <= 4096 && th <= 4096)) throw new GeoTiffError('The image uses tiles larger than 4096 pixels, which OLV does not read.');
+  }
 }
 
 // ── Decompression ───────────────────────────────────────────────────────────

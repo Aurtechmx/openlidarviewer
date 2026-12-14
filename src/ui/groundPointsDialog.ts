@@ -55,7 +55,7 @@ export function selectionSummary(s: GroundSelection, unitLabel: string): string[
     `Ground (class 2): ${n(c.ground)}. Withheld: ${n(c.withheld)}. Synthetic: ${n(c.synthetic)}. Outside the footprint: ${n(c.outsideFootprint)}.`,
     `Eligible ground returns: ${n(c.eligible)}.`,
   ];
-  if (s.ladder) lines.push(`Occupied cells by spacing: ${s.ladder.map((l) => `${l.spacing} ${unitLabel}: ${n(l.cells)}`).join('; ')}.`);
+  if (s.ladder) lines.push(`Occupied cells by spacing: ${s.ladder.map((l) => `${l.spacing} ${unitLabel}: ${l.cells === null ? `more than ${n(l.moreThan)}` : n(l.cells)}`).join('; ')}.`);
   lines.push(`Spacing: ${s.spacing} ${unitLabel}. Rows to write: ${n(s.rows.length)}, one source return per occupied cell.`);
   return lines;
 }

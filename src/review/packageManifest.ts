@@ -184,6 +184,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     // A size that differs is reported when the file is read, so one changed
     // file fails on its own.
     if (!member) fail(`"${a.path}" is listed but missing from the package.`);
+    else if (a.type === 'source' && member.method !== 0) fail(`The scan "${a.path}" must be stored uncompressed in the package.`);
     if (a.name !== undefined && !str(a.name, 200)) fail(`"${a.path}" has an invalid display name.`);
     artifacts.push({
       path: a.path,

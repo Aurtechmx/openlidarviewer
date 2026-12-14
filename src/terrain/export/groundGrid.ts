@@ -146,6 +146,9 @@ export interface SelectedReturn {
   readonly j: number;
 }
 
+/** The most rows one export keeps; above it the browser's cell map cannot grow. */
+export const MAX_SELECTED_CELLS = 10_000_000;
+
 /** Keeps, for each occupied cell, the return nearest the cell centre. */
 export class GroundGridSelector {
   private readonly cells = new Map<number, { index: number; X: number; Y: number; Z: number; d: number }>();
@@ -174,6 +177,9 @@ export class GroundGridSelector {
     const key = j * MAX_CELLS_PER_AXIS + i;
     const cur = this.cells.get(key);
     this.added++;
+    if (!cur && this.cells.size >= MAX_SELECTED_CELLS) {
+      throw new GroundCellLimitError(`This spacing keeps more than ${MAX_SELECTED_CELLS.toLocaleString('en-US')} points. Choose a wider spacing or a smaller footprint.`);
+    }
     if (!cur || d < cur.d || (d === cur.d && index < cur.index)) this.cells.set(key, { index, X, Y, Z, d });
   }
 
@@ -204,24 +210,34 @@ export const SPACING_LADDER: readonly number[] = [0.25, 0.5, 1, 2, 5, 10, 20, 50
  * spacing has its own default origin from the same minimum.
  */
 export class OccupiedCellCounter {
-  private readonly sets: Array<Set<number>>;
+  private readonly sets: Array<Set<number> | null>;
   private readonly grids: readonly GridSpec[];
-  constructor(grids: readonly GridSpec[]) {
+  private readonly cap: number;
+  /** `cap`: a spacing stops being counted once it passes this many cells; its count then reads `cap + 1`. */
+  constructor(grids: readonly GridSpec[], cap = MAX_SELECTED_CELLS) {
     this.grids = grids;
+    this.cap = cap;
     this.sets = grids.map(() => new Set<number>());
   }
   add(X: number, Y: number): void {
     for (let k = 0; k < this.grids.length; k++) {
+      const set = this.sets[k];
+      if (!set) continue;
       const g = this.grids[k]!;
       const i = floorDiv(X - g.ox, g.sx);
       const j = floorDiv(Y - g.oy, g.sy);
-      this.sets[k]!.add(j * MAX_CELLS_PER_AXIS + i);
+      set.add(j * MAX_CELLS_PER_AXIS + i);
+      if (set.size > this.cap) this.sets[k] = null;
     }
   }
+  /** Cells per spacing; a spacing past the cap reads `cap + 1`. */
   counts(): number[] {
-    return this.sets.map((s) => s.size);
+    return this.sets.map((s) => (s ? s.size : this.cap + 1));
   }
 }
+
+/** A selection that would keep more cells than one export holds. */
+export class GroundCellLimitError extends Error {}
 
 /** The smallest ladder spacing whose count is within `budget`, or null when none is. */
 export function spacingForBudget(ladder: readonly number[], counts: readonly number[], budget: number): number | null {

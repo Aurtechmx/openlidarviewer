@@ -141,9 +141,10 @@ describe('selectGroundPoints', () => {
 
   it('chooses the smallest ladder spacing within a point budget and records the ladder', async () => {
     const sel = await selectGroundPoints({ file: lasFile(survey()), budget: 500 });
-    const fits = sel.ladder!.filter((l) => l.cells <= 500);
+    const fits = sel.ladder!.filter((l) => l.cells !== null && l.cells <= 500);
     expect(sel.spacing).toBe(fits[0]!.spacing);
     expect(sel.rows.length).toBe(sel.ladder!.find((l) => l.spacing === sel.spacing)!.cells);
+    for (const l of sel.ladder!) if (l.cells === null) expect(l.moreThan).toBe(500);
   });
 });
 

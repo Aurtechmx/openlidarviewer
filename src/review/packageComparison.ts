@@ -214,3 +214,31 @@ export async function buildComparisonSection(input: ComparisonSectionInput): Pro
   files.unshift({ path: summaryPath, type: 'comparison', mediaType: 'application/json', bytes: enc(JSON.stringify(summary, null, 2) + '\n') });
   return { files, summary, summaryPath };
 }
+
+const isRec = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+const fin = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const txt = (v: unknown, max = 2000): v is string => typeof v === 'string' && v.length <= max;
+const txts = (v: unknown, n = 50): v is string[] => Array.isArray(v) && v.length <= n && v.every((x) => txt(x));
+const optTxt = (v: unknown): boolean => v === null || txt(v, 300);
+
+/** A packaged comparison summary with every field the review screen reads checked, or null. */
+export function parseComparisonSummary(raw: unknown): ComparisonSummary | null {
+  if (!isRec(raw) || raw.format !== COMPARISON_FORMAT || raw.version !== COMPARISON_VERSION) return null;
+  const epochOk = (e: unknown) => isRec(e) && txt(e.sourceId, 200) && txt(e.name, 300) && (e.acquired === null || txt(e.acquired, 40));
+  if (!txt(raw.signConvention) || !epochOk(raw.before) || !epochOk(raw.after) || typeof raw.coregistered !== 'boolean' || !txts(raw.notes)) return null;
+  const lod = raw.levelOfDetection;
+  if (!isRec(lod) || !fin(lod.valueM) || !txt(lod.basis, 300) || !txts(lod.missingTerms) || typeof lod.defaultFloor !== 'boolean') return null;
+  const cov = raw.coverage;
+  if (!isRec(cov) || !fin(cov.cells) || !fin(cov.comparable) || !fin(cov.comparableFraction) || !(cov.comparableAreaM2 === null || fin(cov.comparableAreaM2)) || !fin(cov.cellSizeM)) return null;
+  const q = raw.quantities;
+  if (q !== null && !(isRec(q) && ['gainM3', 'lossM3', 'rawNetM3', 'thresholdedNetM3', 'areaAboveLodFraction', 'maxGainM', 'maxLossM'].every((k) => fin(q[k])))) return null;
+  if (!(raw.quantitiesWithheld === null || txt(raw.quantitiesWithheld))) return null;
+  const u = raw.uncertainty;
+  if (!isRec(u) || !((u.status === 'quantified' && fin(u.cellSigmaM)) || (u.status === 'unquantified' && txts(u.missingTerms)))) return null;
+  const cm = raw.changeMap;
+  const byte = (n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 255;
+  if (!isRec(cm) || !txt(cm.path, 500) || !Array.isArray(cm.legend) || cm.legend.length > 20) return null;
+  if (!cm.legend.every((l) => isRec(l) && txt(l.label, 200) && Array.isArray(l.rgba) && (l.rgba.length === 3 || l.rgba.length === 4) && l.rgba.every(byte))) return null;
+  if (!optTxt(raw.differenceRaster) || !optTxt(raw.beforeViewId) || !optTxt(raw.afterViewId) || !txts(raw.resultLines)) return null;
+  return raw as unknown as ComparisonSummary;
+}

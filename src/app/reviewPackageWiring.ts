@@ -18,7 +18,7 @@ import type { ReviewMeasurement } from '../review/packageManifest';
 import { assembleReviewPackage, type AssembleSource } from '../review/assemblePackage';
 import { buildReviewPackage } from '../review/buildPackage';
 import { openReviewPackage, ReviewPackageError, type OpenedReviewPackage } from '../review/openPackage';
-import { buildComparisonSection, type ComparisonSummary } from '../review/packageComparison';
+import { buildComparisonSection, parseComparisonSummary, type ComparisonSummary } from '../review/packageComparison';
 import { parseSession } from '../io/session';
 import { cloudFileOf, markSourceDigestSettled } from '../io/sourceFiles';
 import { wholeFileSha256, onDigestProgress } from '../export/exportDigests';
@@ -234,6 +234,8 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
   }
   if (abort.signal.aborted) return;
   const failed = new Set(failedFiles.map((f) => f.path));
+  // Status writes go to this package's own panel, never to one opened later.
+  let view: ReturnType<typeof createReviewPanel> | null = null;
   const read = async (path: string): Promise<Uint8Array | null> => {
     if (failed.has(path)) return null;
     const hit = cache.get(path);
@@ -243,28 +245,39 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
   };
   const mediaOf = (path: string): string => m.artifacts.find((a) => a.path === path)?.mediaType ?? 'application/octet-stream';
   let comparison: ComparisonSummary | null = null;
+  let comparisonUnreadable = false;
   if (m.comparison) {
     const bytes = await read(m.comparison.summary);
-    try {
-      comparison = bytes ? (JSON.parse(new TextDecoder().decode(bytes)) as ComparisonSummary) : null;
-    } catch {
-      comparison = null;
+    if (bytes) {
+      try {
+        comparison = parseComparisonSummary(JSON.parse(new TextDecoder().decode(bytes)));
+      } catch {
+        comparison = null;
+      }
+      comparisonUnreadable = comparison === null;
     }
+  }
+  if (comparisonUnreadable && m.comparison) {
+    failedFiles.push({ path: m.comparison.summary, message: 'The comparison summary is not in the expected form.' });
+    failed.add(m.comparison.summary);
   }
 
   let restored = false;
-  const restore = async (): Promise<void> => {
-    if (!m.session) return;
+  let restoring: Promise<void> | null = null;
+  const restore = (): Promise<void> => (restoring ??= restoreOnce().finally(() => { restoring = null; }));
+  const restoreOnce = async (): Promise<void> => {
+    if (!m.session || abort.signal.aborted) return;
     const bytes = await read(m.session);
     if (!bytes) {
-      panel?.setRestore('failed', 'The packaged session does not match its recorded SHA-256, so findings cannot be restored.');
+      view?.setRestore('failed', 'The packaged session does not match its recorded SHA-256, so findings cannot be restored.');
       return;
     }
-    panel?.setRestore('restoring');
+    if (abort.signal.aborted) return;
+    view?.setRestore('restoring');
     const ok = await shell.importSession(new File([bytes as BlobPart], `${fileStem(m.title)}.olvsession`, { type: 'application/json' })).catch(() => false);
     if (abort.signal.aborted) return;
     if (!ok) {
-      panel?.setRestore('failed', 'The findings were not restored. The message on screen says why.');
+      view?.setRestore('failed', 'The findings were not restored. The message on screen says why.');
       return;
     }
     // Attachment bytes travel in the package, not in the session.
@@ -279,11 +292,16 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       for (const ref of a.attachments ?? []) {
         const art = m.artifacts.find((x) => x.type === 'attachment' && x.sha256 === ref.sha256);
         const b = art ? await read(art.path) : null;
-        if (b) store.put(ref, new Blob([b as BlobPart], { type: ref.mediaType }));
+        if (!b) continue;
+        try {
+          store.put(ref, new Blob([b as BlobPart], { type: ref.mediaType }));
+        } catch {
+          // An attachment whose recorded size or type disagrees stays unavailable; the finding still restores.
+        }
       }
     }
     restored = true;
-    panel?.setRestore('restored');
+    view?.setRestore('restored');
   };
 
   const checkAndOpen = async (sourceId: string, file: File): Promise<void> => {
@@ -292,31 +310,31 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     const want = sha256Hex(s.sha256);
     if (!want) {
       await shell.handleFile(file);
-      panel?.setSource(sourceId, { kind: 'unchecked', reason: `the package records no whole-file SHA-256 for ${s.name}.` });
+      view?.setSource(sourceId, { kind: 'unchecked', reason: `the package records no whole-file SHA-256 for ${s.name}.` });
       return;
     }
-    panel?.setSource(sourceId, { kind: 'checking', fraction: 0 });
-    const off = onDigestProgress(file, (fraction) => panel?.setSource(sourceId, { kind: 'checking', fraction }));
+    view?.setSource(sourceId, { kind: 'checking', fraction: 0 });
+    const off = onDigestProgress(file, (fraction) => view?.setSource(sourceId, { kind: 'checking', fraction }));
     let sha: string | null;
     try {
       sha = await wholeFileSha256(file, abort.signal);
     } catch (e) {
       if (abort.signal.aborted) return;
-      panel?.setSource(sourceId, { kind: 'failed', message: `The file could not be read: ${e instanceof Error ? e.message : String(e)}` });
+      view?.setSource(sourceId, { kind: 'failed', message: `The file could not be read: ${e instanceof Error ? e.message : String(e)}` });
       return;
     } finally {
       off();
     }
     if (abort.signal.aborted) return;
     if (sha256Hex(sha) !== want) {
-      panel?.setSource(sourceId, { kind: 'different' });
+      view?.setSource(sourceId, { kind: 'different' });
       return;
     }
     try {
       markSourceDigestSettled(file, want);
       await shell.handleFile(file);
     } catch (e) {
-      panel?.setSource(sourceId, { kind: 'failed', message: `The file matches the package but did not open: ${e instanceof Error ? e.message : String(e)}` });
+      view?.setSource(sourceId, { kind: 'failed', message: `The file matches the package but did not open: ${e instanceof Error ? e.message : String(e)}` });
       return;
     }
     if (abort.signal.aborted) return;
@@ -325,10 +343,10 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       return !!c && cloudFileOf(c) === file;
     });
     if (!opened) {
-      panel?.setSource(sourceId, { kind: 'failed', message: 'The file matches the package but did not open. The message on screen says why.' });
+      view?.setSource(sourceId, { kind: 'failed', message: 'The file matches the package but did not open. The message on screen says why.' });
       return;
     }
-    panel?.setSource(sourceId, { kind: 'same' });
+    view?.setSource(sourceId, { kind: 'same' });
     if (!restored) await restore();
   };
 
@@ -358,10 +376,13 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       });
     },
     openIncludedScan: (sourceId) => {
-      void pkg.sourceFile(sourceId).then((f) => {
-        if (f) void checkAndOpen(sourceId, f);
-        else panel?.setSource(sourceId, { kind: 'failed', message: 'The scan is not in the package.' });
-      });
+      void pkg.sourceFile(sourceId).then(
+        (f) => {
+          if (f) void checkAndOpen(sourceId, f);
+          else view?.setSource(sourceId, { kind: 'failed', message: 'The scan is not in the package.' });
+        },
+        (e: unknown) => view?.setSource(sourceId, { kind: 'failed', message: `The scan in the package could not be read: ${e instanceof Error ? e.message : String(e)}` }),
+      );
     },
     checkMyCopy: (sourceId, file) => void checkAndOpen(sourceId, file),
     restoreFindings: () => void restore(),
@@ -375,6 +396,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     onClose: () => closePanel(),
   });
   const p = panel;
+  view = p;
   abort.signal.addEventListener('abort', () => {
     for (const u of urls) URL.revokeObjectURL(u);
   });

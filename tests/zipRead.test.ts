@@ -137,6 +137,15 @@ describe('readZipDirectory', () => {
     expect(await codeOf(readZipDirectory(blobOf(zip)))).toBe('duplicate');
   });
 
+  it('refuses entries whose data overlaps', async () => {
+    const zip = rawZip([{ name: 'a.txt', data: enc('xxxx') }, { name: 'b.txt', data: enc('yyyy') }]);
+    const v = new DataView(zip.buffer);
+    const cd = v.getUint32(zip.length - 22 + 16, true);
+    // Point the second file's central record at the first file's data.
+    v.setUint32(cd + 46 + 'a.txt'.length + 42, 0, true);
+    expect(await codeOf(readZipDirectory(blobOf(zip)))).toBe('corrupt');
+  });
+
   it('refuses more entries than the limit', async () => {
     const zip = buildZip([1, 2, 3].map((i) => ({ name: `f${i}`, bytes: enc('x') })));
     expect(await codeOf(readZipDirectory(blobOf(zip), { ...DEFAULT_ZIP_READ_LIMITS, maxEntries: 2 }))).toBe('limit');

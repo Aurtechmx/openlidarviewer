@@ -145,6 +145,16 @@ export async function readZipDirectory(blob: Blob, limits: ZipReadLimits = DEFAU
     if (total > limits.maxTotalBytes) throw new ZipReadError('limit', 'The archive unpacks to more data than is allowed.');
     out.push({ name, method, compressedSize, size, crc, headerOffset });
   }
+  // Each file's data must end before the next file begins: entries that share
+  // bytes would let a small archive unpack the same data many times.
+  const byOffset = out.slice().sort((x, y) => x.headerOffset - y.headerOffset);
+  for (let k = 1; k < byOffset.length; k++) {
+    const prev = byOffset[k - 1]!;
+    const cur = byOffset[k]!;
+    if (prev.headerOffset + 30 + prev.name.length + prev.compressedSize > cur.headerOffset) {
+      throw new ZipReadError('corrupt', `"${cur.name}" overlaps another file in the archive.`, cur.name);
+    }
+  }
   return out;
 }
 

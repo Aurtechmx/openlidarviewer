@@ -56,7 +56,7 @@ Rows are written by cell row `j` ascending, then cell column `i` ascending.
 
 ## Point budget
 
-Instead of a spacing, a point budget can be given. The spacings offered are 0.25, 0.5, 1, 2, 5, 10, 20, 50 and 100 units; spacings that are not whole numbers of record steps are left out. The export counts occupied cells for each one and uses the smallest spacing whose count is at or below the budget. The counts for every spacing are recorded in `metadata.json` as `selection.budgetLadder`.
+Instead of a spacing, a point budget can be given. The spacings offered are 0.25, 0.5, 1, 2, 5, 10, 20, 50 and 100 units; spacings that are not whole numbers of record steps are left out. The export counts occupied cells for each one and uses the smallest spacing whose count is at or below the budget. Counting a spacing stops once it passes the budget. `metadata.json` records each spacing in `selection.budgetLadder`: its cell count, or `"cells": null` with `moreThan` set to the budget when counting stopped.
 
 ## Footprint
 

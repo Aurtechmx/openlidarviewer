@@ -205,3 +205,11 @@ describe('budget', () => {
     }
   });
 });
+
+describe('OccupiedCellCounter cap', () => {
+  it('stops counting a spacing once it passes the cap and reads cap + 1 for it', () => {
+    const c = new OccupiedCellCounter([{ sx: 1, sy: 1, ox: 0, oy: 0 }, { sx: 100, sy: 100, ox: 0, oy: 0 }], 5);
+    for (let k = 0; k < 50; k++) c.add(k, 0);
+    expect(c.counts()).toEqual([6, 1]);
+  });
+});

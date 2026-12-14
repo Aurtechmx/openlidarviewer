@@ -26,12 +26,15 @@ export interface AttachmentRow {
   reset(source: AttachmentRowSource | null): void;
   /** The list as edited, or undefined when the row is hidden. */
   value(): AttachmentRef[] | undefined;
+  /** True while chosen files are still being read in. */
+  busy(): boolean;
 }
 
 export const ATTACHMENT_ACCEPT = 'image/png,image/jpeg,image/webp,application/pdf,.png,.jpg,.jpeg,.webp,.pdf';
 
-export function buildAttachmentRow(onChange: () => void): AttachmentRow {
+export function buildAttachmentRow(onChange: () => void, onBusy: (busy: boolean) => void = () => {}): AttachmentRow {
   let source: AttachmentRowSource | null = null;
+  let reading = 0;
   let list: AttachmentRef[] = [];
   const items = el('ul', { className: 'olv-anno-attach-list' });
   const note = el('div', { className: 'olv-anno-attach-note' });
@@ -81,22 +84,33 @@ export function buildAttachmentRow(onChange: () => void): AttachmentRow {
     input.value = '';
     if (!source || files.length === 0) return;
     const from = source;
+    reading++;
+    add.disabled = true;
+    onBusy(true);
     void (async () => {
       const refused: string[] = [];
-      for (const f of files) {
-        if (list.length >= MAX_ATTACHMENTS_PER_ANNOTATION) {
-          refused.push(`An annotation holds at most ${MAX_ATTACHMENTS_PER_ANNOTATION} attachments.`);
-          break;
+      try {
+        for (const f of files) {
+          if (list.length >= MAX_ATTACHMENTS_PER_ANNOTATION) {
+            refused.push(`An annotation holds at most ${MAX_ATTACHMENTS_PER_ANNOTATION} attachments.`);
+            break;
+          }
+          const r = await from.add(f);
+          if (source !== from) return;
+          if (typeof r === 'string') refused.push(r);
+          else if (!list.some((x) => x.sha256 === r.sha256)) list = [...list, r];
         }
-        const r = await from.add(f);
-        if (source !== from) return;
-        if (typeof r === 'string') refused.push(r);
-        else if (!list.some((x) => x.sha256 === r.sha256)) list = [...list, r];
+        note.textContent = refused.join(' ');
+        note.hidden = refused.length === 0;
+        render();
+        onChange();
+      } finally {
+        reading--;
+        if (reading === 0) {
+          add.disabled = false;
+          onBusy(false);
+        }
       }
-      note.textContent = refused.join(' ');
-      note.hidden = refused.length === 0;
-      render();
-      onChange();
     })();
   });
 
@@ -112,6 +126,9 @@ export function buildAttachmentRow(onChange: () => void): AttachmentRow {
     },
     value() {
       return source ? list.slice() : undefined;
+    },
+    busy() {
+      return reading > 0;
     },
   };
 }

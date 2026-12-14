@@ -102,6 +102,9 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
 
   const raw = JSON.parse(a.sessionJson) as Record<string, unknown>;
   raw.views = planned.session.views;
+  // Only the chosen findings travel: an unticked annotation stays with the author.
+  const keep = new Set(a.findings.map((f) => f.id));
+  if (Array.isArray(raw.annotations)) raw.annotations = raw.annotations.filter((x) => typeof x === 'object' && x !== null && keep.has((x as { id?: unknown }).id as string));
   const sessionText = JSON.stringify(raw);
   const problem = sessionReopenProblem(sessionText);
   if (problem) throw new Error(`The packaged session would not reopen: ${problem}`);

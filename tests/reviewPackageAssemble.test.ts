@@ -100,6 +100,14 @@ describe('assembleReviewPackage', () => {
     ]);
   });
 
+  it('leaves unchosen findings out of the packaged session', async () => {
+    const { input } = await setup();
+    const { input: pkgIn } = await assembleReviewPackage({ ...input, findings: [{ id: 'a1', choice: { kind: 'snapshot' } }] });
+    const sessionFile = pkgIn.files.find((f) => f.type === 'session')!;
+    const session = JSON.parse(new TextDecoder().decode(sessionFile.bytes as Uint8Array)) as { annotations: { id: string }[] };
+    expect(session.annotations.map((x) => x.id)).toEqual(['a1']);
+  });
+
   it('includes no scan unless asked', async () => {
     const { input } = await setup();
     const { input: pkgIn } = await assembleReviewPackage({ ...input, includeScans: false });

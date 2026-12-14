@@ -54,6 +54,22 @@ describe('annotation attachments', () => {
     expect(a.attachments!.every((x) => r.c.attachments.has(x))).toBe(true);
   });
 
+  it('holds Save while a chosen file is still being read in', async () => {
+    const r = await rig();
+    r.c.beginDraft({ x: 0, y: 0, z: 0 }, 0, 0);
+    const input = r.all('input').find((i) => i.getAttribute('aria-label') === 'Choose files to attach')! as unknown as FakeEl & { files: File[] };
+    input.files = [png(7)];
+    input.dispatchEvent({ type: 'change' });
+    const saveBtn = r.all('.olv-anno-editor-save')[0]! as unknown as { disabled: boolean };
+    expect(saveBtn.disabled).toBe(true);
+    r.save();
+    expect(r.c.getAnnotations()).toHaveLength(0);
+    await settle();
+    expect(saveBtn.disabled).toBe(false);
+    r.save();
+    expect(r.c.getAnnotations()[0]!.attachments?.map((x) => x.name)).toEqual(['photo-7.png']);
+  });
+
   it('names a refused file with the reason and attaches nothing for it', async () => {
     const r = await rig();
     r.c.beginDraft({ x: 0, y: 0, z: 0 }, 0, 0);

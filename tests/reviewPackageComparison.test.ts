@@ -6,7 +6,7 @@
 import { describe, it, expect } from 'vitest';
 import { compareDtms } from '../src/terrain/change/compareDtms';
 import type { DtmGrid } from '../src/terrain/ground/cellConfidence';
-import { buildComparisonSection, changeMapRgba, withheldReason, type ComparisonSummary } from '../src/review/packageComparison';
+import { buildComparisonSection, changeMapRgba, parseComparisonSummary, withheldReason, type ComparisonSummary } from '../src/review/packageComparison';
 import { buildReviewPackage } from '../src/review/buildPackage';
 import { openReviewPackage } from '../src/review/openPackage';
 
@@ -71,6 +71,16 @@ describe('buildComparisonSection', () => {
     expect(sec.summary.quantitiesWithheld).toMatch(/could not be confirmed/);
     expect(sec.summary.coverage.comparableAreaM2).toBeNull();
     expect(sec.summary.differenceRaster).toBeNull();
+  });
+
+  it('accepts a summary it wrote and refuses one with a missing or malformed field', async () => {
+    const cmp = compareDtms(grid(() => 10), grid((c) => 10 + c * 0.5));
+    const sec = await buildComparisonSection({ before, after, comparison: cmp, horizontalUnitToMetres: 1, resultLines: ['line 1'] });
+    const round = JSON.parse(JSON.stringify(sec.summary)) as Record<string, unknown>;
+    expect(parseComparisonSummary(round)).toEqual(sec.summary);
+    expect(parseComparisonSummary({ ...round, coverage: undefined })).toBeNull();
+    expect(parseComparisonSummary({ ...round, notes: 'one note' })).toBeNull();
+    expect(parseComparisonSummary({ ...round, changeMap: { path: 'x.png', legend: [{ label: 'Gain', rgba: [0, 0, 999] }] } })).toBeNull();
   });
 
   it('marks uncertainty unquantified unless every term is known', async () => {

@@ -390,6 +390,26 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     await expect(readGeoTiffInfo(new Blob([new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9])]))).rejects.toThrow(GeoTiffError);
   });
 
+  it('refuses oversized tiles and sample counts before reading any block', async () => {
+    const setTag = async (img: Blob, tag: number, value: number): Promise<Blob> => {
+      const bytes = new Uint8Array(await img.arrayBuffer());
+      const v = new DataView(bytes.buffer);
+      const ifd = v.getUint32(4, true);
+      const n = v.getUint16(ifd, true);
+      for (let i = 0; i < n; i++) {
+        const at = ifd + 2 + i * 12;
+        if (v.getUint16(at, true) !== tag) continue;
+        if (v.getUint16(at + 2, true) === 3) v.setUint16(at + 8, value, true);
+        else v.setUint32(at + 8, value, true);
+      }
+      return new Blob([bytes]);
+    };
+    const tiled = await tiff([{ width: 16, height: 16, pixels: new Uint8Array(16 * 16 * 3), spp: 3, photometric: 2, tile: 16 }]);
+    await expect(readGeoTiffInfo(await setTag(tiled, 322, 65535))).rejects.toThrow(/tiles larger than 4096/);
+    const grey = await tiff([{ width: 4, height: 4, pixels: new Uint8Array(16), spp: 1, photometric: 1 }]);
+    await expect(readGeoTiffInfo(await setTag(grey, 277, 9))).rejects.toThrow(/9 samples per pixel/);
+  });
+
   it('refuses a directory chain that loops', async () => {
     const blob = await tiff([{ width: 4, height: 4, pixels: new Uint8Array(48), spp: 3, photometric: 2 }]);
     const bytes = new Uint8Array(await blob.arrayBuffer());

@@ -133,7 +133,10 @@ export class AnnotationEditor {
   private readonly _cameraRow: HTMLElement;
   private readonly _cameraCheck: HTMLInputElement;
   private readonly _linkRow: HTMLElement;
-  private readonly _attachRow = buildAttachmentRow(() => { this._dirty = true; });
+  private readonly _attachRow = buildAttachmentRow(
+    () => { this._dirty = true; },
+    (busy) => { this._saveBtn.disabled = busy; },
+  );
   private readonly _linkSelect: HTMLSelectElement;
   private readonly _typeChips = new Map<AnnotationType, HTMLButtonElement>();
   private readonly _severityChips = new Map<IssueSeverity, HTMLButtonElement>();
@@ -689,6 +692,8 @@ export class AnnotationEditor {
   }
 
   private _save(): void {
+    // A file still being read in would be left out of the saved list.
+    if (this._attachRow.busy()) return;
     const refusal = noteSaveRefusal(this._note.value, this._openedNote);
     if (refusal) {
       this._showNoteCount(refusal);

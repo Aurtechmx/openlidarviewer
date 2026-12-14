@@ -90,7 +90,7 @@
           "items": {
             "type": "object",
             "required": ["spacing", "cells"],
-            "properties": { "spacing": { "type": "number" }, "cells": { "type": "integer", "minimum": 0 } }
+            "properties": { "spacing": { "type": "number" }, "cells": { "type": ["integer", "null"], "minimum": 0 }, "moreThan": { "type": "integer", "minimum": 0 } }
           }
         }
       }
