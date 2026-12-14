@@ -3381,7 +3381,7 @@ async function importSession(file: File, opts: { skipScanConfirm?: boolean; reap
  */
 const openScanDeps: OpenScanDeps = {
   get viewerReady() { return ensureViewer(); },
-  getViewer: () => viewer, openReviewPackage: (f) => loadReviewPackageWiring().then((m) => m.openReviewPackageFile(f, reviewShell())), openImageLayer: (f) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast }).open(f)),
+  getViewer: () => viewer, openReviewPackage: (f) => loadReviewPackageWiring().then((m) => m.openReviewPackageFile(f, reviewShell())), openImageLayer: (f) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast, frameBox: navWiring.frameBox }).open(f)),
   importSession, restoreHeldWork: (v) => loadSessionIo().then((m) => m.restoreHeldSessionWork(sessionIoDeps, runtime.layerIdentity.stableIdFor(v))).catch(() => 0),
   isLoading: () => loading,
   setLoading: (v) => { loading = v; if (v) pcOpener.claimOpen(); },

@@ -21,6 +21,8 @@ export interface ImageLayerShell {
   readonly crsService: CrsService;
   readonly inspector: Pick<Inspector, 'imageLayerSlot'>;
   readonly toast: (message: string) => void;
+  /** Frame a scene-space box the way the camera bar does, so Plan View hears it. */
+  readonly frameBox: (min: readonly [number, number, number], max: readonly [number, number, number]) => void;
 }
 
 let service: ImageLayerService | null = null;
@@ -48,7 +50,7 @@ export function imageLayers(shell: ImageLayerShell): ImageLayerService {
     loadOverlay: loadImageLayerOverlay,
     scanFrame: () => scanFrameOf(shell),
     slot: () => shell.inspector.imageLayerSlot,
-    frameBox: (minX, minY, maxX, maxY, z) => shell.viewer.framePreviewExtent([minX, minY, z], [maxX, maxY, z]),
+    frameBox: (minX, minY, maxX, maxY, z) => shell.frameBox([minX, minY, z], [maxX, maxY, z]),
     toast: shell.toast,
   });
   registerImageLayerReplacer(() => s.replace());
