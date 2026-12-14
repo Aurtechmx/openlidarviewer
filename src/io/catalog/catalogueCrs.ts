@@ -61,6 +61,14 @@ export const CATALOGUE_CRS_ASSERTIONS: Readonly<Record<string, CatalogueCrsAsser
     label: 'FLAI catalog D96/TM',
     specUrl: 'https://github.com/flai-ai/open-lidar-data',
   },
+  'https://open-lidar-data.s3.eu-central-1.amazonaws.com/data/SI/GURS/CLSS_2023/copc/GKOT_462_101.copc.laz': {
+    id: 'flai-si-clss-2023-ljubljana',
+    horizontalEpsg: 3794,
+    name: 'Slovenia 1996 / Slovene National Grid',
+    horizontalDatum: 'Slovenia Geodetic Datum 1996',
+    label: 'FLAI catalog D96/TM',
+    specUrl: 'https://github.com/flai-ai/open-lidar-data',
+  },
 };
 
 /** The folder of a COPC tile address, or null for any other address. */

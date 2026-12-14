@@ -33,13 +33,8 @@ const flaiEntries = CURATED_LOCATIONS.filter((c) => c.id.startsWith('flai-'));
 
 describe('FLAI Open LiDAR Data catalog entries', () => {
   it('ships the curated showcase set', () => {
-    // The catalog leads with the two showcase tiles (Switzerland,
-    // Slovenia), each on a verified open licence. Netherlands AHN4 was
-    // dropped when its open-data status could not be confirmed against an
-    // authoritative AHN source. If a future change adds or removes an
-    // entry without updating the expected count, this assertion fails
-    // loudly.
-    expect(flaiEntries).toHaveLength(2);
+    // Switzerland, the Slovenian valley and Ljubljana, each on a verified open licence.
+    expect(flaiEntries.map((l) => l.id).sort()).toEqual(['flai-ch-swisssurface3d-2022', 'flai-si-clss-2023', 'flai-si-clss-2023-ljubljana']);
   });
 
   it.each(flaiEntries)('$id streams from the documented S3 bucket', (loc) => {

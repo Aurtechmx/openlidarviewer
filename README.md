@@ -1,6 +1,6 @@
 # OpenLiDARViewer
 
-<p align="center"><img src="docs/assets/olv-hero.png" alt="OpenLiDARViewer: local-first point-cloud exploration in the browser" width="100%"></p>
+<p align="center"><img src="docs/assets/olv-hero.jpg" alt="Ljubljana city centre in OpenLiDARViewer, coloured by class on the left and by elevation on the right" width="100%"></p>
 
 A browser-native LiDAR and point-cloud viewer for fast local inspection, 3D navigation, measurement, and terrain analysis. Local files are not uploaded.
 
@@ -49,14 +49,14 @@ The full feature list, by area, is in [docs/FEATURES.md](docs/FEATURES.md). How 
 
 | | |
 |---|---|
-| ![Autzen scan coloured by elevation](docs/screenshots/viewer-elevation.jpg) | ![Flow Pulse on a Slovenian valley](docs/screenshots/flow-pulse.jpg) |
-| The Autzen COPC scan streamed in the browser and coloured by elevation. | Flow Pulse traces the path water takes downhill from a picked cell, on the map and in 3D. |
+| ![Ljubljana city centre in its survey colours](docs/screenshots/viewer-colour.jpg) | ![Flow Pulse on a Slovenian valley](docs/screenshots/flow-pulse.jpg) |
+| Ljubljana's city centre streamed from the built-in catalogue, in the colours recorded with the survey. | Flow Pulse traces the path water takes downhill from a picked cell, on the map and in 3D. |
 | ![Profile Workbench across a wooded valley](docs/screenshots/profile-workbench.jpg) | ![Contours on a hillside](docs/screenshots/contours.jpg) |
 | A 717 m profile across a wooded valley, with every return in the strip along the line. | Contours in 3D on the ground surface, with bolder index lines. |
-| ![Buildings with contours and flow paths](docs/screenshots/classes-contours-flow.jpg) | ![Measuring a distance](docs/screenshots/measure-distance.jpg) |
-| Buildings shown on their own, with the terrain contours and flow paths left on screen. | A ground distance measured across Autzen, with run, rise and grade. |
+| ![Ljubljana coloured by class](docs/screenshots/classes.jpg) | ![Measuring a distance](docs/screenshots/measure-distance.jpg) |
+| The same streets coloured by class, with each class's share in the Classes panel. | A 552.46 m distance measured across the Ljubljanica river. |
 
-The Autzen images use the Autzen Stadium lidar provided by Watershed Sciences, Inc. and classified by Hobu, Inc., from the PDAL sample data (CC BY 4.0). The Slovenia images use tile GKOT_433_100 from the GURS CLSS 2023 survey (© GURS, CC BY 4.0), streamed from the built-in catalogue. Its analyses ran on the part of the scan loaded at the time, so the app marks them as previews. More in [`docs/screenshots.md`](docs/screenshots.md).
+All images use the GURS CLSS 2023 survey of Slovenia (© GURS. Surveying and Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS), 2023, CC BY 4.0): tile GKOT_462_101 for Ljubljana and tile GKOT_433_100 for the valley, both streamed from the built-in catalogue. The terrain analyses ran on the part of the scan loaded at the time, so the app marks them as previews. More in [`docs/screenshots.md`](docs/screenshots.md).
 
 ## Formats & requirements
 
@@ -106,7 +106,7 @@ Contributions are welcome. See [CONTRIBUTING.md](.github/CONTRIBUTING.md), the [
 
 Built on [three.js](https://github.com/mrdoob/three.js) (rendering), [loaders.gl](https://github.com/visgl/loaders.gl) (format parsing), [proj4js](https://github.com/proj4js/proj4js) (CRS transforms), [pdf-lib](https://github.com/Hopding/pdf-lib) (reports), and [laz-perf](https://github.com/hobuinc/laz-perf) (LAZ decoding). Full licenses in [THIRD_PARTY_NOTICES.md](docs/project/THIRD_PARTY_NOTICES.md).
 
-The streamed sample datasets are limited to sources with a confirmed open licence: [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) (public domain) and the swisstopo and GURS national programmes (via FLAI). Providers and terms are listed in [docs/credits.md](docs/credits.md).
+The streamed sample datasets are limited to sources with a confirmed open licence: the swisstopo and GURS national programmes, via FLAI. Providers and terms are listed in [docs/credits.md](docs/credits.md).
 
 A. Ballesteros ([ORCID 0009-0003-3394-0699](https://orcid.org/0009-0003-3394-0699)) did the beta testing.
 

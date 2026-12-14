@@ -1569,14 +1569,6 @@
     ]
   },
   {
-    "id": "credit-aws",
-    "category": "attribution",
-    "phrase": "AWS Registry of Open Data",
-    "surfaces": [
-      "ui"
-    ]
-  },
-  {
     "id": "credit-launch-sample",
     "category": "attribution",
     "phrase": "Launch a sample: ",

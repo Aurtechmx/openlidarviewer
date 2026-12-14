@@ -452,7 +452,7 @@ describe('openScan reads the file prefix once', () => {
   });
 });
 
-describe('openScan — review packages and TIFF image layers', () => {
+describe('openScan: review packages and TIFF image layers', () => {
   const tiffHead = () => new Uint8Array([0x49, 0x49, 42, 0, 8, 0, 0, 0]).buffer;
   const spiedFile = (name: string, head: ArrayBuffer) => {
     const slice = vi.fn(() => ({ arrayBuffer: async () => head }));

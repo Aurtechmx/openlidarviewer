@@ -4,6 +4,11 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ## [Unreleased]
 
+### Changed
+
+- The catalogue adds Ljubljana's city centre (GURS CLSS 2023, tile GKOT_462_101) and no longer lists the four USGS 3DEP EPT scans.
+- New README banner and screenshots, all from the GURS CLSS 2023 survey of Slovenia.
+
 ### Fixed
 
 - A tile opened from the same folder as a catalogue tile carries that survey's credit and licence on screen and in exports, with its own tile name.
