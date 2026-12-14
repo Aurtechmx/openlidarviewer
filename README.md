@@ -52,9 +52,11 @@ The full feature list, by area, is in [docs/FEATURES.md](docs/FEATURES.md). How 
 | ![Ljubljana city centre in its survey colours](docs/screenshots/viewer-colour.jpg) | ![Flow Pulse on a Slovenian valley](docs/screenshots/flow-pulse.jpg) |
 | Ljubljana's city centre streamed from the built-in catalogue, in the colours recorded with the survey. | Flow Pulse traces the path water takes downhill from a picked cell, on the map and in 3D. |
 | ![Profile Workbench across a wooded valley](docs/screenshots/profile-workbench.jpg) | ![Contours on a hillside](docs/screenshots/contours.jpg) |
-| A 717 m profile across a wooded valley, with every return in the strip along the line. | Contours in 3D on the ground surface, with bolder index lines. |
+| A 717 m profile across a wooded valley, with every return in the strip along the line. | Contours in 3D on the valley's ground surface, with bolder index lines. |
 | ![Ljubljana coloured by class](docs/screenshots/classes.jpg) | ![Measuring a distance](docs/screenshots/measure-distance.jpg) |
 | The same streets coloured by class, with each class's share in the Classes panel. | A 552.46 m distance measured across the Ljubljanica river. |
+| ![Contour map of the valley](docs/screenshots/contour-map.jpg) | ![Labelled index contours](docs/screenshots/contour-map-detail.jpg) |
+| The contour map PNG from Contour Studio: hillshade, 10 m contours and labelled index lines. | A close-up of the same map. Dashed lines are not on measured ground. |
 
 All images use the GURS CLSS 2023 survey of Slovenia (© GURS. Surveying and Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS), 2023, CC BY 4.0): tile GKOT_462_101 for Ljubljana and tile GKOT_433_100 for the valley, both streamed from the built-in catalogue. The terrain analyses ran on the part of the scan loaded at the time, so the app marks them as previews. More in [`docs/screenshots.md`](docs/screenshots.md).
 

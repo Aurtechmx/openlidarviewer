@@ -8,8 +8,9 @@ Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS),
 2023, CC BY 4.0), streamed from the built-in catalogue at High quality:
 
 - Tile GKOT_462_101, Ljubljana's city centre.
-- Tile GKOT_433_100, a wooded valley. Its terrain analyses ran on the 8.0M of
-  19.1M points loaded at the time, so the app labels them as previews.
+- Tile GKOT_433_100, a wooded valley. Its terrain analyses ran on the points
+  loaded at the time (8.0M of 19.1M for Flow Pulse and the profile, 5.2M for
+  the contours), so the app labels them as previews.
 
 The images are renderings made in OpenLiDARViewer.
 
@@ -48,5 +49,18 @@ strip along the line, 63,677 in all.
 
 ## contours.jpg
 
-Contours in 3D on the valley's ground surface, with Contour Studio open, index
-lines set to Bolder and opacity at 100%.
+A close-up of contours in 3D on the valley's ground surface, Ground class only,
+coloured by elevation. Index lines are set to Bolder, and the lines are lifted
+1 m above the surface on screen only.
+
+## contour-map.jpg
+
+The upper half of the contour map PNG that Contour Studio exports for the
+valley: hillshade, 10 m contours, and index lines every 50 m labelled in
+metres. The analysis ran on the 5.2M of 19.1M points loaded at the time, so the
+map is marked Preview, and contours that are not on measured ground are
+dashed.
+
+## contour-map-detail.jpg
+
+A close-up of the same map around the 650 m and 700 m index lines.
