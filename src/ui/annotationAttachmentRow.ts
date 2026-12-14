@@ -12,8 +12,13 @@ export interface AttachmentRowSource {
   readonly list: readonly AttachmentRef[];
   /** Keep the file and return its reference, or a sentence saying why it was refused. */
   readonly add: (file: File) => Promise<AttachmentRef | string>;
+  /** Whether the file's bytes are held in this session. */
+  readonly held: (ref: AttachmentRef) => boolean;
   readonly open: (ref: AttachmentRef) => void;
 }
+
+/** What a listed file whose bytes are gone says, on hover and when clicked. */
+export const notHeldMessage = (name: string): string => `${name} is not held in this session. Attach it again to open it.`;
 
 export interface AttachmentRow {
   readonly element: HTMLElement;
@@ -46,9 +51,17 @@ export function buildAttachmentRow(onChange: () => void): AttachmentRow {
   const render = (): void => {
     items.replaceChildren(
       ...list.map((ref) => {
-        const name = el('button', { className: 'olv-anno-attach-name', text: ref.name, title: `Open ${ref.name}` });
+        const held = source?.held(ref) ?? false;
+        const name = el('button', { className: 'olv-anno-attach-name', text: held ? ref.name : `${ref.name} (not held)`, title: held ? `Open ${ref.name}` : notHeldMessage(ref.name) });
         name.type = 'button';
-        name.addEventListener('click', () => source?.open(ref));
+        name.addEventListener('click', () => {
+          if (source?.held(ref)) {
+            source.open(ref);
+            return;
+          }
+          note.textContent = notHeldMessage(ref.name);
+          note.hidden = false;
+        });
         const remove = el('button', { className: 'olv-anno-attach-remove', text: '×', title: `Remove ${ref.name} from this annotation` });
         remove.type = 'button';
         remove.addEventListener('click', () => {

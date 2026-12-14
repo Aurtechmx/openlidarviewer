@@ -79,6 +79,24 @@ describe('annotation attachments', () => {
     expect(r.c.getAnnotations()[0]!.attachments).toBeUndefined();
   });
 
+  it('marks a listed file whose bytes are gone and says so in the card when clicked', async () => {
+    const r = await rig();
+    r.c.beginDraft({ x: 0, y: 0, z: 0 }, 0, 0);
+    await r.pick(png(4));
+    r.save();
+    const id = r.c.getAnnotations()[0]!.id;
+    const ref = r.c.getAnnotations()[0]!.attachments![0]!;
+    r.c.attachments.retainOnly([]);
+    expect(r.c.attachments.has(ref)).toBe(false);
+    r.c.beginEdit(id, 0, 0);
+    const name = r.all('.olv-anno-attach-name')[0]!;
+    expect(name.textContent).toBe('photo-4.png (not held)');
+    name.click();
+    const note = r.all('.olv-anno-attach-note')[0]!;
+    expect(note.textContent).toBe('photo-4.png is not held in this session. Attach it again to open it.');
+    expect((note as unknown as { hidden?: boolean }).hidden).toBe(false);
+  });
+
   it('drops the bytes when the document resets', async () => {
     const r = await rig();
     r.c.beginDraft({ x: 0, y: 0, z: 0 }, 0, 0);

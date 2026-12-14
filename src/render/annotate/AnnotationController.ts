@@ -783,12 +783,10 @@ export class AnnotationController {
           return e instanceof AttachmentRefusal ? e.message : `${file.name} could not be attached.`;
         }
       },
+      held: (ref) => this.attachments.has(ref),
       open: (ref) => {
         const blob = this.attachments.get(ref);
-        if (!blob) {
-          this._setHint(`${ref.name} is not held in this session. Attach it again to open it.`);
-          return;
-        }
+        if (!blob) return;
         void loadAttachmentViewer().then((m) => m.openAttachmentBlob(ref.name, ref.mediaType, blob), () => this._setHint(`${ref.name} could not be opened.`));
       },
     };
