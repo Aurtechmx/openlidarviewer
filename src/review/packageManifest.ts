@@ -81,7 +81,18 @@ export interface ReviewManifest {
   readonly sources: readonly ReviewSource[];
   readonly views: readonly ReviewView[];
   readonly findings: readonly ReviewFinding[];
+  /** A two-epoch comparison, when the author included one. */
+  readonly comparison?: ReviewComparison;
   readonly artifacts: readonly ReviewArtifact[];
+}
+
+export interface ReviewComparison {
+  /** Path of the comparison summary (JSON). */
+  readonly summary: string;
+  readonly beforeSourceId: string;
+  readonly afterSourceId: string;
+  readonly beforeViewId?: string;
+  readonly afterViewId?: string;
 }
 
 export type ManifestResult = { readonly ok: true; readonly manifest: ReviewManifest } | { readonly ok: false; readonly problems: readonly string[] };
@@ -251,6 +262,28 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     });
   }
 
+  let comparison: ReviewComparison | undefined;
+  if (raw.comparison !== undefined) {
+    const c = raw.comparison;
+    if (!isObj(c) || !str(c.summary, 500) || !str(c.beforeSourceId, 100) || !str(c.afterSourceId, 100)) {
+      fail('The comparison record is incomplete.');
+    } else {
+      needs(c.summary, 'comparison', 'The comparison summary');
+      if (!sourceIds.has(c.beforeSourceId) || !sourceIds.has(c.afterSourceId)) fail('The comparison names an unknown source.');
+      if (c.beforeSourceId === c.afterSourceId) fail('The comparison names the same source for both epochs.');
+      for (const k of ['beforeViewId', 'afterViewId'] as const) {
+        if (c[k] !== undefined && !(str(c[k], 100) && viewIds.has(c[k] as string))) fail('The comparison names an unknown view.');
+      }
+      comparison = {
+        summary: c.summary,
+        beforeSourceId: c.beforeSourceId,
+        afterSourceId: c.afterSourceId,
+        ...(str(c.beforeViewId, 100) ? { beforeViewId: c.beforeViewId } : {}),
+        ...(str(c.afterViewId, 100) ? { afterViewId: c.afterViewId } : {}),
+      };
+    }
+  }
+
   if (problems.length > 0) return { ok: false, problems };
   return {
     ok: true,
@@ -266,6 +299,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
       sources,
       views,
       findings,
+      ...(comparison ? { comparison } : {}),
       artifacts,
     },
   };

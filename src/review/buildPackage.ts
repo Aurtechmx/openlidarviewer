@@ -17,6 +17,7 @@ import {
   REVIEW_PACKAGE_VERSION,
   type ReviewArtifact,
   type ReviewArtifactType,
+  type ReviewComparison,
   type ReviewFinding,
   type ReviewManifest,
   type ReviewSource,
@@ -50,6 +51,7 @@ export interface ReviewPackageInput {
   readonly sources: readonly Omit<ReviewSource, 'path'>[];
   readonly views: readonly ReviewView[];
   readonly findings: readonly ReviewFinding[];
+  readonly comparison?: ReviewComparison;
 }
 
 export interface BuildOptions {
@@ -141,6 +143,7 @@ export async function buildReviewPackage(
     sources: input.sources.map((s) => (scanPath.has(s.id) ? { ...s, path: scanPath.get(s.id)! } : s)),
     views: input.views,
     findings: input.findings,
+    ...(input.comparison ? { comparison: input.comparison } : {}),
     artifacts,
   };
   const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2) + '\n');
