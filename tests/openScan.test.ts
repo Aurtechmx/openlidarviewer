@@ -451,3 +451,91 @@ describe('openScan reads the file prefix once', () => {
     expect(options.head).toBe(head);
   });
 });
+
+describe('openScan — review packages and TIFF image layers', () => {
+  const tiffHead = () => new Uint8Array([0x49, 0x49, 42, 0, 8, 0, 0, 0]).buffer;
+  const spiedFile = (name: string, head: ArrayBuffer) => {
+    const slice = vi.fn(() => ({ arrayBuffer: async () => head }));
+    return { file: { name, slice } as unknown as File, slice };
+  };
+
+  it('opens a review package in its panel and releases the load flag', async () => {
+    const { deps, calls } = makeDeps();
+    const openReviewPackage = vi.fn(async () => {});
+    deps.openReviewPackage = openReviewPackage;
+    const { file, slice } = spiedFile('Pier.OLVREVIEW', new ArrayBuffer(0));
+    await openScan(file, deps);
+    expect(openReviewPackage).toHaveBeenCalledWith(file);
+    expect(slice).not.toHaveBeenCalled();
+    expect(calls.setLoading.mock.calls).toEqual([[true], [false]]);
+    expect(calls.loadLocalSource).not.toHaveBeenCalled();
+    expect(calls.setOpening).not.toHaveBeenCalled();
+  });
+
+  it('releases the load flag when a review package fails to open', async () => {
+    const { deps, calls } = makeDeps();
+    deps.openReviewPackage = vi.fn(async () => { throw new Error('not a package'); });
+    await expect(openScan(fakeFile('pier.olvreview'), deps)).rejects.toThrow('not a package');
+    expect(calls.setLoading).toHaveBeenLastCalledWith(false);
+    expect(calls.loadLocalSource).not.toHaveBeenCalled();
+  });
+
+  it('opens a .tif with a TIFF signature as an image layer once the viewer is ready', async () => {
+    const { deps, calls } = makeDeps();
+    const order: string[] = [];
+    let ready!: () => void;
+    (deps as { viewerReady: Promise<void> }).viewerReady = new Promise<void>((r) => { ready = () => { order.push('ready'); r(); }; });
+    const openImageLayer = vi.fn(async () => { order.push('image'); });
+    deps.openImageLayer = openImageLayer;
+    const { file } = spiedFile('ortho.TIFF', tiffHead());
+    const done = openScan(file, deps);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(openImageLayer).not.toHaveBeenCalled();
+    ready();
+    await done;
+    expect(order).toEqual(['ready', 'image']);
+    expect(openImageLayer).toHaveBeenCalledWith(file);
+    expect(calls.setLoading.mock.calls).toEqual([[true], [false]]);
+    expect(calls.loadLocalSource).not.toHaveBeenCalled();
+  });
+
+  it('releases the load flag when the image layer fails to open', async () => {
+    const { deps, calls } = makeDeps();
+    deps.openImageLayer = vi.fn(async () => { throw new Error('unsupported compression'); });
+    await expect(openScan(fakeFile('ortho.tif', tiffHead()), deps)).rejects.toThrow('unsupported compression');
+    expect(calls.setLoading).toHaveBeenLastCalledWith(false);
+    expect(calls.loadLocalSource).not.toHaveBeenCalled();
+  });
+
+  it('sends a .tif without a TIFF signature to the scan loader', async () => {
+    const { deps, calls } = makeDeps();
+    const openImageLayer = vi.fn(async () => {});
+    deps.openImageLayer = openImageLayer;
+    await openScan(fakeFile('notreally.tif', new Uint8Array([0x4c, 0x41, 0x53, 0x46]).buffer), deps);
+    expect(openImageLayer).not.toHaveBeenCalled();
+    expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+  });
+
+  it('never reads the head of a non-TIFF name before the scan loader starts', async () => {
+    const { deps, calls } = makeDeps();
+    const openImageLayer = vi.fn(async () => {});
+    deps.openImageLayer = openImageLayer;
+    deps.openReviewPackage = vi.fn(async () => {});
+    let readBeforeOpening = false;
+    const slice = vi.fn(() => {
+      if (calls.setOpening.mock.calls.length === 0) readBeforeOpening = true;
+      return { arrayBuffer: async () => tiffHead() };
+    });
+    await openScan({ name: 'scan.laz', slice } as unknown as File, deps);
+    expect(openImageLayer).not.toHaveBeenCalled();
+    expect(deps.openReviewPackage).not.toHaveBeenCalled();
+    expect(readBeforeOpening).toBe(false);
+    expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes a .tif to the scan loader when no image layer opener is wired', async () => {
+    const { deps, calls } = makeDeps();
+    await openScan(fakeFile('ortho.tif', tiffHead()), deps);
+    expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+  });
+});
