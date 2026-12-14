@@ -28,6 +28,8 @@ export interface ReviewArtifact {
   readonly mediaType: string;
   readonly bytes: number;
   readonly sha256: string;
+  /** Name to show the reader, when it differs from the path (an attachment's original file name). */
+  readonly name?: string;
 }
 
 /** A scan the review was made on. */
@@ -145,7 +147,15 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     // A size that differs is reported when the file is read, so one changed
     // file fails on its own.
     if (!member) fail(`"${a.path}" is listed but missing from the package.`);
-    artifacts.push({ path: a.path, type: a.type as ReviewArtifactType, mediaType: a.mediaType, bytes: a.bytes, sha256: a.sha256 });
+    if (a.name !== undefined && !str(a.name, 200)) fail(`"${a.path}" has an invalid display name.`);
+    artifacts.push({
+      path: a.path,
+      type: a.type as ReviewArtifactType,
+      mediaType: a.mediaType,
+      bytes: a.bytes,
+      sha256: a.sha256,
+      ...(str(a.name, 200) ? { name: a.name } : {}),
+    });
   }
   for (const name of members.keys()) {
     if (name !== REVIEW_MANIFEST_PATH && !listed.has(name)) fail(`"${name}" is in the package but not listed.`);

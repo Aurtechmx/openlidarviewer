@@ -28,6 +28,8 @@ export interface PackageFile {
   readonly type: Exclude<ReviewArtifactType, 'source'>;
   readonly mediaType: string;
   readonly bytes: Uint8Array;
+  /** Name to show the reader, when it differs from the path. */
+  readonly name?: string;
 }
 
 /** A scan to place in the package. Its SHA-256 must already be known. */
@@ -98,7 +100,14 @@ export async function buildReviewPackage(
   const artifacts: ReviewArtifact[] = [];
   const entries: Array<{ name: string; size: number; crc: () => number; parts: Array<Blob | Uint8Array<ArrayBuffer>> }> = [];
   for (const f of input.files) {
-    artifacts.push({ path: f.path, type: f.type, mediaType: f.mediaType, bytes: f.bytes.length, sha256: await sha256OfBytes(f.bytes) });
+    artifacts.push({
+      path: f.path,
+      type: f.type,
+      mediaType: f.mediaType,
+      bytes: f.bytes.length,
+      sha256: await sha256OfBytes(f.bytes),
+      ...(f.name !== undefined ? { name: f.name } : {}),
+    });
     const crc = crc32(f.bytes);
     entries.push({ name: f.path, size: f.bytes.length, crc: () => crc, parts: [f.bytes as Uint8Array<ArrayBuffer>] });
   }
