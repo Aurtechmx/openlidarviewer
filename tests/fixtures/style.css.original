@@ -5235,6 +5235,7 @@ body:has(.olv-colorbar.olv-colorbar-floating) .olv-project-card {
   padding: var(--space-sm) var(--space-md); font: inherit; font-size: var(--text-sm);
 }
 .olv-review-dialog-check { display: flex; align-items: center; gap: var(--space-sm); font-size: var(--text-sm); }
+.olv-review-panel [hidden], .olv-review-dialog [hidden], .olv-anno-attach-list[hidden] { display: none; }
 .olv-review-dialog-finding { display: flex; flex-direction: column; gap: var(--space-xs); padding: var(--space-xs) 0; }
 .olv-review-dialog-note { font-size: var(--text-xs); color: var(--text-dim); }
 @media (max-width: 640px) {

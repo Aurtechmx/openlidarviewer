@@ -117,7 +117,7 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       const row = el('label', { className: 'olv-review-dialog-field' }, [
         el('span', { text: label }),
         input,
-        el('span', { className: 'olv-review-dialog-note', text: e?.fileCreated ? `${e.name}: file created ${e.fileCreated}, which is not the acquisition date.` : `${e?.name ?? ''}: optional.` }),
+        el('span', { className: 'olv-review-dialog-note', text: e?.fileCreated ? `${e.name}: file created ${e.fileCreated}, which is not the acquisition date.` : e ? `${e.name}: optional.` : 'Optional.' }),
       ]);
       row.hidden = !hasComparison;
       return { row, input };
