@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.4.9
 
-An honesty-and-polish release. The Analyse panel now leads with one plain
+A polish release. The Analyse panel now leads with one plain
 verdict, every surface reports the file's true scale instead of the display
 sample, and the deploy is ~1 MB leaner. Still browser-native, local-first,
 nothing uploaded.
@@ -19,7 +19,7 @@ nothing uploaded.
   and "Why?"; and the collapsed Details holds the single composite score plus the
   validation detail nothing else shows.
 
-## File-scale honesty
+## File-scale figures
 
 - **The numbers describe the file, not the display sample.** Large clouds are
   strided down for rendering, so the in-memory count is a subset. The Scan Report,
@@ -30,12 +30,12 @@ nothing uploaded.
 - **Capture type** — dense drone surveys (UAV LiDAR, ~100–1000 pts/m² over an open
   mapping footprint) are identified as drone-mounted LiDAR rather than Terrestrial
   Laser Scan, matching the cited density literature.
-- **Honest height wording** — a horizontally-georeferenced scan with an undeclared
+- **Accurate height wording** — a horizontally-georeferenced scan with an undeclared
   vertical datum (common for drone LiDAR: absolute Z, no VerticalCRS) reads
   "elevation datum not declared" rather than "heights are relative." Its heights
   are absolute; only the datum is unverified. Truly floating scans still read
   "relative."
-- **Honest classification + terrain wording** — a classification dimension
+- **Accurate classification + terrain wording** — a classification dimension
   carrying no assigned classes reads "Present, unclassified" instead of a bare
   "Yes," and the Terrain Intelligence Report labels its ground-point counts
   "Ground points / Used in DTM" rather than the misreadable "Source points."
@@ -51,19 +51,12 @@ nothing uploaded.
 ## Deploy & hardening
 
 - **~1.05 MB lighter.** The brand mark and favicon are re-rastered to display size
-  (the 530 KB master moves out of the shipped bundle into `design/`, kept for
-  regenerating share cards), so first paint carries a fraction of the previous
+  (the 530 KB source image is no longer in the shipped bundle), so first paint carries a fraction of the previous
   brand weight.
 - **Portable hardening** — a `_headers` file ships alongside `.htaccess` so the
   same deploy is hardened on Netlify / Cloudflare Pages-style hosts, the PWA
   manifest uses relative paths + scope for subpath hosting, and
   `X-Frame-Options: SAMEORIGIN` is set.
-
-## Under the hood
-
-- A tested orchestration seam for the full-cloud grade (plan → coverage →
-  back-scaled grade) landed ahead of its streaming surface — consistent with the
-  project's "tested core first, UI follows" pattern.
 
 These confidence figures and quality grades describe the delivered data; they are
 not a survey-grade certification. Treat terrain products and exports as

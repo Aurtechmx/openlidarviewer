@@ -14,7 +14,7 @@ browser-native, local-first, nothing uploaded.
   DTM, top-surface DSM, and canopy height (CHM), each as both an Esri ASCII Grid
   (.asc) and a georeferenced Float32 GeoTIFF (.tif), with a .prj sidecar and a
   metadata README (CRS, vertical datum, cell size, RMSEz / NVA / VVA, USGS
-  Quality Level, coverage). Drops straight into QGIS / ArcGIS / GDAL.
+  Quality Level, coverage). Opens directly in GIS software.
 - **Surface models** — DSM, canopy height, slope, and a multi-directional
   hillshade with an adjustable sun (azimuth + altitude); re-lighting is instant.
 - **Click-to-sample** — click any analysed raster to read the bare-earth

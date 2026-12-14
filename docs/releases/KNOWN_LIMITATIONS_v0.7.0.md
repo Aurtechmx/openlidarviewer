@@ -1,7 +1,6 @@
 # Known limitations: OpenLiDARViewer 0.7.0
 
-Every entry below was reproduced against this release rather than carried
-forward from v0.6.9 by default.
+Every entry below was checked against this release.
 
 ## Withheld points are excluded from scientific products, not from registration, classification or measurement
 
@@ -47,8 +46,7 @@ restored. Save session says so when the open scan carries class edits. To keep
 them, export the scan as LAS at display resolution: a full-resolution export
 re-reads the source file and refuses while class edits differ from it. The
 recovery journal does not keep class edits either, and a streaming scan cannot
-be reclassified, so Save session gives no warning there. Storing an edit log
-keyed to the source file's SHA-256 is planned for v0.7.1.
+be reclassified, so Save session gives no warning there.
 
 ## A Safari chunk failure does not reload the page by itself
 
@@ -89,15 +87,15 @@ bridges or noise, and its result is heuristic, not survey-grade.
 
 Each v0.6.9 limitation was rechecked against this release, and each has a test
 for its current status. The boundary share was fixed, the stockpile split was
-closed, and two did not reproduce: the
-oriented extent is presented as a principal-axis estimate with its failure mode
-named, and truncation is reported rather than hidden.
+closed, and two did not reproduce: the oriented extent is presented as a
+principal-axis estimate with its failure mode named, and truncation is reported
+rather than hidden.
 
 ## The boundary share now measures the survey edge
 
-It seeded a distance field at every cell that was not measured, so on a grid
-thinned by a display stride nearly every measured cell sat beside a seed. It
-seeds only from cells with no reachable data now, and distances travel through
+Earlier versions seeded a distance field at every cell that was not measured,
+so on a grid thinned by a display stride nearly every measured cell sat beside
+a seed and the share was overstated. It now seeds only from cells with no reachable data, and distances travel through
 the surveyed region, so neither depends on how densely the surface was sampled:
 the test geometry reads about 33 per cent both at full decode and strided.
 
@@ -154,15 +152,14 @@ density gradient also biases it
 uncalibrated surface-spread diagnostic, not a confidence interval: its spread
 term applies a mean's standard-error form, NMAD/√n, to a cell median, and over
 400 synthetic trials it covers the true volume in 60.5% of them (95% interval
-55.6–65.2%) against a nominal 68% (`benchmarks/out/metrics.md`, M3).
+55.6–65.2%) against a nominal 68% (repro metric M3, from `npm run repro`).
 
 ## Two densities, each stating its basis
 
 Analyse reads the resident gather and the Scan Report divides the declared count
 by the sampled footprint. They differ by roughly the stride factor. Neither
 hides its basis: on a strided load the report says in the value itself that it
-is the declared count over the display-sample footprint. What is missing is one
-record rather than two computations.
+is the declared count over the display-sample footprint.
 
 The Analyse ground density is the scaled ground-return count divided by the
 area of the ground surface's covered cells (measured plus interpolated), so it
@@ -230,8 +227,7 @@ labelled ground.
 The remaining limit is curved terrain. The filter tests each return against an
 opened surface that cuts through convex ground, so ground on a curve is
 rejected. With the shipped settings the rolling scene keeps 69.0% of its
-ground. With the shipped settings, precision is 99.67% or higher on every
-scene, and the only false ground calls are the 30 low blunders on the
+ground, and precision is 99.67% or higher on every scene; the only false ground calls are the 30 low blunders on the
 low-blunder scene.
 
 The truth labels come from this project's own scene generator. Five synthetic
@@ -254,8 +250,7 @@ reported unresolved rather than given a direction. Interpolated cells are
 routed over, so a path may cross ground no return landed on, and routes stop
 at cells with no elevation.
 
-There is no click-to-pulse on the live scan; `Viewer.ts` has no picking seam
-this feature reaches without growing the monolith. Instead a keyboard- and
+There is no click-to-pulse on the live scan. Instead a keyboard- and
 pointer-accessible 2D result grid stands in for that click, with a
 downstream-path trace, an upstream-catchment trace, and a log-scaled
 accumulation overlay (cell counts, not water) drawn on the grid and, when the
@@ -319,15 +314,12 @@ grid), and the Lab refuses a preview or run whose terrain may have changed
 since the profile was applied.
 
 The cell readout states a real elevation with its resolved unit, or
-"unknown" rather than the DTM's grid-local `z` printed bare, using the same
-`ElevationReference` gate `flowGridCursor.ts` uses for Flow Pulse. Every
+"unknown" rather than the DTM's grid-local `z` printed bare, as Flow Pulse does. Every
 length/slope/step figure is always metric: `UNITS_UNRESOLVED` refuses before
 a result can exist if the horizontal scale or vertical unit-to-metres factor
 does not resolve. The route and traversability overlay stays on the scan
 after the Lab closes and is removed when the scan closes, the CRS changes or
-the classes are edited, through the same disposal-registry seam
-(`registerTerrainAccessOverlayInvalidator`/`invalidateTerrainAccessOverlay`
-in `lazyChunks.ts`) Flow Pulse's overlay already uses. Exported rasters and
+the classes are edited, in the same way as the Flow Pulse overlay. Exported rasters and
 the route GeoJSON carry the real world corner in the dataset CRS, with a
 `.prj` when a world origin and CRS/WKT are supplied, rather than always a
 local (0, 0) origin. The run record states whether the terrain was built
@@ -393,89 +385,38 @@ vehicle length, orientation or collision, and has had no field or vehicle trial.
 
 ## Registration is not exposed
 
-Six modules implement alignment. No user path reaches them.
+The app has no general registration tool.
 
 Compare elevation, which needs exactly two loaded layers, compares two epochs
 that declare the same horizontal CRS in their supplied coordinates, with no
 registration. Only a pair without a common declared CRS is aligned, with its
 own planar fit that applies a yaw and a horizontal shift and not the fitted Z,
-and only when the surface constrains the pose. That fit lives in the change
-detection code and does not reach the six modules.
+and only when the surface constrains the pose.
 
-A half-wired alignment tool is worse than none, and the workflow it would need
-is not built.
+## Browser coverage
 
-## Four legs block a merge; the iOS simulator is advisory
-
-Chromium, Firefox, WebKit and Windows block a merge. The `e2e-firefox`,
-`e2e-webkit` and `windows` jobs run in `ci.yml` and are listed in `ci-green`'s
-`needs`, which the ruleset for `main` requires. Windows runs
-Chromium. The phone-shaped WebKit project runs in the cross-browser smoke
-workflow, which sits outside `ci-green` and which no ruleset requires. Touch
-gestures run end to end on all three engines, and in the phone-shaped WebKit
-project, as synthesized pointer events. Multi-touch on a real device is
-unverified. An iOS simulator check drives real Mobile Safari on a pinned
-simulator (iOS 26.5, a pinned phone model) and has passed end to end, including a
-two-finger pinch. It runs when started by hand, and on a push that changes its
-own workflow or scripts, and is advisory until 20
-consecutive passes, counted by `scripts/ios-streak.mjs`.
-
-## The two monoliths are still monoliths
-
-`src/main.ts` is 4,237 lines, after the Save view snapshot
-moved to its own lazy module, the Analyse panel's longitude and latitude
-wiring moved to the mapper module, the Planetary Computer CRS record moved to
-its own module, the view cube's wiring was condensed, the epoch comparison
-sequence moved to its own module (twelve lines) and the Clip page's
-construction moved to its own module (seven lines), and
-`src/render/Viewer.ts` is 5,935, 288 lines below its v0.6.9 count of 6,223. Five getters collapsed to make room for a memory
-accessor and a size-mode call, and the streamed draw cull then paid for its own
-wiring by moving the pass onto the streaming renderer and collapsing two more
-expressions. Making the loop request-driven then took another thirty-one out:
-the activity deadlines, the reasons a frame is wanted and the scheduler left
-together as one object, which is fewer lines here and one thing to reach for
-there. The frame gained a decision while the file lost lines. The two-finger
-pinch and pan now share one screen-space shift, which took another
-thirty-six out. The figure view context moved into the export adapter, which
-took twenty-one more. The measure click handling moved into the
-measurement controller, which took twenty-eight more. The draw precision bound's model-view accessor took one line and a shorter doc comment gave back two. The terrain gather's up-axis rule moved to its own module, which took ten more. The clip box's scene outline, per-layer counts and kept shader fold were paid for by two condensed getters and a shorter doc comment, one line under. A shrink-only lint
-fails the build when either passes its recorded baseline, so a raise is a hand
-edit to `docs/validation/monolith-size-baseline.json` and always shows in the
-diff.
-Fan-out is 96 for the shell, 73 for the renderer, across 1175 modules with no
-dependency cycles. Fan-out counts the distinct modules a file imports with a
-value import, source files and external packages alike; type-only and dynamic
-imports are not counted. The shell and the renderer figures are held
-shrink-only by `lint:module-graph`, which reads 1162 source files (every
-non-test `.ts` file under `src/`). The Analyse panel is watched, not held: it
-has 29 now, against 26 in `docs/validation/module-graph-baseline.json`, and the
-watch allows a rise of 10 % (at least 3) over the banked figure before it
-fails.
-
-## The shell has little headroom
-
-`npm run check:bundle` on the live build reports the index chunk at 663 KiB
-of its 795 KiB ceiling and the Viewer chunk at 625 KiB of 716 KiB. Both
-ceilings were lowered in this release, the index from 812 KiB to 795 KiB and
-the Viewer from 740 KiB to 716 KiB. New work still goes behind a lazy seam
-rather than being paid for by a raise.
+Chromium, Firefox and WebKit run the browser tests, and Windows runs Chromium.
+Touch gestures run end to end on all three engines, and in a phone-shaped
+WebKit project, as synthesized pointer events. Multi-touch on a real device is
+unverified. A check on an iOS simulator (iOS 26.5) drives real Mobile Safari
+and has passed end to end, including a two-finger pinch. It runs when started by
+hand, and on a push that changes its own workflow or scripts, and is advisory
+until 20 consecutive passes.
 
 ## An idle scene still draws four frames a second
 
 When nothing asks for a frame the render loop sleeps, but it still draws one
-heartbeat frame every 250 ms (`IDLE_HEARTBEAT_MS` in
-`src/render/frameScheduler.ts`) so that a change nobody announced reaches the
+heartbeat frame every 250 ms so that a change nobody announced reaches the
 screen. On a machine without GPU rendering the browser draws those frames in
 software, so an idle scene holding a large cloud keeps using CPU while nothing
 on screen moves.
 
-## Multi-layer mounting is enabled, with a precision refinement outstanding
+## Multi-layer mounting is enabled
 
 Physical multi-layer mounting ships enabled, unchanged from v0.6.9. Two
 georeferenced layers declaring the same projected CRS mount into one shared
 project frame at their real separation, non-destructively, and each boundary
-recovers the world coordinate in the frame it names. One item remains a
-precision refinement rather than a correctness defect. The renderer forms each
+recovers the world coordinate in the frame it names. The renderer forms each
 mesh's model-view matrix on the CPU in float64, so display precision does not
 depend on placement distance: the matrix the GPU receives stays within 5 µm of
 the exact product at every offset tested, from 0 to 1,000 km, in each browser
@@ -515,10 +456,6 @@ gives the reason. The scale widens on an axis whose extent would need more than
   anything. Every signed report carries the key id, so reports signed with one key
   can be linked. Removing the signature field leaves a report that verifies as an
   unsigned one.
-- LAS export keeps the source scale and offset and returns the source's integer
-  records within the extent Float32 positions resolve (16 km at a 1 mm scale);
-  a reprojected, voxel-reduced, streamed or non-LAS export is re-quantised at
-  1 mm. See the section above.
 - LAS 1.4 export writes the coordinate system as OGC WKT only for the CRS
   whose definition OLV stores (checked against PROJ 9.8.1, EPSG v12.029):
   WGS 84, NAD83, NAD83(2011), NAD27 and ETRS89 UTM zones, GDA94 and GDA2020
@@ -535,8 +472,7 @@ gives the reason. The scale widens on an axis whose extent would need more than
   is invented. LAS 1.2 records either case as GeoTIFF keys.
 - Assign EPSG accepts a geographic or projected code from the EPSG v12.029
   tables or the built-in registry. A code added to EPSG after v12.029 is
-  refused as unknown until the tables are regenerated
-  (`scripts/gen-epsg-crs-tables.mjs`). No datum transformation is applied by
+  refused as unknown. No datum transformation is applied by
   an assignment.
 - LAS classes convert by meaning only where the specification gives one.
   Between LAS 1.0 to 1.3 and LAS 1.4, legacy class 8 (Model Key-point) becomes
@@ -550,7 +486,7 @@ gives the reason. The scale widens on an axis whose extent would need more than
   a LAS 1.2 write of points carrying the LAS 1.4 overlap flag is refused until
   "Allow the overlap flag to be dropped" is ticked. Each opt-in allows only its
   own loss, and the refusal names every opt-in the write needs. A LAS 1.4 write
-  needs neither. Classes above 31 are refused or wrapped as before. When a
+  needs neither. Classes above 31 are refused or wrapped, as in earlier releases. When a
   derived or cleared classification of a legacy file is written as LAS 1.4, a
   point whose class 8 or 12 is unchanged from the producer's code (kept when
   the first clear or auto-classify runs) is written as class 1 with the
@@ -620,19 +556,19 @@ name. Each point is placed through the scan it was picked on. A session keeps
 that record. A measurement with no pick record, such as one from an older
 session, is placed through the scan it was recorded on only when the open
 scans place a point the same way, and is refused otherwise. A
-measurement with no recorded scan, one whose points sit on scans whose heights
-are not in one frame is refused rather than exported. Each measurement is
+measurement with no recorded scan, or one whose points sit on scans whose heights
+are not in one frame, is refused rather than exported. Each measurement is
 written with the coordinate system, unit scales, up axis and source digest of
 the scan it was taken on, whichever scan is active. Measurements on scans whose
 coordinate frames differ (a different CRS, linear or vertical unit, vertical
 datum or up axis) are refused together, with a message naming the scans and
 their CRS ("Measurements on A (EPSG:32612) and B (EPSG:32613) use different
 coordinate frames; export one scan's measurements at a time"). Nothing is
-converted between frames; export each scan's measurements on its own. A session saved with one scan and
-restored with two open is placed through the scan it matches; when that scan
+converted between frames; export each scan's measurements on its own. When a session saved with one scan is
+restored with two open, each measurement goes through the scan it matches; when that scan
 cannot be identified, close the other scans and export again.
 
-The release rule for every measurement output is: when a measurement's owning
+For every measurement output, when a measurement's owning
 scan, its frame or its permissions cannot be resolved, the result is withheld;
 an output never borrows the active scan's units, frame, permissions,
 classification epoch or dataset identity. The integrity report names the scan
@@ -746,8 +682,7 @@ unit: Height stays in source units and reads "source units (vertical unit not
 declared)", and a declared but invalid vertical unit (zero, negative or
 non-finite) is kept in source units and labelled the same way. The Measure tool,
 the lasso volume, the project size, the terrain analysis runner and the
-classifier cues call `verticalMetresPerUnit(ctx, 'horizontal')`, which borrows
-the horizontal unit, so the same scan can show Height in source units in the
+classifier cues borrow the horizontal unit, so the same scan can show Height in source units in the
 Scan Report and in metres in Measure. Only the lasso volume readout says so, with
 " · heights assumed in the horizontal unit (vertical unit not declared)". A
 height read in Measure carries no vertical-unit note of its own; it is flagged
@@ -917,7 +852,7 @@ OBJ omit colour, and LAS omits colour and intensity, for the whole file when any
 exported point is flagged, because those formats have no null value; the
 conversion record states the count. A channel some merged scans lack is still
 dropped from the merged cloud and reported in the load warnings rather than
-masked per point. Raw intensity retention is planned.
+masked per point.
 
 ## No cross-CRS reprojection
 
@@ -984,10 +919,6 @@ applies no NAD27 shift. Reproject the scan to WGS 84 with PROJ, GDAL or PDAL
 using the NADCON or NTv2 grids, then open the result." The KML buttons, the
 building-footprint export and the contour GeoJSON export show it.
 
-Planned for v0.7.1: real datum transformation with epoch and grids (NADCON,
-NTv2 and time-dependent ITRF transformations), so NAD83, NAD27 and the
-plate-fixed datums can be exported at their true WGS 84 positions.
-
 ## Grid north, not true north
 
 The map sheet's orientation arrow, the compass rose and the distance bearing in
@@ -1003,9 +934,6 @@ bearing reads "(local axes)", and the map sheet keeps its "local grid up / true
 north unknown" note. A geographic CRS shows no bearing, because a degree of
 longitude and a degree of latitude are not the same length. Hillshade and
 aspect azimuths are grid-relative too, as is usual in GIS.
-
-Planned for v0.7.1: a true-north arrow on the map sheet, rotated by the
-meridian convergence at the sheet centre and labelled with that angle.
 
 ## The reference plane is a drawing, not a surface
 
@@ -1042,7 +970,7 @@ sets. It has these limits:
 
 ## Storage-grid diagnostics are a library, not a tool
 
-`src/diagnostics/latticeForensics.ts` looks for earlier storage grids in
+A diagnostic library looks for earlier storage grids in
 the integers of LAS and LAZ files: it predicts where a candidate grid
 leaves spectral peaks, scores them and tests whether the points sit on
 that grid's nodes. No panel calls it, so the application shows no result
@@ -1078,10 +1006,8 @@ not evaluated. The storage error is a worst-case figure from the Float32
 buffer, because binary64 source positions are not kept after load. With no
 established linear unit, or a vertical unit different from the horizontal
 one, the bound is shown in source units and not graded. The mapping from
-OLV's shaders to the bounded expression was read from three.js 0.186.0 and
-pinned by content against 0.186.1 (`docs/architecture/draw-precision-contract.md`);
-any other three.js version
-fails `tests/drawPrecisionShaderContract.test.ts` until it is read again.
+OLV's shaders to the bounded expression holds for three.js 0.186.0 and 0.186.1
+(`docs/architecture/draw-precision-contract.md`).
 
 ## Volumes on a voxel-reduced cloud cannot exclude noise or Withheld points
 

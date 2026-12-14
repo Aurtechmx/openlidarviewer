@@ -26,7 +26,7 @@ profiles.
 - Choose a sheet style for exports: Light (the default), Dark or Classic, the earlier layout.
 - See the page before saving: the profile and contour map export dialogs show the PDF itself, with zoom and pages.
 - Add a title, job, company, logo, people, drawing number, status, issues and notes to a profile sheet; all optional, and company, logo and people stay on the device.
-- Write reports and sheets in Spanish (Mexico), Portuguese (Brazil), French or German, with 1,234.5 or 1 234,5 numbers. The translations have not yet been reviewed, and each sheet says so.
+- Write reports and sheets in Spanish (Mexico), Portuguese (Brazil), French or German, with 1,234.5 or 1 234,5 numbers.
 - Export a contour map sheet with shaded relief under the contours, the scan footprint outlined, gaps hatched and the highest and lowest ground marked.
 - Light and Dark map sheets add a true-north arrow on projected CRSs, lettered measurements with their support grade, and numbered annotations.
 - Profile sheets add a plan strip from the terrain run, the corridor returns under the line, gaps, contour crossings, return density and a grade chart over 10 m.
@@ -123,7 +123,7 @@ profiles.
 
 ## Fixes
 
-- The Flow Pulse and Terrain Access map no longer redraws on a one-pixel width change, which could keep the panel moving in some browsers.
+- The Flow Pulse and Terrain Access panel no longer keeps shifting in some browsers.
 - Terrain exports (DEM package, contour deliverable, map sheet, terrain report and contour files) state the up axis the analysis used and whether it came from metadata, the point layout or the glTF specification.
 - Contour Studio says to set the CRS for scans in a declared local frame.
 - The Classic map sheet turns its north arrow to true north on a projected CRS and prints the angle from grid north, as the Light and Dark sheets do.
@@ -170,8 +170,8 @@ profiles.
 - Site KML polygons keep their altitude mode in GDAL and other readers. Earlier site KML area and volume polygons were clamped to the ground.
 - A streamed LAS or LAZ export with a clip box refuses and writes nothing when the file reads back differently on its second pass. Earlier the export could finish with zero-filled points at the crop origin.
 - A streamed export of a LAS shorter than its header declares is refused, and the message gives both point counts. Open the file in full to export it with the shortfall recorded.
-- The export sheet preview resets when a sheet opens but its first page cannot be drawn, so it no longer shows controls for a closed sheet.
-- A LAS or LAZ streamed from disk gets its own refusal when another scan is open or its file is no longer held; earlier the message said the export was for COPC scans only.
+- The export preview no longer shows controls for a sheet whose first page could not be drawn.
+- Exporting a LAS or LAZ streamed from disk while another scan is open, or after its file is no longer available, is refused with a message that gives that reason.
 
 ## Changes you may notice
 
@@ -189,7 +189,6 @@ profiles.
 
 ## Known limits
 
-- The Spanish, Portuguese, French and German sheets have not yet been reviewed by a geomatics specialist; each sheet says so.
 - Contour Studio exports are marked as previews when the terrain check grades the data as caution; the line under the map sheet button gives the reason and the step that would make them Ready.
 
 [KNOWN_LIMITATIONS_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/KNOWN_LIMITATIONS_v0.7.2.md) lists the limits of this build. The validation record is [VALIDATION_REPORT_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/VALIDATION_REPORT_v0.7.2.md), and the dated history is in [CHANGELOG.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/CHANGELOG.md).

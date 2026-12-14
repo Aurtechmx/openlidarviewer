@@ -325,7 +325,7 @@ export function declaredComposition(changelogBody) {
     total: pick(/\b([A-Za-z]+|\d+) defects are fixed\b/i),
     exposedBySpecializedValidation: pick(/\b([A-Za-z]+|\d+) were exposed by a validation suite\b/i),
     byCodeReview: pick(/\b([A-Za-z]+|\d+) came from code review\b/i),
-    carriedFromTheEarlierAudit: pick(/\b([A-Za-z]+|\d+) of those carried from the v[\d.]+ [\w-]+ audit\b/i),
+    carriedFromTheEarlierAudit: pick(/\b([A-Za-z]+|\d+) of those (?:carried|left over) from the v[\d.]+ [\w-]+ (?:audit|fixes)\b/i),
     affectingReleasedStatementsOrOutputs: pick(
       /\b([A-Za-z]+|\d+) defects reached published v[\d.]+ output\b/i,
     ),

@@ -21,8 +21,8 @@ development record and is marked `releaseAuthoritative: false`.
 
 ASPRS class semantics and the classification flag layouts were verified against
 the ASPRS LAS Specification 1.4 R15, Tables 8, 9, 16 and 17, rather than against
-restated wording. That check corrected four legacy class labels and one defect
-in the semantics module itself.
+restated wording. That check corrected four class labels and one classification
+defect.
 
 Classification flags round-trip through both writers: a record is written,
 decoded and compared, covering every extended flag combination.

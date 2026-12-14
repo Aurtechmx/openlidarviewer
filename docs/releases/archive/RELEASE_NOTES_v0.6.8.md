@@ -2,7 +2,7 @@
 
 v0.6.8 is an engineering and provenance release. The work went into what the viewer says about its own numbers, into reopening a heavy local file without rebuilding its index, and into provenance a reader outside the project can check.
 
-No product changed evidence level this cycle. The register holds 34 claims, 2 at E1, 6 at E2, 9 at E3 and 17 at E4, none at E5. Groundwork for E5 registers the Rogue tiles, makes the dev and holdout split deterministic and exposure-honest, and recomputes the manifest invariants; the holdout has not been run.
+No product changed evidence level in this release. The register holds 34 claims, 2 at E1, 6 at E2, 9 at E3 and 17 at E4, none at E5. No field holdout has been run.
 
 OpenLiDARViewer remains browser-native and local-first: local files stay on the user's device, and no account is required.
 
@@ -40,7 +40,7 @@ The CHANGELOG carries the full list of conditions each check refuses.
 
 Contours export as a package with a DXF, a validation record and the Contour Studio settings. A Scan QA report replaces the retired acceptance checklist, stating the coordinate-quality verdict, classification provenance and what it does not establish.
 
-`docs/project/THIRD_PARTY_NOTICES.md` lists every derived validation file under `validation/terrain-field/` with its source, licence and DOI. Raw source clouds are not redistributed; the derived crops and checkpoint records are, and the two documents which claimed otherwise now draw that distinction.
+`docs/project/THIRD_PARTY_NOTICES.md` lists every derived validation file under `validation/terrain-field/` with its source, licence and DOI. Raw source clouds are not redistributed; the derived crops and checkpoint records are.
 
 The slope claim no longer records a 16.2 degree border shortfall against `gdaldem -compute_edges`. The border stays outside the claim because the supporting study does not compute edges.
 
@@ -67,7 +67,7 @@ Tilesets using REPLACE refinement render correctly, hiding a parent only once ev
 - The DEM README, the contour deliverable and the readiness card labelled an unresolved unit as metres; each now says "units" or "source Z units".
 - GeoTIFF fields short enough to fit inline are written inline, and clip provenance is kept through the export.
 - Slow touch gestures are kept, yaw rotates around world up, and ending a gesture cancels cleanly.
-- A focused resize grip resized the panel and orbited the camera at once; the camera's focus guard recognised only input, textarea and select elements.
+- A focused resize grip no longer orbits the camera while resizing the panel.
 - The reclassify lasso painted above the panels and swallowed clicks meant for them.
 - A lasso reclassify only edits points the user can see, so reclassifying into a hidden class hid its own result. The target class is revealed and the toast says so; every other hidden class stays hidden.
 - The no-CDN loader options reach every parse call, so a build configured to fetch nothing fetches nothing.
@@ -103,7 +103,7 @@ Unchanged from v0.6.7: OpenLiDARViewer is distributed under AGPL-3.0-only. Relea
 
 ## Compatibility
 
-Sessions written by v0.6.8 use schema version 8, unchanged. Sessions from version 1 onward open. The canonical toolchain moves to Node 22.18.0 with npm 10.9.3, and its verifier reads the pin instead of a hardcoded version.
+Sessions written by v0.6.8 use schema version 8, unchanged. Sessions from version 1 onward open. The canonical toolchain moves to Node 22.18.0 with npm 10.9.3.
 
 ## Verifying this release
 

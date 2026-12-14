@@ -1,7 +1,6 @@
 # Validation report: OpenLiDARViewer v0.7.1
 
-The walkthrough of every workflow in the packaged build was done on the public
-Virginia Tech StREAM Lab Spring 2026 drone lidar scans (OpenTopography,
+Every workflow in this release was walked through in the packaged build on the public Virginia Tech StREAM Lab Spring 2026 drone lidar scans (OpenTopography,
 https://doi.org/10.5069/G9NZ85W7).
 The published record of v0.7.0 is
 [VALIDATION_REPORT_v0.7.0.md](VALIDATION_REPORT_v0.7.0.md) and does not change.
@@ -28,8 +27,8 @@ tagged commit. The committed
 Terrain Flow Pulse was compared with TauDEM 5.3.8 and GRASS GIS 8.3.2 on public
 DEMs, under a protocol committed before Flow Pulse was run on the data. The
 conditioned elevation matched TauDEM on all 119,119 distinct cells. Against
-GRASS, 99.21% of D8 directions agreed (gate 98%), the catchment Jaccard index
-was 0.9990 (gate 0.99) and 95.2% of accumulations were within 5% (gate 90%).
+GRASS, 99.21% of D8 directions agreed (threshold 98%), the catchment Jaccard index
+was 0.9990 (threshold 0.99) and 95.2% of accumulations were within 5% (threshold 90%).
 Six RichDEM test grids agree as corroboration.
 
 The depression inventory matched TauDEM's filled depressions on the two Bear

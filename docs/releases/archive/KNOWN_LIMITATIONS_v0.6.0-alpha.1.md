@@ -1,6 +1,6 @@
 # Known limitations — OpenLiDARViewer v0.6.0-alpha.1
 
-This is an alpha for evaluation. The items below are known and deliberate — recorded here rather than hidden, in keeping with the project's honesty contract.
+This is an alpha for evaluation. The items below are known and deliberate.
 
 ## Shared project frame is a foundation, not an active system
 
@@ -13,11 +13,11 @@ This is an alpha for evaluation. The items below are known and deliberate — re
 
 ## Residual streaming flicker at the budget boundary
 
-An anti-thrash resident-stickiness option exists in the budget selector and is unit-tested, but it is **opt-in and not wired** into the live scheduler — enabling it must first reconcile with the scheduler's ancestor-protection and be verified visually in a browser. Some budget-boundary "regions pulsing" may remain in this build.
+An anti-thrash resident-stickiness option exists in the budget selector and is unit-tested, but it is **opt-in and not wired** into the live scheduler. Some budget-boundary "regions pulsing" may remain in this build.
 
 ## Startup bundle above the early-warning line
 
-The live entry chunk measures 693 KiB — within the hard 720 KiB ceiling but above the 680 KiB early-warning threshold, which the bundle-budget guard flags. Trimming it (e.g. deferring the session-import fact-building off the eager path) is a follow-up.
+The live entry chunk measures 693 KiB — within the hard 720 KiB ceiling but above the 680 KiB early-warning threshold, which the bundle-budget guard flags.
 
 ## No cross-CRS reprojection
 

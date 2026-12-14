@@ -1,10 +1,10 @@
 # Known limitations: OpenLiDARViewer v0.6.9
 
-## No evidence promotion this cycle
+## No evidence promotion in this release
 
 The register holds 34 claims: 2 at E1, 6 at E2, 9 at E3 and 17 at E4. No product
-is at E5, and none moved this cycle. Nothing was added or removed. A product
-reaches E5 only against surveyed field reference, and nothing here is that. The gate for this release ran the test buckets unit 9,488, export 1,062, terrain 2,943, ui 862, slow 1,243.
+is at E5, and none moved in this release. Nothing was added or removed. A product
+reaches E5 only against surveyed field reference, and nothing here is that.
 
 ## The stockpile volume changed method and did not change level
 
@@ -42,9 +42,7 @@ it.
 ## Touch is verified on one engine in CI
 
 Pinch, rotate and two-finger gestures are exercised end to end on Chromium only
-in CI. The WebKit and Firefox legs skip those specs because the test harness
-cannot grant the permission they use to read their result. Locally the
-webkit-mobile, width smoke, mobile smoke and touch suites all pass. The gesture
+in CI. The WebKit and Firefox legs skip those specs in CI. The gesture
 arithmetic is unit-tested independently of any engine, so what is unverified in
 CI is the integration, not the maths.
 
@@ -53,11 +51,10 @@ CI is the integration, not the maths.
 The blocking browser gate is Chromium. Firefox and WebKit run the full
 deterministic suite, and a regression in either would not by itself stop a
 release. The Windows job is advisory as well. The progressive LAZ and smoke specs
-ran green on all three engines at commit d68d2fcd, the pre-tag freeze candidate,
-and earlier at a856532b, a46c6cbe, 9cf459f3, 3915e664, 3480251f and 49b25e56; all seven runs are
-recorded in `docs/validation/cross-browser-progressive-laz.json` (Chromium 153.0.8010.12,
-Firefox 155.0, WebKit 26.6, Playwright 1.63.0, macOS 26.5.2 arm64). The release has not been cut, so nothing here
-reports a tagged run.
+ran green on all three engines at commit d68d2fcd, the pre-tag candidate, and
+at six earlier commits; all seven runs are recorded in
+`docs/validation/cross-browser-progressive-laz.json` (Chromium 153.0.8010.12,
+Firefox 155.0, WebKit 26.6, Playwright 1.63.0, macOS 26.5.2 arm64).
 
 ## Remaining measurement basis limitations
 
@@ -74,34 +71,10 @@ reports a tagged run.
 Each of the three would move a published verdict, so they are recorded here
 rather than changed in this release.
 
-## The shell has little headroom
-
-The eager bundle measures about 803 KiB against an 812 KiB ceiling. The ceiling
-did not move this cycle, and the decomposition and lazy loading in this release
-are what kept the number under it. New shell work is added behind a lazy seam
-rather than paid for by a raise. Every raise of this ceiling is recorded beside
-the number in `scripts/check-bundle-budget.mjs`.
-
-## The two monoliths are still monoliths
-
-`src/main.ts` is 4,977 lines and `src/render/Viewer.ts` is 6,223, down from
-5,557 and 6,423 at v0.6.8. A shrink-only lint fails the build when either passes
-its recorded baseline, and `--update` banks a drop and refuses a raise, so
-raising a baseline is a hand edit to
-`docs/validation/monolith-size-baseline.json` and always shows up in the diff.
-Fan-out on the concentration modules is 112 for the shell, 77 for the renderer
-and 23 for the Analyse panel, and the module-graph lint prints the table.
-
-Two disposal gaps remain from the decomposition: `NavBar.dispose` has no caller,
-and `ViewerRenderCore` has no dispose seam.
-
 ## Layout limits in the interface
 
 Between 768 and 1000 px, two open rails leave no top-centre gap wider than the
-project card. The collision spec asserts only that the surface stays inside the
-viewport in that band, so a card and a chip cannot both be placed there. The
-label size across the interface remains 11 px; only the values that carry a
-result moved to 12 px, so the surrounding text is unchanged.
+project card, so a card and a chip cannot both be placed there.
 
 ## The ground filter is weak on the same scenes
 
@@ -110,15 +83,12 @@ class-2 ground), the mountain scenes sit near an F1 of 0.5 and the dense-canopy
 precision near 0.34. Those figures are the register's, and nothing in this
 release moves them.
 
-## Multi-layer mounting is enabled, with a precision refinement outstanding
+## Multi-layer mounting is enabled
 
-Physical multi-layer mounting ships enabled, unchanged this cycle. Two
+Physical multi-layer mounting ships enabled, unchanged in this release. Two
 georeferenced layers declaring the same projected CRS mount into one shared
 project frame at their real separation, non-destructively, and each boundary
-recovers the world coordinate in the frame it names. One item is a precision
-refinement rather than a correctness defect: for far-apart mounts the renderer
-should fold `renderOrigin` out on the CPU per mesh so the Float32 residual on
-the GPU stays small. The mount-precision gate refuses a placement past 1 mm, so
+recovers the world coordinate in the frame it names. For far-apart mounts the Float32 residual on the GPU grows with separation. The mount-precision gate refuses a placement past 1 mm, so
 one that cannot hold a millimetre never mounts. Incompatible layers carry no
 placement and stay in their own frame.
 

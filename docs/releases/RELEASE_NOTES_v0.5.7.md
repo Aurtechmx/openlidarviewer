@@ -1,6 +1,6 @@
 # OpenLiDARViewer v0.5.7
 
-An object, E57, and evidence-honesty release. v0.5.7 teaches the viewer to read a
+An object, E57, and evidence release. v0.5.7 teaches the viewer to read a
 scan for what it is — a compact object, an interior, or a local-frame
 terrestrial/handheld capture — and to stop applying airborne-survey and terrain
 framing where it does not belong. It also replaces the old single "Production"
@@ -29,7 +29,7 @@ The capture-type classifier used point density as a fallback signal, and dense
 object scans could resemble an airborne survey by that measure alone. A compact
 object or interior can now never be asserted as drone, aerial, or spaceborne from
 density: airborne capture is ruled out by the geometry, and the verdict is
-demoted to an honest "ground-based scan — capture method not determined" rather
+demoted to a "ground-based scan — capture method not determined" rather
 than a fabricated one. Direct evidence — a generating-software or sensor string,
 or the file's own declaration — still wins over the heuristic, exactly as before.
 
@@ -42,7 +42,7 @@ profile headline. Every value sits under an explicit "Declared by the file — n
 verified" qualifier and is shown verbatim. Nothing on this card is inferred, and
 when the file declares it is not survey grade, the card says so.
 
-The glTF `asset.generator` stamp (Polycam, Scaniverse, RealityKit, and similar)
+The glTF `asset.generator` stamp written by phone capture apps
 and a texture/material presence flag are now read on load and feed the display
 profile, so a textured handheld capture is recognised as a capture rather than a
 bare CAD mesh.
