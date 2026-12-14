@@ -914,6 +914,7 @@ export const loadImageLayerOverlay = () => import('./render/ImageLayerOverlay');
 export const loadImageLayerWiring = () => import('./app/imageLayerWiring');
 export const loadReviewPackageWiring = () => import('./app/reviewPackageWiring');
 export const loadGroundPointsWiring = () => import('./app/groundPointsWiring');
+export const loadCheckpointWiring = () => import('./app/checkpointWiring');
 
 let imageLayerReplacer: (() => void) | null = null;
 

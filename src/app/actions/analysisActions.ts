@@ -24,6 +24,8 @@ export interface AnalysisActionDeps {
   /** Where a lab's chunk-load failure is reported, with a Try again that re-runs the whole attempt. */
   showLassoToast: LazyLoadToast;
   hasScan?: () => boolean;
+  /** Compare a checkpoint file with the current terrain. */
+  checkpointCompare?: () => void;
 }
 
 type LabPanel = Awaited<ReturnType<TerrainAnalysisEntryDeps['showPanel']>>;
@@ -157,6 +159,15 @@ export function contributeAnalysisActions(deps: AnalysisActionDeps): Action[] {
         // run record), which must stay out of the action-registry chunk.
         runWithRetry(deps.showLassoToast, () => loadObservatoryRun().then((mod) => mod.openObservatoryRun(deps.observatoryEntry, true)), 'Observatory');
       },
+    },
+    {
+      id: 'analyse.checkpoints',
+      title: 'Compare with checkpoints',
+      section: 'Analyse',
+      hint: 'Read surveyed checkpoints from a CSV file and compare them with the height of the terrain cell under each one.',
+      keywords: ['checkpoint', 'checkpoints', 'survey', 'accuracy', 'rmse', 'ground truth', 'gcp', 'csv', 'vertical accuracy'],
+      get unavailable() { return deps.checkpointCompare ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
+      run: () => deps.checkpointCompare?.(),
     },
     {
       id: 'story.dataset',

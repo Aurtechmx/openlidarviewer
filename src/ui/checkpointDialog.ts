@@ -1,0 +1,218 @@
+/**
+ * checkpointDialog.ts: choose a checkpoint file, map its columns, and compare
+ * the checkpoints with the terrain on screen.
+ */
+import { el } from './dom';
+import { openModal } from './Modal';
+import { CHECKPOINT_ROLES, guessCheckpointColumns, mapCheckpointRows, readCheckpointTable, type CheckpointMapping, type CheckpointRole, type CheckpointRow, type CheckpointTable } from '../validation/checkpointCsv';
+import type { CheckpointUsage, ReferenceUncertaintyMeaning, AccuracyStats } from '../validation/checkpointAccuracy';
+import { CHECKPOINT_MIN_SAMPLE, type CheckpointSample, type CheckpointSummary } from '../validation/checkpointTerrain';
+
+export interface CheckpointDialogInput {
+  /** The terrain's horizontal coordinate system, e.g. "EPSG:26919". */
+  readonly crsLabel: string;
+  /** Unit symbol of the terrain's coordinates and heights, e.g. "m". */
+  readonly unitLabel: string;
+  readonly compare: (
+    rows: readonly CheckpointRow[],
+    tolerance: number | null,
+    meaning: ReferenceUncertaintyMeaning,
+  ) => { readonly samples: readonly CheckpointSample[]; readonly summary: CheckpointSummary };
+  readonly save: (samples: readonly CheckpointSample[]) => void;
+}
+
+const ROLE_LABEL: Record<CheckpointRole, string> = {
+  id: 'ID', x: 'X (easting)', y: 'Y (northing)', z: 'Surveyed Z', usage: 'Usage', stratum: 'Stratum', sigma: 'Reference uncertainty',
+};
+const REQUIRED: readonly CheckpointRole[] = ['x', 'y', 'z'];
+const MEANINGS: ReadonlyArray<[ReferenceUncertaintyMeaning, string]> = [
+  ['standard-deviation', 'Standard deviation (1σ)'],
+  ['rmse', 'RMSE'],
+  ['95-percent', '95 % figure'],
+  ['manufacturer-bound', 'Manufacturer bound'],
+  ['unknown', 'Not stated'],
+];
+
+const n = (v: number): string => v.toLocaleString('en-US');
+
+function field(label: string, input: HTMLElement): HTMLElement {
+  return el('label', { className: 'olv-review-dialog-field' }, [el('span', { text: label }), input]);
+}
+
+function statsLine(s: AccuracyStats, u: string): string {
+  const f = (v: number | null): string => (v === null ? 'n/a' : v.toFixed(3));
+  const ci = s.biasCiLower !== null && s.biasCiUpper !== null ? ` (95 % interval ${f(s.biasCiLower)} to ${f(s.biasCiUpper)})` : '';
+  return `RMSE ${f(s.rmse)} ${u}, mean ${f(s.bias)} ${u}${ci}, median ${f(s.medianResidual)} ${u}, NMAD ${f(s.nmad)} ${u}, 95th percentile of |difference| ${f(s.p95AbsResidual)} ${u}.`;
+}
+
+/** The result lines shown after a comparison. */
+export function checkpointSummaryLines(sum: CheckpointSummary, samples: readonly CheckpointSample[], tolerance: number | null, u: string): string[] {
+  const lines = [
+    `Checkpoints in the file: ${n(sum.total)}. Not read: ${n(sum.rejected)}. Outside the terrain: ${n(sum.outside)}. Not independent: ${n(sum.notIndependent)}.`,
+    `Independent checkpoints on the terrain: ${n(sum.eligible)}. With a height: ${n(sum.returned)}. Over a cell with no height: ${n(sum.nodata)}.`,
+  ];
+  const interpolated = samples.filter((s) => s.eligible && s.provenance === 'interpolated').length;
+  if (interpolated > 0) lines.push(`Of those with a height, ${n(interpolated)} are on interpolated cells.`);
+  if (tolerance !== null && sum.withinTolerance !== null) lines.push(`Within ±${tolerance} ${u}: ${n(sum.withinTolerance)} of ${n(sum.eligible)}.`);
+  const a = sum.accuracy;
+  if (a.status === 'reported') {
+    lines.push(`Terrain minus survey over ${n(a.pooled.n)} checkpoints: ${statsLine(a.pooled, u)}`);
+    if (a.strata.length > 1 || (a.strata.length === 1 && a.strata[0]!.stratum !== 'unstratified')) {
+      for (const st of a.strata) {
+        lines.push(st.status === 'reported'
+          ? `${st.stratum} (${n(st.stats.n)}): ${statsLine(st.stats, u)}`
+          : `${st.stratum} (${n(st.stats.n)}): fewer than ${CHECKPOINT_MIN_SAMPLE} checkpoints, no figure.`);
+      }
+    }
+  } else if (a.reason === 'insufficient' || a.reason === 'no-valid-residuals') {
+    lines.push(`No accuracy figure: ${n(sum.returned)} independent checkpoints with a height, fewer than ${CHECKPOINT_MIN_SAMPLE}.`);
+  } else if (a.reason === 'duplicate-id') {
+    lines.push(`No accuracy figure: checkpoint IDs repeat (${(a.offendingIds ?? []).slice(0, 5).join(', ')}).`);
+  } else if (a.reason === 'invalid-reference-sigma') {
+    lines.push(`No accuracy figure: a reference uncertainty cannot be read (${(a.offendingIds ?? []).slice(0, 5).join(', ')}).`);
+  } else {
+    lines.push(`No accuracy figure: ${a.detail}`);
+  }
+  return lines;
+}
+
+const statusText: Record<CheckpointSample['status'], string> = { returned: 'height', nodata: 'no height', outside: 'outside', rejected: 'not read' };
+
+export function openCheckpointDialog(d: CheckpointDialogInput): void {
+  const file = el('input', { type: 'file', ariaLabel: 'Checkpoint file' });
+  file.accept = '.csv,.txt,.tsv,text/csv,text/plain';
+  const status = el('div', { className: 'olv-review-dialog-note', ariaLabel: 'Checkpoint status' });
+  const mapBox = el('div');
+  const results = el('ul', { className: 'olv-ground-summary' });
+  const tableBox = el('div', { className: 'olv-checkpoint-table' });
+  const usageDefault = el('select', { ariaLabel: 'Usage of every checkpoint', title: 'Applies when the file has no usage column' });
+  for (const [v, t] of [['', 'Not stated: kept out of the accuracy figures'], ['independent', 'Independent checkpoints']] as const) {
+    const o = el('option', { text: t });
+    o.value = v;
+    usageDefault.append(o);
+  }
+  const meaning = el('select', { ariaLabel: 'Meaning of the reference uncertainty', title: 'What the uncertainty column states' });
+  for (const [v, t] of MEANINGS) {
+    const o = el('option', { text: t });
+    o.value = v;
+    if (v === 'unknown') o.selected = true;
+    meaning.append(o);
+  }
+  const tolerance = el('input', { type: 'text', ariaLabel: `Tolerance in ${d.unitLabel} (optional)` });
+  tolerance.inputMode = 'decimal';
+  const compareBtn = el('button', { className: 'olv-btn olv-btn-primary', text: 'Compare', title: 'Place each checkpoint on the terrain and read the height of its cell' });
+  const saveBtn = el('button', { className: 'olv-btn', text: 'Save results CSV', title: 'One row per checkpoint with its status and difference' });
+  const close = el('button', { className: 'olv-btn', text: 'Close', title: 'Close the comparison' });
+  compareBtn.disabled = true;
+  saveBtn.disabled = true;
+
+  let table: CheckpointTable | null = null;
+  let selects: Partial<Record<CheckpointRole, HTMLSelectElement>> = {};
+  let samples: readonly CheckpointSample[] | null = null;
+
+  const clearResults = (): void => {
+    samples = null;
+    saveBtn.disabled = true;
+    results.replaceChildren();
+    tableBox.replaceChildren();
+  };
+  const mapping = (): CheckpointMapping => {
+    const m: CheckpointMapping = {};
+    for (const role of CHECKPOINT_ROLES) {
+      const v = selects[role]?.value ?? '';
+      if (v !== '') m[role] = Number(v);
+    }
+    return m;
+  };
+  const syncMapping = (): void => {
+    clearResults();
+    const m = mapping();
+    usageDefault.disabled = m.usage !== undefined;
+    meaning.disabled = m.sigma === undefined;
+    compareBtn.disabled = !table || REQUIRED.some((r) => m[r] === undefined);
+  };
+
+  file.addEventListener('change', () => {
+    const f = file.files?.[0];
+    table = null;
+    selects = {};
+    mapBox.replaceChildren();
+    clearResults();
+    compareBtn.disabled = true;
+    if (!f) return;
+    status.textContent = 'Reading the file…';
+    void f.text().then(
+      (text) => {
+        const t = readCheckpointTable(text);
+        if ('refusal' in t) { status.textContent = t.refusal; return; }
+        table = t;
+        status.textContent = `${n(t.rows.length)} lines read from ${f.name}.`;
+        const guess = guessCheckpointColumns(t.header);
+        const rows: HTMLElement[] = [];
+        for (const role of CHECKPOINT_ROLES) {
+          const s = el('select', { ariaLabel: `Column for ${ROLE_LABEL[role]}`, title: `The file column that holds ${ROLE_LABEL[role].toLowerCase()}` });
+          const none = el('option', { text: REQUIRED.includes(role) ? 'Choose a column' : 'Not in the file' });
+          none.value = '';
+          s.append(none);
+          t.header.forEach((h, i) => {
+            const o = el('option', { text: h || `Column ${i + 1}` });
+            o.value = String(i);
+            if (guess[role] === i) o.selected = true;
+            s.append(o);
+          });
+          s.addEventListener('change', syncMapping);
+          selects[role] = s;
+          rows.push(field(ROLE_LABEL[role], s));
+        }
+        mapBox.replaceChildren(...rows);
+        syncMapping();
+      },
+      () => { status.textContent = 'The file could not be read.'; },
+    );
+  });
+  usageDefault.addEventListener('change', clearResults);
+  meaning.addEventListener('change', clearResults);
+  tolerance.addEventListener('input', clearResults);
+
+  compareBtn.addEventListener('click', () => {
+    if (!table) return;
+    const tolText = tolerance.value.trim();
+    const tol = tolText === '' ? null : Number(tolText);
+    if (tol !== null && !(Number.isFinite(tol) && tol > 0)) { status.textContent = 'The tolerance must be a number above zero, or empty.'; return; }
+    const rows = mapCheckpointRows(table, mapping(), usageDefault.value === '' ? null : (usageDefault.value as CheckpointUsage));
+    try {
+      const out = d.compare(rows, tol, meaning.value as ReferenceUncertaintyMeaning);
+      samples = out.samples;
+      results.replaceChildren(...checkpointSummaryLines(out.summary, out.samples, tol, d.unitLabel).map((t) => el('li', { text: t })));
+      const shown = out.samples.slice(0, 500);
+      const head = el('tr', {}, ['Line', 'ID', 'Usage', 'Status', `Terrain − survey (${d.unitLabel})`].map((h) => el('th', { text: h })));
+      const body = shown.map((s) => el('tr', {}, [
+        String(s.row.line), s.row.id, s.row.usage ?? `not read: ${s.row.usageText}`,
+        s.status === 'rejected' ? `not read: ${s.row.problem ?? ''}` : statusText[s.status],
+        s.difference === null ? '' : s.difference.toFixed(3),
+      ].map((v) => el('td', { text: v }))));
+      tableBox.replaceChildren(el('table', {}, [el('thead', {}, [head]), el('tbody', {}, body)]),
+        ...(out.samples.length > shown.length ? [el('div', { className: 'olv-review-dialog-note', text: `First ${n(shown.length)} of ${n(out.samples.length)} rows. The results CSV holds every row.` })] : []));
+      saveBtn.disabled = false;
+      status.textContent = '';
+    } catch (e) {
+      status.textContent = e instanceof Error ? e.message : String(e);
+    }
+  });
+
+  const body = el('div', { className: 'olv-review-dialog' }, [
+    el('div', { className: 'olv-review-dialog-note', text: `Checkpoints are compared with the terrain on screen. X, Y and Z must be in ${d.crsLabel}, in ${d.unitLabel}, with heights in the scan's vertical frame. Each checkpoint reads the height of the cell that contains it.` }),
+    field('Checkpoint file (CSV)', file),
+    status,
+    mapBox,
+    field('Usage when the file has none', usageDefault),
+    field('Reference uncertainty states', meaning),
+    field(`Tolerance in ${d.unitLabel} (optional)`, tolerance),
+    compareBtn,
+    results,
+    tableBox,
+  ]);
+  const handle = openModal({ title: 'Checkpoints', body, footer: el('div', { className: 'olv-modal-actions' }, [close, saveBtn]) });
+  close.addEventListener('click', () => handle.close());
+  saveBtn.addEventListener('click', () => { if (samples) d.save(samples); });
+}

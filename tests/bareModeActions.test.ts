@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { actionsForLayout } from '../src/ui/actionRegistry';
 
-const ids = ['tool.measure', 'tool.annotate', 'tool.inspect', 'analyse.run', 'analyse.contours', 'analyse.flowPulse', 'analyse.terrainAccess', 'analyse.observatory', 'story.dataset', 'view.save-state'];
+const ids = ['tool.measure', 'tool.annotate', 'tool.inspect', 'analyse.run', 'analyse.contours', 'analyse.flowPulse', 'analyse.terrainAccess', 'analyse.observatory', 'analyse.checkpoints', 'story.dataset', 'view.save-state'];
 const actions = ids.map((id) => ({ id })) as never[];
 const kept = (o: Parameters<typeof actionsForLayout>[1]) => actionsForLayout(actions, o).map((a) => (a as { id: string }).id);
 

@@ -229,7 +229,7 @@ export function findDuplicateIds(actions: readonly Action[]): string[] {
  * and Analyse pages do not exist. Commands that need them leave the palette, as
  * the "Go to" entries already do; a link can surface Measure or Annotate.
  */
-const NO_SURFACE = new Set(['analyse.run', 'analyse.contours', 'analyse.flowPulse', 'analyse.terrainAccess', 'analyse.observatory', 'tool.inspect']);
+const NO_SURFACE = new Set(['analyse.run', 'analyse.contours', 'analyse.flowPulse', 'analyse.terrainAccess', 'analyse.observatory', 'analyse.checkpoints', 'tool.inspect']);
 
 export function actionsForLayout<A extends { readonly id: string }>(
   actions: A[],
