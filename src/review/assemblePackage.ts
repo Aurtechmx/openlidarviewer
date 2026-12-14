@@ -47,6 +47,8 @@ export interface AssembleInput {
   /** Each finding's linked measurement figure, by finding id. */
   readonly measurements?: ReadonlyMap<string, ReviewMeasurement>;
   readonly comparison?: { readonly section: ComparisonSection; readonly beforeSourceId: string; readonly afterSourceId: string };
+  /** The GeoTIFF image layer's file, read in full, and its opacity. */
+  readonly imageLayer?: { readonly name: string; readonly bytes: Uint8Array; readonly opacity: number };
   readonly signal?: AbortSignal;
 }
 
@@ -58,6 +60,8 @@ export interface AssembledPackage {
 
 export const PACKAGED_SESSION_PATH = 'session/review.olvsession';
 export const OVERVIEW_PATH = 'views/overview.jpg';
+/** Largest image layer a package carries; the reader reads it into memory. */
+export const IMAGE_LAYER_PACKAGE_MAX_BYTES = 512 * 1024 * 1024;
 
 function scanPath(name: string, taken: Set<string>): string {
   const dot = name.lastIndexOf('.');
@@ -131,6 +135,17 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
     }
   }
 
+  let imageLayer: { path: string; name: string; opacity: number } | undefined;
+  if (a.imageLayer) {
+    if (a.imageLayer.bytes.length > IMAGE_LAYER_PACKAGE_MAX_BYTES) {
+      notes.push(`The image layer ${a.imageLayer.name} is left out: it is over 512 MiB.`);
+    } else {
+      const path = `image/${attachmentSlug(a.imageLayer.name.replace(/\.tiff?$/i, ''))}.tif`;
+      files.push({ path, type: 'image', mediaType: 'image/tiff', bytes: a.imageLayer.bytes, name: a.imageLayer.name });
+      imageLayer = { path, name: a.imageLayer.name, opacity: Math.min(1, Math.max(0, a.imageLayer.opacity)) };
+    }
+  }
+
   const scans: PackageScan[] = [];
   const taken = new Set<string>();
   const sources = a.sources.map((s) => ({
@@ -166,6 +181,7 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
         return { ...f, ...(note ? { note } : {}), ...(measurement ? { measurement } : {}) };
       }),
       ...(comparison ? { comparison } : {}),
+      ...(imageLayer ? { imageLayer } : {}),
     },
     notes,
   };

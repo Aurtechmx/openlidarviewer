@@ -19,7 +19,7 @@ export const REVIEW_PACKAGE_VERSION = 1;
 export const REVIEW_MANIFEST_PATH = 'review.json';
 export const REVIEW_PACKAGE_EXTENSION = '.olvreview';
 
-export type ReviewArtifactType = 'session' | 'report' | 'thumbnail' | 'attachment' | 'comparison' | 'source';
+export type ReviewArtifactType = 'session' | 'report' | 'thumbnail' | 'attachment' | 'comparison' | 'source' | 'image';
 
 export interface ReviewArtifact {
   /** Path inside the archive. */
@@ -99,6 +99,8 @@ export interface ReviewManifest {
   readonly findings: readonly ReviewFinding[];
   /** A two-epoch comparison, when the author included one. */
   readonly comparison?: ReviewComparison;
+  /** The GeoTIFF image layer, when the author included it. */
+  readonly imageLayer?: ReviewImageLayer;
   readonly artifacts: readonly ReviewArtifact[];
 }
 
@@ -109,6 +111,15 @@ export interface ReviewComparison {
   readonly afterSourceId: string;
   readonly beforeViewId?: string;
   readonly afterViewId?: string;
+}
+
+export interface ReviewImageLayer {
+  /** Path of the GeoTIFF in the archive. */
+  readonly path: string;
+  /** The file name as the author opened it. */
+  readonly name: string;
+  /** 0 to 1, as the author left it. */
+  readonly opacity: number;
 }
 
 export type ManifestResult = { readonly ok: true; readonly manifest: ReviewManifest } | { readonly ok: false; readonly problems: readonly string[] };
@@ -173,7 +184,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
       fail(`The artifact path "${a.path}" is not allowed.`);
       continue;
     }
-    if (!['session', 'report', 'thumbnail', 'attachment', 'comparison', 'source'].includes(a.type)) {
+    if (!['session', 'report', 'thumbnail', 'attachment', 'comparison', 'source', 'image'].includes(a.type)) {
       fail(`"${a.path}" has an unknown type.`);
       continue;
     }
@@ -320,6 +331,16 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     }
   }
 
+  let imageLayer: ReviewImageLayer | undefined;
+  if (raw.imageLayer !== undefined) {
+    const il = raw.imageLayer;
+    if (!isObj(il) || !str(il.path, 500) || !str(il.name, 300) || typeof il.opacity !== 'number' || !(il.opacity >= 0 && il.opacity <= 1)) {
+      fail('The image layer record is incomplete.');
+    } else if (needs(il.path, 'image', 'The image layer')) {
+      imageLayer = { path: il.path, name: il.name, opacity: il.opacity };
+    }
+  }
+
   if (problems.length > 0) return { ok: false, problems };
   return {
     ok: true,
@@ -336,6 +357,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
       views,
       findings,
       ...(comparison ? { comparison } : {}),
+      ...(imageLayer ? { imageLayer } : {}),
       artifacts,
     },
   };

@@ -255,7 +255,7 @@ An image is placed over the scan only when it has georeferencing (ModelTransform
 
 ### Image layer behaviour
 
-One image layer is shown at a time; opening another placed image replaces it. The image file is not stored in a session file or a review package. It sits under the points and takes no clicks, so measuring and selecting land on points. Transparency comes from an alpha band, a NoData tag (a pixel is transparent when every colour band equals the NoData value) or an internal mask; a JPEG-compressed mask is not read.
+One image layer is shown at a time; opening another placed image replaces it. The image file is not stored in a session file. A review package carries it only when the author ticks Image layer, and only up to 512 MiB; the recipient sees it once a scan from the package is open, at the opacity the author left. It sits under the points and takes no clicks, so measuring and selecting land on points. Transparency comes from an alpha band, a NoData tag (a pixel is transparent when every colour band equals the NoData value) or an internal mask; a JPEG-compressed mask is not read.
 
 ## Coordinates and units
 
@@ -910,7 +910,7 @@ A scan opens from a package only after its whole-file SHA-256 matches the one th
 
 ### What a review package leaves out
 
-Only the ticked findings are packaged; other annotations stay out of the packaged session. A finding with no recorded camera, in a session with none, has no saved view. An attachment whose bytes are not held in the session, or no longer match the SHA-256 recorded when it was attached, is left out and named on the finding. A comparison whose two scans are not both among the package's sources is left out. Each of these is listed in the preview before the package is downloaded.
+Only the ticked findings are packaged; other annotations stay out of the packaged session. A finding with no recorded camera, in a session with none, has no saved view. An attachment whose bytes are not held in the session, or no longer match the SHA-256 recorded when it was attached, is left out and named on the finding. A comparison whose two scans are not both among the package's sources is left out, and so is an image layer over 512 MiB. Each of these is listed in the preview before the package is downloaded.
 
 ### Attachments
 

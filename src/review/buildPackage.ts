@@ -19,6 +19,7 @@ import {
   type ReviewArtifactType,
   type ReviewComparison,
   type ReviewFinding,
+  type ReviewImageLayer,
   type ReviewManifest,
   type ReviewSource,
   type ReviewView,
@@ -52,6 +53,7 @@ export interface ReviewPackageInput {
   readonly views: readonly ReviewView[];
   readonly findings: readonly ReviewFinding[];
   readonly comparison?: ReviewComparison;
+  readonly imageLayer?: ReviewImageLayer;
 }
 
 export interface BuildOptions {
@@ -92,6 +94,9 @@ export async function buildReviewPackage(
     if (unsafe || p === REVIEW_MANIFEST_PATH) throw new Error(`Cannot package "${p}": ${unsafe ?? 'the name is reserved'}.`);
     if (paths.has(p)) throw new Error(`Cannot package "${p}" twice.`);
     paths.add(p);
+  }
+  if (input.imageLayer && !input.files.some((f) => f.path === input.imageLayer!.path && f.type === 'image')) {
+    throw new Error('The image layer has no packaged file.');
   }
   const sourceIds = new Set(input.sources.map((s) => s.id));
   for (const s of input.scans) {
@@ -144,6 +149,7 @@ export async function buildReviewPackage(
     views: input.views,
     findings: input.findings,
     ...(input.comparison ? { comparison: input.comparison } : {}),
+    ...(input.imageLayer ? { imageLayer: input.imageLayer } : {}),
     artifacts,
   };
   const json = new TextEncoder().encode(JSON.stringify(manifest, null, 2) + '\n');

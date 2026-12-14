@@ -31,6 +31,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The type is read from the file's first bytes, not its name.
 - Photos open in a dialog; PDFs open in a new tab, or download if the browser blocks the tab.
 - A review package carries the attachments of its findings, each checked against the SHA-256 recorded when it was attached.
+- Image layer, in the package dialog, carries the GeoTIFF shown under the scan, up to 512 MiB. The recipient sees it under the scan once a scan from the package is open, at the author's opacity.
 
 ### GeoTIFF image layer
 

@@ -43,6 +43,11 @@ export interface ReviewShell {
   readonly handleFile: (file: File) => Promise<unknown>;
   readonly importSession: (file: File) => Promise<boolean>;
   readonly applyView: (index: number) => void;
+  /** The image layer: the one shown now, and opening one at a given opacity. */
+  readonly imageLayer?: {
+    readonly held: () => Promise<{ readonly file: File; readonly opacity: number } | null>;
+    readonly open: (file: File, opacity: number) => Promise<void>;
+  };
   readonly toast: (message: string) => void;
   readonly setBusy: (text: string | null) => void;
 }
@@ -122,7 +127,9 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
   const heldPair = held?.comparison && held.before.stableId && held.after.stableId ? held : null;
   const nameOf = (stable: string | null): string => sources.find((s) => s.id === stable)?.name ?? stable ?? '';
   const createdOf = (viewerId: string): string | undefined => shell.viewer.getCloud(viewerId)?.metadata?.captureDate;
+  const heldImage = (await shell.imageLayer?.held().catch(() => null)) ?? null;
   const choices = await openReviewPackageDialog({
+    ...(heldImage ? { imageLayer: { name: heldImage.file.name, bytes: heldImage.file.size } } : {}),
     title: sources[0]?.name ? `Review of ${sources[0].name}` : 'Review package',
     findings: session.annotations.map((a) => ({ id: a.id, title: a.title, hasCamera: !!a.cameraState })),
     viewNames: session.views.map((v) => v.name),
@@ -178,6 +185,9 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
       });
       comparison = { section, beforeSourceId: heldPair.before.stableId!, afterSourceId: heldPair.after.stableId! };
     }
+    const imageLayer = choices.includeImageLayer && heldImage
+      ? { name: heldImage.file.name, bytes: await bytesOf(heldImage.file), opacity: heldImage.opacity }
+      : undefined;
     const id = __BUILD_IDENTITY__;
     const assembled = await assembleReviewPackage({
       title: choices.title,
@@ -193,6 +203,7 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
       attachmentBlob: (ref) => shell.viewer.annotate.attachments.get(ref),
       measurements,
       ...(comparison ? { comparison } : {}),
+      ...(imageLayer ? { imageLayer } : {}),
     });
     const built = await buildReviewPackage(assembled.input);
     const fileName = `${fileStem(choices.title)}${REVIEW_PACKAGE_EXTENSION}`;
@@ -352,6 +363,21 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     }
     view?.setSource(sourceId, { kind: 'same' });
     if (!restored) await restore();
+    await showImageLayer();
+  };
+
+  // The packaged image layer, drawn once a scan is open so it is placed over it.
+  let imageShown = false;
+  const showImageLayer = async (): Promise<void> => {
+    const il = m.imageLayer;
+    if (mode !== 'review' || imageShown || !il || !shell.imageLayer || abort.signal.aborted) return;
+    imageShown = true;
+    const b = await read(il.path);
+    if (!b) {
+      shell.toast(`The image layer ${il.name} does not match its recorded SHA-256 and is not shown.`);
+      return;
+    }
+    await shell.imageLayer.open(new File([b as BlobPart], il.name, { type: 'image/tiff' }), il.opacity);
   };
 
   const urls: string[] = [];
