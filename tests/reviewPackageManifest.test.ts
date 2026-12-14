@@ -76,10 +76,9 @@ describe('parseReviewManifest', () => {
     if (!r.ok) expect(r.problems).toContain('"extra.exe" is in the package but not listed.');
   });
 
-  it('reports a size that differs from the listed one', () => {
+  it('leaves a size that differs from the listed one to the per-file read', () => {
     const d = baseDir().map((e) => (e.name === 'report/report.pdf' ? { ...e, size: 201 } : e));
-    const r = parseReviewManifest(base(), d);
-    expect(r.ok).toBe(false);
+    expect(parseReviewManifest(base(), d).ok).toBe(true);
   });
 
   it('rejects unsafe artifact paths and the manifest path itself', () => {

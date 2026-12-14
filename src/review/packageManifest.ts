@@ -7,7 +7,8 @@
  * open. Viewer state travels as an ordinary session file inside the package.
  *
  * Pure: no DOM, no I/O. {@link parseReviewManifest} checks the manifest against
- * the archive's directory before anything else is read.
+ * the archive's directory before anything else is read; sizes and digests
+ * are checked per file when each is read.
  */
 import type { RemoteIdentity } from '../io/remoteSourceIdentity';
 import { unsafeEntryName } from '../export/safeText';
@@ -139,8 +140,9 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     if (listed.has(a.path)) fail(`"${a.path}" is listed twice.`);
     listed.add(a.path);
     const member = members.get(a.path);
+    // A size that differs is reported when the file is read, so one changed
+    // file fails on its own.
     if (!member) fail(`"${a.path}" is listed but missing from the package.`);
-    else if (member.size !== a.bytes) fail(`"${a.path}" has a different size from the one listed.`);
     artifacts.push({ path: a.path, type: a.type as ReviewArtifactType, mediaType: a.mediaType, bytes: a.bytes, sha256: a.sha256 });
   }
   for (const name of members.keys()) {
