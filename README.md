@@ -49,16 +49,20 @@ The full feature list, by area, is in [docs/FEATURES.md](docs/FEATURES.md). How 
 
 | | |
 |---|---|
-| ![Ljubljana city centre in its survey colours](docs/screenshots/viewer-colour.jpg) | ![Flow Pulse on a Slovenian valley](docs/screenshots/flow-pulse.jpg) |
-| Ljubljana's city centre streamed from the built-in catalogue, in the colours recorded with the survey. | Flow Pulse traces the path water takes downhill from a picked cell, on the map and in 3D. |
-| ![Profile Workbench across a wooded valley](docs/screenshots/profile-workbench.jpg) | ![Contours on a hillside](docs/screenshots/contours.jpg) |
-| A 717 m profile across a wooded valley, with every return in the strip along the line. | Contours in 3D on the valley's ground surface, with bolder index lines. |
-| ![Ljubljana coloured by class](docs/screenshots/classes.jpg) | ![Measuring a distance](docs/screenshots/measure-distance.jpg) |
-| The same streets coloured by class, with each class's share in the Classes panel. | A 552.46 m distance measured across the Ljubljanica river. |
+| ![Ljubljana city centre in its survey colours](docs/screenshots/viewer-colour.jpg) | ![Ljubljana coloured by class](docs/screenshots/classes.jpg) |
+| Ljubljana's city centre streamed from the built-in catalogue, in the colours recorded with the survey. | The same streets coloured by class, with each class's share in the Classes panel. |
+| ![Measuring a distance](docs/screenshots/measure-distance.jpg) | ![Flow Pulse on Ljubljana](docs/screenshots/flow-pulse.jpg) |
+| A 552.46 m distance measured across the Ljubljanica river. | Flow Pulse on Ljubljana's ground surface: the drainage map in the panel and the same network in 3D. |
+| ![Drainage below the castle hill](docs/screenshots/flow-pulse-3d.jpg) | ![Drainage through the streets](docs/screenshots/flow-pulse-detail.jpg) |
+| Drainage from the castle hill to the river, coloured by elevation. | A close-up of drainage following the streets. Buildings are not part of the ground surface. |
+| ![Profile Workbench across the river](docs/screenshots/profile-workbench.jpg) | ![Contours on a hillside](docs/screenshots/contours.jpg) |
+| A 715.77 m profile from the streets, across the river, to the castle hill, with every return in the strip along the line. | Contours in 3D on a wooded valley's ground surface, with bolder index lines. |
+| ![The full profile section](docs/screenshots/profile-chart.jpg) | ![Roofs and trees in the profile](docs/screenshots/profile-detail.jpg) |
+| The full section: roofs, trees, the river and the rise to the hill. | A close-up of the section between 170 m and 420 m along the line. |
 | ![Contour map of the valley](docs/screenshots/contour-map.jpg) | ![Labelled index contours](docs/screenshots/contour-map-detail.jpg) |
 | The contour map PNG from Contour Studio: hillshade, 10 m contours and labelled index lines. | A close-up of the same map. Dashed lines are not on measured ground. |
 
-All images use the GURS CLSS 2023 survey of Slovenia (© GURS. Surveying and Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS), 2023, CC BY 4.0): tile GKOT_462_101 for Ljubljana and tile GKOT_433_100 for the valley, both streamed from the built-in catalogue. The terrain analyses ran on the part of the scan loaded at the time, so the app marks them as previews. More in [`docs/screenshots.md`](docs/screenshots.md).
+All images use the GURS CLSS 2023 survey of Slovenia (© GURS. Surveying and Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS), 2023, CC BY 4.0): tile GKOT_462_101 for Ljubljana and tile GKOT_433_100 for the valley contours, both streamed from the built-in catalogue. The terrain analyses ran on the part of the scan loaded at the time, so the app marks them as previews. More in [`docs/screenshots.md`](docs/screenshots.md).
 
 ## Formats & requirements
 

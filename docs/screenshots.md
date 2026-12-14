@@ -7,10 +7,12 @@ All of them use the GURS CLSS 2023 survey of Slovenia (© GURS. Surveying and
 Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS),
 2023, CC BY 4.0), streamed from the built-in catalogue at High quality:
 
-- Tile GKOT_462_101, Ljubljana's city centre.
-- Tile GKOT_433_100, a wooded valley. Its terrain analyses ran on the points
-  loaded at the time (8.0M of 19.1M for Flow Pulse and the profile, 5.2M for
-  the contours), so the app labels them as previews.
+- Tile GKOT_462_101, Ljubljana's city centre. Flow Pulse and the profile ran
+  on the 6.4M of 15.5M points loaded at the time.
+- Tile GKOT_433_100, a wooded valley, for the contours. They ran on the 5.2M of
+  19.1M points loaded at the time.
+
+Analyses on part of a scan are labelled as previews in the app.
 
 The images are renderings made in OpenLiDARViewer.
 
@@ -38,18 +40,37 @@ horizontal unit.
 
 ## flow-pulse.jpg
 
-Flow Pulse on the valley tile, Ground class only, coloured by elevation.
-The shaded relief map in the panel and the 3D view both show the drainage
-network and the path traced downhill from a picked cell.
+Flow Pulse on Ljubljana, Ground class only, coloured by elevation. The panel
+shows the shaded relief map with the drainage network and the figures for the
+run: 64,313 cells read, 141 outlets, and at least 422,813 m² for the largest
+drainage area.
+
+## flow-pulse-3d.jpg
+
+The same drainage network in 3D, from the castle hill down to the river.
+
+## flow-pulse-detail.jpg
+
+A close-up of drainage following the streets. The gaps are buildings, which
+are not part of the ground surface.
 
 ## profile-workbench.jpg
 
-A 716.69 m profile across the valley. The chart shows every return in the
-strip along the line, 63,677 in all.
+A 715.77 m profile (715.25 m horizontal) from the streets, across the river,
+to the castle hill, rising 27.39 m. The chart shows every return in a 5 m strip
+either side of the line, 35,821 in all, coloured by height.
+
+## profile-chart.jpg
+
+The full section from the same profile.
+
+## profile-detail.jpg
+
+A close-up of the section between about 170 m and 420 m along the line.
 
 ## contours.jpg
 
-A close-up of contours in 3D on the valley's ground surface, Ground class only,
+A close-up of contours in 3D on the wooded valley's ground surface, Ground class only,
 coloured by elevation. Index lines are set to Bolder, and the lines are lifted
 1 m above the surface on screen only.
 
