@@ -326,6 +326,10 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       off();
     }
     if (abort.signal.aborted) return;
+    if (sha === null) {
+      view?.setSource(sourceId, { kind: 'failed', message: 'The file could not be read, so it was not checked against the package.' });
+      return;
+    }
     if (sha256Hex(sha) !== want) {
       view?.setSource(sourceId, { kind: 'different' });
       return;

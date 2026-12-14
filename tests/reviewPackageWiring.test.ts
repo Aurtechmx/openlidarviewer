@@ -189,6 +189,24 @@ describe('opening a review package', () => {
     expect(r.imported).toHaveLength(0);
   });
 
+  it('says a copy could not be read when no digest comes back, not that it differs', async () => {
+    const r = recorder();
+    await openReviewPackageFile(await packageFile(), r.shell);
+    const p = lastPanel();
+    const g = globalThis as { Worker?: unknown };
+    const had = Object.hasOwn(g, 'Worker');
+    const prev = g.Worker;
+    g.Worker = class { constructor() { throw new Error('worker unavailable'); } };
+    try {
+      p.opts.checkMyCopy('L1', new File([scanBytes], 'pier.laz'));
+      await settle();
+    } finally {
+      if (had) g.Worker = prev; else delete g.Worker;
+    }
+    expect(r.opened).toHaveLength(0);
+    expect(p.sources.at(-1)).toEqual(['L1', { kind: 'failed', message: 'The file could not be read, so it was not checked against the package.' }]);
+  });
+
   it('refuses a copy with different bytes and opens a matching copy, then restores the findings once', async () => {
     const r = recorder();
     await openReviewPackageFile(await packageFile(), r.shell);

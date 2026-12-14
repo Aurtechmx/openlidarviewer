@@ -8,6 +8,8 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 - A tile opened from the same folder as a catalogue tile carries that survey's credit and licence on screen and in exports, with its own tile name.
 - The streaming panel credits a catalogue source with its publisher, data and date.
+- Other tiles in a catalogue survey's folder take the survey's coordinate system.
+- A scan copy that cannot be read is reported as unreadable in the review panel, not as a different file.
 
 ## [0.7.2] - 2026-12-13
 
