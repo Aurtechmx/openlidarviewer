@@ -36,7 +36,9 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Install Playwright WebKit
-        run: ./node_modules/.bin/playwright install --with-deps webkit
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          ./node_modules/.bin/playwright install --with-deps webkit
       - name: Boot smoke on WebKit
         run: ./node_modules/.bin/playwright test --project=webkit tests/e2e/smoke.spec.ts
       # The same engine at a phone viewport, with touch and an iPhone user
@@ -67,7 +69,9 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Install Playwright Firefox
-        run: ./node_modules/.bin/playwright install --with-deps firefox
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          ./node_modules/.bin/playwright install --with-deps firefox
       # Firefox produces a WebGL 2 context on Linux only headful, and only with a
       # software OpenGL stack present. Same setup the full `e2e-firefox` job uses (see
       # ci.yml) so the smoke runs against a real GL context, not a timeout.

@@ -117,7 +117,9 @@ jobs:
       - name: Lockfile is unchanged by a clean install
         run: git diff --exit-code -- package-lock.json
       - name: Install Playwright Chromium
-        run: ./node_modules/.bin/playwright install --with-deps chromium
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          ./node_modules/.bin/playwright install --with-deps chromium
       - name: Remember the pinned Node
         run: echo "PINNED_NODE_BIN=$(dirname "$(command -v node)")" >> "$GITHUB_ENV"
 
