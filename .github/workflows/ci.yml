@@ -284,7 +284,9 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Install Playwright Chromium
-        run: ./node_modules/.bin/playwright install --with-deps chromium
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          ./node_modules/.bin/playwright install --with-deps chromium
       - name: Smoke tests (normal build)
         run: npm run test:smoke
       - name: Smoke tests (live / obfuscated artifact)
@@ -316,7 +318,9 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Install Playwright Chromium
-        run: ./node_modules/.bin/playwright install --with-deps chromium
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          ./node_modules/.bin/playwright install --with-deps chromium
       - name: Deterministic end-to-end tests (blocking)
         run: npm run test:e2e
       - name: Upload Playwright report on failure
@@ -346,7 +350,9 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Install Playwright Chromium
-        run: ./node_modules/.bin/playwright install --with-deps chromium
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          ./node_modules/.bin/playwright install --with-deps chromium
       - name: GPU-variable end-to-end tests (advisory)
         run: npm run test:e2e:gpu
       - name: Upload Playwright report on failure
@@ -377,7 +383,9 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Install Playwright browsers
-        run: ./node_modules/.bin/playwright install --with-deps chromium webkit firefox
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          ./node_modules/.bin/playwright install --with-deps chromium webkit firefox
       # Firefox runs headful on Linux (see FIREFOX_USE in playwright.config.ts),
       # so the run gets a display. One worker, so no two windows share it.
       - name: UX journey end-to-end tests (advisory)
@@ -494,7 +502,9 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Install Playwright Firefox
-        run: ./node_modules/.bin/playwright install --with-deps firefox
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          ./node_modules/.bin/playwright install --with-deps firefox
       # Rounds out Mesa's DRI drivers. Measured on ubuntu 24.04: the leg gets a
       # WebGL 2 context without this (xvfb depends on libgl1, so `--with-deps`
       # already drags in libGLX_mesa), but with only that much the context
@@ -579,7 +589,9 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Install Playwright WebKit
-        run: ./node_modules/.bin/playwright install --with-deps webkit
+        run: |
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list
+          ./node_modules/.bin/playwright install --with-deps webkit
       - name: Deterministic end-to-end tests on WebKit
         run: ./node_modules/.bin/playwright test --project=webkit
       - name: The suite ran a non-zero number of tests
