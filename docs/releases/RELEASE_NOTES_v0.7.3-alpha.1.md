@@ -1,0 +1,84 @@
+# OpenLiDARViewer v0.7.3-alpha.1
+
+**This is a development cut on the way to v0.7.3.** It has no tag, no DOI
+and no publication date. v0.7.2 is the current published release; its notes are
+[RELEASE_NOTES_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/RELEASE_NOTES_v0.7.2.md) and do not change.
+
+These notes list what changed since v0.7.2. The license is AGPL-3.0-only;
+releases through v0.6.6 remain available under MIT.
+
+## Summary
+
+This release adds review packages: one `.olvreview` file that carries a saved session, its findings with saved views, the scan report, attachments and an optional two-scan comparison. Every file in a package is checked by SHA-256, and a scan opens from a package only when its whole-file SHA-256 matches. A GeoTIFF can be shown as an image layer under the scan. Two new outputs read the data directly: a ground points export with a published selection rule, and a comparison of surveyed checkpoints with the terrain.
+
+## What's new
+
+### Review packages
+
+- Create review package, on the Export tab or in the command palette, writes an `.olvreview` file: a ZIP with a `review.json` manifest listing every file with its type, size and SHA-256.
+- Choose the findings to include and the saved view each one opens: an existing saved view, or a new one from the finding's own camera and the current display settings.
+- The saved session is always included. Add the scan report (PDF), a picture of the current view and, if ticked, the scan files.
+- Each finding carries its note, its scan and, when linked to a measurement, the figure, 1σ and caveats as the author's viewer stated them.
+- The package opens in the review panel before it is saved, with anything left out listed with the reason. Download package saves it as shown.
+- Open review package, on the Export tab or in the command palette, or drop an `.olvreview` file on the viewer. The review panel shows the report, findings and comparison before any scan is opened, and never changes the package.
+- A file whose bytes do not match its recorded SHA-256 is listed and not shown; the rest of the package stays readable.
+- A scan opens only after its whole-file SHA-256 matches the package, whether it comes from the package (Open included scan) or from your own copy (Open my copy or Use my copy). A different file is not opened.
+- Restore findings loads the packaged session, and Open saved view opens a finding with its camera and display settings.
+
+### Attachments
+
+- Attach file on the annotation card adds PNG, JPEG or WebP photos and PDFs, up to 50 MB each and 20 per annotation.
+- The type is read from the file's first bytes, not its name.
+- Photos open in a dialog; PDFs open in a new tab, or download if the browser blocks the tab.
+- A review package carries the attachments of its findings, each checked against the SHA-256 recorded when it was attached.
+
+### GeoTIFF image layer
+
+- Open or drop a `.tif` or `.tiff` file to draw it on the scan's ground plane, under the points, in 3D and in Plan view.
+- The image is placed when its horizontal CRS is the active scan's. Otherwise it opens on its own with the reason.
+- The Layers section row has Show, Opacity, Fit and Remove.
+- Rotated or sheared georeferencing keeps the image's true footprint.
+- Uncompressed, LZW and Deflate files with 8-bit samples are read, in classic TIFF or BigTIFF, with transparency from an alpha band, a NoData value or an internal mask.
+- A large image is shown from its largest overview that fits.
+
+### Two-scan comparison in a package
+
+- The result held in the Compare section can go into a review package under Two-scan comparison.
+- The section states the two scans in epoch order, the acquisition dates the author enters, the level of detection and the share of comparable cells.
+- It lists gain, loss and net above the level of detection, the net over every comparable cell with no threshold, and the largest gain and loss.
+- A change map PNG, north up, shows change in steps of the level of detection. The difference raster is included when the quantities are stated.
+- Uncertainty reads Unquantified, with the missing terms named, unless every term of the level of detection is known.
+
+### Ground points export
+
+- Export ground points (Ground points (CSV) on the Export tab) reads the scan's local LAS or LAZ file in full.
+- Each occupied grid cell keeps the class 2 ground return nearest its centre; withheld and synthetic returns are left out.
+- Set the grid by spacing, or by a point budget that picks the smallest offered spacing that fits. A footprint can limit the area.
+- Preview selection reads the file and states the counts; Save ZIP writes `ground-points.csv`, `metadata.json` and `README.md`.
+- Coordinates are written in survey coordinates or in a local frame, with control rows for checking the conversion.
+- The selection rules are in [ground-points.md](../methods/ground-points.md), with a metadata schema, a test fixture and a Python checker.
+
+### Checkpoints
+
+- Compare with checkpoints, in the command palette, reads surveyed checkpoints from a CSV file with a header row (comma, semicolon or tab).
+- Columns are mapped by role (ID, X, Y, surveyed Z, usage, stratum, reference uncertainty), guessed from the header and open to change.
+- Each checkpoint reads the height of the terrain cell that contains it, as terrain minus survey, with no interpolation between cells.
+- Only independent checkpoints enter the figures: RMSE, mean with a 95 % interval, median, NMAD and the 95th percentile of |difference|.
+- Save results CSV writes one row per checkpoint with its status, terrain height, difference, cell type and whether it entered the figures.
+- The method is in [checkpoints.md](../methods/checkpoints.md).
+
+## Changes you may notice
+
+- Sheets and reports in Spanish (Mexico), Portuguese (Brazil), French and German no longer print a note that the translation is not yet reviewed. The export language picker lists each language by its own name, without "(draft)".
+- The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre, and no longer lists the four USGS 3DEP EPT scans (Channel Islands, San Francisco, Boulder and north Front Range, Grand Canyon National Park). The earlier Slovenia entry is now "Slovenia, wooded valley: GURS CLSS (2023)".
+
+## Known limits
+
+- A GeoTIFF is placed over the scan only in the scan's own projected CRS; images are not reprojected.
+- GeoTIFFs with JPEG, WebP, LERC or ZSTD compression, or with samples other than 8-bit unsigned, are refused with the reason.
+- A review package is limited to 4 GiB; leave the scans out and send them separately for larger work.
+- Attachment bytes are not stored in a session file; a reopened session lists them as not held.
+- Ground points need a local LAS or LAZ file with class 2 ground returns and a projected CRS in a known linear unit.
+- Checkpoint figures need at least 20 independent checkpoints with a height. They describe this terrain at these checkpoints and are not a survey accuracy class.
+
+[KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](KNOWN_LIMITATIONS_v0.7.3-alpha.1.md) lists the limits of this build, and the dated history is in [CHANGELOG.md](../../CHANGELOG.md).

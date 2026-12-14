@@ -1,6 +1,6 @@
 # Reproducibility
 
-How to reproduce the build, the tests and the reported figures. Release-specific baseline, toolchain and identity notes are in [REPRODUCIBILITY_v0.7.2.md](../releases/REPRODUCIBILITY_v0.7.2.md).
+How to reproduce the build, the tests and the reported figures. Release-specific baseline, toolchain and identity notes are in [REPRODUCIBILITY_v0.7.3-alpha.1.md](../releases/REPRODUCIBILITY_v0.7.3-alpha.1.md).
 
 ## Environment
 
@@ -36,7 +36,7 @@ npm ci
 
 `npm run verify:scientific-records` reads what is already committed: it runs the dataset register, study, evidence-record, claim-register and freeze checks in one pass, records the commit and the tool versions it ran against, and recomputes nothing. It is the only form of this check an extracted source archive can answer. `npm run validate:scientific` recomputes the records first, then runs the verifier (about a minute).
 
-The authoritative deterministic gate is `OLV_GATE_MODE=release npm run gate`. Its verdict is its exit status. `npm run test:release` is the static stage that gate runs first (typecheck, lints, all test buckets, both builds, bundle budget, plus plain and live-obfuscated smoke); run on its own it prints no `GATE EXIT:` line and refreshes no evidence. The broader browser matrix that a device varies, the full end-to-end suite and the mobile responsive job, runs in CI (`.github/workflows/ci.yml`), not in `test:release`. The remaining physical-device coverage gaps for a tagged release are recorded in `docs/releases/VALIDATION_REPORT_v0.7.2.md`.
+The authoritative deterministic gate is `OLV_GATE_MODE=release npm run gate`. Its verdict is its exit status. `npm run test:release` is the static stage that gate runs first (typecheck, lints, all test buckets, both builds, bundle budget, plus plain and live-obfuscated smoke); run on its own it prints no `GATE EXIT:` line and refreshes no evidence. The broader browser matrix that a device varies, the full end-to-end suite and the mobile responsive job, runs in CI (`.github/workflows/ci.yml`), not in `test:release`. The remaining physical-device coverage gaps for a tagged release are recorded in `docs/releases/VALIDATION_REPORT_v0.7.3-alpha.1.md`.
 
 ### Release gate from the source archive
 

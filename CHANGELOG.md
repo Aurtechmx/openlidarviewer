@@ -4,7 +4,21 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ## [Unreleased]
 
+### Added
+
+- Review packages. Create review package, on the Export tab or in the command palette, writes an `.olvreview` file: a ZIP with a `review.json` manifest that lists every file with its type, size and SHA-256, the scans the review was made on, and the findings and saved views. The saved session is always included. The scan report (PDF) and a picture of the current view are ticked by default; scan files are left out unless ticked. The package opens in the review panel first, and Download package saves it as shown.
+- Each packaged finding carries its note, its scan and, when it is linked to a measurement, the figure, 1σ and caveats as the author's viewer stated them. Only ticked findings are packaged. Each one opens a saved view the author picks, or a new view built from its own camera and the current display settings. Anything left out is listed with the reason before download.
+- Open review package, on the Export tab or in the command palette, or an `.olvreview` file dropped on the viewer, opens the package in a side panel that does not change it. Every file is checked against its recorded SHA-256; a file that does not match is listed and not shown. A package made by a newer format version is refused.
+- A scan from a package, whether included (Open included scan) or the reader's own copy (Open my copy or Use my copy), opens only after its whole-file SHA-256 matches the package. A different file is not opened, and its findings are not placed on it. Restore findings loads the packaged session, and Open saved view opens a finding's view with its camera and display settings.
+- Attachments on annotations: PNG, JPEG or WebP photos and PDFs, added with Attach file on the annotation card, up to 50 MB each and 20 per annotation. The type is read from the file's first bytes, not its name. Photos open in a dialog and PDFs in a new tab. A review package carries the attachments of its findings, each checked against the SHA-256 recorded when it was attached.
+- GeoTIFF image layer. A `.tif` or `.tiff` file opened or dropped on the viewer is drawn on the scan's ground plane, under the points, in 3D and in Plan view, when its horizontal CRS is the active scan's. Its row in the Layers section has Show, Opacity, Fit and Remove. A rotated or sheared image keeps its true footprint. An image that cannot be placed opens on its own, with the reason.
+- A review package can carry the result held in Compare, under Two-scan comparison: the two scans in epoch order with acquisition dates the author enters, the level of detection, comparable cells, gain, loss and net above the level of detection, the net with no threshold, the largest gain and loss, and a change map PNG. The difference raster is included when the quantities are stated.
+- Export ground points (Ground points (CSV) on the Export tab) reads the scan's local LAS or LAZ file in full and keeps one ground return (class 2) per grid cell, the one nearest the cell centre. The grid is set by a spacing or by a point budget, optionally inside a footprint. The ZIP holds `ground-points.csv`, `metadata.json` and `README.md`, in survey coordinates or a local frame. The selection rules are in [ground-points.md](docs/methods/ground-points.md), with a test fixture and checker in `tests/fixtures/ground-points`.
+- Compare with checkpoints, in the command palette, reads surveyed checkpoints from a CSV file and compares each one with the height of the terrain cell that contains it, as terrain minus survey. Only independent checkpoints enter the figures: RMSE, mean with a 95 % interval, median, NMAD and the 95th percentile of |difference|, given from 20 checkpoints with a height, pooled and per stratum. Save results CSV writes one row per checkpoint. See [checkpoints.md](docs/methods/checkpoints.md).
+
 ### Changed
+
+- Sheets and reports in Spanish (Mexico), Portuguese (Brazil), French and German no longer print a note that the translation is not yet reviewed, and the export language picker lists each language by its own name, without "(draft)".
 
 - The catalogue adds Ljubljana's city centre (GURS CLSS 2023, tile GKOT_462_101) and no longer lists the four USGS 3DEP EPT scans.
 - New README banner and screenshots, all from the GURS CLSS 2023 survey of Slovenia.
@@ -16,13 +30,18 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - Other tiles in a catalogue survey's folder take the survey's coordinate system.
 - A scan copy that cannot be read is reported as unreadable in the review panel, not as a different file.
 
+## [0.7.3-alpha.1] - 2026-12-14
+
+A development cut on the way to v0.7.3. It carries no DOI, and its test figures
+are not release-authoritative. v0.7.2 is the current published release.
+
 ## [0.7.2] - 2026-12-13
 
 Released with the version DOI https://doi.org/10.5281/zenodo.25102988.
 The limits of this release are in
-[KNOWN_LIMITATIONS_v0.7.2.md](docs/releases/KNOWN_LIMITATIONS_v0.7.2.md),
+[KNOWN_LIMITATIONS_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/KNOWN_LIMITATIONS_v0.7.2.md),
 and methods and test results are in
-[VALIDATION_REPORT_v0.7.2.md](docs/releases/VALIDATION_REPORT_v0.7.2.md).
+[VALIDATION_REPORT_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/VALIDATION_REPORT_v0.7.2.md).
 
 ### Added
 

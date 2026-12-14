@@ -38,7 +38,7 @@ WebGPU support varies by browser; the viewer falls back to WebGL 2. Eye Dome Lig
 
 Full GIS layers and analysis, photogrammetry, survey-grade measurement, vertical-datum transformation, and editing point positions or attributes other than class are left to dedicated tools.
 
-The complete, itemised list for this release is in [KNOWN_LIMITATIONS_v0.7.2.md](releases/KNOWN_LIMITATIONS_v0.7.2.md).
+The complete, itemised list for this release is in [KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](releases/KNOWN_LIMITATIONS_v0.7.3-alpha.1.md).
 
 ## Reporting issues
 

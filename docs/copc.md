@@ -96,7 +96,7 @@ Each decoded node carries position, intensity and classification, plus return nu
   density figures are estimates and say so.
 - A streaming source is never merged with a static cloud, and two streaming
   sources are not merged with each other: see
-  the [known limitations](releases/KNOWN_LIMITATIONS_v0.7.2.md) for the frame rules.
+  the [known limitations](releases/KNOWN_LIMITATIONS_v0.7.3-alpha.1.md) for the frame rules.
 - A malformed file (truncated ranges, corrupt hierarchy, damaged LAZ
   blocks) is refused with a structured error naming what was wrong; the
   viewer does not draw a partly decoded cloud.

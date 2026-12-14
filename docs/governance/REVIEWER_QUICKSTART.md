@@ -70,7 +70,7 @@ npm run build && npm run preview
 ## Verifying a published release
 
 ```bash
-git checkout v0.7.2
+git checkout v0.7.3-alpha.1
 nvm use && npm ci
 OLV_GATE_MODE=release npm run gate
 ```

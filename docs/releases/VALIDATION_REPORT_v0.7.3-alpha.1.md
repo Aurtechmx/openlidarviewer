@@ -1,0 +1,79 @@
+# Validation report: OpenLiDARViewer v0.7.3-alpha.1
+
+**This is a development cut on the way to v0.7.3.** It has no tag, no DOI
+and no publication date. It starts as a copy of the v0.7.2 document and
+carries the live figures of the tree; the published record of v0.7.2 is
+[VALIDATION_REPORT_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/VALIDATION_REPORT_v0.7.2.md) and does not change.
+
+## Baseline
+
+v0.7.3-alpha.1 develops from v0.7.2, tag `v0.7.2`, commit
+`ac1be3c60f3f6b7ebe30d5de9e111154424ea032`.
+
+## Test record
+
+Test counts, the browser matrix and package digests are in
+`test-evidence-v0.7.3-alpha.1.json`, the test record for this release. It is
+attached to the GitHub release with `gate.log`, `SHA256SUMS` and the SBOM.
+
+## What was compared since v0.7.2
+
+No new cross-implementation comparison was added. The comparisons recorded for
+v0.7.1 and carried into v0.7.2 (Terrain Flow Pulse against TauDEM 5.3.8 and
+GRASS GIS 8.3.2, the depression inventory against TauDEM, the live DTM's median
+gridding against R terra and SciPy, and the loader corpus) are carried forward
+and were not re-run for this build.
+
+New in this build:
+
+- The ground points export has a published fixture, a synthetic 8 m survey of
+  33 returns (`tests/fixtures/ground-points/`). The tests reproduce its expected
+  rows in survey and local coordinates for any read part size and in any number
+  locale. `check.py` reads the exported files with Python's csv and json modules
+  and with GDAL's CSV driver, and selects the rows again from `survey.las` by the
+  published rules in `docs/methods/ground-points.md`. The fixture tests the
+  selection rules, not terrain accuracy.
+- Checkpoint comparisons follow `docs/methods/checkpoints.md` and are covered by
+  unit tests on controlled records. They describe agreement at the checkpoints
+  supplied, not a survey accuracy class.
+- Review packages check every file against its recorded SHA-256 and open a scan
+  only after its identity matches the package. Changed, missing and unreadable
+  files are covered by unit tests, including a round trip from creating a
+  package to reopening it.
+
+## Evidence levels
+
+The [claim register](../validation/claim-register.yaml) holds 41 claims, 18 of
+them at E4 (agreement with an independent program) and none at E5 (field
+validation against ground truth). No claim changed level since v0.7.2.
+
+## What was not tested, and is not claimed
+
+- No prospective field validation is bundled, so no product is at E5 and no
+  accuracy figure here is an established field accuracy or a survey-grade
+  result. Two retrospective checkpoint comparisons are included in
+  `validation/terrain-field/`: Marsh Island (101 surveyed checkpoints) and
+  Coconino (58 of the 60 checkpoints inside the downloaded tiles). They were
+  found after the fact rather than preregistered. The Coconino VVA residuals
+  are conditional on the DTM reaching the checkpoint: the 2 rejected
+  checkpoints have no classified ground in their cell.
+- Flow Pulse was not compared on D8 tie order, flat resolution, flow length or
+  the peak-flow estimate, and agreement on archival data is not field
+  validation. Terrain Access is not validated as a safety or trafficability
+  result.
+- Review packages, attachments, the image layer and the comparison section are
+  covered by unit tests. They have no browser test, and the comparison section
+  was not exercised on a real survey from two dates.
+- The GeoTIFF reader is tested on images built by its tests in each supported
+  layout. No aerial orthomosaic is part of the tests.
+- Touch gestures were not exercised on a real device. CI drives them as
+  synthesized pointer events.
+- Registration has no user-facing tool and is not validated.
+- Analyses on a sampled or partly resident source were not validated against the
+  full file.
+- Native Windows and physical phones and tablets were not part of this build's
+  checks. Speed and memory figures come from one machine and do not apply to
+  other hardware.
+
+[KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](KNOWN_LIMITATIONS_v0.7.3-alpha.1.md) lists
+each limit with what it discloses.

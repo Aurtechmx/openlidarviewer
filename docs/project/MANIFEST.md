@@ -11,22 +11,22 @@ The `CHANGELOG.md` records the same date under the matching version heading.
 ## Provenance: how to tie this archive to a commit
 
 The exact git commit, the tag, and a SHA-256 for every release artifact are
-recorded in `release-manifest-v0.7.2.json`, which ships with the release
+recorded in `release-manifest-v0.7.3-alpha.1.json`, which ships with the release
 assets rather than inside this source tree. `SHA256SUMS` lists a digest for each file, and `npm run
 release:verify` walks that chain from the tag to the commit to every artifact
 hash.
 
 The machine-generated test evidence for the tagged build is in
-`test-evidence-v0.7.2.json` (also a release asset). The committed copy under
+`test-evidence-v0.7.3-alpha.1.json` (also a release asset). The committed copy under
 `docs/validation/test-evidence.json` is marked non-authoritative and describes
 development runs.
 
 ## What to read first
 
-- `docs/releases/RELEASE_NOTES_v0.7.2.md`: what changed in this release.
-- `docs/releases/VALIDATION_REPORT_v0.7.2.md`: what was tested and what was not.
-- `docs/releases/KNOWN_LIMITATIONS_v0.7.2.md`: the documented limits.
-- `docs/governance/REPRODUCIBILITY.md` and `docs/releases/REPRODUCIBILITY_v0.7.2.md`: how to rebuild, test,
+- `docs/releases/RELEASE_NOTES_v0.7.3-alpha.1.md`: what changed in this release.
+- `docs/releases/VALIDATION_REPORT_v0.7.3-alpha.1.md`: what was tested and what was not.
+- `docs/releases/KNOWN_LIMITATIONS_v0.7.3-alpha.1.md`: the documented limits.
+- `docs/governance/REPRODUCIBILITY.md` and `docs/releases/REPRODUCIBILITY_v0.7.3-alpha.1.md`: how to rebuild, test,
   and regenerate the reported figures.
 - `docs/project/CLAIMS_AND_LIMITATIONS.md`: the canonical policy for what the project claims
   and the vocabulary it uses, including the E0 to E6 evidence ladder.
