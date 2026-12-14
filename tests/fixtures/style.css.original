@@ -5701,6 +5701,8 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
+  /* Scroll anchoring makes this body oscillate by a pixel in WebKit on Linux. */
+  overflow-anchor: none;
 }
 
 /* One mode visible at a time. Hidden hosts keep their re-parented panels alive
