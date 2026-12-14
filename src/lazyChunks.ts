@@ -904,6 +904,9 @@ export const loadObservatoryRun = () => import('./app/openObservatoryRun');
 /** The Observatory's empty-space slice plane and station markers, drawn once a run commits. */
 export const loadObservatoryOverlay = () => import('./render/ObservatoryOverlay');
 
+/** Shows an attached photo or opens an attached PDF, on first use. */
+export const loadAttachmentViewer = () => import('./ui/attachmentViewer');
+
 /** The image layer's scene quad, reached only when a GeoTIFF is opened over a scan. */
 export const loadImageLayerOverlay = () => import('./render/ImageLayerOverlay');
 

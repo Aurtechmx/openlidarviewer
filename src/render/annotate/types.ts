@@ -191,6 +191,7 @@ export interface NewAnnotation {
   crs?: string;
   cameraState?: SavedCameraState;
   linkedMeasurementId?: string;
+  attachments?: readonly AttachmentRef[];
 }
 
 /**
@@ -214,6 +215,7 @@ export function createAnnotation(input: NewAnnotation, now: number = Date.now())
   if (input.crs) a.crs = input.crs;
   if (input.cameraState) a.cameraState = input.cameraState;
   if (input.linkedMeasurementId) a.linkedMeasurementId = input.linkedMeasurementId;
+  if (input.attachments && input.attachments.length > 0) a.attachments = input.attachments.map((r) => ({ ...r }));
   return a;
 }
 

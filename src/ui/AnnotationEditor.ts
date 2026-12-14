@@ -9,6 +9,8 @@
  * on the Save callback.
  */
 
+import { buildAttachmentRow, type AttachmentRowSource } from './annotationAttachmentRow';
+import type { AttachmentRef } from '../model/annotationAttachments';
 import { el } from './dom';
 import { goLabel } from './litGo';
 import type { AnnotationType } from '../render/annotate/types';
@@ -44,6 +46,8 @@ export interface AnnotationDraftFields {
    * raised in error is deleted with its annotation.
    */
   issue: IssueInput | null;
+  /** The attachments as edited, or undefined when the card did not show them. */
+  attachments?: AttachmentRef[];
 }
 
 /** Options for {@link AnnotationEditor.open}. */
@@ -62,6 +66,8 @@ export interface AnnotationEditorOpen {
   measurements?: MeasurementRef[];
   onSave: (fields: AnnotationDraftFields) => void;
   onCancel: () => void;
+  /** Attached photos and PDFs, and how to add or open one. Absent hides the row. */
+  attachments?: AttachmentRowSource;
   /**
    * Offer Move pin, for a placed annotation: called when it is pressed, and
    * the next click on the scan is the new spot. Absent hides the control.
@@ -127,6 +133,7 @@ export class AnnotationEditor {
   private readonly _cameraRow: HTMLElement;
   private readonly _cameraCheck: HTMLInputElement;
   private readonly _linkRow: HTMLElement;
+  private readonly _attachRow = buildAttachmentRow(() => { this._dirty = true; });
   private readonly _linkSelect: HTMLSelectElement;
   private readonly _typeChips = new Map<AnnotationType, HTMLButtonElement>();
   private readonly _severityChips = new Map<IssueSeverity, HTMLButtonElement>();
@@ -366,6 +373,7 @@ export class AnnotationEditor {
       this._noteCount,
       issueSection,
       this._linkRow,
+      this._attachRow.element,
       this._cameraRow,
       this._positionNote,
       el('div', { className: 'olv-anno-editor-actions' }, [this._moveBtn, cancelBtn, this._saveBtn]),
@@ -494,6 +502,7 @@ export class AnnotationEditor {
     this._linkVisible = measurements.length > 0;
     this._initialLink = opts.initial?.linkedMeasurementId ?? null;
     this._linkRow.classList.toggle('olv-hidden', !this._linkVisible);
+    this._attachRow.reset(opts.attachments ?? null);
     const none = el('option', { text: '(not linked)' });
     none.value = '';
     this._linkSelect.replaceChildren(none);
@@ -705,6 +714,7 @@ export class AnnotationEditor {
               status: this._status,
               ...(this._observedAt !== undefined ? { observedAt: this._observedAt } : {}),
             },
+      ...(this._attachRow.value() ? { attachments: this._attachRow.value() } : {}),
     };
     this.close();
     onSave?.(fields);
