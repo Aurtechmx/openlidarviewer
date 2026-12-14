@@ -550,3 +550,4 @@
 @media (max-width: 640px) {
   .olv-review-panel { top: auto; left: var(--space-sm); right: var(--space-sm); bottom: var(--space-sm); width: auto; max-height: 75vh; }
 }
+.olv-ground-summary { margin: 0; padding-left: var(--space-lg); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }

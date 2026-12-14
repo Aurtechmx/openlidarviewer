@@ -5240,6 +5240,7 @@ body:has(.olv-colorbar.olv-colorbar-floating) .olv-project-card {
 @media (max-width: 640px) {
   .olv-review-panel { top: auto; left: var(--space-sm); right: var(--space-sm); bottom: var(--space-sm); width: auto; max-height: 75vh; }
 }
+.olv-ground-summary { margin: 0; padding-left: var(--space-lg); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
 /* ── P11 · premium left rail — dock clearance, one-tap collapse, even sizing ─────
    Desktop/tablet only (mobile bottom-sheet owns small screens). Token-driven so
    sizes stay even by system; one spring curve for the slide; reduced-motion fades. */

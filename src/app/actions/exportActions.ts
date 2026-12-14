@@ -39,6 +39,8 @@ export interface ExportActionDeps {
   exportReport: () => void | Promise<void>;
   /** Choose findings, views and files, preview them, and write a review package. */
   createReviewPackage?: () => unknown;
+  /** Select ground returns one per grid cell from the scan's file, preview, and save. */
+  exportGroundPoints?: () => unknown;
   buildCurrentStoryInputs: () => ScanStoryInputs;
   /** Where a failed verifier load shows, with a Try again action. */
   showLassoToast: LazyLoadToast['show'];
@@ -123,6 +125,17 @@ export function contributeExportActions(deps: ExportActionDeps): Action[] {
       keywords: ['review', 'package', 'olvreview', 'share', 'handoff', 'findings', 'zip', 'deliverable'],
       run: () => {
         void deps.createReviewPackage?.();
+      },
+    },
+    {
+      id: 'export.groundPoints',
+      get unavailable() { return deps.exportGroundPoints ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
+      title: 'Export ground points',
+      section: 'Export',
+      hint: 'Select ground returns one per grid cell and save them as CSV with metadata.',
+      keywords: ['ground', 'points', 'csv', 'grid', 'thin', 'sample', 'export', 'class 2', 'terrain', 'open data'],
+      run: () => {
+        void deps.exportGroundPoints?.();
       },
     },
     {

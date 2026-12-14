@@ -193,3 +193,16 @@ describe('buildGroundPointsOutput', () => {
     expect(out.readme).not.toMatch(/undefined|NaN/);
   });
 });
+
+describe('controlRows', () => {
+  it('picks three rows that are not collinear and sit at three elevations when the rows allow', async () => {
+    const { controlRows } = await import('../src/terrain/export/groundPointsExport');
+    const row = (index: number, X: number, Y: number, Z: number) => ({ index, X, Y, Z, i: 0, j: 0 });
+    // First, middle and last share Z and lie on one line; better rows exist.
+    const rows = [row(0, 0, 0, 5), row(1, 10, 0, 7), row(2, 50, 0, 5), row(3, 20, 40, 9), row(4, 100, 0, 5)];
+    const [a, b, c] = controlRows(rows);
+    expect(new Set([a!.Z, b!.Z, c!.Z]).size).toBe(3);
+    expect((b!.X - a!.X) * (c!.Y - a!.Y) - (b!.Y - a!.Y) * (c!.X - a!.X)).not.toBe(0);
+    expect(controlRows(rows.slice(0, 2))).toHaveLength(2);
+  });
+});

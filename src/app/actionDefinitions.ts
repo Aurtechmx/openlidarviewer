@@ -64,6 +64,7 @@ export interface ActionRegistryDeps {
   openStartControl: (kind: 'url' | 'catalog') => void;
   exportReport: () => void | Promise<void>;
   createReviewPackage?: () => unknown;
+  exportGroundPoints?: () => unknown;
   terrainAnalysisEntry: TerrainAnalysisEntryDeps;
   observatoryEntry: ObservatoryEntryDeps;
   runFillUnclassified: () => Promise<void>;
@@ -140,6 +141,7 @@ export function buildActionRegistry(deps: ActionRegistryDeps): Action[] {
     openStartControl: deps.openStartControl,
     exportReport: deps.exportReport,
     ...(deps.createReviewPackage ? { createReviewPackage: deps.createReviewPackage } : {}),
+    ...(deps.exportGroundPoints ? { exportGroundPoints: deps.exportGroundPoints } : {}),
     buildCurrentStoryInputs: deps.buildCurrentStoryInputs,
     showLassoToast: deps.showLassoToast,
     hasScan: deps.hasScan,

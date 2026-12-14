@@ -913,6 +913,7 @@ export const loadImageLayerOverlay = () => import('./render/ImageLayerOverlay');
 /** The image layer's session service, built the first time a GeoTIFF is opened. */
 export const loadImageLayerWiring = () => import('./app/imageLayerWiring');
 export const loadReviewPackageWiring = () => import('./app/reviewPackageWiring');
+export const loadGroundPointsWiring = () => import('./app/groundPointsWiring');
 
 let imageLayerReplacer: (() => void) | null = null;
 

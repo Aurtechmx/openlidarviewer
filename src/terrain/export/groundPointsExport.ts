@@ -281,6 +281,32 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 
 const UNIT_LABEL: Record<string, string> = { metre: 'metre', foot: 'international foot', 'us-survey-foot': 'US survey foot' };
 
+/**
+ * Three rows to check coordinates against: the first row, the row farthest
+ * from it, and the row making the largest triangle with both, each at a
+ * different elevation where the selection allows. Returned in row order.
+ */
+export function controlRows(rows: readonly SelectedReturn[]): SelectedReturn[] {
+  if (rows.length <= 3) return [...rows];
+  const a = rows[0]!;
+  const best = (score: (r: SelectedReturn) => number, ok: (r: SelectedReturn) => boolean): SelectedReturn => {
+    let top: SelectedReturn | null = null;
+    let topAny: SelectedReturn | null = null;
+    for (const r of rows) {
+      if (r === a) continue;
+      if (!topAny || score(r) > score(topAny)) topAny = r;
+      if (ok(r) && (!top || score(r) > score(top))) top = r;
+    }
+    return top ?? topAny!;
+  };
+  const b = best((r) => (r.X - a.X) ** 2 + (r.Y - a.Y) ** 2, (r) => r.Z !== a.Z);
+  const c = best(
+    (r) => (r === b ? -1 : Math.abs((b.X - a.X) * (r.Y - a.Y) - (b.Y - a.Y) * (r.X - a.X))),
+    (r) => r !== b && r.Z !== a.Z && r.Z !== b.Z,
+  );
+  return [a, b, c].sort((p, q) => rows.indexOf(p) - rows.indexOf(q));
+}
+
 /** The CSV, metadata.json and README.md for a selection, and the ZIP holding them. */
 export async function buildGroundPointsOutput(o: GroundPointsOutputInput): Promise<GroundPointsOutput> {
   const s = o.selection;
@@ -295,7 +321,7 @@ export async function buildGroundPointsOutput(o: GroundPointsOutputInput): Promi
   const csv = new TextEncoder().encode(lines.join('\n') + '\n');
   const csvSha = await sha256Hex(csv);
 
-  const pick = s.rows.length <= 3 ? s.rows : [s.rows[0]!, s.rows[Math.floor(s.rows.length / 2)]!, s.rows[s.rows.length - 1]!];
+  const pick = controlRows(s.rows);
   const checks = pick.map((r) => ({
     sourceRecord: r.index,
     survey: [survey[0]!.format(r.X), survey[1]!.format(r.Y), survey[2]!.format(r.Z)],

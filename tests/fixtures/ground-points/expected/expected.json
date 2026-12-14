@@ -1,0 +1,48 @@
+{
+  "spacing": 2,
+  "counts": {
+    "records": 33,
+    "ground": 31,
+    "withheld": 2,
+    "synthetic": 1,
+    "outsideFootprint": 0,
+    "eligible": 28,
+    "selected": 15
+  },
+  "gridOrigin": {
+    "survey": [
+      "500000.000",
+      "4100000.000"
+    ],
+    "recordUnits": [
+      0,
+      0
+    ]
+  },
+  "selectedRecords": [
+    1,
+    4,
+    14,
+    16,
+    6,
+    8,
+    9,
+    18,
+    20,
+    22,
+    24,
+    26,
+    28,
+    30,
+    32
+  ],
+  "csvSha256": {
+    "survey": "b488dfbb02aa2e6d784432b70d1b32359879e930eed14617fe7bb2fd1c7ce3f9",
+    "local": "f0abc652e58a31ec8ffeb060c33a7de7d8f1cd73406436b3a81585b5b7c69080"
+  },
+  "localOrigin": [
+    "500000.000",
+    "4100000.000",
+    "100.142"
+  ]
+}

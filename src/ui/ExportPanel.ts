@@ -390,7 +390,7 @@ export interface ExportPanelCallbacks {
 }
 
 /** The registry actions the Session row runs. */
-type SessionActionId = 'session.export' | 'session.open' | 'review.create' | 'review.open';
+type SessionActionId = 'session.export' | 'session.open' | 'review.create' | 'review.open' | 'export.groundPoints';
 
 /** A product the Products lane can mark with {@link ExportPanel.select}. */
 type ExportProduct = 'measurements' | 'findings' | 'terrain-dem' | 'contours' | 'contours-png';
@@ -1546,6 +1546,10 @@ export class ExportPanel {
         sessionButton('review.create', CREATE_REVIEW_PACKAGE, 'Package findings, saved views, the report and files for someone to review.'),
         sessionButton('review.open', OPEN_REVIEW_PACKAGE, 'Open an .olvreview package to read its report and findings.'),
       );
+      const groundRow = el('div', { className: 'olv-export-product-actions' }, [
+        sessionButton('export.groundPoints', 'Ground points (CSV)', 'Select ground returns one per grid cell from the scan file and save them as CSV with metadata.'),
+      ]);
+      content.append(this._productGroup('Ground points', groundRow));
       const group = this._productGroup('Session', sessionRow);
       group.append(note);
       content.append(group);

@@ -214,7 +214,7 @@ import {
   loadActionRegistry,
   loadToolLauncher, loadActiveToolStatus,
   loadWorkspaceShell,
-  loadStockpilePresenter, loadSessionIo, loadAnalysisModules, loadRecovery, loadSessionSnapshot, loadRemoteDeepLink, loadSnapshotAction, loadModal, loadImageLayerWiring, loadReviewPackageWiring,
+  loadStockpilePresenter, loadSessionIo, loadAnalysisModules, loadRecovery, loadSessionSnapshot, loadRemoteDeepLink, loadSnapshotAction, loadModal, loadImageLayerWiring, loadReviewPackageWiring, loadGroundPointsWiring,
 } from './lazyChunks';
 // Local-first usage counter. Categorical event counts only; stays in
 // localStorage; never transmitted. The `?notelemetry=1` URL flag suppresses
@@ -1329,7 +1329,7 @@ const ensureActionRegistry = retryableOnce((): Promise<Action[]> => loadActionRe
   ensureWorkflowConfigPanel,
   ensureShortcutSheet: () => ensureShortcutSheet((sheet) => sheet.open()), // wrapped so a "Try again" retry opens the sheet too
   hasScan: () => viewerReady && hasScan(),
-  saveSnapshot, copyShareLink, exportSession: saveSessionFromUser, handleFile, openScan: () => stage.promptAddDataset(), openStartControl: (kind) => stage.openStartControl(kind), exportReport: () => exportReportPdf(null), createReviewPackage: () => loadReviewPackageWiring().then((m) => m.createReviewPackage(reviewShell())),
+  saveSnapshot, copyShareLink, exportSession: saveSessionFromUser, handleFile, openScan: () => stage.promptAddDataset(), openStartControl: (kind) => stage.openStartControl(kind), exportReport: () => exportReportPdf(null), createReviewPackage: () => loadReviewPackageWiring().then((m) => m.createReviewPackage(reviewShell())), exportGroundPoints: () => loadGroundPointsWiring().then((m) => m.exportGroundPoints({ activeCloud: () => scans.activeCloud() ?? null, stableIdFor: (c) => { const id = viewer.clouds().find((v) => viewer.getCloud(v) === c); return id ? runtime.layerIdentity.stableIdFor(id) : null; }, sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast })),
   terrainAnalysisEntry: {
     showAnalyseMode: () => showWorkspaceMode('analyse'), showPage: (page) => workspaceShell?.openAnalysePage(page),
     showPanel: () => ensureAnalysePanel().then((p) => { p.setVisible(true); return { hasResult: p.currentResultForProvenance() != null, held: p.currentResult() != null, otherScan: p.runIsForOtherScan() ? p.resultRef()?.filename ?? '' : null, flowInput: p.flowPulseInput(), terrainAccessInput: p.terrainAccessInput() }; }),
