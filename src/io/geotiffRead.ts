@@ -595,6 +595,8 @@ async function decodeMask(r: Reader, ifd: Ifd, le: boolean, width: number, heigh
 export interface DecodeOptions {
   /** Most pixels to decode; the largest image within it is chosen. */
   readonly maxPixels?: number;
+  /** Longest side to decode, for a GPU texture limit. */
+  readonly maxSide?: number;
   readonly signal?: AbortSignal;
 }
 
@@ -603,7 +605,8 @@ export const DEFAULT_MAX_PIXELS = 16 * 1024 * 1024;
 /** Decode the largest image (full resolution or overview) within the pixel budget, as RGBA. */
 export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeOptions = {}): Promise<DecodedImage> {
   const max = opts.maxPixels ?? DEFAULT_MAX_PIXELS;
-  const pick = info.images.find((i) => i.width * i.height <= max);
+  const side = opts.maxSide ?? Infinity;
+  const pick = info.images.find((i) => i.width * i.height <= max && i.width <= side && i.height <= side);
   if (!pick) {
     throw new GeoTiffError(
       `The image is ${info.width.toLocaleString('en-US')} × ${info.height.toLocaleString('en-US')} pixels with no overview small enough to show. Add overviews (for example with gdaladdo) and open it again.`,

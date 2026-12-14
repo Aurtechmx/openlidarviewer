@@ -13,7 +13,7 @@ import {
   sniffAttachmentType,
   withAttachments,
   type AttachmentRef,
-} from '../src/render/annotate/attachments';
+} from '../src/model/annotationAttachments';
 import { createAnnotation, editAnnotation, type Annotation } from '../src/render/annotate/types';
 import { parseSession, serializeSession, type InspectionSession } from '../src/io/session';
 

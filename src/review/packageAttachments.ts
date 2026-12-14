@@ -7,7 +7,7 @@
  * left out and reported by name so the author can attach it again.
  */
 import type { Annotation } from '../render/annotate/types';
-import { attachmentExtension, type AttachmentRef } from '../render/annotate/attachments';
+import { attachmentExtension, type AttachmentRef } from '../model/annotationAttachments';
 import { sha256OfBytes, type PackageFile } from './buildPackage';
 
 export interface MissingAttachment {

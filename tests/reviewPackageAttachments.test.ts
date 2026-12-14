@@ -3,7 +3,7 @@
  * package once each, keep their names, and a missing one leaves the finding readable.
  */
 import { describe, it, expect } from 'vitest';
-import { AttachmentStore, describeAttachment } from '../src/render/annotate/attachments';
+import { AttachmentStore, describeAttachment } from '../src/model/annotationAttachments';
 import { createAnnotation, editAnnotation } from '../src/render/annotate/types';
 import { attachmentSlug, planAttachmentFiles } from '../src/review/packageAttachments';
 import { buildReviewPackage } from '../src/review/buildPackage';

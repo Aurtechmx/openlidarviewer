@@ -214,7 +214,7 @@ import {
   loadActionRegistry,
   loadToolLauncher, loadActiveToolStatus,
   loadWorkspaceShell,
-  loadStockpilePresenter, loadSessionIo, loadAnalysisModules, loadRecovery, loadSessionSnapshot, loadRemoteDeepLink, loadSnapshotAction, loadModal,
+  loadStockpilePresenter, loadSessionIo, loadAnalysisModules, loadRecovery, loadSessionSnapshot, loadRemoteDeepLink, loadSnapshotAction, loadModal, loadImageLayerWiring,
 } from './lazyChunks';
 // Local-first usage counter. Categorical event counts only; stays in
 // localStorage; never transmitted. The `?notelemetry=1` URL flag suppresses
@@ -3381,7 +3381,7 @@ async function importSession(file: File, opts: { skipScanConfirm?: boolean; reap
  */
 const openScanDeps: OpenScanDeps = {
   get viewerReady() { return ensureViewer(); },
-  getViewer: () => viewer,
+  getViewer: () => viewer, openImageLayer: (f) => loadImageLayerWiring().then((m) => m.imageLayers({ viewer, activeScanId: () => scans.activeId, crsService, inspector, toast: showLassoToast }).open(f)),
   importSession, restoreHeldWork: (v) => loadSessionIo().then((m) => m.restoreHeldSessionWork(sessionIoDeps, runtime.layerIdentity.stableIdFor(v))).catch(() => 0),
   isLoading: () => loading,
   setLoading: (v) => { loading = v; if (v) pcOpener.claimOpen(); },

@@ -1,0 +1,57 @@
+/**
+ * imageLayerWiring.ts: the image layer's one service for the session, built
+ * on first use from the shell's viewer, scan list, CRS service and Inspector.
+ *
+ * Loaded lazily, so a session that never opens an image pays nothing. The
+ * service registers itself with `lazyChunks.ts` so the terrain runner's
+ * scan-close and CRS-change teardown places the image again.
+ */
+import type { Viewer } from '../render/Viewer';
+import type { CrsService } from '../geo/CrsService';
+import { resolveLayerCrs } from '../geo/CrsService';
+import type { Inspector } from '../ui/Inspector';
+import { cloudUpAxisIndex } from '../render/layerUpRegistry';
+import { loadImageLayerOverlay, registerImageLayerReplacer } from '../lazyChunks';
+import { createImageLayerService, type ImageLayerService } from './imageLayerService';
+import type { ScanFrame } from './imageLayerPlacement';
+
+export interface ImageLayerShell {
+  readonly viewer: Viewer;
+  readonly activeScanId: () => string | null;
+  readonly crsService: CrsService;
+  readonly inspector: Pick<Inspector, 'imageLayerSlot'>;
+  readonly toast: (message: string) => void;
+}
+
+let service: ImageLayerService | null = null;
+
+function scanFrameOf(shell: ImageLayerShell): ScanFrame | null {
+  const id = shell.activeScanId();
+  const cloud = id ? shell.viewer.getCloud(id) : undefined;
+  if (!id || !cloud) return null;
+  const offset = shell.viewer.layerProjectOffset(id) ?? [0, 0, 0];
+  const b = cloud.bounds();
+  return {
+    crs: resolveLayerCrs(shell.crsService, cloud),
+    sourceOrigin: cloud.sourceOrigin,
+    layerOffset: offset,
+    upAxis: cloudUpAxisIndex(cloud) === 2 ? 'z' : 'y',
+    sceneMinZ: b.min[2] + offset[2],
+    sceneMaxZ: b.max[2] + offset[2],
+  };
+}
+
+export function imageLayers(shell: ImageLayerShell): ImageLayerService {
+  if (service) return service;
+  const s = createImageLayerService({
+    overlayHost: () => shell.viewer.derivedLayerHost(),
+    loadOverlay: loadImageLayerOverlay,
+    scanFrame: () => scanFrameOf(shell),
+    slot: () => shell.inspector.imageLayerSlot,
+    frameBox: (minX, minY, maxX, maxY, z) => shell.viewer.framePreviewExtent([minX, minY, z], [maxX, maxY, z]),
+    toast: shell.toast,
+  });
+  registerImageLayerReplacer(() => s.replace());
+  service = s;
+  return s;
+}

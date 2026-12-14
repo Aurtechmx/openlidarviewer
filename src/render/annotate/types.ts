@@ -15,7 +15,7 @@ import type { NavMode } from '../NavController';
 import type { WorkOwnership } from '../../model/workOwnership';
 import type { SourceRecord } from '../../model/sourceRecord';
 import type { IssueDetails } from './issueWorkflow';
-import type { AttachmentRef } from './attachments';
+import type { AttachmentRef } from '../../model/annotationAttachments';
 
 /** The four annotation categories — each drives a distinct marker style. */
 export type AnnotationType = 'note' | 'info' | 'warning' | 'issue';
@@ -137,7 +137,7 @@ export interface Annotation {
   issue?: IssueDetails;
   /**
    * Photos and PDFs attached to this annotation, as references (see
-   * `annotate/attachments.ts`). The bytes are held for the session and carried
+   * `model/annotationAttachments.ts`). The bytes are held for the session and carried
    * in a review package, not in the session file. Absent means none.
    */
   attachments?: AttachmentRef[];

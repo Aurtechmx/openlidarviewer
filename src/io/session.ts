@@ -42,7 +42,7 @@ import type { MeasurementTrust, TrustGrade } from '../render/measure/measurement
 import type { Annotation, SavedCameraState, Vec3Object } from '../render/annotate/types';
 import { freshAnnotationId, isAnnotationType } from '../render/annotate/types';
 import { parseIssueDetails } from '../render/annotate/issueWorkflow';
-import { parseAttachmentRefs } from '../render/annotate/attachments';
+import { parseAttachmentRefs } from '../model/annotationAttachments';
 import type { ColorMode } from '../render/colorModes';
 import type { PointSizeMode } from '../render/pointStyle';
 import type { CrsKind, ResolvedCrs } from '../geo/CoordinateTypes';

@@ -75,6 +75,7 @@ import type { PreviewCloudHandle, PreviewCloudViewer } from './previewCloud';
 import type { PreviewChunk } from '../io/loadLas';
 import { PREVIEW_MAX_POINTS } from '../render/previewLimits';
 import { timeToNextDraw } from '../render/drawSignal';
+import { isTiffHead } from '../io/tiffSignature';
 
 /**
  * The Layers chip names the FILE, so it shows the file total (the same count
@@ -251,6 +252,8 @@ export interface OpenScanDeps {
    * `openStreamingDeps` is constructed after `openScanDeps` in the shell.
    */
   getStreamingDeps: () => OpenStreamingDeps;
+  /** Open a GeoTIFF as an image layer over the scan. */
+  openImageLayer?: (file: File) => Promise<void>;
 }
 
 /** Load a dropped or sampled File: parse, render, and populate the Inspector. */
@@ -287,6 +290,16 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       deps.setLoading(false);
       // setError ends the operation, so a session error stays on screen.
       if (deps.dropZone.operation === op) deps.dropZone.setProgress(null);
+    }
+    return;
+  }
+  // A TIFF is an image, not a scan: it opens as an image layer over the scan.
+  if (deps.openImageLayer && isTiffHead(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
+    try {
+      await deps.viewerReady;
+      await deps.openImageLayer(file);
+    } finally {
+      deps.setLoading(false);
     }
     return;
   }
