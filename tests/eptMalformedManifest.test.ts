@@ -215,3 +215,42 @@ describe('EPT octree addresses', () => {
     expect(() => parseHierarchyFile(JSON.stringify({ '0-1-0-0': 5 }))).toThrow(/outside the 1 cells/);
   });
 });
+
+describe('EPT coordinate scale and bounds overlap', () => {
+  const scaled = (name: string, scale: number): Record<string, unknown>[] =>
+    XYZ.map((f) => (f.name === name ? { ...f, scale } : f));
+
+  it('refuses a zero or negative X, Y or Z scale, naming the axis', () => {
+    for (const axis of ['X', 'Y', 'Z']) {
+      for (const s of [0, -0.01]) {
+        const r = parseEptMetadata(manifest({ schema: scaled(axis, s) }));
+        expect(r.isEpt).toBe(false);
+        if (!r.isEpt) expect(r.reason).toContain(`"${axis}"`);
+      }
+    }
+  });
+
+  it('keeps an absent scale and a positive scale', () => {
+    expect(parseEptMetadata(manifest({ schema: scaled('X', 0.01) })).isEpt).toBe(true);
+    expect(parseEptMetadata(manifest()).isEpt).toBe(true);
+  });
+
+  it('a zero scale on another attribute is not a coordinate scale', () => {
+    const schema = [...XYZ, { name: 'Intensity', size: 2, type: 'unsigned', scale: 0 }];
+    expect(parseEptMetadata(manifest({ schema })).isEpt).toBe(true);
+  });
+
+  it('refuses conforming bounds that do not overlap the cube', () => {
+    const r = parseEptMetadata(manifest({ bounds: [0, 0, 0, 100, 100, 100], boundsConforming: [200, 200, 200, 210, 210, 210] }));
+    expect(r.isEpt).toBe(false);
+    const one = parseEptMetadata(manifest({ bounds: [0, 0, 0, 100, 100, 100], boundsConforming: [10, 10, 200, 20, 20, 210] }));
+    expect(one.isEpt).toBe(false);
+  });
+
+  it('accepts touching, flat and partly outside conforming bounds', () => {
+    const cube = [0, 0, 0, 100, 100, 100];
+    expect(parseEptMetadata(manifest({ bounds: cube, boundsConforming: [100, 0, 0, 120, 10, 10] })).isEpt).toBe(true);
+    expect(parseEptMetadata(manifest({ bounds: cube, boundsConforming: [10, 10, 5, 20, 20, 5] })).isEpt).toBe(true);
+    expect(parseEptMetadata(manifest({ bounds: cube, boundsConforming: [-5, 10, 10, 20, 20, 20] })).isEpt).toBe(true);
+  });
+});

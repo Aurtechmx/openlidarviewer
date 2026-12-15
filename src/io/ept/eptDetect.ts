@@ -167,12 +167,21 @@ export function parseEptMetadata(text: string): EptDetection {
     seenNames.add(field.name);
     parsedSchema.push(field);
   }
-  // The viewer requires X/Y/Z to be present.
+  // The viewer requires X/Y/Z to be present. A coordinate scale that is
+  // present must be positive: a scale of 0 puts every point at the offset on
+  // that axis, and a negative one mirrors it. An absent scale is 1.
   for (const need of ['X', 'Y', 'Z']) {
-    if (!parsedSchema.some((f) => f.name === need)) {
+    const field = parsedSchema.find((f) => f.name === need);
+    if (!field) {
       return {
         isEpt: false,
         reason: `EPT schema is missing the required "${need}" attribute.`,
+      };
+    }
+    if (field.scale !== undefined && !(field.scale > 0)) {
+      return {
+        isEpt: false,
+        reason: `EPT schema gives "${need}" a scale of ${field.scale}; a coordinate scale must be above 0.`,
       };
     }
   }
@@ -219,6 +228,18 @@ export function parseEptMetadata(text: string): EptDetection {
           reason: `EPT "${label}" is inverted on axis ${axis}: ${box[axis]} is above ${box[axis + 3]}.`,
         };
       }
+    }
+  }
+  // The data bounds must share some volume with the cube. Touching or flat
+  // boxes count; the data box need not lie wholly inside the cube.
+  for (let axis = 0; axis < 3; axis++) {
+    if (conforming[axis] > cubic[axis + 3] || conforming[axis + 3] < cubic[axis]) {
+      return {
+        isEpt: false,
+        reason:
+          `EPT "boundsConforming" (${conforming[axis]} to ${conforming[axis + 3]}) lies outside ` +
+          `"bounds" (${cubic[axis]} to ${cubic[axis + 3]}) on axis ${axis}.`,
+      };
     }
   }
 
