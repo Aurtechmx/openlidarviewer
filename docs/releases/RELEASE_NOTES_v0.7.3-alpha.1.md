@@ -39,7 +39,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The image is placed when its horizontal CRS is the active scan's. Otherwise it opens on its own with the reason.
 - The Layers section row has Show, Opacity, Fit and Remove.
 - Rotated or sheared georeferencing keeps the image's true footprint.
-- Uncompressed, LZW, Deflate, JPEG (grey or YCbCr) and WebP files with 8-bit samples are read, in classic TIFF or BigTIFF, with transparency from an alpha band, a NoData value or an internal mask.
+- Uncompressed, LZW, Deflate, JPEG (grey or YCbCr) and WebP files are read, with 8-bit samples, or with 16-bit or floating-point samples drawn through a percentile stretch, in classic TIFF or BigTIFF, with transparency from an alpha band, a NoData value or an internal mask.
 - A large image is shown from its largest overview that fits.
 
 ### Two-scan comparison in a package
@@ -76,7 +76,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 ## Known limits
 
 - A GeoTIFF is placed over the scan only in the scan's own projected CRS; images are not reprojected.
-- GeoTIFFs with old-style JPEG, LERC or ZSTD compression, JPEG in RGB colour, or with samples other than 8-bit unsigned, are refused with the reason.
+- GeoTIFFs with old-style JPEG, LERC or ZSTD compression, JPEG in RGB colour, or with samples other than 8-bit or 16-bit integers or 32-bit floating point, are refused with the reason.
 - A review package is limited to 4 GiB; leave the scans out and send them separately for larger work.
 - Attachment bytes are not stored in a session file; a reopened session lists them as not held.
 - Ground points need a local LAS or LAZ file with class 2 ground returns and a projected CRS in a known linear unit.

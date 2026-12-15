@@ -55,6 +55,9 @@ export interface ImageLayerService {
   remove(): void;
 }
 
+/** A stretch limit with four significant digits. */
+const stretchValue = (x: number): string => Number(x.toPrecision(4)).toLocaleString('en-US');
+
 export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayerService {
   let held: Held | null = null;
 
@@ -118,7 +121,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
       const reduced = image.width < info.width;
       const row = buildImageLayerRow({
         name: file.name,
-        detail: `${image.width.toLocaleString('en-US')} × ${image.height.toLocaleString('en-US')} px${reduced ? ' (overview)' : ''}${info.crs ? `, ${info.crs.name}` : ''}`,
+        detail: `${image.width.toLocaleString('en-US')} × ${image.height.toLocaleString('en-US')} px${reduced ? ' (overview)' : ''}${info.crs ? `, ${info.crs.name}` : ''}${image.stretch ? `, drawn from ${stretchValue(image.stretch.low)} (black) to ${stretchValue(image.stretch.high)} (white)` : ''}`,
         onVisible: (v) => {
           if (!held) return;
           held.visible = v;

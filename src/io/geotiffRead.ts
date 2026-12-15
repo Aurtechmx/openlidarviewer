@@ -67,6 +67,8 @@ export interface DecodedImage {
   readonly rgba: Uint8ClampedArray;
   /** Pixel corner to map for this image's pixels. */
   readonly transform: Affine | null;
+  /** For 16-bit and floating-point samples: the sample values drawn as black and white. */
+  readonly stretch?: { readonly low: number; readonly high: number };
 }
 
 // ── Byte access ─────────────────────────────────────────────────────────────
@@ -373,9 +375,14 @@ function checkSupported(ifd: Ifd, le: boolean): void {
     const name = comp === 6 ? 'old-style JPEG' : comp === 34887 ? 'LERC' : comp === 50000 ? 'ZSTD' : `method ${comp}`;
     throw new GeoTiffError(`The image uses ${name} compression; OLV reads uncompressed, LZW, Deflate, JPEG and WebP GeoTIFFs.`);
   }
-  if (!bits.every((b) => b === 8) || !fmt.every((f) => f === 1)) {
-    throw new GeoTiffError('The image does not use 8-bit unsigned samples; OLV shows 8-bit imagery such as orthomosaics.');
+  const depth = bits[0]!;
+  const sf = fmt[0]!;
+  const uniform = bits.every((b) => b === depth) && fmt.every((f) => f === sf);
+  if (!uniform || !((depth === 8 && sf === 1) || (depth === 16 && (sf === 1 || sf === 2)) || (depth === 32 && sf === 3))) {
+    throw new GeoTiffError('The image uses samples OLV does not read; it reads 8-bit and 16-bit integer and 32-bit floating-point samples.');
   }
+  if (depth !== 8 && (comp === 7 || comp === 50001)) throw new GeoTiffError('JPEG and WebP images must use 8-bit samples.');
+  if (depth !== 8 && photometric === 3) throw new GeoTiffError('The palette image does not use 8-bit samples.');
   const spp0 = num(ifd, T.SamplesPerPixel, le, 1);
   const planar0 = num(ifd, T.PlanarConfig, le, 1) === 2 && spp0 > 1;
   if (comp === 7) {
@@ -387,7 +394,7 @@ function checkSupported(ifd: Ifd, le: boolean): void {
     if (planar0 || photometric !== 2 || (spp0 !== 3 && spp0 !== 4)) throw new GeoTiffError('OLV reads WebP GeoTIFFs in RGB or RGBA colour.');
   } else if (![0, 1, 2, 3].includes(photometric)) throw new GeoTiffError(`The image uses colour model ${photometric}, which OLV does not read.`);
   if (photometric === 3 && !ifd.get(T.ColorMap)) throw new GeoTiffError('The palette image has no colour map.');
-  if (predictor !== 1 && predictor !== 2) throw new GeoTiffError('The image uses a predictor OLV does not read.');
+  if (predictor !== 1 && predictor !== 2 && !(predictor === 3 && depth === 32)) throw new GeoTiffError('The image uses a predictor OLV does not read.');
   // Bound what one block can allocate before any block is read.
   const spp = num(ifd, T.SamplesPerPixel, le, 1);
   if (!Number.isInteger(spp) || spp < 1 || spp > 5) throw new GeoTiffError(`The image has ${spp} samples per pixel; OLV reads 1 to 5.`);
@@ -590,7 +597,47 @@ async function decodeImageBlock(raw: Uint8Array, ifd: Ifd, le: boolean, comp: nu
   return out;
 }
 
-async function decodeBlock(r: Reader, ifd: Ifd, le: boolean, offset: number, count: number, expected: number, bitsPerRowUnit: { rowBytes: number; spp: number }, decoder: TileImageDecoder = browserTileDecoder): Promise<Uint8Array> {
+/** Undo horizontal differencing (predictor 2) on samples of `bps` bytes, `spp` interleaved, in the file's byte order. */
+function undoPredictor2(data: Uint8Array, rowBytes: number, spp: number, bps: number, le: boolean): void {
+  if (bps === 1) {
+    for (let row = 0; row * rowBytes < data.length; row++) {
+      const base = row * rowBytes;
+      for (let i = spp; i < rowBytes; i++) data[base + i] = (data[base + i]! + data[base + i - spp]!) & 0xff;
+    }
+    return;
+  }
+  const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const per = rowBytes / bps;
+  for (let row = 0; row * rowBytes < data.length; row++) {
+    const base = row * rowBytes;
+    for (let i = spp; i < per; i++) {
+      const at = base + i * bps;
+      const prev = at - spp * bps;
+      if (bps === 2) v.setUint16(at, (v.getUint16(at, le) + v.getUint16(prev, le)) & 0xffff, le);
+      else v.setUint32(at, (v.getUint32(at, le) + v.getUint32(prev, le)) >>> 0, le);
+    }
+  }
+}
+
+/** Undo the floating-point predictor (3): byte-plane differencing, most significant plane first. */
+function undoPredictor3(data: Uint8Array, rowBytes: number, spp: number, bps: number, le: boolean): void {
+  const count = rowBytes / bps;
+  const tmp = new Uint8Array(rowBytes);
+  for (let row = 0; row * rowBytes < data.length; row++) {
+    const base = row * rowBytes;
+    const rowData = data.subarray(base, base + rowBytes);
+    for (let i = spp; i < rowBytes; i++) rowData[i] = (rowData[i]! + rowData[i - spp]!) & 0xff;
+    tmp.set(rowData);
+    for (let k = 0; k < count; k++) {
+      for (let b = 0; b < bps; b++) {
+        // Plane b holds byte b counted from the most significant.
+        rowData[k * bps + (le ? bps - 1 - b : b)] = tmp[b * count + k]!;
+      }
+    }
+  }
+}
+
+async function decodeBlock(r: Reader, ifd: Ifd, le: boolean, offset: number, count: number, expected: number, bitsPerRowUnit: { rowBytes: number; spp: number; bps?: number }, decoder: TileImageDecoder = browserTileDecoder): Promise<Uint8Array> {
   if (count === 0) return new Uint8Array(expected);
   const raw = await r.bytes(offset, count);
   const comp = num(ifd, T.Compression, le, 1);
@@ -604,21 +651,18 @@ async function decodeBlock(r: Reader, ifd: Ifd, le: boolean, offset: number, cou
     full.set(data);
     data = full;
   }
-  if (num(ifd, T.Predictor, le, 1) === 2) {
-    const { rowBytes, spp } = bitsPerRowUnit;
-    for (let row = 0; row * rowBytes < expected; row++) {
-      const base = row * rowBytes;
-      for (let i = spp; i < rowBytes; i++) data[base + i] = (data[base + i]! + data[base + i - spp]!) & 0xff;
-    }
-  }
+  const predictor = num(ifd, T.Predictor, le, 1);
+  const bps = bitsPerRowUnit.bps ?? 1;
+  if (predictor === 2) undoPredictor2(data, bitsPerRowUnit.rowBytes, bitsPerRowUnit.spp, bps, le);
+  else if (predictor === 3) undoPredictor3(data, bitsPerRowUnit.rowBytes, bitsPerRowUnit.spp, bps, le);
   return data;
 }
 
 /** Decode the 8-bit samples of one IFD into an array of `spp` planes-or-chunky bytes, as chunky. */
-async function decodeSamples(r: Reader, ifd: Ifd, le: boolean, width: number, height: number, spp: number, signal?: AbortSignal, decoder?: TileImageDecoder): Promise<Uint8Array> {
+async function decodeSamples(r: Reader, ifd: Ifd, le: boolean, width: number, height: number, spp: number, signal?: AbortSignal, decoder?: TileImageDecoder, bps = 1): Promise<Uint8Array> {
   const planar = num(ifd, T.PlanarConfig, le, 1) === 2 && spp > 1;
   const b = blocksOf(ifd, le, width, height);
-  const out = new Uint8Array(width * height * spp);
+  const out = new Uint8Array(width * height * spp * bps);
   const blocksPerPlane = b.tiled ? b.across * Math.ceil(height / b.bh) : Math.ceil(height / b.bh);
   const planes = planar ? spp : 1;
   const unit = planar ? 1 : spp;
@@ -631,14 +675,15 @@ async function decodeSamples(r: Reader, ifd: Ifd, le: boolean, width: number, he
       const bx = b.tiled ? (k % b.across) * b.bw : 0;
       const by = b.tiled ? Math.floor(k / b.across) * b.bh : k * b.bh;
       const bh = b.tiled ? b.bh : Math.min(b.bh, height - by);
-      const rowBytes = b.bw * unit;
-      const data = await decodeBlock(r, ifd, le, b.offsets[p * blocksPerPlane + k]!, b.counts[p * blocksPerPlane + k]!, rowBytes * bh, { rowBytes, spp: unit }, decoder);
+      const rowBytes = b.bw * unit * bps;
+      const data = await decodeBlock(r, ifd, le, b.offsets[p * blocksPerPlane + k]!, b.counts[p * blocksPerPlane + k]!, rowBytes * bh, { rowBytes, spp: unit, bps }, decoder);
       const w = Math.min(b.bw, width - bx);
       for (let y = 0; y < bh && by + y < height; y++) {
         const src = y * rowBytes;
-        const dst = ((by + y) * width + bx) * spp;
-        if (planar) for (let x = 0; x < w; x++) out[dst + x * spp + p] = data[src + x]!;
-        else out.set(data.subarray(src, src + w * spp), dst);
+        const dst = ((by + y) * width + bx) * spp * bps;
+        if (planar) {
+          for (let x = 0; x < w; x++) for (let q = 0; q < bps; q++) out[dst + (x * spp + p) * bps + q] = data[src + x * bps + q]!;
+        } else out.set(data.subarray(src, src + w * spp * bps), dst);
       }
     }
   }
@@ -697,14 +742,24 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
   checkSupported(img.ifd, le);
   const spp = num(img.ifd, T.SamplesPerPixel, le, 1);
   // JPEG YCbCr tiles come out of the decoder as RGB.
-  const photometric = num(img.ifd, T.Photometric, le) === 6 ? 2 : num(img.ifd, T.Photometric, le);
+  const declared = num(img.ifd, T.Photometric, le) === 6 ? 2 : num(img.ifd, T.Photometric, le);
   const extra = nums(img.ifd, T.ExtraSamples, le) ?? [];
-  const samples = await decodeSamples(r, img.ifd, le, img.width, img.height, spp, opts.signal, opts.tileDecoder);
+  // A grey image whose second and third samples are unspecified extras (as GDAL
+  // writes multi-band rasters) is drawn with samples 1, 2 and 3 as red, green, blue.
+  const greyAsRgb = declared === 1 && spp >= 3 && (extra[0] ?? 0) === 0 && (extra[1] ?? 0) === 0;
+  const photometric = greyAsRgb ? 2 : declared;
+  const depth = (nums(img.ifd, T.BitsPerSample, le) ?? [8])[0]!;
+  const sf = (nums(img.ifd, T.SampleFormat, le) ?? [1])[0]!;
+  const bps = depth / 8;
+  const raw = await decodeSamples(r, img.ifd, le, img.width, img.height, spp, opts.signal, opts.tileDecoder, bps);
+  const stretched = bps === 1 ? null : stretchTo8Bit(raw, img.width * img.height, spp, photometric === 2 ? 3 : 1, depth, sf, le, info.noData);
+  const samples = stretched ? stretched.bytes : raw;
 
   const colorBands = photometric === 2 ? 3 : 1;
+  const declaredBands = declared === 2 ? 3 : 1;
   if (spp < colorBands) throw new GeoTiffError('The image has fewer samples than its colour model needs.');
   const alphaAt = extra.findIndex((x) => x === 1 || x === 2);
-  const alphaSample = alphaAt >= 0 ? colorBands + alphaAt : -1;
+  const alphaSample = alphaAt >= 0 ? declaredBands + alphaAt : -1;
   const palette = photometric === 3 ? nums(img.ifd, T.ColorMap, le) : null;
   const n = img.width * img.height;
   const rgba = new Uint8ClampedArray(n * 4);
@@ -727,7 +782,9 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
       rr = gg = bb = v;
     }
     let a = alphaSample >= 0 ? samples[s + alphaSample]! : 255;
-    if (info.noData !== null) {
+    if (stretched) {
+      if (stretched.hidden[i]) a = 0;
+    } else if (info.noData !== null) {
       let all = true;
       for (let k = 0; k < colorBands; k++) if (samples[s + k] !== info.noData) all = false;
       if (all) a = 0;
@@ -747,7 +804,78 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
   const sx = info.width / img.width;
   const sy = info.height / img.height;
   const transform = t ? { a: t.a * sx, b: t.b * sy, c: t.c, d: t.d * sx, e: t.e * sy, f: t.f } : null;
-  return { width: img.width, height: img.height, rgba, transform };
+  return { width: img.width, height: img.height, rgba, transform, ...(stretched ? { stretch: { low: stretched.low, high: stretched.high } } : {}) };
+}
+
+/**
+ * 16-bit or floating-point samples as 8-bit for display: the colour bands share
+ * one linear stretch from the 0.5th to the 99.5th percentile of their valid
+ * values, so colour balance is kept. NaN and NoData pixels are hidden. A 16-bit
+ * unsigned alpha sample keeps its high byte; other alpha samples are opaque.
+ */
+function stretchTo8Bit(raw: Uint8Array, n: number, spp: number, colorBands: number, depth: number, sf: number, le: boolean, noData: number | null): { bytes: Uint8Array; hidden: Uint8Array; low: number; high: number } {
+  const v = new DataView(raw.buffer, raw.byteOffset, raw.byteLength);
+  const bps = depth / 8;
+  const get = depth === 32 ? (i: number) => v.getFloat32(i * 4, le) : sf === 2 ? (i: number) => v.getInt16(i * 2, le) : (i: number) => v.getUint16(i * 2, le);
+  const hidden = new Uint8Array(n);
+  let min = Infinity;
+  let max = -Infinity;
+  for (let p = 0; p < n; p++) {
+    let allNoData = noData !== null;
+    let bad = false;
+    for (let k = 0; k < colorBands; k++) {
+      const x = get(p * spp + k);
+      if (!Number.isFinite(x)) bad = true;
+      if (x !== noData) allNoData = false;
+    }
+    if (bad || allNoData) {
+      hidden[p] = 1;
+      continue;
+    }
+    for (let k = 0; k < colorBands; k++) {
+      const x = get(p * spp + k);
+      if (x < min) min = x;
+      if (x > max) max = x;
+    }
+  }
+  const bytes = new Uint8Array(n * spp);
+  if (!(min <= max)) return { bytes, hidden: hidden.fill(1), low: 0, high: 0 };
+  const BINS = 65536;
+  const span = max - min;
+  const bin = (x: number) => (span === 0 ? 0 : Math.min(BINS - 1, Math.floor(((x - min) / span) * BINS)));
+  const hist = new Uint32Array(BINS);
+  let total = 0;
+  for (let p = 0; p < n; p++) {
+    if (hidden[p]) continue;
+    for (let k = 0; k < colorBands; k++) {
+      hist[bin(get(p * spp + k))]!++;
+      total++;
+    }
+  }
+  const at = (q: number) => {
+    const want = q * total;
+    let acc = 0;
+    for (let b = 0; b < BINS; b++) {
+      acc += hist[b]!;
+      if (acc > want) return min + (b / BINS) * span;
+    }
+    return max;
+  };
+  const low = at(0.005);
+  let high = at(0.995);
+  if (high <= low) high = low === max ? low : max;
+  const scale = high > low ? 255 / (high - low) : 0;
+  for (let p = 0; p < n; p++) {
+    for (let k = 0; k < spp; k++) {
+      const i = p * spp + k;
+      if (k < colorBands) {
+        bytes[i] = hidden[p] ? 0 : scale === 0 ? 128 : Math.max(0, Math.min(255, Math.round((get(i) - low) * scale)));
+      } else {
+        bytes[i] = depth === 16 && sf === 1 ? v.getUint16(i * bps, le) >> 8 : 255;
+      }
+    }
+  }
+  return { bytes, hidden, low, high };
 }
 
 /** Map coordinates of a pixel corner. */

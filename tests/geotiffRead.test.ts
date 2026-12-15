@@ -19,13 +19,17 @@ interface ImageSpec {
   compression?: 1 | 5 | 7 | 8 | 50001;
   /** Packs one block for compression 7 or 50001. */
   encode?: (raw: Uint8Array) => Uint8Array;
-  predictor?: 1 | 2;
+  predictor?: 1 | 2 | 3;
   tile?: number;
   rowsPerStrip?: number;
   planar?: boolean;
   extraSamples?: number[];
   subfile?: number;
   bits?: number;
+  /** Bytes per sample for 16- and 32-bit images; `pixels` then holds each sample's bytes in file order. */
+  sampleBytes?: number;
+  /** Byte order of `pixels`' multi-byte samples, for the predictor. */
+  le?: boolean;
   fields?: Field[];
 }
 
@@ -84,6 +88,7 @@ function blocks(img: ImageSpec): Uint8Array[] {
   const planes = img.planar ? spp : 1;
   const unit = img.planar ? 1 : spp;
   const bits = img.bits ?? 8;
+  const sb = img.sampleBytes ?? 1;
   const out: Uint8Array[] = [];
   const bw = img.tile ?? width;
   const bh = img.tile ?? img.rowsPerStrip ?? height;
@@ -93,7 +98,7 @@ function blocks(img: ImageSpec): Uint8Array[] {
     for (let ty = 0; ty < down; ty++) {
       for (let tx = 0; tx < across; tx++) {
         const rows = img.tile ? bh : Math.min(bh, height - ty * bh);
-        const rowBytes = bits === 1 ? Math.ceil(bw / 8) : bw * unit;
+        const rowBytes = bits === 1 ? Math.ceil(bw / 8) : bw * unit * sb;
         const buf = new Uint8Array(rowBytes * rows);
         for (let y = 0; y < rows; y++) {
           for (let x = 0; x < bw; x++) {
@@ -104,9 +109,27 @@ function blocks(img: ImageSpec): Uint8Array[] {
               if (img.pixels[gy * width + gx]) buf[y * rowBytes + (x >> 3)]! |= 0x80 >> (x & 7);
               continue;
             }
-            for (let s = 0; s < unit; s++) buf[y * rowBytes + x * unit + s] = img.pixels[(gy * width + gx) * spp + (img.planar ? p : s)]!;
+            for (let s = 0; s < unit; s++) {
+              for (let q = 0; q < sb; q++) buf[y * rowBytes + (x * unit + s) * sb + q] = img.pixels[((gy * width + gx) * spp + (img.planar ? p : s)) * sb + q]!;
+            }
           }
-          if (img.predictor === 2) {
+          if (img.predictor === 2 && sb === 2) {
+            const v = new DataView(buf.buffer);
+            const le = img.le ?? true;
+            for (let i = bw * unit - 1; i >= unit; i--) {
+              const at = y * rowBytes + i * 2;
+              v.setUint16(at, (v.getUint16(at, le) - v.getUint16(at - unit * 2, le)) & 0xffff, le);
+            }
+          } else if (img.predictor === 3) {
+            // Floating-point predictor: byte planes, most significant first, then byte differencing.
+            const row = buf.slice(y * rowBytes, (y + 1) * rowBytes);
+            const count = bw * unit;
+            const le = img.le ?? true;
+            const planes = new Uint8Array(rowBytes);
+            for (let k = 0; k < count; k++) for (let b = 0; b < sb; b++) planes[b * count + k] = row[k * sb + (le ? sb - 1 - b : b)]!;
+            for (let i = rowBytes - 1; i >= unit; i--) planes[i] = (planes[i]! - planes[i - unit]!) & 0xff;
+            buf.set(planes, y * rowBytes);
+          } else if (img.predictor === 2) {
             for (let i = rowBytes - 1; i >= unit; i--) buf[y * rowBytes + i] = (buf[y * rowBytes + i]! - buf[y * rowBytes + i - unit]!) & 0xff;
           }
         }
@@ -427,6 +450,62 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     await expect(readGeoTiffInfo(greyWebp)).rejects.toThrow(/RGB or RGBA/);
   });
 
+  const u16 = (vals: number[], le = true) => { const b = new Uint8Array(vals.length * 2); const v = new DataView(b.buffer); vals.forEach((x, i) => v.setUint16(i * 2, x, le)); return b; };
+  const f32 = (vals: number[], le = true) => { const b = new Uint8Array(vals.length * 4); const v = new DataView(b.buffer); vals.forEach((x, i) => v.setFloat32(i * 4, x, le)); return b; };
+
+  it('stretches 16-bit grey from the 0.5th to the 99.5th percentile, with predictor 2 in either byte order', async () => {
+    const vals = Array.from({ length: 200 * 10 }, (_, i) => 1000 + (i % 200) * 10); // 1000..2990 per row
+    for (const le of [true, false]) {
+      const blob = await tiff([{ width: 200, height: 10, pixels: u16(vals, le), spp: 1, photometric: 1, bits: 16, sampleBytes: 2, compression: 8, predictor: 2, le, fields: geo() }], { le });
+      const out = await decodeGeoTiff(blob, await readGeoTiffInfo(blob));
+      expect(out.stretch!.low).toBeGreaterThanOrEqual(1000);
+      expect(out.stretch!.low).toBeLessThanOrEqual(1015);
+      expect(out.stretch!.high).toBeGreaterThanOrEqual(2970);
+      expect(out.stretch!.high).toBeLessThanOrEqual(2990);
+      expect(out.rgba[0]).toBe(0);
+      expect(out.rgba[199 * 4]).toBe(255);
+      expect(out.rgba[100 * 4]).toBeGreaterThan(120);
+      expect(out.rgba[100 * 4]).toBeLessThan(135);
+    }
+  });
+
+  it('reads 32-bit float with the floating-point predictor, hiding NaN and NoData', async () => {
+    const vals = Array.from({ length: 64 * 4 }, (_, i) => (i % 64) * 0.5 - 10);
+    vals[3] = Number.NaN;
+    vals[5] = -9999;
+    for (const le of [true, false]) {
+      const blob = await tiff([{ width: 64, height: 4, pixels: f32(vals, le), spp: 1, photometric: 1, bits: 32, sampleBytes: 4, compression: 8, predictor: 3, le, fields: [...geo(), { tag: 339, type: 3, values: [3] }, { tag: 42113, type: 2, text: '-9999' }] }], { le });
+      const out = await decodeGeoTiff(blob, await readGeoTiffInfo(blob));
+      expect(out.rgba[3 * 4 + 3]).toBe(0);
+      expect(out.rgba[5 * 4 + 3]).toBe(0);
+      expect(out.rgba[0 * 4 + 3]).toBe(255);
+      expect(out.stretch!.low).toBeGreaterThanOrEqual(-10);
+      expect(out.stretch!.high).toBeLessThanOrEqual(21.5);
+      expect(out.rgba[63 * 4]).toBe(255);
+    }
+  });
+
+  it('draws a grey image with unspecified second and third samples as RGB, and keeps a declared alpha', async () => {
+    const px = rgb(4, 4);
+    const blob = await tiff([{ width: 4, height: 4, pixels: px, spp: 3, photometric: 1, extraSamples: [0, 0], fields: geo() }]);
+    const out = await decodeGeoTiff(blob, await readGeoTiffInfo(blob));
+    expectRgb(out.rgba, px, 16);
+    const withAlpha = new Uint8Array(4 * 4 * 2).map((_, i) => (i % 2 ? 7 : i * 3));
+    const ga = await tiff([{ width: 4, height: 4, pixels: withAlpha, spp: 2, photometric: 1, extraSamples: [2], fields: geo() }]);
+    const go = await decodeGeoTiff(ga, await readGeoTiffInfo(ga));
+    expect([go.rgba[0], go.rgba[1], go.rgba[3]]).toEqual([0, 0, 7]);
+  });
+
+  it('keeps colour balance in 16-bit RGB by sharing one stretch across the bands', async () => {
+    const px: number[] = [];
+    for (let i = 0; i < 400; i++) px.push(2000 + i, 1000 + i, 3000 + i);
+    const blob = await tiff([{ width: 20, height: 20, pixels: u16(px), spp: 3, photometric: 2, bits: 16, sampleBytes: 2, fields: geo() }]);
+    const out = await decodeGeoTiff(blob, await readGeoTiffInfo(blob));
+    const p = 200 * 4;
+    expect(out.rgba[p + 2]! > out.rgba[p]!).toBe(true);
+    expect(out.rgba[p]! > out.rgba[p + 1]!).toBe(true);
+  });
+
   it('refuses what it does not read, naming why', async () => {
     const jpeg = await tiff([{ width: 4, height: 4, pixels: new Uint8Array(48), spp: 3, photometric: 2 }]);
     const bytes = new Uint8Array(await jpeg.arrayBuffer());
@@ -436,8 +515,8 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     const n = v.getUint16(ifd, true);
     for (let i = 0; i < n; i++) if (v.getUint16(ifd + 2 + i * 12, true) === 259) v.setUint16(ifd + 2 + i * 12 + 8, 34887, true);
     await expect(readGeoTiffInfo(new Blob([bytes]))).rejects.toThrow(/LERC compression/);
-    const sixteen = await tiff([{ width: 4, height: 4, pixels: new Uint8Array(16), spp: 1, photometric: 1, bits: 16 }]);
-    await expect(readGeoTiffInfo(sixteen)).rejects.toThrow(/8-bit/);
+    const uint32 = await tiff([{ width: 4, height: 4, pixels: new Uint8Array(64), spp: 1, photometric: 1, bits: 32, sampleBytes: 4 }]);
+    await expect(readGeoTiffInfo(uint32)).rejects.toThrow(/8-bit and 16-bit integer and 32-bit floating-point/);
     await expect(readGeoTiffInfo(new Blob([new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9])]))).rejects.toThrow(GeoTiffError);
   });
 
