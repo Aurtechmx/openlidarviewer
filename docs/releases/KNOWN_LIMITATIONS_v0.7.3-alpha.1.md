@@ -257,6 +257,10 @@ An image is placed over the scan only when it has georeferencing (ModelTransform
 
 One image layer is shown at a time; opening another placed image replaces it. The image file is not stored in a session file. A review package carries it only when the author ticks Image layer, and only up to 512 MiB; the recipient sees it once a scan from the package is open, at the opacity the author left. It sits under the points and takes no clicks, so measuring and selecting land on points. Transparency comes from an alpha band, a NoData tag (a pixel is transparent when every colour band equals the NoData value) or an internal mask; a JPEG-compressed mask is not read.
 
+### Flight path
+
+Show flight path draws one path at a time from a CSV file with a header row naming X, Y and Z (or easting, northing and altitude), read up to 1,000,000 rows. The coordinates must already be in the active scan's coordinate system and units; nothing is reprojected, and no datum or unit conversion is applied. A path whose extent misses the scan's is drawn and flagged. Rows are joined in file order with no time or speed check; the path breaks at a row whose X, Y or Z cannot be read and where a segment column changes value. It is not drawn over a Y-up scan or a scan in geographic coordinates. The path is not saved in a session or a review package, takes no clicks, and enters no measurement, terrain run or count.
+
 ## Coordinates and units
 
 ### No reprojection between scans

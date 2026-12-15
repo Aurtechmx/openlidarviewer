@@ -66,6 +66,7 @@ export interface ActionRegistryDeps {
   createReviewPackage?: () => unknown;
   exportGroundPoints?: () => unknown;
   checkpointCompare?: () => void;
+  flightPath?: () => void;
   terrainAnalysisEntry: TerrainAnalysisEntryDeps;
   observatoryEntry: ObservatoryEntryDeps;
   runFillUnclassified: () => Promise<void>;
@@ -133,6 +134,7 @@ export function buildActionRegistry(deps: ActionRegistryDeps): Action[] {
     showLassoToast: { show: deps.showLassoToast },
     hasScan: deps.hasScan,
     ...(deps.checkpointCompare ? { checkpointCompare: deps.checkpointCompare } : {}),
+    ...(deps.flightPath ? { flightPath: deps.flightPath } : {}),
   });
   const exports_ = contributeExportActions({
     saveSnapshot: deps.saveSnapshot,

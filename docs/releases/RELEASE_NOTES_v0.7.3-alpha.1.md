@@ -68,6 +68,13 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Save results CSV writes one row per checkpoint with its status, terrain height, difference, cell type and whether it entered the figures.
 - The method is in [checkpoints.md](../methods/checkpoints.md).
 
+### Flight path
+
+- Show flight path, in the command palette, draws a path from a CSV file over the scan in file order, as one line that stays visible above and below the points.
+- The file names X, Y and Z (or easting, northing and altitude) and may name a segment column; the path breaks where the segment changes and at a row that cannot be read, and the dialog gives the line numbers.
+- The coordinates are taken in the scan's coordinate system and units. A path that lies off the scan is drawn and flagged.
+- The path is context only: it enters no measurement, terrain run or count.
+
 ## Changes you may notice
 
 - Sheets and reports in Spanish (Mexico), Portuguese (Brazil), French and German no longer print a note that the translation is not yet reviewed. The export language picker lists each language by its own name, without "(draft)".
