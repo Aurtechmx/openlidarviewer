@@ -1866,7 +1866,7 @@ function isFiniteNum(v: unknown): v is number {
  * Parse a persisted profile height-vs-distance series, or `undefined` when it
  * isn't a usable array. Each sample needs finite `distance`; `height` may be
  * NaN (a corridor gap) so it's accepted as any number, and the raw JSON encodes
- * NaN as `null`, which we map back to NaN. `count` is optional; a present
+ * NaN as `null`, which is read back as NaN. `count` is optional; a present
  * count that is not a non-negative integer is read as 0.
  */
 function parseProfileChart(v: unknown): ProfileChartSample[] | undefined {
