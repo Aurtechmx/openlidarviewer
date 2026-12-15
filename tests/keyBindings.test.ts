@@ -22,6 +22,8 @@ import {
   createKeyDispatcher,
   matchesKey,
   findKeyCollisions,
+  spaceHoldTarget,
+  endSpaceHold,
   type KeyBinding,
   type KeyBindingDeps,
   type GlobalActionHandlers,
@@ -319,7 +321,7 @@ describe('dispatch — Space and Escape', () => {
 
   it('releasing Space resumes the lasso too', () => {
     const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-    expect(main).toMatch(/e\.code === 'Space' && \(viewer\?\.toolActive \|\| viewer\?\.toolMode === 'lasso'\)\) viewer\.setToolPaused\(false\)/);
+    expect(main).toMatch(/e\.code === 'Space' && endSpaceHold\(\) && \(viewer\?\.toolActive \|\| viewer\?\.toolMode === 'lasso'\)\) viewer\.setToolPaused\(false\)/);
   });
 
   it('Escape runs the exit handler without preventDefault', () => {
@@ -573,5 +575,135 @@ describe('dispatch: redo while measuring', () => {
     const { deps } = makeDeps({ measureMode: true, drafting: true });
     dispatch(deps, { key: 'y' });
     expect(deps.toast).not.toHaveBeenCalled();
+  });
+});
+
+/** A minimal element stand-in: a tag and the selector its ancestors answer. */
+function fakeTarget(tagName: string, insideControl = false, contentEditable = false): EventTarget {
+  return {
+    tagName,
+    isContentEditable: contentEditable,
+    closest: (_sel: string) => (insideControl ? {} : null),
+  } as unknown as EventTarget;
+}
+
+describe('dispatch: an open dialog owns the keyboard', () => {
+  function dispatchInDialog(deps: KeyBindingDeps, init: KeyInit): boolean {
+    const handler = createKeyDispatcher(buildViewerKeyBindings(deps), deps, { dialogOpen: () => true });
+    const event = makeEvent(init);
+    handler(event);
+    return event.defaultPrevented;
+  }
+
+  it('Delete, undo, redo, L, T and B do nothing and leave the key native', () => {
+    const { deps, globals } = makeDeps();
+    const button = fakeTarget('BUTTON', true);
+    for (const init of [
+      { key: 'Delete' }, { key: 'Backspace' },
+      { key: 'z', metaKey: true }, { key: 'z', ctrlKey: true, shiftKey: true }, { key: 'y', ctrlKey: true },
+      { key: 'l' }, { key: 't' }, { key: 'b' }, { key: 'v' }, { key: 'a' },
+    ]) {
+      expect(dispatchInDialog(deps, { ...init, target: button }), init.key).toBe(false);
+    }
+    expect(globals.onDeleteSelection).not.toHaveBeenCalled();
+    expect(globals.onUndo).not.toHaveBeenCalled();
+    expect(globals.onRedo).not.toHaveBeenCalled();
+    expect(globals.onSaveView).not.toHaveBeenCalled();
+    expect(globals.onAnnotate).not.toHaveBeenCalled();
+    expect(deps.toggleLasso).not.toHaveBeenCalled();
+    expect(deps.setCameraPreset).not.toHaveBeenCalled();
+    expect(deps.toggleReferencePlane).not.toHaveBeenCalled();
+  });
+
+  it('Space with a tool active is left to the dialog', () => {
+    const { deps } = makeDeps({ toolActive: true });
+    expect(dispatchInDialog(deps, { key: ' ', code: 'Space' })).toBe(false);
+    expect(deps.setToolPaused).not.toHaveBeenCalled();
+  });
+
+  it('the palette and sheet toggles and Escape still run', () => {
+    const { deps } = makeDeps();
+    dispatchInDialog(deps, { key: 'k', metaKey: true });
+    dispatchInDialog(deps, { key: '?', shiftKey: true });
+    dispatchInDialog(deps, { key: 'Escape' });
+    expect(deps.openCommandPalette).toHaveBeenCalledTimes(1);
+    expect(deps.toggleShortcutSheet).toHaveBeenCalledTimes(1);
+    expect(deps.onEscape).toHaveBeenCalledTimes(1);
+  });
+
+  it('once the dialog closes, one Delete and one undo each act once', () => {
+    let open = true;
+    const { deps, globals } = makeDeps();
+    const handler = createKeyDispatcher(buildViewerKeyBindings(deps), deps, { dialogOpen: () => open });
+    handler(makeEvent({ key: 'Delete' }));
+    open = false;
+    handler(makeEvent({ key: 'Delete' }));
+    handler(makeEvent({ key: 'z', metaKey: true }));
+    expect(globals.onDeleteSelection).toHaveBeenCalledTimes(1);
+    expect(globals.onUndo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Space hold: only on the canvas or the bare workspace', () => {
+  afterEach(() => { endSpaceHold(); });
+
+  it('accepts the canvas, the page body and no target', () => {
+    expect(spaceHoldTarget(fakeTarget('CANVAS', true))).toBe(true);
+    expect(spaceHoldTarget(fakeTarget('BODY'))).toBe(true);
+    expect(spaceHoldTarget(null)).toBe(true);
+  });
+
+  it('refuses a control, anything inside one, and editable text', () => {
+    expect(spaceHoldTarget(fakeTarget('BUTTON', true))).toBe(false);
+    expect(spaceHoldTarget(fakeTarget('SPAN', true))).toBe(false);
+    expect(spaceHoldTarget(fakeTarget('DIV', false, true))).toBe(false);
+  });
+
+  it('Space on a focused button with a tool active is not consumed and pauses nothing', () => {
+    const { deps } = makeDeps({ toolActive: true });
+    const { prevented } = dispatch(deps, { key: ' ', code: 'Space', target: fakeTarget('BUTTON', true) });
+    expect(prevented).toBe(false);
+    expect(deps.setToolPaused).not.toHaveBeenCalled();
+    expect(endSpaceHold()).toBe(false);
+  });
+
+  it('Space on the canvas pauses once, and its release reports the hold', () => {
+    const { deps } = makeDeps({ toolActive: true });
+    const handler = createKeyDispatcher(buildViewerKeyBindings(deps), deps);
+    const canvas = fakeTarget('CANVAS', true);
+    handler(makeEvent({ key: ' ', code: 'Space', target: canvas }));
+    handler(makeEvent({ key: ' ', code: 'Space', target: canvas, repeat: true }));
+    expect(deps.setToolPaused).toHaveBeenCalledTimes(1);
+    expect(endSpaceHold()).toBe(true);
+    expect(endSpaceHold()).toBe(false);
+  });
+});
+
+describe('V: a held key saves one view', () => {
+  it('auto-repeats are consumed without saving', () => {
+    const { deps, globals } = makeDeps();
+    const handler = createKeyDispatcher(buildViewerKeyBindings(deps), deps);
+    const first = makeEvent({ key: 'v' });
+    handler(first);
+    for (let i = 0; i < 5; i++) {
+      const rep = makeEvent({ key: 'v', repeat: true });
+      handler(rep);
+      expect(rep.defaultPrevented).toBe(true);
+    }
+    expect(globals.onSaveView).toHaveBeenCalledTimes(1);
+    handler(makeEvent({ key: 'v' }));
+    expect(globals.onSaveView).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('camera keys behind a dialog', () => {
+  const strip = (s: string): string => s.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/\/\/[^\n]*/g, ' ');
+  it('NavController skips its keys while keysBlocked says so, and the app wires it to the dialog stack', () => {
+    const nav = strip(readFileSync(new URL('../src/render/NavController.ts', import.meta.url), 'utf8'));
+    const at = nav.indexOf('private _handleKeyDown(');
+    expect(nav.slice(at, at + 400)).toMatch(/if \(this\._cb\.keysBlocked\?\.\(\) === true\) return;/);
+    const main = strip(readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'));
+    expect(main).toMatch(/keysBlocked: dialogOpen/);
+    expect(main).toMatch(/installKeyDispatch\(buildViewerKeyBindings\(keyBindingDeps\), keyBindingDeps, \{ dialogOpen \}\)/);
   });
 });

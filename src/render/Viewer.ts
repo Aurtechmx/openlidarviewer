@@ -355,7 +355,7 @@ interface StreamingPickEntry {
 export interface NavListeners {
   onModeChange?: (mode: NavMode, byKey?: boolean) => void;
   onPointerLockChange?: (locked: boolean) => void;
-  onToggleHelp?: () => void;
+  onToggleHelp?: () => void; keysBlocked?: () => boolean; // true while an open dialog owns the keyboard
   /** The R key framed all; the camera is already moving. */
   onReset?: () => void;
 }
@@ -1067,7 +1067,7 @@ export class Viewer {
     this._nav = new NavController(this._camera, canvas, this._controls, {
       onModeChange: (m, byKey) => this._navListeners.onModeChange?.(m, byKey),
       onPointerLockChange: (l) => this._navListeners.onPointerLockChange?.(l),
-      onToggleHelp: () => this._navListeners.onToggleHelp?.(),
+      onToggleHelp: () => this._navListeners.onToggleHelp?.(), keysBlocked: () => this._navListeners.keysBlocked?.() === true,
       onReset: () => { this.frameAll(); this._navListeners.onReset?.(); },
       onFocusCenter: () => this._focusCenter(),
       isOrthographic: () => this._orthographic,

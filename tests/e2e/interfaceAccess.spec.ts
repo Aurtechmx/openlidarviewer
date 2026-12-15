@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { dropTerrainAccessUtmLas, expectHittable } from './helpers';
+import { dropDenseGridPly, dropTerrainAccessUtmLas, expectHittable, showWorkspaceMode } from './helpers';
 
 /**
  * Layout and accessibility checks for the start screen and the workspace:
@@ -119,4 +119,118 @@ test.describe('landscape phone', { tag: '@touch' }, () => {
       }
     });
   }
+});
+
+const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
+const markers = (page: Page): Promise<number> => page.locator('g.olv-anno-marker').count();
+
+/** Open the dense grid with Annotate on. */
+async function openAnnotate(page: Page): Promise<void> {
+  await page.goto('/?test=1');
+  await dropDenseGridPly(page);
+  await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 30_000 });
+  await page.locator('.olv-tool', { hasText: 'Annotate' }).click();
+  await showWorkspaceMode(page, 'work');
+}
+
+/** Click near the canvas centre until the annotation editor opens. */
+async function openEditor(page: Page): Promise<void> {
+  const box = (await page.locator('canvas').first().boundingBox())!;
+  const editor = page.locator('.olv-anno-editor');
+  for (const [x, y] of [[0.5, 0.5], [0.46, 0.46], [0.54, 0.54], [0.5, 0.42], [0.5, 0.58]]) {
+    await page.mouse.click(box.x + box.width * x, box.y + box.height * y);
+    try {
+      await expect(editor).toBeVisible({ timeout: 2_000 });
+      return;
+    } catch {
+      // missed the grid; try the next point
+    }
+  }
+  throw new Error('no canvas point opened the annotation editor');
+}
+
+test.describe('keyboard', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('viewer keys wait behind the command palette and the shortcut sheet', async ({ page }) => {
+    await openAnnotate(page);
+    await openEditor(page);
+    await page.locator('.olv-anno-editor-title').fill('Kept');
+    await page.locator('.olv-anno-editor-save').click();
+    await expect.poll(() => markers(page)).toBe(1);
+
+    await page.keyboard.press(`${MOD}+k`);
+    const close = page.getByRole('button', { name: 'Close command palette' });
+    await expect(close).toBeVisible();
+    await close.focus();
+    const toast = page.locator('.olv-lasso-toast');
+    for (const key of ['Delete', 'Backspace', `${MOD}+z`, `${MOD}+y`, `${MOD}+Shift+z`, 'l', 'v', 't', 'b']) {
+      await page.keyboard.press(key);
+    }
+    await page.waitForTimeout(300);
+    expect(await markers(page)).toBe(1);
+    await expect(close).toBeFocused();
+    await expect(page.locator('.olv-view-row')).toHaveCount(0);
+    await expect(toast).not.toContainText(/Lasso volume|Camera ·|Reference plane on/);
+    // Typing in the palette search still types.
+    await page.getByRole('combobox', { name: 'Search commands' }).focus();
+    await page.keyboard.type('lv');
+    await expect(page.getByRole('combobox', { name: 'Search commands' })).toHaveValue('lv');
+    await page.keyboard.press('Escape');
+    await expect(close).toBeHidden();
+
+    // With the palette closed, one Delete and one undo each act once.
+    await page.locator('.olv-anno-marker').first().click({ force: true }).catch(() => {});
+    await page.keyboard.press('Escape');
+    await page.mouse.move(5, 400);
+    await page.locator('body').focus();
+    await page.keyboard.press('Delete');
+    await expect.poll(() => markers(page)).toBe(0);
+    await page.keyboard.press(`${MOD}+z`);
+    await expect.poll(() => markers(page)).toBe(1);
+
+    // The shortcut sheet: T and B on a focused row change nothing behind it.
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('?');
+    const sheetRow = page.locator('.olv-shortcuts-row').first();
+    await expect(sheetRow).toBeVisible();
+    await sheetRow.focus();
+    await page.keyboard.press('t');
+    await page.keyboard.press('b');
+    await page.waitForTimeout(300);
+    await expect(toast).not.toContainText(/Camera ·|Reference plane on/);
+    await expect(page.getByRole('dialog').filter({ has: sheetRow })).toBeVisible();
+  });
+
+  test('Space on a focused Save button saves once; a Space hold on the scene still moves the view', async ({ page }) => {
+    await openAnnotate(page);
+    await openEditor(page);
+    await page.locator('.olv-anno-editor-title').fill('Space');
+    await page.locator('.olv-anno-editor-save').focus();
+    await page.keyboard.press('Space');
+    await expect(page.locator('.olv-anno-editor')).toBeHidden();
+    await expect.poll(() => markers(page)).toBe(1);
+    await page.waitForTimeout(300);
+    expect(await markers(page)).toBe(1);
+
+    const move = page.locator('.olv-ati-move');
+    await expect(move).toBeVisible();
+    await page.locator('body').focus();
+    await page.keyboard.down('Space');
+    await expect(move).toHaveAttribute('aria-pressed', 'true');
+    await page.keyboard.up('Space');
+    await expect(move).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('a held V saves one saved view', async ({ page }) => {
+    await page.goto('/?test=1');
+    await dropTerrainAccessUtmLas(page);
+    await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 30_000 });
+    await page.locator('body').focus();
+    await page.keyboard.down('v');
+    for (let i = 0; i < 5; i++) await page.dispatchEvent('body', 'keydown', { key: 'v', code: 'KeyV', repeat: true });
+    await page.keyboard.up('v');
+    await page.waitForTimeout(300);
+    await expect(page.locator('.olv-view-row')).toHaveCount(1);
+  });
 });

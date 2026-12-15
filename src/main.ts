@@ -115,7 +115,7 @@ import { decodeFull } from './convert/decodeFull';
 import { chunkFailureNote, createHelpOverlayLazy, createLazySingleton, createLazySurfaceLoader, buttonLazyTrigger, dialogOpen, retryableOnce, mountPanelOnce } from './app/helpOverlayLazy';
 import {
   buildViewerKeyBindings,
-  installKeyDispatch, undoLastEdit, redoLastEdit, deleteSelectedAnnotation, type EditHistoryDeps,
+  installKeyDispatch, endSpaceHold, undoLastEdit, redoLastEdit, deleteSelectedAnnotation, type EditHistoryDeps,
   type GlobalActionHandlers,
   type KeyBindingDeps,
   workflowChordConflict,
@@ -645,7 +645,7 @@ void viewerLoaded.then((v) => {
 
 // Releasing Space resumes the modal tool after a hold-Space re-orient.
 window.addEventListener('keyup', (e) => {
-  if (e.code === 'Space' && (viewer?.toolActive || viewer?.toolMode === 'lasso')) viewer.setToolPaused(false);
+  if (e.code === 'Space' && endSpaceHold() && (viewer?.toolActive || viewer?.toolMode === 'lasso')) viewer.setToolPaused(false); // only after a Space hold paused it
 }, runtime.lifetime);
 
 // Blur (Cmd-Tab away while holding Space, etc.) must also resume the tool, or it
@@ -1417,7 +1417,7 @@ const keyBindingDeps: KeyBindingDeps = {
     toggleReferencePlane: () => inspector.referencePlane?.toggle(),
     globalActions: () => globalActionHandlers,
 };
-stage.addTeardown(installKeyDispatch(buildViewerKeyBindings(keyBindingDeps), keyBindingDeps));
+stage.addTeardown(installKeyDispatch(buildViewerKeyBindings(keyBindingDeps), keyBindingDeps, { dialogOpen })); // viewer keys wait while a dialog is open
 
 /** Helper: type-guard a string before passing to the typed Viewer setter. */
 
@@ -2553,7 +2553,7 @@ function refreshClassLegend(classification?: ArrayLike<number>, sample?: Paramet
 void viewerLoaded.then(() => {
   viewer.setNavListeners({
     onModeChange: navWiring.navModeChanged, onReset: navWiring.noteFrameAll, // R frames all, which ends Plan View
-    onPointerLockChange: (locked) => navBar.setLocked(locked),
+    onPointerLockChange: (locked) => navBar.setLocked(locked), keysBlocked: dialogOpen, // the camera keys wait behind an open dialog
     onToggleHelp: () => { if (!dialogOpen()) navBar.toggleHelp(); }, // H leaves the navigation help alone behind an open dialog
   });
   // The hand tool (v0.5.5 P1) is flag-gated (?handPan=off). The flag lives
@@ -2768,7 +2768,7 @@ void viewerLoaded.then(() => {
     // embed leaves these keys unbound). A tool shortcut needs a loaded scan and
     // is inert behind any open dialog, Help included.
     const toolsReady = (): boolean => { if (!hasScan() && !dialogOpen()) showLassoToast('Open a scan first.'); return hasScan() && !dialogOpen(); };
-    const editHistory: EditHistoryDeps = { viewer: () => viewer, activeId: () => scans.activeId, blocked: () => helpOverlay.isOpen(), refreshClassUi: () => reclassifyUi?.refresh(), toast: showLassoToast };
+    const editHistory: EditHistoryDeps = { viewer: () => viewer, activeId: () => scans.activeId, blocked: dialogOpen, refreshClassUi: () => reclassifyUi?.refresh(), toast: showLassoToast };
     globalActionHandlers = {
       onAnnotate: () => { if (toolsReady()) runTool('annotate'); },
       onMeasure: () => { if (toolsReady()) runTool('measure'); },
@@ -2776,7 +2776,7 @@ void viewerLoaded.then(() => {
       onSaveView: () => {
         if (!dialogOpen()) saveViewWithNotice({ hasScan: () => viewerReady && hasScan(), saveCurrentView, bookmarks, showLassoToast });
       },
-      onDeleteSelection: () => { deleteSelectedAnnotation({ annotate: () => viewer.annotate, blocked: () => helpOverlay.isOpen(), otherToolActive: () => viewer.measureMode || viewer.inspectMode || lassoVolumeTool.enabled || !!reclassifyUi?.armed(), toast: showLassoToast }); },
+      onDeleteSelection: () => { deleteSelectedAnnotation({ annotate: () => viewer.annotate, blocked: dialogOpen, otherToolActive: () => viewer.measureMode || viewer.inspectMode || lassoVolumeTool.enabled || !!reclassifyUi?.armed(), toast: showLassoToast }); },
       onToggleHelp: () => helpOverlay.toggle(),
       onUndo: () => { undoLastEdit(editHistory); },
       onRedo: () => { redoLastEdit(editHistory); },

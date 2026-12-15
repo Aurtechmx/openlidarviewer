@@ -94,6 +94,8 @@ export interface NavCallbacks {
   onFocusCenter?: () => void;
   /** `H` — toggle the controls help overlay. */
   onToggleHelp?: () => void;
+  /** True while an open dialog owns the keyboard: the camera keys wait. */
+  keysBlocked?: () => boolean;
   /**
    * True while the orthographic follower is the displayed camera. The wheel
    * dolly then anchors the cursor in the orthographic image, not along the
@@ -976,6 +978,8 @@ export class NavController {
     // arrow key also orbited the camera. `defaultPrevented` is the general
     // signal and covers every such control, present and future.
     if (e.defaultPrevented) return;
+    // An open dialog owns the keyboard: the camera keys wait until it closes.
+    if (this._cb.keysBlocked?.() === true) return;
     // Never steal keys while the user is typing in a form control. contenteditable
     // is a text surface too, and has no tag name of its own to match on.
     const el = document.activeElement;

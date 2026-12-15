@@ -193,12 +193,14 @@ export function wireActiveToolIndicator(d: ActiveToolWiringDeps): ActiveToolWiri
   const mo = make(refresh);
   for (const n of d.watch) mo.observe(n, { attributes: true, attributeFilter: ['class'], childList: true, characterData: true, subtree: true });
   const doc = d.doc ?? document;
-  const events = ['click', 'change', 'keyup'] as const;
+  const events = ['click', 'change'] as const;
   for (const t of events) doc.addEventListener(t, later, true);
-  // Holding Space pauses the tool in the window's keydown handler, which runs
-  // after this capture listener and its microtasks: read once that is done.
+  // Holding Space pauses the tool in the window's keydown handler and its
+  // release resumes it in the window's keyup handler. Both run after this
+  // capture listener and its microtasks: read once they are done.
   const afterKeydown = (): void => { setTimeout(later, 0); };
   doc.addEventListener('keydown', afterKeydown, true);
+  doc.addEventListener('keyup', afterKeydown, true);
 
   const win = typeof window === 'undefined' ? null : window;
   const onResize = (): void => placeActiveToolPill(indicator.element, d.mount);
@@ -225,6 +227,7 @@ export function wireActiveToolIndicator(d: ActiveToolWiringDeps): ActiveToolWiri
       if (moveOffered) { moveOffered = false; d.onMoveView?.(false); }
       for (const t of events) doc.removeEventListener(t, later, true);
       doc.removeEventListener('keydown', afterKeydown, true);
+      doc.removeEventListener('keyup', afterKeydown, true);
       indicator.dispose();
       indicator.element.remove();
     },
