@@ -92,6 +92,15 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - A session measurement with a malformed point is not restored and is named; duplicate annotation and measurement ids in one session get fresh ids, so Delete removes one item; a profile station with an invalid point count reads as a gap.
 - Sessions and view links keep an orthographic camera. View links work with annotation names in any script. Copy view link is unavailable in the command palette while a streamed scan is shown, as on the toolbar.
 - A point on the far edge of a fixed terrain grid now falls in the last cell for the DTM, DSM, hold-out check and surface model alike.
+- Delete, undo, redo, tool and camera keys wait while the command palette, the shortcut sheet or another dialog is open.
+- Space presses a focused button while a tool is active; holding Space over the scene still moves the view. Holding V saves one view.
+- The command palette runs the row it shows after a filter, and a command whose title matches the search exactly comes first.
+- Renaming a saved view keeps the next click on Go or Delete. The tour keeps Next and Skip on screen on small phones.
+- Hidden and queued notifications and the gesture hint take no keyboard focus, so an expired action cannot run.
+- On landscape phones the scan status strip sits at the bottom, clear of the header buttons and the tool rail.
+- Layer and group visibility boxes, the Loop replay box and the workflow shortcut button have accessible names, and the page has one main landmark.
+- The sample button shows its full download size on narrow phones, the Saved views heading is a 24 px target, and the annotation Title and Note placeholders meet 4.5:1 contrast.
+- The public dataset hint points at the URL field below it.
 
 ## Known limits
 
