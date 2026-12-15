@@ -28,6 +28,7 @@ import { gradeForConfidence, type EvidenceGrade } from '../ground/cellConfidence
 import { buildSurfaceFromRaster } from '../ground/surfaceFromRaster';
 import type { VerticalAxis } from '../ground/groundFilter';
 import { axisGetters } from '../ground/axisGetters';
+import { onGridSpan } from '../ground/gridCell';
 import { horizontalCellMetresXY } from '../ground/horizontalScale';
 import { hornSlope } from '../ground/terrainDerivatives';
 import { quantileSorted } from '../quantile';
@@ -467,7 +468,9 @@ export function holdoutValidateDtm(
   for (const p of test) {
     const fx = (getH1(p) - minH1) / cellSizeM - 0.5;
     const fy = (getH2(p) - minH2) / cellSizeM - 0.5;
-    if (grid && (fx < -0.5 || fy < -0.5 || fx >= cols - 0.5 || fy >= rows - 0.5)) {
+    // Off the delivered raster by the DTM's cell rule: a point on the far edge
+    // is on it (its last cell), a point beyond is not.
+    if (grid && !(onGridSpan(fx + 0.5, cols) && onGridSpan(fy + 0.5, rows))) {
       uncovered++;
       continue;
     }
