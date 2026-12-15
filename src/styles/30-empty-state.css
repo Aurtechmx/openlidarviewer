@@ -186,12 +186,14 @@
   border-radius: var(--radius-pill); padding: var(--space-sm) var(--space-xl);
   cursor: pointer;
   transition: color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard), transform 90ms var(--ease-standard);
-  white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
-  /* The empty state is a flex column that can overflow short viewports;
-   * overflow:hidden zeroes this button's automatic minimum size, so
-   * without this it gets crushed flat instead of scrolling. */
+  /* The name wraps on a narrow phone; the size never wraps or gets cut. */
+  white-space: normal; max-width: 100%; text-wrap: balance;
+  /* The empty state is a flex column that can overflow short viewports; the
+   * button keeps its full height there and the column scrolls. */
   flex: 0 0 auto;
 }
+.olv-try-sample-label { min-width: 0; text-align: center; }
+.olv-try-sample-size { white-space: nowrap; }
 .olv-try-sample:hover {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);

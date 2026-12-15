@@ -253,6 +253,19 @@ describe('LayerGroupsPanel — header controls', () => {
     expect(h.groupBox(0).querySelector('.olv-group-name')?.textContent).toBe('Flight 2');
   });
 
+  it('names the group visibility box after the group and follows a rename', () => {
+    const h = mount(LAYERS);
+    h.newGroup();
+    const box = (): FakeEl | null => h.groupBox(0).querySelector('.olv-group-head')!.querySelector('input');
+    const before = box()!.getAttribute('aria-label');
+    expect(before).toMatch(/^Show \S/);
+    h.groupBox(0).querySelector('.olv-group-rename')?.dispatchEvent({ type: 'click' });
+    const input = h.groupBox(0).querySelector('.olv-group-rename-input')!;
+    input.value = 'Flight 2';
+    input.dispatchEvent({ type: 'keydown', key: 'Enter' });
+    expect(box()!.getAttribute('aria-label')).toBe('Show Flight 2');
+  });
+
   it('refuses a blank rename and puts the old label back', () => {
     const h = mount(LAYERS);
     h.newGroup();

@@ -25,6 +25,8 @@ export interface Sample {
    * to download anywhere" and no confirmation is shown.
    */
   sizeBytes?: number;
+  /** The file size as shown, such as "87.9 MB", when `label` ends with it. */
+  sizeLabel?: string;
 }
 
 export interface StageOptions {
@@ -288,6 +290,7 @@ export class Stage {
     if (!options.embed) this.overlay.append(this._buildTopBar());
     this._empty = this._buildEmptyState(options);
     this.overlay.append(this._empty);
+    this._setMainLandmark(true);
 
 
     // Online/offline awareness — set initial state and react to changes.
@@ -359,6 +362,7 @@ export class Stage {
   /** Hide the empty state once the first cloud loads. */
   hideEmptyState(): void {
     this._empty.classList.add('olv-hidden');
+    this._setMainLandmark(false);
     // The same for the app's own tip layer: a tip shown for a welcome control
     // would stay over the first scan and take the clicks meant for it.
     hideTipWithin(this._empty);
@@ -374,7 +378,22 @@ export class Stage {
   showEmptyState(): void {
     this._startControlLoan.end();
     this._empty.classList.remove('olv-hidden');
+    this._setMainLandmark(true);
     for (const [control, title] of this._emptyTitles) control.title = title;
+  }
+
+  /**
+   * One main landmark at a time: the start screen while it shows, the
+   * workspace (the stage) once a scan is open. Never both, so they never nest.
+   */
+  private _setMainLandmark(startScreen: boolean): void {
+    if (startScreen) {
+      this.root.removeAttribute('role');
+      this._empty.setAttribute('role', 'main');
+    } else {
+      this._empty.removeAttribute('role');
+      this.root.setAttribute('role', 'main');
+    }
   }
 
   /**
@@ -638,16 +657,28 @@ export class Stage {
     // the first streaming sample (and its approval gate) so there is exactly
     // one consent path for remote data.
     const demoSample = options.demoSample;
+    // The name may wrap on a narrow phone; the size sits in its own span that
+    // never wraps, so it is always shown whole.
+    const size = demoSample?.sizeLabel;
+    const splitSize = !!demoSample && !!size && demoSample.label.endsWith(`, ${size}`);
     const tryButton = demoSample
       ? el('button', {
           className: 'olv-try-sample',
           type: 'button',
+          title: `Open ${demoSample.label}. Streams over your network, nothing uploaded.`,
+        }, [
+          // One label box, so the button's flex layout sees a single item and
+          // the size runs on in the same line of text.
           // The provider stays IN the label: naming swisstopo on the button
           // is the courtesy attribution their open-data terms ask for, and
           // docs/credits.md records the exact object behind it.
-          text: `Launch a sample: ${demoSample.label}`,
-          title: `Open ${demoSample.label}. Streams over your network, nothing uploaded.`,
-        })
+          el('span', { className: 'olv-try-sample-label' }, splitSize
+            ? [
+                `Launch a sample: ${demoSample.label.slice(0, -size!.length - 1)} `,
+                el('span', { className: 'olv-try-sample-size', text: size }),
+              ]
+            : [`Launch a sample: ${demoSample.label}`]),
+        ])
       : null;
     // The other ways in are quiet text beside the bright button.
     tryButton?.classList.add('olv-lt-quiet');

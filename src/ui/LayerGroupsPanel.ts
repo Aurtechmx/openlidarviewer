@@ -572,6 +572,8 @@ class GroupHeader {
     this._label = group.name;
     this._name.textContent = group.name;
     this.element.setAttribute('aria-label', group.name);
+    // The wrapping label holds only the box; the name follows a rename.
+    this._visible.setAttribute('aria-label', `Show ${group.name}`);
     this._fold.textContent = group.collapsed ? '▸' : '▾';
     this._fold.setAttribute('aria-expanded', group.collapsed ? 'false' : 'true');
 

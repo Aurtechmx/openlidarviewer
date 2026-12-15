@@ -113,6 +113,8 @@
   list-style: none;
   display: flex;
   align-items: center;
+  /* 24 px target (WCAG 2.5.8); the label stays centred. */
+  min-block-size: 24px;
   gap: var(--space-sm);
   transition: color var(--dur-fast) var(--ease-standard);
 }

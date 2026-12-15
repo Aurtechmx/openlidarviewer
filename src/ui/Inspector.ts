@@ -1538,6 +1538,8 @@ export class Inspector {
     const visible = el('input', { type: 'checkbox', title: 'Show or hide this scan' });
     visible.type = 'checkbox';
     visible.checked = true;
+    // The wrapping label holds only the box, so the box carries its own name.
+    visible.setAttribute('aria-label', `Show ${name}`);
     visible.addEventListener('change', () => {
       this._cb.onToggleVisible(id, visible.checked);
       // A row click changes what its group header rolls up to, so re-read the

@@ -108,6 +108,7 @@ export function buildCuratedDemoSample(): Sample | undefined {
     url: loc.streamUrl,
     name: loc.displayName,
     sizeBytes: curatedSizeBytes(loc),
+    sizeLabel: loc.sizeLabel,
   };
 }
 
