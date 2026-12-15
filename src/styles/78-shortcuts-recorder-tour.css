@@ -254,6 +254,12 @@
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   color: var(--text);
   font-family: var(--font);
+  /* Never taller than the viewport: the body scrolls, so Next and Skip stay on screen. */
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  box-sizing: border-box;
 }
 .olv-tour-progress {
   font-variant-numeric: tabular-nums;
@@ -273,6 +279,11 @@
   line-height: 1.45;
   color: var(--text-dim);
   margin-bottom: var(--space-2xl);
+}
+/* The step text (progress, title, body) is the part that scrolls on a short screen. */
+.olv-tour-live {
+  min-height: 0;
+  overflow-y: auto;
 }
 /* Key-term highlight in step copy. <mark> defaults to the UA's
    yellow (and, unstyled, key terms read like raw selection-blue against the
@@ -315,6 +326,7 @@
 .olv-tour-btn-primary:hover { background: #1ec0ff; color: var(--ui-surface-deep); }
 .olv-tour-skip {
   display: block;
+  align-self: flex-start;
   margin-top: var(--space-lg);
   font-size: var(--text-xs);
   color: var(--text-faint);

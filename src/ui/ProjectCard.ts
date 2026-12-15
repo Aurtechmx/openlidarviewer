@@ -240,9 +240,9 @@ export class ProjectCard {
     this._info = null;
     this._grid = null;
     this.element.classList.remove('olv-visible');
-    this.element.inert = true;
     if (this._gesture) this._dropGesture();
     appTransientLane().release(this.element);
+    this.element.inert = true;
   }
 
   /**

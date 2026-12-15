@@ -66,6 +66,17 @@ describe('the Layers list and the active scan', () => {
   });
 });
 
+describe('the layer visibility box', () => {
+  it('is named after its layer and keeps the native checked state', () => {
+    const inspector = new Inspector(callbacks(() => {}));
+    inspector.addCloud('a', 'a.laz', 10);
+    const box = rowOf(inspector, 'a').querySelector('input')!;
+    expect(box.getAttribute('aria-label')).toBe('Show a.laz');
+    expect(box.type).toBe('checkbox');
+    expect(box.checked).toBe(true);
+  });
+});
+
 describe('the shell', () => {
   const main = readFileSync(join(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
 

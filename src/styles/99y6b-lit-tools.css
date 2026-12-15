@@ -307,6 +307,9 @@
   border-radius: var(--radius-lg);
   background: var(--well);
 }
+/* The browser's default placeholder grey falls below 4.5:1 on the wells. */
+.olv-anno-editor-title::placeholder,
+.olv-anno-editor-note::placeholder { color: var(--text-faint); opacity: 1; }
 .olv-anno-editor-types { flex-wrap: wrap; }
 .olv-anno-editor .olv-lt-chip {
   align-self: auto;

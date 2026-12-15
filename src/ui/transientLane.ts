@@ -11,6 +11,10 @@
  * itself out starts its timer only once it is on screen. Off the phone layout
  * the lane is inactive: every claim goes straight to the front and nothing is
  * hidden, which keeps the desktop behaviour unchanged.
+ *
+ * A waiting card is inert, so its buttons are out of the tab order while it is
+ * hidden. Release clears it; an owner that keeps a hidden card in the page
+ * sets `inert` again after releasing it.
  */
 
 import { MOBILE_LAYOUT_QUERY } from './isMobileDevice';
@@ -50,6 +54,7 @@ export function createTransientLane(active: () => boolean): TransientLane {
     const prior = queue[0];
     if (prior) {
       prior.el.classList.add(WAIT_CLASS);
+      prior.el.inert = true;
       prior.onBack?.();
     }
     queue.unshift(entry);
@@ -60,6 +65,7 @@ export function createTransientLane(active: () => boolean): TransientLane {
     const head = queue[0];
     if (!head) return;
     head.el.classList?.remove(WAIT_CLASS);
+    head.el.inert = false;
     head.onFront?.();
   };
 
@@ -68,6 +74,7 @@ export function createTransientLane(active: () => boolean): TransientLane {
       const { first = false, onBack } = opts;
       if (!active()) {
         el.classList?.remove(WAIT_CLASS);
+        el.inert = false;
         onFront?.();
         return;
       }
@@ -90,10 +97,14 @@ export function createTransientLane(active: () => boolean): TransientLane {
       }
       queue.push(entry);
       if (queue.length === 1) promote();
-      else el.classList.add(WAIT_CLASS);
+      else {
+        el.classList.add(WAIT_CLASS);
+        el.inert = true;
+      }
     },
     release(el) {
       el.classList?.remove(WAIT_CLASS);
+      el.inert = false;
       const at = queue.findIndex((q) => q.el === el);
       if (at < 0) return;
       queue.splice(at, 1);
@@ -104,6 +115,27 @@ export function createTransientLane(active: () => boolean): TransientLane {
     },
     active,
   };
+}
+
+/**
+ * Run `hide` now, or, when keyboard focus is inside `el`, once focus leaves
+ * it, so a card never disappears from under the control in use. Returns a
+ * function that cancels a pending hide.
+ */
+export function hideWhenFocusLeaves(el: HTMLElement, hide: () => void): () => void {
+  const active = typeof document !== 'undefined' ? document.activeElement : null;
+  if (!active || typeof el.contains !== 'function' || !el.contains(active)) {
+    hide();
+    return () => {};
+  }
+  const onOut = (ev: FocusEvent): void => {
+    const next = ev.relatedTarget;
+    if (typeof Node !== 'undefined' && next instanceof Node && el.contains(next)) return;
+    el.removeEventListener('focusout', onOut);
+    hide();
+  };
+  el.addEventListener('focusout', onOut);
+  return () => el.removeEventListener('focusout', onOut);
 }
 
 let shared: TransientLane | null = null;

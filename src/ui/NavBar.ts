@@ -1,7 +1,7 @@
 import { DisposableGroup } from '../disposableGroup';
 import { el } from './dom';
 import { storageGet, storageSet } from './safeStorage';
-import { appTransientLane } from './transientLane';
+import { appTransientLane, hideWhenFocusLeaves } from './transientLane';
 import { seatClear, watchSeat } from './hudSeat';
 import { FRAME_ALL, NAVIGATION_PANEL } from './actionNames';
 import type { NavMode } from '../render/NavController';
@@ -300,6 +300,8 @@ export class NavBar {
   private _touchTimer: number | null = null;
   /** Pending post-gesture hide of the touch hint; see `_yieldTouchHint`. */
   private _touchYieldTimer: number | null = null;
+  /** Cancels a timed hide of the touch hint that waits for focus to leave it. */
+  private _cancelTouchHide: () => void = () => {};
 
   constructor(callbacks: NavBarCallbacks, options: NavBarOptions = {}) {
     this._cb = callbacks;
@@ -692,6 +694,8 @@ export class NavBar {
     touchDismiss.addEventListener('click', () => this.hideTouchHint());
     this._touchHintText = el('span', { text: TOUCH_HINT_TEXT });
     this.touchHint = el('div', { className: 'olv-touch-hint' }, [this._touchHintText, touchDismiss]);
+    // Hidden until shown: an inert hint keeps its Dismiss button out of the tab order.
+    this.touchHint.inert = true;
 
     this._render();
   }
@@ -702,12 +706,14 @@ export class NavBar {
    */
   flashTouchHint(): void {
     this.touchHint.classList.remove('olv-first-hint');
+    this._cancelTouchHide();
     this._touchHintText.textContent = TOUCH_HINT_TEXT;
+    this.touchHint.inert = false;
     this.touchHint.classList.add('olv-visible');
     // One transient card at a time on a phone; the timer starts once shown.
     appTransientLane().claim(this.touchHint, () => {
       if (this._touchTimer !== null) clearTimeout(this._touchTimer);
-      this._touchTimer = window.setTimeout(() => this.hideTouchHint(), TOUCH_HINT_MS);
+      this._touchTimer = window.setTimeout(() => this._hideTouchHintWhenIdle(), TOUCH_HINT_MS);
     }, {
       onBack: () => {
         if (this._touchTimer !== null) clearTimeout(this._touchTimer);
@@ -726,11 +732,13 @@ export class NavBar {
   flashFirstUseHint(): void {
     if (storageGet(FIRST_USE_HINT_KEY) !== null) return;
     storageSet(FIRST_USE_HINT_KEY, '1');
+    this._cancelTouchHide();
     this._touchHintText.textContent = FIRST_USE_HINT_TEXT;
+    this.touchHint.inert = false;
     this.touchHint.classList.add('olv-first-hint', 'olv-visible');
     appTransientLane().claim(this.touchHint, () => {
       if (this._touchTimer !== null) clearTimeout(this._touchTimer);
-      this._touchTimer = window.setTimeout(() => this.hideTouchHint(), FIRST_USE_HINT_MS);
+      this._touchTimer = window.setTimeout(() => this._hideTouchHintWhenIdle(), FIRST_USE_HINT_MS);
     }, {
       onBack: () => {
         if (this._touchTimer !== null) clearTimeout(this._touchTimer);
@@ -747,11 +755,21 @@ export class NavBar {
   private _yieldTouchHint(): void {
     if (this._touchYieldTimer !== null) return;
     if (!this.touchHint.classList.contains('olv-visible')) return;
-    this._touchYieldTimer = window.setTimeout(() => this.hideTouchHint(), TOUCH_HINT_YIELD_MS);
+    this._touchYieldTimer = window.setTimeout(() => this._hideTouchHintWhenIdle(), TOUCH_HINT_YIELD_MS);
+  }
+
+  /** A timed hide: waits while keyboard focus is on the hint's Dismiss button. */
+  private _hideTouchHintWhenIdle(): void {
+    this._touchTimer = null;
+    this._touchYieldTimer = null;
+    this._cancelTouchHide();
+    this._cancelTouchHide = hideWhenFocusLeaves(this.touchHint, () => this.hideTouchHint());
   }
 
   /** Dismiss the touch-gesture hint. */
   hideTouchHint(): void {
+    this._cancelTouchHide();
+    this._cancelTouchHide = () => {};
     if (this._touchTimer !== null) {
       clearTimeout(this._touchTimer);
       this._touchTimer = null;
@@ -760,8 +778,24 @@ export class NavBar {
       clearTimeout(this._touchYieldTimer);
       this._touchYieldTimer = null;
     }
+    // Focus on the hint moves to the navigation card before the hint goes inert.
+    const focused = typeof document !== 'undefined' ? document.activeElement : null;
+    const hadFocus = !!focused && typeof this.touchHint.contains === 'function' && this.touchHint.contains(focused);
     this.touchHint.classList.remove('olv-visible', 'olv-first-hint');
     appTransientLane().release(this.touchHint);
+    this.touchHint.inert = true;
+    if (hadFocus) this._focusNavCard();
+  }
+
+  /** Focus the first shown button of the navigation card, if any. */
+  private _focusNavCard(): void {
+    const buttons = this.element.querySelectorAll?.<HTMLButtonElement>('button') ?? [];
+    for (const b of buttons) {
+      if (typeof b.getClientRects === 'function' && b.getClientRects().length > 0) {
+        b.focus();
+        return;
+      }
+    }
   }
 
   /** Open or close the "More" axis-view disclosure. Never persisted. */

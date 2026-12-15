@@ -18,6 +18,7 @@ import {
   type LayerCompatibility,
 } from '../model/layerCompatibility';
 import { openConfirm } from './Modal';
+import { savedViewRow, type SavedViewRow } from './savedViewRow';
 import { announcePolite } from './politeAnnounce';
 import { DatasetIntelligenceCard } from './DatasetIntelligenceCard';
 import {
@@ -699,6 +700,8 @@ export class Inspector {
   private readonly _detailMode: DetailModeController;
   private readonly _renderingSection!: HTMLElement;
   private readonly _viewList = el('div', { className: 'olv-views' });
+  /** The saved-view rows on screen, in list order. */
+  private _viewRows: SavedViewRow[] = [];
   /** Session-stats body — rebuilt lazily when the details section opens. */
   private readonly _sessionStatsBody: HTMLElement;
   /** Dataset Intelligence card — surfaced under the title, above Layers. */
@@ -1538,6 +1541,8 @@ export class Inspector {
     const visible = el('input', { type: 'checkbox', title: 'Show or hide this scan' });
     visible.type = 'checkbox';
     visible.checked = true;
+    // The wrapping label holds only the box, so the box carries its own name.
+    visible.setAttribute('aria-label', `Show ${name}`);
     visible.addEventListener('change', () => {
       this._cb.onToggleVisible(id, visible.checked);
       // A row click changes what its group header rolls up to, so re-read the
@@ -2462,53 +2467,33 @@ export class Inspector {
   }
 
   /**
-   * Render the saved-view list — one row per stored viewpoint, each with an
+   * Render the saved-view list: one row per stored viewpoint, each with an
    * editable name, a Go button that flies the camera there, and a delete `×`.
+   * A list of the same length (a rename) updates the rows in place, so the
+   * button under the pointer stays the one the user is clicking.
    */
   setViews(names: string[]): void {
+    if (names.length > 0 && names.length === this._viewRows.length) {
+      names.forEach((name, index) => this._viewRows[index]!.setName(name));
+      return;
+    }
     this._viewList.replaceChildren();
+    this._viewRows = [];
     if (names.length === 0) {
       this._showViewsPlaceholder();
       return;
     }
     names.forEach((name, index) => {
-      const nameInput = el('input', {
-        className: 'olv-view-name',
-        type: 'text',
-        title: 'Rename this saved view',
+      const row = savedViewRow(name, {
+        rename: (next) => {
+          row.setName(next); // in place first: no rebuild under the pointer
+          this._cb.onRenameView(index, next);
+        },
+        apply: () => this._cb.onApplyView(index),
+        remove: () => this._cb.onDeleteView(index),
       });
-      nameInput.value = name;
-      nameInput.maxLength = 60;
-      const commit = (): void => {
-        const next = nameInput.value.trim();
-        if (next && next !== name) this._cb.onRenameView(index, next);
-        else nameInput.value = name;
-      };
-      nameInput.addEventListener('change', commit);
-      nameInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') nameInput.blur();
-        else if (e.key === 'Escape') {
-          nameInput.value = name;
-          nameInput.blur();
-        }
-      });
-
-      const go = el('button', {
-        className: 'olv-view-go',
-        text: 'Go',
-        title: `Glide the camera back to ${name}`,
-        ariaLabel: `Go to ${name}`,
-      });
-      go.addEventListener('click', () => this._cb.onApplyView(index));
-
-      const del = el('button', {
-        className: 'olv-layer-x',
-        text: '×',
-        title: `Delete ${name}`,
-        ariaLabel: `Delete ${name}`,
-      });
-      del.addEventListener('click', () => this._cb.onDeleteView(index));
-      this._viewList.append(el('div', { className: 'olv-view-row' }, [nameInput, go, del]));
+      this._viewRows.push(row);
+      this._viewList.append(row.element);
     });
   }
 
@@ -2544,6 +2529,7 @@ export class Inspector {
   }
 
   private _showViewsPlaceholder(): void {
+    this._viewRows = [];
     this._viewList.replaceChildren(
       el('div', { className: 'olv-report-empty', text: 'No saved views yet. Save the current camera to return to it later.' }),
     );

@@ -102,6 +102,17 @@ export interface KeyBinding<Deps> {
   actionIds?: readonly string[];
   /** One line for Help when the key is not an action. */
   help?: string;
+  /**
+   * Runs while a modal dialog is open. Every other binding is skipped then,
+   * and the key is left to the dialog (typing, Tab, buttons).
+   */
+  allowInDialog?: boolean;
+}
+
+/** Options for the dispatcher. */
+export interface KeyDispatchOptions {
+  /** Whether a modal dialog is open. Omitted = never. */
+  readonly dialogOpen?: () => boolean;
 }
 
 /** A key as Help and the sheet describe it, projected from the table. */
@@ -149,8 +160,9 @@ export function matchesKey(m: KeyMatch, e: KeyEventLike): boolean {
 export function installKeyDispatch<Deps>(
   bindings: ReadonlyArray<KeyBinding<Deps>>,
   deps: Deps,
+  options: KeyDispatchOptions = {},
 ): () => void {
-  const onKeyDown = createKeyDispatcher(bindings, deps);
+  const onKeyDown = createKeyDispatcher(bindings, deps, options);
   window.addEventListener('keydown', onKeyDown);
   return () => window.removeEventListener('keydown', onKeyDown);
 }
@@ -163,6 +175,7 @@ export function installKeyDispatch<Deps>(
 export function createKeyDispatcher<Deps>(
   bindings: ReadonlyArray<KeyBinding<Deps>>,
   deps: Deps,
+  options: KeyDispatchOptions = {},
 ): (e: KeyboardEvent) => void {
   const ordered = bindings
     .filter((b) => !b.reservedOnly)
@@ -171,12 +184,16 @@ export function createKeyDispatcher<Deps>(
 
   return (e: KeyboardEvent): void => {
     if (e.defaultPrevented) return;
+    // An open dialog owns the keyboard: only bindings marked for dialogs run,
+    // and the rest of the keys keep their native behaviour inside the dialog.
+    const inDialog = options.dialogOpen?.() === true;
     const state: KeyDispatchState = {
       isTyping: isTypingTarget(),
       isEditable: isEditableTarget(e.target),
     };
     const ctx = { ...(deps as object), ...state } as KeyContext<Deps>;
     for (const b of ordered) {
+      if (inDialog && b.allowInDialog !== true) continue;
       if (!matchesKey(b.match, e)) continue;
       if (b.when && !b.when(ctx, e)) continue;
       const consumed = b.run(ctx, e);
@@ -185,7 +202,18 @@ export function createKeyDispatcher<Deps>(
         return;
       }
     }
+    // Outside a text field the browser's own undo, redo and Backspace move
+    // focus out of the dialog (WebKit) or leave the page; hold them.
+    if (inDialog && !state.isEditable && isNativeEditKey(e)) e.preventDefault();
   };
+}
+
+/** Backspace, or undo / redo with Ctrl or Cmd. */
+function isNativeEditKey(e: KeyboardEvent): boolean {
+  if (e.key === 'Backspace') return true;
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+  const k = e.key.toLowerCase();
+  return k === 'z' || k === 'y';
 }
 
 /** A canonical, order-independent signature for a `KeyMatch`. */
@@ -353,6 +381,34 @@ export interface KeyBindingDeps {
   toolMode?: () => string;
 }
 
+/** Elements whose own Space press means something (press, toggle, type, scroll). */
+const SPACE_OWNERS = 'button, a, summary, input, select, textarea, [role], [tabindex], [contenteditable]';
+
+/**
+ * Whether a Space press on `target` may hold the camera: the 3-D canvas or a
+ * plain workspace target (the page body), never a control or anything inside one.
+ */
+export function spaceHoldTarget(target: EventTarget | null): boolean {
+  const t = target as (Element & { isContentEditable?: boolean }) | null;
+  if (!t || typeof t.closest !== 'function') return true;
+  if (t.tagName === 'CANVAS') return true;
+  if (t.isContentEditable === true) return false;
+  return t.closest(SPACE_OWNERS) === null;
+}
+
+/** Set while a Space press has paused the active tool, until its release. */
+let spacePausedTool = false;
+
+/**
+ * End a Space hold on release. Returns true only when the matching press
+ * paused the tool, so a Space released on a button resumes nothing.
+ */
+export function endSpaceHold(): boolean {
+  const paused = spacePausedTool;
+  spacePausedTool = false;
+  return paused;
+}
+
 /** A focused control that accepts no typed text: a select, checkbox or radio. */
 function takesNoText(target: EventTarget | null): boolean {
   const t = target as { tagName?: string; type?: string } | null;
@@ -390,11 +446,17 @@ export function buildViewerKeyBindings(
       contextTag: 'tool-active',
       displayKeys: 'Space (hold)',
       // The armed lasso pauses too: its pill has Move view, as the modal tools' pills do.
-      when: (ctx) => !ctx.isEditable && (ctx.isToolActive() || deps.toolMode?.() === 'lasso'),
+      // Only on the canvas or the bare workspace: Space on a focused button,
+      // link, field or widget keeps its own meaning (Save saves once).
+      when: (ctx, e) => !ctx.isEditable && spaceHoldTarget(e.target)
+        && (ctx.isToolActive() || deps.toolMode?.() === 'lasso'),
       run: (_ctx, e) => {
         // Always consumes while a tool is active — even on auto-repeat — so the
         // page never scrolls; only the leading press pauses the tool.
-        if (!e.repeat) deps.setToolPaused(true);
+        if (!e.repeat) {
+          deps.setToolPaused(true);
+          spacePausedTool = true;
+        }
         return true;
       },
     },
@@ -422,6 +484,7 @@ export function buildViewerKeyBindings(
       priority: 120,
       contextTag: 'global',
       displayKeys: 'Esc',
+      allowInDialog: true,
       // The original handler never called preventDefault on Escape.
       preventDefault: false,
       // A focused select, checkbox or radio would otherwise trap Esc while the
@@ -492,6 +555,8 @@ export function buildViewerKeyBindings(
       priority: 300,
       contextTag: 'global',
       displayKeys: '⌘K / Ctrl+K',
+      // Toggles: closes the open palette, and never opens over another dialog.
+      allowInDialog: true,
       run: () => {
         deps.openCommandPalette();
         return true;
@@ -505,6 +570,8 @@ export function buildViewerKeyBindings(
       priority: 400,
       contextTag: 'global',
       displayKeys: '?',
+      // Toggles: closes the open sheet, and never opens over another dialog.
+      allowInDialog: true,
       when: (_ctx, e) => !targetIsField(e),
       run: () => {
         deps.toggleShortcutSheet();
@@ -619,10 +686,10 @@ export function buildViewerKeyBindings(
       contextTag: 'global',
       displayKeys: 'V',
       when: (ctx) => !ctx.isTyping,
-      run: () => {
+      run: (_ctx, e) => {
         const h = deps.globalActions();
         if (!h) return false;
-        h.onSaveView();
+        if (!e.repeat) h.onSaveView(); // a held key saves one view
         return true;
       },
     },

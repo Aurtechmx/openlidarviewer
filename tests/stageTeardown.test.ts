@@ -87,6 +87,7 @@ function makeNode(tag: string): NodeStub {
     },
     setAttribute: (name: string, value: string) => void (attrs[name] = value),
     getAttribute: (name: string) => attrs[name] ?? null,
+    removeAttribute: (name: string) => void delete attrs[name],
     append: (...kids: unknown[]) => {
       for (const k of kids) if (typeof k === 'object' && k !== null) children.push(k as NodeStub);
     },
@@ -254,5 +255,17 @@ describe('Stage teardown', () => {
     expect(buttons.every((b) => b.title === '')).toBe(true);
     stage.showEmptyState();
     expect(buttons.map((b) => b.title)).toEqual(titles);
+  });
+
+  it('keeps one main landmark: the start screen, then the stage', () => {
+    const empty = byClass('olv-empty')[0]!;
+    expect(empty.attrs.role).toBe('main');
+    expect(stage.root.getAttribute('role')).toBeNull();
+    stage.hideEmptyState();
+    expect(empty.attrs.role).toBeUndefined();
+    expect(stage.root.getAttribute('role')).toBe('main');
+    stage.showEmptyState();
+    expect(empty.attrs.role).toBe('main');
+    expect(stage.root.getAttribute('role')).toBeNull();
   });
 });

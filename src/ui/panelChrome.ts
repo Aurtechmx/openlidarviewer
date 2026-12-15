@@ -10,7 +10,7 @@
 import { el } from './dom';
 import { applyClassicScrollbarClass } from './classicScrollbars';
 import { storageGet, storageSet } from './safeStorage';
-import { appTransientLane } from './transientLane';
+import { appTransientLane, hideWhenFocusLeaves } from './transientLane';
 
 /** Below 1024 px the side rails leave no free centre for an unrequested panel. */
 export function narrowStage(): boolean {
@@ -416,14 +416,23 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
   let root: HTMLElement | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let offersAction = false;
+  // A hide waiting for keyboard focus to leave the toast.
+  let cancelHide: () => void = () => {};
+  // A hidden toast is inert: its buttons leave the tab order and Enter cannot
+  // run an expired action.
+  const hide = (shown: HTMLElement): void => {
+    shown.classList.remove('olv-visible');
+    appTransientLane().release(shown);
+    shown.inert = true;
+  };
   return {
     dismissSuggestion() {
       if (!offersAction || root === null || !root.classList.contains('olv-visible')) return;
       if (timer !== null) clearTimeout(timer);
       timer = null;
+      cancelHide();
       offersAction = false;
-      root.classList.remove('olv-visible');
-      appTransientLane().release(root);
+      hide(root);
     },
     show(message, action) {
       present(message, action, false);
@@ -435,6 +444,8 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
 
   function present(message: string, action: ToastAction | readonly ToastAction[] | undefined, first: boolean): void {
     if (timer !== null) clearTimeout(timer);
+    cancelHide();
+    cancelHide = () => {};
     const actions: readonly ToastAction[] = action === undefined ? [] : 'label' in action ? [action] : action;
     offersAction = actions.length > 0;
     if (root === null) {
@@ -445,6 +456,9 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
       root.setAttribute('aria-live', 'polite');
       host().append(root);
     }
+    // Not inert before the new text goes in, so the live region announces it.
+    root.inert = false;
+    const owner = root;
     root.replaceChildren(el('span', { className: 'olv-lasso-toast-msg', text: message }));
     const named = actions.some((a) => a.primary);
     for (const a of actions) {
@@ -452,6 +466,8 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
       const btn = el('button', { className: `olv-lasso-toast-action${role}`, text: a.label, tip: a.label });
       btn.type = 'button';
       btn.addEventListener('click', () => {
+        // An expired toast never runs its action.
+        if (owner.inert || !owner.classList.contains('olv-visible')) return;
         btn.blur();
         a.onClick();
       });
@@ -465,8 +481,8 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
       if (timer !== null) clearTimeout(timer);
       liftAboveNavbar(shown);
       timer = setTimeout(() => {
-        shown.classList.remove('olv-visible');
-        appTransientLane().release(shown);
+        timer = null;
+        cancelHide = hideWhenFocusLeaves(shown, () => hide(shown));
       }, actions.length > 0 ? 8000 : 6000);
     }, {
       // A tool hint the user asked for takes the front; a passive notice

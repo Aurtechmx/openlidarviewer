@@ -14,6 +14,8 @@ import {
   rankActions,
   type Action,
 } from '../src/ui/actionRegistry';
+import { CommandPalette } from '../src/ui/CommandPalette';
+import { FakeEl, installLiveFakeDom } from './helpers/liveFakeDom';
 
 const NOOP = (): void => {};
 
@@ -241,5 +243,81 @@ describe('a palette run that returns a promise', () => {
     } finally {
       process.off('unhandledRejection', on);
     }
+  });
+});
+
+describe('rankActions: a title typed in full, then runnable rows', () => {
+  const list = [
+    action('goto.measure', 'Go to Measure', 'Go to'),
+    action('tool.measure', 'Measure', 'Tools'),
+    action('goto.contour-studio', 'Go to Contour Studio', 'Go to', { unavailable: 'Open a scan first.' }),
+    action('goto.contours', 'Go to Contours', 'Go to'),
+    action('a.off', 'Clip slab', 'Tools', { unavailable: 'Open a scan first.' }),
+    action('a.on', 'Clip plane', 'Tools'),
+  ];
+
+  it('puts the action whose whole title is the query first', () => {
+    expect(rankActions('Measure', list)[0]!.action.id).toBe('tool.measure');
+    expect(rankActions('  measure ', list)[0]!.action.id).toBe('tool.measure');
+    expect(rankActions('Go to Contours', list)[0]!.action.id).toBe('goto.contours');
+    expect(rankActions('go  to   contours', list)[0]!.action.id).toBe('goto.contours');
+  });
+
+  it('among equal scores lists a runnable action before a disabled one', () => {
+    const ranked = rankActions('clip', list).map((r) => r.action.id);
+    expect(ranked.indexOf('a.on')).toBeLessThan(ranked.indexOf('a.off'));
+  });
+
+  it('keeps the fuzzy order for a partial query', () => {
+    expect(rankActions('meas', list).map((r) => r.action.id)).toEqual(['tool.measure', 'goto.measure']);
+  });
+});
+
+describe('CommandPalette: a new query starts at the top of the list', () => {
+  type Row = FakeEl & { scrollTop?: number };
+  const many = Array.from({ length: 40 }, (_, i) => action(`a.${i}`, `Command ${i}`, i < 20 ? 'One' : 'Two'));
+  const target = action('view.save', 'Save current view', 'Views');
+
+  function open(): {
+    palette: CommandPalette;
+    read: { _input: FakeEl & { value: string }; _list: Row; _selected: number; _ranked: Array<{ action: Action }>; _refresh(): void; _handleKey(e: unknown): void };
+    revealed: string[];
+  } {
+    installLiveFakeDom();
+    const revealed: string[] = [];
+    (FakeEl.prototype as unknown as { scrollIntoView: () => void }).scrollIntoView = function (this: FakeEl) { revealed.push(this.id); };
+    const palette = new CommandPalette();
+    palette.setActions([...many, target]);
+    const read = palette as unknown as ReturnType<typeof open>['read'];
+    (palette as unknown as { _open: boolean })._open = true;
+    read._input.value = '';
+    read._refresh();
+    return { palette, read, revealed };
+  }
+
+  it('resets the scroll and reveals the selected best match when the query changes', () => {
+    const { read, revealed } = open();
+    for (let i = 0; i < 25; i++) read._handleKey({ key: 'ArrowDown', preventDefault: () => {} });
+    read._list.scrollTop = 1068;
+    read._input.value = 'save view';
+    read._input.fire('input');
+    expect(read._selected).toBe(0);
+    expect(read._ranked[0]!.action.id).toBe('view.save');
+    expect(read._list.scrollTop).toBe(0);
+    expect(read._input.getAttribute('aria-activedescendant')).toBe('olv-palette-opt-0');
+    const active = read._list.querySelectorAll('.olv-palette-row-active');
+    expect(active.map((r) => r.id)).toEqual(['olv-palette-opt-0']);
+    expect(revealed.at(-1)).toBe('olv-palette-opt-0');
+  });
+
+  it('keeps the selected command when the actions refresh under the same query', () => {
+    const { palette, read } = open();
+    for (let i = 0; i < 3; i++) read._handleKey({ key: 'ArrowDown', preventDefault: () => {} });
+    const chosen = read._ranked[read._selected]!.action.id;
+    read._list.scrollTop = 120;
+    palette.setActions([action('a.new', 'A new command', 'One'), ...many, target]);
+    expect(read._ranked[read._selected]!.action.id).toBe(chosen);
+    expect(read._list.scrollTop).toBe(120);
+    expect(read._input.getAttribute('aria-activedescendant')).toBe(`olv-palette-opt-${read._selected}`);
   });
 });

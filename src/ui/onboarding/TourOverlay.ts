@@ -27,7 +27,6 @@
  * `<mark>` elements, not raw selection-blue text.
  */
 
-import { clamp } from '../../numeric';
 import { el } from '../dom';
 import { wireDialogA11y, type DialogA11yHandle } from '../Modal';
 import {
@@ -283,9 +282,10 @@ export class TourOverlay {
       this._spotlight.setAttribute('y', '0');
       this._spotlight.setAttribute('width', '0');
       this._spotlight.setAttribute('height', '0');
-      this._card.style.left = `${Math.round((vw - cardW) / 2)}px`;
-      this._card.style.top = `${Math.round((vh - 200) / 2)}px`;
       this._card.classList.remove('olv-hidden');
+      const cardH = this._measureCardHeight();
+      this._card.style.left = `${Math.round((vw - cardW) / 2)}px`;
+      this._card.style.top = `${Math.round(Math.max(8, (vh - cardH) / 2))}px`;
       return;
     }
 
@@ -300,38 +300,75 @@ export class TourOverlay {
     this._spotlight.setAttribute('width', `${sw}`);
     this._spotlight.setAttribute('height', `${sh}`);
 
-    // Card placement — keep it inside the viewport, prefer the
-    // requested side, fall back to the opposite when there isn't
-    // room.
-    const cardH = 200;
-    const gap = 16;
-    let cx = sx + sw / 2 - cardW / 2;
-    let cy = sy + sh + gap;
-    switch (step.placement) {
-      case 'top':
-        cy = sy - cardH - gap;
-        break;
-      case 'bottom':
-        cy = sy + sh + gap;
-        break;
-      case 'left':
-        cx = sx - cardW - gap;
-        cy = sy + sh / 2 - cardH / 2;
-        break;
-      case 'right':
-        cx = sx + sw + gap;
-        cy = sy + sh / 2 - cardH / 2;
-        break;
-      case 'center':
-        cx = (vw - cardW) / 2;
-        cy = (vh - cardH) / 2;
-        break;
-    }
-    // Clamp into the viewport.
-    cx = clamp(cx, 8, vw - cardW - 8);
-    cy = clamp(cy, 8, vh - cardH - 8);
-    this._card.style.left = `${cx}px`;
-    this._card.style.top = `${cy}px`;
+    // Card placement: measured after this step's copy is in, kept inside the
+    // viewport, on the requested side or the opposite one when it fits better.
     this._card.classList.remove('olv-hidden');
+    const { left, top } = placeTourCard({
+      vw, vh, cardW, cardH: this._measureCardHeight(),
+      spot: { x: sx, y: sy, w: sw, h: sh },
+      placement: step.placement,
+    });
+    this._card.style.left = `${left}px`;
+    this._card.style.top = `${top}px`;
+  }
+
+  /** The card's rendered height; 200 px where nothing is laid out (tests). */
+  private _measureCardHeight(): number {
+    const h = this._card.offsetHeight;
+    return typeof h === 'number' && h > 0 ? h : 200;
   }
 }
+
+/** Inputs for {@link placeTourCard}. */
+export interface TourCardPlacementInput {
+  readonly vw: number;
+  readonly vh: number;
+  readonly cardW: number;
+  readonly cardH: number;
+  /** The spotlight rectangle around the step's target. */
+  readonly spot: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
+  readonly placement?: TourStep['placement'];
+}
+
+/**
+ * Where the tour card goes: the requested side of the spotlight, flipped to
+ * the other side when it would run off screen there and fits better there,
+ * then clamped so the whole card, Next and Skip included, stays on screen.
+ */
+export function placeTourCard(i: TourCardPlacementInput): { left: number; top: number } {
+  const { vw, vh, cardW, cardH, spot } = i;
+  const gap = 16;
+  const margin = 8;
+  const below = spot.y + spot.h + gap;
+  const above = spot.y - cardH - gap;
+  const fitsBelow = below + cardH <= vh - margin;
+  const fitsAbove = above >= margin;
+  let cx = spot.x + spot.w / 2 - cardW / 2;
+  let cy = below;
+  switch (i.placement) {
+    case 'top':
+      cy = fitsAbove || !fitsBelow ? above : below;
+      break;
+    case 'left':
+      cx = spot.x - cardW - gap;
+      cy = spot.y + spot.h / 2 - cardH / 2;
+      break;
+    case 'right':
+      cx = spot.x + spot.w + gap;
+      cy = spot.y + spot.h / 2 - cardH / 2;
+      break;
+    case 'center':
+      cx = (vw - cardW) / 2;
+      cy = (vh - cardH) / 2;
+      break;
+    default: // 'bottom' and unset
+      cy = fitsBelow || !fitsAbove ? below : above;
+      break;
+  }
+  // Clamp into the viewport. A card taller than the viewport is capped by its
+  // CSS max-height, so the top edge wins and the body scrolls.
+  cx = Math.max(margin, Math.min(cx, vw - cardW - margin));
+  cy = Math.max(margin, Math.min(cy, vh - cardH - margin));
+  return { left: cx, top: cy };
+}
+
