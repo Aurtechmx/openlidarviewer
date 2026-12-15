@@ -76,11 +76,12 @@ export interface CivilProfileStats {
  * `count === undefined` is treated as covered-if-finite ON PURPOSE. A
  * measurement from a pre-v0.4.5 session predates stored counts; those series
  * never carried a count, so a missing count must not retroactively blank a
- * station that a covered old session already read. Only an explicit `0` — a
- * count the sampler actually wrote — marks a gap.
+ * station that a covered old session already read. A count that is present
+ * must be above 0 for the station to be covered; 0, a negative or NaN count
+ * marks a gap.
  */
 export function profileSampleCovered(sample: ProfileChartSample): boolean {
-  return Number.isFinite(sample.height) && sample.count !== 0;
+  return Number.isFinite(sample.height) && (sample.count === undefined || sample.count > 0);
 }
 
 /** Compute the civil statistics for a profile sample series. */

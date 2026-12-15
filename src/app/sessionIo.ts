@@ -1199,6 +1199,8 @@ export async function importSession(
       // session it would have described is already restored.
     }
     const crsNote = crsNotice?.text ?? '';
+    // Items the reader could not restore, one sentence each.
+    const loadNote = (session.loadNotes ?? []).map((n) => ` ${n}`).join('');
     if (wantFile && !haveCloud) {
       // The text names the scan and says it can be opened, not only dropped:
       // a phone cannot drop a file. "Open scan" opens the same picker the
@@ -1210,14 +1212,14 @@ export async function importSession(
       // button even when the coordinate system action stands before it.
       const pick: ToastAction | undefined = deps.openScanPicker ? { label: OPEN_SCAN, onClick: deps.openScanPicker, primary: true } : undefined;
       const actions = [crsNotice?.action, pick].filter((a): a is ToastAction => a !== undefined);
-      deps.showToast(`${base}${crsNote}${manifestSuffix}`, actions.length > 0 ? actions : undefined);
+      deps.showToast(`${base}${crsNote}${loadNote}${manifestSuffix}`, actions.length > 0 ? actions : undefined);
     } else if (lead) {
-      const text = `${lead}${crsNote}${frameNote}${axisNote}${refusedNote}${classNote}${appliedNote}${manifestSuffix}`;
+      const text = `${lead}${crsNote}${frameNote}${axisNote}${refusedNote}${loadNote}${classNote}${appliedNote}${manifestSuffix}`;
       if (crsNotice) deps.showToast(text, crsNotice.action); else deps.showToast(text);
     } else {
       const text =
         `Session restored: ${restored} item${restored === 1 ? '' : 's'} ` +
-        `(measurements, annotations, views).${crsNote}${frameNote}${axisNote}${refusedNote}${classNote}${appliedNote}${manifestSuffix}`;
+        `(measurements, annotations, views).${crsNote}${frameNote}${axisNote}${refusedNote}${loadNote}${classNote}${appliedNote}${manifestSuffix}`;
       if (crsNotice) deps.showToast(text, crsNotice.action); else deps.showToast(text);
     }
   } catch (err) {
