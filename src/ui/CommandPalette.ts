@@ -53,6 +53,8 @@ export class CommandPalette {
   private _ranked: RankedAction[] = [];
   /** Index into `_ranked` of the currently-highlighted row, or -1. */
   private _selected = -1;
+  /** The query the list was last ranked for; null forces a fresh list. */
+  private _query: string | null = null;
   /** Whether the palette is open. */
   private _open = false;
   /** Escape-anywhere + Tab-trap + focus-restore, wired for the life of one open(). */
@@ -144,6 +146,7 @@ export class CommandPalette {
     this.element.classList.remove('olv-hidden');
     this._input.setAttribute('aria-expanded', 'true');
     this._input.value = '';
+    this._query = null; // a fresh open starts at the top of the list
     this._refresh();
     // Wired before the deferred focus below, so it captures the trigger
     // (not the search input) as the element to restore focus to on close.
@@ -176,11 +179,29 @@ export class CommandPalette {
   /** Re-rank the action list against the current input and re-render. */
   private _refresh(): void {
     const query = this._input.value;
+    // A new query starts at the best match at the top of the list. A refresh
+    // for the same query (new actions handed in) keeps the selected command.
+    const sameQuery = query === this._query;
+    const keepId = sameQuery ? this._ranked[this._selected]?.action.id : undefined;
+    this._query = query;
     // In painted order: rows are grouped by section, and a row's index must name the command it shows.
     const listed = [...this._actions, ...this._extra].filter((a) => query.trim() !== '' || !a.searchOnly);
     this._ranked = groupBySection(rankActions(query, listed)).flatMap((g) => g.rows);
-    this._selected = this._ranked.length > 0 ? 0 : -1;
+    const kept = keepId === undefined ? -1 : this._ranked.findIndex((r) => r.action.id === keepId);
+    if (kept >= 0) this._selected = kept;
+    else this._selected = this._ranked.length > 0 ? 0 : -1;
+    const scrollTop = this._list.scrollTop;
     this._render();
+    // The rebuilt list keeps its old scroll offset, so a new query scrolls back
+    // to the top and the row Enter runs is the row on screen.
+    this._list.scrollTop = kept >= 0 ? scrollTop : 0;
+    this._revealSelected();
+  }
+
+  /** Scroll the highlighted row into view inside the list. */
+  private _revealSelected(): void {
+    const row = this._list.querySelectorAll<HTMLElement>('.olv-palette-row')[this._selected];
+    row?.scrollIntoView?.({ block: 'nearest' });
   }
 
   /** Repaint the list from `_ranked` + `_selected`. */
@@ -271,7 +292,7 @@ export class CommandPalette {
     // Scroll the active row into view if it's outside the viewport.
     const active = rows[this._selected];
     if (active) {
-      active.scrollIntoView({ block: 'nearest' });
+      active.scrollIntoView?.({ block: 'nearest' });
       this._input.setAttribute('aria-activedescendant', active.id);
     } else {
       this._input.removeAttribute('aria-activedescendant');

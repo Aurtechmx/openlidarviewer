@@ -29,7 +29,9 @@ describe('measurement kinds in the palette', () => {
 
   it('keeps the other rows reachable, with titles of their own', () => {
     expect(rankActions('measure', all)[0]!.action.id).toBe('tool.measure');
-    expect(rankActions('lasso', all)[0]!.action.id).toBe('tool.lasso-volume');
+    expect(rankActions('lasso volume', all)[0]!.action.id).toBe('tool.lasso-volume');
+    // With no scan Lasso volume is disabled, so the runnable lasso row leads.
+    expect(rankActions('lasso', all).slice(0, 2).map((r) => r.action.id)).toEqual(['tool.lasso-selection-basis', 'tool.lasso-volume']);
     expect(rankActions('profile workbench', all)[0]!.action.id).toBe(goTo.id);
     const titles = all.map((a) => a.title);
     expect(titles.filter((t) => t.endsWith(' measurement'))).toHaveLength(9);

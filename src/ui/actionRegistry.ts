@@ -18,6 +18,8 @@
  *        - word-start matches                            (medium)
  *        - subsequence matches anywhere                  (low)
  *        - matches in keywords / section                 (lowest)
+ *      A query equal to a whole title puts that action first, and
+ *      among equal scores a runnable action comes before a disabled one.
  *      An empty query returns every action ranked by their declared
  *      section order — useful for "open the palette and browse."
  *
@@ -169,16 +171,26 @@ export function rankActions(
   query: string,
   actions: readonly Action[],
 ): RankedAction[] {
-  const trimmed = query.trim();
-  const ranked: RankedAction[] = [];
+  const trimmed = query.trim().replace(/\s+/g, ' ');
+  const wanted = normalizeTitle(trimmed);
+  const ranked: Array<RankedAction & { exact: boolean }> = [];
   for (const action of actions) {
     const score = scoreAction(trimmed, action);
-    if (score > 0) ranked.push({ action, score });
+    if (score > 0) ranked.push({ action, score, exact: wanted !== '' && normalizeTitle(action.title) === wanted });
   }
-  // Highest score first; equal scores preserve input order (V8,
-  // JavaScriptCore and SpiderMonkey all use stable sort).
-  ranked.sort((a, b) => b.score - a.score);
-  return ranked;
+  // A title typed in full comes first. Then highest score, then a command
+  // that can run now before one that cannot; equal rows keep input order
+  // (V8, JavaScriptCore and SpiderMonkey all use stable sort).
+  ranked.sort((a, b) =>
+    Number(b.exact) - Number(a.exact)
+    || b.score - a.score
+    || Number(a.action.unavailable !== undefined) - Number(b.action.unavailable !== undefined));
+  return ranked.map(({ action, score }) => ({ action, score }));
+}
+
+/** A title or query compared without case or extra spaces. */
+export function normalizeTitle(text: string): string {
+  return text.trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
 // ── registry helpers ───────────────────────────────────────────────

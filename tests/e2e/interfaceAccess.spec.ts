@@ -233,4 +233,32 @@ test.describe('keyboard', () => {
     await page.waitForTimeout(300);
     await expect(page.locator('.olv-view-row')).toHaveCount(1);
   });
+
+  test('the palette runs the row it shows after a filter, and an exact title comes first', async ({ page }) => {
+    await openScan(page);
+    await page.keyboard.press(`${MOD}+k`);
+    const input = page.getByRole('combobox', { name: 'Search commands' });
+    await expect(input).toBeFocused();
+    for (let i = 0; i < 25; i++) await page.keyboard.press('ArrowDown');
+    await page.keyboard.type('save view');
+    const state = await page.evaluate(() => {
+      const list = document.querySelector('.olv-palette-list')!.getBoundingClientRect();
+      const active = document.querySelector('.olv-palette-row-active')!;
+      const r = active.getBoundingClientRect();
+      return {
+        visible: r.top >= list.top - 1 && r.bottom <= list.bottom + 1,
+        id: active.id,
+        activedescendant: document.querySelector('.olv-palette-input')!.getAttribute('aria-activedescendant'),
+        title: active.querySelector('.olv-palette-row-title')!.textContent,
+      };
+    });
+    expect(state.visible).toBe(true);
+    expect(state.activedescendant).toBe(state.id);
+    expect(state.title).toBe('Save current view');
+
+    for (const typed of ['Measure', 'Annotate', 'Clip box', 'Go to Contours']) {
+      await input.fill(typed);
+      await expect(page.locator('.olv-palette-row-active .olv-palette-row-title')).toHaveText(typed);
+    }
+  });
 });
