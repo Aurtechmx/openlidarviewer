@@ -60,7 +60,7 @@ Swiss tile is under the swisstopo free geodata terms.
 ## What the picker does not do
 
 - No global coverage. The coordinate search covers US 3DEP COPC only; for
-  anything else, paste a `.copc.laz` or `ept.json` URL into the field above the
+  anything else, paste a `.copc.laz` or `ept.json` URL into the field below the
   picker.
 - No OpenLiDARViewer server and no proxy: every request goes straight to a public
   data source, so a catalog that blocks browser requests cannot be reached.

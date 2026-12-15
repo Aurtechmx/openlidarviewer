@@ -16,7 +16,7 @@
  * every bbox we tested. Rather than ship a feature that always returns
  * "0 COPC tiles," the picker carries a curated list of direct URLs that
  * actually work. Power users can paste their own COPC URL into the
- * dedicated URL field above this picker.
+ * dedicated URL field below this picker.
  *
  * Provenance
  * ──────────

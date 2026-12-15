@@ -31,7 +31,7 @@
  * (URLs we have verified, so first-time users see streaming work on the
  * first click) and a coordinate search against Planetary Computer for
  * the US case. Power users paste their own COPC URL into the dedicated
- * field above the picker.
+ * field below the picker.
  *
  * Privacy contract
  * ────────────────
@@ -74,7 +74,7 @@ import { parseLatLonPair } from './coordinatePair';
  */
 const CATALOG_HINT =
   'Public datasets from USGS 3DEP and European national programmes, with '
-  + 'publisher and licence shown. For your own COPC URL, use the field above.';
+  + 'publisher and licence shown. For your own COPC URL, use the field below.';
 
 /**
  * The curated entry the start screen promotes as its one-click demo.
