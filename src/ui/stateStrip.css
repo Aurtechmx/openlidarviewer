@@ -122,6 +122,17 @@
   }
 }
 
+/* Landscape phone: the dock is a rail down the left edge
+   (99-mobile-gui-refresh.css), so its measured height is not a bottom offset.
+   The strip sits on the sheet head, right of the rail, so it never reaches the
+   header. The toast and the measure bar follow --olv-strip-bottom; the touch
+   hint sits above the strip too. */
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 500px) {
+  :root { --olv-strip-bottom: calc(var(--m-chrome-head-h) + var(--space-xs) + env(safe-area-inset-bottom)); }
+  .olv-state-strip { left: calc(var(--olv-dock-rail-right, 56px) + var(--space-sm)); }
+  body:has(.olv-state-strip:not(.olv-hidden)) .olv-touch-hint { bottom: var(--olv-strip-clear); }
+}
+
 /* Elapsed time (and the estimate left) a host shows beside its busy
    indicator. Written by the strip's busy-task adapter, so it ships here. */
 .olv-busy-wait {

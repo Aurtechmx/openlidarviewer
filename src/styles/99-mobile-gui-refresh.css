@@ -220,6 +220,14 @@
     padding-bottom: var(--space-sm);
   }
 
+  /* The rail's button size and its right edge (left offset, button, padding
+     and border). The scan status strip (stateStrip.css) and the measure
+     toolbar start right of it. */
+  :root {
+    --olv-dock-rail-tool: 44px;
+    --olv-dock-rail-right: calc(var(--space-xs) + env(safe-area-inset-left) + var(--olv-dock-rail-tool) + 2 * var(--space-2xs) + 2px);
+  }
+
   .olv-dock {
     /* Pin both ends of the free band so the rail can never slide under the
        header or under the sheet, then centre the tools in whatever is left. */
@@ -308,7 +316,31 @@
    layout that goes under 44 pt, and only under 380 px of height. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 380px) {
   .olv-dock .olv-tool { width: 40px; min-width: 40px; min-height: 40px; }
+  :root { --olv-dock-rail-tool: 40px; }
   .olv-dock .olv-tool-ico svg { width: 18px; height: 18px; }
+}
+
+/* Landscape phones under 768 px wide stack the measure toolbar as a rail on the
+   left (83-mobile.css). It starts right of the dock rail, and a toast starts
+   right of both. */
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 500px) and (max-width: 767px) {
+  .olv-measure-bar { left: calc(var(--olv-dock-rail-right) + var(--space-sm)); }
+  body:has(.olv-measure-bar:not(.olv-hidden)) .olv-lasso-toast {
+    left: calc(var(--olv-dock-rail-right) + var(--space-sm) + 72px + var(--space-sm));
+  }
+}
+
+/* Landscape phones under 640 px wide: the header holds the mark only, so every
+   header control stays on screen. The word stays in the accessibility tree. */
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 500px) and (max-width: 640px) {
+  .olv-wordmark-text {
+    position: absolute;
+    width: 1px; height: 1px;
+    margin: -1px; padding: 0; border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 
