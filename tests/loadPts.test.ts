@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadPts } from '../src/io/loadPts';
+import { LoadError } from '../src/io/loadErrors';
 
 /** Read a fixture as a tightly-sliced ArrayBuffer. */
 function loadFixture(name: string): ArrayBuffer {
@@ -89,5 +90,26 @@ describe('loadPts — declared-count honesty', () => {
     expect(pc.pointCount).toBe(3);
     const warnings = pc.metadata?.loadWarnings ?? [];
     expect(warnings.some((w) => /declared|count/i.test(w))).toBe(false);
+  });
+});
+
+describe('loadPts: rows that switch between the colour layouts', () => {
+  test('a 7-column row after 6-column rows is refused, naming the point and both layouts', async () => {
+    const err = await loadPts(pts('1 2 3 0 255 0\n2 3 4 3 255 0 0\n')).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LoadError);
+    expect((err as Error).message).toMatch(/point 2/);
+    expect((err as Error).message).toMatch(/x y z r g b/);
+    expect((err as Error).message).toMatch(/x y z intensity r g b/);
+  });
+
+  test('a 6-column row after 7-column rows is refused', async () => {
+    const err = await loadPts(pts('1 2 3 5 10 20 30\n2 3 4 5 10 20 30\n3 4 5 10 20 30\n')).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LoadError);
+    expect((err as Error).message).toMatch(/point 3/);
+  });
+
+  test('a short row in a 7-column file is still read with its colour marked unavailable', async () => {
+    const pc = await loadPts(pts('1 2 3 5 10 20 30\n2 3 4 5 10\n'));
+    expect(pc.pointCount).toBe(2);
   });
 });

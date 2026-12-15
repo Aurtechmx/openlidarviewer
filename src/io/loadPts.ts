@@ -14,7 +14,9 @@
  * colour, RGB 0,0,0 is the format's marker for a point the camera did not
  * cover ("no color" in the Leica Cyclone PTS/PTX description), not measured
  * black. Malformed lines are
- * tolerated and skipped. Coordinates may be survey-scale, so the float64
+ * tolerated and skipped. A file whose rows switch between the 6- and
+ * 7-column layouts is refused, since a row in the other layout cannot be
+ * read by the first row's columns. Coordinates may be survey-scale, so the float64
  * coordinate bridge recentres them.
  *
  * The file is streamed line-by-line through {@link readTextLines}, so a very
@@ -25,6 +27,7 @@
 
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, PointCloud } from '../model/PointCloud';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
+import { LoadError } from './loadErrors';
 import { pcdIntensityStore } from './pcdIntensity';
 import type { SourceIntensityFacts } from './sourceSpectral';
 import { readTextLines } from './textChunkReader';
@@ -33,6 +36,15 @@ import type { Truncation } from './truncation';
 
 /** A colour value written as a whole number: no decimal point, no exponent. */
 const WHOLE = /^[+-]?\d+$/;
+
+const RGB_LAYOUT = 'x y z r g b';
+const INTENSITY_RGB_LAYOUT = 'x y z intensity r g b';
+
+/** The colour layout a row's column count spells: 6 or 7 and more columns, else none. */
+function colourLayout(cols: number): string | undefined {
+  if (cols === 6) return RGB_LAYOUT;
+  return cols >= 7 ? INTENSITY_RGB_LAYOUT : undefined;
+}
 
 /** Split a line into tokens on any run of whitespace. */
 function tokenize(line: string): string[] {
@@ -72,6 +84,8 @@ function loadPtsSync(
   let hasIntensity = false;
   let hasColor = false;
   let layoutDecided = false;
+  // The colour layout of the first data line, when it has one.
+  let firstColourLayout: string | undefined;
   let colorIndex = 3;
   let colorMax = 0;
   // The colour scale follows how the values are written: a value with a
@@ -113,6 +127,20 @@ function loadPtsSync(
         hasIntensity = cols === 4 || cols >= 7;
         hasColor = cols === 6 || cols >= 7;
         colorIndex = hasIntensity ? 4 : 3;
+        firstColourLayout = colourLayout(cols);
+      } else if (firstColourLayout !== undefined) {
+        // A row in the other colour layout would put intensity in a colour
+        // channel, or a colour channel in intensity.
+        const rowLayout = colourLayout(tok.length);
+        if (rowLayout !== undefined && rowLayout !== firstColourLayout) {
+          throw new LoadError(
+            'malformed-file',
+            `This PTS file changes column layout at point ${(xs.length + 1).toLocaleString('en-US')}: ` +
+              `earlier points are ${firstColourLayout}, this one is ${rowLayout}. Write every point in one layout.`,
+            undefined,
+            { userFacing: true },
+          );
+        }
       }
 
       xs.push(x);
