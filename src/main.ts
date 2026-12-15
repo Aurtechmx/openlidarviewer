@@ -1329,7 +1329,7 @@ const ensureActionRegistry = retryableOnce((): Promise<Action[]> => loadActionRe
   ensureWorkflowConfigPanel,
   ensureShortcutSheet: () => ensureShortcutSheet((sheet) => sheet.open()), // wrapped so a "Try again" retry opens the sheet too
   hasScan: () => viewerReady && hasScan(),
-  saveSnapshot, copyShareLink, exportSession: saveSessionFromUser, handleFile, openScan: () => stage.promptAddDataset(), openStartControl: (kind) => stage.openStartControl(kind), exportReport: () => exportReportPdf(null), createReviewPackage: () => loadReviewPackageWiring().then((m) => m.createReviewPackage(reviewShell())), exportGroundPoints: () => loadGroundPointsWiring().then((m) => m.exportGroundPoints({ activeCloud: () => scans.activeCloud() ?? null, stableIdFor: (c) => { const id = viewer.clouds().find((v) => viewer.getCloud(v) === c); return id ? runtime.layerIdentity.stableIdFor(id) : null; }, sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast })), checkpointCompare: () => void loadCheckpointWiring().then((m) => m.openCheckpointCheck({ input: () => ensureAnalysePanel().then((p) => p.flowPulseInput()), toast: showLassoToast })), flightPath: () => void loadFlightPathWiring().then((m) => m.openFlightPath({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast })),
+  saveSnapshot, copyShareLink, shareBlocked: () => !dock.isEnabled('tool.share'), exportSession: saveSessionFromUser, handleFile, openScan: () => stage.promptAddDataset(), openStartControl: (kind) => stage.openStartControl(kind), exportReport: () => exportReportPdf(null), createReviewPackage: () => loadReviewPackageWiring().then((m) => m.createReviewPackage(reviewShell())), exportGroundPoints: () => loadGroundPointsWiring().then((m) => m.exportGroundPoints({ activeCloud: () => scans.activeCloud() ?? null, stableIdFor: (c) => { const id = viewer.clouds().find((v) => viewer.getCloud(v) === c); return id ? runtime.layerIdentity.stableIdFor(id) : null; }, sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast })), checkpointCompare: () => void loadCheckpointWiring().then((m) => m.openCheckpointCheck({ input: () => ensureAnalysePanel().then((p) => p.flowPulseInput()), toast: showLassoToast })), flightPath: () => void loadFlightPathWiring().then((m) => m.openFlightPath({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast })),
   terrainAnalysisEntry: {
     showAnalyseMode: () => showWorkspaceMode('analyse'), showPage: (page) => workspaceShell?.openAnalysePage(page),
     showPanel: () => ensureAnalysePanel().then((p) => { p.setVisible(true); return { hasResult: p.currentResultForProvenance() != null, held: p.currentResult() != null, otherScan: p.runIsForOtherScan() ? p.resultRef()?.filename ?? '' : null, flowInput: p.flowPulseInput(), terrainAccessInput: p.terrainAccessInput() }; }),
@@ -3278,8 +3278,8 @@ async function copyShareLink(): Promise<boolean> {
   if (currentColorMode) state.colorMode = currentColorMode;
   const selected = viewer.annotate.selectedId;
   if (selected) state.selectedAnnotation = selected;
-
-  const encoded = encodeShareState(state);
+  let encoded: string;
+  try { encoded = encodeShareState(state); } catch (err) { showLassoToast(`Could not make a view link. ${err instanceof Error ? err.message : ''}`.trim()); return false; }
   const link = `${window.location.origin}${window.location.pathname}#s=${encoded}`;
   try {
     await navigator.clipboard.writeText(link);

@@ -1,5 +1,6 @@
 import { el } from './dom';
 import { backendLabel } from './backendLabel';
+import { VIEW_LINK_FILE_ONLY } from './actionNames';
 import {
   ICON_FRAME,
   ICON_SNAPSHOT,
@@ -233,7 +234,7 @@ export class ToolDock {
           'The recipient needs to open the same file first.',
         // A link is applied only when a scan opens from a file (openScan.ts), so
         // a streamed scene has nothing for the link to restore onto.
-        disabledTitle: 'View links work for scans opened from a file.',
+        disabledTitle: VIEW_LINK_FILE_ONLY,
         icon: ICON_LINK,
         classes: ['olv-tool-share', 'olv-dock-gap'],
         blur: true,
@@ -366,6 +367,12 @@ export class ToolDock {
     }
     this._buttons.set(spec.id, button);
     return button;
+  }
+
+  /** Whether a tool's button is enabled; false for an unknown id. */
+  isEnabled(id: string): boolean {
+    const button = this._buttons.get(id);
+    return !!button && !button.disabled;
   }
 
   /**

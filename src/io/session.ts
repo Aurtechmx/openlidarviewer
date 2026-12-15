@@ -1665,6 +1665,7 @@ function parseCameraState(v: unknown): SavedCameraState {
   // 'pan' joined the mode union in v0.5.5 (P1 hand tool).
   if (o.mode === 'orbit' || o.mode === 'walk' || o.mode === 'fly' || o.mode === 'pan') state.mode = o.mode;
   if (isFiniteNumber(o.fov)) state.fov = o.fov;
+  if (o.projection === 'orthographic' || o.projection === 'perspective') state.projection = o.projection;
   return state;
 }
 

@@ -56,6 +56,8 @@ export interface ActionRegistryDeps {
   runDeriveClassification: () => Promise<void>;
   saveSnapshot: () => void | Promise<void>;
   copyShareLink: () => void | Promise<unknown>;
+  /** True while Copy view link is off on the tool dock. */
+  shareBlocked?: () => boolean;
   /** The session file, the scan picker and the PDF report, as the panels run them. */
   exportSession: () => unknown;
   handleFile: (file: File) => unknown;
@@ -139,6 +141,7 @@ export function buildActionRegistry(deps: ActionRegistryDeps): Action[] {
   const exports_ = contributeExportActions({
     saveSnapshot: deps.saveSnapshot,
     copyShareLink: deps.copyShareLink,
+    ...(deps.shareBlocked ? { shareBlocked: deps.shareBlocked } : {}),
     exportSession: deps.exportSession,
     handleFile: deps.handleFile,
     openScan: deps.openScan,

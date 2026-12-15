@@ -51,23 +51,42 @@ function asCamera(v: unknown): SavedCameraState | null {
   // 'pan' joined the mode union in v0.5.5 (P1 hand tool).
   if (v.mode === 'orbit' || v.mode === 'walk' || v.mode === 'fly' || v.mode === 'pan') camera.mode = v.mode;
   if (typeof v.fov === 'number' && Number.isFinite(v.fov)) camera.fov = v.fov;
+  if (v.projection === 'orthographic' || v.projection === 'perspective') camera.projection = v.projection;
   return camera;
 }
 
-/** Encode a string to URL-safe base64 (no `+`, `/`, or `=` padding). */
+/**
+ * Encode a string to URL-safe base64 (no `+`, `/`, or `=` padding). The text is
+ * encoded as UTF-8 first, so any character is accepted; ASCII text gives the
+ * same output as plain `btoa`.
+ */
 function toBase64Url(text: string): string {
-  return btoa(text).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  const bytes = new TextEncoder().encode(text);
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 }
 
-/** Decode a URL-safe base64 string. */
+/**
+ * Decode a URL-safe base64 string. The bytes are read as UTF-8. Bytes that are
+ * not valid UTF-8 are read as Latin-1, which is how links made before UTF-8
+ * encoding stored characters such as `é`.
+ */
 function fromBase64Url(encoded: string): string {
   const padded = encoded.replaceAll('-', '+').replaceAll('_', '/');
-  return atob(padded);
+  const binary = atob(padded);
+  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    return binary;
+  }
 }
 
 /**
  * Encode a viewer state into a compact, URL-safe string — the value placed
  * after `#s=` in a share link. Only the fields that are set are encoded.
+ * Throws when the result is longer than {@link decodeShareState} accepts.
  */
 export function encodeShareState(state: ShareState): string {
   // A compact object — undefined fields are dropped by JSON.stringify.
@@ -77,7 +96,11 @@ export function encodeShareState(state: ShareState): string {
   if (typeof state.pointSize === 'number') compact.pointSize = state.pointSize;
   if (state.pointSizeMode) compact.pointSizeMode = state.pointSizeMode;
   if (state.selectedAnnotation) compact.selectedAnnotation = state.selectedAnnotation;
-  return toBase64Url(JSON.stringify(compact));
+  const encoded = toBase64Url(JSON.stringify(compact));
+  if (encoded.length > MAX_ENCODED_LENGTH) {
+    throw new Error('This view is too long to put in a link.');
+  }
+  return encoded;
 }
 
 /**
