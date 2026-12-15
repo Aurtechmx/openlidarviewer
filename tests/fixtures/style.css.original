@@ -1399,12 +1399,14 @@ button:disabled { cursor: not-allowed; }
   border-radius: var(--radius-pill); padding: var(--space-sm) var(--space-xl);
   cursor: pointer;
   transition: color var(--dur-fast) var(--ease-standard), border-color var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard), transform 90ms var(--ease-standard);
-  white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis;
-  /* The empty state is a flex column that can overflow short viewports;
-   * overflow:hidden zeroes this button's automatic minimum size, so
-   * without this it gets crushed flat instead of scrolling. */
+  /* The name wraps on a narrow phone; the size never wraps or gets cut. */
+  white-space: normal; max-width: 100%; text-wrap: balance;
+  /* The empty state is a flex column that can overflow short viewports; the
+   * button keeps its full height there and the column scrolls. */
   flex: 0 0 auto;
 }
+.olv-try-sample-label { min-width: 0; text-align: center; }
+.olv-try-sample-size { white-space: nowrap; }
 .olv-try-sample:hover {
   color: var(--accent);
   border-color: color-mix(in srgb, var(--accent) 45%, transparent);
@@ -1741,6 +1743,8 @@ button:disabled { cursor: not-allowed; }
   list-style: none;
   display: flex;
   align-items: center;
+  /* 24 px target (WCAG 2.5.8); the label stays centred. */
+  min-block-size: 24px;
   gap: var(--space-sm);
   transition: color var(--dur-fast) var(--ease-standard);
 }
@@ -7553,6 +7557,12 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   color: var(--text);
   font-family: var(--font);
+  /* Never taller than the viewport: the body scrolls, so Next and Skip stay on screen. */
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px);
+  box-sizing: border-box;
 }
 .olv-tour-progress {
   font-variant-numeric: tabular-nums;
@@ -7572,6 +7582,11 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
   line-height: 1.45;
   color: var(--text-dim);
   margin-bottom: var(--space-2xl);
+}
+/* The step text (progress, title, body) is the part that scrolls on a short screen. */
+.olv-tour-live {
+  min-height: 0;
+  overflow-y: auto;
 }
 /* Key-term highlight in step copy. <mark> defaults to the UA's
    yellow (and, unstyled, key terms read like raw selection-blue against the
@@ -7614,6 +7629,7 @@ body:has(.olv-anno-editor:not(.olv-hidden)) .olv-toast.olv-recovery-notice { dis
 .olv-tour-btn-primary:hover { background: #1ec0ff; color: var(--ui-surface-deep); }
 .olv-tour-skip {
   display: block;
+  align-self: flex-start;
   margin-top: var(--space-lg);
   font-size: var(--text-xs);
   color: var(--text-faint);
@@ -13163,6 +13179,14 @@ body.olv-cvd .olv-layerhealth-report-line[data-status="warn"] { color: #e69f00; 
     padding-bottom: var(--space-sm);
   }
 
+  /* The rail's button size and its right edge (left offset, button, padding
+     and border). The scan status strip (stateStrip.css) and the measure
+     toolbar start right of it. */
+  :root {
+    --olv-dock-rail-tool: 44px;
+    --olv-dock-rail-right: calc(var(--space-xs) + env(safe-area-inset-left) + var(--olv-dock-rail-tool) + 2 * var(--space-2xs) + 2px);
+  }
+
   .olv-dock {
     /* Pin both ends of the free band so the rail can never slide under the
        header or under the sheet, then centre the tools in whatever is left. */
@@ -13251,7 +13275,31 @@ body.olv-cvd .olv-layerhealth-report-line[data-status="warn"] { color: #e69f00; 
    layout that goes under 44 pt, and only under 380 px of height. */
 @media (orientation: landscape) and (pointer: coarse) and (max-height: 380px) {
   .olv-dock .olv-tool { width: 40px; min-width: 40px; min-height: 40px; }
+  :root { --olv-dock-rail-tool: 40px; }
   .olv-dock .olv-tool-ico svg { width: 18px; height: 18px; }
+}
+
+/* Landscape phones under 768 px wide stack the measure toolbar as a rail on the
+   left (83-mobile.css). It starts right of the dock rail, and a toast starts
+   right of both. */
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 500px) and (max-width: 767px) {
+  .olv-measure-bar { left: calc(var(--olv-dock-rail-right) + var(--space-sm)); }
+  body:has(.olv-measure-bar:not(.olv-hidden)) .olv-lasso-toast {
+    left: calc(var(--olv-dock-rail-right) + var(--space-sm) + 72px + var(--space-sm));
+  }
+}
+
+/* Landscape phones under 640 px wide: the header holds the mark only, so every
+   header control stays on screen. The word stays in the accessibility tree. */
+@media (orientation: landscape) and (pointer: coarse) and (max-height: 500px) and (max-width: 640px) {
+  .olv-wordmark-text {
+    position: absolute;
+    width: 1px; height: 1px;
+    margin: -1px; padding: 0; border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 
@@ -14995,6 +15043,9 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
   border-radius: var(--radius-lg);
   background: var(--well);
 }
+/* The browser's default placeholder grey falls below 4.5:1 on the wells. */
+.olv-anno-editor-title::placeholder,
+.olv-anno-editor-note::placeholder { color: var(--text-faint); opacity: 1; }
 .olv-anno-editor-types { flex-wrap: wrap; }
 .olv-anno-editor .olv-lt-chip {
   align-self: auto;
