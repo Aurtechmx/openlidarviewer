@@ -96,7 +96,7 @@ test('HttpRangeSource.probe rejects a server without range support', async () =>
 });
 
 test('HttpRangeSource.probe accepts a server that supports ranges but does not expose Accept-Ranges to CORS', async () => {
-  // Regression: S3 buckets like data.entwine.io and hobu-lidar support
+  // Regression: public S3 buckets support
   // range requests but only expose Accept-Ranges to CORS if the bucket
   // CORS config adds it to ExposeHeader. Browsers see `null` from
   // `headers.get('accept-ranges')`. Before the probe fix, that null
@@ -122,7 +122,7 @@ test('HttpRangeSource.probe accepts a server that supports ranges but does not e
 });
 
 test('HttpRangeSource.probe accepts a server that hides Content-Range from CORS', async () => {
-  // Regression: S3-style buckets (hobu-lidar/sofi.copc.laz reported in
+  // Regression: S3-style buckets (seen on public COPC hosts
   // the wild) hide BOTH Accept-Ranges AND Content-Range from cross-origin
   // responses by default. The previous probe bailed with "did not report
   // a usable total size in Content-Range" even though the file IS on S3

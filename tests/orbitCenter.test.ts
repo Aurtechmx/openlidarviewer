@@ -25,7 +25,7 @@ import {
   type Aabb,
 } from '../src/render/orbitCenter';
 
-const AUTZEN_AABB: Aabb = [637000, 851000, 100, 638200, 853000, 220];
+const SURVEY_AABB: Aabb = [637000, 851000, 100, 638200, 853000, 220];
 
 describe('aabbCenter', () => {
   it('returns the component-wise mid-point of an AABB', () => {
@@ -34,7 +34,7 @@ describe('aabbCenter', () => {
   });
 
   it('handles large translated coordinates (UTM-scale LAS surveys)', () => {
-    const c = aabbCenter(AUTZEN_AABB);
+    const c = aabbCenter(SURVEY_AABB);
     expect(c[0]).toBeCloseTo(637600, 6);
     expect(c[1]).toBeCloseTo(852000, 6);
     expect(c[2]).toBeCloseTo(160, 6);

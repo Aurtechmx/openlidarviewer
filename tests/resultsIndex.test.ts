@@ -842,7 +842,7 @@ describe('Export terrain lane follows the active scan', () => {
     const mounted = mountResultsShelf({
       viewer: {
         measure: { getMeasurements: () => [] }, clouds: () => [], getCloud: () => undefined,
-        streamingCloud: { id: 'streaming-scan_1', name: 'autzen.copc.laz' },
+        streamingCloud: { id: 'streaming-scan_1', name: 'survey.copc.laz' },
         getCameraPose: () => ({ position: [0, 0, 1], target: [0, 0, 0] }), applyCameraPose: vi.fn(),
       },
       identity: { stableIdFor: (id: string) => id },

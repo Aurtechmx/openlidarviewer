@@ -55,7 +55,7 @@ test('decode tolerates a payload that is valid base64 but not an object', () => 
 });
 
 test('orbit target round-trips at UTM-scale (large translated LiDAR coords)', () => {
-  // The Autzen public COPC sits at UTM 10N around (637 600 m, 852 000 m,
+  // A public COPC in UTM 10N sits around (637 600 m, 852 000 m,
   // 160 m). Real-world share links must preserve those magnitudes without
   // float-precision loss, since shareState.ts encodes via JSON.stringify
   // (round-trip to base-10 strings). Verifies the share link is safe to
