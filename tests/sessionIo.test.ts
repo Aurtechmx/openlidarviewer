@@ -385,6 +385,15 @@ describe('importSession: restore with no cloud loaded', () => {
     expect(calls.showToast).toHaveBeenCalledWith(expect.stringContaining('Session restored: 2 items'));
   });
 
+  it('names a measurement the reader could not restore', async () => {
+    const { deps, calls } = makeDeps();
+    const doc = JSON.parse(sessionJson()) as { measurements: unknown[] };
+    doc.measurements.push({ id: 'bad', kind: 'area', name: 'Yard', closed: true, points: [[0, 0, 0], [10, 0, 0], [null, 10, 0], [0, 10, 0]] });
+    await importSession(asFile(JSON.stringify(doc)), {}, deps);
+    expect(calls.loadMeasurements.mock.calls[0][0]).toHaveLength(1);
+    expect(calls.showToast).toHaveBeenCalledWith(expect.stringContaining('Measurement “Yard” was not restored: one of its points is not three numbers.'));
+  });
+
   it('discloses a stale producing version', async () => {
     const { deps, calls } = makeDeps({ appVersion: '0.7.0' });
     await importSession(asFile(sessionJson({ software: '0.6.0' })), {}, deps);

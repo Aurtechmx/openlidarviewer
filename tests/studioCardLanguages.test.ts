@@ -180,8 +180,8 @@ describe('the Studio card in each language', () => {
     expect(classScopeBannerText('· 0 of 5 classes', { lang: 'fr', numberStyle: 'comma' })).toContain('0 sur 5 classes');
   });
 
-  it('marks an unreviewed language in the card footer, never English', () => {
-    for (const lang of OTHERS) expect(localizeScanReport(syntheticCard(), { lang, numberStyle: 'point' }).footer).toContain(STUDIO_CARD_TEXT[lang].templates.draft);
+  it('keeps the card footer as written in every language', () => {
+    for (const lang of OTHERS) expect(localizeScanReport(syntheticCard(), { lang, numberStyle: 'point' }).footer).toBe(syntheticCard().footer);
     expect(localizeScanReport(syntheticCard(), { lang: 'en', numberStyle: 'comma' }).footer).toBe(syntheticCard().footer);
   });
 });

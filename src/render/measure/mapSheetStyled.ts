@@ -275,7 +275,7 @@ async function buildStyledMapSheetPdf(
   const pages = 2 + more + (appendix && !appendixHere ? 1 : 0);
   const buildText = input.provenance?.build ? `  ·  ${input.provenance.build}` : '';
   const footerLeft = `${words.say('footApp')}${buildText}`;
-  drawFooter(page, footerLeft, `1 / ${pages}`, M, PW - M, M, t, fonts, words.draft);
+  drawFooter(page, footerLeft, `1 / ${pages}`, M, PW - M, M, t, fonts);
   if (purpose) {
     const label = words.say('deliverable', { t_label: purpose.label });
     const w = sheetTextWidth(label, fonts.sansBold, SHEET_TYPE.footer, fonts);
@@ -289,7 +289,7 @@ async function buildStyledMapSheetPdf(
   drawRunningHead(page2, runningName(input, words), M, PH - M, PW - 2 * M, t, fonts);
   for (const p of data.placed) block(p.id as BlockId)!.draw(page2, p.panel.x, p.y, p.panel.w, data.k);
   if (appendix && appendixHere && !inColumns) drawStyledAppendixOn(page2, appendix, M, appendixTop, PW - 2 * M, t, fonts, words);
-  drawFooter(page2, footerLeft, `2 / ${pages}`, M, PW - M, M, t, fonts, words.draft);
+  drawFooter(page2, footerLeft, `2 / ${pages}`, M, PW - M, M, t, fonts);
   if (more > 0) drawMarksContinuation(doc, rest, [PW, PH], MARGIN, footerLeft, 3, pages, t, fonts, words);
   if (appendix && !appendixHere) drawStyledPurposeAppendix(doc, appendix, [PW, PH], M, footerLeft, `${pages} / ${pages}`, t, fonts, words);
   return doc.save();

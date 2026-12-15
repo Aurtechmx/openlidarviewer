@@ -49,16 +49,16 @@ describe('export language control', () => {
     (await import('../src/i18n/exportLocale')).setExportLanguage('en');
   });
 
-  it('lists every language by its own name, drafts marked, and starts on English with point decimals', async () => {
+  it('lists every language by its own name and starts on English with point decimals', async () => {
     const { exportLanguageControl } = await import('../src/ui/exportLanguageControl');
     const block = exportLanguageControl('Applies to the report.') as unknown as Node0;
     const options = all(block, 'OPTION').map((o) => `${o.value}:${o.textContent}`);
     expect(options).toEqual([
       'en:English',
-      'es:Español (México) (draft)',
-      'pt:Português (Brasil) (draft)',
-      'fr:Français (draft)',
-      'de:Deutsch (draft)',
+      'es:Español (México)',
+      'pt:Português (Brasil)',
+      'fr:Français',
+      'de:Deutsch',
     ]);
     expect(select(block).value).toBe('en');
     expect(numbers(block)).toBe('point');

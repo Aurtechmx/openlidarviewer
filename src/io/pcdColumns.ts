@@ -132,6 +132,21 @@ function countUnsafe(
   }
 }
 
+/** A whole token in decimal or exponent notation, with an optional sign. */
+const PCD_DECIMAL = /^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/;
+const PCD_INFINITY = /^[+-]?Infinity$/;
+
+/**
+ * The number an ascii PCD token spells, or NaN when the whole token is not a
+ * number. `6ft` and `6,125` are NaN rather than 6, so the point or value is
+ * treated as missing. `Infinity` spellings read as before; `nan` is NaN.
+ */
+function pcdAsciiNumber(token: string): number {
+  if (PCD_DECIMAL.test(token)) return Number(token);
+  if (PCD_INFINITY.test(token)) return parseFloat(token);
+  return NaN;
+}
+
 function readAscii(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: readonly number[]): Float64Array[] | null {
   const { counts } = layout;
   // Token column of a field = the COUNT widths of the fields before it.
@@ -141,7 +156,8 @@ function readAscii(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: rea
     return col;
   });
   if (columns.some((c) => !Number.isSafeInteger(c))) return null;
-  const body = new TextDecoder().decode(buffer).slice(layout.bodyOffset);
+  // bodyOffset is a byte offset, so only the bytes from it are decoded.
+  const body = new TextDecoder().decode(new Uint8Array(buffer, Math.min(layout.bodyOffset, buffer.byteLength)));
   const n = body.length;
   // PCDLoader splits the body on LF and skips only empty lines; a line that
   // holds just spaces or a CR is still a record to it. Count the same way.
@@ -167,8 +183,8 @@ function readAscii(buffer: ArrayBuffer, layout: PcdBodyLayout, fieldIndices: rea
         const t0 = pos;
         while (pos < end && !isPcdSpace(body.charCodeAt(pos))) pos++;
         for (let k = 0; k < columns.length; k++) {
-          // parseFloat, as PCDLoader reads positions; it keeps full doubles.
-          if (columns[k] === col) out[k][row] = parseFloat(body.slice(t0, pos));
+          // Full doubles; a token that is not wholly a number is NaN.
+          if (columns[k] === col) out[k][row] = pcdAsciiNumber(body.slice(t0, pos));
         }
         col++;
       }

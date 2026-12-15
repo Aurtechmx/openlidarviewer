@@ -12,9 +12,6 @@
  * Parameters: `{n}` is a figure, rewritten in the number style; `{t_x}` is a
  * phrase with a row of its own; `{l_x}` is a list holding such phrases;
  * `{u_x}` is copied exactly (a name, a code, a time, text the user typed).
- *
- * Draft status: see `reviewed` in languages.ts. A draft language is stated
- * in every sheet's footer.
  */
 import { NOT_SURVEY_GRADE_NOTE } from '../../terrain/export/exportNotes';
 import { SUPPORT_CAPTION_TEXT } from './supportCaptions';
@@ -30,7 +27,6 @@ export const PROFILE_SHEET_TEXT = rows({
   footApp: ['OpenLiDARViewer - terrain profile', 'OpenLiDARViewer - perfil del terreno', 'OpenLiDARViewer - perfil do terreno', 'OpenLiDARViewer - profil du terrain', 'OpenLiDARViewer - Geländeprofil'],
   footGenerated: ['Generated {u_t}', 'Generado {u_t}', 'Gerado em {u_t}', 'Généré le {u_t}', 'Erstellt {u_t}'],
   footSheet: ['SHEET {u_i} / {u_n}', 'HOJA {u_i} / {u_n}', 'FOLHA {u_i} / {u_n}', 'FEUILLE {u_i} / {u_n}', 'BLATT {u_i} / {u_n}'],
-  footDraft: ['{u_name} (translation not yet reviewed)', '{u_name} (traducción pendiente de revisión)', '{u_name} (tradução ainda não revisada)', '{u_name} (traduction pas encore relue)', '{u_name} (Übersetzung noch nicht geprüft)'],
   preliminary: ['Preliminary', 'Preliminar', 'Preliminar', 'Préliminaire', 'Vorläufig'],
   forReview: ['For review', 'Para revisión', 'Para revisão', 'Pour vérification', 'Zur Prüfung'],
   issued: ['Issued', 'Emitido', 'Emitido', 'Diffusé', 'Ausgegeben'],

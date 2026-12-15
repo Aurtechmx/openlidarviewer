@@ -13,6 +13,7 @@
 import type { TerrainPoint } from '../TerrainContracts';
 import type { VerticalAxis } from '../ground/groundFilter';
 import { axisGetters } from '../ground/axisGetters';
+import { gridCellIndex } from '../ground/gridCell';
 import { quantileSorted } from '../quantile';
 import type { TerrainCoverageMode } from '../TerrainContracts';
 
@@ -93,9 +94,10 @@ export function buildDsm(points: ReadonlyArray<TerrainPoint>, params: BuildDsmPa
     const h2 = getH2(p);
     const v = getV(p);
     if (!Number.isFinite(h1) || !Number.isFinite(h2) || !Number.isFinite(v)) continue;
-    const c = Math.floor((h1 - originH1) / cell);
-    const r = Math.floor((h2 - originH2) / cell);
-    if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+    // Same cell rule as the DTM: a point on the far edge is in the last cell.
+    const c = gridCellIndex((h1 - originH1) / cell, cols);
+    const r = gridCellIndex((h2 - originH2) / cell, rows);
+    if (c < 0 || r < 0) continue;
     const idx = r * cols + c;
     if (v > z[idx]) z[idx] = v;
     coverage[idx] = 1;

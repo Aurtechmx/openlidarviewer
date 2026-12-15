@@ -26,6 +26,8 @@ export interface AnalysisActionDeps {
   hasScan?: () => boolean;
   /** Compare a checkpoint file with the current terrain. */
   checkpointCompare?: () => void;
+  /** Draw a flight path CSV over the active scan. */
+  flightPath?: () => void;
 }
 
 type LabPanel = Awaited<ReturnType<TerrainAnalysisEntryDeps['showPanel']>>;
@@ -168,6 +170,15 @@ export function contributeAnalysisActions(deps: AnalysisActionDeps): Action[] {
       keywords: ['checkpoint', 'checkpoints', 'survey', 'accuracy', 'rmse', 'ground truth', 'gcp', 'csv', 'vertical accuracy'],
       get unavailable() { return deps.checkpointCompare ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
       run: () => deps.checkpointCompare?.(),
+    },
+    {
+      id: 'view.flight-path',
+      title: 'Show flight path',
+      section: 'View',
+      hint: 'Draw a flight path from a CSV file over the scan, in file order. It enters no measurement or terrain run.',
+      keywords: ['flight path', 'trajectory', 'flight line', 'drone path', 'track', 'gps track', 'csv', 'overlay'],
+      get unavailable() { return deps.flightPath ? scanRequired(deps.hasScan) : 'Not available in this build.'; },
+      run: () => deps.flightPath?.(),
     },
     {
       id: 'story.dataset',

@@ -64,10 +64,10 @@ function showAll(locale: ExportLocale): void {
   }
 }
 
-/** The option text: the language's own name, marked while it is a draft. */
+/** The option text: the language's own name. */
 function languageOptionText(id: string): string {
   const info = EXPORT_LANGUAGES.find((l) => l.id === id) ?? EXPORT_LANGUAGES[0];
-  return info.reviewed ? info.name : `${info.name} (draft)`;
+  return info.name;
 }
 
 /**

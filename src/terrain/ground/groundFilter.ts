@@ -88,6 +88,7 @@
  */
 
 import type { TerrainPoint, TerrainCoverageMode } from '../TerrainContracts';
+import { gridCellIndex } from './gridCell';
 
 /** Which axis is the vertical (elevation) axis in the source frame. */
 export type VerticalAxis = 'z' | 'y';
@@ -373,6 +374,7 @@ export function classifyGroundSmrf(
       const [h1, h2, v] = axes(p, vertical);
       if (!Number.isFinite(h1) || !Number.isFinite(h2) || !Number.isFinite(v)) continue;
       const c = cellOf(h1, h2);
+      if (c < 0) continue;
       if (hadData[c] === 0 || v < minGrid[c]) minGrid[c] = v;
       hadData[c] = 1;
     }
@@ -384,6 +386,7 @@ export function classifyGroundSmrf(
       const [h1, h2, v] = axes(p, vertical);
       if (!Number.isFinite(h1) || !Number.isFinite(h2) || !Number.isFinite(v)) continue;
       const c = cellOf(h1, h2);
+      if (c < 0) continue;
       const arr = buckets.get(c);
       if (arr) arr.push(v);
       else buckets.set(c, [v]);
@@ -491,6 +494,8 @@ export function classifyGroundSmrf(
     const [h1, h2, v] = axes(points[pi], vertical);
     if (!Number.isFinite(h1) || !Number.isFinite(h2) || !Number.isFinite(v)) continue;
     const c = cellOf(h1, h2);
+    // Outside a fixed extent there is no surface to test against.
+    if (c < 0) continue;
     const tol = Math.min(
       maxElevationThresholdM,
       elevationThresholdM + scalingFactorM * slopeGrid[c],
@@ -524,8 +529,8 @@ export function classifyGroundSmrf(
 }
 
 /**
- * Grid frame over the finite returns: bounds, cols/rows and the clamped
- * cell index. Shared by {@link classifyGroundSmrf} and
+ * Grid frame over the finite returns: bounds, cols/rows and the cell index
+ * (-1 for a point outside a fixed extent). Shared by {@link classifyGroundSmrf} and
  * {@link groundFromTrustedClassification} so both use one geometry rule.
  * Returns null (after recording the warning) when no point is finite.
  */
@@ -572,14 +577,12 @@ function finiteGridFrame(
   const rows = Math.max(1, Math.floor((maxH2 - minH2) / cellSizeM) + 1);
   const nCells = cols * rows;
 
+  // The DTM's cell rule (`gridCell.ts`): a point on the far edge is in the
+  // last cell; a point beyond a fixed extent is outside (-1), not clamped.
   const cellOf = (h1: number, h2: number): number => {
-    let col = Math.floor((h1 - minH1) / cellSizeM);
-    let row = Math.floor((h2 - minH2) / cellSizeM);
-    if (col < 0) col = 0;
-    else if (col >= cols) col = cols - 1;
-    if (row < 0) row = 0;
-    else if (row >= rows) row = rows - 1;
-    return row * cols + col;
+    const col = gridCellIndex((h1 - minH1) / cellSizeM, cols);
+    const row = gridCellIndex((h2 - minH2) / cellSizeM, rows);
+    return col < 0 || row < 0 ? -1 : row * cols + col;
   };
   return { minH1, minH2, cols, rows, nCells, analyzed, cellOf };
 }
@@ -634,6 +637,7 @@ export function groundFromTrustedClassification(
     isGround[pi] = 1;
     groundPointCount++;
     const c = cellOf(h1, h2);
+    if (c < 0) continue;
     if (hadData[c] === 0 || v < minGrid[c]) minGrid[c] = v;
     hadData[c] = 1;
   }

@@ -186,6 +186,66 @@ function assertPlyCountsPlausible(buffer: ArrayBuffer): void {
   }
 }
 
+/**
+ * Refuse an ASCII PLY whose body lines do not match its header. Each
+ * non-blank line is one record, read in declared element order, and must hold
+ * exactly one value per scalar property and, per list property, a length then
+ * that many items. A line with too many or too few values, a list length that
+ * is not a whole number, a missing record or a line past the last declared
+ * record is refused, naming the element and record. Binary bodies are not
+ * checked here.
+ */
+function assertAsciiPlyRecords(buffer: ArrayBuffer): void {
+  const header = locatePlyHeader(buffer);
+  if (!header) return;
+  const layout = plyLayout(header.text);
+  if (layout.format !== 'ascii') return;
+  const fail = (why: string): never => {
+    throw new LoadError('malformed-file', `malformed PLY: ${why}`);
+  };
+  const lines = new TextDecoder().decode(new Uint8Array(buffer, header.bodyOffset)).split('\n');
+  let li = 0;
+  const nextLine = (): string[] | null => {
+    while (li < lines.length) {
+      const line = lines[li++].trim();
+      if (line !== '') return line.split(/\s+/);
+    }
+    return null;
+  };
+  let last: PlyElement | undefined;
+  for (const el of layout.elements) {
+    if (!(el.count > 0)) continue;
+    last = el;
+    for (let r = 1; r <= el.count; r++) {
+      const tokens = nextLine();
+      if (tokens === null) {
+        return fail(`the header declares ${el.count} ${el.name} records, but the body ends after record ${r - 1}.`);
+      }
+      let need = 0;
+      for (const p of el.properties) {
+        if (p.list) {
+          if (need >= tokens.length) {
+            need++;
+            break;
+          }
+          const len = listLength(Number(tokens[need]));
+          if (len === null) return fail(`${el.name} record ${r} has a list length "${tokens[need]}" that is not a whole number.`);
+          need += 1 + len;
+        } else {
+          need++;
+        }
+      }
+      if (need !== tokens.length) {
+        fail(`${el.name} record ${r} has ${tokens.length} values; its properties need ${need}.`);
+      }
+    }
+  }
+  if (nextLine() !== null) {
+    const what = last ? `${last.count} ${last.name} records` : 'no records';
+    fail(`the header declares ${what}, but the body holds more lines.`);
+  }
+}
+
 /** One declared PLY property: a scalar, or a list with its count and item types. */
 interface PlyProperty {
   readonly name: string;
@@ -591,8 +651,12 @@ function wideColours(
  */
 export async function loadPly(buffer: ArrayBuffer, name = 'cloud.ply'): Promise<PointCloud> {
   assertPlyCountsPlausible(buffer);
+  assertAsciiPlyRecords(buffer);
   const input = plyParseInput(buffer);
-  const mesh = await parse(input.buffer, PLYLoader, LOCAL_ONLY_LOADER_OPTIONS);
+  const mesh = await parse(input.buffer, PLYLoader, LOCAL_ONLY_LOADER_OPTIONS).catch((err: unknown) => {
+    if (err instanceof LoadError) throw err;
+    throw new LoadError('malformed-file', 'malformed PLY: the body does not match the header, so the file could not be read.', undefined, { cause: err });
+  });
   const attributes = mesh.attributes;
 
   const positionAttr = attributes.POSITION;

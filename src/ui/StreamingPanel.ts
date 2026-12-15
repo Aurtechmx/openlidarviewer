@@ -19,7 +19,7 @@ import { createBusyScanController, type BusyScanController } from './busyScan';
 import { streamingViewStatus, type StreamingViewStatus } from './streamingViewStatus';
 import { stageTrack, type StageTrack } from './litDataParts';
 import type { TrackStepState } from './litTrack';
-import { CURATED_LICENSE_LABELS, curatedCreditFor } from '../io/catalog/curatedLocations';
+import { CURATED_LICENSE_LABELS, curatedCreditFor, curatedCreditText } from '../io/catalog/curatedLocations';
 import { formatByteSize as formatBytes } from '../io/formatByteSize';
 import type { ColorMode } from '../render/colorModes';
 import { SUN_STREAMING_REASON } from '../render/sunShading/streamingReason';
@@ -648,7 +648,7 @@ export class StreamingPanel {
       return;
     }
     this._credit.classList.remove('olv-hidden');
-    this._credit.append(credit.attribution);
+    this._credit.append(curatedCreditText(url) ?? credit.attribution);
     if (credit.licenseUrl !== 'unknown') {
       const a = el('a', { text: CURATED_LICENSE_LABELS[credit.licenseId], href: credit.licenseUrl });
       a.target = '_blank';

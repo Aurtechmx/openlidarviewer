@@ -46,3 +46,36 @@ describe('loadObj — tiny.obj fixture (ground truth from FIXTURES.md)', () => {
     expect(pc.name).toBe('cube.obj');
   });
 });
+
+describe('loadObj: reference records with tabs, repeated spaces and comments', () => {
+  const obj = (s: string): ArrayBuffer => new TextEncoder().encode(s).buffer as ArrayBuffer;
+  const V = 'v 500000.125 4500000.25 100\nv 500001.125 4500001.25 101\nv 500002.125 4500002.25 102\n';
+  const xs = (pc: Awaited<ReturnType<typeof loadObj>>): number[] =>
+    Array.from({ length: pc.pointCount }, (_, i) => pc.positions[i * 3] + pc.origin[0]);
+
+  test('a p record separated by tabs gives one point per index', async () => {
+    const pc = await loadObj(obj(V + 'p 1\t2\t3\n'));
+    expect(xs(pc)).toEqual([500000.125, 500001.125, 500002.125]);
+  });
+
+  test('an l record separated by tabs gives one point per index', async () => {
+    const pc = await loadObj(obj(V + 'l 1\t2\t3\n'));
+    expect(pc.pointCount).toBe(3);
+  });
+
+  test('repeated spaces in a p record add no excluded points', async () => {
+    const pc = await loadObj(obj(V + 'p 1  2   3\n'));
+    expect(pc.pointCount).toBe(3);
+    expect(pc.metadata?.loadWarnings ?? []).toEqual([]);
+  });
+
+  test('an inline comment on a face is not read as corners', async () => {
+    const pc = await loadObj(obj(V + 'f 1 2 3 #hi\n'));
+    expect(xs(pc)).toEqual([500000.125, 500001.125, 500002.125]);
+  });
+
+  test('negative indices and a line continuation still resolve in order', async () => {
+    const pc = await loadObj(obj(V + 'p -1 \\\n-3\t-2\n'));
+    expect(xs(pc)).toEqual([500002.125, 500000.125, 500001.125]);
+  });
+});

@@ -231,6 +231,6 @@ export function drawMarksContinuation(
         cy = drawMarkLines(page, block.lines, x, cy, 1, t.area, f);
       });
     });
-    drawFooter(page, footerLeft, `${firstPage + p} / ${pageCount}`, margin, PW - margin, margin, t, f, words.draft);
+    drawFooter(page, footerLeft, `${firstPage + p} / ${pageCount}`, margin, PW - margin, margin, t, f);
   });
 }

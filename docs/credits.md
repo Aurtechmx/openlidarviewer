@@ -8,23 +8,18 @@ below. To change or remove a dataset, email info@aurtech.mx.
 
 | Dataset | Provider | Terms |
 | --- | --- | --- |
-| San Francisco · Channel Islands (Los Angeles block 2) · Boulder and north Front Range (DRCOG block 1) · Grand Canyon NP | USGS 3DEP | Public domain |
 | Switzerland: swisssurface3D (2022) | swisstopo, via FLAI | [swisstopo free geodata terms](https://www.swisstopo.admin.ch/en/terms-of-use-free-geodata-and-geoservices), © swisstopo |
-| Slovenia: GURS CLSS (2023) | GURS, via FLAI | CC BY 4.0 (© GURS) |
+| Slovenia, wooded valley: GURS CLSS (2023), tile GKOT_433_100 · Ljubljana: GURS CLSS (2023), tile GKOT_462_101 | GURS, via FLAI | CC BY 4.0 (© GURS. Surveying and Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS), 2023) |
 
 The sample datasets are shown for demonstration. They are the publishers' data as
 published, with no warranty from OpenLiDARViewer of their accuracy, completeness
 or availability, and they are not survey evidence for any purpose. A provider can
 move or withdraw a file at any time.
 
-USGS 3DEP streams from the AWS Registry of Open Data bucket and asks for the
-courtesy citation: "Data available from U.S. Geological Survey, National
-Geospatial Program."
-
 ### The start-screen sample scan
 
 The "Launch a sample" button on the start screen streams one object. Terms vary
-per dataset on the AWS Registry of Open Data, so its own licence is given here.
+per dataset, so its own licence is given here.
 
 | Field | Value |
 | --- | --- |

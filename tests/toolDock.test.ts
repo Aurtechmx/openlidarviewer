@@ -358,9 +358,11 @@ describe('Copy view link', () => {
     const enabledTitle = button.title;
     dock.setShareEnabled(false);
     expect(button.disabled).toBe(true);
+    expect(dock.isEnabled('tool.share')).toBe(false);
     expect(button.title).toBe('View links work for scans opened from a file.');
     dock.setShareEnabled(true);
     expect(button.disabled).toBe(false);
+    expect(dock.isEnabled('tool.share')).toBe(true);
     expect(button.title).toBe(enabledTitle);
   });
 });

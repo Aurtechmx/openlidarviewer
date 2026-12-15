@@ -200,7 +200,8 @@ function declaredField(
 /**
  * Source SHA-256 and CRS origin lines (`exportDigestRecord.ts`). A point
  * export does not come from an analysis, so it carries no analysis-input
- * digest. CSV has no comment slot and carries none of these.
+ * digest. CSV has no comment slot: its sidecar carries them
+ * ({@link pointCsvProvenance}).
  */
 function digestLines(digests: ExportDigests | undefined): string[] {
   return digests ? exportDigestLines(digests) : [];
@@ -730,6 +731,39 @@ export function exportCloudBytes(
 }
 
 /**
+ * The `<name>.provenance.txt` sidecar written beside a point CSV: the CRS,
+ * source digest and selection lines an XYZ export carries as `#` comments,
+ * one fact per line. A CSV's first line must be its header row, so the
+ * record travels beside it.
+ */
+export function pointCsvProvenance(
+  cloud: PointCloud,
+  digests: ExportDigests | undefined,
+  scope?: PointExportScope,
+  crs?: XyzCrs,
+  handEdited = false,
+): string {
+  const strip = (l: string): string => l.replace(/^#\s*/, '');
+  const truncated = truncatedSourceLine(cloud, scope);
+  const subset = scopedSubsetLine(cloud, scope);
+  const classification = cloud.classification?.length === cloud.pointCount;
+  const lines = [
+    'OpenLiDARViewer point CSV provenance',
+    `Software: OpenLiDARViewer ${__APP_VERSION__}`,
+    `Source file: ${declaredLine(cloud.name)}`,
+    ...(crs ? xyzCrsHeaderLines(crs).slice(1).map(strip) : []),
+    ...digestLines(digests),
+    ...provenanceLines(cloud),
+    ...inheritedLines(cloud, scope),
+    ...(truncated ? [truncated] : []),
+    ...(subset ? [subset] : []),
+    ...scopeLines(scope),
+    ...(classification && (handEdited || cloud.classMark.edited === true) ? [strip(EDITED_CLASS_NOTE)] : []),
+  ];
+  return lines.map((l) => asciiFold(singleLine(l))).join('\n') + '\n';
+}
+
+/**
  * The Export panel's point-cloud file, as bytes: resolves the source-file
  * digest (hashed off the main thread) and the CRS origin for the provenance
  * header, then serialises. Safe for clouds past the string limit. `geo.source` names the cloud the
@@ -750,4 +784,16 @@ export async function exportCloudBytesWithDigests(
   const g = geo.crs;
   const crs = g && 'kind' in g ? xyzCrsOf(g as ResolvedCrs) : g?.epsg != null ? { epsg: g.epsg } : xyzCrsOf(null);
   return exportCloudBytes(cloud, format, resolvedIsGeographic, await resolveExportDigests(geo.source, geo.crs), undefined, scope, crs, handEdited);
+}
+
+/** {@link pointCsvProvenance} with the source digest and CRS origin resolved as {@link exportCloudBytesWithDigests} does. */
+export async function pointCsvProvenanceWithDigests(
+  cloud: PointCloud,
+  geo: { readonly source?: ExportSourceRef; readonly crs?: (CrsOriginInput & Partial<ResolvedCrs>) | null },
+  scope?: PointExportScope,
+  handEdited?: boolean,
+): Promise<string> {
+  const g = geo.crs;
+  const crs = g && 'kind' in g ? xyzCrsOf(g as ResolvedCrs) : g?.epsg != null ? { epsg: g.epsg } : xyzCrsOf(null);
+  return pointCsvProvenance(cloud, await resolveExportDigests(geo.source, geo.crs), scope, crs, handEdited);
 }

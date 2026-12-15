@@ -285,3 +285,14 @@ test('a partial schema keeps the attributes it declares and drops the rest', () 
   expect(decoded.returnCount).toBeUndefined();
   expect(decoded.gpsTime).toBeUndefined();
 });
+
+test('a zero coordinate scale is refused at decode', () => {
+  const schema: EptSchemaField[] = [
+    { name: 'X', size: 4, type: 'signed', scale: 0 },
+    { name: 'Y', size: 4, type: 'signed' },
+    { name: 'Z', size: 4, type: 'signed' },
+  ];
+  const tile = new ArrayBuffer(12);
+  expect(() => decodeEptBinaryTile(tile, 1, schema, [0, 0, 0])).toThrow(LoadError);
+  expect(() => decodeEptBinaryTile(tile, 1, schema, [0, 0, 0])).toThrow(/X.*scale/);
+});

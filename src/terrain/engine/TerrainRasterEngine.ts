@@ -10,12 +10,17 @@
  *   - `cpuBackend` — PURE DELEGATION to the existing, tested functions
  *     (`classifyGroundSmrf`, `rasterizeDtm`, `hornSlopeAspect`,
  *     `shadeFromSlopeAspect`). No logic moved, byte-identical outputs.
+ *     Its min/count scatter is `scatterMinCountReference` (dtmScatter.ts),
+ *     which is not `rasterizeDtm('min')`: it clamps returns outside the grid
+ *     onto border cells, where `rasterizeDtm` rejects them.
  *     This is the REFERENCE implementation and the always-available
  *     fallback — WebGL2-only devices never leave this path.
- *   - `gpuBackend` — WebGPU compute (WGSL) for the embarrassingly-parallel
- *     DERIVATIVES kernels only this phase; point→grid scatter and the
- *     ground filter stay on the CPU functions even when the GPU backend
- *     is active (see gpuBackend.ts).
+ *   - `gpuBackend`: WebGPU compute (WGSL) for the DERIVATIVES kernels and
+ *     a min/count scatter. DTM rasterisation (`gridFromPoints`) and the
+ *     ground filter stay on the CPU functions even when the GPU backend is
+ *     active. The scatter bins from Float32 coordinates and is used only
+ *     after it matches the CPU scatter reference exactly in the session
+ *     probe; no DTM is built from it.
  *
  * HONESTY CONTRACT (outranks speed, by mandate): a GPU result that
  * diverges from the CPU truth is a FAILURE, not a fast answer. The engine

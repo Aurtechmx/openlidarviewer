@@ -38,7 +38,7 @@
  * the streaming pipeline detects the format by URL pattern.
  */
 
-import { acquisitionPeriod, bindSource, canonicalSource, type SourceCredit } from '../../model/sourceCredit';
+import { acquisitionPeriod, bindSource, canonicalSource, creditLine, shortCredit, type SourceCredit } from '../../model/sourceCredit';
 import type { LatLonBbox } from './types';
 
 /**
@@ -211,9 +211,9 @@ export const CURATED_LOCATIONS: readonly CuratedLocation[] = [
   },
   {
     id: 'flai-si-clss-2023',
-    label: 'Slovenia: GURS CLSS (2023)',
+    label: 'Slovenia, wooded valley: GURS CLSS (2023)',
     sizeLabel: '211.8 MB',
-    hint: 'FLAI Open LiDAR Data · Slovenian GURS national classified · CC BY 4.0.',
+    hint: 'FLAI Open LiDAR Data · wooded valley, 250 m of relief · CC BY 4.0.',
     bbox: [14.1342, 46.0365, 14.1474, 46.0457],
     displayName: 'Slovenia GURS CLSS 2023',
     streamUrl:
@@ -232,84 +232,26 @@ export const CURATED_LOCATIONS: readonly CuratedLocation[] = [
     verifiedAt: '2026-10-19',
   },
   {
-    id: 'los-angeles-2-ca',
-    label: 'Channel Islands, CA',
-    sizeLabel: '3.6B pts',
-    hint: 'USGS CA_LosAngeles_2_B23 · San Miguel and Santa Rosa islands · EPT streamed.',
-    bbox: [-120.4658, 33.8923, -119.9653, 34.0784],
-    displayName: 'San Miguel and Santa Rosa islands, CA',
-    streamUrl: 'https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_LosAngeles_2_B23/ept.json',
-    format: 'ept',
-    nativeEpsg: UNKNOWN,
-    publisher: 'United States Geological Survey (3DEP)',
-    mirrorProvider: 'AWS Registry of Open Data',
-    licenseId: 'public-domain',
-    licenseUrl: 'https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits',
-    attribution: 'Data available from U.S. Geological Survey, National Geospatial Program.',
-    survey: '3DEP CA_LosAngeles_2_B23',
+    id: 'flai-si-clss-2023-ljubljana',
+    label: 'Ljubljana: GURS CLSS (2023)',
+    sizeLabel: '151.8 MB',
+    hint: 'FLAI Open LiDAR Data · Ljubljana city centre, river and Castle Hill · CC BY 4.0.',
+    bbox: [14.509, 46.0477, 14.5218, 46.0568],
+    displayName: 'Ljubljana city centre, GURS CLSS 2023',
+    streamUrl:
+      'https://open-lidar-data.s3.eu-central-1.amazonaws.com/data/SI/GURS/CLSS_2023/copc/GKOT_462_101.copc.laz',
+    format: 'copc',
+    // The FLAI collection catalogue lists EPSG:3794 for GURS CLSS 2023.
+    nativeEpsg: 3794,
+    publisher: 'GURS',
+    mirrorProvider: 'FLAI Open LiDAR Data',
+    licenseId: 'CC-BY-4.0',
+    licenseUrl: 'https://creativecommons.org/licenses/by/4.0/',
+    attribution: '© GURS',
+    survey: 'Surveying and Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS), tile GKOT_462_101',
     period: '2023',
     provenanceUrl: 'public/credits.html',
-    verifiedAt: '2026-10-19',
-  },
-  {
-    id: 'san-francisco-ca',
-    label: 'San Francisco',
-    sizeLabel: '13.1B pts',
-    hint: 'Recent B23 SF campaign · EPT streamed.',
-    bbox: [-122.5161, 37.6970, -122.3264, 37.8374],
-    displayName: 'San Francisco, CA',
-    streamUrl: 'https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CA_SanFrancisco_1_B23/ept.json',
-    format: 'ept',
-    nativeEpsg: UNKNOWN,
-    publisher: 'United States Geological Survey (3DEP)',
-    mirrorProvider: 'AWS Registry of Open Data',
-    licenseId: 'public-domain',
-    licenseUrl: 'https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits',
-    attribution: 'Data available from U.S. Geological Survey, National Geospatial Program.',
-    survey: '3DEP CA_SanFrancisco_1_B23',
-    period: '2023',
-    provenanceUrl: 'public/credits.html',
-    verifiedAt: '2026-10-19',
-  },
-  {
-    id: 'denver-drcog-co',
-    label: 'Boulder and north Front Range',
-    sizeLabel: '19.9B pts',
-    hint: 'USGS CO_DRCOG_1_2020 · north of Denver · EPT streamed.',
-    bbox: [-105.7024, 39.8544, -105.0930, 40.1848],
-    displayName: 'Boulder and north Front Range (DRCOG block 1), CO',
-    streamUrl: 'https://s3-us-west-2.amazonaws.com/usgs-lidar-public/CO_DRCOG_1_2020/ept.json',
-    format: 'ept',
-    nativeEpsg: UNKNOWN,
-    publisher: 'United States Geological Survey (3DEP)',
-    mirrorProvider: 'AWS Registry of Open Data',
-    licenseId: 'public-domain',
-    licenseUrl: 'https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits',
-    attribution: 'Data available from U.S. Geological Survey, National Geospatial Program.',
-    survey: '3DEP CO_DRCOG_1_2020',
-    period: '2020',
-    provenanceUrl: 'public/credits.html',
-    verifiedAt: '2026-10-19',
-  },
-  {
-    id: 'grand-canyon-az',
-    label: 'Grand Canyon National Park ★',
-    sizeLabel: '22.4B pts',
-    hint: 'USGS 2019 survey · ~800 m vertical relief.',
-    bbox: [-112.4678, 35.9625, -111.7656, 36.3736],
-    displayName: 'Grand Canyon National Park, AZ',
-    streamUrl: 'https://s3-us-west-2.amazonaws.com/usgs-lidar-public/AZ_GrandCanyonNP_1_2019/ept.json',
-    format: 'ept',
-    nativeEpsg: UNKNOWN,
-    publisher: 'United States Geological Survey (3DEP)',
-    mirrorProvider: 'AWS Registry of Open Data',
-    licenseId: 'public-domain',
-    licenseUrl: 'https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits',
-    attribution: 'Data available from U.S. Geological Survey, National Geospatial Program.',
-    survey: '3DEP AZ_GrandCanyonNP_1_2019',
-    period: '2019',
-    provenanceUrl: 'public/credits.html',
-    verifiedAt: '2026-10-19',
+    verifiedAt: '2026-12-14',
   },
 ];
 
@@ -335,12 +277,13 @@ export function curatedSizeBytes(loc: CuratedLocation): number | undefined {
 }
 
 /** The credit an exported file carries for a curated source. */
-function curatedExportCredit(loc: CuratedLocation, source: string = loc.streamUrl): SourceCredit {
+function curatedExportCredit(loc: CuratedLocation, source: string = loc.streamUrl, tile: string | null = null): SourceCredit {
+  const survey = tile === null ? loc.survey : loc.survey.replace(/\btile \S+/, `tile ${tile}`);
   return {
     requiredCredit: loc.attribution,
     provider: loc.publisher,
-    survey: loc.survey,
-    tile: /\btile (\S+)/.exec(loc.survey)?.[1] ?? null,
+    survey,
+    tile: /\btile (\S+)/.exec(survey)?.[1] ?? null,
     period: loc.period,
     source,
     terms: CURATED_LICENSE_LABELS[loc.licenseId],
@@ -359,6 +302,30 @@ function curatedLocationFor(url: string): CuratedLocation | undefined {
   return key === null ? undefined : CURATED_LOCATIONS.find((l) => datasetKey(l.streamUrl) === key);
 }
 
+/** The folder of a COPC file address, and the file's tile name. */
+function copcTileOf(url: string): { folder: string; tile: string } | null {
+  const key = datasetKey(url);
+  const m = key === null ? null : /^(.*\/)([^/]+)\.copc\.laz$/i.exec(key);
+  if (!m) return null;
+  let tile = m[2]!;
+  try { tile = decodeURIComponent(tile); } catch { /* keep the raw name */ }
+  return { folder: m[1]!, tile };
+}
+
+/**
+ * The curated survey an address belongs to: the record for that address, or
+ * for a COPC tile, the record of a curated COPC tile in the same folder on the
+ * same host, with the tile name from the address.
+ */
+function curatedSurveyFor(url: string): { loc: CuratedLocation; tile: string | null } | undefined {
+  const exact = curatedLocationFor(url);
+  if (exact) return { loc: exact, tile: null };
+  const here = copcTileOf(url);
+  if (!here) return undefined;
+  const loc = CURATED_LOCATIONS.find((l) => l.format === 'copc' && copcTileOf(l.streamUrl)?.folder === here.folder);
+  return loc ? { loc, tile: here.tile } : undefined;
+}
+
 /** Acquisition periods of the tiles picked from the U.S. search, by address without its query. */
 const acquisitions = new Map<string, string>();
 export function noteAcquisition(url: string, when: { readonly start: string; readonly end?: string } | undefined): void {
@@ -371,9 +338,9 @@ const PC_3DEP_HOST = /^usgslidar[a-z]*\.blob\.core\.windows\.net$/i;
 
 /** The credit of the public dataset at `url`, or null when no catalog knows the address. */
 export function creditForUrl(url: string): SourceCredit | null {
-  const loc = curatedLocationFor(url);
+  const found = curatedSurveyFor(url);
   const source = canonicalSource(url);
-  if (loc) return curatedExportCredit(loc, source);
+  if (found) return curatedExportCredit(found.loc, source, found.tile);
   let u: URL;
   try { u = new URL(url); } catch { return null; }
   if (!PC_3DEP_HOST.test(u.host)) return null;
@@ -390,6 +357,13 @@ export function creditForUrl(url: string): SourceCredit | null {
     terms: 'public domain',
     termsUrl: 'https://www.usgs.gov/information-policies-and-instructions/copyrights-and-credits',
   };
+}
+
+/** The on-screen credit for a streamed curated source: the export credit line without its address and terms. */
+export function curatedCreditText(url: string): string | undefined {
+  if (!curatedSurveyFor(url)) return undefined;
+  const credit = creditForUrl(url);
+  return credit ? shortCredit(creditLine(credit)).replace(/\.$/, '') : undefined;
 }
 
 /** Bind a layer opened from an address to that address and its dataset's credit. */
@@ -409,7 +383,7 @@ export function bindRemoteSource(layer: object, url: string): void {
 export function curatedCreditFor(
   url: string,
 ): { attribution: string; licenseId: CuratedLicenseId; licenseUrl: string } | undefined {
-  const loc = curatedLocationFor(url);
+  const loc = curatedSurveyFor(url)?.loc;
   if (!loc) return undefined;
   return { attribution: loc.attribution, licenseId: loc.licenseId, licenseUrl: loc.licenseUrl };
 }

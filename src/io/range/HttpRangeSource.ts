@@ -192,7 +192,7 @@ export class HttpRangeSource implements RangeSource {
 
       if (acceptRanges !== 'bytes') {
         // Header is missing or unreadable. The likeliest cause is a
-        // CORS-restricted object-store bucket (data.entwine.io, hobu-lidar,
+        // CORS-restricted object-store bucket (data.entwine.io and
         // many other LiDAR hosts) supports range requests but does not
         // expose the `Accept-Ranges` header to cross-origin responses
         // unless the bucket's CORS configuration adds it to

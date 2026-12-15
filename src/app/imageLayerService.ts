@@ -32,6 +32,7 @@ export interface ImageLayerServiceDeps {
 }
 
 interface Held {
+  readonly file: File;
   readonly name: string;
   readonly info: GeoTiffInfo;
   readonly image: DecodedImage;
@@ -45,11 +46,17 @@ interface Held {
 }
 
 export interface ImageLayerService {
-  open(file: File): Promise<void>;
+  /** Open `file` as the image layer, at `opacity` (0 to 1, default 1). */
+  open(file: File, opacity?: number): Promise<void>;
+  /** The image layer shown now, or null. */
+  current(): { readonly file: File; readonly opacity: number } | null;
   /** Place the held image again after the scan or its frame changed. */
   replace(): void;
   remove(): void;
 }
+
+/** A stretch limit with four significant digits. */
+const stretchValue = (x: number): string => Number(x.toPrecision(4)).toLocaleString('en-US');
 
 export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayerService {
   let held: Held | null = null;
@@ -83,7 +90,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
   };
 
   return {
-    async open(file) {
+    async open(file, opacity = 1) {
       let info: GeoTiffInfo;
       try {
         info = await readGeoTiffInfo(file);
@@ -114,7 +121,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
       const reduced = image.width < info.width;
       const row = buildImageLayerRow({
         name: file.name,
-        detail: `${image.width.toLocaleString('en-US')} × ${image.height.toLocaleString('en-US')} px${reduced ? ' (overview)' : ''}${info.crs ? `, ${info.crs.name}` : ''}`,
+        detail: `${image.width.toLocaleString('en-US')} × ${image.height.toLocaleString('en-US')} px${reduced ? ' (overview)' : ''}${info.crs ? `, ${info.crs.name}` : ''}${image.stretch ? `, drawn from ${stretchValue(image.stretch.low)} (black) to ${stretchValue(image.stretch.high)} (white)` : ''}`,
         onVisible: (v) => {
           if (!held) return;
           held.visible = v;
@@ -131,9 +138,12 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
         onRemove: remove,
       });
       deps.slot().append(row.element);
-      held = { name: file.name, info, image, overlay, row, visible: true, opacity: 1, box: null, drawn: null };
+      held = { file, name: file.name, info, image, overlay, row, visible: true, opacity: Math.min(1, Math.max(0, opacity)), box: null, drawn: null };
       place(held);
       if (held.box) deps.frameBox(...held.box);
+    },
+    current() {
+      return held ? { file: held.file, opacity: held.opacity } : null;
     },
     replace() {
       if (held) place(held);

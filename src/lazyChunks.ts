@@ -915,6 +915,20 @@ export const loadImageLayerWiring = () => import('./app/imageLayerWiring');
 export const loadReviewPackageWiring = () => import('./app/reviewPackageWiring');
 export const loadGroundPointsWiring = () => import('./app/groundPointsWiring');
 export const loadCheckpointWiring = () => import('./app/checkpointWiring');
+/** The flight path overlay and its dialog, reached only from its command. */
+export const loadFlightPathWiring = () => import('./app/flightPathWiring');
+
+let flightPathReplacer: (() => void) | null = null;
+
+/** Called by the flight path wiring, once, when it is first used. */
+export function registerFlightPathReplacer(fn: (() => void) | null): void {
+  flightPathReplacer = fn;
+}
+
+/** Place the flight path again after the scan or its frame changed; a no-op before any path was opened. */
+export function replaceFlightPath(): void {
+  flightPathReplacer?.();
+}
 
 let imageLayerReplacer: (() => void) | null = null;
 

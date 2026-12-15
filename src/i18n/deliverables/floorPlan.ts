@@ -4,8 +4,7 @@
  *
  * English is the source. A test holds the English sheet to frozen digests, and
  * another checks that every coded note, said in English, is the sentence the
- * extractor wrote. The other languages are typed against the English keys;
- * draft status: see `reviewed` in languages.ts.
+ * extractor wrote. The other languages are typed against the English keys.
  *
  * Numbers reach these templates already written in the export's number style.
  */
@@ -30,7 +29,6 @@ const EN = {
   floorAreaNone: 'Floor area: not measured',
   previewNote: '{date} · Floor plan preview: not for construction',
   sqft: 'sq ft',
-  draft: 'Translation not yet reviewed.',
 
   experimental: 'Experimental: requires visual validation.',
   pocheMin: 'Wall poché drawn at the {min} m architectural minimum for legibility: measured thickness ~{measured} m.',
@@ -98,7 +96,6 @@ const ES: Catalog = {
   floorAreaNone: 'Área de piso: no medida',
   previewNote: '{date} · Vista previa del plano, no apta para construcción',
   sqft: 'ft²',
-  draft: 'Traducción pendiente de revisión.',
 
   experimental: 'Experimental: requiere validación visual.',
   pocheMin: 'Muros dibujados con el grosor mínimo arquitectónico de {min} m para que se lean; grosor medido ~{measured} m.',
@@ -162,7 +159,6 @@ const PT: Catalog = {
   floorAreaNone: 'Área do piso: não medida',
   previewNote: '{date} · Prévia da planta, não usar para construção',
   sqft: 'ft²',
-  draft: 'Tradução ainda não revisada.',
 
   experimental: 'Experimental: requer validação visual.',
   pocheMin: 'Paredes desenhadas com a espessura mínima arquitetônica de {min} m para legibilidade; espessura medida ~{measured} m.',
@@ -226,7 +222,6 @@ const FR: Catalog = {
   floorAreaNone: 'Surface au sol : non mesurée',
   previewNote: '{date} · Aperçu du plan, pas pour la construction',
   sqft: 'ft²',
-  draft: 'Traduction pas encore relue.',
 
   experimental: 'Expérimental : à valider visuellement.',
   pocheMin: "Murs dessinés à l'épaisseur minimale architecturale de {min} m pour la lisibilité ; épaisseur mesurée ~{measured} m.",
@@ -290,7 +285,6 @@ const DE: Catalog = {
   floorAreaNone: 'Bodenfläche: nicht gemessen',
   previewNote: '{date} · Grundrissvorschau, nicht für die Bauausführung',
   sqft: 'ft²',
-  draft: 'Übersetzung noch nicht geprüft.',
 
   experimental: 'Experimentell: visuelle Prüfung erforderlich.',
   pocheMin: 'Wände in der architektonischen Mindeststärke von {min} m gezeichnet, damit sie lesbar sind; gemessene Stärke ~{measured} m.',

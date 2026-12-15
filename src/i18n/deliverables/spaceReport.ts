@@ -7,8 +7,7 @@
  * digests. Sentences other modules own (the not-survey-grade note, the
  * panel's object hints) are imported, not copied, so there is one wording. The other languages are typed against the English keys, so a missing
  * entry fails the build, and a parity test checks every entry uses the same
- * `{parameters}`. Draft status: see `reviewed` in languages.ts. A draft
- * language is stated in the report's footer.
+ * `{parameters}`.
  *
  * Numbers reach these templates already written in the export's number style.
  * Text the report copies from the scan (its name, a truncation note) is not
@@ -98,7 +97,6 @@ const EN = {
   pointsLine: '{measured} measured / {loaded} loaded in viewer',
   coverageLine: '{coverage}. Figures are from the points read.',
   truncated: 'Truncated: {read} of {declared} points read',
-  languageDraft: '{name} (translation not yet reviewed)',
 
   notSurveyGrade: NOT_SURVEY_GRADE_NOTE,
   evidence:
@@ -237,7 +235,6 @@ const ES: Catalog = {
   pointsLine: '{measured} medidos / {loaded} cargados en el visor',
   coverageLine: '{coverage}. Las cifras provienen de los puntos leídos.',
   truncated: 'Truncado: {read} de {declared} puntos leídos',
-  languageDraft: '{name} (traducción pendiente de revisión)',
 
   notSurveyGrade: 'Aptitud: no tiene calidad topográfica salvo que se valide contra puntos de control en campo.',
   evidence:
@@ -376,7 +373,6 @@ const PT: Catalog = {
   pointsLine: '{measured} medidos / {loaded} carregados no visualizador',
   coverageLine: '{coverage}. Os valores vêm dos pontos lidos.',
   truncated: 'Truncado: {read} de {declared} pontos lidos',
-  languageDraft: '{name} (tradução ainda não revisada)',
 
   notSurveyGrade: 'Adequação: sem qualidade de levantamento topográfico, salvo validação com pontos de controle em campo.',
   evidence:
@@ -514,7 +510,6 @@ const FR: Catalog = {
   pointsLine: '{measured} mesurés / {loaded} chargés dans la visionneuse',
   coverageLine: '{coverage}. Les valeurs proviennent des points lus.',
   truncated: 'Tronqué : {read} points lus sur {declared}',
-  languageDraft: '{name} (traduction pas encore relue)',
 
   notSurveyGrade: "Usage : pas de qualité topographique sans validation par des points de contrôle terrain.",
   evidence:
@@ -652,7 +647,6 @@ const DE: Catalog = {
   pointsLine: '{measured} gemessen / {loaded} im Viewer geladen',
   coverageLine: '{coverage}. Die Werte stammen aus den gelesenen Punkten.',
   truncated: 'Abgeschnitten: {read} von {declared} Punkten gelesen',
-  languageDraft: '{name} (Übersetzung noch nicht geprüft)',
 
   notSurveyGrade: 'Eignung: nicht vermessungstauglich, sofern nicht anhand von Kontrollpunkten im Feld validiert.',
   evidence:

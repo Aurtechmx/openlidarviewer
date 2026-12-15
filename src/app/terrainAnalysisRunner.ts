@@ -78,6 +78,7 @@ import {
   invalidateTerrainAccessOverlay,
   invalidateObservatoryOverlay,
   replaceImageLayer,
+  replaceFlightPath,
 } from '../lazyChunks';
 // Tiny pure constant (no heavy terrain code rides along) — the unit-aware
 // cell floor must agree with the metres-per-degree scale the pipeline uses.
@@ -1667,6 +1668,7 @@ export function createTerrainAnalysisRunner(
     // (`src/app/observatoryRunner.ts`), a no-op before its chunk ever loads.
     invalidateObservatoryOverlay();
     replaceImageLayer();
+    replaceFlightPath();
     // Same set of events end the relevance of any on-screen contour layer:
     // its scan closed, its CRS changed, or the classification of a scan the
     // held result read was edited. `contourLayers` lives in this closure (it

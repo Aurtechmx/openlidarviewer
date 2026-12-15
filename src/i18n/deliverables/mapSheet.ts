@@ -12,9 +12,6 @@
  * Parameters: `{n}` is a figure, rewritten in the number style; `{t_x}` is a
  * phrase with a row of its own; `{u_x}` is copied exactly (a name, a code, a
  * time, text the user typed, or a phrase already in the export language).
- *
- * Draft status: see `reviewed` in languages.ts. A draft language is stated
- * under every sheet's footer.
  */
 import { SUPPORT_CAPTION_TEXT } from './supportCaptions';
 
@@ -33,7 +30,6 @@ export const MAP_SHEET_TEXT = rows({
   kicker: ['CONTOUR MAP', 'MAPA DE CURVAS DE NIVEL', 'MAPA DE CURVAS DE NÍVEL', 'CARTE EN COURBES DE NIVEAU', 'HÖHENLINIENKARTE'],
   kickerDeliverable: ['CONTOUR MAP  ·  DELIVERABLE', 'MAPA DE CURVAS DE NIVEL  ·  ENTREGABLE', 'MAPA DE CURVAS DE NÍVEL  ·  ENTREGÁVEL', 'CARTE EN COURBES DE NIVEAU  ·  LIVRABLE', 'HÖHENLINIENKARTE  ·  LIEFERUNG'],
   footApp: ['OpenLiDARViewer - terrain analysis', 'OpenLiDARViewer - análisis del terreno', 'OpenLiDARViewer - análise do terreno', "OpenLiDARViewer - analyse du terrain", 'OpenLiDARViewer - Geländeanalyse'],
-  footDraft: ['{u_name} (translation not yet reviewed)', '{u_name} (traducción pendiente de revisión)', '{u_name} (tradução ainda não revisada)', '{u_name} (traduction pas encore relue)', '{u_name} (Übersetzung noch nicht geprüft)'],
   deliverable: ['Deliverable - {t_label}', 'Entregable - {t_label}', 'Entregável - {t_label}', 'Livrable - {t_label}', 'Lieferung - {t_label}'],
   noContours: ['No contours to map.', 'No hay curvas de nivel que representar.', 'Não há curvas de nível a representar.', 'Aucune courbe de niveau à représenter.', 'Keine Höhenlinien darzustellen.'],
 

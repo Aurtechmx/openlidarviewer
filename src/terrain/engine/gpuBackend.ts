@@ -4,11 +4,10 @@
  * The WebGPU compute backend of the {@link TerrainRasterEngine}. Phase 1
  * scope (tech evaluation 2026-06 §1): the embarrassingly-parallel
  * DERIVATIVES kernels only — Horn slope/aspect and standard hillshade as WGSL
- * compute over a grid. Point→grid scatter (`gridFromPoints`) and the
- * ground filter (`groundFilterPass`) DELIBERATELY delegate to the same CPU
- * functions as the CPU backend: float-min scatter is atomics-bound on GPU
- * (u32 bit-cast tricks, 3–15× at best) and is deferred until the
- * derivatives path has proven out in production.
+ * compute over a grid. DTM rasterisation (`gridFromPoints`) and the
+ * ground filter (`groundFilterPass`) delegate to the same CPU functions as
+ * the CPU backend. The min/count scatter kernel below
+ * (`SCATTER_MINCOUNT_WGSL`) is separate and builds no DTM.
  *
  * KERNEL FIDELITY — the WGSL mirrors terrainDerivatives.ts /
  * surface/hillshade.ts operation-for-operation:
@@ -336,14 +335,16 @@ export function dispatchScatter1d(n: number): number {
 
 /**
  * DTM min/count SCATTER — phase 2 (tech evaluation §2). One thread per
- * point: bin (h1, h2) into a cell with the SAME floor-divide + edge-clamp as
- * `rasterizeDtm` / `cellIndex`, then
+ * point: bin (h1, h2), uploaded as Float32, into a cell with the same
+ * floor-divide and border clamp as `cellIndex` in dtmScatter.ts
+ * (`rasterizeDtm` rejects a point outside the grid instead), then
  *   - `atomicMin` the elevation's ORDER-PRESERVING u32 key into the cell's
  *     key slot (the float-min-via-u32 trick: u32 key order == f32 numeric
  *     order, so the smallest float wins — see dtmScatter.ts), and
  *   - `atomicAdd(1)` the cell's count (order-independent integer add).
  * Min and count are both order-independent, so the parallel result is
- * EXACTLY the CPU's sequential result (the probe asserts bit-equality).
+ * EXACTLY the CPU scatter reference's sequential result on Float32 input
+ * (the probe asserts bit-equality).
  *
  * NaN never reaches the GPU: the caller drops non-finite returns first, the
  * same `Number.isFinite` gate the CPU rasteriser applies.

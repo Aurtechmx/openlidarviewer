@@ -58,13 +58,27 @@ export function pcdDataLine(buffer: ArrayBuffer): PcdDataLine {
  * The bytes to give PCDLoader. It starts the body at `tokenEnd + 1`, one
  * character after the encoding word; when that is not `bodyOffset`, the DATA
  * line's ending is replaced by one LF so both start at the same payload byte.
+ * PCDLoader also slices an ascii body from the decoded text at a byte offset,
+ * so each non-ASCII header byte (an accented comment, say) is replaced with
+ * `?` to keep characters and bytes in step. `tokenEnd` is a byte offset.
  */
 export function pcdLoaderInput(buffer: ArrayBuffer, tokenEnd: number, bodyOffset: number): ArrayBuffer {
-  if (tokenEnd + 1 >= bodyOffset) return buffer;
   const src = new Uint8Array(buffer);
-  const out = new Uint8Array(tokenEnd + 1 + (src.length - bodyOffset));
-  out.set(src.subarray(0, tokenEnd), 0);
-  out[tokenEnd] = 10;
-  out.set(src.subarray(bodyOffset), tokenEnd + 1);
+  let ascii = true;
+  for (let i = 0; i < tokenEnd; i++) {
+    if (src[i] > 0x7f) {
+      ascii = false;
+      break;
+    }
+  }
+  if (ascii && tokenEnd + 1 >= bodyOffset) return buffer;
+  const join = tokenEnd + 1 >= bodyOffset;
+  const out = join ? src.slice() : new Uint8Array(tokenEnd + 1 + (src.length - bodyOffset));
+  if (!join) {
+    out.set(src.subarray(0, tokenEnd), 0);
+    out[tokenEnd] = 10;
+    out.set(src.subarray(bodyOffset), tokenEnd + 1);
+  }
+  if (!ascii) for (let i = 0; i < tokenEnd; i++) if (out[i] > 0x7f) out[i] = 0x3f;
   return out.buffer;
 }

@@ -22,7 +22,7 @@ export interface ScaledSynthOptions {
   targetPoints: number;
   /**
    * Approximate points per data node. Smaller values produce more nodes —
-   * a stronger scheduler-stress test. Default: 5_000 (autzen-ish density).
+   * a stronger scheduler-stress test. Default: 5_000 (a typical airborne COPC density).
    */
   pointsPerNode?: number;
   /**

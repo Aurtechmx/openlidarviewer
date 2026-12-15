@@ -16,7 +16,7 @@ export interface MapSheetWords extends SheetWords<MapSheetKey> {
   value(text: string): string;
 }
 
-const words = sheetLocalizer<MapSheetKey>(MAP_SHEET_TEXT, { unverified: 'vUnverified', draft: 'footDraft' });
+const words = sheetLocalizer<MapSheetKey>(MAP_SHEET_TEXT, { unverified: 'vUnverified' });
 
 export function mapSheetWords(locale: ExportLocale = ENGLISH, onMiss?: (text: string) => void): MapSheetWords {
   const w = words(locale, onMiss);

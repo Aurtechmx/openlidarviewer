@@ -15,9 +15,6 @@
  * copied exactly and `{u_x}` text copied exactly. A row whose key has a
  * capital prefix and an underscore (`SQ_`) is a word of one field only and is
  * not matched in running text.
- *
- * Draft status: see `reviewed` in languages.ts. A draft language is stated
- * in every report.
  */
 import type { ExportLanguage } from '../languages';
 import { NOT_SURVEY_GRADE_NOTE } from '../../terrain/export/exportNotes';
@@ -45,7 +42,6 @@ export const TERRAIN_REPORT_TEXT = rows({
   continued: [' (continued)', ' (continúa)', ' (continuação)', ' (suite)', ' (Fortsetzung)'],
   omitted: ['[… {n} characters omitted from this PDF]', '[… {n} caracteres omitidos en este PDF]', '[… {n} caracteres omitidos neste PDF]', '[… {n} caractères omis dans ce PDF]', '[… {n} Zeichen in diesem PDF ausgelassen]'],
   kLanguage: ['Language', 'Idioma', 'Idioma', 'Langue', 'Sprache'],
-  X_languageDraft: ['{u_name} (translation not yet reviewed)', '{u_name} (traducción pendiente de revisión)', '{u_name} (tradução ainda não revisada)', '{u_name} (traduction pas encore relue)', '{u_name} (Übersetzung noch nicht geprüft)'],
   X_languageFallback: ['English (this report has a sentence with no {u_name} text)', 'English (this report has a sentence with no {u_name} text)', 'English (this report has a sentence with no {u_name} text)', 'English (this report has a sentence with no {u_name} text)', 'English (this report has a sentence with no {u_name} text)'],
 
   // ── words ──────────────────────────────────────────────────────────────

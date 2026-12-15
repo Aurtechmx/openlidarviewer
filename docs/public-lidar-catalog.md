@@ -25,12 +25,11 @@ OpenLiDARViewer server, and only when you run it.
 
 ## Datasets in the curated list
 
-The shipped list currently holds 6 entries. Two European national programmes
-come from FLAI's Open LiDAR Data (Switzerland's swissSURFACE3D and Slovenia's
-GURS, each on a verified open licence) on a public EU object-store bucket. The US datasets
-(San Francisco, the Channel Islands, Boulder and the north Front Range, Grand Canyon) sit on the USGS and Hobu
-west-coast buckets. Sizes run from an 84 MB single COPC file up to
-multi-billion-point EPT scans.
+The shipped list holds 3 entries, all single COPC tiles from FLAI's Open LiDAR
+Data on a public EU object-store bucket, each on a verified open licence:
+Switzerland's swissSURFACE3D (a vineyard valley), and two tiles of Slovenia's
+GURS CLSS 2023 survey (a wooded valley with 250 m of relief, and Ljubljana's
+city centre). Sizes run from 87.9 MB to 211.8 MB.
 
 Every entry was checked before shipping, with a CORS preflight, a HEAD for size,
 and a ranged read of the LAS header. Each entry carries the date of that check.

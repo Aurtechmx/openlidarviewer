@@ -371,7 +371,7 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, actions: Pr
 
   // ── output ─────────────────────────────────────────────────────────────
   const classicHint = el('p', { className: 'olv-modal-hint', text: 'Classic is in English on A3, and prints the title, project, status, drawing number, revision and issues.' });
-  const lang = exportLanguageControl('The Light and Dark sheets follow this language. Classic is in English. Translations are drafts until reviewed.');
+  const lang = exportLanguageControl('The Light and Dark sheets follow this language. Classic is in English.');
   const paperField = field('Paper', paper);
   /** The folded Output line, named once the form is built. */
   let sayOutput = (): void => {};

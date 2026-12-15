@@ -198,7 +198,7 @@ function translated(c: TerrainReportContent, w: ReportWords): TerrainReportConte
     howToImprove: c.howToImprove.map(tr),
     provenanceLines: [
       ...c.provenanceLines.map((l) => provenanceLine(l, p, w)),
-      ...(w.draft ? [kv(w.say('kLanguage'), w.draft)] : []),
+      ...(w.language ? [kv(w.say('kLanguage'), w.language)] : []),
     ],
     notSurveyGrade: tr(c.notSurveyGrade),
     definitions: c.definitions.map(tr),

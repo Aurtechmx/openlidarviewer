@@ -29,7 +29,6 @@ import { FLOOR_PLAN_TEXT, type FloorPlanKey } from '../../../i18n/deliverables/f
 import { ENGLISH, type ExportLocale } from '../../../i18n/exportLocale';
 import { fill } from '../../../i18n/message';
 import { fixed, grouped, withDecimalMark, type NumberStyle } from '../../../i18n/numberStyle';
-import { languageInfo } from '../../../i18n/languages';
 /** The session's sheet style, read by the caller that loads this chunk. */
 export { sheetStyle } from '../../../render/measure/mapSheetExportOptions';
 export { exportLocale } from '../../../i18n/exportLocale';
@@ -477,8 +476,6 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
   if (weakRings.length > 0) {
     footerReasons.push(said('tinted', { pct: Math.round(OBSERVED_FRAC_MIN * 100) }));
   }
-
-  if (!languageInfo(words.lang).reviewed) footerReasons.push(said('draft'));
 
   // Footer: dims + scale bar + frame note + (wrapped) reasons. Wrap width is
   // sized for ~5.2 px/char at the footer font over the sheet's inner width.

@@ -70,6 +70,12 @@ export interface ObservatoryRunner {
    * held terrain result read.
    */
   abortAndClearCache(): void;
+  /**
+   * Stop the run in flight: the worker job is dropped, a late result lands
+   * nowhere, and the result held before the run comes back (or idle when
+   * there was none). A no-op when nothing is running.
+   */
+  cancel(): void;
   /** The panel calls this once, the moment it actually draws an overlay, so there is something for `abortAndClearCache` to clear. A no-op call before that (or after) is safe. */
   setOverlayClear(fn: (() => void) | null): void;
 }
@@ -79,6 +85,8 @@ export function createObservatoryRunner(deps: ObservatoryRunnerDeps): Observator
   let token = 0;
   const listeners = new Set<(state: ObservatoryRunnerState) => void>();
   let overlayClear: (() => void) | null = null;
+  /** The committed result held when the current run started, restored by `cancel()`. */
+  let beforeRun: ObservatoryRunnerState | null = null;
 
   function setState(next: ObservatoryRunnerState): void {
     state = next;
@@ -94,6 +102,7 @@ export function createObservatoryRunner(deps: ObservatoryRunnerDeps): Observator
       setState({ phase: 'idle' });
       return state;
     }
+    beforeRun = state.phase === 'committed' ? state : null;
     setState({ phase: 'running' });
     const interpretationLevel = cloud.metadata?.interpretationLevel ?? null;
     const crs = deps.getCrs ? deps.getCrs() : undefined;
@@ -159,8 +168,18 @@ export function createObservatoryRunner(deps: ObservatoryRunnerDeps): Observator
   function abortAndClearCache(): void {
     cancelObservatoryJob();
     token++; // supersede any in-flight run so it lands as stale, not committed
+    beforeRun = null;
     setState({ phase: 'idle' });
     overlayClear?.();
+  }
+
+  function cancel(): void {
+    if (state.phase !== 'running') return;
+    cancelObservatoryJob();
+    token++; // a result that still arrives is superseded and dropped
+    const restore = beforeRun ?? { phase: 'idle' as const };
+    beforeRun = null;
+    setState(restore);
   }
 
   // Registered once, at construction, so `terrainAnalysisRunner.ts`'s
@@ -174,5 +193,5 @@ export function createObservatoryRunner(deps: ObservatoryRunnerDeps): Observator
     overlayClear = fn;
   }
 
-  return { run, getState, subscribe, abortAndClearCache, setOverlayClear };
+  return { run, getState, subscribe, abortAndClearCache, cancel, setOverlayClear };
 }

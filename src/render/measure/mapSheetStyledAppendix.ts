@@ -170,5 +170,5 @@ export function drawStyledPurposeAppendix(
   const page = doc.addPage([PW, PH]);
   drawPaper(page, t);
   drawStyledAppendixOn(page, content, margin, PH - margin, PW - 2 * margin, t, f, words);
-  drawFooter(page, footerLeft, pageLabel, margin, PW - margin, margin, t, f, words.draft);
+  drawFooter(page, footerLeft, pageLabel, margin, PW - margin, margin, t, f);
 }

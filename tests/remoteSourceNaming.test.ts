@@ -20,7 +20,7 @@ import { RangeReadError } from '../src/io/range/RangeSource';
 
 describe('remoteEptName', () => {
   it('names the dataset folder above ept.json, with the (EPT) tag', () => {
-    expect(remoteEptName('https://s3.example.com/data/autzen/ept.json')).toBe('autzen (EPT)');
+    expect(remoteEptName('https://s3.example.com/data/survey/ept.json')).toBe('survey (EPT)');
   });
 
   it('is case-insensitive about the ept.json suffix', () => {

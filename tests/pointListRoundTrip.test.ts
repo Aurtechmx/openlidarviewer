@@ -48,7 +48,7 @@ async function quick(cloud: PointCloud, format: ExportFormat, view?: PointExport
   const captured = capturePointExportRequest(format, deps(cloud, view));
   if (!captured || !('request' in captured)) throw new Error('no request');
   let out: { name: string; bytes: Uint8Array } | null = null;
-  await writePointExport(captured.request, { loadExporters: () => import('../src/io/exporters'), download: (name, bytes) => { out = { name, bytes }; } });
+  await writePointExport(captured.request, { loadExporters: () => import('../src/io/exporters'), download: (name, bytes) => { out ??= { name, bytes }; } });
   return out!;
 }
 
@@ -352,7 +352,7 @@ async function quickEdited(scan: EditedScan, format: ExportFormat): Promise<Uint
   const captured = capturePointExportRequest(format, { ...deps(scan.cloud, scan.view()), activeId: () => 'scan-1' });
   if (!captured || !('request' in captured)) throw new Error('no request');
   let out: Uint8Array | null = null;
-  await writePointExport(captured.request, { loadExporters: () => import('../src/io/exporters'), download: (_n, bytes) => { out = bytes; } });
+  await writePointExport(captured.request, { loadExporters: () => import('../src/io/exporters'), download: (_n, bytes) => { out ??= bytes; } });
   return out!;
 }
 

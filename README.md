@@ -1,6 +1,6 @@
 # OpenLiDARViewer
 
-<p align="center"><img src="docs/assets/olv-hero.png" alt="OpenLiDARViewer: local-first point-cloud exploration in the browser" width="100%"></p>
+<p align="center"><img src="docs/assets/olv-hero.jpg" alt="Ljubljana city centre in OpenLiDARViewer, coloured by class on the left and by elevation on the right" width="100%"></p>
 
 A browser-native LiDAR and point-cloud viewer for fast local inspection, 3D navigation, measurement, and terrain analysis. Local files are not uploaded.
 
@@ -49,14 +49,20 @@ The full feature list, by area, is in [docs/FEATURES.md](docs/FEATURES.md). How 
 
 | | |
 |---|---|
-| ![Autzen scan coloured by elevation](docs/screenshots/viewer-elevation.jpg) | ![Flow Pulse on a Slovenian valley](docs/screenshots/flow-pulse.jpg) |
-| The Autzen COPC scan streamed in the browser and coloured by elevation. | Flow Pulse traces the path water takes downhill from a picked cell, on the map and in 3D. |
-| ![Profile Workbench across a wooded valley](docs/screenshots/profile-workbench.jpg) | ![Contours on a hillside](docs/screenshots/contours.jpg) |
-| A 717 m profile across a wooded valley, with every return in the strip along the line. | Contours in 3D on the ground surface, with bolder index lines. |
-| ![Buildings with contours and flow paths](docs/screenshots/classes-contours-flow.jpg) | ![Measuring a distance](docs/screenshots/measure-distance.jpg) |
-| Buildings shown on their own, with the terrain contours and flow paths left on screen. | A ground distance measured across Autzen, with run, rise and grade. |
+| ![Ljubljana city centre in its survey colours](docs/screenshots/viewer-colour.jpg) | ![Ljubljana coloured by class](docs/screenshots/classes.jpg) |
+| Ljubljana's city centre streamed from the built-in catalogue, in the colours recorded with the survey. | The same streets coloured by class, with each class's share in the Classes panel. |
+| ![Measuring a distance](docs/screenshots/measure-distance.jpg) | ![Flow Pulse on Ljubljana](docs/screenshots/flow-pulse.jpg) |
+| A 552.46 m distance measured across the Ljubljanica river. | Flow Pulse on Ljubljana's ground surface: the drainage map in the panel and the same network in 3D. |
+| ![Drainage below the castle hill](docs/screenshots/flow-pulse-3d.jpg) | ![Drainage through the streets](docs/screenshots/flow-pulse-detail.jpg) |
+| Drainage from the castle hill to the river, coloured by elevation. | A close-up of drainage following the streets. Buildings are not part of the ground surface. |
+| ![Profile Workbench across the river](docs/screenshots/profile-workbench.jpg) | ![Contours on a hillside](docs/screenshots/contours.jpg) |
+| A 715.77 m profile from the streets, across the river, to the castle hill, with every return in the strip along the line. | Contours in 3D on a wooded valley's ground surface, with bolder index lines. |
+| ![The full profile section](docs/screenshots/profile-chart.jpg) | ![Roofs and trees in the profile](docs/screenshots/profile-detail.jpg) |
+| The full section: roofs, trees, the river and the rise to the hill. | A close-up of the section between 170 m and 420 m along the line. |
+| ![Contour map of the valley](docs/screenshots/contour-map.jpg) | ![Labelled index contours](docs/screenshots/contour-map-detail.jpg) |
+| The contour map PNG from Contour Studio: hillshade, 10 m contours and labelled index lines. | A close-up of the same map. Dashed lines are not on measured ground. |
 
-The Autzen images use the Autzen Stadium lidar provided by Watershed Sciences, Inc. and classified by Hobu, Inc., from the PDAL sample data (CC BY 4.0). The Slovenia images use tile GKOT_433_100 from the GURS CLSS 2023 survey (© GURS, CC BY 4.0), streamed from the built-in catalogue. Its analyses ran on the part of the scan loaded at the time, so the app marks them as previews. More in [`docs/screenshots.md`](docs/screenshots.md).
+All images use the GURS CLSS 2023 survey of Slovenia (© GURS. Surveying and Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS), 2023, CC BY 4.0): tile GKOT_462_101 for Ljubljana and tile GKOT_433_100 for the valley contours, both streamed from the built-in catalogue. The terrain analyses ran on the part of the scan loaded at the time, so the app marks them as previews. More in [`docs/screenshots.md`](docs/screenshots.md).
 
 ## Formats & requirements
 
@@ -83,17 +89,17 @@ Open the local URL it prints, then drop a scan onto the page or press "Launch a 
 
 OpenLiDARViewer is a viewer. It does not replace a GIS or a survey-grade processing tool. Measurement is for visual inspection, and analysis uses each scan in its own frame without reprojection. Large files are limited by browser memory and the GPU.
 
-The documented limits of this release are in [KNOWN_LIMITATIONS_v0.7.2.md](docs/releases/KNOWN_LIMITATIONS_v0.7.2.md), with a summary in [`docs/limitations.md`](docs/limitations.md).
+The documented limits of this release are in [KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](docs/releases/KNOWN_LIMITATIONS_v0.7.3-alpha.1.md), with a summary in [`docs/limitations.md`](docs/limitations.md).
 
 ## Validation & reproducibility
 
-The current release is **v0.7.2**. The dated history is in [CHANGELOG.md](CHANGELOG.md), and per-release records live in [`docs/releases/`](docs/releases/).
+The current release is **v0.7.3-alpha.1**, a development cut on the way to v0.7.3; the latest published release is v0.7.2 ([release notes](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/RELEASE_NOTES_v0.7.2.md), [validation report](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/VALIDATION_REPORT_v0.7.2.md), [known limitations](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/KNOWN_LIMITATIONS_v0.7.2.md)). The dated history is in [CHANGELOG.md](CHANGELOG.md), and per-release records live in [`docs/releases/`](docs/releases/).
 
 For reviewers:
 
 - [REVIEWER_QUICKSTART.md](docs/governance/REVIEWER_QUICKSTART.md): install and run the offline test suite from a clean clone.
-- [VALIDATION_REPORT_v0.7.2.md](docs/releases/VALIDATION_REPORT_v0.7.2.md): what this release validates and what it does not.
-- [KNOWN_LIMITATIONS_v0.7.2.md](docs/releases/KNOWN_LIMITATIONS_v0.7.2.md): the documented limits of this release.
+- [VALIDATION_REPORT_v0.7.3-alpha.1.md](docs/releases/VALIDATION_REPORT_v0.7.3-alpha.1.md): what this release validates and what it does not.
+- [KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](docs/releases/KNOWN_LIMITATIONS_v0.7.3-alpha.1.md): the documented limits of this release.
 - [REPRODUCIBILITY.md](docs/governance/REPRODUCIBILITY.md): the pinned toolchain and the steps to reproduce the build, tests, and reported figures.
 - [ARTIFACT_EVALUATION.md](docs/governance/ARTIFACT_EVALUATION.md): how to evaluate the artifact without special hardware or private data.
 - [DATA_AVAILABILITY.md](docs/governance/DATA_AVAILABILITY.md): where the test fixtures and streamed sample datasets come from, and how they are licensed.
@@ -106,7 +112,7 @@ Contributions are welcome. See [CONTRIBUTING.md](.github/CONTRIBUTING.md), the [
 
 Built on [three.js](https://github.com/mrdoob/three.js) (rendering), [loaders.gl](https://github.com/visgl/loaders.gl) (format parsing), [proj4js](https://github.com/proj4js/proj4js) (CRS transforms), [pdf-lib](https://github.com/Hopding/pdf-lib) (reports), and [laz-perf](https://github.com/hobuinc/laz-perf) (LAZ decoding). Full licenses in [THIRD_PARTY_NOTICES.md](docs/project/THIRD_PARTY_NOTICES.md).
 
-The streamed sample datasets are limited to sources with a confirmed open licence: [USGS 3DEP](https://www.usgs.gov/3d-elevation-program) (public domain) and the swisstopo and GURS national programmes (via FLAI). Providers and terms are listed in [docs/credits.md](docs/credits.md).
+The streamed sample datasets are limited to sources with a confirmed open licence: the swisstopo and GURS national programmes, via FLAI. Providers and terms are listed in [docs/credits.md](docs/credits.md).
 
 A. Ballesteros ([ORCID 0009-0003-3394-0699](https://orcid.org/0009-0003-3394-0699)) did the beta testing.
 

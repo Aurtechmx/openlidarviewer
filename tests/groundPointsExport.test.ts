@@ -187,6 +187,19 @@ describe('buildGroundPointsOutput', () => {
     expect(meta.limitations).toContain('The vertical datum is not recorded in the source file.');
   });
 
+  it('records the source WKT when the file names no EPSG code', async () => {
+    const sel = await selectGroundPoints({ file: lasFile(survey()), spacing: 10 });
+    const wkt = 'PROJCS["Local grid",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",-111],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",0],UNIT["metre",1]]';
+    const noCode = { ...sel, crs: { ...sel.crs, epsg: undefined, name: 'Local grid', source: 'wkt' as const, wkt } };
+    const out = await output(noCode, 'survey');
+    const cr = out.metadata.coordinateReference as Record<string, string>;
+    expect(cr.horizontal).toBe('Local grid');
+    expect(cr.horizontalWkt).toBe(wkt);
+    expect(out.readme).toMatch(/coordinateReference\.horizontalWkt/);
+    const withCode = await output(sel, 'survey');
+    expect((withCode.metadata.coordinateReference as Record<string, string>).horizontalWkt).toBeUndefined();
+  });
+
   it('writes a README that names the method, counts and frame', async () => {
     const out = await output(await selectGroundPoints({ file: lasFile(survey()), spacing: 10 }), 'local');
     expect(out.readme).toMatch(/one per grid cell of 10 metres:/);

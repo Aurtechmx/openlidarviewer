@@ -85,7 +85,7 @@ async function write(deps: PointExportRequestDeps, format: ExportFormat): Promis
   const captured = capturePointExportRequest(format, deps);
   if (!captured || !('request' in captured)) throw new Error(`no request: ${JSON.stringify(captured)}`);
   let out: { name: string; bytes: Uint8Array } | null = null;
-  await writePointExport(captured.request, { loadExporters: () => import('../src/io/exporters'), download: (name, bytes) => { out = { name, bytes }; } });
+  await writePointExport(captured.request, { loadExporters: () => import('../src/io/exporters'), download: (name, bytes) => { out ??= { name, bytes }; } });
   return out!;
 }
 

@@ -27,6 +27,7 @@ import type { TerrainPoint, TerrainCoverageMode } from '../TerrainContracts';
 import type { VerticalAxis } from './groundFilter';
 import { quantileSorted } from '../quantile';
 import { checkGridBudget } from '../quality/gridBudget';
+import { gridCellIndex } from './gridCell';
 
 /** A grid the raster should align to (e.g. the `groundFilter` grid). */
 export interface GridSpec {
@@ -237,22 +238,17 @@ export function rasterizeDtm(
   // contaminating boundary cells on crops, tiles, mosaics and checkpoint-local
   // rasters. A point within a numerical epsilon of an edge (e.g. exactly on the
   // far corner) is a legitimate boundary point and is binned into the edge cell.
-  const EPS_CELLS = 1e-6;
+  // The rule is shared with the DSM, the hold-out check and the ground filter
+  // (`gridCell.ts`).
   let outsideGridPointCount = 0;
   for (let i = 0; i < analyzed; i++) {
-    const fx = (gx[i] - originH1) / cellSizeM;
-    const fy = (gy[i] - originH2) / cellSizeM;
-    if (fx < -EPS_CELLS || fx > cols + EPS_CELLS || fy < -EPS_CELLS || fy > rows + EPS_CELLS) {
+    const col = gridCellIndex((gx[i] - originH1) / cellSizeM, cols);
+    const row = gridCellIndex((gy[i] - originH2) / cellSizeM, rows);
+    if (col < 0 || row < 0) {
       outsideGridPointCount++;
       if (cellOf) cellOf[i] = -1;
       continue;
     }
-    let col = Math.floor(fx);
-    if (col < 0) col = 0;
-    else if (col >= cols) col = cols - 1; // ε-boundary point → last cell
-    let row = Math.floor(fy);
-    if (row < 0) row = 0;
-    else if (row >= rows) row = rows - 1;
     const c = row * cols + col;
     if (cellOf) {
       cellOf[i] = c;

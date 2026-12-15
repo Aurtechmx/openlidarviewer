@@ -3,7 +3,8 @@
  *
  * Reads the Analyse panel's current result and its frame. Refuses when there
  * is no current terrain, when the terrain has no world position, when its
- * coordinate system is geographic, or for a Y-up scan.
+ * coordinate system is geographic, for a Y-up scan, or when the height unit
+ * differs from the horizontal unit.
  */
 import { triggerDownload } from '../io/download';
 import { UNIT_FACTORS } from '../units/units';
@@ -19,6 +20,8 @@ export interface CheckpointTerrainInput {
   readonly worldOriginZ: number | null;
   readonly crsName: string | null;
   readonly resolvedUnitToMetres: number | null;
+  /** Metres per Z unit, or null when the height unit is not known. */
+  readonly verticalUnitToMetres?: number | null;
   readonly filename: string | null;
   readonly sceneUpAxis: 'z' | 'y' | null;
   readonly isStale: () => boolean;
@@ -50,6 +53,11 @@ export async function openCheckpointCheck(shell: CheckpointShell): Promise<void>
   }
   const unit = unitSymbol(inp.resolvedUnitToMetres);
   if (!unit) { shell.toast('The terrain\'s horizontal unit is not known, so surveyed coordinates cannot be placed on it.'); return; }
+  const v = inp.verticalUnitToMetres ?? null;
+  if (v !== null && Math.abs(v - inp.resolvedUnitToMetres!) > 1e-12) {
+    shell.toast(`The terrain's height unit differs from its horizontal unit (${unitSymbol(v) ?? 'another unit'} against ${unit}). Checkpoints are compared when both are the same unit.`);
+    return;
+  }
   const dtm = inp.result.dtm;
   const stem = (inp.filename ?? 'terrain').replace(/\.[^.]+$/, '') || 'terrain';
   openCheckpointDialog({

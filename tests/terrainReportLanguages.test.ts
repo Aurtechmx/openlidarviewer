@@ -336,7 +336,8 @@ describe.each(['classic', 'light', 'dark'] as const)('%s pages', (style) => {
         expect(d.y, d.text).toBeGreaterThanOrEqual(30);
       }
       const all = drawn.map((d) => d.text).join(' ');
-      for (const word of winAnsiSafe(reportWords(locale).draft!).split(' ')) expect(all).toContain(word);
+      for (const word of winAnsiSafe(reportWords(locale).language!).split(' ')) expect(all).toContain(word);
+      expect(all).not.toMatch(/not yet reviewed|pendiente de revisión|ainda não revisada|pas encore relue|noch nicht geprüft|drafts until reviewed/);
       const doc = await PDFDocument.load(bytes);
       expect(String(doc.catalog.get(PDFName.of('Lang')))).toContain(languageInfo(locale.lang).tag);
       expect(doc.getTitle()).toContain('site-42');

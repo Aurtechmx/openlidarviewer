@@ -16,7 +16,7 @@ import { FakeEl, installPanelDom } from './support/streamingPanelDom';
 
 beforeAll(installPanelDom);
 
-/** autzen-classified.copc.laz header spans, in source feet. */
+/** Header spans of a COPC scan, in source feet. */
 const W = 3425.94, D = 4655.51, H = 209.12;
 const US_FT = 1200 / 3937;
 
@@ -94,7 +94,7 @@ describe('the Streaming panel Extent row', () => {
     const panel = new StreamingPanel({
       onColorMode() {}, onQuality() {}, onPauseToggle() {}, onClearCache() {}, onGradeFullCloud() {}, onCancelGrade() {},
     });
-    panel.setSummary({ fileName: 'autzen.copc.laz', pointFormat: 6, sourcePoints: 10, width: W, depth: D, height: H, spacing: 36.371, octreeDepth: 2, nodeCount: 3, format: 'copc', crs: OREGON_FT });
+    panel.setSummary({ fileName: 'survey.copc.laz', pointFormat: 6, sourcePoints: 10, width: W, depth: D, height: H, spacing: 36.371, octreeDepth: 2, nodeCount: 3, format: 'copc', crs: OREGON_FT });
     const root = panel.element as unknown as FakeEl;
     expect(root.findContaining('1044 × 1419 × 63.7 m')).toBeDefined();
     expect(root.findContaining('3426 × 4656 × 209')).toBeUndefined();

@@ -199,9 +199,7 @@ describe('the profile set in every export language', () => {
         const joined = all.join(' ');
         for (const v of [OWN.title, OWN.subtitle, OWN.project, OWN.client, OWN.location, OWN.company, OWN.preparedBy, OWN.checkedBy, OWN.approvedBy, OWN.drawingNo, OWN.date, 'For comment', 'Culvert', 'Bridge axis', 'Second paragraph.', 'North bank']) expect(joined, v).toContain(v!);
         expect(all.filter((t) => t === 'Elevation').length).toBeGreaterThanOrEqual(1);
-        const draft = profileWords(locale).draft!;
-        const foot = ts.filter((t) => t.y < 20 && t.text.includes(draft));
-        expect(foot).toHaveLength(new Set(ts.map((t) => t.page)).size);
+        expect(all.filter((t) => /not yet reviewed|pendiente de revisión|ainda não revisada|pas encore relue|noch nicht geprüft|drafts until reviewed/.test(t))).toEqual([]);
       }
     }, 60_000);
   }

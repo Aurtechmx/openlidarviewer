@@ -1,0 +1,46 @@
+/**
+ * flightPathDialog.ts: choose a flight path CSV, and remove the one shown.
+ */
+import { el } from './dom';
+import { openModal, type ModalHandle } from './Modal';
+
+export interface FlightPathDialogDeps {
+  /** Read, place and draw the chosen file; resolves to the status line to show. */
+  readonly open: (file: File) => Promise<string>;
+  /** The status of the path shown now, or null when none is shown. */
+  readonly current: () => string | null;
+  readonly remove: () => void;
+}
+
+export function openFlightPathDialog(d: FlightPathDialogDeps): ModalHandle {
+  const intro = el('p', {
+    className: 'olv-modal-text',
+    text: 'Draw a flight path from a CSV file with a header row naming X, Y and Z (or easting, northing and altitude), and optionally a segment column. The coordinates must be in the scan’s coordinate system and units; nothing is reprojected. The path is drawn over the scan only and enters no measurement, terrain run or count.',
+  });
+  const file = el('input', { type: 'file', ariaLabel: 'Choose a flight path CSV file' });
+  file.accept = '.csv,.txt,text/csv,text/plain';
+  const status = el('p', { className: 'olv-modal-text', text: d.current() ?? 'No flight path shown.' });
+  status.setAttribute('role', 'status');
+  const remove = el('button', { className: 'olv-btn', text: 'Remove path', title: 'Take the flight path off the view' });
+  const close = el('button', { className: 'olv-btn', text: 'Close', title: 'Close' });
+  remove.disabled = d.current() === null;
+  file.addEventListener('change', () => {
+    const f = file.files?.[0];
+    if (!f) return;
+    status.textContent = 'Reading the file…';
+    void d.open(f).then((line) => {
+      status.textContent = line;
+      remove.disabled = d.current() === null;
+    });
+  });
+  remove.addEventListener('click', () => {
+    d.remove();
+    status.textContent = 'No flight path shown.';
+    remove.disabled = true;
+  });
+  const body = el('div', { className: 'olv-flight-path-dialog' }, [intro, file, status]);
+  const footer = el('div', { className: 'olv-modal-actions' }, [remove, close]);
+  const handle = openModal({ title: 'Flight path', body, footer });
+  close.addEventListener('click', () => handle.close());
+  return handle;
+}

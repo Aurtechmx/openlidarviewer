@@ -446,6 +446,12 @@ export interface InspectionSession {
    * no loaded scan carries class changes.
    */
   classChanges?: SessionClassChanges;
+  /**
+   * Set by the reader only, never written to a file: one sentence for each
+   * item in the file that was not restored, for the import notice. Absent when
+   * every item was read.
+   */
+  loadNotes?: string[];
 }
 
 /** A session's record of the active scan's resolved up axis. */
@@ -742,6 +748,7 @@ export function parseSession(text: string): InspectionSession {
   if (typeof raw.version !== 'number' || !SUPPORTED_VERSIONS.has(raw.version)) {
     throw new Error(`Unsupported session version: ${String(raw.version)}.`);
   }
+  const loadNotes: string[] = [];
   const out: InspectionSession = {
     app: 'OpenLiDARViewer',
     kind: 'measurement-session',
@@ -750,7 +757,7 @@ export function parseSession(text: string): InspectionSession {
     origin: parseOrigin(raw.origin),
     unitSystem: raw.unitSystem === 'imperial' ? 'imperial' : 'metric',
     views: parseViews(raw.views),
-    measurements: parseMeasurements(raw.measurements),
+    measurements: parseMeasurements(raw.measurements, loadNotes),
     annotations: parseAnnotations(raw.annotations),
   };
   // v3 optional fields — older files leave them as undefined, the Viewer
@@ -841,6 +848,7 @@ export function parseSession(text: string): InspectionSession {
     const axis = derivedCutAxis(out, m);
     m.volume = checkedVolumeRecord(m.volume, m.points, axis === 'z' ? [0, 0, 1] : [0, 1, 0], { checkArea: true });
   }
+  if (loadNotes.length > 0) out.loadNotes = loadNotes;
   return out;
 }
 
@@ -1665,6 +1673,7 @@ function parseCameraState(v: unknown): SavedCameraState {
   // 'pan' joined the mode union in v0.5.5 (P1 hand tool).
   if (o.mode === 'orbit' || o.mode === 'walk' || o.mode === 'fly' || o.mode === 'pan') state.mode = o.mode;
   if (isFiniteNumber(o.fov)) state.fov = o.fov;
+  if (o.projection === 'orthographic' || o.projection === 'perspective') state.projection = o.projection;
   return state;
 }
 
@@ -1736,7 +1745,7 @@ function knownPickLayers(measurements: Measurement[], frame: SessionProjectFrame
   }
 }
 
-function parseMeasurements(v: unknown): Measurement[] {
+function parseMeasurements(v: unknown, notes: string[]): Measurement[] {
   if (!Array.isArray(v)) return [];
   if (v.length > MAX_SESSION_MEASUREMENTS) {
     throw new Error(
@@ -1746,19 +1755,33 @@ function parseMeasurements(v: unknown): Measurement[] {
     );
   }
   const out: Measurement[] = [];
+  // Ids already taken in this file: a later duplicate gets a fresh id, so a
+  // delete by id removes one measurement, and links keep naming the first.
+  const seen = new Set<string>();
   for (const item of v) {
     if (!isRecord(item)) continue;
     const kind = item.kind;
     if (typeof kind !== 'string' || !KINDS.has(kind as MeasurementKind)) continue;
     const k = kind as MeasurementKind;
-    // Checked BEFORE filter/map so the cap bounds the WORK, not just the output:
-    // a single measurement carrying tens of millions of points can't OOM the tab.
-    const points = Array.isArray(item.points)
-      ? withinCap(item.points, MAX_MEASUREMENT_POINTS, 'points in one measurement').filter(isVec3).map((p): Vec3 => [p[0], p[1], p[2]])
+    // Checked BEFORE the vertex check so the cap bounds the WORK, not just the
+    // output: a single measurement carrying tens of millions of points can't
+    // OOM the tab.
+    const rawPoints = Array.isArray(item.points)
+      ? withinCap(item.points, MAX_MEASUREMENT_POINTS, 'points in one measurement')
       : [];
-    if (points.length < MIN_POINTS[k]) continue;
+    if (rawPoints.length < MIN_POINTS[k]) continue;
+    // Dropping one vertex would change the shape: an area loses a corner, a
+    // line a bend. The measurement is not restored and the notice says so.
+    if (!rawPoints.every(isVec3)) {
+      const label = typeof item.name === 'string' && item.name !== '' ? item.name : k;
+      notes.push(`Measurement “${label}” was not restored: one of its points is not three numbers.`);
+      continue;
+    }
+    const points = rawPoints.map((p): Vec3 => [p[0], p[1], p[2]]);
+    const id = typeof item.id === 'string' && !seen.has(item.id) ? item.id : freshMeasurementId();
+    seen.add(id);
     const m: Measurement = {
-      id: typeof item.id === 'string' ? item.id : freshMeasurementId(),
+      id,
       kind: k,
       name: typeof item.name === 'string' ? item.name : k,
       points,
@@ -1843,7 +1866,8 @@ function isFiniteNum(v: unknown): v is number {
  * Parse a persisted profile height-vs-distance series, or `undefined` when it
  * isn't a usable array. Each sample needs finite `distance`; `height` may be
  * NaN (a corridor gap) so it's accepted as any number, and the raw JSON encodes
- * NaN as `null`, which we map back to NaN. `count` is optional and finite.
+ * NaN as `null`, which is read back as NaN. `count` is optional; a present
+ * count that is not a non-negative integer is read as 0.
  */
 function parseProfileChart(v: unknown): ProfileChartSample[] | undefined {
   if (!Array.isArray(v) || v.length === 0) return undefined;
@@ -1854,7 +1878,11 @@ function parseProfileChart(v: unknown): ProfileChartSample[] | undefined {
     // JSON has no NaN literal — a gap serialises as null; restore it to NaN.
     const height = isFiniteNum(s.height) ? s.height : Number.NaN;
     const sample: ProfileChartSample = { distance: s.distance, height };
-    if (isFiniteNum(s.count)) sample.count = s.count;
+    // A count is a number of returns. One that is present but not a
+    // non-negative integer is read as 0 (a gap); an absent count stays absent.
+    if (s.count !== undefined) {
+      sample.count = typeof s.count === 'number' && Number.isInteger(s.count) && s.count >= 0 ? s.count : 0;
+    }
     out.push(sample);
   }
   return out.length > 0 ? out : undefined;
@@ -2155,6 +2183,9 @@ function parseMeasurementTrust(v: unknown): MeasurementTrust | undefined {
 function parseAnnotations(v: unknown): Annotation[] {
   if (!Array.isArray(v)) return [];
   const out: Annotation[] = [];
+  // Ids already taken in this file: a later duplicate gets a fresh id, so a
+  // delete by id removes one annotation.
+  const seen = new Set<string>();
   for (const item of withinCap(v, MAX_SESSION_ITEMS, 'annotations')) {
     if (!isRecord(item)) continue;
     // An annotation with no valid position is meaningless — drop it.
@@ -2163,10 +2194,13 @@ function parseAnnotations(v: unknown): Annotation[] {
 
     const created = isFiniteNumber(item.createdAt) ? item.createdAt : Date.now();
     const updated = isFiniteNumber(item.updatedAt) ? item.updatedAt : created;
+    const fileId = typeof item.id === 'string' && item.id.length > 0
+      ? textWithinCap(item.id, MAX_SESSION_ID_CHARS, 'an annotation id')
+      : null;
+    const id = fileId !== null && !seen.has(fileId) ? fileId : freshAnnotationId();
+    seen.add(id);
     const annotation: Annotation = {
-      id: typeof item.id === 'string' && item.id.length > 0
-        ? textWithinCap(item.id, MAX_SESSION_ID_CHARS, 'an annotation id')
-        : freshAnnotationId(),
+      id,
       // A title is never cut: past its cap the file is refused. A note is kept
       // whole at any length; the file's byte ceiling bounds it.
       title:

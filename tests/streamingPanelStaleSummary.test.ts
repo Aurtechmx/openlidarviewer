@@ -21,7 +21,7 @@ import { FakeEl, installPanelDom, noopPanelCallbacks } from './support/streaming
 beforeAll(installPanelDom);
 
 const COPC_SUMMARY = {
-  fileName: 'autzen.copc.laz',
+  fileName: 'survey.copc.laz',
   pointFormat: 6,
   sourcePoints: 10_653_336,
   width: 620.5,
@@ -71,10 +71,10 @@ describe('the Scan heading', () => {
 describe('hide() drops the closed scan', () => {
   it('clears the summary rows so the next scan cannot inherit them', async () => {
     const { panel, root } = await panelWith(COPC_SUMMARY);
-    expect(root.findContaining('autzen.copc.laz')).toBeDefined();
+    expect(root.findContaining('survey.copc.laz')).toBeDefined();
     panel.hide();
     expect(
-      root.findContaining('autzen.copc.laz'),
+      root.findContaining('survey.copc.laz'),
       "the closed scan's File row survives into the next open",
     ).toBeUndefined();
     expect(root.findContaining('10,653,336')).toBeUndefined();
@@ -121,7 +121,7 @@ describe('a 3D Tiles summary states 3D Tiles', () => {
   it('replaces a previous scan’s rows rather than appending to them', async () => {
     const { panel, root } = await panelWith(COPC_SUMMARY);
     panel.setSummary(TILESET_SUMMARY);
-    expect(root.findContaining('autzen.copc.laz')).toBeUndefined();
+    expect(root.findContaining('survey.copc.laz')).toBeUndefined();
     expect(root.findContaining('tileset.json')).toBeDefined();
   });
 });

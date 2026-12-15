@@ -2,13 +2,17 @@
  * annotationAttachments.test.ts: attachment references on annotations, their
  * type check from the bytes, the session round trip, and the byte store.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import {
   AttachmentRefusal,
   AttachmentStore,
+  MAX_ATTACHMENT_BYTES,
   MAX_ATTACHMENTS_PER_ANNOTATION,
+  THUMBNAIL_MAX_SIDE,
+  attachmentExtension,
   cleanAttachmentName,
   describeAttachment,
+  imageThumbnail,
   parseAttachmentRefs,
   sniffAttachmentType,
   withAttachments,
@@ -117,5 +121,98 @@ describe('AttachmentStore', () => {
     store.retainOnly([b]);
     expect(store.has(a)).toBe(false);
     expect(store.has(b)).toBe(true);
+  });
+});
+
+describe('attachment limits and ids', () => {
+  it('refuses a file over the size limit before reading it', async () => {
+    const huge = { size: MAX_ATTACHMENT_BYTES + 1, slice: () => { throw new Error('read'); } } as unknown as Blob;
+    await expect(describeAttachment(huge, 'site/plan.pdf')).rejects.toThrow('plan.pdf is larger than 50 MB.');
+  });
+
+  it('adds a new file to the list', async () => {
+    const a = await describeAttachment(new Blob([PNG]), 'a.png');
+    const b = await describeAttachment(new Blob([PDF]), 'b.pdf');
+    expect(withAttachments(undefined, [a, b]).map((x) => x.name)).toEqual(['a.png', 'b.pdf']);
+  });
+
+  it('gives an id even where randomUUID is missing', async () => {
+    const c = globalThis.crypto as unknown as Record<string, unknown>;
+    Object.defineProperty(c, 'randomUUID', { value: undefined, configurable: true });
+    try {
+      const a = await describeAttachment(new Blob([PNG]), 'a.png');
+      const b = await describeAttachment(new Blob([PNG]), 'a.png');
+      expect(a.id).toMatch(/^att_[0-9a-z]+$/);
+      expect(a.id).not.toBe(b.id);
+    } finally {
+      delete c.randomUUID;
+    }
+  });
+
+  it('names the package file extension for each type', () => {
+    expect((['image/png', 'image/jpeg', 'image/webp', 'application/pdf'] as const).map(attachmentExtension)).toEqual(['png', 'jpg', 'webp', 'pdf']);
+  });
+
+  it('returns held bytes and forgets them all on clear', async () => {
+    const a = await describeAttachment(new Blob([PNG]), 'a.png');
+    const store = new AttachmentStore();
+    const blob = new Blob([PNG]);
+    store.put(a, blob);
+    expect(store.get(a)).toBe(blob);
+    store.clear();
+    expect(store.get(a)).toBeUndefined();
+  });
+});
+
+describe('image thumbnails', () => {
+  const g = globalThis as unknown as Record<string, unknown>;
+  afterEach(() => {
+    delete g.createImageBitmap;
+    delete g.OffscreenCanvas;
+  });
+
+  function fakeDecoder(width: number, height: number, o: { noContext?: boolean; fail?: boolean } = {}) {
+    const rec = { closed: 0, canvas: [] as Array<[number, number]>, drawn: [] as Array<[number, number]>, type: '' };
+    g.createImageBitmap = async () => {
+      if (o.fail) throw new Error('damaged image');
+      return { width, height, close: () => { rec.closed++; } };
+    };
+    g.OffscreenCanvas = class {
+      constructor(w: number, h: number) { rec.canvas.push([w, h]); }
+      getContext() { return o.noContext ? null : { drawImage: (_b: unknown, _x: number, _y: number, w: number, h: number) => rec.drawn.push([w, h]) }; }
+      async convertToBlob(opts: { type: string }) { rec.type = opts.type; return new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: opts.type }); }
+    };
+    return rec;
+  }
+
+  it('is null where the browser has no image decoder', async () => {
+    expect(await imageThumbnail(new Blob([PNG]))).toBeNull();
+  });
+
+  it('scales the longer side down to the limit as a JPEG and releases the decoded image', async () => {
+    const rec = fakeDecoder(1280, 640);
+    const out = await imageThumbnail(new Blob([PNG]));
+    expect(out?.type).toBe('image/jpeg');
+    expect(rec.canvas).toEqual([[THUMBNAIL_MAX_SIDE, THUMBNAIL_MAX_SIDE / 2]]);
+    expect(rec.drawn).toEqual([[THUMBNAIL_MAX_SIDE, THUMBNAIL_MAX_SIDE / 2]]);
+    expect(rec.closed).toBe(1);
+  });
+
+  it('keeps a small image at its own size', async () => {
+    const rec = fakeDecoder(100, 40);
+    await imageThumbnail(new Blob([PNG]));
+    expect(rec.canvas).toEqual([[100, 40]]);
+  });
+
+  it('is null when no 2D context is available, and still releases the image', async () => {
+    const rec = fakeDecoder(800, 800, { noContext: true });
+    expect(await imageThumbnail(new Blob([PNG]))).toBeNull();
+    expect(rec.closed).toBe(1);
+  });
+
+  it('is null for an image that cannot be decoded', async () => {
+    const rec = fakeDecoder(0, 0, { fail: true });
+    expect(await imageThumbnail(new Blob([PNG]))).toBeNull();
+    expect(rec.closed).toBe(0);
   });
 });

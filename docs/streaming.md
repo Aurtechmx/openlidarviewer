@@ -144,4 +144,4 @@ A host that is still unreachable after the retries fails with a message naming t
 - An EPT hierarchy of more than 2,000,000 nodes is read up to that point. The scene is missing the rest and the open reports it. An EPT manifest schema of more than 64 attributes is refused.
 - A COPC hierarchy entry for a data node larger than 128 MiB is dropped.
 - A streamed COPC, EPT or 3D Tiles source is open one at a time. Opening one closes the stream already open and every static layer.
-- The full list is in [KNOWN_LIMITATIONS_v0.7.2.md](releases/KNOWN_LIMITATIONS_v0.7.2.md).
+- The full list is in [KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](releases/KNOWN_LIMITATIONS_v0.7.3-alpha.1.md).

@@ -130,7 +130,6 @@ const EN_TEMPLATES = {
   unitsOf: 'units of {f} m',
   declared: 'Declared: {value} (from file metadata)',
   scopeNone: '· {k} of {m} classes',
-  draft: 'translation not yet reviewed',
 } as const;
 
 export type CardTemplateKey = keyof typeof EN_TEMPLATES;
@@ -245,7 +244,6 @@ const ES: CardCatalog = {
     unitsOf: 'unidades de {f} m',
     declared: 'Declarado: {value} (según los metadatos del archivo)',
     scopeNone: '{k} de {m} clases',
-    draft: 'traducción pendiente de revisión',
   },
 };
 
@@ -352,7 +350,6 @@ const PT: CardCatalog = {
     unitsOf: 'unidades de {f} m',
     declared: 'Declarado: {value} (dos metadados do arquivo)',
     scopeNone: '{k} de {m} classes',
-    draft: 'tradução ainda não revisada',
   },
 };
 
@@ -459,7 +456,6 @@ const FR: CardCatalog = {
     unitsOf: 'unités de {f} m',
     declared: 'Déclaré : {value} (métadonnées du fichier)',
     scopeNone: '{k} sur {m} classes',
-    draft: 'traduction pas encore relue',
   },
 };
 
@@ -566,7 +562,6 @@ const DE: CardCatalog = {
     unitsOf: 'Einheiten von {f} m',
     declared: 'Angegeben: {value} (aus den Metadaten der Datei)',
     scopeNone: '{k} von {m} Klassen',
-    draft: 'Übersetzung noch nicht geprüft',
   },
 };
 

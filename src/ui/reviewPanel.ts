@@ -178,6 +178,9 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
         actions,
       ]);
     }),
+    m.imageLayer
+      ? el('p', { className: 'olv-review-basis', text: `Image layer: ${m.imageLayer.name}, at ${Math.round(m.imageLayer.opacity * 100)} % opacity. It is drawn under the scan once a scan from the package is open.` })
+      : null,
   );
 
   const restoreNote = el('p', { className: 'olv-review-basis' });

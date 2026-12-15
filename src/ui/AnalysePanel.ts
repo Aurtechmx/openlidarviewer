@@ -1450,6 +1450,8 @@ export class AnalysePanel {
     readonly wkt: string | null;
     readonly crsName: string | null;
     readonly resolvedUnitToMetres: number | null;
+    /** Metres per Z unit, or null when the height unit is not known. */
+    readonly verticalUnitToMetres: number | null;
     readonly layerId: string | null;
     readonly filename: string | null;
     readonly sceneUpAxis: 'z' | 'y' | null;
@@ -1479,6 +1481,7 @@ export class AnalysePanel {
       wkt: ctx.wkt ?? null,
       crsName: ctx.resolvedCrsLabel ?? null,
       resolvedUnitToMetres: ctx.resolvedUnitToMetres ?? null,
+      verticalUnitToMetres: ctx.verticalUnitToMetres ?? null,
       layerId: scanId,
       filename: this._resultName,
       sceneUpAxis: ctx.sceneUpAxis ?? null,

@@ -175,11 +175,9 @@ describe('buildWatershedReportPdf', () => {
     }
   }, 240_000);
 
-  it('prints the draft notice on every page of an unreviewed language, and on no English page', async () => {
+  it('prints no review notice in any language', async () => {
     const count = async (v: Valley) => (await drawnTexts(v.model, v)).filter((x) => /pendiente de revisión|not yet reviewed/.test(x));
-    const es = await count(valleys.es!);
-    expect(new Set(es)).toEqual(new Set(['Español (México) (traducción pendiente de revisión)']));
-    expect(es).toHaveLength(8);
+    expect(await count(valleys.es!)).toEqual([]);
     expect(await count(valleys.en!)).toEqual([]);
   }, 240_000);
 

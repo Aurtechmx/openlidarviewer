@@ -26,6 +26,7 @@
 import type { TerrainPoint } from '../TerrainContracts';
 import { rasterizeDtm, type DtmAggregation } from '../ground/rasterizeDtm';
 import { buildSurfaceFromRaster } from '../ground/surfaceFromRaster';
+import { onGridSpan } from '../ground/gridCell';
 import type { SurfaceModel, XYZ } from './spatialBlockHoldout';
 
 export interface DtmSurfaceGrid {
@@ -135,11 +136,11 @@ export class DtmSurfaceModel implements SurfaceModel {
     const { cols, rows, cellSizeM, originH1, originH2 } = this.g;
     const fx = (x - originH1) / cellSizeM - 0.5;
     const fy = (y - originH2) / cellSizeM - 0.5;
-    // Refuse out-of-domain queries. The valid interpolation range in cell-centre
-    // space is [-0.5, cols-0.5] × [-0.5, rows-0.5]; beyond it the corner clamp
+    // Refuse out-of-domain queries. The grid spans [0, cols] × [0, rows] cells
+    // (edges included, by the DTM's cell rule); beyond it the corner clamp
     // below would extrapolate by snapping to an edge cell and quietly return a
     // fabricated height. A query outside the grid has no prediction: return null.
-    if (fx < -0.5 || fx > cols - 0.5 || fy < -0.5 || fy > rows - 0.5) return null;
+    if (!(onGridSpan(fx + 0.5, cols) && onGridSpan(fy + 0.5, rows))) return null;
     const col0 = Math.floor(fx);
     const row0 = Math.floor(fy);
     const tx = fx - col0;

@@ -60,8 +60,16 @@ const USAGE_WORDS: Readonly<Record<string, CheckpointUsage>> = {
   tuning: 'parameter-tuning',
 };
 
-/** Read the header and rows of a delimited text file. */
+/** Read the header and rows of a checkpoint file. */
 export function readCheckpointTable(text: string): CheckpointTable | { readonly refusal: string } {
+  return readDelimitedTable(text, 'checkpoints', MAX_CHECKPOINT_ROWS);
+}
+
+/**
+ * Read the header and rows of a delimited text file (comma, semicolon or
+ * tab), naming its rows `noun` in a refusal and reading at most `max` rows.
+ */
+export function readDelimitedTable(text: string, noun: string, max: number): CheckpointTable | { readonly refusal: string } {
   const lines = text.replace(/^﻿/, '').split(/\r\n|\n|\r/);
   let headerAt = -1;
   for (let i = 0; i < lines.length; i++) {
@@ -81,10 +89,10 @@ export function readCheckpointTable(text: string): CheckpointTable | { readonly 
   for (let i = headerAt + 1; i < lines.length; i++) {
     const l = lines[i]!;
     if (l.trim() === '' || l.trim().startsWith('#')) continue;
-    if (rows.length >= MAX_CHECKPOINT_ROWS) return { refusal: `The file has more than ${MAX_CHECKPOINT_ROWS.toLocaleString('en-US')} checkpoints.` };
+    if (rows.length >= max) return { refusal: `The file has more than ${max.toLocaleString('en-US')} ${noun}.` };
     rows.push({ line: i + 1, fields: split(l).map(unquote) });
   }
-  if (rows.length === 0) return { refusal: 'The file has a header but no checkpoints.' };
+  if (rows.length === 0) return { refusal: `The file has a header but no ${noun}.` };
   return { header, separator, rows };
 }
 

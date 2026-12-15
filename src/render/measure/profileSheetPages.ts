@@ -111,7 +111,6 @@ function drawMark(i: Ink, x0: number, x1: number, y0: number, h: number): void {
 /** Stamp the footers once the page count is known. `first` is the number of the first page in `pages`. */
 export function drawSetFooters(c: ProfileSetContext, first: number, total: number): void {
   const [PW] = c.size, f = c.fonts, t = c.tokens, w = c.words, d = c.deliverable;
-  const draft = w.draft ? [w.draft] : [];
   c.pages.forEach((page, n) => {
     const i: Ink = { page, c };
     const y = 18, right = w.say('footSheet', { u_i: first + n, u_n: total }), m = first + n === 1 ? 48 : M;
@@ -121,8 +120,8 @@ export function drawSetFooters(c: ProfileSetContext, first: number, total: numbe
     put(i, name, m, y, T.small, { font: f.sansBold });
     const x = m + sheetTextWidth(name, f.sansBold, T.small, f) + 14;
     const parts = first + n === 1
-      ? [...draft, w.say('footApp'), w.say('footGenerated', { u_t: c.generated })]
-      : [w.say(STATUS_KEY[d.status ?? 'preliminary']).toLocaleUpperCase(w.tag), c.suitability, ...draft, c.crs ?? w.say('notGeoreferenced'), ...(d.company ? [d.company] : []), ...(d.drawingNo ? [d.drawingNo] : []), c.project];
+      ? [w.say('footApp'), w.say('footGenerated', { u_t: c.generated })]
+      : [w.say(STATUS_KEY[d.status ?? 'preliminary']).toLocaleUpperCase(w.tag), c.suitability, c.crs ?? w.say('notGeoreferenced'), ...(d.company ? [d.company] : []), ...(d.drawingNo ? [d.drawingNo] : []), c.project];
     put(i, fitLine(parts.join('  ·  '), f.sans, T.small, PW - m - 80 - x, f), x, y, T.small, { color: t.dim });
   });
 }

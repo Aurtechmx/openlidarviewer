@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { acquisitionPeriod, bindSource, compactCredit, canonicalSource, creditLine, creditLines, creditText, creditsOfLayers, inheritSource, parseSourceCredit, shortCredit, sourceAddressOf, sourceCreditsOf, type SourceCredit } from '../src/model/sourceCredit';
-import { CURATED_LOCATIONS, bindRemoteSource, creditForUrl, curatedCreditFor, noteAcquisition } from '../src/io/catalog/curatedLocations';
+import { CURATED_LOCATIONS, bindRemoteSource, creditForUrl, curatedCreditFor, curatedCreditText, noteAcquisition } from '../src/io/catalog/curatedLocations';
 import { applyImportedCredits, forgetImportedCredits, rememberSessionCredits, restoreSessionCredits, sessionCreditsOf } from '../src/io/sessionCredits';
 import { parseSession, serializeSession } from '../src/io/session';
 import { recordAnalysisCredits, recordAnalysisInputs } from '../src/io/streamedClouds';
@@ -56,6 +56,39 @@ describe('the credit of an address', () => {
     expect(c.requiredCredit).toBe(SWISS.attribution);
     expect(c.source).toBe(`${SWISS.streamUrl}?versionId=3`);
     expect(curatedCreditFor(`${SWISS.streamUrl}?a=1`)!.attribution).toBe(SWISS.attribution);
+  });
+  it('gives another tile of a curated survey the survey credit with its own tile name', () => {
+    const folder = SLOVENIA.streamUrl.slice(0, SLOVENIA.streamUrl.lastIndexOf('/') + 1);
+    const url = `${folder}GKOT_462_101.copc.laz`;
+    const c = creditForUrl(`${url}?X-Amz-Signature=secret`)!;
+    expect(c).toMatchObject({ requiredCredit: SLOVENIA.attribution, provider: SLOVENIA.publisher, period: SLOVENIA.period, tile: 'GKOT_462_101', source: url });
+    expect(c.survey).toBe(SLOVENIA.survey.replace('GKOT_433_100', 'GKOT_462_101'));
+    expect(c.terms).toBe(creditForUrl(SLOVENIA.streamUrl)!.terms);
+    expect(curatedCreditFor(url)).toEqual(curatedCreditFor(SLOVENIA.streamUrl));
+    // The catalogue tile itself keeps its own name.
+    expect(creditForUrl(SLOVENIA.streamUrl)!.tile).toBe('GKOT_433_100');
+  });
+  it('shows the publisher, data and date on screen, not the bare copyright mark', () => {
+    const folder = SLOVENIA.streamUrl.slice(0, SLOVENIA.streamUrl.lastIndexOf('/') + 1);
+    expect(curatedCreditText(`${folder}GKOT_462_101.copc.laz?sig=1`)).toBe(
+      '© GURS. Surveying and Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS), tile GKOT_462_101, 2023',
+    );
+    expect(curatedCreditText(SWISS.streamUrl)).toBe('© swisstopo. swissSURFACE3D, tile 2485_1109, 2022');
+    for (const l of CURATED_LOCATIONS) expect(curatedCreditText(l.streamUrl), l.id).toContain(l.period);
+    expect(curatedCreditText('https://example.org/a.copc.laz')).toBeUndefined();
+  });
+  it('gives no survey credit outside the curated tile folder', () => {
+    const u = new URL(SLOVENIA.streamUrl);
+    const elsewhere = [
+      `${u.origin}/data/SI/GURS/CLSS_2022/copc/GKOT_462_101.copc.laz`,
+      `https://example.org${u.pathname.replace('GKOT_433_100', 'GKOT_462_101')}`,
+      `${u.origin}${u.pathname.replace('GKOT_433_100.copc.laz', 'GKOT_462_101.las')}`,
+      `${u.origin}${u.pathname.replace('/copc/', '/copc/sub/')}`,
+    ];
+    for (const url of elsewhere) {
+      expect(creditForUrl(url), url).toBeNull();
+      expect(curatedCreditFor(url), url).toBeUndefined();
+    }
   });
   it('is none for an unknown address', () => {
     for (const u of ['https://example.org/2485_1109.copc.laz', 'not an address']) expect(creditForUrl(u)).toBeNull();

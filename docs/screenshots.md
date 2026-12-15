@@ -1,45 +1,87 @@
 # Screenshots
 
-Reference images used in the README. The files live in `docs/screenshots/`.
+Reference images used in the README. The screenshots live in `docs/screenshots/`
+and the banner in `docs/assets/`.
 
-Two public datasets appear in them:
+All of them use the GURS CLSS 2023 survey of Slovenia (© GURS. Surveying and
+Mapping Authority of the Republic of Slovenia, classified point cloud (CLSS),
+2023, CC BY 4.0), streamed from the built-in catalogue at High quality:
 
-- The Autzen Stadium lidar, provided by Watershed Sciences, Inc. in 2010
-  and classified by Hobu, Inc. in 2021, from the PDAL sample data
-  (github.com/PDAL/data, CC BY 4.0).
-- Tile GKOT_433_100 from the GURS CLSS 2023 survey of Slovenia (© GURS,
-  CC BY 4.0), streamed from the built-in catalogue at High quality. The
-  terrain analyses ran on the 8.0M of 19.1M points loaded at the time, so
-  the app labels them as previews.
+- Tile GKOT_462_101, Ljubljana's city centre. Flow Pulse and the profile ran
+  on the 6.4M of 15.5M points loaded at the time.
+- Tile GKOT_433_100, a wooded valley, for the contours. They ran on the 5.2M of
+  19.1M points loaded at the time.
 
-## viewer-elevation.jpg
+Analyses on part of a scan are labelled as previews in the app.
 
-The Autzen scan in an oblique view, coloured by elevation, with the
-elevation legend at the top right.
+The images are renderings made in OpenLiDARViewer.
 
-## flow-pulse.jpg
+## olv-hero.jpg
 
-Flow Pulse on the Slovenia tile, Ground class only, coloured by elevation.
-The shaded relief map in the panel and the 3D view both show the drainage
-network and the path traced downhill from a picked cell.
+The README banner. Ljubljana from one camera, coloured by class on the left
+and by elevation on the right, with 8.0M of the tile's 15.5M points loaded.
+The five cards below are crops of the screenshots on this page.
 
-## profile-workbench.jpg
+## viewer-colour.jpg
 
-A 716.69 m profile across a wooded valley on the Slovenia tile. The chart
-shows every return in the strip along the line, 63,677 in all.
+Ljubljana in an oblique view, in the colours recorded with the survey. The
+streaming panel shows the source, its coordinate system and the GURS credit.
 
-## contours.jpg
+## classes.jpg
 
-Contours in 3D on the ground surface of the Slovenia tile, with Contour
-Studio open, index lines set to Bolder and opacity at 100%.
-
-## classes-contours-flow.jpg
-
-Autzen with only the Building class shown. The contours and flow paths
-from the terrain analysis stay on screen.
+The same view coloured by class, with the Classes panel listing each class's
+share of the points streamed so far.
 
 ## measure-distance.jpg
 
-A 330.47 m ground distance measured across the open field south of the
-Autzen stadium, over elevation colouring. The result card shows run, rise
-and grade.
+A 552.46 m distance measured across the Ljubljanica river. The file declares
+no vertical unit, so the result card says heights are assumed to be in the
+horizontal unit.
+
+## flow-pulse.jpg
+
+Flow Pulse on Ljubljana, Ground class only, coloured by elevation. The panel
+shows the shaded relief map with the drainage network and the figures for the
+run: 64,313 cells read, 141 outlets, and at least 422,813 m² for the largest
+drainage area.
+
+## flow-pulse-3d.jpg
+
+The same drainage network in 3D, from the castle hill down to the river.
+
+## flow-pulse-detail.jpg
+
+A close-up of drainage following the streets. The gaps are buildings, which
+are not part of the ground surface.
+
+## profile-workbench.jpg
+
+A 715.77 m profile (715.25 m horizontal) from the streets, across the river,
+to the castle hill, rising 27.39 m. The chart shows every return in a 5 m strip
+either side of the line, 35,821 in all, coloured by height.
+
+## profile-chart.jpg
+
+The full section from the same profile.
+
+## profile-detail.jpg
+
+A close-up of the section between about 170 m and 420 m along the line.
+
+## contours.jpg
+
+A close-up of contours in 3D on the wooded valley's ground surface, Ground class only,
+coloured by elevation. Index lines are set to Bolder, and the lines are lifted
+1 m above the surface on screen only.
+
+## contour-map.jpg
+
+The upper half of the contour map PNG that Contour Studio exports for the
+valley: hillshade, 10 m contours, and index lines every 50 m labelled in
+metres. The analysis ran on the 5.2M of 19.1M points loaded at the time, so the
+map is marked Preview, and contours that are not on measured ground are
+dashed.
+
+## contour-map-detail.jpg
+
+A close-up of the same map around the 650 m and 700 m index lines.

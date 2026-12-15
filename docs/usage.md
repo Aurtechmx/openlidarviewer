@@ -348,7 +348,7 @@ Every export that carries provenance records the fields below. To get the same n
 - Methods and settings. The ordered `ops` in `processing-manifest.json` name each method as `id@version` with its parameters. Flow Pulse and Terrain Access packages also ship `*.olv-field-sim.json`: re-running it on the same surface gives the same `fieldDigest`. For a terrain product, use the cell size and contour interval printed in the README.
 - Time. `Generated` or `generatedAt` dates the export. It is not an input.
 
-A point re-save (LAS, XYZ, ASC) carries the source digest and CRS origin only: LAS in its Text Area Description record, XYZ and ASC as `#` lines. A point CSV and a world file do not carry this record. A measurement CSV carries it in the `.provenance.txt` file saved beside it, not in the CSV; export the GeoJSON when you need the record to travel inside the file with the numbers.
+A point re-save (LAS, XYZ, ASC) carries the source digest and CRS origin only: LAS in its Text Area Description record, XYZ and ASC as `#` lines. A world file does not carry this record. A point CSV or a measurement CSV carries it in the `.provenance.txt` file saved beside it, not in the CSV; export the GeoJSON when you need the record to travel inside the file with the numbers.
 
 <!-- #region session-reference -->
 <!-- The region markers on this page let the docs site's "Embed & session

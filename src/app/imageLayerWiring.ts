@@ -43,6 +43,11 @@ function scanFrameOf(shell: ImageLayerShell): ScanFrame | null {
   };
 }
 
+/** The image layer shown now, without building the service when none was ever opened. */
+export function heldImageLayer(): { readonly file: File; readonly opacity: number } | null {
+  return service?.current() ?? null;
+}
+
 export function imageLayers(shell: ImageLayerShell): ImageLayerService {
   if (service) return service;
   const s = createImageLayerService({

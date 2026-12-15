@@ -53,6 +53,9 @@ export const REPORT_PDF = 'Scan report (PDF)';
  * stores class changes of a loaded scan when they fit in the file
  * (`app/session/classChanges.ts`).
  */
+/** Why Copy view link is off while a streamed scan is the scene: a link is applied only when a scan opens from a file. */
+export const VIEW_LINK_FILE_ONLY = 'View links work for scans opened from a file.';
+
 export const SAVE_SESSION_HINT =
   'Save measurements, annotations, views, camera, render settings and the class filter as an .olvsession file. '
   + 'It stores the class changes of a loaded scan when they fit in the file.';

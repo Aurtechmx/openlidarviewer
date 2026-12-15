@@ -260,7 +260,7 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
   const element = el('div', {}, [
     formatSection,
     sheetStyleControl(),
-    exportLanguageControl('The image card follows this language; the PDF report is in English for now. Translations are drafts until reviewed.'),
+    exportLanguageControl('The image card follows this language; the PDF report is in English.'),
     collapsibleSection('Image export', imageRow),
     collapsibleSection('PDF report', reportRow),
   ]);

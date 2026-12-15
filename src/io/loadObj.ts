@@ -42,20 +42,41 @@ interface ObjRecords {
   colours: Float64Array | null;
 }
 
+/** An f, l or p statement: the keyword alone, then whitespace or the line end. */
+const REFERENCE_RECORD = /^[ \t]*[flp](?:[ \t]|$)/;
+
+/**
+ * The OBJ text both readers are given. CRLF becomes LF and a backslash line
+ * continuation joins its lines. On f, l and p lines an inline `#` comment is
+ * removed and each run of spaces and tabs becomes one space, since the parser
+ * splits `l` and `p` on single spaces and would read a tab-separated list as
+ * one index and repeated spaces as empty ones. Other lines are unchanged.
+ */
+function normaliseObjText(source: string): string {
+  let text = source;
+  if (text.includes('\r\n')) text = text.replace(/\r\n/g, '\n');
+  if (text.includes('\\\n')) text = text.replace(/\\\n/g, '');
+  const lines = text.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (!REFERENCE_RECORD.test(line)) continue;
+    const hash = line.indexOf('#');
+    lines[i] = (hash >= 0 ? line.slice(0, hash) : line).replace(/[ \t]+/g, ' ').trim();
+  }
+  return lines.join('\n');
+}
+
 /**
  * Read an OBJ's `v` records in float64 and its f/l/p vertex references.
  *
- * Mirrors the loaders.gl tokenisation and expansion, so the result can be
- * checked point for point against its output: CRLF and line continuations are
- * normalised first, a face is split into a fan of triangles from its first
+ * Mirrors the loaders.gl tokenisation and expansion on the text from
+ * {@link normaliseObjText}, so the result can be checked point for point
+ * against its output: a face is split into a fan of triangles from its first
  * corner (one point per triangle corner, so a shared vertex repeats), `l` and
  * `p` emit one point per listed vertex, and a negative index counts back from
  * the vertices read so far.
  */
-function readObjRecords(source: string): ObjRecords {
-  let text = source;
-  if (text.includes('\r\n')) text = text.replace(/\r\n/g, '\n');
-  if (text.includes('\\\n')) text = text.replace(/\\\n/g, '');
+function readObjRecords(text: string): ObjRecords {
   const vertices: number[] = [];
   const refs: number[] = [];
   const colours: number[] = [];
@@ -152,7 +173,10 @@ function pointColours(colours: Float64Array | null, order: ArrayLike<number>): {
  * @param name   Display name (defaults to `"cloud.obj"`).
  */
 export async function loadObj(buffer: ArrayBuffer, name = 'cloud.obj'): Promise<PointCloud> {
-  const mesh = await parse(buffer, OBJLoader, LOCAL_ONLY_LOADER_OPTIONS);
+  const source = new TextDecoder().decode(buffer);
+  const text = normaliseObjText(source);
+  const input = text === source ? buffer : (new TextEncoder().encode(text).buffer as ArrayBuffer);
+  const mesh = await parse(input, OBJLoader, LOCAL_ONLY_LOADER_OPTIONS);
 
   const positionAttr = mesh.attributes.POSITION;
   if (!positionAttr) {
@@ -166,7 +190,7 @@ export async function loadObj(buffer: ArrayBuffer, name = 'cloud.obj'): Promise<
   // resolved points ever disagree with the parser's, the parser's points are
   // used, widened: the right vertices at float32 precision.
   const meshPositions = positionAttr.value;
-  const records = readObjRecords(new TextDecoder().decode(buffer));
+  const records = readObjRecords(text);
   const resolved = meshPositions.length === 0 ? records.vertices : referencedVertices(records, meshPositions);
   const global = resolved ?? Float64Array.from(meshPositions);
   // Colour follows the vertex each point came from; with the parser's points

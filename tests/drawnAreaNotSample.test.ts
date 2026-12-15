@@ -32,7 +32,7 @@ const OPTS = { basename: 'site', generatedAt: '2026-06-05T00:00:00.000Z', softwa
 const area = {
   name: 'Polygon 1', polygon: [[0, 0], [9, 0], [9, 9]], pointsInside: 86_967, pointsUsed: 86_967, withheldExcluded: 0,
   excludedClasses: [7], edgeTolerance: 0.0005, gridOrigin: [0, 0], cellSize: 0.25, nodesRequired: 1, nodesRead: 1,
-  marginPoints: 700, marginCells: 40, marginDistance: 10, source: { name: 'autzen.copc.laz', digest: null, pointCount: 10_653_336 },
+  marginPoints: 700, marginCells: 40, marginDistance: 10, source: { name: 'survey.copc.laz', digest: null, pointCount: 10_653_336 },
   bounds: [0, 0, 9, 9], pastSource: false, complete: true, problems: [],
 } as unknown as NonNullable<AnalysedBasis['area']>;
 const AREA: AnalysedBasis = { analysedPointCount: 86_967, declaredPointCount: 10_653_336, coverage: 'sampled', loadStride: null, area };

@@ -12,7 +12,7 @@ import { renderExportHealthPanel } from '../../ui/scanStoryViews';
 import { openModal } from '../../ui/Modal';
 import { el } from '../../ui/dom';
 import { loadReportVerifier } from '../../lazyChunks';
-import { SAVE_SESSION_HINT, actionTitle } from '../../ui/actionDescriptors';
+import { SAVE_SESSION_HINT, VIEW_LINK_FILE_ONLY, actionTitle } from '../../ui/actionDescriptors';
 import { runWithRetry, type LazyLoadToast } from '../lazySurfaceLoad';
 
 export interface ExportActionDeps {
@@ -24,6 +24,8 @@ export interface ExportActionDeps {
    */
   saveSnapshot: () => void | Promise<void>;
   copyShareLink: () => void | Promise<unknown>;
+  /** True while Copy view link is off on the tool dock (a streamed scan is the scene). */
+  shareBlocked?: () => boolean;
   /** Write the .olvsession file, as the Measurements panel's Save session does. */
   exportSession: () => unknown;
   /** Open a picked file through the one file router, so a session or a scan lands the same way as a drop. */
@@ -171,11 +173,13 @@ export function contributeExportActions(deps: ExportActionDeps): Action[] {
     },
     {
       id: 'tool.share',
+      get unavailable() { return deps.shareBlocked?.() ? VIEW_LINK_FILE_ONLY : undefined; },
       title: actionTitle('tool.share'),
       section: 'Export',
       hint: 'Copy a link that reopens this camera position and appearance.',
       keywords: ['share', 'link', 'copy', 'url', 'view', 'permalink'],
       run: () => {
+        if (deps.shareBlocked?.()) { deps.showLassoToast(VIEW_LINK_FILE_ONLY); return; }
         void deps.copyShareLink();
       },
     },

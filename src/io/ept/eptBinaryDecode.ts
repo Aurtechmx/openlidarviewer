@@ -405,6 +405,15 @@ export function decodeEptBinaryTile(
   if (!xAttr || !yAttr || !zAttr) {
     throw new Error('EPT binary decode: schema is missing X/Y/Z.');
   }
+  // A coordinate scale of 0 or below collapses or mirrors the axis.
+  for (const attr of [xAttr, yAttr, zAttr]) {
+    if (!(attr.scale > 0)) {
+      throw new LoadError(
+        'malformed-file',
+        `malformed EPT schema: "${attr.name}" has scale ${attr.scale}; a coordinate scale must be above 0.`,
+      );
+    }
+  }
   // Fail before decoding a whole tile when its transform is non-finite (a bad
   // scale/offset in the schema, or a non-finite render origin from the CRS).
   assertFiniteNodeTransform(

@@ -4,13 +4,55 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ## [Unreleased]
 
+### Added
+
+- Show flight path, in the command palette, draws a path from a CSV file (X, Y, Z, optional segment) over the scan in file order, breaking at unreadable rows and segment changes, and flags a path that lies off the scan.
+- Review packages. Create review package, on the Export tab or in the command palette, writes an `.olvreview` file: a ZIP with a `review.json` manifest that lists every file with its type, size and SHA-256, the scans the review was made on, and the findings and saved views. The saved session is always included. The scan report (PDF) and a picture of the current view are ticked by default; scan files are left out unless ticked. The package opens in the review panel first, and Download package saves it as shown.
+- Each packaged finding carries its note, its scan and, when it is linked to a measurement, the figure, 1σ and caveats as the author's viewer stated them. Only ticked findings are packaged. Each one opens a saved view the author picks, or a new view built from its own camera and the current display settings. Anything left out is listed with the reason before download.
+- Open review package, on the Export tab or in the command palette, or an `.olvreview` file dropped on the viewer, opens the package in a side panel that does not change it. Every file is checked against its recorded SHA-256; a file that does not match is listed and not shown. A package made by a newer format version is refused.
+- A scan from a package, whether included (Open included scan) or the reader's own copy (Open my copy or Use my copy), opens only after its whole-file SHA-256 matches the package. A different file is not opened, and its findings are not placed on it. Restore findings loads the packaged session, and Open saved view opens a finding's view with its camera and display settings.
+- Attachments on annotations: PNG, JPEG or WebP photos and PDFs, added with Attach file on the annotation card, up to 50 MB each and 20 per annotation. The type is read from the file's first bytes, not its name. Photos open in a dialog and PDFs in a new tab. A review package carries the attachments of its findings, each checked against the SHA-256 recorded when it was attached.
+- GeoTIFF image layer. A `.tif` or `.tiff` file opened or dropped on the viewer is drawn on the scan's ground plane, under the points, in 3D and in Plan view, when its horizontal CRS is the active scan's. Its row in the Layers section has Show, Opacity, Fit and Remove. A rotated or sheared image keeps its true footprint. An image that cannot be placed opens on its own, with the reason. Uncompressed, LZW, Deflate, JPEG (grey or YCbCr) and WebP GeoTIFFs are read; 16-bit and floating-point images, such as elevation rasters, are drawn through a percentile stretch that the Layers row states. A review package can carry the image layer, up to 512 MiB, which the recipient sees once a scan from the package is open.
+- A review package can carry the result held in Compare, under Two-scan comparison: the two scans in epoch order with acquisition dates the author enters, the level of detection, comparable cells, gain, loss and net above the level of detection, the net with no threshold, the largest gain and loss, and a change map PNG. The difference raster is included when the quantities are stated.
+- Export ground points (Ground points (CSV) on the Export tab) reads the scan's local LAS or LAZ file in full and keeps one ground return (class 2) per grid cell, the one nearest the cell centre. The grid is set by a spacing or by a point budget, optionally inside a footprint. The ZIP holds `ground-points.csv`, `metadata.json` and `README.md`, in survey coordinates or a local frame. The selection rules are in [ground-points.md](docs/methods/ground-points.md), with a test fixture and checker in `tests/fixtures/ground-points`.
+- Compare with checkpoints, in the command palette, reads surveyed checkpoints from a CSV file and compares each one with the height of the terrain cell that contains it, as terrain minus survey. Only independent checkpoints enter the figures: RMSE, mean with a 95 % interval, median, NMAD and the 95th percentile of |difference|, given from 20 checkpoints with a height, pooled and per stratum. Save results CSV writes one row per checkpoint. See [checkpoints.md](docs/methods/checkpoints.md).
+
+### Changed
+
+- A running Observatory job can be stopped with Cancel on its run card; the result shown before the run stays.
+- A point CSV export is followed by a `.provenance.txt` file with the source file, SHA-256, coordinate system and the selection it holds, as the XYZ export states in its header.
+- Sheets and reports in Spanish (Mexico), Portuguese (Brazil), French and German no longer print a note that the translation is not yet reviewed, and the export language picker lists each language by its own name, without "(draft)".
+
+- The catalogue adds Ljubljana's city centre (GURS CLSS 2023, tile GKOT_462_101) and no longer lists the four USGS 3DEP EPT scans.
+- New README banner and screenshots, all from the GURS CLSS 2023 survey of Slovenia.
+
+### Fixed
+
+- A tile opened from the same folder as a catalogue tile carries that survey's credit and licence on screen and in exports, with its own tile name.
+- The streaming panel credits a catalogue source with its publisher, data and date.
+- Other tiles in a catalogue survey's folder take the survey's coordinate system.
+- A scan copy that cannot be read is reported as unreadable in the review panel, not as a different file.
+- An XYZ or CSV point list whose column order changes after rows of data, or whose appended parts declare different coordinate systems, vertical coordinate systems or vertical units, is refused instead of read with the first part's columns or CRS.
+- An ASCII PLY whose body lines hold more or fewer values than the header declares is refused instead of shifting values into the next vertex.
+- ASCII PCD values such as `6ft` or `6,125` are excluded with a warning instead of read as 6; extra rows past POINTS are reported; a header comment with accented letters opens normally.
+- OBJ point, line and face records separated by tabs or repeated spaces, or ending in a comment, are read as written.
+- A PTS whose rows switch between colour layouts, and an EPT manifest with a zero coordinate scale or bounds outside its cube, are refused.
+- A session measurement with a malformed point is not restored and is named; duplicate annotation and measurement ids in one session get fresh ids, so Delete removes one item; a profile station with an invalid point count reads as a gap.
+- Sessions and view links keep an orthographic camera. View links work with annotation names in any script. Copy view link is unavailable in the command palette while a streamed scan is shown, as on the toolbar.
+- A point on the far edge of a fixed terrain grid now falls in the last cell for the DTM, DSM, hold-out check and surface model alike.
+
+## [0.7.3-alpha.1] - 2026-12-14
+
+A development cut on the way to v0.7.3. It carries no DOI, and its test figures
+are not release-authoritative. v0.7.2 is the current published release.
+
 ## [0.7.2] - 2026-12-13
 
 Released with the version DOI https://doi.org/10.5281/zenodo.25102988.
 The limits of this release are in
-[KNOWN_LIMITATIONS_v0.7.2.md](docs/releases/KNOWN_LIMITATIONS_v0.7.2.md),
+[KNOWN_LIMITATIONS_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/KNOWN_LIMITATIONS_v0.7.2.md),
 and methods and test results are in
-[VALIDATION_REPORT_v0.7.2.md](docs/releases/VALIDATION_REPORT_v0.7.2.md).
+[VALIDATION_REPORT_v0.7.2.md](https://github.com/Aurtechmx/openlidarviewer/blob/v0.7.2/docs/releases/VALIDATION_REPORT_v0.7.2.md).
 
 ### Added
 

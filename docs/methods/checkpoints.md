@@ -7,7 +7,7 @@
 - A delimited text file (comma, semicolon or tab) with a header row. Lines starting with `#` are skipped.
 - Columns are mapped by role: ID, X, Y, surveyed Z, and optionally usage, stratum and reference uncertainty. Roles are guessed from the header names and can be changed.
 - X, Y and Z are in the terrain's horizontal coordinate system and unit, with heights in the scan's vertical frame. No datum or unit conversion is applied.
-- Terrain in a geographic coordinate system, terrain with no world position, terrain with an unknown horizontal unit, and Y-up scans are refused.
+- Terrain in a geographic coordinate system, terrain with no world position, terrain with an unknown horizontal unit, terrain whose height unit differs from its horizontal unit, and Y-up scans are refused.
 
 ## Placement
 

@@ -189,6 +189,19 @@ describe('catalogue CRS assertion for the Slovenian GURS tile', () => {
     expect(crs.catalogue).toBe('FLAI catalog D96/TM');
   });
 
+  it('another tile in the same folder gets the product frame; other folders and formats do not', () => {
+    const folder = SLOVENIA.streamUrl.slice(0, SLOVENIA.streamUrl.lastIndexOf('/') + 1);
+    expect(catalogueCrsFor(`${folder}GKOT_462_101.copc.laz?X-Amz-Signature=x`)?.epsg).toBe(SLOVENIA.nativeEpsg);
+    const swissFolder = SWISS.streamUrl.slice(0, SWISS.streamUrl.lastIndexOf('/') + 1);
+    expect(catalogueCrsFor(`${swissFolder}2683_1247.copc.laz`)?.verticalEpsg).toBe(5728);
+    for (const url of [
+      `${folder}sub/GKOT_462_101.copc.laz`,
+      `${folder}GKOT_462_101.las`,
+      folder.replace('CLSS_2023', 'CLSS_2022') + 'GKOT_462_101.copc.laz',
+      `https://example.org${new URL(SLOVENIA.streamUrl).pathname}`.replace('GKOT_433_100', 'GKOT_462_101'),
+    ]) expect(catalogueCrsFor(url), url).toBeNull();
+  });
+
   it('a streamed tile with no CRS record gets it, a local copy does not', async () => {
     const streamed = await StreamingPointCloud.open(httpRange(slovenianLikeCopc(), SLOVENIA.streamUrl), 'GKOT_433_100.copc.laz');
     expect(streamed.crs()?.epsg).toBe(SLOVENIA.nativeEpsg);
