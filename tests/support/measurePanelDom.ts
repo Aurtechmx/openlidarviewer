@@ -25,6 +25,8 @@ export class FakeEl {
   maxLength = 0;
   checked = false;
   indeterminate = false;
+  /** Unset until the code under test writes it, like a card never shown or hidden. */
+  inert?: boolean;
   tabIndex = -1;
   innerHTML = '';
   open = false;
