@@ -5,7 +5,12 @@ import { dropDenseGridPly, dropTerrainAccessUtmLas, expectHittable, showWorkspac
  * Layout and accessibility checks for the start screen and the workspace:
  * one main landmark, named layer boxes, a 24 px Saved views summary, a hidden
  * toast that keeps no focusable action, the sample button showing its size on
- * a narrow phone, and header controls a landscape phone can reach.
+ * a narrow phone, and header controls a landscape phone can reach. Then the
+ * keyboard: viewer keys wait behind an open dialog, Space on a button presses
+ * the button, a held V saves one view, the palette runs the row it shows, a
+ * saved view rename keeps the next click, the recorder settings name their
+ * controls, the tour card fits a phone, and the note fields' placeholders
+ * are readable.
  */
 
 async function openScan(page: Page): Promise<void> {
@@ -337,4 +342,47 @@ test.describe('tour on a phone', { tag: '@touch' }, () => {
       await expect(page.locator('.olv-tour-root')).toHaveClass(/olv-hidden/);
     });
   }
+});
+
+test.describe('annotation note fields', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('placeholders reach 4.5:1 in every theme', async ({ page }) => {
+    await openAnnotate(page);
+    await openEditor(page);
+    const ratios: Record<string, number> = {};
+    for (let i = 0; i < 3; i++) {
+      const r = await page.evaluate(() => {
+        const lum = (rgb: number[]): number => {
+          const [R, G, B] = rgb.map((c) => { const v = c / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+          return 0.2126 * R + 0.7152 * G + 0.0722 * B;
+        };
+        const parse = (s: string): number[] => (s.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number);
+        const theme = document.querySelector('.olv-theme-toggle')!.getAttribute('aria-label') ?? '';
+        const out: Record<string, number> = {};
+        for (const sel of ['.olv-anno-editor-title', '.olv-anno-editor-note']) {
+          const field = document.querySelector(sel)!;
+          const fg = parse(getComputedStyle(field, '::placeholder').color);
+          // Composite the backgrounds from the first opaque ancestor up to the field.
+          const layers: Array<{ rgb: number[]; a: number }> = [];
+          for (let node: Element | null = field; node; node = node.parentElement) {
+            const c = getComputedStyle(node).backgroundColor;
+            const m = (c.match(/[\d.]+/g) ?? []).map(Number);
+            const a = m.length > 3 ? m[3]! : 1;
+            if (a > 0) layers.push({ rgb: m.slice(0, 3), a });
+            if (a >= 1) break;
+          }
+          let bg = [0, 0, 0];
+          for (const l of layers.reverse()) bg = bg.map((v, k) => v * (1 - l.a) + l.rgb[k]! * l.a);
+          const [hi, lo] = [lum(fg), lum(bg)].sort((x, y) => y - x);
+          out[`${theme} ${sel}`] = (hi + 0.05) / (lo + 0.05);
+        }
+        return out;
+      });
+      Object.assign(ratios, r);
+      await page.locator('.olv-theme-toggle').click();
+    }
+    expect(Object.keys(ratios)).toHaveLength(6);
+    for (const [k, v] of Object.entries(ratios)) expect(v, k).toBeGreaterThanOrEqual(4.5);
+  });
 });
