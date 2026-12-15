@@ -72,6 +72,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 
 - Sheets and reports in Spanish (Mexico), Portuguese (Brazil), French and German no longer print a note that the translation is not yet reviewed. The export language picker lists each language by its own name, without "(draft)".
 - The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre, and no longer lists the four USGS 3DEP EPT scans (Channel Islands, San Francisco, Boulder and north Front Range, Grand Canyon National Park). The earlier Slovenia entry is now "Slovenia, wooded valley: GURS CLSS (2023)".
+- A point CSV export is followed by a `.provenance.txt` file with the source file, SHA-256, coordinate system and the selection it holds, as the XYZ export states in its header.
 
 ## Known limits
 

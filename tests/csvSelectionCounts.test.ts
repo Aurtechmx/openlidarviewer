@@ -38,7 +38,7 @@ async function quick(cloud: PointCloud, format: ExportFormat, view?: PointExport
   const captured = capturePointExportRequest(format, deps(cloud, view));
   if (!captured || !('request' in captured)) throw new Error('no request');
   let out: { name: string; bytes: Uint8Array } | null = null;
-  await writePointExport(captured.request, { loadExporters: () => import('../src/io/exporters'), download: (name, bytes) => { out = { name, bytes }; } });
+  await writePointExport(captured.request, { loadExporters: () => import('../src/io/exporters'), download: (name, bytes) => { out ??= { name, bytes }; } });
   return out!;
 }
 

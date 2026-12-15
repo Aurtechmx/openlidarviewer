@@ -87,7 +87,7 @@ describe('quick point export request', () => {
       state.clip = clipX(0, 9);
       release();
       await done;
-      expect(downloads).toHaveLength(1);
+      expect(downloads).toHaveLength(format === 'csv' ? 2 : 1);
       const { name, text } = downloads[0]!;
       expect(name).toBe(`a-clip.${format}`);
       const xs = rows(text, format).map((r) => r[0]).sort((p, q) => p - q);
@@ -193,5 +193,34 @@ describe('quick point export request', () => {
     expect(downloads[0]!.text).toMatch(/comment SUBSET: 10 of 40 points/);
     expect(downloads[0]!.text).toContain('comment Clipped: 5 of 10 points');
     expect(downloads[0]!.text).toContain('element vertex 5');
+  });
+
+  it('writes a provenance sidecar beside a point CSV, with the CRS and the clip it holds', async () => {
+    const a = row('s.las', 10, [500000, 4100000, 0], 'x');
+    const { deps, state } = liveApp(a.cloud, UTM);
+    state.clip = clipX(0, 4);
+    const downloads: { name: string; text: string }[] = [];
+    const captured = capturePointExportRequest('csv', deps) as { request: Parameters<typeof writePointExport>[0] };
+    await writePointExport(captured.request, {
+      loadExporters: () => import('../src/io/exporters'),
+      download: (name, bytes) => downloads.push({ name, text: new TextDecoder().decode(bytes) }),
+    });
+    expect(downloads.map((d) => d.name)).toEqual(['s-clip.csv', 's-clip.provenance.txt']);
+    expect(downloads[0]!.text.split('\n')[0]).toMatch(/^x,y,z/);
+    const side = downloads[1]!.text;
+    expect(side.split('\n')[0]).toBe('OpenLiDARViewer point CSV provenance');
+    expect(side).toContain('Source file: s.las');
+    expect(side).toMatch(/EPSG:32613/);
+    expect(side).toContain('Clipped: 5 of 10 points');
+    expect(side).not.toMatch(/^#/m);
+  });
+
+  it('writes no sidecar for an XYZ, which carries the same lines as comments', async () => {
+    const a = row('a.las', 3, [0, 0, 0], 'x');
+    const { deps } = liveApp(a.cloud, UTM);
+    const downloads: string[] = [];
+    const captured = capturePointExportRequest('xyz', deps) as { request: Parameters<typeof writePointExport>[0] };
+    await writePointExport(captured.request, { loadExporters: () => import('../src/io/exporters'), download: (n) => downloads.push(n) });
+    expect(downloads).toEqual(['a.xyz']);
   });
 });

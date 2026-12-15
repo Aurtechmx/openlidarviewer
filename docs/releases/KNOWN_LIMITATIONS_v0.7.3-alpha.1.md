@@ -747,8 +747,8 @@ another axis, and withholds it until the layer's points are there.
   digest, except Analyse this area on a local COPC file.
 - A scan opened without its file (a session restore, a link) records that the
   original bytes are not held.
-- Point CSV carries no digest or CRS origin; export the XYZ beside it. The
-  measurement CSV carries them in its `.provenance.txt` sidecar.
+- Point CSV and measurement CSV carry the digest and CRS origin in a
+  `.provenance.txt` sidecar, not in the CSV itself.
 - GeoTIFF rasters carry band names and units only; the package README holds the
   digests.
 - A figure PNG of several layers, and a terrain analysis over several sources,

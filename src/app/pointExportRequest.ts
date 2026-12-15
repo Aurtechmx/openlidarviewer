@@ -224,6 +224,11 @@ export async function writePointExport(
   const m = await io.loadExporters();
   const r = request;
   const bytes = await m.exportCloudBytesWithDigests(r.cloud, r.format, r.isGeographic, { source: r.digestSource, crs: r.crs }, r.scope, r.handEdited);
-  io.download(m.pointExportFileName(r.base, r.cloud, r.format, r.scope), bytes, 'text/plain');
+  const name = m.pointExportFileName(r.base, r.cloud, r.format, r.scope);
+  io.download(name, bytes, 'text/plain');
+  if (r.format === 'csv') {
+    const sidecar = await m.pointCsvProvenanceWithDigests(r.cloud, { source: r.digestSource, crs: r.crs }, r.scope, r.handEdited);
+    io.download(`${name.replace(/\.csv$/, '')}.provenance.txt`, new TextEncoder().encode(sidecar), 'text/plain');
+  }
 }
 
