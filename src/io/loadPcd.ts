@@ -114,8 +114,9 @@ interface PcdHeaderFacts extends PcdBodyLayout {
 const HEADER_KEYS = ['VERSION', 'FIELDS', 'SIZE', 'TYPE', 'COUNT', 'WIDTH', 'HEIGHT', 'VIEWPOINT', 'POINTS'] as const;
 
 /**
- * Parse the PCD text header. The header is ASCII by spec, so character
- * offsets into the decoded prefix equal byte offsets into the buffer.
+ * Parse the PCD text header. The header is decoded one byte per character,
+ * so character offsets into it are byte offsets into the buffer even when a
+ * comment holds non-ASCII text.
  * Returns `null` when the header cannot be resolved — the caller falls back
  * to PCDLoader's positions.
  */
@@ -128,7 +129,9 @@ function parsePcdHeaderFacts(buffer: ArrayBuffer): PcdHeaderFacts | null {
   // PCDLoader scans the WHOLE buffer for DATA, so matching that is what keeps
   // the two parsers agreeing on every file both accept.
   const line = pcdDataLine(buffer);
-  const probe = new TextDecoder().decode(new Uint8Array(buffer, 0, line.bodyOffset));
+  // Non-ASCII characters read as `?`, as PCDLoader is given them (pcdDataLine.ts).
+  // eslint-disable-next-line no-control-regex
+  const probe = new TextDecoder('latin1').decode(new Uint8Array(buffer, 0, line.bodyOffset)).replace(/[^\x00-\x7f]/g, '?');
   // The pattern PCDLoader uses to find the encoding word. The body does NOT
   // start where its match ends: the match takes one character after the word,
   // and a CRLF or a trailing space leaves the rest of the line in front of the
@@ -411,7 +414,8 @@ function assertPcdSizesPlausible(buffer: ArrayBuffer, facts: PcdHeaderFacts | nu
   // An ascii body is deliberately NOT refused on POINTS: PCDLoader walks the
   // text lines, never POINTS, and the f64 re-read sizes its buffers from the
   // rows it counts, so a lying POINTS degrades to the rows present at a cost
-  // bounded by the file, recorded as a truncation when POINTS is the larger.
+  // bounded by the file, recorded as a truncation when POINTS is the larger
+  // and as a load warning when it is the smaller.
   // (Only the binary encodings loop POINTS times.)
   if (facts.data === 'binary') {
     if (points * rowSize > remaining) {
@@ -450,6 +454,8 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
     typeof args[0] === 'string' &&
     args[0].includes('computeBoundingSphere') &&
     args[0].includes('NaN');
+  const facts = parsePcdHeaderFacts(buffer);
+  assertPcdSizesPlausible(buffer, facts);
   const originalWarn = console.warn;
   const originalError = console.error;
   console.warn = (...args: unknown[]): void => {
@@ -460,8 +466,6 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
     if (isBoundingRadiusNaN(args)) return;
     originalError.apply(console, args as []);
   };
-  const facts = parsePcdHeaderFacts(buffer);
-  assertPcdSizesPlausible(buffer, facts);
   try {
     points = new PCDLoader().parse(facts ? pcdLoaderInput(buffer, facts.tokenEnd, facts.bodyOffset) : buffer);
   } catch (err) {
@@ -713,6 +717,13 @@ function loadPcdSync(buffer: ArrayBuffer, name: string): PointCloud {
       declared: declaredTotal - clean.excludedCount,
     };
     metadata = { ...withLoadWarning(metadata, truncationText(truncation)), truncation };
+  } else if (facts && facts.data === 'ascii' && Number.isSafeInteger(declaredTotal) && declaredTotal < count) {
+    // PCDLoader reads every row of an ascii body, so the extra rows are kept.
+    metadata = withLoadWarning(
+      metadata,
+      `The PCD header declares ${declaredTotal.toLocaleString('en-US')} point${declaredTotal === 1 ? '' : 's'}, ` +
+        `but the file holds ${count.toLocaleString('en-US')} rows. All rows were read.`,
+    );
   }
 
   // Sanitation compacts survivors, so any drop shifts every record index after
