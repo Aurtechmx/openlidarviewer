@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { parse } from '@loaders.gl/core';
 import { PLYLoader } from '@loaders.gl/ply';
 import { loadPly } from '../src/io/loadPly';
+import { LoadError } from '../src/io/loadErrors';
 import { LOCAL_ONLY_LOADER_OPTIONS } from '../src/io/loaderConfig';
 import { sanitizeAndRecenter } from '../src/io/sanitizeCloud';
 
@@ -461,5 +462,52 @@ describe('loadPly — colour narrowed by its declared property type', () => {
         'property list uchar int extra\nend_header\n0 0 0 65535 32768 1000 0\n',
     );
     expect([...(await loadPly(ply)).colors!]).toEqual([255, 128, 3]);
+  });
+});
+
+describe('loadPly: ASCII records must match the header line by line', () => {
+  const head = (n: number): string =>
+    `ply\nformat ascii 1.0\nelement vertex ${n}\nproperty float x\nproperty float y\nproperty float z\nend_header\n`;
+  const buf = (s: string): ArrayBuffer => new TextEncoder().encode(s).buffer as ArrayBuffer;
+
+  test('a record with an extra value is refused, naming the element and record', async () => {
+    const err = await loadPly(buf(head(2) + '1 2 3 4\n4 5 6 7\n')).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LoadError);
+    expect((err as Error).message).toMatch(/vertex record 1 has 4 values/);
+  });
+
+  test('a record with a missing value is refused', async () => {
+    const err = await loadPly(buf(head(2) + '1 2 3\n4 5\n7 8 9\n')).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LoadError);
+    expect((err as Error).message).toMatch(/vertex record 2 has 2 values/);
+  });
+
+  test('a record beyond the declared count is refused with a LoadError', async () => {
+    const err = await loadPly(buf(head(2) + '1 2 3\n4 5 6\n7 8 9\n')).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LoadError);
+    expect((err as Error).message).toMatch(/2 vertex records.*more/);
+  });
+
+  test('a body that ends before the declared records is refused', async () => {
+    const err = await loadPly(buf(head(3) + '1.5 2.5 3.5\n4.5 5.5 6.5\n')).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(LoadError);
+    expect((err as Error).message).toMatch(/3 vertex records.*ends after record 2/);
+  });
+
+  test('tabs, CRLF line ends and list-valued faces still load', async () => {
+    const text =
+      'ply\r\nformat ascii 1.0\r\nelement vertex 3\r\nproperty float x\r\nproperty float y\r\nproperty float z\r\n' +
+      'element face 1\r\nproperty list uchar int vertex_indices\r\nend_header\r\n' +
+      '0\t0\t0\r\n1 0  0\r\n0 1 0\r\n3 0 1 2\r\n';
+    const pc = await loadPly(buf(text));
+    expect(pc.pointCount).toBe(3);
+  });
+
+  test('a face whose list holds fewer items than its length is refused', async () => {
+    const text =
+      'ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\n' +
+      'element face 1\nproperty list uchar int vertex_indices\nend_header\n' +
+      '0 0 0\n1 0 0\n0 1 0\n3 0 1\n';
+    await expect(loadPly(buf(text))).rejects.toThrow(/face record 1 has 3 values; its properties need 4/);
   });
 });

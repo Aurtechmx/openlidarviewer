@@ -294,7 +294,7 @@ describe('PLY refusals instead of rounded coordinates', () => {
       'ply\nformat ascii 1.0\nelement vertex 3\nproperty double x\nproperty double y\nproperty double z\nend_header\n' +
       '500000.000000 5000000.000000 100.000000\n500000.000000 5000000.020000 100.000000\n';
     await expect(loadPly(new TextEncoder().encode(text).buffer as ArrayBuffer)).rejects.toThrow(
-      /cannot be read at full precision/,
+      /declares 3 vertex records, but the body ends after record 2/,
     );
   });
 });
