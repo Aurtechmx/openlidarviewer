@@ -82,6 +82,17 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - A point CSV export is followed by a `.provenance.txt` file with the source file, SHA-256, coordinate system and the selection it holds, as the XYZ export states in its header.
 - A running Observatory job can be stopped with Cancel on its run card; the result shown before the run stays.
 
+## Fixes
+
+- An XYZ or CSV point list whose column order changes after rows of data, or whose appended parts declare different coordinate systems, vertical coordinate systems or vertical units, is refused instead of read with the first part's columns or CRS.
+- An ASCII PLY whose body lines hold more or fewer values than the header declares is refused instead of shifting values into the next vertex.
+- ASCII PCD values such as `6ft` or `6,125` are excluded with a warning instead of read as 6; extra rows past POINTS are reported; a header comment with accented letters opens normally.
+- OBJ point, line and face records separated by tabs or repeated spaces, or ending in a comment, are read as written.
+- A PTS whose rows switch between colour layouts, and an EPT manifest with a zero coordinate scale or bounds outside its cube, are refused.
+- A session measurement with a malformed point is not restored and is named; duplicate annotation and measurement ids in one session get fresh ids, so Delete removes one item; a profile station with an invalid point count reads as a gap.
+- Sessions and view links keep an orthographic camera. View links work with annotation names in any script. Copy view link is unavailable in the command palette while a streamed scan is shown, as on the toolbar.
+- A point on the far edge of a fixed terrain grid now falls in the last cell for the DTM, DSM, hold-out check and surface model alike.
+
 ## Known limits
 
 - A GeoTIFF is placed over the scan only in the scan's own projected CRS; images are not reprojected.

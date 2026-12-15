@@ -78,7 +78,9 @@ read.
 In a PTS or PTX file, RGB 0,0,0 is read as no colour, as the format defines.
 Black in other formats stays black. A PTS whose colour values are all whole
 numbers up to 1 is read as 0 to 255, with a warning; there is no setting to
-choose the other reading.
+choose the other reading. A PTS whose rows switch between the six-column
+(x y z r g b) and seven-column (x y z intensity r g b) layouts is refused with
+the point named.
 
 PTX records without RGB in a file where others have it are marked as having no
 colour. PLY and LAS 1.2 then drop colour for the whole file unless you allow a
@@ -96,7 +98,13 @@ record.
 
 A unit in a column name (`x_ft`, `elevation_m`) is not read; the file is
 refused. Two comment or `# columns:` lines that map the columns differently
-are refused with both lines named.
+are refused with both lines named. After rows of data, a `# columns:` line or a
+header row that reads the columns in another order or meaning is refused with
+the line named; a repeated identical header is skipped. Appended OpenLiDARViewer
+XYZ exports whose parts declare different coordinate systems, vertical
+coordinate systems or vertical units are refused; split the file and open each
+part on its own. A change of column meaning with no header line cannot be
+detected.
 
 Projected x and y are chosen before longitude and latitude, and only by column
 name, so projected values under `lon` and `lat` are read as given. A longitude
@@ -170,7 +178,9 @@ matrices are invalid, its joint hierarchy is not a tree, or the skinned mesh is
 Draco-compressed.
 
 A PLY is refused when its header is longer than 64 KiB, an element has records
-but no properties, or its body cannot be read through the last vertex.
+but no properties, or its body cannot be read through the last vertex. An
+ASCII PLY is refused when a body line holds more or fewer values than its
+element declares, or the body holds more or fewer records than the header.
 
 ### Draco-compressed glTF and GLB
 
@@ -200,9 +210,13 @@ the cap, with the cap named.
 - PCD: invalid SIZE or COUNT entries, a binary body shorter than its POINTS,
   header keys not at the start of a line, and coordinates that cannot be read
   at full precision. An ascii body with fewer rows than POINTS opens as
-  truncated. Alpha in a packed `rgba` field is not kept.
+  truncated, and one with more rows opens with all of them and a warning. An
+  ascii x, y, z, intensity or label value that is not a whole number token
+  (`6ft`, `6,125`) is excluded with a warning; colour values are read as the
+  PCD reader gives them. Alpha in a packed `rgba` field is not kept.
 - EPT: a hierarchy above 2,000,000 nodes is read up to that point, and a schema
-  above 64 attributes is refused.
+  above 64 attributes is refused. An X, Y or Z scale of zero or less, and
+  bounds that do not overlap the root cube, are refused.
 - COPC: a hierarchy entry for a data node larger than 128 MiB is dropped.
 - Remote URLs: single-label hosts, private-network suffixes and private,
   loopback or reserved IP literals are refused. A public name whose DNS points
@@ -423,7 +437,8 @@ the scan it was taken on. Measurements on scans with different frames are
 refused together, with a message naming the scans and their CRS. Nothing is
 converted between frames; export one scan's measurements at a time. A measurement whose
 scan or frame cannot be resolved is withheld rather than borrowing the active
-scan's.
+scan's. A measurement in a session file with a point that is not three numbers
+is not restored, and the restore message names it.
 
 The PDF report, the site KML and the saved findings describe the active scan
 only and state how many measurements were left out. The integrity report
