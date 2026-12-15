@@ -831,6 +831,51 @@ function loadXyzSync(
     openNotes ??= emptyNotes();
     if (sel && openPart.selection === null) openPart.selection = sel;
   };
+  // The declarations of an OLV part appended after rows of data, read as the
+  // first part's are: the first of each under its product line. The file is
+  // refused when one differs from the value the first part declared.
+  let laterHeader: { crs: boolean; vertical: boolean; unit: boolean } | null = null;
+  const refuseLaterPart = (n: number, what: string, later: string, first: string, kind: string): never => {
+    throw new LoadError(
+      'malformed-file',
+      `Line ${n} declares the ${what} ${later}, but an earlier part of the file declares ${first}. The parts declare different ${kind}. Split the file and open each part on its own.`,
+      undefined,
+      { userFacing: true },
+    );
+  };
+  const unitText = (toMetres: number, assumed: boolean): string =>
+    `${Number.isNaN(toMetres) ? 'a unit that cannot be read' : `${toMetres} m per unit`}${assumed ? ' (assumed)' : ''}`;
+  const checkLaterPartReference = (line: string, n: number): void => {
+    if (OLV_HEADER.test(line)) { laterHeader = { crs: false, vertical: false, unit: false }; return; }
+    if (!laterHeader) return;
+    const crsM = CRS_COMMENT.exec(line);
+    if (crsM && !laterHeader.crs) {
+      laterHeader.crs = true;
+      const code = crsM[1] ? Number(crsM[1]) : null;
+      if (crsSeen && code !== crsEpsg) {
+        const show = (c: number | null): string => (c == null ? 'no EPSG code' : `EPSG:${c}`);
+        refuseLaterPart(n, 'coordinate system', show(code), show(crsEpsg), 'coordinate systems');
+      }
+    }
+    const vM = VERTICAL_CRS_COMMENT.exec(line);
+    if (vM && !laterHeader.vertical) {
+      laterHeader.vertical = true;
+      const code = Number(vM[1]);
+      if (verticalEpsg != null && code !== verticalEpsg) {
+        refuseLaterPart(n, 'vertical coordinate system', `EPSG:${code}`, `EPSG:${verticalEpsg}`, 'height references');
+      }
+    }
+    const unit = laterHeader.unit ? undefined : readVerticalUnitComment(line);
+    if (unit !== undefined) {
+      laterHeader.unit = true;
+      const assumed = verticalUnitCommentAssumed(line);
+      const first = verticalUnit;
+      const same = first !== undefined && (Number.isNaN(unit) ? Number.isNaN(first) : unit === first) && assumed === verticalUnitAssumed;
+      if (first !== undefined && !same) {
+        refuseLaterPart(n, 'height unit', unitText(unit, assumed), unitText(first, verticalUnitAssumed), 'height references');
+      }
+    }
+  };
   let unreadOrigin: string | null = null;
   // Some intensity is not a whole number from 0 to 65535, so the 16-bit
   // store cannot hold every measured value.
@@ -899,6 +944,7 @@ function loadXyzSync(
     }
     if (line.startsWith('#')) {
       if (seenData) {
+        checkLaterPartReference(line, n);
         notePart(line, n);
         if (openNotes) readClassNote(line, openNotes);
         return;
