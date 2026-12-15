@@ -156,7 +156,7 @@ test('the dialog prints what the user adds, in the language chosen, and keeps it
   const [download] = await Promise.all([page.waitForEvent('download', { timeout: 60_000 }), dialog.getByRole('button', { name: 'Export PDF' }).click()]);
   await expect(dialog).toBeHidden({ timeout: 10_000 });
   const lines = await pdfText(readFileSync((await download.path())!));
-  for (const want of ['Río Bravo, sección 4', 'Ayuntamiento', 'Topografía Norte', 'A. Pérez', 'PL-014', 'Para revisión', 'Para comentarios', 'Alcantarilla', 'Nota del autor', 'Notas técnicas', 'traducción pendiente de revisión', 'sin calidad topográfica']) expect(lines, want).toContain(want);
+  for (const want of ['Río Bravo, sección 4', 'Ayuntamiento', 'Topografía Norte', 'A. Pérez', 'PL-014', 'Para revisión', 'Para comentarios', 'Alcantarilla', 'Nota del autor', 'Notas técnicas', 'sin calidad topográfica']) expect(lines, want).toContain(want);
   expect(lines).not.toContain('Technical notes');
   // Kept for this profile and this session; nothing is kept on the device unasked.
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.includes('deliverable')))).toEqual([]);

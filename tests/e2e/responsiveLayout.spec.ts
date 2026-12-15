@@ -380,6 +380,8 @@ for (const theme of ['light', 'dark']) {
     await page.goto('/?test=1');
     await dropTerrainAccessUtmLas(page);
     await expect(page.locator('.olv-empty')).toBeHidden({ timeout: 30_000 });
+    // The Project card and the touch hint hold the lane first; clear them so the toast is not queued.
+    await bringPhoneToastForward(page);
     await page.locator('.olv-mobile-sheet .olv-msheet-tab[data-tab="work"]').click();
     await page.locator('.olv-msheet-slot[data-tab="work"] .olv-tool-launcher .olv-tl-row', { hasText: 'Measure' }).click();
     await expect(page.locator('.olv-measure-bar')).toBeVisible();
