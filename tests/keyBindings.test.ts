@@ -595,15 +595,21 @@ describe('dispatch: an open dialog owns the keyboard', () => {
     return event.defaultPrevented;
   }
 
-  it('Delete, undo, redo, L, T and B do nothing and leave the key native', () => {
+  it('Delete, undo, redo, L, T and B do nothing in the viewer', () => {
     const { deps, globals } = makeDeps();
     const button = fakeTarget('BUTTON', true);
     for (const init of [
-      { key: 'Delete' }, { key: 'Backspace' },
-      { key: 'z', metaKey: true }, { key: 'z', ctrlKey: true, shiftKey: true }, { key: 'y', ctrlKey: true },
-      { key: 'l' }, { key: 't' }, { key: 'b' }, { key: 'v' }, { key: 'a' },
+      { key: 'Delete' }, { key: 'l' }, { key: 't' }, { key: 'b' }, { key: 'v' }, { key: 'a' },
     ]) {
       expect(dispatchInDialog(deps, { ...init, target: button }), init.key).toBe(false);
+    }
+    // Outside a text field the browser's own undo, redo and Backspace are held
+    // too: they would move focus out of the dialog or leave the page.
+    for (const init of [
+      { key: 'Backspace' }, { key: 'z', metaKey: true }, { key: 'Z', metaKey: true, shiftKey: true },
+      { key: 'z', ctrlKey: true, shiftKey: true }, { key: 'y', ctrlKey: true },
+    ]) {
+      expect(dispatchInDialog(deps, { ...init, target: button }), `${init.key} held`).toBe(true);
     }
     expect(globals.onDeleteSelection).not.toHaveBeenCalled();
     expect(globals.onUndo).not.toHaveBeenCalled();
@@ -613,6 +619,15 @@ describe('dispatch: an open dialog owns the keyboard', () => {
     expect(deps.toggleLasso).not.toHaveBeenCalled();
     expect(deps.setCameraPreset).not.toHaveBeenCalled();
     expect(deps.toggleReferencePlane).not.toHaveBeenCalled();
+  });
+
+  it('in a text field Backspace, undo and redo keep their editing meaning', () => {
+    const { deps, globals } = makeDeps();
+    const field = fakeTarget('INPUT', true);
+    for (const init of [{ key: 'Backspace' }, { key: 'z', metaKey: true }, { key: 'y', ctrlKey: true }]) {
+      expect(dispatchInDialog(deps, { ...init, target: field }), init.key).toBe(false);
+    }
+    expect(globals.onUndo).not.toHaveBeenCalled();
   });
 
   it('Space with a tool active is left to the dialog', () => {

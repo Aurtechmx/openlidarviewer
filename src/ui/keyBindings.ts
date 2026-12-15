@@ -202,7 +202,18 @@ export function createKeyDispatcher<Deps>(
         return;
       }
     }
+    // Outside a text field the browser's own undo, redo and Backspace move
+    // focus out of the dialog (WebKit) or leave the page; hold them.
+    if (inDialog && !state.isEditable && isNativeEditKey(e)) e.preventDefault();
   };
+}
+
+/** Backspace, or undo / redo with Ctrl or Cmd. */
+function isNativeEditKey(e: KeyboardEvent): boolean {
+  if (e.key === 'Backspace') return true;
+  if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+  const k = e.key.toLowerCase();
+  return k === 'z' || k === 'y';
 }
 
 /** A canonical, order-independent signature for a `KeyMatch`. */

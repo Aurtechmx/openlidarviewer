@@ -61,7 +61,12 @@ test.describe('desktop', () => {
     if (await next.isVisible()) {
       const nb = await next.boundingBox();
       expect(nb!.height).toBeGreaterThanOrEqual(24);
-      expect(nb!.y).toBeGreaterThanOrEqual(box!.y + box!.height - 0.5);
+      // Both boxes read in one frame, once the panel layout has settled.
+      await expect.poll(() => page.evaluate(() => {
+        const s = [...document.querySelectorAll('summary.olv-section-summary')].find((e) => e.textContent!.includes('Saved views'))!;
+        const n = document.querySelector('.olv-di-story-link')!;
+        return n.getBoundingClientRect().top - s.getBoundingClientRect().bottom;
+      })).toBeGreaterThanOrEqual(-0.5);
     }
   });
 
@@ -102,11 +107,11 @@ test.describe('narrow phone start screen', { tag: '@touch' }, () => {
 });
 
 test.describe('landscape phone', { tag: '@touch' }, () => {
-  test.use({ hasTouch: true, isMobile: true });
-
+  // The viewport is set when the page is made: Firefox does not resize a page that emulates a phone.
   for (const [width, height] of [[568, 320], [844, 390]] as const) {
+    test.describe(`${width}x${height}`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
     test(`the scan status strip leaves the header reachable at ${width}x${height}`, async ({ page }) => {
-      await page.setViewportSize({ width, height });
       await openScan(page);
       const strip = page.locator('.olv-state-strip');
       await expect(strip).toBeVisible({ timeout: 20_000 });
@@ -122,6 +127,7 @@ test.describe('landscape phone', { tag: '@touch' }, () => {
         expect(box!.x + box!.width, `${sel} on screen`).toBeLessThanOrEqual(width);
         await expectHittable(control);
       }
+    });
     });
   }
 });
@@ -318,11 +324,11 @@ test.describe('workflow recorder settings', () => {
 });
 
 test.describe('tour on a phone', { tag: '@touch' }, () => {
-  test.use({ hasTouch: true, isMobile: true });
-
+  // The viewport is set when the page is made: Firefox does not resize a page that emulates a phone.
   for (const [width, height] of [[320, 568], [568, 320], [390, 844]] as const) {
+    test.describe(`${width}x${height}`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
     test(`Next and Skip stay on screen and answer a tap at ${width}x${height}`, async ({ page }) => {
-      await page.setViewportSize({ width, height });
       await page.goto('/?test=1');
       await page.getByRole('button', { name: /Take the tour/i }).first().tap();
       const card = page.locator('.olv-tour-card:not(.olv-hidden)');
@@ -340,6 +346,7 @@ test.describe('tour on a phone', { tag: '@touch' }, () => {
       }
       await card.getByRole('button', { name: /Skip tour/ }).tap();
       await expect(page.locator('.olv-tour-root')).toHaveClass(/olv-hidden/);
+    });
     });
   }
 });
