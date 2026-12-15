@@ -193,10 +193,8 @@ export class WorkflowConfigPanel {
     group.setAttribute('aria-label', label);
     const buttons = segments.map((s) => {
       const b = el('button', { className: 'olv-wfc-seg-btn', text: s.label, tip: `${label}: ${s.label}` });
-      b.addEventListener('click', () => {
-        b.blur();
-        set(s.value);
-      });
+      // Focus stays on the chosen option, so the keyboard keeps its place.
+      b.addEventListener('click', () => set(s.value));
       return { b, value: s.value };
     });
     group.append(...buttons.map((x) => x.b));
@@ -223,7 +221,11 @@ export class WorkflowConfigPanel {
     };
     this._syncers.push(sync);
     sync();
-    return this._row(label, input);
+    // A <label> row: the visible text names the checkbox, and a click on it toggles.
+    return el('label', { className: 'olv-wfc-row' }, [
+      el('span', { className: 'olv-wfc-label', text: label }),
+      input,
+    ]);
   }
 
   /** The three capture-scope checkboxes. */
@@ -262,15 +264,11 @@ export class WorkflowConfigPanel {
     });
     const off = el('button', { className: 'olv-wfc-shortcut-off', text: 'Off', title: 'No keyboard shortcut' });
     off.addEventListener('click', () => {
-      off.blur();
       this._endShortcutCapture();
       this._patch({ shortcut: '' });
     });
     const sync = (): void => {
-      if (!this._capturingShortcut) {
-        this._shortcutBtn.textContent = formatShortcutLabel(this._config.shortcut, IS_MAC);
-        this._shortcutBtn.classList.remove('is-capturing');
-      }
+      if (!this._capturingShortcut) this._showShortcut(formatShortcutLabel(this._config.shortcut, IS_MAC));
     };
     this._syncers.push(sync);
     sync();
@@ -295,10 +293,19 @@ export class WorkflowConfigPanel {
     this._showShortcutNote(conflict && `${formatShortcutLabel(chord, IS_MAC)} is taken: ${conflict} Choose another key.`);
   }
 
+  /**
+   * Show `label` on the shortcut button. Its accessible name says what the
+   * button is and the key it holds; the instructions stay its description.
+   */
+  private _showShortcut(label: string, capturing = false): void {
+    this._shortcutBtn.textContent = label;
+    this._shortcutBtn.setAttribute('aria-label', `Workflow shortcut: ${label}`);
+    this._shortcutBtn.classList.toggle('is-capturing', capturing);
+  }
+
   private _beginShortcutCapture(): void {
     this._capturingShortcut = true;
-    this._shortcutBtn.textContent = 'Press a combo…';
-    this._shortcutBtn.classList.add('is-capturing');
+    this._showShortcut('Press a combo…', true);
     window.addEventListener('keydown', this._onShortcutKey, true);
   }
 
@@ -306,8 +313,7 @@ export class WorkflowConfigPanel {
     if (!this._capturingShortcut) return;
     this._capturingShortcut = false;
     window.removeEventListener('keydown', this._onShortcutKey, true);
-    this._shortcutBtn.textContent = formatShortcutLabel(this._config.shortcut, IS_MAC);
-    this._shortcutBtn.classList.remove('is-capturing');
+    this._showShortcut(formatShortcutLabel(this._config.shortcut, IS_MAC));
   }
 
   private readonly _onShortcutKey = (e: KeyboardEvent): void => {

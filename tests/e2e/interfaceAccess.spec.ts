@@ -286,3 +286,28 @@ test.describe('keyboard', () => {
     await expect(page.getByRole('button', { name: 'Go to Bench 2' })).toHaveCount(1);
   });
 });
+
+test.describe('workflow recorder settings', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+
+  test('controls are named and a chosen option keeps the focus', async ({ page }) => {
+    await page.goto('/?test=1');
+    await page.keyboard.press(`${MOD}+k`);
+    await page.getByRole('combobox', { name: 'Search commands' }).fill('Workflow recorder settings');
+    await page.keyboard.press('Enter');
+    const dialog = page.getByRole('dialog', { name: /workflow/i });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('checkbox', { name: 'Loop replay' })).toHaveCount(1);
+    const shortcut = dialog.getByRole('button', { name: /^Workflow shortcut: / });
+    await expect(shortcut).toHaveCount(1);
+    await expect(shortcut).toHaveAccessibleDescription(/press a key combo/);
+    const compact = dialog.getByRole('button', { name: 'Compact' });
+    await compact.focus();
+    await page.keyboard.press('Enter');
+    await expect(compact).toHaveAttribute('aria-pressed', 'true');
+    await expect(compact).toBeFocused();
+    await compact.click();
+    await expect(compact).toBeFocused();
+    await expect(page.locator('.olv-tip-layer--visible')).toHaveCount(0);
+  });
+});
