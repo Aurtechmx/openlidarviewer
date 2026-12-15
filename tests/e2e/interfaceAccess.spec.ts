@@ -311,3 +311,30 @@ test.describe('workflow recorder settings', () => {
     await expect(page.locator('.olv-tip-layer--visible')).toHaveCount(0);
   });
 });
+
+test.describe('tour on a phone', { tag: '@touch' }, () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  for (const [width, height] of [[320, 568], [568, 320], [390, 844]] as const) {
+    test(`Next and Skip stay on screen and answer a tap at ${width}x${height}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('/?test=1');
+      await page.getByRole('button', { name: /Take the tour/i }).first().tap();
+      const card = page.locator('.olv-tour-card:not(.olv-hidden)');
+      await expect(card).toBeVisible();
+      for (let step = 0; step < 2; step++) {
+        for (const name of [/^(Next|Done)$/, /Skip tour/]) {
+          const b = card.getByRole('button', { name });
+          await expect(b).toBeInViewport({ ratio: 1 });
+          await expectHittable(b);
+        }
+        const box = (await card.boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(0);
+        expect(box.y + box.height).toBeLessThanOrEqual(height);
+        if (step === 0) await card.getByRole('button', { name: /^Next$/ }).tap();
+      }
+      await card.getByRole('button', { name: /Skip tour/ }).tap();
+      await expect(page.locator('.olv-tour-root')).toHaveClass(/olv-hidden/);
+    });
+  }
+});
