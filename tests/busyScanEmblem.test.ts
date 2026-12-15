@@ -117,7 +117,7 @@ describe('analysis runs use the emblem; loads, streaming and exports keep the tr
   it('terrain, Observatory, Flow Pulse and Terrain Access runs wait on the run card', () => {
     expect(cards('../src/ui/AnalysePanel.ts')).toEqual(['showRunCard(this._status, text, { track: terrainRunTrack() });']);
     expect(read('../src/ui/AnalysePanel.ts')).toContain("setBusy(busy: boolean, text = 'Analysing terrain')");
-    expect(cards('../src/ui/observatory/observatoryPanel.ts')).toEqual(["showRunCard(status, 'Running Observatory');"]);
+    expect(cards('../src/ui/observatory/observatoryPanel.ts')).toEqual(["showRunCard(status, 'Running Observatory', cancel ? { cancel } : {});"]);
     expect(calls('../src/ui/observatory/observatoryPanel.ts')).toEqual([]);
     expect(cards('../src/ui/fieldSimulation/flowPulseLab.ts')).toEqual(["showRunCard(busyLine, 'Running Flow Pulse', { cancel });"]);
     // The card takes its title from the caller: the map build and the route search share it.
