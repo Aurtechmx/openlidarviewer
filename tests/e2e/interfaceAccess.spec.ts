@@ -261,4 +261,28 @@ test.describe('keyboard', () => {
       await expect(page.locator('.olv-palette-row-active .olv-palette-row-title')).toHaveText(typed);
     }
   });
+
+  test('renaming a saved view keeps the next click on Delete and Go', async ({ page }) => {
+    await openScan(page);
+    await page.locator('body').focus();
+    await page.keyboard.press('v');
+    await page.keyboard.press('v');
+    await page.keyboard.press('v');
+    await expect(page.locator('.olv-view-row')).toHaveCount(3);
+    await page.evaluate(() => { (document.querySelector('.olv-views')!.closest('details') as HTMLDetailsElement).open = true; });
+    const names = page.locator('.olv-view-name');
+    await names.nth(0).fill('Bench 1');
+    await page.locator('.olv-view-row').nth(1).locator('.olv-layer-x').click();
+    await expect(page.locator('.olv-view-row')).toHaveCount(2);
+    await expect(names.nth(0)).toHaveValue('Bench 1');
+    await expect(page.getByRole('button', { name: 'Go to Bench 1' })).toHaveCount(1);
+
+    await names.nth(0).fill('Bench 2');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button', { name: 'Go to Bench 2' })).toBeFocused();
+    await names.nth(1).fill('Kept');
+    await page.locator('.olv-view-row').nth(0).locator('.olv-view-go').click();
+    await expect(page.getByRole('button', { name: 'Go to Kept' })).toHaveCount(1);
+    await expect(page.getByRole('button', { name: 'Go to Bench 2' })).toHaveCount(1);
+  });
 });
