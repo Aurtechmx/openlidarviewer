@@ -41,6 +41,15 @@ describe('OB-UI-05 wording', () => {
     assertClean({ phase: 'stale' });
   });
 
+  it('a running state offers Cancel only when the panel can cancel', () => {
+    const find = (n: RecordingEl, cls: string): RecordingEl | null =>
+      n.className.split(' ').includes(cls) ? n : n.children.reduce<RecordingEl | null>((hit, c) => hit ?? find(c, cls), null);
+    const withCancel = renderObservatoryPanel({ phase: 'running' }, { ...noopActions, cancel: () => {} }) as unknown as RecordingEl;
+    expect(find(withCancel, 'olv-observatory-cancel')?.textContent).toBe('Cancel');
+    const without = renderObservatoryPanel({ phase: 'running' }, noopActions) as unknown as RecordingEl;
+    expect(find(without, 'olv-observatory-cancel')).toBeNull();
+  });
+
   it('an ineligible outcome carries no banned word', () => {
     assertClean({ phase: 'committed', outcome: { status: 'ineligible', reason: 'no-stations' } });
     assertClean({ phase: 'committed', outcome: { status: 'ineligible', reason: 'empty-domain' } });

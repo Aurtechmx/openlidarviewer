@@ -18,6 +18,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ### Changed
 
+- A running Observatory job can be stopped with Cancel on its run card; the result shown before the run stays.
 - A point CSV export is followed by a `.provenance.txt` file with the source file, SHA-256, coordinate system and the selection it holds, as the XYZ export states in its header.
 - Sheets and reports in Spanish (Mexico), Portuguese (Brazil), French and German no longer print a note that the translation is not yet reviewed, and the export language picker lists each language by its own name, without "(draft)".
 

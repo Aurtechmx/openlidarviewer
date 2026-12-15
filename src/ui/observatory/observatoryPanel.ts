@@ -225,7 +225,7 @@ function refusedBody(reason: string): HTMLElement {
 /** Pure render: state -> DOM. No runner calls, no side effects beyond building nodes (unit-tested directly by `tests/observatoryPanel.test.ts`). */
 export function renderObservatoryPanel(
   state: ObservatoryRunnerState,
-  actions: { readonly run: () => void; readonly onExport: () => void; readonly onSliceLevel?: (iz: number) => void },
+  actions: { readonly run: () => void; readonly onExport: () => void; readonly onSliceLevel?: (iz: number) => void; readonly cancel?: () => void },
 ): HTMLElement {
   const root = el('div', { className: 'olv-observatory-panel' });
   const head = labHeader('observatory', state.phase === 'committed' && state.outcome.status === 'ok' ? 2 : 1);
@@ -240,7 +240,12 @@ export function renderObservatoryPanel(
   }
   if (state.phase === 'running') {
     const status = el('p', { className: 'olv-observatory-status' });
-    showRunCard(status, 'Running Observatory');
+    let cancel: HTMLElement | undefined;
+    if (actions.cancel) {
+      cancel = el('button', { className: 'olv-observatory-cancel olv-lt-quiet', type: 'button', text: 'Cancel', tip: 'Stop this run. The result shown before stays.' });
+      cancel.addEventListener('click', actions.cancel);
+    }
+    showRunCard(status, 'Running Observatory', cancel ? { cancel } : {});
     root.append(status);
     return root;
   }
@@ -414,6 +419,7 @@ export function openObservatoryPanel(input: ObservatoryPanelInput): ModalHandle 
   function rerender(): void {
     body.replaceChildren(renderObservatoryPanel(input.runner.getState(), {
       run: () => input.runner.run(),
+      cancel: () => input.runner.cancel(),
       onExport: () => { void exportCurrent(input.runner.getState()); },
       onSliceLevel: setSliceLevel,
     }));

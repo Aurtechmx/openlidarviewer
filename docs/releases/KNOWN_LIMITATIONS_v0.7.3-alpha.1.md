@@ -624,8 +624,8 @@ phone or tablet.
 
 Observatory is a preview. An E57 scan with no pose gives no scanner station,
 and a file with no posed scan cannot be run. It has no per-cell no-return
-evidence, so acquisition coverage is incomplete. A running job cannot be
-cancelled, and suggested station positions are not checked for reachability.
+evidence, so acquisition coverage is incomplete. Suggested station positions
+are not checked for reachability.
 The voxel edge and region cannot be edited; a refused run asks for a smaller
 area or a lower-density load. Per-point evidence colouring is not connected to
 the shipped workflow.
