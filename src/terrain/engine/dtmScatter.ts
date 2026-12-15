@@ -6,8 +6,9 @@
  * INTEGER-STABLE reductions move — per-cell `min` elevation and per-cell
  * `count` (which doubles as the density layer). `mean` (a float sum that
  * reassociates), `median`, `percentile`, and `robust` (each needs every
- * value in a cell) stay on the CPU `rasterizeDtm`; the engine wires the GPU
- * in ONLY for `min`/`count` (see TerrainRasterEngine.gridFromPoints).
+ * value in a cell) have no scatter. The engine exposes this scatter as
+ * `TerrainRasterEngine.scatterMinCount`; the DTM itself is built by the CPU
+ * `rasterizeDtm` for every aggregation (`TerrainRasterEngine.gridFromPoints`).
  *
  * WHY only min/count get the GPU, and why the equivalence can be EXACT, not
  * tolerance-bounded:
@@ -33,12 +34,15 @@
  * floats. NaN never enters: the caller drops non-finite returns first (the
  * same `Number.isFinite` filter the CPU rasteriser uses).
  *
- * The CPU REFERENCE ({@link scatterMinCountReference}) reproduces the CPU
- * rasteriser's cell binning EXACTLY — same `Math.floor((coord − origin) /
- * cell)` indexing, same edge clamp into [0, cols)×[0, rows), same
- * empty-cell-stays-NaN convention — so the Node harness and the per-session
- * probe compare the GPU scatter against the very arithmetic
- * `rasterizeDtm('min')` performs. It is the ground truth the GPU must match.
+ * The CPU REFERENCE ({@link scatterMinCountReference}) is what the Node
+ * harness and the per-session probe compare the GPU scatter against. It bins
+ * with `Math.floor((coord − origin) / cell)` and clamps into
+ * [0, cols)×[0, rows), and an empty cell stays NaN. It is NOT the binning of
+ * `rasterizeDtm('min')`: the reference moves a point outside the grid onto the
+ * nearest border cell, where `rasterizeDtm` rejects it. The GPU kernel bins
+ * from coordinates rounded to Float32; the reference bins from the
+ * coordinates it is given, so the two agree on Float32 input (the probe's
+ * input is Float32).
  *
  * Pure data, loadable in Node and workers. Deterministic.
  */
@@ -115,10 +119,10 @@ export function orderedKeyToF32(key: number): number {
 }
 
 /**
- * Bin (h1, h2) into a cell index with the SAME arithmetic as
- * `rasterizeDtm`: floor-divide by the cell size relative to the origin, then
- * clamp into [0, cols)×[0, rows) (returns outside the grid stick to the
- * nearest edge cell, exactly as the CPU does).
+ * Bin (h1, h2) into a cell index: floor-divide by the cell size relative to
+ * the origin, then clamp into [0, cols)×[0, rows), so a return outside the
+ * grid goes to the nearest border cell. `rasterizeDtm` rejects such a return
+ * instead of clamping it.
  */
 export function cellIndex(
   h1: number,
@@ -136,24 +140,23 @@ export function cellIndex(
 }
 
 /**
- * CPU REFERENCE for the min/count scatter — the exact arithmetic
- * `rasterizeDtm('min')` performs over the same grid: smallest f32 elevation
- * per cell (NaN where empty) plus the return count. This is the ground truth
- * the GPU kernel must match bit-for-bit (min and count are both
- * order-independent), and it is also the always-available fallback.
+ * CPU REFERENCE for the min/count scatter: the smallest f32 elevation per
+ * cell (NaN where empty) plus the return count, binned by {@link cellIndex}.
+ * The GPU kernel must match it bit-for-bit (min and count are both
+ * order-independent), and it is the fallback when the GPU is not used.
  *
  * Inputs are assumed already finite-filtered (the caller mirrors the CPU's
  * `Number.isFinite` gate before calling). Elevations are stored through an
  * f32 round-trip so the reference min is taken in the SAME precision the GPU
  * key uses — a value that is only the minimum after f32 rounding must agree.
  *
- * EXACT-EQUIVALENCE NOTE. `rasterizeDtm('min')` compares the raw f64 return
- * against the f32-stored running min, then stores the winner as f32. Source
- * point coordinates here come from f32 position buffers, so every elevation
- * is ALREADY exactly f32-representable; the f64-vs-f32 comparison and this
- * pure-f32 comparison then pick the identical winner, and this reference is
- * byte-identical to `rasterizeDtm('min').z`/`.counts`. (The engine probe
- * asserts that identity on synthetic f32 data before trusting the GPU.)
+ * DIFFERENCES FROM `rasterizeDtm('min')`. (1) A return outside the grid is
+ * clamped onto a border cell here and rejected there. (2) `rasterizeDtm`
+ * compares the f64 elevation against the f32-stored running min; this
+ * compares f32 values, so the two pick the same winner only when every
+ * elevation is exactly representable in f32. The engine probe compares the
+ * GPU against this reference on synthetic f32 data, not against
+ * `rasterizeDtm`.
  */
 export function scatterMinCountReference(
   points: ScatterPoints,
