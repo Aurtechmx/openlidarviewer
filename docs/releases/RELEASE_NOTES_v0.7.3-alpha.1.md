@@ -109,8 +109,8 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The checkpoint results CSV writes an ID, usage or stratum that begins with `=`, `+`, `-`, `@`, a tab or a carriage return as text with a leading `'`, so a spreadsheet does not run it as a formula. Numbers stay plain.
 - A review package in which a file's local header, through its extra field or a UTF-8 name, places the file's data over the next file or the central directory is refused, so two files cannot read the same bytes.
 - A GeoTIFF image layer whose strip or tile holds less data than the image needs is refused instead of drawn with the missing pixels filled with zeros. An internal mask with tiles larger than 4096 pixels, a short block table, a compression other than none, LZW or Deflate, or more than 1 bit per pixel is refused. Field values the reader does not use are not loaded, a repeated field keeps its first entry, and directories whose field values together exceed 256 MiB are refused.
-- Opening a second image layer before the first has loaded keeps only the second, and an image layer removed while it is still loading does not appear; a preview of an image replaced by a later open is not shown.
-- Opening another review package stops the file checks of a package that is still being checked. The panel keeps at most 64 MiB of checked files in memory and reads the others from the package when they are needed.
+- Opening a second image layer before the first has loaded keeps only the second. The layer on screen stays until its replacement is ready to draw, its Remove button does not cancel an image that is still opening, and a preview of an image replaced by a later open is not shown.
+- Opening another review package stops the file checks of a package that is still being checked, and a replaced package does not store attachments, open a scan or make image links. The panel keeps at most 64 MiB of checked files in memory and reads the others from the package when they are needed.
 
 ## Known limits
 
