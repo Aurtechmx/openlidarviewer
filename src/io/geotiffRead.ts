@@ -252,7 +252,6 @@ const T = {
   GeoDoubleParams: 34736,
   GeoAsciiParams: 34737,
   JPEGTables: 347,
-  GdalMetadata: 42112,
   GdalNoData: 42113,
 } as const;
 
