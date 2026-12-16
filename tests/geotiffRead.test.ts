@@ -389,6 +389,26 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     expect(img.rgba[7]).toBe(255);
   });
 
+  it('keeps the first entry of a repeated tag even when its field type cannot be read', async () => {
+    const p = src.slice();
+    p.set([0, 0, 0], 0);
+    const blob = await tiff([{ width: W, height: H, pixels: p, spp: 3, photometric: 2, fields: [...geo(), { tag: 42113, type: 2, text: '1' }, { tag: 42113, type: 2, text: '0' }] }]);
+    // Give the first no-data entry a field type the reader does not know.
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const v = new DataView(bytes.buffer);
+    const ifd = v.getUint32(4, true);
+    for (let i = 0, n = v.getUint16(ifd, true); i < n; i++) {
+      const at = ifd + 2 + i * 12;
+      if (v.getUint16(at, true) === 42113) {
+        v.setUint16(at + 2, 99, true);
+        break;
+      }
+    }
+    const patched = new Blob([bytes]);
+    const img = await decodeGeoTiff(patched, await readGeoTiffInfo(patched));
+    expect(img.rgba[3]).toBe(255);
+  });
+
   it('uses an alpha sample', async () => {
     const p = new Uint8Array(W * H * 4).map((_, i) => (i % 4 === 3 ? (i >> 2) & 255 : 100));
     const blob = await tiff([{ width: W, height: H, pixels: p, spp: 4, photometric: 2, extraSamples: [2], compression: 8 }]);

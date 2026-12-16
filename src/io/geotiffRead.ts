@@ -197,14 +197,17 @@ async function readIfds(r: Reader): Promise<{ layout: Layout; ifds: Ifd[] }> {
     const block = await r.bytes(start, n * entrySize + (big ? 8 : 4));
     const bv = new DataView(block.buffer);
     const ifd: Ifd = new Map();
+    const seenTags = new Set<number>();
     for (let i = 0; i < n; i++) {
       const p = i * entrySize;
       const tag = bv.getUint16(p, le);
       const type = bv.getUint16(p + 2, le);
       const count = big ? Number(bv.getBigUint64(p + 4, le)) : bv.getUint32(p + 4, le);
       const size = (TYPE_SIZE[type] ?? 0) * count;
-      // A repeated tag keeps its first entry.
-      if (!TYPE_SIZE[type] || ifd.has(tag)) continue;
+      // A repeated tag keeps its first entry; an entry of a type OLV cannot read counts as that entry.
+      if (seenTags.has(tag)) continue;
+      seenTags.add(tag);
+      if (!TYPE_SIZE[type]) continue;
       const inline = big ? 8 : 4;
       let bytes: Uint8Array;
       if (size <= inline) bytes = block.slice(p + (big ? 12 : 8), p + (big ? 12 : 8) + size);

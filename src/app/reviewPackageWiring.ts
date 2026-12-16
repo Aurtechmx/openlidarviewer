@@ -243,6 +243,8 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
   panelAbort = abort;
   // Check every listed file except scans, which are checked when opened.
   const failedFiles: { path: string; message: string }[] = [];
+  // Why the latest read of a file failed, so a re-read that fails says so rather than blaming the digest.
+  const readFailure = new Map<string, { reason: 'digest' | 'damaged' | 'missing'; message: string }>();
   const cache = new Map<string, Uint8Array>();
   let cachedBytes = 0;
   for (const a of m.artifacts) {
@@ -250,7 +252,10 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     if (abort.signal.aborted) return;
     const r = await pkg.readArtifact(a.path);
     if (abort.signal.aborted) return;
-    if (!r.ok) failedFiles.push({ path: a.path, message: r.message });
+    if (!r.ok) {
+      failedFiles.push({ path: a.path, message: r.message });
+      readFailure.set(a.path, r);
+    }
     else if (r.bytes.byteLength <= REVIEW_PANEL_CACHE.maxEntryBytes && cachedBytes + r.bytes.byteLength <= REVIEW_PANEL_CACHE.maxTotalBytes) {
       cache.set(a.path, r.bytes);
       cachedBytes += r.bytes.byteLength;
@@ -265,8 +270,12 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     const hit = cache.get(path);
     if (hit) return hit;
     const r = await pkg.readArtifact(path);
-    return r.ok ? r.bytes : null;
+    if (r.ok) return r.bytes;
+    readFailure.set(path, r);
+    return null;
   };
+  /** True when the file was read and its bytes differ from the listed digest or size. */
+  const digestFailed = (path: string): boolean => (readFailure.get(path)?.reason ?? 'digest') === 'digest';
   const mediaOf = (path: string): string => m.artifacts.find((a) => a.path === path)?.mediaType ?? 'application/octet-stream';
   let comparison: ComparisonSummary | null = null;
   let comparisonUnreadable = false;
@@ -294,14 +303,18 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     if (!m.session || abort.signal.aborted) return;
     const bytes = await read(m.session);
     if (!bytes) {
-      view?.setRestore('failed', 'The packaged session does not match its recorded SHA-256, so findings cannot be restored.');
+      const why = digestFailed(m.session)
+        ? 'The packaged session does not match its recorded SHA-256, so findings cannot be restored.'
+        : `The packaged session could not be read, so findings cannot be restored: ${readFailure.get(m.session)?.message ?? ''}`;
+      view?.setRestore('failed', why);
       return;
     }
     if (abort.signal.aborted) return;
     view?.setRestore('restoring');
     const ok = await shell.importSession(new File([bytes as BlobPart], `${fileStem(m.title)}.olvsession`, { type: 'application/json' })).catch(() => false);
-    if (abort.signal.aborted) return;
+    // From here the findings are in the viewer, so their attachments are stored even if this panel closes.
     if (!ok) {
+      if (abort.signal.aborted) return;
       view?.setRestore('failed', 'The findings were not restored. The message on screen says why.');
       return;
     }
@@ -317,7 +330,6 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       for (const ref of a.attachments ?? []) {
         const art = m.artifacts.find((x) => x.type === 'attachment' && x.sha256 === ref.sha256);
         const b = art ? await read(art.path) : null;
-        if (abort.signal.aborted) return;
         if (!b) continue;
         try {
           store.put(ref, new Blob([b as BlobPart], { type: ref.mediaType }));
@@ -327,6 +339,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       }
     }
     restored = true;
+    if (abort.signal.aborted) return;
     view?.setRestore('restored');
   };
 
@@ -415,8 +428,11 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     },
     openArtifact: (path) => {
       void read(path).then((b) => {
+        if (abort.signal.aborted) return;
         if (!b) {
-          shell.toast(`"${path}" does not match its recorded SHA-256 and is not opened.`);
+          shell.toast(digestFailed(path)
+            ? `"${path}" does not match its recorded SHA-256 and is not opened.`
+            : `"${path}" could not be read and is not opened: ${readFailure.get(path)?.message ?? ''}`);
           return;
         }
         const a = m.artifacts.find((x) => x.path === path);

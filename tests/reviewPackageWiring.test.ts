@@ -357,7 +357,7 @@ describe('opening a review package', () => {
     expect(r.imported).toHaveLength(0);
   });
 
-  it('opens an attachment in the viewer and refuses one that does not match', async () => {
+  it('opens an attachment in the viewer and refuses one that is not in the package', async () => {
     const r = recorder();
     await openReviewPackageFile(await packageFile(), r.shell);
     const p = lastPanel();
@@ -371,7 +371,7 @@ describe('opening a review package', () => {
 
     p.opts.openArtifact('attachments/missing.png');
     await settle();
-    expect(r.toasts).toEqual(['"attachments/missing.png" does not match its recorded SHA-256 and is not opened.']);
+    expect(r.toasts).toEqual(['"attachments/missing.png" could not be read and is not opened: "attachments/missing.png" is not in the package.']);
     expect(viewerOpens).toHaveLength(1);
   });
 
@@ -505,7 +505,7 @@ describe('opening a review package', () => {
     return () => release();
   };
 
-  it('stores no attachments from a restore whose panel was replaced', async () => {
+  it('stores the attachments of imported findings when the panel is replaced during the restore', async () => {
     const saved = { ...REVIEW_PANEL_CACHE };
     REVIEW_PANEL_CACHE.maxTotalBytes = 1;
     try {
@@ -515,12 +515,62 @@ describe('opening a review package', () => {
       const p = lastPanel();
       p.opts.restoreFindings();
       await settle();
+      expect(r.imported).toHaveLength(1);
       openOverride.wrap = null;
       await openReviewPackageFile(await packageFile(), recorder().shell);
       release();
       await settle();
-      expect(r.stored).toEqual([]);
+      expect(r.stored).toEqual([await sha256OfBytes(photo)]);
       expect(p.restores.map(([s]) => s)).not.toContain('restored');
+    } finally {
+      Object.assign(REVIEW_PANEL_CACHE, saved);
+    }
+  });
+
+  it('says a package file that cannot be read again was not read, not that it differs', async () => {
+    const saved = { ...REVIEW_PANEL_CACHE };
+    REVIEW_PANEL_CACHE.maxTotalBytes = 1;
+    let reads = 0;
+    openOverride.wrap = (p) => {
+      const pkg = p as OpenedReviewPackage;
+      return {
+        ...pkg,
+        readArtifact: async (path: string) =>
+          path === 'session/review.olvsession' && ++reads > 1
+            ? { ok: false as const, reason: 'damaged' as const, message: 'The file changed on disk.', path }
+            : pkg.readArtifact(path),
+      };
+    };
+    try {
+      const r = recorder();
+      await openReviewPackageFile(await packageFile(), r.shell);
+      const p = lastPanel();
+      p.opts.restoreFindings();
+      await settle();
+      expect(p.restores.at(-1)).toEqual(['failed', 'The packaged session could not be read, so findings cannot be restored: The file changed on disk.']);
+      expect(r.imported).toHaveLength(0);
+    } finally {
+      Object.assign(REVIEW_PANEL_CACHE, saved);
+    }
+  });
+
+  it('opens no attachment whose read ends after the panel closed', async () => {
+    const saved = { ...REVIEW_PANEL_CACHE };
+    REVIEW_PANEL_CACHE.maxTotalBytes = 1;
+    try {
+      const release = holdSecondRead((path) => path.startsWith('attachments/'));
+      const r = recorder();
+      await openReviewPackageFile(await packageFile(), r.shell);
+      const p = lastPanel();
+      const att = p.opts.manifest.artifacts.find((a) => a.type === 'attachment')!;
+      const before = viewerOpens.length;
+      p.opts.openArtifact(att.path);
+      await settle();
+      p.opts.onClose();
+      release();
+      await settle();
+      expect(viewerOpens).toHaveLength(before);
+      expect(r.toasts).toEqual([]);
     } finally {
       Object.assign(REVIEW_PANEL_CACHE, saved);
     }

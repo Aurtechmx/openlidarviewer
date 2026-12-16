@@ -587,7 +587,7 @@ export function checkpointAccuracy(
   const seen = new Set<string>();
   const duplicates: string[] = [];
   for (const c of checkpoints) {
-    if (seen.has(c.id)) duplicates.push(c.id);
+    if (seen.has(c.id) && !duplicates.includes(c.id)) duplicates.push(c.id);
     seen.add(c.id);
   }
   if (duplicates.length > 0) {

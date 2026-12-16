@@ -178,6 +178,12 @@ describe('checkpoint IDs that repeat across the file', () => {
       expect(sum.accuracy, extra).toMatchObject({ status: 'refused', reason: 'duplicate-id', offendingIds: ['p3'] });
     }
   });
+
+  it('names an ID once when it repeats three times', () => {
+    const extras = ['p3,500012.5,4100021.5,100,independent', 'p3,500020.5,4100021.5,100,independent'];
+    const sum = summariseText([head, ...independentLines(), ...extras].join('\n'));
+    expect(sum.accuracy).toMatchObject({ status: 'refused', reason: 'duplicate-id', offendingIds: ['p3'] });
+  });
 });
 
 describe('checkpoint results CSV text cells', () => {
