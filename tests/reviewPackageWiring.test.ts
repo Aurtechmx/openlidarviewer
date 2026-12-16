@@ -475,6 +475,76 @@ describe('opening a review package', () => {
     expect(r.opened).toHaveLength(0);
     expect(p.sources.some(([, s]) => s.kind === 'same' || s.kind === 'failed')).toBe(false);
   });
+
+  it('opens no scan without a recorded SHA-256 once its panel is closed', async () => {
+    const r = recorder();
+    await openReviewPackageFile(await packageFile({ sha: false }), r.shell);
+    const p = lastPanel();
+    p.opts.onClose();
+    p.opts.checkMyCopy('L1', new File([new Uint8Array([9, 9])], 'pier.laz'));
+    await settle();
+    expect(r.opened).toHaveLength(0);
+    expect(p.sources).toEqual([]);
+  });
+
+  /** Holds the second read of `match` until the returned release is called. */
+  const holdSecondRead = (match: (path: string) => boolean): (() => void) => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    let seen = 0;
+    openOverride.wrap = (p) => {
+      const pkg = p as OpenedReviewPackage;
+      return {
+        ...pkg,
+        readArtifact: async (path: string) => {
+          if (match(path) && ++seen === 2) await gate;
+          return pkg.readArtifact(path);
+        },
+      };
+    };
+    return () => release();
+  };
+
+  it('stores no attachments from a restore whose panel was replaced', async () => {
+    const saved = { ...REVIEW_PANEL_CACHE };
+    REVIEW_PANEL_CACHE.maxTotalBytes = 1;
+    try {
+      const release = holdSecondRead((path) => path.startsWith('attachments/'));
+      const r = recorder();
+      await openReviewPackageFile(await packageFile(), r.shell);
+      const p = lastPanel();
+      p.opts.restoreFindings();
+      await settle();
+      openOverride.wrap = null;
+      await openReviewPackageFile(await packageFile(), recorder().shell);
+      release();
+      await settle();
+      expect(r.stored).toEqual([]);
+      expect(p.restores.map(([s]) => s)).not.toContain('restored');
+    } finally {
+      Object.assign(REVIEW_PANEL_CACHE, saved);
+    }
+  });
+
+  it('gives no image URL for a read that ends after the panel closed', async () => {
+    const saved = { ...REVIEW_PANEL_CACHE };
+    REVIEW_PANEL_CACHE.maxTotalBytes = 1;
+    try {
+      const release = holdSecondRead((path) => path.startsWith('attachments/'));
+      const r = recorder();
+      await openReviewPackageFile(await packageFile(), r.shell);
+      const p = lastPanel();
+      const att = p.opts.manifest.artifacts.find((a) => a.type === 'attachment')!;
+      const url = p.opts.imageUrl(att.path);
+      await settle();
+      p.opts.onClose();
+      release();
+      expect(await url).toBeNull();
+      void r;
+    } finally {
+      Object.assign(REVIEW_PANEL_CACHE, saved);
+    }
+  });
 });
 
 // ── Making a package ─────────────────────────────────────────────────────────

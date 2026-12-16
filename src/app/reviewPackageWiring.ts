@@ -317,6 +317,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       for (const ref of a.attachments ?? []) {
         const art = m.artifacts.find((x) => x.type === 'attachment' && x.sha256 === ref.sha256);
         const b = art ? await read(art.path) : null;
+        if (abort.signal.aborted) return;
         if (!b) continue;
         try {
           store.put(ref, new Blob([b as BlobPart], { type: ref.mediaType }));
@@ -333,6 +334,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     const s = m.sources.find((x) => x.id === sourceId);
     if (!s) return;
     const want = sha256Hex(s.sha256);
+    if (abort.signal.aborted) return;
     if (!want) {
       await shell.handleFile(file);
       view?.setSource(sourceId, { kind: 'unchecked', reason: `the package records no whole-file SHA-256 for ${s.name}.` });
@@ -405,7 +407,8 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     comparison,
     imageUrl: async (path) => {
       const b = await read(path);
-      if (!b) return null;
+      // A closed panel has revoked its URLs; one made now would never be revoked.
+      if (!b || abort.signal.aborted) return null;
       const url = URL.createObjectURL(new Blob([b as BlobPart], { type: mediaOf(path) }));
       urls.push(url);
       return url;
