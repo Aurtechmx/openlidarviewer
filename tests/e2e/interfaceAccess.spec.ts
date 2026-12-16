@@ -10,7 +10,9 @@ import { dropDenseGridPly, dropTerrainAccessUtmLas, expectHittable, showWorkspac
  * the button, a held V saves one view, the palette runs the row it shows, a
  * saved view rename keeps the next click, the recorder settings name their
  * controls, the tour card fits a phone, and the note fields' placeholders
- * are readable.
+ * are readable. Then the first-use hint and the scan notice take turns, the
+ * phone sheet tabs read at 12 px, the Export action is on screen when the tab
+ * opens, and the step track marks only the open tab.
  */
 
 async function openScan(page: Page): Promise<void> {
@@ -392,4 +394,187 @@ test.describe('annotation note fields', () => {
     expect(Object.keys(ratios)).toHaveLength(6);
     for (const [k, v] of Object.entries(ratios)) expect(v, k).toBeGreaterThanOrEqual(4.5);
   });
+});
+
+test.describe('first-use hint and scan notice', () => {
+  test.use({ viewport: { width: 1440, height: 900 } });
+
+  test('show one card at a time, and the hint returns after the notice', async ({ page }) => {
+    test.setTimeout(90_000);
+    await page.addInitScript(() => localStorage.removeItem('olv.nav.firstUseHint'));
+    await openScan(page);
+    const toast = page.locator('.olv-lasso-toast');
+    const hint = page.locator('.olv-touch-hint.olv-first-hint');
+    await expect(toast).toHaveClass(/olv-visible/, { timeout: 20_000 });
+    const shown = (): Promise<string[]> => page.evaluate(() =>
+      ['.olv-lasso-toast', '.olv-touch-hint'].filter((sel) => {
+        const card = document.querySelector<HTMLElement>(sel)!;
+        const cs = getComputedStyle(card);
+        return card.classList.contains('olv-visible') && cs.display !== 'none' && Number(cs.opacity) > 0;
+      }));
+    for (let i = 0; i < 4; i++) {
+      expect(await shown()).toEqual(['.olv-lasso-toast']);
+      await page.waitForTimeout(250);
+    }
+    // The waiting hint is inert and nothing of it can be hit through the notice.
+    expect(await hint.evaluate((el: HTMLElement) => el.inert)).toBe(true);
+    const hit = await page.evaluate(() => {
+      const x = document.querySelector('.olv-touch-hint-x')!.getBoundingClientRect();
+      if (x.width === 0) return 'not drawn';
+      const at = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2);
+      return at?.className ?? '';
+    });
+    expect(hit).not.toBe('olv-touch-hint-x');
+
+    await expect(toast).not.toHaveClass(/olv-visible/, { timeout: 20_000 });
+    await expect.poll(shown).toEqual(['.olv-touch-hint']);
+    expect(await hint.evaluate((el: HTMLElement) => el.inert)).toBe(false);
+    const dismiss = hint.locator('.olv-touch-hint-x');
+    await expectHittable(dismiss);
+    await dismiss.click();
+    await expect(page.locator('.olv-touch-hint')).not.toHaveClass(/olv-visible/);
+  });
+});
+
+test.describe('phone sheet tabs', { tag: '@touch' }, () => {
+  for (const [width, height] of [[320, 568], [390, 844]] as const) {
+    test.describe(`${width}x${height}`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
+    test(`the workspace tabs read at 12 px and keep their 44 px height at ${width}x${height}`, async ({ page }) => {
+      await openScan(page);
+      const tabs = page.locator('.olv-mobile-sheet .olv-msheet-tab');
+      await expect(tabs).toHaveCount(5);
+      const geo = await tabs.evaluateAll((els) => els.map((tab) => {
+        const label = tab.querySelector('.olv-lt-tab-label')!;
+        const t = tab.getBoundingClientRect();
+        const l = label.getBoundingClientRect();
+        return {
+          size: getComputedStyle(label).fontSize,
+          tall: t.height >= 44,
+          fits: l.left >= t.left - 0.5 && l.right <= t.right + 0.5 && label.scrollWidth <= Math.ceil(l.width) + 0.5,
+        };
+      }));
+      for (const g of geo) expect(g).toEqual({ size: '12px', tall: true, fits: true });
+    });
+    });
+  }
+});
+
+/** The Export panel opened from the workspace, expanded. */
+async function openExport(page: Page) {
+  await openScan(page);
+  await showWorkspaceMode(page, 'output');
+  const panel = page.locator('.olv-export-panel');
+  await expect(panel).toBeVisible({ timeout: 20_000 });
+  if (await panel.evaluate((el) => el.classList.contains('olv-collapsed'))) await panel.locator('.olv-panel-head').click();
+  await expect(panel.locator('.olv-export-summary-line').first()).toContainText('points');
+  return panel;
+}
+
+/** The Export button is on screen in its scroll area and answers at its centre, with no scrolling. */
+async function expectExportInView(page: Page): Promise<void> {
+  const state = await page.evaluate(() => {
+    const btn = document.querySelector<HTMLElement>('.olv-export-panel .olv-bc-convert')!;
+    const scroller = btn.closest('.olv-ws-body, .olv-msheet-body')!.getBoundingClientRect();
+    const r = btn.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return {
+      inView: r.top >= Math.max(0, scroller.top) - 0.5 && r.bottom <= Math.min(innerHeight, scroller.bottom) + 0.5,
+      hit: hit === btn || btn.contains(hit),
+      count: document.querySelectorAll('.olv-export-panel .olv-bc-convert').length,
+    };
+  });
+  expect(state).toEqual({ inView: true, hit: true, count: 1 });
+}
+
+/**
+ * Bring the end of the rail up to the footer: the footer then rests under the
+ * export step and the last setting is above it.
+ */
+async function expectRailClearOfFooter(page: Page): Promise<void> {
+  const geo = await page.evaluate(() => {
+    const bar = document.querySelector<HTMLElement>('.olv-export-go-bar')!;
+    const rail = document.querySelector<HTMLElement>('.olv-export-rail')!;
+    const scroller = bar.closest<HTMLElement>('.olv-ws-body, .olv-msheet-body')!;
+    const sc = scroller.getBoundingClientRect();
+    scroller.scrollTop += rail.getBoundingClientRect().bottom - sc.bottom + bar.getBoundingClientRect().height + 8;
+    const opts = rail.querySelector('[data-stop="options"]')!;
+    const shown = [...opts.querySelectorAll<HTMLElement>('button, input')].filter((e) => e.getClientRects().length > 0);
+    const last = shown[shown.length - 1]!.getBoundingClientRect();
+    const b = bar.getBoundingClientRect();
+    return { lastAbove: last.bottom <= b.top + 0.5, railAbove: rail.getBoundingClientRect().bottom <= b.top + 0.5 };
+  });
+  expect(geo).toEqual({ lastAbove: true, railAbove: true });
+}
+
+test.describe('Export action on a desktop', () => {
+  for (const [width, height] of [[1440, 900], [1280, 800]] as const) {
+    test.describe(`${width}x${height}`, () => {
+    test.use({ viewport: { width, height } });
+    test(`the one Export button is on screen when the tab opens at ${width}x${height}`, async ({ page }) => {
+      const panel = await openExport(page);
+      await expectExportInView(page);
+      await expect(panel.locator('.olv-export-go-scope')).toHaveText(/^LAS 1\.4 · [\d,]+ points/);
+      await expectRailClearOfFooter(page);
+      // An XYZ export from the footer still writes a file.
+      await panel.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
+      await expect(panel.locator('.olv-export-go-scope')).toHaveText(/^XYZ · /);
+      const download = page.waitForEvent('download');
+      await panel.locator('.olv-bc-convert').click();
+      expect((await download).suggestedFilename()).toMatch(/\.xyz$/);
+      await expect(panel.locator('.olv-export-status')).toContainText(/points/i, { timeout: 20_000 });
+    });
+    });
+  }
+
+  test('the footer gives the reason while Export is unavailable', async ({ page }) => {
+    const panel = await openExport(page);
+    await panel.locator('.olv-bc-pill', { hasText: 'Reproject' }).click();
+    const btn = panel.locator('.olv-bc-convert');
+    await expect(btn).toHaveAttribute('aria-disabled', 'true');
+    await expect(btn).toHaveAccessibleDescription(/target EPSG/);
+    await expect(panel.locator('.olv-export-go-scope')).toHaveText(/target EPSG/);
+    await expectExportInView(page);
+  });
+});
+
+test.describe('Export action on a phone', { tag: '@touch' }, () => {
+  for (const [width, height] of [[390, 844], [320, 568], [844, 390]] as const) {
+    test.describe(`${width}x${height}`, () => {
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
+    test(`the one Export button is on screen when the tab opens at ${width}x${height}`, async ({ page }) => {
+      const panel = await openExport(page);
+      await expectExportInView(page);
+      await expect(panel.locator('.olv-export-go-scope')).toHaveText(/^LAS 1\.4 · [\d,]+ points/);
+      await expectRailClearOfFooter(page);
+    });
+    });
+  }
+});
+
+test.describe('step track', () => {
+  for (const [label, use] of [
+    ['desktop', { viewport: { width: 1280, height: 800 } }],
+    ['phone', { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }],
+  ] as const) {
+    test.describe(label, () => {
+    test.use(use);
+    test(`going from Data to Export marks only Export (${label})`, async ({ page }) => {
+      await openScan(page);
+      await showWorkspaceMode(page, 'data');
+      await showWorkspaceMode(page, 'output');
+      const tabs = page.locator('.olv-ws-tab.olv-lt-tab, .olv-mobile-sheet .olv-msheet-tab.olv-lt-tab').filter({ visible: true });
+      const state = await tabs.evaluateAll((els) => els.map((t) => ({
+        id: (t as HTMLElement).dataset.mode ?? (t as HTMLElement).dataset.tab,
+        selected: t.getAttribute('aria-selected'),
+        lit: t.classList.contains('is-lit'),
+        filled: getComputedStyle(t.querySelector('.olv-lt-dot')!).backgroundImage !== 'none',
+      })));
+      expect(state.length).toBeGreaterThanOrEqual(4);
+      for (const s of state) {
+        expect(s, s.id).toEqual({ id: s.id, selected: s.id === 'output' ? 'true' : 'false', lit: false, filled: false });
+      }
+    });
+    });
+  }
 });
