@@ -929,7 +929,7 @@ A scan opens from a package only after its whole-file SHA-256 matches the one th
 
 ### What a review package leaves out
 
-Only the ticked findings are packaged; other annotations stay out of the packaged session. A finding with no recorded camera, in a session with none, has no saved view. An attachment whose bytes are not held in the session, or no longer match the SHA-256 recorded when it was attached, is left out and named on the finding. A comparison whose two scans are not both among the package's sources is left out, and so is an image layer over 512 MiB. Each of these is listed in the preview before the package is downloaded.
+Only the ticked findings are packaged; other annotations stay out of the packaged session. A finding with no recorded camera, in a session with none, has no saved view. An attachment whose bytes are not held in the session, or do not match the SHA-256 recorded when it was attached, is left out and named on the finding. A comparison whose two scans are not both among the package's sources is left out, and so is an image layer over 512 MiB. Each of these is listed in the preview before the package is downloaded.
 
 ### Attachments
 

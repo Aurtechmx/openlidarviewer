@@ -77,8 +77,8 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 
 ## Changes you may notice
 
-- Sheets and reports in Spanish (Mexico), Portuguese (Brazil), French and German no longer print a note that the translation is not yet reviewed. The export language picker lists each language by its own name, without "(draft)".
-- The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre, and no longer lists the four USGS 3DEP EPT scans (Channel Islands, San Francisco, Boulder and north Front Range, Grand Canyon National Park). The earlier Slovenia entry is now "Slovenia, wooded valley: GURS CLSS (2023)".
+- Sheets and reports in Spanish (Mexico), Portuguese (Brazil), French and German print no note that the translation is not yet reviewed. The export language picker lists each language by its own name, without "(draft)".
+- The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre, The four USGS 3DEP EPT scans (Channel Islands, San Francisco, Boulder and north Front Range, Grand Canyon National Park) are not listed. The other Slovenia entry is named "Slovenia, wooded valley: GURS CLSS (2023)".
 - A point CSV export is followed by a `.provenance.txt` file with the source file, SHA-256, coordinate system and the selection it holds, as the XYZ export states in its header.
 - A running Observatory job can be stopped with Cancel on its run card; the result shown before the run stays.
 
@@ -91,7 +91,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - A PTS whose rows switch between colour layouts, and an EPT manifest with a zero coordinate scale or bounds outside its cube, are refused.
 - A session measurement with a malformed point is not restored and is named; duplicate annotation and measurement ids in one session get fresh ids, so Delete removes one item; a profile station with an invalid point count reads as a gap.
 - Sessions and view links keep an orthographic camera. View links work with annotation names in any script. Copy view link is unavailable in the command palette while a streamed scan is shown, as on the toolbar.
-- A point on the far edge of a fixed terrain grid now falls in the last cell for the DTM, DSM, hold-out check and surface model alike.
+- A point on the far edge of a fixed terrain grid falls in the last cell for the DTM, DSM, hold-out check and surface model alike.
 - Delete, undo, redo, tool and camera keys wait while the command palette, the shortcut sheet or another dialog is open.
 - Space presses a focused button while a tool is active; holding Space over the scene still moves the view. Holding V saves one view.
 - The command palette runs the row it shows after a filter, and a command whose title matches the search exactly comes first.

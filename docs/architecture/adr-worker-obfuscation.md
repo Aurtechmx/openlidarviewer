@@ -45,8 +45,8 @@ single source fails the build and the test suite rather than shipping a 404.
 ## Consequences
 
 Adding a worker means appending one registry entry. The obfuscation exclude, the
-chunk pins, and the emission assertions follow from it. With one list, the
-two lists can no longer disagree.
+chunk pins, and the emission assertions follow from it. With one list, there is
+no second list to disagree with.
 
 The transform itself is unchanged. The live build still obfuscates
 the app's own source.

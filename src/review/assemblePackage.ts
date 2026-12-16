@@ -85,7 +85,7 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
 
   const plan = await planAttachmentFiles(chosen, a.attachmentBlob, a.signal);
   for (const m of plan.missing) {
-    notes.push(`${m.name} on “${m.findingTitle}” is left out: ${m.reason === 'changed' ? 'its bytes no longer match the file that was attached' : 'its bytes are not held in this session'}.`);
+    notes.push(`${m.name} on “${m.findingTitle}” is left out: ${m.reason === 'changed' ? 'its bytes differ from the file that was attached' : 'its bytes are not held in this session'}.`);
   }
 
   const sourceIds = a.sources.map((s) => s.id);
