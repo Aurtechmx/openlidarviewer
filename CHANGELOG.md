@@ -49,6 +49,10 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - Layer and group visibility boxes, the Loop replay box and the workflow shortcut button have accessible names, and the page has one main landmark.
 - The sample button shows its full download size on narrow phones, the Saved views heading is a 24 px target, and the annotation Title and Note placeholders meet 4.5:1 contrast.
 - The public dataset hint points at the URL field below it.
+- On a desktop the scan notice and the first-use hint show one at a time, so a click on the notice cannot reach the hint's Dismiss button; each one's timer starts when it is shown.
+- The phone sheet tabs (Data, Tools, Analyse, Export, View) are set at 12 px and keep their 44 px height.
+- The Export button on the Export tab sits in a footer at the bottom of the tab, with the selected format and point count, so it is on screen when the tab opens; while Export is unavailable the footer gives the reason.
+- The workspace step track marks only the open tab; no tab is drawn as done.
 
 ## [0.7.3-alpha.1] - 2026-12-14
 
