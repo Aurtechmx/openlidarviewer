@@ -82,7 +82,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     h.row.setState({ placed: true, reason: null, visible: h.visible, opacity: h.opacity });
   };
 
-  /** Request generation. Each open and each remove moves it on; an open whose generation is not current stops at its next step. */
+  /** Request generation. Each open and each call to remove() moves it on; an open whose generation is not current stops at its next step. */
   let generation = 0;
 
   const clear = (): void => {
@@ -131,9 +131,10 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
         return;
       }
       if (stale()) return;
-      clear();
       const { ImageLayerOverlay } = await deps.loadOverlay();
       if (stale()) return;
+      // The shown layer goes only when its replacement is ready to draw.
+      clear();
       const overlay = new ImageLayerOverlay(deps.overlayHost());
       const reduced = image.width < info.width;
       const row = buildImageLayerRow({
@@ -152,7 +153,10 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
         onFit: () => {
           if (held?.box) deps.frameBox(...held.box);
         },
-        onRemove: remove,
+        // This row's own Remove clears its layer and leaves an open in progress running.
+        onRemove: () => {
+          if (held?.row === row) clear();
+        },
       });
       deps.slot().append(row.element);
       held = { file, name: file.name, info, image, overlay, row, visible: true, opacity: Math.min(1, Math.max(0, opacity)), box: null, drawn: null };

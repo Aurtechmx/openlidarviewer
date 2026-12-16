@@ -219,4 +219,36 @@ describe('image layer service with overlapping requests', () => {
     expect(rows.filter((r) => !r.removed)).toHaveLength(1);
     expect(live()).toHaveLength(1);
   });
+  it('keeps a later open when the shown layer is removed with its own Remove button', async () => {
+    const s = service();
+    const x = s.open(tinyGeoTiff(32612) as File);
+    await settle();
+    for (const go of loads.splice(0)) go();
+    await x;
+    const y = s.open(tinyGeoTiff(32612) as File);
+    rows[0]!.opts.onRemove!();
+    await settle();
+    for (const go of loads.splice(0)) go();
+    await y;
+    expect(rows[0]!.removed).toBe(true);
+    expect(rows.filter((r) => !r.removed)).toHaveLength(1);
+    expect(live()).toHaveLength(1);
+  });
+
+  it('keeps the shown layer when a superseded open is followed by one that fails', async () => {
+    const s = service();
+    const x = s.open(tinyGeoTiff(32612) as File);
+    await settle();
+    for (const go of loads.splice(0)) go();
+    await x;
+    const a = s.open(tinyGeoTiff(32612) as File);
+    await settle();
+    const b = s.open(new Blob([new Uint8Array([1, 2, 3, 4])]) as File);
+    await b;
+    for (const go of loads.splice(0)) go();
+    await a;
+    expect(rows.filter((r) => !r.removed)).toHaveLength(1);
+    expect(rows[0]!.removed).toBe(false);
+    expect(live()).toHaveLength(1);
+  });
 });
