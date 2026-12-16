@@ -108,6 +108,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - A checkpoint comparison gives no accuracy figure when the ID of an independent checkpoint with a height appears on another line of the file, as control or another usage, with a usage that cannot be read, or again as independent. The refusal names the ID.
 - The checkpoint results CSV writes an ID, usage or stratum that begins with `=`, `+`, `-`, `@`, a tab or a carriage return as text with a leading `'`, so a spreadsheet does not run it as a formula. Numbers stay plain.
 - A review package in which a file's local header, through its extra field or a UTF-8 name, places the file's data over the next file or the central directory is refused, so two files cannot read the same bytes.
+- A GeoTIFF image layer whose strip or tile holds less data than the image needs is refused instead of drawn with the missing pixels filled with zeros. An internal mask with tiles larger than 4096 pixels, a short block table, a compression other than none, LZW or Deflate, or more than 1 bit per pixel is refused. Field values the reader does not use are not loaded, a repeated field keeps its first entry, and directories whose field values together exceed 256 MiB are refused.
 
 ## Known limits
 
