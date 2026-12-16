@@ -58,6 +58,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - A review package in which a file's local header, through its extra field or a UTF-8 name, places the file's data over the next file or the central directory is refused, so two files cannot read the same bytes.
 - A GeoTIFF image layer whose strip or tile holds less data than the image needs is refused instead of drawn with the missing pixels filled with zeros. An internal mask with tiles larger than 4096 pixels, a short block table, a compression other than none, LZW or Deflate, or more than 1 bit per pixel is refused. Field values the reader does not use are not loaded, a repeated field keeps its first entry, and directories whose field values together exceed 256 MiB are refused.
 - Opening a second image layer before the first has loaded keeps only the second, and an image layer removed while it is still loading does not appear; a preview of an image replaced by a later open is not shown.
+- Opening another review package stops the file checks of a package that is still being checked. The panel keeps at most 64 MiB of checked files in memory and reads the others from the package when they are needed.
 
 ## [0.7.3-alpha.1] - 2026-12-14
 

@@ -58,7 +58,7 @@ vi.mock('../src/review/openPackage', async (importActual) => {
   };
 });
 
-import { createReviewPackage, openReviewPackageFile, type ReviewShell } from '../src/app/reviewPackageWiring';
+import { createReviewPackage, openReviewPackageFile, REVIEW_PANEL_CACHE, type ReviewShell } from '../src/app/reviewPackageWiring';
 import { serializeSession, type InspectionSession } from '../src/io/session';
 import { assembleReviewPackage } from '../src/review/assemblePackage';
 import { buildReviewPackage, sha256OfBytes } from '../src/review/buildPackage';
@@ -410,6 +410,59 @@ describe('opening a review package', () => {
     expect(second.disposed).toBe(false);
     second.opts.onClose();
     expect(second.disposed).toBe(true);
+  });
+
+  it('stops checking the files of a package superseded by another open', async () => {
+    const reads: string[][] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    openOverride.wrap = (p) => {
+      const pkg = p as OpenedReviewPackage;
+      const mine: string[] = [];
+      reads.push(mine);
+      const first = reads.length === 1;
+      return {
+        ...pkg,
+        readArtifact: async (path: string) => {
+          mine.push(path);
+          if (first && mine.length === 1) await gate;
+          return pkg.readArtifact(path);
+        },
+      };
+    };
+    const r = recorder();
+    const before = panels.length;
+    const a = openReviewPackageFile(await packageFile({ image: new Uint8Array([1, 2, 3, 4]) }), r.shell);
+    await settle();
+    expect(reads[0]).toHaveLength(1);
+    await openReviewPackageFile(await packageFile(), r.shell);
+    release();
+    await a;
+    await settle();
+    expect(reads[0]).toHaveLength(1);
+    expect(panels.length).toBe(before + 1);
+  });
+
+  it('keeps checked files in memory up to the cache budget and reads the rest again on request', async () => {
+    const reads: string[] = [];
+    openOverride.wrap = (p) => {
+      const pkg = p as OpenedReviewPackage;
+      return { ...pkg, readArtifact: async (path: string) => { reads.push(path); return pkg.readArtifact(path); } };
+    };
+    const saved = { ...REVIEW_PANEL_CACHE };
+    REVIEW_PANEL_CACHE.maxTotalBytes = 1;
+    try {
+      const r = recorder();
+      await openReviewPackageFile(await packageFile(), r.shell);
+      const session = 'session/review.olvsession';
+      expect(reads.filter((x) => x === session)).toHaveLength(1);
+      lastPanel().opts.restoreFindings();
+      await settle();
+      expect(r.imported).toHaveLength(1);
+      expect(reads.filter((x) => x === session)).toHaveLength(2);
+    } finally {
+      Object.assign(REVIEW_PANEL_CACHE, saved);
+    }
   });
 
   it('stops a scan check whose panel was closed, without opening the scan', async () => {

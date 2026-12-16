@@ -52,6 +52,13 @@ export interface ReviewShell {
   readonly setBusy: (text: string | null) => void;
 }
 
+/**
+ * Checked package files kept in memory while the panel is open. A file larger
+ * than `maxEntryBytes`, or one that would take the total past `maxTotalBytes`,
+ * is read from the package again when it is needed.
+ */
+export const REVIEW_PANEL_CACHE = { maxEntryBytes: 16 * 1024 * 1024, maxTotalBytes: 64 * 1024 * 1024 };
+
 let panel: ReviewPanel | null = null;
 let panelAbort: AbortController | null = null;
 
@@ -237,11 +244,17 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
   // Check every listed file except scans, which are checked when opened.
   const failedFiles: { path: string; message: string }[] = [];
   const cache = new Map<string, Uint8Array>();
+  let cachedBytes = 0;
   for (const a of m.artifacts) {
     if (a.type === 'source') continue;
+    if (abort.signal.aborted) return;
     const r = await pkg.readArtifact(a.path);
+    if (abort.signal.aborted) return;
     if (!r.ok) failedFiles.push({ path: a.path, message: r.message });
-    else if (r.bytes.byteLength <= 16 * 1024 * 1024) cache.set(a.path, r.bytes);
+    else if (r.bytes.byteLength <= REVIEW_PANEL_CACHE.maxEntryBytes && cachedBytes + r.bytes.byteLength <= REVIEW_PANEL_CACHE.maxTotalBytes) {
+      cache.set(a.path, r.bytes);
+      cachedBytes += r.bytes.byteLength;
+    }
   }
   if (abort.signal.aborted) return;
   const failed = new Set(failedFiles.map((f) => f.path));
@@ -259,6 +272,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
   let comparisonUnreadable = false;
   if (m.comparison) {
     const bytes = await read(m.comparison.summary);
+    if (abort.signal.aborted) return;
     if (bytes) {
       try {
         comparison = parseComparisonSummary(JSON.parse(new TextDecoder().decode(bytes)));
@@ -373,6 +387,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     if (mode !== 'review' || imageShown || !il || !shell.imageLayer || abort.signal.aborted) return;
     imageShown = true;
     const b = await read(il.path);
+    if (abort.signal.aborted) return;
     if (!b) {
       shell.toast(`The image layer ${il.name} does not match its recorded SHA-256 and is not shown.`);
       return;
