@@ -63,7 +63,10 @@ describe('MobileSheet', () => {
     expect(tab('view').textContent).toBe('View');
     expect(ids.map((id) => tab(id).hasClass('is-off-track'))).toEqual([false, false, false, false, true]);
     const lit = (): boolean[] => ids.map((id) => tab(id).hasClass('is-lit'));
-    expect(lit()).toEqual([true, true, false, false, false]);
+    expect(lit()).toEqual([false, false, false, false, false]);
+    sheet.setActive('output');
+    expect(lit()).toEqual([false, false, false, false, false]);
+    expect(tab('output').hasClass('is-active')).toBe(true);
     sheet.setActive('view');
     expect(lit()).toEqual([false, false, false, false, false]);
   });

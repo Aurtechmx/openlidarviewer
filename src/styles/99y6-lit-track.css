@@ -38,8 +38,7 @@
 }
 .olv-lt-dot svg { width: 46%; height: 46%; stroke-width: 2.4; }
 /* Done: filled, with a tick. */
-.olv-lt-dot.is-done,
-.olv-lt-tab.is-lit > .olv-lt-dot {
+.olv-lt-dot.is-done {
   border-color: transparent;
   background-image: linear-gradient(135deg, var(--accent), var(--teal));
   color: var(--on-accent);
@@ -160,10 +159,9 @@
    the tab's left edge to its dot, one from its dot to its right edge. The
    tabs sit edge to edge (no gap), so the halves of two neighbours meet at the
    tab boundary and the line holds whatever width each tab takes. The halves
-   stay inside the tab, so a tab never reports overflow. The tabs before the current one (`is-lit`)
-   are filled and the line up to the current tab is lit; the current tab has
-   a steady double ring. A tab off the track (`is-off-track`) has a dot and no
-   line. */
+   stay inside the tab, so a tab never reports overflow. The line and the
+   other dots stay plain; the current tab has a steady double ring and a
+   heavier label. A tab off the track (`is-off-track`) has a dot and no line. */
 .olv-lt-tabs { gap: 0; }
 .olv-lt-tab {
   --lt-tab-dot: 28px;
@@ -195,17 +193,6 @@
 }
 .olv-lt-tab.is-track-start > .olv-lt-dot::before,
 .olv-lt-tab.is-track-end > .olv-lt-dot::after { content: none; }
-/* Lit: the half after a finished tab's dot, and the half leading into a
-   finished or the current tab's dot. Together one blue to teal line. */
-.olv-lt-tab.is-lit > .olv-lt-dot::after {
-  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent), var(--teal)));
-  box-shadow: 0 0 8px var(--lt-glow);
-}
-.olv-lt-tab.is-lit > .olv-lt-dot::before,
-.olv-lt-tab.is-active > .olv-lt-dot::before {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent), var(--teal)), var(--teal));
-  box-shadow: 0 0 8px var(--lt-glow);
-}
 
 /* The desktop workspace tab strip (73-desktop-workspace.css) as the track. */
 .olv-left-panels.olv-ws-ready .olv-ws-tabs.olv-lt-tabs {
@@ -222,7 +209,6 @@
   text-transform: none;
 }
 .olv-ws-tab.olv-lt-tab:hover { background: var(--hover-wash); }
-.olv-ws-tab.olv-lt-tab.is-lit { color: var(--ice); }
 .olv-ws-tab.olv-lt-tab.is-active,
 .olv-ws-tab.olv-lt-tab.is-active:hover {
   color: var(--text);
@@ -248,7 +234,6 @@
     letter-spacing: 0;
     text-transform: none;
   }
-  .olv-msheet-tab.olv-lt-tab.is-lit { color: var(--ice); }
   .olv-msheet-tab.olv-lt-tab.is-active { color: var(--text); }
   .olv-msheet-tab.olv-lt-tab.is-active::before { content: none; }
 }

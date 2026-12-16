@@ -57,7 +57,7 @@ describe('DesktopWorkspace', () => {
     expect(tab('data').hasClass('is-active')).toBe(true);
   });
 
-  it('draws the tab bar as a step track: an icon dot per tab, the tabs before the current one lit', async () => {
+  it('draws the tab bar as a step track: an icon dot per tab, no tab lit as done', async () => {
     const { ws, root, tab } = await make({ initialMode: 'analyse' });
     const tablist = root.find((e) => e.attrs['role'] === 'tablist')!;
     expect(tablist.hasClass('olv-ws-tabs')).toBe(true);
@@ -80,9 +80,11 @@ describe('DesktopWorkspace', () => {
     }
     expect(icons.size).toBe(4);
     const lit = (): boolean[] => ['data', 'work', 'analyse', 'output'].map((id) => tab(id).hasClass('is-lit'));
-    expect(lit()).toEqual([true, true, false, false]);
+    expect(lit()).toEqual([false, false, false, false]);
     ws.setMode('output');
-    expect(lit()).toEqual([true, true, true, false]);
+    expect(lit()).toEqual([false, false, false, false]);
+    expect(tab('output').hasClass('is-active')).toBe(true);
+    expect(tab('analyse').hasClass('is-active')).toBe(false);
     ws.setMode('data');
     expect(lit()).toEqual([false, false, false, false]);
   });

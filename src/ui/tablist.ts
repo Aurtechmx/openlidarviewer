@@ -54,10 +54,10 @@ export interface TablistConfig<Id extends string> {
   /**
    * The tabs that follow one another as an order of work, in that order. When
    * given, the tablist is drawn as a step track (99y6-lit-track.css): every
-   * tab gets a dot holding its icon, a line joins the tabs on the track, and
-   * `sync` marks the tabs before the current one `is-lit`. A tab left out of
-   * the list keeps its dot and stands beside the track. Every tab stays
-   * selectable at any time; the track only shows where the reader is.
+   * tab gets a dot holding its icon and a line joins the tabs on the track. A
+   * tab left out of the list keeps its dot and stands beside the track. Every
+   * tab stays selectable at any time. The track marks the current tab only;
+   * no tab is marked done.
    */
   readonly track?: ReadonlyArray<Id>;
 }
@@ -69,9 +69,8 @@ export interface Tablist<Id extends string> {
   readonly tabs: ReadonlyMap<Id, HTMLButtonElement>;
   /**
    * Reflect `active` onto every tab's `aria-selected` / roving `tabindex` /
-   * `is-active`, and on a step track mark the tabs before it `is-lit`. Active
-   * state is never colour-only. Call after construction and after every
-   * change to the caller's active id.
+   * `is-active`. Active state is never colour-only. Call after construction
+   * and after every change to the caller's active id.
    */
   sync(active: Id): void;
 }
@@ -117,7 +116,6 @@ export function buildTablist<Id extends string>(cfg: TablistConfig<Id>): Tablist
     element: tablist,
     tabs,
     sync(active: Id): void {
-      const activeStep = track ? track.indexOf(active) : -1;
       for (const { id } of cfg.items) {
         const tab = tabs.get(id);
         if (!tab) continue;
@@ -125,10 +123,6 @@ export function buildTablist<Id extends string>(cfg: TablistConfig<Id>): Tablist
         tab.setAttribute('aria-selected', isActive ? 'true' : 'false');
         tab.setAttribute('tabindex', isActive ? '0' : '-1'); // roving tabindex
         tab.classList.toggle('is-active', isActive);
-        if (track) {
-          const step = track.indexOf(id);
-          tab.classList.toggle('is-lit', step >= 0 && step < activeStep);
-        }
       }
     },
   };

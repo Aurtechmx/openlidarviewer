@@ -104,8 +104,7 @@
     background: Canvas;
     color: CanvasText;
   }
-  .olv-lt-dot.is-done,
-  .olv-lt-tab.is-lit > .olv-lt-dot {
+  .olv-lt-dot.is-done {
     border-color: Highlight;
     background: Highlight;
     color: HighlightText;
@@ -121,10 +120,7 @@
   .olv-lt-line,
   .olv-lt-tab > .olv-lt-dot::before,
   .olv-lt-tab > .olv-lt-dot::after { background: GrayText; }
-  .olv-lt-line.is-lit,
-  .olv-lt-tab.is-lit > .olv-lt-dot::before,
-  .olv-lt-tab.is-lit > .olv-lt-dot::after,
-  .olv-lt-tab.is-active > .olv-lt-dot::before {
+  .olv-lt-line.is-lit {
     background: Highlight;
     outline: 1px solid Highlight;
   }
