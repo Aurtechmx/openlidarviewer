@@ -744,6 +744,8 @@ export class NavBar {
         if (this._touchTimer !== null) clearTimeout(this._touchTimer);
         this._touchTimer = null;
       },
+      // It shares the bottom of the stage with the app toast on every layout.
+      allLayouts: true,
     });
   }
 

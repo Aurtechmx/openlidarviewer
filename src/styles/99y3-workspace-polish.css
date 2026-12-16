@@ -281,8 +281,6 @@
   .olv-pc-row:nth-child(n + 4) { display: none; }
   .olv-pc-value { font-size: var(--text-xs); text-align: left; }
   .olv-pc-countdown { margin-top: var(--space-sm); }
-  /* While a transient card waits for its turn (transientLane.ts) it is not shown. */
-  .olv-lane-wait { display: none !important; }
   /* The recovery notice shows one line, its direct action and Review; Review
      opens the full text and every choice (recoveryController.ts). */
   .olv-recovery-notice.has-compact:not(.is-expanded) > .olv-recovery-full { display: none; }

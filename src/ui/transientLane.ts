@@ -1,16 +1,15 @@
 /**
  * transientLane.ts
  *
- * On the phone layout a freshly opened scan used to raise the Project card, the
- * instant-analysis toast and the recovery notice together, and they covered
- * most of the screen. The lane lets one transient card show at a time: the
- * first to claim it shows, later claimants wait (CSS hides them through
- * `olv-lane-wait`) and show in turn as each one before them is released.
+ * The lane lets one transient card show at a time: the first to claim it
+ * shows, later claimants wait (CSS hides them through `olv-lane-wait`) and
+ * show in turn as each one before them is released.
  *
  * A claimant's `onFront` runs when it reaches the front, so a card that times
- * itself out starts its timer only once it is on screen. Off the phone layout
- * the lane is inactive: every claim goes straight to the front and nothing is
- * hidden, which keeps the desktop behaviour unchanged.
+ * itself out starts its timer only once it is on screen. On the phone layout
+ * every claim queues. Off it, only claims made with `allLayouts` queue (the
+ * app toast and the one-time first-use hint, which share the bottom of the
+ * stage); every other claim goes straight to the front and nothing hides it.
  *
  * A waiting card is inert, so its buttons are out of the tab order while it is
  * hidden. Release clears it; an owner that keeps a hidden card in the page
@@ -31,7 +30,7 @@ export interface TransientLane {
   release(el: HTMLElement): void;
   /** The card currently shown, or null. */
   front(): HTMLElement | null;
-  /** True while the lane queues cards (the phone layout). */
+  /** True while the lane queues every card (the phone layout). */
   active(): boolean;
 }
 
@@ -40,6 +39,8 @@ export interface ClaimOptions {
   readonly first?: boolean;
   /** Runs when another card's `first` claim sends this one back to wait. */
   readonly onBack?: () => void;
+  /** Queue off the phone layout too, with the other `allLayouts` cards. */
+  readonly allLayouts?: boolean;
 }
 
 interface Entry { el: HTMLElement; onFront?: () => void; onBack?: () => void }
@@ -71,8 +72,8 @@ export function createTransientLane(active: () => boolean): TransientLane {
 
   return {
     claim(el, onFront, opts = {}) {
-      const { first = false, onBack } = opts;
-      if (!active()) {
+      const { first = false, onBack, allLayouts = false } = opts;
+      if (!active() && !allLayouts) {
         el.classList?.remove(WAIT_CLASS);
         el.inert = false;
         onFront?.();

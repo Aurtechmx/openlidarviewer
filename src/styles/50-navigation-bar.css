@@ -291,6 +291,8 @@
   .olv-touch-hint.olv-first-hint .olv-touch-hint-x:hover { color: var(--text); }
 }
 @media (prefers-reduced-motion: reduce) { .olv-touch-hint.olv-first-hint { transition: none; } }
+/* While a transient card waits for its turn (transientLane.ts) it is not shown. */
+.olv-lane-wait { display: none !important; }
 .olv-nav-prompt-sub { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); font-variant-numeric: tabular-nums; }
 
 @keyframes olv-prompt-breathe {
