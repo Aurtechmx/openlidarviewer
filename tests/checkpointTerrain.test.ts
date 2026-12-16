@@ -190,6 +190,21 @@ describe('checkpoint IDs that repeat across the file', () => {
   });
 });
 
+describe('checkpoint results CSV text cells', () => {
+  it('neutralises a leading formula character in IDs and strata and leaves numbers plain', () => {
+    const samples = sampleCheckpoints(grid(), ORIGIN, [
+      row('=HYPERLINK("http://x")', 500010.5, 4100020.5, 100.12, 'independent', { stratum: '+grass' }),
+      row('-1', 500010.5, 4100020.5, 100.12, 'independent', { stratum: '@cover' }),
+      row('a', 500010.5, 4100020.5, 100.12, null, { usageText: '=1+1' }),
+    ], null);
+    expect(checkpointResultsCsv(samples, 3).split('\n').slice(1, 4)).toEqual([
+      `2,"'=HYPERLINK(""http://x"")",500010.5,4100020.5,100.12,independent,"'+grass",returned,100.000,-0.120,measured,yes,`,
+      `2,"'-1",500010.5,4100020.5,100.12,independent,"'@cover",returned,100.000,-0.120,measured,yes,`,
+      '2,a,500010.5,4100020.5,100.12,not read: =1+1,,returned,100.000,-0.120,measured,no,',
+    ]);
+  });
+});
+
 describe('regression against the published checkpoint protocols', () => {
   const MARSH = resolve(__dirname, '../validation/terrain-field');
   const ground = resolve(MARSH, 'crops/marsh-island__ground.f32');

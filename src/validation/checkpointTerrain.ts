@@ -24,6 +24,7 @@
 
 import { checkpointAccuracy, referenceUncertaintyFromValue, type CheckpointResult, type CheckpointUsage, type ReferenceUncertaintyMeaning } from './checkpointAccuracy';
 import type { CheckpointRow } from './checkpointCsv';
+import { csvTextCell } from '../io/delimitedText';
 
 /** The parts of a displayed terrain grid the sampler reads. */
 export interface CheckpointGrid {
@@ -162,7 +163,6 @@ export function summariseCheckpoints(
   };
 }
 
-const csvField = (v: string): string => (/[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v);
 const fixed = (v: number | null, d: number): string => (v === null ? '' : v.toFixed(d));
 
 /** One row per checkpoint, in file order, as UTF-8 CSV text. */
@@ -172,12 +172,12 @@ export function checkpointResultsCsv(samples: readonly CheckpointSample[], decim
     const r = s.row;
     lines.push([
       String(r.line),
-      csvField(r.id),
+      csvTextCell(r.id),
       Number.isFinite(r.x) ? String(r.x) : '',
       Number.isFinite(r.y) ? String(r.y) : '',
       Number.isFinite(r.z) ? String(r.z) : '',
-      csvField(r.usage ?? `not read: ${r.usageText}`),
-      csvField(r.stratum ?? ''),
+      csvTextCell(r.usage ?? `not read: ${r.usageText}`),
+      csvTextCell(r.stratum ?? ''),
       s.status,
       fixed(s.terrainZ, decimals),
       fixed(s.difference, decimals),

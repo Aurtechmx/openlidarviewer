@@ -2,7 +2,8 @@
  * delimitedText.ts: splitting one line of a delimited text file into fields.
  *
  * Shared by the XYZ point loader and the checkpoint CSV reader so both read
- * quotes, separators and empty fields the same way.
+ * quotes, separators and empty fields the same way, and by the CSV writers
+ * that put text from a file into a cell.
  */
 
 /** Split a line on single commas (or semicolons), keeping empty fields and honouring double quotes. */
@@ -60,4 +61,16 @@ export function unquote(raw: string): string {
   const s = raw.trim();
   const q = /^(["'])(.*)\1$/.exec(s);
   return q ? q[2]!.trim() : s;
+}
+
+/**
+ * A TEXT cell for a written CSV file: quoted per RFC 4180, with a spreadsheet
+ * formula neutralised. A cell beginning `= + - @`, a tab or a CR is run as a
+ * formula by Excel and Sheets, so it gets a literal `'` prefix and is quoted.
+ * Numbers are written without this function, so `-1.5` stays a plain number.
+ */
+export function csvTextCell(v: string): string {
+  const neutralise = /^[=+\-@\t\r]/.test(v);
+  const cell = neutralise ? `'${v}` : v;
+  return neutralise || /[",\n\r]/.test(cell) ? `"${cell.replaceAll(/"/g, '""')}"` : cell;
 }

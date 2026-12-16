@@ -54,6 +54,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The Export button on the Export tab sits in a footer at the bottom of the tab, with the selected format and point count, so it is on screen when the tab opens; while Export is unavailable the footer gives the reason.
 - The workspace step track marks only the open tab; no tab is drawn as done.
 - A checkpoint comparison gives no accuracy figure when the ID of an independent checkpoint with a height appears on another line of the file, as control or another usage, with a usage that cannot be read, or again as independent. The refusal names the ID.
+- The checkpoint results CSV writes an ID, usage or stratum that begins with `=`, `+`, `-`, `@`, a tab or a carriage return as text with a leading `'`, so a spreadsheet does not run it as a formula. Numbers stay plain.
 
 ## [0.7.3-alpha.1] - 2026-12-14
 
