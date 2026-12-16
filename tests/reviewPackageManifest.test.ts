@@ -9,7 +9,7 @@ import type { ZipDirEntry } from '../src/io/zipRead';
 const H = (c: string) => c.repeat(64);
 
 function dir(entries: Record<string, number>): ZipDirEntry[] {
-  return Object.entries(entries).map(([name, size]) => ({ name, size, compressedSize: size, method: 0, crc: 0, headerOffset: 0 }));
+  return Object.entries(entries).map(([name, size]) => ({ name, size, compressedSize: size, method: 0, crc: 0, headerOffset: 0, dataLimit: 0 }));
 }
 
 function base(): Record<string, unknown> {

@@ -48,7 +48,6 @@ import json
 import math
 import os
 import sys
-import xml.etree.ElementTree as ET
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_DIR = os.path.join(HERE, '..', 'fixture')
@@ -58,7 +57,7 @@ DEFAULT_DIR = os.path.join(HERE, '..', 'fixture')
 # still refused.
 TREE = os.path.realpath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'oracle_common'))
-from geotiff_ifd import check_georef, confined_dir, f32, grid_size, read_ifd  # noqa: E402
+from geotiff_ifd import check_georef, confined_dir, f32, gdal_metadata, grid_size, read_ifd  # noqa: E402
 
 NBANDS = 2
 BAND_KEYS = ['attentionLevel', 'dominantReason']
@@ -79,7 +78,7 @@ def check_layout(t, cols, rows, check):
 
 
 def check_band_metadata(t, exp, check):
-    meta = ET.fromstring(t[42112])
+    meta = gdal_metadata(t.get(42112))
     names, units = {}, {}
     for item in meta.findall('Item'):
         sample = int(item.get('sample'))

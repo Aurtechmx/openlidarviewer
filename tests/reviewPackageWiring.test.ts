@@ -58,7 +58,7 @@ vi.mock('../src/review/openPackage', async (importActual) => {
   };
 });
 
-import { createReviewPackage, openReviewPackageFile, type ReviewShell } from '../src/app/reviewPackageWiring';
+import { createReviewPackage, openReviewPackageFile, REVIEW_PANEL_CACHE, type ReviewShell } from '../src/app/reviewPackageWiring';
 import { serializeSession, type InspectionSession } from '../src/io/session';
 import { assembleReviewPackage } from '../src/review/assemblePackage';
 import { buildReviewPackage, sha256OfBytes } from '../src/review/buildPackage';
@@ -357,7 +357,7 @@ describe('opening a review package', () => {
     expect(r.imported).toHaveLength(0);
   });
 
-  it('opens an attachment in the viewer and refuses one that does not match', async () => {
+  it('opens an attachment in the viewer and refuses one that is not in the package', async () => {
     const r = recorder();
     await openReviewPackageFile(await packageFile(), r.shell);
     const p = lastPanel();
@@ -371,7 +371,7 @@ describe('opening a review package', () => {
 
     p.opts.openArtifact('attachments/missing.png');
     await settle();
-    expect(r.toasts).toEqual(['"attachments/missing.png" does not match its recorded SHA-256 and is not opened.']);
+    expect(r.toasts).toEqual(['"attachments/missing.png" could not be read and is not opened: "attachments/missing.png" is not in the package.']);
     expect(viewerOpens).toHaveLength(1);
   });
 
@@ -412,6 +412,55 @@ describe('opening a review package', () => {
     expect(second.disposed).toBe(true);
   });
 
+  it('stops checking the files of a package superseded by another open', async () => {
+    const reads: string[][] = [];
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    openOverride.wrap = (p) => {
+      const pkg = p as OpenedReviewPackage;
+      const mine: string[] = [];
+      reads.push(mine);
+      const first = reads.length === 1;
+      return {
+        ...pkg,
+        readArtifact: async (path: string) => {
+          mine.push(path);
+          if (first && mine.length === 1) await gate;
+          return pkg.readArtifact(path);
+        },
+      };
+    };
+    const r = recorder();
+    const before = panels.length;
+    const a = openReviewPackageFile(await packageFile({ image: new Uint8Array([1, 2, 3, 4]) }), r.shell);
+    await settle();
+    expect(reads[0]).toHaveLength(1);
+    await openReviewPackageFile(await packageFile(), r.shell);
+    release();
+    await a;
+    await settle();
+    expect(reads[0]).toHaveLength(1);
+    expect(panels).toHaveLength(before + 1);
+  });
+
+  it('keeps checked files in memory up to the cache budget and reads the rest again on request', async () => {
+    const reads: string[] = [];
+    openOverride.wrap = (p) => {
+      const pkg = p as OpenedReviewPackage;
+      return { ...pkg, readArtifact: async (path: string) => { reads.push(path); return pkg.readArtifact(path); } };
+    };
+    await withNoPanelCache(async () => {
+      const r = recorder();
+      await openReviewPackageFile(await packageFile(), r.shell);
+      const session = 'session/review.olvsession';
+      expect(reads.filter((x) => x === session)).toHaveLength(1);
+      lastPanel().opts.restoreFindings();
+      await settle();
+      expect(r.imported).toHaveLength(1);
+      expect(reads.filter((x) => x === session)).toHaveLength(2);
+    });
+  });
+
   it('stops a scan check whose panel was closed, without opening the scan', async () => {
     const r = recorder();
     await openReviewPackageFile(await packageFile(), r.shell);
@@ -421,6 +470,120 @@ describe('opening a review package', () => {
     await settle();
     expect(r.opened).toHaveLength(0);
     expect(p.sources.some(([, s]) => s.kind === 'same' || s.kind === 'failed')).toBe(false);
+  });
+
+  it('opens no scan without a recorded SHA-256 once its panel is closed', async () => {
+    const r = recorder();
+    await openReviewPackageFile(await packageFile({ sha: false }), r.shell);
+    const p = lastPanel();
+    p.opts.onClose();
+    p.opts.checkMyCopy('L1', new File([new Uint8Array([9, 9])], 'pier.laz'));
+    await settle();
+    expect(r.opened).toHaveLength(0);
+    expect(p.sources).toEqual([]);
+  });
+
+  /** Holds the second read of `match` until the returned release is called. */
+  const holdSecondRead = (match: (path: string) => boolean): (() => void) => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((r) => { release = r; });
+    let seen = 0;
+    openOverride.wrap = (p) => {
+      const pkg = p as OpenedReviewPackage;
+      return {
+        ...pkg,
+        readArtifact: async (path: string) => {
+          if (match(path) && ++seen === 2) await gate;
+          return pkg.readArtifact(path);
+        },
+      };
+    };
+    return () => release();
+  };
+
+  /** Opens a package whose second attachment read waits for the returned release. */
+  const openWithHeldAttachment = async () => {
+    const release = holdSecondRead((path) => path.startsWith('attachments/'));
+    const r = recorder();
+    await openReviewPackageFile(await packageFile(), r.shell);
+    return { release, r, p: lastPanel() };
+  };
+
+  /** Runs `fn` with no files kept in the panel's memory, so every use reads the package again. */
+  const withNoPanelCache = async (fn: () => Promise<void>): Promise<void> => {
+    const saved = { ...REVIEW_PANEL_CACHE };
+    REVIEW_PANEL_CACHE.maxTotalBytes = 1;
+    try {
+      await fn();
+    } finally {
+      Object.assign(REVIEW_PANEL_CACHE, saved);
+    }
+  };
+
+  it('stores the attachments of imported findings when the panel is replaced during the restore', async () => {
+    await withNoPanelCache(async () => {
+      const { release, r, p } = await openWithHeldAttachment();
+      p.opts.restoreFindings();
+      await settle();
+      expect(r.imported).toHaveLength(1);
+      openOverride.wrap = null;
+      await openReviewPackageFile(await packageFile(), recorder().shell);
+      release();
+      await settle();
+      expect(r.stored).toEqual([await sha256OfBytes(photo)]);
+      expect(p.restores.map(([s]) => s)).not.toContain('restored');
+    });
+  });
+
+  it('says a package file that cannot be read again was not read, not that it differs', async () => {
+    let reads = 0;
+    openOverride.wrap = (p) => {
+      const pkg = p as OpenedReviewPackage;
+      return {
+        ...pkg,
+        readArtifact: async (path: string) =>
+          path === 'session/review.olvsession' && ++reads > 1
+            ? { ok: false as const, reason: 'damaged' as const, message: 'The file changed on disk.', path }
+            : pkg.readArtifact(path),
+      };
+    };
+    await withNoPanelCache(async () => {
+      const r = recorder();
+      await openReviewPackageFile(await packageFile(), r.shell);
+      const p = lastPanel();
+      p.opts.restoreFindings();
+      await settle();
+      expect(p.restores.at(-1)).toEqual(['failed', 'The packaged session could not be read, so findings cannot be restored: The file changed on disk.']);
+      expect(r.imported).toHaveLength(0);
+    });
+  });
+
+  it('opens no attachment whose read ends after the panel closed', async () => {
+    await withNoPanelCache(async () => {
+      const { release, r, p } = await openWithHeldAttachment();
+      const att = p.opts.manifest.artifacts.find((a) => a.type === 'attachment')!;
+      const before = viewerOpens.length;
+      p.opts.openArtifact(att.path);
+      await settle();
+      p.opts.onClose();
+      release();
+      await settle();
+      expect(viewerOpens).toHaveLength(before);
+      expect(r.toasts).toEqual([]);
+    });
+  });
+
+  it('gives no image URL for a read that ends after the panel closed', async () => {
+    await withNoPanelCache(async () => {
+      const { release, r, p } = await openWithHeldAttachment();
+      const att = p.opts.manifest.artifacts.find((a) => a.type === 'attachment')!;
+      const url = p.opts.imageUrl(att.path);
+      await settle();
+      p.opts.onClose();
+      release();
+      expect(await url).toBeNull();
+      void r;
+    });
   });
 });
 

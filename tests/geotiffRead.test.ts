@@ -278,6 +278,47 @@ function expectRgb(rgba: Uint8ClampedArray, src: Uint8Array, n: number) {
   }
 }
 
+/** Rewrite every entry of IFD `k` (classic little-endian TIFF) whose tag passes `match`: its count and its value or offset. */
+function patchEntries(bytes: Uint8Array, k: number, match: (tag: number) => boolean, set: { count?: number; value: number }): void {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let ifd = v.getUint32(4, true);
+  for (let i = 0; i < k; i++) ifd = v.getUint32(ifd + 2 + v.getUint16(ifd, true) * 12, true);
+  const n = v.getUint16(ifd, true);
+  for (let i = 0; i < n; i++) {
+    const at = ifd + 2 + i * 12;
+    if (!match(v.getUint16(at, true))) continue;
+    if (set.count !== undefined) v.setUint32(at + 4, set.count, true);
+    if (set.count === undefined && v.getUint16(at + 2, true) === 3) v.setUint16(at + 8, set.value, true);
+    else v.setUint32(at + 8, set.value, true);
+  }
+}
+
+/** A Blob stand-in of `size` bytes: `real` then zeros. Counts the bytes requested; zero ranges share one buffer per length. */
+function virtualBlob(real: Uint8Array, size: number): { blob: Blob; requested: () => number } {
+  const zeros = new Map<number, ArrayBuffer>();
+  let requested = 0;
+  const blob = {
+    size,
+    slice(a: number, b: number) {
+      requested += b - a;
+      return {
+        arrayBuffer: async (): Promise<ArrayBuffer> => {
+          if (b <= real.length) return real.slice(a, b).buffer;
+          if (a >= real.length) {
+            let z = zeros.get(b - a);
+            if (!z) zeros.set(b - a, (z = new ArrayBuffer(b - a)));
+            return z;
+          }
+          const out = new Uint8Array(b - a);
+          out.set(real.subarray(a));
+          return out.buffer;
+        },
+      };
+    },
+  };
+  return { blob: blob as unknown as Blob, requested: () => requested };
+}
+
 // ── Tests ───────────────────────────────────────────────────────────────────
 
 describe('lzwDecode', () => {
@@ -346,6 +387,26 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     const img = await decodeGeoTiff(blob, await readGeoTiffInfo(blob));
     expect(img.rgba[3]).toBe(0);
     expect(img.rgba[7]).toBe(255);
+  });
+
+  it('keeps the first entry of a repeated tag even when its field type cannot be read', async () => {
+    const p = src.slice();
+    p.set([0, 0, 0], 0);
+    const blob = await tiff([{ width: W, height: H, pixels: p, spp: 3, photometric: 2, fields: [...geo(), { tag: 42113, type: 2, text: '1' }, { tag: 42113, type: 2, text: '0' }] }]);
+    // Give the first no-data entry a field type the reader does not know.
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const v = new DataView(bytes.buffer);
+    const ifd = v.getUint32(4, true);
+    for (let i = 0, n = v.getUint16(ifd, true); i < n; i++) {
+      const at = ifd + 2 + i * 12;
+      if (v.getUint16(at, true) === 42113) {
+        v.setUint16(at + 2, 99, true);
+        break;
+      }
+    }
+    const patched = new Blob([bytes]);
+    const img = await decodeGeoTiff(patched, await readGeoTiffInfo(patched));
+    expect(img.rgba[3]).toBe(255);
   });
 
   it('uses an alpha sample', async () => {
@@ -538,6 +599,83 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     await expect(readGeoTiffInfo(await setTag(tiled, 322, 65535))).rejects.toThrow(/tiles larger than 4096/);
     const grey = await tiff([{ width: 4, height: 4, pixels: new Uint8Array(16), spp: 1, photometric: 1 }]);
     await expect(readGeoTiffInfo(await setTag(grey, 277, 9))).rejects.toThrow(/9 samples per pixel/);
+  });
+
+  it('refuses a strip that holds less data than its rows need, for each compression', async () => {
+    const px = rgb(2, 2);
+    const short = async (spec: Partial<ImageSpec>) => tiff([{ width: 2, height: 2, pixels: px, spp: 3, photometric: 2, ...spec }]);
+    // Uncompressed: the strip byte count says 6 of the 12 bytes.
+    const none = new Uint8Array(await (await short({})).arrayBuffer());
+    patchEntries(none, 0, (t) => t === 279, { value: 6 });
+    await expect(decodeGeoTiff(new Blob([none]), await readGeoTiffInfo(new Blob([none])))).rejects.toThrow(/less data than the image needs/);
+    // LZW and Deflate streams that end after half the strip.
+    const lzw = await short({ compression: 5, encode: (raw) => lzwEncode(raw.subarray(0, 6)) });
+    await expect(decodeGeoTiff(lzw, await readGeoTiffInfo(lzw))).rejects.toThrow(/less data than the image needs/);
+    const halfZ = await zlib(px.subarray(0, 6));
+    const zip = await short({ compression: 8, encode: () => halfZ });
+    await expect(decodeGeoTiff(zip, await readGeoTiffInfo(zip))).rejects.toThrow(/less data than the image needs/);
+    // A JPEG strip that decodes to fewer rows than the strip has.
+    const grey = Uint8Array.from({ length: 12 }, (_, i) => i * 20);
+    const jpg = await tiff([{ width: 4, height: 3, pixels: grey, spp: 1, photometric: 1, compression: 7, rowsPerStrip: 3, encode: (raw) => Uint8Array.of(0xff, 0xd8, 0, ...pack(4, 2, 1)(raw.subarray(0, 8)), 0xff, 0xd9) }]);
+    await expect(decodeGeoTiff(jpg, await readGeoTiffInfo(jpg), { tileDecoder: fakeDecoder([]) })).rejects.toThrow(/smaller than the block/);
+  });
+
+  it('still reads a short last strip, a last strip stored at full height, and an empty block as zeros', async () => {
+    const blob = await tiff([{ width: W, height: H, pixels: src, spp: 3, photometric: 2, rowsPerStrip: 10, compression: 5 }]);
+    expectRgb((await decodeGeoTiff(blob, await readGeoTiffInfo(blob))).rgba, src, W * H);
+    // The last strip (3 rows) stored with 10 rows of data.
+    const padded = await tiff([{ width: W, height: H, pixels: src, spp: 3, photometric: 2, rowsPerStrip: 10, encode: (raw) => { const b = new Uint8Array(W * 3 * 10); b.set(raw); return b; } }]);
+    expectRgb((await decodeGeoTiff(padded, await readGeoTiffInfo(padded))).rgba, src, W * H);
+    // A block with byte count 0 is empty and reads as zeros.
+    const sparse = new Uint8Array(await (await tiff([{ width: 2, height: 2, pixels: rgb(2, 2).fill(9), spp: 3, photometric: 2 }])).arrayBuffer());
+    patchEntries(sparse, 0, (t) => t === 279, { value: 0 });
+    const out = await decodeGeoTiff(new Blob([sparse]), await readGeoTiffInfo(new Blob([sparse])));
+    expect(Array.from(out.rgba.subarray(0, 4))).toEqual([0, 0, 0, 255]);
+  });
+
+  it('does not load the values of fields it does not use, nor repeated fields', async () => {
+    const unknown = Array.from({ length: 4000 }, (_, i): Field => ({ tag: 50000 + i, type: 1, values: [0] }));
+    const real = new Uint8Array(await (await tiff([{ width: 4, height: 4, pixels: new Uint8Array(16), spp: 1, photometric: 1, fields: unknown }])).arrayBuffer());
+    patchEntries(real, 0, (t) => t >= 50000, { count: 1 << 20, value: real.length });
+    const v = virtualBlob(real, real.length + (1 << 20));
+    const info = await readGeoTiffInfo(v.blob);
+    expect(info.width).toBe(4);
+    expect(v.requested()).toBeLessThan(1 << 20);
+    const repeated = Array.from({ length: 4000 }, (): Field => ({ tag: 34737, type: 1, values: [0] }));
+    const real2 = new Uint8Array(await (await tiff([{ width: 4, height: 4, pixels: new Uint8Array(16), spp: 1, photometric: 1, fields: repeated }])).arrayBuffer());
+    patchEntries(real2, 0, (t) => t === 34737, { count: 1 << 20, value: real2.length });
+    const v2 = virtualBlob(real2, real2.length + (1 << 20));
+    await readGeoTiffInfo(v2.blob);
+    expect(v2.requested()).toBeLessThan(2 << 20);
+  });
+
+  it('refuses directories whose fields together exceed the metadata limit', async () => {
+    const img = (subfile?: number): ImageSpec => ({ width: 4, height: 4, pixels: new Uint8Array(16), spp: 1, photometric: 1, ...(subfile ? { subfile } : {}), fields: [{ tag: 34737, type: 1, values: [0] }] });
+    const real = new Uint8Array(await (await tiff([img(), ...Array.from({ length: 8 }, () => img(1))])).arrayBuffer());
+    for (let k = 0; k < 9; k++) patchEntries(real, k, (t) => t === 34737, { count: 32 << 20, value: real.length });
+    const v = virtualBlob(real, real.length + (32 << 20));
+    await expect(readGeoTiffInfo(v.blob)).rejects.toThrow(/metadata is too large/);
+  });
+
+  it('checks an internal mask before decoding it: tile size, block table, compression and sample size', async () => {
+    const mask = new Uint8Array(W * H).fill(1);
+    const build = async (spec: Partial<ImageSpec> = {}) => new Uint8Array(await (await tiff([
+      { width: W, height: H, pixels: src, spp: 3, photometric: 2, tile: 16 },
+      { width: W, height: H, pixels: mask, spp: 1, photometric: 4, bits: 1, subfile: 4, compression: 8, tile: 16, ...spec },
+    ])).arrayBuffer());
+    const decode = async (bytes: Uint8Array<ArrayBuffer>) => decodeGeoTiff(new Blob([bytes]), await readGeoTiffInfo(new Blob([bytes])));
+    const big = await build();
+    patchEntries(big, 1, (t) => t === 322 || t === 323, { value: 8192 });
+    await expect(decode(big)).rejects.toThrow(/tiles larger than 4096/);
+    const shortTable = await build();
+    patchEntries(shortTable, 1, (t) => t === 324 || t === 325, { count: 1, value: 0 });
+    await expect(decode(shortTable)).rejects.toThrow(/mask block table is shorter/);
+    const lerc = await build();
+    patchEntries(lerc, 1, (t) => t === 259, { value: 34887 });
+    await expect(decode(lerc)).rejects.toThrow(/mask uses LERC compression/);
+    const eight = await build();
+    patchEntries(eight, 1, (t) => t === 258, { value: 8 });
+    await expect(decode(eight)).rejects.toThrow(/1-bit/);
   });
 
   it('refuses a directory chain that loops', async () => {

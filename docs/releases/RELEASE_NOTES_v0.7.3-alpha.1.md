@@ -105,6 +105,12 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The phone sheet tabs (Data, Tools, Analyse, Export, View) are set at 12 px and keep their 44 px height.
 - The Export button on the Export tab sits in a footer at the bottom of the tab, with the selected format and point count, so it is on screen when the tab opens; while Export is unavailable the footer gives the reason.
 - The workspace step track marks only the open tab; no tab is drawn as done.
+- A checkpoint comparison gives no accuracy figure when the ID of an independent checkpoint with a height appears on another line of the file, as control or another usage, with a usage that cannot be read, or again as independent. The refusal names each such ID once.
+- The checkpoint results CSV writes an ID, usage or stratum that begins with `=`, `+`, `-`, `@`, a tab or a carriage return as text with a leading `'`, so a spreadsheet does not run it as a formula. Numbers stay plain.
+- A review package in which a file's local header, through its extra field or a UTF-8 name, places the file's data over the next file or the central directory is refused, so two files cannot read the same bytes.
+- A GeoTIFF image layer whose strip or tile holds less data than the image needs is refused instead of drawn with the missing pixels filled with zeros. An internal mask with tiles larger than 4096 pixels, a short block table, a compression other than none, LZW or Deflate, or more than 1 bit per pixel is refused. Field values the reader does not use are not loaded, a repeated field keeps its first entry, and directories whose field values together exceed 256 MiB are refused.
+- Opening a second image layer before the first has loaded keeps only the second. The layer on screen stays until its replacement is ready to draw, its Remove button does not cancel an image that is still opening, and a preview of an image replaced by a later open is not shown.
+- Opening another review package stops the file checks of a package that is still being checked, and a replaced package does not open a scan, an attachment or image links. Findings already restored keep their attachments. The panel keeps at most 64 MiB of checked files in memory and reads the others from the package when they are needed; a file that cannot be read again is reported as not read, with the reason.
 
 ## Known limits
 

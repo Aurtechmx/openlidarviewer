@@ -51,6 +51,7 @@ import { heightLabel, heightReferenceNote, type VerticalReference } from '../../
 import { profileSectionHas, type ProfileSectionPoints } from './profileSectionBuilder';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID } from '../../model/PointCloud';
 import type { WithheldReadCounts } from '../../science/withheldCounts';
+import { csvTextCell } from '../../io/delimitedText';
 
 /**
  * Receipt/format version stamped into the sidecar. 2 adds `withheld`: the
@@ -252,18 +253,8 @@ export interface ProfileReturnsCsvResult {
   readonly receiptJson: string;
 }
 
-/**
- * Escape a TEXT cell per RFC 4180 and neutralise spreadsheet formula
- * injection — the same rule `csvCell` applies in export/measurementExport.ts.
- * A cell beginning `= + - @` or a tab/CR is executed as a formula by Excel and
- * Sheets, and a layer name is file data, so it gets a literal `'` prefix and
- * is force-quoted to keep it.
- */
-function csvText(v: string): string {
-  const neutralise = /^[=+\-@\t\r]/.test(v);
-  const cell = neutralise ? `'${v}` : v;
-  return neutralise || /[",\n\r]/.test(cell) ? `"${cell.replaceAll(/"/g, '""')}"` : cell;
-}
+/** A TEXT cell: RFC 4180 quoting with a spreadsheet formula neutralised. */
+const csvText = csvTextCell;
 
 /**
  * A NUMERIC cell. Never neutralised, so `-1.500` stays a plain number rather

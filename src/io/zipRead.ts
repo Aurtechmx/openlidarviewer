@@ -56,6 +56,8 @@ export interface ZipDirEntry {
   readonly crc: number;
   /** Offset of the entry's local header in the archive. */
   readonly headerOffset: number;
+  /** Offset the entry's data must end at or before: the next local header, or the central directory. */
+  readonly dataLimit: number;
 }
 
 const EOCD_SIG = 0x06054b50;
@@ -104,7 +106,7 @@ export async function readZipDirectory(blob: Blob, limits: ZipReadLimits = DEFAU
   const cv = new DataView(cd.buffer, cd.byteOffset, cd.byteLength);
   const decoder = new TextDecoder('utf-8', { fatal: false });
   const seen = new Set<string>();
-  const out: ZipDirEntry[] = [];
+  const found: { name: string; method: 0 | 8; compressedSize: number; size: number; crc: number; headerOffset: number; nameBytes: number }[] = [];
   let total = 0;
   let p = 0;
   for (let i = 0; i < count; i++) {
@@ -140,22 +142,34 @@ export async function readZipDirectory(blob: Blob, limits: ZipReadLimits = DEFAU
     if (method === 8 && size > Math.max(compressedSize, 1) * limits.maxRatio) {
       throw new ZipReadError('limit', `"${name}" expands far more than a normal file.`, name);
     }
-    if (headerOffset + 30 + compressedSize > cdOffset) throw new ZipReadError('corrupt', `"${name}" lies outside the archive data.`, name);
+    if (headerOffset + 30 + nameLen + compressedSize > cdOffset) throw new ZipReadError('corrupt', `"${name}" lies outside the archive data.`, name);
     total += size;
     if (total > limits.maxTotalBytes) throw new ZipReadError('limit', 'The archive unpacks to more data than is allowed.');
-    out.push({ name, method, compressedSize, size, crc, headerOffset });
+    found.push({ name, method, compressedSize, size, crc, headerOffset, nameBytes: nameLen });
   }
   // Each file's data must end before the next file begins: entries that share
   // bytes would let a small archive unpack the same data many times.
-  const byOffset = out.slice().sort((x, y) => x.headerOffset - y.headerOffset);
-  for (let k = 1; k < byOffset.length; k++) {
-    const prev = byOffset[k - 1]!;
+  // The local header's extra field is checked when the entry is read.
+  const byOffset = found.slice().sort((x, y) => x.headerOffset - y.headerOffset);
+  const limitOf = new Map<string, number>();
+  for (let k = 0; k < byOffset.length; k++) {
     const cur = byOffset[k]!;
-    if (prev.headerOffset + 30 + prev.name.length + prev.compressedSize > cur.headerOffset) {
-      throw new ZipReadError('corrupt', `"${cur.name}" overlaps another file in the archive.`, cur.name);
+    const next = byOffset[k + 1];
+    const limit = next ? next.headerOffset : cdOffset;
+    if (next && cur.headerOffset + 30 + cur.nameBytes + cur.compressedSize > limit) {
+      throw new ZipReadError('corrupt', `"${next.name}" overlaps another file in the archive.`, next.name);
     }
+    limitOf.set(cur.name, limit);
   }
-  return out;
+  return found.map((e) => ({
+    name: e.name,
+    method: e.method,
+    compressedSize: e.compressedSize,
+    size: e.size,
+    crc: e.crc,
+    headerOffset: e.headerOffset,
+    dataLimit: limitOf.get(e.name)!,
+  }));
 }
 
 /** Offset of an entry's data, after checking its local header agrees with the directory. */
@@ -173,6 +187,9 @@ async function dataStart(blob: Blob, entry: ZipDirEntry): Promise<number> {
   }
   const start = entry.headerOffset + 30 + nameLen + extraLen;
   if (start + entry.compressedSize > blob.size) throw new ZipReadError('corrupt', `"${entry.name}" is truncated.`, entry.name);
+  if (start + entry.compressedSize > entry.dataLimit) {
+    throw new ZipReadError('corrupt', `"${entry.name}" runs into the next file or the central directory.`, entry.name);
+  }
   return start;
 }
 

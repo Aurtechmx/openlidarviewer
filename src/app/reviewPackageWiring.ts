@@ -52,6 +52,13 @@ export interface ReviewShell {
   readonly setBusy: (text: string | null) => void;
 }
 
+/**
+ * Checked package files kept in memory while the panel is open. A file larger
+ * than `maxEntryBytes`, or one that would take the total past `maxTotalBytes`,
+ * is read from the package again when it is needed.
+ */
+export const REVIEW_PANEL_CACHE = { maxEntryBytes: 16 * 1024 * 1024, maxTotalBytes: 64 * 1024 * 1024 };
+
 let panel: ReviewPanel | null = null;
 let panelAbort: AbortController | null = null;
 
@@ -236,12 +243,23 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
   panelAbort = abort;
   // Check every listed file except scans, which are checked when opened.
   const failedFiles: { path: string; message: string }[] = [];
+  // Why the latest read of a file failed, so a re-read that fails says so rather than blaming the digest.
+  const readFailure = new Map<string, { reason: 'digest' | 'damaged' | 'missing'; message: string }>();
   const cache = new Map<string, Uint8Array>();
+  let cachedBytes = 0;
   for (const a of m.artifacts) {
     if (a.type === 'source') continue;
+    if (abort.signal.aborted) return;
     const r = await pkg.readArtifact(a.path);
-    if (!r.ok) failedFiles.push({ path: a.path, message: r.message });
-    else if (r.bytes.byteLength <= 16 * 1024 * 1024) cache.set(a.path, r.bytes);
+    if (abort.signal.aborted) return;
+    if (!r.ok) {
+      failedFiles.push({ path: a.path, message: r.message });
+      readFailure.set(a.path, r);
+    }
+    else if (r.bytes.byteLength <= REVIEW_PANEL_CACHE.maxEntryBytes && cachedBytes + r.bytes.byteLength <= REVIEW_PANEL_CACHE.maxTotalBytes) {
+      cache.set(a.path, r.bytes);
+      cachedBytes += r.bytes.byteLength;
+    }
   }
   if (abort.signal.aborted) return;
   const failed = new Set(failedFiles.map((f) => f.path));
@@ -252,13 +270,18 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     const hit = cache.get(path);
     if (hit) return hit;
     const r = await pkg.readArtifact(path);
-    return r.ok ? r.bytes : null;
+    if (r.ok) return r.bytes;
+    readFailure.set(path, r);
+    return null;
   };
+  /** True when the file was read and its bytes differ from the listed digest or size. */
+  const digestFailed = (path: string): boolean => (readFailure.get(path)?.reason ?? 'digest') === 'digest';
   const mediaOf = (path: string): string => m.artifacts.find((a) => a.path === path)?.mediaType ?? 'application/octet-stream';
   let comparison: ComparisonSummary | null = null;
   let comparisonUnreadable = false;
   if (m.comparison) {
     const bytes = await read(m.comparison.summary);
+    if (abort.signal.aborted) return;
     if (bytes) {
       try {
         comparison = parseComparisonSummary(JSON.parse(new TextDecoder().decode(bytes)));
@@ -280,14 +303,18 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     if (!m.session || abort.signal.aborted) return;
     const bytes = await read(m.session);
     if (!bytes) {
-      view?.setRestore('failed', 'The packaged session does not match its recorded SHA-256, so findings cannot be restored.');
+      const why = digestFailed(m.session)
+        ? 'The packaged session does not match its recorded SHA-256, so findings cannot be restored.'
+        : `The packaged session could not be read, so findings cannot be restored: ${readFailure.get(m.session)?.message ?? ''}`;
+      view?.setRestore('failed', why);
       return;
     }
     if (abort.signal.aborted) return;
     view?.setRestore('restoring');
     const ok = await shell.importSession(new File([bytes as BlobPart], `${fileStem(m.title)}.olvsession`, { type: 'application/json' })).catch(() => false);
-    if (abort.signal.aborted) return;
+    // From here the findings are in the viewer, so their attachments are stored even if this panel closes.
     if (!ok) {
+      if (abort.signal.aborted) return;
       view?.setRestore('failed', 'The findings were not restored. The message on screen says why.');
       return;
     }
@@ -312,6 +339,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
       }
     }
     restored = true;
+    if (abort.signal.aborted) return;
     view?.setRestore('restored');
   };
 
@@ -319,6 +347,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     const s = m.sources.find((x) => x.id === sourceId);
     if (!s) return;
     const want = sha256Hex(s.sha256);
+    if (abort.signal.aborted) return;
     if (!want) {
       await shell.handleFile(file);
       view?.setSource(sourceId, { kind: 'unchecked', reason: `the package records no whole-file SHA-256 for ${s.name}.` });
@@ -373,6 +402,7 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     if (mode !== 'review' || imageShown || !il || !shell.imageLayer || abort.signal.aborted) return;
     imageShown = true;
     const b = await read(il.path);
+    if (abort.signal.aborted) return;
     if (!b) {
       shell.toast(`The image layer ${il.name} does not match its recorded SHA-256 and is not shown.`);
       return;
@@ -390,15 +420,19 @@ async function showPanel(shell: ReviewShell, pkg: OpenedReviewPackage, mode: 'pr
     comparison,
     imageUrl: async (path) => {
       const b = await read(path);
-      if (!b) return null;
+      // A closed panel has revoked its URLs; one made now would never be revoked.
+      if (!b || abort.signal.aborted) return null;
       const url = URL.createObjectURL(new Blob([b as BlobPart], { type: mediaOf(path) }));
       urls.push(url);
       return url;
     },
     openArtifact: (path) => {
       void read(path).then((b) => {
+        if (abort.signal.aborted) return;
         if (!b) {
-          shell.toast(`"${path}" does not match its recorded SHA-256 and is not opened.`);
+          shell.toast(digestFailed(path)
+            ? `"${path}" does not match its recorded SHA-256 and is not opened.`
+            : `"${path}" could not be read and is not opened: ${readFailure.get(path)?.message ?? ''}`);
           return;
         }
         const a = m.artifacts.find((x) => x.path === path);

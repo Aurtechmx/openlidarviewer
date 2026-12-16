@@ -21,6 +21,12 @@ interface RawEntry {
   crc?: number;
   flags?: number;
   lfhName?: string;
+  /** Extra field bytes written into the local header. */
+  lfhExtra?: Uint8Array;
+  /** Extra field length declared in the local header, without writing the bytes. */
+  lfhExtraLen?: number;
+  /** Bytes at the end of the previous entry's data that are also the start of this entry's local header. */
+  sharePrev?: number;
 }
 
 /** A hand-built ZIP, so tests can write what the store-only writer never would. */
@@ -33,7 +39,8 @@ function rawZip(entries: RawEntry[], opts: { count?: number } = {}): Uint8Array 
     const lname = enc(e.lfhName ?? e.name);
     const size = e.size ?? e.data.length;
     const crc = e.crc ?? 0;
-    const lfh = new Uint8Array(30 + lname.length);
+    const extra = e.lfhExtra ?? new Uint8Array(0);
+    const lfh = new Uint8Array(30 + lname.length + extra.length);
     const lv = new DataView(lfh.buffer);
     lv.setUint32(0, 0x04034b50, true);
     lv.setUint16(4, 20, true);
@@ -43,7 +50,14 @@ function rawZip(entries: RawEntry[], opts: { count?: number } = {}): Uint8Array 
     lv.setUint32(18, e.data.length, true);
     lv.setUint32(22, size, true);
     lv.setUint16(26, lname.length, true);
+    lv.setUint16(28, e.lfhExtraLen ?? extra.length, true);
     lfh.set(lname, 30);
+    lfh.set(extra, 30 + lname.length);
+    if (e.sharePrev) {
+      const prev = parts.pop()!;
+      parts.push(prev.subarray(0, prev.length - e.sharePrev));
+      offset -= e.sharePrev;
+    }
     const cdh = new Uint8Array(46 + name.length);
     const cv = new DataView(cdh.buffer);
     cv.setUint32(0, 0x02014b50, true);
@@ -146,6 +160,27 @@ describe('readZipDirectory', () => {
     expect(await codeOf(readZipDirectory(blobOf(zip)))).toBe('corrupt');
   });
 
+  it('refuses an entry whose multi-byte name puts its data over the next header', async () => {
+    // "é" is one UTF-16 unit and two UTF-8 bytes. The last byte of a.txt's data
+    // is also the first byte of the next local header.
+    const a = new Uint8Array([1, 2, 3, 0x50]);
+    const zip = rawZip([
+      { name: '\u00e9', data: a, crc: crc32(a) },
+      { name: 'b.txt', data: enc('yyyy'), crc: crc32(enc('yyyy')), sharePrev: 1 },
+    ]);
+    expect(await codeOf(readZipDirectory(blobOf(zip)))).toBe('corrupt');
+  });
+
+  it('reads valid entries whose local headers carry extra fields', async () => {
+    const zip = rawZip([
+      { name: 'a.txt', data: enc('xxxx'), crc: crc32(enc('xxxx')), lfhExtra: new Uint8Array([0x75, 0x70, 0, 0]) },
+      { name: '\u00e9.txt', data: enc('yyyy'), crc: crc32(enc('yyyy')), lfhExtra: new Uint8Array([0x75, 0x70, 0, 0]) },
+    ]);
+    const dir = await readZipDirectory(blobOf(zip));
+    expect(new TextDecoder().decode(await readZipEntry(blobOf(zip), dir[0]!))).toBe('xxxx');
+    expect(new TextDecoder().decode(await readZipEntry(blobOf(zip), dir[1]!))).toBe('yyyy');
+  });
+
   it('refuses more entries than the limit', async () => {
     const zip = buildZip([1, 2, 3].map((i) => ({ name: `f${i}`, bytes: enc('x') })));
     expect(await codeOf(readZipDirectory(blobOf(zip), { ...DEFAULT_ZIP_READ_LIMITS, maxEntries: 2 }))).toBe('limit');
@@ -198,6 +233,30 @@ describe('readZipEntry', () => {
     const blob = blobOf(zip);
     const [entry] = await readZipDirectory(blob);
     expect(await codeOf(readZipEntry(blob, entry!))).toBe('corrupt');
+  });
+});
+
+describe('local header extents', () => {
+  it('refuses a local extra field that moves an entry onto the next entry\'s data', async () => {
+    const d = enc('PAYLOAD!');
+    // a.txt declares an extra field as long as its own data plus b.txt's
+    // header, so its data would start where b.txt's data starts.
+    const zip = rawZip([
+      { name: 'a.txt', data: enc('fillfill'), crc: crc32(d), lfhExtraLen: 8 + 30 + 'b.txt'.length },
+      { name: 'b.txt', data: d, crc: crc32(d) },
+    ]);
+    const blob = blobOf(zip);
+    const dir = await readZipDirectory(blob);
+    expect(await codeOf(readZipEntry(blob, dir[0]!))).toBe('corrupt');
+    expect(await codeOf(zipEntryBlob(blob, dir[0]!))).toBe('corrupt');
+    expect(new TextDecoder().decode(await readZipEntry(blob, dir[1]!))).toBe('PAYLOAD!');
+  });
+
+  it('refuses a local extra field that moves the last entry into the central directory', async () => {
+    const zip = rawZip([{ name: 'a.txt', data: enc('xxxx'), crc: crc32(enc('xxxx')), lfhExtraLen: 10 }]);
+    const blob = blobOf(zip);
+    const dir = await readZipDirectory(blob);
+    expect(await codeOf(zipEntryBlob(blob, dir[0]!))).toBe('corrupt');
   });
 });
 

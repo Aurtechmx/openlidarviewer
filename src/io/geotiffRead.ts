@@ -106,6 +106,7 @@ interface Layout {
 }
 
 function readValues(e: Entry, le: boolean): number[] {
+  if (e.bytes.byteLength < (TYPE_SIZE[e.type] ?? 0) * e.count) throw new GeoTiffError(`The TIFF field ${e.tag} is not loaded.`);
   const v = new DataView(e.bytes.buffer, e.bytes.byteOffset, e.bytes.byteLength);
   const out: number[] = [];
   for (let i = 0; i < e.count; i++) {
@@ -158,6 +159,8 @@ function readValues(e: Entry, le: boolean): number[] {
 const MAX_IFDS = 64;
 const MAX_ENTRIES = 4096;
 const MAX_FIELD_BYTES = 64 * 1024 * 1024;
+/** Most bytes of out-of-line field values loaded from all directories together. */
+const MAX_METADATA_BYTES = 256 * 1024 * 1024;
 
 async function readIfds(r: Reader): Promise<{ layout: Layout; ifds: Ifd[] }> {
   const head = await r.bytes(0, Math.min(16, r.size));
@@ -181,6 +184,7 @@ async function readIfds(r: Reader): Promise<{ layout: Layout; ifds: Ifd[] }> {
   }
   const ifds: Ifd[] = [];
   const seen = new Set<number>();
+  let loaded = 0;
   while (next !== 0) {
     if (seen.has(next) || ifds.length >= MAX_IFDS) throw new GeoTiffError('The TIFF directory chain loops or is too long.');
     seen.add(next);
@@ -193,18 +197,25 @@ async function readIfds(r: Reader): Promise<{ layout: Layout; ifds: Ifd[] }> {
     const block = await r.bytes(start, n * entrySize + (big ? 8 : 4));
     const bv = new DataView(block.buffer);
     const ifd: Ifd = new Map();
+    const seenTags = new Set<number>();
     for (let i = 0; i < n; i++) {
       const p = i * entrySize;
       const tag = bv.getUint16(p, le);
       const type = bv.getUint16(p + 2, le);
       const count = big ? Number(bv.getBigUint64(p + 4, le)) : bv.getUint32(p + 4, le);
       const size = (TYPE_SIZE[type] ?? 0) * count;
+      // A repeated tag keeps its first entry; an entry of a type OLV cannot read counts as that entry.
+      if (seenTags.has(tag)) continue;
+      seenTags.add(tag);
       if (!TYPE_SIZE[type]) continue;
-      if (size > MAX_FIELD_BYTES) throw new GeoTiffError('A TIFF field is too large.');
       const inline = big ? 8 : 4;
       let bytes: Uint8Array;
       if (size <= inline) bytes = block.slice(p + (big ? 12 : 8), p + (big ? 12 : 8) + size);
+      else if (!USED_TAGS.has(tag)) bytes = NOT_LOADED;
       else {
+        if (size > MAX_FIELD_BYTES) throw new GeoTiffError('A TIFF field is too large.');
+        loaded += size;
+        if (loaded > MAX_METADATA_BYTES) throw new GeoTiffError('The TIFF metadata is too large.');
         const off = big ? Number(bv.getBigUint64(p + 12, le)) : bv.getUint32(p + 8, le);
         bytes = await r.bytes(off, size);
       }
@@ -246,6 +257,10 @@ const T = {
   JPEGTables: 347,
   GdalNoData: 42113,
 } as const;
+
+/** Tags whose out-of-line values are loaded; other fields keep their tag, type and count only. */
+const USED_TAGS: ReadonlySet<number> = new Set(Object.values(T));
+const NOT_LOADED = new Uint8Array(0);
 
 function num(ifd: Ifd, tag: number, le: boolean, fallback?: number): number {
   const e = ifd.get(tag);
@@ -372,8 +387,7 @@ function checkSupported(ifd: Ifd, le: boolean): void {
   const photometric = num(ifd, T.Photometric, le);
   const predictor = num(ifd, T.Predictor, le, 1);
   if (![1, 5, 7, 8, 32946, 50001].includes(comp)) {
-    const name = comp === 6 ? 'old-style JPEG' : comp === 34887 ? 'LERC' : comp === 50000 ? 'ZSTD' : `method ${comp}`;
-    throw new GeoTiffError(`The image uses ${name} compression; OLV reads uncompressed, LZW, Deflate, JPEG and WebP GeoTIFFs.`);
+    throw new GeoTiffError(`The image uses ${compressionName(comp)} compression; OLV reads uncompressed, LZW, Deflate, JPEG and WebP GeoTIFFs.`);
   }
   const depth = bits[0]!;
   const sf = fmt[0]!;
@@ -399,11 +413,31 @@ function checkSupported(ifd: Ifd, le: boolean): void {
   const spp = num(ifd, T.SamplesPerPixel, le, 1);
   if (!Number.isInteger(spp) || spp < 1 || spp > 5) throw new GeoTiffError(`The image has ${spp} samples per pixel; OLV reads 1 to 5.`);
   if (bits.length !== 1 && bits.length !== spp) throw new GeoTiffError('The image lists a sample size for a different number of samples than it has.');
-  if (ifd.get(T.TileWidth)) {
-    const tw = num(ifd, T.TileWidth, le);
-    const th = num(ifd, T.TileLength, le);
-    if (!(tw >= 1 && th >= 1 && tw <= 4096 && th <= 4096)) throw new GeoTiffError('The image uses tiles larger than 4096 pixels, which OLV does not read.');
+  checkTileSize(ifd, le, 'image');
+}
+
+const COMPRESSION_NAMES: Readonly<Record<number, string>> = { 6: 'old-style JPEG', 7: 'JPEG', 34887: 'LERC', 50000: 'ZSTD', 50001: 'WebP' };
+
+function compressionName(comp: number): string {
+  return COMPRESSION_NAMES[comp] ?? `method ${comp}`;
+}
+
+function checkTileSize(ifd: Ifd, le: boolean, what: 'image' | 'image mask'): void {
+  if (!ifd.get(T.TileWidth)) return;
+  const tw = num(ifd, T.TileWidth, le);
+  const th = num(ifd, T.TileLength, le);
+  if (!(tw >= 1 && th >= 1 && tw <= 4096 && th <= 4096)) throw new GeoTiffError(`The ${what} uses tiles larger than 4096 pixels, which OLV does not read.`);
+}
+
+/** Bound what a transparency mask can allocate before any of its blocks is read. */
+function checkMask(ifd: Ifd, le: boolean): void {
+  const comp = num(ifd, T.Compression, le, 1);
+  if (![1, 5, 8, 32946].includes(comp)) {
+    throw new GeoTiffError(`The image mask uses ${compressionName(comp)} compression; OLV reads uncompressed, LZW and Deflate masks.`);
   }
+  const bits = nums(ifd, T.BitsPerSample, le) ?? [1];
+  if (num(ifd, T.SamplesPerPixel, le, 1) !== 1 || bits.length !== 1 || bits[0] !== 1) throw new GeoTiffError('The image mask is not a 1-bit mask.');
+  checkTileSize(ifd, le, 'image mask');
 }
 
 // ── Decompression ───────────────────────────────────────────────────────────
@@ -584,11 +618,13 @@ async function decodeImageBlock(raw: Uint8Array, ifd: Ifd, le: boolean, comp: nu
   const img = await decoder(bytes, comp === 7 ? 'image/jpeg' : 'image/webp');
   const bw = rowBytes / spp;
   const bh = expected / rowBytes;
+  // A tile or strip image covers its whole block; a larger one carries codec padding.
+  if (img.width < bw || img.height < bh) {
+    throw new GeoTiffError(`A ${comp === 7 ? 'JPEG' : 'WebP'} block in the image is smaller than the block size; the file is damaged.`);
+  }
   const out = new Uint8Array(expected);
-  const w = Math.min(bw, img.width);
-  const h = Math.min(bh, img.height);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
       const s = (y * img.width + x) * 4;
       const d = y * rowBytes + x * spp;
       for (let k = 0; k < spp; k++) out[d + k] = img.data[s + k]!;
@@ -637,6 +673,10 @@ function undoPredictor3(data: Uint8Array, rowBytes: number, spp: number, bps: nu
   }
 }
 
+/**
+ * One strip or tile, decompressed to `expected` bytes. A block with byte count 0
+ * is empty and reads as zeros. A block that decodes to fewer bytes is refused.
+ */
 async function decodeBlock(r: Reader, ifd: Ifd, le: boolean, offset: number, count: number, expected: number, bitsPerRowUnit: { rowBytes: number; spp: number; bps?: number }, decoder: TileImageDecoder = browserTileDecoder): Promise<Uint8Array> {
   if (count === 0) return new Uint8Array(expected);
   const raw = await r.bytes(offset, count);
@@ -646,11 +686,7 @@ async function decodeBlock(r: Reader, ifd: Ifd, le: boolean, offset: number, cou
   if (comp === 1) data = raw.length >= expected ? raw.subarray(0, expected) : raw;
   else if (comp === 5) data = lzwDecode(raw, expected);
   else data = await inflate(raw, expected);
-  if (data.length < expected) {
-    const full = new Uint8Array(expected);
-    full.set(data);
-    data = full;
-  }
+  if (data.length < expected) throw new GeoTiffError('An image block holds less data than the image needs; the file is truncated or damaged.');
   const predictor = num(ifd, T.Predictor, le, 1);
   const bps = bitsPerRowUnit.bps ?? 1;
   if (predictor === 2) undoPredictor2(data, bitsPerRowUnit.rowBytes, bitsPerRowUnit.spp, bps, le);
@@ -691,12 +727,14 @@ async function decodeSamples(r: Reader, ifd: Ifd, le: boolean, width: number, he
 }
 
 /** A 1-bit transparency mask (GDAL internal mask), 1 = visible. */
-async function decodeMask(r: Reader, ifd: Ifd, le: boolean, width: number, height: number, signal?: AbortSignal): Promise<Uint8Array | null> {
-  if (num(ifd, T.Compression, le, 1) === 7) return null;
+async function decodeMask(r: Reader, ifd: Ifd, le: boolean, width: number, height: number, signal?: AbortSignal): Promise<Uint8Array> {
+  if (num(ifd, T.ImageWidth, le) !== width || num(ifd, T.ImageLength, le) !== height) throw new GeoTiffError('The image mask is not the size of the image.');
+  checkMask(ifd, le);
   const b = blocksOf(ifd, le, width, height);
-  const out = new Uint8Array(width * height);
   const rowBytes = Math.ceil(b.bw / 8);
   const blocks = b.tiled ? b.across * Math.ceil(height / b.bh) : Math.ceil(height / b.bh);
+  if (b.offsets.length < blocks || b.counts.length < blocks) throw new GeoTiffError('The image mask block table is shorter than the mask.');
+  const out = new Uint8Array(width * height);
   for (let k = 0; k < blocks; k++) {
     signal?.throwIfAborted();
     const bx = b.tiled ? (k % b.across) * b.bw : 0;
@@ -798,7 +836,7 @@ export async function decodeGeoTiff(blob: Blob, info: GeoTiffInfo, opts: DecodeO
   const mask = all.find((m) => (m.kind === 'mask' || m.kind === 'overview-mask') && m.width === img.width && m.height === img.height);
   if (mask) {
     const bits = await decodeMask(r, mask.ifd, le, img.width, img.height, opts.signal);
-    if (bits) for (let i = 0; i < n; i++) if (!bits[i]) rgba[i * 4 + 3] = 0;
+    for (let i = 0; i < n; i++) if (!bits[i]) rgba[i * 4 + 3] = 0;
   }
   const t = info.transform;
   const sx = info.width / img.width;

@@ -49,11 +49,12 @@ import json
 import os
 import struct
 import sys
-import xml.etree.ElementTree as ET
 from collections import deque
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_DIR = os.path.join(HERE, '..', 'fixture')
+sys.path.insert(0, os.path.join(HERE, '..', '..', 'oracle_common'))
+from geotiff_ifd import gdal_metadata  # noqa: E402
 
 TYPE_SIZE = {1: 1, 2: 1, 3: 2, 4: 4, 12: 8}
 TYPE_FMT = {1: 'B', 3: 'H', 4: 'I', 12: 'd'}
@@ -152,7 +153,7 @@ def check_layout(t, cols, rows, check):
 
 
 def check_band_metadata(t, exp, check):
-    meta = ET.fromstring(t[42112])
+    meta = gdal_metadata(t.get(42112))
     names, units = {}, {}
     for item in meta.findall('Item'):
         sample = int(item.get('sample'))
