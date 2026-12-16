@@ -82,7 +82,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     h.row.setState({ placed: true, reason: null, visible: h.visible, opacity: h.opacity });
   };
 
-  /** Request generation. Each open and each remove moves it on; an open whose generation is no longer current stops at its next step. */
+  /** Request generation. Each open and each remove moves it on; an open whose generation is not current stops at its next step. */
   let generation = 0;
 
   const clear = (): void => {
