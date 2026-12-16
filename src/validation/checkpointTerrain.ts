@@ -17,9 +17,12 @@
  * Only checkpoints whose usage is `independent` enter the accuracy figures.
  * Control, registration, tuning and hand-corrected points are listed with their
  * differences but kept out, and a point with no readable usage is kept out too.
+ * An independent checkpoint whose ID appears on any other line of the file
+ * gives no accuracy figure: listed with another usage it is not independent,
+ * and listed twice it may be counted twice.
  */
 
-import { checkpointAccuracy, referenceUncertaintyFromValue, type CheckpointResult, type ReferenceUncertaintyMeaning } from './checkpointAccuracy';
+import { checkpointAccuracy, referenceUncertaintyFromValue, type CheckpointResult, type CheckpointUsage, type ReferenceUncertaintyMeaning } from './checkpointAccuracy';
 import type { CheckpointRow } from './checkpointCsv';
 
 /** The parts of a displayed terrain grid the sampler reads. */
@@ -118,15 +121,32 @@ export function summariseCheckpoints(
   const inside = samples.filter((s) => s.status === 'returned' || s.status === 'nodata');
   const eligible = inside.filter((s) => s.eligible);
   const returned = eligible.filter((s) => s.status === 'returned');
+  // Every other line of the file that names a returned checkpoint's ID goes in
+  // with the usage it states, whatever its status, so the leakage, usage and
+  // duplicate-ID rules of checkpointAccuracy see the whole file. These lines
+  // carry no height; those rules refuse before any height is read.
+  const returnedIds = new Set(returned.map((s) => s.row.id));
+  const inFigure = new Set<CheckpointSample>(returned);
+  const sameId = samples.filter((s) => !inFigure.has(s) && returnedIds.has(s.row.id));
   const accuracy = checkpointAccuracy(
-    returned.map((s) => ({
-      id: s.row.id,
-      measured: s.terrainZ!,
-      reference: s.row.z,
-      usage: 'independent' as const,
-      ...(s.row.stratum ? { stratum: s.row.stratum } : {}),
-      referenceUncertainty: s.row.sigma === null ? null : referenceUncertaintyFromValue(s.row.sigma, sigmaMeaning, 'checkpoint file'),
-    })),
+    [
+      ...returned.map((s) => ({
+        id: s.row.id,
+        measured: s.terrainZ!,
+        reference: s.row.z,
+        usage: 'independent' as const,
+        ...(s.row.stratum ? { stratum: s.row.stratum } : {}),
+        referenceUncertainty: s.row.sigma === null ? null : referenceUncertaintyFromValue(s.row.sigma, sigmaMeaning, 'checkpoint file'),
+      })),
+      ...sameId.map((s) => ({
+        id: s.row.id,
+        measured: NaN,
+        reference: s.row.z,
+        // An unreadable usage goes in as written, so it is refused as unknown.
+        usage: (s.row.usage ?? s.row.usageText) as CheckpointUsage,
+        referenceUncertainty: null,
+      })),
+    ],
     { minSample: CHECKPOINT_MIN_SAMPLE, minStratumSample: CHECKPOINT_MIN_SAMPLE },
   );
   return {

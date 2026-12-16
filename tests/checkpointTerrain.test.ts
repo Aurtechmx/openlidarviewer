@@ -137,6 +137,59 @@ describe('checkpoints against the terrain grid', () => {
   });
 });
 
+/** 22 returned independent checkpoints p0..p21, every difference +0.5, as CSV lines. */
+function independentLines(): string[] {
+  const out: string[] = [];
+  for (let k = 0, made = 0; made < 22; k++) {
+    const c = k % 4, r = Math.floor(k / 4) % 3;
+    if (c === 2 && r === 1) continue;
+    out.push(`p${made},${500010.5 + c},${4100020.5 + r},${100 + r * 10 + c - 0.5},independent`);
+    made++;
+  }
+  return out;
+}
+const summariseText = (text: string) => {
+  const t = table(text);
+  const samples = sampleCheckpoints(grid(), ORIGIN, mapCheckpointRows(t, guessCheckpointColumns(t.header), null), null);
+  return summariseCheckpoints(samples, null, 'standard-deviation');
+};
+
+describe('checkpoint IDs that repeat across the file', () => {
+  const head = 'id,x,y,z,usage';
+
+  it('reports a figure for distinct IDs, control points included', () => {
+    const sum = summariseText([head, ...independentLines(), 'g1,500010.5,4100020.5,99,control'].join('\n'));
+    expect(sum.accuracy.status).toBe('reported');
+  });
+
+  it('gives no figure when an independent checkpoint ID is also listed as control', () => {
+    const sum = summariseText([head, ...independentLines(), 'p3,500010.5,4100020.5,99,control'].join('\n'));
+    expect(sum.accuracy).toMatchObject({ status: 'refused', reason: 'leakage', offendingIds: ['p3'] });
+  });
+
+  it('gives no figure when the control record of an independent ID cannot be read', () => {
+    const sum = summariseText([head, ...independentLines(), 'p3,500010.5,4100020.5,x,control'].join('\n'));
+    expect(sum.accuracy).toMatchObject({ status: 'refused', reason: 'leakage', offendingIds: ['p3'] });
+  });
+
+  it('gives no figure when an independent checkpoint ID also has a usage that cannot be read', () => {
+    const sum = summariseText([head, ...independentLines(), 'p3,500010.5,4100020.5,99,mystery'].join('\n'));
+    expect(sum.accuracy).toMatchObject({ status: 'refused', reason: 'unknown-usage', offendingIds: ['p3'] });
+  });
+
+  it('gives no figure when an independent checkpoint ID repeats with both copies on the terrain', () => {
+    const sum = summariseText([head, ...independentLines(), 'p3,500010.5,4100020.5,99,independent'].join('\n'));
+    expect(sum.accuracy).toMatchObject({ status: 'refused', reason: 'duplicate-id', offendingIds: ['p3'] });
+  });
+
+  it('gives no figure when an independent checkpoint ID repeats over a cell with no height or outside the terrain', () => {
+    for (const extra of ['p3,500012.5,4100021.5,100,independent', 'p3,500020.5,4100021.5,100,independent']) {
+      const sum = summariseText([head, ...independentLines(), extra].join('\n'));
+      expect(sum.accuracy, extra).toMatchObject({ status: 'refused', reason: 'duplicate-id', offendingIds: ['p3'] });
+    }
+  });
+});
+
 describe('regression against the published checkpoint protocols', () => {
   const MARSH = resolve(__dirname, '../validation/terrain-field');
   const ground = resolve(MARSH, 'crops/marsh-island__ground.f32');
