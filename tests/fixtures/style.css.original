@@ -3032,6 +3032,8 @@ body:has(.olv-measure-bar:not(.olv-hidden)) .olv-toast.is-finishing { visibility
   .olv-touch-hint.olv-first-hint .olv-touch-hint-x:hover { color: var(--text); }
 }
 @media (prefers-reduced-motion: reduce) { .olv-touch-hint.olv-first-hint { transition: none; } }
+/* While a transient card waits for its turn (transientLane.ts) it is not shown. */
+.olv-lane-wait { display: none !important; }
 .olv-nav-prompt-sub { font-size: var(--text-sm); line-height: var(--leading-body); color: var(--text-faint); font-variant-numeric: tabular-nums; }
 
 @keyframes olv-prompt-breathe {
@@ -13075,15 +13077,14 @@ body.olv-cvd .olv-layerhealth-report-line[data-status="warn"] { color: #e69f00; 
      so the current panel (Layers / Properties / Scan) matches the accent. */
   /* Compact, evenly-spaced pill tabs: tighter min-height (tap area held at
      >= 40px), a smoother ease-out, and a lighter resting weight. */
-  /* The tab row is typeset like the tool dock: the same 9px label, uppercase
-     with tracking so it reads as a control rather than body text, on a slim
-     row. The active tab is a cyan label over a hairline underline instead of a
-     raised chip, so the whole strip reads as one refined surface. */
+  /* The tab labels are 12 px (--text-sm) on a slim row. The active tab is a
+     cyan label over a hairline underline instead of a raised chip, so the
+     whole strip reads as one surface. */
   .olv-msheet-tabs { gap: 2px; padding: var(--m-tabs-pad); border-radius: 10px; }
   .olv-msheet-tab {
     min-height: var(--m-tab-h);
     border-radius: 8px;
-    font-size: var(--text-micro);
+    font-size: var(--text-sm);
     font-weight: 600;
     letter-spacing: 0.1em;
     text-transform: uppercase;
@@ -13898,8 +13899,6 @@ body.olv-cvd .olv-layerhealth-report-line[data-status="warn"] { color: #e69f00; 
   .olv-pc-row:nth-child(n + 4) { display: none; }
   .olv-pc-value { font-size: var(--text-xs); text-align: left; }
   .olv-pc-countdown { margin-top: var(--space-sm); }
-  /* While a transient card waits for its turn (transientLane.ts) it is not shown. */
-  .olv-lane-wait { display: none !important; }
   /* The recovery notice shows one line, its direct action and Review; Review
      opens the full text and every choice (recoveryController.ts). */
   .olv-recovery-notice.has-compact:not(.is-expanded) > .olv-recovery-full { display: none; }
@@ -14126,8 +14125,7 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
 }
 .olv-lt-dot svg { width: 46%; height: 46%; stroke-width: 2.4; }
 /* Done: filled, with a tick. */
-.olv-lt-dot.is-done,
-.olv-lt-tab.is-lit > .olv-lt-dot {
+.olv-lt-dot.is-done {
   border-color: transparent;
   background-image: linear-gradient(135deg, var(--accent), var(--teal));
   color: var(--on-accent);
@@ -14248,10 +14246,9 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
    the tab's left edge to its dot, one from its dot to its right edge. The
    tabs sit edge to edge (no gap), so the halves of two neighbours meet at the
    tab boundary and the line holds whatever width each tab takes. The halves
-   stay inside the tab, so a tab never reports overflow. The tabs before the current one (`is-lit`)
-   are filled and the line up to the current tab is lit; the current tab has
-   a steady double ring. A tab off the track (`is-off-track`) has a dot and no
-   line. */
+   stay inside the tab, so a tab never reports overflow. The line and the
+   other dots stay plain; the current tab has a steady double ring and a
+   heavier label. A tab off the track (`is-off-track`) has a dot and no line. */
 .olv-lt-tabs { gap: 0; }
 .olv-lt-tab {
   --lt-tab-dot: 28px;
@@ -14283,17 +14280,6 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
 }
 .olv-lt-tab.is-track-start > .olv-lt-dot::before,
 .olv-lt-tab.is-track-end > .olv-lt-dot::after { content: none; }
-/* Lit: the half after a finished tab's dot, and the half leading into a
-   finished or the current tab's dot. Together one blue to teal line. */
-.olv-lt-tab.is-lit > .olv-lt-dot::after {
-  background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent), var(--teal)));
-  box-shadow: 0 0 8px var(--lt-glow);
-}
-.olv-lt-tab.is-lit > .olv-lt-dot::before,
-.olv-lt-tab.is-active > .olv-lt-dot::before {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent), var(--teal)), var(--teal));
-  box-shadow: 0 0 8px var(--lt-glow);
-}
 
 /* The desktop workspace tab strip (73-desktop-workspace.css) as the track. */
 .olv-left-panels.olv-ws-ready .olv-ws-tabs.olv-lt-tabs {
@@ -14310,7 +14296,6 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
   text-transform: none;
 }
 .olv-ws-tab.olv-lt-tab:hover { background: var(--hover-wash); }
-.olv-ws-tab.olv-lt-tab.is-lit { color: var(--ice); }
 .olv-ws-tab.olv-lt-tab.is-active,
 .olv-ws-tab.olv-lt-tab.is-active:hover {
   color: var(--text);
@@ -14336,7 +14321,6 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
     letter-spacing: 0;
     text-transform: none;
   }
-  .olv-msheet-tab.olv-lt-tab.is-lit { color: var(--ice); }
   .olv-msheet-tab.olv-lt-tab.is-active { color: var(--text); }
   .olv-msheet-tab.olv-lt-tab.is-active::before { content: none; }
 }
@@ -15972,7 +15956,6 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
   cursor: not-allowed;
   box-shadow: none;
 }
-.olv-export-panel .olv-export-btn.olv-lt-beam.is-wide { width: 100%; }
 /* A panel hides its export with the hidden attribute once it has nothing left
    to save; the display set above must not bring it back. */
 :is(
@@ -16106,10 +16089,58 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
 .olv-export-rail .olv-export-summary { padding-top: var(--space-xs); }
 /* Export while the CRS step is incomplete: still focusable, so it can name the
    reason, but it reads as unavailable like a disabled button. */
-.olv-export-rail .olv-export-btn[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+.olv-export-panel .olv-export-btn[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 .olv-export-rail .olv-export-summary-note { margin: 0; }
 .olv-export-rail .olv-export-summary-note.is-warn { color: var(--lt-note-ink); }
-.olv-export-rail .olv-export-status { margin: 0; }
+
+/* The export footer (ExportPanel.ts): the selected format and the points it
+   writes, the Export button, then the run's status. It follows the rail and
+   sticks to the bottom of the scroll area (.olv-ws-body on a desktop,
+   .olv-msheet-body on a phone) until the export step is in view; then it rests
+   under that step, so nothing is left covered at the end of the rail. Its
+   content lines up with the export step's, after the 24 px dot. */
+.olv-export-go-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--space-xs) var(--space-lg);
+  padding: var(--space-md) 0 var(--space-md) calc(24px + var(--space-lg));
+  background: var(--panel);
+  border-top: 0.5px solid var(--hairline);
+}
+.olv-export-go-scope {
+  flex: 1 1 6em;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.olv-export-go-scope:empty { display: none; }
+.olv-export-go-scope.is-blocked { color: var(--lt-note-ink); }
+.olv-export-go-bar > .olv-lt-beam { flex: 0 0 auto; align-self: center; }
+/* On a phone the sheet body has bottom padding; the footer covers it, so no
+   setting shows through below the footer. */
+.olv-msheet-body .olv-export-go-bar {
+  bottom: calc(-1 * var(--space-md));
+  padding-bottom: calc(2 * var(--space-md));
+}
+.olv-export-go-bar > .olv-export-status { flex: 1 0 100%; margin: 0; }
+/* Before the first run the status holds only its description: kept for
+   assistive tech, not drawn. */
+.olv-export-go-bar > .olv-export-status:not(.is-info, .is-warn, .is-error) {
+  position: absolute;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* A setting that takes keyboard focus scrolls into view above the footer. */
+:is(.olv-ws-body, .olv-msheet-body):has(.olv-ws-mode.is-active .olv-export-panel:not(.olv-collapsed) .olv-export-go-bar) {
+  scroll-padding-bottom: 88px;
+}
 
 /* Products and the other files: quiet rows and chips, never a second fill.
    The unseen border is for forced colours, as on the quiet button. */
@@ -17939,8 +17970,7 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
     background: Canvas;
     color: CanvasText;
   }
-  .olv-lt-dot.is-done,
-  .olv-lt-tab.is-lit > .olv-lt-dot {
+  .olv-lt-dot.is-done {
     border-color: Highlight;
     background: Highlight;
     color: HighlightText;
@@ -17956,10 +17986,7 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
   .olv-lt-line,
   .olv-lt-tab > .olv-lt-dot::before,
   .olv-lt-tab > .olv-lt-dot::after { background: GrayText; }
-  .olv-lt-line.is-lit,
-  .olv-lt-tab.is-lit > .olv-lt-dot::before,
-  .olv-lt-tab.is-lit > .olv-lt-dot::after,
-  .olv-lt-tab.is-active > .olv-lt-dot::before {
+  .olv-lt-line.is-lit {
     background: Highlight;
     outline: 1px solid Highlight;
   }

@@ -475,9 +475,12 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
     }
     root.classList.add('olv-visible');
     const shown = root;
-    // On a phone the toast waits its turn behind another transient card, and
-    // its timer starts only once it is on screen (transientLane.ts).
-    appTransientLane().claim(shown, () => {
+    // One transient card at a time, and the toast's timer starts only once it
+    // is on screen (transientLane.ts). On a phone a passive notice waits its
+    // turn; on a larger screen the toast takes the front from the first-use
+    // hint, which returns after it.
+    const lane = appTransientLane();
+    lane.claim(shown, () => {
       if (timer !== null) clearTimeout(timer);
       liftAboveNavbar(shown);
       timer = setTimeout(() => {
@@ -487,7 +490,8 @@ export function createToastHost(host: () => HTMLElement = () => document.body): 
     }, {
       // A tool hint the user asked for takes the front; a passive notice
       // waits its turn.
-      first,
+      first: first || !lane.active(),
+      allLayouts: true,
       // Sent back behind the Project card: the timer stops, so the toast is
       // not dropped while it waits, and restarts when it returns.
       onBack: () => {

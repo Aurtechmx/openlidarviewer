@@ -136,15 +136,19 @@ describe('buildTablist', () => {
       expect(tabOf(tl, 'data').hasClass('is-off-track')).toBe(false);
     });
 
-    it('sync() lights the tabs before the current one and no others', async () => {
+    it('sync() marks the current tab only; the tabs before it stay plain', async () => {
       const tl = await makeTrack();
-      const lit = (): boolean[] => (['data', 'work', 'analyse', 'view'] as const).map((id) => tabOf(tl, id).hasClass('is-lit'));
+      const ids = ['data', 'work', 'analyse', 'view'] as const;
+      const lit = (): boolean[] => ids.map((id) => tabOf(tl, id).hasClass('is-lit'));
+      const active = (): boolean[] => ids.map((id) => tabOf(tl, id).hasClass('is-active'));
       tl.sync('analyse');
-      expect(lit()).toEqual([true, true, false, false]);
+      expect(lit()).toEqual([false, false, false, false]);
+      expect(active()).toEqual([false, false, true, false]);
       tl.sync('data');
       expect(lit()).toEqual([false, false, false, false]);
       tl.sync('work');
-      expect(lit()).toEqual([true, false, false, false]);
+      expect(lit()).toEqual([false, false, false, false]);
+      expect(active()).toEqual([false, true, false, false]);
     });
 
     it('lights nothing while a tab off the track is current', async () => {

@@ -452,6 +452,16 @@ export class ExportPanel {
   private readonly _crsExtra: HTMLElement;
   private readonly _crsLocalNote: HTMLElement;
   private readonly _exportBtn: HTMLButtonElement;
+  /**
+   * The footer that sticks to the bottom of the panel's scroll area: the
+   * selected format and the points it writes (or why Export is unavailable),
+   * the Export button, the run's status and its Cancel.
+   */
+  private readonly _goBar: HTMLElement;
+  /** The footer's line; a visual echo of the summary, hidden from assistive tech. */
+  private readonly _goScope: HTMLElement;
+  /** What the footer line says while Export is available. */
+  private _goScopeText = '';
   private readonly _status: HTMLElement;
   private readonly _fullResRow: HTMLElement;
   private readonly _gzipRow: HTMLElement;
@@ -542,7 +552,7 @@ export class ExportPanel {
    */
   private _rotateYUp = false;
   private readonly _axisRow: HTMLElement;
-  /** Every warning of the last export, under the status line. */
+  /** Every warning of the last export, in the export step. */
   private readonly _notes: HTMLElement;
   /**
    * The LAS 1.2 class-wrap preview, fetched on first use because it names
@@ -634,7 +644,7 @@ export class ExportPanel {
     this._summaryNote = el('p', { className: 'olv-export-summary-note olv-hidden', text: '' });
     this._summaryNote.id = 'olv-export-summary-note';
     this._exportBtn = el('button', {
-      className: 'olv-bc-convert olv-export-btn olv-lt-beam is-wide', type: 'button', text: 'Export',
+      className: 'olv-bc-convert olv-export-btn olv-lt-beam', type: 'button', text: 'Export',
       title: EXPORT_BUTTON_TOOLTIP,
     }) as HTMLButtonElement;
     this._exportBtn.addEventListener('click', () => void this._export());
@@ -645,6 +655,9 @@ export class ExportPanel {
     // Announce the outcome when it appears; the warnings list sits under it.
     this._status.setAttribute('role', 'status');
     this._cropCancel.addEventListener('click', () => this._cropAbort?.abort());
+    this._goScope = el('p', { className: 'olv-export-go-scope', text: '' });
+    this._goScope.setAttribute('aria-hidden', 'true');
+    this._goBar = el('div', { className: 'olv-export-go-bar' }, [this._goScope, this._exportBtn, this._status, this._cropCancel]);
     // The collapsed "Products" lane — derived artifacts (measurements today;
     // rasters / report / session to follow) kept out of the primary save flow.
     this._products = el('div', { className: 'olv-export-products' });
@@ -668,9 +681,11 @@ export class ExportPanel {
         ...this._legacy.rows,
         this._spectralRow,
       ],
-      go: [this._summary, this._summaryNote, this._exportBtn, this._status, this._cropCancel, this._notes],
+      go: [this._summary, this._summaryNote, this._notes],
     });
-    body.append(this._rail.element, this._products);
+    // The footer follows the rail, so it sticks to the bottom of the scroll
+    // area until the export step is in view and then rests under it.
+    body.append(this._rail.element, this._goBar, this._products);
 
     // The Output Center's deliverables — point-cloud formats, image export, PDF
     // report — moved here from the Inspector so every export lives in one place.
@@ -1183,10 +1198,12 @@ export class ExportPanel {
     // preview does; a tick from another format or scan is cleared here.
     this._legacy.render(this._optInKey(), { writesClasses: legacyClasses, wrapPreviewed: legacyClassWrap != null });
     const rereads = this._renderSpectralRow(info?.spectral, info?.acquisitionNotHeld);
+    const formatLabel = CONVERT_FORMATS[this._format].label;
     if (!info) {
       this._summary.textContent = '';
       this._summaryNote.textContent = '';
       this._summaryNote.classList.add('olv-hidden');
+      this._goScopeText = '';
       this._syncExportButton(null);
       return;
     }
@@ -1197,6 +1214,7 @@ export class ExportPanel {
       this._summary.replaceChildren(el('span', { className: 'olv-export-summary-line', text: refusal }));
       this._summaryNote.textContent = '';
       this._summaryNote.className = 'olv-export-summary-note olv-hidden';
+      this._goScopeText = formatLabel;
       this._syncExportButton(refusal);
       return;
     }
@@ -1260,6 +1278,7 @@ export class ExportPanel {
     this._summary.replaceChildren(...[...lines, ...unconfirmed].map((text) => el('span', { className: 'olv-export-summary-line', text })));
     // Nothing to write while the clip keeps no points; a run in progress keeps its own lock.
     this._clipEmpty = s.clipKeepsNone;
+    this._goScopeText = lines.length > 0 ? `${formatLabel} · ${lines[0]}` : formatLabel;
     this._syncExportButton(crsBlock, rereads);
     this._summary.className = SUMMARY_CLASS;
     this._summaryNote.textContent = note ? note.message : '';
@@ -1280,9 +1299,13 @@ export class ExportPanel {
     btn.disabled = this._busy || this._clipEmpty;
     const blocked = crsBlock !== null && !this._busy && !this._clipEmpty;
     btn.setAttribute('aria-disabled', String(blocked));
-    btn.title = this._clipEmpty
+    const reason = this._clipEmpty
       ? 'The clip keeps no points. Move or resize the clip box, or turn the clip off.'
-      : blocked ? crsBlock : rereads ? `${EXPORT_BUTTON_TOOLTIP} ${SOURCE_REREAD_NOTE}` : EXPORT_BUTTON_TOOLTIP;
+      : blocked ? crsBlock : null;
+    btn.title = reason ?? (rereads ? `${EXPORT_BUTTON_TOOLTIP} ${SOURCE_REREAD_NOTE}` : EXPORT_BUTTON_TOOLTIP);
+    // The footer line gives the reason while Export is unavailable.
+    this._goScope.textContent = reason ?? this._goScopeText;
+    this._goScope.classList.toggle('is-blocked', reason !== null);
   }
 
   /**

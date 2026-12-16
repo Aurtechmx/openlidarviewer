@@ -64,6 +64,30 @@ describe('transient lane', () => {
     expect(onB).toHaveBeenCalledTimes(1);
     expect(lane.front()).toBeNull();
   });
+  it('off the phone layout an allLayouts card queues behind another allLayouts card', () => {
+    const lane = createTransientLane(() => false);
+    const hint = card(), toast = card();
+    const onToast = vi.fn();
+    lane.claim(hint, undefined, { allLayouts: true });
+    lane.claim(toast, onToast, { allLayouts: true });
+    expect(lane.front()).toBe(hint);
+    expect([waiting(hint), waiting(toast)]).toEqual([false, true]);
+    expect(onToast).not.toHaveBeenCalled();
+    lane.release(hint);
+    expect(lane.front()).toBe(toast);
+    expect(waiting(toast)).toBe(false);
+    expect(onToast).toHaveBeenCalledTimes(1);
+  });
+  it('off the phone layout a card without allLayouts never joins the queue', () => {
+    const lane = createTransientLane(() => false);
+    const hint = card(), project = card();
+    const onProject = vi.fn();
+    lane.claim(hint, undefined, { allLayouts: true });
+    lane.claim(project, onProject);
+    expect(lane.front()).toBe(hint);
+    expect(waiting(project)).toBe(false);
+    expect(onProject).toHaveBeenCalledTimes(1);
+  });
   it('a first claim takes the front and the card it displaced returns after it', () => {
     const lane = createTransientLane(() => true);
     const toast = card(), project = card();
