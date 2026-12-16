@@ -15971,7 +15971,6 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
   cursor: not-allowed;
   box-shadow: none;
 }
-.olv-export-panel .olv-export-btn.olv-lt-beam.is-wide { width: 100%; }
 /* A panel hides its export with the hidden attribute once it has nothing left
    to save; the display set above must not bring it back. */
 :is(
@@ -16105,10 +16104,58 @@ body:has(.olv-ati:not(.olv-hidden)) :is(.olv-measure-badge, .olv-anno-hint-badge
 .olv-export-rail .olv-export-summary { padding-top: var(--space-xs); }
 /* Export while the CRS step is incomplete: still focusable, so it can name the
    reason, but it reads as unavailable like a disabled button. */
-.olv-export-rail .olv-export-btn[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
+.olv-export-panel .olv-export-btn[aria-disabled='true'] { opacity: 0.4; cursor: not-allowed; box-shadow: none; }
 .olv-export-rail .olv-export-summary-note { margin: 0; }
 .olv-export-rail .olv-export-summary-note.is-warn { color: var(--lt-note-ink); }
-.olv-export-rail .olv-export-status { margin: 0; }
+
+/* The export footer (ExportPanel.ts): the selected format and the points it
+   writes, the Export button, then the run's status. It follows the rail and
+   sticks to the bottom of the scroll area (.olv-ws-body on a desktop,
+   .olv-msheet-body on a phone) until the export step is in view; then it rests
+   under that step, so nothing is left covered at the end of the rail. Its
+   content lines up with the export step's, after the 24 px dot. */
+.olv-export-go-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex; flex-wrap: wrap; align-items: center;
+  gap: var(--space-xs) var(--space-lg);
+  padding: var(--space-md) 0 var(--space-md) calc(24px + var(--space-lg));
+  background: var(--panel);
+  border-top: 0.5px solid var(--hairline);
+}
+.olv-export-go-scope {
+  flex: 1 1 6em;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.35;
+  color: var(--text-dim);
+  overflow-wrap: anywhere;
+}
+.olv-export-go-scope:empty { display: none; }
+.olv-export-go-scope.is-blocked { color: var(--lt-note-ink); }
+.olv-export-go-bar > .olv-lt-beam { flex: 0 0 auto; align-self: center; }
+/* On a phone the sheet body has bottom padding; the footer covers it, so no
+   setting shows through below the footer. */
+.olv-msheet-body .olv-export-go-bar {
+  bottom: calc(-1 * var(--space-md));
+  padding-bottom: calc(2 * var(--space-md));
+}
+.olv-export-go-bar > .olv-export-status { flex: 1 0 100%; margin: 0; }
+/* Before the first run the status holds only its description: kept for
+   assistive tech, not drawn. */
+.olv-export-go-bar > .olv-export-status:not(.is-info, .is-warn, .is-error) {
+  position: absolute;
+  width: 1px; height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* A setting that takes keyboard focus scrolls into view above the footer. */
+:is(.olv-ws-body, .olv-msheet-body):has(.olv-ws-mode.is-active .olv-export-panel:not(.olv-collapsed) .olv-export-go-bar) {
+  scroll-padding-bottom: 88px;
+}
 
 /* Products and the other files: quiet rows and chips, never a second fill.
    The unseen border is for forced colours, as on the quiet button. */

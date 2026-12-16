@@ -27,7 +27,7 @@ export interface ExportRailParts {
   readonly check: Part;
   readonly format: Part;
   readonly options: Part;
-  /** The summary line, the export button and what the last export said. */
+  /** The summary, its caveat and the warnings of the last export. */
   readonly go: Part;
 }
 
