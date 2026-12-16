@@ -82,28 +82,42 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     h.row.setState({ placed: true, reason: null, visible: h.visible, opacity: h.opacity });
   };
 
-  const remove = (): void => {
+  /** Request generation. Each open and each remove moves it on; an open whose generation is no longer current stops at its next step. */
+  let generation = 0;
+
+  const clear = (): void => {
     if (!held) return;
     held.overlay.dispose();
     held.row.element.remove();
     held = null;
   };
 
+  const remove = (): void => {
+    generation++;
+    clear();
+  };
+
   return {
     async open(file, opacity = 1) {
+      const request = ++generation;
+      const stale = (): boolean => request !== generation;
       let info: GeoTiffInfo;
       try {
         info = await readGeoTiffInfo(file);
       } catch (e) {
+        if (stale()) return;
         deps.toast(e instanceof GeoTiffError ? `${file.name}: ${e.message}` : `${file.name} could not be read as a GeoTIFF.`);
         return;
       }
+      if (stale()) return;
       const first = placeImage(info.transform, info.width, info.height, info.crs, deps.scanFrame());
       if (!first.ok) {
         try {
           const preview = await decodeGeoTiff(file, info, { maxPixels: PREVIEW_MAX_PIXELS });
+          if (stale()) return;
           openImagePreview(file.name, preview, first.reason);
         } catch (e) {
+          if (stale()) return;
           deps.toast(`${file.name}: ${first.reason} ${e instanceof GeoTiffError ? e.message : ''}`.trim());
         }
         return;
@@ -112,11 +126,14 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
       try {
         image = await decodeGeoTiff(file, info, { maxPixels: IMAGE_LAYER_MAX_PIXELS, maxSide: IMAGE_LAYER_MAX_SIDE });
       } catch (e) {
+        if (stale()) return;
         deps.toast(e instanceof GeoTiffError ? `${file.name}: ${e.message}` : `${file.name} could not be decoded.`);
         return;
       }
-      remove();
+      if (stale()) return;
+      clear();
       const { ImageLayerOverlay } = await deps.loadOverlay();
+      if (stale()) return;
       const overlay = new ImageLayerOverlay(deps.overlayHost());
       const reduced = image.width < info.width;
       const row = buildImageLayerRow({

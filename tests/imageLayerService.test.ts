@@ -139,3 +139,84 @@ describe('image layer service', () => {
     expect(toasts[0]).toMatch(/^broken\.tif: /);
   });
 });
+
+describe('image layer service with overlapping requests', () => {
+  const frame: ScanFrame = { crs: crs(32612), sourceOrigin: [500000, 4100000, 100], layerOffset: [0, 0, 0], upAxis: 'z', sceneMinZ: 0, sceneMaxZ: 10 };
+  type FakeOverlay = { show: ReturnType<typeof vi.fn>; setVisible: ReturnType<typeof vi.fn>; setOpacity: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
+  let overlays: FakeOverlay[];
+  let slot: unknown[];
+  let loads: Array<() => void>;
+  const service = () =>
+    createImageLayerService({
+      overlayHost: () => ({ add: () => undefined, remove: () => undefined, requestFrame: () => undefined }) as never,
+      loadOverlay: () =>
+        new Promise((resolve) => {
+          loads.push(() =>
+            resolve({
+              ImageLayerOverlay: function () {
+                const o = { show: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), dispose: vi.fn() };
+                overlays.push(o);
+                return o;
+              } as never,
+            }),
+          );
+        }),
+      scanFrame: () => frame,
+      slot: () => ({ append: (el: unknown) => slot.push(el) }) as never,
+      frameBox: () => undefined,
+      toast: () => undefined,
+    });
+  const settle = async (): Promise<void> => {
+    for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
+  };
+  const live = (): FakeOverlay[] => overlays.filter((o) => o.dispose.mock.calls.length === 0);
+
+  beforeEach(() => {
+    rows.length = 0;
+    previews.length = 0;
+    overlays = [];
+    slot = [];
+    loads = [];
+  });
+
+  it('keeps only the later of two overlapping opens', async () => {
+    const s = service();
+    const a = s.open(tinyGeoTiff(32612) as File);
+    const b = s.open(tinyGeoTiff(32612) as File);
+    await settle();
+    for (const go of loads) go();
+    await Promise.all([a, b]);
+    expect(slot).toHaveLength(1);
+    expect(rows.filter((r) => !r.removed)).toHaveLength(1);
+    expect(live()).toHaveLength(1);
+    s.remove();
+    expect(live()).toHaveLength(0);
+    expect(rows.filter((r) => !r.removed)).toHaveLength(0);
+  });
+
+  it('leaves nothing behind when removed while the open is still loading', async () => {
+    const s = service();
+    const a = s.open(tinyGeoTiff(32612) as File);
+    s.remove();
+    await settle();
+    for (const go of loads) go();
+    await a;
+    expect(rows.filter((r) => !r.removed)).toHaveLength(0);
+    expect(slot).toHaveLength(0);
+    expect(live()).toHaveLength(0);
+    expect(s.current()).toBeNull();
+  });
+
+  it('does not show the preview of a file superseded by a later open', async () => {
+    const s = service();
+    const a = s.open(tinyGeoTiff(32613) as File);
+    const b = s.open(tinyGeoTiff(32612) as File);
+    await settle();
+    for (const go of loads) go();
+    await Promise.all([a, b]);
+    expect(previews).toHaveLength(0);
+    expect(slot).toHaveLength(1);
+    expect(rows.filter((r) => !r.removed)).toHaveLength(1);
+    expect(live()).toHaveLength(1);
+  });
+});
