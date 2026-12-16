@@ -440,7 +440,7 @@ describe('opening a review package', () => {
     await a;
     await settle();
     expect(reads[0]).toHaveLength(1);
-    expect(panels.length).toBe(before + 1);
+    expect(panels).toHaveLength(before + 1);
   });
 
   it('keeps checked files in memory up to the cache budget and reads the rest again on request', async () => {

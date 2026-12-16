@@ -413,8 +413,10 @@ function checkSupported(ifd: Ifd, le: boolean): void {
   checkTileSize(ifd, le, 'image');
 }
 
+const COMPRESSION_NAMES: Readonly<Record<number, string>> = { 6: 'old-style JPEG', 7: 'JPEG', 34887: 'LERC', 50000: 'ZSTD', 50001: 'WebP' };
+
 function compressionName(comp: number): string {
-  return comp === 6 ? 'old-style JPEG' : comp === 7 ? 'JPEG' : comp === 34887 ? 'LERC' : comp === 50000 ? 'ZSTD' : comp === 50001 ? 'WebP' : `method ${comp}`;
+  return COMPRESSION_NAMES[comp] ?? `method ${comp}`;
 }
 
 function checkTileSize(ifd: Ifd, le: boolean, what: 'image' | 'image mask'): void {

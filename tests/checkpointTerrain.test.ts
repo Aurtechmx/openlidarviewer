@@ -162,24 +162,14 @@ describe('checkpoint IDs that repeat across the file', () => {
     expect(sum.accuracy.status).toBe('reported');
   });
 
-  it('gives no figure when an independent checkpoint ID is also listed as control', () => {
-    const sum = summariseText([head, ...independentLines(), 'p3,500010.5,4100020.5,99,control'].join('\n'));
-    expect(sum.accuracy).toMatchObject({ status: 'refused', reason: 'leakage', offendingIds: ['p3'] });
-  });
-
-  it('gives no figure when the control record of an independent ID cannot be read', () => {
-    const sum = summariseText([head, ...independentLines(), 'p3,500010.5,4100020.5,x,control'].join('\n'));
-    expect(sum.accuracy).toMatchObject({ status: 'refused', reason: 'leakage', offendingIds: ['p3'] });
-  });
-
-  it('gives no figure when an independent checkpoint ID also has a usage that cannot be read', () => {
-    const sum = summariseText([head, ...independentLines(), 'p3,500010.5,4100020.5,99,mystery'].join('\n'));
-    expect(sum.accuracy).toMatchObject({ status: 'refused', reason: 'unknown-usage', offendingIds: ['p3'] });
-  });
-
-  it('gives no figure when an independent checkpoint ID repeats with both copies on the terrain', () => {
-    const sum = summariseText([head, ...independentLines(), 'p3,500010.5,4100020.5,99,independent'].join('\n'));
-    expect(sum.accuracy).toMatchObject({ status: 'refused', reason: 'duplicate-id', offendingIds: ['p3'] });
+  it.each([
+    ['is also listed as control', 'p3,500010.5,4100020.5,99,control', 'leakage'],
+    ['has a control record that cannot be read', 'p3,500010.5,4100020.5,x,control', 'leakage'],
+    ['also has a usage that cannot be read', 'p3,500010.5,4100020.5,99,mystery', 'unknown-usage'],
+    ['repeats with both copies on the terrain', 'p3,500010.5,4100020.5,99,independent', 'duplicate-id'],
+  ])('gives no figure when an independent checkpoint ID %s', (_case, extra, reason) => {
+    const sum = summariseText([head, ...independentLines(), extra].join('\n'));
+    expect(sum.accuracy).toMatchObject({ status: 'refused', reason, offendingIds: ['p3'] });
   });
 
   it('gives no figure when an independent checkpoint ID repeats over a cell with no height or outside the terrain', () => {
