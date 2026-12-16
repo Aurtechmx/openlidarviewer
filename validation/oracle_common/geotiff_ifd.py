@@ -8,9 +8,11 @@ imports OpenLiDARViewer code. Standard library only.
 
 import os
 import struct
+import xml.etree.ElementTree as ET
 
 TYPE_SIZE = {1: 1, 2: 1, 3: 2, 4: 4, 12: 8}
 TYPE_FMT = {1: 'B', 3: 'H', 4: 'I', 12: 'd'}
+MAX_GDAL_METADATA = 65536  # characters; a band table is a few hundred
 
 
 def f32(x):
@@ -39,6 +41,25 @@ def read_ifd(data):
     if struct.unpack_from('<I', data, start + 2 + 12 * n)[0] != 0:
         raise ValueError('more than one IFD')
     return tags
+
+
+def gdal_metadata(text):
+    """Parse tag 42112 (GDAL_METADATA) as a GDALMetadata element.
+
+    GDAL writes plain elements only, so any markup declaration (<!DOCTYPE,
+    <!ENTITY, comments, CDATA) is refused before parsing, and so is text over
+    MAX_GDAL_METADATA characters.
+    """
+    if not isinstance(text, str) or not text:
+        raise ValueError('GDAL metadata tag is missing')
+    if len(text) > MAX_GDAL_METADATA:
+        raise ValueError('GDAL metadata is longer than %d characters' % MAX_GDAL_METADATA)
+    if '<!' in text:
+        raise ValueError('GDAL metadata holds a markup declaration')
+    root = ET.fromstring(text)
+    if root.tag != 'GDALMetadata':
+        raise ValueError('GDAL metadata root is %r, not GDALMetadata' % root.tag)
+    return root
 
 
 def geokeys(directory):
