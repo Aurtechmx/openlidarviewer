@@ -449,9 +449,7 @@ describe('opening a review package', () => {
       const pkg = p as OpenedReviewPackage;
       return { ...pkg, readArtifact: async (path: string) => { reads.push(path); return pkg.readArtifact(path); } };
     };
-    const saved = { ...REVIEW_PANEL_CACHE };
-    REVIEW_PANEL_CACHE.maxTotalBytes = 1;
-    try {
+    await withNoPanelCache(async () => {
       const r = recorder();
       await openReviewPackageFile(await packageFile(), r.shell);
       const session = 'session/review.olvsession';
@@ -460,9 +458,7 @@ describe('opening a review package', () => {
       await settle();
       expect(r.imported).toHaveLength(1);
       expect(reads.filter((x) => x === session)).toHaveLength(2);
-    } finally {
-      Object.assign(REVIEW_PANEL_CACHE, saved);
-    }
+    });
   });
 
   it('stops a scan check whose panel was closed, without opening the scan', async () => {
@@ -505,14 +501,28 @@ describe('opening a review package', () => {
     return () => release();
   };
 
-  it('stores the attachments of imported findings when the panel is replaced during the restore', async () => {
+  /** Opens a package whose second attachment read waits for the returned release. */
+  const openWithHeldAttachment = async () => {
+    const release = holdSecondRead((path) => path.startsWith('attachments/'));
+    const r = recorder();
+    await openReviewPackageFile(await packageFile(), r.shell);
+    return { release, r, p: lastPanel() };
+  };
+
+  /** Runs `fn` with no files kept in the panel's memory, so every use reads the package again. */
+  const withNoPanelCache = async (fn: () => Promise<void>): Promise<void> => {
     const saved = { ...REVIEW_PANEL_CACHE };
     REVIEW_PANEL_CACHE.maxTotalBytes = 1;
     try {
-      const release = holdSecondRead((path) => path.startsWith('attachments/'));
-      const r = recorder();
-      await openReviewPackageFile(await packageFile(), r.shell);
-      const p = lastPanel();
+      await fn();
+    } finally {
+      Object.assign(REVIEW_PANEL_CACHE, saved);
+    }
+  };
+
+  it('stores the attachments of imported findings when the panel is replaced during the restore', async () => {
+    await withNoPanelCache(async () => {
+      const { release, r, p } = await openWithHeldAttachment();
       p.opts.restoreFindings();
       await settle();
       expect(r.imported).toHaveLength(1);
@@ -522,14 +532,10 @@ describe('opening a review package', () => {
       await settle();
       expect(r.stored).toEqual([await sha256OfBytes(photo)]);
       expect(p.restores.map(([s]) => s)).not.toContain('restored');
-    } finally {
-      Object.assign(REVIEW_PANEL_CACHE, saved);
-    }
+    });
   });
 
   it('says a package file that cannot be read again was not read, not that it differs', async () => {
-    const saved = { ...REVIEW_PANEL_CACHE };
-    REVIEW_PANEL_CACHE.maxTotalBytes = 1;
     let reads = 0;
     openOverride.wrap = (p) => {
       const pkg = p as OpenedReviewPackage;
@@ -541,7 +547,7 @@ describe('opening a review package', () => {
             : pkg.readArtifact(path),
       };
     };
-    try {
+    await withNoPanelCache(async () => {
       const r = recorder();
       await openReviewPackageFile(await packageFile(), r.shell);
       const p = lastPanel();
@@ -549,19 +555,12 @@ describe('opening a review package', () => {
       await settle();
       expect(p.restores.at(-1)).toEqual(['failed', 'The packaged session could not be read, so findings cannot be restored: The file changed on disk.']);
       expect(r.imported).toHaveLength(0);
-    } finally {
-      Object.assign(REVIEW_PANEL_CACHE, saved);
-    }
+    });
   });
 
   it('opens no attachment whose read ends after the panel closed', async () => {
-    const saved = { ...REVIEW_PANEL_CACHE };
-    REVIEW_PANEL_CACHE.maxTotalBytes = 1;
-    try {
-      const release = holdSecondRead((path) => path.startsWith('attachments/'));
-      const r = recorder();
-      await openReviewPackageFile(await packageFile(), r.shell);
-      const p = lastPanel();
+    await withNoPanelCache(async () => {
+      const { release, r, p } = await openWithHeldAttachment();
       const att = p.opts.manifest.artifacts.find((a) => a.type === 'attachment')!;
       const before = viewerOpens.length;
       p.opts.openArtifact(att.path);
@@ -571,19 +570,12 @@ describe('opening a review package', () => {
       await settle();
       expect(viewerOpens).toHaveLength(before);
       expect(r.toasts).toEqual([]);
-    } finally {
-      Object.assign(REVIEW_PANEL_CACHE, saved);
-    }
+    });
   });
 
   it('gives no image URL for a read that ends after the panel closed', async () => {
-    const saved = { ...REVIEW_PANEL_CACHE };
-    REVIEW_PANEL_CACHE.maxTotalBytes = 1;
-    try {
-      const release = holdSecondRead((path) => path.startsWith('attachments/'));
-      const r = recorder();
-      await openReviewPackageFile(await packageFile(), r.shell);
-      const p = lastPanel();
+    await withNoPanelCache(async () => {
+      const { release, r, p } = await openWithHeldAttachment();
       const att = p.opts.manifest.artifacts.find((a) => a.type === 'attachment')!;
       const url = p.opts.imageUrl(att.path);
       await settle();
@@ -591,9 +583,7 @@ describe('opening a review package', () => {
       release();
       expect(await url).toBeNull();
       void r;
-    } finally {
-      Object.assign(REVIEW_PANEL_CACHE, saved);
-    }
+    });
   });
 });
 
