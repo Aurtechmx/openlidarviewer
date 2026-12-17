@@ -130,8 +130,6 @@ export interface ComposeReportInputs {
    * nor the builder. Omitted → the section is omitted entirely.
    */
   readonly scanQualityFacts?: ScanQualityFacts;
-  /** Why there are no Scan QA facts, when the caller knows; see `ReportInputs.scanQualityOmitted`. */
-  readonly scanQualityOmitted?: 'streamed';
   /** The terrain analysis figures for the `terrain-summary` section; omitted when absent. */
   readonly terrainSummaryFacts?: TerrainSummaryFacts;
   /**
@@ -182,7 +180,6 @@ export function composeReportInputs(input: ComposeReportInputs): ReportInputs {
     provenance: input.provenance,
     sourceMetadata: input.sourceMetadata,
     scanQuality: input.scanQualityFacts ? scanQualityFromFacts(input.scanQualityFacts) : undefined,
-    ...(!input.scanQualityFacts && input.scanQualityOmitted ? { scanQualityOmitted: input.scanQualityOmitted } : {}),
     ...(input.terrainSummaryFacts ? { terrainSummary: buildTerrainSummary(input.terrainSummaryFacts) } : {}),
     // Synthesised once here so every template that includes the
     // `inspection-summary` section renders the same findings. Pure of the

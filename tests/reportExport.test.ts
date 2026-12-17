@@ -402,17 +402,16 @@ describe('generateReportPdf — the report assembly body', () => {
     expect(inputs.metadata.classScopeNote).toBeUndefined();
   });
 
-  it('tells the Scan QA section why it has no facts on a streamed scan', async () => {
+  it('builds the Scan QA facts on a streamed scan with their streamed basis, and none on a static one', async () => {
     const streamed = makeReportDeps({ streamingCloud, classScopeStamp: '' });
     await generateReportPdf('scan-qa', streamed.deps);
-    const sInputs = streamed.composeReportInputs.mock.calls[0]![0] as { scanQualityFacts?: unknown; scanQualityOmitted?: string };
-    expect(sInputs.scanQualityFacts).toBeUndefined();
-    expect(sInputs.scanQualityOmitted).toBe('streamed');
+    const sInputs = streamed.composeReportInputs.mock.calls[0]![0] as { scanQualityFacts?: { streamed?: unknown } };
+    expect(sInputs.scanQualityFacts?.streamed).toEqual({ loadedPoints: 1200, declaredPoints: 5000, colourFromLoadedTiles: false });
     const local = makeReportDeps({ staticCloud, classScopeStamp: '' });
     await generateReportPdf('scan-qa', local.deps);
-    const lInputs = local.composeReportInputs.mock.calls[0]![0] as { scanQualityFacts?: unknown; scanQualityOmitted?: string };
+    const lInputs = local.composeReportInputs.mock.calls[0]![0] as { scanQualityFacts?: { streamed?: unknown } };
     expect(lInputs.scanQualityFacts).toBeDefined();
-    expect(lInputs.scanQualityOmitted).toBeUndefined();
+    expect(lInputs.scanQualityFacts?.streamed).toBeUndefined();
   });
 
   it('falls back to the default template id when the requested id is unknown', async () => {

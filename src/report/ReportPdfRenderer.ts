@@ -152,10 +152,6 @@ type OnNewPage = (cursor: PageCursor) => PageCursor;
  */
 const SOURCE_METADATA_SECTION_CAP = 120_000;
 
-/** The Scan quality section's one line on a streamed scan, where its facts are not built. */
-export const SCAN_QUALITY_STREAMED_NOTE =
-  'Left out for a streamed scan: this section is built only for a scan opened without streaming.';
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Public entry
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1325,19 +1321,14 @@ function renderScanQuality(
 ): PageCursor {
   const ctx: PageContext = { doc, accent, theme, organisation };
   const q = inputs.scanQuality;
-  if (!q) {
-    if (inputs.scanQualityOmitted !== 'streamed') return cursor;
-    cursor = ensureSpace(cursor, 40, doc, accent, theme, organisation);
-    cursor = drawSectionHeader(cursor, 'Scan quality', accent, bold);
-    cursor = drawBodyLine(cursor, SCAN_QUALITY_STREAMED_NOTE, body, ctx);
-    return { page: cursor.page, y: cursor.y - 8 };
-  }
+  if (!q) return cursor;
   cursor = ensureSpace(cursor, 90, doc, accent, theme, organisation);
   cursor = drawSectionHeader(cursor, 'Scan quality', accent, bold);
   cursor = drawBodyLine(
     cursor,
-    'A summary of what the loaded scan establishes about itself. Every line ' +
-      'below is read off the cloud; the boundary of the report is stated at the end.',
+    q.basisNote ??
+      'A summary of what the loaded scan establishes about itself. Every line ' +
+        'below is read off the cloud; the boundary of the report is stated at the end.',
     body,
     ctx,
   );

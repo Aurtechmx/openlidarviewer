@@ -158,7 +158,10 @@ layers.
 Analyse this area reads a COPC scan only, open alone, in a projected CRS with a
 known length unit and not on Web Mercator. An area that needs more than 100,000
 nodes is refused, and an unreadable node marks the result incomplete. On a
-streamed scan the Scan QA report leaves out its Scan quality section. See
+streamed scan the Scan QA report's Scan quality section is built from what the
+source declares, not from every point. It states how the classification codes
+arose only for a scan opened without streaming, and on a 3D Tiles tileset it
+lists colour only when the loaded tiles carry it. See
 [streaming.md](streaming.md).
 
 #### Storage history

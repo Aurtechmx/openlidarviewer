@@ -60,7 +60,7 @@ import type { Viewer } from '../render/Viewer';
 import type { DropZone } from '../ui/DropZone';
 import type { ScanService } from './ScanService';
 import type { loadReportEngine } from '../lazyChunks';
-import { streamingFormatToken } from '../render/streaming/StreamingSource';
+import { streamingFormatToken, type StreamingSource } from '../render/streaming/StreamingSource';
 import { classificationCoverage } from '../render/class/classificationCoverage';
 import { cloudClassShareBasis, cloudHeldPoints, namesItsPoints, unclassifiedShare } from '../model/classShareBasis';
 import { truncationNote, truncationOf, truncationText, type Truncation } from '../io/truncation';
@@ -602,11 +602,13 @@ export async function generateReportPdf(
   // The Scan QA facts, built from what the loaded cloud proves: the
   // georeferencing verdict from the RESOLVED active CRS (so a user override is
   // honoured, exactly as the stamped CRS row is), how the classification arose,
-  // and which attributes the cloud carries. Built only for a static cloud — a
-  // streaming source carries none of these attribute arrays — so the
-  // `source-quality` section is omitted for a streamed scan rather than guessed.
+  // and which attributes the cloud carries. The same source the rest of the
+  // report describes: a streamed scan's facts come from what its source
+  // declares (see streamedScanQualityFacts).
   let scanQualityFacts: ScanQualityFacts | undefined;
-  if (staticCloud) {
+  if (streamingCloud) {
+    scanQualityFacts = streamedScanQualityFacts(streamingCloud, activeCrsLabel ?? null, activeCrs?.verticalDatum ?? null);
+  } else if (staticCloud) {
     const hasClassification = staticCloud.classification !== undefined;
     scanQualityFacts = {
       crsKnown: activeCrsLabel !== undefined,
@@ -643,7 +645,6 @@ export async function generateReportPdf(
   const terrain = staticCloud ? deps.terrainResult?.() ?? null : null;
   const captured = {
     scanQualityFacts,
-    ...(!scanQualityFacts && streamingCloud ? { scanQualityOmitted: 'streamed' as const } : {}),
     ...(terrain && staticCloud ? { terrainSummaryFacts: terrainSummaryFacts(terrain, staticCloud, deps.terrainAnalysedBasis?.()) } : {}),
     subtitle: metadata.fileName,
     visuals: [],          // user-pre-rendered Studio exports
@@ -771,3 +772,42 @@ export async function runReportExport(templateId: string | null, deps: ReportRun
   }
 }
 
+/**
+ * The Scan QA facts for a streamed scan. A streaming source holds no attribute
+ * arrays for the whole file, so each attribute is read from what the source
+ * declares: RGB, intensity and classification from the colour modes it offers
+ * (a LAS header or `ept.json` schema), GPS time from its own answer. Two
+ * exceptions are left out of the list rather than guessed: GPS time when the
+ * source cannot say, and colour on a 3D Tiles tileset whose loaded tiles carry
+ * none (a tileset states colour per tile). A streamed decode never derives,
+ * clears or edits classes, and how the stored codes arose is not read.
+ */
+function streamedScanQualityFacts(
+  stream: Pick<StreamingSource, 'kind' | 'availableColorModes' | 'hasGpsTime' | 'residentPointCount' | 'sourcePointCount'>,
+  crsName: string | null,
+  datumName: string | null,
+): ScanQualityFacts {
+  const modes = stream.availableColorModes();
+  const tileset = stream.kind === '3dtiles';
+  const rgb = modes.includes('rgb');
+  const hasClassification = modes.includes('classification');
+  return {
+    crsKnown: crsName !== null,
+    datumKnown: datumName !== null,
+    crsName,
+    datumName,
+    hasClassification,
+    classificationDerived: false,
+    attributes: [
+      ...(rgb || !tileset ? [{ name: 'RGB colour', present: rgb }] : []),
+      { name: 'Intensity', present: modes.includes('intensity') },
+      { name: 'Classification', present: hasClassification },
+      ...(stream.hasGpsTime ? [{ name: 'GPS time', present: stream.hasGpsTime() }] : []),
+    ],
+    streamed: {
+      loadedPoints: stream.residentPointCount,
+      declaredPoints: stream.sourcePointCount,
+      colourFromLoadedTiles: tileset,
+    },
+  };
+}

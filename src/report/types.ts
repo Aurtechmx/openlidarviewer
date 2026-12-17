@@ -285,12 +285,6 @@ export interface ReportInputs {
    */
   readonly scanQuality?: ReportScanQuality;
   /**
-   * Why the `source-quality` section has no facts, when the report knows:
-   * `'streamed'` for a streamed scan, whose facts are not built. The section
-   * then prints its heading and one line saying it was left out.
-   */
-  readonly scanQualityOmitted?: 'streamed';
-  /**
    * The terrain analysis figures, when a terrain analysis ran on this scan.
    * Rendered by the `terrain-summary` section; omitted when absent.
    */
@@ -322,6 +316,8 @@ export interface ReportScanQuality {
   readonly attributes: readonly { readonly name: string; readonly present: boolean }[];
   /** What this report does NOT establish — always shown, never optional. */
   readonly caveats: readonly string[];
+  /** On a streamed scan, what the facts rest on and how many points are loaded. */
+  readonly basisNote?: string;
 }
 
 /**

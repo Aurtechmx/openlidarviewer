@@ -100,7 +100,7 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 - Images are not reprojected, and one image layer is shown at a time.
 - Only one streamed source is open at a time, it cannot share the view with
   static layers, and streamed scans cannot be written as LAZ. On a streamed
-  scan the Scan QA report leaves out its Scan quality section.
+  scan the Scan QA report does not say how the classification codes arose.
 - An area or volume that crosses the 180° meridian is written with no
   geometry in the GeoJSON and KML exports.
 - Draco decoding cannot be cancelled.
