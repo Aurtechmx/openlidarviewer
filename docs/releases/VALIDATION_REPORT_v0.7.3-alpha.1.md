@@ -76,4 +76,5 @@ validation against ground truth). No claim changed level since v0.7.2.
   other hardware.
 
 [KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](KNOWN_LIMITATIONS_v0.7.3-alpha.1.md) lists
-each limit with what it discloses.
+what the measured values do not show and what this release does not do, and
+[limitations.md](../limitations.md#detailed-limits) lists every cap and refusal.
