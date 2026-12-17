@@ -101,8 +101,6 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 - Only one streamed source is open at a time, it cannot share the view with
   static layers, and streamed scans cannot be written as LAZ. On a streamed
   scan the Scan QA report leaves out its Scan quality section.
-- A point list with no usable header is read from its first three columns, so
-  a leading id column is not detected.
 - Exports other than the contour GeoJSON write no geometry for a measurement
   that crosses the 180° meridian.
 - Draco decoding cannot be cancelled.

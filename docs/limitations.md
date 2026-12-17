@@ -97,8 +97,11 @@ cannot hold, needs a reduced copy in any format but LAS 1.4.
 #### Point lists (XYZ, CSV, ASC, TXT)
 
 A point list that names no columns, or a header the viewer cannot map, is read
-as x, y and z from its first three columns, so a leading id column is not
-detected. A change of column meaning with no header line is not detected.
+as x, y and z from its first three columns. A leading id column is detected
+only when it is a whole number that counts up by 1 on every row; an id column
+with gaps, or written with a decimal point, is read as x. A real x written as
+whole numbers that step by exactly 1 on every row of a file with four or more
+columns is read as an id, and the load warning says so. A change of column meaning with no header line is not detected.
 
 A unit in a column name is read only when x, y and z all name metres or US
 survey feet; bare `ft` is refused, since the international and US survey foot
