@@ -11,7 +11,7 @@ import type { CrsService } from '../geo/CrsService';
 import { resolveLayerCrs } from '../geo/CrsService';
 import type { Inspector } from '../ui/Inspector';
 import { cloudUpAxisIndex } from '../render/layerUpRegistry';
-import { loadImageLayerOverlay, registerImageLayerReplacer } from '../lazyChunks';
+import { loadImageLayerOverlay, loadImageReproject, registerImageLayerReplacer } from '../lazyChunks';
 import { createImageLayerService, type ImageLayerService } from './imageLayerService';
 import type { ScanFrame } from './imageLayerPlacement';
 
@@ -53,6 +53,7 @@ export function imageLayers(shell: ImageLayerShell): ImageLayerService {
   const s = createImageLayerService({
     overlayHost: () => shell.viewer.derivedLayerHost(),
     loadOverlay: loadImageLayerOverlay,
+    loadReproject: loadImageReproject,
     scanFrame: () => scanFrameOf(shell),
     slot: () => shell.inspector.imageLayerSlot,
     frameBox: (minX, minY, maxX, maxY, z) => shell.frameBox([minX, minY, z], [maxX, maxY, z]),

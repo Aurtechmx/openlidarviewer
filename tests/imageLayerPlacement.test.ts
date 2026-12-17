@@ -69,7 +69,7 @@ describe('placeImage', () => {
     expect(reason(placeImage(null, 10, 10, utm12(), scan()))).toMatch(/no georeferencing/);
     expect(reason(placeImage(T, 10, 10, utm12(), null))).toMatch(/No scan/);
     expect(reason(placeImage(T, 10, 10, null, scan()))).toMatch(/declares no coordinate/);
-    expect(reason(placeImage(T, 10, 10, utm12(32613), scan()))).toMatch(/does not reproject/);
+    expect(reason(placeImage(T, 10, 10, utm12(32613), scan()))).toMatch(/image is in EPSG:32613 and the scan in EPSG:32612/);
     expect(reason(placeImage(T, 10, 10, { ...utm12(), isGeographic: true } as CrsInfo, scan()))).toMatch(/geographic/);
     expect(reason(placeImage(T, 10, 10, utm12(), scan({ crs: null })))).toMatch(/scan has no identified/);
     expect(reason(placeImage(T, 10, 10, utm12(), scan({ upAxis: 'y' })))).toMatch(/not Z-up/);

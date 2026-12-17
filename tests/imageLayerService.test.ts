@@ -71,6 +71,7 @@ describe('image layer service', () => {
     createImageLayerService({
       overlayHost: () => ({ add: () => undefined, remove: () => undefined, requestFrame: () => undefined }) as never,
       loadOverlay: async () => ({ ImageLayerOverlay: function () { return overlay; } as never }),
+      loadReproject: () => import('../src/app/imageReproject'),
       scanFrame: () => frame,
       slot: () => ({ append: () => undefined }) as never,
       frameBox: (...b) => framed.push(b),
@@ -111,10 +112,10 @@ describe('image layer service', () => {
   it('hides the image with the reason when the frame stops matching', async () => {
     const s = service();
     await s.open(tinyGeoTiff(32612) as File);
-    frame = { ...frame!, crs: crs(32613) };
+    frame = { ...frame!, crs: crs(26712) };
     s.replace();
     expect(overlay.setVisible).toHaveBeenLastCalledWith(false);
-    expect((rows[0]!.state as { placed: boolean; reason: string }).reason).toMatch(/does not reproject/);
+    expect((rows[0]!.state as { placed: boolean; reason: string }).reason).toMatch(/datum transformation between WGS84 and NAD27/);
     frame = null;
     s.replace();
     expect((rows[0]!.state as { reason: string }).reason).toMatch(/No scan/);
@@ -122,9 +123,9 @@ describe('image layer service', () => {
 
   it('previews an image it cannot place, with the reason, and draws nothing', async () => {
     const s = service();
-    await s.open(tinyGeoTiff(32613) as File);
+    await s.open(tinyGeoTiff(26712) as File);
     expect(previews).toHaveLength(1);
-    expect(previews[0]).toMatch(/does not reproject/);
+    expect(previews[0]).toMatch(/datum transformation between NAD27 and WGS84/);
     expect(overlay.show).not.toHaveBeenCalled();
     expect(rows).toHaveLength(0);
   });
@@ -161,6 +162,7 @@ describe('image layer service with overlapping requests', () => {
             }),
           );
         }),
+      loadReproject: () => import('../src/app/imageReproject'),
       scanFrame: () => frame,
       slot: () => ({ append: (el: unknown) => slot.push(el) }) as never,
       frameBox: () => undefined,
@@ -209,7 +211,7 @@ describe('image layer service with overlapping requests', () => {
 
   it('does not show the preview of a file superseded by a later open', async () => {
     const s = service();
-    const a = s.open(tinyGeoTiff(32613) as File);
+    const a = s.open(tinyGeoTiff(26712) as File);
     const b = s.open(tinyGeoTiff(32612) as File);
     await settle();
     for (const go of loads) go();

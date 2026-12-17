@@ -10,6 +10,8 @@ export interface ImageLayerRowState {
   readonly reason: string | null;
   readonly visible: boolean;
   readonly opacity: number;
+  /** The layer info line, when it changes after the row is built. */
+  readonly detail?: string;
 }
 
 export interface ImageLayerRow {
@@ -37,9 +39,10 @@ export function buildImageLayerRow(o: ImageLayerRowOptions): ImageLayerRow {
   const fit = el('button', { className: 'olv-btn olv-btn-small', text: 'Fit', title: 'Frame the view on the image' });
   const remove = el('button', { className: 'olv-btn olv-btn-small', text: 'Remove', title: 'Remove the image layer' });
   const note = el('div', { className: 'olv-image-layer-note' });
+  const detail = el('div', { className: 'olv-image-layer-detail', text: `Image layer · ${o.detail}` });
   const element = el('div', { className: 'olv-image-layer' }, [
     el('div', { className: 'olv-image-layer-head' }, [show, el('span', { className: 'olv-image-layer-name', text: o.name, title: o.detail })]),
-    el('div', { className: 'olv-image-layer-detail', text: `Image layer · ${o.detail}` }),
+    detail,
     el('div', { className: 'olv-image-layer-controls' }, [el('span', { text: 'Opacity' }), opacity, fit, remove]),
     note,
   ]);
@@ -55,6 +58,7 @@ export function buildImageLayerRow(o: ImageLayerRowOptions): ImageLayerRow {
       fit.disabled = !s.placed;
       note.textContent = s.placed ? '' : `Not shown over the scan: ${s.reason ?? ''}`;
       note.hidden = s.placed;
+      if (s.detail !== undefined) detail.textContent = `Image layer · ${s.detail}`;
     },
   };
 }

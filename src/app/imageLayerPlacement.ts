@@ -1,10 +1,12 @@
 /**
  * imageLayerPlacement.ts: where a georeferenced image sits in the scene.
  *
- * An image is placed only when its horizontal CRS is proven to be the active
- * scan's, the scan's up axis is Z, and the image is a north-up or rotated
- * affine in a projected frame. Anything else returns a reason, and the image
- * is offered as a standalone preview instead of being drawn over the scan.
+ * An image is placed as it is when its horizontal CRS is proven to be the
+ * active scan's, the scan's up axis is Z, and the image is a north-up or
+ * rotated affine in a projected frame. An image in another CRS is marked
+ * `crsDiffers`; `planImageReprojection` says whether it can be reprojected
+ * onto the scan's CRS. Anything else returns a reason, and the image is
+ * offered as a standalone preview and is not drawn over the scan.
  *
  * Scene position follows the scan's own placement: a survey coordinate P maps
  * to P - sourceOrigin + layerOffset, the same sum the scan's points take. The
@@ -15,6 +17,7 @@ import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { resolvedFromCrsInfo } from '../geo/CoordinateTypes';
 import { measurementHorizontalIdentity } from '../model/compatibilityFrame';
 import type { Affine } from '../io/geotiffRead';
+import { datumShiftCaveat, epsgDatumFamily, epsgToProj4, isGeocentricProj4, isGeographicProj4 } from '../convert/epsg';
 
 export interface ScanFrame {
   /** The active scan's resolved CRS (metadata with any correction applied). */
@@ -36,20 +39,25 @@ export type ImagePlacement =
       readonly corners: readonly (readonly [number, number])[];
       readonly z: number;
     }
-  | { readonly ok: false; readonly reason: string };
+  | { readonly ok: false; readonly reason: string; readonly crsDiffers?: true };
 
 export function placeImage(transform: Affine | null, width: number, height: number, imageCrs: CrsInfo | null, scan: ScanFrame | null): ImagePlacement {
   if (!transform) return { ok: false, reason: 'The image has no georeferencing, so it cannot be placed.' };
   if (!scan) return { ok: false, reason: 'No scan is open to place the image against.' };
   if (!imageCrs) return { ok: false, reason: 'The image declares no coordinate reference system.' };
-  if (imageCrs.isGeographic) return { ok: false, reason: 'The image is in geographic coordinates (degrees); OLV places images in a projected frame only.' };
   // The source tag does not enter the identity; GeoTIFF keys are the same GeoKeys a LAS VLR carries.
   const imageKey = measurementHorizontalIdentity(resolvedFromCrsInfo(imageCrs, 'las-vlr'));
   const scanKey = measurementHorizontalIdentity(scan.crs);
   if (imageKey === null) return { ok: false, reason: 'The image coordinate reference system could not be identified.' };
   if (scanKey === null) return { ok: false, reason: 'The scan has no identified coordinate reference system to match the image against.' };
-  if (imageKey !== scanKey) return { ok: false, reason: `The image is in ${imageCrs.name} and the scan in ${scan.crs?.name ?? 'another frame'}; OLV does not reproject images.` };
   if (scan.upAxis !== 'z') return { ok: false, reason: 'The scan is not Z-up, so a map image cannot lie on its ground plane.' };
+  if (imageKey !== scanKey) return { ok: false, reason: `The image is in ${imageCrs.name} and the scan in ${scan.crs?.name ?? 'another frame'}.`, crsDiffers: true };
+  if (imageCrs.isGeographic) return { ok: false, reason: 'The image is in geographic coordinates (degrees); OLV places images in a projected frame only.' };
+  return placeAffine(transform, width, height, scan);
+}
+
+/** Scene corners of an image whose affine is already in the scan's CRS. */
+export function placeAffine(transform: Affine, width: number, height: number, scan: ScanFrame): ImagePlacement {
   const [ox, oy] = scan.sourceOrigin;
   const [lx, ly] = scan.layerOffset;
   const toScene = (col: number, row: number): [number, number] => {
@@ -65,6 +73,31 @@ export function placeImage(transform: Affine | null, width: number, height: numb
   // Just under the scan, so points draw over the image in 3D and in plan.
   const span = Math.max(1e-3, scan.sceneMaxZ - scan.sceneMinZ);
   return { ok: true, corners, z: scan.sceneMinZ - span * 0.01 };
+}
+
+export type ReprojectionPlan = { readonly ok: true; readonly from: number; readonly to: number } | { readonly ok: false; readonly reason: string };
+
+/**
+ * Whether an image in `imageCrs` can be reprojected onto the scan's CRS. Both
+ * need an EPSG code with a bundled definition, the scan a projected frame, and
+ * the pair no datum transformation that OLV does not carry.
+ */
+export function planImageReprojection(imageCrs: CrsInfo, scanCrs: ResolvedCrs | null): ReprojectionPlan {
+  const refuse = (why: string): ReprojectionPlan => ({ ok: false, reason: `${why}, so the image is not reprojected.` });
+  const from = imageCrs.epsg;
+  const to = scanCrs && scanCrs.kind !== 'unknown' && scanCrs.kind !== 'local' ? scanCrs.epsg : undefined;
+  if (from === undefined) return refuse(`The image coordinate reference system has no EPSG code (${imageCrs.name})`);
+  if (to === undefined) return refuse('The scan coordinate reference system has no EPSG code');
+  const fromDef = epsgToProj4(from);
+  const toDef = epsgToProj4(to);
+  if (!fromDef || !toDef) return refuse(`OLV has no definition for EPSG:${fromDef ? to : from}`);
+  if (isGeocentricProj4(fromDef) || isGeocentricProj4(toDef)) return refuse('A geocentric coordinate reference system has no map plane');
+  if (isGeographicProj4(toDef)) return { ok: false, reason: 'The scan is in geographic coordinates (degrees); OLV places images in a projected frame only.' };
+  const a = epsgDatumFamily(from);
+  const b = epsgDatumFamily(to);
+  if (a === null || b === null) return refuse(`The datum of EPSG:${a === null ? from : to} is not known to OLV, so the need for a datum transformation cannot be checked`);
+  if (datumShiftCaveat(from, to) !== null) return refuse(`This needs a datum transformation between ${a} and ${b} that OLV does not carry`);
+  return { ok: true, from, to };
 }
 
 /** Image pixel (column, row), corner-based, under a scene XY point, or null outside the image. */
