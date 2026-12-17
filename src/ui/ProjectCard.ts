@@ -1,6 +1,8 @@
 import { el, formatCount } from './dom';
 import { announcePolite } from './politeAnnounce';
 import { truncationText, type Truncation } from '../io/truncation';
+import { dracoPositionStepText } from '../io/draco/dracoPositionStepText';
+import type { CloudMetadata } from '../model/PointCloud';
 import { appTransientLane } from './transientLane';
 
 /**
@@ -62,8 +64,11 @@ export interface ProjectInfo {
   hasRgb: boolean;
   hasIntensity: boolean;
   hasClassification: boolean;
-  /** The scan the card describes, so a CRS change on another scan leaves it alone. */
-  source?: object;
+  /**
+   * The scan the card describes, so a CRS change on another scan leaves it
+   * alone. Its Draco position step, when it has one, is shown as a row.
+   */
+  source?: { readonly metadata?: CloudMetadata };
   /**
    * The extents again under the scan's CURRENT frame. Read by
    * {@link ProjectCard.remeasure} when the scan's CRS changes while the card is
@@ -118,11 +123,13 @@ function summaryGrid(info: ProjectInfo): HTMLElement {
     ? formatCount(info.totalCount)
     : `${formatCount(info.shownCount)} / ${formatCount(info.totalCount)}`;
 
+  const step = info.source?.metadata?.dracoPositionStep;
   return el('div', { className: 'olv-pc-grid' }, [
     row('Format', info.format.toUpperCase()),
     row('Points', points),
     row('Size', `${info.width.toFixed(1)} × ${info.depth.toFixed(1)} × ${info.height.toFixed(1)} ${info.sizeUnit}`),
     row('Attributes', attrs.length ? attrs.join(', ') : 'positions only'),
+    ...(step ? [row('Draco position step', dracoPositionStepText(step))] : []),
   ]);
 }
 

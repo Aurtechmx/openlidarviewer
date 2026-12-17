@@ -80,9 +80,9 @@ describe('a run that drew no contour lines', () => {
   it('is stated by the panel for a low-relief run, and refused by its terrain lane', async () => {
     const { AnalysePanel } = await import('../src/ui/AnalysePanel');
     const panel = new AnalysePanel({ getActiveScanId: () => 'a', getExportBasename: () => 'a' });
-    // A 120 m square with 0.3 m of relief: a ready, georeferenced surface that draws no lines.
+    // A 120 m square with 0.08 m of relief: a ready, georeferenced surface that draws no lines.
     const pts: number[] = [];
-    for (let y = 0; y < 120; y++) for (let x = 0; x < 120; x++) pts.push(x, y, 100 + (0.3 * x) / 119);
+    for (let y = 0; y < 120; y++) for (let x = 0; x < 120; x++) pts.push(x, y, 100 + (0.08 * x) / 119);
     const lot = contoursFromCore(computeTerrainCore(new Float32Array(pts), { classification: new Uint8Array(pts.length / 3).fill(2),
       cellSizeM: 1, crs: 'EPSG:32610', verticalDatum: 'EPSG:5703', verticalUnitToMetres: 1, horizontalUnitToMetres: 1,
     }));

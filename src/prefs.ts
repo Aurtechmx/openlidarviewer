@@ -28,6 +28,25 @@ import {
   parseNavigationPreferences,
   type NavigationPreferences,
 } from './render/navPrefs';
+import {
+  clampLabelOverlayCap,
+  labelOverlayCap,
+  setLabelOverlayCap,
+  LABEL_OVERLAY_CAP_DEFAULT,
+  LABEL_OVERLAY_CAP_MIN,
+  LABEL_OVERLAY_CAP_MAX,
+} from './render/measure/labelOverlayCap';
+
+// Re-exported so callers that already depend on this module for persistence
+// (the shell, the Inspector) can read and write the live setting without a
+// second static import of `render/measure/labelOverlayCap.ts`.
+export {
+  labelOverlayCap,
+  setLabelOverlayCap,
+  LABEL_OVERLAY_CAP_DEFAULT,
+  LABEL_OVERLAY_CAP_MIN,
+  LABEL_OVERLAY_CAP_MAX,
+};
 
 /**
  * The user's choice of mobile multi-touch model.
@@ -73,6 +92,8 @@ export interface ViewerPrefs {
    * section does not need a migration.
    */
   inspectorSections?: Record<string, boolean>;
+  /** Most measurement labels the overlay draws in one frame (100-2000). */
+  labelOverlayCap?: number;
 }
 
 /** The `localStorage` key; the `.v1` suffix lets the schema evolve later. */
@@ -137,6 +158,9 @@ export function parsePrefs(raw: string): Partial<ViewerPrefs> {
   }
   if (o.navigation !== undefined) {
     out.navigation = parseNavigationPreferences(o.navigation);
+  }
+  if (typeof o.labelOverlayCap === 'number' && Number.isFinite(o.labelOverlayCap)) {
+    out.labelOverlayCap = clampLabelOverlayCap(o.labelOverlayCap);
   }
   if (typeof o.inspectorSections === 'object' && o.inspectorSections !== null) {
     const sections: Record<string, boolean> = {};

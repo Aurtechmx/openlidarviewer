@@ -574,6 +574,11 @@ export async function runStudioExport(
     presentation,
     reconstructedShare: null,
     sourceCredits: credits,
+    // The colour mode this export FORCED is the chunk's own gate (see
+    // buildFigureProvenance), the facts are passed whenever the adapter
+    // has them, and a figure not captured in classification colour simply
+    // never carries the chunk.
+    classification: context.adapter.classificationProvenance?.() ?? null,
   });
 
   return {

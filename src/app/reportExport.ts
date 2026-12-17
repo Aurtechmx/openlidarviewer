@@ -32,7 +32,7 @@
  */
 
 import { singleLine } from '../export/safeText';
-import { scanReportOrientation } from '../export/scanReportOrientation';
+import { scanReportOrientation, scanReportPaper } from '../export/scanReportOrientation';
 import { sheetStyle } from '../render/measure/mapSheetExportOptions';
 import { chunkFailureText, classifyLoadError } from './staleChunkReload';
 import { activeScanPositionSteps } from './measurementPositionSteps';
@@ -47,6 +47,8 @@ import { layerUpFrameFromContext, upFrameRefusal } from '../geo/frame/layerUpFra
 import { increment as recordUsage } from '../diagnostics/usageCounters';
 import { captureProvenance, isNonTerrainVerdict } from '../diagnostics/captureProvenance';
 import { triggerDownload } from '../io/download';
+import { cloudFileOf } from '../io/sourceFiles';
+import { archiveNameOf } from '../io/archiveSource';
 
 import type { MetadataInputs, ReportProvenanceFingerprint } from '../report';
 import type { TerrainSummaryFacts } from '../report/ReportMetadataSection';
@@ -74,6 +76,12 @@ export { ownershipOf, ownershipViewOf, handOverLayerWork } from './measurementOw
 // Pure decisions the extraction exposes — decidable without a Viewer, the report
 // engine or the DOM, so `tests/reportExport.test.ts` pins each one directly.
 // ─────────────────────────────────────────────────────────────────────────────
+
+/** `{ sourceArchive }` when the scan was read from inside a ZIP, to spread into the metadata. */
+function archiveField(cloud: object): { sourceArchive?: string } {
+  const archive = archiveNameOf(cloudFileOf(cloud));
+  return archive ? { sourceArchive: archive } : {};
+}
 
 /**
  * The CRS label to STAMP on an export, or undefined for none. Only a projected or
@@ -494,6 +502,7 @@ export async function generateReportPdf(
     const nodeCounts = streamingCloud.counts();
     metadata = {
       fileName: streamingCloud.name,
+      ...archiveField(streamingCloud),
       format: streamingFormatToken(streamingCloud.kind),
       sourcePointCount: streamingCloud.sourcePointCount,
       ...ext,
@@ -533,6 +542,7 @@ export async function generateReportPdf(
     const { extent: ext, elevationRange, upAxisRefusal } = staticScanExtent(staticCloud, activeCrs, fileN, b);
     metadata = {
       fileName: staticCloud.name,
+      ...archiveField(staticCloud),
       format: staticCloud.metadata?.interpretationLevel
         ? `${staticCloud.sourceFormat.toUpperCase()} (${interpretationLevelText(staticCloud.metadata.interpretationLevel)}, read from content)`
         : staticCloud.sourceFormat.toUpperCase(),
@@ -703,8 +713,12 @@ export async function generateReportPdf(
   const style = sheetStyle();
   const branding = style === 'classic' ? undefined : { theme: style === 'dark' ? 'sheet-dark' as const : 'sheet-light' as const };
   const composed = report.composeReportInputs({ ...captured, ...(branding ? { branding } : {}), templateId: validatedTemplateId, title: coverTitle, metadata });
-  // Portrait, as before, unless landscape was picked beside the template.
-  const inputs = scanReportOrientation() === 'landscape' ? { ...composed, orientation: 'landscape' as const } : composed;
+  // Letter portrait unless landscape, A4 or A3 was picked beside the template.
+  const inputs = {
+    ...composed,
+    ...(scanReportOrientation() === 'landscape' ? { orientation: 'landscape' as const } : {}),
+    ...(scanReportPaper() !== 'letter' ? { paper: scanReportPaper() } : {}),
+  };
 
   const result = await report.generateReport(inputs);
   // The download filename now mirrors the template choice so the

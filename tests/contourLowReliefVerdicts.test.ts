@@ -27,7 +27,7 @@ import { createContourStudioController } from '../src/terrain/contourStudio/cont
 
 beforeAll(() => { installAnalysePanelDom({ ns: true }); });
 
-const RELIEF = /^The relief \(.+\) is too small for the finest contour interval offered \(0\.5 m\), so no contours are drawn\.$/;
+const RELIEF = /^The relief \(.+\) is too small for the finest contour interval offered \(0\.1 m\), so no contours are drawn\.$/;
 
 /** A `size` by `size` plane on a 1 m spacing rising `rise` along x from exactly 100. */
 function plane(size: number, rise: number): Float32Array {
@@ -45,10 +45,10 @@ const METRES: TerrainCoreParams = {
   cellSizeM: 1, crs: 'EPSG:32610', verticalDatum: 'EPSG:5703', verticalUnitToMetres: 1, horizontalUnitToMetres: 1,
 };
 
-/** The flat parking lot: 120 m by 120 m, 0.3 m of relief, known CRS and datum. */
-const lot = contoursFromCore(computeTerrainCore(plane(120, 0.3), { ...METRES, classification: producerGround(120) }));
-/** The small flat patch: 30 m by 30 m, 0.16 m of relief, a high boundary share. */
-const patch = contoursFromCore(computeTerrainCore(plane(30, 0.16), { ...METRES, classification: producerGround(30) }));
+/** The flat parking lot: 120 m by 120 m, 0.08 m of relief, known CRS and datum. */
+const lot = contoursFromCore(computeTerrainCore(plane(120, 0.08), { ...METRES, classification: producerGround(120) }));
+/** The small flat patch: 30 m by 30 m, 0.06 m of relief, a high boundary share. */
+const patch = contoursFromCore(computeTerrainCore(plane(30, 0.06), { ...METRES, classification: producerGround(30) }));
 
 const byLabel = <T extends { label: string }>(rows: ReadonlyArray<T>, label: string): T =>
   rows.find((r) => r.label === label)!;
@@ -330,8 +330,8 @@ describe('the no-lines verdict, export readiness and Best for agree on every ana
     ['a clip box', { analysedPointCount: 14_400, declaredPointCount: 14_400, coverage: 'full', loadStride: null, clip: { kept: 14_400, total: 30_000, mode: 'keep-inside' } }],
     ['a drawn area', { analysedPointCount: 12_300, declaredPointCount: 4_000_000, coverage: 'sampled', loadStride: null, area }],
   ];
-  const noDatum = contoursFromCore(computeTerrainCore(plane(120, 0.3), { ...METRES, classification: producerGround(120), verticalDatum: undefined }));
-  const noCrs = contoursFromCore(computeTerrainCore(plane(120, 0.3), { ...METRES, classification: producerGround(120), crs: undefined }));
+  const noDatum = contoursFromCore(computeTerrainCore(plane(120, 0.08), { ...METRES, classification: producerGround(120), verticalDatum: undefined }));
+  const noCrs = contoursFromCore(computeTerrainCore(plane(120, 0.08), { ...METRES, classification: producerGround(120), crs: undefined }));
   const surfaces: ReadonlyArray<readonly [string, typeof lot]> = [
     ['a known CRS and datum', lot], ['no vertical datum', noDatum], ['no CRS', noCrs],
   ];

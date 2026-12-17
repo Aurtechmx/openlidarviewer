@@ -13,8 +13,9 @@
 
 import { PerspectiveCamera, Vector3 } from 'three/webgpu';
 import type { Vec3 } from '../navMath';
-import { isLabelCoordDrawable, layoutLabels, MAX_DRAWN_LABELS, selectLabelsToDraw } from './labelLayout';
+import { isLabelCoordDrawable, layoutLabels, selectLabelsToDraw } from './labelLayout';
 import type { LabelBox } from './labelLayout';
+import { labelOverlayCap } from './labelOverlayCap';
 import { standaloneSvg, viewBoxSize } from '../snapshotSvg';
 import { handleHitRadius } from '../touchTapGate';
 
@@ -243,16 +244,19 @@ export class MeasureOverlay {
     }
 
     // Labels — projected, then nudged apart so values never overlap. At most
-    // MAX_DRAWN_LABELS are drawn per frame (the measurement in progress first,
-    // then those nearest the screen centre): one SVG node and one layout slot
-    // per label per frame is otherwise unbounded in the number of measurements.
+    // the label overlay cap is drawn per frame (the measurement in progress
+    // first, then those nearest the screen centre): one SVG node and one
+    // layout slot per label per frame is otherwise unbounded in the number
+    // of measurements. The cap is a setting (`labelOverlayCap.ts`), not a
+    // constant, so it can be raised on a capable device or lowered on a weak
+    // one.
     const visibleLabels = model.labels
       .map((l) => ({ l, p: this.project(l.anchor, camera, w, h) }))
       // A label far off screen (or non-finite) is not drawn, and is never laid out.
       .filter((x) => x.p.visible && isLabelCoordDrawable(x.p.x, x.p.y));
     const keep = selectLabelsToDraw(
       visibleLabels.map((x) => ({ x: x.p.x, y: x.p.y, priority: x.l.priority === true })),
-      MAX_DRAWN_LABELS,
+      labelOverlayCap(),
       w / 2,
       h / 2,
     );

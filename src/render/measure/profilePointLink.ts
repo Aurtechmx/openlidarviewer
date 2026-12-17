@@ -40,6 +40,7 @@ import type { ProfileSectionPoints } from './profileSectionBuilder';
 import type { ProfileSectionSourceRef } from './profileSectionSeam';
 import type { ProfileClassFormats } from './profileColour';
 import type { UnitSystem } from './types';
+import type { FootKind } from './format';
 
 /** What one section slot was read from. Mirrors `ProfileSectionSourceRef`. */
 export type ProfileSourceKind = 'static' | 'resident';
@@ -277,6 +278,11 @@ export interface ProfileHoverReadoutOptions {
   /** Station notation. Metric km+m, imperial 100-ft. Default metric. */
   readonly system?: UnitSystem;
   /**
+   * Which foot imperial stations use; the profile's station table decides it
+   * by the height unit. Absent ⇒ the international foot.
+   */
+  readonly foot?: FootKind;
+  /**
    * Metres per section unit. With no known scale there is no station to
    * quote, so the readout leads with chainage instead of labelling render
    * units as a civil station — the same refusal the detail card makes.
@@ -317,7 +323,7 @@ export function profileHoverReadout(
 
   const parts: string[] = [];
   if (metres !== null && Number.isFinite(chainage)) {
-    parts.push(`Station ${formatStation(chainage * metres, options.system ?? 'metric')}`);
+    parts.push(`Station ${formatStation(chainage * metres, options.system ?? 'metric', options.foot)}`);
   } else if (Number.isFinite(chainage)) {
     parts.push(`Chainage ${chainage.toFixed(READOUT_DECIMALS)}`);
   }

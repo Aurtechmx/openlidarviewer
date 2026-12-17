@@ -28,6 +28,9 @@ export {
   checkedVolumeRecord,
   footprintVolumeReason,
   savedVolumeFigures,
+  unitCheckedVolumeRecord,
+  volumeUnitFactorsOf,
+  withVolumeUnits,
   volumeFieldsProblem,
   volumeFiguresProblem,
   volumeFootprintPlanVerdict,
@@ -320,6 +323,15 @@ export interface VolumeRecord {
    * record saved before it was kept.
    */
   baseUncertainty?: number;
+  /**
+   * Metres per horizontal unit of the layer the record was saved on, written
+   * by the session writer. A restore onto a layer with another factor
+   * withholds the figures (`unitCheckedVolumeRecord`). Absent on a record
+   * saved without it, which is restored as saved.
+   */
+  horizontalUnitToMetres?: number;
+  /** Metres per vertical unit of the layer the record was saved on; see `horizontalUnitToMetres`. */
+  verticalUnitToMetres?: number;
 }
 
 /**
@@ -617,6 +629,8 @@ export interface MeasureUnitFrame {
   readonly verticalRefused: boolean;
   /** Projected with an EPSG code, so +Y is grid north. */
   readonly projected: boolean;
+  /** That EPSG code, when `projected`; true north is worked from it. */
+  readonly projectedEpsg?: number;
   /**
    * The surface the layer's heights are measured from, resolved from its
    * vertical datum (`verticalReferenceFromDatum`). Absent: unknown. Recorded
@@ -703,7 +717,10 @@ export function pickedUnitFrame(own: readonly MeasureUnitFrame[], hasDistinctLay
   const same = own.every((f) => sameUnitFrame(f, own[0]!)) ? own[0]! : UNRESOLVED_UNIT_FRAME;
   // A reference holds across picks only when every layer names the same one.
   const { verticalReference: ref0, ...sameRest } = same;
-  const units: MeasureUnitFrame = ref0 !== undefined && own.every((f) => f.verticalReference === ref0) ? same : sameRest;
+  const refUnits: MeasureUnitFrame = ref0 !== undefined && own.every((f) => f.verticalReference === ref0) ? same : sameRest;
+  // So does a projected EPSG code, which true north is worked from.
+  const { projectedEpsg: epsg0, ...noEpsg } = refUnits;
+  const units: MeasureUnitFrame = epsg0 !== undefined && own.every((f) => f.projectedEpsg === epsg0) ? refUnits : noEpsg;
   // The up axis is the layers' own, never the scene's: a Z-up survey keeps Z
   // while a Y-up scan drives navigation. Layers that disagree share no vertical.
   // A layer with no resolved up axis withholds every axis-dependent figure.

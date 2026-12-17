@@ -32,6 +32,7 @@ const CRS_SOURCES = [
   'e57-header',
   'user-override',
   'format-specification',
+  'column-names',
   'default-assumption',
 ] as const;
 // Fails to compile when a CrsSource value is missing from the list above, so a
@@ -114,6 +115,10 @@ export function parseResolvedCrs(v: unknown): SerializedResolvedCrs | null {
           formatSpecification: v.formatSpecification,
           ...(v.verticalUnitToMetres === undefined ? { verticalUnitToMetres: 1, verticalLinearUnit: 'metre' as const } : {}),
         }
+      : {}),
+    // The column names that state the unit of a `column-names` frame.
+    ...(v.source === 'column-names' && Array.isArray(v.unitColumns) && v.unitColumns.length === 3 && v.unitColumns.every((c) => typeof c === 'string' && c.length > 0)
+      ? { unitColumns: v.unitColumns as string[] }
       : {}),
   };
   return out;

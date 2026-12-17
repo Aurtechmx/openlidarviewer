@@ -35,6 +35,11 @@ function footOf(foot: FootKind): { perMetre: number; label: string } {
   return foot === 'us' ? { perMetre: US_FEET_PER_METRE, label: 'US ft' } : { perMetre: FEET_PER_METRE, label: 'ft' };
 }
 
+/** Feet per metre in the given foot. */
+export function feetPerMetre(foot: FootKind = 'intl'): number {
+  return footOf(foot).perMetre;
+}
+
 /**
  * The measurement stack's honest limitation on a GEOGRAPHIC (degree) CRS.
  * Render X/Y are degrees while Z is a linear unit, so 3D lengths, areas,
@@ -148,8 +153,8 @@ export function formatLength(metres: number, system: DisplayUnits, foot: FootKin
  * A shared band stops at metres (or feet): in km or mi a 3 cm rise beside a
  * 1.5 km run would print as zero.
  */
-export function formatLengthInBandOf(metres: number, bandMetres: number, system: DisplayUnits): string {
-  return formatBanded(metres, bandMetres, system, false);
+export function formatLengthInBandOf(metres: number, bandMetres: number, system: DisplayUnits, foot: FootKind = 'intl'): string {
+  return formatBanded(metres, bandMetres, system, false, foot);
 }
 
 /** The banding behind both: `large` allows km and mi. */
@@ -263,7 +268,8 @@ export function formatBearing(azimuthDeg: number): string {
  *    convergence (1.29 degrees for UTM 12N at -109, 40; 2.27 degrees at a zone
  *    edge at 49 N; at most 2.98 degrees at 84 N in a standard 6-degree zone,
  *    by PROJ; the widened zones 32V and 31X, 33X, 35X and 37X reach about 6
- *    degrees), which OLV does not apply.
+ *    degrees). The bearing stays grid; the readout states true north beside it
+ *    when the CRS has a projection definition (see formatTrueNorthFromGrid).
  *  - `local`: no CRS, or a frame whose horizontal axes are not easting and
  *    northing (a Y-up scan measures from +Z). The angle is between scan axes.
  *  - `none`: a geographic CRS. Longitude and latitude degrees are not equal
@@ -272,14 +278,29 @@ export function formatBearing(azimuthDeg: number): string {
 export type BearingFrame = 'grid' | 'local' | 'none';
 
 /**
- * A bearing with the reference it is measured from, e.g. "042° grid" or
- * "042° (local axes)". Null when there is no honest bearing to show (a
- * vertical segment, or a geographic CRS).
+ * Where true north lies from grid north, e.g. "true N 1.29° W of grid".
+ * `convergenceDeg` is clockwise positive (east of grid north), as
+ * `trueNorthFromGridDeg` returns it. Null without a finite angle.
  */
-export function formatFramedBearing(azimuthDeg: number, frame: BearingFrame): string | null {
+export function formatTrueNorthFromGrid(convergenceDeg: number | null | undefined): string | null {
+  if (convergenceDeg == null || !Number.isFinite(convergenceDeg)) return null;
+  const deg = Math.abs(convergenceDeg).toFixed(2);
+  if (deg === '0.00') return 'true N 0.00° from grid';
+  return `true N ${deg}° ${convergenceDeg > 0 ? 'E' : 'W'} of grid`;
+}
+
+/**
+ * A bearing with the reference it is measured from, e.g. "042° grid" or
+ * "042° (local axes)". A grid bearing given the convergence at the segment
+ * also states true north: "042° grid · true N 1.29° W of grid". Null when
+ * there is no honest bearing to show (a vertical segment, or a geographic CRS).
+ */
+export function formatFramedBearing(azimuthDeg: number, frame: BearingFrame, convergenceDeg: number | null = null): string | null {
   if (frame === 'none' || !Number.isFinite(azimuthDeg)) return null;
   const b = formatBearing(azimuthDeg);
-  return frame === 'grid' ? `${b} grid` : `${b} (local axes)`;
+  if (frame !== 'grid') return `${b} (local axes)`;
+  const trueNorth = formatTrueNorthFromGrid(convergenceDeg);
+  return trueNorth ? `${b} grid · ${trueNorth}` : `${b} grid`;
 }
 
 /**
@@ -294,12 +315,13 @@ export function formatProfileHeadline(
   gradePercent: number,
   system: UnitSystem,
   fmtLen?: (v: number) => string,
+  foot: FootKind = 'intl',
 ): string {
   // Without an override the length and the drop share one unit and one
   // decimal count, set by the length, so the line never reads "m" beside "cm".
   const [len, drop] = fmtLen
     ? [fmtLen(length3d), fmtLen(Math.abs(verticalDrop))]
-    : formatLengthsInSharedUnit([length3d, Math.abs(verticalDrop)], system);
+    : formatLengthsInSharedUnit([length3d, Math.abs(verticalDrop)], system, foot);
   // The grade takes the same minus sign as the height change beside it.
   const grade = formatGrade(gradePercent).replace(/^-/, '−');
   let sign: string;
@@ -323,8 +345,9 @@ export function formatProfileHeadlineNote(
   lengthHorizontal: number,
   system: UnitSystem,
   fmtLen?: (v: number) => string,
+  foot: FootKind = 'intl',
 ): string {
-  const run = fmtLen ? fmtLen(lengthHorizontal) : formatLengthsInSharedUnit([length3d, Math.abs(verticalDrop), lengthHorizontal], system)[2];
+  const run = fmtLen ? fmtLen(lengthHorizontal) : formatLengthsInSharedUnit([length3d, Math.abs(verticalDrop), lengthHorizontal], system, foot)[2];
   return `${PROFILE_PICKED_POINTS} · horizontal ${run}`;
 }
 
@@ -447,7 +470,7 @@ export function formatBoxHeadline(
 /** The unit and decimal count a set of lengths on one readout line shares. */
 interface SharedLengthUnit {
   readonly perMetre: number;
-  readonly unit: 'cm' | 'm' | 'in' | 'ft';
+  readonly unit: 'cm' | 'm' | 'in' | 'ft' | 'US ft';
   readonly decimals: number;
 }
 
@@ -463,7 +486,7 @@ function finiteAbs(v: number): number {
  * Like {@link formatLengthInBandOf}, a shared band stops at metres or feet.
  */
 const SHARED_MAX_DECIMALS = 5;
-function sharedLengthUnit(metres: readonly number[], system: UnitSystem): SharedLengthUnit {
+function sharedLengthUnit(metres: readonly number[], system: UnitSystem, foot: FootKind = 'intl'): SharedLengthUnit {
   const abs = metres.map(finiteAbs);
   const band = Math.max(0, ...abs);
   const smallest = Math.min(Infinity, ...abs.filter((v) => v > 0));
@@ -476,7 +499,8 @@ function sharedLengthUnit(metres: readonly number[], system: UnitSystem): Shared
     return { perMetre, unit, decimals };
   };
   if (system === 'metric') return band < 1 ? pick(100, 'cm', 1) : pick(1, 'm', 2);
-  return band * FEET_PER_METRE < 1 ? pick(FEET_PER_METRE * 12, 'in', 1) : pick(FEET_PER_METRE, 'ft', 2);
+  const ft = footOf(foot);
+  return band * ft.perMetre < 1 ? pick(ft.perMetre * 12, 'in', 1) : pick(ft.perMetre, foot === 'us' ? 'US ft' : 'ft', 2);
 }
 
 function inSharedUnit(metres: number, unit: SharedLengthUnit): string {
@@ -488,9 +512,9 @@ function inSharedUnit(metres: number, unit: SharedLengthUnit): string {
  * decimal count, both set by the largest. An unverified unit prints each value
  * in source units instead (see {@link formatUnitUnverified}).
  */
-export function formatLengthsInSharedUnit(metres: readonly number[], system: DisplayUnits): string[] {
+export function formatLengthsInSharedUnit(metres: readonly number[], system: DisplayUnits, foot: FootKind = 'intl'): string[] {
   if (system === 'unverified') return metres.map(formatUnitUnverified);
-  const unit = sharedLengthUnit(metres, system);
+  const unit = sharedLengthUnit(metres, system, foot);
   return metres.map((m) => inSharedUnit(m, unit));
 }
 
@@ -515,6 +539,11 @@ export type DisplayUnits = UnitSystem | 'unverified';
 /** The column or label token for a display unit: m, ft, or source. */
 export function unitToken(system: DisplayUnits): 'm' | 'ft' | 'source' {
   return system === 'imperial' ? 'ft' : system === 'metric' ? 'm' : 'source';
+}
+
+/** The display unit's label, "US ft" for an imperial figure in the US survey foot. */
+export function unitLabel(system: DisplayUnits, foot: FootKind = 'intl'): string {
+  return system === 'imperial' ? footOf(foot).label : unitToken(system);
 }
 
 /**

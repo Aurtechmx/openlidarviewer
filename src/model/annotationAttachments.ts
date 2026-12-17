@@ -76,7 +76,7 @@ export function cleanAttachmentName(name: string): string {
 export async function describeAttachment(file: Blob, name: string): Promise<AttachmentRef> {
   if (file.size === 0) throw new AttachmentRefusal(`${cleanAttachmentName(name)} is empty.`);
   if (file.size > MAX_ATTACHMENT_BYTES) {
-    throw new AttachmentRefusal(`${cleanAttachmentName(name)} is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MB.`);
+    throw new AttachmentRefusal(`${cleanAttachmentName(name)} is larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB.`);
   }
   const head = new Uint8Array(await file.slice(0, 16).arrayBuffer());
   const mediaType = sniffAttachmentType(head);

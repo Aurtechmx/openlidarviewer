@@ -29,6 +29,27 @@ function baseDeps(overrides: Partial<ObservatoryRunnerDeps> = {}): ObservatoryRu
   };
 }
 
+describe('voxel edge from buildOptions', () => {
+  it('passes an injected voxelEdge through to compute options', () => {
+    let seenEdge: number | null = null;
+    const runner = createObservatoryRunner(baseDeps({
+      buildOptions: () => ({ filename: null, metresPerUnit: null, buildTag: 'test', voxelEdge: 0.2 }),
+      compute: (_cloud, options) => { seenEdge = options.voxelEdge; return OK_OUTCOME; },
+    }));
+    runner.run();
+    expect(seenEdge).toBe(0.2);
+  });
+
+  it('falls back to the default when buildOptions omits voxelEdge', () => {
+    let seenEdge: number | null = null;
+    const runner = createObservatoryRunner(baseDeps({
+      compute: (_cloud, options) => { seenEdge = options.voxelEdge; return OK_OUTCOME; },
+    }));
+    runner.run();
+    expect(seenEdge).toBe(0.5);
+  });
+});
+
 describe('idle / running / committed', () => {
   it('starts idle', () => {
     const runner = createObservatoryRunner(baseDeps());

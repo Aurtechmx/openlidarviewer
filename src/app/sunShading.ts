@@ -25,6 +25,7 @@ import { SUN_STREAMING_REASON } from '../render/sunShading/streamingReason';
 import type { SurfaceFrame } from '../render/sunShading/surfaceNormals';
 import { computeSunNormals, NoSurfaceError } from '../render/sunShading/sunNormalsWorkerClient';
 import { createSunShadingControl, type SunShadingControl } from '../ui/inspector/sunShadingControl';
+import { bindSunShading, unbindSunShading } from './sunShadingSession';
 
 type SunViewer = Pick<Viewer,
   'clouds' | 'getCloud' | 'colorModeOf' | 'isStreamingActive' | 'refreshProjectSharedElevation' | 'requestFrame' | 'onColorContextChanged'>;
@@ -206,6 +207,7 @@ export function createSunShading(
       entries.clear();
       setElevationShade(null);
       offCrs();
+      unbindSunShading(this);
       if (viewer.onColorContextChanged === chained) viewer.onColorContextChanged = legend;
     },
   };
@@ -218,5 +220,7 @@ export function mountSunShading(slot: HTMLElement, host: SunShadingHost): SunSha
   control = createSunShadingControl({ onChange: (p) => shading.set(p), onCancel: () => shading.cancel() });
   slot.replaceChildren(control.element);
   shading.set({});
+  // Settings a session restore left before the controls mounted apply here.
+  bindSunShading(shading);
   return shading;
 }

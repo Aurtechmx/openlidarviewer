@@ -300,7 +300,7 @@ export async function profileSheetExtras(
       // rather than draw them in the wrong place.
       if (n > 0) {
         if (returnsAgree(chainageM, heightM, summary.profileChart)) {
-          returns = { count: n, chainageM, heightM, ground };
+          returns = { count: n, chainageM, heightM, ground, accepted: total };
           station = lowestStation(m.profileChart, m.profileGroundPercentile ?? null, pts, (i) => own.slots.has(pts.sourceSlot[i]!), frame);
         } else returnsNote = RETURNS_OFF_LINE;
       }

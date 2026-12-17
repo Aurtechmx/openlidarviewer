@@ -25,6 +25,8 @@ import { LoadCancelledError } from '../src/io/loadFile';
 import { COPC_DETECT_MIN_BYTES } from '../src/io/copc/copcDetect';
 import type { Viewer } from '../src/render/Viewer';
 import type { ClassScope } from '../src/render/class/classScope';
+import { buildZip } from '../src/convert/zipStore';
+import { archiveNameOf } from '../src/io/archiveSource';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The two pure decisions the extraction exposes — the only load-pipeline logic
@@ -537,5 +539,48 @@ describe('openScan: review packages and TIFF image layers', () => {
     const { deps, calls } = makeDeps();
     await openScan(fakeFile('ortho.tif', tiffHead()), deps);
     expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('openScan: a scan inside a .zip', () => {
+  const lasBytes = (): Uint8Array => {
+    const b = new Uint8Array(400);
+    b.set([0x4c, 0x41, 0x53, 0x46]);
+    return b;
+  };
+
+  it('opens the one LAS a .zip holds through the scan loader, under the inner name', async () => {
+    const { deps, calls } = makeDeps();
+    deps.openReviewPackage = vi.fn(async () => {});
+    const las = lasBytes();
+    const zip = new File([buildZip([{ name: '__MACOSX/._scan.las', bytes: new Uint8Array(4) }, { name: 'job/scan.las', bytes: las }]) as BlobPart], 'job.zip');
+    await openScan(zip, deps);
+    expect(deps.openReviewPackage).not.toHaveBeenCalled();
+    expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+    const opened = (calls.loadLocalSource.mock.calls[0] as unknown as [File])[0];
+    expect(opened.name).toBe('scan.las');
+    expect(new Uint8Array(await opened.arrayBuffer())).toEqual(las);
+    expect(archiveNameOf(opened)).toBe('job.zip');
+    expect(calls.setLoading).toHaveBeenLastCalledWith(false);
+  });
+
+  it('refuses a .zip with no scan on the drop zone, without the scan loader', async () => {
+    const { deps, calls } = makeDeps();
+    const zip = new File([buildZip([{ name: 'notes.txt', bytes: new TextEncoder().encode('hi') }]) as BlobPart], 'job.zip');
+    await openScan(zip, deps);
+    expect(calls.loadLocalSource).not.toHaveBeenCalled();
+    expect(calls.setError).toHaveBeenCalled();
+    expect(String(calls.setError.mock.calls.at(-1)?.[0])).toContain('This ZIP holds no LAS, LAZ or COPC file. It holds: notes.txt.');
+    expect(calls.setLoading).toHaveBeenLastCalledWith(false);
+  });
+
+  it('still opens a review package in its panel, before any ZIP read', async () => {
+    const { deps, calls } = makeDeps();
+    const openReviewPackage = vi.fn(async () => {});
+    deps.openReviewPackage = openReviewPackage;
+    const pkg = new File([buildZip([{ name: 'review.json', bytes: new TextEncoder().encode('{}') }, { name: 'scan.las', bytes: lasBytes() }]) as BlobPart], 'pier.olvreview');
+    await openScan(pkg, deps);
+    expect(openReviewPackage).toHaveBeenCalledWith(pkg);
+    expect(calls.loadLocalSource).not.toHaveBeenCalled();
   });
 });

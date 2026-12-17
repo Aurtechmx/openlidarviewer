@@ -127,7 +127,7 @@ describe('AttachmentStore', () => {
 describe('attachment limits and ids', () => {
   it('refuses a file over the size limit before reading it', async () => {
     const huge = { size: MAX_ATTACHMENT_BYTES + 1, slice: () => { throw new Error('read'); } } as unknown as Blob;
-    await expect(describeAttachment(huge, 'site/plan.pdf')).rejects.toThrow('plan.pdf is larger than 50 MB.');
+    await expect(describeAttachment(huge, 'site/plan.pdf')).rejects.toThrow('plan.pdf is larger than 50 MiB.');
   });
 
   it('adds a new file to the list', async () => {

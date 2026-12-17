@@ -621,7 +621,7 @@ function walkLasso(host: LassoVolumeHost, stride: number, pick: LassoPicker, opt
     if (visible.count === 0) continue;
     if (visible.count < raw.count) anyHidden = true;
     // A voxel-reduced cloud's points are centroids, which have no flags of
-    // their own and a first-member class: its Withheld and noise counts are
+    // their own and the first class of their group: its Withheld and noise counts are
     // unknown whatever arrays it holds. A strided cloud keeps its records.
     const reduction = reductionFor(host, entry.cloud);
     const trusted = labelsReliable(reduction);

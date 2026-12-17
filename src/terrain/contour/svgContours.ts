@@ -35,6 +35,7 @@ import { horizontalCrsText, provenanceLines, verticalDatumText, type ExportProve
 import { NOT_SURVEY_GRADE_NOTE } from '../export/exportNotes';
 import { formatScaleTick } from './mapSheetLayout';
 import { scaleBarSpan, svgSheetLayout } from './svgSheetLayout';
+import { formatTrueNorthFromGrid } from '../../render/measure/format';
 
 /** Options for {@link svgContours}. */
 export interface SvgContourParams {
@@ -62,6 +63,11 @@ export interface SvgContourParams {
    * bar and title block. Default 'm'.
    */
   readonly unitLabel?: string;
+  /**
+   * True north at the map centre, clockwise from grid north. Printed under the
+   * north arrow; absent or null on a local frame or a CRS with no projection here.
+   */
+  readonly trueNorth?: { readonly convergenceDeg: number } | null;
 }
 
 /** Target pixel size for the map panel's longer dimension. */
@@ -153,6 +159,18 @@ function northArrow(cx: number, top: number, stroke: string): string {
     `<text x="${cx.toFixed(1)}" y="${(bot + 11).toFixed(1)}" font-size="11" text-anchor="middle" ` +
     `fill="${stroke}" font-family="sans-serif">N</text>`
   );
+}
+
+/**
+ * The angle of true north from grid north, under the arrow, or nothing when it
+ * is not known. A `halo` colour outlines it, as the contour labels are, so a
+ * line under it does not cross the figures.
+ */
+export function trueNorthLine(right: number, y: number, fill: string, trueNorth: { readonly convergenceDeg: number } | null | undefined, attrs = 'font-family="sans-serif"', halo = '#ffffff'): string {
+  const text = formatTrueNorthFromGrid(trueNorth?.convergenceDeg);
+  return text
+    ? `<text x="${right.toFixed(1)}" y="${y.toFixed(1)}" font-size="8" text-anchor="end" fill="${fill}" paint-order="stroke" stroke="${halo}" stroke-width="2.4" ${attrs}>${xmlEscape(text)}</text>`
+    : '';
 }
 
 /** Legend rows: one line sample per line kind + index weight, drawn as the map draws them. */
@@ -295,7 +313,7 @@ export function svgContours(model: ContourFeatureModel, params: SvgContourParams
   const H = footerBottom + margin;
 
   const neatLine = `<rect x="${Number.isInteger(frameX) ? frameX : frameX.toFixed(2)}" y="${margin}" width="${frameW.toFixed(2)}" height="${frameH.toFixed(2)}" fill="none" stroke="${stroke}" stroke-width="0.8"/>`;
-  const north = northArrow(frameX + frameW - 22, margin + 10, stroke);
+  const north = northArrow(frameX + frameW - 22, margin + 10, stroke) + trueNorthLine(frameX + frameW - 14, margin + 58, stroke, params.trueNorth);
   const bar = scaleBar(margin, footerTop + 24, scale, worldW, unit, stroke);
   const leg = legend(margin, footerTop + 44, stroke, indexW, baseW);
   const titleX = (layout.stacked ? margin : W - margin).toFixed(1);

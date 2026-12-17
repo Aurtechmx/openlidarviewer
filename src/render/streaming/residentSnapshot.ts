@@ -96,7 +96,9 @@ export function streamedMetadata(
  * writer omitted the flags channel) would otherwise contribute zeros an
  * exported LAS would present as real classifications, flags and readings.
  * `PointCloud` already treats each of these as optional, so the writers omit
- * the field rather than write a fabricated one.
+ * the field rather than write a fabricated one. A channel some chunks carry
+ * and others do not is named on the snapshot (`streamedPartialChannels`), so
+ * an export says it was left out.
  */
 export function buildResidentSnapshot(
   chunks: readonly DecodedChunk[],
@@ -108,43 +110,54 @@ export function buildResidentSnapshot(
 
   const positions = new Float32Array(total * 3);
 
-  /** Whether every chunk carries this channel at full length. */
+  /** Channels some loaded chunks carry and others do not, named for the export. */
+  const partialChannels: string[] = [];
+  /**
+   * Whether every chunk carries this channel at full length. A channel only
+   * some chunks carry is added to `partialChannels` under `label`.
+   */
   const everyChunkHas = (
     pick: (c: DecodedChunk) => ArrayLike<number> | undefined,
     perPoint: number,
-  ): boolean => chunks.every((c) => (pick(c)?.length ?? -1) >= c.pointCount * perPoint);
+    label: string,
+  ): boolean => {
+    const has = (c: DecodedChunk): boolean => (pick(c)?.length ?? -1) >= c.pointCount * perPoint;
+    if (chunks.every(has)) return true;
+    if (chunks.some((c) => c.pointCount > 0 && has(c))) partialChannels.push(label);
+    return false;
+  };
 
-  const intensity = everyChunkHas((c) => c.intensity, 1) ? new Uint16Array(total) : undefined;
-  const classification = everyChunkHas((c) => c.classification, 1)
+  const intensity = everyChunkHas((c) => c.intensity, 1, 'intensity') ? new Uint16Array(total) : undefined;
+  const classification = everyChunkHas((c) => c.classification, 1, 'classification')
     ? new Uint8Array(total)
     : undefined;
-  const classificationFlags = everyChunkHas((c) => c.classificationFlags, 1)
+  const classificationFlags = everyChunkHas((c) => c.classificationFlags, 1, 'classification flags')
     ? new Uint8Array(total)
     : undefined;
-  const returnNumber = everyChunkHas((c) => c.returnNumber, 1)
+  const returnNumber = everyChunkHas((c) => c.returnNumber, 1, 'return number')
     ? new Uint8Array(total)
     : undefined;
-  const returnCount = everyChunkHas((c) => c.returnCount, 1) ? new Uint8Array(total) : undefined;
-  const scanAngle = everyChunkHas((c) => c.scanAngle, 1) ? new Float32Array(total) : undefined;
-  const userData = everyChunkHas((c) => c.userData, 1) ? new Uint8Array(total) : undefined;
-  const scannerChannel = everyChunkHas((c) => c.scannerChannel, 1)
+  const returnCount = everyChunkHas((c) => c.returnCount, 1, 'number of returns') ? new Uint8Array(total) : undefined;
+  const scanAngle = everyChunkHas((c) => c.scanAngle, 1, 'scan angle') ? new Float32Array(total) : undefined;
+  const userData = everyChunkHas((c) => c.userData, 1, 'user data') ? new Uint8Array(total) : undefined;
+  const scannerChannel = everyChunkHas((c) => c.scannerChannel, 1, 'scanner channel')
     ? new Uint8Array(total)
     : undefined;
-  const scanDirection = everyChunkHas((c) => c.scanDirection, 1)
+  const scanDirection = everyChunkHas((c) => c.scanDirection, 1, 'scan direction')
     ? new Uint8Array(total)
     : undefined;
-  const edgeOfFlightLine = everyChunkHas((c) => c.edgeOfFlightLine, 1)
+  const edgeOfFlightLine = everyChunkHas((c) => c.edgeOfFlightLine, 1, 'edge of flight line')
     ? new Uint8Array(total)
     : undefined;
-  const gpsTime = everyChunkHas((c) => c.gpsTime, 1) ? new Float64Array(total) : undefined;
-  const colors = everyChunkHas((c) => c.rgb, 3) ? new Uint8Array(total * 3) : undefined;
-  const pointSourceId = everyChunkHas((c) => c.pointSourceId, 1)
+  const gpsTime = everyChunkHas((c) => c.gpsTime, 1, 'GPS time') ? new Float64Array(total) : undefined;
+  const colors = everyChunkHas((c) => c.rgb, 3, 'colour') ? new Uint8Array(total * 3) : undefined;
+  const pointSourceId = everyChunkHas((c) => c.pointSourceId, 1, 'point source ID')
     ? new Uint16Array(total)
     : undefined;
   // Surface normals, from a `.pnts` tileset. Same all-or-nothing rule: a
   // half-filled array would report a measured direction for points that state
   // none, and nothing downstream could tell which half was which.
-  const normals = everyChunkHas((c) => c.normals, 3) ? new Float32Array(total * 3) : undefined;
+  const normals = everyChunkHas((c) => c.normals, 3, 'normals') ? new Float32Array(total * 3) : undefined;
   // The missing-sample mask. A chunk without one has no point marked, so it
   // contributes zeros; a field that was not a flag in any resident node is
   // dropped for all of them, and a bit is kept only where the channel it
@@ -229,8 +242,9 @@ export function buildResidentSnapshot(
       : {}),
     ...(opts.metadata ? { metadata: opts.metadata } : {}),
   });
-  // Exports of this snapshot record that the source digest is not available.
-  markStreamedCloud(snapshot);
+  // Exports of this snapshot record that the source digest is not available,
+  // and name the channels left out because not every loaded chunk carries them.
+  markStreamedCloud(snapshot, partialChannels);
   return opts.source ? inheritSource(snapshot, opts.source) : snapshot;
 }
 

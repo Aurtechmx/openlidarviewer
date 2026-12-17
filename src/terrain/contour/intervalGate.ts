@@ -53,7 +53,7 @@ export interface IntervalGateParams {
    * applies and a warning notes the missing constraint).
    */
   readonly rmseM?: number | null;
-  /** Candidate intervals. Default [0.5, 1, 2, 5, 10]. */
+  /** Candidate intervals. Default [0.1, 0.25, 0.5, 1, 2, 5, 10]. */
   readonly candidates?: ReadonlyArray<number>;
   /**
    * Multiple of RMSE below which an interval is unsupported. Default 2.
@@ -91,10 +91,17 @@ export interface IntervalGateParams {
   readonly unitLabel?: string | null;
 }
 
-const DEFAULT_CANDIDATES = [0.5, 1, 2, 5, 10] as const;
+const DEFAULT_CANDIDATES = [0.1, 0.25, 0.5, 1, 2, 5, 10] as const;
+
+/**
+ * Candidates below this are recommended only when no candidate at or above it
+ * is supported. Where the gate supports them they are always selectable.
+ */
+const FINE_BELOW = 0.5;
 
 /** The reason an interval with no level strictly inside the relief is refused. */
 const NO_LINES_REASON = 'coarser than the elevation range: yields no contours';
+const FINE_NEEDS_RMSE_REASON = 'finer than 0.5 needs a measured surface RMSE';
 
 /** A figure to three significant digits, without trailing zeros. */
 function short(v: number): string {
@@ -161,6 +168,9 @@ export function gateIntervals(params: IntervalGateParams): IntervalGateResult {
       if (range <= 0) {
         return { intervalM, supported: false, reason: 'flat surface: no elevation range' };
       }
+      if (!hasRmse && intervalM < FINE_BELOW) {
+        return { intervalM, supported: false, reason: FINE_NEEDS_RMSE_REASON };
+      }
       if (hasRmse && intervalM < minByError) {
         return {
           intervalM,
@@ -179,8 +189,11 @@ export function gateIntervals(params: IntervalGateParams): IntervalGateResult {
     });
 
   // Recommend: the smallest supported interval whose contour count is in
-  // a legible band (4..40); fall back to the coarsest supported.
-  const supported = options.filter((o) => o.supported).map((o) => o.intervalM);
+  // a legible band (4..40); fall back to the coarsest supported. Intervals
+  // below FINE_BELOW are considered only when none at or above it is supported.
+  const allSupported = options.filter((o) => o.supported).map((o) => o.intervalM);
+  const standard = allSupported.filter((i) => i >= FINE_BELOW);
+  const supported = standard.length > 0 ? standard : allSupported;
   let recommendedM: number | null = null;
   for (const intervalM of supported) {
     const count = range / intervalM;
@@ -195,7 +208,8 @@ export function gateIntervals(params: IntervalGateParams): IntervalGateResult {
 
   // Every candidate refused only because it draws no line: the surface is too
   // flat for the finest interval, which is not a vertical-error verdict.
-  const noLines = options.length > 0 && range > 0 && options.every((o) => !o.supported && o.reason === NO_LINES_REASON);
+  const offered = options.filter((o) => o.reason !== FINE_NEEDS_RMSE_REASON);
+  const noLines = offered.length > 0 && range > 0 && offered.every((o) => !o.supported && o.reason === NO_LINES_REASON);
   if (recommendedM == null && noLines) {
     const unit = params.unitLabel ? ` ${params.unitLabel}` : '';
     return {
@@ -204,7 +218,7 @@ export function gateIntervals(params: IntervalGateParams): IntervalGateResult {
       warnings,
       reliefTooSmall:
         `The relief (${short(range)}${unit}) is too small for the finest contour interval offered `
-        + `(${short(options[0].intervalM)}${unit}), so no contours are drawn.`,
+        + `(${short(offered[0]!.intervalM)}${unit}), so no contours are drawn.`,
     };
   }
 

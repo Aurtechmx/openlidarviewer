@@ -16,6 +16,7 @@ import {
   detectSessionSpatialConflict,
 } from '../src/io/session';
 import type { InspectionSession, SessionScanSummary } from '../src/io/session';
+import { sheetStyle, setSheetStyle } from '../src/export/sheetKit/sessionStyle';
 import type { ResolvedCrs } from '../src/geo/CoordinateTypes';
 import { CrsService, type CrsOverridePort } from '../src/geo/CrsService';
 import type { Viewer } from '../src/render/Viewer';
@@ -376,6 +377,16 @@ describe('importSession: restore with no cloud loaded', () => {
     const { deps, calls } = makeDeps();
     await importSession(asFile(sessionJson()), {}, deps);
     expect(calls.restoreLayerGroups).not.toHaveBeenCalled();
+  });
+
+  it('shows the sheet style a session carries, and keeps it for a session without one', async () => {
+    const { deps } = makeDeps();
+    setSheetStyle('light');
+    await importSession(asFile(sessionJson({ sheetStyle: 'dark' })), {}, deps);
+    expect(sheetStyle()).toBe('dark');
+    await importSession(asFile(sessionJson()), {}, deps);
+    expect(sheetStyle()).toBe('dark');
+    setSheetStyle('light');
   });
 
   it('summarises the restored item count when the session names no scan', async () => {

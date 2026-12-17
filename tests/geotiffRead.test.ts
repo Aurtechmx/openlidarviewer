@@ -3,7 +3,7 @@
  * read back pixel for pixel, with their georeferencing and CRS.
  */
 import { describe, it, expect } from 'vitest';
-import { decodeGeoTiff, lzwDecode, pixelToMap, readGeoTiffInfo, GeoTiffError, type TileImageDecoder } from '../src/io/geotiffRead';
+import { decodeGeoTiff, lzwDecode, packBitsDecode, pixelToMap, readGeoTiffInfo, GeoTiffError, type TileImageDecoder } from '../src/io/geotiffRead';
 
 // ── A small TIFF writer for tests ───────────────────────────────────────────
 
@@ -16,7 +16,7 @@ interface ImageSpec {
   pixels: Uint8Array;
   spp: number;
   photometric: number;
-  compression?: 1 | 5 | 7 | 8 | 50001;
+  compression?: 1 | 5 | 7 | 8 | 32773 | 50001;
   /** Packs one block for compression 7 or 50001. */
   encode?: (raw: Uint8Array) => Uint8Array;
   predictor?: 1 | 2 | 3;
@@ -74,6 +74,28 @@ function lzwEncode(data: Uint8Array): Uint8Array {
   if (next + 1 > 1 << width && width < 12) width++;
   emit(257);
   if (nbits > 0) out.push((acc << (8 - nbits)) & 0xff);
+  return Uint8Array.from(out);
+}
+
+/** PackBits encoder: runs of 3 or more as repeats, the rest as literals, for test data only. */
+function packBitsEncode(data: Uint8Array): Uint8Array {
+  const out: number[] = [];
+  let i = 0;
+  while (i < data.length) {
+    let run = 1;
+    while (i + run < data.length && run < 128 && data[i + run] === data[i]) run++;
+    if (run >= 3) {
+      out.push(257 - run, data[i]!);
+      i += run;
+      continue;
+    }
+    const start = i;
+    while (i < data.length && i - start < 128) {
+      if (i + 2 < data.length && data[i] === data[i + 1] && data[i] === data[i + 2]) break;
+      i++;
+    }
+    out.push(i - start - 1, ...data.subarray(start, i));
+  }
   return Uint8Array.from(out);
 }
 
@@ -173,7 +195,7 @@ async function tiff(images: ImageSpec[], opts: { le?: boolean; big?: boolean } =
   for (const img of images) {
     const raw = blocks(img);
     const comp = img.compression ?? 1;
-    const packed = await Promise.all(raw.map((b) => (img.encode ? Promise.resolve(img.encode(b)) : comp === 5 ? lzwEncode(b) : comp === 8 ? zlib(b) : Promise.resolve(b))));
+    const packed = await Promise.all(raw.map((b) => (img.encode ? Promise.resolve(img.encode(b)) : comp === 5 ? lzwEncode(b) : comp === 8 ? zlib(b) : comp === 32773 ? packBitsEncode(b) : Promise.resolve(b))));
     const offsets = packed.map(place);
     const offType = big ? 16 : 4;
     const fields: Field[] = [
@@ -345,6 +367,8 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     ['tiles, planar, Deflate', { compression: 8, tile: 16, planar: true }, {}],
     ['strips, BigTIFF', { rowsPerStrip: 9 }, { big: true }],
     ['tiles, BigTIFF, big-endian, LZW', { compression: 5, tile: 16 }, { big: true, le: false }],
+    ['strips, PackBits', { compression: 32773, rowsPerStrip: 5 }, {}],
+    ['tiles, PackBits, predictor, big-endian', { compression: 32773, predictor: 2, tile: 16 }, { le: false }],
   ];
   it.each(layouts)('reads %s pixel for pixel', async (_name, spec, opts) => {
     const blob = await tiff([{ width: W, height: H, pixels: src, spp: 3, photometric: 2, fields: geo(), ...spec }], opts);
@@ -655,6 +679,28 @@ describe('readGeoTiffInfo and decodeGeoTiff', () => {
     for (let k = 0; k < 9; k++) patchEntries(real, k, (t) => t === 34737, { count: 32 << 20, value: real.length });
     const v = virtualBlob(real, real.length + (32 << 20));
     await expect(readGeoTiffInfo(v.blob)).rejects.toThrow(/metadata is too large/);
+  });
+
+  it('applies an internal 1-bit mask stored with PackBits', async () => {
+    const mask = new Uint8Array(W * H).map((_, i) => (i % 5 === 0 ? 0 : 1));
+    const blob = await tiff([
+      { width: W, height: H, pixels: src, spp: 3, photometric: 2, fields: geo(), rowsPerStrip: 4 },
+      { width: W, height: H, pixels: mask, spp: 1, photometric: 4, bits: 1, subfile: 4, compression: 32773, rowsPerStrip: 4 },
+    ]);
+    const img = await decodeGeoTiff(blob, await readGeoTiffInfo(blob));
+    for (let i = 0; i < W * H; i++) expect(img.rgba[i * 4 + 3]).toBe(i % 5 === 0 ? 0 : 255);
+  });
+
+  it('decodes PackBits literals, repeats and the no-op byte, and stops at the expected length', () => {
+    expect(packBitsDecode(Uint8Array.from([2, 1, 2, 3, 0xfe, 9, 0x80, 0, 4]), 7)).toEqual(Uint8Array.from([1, 2, 3, 9, 9, 9, 4]));
+    expect(packBitsDecode(Uint8Array.from([0xfd, 7]), 2)).toEqual(Uint8Array.from([7, 7]));
+    const data = Uint8Array.from({ length: 1000 }, (_, i) => (i < 400 ? 5 : i % 7));
+    expect(packBitsDecode(packBitsEncode(data), data.length)).toEqual(data);
+  });
+
+  it('refuses a PackBits block that ends early', async () => {
+    const short = await tiff([{ width: W, height: H, pixels: src, spp: 3, photometric: 2, fields: geo(), rowsPerStrip: H, compression: 32773, encode: (raw) => packBitsEncode(raw.subarray(0, 6)) }]);
+    await expect(decodeGeoTiff(short, await readGeoTiffInfo(short))).rejects.toThrow(/less data than the image needs/);
   });
 
   it('checks an internal mask before decoding it: tile size, block table, compression and sample size', async () => {

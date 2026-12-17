@@ -897,3 +897,41 @@ describe('a fill that throws leaves no dock behind', () => {
     expect(release).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('a unit switch under an open dock', () => {
+  it('redraws the span figures in the new unit system, and only when it changed', () => {
+    const section = sectionWithOutlierAtIndexOne(64);
+    const canvas = new FakeCanvas();
+    canvas.clientWidth = 800;
+    canvas.clientHeight = 300;
+    const rec = sectionHandle(canvas);
+    let system: 'metric' | 'imperial' = 'imperial';
+    let refreshUnits: (() => void) | null = null;
+    const usFt = 1200 / 3937;
+    presentWorkbenchSection(
+      rec.handle,
+      'p1',
+      {
+        profile: () => ({ a: [0, 0, 0], b: [10, 0, 0], corridorWidth: null }),
+        sectionChunks: function* () {
+          return section;
+        },
+        metresPerUnit: () => usFt,
+        verticalScale: () => ({ toMetres: usFt, assumed: false }),
+        unitSystem: () => system,
+        devicePixelRatio: () => 1,
+        scheduleSlice: (run) => run(),
+        observeCanvasSize: () => () => {},
+      },
+      { onControls: (c) => { refreshUnits = c.refreshUnits; } },
+    );
+    expect(figure(rec.detail.at(-1)!, 'Returns chainage span (incl. end caps)')).toBe('100.00 US ft');
+    const drawn = rec.detail.length;
+    refreshUnits!();
+    expect(rec.detail).toHaveLength(drawn);
+    system = 'metric';
+    refreshUnits!();
+    expect(rec.detail).toHaveLength(drawn + 1);
+    expect(figure(rec.detail.at(-1)!, 'Returns chainage span (incl. end caps)')).toBe('30.480 m');
+  });
+});

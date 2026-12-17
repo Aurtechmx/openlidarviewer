@@ -26,6 +26,8 @@ export interface AssembleSource {
   readonly remote?: RemoteIdentity;
   readonly pointCount?: number;
   readonly crs?: string;
+  /** Name of the ZIP the scan was read from, when it was opened from inside one. */
+  readonly archive?: string;
   /** The local file, when the scan was opened from one. */
   readonly file: File | null;
 }
@@ -85,7 +87,7 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
 
   const plan = await planAttachmentFiles(chosen, a.attachmentBlob, a.signal);
   for (const m of plan.missing) {
-    notes.push(`${m.name} on “${m.findingTitle}” is left out: ${m.reason === 'changed' ? 'its bytes no longer match the file that was attached' : 'its bytes are not held in this session'}.`);
+    notes.push(`${m.name} on “${m.findingTitle}” is left out: ${m.reason === 'changed' ? 'its bytes differ from the file that was attached' : 'its bytes are not held in this session'}.`);
   }
 
   const sourceIds = a.sources.map((s) => s.id);
@@ -156,6 +158,7 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
     ...(s.remote ? { remote: s.remote } : {}),
     ...(s.pointCount !== undefined ? { pointCount: s.pointCount } : {}),
     ...(s.crs ? { crs: s.crs } : {}),
+    ...(s.archive ? { archive: s.archive } : {}),
   }));
   if (a.includeScans) {
     for (const s of a.sources) {

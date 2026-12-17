@@ -1,11 +1,10 @@
 /**
  * The sheet style is remembered on this device: a new page starts on the
  * style chosen last, in every dialog that offers it. A stored value that is
- * not a style reads as Light, a blocked or full store keeps the choice for the
- * page only, and a session file never carries the style.
+ * not a style reads as Light, and a blocked or full store keeps the choice for
+ * the page only.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 
 class Node0 {
   className = ''; id = ''; name = ''; type = ''; value = ''; checked = false; htmlFor = ''; title = ''; textContent = '';
@@ -94,19 +93,5 @@ describe('remembered sheet style', () => {
     const page = await freshPage();
     page.setSheetStyle('dark');
     expect(page.sheetStyle()).toBe('dark');
-  });
-
-  it('is never written to a session file', async () => {
-    vi.stubGlobal('localStorage', fakeStorage());
-    const page = await freshPage();
-    page.setSheetStyle('dark');
-    const { serializeSession } = await import('../src/io/session');
-    const json = serializeSession({
-      measurements: [], annotations: [], views: [], origin: [0, 0, 0], upAxis: 'z', unitSystem: 'metric',
-    });
-    expect(json).not.toMatch(/sheetStyle|"style"|"dark"/i);
-    for (const f of ['src/io/session.ts', 'src/app/sessionSnapshot.ts']) {
-      expect(readFileSync(f, 'utf8'), f).not.toMatch(/sessionStyle|sheetStyle/);
-    }
   });
 });

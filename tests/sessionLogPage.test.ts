@@ -134,6 +134,20 @@ describe('session log page', () => {
     expect(s.status()).toBe('Session log exported as CSV.');
   });
 
+  it('writes the CSV with a UTF-8 byte-order mark and the JSON without one', async () => {
+    const blobs: Blob[] = [];
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((b) => { blobs.push(b as Blob); return 'blob:x'; });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const s = setup();
+    s.log.append({ kind: 'command', text: 'Señal µ°' });
+    s.flush();
+    s.btn('Export JSON').click();
+    s.btn('Export CSV').click();
+    const head = async (b: Blob) => [...new Uint8Array(await b.arrayBuffer()).subarray(0, 3)];
+    expect(await head(blobs[0]!)).not.toEqual([0xef, 0xbb, 0xbf]);
+    expect(await head(blobs[1]!)).toEqual([0xef, 0xbb, 0xbf]);
+  });
+
   it('names each button by its visible text', () => {
     const s = setup();
     for (const b of s.host.querySelectorAll('button')) {

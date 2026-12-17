@@ -41,6 +41,7 @@ import {
 import { EDL_DEFAULTS, EDL_DEPTH_BIAS } from './edl';
 import { maxPixelRatio } from './quality/pixelRatioCeiling';
 import { makeOrthoCamera } from './camera/orthoCamera';
+import { isSoftwareRendererName, noteSoftwareRenderer, webglRendererName } from './softwareRenderer';
 import { CAMERA_FAR, CAMERA_NEAR, DEFAULT_FOV, SCENE_BACKGROUND, depthOptionsFor, effectivePixelRatio, resolveDrawingBuffer, settleDepthMode, usesLogDepthOf } from './renderBootstrapPolicy';
 // The page-level backend choice rides the Viewer chunk with the renderer it picks.
 export { chooseRenderBackendForPage } from './renderBackendChoice';
@@ -93,12 +94,16 @@ export function currentPixelRatio(): number {
   return effectivePixelRatio(typeof window !== 'undefined' ? window.devicePixelRatio : 1, maxPixelRatio());
 }
 
-/** Whether this browser's WebGL 2 offers EXT_clip_control, asked of a throwaway context. */
+/**
+ * Whether this browser's WebGL 2 offers EXT_clip_control, asked of a throwaway
+ * context. The same context's renderer name records a software renderer.
+ */
 function webglHasClipControl(): boolean {
   try {
     const gl = document.createElement('canvas').getContext('webgl2');
     if (!gl) return false;
     const has = gl.getExtension('EXT_clip_control') !== null;
+    if (isSoftwareRendererName(webglRendererName(gl))) noteSoftwareRenderer();
     gl.getExtension('WEBGL_lose_context')?.loseContext();
     return has;
   } catch {

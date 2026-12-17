@@ -87,7 +87,7 @@ import {
   type PDFPage,
 } from 'pdf-lib';
 import type { ProfileChartSample } from './types';
-import { UNIT_UNVERIFIED, unitToken, type DisplayUnits } from './format';
+import { UNIT_UNVERIFIED, feetPerMetre, unitLabel, type DisplayUnits, type FootKind } from './format';
 import {
   computeCivilProfileStats,
   formatGradePercent,
@@ -99,7 +99,7 @@ import {
 // sheet and the on-screen summary can never disagree. `formatStation` is the
 // unit-aware civil stationing (metric km+m / imperial 100-ft stations) the
 // panel's station table already prints.
-import { computeProfileSummary, formatProfileExtreme, formatStation, GRADE_BASE_M, IMPERIAL_FOOT_SENTENCE, maxGradeOverBaseItem, maxGradeOverBaseRemark, maxGradePairRemark, PICKED_RISE_ITEM, PICKED_RISE_REMARK, pickedRiseShown } from './profileSummary';
+import { computeProfileSummary, formatProfileExtreme, formatStation, GRADE_BASE_M, imperialFootSentence, maxGradeOverBaseItem, maxGradeOverBaseRemark, maxGradePairRemark, PICKED_RISE_ITEM, PICKED_RISE_REMARK, pickedRiseShown } from './profileSummary';
 import { NOT_SURVEY_GRADE_NOTE } from '../../terrain/export/exportNotes';
 // Unit-aware length formatting — the SAME formatter every panel readout uses,
 // so the sheet and the screen can never disagree on a number's unit.
@@ -148,8 +148,6 @@ import {
   verticalScaleStatement,
   tickDecimals,
 } from './profileSheetLayout';
-// Metres → feet, single-sourced: this module used to keep its own copy.
-import { FT_PER_M as FEET_PER_METRE } from '../../units/units';
 import { winAnsiSafe as sharedWinAnsiSafe } from '../../winAnsiText';
 import { clipNoted, clipText, wrapText } from './profileText';
 import type { ProfileSheetExtras, SheetStyle } from './profileSheetStyled';
@@ -212,6 +210,8 @@ export interface ProfilePdfInput extends ProfileGroundSheetInput {
    * the chainage axis. Defaults to metric (the pre-v0.4.5 sheet).
    */
   readonly unitSystem?: DisplayUnits;
+  /** The foot imperial figures read in: the scan's height foot, international when absent. */
+  readonly foot?: FootKind;
   /**
    * Whether the scene could assert a vertical datum at all. False when the
    * loaded clouds hold conflicting render origins, in which case the samples
@@ -1033,8 +1033,9 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
   // Unit system (B9): every printed number converts ONCE through `k`; the
   // underlying samples/stats stay metres so the geometry math is untouched.
   const system: DisplayUnits = input.unitSystem ?? 'metric';
-  const k = system === 'imperial' ? FEET_PER_METRE : 1;
-  const unit = unitToken(system);
+  const foot = input.foot ?? 'intl';
+  const k = system === 'imperial' ? feetPerMetre(foot) : 1;
+  const unit = unitLabel(system, foot);
   const datumKnown = input.datumKnown !== false;
   const record = input.provenance ?? null;
   const reference = resolveVerticalReference(input);
@@ -1047,7 +1048,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
     samples: input.samples,
     percentile: input.groundPercentile ?? null,
     corridorHalfWidthM: input.corridorWidthM ?? null,
-    formatLength: (m) => formatElevation(m, system),
+    formatLength: (m) => formatElevation(m, system, foot),
     sources: legendSources(record),
     excludedClasses: record?.classPolicy.excludedClasses,
   });
@@ -1059,7 +1060,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
   // third and fourth decimal that the unit-banded formatter would print, and
   // the same quantity must read the same on every sheet. A datum reading is not
   // a magnitude, so `formatElevation` (fixed two decimals) serves both.
-  const lenStr = (m: number | null): string => (m == null ? '—' : formatElevation(m, system));
+  const lenStr = (m: number | null): string => (m == null ? '—' : formatElevation(m, system, foot));
   const elevStr = lenStr;
   const riseStr = (m: number): string =>
     system === 'unverified' ? lenStr(m) : formatRise(m, k, unit);
@@ -1090,7 +1091,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
     `${legend.seriesLabel}. Estimated, not measured.`,
     ...credits.map((c) => `Source credit: ${shortCredit(c)}`),
     `Vertical reference: ${heightWord}. ${heightReferenceNote(reference, datumKnown ? input.verticalDatum : null)}`,
-    ...(system === 'imperial' ? [IMPERIAL_FOOT_SENTENCE] : []),
+    ...(system === 'imperial' ? [imperialFootSentence(foot)] : []),
     record == null
       ? 'Provenance: no record of the sources read was attached to this export, so the ' +
         'contributing sources and the read scope are not recorded on this drawing.'
@@ -1099,6 +1100,9 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       ? [`Coverage: ${coverage}. The profile is sampled from the points read, not the whole file.`]
       : []),
     ...(styled && input.extras?.returnsNote ? [`Returns under the line: ${input.extras.returnsNote}.`] : []),
+    ...(styled && input.extras?.returns?.accepted != null && input.extras.returns.count < input.extras.returns.accepted
+      ? [`Returns under the line are thinned: ${formatCount(input.extras.returns.count)} of ${formatCount(input.extras.returns.accepted)} accepted returns drawn.`]
+      : []),
     describeSampleNote(input.withheld ?? null, reduction, input.method ?? null, residentOnly),
     ...credits.map((c) => c.slice(shortCredit(c).length).trim()).filter((c) => c !== ''),
     NOT_SURVEY_GRADE_NOTE +
@@ -1118,11 +1122,11 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
     ...(own.issues ? { issues: own.issues } : {}), ...(input.fitNotes ? { fitNotes: input.fitNotes } : {}),
   };
   const sheets: EmittedSheet[] = [];
-  const bare = (s: string) => s.replace(/\s+(m|ft)$/, '').replace(/%$/, '');
+  const bare = (s: string) => s.replace(/\s+(m|(US )?ft)$/, '').replace(/%$/, '');
   const figure = (s: string) => words.num(bare(s).replace(` ${UNIT_UNVERIFIED}`, ''));
   const sheetNotes = notes.map((n) => words.translate(n));
   // A styled sheet names the unverified unit once, so its stations carry the figure alone.
-  const sheetStation = (c: number): string => words.num(formatStation(c, system).replace(` ${UNIT_UNVERIFIED}`, ''));
+  const sheetStation = (c: number): string => words.num(formatStation(c, system, foot).replace(` ${UNIT_UNVERIFIED}`, ''));
   // The unit word on a styled sheet: an unverified unit is named, never printed as metres.
   const sheetUnit = system === 'unverified' ? words.say('units') : unit;
 
@@ -1253,7 +1257,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
         k,
         mapX,
         columnWpt: Math.max(
-          bandMeasure(formatStation(len, system)),
+          bandMeasure(formatStation(len, system, foot)),
           bandMeasure(bandHeightStr(maxEl)),
           bandMeasure(bandHeightStr(minEl)),
         ),
@@ -1342,6 +1346,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
         plotLeft,
         plotRight: drawRight,
         system,
+        foot,
         pairLength: steepestSpanM == null ? '' : lenStr(steepestSpanM),
       });
 
@@ -1353,7 +1358,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       const stubX = M + AXIS_COL;
       const bandRows: Array<[string, (i: number) => string]> = [
         [`Partial dist. (${unit})`, (i) => partialStr(band.columns[i].partial)],
-        ['Chainage', (i) => formatStation(band.columns[i].chainage, system)],
+        ['Chainage', (i) => formatStation(band.columns[i].chainage, system, foot)],
         [`${heightWord} (${unit})`, (i) => bandHeightStr(band.columns[i].height)],
       ];
       for (let r = 0; r <= bandRows.length; r++) {
@@ -1443,7 +1448,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       const scaleLine = `${ratios}   ·   ${vexText}   |   PRINT AT 100% ON ${SHEET_SIZE}`;
       put(page, scaleLine, M, scaleLineY, T_SCALE, f.bold, INK);
       const axisTitle =
-        system === 'unverified' ? 'Chainage (unit unverified)' : system === 'metric' ? 'Chainage (station km+m)' : 'Chainage (100 ft stations)';
+        system === 'unverified' ? 'Chainage (unit unverified)' : system === 'metric' ? 'Chainage (station km+m)' : `Chainage (100 ${unit} stations)`;
       axisTitleLeft = plotRight - f.font.widthOfTextAtSize(winAnsiSafe(axisTitle), T_AXIS);
       put(
         page,
@@ -1580,8 +1585,8 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       : [{
           item: maxGradeOverBaseItem(lenStr(GRADE_BASE_M)),
           value:
-            `${formatGradePercent(baseGrade.grade)}  (${formatStation(baseGrade.fromChainage, system)} to ` +
-            `${formatStation(baseGrade.toChainage, system)}, ${lenStr(baseGrade.toChainage - baseGrade.fromChainage)})`,
+            `${formatGradePercent(baseGrade.grade)}  (${formatStation(baseGrade.fromChainage, system, foot)} to ` +
+            `${formatStation(baseGrade.toChainage, system, foot)}, ${lenStr(baseGrade.toChainage - baseGrade.fromChainage)})`,
           remark: maxGradeOverBaseRemark(lenStr(GRADE_BASE_M)),
         }]),
     {
@@ -1589,8 +1594,8 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       value:
         intel.steepest == null
           ? '—'
-          : `${formatStation(intel.steepest.fromChainage, system)} to ` +
-            `${formatStation(intel.steepest.toChainage, system)}  ` +
+          : `${formatStation(intel.steepest.fromChainage, system, foot)} to ` +
+            `${formatStation(intel.steepest.toChainage, system, foot)}  ` +
             `(${formatGradePercent(intel.steepest.grade)})`,
       // Only Classic calls the pair out; a styled sheet marks the steepest reach over the base.
       remark: isStyled ? 'Where that single-pair maximum was measured.' : 'Where that single-pair maximum was measured. Called out on the profile sheet.',
@@ -1600,8 +1605,8 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
       value:
         intel.highest == null || intel.lowest == null
           ? '—'
-          : `${formatProfileExtreme(intel.highest, system)}  /  ` +
-            `${formatProfileExtreme(intel.lowest, system)}`,
+          : `${formatProfileExtreme(intel.highest, system, foot)}  /  ` +
+            `${formatProfileExtreme(intel.lowest, system, foot)}`,
       remark: 'Located at a sampled station, never interpolated between two of them.',
     },
     {
@@ -1704,7 +1709,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
   });
 
   // ── Sheet 4+: the station schedule ─────────────────────────────────────
-  renderStationSchedule(doc, f, sheets, stats.stations, system, reference);
+  renderStationSchedule(doc, f, sheets, stats.stations, system, reference, foot);
 
   // The furniture is stamped LAST, once every page exists, so `SHEET n / m`
   // takes its total from the page count the document actually reached.
@@ -1780,6 +1785,7 @@ interface CalloutInput {
   readonly plotLeft: number;
   readonly plotRight: number;
   readonly system: DisplayUnits;
+  readonly foot: FootKind;
   /** The steepest pair's span, formatted, or '' when there is none. */
   readonly pairLength: string;
 }
@@ -1819,8 +1825,8 @@ function drawMaxGradeCallout(p: PDFPage, f: Faces, input: CalloutInput): void {
 
   const line1 = `MAX GRADE ${formatGradePercent(s.grade)}`;
   const line2 =
-    `STA. ${formatStation(s.fromChainage, input.system)} TO ` +
-    `${formatStation(s.toChainage, input.system)}`;
+    `STA. ${formatStation(s.fromChainage, input.system, input.foot)} TO ` +
+    `${formatStation(s.toChainage, input.system, input.foot)}`;
   // The grade is one pair of stations, and the label says so beside the figure.
   const line3 =
     input.pairLength === ''
@@ -2131,10 +2137,11 @@ function renderStationSchedule(
   stations: ReturnType<typeof computeCivilProfileStats>['stations'],
   system: DisplayUnits,
   reference: VerticalReference,
+  foot: FootKind,
 ): void {
   // B9: the schedule prints in the display unit; geometry stays metres.
-  const k = system === 'imperial' ? FEET_PER_METRE : 1;
-  const unit = unitToken(system);
+  const k = system === 'imperial' ? feetPerMetre(foot) : 1;
+  const unit = unitLabel(system, foot);
   const colCount = 4;
   const colGap = 22;
   const usableW = PAGE_W - 2 * M;
@@ -2174,7 +2181,7 @@ function renderStationSchedule(
         const st = stations[idx];
         const y = topY - 16 - r * rowH;
         const height = fmtEl(st.elevation);
-        put(page, formatStation(st.chainage, system), x, y, T_SCHED, f.mono, INK);
+        put(page, formatStation(st.chainage, system, foot), x, y, T_SCHED, f.mono, INK);
         // The height is what the row is FOR: chainage is an address and grade is
         // derived from two heights, so the weight goes on the measured figure.
         put(page, height, x + 108, y, T_SCHED, height === 'gap' ? f.mono : f.monoBold,

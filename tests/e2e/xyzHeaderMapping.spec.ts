@@ -25,9 +25,9 @@ const SOURCE = [[500000, 3200000, 410], [500004, 3200003, 430]];
 
 const NAME_AXES = 'name the columns x, y and z (or easting, northing, elevation)';
 const NAME_FIX = `N${NAME_AXES.slice(1)}, or put x, y and z first with no column before them.`;
-const NOT_READ = 'A unit in a column name is not read and no value is converted.';
-const SAME_UNIT = `${NOT_READ} Convert the values first if you need another unit, then ${NAME_AXES}.`;
-const ALTITUDE_FT = `altitude_ft has a unit, which is not read. Convert the values to one unit, then ${NAME_AXES}.`;
+const UNIT_RULE = 'A unit in a column name is read only when x, y and z all name the same unit, metres (m) or US survey feet (usft).';
+const FT_NOT_READ = 'ft can be the international foot or the US survey foot, so the unit is not read. Name US survey feet usft (x_usft), or convert the values to metres and name them with m.';
+const ALTITUDE_FT = `altitude_ft has a unit and x and y do not. ${UNIT_RULE} Name all three with one unit, or none.`;
 
 /** Files that open: label, text, and the first two points the export must write. */
 const ACCEPTED: ReadonlyArray<[string, string, number[][]]> = [
@@ -67,19 +67,14 @@ const REFUSED: ReadonlyArray<[string, string, string]> = [
     `The header names x and y but no height column (found: point_id, x, y, altitude_ft). ${ALTITUDE_FT}`,
   ],
   [
-    'point_id,easting_m,northing_m,elevation_m',
-    `point_id,easting_m,northing_m,elevation_m\n${CSV_ROWS}`,
-    `The header names easting_m, northing_m and elevation_m with a unit (m) (found: point_id, easting_m, northing_m, elevation_m). ${SAME_UNIT}`,
-  ],
-  [
     'point_id,x_ft,y_ft,z_ft',
     `point_id,x_ft,y_ft,z_ft\n${CSV_ROWS}`,
-    `The header names x_ft, y_ft and z_ft with a unit (ft) (found: point_id, x_ft, y_ft, z_ft). ${SAME_UNIT}`,
+    `The header names x_ft, y_ft and z_ft with a unit (ft) (found: point_id, x_ft, y_ft, z_ft). ${FT_NOT_READ}`,
   ],
   [
     'metres across and feet up',
     `point_id,easting_m,northing_m,elevation_ft\n${CSV_ROWS}`,
-    `The header names easting_m, northing_m and elevation_ft with different units (m, ft) (found: point_id, easting_m, northing_m, elevation_ft). ${NOT_READ} Convert the values to one unit, then ${NAME_AXES}.`,
+    `The header names easting_m, northing_m and elevation_ft with different units (m, ft) (found: point_id, easting_m, northing_m, elevation_ft). ${UNIT_RULE} No value is converted. Convert the values to one unit, then name x, y and z with it.`,
   ],
   [
     'a header of an id and unknown names',
@@ -94,7 +89,7 @@ const REFUSED: ReadonlyArray<[string, string, string]> = [
   [
     'a title line, then a header with units',
     `Red Rock Canyon\nid x_ft y_ft z_ft\n${WS_ROWS}`,
-    `The header names x_ft, y_ft and z_ft with a unit (ft) (found: id, x_ft, y_ft, z_ft). ${SAME_UNIT}`,
+    `The header names x_ft, y_ft and z_ft with a unit (ft) (found: id, x_ft, y_ft, z_ft). ${FT_NOT_READ}`,
   ],
   [
     'a header with more names than the rows have fields',

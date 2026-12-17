@@ -44,7 +44,8 @@ export function declaredCrsOrigin(
   // Local metres a format specification states is not a CRS the file declared.
   if (!crs || crs.source === 'format-specification') return null;
   return {
-    source: `file-${crs.source}`,
+    // A unit the column names state is named as such, not as a CRS record.
+    source: crs.source === 'column-names' ? 'column-names' : `file-${crs.source}`,
     name: crs.name,
     ...(crs.epsg !== undefined ? { epsg: crs.epsg } : {}),
     ...(crs.verticalEpsg !== undefined ? { verticalEpsg: crs.verticalEpsg } : {}),
@@ -82,6 +83,7 @@ const RESOLVED_SOURCE_WORDS: Readonly<Record<CrsSource, string>> = {
   'e57-header': 'the coordinate metadata in the E57 file',
   'user-override': 'the CRS set in the app',
   'format-specification': 'the format specification (local metres, no georeference)',
+  'column-names': 'the coordinate column names in the file (a unit only, no georeference)',
   'default-assumption': 'the default for the format',
 };
 /** Every source kind a record can carry: a resolved `CrsSource`, or a `file-<kind>` the file declared. */

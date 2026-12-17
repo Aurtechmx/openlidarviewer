@@ -58,7 +58,7 @@ const GEOTIFF_LINEAR_UNITS: Readonly<Record<number, CrsLinearUnit>> = {
 /** What we extract from the VLRs. All fields optional — a header may carry one and not others. */
 export interface CrsInfo {
   /** Where the metadata came from — diagnostic, surfaced in the Scan Report. */
-  readonly source: 'wkt' | 'geotiff' | 'epsg' | 'format-specification';
+  readonly source: 'wkt' | 'geotiff' | 'epsg' | 'format-specification' | 'column-names';
   /** Raw WKT string (when source is `wkt`) — kept so the UI can show it on request. */
   readonly wkt?: string;
   /** Best-effort human label, e.g. "WGS 84 / UTM zone 12N" or "EPSG:32612". */
@@ -102,6 +102,12 @@ export interface CrsInfo {
    * georeference, and not a named local frame.
    */
   readonly formatSpecification?: 'glTF' | 'E57';
+  /**
+   * Set when a point list declares no CRS and its x, y and z column names all
+   * name one unit (`easting_m`, `x_usft`): the names, in column order of x, y
+   * and z. Not a georeference, and not a named local frame.
+   */
+  readonly unitColumns?: readonly string[];
   /** Whether the CRS is geographic (lat/lon in degrees) vs projected (metres on a plane). */
   readonly isGeographic: boolean;
   /**

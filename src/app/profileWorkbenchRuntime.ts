@@ -200,6 +200,7 @@ export function createProfileWorkbenchRuntime(
   // The live dock's comparison: its panel, how to draw one, and what cancels it.
   let panel: ProfileWorkbenchHandle | null = null;
   let setGround: ((comparison: GroundComparison | null) => void) | null = null;
+  let refreshUnits: (() => void) | null = null;
   let running: AbortController | null = null;
   let dockedId: string | null = null;
   // The line and corridor the live dock was read along, to tell when they change under it.
@@ -357,6 +358,7 @@ export function createProfileWorkbenchRuntime(
         onControls: (controls) => {
           setRawFilter = controls.setRawFilter;
           setGround = controls.setGroundComparison;
+          refreshUnits = controls.refreshUnits;
         },
       });
       return () => {
@@ -366,6 +368,7 @@ export function createProfileWorkbenchRuntime(
         setRawFilter = null;
         pendingScope = null;
         setGround = null;
+        refreshUnits = null;
         panel = null;
         running?.abort();
         stopWatch();
@@ -392,6 +395,7 @@ export function createProfileWorkbenchRuntime(
     close: () => launcher.close(),
     // The same check the PNG and returns exports make: a comparison whose inputs changed is taken down, not printed.
     sectionStale,
+    unitsChanged: () => refreshUnits?.(),
     groundComparisonFor: (id) => (dockedId === id && watch !== null && !watch.check() ? live?.plot.groundComparison ?? null : null),
   };
 }

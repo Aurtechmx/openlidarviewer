@@ -28,6 +28,8 @@
  * terrain-compute side, kept here as its own decision for the renderer.
  */
 
+import { adapterIsFallback, noteSoftwareRenderer } from './softwareRenderer';
+
 /** The two renderer backends the app can target. */
 export type RenderBackendChoice = 'webgpu' | 'webgl2';
 
@@ -43,7 +45,8 @@ export interface RenderAdapterProbe {
  * probe resolving `null`/`undefined` (WebKit's no-adapter case), or the probe
  * throwing — and `'webgpu'` only when a real adapter comes back. Never throws:
  * every failure mode collapses to the safe WebGL 2 fallback so a caller can
- * pass the result straight into `forceWebGL`.
+ * pass the result straight into `forceWebGL`. A fallback adapter is recorded
+ * as a software renderer (softwareRenderer.ts).
  */
 export async function chooseRenderBackend(
   gpu: RenderAdapterProbe | null | undefined,
@@ -51,6 +54,7 @@ export async function chooseRenderBackend(
   if (!gpu || typeof gpu.requestAdapter !== 'function') return 'webgl2';
   try {
     const adapter = await gpu.requestAdapter();
+    if (adapterIsFallback(adapter)) noteSoftwareRenderer();
     return adapter == null ? 'webgl2' : 'webgpu';
   } catch {
     // A throwing `requestAdapter` (some WebKit builds, or a blocked GPU under a

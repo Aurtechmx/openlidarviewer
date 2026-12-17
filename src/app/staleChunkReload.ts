@@ -27,10 +27,14 @@
  * whole decision is unit-tested in Node without a real browser.
  *
  * Pure-ish: the only side effects are the injected reload/storage/log and the
- * one addEventListener registration (skipped when no event target exists).
+ * one addEventListener registration (skipped when no event target exists),
+ * plus the deploy check's visibilitychange listener (deployCheck.ts).
  */
 
 import { RELOAD_ADVICE } from '../io/loadErrors';
+import { BUILD_IDENTITY } from '../build/buildIdentity';
+import { browserDeployCheckDeps, installDeployCheck } from './deployCheck';
+import type { DeployCheckDeps } from './deployCheck';
 
 export { RELOAD_ADVICE };
 
@@ -121,6 +125,13 @@ export interface StaleChunkRecoveryOptions {
    * true. The import still rejects, so its caller reports it as well.
    */
   onStaleWithWork?: (message: string, actions: { reload(): void }) => void;
+  /**
+   * The check for a newer deploy when the tab becomes visible (deployCheck.ts).
+   * A newer build goes to onStaleWithWork with {@link NEW_VERSION_MESSAGE}.
+   * Default: the browser's, in a production build served over http(s); null
+   * turns it off.
+   */
+  deployCheck?: DeployCheckDeps | null;
 }
 
 /** What the surface behind onAmbiguous can offer the user. */
@@ -148,6 +159,9 @@ export const AMBIGUOUS_CHUNK_MESSAGE =
 /** Shown when a deploy swept a chunk away while a scan is open. Retrying cannot help. */
 export const STALE_WITH_WORK_MESSAGE =
   'A new version of the app is available. Some tools cannot load until the page is reloaded.';
+
+/** Shown when a newer deploy is found while the tab was open. */
+export const NEW_VERSION_MESSAGE = 'A new version of the app is available.';
 
 /** Shown on the boot after an automatic reload, which only happens with nothing open. */
 export const STALE_RELOADED_MESSAGE = 'The app was updated and reloaded. Open your file again.';
@@ -656,11 +670,17 @@ export function installStaleChunkRecovery(
 
   eventTarget?.addEventListener('vite:preloadError', onPreloadError);
 
+  const deployDeps = opts.deployCheck !== undefined ? opts.deployCheck : browserDeployCheckDeps(BUILD_IDENTITY, import.meta.env.PROD);
+  const deployCheck = deployDeps
+    ? installDeployCheck(deployDeps, () => opts.onStaleWithWork?.(NEW_VERSION_MESSAGE, { reload: reloadNow }))
+    : null;
+
   let disposed = false;
   function dispose(): void {
     if (disposed) return;
     disposed = true;
     eventTarget?.removeEventListener?.('vite:preloadError', onPreloadError);
+    deployCheck?.dispose();
   }
 
   let ambiguousAttempts = 0;

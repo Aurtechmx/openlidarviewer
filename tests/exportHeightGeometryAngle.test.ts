@@ -87,12 +87,30 @@ describe('collapsed geometry', () => {
     expect(f.properties.area_m2).toBe(50);
   });
 
-  it('writes a purely vertical distance as geometry null with a reason', () => {
+  it('writes a purely vertical distance as a Point with its source heights', () => {
     const v: Measurement = { id: 'v', name: 'v', kind: 'distance', points: [[0, 0, 0], [0, 0, 7]] };
     const f = JSON.parse(measurementsToGeoJSON([v], ctxFor(crs))).features[0];
+    expect(f.geometry.type).toBe('Point');
+    expect(f.geometry.coordinates).toHaveLength(2);
+    const line = JSON.parse(measurementsToGeoJSON([{ ...v, points: [[0, 0, 0], [10, 0, 0]] }], ctxFor(crs))).features[0];
+    expect(f.geometry.coordinates).toEqual(line.geometry.coordinates[0]);
+    expect(f.properties.geometry_withheld).toBeUndefined();
+    expect(f.properties.elevations_source).toEqual([100, 107]);
+    expect(f.properties.length_m).toBe(7);
+  });
+
+  it('withholds a short line that collapses only by rounding', () => {
+    const short: Measurement = { id: 's', name: 's', kind: 'distance', points: [[0, 0, 0], [0.0001, 0, 2]] };
+    const f = JSON.parse(measurementsToGeoJSON([short], ctxFor(crs))).features[0];
     expect(f.geometry).toBeNull();
     expect(f.properties.geometry_withheld).toMatch(/single longitude\/latitude/);
-    expect(f.properties.length_m).toBe(7);
+  });
+
+  it('withholds a zero-length line', () => {
+    const zero: Measurement = { id: 'z', name: 'z', kind: 'distance', points: [[0, 0, 4], [0, 0, 4]] };
+    const f = JSON.parse(measurementsToGeoJSON([zero], ctxFor(crs))).features[0];
+    expect(f.geometry).toBeNull();
+    expect(f.properties.geometry_withheld).toMatch(/single longitude\/latitude/);
   });
 
   it('keeps a plan polygon as a valid Polygon', () => {
@@ -116,6 +134,23 @@ describe('collapsed geometry', () => {
 
   it('KML with absolute altitude keeps the 3D wall polygon', () => {
     expect(buildKml(kmlInput({ verticalDatum: 'EPSG:5773' }))).toContain('<Polygon>');
+  });
+
+  it('KML clamped to ground: a purely vertical distance is a Point with its source heights', () => {
+    const v: Measurement = { id: 'v', name: 'v', kind: 'distance', points: [[0, 0, 100], [0, 0, 107]] };
+    const kml = buildKml(kmlInput({ verticalDatum: undefined, measurements: [v] }));
+    expect(kml).not.toContain('<LineString>');
+    expect(kml).toContain('<Point><altitudeMode>clampToGround</altitudeMode><coordinates>10,50</coordinates></Point>');
+    expect(kml).toMatch(/Source elevations: 100, 107 metres/);
+    expect(kml).not.toMatch(/single longitude/);
+  });
+
+  it('KML clamped to ground: a short line that collapses only by rounding carries no geometry', () => {
+    const short: Measurement = { id: 's', name: 's', kind: 'distance', points: [[0, 0, 0], [0.0001, 0, 2]] };
+    const kml = buildKml(kmlInput({ verticalDatum: undefined, measurements: [short] }));
+    expect(kml).not.toContain('<Point>');
+    expect(kml).not.toContain('<LineString>');
+    expect(kml).toMatch(/single longitude\/latitude/);
   });
 });
 

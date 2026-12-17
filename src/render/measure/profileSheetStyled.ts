@@ -45,6 +45,8 @@ export interface ProfileSheetReturns {
   readonly heightM: ArrayLike<number>;
   /** 1 where the return is classified ground, 0 otherwise. Absent when no class channel was read. */
   readonly ground?: ArrayLike<number> | null;
+  /** How many returns were accepted before thinning. Equal to `count` when none were cut; absent when not recorded. */
+  readonly accepted?: number;
 }
 
 /** What the plan strip is drawn from, in the terrain grid's own frame. */
@@ -436,7 +438,7 @@ export async function drawStyledProfileSheet(page: PDFPage, s: StyledProfileShee
   drawBand(p, s, { FL, FR, X0, X1, drawW, len, mapX, rows, tick: sectionBottom });
 
   // ── grade chart ──────────────────────────────────────────────────────────
-  const gradeKey = s.unitsVerified === false ? 'gradeOverUnits' : s.unit === 'ft' ? 'gradeOverFt' : 'gradeOverM';
+  const gradeKey = s.unitsVerified === false ? 'gradeOverUnits' : s.unit.endsWith('ft') ? 'gradeOverFt' : 'gradeOverM';
   drawGrade(p, s, { FL, FR, X0, X1, colRight: FL + EDGE_GAP + colW, len, mapX, y0: low(688), y1: low(650), label: W.say(gradeKey, { n: GRADE_BASE_M }) });
 
   // ── true proportion ──────────────────────────────────────────────────────

@@ -14,6 +14,8 @@
  * GDAL writes by default), BitsPerSample and SampleFormat carry one value per
  * band, ExtraSamples marks bands 2..N as unspecified data, and band names and
  * units go into the GDAL_METADATA tag (42112) as DESCRIPTION / UNITTYPE items.
+ * Dataset-level items (no `sample` attribute) carry the caller's `metadata`,
+ * such as the source digest and CRS origin an export package states.
  * Every band shares one sample type because GDAL reads a TIFF only when all
  * samples have the same type and width. GDAL_NODATA holds one value for the
  * whole file, so the coverage mask applies to every band. A single-band call
@@ -86,6 +88,20 @@ export interface DemGeoTiffInput {
    * every band. All bands must share one `type`.
    */
   readonly bands?: readonly GeoTiffBand[];
+  /**
+   * Dataset-level GDAL_METADATA items, written in order before the band
+   * items, with no `sample` attribute. GDAL reads them as the dataset's
+   * default-domain metadata.
+   */
+  readonly metadata?: readonly GeoTiffMetadataItem[];
+}
+
+/** One dataset-level GDAL_METADATA item. */
+export interface GeoTiffMetadataItem {
+  /** Item name; GDAL reads it as the metadata key. */
+  readonly name: string;
+  /** Item text. */
+  readonly value: string;
 }
 
 /** Sample type of one GeoTIFF band. */
@@ -117,15 +133,30 @@ function xmlEscape(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 
-/** GDAL_METADATA XML for per-band descriptions and units, or null when there are none. */
-export function gdalMetadataXml(bands: readonly GeoTiffBand[]): string | null {
-  const items: string[] = [];
+/**
+ * Item text as GDAL writes it: escaped once as a value and once more as XML
+ * text. GDAL unescapes both on read, so text escaped only once loses
+ * everything from an `&` on.
+ */
+function gdalItemText(s: string): string {
+  return xmlEscape(xmlEscape(s));
+}
+
+/**
+ * GDAL_METADATA XML for dataset-level items and per-band descriptions and
+ * units, or null when there are none.
+ */
+export function gdalMetadataXml(
+  bands: readonly GeoTiffBand[],
+  dataset: readonly GeoTiffMetadataItem[] = [],
+): string | null {
+  const items = dataset.map((d) => `  <Item name="${xmlEscape(d.name)}">${gdalItemText(d.value)}</Item>`);
   bands.forEach((b, i) => {
     if (b.description) {
-      items.push(`  <Item name="DESCRIPTION" sample="${i}" role="description">${xmlEscape(b.description)}</Item>`);
+      items.push(`  <Item name="DESCRIPTION" sample="${i}" role="description">${gdalItemText(b.description)}</Item>`);
     }
     if (b.unit) {
-      items.push(`  <Item name="UNITTYPE" sample="${i}" role="unittype">${xmlEscape(b.unit)}</Item>`);
+      items.push(`  <Item name="UNITTYPE" sample="${i}" role="unittype">${gdalItemText(b.unit)}</Item>`);
     }
   });
   if (items.length === 0) return null;
@@ -546,7 +577,7 @@ export function writeGeoTiff(input: DemGeoTiffInput): Uint8Array {
   }
   // GDAL_NODATA ascii (NUL-terminated).
   const noDataAscii = new TextEncoder().encode(`${noData}\0`);
-  const metadataXml = gdalMetadataXml(bands);
+  const metadataXml = gdalMetadataXml(bands, input.metadata);
 
   // ── tag table (must be ascending by tag id) ──────────────────────────────
   const stripByteCount = cols * rows * bytesPerSample * nBands;

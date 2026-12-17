@@ -99,7 +99,7 @@ export async function exportProfileSheet(r: ProfileExportRequest): Promise<boole
   const build = (c: ProfileExportChoice): Promise<SheetBuild> => buildWith(c, false);
   return openProfileExportDialog({
     profileName: s.name, scanName: context?.scanName ?? null, lengthM: chart[chart.length - 1]?.distance ?? 0,
-    unitSystem, fields: r.fields ?? {}, defaultFileName: fallback, returnFocusTo: r.returnFocusTo, draftOwner: r.draftOwner,
+    unitSystem, ...(s.profileFoot ? { foot: s.profileFoot } : {}), fields: r.fields ?? {}, defaultFileName: fallback, returnFocusTo: r.returnFocusTo, draftOwner: r.draftOwner,
   }, {
     build,
     save: async (shown, c, closed) => {

@@ -21,6 +21,7 @@
 
 import { openLayersOf, rememberSessionCredits, restoreSessionCredits } from '../io/sessionCredits';
 import { setJobDetails } from '../model/deliverableFields';
+import { restoreSheetStyle } from '../export/sheetKit/sessionStyle';
 import { heldCutAxes, sessionUpAxisNote } from './sessionUpAxisNote';
 import type { LayerUpFrame } from '../geo/frame/layerUpFrame';
 import type { Viewer } from '../render/Viewer';
@@ -44,6 +45,7 @@ import type {
   RebaseTarget,
   ScanFacts,
   ScanMatch,
+  SessionFlightPath,
   SessionLayerGroup,
   SessionScanSummary,
   SessionSpatialClaims,
@@ -195,6 +197,8 @@ export interface SessionIoDeps {
   restoreLayerGroups: (groups: readonly SessionLayerGroup[]) => void;
   /** Re-apply the reference plane a session saved. Optional: an older host has none. */
   restoreReferencePlane?: (settings: WorkplaneSettings) => void;
+  /** Draw the flight path a session saved. Optional: an older host has none. */
+  restoreFlightPath?: (data: SessionFlightPath) => void;
   /** Re-render the measurements panel from the viewer's store. */
   refreshMeasurePanel: () => void;
   /** Re-render the annotations panel from the viewer's store. */
@@ -1086,9 +1090,15 @@ export async function importSession(
     else if (work.layerGroups) deps.restoreLayerGroups(work.layerGroups);
     // A view setting, additive within v8: absent leaves the plane as it is.
     if (session.referencePlane) deps.restoreReferencePlane?.(session.referencePlane);
+    // The flight path shown at export time, additive within v8: absent leaves
+    // the view with no path. Drawn against whichever scan is open once the
+    // lazily-loaded flight path module resolves.
+    if (session.flightPath) deps.restoreFlightPath?.(session.flightPath);
     // The job's fields, additive within v8. The session's own job, or none: a
     // sheet must not carry the client of the work that was open before.
     setJobDetails(session.job ?? {});
+    // The sheet style shown when the file was saved, for this page only. A file without one leaves the style as it is.
+    if (session.sheetStyle) restoreSheetStyle(session.sheetStyle);
     // Overlays are rebuilt by re-running their analysis; the saved shown or
     // hidden state is applied when each one is next generated. A file
     // without the field clears any earlier preference.

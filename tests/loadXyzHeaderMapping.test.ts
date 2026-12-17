@@ -52,11 +52,11 @@ async function refusal(text: string): Promise<string> {
 
 const NAME_THEM = 'Name the columns x, y and z (or easting, northing, elevation).';
 const NAME_FIX = 'Name the columns x, y and z (or easting, northing, elevation), or put x, y and z first with no column before them.';
-const UNIT_FIX = (col: string): string =>
-  `${col} has a unit, which is not read. Convert the values to one unit, then name the columns x, y and z (or easting, northing, elevation).`;
-const UNITS_NOT_READ = 'A unit in a column name is not read and no value is converted.';
-const SAME = 'Convert the values first if you need another unit, then name the columns x, y and z (or easting, northing, elevation).';
-const ONE = 'Convert the values to one unit, then name the columns x, y and z (or easting, northing, elevation).';
+const UNIT_RULE = 'A unit in a column name is read only when x, y and z all name the same unit, metres (m) or US survey feet (usft).';
+const UNIT_FIX = (col: string): string => `${col} has a unit and x and y do not. ${UNIT_RULE} Name all three with one unit, or none.`;
+const FT_NOT_READ = (x: string): string =>
+  `ft can be the international foot or the US survey foot, so the unit is not read. Name US survey feet usft (${x}_usft), or convert the values to metres and name them with m.`;
+const ONE = `${UNIT_RULE} No value is converted. Convert the values to one unit, then name x, y and z with it.`;
 const BY_POSITION = 'Columns 1 to 3 were read as x, y and z.';
 
 // Two points with an id in front (comma and whitespace), and without.
@@ -93,11 +93,12 @@ interface Row {
 }
 
 const HEIGHT_NAMES = ['Elevation', 'ELEVATION', 'height', 'Height', 'altitude', 'Altitude', 'elev', 'alt', 'h', 'H'];
-const UNIT_HEADERS: ReadonlyArray<[string, string]> = [
-  ['x_m,y_m,z_m', 'm'], ['x_ft,y_ft,z_ft', 'ft'], ['x_usft,y_usft,z_usft', 'usft'], ['X(m),Y(m),Z(m)', 'm'],
-  ['x [m],y [m],z [m]', 'm'], ['easting_m,northing_m,height_m', 'm'], ['x_ft,y_ft,alt_ft', 'ft'],
-  ['X (ft),Y (ft),Elevation (ft)', 'ft'], ['x_metres,y_metres,z_metres', 'm'], ['lon_deg,lat_deg,z_deg', 'deg'],
+/** x, y and z that all name metres or US survey feet: read, no value converted. */
+const READ_UNIT_HEADERS: readonly string[] = [
+  'x_m,y_m,z_m', 'x_usft,y_usft,z_usft', 'X(m),Y(m),Z(m)', 'x [m],y [m],z [m]', 'easting_m,northing_m,height_m', 'x_metres,y_metres,z_metres',
 ];
+/** x, y and z in bare feet: refused, with the stem of x for the advice. */
+const FT_HEADERS: ReadonlyArray<[string, string]> = [['x_ft,y_ft,z_ft', 'x'], ['x_ft,y_ft,alt_ft', 'x'], ['X (ft),Y (ft),Elevation (ft)', 'x']];
 const NOT_COORDINATE_HEADERS: ReadonlyArray<[string, string]> = [
   ['id,p,q,s', 'id'], ['point_id,east,north,up', 'point_id'], ['p,index,q,s', 'index'], ['p,q,intensity,s', 'intensity'],
   ['name,p,q,s', 'name'], ['class,p,q,s', 'class'], ['gps_time,p,q,s', 'gps_time'], ['r,g,b,p,q,s', 'r, g and b'],
@@ -237,7 +238,7 @@ const ROWS: readonly Row[] = [
   {
     name: '# columns: with unit suffixes',
     text: `# columns: point_id x_ft y_ft z_ft\n${FT_WS}`,
-    refused: `The header names x_ft, y_ft and z_ft with a unit (ft) (found: point_id, x_ft, y_ft, z_ft). ${UNITS_NOT_READ} ${SAME}`,
+    refused: `The header names x_ft, y_ft and z_ft with a unit (ft) (found: point_id, x_ft, y_ft, z_ft). ${FT_NOT_READ('x')}`,
   },
   {
     name: '# columns: with two height names',
@@ -265,29 +266,31 @@ const ROWS: readonly Row[] = [
   {
     name: 'lon_deg,lat_deg,note',
     text: 'lon_deg,lat_deg,note\n-99.1,19.4,2240\n',
-    refused: 'The header names lon_deg and lat_deg with a unit (deg) (found: lon_deg, lat_deg, note). A unit in a column name is not read. Rename lon_deg and lat_deg to lon and lat. Name the height column z or elevation.',
+    refused: 'The header names lon_deg and lat_deg with a unit (deg) (found: lon_deg, lat_deg, note). Degrees in a column name are not read. Rename lon_deg and lat_deg to lon and lat. Name the height column z or elevation.',
   },
   { name: 'a mapped header over records with fewer fields than its names', text: `id x y z\n${WS}`, refused: 'The header has 4 names (id, x, y, z) but the first record (line 2) has 3 fields. Give every column a name, or remove the names that have no column.' },
   { name: 'X Y Z over six fields keeps the colour', text: `X Y Z\n${RGB_WS}`, points: P, rgb: [10, 20, 30], warnings: ['The header has 3 names (X, Y, Z) but the first record has 6 fields. Columns 4 to 6 were read as red, green and blue.'], v071: true },
   { name: 'a mapped header over records with more fields', text: `id x y z\n1 500000 3200000 125 7\n2 500004 3200003 131 7\n`, points: P, warnings: ['The header has 4 names (id, x, y, z) but the first record has 5 fields. The names were matched to the columns from the left.'] },
 
   // ── Names with a unit ─────────────────────────────────────────────────────
-  { name: 'point_id,easting_m,northing_m,elevation_m', text: `point_id,easting_m,northing_m,elevation_m\n${FT_CSV}`, refused: `The header names easting_m, northing_m and elevation_m with a unit (m) (found: point_id, easting_m, northing_m, elevation_m). ${UNITS_NOT_READ} ${SAME}` },
-  { name: 'point_id,x_ft,y_ft,z_ft', text: `point_id,x_ft,y_ft,z_ft\n${FT_CSV}`, refused: `The header names x_ft, y_ft and z_ft with a unit (ft) (found: point_id, x_ft, y_ft, z_ft). ${UNITS_NOT_READ} ${SAME}` },
+  { name: 'point_id,easting_m,northing_m,elevation_m', text: `point_id,easting_m,northing_m,elevation_m\n${FT_CSV}`, points: FT, warnings: [] },
+  { name: 'point_id,x_ft,y_ft,z_ft', text: `point_id,x_ft,y_ft,z_ft\n${FT_CSV}`, refused: `The header names x_ft, y_ft and z_ft with a unit (ft) (found: point_id, x_ft, y_ft, z_ft). ${FT_NOT_READ('x')}` },
   { name: 'point_id x_ft y_ft z_ft over whitespace', text: `point_id x_ft y_ft z_ft\n${FT_WS}`, refusedWith: 'The header names x_ft, y_ft and z_ft with a unit (ft)' },
   { name: 'x_ft,y_ft,z_ft with no id, where position would have matched', text: 'x_ft,y_ft,z_ft\n500000,3200000,410\n', refusedWith: 'with a unit (ft) (found: x_ft, y_ft, z_ft)' },
   { name: 'x_ft y_ft z_ft over whitespace', text: `x_ft y_ft z_ft\n${WS}`, refusedWith: 'with a unit (ft) (found: x_ft, y_ft, z_ft)' },
-  ...UNIT_HEADERS.map(([header, unit]): Row => {
+  ...READ_UNIT_HEADERS.map((header): Row => ({ name: `id,${header}`, text: `id,${header}\n${FT_CSV}`, points: FT, warnings: [] })),
+  ...FT_HEADERS.map(([header, x]): Row => {
     const n = header.split(',');
     return {
       name: `id,${header}`,
       text: `id,${header}\n${FT_CSV}`,
-      refused: `The header names ${n[0]}, ${n[1]} and ${n[2]} with a unit (${unit}) (found: id, ${n.join(', ')}). ${UNITS_NOT_READ} ${SAME}`,
+      refused: `The header names ${n[0]}, ${n[1]} and ${n[2]} with a unit (ft) (found: id, ${n.join(', ')}). ${FT_NOT_READ(x)}`,
     };
   }),
-  { name: 'units as separate bracketed fields', text: 'x [m] y [m] z [m]\n500000 3200000 125\n', refusedWith: 'The header names x [m], y [m] and z [m] with a unit (m)' },
+  { name: 'id,lon_deg,lat_deg,z_deg', text: `id,lon_deg,lat_deg,z_deg\n${FT_CSV}`, refused: `The header names lon_deg, lat_deg and z_deg with a unit (deg) (found: id, lon_deg, lat_deg, z_deg). Degrees in a column name are not read. ${NAME_THEM}` },
+  { name: 'units as separate bracketed fields', text: 'x [m] y [m] z [m]\n500000 3200000 125\n', points: [P[0]!], warnings: [] },
   { name: 'a bracketed unit field is not a column of its own', text: `x [m] y [m] z [m]\n${RGB_WS}`, points: P, v071: true },
-  { name: 'metres across with feet up', text: `point_id,easting_m,northing_m,elevation_ft\n${FT_CSV}`, refused: `The header names easting_m, northing_m and elevation_ft with different units (m, ft) (found: point_id, easting_m, northing_m, elevation_ft). ${UNITS_NOT_READ} ${ONE}` },
+  { name: 'metres across with feet up', text: `point_id,easting_m,northing_m,elevation_ft\n${FT_CSV}`, refused: `The header names easting_m, northing_m and elevation_ft with different units (m, ft) (found: point_id, easting_m, northing_m, elevation_ft). ${ONE}` },
   { name: 'feet and US survey feet', text: 'x_ft,y_ft,z_usft\n500000,3200000,410\n', refusedWith: 'with different units (ft, usft)' },
   { name: 'the suffixed header with a trailing comma on each record', text: 'point_id,x_ft,y_ft,z_ft\n1,500000,3200000,410,\n2,500004,3200003,430,\n', refusedWith: 'with a unit (ft)' },
   { name: 'the suffixed header below a title line', text: `Site Alpha\npoint_id,x_ft,y_ft,z_ft\n${FT_CSV}`, refusedWith: 'with a unit (ft)' },

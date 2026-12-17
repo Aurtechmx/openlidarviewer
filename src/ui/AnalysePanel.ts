@@ -83,7 +83,7 @@ import {
 import type { ContourGeneralizeMode } from '../terrain/contour/terrainAwareTolerance';
 import {
   loadMapSheetLanguage, loadMapSheetBuild,
-  loadSvgSheet,
+  loadSvgSheet, loadSheetInputs,
   loadSvgRaster,
   loadDemPackage,
   loadTerrainReportPdf,
@@ -2636,8 +2636,11 @@ export class AnalysePanel {
       // The PNG is that SVG sheet drawn to pixels.
       const svgLike = fmt === 'svg' || fmt === 'png';
       const svgSheet = svgLike ? await (await loadSvgSheet()).buildSvgSheet(sheetStyle(), result.dtm) : null;
+      // True north under the arrow, by the map sheet's rule.
+      const trueNorth = svgLike && result.dtm ? (await loadSheetInputs()).sheetTrueNorth(result.dtm, result.model.bbox, worldOrigin, mapCtx?.sceneUpAxis ?? 'z') : null;
       const file = serializeContours(result.model, svgLike ? 'svg' : fmt, {
           svgSheet,
+          trueNorth,
           basename,
           labels: result.labels,
           provenance,

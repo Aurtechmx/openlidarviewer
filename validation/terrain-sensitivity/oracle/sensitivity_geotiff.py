@@ -70,6 +70,9 @@ def check_band_metadata(t, exp, check):
     meta = gdal_metadata(t.get(42112))
     names, units = {}, {}
     for item in meta.findall('Item'):
+        # Dataset-level items (source digest, CRS origin) name no sample.
+        if item.get('sample') is None:
+            continue
         sample = int(item.get('sample'))
         if item.get('role') == 'description':
             names[sample] = item.text

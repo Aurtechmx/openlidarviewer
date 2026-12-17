@@ -353,6 +353,50 @@ describe('profile extras and the scans they are read from', () => {
     const { texts } = await drawn(base({ style: 'light', extras: { returns: null, returnsNote: RETURNS_NOT_READ } }));
     expect(texts.join(' ')).toContain('Returns under the line: not drawn');
   }, 120_000);
+
+  describe('a dense corridor', () => {
+    const identityLine: ProfileChartSample[] = [0, 2, 4, 6, 8, 10].map((d) => ({ distance: d, height: d, count: 1 }));
+    function viewerWith(n: number) {
+      const chainage = new Float64Array(n), height = new Float64Array(n), sourceSlot = new Uint8Array(n);
+      for (let i = 0; i < n; i++) { const c = (i / n) * 10; chainage[i] = c; height[i] = c; sourceSlot[i] = 0; }
+      const m = { id: 'p', kind: 'profile', profileChart: identityLine, points: [[0, 0, 0], [10, 0, 10]] };
+      return {
+        clouds: () => ['A'], getCloud: () => ({ name: 'A.las', id: 'A' }), layerSourceId: (c: { id: string }) => c.id,
+        measure: { getMeasurements: () => [m], unitFrameOf: () => ({ unitToMetres: 1 }) },
+        profileSeam: {
+          *sectionChunks() {
+            return { points: { count: n, chainage, height, sourceSlot, classification: null }, sources: [{ kind: 'static', slot: 0, id: 'A' }] };
+          },
+        },
+      };
+    }
+    async function extrasFor(n: number) {
+      return profileSheetExtras(
+        viewerWith(n) as never, 'p', { profileChart: identityLine, profileCorridorWidthM: 1 } as never, () => null,
+      );
+    }
+
+    it('records how many returns were accepted before a corridor above the cap is thinned', async () => {
+      const x = await extrasFor(500_000);
+      expect(x!.returns!.accepted).toBe(500_000);
+      expect(x!.returns!.count).toBeLessThan(500_000);
+    });
+    it('accepted equals the drawn count when the corridor is not thinned', async () => {
+      const x = await extrasFor(1_000);
+      expect(x!.returns!.accepted).toBe(1_000);
+      expect(x!.returns!.count).toBe(1_000);
+    });
+    it('the sheet says so when the corridor was thinned', async () => {
+      const thinnedExtras = await extrasFor(500_000);
+      const { texts } = await drawn(base({ style: 'light', extras: { returns: thinnedExtras!.returns } }));
+      expect(texts.join(' ')).toContain('Returns under the line are thinned: 250,000 of 500,000 accepted returns drawn.');
+    }, 120_000);
+    it('stays silent when the corridor was not thinned', async () => {
+      const fullExtras = await extrasFor(1_000);
+      const { texts } = await drawn(base({ style: 'light', extras: { returns: fullExtras!.returns } }));
+      expect(texts.join(' ')).not.toContain('thinned');
+    }, 120_000);
+  });
 });
 
 describe('station band labels', () => {

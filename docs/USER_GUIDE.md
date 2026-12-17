@@ -136,7 +136,7 @@ Use Colour by in the right rail to change what the points show:
 | GPS time | when each point was captured, which shows the flight or setup pattern |
 | Coverage and Confidence | how much to trust the ground surface, after a terrain run |
 
-With Height chosen, the Sun shading slider (Off by default) lights slopes as if from a low sun, so ditches, banks and tracks show. Sun from sets the direction, clockwise from the scan's north axis, and Sun height sets how high the sun stands. Shading changes the display only, and the legend and exported colourbar say when it is on. It stays off on a streamed scan and on one in degrees.
+With Height chosen, the Sun shading slider (Off by default) lights slopes as if from a low sun, so ditches, banks and tracks show. Sun from sets the direction, clockwise from the scan's north axis, and Sun height sets how high the sun stands. Shading changes the display only, and the legend and exported colourbar say when it is on. It stays off on a streamed scan and on one in degrees. A saved session keeps the three settings.
 
 Point size and eye-dome lighting, which adds depth cues, are in the right rail; see [usage.md](usage.md#rendering). The Reference plane section (or the `B` key) draws a grid at an elevation you set, as a visual reference only. It is not measured terrain; see [usage.md](usage.md#reference-plane).
 

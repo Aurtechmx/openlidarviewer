@@ -1045,3 +1045,6 @@ export const loadStoreJanitor = () => import('./io/heavy/opfsStoreJanitor');
 
 /** The gzip reader for a .las.gz; openScan.ts loads it only when a file starts with the gzip magic bytes. */
 export const loadGunzipFile = () => import('./io/gunzipFile');
+
+/** The reader for a scan inside a .zip; openScan.ts loads it only for a .zip that starts with a ZIP signature. */
+export const loadUnzipScan = () => import('./io/unzipScan');

@@ -44,6 +44,7 @@ import {
   analysisRecordFromProvenance,
   processingManifestFromProvenance,
   provenanceLines,
+  provenanceGeoTiffMetadata,
   dtmArtifactClaims,
   type ExportPermitStamp,
   coverageValue,
@@ -990,6 +991,23 @@ export function assembleDemPackage(
   // The vertical CRS the DTM GeoTIFF carries; a conflicting code is dropped by the writer.
   const dtmVerticalKeys = rasterVerticalGeoKeys(verticalEpsg, verticalUnitCode);
 
+  // The provenance the README and the passport state. Every GeoTIFF below
+  // carries its source digest, input digest and CRS origin as dataset-level
+  // GDAL_METADATA items, in the README's wording.
+  const packageProvenance = buildExportProvenance(result, {
+    verticalUnitToMetres: options.verticalUnitToMetres ?? null,
+    digests: options.digests ?? null,
+    basename,
+    generatedAt: generationDateIso,
+    softwareVersion: options.softwareVersion ?? 'unknown',
+    metricVersion: options.metricVersion ?? 'unknown',
+    exportPermit: options.exportPermit ?? null,
+    evidenceClaimIds: dtmArtifactClaims(result),
+    analysedBasis: options.analysedBasis ?? null,
+    groundIsDerived: options.groundIsDerived === true,
+  });
+  const metadata = provenanceGeoTiffMetadata(packageProvenance, { notPlaced: !placed });
+
   const entries: ZipEntry[] = [];
   /** The code tables of the code rasters written below, for the README and its tests. */
   const codeTables: Array<{ table: CodeTable; rasterFile: string; styleFile: string }> = [];
@@ -1005,7 +1023,7 @@ export function assembleDemPackage(
       },
       {
         name: `${basename}-${g.key}.tif`,
-        bytes: writeGeoTiffDroppingVerticalConflict({ ...common, epsg, isGeographic, verticalEpsg: g.verticalEpsg, verticalUnitCode: g.unitCode }),
+        bytes: writeGeoTiffDroppingVerticalConflict({ ...common, epsg, isGeographic, verticalEpsg: g.verticalEpsg, verticalUnitCode: g.unitCode, metadata }),
       },
     );
     const prj = g.key === 'chm' ? horizontalWkt : elevationWkt;
@@ -1033,6 +1051,7 @@ export function assembleDemPackage(
       verticalUnit: evVUnit,
       frameResolved: evFrameResolved,
       demValues: grids[0].values,
+      metadata,
     };
     evidenceBytes = writeTerrainEvidenceGeoTiff(dtm, evidenceGeo);
     evidenceProduct = { filename: evidenceName, grid: dtm, geo: evidenceGeo, bytes: evidenceBytes };
@@ -1058,6 +1077,7 @@ export function assembleDemPackage(
       isGeographic,
       verticalUnit: evVUnit,
       demValues: grids[0].values,
+      metadata,
     };
     sensitivityBytes = writeTerrainSensitivityGeoTiff(options.sensitivityGrids, sensitivityGeo);
     sensitivityProduct = { filename: sensitivityName, grids: options.sensitivityGrids, geo: sensitivityGeo, bytes: sensitivityBytes };
@@ -1125,6 +1145,7 @@ export function assembleDemPackage(
       epsg,
       isGeographic,
       demValues: grids[0].values,
+      metadata,
     };
     attentionBytes = writeTerrainAttentionGeoTiff(bands, dtm, attentionGeo);
     attentionProduct = { filename: attentionName, inputs: attentionInputs, bands, residual, geo: attentionGeo, bytes: attentionBytes };
@@ -1233,18 +1254,7 @@ export function assembleDemPackage(
   // produced it.
   const dtmTif = entries.find((e) => e.name === `${basename}-dtm.tif`);
   if (dtmTif) {
-    const passportProvenance = buildExportProvenance(result, {
-      verticalUnitToMetres: options.verticalUnitToMetres ?? null,
-      digests: options.digests ?? null,
-      basename,
-      generatedAt: generationDateIso,
-      softwareVersion: options.softwareVersion ?? 'unknown',
-      metricVersion: options.metricVersion ?? 'unknown',
-      exportPermit: options.exportPermit ?? null,
-      evidenceClaimIds: dtmArtifactClaims(result),
-      analysedBasis: options.analysedBasis ?? null,
-      groundIsDerived: options.groundIsDerived === true,
-    });
+    const passportProvenance = packageProvenance;
     const passport = buildScientificArtifactPassport({
       // The source digest is recorded when the loader verified one and left
       // null when it did not. Null reads as unavailable rather than as a

@@ -145,6 +145,7 @@ const CRS_SOURCE_LABELS: Readonly<Record<string, string>> = {
   'user-override': 'user override',
   override: 'user override',
   'format-specification': 'format specification, metres',
+  'column-names': 'column names',
   'default-assumption': 'assumed default',
 };
 

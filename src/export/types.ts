@@ -40,6 +40,18 @@ export type ExportMode =
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
+ * The classification facts of the ONE rendered source, for the
+ * `olv:classification` provenance chunk, only meaningful, and only ever
+ * stamped, when the figure is captured in classification colour.
+ */
+export interface FigureClassification {
+  /** Where the codes came from: the file, the viewer's heuristic classifier, or of unknown origin (an earlier build changed them without recording how). */
+  readonly provenance: 'source' | 'derived' | 'unknown';
+  /** The codes were changed in the app: derived, cleared, or hand-edited. */
+  readonly edited: boolean;
+}
+
+/**
  * The live perspective camera's pose at export time, for the `olv:camera`
  * provenance chunk. Target and fov are optional because not every caller can
  * honestly supply them (a bare context camera has no orbit target) — absent
@@ -72,6 +84,8 @@ export interface FigureViewContext {
   readonly provenanceSource?: FigureProvenanceSource | null;
   /** Credits the rendered sources' publishers ask for. */
   readonly sourceCredits?: readonly string[];
+  /** The one rendered source's classification facts; null when several sources are visible or none carries classes. */
+  readonly classification?: FigureClassification | null;
 }
 
 /**
@@ -181,6 +195,13 @@ export interface ExportSceneAdapter {
   sourceInterpretation?(): { readonly interpretationLevel: string; readonly dataBasis: string } | null;
   /** The single rendered source, or null when several are visible. Optional: adapters without it stamp no digest. */
   provenanceSource?(): FigureProvenanceSource | null;
+  /**
+   * The classification facts of the single rendered source, for the
+   * `olv:classification` provenance chunk; null when several sources are
+   * visible or the source carries no classes. Optional: adapters without it
+   * stamp no classification chunk.
+   */
+  classificationProvenance?(): FigureClassification | null;
   localBoundsAabb(): readonly [number, number, number, number, number, number] | null;
   /**
    * Which component of the AABB is the HEIGHT: 2 for survey sources, 1 for a

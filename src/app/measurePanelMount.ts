@@ -524,6 +524,7 @@ export function createMeasurePanelMount(deps: MeasurePanelMountDeps): MeasurePan
         if (refusal) { closeWorkbench(); deps.toast?.(refusal); }
         else if (docked) {
           launcher?.handle?.setTitle?.(docked.name);
+          launcher?.unitsChanged?.(); // a unit switch redraws the details in the new system
           // A line dragged or a corridor changed under the open dock: say so, and offer to read it again.
           const stale = launcher?.sectionStale?.(docked.id) ?? false;
           launcher?.handle?.setStale?.(stale ? STALE_SECTION : null, () => void openWorkbench({ id: docked.id, kind: docked.kind, name: docked.name } as MeasurementSummary));

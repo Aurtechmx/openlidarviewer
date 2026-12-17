@@ -30,9 +30,9 @@ describe('metre→foot factor is single-sourced and exact', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('each imperial display surface imports the shared factor', () => {
+  it('each imperial display surface imports the shared factor or the shared foot helper', () => {
     for (const f of SURFACES) {
-      expect(readFileSync(f, 'utf8'), f).toMatch(/import \{[^}]*FT_PER_M[^}]*\} from '[^']*units\/units'/);
+      expect(readFileSync(f, 'utf8'), f).toMatch(/import \{[^}]*(FT_PER_M[^}]*\} from '[^']*units\/units|feetPerMetre[^}]*\} from '[^']*\/format)'/);
     }
   });
 

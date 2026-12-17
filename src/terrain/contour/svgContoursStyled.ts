@@ -22,7 +22,7 @@ import { contourShapeStyleLabel } from './contourShapeStyle';
 import { provenanceLines, type ExportProvenance } from '../export/exportProvenance';
 import { NOT_SURVEY_GRADE_NOTE } from '../export/exportNotes';
 import { formatScaleTick } from './mapSheetLayout';
-import { MAP_TARGET_PX, commentText, niceRound, titleLines, xmlEscape } from './svgContours';
+import { MAP_TARGET_PX, commentText, niceRound, titleLines, trueNorthLine, xmlEscape } from './svgContours';
 import { scaleBarSpan, svgSheetLayout } from './svgSheetLayout';
 import { cssColor, type SheetTokens } from '../../export/sheetKit/tokens';
 import { styledContourStroke, type SpotHeight } from '../../export/sheetKit/contourSheetModel';
@@ -47,6 +47,11 @@ interface SvgStyledParams {
   readonly unitLabel?: string;
   /** Value added to spot heights so they read in the label frame (the vertical origin). */
   readonly spotHeightOffset?: number;
+  /**
+   * True north at the map centre, clockwise from grid north. Printed under the
+   * north arrow; absent or null on a local frame or a CRS with no projection here.
+   */
+  readonly trueNorth?: { readonly convergenceDeg: number } | null;
 }
 
 const SANS = "font-family=\"Figtree, 'Helvetica Neue', Arial, sans-serif\"";
@@ -214,7 +219,8 @@ export function svgContoursStyled(model: ContourFeatureModel, params: SvgStyledP
   const nx = frameX + frameW - 22, ny = margin + 10;
   const northLabel = prov && !prov.crsKnown ? '+Y' : 'Grid N';
   const north = `<polygon points="${nx},${ny} ${nx - 6},${ny + 26} ${nx},${ny + 19} ${nx + 6},${ny + 26}" fill="${ink}"/>` +
-    `<text x="${nx}" y="${ny + 37}" font-size="11" text-anchor="middle" fill="${ink}" ${SANS}>${northLabel}</text>`;
+    `<text x="${nx}" y="${ny + 37}" font-size="11" text-anchor="middle" fill="${ink}" ${SANS}>${northLabel}</text>` +
+    (prov && !prov.crsKnown ? '' : trueNorthLine(nx + 8, ny + 48, ink, params.trueNorth, SANS, cssColor(t.halo)));
   const titleX = (layout.stacked ? margin : W - margin).toFixed(1);
   const titleAnchor = layout.stacked ? 'start' : 'end';
   const title = tLines.map((ln, i) => {

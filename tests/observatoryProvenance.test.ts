@@ -109,6 +109,28 @@ describe('runner options', () => {
     const unknown = observatoryLiveDeps(scans, { crsRevision: () => 0, context: () => ({ linearUnitToMetres: 1, linearUnitKnown: false }) }, 'b1');
     expect(unknown.buildOptions().metresPerUnit).toBeNull();
   });
+
+  it('live deps thread a chosen voxel edge from the panel into buildOptions', () => {
+    const scans = { activeCloud: () => cloud, activeId: 'x' };
+    const crs = { crsRevision: () => 0, context: () => ({ linearUnitToMetres: 1, linearUnitKnown: true }) };
+    const deps = observatoryLiveDeps(scans, crs, 'b1', () => 0.2);
+    expect(deps.buildOptions()).toEqual({ filename: null, metresPerUnit: 1, buildTag: 'b1', voxelEdge: 0.2 });
+  });
+
+  it('live deps omit voxelEdge (leaving the runner default) when the getter is absent, null, zero, negative or non-finite', () => {
+    const scans = { activeCloud: () => cloud, activeId: 'x' };
+    const crs = { crsRevision: () => 0, context: () => ({ linearUnitToMetres: 1, linearUnitKnown: true }) };
+    expect(observatoryLiveDeps(scans, crs, 'b1').buildOptions().voxelEdge).toBeUndefined();
+    for (const bad of [null, 0, -1, NaN]) {
+      expect(observatoryLiveDeps(scans, crs, 'b1', () => bad).buildOptions().voxelEdge).toBeUndefined();
+    }
+  });
+
+  it('a user-chosen voxel edge still goes through the same step-budget refusal as the default would', () => {
+    const tooFine = runObservatoryOverCloud(cloud, { voxelEdge: 0.1, declaredStepBudget: 1, filename: null, metresPerUnit: 1, buildTag: 'test' });
+    expect(tooFine.status).toBe('refused');
+    if (tooFine.status === 'refused') expect(tooFine.reason).toBe('step-budget');
+  });
 });
 
 describe('observatory package provenance', () => {

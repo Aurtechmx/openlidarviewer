@@ -11,7 +11,7 @@ This page lists the formats the viewer reads and writes, and the limits of each.
 | `E57` | Terrestrial laser scanners | ASTM E2807; coordinates, RGB, intensity, classification, normals; multi-scan files merged; acquisition grid preserved for structured scans; a file of about 900 MB or more is refused |
 | `PLY` | Phone / mobile scans | Point clouds and meshes; RGB, normals, intensity and classification read; other vertex properties named on open and export |
 | `OBJ` | Mesh scans, 3D tools | Mesh vertices used as points |
-| `GLB` / `GLTF` | AR tools, mobile scans | Mesh vertices used as points; Draco-compressed files open with the decoded (quantised) positions |
+| `GLB` / `GLTF` | AR tools, mobile scans | Mesh vertices used as points; Draco-compressed files open with the decoded (quantised) positions and state the position quantisation step |
 | `XYZ` | Survey / generic export | Whitespace-delimited text; optional RGB |
 | `CSV` | Survey / generic export | Comma-delimited text; optional RGB, intensity (`intensity` or `intensity_normalised`) and `classification` columns |
 | `ASC` / `TXT` | Survey / generic export | Read as XYZ |
@@ -22,6 +22,8 @@ This page lists the formats the viewer reads and writes, and the limits of each.
 | `tileset.json` | 3D Tiles 1.0 / 1.1 | Opened by URL; streamed against the camera like COPC and EPT; PNTS content only; explicit or implicit (quadtree / octree subtree) hierarchy; other `asset.version` values refused |
 | `COPC` | Cloud-optimised LiDAR | `.copc.laz`; opened by progressive octree streaming: see [streaming.md](streaming.md) |
 | `EPT` | Entwine Point Tile | `ept.json` manifest + hierarchy + tiles; binary and laszip tile decode; local and remote: see [streaming.md](streaming.md) |
+| `.las.gz` | Gzipped LAS | Opens as the LAS or LAZ it holds; decompressed in memory, up to 1 GiB |
+| `.zip` | Zipped scan | Opens when it holds exactly one LAS, LAZ or COPC file, under that file's name; a stored file is read in place, a deflated one is decompressed in memory up to 1 GiB; a ZIP with no scan or several, ZIP64, encrypted entries or other compression methods is refused with what it holds |
 
 ## Plain-text point files
 
@@ -33,6 +35,7 @@ Header names:
 - The height column can be named `elevation`, `height`, `altitude`, `elev`, `alt` or `h`. The position columns can be `easting` and `northing`, `lon` (or `long`, `lng`) and `lat`, or `e` and `n`. An exact `x`, `y` or `z` wins over these names, and the single letters come last.
 - The position columns are read as a pair: `x` and `y`, or `easting` and `northing`, before `lon` and `lat`. The load warning names the columns left unread.
 - Names may be separated by commas, semicolons, tabs or spaces, and may be quoted. In a tab-separated header a name may hold a space (`Point ID`), and an empty field between two tabs keeps the columns after it in place. Repeated tabs that only line the columns up are read as one separator when the header's name count, or a record with no empty field, shows it.
+- x, y and z that all name one unit, metres (`easting_m`, `X (m)`, `z [m]`) or US survey feet (`x_usft`), are read in that unit, horizontally and vertically, as local coordinates with no CRS. The scan report and exports name the column names as the source of the unit. No value is converted.
 - The names may also sit in a comment line above the data, as CloudCompare (`//X Y Z R G B`), MATLAB (`% x y z`) and numpy (`# id x y z`) write them, when that line holds one name for each column. A metadata comment such as `# instrument: total station` between the names and the data does not change that.
 
 Refused headers (the message names the columns found):
@@ -41,12 +44,19 @@ Refused headers (the message names the columns found):
 - two columns for one axis, such as `elevation` and `height`;
 - some of x, y and z but not all three, so an id column is never read as x;
 - a title line that names two axes or an exact `x`, `y` or `z`, such as `Profile x y`, when the data has as many columns (a title with one height word, such as `Site elevation survey`, is read as a title);
-- a coordinate name with a unit, such as `altitude_ft`, `easting_m` or `Z (m)`, since no value is converted (convert the values, then name the columns x, y and z);
+- coordinate names with bare `ft`, such as `x_ft`, since the international foot and the US survey foot cannot be told apart (name US survey feet `usft`, or convert the values to metres);
+- coordinate names with mixed units, a unit other than metres or US survey feet, or a unit on only some of x, y and z, such as `x,y,height_m`, since no value is converted;
+- a unit in the column names that disagrees with the unit of the file's `# crs:` or `# vertical-unit:` line;
 - longitude and latitude columns named with `_deg` (rename them `lon` and `lat`);
 - no x, y or z, with an id, index, name, class, time, intensity or colour column among the first three, or a `# columns:` line that lists names without x, y and z;
 - two comment lines, or a comment line and a `# columns:` line, that map the columns differently;
 - more names than the first record has columns;
-- repeated tabs where nothing shows whether they are one separator or empty fields.
+- repeated tabs where nothing shows whether they are one separator or empty fields;
+- a `# columns:` line or header row after data that changes the column order or meaning (the line is named; a repeated identical header is skipped);
+- appended OpenLiDARViewer XYZ exports whose parts declare different coordinate systems, vertical coordinate systems or vertical units (split the file and open each part);
+- records with empty tab fields that fit neither the header nor the first record, and a headerless file whose records all have an empty field.
+
+A change of column meaning with no header line is not detected.
 
 A file that names no columns, or whose header holds names the viewer does not know at all, is read by position, as x, y and z from its first three columns. For an unknown header, and for a first line of words that could be a title or a header, the scan report carries a load warning that names the line and says columns 1 to 3 were read as x, y and z.
 
@@ -81,6 +91,14 @@ Full resolution:
 - A LAS export of a whole local file reads the source again to keep what the display load does not decode: the stored 16-bit RGB, near-infrared and extra bytes in LAS 1.4, and the scan angle, user data, scanner channel, scan direction and edge of flight line. A file over 750 MiB asks first. If you cancel that read, or its records do not match the loaded points, the export is refused and "Allow a reduced copy without all stored source values" appears with what the copy would lose. Tick it and export again to write the loaded points without those values.
 - A reduced display view exported without full resolution writes those acquisition fields as 0, and the summary names them before you export.
 
+| Streamed source | Written | Refused when |
+| --- | --- | --- |
+| Local LAS or LAZ streamed from disk | Every point, or every point the clip keeps | More than fits in 1 GiB of records; a LAZ chunk table the reader cannot use |
+| COPC alone, with Convert at full resolution ticked | Every point in a Keep inside clip box | No clip or Keep outside; more than 1 GiB of records; more than 100,000 nodes |
+| EPT, 3D Tiles, or COPC beside another scan | The display sample, labelled as one | Not read again from the source |
+
+The 1 GiB cap is about 35,791,394 points for 30-byte records. A refused or failed read writes nothing, and no partial crop is written. Streamed scans cannot be written as LAZ.
+
 LAS 1.2 holds less than LAS 1.4. When a LAS 1.2 write would lose information, the export is refused and names the checkbox that allows each loss. Each box appears once a refusal names it, and the ticks clear when you change the format or the scan.
 
 | Loss | Checkbox |
@@ -90,6 +108,7 @@ LAS 1.2 holds less than LAS 1.4. When a LAS 1.2 write would lose information, th
 | A scan angle beyond 90 degrees, or a scanner channel | Allow scan angles to clip and scanner channels to be dropped |
 | A class number whose meaning differs: class 10 (Rail) is reserved in LAS 1.2, and high noise (18) has no legacy class | Allow class numbers to change meaning |
 | The overlap flag | Allow the overlap flag to be dropped |
+| Near-infrared, extra bytes, waveform references or 16-bit colour | Allow a reduced copy without all stored source values |
 
 With returns clamped, return 6 of 7 reads as 5 of 5; the export warns, the file's text area records it, and those returns are in none of the five header counts by return. A source that declares its return numbers generated keeps that declaration in LAS 1.4; LAS 1.2 cannot hold it and the export says so.
 
@@ -104,7 +123,7 @@ LAS 1.4 records the coordinate system as OGC WKT: the scan's own valid WKT, or e
 The quick buttons under Points on screen write the loaded cloud as PLY, OBJ, XYZ or CSV, with only the points the clip box and the class, elevation and intensity filters keep.
 
 - The quick XYZ opens with the same `# OpenLiDARViewer XYZ export` and `# crs:` lines the converter writes, with the vertical CRS and height unit when they are known. Reopening it restores the coordinate system, and a longitude and latitude file keeps 7 decimals every time it is saved again. A scan with no coordinate system writes `# crs: none recorded`.
-- The quick CSV has its header row as the first line and no comment lines, so spreadsheet and GIS readers see one row per point. On a geographic coordinate system its coordinate columns are `lon`, `lat` and `z`. The CSV carries no coordinate system code, so use the XYZ when the code must travel with the file. It adds `classification_origin` when classes are written, and the selection columns `source_points`, `read_points`, `sample_points`, `kept_points`, `point_kind` and `selection` when it holds part of the scan (a clip box, a filter, a display sample or a truncated file). Their values are listed under [Export targets](supported-formats.md#export-targets). A colour or intensity the source flags invalid is an empty cell.
+- The quick CSV has its header row as the first line and no comment lines, so spreadsheet and GIS readers see one row per point. On a geographic coordinate system its coordinate columns are `lon`, `lat` and `z`. The CSV carries no coordinate system code; the `.provenance.txt` file written beside it does, and the XYZ carries it in the file. It adds `classification_origin` when classes are written, and the selection columns `source_points`, `read_points`, `sample_points`, `kept_points`, `point_kind` and `selection` when it holds part of the scan (a clip box, a filter, a display sample or a truncated file). Their values are listed under [Export targets](supported-formats.md#export-targets). A colour or intensity the source flags invalid is an empty cell.
 - A reopened CSV, LAS or XYZ keeps its earlier selection, so the next export repeats the original counts. Rows appended from different exports are marked `mixed`, and their counts are never added together.
 
 ### Longitude and latitude exports
@@ -117,7 +136,7 @@ The Site KML, the scan-area polygon, the measurement GeoJSON, the WGS 84 contour
 - The WGS 84 contour GeoJSON is the exception for a projected scan whose contours cross the 180° meridian, such as a UTM zone 60 or zone 1 scan. Each line that crosses is split at 180° into a MultiLineString, as RFC 7946 section 3.1.9 asks, and the file's `antimeridianNote` says how many lines were split. The DXF and the source-CRS GeoJSON keep the projected coordinates.
 - The measurement GeoJSON follows RFC 7946: positions are WGS 84 longitude and latitude, and the file has no `crs` member. The measured values in each feature's properties are the ones computed in the scan's own frame, the same figures as the CSV, and each feature's `crs` property names that frame.
 - A height is written as a third coordinate only when the scan's heights are already WGS 84 ellipsoidal heights in metres. A sea-level height (NAVD88, MSL, EGM2008, EGM96) can differ from that by tens of metres and OLV applies no geoid model, so the positions are then 2D. Each feature's `elevations_source` and the collection's `vertical_reference` keep the source heights and their datum.
-- A measurement with no shape in longitude and latitude, such as a vertical wall area or a purely vertical distance, is written with `geometry: null` and a `geometry_withheld` reason, and keeps its values. So is one that crosses the 180° meridian; measure each side separately to map it.
+- A purely vertical measurement, with every point at one plan position, is written as a Point at that position with its heights in `elevations_source`. A measurement with no other shape in longitude and latitude, such as a vertical wall area, is written with `geometry: null` and a `geometry_withheld` reason, and keeps its values. So is one that crosses the 180° meridian; measure each side separately to map it.
 - A scan with a local or unknown coordinate system, a refused datum or a Y-up frame cannot be exported as GeoJSON. The GeoJSON button is greyed out with the reason, and the CSV stays available. With several scans open, the button checks the scan the measurements were taken on, not the active scan.
 - A scan placed in a project frame shared with other loaded scans is refused because its own origin is not used. When its coordinate system would be refused on its own too, such as NAD27 or a projected CRS OLV has no definition for, the refusal gives that reason instead of asking you to open the scan on its own.
 - Reproject in Export and the batch converter refuse a move into or out of NAD27, because OLV has no NAD27 shift. They transform X and Y and leave Z unchanged.
@@ -165,6 +184,70 @@ Other 3D Tiles content does not open. B3DM, I3DM, CMPT and glTF content are refu
 Both the single `content` and the 3D Tiles 1.1 `contents[]` array are read, and a tile whose entries are all point clouds streams all of them.
 
 Content is selected by the URI extension. 3D Tiles 1.1 does not require a content URI to have a file extension, so a tileset that names its tiles without an extension is not opened even when every tile in it is PNTS.
+
+## GeoTIFF image layer
+
+A `.tif` or `.tiff` opened beside a scan is drawn as an image layer under the points.
+
+- Read: classic TIFF and BigTIFF, either byte order, strips or tiles, chunky or planar. Samples are 8-bit or 16-bit integers or 32-bit floats, 1 to 5 per pixel, in grey, RGB or 8-bit palette colour, with or without alpha. A grey image with unspecified extra samples, as GDAL writes multi-band rasters, is drawn with samples 1, 2 and 3 as red, green and blue.
+- Compression: none, LZW, Deflate or PackBits, with or without the horizontal predictor (floating-point data also with the floating-point predictor), or browser-decoded JPEG tiles in grey or YCbCr and WebP tiles in RGB or RGBA.
+- Refused with the reason: JPEG in RGB colour or separate planes, old-style JPEG, LERC and ZSTD compression, other bit depths, sample types and colour models, and tiles larger than 4096 pixels.
+- Size: the layer draws the largest image in the file, full resolution or an overview, with at most 33,554,432 pixels and at most 8192 pixels on each side, and the Layers row says "(overview)" when an overview is drawn. A file with no image that small is refused, and the message suggests adding overviews. An image that cannot be placed is previewed from an image of at most 4,194,304 pixels.
+- Values: 16-bit and floating-point images are drawn with one linear stretch shared by the colour bands, from the 0.5th to the 99.5th percentile of valid values, with the two limits on the Layers row. The stretch is for display only.
+- Placement: the image needs georeferencing (ModelTransformation, or a tie point with pixel scale), a declared projected CRS, and the same horizontal CRS as the active scan, which must be Z-up. Images are not reprojected. Otherwise the image is shown on its own with the reason. When the active scan or its CRS changes, the image is placed again, or hidden with the reason.
+- Transparency: an alpha band, a NoData tag (a pixel is transparent when every colour band equals the NoData value), or an internal mask stored uncompressed or with LZW, Deflate or PackBits. A mask stored another way is refused. NaN pixels are transparent.
+- One image layer is shown at a time, and it takes no clicks. The image file is not stored in a session. A review package carries it only when the author ticks Image layer, up to 512 MiB, and the recipient sees it once a scan from the package is open.
+
+## Format limits and refusals
+
+Truncated files:
+
+- A LAS, PTX or PTS file that ends early opens with the records it holds and reads "Truncated: N of M points read". A truncated LAZ is refused. A PTS with no count line has no declared total to compare against.
+- In a PTX, a short block followed by a valid block header ends at that header, and the file reads as partial. Reading stops at the first short block whose following lines cannot be read as a header.
+
+PTS and PTX:
+
+- RGB 0,0,0 is read as no colour, as the format defines. Black in other formats stays black.
+- A PTS whose colour values are all whole numbers up to 1 is read as 0 to 255, with a warning. A PTS whose rows switch between the six-column (x y z r g b) and seven-column (x y z intensity r g b) layouts is refused with the point named.
+- PTX records without RGB in a file where others have it are marked as having no colour. PLY and LAS 1.2 then drop colour for the whole file unless you allow a reduced copy; LAS 1.4 keeps it.
+- Intensity is drawn shifted or scaled where the display needs it. The measured values are kept for ASC and LAS 1.4, and LAS 1.2 needs a reduced copy.
+- A PTX whose registration transform is not affine, or whose rotation is singular or nearly so, is refused as a whole with the block named. A transform that cannot be parsed loads that block in scanner coordinates with a warning.
+
+E57:
+
+- The file is decoded whole in memory under a 2,000,000,000-byte ceiling. A smaller file that does not fit the device's memory opens as a strided sample.
+- An XML section above 64 MiB, deeper than 256 levels, or with more than 200,000 elements or 400,000 attributes is refused. A file of about 8,000 scans fits.
+- A scan stored only in spherical coordinates is converted and placed by its pose. A scan with neither complete Cartesian nor complete spherical coordinates is skipped with a warning, and its records stay in the declared total.
+- Intensity is normalised to 0 to 65535 per scan. A float field with no limits is scaled when every value lies from 0 to 1 and kept raw otherwise. Where 16 bits cannot hold the measured values, LAS 1.4 keeps them in a `source_intensity` field and LAS 1.2 needs a reduced copy.
+- Colour or intensity that a file flags invalid, or that only some merged scans carry, is masked per point: LAS 1.4 marks it in `intensity_valid` and `rgb_valid`, and LAS 1.2, PLY and OBJ drop the channel for the whole file after you allow a reduced copy. Classification missing from some merged scans becomes class 0; return numbers and normals that only some scans carry are dropped.
+- Point time becomes adjusted standard GPS time only for scans that declare an acquisition start. Other scans get GPS time 0 marked invalid, keep their offsets in `time_offset_s`, and take the scan number as point source ID. ASC, XYZ, CSV, PLY and OBJ have no time column, so exporting point time to them, from an E57 or from LAS, LAZ and COPC with GPS time, needs a reduced copy.
+
+PLY:
+
+- A PLY opens with position, colour, normals, intensity and classification. An alpha below fully opaque, and any other vertex property (a custom scalar, a list, texture coordinates), is not kept. The open names it, and every export is refused until you allow a reduced copy. Intensity or classification values outside the store's range are kept only by LAS 1.4, as extra bytes.
+- Refused: a header longer than 64 KiB, an element with records but no properties, a body that cannot be read through the last vertex, and an ASCII body line holding more or fewer values than its element declares or a body holding more or fewer records than the header.
+
+glTF and GLB:
+
+- Refused: a node graph that repeats a node or is deeper than 256 levels, zero-filled accessors past 96 MB, a file past the vertex cap, an empty selected scene, and GPU instancing (EXT_mesh_gpu_instancing). Export it again with the instances expanded to separate mesh nodes.
+- A skinned mesh opens in its file pose, and animations are not played. It is refused when a vertex uses more than four joints, its weights or inverse bind matrices are invalid, its joint hierarchy is not a tree, or the skinned mesh is Draco-compressed.
+- Draco: only positions, normals and vertex colours are decoded, so every decoded vertex opens, used by a triangle or not. A compressed primitive is always decoded, even when the file also carries an uncompressed copy. Decoding cannot be cancelled, and the decoder's working memory is not bounded by the app. Draco 3D Tiles point tiles (PNTS) and meshopt-compressed glTF are refused.
+
+PCD:
+
+- Refused: invalid SIZE or COUNT entries, a binary body shorter than its POINTS, header keys not at the start of a line, and coordinates that cannot be read at full precision.
+- An ascii body with fewer rows than POINTS opens as truncated, and one with more rows opens with all of them and a warning. An ascii x, y, z, intensity or label value that is not a whole number token (`6ft`, `6,125`) is excluded with a warning; colour values are read as the PCD reader gives them. Alpha in a packed `rgba` field is not kept.
+
+EPT, COPC and remote URLs:
+
+- EPT: a hierarchy above 2,000,000 nodes is read up to that point, and a schema above 64 attributes is refused. An X, Y or Z scale of zero or less, and bounds that do not overlap the root cube, are refused. A dataset with no `ClassFlags` dimension in its binary schema has no flags, which reads as absent rather than as zero.
+- COPC: a hierarchy entry for a data node larger than 128 MiB is dropped.
+- Remote URLs: single-label hosts, private-network suffixes and private, loopback or reserved IP literals are refused. A public name whose DNS points at a private address is not refused, because the address is not known before the request.
+
+Archives:
+
+- A `.las.gz`, and a deflated scan inside a `.zip`, is decompressed in memory, so one whose scan is larger than 1 GiB is refused. Extract it and open the LAS, which streams from disk.
+- A gzip file holding anything other than LAS or LAZ, and files inside tar archives, are not opened.
 
 ## Notes
 

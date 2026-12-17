@@ -52,8 +52,8 @@ import {
 } from '../winAnsiText';
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Layout constants: letter, portrait unless the inputs ask for landscape,
-// 0.6 inch margins. The page size is set by `usePage` at the start of each
+// Layout constants: Letter unless the inputs ask for A4, portrait unless they
+// ask for landscape, 0.6 inch margins. The page size is set by `usePage` at the start of each
 // render; renders run one at a time (see `renderReportPdf`), so a render
 // never sees another's page.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -71,26 +71,26 @@ const TITLE_FONT_SIZE = 28;
 // Layout grid
 //
 // The renderer aligns label / value / status content to a 12-column print
-// grid over the 524-point content width. Earlier versions used a single
-// magic offset (`MARGIN + 120`) for the value column, which read as
-// arbitrary against the surrounding rhythm. A column-based layout keeps
-// the value column consistent across themes and lets new section
-// renderers (acceptance, technical notes, future cloud-sampled rows)
-// share one alignment rule.
-//
-// The grid is a column grid only — body leading is BODY_FONT_SIZE
-// plus a fixed 4-pt gap, no baseline grid — with 11-point gutters
-// scaled so the dataset-summary value column begins one third across
-// the content width. That width matches the prior magic offset to
-// within a point while making the rule explicit.
+// grid over the content width (524 pt on Letter portrait), with GRID_GUTTER
+// between columns. The value column starts on a grid column, so it lines up
+// across themes and sections. The grid is a column grid only: body leading is
+// BODY_FONT_SIZE plus a fixed 4-pt gap, with no baseline grid.
 // ─────────────────────────────────────────────────────────────────────────────
 const GRID_COLUMNS = 12;
 const GRID_GUTTER = 8;
 let GRID_TRACK_WIDTH = (CONTENT_WIDTH - GRID_GUTTER * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
 
-/** Set the page for the render about to start: Letter, turned for landscape. */
-function usePage(orientation: ReportInputs['orientation']): void {
-  [PAGE_WIDTH, PAGE_HEIGHT] = orientation === 'landscape' ? [792, 612] : [612, 792];
+/** Portrait page sizes in points: Letter is 8.5 x 11 in, A4 is 210 x 297 mm, A3 is 297 x 420 mm. */
+const PAPER_SIZES: Record<NonNullable<ReportInputs['paper']>, readonly [number, number]> = {
+  letter: [612, 792],
+  a4: [595.28, 841.89],
+  a3: [841.89, 1190.55],
+};
+
+/** Set the page for the render about to start: Letter, A4 or A3, turned for landscape. */
+function usePage(orientation: ReportInputs['orientation'], paper: ReportInputs['paper']): void {
+  const [w, h] = PAPER_SIZES[paper === 'a4' || paper === 'a3' ? paper : 'letter'];
+  [PAGE_WIDTH, PAGE_HEIGHT] = orientation === 'landscape' ? [h, w] : [w, h];
   CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
   GRID_TRACK_WIDTH = (CONTENT_WIDTH - GRID_GUTTER * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
 }
@@ -168,7 +168,7 @@ export function renderReportPdf(
   inputs: ReportInputs,
   template: ReportTemplate,
 ): Promise<ReportResult> {
-  const run = rendering.then(() => { usePage(inputs.orientation); return renderOnPage(inputs, template); });
+  const run = rendering.then(() => { usePage(inputs.orientation, inputs.paper); return renderOnPage(inputs, template); });
   rendering = run.catch(() => undefined);
   return run;
 }

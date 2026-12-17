@@ -48,6 +48,7 @@ function fakeCallbacks(): InspectorCallbacks {
     onEdlStrength: noop,
     onPointSizeMode: noop,
     onAntialiasing: noop,
+    onLabelOverlayCap: noop,
     onTwoFingerTwist: noop,
     onNavigationPrefsChange: noop,
     onRgbAppearancePreset: noop,

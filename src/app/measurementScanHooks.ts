@@ -26,6 +26,12 @@ export interface ActiveScanBasis {
   readonly classOriginUnknown?: boolean;
   /** Codes read from a file that says they were edited by hand. */
   readonly classesEditedEarlier?: boolean;
+  /** 'derived' when the viewer's heuristic classifier wrote the codes; unset otherwise. */
+  readonly classificationProvenance?: string;
+  /** `methodRegistry` id@version of the classifier behind derived codes. */
+  readonly derivedMethod?: string;
+  /** Fill unclassified: the producer classes were kept, only the gaps derived. */
+  readonly classFilled?: boolean;
 }
 
 /** The fields a loaded cloud or a streaming snapshot may carry. */
@@ -34,7 +40,7 @@ interface SourceCounts {
   readonly sourceDeclaredPointCount?: number;
   readonly declaredPointCount?: number;
   readonly classificationProvenance?: string;
-  readonly classMark?: { readonly edited?: boolean; readonly originUnknown?: boolean };
+  readonly classMark?: { readonly edited?: boolean; readonly originUnknown?: boolean; readonly method?: string; readonly filled?: boolean };
   /** Hand edits still applied, from the class edit history (`PointCloud.classHandEdits`). */
   readonly classHandEdits?: boolean;
   readonly loadStride?: number;
@@ -84,5 +90,12 @@ export function activeScanBasisOf(
     classesEdited: c.classificationProvenance === undefined ? classesEdited({ provenance, editEpoch }) : classesChangedInApp(c),
     ...(originUnknown ? { classOriginUnknown: true } : {}),
     ...(c.classMark?.edited === true ? { classesEditedEarlier: true } : {}),
+    // Derived codes carry the heuristic method and fill mark so the CSV
+    // sidecar can give the same warning the point-cloud exports give.
+    ...(provenance === 'derived' ? {
+      classificationProvenance: provenance,
+      ...(c.classMark?.method ? { derivedMethod: c.classMark.method } : {}),
+      ...(c.classMark?.filled === true ? { classFilled: true } : {}),
+    } : {}),
   };
 }

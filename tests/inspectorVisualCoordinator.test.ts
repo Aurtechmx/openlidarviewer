@@ -30,6 +30,7 @@ function harness() {
     antialiasing: 'off',
     twoFingerTwistEnabled: true,
     splatMode: 'points',
+    labelOverlayCap: 400,
     hasStreamingCloud: false,
     elevationExtent: null as [number, number] | null,
     intensityExtent: null as [number, number] | null,
@@ -169,6 +170,7 @@ describe('inspector visual coordinator', () => {
     expect(h.view.syncRendering).toHaveBeenCalledWith({
       pointSize: 2, edlEnabled: false, edlStrength: 1, pointSizeMode: 'fixed',
       antialiasing: 'off', twoFingerTwistEnabled: true, splatMode: 'points',
+      labelOverlayCap: 400,
     });
   });
 });

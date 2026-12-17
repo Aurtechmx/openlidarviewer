@@ -391,7 +391,11 @@ export async function runDeriveClassification(d: ClassifyActionsDeps): Promise<s
   if (!id || !cloud) return; // the gate refuses a scan with no resident cloud
   // RGB (when present) sharpens vegetation on photogrammetry, where geometry
   // alone is noisy — a green, locally-smooth canopy isn't mistaken for a roof.
-  const deriveOptions = classifierOptions(cloud, d.crsService.context());
+  // The flags keep Withheld points out of the ground surface.
+  const deriveOptions: DeriveClassificationOptions = {
+    ...(cloud.classificationFlags ? { classificationFlags: cloud.classificationFlags } : {}),
+    ...classifierOptions(cloud, d.crsService.context()),
+  };
 
   d.toast('Auto-classify · deriving ground, vegetation and buildings…');
   const outcome = await runUnderController(d, label, id, (signal, stop) => performClassificationDerive(d, cloud, id, deriveOptions, label, signal, stop));

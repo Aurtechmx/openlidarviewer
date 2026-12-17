@@ -7,6 +7,7 @@
  * differs from the horizontal unit.
  */
 import { triggerDownload } from '../io/download';
+import { spreadsheetCsvBlob } from '../io/spreadsheetCsv';
 import { UNIT_FACTORS } from '../units/units';
 import { checkpointResultsCsv, sampleCheckpoints, summariseCheckpoints } from '../validation/checkpointTerrain';
 import { openCheckpointDialog } from '../ui/checkpointDialog';
@@ -69,7 +70,7 @@ export async function openCheckpointCheck(shell: CheckpointShell): Promise<void>
       return { samples, summary: summariseCheckpoints(samples, tolerance, meaning) };
     },
     save: (samples) => {
-      triggerDownload(new Blob([checkpointResultsCsv(samples, 3)], { type: 'text/csv' }), `${stem}-checkpoints.csv`);
+      triggerDownload(spreadsheetCsvBlob(checkpointResultsCsv(samples, 3)), `${stem}-checkpoints.csv`);
     },
   });
 }

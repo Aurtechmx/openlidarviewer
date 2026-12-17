@@ -42,6 +42,7 @@ import {
   angleWithheldNote,
   unresolvedNote,
   collapsedGeometryReason,
+  isPlanVertical,
   signedLonLatRingArea,
   crossesAntimeridian,
   ANTIMERIDIAN_WITHHELD,
@@ -343,6 +344,16 @@ function altMode(input: KmlExportInput) {
  * asserted about sea level.
  */
 function sourceElevationLine(input: KmlExportInput, sourceZ: number): string {
+  return `Source elevation: ${fmt(sourceZ)} ${sourceHeightReference(input)}.`;
+}
+
+/** The source heights of a purely vertical line, stated as {@link sourceElevationLine} states one. */
+function sourceElevationsLine(input: KmlExportInput, sourceZ: readonly number[]): string {
+  return `Source elevations: ${sourceZ.map(fmt).join(', ')} ${sourceHeightReference(input)}.`;
+}
+
+/** The unit and vertical datum a source height is stated in. */
+function sourceHeightReference(input: KmlExportInput): string {
   const f = input.verticalUnitToMetres;
   // Unknown is its own answer. Folding it in with "metres" meant the one case
   // where the scale is NOT known printed the height as metres — beside
@@ -358,7 +369,7 @@ function sourceElevationLine(input: KmlExportInput, sourceZ: number): string {
     unit = `source vertical units (1 unit = ${fmt(f)} m)`;
   }
   const datum = input.verticalDatum?.trim() || 'undeclared';
-  return `Source elevation: ${fmt(sourceZ)} ${unit}, vertical datum: ${datum}.`;
+  return `${unit}, vertical datum: ${datum}`;
 }
 
 function caveatBlock(input: KmlExportInput): string {
@@ -497,6 +508,11 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
   // Guarded: the degenerate-geometry checks below run after this, and a
   // zero-point measurement would otherwise be converted here.
   const first = m.points.length > 0 ? input.toLonLat(m.points[0]) : null;
+  const withAltitude = altMode(input).mode === 'absolute';
+  // Clamped to ground, a purely vertical line has one plan position and is
+  // placed there as a Point, its heights stated in the description.
+  const all = !withAltitude && !isAreaKind(m.kind) && m.points.length >= 2 ? m.points.map((p) => input.toLonLat(p)) : null;
+  const vertical = all !== null && kmlCollapse(m, input) !== null && isPlanVertical(all, all.map((q) => q[2]));
   const support = supportVerdict(m);
   const lines = [
     metricsLine(m, input),
@@ -504,15 +520,27 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
     m.sourceRecord ? sourceRecordText(m.sourceRecord) : '',
     `Kind: ${m.kind}`,
     m.kind === 'volume' && m.volume?.method ? `Volume method: ${m.volume.method}` : '',
-    first ? sourceElevationLine(input, first[2]) : '',
+    vertical && all ? sourceElevationsLine(input, all.map((q) => q[2])) : first ? sourceElevationLine(input, first[2]) : '',
     (m.kind === 'volume' && reducedSampleCaveat(m.volume?.withheld)) || '',
     caveatBlock(input),
   ];
-  const withAltitude = altMode(input).mode === 'absolute';
-  // Clamped to ground, the geometry is its lon/lat plan alone. A vertical wall
-  // or a purely vertical line collapses there (the GeoJSON writer's rule), so
-  // the placemark keeps its description and carries no geometry. With
-  // absolute altitude KML draws the 3D shape, which stays valid.
+  if (vertical && first) {
+    return [
+      '<Placemark>',
+      `<name>${esc(m.name)}</name>`,
+      description(lines),
+      '<Point>',
+      `<altitudeMode>${altMode(input).mode}</altitudeMode>`,
+      `<coordinates>${coord(first, false)}</coordinates>`,
+      '</Point>',
+      '</Placemark>',
+    ].join('');
+  }
+  // Clamped to ground, the geometry is its lon/lat plan alone. A vertical wall,
+  // or a line that collapses to one written lon/lat, has no shape there (the
+  // GeoJSON writer's rule), so the placemark keeps its description and carries
+  // no geometry. With absolute altitude KML draws the 3D shape, which stays
+  // valid.
   // Across ±180° the written degrees are not a plane and a reader joins the
   // ends the long way round the Earth, in either altitude mode. The same
   // edge test as the GeoJSON writer, on the coordinates as written here.

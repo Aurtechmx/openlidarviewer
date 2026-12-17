@@ -46,6 +46,8 @@ export interface ReviewSource {
   readonly crs?: string;
   /** Path of the scan inside the archive, when the author included it. */
   readonly path?: string;
+  /** Name of the ZIP the author's scan was read from; `name` and `sha256` are of the file inside it. */
+  readonly archive?: string;
 }
 
 export interface ReviewView {
@@ -247,6 +249,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
       ...(typeof s.pointCount === 'number' && Number.isFinite(s.pointCount) ? { pointCount: s.pointCount } : {}),
       ...(str(s.crs, 200) ? { crs: s.crs } : {}),
       ...(str(s.path, 500) ? { path: s.path } : {}),
+      ...(str(s.archive, 500) ? { archive: s.archive } : {}),
     });
   }
 

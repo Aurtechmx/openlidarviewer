@@ -169,3 +169,71 @@ test('paletteLabelOfOptions returns null when no palette-shaped option exists', 
   // Non-string values are not palettes — never stringify them.
   expect(paletteLabelOfOptions({ ramp: 42 })).toBeNull();
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// olv:classification, stamped only when the figure is in classification colour
+// ─────────────────────────────────────────────────────────────────────────────
+
+test('olv:classification is never stamped when the figure is not in classification colour', () => {
+  const entries = buildFigureProvenance({
+    build: BUILD,
+    timestamp: TS,
+    colorMode: 'elevation',
+    classification: { provenance: 'derived', edited: false },
+  });
+  expect(entries.some((e) => e.keyword === 'olv:classification')).toBe(false);
+});
+
+test('olv:classification is omitted for the producer\'s own, unedited codes', () => {
+  const entries = buildFigureProvenance({
+    build: BUILD,
+    timestamp: TS,
+    colorMode: 'classification',
+    classification: { provenance: 'source', edited: false },
+  });
+  expect(entries.some((e) => e.keyword === 'olv:classification')).toBe(false);
+});
+
+test('olv:classification states the viewer-derived fact, matching the LAS/XYZ/ASC wording', () => {
+  const entries = buildFigureProvenance({
+    build: BUILD,
+    timestamp: TS,
+    colorMode: 'classification',
+    classification: { provenance: 'derived', edited: false },
+  });
+  expect(entries.find((e) => e.keyword === 'olv:classification')?.text).toBe(
+    'Classes: derived by the viewer (heuristic), not survey-grade. Validate before use. Classes edited in app: no.',
+  );
+});
+
+test('olv:classification states hand-edited producer codes', () => {
+  const entries = buildFigureProvenance({
+    build: BUILD,
+    timestamp: TS,
+    colorMode: 'classification',
+    classification: { provenance: 'source', edited: true },
+  });
+  expect(entries.find((e) => e.keyword === 'olv:classification')?.text).toBe(
+    'Classes edited in app: yes.',
+  );
+});
+
+test('olv:classification states origin-unknown codes', () => {
+  const entries = buildFigureProvenance({
+    build: BUILD,
+    timestamp: TS,
+    colorMode: 'classification',
+    classification: { provenance: 'unknown', edited: false },
+  });
+  expect(entries.find((e) => e.keyword === 'olv:classification')?.text).toContain('origin unknown');
+});
+
+test('a null classification fact produces no chunk even in classification colour', () => {
+  const entries = buildFigureProvenance({
+    build: BUILD,
+    timestamp: TS,
+    colorMode: 'classification',
+    classification: null,
+  });
+  expect(entries.some((e) => e.keyword === 'olv:classification')).toBe(false);
+});

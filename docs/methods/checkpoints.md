@@ -7,6 +7,7 @@
 - A delimited text file (comma, semicolon or tab) with a header row. Lines starting with `#` are skipped.
 - Columns are mapped by role: ID, X, Y, surveyed Z, and optionally usage, stratum and reference uncertainty. Roles are guessed from the header names and can be changed.
 - X, Y and Z are in the terrain's horizontal coordinate system and unit, with heights in the scan's vertical frame. No datum or unit conversion is applied.
+- The file is read up to 100,000 checkpoints.
 - Terrain in a geographic coordinate system, terrain with no world position, terrain with an unknown horizontal unit, terrain whose height unit differs from its horizontal unit, and Y-up scans are refused.
 
 ## Placement
@@ -37,7 +38,7 @@ Only checkpoints whose usage is `independent` enter the accuracy figures. A usag
 
 - **Eligible:** independent checkpoints inside the grid. A checkpoint over a cell with no height stays in this count and never enters a figure as zero.
 - **Within tolerance:** eligible checkpoints with |difference| at or under the tolerance, out of all eligible.
-- **Accuracy:** RMSE, mean (with a 95 % interval), median, NMAD and the 95th percentile of |difference| over the eligible checkpoints with a height, computed by `src/validation/checkpointAccuracy.ts`. Figures need at least 20 checkpoints, pooled and per stratum. Repeated IDs give no figure.
+- **Accuracy:** RMSE, mean (with a 95 % interval), median, NMAD and the 95th percentile of |difference| over the eligible checkpoints with a height, computed by `src/validation/checkpointAccuracy.ts`. Figures need at least 20 checkpoints, pooled and per stratum. Repeated IDs, or a reference uncertainty that cannot be read, give no figure.
 - **Results CSV:** one row per checkpoint in file order, with status, terrain height, difference, cell type and whether it entered the figures.
 
 ## Limitations

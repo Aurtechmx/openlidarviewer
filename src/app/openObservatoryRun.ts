@@ -36,6 +36,8 @@ function worldToLocalOf(cloud: ObservatoryCloudInput | null): (p: readonly [numb
 }
 
 let runner: ObservatoryRunner | null = null;
+/** The panel's chosen voxel edge, read fresh by `observatoryLiveDeps` on every run; null uses the runner's own default. */
+let voxelEdgeOverride: number | null = null;
 
 /** The session's one Observatory runner, built on first use. Exported for tests that need to inspect/reset it between cases. */
 export function getObservatoryRunner(deps: ObservatoryRunnerDeps): ObservatoryRunner {
@@ -56,6 +58,7 @@ export function getObservatoryRunner(deps: ObservatoryRunnerDeps): ObservatoryRu
 /** Test-only: drop the singleton so the next `getObservatoryRunner` builds a fresh one. */
 export function resetObservatoryRunnerForTest(): void {
   runner = null;
+  voxelEdgeOverride = null;
 }
 
 /**
@@ -65,9 +68,15 @@ export function resetObservatoryRunnerForTest(): void {
  */
 export async function openObservatoryRun(deps: ObservatoryEntryDeps, rerun = false): Promise<void> {
   deps.showAnalyseMode();
-  const r = getObservatoryRunner(observatoryLiveDeps(deps.scans, deps.crs, deps.buildTag));
+  const r = getObservatoryRunner(observatoryLiveDeps(deps.scans, deps.crs, deps.buildTag, () => voxelEdgeOverride));
   const panel = await loadObservatoryPanel();
-  panel.openObservatoryPanel({ runner: r, overlayHost: deps.overlayHost(), worldToLocal: worldToLocalOf(deps.scans.activeCloud()) });
+  panel.openObservatoryPanel({
+    runner: r,
+    overlayHost: deps.overlayHost(),
+    worldToLocal: worldToLocalOf(deps.scans.activeCloud()),
+    voxelEdge: voxelEdgeOverride,
+    onVoxelEdgeChange: (edge) => { voxelEdgeOverride = edge; },
+  });
   // A shelf Focus shows the committed run as it is; nothing recomputes.
   if (takeResultReopen('observatory')) rerun = false;
   if (rerun || r.getState().phase !== 'committed') r.run();

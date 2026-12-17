@@ -4,9 +4,9 @@
  * A loader can hand the viewer fewer points than the file declared in two
  * ways. A stride keeps original records, so each point still has its own
  * class and flags. A voxel reduction replaces records with centroids: a
- * centroid carries only the first member's class and no flags, so neither says
- * anything reliable about the points it stands for. A volume measured on the
- * second kind cannot filter ASPRS noise (classes 7 and 18) or Withheld points,
+ * centroid carries the first class of its group (noise, Withheld or other)
+ * and no flags, not the labels of each point it stands for. A volume measured on the
+ * second kind does not filter ASPRS noise (classes 7 and 18) or Withheld points,
  * and its record says so instead of reporting a zero.
  *
  * Pure: no DOM, no three.js.

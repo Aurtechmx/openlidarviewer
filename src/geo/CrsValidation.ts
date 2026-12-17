@@ -55,7 +55,7 @@
  * with no DOM / proj4 stubbing.
  */
 
-import { isLinearUnitKnown, type ResolvedCrs } from './CoordinateTypes';
+import { isLinearUnitKnown, unitColumnsWords, type ResolvedCrs } from './CoordinateTypes';
 
 /** The verdict tags the inspector branches on. */
 export type CrsValidity =
@@ -226,7 +226,9 @@ export function validateCrsForMeasurement(
         canSaveMeasurement: true,
         reason: crs.source === 'format-specification' && crs.formatSpecification
           ? `Local coordinates in metres, as the ${crs.formatSpecification} specification defines them.`
-          : `Local coordinates in ${localUnitWords(crs)}; measurements are converted from the declared unit.`,
+          : crs.source === 'column-names' && crs.unitColumns
+            ? `Local coordinates in ${localUnitWords(crs)}, as the column names ${unitColumnsWords(crs.unitColumns)} state.`
+            : `Local coordinates in ${localUnitWords(crs)}; measurements are converted from the declared unit.`,
         suggestion: 'Accuracy also depends on the source data.',
       };
 

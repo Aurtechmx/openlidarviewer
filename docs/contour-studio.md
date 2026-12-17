@@ -13,7 +13,7 @@ After analysis, a Terrain Products launcher leads the results. Opening it reveal
 
 1. The purpose, picked from one list with its description under it.
 2. The export bar, led by Contour map sheet (PDF). The Claim line under it says what the exports may claim, why they are previews, and the step that would make them Ready, such as adding a vertical datum. Other caveats fold under All caveats.
-3. GeoJSON, DXF and Complete (ZIP), then PNG, SVG, DEM (ZIP) and the Terrain report (PDF), folded. The DEM package options (Include sensitivity, Include attention) sit under the DEM (ZIP) button.
+3. GeoJSON, DXF and Complete (ZIP), then PNG, SVG, DEM (ZIP) and the Terrain report (PDF), folded. The DEM package options (Include sensitivity, Include attention) sit under the DEM (ZIP) button. The SVG and the PNG drawn from it point their north arrow to grid north; on a placed map in a projected CRS with a projection definition in OLV they print the angle of true north under it.
 4. A review bar of recommendations. Its Grid row shows the cell the deliverable is built on, with the recommended grid as advice.
 5. Settings and evidence checks, folded: the generalization choice, the deliverable's settings and the six evidence checks.
 
@@ -21,7 +21,7 @@ When contours are blocked, the card still offers Open the DEM package in Export.
 
 The recommended contour interval on the Contour readiness card is the one the run uses, in the scan's vertical unit; a foot scan adds the metre value, for example "1 ft (0.305 m)". The recommended grid comes from the ground density the panel reports, counting ground returns only.
 
-When the run drew no contour lines, the map sheet, GeoJSON, DXF, Complete (ZIP), PNG and SVG are off, the reason shows under the exports, and the terrain report and the DEM README give the contour interval as none. When no multiple of the finest interval offered (0.5 source units) falls strictly between the lowest and highest point of the ground surface, the Interval row reads "none supportable", and says so when low relief is the only reason. The surface is not blocked for that, and its DEM can still be exported. The launcher card then reads No contour lines for this surface, and the Contours evidence check reads blocked.
+When the run drew no contour lines, the map sheet, GeoJSON, DXF, Complete (ZIP), PNG and SVG are off, the reason shows under the exports, and the terrain report and the DEM README give the contour interval as none. When no multiple of the finest interval offered (0.1 source units with a measured RMSE, 0.5 without) falls strictly between the lowest and highest point of the ground surface, the Interval row reads "none supportable", and says so when low relief is the only reason. The surface is not blocked for that, and its DEM can still be exported. The launcher card then reads No contour lines for this surface, and the Contours evidence check reads blocked.
 
 In the terrain report, Best for does not name terrain products. On a Good surface analysed in full (not a sample, a clip box or a drawn area) with a known CRS and vertical datum, it names DEM export, measurement and inspection. Any other Good surface reads measurement, inspection and terrain analysis.
 

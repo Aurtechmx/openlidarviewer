@@ -11,6 +11,7 @@ import { resolveLayerCrs } from '../geo/CrsService';
 import { cloudUpAxisIndex } from '../render/layerUpRegistry';
 import { registerFlightPathReplacer } from '../lazyChunks';
 import { readFlightPath, type FlightPath } from '../io/flightPathCsv';
+import type { SessionFlightPath } from '../io/session';
 import { placeFlightPath } from './flightPathPlacement';
 import type { ScanFrame } from './imageLayerPlacement';
 import { FlightPathOverlay } from '../render/FlightPathOverlay';
@@ -78,6 +79,52 @@ function place(shell: FlightPathShell, h: Held): string {
 export function removeFlightPath(): void {
   held?.overlay.dispose();
   held = null;
+}
+
+/** The world bounds of `runs`, recomputed rather than carried, since a session need not store them. */
+function boundsOfRuns(runs: readonly Float64Array[]): FlightPath['bounds'] {
+  const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (const run of runs) {
+    for (let i = 0; i < run.length; i += 3) {
+      for (let k = 0; k < 3; k++) {
+        b[k] = Math.min(b[k]!, run[i + k]!);
+        b[k + 3] = Math.max(b[k + 3]!, run[i + k]!);
+      }
+    }
+  }
+  return b as unknown as FlightPath['bounds'];
+}
+
+/** The shown path, in the shape a session keeps. Null with none shown. */
+export function flightPathForSession(): SessionFlightPath | null {
+  if (!held) return null;
+  return {
+    name: held.name,
+    runs: held.path.runs.map((r) => Array.from(r)),
+    skipped: held.path.skipped,
+    skippedLines: [...held.path.skippedLines],
+  };
+}
+
+/** Rebuild the parsed path a session recorded, with no CSV file to re-read. */
+function flightPathFromSession(data: SessionFlightPath): FlightPath {
+  const runs = data.runs.map((r) => Float64Array.from(r));
+  const points = runs.reduce((n, r) => n + r.length / 3, 0);
+  return { runs, points, skipped: data.skipped, skippedLines: data.skippedLines, bounds: boundsOfRuns(runs) };
+}
+
+/** Draw the flight path a session saved, over whichever scan `shell` names. */
+export function restoreFlightPathFromSession(shell: FlightPathShell, data: SessionFlightPath): string {
+  if (!shellRef) {
+    registerFlightPathReplacer(() => { if (held && shellRef) place(shellRef, held); });
+  }
+  shellRef = shell;
+  removeFlightPath();
+  const h: Held = { name: data.name, path: flightPathFromSession(data), overlay: new FlightPathOverlay(shell.viewer.derivedLayerHost()), status: '' };
+  held = h;
+  const line = place(shell, h);
+  shell.toast(line);
+  return line;
 }
 
 async function openFile(shell: FlightPathShell, file: File): Promise<string> {

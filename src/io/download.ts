@@ -18,6 +18,20 @@ import { ownedExactBuffer } from './range/boundedRead';
  */
 export const DOWNLOAD_URL_LIFETIME_MS = 60_000;
 import { safeEntryName } from '../export/safeText';
+import { spreadsheetCsvBlob } from './spreadsheetCsv';
+import { inAppDownloadNotice, IN_APP_DOWNLOAD_NOTICE } from '../app/inAppBrowser';
+import { appToast } from '../ui/panelChrome';
+
+export { spreadsheetCsvBlob } from './spreadsheetCsv';
+
+/** Shows the in-app browser notice on the first download of the page load. */
+const noteInAppDownload = inAppDownloadNotice(
+  () => (typeof navigator === 'undefined' ? '' : navigator.userAgent ?? ''),
+  (message) => appToast().show(message),
+  () =>
+    typeof document !== 'undefined' &&
+    (document.querySelector('.olv-lasso-toast-msg')?.textContent ?? '') === IN_APP_DOWNLOAD_NOTICE,
+);
 
 /** Trigger a browser download of `blob` as `filename`, deferring the URL revoke. */
 export function triggerDownload(blob: Blob, filename: string): void {
@@ -35,6 +49,12 @@ export function triggerDownload(blob: Blob, filename: string): void {
   a.remove();
   // Defer past the click so large / Safari / iOS downloads complete.
   setTimeout(() => URL.revokeObjectURL(url), DOWNLOAD_URL_LIFETIME_MS);
+  // The notice never stops a download.
+  try {
+    noteInAppDownload();
+  } catch {
+    // No toast surface: the file is already on its way.
+  }
 }
 
 /** Download raw bytes with an explicit MIME type. */
@@ -49,4 +69,9 @@ export function downloadBytes(filename: string, bytes: Uint8Array, mime: string)
 /** Download UTF-8 text (defaults to `text/plain`). */
 export function downloadText(filename: string, text: string, mime = 'text/plain'): void {
   triggerDownload(new Blob([text], { type: mime }), filename);
+}
+
+/** Download a CSV meant for people and spreadsheets: UTF-8 with a byte-order mark. */
+export function downloadSpreadsheetCsv(filename: string, text: string): void {
+  triggerDownload(spreadsheetCsvBlob(text), filename);
 }

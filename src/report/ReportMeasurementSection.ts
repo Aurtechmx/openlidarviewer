@@ -16,7 +16,7 @@
  * only so this module stays tree-shakeable.
  */
 
-import { FT_PER_M } from '../units/units';
+import { FT_PER_M, UNIT_FACTORS } from '../units/units';
 import type { Measurement, UnitSystem, Vec3 } from '../render/measure/types';
 import type { ReportMeasurementRow, ReportProfileDeliverableExtras } from './types';
 import {
@@ -34,7 +34,7 @@ import {
 // polygon reads the same units in the PDF report as on the overlay — the same
 // surface that produced it. Length and volume keep this module's own
 // cm/ha-free report conventions; only area was drifting (acre vs sq ft).
-import { formatArea, formatGrade, formatLengthInBandOf, formatLengthsInSharedUnit, formatVolumeNumber, displayDecimals, volumeCaveatClauses, volumeFiguresWithheld, volumeWithheldClause, PROFILE_PICKED_POINTS } from '../render/measure/format';
+import { formatArea, formatGrade, formatLengthInBandOf, formatLengthsInSharedUnit, formatVolumeNumber, displayDecimals, volumeCaveatClauses, volumeFiguresWithheld, volumeWithheldClause, PROFILE_PICKED_POINTS, isUsSurveyFoot, type FootKind } from '../render/measure/format';
 // The headline VALUES come from the one shared metrics function every other
 // surface (live panel, CSV, GeoJSON, KML, integrity) uses, so the PDF can never
 // diverge again — it was its own second engine that assumed X/Y horizontal +
@@ -79,7 +79,7 @@ import {
  */
 const SOURCE_UNIT = 'source units';
 
-function formatLinear(metres: number, system: UnitSystem, verified = true): string {
+function formatLinear(metres: number, system: UnitSystem, verified = true, foot: FootKind = 'intl'): string {
   // A non-finite length is not a length. Without this the cm branch below
   // printed "NaN cm" and the km branch "Infinity km" into the PDF, while
   // `formatVolume` two functions down already returned an em dash for the same
@@ -91,12 +91,12 @@ function formatLinear(metres: number, system: UnitSystem, verified = true): stri
   // carries the same significant figures the panel and CSV do — a sub-centimetre
   // separation no longer rounds to `0.00`.
   if (system === 'imperial') {
-    const ft = metres * FT_PER_M;
+    const ft = metres * (foot === 'us' ? 1 / UNIT_FACTORS.M_PER_US_FT : FT_PER_M);
     if (ft >= 5280) {
       const mi = ft / 5280;
       return `${mi.toFixed(displayDecimals(mi, 3, 4))} mi`;
     }
-    return `${ft.toFixed(displayDecimals(ft, 2, 4))} ft`;
+    return `${ft.toFixed(displayDecimals(ft, 2, 4))} ${foot === 'us' ? 'US ft' : 'ft'}`;
   }
   if (metres >= 1000) {
     const km = metres / 1000;
@@ -112,12 +112,12 @@ function formatLinear(metres: number, system: UnitSystem, verified = true): stri
  * and at the decimals of the 3D length beside it. A change that rounds to zero
  * carries no sign.
  */
-function signedDrop(vertical: number | undefined, length: number | undefined, system: UnitSystem, verified: boolean): string {
+function signedDrop(vertical: number | undefined, length: number | undefined, system: UnitSystem, verified: boolean, foot: FootKind = 'intl'): string {
   if (vertical == null || !Number.isFinite(vertical)) return '—';
   const magnitude = Math.abs(vertical);
   const text = verified && length != null && Number.isFinite(length)
-    ? formatLengthsInSharedUnit([length, magnitude], system)[1]!
-    : formatLinear(magnitude, system, verified);
+    ? formatLengthsInSharedUnit([length, magnitude], system, foot)[1]!
+    : formatLinear(magnitude, system, verified, foot);
   if (!/[1-9]/.test(text.split(' ')[0]!)) return text;
   return `${vertical < 0 ? '−' : '+'}${text}`;
 }
@@ -188,13 +188,15 @@ function computeValue(
   switch (m.kind) {
     case 'distance':
     case 'polyline':
-    case 'profile':
       return mm.length_m != null ? formatLinear(mm.length_m, system, verified) : '—';
+    case 'profile':
+      // In the foot of the heights, as the profile's chart and station table read.
+      return mm.length_m != null ? formatLinear(mm.length_m, system, verified, isUsSurveyFoot(verticalToMetres) ? 'us' : 'intl') : '—';
     case 'area':
       if (mm.area_m2 != null) return formatAreaHonest(mm.area_m2, system, verified);
       return areaWithheldNote(m, up, unitToMetres, verticalToMetres) ?? '—';
     case 'height':
-      return mm.vertical_m != null ? formatLinear(Math.abs(mm.vertical_m), system, verified) : '—';
+      return mm.vertical_m != null ? formatLinear(Math.abs(mm.vertical_m), system, verified, isUsSurveyFoot(verticalToMetres) ? 'us' : 'intl') : '—';
     case 'angle':
       return mm.angle_deg != null ? `${mm.angle_deg.toFixed(1)}°` : '—';
     case 'slope':
@@ -297,14 +299,15 @@ function buildProfileExtras(
   // The sampled heights are held at the same vertical step as the endpoints, so
   // when the profile's vertical change is withheld its slopes and chart are too.
   const verticalWithheld = steps !== null && unresolvedMetricKeys(m, up, f, vf, steps).includes('vertical_m');
+  const foot: FootKind = isUsSurveyFoot(vf) ? 'us' : 'intl';
   const fmtM = (v: number | undefined): string =>
-    v != null ? formatLinear(v, system, verified) : '—';
+    v != null ? formatLinear(v, system, verified, foot) : '—';
   // These are read between the picked points, and the line says so: the
   // slopes line below reads the sampled surface, so the two grades can differ.
   const summaryLine =
     `Horizontal ${fmtM(mm.horizontal_m)} · ` +
     `3D ${fmtM(mm.length_m)} · ` +
-    `Δh ${signedDrop(mm.vertical_m, mm.length_m, system, verified)} · ` +
+    `Δh ${signedDrop(mm.vertical_m, mm.length_m, system, verified, foot)} · ` +
     `${mm.grade_pct != null ? formatGrade(mm.grade_pct).replace(/^-/, '−') : '—'} grade · ` +
     PROFILE_PICKED_POINTS.toLowerCase();
 
@@ -312,7 +315,7 @@ function buildProfileExtras(
   // not read in centimetres beside metres (the panel's banded formatter).
   const lastChainage = stations[stations.length - 1].chainage * f;
   const stationsLine = stations
-    .map((s) => (verified ? formatLengthInBandOf(s.chainage * f, lastChainage, system) : formatLinear(s.chainage * f, system, verified)))
+    .map((s) => (verified ? formatLengthInBandOf(s.chainage * f, lastChainage, system, foot) : formatLinear(s.chainage * f, system, verified, foot)))
     .join(' · ');
 
   const signPrefix = (v: number): string => (v >= 0 ? '+' : '');
@@ -346,7 +349,7 @@ function buildProfileExtras(
   return {
     summary: summaryLine,
     stations: stationsLine,
-    stationInterval: `Station interval ${formatLinear(interval * f, system, verified)} (${stations.length} stations)`,
+    stationInterval: `Station interval ${formatLinear(interval * f, system, verified, foot)} (${stations.length} stations)`,
     slopeSummary: slopeLine,
     coverageCaveat: m.profileChartResidentOnly
       ? 'Resident-node analysis only: profile may refine as streaming loads.'

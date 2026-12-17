@@ -55,8 +55,7 @@ import type { WorkflowEvent } from './render/workflow/workflowRecorder';
 import { matchesShortcut } from './render/workflow/workflowConfig';
 import { LassoVolumeTool, armLasso, disarmLasso, type LassoArmingDeps, disarmReclassifyOffPage, toolModeChanged, lassoPendingSave, showLassoResult, toggleLasso, rearmLasso, simplifyLasso, lassoEmptyReasonText, lassoShapeProblemText, lassoPillLabel, type LassoPendingSave } from './ui/LassoVolumeTool';
 import {
-  downloadBytes as downloadFileBytes,
-  downloadText,
+  downloadBytes as downloadFileBytes, downloadSpreadsheetCsv, downloadText,
 } from './io/download';
 import { noteEdit, withSuppressed } from './ui/undoRouter';
 // The Measurements panel is lazy-mounted on the first scan load (never in the
@@ -149,7 +148,7 @@ import { activeSpatialUpAxis, layerUpFrameOf, reexpressElevationFilter } from '.
 // ordering contract (camera LAST) stays unit-testable outside this bootstrap.
 import type { ViewStateBundle } from './io/viewState';
 import { createViewStateCoordinator, saveViewWithNotice } from './app/viewStateCoordinator';
-import { loadPrefs, savePrefs } from './prefs';
+import { loadPrefs, savePrefs, labelOverlayCap, setLabelOverlayCap } from './prefs';
 import { applyNavPrefsChange, navigationPrefs, restoreNavPrefs } from './render/navPrefsWiring';
 import { makeNavPaletteActions } from './app/navPaletteActions';
 import type { AnalysisRow, RunOptions } from './analysis/ModuleApi';
@@ -927,6 +926,7 @@ const visuals = createInspectorVisualCoordinator({
     antialiasing: () => viewer.antialiasing,
     twoFingerTwistEnabled: () => viewer.twoFingerTwistEnabled,
     splatMode: () => viewer.splatMode,
+    labelOverlayCap: () => labelOverlayCap(),
     hasStreamingCloud: () => viewer.hasStreamingCloud,
     elevationExtent: () => viewer.elevationExtent(),
     intensityExtent: () => viewer.intensityExtent(),
@@ -1029,6 +1029,11 @@ const inspector = new Inspector({
   },
   onAntialiasing: (on) => {
     viewer.setAntialiasing(on);
+    persistPrefs();
+  },
+  onLabelOverlayCap: (cap) => {
+    setLabelOverlayCap(cap);
+    visuals.syncRendering();
     persistPrefs();
   },
   onTwoFingerTwist: (on) => {
@@ -1329,7 +1334,7 @@ const ensureActionRegistry = retryableOnce((): Promise<Action[]> => loadActionRe
   ensureWorkflowConfigPanel,
   ensureShortcutSheet: () => ensureShortcutSheet((sheet) => sheet.open()), // wrapped so a "Try again" retry opens the sheet too
   hasScan: () => viewerReady && hasScan(),
-  saveSnapshot, copyShareLink, shareBlocked: () => !dock.isEnabled('tool.share'), exportSession: saveSessionFromUser, handleFile, openScan: () => stage.promptAddDataset(), openStartControl: (kind) => stage.openStartControl(kind), exportReport: () => exportReportPdf(null), createReviewPackage: () => loadReviewPackageWiring().then((m) => m.createReviewPackage(reviewShell())), exportGroundPoints: () => loadGroundPointsWiring().then((m) => m.exportGroundPoints({ activeCloud: () => scans.activeCloud() ?? null, stableIdFor: (c) => { const id = viewer.clouds().find((v) => viewer.getCloud(v) === c); return id ? runtime.layerIdentity.stableIdFor(id) : null; }, sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast })), checkpointCompare: () => void loadCheckpointWiring().then((m) => m.openCheckpointCheck({ input: () => ensureAnalysePanel().then((p) => p.flowPulseInput()), toast: showLassoToast })), flightPath: () => void loadFlightPathWiring().then((m) => m.openFlightPath({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast })),
+  saveSnapshot, copyShareLink, shareBlocked: () => !dock.isEnabled('tool.share'), exportSession: saveSessionFromUser, handleFile, openScan: () => stage.promptAddDataset(), openStartControl: (kind) => stage.openStartControl(kind), exportReport: () => exportReportPdf(null), createReviewPackage: () => loadReviewPackageWiring().then((m) => m.createReviewPackage(reviewShell())), exportGroundPoints: () => loadGroundPointsWiring().then((m) => m.exportGroundPoints({ activeCloud: () => scans.activeCloud() ?? null, stableIdFor: (c) => { const id = viewer.clouds().find((v) => viewer.getCloud(v) === c); return id ? runtime.layerIdentity.stableIdFor(id) : null; }, sourceIdentity: sessionIoDeps.sourceIdentity, toast: showLassoToast })), checkpointCompare: () => void loadCheckpointWiring().then((m) => m.openCheckpointCheck({ input: () => ensureAnalysePanel().then((p) => p.flowPulseInput()), toast: showLassoToast })), flightPath: () => void loadFlightPathWiring().then((m) => { flightPathModule = m; m.openFlightPath({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast }); }),
   terrainAnalysisEntry: {
     showAnalyseMode: () => showWorkspaceMode('analyse'), showPage: (page) => workspaceShell?.openAnalysePage(page),
     showPanel: () => ensureAnalysePanel().then((p) => { p.setVisible(true); return { hasResult: p.currentResultForProvenance() != null, held: p.currentResult() != null, otherScan: p.runIsForOtherScan() ? p.resultRef()?.filename ?? '' : null, flowInput: p.flowPulseInput(), terrainAccessInput: p.terrainAccessInput() }; }),
@@ -1878,8 +1883,8 @@ void viewerLoaded.then(() => {
   // this hook the canvas stays blank with no reason shown. Route it to both surfaces
   // a scan can be opened from (drop-zone toast, catalog status line). De-duplicated
   // inside the Viewer, so this fires once per distinct error. WebGL context loss and
-  // restore reach the same toast through the device-notice binder.
-  void loadDeviceNotice().then((m) => m.bindDeviceNotices(document, dropZone)).catch(() => {});
+  // restore reach the same toast through the device-notice binder, which also shows the one-time software renderer notice.
+  void loadDeviceNotice().then((m) => m.bindDeviceNotices(document, dropZone, appToast().show)).catch(() => {});
   viewer.onGpuError = (message) => {
     const friendly = `The GPU couldn't render this scan (${message}). Try a smaller scan, reload the page, or update your browser/GPU drivers.`;
     dropZone.setError(friendly);
@@ -2220,6 +2225,7 @@ const measurementExportActionDeps = (v: Viewer): MeasurementExportActionDeps => 
   layers: { view: v, stableIdFor: runtime.layerIdentity.stableIdFor }, frameSource: { activeId: () => scans.activeId, activeGeo: exportGeoContext, activeUpAxis, cloud: (id) => v.getCloud(id), classificationEpoch: (id) => v.classificationEpoch(id), crs: crsService }, refuse: (m) => dropZone.setError(m), upAxis: activeUpAxis,
   baseName,
   downloadText,
+  downloadCsv: downloadSpreadsheetCsv,
   loadMeasurementExport,
   loadMeasurementReport,
   activeClassificationEpoch: () => (scans.activeId ? v.classificationEpoch(scans.activeId) : 0),
@@ -3168,6 +3174,7 @@ function persistPrefs(): void {
     colorblindSafeClasses: colorblindSafeClasses(),
     workflow: workflowController.config,
     navigation: navigationPrefs(),
+    labelOverlayCap: labelOverlayCap(),
   });
 }
 
@@ -3208,6 +3215,7 @@ function applyPrefs(): void {
     if (workflowConfigPanel) workflowConfigPanel.setConfig(p.workflow);
   }
   if (p.navigation !== undefined) restoreNavPrefs(p.navigation, viewer, inspector);
+  if (p.labelOverlayCap !== undefined) setLabelOverlayCap(p.labelOverlayCap);
 }
 
 // Provenance + Dataset Intelligence load-time card refreshers live in
@@ -3334,12 +3342,12 @@ async function exportSession(): Promise<boolean> {
     serialize: (m) => m.serializeActiveSession(m, { ...sessionSnapshotDeps, classChanges: true, onWithheld: (sentence) => { withheld.push(sentence); }, onWritten: (w) => { written = w; } }),
   });
 }
-
+let flightPathModule: Awaited<ReturnType<typeof loadFlightPathWiring>> | null = null;
 const sessionSnapshotDeps: SessionSnapshotDeps = {
   getViewer: () => viewer, activeCloud: () => scans.activeCloud(), analysedResult: () => analysePanel?.currentResultForProvenance() ?? null,
   verticalUnitToMetres: () => verticalMetresPerUnit(crsService.context(), 'horizontal-when-known') ?? null,
   captureViewState, savedViews: () => viewBookmarks.savedViews, origin: () => exportGeoContext().origin,
-  referencePlane: () => inspector.referencePlane?.sessionState(),
+  referencePlane: () => inspector.referencePlane?.sessionState(), flightPath: () => flightPathModule?.flightPathForSession() ?? undefined,
   crs: () => crsService.current(), ownershipView: () => ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, scans.activeId), layerGroups: () => inspector.layerGroupsForSession(), appVersion: __APP_VERSION__,
   heldWork: heldSessionWork, heldClassChanges: heldSessionClassChanges, projectFrame: (force) => projectFrameInputFrom({ frame: projectFrame.frame, layerIds: layerService.buildLayerInfos().map((i) => i.id), cloud: (id) => viewer?.getCloud(id), record: (id) => runtime.layerIdentity.recordFor(id), placement: layerService.placementOf }, force) };
 
@@ -3364,7 +3372,7 @@ const sessionIoDeps: SessionIoDeps = {
   refreshAnnotationPanel,
   applyViewState,
   restoreReferencePlane: (settings) => void inspector.referencePlane?.restore(settings),
-  setCrsOverride: (args) => crsService.setOverride(args), currentCrs: () => crsService.current(), classifierFrame: () => crsService.context(),
+  restoreFlightPath: (data) => void loadFlightPathWiring().then((m) => { flightPathModule = m; m.restoreFlightPathFromSession({ viewer, activeScanId: () => scans.activeId, crsService, toast: showLassoToast }, data); }), setCrsOverride: (args) => crsService.setOverride(args), currentCrs: () => crsService.current(), classifierFrame: () => crsService.context(),
   showToast: showLassoToast, openScanPicker: () => stage.promptAddDataset(), // synchronous, so a phone keeps the tap's user gesture for the picker
   setDropError: (message) => dropZone.setError(message), confirmReplace: (req) => requestReplace(req), currentViews: () => viewBookmarks.savedViews,
 };

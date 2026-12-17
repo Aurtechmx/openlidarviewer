@@ -3,7 +3,7 @@
  *
  * Reads classic TIFF and BigTIFF, in either byte order, with strips or tiles,
  * chunky or planar layout. Supports 8-bit unsigned samples (grey, RGB, palette,
- * with or without alpha), no compression, LZW and Deflate, and the horizontal
+ * with or without alpha), no compression, LZW, Deflate and PackBits, and the horizontal
  * predictor. JPEG (grey or YCbCr) and WebP tiles are decoded by the browser's
  * image decoder. Other layouts are refused with a reason.
  *
@@ -386,8 +386,8 @@ function checkSupported(ifd: Ifd, le: boolean): void {
   const comp = num(ifd, T.Compression, le, 1);
   const photometric = num(ifd, T.Photometric, le);
   const predictor = num(ifd, T.Predictor, le, 1);
-  if (![1, 5, 7, 8, 32946, 50001].includes(comp)) {
-    throw new GeoTiffError(`The image uses ${compressionName(comp)} compression; OLV reads uncompressed, LZW, Deflate, JPEG and WebP GeoTIFFs.`);
+  if (![1, 5, 7, 8, 32773, 32946, 50001].includes(comp)) {
+    throw new GeoTiffError(`The image uses ${compressionName(comp)} compression; OLV reads uncompressed, LZW, Deflate, PackBits, JPEG and WebP GeoTIFFs.`);
   }
   const depth = bits[0]!;
   const sf = fmt[0]!;
@@ -416,7 +416,7 @@ function checkSupported(ifd: Ifd, le: boolean): void {
   checkTileSize(ifd, le, 'image');
 }
 
-const COMPRESSION_NAMES: Readonly<Record<number, string>> = { 6: 'old-style JPEG', 7: 'JPEG', 34887: 'LERC', 50000: 'ZSTD', 50001: 'WebP' };
+const COMPRESSION_NAMES: Readonly<Record<number, string>> = { 6: 'old-style JPEG', 7: 'JPEG', 32773: 'PackBits', 34887: 'LERC', 50000: 'ZSTD', 50001: 'WebP' };
 
 function compressionName(comp: number): string {
   return COMPRESSION_NAMES[comp] ?? `method ${comp}`;
@@ -432,8 +432,8 @@ function checkTileSize(ifd: Ifd, le: boolean, what: 'image' | 'image mask'): voi
 /** Bound what a transparency mask can allocate before any of its blocks is read. */
 function checkMask(ifd: Ifd, le: boolean): void {
   const comp = num(ifd, T.Compression, le, 1);
-  if (![1, 5, 8, 32946].includes(comp)) {
-    throw new GeoTiffError(`The image mask uses ${compressionName(comp)} compression; OLV reads uncompressed, LZW and Deflate masks.`);
+  if (![1, 5, 8, 32773, 32946].includes(comp)) {
+    throw new GeoTiffError(`The image mask uses ${compressionName(comp)} compression; OLV reads uncompressed, LZW, Deflate and PackBits masks.`);
   }
   const bits = nums(ifd, T.BitsPerSample, le) ?? [1];
   if (num(ifd, T.SamplesPerPixel, le, 1) !== 1 || bits.length !== 1 || bits[0] !== 1) throw new GeoTiffError('The image mask is not a 1-bit mask.');
@@ -441,6 +441,31 @@ function checkMask(ifd: Ifd, le: boolean): void {
 }
 
 // ── Decompression ───────────────────────────────────────────────────────────
+
+/** PackBits run-length decoding, stopping once `expected` bytes are out. */
+export function packBitsDecode(input: Uint8Array, expected: number): Uint8Array {
+  const out = new Uint8Array(expected);
+  let op = 0;
+  let ip = 0;
+  while (op < expected && ip < input.length) {
+    const n = input[ip++]!;
+    if (n < 128) {
+      // n + 1 literal bytes.
+      const take = Math.min(n + 1, expected - op, input.length - ip);
+      out.set(input.subarray(ip, ip + take), op);
+      op += take;
+      ip += n + 1;
+    } else if (n > 128) {
+      // One byte repeated 257 - n times.
+      if (ip >= input.length) break;
+      const take = Math.min(257 - n, expected - op);
+      out.fill(input[ip++]!, op, op + take);
+      op += take;
+    }
+    // 128 is a no-op.
+  }
+  return op === expected ? out : out.subarray(0, op);
+}
 
 /** TIFF LZW (MSB-first codes, early change). */
 export function lzwDecode(input: Uint8Array, expected: number): Uint8Array {
@@ -685,6 +710,7 @@ async function decodeBlock(r: Reader, ifd: Ifd, le: boolean, offset: number, cou
   let data: Uint8Array;
   if (comp === 1) data = raw.length >= expected ? raw.subarray(0, expected) : raw;
   else if (comp === 5) data = lzwDecode(raw, expected);
+  else if (comp === 32773) data = packBitsDecode(raw, expected);
   else data = await inflate(raw, expected);
   if (data.length < expected) throw new GeoTiffError('An image block holds less data than the image needs; the file is truncated or damaged.');
   const predictor = num(ifd, T.Predictor, le, 1);

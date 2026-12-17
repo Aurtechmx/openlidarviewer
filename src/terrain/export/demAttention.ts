@@ -29,7 +29,7 @@
 
 import { EVIDENCE_THRESHOLDS } from '../ground/cellConfidence';
 import { rebuildHeldOutCell, isMeasuredCell, type ResidualGrid, type ResidualScale } from '../ground/leaveLocalOut';
-import { writeGeoTiff } from './demGeoTiff';
+import { writeGeoTiff, type GeoTiffMetadataItem } from './demGeoTiff';
 import { EVIDENCE_STATE_CODE, demWrittenMask } from './demEvidence';
 import type { SensitivityMemberGrid } from './demSensitivity';
 
@@ -244,6 +244,8 @@ export function verticalReferenceInUnit(verticalUnitToMetres: number | null): nu
 /** Georeference and NoData for the attention raster: the DEM's own. */
 export interface AttentionGeoreference {
   readonly xllCorner: number;
+  /** Dataset-level GDAL_METADATA items (source digest, CRS origin). */
+  readonly metadata?: readonly GeoTiffMetadataItem[];
   readonly yllCorner: number;
   readonly epsg: number | null;
   readonly isGeographic: boolean;
@@ -270,6 +272,7 @@ export function writeTerrainAttentionGeoTiff(
     noData: ATTENTION_NO_DATA,
     epsg: geo.epsg,
     isGeographic: geo.isGeographic,
+    ...(geo.metadata ? { metadata: geo.metadata } : {}),
     bands: [
       { values: level, type: 'uint8', description: TERRAIN_ATTENTION_BANDS[0], unit: 'level' },
       { values: bands.reason, type: 'uint8', description: TERRAIN_ATTENTION_BANDS[1], unit: 'code' },

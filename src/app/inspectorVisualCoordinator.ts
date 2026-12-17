@@ -40,6 +40,7 @@ export interface VisualStateSource {
   antialiasing(): Viewer['antialiasing'];
   twoFingerTwistEnabled(): boolean;
   splatMode(): Viewer['splatMode'];
+  labelOverlayCap(): number;
   hasStreamingCloud(): boolean;
   elevationExtent(): ReturnType<Viewer['elevationExtent']>;
   intensityExtent(): ReturnType<Viewer['intensityExtent']>;
@@ -145,6 +146,7 @@ export function createInspectorVisualCoordinator(deps: InspectorVisualCoordinato
       antialiasing: source.antialiasing(),
       twoFingerTwistEnabled: source.twoFingerTwistEnabled(),
       splatMode: source.splatMode(),
+      labelOverlayCap: source.labelOverlayCap(),
     });
   }
 

@@ -201,7 +201,8 @@ describe('writeGeoTiff multi-band', () => {
     const xml = tagText(bytes, t.get(42112)!);
     expect(xml).toContain('<Item name="DESCRIPTION" sample="0" role="description">a</Item>');
     expect(xml).toContain('<Item name="UNITTYPE" sample="0" role="unittype">m</Item>');
-    expect(xml).toContain('sample="1" role="description">b&lt;&amp;&gt;</Item>');
+    // Escaped twice, as GDAL writes item text; GDAL unescapes it twice on read.
+    expect(xml).toContain('sample="1" role="description">b&amp;lt;&amp;amp;&amp;gt;</Item>');
     expect(tagText(bytes, t.get(42113)!)).toBe('-9999');
     const d = decodeFloatBands(bytes);
     expect(Array.from(d.bands[0])).toEqual([1, 2, -9999, 4]);

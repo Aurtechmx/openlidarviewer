@@ -243,6 +243,14 @@ export function countAttributeInvalid(mask: Uint8Array | undefined, bit: number,
   return n;
 }
 
+/** A Draco position quantisation step, in the scan's units. */
+export interface DracoPositionStep {
+  /** The step: the quantised range over (2^bits - 1), times the node scale. */
+  readonly step: number;
+  /** Set when the node scale differs by axis or primitives differ: `step` is then the largest. */
+  readonly largestAxis: boolean;
+}
+
 /**
  * Provenance metadata recovered from a file header, when the format carries
  * it. Every field is optional — most scan files fill in only some, or none.
@@ -370,6 +378,13 @@ export interface CloudMetadata {
    * cleanly-loaded one.
    */
   loadWarnings?: readonly string[];
+  /**
+   * Draco-compressed glTF only: the position quantisation step the decoder
+   * reports, in the scan's units after the node transform. Absent when the
+   * positions are not quantised. A stated decoding fact: no accuracy figure or
+   * evidence level reads it.
+   */
+  dracoPositionStep?: DracoPositionStep;
   /**
    * E57 only: the per-scan rule that mapped intensity onto the 0–65535 store.
    * Exports that write intensity name it as normalised from this.

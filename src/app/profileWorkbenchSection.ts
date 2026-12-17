@@ -80,6 +80,7 @@ import {
   queryProfileHitTest,
 } from '../render/measure/profileHitTest';
 import { buildProfilePointDetail } from '../render/measure/profilePointDetail';
+import { formatLength, isUsSurveyFoot, type FootKind } from '../render/measure/format';
 import {
   buildProfileCorridorOutline,
   type ProfileCorridorOutline,
@@ -449,6 +450,11 @@ export interface ComposeSectionOptions {
   readonly horizontalUnit?: ProfileAxisUnit;
   /** Unit of the height axis, never taken from the horizontal one here. */
   readonly verticalUnit?: ProfileAxisUnit;
+  /**
+   * The unit system and foot the detail rows' corridor width and spans read
+   * in, as the Measurements panel does. Absent reads them in metres.
+   */
+  readonly spanUnits?: { readonly system: UnitSystem; readonly foot?: FootKind };
   readonly colourMode?: ProfileColourMode;
   /**
    * The returns to draw, when the caller has already chosen them.
@@ -755,17 +761,25 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
 
   draw();
 
+  // A span in a known unit reads in the Measurements panel's system; an
+  // unverified unit keeps its source figure.
+  const spanText = (sourceSpan: number, u: ProfileAxisUnit): string => {
+    const su = options.spanUnits;
+    if (su?.system !== 'imperial' || u.value === null || !u.value.startsWith('m')) return axisSpanCaption(sourceSpan * u.scale, u.value);
+    const metres = sourceSpan * u.scale;
+    return Number.isFinite(metres) ? `${formatLength(metres, 'imperial', su.foot)}${u.value.slice(1)}` : axisSpanCaption(metres, u.value);
+  };
   const detail: ProfileWorkbenchDetailRow[] = [
     { label: 'Returns in corridor', value: formatCount(section.points.count) },
     { label: 'Drawn', value: formatCount(indices.length) },
-    { label: 'Corridor half-width', value: axisSpanCaption(section.band * h.scale, h.value) },
+    { label: 'Corridor half-width', value: spanText(section.band, h) },
     {
       label: 'Returns chainage span (incl. end caps)',
-      value: axisSpanCaption((bounds.maxChainage - bounds.minChainage) * h.scale, h.value),
+      value: spanText(bounds.maxChainage - bounds.minChainage, h),
     },
     {
       label: reference === 'depth' ? 'Depth span' : 'Height span',
-      value: axisSpanCaption((bounds.maxHeight - bounds.minHeight) * v.scale, v.value),
+      value: spanText(bounds.maxHeight - bounds.minHeight, v),
     },
     { label: 'Sources', value: formatCount(section.sources.length) },
     { label: 'Points read', value: describeProfilePointsRead(section.withheld) },
@@ -1026,6 +1040,8 @@ export function presentWorkbenchSection(
     onControls?: (controls: {
       setRawFilter(request: ProfileRawFilterRequest): void;
       setGroundComparison(comparison: GroundComparison | null): void;
+      /** Re-compose over the same section when the unit system differs from the one drawn. */
+      refreshUnits(): void;
     }) => void;
   } = {},
 ): () => void {
@@ -1073,8 +1089,11 @@ export function presentWorkbenchSection(
   let currentGround: GroundComparison | null = null;
   let liveSection: ProfileSectionResult | null = null;
   let liveIndices: Uint32Array | null = null;
+  // The unit system the detail rows were last drawn in.
+  let composedSystem: UnitSystem | undefined;
 
   function compose(section: ProfileSectionResult, indices: Uint32Array): WorkbenchSectionPlot {
+    composedSystem = scene.unitSystem?.();
     const metres = scene.metresPerUnit();
     const vertical = scene.verticalScale();
     const verticalUnit = profileAxisUnit(vertical.toMetres, vertical.assumed);
@@ -1088,6 +1107,7 @@ export function presentWorkbenchSection(
       devicePixelRatio: scene.devicePixelRatio(),
       horizontalUnit: profileAxisUnit(metres),
       verticalUnit,
+      ...(composedSystem ? { spanUnits: { system: composedSystem, foot: isUsSurveyFoot(vertical.toMetres) ? 'us' as const : 'intl' as const } } : {}),
       // The SAME reference the detail card's height row is worded from, so the
       // axis title and the row beside it cannot name two different surfaces.
       // With no shared datum the heights stay in the project frame, so they
@@ -1108,6 +1128,8 @@ export function presentWorkbenchSection(
       scene,
       unitToMetres: metres,
       heightUnit: verticalUnit.axis,
+      // The foot the profile's station table uses, decided by the height unit.
+      foot: isUsSurveyFoot(vertical.toMetres) ? 'us' : 'intl',
       ...(scene.unitSystem ? { unitSystem: () => scene.unitSystem!() } : {}), // read at each hover: a switch while the dock is open follows
       devicePixelRatio: scene.devicePixelRatio(),
     });
@@ -1136,6 +1158,10 @@ export function presentWorkbenchSection(
     setRawFilter(currentRawFilter);
   }
 
+  function refreshUnits(): void {
+    if (scene.unitSystem?.() !== composedSystem) setRawFilter(currentRawFilter);
+  }
+
   function finish(section: ProfileSectionResult, indices: Uint32Array): void {
     liveSection = section;
     liveIndices = indices;
@@ -1151,7 +1177,7 @@ export function presentWorkbenchSection(
     // The plot is ready: hand over the re-filter control and let an export
     // control compose from the same state. Skipped if already disposed.
     if (!stopped) {
-      hooks.onControls?.({ setRawFilter, setGroundComparison });
+      hooks.onControls?.({ setRawFilter, setGroundComparison, refreshUnits });
       hooks.onReady?.(plot);
     }
   }
@@ -1245,6 +1271,8 @@ export interface SectionPointLinkOptions {
   readonly heightUnit?: string | null;
   /** The unit system stations are written in, or a getter read at each hover. Absent ⇒ metric. */
   readonly unitSystem?: UnitSystem | (() => UnitSystem);
+  /** Which foot imperial stations use. Absent ⇒ the international foot. */
+  readonly foot?: FootKind;
   readonly devicePixelRatio: number;
 }
 
@@ -1450,7 +1478,7 @@ export function attachSectionPointLink(
     identify: (i) => profileReturnIdentity(points, section.sources, i),
     locate: (identity, out) => locator(identity, out),
     readout: (i) => {
-      const line = profileHoverReadout(points, i, { reference, unitToMetres, heightUnit: options.heightUnit, system: systemOf(options.unitSystem), classFormats });
+      const line = profileHoverReadout(points, i, { reference, unitToMetres, heightUnit: options.heightUnit, system: systemOf(options.unitSystem), ...(options.foot ? { foot: options.foot } : {}), classFormats });
       const ground = plot.groundComparison ? groundReadingAt(plot.groundComparison, points.chainage[i]!) : null;
       return line !== null && ground !== null ? `${line} · ${ground}` : line;
     },
@@ -1460,6 +1488,7 @@ export function attachSectionPointLink(
         crs: scene.crs?.(),
         heightUnit: options.heightUnit,
         system: systemOf(options.unitSystem),
+        ...(options.foot ? { foot: options.foot } : {}),
         ...(unitToMetres === undefined ? {} : { unitToMetres }),
       }),
     schedule: scene.schedulePointerFlush ?? schedulePointerFrame,

@@ -440,7 +440,8 @@ handling. Interpolated DTM cells are routed over by default, so a path may
 cross ground no return landed on, and the run's limitations state how many.
 Whether Withheld points were excluded from the terrain behind a run is
 often undeclared; the run then records it as undeclared. A grid above
-4,000,000 cells is refused. A run computes in a background worker
+4,000,000 cells is refused. The drainage sheet's catchment study needs a
+Priority-Flood run with complete coverage and a known horizontal scale. A run computes in a background worker
 (`src/app/fieldSimulation/`), or on the page after one animation frame where
 no worker can start; it is the same `runFlowPulse` call either way, and
 `tests/fieldSimulationWorkerParity.test.ts` holds its result, record and

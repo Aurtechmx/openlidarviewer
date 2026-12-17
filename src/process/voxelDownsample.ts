@@ -2,6 +2,8 @@ import { inheritSource } from '../model/sourceCredit';
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, PointCloud } from '../model/PointCloud';
 import { sourcePositions } from '../model/pointFrames';
 import { withLinkageUnavailable } from '../model/OrganizedRange';
+import { isNoiseClass } from '../terrain/ground/classificationFilter';
+import { decodeExtendedClassificationFlags } from '../lasSemantics';
 
 /**
  * Voxel-grid stride for packing a 3-D voxel index into one numeric Map key.
@@ -32,10 +34,13 @@ export function voxelIndexInRange(g: number): boolean {
  * Each occupied voxel collapses to one output point at the centroid of its
  * members; colour and intensity are averaged over the members whose value is
  * valid (a flagged value never enters a mean, and a voxel with no valid member
- * is flagged in the output). Classification and the LAS
- * inspection extras (return number/count, point source ID, GPS time) are
- * per-record metadata, not quantities to average — the first member's values
- * are kept, the same contract classification has always used.
+ * is flagged in the output). Within a voxel, noise points (class 7 or 18),
+ * Withheld points and all other points are kept apart, each group making its
+ * own output point (see {@link memberGroup}), so a voxel yields at most three.
+ * The output has no flags channel, so a Withheld centroid is not marked.
+ * Classification and the LAS inspection extras (return number/count, point
+ * source ID, GPS time) are per-record metadata, not quantities to average: the
+ * first member's values in each group are kept.
  *
  * Deterministic: voxels are emitted in first-seen (insertion) order, so the
  * same input always produces the same output — which is what makes this
@@ -56,6 +61,8 @@ export function voxelDownsample(cloud: PointCloud, voxelSize: number): PointClou
   const pointSourceId = cloud.pointSourceId;
   const gpsTime = cloud.gpsTime;
   const mask = cloud.attributeInvalid;
+  const flags = cloud.classificationFlags;
+  const withheldByte = flags !== undefined ? withheldTable() : undefined;
 
   // Per-voxel running sums in typed arrays indexed by a first-seen slot, with
   // the voxel lookup in an open-addressing table over the packed numeric key.
@@ -79,7 +86,7 @@ export function voxelDownsample(cloud: PointCloud, voxelSize: number): PointClou
     const gx = Math.floor(x / voxelSize);
     const gy = Math.floor(y / voxelSize);
     const gz = Math.floor(z / voxelSize);
-    const slot = acc.slotFor(gx, gy, gz);
+    const slot = acc.slotFor(gx, gy, gz, memberGroup(i, classification, flags, withheldByte));
     acc.sumX[slot] += x;
     acc.sumY[slot] += y;
     acc.sumZ[slot] += z;
@@ -109,6 +116,34 @@ export function voxelDownsample(cloud: PointCloud, voxelSize: number): PointClou
   }
 
   return emitVoxelCloud(cloud, acc.slotCount, acc);
+}
+
+/** Member groups a voxel is split into: other points, noise, Withheld. */
+const GROUP_OTHER = 0;
+const GROUP_NOISE = 1;
+const GROUP_WITHHELD = 2;
+
+/** 1 for each flag byte value that marks a point Withheld. */
+function withheldTable(): Uint8Array {
+  const table = new Uint8Array(256);
+  for (let b = 0; b < 256; b++) table[b] = decodeExtendedClassificationFlags(b).withheld ? 1 : 0;
+  return table;
+}
+
+/**
+ * The group point `i` belongs to within its voxel: Withheld when its flags say
+ * so, else noise when its class is 7 or 18, else other. A cloud with no
+ * classes and no flags puts every point in one group.
+ */
+function memberGroup(
+  i: number,
+  classification: Uint8Array | undefined,
+  flags: Uint8Array | undefined,
+  withheldByte: Uint8Array | undefined,
+): number {
+  if (flags !== undefined && withheldByte![flags[i]] === 1) return GROUP_WITHHELD;
+  if (classification !== undefined && isNoiseClass(classification[i])) return GROUP_NOISE;
+  return GROUP_OTHER;
 }
 
 /** Per-voxel sums and first-member values, indexed by slot; typed or plain arrays alike. */
@@ -261,10 +296,10 @@ class VoxelSlotTable {
     this._mask = tableSize - 1;
   }
 
-  /** The slot of voxel (gx, gy, gz), allotted on first sight. */
-  slotFor(gx: number, gy: number, gz: number): number {
+  /** The slot of member group `group` (0 to 2) of voxel (gx, gy, gz), allotted on first sight. */
+  slotFor(gx: number, gy: number, gz: number, group: number): number {
     if (!voxelIndexInRange(gx) || !voxelIndexInRange(gy) || !voxelIndexInRange(gz)) {
-      const key = `${gx},${gy},${gz}`;
+      const key = group === 0 ? `${gx},${gy},${gz}` : `${gx},${gy},${gz},${group}`;
       let slot = this._overflow.get(key);
       if (slot === undefined) {
         slot = this._newSlot();
@@ -275,7 +310,8 @@ class VoxelSlotTable {
     // Room for one more slot is made before the probe, so an insert at the
     // empty index found below is never invalidated by a rehash.
     if (this.slotCount === this._capacity) this._grow();
-    const key = (gx * GRID_STRIDE + gy) * GRID_STRIDE + gz;
+    // The packed index is under 2^50 in magnitude, so the group in two low bits keeps the key exact.
+    const key = ((gx * GRID_STRIDE + gy) * GRID_STRIDE + gz) * 4 + group;
     let i = hashKey(key) & this._mask;
     for (;;) {
       const slot = this._slots[i];
@@ -395,7 +431,7 @@ class VoxelAccumulator extends VoxelSlotTable {
 /**
  * The point count {@link voxelDownsample} would return at `voxelSize`,
  * without building the cloud: the same finite-point filter, the same voxel
- * indices and the same slot table, with no sums. The budget search reads only
+ * indices, member groups and slot table, with no sums. The budget search reads only
  * this number from each step.
  */
 export function countVoxels(cloud: PointCloud, voxelSize: number): number {
@@ -404,13 +440,19 @@ export function countVoxels(cloud: PointCloud, voxelSize: number): number {
   }
   const pos = sourcePositions(cloud);
   const count = cloud.pointCount;
+  const classification = cloud.classification;
+  const flags = cloud.classificationFlags;
+  const withheldByte = flags !== undefined ? withheldTable() : undefined;
   const table = new VoxelSlotTable(Math.min(count, INITIAL_SLOTS));
   for (let i = 0; i < count; i++) {
     const x = pos[i * 3];
     const y = pos[i * 3 + 1];
     const z = pos[i * 3 + 2];
     if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) continue;
-    table.slotFor(Math.floor(x / voxelSize), Math.floor(y / voxelSize), Math.floor(z / voxelSize));
+    table.slotFor(
+      Math.floor(x / voxelSize), Math.floor(y / voxelSize), Math.floor(z / voxelSize),
+      memberGroup(i, classification, flags, withheldByte),
+    );
   }
   return table.slotCount;
 }

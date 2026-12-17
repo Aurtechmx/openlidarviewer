@@ -13,7 +13,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { installFakeDom } from './support/measurePanelDom';
 import { buildExportDeliverables } from '../src/ui/export/exportDeliverables';
 import { DEFAULT_TEMPLATE_ID } from '../src/report/ReportTemplates';
-import { scanReportOrientation, setScanReportOrientation } from '../src/export/scanReportOrientation';
+import { scanReportOrientation, scanReportPaper, setScanReportOrientation, setScanReportPaper } from '../src/export/scanReportOrientation';
 
 installFakeDom();
 
@@ -203,5 +203,35 @@ describe('the scan report orientation', () => {
     expect(q(element, '.olv-report-orientation').disabled).toBe(true);
     setImageExportEnabled(true);
     expect(q(element, '.olv-report-orientation').disabled).toBe(false);
+  });
+});
+
+describe('the scan report paper', () => {
+  it('offers Letter, A4 and A3, opens on the one kept for this tab, and keeps a change', () => {
+    setScanReportPaper('letter');
+    const first = buildExportDeliverables({ onExport: noop, onExportImage: noop, onExportReport: noop });
+    first.setImageExportEnabled(true);
+    const sel = q(first.element, '.olv-report-paper');
+    expect(sel.getAttribute('aria-label')).toBe('PDF report paper size');
+    expect(qAll(sel, 'option').map((o) => [o.value, o.textContent])).toEqual([['letter', 'Letter'], ['a4', 'A4'], ['a3', 'A3']]);
+    expect(sel.value).toBe('letter');
+    expect(sel.disabled).toBe(false);
+    sel.value = 'a4';
+    sel.dispatchEvent(new Event('change'));
+    expect(scanReportPaper()).toBe('a4');
+    const again = buildExportDeliverables({ onExport: noop, onExportImage: noop, onExportReport: noop });
+    expect(q(again.element, '.olv-report-paper').value).toBe('a4');
+    const sel2 = q(again.element, '.olv-report-paper');
+    sel2.value = 'a3';
+    sel2.dispatchEvent(new Event('change'));
+    expect(scanReportPaper()).toBe('a3');
+    setScanReportPaper('letter');
+  });
+
+  it('is disabled with the report button until a scan is loaded', () => {
+    const { element, setImageExportEnabled } = buildExportDeliverables({ onExport: noop, onExportImage: noop, onExportReport: noop });
+    expect(q(element, '.olv-report-paper').disabled).toBe(true);
+    setImageExportEnabled(true);
+    expect(q(element, '.olv-report-paper').disabled).toBe(false);
   });
 });

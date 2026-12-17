@@ -6,9 +6,20 @@
 import { creditsOfLayers, type SourceCredit } from '../model/sourceCredit';
 
 const streamed = new WeakSet<object>();
+const partial = new WeakMap<object, readonly string[]>();
 
-export function markStreamedCloud(cloud: object): void {
+/**
+ * Mark `cloud` as a resident snapshot of a streamed scan. `partialChannels`
+ * names the channels it leaves out because not every loaded chunk carries them.
+ */
+export function markStreamedCloud(cloud: object, partialChannels: readonly string[] = []): void {
   streamed.add(cloud);
+  if (partialChannels.length > 0) partial.set(cloud, partialChannels);
+}
+
+/** The channels a streamed snapshot leaves out because not every loaded chunk carries them. */
+export function streamedPartialChannels(cloud: object): readonly string[] {
+  return partial.get(cloud) ?? [];
 }
 
 export function isStreamedCloud(cloud: object): boolean {

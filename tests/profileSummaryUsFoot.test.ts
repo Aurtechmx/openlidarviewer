@@ -1,5 +1,5 @@
 /**
- * The profile summary's Highest and Lowest rows on a US survey foot scan read
+ * The profile summary and station rows on a US survey foot scan read
  * in the scan's own foot, as the volume base level does. Expected values:
  * 606.228 m x 3937/1200 = 1988.933 US ft (prints 1988.93); in the
  * international foot 606.228 / 0.3048 = 1988.937 (prints 1988.94).
@@ -34,12 +34,11 @@ describe('profile summary elevations on a US survey foot scan', () => {
     expect(value(profileSummaryRows(s, 'metric', 'orthometric', 'us'), 'Highest elevation')).toMatch(/^606\.23 m at /);
   });
 
-  it('the Feet row names only the rows in US survey feet; the station table is international', () => {
-    // The station table and the CSV share one row model in the international
-    // foot: 606.228 / 0.3048 = 1988.937. Only Highest and Lowest use the US foot.
+  it('the Feet row and the station table use the US survey foot', () => {
+    // 606.228 m x 3937/1200 = 1988.933 US ft; the international foot reads 1988.937.
     const us = profileSummaryRows(computeProfileSummary(CHART), 'imperial', 'orthometric', 'us');
-    expect(value(us, 'Feet')).toBe('international (1 ft = 0.3048 m), station table included; Highest and Lowest rows in US survey feet');
-    expect(value(us, 'Feet')).not.toMatch(/; elevations in US survey feet/);
+    expect(value(us, 'Feet')).toBe('US survey (1 US ft = 1200/3937 m)');
+    expect(profileStationRows(CHART, 'imperial', 'us')[1]!.elevation).toBe('1988.933');
     expect(profileStationRows(CHART, 'imperial')[1]!.elevation).toBe('1988.937');
     expect(value(profileSummaryRows(computeProfileSummary(CHART), 'imperial', 'orthometric'), 'Feet')).toBe('international (1 ft = 0.3048 m)');
   });
