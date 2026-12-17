@@ -100,8 +100,7 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 - LAZ is not written. Point exports are LAS 1.4 or LAS 1.2 (either can be
   gzipped to `.las.gz`), XYZ and ASC.
 - Only one streamed source is open at a time, and it cannot share the view
-  with static layers. A crop exported from a streamed scan does not state how
-  its classification codes arose.
+  with static layers.
 - An area or volume that crosses the 180° meridian is written with no
   geometry in the GeoJSON and KML exports.
 - Flow Pulse and Terrain Access have not been benchmarked on a phone or

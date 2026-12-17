@@ -204,7 +204,7 @@ describe('Data home class list', () => {
     expect(t.root.find((e) => e.hasClass('olv-data-class-toggle'))!.textContent).toContain('6 · origin unknown');
     const note = t.root.find((e) => e.hasClass('olv-data-class-prov'))!;
     expect(note.hidden).toBe(false);
-    expect(note.textContent).toMatch(/^Origin unknown: an earlier OpenLiDARViewer build changed these classes\./);
+    expect(note.textContent).toMatch(/^Origin unknown: these classes were changed in OpenLiDARViewer, and how is not recorded\./);
   });
 
   it('states hand edits on the file\'s own, cleared, derived and unknown-origin classes, in the value, its name and a caption', async () => {
@@ -228,7 +228,7 @@ describe('Data home class list', () => {
     expect(note(plain).hidden).toBe(true);
     const unknown = await home({ classesProvenance: () => 'unknown', classesHandEdited: () => true });
     expect(toggle(unknown).textContent).toContain('6 · origin unknown, edited');
-    expect(note(unknown).textContent).toBe("Origin unknown: an earlier OpenLiDARViewer build changed these classes. They also hold hand edits made in the viewer. Not read as the producer's.");
+    expect(note(unknown).textContent).toBe("Origin unknown: these classes were changed in OpenLiDARViewer, and how is not recorded. They also hold hand edits made in the viewer. Not read as the producer's.");
     const unknownPlain = await home({ classesProvenance: () => 'unknown', classesHandEdited: () => false });
     expect(toggle(unknownPlain).textContent).not.toContain('edited');
     const filled = await home({ classesProvenance: () => 'filledEdited', classesHandEdited: () => true });

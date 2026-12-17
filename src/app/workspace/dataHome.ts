@@ -86,13 +86,13 @@ const PROVENANCE_NOTE: Readonly<Record<string, string>> = {
   filled: "Unclassified points filled by Auto-classify. The other classes are the file's own.",
   filledEdited: "Unclassified points filled by Auto-classify. The other classes are the file's own with hand edits made in the viewer.",
   cleared: 'Classes cleared for this session.',
-  unknown: "Origin unknown: an earlier OpenLiDARViewer build changed these classes. Not read as the producer's.",
+  unknown: "Origin unknown: these classes were changed in OpenLiDARViewer, and how is not recorded. Not read as the producer's.",
   // Hand edits made in the app. A fill states its own (`filledEdited`). For
   // codes of unknown origin only this session's edits count.
   sourceEdited: "The file's own classes with hand edits made in the viewer.",
   derivedEdited: "Derived by Auto-classify, then edited by hand. Not the producer's classes.",
   clearedEdited: 'Classes cleared for this session, then edited by hand.',
-  unknownEdited: "Origin unknown: an earlier OpenLiDARViewer build changed these classes. They also hold hand edits made in the viewer. Not read as the producer's.",
+  unknownEdited: "Origin unknown: these classes were changed in OpenLiDARViewer, and how is not recorded. They also hold hand edits made in the viewer. Not read as the producer's.",
 };
 
 /** The provenance the value and caption read: `<provenance>Edited` where hand edits apply and have their own words. */

@@ -168,8 +168,10 @@ source declares, not from every point. It reads how the classification codes
 arose from the declaration OpenLiDARViewer writes into its own LAS files, for
 COPC files and LAS or LAZ files streamed from disk. EPT datasets and 3D Tiles
 tilesets hold no declaration, and their codes are stated as the producer's, as
-for a LAS from another writer. A crop exported from a streamed scan does not
-carry the declaration. On a 3D Tiles tileset the section lists colour only
+for a LAS from another writer. A crop exported from a streamed scan states
+how its codes arose, as an export of the whole file does; when the
+declaration could not be read from the file, they are marked of unknown
+origin. On a 3D Tiles tileset the section lists colour only
 when the loaded tiles carry it. See
 [streaming.md](streaming.md).
 
