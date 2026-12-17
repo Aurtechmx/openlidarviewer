@@ -83,7 +83,6 @@ export const DATUM_CONFLICT_MEASURE_NOTICE =
   'gain/loss are unaffected; absolute values are not elevations. Load the ' +
   'clouds one at a time to read true elevations.';
 
-const SQFT_PER_SQM = FEET_PER_METRE * FEET_PER_METRE;
 const SQFT_PER_ACRE = 43_560;
 const FEET_PER_MILE = 5_280;
 
@@ -179,6 +178,8 @@ function formatBanded(metres: number, bandMetres: number, system: DisplayUnits, 
   const ft = footOf(foot);
   const feet = metres * ft.perMetre;
   const bandFeet = band * ft.perMetre;
+  // A US survey foot figure stays in US ft at every size, as a survey states it.
+  if (foot === 'us') return `${feet.toFixed(displayDecimals(feet, 2, 4))} ${ft.label}`;
   if (bandFeet < 1) {
     const inches = feet * 12;
     return `${inches.toFixed(displayDecimals(inches, 1, 4))} in`;
@@ -207,8 +208,11 @@ export function formatElevation(metres: number, system: DisplayUnits, foot: Foot
   return `${(metres * ft.perMetre).toFixed(2)} ${ft.label}`;
 }
 
-/** Format an area given in square metres for the active unit system. */
-export function formatArea(squareMetres: number, system: UnitSystem): string {
+/**
+ * Format an area given in square metres for the active unit system. In the US
+ * survey foot an acre is 43,560 US ft² and reads "US survey acre".
+ */
+export function formatArea(squareMetres: number, system: UnitSystem, foot: FootKind = 'intl'): string {
   if (!Number.isFinite(squareMetres) || squareMetres < 0) return '—';
   // A wider decimal ceiling than lengths: a small feature's area is the square
   // of a small length, so a 5 mm baseline encloses ~2.5e-5 m² and needs the
@@ -220,12 +224,13 @@ export function formatArea(squareMetres: number, system: UnitSystem): string {
     const sqKm = squareMetres / 1e6;
     return `${grouped(sqKm, displayDecimals(sqKm, 3, 6))} km²`;
   }
-  const squareFeet = squareMetres * SQFT_PER_SQM;
+  const ft = footOf(foot);
+  const squareFeet = squareMetres * ft.perMetre * ft.perMetre;
   if (squareFeet < SQFT_PER_ACRE) {
-    return `${grouped(squareFeet, displayDecimals(squareFeet, 1, 6))} ft²`;
+    return `${grouped(squareFeet, displayDecimals(squareFeet, 1, 6))} ${ft.label}²`;
   }
   const acres = squareFeet / SQFT_PER_ACRE;
-  return `${grouped(acres, displayDecimals(acres, 3, 6))} acre`;
+  return `${grouped(acres, displayDecimals(acres, 3, 6))} ${foot === 'us' ? 'US survey acre' : 'acre'}`;
 }
 
 /** Format an angle in degrees. Unit-system independent. */
@@ -382,9 +387,10 @@ export function formatAreaRender(
   renderUnitsSq: number,
   unitToMetres: number,
   system: UnitSystem,
+  foot: FootKind = 'intl',
 ): string {
   const f = safeFactor(unitToMetres);
-  return formatArea(renderUnitsSq * f * f, system);
+  return formatArea(renderUnitsSq * f * f, system, foot);
 }
 
 /** Format a volume given in cubic render (source) units. */
@@ -392,13 +398,14 @@ export function formatVolumeRender(
   renderUnitsCu: number,
   unitToMetres: number,
   system: UnitSystem,
+  foot: FootKind = 'intl',
 ): string {
   const f = safeFactor(unitToMetres);
-  return formatVolume(renderUnitsCu * f * f * f, system);
+  return formatVolume(renderUnitsCu * f * f * f, system, foot);
 }
 
-/** Format a volume in cubic metres for the active unit system. */
-export function formatVolume(cubicMetres: number, system: UnitSystem): string {
+/** Format a volume in cubic metres for the active unit system; in the US survey foot it reads "US ft³" and "US yd³". */
+export function formatVolume(cubicMetres: number, system: UnitSystem, foot: FootKind = 'intl'): string {
   if (!Number.isFinite(cubicMetres) || cubicMetres < 0) return '—';
   // Below a cubic metre (or a cubic yard) the decimals follow the
   // significant-figure policy the lengths use, so a small real volume never
@@ -414,9 +421,11 @@ export function formatVolume(cubicMetres: number, system: UnitSystem): string {
     return `${grouped(km3, displayDecimals(km3, 3, 6))} km³`;
   }
   // Imperial: cubic feet, switching to cubic yards above a yard.
-  const cubicFeet = cubicMetres * FEET_PER_METRE * FEET_PER_METRE * FEET_PER_METRE;
-  if (cubicFeet < 27) return `${grouped(cubicFeet, displayDecimals(cubicFeet, 1, 4))} ft³`;
-  return `${formatVolumeNumber(cubicFeet / 27)} yd³`;
+  const ft = footOf(foot);
+  const us = foot === 'us' ? 'US ' : '';
+  const cubicFeet = cubicMetres * ft.perMetre * ft.perMetre * ft.perMetre;
+  if (cubicFeet < 27) return `${grouped(cubicFeet, displayDecimals(cubicFeet, 1, 4))} ${us}ft³`;
+  return `${formatVolumeNumber(cubicFeet / 27)} ${us}yd³`;
 }
 
 /** What a box drawn as a clip region states in place of a height and a volume. */
@@ -500,7 +509,8 @@ function sharedLengthUnit(metres: readonly number[], system: UnitSystem, foot: F
   };
   if (system === 'metric') return band < 1 ? pick(100, 'cm', 1) : pick(1, 'm', 2);
   const ft = footOf(foot);
-  return band * ft.perMetre < 1 ? pick(ft.perMetre * 12, 'in', 1) : pick(ft.perMetre, foot === 'us' ? 'US ft' : 'ft', 2);
+  if (foot === 'us') return pick(ft.perMetre, 'US ft', 2);
+  return band * ft.perMetre < 1 ? pick(ft.perMetre * 12, 'in', 1) : pick(ft.perMetre, 'ft', 2);
 }
 
 function inSharedUnit(metres: number, unit: SharedLengthUnit): string {

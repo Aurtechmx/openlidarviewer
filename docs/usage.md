@@ -109,7 +109,7 @@ In the Profile Workbench:
 3. If the line or the corridor changes, the workbench says the section is out of date. Press Re-read section before you export its PNG or returns.
 4. Export returns saves every return the corridor accepted as a CSV and a JSON receipt in one ZIP. On a streamed scan it gives the points that were loaded when the section was read.
 
-Compare ground methods draws two ground lines for a scan with class 2 returns: the file's own class 2 ground, and OLV's SMRF ground run without class labels. It works on a fully loaded local scan and on a streamed COPC scan, where it reads every return around the line from the file; it is refused if part of the file cannot be read, and on a streamed EPT scan. Where both have a ground return, the details give OLV minus publisher; elsewhere they name the method that has ground. The figures read in metres and go into the PNG, the returns ZIP and the profile sheet.
+Compare ground methods draws two ground lines for a scan with class 2 returns: the file's own class 2 ground, and OLV's SMRF ground run without class labels. It works on a fully loaded local scan and on a streamed COPC scan, where it reads every return around the line from the file; it is refused if part of the file cannot be read, and on a streamed EPT scan. Where both have a ground return, the details give OLV minus publisher; elsewhere they name the method that has ground. The figures read in the Measurements panel's unit system and go into the PNG, the returns ZIP and the profile sheet.
 
 ### When a measurement reports no number
 
@@ -335,7 +335,7 @@ The image exports are Height map, Intensity, Class map, Normal map and View capt
 
 For a PDF report, pick a template and press Scan report (PDF). Survey Summary is a compact handover, Technical Report adds the full provenance, annotations and visuals, and Scan QA is a data-quality summary (without its Scan quality section on a streamed scan). It prints on Letter, A4 or A3, in portrait (the default) or landscape; the paper opens on Letter in Letter regions such as the United States, Canada and Mexico and on A4 elsewhere, as the map sheet does. It follows the Measurements panel's metric or imperial setting. Height follows the vertical unit and says when that unit is not declared or is invalid; Width and Depth follow the horizontal unit, and the Units row names both when they differ. The Exported stamp prints UTC.
 
-Imperial figures use the international foot (1 ft = 0.3048 m), which differs from the US survey foot by 2 parts per million. On a scan whose heights are in US survey feet, Height measurements, the volume Base level and every profile figure, station and export read in US survey feet, labelled `US ft`, to match the file's heights. The profile outputs name the foot they use.
+Imperial figures use the international foot (1 ft = 0.3048 m), which differs from the US survey foot by 2 parts per million. On a scan whose heights are in US survey feet, Height measurements, the volume Base level and every profile figure, station and export read in US survey feet, labelled `US ft`, to match the file's heights. When the horizontal unit is US survey feet too, distances, areas and volumes read in them as well (`US ft`, `US ft²`, `US ft³`, `US yd³`, `US survey acre`), and stay in US ft at every size. The profile outputs name the foot they use.
 
 ### How to reproduce a result
 

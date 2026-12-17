@@ -51,6 +51,8 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - On a scan whose heights are in US survey feet, an imperial Height measurement reads in US survey feet, labelled "US ft", on screen and in the scan report.
 - On a scan whose heights are in US survey feet, an imperial profile reads chainage, stations, elevations, summary figures and its headline in US survey feet, labelled "US ft", on screen, in the profile workbench, in the station and returns CSVs, in the PDF and in the scan report. The station CSV columns end in `_usft`.
 - The Profile Workbench details give the corridor half-width and the chainage and height spans in the Measurements panel's unit system.
+- On a scan whose horizontal and height units are both US survey feet, imperial distances, areas and volumes read in US survey feet on screen, in the chain totals and in the scan report, labelled "US ft", "US ft²", "US ft³", "US yd³" and "US survey acre". These figures stay in US ft at every size, without inches or miles.
+- Compare ground methods reads in the Measurements panel's unit system, in the profile's foot, in the workbench, the hover line, the PNG legend, the profile sheet and the returns ZIP. The comparison CSV columns end in `_m`, `_ft` or `_us_ft`.
 - A measurement CSV exported from an auto-classified scan carries the same heuristic, not-survey-grade warning in its `.provenance.txt` sidecar that the LAS, XYZ and ASC exports carry.
 - A tile opened from the same folder as a catalogue tile carries that survey's credit and licence on screen and in exports, with its own tile name.
 - The streaming panel credits a catalogue source with its publisher, data and date.

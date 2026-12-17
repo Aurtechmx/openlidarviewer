@@ -443,6 +443,8 @@ export interface MeasurementSummary {
   volumeBaseLevel?: string;
   /** Profile only: the foot the scan's heights are in, so imperial elevations read in it. */
   profileFoot?: FootKind;
+  /** The foot imperial distances, areas and volumes read in; absent is the international foot. */
+  lengthFoot?: FootKind;
 }
 
 /** Snap targeting mode: off, to real returns only, or to measurement geometry. */
@@ -1273,6 +1275,7 @@ export class MeasureController {
         : undefined,
       profileDatumKnown: this._originUp !== null,
       ...(m.kind === 'profile' ? { profileFoot: this._foot() } : {}),
+      ...(this._lengthFoot() === 'us' ? { lengthFoot: 'us' as const } : {}),
       profileChartResidentOnly: m.profileChartResidentOnly,
       profileChartWithheld: m.profileChart ? undefined : this._chartWithheld.get(m.id),
       profileCorridorWidthM:
@@ -2598,7 +2601,7 @@ export class MeasureController {
 
   private _fmtLen(renderUnits: number): string {
     if (this._unitUnverified()) return formatUnitUnverified(renderUnits);
-    return formatLengthRender(renderUnits, this._unitToMetres, this._units);
+    return formatLengthRender(renderUnits, this._unitToMetres, this._units, this._lengthFoot());
   }
 
   /**
@@ -2631,6 +2634,15 @@ export class MeasureController {
   }
 
   /**
+   * The foot an imperial distance, area or volume reads in: the US survey foot
+   * when the scan's horizontal and height units are both in it, the
+   * international foot otherwise.
+   */
+  private _lengthFoot(): FootKind {
+    return isUsSurveyFoot(this._unitToMetres) && this._foot() === 'us' ? 'us' : 'intl';
+  }
+
+  /**
    * Format a PURE-VERTICAL length (a height / drop / box height) through the
    * up-axis factor. Equals {@link _fmtLen} on a single-unit CRS (bit-identical);
    * on a compound CRS it honours the height unit the horizontal factor can't.
@@ -2649,7 +2661,7 @@ export class MeasureController {
   private _fmtCutFill(renderUnitsCu: number): string {
     if (this._unitUnverified()) return formatUnitUnverified(renderUnitsCu);
     const f = this._unitToMetres;
-    return formatVolume(renderUnitsCu * f * f * this._effVertical(), this._units);
+    return formatVolume(renderUnitsCu * f * f * this._effVertical(), this._units, this._lengthFoot());
   }
 
   /** Formatted area when the ring establishes one, otherwise the stated reason. */
@@ -2660,7 +2672,7 @@ export class MeasureController {
 
   private _fmtArea(renderUnitsSq: number): string {
     if (this._unitUnverified()) return formatUnitUnverified(renderUnitsSq);
-    return formatAreaRender(renderUnitsSq, this._unitToMetres, this._units);
+    return formatAreaRender(renderUnitsSq, this._unitToMetres, this._units, this._lengthFoot());
   }
 
   /** The headline value string for a measurement, shown in the panel. */

@@ -498,14 +498,16 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
   if (stale !== null) throw new ProfileReturnsRefusal(`Not exported: ${stale} Export again.`);
 
   const stem = returnsStem(context.scanName, summary.name);
+  // The comparison reads in the panel's unit system, in the profile's foot.
+  const groundUnits = { system: ports.measure().unitSystem, ...(summary.profileFoot ? { foot: summary.profileFoot } : {}) };
   const json = encoder.encode(profileReturnsReceiptJson(receipt) + '\n');
   const zip = zipStoreParts<Blob | Uint8Array<ArrayBuffer>>([
     { name: `${stem}.csv`, size, crc: () => crc, parts: [...blobs, ...pending] },
     { name: `${stem}.receipt.json`, size: json.length, crc: () => crc32(json), parts: [json] },
     ...(r.groundComparison
       ? [
-          { name: `${stem}-ground-comparison.csv`, text: groundComparisonCsv(r.groundComparison) },
-          { name: `${stem}-ground-comparison.txt`, text: groundComparisonText(r.groundComparison) },
+          { name: `${stem}-ground-comparison.csv`, text: groundComparisonCsv(r.groundComparison, groundUnits) },
+          { name: `${stem}-ground-comparison.txt`, text: groundComparisonText(r.groundComparison, groundUnits) },
         ].map(({ name, text }) => {
           const bytes = encoder.encode(text);
           return { name, size: bytes.length, crc: () => crc32(bytes), parts: [bytes] };

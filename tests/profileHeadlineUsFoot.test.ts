@@ -16,7 +16,7 @@ describe('profile headline on a US survey foot scan', () => {
   it('shares one US ft unit across the line', () => {
     expect(formatLengthsInSharedUnit([5000 * US_FT, 100 * US_FT], 'imperial', 'us')).toEqual(['5000.00 US ft', '100.00 US ft']);
     expect(formatLengthsInSharedUnit([5000 * US_FT, 100 * US_FT], 'imperial')).toEqual(['5000.01 ft', '100.00 ft']);
-    expect(formatLengthsInSharedUnit([0.5 * US_FT], 'imperial', 'us')).toEqual(['6.0000 in']);
+    expect(formatLengthsInSharedUnit([0.5 * US_FT], 'imperial', 'us')).toEqual(['0.5000 US ft']);
     expect(formatLengthsInSharedUnit([0.1524], 'imperial')).toEqual(['6.0000 in']);
   });
 

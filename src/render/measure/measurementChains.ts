@@ -42,7 +42,7 @@ import { unresolvedMetricKeys, type AxisSteps } from './geometry';
 import { areaRingVerdict } from './areaValidity';
 import { shownVolumeRecord, volumeFootprintPlanVerdict } from './volumeRecordCheck';
 import type { Measurement, MeasurementKind, UnitSystem } from './types';
-import { displayDecimals, formatArea, formatLength, formatVolume } from './format';
+import { displayDecimals, formatArea, formatLength, formatVolume, type FootKind } from './format';
 import { GEOGRAPHIC_NOT_AVAILABLE, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE } from './types';
 import {
   BOX_NO_HEIGHT_NOTE,
@@ -527,7 +527,7 @@ export function supportedDimensions(
  * the rows it sums (a 3 mm total is "0.3000 cm", not "0.00 m"). A figure in
  * source units keeps the same significant-figure policy without converting.
  */
-export function formatChainResult(result: ChainResult, system: UnitSystem = 'metric'): string {
+export function formatChainResult(result: ChainResult, system: UnitSystem = 'metric', foot: FootKind = 'intl'): string {
   if (result.refusal) return result.refusal;
   if (result.operation === 'count') {
     return `${result.value} of ${result.totalCount}`;
@@ -543,13 +543,13 @@ export function formatChainResult(result: ChainResult, system: UnitSystem = 'met
   let text: string;
   switch (result.unit) {
     case 'm':
-      text = formatLength(abs, system);
+      text = formatLength(abs, system, foot);
       break;
     case 'm²':
-      text = formatArea(abs, system);
+      text = formatArea(abs, system, foot);
       break;
     case 'm³':
-      text = formatVolume(abs, system);
+      text = formatVolume(abs, system, foot);
       break;
     default:
       text = `${abs.toFixed(displayDecimals(abs, 2, 4))} ${result.unit}`.trim();

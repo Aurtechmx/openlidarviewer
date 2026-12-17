@@ -751,7 +751,10 @@ export class MeasurePanel {
     }
     const opLabel = OPERATION_LABEL[result.operation];
     const dimLabel = DIMENSION_LABEL[result.dimension];
-    const formatted = formatChainResult(result, this._cb.getUnitSystem ? this._cb.getUnitSystem() : 'metric');
+    // US survey feet only when every selected measurement reads in them.
+    const picked = this._summaries.filter((s) => this._chainSelection.has(s.id));
+    const foot = picked.length > 0 && picked.every((s) => s.lengthFoot === 'us') ? 'us' : 'intl';
+    const formatted = formatChainResult(result, this._cb.getUnitSystem ? this._cb.getUnitSystem() : 'metric', foot);
     // Caveat: when the operation skipped some rows because they don't
     // contribute to the chosen dimension, surface the gap.
     const coverage =
