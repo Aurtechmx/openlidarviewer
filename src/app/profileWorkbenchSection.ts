@@ -80,7 +80,7 @@ import {
   queryProfileHitTest,
 } from '../render/measure/profileHitTest';
 import { buildProfilePointDetail } from '../render/measure/profilePointDetail';
-import { isUsSurveyFoot, type FootKind } from '../render/measure/format';
+import { formatLength, isUsSurveyFoot, type FootKind } from '../render/measure/format';
 import {
   buildProfileCorridorOutline,
   type ProfileCorridorOutline,
@@ -450,6 +450,11 @@ export interface ComposeSectionOptions {
   readonly horizontalUnit?: ProfileAxisUnit;
   /** Unit of the height axis, never taken from the horizontal one here. */
   readonly verticalUnit?: ProfileAxisUnit;
+  /**
+   * The unit system and foot the detail rows' corridor width and spans read
+   * in, as the Measurements panel does. Absent reads them in metres.
+   */
+  readonly spanUnits?: { readonly system: UnitSystem; readonly foot?: FootKind };
   readonly colourMode?: ProfileColourMode;
   /**
    * The returns to draw, when the caller has already chosen them.
@@ -756,17 +761,25 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
 
   draw();
 
+  // A span in a known unit reads in the Measurements panel's system; an
+  // unverified unit keeps its source figure.
+  const spanText = (sourceSpan: number, u: ProfileAxisUnit): string => {
+    const su = options.spanUnits;
+    if (su?.system !== 'imperial' || u.value === null || !u.value.startsWith('m')) return axisSpanCaption(sourceSpan * u.scale, u.value);
+    const metres = sourceSpan * u.scale;
+    return Number.isFinite(metres) ? `${formatLength(metres, 'imperial', su.foot)}${u.value.slice(1)}` : axisSpanCaption(metres, u.value);
+  };
   const detail: ProfileWorkbenchDetailRow[] = [
     { label: 'Returns in corridor', value: formatCount(section.points.count) },
     { label: 'Drawn', value: formatCount(indices.length) },
-    { label: 'Corridor half-width', value: axisSpanCaption(section.band * h.scale, h.value) },
+    { label: 'Corridor half-width', value: spanText(section.band, h) },
     {
       label: 'Returns chainage span (incl. end caps)',
-      value: axisSpanCaption((bounds.maxChainage - bounds.minChainage) * h.scale, h.value),
+      value: spanText(bounds.maxChainage - bounds.minChainage, h),
     },
     {
       label: reference === 'depth' ? 'Depth span' : 'Height span',
-      value: axisSpanCaption((bounds.maxHeight - bounds.minHeight) * v.scale, v.value),
+      value: spanText(bounds.maxHeight - bounds.minHeight, v),
     },
     { label: 'Sources', value: formatCount(section.sources.length) },
     { label: 'Points read', value: describeProfilePointsRead(section.withheld) },
@@ -1089,6 +1102,7 @@ export function presentWorkbenchSection(
       devicePixelRatio: scene.devicePixelRatio(),
       horizontalUnit: profileAxisUnit(metres),
       verticalUnit,
+      ...(scene.unitSystem ? { spanUnits: { system: scene.unitSystem(), foot: isUsSurveyFoot(vertical.toMetres) ? 'us' as const : 'intl' as const } } : {}),
       // The SAME reference the detail card's height row is worded from, so the
       // axis title and the row beside it cannot name two different surfaces.
       // With no shared datum the heights stay in the project frame, so they

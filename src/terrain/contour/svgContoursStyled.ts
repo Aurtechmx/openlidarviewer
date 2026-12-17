@@ -220,7 +220,7 @@ export function svgContoursStyled(model: ContourFeatureModel, params: SvgStyledP
   const northLabel = prov && !prov.crsKnown ? '+Y' : 'Grid N';
   const north = `<polygon points="${nx},${ny} ${nx - 6},${ny + 26} ${nx},${ny + 19} ${nx + 6},${ny + 26}" fill="${ink}"/>` +
     `<text x="${nx}" y="${ny + 37}" font-size="11" text-anchor="middle" fill="${ink}" ${SANS}>${northLabel}</text>` +
-    (prov && !prov.crsKnown ? '' : trueNorthLine(nx + 8, ny + 48, ink, params.trueNorth, SANS));
+    (prov && !prov.crsKnown ? '' : trueNorthLine(nx + 8, ny + 48, ink, params.trueNorth, SANS, cssColor(t.halo)));
   const titleX = (layout.stacked ? margin : W - margin).toFixed(1);
   const titleAnchor = layout.stacked ? 'start' : 'end';
   const title = tLines.map((ln, i) => {

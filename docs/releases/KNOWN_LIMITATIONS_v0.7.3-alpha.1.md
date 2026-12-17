@@ -210,7 +210,8 @@ sheet label those coordinates as source units.
 On a scan in US survey feet, Height measurements, the volume base level and
 the profile's figures, stations and exports read in US survey feet. Other
 imperial readouts, such as distances, areas and volumes, use the international
-foot.
+foot. Compare ground methods reads its figures and CSV in metres in either unit
+system.
 
 ### Grid north
 

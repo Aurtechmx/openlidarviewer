@@ -161,10 +161,16 @@ function northArrow(cx: number, top: number, stroke: string): string {
   );
 }
 
-/** The angle of true north from grid north, under the arrow, or nothing when it is not known. */
-export function trueNorthLine(right: number, y: number, fill: string, trueNorth: { readonly convergenceDeg: number } | null | undefined, attrs = 'font-family="sans-serif"'): string {
+/**
+ * The angle of true north from grid north, under the arrow, or nothing when it
+ * is not known. A `halo` colour outlines it, as the contour labels are, so a
+ * line under it does not cross the figures.
+ */
+export function trueNorthLine(right: number, y: number, fill: string, trueNorth: { readonly convergenceDeg: number } | null | undefined, attrs = 'font-family="sans-serif"', halo = '#ffffff'): string {
   const text = formatTrueNorthFromGrid(trueNorth?.convergenceDeg);
-  return text ? `<text x="${right.toFixed(1)}" y="${y.toFixed(1)}" font-size="8" text-anchor="end" fill="${fill}" ${attrs}>${xmlEscape(text)}</text>` : '';
+  return text
+    ? `<text x="${right.toFixed(1)}" y="${y.toFixed(1)}" font-size="8" text-anchor="end" fill="${fill}" paint-order="stroke" stroke="${halo}" stroke-width="2.4" ${attrs}>${xmlEscape(text)}</text>`
+    : '';
 }
 
 /** Legend rows: one line sample per line kind + index weight, drawn as the map draws them. */

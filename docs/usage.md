@@ -109,7 +109,7 @@ In the Profile Workbench:
 3. If the line or the corridor changes, the workbench says the section is out of date. Press Re-read section before you export its PNG or returns.
 4. Export returns saves every return the corridor accepted as a CSV and a JSON receipt in one ZIP. On a streamed scan it gives the points that were loaded when the section was read.
 
-Compare ground methods draws two ground lines for a scan with class 2 returns: the file's own class 2 ground, and OLV's SMRF ground run without class labels. It works on a fully loaded local scan and on a streamed COPC scan, where it reads every return around the line from the file; it is refused if part of the file cannot be read, and on a streamed EPT scan. Where both have a ground return, the details give OLV minus publisher; elsewhere they name the method that has ground. The figures go into the PNG, the returns ZIP and the profile sheet.
+Compare ground methods draws two ground lines for a scan with class 2 returns: the file's own class 2 ground, and OLV's SMRF ground run without class labels. It works on a fully loaded local scan and on a streamed COPC scan, where it reads every return around the line from the file; it is refused if part of the file cannot be read, and on a streamed EPT scan. Where both have a ground return, the details give OLV minus publisher; elsewhere they name the method that has ground. The figures read in metres and go into the PNG, the returns ZIP and the profile sheet.
 
 ### When a measurement reports no number
 

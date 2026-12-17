@@ -142,6 +142,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Save session leaves out an analysis history above 4 MB, which a session does not reopen, and the saved notice says so and names the scan.
 - On a scan whose heights are in US survey feet, an imperial Height measurement reads in US survey feet, labelled "US ft", on screen and in the scan report.
 - On a scan whose heights are in US survey feet, an imperial profile reads chainage, stations, elevations, summary figures and its headline in US survey feet, labelled "US ft", on screen, in the profile workbench, in the station and returns CSVs, in the PDF and in the scan report. The station CSV columns end in `_usft`.
+- The Profile Workbench details give the corridor half-width and the chainage and height spans in the Measurements panel's unit system.
 
 ## Known limits
 
