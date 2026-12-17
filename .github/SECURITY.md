@@ -102,6 +102,12 @@ referenced by name from workflows, are never written into the repository or the
 bundle, and are rotated if exposure is suspected. Every workflow declares
 least-privilege `permissions`.
 
+Gitleaks scans the whole git history of every branch and tag, and the
+checked-out files, on each pull request, each push to `main` and weekly
+(`.github/workflows/secret-scan.yml`). `.gitleaks.toml` keeps the default rules
+and lists the few values in this repository that those rules match and that
+are not credentials.
+
 ## Dependency and code scanning
 
 Every pull request, every push to `main` and every release tag runs
