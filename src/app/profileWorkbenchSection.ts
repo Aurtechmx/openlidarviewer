@@ -1040,6 +1040,8 @@ export function presentWorkbenchSection(
     onControls?: (controls: {
       setRawFilter(request: ProfileRawFilterRequest): void;
       setGroundComparison(comparison: GroundComparison | null): void;
+      /** Re-compose over the same section when the unit system differs from the one drawn. */
+      refreshUnits(): void;
     }) => void;
   } = {},
 ): () => void {
@@ -1087,8 +1089,11 @@ export function presentWorkbenchSection(
   let currentGround: GroundComparison | null = null;
   let liveSection: ProfileSectionResult | null = null;
   let liveIndices: Uint32Array | null = null;
+  // The unit system the detail rows were last drawn in.
+  let composedSystem: UnitSystem | undefined;
 
   function compose(section: ProfileSectionResult, indices: Uint32Array): WorkbenchSectionPlot {
+    composedSystem = scene.unitSystem?.();
     const metres = scene.metresPerUnit();
     const vertical = scene.verticalScale();
     const verticalUnit = profileAxisUnit(vertical.toMetres, vertical.assumed);
@@ -1102,7 +1107,7 @@ export function presentWorkbenchSection(
       devicePixelRatio: scene.devicePixelRatio(),
       horizontalUnit: profileAxisUnit(metres),
       verticalUnit,
-      ...(scene.unitSystem ? { spanUnits: { system: scene.unitSystem(), foot: isUsSurveyFoot(vertical.toMetres) ? 'us' as const : 'intl' as const } } : {}),
+      ...(composedSystem ? { spanUnits: { system: composedSystem, foot: isUsSurveyFoot(vertical.toMetres) ? 'us' as const : 'intl' as const } } : {}),
       // The SAME reference the detail card's height row is worded from, so the
       // axis title and the row beside it cannot name two different surfaces.
       // With no shared datum the heights stay in the project frame, so they
@@ -1153,6 +1158,10 @@ export function presentWorkbenchSection(
     setRawFilter(currentRawFilter);
   }
 
+  function refreshUnits(): void {
+    if (scene.unitSystem?.() !== composedSystem) setRawFilter(currentRawFilter);
+  }
+
   function finish(section: ProfileSectionResult, indices: Uint32Array): void {
     liveSection = section;
     liveIndices = indices;
@@ -1168,7 +1177,7 @@ export function presentWorkbenchSection(
     // The plot is ready: hand over the re-filter control and let an export
     // control compose from the same state. Skipped if already disposed.
     if (!stopped) {
-      hooks.onControls?.({ setRawFilter, setGroundComparison });
+      hooks.onControls?.({ setRawFilter, setGroundComparison, refreshUnits });
       hooks.onReady?.(plot);
     }
   }

@@ -157,6 +157,8 @@ export interface ProfileWorkbenchLauncher {
   groundComparisonFor?(id: string): GroundComparison | null;
   /** True when the dock plots profile `id` along a line or corridor that has changed since it was read. */
   sectionStale?(id: string): boolean;
+  /** Redraw the dock's details when the unit system has changed since they were drawn. */
+  unitsChanged?(): void;
 }
 
 /** The one measurement kind that has a cross-section to inspect. */
