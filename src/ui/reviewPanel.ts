@@ -249,7 +249,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
       epoch('Before', c.before),
       epoch('After', c.after),
       el('p', { text: `Level of detection: ${fmt(lod.valueM, 3)} m (${lod.basis}${lod.defaultFloor ? ', default floor applied' : ''}).${lod.missingTerms.length > 0 ? ` Not included in it: ${lod.missingTerms.join(', ')}.` : ''}` }),
-      el('p', { text: `Comparable cells: ${fmt(cov.comparableFraction * 100, 1)}% of ${cov.cells.toLocaleString('en-US')} cells of ${fmt(cov.cellSizeM, 2)} m${cov.comparableAreaM2 !== null ? `, ${fmt(cov.comparableAreaM2, 0)} m²` : ''}. The quantities apply to these cells only.` }),
+      el('p', { text: `Comparable cells: ${fmt(cov.comparableFraction * 100, 1)}% of ${cov.cells.toLocaleString('en-US')} cells${cov.cellSizeM !== null ? ` of ${fmt(cov.cellSizeM, 2)} m` : ''}${cov.comparableAreaM2 !== null ? `, ${fmt(cov.comparableAreaM2, 0)} m²` : ''}. The quantities apply to these cells only.` }),
       el('ul', {}, lines.filter((l): l is string => l !== null).map((l) => el('li', { text: l }))),
       el('p', { text: c.uncertainty.status === 'quantified' ? `Per-cell uncertainty: ${fmt(c.uncertainty.cellSigmaM, 3)} m (1σ).` : `Uncertainty: Unquantified${c.uncertainty.missingTerms.length > 0 ? ` (missing ${c.uncertainty.missingTerms.join(', ')})` : ''}.` }),
       c.coregistered ? null : el('p', { text: 'The scans were not co-registered before the comparison.' }),

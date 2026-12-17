@@ -158,5 +158,9 @@ describe('review panel', () => {
     expect(findContaining(root, 'Quantities withheld: too few comparable cells')).toBeTruthy();
     expect(findContaining(root, 'acquisition date not given')).toBeTruthy();
     expect(findContaining(root, 'The quantities apply to these cells only.')).toBeTruthy();
+    expect(findContaining(root, '1,000 cells of 1.00 m, 800 m²')).toBeTruthy();
+    const { root: degrees } = await make({ comparison: { ...comparison, coverage: { ...comparison.coverage, comparableAreaM2: null, cellSizeM: null } } });
+    expect(findContaining(degrees, '80.0% of 1,000 cells. The quantities apply to these cells only.')).toBeTruthy();
+    expect(findContaining(degrees, ' m.')).toBeFalsy();
   });
 });

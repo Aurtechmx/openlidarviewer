@@ -47,7 +47,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The result held in the Compare section can go into a review package under Two-scan comparison.
 - The section states the two scans in epoch order, the acquisition dates the author enters, the level of detection and the share of comparable cells.
 - It lists gain, loss and net above the level of detection, the net over every comparable cell with no threshold, and the largest gain and loss.
-- A change map PNG, north up, shows change in steps of the level of detection. The difference raster is included when the quantities are stated.
+- A change map PNG, north up, shows change in steps of the level of detection. A cell is coloured as gain or loss only when the comparison counts it above the level of detection. The difference raster is included when the quantities are stated. A grid in degrees, or in an unknown horizontal unit, states no cell size in metres.
 - Uncertainty reads Unquantified, with the missing terms named, unless every term of the level of detection is known.
 
 ### Ground points export
