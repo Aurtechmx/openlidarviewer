@@ -233,7 +233,7 @@ glTF and GLB:
 
 - Refused: a node graph that repeats a node or is deeper than 256 levels, zero-filled accessors past 96 MB, a file past the vertex cap, an empty selected scene, and GPU instancing (EXT_mesh_gpu_instancing). Export it again with the instances expanded to separate mesh nodes.
 - A skinned mesh opens in its file pose, and animations are not played. It is refused when a vertex uses more than four joints, its weights or inverse bind matrices are invalid, its joint hierarchy is not a tree, or the skinned mesh is Draco-compressed.
-- Draco: only positions, normals and vertex colours are decoded, so every decoded vertex opens, used by a triangle or not. A compressed primitive is always decoded, even when the file also carries an uncompressed copy. Decoding cannot be cancelled, and the decoder's working memory is not bounded by the app. Draco 3D Tiles point tiles (PNTS) and meshopt-compressed glTF are refused.
+- Draco: only positions, normals and vertex colours are decoded, so every decoded vertex opens, used by a triangle or not. A compressed primitive is always decoded, even when the file also carries an uncompressed copy. Cancel stops a Draco decode like any other load. The decoder's working memory is not bounded by the app. Draco 3D Tiles point tiles (PNTS) and meshopt-compressed glTF are refused.
 
 PCD:
 

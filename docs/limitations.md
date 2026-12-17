@@ -135,7 +135,8 @@ expanded. A skinned mesh opens in its file pose, without animation.
 Measurements on a Draco-compressed glTF or GLB inherit the exporter's position
 quantisation step. Only positions, normals and vertex colours are decoded, and
 every decoded vertex opens, used by a triangle or not.
-Decoding cannot be cancelled, and its working memory is not bounded by the app.
+Cancel stops a decode like any other load. The decoder's working memory is not
+bounded by the app.
 Draco PNTS tiles and meshopt-compressed glTF are refused.
 
 A PTX whose registration transform is not affine, or whose rotation is singular

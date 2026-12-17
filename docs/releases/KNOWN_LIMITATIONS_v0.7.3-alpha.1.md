@@ -104,7 +104,6 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
   its classification codes arose.
 - An area or volume that crosses the 180° meridian is written with no
   geometry in the GeoJSON and KML exports.
-- Draco decoding cannot be cancelled.
 - Flow Pulse and Terrain Access have not been benchmarked on a phone or
   tablet.
 - Observatory is a preview with no per-cell no-return evidence.
