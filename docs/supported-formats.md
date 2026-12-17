@@ -99,7 +99,7 @@ Full resolution:
 | COPC alone, with Convert at full resolution ticked | Every point in a Keep inside clip box | No clip or Keep outside; more than 1 GiB of records; more than 100,000 nodes |
 | EPT, 3D Tiles, or COPC beside another scan | The display sample, labelled as one | Not read again from the source |
 
-The 1 GiB cap is about 35,791,394 points for 30-byte records. A refused or failed read writes nothing, and no partial crop is written. Streamed scans cannot be written as LAZ.
+The 1 GiB cap is about 35,791,394 points for 30-byte records. A refused or failed read writes nothing, and no partial crop is written.
 
 LAS 1.2 holds less than LAS 1.4. When a LAS 1.2 write would lose information, the export is refused and names the checkbox that allows each loss. Each box appears once a refusal names it, and the ticks clear when you change the format or the scan.
 

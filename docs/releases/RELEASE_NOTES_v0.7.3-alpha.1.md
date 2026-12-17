@@ -153,6 +153,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - On a scan in US survey feet, the object panel, the space report and the floor plan print US survey feet beside metres, and the report's units line names the US survey foot.
 - A point list with no usable header and four or more columns reads a first column that counts up by 1 on every row as a point id, with x, y and z from columns 2 to 4 and a load warning.
 - The Scan QA report on a streamed scan includes the Scan quality section, built from what the source declares, with the loaded and declared point counts.
+- The health check's Duplicate Points and Stray Outliers rows and the Process Studio spacing probe leave Withheld points out and state how many they left out. The spacing probe scales its density correction to the kept count; when only a sample is loaded, it estimates that count from the share of loaded points kept.
 - Measurement GeoJSON and KML write a distance, polyline or profile line that crosses the 180° meridian as a MultiLineString (in KML, a MultiGeometry) split at ±180°, by the same rule as the contour GeoJSON. The end points at 180° are interpolated; the measured values are unchanged.
 - Use scan minimum, for the reference plane, takes the lowest loaded point after leaving out noise (class 7 or 18) and Withheld points, and says how many it left out. When every loaded point is noise or Withheld, or the scan is streamed, it sets no elevation and says why.
 

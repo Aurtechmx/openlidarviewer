@@ -65,12 +65,18 @@
  *     before the alignment and both ground filters.
  *   - feature extraction (`buildFeatureExtractionInput`), whose footprint
  *     GeoJSON records the counts.
+ *   - the health check's Duplicate Points and Stray Outliers rows
+ *     (`analysis/modules/healthCheck.ts`), which state the count left out.
+ *     Its Invalid Coordinates and count rows describe the decode and read
+ *     every record.
+ *   - the Process Studio spacing probe (`processStudioMount.ts`), whose
+ *     √(P/N) correction divides by the kept count, estimated from the share
+ *     kept when only a sample is loaded; the QA text states the count.
  *
  * The other scientific paths still read every point the cloud holds: the
- * ground filter outside terrain, the classifier, registration, measurement,
- * the health check (`analysis/modules/healthCheck.ts`) and the Process Studio
- * spacing probe (`processStudioMount.ts`, `medianNeighbourSpacing`). Each
- * carries recorded evidence of its own, so each is applied as its own change.
+ * ground filter outside terrain, the classifier, registration and
+ * measurement. Each carries recorded evidence of its own, so each is applied
+ * as its own change.
  *
  * Pure: no DOM, no GPU, no cloud. Flags in, decisions out.
  */

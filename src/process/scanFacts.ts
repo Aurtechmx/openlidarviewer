@@ -15,7 +15,7 @@
 
 import type { CrsInfo } from '../io/crs';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
-import type { ScanFacts, Coverage, ClassPresence, ClassificationProvenance, ClassActionGates } from './ProcessPlan';
+import type { ScanFacts, Coverage, ClassPresence, ClassificationProvenance, ClassActionGates, SpacingWithheld } from './ProcessPlan';
 
 /** Loose, possibly-incomplete signals from the shell. Every field is optional. */
 export interface RawScanSignals {
@@ -46,6 +46,8 @@ export interface RawScanSignals {
   readonly medianSpacing?: number;
   /** A truncated file's records read, which `medianSpacing` is scaled to. */
   readonly spacingPointsRead?: number;
+  /** Withheld points the spacing probe left out, when any were. */
+  readonly spacingWithheld?: SpacingWithheld;
   /** The class actions' own gates on the live cloud; kept as given. */
   readonly classActions?: ClassActionGates;
 }
@@ -108,6 +110,7 @@ export function deriveScanFacts(raw: RawScanSignals): ScanFacts {
     ...(classificationProvenance === 'derived' && raw.classesFilled ? { classesFilled: raw.classesFilled } : {}),
     ...(raw.medianSpacing !== undefined && Number.isFinite(raw.medianSpacing) ? { medianSpacing: raw.medianSpacing } : {}),
     ...(raw.medianSpacing !== undefined && raw.spacingPointsRead !== undefined ? { spacingPointsRead: raw.spacingPointsRead } : {}),
+    ...(raw.medianSpacing !== undefined && raw.spacingWithheld !== undefined ? { spacingWithheld: raw.spacingWithheld } : {}),
     ...(raw.classActions ? { classActions: raw.classActions } : {}),
     ...(kind === 'streaming' && raw.streamHasClassChannel !== undefined ? { streamHasClassChannel: raw.streamHasClassChannel } : {}),
   };

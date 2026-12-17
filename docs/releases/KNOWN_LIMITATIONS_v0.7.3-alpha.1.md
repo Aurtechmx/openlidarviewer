@@ -75,11 +75,10 @@ zones.
 
 ### Two point sets
 
-Terrain analysis, volumes, profiles, point density, elevation comparison,
-feature extraction, Compare ground methods and the reference plane's Use scan
-minimum leave Withheld points out. Registration, measurement, the health check
-and the Process Studio spacing probe read them like any other return, so the
-two groups of tools read different point sets.
+Registration and measurement snapping read Withheld points like any other
+return. The analysis tools, the health check's duplicate and outlier rows and
+the Process Studio spacing probe leave them out, so the two groups of tools
+read different point sets.
 
 ### Storage history
 
@@ -98,9 +97,11 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 ## What this release does not do
 
 - Images are not reprojected, and one image layer is shown at a time.
-- Only one streamed source is open at a time, it cannot share the view with
-  static layers, and streamed scans cannot be written as LAZ. On a streamed
-  scan the Scan QA report does not say how the classification codes arose.
+- LAZ is not written. Point exports are LAS 1.4 or LAS 1.2 (either can be
+  gzipped to `.las.gz`), XYZ and ASC.
+- Only one streamed source is open at a time, and it cannot share the view
+  with static layers. On a streamed scan the Scan QA report does not say how
+  the classification codes arose.
 - An area or volume that crosses the 180° meridian is written with no
   geometry in the GeoJSON and KML exports.
 - Draco decoding cannot be cancelled.

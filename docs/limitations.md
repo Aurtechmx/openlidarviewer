@@ -42,11 +42,15 @@ Every cap, refusal and format rule, with the reason where one applies.
 #### Withheld points and flags
 
 Terrain analysis, volumes, profiles, point density, elevation comparison,
-feature extraction, Compare ground methods and the reference plane's Use scan
-minimum leave Withheld points out.
-Auto-classify and Fill unclassified points leave them out of the ground surface
-and still give them a class. Registration, measurement, the health check and the Process Studio spacing probe read them
-like any other return, so the two groups of tools read different point sets.
+feature extraction, Compare ground methods, the reference plane's Use scan
+minimum, the health check's duplicate and outlier rows and the Process Studio
+spacing probe leave Withheld points out and say how many they left out where
+they report a figure. The spacing probe scales its density correction to the
+kept count; when only a sample is loaded, it estimates that count from the
+share of loaded points kept. Auto-classify and Fill unclassified points leave
+them out of the ground surface and still give them a class. Registration and
+measurement snapping read them like any other return, so the two groups of
+tools read different point sets.
 Overlap points are always kept.
 
 Voxel downsampling keeps noise (class 7 or 18), Withheld and other points of
@@ -563,7 +567,7 @@ EPT, 3D Tiles, and COPC beside another scan export only the display sample. A
 full read of a local LAS or LAZ streamed from disk, or of a COPC open alone in a
 Keep inside clip box, is refused above 1 GiB of records (about 35,791,394 points
 for 30-byte records), and a COPC read above 100,000 nodes. A refused or failed
-read writes nothing. Streamed scans cannot be written as LAZ. See
+read writes nothing. See
 [supported-formats.md](supported-formats.md#point-cloud-export). A returns
 export of a streamed scan holds only the loaded points, and one whose CSV would
 pass 1 GiB is refused. Where measured intensity was not kept, a returns export

@@ -30,7 +30,7 @@ import { classifyLoadError, reportChunkFailure } from './staleChunkReload';
 import { ProcessStudioPanel } from '../ui/ProcessStudioPanel';
 import { deriveScanFacts } from '../process/scanFacts';
 import type { RawScanSignals } from '../process/scanFacts';
-import type { ScanFacts, ProductId, ClassActionGates } from '../process/ProcessPlan';
+import type { ScanFacts, ProductId, ClassActionGates, SpacingWithheld } from '../process/ProcessPlan';
 import type { CrsInfo } from '../io/crs';
 import { datasetIdentity, type DatasetIdentity } from '../geo/CrsService';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
@@ -45,6 +45,7 @@ import type { PreflightActionRunner, PreflightView } from './toolPreflightRuntim
 import { loadToolPreflight } from '../lazyChunks';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
 import { medianNeighbourSpacing } from '../terrain/objectMetrics';
+import { isWithheld, withheldCount } from '../science/withheldPolicy';
 import { spacingInHorizontalUnits } from '../units/units';
 import { resolveLayerUpFrame, spatialUpAxisOf } from '../geo/frame/layerUpFrame';
 import type { SourceFormat } from '../io/sniffFormat';
@@ -122,10 +123,11 @@ export interface LiveScanAccessors {
    * loaded; either absence simply leaves `medianSpacing` unstated, which the QA
    * cloud-quality check reads as review ("not measured yet"), never a figure.
    * `upAxis` is the layer's resolved up axis: heights in another unit than the
-   * grid are rescaled only along a resolved Z.
+   * grid are rescaled only along a resolved Z. `classificationFlags` lets the
+   * probe leave Withheld points out, as the analysis tools do.
    */
   getActiveCloudData?():
-    | { readonly positions: Float32Array; readonly declaredPointCount?: number | null; readonly truncated?: boolean; readonly readPointCount?: number; readonly upAxis?: ReturnType<typeof spatialUpAxisOf> }
+    | { readonly positions: Float32Array; readonly declaredPointCount?: number | null; readonly truncated?: boolean; readonly readPointCount?: number; readonly upAxis?: ReturnType<typeof spatialUpAxisOf>; readonly classificationFlags?: Uint8Array }
     | null
     | undefined;
 }
@@ -139,6 +141,48 @@ export interface LiveScanAccessors {
  */
 const spacingProbeCache = new WeakMap<Float32Array, number>();
 
+/** Withheld count per flags channel. A cloud's flags are never written after decode. */
+const withheldCountCache = new WeakMap<Uint8Array, number>();
+
+/**
+ * Memo of the probe over the points that are not Withheld, keyed on the
+ * positions buffer and checked against the flags channel, total and height
+ * scale it was taken with, so a different flags channel on the same buffer
+ * probes again.
+ */
+const keptSpacingCache = new WeakMap<Float32Array, { flags: Uint8Array; total: number; zScale: number; value: number }>();
+
+/**
+ * The probe over the points that are not Withheld. The √(P/N) correction needs
+ * the kept count of the whole file, N_kept. With every record loaded that is
+ * the kept count held. When the loaded points are a sample of a larger file
+ * (or a truncated file's records read) only the sample's flags are known, so
+ * N_kept is estimated as the file's count × the share of loaded points kept.
+ */
+function keptSpacingSourceUnits(
+  xyz: Float32Array, flags: Uint8Array, excluded: number, total: number | null | undefined, zScale: number,
+): { value: number; withheld: SpacingWithheld } {
+  const n = Math.floor(xyz.length / 3);
+  const kept = n - excluded;
+  const fileTotal = total != null && Number.isFinite(total) && total > n ? Math.floor(total) : n;
+  const keptTotal = fileTotal > n ? Math.round((fileTotal * kept) / n) : kept;
+  const withheld = { excluded, loaded: n, scaled: fileTotal > n };
+  const hit = keptSpacingCache.get(xyz);
+  if (hit && hit.flags === flags && hit.total === keptTotal && hit.zScale === zScale) return { value: hit.value, withheld };
+  // The same strided probe as `medianNeighbourSpacing`, taken over the kept points.
+  const stride = Math.max(1, Math.floor(kept / Math.max(1, Math.min(kept, 2000))));
+  const probe: number[] = [];
+  for (let i = 0, k = 0; kept >= 4 && i < n; i++) {
+    if (isWithheld(flags[i])) continue;
+    if (k++ % stride === 0) probe.push(xyz[i * 3], xyz[i * 3 + 1], xyz[i * 3 + 2] * zScale);
+  }
+  const value = probe.length > 0 && Number.isFinite(zScale) && zScale > 0
+    ? medianNeighbourSpacing(probe, { probeSamples: probe.length / 3, sourcePointCount: keptTotal })
+    : 0;
+  keptSpacingCache.set(xyz, { flags, total: keptTotal, zScale, value });
+  return { value, withheld };
+}
+
 /** The memoised probe. Loaded positions can be a uniform display sample of the
  *  file, so the header's declared total feeds the estimator's √(P/N) density
  *  correction and the figure describes the SCAN, not the sample. A truncated
@@ -148,17 +192,28 @@ function probedSpacingSourceUnits(data: {
   readonly positions: Float32Array;
   readonly declaredPointCount?: number | null;
   readonly readPointCount?: number;
-}, zScale = 1): number {
+  readonly classificationFlags?: Uint8Array;
+}, zScale = 1): { value: number; withheld?: SpacingWithheld } {
   const xyz = data.positions;
   const total = data.readPointCount ?? data.declaredPointCount;
-  if (zScale !== 1) return spacingInHorizontalUnits(xyz, total, zScale, medianNeighbourSpacing);
+  // Withheld points are left out (withheldPolicy.ts). A flags channel that does
+  // not line up with the points describes other points and is not read.
+  const flags = data.classificationFlags?.length === Math.floor(xyz.length / 3) ? data.classificationFlags : undefined;
+  let excluded = 0;
+  if (flags) {
+    const known = withheldCountCache.get(flags);
+    excluded = known ?? withheldCount(flags);
+    if (known === undefined) withheldCountCache.set(flags, excluded);
+  }
+  if (flags && excluded > 0) return keptSpacingSourceUnits(xyz, flags, excluded, total, zScale);
+  if (zScale !== 1) return { value: spacingInHorizontalUnits(xyz, total, zScale, medianNeighbourSpacing) };
   const hit = spacingProbeCache.get(xyz);
-  if (hit !== undefined) return hit;
+  if (hit !== undefined) return { value: hit };
   const value = medianNeighbourSpacing(xyz, {
     sourcePointCount: total ?? undefined,
   });
   spacingProbeCache.set(xyz, value);
-  return value;
+  return { value };
 }
 
 /**
@@ -238,6 +293,7 @@ export function signalsFromLive(a: LiveScanAccessors): RawScanSignals | null {
   // read also withholds it rather than costing the whole signal set.
   let medianSpacing: number | undefined;
   let spacingPointsRead: number | undefined;
+  let spacingWithheld: SpacingWithheld | undefined;
   if (!isStreaming && crs != null && isLinearUnitKnown(crs)) {
     try {
       const data = a.getActiveCloudData?.();
@@ -247,9 +303,11 @@ export function signalsFromLive(a: LiveScanAccessors): RawScanSignals | null {
         // along Z only: with no resolved Z up the third axis may not be height.
         const vu = crs.verticalUnitToMetres;
         const zScale = data.upAxis === 'z' && vu != null && Number.isFinite(vu) && vu > 0 ? vu / u2m : 1;
-        const spacing = probedSpacingSourceUnits(data, Math.abs(zScale - 1) < 1e-12 ? 1 : zScale) * u2m;
+        const probed = probedSpacingSourceUnits(data, Math.abs(zScale - 1) < 1e-12 ? 1 : zScale);
+        const spacing = probed.value * u2m;
         if (Number.isFinite(spacing) && spacing > 0) {
           medianSpacing = spacing;
+          spacingWithheld = probed.withheld;
           if (data.truncated === true && data.readPointCount != null) spacingPointsRead = data.readPointCount;
         }
       }
@@ -276,6 +334,7 @@ export function signalsFromLive(a: LiveScanAccessors): RawScanSignals | null {
     ...(classificationProvenance === 'derived' && classesFilled ? { classesFilled } : {}),
     ...(medianSpacing === undefined ? {} : { medianSpacing }),
     ...(spacingPointsRead === undefined ? {} : { spacingPointsRead }),
+    ...(spacingWithheld === undefined ? {} : { spacingWithheld }),
     ...(classActions ? { classActions } : {}),
     // The run's own AUTO trust rule: every ground candidate is class 2.
     groundClassified: classCodesAutoTrustGround(codes),
@@ -552,6 +611,7 @@ export interface ProcessStudioShell {
         readonly sourceFormat?: SourceFormat;
         readonly classificationProvenance?: string;
         readonly classification?: ArrayLike<number> | null;
+        readonly classificationFlags?: Uint8Array;
         readonly classMark?: { readonly originUnknown?: boolean; readonly edited?: boolean; readonly filled?: boolean };
         readonly metadata?: { readonly truncation?: { readonly read: number; readonly declared: number } };
   /** Loader stride; > 1 means the resident points are a display sample. */
@@ -656,7 +716,7 @@ export function createProcessStudioFromShell(shell: ProcessStudioShell): Mounted
       if (!cloud?.positions) return null;
       const upAxis = cloud.sourceFormat ? spatialUpAxisOf(resolveLayerUpFrame({ format: cloud.sourceFormat, crs: shell.crsService.current() })) : 'unknown';
       const cut = truncationOf(cloud);
-      return { positions: cloud.positions, declaredPointCount: cloud.declaredPointCount ?? null, truncated: cut !== null, ...(cut ? { readPointCount: cut.read } : {}), upAxis };
+      return { positions: cloud.positions, declaredPointCount: cloud.declaredPointCount ?? null, truncated: cut !== null, ...(cut ? { readPointCount: cut.read } : {}), upAxis, ...(cloud.classificationFlags ? { classificationFlags: cloud.classificationFlags } : {}) };
     },
   };
   return createProcessStudio({
