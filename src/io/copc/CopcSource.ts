@@ -15,6 +15,8 @@ import type { RangeSource, RangeSourceKind } from '../range/RangeSource';
 import { LoadError } from '../loadErrors';
 import { detectCopc } from './copcDetect';
 import { parseCopcMetadata } from './copcHeader';
+import { readStreamedClassOrigin } from '../streamedClassOrigin';
+import type { OlvClassOrigin } from '../olvDeclaration';
 import { readLasCrsLocation, resolveLasCrs } from '../crs';
 import { parseHierarchyPage, MAX_COPC_NODE_BYTES } from './copcHierarchy';
 import type { HierarchyPage } from './copcHierarchy';
@@ -61,6 +63,8 @@ export class CopcSource {
   readonly extraBytesRecord: Uint8Array | null;
   /** The LASF_Spec record 0 (Classification Lookup) entries in the head slice, or null. */
   readonly classLookup: readonly ClassLookupEntry[] | null;
+  /** How the class codes arose, as the file declares it (`io/streamedClassOrigin.ts`). */
+  readonly classOrigin: OlvClassOrigin | null | undefined;
 
   private constructor(
     range: RangeSource,
@@ -71,6 +75,7 @@ export class CopcSource {
     sourceDigest: string | null,
     extraBytesRecord: Uint8Array | null = null,
     classLookup: readonly ClassLookupEntry[] | null = null,
+    classOrigin: OlvClassOrigin | null | undefined = undefined,
   ) {
     this._range = range;
     this._metadata = metadata;
@@ -80,6 +85,7 @@ export class CopcSource {
     this.sourceDigest = sourceDigest;
     this.extraBytesRecord = extraBytesRecord;
     this.classLookup = classLookup;
+    this.classOrigin = classOrigin;
   }
 
   /**
@@ -159,7 +165,8 @@ export class CopcSource {
     const headView = new DataView(head);
     const extraBytesRecord = readExtraBytesRecord(head, headView.getUint16(94, true), headView.getUint32(100, true));
     const classLookup = readClassLookupRecord(head, headView.getUint16(94, true), headView.getUint32(100, true));
-    return new CopcSource(range, metadata, cube, rootPage, size, sourceDigest, extraBytesRecord, classLookup);
+    const classOrigin = await readStreamedClassOrigin((offset, length) => range.readRange(offset, length, signal), size, head);
+    return new CopcSource(range, metadata, cube, rootPage, size, sourceDigest, extraBytesRecord, classLookup, classOrigin);
   }
 
   /** The local file this was opened from, or null for a remote one. */

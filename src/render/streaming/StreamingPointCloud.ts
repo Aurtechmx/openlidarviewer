@@ -20,6 +20,7 @@ import type {
   StreamingNodeRecord,
 } from '../../io/copc/copcTypes';
 import type { ChunkDecodeMetadata } from '../../io/copc/copcChunkDecode';
+import type { OlvClassOrigin } from '../../io/olvDeclaration';
 import { recordValidityColumns } from '../../io/lasDecodeShared';
 import { GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD, ValidityEvidence, type ValidityColumns } from '../../io/lasExtraBytes';
 import type { DecodedChunk } from '../../io/copc/copcChunkDecode';
@@ -160,6 +161,11 @@ export class StreamingPointCloud implements StreamingSource {
   /** The point data record format the COPC header declares (6, 7 or 8). */
   get pointFormat(): number {
     return this.source.metadata.header.pointDataRecordFormat;
+  }
+
+  /** How the class codes arose, as the file declares it; see {@link CopcSource.classOrigin}. */
+  get classOrigin(): OlvClassOrigin | null | undefined {
+    return this.source.classOrigin;
   }
 
   /** Content fingerprint of the bytes the open read; see {@link CopcSource.sourceDigest}. */

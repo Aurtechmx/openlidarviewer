@@ -26,6 +26,7 @@ import type { CloudFrameProvenance } from '../../geo/frame/frameProvenance';
 import type { SpatialFrame } from '../../geo/frame/spatialFrame';
 import type { ChunkDecodeMetadata, DecodedChunk } from '../../io/copc/copcChunkDecode';
 import type { PntsDecodeMetadata } from '../../io/tiles3d/pntsDecode';
+import type { OlvClassOrigin } from '../../io/olvDeclaration';
 export { streamedSpectral } from '../../io/sourceSpectral';
 import type { StreamingNode } from './StreamingNode';
 import type { NodeCounts, StreamingNodeStore } from './StreamingNodeStore';
@@ -216,6 +217,13 @@ export interface StreamingSource {
    * (an EPT dataset, a tileset).
    */
   readonly pointFormat?: number;
+  /**
+   * How the class codes arose, from the declaration OpenLiDARViewer writes
+   * into its own LAS files (`io/streamedClassOrigin.ts`): the declared origin,
+   * or null when the source holds none, so its codes read as the producer's as
+   * on a whole-file load. Absent or undefined when the source could not read it.
+   */
+  readonly classOrigin?: OlvClassOrigin | null;
   /** Points currently uploaded to the GPU. */
   readonly residentPointCount: number;
 

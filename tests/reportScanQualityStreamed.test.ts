@@ -149,10 +149,10 @@ describe('Scan quality section text on a streamed scan', () => {
     expect(q.basisNote).toContain('tiles loaded so far');
   });
 
-  it('does not state the classes as the producer\'s, unchanged', () => {
+  it('does not state the classes as the producer\'s, unchanged, when the source could not read how they arose', () => {
     const q = scanQualityFromFacts(streamedFacts);
     expect(q.classificationNote).not.toContain('carried through unchanged');
-    expect(q.classificationNote).toContain('not read on a streamed scan');
+    expect(q.classificationNote).toContain('could not be read from the source');
   });
 
   it('keeps a static scan\'s section as it was', () => {

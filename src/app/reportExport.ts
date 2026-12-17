@@ -779,11 +779,12 @@ export async function runReportExport(templateId: string | null, deps: ReportRun
  * (a LAS header or `ept.json` schema), GPS time from its own answer. Two
  * exceptions are left out of the list rather than guessed: GPS time when the
  * source cannot say, and colour on a 3D Tiles tileset whose loaded tiles carry
- * none (a tileset states colour per tile). A streamed decode never derives,
- * clears or edits classes, and how the stored codes arose is not read.
+ * none (a tileset states colour per tile). How the stored codes arose is read
+ * from the source's declaration (`StreamingSource.classOrigin`) with the rules
+ * a whole-file load applies; a source that could not read it states nothing.
  */
 function streamedScanQualityFacts(
-  stream: Pick<StreamingSource, 'kind' | 'availableColorModes' | 'hasGpsTime' | 'residentPointCount' | 'sourcePointCount'>,
+  stream: Pick<StreamingSource, 'kind' | 'availableColorModes' | 'hasGpsTime' | 'residentPointCount' | 'sourcePointCount' | 'classOrigin'>,
   crsName: string | null,
   datumName: string | null,
 ): ScanQualityFacts {
@@ -791,13 +792,18 @@ function streamedScanQualityFacts(
   const tileset = stream.kind === '3dtiles';
   const rgb = modes.includes('rgb');
   const hasClassification = modes.includes('classification');
+  const origin = stream.classOrigin;
+  const unknown = origin?.state === 'source' && origin.originUnknown === true;
   return {
     crsKnown: crsName !== null,
     datumKnown: datumName !== null,
     crsName,
     datumName,
     hasClassification,
-    classificationDerived: false,
+    classificationDerived: hasClassification && origin?.state === 'derived',
+    classificationCleared: origin?.state === 'cleared',
+    classificationOriginUnknown: unknown,
+    classificationHandEdited: origin?.state === 'source' && !unknown && origin.edited === true,
     attributes: [
       ...(rgb || !tileset ? [{ name: 'RGB colour', present: rgb }] : []),
       { name: 'Intensity', present: modes.includes('intensity') },
@@ -808,6 +814,7 @@ function streamedScanQualityFacts(
       loadedPoints: stream.residentPointCount,
       declaredPoints: stream.sourcePointCount,
       colourFromLoadedTiles: tileset,
+      ...(origin !== undefined ? { classOriginRead: true } : {}),
     },
   };
 }

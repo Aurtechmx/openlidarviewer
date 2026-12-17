@@ -110,6 +110,8 @@ export class EptStreamingPointCloud implements StreamingSource {
   /** Stable shell id for this streaming session; see {@link nextStreamingScanId}. */
   readonly id: string = nextStreamingScanId();
   readonly kind: StreamingSourceKind = 'ept';
+  /** An EPT dataset holds no OpenLiDARViewer declaration of how its classes arose. */
+  readonly classOrigin = null;
   readonly name: string;
   readonly renderOrigin: [number, number, number];
   /**

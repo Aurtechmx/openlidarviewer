@@ -73,6 +73,8 @@ import { LocalFileRangeSource } from '../io/range/LocalFileRangeSource';
 import type { RangeSource } from '../io/range/RangeSource';
 import { LoadError } from '../io/loadErrors';
 import { resolveLasCrsFromRange, type CrsInfo } from '../io/crs';
+import { readStreamedClassOrigin } from '../io/streamedClassOrigin';
+import type { OlvClassOrigin } from '../io/olvDeclaration';
 import { LoadCancelledError } from '../io/loadFile';
 import { askHeavyReplace, settleHeavyReplace, type HeavyReplacePlan, streamFrameNotice } from './heavyReplace';
 import type {
@@ -213,6 +215,7 @@ async function reopenFromCache(
   storeName: string,
   file: File,
   crs: CrsInfo | null,
+  classOrigin: OlvClassOrigin | null | undefined,
 ): Promise<{ source: OlvTileSource; decoder: TileChunkDecoder } | null> {
   // RESIDENCY IS TAKEN FIRST, before the directory is even looked up. Taken
   // after the reads, it left a window: an evictor in another tab could win the
@@ -256,6 +259,7 @@ async function reopenFromCache(
     id: `ooc-${storeName}`,
     name: file.name,
     crs,
+    classOrigin,
     store: reader,
     tiles: tileBytesReader(spill),
     // RETAIN: a reused store is kept for the next open. Release the tile handles
@@ -285,6 +289,7 @@ async function tryReopen(
   signal: AbortSignal,
   locks: ReturnType<typeof resolveLockManager>,
   crs: CrsInfo | null,
+  classOrigin: OlvClassOrigin | null | undefined,
   replace: HeavyReplacePlan,
 ): Promise<HeavyOpenResult | null> {
   const map = await readCacheMap(root);
@@ -293,7 +298,7 @@ async function tryReopen(
   // windows) is not returned, so a stale source can never receive a hit.
   const entry = verifiedEntry(map, generation, sourceContentSha256);
   if (!entry) return null;
-  const opened = await reopenFromCache(root, entry.storeName, file, crs);
+  const opened = await reopenFromCache(root, entry.storeName, file, crs, classOrigin);
   if (!opened) {
     // The map named a store that is no longer usable; drop the stale entry so a
     // later open does not keep chasing it, then build fresh.
@@ -459,6 +464,9 @@ export async function executeHeavyLasBuild(
     (offset, length) => crsRange.readRange(offset, length, signal),
     facts.fileBytes,
   );
+  // Nor does it keep the declaration of how the class codes arose: read from
+  // the file's header and VLR block (`io/streamedClassOrigin.ts`).
+  const classOrigin = await readStreamedClassOrigin((offset, length) => crsRange.readRange(offset, length, signal), facts.fileBytes);
   if (signal.aborted) return { status: 'cancelled' };
 
   // Persistent cache. The quick locator (a sampled fingerprint) finds a
@@ -492,7 +500,7 @@ export async function executeHeavyLasBuild(
       const digest = await sourceDigest();
       if (signal.aborted) return { status: 'cancelled' };
       if (digest) {
-        const reopened = await tryReopen(root, generation, digest, file, deps, signal, resolveLockManager(), crs, replace);
+        const reopened = await tryReopen(root, generation, digest, file, deps, signal, resolveLockManager(), crs, classOrigin, replace);
         if (reopened) return reopened;
       }
     }
@@ -616,6 +624,7 @@ export async function executeHeavyLasBuild(
       id: `ooc-${built.storeName}`,
       name: file.name,
       crs,
+      classOrigin,
       store: reader,
       tiles: tileBytesReader(spill),
       // Release the tile handles FIRST (so a close racing a read unlocks before

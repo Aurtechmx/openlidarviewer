@@ -147,6 +147,8 @@ class TilesetTreeView implements StreamingOctreeView {
 /** A tileset served through the streaming pipeline. */
 export class TilesetStreamingSource implements StreamingSource {
   readonly kind: StreamingSourceKind = '3dtiles';
+  /** A tileset holds no OpenLiDARViewer declaration of how its classes arose. */
+  readonly classOrigin = null;
   readonly renderOrigin: [number, number, number];
   readonly frame: SpatialFrame;
   /**

@@ -57,6 +57,8 @@ export interface StreamedScanBasis {
   readonly declaredPoints: number | null;
   /** Colour is read from the tiles loaded so far. */
   readonly colourFromLoadedTiles: boolean;
+  /** The source read how its class codes arose; absent when it could not. */
+  readonly classOriginRead?: boolean;
 }
 
 /**
@@ -124,10 +126,10 @@ function streamedBasisNote(s: StreamedScanBasis): string {
 }
 
 /** How the classification arose, stated so a reader knows what to trust. */
-function classificationNote(hasClassification: boolean, derived: boolean, cleared?: boolean, originUnknown?: boolean, handEdited?: boolean, streamed?: boolean): string {
+function classificationNote(hasClassification: boolean, derived: boolean, cleared?: boolean, originUnknown?: boolean, handEdited?: boolean, originNotRead?: boolean): string {
   if (!hasClassification) return 'No classification present.';
-  // A streaming source reads no note a viewer left in the file about how its codes arose.
-  if (streamed) return 'Codes as stored in the source records. How they arose is not read on a streamed scan: review before trusting.';
+  // A streamed source that could not read the file's declaration states nothing about how its codes arose.
+  if (originNotRead) return 'Codes as stored in the source records. How they arose could not be read from the source: review before trusting.';
   if (cleared) return `Classification: ${CLEARED_CLASS_NOTE}.`;
   if (originUnknown && !derived) return `Classification: origin unknown (${CLASS_ORIGIN_UNKNOWN_TEXT}).`;
   if (handEdited && !derived) return `Classification: ${CLASSES_EDITED_IN_VIEWER_TEXT}: review the edited classes before trusting.`;
@@ -163,7 +165,7 @@ export function buildScanQuality(input: ScanQualityInput): ReportScanQuality {
     coordinateHeadline: input.coordinateHeadline,
     positionLabel: input.positionLabel,
     heightLabel: input.heightLabel,
-    classificationNote: classificationNote(input.hasClassification, input.classificationDerived, input.classificationCleared, input.classificationOriginUnknown, input.classificationHandEdited, input.streamed !== undefined),
+    classificationNote: classificationNote(input.hasClassification, input.classificationDerived, input.classificationCleared, input.classificationOriginUnknown, input.classificationHandEdited, input.streamed !== undefined && input.streamed.classOriginRead !== true),
     attributes: input.attributes.map((a) => ({ name: a.name, present: a.present })),
     caveats: buildCaveats(input),
     ...(input.streamed ? { basisNote: streamedBasisNote(input.streamed) } : {}),
