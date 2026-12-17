@@ -26,8 +26,7 @@ export function alignedFlags(
  * What a consumer read, with the Withheld exclusion accounted for.
  *
  * `withheldExcluded` is `'unknown'` whenever any source the consumer read had
- * no flags channel: a voxel-reduced cloud, a decoder that never produced
- * flags. Zero would say "there were none", which nobody checked. The points
+ * no flags channel, such as a format or decoder that produces no flags. Zero would say "there were none", which nobody checked. The points
  * that WERE flagged are still excluded; `analysedPoints` is always the exact
  * count the computation read.
  */

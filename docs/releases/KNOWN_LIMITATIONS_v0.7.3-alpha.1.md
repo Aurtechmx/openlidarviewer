@@ -20,10 +20,10 @@ like any other return, so the two groups of tools read different point sets.
 Overlap points are always kept.
 
 Voxel downsampling keeps noise (class 7 or 18), Withheld and other points of
-one voxel in separate centroids. The reduced cloud has no flags channel, so its
-Withheld centroids are not marked and the Withheld count is unknown. A
-reduced-view LAS export writes the flag byte as zero. An EPT dataset with no
-`ClassFlags` dimension has no flags.
+one voxel in separate centroids. Each centroid takes the class and flags of its
+first point, so its Synthetic, Key-point and Overlap flags may not hold for the
+other points it averages. An EPT dataset with no `ClassFlags` dimension has no
+flags.
 
 ### Classes
 

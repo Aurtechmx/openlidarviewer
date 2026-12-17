@@ -3,10 +3,10 @@
  * gather into the live analysis path (L26).
  *
  * The display gather stamps withheldExcluded === null when a contributing
- * buffer carries no flags channel, which for a lone static cloud means it was
- * voxel-downsampled at load. `run()` now resolves that cloud's original File
+ * buffer carries no flags channel. A voxel-downsampled cloud carries flags but
+ * holds centroids. In either case `run()` resolves the cloud's original File
  * through `deps.getRecoverySource`, re-decodes it, and rasterises over the
- * recovered points instead. Snapshot (the run's token/dataset/CRS, already
+ * recovered points. Snapshot (the run's token/dataset/CRS, already
  * captured), Await (the re-decode), Revalidate (`bail()`), Commit (only the
  * winning run's result reaches the panel).
  *
@@ -72,6 +72,10 @@ interface HarnessOpts {
   readonly getActiveId: () => string | null;
   readonly getRecoverySource?: (id: string) => File | null;
   readonly crsRevision?: () => number;
+  /** The display gather read a flags channel and left Withheld points out. */
+  readonly displayFlagged?: boolean;
+  /** The active cloud was voxel-downsampled at load. */
+  readonly voxelReduced?: boolean;
 }
 
 function harness(opts: HarnessOpts) {
@@ -85,13 +89,13 @@ function harness(opts: HarnessOpts) {
       residentOnly: false,
       sampled: false,
       totalPoints: smallPlane().length / 3,
-      // The display path stamped "not recorded": a contributing buffer had
-      // no flags channel, as a voxel-downsampled static cloud always does.
-      withheldExcluded: null,
-      withheldExcludedCount: 0,
+      // "not recorded" unless the test says a flags channel was read: a
+      // contributing buffer had no flags channel.
+      withheldExcluded: opts.displayFlagged ? true : null,
+      withheldExcludedCount: opts.displayFlagged ? 3 : 0,
     }),
     clouds: () => ['scan-1'],
-    getCloud: () => null,
+    getCloud: () => (opts.voxelReduced ? { pointReduction: 'voxel-centroids' } : null),
     layerProjectOffset: () => null,
     streamingCloud: null,
   } as unknown as Viewer;
@@ -173,6 +177,39 @@ describe('the real path: a synthetic over-budget LAS with Withheld points', () =
     expect(updates).toHaveLength(1);
     expect(updates[0].dtm.withheldExcluded ?? null).toBeNull();
     expect(statuses.some((s) => s.includes(RECOVERED_STATUS_FRAGMENT))).toBe(false);
+  }, 120_000);
+});
+
+describe('a voxel-reduced cloud with flags', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    clearTerrainCoreCache();
+  });
+
+  it('still reads the original file, because its points are centroids', async () => {
+    const file = buildLasFile('big.las', 400, 5);
+    const { runner, updates, statuses } = harness({
+      getActiveId: () => 'scan-1',
+      getRecoverySource: () => file,
+      displayFlagged: true,
+      voxelReduced: true,
+    });
+    await runner.run();
+    expect(updates).toHaveLength(1);
+    expect(updates[0].dtm.withheldExcluded).toBe(true);
+    expect(statuses.some((s) => s.includes(RECOVERED_STATUS_FRAGMENT))).toBe(true);
+  }, 120_000);
+
+  it('a whole cloud whose gather read flags is not read again', async () => {
+    const spy = vi.spyOn(gatherModule, 'gatherWithheldAwareTerrainCore');
+    const { runner, updates } = harness({
+      getActiveId: () => 'scan-1',
+      getRecoverySource: () => buildLasFile('big.las', 400, 5),
+      displayFlagged: true,
+    });
+    await runner.run();
+    expect(updates).toHaveLength(1);
+    expect(spy).not.toHaveBeenCalled();
   }, 120_000);
 });
 

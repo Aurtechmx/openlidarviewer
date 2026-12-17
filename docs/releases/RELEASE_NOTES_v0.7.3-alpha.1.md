@@ -148,6 +148,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The Profile Workbench axes and hover line, the cursor readout, the checkpoint check, the ground points dialog and the contour DXF and SVG label US survey feet "US ft", as measurements do.
 - The profile sheet's returns row counts returns per unit of the sheet: per m, per ft or per US ft.
 - The profile sheet's plan strip prints true north under its grid-north arrow, in the export language, on a placed scan whose CRS has a projection definition in OLV.
+- A scan reduced to voxel centroids for display keeps its Withheld flags. Terrain analysis, profiles, elevation comparison, feature extraction and Compare ground methods leave its Withheld centroids out and count them, and a LAS written from the reduced view carries the flags. Terrain analysis reads the original file's records when it can.
 
 ## Known limits
 
