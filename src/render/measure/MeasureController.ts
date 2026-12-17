@@ -680,6 +680,12 @@ export class MeasureController {
   /** True north from grid at a CRS point of a projected EPSG code, degrees east positive; null: none stated. */
   private _trueNorthAt: ((epsg: number, x: number, y: number) => number | null) | null = null;
   /**
+   * The CRS offset of a measurement's points, from the layers they were picked
+   * on: null when those layers place it differently, undefined when it records
+   * no layer (the scene origin is used).
+   */
+  private _worldBaseOf: ((m: Measurement) => Vec3 | null | undefined) | null = null;
+  /**
    * The unit frame of the layer with this stable id, or null to use the active
    * scan's (the fields above). Null resolver: every measurement uses them.
    */
@@ -1061,6 +1067,13 @@ export class MeasureController {
   setTrueNorthResolver(fn: ((epsg: number, x: number, y: number) => number | null) | null): void {
     if (fn === this._trueNorthAt) return;
     this._trueNorthAt = fn;
+    this._emitChange();
+  }
+
+  /** Set how a measurement's points are placed in CRS coordinates, from its layers; null uses the scene origin. */
+  setWorldBaseResolver(fn: ((m: Measurement) => Vec3 | null | undefined) | null): void {
+    if (fn === this._worldBaseOf) return;
+    this._worldBaseOf = fn;
     this._emitChange();
   }
 
@@ -2678,9 +2691,11 @@ export class MeasureController {
           ? 'none'
           : this._projectedCrs && zUp ? 'grid' : 'local';
         // A grid bearing states true north at the segment's midpoint, from
-        // the CRS's projection and the scene origin; with either unknown it
+        // the CRS's projection and the offset of the layers it was picked on
+        // (the scene origin when it records none); with either unknown it
         // stays grid only.
-        const o = this._origin, at = this._trueNorthAt;
+        const base = this._worldBaseOf?.(m);
+        const o = base === undefined ? this._origin : base, at = this._trueNorthAt;
         const convergence = frame === 'grid' && o && at && this._projectedEpsg !== null
           ? at(this._projectedEpsg, (p[0][0] + p[1][0]) / 2 + o[0], (p[0][1] + p[1][1]) / 2 + o[1])
           : null;

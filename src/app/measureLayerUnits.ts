@@ -22,7 +22,7 @@
 
 import type { PointCloud } from '../model/PointCloud';
 import type { MeasureController } from '../render/measure/MeasureController';
-import { CROSS_FRAME_MEASUREMENT, UNRESOLVED_UNIT_FRAME, sameUnitFrame, type MeasureUnitFrame } from '../render/measure/types';
+import { CROSS_FRAME_MEASUREMENT, UNRESOLVED_UNIT_FRAME, sameUnitFrame, type MeasureUnitFrame, type Measurement } from '../render/measure/types';
 import { measureUnitFrameOf, scanCrsOf } from './measurementExportFrame';
 import { measurementHorizontalIdentity } from '../model/compatibilityFrame';
 import { spatialContextFrom } from '../geo/SpatialContext';
@@ -100,6 +100,7 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
   measure.setUnitResolver(resolve);
   // A grid bearing states true north, worked from the projection.
   measure.setTrueNorthResolver(trueNorthFromGridDeg);
+  measure.setWorldBaseResolver((m) => measurementWorldBase(m, src));
   // Read live, not memoised: a layer can be placed without the layer set changing.
   const offsetOf = src.projectOffset;
   if (offsetOf) {
@@ -148,4 +149,31 @@ export function chainUnitFrame(frames: readonly MeasureUnitFrame[]): { frame: Me
   if (frames.some((f) => f.upRefusal)) return { refusal: 'not combined: a selected measurement sits on a layer with no resolved up axis' };
   if (frames.every((f) => sameUnitFrame(f, first))) return { frame: first };
   return { refusal: 'not combined: the selected measurements were taken on scans with different units' };
+}
+
+/**
+ * The CRS offset of `m`'s points: file origin less placement offset of each
+ * layer they were picked on (a `source-local` owner's points are in its own
+ * file frame). Null when those layers place it differently or one is closed;
+ * undefined when `m` records no layer.
+ */
+export function measurementWorldBase(
+  m: Pick<Measurement, 'pickLayers' | 'owner'>,
+  src: Pick<LayerUnitSource, 'clouds' | 'cloud' | 'stableIdFor' | 'projectOffset'>,
+): [number, number, number] | null | undefined {
+  const picked = m.pickLayers && m.pickLayers.length > 0;
+  const ids = picked ? m.pickLayers! : m.owner?.layerId ? [m.owner.layerId] : [];
+  if (ids.length === 0) return undefined;
+  const local = !picked && m.owner?.frame === 'source-local';
+  let base: [number, number, number] | null = null;
+  for (const layerId of ids) {
+    const viewerId = src.clouds().find((id) => src.stableIdFor(id) === layerId);
+    const origin = viewerId ? src.cloud(viewerId)?.sourceOrigin : undefined;
+    if (!viewerId || !origin) return null;
+    const offset = local ? null : src.projectOffset?.(viewerId) ?? null;
+    const b: [number, number, number] = [0, 1, 2].map((i) => origin[i]! - (offset?.[i] ?? 0)) as [number, number, number];
+    if (base && b.some((c, i) => Math.abs(c - base![i]!) > 1e-6)) return null;
+    base = b;
+  }
+  return base;
 }
