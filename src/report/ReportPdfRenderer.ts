@@ -80,15 +80,16 @@ const GRID_COLUMNS = 12;
 const GRID_GUTTER = 8;
 let GRID_TRACK_WIDTH = (CONTENT_WIDTH - GRID_GUTTER * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
 
-/** Portrait page sizes in points: Letter is 8.5 x 11 in, A4 is 210 x 297 mm. */
+/** Portrait page sizes in points: Letter is 8.5 x 11 in, A4 is 210 x 297 mm, A3 is 297 x 420 mm. */
 const PAPER_SIZES: Record<NonNullable<ReportInputs['paper']>, readonly [number, number]> = {
   letter: [612, 792],
   a4: [595.28, 841.89],
+  a3: [841.89, 1190.55],
 };
 
-/** Set the page for the render about to start: Letter or A4, turned for landscape. */
+/** Set the page for the render about to start: Letter, A4 or A3, turned for landscape. */
 function usePage(orientation: ReportInputs['orientation'], paper: ReportInputs['paper']): void {
-  const [w, h] = PAPER_SIZES[paper === 'a4' ? 'a4' : 'letter'];
+  const [w, h] = PAPER_SIZES[paper === 'a4' || paper === 'a3' ? paper : 'letter'];
   [PAGE_WIDTH, PAGE_HEIGHT] = orientation === 'landscape' ? [h, w] : [w, h];
   CONTENT_WIDTH = PAGE_WIDTH - MARGIN * 2;
   GRID_TRACK_WIDTH = (CONTENT_WIDTH - GRID_GUTTER * (GRID_COLUMNS - 1)) / GRID_COLUMNS;

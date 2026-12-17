@@ -80,6 +80,7 @@ import {
   queryProfileHitTest,
 } from '../render/measure/profileHitTest';
 import { buildProfilePointDetail } from '../render/measure/profilePointDetail';
+import { isUsSurveyFoot, type FootKind } from '../render/measure/format';
 import {
   buildProfileCorridorOutline,
   type ProfileCorridorOutline,
@@ -1108,6 +1109,8 @@ export function presentWorkbenchSection(
       scene,
       unitToMetres: metres,
       heightUnit: verticalUnit.axis,
+      // The foot the profile's station table uses, decided by the height unit.
+      foot: isUsSurveyFoot(vertical.toMetres) ? 'us' : 'intl',
       ...(scene.unitSystem ? { unitSystem: () => scene.unitSystem!() } : {}), // read at each hover: a switch while the dock is open follows
       devicePixelRatio: scene.devicePixelRatio(),
     });
@@ -1245,6 +1248,8 @@ export interface SectionPointLinkOptions {
   readonly heightUnit?: string | null;
   /** The unit system stations are written in, or a getter read at each hover. Absent ⇒ metric. */
   readonly unitSystem?: UnitSystem | (() => UnitSystem);
+  /** Which foot imperial stations use. Absent ⇒ the international foot. */
+  readonly foot?: FootKind;
   readonly devicePixelRatio: number;
 }
 
@@ -1450,7 +1455,7 @@ export function attachSectionPointLink(
     identify: (i) => profileReturnIdentity(points, section.sources, i),
     locate: (identity, out) => locator(identity, out),
     readout: (i) => {
-      const line = profileHoverReadout(points, i, { reference, unitToMetres, heightUnit: options.heightUnit, system: systemOf(options.unitSystem), classFormats });
+      const line = profileHoverReadout(points, i, { reference, unitToMetres, heightUnit: options.heightUnit, system: systemOf(options.unitSystem), ...(options.foot ? { foot: options.foot } : {}), classFormats });
       const ground = plot.groundComparison ? groundReadingAt(plot.groundComparison, points.chainage[i]!) : null;
       return line !== null && ground !== null ? `${line} · ${ground}` : line;
     },
@@ -1460,6 +1465,7 @@ export function attachSectionPointLink(
         crs: scene.crs?.(),
         heightUnit: options.heightUnit,
         system: systemOf(options.unitSystem),
+        ...(options.foot ? { foot: options.foot } : {}),
         ...(unitToMetres === undefined ? {} : { unitToMetres }),
       }),
     schedule: scene.schedulePointerFlush ?? schedulePointerFrame,

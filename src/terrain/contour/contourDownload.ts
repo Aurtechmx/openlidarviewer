@@ -106,6 +106,8 @@ export function serializeContours(
      * keeps the Classic SVG. Other formats ignore it.
      */
     svgSheet?: { readonly tokens: SheetTokens; readonly relief?: SvgSheetRelief | null } | null;
+    /** True north at the map centre, for the SVG. Ignored without a world origin. */
+    trueNorth?: { readonly convergenceDeg: number } | null;
   } = {},
 ): ContourFile {
   const basename = opts.basename ?? 'contours';
@@ -178,6 +180,7 @@ export function serializeContours(
           labels: exportLabels,
           provenance,
           unitLabel,
+          trueNorth: origin ? opts.trueNorth ?? null : null,
           spotHeightOffset: origin?.z ?? 0,
           relief: r
             ? {
@@ -195,6 +198,7 @@ export function serializeContours(
           labels: exportLabels,
           provenance,
           unitLabel,
+          trueNorth: origin ? opts.trueNorth ?? null : null,
         });
       }
       break;

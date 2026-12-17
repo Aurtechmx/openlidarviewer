@@ -241,7 +241,7 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
       return Promise.resolve(out).finally(restore);
     });
   });
-  // The report's page: portrait or landscape, Letter or A4, kept for this tab.
+  // The report's page: portrait or landscape, Letter, A4 or A3, kept for this tab.
   const orientSelect = el('select', {
     className: 'olv-report-orientation',
     ariaLabel: 'PDF report orientation',
@@ -258,16 +258,16 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
   const paperSelect = el('select', {
     className: 'olv-report-paper',
     ariaLabel: 'PDF report paper size',
-    tip: 'Letter or A4 pages. Opens on the paper of your region.',
+    tip: 'Letter, A4 or A3 pages. Opens on the paper of your region.',
   }) as HTMLSelectElement;
-  for (const [value, text] of [['letter', 'Letter'], ['a4', 'A4']] as const) {
+  for (const [value, text] of [['letter', 'Letter'], ['a4', 'A4'], ['a3', 'A3']] as const) {
     const option = el('option', { text });
     option.value = value;
     paperSelect.append(option);
   }
   paperSelect.value = scanReportPaper();
   paperSelect.disabled = true;
-  paperSelect.addEventListener('change', () => setScanReportPaper(paperSelect.value === 'a4' ? 'a4' : 'letter'));
+  paperSelect.addEventListener('change', () => setScanReportPaper(paperSelect.value === 'a4' || paperSelect.value === 'a3' ? paperSelect.value : 'letter'));
   const reportRow = el('div', { className: 'olv-report-row' }, [reportSelect, orientSelect, paperSelect, reportButton]);
 
   const element = el('div', {}, [

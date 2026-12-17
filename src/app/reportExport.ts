@@ -713,11 +713,11 @@ export async function generateReportPdf(
   const style = sheetStyle();
   const branding = style === 'classic' ? undefined : { theme: style === 'dark' ? 'sheet-dark' as const : 'sheet-light' as const };
   const composed = report.composeReportInputs({ ...captured, ...(branding ? { branding } : {}), templateId: validatedTemplateId, title: coverTitle, metadata });
-  // Letter portrait unless landscape or A4 was picked beside the template.
+  // Letter portrait unless landscape, A4 or A3 was picked beside the template.
   const inputs = {
     ...composed,
     ...(scanReportOrientation() === 'landscape' ? { orientation: 'landscape' as const } : {}),
-    ...(scanReportPaper() === 'a4' ? { paper: 'a4' as const } : {}),
+    ...(scanReportPaper() !== 'letter' ? { paper: scanReportPaper() } : {}),
   };
 
   const result = await report.generateReport(inputs);

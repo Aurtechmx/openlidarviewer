@@ -153,8 +153,8 @@ export function formatLength(metres: number, system: DisplayUnits, foot: FootKin
  * A shared band stops at metres (or feet): in km or mi a 3 cm rise beside a
  * 1.5 km run would print as zero.
  */
-export function formatLengthInBandOf(metres: number, bandMetres: number, system: DisplayUnits): string {
-  return formatBanded(metres, bandMetres, system, false);
+export function formatLengthInBandOf(metres: number, bandMetres: number, system: DisplayUnits, foot: FootKind = 'intl'): string {
+  return formatBanded(metres, bandMetres, system, false, foot);
 }
 
 /** The banding behind both: `large` allows km and mi. */
@@ -315,12 +315,13 @@ export function formatProfileHeadline(
   gradePercent: number,
   system: UnitSystem,
   fmtLen?: (v: number) => string,
+  foot: FootKind = 'intl',
 ): string {
   // Without an override the length and the drop share one unit and one
   // decimal count, set by the length, so the line never reads "m" beside "cm".
   const [len, drop] = fmtLen
     ? [fmtLen(length3d), fmtLen(Math.abs(verticalDrop))]
-    : formatLengthsInSharedUnit([length3d, Math.abs(verticalDrop)], system);
+    : formatLengthsInSharedUnit([length3d, Math.abs(verticalDrop)], system, foot);
   // The grade takes the same minus sign as the height change beside it.
   const grade = formatGrade(gradePercent).replace(/^-/, '−');
   let sign: string;
@@ -344,8 +345,9 @@ export function formatProfileHeadlineNote(
   lengthHorizontal: number,
   system: UnitSystem,
   fmtLen?: (v: number) => string,
+  foot: FootKind = 'intl',
 ): string {
-  const run = fmtLen ? fmtLen(lengthHorizontal) : formatLengthsInSharedUnit([length3d, Math.abs(verticalDrop), lengthHorizontal], system)[2];
+  const run = fmtLen ? fmtLen(lengthHorizontal) : formatLengthsInSharedUnit([length3d, Math.abs(verticalDrop), lengthHorizontal], system, foot)[2];
   return `${PROFILE_PICKED_POINTS} · horizontal ${run}`;
 }
 
@@ -468,7 +470,7 @@ export function formatBoxHeadline(
 /** The unit and decimal count a set of lengths on one readout line shares. */
 interface SharedLengthUnit {
   readonly perMetre: number;
-  readonly unit: 'cm' | 'm' | 'in' | 'ft';
+  readonly unit: 'cm' | 'm' | 'in' | 'ft' | 'US ft';
   readonly decimals: number;
 }
 
@@ -484,7 +486,7 @@ function finiteAbs(v: number): number {
  * Like {@link formatLengthInBandOf}, a shared band stops at metres or feet.
  */
 const SHARED_MAX_DECIMALS = 5;
-function sharedLengthUnit(metres: readonly number[], system: UnitSystem): SharedLengthUnit {
+function sharedLengthUnit(metres: readonly number[], system: UnitSystem, foot: FootKind = 'intl'): SharedLengthUnit {
   const abs = metres.map(finiteAbs);
   const band = Math.max(0, ...abs);
   const smallest = Math.min(Infinity, ...abs.filter((v) => v > 0));
@@ -497,7 +499,8 @@ function sharedLengthUnit(metres: readonly number[], system: UnitSystem): Shared
     return { perMetre, unit, decimals };
   };
   if (system === 'metric') return band < 1 ? pick(100, 'cm', 1) : pick(1, 'm', 2);
-  return band * FEET_PER_METRE < 1 ? pick(FEET_PER_METRE * 12, 'in', 1) : pick(FEET_PER_METRE, 'ft', 2);
+  const ft = footOf(foot);
+  return band * ft.perMetre < 1 ? pick(ft.perMetre * 12, 'in', 1) : pick(ft.perMetre, foot === 'us' ? 'US ft' : 'ft', 2);
 }
 
 function inSharedUnit(metres: number, unit: SharedLengthUnit): string {
@@ -509,9 +512,9 @@ function inSharedUnit(metres: number, unit: SharedLengthUnit): string {
  * decimal count, both set by the largest. An unverified unit prints each value
  * in source units instead (see {@link formatUnitUnverified}).
  */
-export function formatLengthsInSharedUnit(metres: readonly number[], system: DisplayUnits): string[] {
+export function formatLengthsInSharedUnit(metres: readonly number[], system: DisplayUnits, foot: FootKind = 'intl'): string[] {
   if (system === 'unverified') return metres.map(formatUnitUnverified);
-  const unit = sharedLengthUnit(metres, system);
+  const unit = sharedLengthUnit(metres, system, foot);
   return metres.map((m) => inSharedUnit(m, unit));
 }
 

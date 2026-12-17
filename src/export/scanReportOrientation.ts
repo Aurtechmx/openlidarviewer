@@ -9,7 +9,7 @@
 import { regionSheet } from '../ui/mapSheetKept';
 
 export type ScanReportOrientation = 'portrait' | 'landscape';
-export type ScanReportPaper = 'letter' | 'a4';
+export type ScanReportPaper = 'letter' | 'a4' | 'a3';
 
 let current: ScanReportOrientation = 'portrait';
 let paper: ScanReportPaper | null = null;
@@ -29,5 +29,5 @@ export function scanReportPaper(): ScanReportPaper {
 }
 
 export function setScanReportPaper(p: ScanReportPaper): void {
-  paper = p === 'a4' ? 'a4' : 'letter';
+  paper = p === 'a4' || p === 'a3' ? p : 'letter';
 }

@@ -45,7 +45,8 @@
  */
 
 import type { UnitSystem } from './types';
-import { formatStation, IMPERIAL_FOOT_SENTENCE } from './profileSummary';
+import type { FootKind } from './format';
+import { formatStation, imperialFootSentence } from './profileSummary';
 import { classificationLabel } from '../pointInfo';
 import { heightLabel, heightReferenceNote, type VerticalReference } from '../../geo/height';
 import { profileSectionHas, type ProfileSectionPoints } from './profileSectionBuilder';
@@ -163,6 +164,11 @@ export interface ProfileReturnsCsvOptions {
   readonly generatedAt: string;
   /** Station notation. Metric km+m, imperial 100-ft. Default metric. */
   readonly system?: UnitSystem;
+  /**
+   * Which foot imperial stations use; the profile's station table decides it
+   * by the height unit. Absent ⇒ the international foot.
+   */
+  readonly foot?: FootKind;
   /**
    * Metres per section unit. Civil stationing is defined on a real length,
    * so with no known scale the `station` column is omitted rather than
@@ -412,7 +418,7 @@ export function* profileReturnsCsvChunks(
     const row: string[] = [];
     if (hasStation) {
       row.push(
-        Number.isFinite(chainage) ? csvText(formatStation(chainage * metresPerUnit!, system)) : '',
+        Number.isFinite(chainage) ? csvText(formatStation(chainage * metresPerUnit!, system, options.foot)) : '',
       );
     }
     row.push(csvNumber(chainage, COORD_DECIMALS));
@@ -541,7 +547,7 @@ export function* profileReturnsCsvChunks(
       verticalMetresPerUnit: options.verticalUnitToMetres ?? null,
       crs: options.crsName ?? null,
       // The CSV holds no comment lines, so the receipt names the station foot.
-      ...(system === 'imperial' && hasStation ? { stationFoot: IMPERIAL_FOOT_SENTENCE } : {}),
+      ...(system === 'imperial' && hasStation ? { stationFoot: imperialFootSentence(options.foot) } : {}),
     },
     columns,
     generatedAt: options.generatedAt,

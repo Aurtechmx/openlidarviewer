@@ -10,7 +10,7 @@
  * The sheet is shown beside the fields as it will be saved (sheetPreview.ts),
  * and Export saves the PDF on screen.
  */
-import { UNIT_FACTORS } from '../units/units';
+import { feetPerMetre, type FootKind } from '../render/measure/format';
 import { onSheetStyleChange, sheetStyle } from '../export/sheetKit/sessionStyle';
 import type { ProfileOrientation, ProfilePaper } from '../render/measure/profilePdf';
 import type { SheetBackground } from '../export/sheetKit/tokens';
@@ -37,6 +37,8 @@ export interface ProfileExportDialogInput {
   /** Line length, metres (source units when unverified). */
   readonly lengthM: number;
   readonly unitSystem: 'metric' | 'imperial' | 'unverified';
+  /** Which foot imperial chainages are typed and shown in, as the profile's station table. Absent ⇒ international. */
+  readonly foot?: FootKind;
   readonly fields: ProfileSheetFields;
   readonly defaultFileName: string;
   readonly returnFocusTo?: HTMLElement | null;
@@ -69,7 +71,6 @@ function failureText(e: unknown): string {
   return chunkFailureText('PDF export');
 }
 
-const FEET = 1 / UNIT_FACTORS.M_PER_FT;
 
 /** Half of the last digit a chainage is shown with, so a value typed as shown is on the line. */
 const SHOWN_ROUNDING = 0.0005;
@@ -80,9 +81,9 @@ const ambiguousComma = (raw: string): boolean => /^[1-9]\d{0,2},\d{3}$/.test(raw
 /**
  * A chainage as typed, in metres of the line: "34.5", "34,5" or a station,
  * "0+034.50" (metric) or "1+13.45" (feet). Null when it is neither, and when a
- * comma could be a thousands or a decimal mark ("1,250").
+ * comma could be a thousands or a decimal mark ("1,250"). Feet are `foot`.
  */
-export function parseChainage(raw: string, unit: 'metric' | 'imperial' | 'unverified'): number | null {
+export function parseChainage(raw: string, unit: 'metric' | 'imperial' | 'unverified', foot: FootKind = 'intl'): number | null {
   if (ambiguousComma(raw)) return null;
   const s = raw.trim().replace(',', '.');
   const st = /^(\d{1,4})\+(\d{1,3}(?:\.\d+)?)$/.exec(s);
@@ -90,7 +91,7 @@ export function parseChainage(raw: string, unit: 'metric' | 'imperial' | 'unveri
   if (st && unit !== 'unverified') v = Number(st[1]) * (unit === 'metric' ? 1000 : 100) + Number(st[2]);
   else if (/^\d+(?:\.\d+)?$/.test(s)) v = Number(s);
   else return null;
-  return unit === 'imperial' ? v / FEET : v;
+  return unit === 'imperial' ? v / feetPerMetre(foot) : v;
 }
 
 /** Characters the sheet fonts may not have. */
@@ -251,7 +252,8 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, actions: Pr
   const remembered = rememberedCompany();
   const who = isEmptyFields(companyDetails()) && remembered ? remembered : companyDetails();
   const job = jobDetails(), f = p.fields;
-  const unitOf = { metric: 'm', imperial: 'ft', unverified: 'units' } as const;
+  const FEET = feetPerMetre(p.foot);
+  const unitOf = { metric: 'm', imperial: p.foot === 'us' ? 'US ft' : 'ft', unverified: 'units' } as const;
 
   const title = input(f.title, FIELD_LIMITS.title, p.profileName);
   const subtitle = input(f.subtitle, FIELD_LIMITS.subtitle, 'Longitudinal section A to B, corridor width');
@@ -417,7 +419,7 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, actions: Pr
   // What the file will be of, in one line: the profile, its survey, the units and the page.
   const what = el('p', { className: 'olv-modal-hint olv-pe-what' });
   const sayWhat = (): void => {
-    const u = { metric: 'metres', imperial: 'feet', unverified: 'source units (unverified)' }[shownUnit()];
+    const u = { metric: 'metres', imperial: p.foot === 'us' ? 'US survey feet' : 'feet', unverified: 'source units (unverified)' }[shownUnit()];
     const sheet = paper.value === 'a3' || sheetStyle() === 'classic' ? 'A3' : 'Tabloid';
     const turned = sheetStyle() === 'classic' || orientation.value === 'auto' ? '' : ` ${orientation.value}`;
     const page = `${sheet}${turned}`;
@@ -442,7 +444,7 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, actions: Pr
   cancel.type = go.type = 'button';
   const draft = openProfileDraft(p.draftOwner, {
     scanName: p.scanName, unit: p.unitSystem, boxes, rows: { issues, marks }, logo: { get: () => logo, set: setLogo },
-    parse: parseChainage, show: toShown, unitLabel: unitOf[p.unitSystem],
+    parse: (raw, unit) => parseChainage(raw, unit, p.foot), show: toShown, unitLabel: unitOf[p.unitSystem],
   });
   const discard = el('button', { className: 'olv-modal-btn olv-modal-cancel olv-pe-add', text: 'Discard', tip: 'Put the fields back as they were before these details' }) as HTMLButtonElement;
   discard.type = 'button';
@@ -467,7 +469,7 @@ export function openProfileExportDialog(p: ProfileExportDialogInput, actions: Pr
     for (const [c, t] of marks.rows()) {
       if (c!.trim() === '' && t!.trim() === '') continue;
       if (ambiguousComma(c!)) return `“${c!.trim()}” could be read two ways. Type ${c!.trim().replace(',', '')} or ${c!.trim().replace(',', '.')}.`;
-      const m = parseChainage(c!, p.unitSystem);
+      const m = parseChainage(c!, p.unitSystem, p.foot);
       if (m === null) return `“${c}” is not a chainage. Use a number, such as 34.5, or a station.`;
       if (t!.trim() === '') return `The marked point at ${c} has no text.`;
       if (m > p.lengthM + (p.unitSystem === 'imperial' ? SHOWN_ROUNDING / FEET : SHOWN_ROUNDING) + 1e-6) return `The marked point at ${c} is past the end of the line (${toShown(p.lengthM)} ${unitOf[p.unitSystem]}).`;

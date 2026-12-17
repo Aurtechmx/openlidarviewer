@@ -34,5 +34,7 @@ describe('scanReportPaper', () => {
     expect(m.scanReportPaper()).toBe('letter');
     m.setScanReportPaper('a4');
     expect(m.scanReportPaper()).toBe('a4');
+    m.setScanReportPaper('a3');
+    expect(m.scanReportPaper()).toBe('a3');
   });
 });

@@ -1300,7 +1300,7 @@ export class MeasureController {
     const [a, b] = this._iso([m.points[0], m.points[1]]);
     const pm = profileMetrics(a, b, this._worldUp);
     const f = this._unitToMetres;
-    return formatProfileHeadlineNote(pm.length3d * f, pm.verticalDrop * f, pm.lengthHorizontal * f, this._units, ...(this._unitUnverified() ? [formatUnitUnverified] as const : []));
+    return formatProfileHeadlineNote(pm.length3d * f, pm.verticalDrop * f, pm.lengthHorizontal * f, this._units, this._unitUnverified() ? formatUnitUnverified : undefined, this._foot());
   }
 
   /** The volume's base level as an elevation, through the datum offset the profile rows use; local without a datum. */
@@ -2609,7 +2609,8 @@ export class MeasureController {
    * scan's heights are in it, so the figure matches the file's native heights
    * (labelled "US ft"); the international foot otherwise. Decided by the
    * height unit alone, so US-ft eastings over international-foot heights read
-   * in the international foot. Heights read in it too. Other lengths stay in
+   * in the international foot. Heights and the profile headline read in it
+   * too, as the profile's chart and station table do. Other lengths stay in
    * the international foot.
    */
   private _foot(): FootKind {
@@ -2711,7 +2712,8 @@ export class MeasureController {
           pm.verticalDrop * this._unitToMetres,
           pm.gradePercent,
           this._units,
-          ...(this._unitUnverified() ? [formatUnitUnverified] as const : []),
+          this._unitUnverified() ? formatUnitUnverified : undefined,
+          this._foot(),
         );
       }
       case 'box': {
@@ -3083,6 +3085,7 @@ export class MeasureController {
         : formatLengthsInSharedUnit(
             [pm.length3d * f, Math.abs(pm.verticalDrop) * f, pm.lengthHorizontal * f],
             this._units,
+            this._foot(),
           ).slice(1);
       L.push(
         // The panel's own headline, so the scene shows the same units.

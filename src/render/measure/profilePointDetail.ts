@@ -56,6 +56,7 @@ import { formatStation } from './profileSummary';
 import { profileSectionHas, type ProfileSectionPoints } from './profileSectionBuilder';
 import type { ClassificationProvenance, ProfileReturnsSource } from './profileReturnsCsv';
 import type { UnitSystem } from './types';
+import type { FootKind } from './format';
 
 /**
  * Identity of a row, stable across locales and label changes so a consumer can
@@ -139,6 +140,11 @@ export interface ProfilePointDetailOptions {
   readonly crs?: ResolvedCrs;
   /** Station notation. Metric km+m, imperial 100-ft. Default metric. */
   readonly system?: UnitSystem;
+  /**
+   * Which foot imperial stations use; the profile's station table decides it
+   * by the height unit. Absent ⇒ the international foot.
+   */
+  readonly foot?: FootKind;
   /**
    * Metres per section unit. Civil stationing is defined on a real length, so
    * with no known scale the station row is omitted rather than labelling raw
@@ -289,7 +295,7 @@ export function buildProfilePointDetail(
 
   // ── Section placement ──────────────────────────────────────────────────
   if (metresPerUnit !== null && Number.isFinite(chainage)) {
-    push(known('station', 'section', 'Station', formatStation(chainage * metresPerUnit, system)));
+    push(known('station', 'section', 'Station', formatStation(chainage * metresPerUnit, system, options.foot)));
   }
   const chainageText = num(chainage, COORD_DECIMALS);
   if (chainageText !== null) push(known('chainage', 'section', 'Chainage', chainageText));

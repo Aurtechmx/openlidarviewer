@@ -227,8 +227,8 @@ export interface ReportInputs {
   readonly templateId: ReportTemplateId;
   /** Portrait, the default, or landscape. */
   readonly orientation?: 'portrait' | 'landscape';
-  /** Letter, the default, or A4. */
-  readonly paper?: 'letter' | 'a4';
+  /** Letter, the default, A4 or A3. */
+  readonly paper?: 'letter' | 'a4' | 'a3';
   readonly branding: ReportBranding;
   readonly cover: ReportCoverInputs;
   readonly datasetRows: readonly ReportDatasetRow[];

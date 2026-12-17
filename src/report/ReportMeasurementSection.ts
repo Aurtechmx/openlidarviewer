@@ -112,12 +112,12 @@ function formatLinear(metres: number, system: UnitSystem, verified = true, foot:
  * and at the decimals of the 3D length beside it. A change that rounds to zero
  * carries no sign.
  */
-function signedDrop(vertical: number | undefined, length: number | undefined, system: UnitSystem, verified: boolean): string {
+function signedDrop(vertical: number | undefined, length: number | undefined, system: UnitSystem, verified: boolean, foot: FootKind = 'intl'): string {
   if (vertical == null || !Number.isFinite(vertical)) return '—';
   const magnitude = Math.abs(vertical);
   const text = verified && length != null && Number.isFinite(length)
-    ? formatLengthsInSharedUnit([length, magnitude], system)[1]!
-    : formatLinear(magnitude, system, verified);
+    ? formatLengthsInSharedUnit([length, magnitude], system, foot)[1]!
+    : formatLinear(magnitude, system, verified, foot);
   if (!/[1-9]/.test(text.split(' ')[0]!)) return text;
   return `${vertical < 0 ? '−' : '+'}${text}`;
 }
@@ -188,8 +188,10 @@ function computeValue(
   switch (m.kind) {
     case 'distance':
     case 'polyline':
-    case 'profile':
       return mm.length_m != null ? formatLinear(mm.length_m, system, verified) : '—';
+    case 'profile':
+      // In the foot of the heights, as the profile's chart and station table read.
+      return mm.length_m != null ? formatLinear(mm.length_m, system, verified, isUsSurveyFoot(verticalToMetres) ? 'us' : 'intl') : '—';
     case 'area':
       if (mm.area_m2 != null) return formatAreaHonest(mm.area_m2, system, verified);
       return areaWithheldNote(m, up, unitToMetres, verticalToMetres) ?? '—';
@@ -297,14 +299,15 @@ function buildProfileExtras(
   // The sampled heights are held at the same vertical step as the endpoints, so
   // when the profile's vertical change is withheld its slopes and chart are too.
   const verticalWithheld = steps !== null && unresolvedMetricKeys(m, up, f, vf, steps).includes('vertical_m');
+  const foot: FootKind = isUsSurveyFoot(vf) ? 'us' : 'intl';
   const fmtM = (v: number | undefined): string =>
-    v != null ? formatLinear(v, system, verified) : '—';
+    v != null ? formatLinear(v, system, verified, foot) : '—';
   // These are read between the picked points, and the line says so: the
   // slopes line below reads the sampled surface, so the two grades can differ.
   const summaryLine =
     `Horizontal ${fmtM(mm.horizontal_m)} · ` +
     `3D ${fmtM(mm.length_m)} · ` +
-    `Δh ${signedDrop(mm.vertical_m, mm.length_m, system, verified)} · ` +
+    `Δh ${signedDrop(mm.vertical_m, mm.length_m, system, verified, foot)} · ` +
     `${mm.grade_pct != null ? formatGrade(mm.grade_pct).replace(/^-/, '−') : '—'} grade · ` +
     PROFILE_PICKED_POINTS.toLowerCase();
 
@@ -312,7 +315,7 @@ function buildProfileExtras(
   // not read in centimetres beside metres (the panel's banded formatter).
   const lastChainage = stations[stations.length - 1].chainage * f;
   const stationsLine = stations
-    .map((s) => (verified ? formatLengthInBandOf(s.chainage * f, lastChainage, system) : formatLinear(s.chainage * f, system, verified)))
+    .map((s) => (verified ? formatLengthInBandOf(s.chainage * f, lastChainage, system, foot) : formatLinear(s.chainage * f, system, verified, foot)))
     .join(' · ');
 
   const signPrefix = (v: number): string => (v >= 0 ? '+' : '');
@@ -346,7 +349,7 @@ function buildProfileExtras(
   return {
     summary: summaryLine,
     stations: stationsLine,
-    stationInterval: `Station interval ${formatLinear(interval * f, system, verified)} (${stations.length} stations)`,
+    stationInterval: `Station interval ${formatLinear(interval * f, system, verified, foot)} (${stations.length} stations)`,
     slopeSummary: slopeLine,
     coverageCaveat: m.profileChartResidentOnly
       ? 'Resident-node analysis only: profile may refine as streaming loads.'

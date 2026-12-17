@@ -1,5 +1,5 @@
 /**
- * reportPdfOrientation.test.ts: the scan report prints on Letter or A4, in
+ * reportPdfOrientation.test.ts: the scan report prints on Letter, A4 or A3, in
  * portrait or landscape, with every line of text inside the margins and none
  * drawn over another, in each template and sheet theme.
  */
@@ -35,11 +35,11 @@ describe('scan report orientation', () => {
         expect(outsideMargins(boxes, { left: 44, right: 44, bottom: 12 })).toEqual([]);
         expect(overlappingText(boxes)).toEqual([]);
       });
-      for (const orientation of ['portrait', 'landscape'] as const) {
-        it(`${t.id} ${theme ?? 'classic'} lays out on A4 ${orientation} inside its margins with no text over other text`, async () => {
-          const { boxes, result } = await drawnBoxes(() => generateReport({ ...inputs(t.id, theme), paper: 'a4', orientation }));
+      for (const [paper, w, h] of [['a4', '595.28', '841.89'], ['a3', '841.89', '1190.55']] as const) for (const orientation of ['portrait', 'landscape'] as const) {
+        it(`${t.id} ${theme ?? 'classic'} lays out on ${paper.toUpperCase()} ${orientation} inside its margins with no text over other text`, async () => {
+          const { boxes, result } = await drawnBoxes(() => generateReport({ ...inputs(t.id, theme), paper, orientation }));
           expect(result.failedSections).toEqual([]);
-          const size = orientation === 'portrait' ? '595.28,841.89' : '841.89,595.28';
+          const size = orientation === 'portrait' ? `${w},${h}` : `${h},${w}`;
           expect(new Set((await pageSizes(await bytesOf(result.blob))).map(String))).toEqual(new Set([size]));
           expect(outsideMargins(boxes, { left: 44, right: 44, bottom: 12 })).toEqual([]);
           expect(overlappingText(boxes)).toEqual([]);

@@ -416,6 +416,7 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
     sourcesRead: section.sources.length,
     generatedAt,
     system: ports.measure().unitSystem,
+    ...(summary.profileFoot ? { foot: summary.profileFoot } : {}),
     ...(metresPerUnit === null ? {} : { unitToMetres: metresPerUnit }),
     ...(metresPerUnit !== null && crs?.linearUnit ? { unitName: crs.linearUnit } : {}),
     verticalUnitToMetres: frame.verticalUnitKnown ? frame.verticalUnitToMetres : null,

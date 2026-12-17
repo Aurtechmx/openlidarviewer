@@ -103,10 +103,10 @@ describe('the summary of a profile', () => {
     expect(s.profileNote).toBe('Between the picked points · horizontal 90.000 ft');
   });
 
-  it('gives a US survey foot scan its lengths in international feet, as the Summary Length does', async () => {
+  it('gives a US survey foot scan its lengths in US survey feet, as the Summary Length does', async () => {
     const s = await summaryOf({ unitToMetres: US_FT, units: 'imperial' });
-    expect(s.value).toBe('3D 90.449 ft  · Δh +9.000 ft  · 10.00%');
-    expect(s.profileNote).toBe('Between the picked points · horizontal 90.000 ft');
+    expect(s.value).toBe('3D 90.449 US ft  · Δh +9.000 US ft  · 10.00%');
+    expect(s.profileNote).toBe('Between the picked points · horizontal 90.000 US ft');
   });
 
   it('prints no unit it cannot confirm', async () => {

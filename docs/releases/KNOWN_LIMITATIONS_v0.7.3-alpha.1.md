@@ -207,19 +207,19 @@ vertical unit other than metre, foot or US survey foot refuses LAS conversion,
 as does such a horizontal unit in LAS 1.2. The contour DXF, contour SVG and map
 sheet label those coordinates as source units.
 
-On a scan in US survey feet, imperial readouts other than Height measurements,
-the volume base level and the profile chart, summary, station table, station
-CSV and PDF use the international foot. This includes the stations shown in
-the profile workbench and the profile returns CSV.
+On a scan in US survey feet, Height measurements, the volume base level and
+the profile's figures, stations and exports read in US survey feet. Other
+imperial readouts, such as distances, areas and volumes, use the international
+foot.
 
 ### Grid north
 
 The compass, hillshade and aspect azimuths, the profile sheet plan strip and the
-contour SVG and PNG are relative to grid north, up to about 3° from true north
-in a standard UTM zone and about 6° in the widened zones. The Measurements
-bearing gives true north only on a projected CRS with a projection definition
-in OLV; a local frame reads "(local axes)" and a geographic CRS shows no
-bearing.
+contour SVG and PNG arrow are relative to grid north, up to about 3° from true
+north in a standard UTM zone and about 6° in the widened zones. The contour SVG
+and PNG print the true-north angle, and the Measurements bearing gives true
+north, only on a projected CRS with a projection definition in OLV; a local
+frame reads "(local axes)" and a geographic CRS shows no bearing.
 
 ### Longitude and latitude exports
 
@@ -537,10 +537,9 @@ itself are in English, and a report sentence with no translation is written in
 English. A profile corridor above 400,000 returns is thinned. Classic sheets
 draw no measurements. Map sheet scales are rounded to two significant figures,
 so the scan can be up to a tenth smaller than the frame allows, and a scan with
-no known unit prints no ratio. The scan report prints on Letter or A4, not A3.
-Other sheet limits are in [usage.md](../usage.md#sheet-options). The
-reproduction pack's metrics match exactly only under the Node version in
-`.nvmrc`.
+no known unit prints no ratio. Other sheet limits are in
+[usage.md](../usage.md#sheet-options). The reproduction pack's metrics match
+exactly only under the Node version in `.nvmrc`.
 
 ### Ground points export
 

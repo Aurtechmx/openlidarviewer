@@ -80,6 +80,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 ## Changes you may notice
 
 - On a projected CRS with a projection definition in OLV, the Measurements distance bearing states true north at the segment, as in "042° grid · true N 1.29° W of grid", in the panel, the labels and the scan report.
+- The contour SVG and PNG print the angle of true north from grid north under the Grid N arrow, as in "true N 1.29° W of grid", on a placed map in a projected CRS with a projection definition in OLV.
 - The export language picker lists Spanish (Mexico), Portuguese (Brazil), French and German by their own names.
 - The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre, beside "Slovenia, wooded valley: GURS CLSS (2023)".
 - A point CSV export is followed by a `.provenance.txt` file with the source file, SHA-256, coordinate system and the selection it holds, as the XYZ export states in its header.
@@ -87,7 +88,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Observatory's run panel has a voxel edge field, 0.05 to 10 m, set before a run; an entry outside that range, zero, negative or not a number is rejected back to the default of 0.5 m, with a message. A run that is too fine for the step budget is still refused the same way, asking for a smaller area or a lower-density load.
 - A purely vertical measurement, with every point at one plan position, is written as a Point at that position: in a 2D measurement GeoJSON with its source heights in `elevations_source`, and in KML clamped to the ground with its source elevations in the description. A line that collapses to one position only when its coordinates are rounded is exported with no geometry and a stated reason.
 - Measurement, profile station, checkpoint results and session log CSVs start with a UTF-8 byte-order mark, so spreadsheet apps read accented names and symbols such as µ and ° as written.
-- The scan report (PDF) prints on Letter or A4, chosen beside its template on the Export tab, in portrait or landscape. The paper opens on Letter in the United States, Canada, Mexico and other Letter regions and on A4 elsewhere, the same rule as the map sheet.
+- The scan report (PDF) prints on Letter, A4 or A3, chosen beside its template on the Export tab, in portrait or landscape. The paper opens on Letter in the United States, Canada, Mexico and other Letter regions and on A4 elsewhere, the same rule as the map sheet.
 - A session file saves the sheet style (Light, Dark or Classic) and shows it again when opened, without changing the style remembered on the device.
 - Values under `lon` and `lat` columns that cannot be degrees load with a warning and are read as given, with no unit.
 - Auto-classify leaves Withheld points out of the ground surface, as Fill unclassified points does.
@@ -140,7 +141,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - A Light or Dark profile sheet whose corridor holds more than 400,000 returns states the drawn and accepted counts.
 - Save session leaves out an analysis history above 4 MB, which a session does not reopen, and the saved notice says so and names the scan.
 - On a scan whose heights are in US survey feet, an imperial Height measurement reads in US survey feet, labelled "US ft", on screen and in the scan report.
-- On a scan whose heights are in US survey feet, an imperial profile reads chainage, stations, elevations and summary figures in US survey feet, labelled "US ft", on screen, in the station CSV and in the PDF. The CSV columns end in `_usft`.
+- On a scan whose heights are in US survey feet, an imperial profile reads chainage, stations, elevations, summary figures and its headline in US survey feet, labelled "US ft", on screen, in the profile workbench, in the station and returns CSVs, in the PDF and in the scan report. The station CSV columns end in `_usft`.
 
 ## Known limits
 
