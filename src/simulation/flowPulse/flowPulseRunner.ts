@@ -36,22 +36,22 @@
  * Pure: no DOM, no three.js, no I/O, no clock of its own.
  */
 
-import { d8Flow, traceDownstream, type D8Result } from './d8Flow';
+import { d8FlowSteps, traceDownstream, type D8Result } from './d8Flow';
 import {
   catchmentOf,
   contributingAreaM2,
-  flowAccumulation,
+  flowAccumulationSteps,
   type AccumulationResult,
 } from './flowAccumulation';
 import {
   filledCells,
-  priorityFlood,
+  priorityFloodSteps,
   type FillEpsilon,
   type NoDataReading,
   type PriorityFloodResult,
 } from './priorityFlood';
-import { flowFieldDigest } from './flowFieldDigest';
-import { depressionInventory, type DepressionInventoryResult } from './depressionInventory';
+import { flowFieldDigestSteps } from './flowFieldDigest';
+import { depressionInventorySteps, type DepressionInventoryResult } from './depressionInventory';
 import { terrainDtmToFlowGrid, type HorizontalScale, type InterpolatedPolicy } from './dtmFlowGrid';
 import { basisLimitations, mayReportMetricArea } from '../simulationInputBasis';
 import { sealRunRecord, type FieldSimulationRunRecord } from '../simulationRunRecord';
@@ -59,6 +59,7 @@ import type { FlowGrid } from './flowTypes';
 import type { SimulationCoverage, SimulationInputBasis } from '../simulationInputBasis';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
 import { UNIT_FACTORS } from '../../units/units';
+import { runSteps, type Steps } from '../simulationSteps';
 
 /** Whether depressions are left as they are, or filled into a second surface. */
 export type FlowConditioning = 'raw' | 'priority-flood';
@@ -219,8 +220,11 @@ export interface FlowRunIdentity {
  * accumulate. Conditioning produces a second surface and routing reads that
  * one; the canonical DTM is never modified, so a raw run and a conditioned run
  * over the same terrain are two answers about one unchanged input.
+ *
+ * Runs in bounded steps (`simulationSteps.ts`); {@link runFlowPulse} runs
+ * them all at once.
  */
-export function runFlowPulse(
+export function* runFlowPulseSteps(
   dtm: DtmGrid | null,
   scale: HorizontalScale,
   params: FlowPulseParams,
@@ -238,7 +242,7 @@ export function runFlowPulse(
    * (storage withheld) for unresolved units.
    */
   verticalToMetres: number | null = verticalUnitLabel === 'm' ? 1 : verticalUnitLabel === 'ft' ? UNIT_FACTORS.M_PER_FT : null,
-): FlowPulseResult | FlowRefusal {
+): Steps<FlowPulseResult | FlowRefusal> {
   if (!dtm) {
     return {
       ok: false, code: 'NO_DTM',
@@ -282,19 +286,19 @@ export function runFlowPulse(
   // The conditioned surface is Float64 and D8 routes on it as it is; only the
   // field digest writes it at Float32, the DTM's own precision.
   const conditioned = params.conditioning === 'priority-flood'
-    ? priorityFlood(grid, { epsilon: params.fillEpsilon, noData: params.fillNoData })
+    ? (yield* priorityFloodSteps(grid, { epsilon: params.fillEpsilon, noData: params.fillNoData }))
     : null;
   const routingGrid: FlowGrid = conditioned ? { ...grid, z: conditioned.z } : grid;
   const filled = conditioned ? filledCells(grid, conditioned) : null;
 
-  const routed = d8Flow(routingGrid);
-  const accumulation = flowAccumulation(routingGrid, routed);
+  const routed = yield* d8FlowSteps(routingGrid);
+  const accumulation = yield* flowAccumulationSteps(routingGrid, routed);
   const areaResolved = mayReportMetricArea(basis);
   const area = contributingAreaM2(accumulation, routingGrid, areaResolved);
   // Always over the UNCONDITIONED grid: see depressionInventory.ts on why the
   // sink count and depression catalogue describe the raw terrain regardless
   // of which surface this run routed over.
-  const depressions = depressionInventory(grid, conditioned, filled, areaResolved, verticalUnitLabel === 'units' ? null : verticalToMetres);
+  const depressions = yield* depressionInventorySteps(grid, conditioned, filled, areaResolved, verticalUnitLabel === 'units' ? null : verticalToMetres);
 
   let maxUpstream = 0;
   for (const upstream of accumulation.upstreamCells) {
@@ -319,6 +323,9 @@ export function runFlowPulse(
   };
 
   const limitations = [...basisLimitations(basis), ...modelLimitations(params, summary, verticalUnitLabel)];
+  const fieldDigest = yield* flowFieldDigestSteps(routingGrid, routed, accumulation, conditioned);
+  // The record reads the input digest when it is sealed.
+  yield;
 
   const record = sealRunRecord({
     schemaVersion: 1,
@@ -352,7 +359,7 @@ export function runFlowPulse(
     // themselves, byte for byte, and only agrees when they do.
     result: {
       ...summary,
-      fieldDigest: flowFieldDigest(routingGrid, routed, accumulation, conditioned),
+      fieldDigest,
       // The §10.10 minimum output not already covered by `summary`: how many
       // distinct depressions were found, and the size/depth/outlet of the
       // largest one. The full per-depression list travels on the result
@@ -373,6 +380,11 @@ export function runFlowPulse(
     ok: true, grid: routingGrid, routed, accumulation, contributingAreaM2: area,
     conditioned, filled, depressions, basis, limitations, record, summary,
   };
+}
+
+/** {@link runFlowPulseSteps} run to the end at once. */
+export function runFlowPulse(...args: Parameters<typeof runFlowPulseSteps>): FlowPulseResult | FlowRefusal {
+  return runSteps(runFlowPulseSteps(...args));
 }
 
 /**

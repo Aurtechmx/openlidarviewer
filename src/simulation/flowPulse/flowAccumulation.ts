@@ -20,6 +20,7 @@
 
 import { CELL_NODATA } from './flowTypes';
 import type { D8Result } from './d8Flow';
+import { runSteps, SLICE_CELLS, type Steps } from '../simulationSteps';
 import type { FlowGrid } from './flowTypes';
 
 /**
@@ -40,6 +41,11 @@ export interface AccumulationResult {
 
 /** Accumulate `d8` over `grid`. */
 export function flowAccumulation(grid: FlowGrid, d8: D8Result): AccumulationResult {
+  return runSteps(flowAccumulationSteps(grid, d8));
+}
+
+/** {@link flowAccumulation} in bounded steps: one pause per {@link SLICE_CELLS} cells drained. */
+export function* flowAccumulationSteps(grid: FlowGrid, d8: D8Result): Steps<AccumulationResult> {
   const { receiver, status } = d8;
   const n = grid.cols * grid.rows;
   const upstream = new Uint32Array(n);
@@ -62,13 +68,20 @@ export function flowAccumulation(grid: FlowGrid, d8: D8Result): AccumulationResu
   }
 
   let drained = 0;
-  for (let head = 0; head < queue.length; head++) {
-    const i = queue[head];
-    drained++;
-    const r = receiver[i];
-    if (r < 0) continue;
-    upstream[r] += upstream[i];
-    if (--donors[r] === 0) queue.push(r);
+  let head = 0;
+  const drainSlice = (): void => {
+    for (const stop = head + SLICE_CELLS; head < queue.length && head < stop; head++) {
+      const i = queue[head];
+      drained++;
+      const r = receiver[i];
+      if (r < 0) continue;
+      upstream[r] += upstream[i];
+      if (--donors[r] === 0) queue.push(r);
+    }
+  };
+  while (head < queue.length) {
+    drainSlice();
+    yield;
   }
 
   return { upstreamCells: upstream, drainedCells: drained, unresolvedCells: valid - drained };

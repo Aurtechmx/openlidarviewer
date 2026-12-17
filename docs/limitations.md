@@ -415,8 +415,11 @@ or the coordinate system change. Flow Pulse and Terrain Access
 refuse tracing and export on a stale result. Their overlays are hidden while
 the result is stale, and removed when the scan closes, the coordinate system
 changes, classes the run read are edited, or a new result lands. Without a background worker they run on the page
-thread with no Cancel, and a large grid can freeze the page. Neither has been
-benchmarked on a phone or tablet.
+in short steps, and Cancel stops the run and keeps the result from before.
+Reading the terrain digest when a run is recorded, and the ruggedness pass of
+Terrain Access, each run as one step, which on a grid of several million cells
+can hold the page for about half a second. Neither has been benchmarked on a
+phone or tablet.
 
 Sun shading is a display aid for loaded scans with a readable height unit, not
 in degrees. It exaggerates relief and gets coarser on very large scans.

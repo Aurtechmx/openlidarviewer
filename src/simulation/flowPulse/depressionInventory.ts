@@ -57,7 +57,8 @@
  */
 
 import { CELL_SINK, D8_NEIGHBOURS, type FlowGrid } from './flowTypes';
-import { d8Flow } from './d8Flow';
+import { d8FlowSteps } from './d8Flow';
+import { runSteps, SLICE_CELLS, type Steps } from '../simulationSteps';
 import type { PriorityFloodResult } from './priorityFlood';
 
 /** Why a depression's storage is empty. */
@@ -146,18 +147,23 @@ const EMPTY: readonly DepressionEntry[] = Object.freeze([]);
  * `verticalToMetres` converts the grid's heights to metres for the storage
  * figure; null (the default) leaves storage empty rather than assume metres.
  */
-export function depressionInventory(
+export function depressionInventory(...args: Parameters<typeof depressionInventorySteps>): DepressionInventoryResult {
+  return runSteps(depressionInventorySteps(...args));
+}
+
+/** {@link depressionInventory} in bounded steps. */
+export function* depressionInventorySteps(
   rawGrid: FlowGrid,
   conditioned: PriorityFloodResult | null,
   filled: Uint8Array | null,
   areaResolved: boolean,
   verticalToMetres: number | null = null,
-): DepressionInventoryResult {
+): Steps<DepressionInventoryResult> {
   const { cols, rows, valid, z } = rawGrid;
   const n = cols * rows;
   const cellAreaM2 = rawGrid.cellMetresX * rawGrid.cellMetresY;
 
-  const routed = d8Flow(rawGrid);
+  const routed = yield* d8FlowSteps(rawGrid);
   const sinkCount = routed.sinkCount;
 
   if (!conditioned || !filled) {
@@ -192,29 +198,35 @@ export function depressionInventory(
   // split into separate depressions on a technicality of connectivity.
   const label = new Int32Array(n).fill(-1);
   const components: number[][] = [];
-  for (let start = 0; start < n; start++) {
-    if (filled[start] !== 1 || label[start] !== -1) continue;
-    const id = components.length;
-    const members: number[] = [];
-    const stack = [start];
-    label[start] = id;
-    while (stack.length > 0) {
-      const c = stack.pop() as number;
-      members.push(c);
-      const col = c % cols;
-      const row = (c - col) / cols;
-      for (const [dx, dy] of D8_NEIGHBOURS) {
-        const nc = col + dx;
-        const nr = row + dy;
-        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
-        const nb = nr * cols + nc;
-        if (filled[nb] === 1 && label[nb] === -1) {
-          label[nb] = id;
-          stack.push(nb);
+  const labelFrom = (from: number, to: number): void => {
+    for (let start = from; start < to; start++) {
+      if (filled[start] !== 1 || label[start] !== -1) continue;
+      const id = components.length;
+      const members: number[] = [];
+      const stack = [start];
+      label[start] = id;
+      while (stack.length > 0) {
+        const c = stack.pop() as number;
+        members.push(c);
+        const col = c % cols;
+        const row = (c - col) / cols;
+        for (const [dx, dy] of D8_NEIGHBOURS) {
+          const nc = col + dx;
+          const nr = row + dy;
+          if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+          const nb = nr * cols + nc;
+          if (filled[nb] === 1 && label[nb] === -1) {
+            label[nb] = id;
+            stack.push(nb);
+          }
         }
       }
+      components.push(members);
     }
-    components.push(members);
+  };
+  for (let start = 0; start < n; start += SLICE_CELLS) {
+    labelFrom(start, Math.min(n, start + SLICE_CELLS));
+    yield;
   }
 
   const vertical = verticalToMetres != null && Number.isFinite(verticalToMetres) && verticalToMetres > 0 ? verticalToMetres : null;
@@ -224,34 +236,42 @@ export function depressionInventory(
   interface Raw { cells: number; maxFillDepth: number; depthSum: number; outletElevation: number | null; seedCell: number }
   let filledCellCount = 0;
   const raw: Raw[] = [];
-  for (const members of components) {
-    filledCellCount += members.length;
-    let maxFillDepth = 0;
-    let depthSum = 0;
-    let outletElevation: number | null = null;
-    let seedCell = members[0];
-    for (const c of members) {
-      if (c < seedCell) seedCell = c;
-      const depth = conditioned.spillLevel[c] - z[c];
-      if (depth > maxFillDepth) maxFillDepth = depth;
-      if (depth > 0) depthSum += depth;
+  let next = 0;
+  const measureSlice = (): void => {
+    for (const stop = filledCellCount + SLICE_CELLS; next < components.length && filledCellCount < stop; next++) {
+      const members = components[next];
+      filledCellCount += members.length;
+      let maxFillDepth = 0;
+      let depthSum = 0;
+      let outletElevation: number | null = null;
+      let seedCell = members[0];
+      for (const c of members) {
+        if (c < seedCell) seedCell = c;
+        const depth = conditioned.spillLevel[c] - z[c];
+        if (depth > maxFillDepth) maxFillDepth = depth;
+        if (depth > 0) depthSum += depth;
 
-      const col = c % cols;
-      const row = (c - col) / cols;
-      for (const [dx, dy] of D8_NEIGHBOURS) {
-        const nc = col + dx;
-        const nr = row + dy;
-        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
-        const nb = nr * cols + nc;
-        // A neighbour outside this depression, with an elevation: either
-        // NoData (excluded) or another depression entirely (excluded, since
-        // its own rim is measured from ITS neighbours, not this one's).
-        if (valid[nb] !== 1 || filled[nb] === 1) continue;
-        const rim = z[nb];
-        if (outletElevation === null || rim < outletElevation) outletElevation = rim;
+        const col = c % cols;
+        const row = (c - col) / cols;
+        for (const [dx, dy] of D8_NEIGHBOURS) {
+          const nc = col + dx;
+          const nr = row + dy;
+          if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+          const nb = nr * cols + nc;
+          // A neighbour outside this depression, with an elevation: either
+          // NoData (excluded) or another depression entirely (excluded, since
+          // its own rim is measured from ITS neighbours, not this one's).
+          if (valid[nb] !== 1 || filled[nb] === 1) continue;
+          const rim = z[nb];
+          if (outletElevation === null || rim < outletElevation) outletElevation = rim;
+        }
       }
+      raw.push({ cells: members.length, maxFillDepth, depthSum, outletElevation, seedCell });
     }
-    raw.push({ cells: members.length, maxFillDepth, depthSum, outletElevation, seedCell });
+  };
+  while (next < components.length) {
+    measureSlice();
+    yield;
   }
 
   raw.sort((a, b) => (b.cells - a.cells) || (a.seedCell - b.seedCell));

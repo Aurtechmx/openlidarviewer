@@ -25,17 +25,18 @@
  */
 
 import {
-  buildTraversabilityMap, DERIVATIVE_CAUSE_BOUNDARY, DERIVATIVE_CAUSE_HOLE,
+  buildTraversabilityMapSteps, DERIVATIVE_CAUSE_BOUNDARY, DERIVATIVE_CAUSE_HOLE,
   type CostWeights, type NodeEligibility, type TerrainAccessFeatures, type TraversabilityMapCell,
 } from './traversabilityCost';
 import { terrainAccessPreparationDigest } from './terrainAccessInputDigest';
 import { derivativeEstimateGridStatement } from './terrainAccessExplain';
-import { prepareTerrainAccessRun, type TerrainAccessPrepareParams } from './terrainAccessPrepare';
+import { prepareTerrainAccessRunSteps, type TerrainAccessPrepareParams } from './terrainAccessPrepare';
 import { resolveEvidenceGapPolicy, type TerrainAccessGrid, type TerrainAccessProfile } from './terrainAccessTypes';
 import { basisLimitations, type SimulationInputBasis } from '../simulationInputBasis';
 import type { HorizontalScale } from './dtmTerrainAccessGrid';
 import type { TerrainAccessRefusal, TerrainAccessRefusalCode } from './terrainAccessRunner';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
+import { runSteps, type Steps } from '../simulationSteps';
 
 /** Preview needs exactly what the shared preparation takes. */
 export type TerrainAccessPreviewParams = TerrainAccessPrepareParams;
@@ -67,17 +68,22 @@ export type TerrainAccessPreviewRefusalCode = Extract<
   | 'OBSTRUCTION_EVIDENCE_UNAVAILABLE' | 'SURFACE_MISALIGNED' | 'SURFACE_STALE' | 'INVALID_ROI' | 'INVALID_GRID'
 >;
 
-export function prepareTerrainAccessPreview(
+export function prepareTerrainAccessPreview(...args: Parameters<typeof prepareTerrainAccessPreviewSteps>): TerrainAccessPreview | TerrainAccessRefusal {
+  return runSteps(prepareTerrainAccessPreviewSteps(...args));
+}
+
+/** {@link prepareTerrainAccessPreview} in bounded steps. */
+export function* prepareTerrainAccessPreviewSteps(
   dtm: DtmGrid | null,
   scale: HorizontalScale,
   profile: TerrainAccessProfile,
   params: TerrainAccessPreviewParams,
-): TerrainAccessPreview | TerrainAccessRefusal {
-  const prepared = prepareTerrainAccessRun(dtm, scale, profile, params);
+): Steps<TerrainAccessPreview | TerrainAccessRefusal> {
+  const prepared = yield* prepareTerrainAccessRunSteps(dtm, scale, profile, params);
   if (!prepared.ok) return prepared;
   const { grid, features, eligibility, basis, gridWarnings, weights } = prepared;
 
-  const map = buildTraversabilityMap(grid, features, eligibility, profile, weights);
+  const map = yield* buildTraversabilityMapSteps(grid, features, eligibility, profile, weights);
 
   return {
     ok: true,

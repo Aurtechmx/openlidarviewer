@@ -41,6 +41,7 @@ import {
   type FlowCellStatus,
   type FlowGrid,
 } from './flowTypes';
+import { rowsPerSlice, runSteps, type Steps } from '../simulationSteps';
 
 /** A routed grid: where each cell sends its flow, and why. */
 export interface D8Result {
@@ -62,6 +63,11 @@ export interface D8Result {
  * the same arithmetic it used to build the grid.
  */
 export function d8Flow(grid: FlowGrid): D8Result {
+  return runSteps(d8FlowSteps(grid));
+}
+
+/** {@link d8Flow} in bounded steps, one band of rows each. */
+export function* d8FlowSteps(grid: FlowGrid): Steps<D8Result> {
   assertFlowGrid(grid);
   const { z, valid, cols, rows, cellMetresX, cellMetresY } = grid;
   const n = cols * rows;
@@ -80,57 +86,64 @@ export function d8Flow(grid: FlowGrid): D8Result {
   let flatCount = 0;
   let outletCount = 0;
 
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const here = row * cols + col;
-      if (valid[here] !== 1) {
-        status[here] = CELL_NODATA;
-        continue;
-      }
-
-      const zHere = z[here];
-      let bestGradient = 0;
-      let bestDir = -1;
-      let bestCell = -1;
-      let sawEqual = false;
-      let sawEdge = false;
-
-      for (let d = 0; d < D8_NEIGHBOURS.length; d++) {
-        const [dx, dy] = D8_NEIGHBOURS[d];
-        const nc = col + dx;
-        const nr = row + dy;
-        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) { sawEdge = true; continue; }
-        const there = nr * cols + nc;
-        if (valid[there] !== 1) { if (outside[there] === 1) sawEdge = true; continue; }
-
-        const drop = zHere - z[there];
-        if (drop === 0) { sawEqual = true; continue; }
-        if (drop < 0) continue;
-
-        // Strictly greater, so the fixed neighbour order breaks exact ties.
-        const gradient = drop / stepMetres[d];
-        if (gradient > bestGradient) {
-          bestGradient = gradient;
-          bestDir = d;
-          bestCell = there;
+  const routeRows = (from: number, to: number): void => {
+    for (let row = from; row < to; row++) {
+      for (let col = 0; col < cols; col++) {
+        const here = row * cols + col;
+        if (valid[here] !== 1) {
+          status[here] = CELL_NODATA;
+          continue;
         }
-      }
 
-      if (bestDir >= 0) {
-        receiver[here] = bestCell;
-        direction[here] = bestDir;
-        status[here] = CELL_ROUTED;
-        continue;
-      }
+        const zHere = z[here];
+        let bestGradient = 0;
+        let bestDir = -1;
+        let bestCell = -1;
+        let sawEqual = false;
+        let sawEdge = false;
 
-      // Nowhere lower to go. An edge cell with no lower neighbour still
-      // drains off the mapped surface, which is an outlet rather than a pit:
-      // calling it a sink would invent a depression at every grid boundary.
-      if (sawEdge) { status[here] = CELL_OUTLET; outletCount++; continue; }
-      if (sawEqual) { status[here] = CELL_FLAT; flatCount++; continue; }
-      status[here] = CELL_SINK;
-      sinkCount++;
+        for (let d = 0; d < D8_NEIGHBOURS.length; d++) {
+          const [dx, dy] = D8_NEIGHBOURS[d];
+          const nc = col + dx;
+          const nr = row + dy;
+          if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) { sawEdge = true; continue; }
+          const there = nr * cols + nc;
+          if (valid[there] !== 1) { if (outside[there] === 1) sawEdge = true; continue; }
+
+          const drop = zHere - z[there];
+          if (drop === 0) { sawEqual = true; continue; }
+          if (drop < 0) continue;
+
+          // Strictly greater, so the fixed neighbour order breaks exact ties.
+          const gradient = drop / stepMetres[d];
+          if (gradient > bestGradient) {
+            bestGradient = gradient;
+            bestDir = d;
+            bestCell = there;
+          }
+        }
+
+        if (bestDir >= 0) {
+          receiver[here] = bestCell;
+          direction[here] = bestDir;
+          status[here] = CELL_ROUTED;
+          continue;
+        }
+
+        // Nowhere lower to go. An edge cell with no lower neighbour still
+        // drains off the mapped surface, which is an outlet rather than a pit:
+        // calling it a sink would invent a depression at every grid boundary.
+        if (sawEdge) { status[here] = CELL_OUTLET; outletCount++; continue; }
+        if (sawEqual) { status[here] = CELL_FLAT; flatCount++; continue; }
+        status[here] = CELL_SINK;
+        sinkCount++;
+      }
     }
+  };
+  const band = rowsPerSlice(cols);
+  for (let row = 0; row < rows; row += band) {
+    routeRows(row, Math.min(rows, row + band));
+    yield;
   }
 
   return { receiver, direction, status, sinkCount, flatCount, outletCount };

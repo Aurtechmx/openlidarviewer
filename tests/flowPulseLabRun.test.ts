@@ -172,6 +172,25 @@ describe('a Flow Pulse run in the lab', () => {
       vi.stubGlobal('Worker', FakeFieldWorker);
     }
   });
+
+  it('with no Worker the run on the page keeps its Cancel, and a cancel leaves no result', async () => {
+    vi.stubGlobal('Worker', undefined);
+    try {
+      const { root, close } = open();
+      const cancel = root.find('olv-flow-run-cancel') as RecordingEl & { hidden?: boolean };
+      expect(root.find('olv-flow-run-status')!.textContent).toBe(lab.FLOW_RUN_STATUS['on-page']);
+      expect(cancel.hidden).not.toBe(true);
+      press(cancel);
+      await settle();
+      expect(root.find('olv-flow-run-note')!.textContent).toBe(lab.FLOW_RUN_CANCELLED_FIRST);
+      expect(root.hasClass('olv-flow-busy')).toBe(false);
+      expect(root.hasClass('olv-flow-result-grid')).toBe(false);
+      expect(labRun('flow-pulse')).toBeNull();
+      close();
+    } finally {
+      vi.stubGlobal('Worker', FakeFieldWorker);
+    }
+  });
 });
 
 const { fakeHost } = await import('./helpers/sceneOverlayHost');

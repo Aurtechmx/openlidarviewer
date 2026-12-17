@@ -18,7 +18,8 @@ import { creditText, sourceCreditsOf } from '../model/sourceCredit';
 import { ownerIdsOf, ownershipOf } from './measurementOwnership';
 import { corridorBlocks } from './groundCompareIndex';
 import { CorridorChunks, readStreamedCorridor, streamRefusal, StreamedReadError } from './groundCompareStream';
-import { beginReturnsSection, coordinateMatchesRow, frameKey, openLayers, pauser, type ProfileReturnsPorts, type ProfileReturnsSnapshot } from './profileReturnsExport';
+import { beginReturnsSection, coordinateMatchesRow, frameKey, openLayers, type ProfileReturnsPorts, type ProfileReturnsSnapshot } from './profileReturnsExport';
+import { pauser } from './pagePause';
 
 import type { GroundComparison } from '../render/measure/groundComparisonDisplay';
 import type { GroundComparisonRequest, GroundComparisonTraces } from '../terrain/ground/groundMethodComparison';
