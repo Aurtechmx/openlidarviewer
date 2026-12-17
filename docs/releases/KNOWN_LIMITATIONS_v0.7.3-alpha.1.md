@@ -13,7 +13,8 @@ The refusals and caps of each file format are listed in
 ### Withheld points and flags
 
 Terrain analysis, volumes, profiles, point density, elevation comparison,
-feature extraction and Compare ground methods leave Withheld points out.
+feature extraction, Compare ground methods and the reference plane's Use scan
+minimum leave Withheld points out.
 Auto-classify and Fill unclassified points leave them out of the ground surface
 and still give them a class. Registration, measurement, the health check and the Process Studio spacing probe read them
 like any other return, so the two groups of tools read different point sets.
@@ -321,7 +322,9 @@ decimals, and a nonzero value below 0.0005 keeps three significant digits.
 
 The reference plane is a drawing, not a surface, and nothing snaps to it. A
 three-point plane takes each pick's noise into its tilt. "Use scan minimum"
-takes the lowest bounding-box corner, often noise, or a stream header's minimum.
+leaves out only points classed as noise or flagged Withheld, so an unclassified
+stray return can still set it. On a streamed scan it sets nothing; pick a point
+or type the elevation.
 Far lines in a low view fade out, and the grid stops at 100 major lines either
 side of the centre. The plane is not drawn when the open layers share no datum,
 including a mounted multi-tile project, and it is kept only in a saved session.

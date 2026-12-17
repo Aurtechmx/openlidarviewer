@@ -89,7 +89,7 @@ const ORIENTATION_TEXT: Record<Exclude<WorkplaneOrientationSetting, 'three-point
 const SOURCE_TEXT: Record<WorkplaneElevationSource, string> = {
   typed: 'typed',
   picked: 'picked point',
-  'scan-minimum': 'lowest point in the scan, not ground',
+  'scan-minimum': 'lowest loaded point, noise and Withheld left out, not ground',
   plane: 'on the picked plane',
 };
 

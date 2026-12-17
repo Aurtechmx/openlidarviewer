@@ -4,6 +4,7 @@ import { createWorkplaneController, type WorkplaneCanvas, type WorkplaneViewer, 
 import { WorkplaneOverlay } from '../src/render/workplane/WorkplaneOverlay';
 import { spatialContextFrom } from '../src/geo/SpatialContext';
 import { isLightColour } from '../src/app/workplaneMount';
+import type { PointCloud } from '../src/model/PointCloud';
 
 /** A scene host that records membership, as `derivedLayerHost()` would. */
 function fakeHost() {
@@ -25,7 +26,7 @@ function fakeCanvas(): WorkplaneCanvas & { fire(type: 'pointerdown' | 'pointerup
 }
 
 interface Harness {
-  readonly viewer: WorkplaneViewer & { frame(): void; picks: Array<{ x: number; y: number; z: number } | null>; ortho: boolean };
+  readonly viewer: WorkplaneViewer & { frame(): void; cloud: { positions: Float32Array; classification: Uint8Array; classificationFlags?: Uint8Array }; picks: Array<{ x: number; y: number; z: number } | null>; ortho: boolean };
   readonly canvas: ReturnType<typeof fakeCanvas>;
   readonly host: ReturnType<typeof fakeHost>;
   readonly views: WorkplaneView[];
@@ -45,7 +46,12 @@ function harness(opts: { datum?: [number, number, number]; datumResolved?: boole
     derivedLayerHost: () => host,
     onDrawnFrame: (l: () => void) => { frameListeners.add(l); return () => frameListeners.delete(l); },
     pickPoint: () => viewer.picks.shift() ?? null,
-    mergedVisibleBounds: () => [0, 0, -2.5, 60, 60, 40],
+    mergedVisibleBounds: () => [0, 0, -9, 60, 60, 40],
+    // The bounds reach -9 through one class 7 noise point; the lowest kept point is -2.5.
+    cloud: { positions: Float32Array.from([0, 0, -9, 10, 10, -2.5, 60, 60, 40]), classification: Uint8Array.from([7, 2, 1]), classificationFlags: undefined as Uint8Array | undefined },
+    isCloudVisible: () => true,
+    getCloud: () => viewer.cloud as unknown as PointCloud,
+    layerProjectOffset: () => null,
     measure: { worldUp: [0, 0, 1], datumResolved: opts.datumResolved ?? true },
     clouds: () => ['scan'],
     hasStreamingCloud: false,
@@ -92,9 +98,10 @@ describe('reference plane controller', () => {
     h.controller.useScanMinimum();
     const v = h.controller.view();
     expect(v.drawn).toBe(true);
-    // The lowest point over every visible layer: scene minimum -2.5 plus the datum's 1000.
+    // The lowest kept point over every visible layer: scene -2.5 plus the datum's 1000.
     expect(v.settings.elevation).toBe(997.5);
-    expect(v.readout.join('\n')).toMatch(/Elevation: 997\.500\u00a0m \(lowest point in the scan, not ground\)/);
+    expect(v.status).toBe('Elevation set to the scan minimum, leaving out 1 noise or Withheld points.');
+    expect(v.readout.join('\n')).toMatch(/Elevation: 997\.500\u00a0m \(lowest loaded point, noise and Withheld left out, not ground\)/);
     expect(v.readout.join('\n')).toMatch(/Grid \d/);
     expect(h.host.objects.size).toBe(1);
     expect(v.liveResources).toBeGreaterThan(0);
@@ -417,6 +424,9 @@ describe('a layer still placed in the project frame (tile B after closing tile A
       onDrawnFrame: () => () => {},
       pickPoint: () => null,
       mergedVisibleBounds: () => sceneBounds,
+      isCloudVisible: () => true,
+      getCloud: () => ({ positions: Float32Array.from([...sceneBounds.slice(0, 3), ...sceneBounds.slice(3, 6)]) }) as unknown as PointCloud,
+      layerProjectOffset: () => null,
       measure: { worldUp: [0, 0, 1], datumResolved: true }, // one layer left: its origin is unanimous
       clouds: () => ['B'],
       hasStreamingCloud: false,
@@ -475,6 +485,24 @@ describe('more refusals', () => {
     click(h);
     expect(h.controller.view().status).toMatch(/out of range/);
     expect(h.controller.view().settings.points).toBeNull();
+  });
+
+  it('with every loaded point left out as noise or Withheld it sets nothing, and says why', () => {
+    const h = harness();
+    h.viewer.cloud.classification = Uint8Array.from([7, 18, 7]);
+    h.controller.setEnabled(true);
+    h.controller.useScanMinimum();
+    expect(h.controller.view().status).toBe('No loaded point is left once noise and Withheld points are left out.');
+    expect(h.controller.view().settings.elevation).toBeNull();
+  });
+
+  it('on a streamed scan it sets nothing and says to pick or type', () => {
+    const h = harness();
+    (h.viewer as unknown as { hasStreamingCloud: boolean }).hasStreamingCloud = true;
+    h.controller.setEnabled(true);
+    h.controller.useScanMinimum();
+    expect(h.controller.view().status).toBe('A streamed scan is read in parts, so it has no loaded minimum. Pick a ground point or type the elevation.');
+    expect(h.controller.view().settings.elevation).toBeNull();
   });
 
   it('a scan minimum out of range is refused', () => {

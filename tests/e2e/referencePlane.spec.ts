@@ -63,7 +63,7 @@ test('reference plane: toggle, readout, projections, three-point plane, release'
   // Scan minimum: drawn, labelled as not ground, Y-up axis names, source units.
   await body.getByRole('button', { name: 'Use scan minimum' }).click();
   await expect(body).toHaveAttribute('data-drawn', 'true');
-  await expect(readout).toContainText('lowest point in the scan, not ground');
+  await expect(readout).toContainText('lowest loaded point, noise and Withheld left out, not ground');
   await expect(readout).toContainText('Orientation: Horizontal');
   await expect(readout).toContainText(/Origin: X 0\.000 units, Z 0\.000 units/);
   await expect(readout).toContainText(/Grid [\d.]+ units, minor/);

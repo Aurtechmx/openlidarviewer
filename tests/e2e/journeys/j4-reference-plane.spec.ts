@@ -84,23 +84,18 @@ test('P2: scan-minimum plane states its sources and units and changes no number'
     await expect(body.locator('.olv-refplane-honesty')).toHaveText('Reference plane, not measured terrain.');
     await expect(readout).toContainText('Orientation: Horizontal');
     await expect(readout).toContainText(/Origin: X [\d.-]+\sm, Y [\d.-]+\sm/);
-    const minZ = Math.min(...Array.from({ length: survey.count }, (_, k) => {
-      const i = Math.floor(k / 30);
-      const jj = k % 30;
-      let z = 1500 + 0.1 * i + 0.05 * jj;
-      if (k % 37 === 0) z -= 8;
-      else if (k % 41 === 0) z += 30;
-      return z;
-    }));
-    // The lowest point here is a class 7 noise return, eight metres under the
-    // ground: the readout must call it the lowest point, not ground.
-    await expect(readout).toContainText('lowest point in the scan, not ground');
+    // Every 37th point is a class 7 noise return eight metres under the ground
+    // and every 41st a class 18 return above it; both are left out, so the
+    // plane sits on the lowest ground point and the readout says so.
+    const kept = Array.from({ length: survey.count }, (_, k) => k).filter((k) => k % 37 !== 0 && k % 41 !== 0);
+    const minZ = Math.min(...kept.map((k) => 1500 + 0.1 * Math.floor(k / 30) + 0.05 * (k % 30)));
+    await expect(readout).toContainText('lowest loaded point, noise and Withheld left out, not ground');
     const text = await readout.innerText();
     const elev = text.match(/Elevation: (-?[\d.]+)/);
     expect(elev, `readout: ${text}`).not.toBeNull();
     // The elevation a surveyor reads is the file's own height, to the millimetre.
     const shown = Number(elev![1]);
-    expect(Math.abs(shown - minZ), `elevation shown ${shown}, scan minimum in the file ${minZ}`).toBeLessThan(0.0015);
+    expect(Math.abs(shown - minZ), `elevation shown ${shown}, lowest kept point in the file ${minZ}`).toBeLessThan(0.0015);
     await expect(readout).toContainText(/Grid [\d.]+\sm/);
     // The file declares no vertical unit, so a metre elevation is borrowed
     // from the horizontal unit and must say so.
