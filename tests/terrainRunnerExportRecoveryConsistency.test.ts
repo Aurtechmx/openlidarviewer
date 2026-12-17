@@ -19,43 +19,11 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createTerrainAnalysisRunner } from '../src/app/terrainAnalysisRunner';
 import { clearTerrainCoreCache } from '../src/terrain/contour/terrainCoreCache';
 import { spatialContextFrom } from '../src/geo/SpatialContext';
-import { writeLas } from '../src/convert/writeLas';
-import type { GlobalPoints } from '../src/convert/globalPoints';
+import { buildLasFile, smallPlane } from './helpers/withheldPlaneLas';
 import type { Viewer } from '../src/render/Viewer';
 import type { AnalysePanel } from '../src/ui/AnalysePanel';
 import type { CrsService } from '../src/geo/CrsService';
 import type { AnalyseContoursResult } from '../src/terrain/contour/analyseContours';
-
-const WITHHELD_FLAG = 0b0100;
-
-function smallPlane(): Float32Array {
-  const pts: number[] = [];
-  for (let x = 0; x < 10; x += 0.5) {
-    for (let y = 0; y < 10; y += 0.5) pts.push(x, y, 0.02 * x + 0.01 * y);
-  }
-  return Float32Array.from(pts);
-}
-
-function buildLasFile(name: string, n: number, withheldEvery: number): File {
-  const x = new Float64Array(n);
-  const y = new Float64Array(n);
-  const z = new Float64Array(n);
-  const classification = new Uint8Array(n).fill(2);
-  const classificationFlags = new Uint8Array(n);
-  let i = 0;
-  const side = Math.ceil(Math.sqrt(n));
-  for (let r = 0; r < side && i < n; r++) {
-    for (let c = 0; c < side && i < n; c++, i++) {
-      x[i] = c * 0.5;
-      y[i] = r * 0.5;
-      z[i] = 0.02 * (c * 0.5) + 0.01 * (r * 0.5);
-      if (i % withheldEvery === 0) classificationFlags[i] = WITHHELD_FLAG;
-    }
-  }
-  const g: GlobalPoints = { count: n, x, y, z, classification, classificationFlags };
-  const bytes = writeLas(g);
-  return new File([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], name);
-}
 
 function harness(opts: { getActiveId: () => string | null; getRecoverySource?: (id: string) => File | null }) {
   const updates: AnalyseContoursResult[] = [];

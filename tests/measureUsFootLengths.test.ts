@@ -10,6 +10,7 @@ import { breakdownParts } from '../src/ui/measureBreakdownRow';
 import { formatChainResult } from '../src/render/measure/measurementChains';
 import { formatAngle, formatGrade, formatLengthInBandOf } from '../src/render/measure/format';
 import { installFakeDom } from './support/measurePanelDom';
+import { imperialMeasureController } from './helpers/imperialMeasureController';
 
 beforeAll(() => installFakeDom({ ns: true }));
 
@@ -55,26 +56,17 @@ describe('panel lines in the US survey foot', () => {
   });
 
   it('reads the controller distance, area and summary foot from both axes', async () => {
-    const { MeasureController } = await import('../src/render/measure/MeasureController');
-    const make = (h: number, v: number) => {
-      const c = new MeasureController({
-        onExit: () => {}, getPickRay: () => null, getPointAt: () => null,
-      } as unknown as ConstructorParameters<typeof MeasureController>[0]);
-      c.setContext({ worldUp: [0, 0, 1], origin: null });
-      c.setCrsKnown(true);
-      c.setUnitToMetres(h);
-      c.setVerticalUnitToMetres(v);
-      c.setUnitSystem('imperial');
-      return c as unknown as { _headlineText(m: unknown): string; _lengthFoot(): string };
-    };
+    type C = { _headlineText(m: unknown): string; _lengthFoot(): string };
+    const make = (h: number, v: number) => imperialMeasureController<C>(h, { vertical: v });
     const d = { id: 'd', kind: 'distance', points: [[0, 0, 0], [7000, 0, 0]] };
     const a = { id: 'a', kind: 'area', points: [[0, 0, 0], [10, 0, 0], [10, 10, 0], [0, 10, 0]] };
-    expect(make(US_FT, US_FT)._headlineText(d)).toMatch(/^7000\.00 US ft/);
-    expect(make(US_FT, US_FT)._headlineText(a)).toBe('100.00 US ft²');
-    expect(make(US_FT, US_FT)._lengthFoot()).toBe('us');
+    const us = await make(US_FT, US_FT);
+    expect(us._headlineText(d)).toMatch(/^7000\.00 US ft/);
+    expect(us._headlineText(a)).toBe('100.00 US ft²');
+    expect(us._lengthFoot()).toBe('us');
     // Heights in another unit: the international foot.
-    expect(make(US_FT, 1)._lengthFoot()).toBe('intl');
-    expect(make(FT, FT)._headlineText(d)).toMatch(/^1\.3258 mi/);
+    expect((await make(US_FT, 1))._lengthFoot()).toBe('intl');
+    expect((await make(FT, FT))._headlineText(d)).toMatch(/^1\.3258 mi/);
   });
 });
 

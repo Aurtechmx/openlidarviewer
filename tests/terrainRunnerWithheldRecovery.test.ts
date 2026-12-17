@@ -21,8 +21,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createTerrainAnalysisRunner } from '../src/app/terrainAnalysisRunner';
 import { clearTerrainCoreCache } from '../src/terrain/contour/terrainCoreCache';
 import { spatialContextFrom } from '../src/geo/SpatialContext';
-import { writeLas } from '../src/convert/writeLas';
-import type { GlobalPoints } from '../src/convert/globalPoints';
+import { buildLasFile, smallPlane } from './helpers/withheldPlaneLas';
 import type { Viewer } from '../src/render/Viewer';
 import type { AnalysePanel } from '../src/ui/AnalysePanel';
 import type { CrsService } from '../src/geo/CrsService';
@@ -34,39 +33,6 @@ import { setTerrainCoreClientFactory } from '../src/terrain/worker/computeTerrai
 import { computeTerrainCore, type TerrainCoreParams } from '../src/terrain/contour/analyseContours';
 
 const gatherModule = await import('../src/terrain/ground/withheldAwareTerrainGather');
-
-const WITHHELD_FLAG = 0b0100;
-
-/** A small sloped plane: enough for a real core, cheap enough for a unit test. */
-function smallPlane(): Float32Array {
-  const pts: number[] = [];
-  for (let x = 0; x < 10; x += 0.5) {
-    for (let y = 0; y < 10; y += 0.5) pts.push(x, y, 0.02 * x + 0.01 * y);
-  }
-  return Float32Array.from(pts);
-}
-
-/** A synthetic LAS, built with the repo's own writer, with `withheldOf` of its points marked Withheld. */
-function buildLasFile(name: string, n: number, withheldEvery: number): File {
-  const x = new Float64Array(n);
-  const y = new Float64Array(n);
-  const z = new Float64Array(n);
-  const classification = new Uint8Array(n).fill(2);
-  const classificationFlags = new Uint8Array(n);
-  let i = 0;
-  const side = Math.ceil(Math.sqrt(n));
-  for (let r = 0; r < side && i < n; r++) {
-    for (let c = 0; c < side && i < n; c++, i++) {
-      x[i] = c * 0.5;
-      y[i] = r * 0.5;
-      z[i] = 0.02 * (c * 0.5) + 0.01 * (r * 0.5);
-      if (i % withheldEvery === 0) classificationFlags[i] = WITHHELD_FLAG;
-    }
-  }
-  const g: GlobalPoints = { count: n, x, y, z, classification, classificationFlags };
-  const bytes = writeLas(g);
-  return new File([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], name);
-}
 
 interface HarnessOpts {
   readonly getActiveId: () => string | null;
@@ -122,6 +88,14 @@ function harness(opts: HarnessOpts) {
 }
 
 const RECOVERED_STATUS_FRAGMENT = 'excluded from this surface';
+
+/** Runs the analysis once and returns what reached the panel, which is one result. */
+async function runOnce(opts: HarnessOpts) {
+  const { runner, updates, statuses } = harness(opts);
+  await runner.run();
+  expect(updates).toHaveLength(1);
+  return { dtm: updates[0].dtm, recovered: statuses.some((s) => s.includes(RECOVERED_STATUS_FRAGMENT)) };
+}
 
 describe('the real path: a synthetic over-budget LAS with Withheld points', () => {
   let warnSpy: ReturnType<typeof vi.spyOn>;
@@ -186,29 +160,17 @@ describe('a voxel-reduced cloud with flags', () => {
     clearTerrainCoreCache();
   });
 
+  const source = () => buildLasFile('big.las', 400, 5);
+
   it('still reads the original file, because its points are centroids', async () => {
-    const file = buildLasFile('big.las', 400, 5);
-    const { runner, updates, statuses } = harness({
-      getActiveId: () => 'scan-1',
-      getRecoverySource: () => file,
-      displayFlagged: true,
-      voxelReduced: true,
-    });
-    await runner.run();
-    expect(updates).toHaveLength(1);
-    expect(updates[0].dtm.withheldExcluded).toBe(true);
-    expect(statuses.some((s) => s.includes(RECOVERED_STATUS_FRAGMENT))).toBe(true);
+    const run = await runOnce({ getActiveId: () => 'scan-1', getRecoverySource: source, displayFlagged: true, voxelReduced: true });
+    expect(run.dtm.withheldExcluded).toBe(true);
+    expect(run.recovered).toBe(true);
   }, 120_000);
 
   it('a whole cloud whose gather read flags is not read again', async () => {
     const spy = vi.spyOn(gatherModule, 'gatherWithheldAwareTerrainCore');
-    const { runner, updates } = harness({
-      getActiveId: () => 'scan-1',
-      getRecoverySource: () => buildLasFile('big.las', 400, 5),
-      displayFlagged: true,
-    });
-    await runner.run();
-    expect(updates).toHaveLength(1);
+    await runOnce({ getActiveId: () => 'scan-1', getRecoverySource: source, displayFlagged: true });
     expect(spy).not.toHaveBeenCalled();
   }, 120_000);
 });
