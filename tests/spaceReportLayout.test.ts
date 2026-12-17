@@ -202,7 +202,7 @@ describe('buildSpaceReportContent: source-unit honesty', () => {
 
   it('a KNOWN foot CRS shows feet, converted to metres', () => {
     expect(unitsOf({ linearUnit: knownUnit(0.3048) })).toBe('feet (source) → metres');
-    expect(unitsOf({ linearUnit: knownUnit(1200 / 3937) })).toBe('feet (source) → metres');
+    expect(unitsOf({ linearUnit: knownUnit(1200 / 3937) })).toBe('US survey feet (source) → metres');
   });
 
   it('the legacy factor-of-1 path no longer asserts "metres (assumed)"', () => {

@@ -80,6 +80,7 @@ const EN = {
   unitsUnknown: 'source units (scale unverified: not asserted as metres)',
   unitsMetres: 'metres',
   unitsFeet: 'feet (source) → metres',
+  unitsUsFeet: 'US survey feet (source) → metres',
   unitsFactor: 'source units × {f} → metres',
 
   kSoftware: 'Software',
@@ -218,6 +219,7 @@ const ES: Catalog = {
   unitsUnknown: 'unidades de origen (escala sin verificar, no se afirma que sean metros)',
   unitsMetres: 'metros',
   unitsFeet: 'pies (origen) → metros',
+  unitsUsFeet: 'pies topográficos de EE. UU. (origen) → metros',
   unitsFactor: 'unidades de origen × {f} → metros',
 
   kSoftware: 'Software',
@@ -356,6 +358,7 @@ const PT: Catalog = {
   unitsUnknown: 'unidades de origem (escala não verificada, não se afirma que sejam metros)',
   unitsMetres: 'metros',
   unitsFeet: 'pés (origem) → metros',
+  unitsUsFeet: 'pés topográficos dos EUA (origem) → metros',
   unitsFactor: 'unidades de origem × {f} → metros',
 
   kSoftware: 'Software',
@@ -493,6 +496,7 @@ const FR: Catalog = {
   unitsUnknown: 'unités source (échelle non vérifiée, non affirmée en mètres)',
   unitsMetres: 'mètres',
   unitsFeet: 'pieds (source) → mètres',
+  unitsUsFeet: "pieds d'arpentage US (source) → mètres",
   unitsFactor: 'unités source × {f} → mètres',
 
   kSoftware: 'Logiciel',
@@ -630,6 +634,7 @@ const DE: Catalog = {
   unitsUnknown: 'Quelleinheiten (Maßstab nicht geprüft, nicht als Meter angegeben)',
   unitsMetres: 'Meter',
   unitsFeet: 'Fuß (Quelle) → Meter',
+  unitsUsFeet: 'US-Vermessungsfuß (Quelle) → Meter',
   unitsFactor: 'Quelleinheiten × {f} → Meter',
 
   kSoftware: 'Software',

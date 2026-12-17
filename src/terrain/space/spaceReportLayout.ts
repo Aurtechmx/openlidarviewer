@@ -23,9 +23,8 @@
 
 import type { SpaceMetrics, SpaceNote } from '../spaceMetrics';
 import {
-  metresToFeet,
-  sqMetresToSqFeet,
-  cubicMetresToCubicFeet,
+  type FootUnit,
+  footForScale,
   resolveLinearUnitScale,
   fineDecimals,
 } from '../spaceMetrics';
@@ -231,20 +230,24 @@ function magnitude(style: NumberStyle, v: number, maxDecimals: number): string {
   return d === 0 ? grouped(style, v) : fixed(style, v, d);
 }
 
-/** Metric branch: in English, the exact strings the report has always printed. */
-function metricFormat(w: ReportWords): UnitFormat {
+/**
+ * Metric branch: metres with feet beside them. The foot is the US survey foot
+ * on a scan in US survey feet, and the international foot otherwise.
+ */
+function metricFormat(w: ReportWords, ft: FootUnit): UnitFormat {
   const { m1, i0, fx, style } = w;
   const mag = (v: number, d: number): string => magnitude(style, v, d);
+  const k = ft.perMetre, u = ft.label;
   return {
     triple: (l, wd, h) =>
-      `${m1(l)} x ${m1(wd)} x ${m1(h)} m  (${fx(metresToFeet(l), 1)} x ` +
-      `${fx(metresToFeet(wd), 1)} x ${fx(metresToFeet(h), 1)} ft)`,
+      `${m1(l)} x ${m1(wd)} x ${m1(h)} m  (${fx(l * k, 1)} x ` +
+      `${fx(wd * k, 1)} x ${fx(h * k, 1)} ${u})`,
     tripleBare: (l, wd, h) => `${m1(l)} x ${m1(wd)} x ${m1(h)} m`,
-    len: (v) => (ok(v) ? `${fx(v, 1)} m (${fx(metresToFeet(v), 1)} ft)` : DASH),
-    area: (v) => (ok(v) ? `${i0(v)} m² (${i0(sqMetresToSqFeet(v))} ft²)` : DASH),
-    vol: (v) => (ok(v) ? `${i0(v)} m³ (${i0(cubicMetresToCubicFeet(v))} ft³)` : DASH),
-    areaFine: (v) => (ok(v) ? `${mag(v, 2)} m² (${mag(sqMetresToSqFeet(v), 1)} ft²)` : DASH),
-    volFine: (v) => (ok(v) ? `${mag(v, 2)} m³ (${mag(cubicMetresToCubicFeet(v), 1)} ft³)` : DASH),
+    len: (v) => (ok(v) ? `${fx(v, 1)} m (${fx(v * k, 1)} ${u})` : DASH),
+    area: (v) => (ok(v) ? `${i0(v)} m² (${i0(v * k * k)} ${u}²)` : DASH),
+    vol: (v) => (ok(v) ? `${i0(v)} m³ (${i0(v * k * k * k)} ${u}³)` : DASH),
+    areaFine: (v) => (ok(v) ? `${mag(v, 2)} m² (${mag(v * k * k, 1)} ${u}²)` : DASH),
+    volFine: (v) => (ok(v) ? `${mag(v, 2)} m³ (${mag(v * k * k * k, 1)} ${u}³)` : DASH),
     spacing: (v) => (ok(v) ? `${fx(v * 100, 1)} cm` : DASH),
     density: (v) => (ok(v) ? w.t('densityMetric', { v: fx(v, 1) }) : DASH),
   };
@@ -277,7 +280,7 @@ function sourceFormat(w: ReportWords): UnitFormat {
 }
 
 const unitFormat = (scale: LinearUnitScale, w: ReportWords): UnitFormat =>
-  scale.known ? metricFormat(w) : sourceFormat(w);
+  scale.known ? metricFormat(w, footForScale(scale)) : sourceFormat(w);
 
 function toIso(at: Date | string | null | undefined): string {
   if (at instanceof Date) return at.toISOString();
@@ -333,6 +336,7 @@ function unitsLabel(scale: LinearUnitScale, w: ReportWords): string {
   if (!scale.known) return w.t('unitsUnknown');
   const f = scale.metresPerUnit;
   if (f === 1) return w.t('unitsMetres');
+  if (Math.abs(f - UNIT_FACTORS.M_PER_US_FT) < 1e-9) return w.t('unitsUsFeet');
   if (isFootFactor(f)) return w.t('unitsFeet');
   return w.t('unitsFactor', { f: withDecimalMark(w.style, String(f)) });
 }

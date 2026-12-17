@@ -58,6 +58,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - The profile sheet's plan strip prints true north under its grid-north arrow, in the export language, on a placed scan whose CRS has a projection definition in OLV.
 - A scan reduced to voxel centroids for display keeps its Withheld flags. Terrain analysis, profiles, elevation comparison, feature extraction and Compare ground methods leave its Withheld centroids out and count them, and a LAS written from the reduced view carries the flags. Terrain analysis reads the original file's records when it can.
 - Polygon and lasso volumes on a scan reduced to voxel centroids leave out its noise (class 7 or 18) and Withheld centroids and count them. A volume saved on such a scan by an earlier version says when restored that it was measured without either exclusion.
+- On a scan in US survey feet, the object panel and the space report print US survey feet beside metres, and the report's units line names the US survey foot.
 - A measurement CSV exported from an auto-classified scan carries the same heuristic, not-survey-grade warning in its `.provenance.txt` sidecar that the LAS, XYZ and ASC exports carry.
 - A tile opened from the same folder as a catalogue tile carries that survey's credit and licence on screen and in exports, with its own tile name.
 - The streaming panel credits a catalogue source with its publisher, data and date.
