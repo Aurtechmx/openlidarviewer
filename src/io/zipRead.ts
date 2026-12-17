@@ -1,5 +1,5 @@
 /**
- * zipRead.ts: a bounded ZIP reader for review packages.
+ * zipRead.ts: a bounded ZIP reader for review packages and zipped scans.
  *
  * Reads from a Blob, so a large stored entry (a scan) is handed on as a slice
  * of the archive and never copied into memory. Supports the store and deflate

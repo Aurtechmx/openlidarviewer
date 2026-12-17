@@ -253,6 +253,44 @@ describe('measurement CSV sidecar', () => {
     ]);
     expect(lines.slice(-2)).toEqual(['Point basis: full file (10 points)', 'Classes edited in app: no']);
   });
+
+  it('carries the heuristic warning for a scan the viewer auto-classified', () => {
+    const t = measurementCsvProvenance(
+      {
+        generatedAt: '2026-01-01T00:00:00.000Z',
+        source: 'site',
+        crsName: 'EPSG:32613',
+        digests: { sourceSha256: 'ab'.repeat(32), sourceSha256Note: null } as never,
+        build: { version: '0.7.0', commit: 'a1b2c3d', dirty: false, builtAt: '' } as never,
+      },
+      {
+        pointBasis: 'Point basis: full file (10 points)',
+        classesEdited: true,
+        classificationProvenance: 'derived',
+        derivedMethod: 'olv.class.derived-heuristic@3',
+        sourceName: 'site.laz',
+      },
+    );
+    const lines = t.trimEnd().split('\n');
+    expect(lines.slice(-2)).toEqual([
+      'Classes edited in app: yes',
+      'Classes: derived by the viewer (heuristic, olv.class.derived-heuristic@3), not survey-grade. Validate before use.',
+    ]);
+  });
+
+  it('says nothing about derived classes for a source-classified scan', () => {
+    const t = measurementCsvProvenance(
+      {
+        generatedAt: '2026-01-01T00:00:00.000Z',
+        source: 'site',
+        crsName: 'EPSG:32613',
+        digests: { sourceSha256: 'ab'.repeat(32), sourceSha256Note: null } as never,
+        build: { version: '0.7.0', commit: 'a1b2c3d', dirty: false, builtAt: '' } as never,
+      },
+      { pointBasis: 'Point basis: full file (10 points)', classesEdited: false, sourceName: 'site.laz' },
+    );
+    expect(t).not.toMatch(/derived by the viewer/);
+  });
 });
 
 describe('active-scan basis', () => {
@@ -294,5 +332,20 @@ describe('active-scan basis', () => {
 
   it('is null with no source in the frame', () => {
     expect(activeScanBasisOf(undefined, 0)).toBeNull();
+  });
+
+  it('carries the heuristic method and fill mark for derived classes', () => {
+    const key = { pointCount: 500, classificationProvenance: 'derived', classMark: { method: 'olv.class.derived-heuristic@3', filled: true } };
+    expect(activeScanBasisOf({ key, streamed: false }, 0)).toEqual({
+      pointBasis: 'Point basis: full file (500 points)',
+      classesEdited: true,
+      classificationProvenance: 'derived',
+      derivedMethod: 'olv.class.derived-heuristic@3',
+      classFilled: true,
+    });
+  });
+
+  it('leaves the derived-class fields out for source-classified codes', () => {
+    expect(activeScanBasisOf(loaded('source'), 0)).not.toHaveProperty('classificationProvenance');
   });
 });

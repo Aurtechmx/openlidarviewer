@@ -12,11 +12,12 @@ import type { Viewer } from '../render/Viewer';
 import type { PointCloud } from '../model/PointCloud';
 import type { ViewStateBundle } from '../io/viewState';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
-import type { SessionLayerGroup, SessionScanSummary } from '../io/session';
+import type { SessionFlightPath, SessionLayerGroup, SessionScanSummary } from '../io/session';
 import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 import type { StoredView } from './appContext';
 import type { WorkplaneSettings } from '../model/workplaneSettings';
-import { knownSha256Field } from '../io/sourceFiles';
+import { cloudFileOf, knownSha256Field } from '../io/sourceFiles';
+import { archiveNameOf } from '../io/archiveSource';
 import { sourceAddressOf } from '../model/sourceCredit';
 import { strongEtagOf } from '../io/remoteSourceIdentity';
 import { isZUpFormat } from '../io/sniffFormat';
@@ -25,6 +26,8 @@ import { TERRAIN_METRIC_VERSION } from '../terrain/datasetIntelligence';
 import { partitionSessionWork, type OwnershipView } from './measurementOwnership';
 import { buildSessionProjectFrame, carryHeldSessionWork, type HeldSessionWork, type SessionFrameInput, type SessionLayerSource, type SessionProjectFrame } from '../io/sessionFrame';
 import { overlayRegistry } from './overlayRegistry';
+import { volumeUnitFactorsOf, withVolumeUnits } from '../render/measure/volumeRecordCheck';
+import { sheetStyle } from '../export/sheetKit/sessionStyle';
 import { classChangesSavedSentence, classFrameKey, collectClassChanges, fitClassChangesToFile, noteClassChangeSave, type ClassChangeSaveOutcome } from './session/classChanges';
 import type { SessionClassChange, SessionClassChanges } from '../io/sessionClassChanges';
 
@@ -45,6 +48,8 @@ export interface SessionSnapshotDeps {
   layerGroups(): SessionLayerGroup[];
   /** The reference plane's settings, or undefined when it was never used. */
   referencePlane?(): WorkplaneSettings | undefined;
+  /** The flight path shown over the scan, or undefined when none is shown. */
+  flightPath?(): SessionFlightPath | undefined;
   /**
    * The live project frame when two or more static layers share one, or the
    * one open layer is still placed in it: its origin and every layer's record
@@ -130,13 +135,25 @@ function withMemberSources(groups: SessionLayerGroup[], deps: SessionSnapshotDep
   });
 }
 
+/** `{ sourceArchive }` when the scan was read from inside a ZIP. */
+function sourceArchiveField(cloud: object): { sourceArchive?: string } {
+  const archive = archiveNameOf(cloudFileOf(cloud));
+  return archive ? { sourceArchive: archive } : {};
+}
+
 function baseName(name: string): string {
   const dot = name.lastIndexOf('.');
   return dot > 0 ? name.slice(0, dot) : name;
 }
 
+/** Said when Save session leaves out an analysis history above the reader's 4 MB cap. */
+export function analysisHistoryLeftOutSentence(scanName: string | null): string {
+  const of = scanName ? ` for ${scanName}` : '';
+  return `The analysis history${of} was too large to store in the session file: it is above 4 MB. To keep it, export the terrain results; their provenance records it.`;
+}
+
 export function serializeActiveSession(
-  { serializeSession, sessionReopenProblem, buildExportProvenance, processingManifestFromProvenance }: SessionWriterModules,
+  { serializeSession, sessionReopenProblem, withinManifestByteCap, buildExportProvenance, processingManifestFromProvenance }: SessionWriterModules,
   deps: SessionSnapshotDeps,
 ): string {
   const viewer = deps.getViewer();
@@ -165,6 +182,7 @@ export function serializeActiveSession(
     const crs = streamingCloud.crs();
     scanSummary = {
       fileName: streamingCloud.name,
+      ...sourceArchiveField(streamingCloud),
       ...(streamingCloud.sourceDigest ? { contentFingerprint: streamingCloud.sourceDigest } : {}),
       ...knownSha256Field(streamingCloud),
       ...remoteSummary(streamingCloud),
@@ -179,6 +197,7 @@ export function serializeActiveSession(
     const crs = cloud.metadata?.crs;
     scanSummary = {
       fileName: cloud.name,
+      ...sourceArchiveField(cloud),
       ...(cloud.sourceDigest ? { contentFingerprint: cloud.sourceDigest } : {}),
       sourcePoints: cloud.declaredPointCount ?? cloud.decodedPointCount ?? cloud.pointCount,
       width: b.max[0] - b.min[0],
@@ -207,6 +226,12 @@ export function serializeActiveSession(
         metricVersion: TERRAIN_METRIC_VERSION,
       }), cloud?.organizedRange);
   }
+  // The reader keeps no history above its byte cap, so one that large is left
+  // out of the file and the save names the scan it belongs to.
+  if (processingManifest != null && withinManifestByteCap && !withinManifestByteCap(processingManifest)) {
+    processingManifest = undefined;
+    deps.onWithheld?.(analysisHistoryLeftOutSentence(exportFileName));
+  }
 
   // The GLOBAL live state and every saved view's bundle come from the same
   // capture path (captureViewState) — the extraction that replaced the old
@@ -230,7 +255,13 @@ export function serializeActiveSession(
   // the user is told rather than it vanishing.
   const held = deps.heldWork?.() ?? null;
   let projectFrame = liveProjectFrame(deps, held !== null);
-  let measurements = m.keep;
+  // Each volume record carries the unit factors of the layer it is saved on,
+  // so a reopen under other units can withhold its figures.
+  let measurements = m.keep.map((x) => {
+    if (x.kind !== 'volume' || !x.volume) return x;
+    const units = volumeUnitFactorsOf(viewer.measure.unitFrameOf(x));
+    return units ? { ...x, volume: withVolumeUnits(x.volume, units) } : x;
+  });
   let annotations = a.keep;
   if (held) {
     if (projectFrame) {
@@ -270,6 +301,7 @@ export function serializeActiveSession(
     camera: viewState.camera,
     render: viewState.render,
     colorMode: viewState.colorMode,
+    sheetStyle: sheetStyle(),
     scanSummary,
     classFilter: viewState.classFilter,
     ...(viewState.pointFilters ? { pointFilters: viewState.pointFilters } : {}),
@@ -288,6 +320,7 @@ export function serializeActiveSession(
     crs: deps.crs() ?? undefined,
     layerGroups,
     referencePlane: deps.referencePlane?.(),
+    flightPath: deps.flightPath?.(),
     job: jobDetails(),
     overlayVisibility: overlayRegistry.snapshot(),
     sourceCredits: sessionCreditsOf(openLayersOf(viewer)),

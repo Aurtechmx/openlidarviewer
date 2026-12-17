@@ -251,6 +251,7 @@ function crsOriginWords(origin: CrsOriginRecord): string {
     case 'catalog-tile': return `from the catalogue entry (${label ?? 'catalogue'}), not the file`;
     case 'user-override': return 'set by the user';
     case 'format-specification': return 'from the format specification';
+    case 'column-names': return 'from the column names';
     case 'default-assumption': return 'assumed by default';
     case 'unknown': case undefined: return 'not recorded';
     default: return 'from the file';

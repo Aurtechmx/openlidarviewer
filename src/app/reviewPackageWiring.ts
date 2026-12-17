@@ -21,6 +21,7 @@ import { openReviewPackage, ReviewPackageError, type OpenedReviewPackage } from 
 import { buildComparisonSection, parseComparisonSummary, type ComparisonSummary } from '../review/packageComparison';
 import { parseSession } from '../io/session';
 import { cloudFileOf, markSourceDigestSettled } from '../io/sourceFiles';
+import { archiveNameOf } from '../io/archiveSource';
 import { wholeFileSha256, onDigestProgress } from '../export/exportDigests';
 import { triggerDownload } from '../io/download';
 import { imageThumbnail } from '../model/annotationAttachments';
@@ -72,6 +73,12 @@ function closePanel(): void {
 const fileStem = (name: string): string => name.replace(/[^\p{L}\p{N}._-]+/gu, '-').replace(/^-+|-+$/g, '').slice(0, 80) || 'review';
 
 /** Every open scan as a package source. */
+/** `{ archive }` when the scan's file was read from inside a ZIP. */
+function archiveField(file: File | undefined): { archive?: string } {
+  const archive = archiveNameOf(file);
+  return archive ? { archive } : {};
+}
+
 async function sourcesOf(shell: ReviewShell): Promise<AssembleSource[]> {
   const out: AssembleSource[] = [];
   const v = shell.viewer;
@@ -90,6 +97,7 @@ async function sourcesOf(shell: ReviewShell): Promise<AssembleSource[]> {
       ...(d?.remote ? { remote: d.remote } : {}),
       ...(cloud.sourceDeclaredPointCount ?? cloud.declaredPointCount ? { pointCount: cloud.sourceDeclaredPointCount ?? cloud.declaredPointCount } : {}),
       ...(cloud.metadata?.crs?.epsg ? { crs: `EPSG:${cloud.metadata.crs.epsg}` } : {}),
+      ...archiveField(cloudFileOf(cloud)),
       file: cloudFileOf(cloud) ?? null,
     });
   }
@@ -102,6 +110,7 @@ async function sourcesOf(shell: ReviewShell): Promise<AssembleSource[]> {
       sha256: sha256Hex(d?.sha256),
       ...(d && !d.sha256 && d.note ? { sha256Note: d.note } : {}),
       ...(d?.remote ? { remote: d.remote } : {}),
+      ...archiveField(cloudFileOf(streamed)),
       file: null,
     });
   }

@@ -47,8 +47,8 @@
  * with as many fields as the first data line (or no more, when
  * separated) that cannot be mapped refuses the load and names the
  * columns it found: one that names some of x, y and z but not all three, one
- * whose coordinate names carry a unit (`x_ft`, `easting_m`, `Z (m)`), which
- * is not read and never converted, and one that names no axis but has an id,
+ * whose coordinate names carry a unit that is not read (`x_ft`, mixed units,
+ * a unit on only some axes), and one that names no axis but has an id,
  * index, name, class, time, intensity or colour column among its first
  * three. A `# columns:` comment that lists names and cannot be mapped is
  * refused the same way, and so is a mapped header whose names reach past the
@@ -56,6 +56,9 @@
  * all (`_e _n _h`) is skipped and the file read by position, with a load
  * warning that names the header; so is a line of names whose count differs
  * from the data.
+ * x, y and z that all name metres (`easting_m`, `Z (m)`) or US survey feet
+ * (`x_usft`) are mapped by their stems, and the unit is recorded with the
+ * column names as its source; no value is converted (see `columnUnit`).
  * A whitespace title that names axes (`Profile x y`) over data with as many
  * fields is refused the same way, as it cannot be told from such a header.
  * One word that is also a column name does not make a title a header
@@ -89,7 +92,9 @@
 import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, PointCloud, type CloudMetadata } from '../model/PointCloud';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
 import { readTextLines } from './textChunkReader';
-import { crsFromEpsg, resolveVerticalUnit, verticalUnitFields, type CrsInfo } from './crs';
+import { crsFromEpsg, metresPerLinearUnit, resolveVerticalUnit, verticalUnitFields, type CrsInfo } from './crs';
+import { columnNamesCrs, isLinearUnitKnown, unitColumnsWords } from '../geo/CoordinateTypes';
+import { UNIT_FACTORS } from '../units/units';
 import { readVerticalUnitComment, verticalUnitCommentAssumed } from './textVerticalUnit';
 import { LoadError } from './loadErrors';
 import { pcdIntensityStore } from './pcdIntensity';
@@ -309,7 +314,9 @@ function axisClash(names: readonly string[]): string | null {
 }
 
 /** The columns a header names, or null unless it names x, y and z. */
-function declaredColumns(names: readonly string[]): ColumnMap | null {
+function declaredColumns(raw: readonly string[]): ColumnMap | null {
+  // x, y and z that all name one unit (`easting_m`) are mapped by their stems.
+  const names = columnUnit(raw)?.stems ?? raw;
   const m = namedColumns(names);
   if (m.x < 0 || m.y < 0 || m.z < 0 || axisClash(names) || mixedPairRefusal(names)) return null;
   // Colour needs all three channels.
@@ -337,11 +344,47 @@ const UNIT_SUFFIXED = new RegExp(
 /** A field that is only a unit in brackets, as `[m]` in the whitespace header `x [m] y [m]`. */
 const BRACKETED_UNIT = new RegExp(`^[([{](${UNIT_WORDS})[)\\]}]$`, 'i');
 
-/** The axis and unit label of a name such as `elevation_ft`, or null. Detection only: no value is converted. */
-function unitSuffixed(raw: string): { axis: 'x' | 'y' | 'z'; unit: string } | null {
+/** The axis, stem and unit label of a name such as `elevation_ft`, or null. No value is converted. */
+function unitSuffixed(raw: string): { axis: 'x' | 'y' | 'z'; stem: string; unit: string } | null {
   const m = UNIT_SUFFIXED.exec(raw.trim().toLowerCase());
   if (!m) return null;
-  return { axis: COLUMN_ALIASES[m[1]!] as 'x' | 'y' | 'z', unit: UNIT_LABELS[m[2] ?? m[3]!]! };
+  return { axis: COLUMN_ALIASES[m[1]!] as 'x' | 'y' | 'z', stem: m[1]!, unit: UNIT_LABELS[m[2] ?? m[3]!]! };
+}
+
+/** The unit labels a column name may declare, with the unit each is recorded as. */
+const READ_UNITS: Readonly<Record<string, 'metre' | 'us-survey-foot'>> = { m: 'metre', usft: 'us-survey-foot' };
+
+/** The unit x, y and z name together, the names with each stem in place of its name, and the x, y and z names. */
+interface ColumnUnit {
+  readonly unit: 'metre' | 'us-survey-foot';
+  readonly stems: readonly string[];
+  readonly columns: readonly [string, string, string];
+}
+
+/**
+ * The unit of a header whose x, y and z names all carry one unit read from a
+ * name, metres (`easting_m`) or US survey feet (`x_usft`), or null. Every
+ * axis must carry it, no other column may name an axis, and x and y must be
+ * projected names: a length unit on longitude or latitude is not read. Bare
+ * `ft` is not read, as the international and the US survey foot share it.
+ */
+function columnUnit(names: readonly string[]): ColumnUnit | null {
+  const at: Partial<Record<'x' | 'y' | 'z', number>> = {};
+  let unit: string | null = null;
+  for (let i = 0; i < names.length; i++) {
+    const lower = names[i]!.trim().toLowerCase();
+    if (['x', 'y', 'z'].includes(COLUMN_ALIASES[lower] ?? '')) return null;
+    const u = unitSuffixed(names[i]!);
+    if (!u) continue;
+    if (at[u.axis] !== undefined || ANGULAR_NAMES.has(u.stem) || (unit !== null && u.unit !== unit)) return null;
+    unit = u.unit;
+    at[u.axis] = i;
+  }
+  const read = unit !== null ? READ_UNITS[unit] : undefined;
+  if (!read || at.x === undefined || at.y === undefined || at.z === undefined) return null;
+  const stems = names.map((n) => unitSuffixed(n)?.stem ?? n);
+  const shown = (i: number): string => names[i]!.trim();
+  return { unit: read, stems, columns: [shown(at.x), shown(at.y), shown(at.z)] };
 }
 
 /** Whitespace header fields with a bracketed unit joined to the name before it. */
@@ -418,15 +461,42 @@ function degreeRename(cols: ReadonlyArray<{ name: string; axis: 'x' | 'y' | 'z';
   return `Rename ${wordList(cols.map((u) => u.name))} to ${wordList(to)}.`;
 }
 
+const UNIT_RULE = 'A unit in a column name is read only when x, y and z all name the same unit, metres (m) or US survey feet (usft).';
+
+/**
+ * Why the units of the coordinate names in a header that names no plain axis
+ * are not read, and what to do. In order: degrees, mixed units, bare feet, a
+ * unit on only some axes, a length unit on longitude or latitude, and any
+ * other unit.
+ */
+function unitRefusalText(cols: ReadonlyArray<{ name: string; axis: 'x' | 'y' | 'z'; stem: string; unit: string }>): { how: string; why: string } {
+  const units = [...new Set(cols.map((u) => u.unit))];
+  const how = units.length > 1 ? `different units (${units.join(', ')})` : `a unit (${units[0]})`;
+  const rename = degreeRename(cols);
+  if (rename) return { how, why: `Degrees in a column name are not read. ${rename} Name the height column z or elevation.` };
+  if (units.some((u) => u === 'deg' || u === 'rad')) return { how, why: `Degrees in a column name are not read. ${NAME_THEM}` };
+  if (units.length > 1) return { how, why: `${UNIT_RULE} No value is converted. Convert the values to one unit, then name x, y and z with it.` };
+  if (units[0] === 'ft') {
+    const x = cols.find((u) => u.axis === 'x')?.stem ?? 'x';
+    return { how, why: `ft can be the international foot or the US survey foot, so the unit is not read. Name US survey feet usft (${x}_usft), or convert the values to metres and name them with m.` };
+  }
+  if (new Set(cols.map((u) => u.axis)).size < 3) return { how, why: `${UNIT_RULE} Name all three with one unit, or ${NAME_AXES}.` };
+  if (cols.some((u) => ANGULAR_NAMES.has(u.stem))) return { how, why: `Longitude and latitude are angles, so a length unit on them is not read. ${NAME_THEM}` };
+  return { how, why: `${UNIT_RULE} No value is converted. Convert the values to metres or US survey feet, then name the columns with that unit.` };
+}
+
 /**
  * The refusal for a list of column names that cannot be mapped to x, y and z
  * and must not be read by position, or null. In order: two columns for one
- * axis; coordinate names that carry a unit (`x_ft`), which is not read; some
- * of x, y and z but not all three; and no axis at all with a column that is
- * not a coordinate (an id, a class, a colour) among the first three. Reading
- * any of these by position would put the wrong column into x, y or z.
+ * axis; coordinate names that carry a unit that is not read (`x_ft`, or a
+ * unit on only some axes); some of x, y and z but not all three; and no axis
+ * at all with a column that is not a coordinate (an id, a class, a colour)
+ * among the first three. Reading any of these by position would put the
+ * wrong column into x, y or z. x, y and z that all name metres or US survey
+ * feet are mapped (see {@link columnUnit}).
  */
 function headerRefusal(names: readonly string[]): string | null {
+  if (columnUnit(names)) return null;
   const clash = axisClash(names);
   if (clash) return clash;
   const mixed = mixedPairRefusal(names);
@@ -440,16 +510,8 @@ function headerRefusal(names: readonly string[]): string | null {
   const withUnit = shown.flatMap((n) => { const u = unitSuffixed(n); return u ? [{ name: n, ...u }] : []; });
   if (named.length === 0) {
     if (withUnit.length > 0) {
-      const rename = degreeRename(withUnit);
-      if (rename) {
-        return `The header names ${wordList(withUnit.map((u) => u.name))} with a unit (deg) ${found}. A unit in a column name is not read. ${rename} Name the height column z or elevation.`;
-      }
-      const units = [...new Set(withUnit.map((u) => u.unit))];
-      const fix = units.length > 1
-        ? `Convert the values to one unit, then ${NAME_AXES}.`
-        : `Convert the values first if you need another unit, then ${NAME_AXES}.`;
-      const how = units.length > 1 ? `different units (${units.join(', ')})` : `a unit (${units[0]})`;
-      return `The header names ${wordList(withUnit.map((u) => u.name))} with ${how} ${found}. A unit in a column name is not read and no value is converted. ${fix}`;
+      const { how, why } = unitRefusalText(withUnit);
+      return `The header names ${wordList(withUnit.map((u) => u.name))} with ${how} ${found}. ${why}`;
     }
     const other = leadingNonCoordinates(names);
     if (other.length === 0) return null;
@@ -459,17 +521,17 @@ function headerRefusal(names: readonly string[]): string | null {
   const missing = missingAxes.map((a) => (a === 'z' ? 'height' : a));
   const unitHits = withUnit.filter((u) => missingAxes.includes(u.axis));
   const unitCols = unitHits.map((u) => u.name);
+  const namedAs = named.map((a) => names[m[a]]!.trim());
   const rename = degreeRename(unitHits);
   let fix: string;
   if (rename) {
     fix = `${wordList(unitCols)} ${unitCols.length > 1 ? 'have' : 'has'} a unit, which is not read. ${rename}`;
   } else if (unitCols.length > 0) {
-    fix = `${wordList(unitCols)} ${unitCols.length > 1 ? 'have' : 'has'} a unit, which is not read. Convert the values to one unit, then ${NAME_AXES}.`;
+    fix = `${wordList(unitCols)} ${unitCols.length > 1 ? 'have' : 'has'} a unit and ${wordList(namedAs)} ${namedAs.length > 1 ? 'do' : 'does'} not. ${UNIT_RULE} Name all three with one unit, or none.`;
   } else {
     // Some of x, y and z are named, so the columns are not in x, y, z order: only naming them helps.
     fix = missing.length === 1 && missing[0] === 'height' ? 'Name the height column z or elevation.' : NAME_THEM;
   }
-  const namedAs = named.map((a) => names[m[a]]!.trim());
   return `The header names ${namedAs.join(' and ')} but no ${missing.join(' or ')} column ${found}. ${fix}`;
 }
 
@@ -1491,12 +1553,18 @@ function loadXyzSync(
   const clean = sanitizeAndRecenter(global, { colors, intensity, sourceIntensity, classification, attributeInvalid });
 
   let metadata: CloudMetadata | undefined = textHeaderCrs(crsEpsg, verticalEpsg, verticalUnit, verticalUnitAssumed);
+  // x, y and z that all name one unit: the unit, from the column names.
+  const namedUnit = declaredNames ? columnUnit(declaredNames) : null;
+  if (namedUnit) metadata = withColumnUnit(metadata, namedUnit, crsEpsg, verticalUnit);
   // x and y named as longitude and latitude, with values that can be degrees:
   // a unit fact for the writers. The CRS and the datum stay as read.
   const pair = declaredNames ? horizontalPair(declaredNames) : null;
   if (pair?.kind === 'angular' && degreeRange) {
     const names = declaredNames!.map((n) => n.trim());
     metadata = { ...metadata, horizontalUnit: { unit: 'degree', basis: 'column-names', columns: [names[pair.x]!, names[pair.y]!] } };
+  } else if (pair?.kind === 'angular') {
+    const names = declaredNames!.map((n) => n.trim());
+    warnings.push(`The ${names[pair.x]} and ${names[pair.y]} columns hold values outside -180 to 360 and -90 to 90, so they are not read as degrees. They are read as given, with no unit.`);
   }
   if (normalisedIntensity && clean.attributes.intensity) {
     // The per-scan mapping is not in the file; the values stay a display mapping.
@@ -1538,6 +1606,39 @@ function loadXyzSync(
   if (cloud.classification && edited) cloud.markClassesEdited();
   if (cloud.classification && originUnknown) cloud.markClassOriginUnknown();
   return cloud;
+}
+
+/** A unit in words, by its metres per unit. */
+function unitWords(toMetres: number): string {
+  if (!(Number.isFinite(toMetres) && toMetres > 0)) return 'a unit that cannot be read';
+  if (toMetres === 1) return 'metres';
+  if (toMetres === UNIT_FACTORS.M_PER_FT) return 'international feet';
+  if (toMetres === UNIT_FACTORS.M_PER_US_FT) return 'US survey feet';
+  return `${toMetres} m per unit`;
+}
+
+/**
+ * The metadata with the unit x, y and z name together. A crs line keeps its
+ * CRS when its unit agrees; one in another unit, or in degrees, and a
+ * vertical-unit line in another unit refuse the load, as the file then states
+ * two units for the same values. With no crs line the unit is recorded as a
+ * local frame whose source is the column names. No value is converted.
+ */
+function withColumnUnit(metadata: CloudMetadata | undefined, named: ColumnUnit, epsg: number | null, verticalUnit: number | undefined): CloudMetadata | undefined {
+  const toMetres = metresPerLinearUnit(named.unit);
+  const given = `The column names ${unitColumnsWords(named.columns)} give ${unitWords(toMetres)}`;
+  const refuse = (line: string, declared: string): never => {
+    throw new LoadError('malformed-file', `${given}, but the ${line} line declares ${declared}. Correct the column names or the ${line} line.`, undefined, { userFacing: true });
+  };
+  const crs = metadata?.crs;
+  if (crs) {
+    const code = epsg != null ? `EPSG:${epsg}` : crs.name;
+    if (crs.isGeographic) refuse('crs', `${code} in degrees`);
+    if (isLinearUnitKnown(crs) && crs.linearUnitToMetres !== toMetres) refuse('crs', `${code} in ${unitWords(crs.linearUnitToMetres)}`);
+  }
+  if (verticalUnit !== undefined && verticalUnit !== toMetres) refuse('vertical-unit', unitWords(verticalUnit));
+  if (crs) return metadata;
+  return { ...metadata, crs: columnNamesCrs(named.unit, named.columns) };
 }
 
 /**

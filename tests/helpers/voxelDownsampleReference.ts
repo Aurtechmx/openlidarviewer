@@ -3,12 +3,18 @@
  * the typed accumulator, kept so `tests/voxelDownsampleIdentity.test.ts` can
  * hold the live implementation to it byte for byte. The emit step is the
  * live one, which both ran unchanged. Not production code.
+ *
+ * `voxelDownsampleReference` splits each voxel into Withheld, noise (class 7
+ * or 18) and other members, as the live pass does. With `grouped: false` it is
+ * the single-group pass, which a cloud with no classes and no flags must still
+ * match exactly.
  */
 import type { PointCloud } from '../../src/model/PointCloud';
 import { sourcePositions } from '../../src/model/pointFrames';
 import { emitVoxelCloud, GRID_STRIDE, voxelIndexInRange } from '../../src/process/voxelDownsample';
+import { isWithheld } from '../../src/science/withheldPolicy';
 
-export function voxelDownsampleReference(cloud: PointCloud, voxelSize: number): PointCloud {
+export function voxelDownsampleReference(cloud: PointCloud, voxelSize: number, grouped = true): PointCloud {
   if (!(voxelSize > 0)) {
     throw new RangeError(`voxelDownsample: voxelSize must be > 0 (got ${voxelSize})`);
   }
@@ -21,6 +27,13 @@ export function voxelDownsampleReference(cloud: PointCloud, voxelSize: number): 
   const returnCount = cloud.returnCount;
   const pointSourceId = cloud.pointSourceId;
   const gpsTime = cloud.gpsTime;
+  const flags = cloud.classificationFlags;
+  const groupOf = (i: number): number => {
+    if (!grouped) return 0;
+    if (flags !== undefined && isWithheld(flags[i])) return 2;
+    if (classification !== undefined && (classification[i] === 7 || classification[i] === 18)) return 1;
+    return 0;
+  };
 
   const slotOf = new Map<number | string, number>();
   const sumX: number[] = [];
@@ -45,10 +58,11 @@ export function voxelDownsampleReference(cloud: PointCloud, voxelSize: number): 
     const gx = Math.floor(x / voxelSize);
     const gy = Math.floor(y / voxelSize);
     const gz = Math.floor(z / voxelSize);
+    const group = groupOf(i);
     const key =
       voxelIndexInRange(gx) && voxelIndexInRange(gy) && voxelIndexInRange(gz)
-        ? (gx * GRID_STRIDE + gy) * GRID_STRIDE + gz
-        : `${gx},${gy},${gz}`;
+        ? ((gx * GRID_STRIDE + gy) * GRID_STRIDE + gz) * 4 + group
+        : `${gx},${gy},${gz},${group}`;
     let slot = slotOf.get(key);
     if (slot === undefined) {
       slot = sumX.length;

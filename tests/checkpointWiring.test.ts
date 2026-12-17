@@ -132,6 +132,15 @@ describe('checkpoint check: dialog, comparison and CSV', () => {
     expect(lines[1]).toContain('cp1');
   });
 
+  it('writes the results CSV with a UTF-8 byte-order mark', async () => {
+    const { shell } = shellWith(terrain({ filename: 'ridge.copc.laz' }));
+    await openCheckpointCheck(shell);
+    const { samples } = lastDialog().compare([row('cp1', 300015, 4700005, 51.1)], 0.15, 'unknown');
+    downloads.length = 0;
+    lastDialog().save(samples);
+    expect([...new Uint8Array(await downloads[0]!.blob.arrayBuffer()).subarray(0, 4)]).toEqual([0xef, 0xbb, 0xbf, 0x6c]);
+  });
+
   it('names the CSV "terrain" when the scan has no file name', async () => {
     const { shell } = shellWith(terrain({ filename: null }));
     await openCheckpointCheck(shell);

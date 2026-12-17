@@ -70,6 +70,7 @@ export function profilePdfInputFor(
     crs: options.context?.crs ?? null,
     verticalDatum: options.context?.verticalDatum ?? null,
     unitSystem: options.unitSystem,
+    foot: s.profileFoot,
     // False only when the loaded clouds hold conflicting render origins, in
     // which case the samples are local heights and the sheet must not print
     // the word elevation against them.

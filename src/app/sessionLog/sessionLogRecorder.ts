@@ -22,7 +22,7 @@
 
 import type { SessionLog, SessionLogInput } from './sessionLog';
 import { baseName, scanName, SESSION_LOG_EVENT } from './sessionLog';
-import type { ResolvedCrs } from '../../geo/CoordinateTypes';
+import { unitColumnsWords, type ResolvedCrs } from '../../geo/CoordinateTypes';
 import type { ResultEntry } from '../results/resultsIndex';
 import { RESULT_TYPE_LABELS } from '../results/resultsIndex';
 
@@ -71,6 +71,7 @@ const CRS_SOURCE: Readonly<Record<string, string>> = {
   'e57-header': 'from the E57 file header',
   'user-override': 'set by you',
   'format-specification': 'from the format specification',
+  'column-names': 'from the column names',
   'default-assumption': 'assumed',
 };
 
@@ -106,7 +107,9 @@ export function crsText(c: ResolvedCrs | null): string {
     ? `asserted by ${c.assertedBy}`
     : c.source === 'format-specification' && c.formatSpecification
       ? `from the ${c.formatSpecification} specification`
-      : CRS_SOURCE[c.source] ?? c.source;
+      : c.source === 'column-names' && c.unitColumns
+        ? `from the column names ${unitColumnsWords(c.unitColumns)}`
+        : CRS_SOURCE[c.source] ?? c.source;
   return `${name}, ${src}${c.userConfirmed && c.source !== 'user-override' ? ', confirmed' : ''}`;
 }
 

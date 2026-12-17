@@ -79,6 +79,8 @@ export interface MeasurementExportActionDeps {
   readonly geo: () => GeoExportContext;
   readonly baseName: (name: string) => string;
   readonly downloadText: (filename: string, text: string) => void;
+  /** Writes the measurement CSV as a spreadsheet CSV (UTF-8 with a byte-order mark); `downloadText` when absent. */
+  readonly downloadCsv?: (filename: string, text: string) => void;
   readonly loadMeasurementExport: () => Promise<
     Pick<typeof import('../export/measurementExport'), 'measurementsToGeoJSON' | 'measurementsToCsv' | 'measurementCsvProvenance' | 'provenanceSidecarName' | 'resolveExportDigests'>
   >;
@@ -543,7 +545,8 @@ export async function exportMeasurementsFile(
   }
   const stem = stems.length > 0 ? stems.join('+') : 'measurements';
   const filename = `${stem}-measurements.${format === 'geojson' ? 'geojson' : 'csv'}`;
-  deps.downloadText(filename, text);
+  if (format === 'csv') (deps.downloadCsv ?? deps.downloadText)(filename, text);
+  else deps.downloadText(filename, text);
   if (format === 'geojson' || !ctx.provenance) {
     if (withheld) (deps.notify ?? appToast().show)(withheld);
     return;
@@ -695,7 +698,16 @@ function csvBasis(
   activeOnly: boolean,
   sourceCount: number,
   sourceName: string | null,
-): { pointBasis: string; classesEdited: boolean | null; classOriginUnknown?: boolean; classesEditedEarlier?: boolean; sourceName: string | null } {
+): {
+  pointBasis: string;
+  classesEdited: boolean | null;
+  classOriginUnknown?: boolean;
+  classesEditedEarlier?: boolean;
+  classificationProvenance?: string;
+  derivedMethod?: string;
+  classFilled?: boolean;
+  sourceName: string | null;
+} {
   if (!activeOnly) {
     return { pointBasis: `Point basis: not recorded (measurements span ${sourceCount} scans)`, classesEdited: null, sourceName: null };
   }
@@ -705,6 +717,9 @@ function csvBasis(
     classesEdited: scan.classesEdited,
     ...(scan.classOriginUnknown ? { classOriginUnknown: true } : {}),
     ...(scan.classesEditedEarlier ? { classesEditedEarlier: true } : {}),
+    ...(scan.classificationProvenance ? { classificationProvenance: scan.classificationProvenance } : {}),
+    ...(scan.derivedMethod ? { derivedMethod: scan.derivedMethod } : {}),
+    ...(scan.classFilled ? { classFilled: true } : {}),
     sourceName,
   };
 }

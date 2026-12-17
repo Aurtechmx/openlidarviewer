@@ -24,6 +24,7 @@ import {
   SESSION_LOG_KIND_LABEL,
 } from './sessionLogFormat';
 import { wireDialogA11y } from '../../ui/Modal';
+import { spreadsheetCsvBlob } from '../../io/spreadsheetCsv';
 
 export interface SessionLogPage {
   /** Rebuild the table from the log. */
@@ -210,7 +211,7 @@ export function mountSessionLogPage(host: HTMLElement, log: SessionLog, opts: Se
     status.textContent = 'Session log exported as JSON.';
   });
   csv.addEventListener('click', () => {
-    download(new Blob([sessionLogCsv(log)], { type: 'text/csv' }), `session-log-${stamp(now())}.csv`);
+    download(spreadsheetCsvBlob(sessionLogCsv(log)), `session-log-${stamp(now())}.csv`);
     status.textContent = 'Session log exported as CSV.';
   });
 

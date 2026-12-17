@@ -27,8 +27,9 @@
 
 import { sourceSha256Text, type ExportDigests } from '../science/exportDigestRecord';
 import { crsOriginLine } from '../science/crsOrigin';
+import { figureClassificationLine } from './exportProvenanceLines';
 import type { PngTextEntry } from './pngTextChunks';
-import type { FigureCameraPose, FigureClipSummary } from './types';
+import type { FigureCameraPose, FigureClassification, FigureClipSummary } from './types';
 
 /** The `Software` chunk value — the app's stable public name. */
 export const FIGURE_SOFTWARE = 'OpenLiDARViewer';
@@ -55,6 +56,13 @@ export interface FigureProvenanceInput {
   readonly referencePlane?: string | null;
   /** Credits the rendered sources' publishers ask for. */
   readonly sourceCredits?: readonly string[];
+  /**
+   * The one rendered source's classification facts. Read ONLY when
+   * `colorMode` is `'classification'`, the chunk describes what the figure's
+   * pixels show, so a figure captured in any other colour never carries it,
+   * even when the caller supplies the facts.
+   */
+  readonly classification?: FigureClassification | null;
 }
 
 /** Fixed-precision triple: `1.000,-5.250,3.000`. 3 decimals ≈ mm at metre
@@ -86,6 +94,15 @@ export function buildFigureProvenance(input: FigureProvenanceInput): PngTextEntr
   if (input.colorMode) {
     const palette = input.palette ? ` · ${input.palette}` : '';
     entries.push({ keyword: 'olv:colormap', text: `${input.colorMode}${palette}` });
+  }
+
+  // The chunk describes the pixels, so it is read only when the figure was
+  // actually captured in classification colour, a figure forced to any
+  // other colour never carries it, even when the caller still knows the
+  // facts (e.g. the scene's active classification state).
+  if (input.colorMode === 'classification' && input.classification) {
+    const text = figureClassificationLine(input.classification);
+    if (text) entries.push({ keyword: 'olv:classification', text });
   }
 
   if (input.camera) {

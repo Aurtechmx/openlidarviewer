@@ -1,0 +1,47 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const placement = vi.hoisted(() => ({ result: { ok: true, verts: new Float32Array(6), apart: false } as Record<string, unknown> }));
+
+vi.mock('../src/app/flightPathPlacement', () => ({ placeFlightPath: () => placement.result }));
+vi.mock('../src/render/FlightPathOverlay', () => ({
+  FlightPathOverlay: class { show(): void {} hide(): void {} dispose(): void {} },
+}));
+vi.mock('../src/lazyChunks', () => ({ registerFlightPathReplacer: () => {} }));
+vi.mock('../src/ui/flightPathDialog', () => ({ openFlightPathDialog: () => {} }));
+
+import { restoreFlightPathFromSession, removeFlightPath } from '../src/app/flightPathWiring';
+
+function shell(toast: (m: string) => void) {
+  return {
+    viewer: { getCloud: () => undefined, derivedLayerHost: () => ({}) },
+    activeScanId: () => null,
+    crsService: {},
+    toast,
+  } as never;
+}
+const data = { name: 'survey.csv', runs: [[0, 0, 0, 1, 1, 1]], skipped: 0, skippedLines: [] };
+
+describe('a flight path restored from a session', () => {
+  beforeEach(() => removeFlightPath());
+
+  it('says it was drawn', () => {
+    placement.result = { ok: true, verts: new Float32Array(6), apart: false };
+    const toast = vi.fn();
+    restoreFlightPathFromSession(shell(toast), data);
+    expect(toast).toHaveBeenCalledWith('survey.csv: 2 positions in 1 part, drawn in file order.');
+  });
+
+  it('says why it was not drawn', () => {
+    placement.result = { ok: false, reason: 'The active scan is Y-up.' };
+    const toast = vi.fn();
+    restoreFlightPathFromSession(shell(toast), data);
+    expect(toast).toHaveBeenCalledWith('survey.csv: not drawn. The active scan is Y-up.');
+  });
+
+  it('says when it lies outside the scan', () => {
+    placement.result = { ok: true, verts: new Float32Array(6), apart: true };
+    const toast = vi.fn();
+    restoreFlightPathFromSession(shell(toast), data);
+    expect(toast.mock.calls[0]![0]).toContain('The path lies outside the scan’s extent');
+  });
+});

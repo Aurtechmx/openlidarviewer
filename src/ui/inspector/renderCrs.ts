@@ -15,7 +15,7 @@
  */
 
 import { el } from '../dom';
-import type { ResolvedCrs } from '../../geo/CoordinateTypes';
+import { unitColumnsWords, type ResolvedCrs } from '../../geo/CoordinateTypes';
 import { listCrsEntriesByRegion, getCrsEntry } from '../../geo/CrsRegistry';
 import { LOCAL_UNIT_NAMES, type LocalLinearUnit } from '../../geo/CrsOverrideStore';
 
@@ -70,6 +70,7 @@ export function renderCrs(
     'e57-header': 'E57 file header (coordinateMetadata)',
     'user-override': 'User override',
     'format-specification': 'Format specification (metres)',
+    'column-names': 'Column names',
     'default-assumption': 'No metadata',
   };
   // The file declares no CRS; its format specification gives the metres.
@@ -77,7 +78,9 @@ export function renderCrs(
     ? `catalogue (${c.assertedBy}), not the file`
     : c.source === 'format-specification' && c.formatSpecification
       ? `${c.formatSpecification} specification (metres)`
-      : sourceLabel[c.source];
+      : c.source === 'column-names' && c.unitColumns
+        ? `column names ${unitColumnsWords(c.unitColumns)}`
+        : sourceLabel[c.source];
   body.append(
     el('div', { className: 'olv-crs-meta' }, [
       el('span', { className: 'olv-crs-meta-row', text: `Confidence: ${confidenceLabel[c.confidence]}` }),

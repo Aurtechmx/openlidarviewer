@@ -30,7 +30,13 @@ export interface ObservatoryLiveCrs {
   current?(): CrsOriginInput | null;
 }
 
-export function observatoryLiveDeps(scans: ObservatoryLiveScans, crs: ObservatoryLiveCrs, buildTag: string): ObservatoryRunnerDeps {
+export function observatoryLiveDeps(
+  scans: ObservatoryLiveScans,
+  crs: ObservatoryLiveCrs,
+  buildTag: string,
+  /** The voxel edge chosen in the panel, in metres; omitted, null, zero, negative or non-finite all leave the runner's own default in place. */
+  getVoxelEdge?: () => number | null,
+): ObservatoryRunnerDeps {
   return {
     getActiveCloud: () => scans.activeCloud(),
     getDatasetId: () => scans.activeId,
@@ -38,7 +44,14 @@ export function observatoryLiveDeps(scans: ObservatoryLiveScans, crs: Observator
     getCrs: () => crs.current?.() ?? null,
     buildOptions: () => {
       const ctx = crs.context();
-      return { filename: baseName(scans.activeCloud()?.name), metresPerUnit: ctx.linearUnitKnown ? ctx.linearUnitToMetres : null, buildTag };
+      const chosen = getVoxelEdge?.() ?? null;
+      const voxelEdge = chosen !== null && Number.isFinite(chosen) && chosen > 0 ? chosen : undefined;
+      return {
+        filename: baseName(scans.activeCloud()?.name),
+        metresPerUnit: ctx.linearUnitKnown ? ctx.linearUnitToMetres : null,
+        buildTag,
+        ...(voxelEdge !== undefined ? { voxelEdge } : {}),
+      };
     },
   };
 }

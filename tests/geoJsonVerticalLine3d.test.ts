@@ -1,7 +1,7 @@
 /**
  * A vertical line written with heights is a valid 3D LineString: its two
- * positions share lon/lat and differ in height. Without heights it collapses
- * to one lon/lat and is withheld, and identical 3D positions are withheld too.
+ * positions share lon/lat and differ in height. Without heights it is written
+ * as a Point at its one lon/lat, and identical 3D positions are withheld.
  */
 import { describe, it, expect } from 'vitest';
 import { geoJsonLonLat } from '../src/app/measurementExportActions';
@@ -46,11 +46,11 @@ describe('3D GeoJSON keeps vertical lines', () => {
     expect(f.geometry.coordinates).toEqual([[-110.95, 32.22, 100], [-110.9499, 32.2201, 105]]);
   });
 
-  it('withholds the vertical segment when positions are 2D', () => {
+  it('writes the vertical segment as a Point when positions are 2D', () => {
     const m: Measurement = { id: 'v', name: 'v', kind: 'height', points: VERTICAL };
     const f = JSON.parse(measurementsToGeoJSON([m], ctxFor(WGS84_2D))).features[0];
-    expect(f.geometry).toBeNull();
-    expect(f.properties.geometry_withheld).toMatch(/single longitude\/latitude/);
+    expect(f.geometry).toEqual({ type: 'Point', coordinates: [-110.95, 32.22] });
+    expect(f.properties.geometry_withheld).toBeUndefined();
   });
 
   it('withholds identical 3D positions', () => {

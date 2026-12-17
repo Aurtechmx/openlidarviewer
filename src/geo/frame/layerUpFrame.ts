@@ -87,6 +87,8 @@ export function hasHorizontalCrs(crs: LayerCrs | null | undefined): boolean {
   if (crs == null) return false;
   // Local metres a format specification states (a glTF or E57 with no CRS).
   if (crs.formatSpecification) return false;
+  // Local coordinates in a unit the column names state (a point list with no CRS).
+  if (crs.unitColumns) return false;
   if ('kind' in crs) {
     if (crs.kind === 'local') return false;
     if (crs.kind === 'projected' || crs.kind === 'geographic' || crs.kind === 'geocentric') return true;

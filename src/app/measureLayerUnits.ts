@@ -29,6 +29,7 @@ import { spatialContextFrom } from '../geo/SpatialContext';
 import { layerCrsFromContext, resolveLayerUpFrame } from '../geo/frame/layerUpFrame';
 import { measureUpFieldsOf, type LayerFrameCrs } from './layerUpFrames';
 import { positionStepsResolver } from './measurementPositionSteps';
+import { trueNorthFromGridDeg } from '../export/sheetKit/trueNorth';
 
 /** The slice of the app a layer's unit frame is resolved from. */
 export interface LayerUnitSource {
@@ -97,6 +98,8 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
     return out;
   };
   measure.setUnitResolver(resolve);
+  // A grid bearing states true north, worked from the projection.
+  measure.setTrueNorthResolver(trueNorthFromGridDeg);
   // Read live, not memoised: a layer can be placed without the layer set changing.
   const offsetOf = src.projectOffset;
   if (offsetOf) {
@@ -119,7 +122,7 @@ export function bindMeasureUnitFrames(measure: MeasureController, src: LayerUnit
         measure.setVerticalUnitKnown(f.verticalUnitKnown);
         measure.setCrsKnown(f.crsKnown);
         measure.setGeographicCrs(f.geographic, f.verticalRefused);
-        measure.setProjectedCrs(f.projected);
+        measure.setProjectedCrs(f.projected, f.projectedEpsg ?? null);
         measure.setVerticalReference(f.verticalReference ?? 'unknown');
         // A CRS assigned, replaced or cleared can move a layer's up axis, so
         // navigation re-aligns first and the cached frames above are dropped;

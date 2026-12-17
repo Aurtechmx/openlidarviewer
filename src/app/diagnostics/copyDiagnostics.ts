@@ -6,7 +6,7 @@
  *
  * The report says what ran and how, never what was opened: build identity,
  * browser brand and major version, platform class, render backend, device tier,
- * pixel ratio, the source format, the streaming state, resident counts and the
+ * pixel ratio, a software renderer when one was found, the source format, the streaming state, resident counts and the
  * error ledger, and a runtime section (generic form factor plus the
  * standards-only capability probe). File names, URLs, coordinates and annotations are left out, and
  * every free-text field passes through `ledgerToken`, which keeps only short
@@ -19,6 +19,7 @@ import { probeCapabilities, type CapabilityReport, type ProbeGl } from '../../pl
 import { runtimeFormFactor, type RuntimeFormFactor } from '../../platform/runtimeFormFactor';
 import { errorLedgerSnapshot, ledgerToken, type ErrorLedgerEntry } from './errorLedger';
 import { recoveryStatus } from '../recovery/recoveryStatus';
+import { softwareRendererDetected } from '../../render/softwareRenderer';
 
 /** The Viewer surface the report reads. */
 export interface DiagnosticsViewer {
@@ -45,6 +46,8 @@ export interface DiagnosticsEnvironment {
   readonly maxTouchPoints?: number;
   /** Generic form factor and capability probe; absent when not probed. */
   readonly runtime?: DiagnosticsRuntime;
+  /** A software renderer was found at start-up (softwareRenderer.ts). */
+  readonly softwareRenderer?: boolean;
 }
 
 export interface DiagnosticsRuntime {
@@ -57,7 +60,13 @@ export interface DiagnosticsReport {
   readonly build: Pick<BuildIdentity, 'version' | 'commit' | 'dirty' | 'channel' | 'builtAt'>;
   readonly browser: { readonly brand: string; readonly majorVersion: number | null };
   readonly platform: { readonly class: 'mobile' | 'desktop'; readonly os: string };
-  readonly render: { readonly backend: string | null; readonly deviceTier: DeviceTier; readonly devicePixelRatio: number };
+  readonly render: {
+    readonly backend: string | null;
+    readonly deviceTier: DeviceTier;
+    readonly devicePixelRatio: number;
+    /** Present only when the browser draws in software. */
+    readonly renderer?: 'software';
+  };
   readonly source: { readonly formats: string[]; readonly streaming: string | null };
   readonly resident: { readonly nodes: number | null; readonly points: number | null };
   readonly errors: ErrorLedgerEntry[];
@@ -135,6 +144,7 @@ export function buildDiagnosticsReport(
       backend: viewer ? ledgerToken(safely(() => viewer.activeBackend(), 'other')) : null,
       deviceTier: deviceTier({ deviceMemoryGB: env.deviceMemoryGB, hardwareConcurrency: env.hardwareConcurrency, isMobile: env.isMobile }),
       devicePixelRatio: Math.round(env.devicePixelRatio * 100) / 100,
+      ...(env.softwareRenderer === true ? { renderer: 'software' as const } : {}),
     },
     source: { formats, streaming: streaming ? ledgerToken(streaming.kind) : null },
     resident: {
@@ -195,6 +205,7 @@ export function browserEnvironment(viewer: DiagnosticsViewer | null = null): Dia
     devicePixelRatio: window.devicePixelRatio || 1,
     maxTouchPoints: nav.maxTouchPoints,
     runtime: browserRuntime(viewer),
+    softwareRenderer: softwareRendererDetected(),
   };
 }
 

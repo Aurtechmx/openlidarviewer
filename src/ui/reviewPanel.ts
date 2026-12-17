@@ -10,6 +10,7 @@
  * The panel never changes the package.
  */
 import { el } from './dom';
+import { readFromArchiveText } from '../io/archiveSource';
 import type { ReviewFinding, ReviewManifest, ReviewSource } from '../review/packageManifest';
 import type { ComparisonSummary } from '../review/packageComparison';
 
@@ -172,7 +173,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
       }
       sourceRows.set(s.id, { status: st, actions });
       return el('div', { className: 'olv-review-source' }, [
-        el('strong', { text: s.name }),
+        el('strong', { text: readFromArchiveText(s.name, s.archive) }),
         el('div', { className: 'olv-review-basis', text: basisLine(s) }),
         st,
         actions,

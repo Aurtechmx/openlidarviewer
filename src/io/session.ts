@@ -69,6 +69,7 @@ import { parseSourceReduction, parseWithheldReadCounts } from './withheldCountsJ
 import { parseWorkplaneSettings, type WorkplaneSettings } from '../model/workplaneSettings';
 import { cleanJob, cleanProfileFields, isEmptyFields, type JobDetails } from '../model/deliverableFields';
 import { sanitizeOverlayPrefs } from '../app/overlayRegistry';
+import { isChoice, type SheetStyleChoice } from '../export/sheetKit/sessionStyle';
 import { SESSION_FILE_MAX_BYTES, parseSessionClassChanges, writableClassChanges, type SessionClassChanges } from './sessionClassChanges';
 import { MAX_ANNOTATION_TITLE_CHARS, MAX_SESSION_ID_CHARS, MAX_SESSION_NAME_CHARS, textWithinCap } from './sessionTextCaps';
 
@@ -129,6 +130,10 @@ import { MAX_ANNOTATION_TITLE_CHARS, MAX_SESSION_ID_CHARS, MAX_SESSION_NAME_CHAR
  * plane has been used, and read field by field so a damaged block falls back to
  * the default (off) rather than failing the import.
  *
+ * The sheet style (`sheetStyle`: light, dark or classic) is additive within v8
+ * on the same terms: written with every session, read only when it is one of
+ * the three styles, and a file without it leaves the page's style as it is.
+ *
  * The job (`job`: project, client, place, date, status) and a profile's own
  * sheet words (`measurement.sheet`), see `model/deliverableFields.ts`, are
  * additive within v8 on the same terms, and are emitted only when set. The
@@ -164,6 +169,15 @@ export interface SessionRenderSettings {
   edlStrength: number;
   pointSizeMode: PointSizeMode;
   antialiasing: boolean;
+  /** Sun shading of the height colours. Absent: the session leaves shading as it is. */
+  sunShading?: SessionSunShading;
+}
+
+/** Sun shading settings: strength 0 (off) to 1, direction clockwise from north, height above the horizon. */
+export interface SessionSunShading {
+  strength: number;
+  azimuthDeg: number;
+  altitudeDeg: number;
 }
 
 /**
@@ -174,6 +188,8 @@ export interface SessionRenderSettings {
 export interface SessionScanSummary {
   /** Source file display name. */
   fileName: string;
+  /** Name of the ZIP the scan was read from; `fileName` and `sha256` are of the file inside it. */
+  sourceArchive?: string;
   /** Source point count. */
   sourcePoints: number;
   /**
@@ -252,6 +268,25 @@ export interface SessionLayerGroup {
 }
 
 /**
+ * A flight path's geometry, the way a session keeps it: the CSV's own
+ * coordinates, in the scan's CRS and units, kept in the same runs
+ * `io/flightPathCsv.ts` reads (one run per unbroken part, two or more
+ * positions each). A reopened session draws the same path with no CSV file
+ * to re-read. Capped at {@link MAX_SESSION_FLIGHT_PATH_POINTS} positions in
+ * all; the skip count and lines are kept so the status line reads the same.
+ */
+export interface SessionFlightPath {
+  /** Source file display name. */
+  name: string;
+  /** One run of world XYZ triples per unbroken part of the path. */
+  runs: readonly (readonly number[])[];
+  /** Rows whose X, Y or Z could not be read. */
+  skipped: number;
+  /** The first lines (counting from 1) that were skipped, at most five. */
+  skippedLines: readonly number[];
+}
+
+/**
  * v7 — everything a restorable view state carries. The session records this
  * bundle twice: once GLOBALLY (the flat optional fields on
  * {@link InspectionSession}, the live state at export time) and once PER
@@ -314,6 +349,8 @@ export interface InspectionSession {
   render?: SessionRenderSettings;
   /** v3 — the colour mode that was active at export time. */
   colorMode?: ColorMode;
+  /** The sheet style (Light, Dark or Classic) shown when the session was saved. Additive within v8. */
+  sheetStyle?: SheetStyleChoice;
   /**
    * v3 — cached source-scan metadata. Optional; useful for self-describing
    * `.olvsession` files (`fileName`, `sourcePoints`, extents, CRS label).
@@ -447,6 +484,12 @@ export interface InspectionSession {
    */
   classChanges?: SessionClassChanges;
   /**
+   * The flight path shown over the scan at export time, if any. Additive
+   * within v8; emitted only when a path is open. A session saved before it,
+   * or one that was never shown a path, opens with none.
+   */
+  flightPath?: SessionFlightPath;
+  /**
    * Set by the reader only, never written to a file: one sentence for each
    * item in the file that was not restored, for the import notice. Absent when
    * every item was read.
@@ -520,6 +563,7 @@ export function serializeSession(
   if (session.camera) doc.camera = session.camera;
   if (session.render) doc.render = session.render;
   if (session.colorMode) doc.colorMode = session.colorMode;
+  if (session.sheetStyle) doc.sheetStyle = session.sheetStyle;
   if (session.scanSummary) doc.scanSummary = session.scanSummary;
   if (session.crs) doc.crs = session.crs;
   // v5 — class-visibility filter. Only emitted when something is actually
@@ -563,6 +607,8 @@ export function serializeSession(
   if (overlayVisibility) doc.overlayVisibility = overlayVisibility;
   const sourceCredits = parseSessionCredits(session.sourceCredits);
   if (sourceCredits.length > 0) doc.sourceCredits = sourceCredits;
+  const flightPath = sanitizeSessionFlightPath(session.flightPath);
+  if (flightPath) doc.flightPath = flightPath;
   if (session.upFrame) doc.upFrame = { axis: session.upFrame.axis, basis: session.upFrame.basis };
   const classChanges = writableClassChanges(session.classChanges);
   if (classChanges) doc.classChanges = classChanges;
@@ -681,6 +727,14 @@ export const MAX_SESSION_MEASUREMENTS = 20_000;
 export const MAX_MEASUREMENT_POINTS = 1_000_000;
 
 /**
+ * Cap on the positions one session's flight path may carry, matching the
+ * per-file cap `io/flightPathCsv.ts` itself reads under (`MAX_FLIGHT_PATH_ROWS`),
+ * so a session can never hold more than a single read of the CSV could ever
+ * produce.
+ */
+export const MAX_SESSION_FLIGHT_PATH_POINTS = 1_000_000;
+
+/**
  * Refuse a list longer than the reader holds. Cutting it would reopen a
  * different record than the one saved, and the next save would make that
  * permanent.
@@ -705,7 +759,7 @@ function withinCap<T>(list: T[], cap: number, what: string): T[] {
 export const MAX_MANIFEST_BYTES = 4 * 1024 * 1024;
 
 /** True when the opaque manifest serialises within the byte cap; a non-serialisable or over-cap value is rejected (dropped, treated as absent). */
-function withinManifestByteCap(manifest: unknown): boolean {
+export function withinManifestByteCap(manifest: unknown): boolean {
   try {
     return JSON.stringify(manifest).length <= MAX_MANIFEST_BYTES;
   } catch {
@@ -770,6 +824,7 @@ export function parseSession(text: string): InspectionSession {
   if (typeof raw.colorMode === 'string' && isColorMode(raw.colorMode)) {
     out.colorMode = raw.colorMode;
   }
+  if (isChoice(raw.sheetStyle)) out.sheetStyle = raw.sheetStyle;
   const scanSummary = parseScanSummary(raw.scanSummary);
   if (scanSummary) out.scanSummary = scanSummary;
   // v4 — the resolved CRS at export time. Tolerantly parsed; a
@@ -828,6 +883,8 @@ export function parseSession(text: string): InspectionSession {
   if (overlayVisibility) out.overlayVisibility = overlayVisibility;
   const sourceCredits = parseSessionCredits(raw.sourceCredits);
   if (sourceCredits.length > 0) out.sourceCredits = sourceCredits;
+  const flightPath = sanitizeSessionFlightPath(raw.flightPath);
+  if (flightPath) out.flightPath = flightPath;
   // v8. The project frame. Version-independent on read, like the other
   // additive fields, so a file that carries one is never stripped by a round
   // trip. An inconsistent frame THROWS (see `sessionFrame.ts`): it decides
@@ -2121,6 +2178,10 @@ function parseVolumeRecord(v: unknown): VolumeRecord | undefined {
   if (typeof v.method === 'string' && v.method.length > 0) record.method = v.method;
   if (isFiniteNum(v.resultSchema)) record.resultSchema = v.resultSchema;
   if (isFiniteNum(v.baseUncertainty) && v.baseUncertainty >= 0) record.baseUncertainty = v.baseUncertainty;
+  // The layer's unit factors when the session was saved. The restore compares
+  // them with the reopened layer's; a record without them is restored as saved.
+  if (isFiniteNum(v.horizontalUnitToMetres) && v.horizontalUnitToMetres > 0) record.horizontalUnitToMetres = v.horizontalUnitToMetres;
+  if (isFiniteNum(v.verticalUnitToMetres) && v.verticalUnitToMetres > 0) record.verticalUnitToMetres = v.verticalUnitToMetres;
   const w = v.withheld;
   if (isRecord(w) && finiteFields(w, ['source', 'analysed']) && (w.excluded === 'unknown' || isFiniteNum(w.excluded))) {
     record.withheld = { source: w.source as number, excluded: w.excluded as number | 'unknown', analysed: w.analysed as number };
@@ -2318,10 +2379,28 @@ function sanitizePointFilters(v: unknown): SessionPointFilters | null {
   return out;
 }
 
+/**
+ * The sun shading block, kept inside the control ranges, or null when it is
+ * not an object with three finite numbers.
+ */
+function parseSunShading(v: unknown): SessionSunShading | null {
+  if (!isRecord(v)) return null;
+  const { strength, azimuthDeg, altitudeDeg } = v;
+  if (!isFiniteNumber(strength) || !isFiniteNumber(azimuthDeg) || !isFiniteNumber(altitudeDeg)) return null;
+  // The ranges of the Sun shading controls (`cleanSun` in render/sunShading/sunTable.ts).
+  return {
+    strength: Math.min(1, Math.max(0, strength)),
+    azimuthDeg: ((azimuthDeg % 360) + 360) % 360,
+    altitudeDeg: Math.min(85, Math.max(5, altitudeDeg)),
+  };
+}
+
 function parseRenderSettings(v: unknown): SessionRenderSettings | null {
   if (!isRecord(v)) return null;
+  const sunShading = parseSunShading(v.sunShading);
   // Demand at least one valid field — otherwise the block is meaningless.
   const hasAny =
+    sunShading !== null ||
     isFiniteNumber(v.pointSize) ||
     typeof v.edlEnabled === 'boolean' ||
     isFiniteNumber(v.edlStrength) ||
@@ -2337,6 +2416,47 @@ function parseRenderSettings(v: unknown): SessionRenderSettings | null {
     edlStrength: isFiniteNumber(v.edlStrength) ? v.edlStrength : 0.4,
     pointSizeMode: isPointSizeMode(v.pointSizeMode) ? v.pointSizeMode : 'adaptive',
     antialiasing: typeof v.antialiasing === 'boolean' ? v.antialiasing : true,
+    ...(sunShading ? { sunShading } : {}),
+  };
+}
+
+/**
+ * Validate a saved flight path: a non-blank name and at least one run of two
+ * or more finite XYZ triples. Used on both write and read, so this app can
+ * never save a path it would itself drop on the way back in. A malformed run
+ * is dropped; a file whose positions in all exceed
+ * {@link MAX_SESSION_FLIGHT_PATH_POINTS} is refused whole, like the other
+ * session ceilings, since trimming it would read back a different path than
+ * the one shown. Null when nothing usable survives.
+ */
+function sanitizeSessionFlightPath(v: unknown): SessionFlightPath | null {
+  if (!isRecord(v)) return null;
+  if (typeof v.name !== 'string' || v.name.trim() === '') return null;
+  if (!Array.isArray(v.runs)) return null;
+  const runs: number[][] = [];
+  let total = 0;
+  for (const r of v.runs) {
+    if (!Array.isArray(r) || r.length < 6 || r.length % 3 !== 0 || !r.every(isFiniteNumber)) continue;
+    total += r.length / 3;
+    runs.push(r as number[]);
+  }
+  if (runs.length === 0) return null;
+  if (total > MAX_SESSION_FLIGHT_PATH_POINTS) {
+    throw new Error(
+      `Session's flight path holds ${total.toLocaleString('en-US')} positions, above the `
+        + `${MAX_SESSION_FLIGHT_PATH_POINTS.toLocaleString('en-US')} this viewer will load. `
+        + 'None of the file is loaded.',
+    );
+  }
+  const skipped = isFiniteNumber(v.skipped) && v.skipped >= 0 ? Math.floor(v.skipped) : 0;
+  const skippedLines = Array.isArray(v.skippedLines)
+    ? v.skippedLines.filter(isFiniteNumber).slice(0, 5).map((n) => Math.floor(n))
+    : [];
+  return {
+    name: textWithinCap(v.name, MAX_SESSION_NAME_CHARS, 'a flight path file name'),
+    runs,
+    skipped,
+    skippedLines,
   };
 }
 
@@ -2355,6 +2475,7 @@ function parseScanSummary(v: unknown): SessionScanSummary | null {
     depth: v.depth,
     height: v.height,
   };
+  if (typeof v.sourceArchive === 'string' && v.sourceArchive.length > 0 && v.sourceArchive.length <= 500) out.sourceArchive = v.sourceArchive;
   if (typeof v.crs === 'string' && v.crs.length > 0) out.crs = v.crs;
   if (isFiniteNumber(v.epsg)) out.epsg = v.epsg;
   if (typeof v.crsUnit === 'string' && v.crsUnit.length > 0) out.crsUnit = v.crsUnit;

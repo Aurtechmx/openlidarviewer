@@ -18,10 +18,9 @@ import { epsgToProj4 } from '../../convert/epsg';
  */
 export function trueNorthFromGridDeg(epsg: number | null | undefined, x: number, y: number): number | null {
   if (epsg == null || !Number.isFinite(x) || !Number.isFinite(y)) return null;
-  const def = epsgToProj4(epsg);
-  if (!def || /\+proj=(longlat|latlong|lonlat|latlon)\b/.test(def)) return null;
+  const conv = converterFor(epsg);
+  if (!conv) return null;
   try {
-    const conv = proj4(def);
     const [lon, lat] = conv.inverse([x, y]);
     if (!Number.isFinite(lon) || !Number.isFinite(lat) || Math.abs(lat) > 89.9) return null;
     const step = 1e-4; // degrees of latitude, about 11 m
@@ -32,4 +31,22 @@ export function trueNorthFromGridDeg(epsg: number | null | undefined, x: number,
   } catch {
     return null;
   }
+}
+
+/** One converter per EPSG code: the measurement labels ask on every frame. */
+interface Converter {
+  forward(p: [number, number]): number[];
+  inverse(p: [number, number]): number[];
+}
+const converters = new Map<number, Converter | null>();
+
+function converterFor(epsg: number): Converter | null {
+  if (converters.has(epsg)) return converters.get(epsg)!;
+  const def = epsgToProj4(epsg);
+  let conv: Converter | null = null;
+  if (def && !/\+proj=(longlat|latlong|lonlat|latlon)\b/.test(def)) {
+    try { conv = proj4(def); } catch { conv = null; }
+  }
+  converters.set(epsg, conv);
+  return conv;
 }

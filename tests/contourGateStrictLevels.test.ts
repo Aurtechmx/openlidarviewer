@@ -4,7 +4,7 @@
  * The interval gate and the contour tracer must agree on which intervals draw
  * lines. `contoursAt` traces nothing at a level equal to the lowest or highest
  * cell, so the gate may not count such a level. Otherwise a flat site whose
- * lowest point sits on a round number (100.00 to 100.16) would pass every
+ * lowest point sits on a round number (100.00 to 100.08) would pass every
  * candidate, get the coarsest (10) and draw nothing.
  *
  * The gate's RMSE reason also carries the source vertical unit, and the map
@@ -23,20 +23,20 @@ import { buildContourReviewSummary } from '../src/terrain/contourStudio/contourR
 import { baseContourStudioState } from '../src/terrain/contourStudio/contourStudioState';
 import { knownUnit } from '../src/units/units';
 
-/** A 30 by 30 plane rising from exactly 100.00 to 100.16 along x. */
+/** A 30 by 30 plane rising from exactly 100.00 to 100.08 along x. */
 function lowReliefPlane(): Float32Array {
   const pts: number[] = [];
   for (let y = 0; y < 30; y++) {
-    for (let x = 0; x < 30; x++) pts.push(x, y, 100 + (0.16 * x) / 29);
+    for (let x = 0; x < 30; x++) pts.push(x, y, 100 + (0.08 * x) / 29);
   }
   return new Float32Array(pts);
 }
 
 describe('interval gate: a level on the bounds draws no line', () => {
   it('does not support an interval whose only level equals minZ', () => {
-    const g = gateIntervals({ cellSizeM: 1, elevationRangeM: 0.16, minZ: 100, maxZ: 100.16 });
+    const g = gateIntervals({ cellSizeM: 1, elevationRangeM: 0.08, minZ: 100, maxZ: 100.08, rmseM: 0 });
     for (const o of g.options) {
-      expect(o.supported, `${o.intervalM} has no level strictly inside 100..100.16`).toBe(false);
+      expect(o.supported, `${o.intervalM} has no level strictly inside 100..100.08`).toBe(false);
       expect(o.reason).toMatch(/yields no contours/);
     }
     expect(g.recommendedM).toBeNull();
@@ -48,7 +48,7 @@ describe('interval gate: a level on the bounds draws no line', () => {
   });
 
   it('supports an interval with a level strictly inside the range', () => {
-    const g = gateIntervals({ cellSizeM: 1, elevationRangeM: 0.16, minZ: 100, maxZ: 100.16, candidates: [0.1, 0.5, 10] });
+    const g = gateIntervals({ cellSizeM: 1, elevationRangeM: 0.16, minZ: 100, maxZ: 100.16, rmseM: 0, candidates: [0.1, 0.5, 10] });
     expect(g.options.map((o) => [o.intervalM, o.supported])).toEqual([[0.1, true], [0.5, false], [10, false]]);
     expect(g.recommendedM).toBe(0.1);
     // A level inside an off-grid span still counts.
@@ -80,7 +80,7 @@ describe('interval gate and contour tracer agree', { timeout: 60_000 }, () => {
   it('names the relief as the cause and does not block the surface', () => {
     const r = contoursFromCore(core);
     expect(r.gate.reliefTooSmall).toBe(
-      'The relief (0.16 m) is too small for the finest contour interval offered (0.5 m), so no contours are drawn.',
+      'The relief (0.08 m) is too small for the finest contour interval offered (0.1 m), so no contours are drawn.',
     );
     // The hold-out error is tiny and every cell is measured: the old reason
     // blamed sparseness or vertical error and blocked the whole surface.
@@ -116,9 +116,9 @@ describe('interval gate and contour tracer agree', { timeout: 60_000 }, () => {
     const { reportWords } = await import('../src/terrain/export/reportWords');
     const text = contoursFromCore(core).gate.reliefTooSmall!;
     const de = reportWords({ lang: 'de', numberStyle: 'comma' } as Parameters<typeof reportWords>[0]).translate(text);
-    expect(de).toBe('Das Relief (0,16 m) ist zu gering für die feinste angebotene Äquidistanz (0,5 m), daher werden keine Höhenlinien gezeichnet.');
-    const bare = gateIntervals({ cellSizeM: 1, elevationRangeM: 0.16, minZ: 100, maxZ: 100.16 }).reliefTooSmall!;
-    expect(bare).toBe('The relief (0.16) is too small for the finest contour interval offered (0.5), so no contours are drawn.');
+    expect(de).toBe('Das Relief (0,08 m) ist zu gering für die feinste angebotene Äquidistanz (0,1 m), daher werden keine Höhenlinien gezeichnet.');
+    const bare = gateIntervals({ cellSizeM: 1, elevationRangeM: 0.08, minZ: 100, maxZ: 100.08, rmseM: 0 }).reliefTooSmall!;
+    expect(bare).toBe('The relief (0.08) is too small for the finest contour interval offered (0.1), so no contours are drawn.');
     expect(reportWords({ lang: 'es', numberStyle: 'point' } as Parameters<typeof reportWords>[0]).translate(bare)).not.toBeNull();
   });
 

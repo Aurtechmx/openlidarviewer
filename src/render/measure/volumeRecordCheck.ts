@@ -20,7 +20,7 @@
 
 import type { Vec3 } from '../navMath';
 import { areaRingVerdict, type AreaRingReason, type AreaRingVerdict } from './areaValidity';
-import type { VolumeRecord, WithheldVolumeFigures } from './types';
+import type { MeasureUnitFrame, VolumeRecord, WithheldVolumeFigures } from './types';
 import {
   capConfidenceByCoverage, type CoverageShares,
   EXTENT_MEASURED_MIN, EXTENT_PREVIEW_MIN, EXTENT_PREVIEW_REASON, EXTENT_REFUSED_REASON,
@@ -474,4 +474,56 @@ export function checkedVolumeFigures(
     return { ...w, footprintArea: planRingArea(points, up), withheldFigures: { ...w.withheldFigures, footprintArea: rec.footprintArea } };
   }
   return withLiveSupportTier(rec);
+}
+
+/** Relative tolerance for a stored unit factor against the layer's. */
+const VOLUME_UNIT_RELATIVE_TOLERANCE = 1e-9;
+
+/** Metres per horizontal and per vertical unit of a layer. */
+export interface VolumeUnitFactors {
+  readonly horizontal: number;
+  readonly vertical: number;
+}
+
+/**
+ * The factors a volume on `frame` is read with, or null when its picks span
+ * layers whose frames cannot be combined (no single factor applies).
+ */
+export function volumeUnitFactorsOf(frame: MeasureUnitFrame): VolumeUnitFactors | null {
+  if (frame.crossFrameRefusal) return null;
+  const vertical = frame.verticalUnitToMetres ?? frame.unitToMetres;
+  if (!(frame.unitToMetres > 0) || !(vertical > 0)) return null;
+  return { horizontal: frame.unitToMetres, vertical };
+}
+
+/** `rec` carrying `units` as the factors it was saved under. */
+export function withVolumeUnits(rec: VolumeRecord, units: VolumeUnitFactors): VolumeRecord {
+  return { ...rec, horizontalUnitToMetres: units.horizontal, verticalUnitToMetres: units.vertical };
+}
+
+const factorDiffers = (saved: number | undefined, live: number): boolean =>
+  saved !== undefined && Math.abs(saved - live) > VOLUME_UNIT_RELATIVE_TOLERANCE * Math.max(Math.abs(saved), Math.abs(live));
+
+const metres = (f: number): string => `${Number(f.toPrecision(7))} m`;
+
+/**
+ * `rec` restored onto a layer read with `live`: withheld with the reason when
+ * a stored factor differs from the layer's, otherwise unchanged. A record
+ * with no stored factor is unchanged.
+ */
+export function unitCheckedVolumeRecord(rec: VolumeRecord, live: VolumeUnitFactors): VolumeRecord {
+  const h = factorDiffers(rec.horizontalUnitToMetres, live.horizontal);
+  const v = factorDiffers(rec.verticalUnitToMetres, live.vertical);
+  if (!h && !v) return rec;
+  let reason: string;
+  if (h && v) {
+    reason = `saved horizontal and vertical units (${metres(rec.horizontalUnitToMetres!)} and ${metres(rec.verticalUnitToMetres!)} per unit) ` +
+      `do not match this layer's (${metres(live.horizontal)} and ${metres(live.vertical)} per unit), so the volume needs recomputing`;
+  } else {
+    const which = h ? 'horizontal' : 'vertical';
+    const saved = h ? rec.horizontalUnitToMetres! : rec.verticalUnitToMetres!;
+    const current = h ? live.horizontal : live.vertical;
+    reason = `saved ${which} unit (${metres(saved)} per unit) does not match this layer's (${metres(current)} per unit), so the volume needs recomputing`;
+  }
+  return withheldVolumeRecord(rec, reason);
 }

@@ -108,6 +108,17 @@ describe('assembleReviewPackage', () => {
     expect(session.annotations.map((x) => x.id)).toEqual(['a1']);
   });
 
+  it('records the ZIP a scan was read from, and the package opens with it', async () => {
+    const { input } = await setup();
+    const sources = input.sources.map((x) => (x.id === 'L-north' ? { ...x, archive: 'north job.zip' } : x));
+    const { input: pkgIn } = await assembleReviewPackage({ ...input, sources });
+    expect(pkgIn.sources.find((x) => x.id === 'L-north')).toMatchObject({ name: 'north.laz', archive: 'north job.zip' });
+    expect(pkgIn.sources.find((x) => x.id === 'L-south')).not.toHaveProperty('archive');
+    const built = await buildReviewPackage(pkgIn);
+    const opened = await openReviewPackage(built.blob, 'deck.olvreview');
+    expect(opened.manifest.sources.find((x) => x.id === 'L-north')?.archive).toBe('north job.zip');
+  });
+
   it('includes no scan unless asked', async () => {
     const { input } = await setup();
     const { input: pkgIn } = await assembleReviewPackage({ ...input, includeScans: false });

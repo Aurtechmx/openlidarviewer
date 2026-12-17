@@ -34,6 +34,7 @@ import type { ContourWorldOrigin } from '../contour/contourFeatureModel';
 import type { DxfLinearUnit } from '../contour/dxfContours';
 import {
   buildExportProvenance,
+  provenanceGeoTiffMetadata,
   provenanceJson,
   notPlacedProvenance,
   analysisRecordFromProvenance,
@@ -279,6 +280,8 @@ function gatherDeliverable(
 
   if (dtm != null) {
     const horizontalEpsg = localFrame ? null : (dtm.horizontalEpsg ?? parseEpsg(dtm.crs));
+    // Source digest, input digest and CRS origin, as Provenance.json states them.
+    const metadata = provenanceGeoTiffMetadata(provenance, { notPlaced: localFrame });
     const ox = opts.worldOrigin?.x ?? 0;
     const oy = opts.worldOrigin?.y ?? 0;
     // Add the dropped vertical origin back so the packaged DTM raster reads real
@@ -312,6 +315,7 @@ function gatherDeliverable(
         // writes: without 4099 a foot-height raster read as ambiguous between
         // metres and feet depending only on which product emitted it.
         verticalUnitCode: verticalUnitGeoKeyCode(dtm.verticalUnitToMetres),
+        metadata,
       }),
     );
 
@@ -339,6 +343,7 @@ function gatherDeliverable(
         epsg: horizontalEpsg,
         isGeographic: opts.isGeographic ?? false,
         band: 'uint8',
+        metadata,
       }),
     );
 

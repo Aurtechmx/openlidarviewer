@@ -15,7 +15,7 @@ beforeAll(() => { installAnalysePanelDom({ ns: true }); });
 
 function nearlyFlat(): TerrainPoint[] {
   const pts: TerrainPoint[] = [];
-  for (let x = 0; x <= 30; x++) for (let y = 0; y <= 30; y++) pts.push({ x, y, z: 0.005 * x });
+  for (let x = 0; x <= 30; x++) for (let y = 0; y <= 30; y++) pts.push({ x, y, z: 0.0025 * x });
   return pts;
 }
 

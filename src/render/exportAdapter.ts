@@ -27,7 +27,8 @@ import type { PointCloud } from '../model/PointCloud';
 import type { StreamingSource } from './streaming/StreamingSource';
 import type { LayerSpatialTransform } from '../geo/ProjectSpatialFrame';
 import { placeAabb } from './layerPlacement';
-import type { ExportSceneAdapter, FigureViewContext, ExportColorModeSnapshot, FigureProvenanceSource, FigureClipSummary, ExportGroundFrame } from '../export/types';
+import type { ExportSceneAdapter, FigureViewContext, ExportColorModeSnapshot, FigureProvenanceSource, FigureClassification, FigureClipSummary, ExportGroundFrame } from '../export/types';
+import { classesChangedInApp } from '../model/PointCloud';
 import type { ResolvedCrs } from '../geo/CoordinateTypes';
 import { extentFrameVerdict, type ExtentFrameVerdict } from '../analysis/streamingExtentRows';
 import { linearUnitLabel } from '../io/crs';
@@ -484,6 +485,25 @@ export function buildExportAdapter(host: ExportAdapterHost): ExportSceneAdapter 
       const cloud = visible[0]!.cloud;
       return { source: { key: cloud, streamed: false }, crs: host.resolveCloudCrs?.(cloud).resolved ?? null };
     },
+    classificationProvenance(): FigureClassification | null {
+      // Streaming carries no edit capability and no derive/clear state, its
+      // codes are always the file's own, which is not a fact worth a chunk
+      // (figureClassificationLine says so). Several visible static sources
+      // have no single set of codes to describe, mirroring provenanceSource's
+      // own single-source rule.
+      if (host.streaming()) return null;
+      const visible = visibleEntries();
+      if (visible.length !== 1) return null;
+      const cloud = visible[0]!.cloud;
+      if (cloud.classificationProvenance === 'none') return null;
+      const originUnknown = cloud.classificationProvenance === 'source' && cloud.classMark?.originUnknown === true;
+      const provenance: FigureClassification['provenance'] = originUnknown
+        ? 'unknown'
+        : cloud.classificationProvenance === 'derived'
+          ? 'derived'
+          : 'source';
+      return { provenance, edited: classesChangedInApp(cloud) };
+    },
     crsLabel(): { name: string; unit: string; epsg?: number } | null {
       // read off the abstract `cloud.crs()` so both COPC and
       // EPT surface consistently. COPC pulls from the LAS VLRs the
@@ -749,5 +769,6 @@ export function figureViewContextOf(
       : null,
     provenanceSource: adapter.provenanceSource?.() ?? null,
     sourceCredits: adapter.sourceCredits?.() ?? [],
+    classification: adapter.classificationProvenance?.() ?? null,
   };
 }

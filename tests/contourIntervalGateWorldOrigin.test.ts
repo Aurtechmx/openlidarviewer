@@ -68,25 +68,26 @@ describe('interval gate vs world-anchored levels', () => {
   });
 
   it('the quality verdict follows the world-bounds gate when the recommendation flips', () => {
-    // Local 0.1..0.4 holds no multiple of any candidate (0.5 is the finest), so
-    // the local gate recommends nothing and the surface says its relief is too
-    // small for any interval. At origin 337.2 the world span 337.3..337.6 holds
-    // 337.5. A relief too small for every interval does not block the surface.
+    // Local 0.11..0.19 holds no multiple of any candidate (0.1 is the finest),
+    // so the local gate recommends nothing and the surface says its relief is
+    // too small for any interval. At origin 337.25 the world span
+    // 337.36..337.44 holds 337.4. A relief too small for every interval does
+    // not block the surface.
     const NO_INTERVAL = /The relief \([\d.]+\) is too small for the finest contour interval offered/;
-    const c = computeTerrainCore(plane(0.1, 0.4), core);
+    const c = computeTerrainCore(plane(0.11, 0.19), core);
     expect(c.gate.recommendedM).toBeNull();
     expect(c.quality.reasons.join(' ')).toMatch(NO_INTERVAL);
-    const world = contoursFromCore(c, { levelOriginZ: 337.2 });
-    expect(world.gate.recommendedM).toBe(0.5);
+    const world = contoursFromCore(c, { levelOriginZ: 337.25 });
+    expect(world.gate.recommendedM).toBe(0.1);
     expect(world.quality.reasons.join(' ')).not.toMatch(NO_INTERVAL);
     expect(c.quality.readiness).not.toBe('blocked');
     expect(world.quality.readiness).not.toBe('blocked');
 
-    // The reverse: local 0.4..0.6 holds 0.5, world 337.6..337.8 holds none.
-    const r = computeTerrainCore(plane(0.4, 0.6), core);
+    // The reverse: local 0.46..0.54 holds 0.5, world 337.51..337.59 holds none.
+    const r = computeTerrainCore(plane(0.46, 0.54), core);
     expect(r.gate.recommendedM).toBe(0.5);
     expect(r.quality.reasons.join(' ')).not.toMatch(NO_INTERVAL);
-    const rw = contoursFromCore(r, { levelOriginZ: 337.2 });
+    const rw = contoursFromCore(r, { levelOriginZ: 337.05 });
     expect(rw.gate.recommendedM).toBeNull();
     expect(rw.quality.readiness).not.toBe('blocked');
     expect(rw.quality.reasons.join(' ')).toMatch(NO_INTERVAL);

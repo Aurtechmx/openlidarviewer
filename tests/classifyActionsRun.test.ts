@@ -61,6 +61,16 @@ function deps(cloud: PointCloud | undefined, over: Partial<Record<string, unknow
 describe('Auto-classify run path', () => {
   beforeEach(() => { derive.mockReset(); });
 
+  it('passes the Withheld flags to the classifier, as Fill unclassified does', async () => {
+    const { runDeriveClassification } = await import('../src/app/classifyActions');
+    const flags = Uint8Array.from([0, 0x80, 0, 0, 0, 0]);
+    const cloud = new PointCloud({ positions: new Float32Array(18).map((_, i) => i), origin: [0, 0, 0], sourceFormat: 'ply', name: 'a', classificationFlags: flags });
+    const { d } = deps(cloud);
+    derive.mockResolvedValue(OK(6));
+    await runDeriveClassification(d);
+    expect(derive.mock.calls[0]![2].classificationFlags).toBe(flags);
+  });
+
   it('applies the reset legend filter to the GPU mask', async () => {
     const { runDeriveClassification } = await import('../src/app/classifyActions');
     const cloud = cloudOf();

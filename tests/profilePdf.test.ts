@@ -579,6 +579,26 @@ describe('unit system (v0.4.5, B9) — the sheet honours the active toggle end-t
     expect(text.replace(/\s+/g, ' ')).toContain('Imperial values are in international feet (1 ft = 0.3048 m).');
   });
 
+  it('imperial on a US survey foot scan: the sheet prints US survey feet', async () => {
+    const usFt = 1200 / 3937;
+    const bytes = await buildProfilePdf({
+      name: 'US foot section',
+      samples: [{ distance: 0, height: 1000 * usFt }, { distance: 1000 * usFt, height: 1000 * usFt }],
+      unitSystem: 'imperial',
+      foot: 'us',
+      verticalDatum: 'NAVD88',
+      generatedAt: FIXED_DATE,
+    });
+    const text = drawnPdfProse(bytes);
+    expect(text).toContain('Elevation (US ft)');
+    expect(text).toContain('10+00.00');
+    expect(text.replace(/\s+/g, '')).toContain('ELEV(USft)');
+    expect(text).toContain('1000.00');
+    expect(text).not.toContain('1000.002');
+    expect(text.replace(/\s+/g, ' ')).toContain('Imperial values are in US survey feet (1 US ft = 1200/3937 m).');
+    expect(text).not.toContain('international feet');
+  });
+
   it('metric stays the default sheet when no unit system is passed', async () => {
     const bytes = await buildProfilePdf({
       name: 'Metric section',

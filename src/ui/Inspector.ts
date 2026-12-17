@@ -9,7 +9,13 @@ import {
 } from './streamingDetail';
 import { collapsibleSection } from './collapsibleSection';
 import { createReferencePlaneSection, type ReferencePlaneDeps, type ReferencePlaneHandle } from './referencePlaneSection';
-import { loadInspectorSections, saveInspectorSection } from '../prefs';
+import {
+  loadInspectorSections,
+  saveInspectorSection,
+  LABEL_OVERLAY_CAP_DEFAULT,
+  LABEL_OVERLAY_CAP_MIN,
+  LABEL_OVERLAY_CAP_MAX,
+} from '../prefs';
 import { DetailModeController, DETAIL_MODE_PREF, type DetailMode } from './inspector/detailMode';
 import type { LayerGroupsPanel } from './LayerGroupsPanel';
 import type { SessionLayerGroup } from '../io/session';
@@ -93,6 +99,8 @@ export interface RenderingState {
    * Inspector mirrors it via `syncRendering`.
    */
   splatMode: SplatMode;
+  /** Most measurement labels the overlay draws in one frame (100-2000). */
+  labelOverlayCap: number;
 }
 
 export interface InspectorCallbacks {
@@ -157,6 +165,8 @@ export interface InspectorCallbacks {
   onPointSizeMode: (mode: PointSizeMode) => void;
   /** Not drawn here any more: antialiasing is the Speed/Quality control's. Callers may still pass it. */
   onAntialiasing?: (on: boolean) => void;
+  /** Set the most measurement labels the overlay draws in one frame. */
+  onLabelOverlayCap: (cap: number) => void;
   /**
    * Toggle the two-finger twist + pinch + pan recogniser. `on = true` →
    * standard (decomposition). `on = false` → advanced (3-finger zoom).
@@ -812,6 +822,8 @@ export class Inspector {
   private readonly _pointSizeValue: HTMLElement;
   private readonly _edlStrengthSlider: HTMLInputElement;
   private readonly _edlStrengthRow: HTMLElement;
+  private readonly _labelOverlayCapSlider: HTMLInputElement;
+  private readonly _labelOverlayCapValue: HTMLElement;
   private readonly _touchChip: HTMLButtonElement;
   private readonly _sizeModeChips: { mode: PointSizeMode; chip: HTMLButtonElement }[];
   // ── Navigation controls (orbit invert X / Y + preset) ──
@@ -1052,6 +1064,34 @@ export class Inspector {
       el('span', { className: 'olv-render-label', text: 'EDL strength' }),
       this._edlStrengthSlider,
     ]);
+
+    // ── Label cap: most measurement labels drawn per frame ──
+    this._labelOverlayCapSlider = el('input', {
+      className: 'olv-slider',
+      type: 'range',
+      title: 'Drag to set the most measurement labels drawn in one frame',
+      ariaLabel: 'Label cap',
+    });
+    this._labelOverlayCapSlider.type = 'range';
+    this._labelOverlayCapSlider.min = String(LABEL_OVERLAY_CAP_MIN);
+    this._labelOverlayCapSlider.max = String(LABEL_OVERLAY_CAP_MAX);
+    this._labelOverlayCapSlider.step = '50';
+    this._labelOverlayCapSlider.value = String(LABEL_OVERLAY_CAP_DEFAULT);
+    this._labelOverlayCapValue = el('span', {
+      className: 'olv-render-value',
+      text: String(LABEL_OVERLAY_CAP_DEFAULT),
+    });
+    this._labelOverlayCapSlider.addEventListener('input', () => {
+      this._labelOverlayCapValue.textContent = String(this._labelOverlayCapSlider.valueAsNumber);
+      this._cb.onLabelOverlayCap(this._labelOverlayCapSlider.valueAsNumber);
+    });
+    const labelOverlayCapGroup = el('div', { className: 'olv-render-group' }, [
+      el('div', { className: 'olv-render-sublabel olv-render-sublabel-row' }, [
+        el('span', { text: 'Label cap' }),
+        this._labelOverlayCapValue,
+      ]),
+      this._labelOverlayCapSlider,
+    ]);
     // Rendering is the "technician's tool" — raw sliders + toggles.
     // Visuals Studio above it carries the preset surface; this section
     // stays collapsed by default. Point size lives here too as a
@@ -1069,6 +1109,7 @@ export class Inspector {
       el('div', { className: 'olv-chips' }, [this._touchChip]),
       // Basic and Advanced: the one EDL strength control, shown while EDL is on.
       this._edlStrengthRow,
+      adv(labelOverlayCapGroup),
       adv(navigationGroup),
     ]);
 
@@ -2344,6 +2385,8 @@ export class Inspector {
       const id = (chip as HTMLElement).dataset?.presetId;
       chip.classList.toggle('olv-chip-active', id === state.splatMode);
     }
+    this._labelOverlayCapSlider.value = String(state.labelOverlayCap);
+    this._labelOverlayCapValue.textContent = String(state.labelOverlayCap);
   }
 
   /** Reflect the current `_navPrefs` flags on the two invert chips. */

@@ -18,10 +18,13 @@ import { CLASS_ORIGIN_UNKNOWN_TEXT, CLASSES_EDITED_IN_VIEWER_TEXT, CLEARED_CLASS
 import { sourceSha256Text, type ExportDigests } from '../science/exportDigestRecord';
 import { crsSourceSentence } from '../science/crsOrigin';
 import { heightsInPhrase, linearUnitName } from '../units/units';
+import { readFromArchiveText } from '../io/archiveSource';
 
 /** What `buildDatasetSummary` needs to know about the scan. */
 export interface MetadataInputs {
   readonly fileName: string;
+  /** Name of the ZIP the scan was read from, when it was opened from inside one. */
+  readonly sourceArchive?: string;
   readonly format: 'COPC' | 'EPT' | 'LAS' | 'LAZ' | 'PLY' | 'E57' | 'PCD' | 'PTX' | 'PTS' | 'OBJ' | 'GLTF' | 'XYZ' | (string & {});
   readonly sourcePointCount: number | null;
   /** Bounds in metres: width × depth × height. Pass NaN when unknown. */
@@ -322,7 +325,7 @@ export function buildDatasetSummary(inputs: MetadataInputs): readonly ReportData
     });
   }
   rows.push(
-    { label: 'File',   value: inputs.fileName },
+    { label: 'File',   value: readFromArchiveText(inputs.fileName, inputs.sourceArchive) },
     ...creditLines(inputs.digests?.credits).map((value) => ({ label: 'Source credit', value })),
     { label: 'Format', value: inputs.format },
     {

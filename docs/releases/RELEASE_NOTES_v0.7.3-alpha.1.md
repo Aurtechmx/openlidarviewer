@@ -39,7 +39,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The image is placed when its horizontal CRS is the active scan's. Otherwise it opens on its own with the reason.
 - The Layers section row has Show, Opacity, Fit and Remove.
 - Rotated or sheared georeferencing keeps the image's true footprint.
-- Uncompressed, LZW, Deflate, JPEG (grey or YCbCr) and WebP files are read, with 8-bit samples, or with 16-bit or floating-point samples drawn through a percentile stretch, in classic TIFF or BigTIFF, with transparency from an alpha band, a NoData value or an internal mask.
+- Uncompressed, LZW, Deflate, PackBits, JPEG (grey or YCbCr) and WebP files are read, with 8-bit samples, or with 16-bit or floating-point samples drawn through a percentile stretch, in classic TIFF or BigTIFF, with transparency from an alpha band, a NoData value or an internal mask.
 - A large image is shown from its largest overview that fits.
 
 ### Two-scan comparison in a package
@@ -74,16 +74,39 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The file names X, Y and Z (or easting, northing and altitude) and may name a segment column; the path breaks where the segment changes and at a row that cannot be read, and the dialog gives the line numbers.
 - The coordinates are taken in the scan's coordinate system and units. A path that lies off the scan is drawn and flagged.
 - The path is context only: it enters no measurement, terrain run or count.
+- A session saves the path's name and the positions it drew and draws it again, over whichever scan is open, when the session is opened.
+- A review package carries the path in its saved session and draws it again when its findings are restored.
 
 ## Changes you may notice
 
-- Sheets and reports in Spanish (Mexico), Portuguese (Brazil), French and German no longer print a note that the translation is not yet reviewed. The export language picker lists each language by its own name, without "(draft)".
-- The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre, and no longer lists the four USGS 3DEP EPT scans (Channel Islands, San Francisco, Boulder and north Front Range, Grand Canyon National Park). The earlier Slovenia entry is now "Slovenia, wooded valley: GURS CLSS (2023)".
+- On a projected CRS with a projection definition in OLV, the Measurements distance bearing states true north at the segment, as in "042° grid · true N 1.29° W of grid", in the panel, the labels and the scan report.
+- The export language picker lists Spanish (Mexico), Portuguese (Brazil), French and German by their own names.
+- The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre, beside "Slovenia, wooded valley: GURS CLSS (2023)".
 - A point CSV export is followed by a `.provenance.txt` file with the source file, SHA-256, coordinate system and the selection it holds, as the XYZ export states in its header.
 - A running Observatory job can be stopped with Cancel on its run card; the result shown before the run stays.
+- Observatory's run panel has a voxel edge field, 0.05 to 10 m, set before a run; an entry outside that range, zero, negative or not a number is rejected back to the default of 0.5 m, with a message. A run that is too fine for the step budget is still refused the same way, asking for a smaller area or a lower-density load.
+- A purely vertical measurement, with every point at one plan position, is written as a Point at that position: in a 2D measurement GeoJSON with its source heights in `elevations_source`, and in KML clamped to the ground with its source elevations in the description. A line that collapses to one position only when its coordinates are rounded is exported with no geometry and a stated reason.
+- Measurement, profile station, checkpoint results and session log CSVs start with a UTF-8 byte-order mark, so spreadsheet apps read accented names and symbols such as µ and ° as written.
+- The scan report (PDF) prints on Letter or A4, chosen beside its template on the Export tab, in portrait or landscape. The paper opens on Letter in the United States, Canada, Mexico and other Letter regions and on A4 elsewhere, the same rule as the map sheet.
+- A session file saves the sheet style (Light, Dark or Classic) and shows it again when opened, without changing the style remembered on the device.
+- Values under `lon` and `lat` columns that cannot be degrees load with a warning and are read as given, with no unit.
+- Auto-classify leaves Withheld points out of the ground surface, as Fill unclassified points does.
+- A scan reduced to voxel centroids for display averages noise points (class 7 or 18) and Withheld points apart from the other points in each voxel.
+- A session saves sun shading (strength, Sun from and Sun height) with the other display settings and applies it again when the session is opened.
+- When the browser draws without the graphics card (SwiftShader, llvmpipe, softpipe or Microsoft Basic Render Driver), a one-time notice says large scans will be slow and where to turn on hardware acceleration, and Copy diagnostics reports the renderer as software. A masked renderer name detects nothing.
+- A `.zip` that holds one LAS, LAZ or COPC file opens as that file, under the inner file's name. A stored file is read in place; a deflated one is decompressed in memory, up to 1 GiB. The scan report, saved session and review package record the file's own name and SHA-256 and the name of the ZIP it was read from. A ZIP with no scan, more than one scan, an encrypted or ZIP64 entry, or a compression method other than store or deflate is refused with what it holds. Directory entries and macOS `__MACOSX` and `._` files are ignored.
+- A point list whose x, y and z column names all name metres (`easting_m`) or US survey feet (`x_usft`) opens in that unit, with the column names as the source of the unit and no value converted. Bare `ft` (international or US survey foot), mixed units and a unit on only some axes are refused.
+- A Draco-compressed glTF or GLB states the position quantisation step its decoder reports, in metres after the node transform, as Draco position step on the Project ready card and in the scan report. When the step differs by axis or between meshes, the largest is stated and marked as the largest. Positions stored without quantisation state no step. The step enters no accuracy figure.
+- A PNG figure exported in classification colour carries an `olv:classification` text chunk stating whether the codes are the producer's own or derived by the viewer, and whether they were edited in the app. A figure in any other colour, or covering several sources, carries none.
+- The most measurement labels the overlay draws per frame is a setting in the Inspector's Rendering section (Advanced), from 100 to 2,000, defaulting to 400.
+- Contour intervals of 0.1 and 0.25 (m or ft) are available on a surface with a measured RMSE, under the same vertical-error check as the coarser intervals, and are suggested when no interval of 0.5 or coarser draws lines.
+- Every GeoTIFF in the DEM (ZIP) and Complete (ZIP) packages carries the source SHA-256, the input SHA-256 and the CRS origin as dataset-level GDAL metadata items (`SOURCE_SHA256`, `INPUT_SHA256`, `CRS_ORIGIN`), with the values the package states. Where the package states no source digest, as for a streamed scan or a run over several sources, the item gives the same reason.
+- The first download of a page load inside an in-app browser (Facebook, Messenger, Instagram, LinkedIn, Line, WeChat, TikTok, Snapchat or an Android WebView, read from the user agent) shows a notice that downloads may not save there and to open the page in Safari or Chrome. The download still runs.
+- A tab left open across a new deploy, when shown again, notices the new version (checked at most once every 30 minutes) and offers a reload that first says what it would discard. The page is not reloaded on its own.
 
 ## Fixes
 
+- A LAS export whose height unit is assumed from the horizontal unit, after Assign or Reproject on a source with no vertical unit, says so in the conversion log and in the file's own text, as an XYZ or ASC export already does.
 - An XYZ or CSV point list whose column order changes after rows of data, or whose appended parts declare different coordinate systems, vertical coordinate systems or vertical units, is refused instead of read with the first part's columns or CRS.
 - An ASCII PLY whose body lines hold more or fewer values than the header declares is refused instead of shifting values into the next vertex.
 - ASCII PCD values such as `6ft` or `6,125` are excluded with a warning instead of read as 6; extra rows past POINTS are reported; a header comment with accented letters opens normally.
@@ -91,10 +114,11 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - A PTS whose rows switch between colour layouts, and an EPT manifest with a zero coordinate scale or bounds outside its cube, are refused.
 - A session measurement with a malformed point is not restored and is named; duplicate annotation and measurement ids in one session get fresh ids, so Delete removes one item; a profile station with an invalid point count reads as a gap.
 - Sessions and view links keep an orthographic camera. View links work with annotation names in any script. Copy view link is unavailable in the command palette while a streamed scan is shown, as on the toolbar.
-- A point on the far edge of a fixed terrain grid now falls in the last cell for the DTM, DSM, hold-out check and surface model alike.
+- A point on the far edge of a fixed terrain grid is counted in the last cell of the DTM, DSM, hold-out check and surface model.
 - Delete, undo, redo, tool and camera keys wait while the command palette, the shortcut sheet or another dialog is open.
 - Space presses a focused button while a tool is active; holding Space over the scene still moves the view. Holding V saves one view.
 - The command palette runs the row it shows after a filter, and a command whose title matches the search exactly comes first.
+- A session stores the horizontal and vertical unit of each volume. A volume reopened on a scan with another unit keeps its outline, and its cut, fill and net are withheld with the reason.
 - Renaming a saved view keeps the next click on Go or Delete. The tour keeps Next and Skip on screen on small phones.
 - Hidden and queued notifications and the gesture hint take no keyboard focus, so an expired action cannot run.
 - On landscape phones the scan status strip sits at the bottom, clear of the header buttons and the tool rail.
@@ -111,6 +135,12 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - A GeoTIFF image layer whose strip or tile holds less data than the image needs is refused instead of drawn with the missing pixels filled with zeros. An internal mask with tiles larger than 4096 pixels, a short block table, a compression other than none, LZW or Deflate, or more than 1 bit per pixel is refused. Field values the reader does not use are not loaded, a repeated field keeps its first entry, and directories whose field values together exceed 256 MiB are refused.
 - Opening a second image layer before the first has loaded keeps only the second. The layer on screen stays until its replacement is ready to draw, its Remove button does not cancel an image that is still opening, and a preview of an image replaced by a later open is not shown.
 - Opening another review package stops the file checks of a package that is still being checked, and a replaced package does not open a scan, an attachment or image links. Findings already restored keep their attachments. The panel keeps at most 64 MiB of checked files in memory and reads the others from the package when they are needed; a file that cannot be read again is reported as not read, with the reason.
+- An export of a streamed scan names each channel it leaves out because not every loaded chunk carries it, such as GPS time or colour, in the export report and in the file.
+- A measurement CSV exported from an auto-classified scan carries the same heuristic, not-survey-grade warning in its `.provenance.txt` sidecar that the LAS, XYZ and ASC exports carry.
+- A Light or Dark profile sheet whose corridor holds more than 400,000 returns states the drawn and accepted counts.
+- Save session leaves out an analysis history above 4 MB, which a session does not reopen, and the saved notice says so and names the scan.
+- On a scan whose heights are in US survey feet, an imperial Height measurement reads in US survey feet, labelled "US ft", on screen and in the scan report.
+- On a scan whose heights are in US survey feet, an imperial profile reads chainage, stations, elevations and summary figures in US survey feet, labelled "US ft", on screen, in the station CSV and in the PDF. The CSV columns end in `_usft`.
 
 ## Known limits
 

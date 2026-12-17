@@ -16,7 +16,7 @@
  * only so this module stays tree-shakeable.
  */
 
-import { FT_PER_M } from '../units/units';
+import { FT_PER_M, UNIT_FACTORS } from '../units/units';
 import type { Measurement, UnitSystem, Vec3 } from '../render/measure/types';
 import type { ReportMeasurementRow, ReportProfileDeliverableExtras } from './types';
 import {
@@ -34,7 +34,7 @@ import {
 // polygon reads the same units in the PDF report as on the overlay — the same
 // surface that produced it. Length and volume keep this module's own
 // cm/ha-free report conventions; only area was drifting (acre vs sq ft).
-import { formatArea, formatGrade, formatLengthInBandOf, formatLengthsInSharedUnit, formatVolumeNumber, displayDecimals, volumeCaveatClauses, volumeFiguresWithheld, volumeWithheldClause, PROFILE_PICKED_POINTS } from '../render/measure/format';
+import { formatArea, formatGrade, formatLengthInBandOf, formatLengthsInSharedUnit, formatVolumeNumber, displayDecimals, volumeCaveatClauses, volumeFiguresWithheld, volumeWithheldClause, PROFILE_PICKED_POINTS, isUsSurveyFoot, type FootKind } from '../render/measure/format';
 // The headline VALUES come from the one shared metrics function every other
 // surface (live panel, CSV, GeoJSON, KML, integrity) uses, so the PDF can never
 // diverge again — it was its own second engine that assumed X/Y horizontal +
@@ -79,7 +79,7 @@ import {
  */
 const SOURCE_UNIT = 'source units';
 
-function formatLinear(metres: number, system: UnitSystem, verified = true): string {
+function formatLinear(metres: number, system: UnitSystem, verified = true, foot: FootKind = 'intl'): string {
   // A non-finite length is not a length. Without this the cm branch below
   // printed "NaN cm" and the km branch "Infinity km" into the PDF, while
   // `formatVolume` two functions down already returned an em dash for the same
@@ -91,12 +91,12 @@ function formatLinear(metres: number, system: UnitSystem, verified = true): stri
   // carries the same significant figures the panel and CSV do — a sub-centimetre
   // separation no longer rounds to `0.00`.
   if (system === 'imperial') {
-    const ft = metres * FT_PER_M;
+    const ft = metres * (foot === 'us' ? 1 / UNIT_FACTORS.M_PER_US_FT : FT_PER_M);
     if (ft >= 5280) {
       const mi = ft / 5280;
       return `${mi.toFixed(displayDecimals(mi, 3, 4))} mi`;
     }
-    return `${ft.toFixed(displayDecimals(ft, 2, 4))} ft`;
+    return `${ft.toFixed(displayDecimals(ft, 2, 4))} ${foot === 'us' ? 'US ft' : 'ft'}`;
   }
   if (metres >= 1000) {
     const km = metres / 1000;
@@ -194,7 +194,7 @@ function computeValue(
       if (mm.area_m2 != null) return formatAreaHonest(mm.area_m2, system, verified);
       return areaWithheldNote(m, up, unitToMetres, verticalToMetres) ?? '—';
     case 'height':
-      return mm.vertical_m != null ? formatLinear(Math.abs(mm.vertical_m), system, verified) : '—';
+      return mm.vertical_m != null ? formatLinear(Math.abs(mm.vertical_m), system, verified, isUsSurveyFoot(verticalToMetres) ? 'us' : 'intl') : '—';
     case 'angle':
       return mm.angle_deg != null ? `${mm.angle_deg.toFixed(1)}°` : '—';
     case 'slope':

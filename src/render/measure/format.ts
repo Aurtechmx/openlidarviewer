@@ -35,6 +35,11 @@ function footOf(foot: FootKind): { perMetre: number; label: string } {
   return foot === 'us' ? { perMetre: US_FEET_PER_METRE, label: 'US ft' } : { perMetre: FEET_PER_METRE, label: 'ft' };
 }
 
+/** Feet per metre in the given foot. */
+export function feetPerMetre(foot: FootKind = 'intl'): number {
+  return footOf(foot).perMetre;
+}
+
 /**
  * The measurement stack's honest limitation on a GEOGRAPHIC (degree) CRS.
  * Render X/Y are degrees while Z is a linear unit, so 3D lengths, areas,
@@ -263,7 +268,8 @@ export function formatBearing(azimuthDeg: number): string {
  *    convergence (1.29 degrees for UTM 12N at -109, 40; 2.27 degrees at a zone
  *    edge at 49 N; at most 2.98 degrees at 84 N in a standard 6-degree zone,
  *    by PROJ; the widened zones 32V and 31X, 33X, 35X and 37X reach about 6
- *    degrees), which OLV does not apply.
+ *    degrees). The bearing stays grid; the readout states true north beside it
+ *    when the CRS has a projection definition (see formatTrueNorthFromGrid).
  *  - `local`: no CRS, or a frame whose horizontal axes are not easting and
  *    northing (a Y-up scan measures from +Z). The angle is between scan axes.
  *  - `none`: a geographic CRS. Longitude and latitude degrees are not equal
@@ -272,14 +278,29 @@ export function formatBearing(azimuthDeg: number): string {
 export type BearingFrame = 'grid' | 'local' | 'none';
 
 /**
- * A bearing with the reference it is measured from, e.g. "042° grid" or
- * "042° (local axes)". Null when there is no honest bearing to show (a
- * vertical segment, or a geographic CRS).
+ * Where true north lies from grid north, e.g. "true N 1.29° W of grid".
+ * `convergenceDeg` is clockwise positive (east of grid north), as
+ * `trueNorthFromGridDeg` returns it. Null without a finite angle.
  */
-export function formatFramedBearing(azimuthDeg: number, frame: BearingFrame): string | null {
+export function formatTrueNorthFromGrid(convergenceDeg: number | null | undefined): string | null {
+  if (convergenceDeg == null || !Number.isFinite(convergenceDeg)) return null;
+  const deg = Math.abs(convergenceDeg).toFixed(2);
+  if (deg === '0.00') return 'true N 0.00° from grid';
+  return `true N ${deg}° ${convergenceDeg > 0 ? 'E' : 'W'} of grid`;
+}
+
+/**
+ * A bearing with the reference it is measured from, e.g. "042° grid" or
+ * "042° (local axes)". A grid bearing given the convergence at the segment
+ * also states true north: "042° grid · true N 1.29° W of grid". Null when
+ * there is no honest bearing to show (a vertical segment, or a geographic CRS).
+ */
+export function formatFramedBearing(azimuthDeg: number, frame: BearingFrame, convergenceDeg: number | null = null): string | null {
   if (frame === 'none' || !Number.isFinite(azimuthDeg)) return null;
   const b = formatBearing(azimuthDeg);
-  return frame === 'grid' ? `${b} grid` : `${b} (local axes)`;
+  if (frame !== 'grid') return `${b} (local axes)`;
+  const trueNorth = formatTrueNorthFromGrid(convergenceDeg);
+  return trueNorth ? `${b} grid · ${trueNorth}` : `${b} grid`;
 }
 
 /**
@@ -515,6 +536,11 @@ export type DisplayUnits = UnitSystem | 'unverified';
 /** The column or label token for a display unit: m, ft, or source. */
 export function unitToken(system: DisplayUnits): 'm' | 'ft' | 'source' {
   return system === 'imperial' ? 'ft' : system === 'metric' ? 'm' : 'source';
+}
+
+/** The display unit's label, "US ft" for an imperial figure in the US survey foot. */
+export function unitLabel(system: DisplayUnits, foot: FootKind = 'intl'): string {
+  return system === 'imperial' ? footOf(foot).label : unitToken(system);
 }
 
 /**

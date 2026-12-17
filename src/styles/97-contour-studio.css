@@ -120,11 +120,7 @@
   font-size: var(--text-lg);
   font-weight: 600;
   letter-spacing: 0.2px;
-  background: var(--brand-gradient);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  width: fit-content;
+  color: var(--text);
 }
 .olv-cs-subtitle { margin: 0; font-size: var(--text-body); line-height: 1.5; color: var(--text-faint); max-width: 46ch; }
 .olv-cs-body { display: flex; flex-direction: column; gap: var(--space-2xl); }

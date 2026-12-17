@@ -111,7 +111,10 @@ export function planLasVertical(
     const unknown = unknownHeightRefusal(mode, implied, targetAssumed);
     if (unknown) return { ok: false, message: unknown };
     const unitCode = mode === 'keep' || implied === undefined ? null : UNIT_CODE[src.linearUnit];
-    return { ok: true, verticalEpsg: vEpsg, unitCode, expectedToMetres: implied, unknown: false, warning: null };
+    // Assign and Reproject write the horizontal unit for heights the source
+    // declares no unit for, and warn, as the XYZ/ASC `# vertical-unit:` line does.
+    const warning = unitCode != null ? `Height unit written as ${unitName(unitCode)}, assumed from the horizontal unit; the source declares none.` : null;
+    return { ok: true, verticalEpsg: vEpsg, unitCode, expectedToMetres: implied, unknown: false, warning };
   }
 
   // A declared vertical unit that cannot be read has no unit to write, and

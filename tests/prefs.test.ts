@@ -60,6 +60,19 @@ describe('parsePrefs', () => {
     expect(parsePrefs(JSON.stringify({ edlStrength: -1 })).edlStrength).toBe(0);
   });
 
+  test('reads a label overlay cap within range', () => {
+    expect(parsePrefs(JSON.stringify({ labelOverlayCap: 900 })).labelOverlayCap).toBe(900);
+  });
+
+  test('clamps the label overlay cap into the 100–2000 range', () => {
+    expect(parsePrefs(JSON.stringify({ labelOverlayCap: 1 })).labelOverlayCap).toBe(100);
+    expect(parsePrefs(JSON.stringify({ labelOverlayCap: 50_000 })).labelOverlayCap).toBe(2000);
+  });
+
+  test('drops a non-numeric label overlay cap', () => {
+    expect(parsePrefs(JSON.stringify({ labelOverlayCap: '400' }))).toEqual({});
+  });
+
   test('drops a non-numeric point size', () => {
     expect(parsePrefs(JSON.stringify({ pointSize: null })).pointSize).toBeUndefined();
     expect(parsePrefs(JSON.stringify({ pointSize: '4' })).pointSize).toBeUndefined();

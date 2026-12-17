@@ -107,6 +107,7 @@ export function measureUnitFrameOf(ctx: SpatialContext): MeasureUnitFrame {
     geographic: s.geographic,
     verticalRefused: s.verticalRefused,
     projected: ctx.kind === 'projected' && ctx.epsg != null,
+    ...(ctx.kind === 'projected' && ctx.epsg != null ? { projectedEpsg: ctx.epsg } : {}),
     // The surface heights are measured from, as the datum resolves it; a
     // profile records it. Unknown stays unstated, the frame's absent value.
     ...(ctx.verticalReference !== 'unknown' ? { verticalReference: ctx.verticalReference } : {}),

@@ -2,7 +2,7 @@
  * volumeReducedCloudExclusion.test.ts: a volume measured on a reduced cloud
  * keeps ASPRS noise (7, 18) and Withheld points out where the labels are the
  * original records' own, and says plainly when they are not. A voxel centroid
- * carries the first member's class and no flags, so a volume over centroids
+ * carries the first class of its group and no flags, so a volume over centroids
  * records that noise and Withheld exclusion was unavailable, with the reduction
  * mode and the resident and declared counts.
  */
@@ -92,13 +92,15 @@ describe('cloudReduction', () => {
     expect(downsampleToBudget(cloud, 10).pointReduction).toBeUndefined();
   });
 
-  it('a voxel centroid keeps only the first member class, so a mostly-noise voxel reads as ground', () => {
+  it('a voxel keeps noise in a centroid of its own, so the ground centroid stays on the ground', () => {
     const positions = Float32Array.from([0, 0, 1, 0.1, 0.1, 9, 0.2, 0.2, 9, 0.3, 0.3, 9]);
     const classification = Uint8Array.from([2, 7, 7, 18]);
     const cloud = new PointCloud({ positions, classification, origin: [0, 0, 0], sourceFormat: 'las', name: 'm.las' });
     const out = voxelDownsample(cloud, 10);
-    expect(out.pointCount).toBe(1);
-    expect(Array.from(out.classification ?? [])).toEqual([2]);
+    expect(out.pointCount).toBe(2);
+    expect(Array.from(out.classification ?? [])).toEqual([2, 7]);
+    expect(Array.from(out.positions.subarray(0, 3))).toEqual([0, 0, 1]);
+    expect(out.positions[5]).toBe(9);
     expect(out.classificationFlags).toBeUndefined();
     expect(cloudReduction(out)?.mode).toBe('voxel-centroids');
     // Volume over that centroid cannot claim a noise count.

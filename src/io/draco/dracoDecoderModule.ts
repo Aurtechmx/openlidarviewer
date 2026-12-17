@@ -22,12 +22,25 @@ export interface DracoAttribute {
   num_components(): number;
 }
 
+/** Reads the quantisation a decoded attribute was stored with. */
+export interface DracoQuantization {
+  /** False when the attribute is not quantised. */
+  InitFromAttribute(attribute: DracoAttribute): boolean;
+  quantization_bits(): number;
+  /** The extent the quantised values span, in the attribute's units. */
+  range(): number;
+  /** The value quantised to 0 on component `axis`. */
+  min_value(axis: number): number;
+}
+
 export interface DracoStatus {
   ok(): boolean;
 }
 
 export interface DracoDecoder {
   GetEncodedGeometryType(data: Int8Array): number;
+  /** Keep the attribute type's quantised integers, and the transform that reads them, in the decoded geometry. */
+  SkipAttributeTransform(attributeType: number): void;
   DecodeArrayToMesh(data: Int8Array, byteLength: number, out: DracoGeometry): DracoStatus;
   DecodeArrayToPointCloud(data: Int8Array, byteLength: number, out: DracoGeometry): DracoStatus;
   GetAttributeByUniqueId(geometry: DracoGeometry, id: number): DracoAttribute;
@@ -44,12 +57,16 @@ export interface DracoModule {
   DT_UINT8: number;
   DT_INT16: number;
   DT_UINT16: number;
+  DT_INT32: number;
   DT_UINT32: number;
+  /** The POSITION attribute type. */
+  POSITION: number;
   DT_FLOAT32: number;
   HEAPU8: Uint8Array;
   Decoder: new () => DracoDecoder;
   Mesh: new () => DracoGeometry;
   PointCloud: new () => DracoGeometry;
+  AttributeQuantizationTransform: new () => DracoQuantization;
   destroy(object: object): void;
   _malloc(byteLength: number): number;
   _free(pointer: number): void;

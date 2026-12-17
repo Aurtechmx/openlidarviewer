@@ -1,8 +1,8 @@
 # The Float64 transform
 
 Mounting is a Float64 placement (`Viewer.setLayerPlacement`);
-`PointCloud.rebaseOrigin`, `restoreSourceFrame` and `isRebased` no longer
-exist. The immutability suite shows that no writer of
+the point cloud has no `rebaseOrigin`, `restoreSourceFrame` or
+`isRebased`. The immutability suite shows that no writer of
 `positions` remains. Terrain gather (`terrainStreamSample.ts`), lasso
 (`measure/lassoVolumeCompute.ts`), profiles (`measure/profileSampler.ts`) and
 volumes (`measure/volume.ts`) add the layer translation through the fold

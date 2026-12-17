@@ -13,6 +13,7 @@
  */
 import type { DeviceEvent } from './deviceGeneration';
 import { recordError } from '../app/diagnostics/errorLedger';
+import { showSoftwareRendererNotice } from './softwareRenderer';
 
 export const DEVICE_NOTICE_EVENT = 'olv-device-notice';
 
@@ -48,8 +49,12 @@ export function deviceNoticeReporter(target: EventTarget, recover: () => Promise
   };
 }
 
-/** Show each device notice on the toast. Returns the detach. */
-export function bindDeviceNotices(source: EventTarget, toast: DeviceNoticeToast): () => void {
+/**
+ * Show each device notice on the toast. Returns the detach. With `notice`, a
+ * software renderer found at start-up is reported once on that line.
+ */
+export function bindDeviceNotices(source: EventTarget, toast: DeviceNoticeToast, notice?: (text: string) => void): () => void {
+  if (notice) showSoftwareRendererNotice(notice, typeof navigator !== 'undefined' && navigator.webdriver === true);
   const onNotice = (e: Event): void => {
     const detail = (e as CustomEvent<DeviceNoticeDetail>).detail;
     if (detail) toast.setError(detail.text);

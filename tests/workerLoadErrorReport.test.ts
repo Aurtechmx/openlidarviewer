@@ -98,7 +98,7 @@ describe('the worker sends the report with the category', () => {
 });
 
 describe('a user-facing LoadError keeps its message across the worker', () => {
-  const REFUSAL = 'The header names x and y but no height column (found: id, x, y, altitude_ft). altitude_ft has a unit, which is not read. Convert the values to one unit, then name the columns x, y and z (or easting, northing, elevation).';
+  const REFUSAL = 'The header names x and y but no height column (found: id, x, y, altitude_ft). altitude_ft has a unit and x and y do not. A unit in a column name is read only when x, y and z all name the same unit, metres (m) or US survey feet (usft). Name all three with one unit, or none.';
 
   it('loadFile: a userFacing reply shows its own message', async () => {
     const worker = new FakeParseWorker();

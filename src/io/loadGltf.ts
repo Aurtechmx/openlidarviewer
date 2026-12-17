@@ -21,7 +21,7 @@ import { loadGltfDracoDecode } from './draco/lazyChunks';
 import { GLTFLoader, postProcessGLTF } from '@loaders.gl/gltf';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { PointCloud } from '../model/PointCloud';
+import { PointCloud, type DracoPositionStep } from '../model/PointCloud';
 import { formatSpecificationCrs } from '../geo/CoordinateTypes';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
 import { authoredNormals } from './authoredNormals';
@@ -251,6 +251,38 @@ function notATree(): Error {
     'glTF node hierarchy is not a tree: a node is reached more than once, so the ' +
       "asset's node graph is cyclic or malformed (the glTF spec requires each node to have at most one parent).",
   );
+}
+
+/**
+ * The Draco position quantisation step in the scan's units: each placed
+ * primitive's step times the length its node transform gives a unit step
+ * along each local axis. One value when every axis of every primitive agrees,
+ * else the largest, flagged as such. Undefined when no placed primitive's
+ * positions were quantised.
+ */
+function placedDracoStep(
+  placed: readonly PlacedPrimitive[], steps: ReadonlyMap<number, number>, accessors: readonly GltfAccessor[] | undefined,
+): DracoPositionStep | undefined {
+  const byAccessor = new Map<GltfAccessor, number>();
+  for (const [index, step] of steps) {
+    const accessor = accessors?.[index];
+    if (accessor) byAccessor.set(accessor, step);
+  }
+  let largest = 0;
+  let smallest = Infinity;
+  for (const p of placed) {
+    const step = byAccessor.get(p.primitive.attributes.POSITION as GltfAccessor);
+    if (step === undefined || p.vertexCount === 0) continue;
+    const e = p.world.elements;
+    for (let axis = 0; axis < 3; axis++) {
+      const s = step * Math.hypot(e[axis * 4], e[axis * 4 + 1], e[axis * 4 + 2]);
+      if (!Number.isFinite(s)) return undefined;
+      largest = Math.max(largest, s);
+      smallest = Math.min(smallest, s);
+    }
+  }
+  if (!(largest > 0)) return undefined;
+  return { step: largest, largestAxis: largest - smallest > largest * 1e-9 };
 }
 
 /**
@@ -914,10 +946,11 @@ export async function loadGltf(
       badStorage('An embedded buffer is shorter than its declared length.');
     }
   }
+  let dracoSteps: Map<number, number> | undefined;
   if (dracoPlan) {
     // Loaded only for a file that has Draco primitives.
     const { decodeGltfDraco } = await loadGltfDracoDecode();
-    await decodeGltfDraco(raw as unknown as Parameters<typeof decodeGltfDraco>[0], dracoPlan, maxVertices);
+    dracoSteps = await decodeGltfDraco(raw as unknown as Parameters<typeof decodeGltfDraco>[0], dracoPlan, maxVertices);
   }
   const gltf = postProcessGLTF(raw) as unknown as {
     /**
@@ -1005,6 +1038,7 @@ export async function loadGltf(
   if (walk.vertexCount === 0) {
     throw new Error('glTF asset contains no mesh POSITION data');
   }
+  const dracoPositionStep = dracoSteps?.size ? placedDracoStep(walk.placed, dracoSteps, gltf.accessors) : undefined;
 
   // Stage into arrays sized from the walk's total. Colours are kept when any
   // primitive carries COLOR_0; normals only when every primitive supplies a
@@ -1051,6 +1085,7 @@ export async function loadGltf(
     ...(usesGeospatialExtension(document) ? {} : { crs: formatSpecificationCrs('glTF') }),
     ...(generator ? { sourceSoftware: generator } : {}),
     ...(hasTexture ? { hasTexture: true } : {}),
+    ...(dracoPositionStep ? { dracoPositionStep } : {}),
     // Transparency no export writes: an export then needs the reduced-copy choice and names the loss.
     ...(alphaLost ? { spectral: { alpha: true as const, alphaFacts } } : {}),
   };

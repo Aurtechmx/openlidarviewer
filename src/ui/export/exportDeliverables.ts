@@ -26,7 +26,7 @@ import {
   getReportTemplate,
 } from '../../report/ReportTemplates';
 import type { ReportTemplateId } from '../../report/types';
-import { scanReportOrientation, setScanReportOrientation } from '../../export/scanReportOrientation';
+import { scanReportOrientation, scanReportPaper, setScanReportOrientation, setScanReportPaper } from '../../export/scanReportOrientation';
 
 /** The point-cloud file formats the quick exporter offers. */
 const EXPORT_FORMATS: ExportFormat[] = ['ply', 'obj', 'xyz', 'csv'];
@@ -232,7 +232,7 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
     }
     // The button says it is working for as long as the report builds: the first
     // report of a large file also waits for the source file's checksum.
-    guardDuplicateClicks([reportButton, reportSelect, orientSelect], () => {
+    guardDuplicateClicks([reportButton, reportSelect, orientSelect, paperSelect], () => {
       const out = cb.onExportReport(templateId);
       if (out == null || typeof (out as PromiseLike<unknown>).then !== 'function') return out;
       reportButton.textContent = 'Building report…';
@@ -241,11 +241,11 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
       return Promise.resolve(out).finally(restore);
     });
   });
-  // The report's page: Letter, portrait or landscape, kept for this tab.
+  // The report's page: portrait or landscape, Letter or A4, kept for this tab.
   const orientSelect = el('select', {
     className: 'olv-report-orientation',
     ariaLabel: 'PDF report orientation',
-    tip: 'Portrait or landscape Letter pages.',
+    tip: 'Portrait or landscape pages.',
   }) as HTMLSelectElement;
   for (const [value, text] of [['portrait', 'Portrait'], ['landscape', 'Landscape']] as const) {
     const option = el('option', { text });
@@ -255,7 +255,20 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
   orientSelect.value = scanReportOrientation();
   orientSelect.disabled = true;
   orientSelect.addEventListener('change', () => setScanReportOrientation(orientSelect.value === 'landscape' ? 'landscape' : 'portrait'));
-  const reportRow = el('div', { className: 'olv-report-row' }, [reportSelect, orientSelect, reportButton]);
+  const paperSelect = el('select', {
+    className: 'olv-report-paper',
+    ariaLabel: 'PDF report paper size',
+    tip: 'Letter or A4 pages. Opens on the paper of your region.',
+  }) as HTMLSelectElement;
+  for (const [value, text] of [['letter', 'Letter'], ['a4', 'A4']] as const) {
+    const option = el('option', { text });
+    option.value = value;
+    paperSelect.append(option);
+  }
+  paperSelect.value = scanReportPaper();
+  paperSelect.disabled = true;
+  paperSelect.addEventListener('change', () => setScanReportPaper(paperSelect.value === 'a4' ? 'a4' : 'letter'));
+  const reportRow = el('div', { className: 'olv-report-row' }, [reportSelect, orientSelect, paperSelect, reportButton]);
 
   const element = el('div', {}, [
     formatSection,
@@ -278,6 +291,7 @@ export function buildExportDeliverables(cb: ExportDeliverablesCallbacks): Export
     reportButton.title = enabled ? base : `${base} (load a scan first)`;
     reportSelect.disabled = !enabled;
     orientSelect.disabled = !enabled;
+    paperSelect.disabled = !enabled;
   };
 
   const setImageExportAvailability = (

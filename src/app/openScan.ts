@@ -18,7 +18,7 @@
  * v0.6 decomposition (see `docs/architecture/architecture-map.md`).
  */
 
-import { isGzipHead } from '../io/gzipMagic';
+import { isGzipHead, isZipScanCandidate } from '../io/gzipMagic';
 import { takeReloadBudget } from './fullFileActions';
 import { classCountSampleOf, legendProvenance } from './classLegendRefresh';
 import { sourcePositions } from '../model/pointFrames';
@@ -69,13 +69,14 @@ import type { LayerIdentityService } from './layerIdentityService';
 import type { InspectorCardRefreshers } from './inspectorCardRefreshers';
 import type { CrsCoordinator } from './crsCoordinator';
 import type { ViewBookmarksService } from './viewBookmarks';
-import { loadPreviewCloud, loadLoadDiagnostics, loadGunzipFile } from '../lazyChunks';
+import { loadPreviewCloud, loadLoadDiagnostics, loadGunzipFile, loadUnzipScan } from '../lazyChunks';
 import { prefetchDigestWhenIdle } from './sourceDigestPrefetch';
 import type { PreviewCloudHandle, PreviewCloudViewer } from './previewCloud';
 import type { PreviewChunk } from '../io/loadLas';
 import { PREVIEW_MAX_POINTS } from '../render/previewLimits';
 import { timeToNextDraw } from '../render/drawSignal';
 import { isTiffHead } from '../io/tiffSignature';
+import { labelOverlayCap } from '../render/measure/labelOverlayCap';
 
 /**
  * The Layers chip names the FILE, so it shows the file total (the same count
@@ -359,6 +360,10 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
     // A .las.gz opens as the LAS it holds (gunzipFile.ts), read from its own head.
     if (isGzipHead(headSlice)) {
       file = await (await loadGunzipFile()).gunzipIfGzip(file, { signal: controller.signal });
+      headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
+    } else if (isZipScanCandidate(file.name, headSlice)) {
+      // A .zip opens as the one scan it holds (unzipScan.ts), under the inner name.
+      file = await (await loadUnzipScan()).scanFromZip(file);
       headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
     }
     if (detectCopc(headSlice).isCopc) {
@@ -964,6 +969,7 @@ export async function attachStaticCloud(
       antialiasing: viewer.antialiasing,
       twoFingerTwistEnabled: viewer.twoFingerTwistEnabled,
   splatMode: viewer.splatMode,
+  labelOverlayCap: labelOverlayCap(),
     });
   } catch (err) {
     if (deps.debug) console.warn('[inspector] syncRendering threw', err);

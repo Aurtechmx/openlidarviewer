@@ -48,7 +48,7 @@
 
 import type { DtmGrid } from '../ground/cellConfidence';
 import { classifyCellStatus, CELL_STATUS_CODE } from '../quality/dtmCellStatus';
-import { writeGeoTiff } from './demGeoTiff';
+import { writeGeoTiff, type GeoTiffMetadataItem } from './demGeoTiff';
 
 /** Registered method id for this raster. */
 export const TERRAIN_EVIDENCE_METHOD_ID = 'olv.terrain.evidence.support';
@@ -283,6 +283,8 @@ export function terrainEvidenceBands(
 /** Georeferencing shared with the DEM rasters of the same package. */
 export interface EvidenceGeoreference {
   readonly xllCorner: number;
+  /** Dataset-level GDAL_METADATA items (source digest, CRS origin). */
+  readonly metadata?: readonly GeoTiffMetadataItem[];
   readonly yllCorner: number;
   readonly noData: number;
   readonly epsg: number | null;
@@ -321,6 +323,7 @@ export function writeTerrainEvidenceGeoTiff(dtm: EvidenceGrid, geo: EvidenceGeor
     noData: geo.noData,
     epsg: geo.epsg,
     isGeographic: geo.isGeographic,
+    ...(geo.metadata ? { metadata: geo.metadata } : {}),
     bands: [
       { values: b.supportCount, description: TERRAIN_EVIDENCE_BANDS[0], unit: 'returns' },
       { values: b.interpolationDistance, description: TERRAIN_EVIDENCE_BANDS[1], unit: h },

@@ -13,7 +13,7 @@ import { classifyLoadError, reportChunkFailure } from '../app/staleChunkReload';
 import { el, focusIfLost } from './dom';
 import { readingValue, savedDot } from './measureRowParts';
 import { openResultFocus } from './ResultFocus';
-import { triggerDownload } from '../io/download';
+import { spreadsheetCsvBlob, triggerDownload } from '../io/download';
 // Guarded localStorage access — bare getItem/setItem throws in sandboxed
 // iframes (the embed path) and some privacy modes; see safeStorage.ts.
 import { storageGet, storageSet } from './safeStorage';
@@ -71,8 +71,10 @@ import {
   formatLength,
   formatLengthInBandOf,
   formatUnitUnverified,
-  unitToken,
+  feetPerMetre,
+  unitLabel as unitLabelOf,
   type DisplayUnits,
+  type FootKind,
   GEOGRAPHIC_CRS_MEASURE_NOTICE,
   VOLUME_ESTIMATE_NOTICE,
 } from '../render/measure/format';
@@ -100,9 +102,6 @@ import {
   PROFILE_SAMPLE_COUNT_OPTIONS,
 } from '../render/measure/profileSampler';
 
-// Metres → feet for every imperial label and for round-tripping a typed
-// corridor width. Exact and shared, so the panel and the report agree.
-import { FT_PER_M } from '../units/units';
 
 /**
  * The profile chart used to be 36 px tall,
@@ -938,10 +937,11 @@ export class MeasurePanel {
       this._verticalReference(s),
       s.profileCoverageNote,
       s.profileWithheld?.reduction ?? s.profileProvenance?.reduction,
+      s.profileFoot,
     );
     const scanName = source?.scanName;
     triggerDownload(
-      new Blob([csv], { type: 'text/csv' }),
+      spreadsheetCsvBlob(csv),
       profileExportFileName(scanName, s.name, 'csv') ?? `${safeFileName(s.name)}-profile.csv`,
     );
   }
@@ -997,7 +997,7 @@ export class MeasurePanel {
       triggerEl: trigger,
       render: (container) => {
         // Chart — the SAME renderer, given the surface's larger reading height.
-        const chart = renderProfileChart(samples, vex, system, undefined, scaleKnown);
+        const chart = renderProfileChart(samples, vex, system, undefined, scaleKnown, s.profileFoot);
         chart.classList.add('olv-rf-chart');
         // The focus chart is modal-wide: draw it again at its real box so the
         // stated stretch holds here too.
@@ -1028,8 +1028,8 @@ export class MeasurePanel {
 
         // Station table — the same builder, materialised eagerly (the reader
         // opened the focus view precisely to read the whole table).
-        const unitLabel = unitToken(system);
-        const stationRows = profileStationRows(samples, system);
+        const unitLabel = unitLabelOf(system, s.profileFoot);
+        const stationRows = profileStationRows(samples, system, s.profileFoot);
         const { table, build } = buildStationTable(
           stationRows,
           unitLabel,
@@ -1106,11 +1106,12 @@ export class MeasurePanel {
     // Caption — the chart's provenance line. "auto" only appears for
     // pre-v0.4.5 measurements whose record never stored the corridor.
     const caption =
-      `Corridor ±${corrM != null ? formatLength(corrM, system) : 'auto'} · ` +
+      `Corridor ±${corrM != null ? formatLength(corrM, system, s.profileFoot) : 'auto'} · ` +
       `p${pct} of corridor · ${nSamples} samples`;
 
-    const unitLabel = system === 'unverified' ? 'units' : imperial ? 'ft' : 'm';
-    const toDisplay = (m: number): number => (imperial ? m * FT_PER_M : m);
+    const unitLabel = system === 'unverified' ? 'units' : unitLabelOf(system, s.profileFoot);
+    const ftPerM = feetPerMetre(s.profileFoot);
+    const toDisplay = (m: number): number => (imperial ? m * ftPerM : m);
     const corrInput = el('input', {
       className: 'olv-mp-sampler-input',
       title:
@@ -1166,7 +1167,7 @@ export class MeasurePanel {
       // Empty input = keep auto; the controller clamps out-of-range values.
       let corridorWidthM: number | null;
       if (Number.isFinite(corrVal)) {
-        corridorWidthM = imperial ? corrVal / FT_PER_M : corrVal;
+        corridorWidthM = imperial ? corrVal / ftPerM : corrVal;
       } else {
         corridorWidthM = null;
       }
@@ -1616,7 +1617,7 @@ export class MeasurePanel {
         onStationHover && stationChainages.length > 0
           ? { stationChainages, notify: (i) => onStationHover(s.id, i) }
           : undefined;
-      const chart = renderProfileChart(s.profileChart, vex, system, stationCoupling, scaleKnown);
+      const chart = renderProfileChart(s.profileChart, vex, system, stationCoupling, scaleKnown, s.profileFoot);
       // The chart is where the eye lands, so it carries the primary "expand"
       // affordance: click (or Enter / Space) anywhere on it to open the whole
       // result. The labelled workbench button below opens the same surface.
@@ -1798,8 +1799,8 @@ export class MeasurePanel {
       // writes, so the on-screen numbers and the export can never disagree.
       // This is also what makes the chart's aria-hidden honest: there is now
       // a real table in the DOM acting as the accessible source of truth.
-      const stationRows = profileStationRows(s.profileChart, system);
-      const unitLabel = unitToken(system);
+      const stationRows = profileStationRows(s.profileChart, system, s.profileFoot);
+      const unitLabel = unitLabelOf(system, s.profileFoot);
       const heightHeader = heightLabel(reference);
       // Lazy <tbody> (v0.6 perf): the station table is collapsed by default and
       // most measurements are never expanded, yet a dense profile carries one
@@ -2193,7 +2194,10 @@ function renderProfileChart(
   system: DisplayUnits,
   coupling?: StationHoverCoupling,
   scaleKnown = true,
+  foot: FootKind = 'intl',
 ): HTMLElement {
+  const ftPerM = feetPerMetre(foot);
+  const ftLabel = unitLabelOf('imperial', foot);
   // viewBox proportioned to the (taller-than-wide) chart box so that
   // `preserveAspectRatio="none"` barely distorts the text — the prior
   // 220×60 box stretched ~3.5× horizontally and the labels were
@@ -2243,8 +2247,8 @@ function renderProfileChart(
 
   const formatChainage = (m: number): string => {
     if (system === 'imperial') {
-      const ft = m * FT_PER_M;
-      return ft >= 5280 ? `${(ft / 5280).toFixed(1)} mi` : `${Math.round(ft)} ft`;
+      const ft = m * ftPerM;
+      return ft >= 5280 ? `${(ft / 5280).toFixed(1)} mi` : `${Math.round(ft)} ${ftLabel}`;
     }
     if (system === 'unverified') return `${Math.round(m)}`;
     return m >= 1000 ? `${(m / 1000).toFixed(2)} km` : `${Math.round(m)} m`;
@@ -2340,7 +2344,7 @@ function renderProfileChart(
   // same rule the metric branch applies to metres.
   const elevDecimalsFt = (() => {
     if (yTicks.length >= 2) {
-      const stepFt = Math.abs(yTicks[1] - yTicks[0]) * FT_PER_M;
+      const stepFt = Math.abs(yTicks[1] - yTicks[0]) * ftPerM;
       if (stepFt >= 1) return 0;
       if (stepFt >= 0.1) return 1;
       return 2;
@@ -2351,7 +2355,7 @@ function renderProfileChart(
   // picks its decimals from the axis step. It is deliberately not the shared
   // `formatElevation` — a name it once shadowed by coincidence.
   const elevTickLabel = (m: number): string => {
-    if (system === 'imperial') return `${(m * FT_PER_M).toFixed(elevDecimalsFt)} ft`;
+    if (system === 'imperial') return `${(m * ftPerM).toFixed(elevDecimalsFt)} ${ftLabel}`;
     return system === 'unverified' ? m.toFixed(elevDecimals) : `${m.toFixed(elevDecimals)} m`;
   };
 
@@ -2497,7 +2501,7 @@ function renderProfileChart(
   // Δh through the shared formatter so it carries its unit in both unit
   // systems (B9 — this tooltip used to hardcode "m" in imperial mode).
   const titleOf = (d: typeof drawn): string =>
-    `${samples.length} samples · Δh ${formatLength(trueSpan, system)} · ` +
+    `${samples.length} samples · Δh ${formatLength(trueSpan, system, foot)} · ` +
     `station interval ${formatChainage(d.stationInterval)} · vertical ${d.vexLabel} · ` +
     `drag bottom-right to resize`;
   const chartEl = el('div', { className: 'olv-mp-chart', unsafeHtml: drawn.svg + drawn.overlay, title: titleOf(drawn) });

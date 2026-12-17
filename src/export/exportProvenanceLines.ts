@@ -132,6 +132,27 @@ export function pointBasisOfCloud(c: PointBasisCloud, reduced: boolean | null): 
   return sampled ? pointBasisLine(false, c.pointCount, larger) : pointBasisLine(true, c.pointCount, null);
 }
 
+/** The classification facts a figure's `olv:classification` PNG chunk reads. */
+export interface FigureClassFacts {
+  readonly provenance: 'source' | 'derived' | 'unknown';
+  readonly edited: boolean;
+}
+
+/**
+ * The `olv:classification` chunk text for a figure captured in
+ * classification colour: the same derived and edited-in-app wording the
+ * LAS / XYZ / ASC provenance lines already state, joined into one fact. Null
+ * for the producer's own, untouched codes, a fact plain enough to need no
+ * chunk, mirroring {@link derivedClassLine}'s own silence on source codes.
+ */
+export function figureClassificationLine(f: FigureClassFacts): string | null {
+  const originUnknown = f.provenance === 'unknown';
+  const derived = derivedClassLine({ provenance: f.provenance });
+  if (derived === null && !f.edited && !originUnknown) return null;
+  const edit = classEditLine(f.edited, false, false, originUnknown);
+  return derived ? `${derived} ${edit}.` : `${edit}.`;
+}
+
 /** The scan facts the sidecar adds to the light provenance record. */
 export interface MeasurementCsvBasis {
   /** "Point basis: ..." line for the scan the measurements were taken on. */
@@ -142,6 +163,12 @@ export interface MeasurementCsvBasis {
   readonly classOriginUnknown?: boolean;
   /** The scan's codes were read from a file that says they were edited by hand (`ClassMark.edited`). */
   readonly classesEditedEarlier?: boolean;
+  /** 'derived' when the scan's codes came from the viewer's heuristic classifier; unset otherwise. */
+  readonly classificationProvenance?: string;
+  /** `methodRegistry` id@version of the classifier behind derived codes. */
+  readonly derivedMethod?: string;
+  /** Fill unclassified: the producer classes were kept, only the gaps derived. */
+  readonly classFilled?: boolean;
   /** Full source file name when one scan is the source; else the record's basename is used. */
   readonly sourceName?: string | null;
 }
@@ -157,6 +184,8 @@ export function measurementCsvProvenance(input: LightProvenanceInput, basis: Mea
   const edited = basis.classesEdited === null
     ? 'Classes edited in app: not recorded'
     : classEditLine(basis.classesEdited, false, basis.classesEditedEarlier === true, basis.classOriginUnknown === true);
+  // Derived codes say so, with the method, the same as the point-cloud exports.
+  const derived = derivedClassLine({ provenance: basis.classificationProvenance ?? 'source', method: basis.derivedMethod, filled: basis.classFilled });
   const lines = [
     'OpenLiDARViewer measurement CSV provenance',
     softwareLine({ version: p.version, commit: p.commit, dirty: p.dirty }),
@@ -167,6 +196,7 @@ export function measurementCsvProvenance(input: LightProvenanceInput, basis: Mea
     crsOriginLine(p.crsOrigin),
     basis.pointBasis,
     edited,
+    ...(derived ? [derived] : []),
   ];
   return lines.map(singleLine).join('\n') + '\n';
 }

@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import { buildResidentSnapshot } from '../src/render/streaming/residentSnapshot';
 import type { DecodedChunk } from '../src/io/copc/copcChunkDecode';
+import { streamedPartialChannels } from '../src/io/streamedClouds';
+import { convertCloud } from '../src/convert/convertCloud';
+import { PointCloud } from '../src/model/PointCloud';
 
 /** A minimal decoded chunk of `n` points, values seeded from `base`. */
 function chunk(n: number, base: number, opts: { rgb?: boolean; psid?: boolean } = {}): DecodedChunk {
@@ -105,5 +108,46 @@ describe('buildResidentSnapshot', () => {
     const cloud = buildResidentSnapshot([chunk(4, 0)], OPTS)!;
     expect(cloud.declaredPointCount).toBe(4);
     expect(cloud.decodedPointCount).toBe(4);
+  });
+});
+
+describe('channels some loaded chunks lack', () => {
+  const withoutTime = (): DecodedChunk => {
+    const c = chunk(2, 10);
+    delete c.gpsTime;
+    return c;
+  };
+
+  it('names GPS time when only some chunks carry it', () => {
+    const cloud = buildResidentSnapshot([chunk(2, 0), withoutTime()], OPTS)!;
+    expect(cloud.gpsTime).toBeUndefined();
+    expect(streamedPartialChannels(cloud)).toEqual(['GPS time']);
+  });
+
+  it('names nothing when every chunk carries the channel', () => {
+    const cloud = buildResidentSnapshot([chunk(2, 0), chunk(3, 10)], OPTS)!;
+    expect(cloud.gpsTime).toBeDefined();
+    expect(streamedPartialChannels(cloud)).toEqual([]);
+  });
+
+  it('an export of the snapshot names the channel it left out and why', () => {
+    const cloud = buildResidentSnapshot([chunk(2, 0), withoutTime()], OPTS)!;
+    const { file, report } = convertCloud(cloud, { format: 'xyz' });
+    const line = 'GPS time is left out: not every loaded chunk carries it.';
+    expect(report.log.some((e) => e.level === 'warn' && e.message === line)).toBe(true);
+    expect(new TextDecoder().decode(file!.bytes)).toContain(line);
+  });
+
+  it('an export of a clip of the snapshot names the channel too', () => {
+    const snapshot = buildResidentSnapshot([chunk(2, 0), withoutTime()], OPTS)!;
+    const clip = new PointCloud({ positions: snapshot.positions.slice(0, 6), origin: snapshot.origin, sourceFormat: 'laz', name: snapshot.name });
+    const { report } = convertCloud(clip, { format: 'xyz', scopeBasis: snapshot });
+    expect(report.log.some((e) => e.message === 'GPS time is left out: not every loaded chunk carries it.')).toBe(true);
+  });
+
+  it('an export of a fully attributed snapshot names no channel', () => {
+    const cloud = buildResidentSnapshot([chunk(2, 0), chunk(3, 10)], OPTS)!;
+    const { report } = convertCloud(cloud, { format: 'xyz' });
+    expect(report.log.some((e) => e.message.includes('not every loaded chunk'))).toBe(false);
   });
 });

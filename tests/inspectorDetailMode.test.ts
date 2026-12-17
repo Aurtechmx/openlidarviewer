@@ -273,7 +273,7 @@ describe('Inspector Basic / Advanced', () => {
     const ins = new Inspector({ ...fakeCallbacks(), onEdlStrength: onStrength });
     const rendering = (edlEnabled: boolean) => ({
       pointSize: 2, edlEnabled, edlStrength: 0.8, pointSizeMode: 'adaptive', antialiasing: true,
-      twoFingerTwistEnabled: true, splatMode: 'round',
+      twoFingerTwistEnabled: true, splatMode: 'round', labelOverlayCap: 400,
     }) as never;
     const label = deepest(root(ins), 'EDL strength')!;
     const row = label.parent!;

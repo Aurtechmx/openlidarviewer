@@ -33,7 +33,7 @@ import type {
   UnitSystem,
   VolumeRecord,
 } from './types';
-import { checkedVolumeRecord, crossFrameRefusalText, volumeFootprintPlanVerdict, GEOGRAPHIC_NOT_AVAILABLE, MIN_POINTS, UP_AXIS_CONFLICT, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, frameRefusalText, isFull, pickedUnitFrame, upAxisRefusesKind, type MeasureUnitFrame } from './types';
+import { checkedVolumeRecord, unitCheckedVolumeRecord, volumeUnitFactorsOf, crossFrameRefusalText, volumeFootprintPlanVerdict, GEOGRAPHIC_NOT_AVAILABLE, MIN_POINTS, UP_AXIS_CONFLICT, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, frameRefusalText, isFull, pickedUnitFrame, upAxisRefusesKind, type MeasureUnitFrame } from './types';
 import type { WorkOwnership } from '../../model/workOwnership';
 import type { ProfileProvenance, ProfileProvenanceInput, ProfileUnitContext } from './profileProvenance';
 import { stampProfileSample, profileUnitContextOf } from './profileSampleStamp';
@@ -675,6 +675,10 @@ export class MeasureController {
    * still have no north at all; the distance bearing reads "grid" only here.
    */
   private _projectedCrs = false;
+  /** The projected CRS's EPSG code, or null; the distance bearing states true north from it. */
+  private _projectedEpsg: number | null = null;
+  /** True north from grid at a CRS point of a projected EPSG code, degrees east positive; null: none stated. */
+  private _trueNorthAt: ((epsg: number, x: number, y: number) => number | null) | null = null;
   /**
    * The unit frame of the layer with this stable id, or null to use the active
    * scan's (the fields above). Null resolver: every measurement uses them.
@@ -1045,9 +1049,18 @@ export class MeasureController {
   }
 
   /** Flag the active scan's CRS as projected with an EPSG code (see the field doc). */
-  setProjectedCrs(projected: boolean): void {
-    if (projected === this._projectedCrs) return;
+  setProjectedCrs(projected: boolean, epsg: number | null = null): void {
+    const code = projected ? epsg : null;
+    if (projected === this._projectedCrs && code === this._projectedEpsg) return;
     this._projectedCrs = projected;
+    this._projectedEpsg = code;
+    this._emitChange();
+  }
+
+  /** Set how true north is worked out for a grid bearing; null states none. */
+  setTrueNorthResolver(fn: ((epsg: number, x: number, y: number) => number | null) | null): void {
+    if (fn === this._trueNorthAt) return;
+    this._trueNorthAt = fn;
     this._emitChange();
   }
 
@@ -1117,6 +1130,7 @@ export class MeasureController {
       geographic: this._geographicCrs,
       verticalRefused: this._verticalRefused,
       projected: this._projectedCrs,
+      ...(this._projectedEpsg !== null ? { projectedEpsg: this._projectedEpsg } : {}),
       verticalReference: this._verticalReference,
       up: this._worldUp,
     };
@@ -1179,6 +1193,7 @@ export class MeasureController {
       this._geographicCrs = f.geographic;
       this._verticalRefused = f.verticalRefused;
       this._projectedCrs = f.projected;
+      this._projectedEpsg = f.projected ? f.projectedEpsg ?? null : null;
       this._verticalReference = f.verticalReference ?? 'unknown';
     };
     set(own);
@@ -1508,11 +1523,14 @@ export class MeasureController {
    * reopened, or a CRS assigned, replaced or cleared after the measurement was
    * taken. Stored points never move. A result that cannot be re-cut here (no
    * sampler, no points under it) is withheld with the reason rather than kept
-   * along the old axis, and is retried on the next frame change. Returns how
-   * many were re-cut and how many are withheld.
+   * along the old axis, and is retried on the next frame change. A volume
+   * record saved under other unit factors than its layer's is withheld with
+   * the reason. Returns how many were re-cut and how many are withheld along
+   * a changed axis.
    */
   recutDerived(): { readonly recut: number; readonly withheld: number } {
     const r = this._rederiveMovedUp();
+    this._withholdUnitChangedVolumes();
     for (const m of this._measurements) m.trust = this._gradeMeasurement(m);
     this._forgetMoveUndo();
     this._emitChange();
@@ -1544,6 +1562,19 @@ export class MeasureController {
       }
     }
     return { recut, withheld };
+  }
+
+  /**
+   * Withhold the figures of every volume record saved under unit factors that
+   * differ from its layer's (`unitCheckedVolumeRecord`). A record with no
+   * stored factors, or on picks with no single frame, is left as it is.
+   */
+  private _withholdUnitChangedVolumes(): void {
+    for (const m of this._measurements) {
+      if (m.kind !== 'volume' || !m.volume) continue;
+      const units = volumeUnitFactorsOf(this.unitFrameOf(m));
+      if (units) m.volume = unitCheckedVolumeRecord(m.volume, units);
+    }
   }
 
   /** Re-sample one volume along its own up; true when a record was written. */
@@ -2578,9 +2609,8 @@ export class MeasureController {
    * scan's heights are in it, so the figure matches the file's native heights
    * (labelled "US ft"); the international foot otherwise. Decided by the
    * height unit alone, so US-ft eastings over international-foot heights read
-   * in the international foot. Lengths stay in the international foot: they
-   * print to about five significant figures, below which the 2 ppm
-   * difference does not show.
+   * in the international foot. Heights read in it too. Other lengths stay in
+   * the international foot.
    */
   private _foot(): FootKind {
     return isUsSurveyFoot(this._effVertical()) ? 'us' : 'intl';
@@ -2593,7 +2623,7 @@ export class MeasureController {
    */
   private _fmtVertical(renderUnits: number): string {
     if (this._heightUnverified()) return formatUnitUnverified(renderUnits);
-    return formatLengthRender(renderUnits, this._effVertical(), this._units);
+    return formatLengthRender(renderUnits, this._effVertical(), this._units, this._foot());
   }
 
   /**
@@ -2646,7 +2676,14 @@ export class MeasureController {
         const frame: BearingFrame = this._geographicCrs
           ? 'none'
           : this._projectedCrs && zUp ? 'grid' : 'local';
-        const bearing = formatFramedBearing(az, frame);
+        // A grid bearing states true north at the segment's midpoint, from
+        // the CRS's projection and the scene origin; with either unknown it
+        // stays grid only.
+        const o = this._origin, at = this._trueNorthAt;
+        const convergence = frame === 'grid' && o && at && this._projectedEpsg !== null
+          ? at(this._projectedEpsg, (p[0][0] + p[1][0]) / 2 + o[0], (p[0][1] + p[1][1]) / 2 + o[1])
+          : null;
+        const bearing = formatFramedBearing(az, frame, convergence);
         return bearing ? `${len} · ${bearing}` : len;
       }
       case 'polyline':

@@ -13,6 +13,7 @@
 
 import type { CrsInfo, CrsLinearUnit } from '../io/crs';
 import { LOCAL_UNIT_NAMES } from './CrsOverrideStore';
+import { UNIT_FACTORS } from '../units/units';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // CRS classification
@@ -55,6 +56,9 @@ export type CrsKind = 'local' | 'projected' | 'geographic' | 'geocentric' | 'unk
  *                           specification fixes the unit: glTF 2.0 and ASTM
  *                           E2807 (E57) give coordinates in metres. A local
  *                           frame in metres, with no georeference.
+ * `column-names`: the file declares no CRS, and its x, y and z column names
+ *                 all name one unit (`easting_m`, `x_usft`). A local frame
+ *                 in that unit, with no georeference.
  * `default-assumption` — None of the above; the viewer is operating
  *                         on the documented default for the source
  *                         format (rare, last-resort path).
@@ -75,6 +79,7 @@ export type CrsSource =
   | 'e57-header'
   | 'user-override'
   | 'format-specification'
+  | 'column-names'
   | 'default-assumption';
 
 /**
@@ -176,6 +181,8 @@ export interface ResolvedCrs {
   readonly linearUnitNote?: string;
   /** With source `format-specification`: the format whose specification gives the metres. */
   readonly formatSpecification?: MetreFormatSpecification;
+  /** With source `column-names`: the x, y and z column names that state the unit. */
+  readonly unitColumns?: readonly string[];
 }
 
 /** The formats whose specification gives coordinates in metres. */
@@ -200,6 +207,31 @@ export function formatSpecificationCrs(format: MetreFormatSpecification): CrsInf
     localFrame: true,
     formatSpecification: format,
   };
+}
+
+/**
+ * The CRS of a point list that declares none and whose x, y and z column names
+ * all name one unit (`easting_m`, `x_usft`): local coordinates in that unit,
+ * horizontal and vertical. No code and no georeference; no value is converted.
+ */
+export function columnNamesCrs(unit: 'metre' | 'us-survey-foot', columns: readonly [string, string, string]): CrsInfo {
+  const toMetres = unit === 'metre' ? 1 : UNIT_FACTORS.M_PER_US_FT;
+  return {
+    source: 'column-names',
+    name: LOCAL_UNIT_NAMES[unit],
+    linearUnit: unit,
+    linearUnitToMetres: toMetres,
+    verticalLinearUnit: unit,
+    verticalUnitToMetres: toMetres,
+    isGeographic: false,
+    localFrame: true,
+    unitColumns: columns,
+  };
+}
+
+/** The column names of a `column-names` CRS as words: `easting_m, northing_m and elevation_m`. */
+export function unitColumnsWords(columns: readonly string[]): string {
+  return columns.length < 2 ? columns.join('') : `${columns.slice(0, -1).join(', ')} and ${columns[columns.length - 1]}`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -296,7 +328,7 @@ export function resolvedFromCrsInfo(
   // A unit a format specification gives is stated, not read from the file,
   // and a writer can break the specification: medium, not high.
   let confidence: CrsConfidence;
-  if (info.formatSpecification) {
+  if (info.formatSpecification || info.unitColumns) {
     confidence = 'medium';
   } else if (typeof info.epsg === 'number' && info.wkt) {
     confidence = 'high';
@@ -316,7 +348,7 @@ export function resolvedFromCrsInfo(
     // A LAS CRS read from an EVLR is labelled as such, not as a header VLR,
     // and a catalogue assertion as the catalogue's, not the file's. An E57
     // declaration and a point list comment are named as such, not as a VLR.
-    source: info.formatSpecification ? 'format-specification' : info.catalogue ? 'catalog-tile' : info.textHeader ? 'text-header' : info.e57Header ? 'e57-header' : source === 'las-vlr' && info.record === 'evlr' ? 'las-evlr' : source,
+    source: info.formatSpecification ? 'format-specification' : info.unitColumns ? 'column-names' : info.catalogue ? 'catalog-tile' : info.textHeader ? 'text-header' : info.e57Header ? 'e57-header' : source === 'las-vlr' && info.record === 'evlr' ? 'las-evlr' : source,
     assertedBy: info.catalogue,
     confidence,
     userConfirmed: false,
@@ -332,8 +364,10 @@ export function resolvedFromCrsInfo(
     horizontalDatum: info.horizontalDatum,
     // A frame a format specification states is not a named frame: two phone
     // scans in it are not thereby in one frame.
-    ...(info.localFrame && !info.formatSpecification ? { localFrameName: info.name } : {}),
+    // Nor is a unit the column names state.
+    ...(info.localFrame && !info.formatSpecification && !info.unitColumns ? { localFrameName: info.name } : {}),
     ...(info.formatSpecification ? { formatSpecification: info.formatSpecification } : {}),
+    ...(info.unitColumns ? { unitColumns: info.unitColumns } : {}),
   };
 }
 

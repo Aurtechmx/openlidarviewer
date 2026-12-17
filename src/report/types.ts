@@ -225,8 +225,10 @@ export interface ReportMeasurementRow {
  */
 export interface ReportInputs {
   readonly templateId: ReportTemplateId;
-  /** Letter portrait, the default, or Letter landscape. */
+  /** Portrait, the default, or landscape. */
   readonly orientation?: 'portrait' | 'landscape';
+  /** Letter, the default, or A4. */
+  readonly paper?: 'letter' | 'a4';
   readonly branding: ReportBranding;
   readonly cover: ReportCoverInputs;
   readonly datasetRows: readonly ReportDatasetRow[];

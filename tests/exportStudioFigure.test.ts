@@ -274,6 +274,49 @@ test('camera + clip provenance ride along when the adapter can describe the view
   );
 });
 
+test('olv:classification is stamped for a classification-colour export, and omitted otherwise', async () => {
+  const { adapter } = figureAdapter({ withRenderFigure: true });
+  adapter.classificationProvenance = () => ({ provenance: 'derived', edited: false });
+
+  const classified = await runStudioExport(
+    figureContext(adapter),
+    'classification',
+    'Classification',
+    'classification',
+    { width: 2048 },
+  );
+  const classifiedChunks = new Map((await textChunksOf(classified.blob)).map((e) => [e.keyword, e.text]));
+  expect(classifiedChunks.get('olv:classification')).toBe(
+    'Classes: derived by the viewer (heuristic), not survey-grade. Validate before use. Classes edited in app: no.',
+  );
+
+  // Forced into elevation colour instead, the same adapter facts, but the
+  // figure's pixels are in elevation colour, so it carries no classification
+  // chunk.
+  const elevation = await runStudioExport(
+    figureContext(adapter),
+    'height-map',
+    'Height Map',
+    'elevation',
+    { width: 2048 },
+  );
+  const elevationChunks = new Map((await textChunksOf(elevation.blob)).map((e) => [e.keyword, e.text]));
+  expect(elevationChunks.has('olv:classification')).toBe(false);
+});
+
+test('an adapter without classificationProvenance stamps no olv:classification chunk', async () => {
+  const { adapter } = figureAdapter({ withRenderFigure: true });
+  const result = await runStudioExport(
+    figureContext(adapter),
+    'classification',
+    'Classification',
+    'classification',
+    { width: 2048 },
+  );
+  const chunks = new Map((await textChunksOf(result.blob)).map((e) => [e.keyword, e.text]));
+  expect(chunks.has('olv:classification')).toBe(false);
+});
+
 test('metadata embedding is best-effort — a non-PNG payload never sinks the export', async () => {
   const { adapter } = figureAdapter({
     withRenderFigure: true,

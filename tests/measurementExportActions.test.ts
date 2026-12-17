@@ -201,6 +201,15 @@ describe('exportMeasurementsFile — landing local points in the source frame', 
     expect(r.downloads[1].text).toBe('id,name\n');
   });
 
+  it('writes the CSV through the spreadsheet CSV writer; GeoJSON and the sidecar stay plain text', async () => {
+    const csvFiles: Array<{ filename: string; text: string }> = [];
+    const r = deps({ downloadCsv: (filename, text) => { csvFiles.push({ filename, text }); } });
+    await exportMeasurementsFile('geojson', r.deps);
+    await exportMeasurementsFile('csv', r.deps);
+    expect(csvFiles).toEqual([{ filename: 'scan-measurements.csv', text: 'id,name\n' }]);
+    expect(r.downloads.map((d) => d.filename)).toEqual(['scan-measurements.geojson', 'scan-measurements.provenance.txt']);
+  });
+
   it('writes a provenance sidecar beside the CSV, and the CSV itself stays plain', async () => {
     const r = deps({
       activeScanBasis: () => ({ pointBasis: 'Point basis: display sample (500 of 2,000 points)', classesEdited: true }),
@@ -260,6 +269,32 @@ describe('exportMeasurementsFile — landing local points in the source frame', 
     const earlier = { pointCount: 400, classificationProvenance: 'source', classMark: { state: 'source', frame: 0, edited: true } };
     expect(line(await sidecar(earlier, 0))).toBe('Classes edited in app: yes, in an earlier session (as the source file records)');
     expect(line(await sidecar({ pointCount: 400, classificationProvenance: 'source' }, 0))).toBe('Classes edited in app: no');
+  });
+
+  it('carries the heuristic warning in the sidecar for an auto-classified scan', async () => {
+    const key = {
+      pointCount: 400,
+      classificationProvenance: 'derived',
+      classMark: { state: 'derived', frame: 0, method: 'olv.class.derived-heuristic@3', filled: false },
+    };
+    const r = deps({
+      geo: () => ({ origin: [0, 0, 0], crsName: 'WGS 84 / UTM zone 12N', name: 'site/scan.laz', source: { key, streamed: false } }),
+      activeClassificationEpoch: () => 0,
+    });
+    await exportMeasurementsFile('csv', r.deps);
+    const lines = r.downloads[1].text.trimEnd().split('\n');
+    expect(lines).toContain('Classes: derived by the viewer (heuristic, olv.class.derived-heuristic@3), not survey-grade. Validate before use.');
+  });
+
+  it('says nothing about derived classes in the sidecar for a source-classified scan', async () => {
+    const key = { pointCount: 400, classificationProvenance: 'source', classMark: { state: 'source', frame: 0 } };
+    const r = deps({
+      geo: () => ({ origin: [0, 0, 0], crsName: 'WGS 84 / UTM zone 12N', name: 'site/scan.laz', source: { key, streamed: false } }),
+      activeClassificationEpoch: () => 0,
+    });
+    await exportMeasurementsFile('csv', r.deps);
+    const lines = r.downloads[1].text.trimEnd().split('\n');
+    expect(lines.some((l) => l.includes('derived by the viewer'))).toBe(false);
   });
 
   it('a GeoJSON export shows no sidecar toast', async () => {

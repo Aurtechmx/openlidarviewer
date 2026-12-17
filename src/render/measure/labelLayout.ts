@@ -223,7 +223,12 @@ export function layoutLabels(boxes: LabelBox[]): PlacedLabel[] {
   return placed;
 }
 
-/** Most labels the overlay draws in one frame; past it the nearest to the centre are kept. */
+/**
+ * Most labels the overlay draws in one frame by default; past it the nearest
+ * to the centre are kept. The live cap is a setting
+ * (`labelOverlayCap.ts`'s `labelOverlayCap()`), which `MeasureOverlay`
+ * actually reads; this is its shipping default.
+ */
 export const MAX_DRAWN_LABELS = 400;
 
 /** A candidate for the per-frame label budget. */

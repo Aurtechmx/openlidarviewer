@@ -1,7 +1,7 @@
 /**
- * reportPdfOrientation.test.ts: the scan report prints on Letter portrait, as
- * before, or on Letter landscape, with every line of text inside the margins
- * and none drawn over another, in each template and sheet theme.
+ * reportPdfOrientation.test.ts: the scan report prints on Letter or A4, in
+ * portrait or landscape, with every line of text inside the margins and none
+ * drawn over another, in each template and sheet theme.
  */
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -35,9 +35,30 @@ describe('scan report orientation', () => {
         expect(outsideMargins(boxes, { left: 44, right: 44, bottom: 12 })).toEqual([]);
         expect(overlappingText(boxes)).toEqual([]);
       });
+      for (const orientation of ['portrait', 'landscape'] as const) {
+        it(`${t.id} ${theme ?? 'classic'} lays out on A4 ${orientation} inside its margins with no text over other text`, async () => {
+          const { boxes, result } = await drawnBoxes(() => generateReport({ ...inputs(t.id, theme), paper: 'a4', orientation }));
+          expect(result.failedSections).toEqual([]);
+          const size = orientation === 'portrait' ? '595.28,841.89' : '841.89,595.28';
+          expect(new Set((await pageSizes(await bytesOf(result.blob))).map(String))).toEqual(new Set([size]));
+          expect(outsideMargins(boxes, { left: 44, right: 44, bottom: 12 })).toEqual([]);
+          expect(overlappingText(boxes)).toEqual([]);
+        });
+      }
     }
   }
+
+  it('prints the same Letter pages when Letter is asked for by name', async () => {
+    for (const orientation of ['portrait', 'landscape'] as const) {
+      const unnamed = await generateReport({ ...inputs('technical-report'), orientation });
+      const named = await generateReport({ ...inputs('technical-report'), orientation, paper: 'letter' });
+      expect(await sha(named.blob)).toBe(await sha(unnamed.blob));
+    }
+    expect(await sha((await generateReport({ ...inputs('technical-report'), orientation: 'landscape' })).blob)).toBe(LANDSCAPE_TECHNICAL);
+  });
 });
 
 /** Taken before the report could be printed in landscape. */
 const PORTRAIT_TECHNICAL = '3333b972e0d3e002';
+/** The Letter landscape page bytes, held so an A4 change cannot move them. */
+const LANDSCAPE_TECHNICAL = 'd0b7fce86bd30dc0';

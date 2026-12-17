@@ -72,6 +72,9 @@ const shapes: Array<[string, Shape]> = [
  * Pass count, voxel size and point count the build-every-step search (each
  * step built the full voxel cloud and read its point count) returned for
  * each case below, seed 5. Recorded from that search before it was replaced.
+ * The two classed shapes are recorded with noise and Withheld points in
+ * centroids of their own, which the build-every-step search gives as well,
+ * since countVoxels and voxelDownsample split voxels the same way.
  */
 const BUILD_EVERY_STEP: Record<string, readonly [number, number, number]> = {
   'random volume @ 0.02': [2, 16.60187380934845, 716],
@@ -79,21 +82,21 @@ const BUILD_EVERY_STEP: Record<string, readonly [number, number, number]> = {
   'random volume @ 0.33': [3, 5.900965904088244, 9888],
   'random volume @ 0.6': [4, 4.39108505752773, 18995],
   'random volume @ 0.95': [2, 2.0276540666676306, 36466],
-  'surface with every attribute @ 0.02': [1, 17.21215889868449, 576],
-  'surface with every attribute @ 0.1': [1, 7.697511467397286, 2704],
-  'surface with every attribute @ 0.33': [1, 4.237340603624526, 8660],
-  'surface with every attribute @ 0.6': [1, 3.1424958973909236, 13672],
-  'surface with every attribute @ 0.95': [1, 2.497402498823058, 17757],
+  'surface with every attribute @ 0.02': [2, 26.143601732580798, 512],
+  'surface with every attribute @ 0.1': [2, 10.644306710068541, 2782],
+  'surface with every attribute @ 0.33': [2, 5.296675754530657, 8481],
+  'surface with every attribute @ 0.6': [1, 3.1424958973909236, 16329],
+  'surface with every attribute @ 0.95': [1, 2.497402498823058, 19980],
   'diagonal strip @ 0.02': [4, 2.655407340074569, 377],
   'diagonal strip @ 0.1': [5, 0.9276592815016333, 2936],
   'diagonal strip @ 0.33': [3, 0.5787205207484287, 7388],
   'diagonal strip @ 0.6': [3, 0.3917452631062826, 16016],
   'diagonal strip @ 0.95': [2, 0.35942563359309815, 17559],
-  'non-finite points @ 0.02': [4, 12.772180986159572, 64],
-  'non-finite points @ 0.1': [2, 6.4543355698821685, 512],
-  'non-finite points @ 0.33': [4, 4.724985607668746, 1302],
-  'non-finite points @ 0.6': [5, 2.9439333332707913, 3453],
-  'non-finite points @ 0.95': [3, 1.745052481001859, 5288],
+  'non-finite points @ 0.02': [5, 18.040416354814216, 54],
+  'non-finite points @ 0.1': [3, 8.70506202664915, 425],
+  'non-finite points @ 0.33': [4, 4.948070659049101, 1659],
+  'non-finite points @ 0.6': [5, 3.2587385338000043, 3544],
+  'non-finite points @ 0.95': [3, 1.745052481001859, 5436],
   'far offset with string keys @ 0.02': [5, 1696.7487790508735, 118],
   'far offset with string keys @ 0.1': [5, 388.77144646271415, 516],
   'far offset with string keys @ 0.33': [5, 109.59927180061344, 1767],

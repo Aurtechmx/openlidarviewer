@@ -29,6 +29,7 @@ import {
 
 import type { ViewBookmarksService } from './viewBookmarks';
 import type { RenderingState } from '../ui/Inspector';
+import { labelOverlayCap } from '../render/measure/labelOverlayCap';
 import type { SavedCameraState } from '../render/annotate/types';
 import type { CameraPose } from '../render/NavController';
 import { availableModes, type ColorMode } from '../render/colorModes';
@@ -37,6 +38,8 @@ import type { StreamingSource } from '../render/streaming/StreamingSource';
 import type { ClipBox } from '../render/clip/clipBox';
 import type { PointSizeMode } from '../render/pointStyle';
 import type { SplatMode } from '../render/splatShader';
+import type { SessionSunShading } from '../io/session';
+import { sunShadingSession } from './sunShadingSession';
 
 /**
  * The viewer surface a view state reads and writes. Structural rather than the
@@ -121,6 +124,11 @@ export interface ViewStateCoordinatorDeps {
   onElevationFilterRestored: (range: [number, number]) => void;
   /** Record a restored intensity window back onto the shell's tracked state. */
   onIntensityFilterRestored: (range: [number, number]) => void;
+  /** The sun shading settings. Absent: the shared `sunShadingSession`. */
+  sunShading?: {
+    settings(): SessionSunShading | null;
+    restore(s: SessionSunShading): void;
+  };
 }
 
 /** The view-state controller `main.ts` drives through thin delegates. */
@@ -141,6 +149,7 @@ export interface ViewStateCoordinator {
 export function createViewStateCoordinator(
   deps: ViewStateCoordinatorDeps,
 ): ViewStateCoordinator {
+  const sunShading = deps.sunShading ?? sunShadingSession;
   /**
    * ONE capture path for a restorable view state. The session exporter's
    * GLOBAL fields and every named saved view both come from here, so the two
@@ -152,6 +161,7 @@ export function createViewStateCoordinator(
   function capture(): ViewStateBundle {
     const viewer = deps.getViewer();
     const filters = deps.getPointFilters();
+    const sun = sunShading.settings();
     return buildViewState({
       // The camera is meaningful only with a scan on stage — a session exported
       // from the empty state must not carry a bogus default pose. (`hasScan`
@@ -163,6 +173,7 @@ export function createViewStateCoordinator(
         edlStrength: viewer.edlStrength,
         pointSizeMode: viewer.pointSizeMode,
         antialiasing: viewer.antialiasing,
+        ...(sun ? { sunShading: sun } : {}),
       },
       colorMode: viewer.activeColorMode(),
       // v5 contract — the class filter is the list of HIDDEN ASPRS codes;
@@ -205,6 +216,8 @@ export function createViewStateCoordinator(
         viewer.setEdlEnabled(r.edlEnabled);
         viewer.setEdlStrength(r.edlStrength);
         viewer.setAntialiasing(r.antialiasing);
+        // A bundle without sun shading leaves it as it is.
+        if (r.sunShading) sunShading.restore(r.sunShading);
         deps.inspector.syncRendering({
           pointSize: viewer.pointSize,
           edlEnabled: viewer.edlEnabled,
@@ -213,6 +226,10 @@ export function createViewStateCoordinator(
           antialiasing: viewer.antialiasing,
           twoFingerTwistEnabled: viewer.twoFingerTwistEnabled,
           splatMode: viewer.splatMode,
+          // A saved view does not carry the label overlay cap: it's a device
+          // preference, not a per-view render setting, so the current value
+          // just mirrors back unchanged.
+          labelOverlayCap: labelOverlayCap(),
         });
       },
       colorMode: (mode) => {

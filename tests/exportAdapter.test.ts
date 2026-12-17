@@ -560,3 +560,79 @@ describe('the scan-report card names what its figures cover', () => {
     expect(named([]).sourceName()).toBe('scan');
   });
 });
+
+describe('export adapter: classification provenance facts', () => {
+  it('reads the single visible source\'s derived/edited facts', () => {
+    const a = buildExportAdapter(
+      host({
+        clouds: () =>
+          new Map([
+            [
+              'a',
+              cloud({
+                classificationProvenance: 'derived',
+                classMark: { filled: false },
+                classHandEdits: false,
+              }),
+            ],
+          ]),
+      }),
+    );
+    expect(a.classificationProvenance?.()).toEqual({ provenance: 'derived', edited: true });
+  });
+
+  it('reads source, untouched codes as edited: false', () => {
+    const a = buildExportAdapter(
+      host({
+        clouds: () =>
+          new Map([['a', cloud({ classificationProvenance: 'source', classMark: {}, classHandEdits: false })]]),
+      }),
+    );
+    expect(a.classificationProvenance?.()).toEqual({ provenance: 'source', edited: false });
+  });
+
+  it('reads source codes with an origin-unknown mark as provenance "unknown"', () => {
+    const a = buildExportAdapter(
+      host({
+        clouds: () =>
+          new Map([
+            [
+              'a',
+              cloud({
+                classificationProvenance: 'source',
+                classMark: { originUnknown: true },
+                classHandEdits: false,
+              }),
+            ],
+          ]),
+      }),
+    );
+    expect(a.classificationProvenance?.()).toEqual({ provenance: 'unknown', edited: false });
+  });
+
+  it('is null when no classes are loaded, when several sources are visible, or when streaming', () => {
+    const none = buildExportAdapter(
+      host({ clouds: () => new Map([['a', cloud({ classificationProvenance: 'none', classMark: {} })]]) }),
+    );
+    expect(none.classificationProvenance?.()).toBeNull();
+
+    const several = buildExportAdapter(
+      host({
+        clouds: () =>
+          new Map([
+            ['a', cloud({ classificationProvenance: 'derived', classMark: {} })],
+            ['b', cloud({ classificationProvenance: 'derived', classMark: {} })],
+          ]),
+      }),
+    );
+    expect(several.classificationProvenance?.()).toBeNull();
+
+    const streaming = buildExportAdapter(
+      host({
+        clouds: () => new Map([['a', cloud({ classificationProvenance: 'derived', classMark: {} })]]),
+        streaming: () => ({ cloud: { availableColorModes: () => ['classification'] } } as never),
+      }),
+    );
+    expect(streaming.classificationProvenance?.()).toBeNull();
+  });
+});

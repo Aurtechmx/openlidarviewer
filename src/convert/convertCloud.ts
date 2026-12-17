@@ -25,6 +25,7 @@ import { ATTR_COLOUR_INVALID, ATTR_INTENSITY_INVALID, ATTR_TIME_INVALID, countAt
 import { planAxisHandling, rotateYUpToZUp, yUpRotationEvent } from './axisHandling';
 import { cloudToGlobal, type GlobalPoints } from './globalPoints';
 import { acquisitionMissing, acquisitionNotReadEvent } from './acquisitionFields';
+import { streamedPartialChannels } from '../io/streamedClouds';
 import { syntheticReturnsDroppedEvent, writesSyntheticReturns } from './returnMetadataEvents';
 import { las14Availability } from './las14Availability';
 import { describeLoss, inspectLegacyConversion } from '../lasSemantics';
@@ -426,6 +427,20 @@ export function convertCloud(
   // it could not, the fields are named here and in the file.
   const notRead = acquisitionNotReadEvent(acquisitionMissing({ ...g, metadata: cloud.metadata }, opts.format), g.count);
   if (notRead) record(notRead);
+  // A streamed snapshot leaves out a channel some loaded chunks lack. A clip
+  // of the snapshot is a new cloud, so the scope basis is read too.
+  const partial = streamedPartialChannels(cloud).length > 0 || !opts.scopeBasis
+    ? streamedPartialChannels(cloud)
+    : streamedPartialChannels(opts.scopeBasis);
+  if (partial.length > 0) {
+    const list = partial.length === 1 ? partial[0] : `${partial.slice(0, -1).join(', ')} and ${partial[partial.length - 1]}`;
+    const one = partial.length === 1;
+    const text = `${list} ${one ? 'is' : 'are'} left out: not every loaded chunk carries ${one ? 'it' : 'them'}.`;
+    record({
+      id: 'streamed-channel-partial', kind: 'dropped', level: 'warn', points: g.count, acknowledged: false,
+      message: `${text.charAt(0).toUpperCase()}${text.slice(1)}`,
+    });
+  }
   // A GPS time the source marks invalid: LAS 1.4 marks it in gps_time_valid, LAS 1.2 cannot.
   const timeMissing = isLasTarget && g.gpsTime ? countAttributeInvalid(g.attributeInvalid, ATTR_TIME_INVALID, g.count) : 0;
   // Nor a time whose gps_time_valid flag is no-data: LAS 1.2 drops the flag.
@@ -545,7 +560,7 @@ export function convertCloud(
       log.push({ level: 'info', message: 'X and Y are written at 1e-7 degree steps because the source names them longitude and latitude. No CRS is written.' });
     }
     const degreeScale: [number, number, number] | undefined = degreesWithoutCrs ? [1e-7, 1e-7, 0.001] : undefined;
-    const lasProvenance = [...provenance, quantPlan.line];
+    const lasProvenance = [...provenance, quantPlan.line, ...(vertical.warning ? [vertical.warning] : [])];
     // The machine-readable facts this viewer reads back when it reopens the
     // file. A LAS 1.4 write states them again below for the Extra Bytes it writes.
     const declaration = lasDeclarationLines(cloud, g, opts, [], []);

@@ -22,7 +22,7 @@ import { buildIdentityProvenance } from '../build/buildIdentity';
 import { buildFigureProvenance } from './figureProvenance';
 import { encodePngTextChunks } from './pngTextChunks';
 import { buildPresentationProvenance, type PresentationMode } from './presentationMode';
-import type { FigureCameraPose, FigureClipSummary, FigureProvenanceSource } from './types';
+import type { FigureCameraPose, FigureClassification, FigureClipSummary, FigureProvenanceSource } from './types';
 import { exportDigests, type ExportDigests } from '../science/exportDigestRecord';
 import { sourceDigestOf } from './exportDigests';
 
@@ -59,6 +59,12 @@ export interface FigureStampContext {
   readonly referencePlane?: string | null;
   /** Credits the rendered sources' publishers ask for. */
   readonly sourceCredits?: readonly string[];
+  /**
+   * The one rendered source's classification facts, for the
+   * `olv:classification` chunk. Stamped only when `colorMode` is
+   * `'classification'`, see {@link FigureProvenanceInput.classification}.
+   */
+  readonly classification?: FigureClassification | null;
 }
 
 /**
@@ -85,6 +91,7 @@ export async function stampFigureProvenanceOntoBlob(
       digests: await figureDigests(context.provenanceSource),
       referencePlane: context.referencePlane ?? null,
       sourceCredits: context.sourceCredits ?? [],
+      classification: context.classification ?? null,
     });
     entries.push(
       ...buildPresentationProvenance(

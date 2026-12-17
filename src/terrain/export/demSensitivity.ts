@@ -30,7 +30,7 @@
 
 import { dtmRebuildFor, type DtmGrid } from '../ground/cellConfidence';
 import type { TerrainCoreParams } from '../contour/analyseContours';
-import { writeGeoTiff } from './demGeoTiff';
+import { writeGeoTiff, type GeoTiffMetadataItem } from './demGeoTiff';
 import { demWrittenMask } from './demEvidence';
 
 /** Registered method id for this raster. */
@@ -125,6 +125,8 @@ export function terrainSensitivityBands(grids: readonly SensitivityMemberGrid[])
 /** Georeference and NoData for the sensitivity raster: the DEM's own. */
 export interface SensitivityGeoreference {
   readonly xllCorner: number;
+  /** Dataset-level GDAL_METADATA items (source digest, CRS origin). */
+  readonly metadata?: readonly GeoTiffMetadataItem[];
   readonly yllCorner: number;
   readonly noData: number;
   readonly epsg: number | null;
@@ -152,6 +154,7 @@ export function writeTerrainSensitivityGeoTiff(
     noData: geo.noData,
     epsg: geo.epsg,
     isGeographic: geo.isGeographic,
+    ...(geo.metadata ? { metadata: geo.metadata } : {}),
     bands: [
       { values: b.range, description: TERRAIN_SENSITIVITY_BANDS[0], unit: geo.verticalUnit },
       { values: b.members, description: TERRAIN_SENSITIVITY_BANDS[1], unit: 'members' },

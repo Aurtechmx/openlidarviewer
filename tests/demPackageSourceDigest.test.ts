@@ -16,7 +16,7 @@ import { analysisSourceDigest, MULTIPLE_SOURCES_NOTE } from '../src/export/expor
 import { terrainExportDigests } from '../src/export/terrainExportDigests';
 import { buildContourDeliverableFromResult } from '../src/terrain/export/contourDeliverableBuild';
 import { validatedDecision } from './helpers/exportDecisions';
-import { jsonOf, textOf } from './helpers/zipReader';
+import { extractEntry, jsonOf, textOf } from './helpers/zipReader';
 
 const hoisted = vi.hoisted(() => ({ downloads: [] as Blob[] }));
 vi.mock('../src/io/download', () => ({ triggerDownload: (blob: Blob) => { hoisted.downloads.push(blob); }, downloadBytes: () => {} }));
@@ -69,7 +69,7 @@ interface Passport { readonly source: { readonly sha256: string | null; readonly
 interface Internals { _contourStyle: string; _exportDemPackage(btn: unknown): Promise<void> }
 
 /** Press DEM (ZIP) with the generalized style the Studio export picks, and read the README and passport. */
-async function demPackageOf(held: AnalyseContoursResult): Promise<{ readme: string; passport: Passport }> {
+async function demPackageOf(held: AnalyseContoursResult): Promise<{ readme: string; passport: Passport; zip: Uint8Array }> {
   const { AnalysePanel } = await import('../src/ui/AnalysePanel');
   const panel = new AnalysePanel(host);
   panel.update(held);
@@ -78,16 +78,74 @@ async function demPackageOf(held: AnalyseContoursResult): Promise<{ readme: stri
   await internals._exportDemPackage(new FakeEl('button'));
   expect(hoisted.downloads).toHaveLength(1);
   const zip = new Uint8Array(await hoisted.downloads[0]!.arrayBuffer());
-  return { readme: textOf(zip, 'west-README.txt'), passport: jsonOf<Passport>(zip, 'west-dtm.tif.olv-passport.json') };
+  return { readme: textOf(zip, 'west-README.txt'), passport: jsonOf<Passport>(zip, 'west-dtm.tif.olv-passport.json'), zip };
 }
 
 /** The source digest fields of the Complete (ZIP) Provenance.json for the same run. */
 async function completeProvenanceOf(held: AnalyseContoursResult): Promise<{ sourceSha256: string | null; sourceSha256Note: string | null }> {
-  const zip = buildContourDeliverableFromResult(held, {
+  return jsonOf(await completeZipOf(held), 'west_Provenance.json');
+}
+
+async function completeZipOf(held: AnalyseContoursResult): Promise<Uint8Array> {
+  return buildContourDeliverableFromResult(held, {
     decision: validatedDecision(), basename: 'west', isGeographic: false, softwareVersion: 'v', metricVersion: 'm',
     generatedAt: new Date('2026-01-01T00:00:00.000Z'), exportPermit: null, digests: await terrainExportDigests(host, held),
   });
-  return jsonOf(zip, 'west_Provenance.json');
+}
+
+/** Names of every entry in a store-only ZIP. */
+function entryNames(zip: Uint8Array): string[] {
+  const dv = new DataView(zip.buffer, zip.byteOffset, zip.byteLength);
+  const names: string[] = [];
+  let p = 0;
+  while (p + 30 <= zip.length && dv.getUint32(p, true) === 0x04034b50) {
+    const size = dv.getUint32(p + 18, true);
+    const nameLen = dv.getUint16(p + 26, true);
+    const extraLen = dv.getUint16(p + 28, true);
+    names.push(new TextDecoder().decode(zip.subarray(p + 30, p + 30 + nameLen)));
+    p += 30 + nameLen + extraLen + size;
+  }
+  return names;
+}
+
+/** The GDAL_METADATA (tag 42112) XML of a classic little-endian TIFF, or null. */
+function gdalMetadataOf(tif: Uint8Array): string | null {
+  const dv = new DataView(tif.buffer, tif.byteOffset, tif.byteLength);
+  const ifd = dv.getUint32(4, true);
+  const n = dv.getUint16(ifd, true);
+  for (let i = 0; i < n; i++) {
+    const e = ifd + 2 + i * 12;
+    if (dv.getUint16(e, true) !== 42112) continue;
+    const count = dv.getUint32(e + 4, true);
+    const at = count <= 4 ? e + 8 : dv.getUint32(e + 8, true);
+    return new TextDecoder().decode(tif.subarray(at, at + count)).replace(/\0+$/, '');
+  }
+  return null;
+}
+
+const unescapeOnce = (s: string): string =>
+  s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+/** GDAL item text is escaped twice; GDAL unescapes it twice on read. */
+const unescapeXml = (s: string): string => unescapeOnce(unescapeOnce(s));
+
+/** Dataset-level GDAL_METADATA items (no `sample` attribute): name -> text. */
+function datasetItems(tif: Uint8Array): Map<string, string> {
+  const xml = gdalMetadataOf(tif) ?? '';
+  const out = new Map<string, string>();
+  for (const m of xml.matchAll(/<Item name="([^"]+)">([^<]*)<\/Item>/g)) out.set(m[1]!, unescapeXml(m[2]!));
+  return out;
+}
+
+/** The value the README prints for `key` in its Provenance block. */
+function readmeValue(readme: string, key: string): string {
+  const line = readme.split('\n').find((l) => l.startsWith(`  ${key}  `));
+  if (!line) throw new Error(`README has no ${key} line`);
+  return line.slice(2 + key.length).trim();
+}
+
+/** Every GeoTIFF in `zip`, by entry name. */
+function tiffsOf(zip: Uint8Array): Array<[string, Uint8Array]> {
+  return entryNames(zip).filter((n) => n.endsWith('.tif')).map((n) => [n, extractEntry(zip, n)!]);
 }
 
 describe('a terrain result copied in another contour style', () => {
@@ -127,5 +185,49 @@ describe('DEM (ZIP) source digest', () => {
     expect(readme).not.toContain(EAST_SHA);
     expect(passport.source).toMatchObject({ sha256: null, digestStatus: 'unavailable' });
     expect(await completeProvenanceOf(held)).toMatchObject({ sourceSha256: null, sourceSha256Note: note });
+  });
+});
+
+describe('GeoTIFF dataset metadata', () => {
+  it('carries the README source digest, input digest and CRS origin in every DEM (ZIP) raster', async () => {
+    const held = runOver([west]);
+    const { readme, zip } = await demPackageOf(held);
+    const tiffs = tiffsOf(zip);
+    expect(tiffs.map(([n]) => n)).toEqual(expect.arrayContaining(['west-dtm.tif', 'west-dsm.tif', 'west-chm.tif']));
+    expect(readmeValue(readme, 'Source SHA-256')).toBe(WEST_SHA);
+    for (const [name, tif] of tiffs) {
+      const items = datasetItems(tif);
+      expect(items.get('SOURCE_SHA256'), name).toBe(readmeValue(readme, 'Source SHA-256'));
+      expect(items.get('INPUT_SHA256'), name).toBe(readmeValue(readme, 'Input SHA-256'));
+      expect(items.get('CRS_ORIGIN'), name).toBe(readmeValue(readme, 'CRS origin'));
+    }
+  });
+
+  it('states the combined-sources note in every DEM (ZIP) raster of a run over two scans', async () => {
+    const held = runOver([west, east]);
+    const { readme, zip } = await demPackageOf(held);
+    const note = MULTIPLE_SOURCES_NOTE(2, false);
+    expect(readmeValue(readme, 'Source SHA-256')).toBe(note);
+    const tiffs = tiffsOf(zip);
+    expect(tiffs.length).toBeGreaterThanOrEqual(3);
+    for (const [name, tif] of tiffs) {
+      expect(datasetItems(tif).get('SOURCE_SHA256'), name).toBe(note);
+      const xml = gdalMetadataOf(tif)!;
+      expect(xml).not.toContain(WEST_SHA);
+      expect(xml).not.toContain(EAST_SHA);
+    }
+  });
+
+  it('carries the Provenance.json source digest in the Complete (ZIP) rasters', async () => {
+    for (const scans of [[west], [west, east]]) {
+      const held = runOver(scans);
+      const zip = await completeZipOf(held);
+      const prov = jsonOf<{ sourceSha256: string | null; sourceSha256Note: string | null }>(zip, 'west_Provenance.json');
+      const tiffs = tiffsOf(zip);
+      expect(tiffs.map(([n]) => n)).toEqual(expect.arrayContaining(['west_DTM.tif', 'west_Support.tif']));
+      for (const [name, tif] of tiffs) {
+        expect(datasetItems(tif).get('SOURCE_SHA256'), name).toBe(prov.sourceSha256 ?? prov.sourceSha256Note);
+      }
+    }
   });
 });

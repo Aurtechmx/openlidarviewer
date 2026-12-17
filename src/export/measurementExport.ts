@@ -633,7 +633,7 @@ export function geographicFilter(
   );
 }
 
-type GeoJsonGeometry = { type: 'LineString' | 'Polygon'; coordinates: unknown };
+type GeoJsonGeometry = { type: 'Point' | 'LineString' | 'Polygon'; coordinates: unknown };
 
 /** The points a kind's geometry is drawn through, in LOCAL frame; null when incomplete. */
 function geometryPoints(m: Measurement, ctx: MeasurementExportContext): { type: 'LineString' | 'Polygon'; points: Vec3[] } | null {
@@ -739,15 +739,16 @@ function polygonPlan(positions: readonly number[][], step: number): { signedArea
  * RFC 7946 shape. Checked AFTER conversion to the output frame, on the
  * positions as written. A vertical wall is valid in 3D but has no plan area,
  * so it is no Polygon. A purely vertical line is a LineString only when its
- * heights are written; in 2D it collapses to one lon/lat. `step` is the degree
- * step the positions are written at.
+ * heights are written; in 2D it collapses to one lon/lat, and the GeoJSON and
+ * KML writers place it as a Point (see {@link isPlanVertical}). `step` is the
+ * degree step the positions are written at.
  */
 export function collapsedGeometryReason(type: 'LineString' | 'Polygon', positions: readonly number[][], step = GEOJSON_DEGREE_STEP): string | null {
   if (type === 'LineString') {
     if (distinctPositions(positions) >= 2) return null;
     return positions.some((q) => q.length > 2)
       ? 'The line collapses to a single position (it is shorter than the coordinate precision), so no LineString can be written. The measured values are kept with the feature.'
-      : 'The line collapses to a single longitude/latitude (it is vertical or shorter than the coordinate precision), so no LineString can be written. The measured values are kept with the feature.';
+      : 'The line collapses to a single longitude/latitude (it is shorter than the coordinate precision in plan), so no LineString can be written. The measured values are kept with the feature.';
   }
   return polygonPlan(positions, step).reason;
 }
@@ -886,6 +887,17 @@ export function crossesAntimeridian(type: 'LineString' | 'Polygon', positions: r
   return false;
 }
 
+/**
+ * True when every vertex has the same plan position before any rounding and
+ * the heights differ: a purely vertical line. A line that only collapses once
+ * its degrees are rounded is not vertical.
+ */
+export function isPlanVertical(plan: readonly (readonly number[])[], heights: readonly number[]): boolean {
+  if (plan.length < 2 || heights.length !== plan.length || !heights.every(Number.isFinite)) return false;
+  const [lon, lat] = plan[0];
+  return plan.every((q) => q[0] === lon && q[1] === lat) && heights.some((z) => z !== heights[0]);
+}
+
 /** GeoJSON geometry for a kind, validated in the output frame, plus the source heights of its points. */
 function geometryFor(
   m: Measurement,
@@ -908,6 +920,12 @@ function geometryFor(
   if (crossesAntimeridian(g.type, positions)) return { geometry: null, withheld: ANTIMERIDIAN_WITHHELD, elevations };
   if (g.type === 'LineString') {
     const withheld = collapsedGeometryReason('LineString', positions);
+    // Written in 2D, a purely vertical line has one plan position: it is
+    // written there as a Point, and its heights stay in the elevations. With
+    // heights written, positions that still coincide collapse by rounding.
+    if (withheld && !lonLat.withAltitude && isPlanVertical(unrounded, out.map((p) => lonLat.map(p)[2]))) {
+      return { geometry: { type: 'Point', coordinates: positions[0] }, withheld: null, elevations };
+    }
     if (withheld) return { geometry: null, withheld, elevations };
     return { geometry: { type: 'LineString', coordinates: positions }, withheld: null, elevations };
   }

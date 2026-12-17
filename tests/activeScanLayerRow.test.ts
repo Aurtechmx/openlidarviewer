@@ -30,7 +30,7 @@ function callbacks(onActivate: (id: string) => void): InspectorCallbacks {
   return {
     onColorMode: noop, onHeightPercentileTrim: noop, onPointSize: noop, onToggleVisible: noop, onRemove: noop,
     onSaveView: noop, onApplyView: noop, onRenameView: noop, onDeleteView: noop, onEdlToggle: noop,
-    onEdlStrength: noop, onPointSizeMode: noop, onAntialiasing: noop, onTwoFingerTwist: noop,
+    onEdlStrength: noop, onPointSizeMode: noop, onAntialiasing: noop, onLabelOverlayCap: noop, onTwoFingerTwist: noop,
     onNavigationPrefsChange: noop, onRgbAppearancePreset: noop, onEdlPreset: noop, onSkyPreset: noop,
     onWhiteBalance: noop, onAutoBalance: noop, onSplatMode: noop, onTerrainWorkflowPreset: noop,
     onActivate,

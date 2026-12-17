@@ -21,7 +21,7 @@
 import type { ProfileChartSample } from './types';
 import { VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE } from './types';
 import { formatStationing, formatGradePercent, formatEndpointGradient, profileSampleCovered } from './civilProfileStats';
-import { GEOGRAPHIC_CRS_MEASURE_NOTICE, formatElevation, formatRise, formatLength, formatUnitUnverified, unitToken, type DisplayUnits, type FootKind } from './format';
+import { GEOGRAPHIC_CRS_MEASURE_NOTICE, formatElevation, formatRise, formatLength, formatUnitUnverified, feetPerMetre, unitLabel, unitToken, type DisplayUnits, type FootKind } from './format';
 // Height headings come from one vocabulary, where "Elevation" is earned by an
 // orthometric reference and by nothing else. The panel, the station table, the
 // CSV and the sheet all label from here, so no two of them can name the same
@@ -31,8 +31,6 @@ import { safeEntryName } from '../../export/safeText';
 import { describeSampleBasis, describeSampleCaveat } from './profileProvenance';
 import type { SourceReduction } from '../../science/withheldCounts';
 import type { VerticalReference } from '../../geo/height';
-// Metres → feet, single-sourced: this module used to keep its own copy.
-import { FT_PER_M as FEET_PER_METRE } from '../../units/units';
 
 
 /** A located elevation extreme along the section. */
@@ -225,13 +223,13 @@ export function computeProfileSummary(
  * convention (`1+13.45` = 113.45 ft). Matching what each drawing culture
  * expects beats forcing one notation on both.
  */
-export function formatStation(chainageM: number, system: DisplayUnits): string {
+export function formatStation(chainageM: number, system: DisplayUnits, foot: FootKind = 'intl'): string {
   if (!Number.isFinite(chainageM)) return '—';
   if (system === 'unverified') return formatUnitUnverified(chainageM);
   if (system === 'metric') return formatStationing(chainageM);
   // Round to the printed hundredth before splitting, as the metric form does,
   // so 199.996 ft reads 2+00.00 and never 1+100.00.
-  const hundredths = Math.round(Math.abs(chainageM) * FEET_PER_METRE * 100);
+  const hundredths = Math.round(Math.abs(chainageM) * feetPerMetre(foot) * 100);
   const sign = chainageM < 0 && hundredths > 0 ? '-' : '';
   const sta = Math.floor(hundredths / 10_000);
   const rem = (hundredths - sta * 10_000) / 100;
@@ -248,7 +246,7 @@ export function formatStation(chainageM: number, system: DisplayUnits): string {
  */
 export function formatProfileExtreme(e: ProfileExtreme | null, system: DisplayUnits, foot: FootKind = 'intl'): string {
   if (e == null) return '—';
-  return `${formatElevation(e.elevation, system, foot)} at ${formatStation(e.chainage, system)}`;
+  return `${formatElevation(e.elevation, system, foot)} at ${formatStation(e.chainage, system, foot)}`;
 }
 
 /**
@@ -412,11 +410,16 @@ export interface ProfileSummaryRow {
  */
 export const IMPERIAL_FOOT_SENTENCE = 'Imperial values are in international feet (1 ft = 0.3048 m).';
 
+/** The sentence naming the foot of an imperial profile output. */
+export function imperialFootSentence(foot: FootKind = 'intl'): string {
+  return foot === 'us' ? 'Imperial values are in US survey feet (1 US ft = 1200/3937 m).' : IMPERIAL_FOOT_SENTENCE;
+}
+
 export function profileSummaryRows(
   s: ProfileSummaryData,
   system: DisplayUnits,
   reference: VerticalReference,
-  /** The scan's height foot: the extremes read in it, as the volume base level does. Lengths stay international. */
+  /** The scan's height foot: every imperial figure reads in it. */
   foot: FootKind = 'intl',
   /** The headline's rise between the picked points, metres: a row of its own when it differs from the surface rise. */
   pickedRiseM?: number | null,
@@ -427,11 +430,13 @@ export function profileSummaryRows(
   // useful — every row above these two is a difference, and a difference never
   // needed the datum, which is why the gain/loss row names no reference at all.
   const heightWord = heightLabel(reference).toLowerCase();
-  const len = (m: number | null): string => (m == null ? '—' : formatLength(m, system));
+  const len = (m: number | null): string => (m == null ? '—' : formatLength(m, system, foot));
+  const elev = (m: number): string => formatElevation(m, system, foot);
+  const sta = (m: number): string => formatStation(m, system, foot);
   const rise = (m: number): string =>
-    system === 'unverified' ? formatElevation(m, system) : formatRise(m, system === 'imperial' ? FEET_PER_METRE : 1, unitToken(system));
+    system === 'unverified' ? elev(m) : formatRise(m, system === 'imperial' ? feetPerMetre(foot) : 1, unitLabel(system, foot));
   const extreme = (e: ProfileExtreme | null): string => formatProfileExtreme(e, system, foot);
-  const pairSpan = s.steepest == null ? null : formatElevation(s.steepest.toChainage - s.steepest.fromChainage, system);
+  const pairSpan = s.steepest == null ? null : elev(s.steepest.toChainage - s.steepest.fromChainage);
   return [
     { label: 'Length', value: len(s.lengthM) },
     {
@@ -455,27 +460,22 @@ export function profileSummaryRows(
       value:
         s.steepest == null
           ? '—'
-          : `${formatStation(s.steepest.fromChainage, system)} → ` +
-            `${formatStation(s.steepest.toChainage, system)} ` +
+          : `${sta(s.steepest.fromChainage)} → ${sta(s.steepest.toChainage)} ` +
             `(${formatGradePercent(s.steepest.grade)})`,
       ...(s.steepest ? { note: `${onePairPhrase(pairSpan)}.` } : {}),
     },
     ...(s.baseGrade == null ? [] : [{
-      label: maxGradeOverBaseItem(formatElevation(GRADE_BASE_M, system)),
+      label: maxGradeOverBaseItem(elev(GRADE_BASE_M)),
       value:
-        `${formatGradePercent(s.baseGrade.grade)} (${formatStation(s.baseGrade.fromChainage, system)} → ` +
-        `${formatStation(s.baseGrade.toChainage, system)}, ${formatElevation(s.baseGrade.toChainage - s.baseGrade.fromChainage, system)})`,
-      note: maxGradeOverBaseRemark(formatElevation(GRADE_BASE_M, system)),
+        `${formatGradePercent(s.baseGrade.grade)} (${sta(s.baseGrade.fromChainage)} → ` +
+        `${sta(s.baseGrade.toChainage)}, ${elev(s.baseGrade.toChainage - s.baseGrade.fromChainage)})`,
+      note: maxGradeOverBaseRemark(elev(GRADE_BASE_M)),
     }]),
     { label: `Highest ${heightWord}`, value: extreme(s.highest) },
     { label: `Lowest ${heightWord}`, value: extreme(s.lowest) },
     ...(system === 'imperial' ? [{
       label: 'Feet',
-      // The station table and the CSV share one row model in the international
-      // foot; only the two extremes read in the scan's US survey foot.
-      value: foot === 'us'
-        ? 'international (1 ft = 0.3048 m), station table included; Highest and Lowest rows in US survey feet'
-        : 'international (1 ft = 0.3048 m)',
+      value: foot === 'us' ? 'US survey (1 US ft = 1200/3937 m)' : 'international (1 ft = 0.3048 m)',
     }] : []),
   ];
 }
@@ -508,8 +508,9 @@ export interface ProfileStationRow {
 export function profileStationRows(
   samples: ReadonlyArray<ProfileChartSample>,
   system: DisplayUnits,
+  foot: FootKind = 'intl',
 ): ProfileStationRow[] {
-  const k = system === 'imperial' ? FEET_PER_METRE : 1;
+  const k = system === 'imperial' ? feetPerMetre(foot) : 1;
   const rows: ProfileStationRow[] = [];
   for (let i = 0; i < samples.length; i++) {
     const s = samples[i];
@@ -522,7 +523,7 @@ export function profileStationRows(
       }
     }
     rows.push({
-      station: formatStation(s.distance, system),
+      station: formatStation(s.distance, system, foot),
       chainage: (s.distance * k).toFixed(2),
       elevation: profileSampleCovered(s) ? (s.height * k).toFixed(3) : '',
       points: typeof s.count === 'number' && Number.isFinite(s.count) ? String(s.count) : '',
@@ -563,7 +564,7 @@ function heightColumnToken(reference: VerticalReference): string {
  * Gap stations keep their row with elevation/grade blank — the row count
  * always matches the sample count so downstream joins line up.
  *
- * Headers carry the unit (`_m` / `_ft`) so a spreadsheet never has to guess,
+ * Headers carry the unit (`_m`, `_ft`, `_usft`) so a spreadsheet never has to guess,
  * and the height column carries its REFERENCE for the same reason — a machine
  * reader must not have to assume `elevation_m` meant a sea-level datum.
  * Values are converted to that unit; grade is dimensionless percent. Row
@@ -597,17 +598,15 @@ export function profileCsvRefusal(
   return verticalRefused === true ? `Profile elevations ${VERTICAL_NOT_AVAILABLE}.` : null;
 }
 
-/** The imperial profile CSV's statement of which foot its values use. */
-export const IMPERIAL_FOOT_NOTE = `# ${IMPERIAL_FOOT_SENTENCE}`;
-
 export function buildProfileCsv(
   samples: ReadonlyArray<ProfileChartSample>,
   system: DisplayUnits,
   reference: VerticalReference,
   coverageNote?: string | null,
   reduction?: SourceReduction | null,
+  foot: FootKind = 'intl',
 ): string {
-  const unit = unitToken(system);
+  const unit = system === 'imperial' && foot === 'us' ? 'usft' : unitToken(system);
   // An unearned reference renames the column; it must NOT blank it. A blank
   // already means "the corridor saw no points here", and spending that signal
   // on a different problem would trade one silent wrong answer for another.
@@ -620,10 +619,10 @@ export function buildProfileCsv(
     // A reduced sample is not the file: the percentile is over the sample.
     ...(reduction ? [`# ${describeSampleBasis(reduction)}. ${describeSampleCaveat(reduction)}`] : []),
     // A US survey foot file differs from the international foot by 2 ppm, so the foot is named.
-    ...(system === 'imperial' ? [IMPERIAL_FOOT_NOTE] : []),
+    ...(system === 'imperial' ? [`# ${imperialFootSentence(foot)}`] : []),
     `station,chainage_${unit},${heightCol},points,grade_to_next_pct`,
   ];
-  for (const r of profileStationRows(samples, system)) {
+  for (const r of profileStationRows(samples, system, foot)) {
     lines.push(`${r.station},${r.chainage},${r.elevation},${r.points},${r.grade}`);
   }
   return lines.join('\n') + '\n';

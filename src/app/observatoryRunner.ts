@@ -52,7 +52,8 @@ export interface ObservatoryRunnerDeps {
   readonly compute?: (cloud: ObservatoryCloudInput, options: ObservatoryRunOptions) => ObservatoryRunOutcome;
 }
 
-const DEFAULT_VOXEL_EDGE = 0.5;
+/** The voxel edge a run uses when nothing else was chosen, in the cloud's own local unit (usually metres). */
+export const DEFAULT_VOXEL_EDGE = 0.5;
 const DEFAULT_STEP_BUDGET = 20_000_000;
 
 export interface ObservatoryRunner {

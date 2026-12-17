@@ -322,6 +322,8 @@ describe('DEM package vertical keys', () => {
 
   // None of these rasters carries a vertical key, so their bytes are pinned.
   // The CHM digest moved when it gained its band unit (metre here).
+  // Each raster's bytes include the package's dataset-level GDAL_METADATA
+  // items (source digest, input digest, CRS origin).
   it('leaves the CHM, evidence, sensitivity and attention rasters byte-identical', () => {
     const p = pkg(5703, 1);
     const digest = (name: string) => sha256Hex(p.get(name));
@@ -335,10 +337,10 @@ describe('DEM package vertical keys', () => {
 });
 
 const PINNED = {
-  chm: '786513749c12adc3e1ceeba9ed2b6e63ca6fc7067fcaabf5fb7b25673ffe61be',
-  evidence: '872b7475b84e89377c7e19e8302ae22e88ddab246526b7d69e147c4d4ce998a7',
-  sensitivity: 'ddceaf811d6b1b3c9a8e22bcde14b2438b6e3a48fb1d796cbf47e7b89c1cd225',
-  attention: 'e30701153d75554e59a2ae81998c64cf96295db41de0ff5d5f210b2b52c0ef05',
+  chm: '753940776494bbda89a0504887a8e3fedf2ec616b9a4c2b733884f1161fd27e4',
+  evidence: 'dd42de492f939c9d49bae7cbe84b24e44b26e36b2a109a3216bc1d71fe171df0',
+  sensitivity: '2ded265f092fd879c470ee5d978e8c2fd2c03a940ad7b921f35a5da20fbe1539',
+  attention: '1e36470aafc07c21d1fa3839090896ea7742bbf6a334aaac67eb8a169e484c2d',
 };
 
 describe('a DTM with no vertical CRS but a known height unit', () => {

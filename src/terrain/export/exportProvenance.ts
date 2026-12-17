@@ -88,6 +88,7 @@ import { sourceTopologyRecord } from '../../science/sourceTopology';
 import { interpretationLevelText, sourceInterpretationOf, type SourceInterpretationRecord } from '../../science/sourceInterpretation';
 import { crsOriginOf, crsSourceSentence, datumNotPlacedText, sourceCrsNotPlacedText, type CrsOriginRecord } from '../../science/crsOrigin';
 import { INPUT_NOT_RECORDED_NOTE, SOURCE_NOT_SUPPLIED_NOTE, sourceSha256Text, type ExportDigests } from '../../science/exportDigestRecord';
+import type { GeoTiffMetadataItem } from './demGeoTiff';
 export { NOT_SURVEY_GRADE_NOTE };
 
 /**
@@ -1013,6 +1014,33 @@ export function verticalDatumText(p: Pick<ExportProvenance, 'verticalDatum' | 'n
 }
 
 /**
+ * The source digest, input digest and CRS origin as the text stamps print
+ * them, each with the GDAL_METADATA item name a GeoTIFF carries it under. A
+ * digest that is absent gives its reason, as the README does.
+ */
+export function provenanceDigestFacts(
+  p: ExportProvenance,
+  opts?: { readonly notPlaced?: boolean },
+): ReadonlyArray<{ readonly key: string; readonly item: string; readonly value: string }> {
+  const local = opts?.notPlaced ?? p.notPlaced === true;
+  const originKnown = p.crsOrigin.name !== 'unknown' || p.crsOrigin.epsg !== 'unknown';
+  const origin = crsSourceSentence(p.crsOrigin);
+  return [
+    { key: 'Source SHA-256', item: 'SOURCE_SHA256', value: sourceSha256Text(p) },
+    { key: 'Input SHA-256', item: 'INPUT_SHA256', value: p.analysisInputSha256 ?? INPUT_NOT_RECORDED_NOTE },
+    { key: 'CRS origin', item: 'CRS_ORIGIN', value: originKnown && local ? notPlacedText(origin) : origin },
+  ];
+}
+
+/** {@link provenanceDigestFacts} as dataset-level GDAL_METADATA items. */
+export function provenanceGeoTiffMetadata(
+  p: ExportProvenance,
+  opts?: { readonly notPlaced?: boolean },
+): GeoTiffMetadataItem[] {
+  return provenanceDigestFacts(p, opts).map((f) => ({ name: f.item, value: f.value }));
+}
+
+/**
  * Render the provenance as plain `Key  Value` lines for text stamps (DXF 999
  * comments, SVG metadata, the DEM README). The wording is identical to the
  * structured {@link provenanceJson} so every format agrees verbatim.
@@ -1022,8 +1050,6 @@ export function provenanceLines(p: ExportProvenance, opts?: { readonly notPlaced
   // A local-frame package holds no CRS: name the scan's CRS as its source, not
   // as the frame the files are placed in, as the README's Frame line does.
   const local = opts?.notPlaced ?? p.notPlaced === true;
-  const notPlaced = (v: string): string => (local ? notPlacedText(v) : v);
-  const originKnown = p.crsOrigin.name !== 'unknown' || p.crsOrigin.epsg !== 'unknown';
   const lines: string[] = [
     kv('Software', `${p.software} ${p.softwareVersion}`),
     kv('Build', p.build),
@@ -1039,9 +1065,7 @@ export function provenanceLines(p: ExportProvenance, opts?: { readonly notPlaced
     ...(p.selectedArea ? [kv('Selected area', selectedAreaText(p.selectedArea))] : []),
     kv('Interpretation', interpretationLevelText(p.sourceInterpretation.interpretationLevel)),
     kv('Data basis', p.sourceInterpretation.dataBasis),
-    kv('Source SHA-256', sourceSha256Text(p)),
-    kv('Input SHA-256', p.analysisInputSha256 ?? INPUT_NOT_RECORDED_NOTE),
-    kv('CRS origin', originKnown ? notPlaced(crsSourceSentence(p.crsOrigin)) : crsSourceSentence(p.crsOrigin)),
+    ...provenanceDigestFacts(p, { notPlaced: local }).map((f) => kv(f.key, f.value)),
     kv('Contour interval', contourIntervalValue),
     kv('Contour style', p.contourStyleLabel),
     kv('Surface quality', p.surfaceQuality),
