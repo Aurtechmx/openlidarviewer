@@ -19,6 +19,7 @@
 
 import { sourceRecordText } from '../model/sourceRecord';
 import type { Measurement, Vec3 } from '../render/measure/types';
+import { splitAtAntimeridian, unwrapLongitudes, type LonLatZ } from '../geo/antimeridian';
 import { GEOGRAPHIC_NOT_AVAILABLE, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, checkedVolumeFigures, footprintVolumeReason, frameRefusalText, geographicRefusesKind, isComplete, reductionExportFields, volumeFootprintPlanVerdict, volumeMethodHasShares, withheldVolumeRecord } from '../render/measure/types';
 import {
   evidenceNote,
@@ -633,7 +634,7 @@ export function geographicFilter(
   );
 }
 
-type GeoJsonGeometry = { type: 'Point' | 'LineString' | 'Polygon'; coordinates: unknown };
+type GeoJsonGeometry = { type: 'Point' | 'LineString' | 'MultiLineString' | 'Polygon'; coordinates: unknown };
 
 /** The points a kind's geometry is drawn through, in LOCAL frame; null when incomplete. */
 function geometryPoints(m: Measurement, ctx: MeasurementExportContext): { type: 'LineString' | 'Polygon'; points: Vec3[] } | null {
@@ -872,6 +873,30 @@ export const ANTIMERIDIAN_WITHHELD =
   'The shape crosses the 180° meridian (the date line). Written as one shape, map software would join its points the long way round the Earth, '
   + 'so no geometry is written. The measured values are kept with the feature. To map it, measure the parts on each side of 180° separately.';
 
+/** Why a line across the 180° meridian is written in parts. */
+export const ANTIMERIDIAN_SPLIT_NOTE =
+  'The line crosses the 180° meridian (the date line) and is written in parts split there, so map software draws it the short way. '
+  + 'The end points at 180° are interpolated along the line; the measured values are unchanged.';
+
+/**
+ * A line whose written positions cross the 180° meridian, split there into
+ * parts (RFC 7946 section 3.1.9), each edge taken the short way. The end
+ * points added at ±180° carry latitude and height interpolated along the
+ * edge. Every position is written with `write`; a part that collapses to one
+ * position once written is left out, and when none is left the line is
+ * withheld with the collapse reason.
+ */
+export function antimeridianLineParts(
+  positions: readonly (readonly number[])[],
+  write: (q: LonLatZ) => number[],
+): { parts: number[][][] } | { withheld: string } {
+  const line = positions.map((q): LonLatZ => [q[0], q[1], q[2] ?? 0]);
+  const written = splitAtAntimeridian(unwrapLongitudes(line)).map((part) => part.map(write));
+  const parts = written.filter((part) => collapsedGeometryReason('LineString', part) === null);
+  if (parts.length > 0) return { parts };
+  return { withheld: collapsedGeometryReason('LineString', written[0] ?? [write(line[0])]) as string };
+}
+
 /**
  * True when some edge of the written geometry crosses the 180° meridian: its
  * two ends are more than 180° of longitude apart, so the short way between
@@ -903,7 +928,7 @@ function geometryFor(
   m: Measurement,
   ctx: MeasurementExportContext,
   lonLat: GeoJsonLonLat,
-): { geometry: GeoJsonGeometry | null; withheld: string | null; elevations: (number | null)[] } | null {
+): { geometry: GeoJsonGeometry | null; withheld: string | null; elevations: (number | null)[]; note?: string } | null {
   const g = geometryPoints(m, ctx);
   if (!g) return null;
   const out = g.points.map((p) => ctx.toOutput(p, m));
@@ -913,11 +938,21 @@ function geometryFor(
     const z = lonLat.map(p)[2];
     return Number.isFinite(z) ? Math.round(z * 1e4) / 1e4 : null;
   });
-  // Before any plan test: across ±180° the degrees are not a plane, so an area
-  // or winding computed on them describes the long way round. The record is
-  // kept and only its geometry withheld; it is not split, because a split adds
-  // a vertex (and a height) at 180° that the measurement never had.
-  if (crossesAntimeridian(g.type, positions)) return { geometry: null, withheld: ANTIMERIDIAN_WITHHELD, elevations };
+  // Before any plan test: across ±180° the degrees are not a plane. A line is
+  // split at the meridian into a MultiLineString. A polygon keeps its record
+  // and only its geometry is withheld: splitting a ring adds vertices at 180°
+  // that the measurement never had and changes its plan area.
+  if (crossesAntimeridian(g.type, positions)) {
+    if (g.type === 'Polygon') return { geometry: null, withheld: ANTIMERIDIAN_WITHHELD, elevations };
+    const split = antimeridianLineParts(positions, (q) =>
+      lonLat.withAltitude ? writtenAt([q[0], q[1], Math.round(q[2] * 1e4) / 1e4]) : writtenAt([q[0], q[1]]));
+    if ('withheld' in split) return { geometry: null, withheld: split.withheld, elevations };
+    if (split.parts.length === 1) return { geometry: { type: 'LineString', coordinates: split.parts[0] }, withheld: null, elevations };
+    const note = lonLat.sourceHeights
+      ? `${ANTIMERIDIAN_SPLIT_NOTE} elevations_source lists the measured vertices only, not the end points at 180°.`
+      : ANTIMERIDIAN_SPLIT_NOTE;
+    return { geometry: { type: 'MultiLineString', coordinates: split.parts }, withheld: null, elevations, note };
+  }
   if (g.type === 'LineString') {
     const withheld = collapsedGeometryReason('LineString', positions);
     // Written in 2D, a purely vertical line has one plan position: it is
@@ -1012,6 +1047,7 @@ export function measurementsToGeoJSON(
         ...unresolvedProps(m, ctx, steps),
         ...areaNoteProp(m, ctx),
         ...(placed.withheld ? { geometry_withheld: placed.withheld } : {}),
+        ...(placed.note ? { geometry_note: placed.note } : {}),
         ...(lonLat.sourceHeights ? { elevations_source: placed.elevations } : {}),
         ...supportProps(m, ctx),
       };
@@ -1042,7 +1078,7 @@ export function measurementsToGeoJSON(
     fc.vertical_reference = {
       elevations_source_datum: verticalDatum ?? 'not declared',
       elevations_source_unit: unit,
-      note: 'elevations_source lists each geometry vertex\'s source elevation in this datum and unit, unconverted. It is not an RFC 7946 (WGS 84 ellipsoidal) height.',
+      note: 'elevations_source lists each measured vertex\'s source elevation in this datum and unit, unconverted. It is not an RFC 7946 (WGS 84 ellipsoidal) height. A line split at the 180° meridian has end points at 180° that are not listed.',
     };
   }
   // Route the export through the ONE evidence gate (PR6): measurements sit below

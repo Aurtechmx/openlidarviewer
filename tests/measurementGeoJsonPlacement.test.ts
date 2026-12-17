@@ -96,14 +96,16 @@ describe('a measurement across the 180° meridian', () => {
     },
   );
 
-  it('a transect across it is not drawn through Greenwich', () => {
+  it('a transect across it is not drawn through Greenwich: it is split at 180°', () => {
     const f = exportWith(WGS84_GEOGRAPHIC, ORIGIN_10N, [TRANSECT]).features[0];
-    if (f.geometry) {
-      const line = f.geometry.coordinates as number[][];
+    expect(f.geometry!.type).toBe('MultiLineString');
+    const parts = f.geometry!.coordinates as number[][][];
+    for (const line of parts) {
       for (let i = 1; i < line.length; i++) expect(Math.abs(line[i][0] - line[i - 1][0])).toBeLessThanOrEqual(180);
     }
-    expect(f.geometry).toBeNull();
-    expect(f.properties.geometry_withheld).toMatch(/180° meridian/);
+    expect(parts).toEqual([[[179.99, 10.005], [180, 10.005]], [[-180, 10.005], [-179.99, 10.005]]]);
+    expect(f.properties.geometry_withheld).toBeUndefined();
+    expect(f.properties.geometry_note).toMatch(/180° meridian/);
   });
 
   it('two half-fields drawn up to +180° and from -180° export normally', () => {

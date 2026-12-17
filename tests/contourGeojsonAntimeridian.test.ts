@@ -8,7 +8,7 @@
 
 import { describe, it, expect } from 'vitest';
 import { serializeContours } from '../src/terrain/contour/contourDownload';
-import { splitAtAntimeridian } from '../src/terrain/contour/geojsonContours';
+import { splitAtAntimeridian } from '../src/geo/antimeridian';
 import type { ContourFeatureModel } from '../src/terrain/contour/contourFeatureModel';
 import { lonLatMapContext, resolveLocalToLonLat, LonLatConversionError } from '../src/export/lonLatMapper';
 import type { ResolvedCrs } from '../src/geo/CoordinateTypes';

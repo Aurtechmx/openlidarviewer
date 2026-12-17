@@ -101,8 +101,8 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 - Only one streamed source is open at a time, it cannot share the view with
   static layers, and streamed scans cannot be written as LAZ. On a streamed
   scan the Scan QA report leaves out its Scan quality section.
-- Exports other than the contour GeoJSON write no geometry for a measurement
-  that crosses the 180° meridian.
+- An area or volume that crosses the 180° meridian is written with no
+  geometry in the GeoJSON and KML exports.
 - Draco decoding cannot be cancelled.
 - Without a background worker, Flow Pulse and Terrain Access run on the page
   thread with no Cancel. Neither has been benchmarked on a phone or tablet.

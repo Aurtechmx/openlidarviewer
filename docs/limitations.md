@@ -267,9 +267,12 @@ note. NAD27, unlisted datums and projected CRS with no datum are refused;
 without grids NAD27 would be tens of metres wrong (34.6 m at 100 W, 40 N).
 Reproject it with PROJ, GDAL or PDAL using NADCON or NTv2 grids.
 
-Only the contour GeoJSON splits lines at the 180° meridian. Other exports write
-a measurement that crosses it, or that collapses to one position when rounded,
-with no geometry; measure each side of the meridian separately.
+The contour GeoJSON and the measurement GeoJSON and KML split a line that
+crosses the 180° meridian into parts at ±180°, with the end points there
+interpolated. An area or volume that crosses it is written with no geometry,
+because splitting its ring adds vertices the measurement never had; measure
+each side of the meridian separately. A measurement that collapses to one
+position when rounded is also written with no geometry.
 
 OLV has no geoid model. The measurement GeoJSON writes 3D positions only for
 WGS 84 ellipsoidal heights in metres (EPSG:4979). The site KML writes absolute

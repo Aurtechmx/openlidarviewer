@@ -45,7 +45,9 @@ import {
   isPlanVertical,
   signedLonLatRingArea,
   crossesAntimeridian,
+  antimeridianLineParts,
   ANTIMERIDIAN_WITHHELD,
+  ANTIMERIDIAN_SPLIT_NOTE,
   RING_NOT_SIMPLE_WITHHELD,
   ringCrossingWithheld,
   simpleRingDecimals,
@@ -471,6 +473,19 @@ function kmlCollapse(m: Measurement, input: KmlExportInput): string | null {
 }
 
 /**
+ * A line's written positions split at the 180° meridian, the GeoJSON writer's
+ * rule (see antimeridianLineParts). Altitude is kept only when it is written.
+ */
+function kmlLineParts(m: Measurement, input: KmlExportInput, withAltitude: boolean): { parts: number[][][] } | { withheld: string } {
+  const plan = writtenPlan(m.points, input);
+  const positions = m.points.map((p, i) => [plan[i][0], plan[i][1], input.toLonLat(p)[2]]);
+  return antimeridianLineParts(positions, (q) => {
+    const r = [Number(fmtDeg(q[0])), Number(fmtDeg(q[1]))];
+    return withAltitude ? [...r, q[2]] : r;
+  });
+}
+
+/**
  * The ring's vertices in counterclockwise order on the written map
  * coordinates. KML readers fill a polygon's front face from counterclockwise
  * order, and the GeoJSON export of the same parcel is already counterclockwise.
@@ -543,15 +558,32 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
   // valid.
   // Across ±180° the written degrees are not a plane and a reader joins the
   // ends the long way round the Earth, in either altitude mode. The same
-  // edge test as the GeoJSON writer, on the coordinates as written here.
+  // edge test as the GeoJSON writer, on the coordinates as written here. A
+  // line is split at 180° into parts; an area draws no shape.
   const crossing = m.points.length >= (isAreaKind(m.kind) ? 3 : 2)
     && crossesAntimeridian(isAreaKind(m.kind) ? 'Polygon' : 'LineString', writtenPlan(m.points, input));
-  const flat = crossing ? ANTIMERIDIAN_WITHHELD : withAltitude ? null : kmlCollapse(m, input);
+  const split = crossing && !isAreaKind(m.kind) ? kmlLineParts(m, input, withAltitude) : null;
+  let flat: string | null;
+  if (split) flat = 'withheld' in split ? split.withheld : null;
+  else if (crossing) flat = ANTIMERIDIAN_WITHHELD;
+  else flat = withAltitude ? null : kmlCollapse(m, input);
   const ringPlan = !flat && isAreaKind(m.kind) && m.points.length >= 3 ? kmlRing(m, input) : null;
   const collapsed = flat ?? (ringPlan && 'withheld' in ringPlan ? ringPlan.withheld : null);
   const decimals = ringPlan && 'decimals' in ringPlan ? ringPlan.decimals : 8;
-  const desc = description(collapsed ? [...lines, collapsed] : lines);
+  const parts = split && 'parts' in split ? split.parts : null;
+  const note = collapsed ?? (parts && parts.length > 1 ? ANTIMERIDIAN_SPLIT_NOTE : null);
+  const desc = description(note ? [...lines, note] : lines);
   if (collapsed) return ['<Placemark>', `<name>${esc(m.name)}</name>`, desc, '</Placemark>'].join('');
+  if (parts) {
+    const lineStrings = parts.map((part) => [
+      '<LineString>',
+      `<altitudeMode>${altMode(input).mode}</altitudeMode>`,
+      `<coordinates>${part.map((q) => coord([q[0], q[1], q[2] ?? 0], withAltitude)).join(' ')}</coordinates>`,
+      '</LineString>',
+    ].join(''));
+    const geometry = lineStrings.length > 1 ? ['<MultiGeometry>', ...lineStrings, '</MultiGeometry>'] : lineStrings;
+    return ['<Placemark>', `<name>${esc(m.name)}</name>`, desc, ...geometry, '</Placemark>'].join('');
+  }
 
   if (isAreaKind(m.kind)) {
     if (m.points.length < 3) return null;
