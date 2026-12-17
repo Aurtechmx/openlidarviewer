@@ -13,7 +13,7 @@ import { SPACE_REPORT_TEXT } from '../src/i18n/deliverables/spaceReport';
 describe('the space report floor-plan dimension line', () => {
   it('says in English that it is the extent of the traced walls', () => {
     expect(SPACE_REPORT_TEXT.en.planDimsMetric.startsWith('Extent of traced walls: W {w} m')).toBe(true);
-    expect(SPACE_REPORT_TEXT.en.planDimsImperial.startsWith('Extent of traced walls: W {w} ft')).toBe(true);
+    expect(SPACE_REPORT_TEXT.en.planDimsImperial.startsWith('Extent of traced walls: W {w} {ft}')).toBe(true);
   });
 
   it('names the traced walls before the figures in every language', () => {

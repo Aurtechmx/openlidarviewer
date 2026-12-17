@@ -33,8 +33,8 @@ import { fixed, grouped, withDecimalMark, type NumberStyle } from '../../../i18n
 export { sheetStyle } from '../../../render/measure/mapSheetExportOptions';
 export { exportLocale } from '../../../i18n/exportLocale';
 import { ringSignedArea, type Ring } from './vectorize';
-import { metresToFeet, sqMetresToSqFeet } from '../../spaceMetrics';
-import { UNIT_FACTORS } from '../../../units/units';
+import { footForScale, INTERNATIONAL_FOOT, type FootUnit } from '../../spaceMetrics';
+import type { LinearUnitScale } from '../../../units/units';
 
 /** Mirrors the measurement panel's unit system; kept local so this pure
  * terrain module never imports from the render layer. */
@@ -70,6 +70,12 @@ function planWords(locale: ExportLocale): PlanWords {
  * parameter. English with point decimals between draws.
  */
 let words: PlanWords = planWords(ENGLISH);
+/** The foot of the sheet in progress: the US survey foot on a scan in US survey feet. */
+let foot: FootUnit = INTERNATIONAL_FOOT;
+const toFeet = (m: number): number => m * foot.perMetre;
+const toSqFeet = (m2: number): number => m2 * foot.perMetre * foot.perMetre;
+/** The square-foot symbol: the sheet language's, or "US ft²" for the US survey foot. */
+const sqFootLabel = (): string => (foot === INTERNATIONAL_FOOT ? words.t('sqft') : `${foot.label}²`);
 
 /**
  * One extraction note in the sheet's language. Said in English it is the
@@ -123,6 +129,8 @@ export interface FloorPlanSvgOptions {
   readonly width?: number;
   /** Primary unit for dimensions + scale bar. Default 'metric'. */
   readonly unitSystem?: PlanUnitSystem;
+  /** The scan's linear unit: a scan in US survey feet prints US survey feet beside metres. */
+  readonly linearUnit?: LinearUnitScale;
   /** Sheet style: Light or Dark take the sheet kit's colours; Classic, or none, the sheet as before. */
   readonly style?: 'light' | 'dark' | 'classic';
   /** Date printed in the title block (ISO yyyy-mm-dd). Default: today. */
@@ -275,18 +283,18 @@ function niceBar(maxLen: number): number {
 
 /** "10.0 m (32.8 ft)" or "32.8 ft (10.0 m)" per unit system. */
 function lengthLabel(metres: number, unitSystem: PlanUnitSystem): string {
-  const ft = metresToFeet(metres);
+  const ft = toFeet(metres);
   const { fx } = words;
   return unitSystem === 'imperial'
-    ? `${fx(ft, 1)} ft (${fx(metres, 1)} m)`
-    : `${fx(metres, 1)} m (${fx(ft, 1)} ft)`;
+    ? `${fx(ft, 1)} ${foot.label} (${fx(metres, 1)} m)`
+    : `${fx(metres, 1)} m (${fx(ft, 1)} ${foot.label})`;
 }
 
 /** "141.0 m² (1518 sq ft)" or "1518 sq ft (141.0 m²)" per unit system. */
 function areaLabel(m2: number, unitSystem: PlanUnitSystem): string {
-  const sf = sqMetresToSqFeet(m2);
+  const sf = toSqFeet(m2);
   const { fx } = words;
-  const sq = words.t('sqft');
+  const sq = sqFootLabel();
   return unitSystem === 'imperial'
     ? `${fx(sf, 0)} ${sq} (${fx(m2, 1)} m²)`
     : `${fx(m2, 1)} m² (${fx(sf, 0)} ${sq})`;
@@ -342,7 +350,7 @@ function pointInRing(p: readonly [number, number], ring: Ring): boolean {
 /** Short single-unit area text: "12.3 m²" or "132 sq ft" per unit system. */
 function areaShort(m2: number, unitSystem: PlanUnitSystem): string {
   return unitSystem === 'imperial'
-    ? `${words.fx(sqMetresToSqFeet(m2), 0)} ${words.t('sqft')}`
+    ? `${words.fx(toSqFeet(m2), 0)} ${sqFootLabel()}`
     : `${words.fx(m2, 1)} m²`;
 }
 
@@ -354,7 +362,9 @@ function areaShort(m2: number, unitSystem: PlanUnitSystem): string {
 export function floorPlanSvg(model: FloorPlanModel, opts: FloorPlanSvgOptions = {}): string {
   // The sheet's language and number style hold for this synchronous build.
   const previous = words;
+  const previousFoot = foot;
   words = planWords(opts.locale ?? ENGLISH);
+  foot = footForScale(opts.linearUnit);
   try {
     // Light and Dark swap the colours for this synchronous build; Classic, or no style, is the sheet as before.
     if (opts.style !== 'light' && opts.style !== 'dark') return floorPlanSvgDrawn(model, opts);
@@ -366,6 +376,7 @@ export function floorPlanSvg(model: FloorPlanModel, opts: FloorPlanSvgOptions = 
     }
   } finally {
     words = previous;
+    foot = previousFoot;
   }
 }
 
@@ -751,9 +762,9 @@ function floorPlanSvgDrawn(model: FloorPlanModel, opts: FloorPlanSvgOptions): st
     if (maxBarM > 0 && scale > 0) {
       let barLen: number, barM: number, barText: string;
       if (unitSystem === 'imperial') {
-        barLen = niceBar(metresToFeet(maxBarM));
-        barM = barLen * UNIT_FACTORS.M_PER_FT;
-        barText = `${withDecimalMark(words.style, String(barLen))} ft`;
+        barLen = niceBar(toFeet(maxBarM));
+        barM = barLen / foot.perMetre;
+        barText = `${withDecimalMark(words.style, String(barLen))} ${foot.label}`;
       } else {
         barLen = niceBar(maxBarM);
         barM = barLen;

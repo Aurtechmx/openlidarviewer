@@ -25,7 +25,7 @@ export { sheetStyle } from './mapSheetExportOptions';
 export { exportLocale } from '../../i18n/exportLocale';
 import { drawProvenanceRows, openReport, provenanceHeight, provenanceRows } from '../../export/sheetKit/reportStyle';
 import type { SheetStyle } from '../../export/sheetKit/tokens';
-import { metresToFeet, type SpaceMetrics } from '../../terrain/spaceMetrics';
+import { footForScale, INTERNATIONAL_FOOT, type FootUnit, type SpaceMetrics } from '../../terrain/spaceMetrics';
 import type { ObjectMetrics } from '../../terrain/objectMetrics';
 import { buildSpaceReportContent, spaceReportWords, type ReportWords } from '../../terrain/space/spaceReportLayout';
 import type { Truncation } from '../../io/truncation';
@@ -228,7 +228,8 @@ async function buildSpaceReportPdfStyled(
     y -= 8;
     const planTop = y;
     const planBox = { x: M, y: planTop - 180, w: PW - 2 * M, h: 176 };
-    drawFloorPlan(page, planBox, input.floorPlan, font, bold, input.unitSystem ?? 'metric', words);
+    const foot = input.space?.linearUnit ? footForScale(input.space.linearUnit) : INTERNATIONAL_FOOT;
+    drawFloorPlan(page, planBox, input.floorPlan, font, bold, input.unitSystem ?? 'metric', words, foot);
     y = planBox.y - (kit ? 24 : 12);
   }
 
@@ -288,8 +289,11 @@ function drawFloorPlan(
   bold: PDFFont,
   unitSystem: PlanUnitSystem,
   words: ReportWords,
+  foot: FootUnit,
 ): void {
   const PH = 792;
+  // The scan's own foot: "US ft" and "US ft²" on a scan in US survey feet.
+  const sqft = foot === INTERNATIONAL_FOOT ? words.t('sqFt') : `${foot.label}²`;
   const pad = 28;
   const inner = { x: box.x + pad, y: box.y + pad, w: box.w - 2 * pad, h: box.h - 2 * pad };
   page.drawRectangle({ x: box.x, y: box.y, width: box.w, height: box.h, borderColor: FRAME, borderWidth: 0.75, color: WHITE });
@@ -351,7 +355,7 @@ function drawFloorPlan(
     plan.rooms.forEach((room, i) => {
       const txt = safe(
         unitSystem === 'imperial'
-          ? words.t('roomImperial', { i: i + 1, area: Math.round(room.areaM2 / 0.09290304) })
+          ? words.t('roomImperial', { i: i + 1, area: Math.round(room.areaM2 * foot.perMetre * foot.perMetre), sqft })
           : words.t('roomMetric', { i: i + 1, area: words.fx(room.areaM2, 1) }),
       );
       const sz = 6.5;
@@ -380,13 +384,13 @@ function drawFloorPlan(
   // feet first), so the report never argues with the on-screen numbers. The
   // line names what it measures, the extent of the traced walls, so it is not
   // read as the scan's L x W (the minimum-area rectangle of the footprint).
-  const wFt = metresToFeet(plan.widthM);
-  const dFt = metresToFeet(plan.depthM);
+  const wFt = plan.widthM * foot.perMetre;
+  const dFt = plan.depthM * foot.perMetre;
   const f1 = (v: number): string => words.fx(v, 1);
   const dimsTxt =
     unitSystem === 'imperial'
-      ? words.t('planDimsImperial', { w: f1(wFt), wAlt: f1(plan.widthM), d: f1(dFt), dAlt: f1(plan.depthM) })
-      : words.t('planDimsMetric', { w: f1(plan.widthM), wAlt: f1(wFt), d: f1(plan.depthM), dAlt: f1(dFt) });
+      ? words.t('planDimsImperial', { w: f1(wFt), wAlt: f1(plan.widthM), d: f1(dFt), dAlt: f1(plan.depthM), ft: foot.label })
+      : words.t('planDimsMetric', { w: f1(plan.widthM), wAlt: f1(wFt), d: f1(plan.depthM), dAlt: f1(dFt), ft: foot.label });
   const dimsText = safe(dimsTxt);
   const dimsWidth = font.widthOfTextAtSize(dimsText, 7.5);
   const dimsSize = dimsWidth > box.w - 12 ? Math.max(5, 7.5 * (box.w - 12) / dimsWidth) : 7.5;

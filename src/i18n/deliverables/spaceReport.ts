@@ -142,10 +142,11 @@ const EN = {
   notesTitle: 'Notes',
   provenanceTitle: 'Provenance',
   continued: ' (continued)',
-  roomImperial: 'Room {i} {area} sq ft',
+  roomImperial: 'Room {i} {area} {sqft}',
+  sqFt: 'sq ft',
   roomMetric: 'Room {i} {area} m2',
-  planDimsImperial: 'Extent of traced walls: W {w} ft ({wAlt} m) x D {d} ft ({dAlt} m)',
-  planDimsMetric: 'Extent of traced walls: W {w} m ({wAlt} ft) x D {d} m ({dAlt} ft)',
+  planDimsImperial: 'Extent of traced walls: W {w} {ft} ({wAlt} m) x D {d} {ft} ({dAlt} m)',
+  planDimsMetric: 'Extent of traced walls: W {w} m ({wAlt} {ft}) x D {d} m ({dAlt} {ft})',
   planCaptionGraph:
     'Experimental preview: wall-graph reconstruction from the scan, not a measured floor plan; requires visual validation.',
   planCaptionTrace:
@@ -284,10 +285,11 @@ const ES: Catalog = {
   notesTitle: 'Notas',
   provenanceTitle: 'Procedencia',
   continued: ' (continúa)',
-  roomImperial: 'Cuarto {i} {area} ft²',
+  roomImperial: 'Cuarto {i} {area} {sqft}',
+  sqFt: 'ft²',
   roomMetric: 'Cuarto {i} {area} m2',
-  planDimsImperial: 'Extensión de los muros trazados: An {w} ft ({wAlt} m) x Fo {d} ft ({dAlt} m)',
-  planDimsMetric: 'Extensión de los muros trazados: An {w} m ({wAlt} ft) x Fo {d} m ({dAlt} ft)',
+  planDimsImperial: 'Extensión de los muros trazados: An {w} {ft} ({wAlt} m) x Fo {d} {ft} ({dAlt} m)',
+  planDimsMetric: 'Extensión de los muros trazados: An {w} m ({wAlt} {ft}) x Fo {d} m ({dAlt} {ft})',
   planCaptionGraph:
     'Vista previa experimental: reconstrucción del grafo de muros a partir del escaneo, no un plano medido; requiere validación visual.',
   planCaptionTrace:
@@ -422,10 +424,11 @@ const PT: Catalog = {
   notesTitle: 'Notas',
   provenanceTitle: 'Proveniência',
   continued: ' (continua)',
-  roomImperial: 'Ambiente {i} {area} ft²',
+  roomImperial: 'Ambiente {i} {area} {sqft}',
+  sqFt: 'ft²',
   roomMetric: 'Ambiente {i} {area} m2',
-  planDimsImperial: 'Extensão das paredes traçadas: L {w} ft ({wAlt} m) x P {d} ft ({dAlt} m)',
-  planDimsMetric: 'Extensão das paredes traçadas: L {w} m ({wAlt} ft) x P {d} m ({dAlt} ft)',
+  planDimsImperial: 'Extensão das paredes traçadas: L {w} {ft} ({wAlt} m) x P {d} {ft} ({dAlt} m)',
+  planDimsMetric: 'Extensão das paredes traçadas: L {w} m ({wAlt} {ft}) x P {d} m ({dAlt} {ft})',
   planCaptionGraph:
     'Prévia experimental: reconstrução do grafo de paredes a partir da varredura, não uma planta medida; requer validação visual.',
   planCaptionTrace:
@@ -560,10 +563,11 @@ const FR: Catalog = {
   notesTitle: 'Notes',
   provenanceTitle: 'Provenance',
   continued: ' (suite)',
-  roomImperial: 'Pièce {i} {area} ft²',
+  roomImperial: 'Pièce {i} {area} {sqft}',
+  sqFt: 'ft²',
   roomMetric: 'Pièce {i} {area} m2',
-  planDimsImperial: 'Étendue des murs tracés : l {w} ft ({wAlt} m) x P {d} ft ({dAlt} m)',
-  planDimsMetric: 'Étendue des murs tracés : l {w} m ({wAlt} ft) x P {d} m ({dAlt} ft)',
+  planDimsImperial: 'Étendue des murs tracés : l {w} {ft} ({wAlt} m) x P {d} {ft} ({dAlt} m)',
+  planDimsMetric: 'Étendue des murs tracés : l {w} m ({wAlt} {ft}) x P {d} m ({dAlt} {ft})',
   planCaptionGraph:
     "Aperçu expérimental : reconstruction du graphe des murs à partir du scan, pas un plan mesuré ; à valider visuellement.",
   planCaptionTrace:
@@ -698,10 +702,11 @@ const DE: Catalog = {
   notesTitle: 'Hinweise',
   provenanceTitle: 'Herkunft',
   continued: ' (Fortsetzung)',
-  roomImperial: 'Raum {i} {area} ft²',
+  roomImperial: 'Raum {i} {area} {sqft}',
+  sqFt: 'ft²',
   roomMetric: 'Raum {i} {area} m2',
-  planDimsImperial: 'Ausdehnung der nachgezeichneten Wände: B {w} ft ({wAlt} m) x T {d} ft ({dAlt} m)',
-  planDimsMetric: 'Ausdehnung der nachgezeichneten Wände: B {w} m ({wAlt} ft) x T {d} m ({dAlt} ft)',
+  planDimsImperial: 'Ausdehnung der nachgezeichneten Wände: B {w} {ft} ({wAlt} m) x T {d} {ft} ({dAlt} m)',
+  planDimsMetric: 'Ausdehnung der nachgezeichneten Wände: B {w} m ({wAlt} {ft}) x T {d} m ({dAlt} {ft})',
   planCaptionGraph:
     'Experimentelle Vorschau: Rekonstruktion des Wandgraphen aus dem Scan, kein gemessener Grundriss; visuelle Prüfung erforderlich.',
   planCaptionTrace:

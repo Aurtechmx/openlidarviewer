@@ -2035,7 +2035,7 @@ function newObjectPanel(
       // (defaults mirror FLOORPLAN_OPTIONS); spread last so they win.
       ...objectPanel.floorPlanOptions(),
     });
-    const svg = floorPlanSvg(plan, { title: ctx.basename, unitSystem: viewer.measure.unitSystem, style: sheetStyle(), locale: exportLocale() });
+    const svg = floorPlanSvg(plan, { title: ctx.basename, unitSystem: viewer.measure.unitSystem, linearUnit: ctx.space?.linearUnit, style: sheetStyle(), locale: exportLocale() });
     downloadFileBytes(`${ctx.basename}-floorplan.svg`, new TextEncoder().encode(svg), 'image/svg+xml');
     // Surface a one-glance confidence read in the panel. Computed here, inside
     // the already-loaded lazy floor-plan chunk, so the panel needs only the

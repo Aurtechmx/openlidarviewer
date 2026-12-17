@@ -212,8 +212,7 @@ On a scan in US survey feet, Height measurements, the volume base level and
 the profile's figures, stations and exports read in US survey feet; distances,
 areas and volumes do too when the horizontal unit is also US survey feet. A
 scan with US survey foot heights over another horizontal unit reads those in
-the international foot. The floor plan's imperial figures are in international
-feet.
+the international foot.
 
 ### Grid north
 

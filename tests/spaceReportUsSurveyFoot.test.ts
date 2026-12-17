@@ -12,6 +12,7 @@ import { footForScale, spaceMetrics, INTERNATIONAL_FOOT, US_SURVEY_FOOT } from '
 import { objectMetrics } from '../src/terrain/objectMetrics';
 import { classifyScanShape } from '../src/terrain/scanShape';
 import { knownUnit, unknownUnit } from '../src/units/units';
+import { boxRoom } from './helpers/boxRoom';
 
 beforeAll(() => {
   (globalThis as unknown as { document: unknown }).document = {
@@ -21,14 +22,7 @@ beforeAll(() => {
 
 const US = 1200 / 3937;
 
-/** A box room W x D x H in source units, sampled on its six faces. */
-function room(W = 40, D = 90, H = 10, step = 1): Float32Array {
-  const t: number[] = [];
-  for (let x = 0; x <= W; x += step) for (let y = 0; y <= D; y += step) t.push(x, y, 0, x, y, H);
-  for (let z = 0; z <= H; z += step) for (let x = 0; x <= W; x += step) t.push(x, 0, z, x, D, z);
-  for (let z = 0; z <= H; z += step) for (let y = 0; y <= D; y += step) t.push(0, y, z, W, y, z);
-  return Float32Array.from(t);
-}
+const room = (W = 40, D = 90, H = 10, step = 1): Float32Array => boxRoom(W, D, H, step);
 
 /** A 4 x 4 x 4 cube shell in source units. */
 function cubeShell(): Float32Array {
