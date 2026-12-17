@@ -97,7 +97,21 @@ export function planImageReprojection(imageCrs: CrsInfo, scanCrs: ResolvedCrs | 
   const b = epsgDatumFamily(to);
   if (a === null || b === null) return refuse(`The datum of EPSG:${a === null ? from : to} is not known to OLV, so the need for a datum transformation cannot be checked`);
   if (datumShiftCaveat(from, to) !== null) return refuse(`This needs a datum transformation between ${a} and ${b} that OLV does not carry`);
+  const ra = nad83Realisation(from);
+  const rb = nad83Realisation(to);
+  if (ra !== null && rb !== null && ra !== rb) return refuse(`This needs a transformation between ${ra} and ${rb} that OLV does not carry`);
   return { ok: true, from, to };
+}
+
+/**
+ * The NAD83 realisation behind an EPSG code: the original NAD83 or
+ * NAD83(2011). The two differ by up to about a metre and OLV carries no
+ * transformation between them.
+ */
+function nad83Realisation(epsg: number): 'NAD83' | 'NAD83(2011)' | null {
+  if (epsg === 4269 || epsg === 5070 || (epsg >= 26901 && epsg <= 26923)) return 'NAD83';
+  if (epsg === 6318 || epsg === 6349 || (epsg >= 6330 && epsg <= 6348)) return 'NAD83(2011)';
+  return null;
 }
 
 /** Image pixel (column, row), corner-based, under a scene XY point, or null outside the image. */
