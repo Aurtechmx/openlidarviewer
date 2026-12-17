@@ -23,7 +23,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - A Draco-compressed glTF or GLB states the position quantisation step its decoder reports, in metres after the node transform, as Draco position step on the Project ready card and in the scan report. When the step differs by axis or between meshes, the largest is stated and marked as the largest. Positions stored without quantisation state no step. The step enters no accuracy figure.
 - A PNG figure exported in classification colour carries an `olv:classification` text chunk stating whether the codes are the producer's own or derived by the viewer, and whether they were edited in the app. A figure in any other colour, or covering several sources, carries none.
 - The first download of a page load inside an in-app browser (Facebook, Messenger, Instagram, LinkedIn, Line, WeChat, TikTok, Snapchat or an Android WebView, read from the user agent) shows a notice that downloads may not save there and to open the page in Safari or Chrome. The download still runs.
-- A tab left open across a new deploy, when shown again, notices the new version (checked at most once every 30 minutes) and offers a reload that first says what it would discard. The page is not reloaded on its own.
+- A tab left open across a new deploy notices the new version when shown again, or within 35 minutes while it stays in front (checked at most once every 30 minutes), and offers a reload that first says what it would discard. The page is not reloaded on its own.
 
 ### Changed
 

@@ -103,7 +103,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Contour intervals of 0.1 and 0.25 (m or ft) are available on a surface with a measured RMSE, under the same vertical-error check as the coarser intervals, and are suggested when no interval of 0.5 or coarser draws lines.
 - Every GeoTIFF in the DEM (ZIP) and Complete (ZIP) packages carries the source SHA-256, the input SHA-256 and the CRS origin as dataset-level GDAL metadata items (`SOURCE_SHA256`, `INPUT_SHA256`, `CRS_ORIGIN`), with the values the package states. Where the package states no source digest, as for a streamed scan or a run over several sources, the item gives the same reason.
 - The first download of a page load inside an in-app browser (Facebook, Messenger, Instagram, LinkedIn, Line, WeChat, TikTok, Snapchat or an Android WebView, read from the user agent) shows a notice that downloads may not save there and to open the page in Safari or Chrome. The download still runs.
-- A tab left open across a new deploy, when shown again, notices the new version (checked at most once every 30 minutes) and offers a reload that first says what it would discard. The page is not reloaded on its own.
+- A tab left open across a new deploy notices the new version when shown again, or within 35 minutes while it stays in front (checked at most once every 30 minutes), and offers a reload that first says what it would discard. The page is not reloaded on its own.
 
 ## Fixes
 

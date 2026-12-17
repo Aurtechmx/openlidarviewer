@@ -1,20 +1,25 @@
 /**
  * deployCheck.ts: notice a newer deploy of the app in a tab left open.
  *
- * When the tab becomes visible again, at most once per
+ * When the tab becomes visible again, and every
+ * {@link DEPLOY_CHECK_TICK_MS} while it stays visible, at most once per
  * {@link DEPLOY_CHECK_INTERVAL_MS}, the build-identity.json beside the page is
- * fetched uncached and without credentials. When it names a different build
+ * fetched uncached and without credentials. A tab kept in front is first
+ * checked one interval after the check is installed. When it names a different build
  * from the running one, onNewVersion is called once. The page is never
  * reloaded here. Any failure, an unreadable file, offline use, a page not
  * served over http(s), and a dev build all do nothing.
  *
- * Fetch, clock, visibility and the event target are injected for tests.
+ * Fetch, clock, timer, visibility and the event target are injected for tests.
  */
 
 import type { BuildIdentity } from '../build/buildIdentity';
 
 /** The shortest time between two checks. */
 export const DEPLOY_CHECK_INTERVAL_MS = 30 * 60 * 1000;
+
+/** How often a visible tab looks at whether a check is due. */
+export const DEPLOY_CHECK_TICK_MS = 5 * 60 * 1000;
 
 /** The file the build writes beside index.html (vite.config.ts). */
 export const BUILD_IDENTITY_FILE = 'build-identity.json';
@@ -35,6 +40,8 @@ export interface DeployCheckDeps {
   };
   readonly isVisible: () => boolean;
   readonly isOnline: () => boolean;
+  /** Calls `fn` every `ms` and returns the stop; absent, only visibility changes start a check. */
+  readonly every?: (fn: () => void, ms: number) => () => void;
 }
 
 export interface DeployCheck {
@@ -77,11 +84,16 @@ export function browserDeployCheckDeps(running: BuildIdentity, prodBuild: boolea
     target: document,
     isVisible: () => document.visibilityState === 'visible',
     isOnline: () => typeof navigator === 'undefined' || navigator.onLine !== false,
+    every: (fn, ms) => {
+      const id = window.setInterval(fn, ms);
+      return () => window.clearInterval(id);
+    },
   };
 }
 
 export function installDeployCheck(deps: DeployCheckDeps, onNewVersion: () => void): DeployCheck {
   let lastCheckAt = Number.NEGATIVE_INFINITY;
+  const installedAt = deps.now();
   let inFlight: Promise<void> = Promise.resolve();
   let done = false;
   let url: string | null;
@@ -114,12 +126,23 @@ export function installDeployCheck(deps: DeployCheckDeps, onNewVersion: () => vo
     inFlight = check(url);
   }
 
+  /** The timed check for a tab that stays visible: none in the first interval after install. */
+  function onTick(): void {
+    if (deps.now() - installedAt < DEPLOY_CHECK_INTERVAL_MS) return;
+    onVisibility();
+  }
+
+  let stopTimer: (() => void) | null = null;
+
   function dispose(): void {
     if (done) return;
     done = true;
     deps.target.removeEventListener?.('visibilitychange', onVisibility);
+    stopTimer?.();
+    stopTimer = null;
   }
 
   deps.target.addEventListener('visibilitychange', onVisibility);
+  stopTimer = deps.every?.(onTick, DEPLOY_CHECK_TICK_MS) ?? null;
   return { settled: () => inFlight, dispose };
 }

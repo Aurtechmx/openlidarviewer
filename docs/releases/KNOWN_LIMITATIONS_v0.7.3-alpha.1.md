@@ -632,7 +632,8 @@ macOS, Android and ChromeOS browsers, and real touch devices, are not tested.
   agent does not name shows no notice.
 - When part of the app fails to load in Safari, the page is not reloaded on its
   own.
-- A tab that stays in front is not checked for a new deploy.
+- A tab that stays in front is checked for a new deploy every 30 to 35
+  minutes, so it can run an older version for that long.
 - An idle scene draws one frame every 1.75 seconds, so some changes take that
   long to appear. Without GPU rendering an idle large cloud still uses some CPU.
 
