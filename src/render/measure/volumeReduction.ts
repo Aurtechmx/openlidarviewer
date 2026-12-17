@@ -3,11 +3,13 @@
  *
  * A loader can hand the viewer fewer points than the file declared in two
  * ways. A stride keeps original records, so each point still has its own
- * class and flags. A voxel reduction replaces records with centroids: a
- * centroid carries the first class of its group (noise, Withheld or other)
- * and no flags, not the labels of each point it stands for. A volume measured on the
- * second kind does not filter ASPRS noise (classes 7 and 18) or Withheld points,
- * and its record says so instead of reporting a zero.
+ * class and flags. A voxel reduction replaces records with centroids, and
+ * keeps ASPRS noise (classes 7 and 18), Withheld and other points of a voxel
+ * in centroids of their own: a centroid's class and flags are its first
+ * member's, and its noise class and Withheld flag hold for every member. A
+ * volume over either kind leaves noise and Withheld points out. A voxel record
+ * says so with `centroidGroups`, so a record saved by an earlier build, whose
+ * voxel walk applied neither exclusion, is still told apart on restore.
  *
  * Pure: no DOM, no three.js.
  */
@@ -47,10 +49,6 @@ export function cloudReduction(cloud: ReductionSource): CloudReduction | undefin
   };
 }
 
-/** Whether the labels of a reduced source are its original records' labels. */
-export function labelsReliable(reduction: CloudReduction | undefined): boolean {
-  return reduction?.mode !== 'voxel-centroids';
-}
 
 /** One summary over every reduced source a walk read, or undefined when none. */
 export function summariseReductions(
@@ -71,10 +69,10 @@ export function summariseReductions(
 /** The withheld block's reduction fields: nothing at all for a whole-cloud walk. */
 export function reductionFields(
   list: ReadonlyArray<CloudReduction | undefined>,
-): Pick<VolumeWithheldCounts, 'reduction' | 'exclusionUnavailable'> {
+): Pick<VolumeWithheldCounts, 'reduction' | 'centroidGroups'> {
   const reduction = summariseReductions(list);
   if (!reduction) return {};
   return reduction.mode === 'voxel-centroids'
-    ? { reduction, exclusionUnavailable: 'reduced-sample' }
+    ? { reduction, centroidGroups: true }
     : { reduction };
 }

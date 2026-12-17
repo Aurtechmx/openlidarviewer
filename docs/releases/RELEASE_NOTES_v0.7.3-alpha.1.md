@@ -149,6 +149,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The profile sheet's returns row counts returns per unit of the sheet: per m, per ft or per US ft.
 - The profile sheet's plan strip prints true north under its grid-north arrow, in the export language, on a placed scan whose CRS has a projection definition in OLV.
 - A scan reduced to voxel centroids for display keeps its Withheld flags. Terrain analysis, profiles, elevation comparison, feature extraction and Compare ground methods leave its Withheld centroids out and count them, and a LAS written from the reduced view carries the flags. Terrain analysis reads the original file's records when it can.
+- Polygon and lasso volumes on a scan reduced to voxel centroids leave out its noise (class 7 or 18) and Withheld centroids and count them. A volume saved on such a scan by an earlier version says when restored that it was measured without either exclusion.
 
 ## Known limits
 

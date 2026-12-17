@@ -14,7 +14,7 @@
 import type { Vec3 } from '../navMath';
 import type { LayerSpatialTransform } from '../../geo/ProjectSpatialFrame';
 import type { VolumeRecord } from './types';
-import { labelsReliable, reductionFields, type CloudReduction } from './volumeReduction';
+import { reductionFields, type CloudReduction } from './volumeReduction';
 import { deriveVolumeRecord } from './measureDerivations';
 import {
   assembleVolumePositions,
@@ -132,14 +132,12 @@ export function gatherVolumeBuffers<C extends VolumeSourceCloud>(
   for (const { cloud, placement } of statics) {
     const pos = cloud.positions;
     if (!pos || pos.length === 0) continue;
-    const reduction = reductionOf(cloud);
-    const trusted = labelsReliable(reduction);
-    reductions.push(reduction);
+    reductions.push(reductionOf(cloud));
     buffers.push({
       pos,
       placement,
-      flags: trusted ? cloud.classificationFlags : undefined,
-      classification: trusted ? cloud.classification : undefined,
+      flags: cloud.classificationFlags,
+      classification: cloud.classification,
     });
     total += pos.length;
   }

@@ -298,9 +298,9 @@ is a diagnostic, not a confidence interval; it covered the true volume in about
 
 The lasso base is the 5th percentile of the heights inside the footprint, and in
 an oblique view the footprint is shifted from the drawn outline; draw in plan
-view. On a voxel-reduced cloud a volume does not leave out noise or Withheld
-points. Downsampling keeps them out of the other centroids, but a high noise
-return in the footprint can still move the volume a long way. A restored volume
+view. A volume saved by an earlier version on a voxel-reduced cloud was
+measured without noise or Withheld filtering and says so when restored; draw it
+again to apply both. A restored volume
 withholds its figures when they are inconsistent or the scan's units differ from
 the saved ones; draw it again. A volume saved without its units is restored as
 saved.
