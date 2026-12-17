@@ -38,7 +38,7 @@ export function unitSymbol(toMetres: number | null): string | null {
   if (toMetres === null) return null;
   if (Math.abs(toMetres - 1) < 1e-12) return 'm';
   if (Math.abs(toMetres - UNIT_FACTORS.M_PER_FT) < 1e-12) return 'ft';
-  if (Math.abs(toMetres - UNIT_FACTORS.M_PER_US_FT) < 1e-12) return 'ftUS';
+  if (Math.abs(toMetres - UNIT_FACTORS.M_PER_US_FT) < 1e-12) return 'US ft';
   return null;
 }
 

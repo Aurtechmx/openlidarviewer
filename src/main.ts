@@ -1512,7 +1512,7 @@ const measureMount = createMeasurePanelMount({
   recordUsage, getScanBaseName: () => activeScanName(),
   workbenchStage: stage,
   onWorkbenchClose: () => analyseProfileVisibility.restore(),
-  areaAnalysis: { runner: () => terrainRunner, showPanel: () => { analyseExpanded = true; workspaceShell?.openAnalysePage('terrain'); return ensureAnalysePanel().then((p) => { p.setVisible(true); p.expand(); return p; }); } }, onUseAsClip: (id) => clipFlow.isolate(id), terrainFor: (m) => { const r = analysePanel?.resultRef(); const ok = !!r?.fresh && !!r.scanId && ownershipOf(m, ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, r.scanId)).kind === 'own'; return ok ? { result: r!.result, sceneUpAxis: r!.sceneUpAxis } : null; },
+  areaAnalysis: { runner: () => terrainRunner, showPanel: () => { analyseExpanded = true; workspaceShell?.openAnalysePage('terrain'); return ensureAnalysePanel().then((p) => { p.setVisible(true); p.expand(); return p; }); } }, onUseAsClip: (id) => clipFlow.isolate(id), terrainFor: (m) => { const r = analysePanel?.resultRef(); const ok = !!r?.fresh && !!r.scanId && ownershipOf(m, ownershipViewOf(viewer, runtime.layerIdentity.stableIdFor, r.scanId)).kind === 'own'; return ok ? { result: r!.result, sceneUpAxis: r!.sceneUpAxis, worldOrigin: r!.worldOrigin } : null; },
 });
 // Save the AnalysePanel's visibility when a profile hides it, and restore that
 // exact state on the workbench close (kind-change fires on open, not on close).

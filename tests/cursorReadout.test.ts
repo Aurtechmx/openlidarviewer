@@ -137,7 +137,7 @@ test('US-survey-foot CRS keeps its own factor — the 2 ppm is not absorbed', ()
   const intl = readAt(CA3_FT);
   expect(us.unit.token).toBe('us-survey-foot');
   expect(us.unit.metresPerUnit).toBe(M_PER_US_FT);
-  expect(us.unit.label).toBe('ftUS');
+  expect(us.unit.label).toBe('US ft');
   // The two feet must not collapse into one another.
   expect(us.unit.metresPerUnit).not.toBe(intl.unit.metresPerUnit);
   expect(us.unit.label).not.toBe(intl.unit.label);

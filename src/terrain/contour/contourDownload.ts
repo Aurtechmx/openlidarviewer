@@ -147,7 +147,7 @@ export function serializeContours(
   if (linearUnit === 'foot') {
     unitLabel = 'ft';
   } else if (linearUnit === 'us-survey-foot') {
-    unitLabel = 'ftUS';
+    unitLabel = 'US ft';
   } else if (linearUnit === 'unknown') {
     unitLabel = 'unit';
   } else {

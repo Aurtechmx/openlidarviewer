@@ -145,6 +145,9 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The Profile Workbench details give the corridor half-width and the chainage and height spans in the Measurements panel's unit system.
 - On a scan whose horizontal and height units are both US survey feet, imperial distances, areas and volumes read in US survey feet on screen, in the chain totals and in the scan report, labelled "US ft", "US ft²", "US ft³", "US yd³" and "US survey acre". These figures stay in US ft at every size, without inches or miles.
 - Compare ground methods reads in the Measurements panel's unit system, in the profile's foot, in the workbench, the hover line, the PNG legend, the profile sheet and the returns ZIP. The comparison CSV columns end in `_m`, `_ft` or `_us_ft`.
+- The Profile Workbench axes and hover line, the cursor readout, the checkpoint check, the ground points dialog and the contour DXF and SVG label US survey feet "US ft", as measurements do.
+- The profile sheet's returns row counts returns per unit of the sheet: per m, per ft or per US ft.
+- The profile sheet's plan strip prints true north under its grid-north arrow, in the export language, on a placed scan whose CRS has a projection definition in OLV.
 
 ## Known limits
 

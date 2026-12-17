@@ -219,9 +219,10 @@ international feet beside them.
 The compass, hillshade and aspect azimuths, the profile sheet plan strip and the
 contour SVG and PNG arrow are relative to grid north, up to about 3° from true
 north in a standard UTM zone and about 6° in the widened zones. The contour SVG
-and PNG print the true-north angle, and the Measurements bearing gives true
-north, only on a projected CRS with a projection definition in OLV; a local
-frame reads "(local axes)" and a geographic CRS shows no bearing.
+and PNG and the profile sheet plan strip print the true-north angle, and the
+Measurements bearing gives true north, only on a projected CRS with a projection
+definition in OLV; a local frame reads "(local axes)" and a geographic CRS shows
+no bearing.
 
 ### Longitude and latitude exports
 

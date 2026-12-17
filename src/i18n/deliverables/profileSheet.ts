@@ -46,6 +46,8 @@ export const PROFILE_SHEET_TEXT = rows({
   // ── sheet one ──────────────────────────────────────────────────────────
   plan: ['Plan', 'Planta', 'Planta', 'Plan', 'Lageplan'],
   gridNorth: ['Grid N', 'N cuadr.', 'N quadr.', 'N quadr.', 'Gitter-N'],
+  trueNorthEast: ['True N {n}° E of grid N', 'N verdadero {n}° al este del N cuadr.', 'N verdadeiro {n}° a leste do N quadr.', "N vrai {n}° à l'est du N quadr.", 'Geogr. N {n}° östlich von Gitter-N'],
+  trueNorthWest: ['True N {n}° W of grid N', 'N verdadero {n}° al oeste del N cuadr.', 'N verdadeiro {n}° a oeste do N quadr.', "N vrai {n}° à l'ouest du N quadr.", 'Geogr. N {n}° westlich von Gitter-N'],
   planNoTerrain: ['not drawn: no terrain run gives a surface for this scan', 'no se dibuja: ningún análisis del terreno da una superficie para este escaneo', 'não desenhada: nenhuma análise do terreno fornece uma superfície para esta varredura', 'non dessiné : aucune analyse du terrain ne donne de surface pour ce scan', 'nicht gezeichnet: keine Geländeauswertung liefert eine Fläche für diesen Scan'],
   planUnread: ['not drawn: the plan could not be read for this export', 'no se dibuja: la planta no pudo leerse para esta exportación', 'não desenhada: a planta não pôde ser lida para esta exportação', "non dessiné : le plan n'a pas pu être lu pour cet export", 'nicht gezeichnet: der Lageplan konnte für diesen Export nicht gelesen werden'],
   noLine: ['No ground line to draw: the profile has no sampled heights.', 'No hay línea que dibujar: el perfil no tiene alturas muestreadas.', 'Não há linha a desenhar: o perfil não tem alturas amostradas.', "Aucune ligne à dessiner : le profil n'a pas de hauteurs échantillonnées.", 'Keine Linie zu zeichnen: Das Profil hat keine abgetasteten Höhen.'],

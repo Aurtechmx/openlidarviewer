@@ -1306,7 +1306,7 @@ export class AnalysePanel {
    * it is still fresh, and the scene up-axis its grid is drawn in. Read only;
    * for the Results shelf, which lists results without exporting them.
    */
-  resultRef(): { readonly result: AnalyseContoursResult; readonly scanId: string | null; readonly sources: readonly string[] | null; readonly fresh: boolean; readonly filename: string | null; readonly sceneUpAxis: 'z' | 'y' | null } | null {
+  resultRef(): { readonly result: AnalyseContoursResult; readonly scanId: string | null; readonly sources: readonly string[] | null; readonly fresh: boolean; readonly filename: string | null; readonly sceneUpAxis: 'z' | 'y' | null; readonly worldOrigin: { readonly x: number; readonly y: number } | null } | null {
     if (!this._result) return null;
     return {
       result: this._result,
@@ -1315,6 +1315,7 @@ export class AnalysePanel {
       fresh: this._freshnessBreach() === null,
       filename: this._resultName,
       sceneUpAxis: this._cb.getMapContext?.()?.sceneUpAxis ?? null,
+      worldOrigin: this._cb.getMapContext?.()?.worldOrigin ?? null,
     };
   }
 

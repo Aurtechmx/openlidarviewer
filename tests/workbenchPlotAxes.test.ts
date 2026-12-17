@@ -378,7 +378,7 @@ describe('the workbench plot reads heights in the source frame', () => {
 
 describe('each axis carries its own unit', () => {
   const FT = 0.3048, US = 1200 / 3937;
-  const name: Array<[number | null, string]> = [[1, 'm'], [FT, 'ft'], [US, 'ftUS'], [null, 'unit unverified']];
+  const name: Array<[number | null, string]> = [[1, 'm'], [FT, 'ft'], [US, 'US ft'], [null, 'unit unverified']];
   for (const [hm, hName] of name) {
     for (const [vm, vName] of name) {
       it(`${hName} along, ${vName} up, on screen and in the image request`, () => {

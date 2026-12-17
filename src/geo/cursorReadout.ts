@@ -219,7 +219,7 @@ function unitLabel(token: CrsLinearUnit): string | null {
     case 'us-survey-foot':
       // Distinct from the international foot on purpose: they differ by about
       // 2 ppm, which is metres across a state-plane grid.
-      return 'ftUS';
+      return 'US ft';
     case 'unknown':
       return null;
   }

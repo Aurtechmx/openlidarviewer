@@ -99,7 +99,7 @@ const near = (a: number, b: number): boolean => Math.abs(a - b) <= b * 1e-9;
 function unitName(toMetres: number): string {
   if (near(toMetres, 1)) return 'm';
   if (near(toMetres, UNIT_FACTORS.M_PER_FT)) return 'ft';
-  if (near(toMetres, UNIT_FACTORS.M_PER_US_FT)) return 'ftUS';
+  if (near(toMetres, UNIT_FACTORS.M_PER_US_FT)) return 'US ft';
   return INSUNITS_BY_FACTOR.find(([f]) => near(toMetres, f))?.[2] ?? `x ${toMetres} m`;
 }
 
