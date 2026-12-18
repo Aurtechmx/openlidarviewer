@@ -520,16 +520,27 @@ find a partner within three mean point spacings, or the residual passes 0.75
 spacings. Its residuals are fit statistics, not registration uncertainty, and
 acceptance on noisy relief does not prove the surface constrained it.
 
-No vertical offset between epochs is removed, so a datum difference or sensor
-bias shows as change everywhere. A comparison run with a Keep-inside clip box on
-states the median, NMAD (1.4826 x the median absolute deviation) and mean
-difference, after minus before, over the cells in the box that both epochs
-measured. The box marks ground the user calls stable; its height range is not
-used. A median beyond the level of detection is reported as an offset that
-suggests a datum difference or sensor bias. The check is diagnostic: it
-subtracts nothing, does not change the totals, classes, level of detection or
-registration uncertainty, and gives no figures below 30 cells. It reads the
-user's claim of stability; it does not test it.
+No vertical offset between epochs is removed unless the user asks, so by
+default a datum difference or sensor bias shows as change everywhere. A
+comparison run with a Keep-inside clip box on states the median, NMAD (1.4826 x
+the median absolute deviation) and mean difference, after minus before, over
+the cells in the box that both epochs measured. The box marks ground the user
+calls stable; its height range is not used. A median beyond the level of
+detection is reported as an offset that suggests a datum difference or sensor
+bias. The check itself subtracts nothing and gives no figures below 30 cells.
+It reads the user's claim of stability; it does not test it.
+
+With 30 or more cells, Compare elevation offers Remove the stable-ground offset,
+off by default. Turned on, it subtracts the stable-ground median from every
+compared cell and recomputes the classes, volumes and totals from the corrected
+grid. The result, the difference raster and its metadata, and a review
+package's comparison then come from the corrected grid and state the offset and
+the number of stable cells it came from; a package made without it records no
+correction. The check's own figures are from the uncorrected difference. The
+level of detection keeps its own terms, and registration uncertainty is not
+measured: the NMAD over the box is not an independent estimate of it and enters
+neither the threshold nor the volume band. A box that holds real change biases
+the correction by the change it holds.
 
 Compare states the UTC days each scan was recorded, read from its per-point
 GPS time, as the days of the 0.1 % and 99.9 % quantiles of the point times,

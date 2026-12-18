@@ -46,12 +46,18 @@ is a diagnostic, not a confidence interval; it covered the true volume in about
 
 The app has no general registration tool. Epochs in the same horizontal CRS are
 compared as supplied, so misregistration shows as change. No vertical offset
-between epochs is removed, so a datum difference or sensor bias shows as change
-everywhere. A comparison run with a Keep-inside clip box on states the median,
-NMAD and mean difference over the cells in the box, ground the user marks
-stable. The check is diagnostic: it subtracts nothing and does not change the
-totals, classes, level of detection or registration uncertainty, and it gives
-no figures below 30 cells measured in both epochs.
+between epochs is removed unless the user asks, so by default a datum
+difference or sensor bias shows as change everywhere. A comparison run with a
+Keep-inside clip box on states the median, NMAD and mean difference over the
+cells in the box, ground the user marks stable, and gives no figures below 30
+cells measured in both epochs. With 30 or more cells, Remove the stable-ground
+offset (off by default) subtracts that median from every compared cell and
+recomputes the classes and totals from the corrected grid; the result, the
+difference metadata and a review package state the offset and the number of
+stable cells. The correction rests on the user's claim that the ground in the
+box did not change, which the app does not test. The level of detection keeps
+its own terms: the NMAD over the box is not an independent estimate of
+registration uncertainty and is not used as one.
 
 The level of detection follows Wheaton et al. (2010) and is a lower bound,
 because registration uncertainty is not measured. Each epoch term is a hold-out
