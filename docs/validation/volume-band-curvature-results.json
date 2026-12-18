@@ -1,0 +1,191 @@
+{
+  "schemaVersion": 1,
+  "label": "volume-band-curvature-results",
+  "protocol": "docs/validation/volume-band-curvature-protocol.json",
+  "test": "tests/benchmark/volumeBandCurvatureHeldOut.test.ts",
+  "runCommand": "npx vitest run tests/benchmark/volumeBandCurvatureHeldOut.test.ts",
+  "methods": [
+    "olv.volume.stockpile@5",
+    "olv.volume.stockpile-area-grid@6"
+  ],
+  "nominalCoverage": 0.6826894921370859,
+  "developmentSet": {
+    "note": "Seen scenes; the development target of the protocol, not evidence.",
+    "m3Slab": {
+      "trials": 400,
+      "covered": 283,
+      "range": [
+        255,
+        291
+      ],
+      "source": "tests/reproPack.test.ts (M3)"
+    },
+    "earlierHeldOut": {
+      "trialsPerScenario": 300,
+      "range": [
+        184,
+        225
+      ],
+      "covered": {
+        "ho-tilted-plane": 202,
+        "ho-pentagon-laplace": 217,
+        "ho-paraboloid-mound": 201,
+        "ho-density-step": 198
+      },
+      "coveredBefore": {
+        "ho-tilted-plane": 201,
+        "ho-pentagon-laplace": 216,
+        "ho-paraboloid-mound": 181,
+        "ho-density-step": 200
+      },
+      "source": "tests/benchmark/volumeBandCoverageHeldOut.test.ts"
+    }
+  },
+  "heldOut": {
+    "trials": 1800,
+    "covered": 1203,
+    "coverage": 0.6683,
+    "primaryRange": [
+      1190,
+      1267
+    ],
+    "primaryPass": true,
+    "perScenarioRange": [
+      118,
+      154
+    ],
+    "perScenarioPass": true,
+    "volumeErrorBound": "|mean error| <= 0.25 x RMS sigma",
+    "volumeErrorPass": true,
+    "scenarios": [
+      {
+        "id": "ho2-paraboloid-fine",
+        "trials": 200,
+        "truthM3": 203.1626,
+        "covered": 141,
+        "coverage": 0.705,
+        "withheld": 0,
+        "meanErrorM3": 0.0209,
+        "sdErrorM3": 0.4577,
+        "rmsSigmaM3": 0.4315,
+        "meanErrorOverRmsSigma": 0.0484,
+        "inRange": true,
+        "volumeErrorPass": true
+      },
+      {
+        "id": "ho2-paraboloid-coarse",
+        "trials": 200,
+        "truthM3": 195.2257,
+        "covered": 123,
+        "coverage": 0.615,
+        "withheld": 0,
+        "meanErrorM3": -0.1799,
+        "sdErrorM3": 2.2984,
+        "rmsSigmaM3": 2.0824,
+        "meanErrorOverRmsSigma": -0.0864,
+        "inRange": true,
+        "volumeErrorPass": true
+      },
+      {
+        "id": "ho2-elliptic-bowl-rotated",
+        "trials": 200,
+        "truthM3": 91.84,
+        "covered": 132,
+        "coverage": 0.66,
+        "withheld": 0,
+        "meanErrorM3": -0.0344,
+        "sdErrorM3": 0.3686,
+        "rmsSigmaM3": 0.3298,
+        "meanErrorOverRmsSigma": -0.1044,
+        "inRange": true,
+        "volumeErrorPass": true
+      },
+      {
+        "id": "ho2-gaussian-mound",
+        "trials": 200,
+        "truthM3": 149.1051,
+        "covered": 141,
+        "coverage": 0.705,
+        "withheld": 0,
+        "meanErrorM3": 0.1224,
+        "sdErrorM3": 0.8649,
+        "rmsSigmaM3": 0.8112,
+        "meanErrorOverRmsSigma": 0.1509,
+        "inRange": true,
+        "volumeErrorPass": true
+      },
+      {
+        "id": "ho2-ridge-rotated",
+        "trials": 200,
+        "truthM3": 308.16,
+        "covered": 137,
+        "coverage": 0.685,
+        "withheld": 0,
+        "meanErrorM3": -0.0795,
+        "sdErrorM3": 0.6554,
+        "rmsSigmaM3": 0.6057,
+        "meanErrorOverRmsSigma": -0.1312,
+        "inRange": true,
+        "volumeErrorPass": true
+      },
+      {
+        "id": "ho2-saddle",
+        "trials": 200,
+        "truthM3": 216,
+        "covered": 128,
+        "coverage": 0.64,
+        "withheld": 0,
+        "meanErrorM3": -0.023,
+        "sdErrorM3": 0.6003,
+        "rmsSigmaM3": 0.569,
+        "meanErrorOverRmsSigma": -0.0404,
+        "inRange": true,
+        "volumeErrorPass": true
+      },
+      {
+        "id": "ho2-tilted-plane",
+        "trials": 200,
+        "truthM3": 74.8246,
+        "covered": 128,
+        "coverage": 0.64,
+        "withheld": 0,
+        "meanErrorM3": -0.0515,
+        "sdErrorM3": 0.2223,
+        "rmsSigmaM3": 0.2135,
+        "meanErrorOverRmsSigma": -0.2413,
+        "inRange": true,
+        "volumeErrorPass": true
+      },
+      {
+        "id": "ho2-heptagon-laplace",
+        "trials": 200,
+        "truthM3": 82.0923,
+        "covered": 150,
+        "coverage": 0.75,
+        "withheld": 0,
+        "meanErrorM3": 0.0162,
+        "sdErrorM3": 0.1508,
+        "rmsSigmaM3": 0.1724,
+        "meanErrorOverRmsSigma": 0.0942,
+        "inRange": true,
+        "volumeErrorPass": true
+      },
+      {
+        "id": "ho2-density-step",
+        "trials": 200,
+        "truthM3": 90,
+        "covered": 123,
+        "coverage": 0.615,
+        "withheld": 0,
+        "meanErrorM3": -0.152,
+        "sdErrorM3": 0.7865,
+        "rmsSigmaM3": 0.655,
+        "meanErrorOverRmsSigma": -0.2321,
+        "inRange": true,
+        "volumeErrorPass": true
+      }
+    ]
+  },
+  "pass": true,
+  "runAt": "2026-12-18"
+}
