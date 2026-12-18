@@ -628,7 +628,7 @@ const stableIds = (id: string): string | null => ({ v1: 'L1', v2: 'L2', s9: 'S9'
 function choices(over: Partial<ReviewPackageChoices> = {}): ReviewPackageChoices {
   return {
     title: 'East pier / spring', project: { Site: 'Harbour' }, findings: [{ id: 'a1', choice: { kind: 'snapshot' } }],
-    includeReport: false, includeOverview: false, includeScans: false, includeComparison: false, includeImageLayer: false,
+    includeReport: false, includeOverview: false, includeScans: false, includeOtherViews: false, includeComparison: false, includeImageLayer: false,
     acquired: { before: '2026-03-01', after: null }, ...over,
   };
 }

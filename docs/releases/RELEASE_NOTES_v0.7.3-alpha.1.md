@@ -18,6 +18,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Create review package, on the Export tab or in the command palette, writes an `.olvreview` file: a ZIP with a `review.json` manifest listing every file with its type, size and SHA-256.
 - Choose the findings to include and the saved view each one opens: an existing saved view, or a new one from the finding's own camera and the current display settings.
 - The saved session is always included. Add the scan report (PDF), a picture of the current view and, if ticked, the scan files.
+- The packaged session keeps only the saved views that the ticked findings open; Include the other saved views keeps them all. It carries all measurements, layer and scan file names, and the camera and display settings, as the dialog states. The preview names the saved views left out.
 - Each finding carries its note, its scan and, when linked to a measurement, the figure, 1σ and caveats as the author's viewer stated them.
 - The package opens in the review panel before it is saved, with anything left out listed with the reason. Download package saves it as shown.
 - Open review package, on the Export tab or in the command palette, or drop an `.olvreview` file on the viewer. The review panel shows the report, findings and comparison before any scan is opened, and never changes the package.

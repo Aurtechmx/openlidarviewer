@@ -214,6 +214,7 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
       findings: choices.findings,
       sources,
       includeScans: choices.includeScans,
+      includeOtherViews: choices.includeOtherViews,
       report,
       overview,
       attachmentBlob: (ref) => shell.viewer.annotate.attachments.get(ref),

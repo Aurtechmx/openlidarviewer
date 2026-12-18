@@ -47,9 +47,10 @@ describe('planPackageViews', () => {
 
   it('snapshots the finding camera with the current display settings', () => {
     const p = planPackageViews(session(), [{ id: 'a2', sourceId: 's1', choice: { kind: 'snapshot' } }], ['s1', 's2']);
-    const view = p.session.views[1]!;
-    expect(view).toMatchObject({ name: 'Finding: Spall', camera: cam(2), colorMode: 'intensity', classFilter: [7] });
-    expect(p.views[0]).toMatchObject({ sessionView: 1, sourceIds: ['s1'] });
+    expect(p.session.views).toHaveLength(1);
+    expect(p.session.views[0]).toMatchObject({ name: 'Finding: Spall', camera: cam(2), colorMode: 'intensity', classFilter: [7] });
+    expect(p.views[0]).toMatchObject({ sessionView: 0, sourceIds: ['s1'] });
+    expect(p.viewsLeftOut).toEqual(['Overview']);
   });
 
   it('reports a finding with no camera to snapshot', () => {

@@ -2,8 +2,8 @@
  * reviewPackageDialog.ts: the author's choices for a review package.
  *
  * Title and project details, which findings to include and the saved view
- * each one opens, and which files go in. Scan files are left out unless the
- * author ticks them.
+ * each one opens, and which files go in. Scan files, and saved views that no
+ * ticked finding opens, are left out unless the author ticks them.
  */
 import { el } from './dom';
 import { openModal } from './Modal';
@@ -41,6 +41,8 @@ export interface ReviewPackageChoices {
   readonly includeReport: boolean;
   readonly includeOverview: boolean;
   readonly includeScans: boolean;
+  /** Keep the saved views that no ticked finding opens. */
+  readonly includeOtherViews: boolean;
   readonly includeComparison: boolean;
   readonly includeImageLayer: boolean;
   /** Acquisition dates the author gave (YYYY-MM-DD), or null. */
@@ -48,6 +50,18 @@ export interface ReviewPackageChoices {
 }
 
 const SNAPSHOT = '\u0000snapshot';
+
+/** What the packaged session carries besides findings and saved views. */
+export const PACKAGED_SESSION_NOTE = 'The saved session is included: all measurements, layer and scan file names, and the camera and display settings.';
+
+/**
+ * How many saved views no ticked finding opens. A name held by more than one
+ * view opens the last of them, so each chosen name accounts for one view.
+ */
+export function otherSavedViewCount(viewNames: readonly string[], chosenNames: readonly string[]): number {
+  const known = new Set(viewNames);
+  return viewNames.length - new Set(chosenNames.filter((n) => known.has(n))).size;
+}
 
 function megabytes(bytes: number): string {
   if (bytes < 100 * 1024) return `${Math.max(1, Math.round(bytes / 1024)).toLocaleString('en-US')} KB`;
@@ -62,10 +76,11 @@ function textField(label: string, value: string, placeholder = ''): { row: HTMLE
   return { row: el('label', { className: 'olv-review-dialog-field' }, [el('span', { text: label }), input]), input };
 }
 
-function check(label: string, checked: boolean, title: string): { row: HTMLElement; box: HTMLInputElement } {
+function check(label: string, checked: boolean, title: string): { row: HTMLElement; box: HTMLInputElement; text: HTMLElement } {
   const box = el('input', { type: 'checkbox', ariaLabel: label });
   box.checked = checked;
-  return { row: el('label', { className: 'olv-review-dialog-check', title }, [box, el('span', { text: label })]), box };
+  const text = el('span', { text: label });
+  return { row: el('label', { className: 'olv-review-dialog-check', title }, [box, text]), box, text };
 }
 
 export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<ReviewPackageChoices | null> {
@@ -102,6 +117,22 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
         ]),
       };
     });
+
+    const otherViews = check('Include the other saved views', false, 'Saved views that no ticked finding opens. They are left out unless this is ticked.');
+    let otherCount = 0;
+    const updateOtherViews = (): void => {
+      const chosen = rows.filter((r) => r.box.checked && r.select.value !== SNAPSHOT).map((r) => r.select.value);
+      otherCount = otherSavedViewCount(d.viewNames, chosen);
+      const label = `Include the other saved views (${otherCount})`;
+      otherViews.text.textContent = label;
+      otherViews.box.setAttribute('aria-label', label);
+      otherViews.row.hidden = otherCount === 0;
+    };
+    for (const r of rows) {
+      r.box.addEventListener('change', updateOtherViews);
+      r.select.addEventListener('change', updateOtherViews);
+    }
+    updateOtherViews();
 
     const report = check('Scan report (PDF)', true, 'The scan report, readable before the scan is opened');
     const overview = check('Picture of the current view', true, 'A JPEG of the view as it is now');
@@ -150,7 +181,8 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       el('h3', { text: d.findings.length > 0 ? 'Findings' : 'Findings (none in this session)' }),
       ...rows.map((r) => r.row),
       el('h3', { text: 'Files' }),
-      el('div', { className: 'olv-review-dialog-note', text: 'The saved session is always included.' }),
+      el('div', { className: 'olv-review-dialog-note', text: PACKAGED_SESSION_NOTE }),
+      otherViews.row,
       report.row,
       overview.row,
       scans.row,
@@ -185,6 +217,7 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
         includeReport: report.box.checked,
         includeOverview: overview.box.checked,
         includeScans: scans.box.checked && !scans.box.disabled,
+        includeOtherViews: otherCount > 0 && otherViews.box.checked,
         includeComparison: hasComparison && comparison.box.checked,
         includeImageLayer: images.length > 0 && image.box.checked,
         acquired: { before: dateOf(beforeDate.input), after: dateOf(afterDate.input) },
