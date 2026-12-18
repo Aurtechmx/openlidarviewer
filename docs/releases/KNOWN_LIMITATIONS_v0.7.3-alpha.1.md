@@ -96,7 +96,10 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 
 ## What this release does not do
 
-- Images are not reprojected, and one image layer is shown at a time.
+- One image layer is shown at a time. An image is not reprojected when either
+  CRS has no definition in OLV, or when it needs a datum transformation OLV
+  does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011), GDA94 against
+  GDA2020).
 - LAZ is not written. Point exports are LAS 1.4 or LAS 1.2 (either can be
   gzipped to `.las.gz`), XYZ and ASC.
 - Only one streamed source is open at a time, and it cannot share the view

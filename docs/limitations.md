@@ -27,7 +27,7 @@ The viewer reads the CRS, vertical datum and units from the file and uses them f
 
 Terrain analysis on Web Mercator data (such as USGS EPT) is scaled for latitude and refused when the scan is too large for one scale to hold; load a smaller area or reproject to a local projected CRS. Scans beyond ±89° latitude, depth-down vertical references and geocentric CRS are refused.
 
-Reprojection happens only on export. It changes X and Y to a chosen EPSG code, leaves Z and its vertical reference unchanged, and refuses NAD27. Measurement, terrain analysis and epoch comparison work in the source coordinates, and a comparison across different datums is blocked.
+Point reprojection happens only on export. It changes X and Y to a chosen EPSG code, leaves Z and its vertical reference unchanged, and refuses NAD27. Measurement, terrain analysis and epoch comparison work in the source coordinates, and a comparison across different datums is blocked.
 
 ## Display
 
@@ -191,9 +191,14 @@ the space report and floor plan.
 
 #### GeoTIFF image layer and flight path
 
-Images are not reprojected: one is placed only when georeferenced in the active
-scan's projected horizontal CRS, on a Z-up scan. One image layer is shown at a
-time, from one image of at most 33,554,432 pixels and 8192 pixels a side.
+An image is placed on a Z-up scan in a projected CRS. An image in the scan's
+horizontal CRS is placed as it is. An image in another CRS with an EPSG code OLV
+defines is reprojected onto the scan's CRS with nearest-neighbour resampling,
+which moves each pixel by up to half a pixel, up to 16,777,216 output pixels
+and 8192 pixels a side. It is refused with the reason when it needs a datum
+transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011),
+GDA94 against GDA2020) or when the transform fails. One image layer is shown at
+a time, from one image of at most 33,554,432 pixels and 8192 pixels a side.
 16-bit and floating-point images are stretched for display only. The image file
 is not stored in a session, and a review package carries it only up to 512 MiB.
 See
