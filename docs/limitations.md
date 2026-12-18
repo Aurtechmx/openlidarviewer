@@ -293,9 +293,13 @@ crosses the 180° meridian into parts at ±180°, with the end points there
 interpolated. An area or volume that crosses it is split into polygons at
 ±180° (a MultiPolygon, or in KML a MultiGeometry of Polygons), with the
 vertices there interpolated along the boundary; the measured area and volume
-are unchanged. An area whose boundary encircles a pole or spans 360° of
-longitude is written with no geometry. A measurement that collapses to one
-position when rounded is also written with no geometry.
+are unchanged. An area whose boundary encircles a pole is cut at 180° and
+closed along ±180° and latitude 90° (or -90°), so it covers the pole; those
+added edges are not measured. An area is written with no geometry when its
+boundary encircles a pole and reaches the equator, winds round a pole more
+than once, or spans 360° of longitude without encircling a pole. A
+measurement that collapses to one position when rounded is also written with
+no geometry.
 
 OLV has no geoid model. The measurement GeoJSON writes 3D positions only for
 WGS 84 ellipsoidal heights in metres (EPSG:4979). The site KML writes absolute
