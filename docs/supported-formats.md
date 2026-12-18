@@ -60,7 +60,7 @@ A change of column meaning with no header line is not detected.
 
 A file that names no columns, or whose header holds names the viewer does not know at all, is read by position, as x, y and z from its first three columns. For an unknown header, and for a first line of words that could be a title or a header, the scan report carries a load warning that names the line and says columns 1 to 3 were read as x, y and z.
 
-When such a file has four or more columns and its first column is a whole number, written without a decimal point, that counts up by 1 on every row (at least three rows, with no record skipped), that column is read as a point id: x, y and z come from columns 2 to 4, and colour from columns 5 to 7 when there are seven or more. The load warning says so. One row that breaks the count, or one skipped record, leaves the whole file read from columns 1 to 3.
+When such a file has four or more columns and its first column is a whole number, written without a decimal point, that starts at 0 or 1 and counts up by 1 on every row (at least three rows, with no record skipped), that column is read as a point id: x, y and z come from columns 2 to 4, and colour from columns 5 to 7 when there are seven or more. The load warning says so. One row that breaks the count, or one skipped record, leaves the whole file read from columns 1 to 3.
 
 Values:
 

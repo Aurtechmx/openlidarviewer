@@ -9,8 +9,8 @@
  *
  * Columns: x, y, z, then r, g, b when the first data line has six or more
  * values. A file read by position with four or more columns whose first
- * column is a whole number (no decimal point) that counts up by 1 on every
- * row, over at least three rows and with no record skipped, has that column
+ * column is a whole number (no decimal point) that starts at 0 or 1 and
+ * counts up by 1 on every row, over at least three rows and with no record skipped, has that column
  * read as a point id: x, y and z come from columns 2 to 4 and r, g, b from 5
  * to 7, with a load warning. One row that breaks the count, or one skipped
  * record, leaves the whole file read from columns 1 to 3. A header row naming the columns (`x,y,z,r,g,b,intensity`) or the
@@ -815,12 +815,13 @@ const WHOLE_NUMBER = /^[+-]?\d+$/;
 const ID_MIN_ROWS = 3;
 
 const ID_COLUMN_WARNING =
-  'The first column counts up by 1 on every row, so it was read as a point id; x, y and z come from columns 2 to 4.';
+  'The first column starts at 0 or 1 and counts up by 1 on every row, so it was read as a point id; x, y and z come from columns 2 to 4.';
 
 /**
  * Reads the file. With `leadingId`, a file read by position takes x, y and z
  * from columns 2 to 4 (and colour from 5 to 7), as when the first pass found
- * the first column to count up by 1 on every row (see `idRun` below).
+ * the first column to start at 0 or 1 and count up by 1 on every row (see
+ * `idRun` below).
  */
 function loadXyzSync(
   buffer: ArrayBuffer,
@@ -854,7 +855,8 @@ function loadXyzSync(
   // Decided by a header or `# columns:` comment, else by the first data line.
   let columns: ColumnMap | null = null;
   // A file read by position with four or more columns: whether its first
-  // column is a whole number that counts up by 1 on every row read so far.
+  // column is a whole number that starts at 0 or 1 and counts up by 1 on
+  // every row read so far.
   // Any skipped record or row that breaks the count ends the run, and the
   // whole file keeps the reading from columns 1 to 3.
   let idRun: { next: number; rows: number } | null = null;
@@ -1324,7 +1326,9 @@ function loadXyzSync(
     const c: ColumnMap = columns;
     if (idRun && !idBroken) {
       const id = WHOLE_NUMBER.test(tok[0]!) ? Number(tok[0]) : NaN;
-      if (Number.isSafeInteger(id) && (idRun.rows === 0 || id === idRun.next) && Number.isFinite(num(tok[3]))) {
+      // Point numbering starts at 0 or 1; a run from any other value (such as
+      // 1 m stations 1000, 1001, 1002) stays a coordinate.
+      if (Number.isSafeInteger(id) && (idRun.rows === 0 ? id === 0 || id === 1 : id === idRun.next) && Number.isFinite(num(tok[3]))) {
         idRun.next = id + 1;
         idRun.rows++;
       } else {
@@ -1423,7 +1427,7 @@ function loadXyzSync(
     );
   }
 
-  // A file read by position whose first column counted up by 1 on every row,
+  // A file read by position whose first column started at 0 or 1 and counted up by 1 on every row,
   // with no record skipped: read again with x, y and z from columns 2 to 4.
   // The whole file is read once each way, so the two readings never mix.
   const run = idRun as { next: number; rows: number } | null;
