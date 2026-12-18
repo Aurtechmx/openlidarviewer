@@ -23,13 +23,24 @@ export interface DialogScan {
   readonly unavailable: string | null;
 }
 
+/** One scan of the held comparison, as the date note describes it. */
+export interface DialogEpoch {
+  readonly name: string;
+  readonly fileCreated?: string;
+  readonly recorded?: { readonly days: string; readonly loadedOnly: boolean };
+}
+
 export interface ReviewPackageDialogInput {
   readonly title: string;
   readonly findings: readonly DialogFinding[];
   readonly viewNames: readonly string[];
   readonly scans: readonly DialogScan[];
-  /** The held comparison's two scans, with the file-creation date each header records; absent when none is held. */
-  readonly comparison?: { readonly before: { readonly name: string; readonly fileCreated?: string }; readonly after: { readonly name: string; readonly fileCreated?: string } };
+  /**
+   * The held comparison's two scans, with the file-creation date each header
+   * records and the days the comparison read from the GPS time of its points;
+   * absent when none is held.
+   */
+  readonly comparison?: { readonly before: DialogEpoch; readonly after: DialogEpoch };
   /** The image layers held, bottom first; absent when none is open. */
   readonly imageLayers?: ReadonlyArray<{ readonly name: string; readonly bytes: number }>;
 }
@@ -155,12 +166,20 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
     const hasComparison = d.comparison !== undefined;
     const comparison = check('Two-scan comparison', hasComparison, 'The comparison result held in the Compare section');
     comparison.row.hidden = !hasComparison;
-    const dateField = (label: string, e: { name: string; fileCreated?: string } | undefined) => {
+    const dateNote = (e: DialogEpoch | undefined): string =>
+      e?.recorded
+        ? `${e.name}: recorded ${e.recorded.days} UTC, from the GPS time of ${e.recorded.loadedOnly ? 'the loaded points' : 'its points'}. The package states this with the comparison.`
+        : e?.fileCreated
+          ? `${e.name}: file created ${e.fileCreated}, which is not the acquisition date.`
+          : e
+            ? `${e.name}: optional.`
+            : 'Optional.';
+    const dateField = (label: string, e: DialogEpoch | undefined) => {
       const input = el('input', { type: 'date', ariaLabel: label });
       const row = el('label', { className: 'olv-review-dialog-field' }, [
         el('span', { text: label }),
         input,
-        el('span', { className: 'olv-review-dialog-note', text: e?.fileCreated ? `${e.name}: file created ${e.fileCreated}, which is not the acquisition date.` : e ? `${e.name}: optional.` : 'Optional.' }),
+        el('span', { className: 'olv-review-dialog-note', text: dateNote(e) }),
       ]);
       row.hidden = !hasComparison;
       return { row, input };

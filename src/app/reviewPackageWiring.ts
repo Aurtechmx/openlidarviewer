@@ -26,6 +26,7 @@ import { wholeFileSha256, onDigestProgress } from '../export/exportDigests';
 import { triggerDownload } from '../io/download';
 import { imageThumbnail } from '../model/annotationAttachments';
 import { openReviewPackageDialog } from '../ui/reviewPackageDialog';
+import { spanDays, type ScanTime } from '../terrain/change/acquisitionOrder';
 import { createReviewPanel, type ReviewPanel } from '../ui/reviewPanel';
 import { openAttachmentBlob } from '../ui/attachmentViewer';
 import { REVIEW_PACKAGE_EXTENSION } from '../io/sessionFile';
@@ -143,6 +144,8 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
   const heldPair = held?.comparison && held.before.stableId && held.after.stableId ? held : null;
   const nameOf = (stable: string | null): string => sources.find((s) => s.id === stable)?.name ?? stable ?? '';
   const createdOf = (viewerId: string): string | undefined => shell.viewer.getCloud(viewerId)?.metadata?.captureDate;
+  const order = heldPair?.comparison?.acquisitionOrder;
+  const recordedOf = (t: ScanTime | undefined) => (t?.ok ? { recorded: { days: spanDays(t.span), loadedOnly: t.span.loadedOnly } } : {});
   const heldImages = (await shell.imageLayer?.held().catch(() => [])) ?? [];
   const choices = await openReviewPackageDialog({
     ...(heldImages.length > 0 ? { imageLayers: heldImages.map((h) => ({ name: h.file.name, bytes: h.file.size })) } : {}),
@@ -157,8 +160,8 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
     ...(heldPair
       ? {
           comparison: {
-            before: { name: nameOf(heldPair.before.stableId), ...(createdOf(heldPair.before.viewerId) ? { fileCreated: createdOf(heldPair.before.viewerId) } : {}) },
-            after: { name: nameOf(heldPair.after.stableId), ...(createdOf(heldPair.after.viewerId) ? { fileCreated: createdOf(heldPair.after.viewerId) } : {}) },
+            before: { name: nameOf(heldPair.before.stableId), ...(createdOf(heldPair.before.viewerId) ? { fileCreated: createdOf(heldPair.before.viewerId) } : {}), ...recordedOf(order?.before) },
+            after: { name: nameOf(heldPair.after.stableId), ...(createdOf(heldPair.after.viewerId) ? { fileCreated: createdOf(heldPair.after.viewerId) } : {}), ...recordedOf(order?.after) },
           },
         }
       : {}),

@@ -108,3 +108,26 @@ describe('saved views in the package dialog', () => {
     expect(d.otherBox()!.attrs['aria-label']).toBe('Include the other saved views (2)');
   });
 });
+
+describe('scan dates in the package dialog', () => {
+  const note = (body: FakeEl, name: string): string =>
+    body.find((e) => e.className === 'olv-review-dialog-note' && e.ownText.startsWith(`${name}:`))?.ownText ?? '';
+
+  it('names the days the comparison read from the GPS time, and leaves the date field to the user', () => {
+    const d = open({
+      comparison: {
+        before: { name: 'north.laz', fileCreated: 'May 8, 2020', recorded: { days: '2019-08-20', loadedOnly: false } },
+        after: { name: 'south.laz', fileCreated: 'May 8, 2020', recorded: { days: '2020-08-19 to 2020-08-21', loadedOnly: true } },
+      },
+    });
+    expect(note(d.body, 'north.laz')).toBe('north.laz: recorded 2019-08-20 UTC, from the GPS time of its points. The package states this with the comparison.');
+    expect(note(d.body, 'south.laz')).toBe('south.laz: recorded 2020-08-19 to 2020-08-21 UTC, from the GPS time of the loaded points. The package states this with the comparison.');
+    expect(d.byLabel('Before scan acquired').value ?? '').toBe('');
+  });
+
+  it('falls back to the file-creation date when the points carry no usable time', () => {
+    const d = open({ comparison: { before: { name: 'north.laz', fileCreated: 'May 8, 2020' }, after: { name: 'south.laz' } } });
+    expect(note(d.body, 'north.laz')).toBe('north.laz: file created May 8, 2020, which is not the acquisition date.');
+    expect(note(d.body, 'south.laz')).toBe('south.laz: optional.');
+  });
+});
