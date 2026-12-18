@@ -159,6 +159,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Flow Pulse and Terrain Access run on the page in short steps with Cancel when no background worker is available, and give the same results as a background run.
 - A full-resolution crop of a streamed COPC states how its classification codes arose (derived, cleared, edited by hand, or the producer's) in LAS, CSV and XYZ exports, as an export of the whole file does.
 - An image layer in another CRS from the scan is reprojected onto the scan's CRS with nearest-neighbour resampling, which moves each pixel by up to half a pixel. A pair that needs a datum transformation OLV does not carry is refused with the reason.
+- Between GDA94 and GDA2020 an image layer is reprojected by EPSG:8048, the conformal 7-parameter Helmert with a stated accuracy of 0.01 m, without the distortion model. The layer info names the transformation.
 - Up to four GeoTIFF image layers are shown at once, each with its own row in the Layers section. The last one opened is drawn on top, the rows are listed top first, and with several layers each row says its place. A fifth image, or one that would take the layers over 67,108,864 decoded pixels, is refused with the reason. A review package carries every image layer, in draw order.
 - Measurement snapping leaves Withheld points out: a snap lands on the nearest point that is not Withheld or finds no target, and a Withheld point does not count toward a measurement's support grade. Overlap points stay snappable.
 - Observatory counts no-return cells from structured E57 and PTX grids as fired directions with no return. E57 records with invalid state 1 (direction only) are read as no return. The panel states how many came from the file, or that the file has none.
@@ -169,7 +170,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 
 ## Known limits
 
-- A GeoTIFF is placed over the scan only in the scan's own projected CRS; images are not reprojected.
+- A GeoTIFF is not reprojected when either CRS has no definition in OLV, or when it needs a datum transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011)).
 - GeoTIFFs with old-style JPEG, LERC or ZSTD compression, JPEG in RGB colour, or with samples other than 8-bit or 16-bit integers or 32-bit floating point, are refused with the reason.
 - A review package is limited to 4 GiB; leave the scans out and send them separately for larger work.
 - Attachment bytes are not stored in a session file; a reopened session lists them as not held.

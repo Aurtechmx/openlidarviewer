@@ -8,10 +8,13 @@
  * pixel moves by up to half a pixel. Output pixels that fall outside the image
  * stay transparent. Rows are done in bounded slices, yielding to the page
  * between slices. The point transform is the converter's proj4 definition for
- * each EPSG code; no datum shift is added here.
+ * each EPSG code. Between a GDA94 and a GDA2020 CRS the datum leg is EPSG:8048
+ * (see `gdaHelmert.ts`), run on longitude and latitude between the two
+ * projections; no other datum shift is added here.
  */
 import proj4 from 'proj4';
-import { epsgToProj4 } from '../convert/epsg';
+import { epsgDatumFamily, epsgToProj4 } from '../convert/epsg';
+import { gda2020ToGda94, gda94ToGda2020 } from '../geo/gdaHelmert';
 import type { Affine, DecodedImage } from '../io/geotiffRead';
 
 /** Most output pixels a reprojection draws. */
@@ -35,15 +38,49 @@ export type ReprojectOutcome =
 
 const nextTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
+type Xy = [number, number];
+interface PointTransform {
+  readonly forward: (p: Xy) => Xy;
+  readonly inverse: (p: Xy) => Xy;
+  /** Added to the layer note when the transform carries a datum leg. */
+  readonly datumNote: string | null;
+}
+
+/** Geographic CRS of each side of the GDA94 / GDA2020 pair. */
+const GDA_GEOGRAPHIC = { GDA94: 4283, GDA2020: 7844 } as const;
+
+const GDA_NOTE = 'moved between GDA94 and GDA2020 by EPSG:8048 GDA94 to GDA2020 (1), the conformal 7-parameter Helmert with a stated accuracy of 0.01 m; the distortion model is not applied';
+
+/** The point transform from EPSG `from` to `to`, or null when either has no definition. */
+function pointTransform(from: number, to: number): PointTransform | null {
+  const fromDef = epsgToProj4(from);
+  const toDef = epsgToProj4(to);
+  if (!fromDef || !toDef) return null;
+  const a = epsgDatumFamily(from);
+  const b = epsgDatumFamily(to);
+  if ((a === 'GDA94' && b === 'GDA2020') || (a === 'GDA2020' && b === 'GDA94')) {
+    // Source map plane to its own longitude and latitude, the Helmert, then onto the target plane.
+    const down = proj4(fromDef, epsgToProj4(GDA_GEOGRAPHIC[a])!);
+    const up = proj4(epsgToProj4(GDA_GEOGRAPHIC[b])!, toDef);
+    const there = a === 'GDA94' ? gda94ToGda2020 : gda2020ToGda94;
+    const back = a === 'GDA94' ? gda2020ToGda94 : gda94ToGda2020;
+    return {
+      forward: (p) => up.forward(there(...(down.forward(p) as Xy))) as Xy,
+      inverse: (p) => down.inverse(back(...(up.inverse(p) as Xy))) as Xy,
+      datumNote: GDA_NOTE,
+    };
+  }
+  const conv = proj4(fromDef, toDef);
+  return { forward: (p) => conv.forward(p) as Xy, inverse: (p) => conv.inverse(p) as Xy, datumNote: null };
+}
+
 /** Reproject `image` from EPSG `from` to EPSG `to`; null when the request went stale. */
 export async function reprojectImage(image: DecodedImage, from: number, to: number, opts: ReprojectOptions = {}): Promise<ReprojectOutcome | null> {
   const t = image.transform;
   if (!t) return { ok: false, reason: 'The image has no georeferencing, so it cannot be reprojected.' };
-  const fromDef = epsgToProj4(from);
-  const toDef = epsgToProj4(to);
   const failed: ReprojectOutcome = { ok: false, reason: `The image could not be transformed from EPSG:${from} to EPSG:${to}, so it is not reprojected.` };
-  if (!fromDef || !toDef) return failed;
-  const conv = proj4(fromDef, toDef);
+  const conv = pointTransform(from, to);
+  if (!conv) return failed;
   const run = (dir: 'forward' | 'inverse', x: number, y: number): [number, number] | null => {
     try {
       const p = conv[dir]([x, y]);
@@ -115,6 +152,6 @@ export async function reprojectImage(image: DecodedImage, from: number, to: numb
   return {
     ok: true,
     image: { width: outW, height: outH, rgba, transform: { a: px, b: 0, c: minX, d: 0, e: -px, f: maxY }, ...(image.stretch ? { stretch: image.stretch } : {}) },
-    note: `reprojected from EPSG:${from} to EPSG:${to}; nearest-neighbour resampling moves each pixel by up to half a pixel`,
+    note: `reprojected from EPSG:${from} to EPSG:${to}; nearest-neighbour resampling moves each pixel by up to half a pixel${conv.datumNote ? `; ${conv.datumNote}` : ''}`,
   };
 }
