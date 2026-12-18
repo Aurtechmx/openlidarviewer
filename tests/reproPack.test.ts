@@ -179,7 +179,8 @@ describe('reproducibility + calibration', () => {
     // band does, and says "calibrated" only when the 95% Wilson interval of the
     // measured coverage contains 68%. This slab is the scenario the band model
     // was diagnosed on, so its coverage is a target, not evidence; the held-out
-    // check is tests/benchmark/volumeBandCoverageHeldOut.test.ts.
+    // checks are tests/benchmark/volumeBandCoverageHeldOut.test.ts and
+    // tests/benchmark/volumeBandCurvatureHeldOut.test.ts.
     const { trials, trueVolume, polygon } = M3_SLAB;
     let within1 = 0;
     const relErrs: number[] = [];
@@ -207,11 +208,11 @@ describe('reproducibility + calibration', () => {
     };
     expect(wilson[0]).toBeLessThanOrEqual(coverage1sigma);
     expect(coverage1sigma).toBeLessThanOrEqual(wilson[1]);
-    // The measured coverage is 278 of 400 at these seeds and its interval
-    // contains 68% (olv.volume.stockpile-area-grid v5; v4 gave 242). Should an
-    // estimator change move it, this fails so the generated statement and the
-    // register are revisited with it.
-    expect(within1).toBe(278);
+    // The measured coverage is 283 of 400 at these seeds and its interval
+    // contains 68% (olv.volume.stockpile-area-grid v6; v5 gave 278, v4 242).
+    // Should an estimator change move it, this fails so the generated
+    // statement and the register are revisited with it.
+    expect(within1).toBe(283);
     expect(calibrated).toBe(true);
   });
 
@@ -230,7 +231,7 @@ describe('reproducibility + calibration', () => {
       expect(view.surfaceTermM3).toBeCloseTo(res.sigma, 6);
       if (Math.abs(view.volumeM3 - trueVolume) <= view.surfaceTermM3) within1 += 1;
     }
-    expect(within1).toBe(278);
+    expect(within1).toBe(283);
   });
 
   test('M4: the report digest is deterministic and detects a changed finding (unkeyed digest; consistency check, not authentication)', () => {

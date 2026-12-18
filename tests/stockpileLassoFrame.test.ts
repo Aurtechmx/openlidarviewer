@@ -177,7 +177,7 @@ describe('lasso record confidence vs its own observed share', () => {
     confidence: 'high', method: CUT_FILL_VOLUME_METHOD, coverageFraction: 1,
   };
   const grid = (supportFraction: number, excludedFraction = 0) => ({
-    method: 'olv.volume.stockpile-area-grid@5', authority: 'measured' as const, reason: '',
+    method: 'olv.volume.stockpile-area-grid@6', authority: 'measured' as const, reason: '',
     fillNative: 9, cutNative: 0, netNative: 9, supportFraction, interpolatedFraction: 0, excludedFraction,
   });
 

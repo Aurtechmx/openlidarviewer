@@ -1,6 +1,6 @@
 /**
  * stockpileMedianVarianceConstants.test.ts: the surface term of
- * olv.volume.stockpile-area-grid v5.
+ * olv.volume.stockpile-area-grid v5 (unchanged in v6).
  *
  * Recomputes the tabulated normal-noise constants (n · Var(median of n) / σ²
  * and E[NMAD²] / σ²) from a seeded Monte Carlo run, and checks the term on two

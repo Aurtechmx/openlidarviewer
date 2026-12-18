@@ -20,7 +20,7 @@ const US_SURVEY_FOOT = 1200 / 3937;
 const SQUARE: Vec3[] = [[0, 0, 0], [6, 0, 3.5], [6, 6, 1], [0, 6, 4.5]];
 const RECORD = {
   fill: 40, cut: 10, net: 30, referenceZ: 0, footprintArea: 36, pointsInPolygon: 500, densityNative: 14,
-  confidence: 'medium', method: 'olv.volume.stockpile@4',
+  confidence: 'medium', method: 'olv.volume.stockpile@5',
 };
 
 function volume(extra: Record<string, unknown> = {}): Measurement {

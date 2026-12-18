@@ -30,7 +30,7 @@ const mapper = (() => {
 const RING: Vec3[] = [[0, 0, 0], [4, 0, 0], [8, 6, 0], [0, 6, 0]];
 const base = {
   fill: 40, cut: 10, net: 30, referenceZ: 0, footprintArea: 36, pointsInPolygon: 500, densityNative: 14,
-  confidence: 'medium', method: 'olv.volume.stockpile-area-grid@5', gridAuthority: 'measured',
+  confidence: 'medium', method: 'olv.volume.stockpile-area-grid@6', gridAuthority: 'measured',
 };
 const RAW: Record<string, { points?: Vec3[]; volume: Record<string, unknown> }> = {
   'coherent': { volume: { ...base, coverageFraction: 0.7, interpolatedFraction: 0.2, excludedFraction: 0.1 } },

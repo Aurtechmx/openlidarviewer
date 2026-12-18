@@ -25,6 +25,10 @@ A terrain record names the ground path that ran: `olv.ground.asprs-class2@1` whe
 
 `olv.validation.reliability-wilson@2` computes the Wilson interval at the spatial effective sample size of the held-out residuals; `@1` used the raw residual count. The reliability figure and its tolerance are the same in both.
 
+## Stockpile volume curvature term (unreleased)
+
+`olv.volume.stockpile-area-grid@6` takes each covered cell's height as the median of its heights with the local quadratic surface taken out, plus that quadratic's mean over the cell, and corrects a gap thinner than the point spacing by the same local model; `@5` used the plain median, which reads high on a cap and low in a bowl. `olv.volume.stockpile@5` integrates that grid; `@4` integrated the `@5` grid. The coverage of the band is in `docs/validation/volume-band-curvature-results.json`.
+
 ## Stability rule
 
 An id is stable; a behavioural change bumps the `@version`. A number produced by `id@N` must not silently change meaning under the same id and version. When a method changes, its entry in `docs/science/METHOD_REGISTRY.md` and the version stamp move together.

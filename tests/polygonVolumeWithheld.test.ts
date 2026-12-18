@@ -70,7 +70,10 @@ describe('polygon volume Withheld exclusion', () => {
     const a = samplePolygonVolume([{ pos: g.pos, flags: g.flags }], g.pos.length, POLY, 0, UP);
     const b = samplePolygonVolume([{ pos: shifted, flags: g.flags, placement }], g.pos.length, POLY, 0, UP);
     expect(b.withheld).toEqual(a.withheld);
-    expect(b.fill).toBeCloseTo(a.fill!, 9);
+    // The shifted copy is stored as float32, so its points come back within a
+    // float32 step of the originals. The curvature term reads each point's
+    // offset inside its cell, so the figures agree to that step, not to 1e-9.
+    expect(b.fill).toBeCloseTo(a.fill!, 5);
   });
 
   it('leaves a cloud without flags unchanged and reports the count as unknown', () => {
