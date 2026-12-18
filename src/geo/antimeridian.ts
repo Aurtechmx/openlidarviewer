@@ -252,13 +252,13 @@ export function splitPolarRing(ring: readonly LonLatZ[], pole: Pole): LonLatZ[][
     const ahead = onSide(e.side).filter((j) => (north ? key(nodes[j], e) > 0 : key(nodes[j], e) < 0));
     let next: number | undefined;
     if (ahead.length > 0) {
-      next = ahead.reduce((a, b) => ((north ? key(nodes[b], nodes[a]) < 0 : key(nodes[b], nodes[a]) > 0) ? b : a));
+      next = ahead.reduce((a, b) => ((north ? key(nodes[b], nodes[a]) < 0 : key(nodes[b], nodes[a]) > 0) ? b : a), ahead[0]);
     } else {
       if (pole !== (north ? 1 : -1)) return null;
       part.push([e.side, 90 * pole, e.q[2]], [-e.side, 90 * pole, e.q[2]]);
       const other = onSide(-e.side);
       if (other.length === 0) return null;
-      next = other.reduce((a, b) => ((north ? key(nodes[b], nodes[a]) > 0 : key(nodes[b], nodes[a]) < 0) ? b : a));
+      next = other.reduce((a, b) => ((north ? key(nodes[b], nodes[a]) > 0 : key(nodes[b], nodes[a]) < 0) ? b : a), other[0]);
     }
     return nodes[next].exit ? null : next;
   };
