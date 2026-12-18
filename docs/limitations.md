@@ -288,9 +288,11 @@ Reproject it with PROJ, GDAL or PDAL using NADCON or NTv2 grids.
 
 The contour GeoJSON and the measurement GeoJSON and KML split a line that
 crosses the 180° meridian into parts at ±180°, with the end points there
-interpolated. An area or volume that crosses it is written with no geometry,
-because splitting its ring adds vertices the measurement never had; measure
-each side of the meridian separately. A measurement that collapses to one
+interpolated. An area or volume that crosses it is split into polygons at
+±180° (a MultiPolygon, or in KML a MultiGeometry of Polygons), with the
+vertices there interpolated along the boundary; the measured area and volume
+are unchanged. An area whose boundary encircles a pole or spans 360° of
+longitude is written with no geometry. A measurement that collapses to one
 position when rounded is also written with no geometry.
 
 OLV has no geoid model. The measurement GeoJSON writes 3D positions only for

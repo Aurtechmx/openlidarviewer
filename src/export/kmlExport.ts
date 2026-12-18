@@ -46,7 +46,8 @@ import {
   signedLonLatRingArea,
   crossesAntimeridian,
   antimeridianLineParts,
-  ANTIMERIDIAN_WITHHELD,
+  antimeridianRingParts,
+  ANTIMERIDIAN_RING_SPLIT_NOTE,
   ANTIMERIDIAN_SPLIT_NOTE,
   RING_NOT_SIMPLE_WITHHELD,
   ringCrossingWithheld,
@@ -486,6 +487,36 @@ function kmlLineParts(m: Measurement, input: KmlExportInput, withAltitude: boole
 }
 
 /**
+ * An area's ring split at the 180° meridian into counterclockwise polygons,
+ * the GeoJSON writer's rule (see antimeridianRingParts), or why it is
+ * withheld. Altitude is kept only when it is written.
+ */
+function kmlRingParts(m: Measurement, input: KmlExportInput, withAltitude: boolean): { parts: number[][][]; decimals: number } | { withheld: string } {
+  const crossing = ringCrossingWithheld(m, input.up, input.unitToMetres, input.verticalUnitToMetres);
+  if (crossing) return { withheld: crossing };
+  return antimeridianRingParts(m.points.map((p) => input.toLonLat(p)), (q, d) => {
+    const r = [Number(fmtDeg(q[0], d)), Number(fmtDeg(q[1], d))];
+    return withAltitude ? [...r, q[2]] : r;
+  });
+}
+
+/** A <Polygon> with one outer ring, its altitude mode on the Polygon and on the ring. */
+function polygonXml(coordinates: string, mode: string): string {
+  return [
+    '<Polygon>',
+    // On the Polygon, where KML readers look for it, and on the ring as well.
+    `<altitudeMode>${mode}</altitudeMode>`,
+    '<outerBoundaryIs>',
+    '<LinearRing>',
+    `<altitudeMode>${mode}</altitudeMode>`,
+    `<coordinates>${coordinates}</coordinates>`,
+    '</LinearRing>',
+    '</outerBoundaryIs>',
+    '</Polygon>',
+  ].join('');
+}
+
+/**
  * The ring's vertices in counterclockwise order on the written map
  * coordinates. KML readers fill a polygon's front face from counterclockwise
  * order, and the GeoJSON export of the same parcel is already counterclockwise.
@@ -559,30 +590,32 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
   // Across ±180° the written degrees are not a plane and a reader joins the
   // ends the long way round the Earth, in either altitude mode. The same
   // edge test as the GeoJSON writer, on the coordinates as written here. A
-  // line is split at 180° into parts; an area draws no shape.
-  const crossing = m.points.length >= (isAreaKind(m.kind) ? 3 : 2)
-    && crossesAntimeridian(isAreaKind(m.kind) ? 'Polygon' : 'LineString', writtenPlan(m.points, input));
-  const split = crossing && !isAreaKind(m.kind) ? kmlLineParts(m, input, withAltitude) : null;
+  // line or an area is split at 180° into parts.
+  const area = isAreaKind(m.kind);
+  const crossing = m.points.length >= (area ? 3 : 2)
+    && crossesAntimeridian(area ? 'Polygon' : 'LineString', writtenPlan(m.points, input));
+  const split: { parts: number[][][]; decimals?: number } | { withheld: string } | null = !crossing ? null
+    : area ? kmlRingParts(m, input, withAltitude) : kmlLineParts(m, input, withAltitude);
   let flat: string | null;
   if (split) flat = 'withheld' in split ? split.withheld : null;
-  else if (crossing) flat = ANTIMERIDIAN_WITHHELD;
   else flat = withAltitude ? null : kmlCollapse(m, input);
-  const ringPlan = !flat && isAreaKind(m.kind) && m.points.length >= 3 ? kmlRing(m, input) : null;
+  const ringPlan = !flat && !split && area && m.points.length >= 3 ? kmlRing(m, input) : null;
   const collapsed = flat ?? (ringPlan && 'withheld' in ringPlan ? ringPlan.withheld : null);
-  const decimals = ringPlan && 'decimals' in ringPlan ? ringPlan.decimals : 8;
   const parts = split && 'parts' in split ? split.parts : null;
-  const note = collapsed ?? (parts && parts.length > 1 ? ANTIMERIDIAN_SPLIT_NOTE : null);
+  const decimals = ringPlan && 'decimals' in ringPlan ? ringPlan.decimals : (split && 'parts' in split && split.decimals) || 8;
+  const note = collapsed ?? (parts && parts.length > 1 ? (area ? ANTIMERIDIAN_RING_SPLIT_NOTE : ANTIMERIDIAN_SPLIT_NOTE) : null);
   const desc = description(note ? [...lines, note] : lines);
   if (collapsed) return ['<Placemark>', `<name>${esc(m.name)}</name>`, desc, '</Placemark>'].join('');
   if (parts) {
-    const lineStrings = parts.map((part) => [
-      '<LineString>',
-      `<altitudeMode>${altMode(input).mode}</altitudeMode>`,
-      `<coordinates>${part.map((q) => coord([q[0], q[1], q[2] ?? 0], withAltitude)).join(' ')}</coordinates>`,
-      '</LineString>',
-    ].join(''));
-    const geometry = lineStrings.length > 1 ? ['<MultiGeometry>', ...lineStrings, '</MultiGeometry>'] : lineStrings;
-    return ['<Placemark>', `<name>${esc(m.name)}</name>`, desc, ...geometry, '</Placemark>'].join('');
+    const mode = altMode(input).mode;
+    const shapes = parts.map((part) => {
+      const coordinates = part.map((q) => coord([q[0], q[1], q[2] ?? 0], withAltitude, decimals)).join(' ');
+      return area
+        ? polygonXml(coordinates, mode)
+        : `<LineString><altitudeMode>${mode}</altitudeMode><coordinates>${coordinates}</coordinates></LineString>`;
+    });
+    const geometry = shapes.length > 1 ? ['<MultiGeometry>', ...shapes, '</MultiGeometry>'] : shapes;
+    return ['<Placemark>', `<name>${esc(m.name)}</name>`, desc, ...(area ? [POLYGON_STYLE_URL] : []), ...geometry, '</Placemark>'].join('');
   }
 
   if (isAreaKind(m.kind)) {
@@ -598,16 +631,7 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
       `<name>${esc(m.name)}</name>`,
       desc,
       POLYGON_STYLE_URL,
-      '<Polygon>',
-      // On the Polygon, where KML readers look for it, and on the ring as well.
-      `<altitudeMode>${altMode(input).mode}</altitudeMode>`,
-      '<outerBoundaryIs>',
-      '<LinearRing>',
-      `<altitudeMode>${altMode(input).mode}</altitudeMode>`,
-      `<coordinates>${coordsOf(ring, input.toLonLat, withAltitude, decimals)}</coordinates>`,
-      '</LinearRing>',
-      '</outerBoundaryIs>',
-      '</Polygon>',
+      polygonXml(coordsOf(ring, input.toLonLat, withAltitude, decimals), altMode(input).mode),
       '</Placemark>',
     ].join('');
   }

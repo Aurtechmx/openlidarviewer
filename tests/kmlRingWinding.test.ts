@@ -110,13 +110,22 @@ describe('site KML across the 180° meridian', () => {
   it.each([
     ['field drawn counterclockwise', parcel('field', FIELD)],
     ['field drawn clockwise', parcel('field', FIELD.slice().reverse())],
-  ])('%s: the placemark keeps its name and description and draws no shape', (_k, m) => {
+  ])('%s: the placemark draws two counterclockwise rings split at 180°', (_k, m) => {
     for (const over of [{}, { verticalDatum: 'EPSG:5773' }]) {
-      const [p] = placemarks(geoKml([m], over));
+      const kml = geoKml([m], over);
+      const [p] = placemarks(kml);
       expect(p.name).toBe('field');
-      expect(p.drawn).toBe(false);
-      expect(p.text).toContain('<description>');
+      expect(p.text).toContain('<MultiGeometry>');
       expect(p.text).toMatch(/crosses the 180° meridian/);
+      const rs = rings(kml);
+      expect(rs).toHaveLength(2);
+      for (const r of rs) {
+        expect(twiceArea(r)).toBeGreaterThan(0);
+        expect(r[0]).toEqual(r[r.length - 1]);
+      }
+      expect(rs.flatMap(corners).sort()).toEqual([
+        '-179.99,10', '-179.99,10.01', '-180,10', '-180,10.01', '179.99,10', '179.99,10.01', '180,10', '180,10.01',
+      ]);
     }
   });
 

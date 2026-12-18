@@ -4,14 +4,13 @@
  * A line whose edge crosses ±180° is written as a MultiLineString split at the
  * meridian (RFC 7946 section 3.1.9) in the GeoJSON, and as a MultiGeometry of
  * LineStrings in the KML. The end points at ±180° are interpolated along the
- * short way; the measured values stay as measured. A polygon across the
- * meridian keeps null geometry and its reason.
+ * short way; the measured values stay as measured. Areas across the meridian
+ * are covered in measurementAntimeridianAreas.test.ts.
  */
 
 import { describe, it, expect } from 'vitest';
 import {
   measurementsToGeoJSON,
-  ANTIMERIDIAN_WITHHELD,
   type MeasurementExportContext,
   type GeoJsonLonLat,
 } from '../src/export/measurementExport';
@@ -118,17 +117,6 @@ describe('measurement GeoJSON: a line across the 180° meridian', () => {
     expect(f.geometry).toEqual({ type: 'LineString', coordinates: [[-180, 10], [-179.5, 10]] });
     expect(f.properties.geometry_withheld).toBeUndefined();
   });
-
-  it('a polygon across the meridian still has null geometry with the existing reason', () => {
-    const area: Measurement = {
-      id: 'a', kind: 'area', name: 'a', closed: true,
-      points: [[179.99, 10, 0], [-179.99, 10, 0], [-179.99, 10.01, 0], [179.99, 10.01, 0]],
-    };
-    const [f] = features([area]);
-    expect(f.geometry).toBeNull();
-    expect(f.properties.geometry_withheld).toBe(ANTIMERIDIAN_WITHHELD);
-    expect(f.properties.geometry_note).toBeUndefined();
-  });
 });
 
 describe('measurement KML: a line across the 180° meridian', () => {
@@ -152,15 +140,5 @@ describe('measurement KML: a line across the 180° meridian', () => {
   it('with absolute altitude, the end points at 180° carry interpolated altitudes', () => {
     const text = kml([line('t', [[179.5, 10, 100], [-179.5, 10, 200]])], { verticalDatum: 'EPSG:5773' });
     expect(lineStrings(text)).toEqual(['179.5,10,100 180,10,150', '-180,10,150 -179.5,10,200']);
-  });
-
-  it('a polygon across the meridian still draws no shape', () => {
-    const area: Measurement = {
-      id: 'a', kind: 'area', name: 'a', closed: true,
-      points: [[179.99, 10, 0], [-179.99, 10, 0], [-179.99, 10.01, 0], [179.99, 10.01, 0]],
-    };
-    const text = kml([area]);
-    expect(text).not.toMatch(/<(Polygon|LineString|MultiGeometry)>/);
-    expect(text).toMatch(/crosses the 180° meridian/);
   });
 });
