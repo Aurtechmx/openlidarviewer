@@ -13,7 +13,8 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { runRenderFrame } from '../src/render/renderLoop';
+import { frameStatsOf, runRenderFrame } from '../src/render/renderLoop';
+import { estimateGpuBytes } from '../src/render/streaming/streamingBudget';
 import type { RenderLoopHost } from '../src/render/renderLoop';
 import type { PointInfo } from '../src/render/pointInfo';
 
@@ -468,5 +469,45 @@ describe('runRenderFrame — frame budget governor (`?governor=on`)', () => {
     const host = makeHost({ edlEnabled: () => true, cameraActivityUntilMs: () => 0 });
     runRenderFrame(host);
     expect(host.renderEdl).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('frameStatsOf', () => {
+  const bare = { getAttribute: () => undefined };
+  const base = { frameTimes: new Float64Array(60), frameCount: 0, clouds: [], streaming: null, renderInfo: {}, bufferWidthPx: 800, bufferHeightPx: 600 };
+
+  it('reports zeroed counters before the first frame is timed', () => {
+    expect(frameStatsOf(base)).toEqual({ fps: 0, frameMs: 0, drawCalls: 0, displayedPoints: 0, totalPoints: 0, gpuBytesEstimate: 0, bufferWidthPx: 800, bufferHeightPx: 600 });
+  });
+
+  it('averages the filled frame times and counts hidden layers in the total only', () => {
+    const s = frameStatsOf({
+      ...base,
+      frameTimes: Float64Array.from([10, 30, 999]),
+      frameCount: 2,
+      clouds: [
+        { cloud: { pointCount: 100 }, mesh: { visible: true, geometry: bare } },
+        { cloud: { pointCount: 50 }, mesh: { visible: false, geometry: bare } },
+      ],
+      renderInfo: { render: { calls: 7 } },
+    });
+    expect(s.frameMs).toBe(20);
+    expect(s.fps).toBe(50);
+    expect(s.drawCalls).toBe(7);
+    expect(s.displayedPoints).toBe(100);
+    expect(s.totalPoints).toBe(150);
+    expect(s.gpuBytesEstimate).toBe(estimateGpuBytes(100));
+  });
+
+  it('folds in the streaming layer and prefers the WebGPU draw counter', () => {
+    const s = frameStatsOf({
+      ...base,
+      streaming: { cloud: { residentPointCount: 40, sourcePointCount: null }, uploadedAttributes: { classification: true, intensity: false } },
+      renderInfo: { render: { calls: 1, drawCalls: 3 } },
+    });
+    expect(s.displayedPoints).toBe(40);
+    expect(s.totalPoints).toBe(40);
+    expect(s.gpuBytesEstimate).toBe(estimateGpuBytes(40, { classification: true, intensity: false }));
+    expect(s.drawCalls).toBe(3);
   });
 });

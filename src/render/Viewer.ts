@@ -80,7 +80,7 @@ import type { ColorMode, CoverageColorGrid } from './colorModes';
 import { computeSharedElevationRange, applyElevationColors, colorOptsForMode, upAxisOf } from './projectElevationScale';
 import { type ActiveColorbar } from './activeColorbar';
 import type { NoDataCapture, SizedCapture, SnapshotHost, SnapshotOptions } from './snapshot';
-import { runRenderFrame, feedFrameMs, governDpr, governPoints, type RenderLoopHost } from './renderLoop';
+import { runRenderFrame, feedFrameMs, frameStatsOf, governDpr, governPoints, type FrameStats, type RenderLoopHost } from './renderLoop';
 import { type BoxBounds, type ClipBox, type ClipLayerCount, type VerticalExtent, ClipBoxGpu, ClipOutline, FilterFolds, clipFrameBounds, clipKeepsPoint, clipPickAccept, countKept, streamingClipBounds, verticalExtentOf } from './clip/clipGpu';
 import { edlDefaultEnabled, EDL_DEFAULTS } from './edl';
 import { angularVelocity } from './angularVelocity';
@@ -256,7 +256,7 @@ import { buildPointGeometry, buildPointOpacityNode } from './pointMeshGeometry';
 import type { StreamingScheduler } from './streaming/StreamingScheduler';
 import { buildResidentSnapshot, snapshotValidity, streamedMetadata } from './streaming/residentSnapshot';
 import type { StreamingSource, StreamingSourceKind } from './streaming/StreamingSource';
-import { streamingBudgets, estimateGpuBytes, uploadedAttributesOf } from './streaming/streamingBudget';
+import { streamingBudgets } from './streaming/streamingBudget';
 import type { StreamingQuality } from './streaming/streamingBudget';
 import type { StreamingBenchmark } from './streaming/streamingBenchmark';
 // The session assembly (renderer/scheduler/commit construction + callback
@@ -387,29 +387,8 @@ export type ToolMode =
 // here so existing importers keep resolving it from the Viewer module.
 export type { SnapshotOptions } from './snapshot';
 
-/**
- * A lightweight rendering-performance sample, surfaced by {@link Viewer.frameStats}
- * for the `?debug=1` overlay. Reading it allocates only the returned object —
- * no per-frame cost — so the overlay can poll it on a throttled cadence.
- */
-export interface FrameStats {
-  /** Frames per second, derived from the rolling-average frame time. */
-  fps: number;
-  /** Rolling-average frame time, in milliseconds. */
-  frameMs: number;
-  /** GPU draw calls recorded for the last rendered frame. */
-  drawCalls: number;
-  /** Points uploaded to the GPU across the visible clouds. */
-  displayedPoints: number;
-  /** Points across every loaded cloud, visible or not. */
-  totalPoints: number;
-  /** Rough GPU memory held by the visible clouds' instance attributes, in bytes. */
-  gpuBytesEstimate: number;
-  /** Backing-store width in device pixels. */
-  bufferWidthPx: number;
-  /** Backing-store height in device pixels. */
-  bufferHeightPx: number;
-}
+// `FrameStats` and its sampler live in `renderLoop.ts`; re-exported for the debug overlay.
+export type { FrameStats } from './renderLoop';
 
 /** A built (but not yet mounted) instanced-quad point mesh and its handles. */
 export interface PointMeshHandle {
@@ -3985,57 +3964,18 @@ export class Viewer {
    * been timed.
    */
   frameStats(): FrameStats {
-    let sum = 0;
-    for (let i = 0; i < this._frameCount; i++) sum += this._frameTimes[i];
-    const frameMs = this._frameCount > 0 ? sum / this._frameCount : 0;
-
-    let displayedPoints = 0;
-    let totalPoints = 0;
-    // Per cloud, from the attributes that cloud actually uploaded. A fixed
-    // 24 B covered a position and a colour only, so a classified cloud was
-    // reported at three quarters of what it held and one with intensity too
-    // at exactly three quarters — the bug `pointAttributeLayout` was written
-    // to end, fixed on the streaming half and left standing here.
-    let gpuBytesEstimate = 0;
-    for (const { cloud, mesh } of this._clouds.values()) {
-      totalPoints += cloud.pointCount;
-      if (!mesh.visible) continue;
-      displayedPoints += cloud.pointCount;
-      gpuBytesEstimate += estimateGpuBytes(cloud.pointCount, uploadedAttributesOf(mesh.geometry));
-    }
-
-    // A streaming cloud renders through its own node meshes, not
-    // `this._clouds`, so without this fold the overlay reported 0 points
-    // while a COPC/EPT scan was clearly on screen. Resident = uploaded to
-    // the GPU right now; source = the whole remote file. The byte estimate
-    // uses the streaming layout's own per-point cost (estimateGpuBytes).
-    if (this._streaming) {
-      const resident = this._streaming.cloud.residentPointCount;
-      displayedPoints += resident;
-      totalPoints += this._streaming.cloud.sourcePointCount ?? resident;
-      gpuBytesEstimate += estimateGpuBytes(resident, this._streaming.renderer.uploadedAttributes);
-    }
-
-    // three.js names this counter `drawCalls` on the WebGPU backend and
-    // `calls` on WebGL 2 — read whichever the active backend populated.
-    const render = (this._renderer.info as {
-      render?: { calls?: number; drawCalls?: number };
-    }).render;
-    const drawCalls = render?.drawCalls ?? render?.calls ?? 0;
-
-    return {
-      fps: frameMs > 0 ? 1000 / frameMs : 0,
-      frameMs,
-      drawCalls,
-      displayedPoints,
-      totalPoints,
-      gpuBytesEstimate,
+    return frameStatsOf({
+      frameTimes: this._frameTimes,
+      frameCount: this._frameCount,
+      clouds: this._clouds.values(),
+      streaming: this._streaming ? { cloud: this._streaming.cloud, uploadedAttributes: this._streaming.renderer.uploadedAttributes } : null,
+      renderInfo: this._renderer.info,
       // Device pixels, so the continuity history can be costed against the
       // store actually allocated rather than the CSS size, which understates a
       // doubled ratio fourfold.
       bufferWidthPx: this._renderer.domElement.width,
       bufferHeightPx: this._renderer.domElement.height,
-    };
+    });
   }
   /**
    * Render one frame and capture it as a PNG `Blob`.
