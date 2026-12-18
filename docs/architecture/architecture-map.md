@@ -97,6 +97,12 @@ three.js or the DOM. The monolith keeps a thin delegate that binds its state.
 | Colour legend and scalar ranges | Viewer | `src/render/colorLegend.ts` | `tests/viewerActiveColorbar.test.ts` |
 | Snapshot capture | Viewer | `src/render/snapshot.ts` | `tests/snapshot.test.ts` |
 | Streaming session assembly (`buildStreamingSession`) | Viewer | `src/render/streaming/streamingAttach.ts` | `tests/streamingAttach.test.ts` |
+| Streaming debug sample and benchmark ticks | main | `src/app/streamingTelemetry.ts` | `tests/streamingTelemetry.test.ts` |
+| Legend class scope and its stamp | main | `src/app/legendClassScope.ts` | `tests/legendClassScope.test.ts` |
+| Scan Story inputs and the Project card facts | main | `src/app/scanSummaryFacts.ts` | `tests/storyTruncatedRunBasis.test.ts` |
+| Terrain gather (`gatherTerrainScene`) | Viewer | `src/render/terrainGather.ts` | `tests/combinedGroundProducer.test.ts` |
+| Pick point info | Viewer | `src/render/pickPointInfo.ts` | `tests/pickPointInfo.test.ts` |
+| Frame stats (`frameStatsOf`) | Viewer | `src/render/renderLoop.ts` | `tests/renderLoop.test.ts` |
 
 Notes on the boundaries:
 
@@ -124,7 +130,10 @@ Moved for locality rather than testability: the panel column's layout chrome
 (measure-bar and dock clearance, the rail collapse, panel wheel containment)
 is in `src/ui/panelChrome.ts`, beside the panels. The reference plane's toggle
 is `src/ui/referencePlaneSection.ts`; its overlay, controller and settings
-panel load together from `src/app/workplaneMount.ts` on first use.
+panel load together from `src/app/workplaneMount.ts` on first use. The lazy chunk
+warms are in `src/app/chunkPrewarm.ts`. The point mesh geometry and its
+opacity nodes are in `src/render/pointMeshGeometry.ts`, and the Viewer's
+public data shapes in `src/render/viewerTypes.ts`.
 
 ### Checked and not extracted
 
