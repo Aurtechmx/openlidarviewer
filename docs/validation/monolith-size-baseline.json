@@ -1,7 +1,7 @@
 {
   "files": {
     "src/main.ts": {
-      "lines": 4027,
+      "lines": 3918,
       "goal": 2500
     },
     "src/render/Viewer.ts": {

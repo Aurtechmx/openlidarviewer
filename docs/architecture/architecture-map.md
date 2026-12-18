@@ -30,7 +30,7 @@ from the tree and fails when a cell drifts.
 | Export / report | `src/export`, `src/report`, `src/convert` | ~32k | Studio exporters, PDF/report builders, batch conversion. |
 | Application services | `src/app` | ~48k | Composition root and the services that own shared state. |
 | UI | `src/ui` | ~60k | Panels, Inspector, Studio surfaces, onboarding. |
-| Shell | `src/main.ts` | 4,027 | Wiring. |
+| Shell | `src/main.ts` | 3,918 | Wiring. |
 
 ## Composition root
 
@@ -136,7 +136,7 @@ panel load together from `src/app/workplaneMount.ts` on first use.
   `applyPolygonReclassify`) is extracted and tested. What remains on the
   Viewer is a thin GPU-upload wrapper.
 
-`src/main.ts` (4,027): `buildActionRegistry` is a thin assembler in `src/app/actionDefinitions.ts` over
+`src/main.ts` (3,918): `buildActionRegistry` is a thin assembler in `src/app/actionDefinitions.ts` over
 seven contributors in `src/app/actions/` (camera, view, tools, analysis, export,
 workflow, help), each taking only the collaborators its actions use; the shell
 builds the registry on the first palette, sheet or Dataset Story use from a lazy
