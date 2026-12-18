@@ -3,8 +3,8 @@
 ## Reporting a vulnerability
 
 If you discover a security vulnerability in OpenLiDARViewer, please report it
-privately rather than opening a public issue. Email info@aurtech.mx
-with:
+privately rather than opening a public issue. Use "Report a vulnerability" on
+the repository's Security tab, or email info@aurtech.mx, with:
 
 - a description of the issue,
 - steps to reproduce it, and
@@ -16,10 +16,7 @@ report affects data a user already exported, the fix is published with an
 erratum describing what changed and how to tell whether your own output was
 affected.
 
-Email is the only private reporting channel. GitHub's private vulnerability
-reporting is not enabled on this repository, so there is no "Report a
-vulnerability" button to use; please do not file the details as a public issue
-or discussion.
+Please do not file the details as a public issue or discussion.
 
 ## Verifying what you received
 
