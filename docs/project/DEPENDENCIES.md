@@ -83,7 +83,7 @@ tooling and none reaches the deploy archive.
 
 | Package | Resolved | Reason |
 |---|---|---|
-| vite (under vitepress) | 6.4.5 | dev-server path traversal, `server.fs.deny` bypass, launch-editor NTLM disclosure; also brings esbuild 0.25.12, fixing dev-server permissive CORS |
+| vite (under vitepress) | 6.4.6 | GHSA-p4f5-76q4-ffq7, remote code execution through a dev server exposed to the network; dev-server path traversal, `server.fs.deny` bypass, launch-editor NTLM disclosure; also brings esbuild 0.25.12, fixing dev-server permissive CORS |
 | zod (under mutation-server-protocol) | 4.6.7 | memory exhaustion validating oversized constrained collections |
 | qs | 6.17.1 | `qs.stringify` denial of service; array-limit bypass and `isBuffer` denial of service |
 | brace-expansion (under minimatch 3) | 1.1.21 | CVE-2026-13149, exponential-time expansion; GHSA-mh99-v99m-4gvg, unbounded expansion |

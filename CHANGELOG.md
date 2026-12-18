@@ -115,6 +115,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 - An export of a streamed scan names each channel it leaves out because not every loaded chunk carries it, such as GPS time or colour, in the export report and in the file.
 - A Light or Dark profile sheet whose corridor holds more than 400,000 returns states the drawn and accepted counts.
 - Save session leaves out an analysis history above 4 MB, which a session does not reopen, and the saved notice says so and names the scan.
+- Development dependencies vite 6.4.6 under vitepress, which fixes GHSA-p4f5-76q4-ffq7, remote code execution through a dev server exposed to the network, and semver 7.8.6, which fixes a regular-expression denial of service in range parsing. Neither is in the deploy archive, and `npm audit` over the full tree reports 0 vulnerabilities.
 
 ## [0.7.3-alpha.1] - 2026-12-14
 
