@@ -38,8 +38,8 @@ export const LAZ_POINT_FORMATS: readonly number[] = [0, 1, 2, 3, 6, 7, 8];
 
 const VLR_HEADER_SIZE = 54;
 const COMPRESSED_BIT = 0x80;
-/** The LASzip VLR's description, as PDAL writes it. */
-const LASZIP_DESCRIPTION = 'http://laszip.org';
+/** The LASzip VLR's description. Readers identify the VLR by user ID and record ID, not by this text. */
+const LASZIP_DESCRIPTION = 'LASzip compression';
 
 /** Refusal for bytes that are not a LAS file the writers produce. */
 export class LazWriteError extends Error {
