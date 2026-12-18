@@ -257,6 +257,7 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
       c.coregistered ? null : el('p', { text: 'The scans were not co-registered before the comparison.' }),
       ...(c.surveyOrder?.lines ?? []).map((l) => el('p', { text: l, ...(c.surveyOrder?.status === 'reversed' && l.startsWith('Survey order:') ? { className: 'olv-review-bad' } : {}) })),
       ...(c.stableGround?.lines ?? []).map((l) => el('p', { text: l })),
+      ...(c.verticalCorrection?.lines ?? []).map((l) => el('p', { text: l })),
       ...c.notes.map((n) => el('p', { className: 'olv-review-basis', text: n })),
       failed.has(c.changeMap.path) ? null : el('figure', { className: 'olv-review-figure' }, [image(c.changeMap.path, 'Change map'), el('figcaption', { text: 'Change map, north up' })]),
       el('ul', { className: 'olv-review-legend' }, c.changeMap.legend.map((l) => {

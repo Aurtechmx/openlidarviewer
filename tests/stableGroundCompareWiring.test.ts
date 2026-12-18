@@ -36,6 +36,7 @@ async function compare(clip: StableClip | null, offset: readonly [number, number
     beginCompareRun: () => ({ ok: true, current: () => true, beforeId: 'a', afterId: 'b' }),
     setDifferenceAvailable: (on: boolean) => void offered.push(on),
     setCompareResult: (lines: readonly string[]) => void results.push([...lines]),
+    setStableOffsetOption: () => {},
     compareDifference: { begin: () => {}, hold: (h: Held) => { held = h; } },
   };
   compareLoadedLayers({

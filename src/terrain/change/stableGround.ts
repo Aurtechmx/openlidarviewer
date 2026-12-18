@@ -8,11 +8,17 @@
  * (a Keep-inside clip box) and states the median, NMAD and mean difference
  * there, set against the comparison's level of detection.
  *
- * Diagnostic only. Nothing here changes the comparison: no offset is
- * subtracted, and the totals, classes, threshold and uncertainty terms are
- * read, never written. The area is the user's claim that the ground there did
- * not change; the figures describe the difference over ground marked stable,
- * not a measured bias.
+ * The check itself changes nothing: the totals, classes, threshold and
+ * uncertainty terms are read, never written. The area is the user's claim that
+ * the ground there did not change; the figures describe the difference over
+ * ground marked stable, not a measured bias.
+ *
+ * Correction (opt-in): {@link applyStableGroundOffset} returns a second
+ * comparison with the median subtracted from every compared cell, its classes
+ * and totals recomputed by the change core's own rules. The level of detection
+ * keeps its own terms: the NMAD over the stable cells is not an independent
+ * estimate of registration uncertainty, so it enters neither the threshold nor
+ * the registration term. The comparison as computed is left as it was.
  *
  * Cells: the comparison's difference grid is NaN wherever an epoch has no
  * measured height (missing or interpolated cells), and the epochs reach it
@@ -29,6 +35,8 @@
  */
 
 import type { EpochComparison } from './compareDtms';
+import { reclassifyChange } from './changeDetection';
+import type { VerticalCorrection } from './propagatedLod';
 
 /** Fewest cells measured in both epochs inside the area before figures are given. */
 export const STABLE_GROUND_MIN_CELLS = 30;
@@ -146,8 +154,15 @@ export const STABLE_GROUND_DIAGNOSTIC =
 export const STABLE_GROUND_OFFSET_TEXT =
   'A vertical offset of this size over ground marked stable suggests a datum difference or sensor bias, which would show as change everywhere.';
 
-/** The check as plain lines, for the compare panel, the metadata file and the package. */
-export function stableGroundLines(check: StableGroundCheck, unit: StableGroundUnit = METRE_UNIT): string[] {
+/** The check's last line when its median was removed from the comparison. */
+export const STABLE_GROUND_APPLIED =
+  'The median above was removed from the comparison as a vertical offset; the figures of the check are from the difference before the removal.';
+
+/**
+ * The check as plain lines, for the compare panel, the metadata file and the
+ * package. `applied`: the user removed the median from the comparison.
+ */
+export function stableGroundLines(check: StableGroundCheck, unit: StableGroundUnit = METRE_UNIT, opts: { readonly applied?: boolean } = {}): string[] {
   const k = unit.metresPerUnit > 0 && Number.isFinite(unit.metresPerUnit) ? unit.metresPerUnit : 1;
   const fixed = (m: number): string => (m / k).toFixed(3);
   const signed = (m: number): string => {
@@ -168,9 +183,33 @@ export function stableGroundLines(check: StableGroundCheck, unit: StableGroundUn
     check.beyondLevelOfDetection
       ? `The median is beyond the ${fixed(check.levelOfDetectionM)} ${u} level of detection. ${STABLE_GROUND_OFFSET_TEXT}`
       : `The median is within the ${fixed(check.levelOfDetectionM)} ${u} level of detection.`,
-    STABLE_GROUND_DIAGNOSTIC,
+    opts.applied ? STABLE_GROUND_APPLIED : STABLE_GROUND_DIAGNOSTIC,
   ];
   return lines;
+}
+
+/**
+ * The comparison with the stable-ground median removed, or null when the
+ * check gave no figures (fewer than {@link STABLE_GROUND_MIN_CELLS} cells, or
+ * the comparison withholds its differences). The median is subtracted from
+ * every compared cell; classes and totals are recomputed against the same
+ * level of detection. `horizontalUnitToMetres` is the factor the comparison
+ * was computed with, for the cell area.
+ */
+export function applyStableGroundOffset(
+  cmp: EpochComparison,
+  check: StableGroundCheck,
+  opts: { readonly horizontalUnitToMetres?: number },
+): EpochComparison | null {
+  if (check.status !== 'figures' || cmp.verticalCorrection) return null;
+  const result = reclassifyChange(cmp.result, {
+    offsetM: check.medianM,
+    levelOfDetectionM: cmp.levelOfDetectionM,
+    horizontalUnitToMetres: opts.horizontalUnitToMetres,
+  });
+  const { minX, minY, maxX, maxY } = check.area;
+  const verticalCorrection: VerticalCorrection = { method: 'stable-ground-median', offsetM: check.medianM, cells: check.cells, area: { minX, minY, maxX, maxY } };
+  return { ...cmp, result, verticalCorrection };
 }
 
 /** The parts of a clip box this check reads. */

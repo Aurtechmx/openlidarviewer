@@ -817,6 +817,8 @@ export class Inspector {
   private readonly _compareRuns = new CompareRunGuard<unknown>();
   private _compareResult: HTMLElement | null = null;
   private _diffBtn: HTMLButtonElement | null = null;
+  /** "Remove the stable-ground offset": shown only when the stable-ground check gave figures. */
+  private _stableOffsetRow: HTMLElement | null = null;
   // ── Rendering controls ──
   private readonly _pointSizeSlider: HTMLInputElement;
   private readonly _pointSizeValue: HTMLElement;
@@ -1871,7 +1873,28 @@ export class Inspector {
     this._diffBtn = diff;
     this._comparePicker = createComparePairPicker();
     this._comparePicker.onChange(() => this.compareDifference.dropStale());
-    this._layersSection.append(this._comparePicker.element, btn, result, diff);
+    this._stableOffsetRow = el('label', {
+      className: 'olv-project-scale-row olv-hidden',
+      title: 'Subtract the median difference over the Keep-inside box from every compared cell and recompute the result. Off shows the comparison as computed.',
+    });
+    this._layersSection.append(this._comparePicker.element, btn, this._stableOffsetRow, result, diff);
+  }
+
+  /**
+   * Offer "Remove the stable-ground offset" for the shown comparison, checked
+   * when applied; null hides it.
+   */
+  setStableOffsetOption(option: { readonly label: string; readonly applied: boolean; readonly onChange: (applied: boolean) => void } | null): void {
+    this._ensureCompareUi();
+    const row = this._stableOffsetRow;
+    if (!row) return;
+    row.classList.toggle('olv-hidden', option === null);
+    if (!option) { row.replaceChildren(); return; }
+    const box = el('input', { type: 'checkbox' }) as HTMLInputElement;
+    box.checked = option.applied;
+    box.setAttribute('aria-label', 'Remove the stable-ground offset');
+    box.addEventListener('change', () => option.onChange(box.checked));
+    row.replaceChildren(box, el('span', { text: option.label }));
   }
 
   /** Show the "Compare elevation" action when two or more layers are loaded. */
@@ -1881,6 +1904,7 @@ export class Inspector {
     if (!on) {
       if (this._compareResult) this._compareResult.style.display = 'none';
       if (this._diffBtn) this._diffBtn.style.display = 'none';
+      this.setStableOffsetOption(null);
     }
   }
 
@@ -1905,7 +1929,7 @@ export class Inspector {
       selection: () => this._comparePicker?.selection() ?? { before: null, after: null },
       setDifferenceAvailable: (on) => this.setDifferenceAvailable(on),
       setCompareResult: (lines) => this.setCompareResult(lines),
-      retireRun: () => this._compareRuns.invalidate(),
+      retireRun: () => { this._compareRuns.invalidate(); this.setStableOffsetOption(null); },
     });
     return this._compareDifference;
   }
@@ -1917,6 +1941,7 @@ export class Inspector {
    */
   beginCompareRun(ids: readonly string[], lookup: (id: string) => unknown): CompareRunStart {
     const selection = this._comparePicker?.selection() ?? { before: null, after: null };
+    this.setStableOffsetOption(null);
     return beginCompareRun(this._compareRuns, ids, selection, lookup, () => this.setCompareResult([]));
   }
 

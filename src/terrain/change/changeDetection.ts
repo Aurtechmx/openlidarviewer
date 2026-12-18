@@ -132,6 +132,111 @@ export interface ChangeResult {
 export const DEFAULT_LOD_M = 0.1;
 
 /**
+ * Per-cell classification and the totals over one difference grid. Shared by
+ * {@link detectChange} and {@link reclassifyChange}, so a corrected grid is
+ * classified and summed by the same rules as the original.
+ */
+class ChangeTally {
+  private comparable = 0;
+  private gained = 0;
+  private lost = 0;
+  // Compensated: a large grid sums hundreds of thousands of cell volumes, and a
+  // naive running total loses low-order bits in proportion to how far the
+  // accumulator has drifted from the addend. That also makes the result depend
+  // on traversal order, which two runs over the same data should not. The
+  // hold-out aggregates are compensated for the same reason.
+  private readonly gainAcc = new NeumaierSum();
+  private readonly lossAcc = new NeumaierSum();
+  private readonly rawNetAcc = new NeumaierSum();
+  private readonly absAcc = new NeumaierSum();
+  private maxGainM = 0;
+  private maxLossM = 0;
+
+  private readonly diff: Float32Array;
+  private readonly classes: Int8Array;
+  private readonly lod: number;
+  private readonly cellArea: number;
+
+  constructor(diff: Float32Array, classes: Int8Array, lod: number, cellArea: number) {
+    this.diff = diff;
+    this.classes = classes;
+    this.lod = lod;
+    this.cellArea = cellArea;
+  }
+
+  /** A cell empty in either epoch: incomparable, never 0. */
+  empty(oi: number): void {
+    this.diff[oi] = Number.NaN;
+    this.classes[oi] = 0;
+  }
+
+  /** A comparable cell with difference `d` (metres). */
+  add(oi: number, d: number): void {
+    const { lod, cellArea } = this;
+    this.diff[oi] = d;
+    this.comparable++;
+    this.absAcc.add(Math.abs(d));
+    if (d > this.maxGainM) this.maxGainM = d;
+    if (d < this.maxLossM) this.maxLossM = d;
+    // rawNetVolumeM3 integrates EVERY comparable cell, thresholded or not:
+    // the correct net estimator (Anderson, USGS pubs.usgs.gov/publication/70202166):
+    // uncorrelated sub-LoD noise of both signs is free to cancel here, unlike
+    // the thresholded gain/loss volumes below.
+    this.rawNetAcc.add(d * cellArea);
+    // Detectable (above-LoD) gain/loss volumes, correct for GROSS
+    // erosion/deposition, where thresholding out the noise floor stops
+    // sub-LoD jitter from inflating cut/fill in either direction.
+    if (d > lod) { this.classes[oi] = 1; this.gained++; this.gainAcc.add(d * cellArea); }
+    else if (d < -lod) { this.classes[oi] = -1; this.lost++; this.lossAcc.add(-d * cellArea); }
+    else this.classes[oi] = 0;
+  }
+
+  stats(cells: number): ChangeStats {
+    const { comparable, gained, lost } = this;
+    const gainVolumeM3 = this.gainAcc.total;
+    const lossVolumeM3 = this.lossAcc.total;
+    const rawNetVolumeM3 = this.rawNetAcc.total;
+    const absSum = this.absAcc.total;
+    const unchanged = comparable - gained - lost;
+    // With nothing comparable there is no estimate, and zero is the one value a
+    // reader will mistake for one. Every derived quantity below is NaN in that
+    // case, the same convention ValidationReport already uses for a statistic
+    // with no sample. The COUNTS stay 0 because they are genuinely zero counts:
+    // no cell gained, no cell was compared. The volumes and the means are not
+    // zero change; they are undefined because no comparison was possible.
+    const noSample = comparable === 0;
+    const perComparable = (total: number): number => (noSample ? Number.NaN : total / comparable);
+    const volume = (v: number): number => (noSample ? Number.NaN : v);
+    return {
+      cells,
+      comparable,
+      gained,
+      lost,
+      unchanged,
+      significantFraction: perComparable(gained + lost),
+      gainVolumeM3: volume(gainVolumeM3),
+      lossVolumeM3: volume(lossVolumeM3),
+      netVolumeM3: volume(gainVolumeM3 - lossVolumeM3),
+      rawNetVolumeM3: volume(rawNetVolumeM3),
+      detectableGainVolumeM3: volume(gainVolumeM3),
+      detectableLossVolumeM3: volume(lossVolumeM3),
+      detectableNetVolumeM3: volume(gainVolumeM3 - lossVolumeM3),
+      areaAboveLoDFraction: perComparable(gained + lost),
+      meanAbsChangeM: perComparable(absSum),
+      // The extremes were left at their initial 0 while every other figure went
+      // NaN, so an empty comparison reported a definite "largest gain 0.00 m".
+      maxGainM: volume(this.maxGainM),
+      maxLossM: volume(this.maxLossM),
+    };
+  }
+}
+
+/** Horizontal unit factor as {@link detectChange} reads it: 1 unless finite and positive. */
+function unitFactor(v: number | undefined): number {
+  return Number.isFinite(v) && (v as number) > 0 ? (v as number) : 1;
+}
+
+/**
  * Compare two DTM grids (epoch `a` = before, `b` = after). Both should be on the
  * same raster; when they are not, the comparison runs over the overlapping
  * top-left sub-rectangle and the result is flagged `aligned: false`.
@@ -168,9 +273,7 @@ export function detectChange(
   // CRS-unit → metres so cut/fill is m³ and the elevation difference is metres
   // (the LoD is in metres). `cellSizeM` is in the source CRS's units; for a
   // foot CRS, hM ≈ 0.3048 makes the cell area m² and vM scales Δz to metres.
-  const hM = Number.isFinite(options.horizontalUnitToMetres) && (options.horizontalUnitToMetres as number) > 0
-    ? (options.horizontalUnitToMetres as number)
-    : 1;
+  const hM = unitFactor(options.horizontalUnitToMetres);
   const vM = Number.isFinite(options.verticalUnitToMetres) && (options.verticalUnitToMetres as number) > 0
     ? (options.verticalUnitToMetres as number)
     : hM;
@@ -181,91 +284,53 @@ export function detectChange(
 
   const diff = new Float32Array(W * H);
   const classes = new Int8Array(W * H);
-
-  let comparable = 0;
-  let gained = 0;
-  let lost = 0;
-  // Compensated: a large grid sums hundreds of thousands of cell volumes, and a
-  // naive running total loses low-order bits in proportion to how far the
-  // accumulator has drifted from the addend. That also makes the result depend
-  // on traversal order, which two runs over the same data should not. The
-  // hold-out aggregates are compensated for the same reason.
-  const gainAcc = new NeumaierSum();
-  const lossAcc = new NeumaierSum();
-  const rawNetAcc = new NeumaierSum();
-  const absAcc = new NeumaierSum();
-  let maxGainM = 0;
-  let maxLossM = 0;
+  const tally = new ChangeTally(diff, classes, lod, cellArea);
 
   for (let y = 0; y < H; y++) {
     for (let x = 0; x < W; x++) {
       const av = a.values[y * a.width + x];
       const bv = b.values[y * b.width + x];
       const oi = y * W + x;
-      if (!Number.isFinite(av) || !Number.isFinite(bv)) {
-        diff[oi] = Number.NaN;
-        classes[oi] = 0;
-        continue;
-      }
-      const d = (bv - av) * vM; // elevation difference in metres
-      diff[oi] = d;
-      comparable++;
-      absAcc.add(Math.abs(d));
-      if (d > maxGainM) maxGainM = d;
-      if (d < maxLossM) maxLossM = d;
-      // rawNetVolumeM3 integrates EVERY comparable cell, thresholded or not —
-      // the correct net estimator (Anderson, USGS pubs.usgs.gov/publication/70202166):
-      // uncorrelated sub-LoD noise of both signs is free to cancel here, unlike
-      // the thresholded gain/loss volumes below.
-      rawNetAcc.add(d * cellArea);
-      // Detectable (above-LoD) gain/loss volumes — correct for GROSS
-      // erosion/deposition, where thresholding out the noise floor stops
-      // sub-LoD jitter from inflating cut/fill in either direction.
-      if (d > lod) { classes[oi] = 1; gained++; gainAcc.add(d * cellArea); }
-      else if (d < -lod) { classes[oi] = -1; lost++; lossAcc.add(-d * cellArea); }
-      else classes[oi] = 0;
+      if (!Number.isFinite(av) || !Number.isFinite(bv)) tally.empty(oi);
+      else tally.add(oi, (bv - av) * vM); // elevation difference in metres
     }
   }
-
-  const gainVolumeM3 = gainAcc.total;
-  const lossVolumeM3 = lossAcc.total;
-  const rawNetVolumeM3 = rawNetAcc.total;
-  const absSum = absAcc.total;
-  const unchanged = comparable - gained - lost;
-  // With nothing comparable there is no estimate, and zero is the one value a
-  // reader will mistake for one. Every derived quantity below is NaN in that
-  // case — the same convention ValidationReport already uses for a statistic
-  // with no sample. The COUNTS stay 0 because they are genuinely zero counts:
-  // no cell gained, no cell was compared. The volumes and the means are not
-  // zero change; they are undefined because no comparison was possible.
-  const noSample = comparable === 0;
-  const perComparable = (total: number): number => (noSample ? Number.NaN : total / comparable);
-  const volume = (v: number): number => (noSample ? Number.NaN : v);
-  const stats: ChangeStats = {
-    cells: W * H,
-    comparable,
-    gained,
-    lost,
-    unchanged,
-    significantFraction: perComparable(gained + lost),
-    gainVolumeM3: volume(gainVolumeM3),
-    lossVolumeM3: volume(lossVolumeM3),
-    netVolumeM3: volume(gainVolumeM3 - lossVolumeM3),
-    rawNetVolumeM3: volume(rawNetVolumeM3),
-    detectableGainVolumeM3: volume(gainVolumeM3),
-    detectableLossVolumeM3: volume(lossVolumeM3),
-    detectableNetVolumeM3: volume(gainVolumeM3 - lossVolumeM3),
-    areaAboveLoDFraction: perComparable(gained + lost),
-    meanAbsChangeM: perComparable(absSum),
-    // The extremes were left at their initial 0 while every other figure went
-    // NaN, so an empty comparison reported a definite "largest gain 0.00 m".
-    maxGainM: volume(maxGainM),
-    maxLossM: volume(maxLossM),
-  };
+  const stats = tally.stats(W * H);
+  const comparable = stats.comparable;
 
   if (comparable === 0) {
     warnings.push('No cells are populated in both epochs: nothing to compare.');
   }
 
   return { diff, classes, width: W, height: H, cellSizeM, stats, aligned, warnings };
+}
+
+/** Options for {@link reclassifyChange}. */
+export interface ReclassifyOptions {
+  /** Subtracted from every comparable cell's difference (metres). */
+  readonly offsetM: number;
+  /** The threshold to classify against (metres). */
+  readonly levelOfDetectionM: number;
+  /** Horizontal CRS unit to metres, for the cell area; the one {@link detectChange} was given. */
+  readonly horizontalUnitToMetres?: number;
+}
+
+/**
+ * The same comparison with `offsetM` subtracted from every comparable cell:
+ * a new difference grid, its classes and its totals, by the rules of
+ * {@link detectChange}. Incomparable cells stay NaN. The input is not changed.
+ */
+export function reclassifyChange(result: ChangeResult, options: ReclassifyOptions): ChangeResult {
+  const n = result.width * result.height;
+  const diff = new Float32Array(n);
+  const classes = new Int8Array(n);
+  const hM = unitFactor(options.horizontalUnitToMetres);
+  const cellArea = (result.cellSizeM * hM) * (result.cellSizeM * hM);
+  const tally = new ChangeTally(diff, classes, Math.max(0, options.levelOfDetectionM), cellArea);
+  for (let i = 0; i < n; i++) {
+    const v = result.diff[i];
+    if (Number.isFinite(v)) tally.add(i, v - options.offsetM);
+    else tally.empty(i);
+  }
+  return { ...result, diff, classes, stats: tally.stats(result.stats.cells) };
 }

@@ -552,6 +552,22 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     category: 'change',
     implementation: ['src/terrain/change/stableGround.ts'],
   },
+  'olv.change.stable-ground-correction': {
+    id: 'olv.change.stable-ground-correction',
+    version: 1,
+    name: 'Stable-ground vertical offset removal (opt-in)',
+    summary:
+      'When the stable-ground check gives figures (at least 30 cells measured in both epochs inside ' +
+      'a Keep-inside clip box) and the user turns on Remove the stable-ground offset, its median ' +
+      'difference (after minus before) is subtracted from every compared cell, and the classes, ' +
+      'volumes and totals are recomputed from the corrected grid by the change rules of ' +
+      'olv.change.dtm-difference. The level of detection keeps its own terms; the NMAD over the ' +
+      'stable cells is not used as registration uncertainty. Every output states the offset and ' +
+      'the cell count. Off by default; the comparison as computed stays available.',
+    citation: 'Höhle & Höhle (2009), doi:10.1016/j.isprsjprs.2009.02.003 (median as a robust estimate of a systematic offset)',
+    category: 'change',
+    implementation: ['src/terrain/change/stableGround.ts', 'src/terrain/change/changeDetection.ts'],
+  },
   'olv.render.draw-precision-bound': {
     id: 'olv.render.draw-precision-bound',
     version: 1,

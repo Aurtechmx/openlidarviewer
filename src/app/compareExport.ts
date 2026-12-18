@@ -15,6 +15,8 @@ import { distinctPrefixLength, fileBase, sha256Hex } from './comparePair';
 import { MAX_ENTRY_NAME_BYTES, safeEntryName } from '../export/safeText';
 import { epochUnitMismatchLines, prepareEpochFrames } from './epochFramePrep';
 import type { StableClip } from '../terrain/change/stableGround';
+import type { EpochComparison } from '../terrain/change/compareDtms';
+import type { VerticalCorrection } from '../terrain/change/propagatedLod';
 
 export { compareSuggestionAllowed } from './epochFramePrep';
 import {
@@ -150,6 +152,13 @@ export function refreshCompareRefusal(): void {
   r.inspector.setCompareResult(now ? [now] : []);
 }
 
+/** The text of the "Remove the stable-ground offset" control, with the offset and its cell count. */
+export function stableOffsetLabel(vc: VerticalCorrection): string {
+  const t = vc.offsetM.toFixed(3);
+  const signed = Number(t) === 0 ? (0).toFixed(3) : Number(t) > 0 ? `+${t}` : t;
+  return `Remove the stable-ground offset (${signed} m, ${vc.cells} stable cells)`;
+}
+
 export interface CompareRunDeps {
   readonly inspector: Inspector;
   readonly viewer: {
@@ -219,31 +228,55 @@ export function compareLoadedLayers({ inspector, viewer, crsService, digestOf }:
       const header = `${names.before.label} (before) → ${names.after.label} (after)`;
       // When each scan was recorded, from its point times: a pair picked the wrong way round is named, never swapped.
       const order = acquisitionOrder(a, b);
-      const resultLines = [header, ...acquisitionOrderLines(order), summarizeAlignment(alignment), summarizeRegistration(buildRegistrationArtifact(alignment, { targetId: ids[0], targetName: a.name, sourceId: ids[1], sourceName: b.name }, Date.now())), ...lines, ...summarizeChange(cmp, { registrationSigmaM: 0, horizontalUnitToMetres: frames.horizontalUnitToMetres }), ...(stableGround ? stableGroundLines(stableGround) : [])];
-      inspector.setCompareResult(resultLines);
-      // A georeferenced .asc of the signed difference, origin at the world-frame
-      // corner. Cell values are converted from metres to the source linear unit so
-      // they match the grid geometry (1 for a metre CRS: a byte-identical no-op).
-      // The whole co-registration verdict, not just a proven frame clash: see
-      // EpochComparison.coregistered for why the file is stricter than the panel.
-      if (!cmp.coregistered || cmp.result.stats.comparable === 0) {
-        // An all-NaN raster is not a difference; it was offered for download.
-        inspector.setDifferenceAvailable(false);
-        return;
-      }
-      // Two same-named scans the digests cannot tell apart give no attributable file.
-      if (!names.ok) { inspector.setDifferenceAvailable(false); inspector.setCompareResult([...resultLines, names.message]); return; }
+      const leadLines = [header, ...acquisitionOrderLines(order), summarizeAlignment(alignment), summarizeRegistration(buildRegistrationArtifact(alignment, { targetId: ids[0], targetName: a.name, sourceId: ids[1], sourceName: b.name }, Date.now())), ...lines];
       const gridUnitToMetres = frames.horizontalUnitToMetres ?? 1;
-      const ascDiff = gridUnitToMetres === 1 ? cmp.result.diff : cmp.result.diff.map((v) => v / gridUnitToMetres);
       const crsOf = (c: PointCloud) => resolveLayerCrs(crsService, c), rasterCrs = crsOf(a);
-      const grid = { diff: ascDiff, ncols: dtms.cols, nrows: dtms.rows, cellSizeM: dtms.cellSizeM, xllCorner: dtms.before.originH1, yllCorner: dtms.before.originH2 };
-      try {
-        inspector.compareDifference.hold({ comparison: { cmp, horizontalUnitToMetres: gridUnitToMetres, resultLines, acquisitionOrder: order, ...(stableGround ? { stableGround } : {}) }, stem: `${names.before.stem}-to-${names.after.stem}-difference`, ...packageChangeRaster(grid, { crs: rasterCrs, afterCrs: crsOf(b), valueUnit: gridUnitToMetres === 1 ? 'metre' : rasterCrs.linearUnit, beforeScan: names.before.metadata, afterScan: names.after.metadata, beforePoints, afterPoints, levelOfDetection: cmp.levelOfDetection, acquisitionOrder: order, ...(stableGround ? { stableGround: { check: stableGround, valueUnitToMetres: gridUnitToMetres } } : {}) }) });
-      } catch (err) {
-        if (!(err instanceof ChangeRasterRefusal)) throw err;
-        inspector.setDifferenceAvailable(false); inspector.setCompareResult([...resultLines, err.message]); return;
+      // Publish one comparison: the one computed, or the one with the
+      // stable-ground offset removed when the user turns that on. The result
+      // lines, the held comparison and the difference file all come from it
+      // (the parameter shadows the run's `cmp` on purpose).
+      const publish = (cmp: EpochComparison): void => {
+        const applied = !!cmp.verticalCorrection;
+        const resultLines = [...leadLines, ...summarizeChange(cmp, { registrationSigmaM: 0, horizontalUnitToMetres: frames.horizontalUnitToMetres }), ...(stableGround ? stableGroundLines(stableGround, undefined, { applied }) : [])];
+        inspector.setCompareResult(resultLines);
+        // A georeferenced .asc of the signed difference, origin at the world-frame
+        // corner. Cell values are converted from metres to the source linear unit so
+        // they match the grid geometry (1 for a metre CRS: a byte-identical no-op).
+        // The whole co-registration verdict, not just a proven frame clash: see
+        // EpochComparison.coregistered for why the file is stricter than the panel.
+        if (!cmp.coregistered || cmp.result.stats.comparable === 0) {
+          // An all-NaN raster is not a difference; it was offered for download.
+          inspector.setDifferenceAvailable(false);
+          return;
+        }
+        // Two same-named scans the digests cannot tell apart give no attributable file.
+        if (!names.ok) { inspector.setDifferenceAvailable(false); inspector.setCompareResult([...resultLines, names.message]); return; }
+        const ascDiff = gridUnitToMetres === 1 ? cmp.result.diff : cmp.result.diff.map((v) => v / gridUnitToMetres);
+        const grid = { diff: ascDiff, ncols: dtms.cols, nrows: dtms.rows, cellSizeM: dtms.cellSizeM, xllCorner: dtms.before.originH1, yllCorner: dtms.before.originH2 };
+        try {
+          inspector.compareDifference.hold({ comparison: { cmp, horizontalUnitToMetres: gridUnitToMetres, resultLines, acquisitionOrder: order, ...(stableGround ? { stableGround } : {}) }, stem: `${names.before.stem}-to-${names.after.stem}-difference`, ...packageChangeRaster(grid, { crs: rasterCrs, afterCrs: crsOf(b), valueUnit: gridUnitToMetres === 1 ? 'metre' : rasterCrs.linearUnit, beforeScan: names.before.metadata, afterScan: names.after.metadata, beforePoints, afterPoints, levelOfDetection: cmp.levelOfDetection, acquisitionOrder: order, ...(stableGround ? { stableGround: { check: stableGround, valueUnitToMetres: gridUnitToMetres } } : {}), ...(cmp.verticalCorrection ? { verticalCorrection: { correction: cmp.verticalCorrection, valueUnitToMetres: gridUnitToMetres } } : {}) }) });
+        } catch (err) {
+          if (!(err instanceof ChangeRasterRefusal)) throw err;
+          inspector.setDifferenceAvailable(false); inspector.setCompareResult([...resultLines, err.message]); return;
+        }
+        inspector.setDifferenceAvailable(true);
+      };
+      const computed = cmp;
+      publish(computed);
+      // Off by default: offered only when the stable-ground check gave figures (30 cells or more).
+      const corrected = run.corrected;
+      if (corrected?.verticalCorrection) {
+        const offer = (applied: boolean): void => inspector.setStableOffsetOption({
+          label: stableOffsetLabel(corrected.verticalCorrection!),
+          applied,
+          onChange: (on) => {
+            if (!current()) return;
+            publish(on ? corrected : computed);
+            offer(on);
+          },
+        });
+        offer(false);
       }
-      inspector.setDifferenceAvailable(true);
     } catch (err) {
       if (current()) inspector.setCompareResult([classifyLoadError(err) === 'stale-chunk' ? chunkFailureText('Compare') : `Compare failed: ${err instanceof Error ? err.message : String(err)}`]);
     }

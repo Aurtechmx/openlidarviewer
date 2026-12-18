@@ -29,7 +29,9 @@ import {
   cm,
   fixedLevelOfDetection,
   VERTICAL_OFFSET_DISCLOSURE,
+  verticalCorrectionLines,
   type LevelOfDetection,
+  type VerticalCorrection,
 } from './propagatedLod';
 
 export { propagatedLevelOfDetection } from './propagatedLod';
@@ -190,6 +192,12 @@ export interface EpochComparison {
    * there is interpolated or extrapolated rather than measured.
    */
   readonly cellSupport: ChangeCellSupport;
+  /**
+   * Present only when the user removed the stable-ground offset: `result` is
+   * then the corrected grid, its classes and its totals. Absent on the
+   * comparison as computed.
+   */
+  readonly verticalCorrection?: VerticalCorrection;
 }
 
 /** Ulps of float64 tolerated in a grid-definition comparison. */
@@ -620,7 +628,8 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
   if (comparison.volumesComputable === false) {
     lines.push(...describeLevelOfDetection(comparison.levelOfDetection));
   }
-  lines.push(`⚠ ${VERTICAL_OFFSET_DISCLOSURE}`);
+  if (comparison.verticalCorrection) lines.push(...verticalCorrectionLines(comparison.verticalCorrection));
+  else lines.push(`⚠ ${VERTICAL_OFFSET_DISCLOSURE}`);
   for (const w of result.warnings) lines.push(`• ${w}`);
   for (const note of coregistrationNotes) lines.push(`• ${note}`);
   // Co-registration checklist — spell out what a MEASURED (not indicative)

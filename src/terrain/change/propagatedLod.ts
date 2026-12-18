@@ -259,10 +259,50 @@ export function describeLevelOfDetection(lod: LevelOfDetection): string[] {
  * Disclosure: the epoch alignment estimates yaw and x/y only, so a constant
  * vertical offset between epochs (datum, geoid or sensor bias) is not removed
  * and reads as uniform change. The stable-ground check (stableGround.ts)
- * reports the offset over ground the user marks stable; it corrects nothing.
+ * reports the offset over ground the user marks stable; the user may remove
+ * it (applyStableGroundOffset), and the result then carries
+ * {@link VerticalCorrection} in place of this disclosure.
  */
 export const VERTICAL_OFFSET_DISCLOSURE =
   'Vertical offset not corrected: epoch alignment solves yaw and x/y only, so a systematic ' +
   'vertical offset between the epochs (a datum, geoid or sensor bias) is not removed and ' +
   'appears as change everywhere. To check, turn on a Keep-inside clip box over ground known ' +
-  'to be stable and compare again: the result then states the median difference there.';
+  'to be stable and compare again: the result then states the median difference there and, ' +
+  'with 30 or more cells, offers to remove it.';
+
+/**
+ * A vertical offset removed from a comparison: the stable-ground median
+ * (after minus before) over cells the user marked stable, subtracted from
+ * every compared cell before classification. The level of detection keeps its
+ * own terms; the spread over the stable cells is not an independent estimate
+ * of registration uncertainty and is not used as one.
+ */
+export interface VerticalCorrection {
+  readonly method: 'stable-ground-median';
+  /** Subtracted from every compared cell's after-minus-before difference (m). */
+  readonly offsetM: number;
+  /** Cells inside the marked area measured in both epochs, from which the median came. */
+  readonly cells: number;
+  /** The plan rectangle the user marked as stable, in the scans' source coordinates. */
+  readonly area: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
+}
+
+/** A unit label and its length in metres, for printing a correction. */
+export interface CorrectionUnit {
+  readonly label: string;
+  readonly metresPerUnit: number;
+}
+
+/** The correction as plain lines, for the panel, the metadata file and the package. */
+export function verticalCorrectionLines(vc: VerticalCorrection, unit: CorrectionUnit = { label: 'm', metresPerUnit: 1 }): string[] {
+  const k = unit.metresPerUnit > 0 && Number.isFinite(unit.metresPerUnit) ? unit.metresPerUnit : 1;
+  const t = (vc.offsetM / k).toFixed(3);
+  const signed = Number(t) === 0 ? (0).toFixed(3) : Number(t) > 0 ? `+${t}` : t;
+  return [
+    `A vertical offset of ${signed} ${unit.label} from ${vc.cells} user-marked stable cells was removed: ` +
+      'the stable-ground median (after minus before) was subtracted from every compared cell before the ' +
+      'classes, volumes and totals were computed. The correction rests on the ground in the box being unchanged.',
+    'The level of detection keeps its own terms, and registration uncertainty is not measured: the spread ' +
+      'over the stable cells is not an independent estimate of it.',
+  ];
+}
