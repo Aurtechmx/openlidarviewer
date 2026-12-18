@@ -43,6 +43,7 @@ import {
   type CubeHitLayout,
 } from '../render/viewCubeMath';
 import { announcePolite } from './politeAnnounce';
+import { scanConvergenceNote, type ScanConvergenceSource } from '../app/scanConvergence';
 import './viewCube.css';
 
 export interface ViewCubeOptions {
@@ -56,6 +57,13 @@ export interface ViewCubeOptions {
    * standard view names. Defaults to false.
    */
   readonly isGeographic?: () => boolean;
+  /**
+   * What the scan centre's grid convergence is worked from. With it, the north
+   * face states where true north lies from grid north there, or why no figure
+   * is given, in its tooltip and description while the side faces read
+   * N/E/S/W. Read each frame; worked out again only when it changes.
+   */
+  readonly northSource?: ScanConvergenceSource;
   /** A face was chosen: the standard view, and the orientation to turn to. */
   readonly onView: (view: StandardView, orientation: CubeOrientation) => void;
   /** An edge or corner was chosen. */
@@ -128,6 +136,8 @@ function fmt(n: number): string {
 export function mountViewCube(opts: ViewCubeOptions): ViewCubeHandle {
   const geo = matches('(pointer: coarse)') ? CUBE_SIZE.coarse : CUBE_SIZE.fine;
   const isGeographic = opts.isGeographic ?? ((): boolean => false);
+  const note = opts.northSource ? scanConvergenceNote(opts.northSource) : null;
+  const northNote = (geographic: boolean): string | null => (geographic && note ? note() : null);
 
   const root = document.createElement('div');
   root.className = 'olv-viewcube';
@@ -254,20 +264,25 @@ export function mountViewCube(opts: ViewCubeOptions): ViewCubeHandle {
     }, 0);
   });
 
-  // ── Labels (only rewritten when the frame's geographic state flips) ───
+  // ── Labels (only rewritten when the frame's geographic state or the north note changes) ───
   let lastGeographic: boolean | null = null;
-  const applyLabels = (geographic: boolean): void => {
-    if (geographic === lastGeographic) return;
+  let lastNote: string | null = null;
+  const applyLabels = (geographic: boolean, note: string | null): void => {
+    if (geographic === lastGeographic && note === lastNote) return;
     lastGeographic = geographic;
+    lastNote = note;
     for (const t of faceTargets) {
       const view = t.view as StandardView;
       const el = faces.get(view);
       if (!el) continue;
       const label = cubeFaceLabel(view, geographic);
+      const north = geographic && label === 'N';
       el.textContent = label;
       el.setAttribute('aria-label', cubeTargetActionName(t, geographic));
-      el.title = cubeTargetName(t, geographic);
-      el.setAttribute('data-north', geographic && label === 'N' ? 'true' : 'false');
+      el.title = north && note ? `${cubeTargetName(t, geographic)}. ${note}` : cubeTargetName(t, geographic);
+      if (north && note) el.setAttribute('aria-description', note);
+      else el.removeAttribute('aria-description');
+      el.setAttribute('data-north', north ? 'true' : 'false');
     }
     for (const s of spots) {
       s.el.setAttribute('aria-label', cubeTargetActionName(s.target, geographic));
@@ -275,7 +290,7 @@ export function mountViewCube(opts: ViewCubeOptions): ViewCubeHandle {
     }
     if (kbdId !== null) render();
   };
-  applyLabels(isGeographic());
+  applyLabels(isGeographic(), northNote(isGeographic()));
 
   opts.host.appendChild(root);
 
@@ -409,7 +424,8 @@ export function mountViewCube(opts: ViewCubeOptions): ViewCubeHandle {
   }
   let lastActive: StandardView | null | undefined;
   const update = (): void => {
-    applyLabels(isGeographic());
+    const geographic = isGeographic();
+    applyLabels(geographic, northNote(geographic));
     const o = opts.getOrientation();
     if (!o) return;
     const m = cubeViewMatrix(o);

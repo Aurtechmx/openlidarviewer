@@ -33,6 +33,8 @@ import { computeMultiHillshade, shadeFromSlopeAspect } from '../terrain/surface/
 import { cellSupport, noTerrainText, supportOverlayPixel, supportText, supportLegend } from '../terrain/surface/groundSupport';
 import { sampleTerrain } from '../terrain/contour/sampleTerrain';
 import { verticalUnitSuffix, verticalUnitLabel } from '../units/units';
+import { convergenceSentence, gridConvergenceAt } from '../geo/gridConvergence';
+import type { CrsKind } from '../geo/CoordinateTypes';
 
 const SAMPLE_HINT = 'Click the map to sample a point.';
 
@@ -90,6 +92,33 @@ export function sampleReadoutText(
   if (!sample.covered) return `Sample · ${support.none}`;
   const f = (v: number, d = 1): string => (Number.isFinite(v) ? v.toFixed(d) : '—');
   return `Sample · ${f(sample.elevationM + (originZ ?? 0), 2)}${suffix}${originZ === null ? ' (local height)' : ''} · slope ${f(sample.slopeDeg)}° · canopy ${f(sample.canopyM)}${suffix}${support.text ? ` · ${support.text}` : ''}`;
+}
+
+/**
+ * Where true north lies from grid north at the centre of the analysed grid, or
+ * why no figure is given. The relief's sun azimuth is measured from the grid's
+ * +Y axis, which is grid north on a projected CRS.
+ */
+export function reliefNorthNote(
+  dtm: {
+    readonly cols: number; readonly rows: number; readonly cellSizeM: number;
+    readonly originH1: number; readonly originH2: number; readonly horizontalEpsg?: number | null;
+  },
+  ctx: {
+    readonly worldOrigin?: { readonly x: number; readonly y: number } | null;
+    readonly isGeographic?: boolean;
+    readonly sceneUpAxis?: 'y' | 'z' | null;
+    readonly crs?: { readonly epsg?: number; readonly kind?: CrsKind } | null;
+  } | null | undefined,
+): string {
+  const epsg = dtm.horizontalEpsg ?? ctx?.crs?.epsg ?? null;
+  let kind: CrsKind = ctx?.crs?.kind ?? (epsg != null ? 'projected' : 'unknown');
+  if (ctx?.isGeographic) kind = 'geographic';
+  const o = ctx?.worldOrigin ?? null;
+  const centre = o
+    ? { x: dtm.originH1 + (dtm.cols * dtm.cellSizeM) / 2 + o.x, y: dtm.originH2 + (dtm.rows * dtm.cellSizeM) / 2 + o.y }
+    : null;
+  return convergenceSentence(gridConvergenceAt({ kind, epsg, upIsZ: ctx?.sceneUpAxis !== 'y', centre }));
 }
 
 /** The DTM cell a click landed on, on a north-up raster; null off the canvas. */
@@ -593,6 +622,8 @@ export class SurfaceTiles {
     controls.append(multiLabel, supLabel, azRow, altRow, palRow);
     tile.append(controls, supLegend);
     tile.append(caption);
+    // The sun azimuth is taken from grid north; say how far that is from true north.
+    tile.append(el('div', { className: 'olv-analyse-caption', text: reliefNorthNote(r.dtm, this.host.cb.getMapContext?.()) }));
 
     const readout = this._sampleReadout();
     this._attachSampler(canvas, wrap.crosshair, cols, rows, readout);

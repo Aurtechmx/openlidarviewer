@@ -676,7 +676,7 @@ stage.canvas.addEventListener('contextmenu', (e) => {
 let compassFailureSaid = false; const compass = createCompassController({
   host: () => stage.overlay, urlParams, onView: (view, o) => navWiring.callbacks.onStandardView(view, o), // same path (and Plan View rule) as the NavBar buttons
   onOrient: (_t, o) => navWiring.onOrientView(o.dir), onHome: () => navWiring.callbacks.onReset(),
-  cardinalsAreGeographic: () => crsIsKnown(crsService.current()), // local scans show truthful view names
+  cardinalsAreGeographic: () => crsIsKnown(crsService.current()), northFrame: () => crsService.context(), // local scans show truthful view names; the north face states true north
   onLoadFailed: (explicit) => { if (explicit || !compassFailureSaid) reportChunkFailure('The view cube'); compassFailureSaid = true; }, // refresh retries on many events: said once unless asked for
 });
 void viewerLoaded.then((v) => compass.attachViewer(v));

@@ -26,15 +26,23 @@ import type { SurfaceFrame } from '../render/sunShading/surfaceNormals';
 import { computeSunNormals, NoSurfaceError } from '../render/sunShading/sunNormalsWorkerClient';
 import { createSunShadingControl, type SunShadingControl } from '../ui/inspector/sunShadingControl';
 import { bindSunShading, unbindSunShading } from './sunShadingSession';
+import { scanConvergenceNote } from './scanConvergence';
 
 type SunViewer = Pick<Viewer,
-  'clouds' | 'getCloud' | 'colorModeOf' | 'isStreamingActive' | 'refreshProjectSharedElevation' | 'requestFrame' | 'onColorContextChanged'>;
+  'clouds' | 'getCloud' | 'colorModeOf' | 'isStreamingActive' | 'refreshProjectSharedElevation' | 'requestFrame' | 'onColorContextChanged'>
+  & Partial<Pick<Viewer, 'measure' | 'mergedVisibleBounds' | 'cameraOrientation'>>;
 
 /** What the shell hands over. */
 export interface SunShadingHost {
   readonly viewer: SunViewer;
   readonly crs: LayerFrameCrs & { subscribe(listener: () => void): () => void };
   readonly activeId: () => string | null;
+  /**
+   * Where true north lies from grid north at the scan centre, or why no figure
+   * is given. Without it the controls work it out from the viewer and the
+   * active scan's CRS (app/scanConvergence.ts).
+   */
+  readonly northNote?: () => string | null;
 }
 
 export const SHADED_NOTE = 'sun shading on: slopes are lighter or darker than the ramp';
@@ -76,7 +84,7 @@ interface SunShading {
 /** Build the controller. `compute` is injected by tests. */
 export function createSunShading(
   host: SunShadingHost,
-  report: (s: { status: string; busy: boolean; enabled: boolean; settings: SunSettings }) => void,
+  report: (s: { status: string; busy: boolean; enabled: boolean; settings: SunSettings; north?: string | null }) => void,
   compute: typeof computeSunNormals = computeSunNormals,
 ): SunShading {
   const { viewer } = host;
@@ -128,7 +136,7 @@ export function createSunShading(
     if (streaming) status = SUN_STREAMING_REASON;
     else if (job) status = `Working out surface directions: ${Math.floor(job.share * 5) * 20}%`;
     else if (table) status = heightLayers().map(([id]) => entries.get(id)?.refusal).find((r) => r) ?? '';
-    report({ status, busy: job !== null, enabled: !streaming, settings });
+    report({ status, busy: job !== null, enabled: !streaming, settings, north: host.northNote?.() ?? null });
   }
 
   function sync(): void {
@@ -216,7 +224,14 @@ export function createSunShading(
 /** Mount the controls in `slot` and drive them. */
 export function mountSunShading(slot: HTMLElement, host: SunShadingHost): SunShading {
   let control: SunShadingControl | null = null;
-  const shading = createSunShading(host, (s) => control?.show(s));
+  const v = host.viewer;
+  const northNote = host.northNote ?? scanConvergenceNote({
+    crs: () => host.crs.context(),
+    sceneOrigin: () => v.measure?.sceneOrigin ?? null,
+    sceneBounds: () => v.mergedVisibleBounds?.(true) ?? null,
+    upIsZ: () => v.cameraOrientation?.().upIsZ ?? true,
+  });
+  const shading = createSunShading({ ...host, northNote }, (s) => control?.show(s));
   control = createSunShadingControl({ onChange: (p) => shading.set(p), onCancel: () => shading.cancel() });
   slot.replaceChildren(control.element);
   shading.set({});

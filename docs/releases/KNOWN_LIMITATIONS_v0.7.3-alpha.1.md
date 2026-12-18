@@ -73,9 +73,12 @@ that declare the same projected CRS, and a placement whose 32-bit step would
 pass 1 mm is refused.
 
 KML and GeoJSON exports apply no datum transformation, and OLV has no geoid
-model. Compass, hillshade and aspect azimuths are relative to grid north, up to
-about 3° from true north in a standard UTM zone and about 6° in the widened
-zones.
+model. Compass, hillshade, sun shading and aspect azimuths are measured from
+grid north. The view cube, Sun shading and the Relief (hillshade) tile state the
+angle to true north at the scan centre, and a distance bearing gives its bearing
+from true north beside the grid one. A geographic, local or unknown CRS, a Y-up
+scan or a CRS with no projection definition in OLV gets no figure, with the
+reason.
 
 ### Points placed with Snap off
 

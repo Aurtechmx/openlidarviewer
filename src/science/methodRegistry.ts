@@ -42,7 +42,9 @@ export type MethodCategory =
   /** Bounds on numerical error in how the viewer represents or draws coordinates. */
   | 'precision'
   /** Tests over how a source file stored its coordinates. */
-  | 'storage';
+  | 'storage'
+  /** Angles and positions worked from a CRS's projection. */
+  | 'geodesy';
 
 /** A lightweight reference to a registered method at its current version. */
 export interface MethodRef {
@@ -580,6 +582,22 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'A. Urias, "Per-Draw Precision Bounds for Large-Coordinate Rendering in WebGL2 and WebGPU" (controller, single-node case).',
     category: 'precision',
     implementation: ['src/science/drawPrecisionLod.ts'],
+  },
+  'olv.geodesy.grid-convergence': {
+    id: 'olv.geodesy.grid-convergence',
+    version: 1,
+    name: 'Grid convergence at a point',
+    summary:
+      'The angle of true north from grid north at a point of a projected CRS: the point is taken to ' +
+      'longitude and latitude on the projection\'s own datum, the meridian through it is projected ' +
+      '0.00005 degrees of latitude either side, and the grid direction of that step is true north. ' +
+      'Stated at the scan centre for the compass, hillshade and sun shading azimuths, and at a segment ' +
+      'for a measured bearing. No figure for a geographic, local or unknown CRS or a Y-up scan.',
+    citation:
+      'Internal composition (central difference of the forward projection, proj4js definitions); ' +
+      'checked against PROJ 9.8.1 meridian convergence (proj -V).',
+    category: 'geodesy',
+    implementation: ['src/export/sheetKit/trueNorth.ts', 'src/geo/gridConvergence.ts'],
   },
   'olv.topology.linkage-record': {
     id: 'olv.topology.linkage-record',

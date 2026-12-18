@@ -82,7 +82,8 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 
 ## Changes you may notice
 
-- On a projected CRS with a projection definition in OLV, the Measurements distance bearing states true north at the segment, as in "042° grid · true N 1.29° W of grid", in the panel, the labels and the scan report.
+- On a projected CRS with a projection definition in OLV, the Measurements distance bearing gives the bearing from true north and where true north lies at the segment, as in "042° grid · 043° true · true N 1.29° W of grid", in the panel, the labels and the scan report.
+- The north face of the view cube (its tooltip), the Sun from control under Sun shading and the Relief (hillshade) tile state where true north lies from grid north at the scan centre, as in "True north is 1.29° west of grid north at the scan centre." A geographic, local or unknown CRS, a Y-up scan or a CRS with no projection definition in OLV gets the reason in place of a figure.
 - The contour SVG and PNG print the angle of true north from grid north under the Grid N arrow, as in "true N 1.29° W of grid", on a placed map in a projected CRS with a projection definition in OLV.
 - The export language picker lists Spanish (Mexico), Portuguese (Brazil), French and German by their own names.
 - The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre, beside "Slovenia, wooded valley: GURS CLSS (2023)".

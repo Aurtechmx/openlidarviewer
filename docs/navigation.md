@@ -72,7 +72,7 @@ The Navigation button in the navigation bar (or `H`) opens a panel with the key 
 
 The view cube in the top-right corner turns with the camera. Each of its six faces, twelve edges and eight corners turns the camera to look from that direction, around the current pivot and at the current distance. A face also sets Plan view the way the axis-view buttons do, and an edge or corner turns Plan view off.
 
-On a Z-up scan with a known coordinate system, the side faces read N, E, S and W. N is grid north, the direction of the map's Y axis, which is not true north. A scan with a local or unknown coordinate system gets Front, Back, Left and Right instead.
+On a Z-up scan with a known coordinate system, the side faces read N, E, S and W. N is grid north, the direction of the map's Y axis, which is not true north. The N face's tooltip states where true north lies from grid north at the scan centre, or why no figure is given. A scan with a local or unknown coordinate system gets Front, Back, Left and Right instead.
 
 From the keyboard, Tab enters the cube as one stop. The arrow keys move through all 26 views in a fixed order, Home and End jump to the first and last, and Enter or Space turns the camera. A view too thin to click at the current angle still takes focus: the cube outlines it and shows its name beside it.
 

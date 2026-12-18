@@ -14,7 +14,11 @@ interface SunValues {
 
 export interface SunShadingControl {
   readonly element: HTMLElement;
-  show(s: { status: string; busy: boolean; enabled: boolean; settings: SunValues }): void;
+  /**
+   * `north` is where true north lies from grid north at the scan centre, or
+   * why no figure is given; it shows under the sun direction.
+   */
+  show(s: { status: string; busy: boolean; enabled: boolean; settings: SunValues; north?: string | null }): void;
 }
 
 const COMPASS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'] as const;
@@ -65,9 +69,12 @@ export function createSunShadingControl(cb: {
   cancel.type = 'button';
   cancel.addEventListener('click', () => { cb.onCancel(); strength.input.focus(); });
   const foot = el('div', { className: 'olv-sun-row olv-hidden' }, [status, cancel]);
+  // The direction is measured from the scan's +Y axis (grid north on a
+  // projected CRS); this line says how far that is from true north.
+  const north = el('div', { className: 'olv-sun-north olv-hidden' });
 
   return {
-    element: el('div', { className: 'olv-sun' }, [strength.element, azimuth.element, altitude.element, foot]),
+    element: el('div', { className: 'olv-sun' }, [strength.element, azimuth.element, north, altitude.element, foot]),
     show(s) {
       const pct = Math.round(s.settings.strength * 100);
       const az = Math.round(s.settings.azimuthDeg);
@@ -79,6 +86,9 @@ export function createSunShadingControl(cb: {
       const sun = s.enabled && pct > 0;
       azimuth.element.classList.toggle('olv-hidden', !sun);
       altitude.element.classList.toggle('olv-hidden', !sun);
+      const note = s.north ?? '';
+      if (north.textContent !== note) north.textContent = note;
+      north.classList.toggle('olv-hidden', !sun || note === '');
       if (status.textContent !== s.status) status.textContent = s.status;
       cancel.classList.toggle('olv-hidden', !s.busy);
       foot.classList.toggle('olv-hidden', s.status === '' && !s.busy);

@@ -277,13 +277,21 @@ the international foot.
 
 #### Grid north
 
-The compass, hillshade and aspect azimuths, the profile sheet plan strip and the
-contour SVG and PNG arrow are relative to grid north, up to about 3° from true
-north in a standard UTM zone and about 6° in the widened zones. The contour SVG
-and PNG and the profile sheet plan strip print the true-north angle, and the
-Measurements bearing gives true north, only on a projected CRS with a projection
-definition in OLV; a local frame reads "(local axes)" and a geographic CRS shows
-no bearing.
+The compass, hillshade, sun shading and aspect azimuths, the profile sheet plan
+strip and the contour SVG and PNG arrow are relative to grid north, up to about
+3° from true north in a standard UTM zone and about 6° in the widened zones. The
+view cube's north face, the Sun from control and the Relief (hillshade) tile
+state where true north lies from grid north at the scan centre, as in "True
+north is 1.29° west of grid north at the scan centre." The contour SVG and PNG
+and the profile sheet plan strip print the true-north angle, and the
+Measurements bearing gives the bearing from true north beside the grid bearing,
+as in "042° grid · 043° true · true N 1.29° W of grid". All of these need a
+projected CRS with a projection definition in OLV and a Z-up scan; otherwise
+the panels say why no figure is given, a local frame's bearing reads "(local
+axes)" and a geographic CRS shows no bearing. The angle is worked out from the
+projection at that point and agrees with PROJ to 0.001° at UTM zone centres and
+edges, the widened zones 32V and 33X, British National Grid, Lambert-93 and
+NZTM.
 
 #### Longitude and latitude exports
 

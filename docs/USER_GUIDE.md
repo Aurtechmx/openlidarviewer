@@ -105,7 +105,7 @@ Orbit circles a target, for inspecting an object from the outside. Walk keeps yo
 
 The navigation bar above the dock holds the mode control and More, which opens the six axis-aligned views. Navigation (or `H`) opens the camera presets (Top, Iso, Oblique and Planar; `T`, `O` and `P` select Top, Oblique and Planar), an Ortho toggle and a Plan chip, which looks straight down. Measurements use the 3D points in any projection.
 
-Click a face, edge or corner of the view cube to look from that direction. On a Z-up scan with a known coordinate system the side faces read N, E, S and W, where N is grid north, not true north. Toggle compass in the command palette shows or hides the cube.
+Click a face, edge or corner of the view cube to look from that direction. On a Z-up scan with a known coordinate system the side faces read N, E, S and W, where N is grid north, not true north. The N face's tooltip states where true north lies from grid north at the scan centre, or why no figure is given. Toggle compass in the command palette shows or hides the cube.
 
 Press `?` for every shortcut. The ones to learn first:
 
@@ -136,7 +136,7 @@ Use Colour by in the right rail to change what the points show:
 | GPS time | when each point was captured, which shows the flight or setup pattern |
 | Coverage and Confidence | how much to trust the ground surface, after a terrain run |
 
-With Height chosen, the Sun shading slider (Off by default) lights slopes as if from a low sun, so ditches, banks and tracks show. Sun from sets the direction, clockwise from the scan's north axis, and Sun height sets how high the sun stands. Shading changes the display only, and the legend and exported colourbar say when it is on. It stays off on a streamed scan and on one in degrees. A saved session keeps the three settings.
+With Height chosen, the Sun shading slider (Off by default) lights slopes as if from a low sun, so ditches, banks and tracks show. Sun from sets the direction, clockwise from the scan's north axis, and Sun height sets how high the sun stands. The line under Sun from states where true north lies from that axis at the scan centre. Shading changes the display only, and the legend and exported colourbar say when it is on. It stays off on a streamed scan and on one in degrees. A saved session keeps the three settings.
 
 Point size and eye-dome lighting, which adds depth cues, are in the right rail; see [usage.md](usage.md#rendering). The Reference plane section (or the `B` key) draws a grid at an elevation you set, as a visual reference only. It is not measured terrain; see [usage.md](usage.md#reference-plane).
 

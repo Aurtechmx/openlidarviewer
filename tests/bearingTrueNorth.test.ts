@@ -51,7 +51,7 @@ describe('formatTrueNorthFromGrid', () => {
   });
 
   it('rides a grid bearing only', () => {
-    expect(formatFramedBearing(42, 'grid', -PROJ_CONVERGENCE)).toBe('042° grid · true N 1.29° W of grid');
+    expect(formatFramedBearing(42, 'grid', -PROJ_CONVERGENCE)).toBe('042° grid · 043° true · true N 1.29° W of grid');
     expect(formatFramedBearing(42, 'grid', null)).toBe('042° grid');
     expect(formatFramedBearing(42, 'local', -PROJ_CONVERGENCE)).toBe('042° (local axes)');
     expect(formatFramedBearing(42, 'none', -PROJ_CONVERGENCE)).toBeNull();
@@ -74,7 +74,7 @@ describe('distance headline true north', () => {
 
   it('a UTM scan reads the bearing and true north at the segment', async () => {
     const headline = await controller({ projected: true, epsg: 32612, up: UP_Z, origin: [E, N, 0] });
-    expect(headline(NE)).toMatch(/· 042° grid · true N 1\.29° W of grid$/);
+    expect(headline(NE)).toMatch(/· 042° grid · 044° true · true N 1\.29° W of grid$/);
   });
 
   it('a local frame shows no true north', async () => {
@@ -139,6 +139,6 @@ describe('the app binding states true north', () => {
     const cloud = { name: 'u.las', sourceFormat: 'las', metadata: { crs: utm } } as unknown as PointCloud;
     bindMeasureUnitFrames(measure, { activeId: () => 'u', clouds: () => [], cloud: () => cloud, stableIdFor: () => 'layer-u', crs: svc }).onCrsChange();
     measure.loadMeasurements([{ ...NE, closed: false } as unknown as Measurement]);
-    expect(measure.getSummaries()[0]!.value).toMatch(/· 042° grid · true N 1\.29° W of grid$/);
+    expect(measure.getSummaries()[0]!.value).toMatch(/· 042° grid · 044° true · true N 1\.29° W of grid$/);
   });
 });

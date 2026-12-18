@@ -28,6 +28,7 @@ import { loadViewCube } from '../lazyChunks';
 import { storageGet, storageSet } from './safeStorage';
 import type { CameraOrientation, CubeOrientation, CubeTarget, StandardView } from '../render/viewCubeMath';
 import type { ViewCubeHandle, ViewCubeOptions } from './viewCube';
+import type { CrsKind } from '../geo/CoordinateTypes';
 
 /** The slice of the Viewer the compass reads. */
 export interface CompassViewer {
@@ -52,6 +53,10 @@ export interface CompassViewer {
   orientView(dir: CubeOrientation['dir']): unknown;
   /** Fit the whole scan (the cube's Home control). */
   frameAll(): unknown;
+  /** The scene origin in CRS coordinates, for the scan centre the north face states true north at. */
+  readonly measure?: { readonly sceneOrigin: readonly number[] | null };
+  /** Visible scene bounds, min then max, in the scene frame. */
+  mergedVisibleBounds?(tight?: boolean): readonly number[] | null;
 }
 
 /**
@@ -115,6 +120,12 @@ export interface CompassControllerOptions {
   onOrient?: (target: CubeTarget, orientation: CubeOrientation) => void;
   /** The Home control. Defaults to the viewer's `frameAll`. */
   onHome?: () => void;
+  /**
+   * The active scan's horizontal CRS. With it, the cube's north face states
+   * where true north lies from grid north at the scan centre, or why no figure
+   * is given (app/scanConvergence.ts).
+   */
+  northFrame?: () => { readonly kind: CrsKind; readonly epsg?: number | null };
 }
 
 export interface CompassController {
@@ -188,6 +199,12 @@ export function createCompassController(opts: CompassControllerOptions): Compass
         // N/E/S/W only when the CRS is known AND the scene is Z-up: on a Y-up
         // scan the horizontal axes are not a map grid.
         isGeographic: () => (opts.cardinalsAreGeographic?.() ?? false) && v.cameraOrientation().upIsZ,
+        ...(opts.northFrame ? { northSource: {
+          crs: opts.northFrame,
+          sceneOrigin: () => v.measure?.sceneOrigin ?? null,
+          sceneBounds: () => v.mergedVisibleBounds?.(true) ?? null,
+          upIsZ: () => v.cameraOrientation().upIsZ,
+        } } : {}),
         onView: opts.onView ?? ((view) => void v.setStandardView(view)),
         onOrient: opts.onOrient ?? ((_t, o) => void v.orientView(o.dir)),
         onHome: opts.onHome ?? ((): void => void v.frameAll()),

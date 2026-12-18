@@ -273,8 +273,9 @@ export function formatBearing(azimuthDeg: number): string {
  *    convergence (1.29 degrees for UTM 12N at -109, 40; 2.27 degrees at a zone
  *    edge at 49 N; at most 2.98 degrees at 84 N in a standard 6-degree zone,
  *    by PROJ; the widened zones 32V and 31X, 33X, 35X and 37X reach about 6
- *    degrees). The bearing stays grid; the readout states true north beside it
- *    when the CRS has a projection definition (see formatTrueNorthFromGrid).
+ *    degrees). The bearing stays grid; the readout gives the bearing from true
+ *    north and where true north lies beside it when the CRS has a projection
+ *    definition (see formatFramedBearing).
  *  - `local`: no CRS, or a frame whose horizontal axes are not easting and
  *    northing (a Y-up scan measures from +Z). The angle is between scan axes.
  *  - `none`: a geographic CRS. Longitude and latitude degrees are not equal
@@ -295,17 +296,30 @@ export function formatTrueNorthFromGrid(convergenceDeg: number | null | undefine
 }
 
 /**
+ * The bearing from true north of a direction whose grid bearing is `gridDeg`,
+ * where true north lies `convergenceDeg` from grid north (clockwise positive,
+ * as `trueNorthFromGridDeg` returns it). In [0, 360); NaN when either is not
+ * finite.
+ */
+export function trueBearingFromGrid(gridDeg: number, convergenceDeg: number): number {
+  if (!Number.isFinite(gridDeg) || !Number.isFinite(convergenceDeg)) return Number.NaN;
+  return (((gridDeg - convergenceDeg) % 360) + 360) % 360;
+}
+
+/**
  * A bearing with the reference it is measured from, e.g. "042° grid" or
  * "042° (local axes)". A grid bearing given the convergence at the segment
- * also states true north: "042° grid · true N 1.29° W of grid". Null when
- * there is no honest bearing to show (a vertical segment, or a geographic CRS).
+ * also gives the bearing from true north and where true north lies:
+ * "042° grid · 043° true · true N 1.29° W of grid". Null when there is no
+ * honest bearing to show (a vertical segment, or a geographic CRS).
  */
 export function formatFramedBearing(azimuthDeg: number, frame: BearingFrame, convergenceDeg: number | null = null): string | null {
   if (frame === 'none' || !Number.isFinite(azimuthDeg)) return null;
   const b = formatBearing(azimuthDeg);
   if (frame !== 'grid') return `${b} (local axes)`;
   const trueNorth = formatTrueNorthFromGrid(convergenceDeg);
-  return trueNorth ? `${b} grid · ${trueNorth}` : `${b} grid`;
+  if (!trueNorth || convergenceDeg == null) return `${b} grid`;
+  return `${b} grid · ${formatBearing(trueBearingFromGrid(azimuthDeg, convergenceDeg))} true · ${trueNorth}`;
 }
 
 /**
