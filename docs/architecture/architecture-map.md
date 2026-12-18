@@ -142,7 +142,7 @@ workflow, help), each taking only the collaborators its actions use; the shell
 builds the registry on the first palette, sheet or Dataset Story use from a lazy
 chunk. No block with a Node-test payoff is listed for the shell.
 
-`src/render/Viewer.ts` (5,645): its largest block is the constructor. Spans are
+`src/render/Viewer.ts` (5,597): its largest block is the constructor. Spans are
 read from the TypeScript symbol graph.
 
 | Block | Lines |

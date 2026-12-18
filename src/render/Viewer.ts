@@ -206,7 +206,7 @@ import { annotationGeorefFor, streamedAnnotationGeoref } from './annotate/pickGe
 import type { SavedCameraState } from './annotate/types';
 import { LiveProbe } from './LiveProbe';
 import { downsampleToBudget } from '../process/voxelDownsample';
-import { makePointInfo } from './pointInfo';
+import { staticPickInfo, streamingPickInfo } from './pickPointInfo';
 import {
   applySelectionHighlight,
   bindOrganizedRangeLink,
@@ -5322,79 +5322,31 @@ export class Viewer {
     this._inspect.showPoint(null, null, this._pickDetailed(ndcX, ndcY, true) !== null); // a miss keeps the current pick; over a drawn, locked layer it says it is locked
   }
 
-  /**
-   * Build display-ready point info for a detailed pick hit. Shared by the
-   * Inspect tool's click and the live probe's hover, so both surface exactly
-   * the same per-point data.
-   */
+  /** Display-ready point info for a detailed pick hit (`pickPointInfo.ts`); the Inspect click and the live probe share it. */
   private _infoForHit(hit: {
     cloud: PointCloud;
     index: number;
     point: THREE.Vector3;
   }): PointInfo {
-    const { cloud, index, point } = hit;
-    const normals = cloud.normals, flags = cloud.attributeInvalid?.[index] ?? 0;
-    const rgb: [number, number, number] | null = cloud.colors && (flags & 1) === 0
-      ? [cloud.colors[index * 3], cloud.colors[index * 3 + 1], cloud.colors[index * 3 + 2]]
-      : null;
-    return makePointInfo({
+    return staticPickInfo(hit.cloud, hit.index, {
       geographicHorizontal: this._inspectGeographicHorizontal,
-      layer: cloud.name, pointFormat: cloud.metadata?.pointFormat,
-      layerId: this._organized.layerIdOf(cloud),
-      index,
-      // `point` is the PLACED pick; for a non-anchor mounted layer it would
-      // double-count the origin. `worldXYZ` folds each cloud's own source origin.
-      local: cloud.worldXYZ(index),
-      origin: [0, 0, 0],
-      distance: this._camera.position.distanceTo(point),
-      intensity: cloud.intensity && (flags & 2) === 0 ? cloud.intensity[index] : null,
-      classification: cloud.classification ? cloud.classification[index] : null, classificationDerived: cloud.classificationIsDerived,
-      rgb,
-      // inspection extras — passed only when the cloud carries them.
-      returnNumber: cloud.returnNumber ? cloud.returnNumber[index] : undefined,
-      returnCount: cloud.returnCount ? cloud.returnCount[index] : undefined,
-      pointSourceId: cloud.pointSourceId ? cloud.pointSourceId[index] : undefined,
-      gpsTime: cloud.gpsTime ? cloud.gpsTime[index] : undefined,
-      normal: normals
-        ? [normals[index * 3], normals[index * 3 + 1], normals[index * 3 + 2]]
-        : undefined,
+      layerId: this._organized.layerIdOf(hit.cloud),
+      distance: this._camera.position.distanceTo(hit.point),
     });
   }
 
-  /**
-   * Build display-ready point info for a streaming-node pick hit — the COPC
-   * equivalent of {@link _infoForHit}. Each channel is read only when the chunk
-   * carries it, so a format without intensity or classes shows no row for them.
-   */
+  /** Display-ready point info for a streaming-node pick hit, the COPC equivalent of {@link _infoForHit}. */
   private _infoForStreamingHit(hit: {
     decoded: DecodedChunk;
     index: number;
     point: THREE.Vector3;
     streamingRefining: boolean;
   }): PointInfo {
-    const { decoded, index, point, streamingRefining } = hit, flags = decoded.attributeInvalid?.[index] ?? 0;
-    const cloud = this._streaming?.cloud;
-    const origin: [number, number, number] = cloud ? cloud.renderOrigin : [0, 0, 0];
-    const rgb: [number, number, number] | null = decoded.rgb && (flags & 1) === 0
-      ? [decoded.rgb[index * 3], decoded.rgb[index * 3 + 1], decoded.rgb[index * 3 + 2]]
-      : null;
-    const nrm = decoded.normals; // a `.pnts` tile can state them; LAS never does
-    return makePointInfo({
+    const { point } = hit;
+    return streamingPickInfo(hit.decoded, hit.index, [point.x, point.y, point.z], hit.streamingRefining, {
       geographicHorizontal: this._inspectGeographicHorizontal,
-      layer: cloud ? cloud.name : 'COPC', pointFormat: cloud?.pointFormat,
-      index,
-      local: [point.x, point.y, point.z],
-      origin,
+      source: this._streaming?.cloud,
       distance: this._camera.position.distanceTo(point),
-      intensity: decoded.intensity && (flags & 2) === 0 ? decoded.intensity[index] : null,
-      classification: decoded.classification ? decoded.classification[index] : null,
-      rgb,
-      returnNumber: decoded.returnNumber ? decoded.returnNumber[index] : undefined,
-      returnCount: decoded.returnCount ? decoded.returnCount[index] : undefined,
-      pointSourceId: decoded.pointSourceId ? decoded.pointSourceId[index] : undefined,
-      gpsTime: decoded.gpsTime ? decoded.gpsTime[index] : undefined,
-      normal: nrm ? [nrm[index * 3], nrm[index * 3 + 1], nrm[index * 3 + 2]] : undefined,
-      streamingRefining,
     });
   }
 
