@@ -168,6 +168,8 @@ describe('the truncated scans a run read, from the Analyse panel', () => {
 
   it('are passed to the story inputs', () => {
     const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-    expect(main).toMatch(/terrainBasisHold: facts\?\.basisHold, terrainBasisTruncatedScans: facts\?\.basisTruncatedScans,/);
+    const gather = readFileSync(new URL('../src/app/scanSummaryFacts.ts', import.meta.url), 'utf8');
+    expect(main).toMatch(/facts: \(\) => analysePanel\?\.storyFacts\(\) \?\? null,/);
+    expect(gather).toMatch(/terrainBasisHold: facts\?\.basisHold, terrainBasisTruncatedScans: facts\?\.basisTruncatedScans,/);
   });
 });

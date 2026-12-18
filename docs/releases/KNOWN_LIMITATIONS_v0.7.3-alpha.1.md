@@ -120,5 +120,5 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 
 ## Source code
 
-`src/main.ts` is 3,774 lines and `src/render/Viewer.ts` is 5,440, as recorded
+`src/main.ts` is 3,697 lines and `src/render/Viewer.ts` is 5,440, as recorded
 in `docs/validation/monolith-size-baseline.json`.

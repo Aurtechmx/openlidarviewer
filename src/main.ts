@@ -50,7 +50,7 @@ import {
 import { WorkflowController, WORKFLOW_RECORDER_ENABLED, createWorkflowRecording } from './ui/WorkflowController';
 import type { WorkflowConfigPanel } from './ui/WorkflowConfigPanel';
 import { RecommendedViewChip } from './ui/RecommendedViewChip';
-import { recommendCameraPreset, flatnessFromBounds, describeProjectSize } from './render/camera/recommendView';
+import { gatherScanStoryInputs, projectCardFacts } from './app/scanSummaryFacts';
 import type { WorkflowEvent } from './render/workflow/workflowRecorder';
 import { matchesShortcut } from './render/workflow/workflowConfig';
 import { LassoVolumeTool, armLasso, disarmLasso, type LassoArmingDeps, disarmReclassifyOffPage, toolModeChanged, lassoPendingSave, showLassoResult, toggleLasso, rearmLasso, simplifyLasso, lassoEmptyReasonText, lassoShapeProblemText, lassoPillLabel, type LassoPendingSave } from './ui/LassoVolumeTool';
@@ -78,7 +78,7 @@ import { ClassLegendPanel } from './ui/ClassLegendPanel';
 import type { ReclassifyUi } from './ui/reclassifyUi';
 import { activeClassesHandEdited, activeScanHasClassEdits, afterClassEdit, seedClassLegend, editedStaticLayerNames, layerRemovalClassEditsLine, legendProvenance, classEditEndsLabRuns, noteClassificationEdited, noteClassEditOnPanel, noteFrameChangeOnPanel, staticClassEditWork, wireFrameChange } from './app/classLegendRefresh';
 import type { ClassifyActionsDeps } from './app/classifyActions';
-import { basisStreamOf, buildExportHealth, densityStoryFields, footprintAreaM2, storyClassification, storyCoverageFields, streamIsReducedView, type ScanStoryInputs } from './intelligence/scanStory';
+import { buildExportHealth, streamIsReducedView, type ScanStoryInputs } from './intelligence/scanStory';
 import type { ClassScope } from './render/class/classScope';
 import { cloudClassScope, legendClassScopeStamp } from './app/legendClassScope';
 // ObjectPanel is lazy-mounted on first scan load (v0.6 P1, step 2): only the
@@ -95,7 +95,7 @@ import { ExportPanel, exportClassFacts, exportLayerHooks, pointExportRefusalOf, 
 import { lonLatMapContext, declaredLocalFrameName } from './export/lonLatMapper';
 import { runFindingsExport, measurementGeoJsonButton, writeScanScopedExport, spaceContextStillCurrent, SPACE_CONTEXT_MOVED, SESSION_EXPORT_SCAN_CHANGED_REFUSAL, sessionSavedNotice, sessionSavedWorkFromText } from './export/exportScanIdentity';
 import {
-  crsIsKnown, georefKnown,
+  crsIsKnown,
   exportScanFootprintKml,
   exportSiteKml,
   scanFootprintStatus,
@@ -234,7 +234,7 @@ import { CatalogPanel, buildCuratedDemoSample } from './ui/CatalogPanel';
 // streaming clouds expose `.crs()` returning the same shape.
 import type { StreamingReportCloud } from './app/streamingScanReport'; import { runStreamingModules } from './app/streamingReportSeam';
 import { CrsService, datasetIdentity } from './geo/CrsService';
-import { groundMetresPermitted, resolvedHorizontalUnitToMetres, verticalMetresPerUnit, volumeClaimRefusal, volumeUnitCaveat, type SpatialContext } from './geo/SpatialContext';
+import { resolvedHorizontalUnitToMetres, verticalMetresPerUnit, volumeClaimRefusal, volumeUnitCaveat } from './geo/SpatialContext';
 // Shared vertical-unit labeller (already eager via terrainAnalysisRunner) —
 // feeds the colorbar legend's elevation unit from the resolved CRS.
 import { verticalUnitLabel } from './units/units';
@@ -1235,75 +1235,18 @@ const classifyDeps = (): ClassifyActionsDeps => ({
 const runDeriveClassification = async (): Promise<void> => { workspaceShell?.openClassesPage(); await (await loadClassifyActions()).runDeriveClassification(classifyDeps()); };
 const runFillUnclassified = async (): Promise<void> => { workspaceShell?.openClassesPage(); await (await loadClassifyActions()).runFillUnclassified(classifyDeps()); };
 
-/**
- * Gather the facts the fitness-for-use synthesis ({@link buildScanStory} /
- * {@link buildExportHealth}) reduces, from whatever the active scan already
- * exposes. Defensive throughout: any missing piece simply yields a thinner —
- * but never wrong — story, so the card/health surfaces work pre-analysis too.
- */
+/** The facts the Scan Story and Export Health reduce, read from the active scan (`app/scanSummaryFacts.ts`). */
 function buildCurrentStoryInputs(): ScanStoryInputs {
-  const cloud = scans.activeCloud();
-  const streaming = viewer.streamingCloud;
-  let facts: ReturnType<typeof analysePanel.storyFacts> = null;
-  // Null-safe: the panel is lazy-mounted, so a story built before the first scan
-  // (or before its chunk resolves) simply has no analysis facts yet.
-  try { facts = analysePanel?.storyFacts() ?? null; } catch { /* not analysed */ }
-  let di: ReturnType<() => typeof inspector.datasetIntelligence> | null = null;
-  try { di = inspector.datasetIntelligence; } catch { /* no intelligence yet */ }
-
-  let pointCount: number | undefined;
-  let areaM2: number | undefined;
-  // Footprint area in m², but only when the CRS's linear unit is known.
-  // `footprintAreaM2` fails closed on an unknown unit — which would report a raw
-  // span² as metres — so the Story / Health omit the area rather than claim a
-  // wrong one; a foot-CRS scan otherwise reads ~10.76x too large.
-  const areaCrs = crsService.current();
-  // The resolved CRS is the FALLBACK for georef; when this scan was analysed, the
-  // authoritative quality.crsKnown / quality.datumKnown from storyFacts wins, so
-  // the Story / Health never disagree with the panel's own CRS / Datum chips.
-  let metaCrsKnown: boolean | undefined;
-  let metaDatumKnown: boolean | undefined;
-  let classification: ScanStoryInputs['classification'];
-  try {
-    if (cloud) {
-      const b = cloud.bounds();
-      areaM2 = footprintAreaM2(b.max[0] - b.min[0], b.max[1] - b.min[1], areaCrs);
-      pointCount = cloud.pointCount;
-      // The RESOLVED CRS, not the file's declaration: a CRS the user assigns
-      // in the Coordinate system section (or a declared one they reject) has
-      // to show here without reopening the file. A scan with an empty WKT
-      // record otherwise stayed "Unknown" after the user assigned EPSG:5514,
-      // and a declaration overridden to local coordinates stayed "Known".
-      ({ crsKnown: metaCrsKnown, datumKnown: metaDatumKnown } = georefKnown(areaCrs));
-      classification = storyClassification(cloud);
-    } else if (streaming) {
-      // Tight data AABB, not the octree cube — the cube overstates footprint
-      // area (and understates density) for a partial-footprint scan.
-      const lb = streaming.dataBounds();
-      areaM2 = footprintAreaM2(lb[3] - lb[0], lb[4] - lb[1], areaCrs);
-      pointCount = streaming.sourcePointCount ?? undefined;
-      // The resolved CRS carries the streamed source's own declaration (COPC
-      // VLRs / EPT srs), its vertical datum included, or the user's override.
-      ({ crsKnown: metaCrsKnown, datumKnown: metaDatumKnown } = georefKnown(areaCrs));
-      // Don't claim producer classification a streaming scan may not carry —
-      // read the actual availability instead of hardcoding 'source'.
-      classification = streaming.availableColorModes().includes('classification') ? 'source' : 'none';
-    }
-  } catch { /* a partial story is fine */ }
-
-  return {
-    pointCount,
-    areaM2,
-    surfaceTier: facts?.surfaceTier,
-    products: facts?.products, dataAreaM2: facts?.dataAreaM2, dataAreaScanCount: facts?.dataAreaScanCount, terrainExportReadiness: facts?.exportReadiness, terrainBasisNote: facts?.basisNote, terrainBasisHold: facts?.basisHold, terrainBasisTruncatedScans: facts?.basisTruncatedScans, terrainBasisStream: basisStreamOf(cloud, streaming, !!viewer.streamingDecoder && viewer.clouds().length === 0), terrainStaleNote: facts?.staleNote, terrainVerdictNote: facts?.verdictNote, noContourReason: facts?.noContourReason,
-    ...densityStoryFields(di?.density),
-    groundVisibility: di?.groundVisibility.bucket,
-    ...storyCoverageFields(di?.coverage.bucket, cloud, streaming, facts?.runCoverage),
-    crsKnown: facts?.crsKnown ?? metaCrsKnown, localFrameName: declaredLocalFrameName(areaCrs),
-    datumKnown: facts?.datumKnown ?? metaDatumKnown,
-    classification,
-    classConfidence: cloud?.classMark.support ?? null, // the active scan's own derive figure
-  };
+  return gatherScanStoryInputs({
+    cloud: scans.activeCloud(),
+    streaming: viewer.streamingCloud,
+    // Null-safe: the panel is lazy-mounted, so a story built before the first scan
+    // (or before its chunk resolves) simply has no analysis facts yet.
+    facts: () => analysePanel?.storyFacts() ?? null,
+    datasetIntelligence: () => inspector.datasetIntelligence,
+    crs: () => crsService.current(),
+    streamDecoderOnly: () => !!viewer.streamingDecoder && viewer.clouds().length === 0,
+  });
 }
 
 // The navigation bar's handlers, and the Plan-view state they share.
@@ -3516,28 +3459,8 @@ streamingUi.onTick(({ cloud, scheduler, counts, diagnostics: diag }) => {
 
 /** Reveal the "Project ready" summary card for a freshly opened scan. */
 function showProjectCard(cloud: PointCloud, totalCount: number): void {
-  const b = cloud.bounds(); const sizeIn = (f: SpatialContext) => describeProjectSize(b.min, b.max, { upAxis: f.upAxis, linearUnitKnown: groundMetresPermitted(f), linearUnitToMetres: f.linearUnitToMetres, verticalUnitToMetres: verticalMetresPerUnit(f, 'horizontal') ?? undefined, verticalUnitInvalid: f.verticalScaleState === 'invalid' });
-  const c = crsService.context();
-  // Suggest the camera preset best suited to the scan: a dismissible chip,
-  // accepted in one click or ignored (it auto-hides). It shares the top-centre
-  // lane with the card, so it waits for the card's own dismissal rather than
-  // covering it. One lane, one owner.
-  const rec = recommendCameraPreset({
-    hasRgb: cloud.colors !== undefined,
-    hasClassification: cloud.classification !== undefined,
-    flatness: flatnessFromBounds(b.min, b.max, c.upAxis),
-  });
-  projectCard.show({
-    name: cloud.name,
-    format: cloud.sourceFormat, interpretationLevel: cloud.metadata?.interpretationLevel, truncation: cloud.metadata?.truncation,
-    shownCount: cloud.pointCount,
-    totalCount,
-    ...sizeIn(c), source: cloud, remeasure: () => sizeIn(crsService.context()), // the Size row follows a CRS change while the card is up
-    hasRgb: cloud.colors !== undefined,
-    hasIntensity: cloud.intensity !== undefined,
-    hasClassification: cloud.classification !== undefined,
-    onDismiss: () => recommendedViewChip.show(rec, () => viewer.setCameraPreset(rec.preset)),
-  });
+  const { card, rec } = projectCardFacts(cloud, totalCount, () => crsService.context());
+  projectCard.show({ ...card, onDismiss: () => recommendedViewChip.show(rec, () => viewer.setCameraPreset(rec.preset)) });
 }
 
 /** Fetch a built-in sample (a local static file — no upload) and load it. */
