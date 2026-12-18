@@ -7,7 +7,7 @@
  *   - MEASURED — it contains real ground returns. Here we can state an
  *     *empirical reliability*: of the held-out points that landed on measured
  *     cells, what fraction came within a tolerance τ? That is a testable
- *     probability, and it gets a proper confidence interval.
+ *     probability, and it gets a diagnostic interval.
  *
  *   - INTERPOLATED — it was filled across a gap. There is no held-out truth in
  *     a void, so any "confidence" there is *model-based support*, not a
@@ -22,7 +22,9 @@
  * is an effective sample size: the binomial variance divided by the variance
  * of the within-tolerance share estimated from the residuals' own spatial
  * covariance ({@link spatialEffectiveSampleSize}). Coverage is measured in
- * docs/validation/holdout-interval-coverage-protocol.json.
+ * docs/validation/holdout-interval-coverage-protocol.json: the interval held
+ * the true share in 350 of 600 held-out synthetic trials, so it is a
+ * diagnostic, not a calibrated 95% interval.
  *
  * Pure data, deterministic. No DOM, no I/O.
  */

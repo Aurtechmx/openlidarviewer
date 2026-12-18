@@ -174,7 +174,7 @@ when the mechanism is run against real data and the result committed.
   trusted-source-classification path and does not on the SMRF path. Neither is
   field accuracy (E5).
 - Reliability vs support. `src/terrain/validate/reliabilitySplit.ts` reports
-  measured-cell empirical reliability with a Wilson interval, kept separate from
+  measured-cell empirical reliability with a diagnostic Wilson interval, kept separate from
   interpolated-cell model support, which carries no calibrated-probability claim.
 - Unit safety. `src/units/units.ts` makes source-unit vs metre confusion a
   compile error at the measurement and CRS boundaries.

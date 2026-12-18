@@ -528,9 +528,12 @@ describe('buildTerrainReportContent: every row names its basis', () => {
     const c = buildTerrainReportContent(r, OPTS);
     expect(labels(c, 'Quality Metrics')).not.toContain('Measured reliability');
     expect(rowValue(c, 'Quality Metrics', 'Within 1 × hold-out RMSEz (0.66 m)')).toBe(
-      '76% of measured-cell hold-out residuals (95% CI 75%-76%; narrower than nominal: ' +
-        'it allows for spatial correlation within the scan but not for scan-wide variation in residual scale)',
+      '76% of measured-cell hold-out residuals (diagnostic interval 75%-76%, which held the true share in ' +
+        '350 of 600 held-out synthetic trials; it allows for spatial correlation within the scan but not for ' +
+        'scan-wide variation in residual scale)',
     );
+    // The interval is a diagnostic, not a 95% confidence interval.
+    expect(rowValue(c, 'Quality Metrics', 'Within 1 × hold-out RMSEz (0.66 m)')).not.toMatch(/95% CI|calibrated/);
   });
 
   it('#2b does not call the blocked RMSE or the tolerance metres on an unresolved frame', () => {

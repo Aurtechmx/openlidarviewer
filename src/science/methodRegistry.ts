@@ -376,9 +376,11 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     version: 2,
     name: 'Measured-cell reliability (Wilson interval)',
     summary:
-      'Empirical fraction of measured cells within tolerance, with a Wilson score ' +
-      'confidence interval at the spatial effective sample size of the held-out ' +
-      'residuals; interpolated cells are reported as model support, not measured ' +
+      'Empirical fraction of measured cells within tolerance, with a diagnostic ' +
+      'Wilson score interval at the spatial effective sample size of the held-out ' +
+      'residuals; it held the true share in 350 of 600 held-out synthetic trials ' +
+      '(docs/validation/evidence/holdout-interval-coverage-heldout.json). ' +
+      'Interpolated cells are reported as model support, not measured ' +
       'reliability. v1 used the raw residual count.',
     citation:
       'Wilson (1927), doi:10.1080/01621459.1927.10502953 (score interval); ' +

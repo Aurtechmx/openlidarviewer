@@ -307,7 +307,8 @@ not print the RMSE as both endpoints.
 The measured-cell reliability (`validate/reliabilitySplit.ts`,
 `olv.validation.reliability-wilson@2`) is the share of held-out residuals on
 measured cells within the tolerance, which is the hold-out RMSE. Its Wilson
-interval at nominal 95% uses an effective sample size: the binomial variance
+interval, set at a nominal 95%, is a diagnostic and uses an effective sample
+size: the binomial variance
 divided by the variance of the share, which sums the covariance of the
 within-tolerance indicator over pairs of held-out points in distance classes
 up to the first class with a non-positive sum, at most a quarter of the

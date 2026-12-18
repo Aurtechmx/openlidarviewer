@@ -2426,7 +2426,7 @@ export class AnalysePanel {
       }));
     }
 
-    // Measured-cell empirical reliability with its Wilson CI, kept distinct from
+    // Measured-cell empirical reliability with its diagnostic Wilson interval, kept distinct from
     // interpolated model support (Phase 4). Only shown with enough measured
     // held-out points; a small sample gives a wide, uninformative interval.
     const rel = this._result?.reliabilitySplit;
@@ -2436,9 +2436,9 @@ export class AnalysePanel {
       this._validationRow.append(this._hint(
         el('div', {
           className: 'olv-analyse-reliability',
-          text: `Measured reliability: ${pct(m.reliability)} (nominal 95% CI ${pct(m.ciLow)}–${pct(m.ciHigh)}) at |Δz|\u00a0≤\u00a0${fmtR(m.tolerance)}\u00a0${zUnit}`,
+          text: `Measured reliability: ${pct(m.reliability)} (diagnostic interval ${pct(m.ciLow)}–${pct(m.ciHigh)}; held the true share in 350 of 600 held-out synthetic trials) at |Δz|\u00a0≤\u00a0${fmtR(m.tolerance)}\u00a0${zUnit}`,
         }),
-        'Of the held-out ground points on measured cells, the share whose height came within the tolerance, with a Wilson interval at nominal 95% computed at the effective sample size of the spatially correlated residuals. On synthetic test scenes it held the true share in 58% of held-out trials, because variation in residual scale across a whole scan does not show within one scan. Void-filled cells are model support, not measured reliability.',
+        'Of the held-out ground points on measured cells, the share whose height came within the tolerance. The interval is a diagnostic: a Wilson interval set at a nominal 95% and computed at the effective sample size of the spatially correlated residuals. On synthetic test scenes it held the true share in 350 of 600 held-out trials (58%), because variation in residual scale across a whole scan does not show within one scan. Void-filled cells are model support, not measured reliability.',
       ));
     }
     // Spatially-blocked hold-out RMSE. NOT a like-for-like contrast with the

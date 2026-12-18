@@ -1113,10 +1113,11 @@ claims:
     evidenceLevel: E2_ANALYTICALLY_VERIFIED
     externalValidationStatus: pending
     approvedClaim: "Empirical reliability for measured cells at |error| <= tau; model-based support for interpolated cells."
-    prohibitedClaim: ["calibrated probability for interpolated cells", "single undifferentiated confidence"]
+    prohibitedClaim: ["calibrated probability for interpolated cells", "single undifferentiated confidence", "calibrated 95% interval on measured-cell reliability"]
     scope:
       supported: []
       unsupported:
+        - "Calibrated 95% coverage of the measured-cell reliability interval: it held the true share in 350 of 600 held-out synthetic trials (58%), below the frozen acceptance range, so it is a diagnostic (docs/validation/evidence/holdout-interval-coverage-heldout.json)."
         - "Calibrated probability for interpolated cells. Their score is model-based support and has been calibrated against nothing."
         - "A single undifferentiated confidence number. Measured-cell reliability and interpolated-cell support are different quantities and are kept apart."
         - "Real terrain. The evidence is analytic surfaces."
