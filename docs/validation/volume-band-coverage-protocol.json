@@ -1,0 +1,79 @@
+{
+  "schemaVersion": 1,
+  "label": "volume-band-coverage-protocol",
+  "frozenAt": "2026-12-18",
+  "baseCommit": "ea04988cd",
+  "subject": "The sigma band that stockpileVolume (src/render/measure/stockpileVolume.ts) reports on the fill volume, with an explicit base (base mode 'explicit', z = 0), so the base term is zero and the band is the surface term alone.",
+  "question": "Does the reported +/-1 sigma band contain the true fill volume in the nominal share of noise realisations?",
+  "nominalCoverage": 0.6826894921370859,
+  "trialRule": "A trial is covered when the result carries no withheldReason and |volume - truthM3| <= sigma. A withheld result counts as not covered and is reported.",
+  "diagnosisSet": {
+    "description": "The only scenario used to diagnose and change the band model: the reproducibility pack's M3 slab (tests/reproPack.test.ts, M3_SLAB and m3SlabPoints).",
+    "scenario": "10 m x 10 m square footprint, flat top z = 2 over an explicit base z = 0, 22 x 22 regular grid of points from 0.5 to 9.5 m, Gaussian noise sigma 0.1 m, cell size derived from density.",
+    "trials": 400,
+    "seeds": "1000 + t, t = 0..399",
+    "measuredAtBaseCommit": "242 of 400 covered (0.605)"
+  },
+  "heldOutSet": {
+    "description": "Run once, after the model change is committed. No change to the band model may follow from its result. Every scenario differs from the diagnosis slab in surface, footprint, point layout, density (and so derived cell size) and noise.",
+    "generator": {
+      "prng": "s0 = seed >>> 0; next(): s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return s / 0x7fffffff (the LCG of tests/reproPack.test.ts).",
+      "gauss": "Box-Muller: u = max(1e-9, next()); v = next(); return sqrt(-2 ln u) * cos(2 pi v).",
+      "laplace": "u = next() - 0.5; return -b * sign(u) * ln(1 - 2|u|).",
+      "positions": "Float32Array of interleaved x, y, z, in the draw order stated per scenario.",
+      "call": "stockpileVolume({ polygon, positions, base: { mode: 'explicit', z: 0 } }), polygon vertices as [x, y, 0]."
+    },
+    "scenarios": [
+      {
+        "id": "ho-tilted-plane",
+        "trials": 300,
+        "seeds": "710000 + t",
+        "footprint": "rectangle [0,16] x [0,9]",
+        "surface": "z = 1.2 + 0.06 x - 0.04 y",
+        "points": "1152 points (8 per m^2); for each point draw x = 16 next(), y = 9 next(), z = surface(x, y) + 0.04 gauss()",
+        "noise": "Gaussian, sigma 0.04 m",
+        "truthM3": "144 * (1.2 + 0.06 * 8 - 0.04 * 4.5) = 216"
+      },
+      {
+        "id": "ho-pentagon-laplace",
+        "trials": 300,
+        "seeds": "720000 + t",
+        "footprint": "regular pentagon, circumradius 6 m, centre (0, 0), vertex k at angle 90 + 72 k degrees, k = 0..4",
+        "surface": "z = 1.5",
+        "points": "jittered grid: for i = 0..40, for j = 0..40: x = -6 + 0.3 i + 0.15 (next() - 0.5), y = -6 + 0.3 j + 0.15 (next() - 0.5), z = 1.5 + laplace(b = 0.03)",
+        "noise": "Laplace, scale b 0.03 m (sigma 0.042 m)",
+        "truthM3": "1.5 * (5 / 2) * 36 * sin(72 deg)"
+      },
+      {
+        "id": "ho-paraboloid-mound",
+        "trials": 300,
+        "seeds": "730000 + t",
+        "footprint": "regular 32-gon, circumradius 7 m, centre (0, 0), vertex k at angle 360 k / 32 degrees",
+        "surface": "z = 0.4 + 2.5 (1 - r^2 / 49) for r <= 7, z = 0.4 beyond",
+        "points": "1960 points uniform on [-7,7] x [-7,7] (10 per m^2 of the box); for each point draw x = -7 + 14 next(), y = -7 + 14 next(), z = surface(x, y) + 0.05 gauss()",
+        "noise": "Gaussian, sigma 0.05 m",
+        "truthM3": "0.4 A + 2.5 (A - J / 49), A = 16 * 49 * sin(2 pi / 32), J = (32 * 7^4 / 12) * sin(2 pi / 32) * (2 + cos(2 pi / 32)), the area and polar moment of the 32-gon"
+      },
+      {
+        "id": "ho-density-step",
+        "trials": 300,
+        "seeds": "740000 + t",
+        "footprint": "square [0,12] x [0,12]",
+        "surface": "z = 1",
+        "points": "288 points uniform on [0,6] x [0,12] (4 per m^2), then 1152 uniform on [6,12] x [0,12] (16 per m^2); each point draws x, y, then z = 1 + 0.15 gauss()",
+        "noise": "Gaussian, sigma 0.15 m",
+        "truthM3": "144"
+      }
+    ],
+    "totalTrials": 1200
+  },
+  "acceptance": {
+    "primary": "Pooled covered count over the 1200 held-out trials inside the exact two-sided 95% binomial acceptance region for p = 0.6827: 787 to 851 (0.656 to 0.709).",
+    "perScenario": "Each scenario's covered count inside the exact two-sided 99% binomial acceptance region for p = 0.6827 and n = 300: 184 to 225 (0.613 to 0.750).",
+    "pass": "Both the primary and every per-scenario condition hold.",
+    "diagnosisTarget": "On the M3 slab, the covered count inside the exact two-sided 95% region for n = 400: 255 to 291. Reaching it is required before the held-out run, and is not evidence for the claim.",
+    "falseFailRate": "About 9% for a calibrated band (5% primary plus about 4% across four per-scenario tests)."
+  },
+  "claimRule": "Only a pass allows public text to call the band a 68% interval, and then only for the error source the held-out set exercises: independent height noise with an explicit base. A fail keeps the word diagnostic and states the measured held-out coverage.",
+  "resultsFile": "docs/validation/volume-band-coverage-results.json"
+}
