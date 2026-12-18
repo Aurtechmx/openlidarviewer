@@ -122,8 +122,7 @@ describe('checkpoint check: dialog, comparison and CSV', () => {
   it('downloads the results as CSV named after the scan', async () => {
     const { shell } = shellWith(terrain({ filename: 'ridge.copc.laz' }));
     await openCheckpointCheck(shell);
-    const { samples } = lastDialog().compare([row('cp1', 300015, 4700005, 51.1)], 0.15, 'unknown');
-    lastDialog().save(samples);
+    lastDialog().save(lastDialog().compare([row('cp1', 300015, 4700005, 51.1)], 0.15, 'unknown'));
     expect(downloads).toHaveLength(1);
     expect(downloads[0]!.name).toBe('ridge.copc-checkpoints.csv');
     expect(downloads[0]!.blob.type).toBe('text/csv');
@@ -135,16 +134,39 @@ describe('checkpoint check: dialog, comparison and CSV', () => {
   it('writes the results CSV with a UTF-8 byte-order mark', async () => {
     const { shell } = shellWith(terrain({ filename: 'ridge.copc.laz' }));
     await openCheckpointCheck(shell);
-    const { samples } = lastDialog().compare([row('cp1', 300015, 4700005, 51.1)], 0.15, 'unknown');
+    const comparison = lastDialog().compare([row('cp1', 300015, 4700005, 51.1)], 0.15, 'unknown');
     downloads.length = 0;
-    lastDialog().save(samples);
+    lastDialog().save(comparison);
     expect([...new Uint8Array(await downloads[0]!.blob.arrayBuffer()).subarray(0, 4)]).toEqual([0xef, 0xbb, 0xbf, 0x6c]);
   });
 
   it('names the CSV "terrain" when the scan has no file name', async () => {
     const { shell } = shellWith(terrain({ filename: null }));
     await openCheckpointCheck(shell);
-    lastDialog().save([]);
+    lastDialog().save(lastDialog().compare([], null, 'unknown'));
     expect(downloads[0]!.name).toBe('terrain-checkpoints.csv');
+  });
+});
+
+describe('checkpoint check: saving after the terrain changed', () => {
+  const STALE = 'The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.';
+
+  it('refuses to save results once the terrain on screen has changed, through the same check as Compare', async () => {
+    let stale = false;
+    const { shell } = shellWith(terrain({ isStale: () => stale }));
+    await openCheckpointCheck(shell);
+    const comparison = lastDialog().compare([row('cp1', 300015, 4700005, 51.1)], 0.15, 'unknown');
+    stale = true;
+    expect(() => lastDialog().save(comparison)).toThrow(STALE);
+    expect(downloads).toHaveLength(0);
+  });
+
+  it('writes the difference to one decimal past the tolerance and the accuracy status of each row', async () => {
+    const { shell } = shellWith(terrain());
+    await openCheckpointCheck(shell);
+    lastDialog().save(lastDialog().compare([row('cp1', 300015, 4700005, 50.875)], 0.125, 'unknown'));
+    const lines = (await downloads[0]!.blob.text()).replace(/^\uFEFF/, '').trim().split('\n');
+    expect(lines[0]).toBe('line,id,x,y,surveyed_z,usage,stratum,status,terrain_z,terrain_minus_survey,cell_height,eligible,in_accuracy,accuracy_status,within_tolerance');
+    expect(lines[1]).toBe('2,cp1,300015,4700005,50.875,independent,,returned,51.0000,0.1250,measured,yes,no,insufficient,yes');
   });
 });

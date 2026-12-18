@@ -1,0 +1,288 @@
+/**
+ * checkpointDialogFlow.test.ts: the checkpoint dialog's file, Compare and Save
+ * handlers, driven through a small element stand-in.
+ *
+ * `el` and `openModal` are replaced so the dialog builds plain objects; every
+ * handler is the production code. Each file read is a promise the test settles
+ * by hand, so reads can finish in any order.
+ */
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+type Handler = (e?: unknown) => void;
+
+class Node {
+  readonly tag: string;
+  children: Node[] = [];
+  private ownText = '';
+  readonly attrs: Record<string, string> = {};
+  private readonly listeners: Record<string, Handler[]> = {};
+  disabled = false;
+  selected = false;
+  title = '';
+  className = '';
+  type = '';
+  accept = '';
+  inputMode = '';
+  files: unknown[] | null = null;
+  private ownValue = '';
+  constructor(tag: string) { this.tag = tag; }
+  get textContent(): string { return this.ownText + this.children.map((c) => c.textContent).join(''); }
+  set textContent(v: string) { this.ownText = v; this.children = []; }
+  get value(): string {
+    if (this.tag !== 'select') return this.ownValue;
+    const opts = this.children.filter((c) => c.tag === 'option');
+    return (opts.find((o) => o.selected) ?? opts[0])?.value ?? '';
+  }
+  set value(v: string) {
+    if (this.tag !== 'select') { this.ownValue = v; return; }
+    for (const o of this.children) o.selected = o.value === v;
+  }
+  setAttribute(n: string, v: string): void { this.attrs[n] = v; }
+  getAttribute(n: string): string | null { return this.attrs[n] ?? null; }
+  append(...kids: Array<Node | string>): void {
+    for (const k of kids) {
+      if (typeof k === 'string') { const t = new Node('#text'); t.textContent = k; this.children.push(t); } else this.children.push(k);
+    }
+  }
+  replaceChildren(...kids: Array<Node | string>): void { this.children = []; this.append(...kids); }
+  addEventListener(type: string, fn: Handler): void { (this.listeners[type] ??= []).push(fn); }
+  fire(type: string): void { for (const fn of this.listeners[type] ?? []) fn({ type }); }
+  *walk(): Generator<Node> { yield this; for (const c of this.children) yield* c.walk(); }
+}
+
+vi.mock('../src/ui/dom', () => ({
+  el: (tag: string, props: Record<string, string> = {}, children: Array<Node | string> = []) => {
+    const n = new Node(tag);
+    if (props.className) n.className = props.className;
+    if (props.text !== undefined) n.textContent = props.text;
+    if (props.title) n.title = props.title;
+    if (props.ariaLabel) n.setAttribute('aria-label', props.ariaLabel);
+    if (props.type) n.type = props.type;
+    n.append(...children);
+    return n;
+  },
+}));
+
+const modals = vi.hoisted(() => [] as Array<{ body: unknown; footer: unknown; onClose?: () => void; close: () => void }>);
+vi.mock('../src/ui/Modal', () => ({
+  openModal: (opts: { body: unknown; footer: unknown; onClose?: () => void }) => {
+    let closed = false;
+    const m = { ...opts, close: () => { if (closed) return; closed = true; opts.onClose?.(); } };
+    modals.push(m);
+    return { close: m.close };
+  },
+}));
+
+import { openCheckpointDialog, type CheckpointDialogInput } from '../src/ui/checkpointDialog';
+import { sampleCheckpoints, summariseCheckpoints, type CheckpointGrid } from '../src/validation/checkpointTerrain';
+import type { CheckpointRow } from '../src/validation/checkpointCsv';
+
+const GRID: CheckpointGrid = { z: new Float32Array([0, 1, 2, 3]), coverage: new Uint8Array([2, 2, 2, 2]), cols: 2, rows: 2, cellSizeM: 10, originH1: 0, originH2: 0 };
+
+interface Deferred { promise: Promise<string>; resolve: (t: string) => void; reject: (e: unknown) => void }
+function deferred(): Deferred {
+  let resolve!: (t: string) => void, reject!: (e: unknown) => void;
+  const promise = new Promise<string>((res, rej) => { resolve = res; reject = rej; });
+  return { promise, resolve, reject };
+}
+const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+
+function open(over: Partial<CheckpointDialogInput> = {}) {
+  const compared: Array<readonly CheckpointRow[]> = [];
+  const saved: unknown[] = [];
+  const d: CheckpointDialogInput = {
+    crsLabel: 'EPSG:26919',
+    unitLabel: 'm',
+    compare: (rows, tolerance, meaning) => {
+      compared.push(rows);
+      const samples = sampleCheckpoints(GRID, { x: 0, y: 0, z: 0 }, rows, tolerance);
+      return { samples, summary: summariseCheckpoints(samples, tolerance, meaning), tolerance };
+    },
+    save: (c) => { saved.push(c); },
+    ...over,
+  };
+  openCheckpointDialog(d);
+  const m = modals.at(-1)!;
+  const all = () => [...(m.body as Node).walk(), ...(m.footer as Node).walk()];
+  const byLabel = (label: string) => all().find((n) => n.getAttribute('aria-label') === label)!;
+  const button = (text: string) => all().find((n) => n.tag === 'button' && n.textContent === text)!;
+  const file = byLabel('Checkpoint file');
+  const choose = (name: string, read: Deferred | null) => {
+    file.files = read ? [{ name, text: () => read.promise }] : [];
+    file.fire('change');
+  };
+  return {
+    d, m, compared, saved, choose, byLabel,
+    status: () => byLabel('Checkpoint status').textContent,
+    compare: button('Compare'),
+    save: button('Save results CSV'),
+    close: button('Close'),
+    results: () => all().filter((n) => n.tag === 'li').map((n) => n.textContent),
+    text: () => all().map((n) => n.textContent).join('\n'),
+  };
+}
+
+const CSV_A = 'id,x,y,z,usage\nA1,5,5,0,independent\nA2,15,5,1,independent\n';
+const CSV_B = 'id,x,y,z,usage\nB1,5,15,2,independent\n';
+const CSV_NO_USAGE = 'id,x,y,z\nC1,5,5,0\n';
+
+beforeEach(() => { modals.length = 0; });
+
+describe('checkpoint dialog: file reads that finish out of order', () => {
+  it('keeps the last chosen file when an earlier read finishes after it', async () => {
+    const ui = open();
+    const a = deferred(), b = deferred();
+    ui.choose('A.csv', a);
+    ui.choose('B.csv', b);
+    b.resolve(CSV_B);
+    await flush();
+    a.resolve(CSV_A);
+    await flush();
+    expect(ui.status()).toBe('1 lines read from B.csv.');
+    expect(ui.compare.disabled).toBe(false);
+    ui.compare.fire('click');
+    expect(ui.compared.at(-1)!.map((r) => r.id)).toEqual(['B1']);
+  });
+
+  it('leaves Compare and Save off when the last chosen file fails to read, even if an earlier read succeeds later', async () => {
+    const ui = open();
+    const a = deferred(), b = deferred();
+    ui.choose('A.csv', a);
+    ui.choose('B.csv', b);
+    b.reject(new Error('gone'));
+    await flush();
+    a.resolve(CSV_A);
+    await flush();
+    expect(ui.status()).toBe('The file could not be read.');
+    expect(ui.compare.disabled).toBe(true);
+    expect(ui.save.disabled).toBe(true);
+  });
+
+  it('leaves Compare and Save off when the last chosen file is empty', async () => {
+    const ui = open();
+    const a = deferred(), b = deferred();
+    ui.choose('A.csv', a);
+    a.resolve(CSV_A);
+    await flush();
+    ui.compare.fire('click');
+    expect(ui.save.disabled).toBe(false);
+    ui.choose('B.csv', b);
+    b.resolve('');
+    await flush();
+    expect(ui.compare.disabled).toBe(true);
+    expect(ui.save.disabled).toBe(true);
+  });
+
+  it('ignores a read that finishes after the dialog closed', async () => {
+    const ui = open();
+    const a = deferred();
+    ui.choose('A.csv', a);
+    ui.close.fire('click');
+    a.resolve(CSV_A);
+    await flush();
+    expect(ui.status()).toBe('Reading the file…');
+    expect(ui.compare.disabled).toBe(true);
+  });
+
+  it('ignores a read that finishes after the modal closed by other means', async () => {
+    const ui = open();
+    const a = deferred();
+    ui.choose('A.csv', a);
+    ui.m.close();
+    a.resolve(CSV_A);
+    await flush();
+    expect(ui.compare.disabled).toBe(true);
+  });
+});
+
+describe('checkpoint dialog: results after a refusal', () => {
+  it('clears the earlier results and turns Save off when Compare is refused', async () => {
+    let refuse = false;
+    const ui = open({
+      compare: (rows, tolerance, meaning) => {
+        if (refuse) throw new Error('The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.');
+        const samples = sampleCheckpoints(GRID, { x: 0, y: 0, z: 0 }, rows, tolerance);
+        return { samples, summary: summariseCheckpoints(samples, tolerance, meaning), tolerance };
+      },
+    });
+    const a = deferred();
+    ui.choose('A.csv', a);
+    a.resolve(CSV_A);
+    await flush();
+    ui.compare.fire('click');
+    expect(ui.save.disabled).toBe(false);
+    expect(ui.results().length).toBeGreaterThan(0);
+    refuse = true;
+    ui.compare.fire('click');
+    expect(ui.status()).toBe('The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.');
+    expect(ui.save.disabled).toBe(true);
+    expect(ui.results()).toEqual([]);
+    ui.save.fire('click');
+    expect(ui.saved).toEqual([]);
+  });
+
+  it('shows the refusal and turns Save off when Save is refused', async () => {
+    const ui = open({ save: () => { throw new Error('The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.'); } });
+    const a = deferred();
+    ui.choose('A.csv', a);
+    a.resolve(CSV_A);
+    await flush();
+    ui.compare.fire('click');
+    ui.save.fire('click');
+    expect(ui.status()).toBe('The terrain on screen changed since this dialog opened. Close it, run terrain analysis again, and reopen it.');
+    expect(ui.save.disabled).toBe(true);
+  });
+
+  it('passes the comparison it showed to Save', async () => {
+    const ui = open();
+    const a = deferred();
+    ui.choose('A.csv', a);
+    a.resolve(CSV_A);
+    await flush();
+    ui.compare.fire('click');
+    ui.save.fire('click');
+    expect(ui.saved).toHaveLength(1);
+    expect((ui.saved[0] as { samples: unknown[] }).samples).toHaveLength(2);
+  });
+});
+
+describe('checkpoint dialog: settings from an earlier file', () => {
+  it('resets the usage for files with no usage column on each new file', async () => {
+    const ui = open();
+    const a = deferred(), b = deferred();
+    ui.choose('A.csv', a);
+    a.resolve(CSV_NO_USAGE);
+    await flush();
+    const usage = ui.byLabel('Usage of every checkpoint');
+    usage.value = 'independent';
+    usage.fire('change');
+    expect(usage.value).toBe('independent');
+    ui.choose('B.csv', b);
+    expect(usage.value).toBe('');
+    b.resolve(CSV_NO_USAGE);
+    await flush();
+    expect(usage.value).toBe('');
+    ui.compare.fire('click');
+    expect(ui.compared.at(-1)!.map((r) => r.usage)).toEqual([null]);
+  });
+});
+
+describe('checkpoint dialog: one column for two roles', () => {
+  it('turns Compare off with a message while two required roles share a column', async () => {
+    const ui = open();
+    const a = deferred();
+    ui.choose('A.csv', a);
+    a.resolve(CSV_A);
+    await flush();
+    expect(ui.compare.disabled).toBe(false);
+    const z = ui.byLabel('Column for Surveyed Z');
+    z.value = '1'; // the x column
+    z.fire('change');
+    expect(ui.compare.disabled).toBe(true);
+    expect(ui.text()).toContain('X (easting) and Surveyed Z are set to the same column. Choose a separate column for each.');
+    z.value = '3';
+    z.fire('change');
+    expect(ui.compare.disabled).toBe(false);
+    expect(ui.text()).not.toContain('the same column');
+  });
+});

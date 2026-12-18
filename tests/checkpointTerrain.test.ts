@@ -6,7 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { guessCheckpointColumns, mapCheckpointRows, readCheckpointTable, readUsage, type CheckpointRow, type CheckpointTable } from '../src/validation/checkpointCsv';
-import { checkpointResultsCsv, sampleCheckpoints, summariseCheckpoints, CHECKPOINT_MIN_SAMPLE, type CheckpointGrid } from '../src/validation/checkpointTerrain';
+import { checkpointResultsCsv, resultsCsvDecimals, sampleCheckpoints, summariseCheckpoints, CHECKPOINT_MIN_SAMPLE, type CheckpointGrid, type CheckpointSample } from '../src/validation/checkpointTerrain';
 import { rasterizeDtm } from '../src/terrain/ground/rasterizeDtm';
 import type { TerrainPoint } from '../src/terrain/TerrainContracts';
 import { measureCheckpoints, readGround as readCoconinoGround, readMatched, PATHS as COCONINO } from './coconinoMeasurement';
@@ -30,6 +30,9 @@ function grid(): CheckpointGrid {
 const ORIGIN = { x: 500000, y: 4100000, z: 100 };
 const row = (id: string, x: number, y: number, z: number, usage: CheckpointRow['usage'] = 'independent', extra: Partial<CheckpointRow> = {}): CheckpointRow =>
   ({ line: 2, id, x, y, z, usage, usageText: usage ?? '', stratum: null, sigma: null, problem: null, ...extra });
+const CSV_HEAD = 'line,id,x,y,surveyed_z,usage,stratum,status,terrain_z,terrain_minus_survey,cell_height,eligible,in_accuracy,accuracy_status,within_tolerance';
+const csvOf = (samples: readonly CheckpointSample[], tolerance: number | null, decimals: number): string =>
+  checkpointResultsCsv(samples, summariseCheckpoints(samples, tolerance, 'standard-deviation'), decimals);
 
 describe('checkpoint CSV', () => {
   it('reads comma, semicolon and tab files, skips comments and guesses the columns', () => {
@@ -127,11 +130,12 @@ describe('checkpoints against the terrain grid', () => {
       row('gap', 500012.5, 4100021.5, 100),
       row('gcp', 500010.5, 4100020.5, 99, 'control'),
     ], 0.5);
-    expect(checkpointResultsCsv(samples, 3).split('\n')).toEqual([
-      'line,id,x,y,surveyed_z,usage,stratum,status,terrain_z,terrain_minus_survey,cell_height,in_accuracy,within_tolerance',
-      '2,"a,1",500010.5,4100020.5,99.75,independent,,returned,100.000,0.250,measured,yes,yes',
-      '2,gap,500012.5,4100021.5,100,independent,,nodata,,,,no,',
-      '2,gcp,500010.5,4100020.5,99,control,,returned,100.000,1.000,measured,no,no',
+    // One returned independent checkpoint: under the minimum, so no figure and in_accuracy is no.
+    expect(csvOf(samples, 0.5, 3).split('\n')).toEqual([
+      CSV_HEAD,
+      '2,"a,1",500010.5,4100020.5,99.75,independent,,returned,100.000,0.250,measured,yes,no,insufficient,yes',
+      '2,gap,500012.5,4100021.5,100,independent,,nodata,,,,no,no,,',
+      '2,gcp,500010.5,4100020.5,99,control,,returned,100.000,1.000,measured,no,no,,no',
       '',
     ]);
   });
@@ -193,10 +197,10 @@ describe('checkpoint results CSV text cells', () => {
       row('-1', 500010.5, 4100020.5, 100.12, 'independent', { stratum: '@cover' }),
       row('a', 500010.5, 4100020.5, 100.12, null, { usageText: '=1+1' }),
     ], null);
-    expect(checkpointResultsCsv(samples, 3).split('\n').slice(1, 4)).toEqual([
-      `2,"'=HYPERLINK(""http://x"")",500010.5,4100020.5,100.12,independent,"'+grass",returned,100.000,-0.120,measured,yes,`,
-      `2,"'-1",500010.5,4100020.5,100.12,independent,"'@cover",returned,100.000,-0.120,measured,yes,`,
-      '2,a,500010.5,4100020.5,100.12,not read: =1+1,,returned,100.000,-0.120,measured,no,',
+    expect(csvOf(samples, null, 3).split('\n').slice(1, 4)).toEqual([
+      `2,"'=HYPERLINK(""http://x"")",500010.5,4100020.5,100.12,independent,"'+grass",returned,100.000,-0.120,measured,yes,no,insufficient,`,
+      `2,"'-1",500010.5,4100020.5,100.12,independent,"'@cover",returned,100.000,-0.120,measured,yes,no,insufficient,`,
+      '2,a,500010.5,4100020.5,100.12,not read: =1+1,,returned,100.000,-0.120,measured,no,no,,',
     ]);
   });
 });
@@ -255,5 +259,145 @@ describe('regression against the published checkpoint protocols', () => {
       if (p.state === 'measured') { expect(s!.difference).toBe(p.residualM); used++; }
     });
     expect(used).toBe(58);
+  });
+});
+
+/** A fully measured grid; cell (c, r) holds height r * cols + c above the world origin. */
+function plainGrid(cols: number, rows: number, cellSizeM: number, originH1 = 0, originH2 = 0): CheckpointGrid {
+  const z = new Float32Array(cols * rows);
+  for (let i = 0; i < z.length; i++) z[i] = i;
+  return { z, coverage: new Uint8Array(cols * rows).fill(2), cols, rows, cellSizeM, originH1, originH2 };
+}
+/** The coordinate of edge k as a surveyor writes it, to six decimals. */
+const edge = (origin: number, k: number, cell: number): number => Number((origin + k * cell).toFixed(6));
+
+describe('checkpoints on decimal cell edges', () => {
+  const cases: Array<[string, { x: number; y: number }, number, number, number]> = [
+    ['UTM origin, 0.1 m cells', { x: 500000, y: 4100000 }, 0.1, 0, 0],
+    ['UTM origin, 0.25 m cells, decimal grid corner', { x: 500000.1, y: 4100000.3 }, 0.25, 0.2, -0.1],
+    ['negative origin, 0.1 m cells', { x: -500000, y: -73000 }, 0.1, 0, 0],
+    ['negative origin, 0.25 m cells', { x: -499999.9, y: -73000.3 }, 0.25, 0, 0],
+    ['feet, 0.1 ft cells', { x: 1640419.9, y: 13451443.6 }, 0.1, 0, 0],
+    ['feet, 0.5 ft cells', { x: 1640419.9, y: 13451443.6 }, 0.5, 0.3, 0.7],
+  ];
+  const N = 40;
+
+  it.each(cases)('%s: a point on an edge belongs to the cell to its right and above it, on both axes', (_name, o, cell, h1, h2) => {
+    const g = plainGrid(N, N, cell, h1, h2);
+    const ox = o.x + h1, oy = o.y + h2;
+    const rows: CheckpointRow[] = [];
+    for (let k = 0; k < N; k++) rows.push(row(`x${k}`, edge(ox, k, cell), edge(oy, 0, cell) + cell / 2, 0));
+    for (let k = 0; k < N; k++) rows.push(row(`y${k}`, edge(ox, 0, cell) + cell / 2, edge(oy, k, cell), 0));
+    const s = sampleCheckpoints(g, { ...o, z: 0 }, rows, null);
+    expect(s.slice(0, N).map((v) => v.col)).toEqual([...Array(N).keys()]);
+    expect(s.slice(N).map((v) => v.gridRow)).toEqual([...Array(N).keys()]);
+  });
+
+  it.each(cases)('%s: points 1 mm either side of an edge keep their cell', (_name, o, cell, h1, h2) => {
+    const g = plainGrid(N, N, cell, h1, h2);
+    const ox = o.x + h1, oy = o.y + h2;
+    const mm = 0.001;
+    const rows: CheckpointRow[] = [];
+    for (let k = 1; k < N; k++) {
+      rows.push(row(`l${k}`, edge(ox, k, cell) - mm, edge(oy, k, cell) - mm, 0));
+      rows.push(row(`r${k}`, edge(ox, k, cell) + mm, edge(oy, k, cell) + mm, 0));
+    }
+    const s = sampleCheckpoints(g, { ...o, z: 0 }, rows, null);
+    for (let k = 1; k < N; k++) {
+      const [l, r] = [s[(k - 1) * 2]!, s[(k - 1) * 2 + 1]!];
+      expect([l.col, l.gridRow], `left of edge ${k}`).toEqual([k - 1, k - 1]);
+      expect([r.col, r.gridRow], `right of edge ${k}`).toEqual([k, k]);
+    }
+  });
+
+  it.each(cases)('%s: the outer edges: the lower-left corner is inside, the upper and right edges are outside', (_name, o, cell, h1, h2) => {
+    const g = plainGrid(N, N, cell, h1, h2);
+    const ox = o.x + h1, oy = o.y + h2;
+    const mid = edge(oy, 0, cell) + cell / 2;
+    const s = sampleCheckpoints(g, { ...o, z: 0 }, [
+      row('corner', edge(ox, 0, cell), edge(oy, 0, cell), 0),
+      row('right', edge(ox, N, cell), mid, 0),
+      row('top', edge(ox, 0, cell) + cell / 2, edge(oy, N, cell), 0),
+      row('justInside', edge(ox, N, cell) - 0.001, edge(oy, N, cell) - 0.001, 0),
+      row('left', edge(ox, 0, cell) - 0.001, mid, 0),
+    ], null);
+    expect(s.map((v) => [v.row.id, v.status, v.col, v.gridRow])).toEqual([
+      ['corner', 'returned', 0, 0],
+      ['right', 'outside', null, null],
+      ['top', 'outside', null, null],
+      ['justInside', 'returned', N - 1, N - 1],
+      ['left', 'outside', null, null],
+    ]);
+  });
+});
+
+describe('the tolerance at its boundary', () => {
+  /** One cell at the world origin whose height is `terrain`. */
+  const at = (terrain: number, surveyed: number, tolerance: number) => {
+    const g: CheckpointGrid = { z: new Float32Array([0]), coverage: new Uint8Array([2]), cols: 1, rows: 1, cellSizeM: 1, originH1: 0, originH2: 0 };
+    return sampleCheckpoints(g, { x: 0, y: 0, z: terrain }, [row('a', 0.5, 0.5, surveyed)], tolerance)[0]!;
+  };
+
+  it.each([
+    ['terrain above, near 100', 100, 99.85, 0.15],
+    ['terrain below, near 100', 99.85, 100, 0.15],
+    ['terrain above, near 4000', 4000, 3999.85, 0.15],
+    ['terrain below, near 4000', 3999.85, 4000, 0.15],
+    ['terrain above, near 4000, 0.05 tolerance', 4000.05, 4000, 0.05],
+    ['feet converted from metres', 1219.2 / 0.3048, 3999.5, 0.5],
+  ])('a difference equal to the tolerance is within it: %s', (_name, terrain, surveyed, tol) => {
+    expect(at(terrain, surveyed, tol).withinTolerance).toBe(true);
+  });
+
+  it.each([
+    ['terrain above, near 100', 100.0001, 99.85, 0.15],
+    ['terrain below, near 100', 99.85, 100.0001, 0.15],
+    ['terrain above, near 4000', 4000.0001, 3999.85, 0.15],
+    ['terrain below, near 4000', 3999.85, 4000.0001, 0.15],
+    ['0.1501 against 0.15', 100.1501, 100, 0.15],
+    ['feet converted from metres', 1219.2 / 0.3048 + 0.0001, 3999.5, 0.5],
+  ])('a difference 0.1 mm past the tolerance is outside it: %s', (_name, terrain, surveyed, tol) => {
+    expect(at(terrain, surveyed, tol).withinTolerance).toBe(false);
+  });
+
+  it('counts a boundary checkpoint in the within-tolerance figure', () => {
+    const g: CheckpointGrid = { z: new Float32Array([0]), coverage: new Uint8Array([2]), cols: 1, rows: 1, cellSizeM: 1, originH1: 0, originH2: 0 };
+    const s = sampleCheckpoints(g, { x: 0, y: 0, z: 100 }, [row('a', 0.5, 0.5, 99.85), row('b', 0.5, 0.5, 100.15)], 0.15);
+    expect(summariseCheckpoints(s, 0.15, 'unknown').withinTolerance).toBe(2);
+  });
+
+  it('writes terrain minus survey to one decimal past the tolerance', () => {
+    expect([null, 0.5, 0.15, 0.125, 0.0001, 2].map(resultsCsvDecimals)).toEqual([3, 3, 3, 4, 5, 3]);
+  });
+});
+
+describe('results CSV accuracy columns', () => {
+  it('marks in_accuracy yes on every row that entered a reported figure', () => {
+    const rows: CheckpointRow[] = [];
+    for (let k = 0, made = 0; made < 22; k++) {
+      const c = k % 4, r = Math.floor(k / 4) % 3;
+      if (c === 2 && r === 1) continue;
+      rows.push(row(`p${made++}`, 500010.5 + c, 4100020.5 + r, 100 + r * 10 + c - 0.5));
+    }
+    rows.push(row('gap', 500012.5, 4100021.5, 100));
+    rows.push(row('gcp', 500010.5, 4100020.5, 99, 'control'));
+    const samples = sampleCheckpoints(grid(), ORIGIN, rows, null);
+    const out = csvOf(samples, null, 3).trim().split('\n').slice(1).map((l) => l.split(',').slice(11, 14).join(','));
+    expect(out.slice(0, 22)).toEqual(Array(22).fill('yes,yes,reported'));
+    expect(out.slice(22)).toEqual(['no,no,', 'no,no,']);
+  });
+
+  it('marks in_accuracy no with the reason when the figure is refused for a repeated independent ID', () => {
+    const rows: CheckpointRow[] = [];
+    for (let k = 0, made = 0; made < 22; k++) {
+      const c = k % 4, r = Math.floor(k / 4) % 3;
+      if (c === 2 && r === 1) continue;
+      rows.push(row(`p${made++}`, 500010.5 + c, 4100020.5 + r, 100 + r * 10 + c - 0.5));
+    }
+    rows.push(row('p3', 500010.5, 4100020.5, 99));
+    const samples = sampleCheckpoints(grid(), ORIGIN, rows, null);
+    expect(summariseCheckpoints(samples, null, 'standard-deviation').accuracy).toMatchObject({ status: 'refused', reason: 'duplicate-id' });
+    const out = csvOf(samples, null, 3).trim().split('\n').slice(1).map((l) => l.split(',').slice(11, 14).join(','));
+    expect(new Set(out)).toEqual(new Set(['yes,no,duplicate-id']));
   });
 });
