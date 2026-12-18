@@ -5,10 +5,15 @@ maintained by Aur Technologies and OpenLiDARViewer contributors.
 
 ## Getting started
 
+These commands use nvm. If you manage Node another way, select the version in
+[.nvmrc](../.nvmrc) and skip the nvm command. See the
+[toolchain](../docs/governance/REPRODUCIBILITY.md#environment) for npm and release requirements.
+
 ```bash
-git clone https://github.com/aurtechmx/openlidarviewer.git
+git clone https://github.com/Aurtechmx/openlidarviewer.git
 cd openlidarviewer
-npm install
+nvm install
+npm ci
 npm run dev
 ```
 

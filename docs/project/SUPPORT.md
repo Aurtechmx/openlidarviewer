@@ -3,7 +3,9 @@
 OpenLiDARViewer is an open-source project maintained by Aur Technologies and OpenLiDARViewer contributors.
 
 ## Getting help
-- Questions and bug reports: open a [GitHub issue](https://github.com/Aurtechmx/openlidarviewer/issues). Describe what you expected and what happened, list the steps that reproduce it, and give your browser, OS and GPU, plus the file format when the problem depends on a file.
+- Ask questions and discuss ideas in [GitHub Discussions](https://github.com/Aurtechmx/openlidarviewer/discussions).
+- Report security concerns [privately](../../.github/SECURITY.md).
+- Report a bug with the [bug report form](https://github.com/Aurtechmx/openlidarviewer/issues/new?template=bug_report.yml). Describe what you expected and what happened, list the steps that reproduce it, and give your browser, OS and GPU, plus the file format when the problem depends on a file.
 - General contact: info@aurtech.mx.
 - Contributing: see [CONTRIBUTING.md](../../.github/CONTRIBUTING.md).
 
