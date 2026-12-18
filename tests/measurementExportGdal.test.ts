@@ -9,7 +9,11 @@
  *   - an area across the 180° meridian reads back as a valid MultiPolygon of
  *     two parts, from the GeoJSON and the KML;
  *   - an area round the North Pole reads back as a valid Polygon closed along
- *     180° and 90°N, from the GeoJSON and the KML.
+ *     180° and 90°N, from the GeoJSON and the KML, also when its boundary
+ *     crosses the equator;
+ *   - an area with a vertex at the North Pole reads back with that vertex as
+ *     two vertices at 90°N, as a valid Polygon, or a valid MultiPolygon of two
+ *     parts when it crosses 180°, from the GeoJSON and the KML.
  *
  * GDAL, LIBKML and pyproj are required: a missing one fails this file.
  */
@@ -136,6 +140,51 @@ describe.skipIf(!HAVE)('measurement exports read back with GDAL LIBKML and pypro
     expect(run.stdout.trim().split('\n'), run.stderr).toEqual([
       'pole.geojson POLYGON True True True 509.1168816 (-180.0, 180.0, 88.58578644, 90.0)',
       'pole.kml POLYGON True True True 509.1168816 (-180.0, 180.0, 88.58578644, 90.0)',
+    ]);
+  });
+
+  it('areas round the North Pole across the equator and through it read back as valid polygons', () => {
+    const deg = (r: number): number => (r * 180) / Math.PI;
+    // Local x/y round the pole, longitude by bearing; the local point at a longitude and latitude.
+    const polar = (p: readonly number[]): Vec3 => [deg(Math.atan2(p[1], p[0])), 90 - Math.hypot(p[0], p[1]), p[2]];
+    const at = (lon: number, lat: number): Vec3 => [(90 - lat) * Math.cos((lon * Math.PI) / 180), (90 - lat) * Math.sin((lon * Math.PI) / 180), 0];
+    const rings: Record<string, Vec3[]> = {
+      equator: [at(45, -10), at(135, 10), at(-135, -10), at(-45, 10)],
+      triangle: [[0, 0, 0], at(0, 89), at(90, 89)],
+      pacman: [[0, 0, 0], at(30, 85), at(150, 85), at(-150, 85), at(-30, 85)],
+    };
+    for (const [name, points] of Object.entries(rings)) {
+      const ms = [{ id: name, name, kind: 'area', closed: true, points }] as never;
+      writeFileSync(join(out, `${name}.geojson`), measurement.measurementsToGeoJSON(ms, {
+        toOutput: (p) => [p[0], p[1], p[2]], up, unitToMetres: 1, verticalUnitToMetres: 1, unitsVerified: true,
+        lonLat: { map: polar, withAltitude: false, altitudeNote: '', datumCaveat: null },
+      }));
+      writeFileSync(join(out, `${name}.kml`), kml.buildKml({
+        annotations: [], measurements: ms, viewpoints: [], crsName: 'WGS 84', unitLabel: 'm', up,
+        unitToMetres: 1, verticalUnitToMetres: 1, verticalDatum: null, toLonLat: polar, notSurveyGradeNote: '',
+      }));
+    }
+    const script = [
+      'import sys', 'from osgeo import ogr', 'ogr.UseExceptions()',
+      'for name in ("equator", "triangle", "pacman"):',
+      '    for ext in ("geojson", "kml"):',
+      '        ds = ogr.Open(sys.argv[1] + "/" + name + "." + ext)',  // kept open while its layer is read
+      '        f = ds.GetLayer(0).GetNextFeature()',
+      '        g = f.GetGeometryRef()',
+      '        polys = [g] if g.GetGeometryName() == "POLYGON" else [g.GetGeometryRef(i) for i in range(g.GetGeometryCount())]',
+      '        pts = set(p.GetGeometryRef(0).GetPoint_2D(i) for p in polys for i in range(p.GetGeometryRef(0).GetPointCount()))',
+      '        top = sorted(round(x, 6) for (x, y) in pts if y == 90.0)',
+      '        print(name, ext, g.GetGeometryName(), g.IsValid(), len(polys), "%.6f" % g.GetArea(), top, ["%.6f" % v for v in g.GetEnvelope()])',
+    ].join('\n');
+    const run = spawnSync(GDAL_PYTHON, ['-I', '-c', script, out], { encoding: 'utf8' });
+    const env = "['-180.000000', '180.000000'";
+    expect(run.stdout.trim().split('\n'), run.stderr).toEqual([
+      `equator geojson POLYGON True 1 32400.000000 [-180.0, 180.0] ${env}, '-10.000000', '90.000000']`,
+      `equator kml POLYGON True 1 32400.000000 [-180.0, 180.0] ${env}, '-10.000000', '90.000000']`,
+      "triangle geojson POLYGON True 1 90.000000 [0.0, 90.0] ['0.000000', '90.000000', '89.000000', '90.000000']",
+      "triangle kml POLYGON True 1 90.000000 [0.0, 90.0] ['0.000000', '90.000000', '89.000000', '90.000000']",
+      `pacman geojson MULTIPOLYGON True 2 1500.000000 [-180.0, -30.0, 30.0, 180.0] ${env}, '85.000000', '90.000000']`,
+      `pacman kml MULTIPOLYGON True 2 1500.000000 [-180.0, -30.0, 30.0, 180.0] ${env}, '85.000000', '90.000000']`,
     ]);
   });
 });

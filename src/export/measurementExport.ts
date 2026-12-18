@@ -19,7 +19,7 @@
 
 import { sourceRecordText } from '../model/sourceRecord';
 import type { Measurement, Vec3 } from '../render/measure/types';
-import { enclosedPole, orientPolarRing, polarRingClosed, ringTurns, splitAtAntimeridian, splitPolarRing, splitRingAtAntimeridian, unwrapLongitudes, unwrapRing, type LonLatZ, type Pole } from '../geo/antimeridian';
+import { atPole, openAtPole, orientPolarRing, polarRingClosed, ringCrossesMeridian, ringTurns, splitAtAntimeridian, splitPolarRing, splitRingAtAntimeridian, unwrapLongitudes, unwrapRing, type LonLatZ, type Pole } from '../geo/antimeridian';
 import { GEOGRAPHIC_NOT_AVAILABLE, VERTICAL_NOT_AVAILABLE, VERTICAL_SCALE_NOT_AVAILABLE, checkedVolumeFigures, footprintVolumeReason, frameRefusalText, geographicRefusesKind, isComplete, reductionExportFields, volumeFootprintPlanVerdict, volumeMethodHasShares, withheldVolumeRecord } from '../render/measure/types';
 import {
   evidenceNote,
@@ -870,13 +870,24 @@ export function degreesAt(n: number, decimals: number): number {
 
 /** Why a ring across the 180° meridian is not written: it cannot be split there into polygons. */
 export const ANTIMERIDIAN_WITHHELD =
-  'The boundary crosses the 180° meridian (the date line) and spans 360° of longitude or more, or winds more than once round a pole, '
+  'The boundary crosses the 180° meridian (the date line) and spans 360° of longitude or more, '
   + 'so it cannot be split at 180° into polygons and no geometry is written. The measured values are kept with the feature.';
 
-/** Why a ring round a pole is not written: the side that holds the pole is not decided. */
+/** Why a ring that winds more than once round a pole is not written. */
+export const POLE_WINDING_WITHHELD =
+  'The boundary winds more than once round a pole, so it crosses itself and is not a valid Polygon. '
+  + 'No geometry is written. The measured values are kept with the feature.';
+
+/** Why a ring round a pole, or through one, is not written: the side that holds the measured area is not decided. */
 export const POLE_RING_WITHHELD =
-  'The boundary encircles a pole but has a vertex on the equator, vertices on both sides of it, or a vertex at a pole, '
-  + 'so the side it encloses is not decided and no geometry is written. The measured values are kept with the feature.';
+  'The boundary encircles a pole or has a vertex at a pole, and the side that holds the measured area is not decided, '
+  + 'because the boundary has no plan area in the source frame or the conversion to longitude/latitude does not keep one orientation along it. '
+  + 'No geometry is written. The measured values are kept with the feature.';
+
+/** Why a ring through a pole is not written as a polygon. */
+export const POLE_VERTEX_WITHHELD =
+  'The boundary passes through a pole more than once, through both poles, or through one pole while it encircles the other, '
+  + 'so it cannot be written as one polygon in longitude/latitude and no geometry is written. The measured values are kept with the feature.';
 
 /** Why an area round a pole is written with edges along 180° and the pole. */
 export function poleRingNote(pole: Pole): string {
@@ -884,6 +895,15 @@ export function poleRingNote(pole: Pole): string {
   return `The boundary encircles the ${name} Pole and is written cut at the 180° meridian (the date line) and closed along 180° and latitude ${lat}, `
     + 'so map software fills the side that holds the pole. The vertices at 180° are interpolated along the boundary; '
     + `the edges along 180° and latitude ${lat} are added and are not a measured boundary. The measured values are unchanged.`;
+}
+
+/** Why an area with a vertex at a pole is written with an edge along the pole. */
+export function poleVertexNote(pole: Pole, cut: boolean): string {
+  const [name, lat] = pole === 1 ? ['North', '90°'] : ['South', '-90°'];
+  return `The boundary has a vertex at the ${name} Pole, where longitude is undefined. That vertex is written as two vertices at latitude ${lat}, `
+    + `at the longitudes of the edges that meet there, joined by an edge along latitude ${lat} that is added and is not a measured boundary. `
+    + (cut ? 'The boundary is written cut at the 180° meridian (the date line), with the vertices at 180° interpolated along it. ' : '')
+    + 'The measured values are unchanged.';
 }
 
 /** Why an area across the 180° meridian is written in parts. */
@@ -922,54 +942,189 @@ export function antimeridianLineParts(
 }
 
 /**
+ * How the source frame of a ring meets longitude/latitude, found only when a
+ * ring round a pole or through one needs it.
+ */
+export interface RingFrame {
+  /**
+   * 1 when the measured area lies to the left of the ring as drawn, with
+   * longitude east and latitude north; -1 to the right; null when not decided.
+   */
+  readonly side: 1 | -1 | null;
+  /**
+   * Per vertex: true when it is at a pole and the source frame holds that
+   * pole as one point, so its longitude is undefined.
+   */
+  readonly poleIsPoint: readonly boolean[];
+}
+
+/**
+ * The {@link RingFrame} of a ring of local points that `toLonLat` places. The
+ * measured area is the side of the ring that is bounded in the source plan;
+ * which side that is in longitude/latitude follows from the ring's plan
+ * orientation and the sign of the conversion's Jacobian, found by finite
+ * steps at the vertices. A vertex too near a pole for the step is skipped.
+ * The side is null when the plan has no area, no vertex can be used, or the
+ * sign changes along the ring. A vertex at a pole holds the pole as one point
+ * when steps round it in the plan reach longitudes more than 90° apart.
+ */
+export function ringFrame(points: readonly Vec3[], up: Vec3, toLonLat: (p: Vec3) => readonly number[]): RingFrame {
+  const len = Math.hypot(up[0], up[1], up[2]);
+  const u: Vec3 = [up[0] / len, up[1] / len, up[2] / len];
+  const ref: Vec3 = Math.abs(u[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const c = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const r = c(u, ref);
+  const rl = Math.hypot(r[0], r[1], r[2]);
+  const e1: Vec3 = [r[0] / rl, r[1] / rl, r[2] / rl];
+  const e2 = c(u, e1);
+  const plan = points.map((p) => [p[0] * e1[0] + p[1] * e1[1] + p[2] * e1[2], p[0] * e2[0] + p[1] * e2[1] + p[2] * e2[2]]);
+  let span = 0;
+  for (const a of plan) for (const b of plan) span = Math.max(span, Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]));
+  const area = signedLonLatRingArea(plan);
+  const h = 1e-4 * span;
+  const at = (p: Vec3, e: Vec3, k: number): readonly number[] => toLonLat([p[0] + k * h * e[0], p[1] + k * h * e[1], p[2] + k * h * e[2]]);
+  // Longitude difference taken the short way.
+  const dLon = (a: number, b: number): number => ((((a - b) % 360) + 540) % 360) - 180;
+  const finite = (...qs: (readonly number[])[]): boolean => qs.every((q) => Number.isFinite(q[0]) && Number.isFinite(q[1]));
+  let sign = 0;
+  let mixed = false;
+  const poleIsPoint = points.map((p) => {
+    const q = toLonLat(p);
+    if (!finite(q) || !(h > 0)) return false;
+    if (atPole(q)) {
+      const round = [at(p, e1, 1), at(p, e2, 1), at(p, e1, -1), at(p, e2, -1)];
+      return finite(...round) && round.some((a) => round.some((b) => Math.abs(dLon(a[0], b[0])) > 90));
+    }
+    const a = at(p, e1, 1);
+    const b = at(p, e2, 1);
+    if (!finite(a, b)) return false;
+    const ja = [dLon(a[0], q[0]), a[1] - q[1]];
+    const jb = [dLon(b[0], q[0]), b[1] - q[1]];
+    // A step that turns longitude by more than a degree is too near a pole.
+    if (Math.abs(ja[0]) > 1 || Math.abs(jb[0]) > 1) return false;
+    const det = Math.sign(ja[0] * jb[1] - ja[1] * jb[0]);
+    if (det === 0 || (sign !== 0 && det !== sign)) mixed = true;
+    sign = det;
+    return false;
+  });
+  const flat = !(Math.abs(area) > 1e-12 * span * span);
+  return { side: flat || mixed || sign === 0 ? null : ((Math.sign(area) * sign) as 1 | -1), poleIsPoint };
+}
+
+/**
  * A simple ring (unrounded positions, open) whose written positions cross the
- * 180° meridian, split there into counterclockwise polygons (RFC 7946 section
- * 3.1.9), each closed, every edge taken the short way. The ring is tested as
- * one ring in continuous longitudes first: one that has no plan area once
- * written, or is not simple at any written step, is withheld with its
- * reason. A ring that winds once round a pole is closed along 180° and the
- * pole it encloses (see {@link splitPolarRing}) and `pole` names that pole;
- * one that winds more than once, or whose pole is not decided, is withheld.
+ * 180° meridian, or that has a vertex at a pole, split at 180° into
+ * counterclockwise polygons (RFC 7946 section 3.1.9), each closed, every edge
+ * taken the short way. The ring is tested as one ring in continuous
+ * longitudes first: one that has no plan area once written, or is not simple
+ * at any written step, is withheld with its reason.
+ *
+ * A vertex at a pole that the source frame holds as one point is written as
+ * two vertices at the pole (see {@link openAtPole}), and `poleVertex` names
+ * that pole. A ring that winds once round a pole is closed along 180° and the
+ * pole on the side that holds the measured area (see {@link splitPolarRing}),
+ * and `pole` names that pole. Both need `frame`; a ring whose side is not
+ * decided, that winds more than once round a pole, or that passes through a
+ * pole in another way is withheld with its reason.
+ *
  * Every position is written with `write` at the decimals that keep the ring
  * simple. A part that collapses once written is left out. `reversed` is true
- * when the drawn order was turned: a ring drawn clockwise, or a ring round a
- * pole drawn with the pole on its right.
+ * when the drawn order was turned, so the area is on the left. `cut` is true
+ * when the ring crosses the 180° meridian.
  */
 export function antimeridianRingParts(
   positions: readonly (readonly number[])[],
   write: (q: LonLatZ, decimals: number) => number[],
-): { parts: number[][][]; reversed: boolean; decimals: number; pole: Pole | null } | { withheld: string } {
+  frame: () => RingFrame,
+): RingParts | { withheld: string } {
   const open = positions.map((q): LonLatZ => [q[0], q[1], q[2] ?? 0]);
-  if (ringTurns(open) !== 0) return polarRingParts(open, write);
+  let found: RingFrame | undefined;
+  const once = (): RingFrame => (found ??= frame());
+  if (open.some((q, i) => atPole(q) && once().poleIsPoint[i])) return poleVertexRingParts(open, write, once().side);
+  const turns = ringTurns(open);
+  if (turns !== 0) return polarRingParts(open, turns, write, once);
   const ring = unwrapRing(open);
   if (!ring) return { withheld: ANTIMERIDIAN_WITHHELD };
+  return plainRingParts(ring, write, null);
+}
+
+/** A ring written as polygons; see {@link antimeridianRingParts}. */
+export interface RingParts {
+  readonly parts: number[][][];
+  readonly reversed: boolean;
+  readonly decimals: number;
+  readonly pole: Pole | null;
+  readonly poleVertex: Pole | null;
+  readonly cut: boolean;
+}
+
+/**
+ * A ring of continuous longitudes that spans less than 360° and does not wind
+ * round the axis, split at the 180° meridian it crosses. With `side` set, the
+ * ring's orientation in longitude/latitude must put the measured area on
+ * that side.
+ */
+function plainRingParts(
+  ring: readonly LonLatZ[],
+  write: (q: LonLatZ, decimals: number) => number[],
+  side: 1 | -1 | null,
+  poleVertex: Pole | null = null,
+): RingParts | { withheld: string } {
   const plan = polygonPlan(ring.map((q) => [degreesAt(q[0], 8), degreesAt(q[1], 8)]), GEOJSON_DEGREE_STEP);
   if (plan.reason) return { withheld: plan.reason };
+  if (poleVertex !== null && Math.sign(plan.signedArea) !== side) return { withheld: side === null ? POLE_RING_WITHHELD : POLE_VERTEX_WITHHELD };
   const decimals = simpleRingDecimals(ring);
   if (decimals === null) return { withheld: RING_NOT_SIMPLE_WITHHELD };
   const reversed = plan.signedArea < 0;
   const parts = writtenParts(splitRingAtAntimeridian(reversed ? ring.slice().reverse() : ring), write, decimals);
-  return parts.length > 0 ? { parts, reversed, decimals, pole: null } : { withheld: collapsedGeometryReason('Polygon', []) as string };
+  return parts.length > 0
+    ? { parts, reversed, decimals, pole: null, poleVertex, cut: ringCrossesMeridian(ring) }
+    : { withheld: collapsedGeometryReason('Polygon', []) as string };
 }
 
 /**
- * A ring that winds round a pole, closed along 180° and that pole (see
- * {@link antimeridianRingParts}). Its simplicity is tested on the ring
- * repeated round the axis three times and closed along the pole.
+ * A ring with a vertex at a pole, that vertex written as two vertices at the
+ * pole (see {@link openAtPole}). The ring then does not wind round the axis;
+ * its orientation must put the measured area on `side`, or the ring also
+ * encircles the other pole and is withheld.
+ */
+function poleVertexRingParts(
+  open: readonly LonLatZ[],
+  write: (q: LonLatZ, decimals: number) => number[],
+  side: 1 | -1 | null,
+): RingParts | { withheld: string } {
+  const opened = openAtPole(open);
+  if (!opened) return { withheld: POLE_VERTEX_WITHHELD };
+  const lons = opened.ring.map((q) => q[0]);
+  if (Math.max(...lons) - Math.min(...lons) >= 360) return { withheld: ANTIMERIDIAN_WITHHELD };
+  return plainRingParts(opened.ring, write, side, opened.pole);
+}
+
+/**
+ * A ring that winds round a pole, closed along 180° and the pole on the side
+ * that holds the measured area (see {@link antimeridianRingParts}). Its
+ * simplicity is tested on the ring repeated round the axis three times and
+ * closed along the pole.
  */
 function polarRingParts(
   open: readonly LonLatZ[],
+  turns: number,
   write: (q: LonLatZ, decimals: number) => number[],
-): { parts: number[][][]; reversed: boolean; decimals: number; pole: Pole } | { withheld: string } {
-  if (Math.abs(ringTurns(open)) !== 1) return { withheld: ANTIMERIDIAN_WITHHELD };
-  const pole = enclosedPole(open);
-  if (pole === null) return { withheld: POLE_RING_WITHHELD };
+  frame: () => RingFrame,
+): RingParts | { withheld: string } {
+  if (Math.abs(turns) !== 1) return { withheld: POLE_WINDING_WITHHELD };
+  const side = frame().side;
+  if (side === null) return { withheld: POLE_RING_WITHHELD };
+  // Eastward round the axis, north is on the left; westward, south.
+  const pole = (side * turns) as Pole;
   const { ring, reversed } = orientPolarRing(open, pole);
   const decimals = simpleRingDecimals(polarRingClosed(ring, pole));
   const split = decimals === null ? null : splitPolarRing(ring, pole);
   if (decimals === null || !split) return { withheld: RING_NOT_SIMPLE_WITHHELD };
   const parts = writtenParts(split, write, decimals);
-  return parts.length > 0 ? { parts, reversed, decimals, pole } : { withheld: collapsedGeometryReason('Polygon', []) as string };
+  return parts.length > 0
+    ? { parts, reversed, decimals, pole, poleVertex: null, cut: true }
+    : { withheld: collapsedGeometryReason('Polygon', []) as string };
 }
 
 /** Open parts written at `decimals`, repeated vertices dropped, each closed; a part that collapses is left out. */
@@ -1027,18 +1182,31 @@ function geometryFor(
   });
   // Before any plan test: across ±180° the degrees are not a plane. A line is
   // split at the meridian into a MultiLineString, a ring into a MultiPolygon.
-  // A ring round a pole is closed along 180° and the pole.
-  if (crossesAntimeridian(g.type, positions)) {
+  // A ring round a pole is closed along 180° and the pole. A vertex at a pole
+  // that the source frame holds as one point has no longitude, so a ring with
+  // one takes the same path.
+  let frame: RingFrame | undefined;
+  const ringFrameOnce = (): RingFrame =>
+    (frame ??= ringFrame(g.points, ctx.up, (p) => lonLat.map(ctx.toOutput(p, m))));
+  const poleVertex = g.type === 'Polygon' && unrounded.some((q, i) => atPole(q) && ringFrameOnce().poleIsPoint[i]);
+  if (poleVertex || crossesAntimeridian(g.type, positions)) {
     if (g.type === 'Polygon') {
       const crossing = ringCrossingWithheld(m, ctx.up, ctx.unitToMetres, ctx.verticalUnitToMetres);
       if (crossing) return { geometry: null, withheld: crossing, elevations };
       const split = antimeridianRingParts(unrounded, (q, d) =>
-        writtenAt(lonLat.withAltitude ? [q[0], q[1], Math.round(q[2] * 1e4) / 1e4] : [q[0], q[1]], d));
+        writtenAt(lonLat.withAltitude ? [q[0], q[1], Math.round(q[2] * 1e4) / 1e4] : [q[0], q[1]], d), ringFrameOnce);
       if ('withheld' in split) return { geometry: null, withheld: split.withheld, elevations };
       const ordered = split.reversed ? elevations.slice().reverse() : elevations;
       const geometry: GeoJsonGeometry = split.parts.length === 1
         ? { type: 'Polygon', coordinates: split.parts }
         : { type: 'MultiPolygon', coordinates: split.parts.map((r) => [r]) };
+      if (split.poleVertex !== null) {
+        const pole = poleVertexNote(split.poleVertex, split.cut);
+        const note = lonLat.sourceHeights
+          ? `${pole} elevations_source lists the measured vertices only: one entry for the vertex at the pole${split.cut ? ', none for the vertices at 180°' : ''}.`
+          : pole;
+        return { geometry, withheld: null, elevations: ordered, note };
+      }
       if (split.pole !== null) {
         const pole = poleRingNote(split.pole);
         const note = lonLat.sourceHeights

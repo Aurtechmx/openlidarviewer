@@ -103,9 +103,12 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
   transformation EPSG:8048 is applied and the distortion model is not.
 - Only one streamed source is open at a time, and it cannot share the view
   with static layers.
-- An area or volume whose boundary encircles a pole and reaches the equator,
-  has a vertex at a pole, or winds round a pole more than once, is written
-  with no geometry in the GeoJSON and KML exports.
+- An area or volume is written with no geometry in the GeoJSON and KML
+  exports when its boundary winds round a pole more than once, which makes it
+  cross itself, passes through a pole more than once or through both poles, or
+  passes through one pole while it encircles the other. So is a boundary round
+  a pole, or through one, when the conversion to longitude and latitude does
+  not keep one orientation along it.
 - Flow Pulse and Terrain Access have not been benchmarked on a phone or
   tablet.
 - Observatory is a preview. No-return evidence comes only from structured

@@ -1,18 +1,30 @@
 /**
- * Areas and volumes whose boundary encircles a pole.
+ * Areas and volumes whose boundary encircles a pole or has a vertex at one.
  *
  * A ring that winds once round the Earth's axis is written cut at the 180°
- * meridian and closed along ±180° and the latitude of the pole it encloses
- * (90° or -90°), in the GeoJSON as a Polygon (a MultiPolygon when the ring
- * crosses 180° more than once) and in the KML as Polygons. Every ring is
- * closed and counterclockwise, inside -180 to 180 and -90 to 90, and carries
- * a note that the edges along 180° and the pole are added. The measured values
- * are the ones written for the same ring away from the pole. A ring whose pole
- * is not decided keeps null geometry and its reason.
+ * meridian and closed along ±180° and the latitude of the pole on the side
+ * that holds the measured area (90° or -90°), in the GeoJSON as a Polygon (a
+ * MultiPolygon when the ring crosses 180° more than once) and in the KML as
+ * Polygons. That side is the one bounded in the source plan, so a ring that
+ * reaches or crosses the equator is written too. A vertex at a pole that the
+ * source frame holds as one point is written as two vertices at the pole, on
+ * the meridians of the edges that meet there. Every ring is closed and
+ * counterclockwise, inside -180 to 180 and -90 to 90, and carries a note that
+ * the edges along 180° and the pole are added. The measured values are the
+ * ones written for the same ring away from the pole. A ring whose side is not
+ * decided, that winds round a pole more than once, or that passes through
+ * both poles keeps null geometry and its reason.
  */
 
 import { describe, it, expect } from 'vitest';
-import { measurementsToGeoJSON, POLE_RING_WITHHELD, type MeasurementExportContext } from '../src/export/measurementExport';
+import {
+  antimeridianRingParts,
+  measurementsToGeoJSON,
+  POLE_RING_WITHHELD,
+  POLE_VERTEX_WITHHELD,
+  POLE_WINDING_WITHHELD,
+  type MeasurementExportContext,
+} from '../src/export/measurementExport';
 import { buildKml, type KmlExportInput } from '../src/export/kmlExport';
 import type { Measurement, Vec3 } from '../src/render/measure/types';
 
@@ -86,8 +98,38 @@ const DIAMOND: Vec3[] = [[1, 0, 0], [0, 1, 0], [-1, 0, 0], [0, -1, 0]];
 const WIGGLE: Vec3[] = [
   at(150, 80), at(-170, 80), at(-170, 82), at(170, 82), at(170, 84), at(-150, 84), at(-60, 80), at(60, 80),
 ];
-// Round the North Pole with vertices at 10°S and 10°N.
-const EQUATOR: Vec3[] = [at(0, -10), at(90, 10), at(180, -10), at(-90, 10)];
+// Round the North Pole with vertices at 10°S and 10°N. 360 by 90 square
+// degrees lie between it and the pole.
+const EQUATOR: Vec3[] = [at(45, -10), at(135, 10), at(-135, -10), at(-45, 10)];
+// Round the North Pole of the source frame with every vertex at 10°S: the
+// bounded side holds the North Pole, 360 by 100 square degrees.
+const SOUTHERN: Vec3[] = [at(45, -10), at(135, -10), at(-135, -10), at(-45, -10)];
+// A vertex at the pole, its edges along the meridians 0° and 90°: 90 square degrees.
+const TRIANGLE: Vec3[] = [[0, 0, 7], at(0, 89, 3), at(90, 89, 5)];
+// A vertex at the pole with 300° of longitude inside the ring there, from
+// 30° east round to 30° west, at 85°N: 750 square degrees each side of 180°.
+const PACMAN: Vec3[] = [[0, 0, 0], at(30, 85), at(150, 85), at(-150, 85), at(-30, 85)];
+// A vertex at the pole, its edges along 170°E and 170°W: 50 square degrees each side of 180°.
+const WEDGE: Vec3[] = [[0, 0, 0], at(170, 85), at(-170, 85)];
+// A pentagram round the pole: it winds round it twice.
+const STAR: Vec3[] = [0, 144, 288, 72, 216].map((lon) => at(lon, 80));
+/** Polar x/y where the conversion turns orientation between radius 1 and 2. */
+const folded: Map3 = (p) => {
+  const r = Math.hypot(p[0], p[1]);
+  return [deg(Math.atan2(p[1], p[0])), 80 + 5 * (r - 1.5) ** 2, p[2]];
+};
+const FOLDED: Vec3[] = [[1, 0, 0], [0, 2, 0], [-1, 0, 0], [0, -2, 0]];
+/**
+ * Local x/y as longitude and latitude in degrees on a sphere turned so that
+ * the North Pole is at (0, 0) and the South Pole at (180, 0).
+ */
+const turned: Map3 = (p) => {
+  const [l, f] = [(p[0] * Math.PI) / 180, (p[1] * Math.PI) / 180];
+  const v = [Math.cos(f) * Math.cos(l), Math.cos(f) * Math.sin(l), Math.sin(f)];
+  const [x, y, z] = [-v[2], v[1], v[0]];
+  return [deg(Math.atan2(y, x)), Math.abs(z) >= 1 - 1e-15 ? 90 * Math.sign(z) : deg(Math.asin(z)), p[2]];
+};
+const BOTH_POLES: Vec3[] = [[0, 0, 0], [90, 10, 0], [180, 0, 0], [90, -10, 0]];
 
 describe('measurement GeoJSON: an area round a pole', () => {
   it.each([['counterclockwise', SQUARE], ['clockwise', SQUARE.slice().reverse()]])('a square round the North Pole drawn %s is one polygon closed along 180° and 90°N', (_k, points) => {
@@ -151,11 +193,114 @@ describe('measurement GeoJSON: an area round a pole', () => {
     expect(r.slice(0, -1).filter((q) => Math.abs(q[0]) === 180).map((q) => q[2])).toEqual([200, 200, 200, 200]);
   });
 
-  it('a ring round a pole with vertices on both sides of the equator keeps null geometry and says why', () => {
+  it('a ring round the North Pole with vertices on both sides of the equator is closed along 180° and 90°N', () => {
     const [f] = features([ring('eq', EQUATOR)], north);
+    expect(f.geometry!.type).toBe('Polygon');
+    const [r] = rings(f);
+    expect(validAreas([r])).toEqual([expect.closeTo(360 * 90, 6)]);
+    expect(r).toContainEqual([180, 90]);
+    expect(r).toContainEqual([-180, 90]);
+    expect(f.properties.geometry_note).toMatch(/encircles the North Pole/);
+  });
+
+  it('the same ring in a frame round the South Pole is closed along 180° and 90°S', () => {
+    const [f] = features([ring('eq', EQUATOR.slice().reverse())], south);
+    const [r] = rings(f);
+    expect(validAreas([r])).toEqual([expect.closeTo(360 * 90, 6)]);
+    expect(r).toContainEqual([-180, -90]);
+    expect(f.properties.geometry_note).toMatch(/encircles the South Pole/);
+  });
+
+  it('a ring south of the equator round the North Pole of the source frame covers the North Pole', () => {
+    const [f] = features([ring('s', SOUTHERN)], north);
+    const [r] = rings(f);
+    expect(validAreas([r])).toEqual([expect.closeTo(360 * 100, 6)]);
+    expect(r).toContainEqual([180, 90]);
+    expect(Math.max(...r.filter((q) => q[1] < 90).map((q) => q[1]))).toBeCloseTo(-10, 7);
+    expect(f.properties.geometry_note).toMatch(/encircles the North Pole/);
+  });
+
+  it('a ring whose conversion turns orientation along it keeps null geometry and says why', () => {
+    const [f] = features([ring('f', FOLDED)], folded);
     expect(f.geometry).toBeNull();
     expect(f.properties.geometry_withheld).toBe(POLE_RING_WITHHELD);
-    expect(f.properties.area_m2 ?? f.properties.area).not.toBeNull();
+  });
+
+  it('a ring that winds twice round the pole keeps null geometry because it crosses itself', () => {
+    const [f] = features([ring('star', STAR)], north);
+    expect(f.geometry).toBeNull();
+    expect(f.properties.geometry_withheld).toMatch(/crosses itself/);
+    const lonLat = STAR.map((p) => north([p[0], p[1], p[2]]));
+    expect(antimeridianRingParts(lonLat, (q) => [q[0], q[1]], () => ({ side: 1, poleIsPoint: lonLat.map(() => false) })))
+      .toEqual({ withheld: POLE_WINDING_WITHHELD });
+  });
+});
+
+describe('measurement GeoJSON: an area with a vertex at a pole', () => {
+  it.each([['counterclockwise', TRIANGLE], ['clockwise', TRIANGLE.slice().reverse()]])('drawn %s, the vertex is two vertices at 90°N on the meridians of its edges', (_k, points) => {
+    const [f] = features([ring('t', points)], north);
+    expect(f.geometry!.type).toBe('Polygon');
+    const [r] = rings(f);
+    expect(validAreas([r])).toEqual([expect.closeTo(90, 6)]);
+    expect(r.slice(0, -1).map((q) => `${q[0]},${q[1]}`).sort()).toEqual(['0,89', '0,90', '90,89', '90,90']);
+    expect(f.properties.geometry_withheld).toBeUndefined();
+    expect(f.properties.geometry_note).toMatch(/vertex at the North Pole, where longitude is undefined.*two vertices at latitude 90°.*not a measured boundary.*measured values are unchanged/s);
+    expect(f.properties.geometry_note).not.toMatch(/180°/);
+  });
+
+  it('a vertex at the South Pole is two vertices at 90°S', () => {
+    const [f] = features([ring('t', TRIANGLE)], south);
+    const [r] = rings(f);
+    expect(validAreas([r])).toEqual([expect.closeTo(90, 6)]);
+    expect(r.slice(0, -1).map((q) => `${q[0]},${q[1]}`).sort()).toEqual(['0,-89', '0,-90', '90,-89', '90,-90']);
+    expect(f.properties.geometry_note).toMatch(/vertex at the South Pole.*latitude -90°/s);
+  });
+
+  it('300° of longitude inside the ring at the pole, across 180°, is two polygons cut there', () => {
+    for (const points of [PACMAN, PACMAN.slice().reverse()]) {
+      const [f] = features([ring('p', points)], north);
+      expect(f.geometry!.type).toBe('MultiPolygon');
+      const rs = rings(f);
+      expect(validAreas(rs)).toEqual([750, 750].map((a) => expect.closeTo(a, 6)));
+      expect(rs.flat()).toEqual(expect.arrayContaining([[180, 90], [-180, 90], [180, 85], [-180, 85], [30, 90], [-30, 90]]));
+      expect(f.properties.geometry_note).toMatch(/North Pole.*cut at the 180° meridian/s);
+    }
+  });
+
+  it('a narrow wedge from the pole across 180° is two polygons cut there', () => {
+    const [f] = features([ring('w', WEDGE)], north);
+    expect(validAreas(rings(f))).toEqual([50, 50].map((a) => expect.closeTo(a, 6)));
+  });
+
+  it('the vertices at the pole carry its height, and the source elevations list it once', () => {
+    const [f] = features([ring('t', TRIANGLE)], north, true, true);
+    const [r] = rings(f);
+    expect(r.filter((q) => q[1] === 90).map((q) => q[2])).toEqual([7, 7]);
+    expect(f.properties.elevations_source).toHaveLength(3);
+    expect(f.properties.geometry_note).toMatch(/one entry for the vertex at the pole\.$/);
+  });
+
+  it('the measured values are the ones written for the same ring away from the pole', () => {
+    for (const kind of ['area', 'volume'] as const) {
+      const [pole] = features([ring('v', TRIANGLE, kind)], north, false, true);
+      const [off] = features([ring('v', TRIANGLE, kind)], away, false, true);
+      expect([pole.geometry!.type, off.geometry!.type]).toEqual(['Polygon', 'Polygon']);
+      const { geometry_note: note, ...rest } = pole.properties;
+      expect(note).toMatch(/North Pole/);
+      expect(rest).toEqual(off.properties);
+    }
+  });
+
+  it('a vertex at 90° in a frame that keeps its longitude stays one vertex', () => {
+    const [f] = features([ring('g', [[0, 90, 0], [0, 89, 0], [90, 89, 0]])], identity);
+    expect(rings(f)[0].slice(0, -1).map((q) => `${q[0]},${q[1]}`).sort()).toEqual(['0,89', '0,90', '90,89']);
+    expect(f.properties.geometry_note).toBeUndefined();
+  });
+
+  it('a ring through both poles keeps null geometry and says why', () => {
+    const [f] = features([ring('b', BOTH_POLES)], turned);
+    expect(f.geometry).toBeNull();
+    expect(f.properties.geometry_withheld).toBe(POLE_VERTEX_WITHHELD);
   });
 });
 
@@ -182,9 +327,28 @@ describe('measurement KML: an area round a pole', () => {
     expect(validAreas(kmlRings(text))).toEqual([20, 3280].map((a) => expect.closeTo(a, 6)));
   });
 
-  it('a ring whose pole is not decided draws no shape and says why', () => {
+  it('a ring round the North Pole across the equator is the Polygon the GeoJSON writes', () => {
     const text = kml([ring('eq', EQUATOR)], { toLonLat: north });
-    expect(text).not.toMatch(/<(Polygon|LineString|MultiGeometry)>/);
-    expect(text).toContain(POLE_RING_WITHHELD);
+    expect(text).not.toContain('<MultiGeometry>');
+    expect(kmlRings(text)).toEqual(rings(features([ring('eq', EQUATOR)], north)[0]));
+    expect(text).toMatch(/encircles the North Pole/);
+  });
+
+  it('a vertex at the pole is the Polygon or MultiGeometry the GeoJSON writes, with the note', () => {
+    const text = kml([ring('t', TRIANGLE)], { toLonLat: north });
+    expect(kmlRings(text)).toEqual(rings(features([ring('t', TRIANGLE)], north)[0]));
+    expect(text).toMatch(/vertex at the North Pole, where longitude is undefined/);
+    const pac = kml([ring('p', PACMAN)], { toLonLat: north });
+    expect(pac).toContain('<MultiGeometry>');
+    expect(validAreas(kmlRings(pac))).toEqual([750, 750].map((a) => expect.closeTo(a, 6)));
+    expect(pac).toMatch(/cut at the 180° meridian/);
+  });
+
+  it('a ring whose side is not decided, or through both poles, draws no shape and says why', () => {
+    for (const [points, map, reason] of [[FOLDED, folded, POLE_RING_WITHHELD], [BOTH_POLES, turned, POLE_VERTEX_WITHHELD]] as const) {
+      const text = kml([ring('x', points)], { toLonLat: map });
+      expect(text).not.toMatch(/<(Polygon|LineString|MultiGeometry)>/);
+      expect(text).toContain(reason);
+    }
   });
 });
