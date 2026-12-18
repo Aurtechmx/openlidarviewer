@@ -12,9 +12,9 @@
  * already exercises them, over the scan's own declared stations.
  *
  * BASIS IS RESIDENT-ONLY, ALWAYS, HERE. `buildUnstructuredSourceRays` builds
- * one ray per RESIDENT record (no per-cell no-return state, no fitted
- * angular step) — the same "resident-only" `TerrainCoverageMode` bucket the
- * terrain module already uses for a streamed-but-not-fully-walked source
+ * one ray per RESIDENT record (no fitted angular step), the same
+ * "resident-only" `TerrainCoverageMode` bucket the terrain module already
+ * uses for a streamed-but-not-fully-walked source
  * (`src/terrain/TerrainContracts.ts`). This module never claims `full`
  * coverage or `measured` authority for anything it produces; the run record's
  * `source.basis` always reads `'resident-only'`, and every station's angular
@@ -23,6 +23,16 @@
  * a documented, not fabricated, limitation (SPEC §1.3/§9.3 "no-return
  * path" and "resident-only" wording).
  *
+ * NO-RETURN EVIDENCE COMES ONLY FROM THE FILE'S OWN GRID. Resident points
+ * carry no no-return state. When the cloud keeps an acquisition grid
+ * (`organizedRange`) whose cells the source marked NO_RETURN, each such cell
+ * adds one `NaN`-range ray in the direction fitted for that cell
+ * (`buildGriddedNoReturnRays`), from the station whose records the grid
+ * holds. No maximum range is read, so the ledger traverses each one to the
+ * domain edge and counts only `noReturn`: it never adds hit or pass evidence
+ * and never marks a voxel empty. A cloud with no such grid adds nothing, and
+ * the run says so.
+ *
  * A source with no declared stations (`PointCloudOptions.acquisitionStations`
  * absent or empty) is INELIGIBLE, reported as such rather than silently
  * skipped: SPEC's own eligibility table (§1.3) requires an honest per-format
@@ -30,7 +40,9 @@
  */
 import { residentPositionsDigest } from './residentPositionsDigest';
 import type { AcquisitionStation, AcquisitionStationSet } from '../model/AcquisitionStations';
-import { buildUnstructuredSourceRays } from '../observation/rays';
+import { buildGriddedNoReturnRays, buildUnstructuredSourceRays } from '../observation/rays';
+import { CellState, type OrganizedRangeFrame, type OrganizedRangeSet } from '../model/OrganizedRange';
+import { buildAcquisitionCoverage } from '../model/acquisitionCoverage';
 import {
   domainGrid,
   packVoxelKey,
@@ -60,6 +72,8 @@ export interface ObservatoryCloudInput {
   readonly positions: Float32Array;
   readonly sourceOrigin: readonly [number, number, number];
   readonly acquisitionStations?: AcquisitionStationSet;
+  /** The source's acquisition grid, when the loader kept one: the only source of no-return evidence. */
+  readonly organizedRange?: OrganizedRangeSet;
   /** The loader's probe verdict, carried into the export package's provenance only. */
   readonly metadata?: { readonly interpretationLevel?: string };
   bounds(): { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
@@ -179,6 +193,59 @@ function planOverField(
   });
 }
 
+/** No-return rays the run read from the source's own acquisition grid. Zero of each when the file holds none. */
+export interface ObservatoryNoReturnEvidence {
+  readonly rayCount: number;
+  readonly stationCount: number;
+}
+
+/** The station whose record range holds the grid's first valid record, or -1. */
+function stationIndexForFrame(frame: OrganizedRangeFrame, stations: readonly AcquisitionStation[]): number {
+  for (let cell = 0; cell < frame.cellState.length; cell++) {
+    const record = frame.cellToRecord[cell]!;
+    if (frame.cellState[cell] !== CellState.VALID_RETURN || record < 0) continue;
+    return stations.findIndex((s) => record >= s.recordRange.start && record < s.recordRange.end);
+  }
+  return -1;
+}
+
+/**
+ * One `NaN`-range ray per NO_RETURN cell of every grid that can be tied to a
+ * declared station and fitted. A grid whose record identity is unavailable,
+ * that no station holds, or that cannot be fitted adds nothing.
+ */
+function noReturnEntries(
+  cloud: ObservatoryCloudInput,
+  stations: readonly AcquisitionStation[],
+  positions: Float32Array,
+  tauAbs: number,
+  tauRel: number,
+): { readonly entries: RayPartitionChunkEntry[]; readonly evidence: ObservatoryNoReturnEvidence } {
+  const entries: RayPartitionChunkEntry[] = [];
+  const fromStations = new Set<number>();
+  let rayCount = 0;
+  const [ox, oy, oz] = cloud.sourceOrigin;
+  const recordPosition = (r: number): readonly [number, number, number] | null =>
+    r * 3 + 2 < positions.length ? [positions[r * 3]! + ox, positions[r * 3 + 1]! + oy, positions[r * 3 + 2]! + oz] : null;
+  for (const frame of cloud.organizedRange?.frames ?? []) {
+    if (frame.linkage.kind === 'unavailable' || !frame.cellState.includes(CellState.NO_RETURN)) continue;
+    const sourceIndex = stationIndexForFrame(frame, stations);
+    if (sourceIndex < 0) continue;
+    const pose = stations[sourceIndex]!.pose;
+    const setup = buildAcquisitionCoverage(
+      { kind: 'organized-range', frames: [frame], organization: 'organized-grid' },
+      { recordPosition, poseForFrame: () => pose },
+    )?.setups[0];
+    if (!setup) continue;
+    for (const chunk of buildGriddedNoReturnRays(frame, sourceIndex, setup)) {
+      entries.push({ sourceIndex, chunk, tauAbs, tauRel });
+      rayCount += chunk.originIndex.length;
+      fromStations.add(sourceIndex);
+    }
+  }
+  return { entries, evidence: { rayCount, stationCount: fromStations.size } };
+}
+
 export type ObservatoryRunOutcome =
   | {
       readonly status: 'ok';
@@ -194,6 +261,8 @@ export type ObservatoryRunOutcome =
       readonly planning?: StationPlanningResult | null;
       /** The traversal step budget the run declared, for the package's processing manifest. */
       readonly declaredStepBudget?: number;
+      /** No-return rays read from the file's own acquisition grid. */
+      readonly noReturnEvidence?: ObservatoryNoReturnEvidence;
     }
   | { readonly status: 'ineligible'; readonly reason: 'no-stations' | 'empty-domain' }
   | { readonly status: 'refused'; readonly reason: ObservationLedgerRunResult extends { status: 'refused'; reason: infer R } ? R : never };
@@ -246,6 +315,10 @@ export function runObservatoryOverCloud(
     });
   });
 
+  // After every resident entry, so each source's tau in the field digest is unchanged.
+  const noReturn = noReturnEntries(cloud, stationList, positions, tauAbs, tauRel);
+  entries.push(...noReturn.entries);
+
   const ledgerResult = runObservationLedger(
     { domain, voxelEdge: options.voxelEdge, stations: stationList, returnedChunks: entries, notReadChunks: [] },
     { declaredStepBudget: options.declaredStepBudget },
@@ -286,8 +359,12 @@ export function runObservatoryOverCloud(
     },
     rejectionRatio: ledgerResult.rejectionRatio,
     limitations: [
-      'resident-only basis: rays are built from resident points, not the source\'s own no-return declarations',
-      'every station\'s angular domain is treated as unbounded (no fitted acquisition coverage for this source)',
+      'resident-only basis: hit and pass rays are built from resident points',
+      noReturn.evidence.rayCount > 0
+        ? `no-return evidence: ${noReturn.evidence.rayCount} no-return ray(s) from ${noReturn.evidence.stationCount} station grid(s) in the file; `
+          + 'no maximum range is read, so each counts no-return along its direction to the domain edge and marks no voxel empty'
+        : 'no-return evidence: not in the file, so directions fired with no return are not counted',
+      'every station\'s angular domain is treated as unbounded (no declared angular extent is tested)',
     ],
     processingManifestHead: null,
   });
@@ -303,5 +380,6 @@ export function runObservatoryOverCloud(
     rows: ledgerResult.rows,
     planning,
     declaredStepBudget: options.declaredStepBudget,
+    noReturnEvidence: noReturn.evidence,
   };
 }

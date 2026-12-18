@@ -139,8 +139,14 @@ export class E57GridBuilder {
    * of the records of one real fixture, INSIDE the merge loop and before
    * sanitation runs, so a grid that ignored it would be wrong from its first
    * casualty onward — every later cell pointing at another return's coordinates.
+   *
+   * `invalidState` is the dropped record's own flag. ASTM E2807 gives 1 for a
+   * record whose direction is meaningful and whose range is not: the scanner
+   * fired that way and got no return, so the cell is NO_RETURN. Any other
+   * non-zero value says the record has no meaningful coordinates at all, which
+   * is SOURCE_INVALID.
    */
-  place(i: number, merged: number | null): void {
+  place(i: number, merged: number | null, invalidState = 2): void {
     if (this.contradiction !== null) return;
     const row = this.rows[i]!;
     const column = this.columns[i]!;
@@ -159,12 +165,12 @@ export class E57GridBuilder {
     const cell = cellIndexOf(row - this.rowMinimum, column - this.columnMinimum, this.width);
     const prior = this.cellState[cell] as CellStateValue;
     if (merged === null) {
-      // The file itself says this record is unusable. That is evidence about
-      // the record, not about this session, so it is not NOT_DECODED. It is
+      // The file itself flagged this record. That is evidence about the
+      // record, not about this session, so it is not NOT_DECODED. It is
       // AGGREGATED rather than assigned, so it cannot overwrite a valid sibling
       // return and leave the cell claiming invalid while `cellToRecord` still
       // points at a record the merge kept.
-      this.cellState[cell] = aggregateCellState(prior, CellState.SOURCE_INVALID);
+      this.cellState[cell] = aggregateCellState(prior, invalidState === 1 ? CellState.NO_RETURN : CellState.SOURCE_INVALID);
       return;
     }
     this.cellState[cell] = aggregateCellState(prior, CellState.VALID_RETURN);

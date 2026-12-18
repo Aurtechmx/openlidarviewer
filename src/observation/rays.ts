@@ -412,6 +412,33 @@ export function buildGriddedSourceRays(
 }
 
 /**
+ * OB-RAY-01's `NO_RETURN` rays alone: one `NaN`-range ray per `NO_RETURN`
+ * cell of a gridded source, in the same fitted direction
+ * {@link buildGriddedSourceRays} gives that cell. Every other cell gives no
+ * ray here, so a caller that builds its returned rays another way (one per
+ * resident record) can add a grid's no-return evidence without counting a
+ * valid return twice. No range is read or invented: the cell states only that
+ * the scanner fired that way and nothing came back.
+ */
+export function buildGriddedNoReturnRays(
+  frame: OrganizedRangeFrame,
+  sourceIndex: number,
+  coverage: GriddedRayCoverage,
+): readonly ObservationRayChunk[] {
+  const upAxis: UpAxis = coverage.upAxis ?? 'z';
+  const rays = new RayChunkBuilder();
+  const direction: DirectionScratch = { x: 0, y: 0, z: 0 };
+  for (let row = 0; row < frame.height; row++) {
+    for (let column = 0; column < frame.width; column++) {
+      if (frame.cellState[cellIndexOf(row, column, frame.width)] !== CellState.NO_RETURN) continue;
+      writeDirectionFromAngles(coverage.azimuth0 + coverage.azimuthStep * column, coverage.polar0 + coverage.polarStep * row, upAxis, direction);
+      rays.push(sourceIndex, direction.x, direction.y, direction.z, Number.NaN, 0);
+    }
+  }
+  return rays.finish();
+}
+
+/**
  * OB-RAY-02: one ray per record of a posed unstructured source, direction
  * `normalize(hit - origin)` and range `‖hit - origin‖`, computed in Float64 in
  * the station's own frame before any recentring (`docs/coordinate-precision.md`)

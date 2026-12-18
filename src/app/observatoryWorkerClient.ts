@@ -68,6 +68,7 @@ export function computeObservatoryInWorker(cloud: ObservatoryCloudInput, options
         sourceOrigin: cloud.sourceOrigin,
         bounds: { min: [...b.min], max: [...b.max] },
         acquisitionStations: cloud.acquisitionStations,
+        organizedRange: cloud.organizedRange,
         options,
       }, [positions]);
     } catch {

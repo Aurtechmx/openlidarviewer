@@ -106,7 +106,9 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
   geometry in the GeoJSON and KML exports.
 - Flow Pulse and Terrain Access have not been benchmarked on a phone or
   tablet.
-- Observatory is a preview with no per-cell no-return evidence.
+- Observatory is a preview. No-return evidence comes only from structured
+  scan grids, and no maximum range is read, so a no-return ray never marks
+  space as empty.
 - Classic sheets, the scan report, other reports, every data file and the app
   itself are in English.
 - macOS, Android and ChromeOS browsers, and real touch devices, are not tested.

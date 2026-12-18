@@ -462,8 +462,12 @@ sampled terrain the obstruction limit is always marked estimated. Grids above
 #### Observatory
 
 Observatory is a preview. An E57 scan with no pose gives no scanner station, and
-a file with no posed scan cannot run. It has no per-cell no-return evidence,
-so acquisition coverage is incomplete. Suggested station positions are not
+a file with no posed scan cannot run. No-return evidence comes only from a
+structured scan grid whose records the file marks as direction only (E57
+invalid state 1) or as no return (PTX); other files carry none, and the panel
+says so. No maximum range is read from the file, so a no-return ray marks a
+direction and never marks a voxel as empty. Acquisition coverage is not
+complete. Suggested station positions are not
 checked for reachability. The region cannot be edited. Per-point evidence
 colouring is not connected to the shipped workflow.
 
