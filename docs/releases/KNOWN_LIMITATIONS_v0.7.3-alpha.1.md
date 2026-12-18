@@ -31,8 +31,14 @@ a height and roughness heuristic. Its result is not survey-grade.
 
 The hold-out RMSE describes a surface rebuilt from the training returns on the
 delivered grid, not the delivered cells themselves. The measured-cell
-reliability interval is narrower than its nominal 95%, because its tolerance
-comes from the same spatially correlated residuals.
+reliability interval is a Wilson interval at nominal 95%, computed at the
+effective sample size of the spatially correlated hold-out residuals. On
+synthetic scenes it held the true share in 350 of 600 held-out trials (58%)
+and 476 of 500 development trials (95%). Variation in residual scale across a
+whole scan does not show within one scan, so the interval is narrower than
+nominal. The protocol and results are in
+[holdout-interval-coverage-protocol.json](../validation/holdout-interval-coverage-protocol.json)
+and `docs/validation/evidence/holdout-interval-coverage-*.json`.
 
 ### Volumes
 

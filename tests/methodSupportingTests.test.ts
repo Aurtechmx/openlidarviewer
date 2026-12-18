@@ -123,7 +123,7 @@ const SUPPORTING_TESTS: Readonly<Record<string, readonly string[]>> = {
   'olv.terrain.evidence.attention': ['tests/demAttention.test.ts'],
   'olv.validation.holdout-rmse': ['tests/holdoutRmse.test.ts', 'tests/stratifiedRmse.test.ts'],
   'olv.validation.spatial-block': ['tests/spatialBlockHoldout.test.ts'],
-  'olv.validation.reliability-wilson': ['tests/reliabilitySplit.test.ts'],
+  'olv.validation.reliability-wilson': ['tests/reliabilitySplit.test.ts', 'tests/reliabilitySpatialInterval.test.ts'],
   'olv.registration.icp-planar': ['tests/registrationModel.test.ts', 'tests/planarIcpReexport.test.ts'],
   'olv.registration.epoch-horizontal-icp': [
     'tests/alignEpochs.test.ts',

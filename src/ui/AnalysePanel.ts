@@ -2436,9 +2436,9 @@ export class AnalysePanel {
       this._validationRow.append(this._hint(
         el('div', {
           className: 'olv-analyse-reliability',
-          text: `Measured reliability: ${pct(m.reliability)} (95% CI ${pct(m.ciLow)}–${pct(m.ciHigh)}) at |Δz|\u00a0≤\u00a0${fmtR(m.tolerance)}\u00a0${zUnit}`,
+          text: `Measured reliability: ${pct(m.reliability)} (nominal 95% CI ${pct(m.ciLow)}–${pct(m.ciHigh)}) at |Δz|\u00a0≤\u00a0${fmtR(m.tolerance)}\u00a0${zUnit}`,
         }),
-        'Of the held-out ground points on measured cells, the share whose height came within the tolerance, with a Wilson 95% interval. The tolerance comes from the same residuals and they are spatially correlated, so the true interval is wider. Void-filled cells are model support, not measured reliability.',
+        'Of the held-out ground points on measured cells, the share whose height came within the tolerance, with a Wilson interval at nominal 95% computed at the effective sample size of the spatially correlated residuals. On synthetic test scenes it held the true share in 58% of held-out trials, because variation in residual scale across a whole scan does not show within one scan. Void-filled cells are model support, not measured reliability.',
       ));
     }
     // Spatially-blocked hold-out RMSE. NOT a like-for-like contrast with the

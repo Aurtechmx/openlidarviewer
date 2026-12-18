@@ -529,7 +529,7 @@ describe('buildTerrainReportContent: every row names its basis', () => {
     expect(labels(c, 'Quality Metrics')).not.toContain('Measured reliability');
     expect(rowValue(c, 'Quality Metrics', 'Within 1 × hold-out RMSEz (0.66 m)')).toBe(
       '76% of measured-cell hold-out residuals (95% CI 75%-76%; narrower than nominal: ' +
-        'the tolerance is estimated from the same residuals and they are spatially correlated)',
+        'it allows for spatial correlation within the scan but not for scan-wide variation in residual scale)',
     );
   });
 

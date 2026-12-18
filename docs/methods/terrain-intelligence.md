@@ -304,6 +304,22 @@ points, no interval is computed. The Analyse panel and the report then show
 "Confidence interval unavailable" with that reason and keep the point RMSE. They do
 not print the RMSE as both endpoints.
 
+The measured-cell reliability (`validate/reliabilitySplit.ts`,
+`olv.validation.reliability-wilson@2`) is the share of held-out residuals on
+measured cells within the tolerance, which is the hold-out RMSE. Its Wilson
+interval at nominal 95% uses an effective sample size: the binomial variance
+divided by the variance of the share, which sums the covariance of the
+within-tolerance indicator over pairs of held-out points in distance classes
+up to the first class with a non-positive sum, at most a quarter of the
+shorter side of the area. Coverage was tested against a protocol fixed before
+the method was written
+([holdout-interval-coverage-protocol.json](../validation/holdout-interval-coverage-protocol.json)).
+On its held-out synthetic scenes the interval held the true share in 350 of
+600 trials (58%), short of the 559 required; on the development scenes, 476 of
+500 (95%). The held-out scenes vary in residual scale across whole scans, which
+one scan cannot show, so the interval is narrower than nominal there. The
+hold-out RMSE itself is unchanged.
+
 Confidence does not mean survey certification. It is a calibrated
 data-quality estimate from the returns the analyser walked. It does not stand
 in for a licensed surveyor, a ground-control network, datum validation or
