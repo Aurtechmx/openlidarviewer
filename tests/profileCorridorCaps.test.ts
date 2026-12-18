@@ -156,3 +156,18 @@ describe('sampleProfile corridor: end caps', () => {
     expect(profileOf(points).map((s) => s.count)).toEqual(expected);
   });
 });
+
+describe('station midpoint ties on the one-metre grid', () => {
+  for (const i of [0, 7, 15]) {
+    it(`chooses the higher chainage at the tie after bin ${i}, on either corridor edge`, () => {
+      // All inputs are exactly representable as float32.
+      for (const y of [-BAND, 0, BAND]) {
+        for (const offset of [-(2 ** -20), 0, 2 ** -20]) {
+          const bins = profileOf([[i + 0.5 + offset, y, PROBE_Z]]);
+          expect(bins.filter((b) => (b.count ?? 0) > 0).map((b) => b.distance))
+            .toEqual([offset < 0 ? i : i + 1]);
+        }
+      }
+    });
+  }
+});

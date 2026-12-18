@@ -707,7 +707,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.contour.generalize.dp': {
     id: 'olv.contour.generalize.dp',
-    version: 1,
+    version: 2,
     name: 'Douglas–Peucker contour simplification',
     summary:
       'Per-feature Douglas–Peucker line simplification of the analytical contours ' +

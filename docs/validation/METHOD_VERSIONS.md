@@ -8,7 +8,7 @@ The Contour Studio geometry products carry these method ids on the product and i
 
 - `olv.contour.analytical@2`: exact isolines of the terrain grid (marching squares, cell-centre registration). No smoothing or displacement. Levels are multiples of the interval in world elevation; `@1` placed them on multiples in the recentred local frame, which put a 5-unit interval at 334, 339, … whenever the floored origin was not itself a multiple.
 - `olv.contour.generalize@1`: the shipped cartographic generalization: simplification at a bounded per-purpose tolerance (each Contour Studio purpose maps to a tolerance in grid cells) followed by Chaikin corner-cutting. This is the id stamped on every generalized Contour Studio export.
-- `olv.contour.generalize.dp@1`: a Douglas to Peucker variant with a fixed tolerance, available in the geometry-product library.
+- `olv.contour.generalize.dp@2`: a Douglas to Peucker variant with a fixed tolerance, available in the geometry-product library. It measures each vertex against the finite chord between the kept endpoints, so a bend that lies beyond either end of the chord is kept when it is farther than the tolerance; `@1` measured against the infinite line through the endpoints and could drop such a bend, leaving a displacement above the tolerance.
 - `olv.contour.generalize.terrain-adaptive@1`: a per-feature variant that scales tolerance by support, confidence, closure, and length within a bounded band, then applies the same Chaikin corner-cutting. This is the id stamped when a surface selects terrain-aware generalization, which reaches the shipped export path.
 
 These ids are stamped by the geometry-product builders.

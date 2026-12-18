@@ -778,7 +778,7 @@ claims:
     softwareStatus: shipping
     evidenceLevel: E2_ANALYTICALLY_VERIFIED
     externalValidationStatus: none
-    approvedClaim: "Contours simplified by Douglas-Peucker at a recorded tolerance, with per-feature displacement measured and bounded by that tolerance."
+    approvedClaim: "Contours simplified by Douglas-Peucker at a recorded tolerance, with per-feature displacement measured. The tolerance bounds the simplification step; the Chaikin corner-cutting that follows moves vertices further."
     prohibitedClaim: ["survey-grade contours", "cross-implemented contours", "contours agreeing with GDAL within 0.05 m"]
     scope:
       supported: []

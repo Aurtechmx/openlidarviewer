@@ -149,7 +149,7 @@ describe('method version comes from the registry (fail-closed)', () => {
     expect(analyticalProduct([jagged]).methodVersion).toBe('2'); // olv.contour.analytical@2
     expect(
       cartographicProduct(analytical, { toleranceSource: 2, horizontalUnit: knownUnit(1) }).methodVersion,
-    ).toBe('1'); // olv.contour.generalize.dp@1
+    ).toBe('2'); // olv.contour.generalize.dp@2
   });
 
   it('throws on an unregistered method id rather than stamping a phantom method', () => {
@@ -162,4 +162,16 @@ describe('method version comes from the registry (fail-closed)', () => {
       }),
     ).toThrow(/Unknown method id/);
   });
+});
+
+describe('cartographic displacement beyond the ends of a chord', () => {
+  for (const x of [2, 1.15, -1, -0.15]) {
+    it(`keeps a bend at x = ${x} outside the finite segment tolerance`, () => {
+      const points: Array<[number, number]> = [[0, 0], [x, 0.05], [1, 0]];
+      const a = analyticalProduct([feature(points)]);
+      const result = cartographicProduct(a, { toleranceSource: 0.1, horizontalUnit: knownUnit(1) });
+      expect(result.features[0]!.coordinates).toEqual(points);
+      expect(result.generalization!.maxDisplacementSource).toBeLessThanOrEqual(0.1);
+    });
+  }
 });
