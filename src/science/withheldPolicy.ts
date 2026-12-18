@@ -67,8 +67,10 @@
  *     `src/registration` and `geo/tiePointRegister.ts` have no caller.
  *   - measurement snapping (`render/measure/snap.ts`, `buildPointSnapIndex`):
  *     a Withheld point is not a snap target and does not count toward a
- *     vertex's support grade. A vertex placed without a snap lands where the
- *     pick put it, Withheld or not, as raw inspection does.
+ *     vertex's support grade. When a measurement pick lands on a Withheld
+ *     point and no snap target is found, the pick is repeated with
+ *     `readablePickAccept` for the nearest point under the cursor that is not
+ *     Withheld, and nothing is placed when there is none.
  *   - feature extraction (`buildFeatureExtractionInput`), whose footprint
  *     GeoJSON records the counts.
  *   - the health check's Duplicate Points and Stray Outliers rows
@@ -151,6 +153,23 @@ export function pointIsReadable(
 ): boolean {
   if (!excludesWithheld(context, includeWithheld)) return true;
   return !isWithheld(flagsByte);
+}
+
+/**
+ * A pick predicate that also refuses Withheld points.
+ *
+ * `accept` is the caller's own per-index test (visible class, filter windows,
+ * clip), or undefined when it has none. The result accepts an index only when
+ * `accept` does and the point is not Withheld. With no flags channel nothing is
+ * known to be Withheld, so `accept` comes back as it was.
+ */
+export function readablePickAccept(
+  flags: ArrayLike<number> | null | undefined,
+  accept?: (index: number) => boolean,
+): ((index: number) => boolean) | undefined {
+  if (!flags) return accept;
+  const readable = (index: number): boolean => pointIsReadable(flags[index] ?? 0, 'scientific-processing');
+  return accept ? (index) => readable(index) && accept(index) : readable;
 }
 
 /**

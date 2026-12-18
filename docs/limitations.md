@@ -50,8 +50,11 @@ kept count; when only a sample is loaded, it estimates that count from the
 share of loaded points kept. Auto-classify and Fill unclassified points leave
 them out of the ground surface and still give them a class. A snap never lands
 on a Withheld point, and a Withheld point does not count toward a measurement's
-support grade. With Snap off, a measurement point lands on the point under the
-cursor, Withheld or not.
+support grade. A measurement point, placed or dragged, never lands on a
+Withheld point in any snap mode. When the point under the cursor is Withheld
+and no snap target is found, the pick takes the nearest point under the cursor
+that is not Withheld; where there is none, nothing is placed or moved and the
+hint says so.
 Overlap points are always kept.
 
 Voxel downsampling keeps noise (class 7 or 18), Withheld and other points of

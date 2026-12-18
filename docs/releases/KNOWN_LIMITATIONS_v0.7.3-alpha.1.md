@@ -80,12 +80,6 @@ from true north beside the grid one. A geographic, local or unknown CRS, a Y-up
 scan or a CRS with no projection definition in OLV gets no figure, with the
 reason.
 
-### Points placed with Snap off
-
-With Snap off, a measurement point lands on the point under the cursor even
-when that point is Withheld. Snap: Point or Snap: Geom moves it to the nearest
-point that is not Withheld.
-
 ### Storage history
 
 The scan report's Storage history row tests a fixed set of earlier storage

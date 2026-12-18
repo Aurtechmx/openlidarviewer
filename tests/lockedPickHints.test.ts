@@ -71,7 +71,7 @@ describe('Inspect on a drawn, locked scan', () => {
 
 describe('the Viewer wiring of the locked question', () => {
   it('Measure gets the locked-pick callback', () => {
-    expect(viewerSrc).toMatch(/this\._measure\.setPicker\(\(ndcX, ndcY\) => \{[\s\S]{0,300}?\}, \(ndcX, ndcY\) => this\._pickDetailed\(ndcX, ndcY, true\) !== null\)/);
+    expect(viewerSrc).toMatch(/this\._measure\.setPicker\(\(ndcX, ndcY, options\) => \{[\s\S]{0,600}?\}, \(ndcX, ndcY\) => this\._pickDetailed\(ndcX, ndcY, true\) !== null\)/);
   });
 
   it('Lasso volume gets the drawn, locked layers', () => {

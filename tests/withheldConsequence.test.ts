@@ -177,7 +177,8 @@ describe('where the policy is applied', () => {
     // The health check's duplicate and outlier rows (tests/healthCheckWithheld.test.ts)
     // and the Process Studio spacing probe (tests/processStudioSpacingWithheld.test.ts)
     // leave them out too, and so does the measurement snap index (snap.ts,
-    // tests/snapWithheld.test.ts). Another importer is a new product applying it,
+    // tests/snapWithheld.test.ts) and the measurement pick
+    // (streamingPickSelection.ts, tests/measurePickWithheld.test.ts). Another importer is a new product applying it,
     // which needs its own before-and-after.
     const SRC = join(FIXTURES, '..', '..', 'src');
     const importers: string[] = [];
@@ -206,6 +207,7 @@ describe('where the policy is applied', () => {
       'src/render/measure/snap.ts',
       'src/render/measure/volume.ts',
       'src/render/scanLowPoint.ts',
+      'src/render/streaming/streamingPickSelection.ts',
       'src/render/terrainStreamSample.ts',
       'src/terrain/change/compareEpochs.ts',
     ]);

@@ -90,7 +90,7 @@ Backspace or Ctrl/Cmd-Z removes the last point you placed. With no point placed 
 
 To fix a vertex, saved or still open, drag it. Clicking the first vertex of an open shape closes it.
 
-The snap button in the toolbar cycles off (the default), point (each click lands on the nearest real return), and geometry (also the corners and midpoints of placed measurements). A dashed ring under the pointer shows where the next click will land; on a touch screen the toolbar names the snap after the point is placed. Snapping needs a fully loaded scan, so on a streaming scan the button reads Snap: n/a.
+The snap button in the toolbar cycles off (the default), point (each click lands on the nearest real return), and geometry (also the corners and midpoints of placed measurements). No click or dragged vertex lands on a Withheld point: when the point under the pointer is Withheld and no snap target is found, the nearest point under the pointer that is not Withheld is taken, and where there is none, nothing is placed or moved and the hint says so. A dashed ring under the pointer shows where the next click will land; on a touch screen the toolbar names the snap after the point is placed. Snapping needs a fully loaded scan, so on a streaming scan the button reads Snap: n/a.
 
 ### Profiles
 
