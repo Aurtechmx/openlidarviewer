@@ -156,6 +156,7 @@ const SUPPORTING_TESTS: Readonly<Record<string, readonly string[]>> = {
     'tests/changeNetVolumeRaw.test.ts',
     'tests/changeVolumeAnalyticalOracle.test.ts',
   ],
+  'olv.change.stable-ground-offset': ['tests/stableGroundCheck.test.ts', 'tests/stableGroundCompareWiring.test.ts'],
   'olv.feature.building-footprint': ['tests/buildingFootprints.test.ts', 'tests/footprintTrace.test.ts'],
   'olv.feature.conductor-fit': ['tests/conductors.test.ts'],
   'olv.contour.analytical': [

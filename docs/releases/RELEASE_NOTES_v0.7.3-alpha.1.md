@@ -49,6 +49,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - It lists gain, loss and net above the level of detection, the net over every comparable cell with no threshold, and the largest gain and loss.
 - A change map PNG, north up, shows change in steps of the level of detection. A cell is coloured as gain or loss only when the comparison counts it above the level of detection. The difference raster is included when the quantities are stated. A grid in degrees, or in an unknown horizontal unit, states no cell size in metres.
 - Uncertainty reads Unquantified, with the missing terms named, unless every term of the level of detection is known.
+- Compare elevation run with a Keep-inside clip box on states the median, NMAD and mean difference over the cells in the box, ground marked stable, and says when the median is beyond the level of detection. The check subtracts nothing and gives no figures below 30 cells; the result, the difference metadata and the package carry it.
 
 ### Ground points export
 

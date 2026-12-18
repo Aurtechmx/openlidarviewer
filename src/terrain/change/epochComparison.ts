@@ -15,6 +15,9 @@ import { alignEpochClouds, type EpochAlignment } from './alignEpochs';
 import { buildSharedEpochDtms, type EpochCloud, type EpochDtms } from './compareEpochs';
 import { compareDtms, type CompareDtmsOptions, type EpochComparison } from './compareDtms';
 import { propagatedLevelOfDetection } from './propagatedLod';
+import { stableGroundCheck, type StableArea, type StableGroundCheck } from './stableGround';
+
+export { stableAreaFromClip, stableGroundLines } from './stableGround';
 
 /**
  * The alignment's residual gate as a share of the before epoch's horizontal
@@ -33,6 +36,12 @@ export interface EpochComparisonInput {
   readonly verticalUnitToMetres: CompareDtmsOptions['verticalUnitToMetres'];
   /** False when the vertical unit is unknown, so σz cannot be stated in metres. */
   readonly verticalUnitKnown: boolean;
+  /**
+   * Plan area the user marked as stable ground (world source units), for the
+   * diagnostic offset check. It selects cells for that check only; the
+   * comparison itself is the same with or without it.
+   */
+  readonly stableArea?: StableArea | null;
 }
 
 export type EpochComparisonRun =
@@ -44,6 +53,8 @@ export type EpochComparisonRun =
       readonly alignedAfter: EpochCloud;
       readonly dtms: EpochDtms;
       readonly cmp: EpochComparison;
+      /** The stable-ground check, present only when a stable area was given. */
+      readonly stableGround?: StableGroundCheck;
     };
 
 /**
@@ -80,5 +91,7 @@ export function runEpochComparison(input: EpochComparisonInput): EpochComparison
       horizontalUnitKnown: frames.horizontalUnitKnown,
     }),
   });
-  return { ok: true, alignment, alignedAfter, dtms, cmp };
+  // Read after the comparison is complete: the check never feeds back into it.
+  const stableGround = input.stableArea ? stableGroundCheck(cmp, dtms.before, input.stableArea) : undefined;
+  return { ok: true, alignment, alignedAfter, dtms, cmp, ...(stableGround ? { stableGround } : {}) };
 }

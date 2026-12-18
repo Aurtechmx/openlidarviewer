@@ -535,6 +535,21 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     category: 'change',
     implementation: ['src/terrain/change/changeDetection.ts', 'src/terrain/change/compareDtms.ts'],
   },
+  'olv.change.stable-ground-offset': {
+    id: 'olv.change.stable-ground-offset',
+    version: 1,
+    name: 'Vertical offset over ground marked stable (diagnostic)',
+    summary:
+      'Median, NMAD (1.4826 x median absolute deviation) and mean of the two-epoch difference ' +
+      '(after minus before) over the cells inside a plan area the user marks as stable (a ' +
+      'Keep-inside clip box), counting only cells measured in both epochs. Fewer than 30 cells ' +
+      'give no figures. A median beyond the applied level of detection is reported as an offset ' +
+      'that suggests a datum difference or sensor bias. Diagnostic only: nothing is subtracted, ' +
+      'and the change totals, classes, threshold and registration term are unchanged.',
+    citation: 'Höhle & Höhle (2009), doi:10.1016/j.isprsjprs.2009.02.003 (NMAD as a robust accuracy measure)',
+    category: 'change',
+    implementation: ['src/terrain/change/stableGround.ts'],
+  },
   'olv.render.draw-precision-bound': {
     id: 'olv.render.draw-precision-bound',
     version: 1,

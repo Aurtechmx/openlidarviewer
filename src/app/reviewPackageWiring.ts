@@ -197,6 +197,7 @@ export async function createReviewPackage(shell: ReviewShell): Promise<void> {
         comparison: c.cmp,
         horizontalUnitToMetres: c.horizontalUnitToMetres,
         resultLines: c.resultLines,
+        ...(c.stableGround ? { stableGround: c.stableGround } : {}),
         raster: { stem: heldPair.stem, asc: heldPair.asc(), sidecars: heldPair.sidecars ?? [] },
       });
       comparison = { section, beforeSourceId: heldPair.before.stableId!, afterSourceId: heldPair.after.stableId! };

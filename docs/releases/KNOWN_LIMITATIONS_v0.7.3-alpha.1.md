@@ -46,8 +46,12 @@ is a diagnostic, not a confidence interval; it covered the true volume in about
 
 The app has no general registration tool. Epochs in the same horizontal CRS are
 compared as supplied, so misregistration shows as change. No vertical offset
-between epochs is estimated, so a datum difference or sensor bias shows as
-change everywhere; a non-zero mean over stable ground is bias.
+between epochs is removed, so a datum difference or sensor bias shows as change
+everywhere. A comparison run with a Keep-inside clip box on states the median,
+NMAD and mean difference over the cells in the box, ground the user marks
+stable. The check is diagnostic: it subtracts nothing and does not change the
+totals, classes, level of detection or registration uncertainty, and it gives
+no figures below 30 cells measured in both epochs.
 
 The level of detection follows Wheaton et al. (2010) and is a lower bound,
 because registration uncertainty is not measured. Each epoch term is a hold-out

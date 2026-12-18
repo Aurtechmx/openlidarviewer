@@ -491,8 +491,16 @@ find a partner within three mean point spacings, or the residual passes 0.75
 spacings. Its residuals are fit statistics, not registration uncertainty, and
 acceptance on noisy relief does not prove the surface constrained it.
 
-No vertical offset between epochs is estimated, so a datum difference or sensor
-bias shows as change everywhere; a non-zero mean over stable ground is bias.
+No vertical offset between epochs is removed, so a datum difference or sensor
+bias shows as change everywhere. A comparison run with a Keep-inside clip box on
+states the median, NMAD (1.4826 x the median absolute deviation) and mean
+difference, after minus before, over the cells in the box that both epochs
+measured. The box marks ground the user calls stable; its height range is not
+used. A median beyond the level of detection is reported as an offset that
+suggests a datum difference or sensor bias. The check is diagnostic: it
+subtracts nothing, does not change the totals, classes, level of detection or
+registration uncertainty, and gives no figures below 30 cells. It reads the
+user's claim of stability; it does not test it.
 
 The level of detection follows Wheaton et al. (2010) and is a lower bound,
 because registration uncertainty is not measured. Each epoch term is a hold-out

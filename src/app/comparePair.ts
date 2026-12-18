@@ -5,6 +5,7 @@
  * still publish its result.
  */
 import type { EpochComparison } from '../terrain/change/compareDtms';
+import type { StableGroundCheck } from '../terrain/change/stableGround';
 
 export interface CompareChoice {
   readonly id: string;
@@ -260,6 +261,8 @@ export interface HeldDifference {
     readonly cmp: EpochComparison;
     readonly horizontalUnitToMetres: number;
     readonly resultLines: readonly string[];
+    /** The diagnostic stable-ground check, when the run had a Keep-inside clip box. */
+    readonly stableGround?: StableGroundCheck;
   };
 }
 
