@@ -27,10 +27,13 @@ const loadFont = async (n: string): Promise<Uint8Array> => new Uint8Array(await 
 // A Preview verdict states the gate reason once: "Preview: Mean confidence is low.", not "Preview: Preview only: ...".
 // On 2026-12-11 the terrain reasons and printed values took plain wording.
 // The NVA, VVA and USGS density definitions are written without capitals for emphasis.
+// On 2026-12-18 the measured-cell reliability interval took the spatial effective sample
+// size (olv.validation.reliability-wilson@2): wider bounds and a new reason for the
+// narrower-than-nominal note.
 const FROZEN: Record<string, string> = {
-  'terrain classic': '006e921ccdb457ec678286eb1baffa969141d8b1588a272bf1cd28d7efb1aeee',
-  'terrain light': '636d3ab524289ce6b1675b9cff0a09d8117be8f75ede3513e0015ca64c72892d',
-  'terrain dark': 'f64f191ec8fe2a1b0ef310e0726b43efb106230fbf533cea7b478981cdaf141e',
+  'terrain classic': 'b39e4952558c08bca3cec705341fff995276cdcdcbb80c99a6094762c9e5ee13',
+  'terrain light': '7c9ed05b51a27d6fdbcb69e2dfd4228d6c746b84697ed58e239c8b1b755aa40b',
+  'terrain dark': 'b4e64399046bac05a6d94100b8935f90793bc9320bb4c8fa17b4192cce0ecdea',
   'studio classic': '020b8df1bc69e4055f52d02989c36bf905d52b2029b7151be6eecdd7a2e85a15',
   'studio light': 'cf2118b7576de4d12834b569f3771c51a606bd1da5e2c8e563c6326541f65353',
   'studio dark': 'bd711dc1faa4f17db3b39107491a2571a4c0d042e1b92a1dea4782bbfbdb8437',
