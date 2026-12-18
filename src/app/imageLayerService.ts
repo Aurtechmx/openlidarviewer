@@ -28,8 +28,12 @@ export const IMAGE_LAYER_MAX_PIXELS = 32 * 1024 * 1024;
  */
 export const IMAGE_LAYERS_TOTAL_PIXELS = 2 * IMAGE_LAYER_MAX_PIXELS;
 const PREVIEW_MAX_PIXELS = 4 * 1024 * 1024;
-/** Most source pixels decoded for a reprojection, leaving room for a turned footprint under its output cap. */
-const REPROJECT_SOURCE_MAX_PIXELS = 8 * 1024 * 1024;
+/**
+ * Most source pixels decoded for a reprojection, leaving room for a turned
+ * footprint under its output cap. A layer decoded larger, in the scan's own
+ * CRS, is not reprojected when the scan's CRS changes.
+ */
+export const REPROJECT_SOURCE_MAX_PIXELS = 8 * 1024 * 1024;
 
 export interface ImageLayerServiceDeps {
   readonly overlayHost: () => SceneOverlayHost;
@@ -65,6 +69,8 @@ interface Held {
   job: number;
   /** Corners and height last drawn, so an unchanged placement does not upload the texture again. */
   drawn: string | null;
+  /** Hidden because its reprojected copy would pass the pixel budget; placed again when a layer is removed. */
+  overBudget: boolean;
 }
 
 export interface ImageLayerService {
@@ -84,6 +90,10 @@ const stretchValue = (x: number): string => Number(x.toPrecision(4)).toLocaleStr
 export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayerService {
   /** Bottom first. */
   const layers: Held[] = [];
+  /** Pixels of opens past the budget check and not yet in `layers`. */
+  let reserved = 0;
+  const budget = (): number => deps.totalPixels ?? IMAGE_LAYERS_TOTAL_PIXELS;
+  const px = (n: number): string => n.toLocaleString('en-US');
 
   const hide = (h: Held, reason: string): void => {
     h.overlay.setVisible(false);
@@ -111,6 +121,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
 
   const place = (h: Held): void => {
     const job = ++h.job;
+    h.overBudget = false;
     const scan = deps.scanFrame();
     const p = placeImage(h.image.transform, h.image.width, h.image.height, h.info.crs, scan);
     if (p.ok) return draw(h, h.image, p, null);
@@ -119,12 +130,24 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     if (!plan.ok) return hide(h, plan.reason);
     const r = h.reprojected;
     if (r?.to === plan.to) return draw(h, r.image, placeAffine(r.image.transform, r.image.width, r.image.height, scan), r.note);
+    const source = h.image.width * h.image.height;
+    if (source > REPROJECT_SOURCE_MAX_PIXELS) {
+      return hide(h, `The image is not reprojected to EPSG:${plan.to}: it holds ${px(source)} pixels, over the ${px(REPROJECT_SOURCE_MAX_PIXELS)} that are reprojected. Remove it and open it again to draw it reprojected.`);
+    }
     hide(h, `The image is being reprojected to EPSG:${plan.to}.`);
     const current = (): boolean => layers.includes(h) && h.job === job;
     reproject(h.image, plan, () => !current())
       .then((out) => {
         if (!out || !current()) return;
         if (!out.ok) return hide(h, out.reason);
+        // The copy for the old CRS is dropped; the new one is counted.
+        const held = layers.reduce((n, x) => n + (x === h ? 0 : heldPixels(x.image, x.reprojected)), 0) + reserved + heldPixels(h.image, out);
+        if (held > budget()) {
+          h.reprojected = null;
+          hide(h, `The image is not drawn: reprojected to EPSG:${plan.to}, the image layers would hold ${px(held)} pixels, over the ${px(budget())} kept for images. Remove a layer to draw it.`);
+          h.overBudget = true;
+          return;
+        }
         h.reprojected = { to: plan.to, image: out.image, note: out.note };
         place(h);
       })
@@ -156,6 +179,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     h.overlay.dispose();
     h.row.element.remove();
     restack();
+    for (const x of layers) if (x.overBudget) place(x);
   };
 
   const remove = (): void => {
@@ -205,12 +229,31 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
       if (!out.ok) return preview(out.reason);
       reprojected = { to: plan.to, image: out.image, note: out.note };
     }
-    const budget = deps.totalPixels ?? IMAGE_LAYERS_TOTAL_PIXELS;
-    const held = layers.reduce((n, x) => n + heldPixels(x.image, x.reprojected), 0) + heldPixels(image, reprojected);
-    if (held > budget) {
-      deps.toast(`${file.name} is not opened: the image layers would hold ${held.toLocaleString('en-US')} pixels, over the ${budget.toLocaleString('en-US')} kept for images. Remove a layer to open it.`);
+    // Opens past this check hold their pixels in `reserved` until they are in
+    // `layers` or stop, so two opens in progress cannot both pass it.
+    const mine = heldPixels(image, reprojected);
+    const held = layers.reduce((n, x) => n + heldPixels(x.image, x.reprojected), 0) + reserved + mine;
+    if (held > budget()) {
+      deps.toast(`${file.name} is not opened: the image layers would hold ${px(held)} pixels, over the ${px(budget())} kept for images. Remove a layer to open it.`);
       return;
     }
+    reserved += mine;
+    try {
+      await addLayer(file, opacity, seq, info, image, reprojected, stale);
+    } finally {
+      reserved -= mine;
+    }
+  }
+
+  async function addLayer(
+    file: File,
+    opacity: number,
+    seq: number,
+    info: GeoTiffInfo,
+    image: DecodedImage,
+    reprojected: Held['reprojected'],
+    stale: () => boolean,
+  ): Promise<void> {
     const { ImageLayerOverlay } = await deps.loadOverlay();
     if (stale()) return;
     const overlay = new ImageLayerOverlay(deps.overlayHost());
@@ -233,7 +276,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
       },
       onRemove: () => drop(h),
     });
-    const h: Held = { seq, file, name: file.name, info, image, overlay, row, visible: true, opacity: Math.min(1, Math.max(0, opacity)), box: null, drawn: null, detail, reprojected, job: 0 };
+    const h: Held = { seq, file, name: file.name, info, image, overlay, row, visible: true, opacity: Math.min(1, Math.max(0, opacity)), box: null, drawn: null, detail, reprojected, job: 0, overBudget: false };
     const above = layers.findIndex((x) => x.seq > seq);
     layers.splice(above < 0 ? layers.length : above, 0, h);
     restack();
@@ -266,6 +309,6 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
 }
 
 /** Decoded pixels a layer holds: its source image and any reprojected copy. */
-function heldPixels(image: DecodedImage, reprojected: Held['reprojected']): number {
+function heldPixels(image: DecodedImage, reprojected: { readonly image: DecodedImage } | null): number {
   return image.width * image.height + (reprojected ? reprojected.image.width * reprojected.image.height : 0);
 }

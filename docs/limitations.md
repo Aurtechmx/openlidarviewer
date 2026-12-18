@@ -203,7 +203,11 @@ distortion model. It is refused with the reason when it needs a datum
 transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011))
 or when the transform fails. Up to four image layers are
 shown at once, each from an image of at most 33,554,432 pixels and 8192 pixels
-a side, and together they hold at most 67,108,864 decoded pixels.
+a side, and together they hold at most 67,108,864 decoded pixels, reprojected
+copies counted. A layer whose copy reprojected for a new scan CRS would pass
+that is hidden with the reason. A layer opened in the scan's CRS and decoded
+above 8,388,608 pixels is not reprojected when the scan's CRS changes; remove
+it and open it again.
 16-bit and floating-point images are stretched for display only. The image file
 is not stored in a session, and a review package carries it only up to 512 MiB.
 See
