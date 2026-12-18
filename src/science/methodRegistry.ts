@@ -429,7 +429,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.volume.stockpile': {
     id: 'olv.volume.stockpile',
-    version: 3,
+    version: 4,
     name: 'Stockpile cut-fill volume with model sensitivity band',
     summary:
       'Cut-fill volume of a footprint above a base plane, integrated over a ' +
@@ -442,10 +442,16 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'distance weighting); outside it they are excluded and their area ' +
       'reported. The interpolated share is reported with every volume; above ' +
       '25% the volume is low-confidence and above 50% it is withheld. The ' +
-      'model sensitivity band combines a per-cell surface term ' +
-      'sqrt(sum (A_c * NMAD_c / sqrt(n_c))^2) with a heuristic base-height term ' +
-      'over the covered area (sample standard deviations, n-1). It is not ' +
-      'calibrated coverage. v3 replaces the point-weighted sum ' +
+      'model sensitivity band combines the surface term of ' +
+      'olv.volume.stockpile-area-grid v5 (the variance of each cell median ' +
+      'from its NMAD and point count, interpolated cells through their ' +
+      'weights) with a heuristic base-height term over the covered area ' +
+      '(sample standard deviations, n-1); its measured coverage is in ' +
+      'docs/validation/volume-band-coverage-results.json. v4 changes the band ' +
+      'only: v3 summed (A_c * NMAD_c / sqrt(n_c))^2, which is the standard ' +
+      'error of a mean, gave single-return and interpolated cells no variance, ' +
+      'and covered the true volume in 60.5% of 400 synthetic trials against a ' +
+      'nominal 68.3%. v3 replaces the point-weighted sum ' +
       'sum(dz) * area / N of v1 and v2, which over-counted densely scanned ' +
       'areas, and the lasso footprint is the drawn lasso projected to the ' +
       'horizontal plane instead of the convex hull of the selection. v2 left LAS ' +
@@ -458,7 +464,7 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.volume.stockpile-area-grid': {
     id: 'olv.volume.stockpile-area-grid',
-    version: 4,
+    version: 5,
     name: 'Area-weighted stockpile volume (grid integration)',
     summary:
       'Cut-fill volume by integrating over a regular horizontal grid: each cell ' +
@@ -481,7 +487,15 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'fill is linear in the grid size; it ' +
       'excludes and reports those outside it, and grades the figure by the ' +
       'interpolated share (over 25%: low confidence, over 50%: withheld); a v3 ' +
-      'figure left every unsupported cell out.',
+      'figure left every unsupported cell out. v5 changes the surface term ' +
+      'only: each cell median has variance v_n * NMAD^2 / (d_n * n), with v_n ' +
+      '= n Var(median of n) / sigma^2 and d_n = E[NMAD^2] / sigma^2 for normal ' +
+      'heights (tabulated to n = 40, pi/2 and 1 above); a single-return cell ' +
+      'takes the pooled per-point variance mean(NMAD^2 / d_n) of the cells ' +
+      'holding two or more; an interpolated cell adds its area to each covered ' +
+      'cell in proportion to its weight; sigma_V^2 = sum_c (carried area_c)^2 ' +
+      'Var(median_c). v4 summed (A_c * NMAD_c / sqrt(n_c))^2 over covered ' +
+      'cells only. The volume is unchanged.',
     citation:
       'Internal composition (area-weighted DEM-of-difference integration; ' +
       'Sutherland & Hodgman (1974) polygon clipping); standard earthworks method.',

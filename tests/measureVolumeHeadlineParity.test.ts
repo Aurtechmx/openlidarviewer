@@ -71,7 +71,7 @@ describe('live volume headline matches the PDF row', () => {
     const m = volume({
       interpolatedFraction: 0.64, excludedFraction: 0,
       gridAuthority: 'withheld', gridAuthorityReason: 'more than half the footprint interpolated',
-      crossCheck: { fill: 12, cut: 2, net: 10, method: 'olv.volume.stockpile@3' },
+      crossCheck: { fill: 12, cut: 2, net: 10, method: 'olv.volume.stockpile@4' },
     });
     const v = await live(m);
     expect(v).toContain('volume withheld (more than half the footprint interpolated)');

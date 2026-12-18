@@ -1,6 +1,6 @@
 /**
  * volumeAreaWeighting.test.ts: regressions for the area-weighted cut-fill
- * estimator (`olv.volume.stockpile@3`) and the fixes that shipped with it.
+ * estimator (v3 of `olv.volume.stockpile`) and the fixes that shipped with it.
  *
  *   - Density bias: the v1/v2 sum Σ Δz · (A / N) weighted each POINT, so a
  *     footprint scanned 9:1 denser on its raised half read 90 m³ for 50 m³.

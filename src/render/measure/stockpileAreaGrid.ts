@@ -29,8 +29,9 @@
  * metres/m³ so a foot-unit and a metre representation of the same pile agree.
  *
  * SCOPE: this is the analytically-verified integration core. Uncertainty is
- * reported as an explicit, deliberately INCOMPLETE model (a surface-spread term
- * only) rather than a validated interval — see {@link StockpileAreaGridResult}.
+ * reported as an explicit, deliberately INCOMPLETE model (a surface-noise term
+ * only); see {@link StockpileAreaGridResult} and
+ * docs/validation/volume-band-coverage-results.json for its measured coverage.
  */
 
 import { anchoredShoelace } from './polygonHygiene';
@@ -166,9 +167,10 @@ export interface StockpileAreaGridResult {
    * Supported area whose surface rests on a SINGLE return, m².
    *
    * Such a cell has no estimable spread — `nmad` answers 0 below two values,
-   * and that 0 means "not measurable", not "no scatter". It therefore adds
-   * area and volume while adding nothing to {@link surfaceTermM3}. Reported so
-   * a caller can say how much of the figure stands on one point each.
+   * and that 0 means "not measurable", not "no scatter". In
+   * {@link surfaceTermM3} it takes the pooled per-point variance of the cells
+   * holding two or more returns. Reported so a caller can say how much of the
+   * figure stands on one point each.
    */
   readonly singleReturnAreaM2: number;
   /** singleReturnArea / supportedArea, 0..1. */
@@ -181,10 +183,11 @@ export interface StockpileAreaGridResult {
    */
   readonly coverage: 'measured' | 'preview' | 'refused';
   /**
-   * Uncertainty is an explicit INCOMPLETE model: `surfaceTermM3` propagates the
-   * per-cell surface spread only. It does NOT include a base-surface term or a
-   * validated coverage-gap term, so it is a lower bound, not a total 1σ. Stated
-   * this way rather than reported as a neat but unjustified interval.
+   * Uncertainty is an explicit INCOMPLETE model: `surfaceTermM3` is the 1σ of
+   * the volume from independent height noise in the cell medians, interpolated
+   * cells included through their weights. It does NOT include a base-surface
+   * term, spatially correlated noise or the discretisation error of a median
+   * over a curved or stepped cell, so it is not a total 1σ.
    */
   readonly uncertaintyModel: 'incomplete';
   readonly surfaceTermM3: number;
@@ -247,6 +250,43 @@ function nmad(values: Float64Array, med: number): number {
   if (values.length < 2) return 0;
   const dev = values.map((v) => Math.abs(v - med));
   return 1.4826 * median(dev);
+}
+
+/**
+ * Normal-noise constants for the variance of a cell MEDIAN estimated from the
+ * cell's NMAD, indexed by the cell's point count n (index 0 unused).
+ *
+ *   MEDIAN_VAR_FACTOR[n] = n · Var(median of n) / σ²
+ *   NMAD_SQ_FACTOR[n]    = E[NMAD²] / σ²
+ *
+ * for n independent N(0, σ²) heights, the median taken as the mean of the two
+ * middle values when n is even. Var(median) is then estimated without bias as
+ * MEDIAN_VAR_FACTOR[n] · NMAD² / (NMAD_SQ_FACTOR[n] · n). Both columns are
+ * Monte Carlo means over 10⁶ samples per n (relative standard error about
+ * 0.2%); tests/stockpileMedianVarianceConstants.test.ts recomputes them. Above
+ * the table the large-sample limits π/2 and 1 apply.
+ */
+const MEDIAN_VAR_FACTOR: readonly number[] = [
+  0, 1, 1.0011, 1.349, 1.194, 1.4334, 1.2861, 1.4721, 1.3485, 1.4955, 1.386,
+  1.5099, 1.4118, 1.5198, 1.4317, 1.5285, 1.4483, 1.5319, 1.4606, 1.5364, 1.4639,
+  1.5384, 1.4779, 1.5434, 1.4846, 1.5425, 1.4894, 1.5421, 1.4963, 1.5481, 1.4983,
+  1.5504, 1.5012, 1.5527, 1.507, 1.5535, 1.5104, 1.5501, 1.5101, 1.5553, 1.5135,
+];
+const NMAD_SQ_FACTOR: readonly number[] = [
+  0, 0, 1.0979, 0.7607, 0.7168, 0.907, 0.866, 0.9475, 0.9203, 0.9661, 0.9481,
+  0.9739, 0.9604, 0.9801, 0.9686, 0.9838, 0.9751, 0.9865, 0.9801, 0.9888, 0.9825,
+  0.9897, 0.9854, 0.9915, 0.9877, 0.9921, 0.9882, 0.9923, 0.9896, 0.9929, 0.9906,
+  0.9928, 0.9916, 0.9938, 0.9922, 0.9943, 0.9928, 0.9951, 0.9927, 0.9951, 0.9936,
+];
+
+/** n · Var(median of n) / σ² for normal heights; see {@link MEDIAN_VAR_FACTOR}. */
+export function medianVarianceFactor(n: number): number {
+  return n < MEDIAN_VAR_FACTOR.length ? MEDIAN_VAR_FACTOR[n] : Math.PI / 2;
+}
+
+/** E[NMAD²] / σ² for n normal heights (n ≥ 2); see {@link NMAD_SQ_FACTOR}. */
+export function nmadSquaredFactor(n: number): number {
+  return n < NMAD_SQ_FACTOR.length ? NMAD_SQ_FACTOR[n] : 1;
 }
 
 /** Sutherland–Hodgman clip of `subject` against one axis-aligned half-plane. */
@@ -501,7 +541,12 @@ const RING_SEARCH_MAX = 8;
  * cell seen", and a constant-bounded ring sum. Widening rings for every gap
  * would cost O(K·R²) for a void of K cells and radius R.
  */
-function idwFill(surf: Float64Array, nx: number, ny: number): Float64Array {
+function idwFill(
+  surf: Float64Array,
+  nx: number,
+  ny: number,
+  onTerm?: (gap: number, cell: number, w: number) => void,
+): Float64Array {
   const n = nx * ny;
   const out = new Float64Array(n).fill(Number.NaN);
   // Nearest covered cell and Chebyshev distance by multi-source BFS.
@@ -547,6 +592,7 @@ function idwFill(surf: Float64Array, nx: number, ny: number): Float64Array {
           const w = 1 / ((jx - gx) ** 2 + (jy - gy) ** 2);
           wSum += w;
           zSum += w * z;
+          onTerm?.(i, jy * nx + jx, w);
         }
       }
     }
@@ -565,6 +611,7 @@ function idwFill(surf: Float64Array, nx: number, ny: number): Float64Array {
     const w = 1 / (dx * dx + dy * dy);
     wSum[i] += w;
     zSum[i] += w * surf[j];
+    onTerm?.(i, j, w);
   };
   for (const [dx, dy] of OCTANT_DIRS) {
     // near[i] = first covered cell strictly beyond i in direction (dx, dy).
@@ -699,7 +746,13 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
   let cutSrc = 0;
   let supportedAreaSrc = 0;
   let singleReturnAreaSrc = 0;
-  let surfaceVarM6 = 0; // Σ (A_c·σ_c)² in metre units, for the surface term.
+  // Covered cells for the surface term: grid index, clipped area (m²), point
+  // count and NMAD (m). The variance is summed once gap filling has said how
+  // much interpolated area each covered cell's median also carries.
+  const termCell: number[] = [];
+  const termArea: number[] = [];
+  const termSupport: number[] = [];
+  const termSpread: number[] = [];
 
   // Cells a footprint edge can touch are clipped exactly; every other cell is
   // wholly inside or wholly outside, decided by its centre. Clipping every
@@ -756,24 +809,20 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
       supportedAreaSrc += areaSrc;
       // A cell holding ONE return has no spread to estimate: `nmad` answers 0
       // for fewer than two values, and 0 is not "no scatter", it is "not
-      // measurable". Such a cell takes that single z as its surface, claims
-      // the whole cell's area at that height, and contributes exactly nothing
-      // to the surface term — so one bird or powerline return can add real
-      // volume with no uncertainty attached to it at all. Nothing about the
-      // answer changes here: the volume, the support fraction and the coverage
-      // verdict are exactly what they were. What is added is the ACCOUNTING —
-      // how much of the supported area rests on one return each — so a caller
-      // can say it. Demoting such a footprint was tried and reverted: a
-      // thinly sampled half of a pile is a density difference between cells,
-      // which this method exists to be invariant to, and a test said so.
+      // measurable". Such a cell takes that single z as its surface and claims
+      // the whole cell's area at that height; in the surface term it takes the
+      // pooled per-point variance of the multi-return cells (below). The
+      // volume, the support fraction and the coverage verdict do not depend
+      // on it. The single-return area is reported so a caller can say how much
+      // of the figure stands on one return each. Demoting such a footprint was
+      // tried and reverted: a thinly sampled half of a pile is a density
+      // difference between cells, which this method exists to be invariant to,
+      // and a test said so.
       if (hs.length < 2) singleReturnAreaSrc += areaSrc;
-      // Surface-term variance: (A_c[m²]·σ_c[m])², σ_c = spread/√support. That is
-      // the standard-error form of a MEAN applied to a cell MEDIAN (a median's is
-      // about √(π/2) ≈ 1.25× larger for normal noise), so the band is an
-      // uncalibrated surface-spread diagnostic; repro M3 measures its coverage.
-      const aM2 = areaSrc * unit * unit;
-      const sigmaM = (spread * unit) / Math.sqrt(hs.length);
-      surfaceVarM6 += (aM2 * sigmaM) * (aM2 * sigmaM);
+      termCell.push(iy * nx + ix);
+      termArea.push(areaSrc * unit * unit);
+      termSupport.push(hs.length);
+      termSpread.push(spread * unit);
       cells.push({ ix, iy, areaSrc, surfaceZ: med, support: hs.length, spread });
     }
   }
@@ -783,6 +832,8 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
   // observed, and the interpolated share is reported beside them.
   let interpolatedAreaSrc = 0;
   let excludedAreaSrc = 0;
+  /** Interpolated area (m²) each covered cell's median carries, by grid index. */
+  let carried: Float64Array | null = null;
   if (input.interpolateGaps && gaps.length > 0) {
     const surf = new Float64Array(nx * ny).fill(Number.NaN);
     const centres: Vec2[] = [];
@@ -825,17 +876,57 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
     // computed: the shares are reported, the volume covers observed cells only.
     const skip = limit != null && polyAreaSrc > 0 && fillableAreaSrc / polyAreaSrc > limit;
     if (!skip && fillable.length > 0) {
-      const est = idwFill(surf, nx, ny);
+      // An interpolated height is a weighted mean of covered medians, so its
+      // area joins theirs in the surface term: the weights are kept per gap.
+      const tGap: number[] = [];
+      const tCell: number[] = [];
+      const tW: number[] = [];
+      const est = idwFill(surf, nx, ny, (g, c, w) => { tGap.push(g); tCell.push(c); tW.push(w); });
+      const gapAreaM2 = new Float64Array(nx * ny);
       for (const k of fillable) {
         const g = gaps[k];
         const z = est[g.iy * nx + g.ix];
         const dz = z - baseZ(input.base, g.cx, g.cy);
         if (dz >= 0) fillSrc += g.areaSrc * dz;
         else cutSrc += g.areaSrc * -dz;
+        if (Number.isFinite(z)) gapAreaM2[g.iy * nx + g.ix] = g.areaSrc * unit * unit;
+      }
+      const wSum = new Float64Array(nx * ny);
+      for (let t = 0; t < tGap.length; t++) wSum[tGap[t]] += tW[t];
+      carried = new Float64Array(nx * ny);
+      for (let t = 0; t < tGap.length; t++) {
+        const g = tGap[t];
+        if (gapAreaM2[g] > 0) carried[tCell[t]] += gapAreaM2[g] * (tW[t] / wSum[g]);
       }
     }
   } else {
     for (const g of gaps) excludedAreaSrc += g.areaSrc;
+  }
+
+  // Surface term. Each covered cell's median has variance
+  // v_n · NMAD² / (d_n · n) (see MEDIAN_VAR_FACTOR), unbiased for independent
+  // normal heights. A cell holding one return has no spread of its own; it
+  // takes the pooled per-point variance of the cells holding two or more,
+  // mean(NMAD² / d_n). The volume is linear in the medians, so
+  // σ_V² = Σ_c (A_c + interpolated area carried by c)² · Var(median_c).
+  let pooledNum = 0;
+  let pooledCount = 0;
+  for (let t = 0; t < termCell.length; t++) {
+    const n = termSupport[t];
+    if (n >= 2) {
+      pooledNum += (termSpread[t] * termSpread[t]) / nmadSquaredFactor(n);
+      pooledCount++;
+    }
+  }
+  const pooledVarM2 = pooledCount > 0 ? pooledNum / pooledCount : 0;
+  let surfaceVarM6 = 0;
+  for (let t = 0; t < termCell.length; t++) {
+    const n = termSupport[t];
+    const varMedian = n >= 2
+      ? (medianVarianceFactor(n) * termSpread[t] * termSpread[t]) / (nmadSquaredFactor(n) * n)
+      : pooledVarM2;
+    const coef = termArea[t] + (carried ? carried[termCell[t]] : 0);
+    surfaceVarM6 += coef * coef * varMedian;
   }
 
   const polygonAreaM2 = polyAreaSrc * unit * unit;
@@ -847,9 +938,8 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
   // Coverage stays a statement about AREA OBSERVED, deliberately. Demoting a
   // sparse-but-complete footprint would contradict the property this method
   // exists for: a density difference between cells must not move the answer,
-  // and a thinly sampled half of a pile is exactly that difference. What the single-return
-  // share affects is the UNCERTAINTY, which is reported separately and is
-  // already declared incomplete.
+  // and a thinly sampled half of a pile is exactly that difference. The
+  // single-return share is reported beside the surface term.
   const coverage: StockpileAreaGridResult['coverage'] =
     supportFraction >= MEASURED_MIN ? 'measured' : supportFraction >= PREVIEW_MIN ? 'preview' : 'refused';
   const unitVol = unit * unit * unit;

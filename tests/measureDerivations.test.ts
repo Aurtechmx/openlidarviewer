@@ -152,7 +152,7 @@ const psRecord = {
 };
 
 const gridFigure = (over: Partial<StockpileGridFigure> = {}): StockpileGridFigure => ({
-  method: 'olv.volume.stockpile-area-grid@4',
+  method: 'olv.volume.stockpile-area-grid@5',
   authority: 'measured', reason: '',
   fillNative: 7, cutNative: 1, netNative: 6,
   ...over,
@@ -178,7 +178,7 @@ describe('withStockpileGrid', () => {
     expect(out.fill).toBe(7);
     expect(out.cut).toBe(1);
     expect(out.net).toBe(6);
-    expect(out.method).toBe('olv.volume.stockpile-area-grid@4');
+    expect(out.method).toBe('olv.volume.stockpile-area-grid@5');
     expect(out.confidence).toBe(psRecord.confidence);
     expect(out.referenceZ).toBe(psRecord.referenceZ);
     expect(out.footprintArea).toBe(psRecord.footprintArea);

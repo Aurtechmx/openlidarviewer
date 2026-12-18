@@ -37,19 +37,19 @@ const onTerrain = (plan: [number, number][]): Vec3[] => plan.map(([x, y], i) => 
 const SQUARE: [number, number][] = [[0, 0], [6, 0], [6, 6], [0, 6]];
 const BOW_TIE: [number, number][] = [[0, 0], [6, 6], [6, 0], [0, 6]];
 
-const GRID = 'olv.volume.stockpile-area-grid@4';
+const GRID = 'olv.volume.stockpile-area-grid@5';
 const base = {
   referenceZ: 0, footprintArea: 36, pointsInPolygon: 500, densityNative: 14, confidence: 'medium',
 };
 const gridRecord = (fig: { fill: number; cut: number; net: number }, extra: Record<string, unknown> = {}) => ({
   ...fig, ...base, method: GRID, gridAuthority: 'measured', gridAuthorityReason: '',
-  crossCheck: { fill: 41, cut: 11, net: 30, method: 'olv.volume.stockpile@3' },
+  crossCheck: { fill: 41, cut: 11, net: 30, method: 'olv.volume.stockpile@4' },
   coverageFraction: 1, interpolatedFraction: 0, excludedFraction: 0, ...extra,
 });
 
 const RAW: Record<string, { plan: [number, number][]; volume: Record<string, unknown> }> = {
   'bad-net': { plan: SQUARE, volume: gridRecord({ fill: 40, cut: 10, net: -300 }) },
-  'neg-fill': { plan: SQUARE, volume: { fill: -40, cut: 10, net: -50, ...base, method: 'olv.volume.stockpile@3' } },
+  'neg-fill': { plan: SQUARE, volume: { fill: -40, cut: 10, net: -50, ...base, method: 'olv.volume.stockpile@4' } },
   'bad-share': { plan: SQUARE, volume: gridRecord({ fill: 40, cut: 10, net: 30 }, { coverageFraction: 1.5 }) },
   'crossed': { plan: BOW_TIE, volume: gridRecord({ fill: 40, cut: 10, net: 30 }) },
   'valid': { plan: SQUARE, volume: gridRecord({ fill: 40, cut: 10, net: 30 }) },
