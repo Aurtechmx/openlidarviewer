@@ -30,9 +30,12 @@ those numbers; it needs Python 3.11 and matplotlib
   compared as supplied and run no fit, so M1 does not cover them.
 - M2: planar alignment recovers a known horizontal misregistration.
 - M3: over 400 seeded synthetic noise realisations, the stockpile volume
-  model band covers the true volume in 60.5% of trials (95% Wilson interval
-  55.6–65.2%), below its nominal 0.68, so the band is an uncalibrated
-  surface-spread diagnostic, not a confidence interval. With the same fixed
+  model band covers the true volume in 278 of them (69.5%), against a nominal
+  0.68. M3 is the slab the band model was diagnosed on, so it is not evidence
+  of coverage. On 1,200 held-out trials it covered 66.5%, and 60% on a smooth
+  mound, which fails the frozen acceptance range
+  (docs/validation/volume-band-coverage-results.json), so the band stays a
+  diagnostic, not a confidence interval. With the same fixed
   base at z=0, the area-grid surface term gives the same coverage. The app's
   lasso instead sits on the lowest ground: a base fitted at the 5th percentile
   of the heights inside the footprint, with that base's uncertainty reported

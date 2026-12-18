@@ -1,5 +1,5 @@
 /**
- * stockpileMethodVersion.test.ts — pins the area-grid stockpile method at @5.
+ * stockpileMethodVersion.test.ts: pins the area-grid stockpile method at @5.
  *
  * The area-grid estimator changed its reported figure (concave-footprint
  * exclusion; tilted bases evaluated at the clipped-polygon centroid), so the id

@@ -38,9 +38,12 @@ comes from the same spatially correlated residuals.
 
 A step inside one cell can read high by up to one cell width times the step,
 and points clustered on one side of a sloping cell shift the median. The ± band
-is a diagnostic, not a confidence interval; it covered the true volume in about
-60% of synthetic trials against a nominal 68%. See
-[volume-known-answer-baseline.json](../validation/volume-known-answer-baseline.json).
+is a diagnostic, not a confidence interval. With a known base it covered the
+true volume in 798 of 1,200 held-out synthetic trials (66.5%) against a nominal
+68.3%, and in 181 of 300 (60%) on a smooth mound, where the median of a curved
+cell reads high and the band carries no term for it. It leaves out spatially
+correlated noise, and its base-height term is a heuristic. See
+[volume-band-coverage-results.json](../validation/volume-band-coverage-results.json).
 
 ### Change detection
 

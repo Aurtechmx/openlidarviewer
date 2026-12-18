@@ -487,7 +487,7 @@ claims:
         - "Invariance to where points fall inside a cell: within-cell sampling and surface variation can still bias the estimate (tests/stockpileWithinCellSampling.test.ts)."
         - "Coverage gaps below the support thresholds; the figure is then a preview or withheld."
         - "Any validated uncertainty interval on the reported volume."
-        - "Calibrated coverage of the model band: its measured ±1σ coverage is 60.5% (95% interval 55.6–65.2%) against a nominal 68% (reproducibility pack M3)."
+        - "Calibrated coverage of the model band: with a known base its ±1σ band covered the true volume in 798 of 1,200 held-out synthetic trials (66.5%) against a nominal 68.3%, and in 181 of 300 (60%) on a smooth mound, below the frozen acceptance range (docs/validation/volume-band-coverage-results.json)."
 
   # ── Ground / terrain surfaces ───────────────────────────────────────────────
   - claimId: GROUND-FILTER

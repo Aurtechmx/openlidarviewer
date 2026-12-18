@@ -16,7 +16,7 @@ OpenLiDARViewer is a viewer for inspecting and documenting point clouds. It does
 
 - Measurement is for visual inspection and is not survey-grade. Measurements are kept for the browser session; export the session JSON to keep them.
 - Terrain products (DTM, DSM, canopy height, slope, hillshade, contours, DEM export) carry a Good, Preview, Limited or Blocked verdict. Confidence is a data-quality estimate, not a survey certification. Treat results as deliverable-ready only when the verdict is Good, and validate Preview and Limited results independently. See [terrain-intelligence.md](terrain-intelligence.md) and [validation/terrain-validation-matrix.md](validation/terrain-validation-matrix.md).
-- Volumes are area-weighted per cell. The uncertainty band is a diagnostic of surface spread, not a confidence interval.
+- Volumes are area-weighted per cell. The uncertainty band is a diagnostic of height noise, not a confidence interval.
 - Noise and Withheld points. Epoch change and the volume tools leave out ASPRS noise classes 7 and 18 and Withheld points, and state the counts. A voxel-reduced cloud keeps them in centroids of their own, and the counts are of those centroids. A volume saved by an earlier version on a voxel-reduced cloud was measured without either exclusion and says so when restored.
 - Classification colouring needs classification values in the file, and many scans have none. Auto-classify scan derives ground, vegetation and buildings by a heuristic; the result is labelled derived everywhere, is not survey-grade, and is refused on a scan in degrees. Its ground support figure rates the ground surface only, not the vegetation or building classes. Save session stores the derived and edited classes of a loaded scan when they fit in the file. A LAS export at display resolution also keeps them. There is no side-by-side view of derived classes against the file's own: Restore earlier classes and Undo switch between them.
 - Precision. Positions are held as 32-bit floats around a local origin. This is sub-millimetre for a normal survey scan and coarser over very wide extents; the Scan Report states the figure and terrain deliverables are declined above a 10 mm step. On such a scan a measured figure that the step cannot give within 1 cm is withheld with the reason. See [coordinate-precision.md](coordinate-precision.md).
@@ -379,9 +379,12 @@ volume is low-confidence, and above 50% it is withheld.
 
 A step inside one cell can read high by up to one cell width times the step,
 and points clustered on one side of a sloping cell shift the median. The ± band
-is a diagnostic, not a confidence interval; it covered the true volume in about
-60% of synthetic trials against a nominal 68%. See
-[volume-known-answer-baseline.json](validation/volume-known-answer-baseline.json).
+is a diagnostic, not a confidence interval. With a known base it covered the
+true volume in 798 of 1,200 held-out synthetic trials (66.5%) against a nominal
+68.3%, and in 181 of 300 (60%) on a smooth mound, where the median of a curved
+cell reads high and the band carries no term for it. It leaves out spatially
+correlated noise, and its base-height term is a heuristic. See
+[volume-band-coverage-results.json](validation/volume-band-coverage-results.json).
 
 The lasso base is the 5th percentile of the heights inside the footprint, and in
 an oblique view the footprint is shifted from the drawn outline; draw in plan

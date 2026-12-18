@@ -11,7 +11,7 @@
  * The band is a MODEL band, not a calibrated interval. It combines two terms
  * and shows the math behind each:
  *
- *   1. SURFACE term — the volume integrates each grid cell's median height
+ *   1. SURFACE term: the volume integrates each grid cell's median height
  *      (stockpileAreaGrid.ts), and the term is sqrt(Σ a_c² · Var(median_c)),
  *      Var(median_c) = v_n · NMAD_c² / (d_n · n_c) for normal heights, a
  *      single-return cell taking the pooled per-point variance, and a_c the
