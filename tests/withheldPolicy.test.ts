@@ -162,7 +162,7 @@ describe('the product list this policy records', () => {
     return out;
   }
 
-  it('only terrain, change, the volume walks, the profile walks, the scan report density and the health check consult the Withheld bit', () => {
+  it('only terrain, change, the volume walks, the profile walks, measurement snapping, the scan report density and the health check consult the Withheld bit', () => {
     // This pins the current list rather than the intent. When a product starts
     // applying the policy, this fails: update the list here and record the
     // before-and-after for that product, because its numbers moved.
@@ -196,6 +196,9 @@ describe('the product list this policy records', () => {
     // the eligible set and counts them; see tests/groundPointsExport.test.ts.
     // The health check (analysis/healthCheck.ts) leaves Withheld points out of
     // its duplicate and outlier rows; see tests/healthCheckWithheld.test.ts.
+    // The measurement snap index (render/measure/snap.ts) leaves Withheld
+    // points out of its grid, and projectSnap.ts carries each layer's flags
+    // channel to it unmodified; see tests/snapWithheld.test.ts.
     const reading = SCIENTIFIC_DIRS.flatMap(filesReadingFlags);
     expect(reading.sort()).toEqual([
       'analysis/healthCheck.ts',
@@ -206,6 +209,8 @@ describe('the product list this policy records', () => {
       'render/measure/profileSectionBuilder.ts',
       'render/measure/profileSectionExtract.ts',
       'render/measure/profileSectionSeam.ts',
+      'render/measure/projectSnap.ts',
+      'render/measure/snap.ts',
       'render/measure/volume.ts',
       'terrain/compareEpochs.ts', // terrain/change/compareEpochs.ts; the walk keeps only the top directory
       'terrain/groundPointsExport.ts', // terrain/export/groundPointsExport.ts

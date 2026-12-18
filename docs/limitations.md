@@ -41,16 +41,17 @@ Every cap, refusal and format rule, with the reason where one applies.
 
 #### Withheld points and flags
 
-Terrain analysis, volumes, profiles, point density, elevation comparison,
-feature extraction, Compare ground methods, the reference plane's Use scan
-minimum, the health check's duplicate and outlier rows and the Process Studio
-spacing probe leave Withheld points out and say how many they left out where
-they report a figure. The spacing probe scales its density correction to the
+Terrain analysis, volumes, profiles, point density, elevation comparison and
+its alignment, feature extraction, Compare ground methods, the reference
+plane's Use scan minimum, the health check's duplicate and outlier rows, the
+Process Studio spacing probe and measurement snapping leave Withheld points out
+and say how many they left out where they report a figure. The spacing probe scales its density correction to the
 kept count; when only a sample is loaded, it estimates that count from the
 share of loaded points kept. Auto-classify and Fill unclassified points leave
-them out of the ground surface and still give them a class. Registration and
-measurement snapping read them like any other return, so the two groups of
-tools read different point sets.
+them out of the ground surface and still give them a class. A snap never lands
+on a Withheld point, and a Withheld point does not count toward a measurement's
+support grade. With Snap off, a measurement point lands on the point under the
+cursor, Withheld or not.
 Overlap points are always kept.
 
 Voxel downsampling keeps noise (class 7 or 18), Withheld and other points of

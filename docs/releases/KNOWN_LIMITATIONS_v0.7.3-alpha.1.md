@@ -73,12 +73,11 @@ model. Compass, hillshade and aspect azimuths are relative to grid north, up to
 about 3° from true north in a standard UTM zone and about 6° in the widened
 zones.
 
-### Two point sets
+### Points placed with Snap off
 
-Registration and measurement snapping read Withheld points like any other
-return. The analysis tools, the health check's duplicate and outlier rows and
-the Process Studio spacing probe leave them out, so the two groups of tools
-read different point sets.
+With Snap off, a measurement point lands on the point under the cursor even
+when that point is Withheld. Snap: Point or Snap: Geom moves it to the nearest
+point that is not Withheld.
 
 ### Storage history
 
