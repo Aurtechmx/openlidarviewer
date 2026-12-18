@@ -99,10 +99,9 @@ import {
 } from './splatShader';
 import type { SplatMode } from './splatShader';
 import { filterSelectionToVisible, selectByLasso } from './measure/lassoVolume';
-import type { StockpileBandInputs } from './measure/stockpileBandInputs';
 export type { StockpileBandInputs } from './measure/stockpileBandInputs';
 import { computeLassoVolume as computeLassoVolumeWalk, copyPlacedPositions, drawnLockedEntries, lassoVisibilityFilters, makeLassoProjector, makeLassoUnprojector, sourcePositions, streamingLassoParts } from './measure/lassoVolumeCompute';
-import type { LassoEmptyReason, LassoSelectionBasis, LassoSelectionBasisReport } from './measure/lassoVolumeCompute';
+import type { LassoEmptyReason, LassoSelectionBasis } from './measure/lassoVolumeCompute';
 import { cameraPresetPose, standardViewPose, openingFit, presetInputForBounds, type PresetInput } from './camera/cameraPresets';
 import type { CameraPresetName, StandardView } from './camera/cameraPresets';
 import { followPerspective, LensShift } from './camera/orthoCamera';
@@ -110,52 +109,15 @@ import { projectionFromLegacyFov } from './camera/orthoProjection';
 export type { CameraPresetName, StandardView } from './camera/cameraPresets';
 export { chooseRenderBackendForPage } from './viewerRenderBootstrap';
 import type { CameraOrientation, SceneVec } from './viewCubeMath';
-import type { VolumeBudgetDecision } from './measure/volumeBudget';
 
-/** Return shape from {@link Viewer.computeLassoVolume}. */
-export interface LassoVolumeReturn {
-  /** Cut / fill / footprint computed against the selected 3D points. */
-  readonly result: VolumeResult;
-  /**
-   * Everything the ` · Stockpile: V ± σ (±%)` band needs, WITHOUT computing it.
-   * Producing it here kept the whole estimator in the eager Viewer chunk to
-   * serve a line that cannot appear until someone draws a lasso; the caller
-   * loads it when it has a band to show (see `loadStockpilePresenter`).
-   */
-  /** The estimator behind {@link result}, named here so `main.ts` need not import the registry. */
-  readonly volumeMethod: string;
-  /** Whether the clip box or a class filter held candidates back. */ readonly selectionRestrictedByVisibility: boolean;
-
-  readonly stockpileInputs: StockpileBandInputs;
-  /** Number of cloud points that fell inside the lasso. */
-  readonly selectedCount: number;
-  /** Which selection basis the figures were measured on, and what it cost. */
-  readonly selectionBasis: LassoSelectionBasisReport;
-  /** The lasso path the user drew (echoed back for the report card). */
-  readonly lasso: ReadonlyArray<{ readonly x: number; readonly y: number }>;
-  /**
-   * Per-static-cloud selected indices, suitable for passing into
-   * {@link Viewer.setSelectionHighlight}. Streaming clouds are not
-   * highlight-addressable per index — their meshes get their own
-   * follow-up surface in a later cut.
-   */
-  readonly selectionByCloudId: ReadonlyMap<string, ReadonlyArray<number>>;
-  /**
-   * Adaptive-degradation verdict for this workload. `downsample: false`
-   * means the walk was exhaustive; `true` means every `stride`-th
-   * point was tested so the inspector can surface a "sampled" caveat.
-   */
-  readonly budget: VolumeBudgetDecision;
-  /**
-   * 3D convex-hull footprint polygon, vertices lifted to the
-   * reference plane. Used by the "Save to session" path to persist
-   * the lasso volume as a regular Volume measurement. Empty when the
-   * selection collapsed to a degenerate hull.
-   */
-  readonly polygon3D: ReadonlyArray<[number, number, number]>;
-  /** Reference Z used by the cut/fill integration. */
-  readonly referenceZ: number; /** Drawn lasso, or the selection outline when the drawn shape crosses itself. */ readonly footprintBasis?: 'drawn-lasso' | 'convex-hull';
-}
+// The Viewer's public data shapes (the lasso volume return, the listener
+// sets, the tool mode and the point mesh handle) live in `viewerTypes.ts`.
+import type {
+  AnnotateListeners, InspectListeners, LassoVolumeReturn, MeasureListeners, NavListeners, PointMeshHandle, ProbeListeners, ToolMode,
+} from './viewerTypes';
+export type {
+  AnnotateListeners, InspectListeners, LassoVolumeReturn, MeasureListeners, NavListeners, PointMeshHandle, ProbeListeners, ToolMode,
+} from './viewerTypes';
 import { NavController } from './NavController';
 import type { NavMode, CameraPose } from './NavController';
 // Pure top-down framing math for the georeferenced Studio export (C4). A
@@ -170,7 +132,7 @@ import {
   createProfileSectionSeam, seamClassesOf, STREAMING_SOURCE_ID,
   type ProfileSectionSeam,
 } from './measure/profileSectionSeam';
-import { gatherVolumeBuffers, samplePolygonVolume, cloudReduction, CUT_FILL_VOLUME_METHOD, type VolumeResult } from './measure/polygonVolumeSample';
+import { gatherVolumeBuffers, samplePolygonVolume, cloudReduction, CUT_FILL_VOLUME_METHOD } from './measure/polygonVolumeSample';
 import {
   integrableClouds, sharedDatumRefusal, integrableEntries, streamingMayCombine, gatherReadsLayer,
 } from './integrableClouds';
@@ -339,71 +301,12 @@ interface StreamingPickEntry {
   key: string;
 }
 
-/** UI-facing navigation events the app can subscribe to. */
-export interface NavListeners {
-  onModeChange?: (mode: NavMode, byKey?: boolean) => void;
-  onPointerLockChange?: (locked: boolean) => void;
-  onToggleHelp?: () => void; keysBlocked?: () => boolean; // true while an open dialog owns the keyboard
-  /** The R key framed all; the camera is already moving. */
-  onReset?: () => void;
-}
-
-/** UI-facing measurement events the app can subscribe to. */
-export interface MeasureListeners {
-  onModeChange?: (active: boolean) => void;
-}
-
-/** UI-facing point-inspection events the app can subscribe to. */
-export interface InspectListeners {
-  onModeChange?: (active: boolean) => void;
-}
-
-/** UI-facing annotation events the app can subscribe to. */
-export interface AnnotateListeners {
-  onModeChange?: (active: boolean) => void;
-}
-
-/** UI-facing live-probe events the app can subscribe to. */
-export interface ProbeListeners {
-  onModeChange?: (active: boolean) => void;
-  onHoverInfo?: (info: PointInfo | null) => void;
-}
-
-/**
- * The picking tool that currently owns canvas clicks, if any. Only one is
- * ever active. `probe` is a passive hover-probe that keeps navigation live;
- * `slice` is reserved for a future section tool.
- */
-export type ToolMode =
-  | 'none'
-  | 'measure'
-  | 'inspect'
-  | 'annotate'
-  | 'probe'
-  | 'slice'
-  | 'lasso';
-
 // `SnapshotOptions` and the capture pipeline live in `snapshot.ts`; re-exported
 // here so existing importers keep resolving it from the Viewer module.
 export type { SnapshotOptions } from './snapshot';
 
 // `FrameStats` and its sampler live in `renderLoop.ts`; re-exported for the debug overlay.
 export type { FrameStats } from './renderLoop';
-
-/** A built (but not yet mounted) instanced-quad point mesh and its handles. */
-export interface PointMeshHandle {
-  mesh: THREE.Mesh;
-  material: THREE.PointsNodeMaterial;
-  colorAttr: THREE.InstancedBufferAttribute;
-  /**
-   * The per-point ASPRS classification attribute (`aClass`), one value per
-   * instance, or `null` when the source cloud carried no classification
-   * channel. The class-visibility mask multiplies the resolved point size
-   * by `mask[aClass]`, so a mesh without this attribute is never affected
-   * by class filtering (it stays fully visible).
-   */
-  classAttr: THREE.InstancedBufferAttribute | null;
-}
 
 // The `StreamingSession` shape now lives in `streaming/streamingAttach.ts`
 // alongside the builder that constructs it; imported above.
