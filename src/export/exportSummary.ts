@@ -150,9 +150,12 @@ const LAS12_HEADER = 227;
 const LAS14_HEADER = 375;
 /** Nominal bytes/point for ASCII output at default (mm) precision — approximate. */
 const ASCII_BYTES_PER_POINT = 34;
-/** Typical LAZ compression of equivalent LAS for airborne/UAV LiDAR. */
-const LAZ_RATIO_LO = 1 / 12;
-const LAZ_RATIO_HI = 1 / 7;
+/**
+ * LAZ size as a share of the equivalent LAS: LASzip states 7% to 20%. An
+ * airborne scan with up to 8 returns and GPS time wrote at 18.9%.
+ */
+const LAZ_RATIO_LO = 1 / 14;
+const LAZ_RATIO_HI = 1 / 5;
 /** Typical gzip compression of a binary LAS (container gzip, not LAZ). */
 const GZIP_RATIO_LO = 0.25;
 const GZIP_RATIO_HI = 0.5;
