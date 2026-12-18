@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import os from 'node:os';
 import { forcedGcRequested } from './benchmarks/runner/gcMode.ts';
 import { readFileList } from './scripts/lib/vitestFileList.mjs';
+import { lasLazJsAlias } from './scripts/lib/lasLazJsAlias.mjs';
 
 // Mirror the `__APP_VERSION__` define the Vite build stamps in, so test files
 // (and modules they import — like `BaseExportMode.ts`) can read the version
@@ -53,6 +54,8 @@ const maxWorkers = Math.max(1, Math.min(8, Math.floor(cores * 0.75)));
 const benchmarkExecArgv = forcedGcRequested() ? ['--expose-gc'] : [];
 
 export default defineConfig({
+  // The LAZ writer's three las-laz-js modules, resolved as the build resolves them.
+  resolve: { alias: lasLazJsAlias },
   define: {
     __OLV_DEV_FLAGS__: "true",
     __APP_VERSION__: JSON.stringify(pkg.version),

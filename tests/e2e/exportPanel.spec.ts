@@ -31,13 +31,13 @@ async function openExportPanel(page: Page, drop: (page: Page) => Promise<void>, 
 test('after a scan loads, the Export panel offers formats and exports a file', async ({ page }) => {
   const panel = await openExportPanel(page, dropDenseGridPly);
 
-  // LAS active by default. LAZ cannot be written, so it has no pill and the
-  // Compress hint says why.
+  // LAS active by default. LAZ is a compression of the LAS formats, so it has
+  // no format pill and the Compression row offers it.
   await expect(panel.locator('.olv-bc-pill.is-active', { hasText: 'LAS' })).toBeVisible();
-  await expect(panel.locator('.olv-bc-pill', { hasText: 'LAZ' })).toHaveCount(0);
-  const compress = panel.locator('.olv-export-fullres', { hasText: 'Compress (.las.gz)' });
+  await expect(panel.locator('.olv-bc-pills').first().locator('.olv-bc-pill', { hasText: 'LAZ' })).toHaveCount(0);
+  const compress = panel.locator('.olv-export-fullres', { hasText: 'Compression' });
   await expect(compress).toBeVisible();
-  await expect(compress).toContainText('LAZ is not available yet');
+  await expect(compress.locator('.olv-bc-pill')).toHaveText(['None', 'LAZ (.laz)', 'Gzip (.las.gz)']);
 
   // Full-resolution toggle is present. The small test grid isn't reduced, so
   // the box is disabled with an honest "already full resolution" note. Target it
@@ -47,7 +47,7 @@ test('after a scan loads, the Export panel offers formats and exports a file', a
   await expect(panel.locator('.olv-export-fullres-hint', { hasText: /full resolution/i })).toBeVisible();
 
   // Pick XYZ (small text output) and export → a download fires. Text output
-  // cannot be compressed, so the Compress box goes.
+  // cannot be compressed, so the Compression row goes.
   await panel.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
   await expect(compress).toBeHidden();
   const downloadPromise = page.waitForEvent('download');

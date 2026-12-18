@@ -80,6 +80,14 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - A session saves the path's name and the positions it drew and draws it again, over whichever scan is open, when the session is opened.
 - A review package carries the path in its saved session and draws it again when its findings are restored.
 
+### LAZ export
+
+- Under Compression on the Export tab, a LAS 1.4 or LAS 1.2 export can be written as `.laz`.
+- The LAZ holds the same point records, header fields, CRS records and extra bytes as the LAS file, compressed with LASzip for point formats 0 to 3 and 6 to 8.
+- The compression runs in a background worker and loads only when a LAZ export starts.
+- The batch converter writes each LAS output as LAZ when Write LAZ (.laz) is ticked.
+- A unit test decodes every written LAZ with laz-perf and compares each point record with the LAS file's.
+
 ## Changes you may notice
 
 - On a projected CRS with a projection definition in OLV, the Measurements distance bearing gives the bearing from true north and where true north lies at the segment, as in "042° grid · 043° true · true N 1.29° W of grid", in the panel, the labels and the scan report.
@@ -176,6 +184,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - GeoTIFFs with old-style JPEG, LERC or ZSTD compression, JPEG in RGB colour, or with samples other than 8-bit or 16-bit integers or 32-bit floating point, are refused with the reason.
 - A review package is limited to 4 GiB; leave the scans out and send them separately for larger work.
 - Attachment bytes are not stored in a session file; a reopened session lists them as not held.
+- A LAZ export holds the LAS file and its compressed copy in memory at the same time. A LAZ of point format 6, 7 or 8 needs a reader with LASzip 1.4 support.
 - Ground points need a local LAS or LAZ file with class 2 ground returns and a projected CRS in a known linear unit.
 - Checkpoint figures need at least 20 independent checkpoints with a height. They describe this terrain at these checkpoints and are not a survey accuracy class.
 

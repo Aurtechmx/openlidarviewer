@@ -202,10 +202,6 @@ export function convertCloud(
     return { file: null, report: { source: cloud.name, ok: false, pointCount: 0, crsNote, log } };
   };
 
-  if (!spec.available) {
-    return fail(`${spec.label} output is not available in-browser yet (the bundled decoder cannot encode it).`);
-  }
-
   try {
     return run();
   } catch (err) {

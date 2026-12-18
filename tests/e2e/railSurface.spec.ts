@@ -151,8 +151,8 @@ test.describe('what the rail and the dock say after a terrain run', () => {
     });
     expect(color).toBe(warn);
     await expect(page.locator('.olv-export-panel .olv-health-blockers li.is-wrong')).toHaveCount(0);
-    // LAZ has no pill; the Compress hint says why in words.
-    await expect(page.locator('.olv-export-panel .olv-export-fullres', { hasText: 'Compress (.las.gz)' })).toContainText('LAZ is not available yet');
+    // LAZ is offered as a compression of the LAS output.
+    await expect(page.locator('.olv-export-panel .olv-export-fullres', { hasText: 'Compression' }).locator('.olv-bc-pill', { hasText: 'LAZ' })).toBeVisible();
   });
 
   test('once contours exist the Terrain page links to them and says its verdict once', async ({ page }) => {

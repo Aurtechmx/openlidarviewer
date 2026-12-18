@@ -609,6 +609,11 @@ option, then stores scan angles as whole degrees and returns above 5 as 5. It
 cannot keep the return-numbers-generated flag. See
 [supported-formats.md](supported-formats.md#point-cloud-export).
 
+A LAZ export writes the whole LAS file in memory first and compresses it in a
+background worker, so the LAS file and its compressed copy are held at the same
+time. A LAZ of point format 6, 7 or 8 needs a reader with LASzip 1.4 support
+(layered compression); older LAZ readers open formats 0 to 3 only.
+
 A reduced display view exported without "convert at full resolution" writes scan
 angle, user data, scanner channel, scan direction and edge of flight line as 0.
 A field that only some loaded chunks of a streamed scan carry is left out. A return number of 0 is written as 1. Most readers do not show the

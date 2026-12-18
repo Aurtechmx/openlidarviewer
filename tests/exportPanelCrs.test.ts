@@ -100,16 +100,17 @@ describe('ExportPanel — CRS step auto-collapse', () => {
     // The CRS pills container is hidden (the pills still exist in the DOM tree,
     // but their row carries display:none).
     const pillRows = root.findByClass('olv-bc-pills');
-    // [0] = format row (visible), [1] = CRS row (hidden when collapsed).
-    expect(pillRows).toHaveLength(2);
-    expect(isHidden(pillRows[1])).toBe(true);
+    // [0] = format row (visible), [1] = Compression choices (LAS only),
+    // [2] = CRS row (hidden when collapsed).
+    expect(pillRows).toHaveLength(3);
+    expect(pillRows[1].getAttribute('aria-label')).toBe('Compression');
+    expect(isHidden(pillRows[2])).toBe(true);
   });
 
   it('format buttons (LAS/XYZ/ASC) are unaffected by the CRS collapse', async () => {
     const { ExportPanel } = await import('../src/ui/ExportPanel');
     const { CONVERT_FORMATS } = await import('../src/convert/types');
-    // A format the browser cannot write (LAZ) has no button.
-    const labels = Object.values(CONVERT_FORMATS).filter((s) => s.available).map((s) => s.label);
+    const labels = Object.values(CONVERT_FORMATS).map((s) => s.label);
     const panel = new ExportPanel({
       getCloud: () => null,
       hasFullSource: () => false,

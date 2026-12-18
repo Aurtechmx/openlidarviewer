@@ -36,14 +36,22 @@ describe('buildExportSummary: size model', () => {
     expect(buildExportSummary({ ...base, format: 'las' }).sizeBytesEst).toBe(227 + 1_000_000 * 20);
   });
 
-  it('LAZ is an approximate compressed range, not a single figure', () => {
-    const s = buildExportSummary({ ...base, format: 'laz' });
-    expect(s.sizeApproximate).toBe(true);
-    expect(s.sizeLabel).toMatch(/–/); // a lo–hi range
-    // midpoint sits between the raw LAS14 size /12 and /7
-    const raw = 375 + 1_000_000 * 30;
-    expect(s.sizeBytesEst).toBeGreaterThan(raw / 12);
-    expect(s.sizeBytesEst).toBeLessThan(raw / 7);
+  it.each([['las14', 375 + 1_000_000 * 30, 'LAS 1.4 (.laz)'], ['las', 227 + 1_000_000 * 20, 'LAS 1.2 (.laz)']] as const)(
+    'LAZ on %s is an approximate compressed range of that LAS size, tagged .laz',
+    (format, raw, label) => {
+      const s = buildExportSummary({ ...base, format, laz: true });
+      expect(s.sizeApproximate).toBe(true);
+      expect(s.sizeLabel).toMatch(/–/); // a lo–hi range
+      // midpoint sits between the raw LAS size /12 and /7
+      expect(s.sizeBytesEst).toBeGreaterThan(raw / 12);
+      expect(s.sizeBytesEst).toBeLessThan(raw / 7);
+      expect(s.formatLabel).toBe(label);
+      expect(s.line).toContain('(.laz)');
+    },
+  );
+
+  it('LAZ is ignored for ASCII formats', () => {
+    expect(buildExportSummary({ ...base, format: 'asc', laz: true }).formatLabel).toBe('ASC');
   });
 
   it('ASCII (XYZ) is flagged approximate', () => {

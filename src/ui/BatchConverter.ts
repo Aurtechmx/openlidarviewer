@@ -9,8 +9,8 @@
  * UX shape (Gestalt: one grouped region per decision, top → bottom):
  *   Files  →  Output format  →  Coordinate system  →  Convert  →  Results
  * A single primary action ("Convert"); validation gates it with a plain-language
- * reason; each file is isolated so one failure never sinks the batch; LAZ is
- * shown but disabled with an honest reason rather than producing a bad file.
+ * reason; each file is isolated so one failure never sinks the batch. The LAS
+ * formats can be written as LAZ, compressed in a worker after each file.
  */
 
 import { pickerAccept } from './pickerAccept';
@@ -28,9 +28,9 @@ import { conversionNotes } from './conversionNotes';
 import { memoryCeilingBytes } from '../io/loadPlan';
 import { createLas14Check, formatAfterLas14Block } from './las14Check';
 import { buildZip, assessZipDownload } from '../convert/zipStore';
+import { loadLazWriter } from '../lazyChunks';
 import {
   CONVERT_FORMATS,
-  LAZ_UNAVAILABLE,
   LEGACY_ACQUISITION_LOSS_HINT,
   LEGACY_ACQUISITION_LOSS_OPT_IN,
   LEGACY_CLASS_REINTERPRETATION_HINT,
@@ -48,6 +48,10 @@ import {
 } from '../convert/types';
 
 const ACCEPT = '.las,.laz,.xyz,.asc,.txt,.csv,.pts,.ptx,.ply,.pcd,.e57';
+
+/** The LAZ opt-in's label and hint (lazWrite.ts). */
+export const BATCH_LAZ_OPT_IN = 'Write LAZ (.laz)';
+export const BATCH_LAZ_HINT = 'Each LAS output is written as a .laz with LASzip compression: the same point records, header fields and CRS records as the LAS.';
 
 /**
  * The hard per-file byte ceiling for a batch read. The converter decodes one
@@ -72,12 +76,13 @@ export class BatchConverter {
   private readonly _results: HTMLElement;
   private readonly _formatRow: HTMLElement;
   /**
-   * Visible footnote for any format pill that is shown but disabled. WHY
-   * visible: the pill's `title` carries the "why" (e.g. LAZ isn't available
-   * yet), but a `title` is hover-only — on touch the greyed pill had no
-   * explanation at all. This line restates it in the flow.
+   * Visible footnote for a format pill that is shown but disabled (LAS 1.4
+   * when it cannot carry the CRS). The pill's `title` is hover-only, so this
+   * line restates the reason in the flow for touch users.
    */
   private readonly _formatNote: HTMLElement;
+  /** The LAZ opt-in, shown for the LAS formats only. */
+  private readonly _lazRow: HTMLElement;
   /**
    * The LAS 1.2 opt-in that writes classes above 31 wrapped. Unticked, a file
    * carrying such classes is refused and its result row says why.
@@ -101,6 +106,8 @@ export class BatchConverter {
   private _formatAutoSwitched = false;
   private readonly _las14 = createLas14Check((block) => this._applyLas14(block));
   private _allowClassWrap = false;
+  /** Write each LAS output as LAZ (`lazWrite.ts`). */
+  private _writeLaz = false;
   private _allowReturnClamp = false;
   private readonly _returnRow: HTMLElement;
   private _allowAcquisitionLoss = false;
@@ -170,6 +177,7 @@ export class BatchConverter {
       className: 'olv-export-fullres-hint',
       text: 'LAS 1.2 keeps 5 bits of class, so 33 is written as 1 and 64 as 0. Unticked, a file with such classes is refused.',
     }));
+    this._lazRow = optInRow(BATCH_LAZ_OPT_IN, BATCH_LAZ_HINT, (on) => { this._writeLaz = on; this._refresh(); });
     this._returnRow = optInRow(LEGACY_RETURN_CLAMP_OPT_IN, LEGACY_RETURN_CLAMP_HINT, (on) => { this._allowReturnClamp = on; });
     this._acquisitionRow = optInRow(LEGACY_ACQUISITION_LOSS_OPT_IN, LEGACY_ACQUISITION_LOSS_HINT, (on) => { this._allowAcquisitionLoss = on; });
     this._reinterpretationRow = optInRow(LEGACY_CLASS_REINTERPRETATION_OPT_IN, LEGACY_CLASS_REINTERPRETATION_HINT, (on) => { this._allowReinterpretation = on; });
@@ -201,7 +209,7 @@ export class BatchConverter {
       this._section('Files', this._buildFilesSection()),
       this._section('Output format', (() => {
         const wrap = el('div');
-        wrap.append(this._formatRow, this._formatNote, this._wrapRow, this._returnRow, this._acquisitionRow, this._reinterpretationRow, this._overlapRow, spectralRow);
+        wrap.append(this._formatRow, this._formatNote, this._lazRow, this._wrapRow, this._returnRow, this._acquisitionRow, this._reinterpretationRow, this._overlapRow, spectralRow);
         return wrap;
       })()),
       this._section('Coordinate system', (() => {
@@ -369,22 +377,14 @@ export class BatchConverter {
   // ── format + CRS controls ────────────────────────────────────────────────
   private _renderFormatPills(): void {
     this._formatRow.replaceChildren();
-    // The reason an unavailable format is disabled — shared between the pill's
-    // (hover-only) title and the visible footnote so touch users see it too.
-    const unavailableReason = `${LAZ_UNAVAILABLE} Choose LAS. For .las.gz, use Compress in the Export panel.`;
-    let anyUnavailable = false;
     (Object.keys(CONVERT_FORMATS) as ConvertFormat[]).forEach((fmt) => {
       const spec = CONVERT_FORMATS[fmt];
       const pill = el('button', {
-        className: `olv-bc-pill${this._format === fmt ? ' is-active' : ''}${spec.available ? '' : ' is-disabled'}`,
+        className: `olv-bc-pill${this._format === fmt ? ' is-active' : ''}`,
         text: spec.label,
         type: 'button',
       }) as HTMLButtonElement;
-      if (!spec.available) {
-        anyUnavailable = true;
-        pill.disabled = true;
-        pill.title = unavailableReason;
-      } else if (fmt === 'las14' && this._las14Block != null) {
+      if (fmt === 'las14' && this._las14Block != null) {
         pill.disabled = true;
         pill.classList.add('is-disabled');
         pill.title = this._las14Block;
@@ -399,17 +399,27 @@ export class BatchConverter {
       this._formatRow.append(pill);
     });
     // Restate the gate reason visibly when a format is greyed out.
-    const las14Note = this._las14Block != null ? `${this._las14Block} LAS 1.2 is selected.` : '';
-    const note = [anyUnavailable ? unavailableReason : '', las14Note].filter(Boolean).join(' ');
+    const note = this._las14Block != null ? `${this._las14Block} LAS 1.2 is selected.` : '';
     this._formatNote.textContent = note;
     this._formatNote.classList.toggle('olv-bc-hidden', note === '');
     // `olv-hidden`, not `olv-bc-hidden`: the reused row's own display rule
     // comes later in the stylesheet and would win over the latter.
+    this._lazRow.classList.toggle('olv-hidden', !this._writesLas());
     this._wrapRow.classList.toggle('olv-hidden', this._format !== 'las');
     this._returnRow.classList.toggle('olv-hidden', this._format !== 'las');
     this._acquisitionRow.classList.toggle('olv-hidden', this._format !== 'las');
     this._reinterpretationRow.classList.toggle('olv-hidden', this._format !== 'las');
     this._overlapRow.classList.toggle('olv-hidden', this._format !== 'las');
+  }
+
+  /** Whether the chosen format is one of the binary LAS writers. */
+  private _writesLas(): boolean {
+    return this._format === 'las' || this._format === 'las14';
+  }
+
+  /** Whether the run writes LAZ: the opt-in is ticked and the format is LAS. */
+  private _writesLaz(): boolean {
+    return this._writeLaz && this._writesLas();
   }
 
   /**
@@ -502,7 +512,7 @@ export class BatchConverter {
     const n = this._files.length;
     return {
       ok: true,
-      reason: `${n} file${n > 1 ? 's' : ''} (${formatBytes(totalBytes)}) ready · ${CONVERT_FORMATS[this._format].label} output`,
+      reason: `${n} file${n > 1 ? 's' : ''} (${formatBytes(totalBytes)}) ready · ${CONVERT_FORMATS[this._format].label}${this._writesLaz() ? ' as LAZ' : ''} output`,
     };
   }
 
@@ -580,6 +590,7 @@ export class BatchConverter {
           this._paintFileState(p.index);
         },
         this._abort.signal,
+        this._writesLaz() ? async (file) => (await loadLazWriter()).lazConvertedFile(file) : undefined,
       );
     } catch (err) {
       this._results.append(el('p', { className: 'olv-bc-row-error', text: `Conversion stopped: ${err instanceof Error ? err.message : String(err)}` }));

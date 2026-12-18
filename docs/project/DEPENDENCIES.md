@@ -9,7 +9,9 @@ the release manifest and the evidence attached to that release.
 
 `pdfjs-dist` draws the export preview and loads only when an export dialog
 opens. `draco3d` is declared directly because the app embeds
-its decoder.
+its decoder. `las-laz-js` compresses LAZ exports and loads only when a LAZ
+export starts; the app uses its LASzip chunk compressor, VLR builder and chunk
+table encoder.
 
 The accessibility tests use one development dependency,
 `@axe-core/playwright` 4.14.1 (MPL-2.0), pinned exactly, with `axe-core`
@@ -22,7 +24,7 @@ not reach the deployed app or the production component set.
 | Canonical Node | 22.18.0 (`.nvmrc`) |
 | Canonical npm | 10.9.3 (`package.json` `packageManager`) |
 | `package-lock` lockfileVersion | 3 |
-| SBOM | CycloneDX 1.6, root `openlidarviewer@0.7.3-alpha.1`, 49 components besides the root (`--omit dev --package-lock-only`) |
+| SBOM | CycloneDX 1.6, root `openlidarviewer@0.7.3-alpha.1`, 50 components besides the root (`--omit dev --package-lock-only`) |
 
 The CycloneDX bill of materials for the production dependency set is in
 [sbom.json](../../sbom.json). Licences are credited in
@@ -40,6 +42,7 @@ These ship in the deploy archive.
 | @loaders.gl/obj | ^4.5.5 | 4.5.5 | MIT |
 | @loaders.gl/ply | ^4.5.5 | 4.5.5 | MIT |
 | @pdf-lib/fontkit | 1.1.1 | 1.1.1 | MIT |
+| las-laz-js | 0.26.1 | 0.26.1 | MIT AND Apache-2.0 |
 | laz-perf | ^0.0.7 | 0.0.7 | Apache-2.0 |
 | pdf-lib | ^1.17.1 | 1.17.1 | MIT |
 | draco3d | 1.5.9 | 1.5.9 | Apache-2.0 |

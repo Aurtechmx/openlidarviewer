@@ -318,7 +318,7 @@ The Export tab has two lanes, Point cloud and Products.
 ### Point cloud
 
 1. Read the check at the top: its verdict, every caution and the clipped scope.
-2. Pick LAS 1.4, LAS 1.2, XYZ or ASC. Either LAS can be gzipped to `.las.gz`, which the viewer opens again as it is; PDAL and las2las need it extracted first.
+2. Pick LAS 1.4, LAS 1.2, XYZ or ASC. Under Compression, either LAS can be written as LAZ (`.laz`), which the viewer, PDAL and las2las open, or gzipped to `.las.gz`, which the viewer opens again as it is; PDAL and las2las need a `.las.gz` extracted first.
 3. Keep the coordinate system, assign an EPSG code, or reproject. Choose the display sample or every point at full resolution.
 4. Read the summary (point count, size and coordinate system) and press Export.
 

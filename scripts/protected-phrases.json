@@ -1136,24 +1136,6 @@
     ]
   },
   {
-    "id": "laz-not-available-yet",
-    "category": "laz-refusal",
-    "phrase": "LAZ is not available yet",
-    "surfaces": [
-      "ui"
-    ],
-    "constant": "LAZ_UNAVAILABLE"
-  },
-  {
-    "id": "laz-cannot-write",
-    "category": "laz-refusal",
-    "phrase": "this browser build cannot write LAZ compression",
-    "surfaces": [
-      "ui"
-    ],
-    "constant": "LAZ_UNAVAILABLE"
-  },
-  {
     "id": "las12-refused",
     "category": "legacy-las-refusal",
     "phrase": "Unticked, such a file is refused.",

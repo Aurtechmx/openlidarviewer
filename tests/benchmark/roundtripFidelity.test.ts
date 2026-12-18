@@ -19,11 +19,9 @@
  *   file source id, project GUID, file creation date, NIR (format 8),
  *   waveform packets, EVLRs.
  *
- * Not coverable here — stated, not silently skipped:
- *   LAZ output. `CONVERT_FORMATS.laz.available` is false: the application has
- *   no LAZ encoder, so there is no LAZ file of its own to read back. The LAZ
- *   READ path shares `lasDecodeShared` record decoding with the `.las` path
- *   exercised below, but the compression leg is untested by this suite.
+ * Covered elsewhere:
+ *   LAZ output. tests/lazWrite.test.ts compresses the files these writers
+ *   produce to LAZ and decodes them with laz-perf, record by record.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -34,7 +32,6 @@ import { verticalDatumLabel } from '../../src/io/crs';
 import { convertCloud } from '../../src/convert/convertCloud';
 import { cloudToGlobal } from '../../src/convert/globalPoints';
 import { PointCloud } from '../../src/model/PointCloud';
-import { CONVERT_FORMATS } from '../../src/convert/types';
 import type { GlobalPoints } from '../../src/convert/globalPoints';
 import {
   readLasBySpec,
@@ -469,10 +466,6 @@ describe('point format coverage — every format written is read back', () => {
       expect(spec.recordLength).toBe(specLen[v.fmt]);
     });
   }
-
-  it('LAZ output is not available, so no LAZ round-trip is claimed', () => {
-    expect(CONVERT_FORMATS.laz.available).toBe(false);
-  });
 });
 
 // ── version coverage ────────────────────────────────────────────────────────

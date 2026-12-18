@@ -155,6 +155,18 @@
     },
     {
       "@type": "SoftwareApplication",
+      "identifier": "las-laz-js",
+      "name": "las-laz-js",
+      "version": "0.26.1",
+      "provider": {
+        "@type": "Organization",
+        "name": "npm",
+        "url": "https://www.npmjs.com"
+      },
+      "downloadUrl": "https://www.npmjs.com/package/las-laz-js"
+    },
+    {
+      "@type": "SoftwareApplication",
       "identifier": "laz-perf",
       "name": "laz-perf",
       "version": "^0.0.7",

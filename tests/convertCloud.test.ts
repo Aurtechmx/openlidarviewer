@@ -131,13 +131,6 @@ describe('convertCloud', () => {
     expect(report.ok).toBe(false);
     expect(report.log.some((l) => /source CRS/i.test(l.message))).toBe(true);
   });
-
-  it('reports LAZ as unavailable rather than producing a bad file', () => {
-    const { file, report } = convertCloud(utmCloud(null), { format: 'laz' });
-    expect(file).toBeNull();
-    expect(report.ok).toBe(false);
-    expect(report.log[0].message).toMatch(/not available/i);
-  });
 });
 
 // ── blocker #2D: the RESOLVED source CRS is authoritative, metadata is provenance

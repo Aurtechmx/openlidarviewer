@@ -11,6 +11,7 @@ import { resolveBuildSource, type BuildSource } from './scripts/lib/buildSource.
 import { buildSwPrecacheManifest } from './scripts/lib/swPrecacheManifest.mjs';
 import { stampServiceWorker, swBuildId } from './scripts/lib/swBuildStamp.mjs';
 import { stampSourceLinks } from './scripts/lib/sourceLink.mjs';
+import { lasLazJsAlias } from './scripts/lib/lasLazJsAlias.mjs';
 import { embedOriginsStamp, parseEmbedOrigins, testSeamEnabled } from './scripts/lib/viteDefines.mjs';
 import {
   workerExcludePatterns,
@@ -622,7 +623,9 @@ export default defineConfig(({ mode }) => {
   // keeps it that way if a transitive bump ever nests a second copy. The CI
   // guard `npm run check:deps` (scripts/check-dep-singletons.mjs) is the
   // hard gate; this just biases Vite's resolver toward the hoisted copy.
-  resolve: { dedupe: ['three', 'proj4', 'laz-perf'] },
+  // The alias resolves the three las-laz-js modules the LAZ writer imports by
+  // path (scripts/lib/lasLazJsAlias.mjs says why).
+  resolve: { dedupe: ['three', 'proj4', 'laz-perf'], alias: lasLazJsAlias },
   // The worker build is left un-transformed: it is a separate Vite pass, and
   // transforming the worker-loading path breaks worker startup. The worker
   // carries the file-format parsers (open standards — E57/ASTM, LAS/ASPRS).
