@@ -298,10 +298,31 @@ and Conus Albers (EPSG:5070 and 6350).
 
 #### Longitude and latitude exports
 
-KML and GeoJSON exports apply no datum transformation. NAD83, ETRS89, RGF93,
-GDA94, GDA2020 and NZGD2000 are written as WGS 84, with the difference named: about 1 to 2 m
-for NAD83 and, at epoch 2026.75, about 0.9 m for ETRS89, 0.4 m for GDA2020,
-2.0 m for GDA94 and 1 m for NZGD2000, growing every year. British National
+KML and GeoJSON exports apply the EPSG transformation to WGS 84 (EPSG:4326)
+that PROJ 9.8.1 selects at the scan origin, and the KML description and the
+GeoJSON metadata name it with its published accuracy:
+
+| Source datum | Transformation | Accuracy |
+|---|---|---|
+| NAD83 | NAD83 to WGS 84 (1), EPSG:1188 | 4 m |
+| NAD83, Hawaii | NAD83 to WGS 84 (3), EPSG:1252, geocentric translation | 4 m |
+| NAD83, Aleutian Islands | NAD83 to WGS 84 (2), EPSG:1251, geocentric translation | 8 m |
+| NAD83(2011) | NAD83(2011) to WGS 84 (1), EPSG:9774 | 2 m |
+| ETRS89 | ETRS89 to WGS 84 (1), EPSG:1149 | 1 m |
+| Slovenia 1996 (EPSG:3794) | Slovenia 1996 to WGS 84 (1), EPSG:15976 | 1 m |
+| GDA94 | GDA94 to WGS 84 (1), EPSG:1150 | 3 m |
+| GDA2020 | GDA2020 to WGS 84 (2), EPSG:8450 | 3 m |
+| NZGD2000 | NZGD2000 to WGS 84 (1), EPSG:1565 | 1 m |
+| RGF93 v1 | RGF93 v1 to WGS 84 (1), EPSG:1671 | 1 m |
+
+All but EPSG:1252 and 1251 are null transformations, so the coordinates are
+unchanged and differ from WGS 84 by about 1 to 2 m for NAD83 and, at epoch
+2026.75, about 0.9 m for ETRS89, 0.4 m for GDA2020, 2.0 m for GDA94 and 1 m
+for NZGD2000, growing every year. None is time-dependent. PROJ picks the
+operation by its area of use and accuracy; outside every area of use no
+transformation is applied, and the export says so. The results agree with
+PROJ 9.8.1 `cs2cs` to 1 mm at 35 geographic and 16 projected test points
+([references](../validation/external-oracles/datum-wgs84/references/datum-to-wgs84.json)). British National
 Grid, CH1903+ and S-JTSK use an approximate Helmert shift and carry no datum
 note. NAD27, unlisted datums and projected CRS with no datum are refused;
 without grids NAD27 would be tens of metres wrong (34.6 m at 100 W, 40 N).

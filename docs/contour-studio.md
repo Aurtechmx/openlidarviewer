@@ -43,7 +43,7 @@ A product that cannot run is disabled, and the reason is shown. The map sheet is
 
 When the analysis was built from a display sample or a resident streaming set, the map sheet says so under the accuracy heading and prints the analysed basis; the density reference and accuracy wording follow [What the analysis was built from](terrain-intelligence.md#what-the-analysis-was-built-from). On a placed scan the sheet's orientation arrow reads "Grid N", and its timestamps are in UTC with the zone named.
 
-The WGS 84 contour GeoJSON is refused for a scan on NAD27 or on a datum the viewer cannot confirm, because OLV applies no datum shift; the GeoJSON button is off and shows the reason. When the scan has a CRS, the reason points to Complete (ZIP), which holds the contours as GeoJSON in the source CRS. A scan that declares a local or engineering frame is told its frame has no tie to the Earth, and Complete (ZIP) holds the contours in that frame; its readiness, warnings and terrain report say the frame is not georeferenced rather than calling the CRS unknown.
+The WGS 84 contour GeoJSON is refused for a scan on NAD27 or on a datum the viewer cannot confirm, because OLV carries no transformation from that datum to WGS 84; the GeoJSON button is off and shows the reason. When the scan has a CRS, the reason points to Complete (ZIP), which holds the contours as GeoJSON in the source CRS. A scan that declares a local or engineering frame is told its frame has no tie to the Earth, and Complete (ZIP) holds the contours in that frame; its readiness, warnings and terrain report say the frame is not georeferenced rather than calling the CRS unknown.
 
 ### When the export is not placed
 

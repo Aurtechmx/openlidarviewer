@@ -88,8 +88,13 @@ withheld in the panel and every export. Multi-layer mounting is enabled for laye
 that declare the same projected CRS, and a placement whose 32-bit step would
 pass 1 mm is refused.
 
-KML and GeoJSON exports apply no datum transformation, and OLV has no geoid
-model. Compass, hillshade, sun shading and aspect azimuths are measured from
+KML and GeoJSON exports apply the EPSG transformation to WGS 84 that PROJ
+9.8.1 selects for the scan's datum at the scan origin, and state its code and
+published accuracy, 1 to 8 m. Except NAD83 to WGS 84 (2) and (3), for the
+Aleutian Islands and Hawaii, these are null transformations: the coordinates
+are unchanged and differ from WGS 84 by up to the stated accuracy. Outside
+every area of use no transformation is applied, and the export says so. OLV
+has no geoid model. Compass, hillshade, sun shading and aspect azimuths are measured from
 grid north. The view cube, Sun shading and the Relief (hillshade) tile state the
 angle to true north at the scan centre, and a distance bearing gives its bearing
 from true north beside the grid one. A geographic, local or unknown CRS, a Y-up
