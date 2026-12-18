@@ -5,8 +5,7 @@
  *   OLV_HOLDOUT_COVERAGE=heldout npx vitest run tests/holdoutIntervalCoverageStudy.test.ts
  *
  * Protocol: docs/validation/holdout-interval-coverage-protocol.json. Each mode
- * writes its result file under docs/validation/evidence/. Skipped in the
- * normal unit run.
+ * writes one result file (see `write`). Skipped in the normal unit run.
  */
 import { describe, it } from 'vitest';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -95,8 +94,14 @@ function evaluate(
   };
 }
 
+/**
+ * The unit run checks that tests leave the tree unchanged, so the result file
+ * goes to OLV_HOLDOUT_COVERAGE_OUT when set and is copied into
+ * docs/validation/evidence/ afterwards.
+ */
 function write(name: string, body: unknown): void {
-  const dir = new URL('docs/validation/evidence/', ROOT);
+  const out = process.env.OLV_HOLDOUT_COVERAGE_OUT;
+  const dir = out ? new URL(`file://${out.endsWith('/') ? out : `${out}/`}`) : new URL('docs/validation/evidence/', ROOT);
   mkdirSync(dir, { recursive: true });
   writeFileSync(new URL(name, dir), `${JSON.stringify(body, null, 1)}\n`);
 }
