@@ -76,12 +76,11 @@ import { AnnotationPanel } from './ui/AnnotationPanel';
 import type { AnalysePanel } from './ui/AnalysePanel';
 import { ClassLegendPanel } from './ui/ClassLegendPanel';
 import type { ReclassifyUi } from './ui/reclassifyUi';
-import { countClasses } from './render/class/classHistogram';
 import { activeClassesHandEdited, activeScanHasClassEdits, afterClassEdit, seedClassLegend, editedStaticLayerNames, layerRemovalClassEditsLine, legendProvenance, classEditEndsLabRuns, noteClassificationEdited, noteClassEditOnPanel, noteFrameChangeOnPanel, staticClassEditWork, wireFrameChange } from './app/classLegendRefresh';
 import type { ClassifyActionsDeps } from './app/classifyActions';
 import { basisStreamOf, buildExportHealth, densityStoryFields, footprintAreaM2, storyClassification, storyCoverageFields, streamIsReducedView, type ScanStoryInputs } from './intelligence/scanStory';
-import { fullScope, scopeFrom, scopeStamp, type ClassScope } from './render/class/classScope';
-import { classificationLabel } from './render/pointInfo';
+import type { ClassScope } from './render/class/classScope';
+import { cloudClassScope, legendClassScopeStamp } from './app/legendClassScope';
 // ObjectPanel is lazy-mounted on first scan load (v0.6 P1, step 2): only the
 // TYPE is imported here (erased at compile time — pulls nothing into the shell),
 // and the class itself arrives through `loadObjectPanel()` (see lazyChunks import
@@ -120,6 +119,7 @@ import {
   workflowChordConflict,
 } from './ui/keyBindings';
 import { LoadCancelledError, LoadError, warmParseWorker } from './io/loadFile';
+import { createChunkPrewarm } from './app/chunkPrewarm';
 import { LocalFileSource } from './io/LocalFileSource';
 import { deviceCaps } from './render/deviceProfile';
 // `startEmbedBridge` is only wired in `?embed=1` mode.
@@ -169,7 +169,7 @@ import { createStreamingUiCoordinator } from './app/streamingUiCoordinator';
 // module excluded from the live-build source-transform so Vite can still see the
 // dynamic-import specifiers and emit the chunks (see lazyChunks.ts).
 import {
-  loadStreamingPointCloud, loadStoreJanitor,
+  loadStreamingPointCloud,
   loadCopcWorkerClient,
   loadEptLaszipWorkerClient,
   loadTestSeamMount,
@@ -178,7 +178,6 @@ import {
   loadHttpRangeSource,
   loadEpt,
   loadExporters,
-  loadExportStudio,
   loadReportEngine,
   loadDebugOverlay,
   loadTour,
@@ -191,7 +190,6 @@ import {
   loadPlanetaryComputerCatalog,
   loadRgbAutoNormalize,
   loadEmbedBridge,
-  loadLasLoader,
   loadReclassifyUi, loadClassifyActions,
   loadContextMenu,
   loadWorkflowConfigPanel,
@@ -234,7 +232,7 @@ import { CatalogPanel, buildCuratedDemoSample } from './ui/CatalogPanel';
 // CRS detection + override — feeds the Inspector's Coordinate System
 // section. Static clouds carry `metadata.crs` (CrsInfo from src/io/crs);
 // streaming clouds expose `.crs()` returning the same shape.
-import type { StreamingReportCloud } from './app/streamingScanReport'; import { runStreamingModules, preloadStreamingReport } from './app/streamingReportSeam';
+import type { StreamingReportCloud } from './app/streamingScanReport'; import { runStreamingModules } from './app/streamingReportSeam';
 import { CrsService, datasetIdentity } from './geo/CrsService';
 import { groundMetresPermitted, resolvedHorizontalUnitToMetres, verticalMetresPerUnit, volumeClaimRefusal, volumeUnitCaveat, type SpatialContext } from './geo/SpatialContext';
 // Shared vertical-unit labeller (already eager via terrainAnalysisRunner) —
@@ -855,6 +853,10 @@ function refreshColorbarOverlay(): void {
 
 /** The COPC decode worker client — created lazily on the first COPC open. */
 let copcDecoder: CopcWorkerClient | null = null;
+const { exportStudio: prewarmExportStudio, forUrl: prewarmForUrl, loaders: prewarmLoaders, schedule: schedulePrewarm } = createChunkPrewarm({
+  ensureViewer, warmParseWorker,
+  getCopcDecoder: () => copcDecoder, setCopcDecoder: (d) => { copcDecoder = d; },
+});
 /** The EPT laszip decode worker client — created lazily on the first EPT laszip open. */
 let eptLaszipDecoder: EptLaszipWorkerClient | null = null;
 /** Active streaming benchmark collector — non-null only under `?benchmark=1`. */
@@ -2892,46 +2894,14 @@ function runModules(cloud: PointCloud, scope?: ClassScope, isCurrent?: () => boo
   return loadAnalysisModules().then((m) => m.runAnalysisModules(cloud, { ...options, drawPrecision: m.drawPrecisionViewFor(viewer, scans.activeId, cloud) }, isCurrent, undefined, (rows) => { if (scans.activeCloud() === cloud) inspector.setReport(rows); }));
 }
 
-/**
- * Derive the class scope for the active static cloud from the legend's
- * visibility and the classes actually present in the cloud. Returns `fullScope`
- * when there's no classification channel or nothing is filtered — so the
- * report renders exactly as it did before class scoping existed.
- */
+/** The class scope the legend puts on a static cloud's Scan Report (`app/legendClassScope.ts`). */
 function currentClassScope(cloud: PointCloud): ClassScope {
-  const cls = cloud.classification;
-  if (!cls || cls.length === 0 || !classLegendPanel.hasClasses()) return fullScope();
-  const visibility = classLegendPanel.getVisibility();
-  if (!visibility.isFiltered()) return fullScope();
-  const present = [...countClasses(cls).keys()];
-  return scopeFrom(visibility.visibleCodes(), present, classificationLabel, cloud.metadata?.pointFormat);
+  return cloudClassScope(cloud, classLegendPanel);
 }
 
-/**
- * Derive the active class scope from the legend alone — works for both static
- * and streaming scans because it reads the legend's present-class roster
- * rather than a resident classification array (a streaming scan has none).
- * Returns `fullScope` when no classification channel exists or nothing is
- * filtered, so every export / copy path that consumes this stays
- * byte-identical to the pre-feature output when no class is hidden.
- */
-function currentClassScopeFromLegend(): ClassScope {
-  if (!classLegendPanel.hasClasses()) return fullScope();
-  const visibility = classLegendPanel.getVisibility();
-  if (!visibility.isFiltered()) return fullScope();
-  const present = classLegendPanel.presentCodes();
-  if (present.length === 0) return fullScope();
-  return scopeFrom(visibility.visibleCodes(), present, classificationLabel);
-}
-
-/**
- * The current class-scope stamp string — `''` when the view is full /
- * unfiltered. Fed to the point-inspector (copy + JSON) and the export
- * surfaces so a copied / exported artifact made while filtering is
- * self-describing.
- */
+/** The class-scope stamp the inspector and the exports carry; `''` when nothing is filtered. */
 function currentClassScopeStamp(): string {
-  return scopeStamp(currentClassScopeFromLegend(), classLegendPanel.nameOf);
+  return legendClassScopeStamp(classLegendPanel);
 }
 
 /**
@@ -2950,121 +2920,7 @@ function baseName(name: string): string {
   return dot > 0 ? name.slice(0, dot) : name;
 }
 
-/**
- * pre-warm the Studio chunk after a cloud finishes loading. The
- * fetch + parse happens in the background while the user is exploring the
- * scene, so the first Image-export click immediately runs the export
- * instead of waiting on the chunk. Idempotent — the dynamic import is
- * cached after the first call, so re-firing is free.
- */
-let _studioPrewarmed = false;
-async function prewarmExportStudio(): Promise<void> {
-  if (_studioPrewarmed) return;
-  _studioPrewarmed = true;
-  try {
-    await loadExportStudio();
-  } catch {
-    // Pre-warm is best-effort; an actual export click will retry the import
-    // and surface the error there if it persists.
-    _studioPrewarmed = false;
-  }
-}
-
-/**
- * pre-warm the heaviest LOAD chunks on app idle so the first
- * file-drop runs the parser without waiting ~200-500 ms for the lazy
- * `loadLas` + `loadStreamingPointCloud` + `loadCopcWorkerClient` chunks
- * to download and parse. The chunks ARE the COPC streaming pipeline plus
- * the static LAS/LAZ reader — together they cover ~85% of the formats
- * users open. Other format loaders (PCD, PTX, PTS, GLTF) stay strictly
- * lazy because their on-disk frequency is low.
- *
- * Scheduling: `requestIdleCallback` so the warm doesn't compete with the
- * renderer's first frames; falls back to a 1.5 s `setTimeout` on browsers
- * that don't support rIC (Safari < 17). Idempotent — each load chunk's
- * dynamic import is cached, so re-firing is free.
- */
-/**
- * Immediate pre-warm for a known-imminent open. Triggered when the
- * curated-dataset dropdown changes — the user has signalled intent,
- * we have think-time before the explicit Open click, so fire every
- * chunk that the streaming path will need behind the user's
- * decision-making instead of waiting for the click. URL-pattern
- * dispatch keeps the EPT-only and COPC-only chunks separated;
- * the chunks are idempotent, so re-firing on click is free.
- */
-function prewarmForUrl(url: string): void {
-  // Force the idle-time pre-warm to fire immediately rather than
-  // waiting on requestIdleCallback. Cold-start tabs may not yet
-  // have produced an idle window when the picker is opened.
-  if (!_loadersPrewarmed) {
-    _loadersPrewarmed = true;
-    void loadStreamingPointCloud().catch(() => { _loadersPrewarmed = false; }); void preloadStreamingReport().catch(() => { /* swallow — the report call retries */ });
-    void loadCopcWorkerClient()
-      .then(({ CopcWorkerClient }) => {
-        if (!copcDecoder) copcDecoder = new CopcWorkerClient();
-      })
-      .catch(() => { /* swallow — actual COPC open retries */ });
-  }
-  // EPT path lazy-imports a separate chunk; pull it in too if the
-  // URL looks like an `ept.json` manifest.
-  const isEpt = /(?:^|\/)ept\.json(?:\?|#|$)/i.test(url);
-  if (isEpt) {
-    void loadEpt().catch(() => { /* swallow — open() retries */ });
-  }
-}
-
-/**
- * Best-effort "is the user on a metered / data-saving connection?" check.
- * Returns false when the Network Information API is unavailable (Safari /
- * Firefox) so capable connections still benefit. Used to gate the heavy
- * Viewer (three.js) idle pre-warm off cellular budgets.
- */
-function _isDataSaver(): boolean {
-  try {
-    const conn = (navigator as Navigator & {
-      connection?: { saveData?: boolean; effectiveType?: string };
-    }).connection;
-    if (!conn) return false;
-    if (conn.saveData) return true;
-    const et = conn.effectiveType;
-    return et === 'slow-2g' || et === '2g' || et === '3g';
-  } catch {
-    return false;
-  }
-}
-
-let _loadersPrewarmed = false;
-/** Warm the lazy chunks the first scan-open needs; idempotent, safe from both the idle scheduler and drag-intent. */
-function prewarmLoaders(): void {
-  if (_loadersPrewarmed) return;
-  _loadersPrewarmed = true;
-  void loadStreamingPointCloud().catch(() => { _loadersPrewarmed = false; });
-  // COPC decode worker + its laz-perf WASM (~150-400 ms worker boot), off the first open's critical path.
-  void loadCopcWorkerClient()
-    .then(({ CopcWorkerClient }) => {
-      if (!copcDecoder) copcDecoder = new CopcWorkerClient();
-    })
-    .catch(() => { /* swallow — actual COPC open retries */ });
-  // Static LAS/LAZ loader (the "drop a non-COPC LAZ" path).
-  void loadLasLoader().catch(() => { /* swallow */ }); void preloadStreamingReport().catch(() => { /* swallow: the report call retries */ }); void loadStoreJanitor().then((m) => m.runStartupOocJanitor()).catch(() => { /* swallow — the next start retries */ });
-  // The Viewer chunk pulls in three.js / WebGPU (~800 KB) — warm it too, skipping under Save-Data / 2G-3G.
-  if (!_isDataSaver()) {
-    void ensureViewer().catch(() => { /* swallow — open() retries */ }); warmParseWorker(); // and the shared parse worker's script
-  }
-}
-
-/** Schedule {@link prewarmLoaders} for the next idle window; drag-intent calls it directly for immediacy. */
-function schedulePrewarm(): void {
-  if (_loadersPrewarmed) return;
-  type RIC = (cb: () => void, opts?: { timeout?: number }) => number;
-  const rIC = (window as unknown as { requestIdleCallback?: RIC }).requestIdleCallback;
-  if (typeof rIC === 'function') {
-    rIC(prewarmLoaders, { timeout: 2000 });
-  } else {
-    setTimeout(prewarmLoaders, 1500);
-  }
-}
+// Idle and intent warms of the lazy load and export chunks (`app/chunkPrewarm.ts`).
 schedulePrewarm();
 
 /**
