@@ -84,7 +84,8 @@ describe('RFC 7946 contour GeoJSON', () => {
       serializeContours(contourModel(26912), 'geojson', { toLonLat: world, worldOrigin: { x: 0, y: 0, z: 0 } }).content,
     );
     expect(gj.metadata.coordinateFrame).not.toMatch(UNQUALIFIED_FRAME);
-    expect(gj.metadata.coordinateFrame).toMatch(/WITHOUT a datum transformation/);
+    expect(gj.metadata.coordinateFrame).toMatch(/datum\s+is not WGS 84/);
+    expect(gj.metadata.datumCaveat).toMatch(/Datum transformation applied: NAD83 to WGS 84 \(1\) \(EPSG:1188\)/);
     expect(gj.metadata.coordinateFrame).toMatch(/approximate/);
     expect(gj.metadata.datumCaveat).toMatch(/NAD83/);
   });

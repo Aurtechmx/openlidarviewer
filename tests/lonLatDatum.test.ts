@@ -94,6 +94,7 @@ describe('geographic CRSs: only WGS 84 passes unchanged', () => {
       [7844, /GDA2020/, /about 0\.4 m/],
       [4167, /NZGD2000/, /about 1 m/],
     ];
+    // (140, -37) is outside the area of use of the ETRS89 and NZGD2000 transformations.
     for (const [epsg, family, size] of expected) {
       const r = resolveLocalToLonLat(geographic(epsg), [140, -37, 0]);
       expect(r.ok, `EPSG:${epsg}`).toBe(true);
@@ -101,7 +102,29 @@ describe('geographic CRSs: only WGS 84 passes unchanged', () => {
       expect(r.map([0, 0, 0])).toEqual([140, -37, 0]);
       expect(r.datumCaveat).toMatch(family);
       expect(r.datumCaveat).toMatch(size);
-      expect(r.datumCaveat).toMatch(/no .* to WGS 84 transformation was applied/);
+      if (epsg === 4258 || epsg === 4167) expect(r.datumCaveat).toMatch(/no .* to WGS 84 transformation was applied/);
+      else expect(r.datumCaveat).toMatch(/Datum transformation applied: GDA(94 to WGS 84 \(1\) \(EPSG:1150\)|2020 to WGS 84 \(2\) \(EPSG:8450\))/);
+    }
+  });
+
+  it('names the EPSG transformation and its published accuracy inside its area of use', () => {
+    const expected: Array<[number, [number, number], string]> = [
+      [4258, [10, 50], 'ETRS89 to WGS 84 (1) (EPSG:1149), a null transformation with a published accuracy of 1 m'],
+      [4283, [151.2, -33.87], 'GDA94 to WGS 84 (1) (EPSG:1150), a null transformation with a published accuracy of 3 m'],
+      [7844, [151.2, -33.87], 'GDA2020 to WGS 84 (2) (EPSG:8450), a null transformation with a published accuracy of 3 m'],
+      [4167, [174.78, -41.29], 'NZGD2000 to WGS 84 (1) (EPSG:1565), a null transformation with a published accuracy of 1 m'],
+      [4171, [2.35, 48.85], 'RGF93 v1 to WGS 84 (1) (EPSG:1671), a null transformation with a published accuracy of 1 m'],
+      [6318, [-100, 40], 'NAD83(2011) to WGS 84 (1) (EPSG:9774), a null transformation with a published accuracy of 2 m'],
+      [4269, [-100, 40], 'NAD83 to WGS 84 (1) (EPSG:1188), a null transformation with a published accuracy of 4 m'],
+      [4269, [-157.86, 21.31], 'NAD83 to WGS 84 (3) (EPSG:1252), a geocentric translation with a published accuracy of 4 m'],
+      [4269, [-176.6, 51.9], 'NAD83 to WGS 84 (2) (EPSG:1251), a geocentric translation with a published accuracy of 8 m'],
+    ];
+    for (const [epsg, origin, text] of expected) {
+      const r = resolveLocalToLonLat(geographic(epsg), [...origin, 0]);
+      expect(r.ok, `EPSG:${epsg}`).toBe(true);
+      if (!r.ok) continue;
+      expect(r.datumCaveat).toContain(`Datum transformation applied: ${text}`);
+      expect(r.map.datumCaveat).toBe(r.datumCaveat);
     }
   });
 

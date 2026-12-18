@@ -773,9 +773,9 @@ export function buildKml(input: KmlExportInput, digests?: ExportDigests): string
   const crs = input.crsName ?? 'unknown CRS';
   const docDesc = description([
     `OpenLiDARViewer export. CRS: ${crs}. Units: ${input.unitLabel}.`,
-    // A NAD83 or null-shift datum source is placed without a datum
-    // transformation; the file says so
-    // next to the CRS rather than letting the coordinates read as exact WGS 84.
+    // A source on another datum names the transformation applied, or that
+    // none was, next to the CRS rather than letting the coordinates read as
+    // exact WGS 84.
     input.toLonLat.datumCaveat ?? '',
     input.withheldMeasurements ?? '',
     input.withheldAnnotations ?? '',

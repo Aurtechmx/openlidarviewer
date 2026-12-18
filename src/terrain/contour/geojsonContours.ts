@@ -256,14 +256,15 @@ export function toGeoJSONWgs84(
   delete obj.crs;
   const metadata = { ...(obj.metadata as Record<string, unknown>) };
   metadata.sourceCrs = model.crs ?? null;
-  // A NAD83 or null-shift (ETRS89, GDA, NZGD2000, RGF93) source is placed
-  // without a datum transformation, so the frame is
+  // A NAD83, ETRS89, GDA, NZGD2000 or RGF93 source is placed through an EPSG
+  // transformation of 1 to 8 m published accuracy, or none, so the frame is
   // NOT stated as plain WGS 84: the sentence names the approximation and the
   // caveat travels as its own member for readers that keep only metadata keys.
   const datumCaveat = toLonLat.datumCaveat ?? null;
   metadata.coordinateFrame = datumCaveat
-    ? 'Longitude/latitude in RFC 7946 positions, computed from the source CRS named in sourceCrs '
-      + 'WITHOUT a datum transformation to WGS 84, so positions are approximate; datumCaveat states by how much. '
+    ? 'Longitude/latitude in RFC 7946 positions, computed from the source CRS named in sourceCrs, whose datum '
+      + 'is not WGS 84, so positions are approximate; datumCaveat names the datum transformation applied, if any, '
+      + 'and by how much. '
       + 'The native projected coordinates ship in the companion source-CRS file.'
     : 'WGS 84 longitude/latitude (RFC 7946). Reprojected from the source CRS named in sourceCrs; '
       + 'the native projected coordinates ship in the companion source-CRS file.';

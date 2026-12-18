@@ -1,0 +1,1330 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "validation/external-oracles/datum-wgs84/run-oracle.mjs",
+  "proj": {
+    "versionOutput": "Rel. 9.8.1, April 10th, 2026",
+    "network": "PROJ_NETWORK=OFF",
+    "grids": "none installed"
+  },
+  "commands": {
+    "operations": "projinfo -s EPSG:<src> -t EPSG:4326 --spatial-test intersects --summary",
+    "pipeline": "projinfo -k operation EPSG:<op> -o PROJ -q --single-line",
+    "geographic": "echo \"<lat> <lon>\" | PROJ_DEBUG=3 cs2cs -d 12 EPSG:<src> EPSG:4326",
+    "projected": "echo \"<first axis> <second axis>\" | PROJ_DEBUG=3 cs2cs -d 12 EPSG:<code> EPSG:4326",
+    "base": "projinfo EPSG:<code> -o PROJJSON -q"
+  },
+  "sources": [
+    {
+      "sourceEpsg": 4269,
+      "operations": [
+        {
+          "id": "EPSG:1188",
+          "epsg": 1188,
+          "inverse": false,
+          "name": "NAD83 to WGS 84 (1)",
+          "sourceEpsg": 4269,
+          "targetEpsg": 4326,
+          "accuracyMetres": 4,
+          "area": {
+            "south": 23.81,
+            "west": -172.54,
+            "north": 86.46,
+            "east": -47.74
+          },
+          "pipeline": "+proj=noop",
+          "pipelineDirection": "forward"
+        },
+        {
+          "id": "EPSG:1252",
+          "epsg": 1252,
+          "inverse": false,
+          "name": "NAD83 to WGS 84 (3)",
+          "sourceEpsg": 4269,
+          "targetEpsg": 4326,
+          "accuracyMetres": 4,
+          "area": {
+            "south": 15.56,
+            "west": -163.74,
+            "north": 25.58,
+            "east": -151.27
+          },
+          "pipeline": "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=push +v_3 +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=1 +y=1 +z=-1 +step +inv +proj=cart +ellps=WGS84 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+          "pipelineDirection": "forward"
+        },
+        {
+          "id": "EPSG:1251",
+          "epsg": 1251,
+          "inverse": false,
+          "name": "NAD83 to WGS 84 (2)",
+          "sourceEpsg": 4269,
+          "targetEpsg": 4326,
+          "accuracyMetres": 8,
+          "area": {
+            "south": 51.3,
+            "west": 172.42,
+            "north": 54.34,
+            "east": -164.84
+          },
+          "pipeline": "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=push +v_3 +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=-2 +y=0 +z=4 +step +inv +proj=cart +ellps=WGS84 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+          "pipelineDirection": "forward"
+        }
+      ]
+    },
+    {
+      "sourceEpsg": 6318,
+      "operations": [
+        {
+          "id": "EPSG:9774",
+          "epsg": 9774,
+          "inverse": false,
+          "name": "NAD83(2011) to WGS 84 (1)",
+          "sourceEpsg": 6318,
+          "targetEpsg": 4326,
+          "accuracyMetres": 2,
+          "area": {
+            "south": 14.92,
+            "west": 167.65,
+            "north": 74.71,
+            "east": -63.88
+          },
+          "pipeline": "+proj=noop",
+          "pipelineDirection": "forward"
+        }
+      ]
+    },
+    {
+      "sourceEpsg": 4258,
+      "operations": [
+        {
+          "id": "EPSG:1149",
+          "epsg": 1149,
+          "inverse": false,
+          "name": "ETRS89 to WGS 84 (1)",
+          "sourceEpsg": 4258,
+          "targetEpsg": 4326,
+          "accuracyMetres": 1,
+          "area": {
+            "south": 33.26,
+            "west": -16.1,
+            "north": 84.73,
+            "east": 38.01
+          },
+          "pipeline": "+proj=noop",
+          "pipelineDirection": "forward"
+        }
+      ]
+    },
+    {
+      "sourceEpsg": 4765,
+      "operations": [
+        {
+          "id": "EPSG:15976",
+          "epsg": 15976,
+          "inverse": false,
+          "name": "Slovenia 1996 to WGS 84 (1)",
+          "sourceEpsg": 4765,
+          "targetEpsg": 4326,
+          "accuracyMetres": 1,
+          "area": {
+            "south": 45.42,
+            "west": 13.38,
+            "north": 46.88,
+            "east": 16.61
+          },
+          "pipeline": "+proj=noop",
+          "pipelineDirection": "forward"
+        }
+      ]
+    },
+    {
+      "sourceEpsg": 4283,
+      "operations": [
+        {
+          "id": "EPSG:1150",
+          "epsg": 1150,
+          "inverse": false,
+          "name": "GDA94 to WGS 84 (1)",
+          "sourceEpsg": 4283,
+          "targetEpsg": 4326,
+          "accuracyMetres": 3,
+          "area": {
+            "south": -60.55,
+            "west": 93.41,
+            "north": -8.47,
+            "east": 173.34
+          },
+          "pipeline": "+proj=noop",
+          "pipelineDirection": "forward"
+        },
+        {
+          "id": "EPSG:9688",
+          "epsg": 9688,
+          "inverse": false,
+          "name": "GDA94 to WGS 84 (2)",
+          "sourceEpsg": 4283,
+          "targetEpsg": 4326,
+          "accuracyMetres": 3,
+          "area": {
+            "south": -60.55,
+            "west": 93.41,
+            "north": -8.47,
+            "east": 173.34
+          },
+          "pipeline": "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=push +v_3 +step +proj=cart +ellps=GRS80 +step +proj=helmert +x=0.06155 +y=-0.01087 +z=-0.04019 +rx=-0.0394924 +ry=-0.0327221 +rz=-0.0328979 +s=-0.009994 +convention=coordinate_frame +step +inv +proj=cart +ellps=WGS84 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+          "pipelineDirection": "forward"
+        }
+      ]
+    },
+    {
+      "sourceEpsg": 7844,
+      "operations": [
+        {
+          "id": "EPSG:8450",
+          "epsg": 8450,
+          "inverse": false,
+          "name": "GDA2020 to WGS 84 (2)",
+          "sourceEpsg": 7844,
+          "targetEpsg": 4326,
+          "accuracyMetres": 3,
+          "area": {
+            "south": -60.55,
+            "west": 93.41,
+            "north": -8.47,
+            "east": 173.34
+          },
+          "pipeline": "+proj=noop",
+          "pipelineDirection": "forward"
+        },
+        {
+          "id": "INVERSE(EPSG):9690",
+          "epsg": 9690,
+          "inverse": true,
+          "name": "Inverse of WGS 84 to GDA2020 (3)",
+          "sourceEpsg": 7844,
+          "targetEpsg": 4326,
+          "accuracyMetres": 3,
+          "area": {
+            "south": -60.55,
+            "west": 93.41,
+            "north": -8.47,
+            "east": 173.34
+          },
+          "pipeline": "+proj=pipeline +step +proj=axisswap +order=2,1 +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=push +v_3 +step +proj=cart +ellps=WGS84 +step +proj=helmert +x=0.06155 +y=-0.01087 +z=-0.04019 +rx=-0.0394924 +ry=-0.0327221 +rz=-0.0328979 +s=-0.009994 +convention=coordinate_frame +step +inv +proj=cart +ellps=GRS80 +step +proj=pop +v_3 +step +proj=unitconvert +xy_in=rad +xy_out=deg +step +proj=axisswap +order=2,1",
+          "pipelineDirection": "run in reverse"
+        }
+      ]
+    },
+    {
+      "sourceEpsg": 4167,
+      "operations": [
+        {
+          "id": "EPSG:1565",
+          "epsg": 1565,
+          "inverse": false,
+          "name": "NZGD2000 to WGS 84 (1)",
+          "sourceEpsg": 4167,
+          "targetEpsg": 4326,
+          "accuracyMetres": 1,
+          "area": {
+            "south": -55.95,
+            "west": 160.6,
+            "north": -25.88,
+            "east": -171.2
+          },
+          "pipeline": "+proj=noop",
+          "pipelineDirection": "forward"
+        }
+      ]
+    },
+    {
+      "sourceEpsg": 4171,
+      "operations": [
+        {
+          "id": "EPSG:1671",
+          "epsg": 1671,
+          "inverse": false,
+          "name": "RGF93 v1 to WGS 84 (1)",
+          "sourceEpsg": 4171,
+          "targetEpsg": 4326,
+          "accuracyMetres": 1,
+          "area": {
+            "south": 41.15,
+            "west": -9.86,
+            "north": 51.56,
+            "east": 10.38
+          },
+          "pipeline": "+proj=noop",
+          "pipelineDirection": "forward"
+        }
+      ]
+    }
+  ],
+  "geographic": [
+    {
+      "sourceEpsg": 4269,
+      "lon": -100,
+      "lat": 40,
+      "operationUsed": "NAD83 to WGS 84 (1)",
+      "trace": "NAD83 to WGS 84 (1)",
+      "wgs84": {
+        "lon": -100,
+        "lat": 40
+      }
+    },
+    {
+      "sourceEpsg": 4269,
+      "lon": -157.86,
+      "lat": 21.31,
+      "operationUsed": "NAD83 to WGS 84 (3)",
+      "trace": "NAD83 to WGS 84 (3)",
+      "wgs84": {
+        "lon": -157.860005295157,
+        "lat": 21.309995862389
+      }
+    },
+    {
+      "sourceEpsg": 4269,
+      "lon": -155.5,
+      "lat": 19.6,
+      "operationUsed": "NAD83 to WGS 84 (3)",
+      "trace": "NAD83 to WGS 84 (3)",
+      "wgs84": {
+        "lon": -155.500004720936,
+        "lat": 19.59999550344
+      }
+    },
+    {
+      "sourceEpsg": 4269,
+      "lon": -176.6,
+      "lat": 51.9,
+      "operationUsed": "NAD83 to WGS 84 (2)",
+      "trace": "NAD83 to WGS 84 (2)",
+      "wgs84": {
+        "lon": -176.600001723247,
+        "lat": 51.900008061273
+      }
+    },
+    {
+      "sourceEpsg": 4269,
+      "lon": 178,
+      "lat": 52,
+      "operationUsed": "NAD83 to WGS 84 (2)",
+      "trace": "NAD83 to WGS 84 (2)",
+      "wgs84": {
+        "lon": 178.000001016322,
+        "lat": 52.000007976123
+      }
+    },
+    {
+      "sourceEpsg": 4269,
+      "lon": -160,
+      "lat": 24.5,
+      "operationUsed": "NAD83 to WGS 84 (3)",
+      "trace": "NAD83 to WGS 84 (3)",
+      "wgs84": {
+        "lon": -160.000005896837,
+        "lat": 24.499996582666
+      }
+    },
+    {
+      "sourceEpsg": 4269,
+      "lon": -170,
+      "lat": 53,
+      "operationUsed": "NAD83 to WGS 84 (1)",
+      "trace": "NAD83 to WGS 84 (1)",
+      "wgs84": {
+        "lon": -170,
+        "lat": 53
+      }
+    },
+    {
+      "sourceEpsg": 4269,
+      "lon": -66.1,
+      "lat": 18.4,
+      "operationUsed": null,
+      "trace": "Ballpark geographic offset from NAD83 to WGS 84",
+      "wgs84": {
+        "lon": -66.1,
+        "lat": 18.4
+      }
+    },
+    {
+      "sourceEpsg": 6318,
+      "lon": -100,
+      "lat": 40,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": -100,
+        "lat": 40
+      }
+    },
+    {
+      "sourceEpsg": 6318,
+      "lon": -149.9,
+      "lat": 61.2,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": -149.9,
+        "lat": 61.2
+      }
+    },
+    {
+      "sourceEpsg": 6318,
+      "lon": -66.1,
+      "lat": 18.4,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": -66.1,
+        "lat": 18.4
+      }
+    },
+    {
+      "sourceEpsg": 6318,
+      "lon": 174,
+      "lat": 52,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 174,
+        "lat": 52
+      }
+    },
+    {
+      "sourceEpsg": 6318,
+      "lon": 10,
+      "lat": 50,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 10,
+        "lat": 50
+      }
+    },
+    {
+      "sourceEpsg": 4258,
+      "lon": 10,
+      "lat": 50,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 10,
+        "lat": 50
+      }
+    },
+    {
+      "sourceEpsg": 4258,
+      "lon": -3.7,
+      "lat": 40.4,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": -3.7,
+        "lat": 40.4
+      }
+    },
+    {
+      "sourceEpsg": 4258,
+      "lon": 25,
+      "lat": 60,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 25,
+        "lat": 60
+      }
+    },
+    {
+      "sourceEpsg": 4258,
+      "lon": -30,
+      "lat": 20,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": -30,
+        "lat": 20
+      }
+    },
+    {
+      "sourceEpsg": 4765,
+      "lon": 14.5,
+      "lat": 46.05,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 14.5,
+        "lat": 46.05
+      }
+    },
+    {
+      "sourceEpsg": 4765,
+      "lon": 15.6,
+      "lat": 46.5,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 15.6,
+        "lat": 46.5
+      }
+    },
+    {
+      "sourceEpsg": 4765,
+      "lon": 12,
+      "lat": 46,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 12,
+        "lat": 46
+      }
+    },
+    {
+      "sourceEpsg": 4283,
+      "lon": 151.2,
+      "lat": -33.87,
+      "operationUsed": "GDA94 to WGS 84 (1)",
+      "trace": "GDA94 to WGS 84 (1)",
+      "wgs84": {
+        "lon": 151.2,
+        "lat": -33.87
+      }
+    },
+    {
+      "sourceEpsg": 4283,
+      "lon": 115.86,
+      "lat": -31.95,
+      "operationUsed": "GDA94 to WGS 84 (1)",
+      "trace": "GDA94 to WGS 84 (1)",
+      "wgs84": {
+        "lon": 115.86,
+        "lat": -31.95
+      }
+    },
+    {
+      "sourceEpsg": 4283,
+      "lon": 140,
+      "lat": -37,
+      "operationUsed": "GDA94 to WGS 84 (1)",
+      "trace": "GDA94 to WGS 84 (1)",
+      "wgs84": {
+        "lon": 140,
+        "lat": -37
+      }
+    },
+    {
+      "sourceEpsg": 4283,
+      "lon": 172,
+      "lat": -43,
+      "operationUsed": "GDA94 to WGS 84 (1)",
+      "trace": "GDA94 to WGS 84 (1)",
+      "wgs84": {
+        "lon": 172,
+        "lat": -43
+      }
+    },
+    {
+      "sourceEpsg": 4283,
+      "lon": 175,
+      "lat": -41,
+      "operationUsed": "GDA94 to WGS 84 (1) as a fallback due to lack of more appropriate operations",
+      "trace": "GDA94 to WGS 84 (1) as a fallback due to lack of more appropriate operations",
+      "wgs84": {
+        "lon": 175,
+        "lat": -41
+      }
+    },
+    {
+      "sourceEpsg": 7844,
+      "lon": 151.2,
+      "lat": -33.87,
+      "operationUsed": "GDA2020 to WGS 84 (2)",
+      "trace": "GDA2020 to WGS 84 (2)",
+      "wgs84": {
+        "lon": 151.2,
+        "lat": -33.87
+      }
+    },
+    {
+      "sourceEpsg": 7844,
+      "lon": 115.86,
+      "lat": -31.95,
+      "operationUsed": "GDA2020 to WGS 84 (2)",
+      "trace": "GDA2020 to WGS 84 (2)",
+      "wgs84": {
+        "lon": 115.86,
+        "lat": -31.95
+      }
+    },
+    {
+      "sourceEpsg": 7844,
+      "lon": 140,
+      "lat": -37,
+      "operationUsed": "GDA2020 to WGS 84 (2)",
+      "trace": "GDA2020 to WGS 84 (2)",
+      "wgs84": {
+        "lon": 140,
+        "lat": -37
+      }
+    },
+    {
+      "sourceEpsg": 7844,
+      "lon": 175,
+      "lat": -41,
+      "operationUsed": "GDA2020 to WGS 84 (2) as a fallback due to lack of more appropriate operations",
+      "trace": "GDA2020 to WGS 84 (2) as a fallback due to lack of more appropriate operations",
+      "wgs84": {
+        "lon": 175,
+        "lat": -41
+      }
+    },
+    {
+      "sourceEpsg": 4167,
+      "lon": 174.78,
+      "lat": -41.29,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 174.78,
+        "lat": -41.29
+      }
+    },
+    {
+      "sourceEpsg": 4167,
+      "lon": -176.5,
+      "lat": -44,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": -176.5,
+        "lat": -44
+      }
+    },
+    {
+      "sourceEpsg": 4167,
+      "lon": 150,
+      "lat": -35,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 150,
+        "lat": -35
+      }
+    },
+    {
+      "sourceEpsg": 4171,
+      "lon": 2.35,
+      "lat": 48.85,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 2.35,
+        "lat": 48.85
+      }
+    },
+    {
+      "sourceEpsg": 4171,
+      "lon": 9.15,
+      "lat": 42.7,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 9.15,
+        "lat": 42.7
+      }
+    },
+    {
+      "sourceEpsg": 4171,
+      "lon": -20,
+      "lat": 45,
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": -20,
+        "lat": 45
+      }
+    }
+  ],
+  "projected": [
+    {
+      "epsg": 26915,
+      "easting": 500000,
+      "northing": 4427757,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of UTM zone 15N + NAD83 to WGS 84 (1)"
+      ],
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": -93,
+        "lat": 39.999998030236
+      }
+    },
+    {
+      "epsg": 26904,
+      "easting": 618000,
+      "northing": 2357000,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of UTM zone 4N + NAD83 to WGS 84 (1)",
+        "Inverse of UTM zone 4N + NAD83 to WGS 84 (3)"
+      ],
+      "operationUsed": "Inverse of UTM zone 4N + NAD83 to WGS 84 (3)",
+      "trace": "Inverse of UTM zone 4N + NAD83 to WGS 84 (3)",
+      "wgs84": {
+        "lon": -157.862294172692,
+        "lat": 21.311056323827
+      }
+    },
+    {
+      "epsg": 26905,
+      "easting": 240000,
+      "northing": 2170000,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of UTM zone 5N + NAD83 to WGS 84 (1)",
+        "Inverse of UTM zone 5N + NAD83 to WGS 84 (3)"
+      ],
+      "operationUsed": "Inverse of UTM zone 5N + NAD83 to WGS 84 (3)",
+      "trace": "Inverse of UTM zone 5N + NAD83 to WGS 84 (3)",
+      "wgs84": {
+        "lon": -155.478858014396,
+        "lat": 19.608069546938
+      }
+    },
+    {
+      "epsg": 26912,
+      "easting": 500000,
+      "northing": 4428236.064,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of UTM zone 12N + NAD83 to WGS 84 (1)"
+      ],
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": -111,
+        "lat": 40.004314300866
+      }
+    },
+    {
+      "epsg": 6339,
+      "easting": 500000,
+      "northing": 4400000,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of UTM zone 10N + NAD83(2011) to WGS 84 (1)"
+      ],
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": -123,
+        "lat": 39.749907520128
+      }
+    },
+    {
+      "epsg": 5070,
+      "easting": 0,
+      "northing": 2000000,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of Conus Albers + NAD83 to WGS 84 (1)"
+      ],
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": -96,
+        "lat": 41.009011726253
+      }
+    },
+    {
+      "epsg": 6350,
+      "easting": 0,
+      "northing": 2000000,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of Conus Albers + NAD83(2011) to WGS 84 (1)"
+      ],
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": -96,
+        "lat": 41.009011726253
+      }
+    },
+    {
+      "epsg": 25832,
+      "easting": 500000,
+      "northing": 5540000,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of UTM zone 32N + ETRS89 to WGS 84 (1)"
+      ],
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 9,
+        "lat": 50.01231551973
+      }
+    },
+    {
+      "epsg": 3035,
+      "easting": 4321000,
+      "northing": 3210000,
+      "inputOrder": "northing easting",
+      "candidates": [
+        "Inverse of Europe Equal Area 2001 + ETRS89 to WGS 84 (1)"
+      ],
+      "operationUsed": "Inverse of Europe Equal Area 2001 + ETRS89 to WGS 84 (1)",
+      "trace": "Inverse of Europe Equal Area 2001 + ETRS89 to WGS 84 (1)",
+      "wgs84": {
+        "lon": 10,
+        "lat": 52
+      }
+    },
+    {
+      "epsg": 3794,
+      "easting": 462000,
+      "northing": 101000,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of Slovene National Grid + Slovenia 1996 to WGS 84 (1)"
+      ],
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 14.508973325481,
+        "lat": 46.047745403215
+      }
+    },
+    {
+      "epsg": 28355,
+      "easting": 320000,
+      "northing": 5900000,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of Map Grid of Australia zone 55 + GDA94 to WGS 84 (1)",
+        "Inverse of Map Grid of Australia zone 55 + GDA94 to WGS 84 (2)"
+      ],
+      "operationUsed": "Inverse of Map Grid of Australia zone 55 + GDA94 to WGS 84 (1)",
+      "trace": "Inverse of Map Grid of Australia zone 55 + GDA94 to WGS 84 (1)",
+      "wgs84": {
+        "lon": 144.976332908594,
+        "lat": -37.028962022632
+      }
+    },
+    {
+      "epsg": 3577,
+      "easting": 1100000,
+      "northing": -4200000,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of Australian Albers + GDA94 to WGS 84 (1)",
+        "Inverse of Australian Albers + GDA94 to WGS 84 (2)"
+      ],
+      "operationUsed": "Inverse of Australian Albers + GDA94 to WGS 84 (1)",
+      "trace": "Inverse of Australian Albers + GDA94 to WGS 84 (1)",
+      "wgs84": {
+        "lon": 144.44971836758,
+        "lat": -37.926531678528
+      }
+    },
+    {
+      "epsg": 7855,
+      "easting": 320000,
+      "northing": 5900000,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of Map Grid of Australia zone 55 + GDA2020 to WGS 84 (2)",
+        "Inverse of Map Grid of Australia zone 55 + Inverse of WGS 84 to GDA2020 (3)"
+      ],
+      "operationUsed": "Inverse of Map Grid of Australia zone 55 + GDA2020 to WGS 84 (2)",
+      "trace": "Inverse of Map Grid of Australia zone 55 + GDA2020 to WGS 84 (2)",
+      "wgs84": {
+        "lon": 144.976332908594,
+        "lat": -37.028962022632
+      }
+    },
+    {
+      "epsg": 7856,
+      "easting": 334368,
+      "northing": 6250948,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of Map Grid of Australia zone 56 + GDA2020 to WGS 84 (2)",
+        "Inverse of Map Grid of Australia zone 56 + Inverse of WGS 84 to GDA2020 (3)"
+      ],
+      "operationUsed": "Inverse of Map Grid of Australia zone 56 + GDA2020 to WGS 84 (2)",
+      "trace": "Inverse of Map Grid of Australia zone 56 + GDA2020 to WGS 84 (2)",
+      "wgs84": {
+        "lon": 151.209293087292,
+        "lat": -33.86880301495
+      }
+    },
+    {
+      "epsg": 2193,
+      "easting": 1750000,
+      "northing": 5430000,
+      "inputOrder": "northing easting",
+      "candidates": [
+        "Inverse of New Zealand Transverse Mercator 2000 + NZGD2000 to WGS 84 (1)"
+      ],
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 174.7907800304,
+        "lat": -41.267507306569
+      }
+    },
+    {
+      "epsg": 2154,
+      "easting": 652000,
+      "northing": 6862000,
+      "inputOrder": "easting northing",
+      "candidates": [
+        "Inverse of Lambert-93 + RGF93 v1 to WGS 84 (1)"
+      ],
+      "operationUsed": null,
+      "trace": null,
+      "wgs84": {
+        "lon": 2.345811958681,
+        "lat": 48.856248140963
+      }
+    }
+  ],
+  "bases": [
+    {
+      "epsg": 5070,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26901,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26902,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26903,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26904,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26905,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26906,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26907,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26908,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26909,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26910,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26911,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26912,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26913,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26914,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26915,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26916,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26917,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26918,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26919,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26920,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26921,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26922,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 26923,
+      "baseEpsg": 4269,
+      "baseName": "NAD83"
+    },
+    {
+      "epsg": 6349,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)",
+      "identifiedBy": "projinfo --identify"
+    },
+    {
+      "epsg": 6350,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6330,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6331,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6332,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6333,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6334,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6335,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6336,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6337,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6338,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6339,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6340,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6341,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6342,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6343,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6344,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6345,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6346,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6347,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 6348,
+      "baseEpsg": 6318,
+      "baseName": "NAD83(2011)"
+    },
+    {
+      "epsg": 3035,
+      "baseEpsg": 4258,
+      "baseName": "ETRS89"
+    },
+    {
+      "epsg": 25828,
+      "baseEpsg": 4258,
+      "baseName": "ETRS89"
+    },
+    {
+      "epsg": 25829,
+      "baseEpsg": 4258,
+      "baseName": "ETRS89"
+    },
+    {
+      "epsg": 25830,
+      "baseEpsg": 4258,
+      "baseName": "ETRS89"
+    },
+    {
+      "epsg": 25831,
+      "baseEpsg": 4258,
+      "baseName": "ETRS89"
+    },
+    {
+      "epsg": 25832,
+      "baseEpsg": 4258,
+      "baseName": "ETRS89"
+    },
+    {
+      "epsg": 25833,
+      "baseEpsg": 4258,
+      "baseName": "ETRS89"
+    },
+    {
+      "epsg": 25834,
+      "baseEpsg": 4258,
+      "baseName": "ETRS89"
+    },
+    {
+      "epsg": 25835,
+      "baseEpsg": 4258,
+      "baseName": "ETRS89"
+    },
+    {
+      "epsg": 25836,
+      "baseEpsg": 4258,
+      "baseName": "ETRS89"
+    },
+    {
+      "epsg": 25837,
+      "baseEpsg": 4258,
+      "baseName": "ETRS89"
+    },
+    {
+      "epsg": 25838,
+      "baseEpsg": 4258,
+      "baseName": "ETRS89"
+    },
+    {
+      "epsg": 3794,
+      "baseEpsg": 4765,
+      "baseName": "Slovenia 1996"
+    },
+    {
+      "epsg": 3577,
+      "baseEpsg": 4283,
+      "baseName": "GDA94"
+    },
+    {
+      "epsg": 28348,
+      "baseEpsg": 4283,
+      "baseName": "GDA94"
+    },
+    {
+      "epsg": 28349,
+      "baseEpsg": 4283,
+      "baseName": "GDA94"
+    },
+    {
+      "epsg": 28350,
+      "baseEpsg": 4283,
+      "baseName": "GDA94"
+    },
+    {
+      "epsg": 28351,
+      "baseEpsg": 4283,
+      "baseName": "GDA94"
+    },
+    {
+      "epsg": 28352,
+      "baseEpsg": 4283,
+      "baseName": "GDA94"
+    },
+    {
+      "epsg": 28353,
+      "baseEpsg": 4283,
+      "baseName": "GDA94"
+    },
+    {
+      "epsg": 28354,
+      "baseEpsg": 4283,
+      "baseName": "GDA94"
+    },
+    {
+      "epsg": 28355,
+      "baseEpsg": 4283,
+      "baseName": "GDA94"
+    },
+    {
+      "epsg": 28356,
+      "baseEpsg": 4283,
+      "baseName": "GDA94"
+    },
+    {
+      "epsg": 28357,
+      "baseEpsg": 4283,
+      "baseName": "GDA94"
+    },
+    {
+      "epsg": 28358,
+      "baseEpsg": 4283,
+      "baseName": "GDA94"
+    },
+    {
+      "epsg": 7846,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7847,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7848,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7849,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7850,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7851,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7852,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7853,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7854,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7855,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7856,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7857,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7858,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 7859,
+      "baseEpsg": 7844,
+      "baseName": "GDA2020"
+    },
+    {
+      "epsg": 2193,
+      "baseEpsg": 4167,
+      "baseName": "NZGD2000"
+    },
+    {
+      "epsg": 2154,
+      "baseEpsg": 4171,
+      "baseName": "RGF93 v1"
+    }
+  ]
+}

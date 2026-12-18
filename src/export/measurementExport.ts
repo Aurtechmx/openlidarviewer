@@ -144,7 +144,7 @@ export interface MeasurementExportContext {
  * first two are converted. `withAltitude` is true only when the vertical
  * reference is proven (the KML `absolute` rule), and `altitudeNote` says which
  * way it went. `datumCaveat` is the mapper's note when the source datum is
- * treated as WGS 84 without a transformation (NAD83 and its kin).
+ * not WGS 84 (NAD83 and its kin): the transformation applied, or none.
  */
 export interface GeoJsonLonLat {
   readonly map: (p: readonly [number, number, number]) => [number, number, number];
