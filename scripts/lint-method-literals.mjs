@@ -41,6 +41,14 @@ const ROOTS = ['src', 'tests', 'scripts', 'docs'].map((d) => join(ROOT, d));
  * has not shipped yet, so correcting them is the point.
  */
 const SHIPPED_DOC = /docs\/releases\/(RELEASE_NOTES|KNOWN_LIMITATIONS|VALIDATION_REPORT|REPRODUCIBILITY)_v0\.(?!7\.0-alpha\.1)/;
+/**
+ * Results of a frozen validation protocol, kept byte-identical once a later
+ * method version supersedes them. Each names the versions it was run on, and
+ * its own test checks that they are older than the registry's, so the tags
+ * are a record of what was measured, not a stamp on a current figure. Listed
+ * by exact path.
+ */
+const FROZEN_RECORDS = new Set(['docs/validation/volume-band-coverage-results.json']);
 const SCANNED = new Set(['.ts', '.tsx', '.mjs', '.js', '.md', '.json']);
 
 /** id -> declared version, parsed from the registry source. */
@@ -90,6 +98,7 @@ for (const root of ROOTS) {
 for (const file of files) {
   if (file === REGISTRY) continue;
   if (SHIPPED_DOC.test(relative(ROOT, file).split(sep).join('/'))) continue;
+  if (FROZEN_RECORDS.has(relative(ROOT, file).split(sep).join('/'))) continue;
   const lines = readFileSync(file, 'utf8').split('\n');
   lines.forEach((line, i) => {
     // An explicit, per-site exemption for a tag that is QUOTED rather than

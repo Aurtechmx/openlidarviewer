@@ -482,12 +482,13 @@ claims:
       supported:
         - "Area weighting removes unequal weighting between cells: a densely sampled cell weighs no more than a sparse one (cells are area-weighted, not point-weighted)."
         - "Unsupported cells lower the reported footprint support instead of reading as zero."
+        - "With a known base, the ±1σ band is a 68% interval for independent height noise and curvature inside a cell: it covered the true volume in 1,203 of 1,800 held-out synthetic trials (66.8%) against a nominal 68.3%, inside the frozen acceptance range, with every scenario inside its range and its mean volume error within a quarter of its band (docs/validation/volume-band-curvature-results.json)."
       unsupported:
         - "Base-surface uncertainty, which is unquantified."
-        - "Invariance to where points fall inside a cell: within-cell sampling and surface variation can still bias the estimate (tests/stockpileWithinCellSampling.test.ts)."
+        - "Invariance to where points fall inside a cell: within-cell sampling, and a step or crease inside a cell, can still bias the estimate (tests/stockpileWithinCellSampling.test.ts)."
         - "Coverage gaps below the support thresholds; the figure is then a preview or withheld."
-        - "Any validated uncertainty interval on the reported volume."
-        - "Calibrated coverage of the model band: with a known base its ±1σ band covered the true volume in 798 of 1,200 held-out synthetic trials (66.5%) against a nominal 68.3%, and in 181 of 300 (60%) on a smooth mound, below the frozen acceptance range (docs/validation/volume-band-coverage-results.json)."
+        - "Any validated uncertainty interval on the volume the tools report, which sits on a fitted base whose height term is a heuristic."
+        - "Coverage of the band under spatially correlated noise or with a step or crease inside a cell."
 
   # ── Ground / terrain surfaces ───────────────────────────────────────────────
   - claimId: GROUND-FILTER

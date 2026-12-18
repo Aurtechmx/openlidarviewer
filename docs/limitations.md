@@ -399,13 +399,16 @@ extent are interpolated; cells outside it are left out. Above 25% interpolated a
 volume is low-confidence, and above 50% it is withheld.
 
 A step inside one cell can read high by up to one cell width times the step,
-and points clustered on one side of a sloping cell shift the median. The ± band
-is a diagnostic, not a confidence interval. With a known base it covered the
-true volume in 798 of 1,200 held-out synthetic trials (66.5%) against a nominal
-68.3%, and in 181 of 300 (60%) on a smooth mound, where the median of a curved
-cell reads high and the band carries no term for it. It leaves out spatially
-correlated noise, and its base-height term is a heuristic. See
-[volume-band-coverage-results.json](validation/volume-band-coverage-results.json).
+and points clustered on one side of a sloping cell shift the median. Each cell
+height takes out the local curvature of the surface, which a plain median
+reads high on a cap and low in a bowl. With a known base the ± band is a 68%
+interval for independent height noise and curvature inside a cell: it covered
+the true volume in 1,203 of 1,800 held-out synthetic trials (66.8%) against a
+nominal 68.3%, inside the frozen acceptance range, and in 123 to 150 of 200 on
+each of nine surfaces. It leaves out spatially correlated noise and steps or
+creases inside a cell, and its base-height term is a heuristic, so with the
+fitted base of the lasso and polygon tools it is a diagnostic. See
+[volume-band-curvature-results.json](validation/volume-band-curvature-results.json).
 
 The lasso base is the 5th percentile of the heights inside the footprint, and in
 an oblique view the footprint is shifted from the drawn outline; draw in plan

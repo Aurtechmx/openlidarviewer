@@ -56,7 +56,8 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 - The catalogue adds Ljubljana's city centre (GURS CLSS 2023, tile GKOT_462_101).
 - New README banner and screenshots, all from the GURS CLSS 2023 survey of Slovenia.
-- The volume band's surface term gives each cell median its own variance from the cell's NMAD and point count, gives a cell with one return the pooled per-point variance, and counts interpolated cells through their weights. The volume is unchanged. With a known base the band covered the true volume in 798 of 1,200 held-out synthetic trials (66.5%) against a nominal 68.3%, and in 181 of 300 (60%) on a smooth mound, so it stays a diagnostic. Methods `olv.volume.stockpile@4` and `olv.volume.stockpile-area-grid@5`.
+- The volume band's surface term gives each cell median its own variance from the cell's NMAD and point count, gives a cell with one return the pooled per-point variance, and counts interpolated cells through their weights.
+- Volumes take out the curvature of the surface inside each grid cell: a cell's height is the median of its heights with the local quadratic surface removed, plus that surface's mean over the cell, where a plain median reads a cap high and a bowl low. A thin gap on the rim of a mound follows the slope down to it. With a known base the band is a 68% interval for independent height noise and curvature inside a cell: it covered the true volume in 1,203 of 1,800 held-out synthetic trials (66.8%) against a nominal 68.3%, inside the frozen acceptance range. With the fitted base of the lasso and polygon tools it is a diagnostic. Methods `olv.volume.stockpile@5` and `olv.volume.stockpile-area-grid@6`.
 
 ### Fixed
 
