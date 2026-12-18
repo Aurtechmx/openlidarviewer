@@ -30,6 +30,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 ### Changed
 
+- Dependencies: draco3d 1.5.9, the Draco decoder the app embeds, and @fontsource/jetbrains-mono 5.3.1. Development dependencies: vite 8.4.2 with rolldown 1.4.0, and @playwright/test 1.66.0.
 - On a projected CRS with a projection definition in OLV, the Measurements distance bearing gives the bearing from true north and where true north lies at the segment, as in "042° grid · 043° true · true N 1.29° W of grid", in the panel, the labels and the scan report.
 - The north face of the view cube (its tooltip), the Sun from control under Sun shading and the Relief (hillshade) tile state where true north lies from grid north at the scan centre, as in "True north is 1.29° west of grid north at the scan centre." A geographic, local or unknown CRS, a Y-up scan or a CRS with no projection definition in OLV gets the reason in place of a figure.
 - NAD83(2011) / Conus Albers (EPSG:6350), the CRS of many USGS 3DEP tiles, has a projection definition in OLV, so its scans get the true-north angle and a LAS 1.4 file in it carries its WKT.

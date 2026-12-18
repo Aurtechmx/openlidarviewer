@@ -3,9 +3,9 @@
   "bomFormat": "CycloneDX",
   "specVersion": "1.6",
   "version": 1,
-  "serialNumber": "urn:uuid:f5f58963-5cbe-487b-ba03-bcd1c2b7dce9",
+  "serialNumber": "urn:uuid:f0710832-5b96-47a4-bf18-1db5fb1aad78",
   "metadata": {
-    "timestamp": "2026-12-03T05:06:20.110Z",
+    "timestamp": "2026-12-18T15:30:04.923Z",
     "tools": {
       "components": [
         {
@@ -145,8 +145,10 @@
       "type": "library",
       "name": "jetbrains-mono",
       "group": "@fontsource",
-      "version": "5.3.0",
-      "bom-ref": "openlidarviewer@0.7.3-alpha.1|@fontsource/jetbrains-mono@5.3.0",
+      "version": "5.3.1",
+      "bom-ref": "openlidarviewer@0.7.3-alpha.1|@fontsource/jetbrains-mono@5.3.1",
+      "author": "Google Inc.",
+      "description": "Self-host the JetBrains Mono font in a neatly bundled NPM package.",
       "licenses": [
         {
           "license": {
@@ -155,15 +157,30 @@
           }
         }
       ],
-      "purl": "pkg:npm/%40fontsource/jetbrains-mono@5.3.0",
+      "purl": "pkg:npm/%40fontsource/jetbrains-mono@5.3.1",
       "externalReferences": [
         {
-          "url": "https://registry.npmjs.org/@fontsource/jetbrains-mono/-/jetbrains-mono-5.3.0.tgz",
+          "url": "git+https://github.com/fontsource/font-files.git#fonts/google/jetbrains-mono",
+          "type": "vcs",
+          "comment": "as detected from PackageJson property \"repository.url\" and \"repository.directory\""
+        },
+        {
+          "url": "https://fontsource.org/fonts/jetbrains-mono",
+          "type": "website",
+          "comment": "as detected from PackageJson property \"homepage\""
+        },
+        {
+          "url": "https://github.com/fontsource/font-files/issues",
+          "type": "issue-tracker",
+          "comment": "as detected from PackageJson property \"bugs.url\""
+        },
+        {
+          "url": "https://registry.npmjs.org/@fontsource/jetbrains-mono/-/jetbrains-mono-5.3.1.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "7ea0df07923d7f5a754d5e3ce9a52007db7cccff383f43b516d411e4e97dbe3c0fcbe4be1081a55589b572f8f65b9b217193138369d915d54ca07e7016ef1ad4"
+              "content": "dce7e82ca992ffeba14cc594849465af3930ff52f47c543bea731ae8a11ae17a28176bc8d61f241487f61bb2ceb7d18c8989d758705f14ac038eba63ab2ff96d"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -390,8 +407,10 @@
     {
       "type": "library",
       "name": "draco3d",
-      "version": "1.5.7",
-      "bom-ref": "openlidarviewer@0.7.3-alpha.1|draco3d@1.5.7",
+      "version": "1.5.9",
+      "bom-ref": "openlidarviewer@0.7.3-alpha.1|draco3d@1.5.9",
+      "author": "Google Draco Team",
+      "description": "Draco is a library for compressing and decompressing 3D geometric meshes and point clouds. It is intended to improve the storage and transmission of 3D graphics.",
       "licenses": [
         {
           "license": {
@@ -400,15 +419,30 @@
           }
         }
       ],
-      "purl": "pkg:npm/draco3d@1.5.7",
+      "purl": "pkg:npm/draco3d@1.5.9",
       "externalReferences": [
         {
-          "url": "https://registry.npmjs.org/draco3d/-/draco3d-1.5.7.tgz",
+          "url": "git+https://github.com/google/draco.git",
+          "type": "vcs",
+          "comment": "as detected from PackageJson property \"repository.url\""
+        },
+        {
+          "url": "https://github.com/google/draco#readme",
+          "type": "website",
+          "comment": "as detected from PackageJson property \"homepage\""
+        },
+        {
+          "url": "https://github.com/google/draco/issues",
+          "type": "issue-tracker",
+          "comment": "as detected from PackageJson property \"bugs.url\""
+        },
+        {
+          "url": "https://registry.npmjs.org/draco3d/-/draco3d-1.5.9.tgz",
           "type": "distribution",
           "hashes": [
             {
               "alg": "SHA-512",
-              "content": "9ba5822adfdeac35dcc3eef42095e71bb3376b0c103c0b19bc9197e7363b6de06aa442f0e910c6918554d16e37005c727b8a436798b62dbc9cfcd346ab08d455"
+              "content": "32a0b47807d6e603c04c6637180048c855a91f0743180c9ec1375e93947f7be9a123d64350c29bda64c39133145b4f959bb6a7f93844314a29dfeb2f4bbd94ba"
             }
           ],
           "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
@@ -834,6 +868,59 @@
         {
           "name": "cdx:npm:package:path",
           "value": "node_modules/@loaders.gl/draco"
+        }
+      ],
+      "components": [
+        {
+          "type": "library",
+          "name": "draco3d",
+          "version": "1.5.7",
+          "bom-ref": "openlidarviewer@0.7.3-alpha.1|@loaders.gl/draco@4.5.5|draco3d@1.5.7",
+          "author": "Google Draco Team",
+          "description": "Draco is a library for compressing and decompressing 3D geometric meshes and point clouds. It is intended to improve the storage and transmission of 3D graphics.",
+          "licenses": [
+            {
+              "license": {
+                "id": "Apache-2.0",
+                "acknowledgement": "declared"
+              }
+            }
+          ],
+          "purl": "pkg:npm/draco3d@1.5.7",
+          "externalReferences": [
+            {
+              "url": "git+https://github.com/google/draco.git",
+              "type": "vcs",
+              "comment": "as detected from PackageJson property \"repository.url\""
+            },
+            {
+              "url": "https://github.com/google/draco#readme",
+              "type": "website",
+              "comment": "as detected from PackageJson property \"homepage\""
+            },
+            {
+              "url": "https://github.com/google/draco/issues",
+              "type": "issue-tracker",
+              "comment": "as detected from PackageJson property \"bugs.url\""
+            },
+            {
+              "url": "https://registry.npmjs.org/draco3d/-/draco3d-1.5.7.tgz",
+              "type": "distribution",
+              "hashes": [
+                {
+                  "alg": "SHA-512",
+                  "content": "9ba5822adfdeac35dcc3eef42095e71bb3376b0c103c0b19bc9197e7363b6de06aa442f0e910c6918554d16e37005c727b8a436798b62dbc9cfcd346ab08d455"
+                }
+              ],
+              "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+            }
+          ],
+          "properties": [
+            {
+              "name": "cdx:npm:package:path",
+              "value": "node_modules/@loaders.gl/draco/node_modules/draco3d"
+            }
+          ]
         }
       ]
     },
@@ -1928,13 +2015,13 @@
     {
       "ref": "openlidarviewer@0.7.3-alpha.1",
       "dependsOn": [
-        "openlidarviewer@0.7.3-alpha.1|@fontsource/jetbrains-mono@5.3.0",
+        "openlidarviewer@0.7.3-alpha.1|@fontsource/jetbrains-mono@5.3.1",
         "openlidarviewer@0.7.3-alpha.1|@loaders.gl/core@4.5.5",
         "openlidarviewer@0.7.3-alpha.1|@loaders.gl/gltf@4.5.5",
         "openlidarviewer@0.7.3-alpha.1|@loaders.gl/obj@4.5.5",
         "openlidarviewer@0.7.3-alpha.1|@loaders.gl/ply@4.5.5",
         "openlidarviewer@0.7.3-alpha.1|@pdf-lib/fontkit@1.1.1",
-        "openlidarviewer@0.7.3-alpha.1|draco3d@1.5.7",
+        "openlidarviewer@0.7.3-alpha.1|draco3d@1.5.9",
         "openlidarviewer@0.7.3-alpha.1|laz-perf@0.0.7",
         "openlidarviewer@0.7.3-alpha.1|pdf-lib@1.17.1",
         "openlidarviewer@0.7.3-alpha.1|pdfjs-dist@6.5.438",
@@ -1943,7 +2030,7 @@
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@fontsource/jetbrains-mono@5.3.0"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@fontsource/jetbrains-mono@5.3.1"
     },
     {
       "ref": "openlidarviewer@0.7.3-alpha.1|@loaders.gl/core@4.5.5",
@@ -1969,7 +2056,8 @@
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@loaders.gl/gltf@4.5.5|meshoptimizer@1.2.0"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@loaders.gl/gltf@4.5.5|meshoptimizer@1.2.0",
+      "dependsOn": []
     },
     {
       "ref": "openlidarviewer@0.7.3-alpha.1|@loaders.gl/obj@4.5.5",
@@ -1996,10 +2084,11 @@
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|draco3d@1.5.7"
+      "ref": "openlidarviewer@0.7.3-alpha.1|draco3d@1.5.9"
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|laz-perf@0.0.7"
+      "ref": "openlidarviewer@0.7.3-alpha.1|laz-perf@0.0.7",
+      "dependsOn": []
     },
     {
       "ref": "openlidarviewer@0.7.3-alpha.1|pdf-lib@1.17.1",
@@ -2011,7 +2100,8 @@
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|pdf-lib@1.17.1|tslib@1.14.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|pdf-lib@1.17.1|tslib@1.14.1",
+      "dependsOn": []
     },
     {
       "ref": "openlidarviewer@0.7.3-alpha.1|pdfjs-dist@6.5.438",
@@ -2027,7 +2117,8 @@
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|three@0.187.0"
+      "ref": "openlidarviewer@0.7.3-alpha.1|three@0.187.0",
+      "dependsOn": []
     },
     {
       "ref": "openlidarviewer@0.7.3-alpha.1|@loaders.gl/loader-utils@4.5.5",
@@ -2075,7 +2166,7 @@
         "openlidarviewer@0.7.3-alpha.1|@loaders.gl/schema-utils@4.5.5",
         "openlidarviewer@0.7.3-alpha.1|@loaders.gl/schema@4.5.5",
         "openlidarviewer@0.7.3-alpha.1|@loaders.gl/worker-utils@4.5.5",
-        "openlidarviewer@0.7.3-alpha.1|draco3d@1.5.7"
+        "openlidarviewer@0.7.3-alpha.1|@loaders.gl/draco@4.5.5|draco3d@1.5.7"
       ]
     },
     {
@@ -2104,7 +2195,8 @@
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|pako@1.0.11"
+      "ref": "openlidarviewer@0.7.3-alpha.1|pako@1.0.11",
+      "dependsOn": []
     },
     {
       "ref": "openlidarviewer@0.7.3-alpha.1|@pdf-lib/standard-fonts@1.0.0",
@@ -2135,19 +2227,24 @@
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|mgrs@1.0.0"
+      "ref": "openlidarviewer@0.7.3-alpha.1|mgrs@1.0.0",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|wkt-parser@1.9.0"
+      "ref": "openlidarviewer@0.7.3-alpha.1|wkt-parser@1.9.0",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@probe.gl/stats@4.1.2"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@probe.gl/stats@4.1.2",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@math.gl/types@4.1.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@math.gl/types@4.1.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@types/geojson@7946.0.16"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@types/geojson@7946.0.16",
+      "dependsOn": []
     },
     {
       "ref": "openlidarviewer@0.7.3-alpha.1|apache-arrow@21.2.0",
@@ -2159,43 +2256,56 @@
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@probe.gl/env@4.1.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@probe.gl/env@4.1.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|ktx-parse@0.7.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|ktx-parse@0.7.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-android-arm64@1.2.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-android-arm64@1.2.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-darwin-arm64@1.2.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-darwin-arm64@1.2.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-darwin-x64@1.2.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-darwin-x64@1.2.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-linux-arm-gnueabihf@1.2.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-linux-arm-gnueabihf@1.2.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-linux-arm64-gnu@1.2.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-linux-arm64-gnu@1.2.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-linux-arm64-musl@1.2.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-linux-arm64-musl@1.2.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-linux-riscv64-gnu@1.2.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-linux-riscv64-gnu@1.2.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-linux-x64-gnu@1.2.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-linux-x64-gnu@1.2.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-linux-x64-musl@1.2.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-linux-x64-musl@1.2.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-win32-arm64-msvc@1.2.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-win32-arm64-msvc@1.2.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-win32-x64-msvc@1.2.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|@napi-rs/canvas-win32-x64-msvc@1.2.1",
+      "dependsOn": []
     },
     {
       "ref": "openlidarviewer@0.7.3-alpha.1|@types/node@25.9.8",
@@ -2204,16 +2314,23 @@
       ]
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|flatbuffers@25.9.23"
+      "ref": "openlidarviewer@0.7.3-alpha.1|flatbuffers@25.9.23",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|json-with-bigint@3.5.12"
+      "ref": "openlidarviewer@0.7.3-alpha.1|json-with-bigint@3.5.12",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|tslib@2.8.1"
+      "ref": "openlidarviewer@0.7.3-alpha.1|tslib@2.8.1",
+      "dependsOn": []
     },
     {
-      "ref": "openlidarviewer@0.7.3-alpha.1|undici-types@7.24.6"
+      "ref": "openlidarviewer@0.7.3-alpha.1|undici-types@7.24.6",
+      "dependsOn": []
+    },
+    {
+      "ref": "openlidarviewer@0.7.3-alpha.1|@loaders.gl/draco@4.5.5|draco3d@1.5.7"
     }
   ]
 }
