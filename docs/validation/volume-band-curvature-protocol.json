@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 1,
+  "label": "volume-band-curvature-protocol",
+  "frozenAt": "2026-12-18",
+  "baseCommit": "b484b6779",
+  "subject": "The volume and the sigma band that stockpileVolume (src/render/measure/stockpileVolume.ts) reports on the fill volume, with an explicit base (base mode 'explicit', z = 0), after a discretisation term for surface curvature inside a grid cell is added to olv.volume.stockpile-area-grid.",
+  "question": "Over curved surfaces at several curvatures and cell sizes, and over the plane, heavy-tailed noise and density-step scenarios of the earlier protocol's types, does the reported +/-1 sigma band contain the true fill volume in the nominal share of noise realisations, with a volume error that stays small against the band?",
+  "earlierProtocol": "docs/validation/volume-band-coverage-protocol.json (its held-out scenes are seen and serve as development scenes here)",
+  "nominalCoverage": 0.6826894921370859,
+  "trialRule": "A trial is covered when the result carries no withheldReason and |volume - truthM3| <= sigma. A withheld result counts as not covered and is reported.",
+  "volumeMayChange": true,
+  "volumeNote": "The curvature term may move the volume itself (a bias correction of each cell height), so the volume error is bounded below as well as the coverage.",
+  "developmentSet": {
+    "description": "The only scenes used to derive, check and change the term: the M3 slab of tests/reproPack.test.ts, the four held-out scenes of the earlier protocol (now seen), and development scenes built with the earlier protocol's LCG at seeds 3000000 and up. None of them uses the generator or seeds below.",
+    "evidence": "Development results are not evidence for the claim."
+  },
+  "heldOutSet": {
+    "description": "Run once, after the model change is committed. No change to the volume or band model may follow from its result.",
+    "generator": {
+      "prng": "mulberry32: a = seed | 0; next(): a = (a + 0x6D2B79F5) | 0; t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296.",
+      "gauss": "Box-Muller: u = max(1e-12, next()); v = next(); return sqrt(-2 ln u) * cos(2 pi v).",
+      "laplace": "u = next() - 0.5; return -b * sign(u) * ln(max(1e-12, 1 - 2|u|)).",
+      "positions": "Float32Array of interleaved x, y, z, in the draw order stated per scenario; for each point x is drawn, then y, then the noise.",
+      "call": "stockpileVolume({ polygon, positions, base: { mode: 'explicit', z: 0 } }), polygon vertices as [x, y, 0].",
+      "regularPolygon": "regular n-gon of circumradius R centred on (0, 0), vertex k at angle start + 360 k / n degrees.",
+      "polygonMoments": "for a regular n-gon of circumradius R: area A = (n / 2) R^2 sin(2 pi / n), polar moment J = (n R^4 / 12) sin(2 pi / n) (2 + cos(2 pi / n))."
+    },
+    "trialsPerScenario": 200,
+    "seeds": "seedBase + t, t = 0..199",
+    "scenarios": [
+      {
+        "id": "ho2-paraboloid-fine",
+        "kind": "curved, dense",
+        "seedBase": 2110000,
+        "footprint": "regular 24-gon, R = 6, start 0",
+        "surface": "z = 0.3 + 3 (1 - r^2 / 36) for r <= 6, 0.3 beyond (curvature -1/6 per m on each axis)",
+        "points": "2304 uniform on [-6,6] x [-6,6] (16 per m^2 of the box): x = -6 + 12 next(), y = -6 + 12 next(), z = surface + 0.03 gauss()",
+        "noise": "Gaussian, sigma 0.03 m",
+        "derivedCellM": "about 0.63",
+        "truthM3": "0.3 A + 3 (A - J / 36), n = 24, R = 6"
+      },
+      {
+        "id": "ho2-paraboloid-coarse",
+        "kind": "curved, sparse",
+        "seedBase": 2120000,
+        "footprint": "regular 16-gon, R = 5, start 0",
+        "surface": "z = 0.5 + 4 (1 - r^2 / 25) for r <= 5, 0.5 beyond (curvature -0.32 per m on each axis)",
+        "points": "400 uniform on [-5,5] x [-5,5] (4 per m^2): x = -5 + 10 next(), y = -5 + 10 next(), z = surface + 0.05 gauss()",
+        "noise": "Gaussian, sigma 0.05 m",
+        "derivedCellM": "about 1.25",
+        "truthM3": "0.5 A + 4 (A - J / 25), n = 16, R = 5"
+      },
+      {
+        "id": "ho2-elliptic-bowl-rotated",
+        "kind": "curved upward, anisotropic, axes at 30 degrees to the grid",
+        "seedBase": 2130000,
+        "footprint": "rectangle [-6,6] x [-4,4]",
+        "surface": "z = 0.4 + 0.02 u^2 + 0.05 v^2, u = x cos 30 + y sin 30, v = -x sin 30 + y cos 30 (degrees)",
+        "points": "864 uniform on the rectangle (9 per m^2): x = -6 + 12 next(), y = -4 + 8 next(), z = surface + 0.04 gauss()",
+        "noise": "Gaussian, sigma 0.04 m",
+        "derivedCellM": "about 0.83",
+        "truthM3": "0.4 * 96 + 0.02 * 992 + 0.05 * 672 = 91.84 (integral of u^2 is 0.75 * 1152 + 0.25 * 512, of v^2 is 0.25 * 1152 + 0.75 * 512)"
+      },
+      {
+        "id": "ho2-gaussian-mound",
+        "kind": "curved, curvature changes sign (cap and toe), not quadratic",
+        "seedBase": 2140000,
+        "footprint": "square [-8,8] x [-8,8]",
+        "surface": "z = 0.2 + 2.5 exp(-r^2 / 12.5)",
+        "points": "1536 uniform on the square (6 per m^2): x = -8 + 16 next(), y = -8 + 16 next(), z = surface + 0.05 gauss()",
+        "noise": "Gaussian, sigma 0.05 m",
+        "derivedCellM": "about 1.02",
+        "truthM3": "0.2 * 256 + 2.5 G^2, G = integral of exp(-x^2 / 12.5) for x from -8 to 8 (composite Simpson, 20000 intervals)"
+      },
+      {
+        "id": "ho2-ridge-rotated",
+        "kind": "curved along one direction at 20 degrees to the grid",
+        "seedBase": 2150000,
+        "footprint": "square [-6,6] x [-6,6]",
+        "surface": "z = 2.5 - 0.03 w^2, w = x cos 20 + y sin 20 (degrees)",
+        "points": "720 uniform on the square (5 per m^2): x = -6 + 12 next(), y = -6 + 12 next(), z = surface + 0.06 gauss()",
+        "noise": "Gaussian, sigma 0.06 m",
+        "derivedCellM": "about 1.12",
+        "truthM3": "2.5 * 144 - 0.03 * 1728 = 308.16"
+      },
+      {
+        "id": "ho2-saddle",
+        "kind": "curved, opposite curvature on the two axes, zero mean curvature",
+        "seedBase": 2160000,
+        "footprint": "square [-6,6] x [-6,6]",
+        "surface": "z = 1.5 + 0.04 (x^2 - y^2)",
+        "points": "1152 uniform on the square (8 per m^2): x = -6 + 12 next(), y = -6 + 12 next(), z = surface + 0.04 gauss()",
+        "noise": "Gaussian, sigma 0.04 m",
+        "derivedCellM": "about 0.88",
+        "truthM3": "1.5 * 144 = 216"
+      },
+      {
+        "id": "ho2-tilted-plane",
+        "kind": "plane (earlier type)",
+        "seedBase": 2170000,
+        "footprint": "regular hexagon, R = 6, start 0",
+        "surface": "z = 0.8 + 0.05 x + 0.03 y",
+        "points": "1122 uniform on [-6,6] x [-3 sqrt 3, 3 sqrt 3]: x = -6 + 12 next(), y = -3 sqrt 3 + 6 sqrt 3 next(), z = surface + 0.05 gauss()",
+        "noise": "Gaussian, sigma 0.05 m",
+        "derivedCellM": "about 0.83",
+        "truthM3": "0.8 A, n = 6, R = 6 (the linear terms integrate to zero over the centred hexagon)"
+      },
+      {
+        "id": "ho2-heptagon-laplace",
+        "kind": "heavy-tailed noise on a flat top (earlier type)",
+        "seedBase": 2180000,
+        "footprint": "regular heptagon, R = 5, start 90",
+        "surface": "z = 1.2",
+        "points": "jittered grid: for i = 0..28, for j = 0..28: x = -5 + 0.36 i + 0.18 (next() - 0.5), y = -5 + 0.36 j + 0.18 (next() - 0.5), z = 1.2 + laplace(b = 0.04)",
+        "noise": "Laplace, scale b 0.04 m",
+        "derivedCellM": "about 0.87",
+        "truthM3": "1.2 A, n = 7, R = 5"
+      },
+      {
+        "id": "ho2-density-step",
+        "kind": "density step on a flat top (earlier type)",
+        "seedBase": 2190000,
+        "footprint": "square [0,10] x [0,10]",
+        "surface": "z = 0.9",
+        "points": "150 uniform on [0,5] x [0,10] (3 per m^2), then 600 uniform on [5,10] x [0,10] (12 per m^2); each point draws x, y, then z = 0.9 + 0.12 gauss()",
+        "noise": "Gaussian, sigma 0.12 m",
+        "derivedCellM": "about 0.91",
+        "truthM3": "90"
+      }
+    ],
+    "totalTrials": 1800
+  },
+  "acceptance": {
+    "primary": "Pooled covered count over the 1800 held-out trials inside the exact two-sided 95% binomial acceptance region for p = 0.6827 and n = 1800: 1190 to 1267 (0.661 to 0.704).",
+    "perScenario": "Each scenario's covered count inside the exact two-sided binomial acceptance region at level 1 - 0.05 / 9 for p = 0.6827 and n = 200: 118 to 154 (0.590 to 0.770).",
+    "volumeError": "Each scenario's mean volume error |mean(volume - truthM3)| at most 0.25 times its RMS sigma. A normal error offset by 0.25 sigma lowers the coverage of a +/-1 sigma band from 0.683 to 0.668; the standard error of the mean over 200 trials is about 0.07 sigma.",
+    "regions": "Equal-tailed: the lowest counts whose total probability is at most alpha / 2 are cut, and the same for the highest counts.",
+    "pass": "The primary, every per-scenario and every volume-error condition hold.",
+    "falseFailRate": "About 10% for a calibrated, unbiased band (5% primary, at most 5% across the nine per-scenario tests; the volume-error bound adds a negligible share).",
+    "developmentTarget": "On the earlier protocol's paraboloid mound (seen), the covered count inside 184 to 225 of 300 and the volume error within the bound above; on the M3 slab and the other three earlier scenes, no covered count leaves the earlier ranges. Reaching it is required before the held-out run and is not evidence for the claim."
+  },
+  "claimRule": "Only a pass allows public text to call the band a 68% interval, and then only for the error sources the held-out set exercises: independent height noise and curvature inside a cell, with an explicit base. A fail keeps the word diagnostic and states the measured held-out coverage.",
+  "resultsFile": "docs/validation/volume-band-curvature-results.json"
+}
