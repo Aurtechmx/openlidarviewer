@@ -3,7 +3,8 @@
  *
  * A point list read by position (no header, or a header the reader cannot
  * map) with at least four columns, whose first column is a whole number that
- * counts up by 1 on every row of the file, has that column read as a point id:
+ * starts at 0 or 1 and counts up by 1 on every row of the file, has that
+ * column read as a point id:
  * x, y and z come from columns 2 to 4, with a load warning. Any row that
  * breaks the count leaves the whole file read from columns 1 to 3.
  */
@@ -15,7 +16,7 @@ function xyzBuffer(text: string): ArrayBuffer {
   return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength);
 }
 
-const ID_WARNING = 'The first column counts up by 1 on every row, so it was read as a point id; x, y and z come from columns 2 to 4.';
+const ID_WARNING = 'The first column starts at 0 or 1 and counts up by 1 on every row, so it was read as a point id; x, y and z come from columns 2 to 4.';
 
 async function load(text: string) {
   const cloud = await loadXyz(xyzBuffer(text));
@@ -41,8 +42,8 @@ describe('leading point id column', () => {
     expect(warnings).toContain(ID_WARNING);
   });
 
-  it('accepts a count that starts at any whole number, in a CSV', async () => {
-    const { points, warnings } = await load('1500,10.5,20.5,3.5\n1501,11.5,21.5,4.5\n1502,12.5,22.5,5.5\n');
+  it('reads the id in a CSV', async () => {
+    const { points, warnings } = await load('1,10.5,20.5,3.5\n2,11.5,21.5,4.5\n3,12.5,22.5,5.5\n');
     expect(points).toEqual([[10.5, 20.5, 3.5], [11.5, 21.5, 4.5], [12.5, 22.5, 5.5]]);
     expect(warnings).toContain(ID_WARNING);
   });
@@ -61,9 +62,9 @@ describe('leading point id column', () => {
 
   it('reads colour from columns 5 to 7 after an id column', async () => {
     const { cloud, points, warnings } = await load([
-      '7 10.5 20.5 3.5 255 0 10',
-      '8 11.5 21.5 4.5 0 255 20',
-      '9 12.5 22.5 5.5 0 0 255',
+      '1 10.5 20.5 3.5 255 0 10',
+      '2 11.5 21.5 4.5 0 255 20',
+      '3 12.5 22.5 5.5 0 0 255',
     ].join('\n'));
     expect(points[0]).toEqual([10.5, 20.5, 3.5]);
     expect(Array.from(cloud.colors!.slice(0, 9))).toEqual([255, 0, 10, 0, 255, 20, 0, 0, 255]);

@@ -18,6 +18,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Create review package, on the Export tab or in the command palette, writes an `.olvreview` file: a ZIP with a `review.json` manifest listing every file with its type, size and SHA-256.
 - Choose the findings to include and the saved view each one opens: an existing saved view, or a new one from the finding's own camera and the current display settings.
 - The saved session is always included. Add the scan report (PDF), a picture of the current view and, if ticked, the scan files.
+- The packaged session keeps only the saved views that the ticked findings open; Include the other saved views keeps them all. It carries all measurements, layer and scan file names, and the camera and display settings, as the dialog states. The preview names the saved views left out.
 - Each finding carries its note, its scan and, when linked to a measurement, the figure, 1σ and caveats as the author's viewer stated them.
 - The package opens in the review panel before it is saved, with anything left out listed with the reason. Download package saves it as shown.
 - Open review package, on the Export tab or in the command palette, or drop an `.olvreview` file on the viewer. The review panel shows the report, findings and comparison before any scan is opened, and never changes the package.
@@ -49,6 +50,8 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - It lists gain, loss and net above the level of detection, the net over every comparable cell with no threshold, and the largest gain and loss.
 - A change map PNG, north up, shows change in steps of the level of detection. A cell is coloured as gain or loss only when the comparison counts it above the level of detection. The difference raster is included when the quantities are stated. A grid in degrees, or in an unknown horizontal unit, states no cell size in metres.
 - Uncertainty reads Unquantified, with the missing terms named, unless every term of the level of detection is known.
+- Compare elevation run with a Keep-inside clip box on states the median, NMAD and mean difference over the cells in the box, ground marked stable, and says when the median is beyond the level of detection. The check subtracts nothing and gives no figures below 30 cells; the result, the difference metadata and the package carry it.
+- Compare elevation states the UTC days each scan was recorded, from its Adjusted Standard GPS time, and warns when the Before scan was recorded after the After scan. Nothing is swapped and no figure changes; a scan with GPS week time or no GPS time is not checked, with the reason.
 
 ### Ground points export
 
@@ -79,7 +82,8 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 
 ## Changes you may notice
 
-- On a projected CRS with a projection definition in OLV, the Measurements distance bearing states true north at the segment, as in "042° grid · true N 1.29° W of grid", in the panel, the labels and the scan report.
+- On a projected CRS with a projection definition in OLV, the Measurements distance bearing gives the bearing from true north and where true north lies at the segment, as in "042° grid · 043° true · true N 1.29° W of grid", in the panel, the labels and the scan report.
+- The north face of the view cube (its tooltip), the Sun from control under Sun shading and the Relief (hillshade) tile state where true north lies from grid north at the scan centre, as in "True north is 1.29° west of grid north at the scan centre." A geographic, local or unknown CRS, a Y-up scan or a CRS with no projection definition in OLV gets the reason in place of a figure.
 - The contour SVG and PNG print the angle of true north from grid north under the Grid N arrow, as in "true N 1.29° W of grid", on a placed map in a projected CRS with a projection definition in OLV.
 - The export language picker lists Spanish (Mexico), Portuguese (Brazil), French and German by their own names.
 - The public dataset catalogue adds "Ljubljana: GURS CLSS (2023)", Ljubljana's city centre, beside "Slovenia, wooded valley: GURS CLSS (2023)".
@@ -150,22 +154,25 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - A scan reduced to voxel centroids for display keeps its Withheld flags. Terrain analysis, profiles, elevation comparison, feature extraction and Compare ground methods leave its Withheld centroids out and count them, and a LAS written from the reduced view carries the flags. Terrain analysis reads the original file's records when it can.
 - Polygon and lasso volumes on a scan reduced to voxel centroids leave out its noise (class 7 or 18) and Withheld centroids and count them. A volume saved on such a scan by an earlier version says when restored that it was measured without either exclusion.
 - On a scan in US survey feet, the object panel, the space report and the floor plan print US survey feet beside metres, and the report's units line names the US survey foot.
-- A point list with no usable header and four or more columns reads a first column that counts up by 1 on every row as a point id, with x, y and z from columns 2 to 4 and a load warning.
+- A point list with no usable header and four or more columns reads a first column that starts at 0 or 1 and counts up by 1 on every row as a point id, with x, y and z from columns 2 to 4 and a load warning.
 - The Scan QA report on a streamed scan includes the Scan quality section, built from what the source declares, with the loaded and declared point counts.
 - Scan QA report: on a streamed COPC, LAS or LAZ scan the classification line states derived, cleared, hand-edited or unknown-origin codes from the file's OpenLiDARViewer declaration, with the same wording as a scan opened whole.
 - Flow Pulse and Terrain Access run on the page in short steps with Cancel when no background worker is available, and give the same results as a background run.
 - A full-resolution crop of a streamed COPC states how its classification codes arose (derived, cleared, edited by hand, or the producer's) in LAS, CSV and XYZ exports, as an export of the whole file does.
 - An image layer in another CRS from the scan is reprojected onto the scan's CRS with nearest-neighbour resampling, which moves each pixel by up to half a pixel. A pair that needs a datum transformation OLV does not carry is refused with the reason.
+- Between GDA94 and GDA2020 an image layer is reprojected by EPSG:8048, the conformal 7-parameter Helmert with a stated accuracy of 0.01 m, without the distortion model. The layer info names the transformation.
 - Up to four GeoTIFF image layers are shown at once, each with its own row in the Layers section. The last one opened is drawn on top, the rows are listed top first, and with several layers each row says its place. A fifth image, or one that would take the layers over 67,108,864 decoded pixels, is refused with the reason. A review package carries every image layer, in draw order.
 - Measurement snapping leaves Withheld points out: a snap lands on the nearest point that is not Withheld or finds no target, and a Withheld point does not count toward a measurement's support grade. Overlap points stay snappable.
+- A measurement point, placed or dragged, never lands on a Withheld point in any snap mode. When the point under the cursor is Withheld and no snap target is found, the pick takes the nearest point under the cursor that is not Withheld; where there is none, no point is placed or moved and the hint says the points there are Withheld.
 - Observatory counts no-return cells from structured E57 and PTX grids as fired directions with no return. E57 records with invalid state 1 (direction only) are read as no return. The panel states how many came from the file, or that the file has none.
 - The health check's Duplicate Points and Stray Outliers rows and the Process Studio spacing probe leave Withheld points out and state how many they left out. The spacing probe scales its density correction to the kept count; when only a sample is loaded, it estimates that count from the share of loaded points kept.
-- Measurement GeoJSON and KML write a distance, polyline or profile line that crosses the 180° meridian as a MultiLineString (in KML, a MultiGeometry) split at ±180°, by the same rule as the contour GeoJSON, and an area or volume that crosses it as a MultiPolygon (in KML, a MultiGeometry of Polygons). The vertices at 180° are interpolated; the measured values are unchanged. An area whose boundary encircles a pole is written with no geometry and a reason.
+- Measurement GeoJSON and KML write a distance, polyline or profile line that crosses the 180° meridian as a MultiLineString (in KML, a MultiGeometry) split at ±180°, by the same rule as the contour GeoJSON, and an area or volume that crosses it as a MultiPolygon (in KML, a MultiGeometry of Polygons). The vertices at 180° are interpolated; the measured values are unchanged.
+- Measurement GeoJSON and KML write an area or volume whose boundary encircles a pole as a polygon that covers the pole: cut at the 180° meridian and closed along ±180° and latitude 90° (or -90°). Its `geometry_note` says those edges are added and are not a measured boundary; the measured values are unchanged. A boundary round a pole that reaches the equator, or winds round a pole more than once, is written with no geometry and a reason.
 - Use scan minimum, for the reference plane, takes the lowest loaded point after leaving out noise (class 7 or 18) and Withheld points, and says how many it left out. When every loaded point is noise or Withheld, or the scan is streamed, it sets no elevation and says why.
 
 ## Known limits
 
-- A GeoTIFF is placed over the scan only in the scan's own projected CRS; images are not reprojected.
+- A GeoTIFF is not reprojected when either CRS has no definition in OLV, or when it needs a datum transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011), GDA94 against WGS 84 or any datum other than GDA2020).
 - GeoTIFFs with old-style JPEG, LERC or ZSTD compression, JPEG in RGB colour, or with samples other than 8-bit or 16-bit integers or 32-bit floating point, are refused with the reason.
 - A review package is limited to 4 GiB; leave the scans out and send them separately for larger work.
 - Attachment bytes are not stored in a session file; a reopened session lists them as not held.

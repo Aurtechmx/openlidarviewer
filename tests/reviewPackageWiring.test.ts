@@ -628,7 +628,7 @@ const stableIds = (id: string): string | null => ({ v1: 'L1', v2: 'L2', s9: 'S9'
 function choices(over: Partial<ReviewPackageChoices> = {}): ReviewPackageChoices {
   return {
     title: 'East pier / spring', project: { Site: 'Harbour' }, findings: [{ id: 'a1', choice: { kind: 'snapshot' } }],
-    includeReport: false, includeOverview: false, includeScans: false, includeComparison: false, includeImageLayer: false,
+    includeReport: false, includeOverview: false, includeScans: false, includeOtherViews: false, includeComparison: false, includeImageLayer: false,
     acquired: { before: '2026-03-01', after: null }, ...over,
   };
 }
@@ -663,6 +663,29 @@ describe('making a review package', () => {
     expect(input.comparison).toEqual({ before: { name: 'pier.laz', fileCreated: '2026-03-01' }, after: { name: 'pier-june.laz' } });
     expect(r.busy).toEqual([]);
     expect(downloads).toEqual([]);
+  });
+
+  it('passes the days the comparison read from point times to the date notes', async () => {
+    const json = await sessionJson();
+    const base = held();
+    const timed: HeldDifference = {
+      ...base,
+      comparison: {
+        ...base.comparison!,
+        acquisitionOrder: {
+          status: 'not-checked',
+          before: { ok: true, span: { firstDay: '2026-02-27', lastDay: '2026-02-28', medianS: 1.4e9, loadedOnly: false } },
+          after: { ok: false, gap: 'week' },
+        },
+      },
+    };
+    const r = recorder({ sessionJson: async () => json, stableIdFor: stableIds, heldComparison: () => timed }, makerViewer());
+    await createReviewPackage(r.shell);
+    const input = dialog.inputs[0] as ReviewPackageDialogInput;
+    expect(input.comparison).toEqual({
+      before: { name: 'pier.laz', fileCreated: '2026-03-01', recorded: { days: '2026-02-27 to 2026-02-28', loadedOnly: false } },
+      after: { name: 'pier-june.laz' },
+    });
   });
 
   it('says a local scan without a whole-file SHA-256 cannot be included', async () => {

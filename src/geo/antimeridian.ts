@@ -73,7 +73,8 @@ export function unwrapLongitudes(line: readonly LonLatZ[]): LonLatZ[] {
 /**
  * A ring's longitudes made continuous (see {@link unwrapLongitudes}), or null
  * when the closing edge does not return to the first longitude (the ring
- * encircles a pole) or the ring spans 360° of longitude or more.
+ * encircles a pole, see {@link splitPolarRing}) or the ring spans 360° of
+ * longitude or more.
  */
 export function unwrapRing(ring: readonly LonLatZ[]): LonLatZ[] | null {
   const u = unwrapLongitudes(ring);
@@ -141,6 +142,146 @@ export function splitRingAtAntimeridian(ring: readonly LonLatZ[]): LonLatZ[][] {
       } while (!nodes[i].cross);
       part.push(shift(nodes[i].q, east));
       c = pair.get(i) as number;
+    } while (c !== s);
+    parts.push(part);
+  }
+  return parts;
+}
+
+/** The North Pole (1) or the South Pole (-1). */
+export type Pole = 1 | -1;
+
+/**
+ * How many times a ring winds round the Earth's axis: the sum of its steps in
+ * longitude, the closing step included, each taken the short way, in whole
+ * turns of 360°. 0 for a ring that encircles no pole, 1 for a ring that runs
+ * once round eastward, -1 westward.
+ */
+export function ringTurns(ring: readonly LonLatZ[]): number {
+  if (ring.length === 0) return 0;
+  const u = unwrapLongitudes([...ring, ring[0]]);
+  return Math.round((u[u.length - 1][0] - u[0][0]) / 360);
+}
+
+/**
+ * The pole a ring that winds once round the Earth's axis encloses: the North
+ * Pole when every vertex is north of the equator, the South Pole when every
+ * vertex is south of it. Null for a ring that does not wind exactly once, or
+ * has a vertex on the equator, on both sides of it, or at a pole.
+ */
+export function enclosedPole(ring: readonly LonLatZ[]): Pole | null {
+  if (Math.abs(ringTurns(ring)) !== 1) return null;
+  if (ring.every((q) => q[1] > 0 && q[1] < 90)) return 1;
+  if (ring.every((q) => q[1] < 0 && q[1] > -90)) return -1;
+  return null;
+}
+
+/**
+ * A ring round `pole` drawn so the pole is on its left: eastward round the
+ * North Pole, westward round the South Pole. That is counterclockwise once it
+ * is closed along the pole. `reversed` is true when the drawn order was turned.
+ */
+export function orientPolarRing(ring: readonly LonLatZ[], pole: Pole): { ring: LonLatZ[]; reversed: boolean } {
+  const reversed = ringTurns(ring) !== pole;
+  return { ring: reversed ? ring.slice().reverse() : ring.slice(), reversed };
+}
+
+/**
+ * A ring oriented round `pole` (see {@link orientPolarRing}) repeated
+ * `periods` times in continuous longitude and closed along the pole: one
+ * counterclockwise polygon in the plane, to test the ring for simplicity. It
+ * starts and ends at the vertex nearest the pole, so the edges up to the pole
+ * meet the ring at that vertex alone. The ring is simple on the sphere when
+ * this polygon is simple for three periods.
+ */
+export function polarRingClosed(ring: readonly LonLatZ[], pole: Pole, periods = 3): LonLatZ[] {
+  let s = 0;
+  ring.forEach((q, i) => { if (q[1] * pole > ring[s][1] * pole) s = i; });
+  const rotated = [...ring.slice(s), ...ring.slice(0, s)];
+  const u = unwrapLongitudes([...Array.from({ length: periods }, () => rotated).flat(), rotated[0]]);
+  const first = u[0];
+  const last = u[u.length - 1];
+  return [...u, [last[0], 90 * pole, last[2]], [first[0], 90 * pole, first[2]]];
+}
+
+/**
+ * Split a simple ring oriented round `pole` (see {@link orientPolarRing}) into
+ * counterclockwise polygons wrapped into -180 to 180 that cover the side
+ * holding the pole. Where the ring crosses the 180° meridian a vertex is
+ * interpolated there, as {@link splitRingAtAntimeridian} does, and a part
+ * runs along the meridian between the stretches of the ring. The part that
+ * holds the pole is closed along +180°, along latitude 90° (or -90°) and down
+ * -180° (or up +180°). Those added edges are not part of the ring. Parts are
+ * open and may hold repeated vertices at the meridian. Null when the ring's
+ * crossings do not pair up as a simple ring's do.
+ *
+ * Along +180° a part runs north and along -180° south, as a counterclockwise
+ * boundary does at the east and west edges of the -180 to 180 strip. A vertex
+ * on the meridian counts as just west of it.
+ */
+export function splitPolarRing(ring: readonly LonLatZ[], pole: Pole): LonLatZ[][] | null {
+  // Wrapped into (-180, 180]: a vertex on the meridian sits at +180.
+  const wrap = (lon: number): number => lon - 360 * Math.ceil((lon - 180) / 360);
+  type Node = { q: LonLatZ; side: number; exit: boolean; tie: number };
+  const nodes: Node[] = [];
+  ring.forEach((a, i) => {
+    const b = ring[(i + 1) % ring.length];
+    const ax = wrap(a[0]);
+    nodes.push({ q: [ax, a[1], a[2]], side: 0, exit: false, tie: 0 });
+    let d = b[0] - a[0];
+    while (d > 180) d -= 360;
+    while (d < -180) d += 360;
+    const bx = ax + d;
+    if (bx <= 180 && bx > -180) return;
+    const edge = bx > 180 ? 180 : -180;
+    const t = (edge - ax) / d;
+    const lat = a[1] + t * (b[1] - a[1]);
+    const z = a[2] + t * (b[2] - a[2]);
+    // Crossings at one vertex on the meridian sort as they would with the
+    // vertex just west of it: by the slope of the edge, west end to east end.
+    const tie = (b[1] - a[1]) / d;
+    nodes.push({ q: [edge, lat, z], side: edge, exit: true, tie });
+    nodes.push({ q: [-edge, lat, z], side: -edge, exit: false, tie });
+  });
+  const key = (x: Node, y: Node): number => x.q[1] - y.q[1] || x.tie - y.tie;
+  const onSide = (side: number): number[] => nodes.map((_, i) => i).filter((i) => nodes[i].side === side);
+  // From an exit, along the meridian to the next node, through the pole if none.
+  const walk = (i: number, part: LonLatZ[]): number | null => {
+    const e = nodes[i];
+    const north = e.side === 180;
+    const ahead = onSide(e.side).filter((j) => (north ? key(nodes[j], e) > 0 : key(nodes[j], e) < 0));
+    let next: number | undefined;
+    if (ahead.length > 0) {
+      next = ahead.reduce((a, b) => ((north ? key(nodes[b], nodes[a]) < 0 : key(nodes[b], nodes[a]) > 0) ? b : a), ahead[0]);
+    } else {
+      if (pole !== (north ? 1 : -1)) return null;
+      part.push([e.side, 90 * pole, e.q[2]], [-e.side, 90 * pole, e.q[2]]);
+      const other = onSide(-e.side);
+      if (other.length === 0) return null;
+      next = other.reduce((a, b) => ((north ? key(nodes[b], nodes[a]) > 0 : key(nodes[b], nodes[a]) < 0) ? b : a), other[0]);
+    }
+    return nodes[next].exit ? null : next;
+  };
+  const entries = nodes.map((_, i) => i).filter((i) => nodes[i].side !== 0 && !nodes[i].exit);
+  if (entries.length === 0) return null;
+  const done = new Set<number>();
+  const parts: LonLatZ[][] = [];
+  for (const s of entries) {
+    if (done.has(s)) continue;
+    const part: LonLatZ[] = [];
+    let c = s;
+    do {
+      if (done.has(c)) return null;
+      done.add(c);
+      let i = c;
+      while (!nodes[i].exit) {
+        part.push(nodes[i].q);
+        i = (i + 1) % nodes.length;
+      }
+      part.push(nodes[i].q);
+      const next = walk(i, part);
+      if (next === null) return null;
+      c = next;
     } while (c !== s);
     parts.push(part);
   }

@@ -73,7 +73,7 @@
       "@type": "SoftwareApplication",
       "identifier": "@fontsource/jetbrains-mono",
       "name": "@fontsource/jetbrains-mono",
-      "version": "^5.3.0",
+      "version": "^5.3.1",
       "provider": {
         "@type": "Organization",
         "name": "npm",
@@ -145,7 +145,7 @@
       "@type": "SoftwareApplication",
       "identifier": "draco3d",
       "name": "draco3d",
-      "version": "1.5.7",
+      "version": "1.5.9",
       "provider": {
         "@type": "Organization",
         "name": "npm",

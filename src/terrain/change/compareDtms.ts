@@ -610,7 +610,7 @@ export function summarizeChange(comparison: EpochComparison, ctx: ChangeSummaryC
   }
   lines.push(
     `${(s.significantFraction * 100).toFixed(1)}% of comparable cells changed beyond the ` +
-      `detection floor of ${comparison.levelOfDetectionM} m ` +
+      `detection floor of ${comparison.levelOfDetectionM.toFixed(3)} m ` +
       `(${s.gained} gained, ${s.lost} lost, ${s.unchanged} unchanged).${incompleteTag}`,
     `Largest gain ${s.maxGainM.toFixed(2)} m, largest loss ${s.maxLossM.toFixed(2)} m; ` +
       `mean |Δ| ${s.meanAbsChangeM.toFixed(2)} m over ${s.comparable} comparable cells.`,

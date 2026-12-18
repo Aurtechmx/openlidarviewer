@@ -14,6 +14,7 @@ import { chunkFailureText, classifyLoadError } from './staleChunkReload';
 import { distinctPrefixLength, fileBase, sha256Hex } from './comparePair';
 import { MAX_ENTRY_NAME_BYTES, safeEntryName } from '../export/safeText';
 import { epochUnitMismatchLines, prepareEpochFrames } from './epochFramePrep';
+import type { StableClip } from '../terrain/change/stableGround';
 
 export { compareSuggestionAllowed } from './epochFramePrep';
 import {
@@ -151,7 +152,14 @@ export function refreshCompareRefusal(): void {
 
 export interface CompareRunDeps {
   readonly inspector: Inspector;
-  readonly viewer: { clouds(): string[]; getCloud(id: string): PointCloud | undefined };
+  readonly viewer: {
+    clouds(): string[];
+    getCloud(id: string): PointCloud | undefined;
+    /** The clip box: a Keep-inside box marks ground the user calls stable, for the stable-ground check. */
+    getClip?(): StableClip | null;
+    /** A layer's offset into the shared project frame (the clip box's frame), or null when unplaced. */
+    layerProjectOffset?(id: string): readonly [number, number, number] | null;
+  };
   readonly crsService: CrsService;
   readonly digestOf?: CompareDigestOf;
 }
@@ -175,11 +183,17 @@ export function compareLoadedLayers({ inspector, viewer, crsService, digestOf }:
   inspector.setCompareResult(['Comparing elevations… running ground filters.']);
   inspector.setDifferenceAvailable(false);
   inspector.compareDifference.begin(ids, a, b);
+  // The clip box as the run starts: a Keep-inside box marks the stable ground
+  // the diagnostic offset check reads. The box is in the project frame; the
+  // before epoch's source origin less its project offset returns it to world.
+  const clip = viewer.getClip?.() ?? null;
+  const offset = viewer.layerProjectOffset?.(ids[0]) ?? [0, 0, 0];
+  const projectToWorld = [0, 1, 2].map((k) => a.sourceOrigin[k] - offset[k]) as [number, number, number];
   // The digests hash in a worker while the ground filters run.
   const naming = resolveCompareNames(a, b, digestOf);
   void (async () => {
     try { // the load is inside, so a failed chunk replaces the working line; a frame's yield lets that line paint before the synchronous compute
-      const [{ withheldEpochs }, { summarizeAlignment, buildRegistrationArtifact, summarizeRegistration }, { summarizeChange }, { packageChangeRaster, ChangeRasterRefusal }, { runEpochComparison }] =
+      const [{ withheldEpochs }, { summarizeAlignment, buildRegistrationArtifact, summarizeRegistration }, { summarizeChange }, { packageChangeRaster, ChangeRasterRefusal }, { runEpochComparison, stableAreaFromClip, stableGroundLines, acquisitionOrder, acquisitionOrderLines }] =
         await Promise.all([loadCompareEpochs(), loadAlignEpochs(), loadCompareDtms(), loadChangeRaster(), loadEpochComparison()]);
       await new Promise((resolve) => setTimeout(resolve, 16));
       if (!current()) return;
@@ -192,17 +206,20 @@ export function compareLoadedLayers({ inspector, viewer, crsService, digestOf }:
         return;
       }
       // The sequence lives in terrain/change/epochComparison.ts, which the tests run too. Z keeps its OWN declared scale.
-      const run = runEpochComparison({ beforeCloud, afterCloud, span, frames, verticalUnitToMetres: ctxA.verticalUnitToMetres, verticalUnitKnown: verticalMetresPerUnit(ctxA, 'horizontal-when-known') !== undefined });
+      const run = runEpochComparison({ beforeCloud, afterCloud, span, frames, verticalUnitToMetres: ctxA.verticalUnitToMetres, verticalUnitKnown: verticalMetresPerUnit(ctxA, 'horizontal-when-known') !== undefined, stableArea: stableAreaFromClip(clip, projectToWorld) });
       if (!run.ok) {
         inspector.setCompareResult([...lines, 'Could not compare: a layer has no ground points.']);
         return;
       }
       const { alignment, dtms, cmp } = run;
+      const stableGround = run.stableGround;
       const names = await naming;
       // A layer removed, replaced or re-chosen while the hashes ran drops the run.
       if (!current()) return;
       const header = `${names.before.label} (before) → ${names.after.label} (after)`;
-      const resultLines = [header, summarizeAlignment(alignment), summarizeRegistration(buildRegistrationArtifact(alignment, { targetId: ids[0], targetName: a.name, sourceId: ids[1], sourceName: b.name }, Date.now())), ...lines, ...summarizeChange(cmp, { registrationSigmaM: 0, horizontalUnitToMetres: frames.horizontalUnitToMetres })];
+      // When each scan was recorded, from its point times: a pair picked the wrong way round is named, never swapped.
+      const order = acquisitionOrder(a, b);
+      const resultLines = [header, ...acquisitionOrderLines(order), summarizeAlignment(alignment), summarizeRegistration(buildRegistrationArtifact(alignment, { targetId: ids[0], targetName: a.name, sourceId: ids[1], sourceName: b.name }, Date.now())), ...lines, ...summarizeChange(cmp, { registrationSigmaM: 0, horizontalUnitToMetres: frames.horizontalUnitToMetres }), ...(stableGround ? stableGroundLines(stableGround) : [])];
       inspector.setCompareResult(resultLines);
       // A georeferenced .asc of the signed difference, origin at the world-frame
       // corner. Cell values are converted from metres to the source linear unit so
@@ -221,7 +238,7 @@ export function compareLoadedLayers({ inspector, viewer, crsService, digestOf }:
       const crsOf = (c: PointCloud) => resolveLayerCrs(crsService, c), rasterCrs = crsOf(a);
       const grid = { diff: ascDiff, ncols: dtms.cols, nrows: dtms.rows, cellSizeM: dtms.cellSizeM, xllCorner: dtms.before.originH1, yllCorner: dtms.before.originH2 };
       try {
-        inspector.compareDifference.hold({ comparison: { cmp, horizontalUnitToMetres: gridUnitToMetres, resultLines }, stem: `${names.before.stem}-to-${names.after.stem}-difference`, ...packageChangeRaster(grid, { crs: rasterCrs, afterCrs: crsOf(b), valueUnit: gridUnitToMetres === 1 ? 'metre' : rasterCrs.linearUnit, beforeScan: names.before.metadata, afterScan: names.after.metadata, beforePoints, afterPoints, levelOfDetection: cmp.levelOfDetection }) });
+        inspector.compareDifference.hold({ comparison: { cmp, horizontalUnitToMetres: gridUnitToMetres, resultLines, acquisitionOrder: order, ...(stableGround ? { stableGround } : {}) }, stem: `${names.before.stem}-to-${names.after.stem}-difference`, ...packageChangeRaster(grid, { crs: rasterCrs, afterCrs: crsOf(b), valueUnit: gridUnitToMetres === 1 ? 'metre' : rasterCrs.linearUnit, beforeScan: names.before.metadata, afterScan: names.after.metadata, beforePoints, afterPoints, levelOfDetection: cmp.levelOfDetection, acquisitionOrder: order, ...(stableGround ? { stableGround: { check: stableGround, valueUnitToMetres: gridUnitToMetres } } : {}) }) });
       } catch (err) {
         if (!(err instanceof ChangeRasterRefusal)) throw err;
         inspector.setDifferenceAvailable(false); inspector.setCompareResult([...resultLines, err.message]); return;

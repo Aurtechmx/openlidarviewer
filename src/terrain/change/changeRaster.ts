@@ -31,6 +31,8 @@ import { wktForEpsg } from '../../io/epsgWkt';
 import { linearUnitLabel, rasterHorizontalWkt, type CrsLinearUnit } from '../../io/crs';
 import type { EpochPointCounts } from './compareEpochs';
 import type { LevelOfDetection } from './propagatedLod';
+import { stableGroundLines, type StableArea, type StableGroundCheck } from './stableGround';
+import { acquisitionOrderMetadata, type AcquisitionOrder } from './acquisitionOrder';
 
 export interface ChangeRasterInput {
   /** Signed difference per cell, row-major, south row first; NaN = incomparable. */
@@ -158,6 +160,14 @@ export interface ChangeRasterSidecarInput {
   readonly afterPoints?: EpochPointCounts;
   /** The change threshold the comparison applied. */
   readonly levelOfDetection?: LevelOfDetection;
+  /**
+   * The diagnostic stable-ground check, when the run had a stable area. Its
+   * figures are written in the cell value unit (`valueUnitToMetres` metres
+   * each), with the unit label `valueUnit`.
+   */
+  readonly stableGround?: { readonly check: StableGroundCheck; readonly valueUnitToMetres: number };
+  /** Each scan's recording dates from its point times, and whether Before was recorded first. */
+  readonly acquisitionOrder?: AcquisitionOrder;
 }
 
 /** One epoch's point counts as a metadata line. */
@@ -173,6 +183,19 @@ export function levelOfDetectionText(lod: LevelOfDetection): string {
   const lower = lod.knownComponentM === null ? 'none (no uncertainty term known)' : m(lod.knownComponentM);
   const missing = lod.missing.length === 0 ? 'none' : lod.missing.join(', ');
   return `applied threshold ${m(lod.valueM)} (${lod.basis}${lod.floorApplied ? ', default floor' : ''}); lower bound from the known terms ${lower}; missing terms: ${missing}`;
+}
+
+/** The plan area of a stable-ground check as a metadata line, in source units. */
+export function stableAreaText(a: StableArea): string {
+  return `x ${exact(a.minX)} to ${exact(a.maxX)}, y ${exact(a.minY)} to ${exact(a.maxY)} (plan, scan coordinates)`;
+}
+
+/** The stable-ground check as metadata lines, figures in the cell value unit. */
+function stableGroundMetadata(input: ChangeRasterSidecarInput): string[] {
+  const sg = input.stableGround;
+  if (!sg) return [];
+  const label = input.valueUnit === 'metre' ? 'm' : input.valueUnit;
+  return [`Stable ground area: ${stableAreaText(sg.check.area)}`, ...stableGroundLines(sg.check, { label, metresPerUnit: sg.valueUnitToMetres })];
 }
 
 export interface ChangeRasterSidecars {
@@ -254,6 +277,8 @@ export function changeRasterSidecars(input: ChangeRasterSidecarInput): ChangeRas
     ...(input.beforePoints ? [`Before scan points: ${epochPointsText(input.beforePoints)}`] : []),
     ...(input.afterPoints ? [`After scan points: ${epochPointsText(input.afterPoints)}`] : []),
     ...(input.levelOfDetection ? [`Level of detection: ${levelOfDetectionText(input.levelOfDetection)}`] : []),
+    ...(input.acquisitionOrder ? acquisitionOrderMetadata(input.acquisitionOrder) : []),
+    ...stableGroundMetadata(input),
     '',
   ].join('\n');
   return { prj, metadata };

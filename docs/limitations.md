@@ -50,8 +50,11 @@ kept count; when only a sample is loaded, it estimates that count from the
 share of loaded points kept. Auto-classify and Fill unclassified points leave
 them out of the ground surface and still give them a class. A snap never lands
 on a Withheld point, and a Withheld point does not count toward a measurement's
-support grade. With Snap off, a measurement point lands on the point under the
-cursor, Withheld or not.
+support grade. A measurement point, placed or dragged, never lands on a
+Withheld point in any snap mode. When the point under the cursor is Withheld
+and no snap target is found, the pick takes the nearest point under the cursor
+that is not Withheld; where there is none, nothing is placed or moved and the
+hint says so.
 Overlap points are always kept.
 
 Voxel downsampling keeps noise (class 7 or 18), Withheld and other points of
@@ -103,10 +106,11 @@ cannot hold, needs a reduced copy in any format but LAS 1.4.
 
 A point list that names no columns, or a header the viewer cannot map, is read
 as x, y and z from its first three columns. A leading id column is detected
-only when it is a whole number that counts up by 1 on every row; an id column
-with gaps, or written with a decimal point, is read as x. A real x written as
-whole numbers that step by exactly 1 on every row of a file with four or more
-columns is read as an id, and the load warning says so. A change of column meaning with no header line is not detected.
+only when it is a whole number that starts at 0 or 1 and counts up by 1 on
+every row; an id column with gaps, starting at another value, or written with a
+decimal point, is read as x. A real x written as whole numbers that start at 0
+or 1 and step by exactly 1 on every row of a file with four or more columns is
+read as an id, and the load warning says so. A change of column meaning with no header line is not detected.
 
 A unit in a column name is read only when x, y and z all name metres or US
 survey feet; bare `ft` is refused, since the international and US survey foot
@@ -196,11 +200,18 @@ An image is placed on a Z-up scan in a projected CRS. An image in the scan's
 horizontal CRS is placed as it is. An image in another CRS with an EPSG code OLV
 defines is reprojected onto the scan's CRS with nearest-neighbour resampling,
 which moves each pixel by up to half a pixel, up to 16,777,216 output pixels
-and 8192 pixels a side. It is refused with the reason when it needs a datum
+and 8192 pixels a side. Between GDA94 and GDA2020 it applies EPSG:8048, the
+conformal 7-parameter Helmert with a stated accuracy of 0.01 m, without the
+distortion model. It is refused with the reason when it needs a datum
 transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011),
-GDA94 against GDA2020) or when the transform fails. Up to four image layers are
+GDA94 against WGS 84 or any datum other than GDA2020)
+or when the transform fails. Up to four image layers are
 shown at once, each from an image of at most 33,554,432 pixels and 8192 pixels
-a side, and together they hold at most 67,108,864 decoded pixels.
+a side, and together they hold at most 67,108,864 decoded pixels, reprojected
+copies counted. A layer whose copy reprojected for a new scan CRS would pass
+that is hidden with the reason. A layer opened in the scan's CRS and decoded
+above 8,388,608 pixels is not reprojected when the scan's CRS changes; remove
+it and open it again.
 16-bit and floating-point images are stretched for display only. The image file
 is not stored in a session, and a review package carries it only up to 512 MiB.
 See
@@ -269,13 +280,21 @@ the international foot.
 
 #### Grid north
 
-The compass, hillshade and aspect azimuths, the profile sheet plan strip and the
-contour SVG and PNG arrow are relative to grid north, up to about 3° from true
-north in a standard UTM zone and about 6° in the widened zones. The contour SVG
-and PNG and the profile sheet plan strip print the true-north angle, and the
-Measurements bearing gives true north, only on a projected CRS with a projection
-definition in OLV; a local frame reads "(local axes)" and a geographic CRS shows
-no bearing.
+The compass, hillshade, sun shading and aspect azimuths, the profile sheet plan
+strip and the contour SVG and PNG arrow are relative to grid north, up to about
+3° from true north in a standard UTM zone and about 6° in the widened zones. The
+view cube's north face, the Sun from control and the Relief (hillshade) tile
+state where true north lies from grid north at the scan centre, as in "True
+north is 1.29° west of grid north at the scan centre." The contour SVG and PNG
+and the profile sheet plan strip print the true-north angle, and the
+Measurements bearing gives the bearing from true north beside the grid bearing,
+as in "042° grid · 043° true · true N 1.29° W of grid". All of these need a
+projected CRS with a projection definition in OLV and a Z-up scan; otherwise
+the panels say why no figure is given, a local frame's bearing reads "(local
+axes)" and a geographic CRS shows no bearing. The angle is worked out from the
+projection at that point and agrees with PROJ to 0.001° at UTM zone centres and
+edges, the widened zones 32V and 33X, British National Grid, Lambert-93, NZTM
+and Conus Albers (EPSG:5070 and 6350).
 
 #### Longitude and latitude exports
 
@@ -293,9 +312,13 @@ crosses the 180° meridian into parts at ±180°, with the end points there
 interpolated. An area or volume that crosses it is split into polygons at
 ±180° (a MultiPolygon, or in KML a MultiGeometry of Polygons), with the
 vertices there interpolated along the boundary; the measured area and volume
-are unchanged. An area whose boundary encircles a pole or spans 360° of
-longitude is written with no geometry. A measurement that collapses to one
-position when rounded is also written with no geometry.
+are unchanged. An area whose boundary encircles a pole is cut at 180° and
+closed along ±180° and latitude 90° (or -90°), so it covers the pole; those
+added edges are not measured. An area is written with no geometry when its
+boundary encircles a pole and reaches the equator, winds round a pole more
+than once, or spans 360° of longitude without encircling a pole. A
+measurement that collapses to one position when rounded is also written with
+no geometry.
 
 OLV has no geoid model. The measurement GeoJSON writes 3D positions only for
 WGS 84 ellipsoidal heights in metres (EPSG:4979). The site KML writes absolute
@@ -491,8 +514,28 @@ find a partner within three mean point spacings, or the residual passes 0.75
 spacings. Its residuals are fit statistics, not registration uncertainty, and
 acceptance on noisy relief does not prove the surface constrained it.
 
-No vertical offset between epochs is estimated, so a datum difference or sensor
-bias shows as change everywhere; a non-zero mean over stable ground is bias.
+No vertical offset between epochs is removed, so a datum difference or sensor
+bias shows as change everywhere. A comparison run with a Keep-inside clip box on
+states the median, NMAD (1.4826 x the median absolute deviation) and mean
+difference, after minus before, over the cells in the box that both epochs
+measured. The box marks ground the user calls stable; its height range is not
+used. A median beyond the level of detection is reported as an offset that
+suggests a datum difference or sensor bias. The check is diagnostic: it
+subtracts nothing, does not change the totals, classes, level of detection or
+registration uncertainty, and gives no figures below 30 cells. It reads the
+user's claim of stability; it does not test it.
+
+Compare states the UTC days each scan was recorded, read from its per-point
+GPS time, as the days of the 0.1 % and 99.9 % quantiles of the point times,
+and warns when the Before scan's median time is later than the After scan's.
+It swaps nothing and changes no figure. Only Adjusted Standard GPS Time gives a
+date: GPS Week Time holds no week number, so a scan that stores it, or has no
+GPS time, is not checked and the result says why. Times that are not finite,
+flagged invalid or exactly 0 are skipped, and a scan whose times all lie within
+one week of 0 is read as week time. The LAS header's file creation date is not
+used. GPS time is converted to UTC with the leap-second table through
+2017-01-01. Above 262,144 usable times per scan, the dates and medians come
+from an even sample of them.
 
 The level of detection follows Wheaton et al. (2010) and is a lower bound,
 because registration uncertainty is not measured. Each epoch term is a hold-out
@@ -507,7 +550,9 @@ A review package records the Compare result as run. Per-cell uncertainty reads
 Unquantified unless every level-of-detection term is known. Gain, loss, net,
 comparable area and the difference raster are withheld when the scans are not
 in one confirmed frame and grid, the horizontal unit is unknown or in degrees,
-or no cell is shared. Acquisition dates are the ones the author enters.
+or no cell is shared. Acquisition dates are the ones the author enters; the
+recording dates read from GPS time and the survey order line are packaged
+beside them.
 
 #### Checkpoints
 

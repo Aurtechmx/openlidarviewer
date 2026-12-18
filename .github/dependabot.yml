@@ -37,6 +37,13 @@ updates:
       # ignored, so the release that fixes the peer range is still offered.
       - dependency-name: "@loaders.gl/core"
         versions: ["4.5.1"]
+      # loaders.gl 5 is a major release of the whole set. @loaders.gl/core 5.0
+      # was published before the loaders: gltf, obj, ply and las are still
+      # 4.5.5 and declare a peer dependency on @loaders.gl/core ~4.5.0, so a
+      # grouped bump to 5 cannot install. Major updates of the set are made by
+      # hand once every loader OLV uses has a 5.x release.
+      - dependency-name: "@loaders.gl/*"
+        update-types: ["version-update:semver-major"]
       # @playwright/test 1.64.0 and 1.64.1 ship the same WebKit build. It
       # refuses the built-in stylesheet of every <select> under a style-src
       # without 'unsafe-inline', and it stalls camera moves, view button clicks

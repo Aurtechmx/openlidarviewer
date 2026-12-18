@@ -255,6 +255,8 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
       el('ul', {}, lines.filter((l): l is string => l !== null).map((l) => el('li', { text: l }))),
       el('p', { text: c.uncertainty.status === 'quantified' ? `Per-cell uncertainty: ${fmt(c.uncertainty.cellSigmaM, 3)} m (1σ).` : `Uncertainty: Unquantified${c.uncertainty.missingTerms.length > 0 ? ` (missing ${c.uncertainty.missingTerms.join(', ')})` : ''}.` }),
       c.coregistered ? null : el('p', { text: 'The scans were not co-registered before the comparison.' }),
+      ...(c.surveyOrder?.lines ?? []).map((l) => el('p', { text: l, ...(c.surveyOrder?.status === 'reversed' && l.startsWith('Survey order:') ? { className: 'olv-review-bad' } : {}) })),
+      ...(c.stableGround?.lines ?? []).map((l) => el('p', { text: l })),
       ...c.notes.map((n) => el('p', { className: 'olv-review-basis', text: n })),
       failed.has(c.changeMap.path) ? null : el('figure', { className: 'olv-review-figure' }, [image(c.changeMap.path, 'Change map'), el('figcaption', { text: 'Change map, north up' })]),
       el('ul', { className: 'olv-review-legend' }, c.changeMap.legend.map((l) => {

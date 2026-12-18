@@ -46,8 +46,12 @@ is a diagnostic, not a confidence interval; it covered the true volume in about
 
 The app has no general registration tool. Epochs in the same horizontal CRS are
 compared as supplied, so misregistration shows as change. No vertical offset
-between epochs is estimated, so a datum difference or sensor bias shows as
-change everywhere; a non-zero mean over stable ground is bias.
+between epochs is removed, so a datum difference or sensor bias shows as change
+everywhere. A comparison run with a Keep-inside clip box on states the median,
+NMAD and mean difference over the cells in the box, ground the user marks
+stable. The check is diagnostic: it subtracts nothing and does not change the
+totals, classes, level of detection or registration uncertainty, and it gives
+no figures below 30 cells measured in both epochs.
 
 The level of detection follows Wheaton et al. (2010) and is a lower bound,
 because registration uncertainty is not measured. Each epoch term is a hold-out
@@ -69,15 +73,12 @@ that declare the same projected CRS, and a placement whose 32-bit step would
 pass 1 mm is refused.
 
 KML and GeoJSON exports apply no datum transformation, and OLV has no geoid
-model. Compass, hillshade and aspect azimuths are relative to grid north, up to
-about 3° from true north in a standard UTM zone and about 6° in the widened
-zones.
-
-### Points placed with Snap off
-
-With Snap off, a measurement point lands on the point under the cursor even
-when that point is Withheld. Snap: Point or Snap: Geom moves it to the nearest
-point that is not Withheld.
+model. Compass, hillshade, sun shading and aspect azimuths are measured from
+grid north. The view cube, Sun shading and the Relief (hillshade) tile state the
+angle to true north at the scan centre, and a distance bearing gives its bearing
+from true north beside the grid one. A geographic, local or unknown CRS, a Y-up
+scan or a CRS with no projection definition in OLV gets no figure, with the
+reason.
 
 ### Storage history
 
@@ -97,13 +98,16 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 
 - An image is not reprojected when either CRS has no definition in OLV, or
   when it needs a datum transformation OLV does not carry (NAD27, NAD83
-  against WGS 84 or NAD83(2011), GDA94 against GDA2020).
+  against WGS 84 or NAD83(2011), GDA94 against WGS 84 or any datum other than
+  GDA2020). Between GDA94 and GDA2020 the conformal
+  transformation EPSG:8048 is applied and the distortion model is not.
 - LAZ is not written. Point exports are LAS 1.4 or LAS 1.2 (either can be
   gzipped to `.las.gz`), XYZ and ASC.
 - Only one streamed source is open at a time, and it cannot share the view
   with static layers.
-- An area or volume whose boundary encircles a pole is written with no
-  geometry in the GeoJSON and KML exports.
+- An area or volume whose boundary encircles a pole and reaches the equator,
+  has a vertex at a pole, or winds round a pole more than once, is written
+  with no geometry in the GeoJSON and KML exports.
 - Flow Pulse and Terrain Access have not been benchmarked on a phone or
   tablet.
 - Observatory is a preview. No-return evidence comes only from structured

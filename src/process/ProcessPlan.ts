@@ -132,7 +132,6 @@ export interface ScanFacts {
   readonly classActions?: ClassActionGates;
 }
 
-/** What the two whole-scan class actions answer for one scan. */
 /** Withheld points the spacing probe left out of its sample and its count. */
 export interface SpacingWithheld {
   readonly excluded: number;
@@ -142,6 +141,7 @@ export interface SpacingWithheld {
   readonly scaled: boolean;
 }
 
+/** What the two whole-scan class actions answer for one scan. */
 export interface ClassActionGates {
   /** Fill unclassified points. */
   readonly fill: ClassActionRefusal | null;

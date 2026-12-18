@@ -5,8 +5,10 @@
  * meridian (RFC 7946 section 3.1.9) in the GeoJSON, and as a MultiGeometry of
  * Polygons in the KML. Each part is closed and counterclockwise, its vertices
  * at the meridian sit at exactly +180 or -180, and the parts add up to the
- * ring. The measured values stay as measured. A ring around a pole, or one
- * that collapses once written, keeps null geometry and its reason.
+ * ring. The measured values stay as measured. A ring that spans 360° of
+ * longitude without encircling a pole, or one that collapses once written,
+ * keeps null geometry and its reason. Rings round a pole are in
+ * measurementPoleAreas.test.ts.
  */
 
 import { describe, it, expect } from 'vitest';
@@ -22,8 +24,6 @@ const identity: Map3 = (p) => [p[0], p[1], p[2]];
 const unwrapped: Map3 = (p) => [p[0] > 180 ? p[0] - 360 : p[0], p[1], p[2]];
 /** Local points as degree offsets from (lon0, 10°N). */
 const from = (lon0: number): Map3 => (p) => [((lon0 + p[0] + 540) % 360) - 180, 10 + p[1], p[2]];
-/** Local x/y around the North Pole, longitude by bearing. */
-const polar: Map3 = (p) => [(Math.atan2(p[1], p[0]) * 180) / Math.PI, 90 - Math.hypot(p[0], p[1]), p[2]];
 
 function features(ms: Measurement[], map: Map3 = identity, withAltitude = false, sourceHeights = false): Feature[] {
   const ctx: MeasurementExportContext = {
@@ -65,6 +65,8 @@ function partAreas(polys: number[][][]): number[] {
 // 179.9° to -179.9° (180.1° unwrapped), 10°N to 10.2°N: 0.04 square degrees.
 const SQUARE: Vec3[] = [[179.9, 10, 0], [-179.9, 10, 0], [-179.9, 10.2, 0], [179.9, 10.2, 0]];
 const SLOPED: Vec3[] = [[179.9, 10, 100], [-179.9, 10, 200], [-179.9, 10.2, 200], [179.9, 10.2, 100]];
+// A band from 0° east to 360° and back, 10°N to 11°N, crossing 180° twice.
+const WIDE: Vec3[] = [[0, 10, 0], [90, 10, 0], [180.5, 10, 0], [270, 10, 0], [360, 10, 0], [360, 11, 0], [270, 11, 0], [180.5, 11, 0], [90, 11, 0], [0, 11, 0]];
 
 describe('measurement GeoJSON: an area across the 180° meridian', () => {
   it.each([['counterclockwise', SQUARE], ['clockwise', SQUARE.slice().reverse()]])('a square drawn %s is two parts that add up to it', (_k, points) => {
@@ -102,11 +104,11 @@ describe('measurement GeoJSON: an area across the 180° meridian', () => {
     expect(at180.map((q) => q[2])).toEqual([150, 150, 150, 150]);
   });
 
-  it('a ring around the pole, and one that collapses once written, keep null geometry with their reasons', () => {
-    const [pole] = features([ring('pole', [[1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1, -1, 0]])], polar);
-    expect(pole.geometry).toBeNull();
-    expect(pole.properties.geometry_withheld).toBe(ANTIMERIDIAN_WITHHELD);
-    expect(ANTIMERIDIAN_WITHHELD).toMatch(/encircles a pole/);
+  it('a ring that spans 360° of longitude, and one that collapses once written, keep null geometry with their reasons', () => {
+    const [wide] = features([ring('wide', WIDE)], unwrapped);
+    expect(wide.geometry).toBeNull();
+    expect(wide.properties.geometry_withheld).toBe(ANTIMERIDIAN_WITHHELD);
+    expect(ANTIMERIDIAN_WITHHELD).toMatch(/spans 360° of longitude/);
     const [thin] = features([ring('thin', [[179.999999999, 10, 0], [-179.999999999, 10, 0], [-179.999999999, 10.1, 0], [179.999999999, 10.1, 0]])]);
     expect(thin.geometry).toBeNull();
     expect(thin.properties.geometry_withheld).toMatch(/no plan area/);
@@ -127,9 +129,9 @@ describe('measurement KML: an area across the 180° meridian', () => {
     expect(rs.flatMap((r) => r.slice(0, -1)).filter((q) => Math.abs(q[0]) === 180).map((q) => q[2])).toEqual([150, 150, 150, 150]);
   });
 
-  it('a ring around the pole draws no shape and says why', () => {
-    const text = kml([ring('pole', [[1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1, -1, 0]])], { toLonLat: polar });
+  it('a ring that spans 360° of longitude draws no shape and says why', () => {
+    const text = kml([ring('wide', WIDE)], { toLonLat: unwrapped });
     expect(text).not.toMatch(/<(Polygon|LineString|MultiGeometry)>/);
-    expect(text).toMatch(/encircles a pole/);
+    expect(text).toMatch(/spans 360° of longitude/);
   });
 });

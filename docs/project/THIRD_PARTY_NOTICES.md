@@ -34,10 +34,10 @@ only the direct entry points.
 | laz-perf | ^0.0.7 | 0.0.7 | Apache-2.0 | https://github.com/hobuinc/laz-perf |
 | pdf-lib | ^1.17.1 | 1.17.1 | MIT | https://github.com/Hopding/pdf-lib |
 | @pdf-lib/fontkit | 1.1.1 | 1.1.1 | MIT | https://github.com/Hopding/fontkit |
-| draco3d | 1.5.7 | 1.5.7 | Apache-2.0 | https://github.com/google/draco |
+| draco3d | 1.5.9 | 1.5.9 | Apache-2.0 | https://github.com/google/draco |
 | pdfjs-dist | 6.5.438 | 6.5.438 | Apache-2.0 | https://github.com/mozilla/pdf.js |
 | proj4 | ^2.23.0 | 2.23.0 | MIT | https://github.com/proj4js/proj4js |
-| @fontsource/jetbrains-mono | ^5.3.0 | 5.3.0 | OFL-1.1 | https://github.com/JetBrains/JetBrainsMono |
+| @fontsource/jetbrains-mono | ^5.3.1 | 5.3.1 | OFL-1.1 | https://github.com/JetBrains/JetBrainsMono |
 
 ### Complete bundled set (direct and transitive), grouped by license
 
@@ -101,7 +101,7 @@ MIT (42 packages):
 Apache-2.0 (5 packages):
 
 - apache-arrow 21.2.0
-- draco3d 1.5.7
+- draco3d 1.5.9
 - flatbuffers 25.9.23
 - laz-perf 0.0.7
 - pdfjs-dist 6.5.438
@@ -117,7 +117,7 @@ MIT AND Zlib (1 package):
 
 SIL Open Font License 1.1 (1 package):
 
-- @fontsource/jetbrains-mono 5.3.0
+- @fontsource/jetbrains-mono 5.3.1
 
 ## Vendored font (committed to the repository, bundled into the shipped build)
 
@@ -181,11 +181,11 @@ notices are included below.
 | Package | Declared range | Resolved | License | Upstream |
 | --- | --- | --- | --- | --- |
 | typescript | ~7.0.2 | 7.0.2 | Apache-2.0 | https://github.com/microsoft/TypeScript |
-| vite | ^8.4.1 | 8.4.1 | MIT | https://github.com/vitejs/vite |
+| vite | ^8.4.2 | 8.4.2 | MIT | https://github.com/vitejs/vite |
 | vitest | ^5.0.5 | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
 | vitepress | 1.6.4 | 1.6.4 | MIT | https://github.com/vuejs/vitepress |
 | vite-plugin-javascript-obfuscator | ^3.1.0 | 3.1.0 | MIT | https://github.com/elmesutupu/vite-plugin-javascript-obfuscator |
-| @playwright/test | ^1.65.2 | 1.65.2 | Apache-2.0 | https://github.com/microsoft/playwright |
+| @playwright/test | ^1.66.0 | 1.66.0 | Apache-2.0 | https://github.com/microsoft/playwright |
 | @types/three | ^0.187.0 | 0.187.0 | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped |
 | rollup-plugin-visualizer | ^7.3.0 | 7.3.0 | MIT | https://github.com/btd/rollup-plugin-visualizer |
 | @vitest/coverage-v8 | ^5.1.2 | 5.1.2 | MIT | https://github.com/vitest-dev/vitest |
@@ -196,7 +196,7 @@ notices are included below.
 
 ## Notices for emitted runtime helpers and PDF font metrics
 The production chunks named `preload-helper-*.js` and `rolldown-runtime-*.js`
-carry code emitted by Vite 8.4.1 and Rolldown 1.3.4. The following are the
+carry code emitted by Vite 8.4.2 and Rolldown 1.4.0. The following are the
 upstream notices for Vite core, Rolldown and the components credited by Rolldown.
 
 ### Vite core
@@ -636,7 +636,7 @@ that applies to it; each distinct text is reproduced once at the end.
 
 ### Bundled packages
 
-#### @fontsource/jetbrains-mono 5.3.0
+#### @fontsource/jetbrains-mono 5.3.1
 
 Licence: OFL-1.1. Text: T1.
 
@@ -875,7 +875,7 @@ Licence: Apache-2.0. Text: T11.
 
 - Copyright 2017-2025 The Apache Software Foundation
 
-#### draco3d 1.5.7
+#### draco3d 1.5.9
 
 Licence: Apache-2.0. Text: T11. The published package ships no licence file; the standard text of its declared licence applies.
 
@@ -1002,7 +1002,7 @@ The Apache Software Foundation (http://www.apache.org/).
 
 #### T1: OFL-1.1
 
-Applies to: @fontsource/jetbrains-mono 5.3.0.
+Applies to: @fontsource/jetbrains-mono 5.3.1.
 
 ```
 Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono) JetBrainsMono-Italic[wght].ttf: Copyright 2020 The JetBrains Mono Project Authors (https://github.com/JetBrains/JetBrainsMono)
@@ -1473,7 +1473,7 @@ MIT License
 
 #### T11: Apache-2.0
 
-Applies to: apache-arrow 21.2.0, draco3d 1.5.7, flatbuffers 25.9.23, laz-perf 0.0.7.
+Applies to: apache-arrow 21.2.0, draco3d 1.5.9, flatbuffers 25.9.23, laz-perf 0.0.7.
 
 ```
 Apache License

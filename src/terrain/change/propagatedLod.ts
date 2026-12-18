@@ -257,11 +257,12 @@ export function describeLevelOfDetection(lod: LevelOfDetection): string[] {
 
 /**
  * Disclosure: the epoch alignment estimates yaw and x/y only, so a constant
- * vertical offset between epochs (datum, geoid or sensor bias) is neither
- * estimated nor removed and reads as uniform change.
+ * vertical offset between epochs (datum, geoid or sensor bias) is not removed
+ * and reads as uniform change. The stable-ground check (stableGround.ts)
+ * reports the offset over ground the user marks stable; it corrects nothing.
  */
 export const VERTICAL_OFFSET_DISCLOSURE =
-  'Vertical offset not estimated: epoch alignment solves yaw and x/y only, so a systematic ' +
+  'Vertical offset not corrected: epoch alignment solves yaw and x/y only, so a systematic ' +
   'vertical offset between the epochs (a datum, geoid or sensor bias) is not removed and ' +
-  'appears as change everywhere. Check the difference over ground known to be stable; a ' +
-  'non-zero mean there is a bias, not change.';
+  'appears as change everywhere. To check, turn on a Keep-inside clip box over ground known ' +
+  'to be stable and compare again: the result then states the median difference there.';

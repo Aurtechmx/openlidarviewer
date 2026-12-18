@@ -2,9 +2,11 @@
  * assemblePackage.ts: turn the author's choices into the input for
  * `buildReviewPackage`.
  *
- * The packaged session is the Save session file with the views the chosen
- * findings need appended; nothing else in it changes. Files that cannot be
- * packaged are left out and named, with the reason, in `notes`.
+ * The packaged session is the Save session file with two changes: only the
+ * chosen findings' annotations stay, and its saved views are the ones the
+ * chosen findings open, plus any new views made for them (every saved view
+ * when the author asks). Saved views and files left out are named, with the
+ * reason, in `notes`.
  *
  * Pure: no DOM, no viewer.
  */
@@ -42,6 +44,8 @@ export interface AssembleInput {
   readonly findings: ReadonlyArray<{ readonly id: string; readonly choice: FindingViewChoice }>;
   readonly sources: readonly AssembleSource[];
   readonly includeScans: boolean;
+  /** Keep every saved view of the session, not only the ones the chosen findings open. */
+  readonly includeOtherViews?: boolean;
   readonly report: { readonly name: string; readonly bytes: Uint8Array } | null;
   /** A JPEG of the view when the package was made. */
   readonly overview: Uint8Array | null;
@@ -62,6 +66,18 @@ export interface AssembledPackage {
 
 export const PACKAGED_SESSION_PATH = 'session/review.olvsession';
 export const OVERVIEW_PATH = 'views/overview.jpg';
+/** Most left-out saved views named in the note; the rest are counted. */
+const VIEWS_LEFT_OUT_NAMED = 10;
+
+/** The note for saved views the packaged session leaves out, or null when none is. */
+export function viewsLeftOutNote(names: readonly string[]): string | null {
+  if (names.length === 0) return null;
+  if (names.length === 1) return `The saved view “${names[0]}” is left out: no ticked finding opens it.`;
+  const shown = names.slice(0, VIEWS_LEFT_OUT_NAMED).map((n) => `“${n}”`);
+  const more = names.length - shown.length;
+  return `${names.length} saved views are left out: no ticked finding opens them (${shown.join(', ')}${more > 0 ? ` and ${more} more` : ''}).`;
+}
+
 /** Largest image layer a package carries; the reader reads it into memory. */
 export const IMAGE_LAYER_PACKAGE_MAX_BYTES = 512 * 1024 * 1024;
 
@@ -103,7 +119,11 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
       return { id: f.id, ...(sourceId ? { sourceId } : {}), choice: f.choice, attachments: plan.byFinding.get(f.id) ?? [], ...(leftOut.length > 0 ? { attachmentsLeftOut: leftOut } : {}) };
     }),
     sourceIds,
+    [],
+    { keepAllViews: a.includeOtherViews === true },
   );
+  const leftOutViews = viewsLeftOutNote(planned.viewsLeftOut);
+  if (leftOutViews) notes.push(leftOutViews);
   for (const w of planned.withoutView) notes.push(`“${byId.get(w.id)!.title}” has no saved view: ${w.reason}`);
 
   const raw = JSON.parse(a.sessionJson) as Record<string, unknown>;

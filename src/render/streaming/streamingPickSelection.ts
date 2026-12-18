@@ -37,6 +37,25 @@
 
 import { nearestPointAlongRay, type Vec3 } from '../navMath';
 import { renderLocalPositions } from '../../model/pointFrames';
+import { isWithheld, readablePickAccept } from '../../science/withheldPolicy';
+
+/** Whether a picked point is marked Withheld; false with no flags channel or no point. */
+export function pickIsWithheld(flags: ArrayLike<number> | null | undefined, index: number | undefined): boolean {
+  return !!flags && index !== undefined && index >= 0 && isWithheld(flags[index] ?? 0);
+}
+
+/**
+ * The pick predicate for one buffer, shared by the static and streaming
+ * picks: `accept` as given, and with `skipWithheld` (a measurement pick)
+ * also refusing the buffer's Withheld points.
+ */
+export function pickAcceptFor(
+  flags: ArrayLike<number> | null | undefined,
+  accept: ((index: number) => boolean) | undefined,
+  skipWithheld: boolean,
+): ((index: number) => boolean) | undefined {
+  return skipWithheld ? readablePickAccept(flags, accept) : accept;
+}
 
 /**
  * One resident streaming node's contribution to the pick pass — its decoded
@@ -67,6 +86,8 @@ export interface StreamingPickNode {
   intensity?: ArrayLike<number>;
   /** Per-point missing-sample bits, so the intensity filter never passes a missing intensity. */
   attributeInvalid?: ArrayLike<number>;
+  /** Per-point classification flags, so a pick can leave Withheld points out. Absent when the node has none. */
+  classificationFlags?: ArrayLike<number>;
 }
 
 /** The result of `selectStreamingPick` when a node was hit. */
@@ -110,12 +131,17 @@ export const STREAMING_PICK_ANGULAR_TOLERANCE = 0.07;
  * node), which the Viewer builds from the active class / elevation / intensity
  * windows against that node's own buffers. Omit it on the all-visible hot path
  * so no per-point call is made and selection is byte-identical to unfiltered.
+ *
+ * With `skipWithheld`, each node's Withheld points (its `classificationFlags`)
+ * are not candidates either, so the hit is the nearest point under the cursor
+ * that is not Withheld, within the same angular tolerance.
  */
 export function selectStreamingPick(
   nodes: readonly StreamingPickNode[],
   origin: Vec3,
   direction: Vec3,
   acceptForNode?: (node: StreamingPickNode) => ((index: number) => boolean) | undefined,
+  skipWithheld = false,
 ): StreamingPickHit | null {
   if (nodes.length === 0) return null;
 
@@ -130,7 +156,7 @@ export function selectStreamingPick(
     // Per-node accept predicate (class + elevation + intensity), or undefined
     // for no filtering — in which case `nearestPointAlongRay` keeps its
     // untouched hot path.
-    const accept = acceptForNode?.(node);
+    const accept = pickAcceptFor(node.classificationFlags, acceptForNode?.(node), skipWithheld);
     const hit = nearestPointAlongRay(renderLocalPositions(node), origin, direction, accept);
     if (!hit) continue;
     const score = hit.offset / hit.along;

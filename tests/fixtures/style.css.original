@@ -2159,6 +2159,7 @@ button:disabled { cursor: not-allowed; }
   text-align: right;
 }
 .olv-sun-status { flex: 1; line-height: 1.4; }
+.olv-sun-north { font-size: var(--text-sm); color: var(--text-dim); line-height: 1.4; }
 /* Elevation filter — two number inputs (Min/Max in world units) plus a
    Show-all reset. Mirrors the height-trim row rhythm so the section reads as
    part of the same family of range controls. */

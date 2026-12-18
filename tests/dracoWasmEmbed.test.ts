@@ -23,7 +23,7 @@ const PKG_WASM = join(ROOT, 'node_modules/draco3d/draco_decoder.wasm');
 const SCRIPT = join(ROOT, 'scripts/embed-draco-wasm.sh');
 
 /** SHA-256 of draco3d's decoder WASM at the version the lockfile pins. */
-const EXPECTED_SHA256 = '2516a4e43526d71787bf2f678f951329f7f858f8f15f42d4bc9e370b31a0da3a';
+const EXPECTED_SHA256 = '385c0b1853b7b08b1aa3c2aafbd590b876f74e0418170e3b9527672dbe66402a';
 
 const sha256 = (b: Buffer | Uint8Array) => createHash('sha256').update(b).digest('hex');
 const havePkg = existsSync(PKG_WASM);
@@ -84,7 +84,7 @@ describe('scripts/embed-draco-wasm.sh', () => {
 describe('draco3d decoder glue', () => {
   const GLUE = join(ROOT, 'node_modules/draco3d/draco_decoder_nodejs.js');
   /** SHA-256 of draco3d's decoder glue at the version the lockfile pins. */
-  const GLUE_SHA256 = 'e8049906ef3f8f75d3456c22a3f31bfdfe5b5b5bd09ccdec613b9e9a49d554d8';
+  const GLUE_SHA256 = '4318e2c098de29b25acda57695db35177722ef95a7127a00aa129150d69fb6b8';
 
   it.skipIf(!existsSync(GLUE))('is the pinned file and uses neither eval nor new Function', () => {
     const text = readFileSync(GLUE);

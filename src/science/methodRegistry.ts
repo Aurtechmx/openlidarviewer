@@ -42,7 +42,9 @@ export type MethodCategory =
   /** Bounds on numerical error in how the viewer represents or draws coordinates. */
   | 'precision'
   /** Tests over how a source file stored its coordinates. */
-  | 'storage';
+  | 'storage'
+  /** Angles and positions worked from a CRS's projection. */
+  | 'geodesy';
 
 /** A lightweight reference to a registered method at its current version. */
 export interface MethodRef {
@@ -535,6 +537,21 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
     category: 'change',
     implementation: ['src/terrain/change/changeDetection.ts', 'src/terrain/change/compareDtms.ts'],
   },
+  'olv.change.stable-ground-offset': {
+    id: 'olv.change.stable-ground-offset',
+    version: 1,
+    name: 'Vertical offset over ground marked stable (diagnostic)',
+    summary:
+      'Median, NMAD (1.4826 x median absolute deviation) and mean of the two-epoch difference ' +
+      '(after minus before) over the cells inside a plan area the user marks as stable (a ' +
+      'Keep-inside clip box), counting only cells measured in both epochs. Fewer than 30 cells ' +
+      'give no figures. A median beyond the applied level of detection is reported as an offset ' +
+      'that suggests a datum difference or sensor bias. Diagnostic only: nothing is subtracted, ' +
+      'and the change totals, classes, threshold and registration term are unchanged.',
+    citation: 'Höhle & Höhle (2009), doi:10.1016/j.isprsjprs.2009.02.003 (NMAD as a robust accuracy measure)',
+    category: 'change',
+    implementation: ['src/terrain/change/stableGround.ts'],
+  },
   'olv.render.draw-precision-bound': {
     id: 'olv.render.draw-precision-bound',
     version: 1,
@@ -565,6 +582,22 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'A. Urias, "Per-Draw Precision Bounds for Large-Coordinate Rendering in WebGL2 and WebGPU" (controller, single-node case).',
     category: 'precision',
     implementation: ['src/science/drawPrecisionLod.ts'],
+  },
+  'olv.geodesy.grid-convergence': {
+    id: 'olv.geodesy.grid-convergence',
+    version: 1,
+    name: 'Grid convergence at a point',
+    summary:
+      'The angle of true north from grid north at a point of a projected CRS: the point is taken to ' +
+      'longitude and latitude on the projection\'s own datum, the meridian through it is projected ' +
+      '0.00005 degrees of latitude either side, and the grid direction of that step is true north. ' +
+      'Stated at the scan centre for the compass, hillshade and sun shading azimuths, and at a segment ' +
+      'for a measured bearing. No figure for a geographic, local or unknown CRS or a Y-up scan.',
+    citation:
+      'Internal composition (central difference of the forward projection, proj4js definitions); ' +
+      'checked against PROJ 9.8.1 meridian convergence (proj -V).',
+    category: 'geodesy',
+    implementation: ['src/export/sheetKit/trueNorth.ts', 'src/geo/gridConvergence.ts'],
   },
   'olv.topology.linkage-record': {
     id: 'olv.topology.linkage-record',

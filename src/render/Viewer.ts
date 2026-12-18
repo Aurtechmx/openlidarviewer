@@ -256,7 +256,7 @@ import {
   EXPAND_FRACTION,
   isWithinSettleWindow,
 } from './orbitFeel';
-import { selectStreamingPick } from './streaming/streamingPickSelection';
+import { pickAcceptFor, pickIsWithheld, selectStreamingPick } from './streaming/streamingPickSelection';
 // The shared sRGB → linear seam — every Float32 colour-attribute write goes
 // through this so recolour paths match the initial `toFloatColors` upload.
 import { writeFloatColorsInto, toFloatColors } from './colorEncode';
@@ -1077,9 +1077,9 @@ export class Viewer {
     this._canvas = canvas;
     this._measure = new MeasureController({ onExit: () => this.setMeasureMode(false) });
     this._measure.setSnapLayers(() => this._clouds, () => !!this._streaming);
-    this._measure.setPicker((ndcX, ndcY) => {
-      const hit = this._pickDetailed(ndcX, ndcY), p = hit?.point ?? this._pickStreaming(ndcX, ndcY);
-      return p ? { point: [p.x, p.y, p.z], layer: hit?.cloud } : null;
+    this._measure.setPicker((ndcX, ndcY, options) => { // the point under the cursor and whether it is Withheld; with skipWithheld, the nearest one that is not
+      const skip = options?.skipWithheld === true, hit = this._pickDetailed(ndcX, ndcY, false, skip), st = hit ? null : this._pickStreamingDetailed(ndcX, ndcY, skip), p = hit?.point ?? st?.point;
+      return p ? { point: [p.x, p.y, p.z], layer: hit?.cloud, withheld: hit ? pickIsWithheld(hit.cloud.classificationFlags, hit.index) : pickIsWithheld(st?.decoded.classificationFlags, st?.index) } : null;
     }, (ndcX, ndcY) => this._pickDetailed(ndcX, ndcY, true) !== null); // a miss over a drawn, locked layer says it is locked
     // Profile seam — the chart half of a Profile measurement and the raw
     // section behind it. Both read the scene through one eligibility decision,
@@ -5317,7 +5317,7 @@ export class Viewer {
    */
   private _pickStreamingDetailed(
     ndcX: number,
-    ndcY: number,
+    ndcY: number, skipWithheld = false, // true: Withheld points are not candidates (a measurement pick)
   ): {
     decoded: DecodedChunk;
     index: number;
@@ -5359,13 +5359,13 @@ export class Viewer {
         positions: e.decoded.positions,
         depth: e.depth,
         classification: e.decoded.classification,
-        intensity: e.decoded.intensity, attributeInvalid: e.decoded.attributeInvalid,
+        intensity: e.decoded.intensity, attributeInvalid: e.decoded.attributeInvalid, classificationFlags: e.decoded.classificationFlags,
       })),
       [o.x, o.y, o.z],
       [d.x, d.y, d.z],
       anyFilter || this._clip?.enabled
         ? (node) => this._pickAccept(node.positions, node.classification, node.intensity, filterWindow, [0, 0, 0], node.attributeInvalid)
-        : undefined,
+        : undefined, skipWithheld,
     );
     if (!pick) return null;
     const winning = eligibleEntries[pick.nodeIndex];
@@ -5445,7 +5445,7 @@ export class Viewer {
 
   private _pickDetailed(
     ndcX: number,
-    ndcY: number, withLocked = false, // true: locked layers too, to tell a click on one from empty space
+    ndcY: number, withLocked = false, skipWithheld = false, // true: locked layers too, to tell a click on one from empty space; Withheld points left out (a measurement pick)
   ): { cloud: PointCloud; index: number; point: THREE.Vector3 } | null {
     this._pickNdc.set(ndcX, ndcY);
     this._syncActiveCamera();
@@ -5467,7 +5467,7 @@ export class Viewer {
         cloud.positions,
         [rayO[0], rayO[1], rayO[2]],
         [d.x, d.y, d.z],
-        this._pickAccept(cloud.positions, cloud.classification, cloud.intensity, filterWindow, accumulatorOffset(placement), cloud.attributeInvalid),
+        pickAcceptFor(cloud.classificationFlags, this._pickAccept(cloud.positions, cloud.classification, cloud.intensity, filterWindow, accumulatorOffset(placement), cloud.attributeInvalid), skipWithheld),
       );
       if (!hit) continue;
       const score = hit.offset / hit.along; // angular miss
@@ -5795,7 +5795,7 @@ export class Viewer {
       pointerOnCanvas: () => this._pointerOnCanvas,
       pointerNdc: () => ({ x: this._pointerNdcX, y: this._pointerNdcY }),
       pointerClient: () => ({ x: this._pointerClientX, y: this._pointerClientY }),
-      pickPoint: (ndcX, ndcY) => this.pickPoint(ndcX, ndcY),
+      pickPoint: (ndcX, ndcY) => { const p = this._measure.pickAt(ndcX, ndcY)?.point; return p ? { x: p[0], y: p[1], z: p[2] } : null; }, // where a click here would start
       setMeasureCursor: (point) => {
         this._measure.setCursor(point);
         // The overlay re-projects only on a frame that draws, and a hover has

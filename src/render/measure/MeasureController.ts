@@ -138,7 +138,11 @@ const COARSE_POINTER =
 const VERB = COARSE_POINTER ? 'Tap' : 'Click';
 /** A click that found no point to measure but landed on a drawn, locked scan. */
 export const MEASURE_LOCKED_HINT = 'That scan is locked, so it cannot be measured. Unlock it with the lock button on its row in Data.';
+/** A measurement pick that found only Withheld points under the cursor. */
+export const MEASURE_WITHHELD_HINT = `The points there are Withheld, so they cannot be measured. ${VERB} a point that is not Withheld.`;
 const VERB_LOWER = VERB.toLowerCase();
+/** The same three coordinates. */
+const sameVec = (a: Vec3, b: Vec3): boolean => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 /** Clicking within this radius of a closable draft's first vertex finishes it (CSS px). */
 const CLOSE_RADIUS_PX = closeRadiusPx(COARSE_POINTER);
 
@@ -333,7 +337,25 @@ export interface ProfileResampleParams {
 export interface PickedPoint {
   readonly point: Vec3;
   readonly layer?: unknown;
+  /** The picked point is marked Withheld. */
+  readonly withheld?: boolean;
 }
+
+/** Where a pick places a point: the picked point and, when a snap found a target from it, that target. */
+interface PickPlacement {
+  readonly point: Vec3;
+  readonly layer?: unknown;
+  readonly snap: SnapResult | null;
+}
+
+/** How a measurement pick chooses among the points under the cursor. */
+export interface MeasurePickOptions {
+  /** Take the nearest point under the cursor that is not Withheld (asked only after the plain pick hit a Withheld one). */
+  readonly skipWithheld?: boolean;
+}
+
+/** The cloud-point picker a host injects with {@link MeasureController.setPicker}. */
+export type MeasurePicker = (ndcX: number, ndcY: number, options?: MeasurePickOptions) => PickedPoint | null;
 
 export interface MeasurementSummary {
   id: string;
@@ -481,8 +503,10 @@ export class MeasureController {
   private _onKindChange: ((kind: MeasurementKind) => void) | null = null;
 
   /** Re-picks a cloud point at the given NDC — injected by the Viewer. */
-  private _picker: ((ndcX: number, ndcY: number) => PickedPoint | null) | null = null;
+  private _picker: MeasurePicker | null = null;
   private _lockedAt: ((ndcX: number, ndcY: number) => boolean) | null = null;
+  /** The last hover pick's placement, so the preview and a click on the same point agree. */
+  private _hoverPick: PickPlacement | null = null;
   /** Stable layer id of a picked cloud, or null for a single-layer scene. */
   private _layerOf: ((layer: unknown) => string | null) | null = null;
   /**
@@ -1424,13 +1448,45 @@ export class MeasureController {
   }
 
   /**
-   * Inject the cloud-point picker used while dragging a vertex handle. With
-   * `lockedAt`, a click that picks nothing asks whether a drawn, locked layer
-   * is under the cursor, so the hint names the lock instead of empty space.
+   * Inject the cloud-point picker used for clicks, the hover preview and
+   * vertex-handle drags. Its plain pick says whether the point it found is
+   * Withheld; asked with `skipWithheld`, it finds the nearest point under the
+   * cursor that is not. With `lockedAt`, a click that picks nothing asks
+   * whether a drawn, locked layer is under the cursor, so the hint names the
+   * lock, not empty space.
    */
-  setPicker(pick: (ndcX: number, ndcY: number) => PickedPoint | null, lockedAt?: (ndcX: number, ndcY: number) => boolean): void {
+  setPicker(pick: MeasurePicker, lockedAt?: (ndcX: number, ndcY: number) => boolean): void {
     this._picker = pick;
     this._lockedAt = lockedAt ?? null;
+  }
+
+  /**
+   * Where a pick at these device coords places a point. A snap target found
+   * from the plain pick wins (snap targets are never Withheld). Otherwise the
+   * plain pick stands unless it is Withheld; then the nearest point under the
+   * cursor that is not Withheld is taken, and 'withheld' means there is none.
+   * Null: nothing under the cursor. `snapping` false: no snap is tried (a
+   * handle drag).
+   */
+  private _pickPlacement(ndcX: number, ndcY: number, snapping: boolean): PickPlacement | 'withheld' | null {
+    const raw = this._picker?.(ndcX, ndcY) ?? null;
+    if (!raw) return null;
+    const snap = snapping ? this._resolveSnap(raw.point) : null;
+    if (snap || !raw.withheld) return { point: raw.point, layer: raw.layer, snap };
+    const readable = this._picker?.(ndcX, ndcY, { skipWithheld: true }) ?? null;
+    return readable ? { point: readable.point, layer: readable.layer, snap: null } : 'withheld';
+  }
+
+  /**
+   * The point a hover at these device coords previews from: the plain pick,
+   * or the nearest point that is not Withheld when the plain pick is Withheld
+   * and no snap target is found. {@link setCursor} on the returned point shows
+   * what a click there places.
+   */
+  pickAt(ndcX: number, ndcY: number): PickedPoint | null {
+    const placed = this._pickPlacement(ndcX, ndcY, this._active && !this._drag);
+    this._hoverPick = placed !== null && placed !== 'withheld' ? placed : null;
+    return this._hoverPick ? { point: this._hoverPick.point, layer: this._hoverPick.layer } : null;
   }
 
   /**
@@ -1708,9 +1764,10 @@ export class MeasureController {
     if (!canvas || canvas.clientWidth === 0 || canvas.clientHeight === 0) return;
     if (this._closesAt(x, y)) return;
     const nx = (x / canvas.clientWidth) * 2 - 1, ny = -(y / canvas.clientHeight) * 2 + 1;
-    const hit = this._picker?.(nx, ny) ?? null;
-    if (!hit && this._active && this._lockedAt?.(nx, ny)) return this._setHintText(MEASURE_LOCKED_HINT);
-    this._addPoint(hit?.point ?? null, hit?.layer, true);
+    const placed = this._pickPlacement(nx, ny, this._active);
+    if (placed === 'withheld') { if (this._active) this._setHintText(MEASURE_WITHHELD_HINT); return; }
+    if (!placed && this._active && this._lockedAt?.(nx, ny)) return this._setHintText(MEASURE_LOCKED_HINT);
+    this._addPoint(placed?.point ?? null, placed?.layer, true, placed?.snap ?? null);
   }
 
   /** Finish the draft when (x, y) lands on its first vertex. */
@@ -1975,7 +2032,7 @@ export class MeasureController {
     this._addPoint(point, layer, false);
   }
 
-  private _addPoint(point: Vec3 | null, layer: unknown, clicked: boolean): void {
+  private _addPoint(point: Vec3 | null, layer: unknown, clicked: boolean, given?: SnapResult | null): void {
     if (!this._active) return;
     if (!point) {
       this._setHintText(`No scan point there. ${VERB} on the points themselves.`);
@@ -1986,8 +2043,9 @@ export class MeasureController {
     // geometry before committing it. `_lastSnap` records what it landed on so
     // the hint can disclose it (a snap never implies a return that isn't one).
     // The snap the hover preview showed for this very point, else a fresh lookup.
+    // A click passes the snap its pick resolved.
     const r = this._cursorRaw;
-    const snap = r && r[0] === point[0] && r[1] === point[1] && r[2] === point[2] ? this._cursorSnap : this._resolveSnap(point);
+    const snap = given !== undefined ? given : r && sameVec(r, point) ? this._cursorSnap : this._resolveSnap(point);
     const placed = snap ? snap.position : point;
     if (this._repeatsLast(placed, clicked)) return this._setHintText(`Point already placed there. ${VERB} a different spot`); // the second click of a double-click
     this._lastSnap = snap;
@@ -2097,7 +2155,9 @@ export class MeasureController {
     // While dragging a handle, the placement preview is suppressed.
     const raw = this._drag ? null : point;
     this._cursorRaw = raw;
-    this._cursorSnap = raw && this._active ? this._resolveSnap(raw) : null;
+    // The hover pick's own placement when this is its point, so a fallback past a Withheld point is not snapped again.
+    const held = this._hoverPick;
+    this._cursorSnap = raw && this._active ? (held && sameVec(held.point, raw) ? held.snap : this._resolveSnap(raw)) : null;
     this._cursor = this._cursorSnap ? this._cursorSnap.position : raw;
   }
 
@@ -2489,7 +2549,8 @@ export class MeasureController {
     const drag = this._drag;
     if (!drag || !this._dragDirty || !this._picker) return;
     this._dragDirty = false;
-    const picked = this._picker(this._dragNdcX, this._dragNdcY);
+    const picked = this._pickPlacement(this._dragNdcX, this._dragNdcY, false); // a drag places the pick, unsnapped
+    if (picked === 'withheld') { this._setHintText(MEASURE_WITHHELD_HINT); return; }
     if (!picked) return;
     const point = picked.point;
     const m = this._byId(drag.id);

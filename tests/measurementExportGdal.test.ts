@@ -7,7 +7,9 @@
  *   - a height in a degree frame writes no horizontal_m, or a geodesic one;
  *   - site KML area and volume polygons keep their altitude mode in GDAL;
  *   - an area across the 180° meridian reads back as a valid MultiPolygon of
- *     two parts, from the GeoJSON and the KML.
+ *     two parts, from the GeoJSON and the KML;
+ *   - an area round the North Pole reads back as a valid Polygon closed along
+ *     180° and 90°N, from the GeoJSON and the KML.
  *
  * GDAL, LIBKML and pyproj are required: a missing one fails this file.
  */
@@ -104,6 +106,36 @@ describe.skipIf(!HAVE)('measurement exports read back with GDAL LIBKML and pypro
     expect(run.stdout.trim().split('\n'), run.stderr).toEqual([
       'am.geojson MULTIPOLYGON True 2 0.040000000000 (-180.0, 180.0, 10.0, 10.2)',
       'am.kml MULTIPOLYGON True 2 0.040000000000 (-180.0, 180.0, 10.0, 10.2)',
+    ]);
+  });
+
+  it('an area round the North Pole reads back as one valid polygon closed along 180° and 90°N', () => {
+    const square: Vec3[] = [[1, 1, 0], [-1, 1, 0], [-1, -1, 0], [1, -1, 0]];
+    const ms = [{ id: 'P', name: 'Pole', kind: 'area', closed: true, points: square }] as never;
+    // Local x/y round the pole, longitude by bearing.
+    const polar = (p: readonly number[]): Vec3 => [(Math.atan2(p[1], p[0]) * 180) / Math.PI, 90 - Math.hypot(p[0], p[1]), p[2]];
+    writeFileSync(join(out, 'pole.geojson'), measurement.measurementsToGeoJSON(ms, {
+      toOutput: (p) => [p[0], p[1], p[2]], up, unitToMetres: 1, verticalUnitToMetres: 1, unitsVerified: true,
+      lonLat: { map: polar, withAltitude: false, altitudeNote: '', datumCaveat: null },
+    }));
+    writeFileSync(join(out, 'pole.kml'), kml.buildKml({
+      annotations: [], measurements: ms, viewpoints: [], crsName: 'WGS 84', unitLabel: 'm', up,
+      unitToMetres: 1, verticalUnitToMetres: 1, verticalDatum: null, toLonLat: polar, notSurveyGradeNote: '',
+    }));
+    const script = [
+      'import sys', 'from osgeo import ogr', 'ogr.UseExceptions()',
+      'for name in ("pole.geojson", "pole.kml"):',
+      '    ds = ogr.Open(sys.argv[1] + "/" + name)',  // kept open while its layer is read
+      '    f = ds.GetLayer(0).GetNextFeature()',
+      '    g = f.GetGeometryRef()',
+      '    r = g.GetGeometryRef(0)',
+      '    pts = [r.GetPoint_2D(i) for i in range(r.GetPointCount())]',
+      '    print(name, g.GetGeometryName(), g.IsValid(), (180.0, 90.0) in pts, (-180.0, 90.0) in pts, "%.7f" % g.GetArea(), g.GetEnvelope())',
+    ].join('\n');
+    const run = spawnSync(GDAL_PYTHON, ['-I', '-c', script, out], { encoding: 'utf8' });
+    expect(run.stdout.trim().split('\n'), run.stderr).toEqual([
+      'pole.geojson POLYGON True True True 509.1168816 (-180.0, 180.0, 88.58578644, 90.0)',
+      'pole.kml POLYGON True True True 509.1168816 (-180.0, 180.0, 88.58578644, 90.0)',
     ]);
   });
 });

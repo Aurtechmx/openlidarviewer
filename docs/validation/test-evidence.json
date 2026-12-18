@@ -5,11 +5,11 @@
   "releaseChannel": "development",
   "releaseAuthoritative": false,
   "tag": null,
-  "commit": "eabb2dd6c1d0796208d760d9bf6ca1b0bf669320",
+  "commit": "e6710995c9f86d5d2c56cf2cfb2a7db1f55e5076",
   "source": "git",
   "identityFrom": "git",
   "repository": null,
-  "generatedAt": "2026-12-18T00:42:48.133Z",
+  "generatedAt": "2026-12-18T15:44:56.378Z",
   "nodeVersion": "v22.18.0",
   "npmVersion": "10.9.3",
   "platform": "darwin-arm64",
@@ -19,7 +19,7 @@
   "workflowSha": null,
   "gateExit": 0,
   "gateLog": "release/gate.log",
-  "gateLogSha256": "6541706d24d3cf7a35b4a33886a8c80056ae9ffdb56c2af38ff98b9a50061036",
+  "gateLogSha256": "d649ef14176a015946b84794f5668dfe058ed9425f8e932f9851cabdb8ae8f0b",
   "stages": {
     "mutation": "not-executed"
   },
@@ -54,12 +54,12 @@
   },
   "buckets": {
     "unit": {
-      "passed": 22109,
+      "passed": 22236,
       "skipped": 44,
       "runs": 3
     },
     "export": {
-      "passed": 2114,
+      "passed": 2130,
       "skipped": 0,
       "runs": 1
     },
@@ -69,7 +69,7 @@
       "runs": 2
     },
     "ui": {
-      "passed": 2255,
+      "passed": 2257,
       "skipped": 1,
       "runs": 1
     },
@@ -80,16 +80,16 @@
     }
   },
   "total": {
-    "passed": 34836,
+    "passed": 34981,
     "skipped": 55
   },
   "bundle": {
-    "liveEntryKiB": 506,
+    "liveEntryKiB": 507,
     "ceilingKiB": 795
   },
-  "packageLockSha256": "91594f8a20be6b2fd151d7ba38e98275db2ef1e309549f20821a2cd17fed2194",
+  "packageLockSha256": "ccdf8555b6e30f7dbd379dbadfdd62191f92621a64262d487fc9a67309c56291",
   "sbom": {
-    "sha256": "8536e1a95bcf0c722fabb16cff82dd7f60a44d921f11a5f631908db254f42f6e",
+    "sha256": "4ab8376040af090eaa16bfe40d80e1fcef25a10e968ff16c62335ed5f1a66fea",
     "rootName": "openlidarviewer",
     "rootVersion": "0.7.3-alpha.1",
     "bomRef": "openlidarviewer@0.7.3-alpha.1",

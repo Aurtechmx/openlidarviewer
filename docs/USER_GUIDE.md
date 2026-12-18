@@ -105,7 +105,7 @@ Orbit circles a target, for inspecting an object from the outside. Walk keeps yo
 
 The navigation bar above the dock holds the mode control and More, which opens the six axis-aligned views. Navigation (or `H`) opens the camera presets (Top, Iso, Oblique and Planar; `T`, `O` and `P` select Top, Oblique and Planar), an Ortho toggle and a Plan chip, which looks straight down. Measurements use the 3D points in any projection.
 
-Click a face, edge or corner of the view cube to look from that direction. On a Z-up scan with a known coordinate system the side faces read N, E, S and W, where N is grid north, not true north. Toggle compass in the command palette shows or hides the cube.
+Click a face, edge or corner of the view cube to look from that direction. On a Z-up scan with a known coordinate system the side faces read N, E, S and W, where N is grid north, not true north. The N face's tooltip states where true north lies from grid north at the scan centre, or why no figure is given. Toggle compass in the command palette shows or hides the cube.
 
 Press `?` for every shortcut. The ones to learn first:
 
@@ -136,7 +136,7 @@ Use Colour by in the right rail to change what the points show:
 | GPS time | when each point was captured, which shows the flight or setup pattern |
 | Coverage and Confidence | how much to trust the ground surface, after a terrain run |
 
-With Height chosen, the Sun shading slider (Off by default) lights slopes as if from a low sun, so ditches, banks and tracks show. Sun from sets the direction, clockwise from the scan's north axis, and Sun height sets how high the sun stands. Shading changes the display only, and the legend and exported colourbar say when it is on. It stays off on a streamed scan and on one in degrees. A saved session keeps the three settings.
+With Height chosen, the Sun shading slider (Off by default) lights slopes as if from a low sun, so ditches, banks and tracks show. Sun from sets the direction, clockwise from the scan's north axis, and Sun height sets how high the sun stands. The line under Sun from states where true north lies from that axis at the scan centre. Shading changes the display only, and the legend and exported colourbar say when it is on. It stays off on a streamed scan and on one in degrees. A saved session keeps the three settings.
 
 Point size and eye-dome lighting, which adds depth cues, are in the right rail; see [usage.md](usage.md#rendering). The Reference plane section (or the `B` key) draws a grid at an elevation you set, as a visual reference only. It is not measured terrain; see [usage.md](usage.md#reference-plane).
 
@@ -284,6 +284,10 @@ When a scan reads as an interior space or a compact object, the viewer shows a S
 2. Press Compare elevation in the Layers list on the Data tab. With more than two scans, choose the pair in the Before and After lists.
 3. Both bare-earth surfaces are built on one grid and differenced. Read what the alignment did, the net change, the gain, the loss and how many cells were comparable. A change below a small noise floor counts as unchanged.
 4. Export the difference grid if you need it. Its `.prj` names the horizontal coordinate system only, and the metadata file states the cell unit and each scan's height datum.
+
+To check for a vertical offset between the scans, turn on a Keep-inside clip box over ground you know did not change, then compare. The result adds the median, NMAD and mean difference over the cells in the box that both scans measured, and says when the median is beyond the level of detection, which suggests a datum difference or sensor bias. Nothing is subtracted: the change figures are the same with or without the box. Fewer than 30 cells in the box give no figures. The difference metadata and a review package carry the check.
+
+When a scan stores Adjusted Standard GPS time, the result states the UTC days it was recorded. When both do and the Before scan was recorded after the After scan, the result warns that gains and losses are reversed relative to the survey dates; swap Before and After to compare in date order. Nothing is swapped and no figure changes. A scan with GPS week time or no GPS time leaves the order unchecked, with the reason. The difference metadata and a review package carry the dates and the warning.
 
 Two scans that declare the same coordinate system are compared as supplied. Otherwise they are lined up horizontally, never vertically, and only when the surface constrains the fit, so real settlement or fill is measured rather than absorbed into it. The comparison is refused when the scans are in provably different coordinate systems or vertical datums, when the horizontal unit is unknown, or when their footprints do not overlap, with a line saying what to fix and no volume attached.
 

@@ -144,6 +144,7 @@ const SUPPORTING_TESTS: Readonly<Record<string, readonly string[]>> = {
   'olv.volume.stockpile-area-grid': ['tests/stockpileAreaGrid.test.ts'],
   'olv.render.draw-precision-bound': ['tests/drawPrecision.test.ts', 'tests/speCheckVendor.test.ts'],
   'olv.render.draw-precision-lod': ['tests/drawPrecisionLod.test.ts'],
+  'olv.geodesy.grid-convergence': ['tests/gridConvergence.test.ts', 'tests/sheetTrueNorth.test.ts'],
   'olv.topology.linkage-record': ['tests/sourceTopologyManifest.test.ts'],
   'olv.provenance.source-interpretation': ['tests/exportSourceInterpretation.test.ts'],
   'olv.change.dtm-difference': [
@@ -156,6 +157,7 @@ const SUPPORTING_TESTS: Readonly<Record<string, readonly string[]>> = {
     'tests/changeNetVolumeRaw.test.ts',
     'tests/changeVolumeAnalyticalOracle.test.ts',
   ],
+  'olv.change.stable-ground-offset': ['tests/stableGroundCheck.test.ts', 'tests/stableGroundCompareWiring.test.ts'],
   'olv.feature.building-footprint': ['tests/buildingFootprints.test.ts', 'tests/footprintTrace.test.ts'],
   'olv.feature.conductor-fit': ['tests/conductors.test.ts'],
   'olv.contour.analytical': [
