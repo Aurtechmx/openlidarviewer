@@ -101,7 +101,8 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 
 - An image is not reprojected when either CRS has no definition in OLV, or
   when it needs a datum transformation OLV does not carry (NAD27, NAD83
-  against WGS 84 or NAD83(2011)). Between GDA94 and GDA2020 the conformal
+  against WGS 84 or NAD83(2011), GDA94 against WGS 84 or any datum other than
+  GDA2020). Between GDA94 and GDA2020 the conformal
   transformation EPSG:8048 is applied and the distortion model is not.
 - LAZ is not written. Point exports are LAS 1.4 or LAS 1.2 (either can be
   gzipped to `.las.gz`), XYZ and ASC.

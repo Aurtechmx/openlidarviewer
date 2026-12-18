@@ -170,7 +170,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 
 ## Known limits
 
-- A GeoTIFF is not reprojected when either CRS has no definition in OLV, or when it needs a datum transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011)).
+- A GeoTIFF is not reprojected when either CRS has no definition in OLV, or when it needs a datum transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011), GDA94 against WGS 84 or any datum other than GDA2020).
 - GeoTIFFs with old-style JPEG, LERC or ZSTD compression, JPEG in RGB colour, or with samples other than 8-bit or 16-bit integers or 32-bit floating point, are refused with the reason.
 - A review package is limited to 4 GiB; leave the scans out and send them separately for larger work.
 - Attachment bytes are not stored in a session file; a reopened session lists them as not held.

@@ -200,7 +200,8 @@ which moves each pixel by up to half a pixel, up to 16,777,216 output pixels
 and 8192 pixels a side. Between GDA94 and GDA2020 it applies EPSG:8048, the
 conformal 7-parameter Helmert with a stated accuracy of 0.01 m, without the
 distortion model. It is refused with the reason when it needs a datum
-transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011))
+transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011),
+GDA94 against WGS 84 or any datum other than GDA2020)
 or when the transform fails. Up to four image layers are
 shown at once, each from an image of at most 33,554,432 pixels and 8192 pixels
 a side, and together they hold at most 67,108,864 decoded pixels, reprojected

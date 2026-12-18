@@ -82,6 +82,8 @@ export type ReprojectionPlan = { readonly ok: true; readonly from: number; reado
  * need an EPSG code with a bundled definition, the scan a projected frame, and
  * the pair no datum transformation that OLV does not carry. GDA94 against
  * GDA2020 is carried: the reprojection applies EPSG:8048 (`gdaHelmert.ts`).
+ * GDA94 against any other datum is refused: GDA94 is defined here as a null
+ * shift to WGS 84, about 1.8 m from WGS 84 in 2026.
  */
 export function planImageReprojection(imageCrs: CrsInfo, scanCrs: ResolvedCrs | null): ReprojectionPlan {
   const refuse = (why: string): ReprojectionPlan => ({ ok: false, reason: `${why}, so the image is not reprojected.` });
@@ -98,7 +100,8 @@ export function planImageReprojection(imageCrs: CrsInfo, scanCrs: ResolvedCrs | 
   const b = epsgDatumFamily(to);
   if (a === null || b === null) return refuse(`The datum of EPSG:${a === null ? from : to} is not known to OLV, so the need for a datum transformation cannot be checked`);
   const gdaPair = (a === 'GDA94' && b === 'GDA2020') || (a === 'GDA2020' && b === 'GDA94');
-  if (!gdaPair && datumShiftCaveat(from, to) !== null) return refuse(`This needs a datum transformation between ${a} and ${b} that OLV does not carry`);
+  const gda94Shift = !gdaPair && a !== b && (a === 'GDA94' || b === 'GDA94');
+  if (gda94Shift || (!gdaPair && datumShiftCaveat(from, to) !== null)) return refuse(`This needs a datum transformation between ${a} and ${b} that OLV does not carry`);
   const ra = nad83Realisation(from);
   const rb = nad83Realisation(to);
   if (ra !== null && rb !== null && ra !== rb) return refuse(`This needs a transformation between ${ra} and ${rb} that OLV does not carry`);
