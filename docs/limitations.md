@@ -293,8 +293,8 @@ projected CRS with a projection definition in OLV and a Z-up scan; otherwise
 the panels say why no figure is given, a local frame's bearing reads "(local
 axes)" and a geographic CRS shows no bearing. The angle is worked out from the
 projection at that point and agrees with PROJ to 0.001° at UTM zone centres and
-edges, the widened zones 32V and 33X, British National Grid, Lambert-93 and
-NZTM.
+edges, the widened zones 32V and 33X, British National Grid, Lambert-93, NZTM
+and Conus Albers (EPSG:5070 and 6350).
 
 #### Longitude and latitude exports
 

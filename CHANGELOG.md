@@ -32,6 +32,7 @@ The format is based on Keep a Changelog and the project follows Semantic Version
 
 - On a projected CRS with a projection definition in OLV, the Measurements distance bearing gives the bearing from true north and where true north lies at the segment, as in "042° grid · 043° true · true N 1.29° W of grid", in the panel, the labels and the scan report.
 - The north face of the view cube (its tooltip), the Sun from control under Sun shading and the Relief (hillshade) tile state where true north lies from grid north at the scan centre, as in "True north is 1.29° west of grid north at the scan centre." A geographic, local or unknown CRS, a Y-up scan or a CRS with no projection definition in OLV gets the reason in place of a figure.
+- NAD83(2011) / Conus Albers (EPSG:6350), the CRS of many USGS 3DEP tiles, has a projection definition in OLV, so its scans get the true-north angle and a LAS 1.4 file in it carries its WKT.
 - The contour SVG and PNG print the angle of true north from grid north under the Grid N arrow, as in "true N 1.29° W of grid", on a placed map in a projected CRS with a projection definition in OLV.
 - The most measurement labels the overlay draws per frame is a setting in the Inspector's Rendering section (Advanced), from 100 to 2,000, defaulting to 400.
 - Contour intervals of 0.1 and 0.25 (m or ft) are available on a surface with a measured RMSE, under the same vertical-error check as the coarser intervals, and are suggested when no interval of 0.5 or coarser draws lines.

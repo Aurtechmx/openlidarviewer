@@ -17,6 +17,7 @@
  *   BNG:        +proj=tmerc +lat_0=49 +lon_0=-2 +k=0.9996012717 +x_0=400000 +y_0=-100000 +ellps=airy
  *   Lambert-93: +proj=lcc +lat_1=49 +lat_2=44 +lat_0=46.5 +lon_0=3 +x_0=700000 +y_0=6600000 +ellps=GRS80
  *   NZTM:       +proj=tmerc +lat_0=0 +lon_0=173 +k=0.9996 +x_0=1600000 +y_0=10000000 +ellps=GRS80
+ *   Conus Albers: +proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +x_0=0 +y_0=0 +ellps=GRS80
  */
 import { describe, it, expect } from 'vitest';
 import { convergenceSentence, gridConvergenceAt, type GridConvergence } from '../src/geo/gridConvergence';
@@ -38,6 +39,9 @@ const PROJ_POINTS: readonly [string, number, number, number, number, number, num
   ['Lambert-93, Strasbourg', 2154, 7.75, 48.58, 1050163.94, 6841622.72, 3.44663688],
   ['Lambert-93, Brest', 2154, -4.49, 48.39, 146341.35, 6836245.40, -5.43480216],
   ['NZTM, Gisborne', 2193, 178.02, -38.66, 2036886.85, 5708979.23, -3.14094200],
+  ['NAD83(2011) / Conus Albers, Flagstaff', 6350, -111.6, 35.2, -1402077.55, 1464516.95, -9.40528320],
+  ['NAD83(2011) / Conus Albers, Miami', 6350, -80, 26, 1608853.96, 463489.41, 9.64644431],
+  ['NAD83 / CONUS Albers, Seattle', 5070, -122.4, 47.6, -1973122.56, 3009860.57, -15.91663310],
 ];
 
 function stated(c: GridConvergence): number {

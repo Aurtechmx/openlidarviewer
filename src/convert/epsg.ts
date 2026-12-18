@@ -56,6 +56,8 @@ const STATIC_DEFS: Record<number, string> = {
     '+proj=aea +lat_1=-18 +lat_2=-36 +lat_0=0 +lon_0=132 +x_0=0 +y_0=0 +ellps=GRS80 +towgs84=0,0,0 +units=m +no_defs', // GDA94 / Australian Albers
   5070:
     '+proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +x_0=0 +y_0=0 +datum=NAD83 +units=m +no_defs', // NAD83 / CONUS Albers
+  6350:
+    '+proj=aea +lat_1=29.5 +lat_2=45.5 +lat_0=23 +lon_0=-96 +x_0=0 +y_0=0 +datum=NAD83 +units=m +no_defs', // NAD83(2011) / Conus Albers, on NAD83 as the NAD83(2011) UTM zones are
   5514:
     '+proj=krovak +lat_0=49.5 +lon_0=24.8333333333333 +alpha=30.2881397527778 +k=0.9999 +x_0=0 +y_0=0 +ellps=bessel +towgs84=570.8,85.7,462.8,4.998,1.587,5.261,3.56 +units=m +no_defs', // S-JTSK / Krovák East-North (Czechia). East-North → negated axes → negative easting/northing. The 7-parameter Bursa-Wolf datum shift agrees with authoritative PROJ to ~5 cm on the surveyed reference points (Zenodo 15421291); the naive 3-parameter shift was off by ~10 m.
 };
@@ -222,7 +224,7 @@ export function epsgDatumFamily(epsg: number): DatumFamily | null {
   // named so the longitude/latitude export can attach the NAD83 caveat to it.
   // 6349 is the compound NAD83(2011) + NAVD88 height, whose horizontal part is
   // 6318; it has no proj4 definition here either.
-  if (epsg === 4269 || epsg === 6318 || epsg === 6349 || epsg === 5070) return 'NAD83';
+  if (epsg === 4269 || epsg === 6318 || epsg === 6349 || epsg === 5070 || epsg === 6350) return 'NAD83';
   if (epsg === 4267) return 'NAD27';
   if (epsg === 4258 || epsg === 3035 || epsg === 3794) return 'ETRS89';
   if (epsg === 4283 || epsg === 3577) return 'GDA94';
@@ -378,6 +380,7 @@ export function epsgLabel(epsg: number): string {
     3035: 'ETRS89 / LAEA Europe',
     3577: 'GDA94 / Australian Albers',
     5070: 'NAD83 / CONUS Albers',
+    6350: 'NAD83(2011) / Conus Albers',
   };
   if (epsg in NAMED) return NAMED[epsg];
   if (epsg >= 32601 && epsg <= 32660) return `WGS 84 / UTM zone ${epsg - 32600}N`;
