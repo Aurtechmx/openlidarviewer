@@ -5,11 +5,11 @@
   "releaseChannel": "development",
   "releaseAuthoritative": false,
   "tag": null,
-  "commit": "e6710995c9f86d5d2c56cf2cfb2a7db1f55e5076",
+  "commit": "b484b6779427d1b79f6b3eba7d8c199afc4c9479",
   "source": "git",
   "identityFrom": "git",
   "repository": null,
-  "generatedAt": "2026-12-18T15:44:56.378Z",
+  "generatedAt": "2026-12-18T18:16:29.818Z",
   "nodeVersion": "v22.18.0",
   "npmVersion": "10.9.3",
   "platform": "darwin-arm64",
@@ -19,7 +19,7 @@
   "workflowSha": null,
   "gateExit": 0,
   "gateLog": "release/gate.log",
-  "gateLogSha256": "d649ef14176a015946b84794f5668dfe058ed9425f8e932f9851cabdb8ae8f0b",
+  "gateLogSha256": "7118048cc569aa28e0e74ea1cb0fc04bd92cf8fb871db0e0af92128b4aef23e7",
   "stages": {
     "mutation": "not-executed"
   },
@@ -54,12 +54,12 @@
   },
   "buckets": {
     "unit": {
-      "passed": 22236,
-      "skipped": 44,
+      "passed": 22261,
+      "skipped": 46,
       "runs": 3
     },
     "export": {
-      "passed": 2130,
+      "passed": 2152,
       "skipped": 0,
       "runs": 1
     },
@@ -69,31 +69,31 @@
       "runs": 2
     },
     "ui": {
-      "passed": 2257,
+      "passed": 2263,
       "skipped": 1,
       "runs": 1
     },
     "slow": {
-      "passed": 1826,
+      "passed": 1848,
       "skipped": 7,
       "runs": 2
     }
   },
   "total": {
-    "passed": 34981,
-    "skipped": 55
+    "passed": 35056,
+    "skipped": 57
   },
   "bundle": {
-    "liveEntryKiB": 507,
+    "liveEntryKiB": 511,
     "ceilingKiB": 795
   },
-  "packageLockSha256": "ccdf8555b6e30f7dbd379dbadfdd62191f92621a64262d487fc9a67309c56291",
+  "packageLockSha256": "d7399e23652e6561e8dbbbdc3147974ea3e00cb58d2767301b626cbdbbc9b3f9",
   "sbom": {
-    "sha256": "4ab8376040af090eaa16bfe40d80e1fcef25a10e968ff16c62335ed5f1a66fea",
+    "sha256": "fa964dd9288d8197093888d9c43b377ee6d18defb9375aa9e99de7b830ddc8dd",
     "rootName": "openlidarviewer",
     "rootVersion": "0.7.3-alpha.1",
     "bomRef": "openlidarviewer@0.7.3-alpha.1",
-    "components": 49
+    "components": 50
   },
   "science": {
     "e4ClaimCount": 18,
