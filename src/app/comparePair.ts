@@ -6,6 +6,7 @@
  */
 import type { EpochComparison } from '../terrain/change/compareDtms';
 import type { StableGroundCheck } from '../terrain/change/stableGround';
+import type { AcquisitionOrder } from '../terrain/change/acquisitionOrder';
 
 export interface CompareChoice {
   readonly id: string;
@@ -263,6 +264,8 @@ export interface HeldDifference {
     readonly resultLines: readonly string[];
     /** The diagnostic stable-ground check, when the run had a Keep-inside clip box. */
     readonly stableGround?: StableGroundCheck;
+    /** Each scan's recording dates from its point times, and whether Before was recorded first. */
+    readonly acquisitionOrder?: AcquisitionOrder;
   };
 }
 

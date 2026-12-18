@@ -32,6 +32,7 @@ import { linearUnitLabel, rasterHorizontalWkt, type CrsLinearUnit } from '../../
 import type { EpochPointCounts } from './compareEpochs';
 import type { LevelOfDetection } from './propagatedLod';
 import { stableGroundLines, type StableArea, type StableGroundCheck } from './stableGround';
+import { acquisitionOrderMetadata, type AcquisitionOrder } from './acquisitionOrder';
 
 export interface ChangeRasterInput {
   /** Signed difference per cell, row-major, south row first; NaN = incomparable. */
@@ -165,6 +166,8 @@ export interface ChangeRasterSidecarInput {
    * each), with the unit label `valueUnit`.
    */
   readonly stableGround?: { readonly check: StableGroundCheck; readonly valueUnitToMetres: number };
+  /** Each scan's recording dates from its point times, and whether Before was recorded first. */
+  readonly acquisitionOrder?: AcquisitionOrder;
 }
 
 /** One epoch's point counts as a metadata line. */
@@ -274,6 +277,7 @@ export function changeRasterSidecars(input: ChangeRasterSidecarInput): ChangeRas
     ...(input.beforePoints ? [`Before scan points: ${epochPointsText(input.beforePoints)}`] : []),
     ...(input.afterPoints ? [`After scan points: ${epochPointsText(input.afterPoints)}`] : []),
     ...(input.levelOfDetection ? [`Level of detection: ${levelOfDetectionText(input.levelOfDetection)}`] : []),
+    ...(input.acquisitionOrder ? acquisitionOrderMetadata(input.acquisitionOrder) : []),
     ...stableGroundMetadata(input),
     '',
   ].join('\n');

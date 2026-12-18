@@ -193,7 +193,7 @@ export function compareLoadedLayers({ inspector, viewer, crsService, digestOf }:
   const naming = resolveCompareNames(a, b, digestOf);
   void (async () => {
     try { // the load is inside, so a failed chunk replaces the working line; a frame's yield lets that line paint before the synchronous compute
-      const [{ withheldEpochs }, { summarizeAlignment, buildRegistrationArtifact, summarizeRegistration }, { summarizeChange }, { packageChangeRaster, ChangeRasterRefusal }, { runEpochComparison, stableAreaFromClip, stableGroundLines }] =
+      const [{ withheldEpochs }, { summarizeAlignment, buildRegistrationArtifact, summarizeRegistration }, { summarizeChange }, { packageChangeRaster, ChangeRasterRefusal }, { runEpochComparison, stableAreaFromClip, stableGroundLines, acquisitionOrder, acquisitionOrderLines }] =
         await Promise.all([loadCompareEpochs(), loadAlignEpochs(), loadCompareDtms(), loadChangeRaster(), loadEpochComparison()]);
       await new Promise((resolve) => setTimeout(resolve, 16));
       if (!current()) return;
@@ -217,7 +217,9 @@ export function compareLoadedLayers({ inspector, viewer, crsService, digestOf }:
       // A layer removed, replaced or re-chosen while the hashes ran drops the run.
       if (!current()) return;
       const header = `${names.before.label} (before) → ${names.after.label} (after)`;
-      const resultLines = [header, summarizeAlignment(alignment), summarizeRegistration(buildRegistrationArtifact(alignment, { targetId: ids[0], targetName: a.name, sourceId: ids[1], sourceName: b.name }, Date.now())), ...lines, ...summarizeChange(cmp, { registrationSigmaM: 0, horizontalUnitToMetres: frames.horizontalUnitToMetres }), ...(stableGround ? stableGroundLines(stableGround) : [])];
+      // When each scan was recorded, from its point times: a pair picked the wrong way round is named, never swapped.
+      const order = acquisitionOrder(a, b);
+      const resultLines = [header, ...acquisitionOrderLines(order), summarizeAlignment(alignment), summarizeRegistration(buildRegistrationArtifact(alignment, { targetId: ids[0], targetName: a.name, sourceId: ids[1], sourceName: b.name }, Date.now())), ...lines, ...summarizeChange(cmp, { registrationSigmaM: 0, horizontalUnitToMetres: frames.horizontalUnitToMetres }), ...(stableGround ? stableGroundLines(stableGround) : [])];
       inspector.setCompareResult(resultLines);
       // A georeferenced .asc of the signed difference, origin at the world-frame
       // corner. Cell values are converted from metres to the source linear unit so
@@ -236,7 +238,7 @@ export function compareLoadedLayers({ inspector, viewer, crsService, digestOf }:
       const crsOf = (c: PointCloud) => resolveLayerCrs(crsService, c), rasterCrs = crsOf(a);
       const grid = { diff: ascDiff, ncols: dtms.cols, nrows: dtms.rows, cellSizeM: dtms.cellSizeM, xllCorner: dtms.before.originH1, yllCorner: dtms.before.originH2 };
       try {
-        inspector.compareDifference.hold({ comparison: { cmp, horizontalUnitToMetres: gridUnitToMetres, resultLines, ...(stableGround ? { stableGround } : {}) }, stem: `${names.before.stem}-to-${names.after.stem}-difference`, ...packageChangeRaster(grid, { crs: rasterCrs, afterCrs: crsOf(b), valueUnit: gridUnitToMetres === 1 ? 'metre' : rasterCrs.linearUnit, beforeScan: names.before.metadata, afterScan: names.after.metadata, beforePoints, afterPoints, levelOfDetection: cmp.levelOfDetection, ...(stableGround ? { stableGround: { check: stableGround, valueUnitToMetres: gridUnitToMetres } } : {}) }) });
+        inspector.compareDifference.hold({ comparison: { cmp, horizontalUnitToMetres: gridUnitToMetres, resultLines, acquisitionOrder: order, ...(stableGround ? { stableGround } : {}) }, stem: `${names.before.stem}-to-${names.after.stem}-difference`, ...packageChangeRaster(grid, { crs: rasterCrs, afterCrs: crsOf(b), valueUnit: gridUnitToMetres === 1 ? 'metre' : rasterCrs.linearUnit, beforeScan: names.before.metadata, afterScan: names.after.metadata, beforePoints, afterPoints, levelOfDetection: cmp.levelOfDetection, acquisitionOrder: order, ...(stableGround ? { stableGround: { check: stableGround, valueUnitToMetres: gridUnitToMetres } } : {}) }) });
       } catch (err) {
         if (!(err instanceof ChangeRasterRefusal)) throw err;
         inspector.setDifferenceAvailable(false); inspector.setCompareResult([...resultLines, err.message]); return;

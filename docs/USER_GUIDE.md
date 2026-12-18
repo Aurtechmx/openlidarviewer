@@ -287,6 +287,8 @@ When a scan reads as an interior space or a compact object, the viewer shows a S
 
 To check for a vertical offset between the scans, turn on a Keep-inside clip box over ground you know did not change, then compare. The result adds the median, NMAD and mean difference over the cells in the box that both scans measured, and says when the median is beyond the level of detection, which suggests a datum difference or sensor bias. Nothing is subtracted: the change figures are the same with or without the box. Fewer than 30 cells in the box give no figures. The difference metadata and a review package carry the check.
 
+When a scan stores Adjusted Standard GPS time, the result states the UTC days it was recorded. When both do and the Before scan was recorded after the After scan, the result warns that gains and losses are reversed relative to the survey dates; swap Before and After to compare in date order. Nothing is swapped and no figure changes. A scan with GPS week time or no GPS time leaves the order unchecked, with the reason. The difference metadata and a review package carry the dates and the warning.
+
 Two scans that declare the same coordinate system are compared as supplied. Otherwise they are lined up horizontally, never vertically, and only when the surface constrains the fit, so real settlement or fill is measured rather than absorbed into it. The comparison is refused when the scans are in provably different coordinate systems or vertical datums, when the horizontal unit is unknown, or when their footprints do not overlap, with a line saying what to fix and no volume attached.
 
 ### Inspect the scanner grid

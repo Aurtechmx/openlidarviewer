@@ -506,6 +506,18 @@ subtracts nothing, does not change the totals, classes, level of detection or
 registration uncertainty, and gives no figures below 30 cells. It reads the
 user's claim of stability; it does not test it.
 
+Compare states the UTC days each scan was recorded, read from its per-point
+GPS time, as the days of the 0.1 % and 99.9 % quantiles of the point times,
+and warns when the Before scan's median time is later than the After scan's.
+It swaps nothing and changes no figure. Only Adjusted Standard GPS Time gives a
+date: GPS Week Time holds no week number, so a scan that stores it, or has no
+GPS time, is not checked and the result says why. Times that are not finite,
+flagged invalid or exactly 0 are skipped, and a scan whose times all lie within
+one week of 0 is read as week time. The LAS header's file creation date is not
+used. GPS time is converted to UTC with the leap-second table through
+2017-01-01. Above 262,144 usable times per scan, the dates and medians come
+from an even sample of them.
+
 The level of detection follows Wheaton et al. (2010) and is a lower bound,
 because registration uncertainty is not measured. Each epoch term is a hold-out
 RMSE, including the epoch's own bias, not checkpoint accuracy. The threshold
@@ -519,7 +531,9 @@ A review package records the Compare result as run. Per-cell uncertainty reads
 Unquantified unless every level-of-detection term is known. Gain, loss, net,
 comparable area and the difference raster are withheld when the scans are not
 in one confirmed frame and grid, the horizontal unit is unknown or in degrees,
-or no cell is shared. Acquisition dates are the ones the author enters.
+or no cell is shared. Acquisition dates are the ones the author enters; the
+recording dates read from GPS time and the survey order line are packaged
+beside them.
 
 #### Checkpoints
 

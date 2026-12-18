@@ -17,6 +17,7 @@ import { encodePng } from '../export/sheetKit/png';
 import type { PackageFile } from './buildPackage';
 import { STABLE_GROUND_MIN_CELLS, stableGroundLines, type StableGroundCheck } from '../terrain/change/stableGround';
 import { methodRef, methodTag } from '../science/methodRegistry';
+import { acquisitionOrderLines, type AcquisitionOrder, type ScanTime } from '../terrain/change/acquisitionOrder';
 
 export const COMPARISON_FORMAT = 'olv-review-comparison';
 export const COMPARISON_VERSION = 1;
@@ -43,6 +44,27 @@ export interface ComparisonSectionInput {
   readonly afterViewId?: string;
   /** The diagnostic stable-ground check, when the run had a Keep-inside clip box. */
   readonly stableGround?: StableGroundCheck;
+  /** Each scan's recording dates from its point times, and whether Before was recorded first. */
+  readonly acquisitionOrder?: AcquisitionOrder;
+}
+
+/** UTC calendar days (YYYY-MM-DD) a scan's points were recorded on, from their GPS time. */
+export interface ComparisonRecordedDays {
+  readonly firstDay: string;
+  readonly lastDay: string;
+}
+
+/**
+ * Whether the scan chosen as Before was recorded first, from the point GPS
+ * time. `reversed`: the Before scan's median point time is later, so gains and
+ * losses are reversed relative to the survey dates. Nothing was swapped.
+ */
+export interface ComparisonSurveyOrder {
+  readonly status: 'in-order' | 'same-time' | 'reversed' | 'not-checked';
+  /** Null when the scan gives no date (no GPS time, or GPS week time). */
+  readonly beforeRecorded: ComparisonRecordedDays | null;
+  readonly afterRecorded: ComparisonRecordedDays | null;
+  readonly lines: readonly string[];
 }
 
 /**
@@ -112,6 +134,8 @@ export interface ComparisonSummary {
   readonly resultLines: readonly string[];
   /** Present only when the run had a stable-ground check; older packages have none. */
   readonly stableGround?: ComparisonStableGround;
+  /** Present when the run read the scans' point times; older packages have none. */
+  readonly surveyOrder?: ComparisonSurveyOrder;
 }
 
 export interface ComparisonSection {
@@ -207,6 +231,13 @@ export function stableGroundSummary(check: StableGroundCheck): ComparisonStableG
   };
 }
 
+const recordedDays = (t: ScanTime): ComparisonRecordedDays | null => (t.ok ? { firstDay: t.span.firstDay, lastDay: t.span.lastDay } : null);
+
+/** The packaged form of the survey order check. */
+export function surveyOrderSummary(o: AcquisitionOrder): ComparisonSurveyOrder {
+  return { status: o.status, beforeRecorded: recordedDays(o.before), afterRecorded: recordedDays(o.after), lines: acquisitionOrderLines(o) };
+}
+
 export async function buildComparisonSection(input: ComparisonSectionInput): Promise<ComparisonSection> {
   const c = input.comparison;
   const s = c.result.stats;
@@ -262,6 +293,7 @@ export async function buildComparisonSection(input: ComparisonSectionInput): Pro
     afterViewId: input.afterViewId ?? null,
     resultLines: [...input.resultLines],
     ...(input.stableGround ? { stableGround: stableGroundSummary(input.stableGround) } : {}),
+    ...(input.acquisitionOrder ? { surveyOrder: surveyOrderSummary(input.acquisitionOrder) } : {}),
   };
   const summaryPath = 'comparison/summary.json';
   files.unshift({ path: summaryPath, type: 'comparison', mediaType: 'application/json', bytes: enc(JSON.stringify(summary, null, 2) + '\n') });
@@ -294,7 +326,25 @@ export function parseComparisonSummary(raw: unknown): ComparisonSummary | null {
   if (!cm.legend.every((l) => isRec(l) && txt(l.label, 200) && Array.isArray(l.rgba) && (l.rgba.length === 3 || l.rgba.length === 4) && l.rgba.every(byte))) return null;
   if (!optTxt(raw.differenceRaster) || !optTxt(raw.beforeViewId) || !optTxt(raw.afterViewId) || !txts(raw.resultLines)) return null;
   if (raw.stableGround !== undefined && !stableGroundOk(raw.stableGround)) return null;
+  if (raw.surveyOrder !== undefined && !surveyOrderOk(raw.surveyOrder)) return null;
   return raw as unknown as ComparisonSummary;
+}
+
+/** A real calendar day written YYYY-MM-DD. */
+function isoDay(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const ms = Date.parse(`${v}T00:00:00Z`);
+  return Number.isFinite(ms) && new Date(ms).toISOString().startsWith(v);
+}
+
+/** A packaged survey order check with every field the review screen reads checked. */
+function surveyOrderOk(v: unknown): boolean {
+  if (!isRec(v) || !['in-order', 'same-time', 'reversed', 'not-checked'].includes(v.status as string)) return false;
+  const daysOk = (d: unknown) => d === null || (isRec(d) && isoDay(d.firstDay) && isoDay(d.lastDay) && d.firstDay <= d.lastDay);
+  if (!daysOk(v.beforeRecorded) || !daysOk(v.afterRecorded)) return false;
+  if (v.status !== 'not-checked' && (v.beforeRecorded === null || v.afterRecorded === null)) return false;
+  if (v.status === 'not-checked' && v.beforeRecorded !== null && v.afterRecorded !== null) return false;
+  return txts(v.lines, 6);
 }
 
 /** A packaged stable-ground check with every field the review screen reads checked. */

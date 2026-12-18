@@ -18,6 +18,7 @@ import { propagatedLevelOfDetection } from './propagatedLod';
 import { stableGroundCheck, type StableArea, type StableGroundCheck } from './stableGround';
 
 export { stableAreaFromClip, stableGroundLines } from './stableGround';
+export { acquisitionOrder, acquisitionOrderLines } from './acquisitionOrder';
 
 /**
  * The alignment's residual gate as a share of the before epoch's horizontal
