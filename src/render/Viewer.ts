@@ -46,13 +46,8 @@ import {
   materialPointSize,
   instanceIndex,
   fract,
-  exp,
-  min,
   mix,
-  length,
-  smoothstep,
   step,
-  positionGeometry,
 } from 'three/tsl';
 
 import type { ClassState, DerivedRunMark, PointCloud } from '../model/PointCloud';
@@ -62,7 +57,7 @@ import { imageExportModeAvailability, type ExportModeAvailability } from './expo
 import { buildColorLegend, type ColorLegend, type IntensityExtent, type ResidentIntensity } from './colorLegend';
 import { resolveSceneOrigin } from '../io/coordinateBridge';
 import type { ClassVisibility } from './class/classVisibility';
-import { INTENSITY_VALID_ATTRIBUTE, ShownPointsMemo, buildPointFilterAccept, elevWindowFieldsFor, intensityValidityData } from './pointFilterAccept';
+import { INTENSITY_VALID_ATTRIBUTE, ShownPointsMemo, buildPointFilterAccept, elevWindowFieldsFor } from './pointFilterAccept';
 import { PHI_CONJUGATE } from './streaming/fadeDither';
 import type { PointFilterWindow } from './pointFilterAccept';
 import { elevationFilterUniform, type UpAxis } from './elevationFilterUniform';
@@ -79,7 +74,6 @@ import {
 import { computeExportFrontier, type FrontierNode } from './streaming/exportFrontier';
 import { intensityFilterUniform } from './intensityFilterUniform';
 import { sceneUpOf } from '../io/sniffFormat';
-import { settleTerrainGatherFrame, unprovenFrameReasonFor, type TerrainGatherSource, type TerrainUpAxisBasis } from '../terrain/gatherUpAxis';
 import type { SourceFormat } from '../io/sniffFormat';
 import { colorForMode, defaultMode, refreshClassificationColours } from './colorModes';
 import type { ColorMode, CoverageColorGrid } from './colorModes';
@@ -102,7 +96,6 @@ import { buildAdaptiveSizeNode, CoarseLodSizeNodes, coverageSizingGranted, ensur
 import {
   splatRadiusMultiplier,
   splatForcesAlphaToCoverage,
-  GAUSSIAN_SPLAT_SHARPNESS,
 } from './splatShader';
 import type { SplatMode } from './splatShader';
 import { filterSelectionToVisible, selectByLasso } from './measure/lassoVolume';
@@ -179,16 +172,10 @@ import {
 } from './measure/profileSectionSeam';
 import { gatherVolumeBuffers, samplePolygonVolume, cloudReduction, CUT_FILL_VOLUME_METHOD, type VolumeResult } from './measure/polygonVolumeSample';
 import {
-  integrableClouds, sharedDatumRefusal, noLayerCombines, integrableEntries, streamingMayCombine, gatherGroundFacts, gatherReadsLayer,
-  type GatherGroundSource, analysisClassification,
+  integrableClouds, sharedDatumRefusal, integrableEntries, streamingMayCombine, gatherReadsLayer,
 } from './integrableClouds';
 import type { LayerCompatibility } from '../model/layerCompatibility';
-import {
-  sampleStridedTerrain, clipDeclineReason, clipLayersLeftOut,
-  type KeyedTerrainStreamBuffer,
-  type TerrainStreamBuffer,
-  type TerrainWithheldOutcome,
-} from './terrainStreamSample';
+import { gatherTerrainScene, type TerrainGather } from './terrainGather';
 import {
   applyClassSwap,
   applyPolygonReclassify,
@@ -259,7 +246,8 @@ import {
 import { pickAcceptFor, pickIsWithheld, selectStreamingPick } from './streaming/streamingPickSelection';
 // The shared sRGB → linear seam — every Float32 colour-attribute write goes
 // through this so recolour paths match the initial `toFloatColors` upload.
-import { writeFloatColorsInto, toFloatColors } from './colorEncode';
+import { writeFloatColorsInto } from './colorEncode';
+import { buildPointGeometry, buildPointOpacityNode } from './pointMeshGeometry';
 // The streaming render engine is type-only here and dynamically imported in
 // `attachStreamingCloud`, so `src/render/streaming/*` (scheduler, renderer,
 // octree, cache) stays out of the initial bundle and loads only when a COPC
@@ -452,11 +440,6 @@ export interface PointMeshHandle {
  */
 const CLASS_COUNT = 256;
 
-/** The four corners of the unit billboard quad shared by every point. */
-const QUAD_CORNERS = [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0];
-/** Two triangles covering the quad. */
-const QUAD_INDEX = [0, 1, 2, 0, 2, 3];
-
 /**
  * Device-pixel-ratio cap: points rasterise as sprite quads, so fragment cost
  * grows with the square of the ratio. The value is the display half of the
@@ -499,50 +482,6 @@ const FRAME_SAMPLE_COUNT = 60;
  */
 /** A TSL node value — see the note above on why this is `any`. */
 type TslNode = import('./viewerRenderBootstrap').TslNode;
-
-/**
- * Build the circular point-mask opacity node: `positionGeometry.xy` is the
- * sprite-quad coordinate in [-0.5, 0.5]², so the point renders as a round dot
- * with a soft rim (0.30 to 0.50 falloff, `alphaTest` 0.18). Still gated by
- * `alphaTest` so points depth-sort; not splatting.
- */
-function buildPointMaskNode(): TslNode {
-  const r: TslNode = length((positionGeometry as TslNode).xy);
-  return smoothstep(float(0.30), float(0.50), r).oneMinus();
-}
-
-/**
- * P13 — the GPU mirror of `gaussianSplatAlpha` (splatShader.ts). `positionGeometry.xy`
- * is the sprite-quad coordinate in [-0.5, 0.5]², so `r = length(xy)` runs 0 at the
- * centre to 0.5 at the sprite edge; normalise to `d ∈ [0, 1]` (d = min(2r, 1)) and
- * apply the SAME windowed Gaussian the unit test pins:
- *
- *   raw(d)   = exp(-k · d²)
- *   alpha(d) = (raw(d) − exp(-k)) / (1 − exp(-k))     ∈ [0, 1]
- *
- * Pinned to exactly 1 at the centre and 0 at the edge — no hard ring. `k` is the
- * shared `GAUSSIAN_SPLAT_SHARPNESS` constant so a screenshot and the unit test
- * agree at the same `d`.
- */
-function buildGaussianAlphaNode(): TslNode {
-  const r: TslNode = length((positionGeometry as TslNode).xy);
-  const d: TslNode = min(r.mul(2), float(1));
-  const k: TslNode = float(GAUSSIAN_SPLAT_SHARPNESS);
-  const edge: TslNode = exp(k.negate()); // exp(-k), in (0, 1)
-  const raw: TslNode = exp(k.negate().mul(d.mul(d))); // exp(-k · d²)
-  return raw.sub(edge).div(float(1).sub(edge)).clamp(float(0), float(1));
-}
-
-/**
- * P13 — the point opacity node, switched between the existing antialiased rim
- * mask and the Gaussian kernel by a shared uniform (`gaussianFactor` = 0 for
- * Classic/Soft/Inspection, 1 for Gaussian). Both branches are cheap and evaluate
- * per-fragment; `mix` picks between them so switching modes needs no material
- * rebuild — just a uniform write.
- */
-function buildPointOpacityNode(gaussianFactor: TslNode): TslNode {
-  return mix(buildPointMaskNode(), buildGaussianAlphaNode(), gaussianFactor);
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Viewer
@@ -1395,54 +1334,9 @@ export class Viewer {
     intensity: ArrayLike<number> | null = null,
     attributeInvalid: ArrayLike<number> | null = null,
   ): PointMeshHandle {
-    const geometry = new THREE.InstancedBufferGeometry();
-    geometry.setAttribute(
-      'position',
-      new THREE.Float32BufferAttribute(QUAD_CORNERS, 3),
+    const { geometry, positionAttr, colorAttr, classAttr, intenAttr, validData } = buildPointGeometry(
+      positions, colorsU8, classification, intensity, attributeInvalid,
     );
-    geometry.setIndex(QUAD_INDEX);
-    const instanceCount = positions.length / 3;
-    geometry.instanceCount = instanceCount;
-
-    const positionAttr = new THREE.InstancedBufferAttribute(positions, 3);
-    // Expose the per-instance position under a name so the size graph can read
-    // the point's elevation for the elevation filter (v0.5.6). Same buffer as
-    // `positionNode`, just a named binding — mirrors `aClass`.
-    geometry.setAttribute('aPos', positionAttr);
-    const colorAttr = new THREE.InstancedBufferAttribute(toFloatColors(colorsU8), 3);
-
-    // Per-point ASPRS classification, uploaded as a one-value-per-instance
-    // float attribute named `aClass`. Float (not an integer attribute) keeps
-    // it portable across the WebGPU and WebGL2 backends — the size graph
-    // rounds it back to an int before indexing the class-visibility mask.
-    // When the cloud has no classification channel we skip the attribute
-    // entirely; the size graph's mask lookup is guarded so such meshes stay
-    // fully visible regardless of the active filter.
-    let classAttr: THREE.InstancedBufferAttribute | null = null;
-    if (classification !== null) {
-      const classData = new Float32Array(instanceCount);
-      const n = Math.min(instanceCount, classification.length);
-      for (let i = 0; i < n; i++) classData[i] = classification[i];
-      classAttr = new THREE.InstancedBufferAttribute(classData, 1);
-      geometry.setAttribute('aClass', classAttr);
-    }
-
-    // Per-point intensity, uploaded as a one-value-per-instance float attribute
-    // named `aIntensity` (v0.5.6 intensity filter). Raw source units — the size
-    // graph compares against the window directly. Skipped when the cloud carries
-    // no intensity channel, so such meshes keep the prior graph and the filter
-    // stays a no-op for them. Mirrors `aClass`.
-    let intenAttr: THREE.InstancedBufferAttribute | null = null;
-    if (intensity !== null) {
-      const intenData = new Float32Array(instanceCount);
-      const ni = Math.min(instanceCount, intensity.length);
-      for (let i = 0; i < ni; i++) intenData[i] = intensity[i];
-      intenAttr = new THREE.InstancedBufferAttribute(intenData, 1);
-      geometry.setAttribute('aIntensity', intenAttr);
-    }
-    // A missing intensity is stored as 0; `aIntenValid` (only on clouds with one) keeps it out of every window.
-    const validData = intenAttr !== null ? intensityValidityData(instanceCount, intensity, attributeInvalid) : null;
-    if (validData !== null) geometry.setAttribute(INTENSITY_VALID_ATTRIBUTE, new THREE.InstancedBufferAttribute(validData, 1));
 
     // `instancedBufferAttribute` is typed as a broad TSL node union. Narrowing it
     // with `NonNullable<typeof material.…>` materialises that union and trips
@@ -1980,140 +1874,21 @@ export class Viewer {
 
   /** Why the last terrain gather declined a frame it could not settle, for the runner to show; null otherwise. */
   terrainGatherDecline: string | null = null;
-  /**
-   * Gather a flattened (x,y,z interleaved) positions buffer from all
-   * loaded static clouds plus resident streaming nodes, for terrain
-   * analysis, only the points an active clip box keeps. Optionally strided down to at most `maxPoints` so a
-   * multi-million-point cloud can be analysed synchronously without
-   * freezing the UI; the stride is honest because the resulting coverage
-   * and confidence reflect exactly the points passed in. Returns null
-   * when nothing is loaded. v0.4.0.
-   */
-  gatherTerrainPositions(
-    maxPoints = 300_000,
-  ): ({
-    positions: Float32Array;
-    classification?: Uint8Array;
-    /**
-     * True unless some contributing SOURCE file classifies points as ground.
-     * The review panel keys its ground-source label off this, so ground the
-     * viewer worked out for itself is never presented as a producer's survey
-     * classification — including when the file carries a classification array
-     * that classifies nothing (all class 0, "created, never classified").
-     */
-    groundIsDerived: boolean;
-    /** Some static source's ground is not the producer's; whether the static sources' ground is the producer's (unset when none gives ground). */
-    nonProducerGround?: boolean; groundFromProducer?: boolean; sourceEpochs?: Readonly<Record<string, number>>; // the class epoch of each loaded layer read
-    residentOnly: boolean;
-    sampled: boolean;
-    totalPoints: number;
-    /**
-     * `'z'` when every contributing source is z-up BY SPEC (LAS/LAZ/XYZ/E57/…
-     * statics, COPC/EPT streams) so scan-shape detection can skip its up-axis
-     * guess; `undefined` when any phone-scan format (PLY/OBJ/glTF) contributes
-     * and the frame is genuinely ambiguous. v0.4.5 — see scanShape.ts header.
-     */
-    verticalAxisHint?: 'z';
-    /**
-     * The frame the SOURCE was in, before normalisation. The caller needs it to
-     * rotate the recentre origin the same way — terrain reads the origin's
-     * second component as a northing, so an origin left in the source frame
-     * would georeference a correctly-rotated surface to the wrong place.
-     */
-    sourceUpAxis?: 'z' | 'y';
-    /** What settled `sourceUpAxis`: a format specification, a CRS, or detection from the points. */
-    upAxisBasis?: TerrainUpAxisBasis;
-  } & TerrainWithheldOutcome) | null {
+  /** Gather the terrain-analysis positions buffer (`terrainGather.ts`) over this scene. */
+  gatherTerrainPositions(maxPoints = 300_000): TerrainGather | null {
     this.terrainGatherDecline = null;
-    // Track each buffer's classification alongside it (when the cloud carries
-    // an index-aligned class channel) so terrain analysis can drop vegetation
-    // and buildings before contouring.
-    const staticBuffers: TerrainStreamBuffer[] = [];
-    const streamingBuffers: KeyedTerrainStreamBuffer[] = [];
-    let staticPoints = 0;
-    let streamingPoints = 0;
-    let anyClass = false;
-    // The ground is the producer's only when every static source whose class 2
-    // enters the run (inside the clip, when one is on) is the producer's as
-    // delivered. A stream's ground is not counted.
-    const ground: GatherGroundSource[] = [];
-    const staticSources: TerrainGatherSource[] = [];
-    const alignedClass = (
-      cls: ArrayLike<number> | null | undefined,
-      pos: Float32Array,
-    ): ArrayLike<number> | undefined =>
-      cls?.length === pos.length / 3 ? cls : undefined;
-    // Match the picker: only visible, unlocked clouds contribute to the surface.
-    for (const [id, { cloud, placement }] of integrableEntries(this._clouds)) {
-      if (cloud.positions && cloud.positions.length > 0) {
-        const cls = analysisClassification(cloud, cloud.positions.length);
-        if (cls) anyClass = true;
-        staticBuffers.push({ pos: cloud.positions, cls, flags: cloud.classificationFlags, placement, source: cloud });
-        ground.push({ cloud, cls, id, epoch: this._classEpochs.current(id) });
-        staticPoints += cloud.positions.length / 3;
-        // Resolved CRS (override applied) when wired, else the declared one; layerPoints reads a local PLY/OBJ's own axis.
-        staticSources.push({ format: cloud.sourceFormat, crs: this._exportCrsResolver?.(cloud).resolved ?? cloud.metadata?.crs, layerPoints: cloud.positions });
-      }
-    }
-    // Terrain is the estimator with the most to lose from a frame it cannot
-    // vouch for: a surface averaged across two unrelated frames looks like a
-    // surface. The stream joins only on the terms a static cloud would meet.
-    const streamOk = this._streamingMayCombine(staticBuffers.length);
-    for (const { decoded, key } of streamOk ? this._streamingPickData.values() : []) {
-      if (decoded.positions && decoded.positions.length > 0) {
-        const cls = alignedClass(decoded.classification, decoded.positions);
-        if (cls) anyClass = true;
-        streamingBuffers.push({ key, pos: decoded.positions, cls, flags: decoded.classificationFlags, source: this._streaming?.cloud });
-        streamingPoints += decoded.positions.length / 3;
-      }
-    }
-    const totalPoints = staticPoints + streamingPoints;
-    if (totalPoints === 0) { if (noLayerCombines(this._clouds.values())) this.terrainGatherDecline = unprovenFrameReasonFor([...this._clouds.values()].filter((e) => e.mesh.visible && !e.locked).map((e) => e.compatibility)); return null; }
-
-    // Subsample deterministically: static clouds keep their stable Map order and
-    // streaming nodes are ordered by octree key, so the same resident set yields
-    // the same points regardless of decode/network arrival timing — the exported
-    // grade and contour geometry must not drift run-to-run. Striding happens
-    // inside so a multi-million-point cloud is never copied whole.
-    const sampled = sampleStridedTerrain(staticBuffers, streamingBuffers, totalPoints, maxPoints, anyClass, { clip: this._clip, onClipEmpty: (cause) => { this.terrainGatherDecline = clipDeclineReason(cause, clipLayersLeftOut(this._clouds.values(), staticBuffers.length, !!this._streaming && !streamOk)); } });
-    if (!sampled) return null;
-    const { clipGround, ...sample } = sampled;
-    // `residentOnly` means a PARTIAL stream — only some octree nodes are
-    // resident, so the surface assessment must stay a "Preview". Previously
-    // this was hard-wired true for ANY streaming scan, so a fully-streamed COPC
-    // could NEVER earn a real grade. Now it reflects actual coverage: once every
-    // known octree node is resident (the working set spans the whole cloud), the
-    // sample is spatially complete and the analysis reports full coverage. A
-    // stride is still applied (`sampled`), but that's a representative subsample
-    // of the WHOLE extent, not a partial one.
-    // A partial stream reports resident-only whether or not a static cloud sits
-    // beside it: the static half being complete does not complete the streaming
-    // half. It clears only once every known octree node is resident,
-    // i.e. the working set spans the whole cloud.
-    const residentOnly = streamingPoints > 0 && !this.profileSeam.fullyResident();
-    // Normalise the buffer into the canonical Z-up survey frame BEFORE anything
-    // reads it: nine modules under `src/terrain` index positions as X/Y
-    // horizontal, Z elevation, and rotating once here keeps the analysis, the
-    // core-cache fingerprints and the exporters correct with no changes of
-    // their own. Metadata decides the axis (a format specification, else the
-    // CRS); only a PLY or OBJ with no CRS is decided by detection, on its own
-    // points. A frame that cannot be settled (glTF under a CRS, a Y-up layer
-    // beside Z-up layers) declines with the reason the runner shows.
-    const frame = settleTerrainGatherFrame(staticSources, streamingPoints > 0, sample.positions);
-    if (frame && !frame.ok) this.terrainGatherDecline = frame.reason;
-    if (!frame?.ok) return null;
-    return {
-      // positions, classification, sampled and the Withheld outcome.
-      ...sample,
-      ...gatherGroundFacts(ground, clipGround),
-      residentOnly,
-      totalPoints,
-      sourceUpAxis: frame.up,
-      upAxisBasis: frame.basis,
-      // Always 'z': the buffer above is canonical now, so scan-shape detection
-      // has nothing left to guess at.
-      verticalAxisHint: 'z',
-    };
+    return gatherTerrainScene({
+      clouds: this._clouds,
+      classEpoch: (id) => this._classEpochs.current(id),
+      crsOf: (cloud) => this._exportCrsResolver?.(cloud).resolved ?? cloud.metadata?.crs,
+      streamingMayCombine: (staticCount) => this._streamingMayCombine(staticCount),
+      residentNodes: () => this._streamingPickData.values(),
+      streamingSource: () => this._streaming?.cloud,
+      hasStreaming: () => !!this._streaming,
+      clip: () => this._clip,
+      fullyResident: () => this.profileSeam.fullyResident(),
+      decline: (reason) => { this.terrainGatherDecline = reason; },
+    }, maxPoints);
   }
 
   /**

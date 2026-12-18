@@ -159,6 +159,8 @@ function liveSourceTransformPlugin(): Plugin {
       //     transformed build wrapped `Math.hypot` per point (3.2× per pick).
       //   - Viewer.ts        — scan-attach buffer plumbing + the per-frame
       //     render loop; its chunk's decoder burned ~1 s per load transformed.
+      //   - pointMeshGeometry.ts: the per-point attribute copies of the
+      //     Viewer's point mesh, run on every scan attach and streaming node.
       //   - measure/snap.ts  — the snap grid built over every point at scan
       //     attach (min/max walk + per-point cell insert; ~1.1 s of decoder
       //     overhead per load when transformed).
@@ -175,6 +177,7 @@ function liveSourceTransformPlugin(): Plugin {
       /render\/navMath\.ts/,
       /render\/panMath\.ts/,
       /render\/Viewer\.ts/,
+      /render\/pointMeshGeometry\.ts/,
       /render\/measure\/snap\.ts/,
       /render\/measure\/classEditHistory\.ts/,
     ],

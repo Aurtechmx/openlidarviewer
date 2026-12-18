@@ -538,6 +538,17 @@
       "why": "Builds a record->position callback from the cloud's own recentred buffer for the acquisition-coverage fit. The fit is translation-invariant (per-setup angular extent from the buffer's own bounds), so the recentred render-local frame is exactly what it needs; no origin shift applies."
     },
     {
+      "file": "src/render/terrainGather.ts",
+      "symbol": "gatherTerrainScene",
+      "frame": [
+        "source-local",
+        "render-local",
+        "project-local"
+      ],
+      "reads": 12,
+      "why": "The gather is the frame boundary itself: static layer buffers (source-local) and resident streaming node buffers (render-local) go IN with their placements, and sampleStridedTerrain folds each placement while striding, so the sample buffer that comes back out and is up-axis normalised is project-local."
+    },
+    {
       "file": "src/render/Viewer.ts",
       "symbol": "Viewer._meshForCloud",
       "frame": "source-local",
@@ -585,17 +596,6 @@
       "frame": "render-local",
       "reads": 1,
       "why": "A decoded streaming node is local to the streaming render origin, and the terms it was admitted on are what say that origin is the project's."
-    },
-    {
-      "file": "src/render/Viewer.ts",
-      "symbol": "Viewer.gatherTerrainPositions",
-      "frame": [
-        "source-local",
-        "render-local",
-        "project-local"
-      ],
-      "reads": 12,
-      "why": "The gather is the frame boundary itself: static layer buffers (source-local) and resident streaming node buffers (render-local) go IN with their placements, and sampleStridedTerrain folds each placement while striding, so the sample buffer that comes back out and is up-axis normalised is project-local."
     },
     {
       "file": "src/render/Viewer.ts",

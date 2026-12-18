@@ -75,7 +75,8 @@ describe('OLV point draw path', () => {
   it('buildPointMesh feeds the Float32 local centre straight into positionNode of a PointsNodeMaterial on a plain Mesh', () => {
     const v = read('src/render/Viewer.ts');
     expect(v).toContain('const material = new THREE.PointsNodeMaterial();');
-    expect(v).toContain('const positionAttr = new THREE.InstancedBufferAttribute(positions, 3);');
+    expect(v).toContain('const { geometry, positionAttr, colorAttr, classAttr, intenAttr, validData } = buildPointGeometry(');
+    expect(read('src/render/pointMeshGeometry.ts')).toContain('const positionAttr = new InstancedBufferAttribute(positions, 3);');
     expect(v).toContain('material.positionNode = instancedBufferAttribute(positionAttr) as TslNode;');
     expect(v).toContain('const mesh = new THREE.Mesh(geometry, material);');
     expect(v).not.toMatch(/new THREE\.InstancedMesh\(/);

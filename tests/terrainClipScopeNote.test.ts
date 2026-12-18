@@ -85,10 +85,14 @@ describe('the note on the Terrain page', () => {
 
   it('the gather hands the clip to the sampler', () => {
     const viewer = readFileSync(join(import.meta.dirname, '..', 'src', 'render', 'Viewer.ts'), 'utf8');
-    const start = viewer.indexOf('  gatherTerrainPositions(');
-    const body = viewer.slice(start, viewer.indexOf('\n  }\n', start));
-    expect(body).toMatch(/\{ clip: this\._clip, onClipEmpty: /);
-    expect(body).toMatch(/clipDeclineReason\(cause, clipLayersLeftOut\(this\._clouds\.values\(\), staticBuffers\.length, !!this\._streaming && !streamOk\)\)/);
+    const gather = readFileSync(join(import.meta.dirname, '..', 'src', 'render', 'terrainGather.ts'), 'utf8');
+    const method = viewer.slice(viewer.indexOf('  gatherTerrainPositions('), viewer.indexOf('\n  }\n', viewer.indexOf('  gatherTerrainPositions(')));
+    expect(method).toMatch(/clip: \(\) => this\._clip,/);
+    expect(method).toMatch(/hasStreaming: \(\) => !!this\._streaming,/);
+    const start = gather.indexOf('export function gatherTerrainScene(');
+    const body = gather.slice(start, gather.indexOf('\n}\n', start));
+    expect(body).toMatch(/\{ clip: scene\.clip\(\), onClipEmpty: /);
+    expect(body).toMatch(/clipDeclineReason\(cause, clipLayersLeftOut\(scene\.clouds\.values\(\), staticBuffers\.length, scene\.hasStreaming\(\) && !streamOk\)\)/);
   });
 });
 
