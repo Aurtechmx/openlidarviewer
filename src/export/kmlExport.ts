@@ -48,6 +48,7 @@ import {
   antimeridianLineParts,
   antimeridianRingParts,
   ANTIMERIDIAN_RING_SPLIT_NOTE,
+  ANTIMERIDIAN_RING_CUT_NOTE,
   ANTIMERIDIAN_SPLIT_NOTE,
   poleRingNote,
   RING_NOT_SIMPLE_WITHHELD,
@@ -611,7 +612,11 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
   const parts = split && 'parts' in split ? split.parts : null;
   const decimals = ringPlan && 'decimals' in ringPlan ? ringPlan.decimals : (split && 'parts' in split && split.decimals) || 8;
   const pole = split && 'parts' in split ? split.pole ?? null : null;
-  const splitNote = parts && parts.length > 1 ? (area ? ANTIMERIDIAN_RING_SPLIT_NOTE : ANTIMERIDIAN_SPLIT_NOTE) : null;
+  // An area across 180° always says so; a part narrower than the written
+  // precision may have been left out.
+  const splitNote = !parts ? null
+    : area ? (parts.length > 1 ? ANTIMERIDIAN_RING_SPLIT_NOTE : ANTIMERIDIAN_RING_CUT_NOTE)
+    : parts.length > 1 ? ANTIMERIDIAN_SPLIT_NOTE : null;
   const note = collapsed ?? (pole !== null ? poleRingNote(pole) : splitNote);
   const desc = description(note ? [...lines, note] : lines);
   if (collapsed) return ['<Placemark>', `<name>${esc(m.name)}</name>`, desc, '</Placemark>'].join('');

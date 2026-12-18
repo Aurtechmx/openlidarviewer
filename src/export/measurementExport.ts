@@ -891,6 +891,12 @@ export const ANTIMERIDIAN_RING_SPLIT_NOTE =
   'The boundary crosses the 180° meridian (the date line) and is written as polygons split there, so map software draws it the short way. '
   + 'The vertices at 180° are interpolated along the boundary; the measured values are unchanged.';
 
+/** Why an area across the 180° meridian is written as one polygon cut there. */
+export const ANTIMERIDIAN_RING_CUT_NOTE =
+  'The boundary crosses the 180° meridian (the date line) and is written as one polygon cut there, so map software draws it the short way. '
+  + 'Any part beyond 180° narrower than the written precision is left out. '
+  + 'The vertices at 180° are interpolated along the boundary; the measured values are unchanged.';
+
 /** Why a line across the 180° meridian is written in parts. */
 export const ANTIMERIDIAN_SPLIT_NOTE =
   'The line crosses the 180° meridian (the date line) and is written in parts split there, so map software draws it the short way. '
@@ -1040,10 +1046,10 @@ function geometryFor(
           : pole;
         return { geometry, withheld: null, elevations: ordered, note };
       }
-      if (split.parts.length === 1) return { geometry, withheld: null, elevations: ordered };
+      const ringNote = split.parts.length === 1 ? ANTIMERIDIAN_RING_CUT_NOTE : ANTIMERIDIAN_RING_SPLIT_NOTE;
       const note = lonLat.sourceHeights
-        ? `${ANTIMERIDIAN_RING_SPLIT_NOTE} elevations_source lists the measured vertices only, not the vertices at 180°.`
-        : ANTIMERIDIAN_RING_SPLIT_NOTE;
+        ? `${ringNote} elevations_source lists the measured vertices only, not the vertices at 180°.`
+        : ringNote;
       return { geometry, withheld: null, elevations: ordered, note };
     }
     const split = antimeridianLineParts(positions, (q) =>
