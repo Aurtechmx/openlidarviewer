@@ -1111,9 +1111,8 @@ export function computeTerrainCore(
   // Measured-cell empirical reliability (Wilson CI) kept separate from
   // interpolated-cell model support, at τ = the measured RMSE. Only stated when
   // there is real held-out evidence and a finite τ; a void has no truth to test.
-  // τ is estimated from the same residuals and the residuals are spatially
-  // correlated, so the Wilson interval is narrower than nominal (stated where
-  // the interval is shown).
+  // The residuals are spatially correlated, so the interval is computed at the
+  // spatial effective sample size from the held-out positions.
   const reliabilityTolerance =
     Number.isFinite(validation.rmse) && validation.rmse > 0 ? validation.rmse : null;
   const reliabilitySplit: ReliabilitySplit | null =
@@ -1121,7 +1120,7 @@ export function computeTerrainCore(
       ? splitReliability(
           validation.samples
             .filter((s) => s.zone !== undefined)
-            .map((s) => ({ absError: s.absError, zone: s.zone as 'measured' | 'interpolated' })),
+            .map((s) => ({ absError: s.absError, zone: s.zone as 'measured' | 'interpolated', h1: s.h1, h2: s.h2 })),
           reliabilityTolerance,
         )
       : null;

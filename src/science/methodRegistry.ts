@@ -373,13 +373,16 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.validation.reliability-wilson': {
     id: 'olv.validation.reliability-wilson',
-    version: 1,
+    version: 2,
     name: 'Measured-cell reliability (Wilson interval)',
     summary:
       'Empirical fraction of measured cells within tolerance, with a Wilson score ' +
-      'confidence interval; interpolated cells are reported as model support, not ' +
-      'measured reliability.',
-    citation: 'Wilson (1927), doi:10.1080/01621459.1927.10502953 (score interval)',
+      'confidence interval at the spatial effective sample size of the held-out ' +
+      'residuals; interpolated cells are reported as model support, not measured ' +
+      'reliability. v1 used the raw residual count.',
+    citation:
+      'Wilson (1927), doi:10.1080/01621459.1927.10502953 (score interval); ' +
+      'Conley (1999), doi:10.1016/S0304-4076(98)00084-0 (spatial covariance of a mean)',
     category: 'validation',
     implementation: ['src/terrain/validate/reliabilitySplit.ts'],
   },
