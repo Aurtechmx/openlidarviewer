@@ -8,7 +8,12 @@
  * is split on whitespace.
  *
  * Columns: x, y, z, then r, g, b when the first data line has six or more
- * values. A header row naming the columns (`x,y,z,r,g,b,intensity`) or the
+ * values. A file read by position with four or more columns whose first
+ * column is a whole number (no decimal point) that counts up by 1 on every
+ * row, over at least three rows and with no record skipped, has that column
+ * read as a point id: x, y and z come from columns 2 to 4 and r, g, b from 5
+ * to 7, with a load warning. One row that breaks the count, or one skipped
+ * record, leaves the whole file read from columns 1 to 3. A header row naming the columns (`x,y,z,r,g,b,intensity`) or the
  * `# columns:` comment OLV writes overrides that, and is how an `intensity`
  * and a `classification` column are found. An `intensity_normalised` column
  * is intensity that stays marked as a display mapping. A classification
@@ -803,10 +808,25 @@ function refuseGrid(lines: readonly string[]): void {
   if (kind === 'grass') throw new Error(GRASS_GRID_REFUSAL);
 }
 
+/** A whole number written without a decimal point or exponent. */
+const WHOLE_NUMBER = /^[+-]?\d+$/;
+
+/** Rows a first column must count up over before it is read as a point id. */
+const ID_MIN_ROWS = 3;
+
+const ID_COLUMN_WARNING =
+  'The first column counts up by 1 on every row, so it was read as a point id; x, y and z come from columns 2 to 4.';
+
+/**
+ * Reads the file. With `leadingId`, a file read by position takes x, y and z
+ * from columns 2 to 4 (and colour from 5 to 7), as when the first pass found
+ * the first column to count up by 1 on every row (see `idRun` below).
+ */
 function loadXyzSync(
   buffer: ArrayBuffer,
   name: string,
   onProgress?: (u: ProgressUpdate) => void,
+  leadingId = false,
 ): PointCloud {
   const xs: number[] = [];
   const ys: number[] = [];
@@ -833,6 +853,12 @@ function loadXyzSync(
   let tabData = false;
   // Decided by a header or `# columns:` comment, else by the first data line.
   let columns: ColumnMap | null = null;
+  // A file read by position with four or more columns: whether its first
+  // column is a whole number that counts up by 1 on every row read so far.
+  // Any skipped record or row that breaks the count ends the run, and the
+  // whole file keeps the reading from columns 1 to 3.
+  let idRun: { next: number; rows: number } | null = null;
+  let idBroken = false;
   let seenData = false;
   let seenHeaderRow = false;
   // The names of the header row that was mapped, to check against the first record.
@@ -1269,7 +1295,7 @@ function loadXyzSync(
           );
         }
       } else if (!columns) {
-        const READ_BY_POSITION = 'Columns 1 to 3 were read as x, y and z.';
+        const READ_BY_POSITION = leadingId ? 'The columns were read by position.' : 'Columns 1 to 3 were read as x, y and z.';
         if (partialHeader) {
           const n = partialHeader.names;
           headerWarnings.push(`The line of names (${shown(n)}) has ${countOf(n)} names but the first record has ${fields} fields, so it was not read as column names. ${READ_BY_POSITION}`);
@@ -1286,11 +1312,25 @@ function loadXyzSync(
       }
     }
     if (!columns) {
-      // No declaration: x y z, then r g b when the first data line has them.
-      const colour = tok.length >= 6 && [3, 4, 5].every((i) => isMissing(tok[i]) || Number.isFinite(num(tok[i])));
-      columns = { x: 0, y: 1, z: 2, r: colour ? 3 : -1, g: colour ? 4 : -1, b: colour ? 5 : -1, intensity: -1, classification: -1, classOrigin: -1 };
+      // No declaration: x y z, then r g b when the first data line has them,
+      // each one column on after a point id.
+      const at = leadingId ? 1 : 0;
+      const colour = tok.length >= at + 6 && [3, 4, 5].every((i) => isMissing(tok[at + i]) || Number.isFinite(num(tok[at + i])));
+      columns = { x: at, y: at + 1, z: at + 2, r: colour ? at + 3 : -1, g: colour ? at + 4 : -1, b: colour ? at + 5 : -1, intensity: -1, classification: -1, classOrigin: -1 };
+      // This row's x, y and z were read from columns 1 to 3 before the columns were set.
+      if (leadingId) [x, y, z] = [num(tok[1]), num(tok[2]), num(tok[3])];
+      else if (!seenData) idRun = { next: NaN, rows: 0 };
     }
     const c: ColumnMap = columns;
+    if (idRun && !idBroken) {
+      const id = WHOLE_NUMBER.test(tok[0]!) ? Number(tok[0]) : NaN;
+      if (Number.isSafeInteger(id) && (idRun.rows === 0 || id === idRun.next) && Number.isFinite(num(tok[3]))) {
+        idRun.next = id + 1;
+        idRun.rows++;
+      } else {
+        idBroken = true;
+      }
+    }
     if (!seenData && sep === ',' && mappedHeader) csvSelection = selectionRows(mappedHeader);
     if (csvSelection) csvSelection.add(tok);
     seenData = true;
@@ -1381,6 +1421,16 @@ function loadXyzSync(
       undefined,
       { userFacing: true },
     );
+  }
+
+  // A file read by position whose first column counted up by 1 on every row,
+  // with no record skipped: read again with x, y and z from columns 2 to 4.
+  // The whole file is read once each way, so the two readings never mix.
+  const run = idRun as { next: number; rows: number } | null;
+  if (run && !idBroken && badCount === 0 && run.rows >= ID_MIN_ROWS) {
+    xs.length = 0; ys.length = 0; zs.length = 0;
+    rgb.length = 0; intensities.length = 0; invalid.length = 0; classes.length = 0;
+    return loadXyzSync(buffer, name, onProgress, true);
   }
 
   const count = xs.length;
@@ -1526,7 +1576,7 @@ function loadXyzSync(
   invalid.length = 0;
 
   const note = declaredNames ? pairNote(declaredNames) : null;
-  const warnings: string[] = [...(note ? [note] : []), ...headerWarnings, ...classWarnings];
+  const warnings: string[] = [...(leadingId ? [ID_COLUMN_WARNING] : []), ...(note ? [note] : []), ...headerWarnings, ...classWarnings];
   if (badCount > 0) {
     warnings.push(
       `${badCount.toLocaleString('en-US')} record${badCount === 1 ? ' was' : 's were'} skipped for an empty or unreadable x, y or z (line${badCount === 1 ? '' : 's'} ${lineList(badLines, badCount)}).`,

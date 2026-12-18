@@ -40,6 +40,25 @@ export interface ScanQualityFacts {
   /** The producer's classes, edited by hand in the viewer. */
   readonly classificationHandEdited?: boolean;
   readonly attributes: readonly { readonly name: string; readonly present: boolean }[];
+  /** Set for a streamed scan; see {@link StreamedScanBasis}. */
+  readonly streamed?: StreamedScanBasis;
+}
+
+/**
+ * What a streamed scan's facts rest on. The attributes come from what the
+ * source declares (a LAS header, an `ept.json` schema), except a 3D Tiles
+ * tileset's colour, which a tileset states per tile and so is read from the
+ * tiles loaded so far.
+ */
+export interface StreamedScanBasis {
+  /** Points loaded at export time. */
+  readonly loadedPoints: number;
+  /** The total the source declares, or null when it states none. */
+  readonly declaredPoints: number | null;
+  /** Colour is read from the tiles loaded so far. */
+  readonly colourFromLoadedTiles: boolean;
+  /** The source read how its class codes arose; absent when it could not. */
+  readonly classOriginRead?: boolean;
 }
 
 /**
@@ -64,6 +83,7 @@ export function scanQualityFromFacts(facts: ScanQualityFacts): ReportScanQuality
     classificationOriginUnknown: facts.classificationOriginUnknown,
     classificationHandEdited: facts.classificationHandEdited,
     attributes: facts.attributes,
+    ...(facts.streamed ? { streamed: facts.streamed } : {}),
   });
 }
 
@@ -89,11 +109,27 @@ export interface ScanQualityInput {
   readonly classificationHandEdited?: boolean;
   /** Which point attributes the cloud carries. */
   readonly attributes: readonly { readonly name: string; readonly present: boolean }[];
+  /** Set for a streamed scan. */
+  readonly streamed?: StreamedScanBasis;
+}
+
+/** The line that says what a streamed scan's facts rest on, with its loaded and declared counts. */
+function streamedBasisNote(s: StreamedScanBasis): string {
+  const n = (v: number): string => Math.round(v).toLocaleString('en-US');
+  const loaded = s.declaredPoints !== null && Number.isFinite(s.declaredPoints)
+    ? `${n(s.loadedPoints)} of ${n(s.declaredPoints)} points loaded`
+    : `${n(s.loadedPoints)} points loaded; the source states no total`;
+  const attributes = s.colourFromLoadedTiles
+    ? 'A tileset states colour per tile, so colour is read from the tiles loaded so far and listed only when they carry it.'
+    : 'Attributes are read from what the source declares, not counted from the loaded points.';
+  return `Streamed scan: ${loaded}. ${attributes} The boundary of the report is stated at the end.`;
 }
 
 /** How the classification arose, stated so a reader knows what to trust. */
-function classificationNote(hasClassification: boolean, derived: boolean, cleared?: boolean, originUnknown?: boolean, handEdited?: boolean): string {
+function classificationNote(hasClassification: boolean, derived: boolean, cleared?: boolean, originUnknown?: boolean, handEdited?: boolean, originNotRead?: boolean): string {
   if (!hasClassification) return 'No classification present.';
+  // A streamed source that could not read the file's declaration states nothing about how its codes arose.
+  if (originNotRead) return 'Codes as stored in the source records. How they arose could not be read from the source: review before trusting.';
   if (cleared) return `Classification: ${CLEARED_CLASS_NOTE}.`;
   if (originUnknown && !derived) return `Classification: origin unknown (${CLASS_ORIGIN_UNKNOWN_TEXT}).`;
   if (handEdited && !derived) return `Classification: ${CLASSES_EDITED_IN_VIEWER_TEXT}: review the edited classes before trusting.`;
@@ -129,8 +165,9 @@ export function buildScanQuality(input: ScanQualityInput): ReportScanQuality {
     coordinateHeadline: input.coordinateHeadline,
     positionLabel: input.positionLabel,
     heightLabel: input.heightLabel,
-    classificationNote: classificationNote(input.hasClassification, input.classificationDerived, input.classificationCleared, input.classificationOriginUnknown, input.classificationHandEdited),
+    classificationNote: classificationNote(input.hasClassification, input.classificationDerived, input.classificationCleared, input.classificationOriginUnknown, input.classificationHandEdited, input.streamed !== undefined && input.streamed.classOriginRead !== true),
     attributes: input.attributes.map((a) => ({ name: a.name, present: a.present })),
     caveats: buildCaveats(input),
+    ...(input.streamed ? { basisNote: streamedBasisNote(input.streamed) } : {}),
   };
 }

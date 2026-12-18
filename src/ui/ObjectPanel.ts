@@ -24,9 +24,9 @@ import {
 } from '../terrain/objectMetrics';
 import type { SpaceMetrics } from '../terrain/spaceMetrics';
 import {
-  metresToFeet,
-  sqMetresToSqFeet,
-  cubicMetresToCubicFeet,
+  type FootUnit,
+  INTERNATIONAL_FOOT,
+  footForScale,
   magnitudeFixed,
 } from '../terrain/spaceMetrics';
 import type { ScanShape, SpaceKind } from '../terrain/scanShape';
@@ -123,27 +123,6 @@ export interface ObjectPanelCallbacks {
 const m1 = (v: number): string => (Number.isFinite(v) ? v.toFixed(2) : '—');
 const i0 = (v: number): string => (Number.isFinite(v) ? Math.round(v).toLocaleString('en-US') : '—');
 const cm = (v: number): string => (Number.isFinite(v) ? `${(v * 100).toFixed(1)} cm` : '—');
-/** "12.3 m (40.4 ft)" — metres with feet in parentheses. */
-const mft = (v: number): string =>
-  Number.isFinite(v) ? `${v.toFixed(1)} m (${metresToFeet(v).toFixed(1)} ft)` : '—';
-const areaMft = (v: number): string =>
-  Number.isFinite(v) ? `${Math.round(v).toLocaleString('en-US')} m² (${Math.round(sqMetresToSqFeet(v)).toLocaleString('en-US')} ft²)` : '—';
-const volMft = (v: number): string =>
-  Number.isFinite(v) ? `${Math.round(v).toLocaleString('en-US')} m³ (${Math.round(cubicMetresToCubicFeet(v)).toLocaleString('en-US')} ft³)` : '—';
-// Object-scale variants — compact scans are routinely < 1 m² / < 1 m³, where
-// the interior path's integer rounding would erase the figure. The precision
-// follows the MAGNITUDE (magnitudeFixed): two decimals keep a sub-cubic-metre
-// object readable, and a hundred-million-cubic-metre envelope stops claiming
-// centimetre resolution it never had. Same exact metre→foot conversions.
-const areaMftFine = (v: number): string =>
-  Number.isFinite(v)
-    ? `${magnitudeFixed(v, 2)} m² (${magnitudeFixed(sqMetresToSqFeet(v), 1)} ft²)`
-    : '—';
-const volMftFine = (v: number): string =>
-  Number.isFinite(v)
-    ? `${magnitudeFixed(v, 2)} m³ (${magnitudeFixed(cubicMetresToCubicFeet(v), 1)} ft³)`
-    : '—';
-
 /**
  * The unit-dependent value formatters for the OBJECT report, chosen once from
  * the scale the metrics were computed under.
@@ -182,18 +161,29 @@ const SU = '(source units)';
 const SU_SQ = '(square source units)';
 const SU_CU = '(cubic source units)';
 
-const METRIC_FORMAT: ObjectUnitFormat = {
-  triple: (l, w, h) => `${m1(l)} × ${m1(w)} × ${m1(h)} m`,
-  tripleHint: (l, w, h) =>
-    `${metresToFeet(l).toFixed(1)} × ${metresToFeet(w).toFixed(1)} × ${metresToFeet(h).toFixed(1)} ft: `,
-  len: mft,
-  areaFine: areaMftFine,
-  volFine: volMftFine,
-  area: areaMft,
-  vol: volMft,
-  spacing: cm,
-  density: (v) => (Number.isFinite(v) ? `${v.toFixed(1)} pts/m²` : '—'),
-};
+/**
+ * Metres with feet in parentheses, "12.3 m (40.4 ft)". Coarse areas and volumes
+ * are whole units; fine ones follow the magnitude (magnitudeFixed), so a
+ * sub-cubic-metre object stays readable and a very large envelope does not
+ * claim centimetre resolution. The foot is the US survey foot on a scan in US
+ * survey feet.
+ */
+function metricFormat(ft: FootUnit): ObjectUnitFormat {
+  const k = ft.perMetre, u = ft.label;
+  const whole = (v: number): string => Math.round(v).toLocaleString('en-US');
+  return {
+    triple: (l, w, h) => `${m1(l)} × ${m1(w)} × ${m1(h)} m`,
+    tripleHint: (l, w, h) => `${(l * k).toFixed(1)} × ${(w * k).toFixed(1)} × ${(h * k).toFixed(1)} ${u}: `,
+    len: (v) => (Number.isFinite(v) ? `${v.toFixed(1)} m (${(v * k).toFixed(1)} ${u})` : '—'),
+    areaFine: (v) => (Number.isFinite(v) ? `${magnitudeFixed(v, 2)} m² (${magnitudeFixed(v * k * k, 1)} ${u}²)` : '—'),
+    volFine: (v) => (Number.isFinite(v) ? `${magnitudeFixed(v, 2)} m³ (${magnitudeFixed(v * k * k * k, 1)} ${u}³)` : '—'),
+    area: (v) => (Number.isFinite(v) ? `${whole(v)} m² (${whole(v * k * k)} ${u}²)` : '—'),
+    vol: (v) => (Number.isFinite(v) ? `${whole(v)} m³ (${whole(v * k * k * k)} ${u}³)` : '—'),
+    spacing: cm,
+    density: (v) => (Number.isFinite(v) ? `${v.toFixed(1)} pts/m²` : '—'),
+  };
+}
+const METRIC_FORMAT = metricFormat(INTERNATIONAL_FOOT);
 
 const SOURCE_FORMAT: ObjectUnitFormat = {
   triple: (l, w, h) => `${m1(l)} × ${m1(w)} × ${m1(h)}  ${SU}`,
@@ -636,7 +626,7 @@ export class ObjectPanel {
     // metres and convert them to feet, under a caveat that said the units were
     // unverified. The caveat and the figures contradicted each other; the
     // figures won, because a reader takes a number over a note.
-    const f = space.linearUnit.known ? METRIC_FORMAT : SOURCE_FORMAT;
+    const f = space.linearUnit.known ? metricFormat(footForScale(space.linearUnit)) : SOURCE_FORMAT;
     const dimsHint = f.tripleHint(d.lengthM, d.widthM, d.heightM).replace(/:\s+$/, '');
     this._body.append(
       this._row('Dimensions (L×W×H)',
@@ -687,7 +677,7 @@ export class ObjectPanel {
     // CRS authority produced. A known unit was normalised to metres before
     // measuring; an unknown one was left in source units and is labelled so.
     // No space metrics (the back-compat shim) keeps the legacy metric render.
-    const f = space && !space.linearUnit.known ? SOURCE_FORMAT : METRIC_FORMAT;
+    const f = !space ? METRIC_FORMAT : space.linearUnit.known ? metricFormat(footForScale(space.linearUnit)) : SOURCE_FORMAT;
     this._body.append(
       this._row('Dimensions (oriented)', f.triple(o.lengthM, o.widthM, o.heightM),
         `${f.tripleHint(o.lengthM, o.widthM, o.heightM)}tight box from the object’s own principal axes.`),

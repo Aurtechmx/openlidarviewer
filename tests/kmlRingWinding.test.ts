@@ -110,16 +110,35 @@ describe('site KML across the 180° meridian', () => {
   it.each([
     ['field drawn counterclockwise', parcel('field', FIELD)],
     ['field drawn clockwise', parcel('field', FIELD.slice().reverse())],
-    ['transect drawn east to west', { id: 't', kind: 'distance', name: 'field', points: [at(179.99, 10.005), at(-179.99, 10.005)] } as Measurement],
-    ['transect drawn west to east', { id: 't', kind: 'distance', name: 'field', points: [at(-179.99, 10.005), at(179.99, 10.005)] } as Measurement],
-  ])('%s: the placemark keeps its name and description and draws no shape', (_k, m) => {
+  ])('%s: the placemark draws two counterclockwise rings split at 180°', (_k, m) => {
     for (const over of [{}, { verticalDatum: 'EPSG:5773' }]) {
-      const [p] = placemarks(geoKml([m], over));
+      const kml = geoKml([m], over);
+      const [p] = placemarks(kml);
       expect(p.name).toBe('field');
-      expect(p.drawn).toBe(false);
-      expect(p.text).toContain('<description>');
+      expect(p.text).toContain('<MultiGeometry>');
       expect(p.text).toMatch(/crosses the 180° meridian/);
+      const rs = rings(kml);
+      expect(rs).toHaveLength(2);
+      for (const r of rs) {
+        expect(twiceArea(r)).toBeGreaterThan(0);
+        expect(r[0]).toEqual(r[r.length - 1]);
+      }
+      expect(rs.flatMap(corners).sort()).toEqual([
+        '-179.99,10', '-179.99,10.01', '-180,10', '-180,10.01', '179.99,10', '179.99,10.01', '180,10', '180,10.01',
+      ]);
     }
+  });
+
+  it.each([
+    ['east to west', [at(179.99, 10.005), at(-179.99, 10.005)], ['179.99,10.005 180,10.005', '-180,10.005 -179.99,10.005']],
+    ['west to east', [at(-179.99, 10.005), at(179.99, 10.005)], ['-179.99,10.005 -180,10.005', '180,10.005 179.99,10.005']],
+  ])('a transect drawn %s is drawn in two parts split at 180°', (_k, points, expected) => {
+    const m = { id: 't', kind: 'distance', name: 'transect', points } as Measurement;
+    const [p] = placemarks(geoKml([m]));
+    expect(p.name).toBe('transect');
+    expect(p.text).toContain('<MultiGeometry>');
+    expect([...p.text.matchAll(/<coordinates>([^<]+)<\/coordinates>/g)].map((c) => c[1])).toEqual(expected);
+    expect(p.text).toMatch(/crosses the 180° meridian/);
   });
 
   it('two half-fields ending at +180° and -180°, and an ordinary field near 110°W, are drawn', () => {

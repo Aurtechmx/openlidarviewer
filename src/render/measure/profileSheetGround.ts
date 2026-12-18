@@ -6,7 +6,7 @@
  * here; the caller leaves it out when it was taken down or never made. The
  * spans by station stay in the returns export.
  */
-import { CANDIDATE_NOTE, DIFFERENCE_LABEL, groundResultRows, type GroundComparison } from './groundComparisonDisplay';
+import { CANDIDATE_NOTE, DIFFERENCE_LABEL, groundResultRows, type GroundComparison, type GroundUnits } from './groundComparisonDisplay';
 
 /** The sheet input's ground comparison slot. */
 export interface ProfileGroundSheetInput {
@@ -17,12 +17,12 @@ export interface ProfileGroundSheetInput {
 type NoteRow = { item: string; value: string; remark: string; limit: boolean };
 
 /** The comparison's summary rows: difference, stations, both methods, provider and how to read it. */
-export function groundComparisonNoteRows(c: GroundComparison | null | undefined): NoteRow[] {
+export function groundComparisonNoteRows(c: GroundComparison | null | undefined, u?: GroundUnits): NoteRow[] {
   if (!c) return [];
   const n = (v: number): string => v.toLocaleString('en-US');
   return [
     {
-      item: `Ground difference (${DIFFERENCE_LABEL})`, value: groundResultRows(c)[0]!.value, limit: false,
+      item: `Ground difference (${DIFFERENCE_LABEL})`, value: groundResultRows(c, u)[0]!.value, limit: false,
       remark: 'From the ground comparison in the Profile Workbench, on the same returns and grid. Spans by station are in the returns export.',
     },
     {

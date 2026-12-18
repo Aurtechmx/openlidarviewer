@@ -188,7 +188,8 @@ describe('sample basis', () => {
     );
     expect(text).toContain('Display sample of 1,912,920 points (voxel centroids), 10,789,680 declared');
     expect(text).toContain('Percentiles are over the sample');
-    expect(text).toContain('Withheld and noise points cannot be excluded');
+    expect(text).toContain('sample of voxel centroids');
+    expect(text).not.toContain('cannot be excluded');
     expect(text).not.toContain('Full static source');
     expect(text).not.toContain('1912920');
   });
@@ -441,7 +442,7 @@ describe('csv sample basis', () => {
     const [first, header] = csv.split('\n');
     expect(first).toBe(
       '# Display sample of 1,912,920 points (voxel centroids), 10,789,680 declared. ' +
-        "Percentiles are over the sample, not the file's returns; Withheld and noise points cannot be excluded.",
+        "Percentiles are over the sample of voxel centroids, not the file's returns.",
     );
     expect(header).toBe('station,chainage_m,elevation_m,points,grade_to_next_pct');
     expect(csv.endsWith(whole.slice(whole.indexOf('station,')))).toBe(true);

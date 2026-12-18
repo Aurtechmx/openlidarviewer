@@ -25,17 +25,18 @@
  */
 
 import type { UnitSystem } from '../render/measure/types';
+import type { FootKind } from '../render/measure/format';
 import type { AreaBreakdown, LineBreakdown } from '../render/measure/measureBreakdown';
 
 /** The formatters this borrows from the measurement stack. */
 export interface BreakdownFormatters {
-  formatLength(metres: number, system: UnitSystem): string;
+  formatLength(metres: number, system: UnitSystem, foot?: FootKind): string;
   /**
    * Format in the unit band of `bandMetres`, so one line keeps one unit.
    * Absent: each figure picks its own band through `formatLength`.
    */
-  formatLengthInBandOf?(metres: number, bandMetres: number, system: UnitSystem): string;
-  formatArea(squareMetres: number, system: UnitSystem): string;
+  formatLengthInBandOf?(metres: number, bandMetres: number, system: UnitSystem, foot?: FootKind): string;
+  formatArea(squareMetres: number, system: UnitSystem, foot?: FootKind): string;
   formatGrade(percent: number): string;
   formatAngle(degrees: number): string;
 }
@@ -45,6 +46,8 @@ export interface BreakdownSource {
   readonly kind: string;
   readonly lineMetrics?: LineBreakdown;
   readonly areaMetrics?: AreaBreakdown;
+  /** The foot imperial figures read in; absent is the international foot. */
+  readonly lengthFoot?: FootKind;
 }
 
 /** A rendered breakdown: the visible line, and the tooltip that qualifies it. */
@@ -91,7 +94,7 @@ export function breakdownParts(
     // One unit for the whole line, chosen by its largest figure.
     const band = Math.max(Math.abs(line.horizontalM), Math.abs(line.verticalM), Math.abs(line.length3dM));
     const len = (m: number): string =>
-      fmt.formatLengthInBandOf ? fmt.formatLengthInBandOf(m, band, system) : fmt.formatLength(m, system);
+      fmt.formatLengthInBandOf ? fmt.formatLengthInBandOf(m, band, system, s.lengthFoot) : fmt.formatLength(m, system, s.lengthFoot);
     const parts = [
       `Run ${len(line.horizontalM)}`,
       `Rise ${len(line.verticalM)}`,
@@ -110,9 +113,9 @@ export function breakdownParts(
   const area = s.areaMetrics;
   if (area) {
     const parts = [
-      `Horizontal ${fmt.formatArea(area.horizontalM2, system)}`,
-      `Plane ${fmt.formatArea(area.planarM2, system)}`,
-      `Perimeter ${fmt.formatLength(area.perimeterM, system)}`,
+      `Horizontal ${fmt.formatArea(area.horizontalM2, system, s.lengthFoot)}`,
+      `Plane ${fmt.formatArea(area.planarM2, system, s.lengthFoot)}`,
+      `Perimeter ${fmt.formatLength(area.perimeterM, system, s.lengthFoot)}`,
       `${area.vertexCount} vertices`,
     ];
     return {

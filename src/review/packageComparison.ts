@@ -72,7 +72,8 @@ export interface ComparisonSummary {
     readonly comparable: number;
     readonly comparableFraction: number;
     readonly comparableAreaM2: number | null;
-    readonly cellSizeM: number;
+    /** Null when the grid spacing has no length in metres (degrees, or an unknown horizontal unit). */
+    readonly cellSizeM: number | null;
   };
   readonly quantities: ComparisonQuantities | null;
   readonly quantitiesWithheld: string | null;
@@ -131,7 +132,12 @@ export function changeMapLegend(lodM: number): { label: string; rgba: readonly n
 }
 
 /** Change map pixels, north row first, from a south-row-first difference grid in metres. */
-export function changeMapRgba(diff: Float32Array, width: number, height: number, lodM: number): Uint8Array {
+/**
+ * `classes` (the comparison's own -1 / 0 / +1 per cell) decides the colour when
+ * given: the stored difference is Float32, and a value at the threshold can
+ * round across it. The stored magnitude still picks the shade.
+ */
+export function changeMapRgba(diff: Float32Array, width: number, height: number, lodM: number, classes?: Int8Array): Uint8Array {
   const out = new Uint8Array(width * height * 4);
   for (let r = 0; r < height; r++) {
     const src = (height - 1 - r) * width;
@@ -141,10 +147,11 @@ export function changeMapRgba(diff: Float32Array, width: number, height: number,
       if (!Number.isFinite(v)) rgba = [0, 0, 0, 0];
       else {
         const a = Math.abs(v);
-        if (a <= lodM) rgba = NO_CHANGE;
+        const cls = classes === undefined ? (a <= lodM ? 0 : Math.sign(v)) : classes[src + c]!;
+        if (cls === 0) rgba = NO_CHANGE;
         else {
           const step = a <= 2 * lodM ? 0 : a <= 4 * lodM ? 1 : 2;
-          rgba = v > 0 ? GAIN[step] : LOSS[step];
+          rgba = cls > 0 ? GAIN[step] : LOSS[step];
         }
       }
       out.set(rgba, (r * width + c) * 4);
@@ -163,7 +170,7 @@ export async function buildComparisonSection(input: ComparisonSectionInput): Pro
   const unit = input.horizontalUnitToMetres;
   const cellAreaM2 = (c.result.cellSizeM * unit) ** 2;
   const mapPath = 'comparison/change-map.png';
-  const png = await encodePng(changeMapRgba(c.result.diff, c.result.width, c.result.height, lod.valueM), c.result.width, c.result.height);
+  const png = await encodePng(changeMapRgba(c.result.diff, c.result.width, c.result.height, lod.valueM, c.result.classes), c.result.width, c.result.height);
   const files: PackageFile[] = [{ path: mapPath, type: 'comparison', mediaType: 'image/png', bytes: png }];
   let rasterPath: string | null = null;
   if (input.raster && withheld === null) {
@@ -188,7 +195,7 @@ export async function buildComparisonSection(input: ComparisonSectionInput): Pro
       comparable: s.comparable,
       comparableFraction: s.cells > 0 ? s.comparable / s.cells : 0,
       comparableAreaM2: withheld === null ? s.comparable * cellAreaM2 : null,
-      cellSizeM: c.result.cellSizeM * unit,
+      cellSizeM: c.volumesComputable === false || c.horizontalUnitUnknown ? null : c.result.cellSizeM * unit,
     },
     quantities:
       withheld === null
@@ -229,7 +236,7 @@ export function parseComparisonSummary(raw: unknown): ComparisonSummary | null {
   const lod = raw.levelOfDetection;
   if (!isRec(lod) || !fin(lod.valueM) || !txt(lod.basis, 300) || !txts(lod.missingTerms) || typeof lod.defaultFloor !== 'boolean') return null;
   const cov = raw.coverage;
-  if (!isRec(cov) || !fin(cov.cells) || !fin(cov.comparable) || !fin(cov.comparableFraction) || !(cov.comparableAreaM2 === null || fin(cov.comparableAreaM2)) || !fin(cov.cellSizeM)) return null;
+  if (!isRec(cov) || !fin(cov.cells) || !fin(cov.comparable) || !fin(cov.comparableFraction) || !(cov.comparableAreaM2 === null || fin(cov.comparableAreaM2)) || !(cov.cellSizeM === null || fin(cov.cellSizeM))) return null;
   const q = raw.quantities;
   if (q !== null && !(isRec(q) && ['gainM3', 'lossM3', 'rawNetM3', 'thresholdedNetM3', 'areaAboveLodFraction', 'maxGainM', 'maxLossM'].every((k) => fin(q[k])))) return null;
   if (!(raw.quantitiesWithheld === null || txt(raw.quantitiesWithheld))) return null;

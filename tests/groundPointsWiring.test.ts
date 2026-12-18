@@ -111,10 +111,10 @@ describe('ground points export: dialog and download', () => {
     expect(d.ladder).toEqual([0.25, 0.5, 1, 2, 5, 10, 20, 50, 100]);
   });
 
-  it('labels a US survey foot file ftUS', async () => {
+  it('labels a US survey foot file US ft', async () => {
     const { shell } = shellFor(cloudWith(lasFile('ca.laz', { epsg: 2227, linearUnitCode: 9003 })));
     await exportGroundPoints(shell);
-    expect(lastDialog().unitLabel).toBe('ftUS');
+    expect(lastDialog().unitLabel).toBe('US ft');
   });
 
   it('previews ground returns from the file with progress, then downloads the ZIP with the source SHA-256', async () => {

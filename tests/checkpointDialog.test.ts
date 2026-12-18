@@ -38,6 +38,6 @@ describe('checkpoint result lines', () => {
   });
 
   it('names the unit only for metres and the two feet', () => {
-    expect([unitSymbol(1), unitSymbol(0.3048), unitSymbol(1200 / 3937), unitSymbol(null), unitSymbol(0.5)]).toEqual(['m', 'ft', 'ftUS', null, null]);
+    expect([unitSymbol(1), unitSymbol(0.3048), unitSymbol(1200 / 3937), unitSymbol(null), unitSymbol(0.5)]).toEqual(['m', 'ft', 'US ft', null, null]);
   });
 });

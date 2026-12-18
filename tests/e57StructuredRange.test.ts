@@ -74,7 +74,7 @@ interface SyntheticRecord {
   z: number;
   row: number;
   column: number;
-  /** Non-zero is the file saying the record is unusable. */
+  /** Non-zero is the file flagging the record: 1 a direction with no range (no return), 2 no meaningful coordinates. */
   invalid?: number;
   returnIndex?: number;
   returnCount?: number;
@@ -278,7 +278,7 @@ function gridRecords(): SyntheticRecord[] {
         z: 3000 + ordinal,
         row: r,
         column: c,
-        invalid: ordinal % 3 === 0 ? 1 : 0,
+        invalid: ordinal % 3 === 0 ? 2 : 0,
         returnIndex: 0,
         returnCount: 1,
         range: 10 + ordinal,
@@ -652,7 +652,7 @@ describe('a cell that received both a valid and an invalid record', () => {
   /** The same two records of cell (0,0), in each order, and nothing else moved. */
   function fileWith(order: 'valid-first' | 'invalid-first'): ArrayBuffer {
     const good = { x: 1, y: 2, z: 3, row: 0, column: 0, range: 12.5, returnIndex: 0, returnCount: 2 };
-    const bad = { x: 0, y: 0, z: 0, row: 0, column: 0, invalid: 1, range: 30.25, returnIndex: 1, returnCount: 2 };
+    const bad = { x: 0, y: 0, z: 0, row: 0, column: 0, invalid: 2, range: 30.25, returnIndex: 1, returnCount: 2 };
     return buildStructuredE57({
       records: order === 'valid-first' ? [good, bad] : [bad, good],
       bounds: { row: [0, 1], column: [0, 1] },

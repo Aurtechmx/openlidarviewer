@@ -2199,10 +2199,13 @@ function parseVolumeRecord(v: unknown): VolumeRecord | undefined {
         reduction: { mode: red.mode, resident: red.resident as number, declared: red.declared as number },
       };
     }
-    // Derived from the mode, never read on its own: a voxel source's
-    // exclusion is unavailable whatever the saved flag says.
+    // A voxel source's exclusion was applied only when the record says its
+    // centroids kept noise and Withheld points apart; any other voxel record
+    // was measured without either exclusion, whatever else it saved.
     if (record.withheld.reduction?.mode === 'voxel-centroids') {
-      record.withheld = { ...record.withheld, exclusionUnavailable: 'reduced-sample' };
+      record.withheld = w.centroidGroups === true && w.exclusionUnavailable === undefined
+        ? { ...record.withheld, centroidGroups: true }
+        : { ...record.withheld, exclusionUnavailable: 'reduced-sample' };
     }
   }
   // A record withheld on an earlier restore keeps the figures it was saved

@@ -16,6 +16,9 @@
  *
  * Grids are cached by the identity of the positions array, so adding a layer
  * builds one grid, and a visibility, lock or placement change builds none.
+ * Each grid leaves out the layer's Withheld points (`withheldPolicy.ts`), so a
+ * snap and the support grade read the same points as terrain, volumes and
+ * profiles; a different flags array for the same positions rebuilds the grid.
  *
  * The layer set is pulled lazily from a provider on the first query after
  * {@link ProjectSnapIndex.invalidate}; callers invalidate on the events that
@@ -92,6 +95,8 @@ export interface SnapLayerSource {
   readonly offset: Vec3;
   /** The layer holds voxel centroids of a reduced display sample, not returns. */
   readonly reduced?: boolean;
+  /** The layer's classification-flags channel; its Withheld points are not snapped to. */
+  readonly flags?: ArrayLike<number>;
 }
 
 /** A snap hit with the layer it came from (`position` is in the project frame). */
@@ -118,7 +123,7 @@ interface ReadyLayer {
 export class ProjectSnapIndex {
   private _layers: ReadyLayer[] | null = null;
   private _provider: (() => readonly SnapLayerSource[]) | null = null;
-  private readonly _grids = new WeakMap<Float32Array, PointSnapIndex>();
+  private readonly _grids = new WeakMap<Float32Array, { readonly flags: ArrayLike<number> | undefined; readonly index: PointSnapIndex }>();
   private _warmQueued = false;
   private _warming = false;
 
@@ -168,10 +173,10 @@ export class ProjectSnapIndex {
     this._warmQueued = false;
     if (!this._warming) return;
     const missing = (this._provider?.() ?? []).find(
-      (src) => src.local.length >= 3 && !this._grids.has(src.local),
+      (src) => src.local.length >= 3 && !this._hasGrid(src),
     );
     if (!missing) return;
-    this._grids.set(missing.local, buildPointSnapIndex(missing.local));
+    this._gridFor(missing);
     this._warmQueued = true;
     this._defer?.(() => this._warmStep());
   }
@@ -250,17 +255,26 @@ export class ProjectSnapIndex {
     const out: ReadyLayer[] = [];
     for (const src of this._provider?.() ?? []) {
       if (src.local.length < 3) continue;
-      let index = this._grids.get(src.local);
-      if (!index) {
-        index = buildPointSnapIndex(src.local);
-        this._grids.set(src.local, index);
-      }
-      out.push({ id: src.id, index, offset: src.offset, reduced: src.reduced === true });
+      out.push({ id: src.id, index: this._gridFor(src), offset: src.offset, reduced: src.reduced === true });
     }
     // Id order makes cross-layer ties independent of load order.
     out.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
     this._layers = out;
     return out;
+  }
+
+  private _hasGrid(src: SnapLayerSource): boolean {
+    const held = this._grids.get(src.local);
+    return held !== undefined && held.flags === src.flags;
+  }
+
+  /** The layer's grid, built when missing or when its flags array changed. */
+  private _gridFor(src: SnapLayerSource): PointSnapIndex {
+    const held = this._grids.get(src.local);
+    if (held !== undefined && held.flags === src.flags) return held.index;
+    const index = buildPointSnapIndex(src.local, src.flags);
+    this._grids.set(src.local, { flags: src.flags, index });
+    return index;
   }
 }
 
@@ -294,6 +308,7 @@ export function eligibleSnapLayers(
     out.push({
       id, local: sourcePositions(e.cloud), offset: e.placement?.sourceToProject ?? [0, 0, 0],
       reduced: e.cloud.pointReduction === 'voxel-centroids',
+      flags: e.cloud.classificationFlags,
     });
   }
   return out;

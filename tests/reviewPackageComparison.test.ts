@@ -128,3 +128,41 @@ describe('buildComparisonSection', () => {
     expect(back.quantities!.maxGainM).toBeGreaterThan(0);
   });
 });
+
+describe('review comparison map and spacing', () => {
+  const section = (comparison: ReturnType<typeof compareDtms>) =>
+    buildComparisonSection({ before, after, comparison, horizontalUnitToMetres: 1, resultLines: [] });
+
+  it('paints a cell the comparison holds within the threshold grey when its Float32 difference rounds above it', async () => {
+    // 0.125 - 0.025 is 0.1 in double precision (within a 0.1 m threshold) and 0.1000000015 in Float32.
+    const a = grid(() => 0.025);
+    const cmp = compareDtms(a, grid(() => 0.125), { levelOfDetectionM: 0.1 });
+    expect(cmp.result.classes[0]).toBe(0);
+    expect(cmp.result.diff[0]).toBeGreaterThan(0.1);
+    const neutral = await section(compareDtms(a, a, { levelOfDetectionM: 0.1 }));
+    const png = (x: Awaited<ReturnType<typeof section>>) => x.files.find((f) => f.mediaType === 'image/png')!.bytes;
+    expect(png(await section(cmp))).toEqual(png(neutral));
+    expect(png(await section(compareDtms(grid(() => 0.125), a, { levelOfDetectionM: 0.1 })))).toEqual(png(neutral));
+  });
+
+  it('paints gain and loss from the comparison classes', () => {
+    const rgba = changeMapRgba(new Float32Array([0.5, -0.5]), 2, 1, 0.1, new Int8Array([1, -1]));
+    expect([...rgba.slice(0, 4)]).not.toEqual([...rgba.slice(4, 8)]);
+    expect([...changeMapRgba(new Float32Array([0.5, -0.5]), 2, 1, 0.1)]).toEqual([...rgba]);
+  });
+
+  it('writes no cell size in metres for a grid in degrees, and the summary still reads back', async () => {
+    const g = grid(() => 100, { crs: 'EPSG:4326', originH1: -75, originH2: 45, cellSizeM: 0.00001 });
+    const s = (await section(compareDtms(g, g, { isGeographic: true }))).summary;
+    expect(s.coverage.cellSizeM).toBeNull();
+    expect(s.coverage.comparableAreaM2).toBeNull();
+    expect(s.quantities).toBeNull();
+    expect(parseComparisonSummary(s)).toEqual(s);
+  });
+
+  it('keeps the cell size in metres on a metric grid', async () => {
+    const s = (await section(compareDtms(grid(() => 1), grid(() => 1)))).summary;
+    expect(s.coverage.cellSizeM).toBeGreaterThan(0);
+    expect(parseComparisonSummary(s)).toEqual(s);
+  });
+});

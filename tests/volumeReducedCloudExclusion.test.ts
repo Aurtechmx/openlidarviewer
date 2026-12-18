@@ -1,10 +1,11 @@
 /**
  * volumeReducedCloudExclusion.test.ts: a volume measured on a reduced cloud
- * keeps ASPRS noise (7, 18) and Withheld points out where the labels are the
- * original records' own, and says plainly when they are not. A voxel centroid
- * carries the first class of its group and no flags, so a volume over centroids
- * records that noise and Withheld exclusion was unavailable, with the reduction
- * mode and the resident and declared counts.
+ * keeps ASPRS noise (7, 18) and Withheld points out. A stride keeps the
+ * original records; a voxel reduction keeps noise and Withheld points in
+ * centroids of their own, so a volume over centroids applies both exclusions
+ * and marks its record `centroidGroups`. A voxel record saved by an earlier
+ * build, measured without either exclusion, is restored marked unavailable,
+ * and that caveat still reaches every surface.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -103,10 +104,11 @@ describe('cloudReduction', () => {
     expect(out.positions[5]).toBe(9);
     expect(out.classificationFlags).toBeUndefined();
     expect(cloudReduction(out)?.mode).toBe('voxel-centroids');
-    // Volume over that centroid cannot claim a noise count.
+    // The noise centroid holds only noise, so a volume leaves it out.
     const rec = polygonRecord([{ cloud: { ...out, positions: out.positions, classification: out.classification! } as never }]);
-    expect(rec.withheld?.exclusionUnavailable).toBe('reduced-sample');
-    expect(rec.withheld?.noiseExcluded).toBeUndefined();
+    expect(rec.withheld?.exclusionUnavailable).toBeUndefined();
+    expect(rec.withheld?.centroidGroups).toBe(true);
+    expect(rec.withheld?.noiseExcluded).toBe(1);
   });
 });
 
@@ -133,25 +135,22 @@ describe('polygon volume on a reduced cloud', () => {
     expect(rec.withheld?.reduction).toEqual({ mode: 'strided-records', resident: 400, declared: 10_000 });
   });
 
-  it('voxel centroids do not return the unfiltered figure as if it were filtered', () => {
+  it('voxel centroids leave the noise out, as original records do', () => {
     const rec = polygonRecord([voxel(g) as never]);
     const filtered = polygonRecord([strided(g) as never]);
-    // The labels cannot be used, so the figure is the unfiltered one, which
-    // the noise returns lift well above the filtered figure (856 against 64
-    // under the area-weighted median grid) ...
-    expect((rec.fill as number) / (filtered.fill as number)).toBeGreaterThan(5);
-    // ... and the record says so, with no exclusion count and no invented zero.
-    expect(rec.withheld?.exclusionUnavailable).toBe('reduced-sample');
-    expect(rec.withheld?.excluded).toBe('unknown');
-    expect('noiseExcluded' in (rec.withheld ?? {})).toBe(false);
+    expect(rec.fill).toBeCloseTo(filtered.fill as number, 6);
+    expect(rec.fill).toBeCloseTo(64, 6);
+    expect(rec.withheld?.noiseExcluded).toBe(100);
+    expect(rec.withheld?.exclusionUnavailable).toBeUndefined();
+    expect(rec.withheld?.centroidGroups).toBe(true);
     expect(rec.withheld?.reduction).toEqual({ mode: 'voxel-centroids', resident: 400, declared: 10_000 });
   });
 
-  it('a mixed walk filters the original source, marks the voxel one, and sums the reductions', () => {
+  it('a mixed walk filters both sources and sums the reductions', () => {
     const rec = polygonRecord([strided(g) as never, voxel(g) as never]);
-    expect(rec.withheld?.noiseExcluded).toBe(100);
-    expect(rec.withheld?.exclusionUnavailable).toBe('reduced-sample');
-    expect(rec.withheld?.excluded).toBe('unknown');
+    expect(rec.withheld?.noiseExcluded).toBe(200);
+    expect(rec.withheld?.exclusionUnavailable).toBeUndefined();
+    expect(rec.withheld?.centroidGroups).toBe(true);
     expect(rec.withheld?.reduction).toEqual({ mode: 'voxel-centroids', resident: 800, declared: 20_000 });
   });
 });
@@ -190,13 +189,17 @@ describe('lasso volume on a reduced cloud', () => {
     for (let i = 2; i < out.selectedPositions.length; i += 3) expect(out.selectedPositions[i]).toBeLessThan(100);
   });
 
-  it('marks a voxel cloud unavailable and states no exclusion count', () => {
+  it('keeps noise and Withheld out of a voxel cloud and counts both', () => {
     const out = run([cloud(10_000, 'voxel-centroids')]);
-    expect(out.withheld.exclusionUnavailable).toBe('reduced-sample');
-    expect(out.withheld.excluded).toBe('unknown');
-    expect('noiseExcluded' in out.withheld).toBe(false);
+    const strideOut = run([cloud(10_000)]);
+    expect(out.withheld.exclusionUnavailable).toBeUndefined();
+    expect(out.withheld.centroidGroups).toBe(true);
+    expect(out.withheld.excluded).toBe(strideOut.withheld.excluded);
+    expect(out.withheld.excluded).toBeGreaterThan(0);
+    expect(out.withheld.noiseExcluded).toBe(strideOut.withheld.noiseExcluded);
     expect(out.withheld.reduction?.mode).toBe('voxel-centroids');
     expect(out.anySourceReduced).toBe(true);
+    for (let i = 2; i < out.selectedPositions.length; i += 3) expect(out.selectedPositions[i]).toBeLessThan(100);
   });
 
   it('a whole cloud adds no reduction fields', () => {
@@ -204,17 +207,26 @@ describe('lasso volume on a reduced cloud', () => {
     expect(Object.keys(out.withheld).sort()).toEqual(['analysed', 'excluded', 'noiseExcluded', 'source']);
   });
 
-  it('a mixed walk keeps the original source filtered and marks the whole figure', () => {
+  it('a mixed walk filters both sources', () => {
     const out = run([cloud(400), cloud(10_000, 'voxel-centroids')]);
     expect(out.withheld.noiseExcluded).toBeGreaterThan(0);
-    expect(out.withheld.exclusionUnavailable).toBe('reduced-sample');
-    expect(out.withheld.excluded).toBe('unknown');
+    expect(out.withheld.exclusionUnavailable).toBeUndefined();
+    expect(typeof out.withheld.excluded).toBe('number');
   });
 });
 
 describe('the caveat reaches every surface', () => {
   const g = reproduction();
-  const voxelRecord = polygonRecord([voxel(g) as never]);
+  // A voxel record as an earlier build saved it: measured without either
+  // exclusion, and marked so.
+  const live = polygonRecord([voxel(g) as never]);
+  const voxelRecord = {
+    ...live,
+    withheld: {
+      source: live.withheld!.source, excluded: 'unknown' as const, analysed: live.withheld!.analysed,
+      exclusionUnavailable: 'reduced-sample' as const, reduction: live.withheld!.reduction,
+    },
+  };
   const stridedRecord = polygonRecord([strided(g) as never]);
 
   const mk = (id: string, volume: Measurement['volume']): Measurement => ({
@@ -274,6 +286,27 @@ describe('the caveat reaches every surface', () => {
     expect(back.volume?.withheld?.exclusionUnavailable).toBe('reduced-sample');
     const csv = measurementsToCsv([back], ctx as never).split('\n');
     expect(csv[1].split(',')[csv[0].split(',').indexOf('noise_excluded')]).toBe('unavailable');
+  });
+
+  it('a voxel record measured with both exclusions survives a restore without the caveat', () => {
+    const text = serializeSession({
+      upAxis: 'z', origin: [0, 0, 0], unitSystem: 'metric', views: [], measurements: [mk('n', live)], annotations: [], software: '0.7.3',
+    } as never);
+    const back = parseSession(text).measurements[0];
+    expect(back.volume?.withheld?.centroidGroups).toBe(true);
+    expect(back.volume?.withheld?.exclusionUnavailable).toBeUndefined();
+    expect(back.volume?.withheld?.noiseExcluded).toBe(100);
+    expect(reducedSampleCaveat(back.volume?.withheld)).toBeNull();
+  });
+
+  it('a saved record marked both ways is read as unfiltered', () => {
+    const both = mk('b', { ...live, withheld: { ...live.withheld!, exclusionUnavailable: 'reduced-sample' } } as never);
+    const text = serializeSession({
+      upAxis: 'z', origin: [0, 0, 0], unitSystem: 'metric', views: [], measurements: [both], annotations: [], software: '0.7.3',
+    } as never);
+    const back = parseSession(text).measurements[0];
+    expect(back.volume?.withheld?.exclusionUnavailable).toBe('reduced-sample');
+    expect(back.volume?.withheld?.centroidGroups).toBeUndefined();
   });
 
   it('a negative or non-finite reduction count drops the reduction on restore', () => {

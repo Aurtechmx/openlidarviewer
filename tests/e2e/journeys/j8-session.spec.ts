@@ -97,7 +97,7 @@ test('P1: save, reload, reopen: camera, measurement and plane come back; the fil
     }
     const section = await planeSection(page);
     await expect(section.locator('.olv-refplane-toggle')).toHaveAttribute('aria-pressed', 'true');
-    await expect(section.locator('.olv-refplane-readout')).toContainText('lowest point in the scan, not ground');
+    await expect(section.locator('.olv-refplane-readout')).toContainText('lowest loaded point, noise and Withheld left out, not ground');
   });
 });
 

@@ -34,6 +34,7 @@ import type { AnalyseContoursResult } from '../terrain/contour/analyseContours';
 import { supportAlong, supportBasis } from '../terrain/surface/groundSupport';
 import { annotationToMapXY } from '../render/measure/annotationMapProjection';
 import { sheetReliefFromDtm } from '../export/sheetKit/contourSheetModel';
+import { trueNorthFromGridDeg } from '../export/sheetKit/trueNorth';
 
 /** Most returns put on a sheet; a denser corridor is thinned evenly. */
 const MAX_SHEET_RETURNS = 400_000;
@@ -42,6 +43,8 @@ const MAX_SHEET_RETURNS = 400_000;
 export interface ProfileTerrainRef {
   readonly result: AnalyseContoursResult;
   readonly sceneUpAxis: 'z' | 'y' | null;
+  /** Placed origin of the analysis frame; null when the scan is not placed. */
+  readonly worldOrigin?: { readonly x: number; readonly y: number } | null;
 }
 
 /** The raw-to-sheet conversion read off a sample pair: chainage × f, (height + datum) × vf. */
@@ -323,6 +326,10 @@ export async function profileSheetExtras(
     plan: {
       relief: sheetReliefFromDtm(t.dtm),
       a: [a.x, a.y], b: [b.x, b.y], unitToMetres: frame.f, corridorM: summary.profileCorridorWidthM ?? null, contours: t.model,
+      // True north at the line's midpoint, by the map sheet's rule: a placed Z-up scan on a CRS with a projection definition.
+      trueNorthDeg: terrain.worldOrigin && up === 'z'
+        ? trueNorthFromGridDeg(t.dtm.horizontalEpsg ?? null, (a.x + b.x) / 2 + terrain.worldOrigin.x, (a.y + b.y) / 2 + terrain.worldOrigin.y)
+        : null,
     },
     indexCrossings,
     support: supportAlong(t.dtm, [a.x, a.y], [b.x, b.y]).map((q) => ({ ...q, partial: supportBasis(t.dtm) !== 'full' })),

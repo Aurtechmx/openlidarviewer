@@ -38,6 +38,7 @@ import { describeSampleBasis, describeSampleCaveat, formatCount } from '../rende
 import { groundComparisonCsv, groundComparisonText, type GroundComparison } from '../render/measure/groundComparisonDisplay';
 import { profileCsvRefusal, profileExportFileName, safeFileStem } from '../render/measure/profileSummary';
 import { resolveProfileVerticalReference } from '../render/measure/profileVerticalReference';
+import { pauser } from './pagePause';
 
 import type { ChunkDecoder } from '../io/copc/copcChunkDecode';
 import type { StreamingSource } from '../render/streaming/StreamingSource';
@@ -247,18 +248,6 @@ function settled(ports: ProfileReturnsPorts, id: string, section: ProfileSection
   // Copies: the line the frame check passed, whatever the measurement does later.
   const line: [[number, number, number], [number, number, number]] = [[a[0], a[1], a[2]], [b[0], b[1], b[2]]];
   return { summary, frame, context, line };
-}
-
-/** Let the page draw and take input between slices, without a timer's clamp. */
-export function pauser(): { pause(): Promise<void>; close(): void } {
-  if (typeof MessageChannel === 'undefined') return { pause: () => new Promise((r) => setTimeout(r, 0)), close: () => {} };
-  const { port1, port2 } = new MessageChannel();
-  let wake: (() => void) | null = null;
-  port1.onmessage = () => wake?.();
-  return {
-    pause: () => new Promise((r) => { wake = r; port2.postMessage(0); }),
-    close: () => { port1.close(); port2.close(); },
-  };
 }
 
 /** The base name of the two files and the ZIP. */
@@ -498,14 +487,16 @@ export async function exportProfileReturns(ports: ProfileReturnsPorts, r: Profil
   if (stale !== null) throw new ProfileReturnsRefusal(`Not exported: ${stale} Export again.`);
 
   const stem = returnsStem(context.scanName, summary.name);
+  // The comparison reads in the panel's unit system, in the profile's foot.
+  const groundUnits = { system: ports.measure().unitSystem, ...(summary.profileFoot ? { foot: summary.profileFoot } : {}) };
   const json = encoder.encode(profileReturnsReceiptJson(receipt) + '\n');
   const zip = zipStoreParts<Blob | Uint8Array<ArrayBuffer>>([
     { name: `${stem}.csv`, size, crc: () => crc, parts: [...blobs, ...pending] },
     { name: `${stem}.receipt.json`, size: json.length, crc: () => crc32(json), parts: [json] },
     ...(r.groundComparison
       ? [
-          { name: `${stem}-ground-comparison.csv`, text: groundComparisonCsv(r.groundComparison) },
-          { name: `${stem}-ground-comparison.txt`, text: groundComparisonText(r.groundComparison) },
+          { name: `${stem}-ground-comparison.csv`, text: groundComparisonCsv(r.groundComparison, groundUnits) },
+          { name: `${stem}-ground-comparison.txt`, text: groundComparisonText(r.groundComparison, groundUnits) },
         ].map(({ name, text }) => {
           const bytes = encoder.encode(text);
           return { name, size: bytes.length, crc: () => crc32(bytes), parts: [bytes] };

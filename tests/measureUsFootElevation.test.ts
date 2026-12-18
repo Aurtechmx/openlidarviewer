@@ -7,6 +7,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 import { formatElevation, isUsSurveyFoot } from '../src/render/measure/format';
 import { installFakeDom } from './support/measurePanelDom';
+import { imperialMeasureController } from './helpers/imperialMeasureController';
 
 beforeAll(() => installFakeDom({ ns: true }));
 
@@ -28,42 +29,21 @@ describe('US survey foot elevations', () => {
   });
 
   it('reads the volume base level in US survey feet on a US foot scan', async () => {
-    const { MeasureController } = await import('../src/render/measure/MeasureController');
-    const make = (unitToMetres: number) => {
-      const c = new MeasureController({
-        onExit: () => {}, getPickRay: () => null, getPointAt: () => null,
-      } as unknown as ConstructorParameters<typeof MeasureController>[0]);
-      c.setContext({ worldUp: [0, 0, 1], origin: null });
-      c.setCrsKnown(true);
-      c.setUnitToMetres(unitToMetres);
-      c.setUnitSystem('imperial');
-      return c as unknown as { _volumeBaseLevel(m: unknown): string | undefined };
-    };
+    type C = { _volumeBaseLevel(m: unknown): string | undefined };
     const m = (f: number) => ({ id: 'v', kind: 'volume', points: [], volume: { referenceZ: 606.228 / f } });
-    expect(make(US_FT)._volumeBaseLevel(m(US_FT))).toContain('1988.93 US ft');
-    expect(make(0.3048)._volumeBaseLevel(m(0.3048))).toContain('1988.94 ft');
+    expect((await imperialMeasureController<C>(US_FT))._volumeBaseLevel(m(US_FT))).toContain('1988.93 US ft');
+    expect((await imperialMeasureController<C>(0.3048))._volumeBaseLevel(m(0.3048))).toContain('1988.94 ft');
   });
 
   it('picks the foot from the height unit on a compound CRS', async () => {
-    const { MeasureController } = await import('../src/render/measure/MeasureController');
-    const make = (h: number, v: number) => {
-      const c = new MeasureController({
-        onExit: () => {}, getPickRay: () => null, getPointAt: () => null,
-      } as unknown as ConstructorParameters<typeof MeasureController>[0]);
-      c.setContext({ worldUp: [0, 0, 1], origin: null });
-      c.setCrsKnown(true);
-      c.setUnitToMetres(h);
-      c.setVerticalUnitToMetres(v);
-      c.setVerticalUnitKnown(true);
-      c.setUnitSystem('imperial');
-      return c as unknown as { _volumeBaseLevel(m: unknown): string | undefined };
-    };
+    type C = { _volumeBaseLevel(m: unknown): string | undefined };
+    const make = (h: number, v: number) => imperialMeasureController<C>(h, { vertical: v, verticalKnown: true });
     const m = (v: number) => ({ id: 'v', kind: 'volume', points: [], volume: { referenceZ: 606.228 / v } });
     // US-ft eastings over international-foot heights (EPSG:2229 + EPSG:8228).
-    const intlHeights = make(US_FT, 0.3048)._volumeBaseLevel(m(0.3048));
+    const intlHeights = (await make(US_FT, 0.3048))._volumeBaseLevel(m(0.3048));
     expect(intlHeights).toContain('1988.94 ft');
     expect(intlHeights).not.toContain('US ft');
     // Metre eastings over US-ft heights (EPSG:6346 + EPSG:6360).
-    expect(make(1, US_FT)._volumeBaseLevel(m(US_FT))).toContain('1988.93 US ft');
+    expect((await make(1, US_FT))._volumeBaseLevel(m(US_FT))).toContain('1988.93 US ft');
   });
 });

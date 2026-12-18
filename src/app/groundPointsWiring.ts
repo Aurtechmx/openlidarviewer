@@ -21,7 +21,7 @@ export interface GroundPointsShell {
   readonly toast: (message: string) => void;
 }
 
-const UNIT_LABEL: Record<string, string> = { metre: 'm', foot: 'ft', 'us-survey-foot': 'ftUS' };
+const UNIT_LABEL: Record<string, string> = { metre: 'm', foot: 'ft', 'us-survey-foot': 'US ft' };
 
 export async function exportGroundPoints(shell: GroundPointsShell): Promise<void> {
   const cloud = shell.activeCloud();

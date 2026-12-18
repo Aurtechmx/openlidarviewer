@@ -878,7 +878,7 @@ function loadE57Sync(
       // happens, so a cell's record index is the index the merged cloud will
       // hold rather than a position in the file that nothing preserves.
       if (invalid && invalid[i] !== 0) {
-        grid?.place(i, null);
+        grid?.place(i, null, invalid[i]);
         continue;
       }
       grid?.place(i, w);

@@ -39,7 +39,7 @@ import { bufferRangeReader, MAX_RANGE_VLR_BLOCK_BYTES, resolveLasCrs, type ByteR
 import { LoadError } from './loadErrors';
 import { compressedBytesPerPointFloor, validateDeclaredPointCount } from './validateCount';
 import type { LasHeader } from './lasHeader';
-import type { OlvDeclaration } from './olvDeclaration';
+import { classMarkOf, type OlvDeclaration } from './olvDeclaration';
 import { lasOriginFor, lasRecord0, type LasOriginChoice } from './lasDataOrigin';
 import { holdsPointTime, lasSpectral } from './sourceSpectral';
 import { FLAG_NOT_A_FLAG, GPS_TIME_VALID_FIELD, INTENSITY_VALID_FIELD, RGB_VALID_FIELD, flagOf, flaggedMeasured, maskFromFlags } from './lasExtraBytes';
@@ -821,7 +821,7 @@ function cloudFromRaw(
     loadStride: Math.max(1, Math.floor(stride)),
     // Codes this viewer wrote as cleared, derived, edited or of unknown origin say so again.
     ...(classOrigin && clean.attributes.classification
-      ? { classMark: { state: classOrigin.state, frame: 0, ...(classOrigin.method ? { method: classOrigin.method } : {}), ...(classOrigin.filled ? { filled: true } : {}), ...(classOrigin.edited ? { edited: true } : {}), ...(classOrigin.state === 'source' && classOrigin.originUnknown ? { originUnknown: true } : {}) } }
+      ? { classMark: classMarkOf(classOrigin) }
       : {}),
     metadata: withDeclaredHistory(truncated(
       withLoadWarning(withLoadWarning(withValidityMeaning(lasMetadata(header, raw.rgbDepth ?? null, extraWidth(header), pointTime), validity), originWarning), clean.warning),

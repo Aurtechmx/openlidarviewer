@@ -70,7 +70,7 @@ describe('architecture map stays in step with the tree', () => {
     const text = mapText();
     for (const file of ['src/main.ts', 'src/render/Viewer.ts']) {
       // e.g. **`src/render/Viewer.ts` (7,297)**
-      const m = new RegExp(`\`${file.replace(/[./]/g, '\\$&')}\`\\s*\\(([\\d,]+)\\)`).exec(text);
+      const m = new RegExp(`\`${file.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')}\`\\s*\\(([\\d,]+)\\)`).exec(text);
       expect(m, `${MAP} no longer states a line total for ${file}`).not.toBeNull();
       const stated = Number(m![1].replace(/,/g, ''));
       const actual = readFileSync(root + file, 'utf8').split('\n').length - 1;

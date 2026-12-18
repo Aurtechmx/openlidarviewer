@@ -1532,7 +1532,7 @@ export async function buildProfilePdf(input: ProfilePdfInput): Promise<Uint8Arra
   // trusted. `limit` marks a value that states a limitation rather than a
   // measurement, which is set bold for the same reason a measurement is.
   const notesRows: Array<{ item: string; value: string; remark: string; limit?: boolean }> = [
-    ...supportRows(input.support), ...groundComparisonNoteRows(input.groundComparison),
+    ...supportRows(input.support), ...groundComparisonNoteRows(input.groundComparison, { system: system === 'imperial' ? 'imperial' : 'metric', foot }),
     {
       item: 'Length (horizontal)',
       value: lenStr(len),

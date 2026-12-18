@@ -16,9 +16,8 @@ OpenLiDARViewer is a viewer for inspecting and documenting point clouds. It does
 
 - Measurement is for visual inspection and is not survey-grade. Measurements are kept for the browser session; export the session JSON to keep them.
 - Terrain products (DTM, DSM, canopy height, slope, hillshade, contours, DEM export) carry a Good, Preview, Limited or Blocked verdict. Confidence is a data-quality estimate, not a survey certification. Treat results as deliverable-ready only when the verdict is Good, and validate Preview and Limited results independently. See [terrain-intelligence.md](terrain-intelligence.md) and [validation/terrain-validation-matrix.md](validation/terrain-validation-matrix.md).
-- Contours start at an interval of 0.5 in the scan's vertical unit. An interval draws lines only when one of its multiples falls strictly between the lowest and highest point of the ground surface. A scan with no multiple of 0.5 in that range gets no contour lines. With less than 0.5 of relief this depends on where the range falls.
 - Volumes are area-weighted per cell. The uncertainty band is a diagnostic of surface spread, not a confidence interval.
-- Noise and Withheld points. Epoch change and the volume tools leave out ASPRS noise classes 7 and 18 and state the count. On a voxel-reduced cloud they cannot be separated, and the result says so.
+- Noise and Withheld points. Epoch change and the volume tools leave out ASPRS noise classes 7 and 18 and Withheld points, and state the counts. A voxel-reduced cloud keeps them in centroids of their own, and the counts are of those centroids. A volume saved by an earlier version on a voxel-reduced cloud was measured without either exclusion and says so when restored.
 - Classification colouring needs classification values in the file, and many scans have none. Auto-classify scan derives ground, vegetation and buildings by a heuristic; the result is labelled derived everywhere, is not survey-grade, and is refused on a scan in degrees. Its ground support figure rates the ground surface only, not the vegetation or building classes. Save session stores the derived and edited classes of a loaded scan when they fit in the file. A LAS export at display resolution also keeps them. There is no side-by-side view of derived classes against the file's own: Restore earlier classes and Undo switch between them.
 - Precision. Positions are held as 32-bit floats around a local origin. This is sub-millimetre for a normal survey scan and coarser over very wide extents; the Scan Report states the figure and terrain deliverables are declined above a 10 mm step. On such a scan a measured figure that the step cannot give within 1 cm is withheld with the reason. See [coordinate-precision.md](coordinate-precision.md).
 
@@ -28,17 +27,695 @@ The viewer reads the CRS, vertical datum and units from the file and uses them f
 
 Terrain analysis on Web Mercator data (such as USGS EPT) is scaled for latitude and refused when the scan is too large for one scale to hold; load a smaller area or reproject to a local projected CRS. Scans beyond ±89° latitude, depth-down vertical references and geocentric CRS are refused.
 
-Reprojection happens only on export. It changes X and Y to a chosen EPSG code, leaves Z and its vertical reference unchanged, and refuses NAD27. Measurement, terrain analysis and epoch comparison work in the source coordinates, and a comparison across different datums is blocked.
+Point reprojection happens only on export. It changes X and Y to a chosen EPSG code, leaves Z and its vertical reference unchanged, and refuses NAD27. Measurement, terrain analysis and epoch comparison work in the source coordinates, and a comparison across different datums is blocked.
 
 ## Display
 
 WebGPU support varies by browser; the viewer falls back to WebGL 2. Eye Dome Lighting is a screen-space depth cue, not physical lighting, and is off by default on the WebGL 2 fallback and on mobile.
 
+## Detailed limits
+
+Every cap, refusal and format rule, with the reason where one applies.
+
+### Data and formats
+
+#### Withheld points and flags
+
+Terrain analysis, volumes, profiles, point density, elevation comparison and
+its alignment, feature extraction, Compare ground methods, the reference
+plane's Use scan minimum, the health check's duplicate and outlier rows, the
+Process Studio spacing probe and measurement snapping leave Withheld points out
+and say how many they left out where they report a figure. The spacing probe scales its density correction to the
+kept count; when only a sample is loaded, it estimates that count from the
+share of loaded points kept. Auto-classify and Fill unclassified points leave
+them out of the ground surface and still give them a class. A snap never lands
+on a Withheld point, and a Withheld point does not count toward a measurement's
+support grade. With Snap off, a measurement point lands on the point under the
+cursor, Withheld or not.
+Overlap points are always kept.
+
+Voxel downsampling keeps noise (class 7 or 18), Withheld and other points of
+one voxel in separate centroids. Each centroid takes the class and flags of its
+first point, so its Synthetic, Key-point and Overlap flags may not hold for the
+other points it averages. An EPT dataset with no `ClassFlags` dimension has no
+flags.
+
+#### Classes
+
+PLY, E57, PCD, point lists, EPT and 3D Tiles declare no point format, so class
+codes 8 and 10 to 22, whose meaning differs between the legacy and extended
+tables, show both readings. A profile legend that mixes sources of both tables
+does the same.
+
+Clear classes and Auto-classify change the working classes in the viewer, not
+the file. Streaming COPC and EPT scans cannot be cleared or auto-classified.
+Undo keeps at most 50 steps or 128 MB per scan. Restore earlier classes brings
+back the codes held before the first clear or auto-classify, hand edits
+included, so it can differ from the file.
+
+Auto-classify finds ground, vegetation and buildings only, with buildings from
+a height and roughness heuristic. It does not find wires, poles, water, bridges
+or noise, and its result is not survey-grade.
+
+#### Truncated files
+
+A LAS, PTX or PTS file that ends early opens with the records it holds and
+reads "Truncated: N of M points read". A truncated LAZ is refused. A PTS with no
+count line has no declared total to compare against. A PTX stops at the first
+short block it cannot recover from, and the rest of the file is not read.
+
+#### Colour, intensity and time
+
+In a PTS or PTX file, RGB 0,0,0 is read as no colour. A PTS whose colour values
+are all whole numbers up to 1 is read as 0 to 255, with no setting for the other
+reading. E57 intensity is normalised per scan and is not
+calibrated reflectance. E57 point time is adjusted standard GPS time only for
+scans that declare an acquisition start; other scans get GPS time 0 marked
+invalid.
+
+E57 classification missing from some merged scans becomes class 0, and return
+numbers and normals that only some scans carry are dropped. PLY vertex
+properties other than position, colour, normals, intensity and classification
+are not kept. A channel that only some points carry, or that an export format
+cannot hold, needs a reduced copy in any format but LAS 1.4.
+
+#### Point lists (XYZ, CSV, ASC, TXT)
+
+A point list that names no columns, or a header the viewer cannot map, is read
+as x, y and z from its first three columns. A leading id column is detected
+only when it is a whole number that counts up by 1 on every row; an id column
+with gaps, or written with a decimal point, is read as x. A real x written as
+whole numbers that step by exactly 1 on every row of a file with four or more
+columns is read as an id, and the load warning says so. A change of column meaning with no header line is not detected.
+
+A unit in a column name is read only when x, y and z all name metres or US
+survey feet; bare `ft` is refused, since the international and US survey foot
+cannot be told apart. Projected x and y are chosen before longitude and
+latitude by column name only. Projected values under `lon` and `lat` are read as
+given, with a load warning. A longitude and latitude pair is recorded as degrees with an unknown
+CRS and no datum. See
+[supported-formats.md](supported-formats.md#plain-text-point-files).
+
+#### Archives and large files
+
+A `.las.gz`, or a deflated scan inside a `.zip`, larger than 1 GiB is refused;
+extract it and open the LAS, which streams from disk. A ZIP opens only when it
+holds exactly one LAS, LAZ or COPC file. Tar archives are not opened.
+
+An E57 is decoded whole in memory under a 2,000,000,000-byte ceiling, so a file
+of about 900 MB or more is refused on every device. A smaller file that does not
+fit the device's memory opens as a strided sample. Convert larger E57 files to
+LAS, LAZ or COPC. An E57 scan with neither complete Cartesian nor complete
+spherical coordinates is skipped with a warning.
+
+#### Meshes, Draco and PTX registrations
+
+A glTF or GLB with GPU instancing is refused; export it again with the instances
+expanded. A skinned mesh opens in its file pose, without animation.
+
+Measurements on a Draco-compressed glTF or GLB inherit the exporter's position
+quantisation step. Only positions, normals and vertex colours are decoded, and
+every decoded vertex opens, used by a triangle or not.
+Cancel stops a decode like any other load. The decoder's working memory is not
+bounded by the app.
+Draco PNTS tiles and meshopt-compressed glTF are refused.
+
+A PTX whose registration transform is not affine, or whose rotation is singular
+or nearly so, is refused; correct it in the scanner software. A transform that
+cannot be parsed loads that block in scanner coordinates with a warning.
+
+#### Fixed caps on E57, PCD, EPT, COPC and remote URLs
+
+A file past one of these caps is refused, or its hierarchy is read only up to
+the cap, with the cap named. E57 XML and PCD headers have fixed caps. An EPT
+hierarchy is read up to 2,000,000 nodes. A COPC hierarchy entry for a data node larger than 128 MiB is dropped.
+Remote URLs to single-label hosts, private-network suffixes and private,
+loopback or reserved IP literals are refused. A public name whose DNS points at
+a private address is not refused, because the address is not known before the
+request.
+
+#### Streamed sources
+
+Only one streamed source (COPC, EPT or 3D Tiles) is open at a time, and it
+cannot share the view with static layers. A local LAS or LAZ too large for
+memory streams from disk; it replaces an open stream but keeps the static
+layers.
+
+Analyse this area reads a COPC scan only, open alone, in a projected CRS with a
+known length unit and not on Web Mercator. An area that needs more than 100,000
+nodes is refused, and an unreadable node marks the result incomplete. On a
+streamed scan the Scan QA report's Scan quality section is built from what the
+source declares, not from every point. It reads how the classification codes
+arose from the declaration OpenLiDARViewer writes into its own LAS files, for
+COPC files and LAS or LAZ files streamed from disk. EPT datasets and 3D Tiles
+tilesets hold no declaration, and their codes are stated as the producer's, as
+for a LAS from another writer. A crop exported from a streamed scan states
+how its codes arose, as an export of the whole file does; when the
+declaration could not be read from the file, they are marked of unknown
+origin. On a 3D Tiles tileset the section lists colour only
+when the loaded tiles carry it. See
+[streaming.md](streaming.md).
+
+#### Storage history
+
+The scan report's Storage history row tests a fixed set of earlier storage
+grids. "None detected" means none fitted, not that no earlier grid exists. It cannot tell international and US survey feet apart, and its
+p-values are model figures, not calibrated probabilities. It reads "not tested"
+on anything but a resident LAS or LAZ. A supported grid does not say who made
+the file or whether it was edited.
+
+#### Scan type
+
+Scan type detection looks at shape, not size, so a room about as tall as it is
+wide can open in the Object scan panel. Set Treat scan as to Interior to get
+the space report and floor plan.
+
+#### GeoTIFF image layer and flight path
+
+An image is placed on a Z-up scan in a projected CRS. An image in the scan's
+horizontal CRS is placed as it is. An image in another CRS with an EPSG code OLV
+defines is reprojected onto the scan's CRS with nearest-neighbour resampling,
+which moves each pixel by up to half a pixel, up to 16,777,216 output pixels
+and 8192 pixels a side. It is refused with the reason when it needs a datum
+transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011),
+GDA94 against GDA2020) or when the transform fails. Up to four image layers are
+shown at once, each from an image of at most 33,554,432 pixels and 8192 pixels
+a side, and together they hold at most 67,108,864 decoded pixels.
+16-bit and floating-point images are stretched for display only. The image file
+is not stored in a session, and a review package carries it only up to 512 MiB.
+See
+[supported-formats.md](supported-formats.md#geotiff-image-layer).
+
+A flight path CSV, up to 1,000,000 rows, must already be in the active scan's
+coordinate system and units; nothing is converted. Rows are joined in file order
+with no time or speed check. The path is not drawn over a Y-up or geographic
+scan and enters no measurement or terrain run. See
+[usage.md](usage.md#flight-path).
+
+### Coordinates and units
+
+#### Coordinate systems
+
+Scans must share a coordinate reference system to be compared or analysed
+together; the viewer refuses rather than approximating. Reproject, in the Export
+panel and the batch converter, changes only X and Y. Assign EPSG accepts codes
+from the EPSG v12.029 tables and the built-in registry, refuses a newer code as
+unknown, and applies no datum transformation.
+
+Two layers naming the same local engineering CRS are not combined, because a
+shared name does not show a shared origin; set the same CRS on each layer. WKT
+with no readable horizontal or local CRS counts as no declared CRS.
+
+#### Depth, geocentric, Web Mercator and polar frames
+
+Every elevation workflow refuses a depth-positive-down vertical reference, and
+every metric workflow refuses a geocentric CRS. Reproject refuses a geocentric
+source or target. Measure and the scan report treat Web Mercator as grid units
+and withhold lengths, areas, grades and volumes, and change detection refuses
+it. Terrain analysis scales Web Mercator by the WGS 84 ground scale at the
+scan's latitude and refuses when the error this leaves passes 1%; zoom in, or
+reproject to UTM. Terrain analysis refuses a geographic scan beyond ±89°
+latitude; reproject it to a polar CRS such as EPSG:3413 or EPSG:3031.
+
+#### CRS overrides
+
+A CRS override for a local file applies automatically only to a file with the
+same whole-file SHA-256, once the background checksum finishes; any weaker match
+is a suggestion only. If the checksum cannot be computed, the override applies
+to this session only, and while the browser holds any stored correction terrain
+runs and Compare refuse the file until Retry checksum, Confirm header CRS or a
+chosen CRS releases it. A remote source is never hashed; its override is matched
+on name, point count, extent, position and a sampled fingerprint. A CRS choice
+the browser cannot store applies to the session only.
+
+#### Units
+
+When the horizontal unit is unknown, measurements, profiles and the PDF mark it
+unverified. A projected EPSG code with no stated unit takes the unit its code
+defines; a code in another unit is treated as unknown, not metres.
+
+With no declared vertical unit, the Scan Report keeps heights in source units,
+while Measure, the lasso volume and terrain analysis assume the horizontal unit. A declared vertical unit that cannot be read is never replaced:
+Measure and every export withhold heights and every figure built on them. A
+vertical unit other than metre, foot or US survey foot refuses LAS conversion,
+as does such a horizontal unit in LAS 1.2. The contour DXF, contour SVG and map
+sheet label those coordinates as source units.
+
+On a scan in US survey feet, Height measurements, the volume base level and
+the profile's figures, stations and exports read in US survey feet; distances,
+areas and volumes do too when the horizontal unit is also US survey feet. A
+scan with US survey foot heights over another horizontal unit reads those in
+the international foot.
+
+#### Grid north
+
+The compass, hillshade and aspect azimuths, the profile sheet plan strip and the
+contour SVG and PNG arrow are relative to grid north, up to about 3° from true
+north in a standard UTM zone and about 6° in the widened zones. The contour SVG
+and PNG and the profile sheet plan strip print the true-north angle, and the
+Measurements bearing gives true north, only on a projected CRS with a projection
+definition in OLV; a local frame reads "(local axes)" and a geographic CRS shows
+no bearing.
+
+#### Longitude and latitude exports
+
+KML and GeoJSON exports apply no datum transformation. NAD83, ETRS89, RGF93,
+GDA94, GDA2020 and NZGD2000 are written as WGS 84, with the difference named: about 1 to 2 m
+for NAD83 and, at epoch 2026.75, about 0.9 m for ETRS89, 0.4 m for GDA2020,
+2.0 m for GDA94 and 1 m for NZGD2000, growing every year. British National
+Grid, CH1903+ and S-JTSK use an approximate Helmert shift and carry no datum
+note. NAD27, unlisted datums and projected CRS with no datum are refused;
+without grids NAD27 would be tens of metres wrong (34.6 m at 100 W, 40 N).
+Reproject it with PROJ, GDAL or PDAL using NADCON or NTv2 grids.
+
+The contour GeoJSON and the measurement GeoJSON and KML split a line that
+crosses the 180° meridian into parts at ±180°, with the end points there
+interpolated. An area or volume that crosses it is split into polygons at
+±180° (a MultiPolygon, or in KML a MultiGeometry of Polygons), with the
+vertices there interpolated along the boundary; the measured area and volume
+are unchanged. An area whose boundary encircles a pole or spans 360° of
+longitude is written with no geometry. A measurement that collapses to one
+position when rounded is also written with no geometry.
+
+OLV has no geoid model. The measurement GeoJSON writes 3D positions only for
+WGS 84 ellipsoidal heights in metres (EPSG:4979). The site KML writes absolute
+altitude only for EGM96 heights in metres and clamps other heights to ground.
+Apply a geoid model yourself (for NAVD88, GEOID18) for ellipsoidal heights.
+
+#### Position precision and multi-layer mounting
+
+Positions are 32-bit floats around a local origin, so their step grows on wide
+scans (about 16 mm at 200 km). A figure whose error bound passes
+10 mm is withheld in the panel and every export; load a smaller tile, or COPC.
+
+Multi-layer mounting is enabled for layers that declare the same projected CRS.
+Analysis stores placed coordinates in 32-bit floats, so a placement whose step
+would pass 1 mm (a reach of 16,384 m on a metre grid) is refused. Exported
+coordinates are exact to under 1 mm within a 16 km extent.
+
+LAS export keeps the source scale and offset when it can. Records match the
+source within 16,384 m at a 1 mm scale, 1,024 m at 0.1 mm and past 100 km at
+1 cm; beyond that a record can differ by a few steps. Reprojected,
+voxel-reduced, streamed and non-LAS exports are re-quantised at 1 mm. The scan
+report's Draw precision bound row is a diagnostic for one camera view; see
+[draw-precision-contract.md](architecture/draw-precision-contract.md).
+
+### Measurements and volumes
+
+#### Measurements with more than one scan open
+
+Measurements on scans with different frames are refused together, and nothing
+is converted; export one scan's measurements at a time, with that scan active.
+A measurement whose scan or frame cannot be resolved is withheld. The PDF report
+and saved findings cover the active scan only, the integrity report refuses
+measurements from two scans, and the site KML needs one scan open. The source
+digest is written only when one scan owns every measurement in the file.
+
+A geographic frame refuses lengths, areas, grades and volumes, and a
+depth-positive-down frame also refuses heights.
+
+#### Area rings far from planar
+
+An Area ring whose vertices sit further from their best-fit plane than a quarter
+of its radius (about 14° of tilt), or whose edges touch or overlap, reports no
+area, only a perimeter. A slightly uneven ring reports its plane area, a lower
+bound on the draped surface.
+
+#### Volumes
+
+The polygon Volume tool, the lasso volume and the stockpile breakdown integrate
+an area-weighted grid of cell median heights. Empty cells inside the covered
+extent are interpolated; cells outside it are left out. Above 25% interpolated a
+volume is low-confidence, and above 50% it is withheld.
+
+A step inside one cell can read high by up to one cell width times the step,
+and points clustered on one side of a sloping cell shift the median. The ± band
+is a diagnostic, not a confidence interval; it covered the true volume in about
+60% of synthetic trials against a nominal 68%. See
+[volume-known-answer-baseline.json](validation/volume-known-answer-baseline.json).
+
+The lasso base is the 5th percentile of the heights inside the footprint, and in
+an oblique view the footprint is shifted from the drawn outline; draw in plan
+view. A volume saved by an earlier version on a voxel-reduced cloud was
+measured without noise or Withheld filtering and says so when restored; draw it
+again to apply both. A restored volume
+withholds its figures when they are inconsistent or the scan's units differ from
+the saved ones; draw it again. A volume saved without its units is restored as
+saved.
+
+#### Density, coverage, labels and decimals
+
+The Analyse density reads the loaded sample, while the Scan Report divides the
+declared count by the sampled footprint, so they differ by about the stride
+factor. The ground density assumes the stride is uniform. On a strided subset, the
+object report's angular coverage can read much lower than on every loaded
+point.
+
+The overlay draws a capped number of measurement labels per frame, nearest the
+screen centre first; zoom or pan to see others. Tabular exports write three
+decimals, and a nonzero value below 0.0005 keeps three significant digits.
+
+#### The reference plane
+
+The reference plane is a drawing, not a surface, and nothing snaps to it. A
+three-point plane takes each pick's noise into its tilt. "Use scan minimum"
+leaves out only points classed as noise or flagged Withheld, so an unclassified
+stray return can still set it. On a streamed scan it sets nothing; pick a point
+or type the elevation.
+Far lines in a low view fade out, and the grid stops at 100 major lines either
+side of the centre. The plane is not drawn when the open layers share no datum,
+including a mounted multi-tile project, and it is kept only in a saved session.
+
+#### Reload at higher density
+
+Reload at higher density clears the layer's saved findings, and it stops if
+those change while the file decodes. Measurements and annotations are carried
+over.
+
+### Terrain and change
+
+#### The ground filter loses ground on curved terrain
+
+The ground filter tests each return against an opened surface that cuts through
+convex ground, so ground on curves is rejected: on a synthetic rolling scene it
+kept 69.0% of the ground. Its figures come from synthetic scenes, not survey
+data, so a terrain run whose ground came from the filter is graded Preview, not
+Good; runs on the producer's class 2 keep Good. The figures and a comparison
+with PDAL's `filters.smrf` (agreement, not accuracy) are in
+[results-ground-filter-truth.json](../validation/cross-implementation/pdal-pipeline/results-ground-filter-truth.json)
+and [cross-implementation.md](validation/cross-implementation.md).
+
+#### Hold-out statistics
+
+The hold-out RMSE describes a surface rebuilt from the training returns on the
+delivered grid, not the delivered cells themselves. The measured-cell
+reliability interval is narrower than its nominal 95%, because its tolerance
+comes from the same spatially correlated residuals. A withheld return outside
+the grid is counted as uncovered. The boundary share measures the survey edge
+and does not depend on sampling density.
+
+#### Terrain runs and results
+
+With a clip box on, a terrain run reads only the loaded points the clip keeps,
+which on a sample or stream are a sample of the file. Analyse the clip box from
+the file reads every point only for a Keep inside clip on one streamed COPC scan
+in a projected CRS, up to 2,000,000 points. Under a clip, Withheld points whose
+flags were lost at load are not left out.
+
+The Analyse panel holds one terrain result, stale once the classes, the clip box
+or the coordinate system change. Flow Pulse and Terrain Access
+refuse tracing and export on a stale result. Their overlays are hidden while
+the result is stale, and removed when the scan closes, the coordinate system
+changes, classes the run read are edited, or a new result lands. Without a background worker they run on the page
+in short steps, and Cancel stops the run and keeps the result from before.
+Reading the terrain digest when a run is recorded, and the ruggedness pass of
+Terrain Access, each run as one step, which on a grid of several million cells
+can hold the page for about half a second. Neither has been benchmarked on a
+phone or tablet.
+
+Sun shading is a display aid for loaded scans with a readable height unit, not
+in degrees. It exaggerates relief and gets coarser on very large scans.
+
+#### Flow Pulse
+
+Flow Pulse is topographic D8 routing, not a rainfall-runoff, infiltration or
+flood model. Accumulation counts cells, not water. Its peak flow is a
+rational-method estimate that assumes uniform, constant rain and one runoff
+coefficient, with no timing or channel hydraulics. Above 0.8 km² it is
+indicative only, and a catchment reaching the survey edge gives a lower bound.
+Paths may cross interpolated ground, flat cells are reported unresolved, and
+there is no click-to-pulse on the live scan. Without a horizontal scale, areas
+and peak flow are withheld. Grids above 4,000,000 cells are refused. See
+[terrain-flow-pulse.md](terrain-flow-pulse.md).
+
+#### Terrain Access
+
+Terrain Access is a geometry screening, never a safety guarantee. It does not
+model soil, traction, rollover, weather or vegetation, and it never calls a
+route safe or passable. Vehicle length is recorded but not enforced: clearance
+is width only. Grades are conservative, so a small steep feature can block a
+route, and the conservative policy can leave no route on a patchy grid. On a
+sampled terrain the obstruction limit is always marked estimated. Grids above
+1,000,000 cells are refused. The refusals are listed in
+[terrain-access.md](terrain-access.md).
+
+#### Observatory
+
+Observatory is a preview. An E57 scan with no pose gives no scanner station, and
+a file with no posed scan cannot run. No-return evidence comes only from a
+structured scan grid whose records the file marks as direction only (E57
+invalid state 1) or as no return (PTX); other files carry none, and the panel
+says so. No maximum range is read from the file, so a no-return ray marks a
+direction and never marks a voxel as empty. Acquisition coverage is not
+complete. Suggested station positions are not
+checked for reachability. The region cannot be edited. Per-point evidence
+colouring is not connected to the shipped workflow.
+
+#### Contours
+
+The finest contour interval is 0.1 in the vertical unit (m or ft). Intervals of
+0.1 and 0.25 need a measured surface RMSE, and an interval finer than twice the
+RMSE is unavailable. A scan with no offered interval between its lowest and
+highest ground gets no contour lines. Contour Studio exports are previews when
+the terrain check grades the data as caution. See
+[contour-studio.md](contour-studio.md).
+
+#### Change detection
+
+The app has no general registration tool. Epochs in the same horizontal CRS are
+compared as supplied, so misregistration shows as change. Epochs without a
+common CRS are aligned only when the relief constrains the fit; a plane or
+single ridge is refused. An accepted fit applies yaw and a horizontal shift, not
+the fitted height, and is withheld when under half the sampled points
+find a partner within three mean point spacings, or the residual passes 0.75
+spacings. Its residuals are fit statistics, not registration uncertainty, and
+acceptance on noisy relief does not prove the surface constrained it.
+
+No vertical offset between epochs is estimated, so a datum difference or sensor
+bias shows as change everywhere; a non-zero mean over stable ground is bias.
+
+The level of detection follows Wheaton et al. (2010) and is a lower bound,
+because registration uncertainty is not measured. Each epoch term is a hold-out
+RMSE, including the epoch's own bias, not checkpoint accuracy. The threshold
+is at least 0.1 m and labelled incomplete, or a fixed 0.1 m labelled "assumed,
+not measured" when no term is known. Only cells with measured ground in both
+epochs are differenced, so cells under dense vegetation can drop out. Grids
+that do not match exactly are refused, not resampled, and the shared cell is at
+least twice the mean point spacing of the sparser epoch.
+
+A review package records the Compare result as run. Per-cell uncertainty reads
+Unquantified unless every level-of-detection term is known. Gain, loss, net,
+comparable area and the difference raster are withheld when the scans are not
+in one confirmed frame and grid, the horizontal unit is unknown or in degrees,
+or no cell is shared. Acquisition dates are the ones the author enters.
+
+#### Checkpoints
+
+Checkpoints are compared with the current terrain run, each with the height of
+the cell that contains it, with no interpolation and no datum or unit
+conversion. Only
+independent checkpoints enter the figures, which need at least 20 with a
+height, pooled and per stratum. A checkpoint over a cell with no height lowers
+the share within tolerance. An interpolated cell's difference describes the
+interpolation as well as the ground. The figures describe this terrain at these
+checkpoints and are not a survey accuracy class. See
+[checkpoints.md](methods/checkpoints.md).
+
+### Exports and sheets
+
+#### Report digests and signatures
+
+The integrity report's digest is an unkeyed SHA-256: anyone can recompute it,
+and it does not show who made the report. A source-file check shows only that a
+file has that SHA-256. A report with no digest, or from several sources, cannot
+be checked.
+
+"Sign this report" detects changes after signing and links reports signed by one
+key. It does not show who holds the key, when it was signed, which file it came
+from, or that the figures are right. The key lives in one browser profile, and
+clearing site data deletes it.
+
+#### Digests and provenance some exports cannot carry
+
+- Streamed scans record no source digest, except Analyse this area on a local
+  COPC file. Scans opened without their file record that the bytes are not held.
+- Point and measurement CSVs carry the digest and CRS only in a
+  `.provenance.txt` sidecar.
+- A figure PNG of several layers, and a terrain analysis over several sources,
+  carry no single source digest. The session file carries no digest of its own
+  contents.
+- The batch converter records the CRS the file declares, not one set in the app.
+- Classification provenance in LAS, XYZ and ASC is text that most GIS tools do
+  not show, and hand edits are stated for the whole file, not per point.
+- Point-list, ground-points and profile returns CSVs, and the CSVs inside
+  analysis packages, have no UTF-8 byte-order mark; import them as UTF-8 text.
+
+#### LAS export
+
+LAS 1.4 writes the CRS as WKT only for a scan's own valid WKT and the CRS OLV
+stores; other EPSG codes, State Plane included, are refused, so write them as
+LAS 1.2 with GeoTIFF keys. LAS 1.4 also refuses a vertical code outside the
+supported table, and heights with a unit but no datum unless the unit is the
+one a WKT reader assumes, because no datum is invented.
+
+Class codes whose meaning differs between LAS 1.2 and 1.4 are written unchanged,
+except key-point and overlap. LAS 1.2 refuses each loss until you tick its
+option, then stores scan angles as whole degrees and returns above 5 as 5. It
+cannot keep the return-numbers-generated flag. See
+[supported-formats.md](supported-formats.md#point-cloud-export).
+
+A reduced display view exported without "convert at full resolution" writes scan
+angle, user data, scanner channel, scan direction and edge of flight line as 0.
+A field that only some loaded chunks of a streamed scan carry is left out. A return number of 0 is written as 1. Most readers do not show the
+text area where LAS records these conversions.
+
+#### Up axis
+
+The converter rotates a local Y-up model to Z-up only when you tick that option.
+A PLY or OBJ under a CRS is assumed to store easting, northing and height in X,
+Y and Z. A glTF or GLB under a CRS is not analysed or measured until its axes
+are reconciled. A local Z-up PLY with no CRS is measured along Y until a CRS is
+assigned. Layers with different up axes are not analysed together.
+
+#### Vertical CRS in rasters
+
+DTM and DSM GeoTIFFs carry a vertical CRS only when it can be written as an EPSG
+code in the height unit; otherwise the README gives the reason. A borrowed
+height unit becomes part of a written vertical CRS. Heights in a unit other than
+metre, foot or US survey foot get no vertical CRS or band unit.
+
+#### What a streamed scan exports
+
+EPT, 3D Tiles, and COPC beside another scan export only the display sample. A
+full read of a local LAS or LAZ streamed from disk, or of a COPC open alone in a
+Keep inside clip box, is refused above 1 GiB of records (about 35,791,394 points
+for 30-byte records), and a COPC read above 100,000 nodes. A refused or failed
+read writes nothing. See
+[supported-formats.md](supported-formats.md#point-cloud-export). A returns
+export of a streamed scan holds only the loaded points, and one whose CSV would
+pass 1 GiB is refused. Where measured intensity was not kept, a returns export
+writes the display value in an `intensity_display` column.
+
+#### Images, sheets and reports
+
+Figure exports and the orthographic PNG are held to 8192 px on the longer edge
+and 16,777,216 pixels in all, so large requests are scaled down. Gaps in a
+sparse cloud are transparent; a larger point size closes them.
+
+Classic sheets, the scan report, other reports, every data file and the app
+itself are in English, and a report sentence with no translation is written in
+English. A profile corridor above 400,000 returns is thinned. Classic sheets
+draw no measurements. Map sheet scales are rounded to two significant figures,
+so the scan can be up to a tenth smaller than the frame allows, and a scan with
+no known unit prints no ratio. Other sheet limits are in
+[usage.md](usage.md#sheet-options). The reproduction pack's metrics match
+exactly only under the Node version in `.nvmrc`.
+
+#### Ground points export
+
+The export reads only a scan opened from a local LAS or LAZ file in a projected
+CRS with a known horizontal unit, and takes its class 2 returns as given. Each
+row is one observed return; a cell with no eligible return has no row, and
+nothing is interpolated. The row count describes output size only, not terrain
+accuracy. One export keeps at most 10,000,000 rows. A vertical datum the file
+does not record is written as `unknown`. See
+[ground-points.md](methods/ground-points.md).
+
+### Sessions and review packages
+
+#### Session caps
+
+Opening a session refuses a file of more than 64 MiB, or with more than 512
+frame layers, 20,000 measurements, 100,000 saved views, annotations, layer
+groups or profile samples, 1,000,000 points in one measurement or 1,000,000
+positions in one flight path. Text fields have length caps, and the editor
+refuses to save a note above 1,000,000 characters (see
+[usage.md](usage.md#session-files)). Nothing is cut to fit: Save session
+refuses to write a file that would not open, so split a large project
+into several sessions. An analysis history above 4 MB is left out of the file.
+
+#### Class changes in a session
+
+Class changes are restored only onto the same file loaded the same way: the same
+SHA-256, point count, load basis and loaded positions. A display sample on a
+device with another point budget loads other points, so nothing is applied.
+Class data is limited to 32 MiB per session; past that, the largest scans'
+class data is left out (export those scans as LAS). Class changes for a file
+that is not open are held in this page only. A full-resolution export refuses
+while the classes differ from the file. OLV 0.7.1 and earlier ignore saved
+class changes. The matching rules are in [usage.md](usage.md#session-files).
+
+#### Work held for a scan that is not open
+
+Work for a scan that is not open is held until it opens. After a reload it is
+offered again only while recovery is on and the copy fits the journal (4 MB, or
+512 KB in the local storage fallback). Copies expire after seven days, and
+closing every scan forgets held work. Work naming two scans needs both open, and
+work for a file open twice stays held.
+
+A streamed scan is matched to held work by name, point count (within 0.5%) and
+extent (within 1%), which does not prove it is the same file, so you are asked
+first unless the browser holds the file and its SHA-256 matches. 3D Tiles and
+LAS or LAZ streamed from disk are not checked.
+
+#### Coordinate system in a session
+
+A session restores a coordinate system only when its author confirmed it, and
+only for this visit unless you choose Keep. It replaces a different CRS or unit
+in the file only when the open scan strongly matches the session's scan. A
+projected CRS over a file that declares a geographic one, or the reverse, is not
+applied; any other conflict of CRS, unit or up axis refuses the whole session.
+
+#### Review packages and attachments
+
+A package over 4 GiB is refused; leave the scans out and send them separately.
+Only scans opened from a local file with a whole-file SHA-256 are included, and
+a scan recorded without one opens without a hash check. Unheld or mismatched
+attachments, a comparison whose scans are not both in the package, and an image
+layer over 512 MiB are left out and listed in the preview.
+
+Attachments are PNG, JPEG, WebP or PDF, up to 50 MiB each and 20 per
+annotation. Their bytes are held only while the scan is open, and a session
+file keeps only their name, type, size and SHA-256. See
+[usage.md](usage.md#review-packages).
+
+### Browsers and hosting
+
+#### Browsers and operating systems
+
+The app runs in Safari 16.4 (iOS and iPadOS 16.4), Chrome and Edge 98, and
+Firefox 114 or later, with the full layout from Chrome 111 and Firefox 121.
+macOS, Android and ChromeOS browsers, and real touch devices, are not tested.
+
+- The point budget is the same on a software renderer, so large scans run
+  slowly. A browser that masks the renderer name gives no notice.
+- A lost WebGPU device needs a reload.
+- A trackpad pinch in Safari on macOS has not been checked on a device.
+- A Windows 2-in-1 or ChromeOS convertible used by touch keeps the smaller
+  desktop controls.
+- Downloads inside in-app browsers may not save. An in-app browser the user
+  agent does not name shows no notice.
+- When part of the app fails to load in Safari, the page is not reloaded on its
+  own.
+- A tab that stays in front is checked for a new deploy every 30 to 35
+  minutes, so it can run an older version for that long.
+- An idle scene draws one frame every 1.75 seconds, so some changes take that
+  long to appear. Without GPU rendering an idle large cloud still uses some CPU.
+
+#### Embedding
+
+The viewer starts in a frame only when the parent is on its own origin or on the
+build-time `OLV_EMBED_ORIGINS` list, empty by default. Firefox does not report
+framing origins, so there a viewer framed by an unlisted site starts in full and
+only its message bridge ignores that site. Hosts that can send headers should
+also set `frame-ancestors`. A `load-file` message is capped at 256 MiB; see
+[usage.md](usage.md#embedding-origin-and-security).
+
 ## Not in scope
 
 Full GIS layers and analysis, photogrammetry, survey-grade measurement, vertical-datum transformation, and editing point positions or attributes other than class are left to dedicated tools.
 
-The complete, itemised list for this release is in [KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](releases/KNOWN_LIMITATIONS_v0.7.3-alpha.1.md).
+The open gaps of this release, and what its measured values do not show, are in [KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](releases/KNOWN_LIMITATIONS_v0.7.3-alpha.1.md).
 
 ## Reporting issues
 

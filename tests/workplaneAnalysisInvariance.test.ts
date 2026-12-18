@@ -64,6 +64,9 @@ describe('reference plane: analysis invariance', () => {
         return { x: pos[i * 3], y: pos[i * 3 + 1], z: pos[i * 3 + 2] };
       },
       mergedVisibleBounds: () => [0, 0, 0, 40, 40, 36],
+      isCloudVisible: () => true,
+      getCloud: () => scene.cloud,
+      layerProjectOffset: () => null,
       measure: { worldUp: [0, 0, 1], datumResolved: true },
       clouds: () => ['invariance-fixture'],
       hasStreamingCloud: false,

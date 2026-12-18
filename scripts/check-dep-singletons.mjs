@@ -86,10 +86,9 @@ function recordAndRecurse(pkgName, id, dir, out) {
   if (id === pkgName) {
     const pkgJson = join(dir, 'package.json');
     try {
-      if (statSync(pkgJson).isFile()) {
-        const { version } = JSON.parse(readFileSync(pkgJson, 'utf8'));
-        out.set(dir, version ?? '(unknown)');
-      }
+      // Read directly: a missing file or a directory throws and is skipped.
+      const { version } = JSON.parse(readFileSync(pkgJson, 'utf8'));
+      out.set(dir, version ?? '(unknown)');
     } catch {
       /* not a readable package — ignore */
     }

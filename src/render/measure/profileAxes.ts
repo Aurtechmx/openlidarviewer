@@ -436,7 +436,7 @@ export function profileAxisUnit(toMetres: number | null, assumed = false): Profi
   const near = (f: number): boolean => Math.abs(toMetres - f) <= f * 1e-9;
   const name = near(1) ? 'm'
     : near(UNIT_FACTORS.M_PER_FT) ? 'ft'
-      : near(UNIT_FACTORS.M_PER_US_FT) ? 'ftUS' : `source units of ${toMetres} m`;
+      : near(UNIT_FACTORS.M_PER_US_FT) ? 'US ft' : `source units of ${toMetres} m`;
   const tail = assumed ? ', height unit not declared' : '';
   return { axis: `${name}${tail}`, value: `m${tail}`, scale: toMetres };
 }

@@ -9,7 +9,7 @@ This page lists the main documents. The full set is in the directory listing.
 | [USER_GUIDE.md](USER_GUIDE.md) | Opening a scan in a browser tab, then measuring, terrain analysis, comparing scans, export and sessions. |
 | [usage.md](usage.md) | Open, navigate, measure, annotate, inspect, export. |
 | [supported-formats.md](supported-formats.md) | What loads, and the limits of each format. |
-| [limitations.md](limitations.md) | What the viewer does not do, and when a GIS or survey package is needed instead. |
+| [limitations.md](limitations.md) | What the viewer does not do, every cap and refusal rule, and when a GIS or survey package is needed instead. |
 
 ## Formats and loading
 

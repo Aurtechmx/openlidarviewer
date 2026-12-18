@@ -1,17 +1,17 @@
 /**
- * imageLayerWiring.ts: the image layer's one service for the session, built
+ * imageLayerWiring.ts: the image layers' one service for the session, built
  * on first use from the shell's viewer, scan list, CRS service and Inspector.
  *
  * Loaded lazily, so a session that never opens an image pays nothing. The
  * service registers itself with `lazyChunks.ts` so the terrain runner's
- * scan-close and CRS-change teardown places the image again.
+ * scan-close and CRS-change teardown places the images again.
  */
 import type { Viewer } from '../render/Viewer';
 import type { CrsService } from '../geo/CrsService';
 import { resolveLayerCrs } from '../geo/CrsService';
 import type { Inspector } from '../ui/Inspector';
 import { cloudUpAxisIndex } from '../render/layerUpRegistry';
-import { loadImageLayerOverlay, registerImageLayerReplacer } from '../lazyChunks';
+import { loadImageLayerOverlay, loadImageReproject, registerImageLayerReplacer } from '../lazyChunks';
 import { createImageLayerService, type ImageLayerService } from './imageLayerService';
 import type { ScanFrame } from './imageLayerPlacement';
 
@@ -43,9 +43,9 @@ function scanFrameOf(shell: ImageLayerShell): ScanFrame | null {
   };
 }
 
-/** The image layer shown now, without building the service when none was ever opened. */
-export function heldImageLayer(): { readonly file: File; readonly opacity: number } | null {
-  return service?.current() ?? null;
+/** The image layers held, bottom first, without building the service when none was ever opened. */
+export function heldImageLayers(): ReadonlyArray<{ readonly file: File; readonly opacity: number }> {
+  return service?.current() ?? [];
 }
 
 export function imageLayers(shell: ImageLayerShell): ImageLayerService {
@@ -53,6 +53,7 @@ export function imageLayers(shell: ImageLayerShell): ImageLayerService {
   const s = createImageLayerService({
     overlayHost: () => shell.viewer.derivedLayerHost(),
     loadOverlay: loadImageLayerOverlay,
+    loadReproject: loadImageReproject,
     scanFrame: () => scanFrameOf(shell),
     slot: () => shell.inspector.imageLayerSlot,
     frameBox: (minX, minY, maxX, maxY, z) => shell.frameBox([minX, minY, z], [maxX, maxY, z]),

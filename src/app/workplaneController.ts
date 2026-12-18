@@ -61,6 +61,9 @@ import {
 import type { WorkplaneKind } from '../render/workplane/WorkplaneOverlay';
 import { sampleWorkplaneView } from '../render/workplane/workplaneView';
 import { workplaneFigureNote, workplaneReadout, workplaneUnits, type WorkplaneUnits } from '../render/workplane/workplaneReadout';
+import { lowestKeptHeight, type LowPoint } from '../render/scanLowPoint';
+import { sourcePositions } from '../model/pointFrames';
+import type { PointCloud } from '../model/PointCloud';
 
 /** The viewer surface the plane uses. `Viewer` satisfies it structurally. */
 export interface WorkplaneViewer {
@@ -76,6 +79,10 @@ export interface WorkplaneViewer {
   pickPoint(ndcX: number, ndcY: number): { x: number; y: number; z: number } | null;
   /** The visible scan's box in scene coordinates, `[minX, minY, minZ, maxX, maxY, maxZ]`. */
   mergedVisibleBounds(tight?: boolean): readonly number[] | null;
+  isCloudVisible(id: string): boolean;
+  getCloud(id: string): PointCloud | undefined;
+  /** A layer's offset into the shared project frame, or null when unplaced. */
+  layerProjectOffset(id: string): readonly [number, number, number] | null;
   readonly measure: { readonly worldUp: readonly number[]; readonly datumResolved: boolean };
   clouds(): readonly string[];
   readonly hasStreamingCloud: boolean;
@@ -233,6 +240,19 @@ export function createWorkplaneController(deps: WorkplaneControllerDeps): Workpl
   };
 
   const inRange = (...v: number[]): boolean => v.every((x) => Number.isFinite(x) && Math.abs(x) <= WORKPLANE_MAX_ABS);
+
+  /**
+   * The lowest loaded point on the up axis over every visible layer, in the
+   * scene (project) frame, noise and Withheld points left out.
+   */
+  const lowestLoaded = (up: 1 | 2): LowPoint | null => {
+    const v = deps.viewer();
+    if (!v) return null;
+    return lowestKeptHeight(v.clouds().flatMap((id) => {
+      const cloud = v.isCloudVisible(id) ? v.getCloud(id) : undefined;
+      return cloud ? [{ pos: sourcePositions(cloud), cls: cloud.classification, flags: cloud.classificationFlags, offset: v.layerProjectOffset(id) }] : [];
+    }), up);
+  };
 
   /** The visible scan's box in source coordinates, or null. Every visible layer counts. */
   const sourceBox = (): { min: Vec3; max: Vec3 } | null => {
@@ -598,21 +618,34 @@ export function createWorkplaneController(deps: WorkplaneControllerDeps): Workpl
       apply({ ...settings, fixedSpacing: major });
     },
     useScanMinimum() {
-      // The lowest point over every visible layer, in the same source frame the
-      // plane is placed in. With no shared datum there is no such frame.
-      const box = datumKnown() ? sourceBox() : null;
-      if (!box) {
-        status = datumKnown() ? 'No scan is open to take a minimum from.' : 'The open layers do not share a datum, so there is no single scan minimum.';
+      // The lowest loaded point over every visible layer, noise and Withheld
+      // points left out, in the same source frame the plane is placed in. With
+      // no shared datum there is no such frame.
+      if (!datumKnown()) {
+        status = 'The open layers do not share a datum, so there is no single scan minimum.';
         emit();
         return;
       }
-      const min = box.min[upIndex(axis())];
+      if (deps.viewer()?.hasStreamingCloud) {
+        status = 'A streamed scan is read in parts, so it has no loaded minimum. Pick a ground point or type the elevation.';
+        emit();
+        return;
+      }
+      const up = upIndex(axis());
+      const low = hasScan() ? lowestLoaded(up) : null;
+      if (!low) {
+        status = hasScan() ? 'No loaded point is left once noise and Withheld points are left out.' : 'No scan is open to take a minimum from.';
+        emit();
+        return;
+      }
+      const min = low.height + datum()[up];
       if (!inRange(min)) {
         status = 'The scan minimum is out of range for the plane.';
         emit();
         return;
       }
-      apply({ ...settings, elevation: min, elevationSource: 'scan-minimum' }, 'Elevation set to the scan minimum.');
+      const note = low.leftOut > 0 ? `Elevation set to the scan minimum, leaving out ${low.leftOut.toLocaleString('en-US')} noise or Withheld points.` : 'Elevation set to the scan minimum.';
+      apply({ ...settings, elevation: min, elevationSource: 'scan-minimum' }, note);
     },
     beginPick(kind) {
       if (!hasScan()) {

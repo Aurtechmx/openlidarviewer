@@ -111,6 +111,7 @@ import {
   groundComparisonRows,
   groundReadingAt,
   type GroundComparison,
+  type GroundUnits,
 } from '../render/measure/groundComparisonDisplay';
 import { drawSupportStrip, SUPPORT_STRIP_KEY, supportAlong, supportSharesText, type SupportSpan } from '../terrain/surface/groundSupport';
 import { annotationToMapXY } from '../render/measure/annotationMapProjection';
@@ -486,8 +487,8 @@ export interface ComposeSectionOptions {
 }
 
 /** The legend of what is drawn over the returns: the ground comparison, the terrain strip, or both. */
-function sectionLegend(input: { readonly size: { readonly width: number }; readonly groundComparison?: GroundComparison | null; readonly support?: readonly SupportSpan[] | null }): ProfileSectionImageRequest['legend'] {
-  const ground = input.groundComparison ? groundComparisonLegend(input.groundComparison, Math.floor((input.size.width - 40) / 6)) : null;
+function sectionLegend(input: { readonly size: { readonly width: number }; readonly groundComparison?: GroundComparison | null; readonly groundUnits?: GroundUnits; readonly support?: readonly SupportSpan[] | null }): ProfileSectionImageRequest['legend'] {
+  const ground = input.groundComparison ? groundComparisonLegend(input.groundComparison, Math.floor((input.size.width - 40) / 6), input.groundUnits) : null;
   if (!input.support?.length) return ground;
   return ground ? { ...ground, lines: [...ground.lines, SUPPORT_STRIP_KEY] } : { caption: 'Terrain grid along the line', lines: [`${supportSharesText(input.support)}. ${SUPPORT_STRIP_KEY}`] };
 }
@@ -516,6 +517,8 @@ export function buildProfileSectionImageRequest(input: {
   readonly name: string;
   readonly generatedAt: string | null;
   readonly groundComparison?: GroundComparison | null;
+  /** The unit system the comparison's legend is printed in; metres when absent. */
+  readonly groundUnits?: GroundUnits;
   readonly support?: readonly SupportSpan[] | null;
 }): ProfileSectionImageRequest {
   return {
@@ -797,7 +800,7 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
   if (reference === 'depth') detail.push({ label: 'Vertical axis', value: `${heightAxisTitle(reference, v.axis)}. Values grow downward; not elevations.`, note: true });
   if (options.support?.length) detail.push({ label: 'Terrain grid along the line', value: `${supportSharesText(options.support)}. ${SUPPORT_STRIP_KEY}` });
   // The comparison's last row says how to read it: a caveat, shown as a notice.
-  if (options.groundComparison) detail.unshift(...groundComparisonRows(options.groundComparison).map((r) => (r.value === CANDIDATE_NOTE ? { ...r, note: true } : r)));
+  if (options.groundComparison) detail.unshift(...groundComparisonRows(options.groundComparison, options.spanUnits).map((r) => (r.value === CANDIDATE_NOTE ? { ...r, note: true } : r)));
 
   const status =
     section.points.count === 0
@@ -841,6 +844,7 @@ export function prepareWorkbenchSection(options: ComposeSectionOptions): Workben
         name: opts.name,
         generatedAt: opts.generatedAt,
         groundComparison: options.groundComparison ?? null,
+        ...(options.spanUnits ? { groundUnits: options.spanUnits } : {}),
         support: options.support ?? null,
       }),
     draw,
@@ -1479,7 +1483,8 @@ export function attachSectionPointLink(
     locate: (identity, out) => locator(identity, out),
     readout: (i) => {
       const line = profileHoverReadout(points, i, { reference, unitToMetres, heightUnit: options.heightUnit, system: systemOf(options.unitSystem), ...(options.foot ? { foot: options.foot } : {}), classFormats });
-      const ground = plot.groundComparison ? groundReadingAt(plot.groundComparison, points.chainage[i]!) : null;
+      const system = systemOf(options.unitSystem);
+      const ground = plot.groundComparison ? groundReadingAt(plot.groundComparison, points.chainage[i]!, system ? { system, ...(options.foot ? { foot: options.foot } : {}) } : undefined) : null;
       return line !== null && ground !== null ? `${line} · ${ground}` : line;
     },
     detail: (i) =>

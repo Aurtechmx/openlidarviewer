@@ -117,6 +117,24 @@ describe('applying a profile', () => {
     expect(has(root, 'olv-ta-retry')).toBe(true);
     handle.dispose();
   });
+
+  it('with no Worker the step on the page keeps its Cancel, and a cancel applies nothing', async () => {
+    vi.stubGlobal('Worker', undefined);
+    try {
+      const { handle, root } = mount();
+      submit(root);
+      expect(byClass(root, 'olv-ta-run-status').textContent).toBe(lab.TERRAIN_ACCESS_RUN_STATUS.preview['on-page']);
+      expect((byClass(root, 'olv-ta-run-cancel') as unknown as { hidden?: boolean }).hidden).not.toBe(true);
+      byClass(root, 'olv-ta-run-cancel').fire('click');
+      await settle();
+      expect(byClass(root, 'olv-ta-run-note').textContent).toBe(lab.TERRAIN_ACCESS_PREVIEW_CANCELLED);
+      expect(has(root, 'olv-ta-form-submit')).toBe(true);
+      expect(has(root, 'olv-ta-grid-canvas')).toBe(false);
+      handle.dispose();
+    } finally {
+      vi.stubGlobal('Worker', FakeFieldWorker);
+    }
+  });
 });
 
 describe('finding a route', () => {

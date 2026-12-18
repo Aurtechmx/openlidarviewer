@@ -910,6 +910,9 @@ export const loadAttachmentViewer = () => import('./ui/attachmentViewer');
 /** The image layer's scene quad, reached only when a GeoTIFF is opened over a scan. */
 export const loadImageLayerOverlay = () => import('./render/ImageLayerOverlay');
 
+/** Reprojects an image layer onto the scan's CRS (pulls in proj4), reached only for an image in another CRS. */
+export const loadImageReproject = () => import('./app/imageReproject');
+
 /** The image layer's session service, built the first time a GeoTIFF is opened. */
 export const loadImageLayerWiring = () => import('./app/imageLayerWiring');
 export const loadReviewPackageWiring = () => import('./app/reviewPackageWiring');

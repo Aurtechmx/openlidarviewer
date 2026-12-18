@@ -47,7 +47,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The result held in the Compare section can go into a review package under Two-scan comparison.
 - The section states the two scans in epoch order, the acquisition dates the author enters, the level of detection and the share of comparable cells.
 - It lists gain, loss and net above the level of detection, the net over every comparable cell with no threshold, and the largest gain and loss.
-- A change map PNG, north up, shows change in steps of the level of detection. The difference raster is included when the quantities are stated.
+- A change map PNG, north up, shows change in steps of the level of detection. A cell is coloured as gain or loss only when the comparison counts it above the level of detection. The difference raster is included when the quantities are stated. A grid in degrees, or in an unknown horizontal unit, states no cell size in metres.
 - Uncertainty reads Unquantified, with the missing terms named, unless every term of the level of detection is known.
 
 ### Ground points export
@@ -103,7 +103,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Contour intervals of 0.1 and 0.25 (m or ft) are available on a surface with a measured RMSE, under the same vertical-error check as the coarser intervals, and are suggested when no interval of 0.5 or coarser draws lines.
 - Every GeoTIFF in the DEM (ZIP) and Complete (ZIP) packages carries the source SHA-256, the input SHA-256 and the CRS origin as dataset-level GDAL metadata items (`SOURCE_SHA256`, `INPUT_SHA256`, `CRS_ORIGIN`), with the values the package states. Where the package states no source digest, as for a streamed scan or a run over several sources, the item gives the same reason.
 - The first download of a page load inside an in-app browser (Facebook, Messenger, Instagram, LinkedIn, Line, WeChat, TikTok, Snapchat or an Android WebView, read from the user agent) shows a notice that downloads may not save there and to open the page in Safari or Chrome. The download still runs.
-- A tab left open across a new deploy, when shown again, notices the new version (checked at most once every 30 minutes) and offers a reload that first says what it would discard. The page is not reloaded on its own.
+- A tab left open across a new deploy notices the new version when shown again, or within 35 minutes while it stays in front (checked at most once every 30 minutes), and offers a reload that first says what it would discard. The page is not reloaded on its own.
 
 ## Fixes
 
@@ -134,7 +134,6 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - The checkpoint results CSV writes an ID, usage or stratum that begins with `=`, `+`, `-`, `@`, a tab or a carriage return as text with a leading `'`, so a spreadsheet does not run it as a formula. Numbers stay plain.
 - A review package in which a file's local header, through its extra field or a UTF-8 name, places the file's data over the next file or the central directory is refused, so two files cannot read the same bytes.
 - A GeoTIFF image layer whose strip or tile holds less data than the image needs is refused instead of drawn with the missing pixels filled with zeros. An internal mask with tiles larger than 4096 pixels, a short block table, a compression other than none, LZW or Deflate, or more than 1 bit per pixel is refused. Field values the reader does not use are not loaded, a repeated field keeps its first entry, and directories whose field values together exceed 256 MiB are refused.
-- Opening a second image layer before the first has loaded keeps only the second. The layer on screen stays until its replacement is ready to draw, its Remove button does not cancel an image that is still opening, and a preview of an image replaced by a later open is not shown.
 - Opening another review package stops the file checks of a package that is still being checked, and a replaced package does not open a scan, an attachment or image links. Findings already restored keep their attachments. The panel keeps at most 64 MiB of checked files in memory and reads the others from the package when they are needed; a file that cannot be read again is reported as not read, with the reason.
 - An export of a streamed scan names each channel it leaves out because not every loaded chunk carries it, such as GPS time or colour, in the export report and in the file.
 - A measurement CSV exported from an auto-classified scan carries the same heuristic, not-survey-grade warning in its `.provenance.txt` sidecar that the LAS, XYZ and ASC exports carry.
@@ -143,6 +142,26 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - On a scan whose heights are in US survey feet, an imperial Height measurement reads in US survey feet, labelled "US ft", on screen and in the scan report.
 - On a scan whose heights are in US survey feet, an imperial profile reads chainage, stations, elevations, summary figures and its headline in US survey feet, labelled "US ft", on screen, in the profile workbench, in the station and returns CSVs, in the PDF and in the scan report. The station CSV columns end in `_usft`.
 - The Profile Workbench details give the corridor half-width and the chainage and height spans in the Measurements panel's unit system.
+- On a scan whose horizontal and height units are both US survey feet, imperial distances, areas and volumes read in US survey feet on screen, in the chain totals and in the scan report, labelled "US ft", "US ft²", "US ft³", "US yd³" and "US survey acre". These figures stay in US ft at every size, without inches or miles.
+- Compare ground methods reads in the Measurements panel's unit system, in the profile's foot, in the workbench, the hover line, the PNG legend, the profile sheet and the returns ZIP. The comparison CSV columns end in `_m`, `_ft` or `_us_ft`.
+- The Profile Workbench axes and hover line, the cursor readout, the checkpoint check, the ground points dialog and the contour DXF and SVG label US survey feet "US ft", as measurements do.
+- The profile sheet's returns row counts returns per unit of the sheet: per m, per ft or per US ft.
+- The profile sheet's plan strip prints true north under its grid-north arrow, in the export language, on a placed scan whose CRS has a projection definition in OLV.
+- A scan reduced to voxel centroids for display keeps its Withheld flags. Terrain analysis, profiles, elevation comparison, feature extraction and Compare ground methods leave its Withheld centroids out and count them, and a LAS written from the reduced view carries the flags. Terrain analysis reads the original file's records when it can.
+- Polygon and lasso volumes on a scan reduced to voxel centroids leave out its noise (class 7 or 18) and Withheld centroids and count them. A volume saved on such a scan by an earlier version says when restored that it was measured without either exclusion.
+- On a scan in US survey feet, the object panel, the space report and the floor plan print US survey feet beside metres, and the report's units line names the US survey foot.
+- A point list with no usable header and four or more columns reads a first column that counts up by 1 on every row as a point id, with x, y and z from columns 2 to 4 and a load warning.
+- The Scan QA report on a streamed scan includes the Scan quality section, built from what the source declares, with the loaded and declared point counts.
+- Scan QA report: on a streamed COPC, LAS or LAZ scan the classification line states derived, cleared, hand-edited or unknown-origin codes from the file's OpenLiDARViewer declaration, with the same wording as a scan opened whole.
+- Flow Pulse and Terrain Access run on the page in short steps with Cancel when no background worker is available, and give the same results as a background run.
+- A full-resolution crop of a streamed COPC states how its classification codes arose (derived, cleared, edited by hand, or the producer's) in LAS, CSV and XYZ exports, as an export of the whole file does.
+- An image layer in another CRS from the scan is reprojected onto the scan's CRS with nearest-neighbour resampling, which moves each pixel by up to half a pixel. A pair that needs a datum transformation OLV does not carry is refused with the reason.
+- Up to four GeoTIFF image layers are shown at once, each with its own row in the Layers section. The last one opened is drawn on top, the rows are listed top first, and with several layers each row says its place. A fifth image, or one that would take the layers over 67,108,864 decoded pixels, is refused with the reason. A review package carries every image layer, in draw order.
+- Measurement snapping leaves Withheld points out: a snap lands on the nearest point that is not Withheld or finds no target, and a Withheld point does not count toward a measurement's support grade. Overlap points stay snappable.
+- Observatory counts no-return cells from structured E57 and PTX grids as fired directions with no return. E57 records with invalid state 1 (direction only) are read as no return. The panel states how many came from the file, or that the file has none.
+- The health check's Duplicate Points and Stray Outliers rows and the Process Studio spacing probe leave Withheld points out and state how many they left out. The spacing probe scales its density correction to the kept count; when only a sample is loaded, it estimates that count from the share of loaded points kept.
+- Measurement GeoJSON and KML write a distance, polyline or profile line that crosses the 180° meridian as a MultiLineString (in KML, a MultiGeometry) split at ±180°, by the same rule as the contour GeoJSON, and an area or volume that crosses it as a MultiPolygon (in KML, a MultiGeometry of Polygons). The vertices at 180° are interpolated; the measured values are unchanged. An area whose boundary encircles a pole is written with no geometry and a reason.
+- Use scan minimum, for the reference plane, takes the lowest loaded point after leaving out noise (class 7 or 18) and Withheld points, and says how many it left out. When every loaded point is noise or Withheld, or the scan is streamed, it sets no elevation and says why.
 
 ## Known limits
 

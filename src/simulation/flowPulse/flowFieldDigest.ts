@@ -55,6 +55,7 @@ import { IncrementalSha256 } from '../../io/heavy/incrementalSha256';
 import type { D8Result } from './d8Flow';
 import type { AccumulationResult } from './flowAccumulation';
 import type { PriorityFloodResult } from './priorityFlood';
+import { runSteps, type Steps } from '../simulationSteps';
 
 /** Domain-separation header: names the encoding and pins it to a version. */
 export const FLOW_FIELD_DIGEST_ENCODING = 'olv.simulation.terrain-flow.field-digest.v1';
@@ -99,6 +100,16 @@ export function flowFieldDigest(
   accumulation: AccumulationResult,
   conditioned: PriorityFloodResult | null,
 ): string {
+  return runSteps(flowFieldDigestSteps(grid, routed, accumulation, conditioned));
+}
+
+/** {@link flowFieldDigest} in steps, one pause after each array. */
+export function* flowFieldDigestSteps(
+  grid: { readonly cols: number; readonly rows: number },
+  routed: D8Result,
+  accumulation: AccumulationResult,
+  conditioned: PriorityFloodResult | null,
+): Steps<string> {
   const n = grid.cols * grid.rows;
   if (routed.receiver.length !== n || routed.direction.length !== n || routed.status.length !== n) {
     throw new RangeError(
@@ -126,9 +137,12 @@ export function flowFieldDigest(
   hasher.update(header);
 
   feedInt32LE(hasher, routed.receiver);
+  yield;
   hasher.update(byteViewOf(routed.direction));
   hasher.update(byteViewOf(routed.status));
+  yield;
   feedUint32LE(hasher, accumulation.upstreamCells);
+  yield;
   if (conditioned) feedFloat32LE(hasher, conditioned.z);
 
   return hasher.digestHex();

@@ -1,13 +1,11 @@
 /**
- * withheldAwareTerrainGather.test.ts: recovering the Withheld outcome for a
- * static file the display path voxel-downsampled at load.
+ * withheldAwareTerrainGather.test.ts: a terrain gather over the original
+ * records of a static file the display path voxel-downsampled at load.
  *
- * The scenario: a static file above the display point budget
- * is voxel-downsampled at load, and the reduction leaves `classificationFlags`
- * undefined on the reduced cloud. The canonical gather (`sampleStridedTerrain`)
- * then has no flags channel to read, so it can only declare the Withheld
- * outcome "not recorded", a true statement about the buffer it was handed,
- * but not about the source, which still carries flags.
+ * The scenario: a static file above the display point budget is
+ * voxel-downsampled at load. The reduced cloud keeps a flags channel, one
+ * value per centroid, but its points are centroids rather than the file's
+ * records.
  *
  * `gatherWithheldAwareTerrainSource` and `gatherWithheldAwareTerrainCore`
  * re-decode the ORIGINAL bytes at full resolution and hand that buffer to the
@@ -84,11 +82,12 @@ describe('the scenario: a display cloud with no flags channel', () => {
     expect(withheld).toBe(WITHHELD_INDICES.size);
   });
 
-  it('a budget below the point count voxel-downsamples and drops the flags channel', async () => {
+  it('a budget below the point count voxel-downsamples and keeps one flags value per centroid', async () => {
     const { cloud, downsampled } = await parseBuffer(fresh(), 'las', NAME, 4);
     expect(downsampled).toBe(true);
     expect(cloud.pointCount).toBeLessThan(POINT_COUNT);
-    expect(cloud.classificationFlags).toBeUndefined();
+    expect(cloud.pointReduction).toBe('voxel-centroids');
+    expect(cloud.classificationFlags?.length).toBe(cloud.pointCount);
   });
 });
 
@@ -126,8 +125,7 @@ describe('gatherWithheldAwareTerrainSource', () => {
     const after = await parseBuffer(fresh(), 'las', NAME, 4);
     expect(after.cloud.pointCount).toBe(before.cloud.pointCount);
     expect(Buffer.from(after.cloud.positions.buffer)).toEqual(Buffer.from(before.cloud.positions.buffer));
-    expect(after.cloud.classificationFlags).toBeUndefined();
-    expect(before.cloud.classificationFlags).toBeUndefined();
+    expect(Buffer.from(after.cloud.classificationFlags!)).toEqual(Buffer.from(before.cloud.classificationFlags!));
   });
 
   it('leaves the source buffer bytes unchanged', async () => {

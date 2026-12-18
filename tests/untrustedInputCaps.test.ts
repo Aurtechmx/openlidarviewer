@@ -31,7 +31,7 @@ function hierarchyEntry(depth: number, x: number, byteSize: number, pointCount: 
 
 describe('the caps the release documents', () => {
   it('pins the COPC data-node cap to its literal value', () => {
-    // Changed together with KNOWN_LIMITATIONS (tests/capsDocSync.test.ts).
+    // Changed together with docs/limitations.md (tests/capsDocSync.test.ts).
     expect(MAX_COPC_NODE_BYTES).toBe(134_217_728);
     expect(MAX_COPC_NODE_BYTES).toBe(128 * 1024 * 1024);
   });

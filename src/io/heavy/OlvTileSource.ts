@@ -46,6 +46,7 @@
 import type { ChunkDecodeMetadata } from '../copc/copcChunkDecode';
 import type { Box6, StreamingNodeRecord, VoxelKey } from '../copc/copcTypes';
 import type { CrsInfo } from '../crs';
+import type { OlvClassOrigin } from '../olvDeclaration';
 import type { NodeCounts } from '../../render/streaming/StreamingNodeStore';
 import { StreamingNodeStore } from '../../render/streaming/StreamingNodeStore';
 import type {
@@ -249,6 +250,12 @@ export interface OlvTileSourceOptions {
    * reports no CRS rather than guessing one.
    */
   readonly crs?: CrsInfo | null;
+  /**
+   * How the class codes arose, as the source file declares it
+   * (`io/streamedClassOrigin.ts`). The manifest keeps no declaration, so the
+   * caller reads it from the file; absent when it was not read.
+   */
+  readonly classOrigin?: OlvClassOrigin | null;
   /** Release whatever backs {@link tiles} — an OPFS directory, a file handle. */
   readonly close?: () => Promise<void>;
 }
@@ -272,6 +279,8 @@ export class OlvTileSource implements StreamingSource {
    * by the open before the CRS is resolved. Null when none was taken.
    */
   sourceDigest: string | null = null;
+  /** How the class codes arose; see {@link OlvTileSourceOptions.classOrigin}. */
+  readonly classOrigin: OlvClassOrigin | null | undefined;
 
   private readonly _store: TileStoreReader;
   private readonly _tiles: TileBytesReader;
@@ -284,6 +293,7 @@ export class OlvTileSource implements StreamingSource {
     this._store = options.store;
     this._tiles = options.tiles;
     this._crs = options.crs ?? null;
+    this.classOrigin = options.classOrigin;
     this._close = options.close;
     const o = options.store.manifest.origin;
     this.renderOrigin = [o[0], o[1], o[2]];

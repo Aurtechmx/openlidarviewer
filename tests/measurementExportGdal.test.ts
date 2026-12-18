@@ -5,7 +5,9 @@
  *
  *   - a 100 to 200 ftUS height labels its value in the unit it is written in;
  *   - a height in a degree frame writes no horizontal_m, or a geodesic one;
- *   - site KML area and volume polygons keep their altitude mode in GDAL.
+ *   - site KML area and volume polygons keep their altitude mode in GDAL;
+ *   - an area across the 180° meridian reads back as a valid MultiPolygon of
+ *     two parts, from the GeoJSON and the KML.
  *
  * GDAL, LIBKML and pyproj are required: a missing one fails this file.
  */
@@ -76,4 +78,32 @@ describe.skipIf(!HAVE)('measurement exports read back with GDAL LIBKML and pypro
     expect(run.stdout).not.toMatch(/^FAIL /m);
     expect(run.status).toBe(0);
   }, 60_000);
+
+  it('an area across the 180° meridian reads back as two valid polygons covering it', () => {
+    const square: Vec3[] = [[179.9, 10, 0], [-179.9, 10, 0], [-179.9, 10.2, 0], [179.9, 10.2, 0]];
+    const ms = [{ id: 'A', name: 'Area', kind: 'area', closed: true, points: square }] as never;
+    const map = (p: readonly number[]): Vec3 => [p[0], p[1], p[2]];
+    writeFileSync(join(out, 'am.geojson'), measurement.measurementsToGeoJSON(ms, {
+      toOutput: map, up, unitToMetres: 1, verticalUnitToMetres: 1, unitsVerified: true,
+      lonLat: { map, withAltitude: false, altitudeNote: '', datumCaveat: null },
+    }));
+    writeFileSync(join(out, 'am.kml'), kml.buildKml({
+      annotations: [], measurements: ms, viewpoints: [], crsName: 'WGS 84', unitLabel: 'm', up,
+      unitToMetres: 1, verticalUnitToMetres: 1, verticalDatum: null, toLonLat: map, notSurveyGradeNote: '',
+    }));
+    const script = [
+      'import sys', 'from osgeo import ogr', 'ogr.UseExceptions()',
+      'for name in ("am.geojson", "am.kml"):',
+      '    ds = ogr.Open(sys.argv[1] + "/" + name)',  // kept open while its layer is read
+      '    f = ds.GetLayer(0).GetNextFeature()',
+      '    g = f.GetGeometryRef()',
+      '    parts = [g.GetGeometryRef(i) for i in range(g.GetGeometryCount())]',
+      '    print(name, g.GetGeometryName(), g.IsValid(), len(parts), "%.12f" % sum(p.GetArea() for p in parts), g.GetEnvelope())',
+    ].join('\n');
+    const run = spawnSync(GDAL_PYTHON, ['-I', '-c', script, out], { encoding: 'utf8' });
+    expect(run.stdout.trim().split('\n'), run.stderr).toEqual([
+      'am.geojson MULTIPOLYGON True 2 0.040000000000 (-180.0, 180.0, 10.0, 10.2)',
+      'am.kml MULTIPOLYGON True 2 0.040000000000 (-180.0, 180.0, 10.0, 10.2)',
+    ]);
+  });
 });

@@ -70,6 +70,7 @@
 
 import { CELL_NODATA } from './flowTypes';
 import { assertFlowGrid, D8_NEIGHBOURS, outsideSurface, type FlowGrid } from './flowTypes';
+import { rowsPerSlice, runSteps, SLICE_CELLS, type Steps } from '../simulationSteps';
 
 /**
  * How far above the cell it was reached from a filled cell is placed: one
@@ -250,10 +251,15 @@ class CellHeap {
  * conditioned, because there is nowhere for it to drain to; its cells keep
  * their elevations and are counted in `cellsUnreachable`.
  */
-export function priorityFlood(
+export function priorityFlood(grid: FlowGrid, options: PriorityFloodOptions = {}): PriorityFloodResult {
+  return runSteps(priorityFloodSteps(grid, options));
+}
+
+/** {@link priorityFlood} in bounded steps: one pause per {@link SLICE_CELLS} cells taken off the queue. */
+export function* priorityFloodSteps(
   grid: FlowGrid,
   options: PriorityFloodOptions = {},
-): PriorityFloodResult {
+): Steps<PriorityFloodResult> {
   assertFlowGrid(grid);
   const epsilon = options.epsilon ?? 0;
   const step = epsilon === 'float64-step';
@@ -296,13 +302,20 @@ export function priorityFlood(
     return false;
   };
 
-  for (let row = 0; row < rows; row++) {
-    for (let col = 0; col < cols; col++) {
-      const i = row * cols + col;
-      if (valid[i] !== 1 || !isEdgeSeed(col, row)) continue;
-      closed[i] = 1;
-      heap.push(i, spill[i]);
+  const seedRows = (from: number, to: number): void => {
+    for (let row = from; row < to; row++) {
+      for (let col = 0; col < cols; col++) {
+        const i = row * cols + col;
+        if (valid[i] !== 1 || !isEdgeSeed(col, row)) continue;
+        closed[i] = 1;
+        heap.push(i, spill[i]);
+      }
     }
+  };
+  const band = rowsPerSlice(cols);
+  for (let row = 0; row < rows; row += band) {
+    seedRows(row, Math.min(rows, row + band));
+    yield;
   }
 
   const depressionMask = new Uint8Array(n);
@@ -312,46 +325,52 @@ export function priorityFlood(
   let fillDepthSum = 0;
   let epsilonAbsorbed = 0;
 
-  while (heap.size > 0) {
-    const c = heap.pop();
-    const zc = z[c];
-    const level = spill[c];
-    const col = c % cols;
-    const row = (c - col) / cols;
+  const floodSlice = (): void => {
+    for (let left = SLICE_CELLS; left > 0 && heap.size > 0; left--) {
+      const c = heap.pop();
+      const zc = z[c];
+      const level = spill[c];
+      const col = c % cols;
+      const row = (c - col) / cols;
 
-    for (const [dx, dy] of D8_NEIGHBOURS) {
-      const nc = col + dx;
-      const nr = row + dy;
-      if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
-      const nb = nr * cols + nc;
-      if (valid[nb] !== 1 || closed[nb] === 1) continue;
+      for (const [dx, dy] of D8_NEIGHBOURS) {
+        const nc = col + dx;
+        const nr = row + dy;
+        if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+        const nb = nr * cols + nc;
+        if (valid[nb] !== 1 || closed[nb] === 1) continue;
 
-      closed[nb] = 1;
-      const original = source[nb];
-      if (original < level) {
-        // In a depression: the fill depth is the spill level minus the
-        // original height, not inflated by the epsilon chain.
-        depressionMask[nb] = 1;
-        spill[nb] = level;
-        const depth = level - original;
-        cellsRaised++;
-        fillDepthSum += depth;
-        if (depth > maxFillDepth) maxFillDepth = depth;
+        closed[nb] = 1;
+        const original = source[nb];
+        if (original < level) {
+          // In a depression: the fill depth is the spill level minus the
+          // original height, not inflated by the epsilon chain.
+          depressionMask[nb] = 1;
+          spill[nb] = level;
+          const depth = level - original;
+          cellsRaised++;
+          fillDepthSum += depth;
+          if (depth > maxFillDepth) maxFillDepth = depth;
+        }
+        // Not above the cell it was reached from: raise it just above that
+        // cell so D8 has a descent (flats included). Compared with the raised
+        // height, not the spill level, so a cell a fixed rise has climbed past
+        // still drains back down the way the flood came.
+        if (original <= zc) {
+          z[nb] = rise(zc);
+          if (depressionMask[nb] !== 1 && z[nb] > original) flatCellsResolved++;
+          // The rise vanished into the spacing of Float64 at this height: the
+          // cell is level with its parent and the flat it was meant to break
+          // survives.
+          if (rises && z[nb] <= zc) epsilonAbsorbed++;
+        }
+        heap.push(nb, spill[nb]);
       }
-      // Not above the cell it was reached from: raise it just above that
-      // cell so D8 has a descent (flats included). Compared with the raised
-      // height, not the spill level, so a cell a fixed rise has climbed past
-      // still drains back down the way the flood came.
-      if (original <= zc) {
-        z[nb] = rise(zc);
-        if (depressionMask[nb] !== 1 && z[nb] > original) flatCellsResolved++;
-        // The rise vanished into the spacing of Float64 at this height: the
-        // cell is level with its parent and the flat it was meant to break
-        // survives.
-        if (rises && z[nb] <= zc) epsilonAbsorbed++;
-      }
-      heap.push(nb, spill[nb]);
     }
+  };
+  while (heap.size > 0) {
+    floodSlice();
+    yield;
   }
 
   let cellsUnreachable = 0;

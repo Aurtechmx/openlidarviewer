@@ -157,11 +157,11 @@ describe('Viewer volume sampler wiring', () => {
     expect(rec.cut).toBe(0);
   });
 
-  it('a voxel-reduced static cloud passes no classification', () => {
+  it('a voxel-reduced static cloud passes its classification, whose noise centroids hold only noise', () => {
     const g = epoch(true);
     const voxel = { mode: 'voxel-centroids', resident: 8, declared: 80 } as const;
     const out = gatherVolumeBuffers([{ cloud: { positions: g.positions, classification: g.classification } }], () => [], () => voxel);
-    expect(out.buffers[0].classification).toBeUndefined();
+    expect(out.buffers[0].classification).toBe(g.classification);
   });
 
   it('the Viewer volume sampler builds its buffers through gatherVolumeBuffers', () => {

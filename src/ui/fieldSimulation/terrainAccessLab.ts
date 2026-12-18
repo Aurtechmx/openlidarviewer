@@ -307,12 +307,12 @@ export const TERRAIN_ACCESS_RUN_STATUS: Readonly<Record<'preview' | 'route', Rea
   preview: {
     sent: 'Sending the ground surface to the background.',
     computing: 'Building the traversability map in the background. You can keep using the page.',
-    'on-page': 'Background work is not available in this browser, so this step is on the page. The page may pause until it finishes.',
+    'on-page': 'Background work is not available in this browser, so this step is on the page. The page may respond slowly until it finishes.',
   },
   route: {
     sent: 'Sending the route search to the background.',
     computing: 'Searching for a route in the background. You can keep using the page.',
-    'on-page': 'Background work is not available in this browser, so this search is on the page. The page may pause until it finishes.',
+    'on-page': 'Background work is not available in this browser, so this search is on the page. The page may respond slowly until it finishes.',
   },
 };
 export const TERRAIN_ACCESS_PREVIEW_CANCELLED = 'Cancelled. The profile was not applied.';
@@ -1079,8 +1079,6 @@ export function mountTerrainAccessInteractive(
       onPhase: (phase) => {
         if (ticket !== runs) return;
         status.textContent = TERRAIN_ACCESS_RUN_STATUS[kind][phase];
-        // A job on the page is one task: nothing can stop it once it starts.
-        cancel.hidden = phase === 'on-page';
       },
     };
   };

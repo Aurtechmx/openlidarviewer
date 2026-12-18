@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { installDeployCheck, deployCheckApplies, DEPLOY_CHECK_INTERVAL_MS } from '../src/app/deployCheck';
+import { installDeployCheck, deployCheckApplies, DEPLOY_CHECK_INTERVAL_MS, DEPLOY_CHECK_TICK_MS } from '../src/app/deployCheck';
 import type { DeployCheckDeps } from '../src/app/deployCheck';
 import { installStaleChunkRecovery, NEW_VERSION_MESSAGE } from '../src/app/staleChunkReload';
 import type { BuildIdentity } from '../src/build/buildIdentity';
@@ -128,6 +128,73 @@ describe('installDeployCheck', () => {
     listeners.get('visibilitychange')?.({});
     await check.settled();
     expect(fetchFn).not.toHaveBeenCalled();
+  });
+});
+
+/** A rig with a timer the test fires by hand; the tab stays visible unless hidden. */
+function timedRig(fetchImpl: () => Promise<Response>) {
+  let t = 1_000_000;
+  let visible = true;
+  let tick: (() => void) | null = null;
+  let tickMs = 0;
+  let stopped = false;
+  const fetchFn = vi.fn(async (_url: string, _init?: RequestInit) => fetchImpl());
+  const onNewVersion = vi.fn();
+  const check = installDeployCheck({
+    running: RUNNING,
+    pageHref: 'https://example.org/app/index.html',
+    fetchFn: fetchFn as unknown as typeof fetch,
+    now: () => t,
+    target: { addEventListener: () => {}, removeEventListener: () => {} },
+    isVisible: () => visible,
+    isOnline: () => true,
+    every: (fn, ms) => { tick = fn; tickMs = ms; return () => { stopped = true; }; },
+  }, onNewVersion);
+  return {
+    fetchFn, onNewVersion, check,
+    tickMs: () => tickMs,
+    stopped: () => stopped,
+    hide: () => { visible = false; },
+    async wait(ms: number): Promise<void> {
+      t += ms;
+      tick?.();
+      await check.settled();
+    },
+  };
+}
+
+describe('a tab that stays visible', () => {
+  it('is checked on a timer once an interval has passed since install', async () => {
+    const r = timedRig(async () => jsonResponse(served()));
+    expect(r.tickMs()).toBe(DEPLOY_CHECK_TICK_MS);
+    await r.wait(DEPLOY_CHECK_TICK_MS);
+    expect(r.fetchFn).not.toHaveBeenCalled();
+    await r.wait(DEPLOY_CHECK_INTERVAL_MS);
+    expect(r.fetchFn).toHaveBeenCalledTimes(1);
+    await r.wait(DEPLOY_CHECK_TICK_MS);
+    expect(r.fetchFn).toHaveBeenCalledTimes(1);
+    await r.wait(DEPLOY_CHECK_INTERVAL_MS);
+    expect(r.fetchFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('shows the notice once and stops the timer', async () => {
+    const r = timedRig(async () => jsonResponse(served({ commit: 'ccccccc' })));
+    await r.wait(DEPLOY_CHECK_INTERVAL_MS);
+    expect(r.onNewVersion).toHaveBeenCalledTimes(1);
+    expect(r.stopped()).toBe(true);
+  });
+
+  it('a hidden tab is not checked on the timer', async () => {
+    const r = timedRig(async () => jsonResponse(served()));
+    r.hide();
+    await r.wait(DEPLOY_CHECK_INTERVAL_MS * 2);
+    expect(r.fetchFn).not.toHaveBeenCalled();
+  });
+
+  it('dispose stops the timer', () => {
+    const r = timedRig(async () => jsonResponse(served()));
+    r.check.dispose();
+    expect(r.stopped()).toBe(true);
   });
 });
 

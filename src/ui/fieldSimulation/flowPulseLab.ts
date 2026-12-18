@@ -734,7 +734,7 @@ function button(text: string, className: string, tip: string): HTMLButtonElement
 export const FLOW_RUN_STATUS: Readonly<Record<FieldSimulationPhase, string>> = {
   sent: 'Sending the ground surface to the background.',
   computing: 'Routing flow in the background. You can keep using the page.',
-  'on-page': 'Background work is not available in this browser, so this run is on the page. The page may pause until it finishes.',
+  'on-page': 'Background work is not available in this browser, so this run is on the page. The page may respond slowly until it finishes.',
 };
 export const FLOW_RUN_CANCELLED = 'Run cancelled. The result shown is the one from before.';
 export const FLOW_RUN_CANCELLED_FIRST = 'Run cancelled. There is no result yet.';
@@ -1574,8 +1574,6 @@ function mountFlowPulseInteractive(
     const onPhase = (phase: FieldSimulationPhase): void => {
       if (ticket !== runs) return;
       status.textContent = FLOW_RUN_STATUS[phase];
-      // A run on the page is one task: nothing can stop it once it starts.
-      cancel.hidden = phase === 'on-page';
     };
     let result: FlowPulseResult | FlowRefusal | null;
     try {

@@ -61,6 +61,8 @@ interface ProfileSheetPlan {
   readonly corridorM?: number | null;
   /** The analysed contours, drawn over the relief. */
   readonly contours?: ContourFeatureModel | null;
+  /** True north at the line's midpoint, degrees from grid north, clockwise positive. Null when the CRS has no projection definition. */
+  readonly trueNorthDeg?: number | null;
 }
 
 /** The returns behind one station, and the height the sampler kept for them. */
@@ -678,7 +680,7 @@ function drawBand(p: Pen, s: StyledProfileSheet, g: {
   const colW = Math.max(sheetTextWidth(sta(Math.floor(g.len)), f.sansBold, size, f), sheetTextWidth(`${(s.minM ?? 0) < 0 ? '-' : ''}${peakH.toFixed(2)}`, f.sans, size, f)) + 8;
   const band = buildRoundChainageBand({ stations: stationsIn, lengthM: g.len, k: s.k, mapX: g.mapX, columnWpt: colW, startClearColumns: 1.4 });
   // The count is of every return the sampler kept, whatever its class.
-  const per = s.unitsVerified === false ? p.w.say('unit') : 'm';
+  const per = s.unitsVerified === false ? p.w.say('unit') : s.unit;
   // Each row's name on a line of its own over the row, at the band's left inside edge, so the figures can start at the line's start.
   const heads = [p.w.say('chainage'), `${shortHeight(s)} ${s.unit}`, p.w.say('gradePct'), p.w.say('returnsPer', { u_per: per })];
   heads.forEach((h, r) => text(p, h, g.FL + EDGE_GAP, g.rows[r]! + BAND_NAME_DROP, T.small, { color: t.dim }));
@@ -703,7 +705,7 @@ function drawBand(p: Pen, s: StyledProfileSheet, g: {
       text(p, txt, mid, g.rows[2]!, size, { font: steep ? f.sansBold : f.sans, color: steep ? t.hotInk : t.baseDim, align: 'mid' });
     }
   });
-  // Accepted returns per metre (or per source unit), as a bar per station.
+  // Accepted returns per display unit (or per source unit), as a bar per station.
   const counts = s.countsPerStation;
   const peak = Math.max(0, ...counts.map((c) => c ?? 0));
   if (!(peak > 0)) return;
@@ -715,7 +717,9 @@ function drawBand(p: Pen, s: StyledProfileSheet, g: {
     p.page.drawRectangle({ x: x0, y, width: Math.max(0.3, x1 - x0 - Math.min(0.8, (x1 - x0) * 0.2)), height: (c / peak) * 13, color: pdfColor(t.solid) });
   }
   // On the returns row's name line, at the band's right inside edge, over the bars it describes.
-  const said = [p.w.say('acceptedPer', { u_per: per }), p.w.say('tallestBar', { n: peak < 1 ? peak.toFixed(2) : Math.round(peak).toLocaleString('en-US') })];
+  // The counts are per metre; per display unit they are divided by the display units per metre.
+  const peakPer = s.unitsVerified === false ? peak : peak / s.k;
+  const said = [p.w.say('acceptedPer', { u_per: per }), p.w.say('tallestBar', { n: peakPer < 1 ? peakPer.toFixed(2) : Math.round(peakPer).toLocaleString('en-US') })];
   const ny = g.rows[3]! + BAND_NAME_DROP;
   const tw = sheetTextWidth(said[1]!, f.sans, T.small, f);
   text(p, said[1]!, g.FR - EDGE_GAP, ny, T.small, { color: t.dim, align: 'right' });
@@ -1082,7 +1086,13 @@ async function drawPlanStrip(
   const ang = Math.atan2(perp[1], dir[1]);
   const gn = s.words.say('gridNorth'), gw = sheetTextWidth(gn, f.sans, T.small, f);
   const cx = box.x + box.w - EDGE_GAP - 12, cy = yTop - 18;
-  page.drawRectangle({ x: cx - 12 - 6 - gw - 3, y: yTop - 33, width: gw + 6 + 24 + 3, height: 30, color: pdfColor(t.paper), opacity: 0.9 });
+  // True north at the line's midpoint, on a line of its own under the arrow.
+  const tnDeg = plan.trueNorthDeg;
+  const tn = tnDeg != null && Number.isFinite(tnDeg) ? s.words.say(tnDeg >= 0 ? 'trueNorthEast' : 'trueNorthWest', { n: Math.abs(tnDeg).toFixed(2) }) : null;
+  const tnw = tn ? sheetTextWidth(tn, f.sans, T.small, f) : 0;
+  const right = cx + 12, plateW = Math.max(gw + 6 + 24 + 3, tnw + 6);
+  page.drawRectangle({ x: right - plateW, y: yTop - (tn ? 45 : 33), width: plateW, height: tn ? 42 : 30, color: pdfColor(t.paper), opacity: 0.9 });
+  if (tn) text(p, tn, cx + 12, yTop - 41, T.small, { color: t.dim, align: 'right' });
   const R = (a: number, r: number): string => `${(cx + Math.cos(ang + a) * r).toFixed(2)} ${(PH - (cy + Math.sin(ang + a) * r)).toFixed(2)}`;
   page.drawSvgPath(`M ${R(0, 13)} L ${R(2.65, 9.5)} L ${R(Math.PI, 4.5)} L ${R(-2.65, 9.5)} Z`, { x: 0, y: PH, color: pdfColor(t.ink) });
   text(p, gn, cx - 12 - 6, cy - 3.4, T.small, { color: t.dim, align: 'right' });

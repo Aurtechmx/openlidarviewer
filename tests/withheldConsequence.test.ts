@@ -158,7 +158,7 @@ describe('Overlap is not Withheld', () => {
 });
 
 describe('where the policy is applied', () => {
-  it('is imported under src/ by the terrain gather, both volume walks, the profile walks, density, change, feature extraction, the drawn-area read and the ground comparison alone', () => {
+  it('is imported under src/ by the terrain gather, both volume walks, the profile walks, density, change, feature extraction, the drawn-area read, the ground comparison, the scan minimum, the health check and the spacing probe alone', () => {
     // Floor-plan and routing read through the terrain gather, so they inherit
     // the exclusion without importing the policy. The lasso volume walk
     // (tests/lassoVolumeWithheld.test.ts), the profile series and workbench
@@ -172,7 +172,12 @@ describe('where the policy is applied', () => {
     // (tests/copcAreaReader.test.ts) and the ground comparison
     // (tests/groundComparison.test.ts). The classifier keeps Withheld points
     // out of the ground surface Fill unclassified builds
-    // (tests/fillGroundSurfaceNoise.test.ts). Another importer is a new product applying it,
+    // (tests/fillGroundSurfaceNoise.test.ts), and the reference plane's Use scan
+    // minimum leaves them out of its lowest point (tests/scanLowPoint.test.ts).
+    // The health check's duplicate and outlier rows (tests/healthCheckWithheld.test.ts)
+    // and the Process Studio spacing probe (tests/processStudioSpacingWithheld.test.ts)
+    // leave them out too, and so does the measurement snap index (snap.ts,
+    // tests/snapWithheld.test.ts). Another importer is a new product applying it,
     // which needs its own before-and-after.
     const SRC = join(FIXTURES, '..', '..', 'src');
     const importers: string[] = [];
@@ -187,16 +192,20 @@ describe('where the policy is applied', () => {
     };
     walk(SRC);
     expect(importers.sort()).toEqual([
+      'src/analysis/modules/healthCheck.ts',
       'src/analysis/modules/scanReport.ts',
       'src/app/featureExtractionInput.ts',
       'src/app/inspectorCardRefreshers.ts',
+      'src/app/processStudioMount.ts',
       'src/app/profileGroundCompare.ts',
       'src/io/copc/copcAreaReader.ts',
       'src/render/class/deriveClassification.ts',
       'src/render/measure/lassoVolumeCompute.ts',
       'src/render/measure/profileSampler.ts',
       'src/render/measure/profileSectionExtract.ts',
+      'src/render/measure/snap.ts',
       'src/render/measure/volume.ts',
+      'src/render/scanLowPoint.ts',
       'src/render/terrainStreamSample.ts',
       'src/terrain/change/compareEpochs.ts',
     ]);

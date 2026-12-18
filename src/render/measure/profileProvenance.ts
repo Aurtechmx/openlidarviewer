@@ -476,13 +476,14 @@ export function describeSampleBasis(r: SourceReduction): string {
 }
 
 /**
- * What a reduced sample means for the heights read off it. A centroid carries
- * no flags and the class of its first member only, so a voxel sample cannot
- * exclude Withheld or noise points; a stride keeps whole records.
+ * What a reduced sample means for the heights read off it. A voxel sample
+ * keeps Withheld and noise points in centroids of their own, so the Withheld
+ * exclusion holds on it, but its heights are centroids rather than returns; a
+ * stride keeps whole records.
  */
 export function describeSampleCaveat(r: SourceReduction): string {
   return r.mode === 'voxel-centroids'
-    ? 'Percentiles are over the sample, not the file\'s returns; Withheld and noise points cannot be excluded.'
+    ? 'Percentiles are over the sample of voxel centroids, not the file\'s returns.'
     : 'Percentiles are over the sample, not every return in the file.';
 }
 

@@ -40,6 +40,7 @@ import { provenanceJson, type ExportProvenance } from '../export/exportProvenanc
 import { NOT_SURVEY_GRADE_NOTE } from '../export/exportNotes';
 import { crsUrn as sharedCrsUrn } from '../../export/crsIdentifier';
 import { verticalUnitLabel } from '../../units/units';
+import { splitAtAntimeridian } from '../../geo/antimeridian';
 
 /**
  * The short unit labels spelled out for a GeoJSON property, where the name is
@@ -233,50 +234,6 @@ export type ToLonLat = ((p: readonly [number, number, number]) => [number, numbe
   /** The same conversion with longitude kept continuous past 180 degrees; see lonLatMapper. */
   readonly continuous?: (p: readonly [number, number, number]) => [number, number, number];
 };
-
-type Pos = [number, number, number];
-
-/**
- * Split a line of continuous longitudes at the antimeridian (RFC 7946 section
- * 3.1.9). Each crossing ends one part at +/-180 and starts the next at the
- * opposite sign, with latitude and height interpolated linearly in degrees.
- * Every part is wrapped into -180 to 180. A line that never crosses comes back
- * as one part, unchanged.
- */
-export function splitAtAntimeridian(line: readonly Pos[]): Pos[][] {
-  // Which 360-degree turn a longitude sits in; +180 belongs to turn 0.
-  const turn = (lon: number): number => Math.ceil((lon - 180) / 360);
-  const k0 = line.length > 0 ? turn(line[0][0]) : 0;
-  if (line.every((q) => turn(q[0]) === k0)) return [line.map((q): Pos => [q[0] - 360 * k0, q[1], q[2]])];
-  const parts: Pos[][] = [];
-  let cur: Pos[] = [];
-  const push = (q: Pos): void => {
-    const last = cur[cur.length - 1];
-    if (!last || last[0] !== q[0] || last[1] !== q[1]) cur.push(q);
-  };
-  for (let i = 0; i < line.length; i++) {
-    const b = line[i];
-    const kb = turn(b[0]);
-    if (i > 0) {
-      const a = line[i - 1];
-      const ka = turn(a[0]);
-      // One boundary per step between turns; a contour step never spans more.
-      for (let k = ka; k !== kb; k += kb > ka ? 1 : -1) {
-        const east = kb > ka;
-        const edge = 180 + 360 * (east ? k : k - 1);
-        const t = (edge - a[0]) / (b[0] - a[0]);
-        const lat = a[1] + t * (b[1] - a[1]);
-        const z = a[2] + t * (b[2] - a[2]);
-        push([east ? 180 : -180, lat, z]);
-        if (cur.length >= 2) parts.push(cur);
-        cur = [[east ? -180 : 180, lat, z]];
-      }
-    }
-    push([b[0] - 360 * kb, b[1], b[2]]);
-  }
-  if (cur.length >= 2) parts.push(cur);
-  return parts;
-}
 
 /**
  * Build an RFC 7946 GeoJSON: WGS 84 longitude/latitude, and NO `crs` member.

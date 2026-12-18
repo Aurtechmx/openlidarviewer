@@ -92,7 +92,7 @@ function formatLinear(metres: number, system: UnitSystem, verified = true, foot:
   // separation no longer rounds to `0.00`.
   if (system === 'imperial') {
     const ft = metres * (foot === 'us' ? 1 / UNIT_FACTORS.M_PER_US_FT : FT_PER_M);
-    if (ft >= 5280) {
+    if (ft >= 5280 && foot !== 'us') {
       const mi = ft / 5280;
       return `${mi.toFixed(displayDecimals(mi, 3, 4))} mi`;
     }
@@ -129,15 +129,15 @@ function signedDrop(vertical: number | undefined, length: number | undefined, sy
  * "—" where the headline number should have lived. See
  * `computeValue` below for the call sites.
  */
-function formatVolume(cubicMetres: number, system: UnitSystem, verified = true): string {
+function formatVolume(cubicMetres: number, system: UnitSystem, verified = true, foot: FootKind = 'intl'): string {
   if (!Number.isFinite(cubicMetres)) return '—';
   // 5 significant figures, as on screen: two fixed decimals on a 500,000 m³
   // preview claimed a precision the sample does not have.
   if (!verified) return `${formatVolumeNumber(cubicMetres)} ${SOURCE_UNIT}³`;
   if (system === 'imperial') {
     // Exact: one yard is 0.9144 m, so a cubic metre is 1 / 0.9144³ yd³.
-    const cuYd = (cubicMetres * FT_PER_M ** 3) / 27;
-    return `${formatVolumeNumber(cuYd)} yd³`;
+    const cuYd = (cubicMetres * (foot === 'us' ? 1 / UNIT_FACTORS.M_PER_US_FT : FT_PER_M) ** 3) / 27;
+    return `${formatVolumeNumber(cuYd)} ${foot === 'us' ? 'US yd³' : 'yd³'}`;
   }
   return `${formatVolumeNumber(cubicMetres)} m³`;
 }
@@ -146,13 +146,13 @@ function formatVolume(cubicMetres: number, system: UnitSystem, verified = true):
  * `formatArea` is shared with the live overlay, so the honesty gate wraps it
  * here rather than changing a function other surfaces depend on.
  */
-function formatAreaHonest(m2: number, system: UnitSystem, verified: boolean): string {
+function formatAreaHonest(m2: number, system: UnitSystem, verified: boolean, foot: FootKind = 'intl'): string {
   if (!verified) {
     return Number.isFinite(m2)
       ? `${m2.toFixed(displayDecimals(m2, 2, 4))} ${SOURCE_UNIT}²`
       : '—';
   }
-  return formatArea(m2, system);
+  return formatArea(m2, system, foot);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -185,15 +185,17 @@ function computeValue(
   // differ from the panel's (decimals, dm³, the bearing), so the live export
   // passes the panel's row text instead (see `panelValues`).
   const mm = measurementMetrics(m, up, unitToMetres, verticalToMetres, 6, steps);
+  // US survey feet when both axes are in them, as the panel reads.
+  const foot: FootKind = isUsSurveyFoot(unitToMetres) && isUsSurveyFoot(verticalToMetres) ? 'us' : 'intl';
   switch (m.kind) {
     case 'distance':
     case 'polyline':
-      return mm.length_m != null ? formatLinear(mm.length_m, system, verified) : '—';
+      return mm.length_m != null ? formatLinear(mm.length_m, system, verified, foot) : '—';
     case 'profile':
       // In the foot of the heights, as the profile's chart and station table read.
       return mm.length_m != null ? formatLinear(mm.length_m, system, verified, isUsSurveyFoot(verticalToMetres) ? 'us' : 'intl') : '—';
     case 'area':
-      if (mm.area_m2 != null) return formatAreaHonest(mm.area_m2, system, verified);
+      if (mm.area_m2 != null) return formatAreaHonest(mm.area_m2, system, verified, foot);
       return areaWithheldNote(m, up, unitToMetres, verticalToMetres) ?? '—';
     case 'height':
       return mm.vertical_m != null ? formatLinear(Math.abs(mm.vertical_m), system, verified, isUsSurveyFoot(verticalToMetres) ? 'us' : 'intl') : '—';
@@ -206,7 +208,7 @@ function computeValue(
       if (mm.grade_pct != null) return formatGrade(mm.grade_pct);
       return mm.rise_m != null ? 'vertical' : '—';
     case 'box':
-      if (mm.volume_m3 != null) return formatVolume(mm.volume_m3, system, verified);
+      if (mm.volume_m3 != null) return formatVolume(mm.volume_m3, system, verified, foot);
       return boxVolumeWithheldNote(m, up) ?? '—';
     case 'volume': {
       // The caveat clauses come from the builder the panel also uses
@@ -215,15 +217,15 @@ function computeValue(
       // figures are withheld beside the reason.
       const footprint = mm.area_m2 == null ? footprintWithheldNote(m, up, unitToMetres, verticalToMetres) : undefined;
       if (mm.area_m2 == null && !footprint) return '—';
-      const area = mm.area_m2 != null ? formatAreaHonest(mm.area_m2, system, verified) : footprint!;
+      const area = mm.area_m2 != null ? formatAreaHonest(mm.area_m2, system, verified, foot) : footprint!;
       const v = m.volume;
       if (!v) return footprint ? `${area} · cut/fill —` : `${area} footprint · cut/fill —`;
       if (volumeFiguresWithheld(v) || mm.cut_m3 == null) {
         return `${area} · ${volumeWithheldClause(v)}`;
       }
-      const fill = formatVolume(Math.max(0, mm.fill_m3 ?? 0), system, verified);
-      const cut = formatVolume(Math.max(0, mm.cut_m3 ?? 0), system, verified);
-      const net = formatVolume(Math.abs(mm.net_m3 ?? 0), system, verified);
+      const fill = formatVolume(Math.max(0, mm.fill_m3 ?? 0), system, verified, foot);
+      const cut = formatVolume(Math.max(0, mm.cut_m3 ?? 0), system, verified, foot);
+      const net = formatVolume(Math.abs(mm.net_m3 ?? 0), system, verified, foot);
       const netSign = (mm.net_m3 ?? 0) < 0 ? 'cut' : 'fill';
       const caveats = volumeCaveatClauses(v).map((c) => ` · ${c}`).join('');
       return `${area} · +${fill} fill · −${cut} cut · net ${net} ${netSign}${caveats}`;

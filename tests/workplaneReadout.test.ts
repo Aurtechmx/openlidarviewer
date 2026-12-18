@@ -92,7 +92,7 @@ describe('readout', () => {
     const lines = workplaneReadout(base);
     expect(lines[0]).toBe('Orientation: Horizontal');
     expect(lines[1]).toBe('Origin: X 500000.000 m, Y 4100000.000 m');
-    expect(lines[2]).toBe('Elevation: 1234.500 m (lowest point in the scan, not ground)');
+    expect(lines[2]).toBe('Elevation: 1234.500 m (lowest loaded point, noise and Withheld left out, not ground)');
     expect(lines[3]).toBe('Grid 5 m, minor 1 m');
   });
 

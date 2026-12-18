@@ -20,9 +20,16 @@
  * measured return, so the caller's UI can disclose "snapped to a measured
  * point" versus "snapped to constructed geometry" rather than blurring the two.
  *
+ * A point the producer marked Withheld is left out of the index when the
+ * cloud's flags are given (`withheldPolicy.ts`, scientific processing), so a
+ * snap never lands on one and a vertex on one is not on a measured return.
+ * Overlap points stay in.
+ *
  * Pure math + typed arrays only: no DOM, no three.js. Deterministic
  * (lowest-index tie-breaks), TypeScript strict, unit-tested in Node.
  */
+
+import { pointIsReadable } from '../../science/withheldPolicy';
 
 /** A point/vertex tuple in LOCAL render-space — the same space the cloud lives in. */
 export type Vec3 = readonly [number, number, number];
@@ -58,8 +65,10 @@ export interface SnapResult {
 export interface PointSnapIndex {
   /** The interleaved xyz positions this index was built over (not copied). */
   readonly positions: Float32Array;
-  /** Number of points (positions.length / 3, floored). */
+  /** Number of indexed points: positions.length / 3, floored, less the Withheld ones. */
   readonly count: number;
+  /** Withheld points left out of the index (0 when no flags were given). */
+  readonly withheld: number;
   /** Uniform cell edge length in render units; > 0 (or Infinity for <=1 point). */
   readonly cellSize: number;
   /** Inclusive minimum corner of the bounding box (x, y, z). */
@@ -90,31 +99,52 @@ function cellKey(ix: number, iy: number, iz: number, dims: readonly [number, num
 
 // -- index construction ------------------------------------------------------
 
+/** The indices a snap may land on, or null when every point may be read. */
+function keptIndices(total: number, flags: ArrayLike<number> | null | undefined): number[] | null {
+  if (!flags) return null;
+  const kept: number[] = [];
+  for (let i = 0; i < total; i++) if (pointIsReadable(flags[i] ?? 0, 'scientific-processing')) kept.push(i);
+  return kept.length < total ? kept : null;
+}
+
 /**
  * Build a uniform-grid spatial index over a cloud's interleaved xyz positions.
  * The cell size is derived from the bounding-box volume and point count so that
  * cells hold roughly one point on average — a good default for nearest-point
  * queries. Empty (or sub-triple) input yields a valid, empty index that every
  * query safely returns `null` from.
+ *
+ * `flags` is the cloud's classification-flags channel, one byte per point.
+ * Points it marks Withheld are left out; their indices are never returned.
  */
-export function buildPointSnapIndex(positions: Float32Array): PointSnapIndex {
-  const count = Math.floor(positions.length / 3);
+export function buildPointSnapIndex(
+  positions: Float32Array,
+  flags?: ArrayLike<number> | null,
+): PointSnapIndex {
+  const total = Math.floor(positions.length / 3);
+  const kept = keptIndices(total, flags);
+  const count = kept ? kept.length : total;
+  const withheld = total - count;
 
   if (count === 0) {
     return {
       positions,
       count: 0,
+      withheld,
       cellSize: Infinity,
       min: [0, 0, 0],
       dims: [1, 1, 1],
       cells: new Map<number, readonly number[]>(),
     };
   }
+  /** The n-th indexed point's index in `positions`. */
+  const at = kept ? (n: number): number => kept[n] : (n: number): number => n;
 
   // Bounds.
   let minX = Infinity, minY = Infinity, minZ = Infinity;
   let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
-  for (let i = 0; i < count; i++) {
+  for (let n = 0; n < count; n++) {
+    const i = at(n);
     const x = positions[i * 3];
     const y = positions[i * 3 + 1];
     const z = positions[i * 3 + 2];
@@ -153,7 +183,8 @@ export function buildPointSnapIndex(positions: Float32Array): PointSnapIndex {
   ];
 
   const cells = new Map<number, number[]>();
-  for (let i = 0; i < count; i++) {
+  for (let n = 0; n < count; n++) {
+    const i = at(n);
     const ix = Math.min(dims[0] - 1, Math.floor((positions[i * 3] - minX) / cellSize));
     const iy = Math.min(dims[1] - 1, Math.floor((positions[i * 3 + 1] - minY) / cellSize));
     const iz = Math.min(dims[2] - 1, Math.floor((positions[i * 3 + 2] - minZ) / cellSize));
@@ -166,6 +197,7 @@ export function buildPointSnapIndex(positions: Float32Array): PointSnapIndex {
   return {
     positions,
     count,
+    withheld,
     cellSize,
     min: [minX, minY, minZ],
     dims,

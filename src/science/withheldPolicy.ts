@@ -62,15 +62,25 @@
  *     share is recorded as 'unknown'.
  *
  *   - change: each epoch of an elevation comparison (`excludeWithheldEpoch`),
- *     before the alignment and both ground filters.
+ *     before the alignment and both ground filters. That alignment is the
+ *     only registration fit a caller reaches; the solvers under
+ *     `src/registration` and `geo/tiePointRegister.ts` have no caller.
+ *   - measurement snapping (`render/measure/snap.ts`, `buildPointSnapIndex`):
+ *     a Withheld point is not a snap target and does not count toward a
+ *     vertex's support grade. A vertex placed without a snap lands where the
+ *     pick put it, Withheld or not, as raw inspection does.
  *   - feature extraction (`buildFeatureExtractionInput`), whose footprint
  *     GeoJSON records the counts.
+ *   - the health check's Duplicate Points and Stray Outliers rows
+ *     (`analysis/modules/healthCheck.ts`), which state the count left out.
+ *     Its Invalid Coordinates and count rows describe the decode and read
+ *     every record.
+ *   - the Process Studio spacing probe (`processStudioMount.ts`), whose
+ *     √(P/N) correction divides by the kept count, estimated from the share
+ *     kept when only a sample is loaded; the QA text states the count.
  *
- * The other scientific paths still read every point the cloud holds: the
- * ground filter outside terrain, the classifier, registration, measurement,
- * the health check (`analysis/modules/healthCheck.ts`) and the Process Studio
- * spacing probe (`processStudioMount.ts`, `medianNeighbourSpacing`). Each
- * carries recorded evidence of its own, so each is applied as its own change.
+ * Auto-classify and Fill unclassified keep Withheld points out of the ground
+ * surface they fit and still give them a class (deriveClassification).
  *
  * Pure: no DOM, no GPU, no cloud. Flags in, decisions out.
  */

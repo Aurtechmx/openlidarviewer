@@ -1,7 +1,8 @@
 /**
  * Within one voxel, noise (class 7 or 18), Withheld and other points each make
  * their own centroid, so a noise or Withheld return is not averaged into
- * ground. The output has no flags channel.
+ * ground. Each centroid keeps its first member's flags, so a Withheld centroid
+ * is marked Withheld.
  */
 import { describe, expect, it } from 'vitest';
 import { PointCloud } from '../src/model/PointCloud';
@@ -39,14 +40,14 @@ describe('voxelDownsample: noise and Withheld groups', () => {
     expect(Array.from(out.classification!)).toEqual([2, 18]);
   });
 
-  it('a Withheld-only voxel gives its own centroid, and the output has no flags channel', () => {
+  it('a Withheld-only voxel gives its own centroid, marked Withheld', () => {
     const cloud = cloudOf([0, 0, 0, 0.1, 0, 0, 5, 5, 5], [2, 2, 2], [WITHHELD, WITHHELD, 0]);
     const out = voxelDownsample(cloud, 1);
     expect(out.pointCount).toBe(2);
     expect(countVoxels(cloud, 1)).toBe(2);
     expect(out.positions[0]).toBeCloseTo(0.05, 6);
     expect(Array.from(out.positions.subarray(3, 6))).toEqual([5, 5, 5]);
-    expect(out.classificationFlags).toBeUndefined();
+    expect(Array.from(out.classificationFlags!)).toEqual([WITHHELD, 0]);
   });
 
   it('Withheld and ordinary points in one voxel give two centroids, the ordinary one on the ground', () => {
@@ -56,7 +57,9 @@ describe('voxelDownsample: noise and Withheld groups', () => {
     expect(countVoxels(cloud, 100)).toBe(2);
     expect(out.positions[2]).toBe(0);
     expect(out.positions[5]).toBe(30);
-    expect(out.classificationFlags).toBeUndefined();
+    // The ordinary centroid takes its first member's flags (0), not the
+    // Overlap point's; the Withheld centroid is marked Withheld.
+    expect(Array.from(out.classificationFlags!)).toEqual([0, WITHHELD]);
   });
 
   it('a Withheld noise point goes with the Withheld group', () => {
@@ -117,7 +120,16 @@ describe('voxelDownsample: noise and Withheld groups', () => {
       expect(live.pointCount).toBe(ref.pointCount);
       expect(Buffer.from(live.positions.buffer).equals(Buffer.from(ref.positions.buffer))).toBe(true);
       expect(Array.from(live.classification!)).toEqual(Array.from(ref.classification!));
-      expect(live.classificationFlags).toBeUndefined();
+      // One Withheld centroid per voxel holding a Withheld point, and only those.
+      const withheldVoxels = new Set<string>();
+      for (let i = 0; i < n; i++) {
+        if (cloud.classificationFlags![i] !== WITHHELD) continue;
+        const p = cloud.positions;
+        withheldVoxels.add(`${Math.floor(p[i * 3] / size)},${Math.floor(p[i * 3 + 1] / size)},${Math.floor(p[i * 3 + 2] / size)}`);
+      }
+      const marked = Array.from(live.classificationFlags!).filter((f) => (f & WITHHELD) !== 0).length;
+      expect(live.classificationFlags!.length).toBe(live.pointCount);
+      expect(marked).toBe(withheldVoxels.size);
     }
   });
 });

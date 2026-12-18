@@ -47,6 +47,7 @@
 import { edgeCost, transitionAllowed } from './traversabilityCost';
 import { TERRAIN_ACCESS_NEIGHBOURS, type TerrainAccessGrid, type TerrainAccessProfile } from './terrainAccessTypes';
 import type { CostWeights, NodeEligibility, TerrainAccessFeatures } from './traversabilityCost';
+import { runSteps, SLICE_CELLS, type Steps } from '../simulationSteps';
 
 export type AStarOutcome = 'FOUND' | 'NO_ROUTE' | 'START_BLOCKED' | 'END_BLOCKED';
 
@@ -130,7 +131,12 @@ function heuristic(grid: TerrainAccessGrid, from: number, to: number): number {
  * Search for the least-cost route from `startIndex` to `endIndex` over the
  * cells `eligibility` (post width-clearance) accepts.
  */
-export function aStarTerrain(
+export function aStarTerrain(...args: Parameters<typeof aStarTerrainSteps>): AStarResult {
+  return runSteps(aStarTerrainSteps(...args));
+}
+
+/** {@link aStarTerrain} in bounded steps: one pause per {@link SLICE_CELLS} cells taken off the open set. */
+export function* aStarTerrainSteps(
   grid: TerrainAccessGrid,
   features: TerrainAccessFeatures,
   eligibility: NodeEligibility,
@@ -138,7 +144,7 @@ export function aStarTerrain(
   startIndex: number,
   endIndex: number,
   weights: CostWeights,
-): AStarResult {
+): Steps<AStarResult> {
   const n = grid.cols * grid.rows;
   const inRange = (i: number): boolean => Number.isInteger(i) && i >= 0 && i < n;
 
@@ -161,39 +167,47 @@ export function aStarTerrain(
   open.push({ index: startIndex, f: heuristic(grid, startIndex, endIndex), h: heuristic(grid, startIndex, endIndex) });
 
   let explored = 0;
-  while (open.size > 0) {
-    const current = open.pop() as OpenEntry;
-    const i = current.index;
-    if (closed[i] === 1) continue; // a stale duplicate entry from an earlier, worse push
-    closed[i] = 1;
-    explored++;
+  const searchSlice = (): AStarResult | null => {
+    for (let left = SLICE_CELLS; left > 0 && open.size > 0; left--) {
+      const current = open.pop() as OpenEntry;
+      const i = current.index;
+      if (closed[i] === 1) continue; // a stale duplicate entry from an earlier, worse push
+      closed[i] = 1;
+      explored++;
 
-    if (i === endIndex) {
-      const path: number[] = [];
-      let at = endIndex;
-      while (at !== -1) { path.push(at); at = cameFrom[at]; }
-      path.reverse();
-      return { outcome: 'FOUND', path, cost: gScore[endIndex], explored };
-    }
+      if (i === endIndex) {
+        const path: number[] = [];
+        let at = endIndex;
+        while (at !== -1) { path.push(at); at = cameFrom[at]; }
+        path.reverse();
+        return { outcome: 'FOUND', path, cost: gScore[endIndex], explored };
+      }
 
-    const row = Math.floor(i / grid.cols);
-    const col = i - row * grid.cols;
-    for (const [dx, dy] of TERRAIN_ACCESS_NEIGHBOURS) {
-      // The shared edge predicate: in bounds, destination eligible, and for a
-      // diagonal no corner cut and no swept-width overlap (footprintClearance.ts).
-      if (!transitionAllowed(grid, eligibility, profile, i, dx, dy)) continue;
-      const j = (row + dy) * grid.cols + col + dx;
-      if (closed[j] === 1) continue;
-      const cost = edgeCost(grid, features, profile, i, j, dx, dy, weights);
-      if (cost == null) continue; // edge itself hard-blocked
-      const tentative = gScore[i] + cost;
-      if (tentative < gScore[j]) {
-        gScore[j] = tentative;
-        cameFrom[j] = i;
-        const h = heuristic(grid, j, endIndex);
-        open.push({ index: j, f: tentative + h, h });
+      const row = Math.floor(i / grid.cols);
+      const col = i - row * grid.cols;
+      for (const [dx, dy] of TERRAIN_ACCESS_NEIGHBOURS) {
+        // The shared edge predicate: in bounds, destination eligible, and for a
+        // diagonal no corner cut and no swept-width overlap (footprintClearance.ts).
+        if (!transitionAllowed(grid, eligibility, profile, i, dx, dy)) continue;
+        const j = (row + dy) * grid.cols + col + dx;
+        if (closed[j] === 1) continue;
+        const cost = edgeCost(grid, features, profile, i, j, dx, dy, weights);
+        if (cost == null) continue; // edge itself hard-blocked
+        const tentative = gScore[i] + cost;
+        if (tentative < gScore[j]) {
+          gScore[j] = tentative;
+          cameFrom[j] = i;
+          const h = heuristic(grid, j, endIndex);
+          open.push({ index: j, f: tentative + h, h });
+        }
       }
     }
+    return null;
+  };
+  while (open.size > 0) {
+    const found = searchSlice();
+    if (found) return found;
+    yield;
   }
 
   return { outcome: 'NO_ROUTE', path: [], cost: null, explored };

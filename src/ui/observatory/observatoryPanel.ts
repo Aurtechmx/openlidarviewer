@@ -132,7 +132,15 @@ function sourcesSection(record: ObservationRunRecord | null): HTMLElement {
   return sectionCard('Sources', body);
 }
 
-function evidenceSection(record: ObservationRunRecord | null): HTMLElement {
+/** One line on the no-return evidence a run read from the file's own acquisition grid. */
+export function noReturnEvidenceText(evidence: { readonly rayCount: number; readonly stationCount: number } | undefined): string {
+  if (!evidence || evidence.rayCount === 0) return 'No-return evidence: not in the file.';
+  const grids = evidence.stationCount === 1 ? '1 station grid' : `${evidence.stationCount} station grids`;
+  return `No-return evidence: ${evidence.rayCount} fired directions with no return, from ${grids} in the file. `
+    + 'No maximum range is read from the file, so these rays mark directions only and never mark a voxel as empty.';
+}
+
+function evidenceSection(record: ObservationRunRecord | null, noReturn?: { readonly rayCount: number; readonly stationCount: number }): HTMLElement {
   const body = el('div', { className: 'olv-observatory-evidence' });
   if (!record) {
     body.append(el('p', { text: 'No run yet.' }));
@@ -146,6 +154,7 @@ function evidenceSection(record: ObservationRunRecord | null): HTMLElement {
       ]));
     }
     body.append(howToRead(OBSERVATORY_HOW_TO_READ), list);
+    body.append(el('p', { className: 'olv-observatory-no-return', text: noReturnEvidenceText(noReturn) }));
   }
   return sectionCard('Evidence', body);
 }
@@ -336,7 +345,7 @@ export function renderObservatoryPanel(
 
   const record = outcome.record;
   root.append(sourcesSection(record));
-  root.append(evidenceSection(record));
+  root.append(evidenceSection(record, outcome.noReturnEvidence));
   root.append(shadowSection(record, outcome.grid.nz, actions.onSliceLevel));
   root.append(planningSection(record, outcome.planning));
   root.append(recordSection(record, actions.onExport));

@@ -108,9 +108,9 @@ function byName(hashes: Readonly<Record<string, string>>): [string, string][] {
   return Object.entries(hashes).sort(([a], [b]) => compareCodeUnits(a, b));
 }
 
-/** Markdown table cell — a pipe would split the row into two columns. */
+/** Markdown table cell: a pipe would split the row, and a backslash would escape the next character. */
 function cell(value: string): string {
-  return value.replace(/\|/g, '\\|');
+  return value.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
 }
 
 function statsRow(label: string, s: SeriesSummary, decimals: number): string {

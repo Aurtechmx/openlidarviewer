@@ -10,7 +10,7 @@
  * facts. Diagnostics, not evidence claims — pure and side-effect-free.
  */
 
-import type { ScanFacts } from '../process/ProcessPlan';
+import type { ScanFacts, SpacingWithheld } from '../process/ProcessPlan';
 import { isLinearUnitKnown } from '../geo/CoordinateTypes';
 import { TRUNCATED_REASON } from '../io/truncation';
 import { untrustedClassesSentence } from '../process/scanFacts';
@@ -68,10 +68,14 @@ function spatialReference(f: ScanFacts): QaCheck {
  * estimate and names the method. A truncated file is scaled to the records
  * read, and the text names that count.
  */
-function spacingEstimateMethod(pointsRead: number | undefined): string {
+function spacingEstimateMethod(pointsRead: number | undefined, withheld?: SpacingWithheld): string {
   const scaledTo = pointsRead === undefined ? 'the full point count' : `the ${pointsRead.toLocaleString('en-US')} points read`;
+  const left = withheld && withheld.excluded > 0
+    ? `${withheld.excluded.toLocaleString('en-US')} of the ${withheld.loaded.toLocaleString('en-US')} loaded points are Withheld and left out of the sample and the count`
+      + (withheld.scaled ? ', which is reduced by the share kept. ' : '. ')
+    : '';
   return `the median nearest-neighbour distance in a sample of the points, scaled to ${scaledTo}. `
-    + SPACING_ESTIMATE_CAVEAT;
+    + left + SPACING_ESTIMATE_CAVEAT;
 }
 const SPACING_ESTIMATE_CAVEAT =
   'It assumes randomly scattered points on one surface, so it can read low on gridded or layered scans.';
@@ -83,7 +87,7 @@ function cloudQuality(f: ScanFacts): QaCheck {
   if (f.medianSpacing <= 0) {
     return { id: 'CLOUD_QUALITY', label: 'Cloud quality', status: 'review', reason: 'Measured point spacing is not positive; treat density as unverified.' };
   }
-  return { id: 'CLOUD_QUALITY', label: 'Cloud quality', status: 'pass', reason: `Point spacing estimate ~${f.medianSpacing.toFixed(2)} m: ${spacingEstimateMethod(f.spacingPointsRead)}` };
+  return { id: 'CLOUD_QUALITY', label: 'Cloud quality', status: 'pass', reason: `Point spacing estimate ~${f.medianSpacing.toFixed(2)} m: ${spacingEstimateMethod(f.spacingPointsRead, f.spacingWithheld)}` };
 }
 
 /** Coverage honesty: a resident-only streaming view is not the whole cloud. */

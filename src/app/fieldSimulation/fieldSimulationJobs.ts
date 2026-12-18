@@ -12,13 +12,13 @@
  * Pure: no DOM, no three.js, no I/O, no clock.
  */
 import {
-  runFlowPulse, type FlowPulseParams, type FlowPulseResult, type FlowRefusal,
+  runFlowPulseSteps, type FlowPulseParams, type FlowPulseResult, type FlowRefusal,
 } from '../../simulation/flowPulse/flowPulseRunner';
 import type { HorizontalScale } from '../../simulation/flowPulse/dtmFlowGrid';
 import {
-  runTerrainAccess, type TerrainAccessParams, type TerrainAccessRefusal, type TerrainAccessResult,
+  runTerrainAccessSteps, type TerrainAccessParams, type TerrainAccessRefusal, type TerrainAccessResult,
 } from '../../simulation/terrainAccess/terrainAccessRunner';
-import { prepareTerrainAccessPreview, type TerrainAccessPreview } from '../../simulation/terrainAccess/terrainAccessPreview';
+import { prepareTerrainAccessPreviewSteps, type TerrainAccessPreview } from '../../simulation/terrainAccess/terrainAccessPreview';
 import {
   TERRAIN_ACCESS_INPUT_DIGEST_SCHEME, terrainAccessPreparationDigest, terrainAccessSimulationInputDigest,
 } from '../../simulation/terrainAccess/terrainAccessInputDigest';
@@ -26,6 +26,7 @@ import { resolveEvidenceGapPolicy, type TerrainAccessProfile } from '../../simul
 import type { NodeEligibility, TerrainAccessFeatures, TraversabilityMapCell } from '../../simulation/terrainAccess/traversabilityCost';
 import { dtmProductDigest } from '../../science/dtmProductDigest';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
+import { runSteps, type Steps } from '../../simulation/simulationSteps';
 
 /** The identity facts only the page knows; the digests are derived where the job runs. */
 export interface JobIdentityFacts {
@@ -151,8 +152,13 @@ export function checkFieldSimulationMessage(
 
 /** Run one Flow Pulse job. */
 export function runFlowPulseJob(job: FlowPulseJob): FlowPulseResult | FlowRefusal {
+  return runSteps(flowPulseJobSteps(job));
+}
+
+/** {@link runFlowPulseJob} in bounded steps. */
+export function flowPulseJobSteps(job: FlowPulseJob): Steps<FlowPulseResult | FlowRefusal> {
   const { dtm, identity } = job;
-  return runFlowPulse(dtm, job.scale, job.params, {
+  return runFlowPulseSteps(dtm, job.scale, job.params, {
     layerId: identity.layerId,
     filename: identity.filename,
     sourceDigest: null,
@@ -169,7 +175,12 @@ export function runFlowPulseJob(job: FlowPulseJob): FlowPulseResult | FlowRefusa
 
 /** Build the Terrain Access map preview. */
 export function runTerrainAccessPreviewJob(job: TerrainAccessPreviewJob): TerrainAccessPreview | TerrainAccessRefusal {
-  return prepareTerrainAccessPreview(job.dtm, job.scale, job.profile, job.params);
+  return runSteps(terrainAccessPreviewJobSteps(job));
+}
+
+/** {@link runTerrainAccessPreviewJob} in bounded steps. */
+export function terrainAccessPreviewJobSteps(job: TerrainAccessPreviewJob): Steps<TerrainAccessPreview | TerrainAccessRefusal> {
+  return prepareTerrainAccessPreviewSteps(job.dtm, job.scale, job.profile, job.params);
 }
 
 /**
@@ -180,8 +191,16 @@ export function runTerrainAccessRouteJob(
   job: TerrainAccessRouteJob,
   preview: TerrainAccessPreview | null,
 ): TerrainAccessResult | TerrainAccessRefusal {
+  return runSteps(terrainAccessRouteJobSteps(job, preview));
+}
+
+/** {@link runTerrainAccessRouteJob} in bounded steps. */
+export function terrainAccessRouteJobSteps(
+  job: TerrainAccessRouteJob,
+  preview: TerrainAccessPreview | null,
+): Steps<TerrainAccessResult | TerrainAccessRefusal> {
   const { dtm, scale, profile, params, identity } = job;
-  return runTerrainAccess(dtm, scale, profile, job.startIndex, job.endIndex, params, {
+  return runTerrainAccessSteps(dtm, scale, profile, job.startIndex, job.endIndex, params, {
     layerId: identity.layerId,
     filename: identity.filename,
     sourceDigest: null,

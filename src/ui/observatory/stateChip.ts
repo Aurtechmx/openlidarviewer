@@ -39,7 +39,7 @@ export type ObservatoryBasis = 'full' | 'resident-only' | 'sampled';
 
 const BASIS_CHIPS: Readonly<Record<ObservatoryBasis, ChipSpec>> = {
   full: { glyph: '■', word: 'SOURCE COMPLETE', tip: 'Every declared ray of every station was traversed.' },
-  'resident-only': { glyph: '□', word: 'RESIDENT ONLY', tip: 'Built only from the points that survived to the display cloud, not the source’s own no-return declarations.' },
+  'resident-only': { glyph: '□', word: 'RESIDENT ONLY', tip: 'Hit and pass evidence comes only from the points that survived to the display cloud.' },
   sampled: { glyph: '▣', word: 'SAMPLED', tip: 'A stride or threshold skipped some records; skipped voxels read NOT_READ, never SURFACE or OBSERVED_EMPTY.' },
 };
 

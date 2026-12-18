@@ -41,6 +41,7 @@ const ACCEPTED: Record<string, readonly Site[]> = {
   'src/ui/stateStrip.ts': [{ kind: 'requestAnimationFrame', count: 1, owner: 'one-shot deferred write of the measured strip height, only when the strip height changes; superseded by the next change' }],
   'src/ui/fieldSimulation/labGridPaint.ts': [{ kind: 'requestAnimationFrame', count: 3, owner: 'route/path draw-in bounded to its duration and cancelled by the grid; one-shot resize redraw cancelled by the onWidthChange disposer; both reached from the lab dispose' }],
   'src/ui/fieldSimulation/flowParticles.ts': [{ kind: 'requestAnimationFrame', count: 2, owner: 'flow-particle loop: runs only while on screen, visible, unpaused and motion allowed; FlowParticles.dispose() cancels it from the lab dispose' }],
+  'src/app/deployCheck.ts': [{ kind: 'setInterval', count: 1, owner: 'new-deploy check tick every 5 minutes, fetching only while the tab is visible; cleared on the first new version found and by dispose() (lifetime: page)' }],
   'src/app/groundComparisonWatch.ts': [{ kind: 'setInterval', count: 1, owner: 'input check of a drawn ground comparison; runs only while one is drawn, cleared when it is turned off, dropped or its dock is released' }],
   'src/ui/ProjectCard.ts': [{ kind: 'setTimeout-rearm', count: 1, owner: 'fade hand-off poll; bounded by FADE_WAIT_CEILING_MS' }],
   'src/ui/ClipPanel.ts': [{ kind: 'setTimeout-rearm', count: 1, owner: 'held clip step button repeat: runs only while a finger is down on it; pointerup, pointercancel, pointerleave and the click clear it' }],

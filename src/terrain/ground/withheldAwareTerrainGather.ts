@@ -1,6 +1,6 @@
 /**
- * withheldAwareTerrainGather.ts: recovers the Withheld outcome for a static
- * source the display path voxel-downsampled at load.
+ * withheldAwareTerrainGather.ts: a terrain gather over the original records of
+ * a static source the display path voxel-downsampled at load.
  *
  * ── THE GAP THIS CLOSES ──────────────────────────────────────────────────────
  * `sampleStridedTerrain` (`src/render/terrainStreamSample.ts`) is the one
@@ -8,20 +8,20 @@
  * carries a flags channel and stamps the DTM with what it did. A static file
  * under the 4M-point display budget keeps its flags, so the gather can say
  * "excluded". A larger file is voxel-downsampled at load (`downsampleToBudget`
- * in `src/io/parseBuffer.ts`), and the reduction leaves `classificationFlags`
- * undefined on the reduced cloud (L28: a voxel's members can disagree about
- * Withheld, so the reduction states none rather than guessing one). The
- * canonical gather then reads a buffer with no flags channel, so it can only
- * say "not recorded". That is not because the source has no Withheld points;
- * it is because the buffer it was handed can no longer say either way.
+ * in `src/io/parseBuffer.ts`). The reduction keeps Withheld points in their
+ * own centroids and gives each centroid its first member's flags, so the
+ * canonical gather can leave Withheld centroids out, but the points it reads
+ * are centroids, and each centroid's class is its first member's. A source
+ * whose decoder produced no flags reaches the gather with none, and the gather
+ * can only say "not recorded".
  *
  * The route that does not touch the displayed cloud is a SECOND gather over
- * the FULL-RESOLUTION source, run only to answer the Withheld question and to
- * build the DTM the terrain-derived products (Flow Pulse among them) actually
+ * the FULL-RESOLUTION source, run to read the file's own records and flags and
+ * to build the DTM the terrain-derived products (Flow Pulse among them) actually
  * read. `gatherWithheldAwareTerrainSource` re-decodes the original bytes
  * through {@link decodeFull}, the same source-faithful re-decode the Export
- * panel's full-resolution export already uses to keep flags a reduced view
- * loses, and hands the full-resolution buffer to `sampleStridedTerrain`
+ * panel's full-resolution export already uses to write the file's own
+ * records rather than centroids, and hands the full-resolution buffer to `sampleStridedTerrain`
  * unchanged. The Withheld exclusion, the stride-invariance guarantee, and the
  * "excluded / not recorded / kept" declaration are exactly the ones the
  * canonical gather already makes. Nothing here reimplements Withheld

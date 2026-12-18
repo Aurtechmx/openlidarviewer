@@ -29,6 +29,7 @@ import { renderLocalPositions } from '../model/pointFrames';
 import type { RgbDepth } from '../io/lasDecodeShared';
 import type { CrsInfo } from '../io/crs';
 import type { ClassLookupEntry } from '../io/lasClassLookup';
+import { classMarkOf, type OlvClassOrigin } from '../io/olvDeclaration';
 import { MAX_WHOLE_FILE_BYTES } from '../io/loadPlan';
 import { minimumRecordLength } from '../lasSemantics';
 import { pointBasisLine } from '../export/exportSummary';
@@ -141,6 +142,8 @@ export interface CropStream {
   readonly source: AreaSource & {
     readonly extraBytesRecord?: Uint8Array | null;
     readonly classLookup?: readonly ClassLookupEntry[] | null;
+    /** How the class codes arose, as the file declares it (`io/streamedClassOrigin.ts`). */
+    readonly classOrigin: OlvClassOrigin | null | undefined;
   };
   readonly octree?: { readonly isComplete: boolean; readonly errors: readonly string[] };
   /** What the stream has shown so far about its validity fields; see {@link ValidityEvidence}. */
@@ -286,6 +289,12 @@ export function cropCloudOf(read: BoxReadResult, stream: CropStream): PointCloud
   // load carries them, so a LAS export keeps the time convention, the
   // synthetic-return declaration and the source scale and offset.
   const classLookup = stream.source.classLookup;
+  // How the codes arose, by the rules of a whole-file load of the file: a
+  // declared origin marks them, null leaves them the producer's, and a
+  // declaration that could not be read marks them of unknown origin.
+  const classification = join(Uint8Array, (c) => c.classification);
+  const declared = stream.source.classOrigin;
+  const classOrigin: OlvClassOrigin | null = declared === undefined ? { state: 'source', originUnknown: true } : declared;
   const metadata: CloudMetadata = {
     ...(crs ? { crs } : {}),
     ...(spectral ? { spectral } : {}),
@@ -300,7 +309,8 @@ export function cropCloudOf(read: BoxReadResult, stream: CropStream): PointCloud
   const cloud = new PointCloud({
     positions: join(Float32Array, (c) => renderLocalPositions(c), 3) ?? new Float32Array(0),
     intensity,
-    classification: join(Uint8Array, (c) => c.classification),
+    classification,
+    ...(classOrigin && classification ? { classMark: classMarkOf(classOrigin) } : {}),
     classificationFlags: join(Uint8Array, (c) => c.classificationFlags),
     returnNumber: join(Uint8Array, (c) => c.returnNumber),
     returnCount: join(Uint8Array, (c) => c.returnCount),

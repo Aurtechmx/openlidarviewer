@@ -26,7 +26,7 @@ import { scalePositions } from './sourceScale';
 // Re-exported so the Object-panel host reaches the ONE scaling implementation
 // through the module that already owns the unit resolution.
 export { positionsInMetres } from './sourceScale';
-import { type LinearUnitScale, knownUnit, unknownUnit } from '../units/units';
+import { type LinearUnitScale, UNIT_FACTORS, knownUnit, unknownUnit } from '../units/units';
 import { denseFootprintBbox } from './space/floorplan/wallSlice';
 
 // Exact metre→foot factor, single-sourced from the units module.
@@ -35,6 +35,27 @@ import { FT_PER_M } from '../units/units';
 export const metresToFeet = (m: number): number => m * FT_PER_M;
 export const sqMetresToSqFeet = (a: number): number => a * FT_PER_M * FT_PER_M;
 export const cubicMetresToCubicFeet = (v: number): number => v * FT_PER_M * FT_PER_M * FT_PER_M;
+
+/**
+ * The foot printed beside metres in the object panel and the space report: the
+ * US survey foot when the scan's linear unit is the US survey foot, otherwise
+ * the international foot.
+ */
+export interface FootUnit {
+  /** Feet per metre. */
+  readonly perMetre: number;
+  /** The unit symbol printed after the figure. */
+  readonly label: 'ft' | 'US ft';
+}
+export const INTERNATIONAL_FOOT: FootUnit = { perMetre: FT_PER_M, label: 'ft' };
+export const US_SURVEY_FOOT: FootUnit = { perMetre: 1 / UNIT_FACTORS.M_PER_US_FT, label: 'US ft' };
+
+/** The foot that goes with a scan's linear unit scale. */
+export function footForScale(scale: LinearUnitScale | undefined): FootUnit {
+  return scale?.known && Math.abs(scale.metresPerUnit - UNIT_FACTORS.M_PER_US_FT) < 1e-9
+    ? US_SURVEY_FOOT
+    : INTERNATIONAL_FOOT;
+}
 
 /**
  * Decimal places for a "fine" area / volume figure, chosen from its MAGNITUDE.

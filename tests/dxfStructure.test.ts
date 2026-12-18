@@ -104,7 +104,7 @@ describe('$MEASUREMENT follows the drawing unit', () => {
 describe('DXF elevations are in the drawing unit', () => {
   const h = { metre: [1, 6], foot: [FT, 2], 'us-survey-foot': [US, 21] } as const;
   for (const linearUnit of ['metre', 'foot', 'us-survey-foot'] as const) {
-    for (const [name, v] of [['m', 1], ['ft', FT], ['ftUS', US]] as const) {
+    for (const [name, v] of [['m', 1], ['ft', FT], ['US ft', US]] as const) {
       it(`${name} heights in a ${linearUnit} drawing`, () => {
         const d = read(v, { linearUnit });
         const z = (110 * v) / h[linearUnit][0];

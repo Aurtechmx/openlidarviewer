@@ -89,7 +89,7 @@ Open the local URL it prints, then drop a scan onto the page or press "Launch a 
 
 OpenLiDARViewer is a viewer. It does not replace a GIS or a survey-grade processing tool. Measurement is for visual inspection, and analysis uses each scan in its own frame without reprojection. Large files are limited by browser memory and the GPU.
 
-The documented limits of this release are in [KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](docs/releases/KNOWN_LIMITATIONS_v0.7.3-alpha.1.md), with a summary in [`docs/limitations.md`](docs/limitations.md).
+The open gaps of this release, and what its measured values do not show, are in [KNOWN_LIMITATIONS_v0.7.3-alpha.1.md](docs/releases/KNOWN_LIMITATIONS_v0.7.3-alpha.1.md). Every cap, refusal and format rule is in [`docs/limitations.md`](docs/limitations.md).
 
 ## Validation & reproducibility
 

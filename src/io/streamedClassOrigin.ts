@@ -1,0 +1,81 @@
+/**
+ * streamedClassOrigin.ts: how the class codes of a streamed LAS, LAZ or COPC
+ * file arose, from the declaration OpenLiDARViewer writes into its own LAS
+ * files (`olvDeclaration.ts`).
+ *
+ * The declaration sits in the VLR block between the public header and the
+ * point records. A streaming source reads only the head of the file, so the
+ * block is read from the bytes the source already holds and, for a file whose
+ * System Identifier names OpenLiDARViewer and whose block runs past them, by
+ * one bounded range read of the block. The answer follows the rules of a
+ * whole-file load:
+ *
+ *   - the declared origin, when the file states one;
+ *   - null when the file holds no declared origin (another writer's file, or
+ *     an OpenLiDARViewer file of source codes): the codes read as the
+ *     producer's, as they do on a whole-file load;
+ *   - undefined when the block could not be read: nothing is stated.
+ *
+ * Pure: no DOM; bytes arrive through the injected reader.
+ */
+import { OLV_SYSTEM_IDENTIFIER, readOlvDeclaration, type OlvClassOrigin } from './olvDeclaration';
+
+/** Reads `length` bytes at `offset` of the file. */
+export type ByteRangeReader = (offset: number, length: number) => Promise<ArrayBuffer>;
+
+/** The largest VLR block read to find the declaration. */
+export const MAX_DECLARATION_BLOCK_BYTES = 1024 * 1024;
+
+/** The LAS public header fields read here: System Identifier, header size, offset to point data, VLR count. */
+const OFFSET_SYSTEM_IDENTIFIER = 26;
+const OFFSET_HEADER_SIZE = 94;
+const OFFSET_TO_POINT_DATA = 96;
+const OFFSET_NUM_VLR = 100;
+const MIN_HEAD_BYTES = OFFSET_NUM_VLR + 4;
+/** The LAS 1.4 public header, read when the caller holds no head. */
+const HEADER_BYTES = 375;
+
+/** The System Identifier as a whole-file load reads it: up to the first NUL, trimmed. */
+function systemIdentifier(view: DataView): string {
+  let s = '';
+  for (let i = 0; i < 32; i++) {
+    const c = view.getUint8(OFFSET_SYSTEM_IDENTIFIER + i);
+    if (c === 0) break;
+    s += String.fromCharCode(c);
+  }
+  return s.trim();
+}
+
+/**
+ * The class origin a streamed file declares: see the module note for null and
+ * undefined. `head` is the start of the file the caller already read, when it
+ * holds one; otherwise the public header is read first.
+ */
+export async function readStreamedClassOrigin(
+  read: ByteRangeReader,
+  fileBytes: number,
+  head?: ArrayBuffer,
+): Promise<OlvClassOrigin | null | undefined> {
+  let block: ArrayBuffer;
+  try {
+    block = head ?? await read(0, Math.min(fileBytes, HEADER_BYTES));
+  } catch {
+    return undefined;
+  }
+  if (block.byteLength < MIN_HEAD_BYTES) return undefined;
+  const view = new DataView(block);
+  const headerSize = view.getUint16(OFFSET_HEADER_SIZE, true);
+  const vlrCount = view.getUint32(OFFSET_NUM_VLR, true);
+  if (systemIdentifier(view) !== OLV_SYSTEM_IDENTIFIER || headerSize === 0 || vlrCount === 0) return null;
+  const blockEnd = Math.min(view.getUint32(OFFSET_TO_POINT_DATA, true), fileBytes);
+  if (block.byteLength < blockEnd) {
+    if (blockEnd > MAX_DECLARATION_BLOCK_BYTES) return undefined;
+    try {
+      block = await read(0, blockEnd);
+    } catch {
+      return undefined;
+    }
+    if (block.byteLength < blockEnd) return undefined;
+  }
+  return readOlvDeclaration(block, headerSize, vlrCount, OLV_SYSTEM_IDENTIFIER)?.classOrigin ?? null;
+}

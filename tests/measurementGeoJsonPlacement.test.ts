@@ -77,33 +77,36 @@ const TRANSECT: Measurement = { id: 'transect', kind: 'distance', name: 'Transec
 
 describe('a measurement across the 180° meridian', () => {
   it.each([['counterclockwise', FIELD_CCW], ['clockwise', FIELD_CW]])(
-    'drawn %s, no reader puts the prime meridian inside it: its geometry is withheld with a reason',
+    'drawn %s, no reader puts the prime meridian inside it: it is two parts split at 180°',
     (_order, field) => {
       const f = exportWith(WGS84_GEOGRAPHIC, ORIGIN_10N, [field]).features[0];
-      // A written ring would have to hold both local points and not (0°, 10.005°N).
-      if (f.geometry) {
-        const ring = (f.geometry.coordinates as number[][][])[0];
-        expect(inside(ring, 179.995, 10.005)).toBe(true);
-        expect(inside(ring, -179.995, 10.005)).toBe(true);
+      expect(f.geometry!.type).toBe('MultiPolygon');
+      const [east, west] = (f.geometry!.coordinates as number[][][][]).map((p) => p[0])
+        .sort((a, b) => b[0][0] - a[0][0]);
+      expect(inside(east, 179.995, 10.005)).toBe(true);
+      expect(inside(west, -179.995, 10.005)).toBe(true);
+      for (const ring of [east, west]) {
         expect(inside(ring, 0, 10.005)).toBe(false);
+        expect(exactTwiceArea(ring) > 0n).toBe(true);
       }
-      expect(f.geometry).toBeNull();
-      expect(f.properties.geometry_withheld).toMatch(/180° meridian/);
-      expect(f.properties.geometry_withheld).toMatch(/measured values are kept/);
+      expect(f.properties.geometry_withheld).toBeUndefined();
+      expect(f.properties.geometry_note).toMatch(/180° meridian/);
       // The record itself stays: identity and its source heights.
       expect(f.properties.id).toBe(field.id);
       expect(f.properties.elevations_source).toHaveLength(4);
     },
   );
 
-  it('a transect across it is not drawn through Greenwich', () => {
+  it('a transect across it is not drawn through Greenwich: it is split at 180°', () => {
     const f = exportWith(WGS84_GEOGRAPHIC, ORIGIN_10N, [TRANSECT]).features[0];
-    if (f.geometry) {
-      const line = f.geometry.coordinates as number[][];
+    expect(f.geometry!.type).toBe('MultiLineString');
+    const parts = f.geometry!.coordinates as number[][][];
+    for (const line of parts) {
       for (let i = 1; i < line.length; i++) expect(Math.abs(line[i][0] - line[i - 1][0])).toBeLessThanOrEqual(180);
     }
-    expect(f.geometry).toBeNull();
-    expect(f.properties.geometry_withheld).toMatch(/180° meridian/);
+    expect(parts).toEqual([[[179.99, 10.005], [180, 10.005]], [[-180, 10.005], [-179.99, 10.005]]]);
+    expect(f.properties.geometry_withheld).toBeUndefined();
+    expect(f.properties.geometry_note).toMatch(/180° meridian/);
   });
 
   it('two half-fields drawn up to +180° and from -180° export normally', () => {

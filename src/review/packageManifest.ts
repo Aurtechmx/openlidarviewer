@@ -18,6 +18,8 @@ export const REVIEW_PACKAGE_FORMAT = 'olv-review-package';
 export const REVIEW_PACKAGE_VERSION = 1;
 export const REVIEW_MANIFEST_PATH = 'review.json';
 export const REVIEW_PACKAGE_EXTENSION = '.olvreview';
+/** Most image layers a package records, as many as the viewer shows at once. */
+export const REVIEW_IMAGE_LAYERS_MAX = 4;
 
 export type ReviewArtifactType = 'session' | 'report' | 'thumbnail' | 'attachment' | 'comparison' | 'source' | 'image';
 
@@ -101,8 +103,8 @@ export interface ReviewManifest {
   readonly findings: readonly ReviewFinding[];
   /** A two-epoch comparison, when the author included one. */
   readonly comparison?: ReviewComparison;
-  /** The GeoTIFF image layer, when the author included it. */
-  readonly imageLayer?: ReviewImageLayer;
+  /** The GeoTIFF image layers, bottom first, when the author included them. A package that records one as `imageLayer` reads as a list of one. */
+  readonly imageLayers?: readonly ReviewImageLayer[];
   readonly artifacts: readonly ReviewArtifact[];
 }
 
@@ -334,13 +336,16 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
     }
   }
 
-  let imageLayer: ReviewImageLayer | undefined;
-  if (raw.imageLayer !== undefined) {
-    const il = raw.imageLayer;
-    if (!isObj(il) || !str(il.path, 500) || !str(il.name, 300) || typeof il.opacity !== 'number' || !(il.opacity >= 0 && il.opacity <= 1)) {
-      fail('The image layer record is incomplete.');
-    } else if (needs(il.path, 'image', 'The image layer')) {
-      imageLayer = { path: il.path, name: il.name, opacity: il.opacity };
+  const imageLayers: ReviewImageLayer[] = [];
+  const rawImages = raw.imageLayers !== undefined ? raw.imageLayers : raw.imageLayer !== undefined ? [raw.imageLayer] : [];
+  if (!Array.isArray(rawImages) || rawImages.length > REVIEW_IMAGE_LAYERS_MAX) fail(`The image layers are not a list of at most ${REVIEW_IMAGE_LAYERS_MAX} records.`);
+  else {
+    for (const il of rawImages as unknown[]) {
+      if (!isObj(il) || !str(il.path, 500) || !str(il.name, 300) || typeof il.opacity !== 'number' || !(il.opacity >= 0 && il.opacity <= 1)) {
+        fail('The image layer record is incomplete.');
+      } else if (needs(il.path, 'image', 'The image layer')) {
+        imageLayers.push({ path: il.path, name: il.name, opacity: il.opacity });
+      }
     }
   }
 
@@ -360,7 +365,7 @@ export function parseReviewManifest(raw: unknown, dir: readonly ZipDirEntry[]): 
       views,
       findings,
       ...(comparison ? { comparison } : {}),
-      ...(imageLayer ? { imageLayer } : {}),
+      ...(imageLayers.length > 0 ? { imageLayers } : {}),
       artifacts,
     },
   };

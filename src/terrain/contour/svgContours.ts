@@ -59,7 +59,7 @@ export interface SvgContourParams {
    */
   readonly provenance?: ExportProvenance;
   /**
-   * Abbreviation of the drawing's linear unit ('m', 'ft', 'ftUS') for the scale
+   * Abbreviation of the drawing's linear unit ('m', 'ft', 'US ft') for the scale
    * bar and title block. Default 'm'.
    */
   readonly unitLabel?: string;

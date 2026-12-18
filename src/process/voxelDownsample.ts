@@ -37,10 +37,11 @@ export function voxelIndexInRange(g: number): boolean {
  * is flagged in the output). Within a voxel, noise points (class 7 or 18),
  * Withheld points and all other points are kept apart, each group making its
  * own output point (see {@link memberGroup}), so a voxel yields at most three.
- * The output has no flags channel, so a Withheld centroid is not marked.
- * Classification and the LAS inspection extras (return number/count, point
- * source ID, GPS time) are per-record metadata, not quantities to average: the
- * first member's values in each group are kept.
+ * Classification, classification flags and the LAS inspection extras (return
+ * number/count, point source ID, GPS time) are per-record metadata, not
+ * quantities to average: the first member's values in each group are kept.
+ * Every member of a Withheld centroid is Withheld and no member of another
+ * centroid is, so the Withheld flag of each centroid is exact.
  *
  * Deterministic: voxels are emitted in first-seen (insertion) order, so the
  * same input always produces the same output — which is what makes this
@@ -76,6 +77,7 @@ export function voxelDownsample(cloud: PointCloud, voxelSize: number): PointClou
       || returnCount !== undefined || pointSourceId !== undefined,
     gpsTime: gpsTime !== undefined,
     mask: mask !== undefined,
+    flags: flags !== undefined,
   });
 
   for (let i = 0; i < count; i++) {
@@ -106,6 +108,7 @@ export function voxelDownsample(cloud: PointCloud, voxelSize: number): PointClou
       if (returnNumber !== undefined) acc.firstReturnNumber[slot] = returnNumber[i];
       if (returnCount !== undefined) acc.firstReturnCount[slot] = returnCount[i];
       if (pointSourceId !== undefined) acc.firstSourceId[slot] = pointSourceId[i];
+      if (flags !== undefined) acc.firstFlags[slot] = flags[i];
     }
     if (gpsTime !== undefined) {
       // A time the source marks invalid is held as NaN, so the voxel takes its first valid time, or stays marked invalid.
@@ -159,6 +162,8 @@ export interface VoxelSums {
   readonly firstReturnNumber: ArrayLike<number>;
   readonly firstReturnCount: ArrayLike<number>;
   readonly firstSourceId: ArrayLike<number>;
+  /** The first member's classification flags, per slot; present only for a cloud with a flags channel. */
+  readonly firstFlags?: ArrayLike<number>;
   readonly firstGpsTime: ArrayLike<number>;
   readonly counts: ArrayLike<number>;
   /** Members with a valid colour / intensity, per slot; present only for a cloud with an attribute mask. */
@@ -187,6 +192,9 @@ export function emitVoxelCloud(cloud: PointCloud, out: number, acc: VoxelSums): 
   const outReturnCount = returnCount !== undefined ? new Uint8Array(out) : undefined;
   const outSourceId = pointSourceId !== undefined ? new Uint16Array(out) : undefined;
   const outGpsTime = gpsTime !== undefined ? new Float64Array(out) : undefined;
+  const firstFlags = cloud.classificationFlags !== undefined && acc.firstFlags !== undefined && acc.firstFlags.length >= out
+    ? acc.firstFlags : undefined;
+  const outFlags = firstFlags !== undefined ? new Uint8Array(out) : undefined;
   const outInvalid = cloud.attributeInvalid !== undefined ? new Uint8Array(out) : undefined;
 
   for (let s = 0; s < out; s++) {
@@ -211,6 +219,7 @@ export function emitVoxelCloud(cloud: PointCloud, out: number, acc: VoxelSums): 
     if (outReturnNumber !== undefined) outReturnNumber[s] = acc.firstReturnNumber[s];
     if (outReturnCount !== undefined) outReturnCount[s] = acc.firstReturnCount[s];
     if (outSourceId !== undefined) outSourceId[s] = acc.firstSourceId[s];
+    if (outFlags !== undefined) outFlags[s] = firstFlags![s];
     if (outGpsTime !== undefined) {
       const t = acc.firstGpsTime[s];
       if (outInvalid && Number.isNaN(t)) { outGpsTime[s] = 0; outInvalid[s] |= ATTR_TIME_INVALID; } else outGpsTime[s] = t;
@@ -224,6 +233,7 @@ export function emitVoxelCloud(cloud: PointCloud, out: number, acc: VoxelSums): 
     classification: outClass,
     // Each centroid keeps a first member's code, so the codes keep their origin.
     classMark: cloud.classMark,
+    classificationFlags: outFlags,
     returnNumber: outReturnNumber,
     returnCount: outReturnCount,
     pointSourceId: outSourceId,
@@ -375,12 +385,13 @@ class VoxelAccumulator extends VoxelSlotTable {
   firstReturnNumber: Int32Array;
   firstReturnCount: Int32Array;
   firstSourceId: Int32Array;
+  firstFlags: Int32Array;
   firstGpsTime: Float64Array;
   counts: Int32Array;
 
   constructor(
     capacity: number,
-    wants: { colors: boolean; intensity: boolean; extras: boolean; gpsTime: boolean; mask: boolean },
+    wants: { colors: boolean; intensity: boolean; extras: boolean; gpsTime: boolean; mask: boolean; flags: boolean },
   ) {
     super(capacity);
     const cap = this._capacity;
@@ -399,6 +410,7 @@ class VoxelAccumulator extends VoxelSlotTable {
     this.firstReturnNumber = wants.extras ? new Int32Array(cap) : noInts;
     this.firstReturnCount = wants.extras ? new Int32Array(cap) : noInts;
     this.firstSourceId = wants.extras ? new Int32Array(cap) : noInts;
+    this.firstFlags = wants.flags ? new Int32Array(cap) : noInts;
     this.firstGpsTime = wants.gpsTime ? new Float64Array(cap) : none;
     this.counts = new Int32Array(cap);
   }
@@ -423,6 +435,7 @@ class VoxelAccumulator extends VoxelSlotTable {
     this.firstReturnNumber = widen(this.firstReturnNumber);
     this.firstReturnCount = widen(this.firstReturnCount);
     this.firstSourceId = widen(this.firstSourceId);
+    this.firstFlags = widen(this.firstFlags);
     this.firstGpsTime = widen(this.firstGpsTime);
     this.counts = widen(this.counts);
   }

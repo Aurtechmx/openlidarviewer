@@ -125,13 +125,13 @@ describe('lasso volume input and the Withheld flag', () => {
     expect(out.withheld).toEqual({ source: N * N, excluded: 'unknown', analysed: N * N });
   });
 
-  it('reports unknown for a voxel-reduced cloud even when it holds a flags array', () => {
+  it('leaves Withheld points out of a voxel-reduced cloud that holds a flags array', () => {
     const out = run(host({
       integrable: [['a', { cloud: cloud(f.positions, f.flags) }]],
       wasReduced: () => true,
     }));
-    expect(out.withheld.excluded).toBe('unknown');
-    expect(out.selectedCount).toBe(N * N);
+    expect(out.withheld.excluded).toBe(f.withheld);
+    expect(out.selectedCount).toBe(N * N - f.withheld);
   });
 
   it('keeps them when the caller asks', () => {

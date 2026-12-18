@@ -1109,8 +1109,8 @@ export function createTerrainAnalysisRunner(
 
   /**
    * Resolve the interval-independent core for `coreParams`: the Withheld-
-   * aware recovery first when the display gather could not say "excluded",
-   * falling back to the cached or computed core over `positions`, the
+   * aware recovery first when the display gather could not say "excluded" or
+   * read voxel centroids rather than the file's records, falling back to the cached or computed core over `positions`, the
    * display sample, on any refusal. `compute` is the run's terrain worker
    * bridge and builds either core. Shared by run() and buildResultForExport
    * so an export can never disagree with the analysis the user saw about
@@ -1125,7 +1125,11 @@ export function createTerrainAnalysisRunner(
     clipped = false,
   ): Promise<{ core: TerrainCore; recovered: boolean }> {
     // The recovery re-reads the whole file, which a clip box would not limit.
-    if (coreParams.withheldExcluded === null && !clipped) {
+    // A voxel-reduced cloud carries flags, so its gather can say "excluded",
+    // but its classes are each centroid's first member's: the file's own
+    // records still give the better ground.
+    const voxelReduced = datasetId ? getViewer()?.getCloud(datasetId)?.pointReduction === 'voxel-centroids' : false;
+    if ((coreParams.withheldExcluded === null || voxelReduced) && !clipped) {
       const recoveryFile = getRecoverySource?.(datasetId ?? '') ?? null;
       if (recoveryFile) {
         const recoveredCore = await recoverWithheldAwareCore(recoveryFile, coreParams, compute, signal);
@@ -1358,10 +1362,10 @@ export function createTerrainAnalysisRunner(
       const mercator = webMercatorBoundFor(coreParams);
       lastGroundUnitToMetres = mercator?.groundPerGrid ?? null;
       // Withheld-aware recovery (L26): the display gather above stamped
-      // withheldExcluded === null exactly when some contributing buffer
-      // carried no flags channel, which for a lone static cloud means it was
-      // voxel-downsampled at load and lost the channel the reduction cannot
-      // keep. resolveTerrainCore re-decodes that cloud's original File and
+      // withheldExcluded === null when some contributing buffer carried no
+      // flags channel, and a voxel-downsampled cloud holds centroids rather
+      // than the file's records. resolveTerrainCore re-decodes that cloud's
+      // original File and
       // rasterises over THAT instead, when the host can resolve one. Snapshot
       // (runDatasetId/runCrsRevision, captured above) → Await (the re-decode,
       // cancelled by the same abort.signal a superseded run already aborts) →

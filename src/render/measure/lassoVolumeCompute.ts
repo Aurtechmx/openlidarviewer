@@ -55,7 +55,7 @@ import type {
 import type { Vec3 } from '../navMath';
 import { isWithheld } from '../../science/withheldPolicy';
 import type { VolumeWithheldCounts } from './types';
-import { labelsReliable, reductionFields, type CloudReduction } from './volumeReduction';
+import { reductionFields, type CloudReduction } from './volumeReduction';
 /** A resident streaming node as the lasso walk needs to see it. */
 export interface StreamingLassoPart {
   /** The node's decoded positions, render-local — which is world for a stream. */
@@ -620,14 +620,11 @@ function walkLasso(host: LassoVolumeHost, stride: number, pick: LassoPicker, opt
     hiddenCount += raw.count - visible.count;
     if (visible.count === 0) continue;
     if (visible.count < raw.count) anyHidden = true;
-    // A voxel-reduced cloud's points are centroids, which have no flags of
-    // their own and the first class of their group: its Withheld and noise counts are
-    // unknown whatever arrays it holds. A strided cloud keeps its records.
+    // A strided cloud keeps its records. A voxel-reduced cloud keeps noise and
+    // Withheld points in centroids of their own, so its labels hold for both
+    // exclusions too.
     const reduction = reductionFor(host, entry.cloud);
-    const trusted = labelsReliable(reduction);
-    const flags = trusted ? entry.cloud.classificationFlags : undefined;
-    const classes = trusted ? entry.cloud.classification : undefined;
-    const sel = takeWithheld(visible, flags, entry.cloud.pointCount, classes);
+    const sel = takeWithheld(visible, entry.cloud.classificationFlags, entry.cloud.pointCount, entry.cloud.classification);
     if (sel.count === 0) continue;
     if (reduction) anySourceReduced = true;
     reductions.push(reduction);

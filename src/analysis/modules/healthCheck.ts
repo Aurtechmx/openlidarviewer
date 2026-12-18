@@ -2,6 +2,8 @@ import type { AnalysisModule, AnalysisResult, AnalysisRow } from '../ModuleApi';
 import type { PointCloud } from '../../model/PointCloud';
 import { sourcePositions } from '../../model/pointFrames';
 import { medianOf, sortedValueAt } from './orderStatistic';
+import { isWithheld } from '../../science/withheldPolicy';
+import { alignedFlags } from '../../science/withheldCounts';
 
 /**
  * Compute per-axis median and MAD (median absolute deviation) for the
@@ -271,10 +273,54 @@ function sampleBasis(cloud: PointCloud): { kind: 'full' | 'stride' | 'voxel'; no
   return { kind: 'full', note: '' };
 }
 
-function checkDuplicatePoints(cloud: PointCloud): AnalysisRow {
-  const n = cloud.pointCount;
-  if (n === 0) {
+/**
+ * The points the duplicate and outlier checks read: every held point except
+ * the ones the producer marked Withheld (withheldPolicy.ts), as the analysis
+ * tools leave them out. Overlap points are read. A cloud with no flags channel,
+ * or one that does not line up with the points, has nothing left out. The
+ * Invalid Coordinates and count rows describe the decode and read every record.
+ */
+interface KeptPoints {
+  /** Interleaved XYZ of the points read. The cloud's own buffer when none is left out. */
+  readonly pos: Float32Array;
+  readonly n: number;
+  /** Withheld points left out. */
+  readonly withheld: number;
+}
+
+function keptPoints(cloud: PointCloud): KeptPoints {
+  const pos = sourcePositions(cloud);
+  const total = cloud.pointCount;
+  const flags = alignedFlags(cloud.classificationFlags, total);
+  let withheld = 0;
+  if (flags) for (let i = 0; i < total; i++) if (flags[i] !== 0 && isWithheld(flags[i])) withheld++;
+  if (withheld === 0) return { pos, n: total, withheld: 0 };
+  const out = new Float32Array((total - withheld) * 3);
+  let k = 0;
+  for (let i = 0; i < total; i++) {
+    if (flags![i] !== 0 && isWithheld(flags![i])) continue;
+    out[k++] = pos[i * 3]; out[k++] = pos[i * 3 + 1]; out[k++] = pos[i * 3 + 2];
+  }
+  return { pos: out, n: total - withheld, withheld };
+}
+
+/** "1 Withheld point left out", for a row's value. */
+function withheldNote(withheld: number): string {
+  return `${fmtCount(withheld)} Withheld point${withheld === 1 ? '' : 's'} left out`;
+}
+
+/** `value`, with the Withheld count added when any were left out. */
+function withWithheld(value: string, withheld: number): string {
+  return withheld > 0 ? `${value} (${withheldNote(withheld)})` : value;
+}
+
+function checkDuplicatePoints(cloud: PointCloud, kept: KeptPoints): AnalysisRow {
+  if (cloud.pointCount === 0) {
     return { label: 'Duplicate Points', value: 'N/A (empty cloud)', status: 'info' };
+  }
+  const n = kept.n;
+  if (n === 0) {
+    return { label: 'Duplicate Points', value: `N/A (every point is Withheld: ${fmtCount(kept.withheld)} left out)`, status: 'info' };
   }
   // One averaged centroid per occupied voxel cannot collide with another, so
   // scanning a voxel-reduced sample can only ever find "None" — a vacuous
@@ -302,7 +348,7 @@ function checkDuplicatePoints(cloud: PointCloud): AnalysisRow {
   // resolved by comparing the actual three coordinates of the stored point
   // (`sameValueZero` per axis), so two distinct points that happen to hash
   // alike probe past each other instead of being miscounted as a duplicate.
-  const pos = sourcePositions(cloud);
+  const pos = kept.pos;
   let capacity = 1;
   while (capacity < n * 2) capacity *= 2;
   const mask = capacity - 1;
@@ -335,23 +381,24 @@ function checkDuplicatePoints(cloud: PointCloud): AnalysisRow {
   if (duplicateCount > 0) {
     return {
       label: 'Duplicate Points',
-      value: `${duplicateCount} duplicate(s)`,
+      value: withWithheld(`${duplicateCount} duplicate(s)`, kept.withheld),
       status: 'warn',
     };
   }
   if (basis.kind === 'full') {
-    return { label: 'Duplicate Points', value: 'None', status: 'pass' };
+    return { label: 'Duplicate Points', value: withWithheld('None', kept.withheld), status: 'pass' };
   }
-  return { label: 'Duplicate Points', value: `None (${basis.note})`, status: 'pass' };
+  const left = kept.withheld > 0 ? `; ${withheldNote(kept.withheld)}` : '';
+  return { label: 'Duplicate Points', value: `None (${basis.note}${left})`, status: 'pass' };
 }
 
-function checkStrayOutliers(cloud: PointCloud): AnalysisRow {
-  const n = cloud.pointCount;
+function checkStrayOutliers(cloud: PointCloud, kept: KeptPoints): AnalysisRow {
+  const n = kept.n;
   if (n < 3) {
-    return { label: 'Stray Outliers', value: 'N/A (too few points)', status: 'info' };
+    return { label: 'Stray Outliers', value: withWithheld('N/A (too few points)', kept.withheld), status: 'info' };
   }
 
-  const pos = sourcePositions(cloud);
+  const pos = kept.pos;
   const { median, mad } = computeMedianAndMAD(pos, n);
   const THRESHOLD = 8;
   // MAD where it is non-zero; otherwise a wider robust range (see robustScales).
@@ -364,7 +411,7 @@ function checkStrayOutliers(cloud: PointCloud): AnalysisRow {
     const names = flat.map((axis) => 'XYZ'[axis]).join(', ');
     return {
       label: 'Stray Outliers',
-      value: `Not assessable: at least 90% of points share one ${names} value, so there is no robust spread to measure strays against`,
+      value: withWithheld(`Not assessable: at least 90% of points share one ${names} value, so there is no robust spread to measure strays against`, kept.withheld),
       status: 'info',
     };
   }
@@ -386,7 +433,7 @@ function checkStrayOutliers(cloud: PointCloud): AnalysisRow {
   if (outlierCount > 0) {
     return {
       label: 'Stray Outliers',
-      value: `${outlierCount} outlier(s) beyond median ± 8·MAD${mad.some((m) => !(m > 0)) ? ' (MAD from the interquantile range where it is 0)' : ''}`,
+      value: `${outlierCount} outlier(s) beyond median ± 8·MAD${mad.some((m) => !(m > 0)) ? ' (MAD from the interquantile range where it is 0)' : ''}${kept.withheld > 0 ? `; ${withheldNote(kept.withheld)}` : ''}`,
       status: 'warn',
     };
   }
@@ -394,18 +441,19 @@ function checkStrayOutliers(cloud: PointCloud): AnalysisRow {
   // for, so a clean result over centroids is disclosed, not passed.
   const basis = sampleBasis(cloud);
   if (basis.kind === 'full') {
-    return { label: 'Stray Outliers', value: 'None', status: 'pass' };
+    return { label: 'Stray Outliers', value: withWithheld('None', kept.withheld), status: 'pass' };
   }
   return {
     label: 'Stray Outliers',
-    value: `None: ${basis.note}`,
+    value: `None: ${basis.note}${kept.withheld > 0 ? `; ${withheldNote(kept.withheld)}` : ''}`,
     status: basis.kind === 'voxel' ? 'info' : 'pass',
   };
 }
 
 /**
  * Per-cloud result memo. Every check reads only the cloud's IMMUTABLE fields
- * (positions, point counts) — no scope, no classification — so the result is a
+ * (positions, point counts, and the flags channel, which is never written
+ * after decode), and no scope or classification, so the result is a
  * pure function of the cloud and is identical on every re-run. The two heavy
  * checks (the median/MAD sort + the duplicate-scan table) re-ran on every
  * Inspector refresh — a class toggle, a tab switch — stalling the main thread
@@ -422,7 +470,8 @@ export const healthCheck: AnalysisModule = {
   run(cloud: PointCloud): AnalysisResult {
     const cached = _resultCache.get(cloud);
     if (cached) return cached;
-    return finish(cloud, CHECKS.map((check) => check(cloud)));
+    const kept = keptPoints(cloud);
+    return finish(cloud, CHECKS.map((check) => check(cloud, kept)));
   },
 
   // The five checks together are one 0.5 s task on a few-million-point scan;
@@ -431,16 +480,18 @@ export const healthCheck: AnalysisModule = {
     const cached = _resultCache.get(cloud);
     if (cached) return cached;
     const rows: AnalysisRow[] = [];
+    let kept: KeptPoints | null = null;
     for (let i = 0; i < CHECKS.length; i++) {
       if (i > 0 && !(await pause())) return null;
-      rows.push(CHECKS[i]!(cloud));
+      kept ??= keptPoints(cloud);
+      rows.push(CHECKS[i]!(cloud, kept));
     }
     return finish(cloud, rows);
   },
 };
 
 /** The checks, in report order. */
-const CHECKS: ReadonlyArray<(cloud: PointCloud) => AnalysisRow> = [
+const CHECKS: ReadonlyArray<(cloud: PointCloud, kept: KeptPoints) => AnalysisRow> = [
   checkInvalidCoordinates,
   checkEmptyCloud,
   checkDeclaredVsDecoded,

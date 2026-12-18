@@ -19,8 +19,10 @@ vi.mock('../src/app/imageLayerService', () => ({
 }));
 const replacers = vi.hoisted(() => [] as Array<() => void>);
 const loadOverlay = vi.hoisted(() => async () => ({ ImageLayerOverlay: class {} }));
+const loadReproject = vi.hoisted(() => async () => ({}));
 vi.mock('../src/lazyChunks', () => ({
   loadImageLayerOverlay: loadOverlay,
+  loadImageReproject: loadReproject,
   registerImageLayerReplacer: (fn: () => void) => replacers.push(fn),
 }));
 
@@ -123,6 +125,7 @@ describe('image layer service wiring', () => {
     expect(deps.slot()).toBe(slot);
     expect(deps.overlayHost()).toBe(host);
     expect(deps.loadOverlay).toBe(loadOverlay);
+    expect(deps.loadReproject).toBe(loadReproject);
     deps.toast('Image placed.');
     expect(toasts).toEqual(['Image placed.']);
   });

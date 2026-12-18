@@ -21,7 +21,7 @@ import {
   applyWidthClearance,
   invalidCostWeights,
   nodeEligibility,
-  prepareTerrainAccessFeatures,
+  prepareTerrainAccessFeaturesSteps,
   type CostWeights,
   type NodeEligibility,
   type TerrainAccessFeatures,
@@ -33,6 +33,7 @@ import { topBlockReasonSentence } from './terrainAccessExplain';
 import type { SimulationCoverage, SimulationInputBasis } from '../simulationInputBasis';
 import type { TerrainAccessRefusal } from './terrainAccessRunner';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
+import { runSteps, type Steps } from '../simulationSteps';
 
 /**
  * The one sentence for an above-ground obstruction limit that cannot be
@@ -71,12 +72,17 @@ export interface TerrainAccessPrepared {
  * `runTerrainAccess` and `prepareTerrainAccessPreview` document, and build
  * the grid/features/eligibility a search or a traversability map needs.
  */
-export function prepareTerrainAccessRun(
+export function prepareTerrainAccessRun(...args: Parameters<typeof prepareTerrainAccessRunSteps>): TerrainAccessPrepared | TerrainAccessRefusal {
+  return runSteps(prepareTerrainAccessRunSteps(...args));
+}
+
+/** {@link prepareTerrainAccessRun} in bounded steps. */
+export function* prepareTerrainAccessRunSteps(
   dtm: DtmGrid | null,
   scale: HorizontalScale,
   profile: TerrainAccessProfile,
   params: TerrainAccessPrepareParams,
-): TerrainAccessPrepared | TerrainAccessRefusal {
+): Steps<TerrainAccessPrepared | TerrainAccessRefusal> {
   if (!dtm) {
     return {
       ok: false, code: 'NO_DTM',
@@ -185,7 +191,8 @@ export function prepareTerrainAccessRun(
     };
   }
 
-  const features = prepareTerrainAccessFeatures(grid, profile);
+  yield;
+  const features = yield* prepareTerrainAccessFeaturesSteps(grid, profile);
   const eligibilityBeforeWidth = nodeEligibility(grid, features, profile);
   const eligibility = applyWidthClearance(grid, eligibilityBeforeWidth, profile);
 

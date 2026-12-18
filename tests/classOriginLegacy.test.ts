@@ -157,9 +157,9 @@ describe('codes of unknown origin keep that origin in every export', () => {
     expect(text).toContain(`${OLV_DECLARATION_PREFIX} class-origin=unknown`);
     expect(text).not.toContain('class-origin=source');
     expect(text).not.toContain('class-edited=yes');
-    expect(text).toContain("Classes: origin unknown (changed in an earlier OpenLiDARViewer build; not known to be the producer's classes)");
+    expect(text).toContain("Classes: origin unknown (changed in an earlier OpenLiDARViewer build, or the file's record of it could not be read; not known to be the producer's classes)");
     // The class-edit line says the origin is unknown, not "no".
-    expect(text).toContain("Classes edited in app: origin unknown (changed in an earlier OpenLiDARViewer build; not known to be the producer's classes)");
+    expect(text).toContain("Classes edited in app: origin unknown (changed in an earlier OpenLiDARViewer build, or the file's record of it could not be read; not known to be the producer's classes)");
     expect(text).not.toContain('Classes edited in app: no');
     const r2 = await loadLas(buf(bytes), 'las', 'again.las');
     expect(r2.classMark).toMatchObject({ state: 'source', originUnknown: true });
@@ -172,7 +172,7 @@ describe('codes of unknown origin keep that origin in every export', () => {
   it('XYZ: the ORIGIN UNKNOWN note, no EDITED note, read back as unknown', async () => {
     const r1 = await unknownOrigin();
     const xyz = new TextDecoder().decode(exportCloudBytes(r1, 'xyz', false));
-    expect(xyz).toContain("# classification: ORIGIN UNKNOWN (changed in an earlier OpenLiDARViewer build; not known to be the producer's classes)");
+    expect(xyz).toContain("# classification: ORIGIN UNKNOWN (changed in an earlier OpenLiDARViewer build, or the file's record of it could not be read; not known to be the producer's classes)");
     expect(xyz).not.toContain('EDITED');
     const back = await loadXyz(new TextEncoder().encode(xyz).buffer as ArrayBuffer, 'again.xyz');
     expect(back.classMark).toMatchObject({ state: 'source', originUnknown: true });

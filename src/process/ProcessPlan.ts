@@ -121,6 +121,8 @@ export interface ScanFacts {
   readonly medianSpacing?: number;
   /** A truncated file's records read, which `medianSpacing` is scaled to. */
   readonly spacingPointsRead?: number;
+  /** Withheld points `medianSpacing` left out, when any were. */
+  readonly spacingWithheld?: SpacingWithheld;
   /**
    * The whole-scan class actions' own gates on this scan (`classifyOffer.ts`),
    * read from the live cloud: null where the action runs, else its refusal.
@@ -131,6 +133,15 @@ export interface ScanFacts {
 }
 
 /** What the two whole-scan class actions answer for one scan. */
+/** Withheld points the spacing probe left out of its sample and its count. */
+export interface SpacingWithheld {
+  readonly excluded: number;
+  /** Points loaded, Withheld ones included. */
+  readonly loaded: number;
+  /** The file's count (header or records read) exceeded the points loaded and was reduced by the share kept. */
+  readonly scaled: boolean;
+}
+
 export interface ClassActionGates {
   /** Fill unclassified points. */
   readonly fill: ClassActionRefusal | null;

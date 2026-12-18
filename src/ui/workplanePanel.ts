@@ -93,7 +93,7 @@ export function createWorkplanePanel(host: HTMLElement, controller: WorkplaneCon
     className: 'olv-chip',
     type: 'button',
     text: 'Use scan minimum',
-    title: 'Set the elevation to the lowest point in the scan. That point is not ground.',
+    title: 'Set the elevation to the lowest loaded point, leaving out noise (class 7 or 18) and Withheld points. That point is not ground.',
   });
   scanMin.addEventListener('click', () => controller.useScanMinimum());
   const pickThree = el('button', {

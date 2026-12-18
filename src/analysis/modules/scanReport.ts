@@ -166,9 +166,10 @@ export const scanReport: AnalysisModule = {
 
     // Points with the LAS Withheld flag are left out of the extent and of the
     // density numerator, as terrain and profiles do (withheldPolicy.ts), so a
-    // withheld outlier cannot stretch Height or the footprint. A declared
-    // total, or a buffer with no flags channel (a voxel-reduced load), cannot
-    // say which points were Withheld, so nothing is left out then.
+    // withheld outlier cannot stretch Height or the footprint. A reduced load
+    // (fewer points held than declared), or a buffer with no flags channel,
+    // cannot say which of the file's points were Withheld, so nothing is left
+    // out then.
     const flags = strided ? undefined : alignedFlags(cloud.classificationFlags, totalN);
     let excluded = 0;
     if (flags) for (let i = 0; i < totalN; i++) if (isVisible(i) && isWithheld(flags[i])) excluded++;

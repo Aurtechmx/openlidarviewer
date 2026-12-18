@@ -9,13 +9,13 @@ import { resolvedFromCrsInfo } from '../src/geo/CoordinateTypes';
 import type { CrsInfo } from '../src/io/crs';
 import { isTiffHead } from '../src/io/tiffSignature';
 
-const rows: Array<{ state: unknown; removed: boolean; opts: Record<string, (...a: unknown[]) => void> }> = [];
+const rows: Array<{ state: unknown; removed: boolean; position: [number, number] | null; opts: Record<string, (...a: unknown[]) => void> }> = [];
 const previews: string[] = [];
 vi.mock('../src/ui/imageLayerRow', () => ({
   buildImageLayerRow: (opts: Record<string, (...a: unknown[]) => void>) => {
-    const row = { state: null as unknown, removed: false, opts };
+    const row = { state: null as unknown, removed: false, position: null as [number, number] | null, opts };
     rows.push(row);
-    return { element: { remove: () => (row.removed = true) }, setState: (s: unknown) => (row.state = s) };
+    return { element: { row: rows.length - 1, remove: () => (row.removed = true) }, setState: (s: unknown) => (row.state = s), setPosition: (k: number, n: number) => (row.position = [k, n]) };
   },
   openImagePreview: (_name: string, _img: unknown, reason: string) => previews.push(reason),
 }));
@@ -64,13 +64,14 @@ const crs = (epsg: number) => resolvedFromCrsInfo({ source: 'epsg', name: `EPSG:
 
 describe('image layer service', () => {
   let frame: ScanFrame | null;
-  let overlay: { show: ReturnType<typeof vi.fn>; setVisible: ReturnType<typeof vi.fn>; setOpacity: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
+  let overlay: { show: ReturnType<typeof vi.fn>; setVisible: ReturnType<typeof vi.fn>; setOpacity: ReturnType<typeof vi.fn>; setDrawOrder: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
   const toasts: string[] = [];
   const framed: number[][] = [];
   const service = () =>
     createImageLayerService({
       overlayHost: () => ({ add: () => undefined, remove: () => undefined, requestFrame: () => undefined }) as never,
       loadOverlay: async () => ({ ImageLayerOverlay: function () { return overlay; } as never }),
+      loadReproject: () => import('../src/app/imageReproject'),
       scanFrame: () => frame,
       slot: () => ({ append: () => undefined }) as never,
       frameBox: (...b) => framed.push(b),
@@ -83,7 +84,7 @@ describe('image layer service', () => {
     toasts.length = 0;
     framed.length = 0;
     frame = { crs: crs(32612), sourceOrigin: [500000, 4100000, 100], layerOffset: [0, 0, 0], upAxis: 'z', sceneMinZ: 0, sceneMaxZ: 10 };
-    overlay = { show: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), dispose: vi.fn() };
+    overlay = { show: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), setDrawOrder: vi.fn(), dispose: vi.fn() };
   });
 
   it('recognises TIFF and BigTIFF heads only', () => {
@@ -111,10 +112,10 @@ describe('image layer service', () => {
   it('hides the image with the reason when the frame stops matching', async () => {
     const s = service();
     await s.open(tinyGeoTiff(32612) as File);
-    frame = { ...frame!, crs: crs(32613) };
+    frame = { ...frame!, crs: crs(26712) };
     s.replace();
     expect(overlay.setVisible).toHaveBeenLastCalledWith(false);
-    expect((rows[0]!.state as { placed: boolean; reason: string }).reason).toMatch(/does not reproject/);
+    expect((rows[0]!.state as { placed: boolean; reason: string }).reason).toMatch(/datum transformation between WGS84 and NAD27/);
     frame = null;
     s.replace();
     expect((rows[0]!.state as { reason: string }).reason).toMatch(/No scan/);
@@ -122,9 +123,9 @@ describe('image layer service', () => {
 
   it('previews an image it cannot place, with the reason, and draws nothing', async () => {
     const s = service();
-    await s.open(tinyGeoTiff(32613) as File);
+    await s.open(tinyGeoTiff(26712) as File);
     expect(previews).toHaveLength(1);
-    expect(previews[0]).toMatch(/does not reproject/);
+    expect(previews[0]).toMatch(/datum transformation between NAD27 and WGS84/);
     expect(overlay.show).not.toHaveBeenCalled();
     expect(rows).toHaveLength(0);
   });
@@ -142,29 +143,33 @@ describe('image layer service', () => {
 
 describe('image layer service with overlapping requests', () => {
   const frame: ScanFrame = { crs: crs(32612), sourceOrigin: [500000, 4100000, 100], layerOffset: [0, 0, 0], upAxis: 'z', sceneMinZ: 0, sceneMaxZ: 10 };
-  type FakeOverlay = { show: ReturnType<typeof vi.fn>; setVisible: ReturnType<typeof vi.fn>; setOpacity: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
+  type FakeOverlay = { show: ReturnType<typeof vi.fn>; setVisible: ReturnType<typeof vi.fn>; setOpacity: ReturnType<typeof vi.fn>; setDrawOrder: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
   let overlays: FakeOverlay[];
   let slot: unknown[];
   let loads: Array<() => void>;
-  const service = () =>
+  let toasts: string[];
+  const service = (totalPixels?: number) =>
     createImageLayerService({
+      ...(totalPixels === undefined ? {} : { totalPixels }),
       overlayHost: () => ({ add: () => undefined, remove: () => undefined, requestFrame: () => undefined }) as never,
       loadOverlay: () =>
         new Promise((resolve) => {
           loads.push(() =>
             resolve({
               ImageLayerOverlay: function () {
-                const o = { show: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), dispose: vi.fn() };
+                const o = { show: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), setDrawOrder: vi.fn(), dispose: vi.fn() };
                 overlays.push(o);
                 return o;
               } as never,
             }),
           );
         }),
+      loadReproject: () => import('../src/app/imageReproject'),
       scanFrame: () => frame,
-      slot: () => ({ append: (el: unknown) => slot.push(el) }) as never,
+      // Appending a row already in the slot moves it to the end, as in the DOM.
+      slot: () => ({ append: (el: unknown) => { if (slot.includes(el)) slot.splice(slot.indexOf(el), 1); slot.push(el); } }) as never,
       frameBox: () => undefined,
-      toast: () => undefined,
+      toast: (m) => toasts.push(m),
     });
   const settle = async (): Promise<void> => {
     for (let i = 0; i < 50; i++) await new Promise((r) => setTimeout(r, 0));
@@ -177,18 +182,31 @@ describe('image layer service with overlapping requests', () => {
     overlays = [];
     slot = [];
     loads = [];
+    toasts = [];
   });
-
-  it('keeps only the later of two overlapping opens', async () => {
-    const s = service();
-    const a = s.open(tinyGeoTiff(32612) as File);
-    const b = s.open(tinyGeoTiff(32612) as File);
+  const openNow = async (s: ReturnType<typeof service>, f: Blob, opacity?: number): Promise<void> => {
+    const p = s.open(f as File, opacity);
     await settle();
-    for (const go of loads) go();
-    await Promise.all([a, b]);
-    expect(slot).toHaveLength(1);
-    expect(rows.filter((r) => !r.removed)).toHaveLength(1);
-    expect(live()).toHaveLength(1);
+    for (const go of loads.splice(0)) go();
+    await p;
+  };
+
+  it('keeps both of two overlapping opens, drawn in the order they were opened', async () => {
+    const s = service();
+    const a = s.open(tinyGeoTiff(32612) as File, 0.3);
+    const b = s.open(tinyGeoTiff(32612) as File, 0.7);
+    await settle();
+    // The second open finishes first; the first opened is still drawn under it.
+    loads[1]!();
+    await b;
+    loads[0]!();
+    await a;
+    expect(s.current().map((l) => l.opacity)).toEqual([0.3, 0.7]);
+    expect(rows.filter((r) => !r.removed)).toHaveLength(2);
+    expect(live()).toHaveLength(2);
+    const [second, first] = overlays;
+    expect(first!.setDrawOrder).toHaveBeenLastCalledWith(0);
+    expect(second!.setDrawOrder).toHaveBeenLastCalledWith(1);
     s.remove();
     expect(live()).toHaveLength(0);
     expect(rows.filter((r) => !r.removed)).toHaveLength(0);
@@ -204,17 +222,17 @@ describe('image layer service with overlapping requests', () => {
     expect(rows.filter((r) => !r.removed)).toHaveLength(0);
     expect(slot).toHaveLength(0);
     expect(live()).toHaveLength(0);
-    expect(s.current()).toBeNull();
+    expect(s.current()).toEqual([]);
   });
 
-  it('does not show the preview of a file superseded by a later open', async () => {
+  it('previews an image it cannot place while another open draws its own', async () => {
     const s = service();
-    const a = s.open(tinyGeoTiff(32613) as File);
+    const a = s.open(tinyGeoTiff(26712) as File);
     const b = s.open(tinyGeoTiff(32612) as File);
     await settle();
     for (const go of loads) go();
     await Promise.all([a, b]);
-    expect(previews).toHaveLength(0);
+    expect(previews).toHaveLength(1);
     expect(slot).toHaveLength(1);
     expect(rows.filter((r) => !r.removed)).toHaveLength(1);
     expect(live()).toHaveLength(1);
@@ -235,7 +253,7 @@ describe('image layer service with overlapping requests', () => {
     expect(live()).toHaveLength(1);
   });
 
-  it('keeps the shown layer when a superseded open is followed by one that fails', async () => {
+  it('keeps the shown layers when a further open fails', async () => {
     const s = service();
     const x = s.open(tinyGeoTiff(32612) as File);
     await settle();
@@ -247,8 +265,67 @@ describe('image layer service with overlapping requests', () => {
     await b;
     for (const go of loads.splice(0)) go();
     await a;
-    expect(rows.filter((r) => !r.removed)).toHaveLength(1);
+    expect(rows.filter((r) => !r.removed)).toHaveLength(2);
     expect(rows[0]!.removed).toBe(false);
-    expect(live()).toHaveLength(1);
+    expect(live()).toHaveLength(2);
+  });
+
+  it('lists the rows top first, says which is on top, and restacks after a Remove', async () => {
+    const s = service();
+    await openNow(s, tinyGeoTiff(32612));
+    expect(rows[0]!.position).toEqual([1, 1]);
+    await openNow(s, tinyGeoTiff(32612));
+    await openNow(s, tinyGeoTiff(32612));
+    // rows[2] is the last opened: listed first and drawn on top.
+    expect((slot as Array<{ row: number }>).map((e) => e.row)).toEqual([2, 1, 0]);
+    expect(rows.map((r) => r.position)).toEqual([[3, 3], [2, 3], [1, 3]]);
+    expect(overlays.map((o) => o.setDrawOrder.mock.calls.at(-1)![0])).toEqual([0, 1, 2]);
+    rows[1]!.opts.onRemove!();
+    expect(overlays[1]!.dispose).toHaveBeenCalledTimes(1);
+    expect(live()).toHaveLength(2);
+    expect([rows[0]!.position, rows[2]!.position]).toEqual([[2, 2], [1, 2]]);
+    expect(overlays[2]!.setDrawOrder).toHaveBeenLastCalledWith(1);
+  });
+
+  it('shows, hides and sets opacity on each layer from its own row', async () => {
+    const s = service();
+    await openNow(s, tinyGeoTiff(32612));
+    await openNow(s, tinyGeoTiff(32612));
+    rows[0]!.opts.onVisible!(false);
+    rows[1]!.opts.onOpacity!(0.25);
+    expect(overlays[0]!.setVisible).toHaveBeenLastCalledWith(false);
+    expect(overlays[1]!.setVisible).toHaveBeenLastCalledWith(true);
+    expect(overlays[1]!.setOpacity).toHaveBeenLastCalledWith(0.25);
+    expect(overlays[0]!.setOpacity).not.toHaveBeenCalled();
+    expect(s.current().map((l) => l.opacity)).toEqual([1, 0.25]);
+  });
+
+  it('refuses a fifth image layer with the reason, counting opens still loading', async () => {
+    const s = service();
+    for (let i = 0; i < 3; i++) await openNow(s, tinyGeoTiff(32612));
+    const fourth = s.open(tinyGeoTiff(32612) as File);
+    await s.open(tinyGeoTiff(32612) as File);
+    expect(toasts).toEqual(['ortho.tif is not opened: at most 4 image layers are shown at once. Remove one to open another.']);
+    await settle();
+    for (const go of loads.splice(0)) go();
+    await fourth;
+    expect(live()).toHaveLength(4);
+    rows[0]!.opts.onRemove!();
+    await openNow(s, tinyGeoTiff(32612));
+    expect(live()).toHaveLength(4);
+    expect(toasts).toHaveLength(1);
+  });
+
+  it('refuses an image that would take the layers over the pixel budget, and opens it after a Remove', async () => {
+    const s = service(10);
+    await openNow(s, tinyGeoTiff(32612));
+    await openNow(s, tinyGeoTiff(32612));
+    await openNow(s, tinyGeoTiff(32612));
+    expect(live()).toHaveLength(2);
+    expect(toasts).toEqual(['ortho.tif is not opened: the image layers would hold 12 pixels, over the 10 kept for images. Remove a layer to open it.']);
+    rows[0]!.opts.onRemove!();
+    await openNow(s, tinyGeoTiff(32612));
+    expect(live()).toHaveLength(2);
+    expect(toasts).toHaveLength(1);
   });
 });

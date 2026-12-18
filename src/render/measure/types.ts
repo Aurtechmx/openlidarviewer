@@ -337,8 +337,8 @@ export interface VolumeRecord {
 /**
  * The input a lasso volume read. `source` is every point the lasso and the
  * visibility filters selected; `excluded` those left out as Withheld, or
- * `'unknown'` when a contributing source carried no flags (a voxel-reduced
- * cloud, a decode without point semantics); `analysed` what the estimators
+ * `'unknown'` when a contributing source carried no flags (a decode without
+ * point semantics, a format with none); `analysed` what the estimators
  * integrated after the occlusion test.
  */
 export interface VolumeWithheldCounts {
@@ -348,12 +348,19 @@ export interface VolumeWithheldCounts {
   /** Points left out as ASPRS noise (classes 7, 18). Absent when none were. */
   readonly noiseExcluded?: number;
   /**
-   * Set when a contributing source was a voxel reduction, whose centroid
-   * labels cannot say which points were noise or Withheld. Neither exclusion
-   * could be applied to that source, so `excluded` reads `'unknown'` and
-   * `noiseExcluded`, when present, counts the other sources only.
+   * Set on a record saved by an earlier build whose walk read voxel centroids
+   * without their labels: neither exclusion was applied to that source, so
+   * `excluded` reads `'unknown'` and `noiseExcluded`, when present, counts the
+   * other sources only.
    */
   readonly exclusionUnavailable?: 'reduced-sample';
+  /**
+   * Set when a contributing source was a voxel reduction whose noise and
+   * Withheld points were kept in centroids of their own, so both exclusions
+   * were applied to it. A restored voxel record without it is read as
+   * `exclusionUnavailable`.
+   */
+  readonly centroidGroups?: true;
   /** How the reduced sources were reduced; absent when every source was whole. */
   readonly reduction?: VolumeSourceReduction;
 }

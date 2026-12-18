@@ -1,0 +1,27 @@
+# Gitleaks configuration. The default rules apply. Each allowlist below names a
+# value or pattern in this repository that a rule matches and that is not a
+# credential; nothing else is excluded.
+title = "OpenLiDARViewer"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Point-record layout names in the intake corpus, such as f32-xyz-rgb-s16-be-h17"
+condition = "AND"
+paths = ['''^validation/intake-corpus/''']
+regexes = ['''^[fi](?:32|64)[a-z]?(?:-[a-z0-9]+)+$''']
+
+[[allowlists]]
+description = "A method label, a test file name and a code comment matched by the generic key rule"
+regexes = [
+  '''^kirpich-0\.5-45ha-3-10pct$''',
+  '''^evlr-crs-utm15\.las$''',
+  '''^child/parent$''',
+]
+
+[[allowlists]]
+description = "Counting-sequence token inputs of the credential-shape test"
+condition = "AND"
+paths = ['''^tests/hygienePatterns\.test\.ts$''']
+regexes = ['''^ghp_[0-9]{36}$''', '''^sk-(?:abcdef0123456789)+abcdef01$''']

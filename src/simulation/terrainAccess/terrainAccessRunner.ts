@@ -41,20 +41,20 @@
 
 import type { AboveGroundSurface, HorizontalScale, InterpolatedPolicy } from './dtmTerrainAccessGrid';
 import {
-  buildTraversabilityMap,
-  closedAreaBetween,
+  buildTraversabilityMapSteps,
+  closedAreaBetweenSteps,
   whyNotEligible,
   type CostWeights,
   type NodeEligibility,
   type TerrainAccessFeatures,
   type TraversabilityMapCell,
 } from './traversabilityCost';
-import { prepareTerrainAccessRun, type TerrainAccessPrepared } from './terrainAccessPrepare';
+import { prepareTerrainAccessRunSteps, type TerrainAccessPrepared } from './terrainAccessPrepare';
 import {
   TERRAIN_ACCESS_METHODS, TERRAIN_ACCESS_MODEL, terrainAccessPreparationDigest,
 } from './terrainAccessInputDigest';
 import type { TerrainAccessPreview } from './terrainAccessPreview';
-import { aStarTerrain, type AStarOutcome } from './aStarTerrain';
+import { aStarTerrainSteps, type AStarOutcome } from './aStarTerrain';
 import { computeRouteDiagnostics, type RouteDiagnostics } from './routeDiagnostics';
 import { terrainAccessResultDigest } from './terrainAccessDigest';
 import {
@@ -68,6 +68,7 @@ import {
 } from './terrainAccessTypes';
 import type { SimulationCoverage, SimulationInputBasis } from '../simulationInputBasis';
 import type { DtmGrid } from '../../terrain/ground/cellConfidence';
+import { runSteps, type Steps } from '../simulationSteps';
 
 /** Why a run could not happen (§30). */
 export type TerrainAccessRefusalCode =
@@ -318,8 +319,11 @@ function reusablePreview(
  * parameters), its grid, features, eligibility and map are used rather than
  * built again; they are the same values a fresh preparation would build.
  * Otherwise it is ignored.
+ *
+ * Runs in bounded steps (`simulationSteps.ts`); {@link runTerrainAccess}
+ * runs them all at once.
  */
-export function runTerrainAccess(
+export function* runTerrainAccessSteps(
   dtm: DtmGrid | null,
   scale: HorizontalScale,
   profile: TerrainAccessProfile,
@@ -328,18 +332,19 @@ export function runTerrainAccess(
   params: TerrainAccessParams,
   identity: TerrainAccessRunIdentity,
   preview: TerrainAccessPreview | null = null,
-): TerrainAccessResult | TerrainAccessRefusal {
+): Steps<TerrainAccessResult | TerrainAccessRefusal> {
   const reused = reusablePreview(preview, dtm, scale, profile, params);
-  const prepared = reused ?? prepareTerrainAccessRun(dtm, scale, profile, params);
+  yield;
+  const prepared = reused ?? (yield* prepareTerrainAccessRunSteps(dtm, scale, profile, params));
   if (!prepared.ok) return prepared;
   const { grid, features, eligibility, basis, gridWarnings, weights } = prepared;
 
-  const search = aStarTerrain(grid, features, eligibility, profile, startIndex, endIndex, weights);
+  const search = yield* aStarTerrainSteps(grid, features, eligibility, profile, startIndex, endIndex, weights);
 
   if (search.outcome !== 'FOUND') {
     let reason: string;
     if (search.outcome === 'NO_ROUTE') {
-      const closed = closedAreaSentence(closedAreaBetween(grid, features, eligibility, profile, startIndex, endIndex));
+      const closed = closedAreaSentence(yield* closedAreaBetweenSteps(grid, features, eligibility, profile, startIndex, endIndex));
       reason = 'No eligible path connects the start and end cells under the declared mobility profile.'
         + (closed ? ` ${closed}` : '');
     } else {
@@ -370,7 +375,7 @@ export function runTerrainAccess(
   }
   let gapBlockedCells = 0;
   for (const r of eligibility.reason) if (r === 'derivative-support' || r === 'obstruction-unknown') gapBlockedCells++;
-  const map = reused?.map ?? buildTraversabilityMap(grid, features, eligibility, profile, weights);
+  const map = reused?.map ?? (yield* buildTraversabilityMapSteps(grid, features, eligibility, profile, weights));
   const resultDigest = terrainAccessResultDigest(grid.cols, grid.rows, eligibility.blocked, search.path, search.cost);
 
   const limitations = [
@@ -381,6 +386,8 @@ export function runTerrainAccess(
     ...Object.values(constraintEstimates),
   ];
 
+  // The record reads the input digests when it is sealed.
+  yield;
   const record = sealRunRecord({
     schemaVersion: 2,
     id: identity.id,
@@ -462,6 +469,11 @@ export function runTerrainAccess(
     limitations,
     record,
   };
+}
+
+/** {@link runTerrainAccessSteps} run to the end at once. */
+export function runTerrainAccess(...args: Parameters<typeof runTerrainAccessSteps>): TerrainAccessResult | TerrainAccessRefusal {
+  return runSteps(runTerrainAccessSteps(...args));
 }
 
 /**

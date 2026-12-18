@@ -51,6 +51,7 @@ import {
   type TerrainAccessGrid,
   type TerrainAccessProfile,
 } from './terrainAccessTypes';
+import { rowsPerSlice, runSteps, SLICE_CELLS, type Steps } from '../simulationSteps';
 
 /** The 3×3 (1-cell-radius) window Horn slope, VRM and the local relief
  * all share by default in this module, so "local" means one neighbourhood
@@ -139,10 +140,15 @@ export function derivativeSupportCause(z: Float32Array, mask: Uint8Array, cols: 
 }
 
 /** Build every terrain feature the cost model reads, once, from the grid. */
-export function prepareTerrainAccessFeatures(
+export function prepareTerrainAccessFeatures(grid: TerrainAccessGrid, profile: TerrainAccessProfile): TerrainAccessFeatures {
+  return runSteps(prepareTerrainAccessFeaturesSteps(grid, profile));
+}
+
+/** {@link prepareTerrainAccessFeatures} in steps, one pause after each feature. */
+export function* prepareTerrainAccessFeaturesSteps(
   grid: TerrainAccessGrid,
   profile: TerrainAccessProfile,
-): TerrainAccessFeatures {
+): Steps<TerrainAccessFeatures> {
   // `hornSlopeAspect` has no `valid` mask of its own: it takes a non-finite
   // `z[i]` as its own "no data" signal. `grid.z` is contractually NaN at an
   // invalid cell (see `dtmTerrainAccessGrid.ts`), but this masks defensively
@@ -153,13 +159,18 @@ export function prepareTerrainAccessFeatures(
   const maskedZ = new Float32Array(grid.z.length);
   for (let i = 0; i < maskedZ.length; i++) maskedZ[i] = grid.valid[i] === 0 ? Number.NaN : grid.z[i];
   const { slope, aspect } = hornSlopeAspect(maskedZ, grid.cols, grid.rows, grid.cellMetresX, grid.cellMetresY);
+  yield;
   const gradient = gradientField({ slope, aspect });
+  yield;
   const vrmResult = computeVRM(slope, aspect, grid.cols, grid.rows, {
     windowCells: LOCAL_WINDOW_CELLS,
     valid: grid.valid,
   });
+  yield;
   const localStep = computeLocalStep(grid, (LOCAL_WINDOW_CELLS - 1) / 2);
+  yield;
   const orthogonalSteps = computeOrthogonalSteps(grid, gradient);
+  yield;
   const obstruction = classifyObstruction(grid, profile.obstacleHeightThreshold);
   const derivativeSynthesised = synthesisedNeighbourMask(maskedZ, grid.cols, grid.rows);
   const supportCause = derivativeSupportCause(maskedZ, derivativeSynthesised, grid.cols, grid.rows);
@@ -495,39 +506,51 @@ export interface TraversabilityMapCell {
  * neighbours' constraints) reads as `'blocked'`: nothing can actually move
  * through it, however clear the cell itself is.
  */
-export function buildTraversabilityMap(
+export function buildTraversabilityMap(...args: Parameters<typeof buildTraversabilityMapSteps>): TraversabilityMapCell[] {
+  return runSteps(buildTraversabilityMapSteps(...args));
+}
+
+/** {@link buildTraversabilityMap} in bounded steps, one band of rows each. */
+export function* buildTraversabilityMapSteps(
   grid: TerrainAccessGrid,
   features: TerrainAccessFeatures,
   eligibility: NodeEligibility,
   profile: TerrainAccessProfile,
   weights: CostWeights = DEFAULT_COST_WEIGHTS,
-): TraversabilityMapCell[] {
+): Steps<TraversabilityMapCell[]> {
   const n = grid.cols * grid.rows;
   const out: TraversabilityMapCell[] = new Array(n);
-  for (let row = 0; row < grid.rows; row++) {
-    for (let col = 0; col < grid.cols; col++) {
-      const i = row * grid.cols + col;
-      if (grid.valid[i] === 0) { out[i] = { state: 'unknown', bestMultiplier: null }; continue; }
-      if (eligibility.blocked[i] === 1) { out[i] = { state: 'blocked', bestMultiplier: null }; continue; }
+  const mapRows = (from: number, to: number): void => {
+    for (let row = from; row < to; row++) {
+      for (let col = 0; col < grid.cols; col++) {
+        const i = row * grid.cols + col;
+        if (grid.valid[i] === 0) { out[i] = { state: 'unknown', bestMultiplier: null }; continue; }
+        if (eligibility.blocked[i] === 1) { out[i] = { state: 'blocked', bestMultiplier: null }; continue; }
 
-      let best = Number.POSITIVE_INFINITY;
-      for (const [dx, dy] of TERRAIN_ACCESS_NEIGHBOURS) {
-        if (!transitionAllowed(grid, eligibility, profile, i, dx, dy)) continue;
-        const j = (row + dy) * grid.cols + col + dx;
-        const cost = edgeCost(grid, features, profile, i, j, dx, dy, weights);
-        if (cost == null) continue;
-        const distance = Math.hypot(dx * grid.cellMetresX, dy * grid.cellMetresY);
-        const multiplier = distance > 0 ? cost / distance - 1 : 0;
-        if (multiplier < best) best = multiplier;
+        let best = Number.POSITIVE_INFINITY;
+        for (const [dx, dy] of TERRAIN_ACCESS_NEIGHBOURS) {
+          if (!transitionAllowed(grid, eligibility, profile, i, dx, dy)) continue;
+          const j = (row + dy) * grid.cols + col + dx;
+          const cost = edgeCost(grid, features, profile, i, j, dx, dy, weights);
+          if (cost == null) continue;
+          const distance = Math.hypot(dx * grid.cellMetresX, dy * grid.cellMetresY);
+          const multiplier = distance > 0 ? cost / distance - 1 : 0;
+          if (multiplier < best) best = multiplier;
+        }
+
+        if (!Number.isFinite(best)) { out[i] = { state: 'blocked', bestMultiplier: null }; continue; }
+        let state: MapCellState;
+        if (best <= MAP_COST_BUCKETS.low) state = 'low-cost';
+        else if (best <= MAP_COST_BUCKETS.moderate) state = 'moderate-cost';
+        else state = 'high-cost';
+        out[i] = { state, bestMultiplier: best };
       }
-
-      if (!Number.isFinite(best)) { out[i] = { state: 'blocked', bestMultiplier: null }; continue; }
-      let state: MapCellState;
-      if (best <= MAP_COST_BUCKETS.low) state = 'low-cost';
-      else if (best <= MAP_COST_BUCKETS.moderate) state = 'moderate-cost';
-      else state = 'high-cost';
-      out[i] = { state, bestMultiplier: best };
     }
+  };
+  const band = rowsPerSlice(grid.cols);
+  for (let row = 0; row < grid.rows; row += band) {
+    mapRows(row, Math.min(grid.rows, row + band));
+    yield;
   }
   return out;
 }
@@ -559,14 +582,19 @@ export interface ClosedArea {
  * of it is closed. Null when the two endpoints are in fact connected, or
  * either is not an eligible cell.
  */
-export function closedAreaBetween(
+export function closedAreaBetween(...args: Parameters<typeof closedAreaBetweenSteps>): ClosedArea | null {
+  return runSteps(closedAreaBetweenSteps(...args));
+}
+
+/** {@link closedAreaBetween} in bounded steps: one pause per {@link SLICE_CELLS} cells grown. */
+export function* closedAreaBetweenSteps(
   grid: TerrainAccessGrid,
   features: TerrainAccessFeatures,
   eligibility: NodeEligibility,
   profile: TerrainAccessProfile,
   startIndex: number,
   endIndex: number,
-): ClosedArea | null {
+): Steps<ClosedArea | null> {
   const { cols, rows } = grid;
   const n = cols * rows;
   const ok = (i: number): boolean => Number.isInteger(i) && i >= 0 && i < n && eligibility.blocked[i] === 0;
@@ -581,24 +609,31 @@ export function closedAreaBetween(
     && !evaluateEdge(grid, features, profile, i, j, dx, dy).blocked;
 
   let done = -1;
-  while (done < 0) {
-    for (let k = 0; k < 2 && done < 0; k++) {
-      if (heads[k] >= queues[k].length) { done = k; break; }
-      const i = queues[k][heads[k]++];
-      const row = Math.floor(i / cols);
-      const col = i - row * cols;
-      for (const [dx, dy] of TERRAIN_ACCESS_NEIGHBOURS) {
-        const c = col + dx;
-        const r = row + dy;
-        if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
-        const j = r * cols + c;
-        if (label[j] === k + 1) continue;
-        if (!opens(i, dx, dy, j)) continue;
-        if (label[j] !== 0) return null; // the other area: the two are connected
-        label[j] = k + 1;
-        queues[k].push(j);
+  const growSlice = (): boolean => {
+    for (let left = SLICE_CELLS; left > 0 && done < 0; left--) {
+      for (let k = 0; k < 2 && done < 0; k++) {
+        if (heads[k] >= queues[k].length) { done = k; break; }
+        const i = queues[k][heads[k]++];
+        const row = Math.floor(i / cols);
+        const col = i - row * cols;
+        for (const [dx, dy] of TERRAIN_ACCESS_NEIGHBOURS) {
+          const c = col + dx;
+          const r = row + dy;
+          if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+          const j = r * cols + c;
+          if (label[j] === k + 1) continue;
+          if (!opens(i, dx, dy, j)) continue;
+          if (label[j] !== 0) return true; // the other area: the two are connected
+          label[j] = k + 1;
+          queues[k].push(j);
+        }
       }
     }
+    return false;
+  };
+  while (done < 0) {
+    if (growSlice()) return null;
+    yield;
   }
 
   const mine = done + 1;

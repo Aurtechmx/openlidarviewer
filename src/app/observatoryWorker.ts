@@ -5,7 +5,7 @@
  * every room scenario, so it no longer runs inside a UI task.
  *
  * Contract:
- *   in  { jobId, pointBuffer: ArrayBuffer, sourceOrigin, bounds, acquisitionStations, options }
+ *   in  { jobId, pointBuffer: ArrayBuffer, sourceOrigin, bounds, acquisitionStations, organizedRange, options }
  *   out { jobId, ok: true, outcome } | { jobId, ok: false, error }
  *
  * The pipeline is pure and DOM-free (OB-INT-01), so it imports cleanly here,
@@ -15,6 +15,7 @@
  */
 import { runObservatoryOverCloud, type ObservatoryRunOptions } from './observatoryFromCloud';
 import type { AcquisitionStationSet } from '../model/AcquisitionStations';
+import type { OrganizedRangeSet } from '../model/OrganizedRange';
 
 type Vec3 = readonly [number, number, number];
 
@@ -25,6 +26,8 @@ export interface ObservatoryWorkerRequest {
   readonly sourceOrigin: Vec3;
   readonly bounds: { readonly min: Vec3; readonly max: Vec3 };
   readonly acquisitionStations?: AcquisitionStationSet;
+  /** The acquisition grid, cloned, for no-return evidence. */
+  readonly organizedRange?: OrganizedRangeSet;
   readonly options: ObservatoryRunOptions;
 }
 
@@ -40,6 +43,7 @@ ctx.onmessage = (event: MessageEvent<ObservatoryWorkerRequest>): void => {
       positions: new Float32Array(msg.pointBuffer),
       sourceOrigin: msg.sourceOrigin,
       acquisitionStations: msg.acquisitionStations,
+      ...(msg.organizedRange ? { organizedRange: msg.organizedRange } : {}),
       bounds: () => msg.bounds,
     }, msg.options);
     ctx.postMessage({ jobId: msg.jobId, ok: true, outcome });

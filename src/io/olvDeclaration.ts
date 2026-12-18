@@ -43,7 +43,7 @@
  *
  * Pure: no DOM, no I/O.
  */
-import type { ClassState } from '../model/PointCloud';
+import type { ClassMark, ClassState } from '../model/PointCloud';
 import { CLASS_ORIGIN_UNKNOWN_NOTE } from '../export/clearedClassNote';
 import { recordFields, selectionFromRecord, selectionRecordFields, type InheritedSelection } from './olvSelection';
 
@@ -60,6 +60,20 @@ export interface OlvClassOrigin {
   readonly edited?: boolean;
   /** Source codes of unknown origin (`class-origin=unknown`); state is `source`. */
   readonly originUnknown?: boolean;
+}
+
+/**
+ * The {@link ClassMark} codes of a declared origin carry, as a whole-file load
+ * and a streamed crop of the same file mark them.
+ */
+export function classMarkOf(o: OlvClassOrigin): ClassMark {
+  return {
+    state: o.state, frame: 0,
+    ...(o.method ? { method: o.method } : {}),
+    ...(o.filled ? { filled: true } : {}),
+    ...(o.edited ? { edited: true } : {}),
+    ...(o.state === 'source' && o.originUnknown ? { originUnknown: true } : {}),
+  };
 }
 
 export interface OlvDeclaration {
