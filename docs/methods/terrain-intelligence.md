@@ -287,13 +287,14 @@ out (sample, drawn area, truncated file) is listed on the user page under
 
 ## What confidence means (and what it does not)
 
-The per-cell confidence is calibrated against measured error, not
-asserted. Hold-out cross-validation (`validate/holdoutRmse.ts`) withholds a
-share of ground returns and measures the vertical residual at those
-withheld points. `validate/calibrateConfidence.ts` then fits a monotonic map
-from the heuristic confidence to that measured reliability and recalibrates
-the reported figure, so a cell's percentage reflects the probability that
-its elevation is within the measured vertical tolerance. An NVA/VVA-style
+The per-cell confidence is fitted to measured error in the scan. Hold-out
+cross-validation (`validate/holdoutRmse.ts`) withholds a share of ground
+returns and measures the vertical residual at those withheld points.
+`validate/calibrateConfidence.ts` then fits a monotonic map from the
+heuristic confidence to that measured reliability. On measured cells the
+percentage is the fitted share of held-out points within the vertical
+tolerance; on interpolated cells it is a model-based support score that is
+not checked against measured error. An NVA/VVA-style
 vertical statistic (1.96 x RMSEz on the internal hold-out, not ASPRS
 checkpoints) is reported via
 `validate/verticalAccuracy.ts`.
@@ -321,8 +322,8 @@ On its held-out synthetic scenes the interval held the true share in 350 of
 one scan cannot show, so the interval is narrower than nominal there. The
 hold-out RMSE itself is unchanged.
 
-Confidence does not mean survey certification. It is a calibrated
-data-quality estimate from the returns the analyser walked. It does not stand
+Confidence does not mean survey certification. It is a data-quality
+estimate fitted to the returns the analyser walked. It does not stand
 in for a licensed surveyor, a ground-control network, datum validation or
 regulatory acceptance, all of which are out of scope. Treat terrain products
 as preview unless you have independently validated them against survey-grade
