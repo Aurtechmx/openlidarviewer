@@ -124,12 +124,17 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     h.overBudget = false;
     const scan = deps.scanFrame();
     const p = placeImage(h.image.transform, h.image.width, h.image.height, h.info.crs, scan);
+    const r = h.reprojected;
+    // A copy for any CRS other than the one drawn is dropped, so its pixels count no more.
+    h.reprojected = null;
     if (p.ok) return draw(h, h.image, p, null);
     if (!p.crsDiffers || !h.info.crs || !scan) return hide(h, p.reason);
     const plan = planImageReprojection(h.info.crs, scan.crs);
     if (!plan.ok) return hide(h, plan.reason);
-    const r = h.reprojected;
-    if (r?.to === plan.to) return draw(h, r.image, placeAffine(r.image.transform, r.image.width, r.image.height, scan), r.note);
+    if (r?.to === plan.to) {
+      h.reprojected = r;
+      return draw(h, r.image, placeAffine(r.image.transform, r.image.width, r.image.height, scan), r.note);
+    }
     const source = h.image.width * h.image.height;
     if (source > REPROJECT_SOURCE_MAX_PIXELS) {
       return hide(h, `The image is not reprojected to EPSG:${plan.to}: it holds ${px(source)} pixels, over the ${px(REPROJECT_SOURCE_MAX_PIXELS)} that are reprojected. Remove it and open it again to draw it reprojected.`);
@@ -140,10 +145,9 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
       .then((out) => {
         if (!out || !current()) return;
         if (!out.ok) return hide(h, out.reason);
-        // The copy for the old CRS is dropped; the new one is counted.
+        // The new copy is counted.
         const held = layers.reduce((n, x) => n + (x === h ? 0 : heldPixels(x.image, x.reprojected)), 0) + reserved + heldPixels(h.image, out);
         if (held > budget()) {
-          h.reprojected = null;
           hide(h, `The image is not drawn: reprojected to EPSG:${plan.to}, the image layers would hold ${px(held)} pixels, over the ${px(budget())} kept for images. Remove a layer to draw it.`);
           h.overBudget = true;
           return;

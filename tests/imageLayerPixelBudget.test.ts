@@ -2,7 +2,7 @@
  * imageLayerPixelBudget.test.ts: the pixel budget for image layers holds when
  * a layer is reprojected again for a new scan CRS, a layer decoded larger than
  * the reprojection source cap is not reprojected, and two opens in progress
- * cannot both pass the budget.
+ * cannot both pass the budget. A copy the scan no longer uses is dropped.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ScanFrame } from '../src/app/imageLayerPlacement';
@@ -124,6 +124,33 @@ describe('image layer pixel budget', () => {
     await Promise.all([s.open(new File([], 'a.tif')), s.open(new File([], 'b.tif'))]);
     expect(s.current().map((l) => l.file.name)).toEqual(['a.tif']);
     expect(toasts).toEqual(['b.tif is not opened: the image layers would hold 16,000 pixels, over the 12,000 kept for images. Remove a layer to open it.']);
+  });
+
+  it('drops the reprojected copy when the scan returns to the image CRS, so its pixels count no more', async () => {
+    // The copy's size, read from the refusal when only the source fits.
+    const probe = service(8_000);
+    await probe.open(new File([], 'p.tif'));
+    frame = { ...frame, crs: crs(32611) };
+    probe.replace();
+    await settle();
+    const copy = Number(rows[0]!.state!.reason!.match(/hold ([\d,]+) pixels/)![1]!.replace(/,/g, '')) - 8_000;
+    expect(copy).toBeGreaterThan(0);
+    probe.remove();
+    rows.length = 0;
+    frame = { ...frame, crs: crs(32612) };
+    // Room for two sources, or one source and its copy, never all three.
+    const s = service(Math.max(16_000, 8_000 + copy));
+    await s.open(new File([], 'a.tif'));
+    frame = { ...frame, crs: crs(32611) };
+    s.replace();
+    await settle();
+    expect(rows[0]!.state).toMatchObject({ placed: true, reason: null });
+    frame = { ...frame, crs: crs(32612) };
+    s.replace();
+    await settle();
+    await s.open(new File([], 'b.tif'));
+    expect(toasts).toEqual([]);
+    expect(s.current().map((l) => l.file.name)).toEqual(['a.tif', 'b.tif']);
   });
 
   it('releases the pixels held for an open that stops', async () => {
