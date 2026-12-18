@@ -99,6 +99,20 @@ describe('stable-ground check over a Keep-inside clip box', () => {
     expect(text).not.toContain(STABLE_GROUND_OFFSET_TEXT);
   });
 
+  test('the box reads the cells under it: a raised north half does not reach a south box, a raised east half does not reach a west box', () => {
+    const north: Surface = (x, y) => relief(x, y) + (y > 30 ? 0.5 : 0);
+    const east: Surface = (x, y) => relief(x, y) + (x > 30 ? 0.5 : 0);
+    for (const surf of [north, east]) {
+      const sg = run(epoch(lattice(relief)), epoch(lattice(surf)), STABLE).stableGround!;
+      expect(sg.status).toBe('figures');
+      if (sg.status !== 'figures') return;
+      expect(Math.abs(sg.medianM)).toBeLessThan(1e-3);
+    }
+    const sgNorth = run(epoch(lattice(relief)), epoch(lattice(north)), box(4, 34, 24, 46)).stableGround!;
+    expect(sgNorth.status).toBe('figures');
+    if (sgNorth.status === 'figures') expect(sgNorth.medianM).toBeCloseTo(0.5, 3);
+  });
+
   test('a box with too few supported cells gives "not enough supported cells", no figures', () => {
     const r = run(epoch(lattice(relief)), epoch(lattice((x, y) => relief(x, y) + 0.15)), box(10, 10, 13, 13));
     const sg = r.stableGround!;
