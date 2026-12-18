@@ -20,7 +20,7 @@ test('the empty state offers a Batch convert entry that opens the modal', async 
   await expect(dialog.locator('.olv-bc-title')).toHaveText('Batch convert');
 });
 
-test('format pills: LAS selectable, LAZ honestly disabled; convert gated until files added', async ({ page }) => {
+test('LAZ is opt-in for LAS outputs and Convert requires an input', async ({ page }) => {
   await page.goto('/');
   await page.locator('.olv-empty-formats-summary', { hasText: 'Compatible data' }).click();
   await page.locator('.olv-convert-chip').click();
@@ -28,10 +28,19 @@ test('format pills: LAS selectable, LAZ honestly disabled; convert gated until f
   const dialog = page.locator('.olv-bc-dialog');
   await expect(dialog).toBeVisible();
 
-  // LAZ is shown but disabled (no in-browser encoder) — honest, not hidden.
-  await expect(dialog.locator('.olv-bc-pill', { hasText: 'LAZ' })).toBeDisabled();
-  // LAS is the default active output.
-  await expect(dialog.locator('.olv-bc-pill.is-active', { hasText: 'LAS' })).toBeVisible();
+  const laz = dialog.getByRole('checkbox', { name: 'Write LAZ (.laz)', exact: true });
+  await expect(dialog.locator('.olv-bc-pill.is-active', { hasText: 'LAS 1.4' })).toBeVisible();
+  await expect(laz).toBeVisible();
+  await expect(laz).not.toBeChecked();
+  await laz.check();
+  await expect(laz).toBeChecked();
+  await expect(dialog.locator('.olv-bc-convert')).toBeDisabled();
+  await dialog.locator('.olv-bc-pill', { hasText: 'XYZ' }).click();
+  await expect(laz).toHaveCount(0);
+  await dialog.locator('.olv-bc-pill', { hasText: 'LAS 1.2' }).click();
+  await expect(laz).toBeVisible();
+  await laz.uncheck();
+  await expect(laz).not.toBeChecked();
 
   // With no files, Convert is disabled and the hint says why (prevention UX).
   await expect(dialog.locator('.olv-bc-convert')).toBeDisabled();
