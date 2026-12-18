@@ -9,13 +9,13 @@ import type { ScanFrame } from '../src/app/imageLayerPlacement';
 import { resolvedFromCrsInfo } from '../src/geo/CoordinateTypes';
 import type { CrsInfo } from '../src/io/crs';
 
-const rows: Array<{ state: { placed: boolean; reason: string | null; detail?: string } | null }> = [];
+const rows: Array<{ state: { placed: boolean; reason: string | null; detail?: string } | null; opts: { onRemove: () => void } }> = [];
 const previews: string[] = [];
 vi.mock('../src/ui/imageLayerRow', () => ({
-  buildImageLayerRow: () => {
-    const row = { state: null };
+  buildImageLayerRow: (opts: { onRemove: () => void }) => {
+    const row = { state: null, opts };
     rows.push(row);
-    return { element: { remove: () => undefined }, setState: (s: never) => (row.state = s) };
+    return { element: { remove: () => undefined }, setState: (s: never) => (row.state = s), setPosition: () => undefined };
   },
   openImagePreview: (_name: string, _img: unknown, reason: string) => previews.push(reason),
 }));
@@ -45,7 +45,7 @@ const settle = async (): Promise<void> => {
 
 describe('image layer service across CRSs', () => {
   let frame: ScanFrame;
-  let overlay: { show: ReturnType<typeof vi.fn>; setVisible: ReturnType<typeof vi.fn>; setOpacity: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
+  let overlay: { show: ReturnType<typeof vi.fn>; setVisible: ReturnType<typeof vi.fn>; setOpacity: ReturnType<typeof vi.fn>; setDrawOrder: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> };
   const service = () =>
     createImageLayerService({
       overlayHost: () => ({}) as never,
@@ -62,7 +62,7 @@ describe('image layer service across CRSs', () => {
     previews.length = 0;
     file.crs = info(4326, true);
     frame = { crs: crs(32612), sourceOrigin: [500000, 4094000, 0], layerOffset: [0, 0, 0], upAxis: 'z', sceneMinZ: 0, sceneMaxZ: 10 };
-    overlay = { show: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), dispose: vi.fn() };
+    overlay = { show: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), setDrawOrder: vi.fn(), dispose: vi.fn() };
   });
 
   it('draws a WGS 84 image reprojected onto a UTM scan, at its transformed place', async () => {
@@ -97,6 +97,45 @@ describe('image layer service across CRSs', () => {
     frame = { ...frame, crs: crs(26712) };
     s.replace();
     expect(rows[0]!.state!.reason).toMatch(/datum transformation between WGS84 and NAD27/);
+  });
+
+  it('reprojects each of two layers for a new scan CRS, and a removed one does not stop the other', async () => {
+    const made: Array<typeof overlay> = [];
+    const s = createImageLayerService({
+      overlayHost: () => ({}) as never,
+      loadOverlay: async () => ({
+        ImageLayerOverlay: function () {
+          const o = { show: vi.fn(), setVisible: vi.fn(), setOpacity: vi.fn(), setDrawOrder: vi.fn(), dispose: vi.fn() };
+          made.push(o);
+          return o;
+        } as never,
+      }),
+      loadReproject: () => import(/* @vite-ignore */ reprojectModule),
+      scanFrame: () => frame,
+      slot: () => ({ append: () => undefined }) as never,
+      frameBox: () => undefined,
+      toast: () => undefined,
+    });
+    await s.open(new File([], 'a.tif'));
+    await s.open(new File([], 'b.tif'));
+    expect(made.map((o) => o.show.mock.calls.length)).toEqual([1, 1]);
+    frame = { ...frame, crs: crs(32611) };
+    s.replace();
+    expect(rows.map((r) => r.state!.placed)).toEqual([false, false]);
+    await settle();
+    expect(made.map((o) => o.show.mock.calls.length)).toEqual([2, 2]);
+    expect(rows.map((r) => r.state!.detail)).toEqual([expect.stringMatching(/to EPSG:32611/), expect.stringMatching(/to EPSG:32611/)]);
+    frame = { ...frame, crs: crs(32612) };
+    s.replace();
+    rows[0]!.opts.onRemove();
+    await settle();
+    expect(made[0]!.dispose).toHaveBeenCalledTimes(1);
+    expect(made[0]!.show).toHaveBeenCalledTimes(2);
+    expect(made[1]!.show).toHaveBeenCalledTimes(3);
+    expect(s.current().map((l) => l.file.name)).toEqual(['b.tif']);
+    frame = { ...frame, crs: crs(26712) };
+    s.replace();
+    expect(rows[1]!.state!.reason).toMatch(/WGS84 and NAD27/);
   });
 
   it('previews an image whose datum pair needs a shift OLV does not carry', async () => {

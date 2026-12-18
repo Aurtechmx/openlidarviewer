@@ -179,9 +179,11 @@ export function createReviewPanel(o: ReviewPanelOptions): ReviewPanel {
         actions,
       ]);
     }),
-    m.imageLayer
-      ? el('p', { className: 'olv-review-basis', text: `Image layer: ${m.imageLayer.name}, at ${Math.round(m.imageLayer.opacity * 100)} % opacity. It is drawn under the scan once a scan from the package is open.` })
-      : null,
+    m.imageLayers?.length === 1
+      ? el('p', { className: 'olv-review-basis', text: `Image layer: ${m.imageLayers[0]!.name}, at ${Math.round(m.imageLayers[0]!.opacity * 100)} % opacity. It is drawn under the scan once a scan from the package is open.` })
+      : m.imageLayers
+        ? el('p', { className: 'olv-review-basis', text: `Image layers, bottom to top: ${m.imageLayers.map((l) => `${l.name} at ${Math.round(l.opacity * 100)} % opacity`).join(', ')}. They are drawn under the scan once a scan from the package is open.` })
+        : null,
   );
 
   const restoreNote = el('p', { className: 'olv-review-basis' });

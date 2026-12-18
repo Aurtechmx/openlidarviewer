@@ -49,8 +49,8 @@ export interface AssembleInput {
   /** Each finding's linked measurement figure, by finding id. */
   readonly measurements?: ReadonlyMap<string, ReviewMeasurement>;
   readonly comparison?: { readonly section: ComparisonSection; readonly beforeSourceId: string; readonly afterSourceId: string };
-  /** The GeoTIFF image layer's file, read in full, and its opacity. */
-  readonly imageLayer?: { readonly name: string; readonly bytes: Uint8Array; readonly opacity: number };
+  /** The GeoTIFF image layers' files, read in full, and their opacity, bottom first. */
+  readonly imageLayers?: ReadonlyArray<{ readonly name: string; readonly bytes: Uint8Array; readonly opacity: number }>;
   readonly signal?: AbortSignal;
 }
 
@@ -137,15 +137,17 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
     }
   }
 
-  let imageLayer: { path: string; name: string; opacity: number } | undefined;
-  if (a.imageLayer) {
-    if (a.imageLayer.bytes.length > IMAGE_LAYER_PACKAGE_MAX_BYTES) {
-      notes.push(`The image layer ${a.imageLayer.name} is left out: it is over 512 MiB.`);
-    } else {
-      const path = `image/${attachmentSlug(a.imageLayer.name.replace(/\.tiff?$/i, ''))}.tif`;
-      files.push({ path, type: 'image', mediaType: 'image/tiff', bytes: a.imageLayer.bytes, name: a.imageLayer.name });
-      imageLayer = { path, name: a.imageLayer.name, opacity: Math.min(1, Math.max(0, a.imageLayer.opacity)) };
+  const imageLayers: Array<{ path: string; name: string; opacity: number }> = [];
+  for (const il of a.imageLayers ?? []) {
+    if (il.bytes.length > IMAGE_LAYER_PACKAGE_MAX_BYTES) {
+      notes.push(`The image layer ${il.name} is left out: it is over 512 MiB.`);
+      continue;
     }
+    const stem = `image/${attachmentSlug(il.name.replace(/\.tiff?$/i, ''))}`;
+    let path = `${stem}.tif`;
+    for (let n = 2; imageLayers.some((x) => x.path === path); n++) path = `${stem}-${n}.tif`;
+    files.push({ path, type: 'image', mediaType: 'image/tiff', bytes: il.bytes, name: il.name });
+    imageLayers.push({ path, name: il.name, opacity: Math.min(1, Math.max(0, il.opacity)) });
   }
 
   const scans: PackageScan[] = [];
@@ -184,7 +186,7 @@ export async function assembleReviewPackage(a: AssembleInput): Promise<Assembled
         return { ...f, ...(note ? { note } : {}), ...(measurement ? { measurement } : {}) };
       }),
       ...(comparison ? { comparison } : {}),
-      ...(imageLayer ? { imageLayer } : {}),
+      ...(imageLayers.length > 0 ? { imageLayers } : {}),
     },
     notes,
   };

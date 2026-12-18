@@ -5,7 +5,8 @@
  * `app/imageLayerPlacement.ts`), so a rotated image keeps its true footprint.
  * Transparent pixels stay transparent. It sits just below the scan and writes
  * no depth, so points draw over it in 3D and in Plan view, and it never takes
- * a pick: measuring and selecting still land on points and markers.
+ * a pick: measuring and selecting still land on points and markers. Several
+ * image layers draw in the order `setDrawOrder` gives, all under the scan.
  */
 import {
   BufferAttribute,
@@ -33,11 +34,15 @@ export interface ImageLayerContent {
   readonly z: number;
 }
 
+/** Every image layer draws before the scan's overlays (renderOrder 0 and up), the lowest first. */
+const drawOrderOf = (index: number): number => -2 + Math.min(Math.max(index, 0), 7) / 8;
+
 export class ImageLayerOverlay {
   private readonly host: SceneOverlayHost;
   private mesh: Mesh | null = null;
   private texture: DataTexture | null = null;
   private disposed = false;
+  private order = 0;
 
   constructor(host: SceneOverlayHost) {
     this.host = host;
@@ -70,7 +75,7 @@ export class ImageLayerOverlay {
     const material = new MeshBasicMaterial({ map: texture, transparent: true, opacity, side: DoubleSide, depthWrite: false });
     const mesh = new Mesh(geometry, material);
     mesh.name = 'olv-image-layer';
-    mesh.renderOrder = -1;
+    mesh.renderOrder = drawOrderOf(this.order);
     mesh.frustumCulled = false;
     mesh.raycast = () => undefined;
     mesh.position.set(cx, cy, content.z);
@@ -83,6 +88,14 @@ export class ImageLayerOverlay {
   setVisible(visible: boolean): void {
     if (!this.mesh || this.mesh.visible === visible) return;
     this.mesh.visible = visible;
+    this.host.requestFrame();
+  }
+
+  /** Position among the image layers, 0 at the bottom; a higher one draws over it. */
+  setDrawOrder(index: number): void {
+    this.order = index;
+    if (!this.mesh || this.mesh.renderOrder === drawOrderOf(index)) return;
+    this.mesh.renderOrder = drawOrderOf(index);
     this.host.requestFrame();
   }
 

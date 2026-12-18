@@ -101,14 +101,14 @@ async function sessionJson(extra: Record<string, unknown> = {}): Promise<string>
 }
 
 /** A package with one scan; `withScan` places the scan bytes inside it. */
-async function packageFile(o: { withScan?: boolean; sha?: boolean; image?: Uint8Array } = {}): Promise<File> {
+async function packageFile(o: { withScan?: boolean; sha?: boolean; image?: Uint8Array; images?: number } = {}): Promise<File> {
   const sha = o.sha === false ? null : await sha256OfBytes(scanBytes);
   const { input } = await assembleReviewPackage({
     title: 'East pier', project: {}, createdAt: '2026-12-14T12:00:00.000Z', generator: { app: 'OpenLiDARViewer', version: '0.7.3', commit: 'abc1234' },
     sessionJson: await sessionJson(), findings: [{ id: 'a1', choice: { kind: 'snapshot' } }],
     sources: [{ id: 'L1', name: 'pier.laz', sha256: sha, ...(sha ? {} : { sha256Note: 'not computed' }), file: new File([scanBytes], 'pier.laz') }],
     includeScans: o.withScan ?? false, report: null, overview: null, attachmentBlob: () => new Blob([photo]),
-    ...(o.image ? { imageLayer: { name: 'ortho.tif', bytes: o.image, opacity: 0.6 } } : {}),
+    ...(o.image ? { imageLayers: Array.from({ length: o.images ?? 1 }, (_, i) => ({ name: 'ortho.tif', bytes: o.image!, opacity: 0.6 - i / 10 })) } : {}),
   });
   const { blob } = await buildReviewPackage(input);
   return new File([blob], 'pier.olvreview');
@@ -237,10 +237,10 @@ describe('opening a review package', () => {
   it('draws the packaged image layer once a matching scan opens, at the author\'s opacity', async () => {
     const tif = new Uint8Array([0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 2, 3]);
     const shown: Array<{ name: string; size: number; opacity: number }> = [];
-    const r = recorder({ imageLayer: { held: async () => null, open: async (f, o) => { shown.push({ name: f.name, size: f.size, opacity: o }); } } });
+    const r = recorder({ imageLayer: { held: async () => [], open: async (f, o) => { shown.push({ name: f.name, size: f.size, opacity: o }); } } });
     await openReviewPackageFile(await packageFile({ image: tif }), r.shell);
     const p = lastPanel();
-    expect(p.opts.manifest.imageLayer).toEqual({ path: 'image/ortho.tif', name: 'ortho.tif', opacity: 0.6 });
+    expect(p.opts.manifest.imageLayers).toEqual([{ path: 'image/ortho.tif', name: 'ortho.tif', opacity: 0.6 }]);
     expect(shown).toEqual([]);
     p.opts.checkMyCopy('L1', new File([scanBytes], 'pier.laz'));
     await settle();
@@ -713,22 +713,36 @@ describe('making a review package', () => {
     expect(downloads[0]!.name).toBe('East-pier-spring.olvreview');
   });
 
-  it('offers the image layer shown now and packs it with its opacity when ticked', async () => {
+  it('draws every packaged image layer, bottom first, once a matching scan opens', async () => {
+    const tif = new Uint8Array([0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 2, 3]);
+    const shown: number[] = [];
+    const r = recorder({ imageLayer: { held: async () => [], open: async (_f, o) => { await new Promise((res) => setTimeout(res, o > 0.55 ? 5 : 0)); shown.push(o); } } });
+    await openReviewPackageFile(await packageFile({ image: tif, images: 2 }), r.shell);
+    lastPanel().opts.checkMyCopy('L1', new File([scanBytes], 'pier.laz'));
+    await settle();
+    await new Promise((res) => setTimeout(res, 20));
+    expect(shown).toEqual([0.6, 0.5]);
+  });
+
+  it('offers the image layers held and packs them in draw order with their opacity when ticked', async () => {
     const tif = new File([new Uint8Array([0x49, 0x49, 42, 0, 9, 9])], 'site ortho.tiff');
-    const imageLayer = { held: async () => ({ file: tif, opacity: 0.4 }), open: async () => {} };
+    const imageLayer = { held: async () => [{ file: tif, opacity: 0.4 }, { file: tif, opacity: 0.9 }], open: async () => {} };
     dialog.next = choices({ includeImageLayer: true });
     const r = recorder({ sessionJson: async () => sessionJson(), stableIdFor: stableIds, imageLayer }, makerViewer());
     await createReviewPackage(r.shell);
-    expect((dialog.inputs.at(-1) as ReviewPackageDialogInput).imageLayer).toEqual({ name: 'site ortho.tiff', bytes: 6 });
+    expect((dialog.inputs.at(-1) as ReviewPackageDialogInput).imageLayers).toEqual([{ name: 'site ortho.tiff', bytes: 6 }, { name: 'site ortho.tiff', bytes: 6 }]);
     const m = lastPanel().opts.manifest;
-    expect(m.imageLayer).toEqual({ path: 'image/site-ortho.tif', name: 'site ortho.tiff', opacity: 0.4 });
+    expect(m.imageLayers).toEqual([
+      { path: 'image/site-ortho.tif', name: 'site ortho.tiff', opacity: 0.4 },
+      { path: 'image/site-ortho-2.tif', name: 'site ortho.tiff', opacity: 0.9 },
+    ]);
     const art = m.artifacts.find((a) => a.type === 'image')!;
     expect(art).toMatchObject({ path: 'image/site-ortho.tif', mediaType: 'image/tiff', bytes: 6, name: 'site ortho.tiff' });
     expect(art.sha256).toBe(await sha256OfBytes(new Uint8Array(await tif.arrayBuffer())));
 
     dialog.next = choices();
     await createReviewPackage(r.shell);
-    expect(lastPanel().opts.manifest.imageLayer).toBeUndefined();
+    expect(lastPanel().opts.manifest.imageLayers).toBeUndefined();
   });
 
   it('lists a comparison summary that is not in the expected form as a failed file', async () => {

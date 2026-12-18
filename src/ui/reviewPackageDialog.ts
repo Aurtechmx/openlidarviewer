@@ -30,8 +30,8 @@ export interface ReviewPackageDialogInput {
   readonly scans: readonly DialogScan[];
   /** The held comparison's two scans, with the file-creation date each header records; absent when none is held. */
   readonly comparison?: { readonly before: { readonly name: string; readonly fileCreated?: string }; readonly after: { readonly name: string; readonly fileCreated?: string } };
-  /** The image layer shown now; absent when none is open. */
-  readonly imageLayer?: { readonly name: string; readonly bytes: number };
+  /** The image layers held, bottom first; absent when none is open. */
+  readonly imageLayers?: ReadonlyArray<{ readonly name: string; readonly bytes: number }>;
 }
 
 export interface ReviewPackageChoices {
@@ -113,12 +113,14 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
       'Without scan files the recipient opens their own copy, which is checked against the package',
     );
     scans.box.disabled = included.length === 0;
+    const images = d.imageLayers ?? [];
+    const imageBytes = megabytes(images.reduce((n, i) => n + i.bytes, 0));
     const image = check(
-      d.imageLayer ? `Image layer (${d.imageLayer.name}, ${megabytes(d.imageLayer.bytes)})` : 'Image layer',
+      images.length === 1 ? `Image layer (${images[0]!.name}, ${imageBytes})` : `Image layers (${images.length}, ${imageBytes})`,
       false,
-      'The GeoTIFF shown under the scan, drawn again for the recipient once the scan opens',
+      'The GeoTIFFs shown under the scan, drawn again in the same order for the recipient once the scan opens',
     );
-    image.row.hidden = d.imageLayer === undefined;
+    image.row.hidden = images.length === 0;
     const hasComparison = d.comparison !== undefined;
     const comparison = check('Two-scan comparison', hasComparison, 'The comparison result held in the Compare section');
     comparison.row.hidden = !hasComparison;
@@ -184,7 +186,7 @@ export function openReviewPackageDialog(d: ReviewPackageDialogInput): Promise<Re
         includeOverview: overview.box.checked,
         includeScans: scans.box.checked && !scans.box.disabled,
         includeComparison: hasComparison && comparison.box.checked,
-        includeImageLayer: d.imageLayer !== undefined && image.box.checked,
+        includeImageLayer: images.length > 0 && image.box.checked,
         acquired: { before: dateOf(beforeDate.input), after: dateOf(afterDate.input) },
       });
       handle.close();

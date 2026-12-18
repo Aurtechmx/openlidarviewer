@@ -1,13 +1,14 @@
 /**
  * imageLayerService.ts: open a local GeoTIFF as an image layer over the scan.
  *
- * One image at a time. A file whose frame matches the active scan is drawn on
- * the ground plane with Show, opacity, Fit and Remove in the Layers section.
+ * Up to `IMAGE_LAYER_MAX` images, drawn in the order they were opened, the last
+ * on top. A file whose frame matches the active scan is drawn on the ground
+ * plane with its own Show, opacity, Fit and Remove row in the Layers section.
  * A file in another CRS that can be reprojected is drawn reprojected onto the
  * scan's CRS (see `imageReproject.ts`). One that cannot be placed opens as a
  * standalone preview that says why. When the scan or its CRS changes, the
  * image is placed again from the kept pixels, reprojected again for a new
- * target CRS, or hidden with the reason.
+ * target CRS, or hidden with the reason, each image on its own.
  */
 import { decodeGeoTiff, readGeoTiffInfo, GeoTiffError, type Affine, type DecodedImage, type GeoTiffInfo } from '../io/geotiffRead';
 import { placeAffine, placeImage, planImageReprojection, type ImagePlacement, type ReprojectionPlan, type ScanFrame } from './imageLayerPlacement';
@@ -16,9 +17,16 @@ import type { SceneOverlayHost } from '../render/sceneLineOverlay';
 export { isTiffHead } from '../io/tiffSignature';
 import { buildImageLayerRow, openImagePreview, type ImageLayerRow } from '../ui/imageLayerRow';
 
+/** Most image layers shown at once; a further open is refused with the reason. */
+export const IMAGE_LAYER_MAX = 4;
 /** Longest texture side drawn. WebGPU guarantees 8192; WebGL2 devices commonly allow at least that. */
 export const IMAGE_LAYER_MAX_SIDE = 8192;
 export const IMAGE_LAYER_MAX_PIXELS = 32 * 1024 * 1024;
+/**
+ * Most decoded pixels all image layers hold together, source and reprojected
+ * copies counted: two full-size images, about 512 MiB of RGBA.
+ */
+export const IMAGE_LAYERS_TOTAL_PIXELS = 2 * IMAGE_LAYER_MAX_PIXELS;
 const PREVIEW_MAX_PIXELS = 4 * 1024 * 1024;
 /** Most source pixels decoded for a reprojection, leaving room for a turned footprint under its output cap. */
 const REPROJECT_SOURCE_MAX_PIXELS = 8 * 1024 * 1024;
@@ -29,14 +37,18 @@ export interface ImageLayerServiceDeps {
   readonly loadReproject: () => Promise<typeof import('./imageReproject')>;
   /** The active scan's frame, or null with no scan open. */
   readonly scanFrame: () => ScanFrame | null;
-  /** Where the Layers row goes. */
+  /** Where the Layers rows go. */
   readonly slot: () => HTMLElement;
   /** Frame the camera on a scene-XY box. */
   readonly frameBox: (minX: number, minY: number, maxX: number, maxY: number, z: number) => void;
   readonly toast: (message: string) => void;
+  /** Most decoded pixels all layers hold together; defaults to {@link IMAGE_LAYERS_TOTAL_PIXELS}. */
+  readonly totalPixels?: number;
 }
 
 interface Held {
+  /** Open order; a later one draws over an earlier one. */
+  readonly seq: number;
   readonly file: File;
   readonly name: string;
   readonly info: GeoTiffInfo;
@@ -56,12 +68,13 @@ interface Held {
 }
 
 export interface ImageLayerService {
-  /** Open `file` as the image layer, at `opacity` (0 to 1, default 1). */
+  /** Open `file` as a further image layer, drawn on top, at `opacity` (0 to 1, default 1). */
   open(file: File, opacity?: number): Promise<void>;
-  /** The image layer shown now, or null. */
-  current(): { readonly file: File; readonly opacity: number } | null;
-  /** Place the held image again after the scan or its frame changed. */
+  /** The image layers held, bottom first. */
+  current(): ReadonlyArray<{ readonly file: File; readonly opacity: number }>;
+  /** Place the held images again after the scan or its frame changed. */
   replace(): void;
+  /** Remove every image layer and stop the opens in progress. */
   remove(): void;
 }
 
@@ -69,7 +82,8 @@ export interface ImageLayerService {
 const stretchValue = (x: number): string => Number(x.toPrecision(4)).toLocaleString('en-US');
 
 export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayerService {
-  let held: Held | null = null;
+  /** Bottom first. */
+  const layers: Held[] = [];
 
   const hide = (h: Held, reason: string): void => {
     h.overlay.setVisible(false);
@@ -106,7 +120,7 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
     const r = h.reprojected;
     if (r?.to === plan.to) return draw(h, r.image, placeAffine(r.image.transform, r.image.width, r.image.height, scan), r.note);
     hide(h, `The image is being reprojected to EPSG:${plan.to}.`);
-    const current = (): boolean => held === h && h.job === job;
+    const current = (): boolean => layers.includes(h) && h.job === job;
     reproject(h.image, plan, () => !current())
       .then((out) => {
         if (!out || !current()) return;
@@ -119,103 +133,139 @@ export function createImageLayerService(deps: ImageLayerServiceDeps): ImageLayer
       });
   };
 
-  /** Request generation. Each open and each call to remove() moves it on; an open whose generation is not current stops at its next step. */
+  /** Request generation. Each call to remove() moves it on; an open whose generation is not current stops at its next step. */
   let generation = 0;
+  let opened = 0;
+  /** Opens started and not yet finished, counted against `IMAGE_LAYER_MAX`. */
+  let pending = 0;
 
-  const clear = (): void => {
-    if (!held) return;
-    held.overlay.dispose();
-    held.row.element.remove();
-    held = null;
+  /** Draw order and rows follow `layers`: the rows are listed top first. */
+  const restack = (): void => {
+    layers.forEach((h, i) => {
+      h.overlay.setDrawOrder(i);
+      h.row.setPosition(layers.length - i, layers.length);
+    });
+    const slot = deps.slot();
+    for (let i = layers.length - 1; i >= 0; i--) slot.append(layers[i]!.row.element);
+  };
+
+  const drop = (h: Held): void => {
+    const i = layers.indexOf(h);
+    if (i < 0) return;
+    layers.splice(i, 1);
+    h.overlay.dispose();
+    h.row.element.remove();
+    restack();
   };
 
   const remove = (): void => {
     generation++;
-    clear();
+    for (const h of [...layers]) drop(h);
   };
+
+  async function openLayer(file: File, opacity: number, seq: number): Promise<void> {
+    const request = generation;
+    const stale = (): boolean => request !== generation;
+    let info: GeoTiffInfo;
+    try {
+      info = await readGeoTiffInfo(file);
+    } catch (e) {
+      if (stale()) return;
+      deps.toast(e instanceof GeoTiffError ? `${file.name}: ${e.message}` : `${file.name} could not be read as a GeoTIFF.`);
+      return;
+    }
+    if (stale()) return;
+    const preview = async (reason: string): Promise<void> => {
+      try {
+        const small = await decodeGeoTiff(file, info, { maxPixels: PREVIEW_MAX_PIXELS });
+        if (stale()) return;
+        openImagePreview(file.name, small, reason);
+      } catch (e) {
+        if (stale()) return;
+        deps.toast(`${file.name}: ${reason} ${e instanceof GeoTiffError ? e.message : ''}`.trim());
+      }
+    };
+    const scan = deps.scanFrame();
+    const first = placeImage(info.transform, info.width, info.height, info.crs, scan);
+    const plan = !first.ok && first.crsDiffers && info.crs && scan ? planImageReprojection(info.crs, scan.crs) : null;
+    if (!first.ok && !plan?.ok) return preview(plan ? plan.reason : first.reason);
+    let image: DecodedImage;
+    try {
+      image = await decodeGeoTiff(file, info, { maxPixels: plan ? REPROJECT_SOURCE_MAX_PIXELS : IMAGE_LAYER_MAX_PIXELS, maxSide: IMAGE_LAYER_MAX_SIDE });
+    } catch (e) {
+      if (stale()) return;
+      deps.toast(e instanceof GeoTiffError ? `${file.name}: ${e.message}` : `${file.name} could not be decoded.`);
+      return;
+    }
+    if (stale()) return;
+    let reprojected: Held['reprojected'] = null;
+    if (plan?.ok) {
+      const out = await reproject(image, plan, stale).catch(() => ({ ok: false as const, reason: 'The image could not be reprojected.' }));
+      if (stale() || !out) return;
+      if (!out.ok) return preview(out.reason);
+      reprojected = { to: plan.to, image: out.image, note: out.note };
+    }
+    const budget = deps.totalPixels ?? IMAGE_LAYERS_TOTAL_PIXELS;
+    const held = layers.reduce((n, x) => n + heldPixels(x.image, x.reprojected), 0) + heldPixels(image, reprojected);
+    if (held > budget) {
+      deps.toast(`${file.name} is not opened: the image layers would hold ${held.toLocaleString('en-US')} pixels, over the ${budget.toLocaleString('en-US')} kept for images. Remove a layer to open it.`);
+      return;
+    }
+    const { ImageLayerOverlay } = await deps.loadOverlay();
+    if (stale()) return;
+    const overlay = new ImageLayerOverlay(deps.overlayHost());
+    const reduced = image.width < info.width;
+    const detail = `${image.width.toLocaleString('en-US')} × ${image.height.toLocaleString('en-US')} px${reduced ? ' (overview)' : ''}${info.crs ? `, ${info.crs.name}` : ''}${image.stretch ? `, drawn from ${stretchValue(image.stretch.low)} (black) to ${stretchValue(image.stretch.high)} (white)` : ''}`;
+    // Each row acts on its own layer; its Remove leaves the other layers and opens in progress running.
+    const row = buildImageLayerRow({
+      name: file.name,
+      detail,
+      onVisible: (v) => {
+        h.visible = v;
+        h.overlay.setVisible(v && h.box !== null);
+      },
+      onOpacity: (o) => {
+        h.opacity = o;
+        h.overlay.setOpacity(o);
+      },
+      onFit: () => {
+        if (h.box) deps.frameBox(...h.box);
+      },
+      onRemove: () => drop(h),
+    });
+    const h: Held = { seq, file, name: file.name, info, image, overlay, row, visible: true, opacity: Math.min(1, Math.max(0, opacity)), box: null, drawn: null, detail, reprojected, job: 0 };
+    const above = layers.findIndex((x) => x.seq > seq);
+    layers.splice(above < 0 ? layers.length : above, 0, h);
+    restack();
+    place(h);
+    if (h.box) deps.frameBox(...h.box);
+  }
 
   return {
     async open(file, opacity = 1) {
-      const request = ++generation;
-      const stale = (): boolean => request !== generation;
-      let info: GeoTiffInfo;
-      try {
-        info = await readGeoTiffInfo(file);
-      } catch (e) {
-        if (stale()) return;
-        deps.toast(e instanceof GeoTiffError ? `${file.name}: ${e.message}` : `${file.name} could not be read as a GeoTIFF.`);
+      if (layers.length + pending >= IMAGE_LAYER_MAX) {
+        deps.toast(`${file.name} is not opened: at most ${IMAGE_LAYER_MAX} image layers are shown at once. Remove one to open another.`);
         return;
       }
-      if (stale()) return;
-      const preview = async (reason: string): Promise<void> => {
-        try {
-          const small = await decodeGeoTiff(file, info, { maxPixels: PREVIEW_MAX_PIXELS });
-          if (stale()) return;
-          openImagePreview(file.name, small, reason);
-        } catch (e) {
-          if (stale()) return;
-          deps.toast(`${file.name}: ${reason} ${e instanceof GeoTiffError ? e.message : ''}`.trim());
-        }
-      };
-      const scan = deps.scanFrame();
-      const first = placeImage(info.transform, info.width, info.height, info.crs, scan);
-      const plan = !first.ok && first.crsDiffers && info.crs && scan ? planImageReprojection(info.crs, scan.crs) : null;
-      if (!first.ok && !plan?.ok) return preview(plan ? plan.reason : first.reason);
-      let image: DecodedImage;
+      pending++;
       try {
-        image = await decodeGeoTiff(file, info, { maxPixels: plan ? REPROJECT_SOURCE_MAX_PIXELS : IMAGE_LAYER_MAX_PIXELS, maxSide: IMAGE_LAYER_MAX_SIDE });
-      } catch (e) {
-        if (stale()) return;
-        deps.toast(e instanceof GeoTiffError ? `${file.name}: ${e.message}` : `${file.name} could not be decoded.`);
-        return;
+        await openLayer(file, opacity, ++opened);
+      } finally {
+        pending--;
       }
-      if (stale()) return;
-      let reprojected: Held['reprojected'] = null;
-      if (plan?.ok) {
-        const out = await reproject(image, plan, stale).catch(() => ({ ok: false as const, reason: 'The image could not be reprojected.' }));
-        if (stale() || !out) return;
-        if (!out.ok) return preview(out.reason);
-        reprojected = { to: plan.to, image: out.image, note: out.note };
-      }
-      const { ImageLayerOverlay } = await deps.loadOverlay();
-      if (stale()) return;
-      // The shown layer goes only when its replacement is ready to draw.
-      clear();
-      const overlay = new ImageLayerOverlay(deps.overlayHost());
-      const reduced = image.width < info.width;
-      const detail = `${image.width.toLocaleString('en-US')} × ${image.height.toLocaleString('en-US')} px${reduced ? ' (overview)' : ''}${info.crs ? `, ${info.crs.name}` : ''}${image.stretch ? `, drawn from ${stretchValue(image.stretch.low)} (black) to ${stretchValue(image.stretch.high)} (white)` : ''}`;
-      const row = buildImageLayerRow({
-        name: file.name,
-        detail,
-        onVisible: (v) => {
-          if (!held) return;
-          held.visible = v;
-          held.overlay.setVisible(v && held.box !== null);
-        },
-        onOpacity: (o) => {
-          if (!held) return;
-          held.opacity = o;
-          held.overlay.setOpacity(o);
-        },
-        onFit: () => {
-          if (held?.box) deps.frameBox(...held.box);
-        },
-        // This row's own Remove clears its layer and leaves an open in progress running.
-        onRemove: () => {
-          if (held?.row === row) clear();
-        },
-      });
-      deps.slot().append(row.element);
-      held = { file, name: file.name, info, image, overlay, row, visible: true, opacity: Math.min(1, Math.max(0, opacity)), box: null, drawn: null, detail, reprojected, job: 0 };
-      place(held);
-      if (held.box) deps.frameBox(...held.box);
     },
     current() {
-      return held ? { file: held.file, opacity: held.opacity } : null;
+      return layers.map((h) => ({ file: h.file, opacity: h.opacity }));
     },
     replace() {
-      if (held) place(held);
+      for (const h of layers) place(h);
     },
     remove,
   };
+
+}
+
+/** Decoded pixels a layer holds: its source image and any reprojected copy. */
+function heldPixels(image: DecodedImage, reprojected: Held['reprojected']): number {
+  return image.width * image.height + (reprojected ? reprojected.image.width * reprojected.image.height : 0);
 }

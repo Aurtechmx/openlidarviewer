@@ -128,17 +128,36 @@ describe('parseReviewManifest', () => {
     expect(parseReviewManifest(n, dir({ 'review.json': 10, 'report/report.pdf': 200, 'views/v1.png': 50 })).ok).toBe(false);
   });
 
-  it('reads the image layer record and checks it points to a packaged image', () => {
+  it('reads the image layer records and checks each points to a packaged image', () => {
+    const m = base();
+    (m.artifacts as unknown[]).push(
+      { path: 'image/ortho.tif', type: 'image', mediaType: 'image/tiff', bytes: 30, sha256: H('e') },
+      { path: 'image/hillshade.tif', type: 'image', mediaType: 'image/tiff', bytes: 20, sha256: H('f') },
+    );
+    m.imageLayers = [{ path: 'image/ortho.tif', name: 'ortho.tif', opacity: 0.5 }, { path: 'image/hillshade.tif', name: 'hillshade.tif', opacity: 1 }];
+    const d = dir({ 'review.json': 10, 'session/review.olvsession': 100, 'report/report.pdf': 200, 'views/v1.png': 50, 'image/ortho.tif': 30, 'image/hillshade.tif': 20 });
+    const ok = parseReviewManifest(m, d);
+    expect(ok.ok && ok.manifest.imageLayers).toEqual([{ path: 'image/ortho.tif', name: 'ortho.tif', opacity: 0.5 }, { path: 'image/hillshade.tif', name: 'hillshade.tif', opacity: 1 }]);
+    const wrongType = parseReviewManifest({ ...m, imageLayers: [{ path: 'report/report.pdf', name: 'x.tif', opacity: 1 }] }, d);
+    expect(!wrongType.ok && wrongType.problems).toContain('The image layer does not point to a packaged image.');
+    const badOpacity = parseReviewManifest({ ...m, imageLayers: [{ path: 'image/ortho.tif', name: 'ortho.tif', opacity: 2 }] }, d);
+    expect(!badOpacity.ok && badOpacity.problems).toContain('The image layer record is incomplete.');
+    const five = Array.from({ length: 5 }, () => ({ path: 'image/ortho.tif', name: 'ortho.tif', opacity: 1 }));
+    const tooMany = parseReviewManifest({ ...m, imageLayers: five }, d);
+    expect(!tooMany.ok && tooMany.problems).toContain('The image layers are not a list of at most 4 records.');
+    const notList = parseReviewManifest({ ...m, imageLayers: { path: 'image/ortho.tif', name: 'ortho.tif', opacity: 1 } }, d);
+    expect(notList.ok).toBe(false);
+  });
+
+  it('reads a package that records one image layer on its own', () => {
     const m = base();
     (m.artifacts as unknown[]).push({ path: 'image/ortho.tif', type: 'image', mediaType: 'image/tiff', bytes: 30, sha256: H('e') });
     m.imageLayer = { path: 'image/ortho.tif', name: 'ortho.tif', opacity: 0.5 };
     const d = dir({ 'review.json': 10, 'session/review.olvsession': 100, 'report/report.pdf': 200, 'views/v1.png': 50, 'image/ortho.tif': 30 });
     const ok = parseReviewManifest(m, d);
-    expect(ok.ok && ok.manifest.imageLayer).toEqual({ path: 'image/ortho.tif', name: 'ortho.tif', opacity: 0.5 });
-    const wrongType = parseReviewManifest({ ...m, imageLayer: { path: 'report/report.pdf', name: 'x.tif', opacity: 1 } }, d);
-    expect(!wrongType.ok && wrongType.problems).toContain('The image layer does not point to a packaged image.');
-    const badOpacity = parseReviewManifest({ ...m, imageLayer: { path: 'image/ortho.tif', name: 'ortho.tif', opacity: 2 } }, d);
-    expect(!badOpacity.ok && badOpacity.problems).toContain('The image layer record is incomplete.');
+    expect(ok.ok && ok.manifest.imageLayers).toEqual([{ path: 'image/ortho.tif', name: 'ortho.tif', opacity: 0.5 }]);
+    const bad = parseReviewManifest({ ...m, imageLayer: { path: 'image/ortho.tif', name: 'ortho.tif', opacity: 2 } }, d);
+    expect(!bad.ok && bad.problems).toContain('The image layer record is incomplete.');
   });
 
   it('requires a reason when a source has no SHA-256', () => {

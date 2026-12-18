@@ -198,8 +198,9 @@ defines is reprojected onto the scan's CRS with nearest-neighbour resampling,
 which moves each pixel by up to half a pixel, up to 16,777,216 output pixels
 and 8192 pixels a side. It is refused with the reason when it needs a datum
 transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011),
-GDA94 against GDA2020) or when the transform fails. One image layer is shown at
-a time, from one image of at most 33,554,432 pixels and 8192 pixels a side.
+GDA94 against GDA2020) or when the transform fails. Up to four image layers are
+shown at once, each from an image of at most 33,554,432 pixels and 8192 pixels
+a side, and together they hold at most 67,108,864 decoded pixels.
 16-bit and floating-point images are stretched for display only. The image file
 is not stored in a session, and a review package carries it only up to 512 MiB.
 See

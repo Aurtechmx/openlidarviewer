@@ -1,6 +1,7 @@
 /**
- * imageLayerRow.ts: the image layer's row in the Layers section, and the
- * standalone preview for an image that cannot be placed over the scan.
+ * imageLayerRow.ts: an image layer's row in the Layers section, and the
+ * standalone preview for an image that cannot be placed over the scan. With
+ * several image layers the rows are listed top first and each says its place.
  */
 import { el } from './dom';
 import { openModal } from './Modal';
@@ -17,6 +18,8 @@ export interface ImageLayerRowState {
 export interface ImageLayerRow {
   readonly element: HTMLElement;
   setState(s: ImageLayerRowState): void;
+  /** Place `fromTop` (1 is drawn on top) among `count` image layers. */
+  setPosition(fromTop: number, count: number): void;
 }
 
 export interface ImageLayerRowOptions {
@@ -39,7 +42,13 @@ export function buildImageLayerRow(o: ImageLayerRowOptions): ImageLayerRow {
   const fit = el('button', { className: 'olv-btn olv-btn-small', text: 'Fit', title: 'Frame the view on the image' });
   const remove = el('button', { className: 'olv-btn olv-btn-small', text: 'Remove', title: 'Remove the image layer' });
   const note = el('div', { className: 'olv-image-layer-note' });
-  const detail = el('div', { className: 'olv-image-layer-detail', text: `Image layer · ${o.detail}` });
+  const detail = el('div', { className: 'olv-image-layer-detail' });
+  let label = 'Image layer';
+  let info = o.detail;
+  const paint = (): void => {
+    detail.textContent = `${label} · ${info}`;
+  };
+  paint();
   const element = el('div', { className: 'olv-image-layer' }, [
     el('div', { className: 'olv-image-layer-head' }, [show, el('span', { className: 'olv-image-layer-name', text: o.name, title: o.detail })]),
     detail,
@@ -58,7 +67,12 @@ export function buildImageLayerRow(o: ImageLayerRowOptions): ImageLayerRow {
       fit.disabled = !s.placed;
       note.textContent = s.placed ? '' : `Not shown over the scan: ${s.reason ?? ''}`;
       note.hidden = s.placed;
-      if (s.detail !== undefined) detail.textContent = `Image layer · ${s.detail}`;
+      if (s.detail !== undefined) info = s.detail;
+      paint();
+    },
+    setPosition(fromTop, count) {
+      label = count < 2 ? 'Image layer' : `Image layer ${fromTop} of ${count}${fromTop === 1 ? ', drawn on top' : ''}`;
+      paint();
     },
   };
 }
