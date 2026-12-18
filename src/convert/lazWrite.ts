@@ -147,7 +147,4 @@ export function lasToLaz(las: Uint8Array, chunkSize: number = LAZ_CHUNK_SIZE): U
   return out;
 }
 
-/** `name.las` → `name.laz`; any other name gains `.laz`. */
-export function lazFileName(filename: string): string {
-  return /\.las$/i.test(filename) ? filename.replace(/\.las$/i, '.laz') : `${filename}.laz`;
-}
+export { lazFileName } from './lazFileName';

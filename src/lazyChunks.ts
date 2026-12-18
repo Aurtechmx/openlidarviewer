@@ -456,6 +456,12 @@ export const loadLas14Availability = () => import('./convert/las14Availability')
 export const loadLazWriter = () => import('./convert/lazWriteWorkerClient');
 
 /**
+ * Load the LAZ compressor itself, for the LAZ export's in-thread fallback where
+ * no worker can start. The worker path never loads it on the page.
+ */
+export const loadLazWriteCore = () => import('./convert/lazWrite');
+
+/**
  * Load the streaming benchmark collector — used by both the overlay's live
  * readout and the `?benchmark=1` post-session report.
  */
