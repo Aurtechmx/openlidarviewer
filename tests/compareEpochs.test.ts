@@ -224,3 +224,14 @@ describe('dtmOnGrid — geographic ground-filter unit parity', () => {
     expect(geoFrac).toBeGreaterThan(metreFrac * 0.6);
   });
 });
+
+describe('summarizeChange level of detection wording', () => {
+  it('states the detection floor to three decimals, as the rest of the summary does', () => {
+    const epoch = (z: number) => ({ positions: plane(20, z), crs: 'EPSG:32612', verticalDatum: 'EPSG:5703' });
+    const cmp = compareEpochClouds(epoch(0), epoch(0.5));
+    expect(cmp).not.toBeNull();
+    const text = summarizeChange({ ...cmp!, levelOfDetectionM: 0.13231588034967906 }).join('\n');
+    expect(text).toContain('detection floor of 0.132 m');
+    expect(text).not.toContain('0.13231588');
+  });
+});
