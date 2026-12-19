@@ -141,7 +141,8 @@ export const VENDORED = [
   },
 ];
 
-const LICENCE_FILE = /^(licen[cs]e|copying)(\.(md|txt))?$/i;
+// `LICENSE-APACHE` is the Apache-2.0 half of a dual-licence package (las-laz-js).
+const LICENCE_FILE = /^(licen[cs]e(-apache)?|copying)(\.(md|txt))?$/i;
 const NOTICE_FILE = /^notice(\.(md|txt))?$/i;
 
 const normalise = (t) => t.replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').trim();

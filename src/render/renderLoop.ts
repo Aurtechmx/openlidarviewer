@@ -28,6 +28,7 @@ import { governor, governPoints as governPointsWith, type KeepNodeBuilders } fro
 import { float, fract, instanceIndex, materialPointSize, step, uniform } from 'three/tsl';
 import { RENDER_HOLDOVER_MS } from './renderActivityGate';
 import { navSink, navDrive, stepNav, type NavProbeSink, type NavUploadSample } from '../perf/navProbeHook';
+import { estimateGpuBytes, uploadedAttributesOf, type AttributeCarrier } from './streaming/streamingBudget';
 
 export { feedFrameMs } from '../perf/navProbeHook';
 export { governDpr } from './perf/governorHook';
@@ -346,4 +347,103 @@ function renderEdlSpan(host: RenderLoopHost, probe: NavProbeSink | null): void {
   const t = probe ? probe.now() : 0;
   host.renderEdl();
   if (probe) probe.span('olv:edl', t, probe.now());
+}
+
+/**
+ * A lightweight rendering-performance sample, surfaced by `Viewer.frameStats`
+ * for the `?debug=1` overlay. Reading it allocates only the returned object —
+ * no per-frame cost — so the overlay can poll it on a throttled cadence.
+ */
+export interface FrameStats {
+  /** Frames per second, derived from the rolling-average frame time. */
+  fps: number;
+  /** Rolling-average frame time, in milliseconds. */
+  frameMs: number;
+  /** GPU draw calls recorded for the last rendered frame. */
+  drawCalls: number;
+  /** Points uploaded to the GPU across the visible clouds. */
+  displayedPoints: number;
+  /** Points across every loaded cloud, visible or not. */
+  totalPoints: number;
+  /** Rough GPU memory held by the visible clouds' instance attributes, in bytes. */
+  gpuBytesEstimate: number;
+  /** Backing-store width in device pixels. */
+  bufferWidthPx: number;
+  /** Backing-store height in device pixels. */
+  bufferHeightPx: number;
+}
+
+/** What {@link frameStatsOf} reads: the frame-time ring, the scene's layers and the renderer's counters. */
+export interface FrameStatsInputs {
+  /** The frame-time ring; the first `frameCount` entries are filled. */
+  readonly frameTimes: ArrayLike<number>;
+  readonly frameCount: number;
+  /** The static layers, each with the mesh that draws it. */
+  readonly clouds: Iterable<{ readonly cloud: { readonly pointCount: number }; readonly mesh: { readonly visible: boolean; readonly geometry: AttributeCarrier } }>;
+  /** The streaming layer and the channels its renderer uploads, or null. */
+  readonly streaming: {
+    readonly cloud: { readonly residentPointCount: number; readonly sourcePointCount: number | null };
+    readonly uploadedAttributes: { classification: boolean; intensity: boolean };
+  } | null;
+  /** The renderer's `info` object. */
+  readonly renderInfo: unknown;
+  readonly bufferWidthPx: number;
+  readonly bufferHeightPx: number;
+}
+
+/**
+ * Sample the current rendering performance — frame rate, draw calls, and the
+ * point and memory footprint. Cheap enough for the `?debug=1` overlay to poll
+ * on a throttled cadence; returns zeroed counters before the first frame has
+ * been timed.
+ */
+export function frameStatsOf(input: FrameStatsInputs): FrameStats {
+  let sum = 0;
+  for (let i = 0; i < input.frameCount; i++) sum += input.frameTimes[i];
+  const frameMs = input.frameCount > 0 ? sum / input.frameCount : 0;
+
+  let displayedPoints = 0;
+  let totalPoints = 0;
+  // Per cloud, from the attributes that cloud actually uploaded. A fixed
+  // 24 B covered a position and a colour only, so a classified cloud was
+  // reported at three quarters of what it held and one with intensity too
+  // at exactly three quarters — the bug `pointAttributeLayout` was written
+  // to end, fixed on the streaming half and left standing here.
+  let gpuBytesEstimate = 0;
+  for (const { cloud, mesh } of input.clouds) {
+    totalPoints += cloud.pointCount;
+    if (!mesh.visible) continue;
+    displayedPoints += cloud.pointCount;
+    gpuBytesEstimate += estimateGpuBytes(cloud.pointCount, uploadedAttributesOf(mesh.geometry));
+  }
+
+  // A streaming cloud renders through its own node meshes, not the static
+  // layers, so without this fold the overlay reported 0 points
+  // while a COPC/EPT scan was clearly on screen. Resident = uploaded to
+  // the GPU right now; source = the whole remote file. The byte estimate
+  // uses the streaming layout's own per-point cost (estimateGpuBytes).
+  if (input.streaming) {
+    const resident = input.streaming.cloud.residentPointCount;
+    displayedPoints += resident;
+    totalPoints += input.streaming.cloud.sourcePointCount ?? resident;
+    gpuBytesEstimate += estimateGpuBytes(resident, input.streaming.uploadedAttributes);
+  }
+
+  // three.js names this counter `drawCalls` on the WebGPU backend and
+  // `calls` on WebGL 2 — read whichever the active backend populated.
+  const render = (input.renderInfo as {
+    render?: { calls?: number; drawCalls?: number };
+  }).render;
+  const drawCalls = render?.drawCalls ?? render?.calls ?? 0;
+
+  return {
+    fps: frameMs > 0 ? 1000 / frameMs : 0,
+    frameMs,
+    drawCalls,
+    displayedPoints,
+    totalPoints,
+    gpuBytesEstimate,
+    bufferWidthPx: input.bufferWidthPx,
+    bufferHeightPx: input.bufferHeightPx,
+  };
 }

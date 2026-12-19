@@ -16,7 +16,7 @@ OpenLiDARViewer is a viewer for inspecting and documenting point clouds. It does
 
 - Measurement is for visual inspection and is not survey-grade. Measurements are kept for the browser session; export the session JSON to keep them.
 - Terrain products (DTM, DSM, canopy height, slope, hillshade, contours, DEM export) carry a Good, Preview, Limited or Blocked verdict. Confidence is a data-quality estimate, not a survey certification. Treat results as deliverable-ready only when the verdict is Good, and validate Preview and Limited results independently. See [terrain-intelligence.md](terrain-intelligence.md) and [validation/terrain-validation-matrix.md](validation/terrain-validation-matrix.md).
-- Volumes are area-weighted per cell. The uncertainty band is a diagnostic of surface spread, not a confidence interval.
+- Volumes are area-weighted per cell. The uncertainty band is a diagnostic of height noise, not a confidence interval.
 - Noise and Withheld points. Epoch change and the volume tools leave out ASPRS noise classes 7 and 18 and Withheld points, and state the counts. A voxel-reduced cloud keeps them in centroids of their own, and the counts are of those centroids. A volume saved by an earlier version on a voxel-reduced cloud was measured without either exclusion and says so when restored.
 - Classification colouring needs classification values in the file, and many scans have none. Auto-classify scan derives ground, vegetation and buildings by a heuristic; the result is labelled derived everywhere, is not survey-grade, and is refused on a scan in degrees. Its ground support figure rates the ground surface only, not the vegetation or building classes. Save session stores the derived and edited classes of a loaded scan when they fit in the file. A LAS export at display resolution also keeps them. There is no side-by-side view of derived classes against the file's own: Restore earlier classes and Undo switch between them.
 - Precision. Positions are held as 32-bit floats around a local origin. This is sub-millimetre for a normal survey scan and coarser over very wide extents; the Scan Report states the figure and terrain deliverables are declined above a 10 mm step. On such a scan a measured figure that the step cannot give within 1 cm is withheld with the reason. See [coordinate-precision.md](coordinate-precision.md).
@@ -313,12 +313,18 @@ interpolated. An area or volume that crosses it is split into polygons at
 ±180° (a MultiPolygon, or in KML a MultiGeometry of Polygons), with the
 vertices there interpolated along the boundary; the measured area and volume
 are unchanged. An area whose boundary encircles a pole is cut at 180° and
-closed along ±180° and latitude 90° (or -90°), so it covers the pole; those
+closed along ±180° and latitude 90° (or -90°), so it covers the pole on the
+side that holds the measured area, the side bounded in the source frame. That
+holds when the boundary reaches or crosses the equator. A vertex at a pole,
+where the source frame holds the pole as one point, is written as two
+vertices at the pole on the meridians of the edges that meet there. Those
 added edges are not measured. An area is written with no geometry when its
-boundary encircles a pole and reaches the equator, winds round a pole more
-than once, or spans 360° of longitude without encircling a pole. A
-measurement that collapses to one position when rounded is also written with
-no geometry.
+boundary winds round a pole more than once, which makes it cross itself;
+passes through a pole more than once, through both poles, or through one pole
+while it encircles the other; encircles or passes through a pole where the
+conversion to longitude and latitude does not keep one orientation along it;
+or spans 360° of longitude without encircling a pole. A measurement that
+collapses to one position when rounded is also written with no geometry.
 
 OLV has no geoid model. The measurement GeoJSON writes 3D positions only for
 WGS 84 ellipsoidal heights in metres (EPSG:4979). The site KML writes absolute
@@ -373,9 +379,12 @@ volume is low-confidence, and above 50% it is withheld.
 
 A step inside one cell can read high by up to one cell width times the step,
 and points clustered on one side of a sloping cell shift the median. The ± band
-is a diagnostic, not a confidence interval; it covered the true volume in about
-60% of synthetic trials against a nominal 68%. See
-[volume-known-answer-baseline.json](validation/volume-known-answer-baseline.json).
+is a diagnostic, not a confidence interval. With a known base it covered the
+true volume in 798 of 1,200 held-out synthetic trials (66.5%) against a nominal
+68.3%, and in 181 of 300 (60%) on a smooth mound, where the median of a curved
+cell reads high and the band carries no term for it. It leaves out spatially
+correlated noise, and its base-height term is a heuristic. See
+[volume-band-coverage-results.json](validation/volume-band-coverage-results.json).
 
 The lasso base is the 5th percentile of the heights inside the footprint, and in
 an oblique view the footprint is shifted from the drawn outline; draw in plan
@@ -432,8 +441,15 @@ and [cross-implementation.md](validation/cross-implementation.md).
 
 The hold-out RMSE describes a surface rebuilt from the training returns on the
 delivered grid, not the delivered cells themselves. The measured-cell
-reliability interval is narrower than its nominal 95%, because its tolerance
-comes from the same spatially correlated residuals. A withheld return outside
+reliability interval is a diagnostic: a Wilson interval set at a nominal 95%,
+computed at the effective sample size of the spatially correlated hold-out
+residuals. On synthetic scenes it held the true share in 350 of 600
+held-out trials (58%)
+and 476 of 500 development trials (95%). Variation in residual scale across a
+whole scan does not show within one scan, so the interval is narrower than
+nominal. The protocol and results are in
+[holdout-interval-coverage-protocol.json](validation/holdout-interval-coverage-protocol.json)
+and `docs/validation/evidence/holdout-interval-coverage-*.json`. A withheld return outside
 the grid is counted as uncovered. The boundary share measures the survey edge
 and does not depend on sampling density.
 
@@ -514,16 +530,27 @@ find a partner within three mean point spacings, or the residual passes 0.75
 spacings. Its residuals are fit statistics, not registration uncertainty, and
 acceptance on noisy relief does not prove the surface constrained it.
 
-No vertical offset between epochs is removed, so a datum difference or sensor
-bias shows as change everywhere. A comparison run with a Keep-inside clip box on
-states the median, NMAD (1.4826 x the median absolute deviation) and mean
-difference, after minus before, over the cells in the box that both epochs
-measured. The box marks ground the user calls stable; its height range is not
-used. A median beyond the level of detection is reported as an offset that
-suggests a datum difference or sensor bias. The check is diagnostic: it
-subtracts nothing, does not change the totals, classes, level of detection or
-registration uncertainty, and gives no figures below 30 cells. It reads the
-user's claim of stability; it does not test it.
+No vertical offset between epochs is removed unless the user asks, so by
+default a datum difference or sensor bias shows as change everywhere. A
+comparison run with a Keep-inside clip box on states the median, NMAD (1.4826 x
+the median absolute deviation) and mean difference, after minus before, over
+the cells in the box that both epochs measured. The box marks ground the user
+calls stable; its height range is not used. A median beyond the level of
+detection is reported as an offset that suggests a datum difference or sensor
+bias. The check itself subtracts nothing and gives no figures below 30 cells.
+It reads the user's claim of stability; it does not test it.
+
+With 30 or more cells, Compare elevation offers Remove the stable-ground offset,
+off by default. Turned on, it subtracts the stable-ground median from every
+compared cell and recomputes the classes, volumes and totals from the corrected
+grid. The result, the difference raster and its metadata, and a review
+package's comparison then come from the corrected grid and state the offset and
+the number of stable cells it came from; a package made without it records no
+correction. The check's own figures are from the uncorrected difference. The
+level of detection keeps its own terms, and registration uncertainty is not
+measured: the NMAD over the box is not an independent estimate of it and enters
+neither the threshold nor the volume band. A box that holds real change biases
+the correction by the change it holds.
 
 Compare states the UTC days each scan was recorded, read from its per-point
 GPS time, as the days of the 0.1 % and 99.9 % quantiles of the point times,
@@ -608,6 +635,11 @@ except key-point and overlap. LAS 1.2 refuses each loss until you tick its
 option, then stores scan angles as whole degrees and returns above 5 as 5. It
 cannot keep the return-numbers-generated flag. See
 [supported-formats.md](supported-formats.md#point-cloud-export).
+
+A LAZ export writes the whole LAS file in memory first and compresses it in a
+background worker, so the LAS file and its compressed copy are held at the same
+time. A LAZ of point format 6, 7 or 8 needs a reader with LASzip 1.4 support
+(layered compression); older LAZ readers open formats 0 to 3 only.
 
 A reduced display view exported without "convert at full resolution" writes scan
 angle, user data, scanner channel, scan direction and edge of flight line as 0.

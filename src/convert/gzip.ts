@@ -1,15 +1,14 @@
 /**
  * gzip.ts
  *
- * An honest stop-gap for compressed point-cloud export. True LAZ encoding has no
- * maintained in-browser encoder (the bundled laz-perf is a DECODER only), so
- * rather than ship LAZ that doesn't work or vendor an unaudited WASM blob, we
- * offer gzip-compressed LAS — `.las.gz`. It uses the platform's built-in
- * `CompressionStream`, adds no dependency, shrinks a LAS file ~2–4×, and is read
- * by PDAL, `las2las` (after gunzip), and every `gzip`/`gunzip` tool.
+ * Gzip-compressed LAS (`.las.gz`), one of the Export panel's compression
+ * choices beside LAZ (`lazWrite.ts`). It uses the platform's built-in
+ * `CompressionStream`, adds no dependency, shrinks a LAS file about 2 to 4
+ * times, and is read by the viewer, by `gunzip` and, once extracted, by PDAL
+ * and `las2las`.
  *
- * This is a CONTAINER compression, not LAZ's point-format compression — we label
- * it as exactly that in the UI so no one mistakes a `.las.gz` for a `.laz`.
+ * This is a CONTAINER compression, not LAZ's point-format compression, and
+ * the UI labels it as such so a `.las.gz` is not mistaken for a `.laz`.
  *
  * Async by nature (streaming), so it lives at the I/O boundary: `convertCloud`
  * stays synchronous and pure, and the download path awaits this last step.

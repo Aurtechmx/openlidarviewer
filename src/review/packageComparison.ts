@@ -11,12 +11,18 @@
  * confirmed, a measured grid defect, an unknown linear unit, a geographic
  * grid). Uncertainty is "quantified" only when every term of the level of
  * detection was known; otherwise it is "unquantified" and lists what is missing.
+ *
+ * When the user removed the stable-ground offset before packaging, the held
+ * comparison is the corrected one: its quantities, change map and raster come
+ * from the corrected grid and `verticalCorrection` records the offset. Without
+ * it the package carries the comparison as computed and no such field.
  */
 import type { EpochComparison } from '../terrain/change/compareDtms';
 import { encodePng } from '../export/sheetKit/png';
 import type { PackageFile } from './buildPackage';
 import { STABLE_GROUND_MIN_CELLS, stableGroundLines, type StableGroundCheck } from '../terrain/change/stableGround';
 import { methodRef, methodTag } from '../science/methodRegistry';
+import { verticalCorrectionLines, type VerticalCorrection } from '../terrain/change/propagatedLod';
 import { acquisitionOrderLines, type AcquisitionOrder, type ScanTime } from '../terrain/change/acquisitionOrder';
 
 export const COMPARISON_FORMAT = 'olv-review-comparison';
@@ -68,10 +74,11 @@ export interface ComparisonSurveyOrder {
 }
 
 /**
- * The diagnostic stable-ground check as packaged. Figures are metres, after
- * minus before, over the cells inside the marked area measured in both epochs;
- * null when the check gave none ('too-few' or 'withheld'). Nothing in the
- * comparison was corrected by it.
+ * The stable-ground check as packaged. Figures are metres, after minus
+ * before, over the cells inside the marked area measured in both epochs, read
+ * from the difference before any correction; null when the check gave none
+ * ('too-few' or 'withheld'). Whether its median was removed from the
+ * comparison is recorded by {@link ComparisonVerticalCorrection}.
  */
 export interface ComparisonStableGround {
   /** The method and version that produced the figures, `id@version`. */
@@ -85,6 +92,23 @@ export interface ComparisonStableGround {
   readonly nmadM: number | null;
   readonly meanM: number | null;
   readonly beyondLevelOfDetection: boolean | null;
+  readonly lines: readonly string[];
+}
+
+/**
+ * The stable-ground offset the user removed before packaging. Present only
+ * when the correction was applied; a package without it carries the
+ * comparison as computed.
+ */
+export interface ComparisonVerticalCorrection {
+  /** The method and version that applied it, `id@version`. */
+  readonly method: string;
+  /** Metres subtracted from every compared cell's after-minus-before difference. */
+  readonly offsetM: number;
+  /** Cells marked stable, measured in both epochs, from which the median came. */
+  readonly cells: number;
+  /** Plan rectangle the user marked as stable, in the scans' source coordinates. */
+  readonly area: { readonly minX: number; readonly minY: number; readonly maxX: number; readonly maxY: number };
   readonly lines: readonly string[];
 }
 
@@ -134,6 +158,8 @@ export interface ComparisonSummary {
   readonly resultLines: readonly string[];
   /** Present only when the run had a stable-ground check; older packages have none. */
   readonly stableGround?: ComparisonStableGround;
+  /** Present only when the user removed the stable-ground offset before packaging. */
+  readonly verticalCorrection?: ComparisonVerticalCorrection;
   /** Present when the run read the scans' point times; older packages have none. */
   readonly surveyOrder?: ComparisonSurveyOrder;
 }
@@ -213,8 +239,8 @@ export function changeMapRgba(diff: Float32Array, width: number, height: number,
 
 const enc = (s: string) => new TextEncoder().encode(s);
 
-/** The packaged form of a stable-ground check. */
-export function stableGroundSummary(check: StableGroundCheck): ComparisonStableGround {
+/** The packaged form of a stable-ground check. `applied`: its median was removed from the comparison. */
+export function stableGroundSummary(check: StableGroundCheck, applied = false): ComparisonStableGround {
   const { minX, minY, maxX, maxY } = check.area;
   const figures = check.status === 'figures' ? check : null;
   return {
@@ -227,7 +253,19 @@ export function stableGroundSummary(check: StableGroundCheck): ComparisonStableG
     nmadM: figures ? figures.nmadM : null,
     meanM: figures ? figures.meanM : null,
     beyondLevelOfDetection: figures ? figures.beyondLevelOfDetection : null,
-    lines: stableGroundLines(check),
+    lines: stableGroundLines(check, undefined, { applied }),
+  };
+}
+
+/** The packaged form of a removed stable-ground offset. */
+export function verticalCorrectionSummary(vc: VerticalCorrection): ComparisonVerticalCorrection {
+  const { minX, minY, maxX, maxY } = vc.area;
+  return {
+    method: methodTag(methodRef('olv.change.stable-ground-correction')),
+    offsetM: vc.offsetM,
+    cells: vc.cells,
+    area: { minX, minY, maxX, maxY },
+    lines: verticalCorrectionLines(vc),
   };
 }
 
@@ -292,7 +330,8 @@ export async function buildComparisonSection(input: ComparisonSectionInput): Pro
     beforeViewId: input.beforeViewId ?? null,
     afterViewId: input.afterViewId ?? null,
     resultLines: [...input.resultLines],
-    ...(input.stableGround ? { stableGround: stableGroundSummary(input.stableGround) } : {}),
+    ...(input.stableGround ? { stableGround: stableGroundSummary(input.stableGround, !!c.verticalCorrection) } : {}),
+    ...(c.verticalCorrection ? { verticalCorrection: verticalCorrectionSummary(c.verticalCorrection) } : {}),
     ...(input.acquisitionOrder ? { surveyOrder: surveyOrderSummary(input.acquisitionOrder) } : {}),
   };
   const summaryPath = 'comparison/summary.json';
@@ -327,6 +366,7 @@ export function parseComparisonSummary(raw: unknown): ComparisonSummary | null {
   if (!optTxt(raw.differenceRaster) || !optTxt(raw.beforeViewId) || !optTxt(raw.afterViewId) || !txts(raw.resultLines)) return null;
   if (raw.stableGround !== undefined && !stableGroundOk(raw.stableGround)) return null;
   if (raw.surveyOrder !== undefined && !surveyOrderOk(raw.surveyOrder)) return null;
+  if (raw.verticalCorrection !== undefined && !verticalCorrectionOk(raw.verticalCorrection)) return null;
   return raw as unknown as ComparisonSummary;
 }
 
@@ -356,5 +396,13 @@ function stableGroundOk(v: unknown): boolean {
   if (!optFin(v.cells) || !fin(v.minCells) || !optFin(v.medianM) || !optFin(v.nmadM) || !optFin(v.meanM)) return false;
   if (!(v.beyondLevelOfDetection === null || typeof v.beyondLevelOfDetection === 'boolean')) return false;
   if (v.status === 'figures' && !(fin(v.medianM) && fin(v.nmadM) && fin(v.meanM) && typeof v.beyondLevelOfDetection === 'boolean')) return false;
+  return txts(v.lines, 10);
+}
+
+/** A packaged vertical correction with every field the review screen reads checked. */
+function verticalCorrectionOk(v: unknown): boolean {
+  if (!isRec(v) || !txt(v.method, 200) || !fin(v.offsetM) || !fin(v.cells) || (v.cells as number) < 1) return false;
+  const a = v.area;
+  if (!isRec(a) || !['minX', 'minY', 'maxX', 'maxY'].every((k) => fin(a[k]))) return false;
   return txts(v.lines, 10);
 }

@@ -21,6 +21,10 @@ The delivered DTM method is `olv.dtm.geodesic-fill@1`: ground returns are binned
 
 A terrain record names the ground path that ran: `olv.ground.asprs-class2@1` when the returns classified as class 2 were taken as ground, `olv.ground.smrf@1` when the filter ran. A run whose geodesic fill stopped at its search-step ceiling names `olv.dtm.idw-void-fill@1`. `olv.validation.holdout-rmse@3` reads its residuals on the delivered raster, margin included; `@2` laid a grid from the ground returns' own minimum.
 
+## Measured-cell reliability interval (unreleased)
+
+`olv.validation.reliability-wilson@2` computes the Wilson interval at the spatial effective sample size of the held-out residuals; `@1` used the raw residual count. The reliability figure and its tolerance are the same in both.
+
 ## Stability rule
 
 An id is stable; a behavioural change bumps the `@version`. A number produced by `id@N` must not silently change meaning under the same id and version. When a method changes, its entry in `docs/science/METHOD_REGISTRY.md` and the version stamp move together.

@@ -36,14 +36,31 @@ describe('buildExportSummary: size model', () => {
     expect(buildExportSummary({ ...base, format: 'las' }).sizeBytesEst).toBe(227 + 1_000_000 * 20);
   });
 
-  it('LAZ is an approximate compressed range, not a single figure', () => {
-    const s = buildExportSummary({ ...base, format: 'laz' });
-    expect(s.sizeApproximate).toBe(true);
-    expect(s.sizeLabel).toMatch(/–/); // a lo–hi range
-    // midpoint sits between the raw LAS14 size /12 and /7
-    const raw = 375 + 1_000_000 * 30;
-    expect(s.sizeBytesEst).toBeGreaterThan(raw / 12);
-    expect(s.sizeBytesEst).toBeLessThan(raw / 7);
+  it.each([['las14', 375 + 1_000_000 * 30, 'LAS 1.4 (.laz)'], ['las', 227 + 1_000_000 * 20, 'LAS 1.2 (.laz)']] as const)(
+    'LAZ on %s is an approximate compressed range of that LAS size, tagged .laz',
+    (format, raw, label) => {
+      const s = buildExportSummary({ ...base, format, laz: true });
+      expect(s.sizeApproximate).toBe(true);
+      expect(s.sizeLabel).toMatch(/–/); // a lo–hi range
+      // midpoint sits between the raw LAS size /14 and /5 (LASzip: 7% to 20%)
+      expect(s.sizeBytesEst).toBeGreaterThan(raw / 14);
+      expect(s.sizeBytesEst).toBeLessThan(raw / 5);
+      expect(s.formatLabel).toBe(label);
+      expect(s.line).toContain('(.laz)');
+    },
+  );
+
+  it('the LAZ range holds a measured airborne export: 2,333,547 format 6 points written to 13,211,314 bytes', () => {
+    const s = buildExportSummary({ ...base, pointCount: 2_333_547, format: 'las14', laz: true });
+    const [lo, hi] = s.sizeLabel.replace('~', '').split('–');
+    const mib = (t: string): number => Number.parseFloat(t) * (t.includes('GiB') ? 1024 : t.includes('KiB') ? 1 / 1024 : 1);
+    const actual = 13_211_314 / 1024 ** 2;
+    expect(mib(lo)).toBeLessThanOrEqual(actual);
+    expect(mib(hi)).toBeGreaterThanOrEqual(actual);
+  });
+
+  it('LAZ is ignored for ASCII formats', () => {
+    expect(buildExportSummary({ ...base, format: 'asc', laz: true }).formatLabel).toBe('ASC');
   });
 
   it('ASCII (XYZ) is flagged approximate', () => {

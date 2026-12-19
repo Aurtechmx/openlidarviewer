@@ -163,17 +163,52 @@ export function ringTurns(ring: readonly LonLatZ[]): number {
   return Math.round((u[u.length - 1][0] - u[0][0]) / 360);
 }
 
+/** True when a position is at a pole: latitude exactly 90° or -90°. */
+export function atPole(q: readonly number[]): boolean {
+  return Math.abs(q[1]) === 90;
+}
+
 /**
- * The pole a ring that winds once round the Earth's axis encloses: the North
- * Pole when every vertex is north of the equator, the South Pole when every
- * vertex is south of it. Null for a ring that does not wind exactly once, or
- * has a vertex on the equator, on both sides of it, or at a pole.
+ * A ring with one vertex at a pole, in a frame where the pole is one point
+ * and that vertex has no longitude, made into a ring that does not wind round
+ * the Earth's axis. The edges to the pole run along the meridians of the
+ * vertices before and after it, so the pole vertex becomes two vertices at
+ * latitude 90° (or -90°) at those longitudes, joined along the pole. The
+ * other vertices keep their order, start at the one after the pole and have
+ * continuous longitudes (see {@link unwrapLongitudes}); the edge along the
+ * pole closes the longitude they cover. Repeats of the pole vertex next to
+ * each other count once. Null when more than one vertex is at a pole, or
+ * fewer than two are not.
  */
-export function enclosedPole(ring: readonly LonLatZ[]): Pole | null {
-  if (Math.abs(ringTurns(ring)) !== 1) return null;
-  if (ring.every((q) => q[1] > 0 && q[1] < 90)) return 1;
-  if (ring.every((q) => q[1] < 0 && q[1] > -90)) return -1;
-  return null;
+export function openAtPole(ring: readonly LonLatZ[]): { ring: LonLatZ[]; pole: Pole } | null {
+  const n = ring.length;
+  const kept = ring.filter((q, i) => {
+    const prev = ring[(i + n - 1) % n];
+    return !(atPole(q) && atPole(prev) && q[1] === prev[1] && i !== 0);
+  });
+  if (kept.length > 1 && atPole(kept[0]) && kept[0][1] === kept[kept.length - 1][1]) kept.pop();
+  const at = kept.flatMap((q, i) => (atPole(q) ? [i] : []));
+  if (at.length !== 1 || kept.length < 3) return null;
+  const i = at[0];
+  const p = kept[i];
+  const pole: Pole = p[1] > 0 ? 1 : -1;
+  const path = unwrapLongitudes([...kept.slice(i + 1), ...kept.slice(0, i)]);
+  const first = path[0];
+  const last = path[path.length - 1];
+  return { ring: [...path, [last[0], 90 * pole, p[2]], [first[0], 90 * pole, p[2]]], pole };
+}
+
+/**
+ * True when a ring of continuous longitudes crosses a 180° meridian: one
+ * lies strictly between its westmost and eastmost vertices, the test
+ * {@link splitRingAtAntimeridian} cuts by.
+ */
+export function ringCrossesMeridian(ring: readonly LonLatZ[]): boolean {
+  const lons = ring.map((q) => q[0]);
+  const lo = Math.min(...lons);
+  const hi = Math.max(...lons);
+  const m = 180 + 360 * Math.ceil((lo - 180) / 360);
+  return lo < m && m < hi;
 }
 
 /**

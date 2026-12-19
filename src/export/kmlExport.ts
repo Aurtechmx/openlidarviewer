@@ -51,6 +51,10 @@ import {
   ANTIMERIDIAN_RING_CUT_NOTE,
   ANTIMERIDIAN_SPLIT_NOTE,
   poleRingNote,
+  poleVertexNote,
+  ringFrame,
+  type RingFrame,
+  type RingParts,
   RING_NOT_SIMPLE_WITHHELD,
   ringCrossingWithheld,
   simpleRingDecimals,
@@ -58,6 +62,7 @@ import {
 import { verticalReferenceKey } from '../model/layerCompatibility';
 import type { LocalToLonLatSourceZ } from './lonLatMapper';
 import { metresPerDegreeLatitude, metresPerDegreeLongitude } from '../terrain/ground/horizontalScale';
+import { atPole } from '../geo/antimeridian';
 import {
   ScanFootprintError,
   type FootprintRing,
@@ -491,20 +496,22 @@ function kmlLineParts(m: Measurement, input: KmlExportInput, withAltitude: boole
 /**
  * An area's ring split at the 180° meridian into counterclockwise polygons,
  * the GeoJSON writer's rule (see antimeridianRingParts), or why it is
- * withheld. A ring round a pole is closed along 180° and that pole. Altitude
- * is kept only when it is written.
+ * withheld. A ring round a pole is closed along 180° and that pole; a vertex
+ * at a pole is written as two vertices there. Altitude is kept only when it
+ * is written.
  */
 function kmlRingParts(
   m: Measurement,
   input: KmlExportInput,
   withAltitude: boolean,
-): { parts: number[][][]; decimals: number; pole: 1 | -1 | null } | { withheld: string } {
+  frame: () => RingFrame,
+): RingParts | { withheld: string } {
   const crossing = ringCrossingWithheld(m, input.up, input.unitToMetres, input.verticalUnitToMetres);
   if (crossing) return { withheld: crossing };
   return antimeridianRingParts(m.points.map((p) => input.toLonLat(p)), (q, d) => {
     const r = [Number(fmtDeg(q[0], d)), Number(fmtDeg(q[1], d))];
     return withAltitude ? [...r, q[2]] : r;
-  });
+  }, frame);
 }
 
 /** A <Polygon> with one outer ring, its altitude mode on the Polygon and on the ring. */
@@ -598,12 +605,16 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
   // ends the long way round the Earth, in either altitude mode. The same
   // edge test as the GeoJSON writer, on the coordinates as written here. A
   // line or an area is split at 180° into parts; an area round a pole is
-  // closed along 180° and the pole.
+  // closed along 180° and the pole. An area with a vertex at a pole that the
+  // source frame holds as one point takes the same path.
   const area = isAreaKind(m.kind);
-  const crossing = m.points.length >= (area ? 3 : 2)
-    && crossesAntimeridian(area ? 'Polygon' : 'LineString', writtenPlan(m.points, input));
-  const split: { parts: number[][][]; decimals?: number; pole?: 1 | -1 | null } | { withheld: string } | null = !crossing ? null
-    : area ? kmlRingParts(m, input, withAltitude) : kmlLineParts(m, input, withAltitude);
+  let frame: RingFrame | undefined;
+  const ringFrameOnce = (): RingFrame => (frame ??= ringFrame(m.points, input.up, (p) => input.toLonLat(p)));
+  const poleVertex = area && m.points.length >= 3 && m.points.some((p, i) => atPole(input.toLonLat(p)) && ringFrameOnce().poleIsPoint[i]);
+  const crossing = poleVertex || (m.points.length >= (area ? 3 : 2)
+    && crossesAntimeridian(area ? 'Polygon' : 'LineString', writtenPlan(m.points, input)));
+  const split: { parts: number[][][]; decimals?: number; pole?: 1 | -1 | null; poleVertex?: 1 | -1 | null; cut?: boolean } | { withheld: string } | null = !crossing ? null
+    : area ? kmlRingParts(m, input, withAltitude, ringFrameOnce) : kmlLineParts(m, input, withAltitude);
   let flat: string | null;
   if (split) flat = 'withheld' in split ? split.withheld : null;
   else flat = withAltitude ? null : kmlCollapse(m, input);
@@ -612,12 +623,15 @@ function measurementPlacemark(m: Measurement, input: KmlExportInput): string | n
   const parts = split && 'parts' in split ? split.parts : null;
   const decimals = ringPlan && 'decimals' in ringPlan ? ringPlan.decimals : (split && 'parts' in split && split.decimals) || 8;
   const pole = split && 'parts' in split ? split.pole ?? null : null;
+  const atPoleVertex = split && 'parts' in split ? split.poleVertex ?? null : null;
+  const cut = split !== null && 'parts' in split && split.cut === true;
   // An area across 180° always says so; a part narrower than the written
   // precision may have been left out.
   const splitNote = !parts ? null
     : area ? (parts.length > 1 ? ANTIMERIDIAN_RING_SPLIT_NOTE : ANTIMERIDIAN_RING_CUT_NOTE)
     : parts.length > 1 ? ANTIMERIDIAN_SPLIT_NOTE : null;
-  const note = collapsed ?? (pole !== null ? poleRingNote(pole) : splitNote);
+  const note = collapsed ?? (pole !== null ? poleRingNote(pole)
+    : atPoleVertex !== null ? poleVertexNote(atPoleVertex, cut) : splitNote);
   const desc = description(note ? [...lines, note] : lines);
   if (collapsed) return ['<Placemark>', `<name>${esc(m.name)}</name>`, desc, '</Placemark>'].join('');
   if (parts) {

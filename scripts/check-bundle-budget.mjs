@@ -45,6 +45,11 @@ const BUDGETS = [
   { prefix: 'lazDecode', maxKiB: 700, warnKiB: 670 },       // live ~613 KiB across 2 files — laz-perf WASM + decode glue
   { prefix: 'eptLaszipWorker', maxKiB: 395, warnKiB: 380 }, // live ~343 KiB — EPT laszip streaming worker
   { prefix: 'copcWorker', maxKiB: 385, warnKiB: 370 },      // live ~334 KiB — COPC streaming worker
+  // The LAZ writer: las-laz-js's LASzip compressor and lazWrite.ts, loaded
+  // only when a LAZ export starts. The worker runs it; the client carries the
+  // same writer for the in-thread fallback where no worker starts.
+  { prefix: 'lazWriteWorker', maxKiB: 64, warnKiB: 56 },       // 41.9 KiB on the dev build
+  { prefix: 'lazWriteWorkerClient', maxKiB: 64, warnKiB: 56 }, // 42.2 KiB on the dev build
 ];
 
 function listJs() {

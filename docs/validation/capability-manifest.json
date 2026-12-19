@@ -455,6 +455,61 @@
         "file": "src/ui/DropZone.ts",
         "text": "Copy report"
       }
+    },
+    {
+      "id": "checkpoint-comparison",
+      "title": "Compare with checkpoints (surveyed checkpoints against the terrain cell heights)",
+      "status": "preview",
+      "modules": [
+        "src/validation/checkpointCsv.ts",
+        "src/validation/checkpointTerrain.ts",
+        "src/validation/checkpointAccuracy.ts",
+        "src/ui/checkpointDialog.ts",
+        "src/app/checkpointWiring.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/app/actions/analysisActions.ts",
+        "text": "Compare with checkpoints"
+      },
+      "note": "Method: docs/methods/checkpoints.md. Tests: tests/checkpointAccuracy.test.ts, tests/checkpointTerrain.test.ts, tests/checkpointDialog.test.ts, tests/checkpointWiring.test.ts, tests/independentCheckpointHarness.test.ts. No claim register entry backs it yet."
+    },
+    {
+      "id": "review-packages",
+      "title": "Review packages (.olvreview): create, open and verify",
+      "status": "preview",
+      "modules": [
+        "src/review",
+        "src/ui/reviewPackageDialog.ts",
+        "src/ui/reviewPanel.ts",
+        "src/app/reviewPackageWiring.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/ui/actionNames.ts",
+        "text": "Create review package"
+      },
+      "note": "Format and use: docs/usage.md (Review packages). Tests: tests/reviewPackageManifest.test.ts, tests/reviewPackageAssemble.test.ts, tests/reviewPackageRoundTrip.test.ts, tests/reviewPackageOpenFlow.test.ts, tests/reviewPanel.test.ts. The manifest carries a format version, and a package made by a newer format version is refused. No claim register entry backs it yet."
+    },
+    {
+      "id": "image-layer",
+      "title": "GeoTIFF image layer under the points",
+      "status": "preview",
+      "modules": [
+        "src/io/geotiffRead.ts",
+        "src/app/imageLayerService.ts",
+        "src/app/imageLayerPlacement.ts",
+        "src/app/imageReproject.ts",
+        "src/app/imageLayerWiring.ts",
+        "src/render/ImageLayerOverlay.ts",
+        "src/ui/imageLayerRow.ts"
+      ],
+      "claims": [],
+      "uiLabel": {
+        "file": "src/ui/imageLayerRow.ts",
+        "text": "Remove the image layer"
+      },
+      "note": "Formats and limits: docs/supported-formats.md (GeoTIFF image layer) and docs/limitations.md. Tests: tests/geotiffRead.test.ts, tests/imageLayerPlacement.test.ts, tests/imageLayerService.test.ts, tests/imageReproject.test.ts, tests/imageLayerWiring.test.ts. The layer reads the georeferencing stored in the GeoTIFF; world files (.tfw) are not read. No claim register entry backs it yet."
     }
   ]
 }

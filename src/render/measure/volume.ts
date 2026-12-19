@@ -346,8 +346,9 @@ export interface VolumeResult {
   /** Grid cell size used, native unit. */
   cellSize?: number;
   /**
-   * 1σ surface term of the integration, native³: sqrt(Σ (A_c · NMAD_c / √n_c)²)
-   * over the covered cells. Incomplete on its own (no base term).
+   * 1σ surface term of the integration, native³: sqrt(Σ a_c² · Var(median_c))
+   * over the covered cells (stockpileAreaGrid.ts). Incomplete on its own (no
+   * base term).
    */
   surfaceSigma?: number;
   /** Share of the footprint whose surface was interpolated across a gap, 0..1. */

@@ -46,13 +46,8 @@ import {
   materialPointSize,
   instanceIndex,
   fract,
-  exp,
-  min,
   mix,
-  length,
-  smoothstep,
   step,
-  positionGeometry,
 } from 'three/tsl';
 
 import type { ClassState, DerivedRunMark, PointCloud } from '../model/PointCloud';
@@ -62,7 +57,7 @@ import { imageExportModeAvailability, type ExportModeAvailability } from './expo
 import { buildColorLegend, type ColorLegend, type IntensityExtent, type ResidentIntensity } from './colorLegend';
 import { resolveSceneOrigin } from '../io/coordinateBridge';
 import type { ClassVisibility } from './class/classVisibility';
-import { INTENSITY_VALID_ATTRIBUTE, ShownPointsMemo, buildPointFilterAccept, elevWindowFieldsFor, intensityValidityData } from './pointFilterAccept';
+import { INTENSITY_VALID_ATTRIBUTE, ShownPointsMemo, buildPointFilterAccept, elevWindowFieldsFor } from './pointFilterAccept';
 import { PHI_CONJUGATE } from './streaming/fadeDither';
 import type { PointFilterWindow } from './pointFilterAccept';
 import { elevationFilterUniform, type UpAxis } from './elevationFilterUniform';
@@ -79,14 +74,13 @@ import {
 import { computeExportFrontier, type FrontierNode } from './streaming/exportFrontier';
 import { intensityFilterUniform } from './intensityFilterUniform';
 import { sceneUpOf } from '../io/sniffFormat';
-import { settleTerrainGatherFrame, unprovenFrameReasonFor, type TerrainGatherSource, type TerrainUpAxisBasis } from '../terrain/gatherUpAxis';
 import type { SourceFormat } from '../io/sniffFormat';
 import { colorForMode, defaultMode, refreshClassificationColours } from './colorModes';
 import type { ColorMode, CoverageColorGrid } from './colorModes';
 import { computeSharedElevationRange, applyElevationColors, colorOptsForMode, upAxisOf } from './projectElevationScale';
 import { type ActiveColorbar } from './activeColorbar';
 import type { NoDataCapture, SizedCapture, SnapshotHost, SnapshotOptions } from './snapshot';
-import { runRenderFrame, feedFrameMs, governDpr, governPoints, type RenderLoopHost } from './renderLoop';
+import { runRenderFrame, feedFrameMs, frameStatsOf, governDpr, governPoints, type FrameStats, type RenderLoopHost } from './renderLoop';
 import { type BoxBounds, type ClipBox, type ClipLayerCount, type VerticalExtent, ClipBoxGpu, ClipOutline, FilterFolds, clipFrameBounds, clipKeepsPoint, clipPickAccept, countKept, streamingClipBounds, verticalExtentOf } from './clip/clipGpu';
 import { edlDefaultEnabled, EDL_DEFAULTS } from './edl';
 import { angularVelocity } from './angularVelocity';
@@ -102,14 +96,12 @@ import { buildAdaptiveSizeNode, CoarseLodSizeNodes, coverageSizingGranted, ensur
 import {
   splatRadiusMultiplier,
   splatForcesAlphaToCoverage,
-  GAUSSIAN_SPLAT_SHARPNESS,
 } from './splatShader';
 import type { SplatMode } from './splatShader';
 import { filterSelectionToVisible, selectByLasso } from './measure/lassoVolume';
-import type { StockpileBandInputs } from './measure/stockpileBandInputs';
 export type { StockpileBandInputs } from './measure/stockpileBandInputs';
 import { computeLassoVolume as computeLassoVolumeWalk, copyPlacedPositions, drawnLockedEntries, lassoVisibilityFilters, makeLassoProjector, makeLassoUnprojector, sourcePositions, streamingLassoParts } from './measure/lassoVolumeCompute';
-import type { LassoEmptyReason, LassoSelectionBasis, LassoSelectionBasisReport } from './measure/lassoVolumeCompute';
+import type { LassoEmptyReason, LassoSelectionBasis } from './measure/lassoVolumeCompute';
 import { cameraPresetPose, standardViewPose, openingFit, presetInputForBounds, type PresetInput } from './camera/cameraPresets';
 import type { CameraPresetName, StandardView } from './camera/cameraPresets';
 import { followPerspective, LensShift } from './camera/orthoCamera';
@@ -117,52 +109,15 @@ import { projectionFromLegacyFov } from './camera/orthoProjection';
 export type { CameraPresetName, StandardView } from './camera/cameraPresets';
 export { chooseRenderBackendForPage } from './viewerRenderBootstrap';
 import type { CameraOrientation, SceneVec } from './viewCubeMath';
-import type { VolumeBudgetDecision } from './measure/volumeBudget';
 
-/** Return shape from {@link Viewer.computeLassoVolume}. */
-export interface LassoVolumeReturn {
-  /** Cut / fill / footprint computed against the selected 3D points. */
-  readonly result: VolumeResult;
-  /**
-   * Everything the ` · Stockpile: V ± σ (±%)` band needs, WITHOUT computing it.
-   * Producing it here kept the whole estimator in the eager Viewer chunk to
-   * serve a line that cannot appear until someone draws a lasso; the caller
-   * loads it when it has a band to show (see `loadStockpilePresenter`).
-   */
-  /** The estimator behind {@link result}, named here so `main.ts` need not import the registry. */
-  readonly volumeMethod: string;
-  /** Whether the clip box or a class filter held candidates back. */ readonly selectionRestrictedByVisibility: boolean;
-
-  readonly stockpileInputs: StockpileBandInputs;
-  /** Number of cloud points that fell inside the lasso. */
-  readonly selectedCount: number;
-  /** Which selection basis the figures were measured on, and what it cost. */
-  readonly selectionBasis: LassoSelectionBasisReport;
-  /** The lasso path the user drew (echoed back for the report card). */
-  readonly lasso: ReadonlyArray<{ readonly x: number; readonly y: number }>;
-  /**
-   * Per-static-cloud selected indices, suitable for passing into
-   * {@link Viewer.setSelectionHighlight}. Streaming clouds are not
-   * highlight-addressable per index — their meshes get their own
-   * follow-up surface in a later cut.
-   */
-  readonly selectionByCloudId: ReadonlyMap<string, ReadonlyArray<number>>;
-  /**
-   * Adaptive-degradation verdict for this workload. `downsample: false`
-   * means the walk was exhaustive; `true` means every `stride`-th
-   * point was tested so the inspector can surface a "sampled" caveat.
-   */
-  readonly budget: VolumeBudgetDecision;
-  /**
-   * 3D convex-hull footprint polygon, vertices lifted to the
-   * reference plane. Used by the "Save to session" path to persist
-   * the lasso volume as a regular Volume measurement. Empty when the
-   * selection collapsed to a degenerate hull.
-   */
-  readonly polygon3D: ReadonlyArray<[number, number, number]>;
-  /** Reference Z used by the cut/fill integration. */
-  readonly referenceZ: number; /** Drawn lasso, or the selection outline when the drawn shape crosses itself. */ readonly footprintBasis?: 'drawn-lasso' | 'convex-hull';
-}
+// The Viewer's public data shapes (the lasso volume return, the listener
+// sets, the tool mode and the point mesh handle) live in `viewerTypes.ts`.
+import type {
+  AnnotateListeners, InspectListeners, LassoVolumeReturn, MeasureListeners, NavListeners, PointMeshHandle, ProbeListeners, ToolMode,
+} from './viewerTypes';
+export type {
+  AnnotateListeners, InspectListeners, LassoVolumeReturn, MeasureListeners, NavListeners, PointMeshHandle, ProbeListeners, ToolMode,
+} from './viewerTypes';
 import { NavController } from './NavController';
 import type { NavMode, CameraPose } from './NavController';
 // Pure top-down framing math for the georeferenced Studio export (C4). A
@@ -177,18 +132,12 @@ import {
   createProfileSectionSeam, seamClassesOf, STREAMING_SOURCE_ID,
   type ProfileSectionSeam,
 } from './measure/profileSectionSeam';
-import { gatherVolumeBuffers, samplePolygonVolume, cloudReduction, CUT_FILL_VOLUME_METHOD, type VolumeResult } from './measure/polygonVolumeSample';
+import { gatherVolumeBuffers, samplePolygonVolume, cloudReduction, CUT_FILL_VOLUME_METHOD } from './measure/polygonVolumeSample';
 import {
-  integrableClouds, sharedDatumRefusal, noLayerCombines, integrableEntries, streamingMayCombine, gatherGroundFacts, gatherReadsLayer,
-  type GatherGroundSource, analysisClassification,
+  integrableClouds, sharedDatumRefusal, integrableEntries, streamingMayCombine, gatherReadsLayer,
 } from './integrableClouds';
 import type { LayerCompatibility } from '../model/layerCompatibility';
-import {
-  sampleStridedTerrain, clipDeclineReason, clipLayersLeftOut,
-  type KeyedTerrainStreamBuffer,
-  type TerrainStreamBuffer,
-  type TerrainWithheldOutcome,
-} from './terrainStreamSample';
+import { gatherTerrainScene, type TerrainGather } from './terrainGather';
 import {
   applyClassSwap,
   applyPolygonReclassify,
@@ -219,7 +168,7 @@ import { annotationGeorefFor, streamedAnnotationGeoref } from './annotate/pickGe
 import type { SavedCameraState } from './annotate/types';
 import { LiveProbe } from './LiveProbe';
 import { downsampleToBudget } from '../process/voxelDownsample';
-import { makePointInfo } from './pointInfo';
+import { staticPickInfo, streamingPickInfo } from './pickPointInfo';
 import {
   applySelectionHighlight,
   bindOrganizedRangeLink,
@@ -259,7 +208,8 @@ import {
 import { pickAcceptFor, pickIsWithheld, selectStreamingPick } from './streaming/streamingPickSelection';
 // The shared sRGB → linear seam — every Float32 colour-attribute write goes
 // through this so recolour paths match the initial `toFloatColors` upload.
-import { writeFloatColorsInto, toFloatColors } from './colorEncode';
+import { writeFloatColorsInto } from './colorEncode';
+import { buildPointGeometry, buildPointOpacityNode } from './pointMeshGeometry';
 // The streaming render engine is type-only here and dynamically imported in
 // `attachStreamingCloud`, so `src/render/streaming/*` (scheduler, renderer,
 // octree, cache) stays out of the initial bundle and loads only when a COPC
@@ -268,7 +218,7 @@ import { writeFloatColorsInto, toFloatColors } from './colorEncode';
 import type { StreamingScheduler } from './streaming/StreamingScheduler';
 import { buildResidentSnapshot, snapshotValidity, streamedMetadata } from './streaming/residentSnapshot';
 import type { StreamingSource, StreamingSourceKind } from './streaming/StreamingSource';
-import { streamingBudgets, estimateGpuBytes, uploadedAttributesOf } from './streaming/streamingBudget';
+import { streamingBudgets } from './streaming/streamingBudget';
 import type { StreamingQuality } from './streaming/streamingBudget';
 import type { StreamingBenchmark } from './streaming/streamingBenchmark';
 // The session assembly (renderer/scheduler/commit construction + callback
@@ -351,92 +301,12 @@ interface StreamingPickEntry {
   key: string;
 }
 
-/** UI-facing navigation events the app can subscribe to. */
-export interface NavListeners {
-  onModeChange?: (mode: NavMode, byKey?: boolean) => void;
-  onPointerLockChange?: (locked: boolean) => void;
-  onToggleHelp?: () => void; keysBlocked?: () => boolean; // true while an open dialog owns the keyboard
-  /** The R key framed all; the camera is already moving. */
-  onReset?: () => void;
-}
-
-/** UI-facing measurement events the app can subscribe to. */
-export interface MeasureListeners {
-  onModeChange?: (active: boolean) => void;
-}
-
-/** UI-facing point-inspection events the app can subscribe to. */
-export interface InspectListeners {
-  onModeChange?: (active: boolean) => void;
-}
-
-/** UI-facing annotation events the app can subscribe to. */
-export interface AnnotateListeners {
-  onModeChange?: (active: boolean) => void;
-}
-
-/** UI-facing live-probe events the app can subscribe to. */
-export interface ProbeListeners {
-  onModeChange?: (active: boolean) => void;
-  onHoverInfo?: (info: PointInfo | null) => void;
-}
-
-/**
- * The picking tool that currently owns canvas clicks, if any. Only one is
- * ever active. `probe` is a passive hover-probe that keeps navigation live;
- * `slice` is reserved for a future section tool.
- */
-export type ToolMode =
-  | 'none'
-  | 'measure'
-  | 'inspect'
-  | 'annotate'
-  | 'probe'
-  | 'slice'
-  | 'lasso';
-
 // `SnapshotOptions` and the capture pipeline live in `snapshot.ts`; re-exported
 // here so existing importers keep resolving it from the Viewer module.
 export type { SnapshotOptions } from './snapshot';
 
-/**
- * A lightweight rendering-performance sample, surfaced by {@link Viewer.frameStats}
- * for the `?debug=1` overlay. Reading it allocates only the returned object —
- * no per-frame cost — so the overlay can poll it on a throttled cadence.
- */
-export interface FrameStats {
-  /** Frames per second, derived from the rolling-average frame time. */
-  fps: number;
-  /** Rolling-average frame time, in milliseconds. */
-  frameMs: number;
-  /** GPU draw calls recorded for the last rendered frame. */
-  drawCalls: number;
-  /** Points uploaded to the GPU across the visible clouds. */
-  displayedPoints: number;
-  /** Points across every loaded cloud, visible or not. */
-  totalPoints: number;
-  /** Rough GPU memory held by the visible clouds' instance attributes, in bytes. */
-  gpuBytesEstimate: number;
-  /** Backing-store width in device pixels. */
-  bufferWidthPx: number;
-  /** Backing-store height in device pixels. */
-  bufferHeightPx: number;
-}
-
-/** A built (but not yet mounted) instanced-quad point mesh and its handles. */
-export interface PointMeshHandle {
-  mesh: THREE.Mesh;
-  material: THREE.PointsNodeMaterial;
-  colorAttr: THREE.InstancedBufferAttribute;
-  /**
-   * The per-point ASPRS classification attribute (`aClass`), one value per
-   * instance, or `null` when the source cloud carried no classification
-   * channel. The class-visibility mask multiplies the resolved point size
-   * by `mask[aClass]`, so a mesh without this attribute is never affected
-   * by class filtering (it stays fully visible).
-   */
-  classAttr: THREE.InstancedBufferAttribute | null;
-}
+// `FrameStats` and its sampler live in `renderLoop.ts`; re-exported for the debug overlay.
+export type { FrameStats } from './renderLoop';
 
 // The `StreamingSession` shape now lives in `streaming/streamingAttach.ts`
 // alongside the builder that constructs it; imported above.
@@ -451,11 +321,6 @@ export interface PointMeshHandle {
  * the width of `ClassVisibility` / `toMaskArray()`.
  */
 const CLASS_COUNT = 256;
-
-/** The four corners of the unit billboard quad shared by every point. */
-const QUAD_CORNERS = [-0.5, -0.5, 0, 0.5, -0.5, 0, 0.5, 0.5, 0, -0.5, 0.5, 0];
-/** Two triangles covering the quad. */
-const QUAD_INDEX = [0, 1, 2, 0, 2, 3];
 
 /**
  * Device-pixel-ratio cap: points rasterise as sprite quads, so fragment cost
@@ -499,50 +364,6 @@ const FRAME_SAMPLE_COUNT = 60;
  */
 /** A TSL node value — see the note above on why this is `any`. */
 type TslNode = import('./viewerRenderBootstrap').TslNode;
-
-/**
- * Build the circular point-mask opacity node: `positionGeometry.xy` is the
- * sprite-quad coordinate in [-0.5, 0.5]², so the point renders as a round dot
- * with a soft rim (0.30 to 0.50 falloff, `alphaTest` 0.18). Still gated by
- * `alphaTest` so points depth-sort; not splatting.
- */
-function buildPointMaskNode(): TslNode {
-  const r: TslNode = length((positionGeometry as TslNode).xy);
-  return smoothstep(float(0.30), float(0.50), r).oneMinus();
-}
-
-/**
- * P13 — the GPU mirror of `gaussianSplatAlpha` (splatShader.ts). `positionGeometry.xy`
- * is the sprite-quad coordinate in [-0.5, 0.5]², so `r = length(xy)` runs 0 at the
- * centre to 0.5 at the sprite edge; normalise to `d ∈ [0, 1]` (d = min(2r, 1)) and
- * apply the SAME windowed Gaussian the unit test pins:
- *
- *   raw(d)   = exp(-k · d²)
- *   alpha(d) = (raw(d) − exp(-k)) / (1 − exp(-k))     ∈ [0, 1]
- *
- * Pinned to exactly 1 at the centre and 0 at the edge — no hard ring. `k` is the
- * shared `GAUSSIAN_SPLAT_SHARPNESS` constant so a screenshot and the unit test
- * agree at the same `d`.
- */
-function buildGaussianAlphaNode(): TslNode {
-  const r: TslNode = length((positionGeometry as TslNode).xy);
-  const d: TslNode = min(r.mul(2), float(1));
-  const k: TslNode = float(GAUSSIAN_SPLAT_SHARPNESS);
-  const edge: TslNode = exp(k.negate()); // exp(-k), in (0, 1)
-  const raw: TslNode = exp(k.negate().mul(d.mul(d))); // exp(-k · d²)
-  return raw.sub(edge).div(float(1).sub(edge)).clamp(float(0), float(1));
-}
-
-/**
- * P13 — the point opacity node, switched between the existing antialiased rim
- * mask and the Gaussian kernel by a shared uniform (`gaussianFactor` = 0 for
- * Classic/Soft/Inspection, 1 for Gaussian). Both branches are cheap and evaluate
- * per-fragment; `mix` picks between them so switching modes needs no material
- * rebuild — just a uniform write.
- */
-function buildPointOpacityNode(gaussianFactor: TslNode): TslNode {
-  return mix(buildPointMaskNode(), buildGaussianAlphaNode(), gaussianFactor);
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Viewer
@@ -1395,54 +1216,9 @@ export class Viewer {
     intensity: ArrayLike<number> | null = null,
     attributeInvalid: ArrayLike<number> | null = null,
   ): PointMeshHandle {
-    const geometry = new THREE.InstancedBufferGeometry();
-    geometry.setAttribute(
-      'position',
-      new THREE.Float32BufferAttribute(QUAD_CORNERS, 3),
+    const { geometry, positionAttr, colorAttr, classAttr, intenAttr, validData } = buildPointGeometry(
+      positions, colorsU8, classification, intensity, attributeInvalid,
     );
-    geometry.setIndex(QUAD_INDEX);
-    const instanceCount = positions.length / 3;
-    geometry.instanceCount = instanceCount;
-
-    const positionAttr = new THREE.InstancedBufferAttribute(positions, 3);
-    // Expose the per-instance position under a name so the size graph can read
-    // the point's elevation for the elevation filter (v0.5.6). Same buffer as
-    // `positionNode`, just a named binding — mirrors `aClass`.
-    geometry.setAttribute('aPos', positionAttr);
-    const colorAttr = new THREE.InstancedBufferAttribute(toFloatColors(colorsU8), 3);
-
-    // Per-point ASPRS classification, uploaded as a one-value-per-instance
-    // float attribute named `aClass`. Float (not an integer attribute) keeps
-    // it portable across the WebGPU and WebGL2 backends — the size graph
-    // rounds it back to an int before indexing the class-visibility mask.
-    // When the cloud has no classification channel we skip the attribute
-    // entirely; the size graph's mask lookup is guarded so such meshes stay
-    // fully visible regardless of the active filter.
-    let classAttr: THREE.InstancedBufferAttribute | null = null;
-    if (classification !== null) {
-      const classData = new Float32Array(instanceCount);
-      const n = Math.min(instanceCount, classification.length);
-      for (let i = 0; i < n; i++) classData[i] = classification[i];
-      classAttr = new THREE.InstancedBufferAttribute(classData, 1);
-      geometry.setAttribute('aClass', classAttr);
-    }
-
-    // Per-point intensity, uploaded as a one-value-per-instance float attribute
-    // named `aIntensity` (v0.5.6 intensity filter). Raw source units — the size
-    // graph compares against the window directly. Skipped when the cloud carries
-    // no intensity channel, so such meshes keep the prior graph and the filter
-    // stays a no-op for them. Mirrors `aClass`.
-    let intenAttr: THREE.InstancedBufferAttribute | null = null;
-    if (intensity !== null) {
-      const intenData = new Float32Array(instanceCount);
-      const ni = Math.min(instanceCount, intensity.length);
-      for (let i = 0; i < ni; i++) intenData[i] = intensity[i];
-      intenAttr = new THREE.InstancedBufferAttribute(intenData, 1);
-      geometry.setAttribute('aIntensity', intenAttr);
-    }
-    // A missing intensity is stored as 0; `aIntenValid` (only on clouds with one) keeps it out of every window.
-    const validData = intenAttr !== null ? intensityValidityData(instanceCount, intensity, attributeInvalid) : null;
-    if (validData !== null) geometry.setAttribute(INTENSITY_VALID_ATTRIBUTE, new THREE.InstancedBufferAttribute(validData, 1));
 
     // `instancedBufferAttribute` is typed as a broad TSL node union. Narrowing it
     // with `NonNullable<typeof material.…>` materialises that union and trips
@@ -1980,140 +1756,21 @@ export class Viewer {
 
   /** Why the last terrain gather declined a frame it could not settle, for the runner to show; null otherwise. */
   terrainGatherDecline: string | null = null;
-  /**
-   * Gather a flattened (x,y,z interleaved) positions buffer from all
-   * loaded static clouds plus resident streaming nodes, for terrain
-   * analysis, only the points an active clip box keeps. Optionally strided down to at most `maxPoints` so a
-   * multi-million-point cloud can be analysed synchronously without
-   * freezing the UI; the stride is honest because the resulting coverage
-   * and confidence reflect exactly the points passed in. Returns null
-   * when nothing is loaded. v0.4.0.
-   */
-  gatherTerrainPositions(
-    maxPoints = 300_000,
-  ): ({
-    positions: Float32Array;
-    classification?: Uint8Array;
-    /**
-     * True unless some contributing SOURCE file classifies points as ground.
-     * The review panel keys its ground-source label off this, so ground the
-     * viewer worked out for itself is never presented as a producer's survey
-     * classification — including when the file carries a classification array
-     * that classifies nothing (all class 0, "created, never classified").
-     */
-    groundIsDerived: boolean;
-    /** Some static source's ground is not the producer's; whether the static sources' ground is the producer's (unset when none gives ground). */
-    nonProducerGround?: boolean; groundFromProducer?: boolean; sourceEpochs?: Readonly<Record<string, number>>; // the class epoch of each loaded layer read
-    residentOnly: boolean;
-    sampled: boolean;
-    totalPoints: number;
-    /**
-     * `'z'` when every contributing source is z-up BY SPEC (LAS/LAZ/XYZ/E57/…
-     * statics, COPC/EPT streams) so scan-shape detection can skip its up-axis
-     * guess; `undefined` when any phone-scan format (PLY/OBJ/glTF) contributes
-     * and the frame is genuinely ambiguous. v0.4.5 — see scanShape.ts header.
-     */
-    verticalAxisHint?: 'z';
-    /**
-     * The frame the SOURCE was in, before normalisation. The caller needs it to
-     * rotate the recentre origin the same way — terrain reads the origin's
-     * second component as a northing, so an origin left in the source frame
-     * would georeference a correctly-rotated surface to the wrong place.
-     */
-    sourceUpAxis?: 'z' | 'y';
-    /** What settled `sourceUpAxis`: a format specification, a CRS, or detection from the points. */
-    upAxisBasis?: TerrainUpAxisBasis;
-  } & TerrainWithheldOutcome) | null {
+  /** Gather the terrain-analysis positions buffer (`terrainGather.ts`) over this scene. */
+  gatherTerrainPositions(maxPoints = 300_000): TerrainGather | null {
     this.terrainGatherDecline = null;
-    // Track each buffer's classification alongside it (when the cloud carries
-    // an index-aligned class channel) so terrain analysis can drop vegetation
-    // and buildings before contouring.
-    const staticBuffers: TerrainStreamBuffer[] = [];
-    const streamingBuffers: KeyedTerrainStreamBuffer[] = [];
-    let staticPoints = 0;
-    let streamingPoints = 0;
-    let anyClass = false;
-    // The ground is the producer's only when every static source whose class 2
-    // enters the run (inside the clip, when one is on) is the producer's as
-    // delivered. A stream's ground is not counted.
-    const ground: GatherGroundSource[] = [];
-    const staticSources: TerrainGatherSource[] = [];
-    const alignedClass = (
-      cls: ArrayLike<number> | null | undefined,
-      pos: Float32Array,
-    ): ArrayLike<number> | undefined =>
-      cls?.length === pos.length / 3 ? cls : undefined;
-    // Match the picker: only visible, unlocked clouds contribute to the surface.
-    for (const [id, { cloud, placement }] of integrableEntries(this._clouds)) {
-      if (cloud.positions && cloud.positions.length > 0) {
-        const cls = analysisClassification(cloud, cloud.positions.length);
-        if (cls) anyClass = true;
-        staticBuffers.push({ pos: cloud.positions, cls, flags: cloud.classificationFlags, placement, source: cloud });
-        ground.push({ cloud, cls, id, epoch: this._classEpochs.current(id) });
-        staticPoints += cloud.positions.length / 3;
-        // Resolved CRS (override applied) when wired, else the declared one; layerPoints reads a local PLY/OBJ's own axis.
-        staticSources.push({ format: cloud.sourceFormat, crs: this._exportCrsResolver?.(cloud).resolved ?? cloud.metadata?.crs, layerPoints: cloud.positions });
-      }
-    }
-    // Terrain is the estimator with the most to lose from a frame it cannot
-    // vouch for: a surface averaged across two unrelated frames looks like a
-    // surface. The stream joins only on the terms a static cloud would meet.
-    const streamOk = this._streamingMayCombine(staticBuffers.length);
-    for (const { decoded, key } of streamOk ? this._streamingPickData.values() : []) {
-      if (decoded.positions && decoded.positions.length > 0) {
-        const cls = alignedClass(decoded.classification, decoded.positions);
-        if (cls) anyClass = true;
-        streamingBuffers.push({ key, pos: decoded.positions, cls, flags: decoded.classificationFlags, source: this._streaming?.cloud });
-        streamingPoints += decoded.positions.length / 3;
-      }
-    }
-    const totalPoints = staticPoints + streamingPoints;
-    if (totalPoints === 0) { if (noLayerCombines(this._clouds.values())) this.terrainGatherDecline = unprovenFrameReasonFor([...this._clouds.values()].filter((e) => e.mesh.visible && !e.locked).map((e) => e.compatibility)); return null; }
-
-    // Subsample deterministically: static clouds keep their stable Map order and
-    // streaming nodes are ordered by octree key, so the same resident set yields
-    // the same points regardless of decode/network arrival timing — the exported
-    // grade and contour geometry must not drift run-to-run. Striding happens
-    // inside so a multi-million-point cloud is never copied whole.
-    const sampled = sampleStridedTerrain(staticBuffers, streamingBuffers, totalPoints, maxPoints, anyClass, { clip: this._clip, onClipEmpty: (cause) => { this.terrainGatherDecline = clipDeclineReason(cause, clipLayersLeftOut(this._clouds.values(), staticBuffers.length, !!this._streaming && !streamOk)); } });
-    if (!sampled) return null;
-    const { clipGround, ...sample } = sampled;
-    // `residentOnly` means a PARTIAL stream — only some octree nodes are
-    // resident, so the surface assessment must stay a "Preview". Previously
-    // this was hard-wired true for ANY streaming scan, so a fully-streamed COPC
-    // could NEVER earn a real grade. Now it reflects actual coverage: once every
-    // known octree node is resident (the working set spans the whole cloud), the
-    // sample is spatially complete and the analysis reports full coverage. A
-    // stride is still applied (`sampled`), but that's a representative subsample
-    // of the WHOLE extent, not a partial one.
-    // A partial stream reports resident-only whether or not a static cloud sits
-    // beside it: the static half being complete does not complete the streaming
-    // half. It clears only once every known octree node is resident,
-    // i.e. the working set spans the whole cloud.
-    const residentOnly = streamingPoints > 0 && !this.profileSeam.fullyResident();
-    // Normalise the buffer into the canonical Z-up survey frame BEFORE anything
-    // reads it: nine modules under `src/terrain` index positions as X/Y
-    // horizontal, Z elevation, and rotating once here keeps the analysis, the
-    // core-cache fingerprints and the exporters correct with no changes of
-    // their own. Metadata decides the axis (a format specification, else the
-    // CRS); only a PLY or OBJ with no CRS is decided by detection, on its own
-    // points. A frame that cannot be settled (glTF under a CRS, a Y-up layer
-    // beside Z-up layers) declines with the reason the runner shows.
-    const frame = settleTerrainGatherFrame(staticSources, streamingPoints > 0, sample.positions);
-    if (frame && !frame.ok) this.terrainGatherDecline = frame.reason;
-    if (!frame?.ok) return null;
-    return {
-      // positions, classification, sampled and the Withheld outcome.
-      ...sample,
-      ...gatherGroundFacts(ground, clipGround),
-      residentOnly,
-      totalPoints,
-      sourceUpAxis: frame.up,
-      upAxisBasis: frame.basis,
-      // Always 'z': the buffer above is canonical now, so scan-shape detection
-      // has nothing left to guess at.
-      verticalAxisHint: 'z',
-    };
+    return gatherTerrainScene({
+      clouds: this._clouds,
+      classEpoch: (id) => this._classEpochs.current(id),
+      crsOf: (cloud) => this._exportCrsResolver?.(cloud).resolved ?? cloud.metadata?.crs,
+      streamingMayCombine: (staticCount) => this._streamingMayCombine(staticCount),
+      residentNodes: () => this._streamingPickData.values(),
+      streamingSource: () => this._streaming?.cloud,
+      hasStreaming: () => !!this._streaming,
+      clip: () => this._clip,
+      fullyResident: () => this.profileSeam.fullyResident(),
+      decline: (reason) => { this.terrainGatherDecline = reason; },
+    }, maxPoints);
   }
 
   /**
@@ -4210,57 +3867,18 @@ export class Viewer {
    * been timed.
    */
   frameStats(): FrameStats {
-    let sum = 0;
-    for (let i = 0; i < this._frameCount; i++) sum += this._frameTimes[i];
-    const frameMs = this._frameCount > 0 ? sum / this._frameCount : 0;
-
-    let displayedPoints = 0;
-    let totalPoints = 0;
-    // Per cloud, from the attributes that cloud actually uploaded. A fixed
-    // 24 B covered a position and a colour only, so a classified cloud was
-    // reported at three quarters of what it held and one with intensity too
-    // at exactly three quarters — the bug `pointAttributeLayout` was written
-    // to end, fixed on the streaming half and left standing here.
-    let gpuBytesEstimate = 0;
-    for (const { cloud, mesh } of this._clouds.values()) {
-      totalPoints += cloud.pointCount;
-      if (!mesh.visible) continue;
-      displayedPoints += cloud.pointCount;
-      gpuBytesEstimate += estimateGpuBytes(cloud.pointCount, uploadedAttributesOf(mesh.geometry));
-    }
-
-    // A streaming cloud renders through its own node meshes, not
-    // `this._clouds`, so without this fold the overlay reported 0 points
-    // while a COPC/EPT scan was clearly on screen. Resident = uploaded to
-    // the GPU right now; source = the whole remote file. The byte estimate
-    // uses the streaming layout's own per-point cost (estimateGpuBytes).
-    if (this._streaming) {
-      const resident = this._streaming.cloud.residentPointCount;
-      displayedPoints += resident;
-      totalPoints += this._streaming.cloud.sourcePointCount ?? resident;
-      gpuBytesEstimate += estimateGpuBytes(resident, this._streaming.renderer.uploadedAttributes);
-    }
-
-    // three.js names this counter `drawCalls` on the WebGPU backend and
-    // `calls` on WebGL 2 — read whichever the active backend populated.
-    const render = (this._renderer.info as {
-      render?: { calls?: number; drawCalls?: number };
-    }).render;
-    const drawCalls = render?.drawCalls ?? render?.calls ?? 0;
-
-    return {
-      fps: frameMs > 0 ? 1000 / frameMs : 0,
-      frameMs,
-      drawCalls,
-      displayedPoints,
-      totalPoints,
-      gpuBytesEstimate,
+    return frameStatsOf({
+      frameTimes: this._frameTimes,
+      frameCount: this._frameCount,
+      clouds: this._clouds.values(),
+      streaming: this._streaming ? { cloud: this._streaming.cloud, uploadedAttributes: this._streaming.renderer.uploadedAttributes } : null,
+      renderInfo: this._renderer.info,
       // Device pixels, so the continuity history can be costed against the
       // store actually allocated rather than the CSS size, which understates a
       // doubled ratio fourfold.
       bufferWidthPx: this._renderer.domElement.width,
       bufferHeightPx: this._renderer.domElement.height,
-    };
+    });
   }
   /**
    * Render one frame and capture it as a PNG `Blob`.
@@ -5547,79 +5165,31 @@ export class Viewer {
     this._inspect.showPoint(null, null, this._pickDetailed(ndcX, ndcY, true) !== null); // a miss keeps the current pick; over a drawn, locked layer it says it is locked
   }
 
-  /**
-   * Build display-ready point info for a detailed pick hit. Shared by the
-   * Inspect tool's click and the live probe's hover, so both surface exactly
-   * the same per-point data.
-   */
+  /** Display-ready point info for a detailed pick hit (`pickPointInfo.ts`); the Inspect click and the live probe share it. */
   private _infoForHit(hit: {
     cloud: PointCloud;
     index: number;
     point: THREE.Vector3;
   }): PointInfo {
-    const { cloud, index, point } = hit;
-    const normals = cloud.normals, flags = cloud.attributeInvalid?.[index] ?? 0;
-    const rgb: [number, number, number] | null = cloud.colors && (flags & 1) === 0
-      ? [cloud.colors[index * 3], cloud.colors[index * 3 + 1], cloud.colors[index * 3 + 2]]
-      : null;
-    return makePointInfo({
+    return staticPickInfo(hit.cloud, hit.index, {
       geographicHorizontal: this._inspectGeographicHorizontal,
-      layer: cloud.name, pointFormat: cloud.metadata?.pointFormat,
-      layerId: this._organized.layerIdOf(cloud),
-      index,
-      // `point` is the PLACED pick; for a non-anchor mounted layer it would
-      // double-count the origin. `worldXYZ` folds each cloud's own source origin.
-      local: cloud.worldXYZ(index),
-      origin: [0, 0, 0],
-      distance: this._camera.position.distanceTo(point),
-      intensity: cloud.intensity && (flags & 2) === 0 ? cloud.intensity[index] : null,
-      classification: cloud.classification ? cloud.classification[index] : null, classificationDerived: cloud.classificationIsDerived,
-      rgb,
-      // inspection extras — passed only when the cloud carries them.
-      returnNumber: cloud.returnNumber ? cloud.returnNumber[index] : undefined,
-      returnCount: cloud.returnCount ? cloud.returnCount[index] : undefined,
-      pointSourceId: cloud.pointSourceId ? cloud.pointSourceId[index] : undefined,
-      gpsTime: cloud.gpsTime ? cloud.gpsTime[index] : undefined,
-      normal: normals
-        ? [normals[index * 3], normals[index * 3 + 1], normals[index * 3 + 2]]
-        : undefined,
+      layerId: this._organized.layerIdOf(hit.cloud),
+      distance: this._camera.position.distanceTo(hit.point),
     });
   }
 
-  /**
-   * Build display-ready point info for a streaming-node pick hit — the COPC
-   * equivalent of {@link _infoForHit}. Each channel is read only when the chunk
-   * carries it, so a format without intensity or classes shows no row for them.
-   */
+  /** Display-ready point info for a streaming-node pick hit, the COPC equivalent of {@link _infoForHit}. */
   private _infoForStreamingHit(hit: {
     decoded: DecodedChunk;
     index: number;
     point: THREE.Vector3;
     streamingRefining: boolean;
   }): PointInfo {
-    const { decoded, index, point, streamingRefining } = hit, flags = decoded.attributeInvalid?.[index] ?? 0;
-    const cloud = this._streaming?.cloud;
-    const origin: [number, number, number] = cloud ? cloud.renderOrigin : [0, 0, 0];
-    const rgb: [number, number, number] | null = decoded.rgb && (flags & 1) === 0
-      ? [decoded.rgb[index * 3], decoded.rgb[index * 3 + 1], decoded.rgb[index * 3 + 2]]
-      : null;
-    const nrm = decoded.normals; // a `.pnts` tile can state them; LAS never does
-    return makePointInfo({
+    const { point } = hit;
+    return streamingPickInfo(hit.decoded, hit.index, [point.x, point.y, point.z], hit.streamingRefining, {
       geographicHorizontal: this._inspectGeographicHorizontal,
-      layer: cloud ? cloud.name : 'COPC', pointFormat: cloud?.pointFormat,
-      index,
-      local: [point.x, point.y, point.z],
-      origin,
+      source: this._streaming?.cloud,
       distance: this._camera.position.distanceTo(point),
-      intensity: decoded.intensity && (flags & 2) === 0 ? decoded.intensity[index] : null,
-      classification: decoded.classification ? decoded.classification[index] : null,
-      rgb,
-      returnNumber: decoded.returnNumber ? decoded.returnNumber[index] : undefined,
-      returnCount: decoded.returnCount ? decoded.returnCount[index] : undefined,
-      pointSourceId: decoded.pointSourceId ? decoded.pointSourceId[index] : undefined,
-      gpsTime: decoded.gpsTime ? decoded.gpsTime[index] : undefined,
-      normal: nrm ? [nrm[index * 3], nrm[index * 3 + 1], nrm[index * 3 + 2]] : undefined,
-      streamingRefining,
     });
   }
 

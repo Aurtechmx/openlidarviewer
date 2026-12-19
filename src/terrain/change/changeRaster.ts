@@ -30,7 +30,7 @@ import { chooseNoData, assertNoDataClear } from '../export/demNoData';
 import { wktForEpsg } from '../../io/epsgWkt';
 import { linearUnitLabel, rasterHorizontalWkt, type CrsLinearUnit } from '../../io/crs';
 import type { EpochPointCounts } from './compareEpochs';
-import type { LevelOfDetection } from './propagatedLod';
+import { verticalCorrectionLines, type LevelOfDetection, type VerticalCorrection } from './propagatedLod';
 import { stableGroundLines, type StableArea, type StableGroundCheck } from './stableGround';
 import { acquisitionOrderMetadata, type AcquisitionOrder } from './acquisitionOrder';
 
@@ -166,6 +166,11 @@ export interface ChangeRasterSidecarInput {
    * each), with the unit label `valueUnit`.
    */
   readonly stableGround?: { readonly check: StableGroundCheck; readonly valueUnitToMetres: number };
+  /**
+   * The stable-ground offset removed from the cells, when the user applied it.
+   * Stated in the cell value unit (`valueUnitToMetres` metres each).
+   */
+  readonly verticalCorrection?: { readonly correction: VerticalCorrection; readonly valueUnitToMetres: number };
   /** Each scan's recording dates from its point times, and whether Before was recorded first. */
   readonly acquisitionOrder?: AcquisitionOrder;
 }
@@ -195,7 +200,15 @@ function stableGroundMetadata(input: ChangeRasterSidecarInput): string[] {
   const sg = input.stableGround;
   if (!sg) return [];
   const label = input.valueUnit === 'metre' ? 'm' : input.valueUnit;
-  return [`Stable ground area: ${stableAreaText(sg.check.area)}`, ...stableGroundLines(sg.check, { label, metresPerUnit: sg.valueUnitToMetres })];
+  return [`Stable ground area: ${stableAreaText(sg.check.area)}`, ...stableGroundLines(sg.check, { label, metresPerUnit: sg.valueUnitToMetres }, { applied: !!input.verticalCorrection })];
+}
+
+/** The removed stable-ground offset as metadata lines, in the cell value unit. */
+function verticalCorrectionMetadata(input: ChangeRasterSidecarInput): string[] {
+  const vc = input.verticalCorrection;
+  if (!vc) return [];
+  const label = input.valueUnit === 'metre' ? 'm' : input.valueUnit;
+  return [`Vertical correction: ${verticalCorrectionLines(vc.correction, { label, metresPerUnit: vc.valueUnitToMetres }).join(' ')}`];
 }
 
 export interface ChangeRasterSidecars {
@@ -266,7 +279,9 @@ export function changeRasterSidecars(input: ChangeRasterSidecarInput): ChangeRas
     `EPSG: ${crs.epsg ?? 'not declared'}`,
     `Horizontal CRS kind: ${crs.kind}`,
     `Cell value unit: ${input.valueUnit}`,
-    'Cell values: signed height difference, not a height on any vertical datum',
+    input.verticalCorrection
+      ? 'Cell values: signed height difference with the stable-ground offset removed, not a height on any vertical datum'
+      : 'Cell values: signed height difference, not a height on any vertical datum',
     'Comparison basis: after minus before (positive = gain)',
     `Before scan: ${input.beforeScan}`,
     `Before scan height datum: ${heightDatumText(crs)}`,
@@ -279,6 +294,7 @@ export function changeRasterSidecars(input: ChangeRasterSidecarInput): ChangeRas
     ...(input.levelOfDetection ? [`Level of detection: ${levelOfDetectionText(input.levelOfDetection)}`] : []),
     ...(input.acquisitionOrder ? acquisitionOrderMetadata(input.acquisitionOrder) : []),
     ...stableGroundMetadata(input),
+    ...verticalCorrectionMetadata(input),
     '',
   ].join('\n');
   return { prj, metadata };

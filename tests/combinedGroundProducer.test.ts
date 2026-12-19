@@ -63,8 +63,10 @@ describe('combined terrain ground from several scans', () => {
 
   it('the viewer gather reads every static source through these rules', () => {
     const viewer = readFileSync('src/render/Viewer.ts', 'utf8');
-    expect(viewer).toContain('ground.push({ cloud, cls, id, epoch: this._classEpochs.current(id) });');
-    expect(viewer).toContain('...gatherGroundFacts(ground, clipGround),');
+    const gather = readFileSync('src/render/terrainGather.ts', 'utf8');
+    expect(viewer).toContain('classEpoch: (id) => this._classEpochs.current(id),');
+    expect(gather).toContain('ground.push({ cloud, cls, id, epoch: scene.classEpoch(id) });');
+    expect(gather).toContain('...gatherGroundFacts(ground, clipGround),');
     expect(readFileSync('src/app/terrainAnalysisRunner.ts', 'utf8')).toContain('...(gathered.nonProducerGround ? { nonProducerGround: true } : {}),');
   });
 });

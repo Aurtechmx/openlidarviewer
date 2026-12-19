@@ -449,6 +449,19 @@ export const loadLegacyClassGuard = () => import('./convert/legacyClassGuard');
 export const loadLas14Availability = () => import('./convert/las14Availability');
 
 /**
+ * Load the LAZ writer client for the Export panel and the batch converter.
+ * It starts the LAZ compression worker, so the las-laz-js compressor is
+ * fetched only when a LAZ export starts.
+ */
+export const loadLazWriter = () => import('./convert/lazWriteWorkerClient');
+
+/**
+ * Load the LAZ compressor itself, for the LAZ export's in-thread fallback where
+ * no worker can start. The worker path never loads it on the page.
+ */
+export const loadLazWriteCore = () => import('./convert/lazWrite');
+
+/**
  * Load the streaming benchmark collector — used by both the overlay's live
  * readout and the `?benchmark=1` post-session report.
  */

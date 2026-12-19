@@ -16,29 +16,30 @@ import type { DisplaySample } from '../export/exportSummary';
 import type { SelectionCountsCloud } from '../io/olvSelection';
 
 /** Output formats the converter can write. */
-export type ConvertFormat = 'las14' | 'las' | 'laz' | 'xyz' | 'asc';
+export type ConvertFormat = 'las14' | 'las' | 'xyz' | 'asc';
 
 /** Human-readable labels + file extensions for each output format. */
 export const CONVERT_FORMATS: Record<
   ConvertFormat,
-  { label: string; ext: string; binary: boolean; available: boolean }
+  { label: string; ext: string; binary: boolean }
 > = {
   // LAS 1.4 (point formats 6/7) leads because it is the converter's default:
   // modern consumers all read 1.4 and the extended records keep the full
   // 8-bit classification. LAS 1.2 stays as an explicit legacy-tool choice —
   // its 5-bit classification field wraps classes above 31 (class & 31), so
   // such a write is refused unless `allowLegacyClassWrap` opts in.
-  las14: { label: 'LAS 1.4', ext: 'las', binary: true, available: true },
-  las: { label: 'LAS 1.2', ext: 'las', binary: true, available: true },
-  // LAZ *encoding* is not yet possible client-side — the bundled laz-perf
-  // WASM is a decoder only. Surfaced honestly rather than silently dropped.
-  laz: { label: 'LAZ', ext: 'laz', binary: true, available: false },
-  xyz: { label: 'XYZ', ext: 'xyz', binary: false, available: true },
-  asc: { label: 'ASC', ext: 'asc', binary: false, available: true },
+  las14: { label: 'LAS 1.4', ext: 'las', binary: true },
+  las: { label: 'LAS 1.2', ext: 'las', binary: true },
+  xyz: { label: 'XYZ', ext: 'xyz', binary: false },
+  asc: { label: 'ASC', ext: 'asc', binary: false },
 };
 
-/** Why LAZ output is not offered. Each surface adds the alternatives it has. */
-export const LAZ_UNAVAILABLE = 'LAZ is not available yet: this browser build cannot write LAZ compression.';
+/**
+ * How a LAS output is compressed after it is written: `laz` writes the same
+ * records with LASzip compression (`lazWrite.ts`), `gzip` wraps the file in a
+ * `.las.gz` (`gzip.ts`). XYZ and ASC are written as they are.
+ */
+export type LasCompression = 'none' | 'laz' | 'gzip';
 
 /** How the converter should treat the coordinate reference system. */
 export type CrsMode =

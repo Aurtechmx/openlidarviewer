@@ -44,7 +44,7 @@ describe('PDF volume row carries the live headline caveats', () => {
     const r = row(volume({
       interpolatedFraction: 0.64, excludedFraction: 0,
       gridAuthority: 'withheld', gridAuthorityReason: 'more than half the footprint interpolated',
-      crossCheck: { fill: 12, cut: 2, net: 10, method: 'olv.volume.stockpile@3' },
+      crossCheck: { fill: 12, cut: 2, net: 10, method: 'olv.volume.stockpile@4' },
     }));
     expect(r.value).toContain('volume withheld (more than half the footprint interpolated)');
     expect(r.value).not.toMatch(/cross-check|10\.000/);
@@ -78,7 +78,7 @@ describe('volumeCaveatClauses', () => {
     expect(volumeWithheldClause({
       referenceZ: 0, footprintArea: 1, pointsInPolygon: 1, densityNative: 1, confidence: 'low',
       gridAuthority: 'withheld', gridAuthorityReason: 'too sparse',
-      crossCheck: { fill: 12, cut: 2, net: 10, method: 'olv.volume.stockpile@3' },
+      crossCheck: { fill: 12, cut: 2, net: 10, method: 'olv.volume.stockpile@4' },
     })).toBe('volume withheld (too sparse)');
   });
 });

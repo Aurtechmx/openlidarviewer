@@ -131,6 +131,12 @@ export const WORKER_REGISTRY: readonly WorkerDeclaration[] = [
     clientModule: 'src/ui/pdfPreview/pdfPreviewPane.ts',
   },
   {
+    id: 'lazWrite',
+    workerModule: 'src/convert/lazWriteWorker.ts',
+    workerChunk: 'lazWriteWorker',
+    clientModule: 'src/convert/lazWriteWorkerClient.ts',
+  },
+  {
     id: 'sunNormals',
     workerModule: 'src/render/sunShading/sunNormalsWorker.ts',
     workerChunk: 'sunNormalsWorker',

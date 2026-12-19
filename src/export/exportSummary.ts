@@ -74,8 +74,10 @@ export interface ExportSummaryInput {
    * re-decodes the original file and would silently drop them.
    */
   readonly hasClassEdits?: boolean;
-  /** User ticked "Compress (.gz)" — gzip the LAS output (LAS formats only). */
+  /** Compression is Gzip: gzip the LAS output to `.las.gz` (LAS formats only). */
   readonly gzip?: boolean;
+  /** Compression is LAZ: write the LAS output as `.laz` (LAS formats only). */
+  readonly laz?: boolean;
   /**
    * What the LAS 1.2 write gate says about the classes above 31 this cloud
    * carries, from `previewLegacyClassWrap`. The gate's own sentences are passed
@@ -148,9 +150,12 @@ const LAS12_HEADER = 227;
 const LAS14_HEADER = 375;
 /** Nominal bytes/point for ASCII output at default (mm) precision — approximate. */
 const ASCII_BYTES_PER_POINT = 34;
-/** Typical LAZ compression of equivalent LAS for airborne/UAV LiDAR. */
-const LAZ_RATIO_LO = 1 / 12;
-const LAZ_RATIO_HI = 1 / 7;
+/**
+ * LAZ size as a share of the equivalent LAS: LASzip states 7% to 20%. An
+ * airborne scan with up to 8 returns and GPS time wrote at 18.9%.
+ */
+const LAZ_RATIO_LO = 1 / 14;
+const LAZ_RATIO_HI = 1 / 5;
 /** Typical gzip compression of a binary LAS (container gzip, not LAZ). */
 const GZIP_RATIO_LO = 0.25;
 const GZIP_RATIO_HI = 0.5;
@@ -232,8 +237,10 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
   const hasGps = input.hasGpsTime === true;
   const includeClass = input.includeClassification !== false;
   const provenance = input.classification ?? 'none';
-  // Gzip applies only to the binary LAS writers (it wraps their bytes).
-  const gzip = input.gzip === true && (input.format === 'las' || input.format === 'las14');
+  // Compression applies only to the binary LAS writers (it takes their bytes).
+  const isLas = input.format === 'las' || input.format === 'las14';
+  const laz = input.laz === true && isLas;
+  const gzip = input.gzip === true && isLas && !laz;
 
   // ── size estimate ────────────────────────────────────────────────────────
   // `sizeBytesEst` is the FILE estimate (compressed when applicable);
@@ -248,7 +255,14 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
     if (input.format === 'las14' || input.format === 'las') {
       const header = input.format === 'las14' ? LAS14_HEADER : LAS12_HEADER;
       rawBytesEst = header + n * lasBytesPerPoint(input.format, hasRgb, hasGps);
-      if (gzip) {
+      if (laz) {
+        // LASzip compression of the same records: a RANGE, as it depends on the data.
+        const lo = rawBytesEst * LAZ_RATIO_LO;
+        const hi = rawBytesEst * LAZ_RATIO_HI;
+        sizeBytesEst = (lo + hi) / 2;
+        sizeApproximate = true;
+        sizeLabel = `~${formatByteSize(lo)}–${formatByteSize(hi)}`;
+      } else if (gzip) {
         // Compressed container — report a range, like LAZ.
         sizeBytesEst = (rawBytesEst * GZIP_RATIO_LO + rawBytesEst * GZIP_RATIO_HI) / 2;
         sizeApproximate = true;
@@ -257,14 +271,6 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
         sizeBytesEst = rawBytesEst;
         sizeLabel = `~${formatByteSize(rawBytesEst)}`;
       }
-    } else if (input.format === 'laz') {
-      // Estimate from the LAS 1.4 raw size, then apply a compression RANGE.
-      rawBytesEst = LAS14_HEADER + n * lasBytesPerPoint('las14', hasRgb, hasGps);
-      const lo = rawBytesEst * LAZ_RATIO_LO;
-      const hi = rawBytesEst * LAZ_RATIO_HI;
-      sizeBytesEst = (lo + hi) / 2;
-      sizeApproximate = true;
-      sizeLabel = `~${formatByteSize(lo)}–${formatByteSize(hi)}`;
     } else {
       // XYZ / ASC — ASCII, genuinely variable with coordinate magnitude.
       rawBytesEst = n * ASCII_BYTES_PER_POINT;
@@ -375,7 +381,7 @@ export function buildExportSummary(input: ExportSummaryInput): ExportSummary {
   // ── composed one-liner ───────────────────────────────────────────────────
   const pointCountLabel = notCounted ? CLIP_NOT_COUNTED : `${approximate ? 'about ' : ''}${n.toLocaleString('en-US')} point${n === 1 ? '' : 's'}`;
   const crsLabel = crsLabelFor(input);
-  const formatLabel = gzip ? `${spec.label} (.gz)` : spec.label;
+  const formatLabel = laz ? `${spec.label} (.laz)` : gzip ? `${spec.label} (.gz)` : spec.label;
   const parts = [pointCountLabel, formatLabel];
   if (sizeLabel) parts.push(sizeLabel);
   parts.push(crsLabel);

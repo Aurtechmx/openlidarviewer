@@ -279,7 +279,7 @@ export function measurementsToFindings(
           `Cut ${formatVolumeNumber(((vol.cut ?? 0) * V))} ${u('m³')} / fill ${formatVolumeNumber(((vol.fill ?? 0) * V))} ${u('m³')}${footprintNote ? '' : ` over ${footprint} footprint`}${vol.method ? ` (${vol.method})` : ''}.`,
           vol.coverageFraction !== undefined || vol.interpolatedFraction !== undefined || vol.excludedFraction !== undefined || volumeMethodHasShares(vol.method)
             ? `Area-weighted grid integration: ${shareText(vol.coverageFraction, 'of the footprint measured from points', 'measured share not recorded')}, ${shareText(vol.interpolatedFraction, 'interpolated from neighbouring cells', 'interpolated share not recorded', interpolatedSharePercent)}, ${shareText(vol.excludedFraction, 'outside the scanned extent and left out', 'share outside the scanned extent not recorded', outsideSharePercent)}. Above 25% interpolated the volume is low-confidence; above 50% it is withheld.`
-            : 'Point-sample integration (method before olv.volume.stockpile@3) assumes uniform coverage inside the polygon.',
+            : 'Point-sample integration (method before olv.volume.stockpile@3) assumes uniform coverage inside the polygon.', // method-literal-ok: names the version the grid began at
         );
       }
       const wc = withheldCaveat(vol.withheld);

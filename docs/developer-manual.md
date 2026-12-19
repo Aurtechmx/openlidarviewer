@@ -384,7 +384,7 @@ that read the text from the rendered element remain the guard for display.
 ## 12. Extending: writing an analysis module
 
 A module receives a `PointCloud` and returns rows; it never touches the
-renderer.
+renderer. Save it as `src/analysis/modules/myModule.ts`:
 
 ```ts
 import type { AnalysisModule } from '../ModuleApi';
@@ -402,8 +402,24 @@ export const myModule: AnalysisModule = {
 };
 ```
 
-Register it in `main.ts` with `registry.register(myModule)` and add a
-matching `tests/myModule.test.ts`.
+Register it in `createAnalysisModuleRegistry` in
+`src/app/analysisModuleRegistry.ts`, after the shipped modules:
+
+```ts
+import { myModule } from '../analysis/modules/myModule';
+
+export function createAnalysisModuleRegistry(): ModuleRegistry {
+  const registry = new ModuleRegistry();
+  registry.register(healthCheck);
+  registry.register(scanReport);
+  registry.register(myModule);
+  return registry;
+}
+```
+
+Modules run in registration order, and each `id` must be unique: registering
+a second module with the same `id` throws. Add a matching
+`tests/myModule.test.ts`.
 
 ---
 

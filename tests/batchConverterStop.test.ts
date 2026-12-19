@@ -1,15 +1,22 @@
 /**
  * Stopping a batch: Cancel keeps what finished and says what did not; closing
- * the dialog during a run releases the output, as close() states.
+ * the dialog during a run releases the output, as close() states. The LAZ
+ * opt-in is offered for the LAS formats and hands the run its LAZ step.
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { FakeEl as BaseFakeEl } from './helpers/exportPanelPillDomFake';
 
-const rec = vi.hoisted(() => ({ run: null as null | ((signal: AbortSignal) => Promise<unknown[]>) }));
+const rec = vi.hoisted(() => ({
+  run: null as null | ((signal: AbortSignal) => Promise<unknown[]>),
+  postWrite: undefined as unknown,
+}));
 
 vi.mock('../src/convert/convertRunner', async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  runBatch: (_f: unknown, _o: unknown, _d: unknown, _p: unknown, signal: AbortSignal) => rec.run!(signal),
+  runBatch: (_f: unknown, _o: unknown, _d: unknown, _p: unknown, signal: AbortSignal, postWrite?: unknown) => {
+    rec.postWrite = postWrite;
+    return rec.run!(signal);
+  },
 }));
 
 class FakeEl extends BaseFakeEl {
@@ -56,12 +63,37 @@ async function converter(): Promise<Converter> {
 
 const text = (e: FakeEl): string => e.findByClass('olv-bc-results-summary').map((s) => s.textContent).join('|') + e.findByClass('olv-bc-stopped').map((s) => s.textContent).join('|');
 
-describe('the format note', () => {
-  it('gives the LAZ refusal as the Export panel words it, with advice the batch has', async () => {
-    const { LAZ_UNAVAILABLE } = await import('../src/convert/types');
-    const note = (await converter() as unknown as { _formatNote: FakeEl })._formatNote.textContent;
-    expect(LAZ_UNAVAILABLE).toBe('LAZ is not available yet: this browser build cannot write LAZ compression.');
-    expect(note).toBe(`${LAZ_UNAVAILABLE} Choose LAS. For .las.gz, use Compress in the Export panel.`);
+describe('the LAZ option', () => {
+  interface WithLaz { _formatNote: FakeEl; _lazRow: FakeEl; _format: string; _writeLaz: boolean; _renderFormatPills(): void }
+
+  it('leaves the format note empty while every format can be written', async () => {
+    const bc = await converter() as unknown as WithLaz;
+    expect(bc._formatNote.textContent).toBe('');
+  });
+
+  it('is offered for LAS 1.4 and LAS 1.2, not for XYZ or ASC', async () => {
+    const { BATCH_LAZ_OPT_IN } = await import('../src/ui/BatchConverter');
+    const bc = await converter() as unknown as WithLaz;
+    expect(bc._lazRow.textContent).toContain(BATCH_LAZ_OPT_IN);
+    for (const [format, hidden] of [['las14', false], ['las', false], ['xyz', true], ['asc', true]] as const) {
+      bc._format = format;
+      bc._renderFormatPills();
+      expect(bc._lazRow.classList.contains('olv-hidden')).toBe(hidden);
+    }
+  });
+
+  it('hands the run the LAZ step only when ticked and the format is LAS', async () => {
+    const bc = await converter();
+    const laz = bc as unknown as WithLaz;
+    rec.run = async () => [done];
+    await bc._convert();
+    expect(rec.postWrite).toBeUndefined();
+    laz._writeLaz = true;
+    await bc._convert();
+    expect(typeof rec.postWrite).toBe('function');
+    laz._format = 'xyz';
+    await bc._convert();
+    expect(rec.postWrite).toBeUndefined();
   });
 });
 

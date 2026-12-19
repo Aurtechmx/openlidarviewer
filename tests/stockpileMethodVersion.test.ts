@@ -1,12 +1,14 @@
 /**
- * stockpileMethodVersion.test.ts — pins the area-grid stockpile method at @4.
+ * stockpileMethodVersion.test.ts: pins the area-grid stockpile method at @5.
  *
  * The area-grid estimator changed its reported figure (concave-footprint
  * exclusion; tilted bases evaluated at the clipped-polygon centroid), so the id
  * must not keep producing @1 numbers under the same version. v3 reads the
  * lasso input with Withheld points left out, which moves the figure on any
  * file holding them. v4 interpolates gaps inside the covered extent and
- * grades the figure by the interpolated share. This asserts the
+ * grades the figure by the interpolated share. v5 changes the surface term:
+ * the variance of each cell median, single-return and interpolated cells
+ * included. This asserts the
  * registered version and that the method still names its supporting test, so a
  * silent revert of the version stamp fails here.
  */
@@ -20,9 +22,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const ID = 'olv.volume.stockpile-area-grid';
 
 describe('stockpile area-grid method version', () => {
-  it('is registered at version 4', () => {
-    expect(METHOD_REGISTRY[ID].version).toBe(4);
-    expect(methodTag(methodRef(ID))).toBe(`${ID}@4`);
+  it('is registered at version 5', () => {
+    expect(METHOD_REGISTRY[ID].version).toBe(5);
+    expect(methodTag(methodRef(ID))).toBe(`${ID}@5`);
   });
 
   it('documents the v1 semantics as historical in its summary', () => {
@@ -30,13 +32,14 @@ describe('stockpile area-grid method version', () => {
     expect(METHOD_REGISTRY[ID].summary).toMatch(/v2/);
     expect(METHOD_REGISTRY[ID].summary).toMatch(/v3 .*Withheld/);
     expect(METHOD_REGISTRY[ID].summary).toMatch(/v4 .*interpolates/);
+    expect(METHOD_REGISTRY[ID].summary).toMatch(/v5 changes the surface term/);
   });
 
   it('the doc catalogue row carries the same version', () => {
     const doc = readFileSync(resolve(ROOT, 'docs/science/METHOD_REGISTRY.md'), 'utf8');
     const row = doc.split('\n').find((l) => l.includes(`\`${ID}\``));
     expect(row, 'METHOD_REGISTRY.md is missing the area-grid row').toBeDefined();
-    expect(row).toMatch(/\|\s*4\s*\|/);
+    expect(row).toMatch(/\|\s*5\s*\|/);
   });
 
   it('the supporting-test binding still names its area-grid test', () => {

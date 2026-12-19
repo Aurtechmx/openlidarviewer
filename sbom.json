@@ -457,6 +457,38 @@
     },
     {
       "type": "library",
+      "name": "las-laz-js",
+      "version": "0.26.1",
+      "bom-ref": "openlidarviewer@0.7.3-alpha.1|las-laz-js@0.26.1",
+      "licenses": [
+        {
+          "expression": "MIT AND Apache-2.0",
+          "acknowledgement": "declared"
+        }
+      ],
+      "purl": "pkg:npm/las-laz-js@0.26.1",
+      "externalReferences": [
+        {
+          "url": "https://registry.npmjs.org/las-laz-js/-/las-laz-js-0.26.1.tgz",
+          "type": "distribution",
+          "hashes": [
+            {
+              "alg": "SHA-512",
+              "content": "d3b98c779d73705e8171e0b1d86551f57735ba0acd023e42eb26264fcc9fda7b2f09854df2825ab8434560ca4ccea54b16136852e11fdd867a8440428c922700"
+            }
+          ],
+          "comment": "as detected from npm-ls property \"resolved\" and property \"integrity\""
+        }
+      ],
+      "properties": [
+        {
+          "name": "cdx:npm:package:path",
+          "value": "node_modules/las-laz-js"
+        }
+      ]
+    },
+    {
+      "type": "library",
       "name": "laz-perf",
       "version": "0.0.7",
       "bom-ref": "openlidarviewer@0.7.3-alpha.1|laz-perf@0.0.7",
@@ -2022,6 +2054,7 @@
         "openlidarviewer@0.7.3-alpha.1|@loaders.gl/ply@4.5.5",
         "openlidarviewer@0.7.3-alpha.1|@pdf-lib/fontkit@1.1.1",
         "openlidarviewer@0.7.3-alpha.1|draco3d@1.5.9",
+        "openlidarviewer@0.7.3-alpha.1|las-laz-js@0.26.1",
         "openlidarviewer@0.7.3-alpha.1|laz-perf@0.0.7",
         "openlidarviewer@0.7.3-alpha.1|pdf-lib@1.17.1",
         "openlidarviewer@0.7.3-alpha.1|pdfjs-dist@6.5.438",
@@ -2085,6 +2118,10 @@
     },
     {
       "ref": "openlidarviewer@0.7.3-alpha.1|draco3d@1.5.9"
+    },
+    {
+      "ref": "openlidarviewer@0.7.3-alpha.1|las-laz-js@0.26.1",
+      "dependsOn": []
     },
     {
       "ref": "openlidarviewer@0.7.3-alpha.1|laz-perf@0.0.7",

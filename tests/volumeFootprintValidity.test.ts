@@ -201,7 +201,7 @@ describe('Volume footprint validity in the findings report', () => {
     id, kind: 'volume', name: id, points: onTerrain(plan),
     volume: {
       fill: 40, cut: 10, net: 30, referenceZ: 0, footprintArea: 36, pointsInPolygon: 500, densityNative: 14, confidence: 'medium',
-      method: 'olv.volume.stockpile-area-grid@4', gridAuthority: 'measured', gridAuthorityReason: '',
+      method: 'olv.volume.stockpile-area-grid@5', gridAuthority: 'measured', gridAuthorityReason: '',
     },
   } as Measurement);
   const records = [...ALL, ...ALL.map((m) => gridVolume(`grid-${m.id}`, (m.points as Vec3[]).map((p) => [p[0], p[1]] as [number, number])))];

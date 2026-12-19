@@ -566,7 +566,7 @@ export function buildTerrainReportContent(
     ? `Within 1 × hold-out RMSEz (${fmtZ(relM.tolerance)})`
     : 'Within 1 × hold-out RMSEz';
   const reliabilityValue = hasRel
-    ? `${pctOf(relM.reliability)} of measured-cell hold-out residuals (95% CI ${pctOf(relM.ciLow)}-${pctOf(relM.ciHigh)}; narrower than nominal: the tolerance is estimated from the same residuals and they are spatially correlated)`
+    ? `${pctOf(relM.reliability)} of measured-cell hold-out residuals (diagnostic interval ${pctOf(relM.ciLow)}-${pctOf(relM.ciHigh)}, which held the true share in 350 of 600 held-out synthetic trials; it allows for spatial correlation within the scan but not for scan-wide variation in residual scale)`
     : DASH;
   const blk = result.blockedAccuracy;
   const hasBlk = blk != null && blk.n > 0 && Number.isFinite(blk.rmse);

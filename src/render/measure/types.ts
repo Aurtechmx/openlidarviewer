@@ -253,7 +253,7 @@ export interface VolumeRecord {
   skippedNonFinite?: number;
   /**
    * Share of the footprint (0..1) whose grid cells held points, from
-   * `olv.volume.stockpile@3` on. `fill`/`cut`/`net` are integrated over that
+   * v3 of `olv.volume.stockpile` on. `fill`/`cut`/`net` are integrated over that
    * share only; cells without points are not read as zero. Absent on a record
    * from an earlier method version.
    */
@@ -261,7 +261,7 @@ export interface VolumeRecord {
   /**
    * Share of the footprint (0..1) whose surface was interpolated across a gap
    * between covered cells. Above 0.25 the record is low-confidence; above 0.5
-   * its figures are withheld. Absent before `olv.volume.stockpile@3`.
+   * its figures are withheld. Absent before v3 of `olv.volume.stockpile`.
    */
   interpolatedFraction?: number;
   /** Share of the footprint outside the covered extent, left out (0..1). */

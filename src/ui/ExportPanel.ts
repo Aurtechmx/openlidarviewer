@@ -29,11 +29,11 @@ import { chunkFailureText, chunkReloadAction, classifyLoadError, clearChunkFailu
 import { conversionNotes, exportedLine } from './conversionNotes';
 import { notableEntries, warningSummary } from '../convert/conversionEvents';
 import { downloadBytes } from '../io/download';
-import { loadConvertEngine, loadFindingsPanel, loadLegacyClassGuard, loadSessionFindings } from '../lazyChunks';
+import { loadConvertEngine, loadFindingsPanel, loadLazWriter, loadLegacyClassGuard, loadSessionFindings } from '../lazyChunks';
 import { createLas14Check, formatAfterLas14Block } from './las14Check';
 import {
   CONVERT_FORMATS,
-  LAZ_UNAVAILABLE,
+  type LasCompression,
   Y_UP_TO_Z_UP_HINT,
   Y_UP_TO_Z_UP_OPT_IN,
   type ConvertFormat,
@@ -437,8 +437,16 @@ export function pointExportRefusalOf(stream: { readonly kind: string } | null | 
 export function streamedFileHeld(stream: { readonly kind: string } | null | undefined): boolean {
   return stream?.kind === 'tiles' && cloudFileOf(stream) !== undefined;
 }
-/** The Compress box's hint: the viewer opens a `.las.gz` again (gunzipFile.ts); other tools need the LAS extracted. */
+/** The Gzip choice's hint: the viewer opens a `.las.gz` again (gunzipFile.ts); other tools need the LAS extracted. */
 export const GZIP_HINT = 'Gzip the LAS to a smaller .las.gz. The viewer opens it again as it is; for PDAL or las2las, extract the LAS first.';
+/** The LAZ choice's hint (lazWrite.ts): the LAS file's records, header fields and VLRs, LASzip-compressed. */
+export const LAZ_HINT = 'Write a .laz: the same point records, header fields and CRS records as the LAS, with LASzip compression. The viewer and other LAZ readers open it.';
+/** The Compression row's choices, in order. */
+const COMPRESSION_CHOICES: readonly { readonly value: LasCompression; readonly label: string; readonly tip: string }[] = [
+  { value: 'none', label: 'None', tip: 'Write the LAS file uncompressed.' },
+  { value: 'laz', label: 'LAZ (.laz)', tip: 'Compress the point records with LASzip and write a .laz.' },
+  { value: 'gzip', label: 'Gzip (.las.gz)', tip: 'Gzip the whole LAS file to a .las.gz.' },
+];
 /** The "what you'll get" line is the export stop's fact line. */
 const SUMMARY_CLASS = 'olv-export-summary';
 
@@ -464,7 +472,7 @@ export class ExportPanel {
   private _goScopeText = '';
   private readonly _status: HTMLElement;
   private readonly _fullResRow: HTMLElement;
-  private readonly _gzipRow: HTMLElement;
+  private readonly _compressRow: HTMLElement;
   private readonly _classRow: HTMLElement;
   /** The LAS 1.2 opt-in boxes, shown once a refusal or the wrap preview names one. */
   private readonly _legacy: LegacyOptIns;
@@ -524,8 +532,8 @@ export class ExportPanel {
   private readonly _cropCancel = el('button', {
     className: 'olv-lt-quiet olv-export-crop-cancel olv-hidden', type: 'button', text: 'Cancel', ariaLabel: 'Cancel reading the clip box from the file',
   }) as HTMLButtonElement;
-  /** Gzip the output to `.las.gz` (binary LAS formats only). */
-  private _gzip = false;
+  /** Compress the LAS output to `.laz` or `.las.gz` (binary LAS formats only). */
+  private _compression: LasCompression = 'none';
   /** Write the classification channel (false ⇒ omitted as class 0). */
   private _includeClass = true;
   /**
@@ -624,7 +632,7 @@ export class ExportPanel {
     });
     this._axisRow.style.display = 'none';
     this._fullResRow = el('div', { className: 'olv-export-fullres' });
-    this._gzipRow = el('div', { className: 'olv-export-fullres' });
+    this._compressRow = el('div', { className: 'olv-export-fullres' });
     this._classRow = el('div', { className: 'olv-export-fullres' });
     // The wrap tick flips the live preview from the refusal to the warning.
     this._legacy = new LegacyOptIns(() => this._renderSummary());
@@ -669,7 +677,7 @@ export class ExportPanel {
       // Readiness before the controls: what limits the claim is the first thing
       // an export surface should say, not something to find afterwards.
       check: [this._health],
-      format: [this._label('Point cloud'), this._formatRow, this._gzipRow],
+      format: [this._label('Point cloud'), this._formatRow, this._compressRow],
       options: [
         this._crsLabel,
         this._crsRow,
@@ -710,7 +718,7 @@ export class ExportPanel {
     this._renderCrsPills();
     this._renderCrsExtra();
     this._renderFullResRow();
-    this._renderGzipRow();
+    this._renderCompressRow();
     this._renderClassRow();
     this._renderSummary();
     this._renderProducts();
@@ -895,7 +903,7 @@ export class ExportPanel {
   refresh(): void {
     this._renderHealth();
     this._renderFullResRow();
-    this._renderGzipRow();
+    this._renderCompressRow();
     this._renderClassRow();
     this._renderSummary();
     this._renderProducts();
@@ -922,7 +930,7 @@ export class ExportPanel {
     }
     this._renderCrsStep();
     this._syncLas14();
-    this._renderGzipRow();
+    this._renderCompressRow();
     this._renderSummary();
   }
 
@@ -950,7 +958,7 @@ export class ExportPanel {
     this._las14Block = block;
     ({ format: this._format, autoSwitched: this._formatAutoSwitched } = formatAfterLas14Block(this._format, block, this._formatAutoSwitched));
     this._renderFormatPills();
-    this._renderGzipRow();
+    this._renderCompressRow();
     this._renderClassRow();
     this._renderSummary();
   }
@@ -1021,32 +1029,51 @@ export class ExportPanel {
   }
 
   /**
-   * "Compress (.las.gz)" checkbox, for the binary LAS writers only: XYZ and
-   * ASC are text, so the row is hidden for them. The box is enabled when the
-   * platform provides `CompressionStream`. Gzip wraps the written LAS bytes
-   * into a `.las.gz`, which the viewer opens again as it is; PDAL and
-   * las2las need the LAS extracted. LAZ cannot be
-   * written, so its hint says so here, where compression is chosen.
+   * The Compression row, for the binary LAS writers only: XYZ and ASC are
+   * text, so the row is hidden for them and a choice does not carry over.
+   * LAZ compresses the written LAS records with LASzip (lazWrite.ts) in a
+   * worker. Gzip wraps the written LAS bytes into a `.las.gz`, which the
+   * viewer opens again as it is, and is offered where the platform provides
+   * `CompressionStream`.
    */
-  private _renderGzipRow(): void {
-    this._gzipRow.replaceChildren();
+  private _renderCompressRow(): void {
+    this._compressRow.replaceChildren();
     const isLas = this._format === 'las' || this._format === 'las14';
-    const usable = isLas && gzipAvailable();
-    if (!usable) this._gzip = false;
-    this._gzipRow.classList.toggle('olv-hidden', !isLas);
+    if (!isLas || (this._compression === 'gzip' && !gzipAvailable())) this._compression = 'none';
+    this._compressRow.classList.toggle('olv-hidden', !isLas);
     if (!isLas) return;
 
-    const label = el('label', { className: 'olv-export-fullres-label' });
-    const box = el('input', { className: 'olv-export-fullres-box', type: 'checkbox' }) as HTMLInputElement;
-    box.checked = this._gzip;
-    box.disabled = !usable;
-    box.addEventListener('change', () => { this._gzip = box.checked; this._renderSummary(); });
-    label.append(box, el('span', { text: 'Compress (.las.gz)' }));
-
-    const hint = gzipAvailable()
-      ? GZIP_HINT
-      : 'Compression isn’t available in this browser.';
-    this._gzipRow.append(label, el('span', { className: 'olv-export-fullres-hint', text: `${hint} ${LAZ_UNAVAILABLE}` }));
+    const pills = el('div', { className: 'olv-bc-pills' });
+    pills.setAttribute('role', 'group');
+    pills.setAttribute('aria-label', 'Compression');
+    for (const { value, label, tip } of COMPRESSION_CHOICES) {
+      const pill = el('button', {
+        className: `olv-bc-pill${this._compression === value ? ' is-active' : ''}`,
+        text: label,
+        tip,
+        type: 'button',
+      }) as HTMLButtonElement;
+      pill.setAttribute('aria-pressed', String(this._compression === value));
+      if (value === 'gzip' && !gzipAvailable()) {
+        pill.disabled = true;
+        pill.classList.add('is-disabled');
+      } else {
+        pill.addEventListener('click', () => {
+          this._compression = value;
+          this._renderCompressRow();
+          this._renderSummary();
+        });
+      }
+      pills.append(pill);
+    }
+    const hint = this._compression === 'laz' ? LAZ_HINT
+      : this._compression === 'gzip' ? GZIP_HINT
+      : gzipAvailable() ? '' : 'Gzip isn’t available in this browser.';
+    this._compressRow.append(
+      el('span', { className: 'olv-export-fullres-label', text: 'Compression' }),
+      pills,
+      ...(hint ? [el('span', { className: 'olv-export-fullres-hint', text: hint })] : []),
+    );
   }
 
   /** Whether the active cloud's source codes are of unknown origin. */
@@ -1244,7 +1271,8 @@ export class ExportPanel {
       wholeFileReread: this._cb.hasFullSource(),
       sourcePointCount: this._sourceCount(),
       hasClassEdits: this._cb.hasClassEdits?.() ?? false,
-      gzip: this._gzip,
+      gzip: this._compression === 'gzip',
+      laz: this._compression === 'laz',
       legacyClassWrap,
       allowLegacyClassWrap: this._legacy.wrapAllowed,
       // Named before writing when the export will not read these fields again.
@@ -1860,8 +1888,7 @@ export class ExportPanel {
 
   private _renderFormatPills(): void {
     this._formatRow.replaceChildren();
-    // A format the browser cannot write (LAZ) gets no pill; the Compress hint says why.
-    (Object.keys(CONVERT_FORMATS) as ConvertFormat[]).filter((fmt) => CONVERT_FORMATS[fmt].available).forEach((fmt) => {
+    (Object.keys(CONVERT_FORMATS) as ConvertFormat[]).forEach((fmt) => {
       const spec = CONVERT_FORMATS[fmt];
       const pill = el('button', {
         className: `olv-bc-pill${this._format === fmt ? ' is-active' : ''}`,
@@ -1879,7 +1906,7 @@ export class ExportPanel {
           this._format = fmt;
           this._formatAutoSwitched = false;
           this._renderFormatPills();
-          this._renderGzipRow();
+          this._renderCompressRow();
           this._renderClassRow();
           this._renderSummary();
         });
@@ -2117,7 +2144,7 @@ export class ExportPanel {
     // Display orientation never reaches the converter: only this explicit
     // request rotates axes, and only for a scan with no CRS.
     const axisHandling = this._rotateYUp && !this._crsKnown ? 'y-up-to-z-up' : 'preserve';
-    const gzip = this._gzip;
+    const compression = this._compression;
 
     this._busy = true;
     this._rail.setRunning(true);
@@ -2250,9 +2277,15 @@ export class ExportPanel {
       };
       const { file, report } = convertCloud(cloud, options);
       if (file) {
-        // Gzip the written LAS to `.las.gz` when requested (binary LAS only).
-        const wantGzip = gzip && (format === 'las' || format === 'las14');
-        const out = wantGzip ? await gzipConvertedFile(file, true) : file;
+        // Compress the written LAS to `.laz` or `.las.gz` when requested (binary LAS only).
+        const isLas = format === 'las' || format === 'las14';
+        let out = file;
+        if (isLas && compression === 'laz') {
+          showBusyScan(this._exportBtn, 'Compressing to LAZ…');
+          out = await (await loadLazWriter()).lazConvertedFile(file);
+        } else if (isLas && compression === 'gzip') {
+          out = await gzipConvertedFile(file, true);
+        }
         if (!sameExportTarget(this._cb.getActiveScanId?.() ?? null, scanId)) {
           this._setStatus(EXPORT_SCAN_CHANGED_REFUSAL, 'error');
           return;

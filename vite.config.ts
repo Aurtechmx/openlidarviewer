@@ -11,6 +11,7 @@ import { resolveBuildSource, type BuildSource } from './scripts/lib/buildSource.
 import { buildSwPrecacheManifest } from './scripts/lib/swPrecacheManifest.mjs';
 import { stampServiceWorker, swBuildId } from './scripts/lib/swBuildStamp.mjs';
 import { stampSourceLinks } from './scripts/lib/sourceLink.mjs';
+import { lasLazJsAlias } from './scripts/lib/lasLazJsAlias.mjs';
 import { embedOriginsStamp, parseEmbedOrigins, testSeamEnabled } from './scripts/lib/viteDefines.mjs';
 import {
   workerExcludePatterns,
@@ -158,6 +159,8 @@ function liveSourceTransformPlugin(): Plugin {
       //     transformed build wrapped `Math.hypot` per point (3.2× per pick).
       //   - Viewer.ts        — scan-attach buffer plumbing + the per-frame
       //     render loop; its chunk's decoder burned ~1 s per load transformed.
+      //   - pointMeshGeometry.ts: the per-point attribute copies of the
+      //     Viewer's point mesh, run on every scan attach and streaming node.
       //   - measure/snap.ts  — the snap grid built over every point at scan
       //     attach (min/max walk + per-point cell insert; ~1.1 s of decoder
       //     overhead per load when transformed).
@@ -174,6 +177,7 @@ function liveSourceTransformPlugin(): Plugin {
       /render\/navMath\.ts/,
       /render\/panMath\.ts/,
       /render\/Viewer\.ts/,
+      /render\/pointMeshGeometry\.ts/,
       /render\/measure\/snap\.ts/,
       /render\/measure\/classEditHistory\.ts/,
     ],
@@ -622,7 +626,9 @@ export default defineConfig(({ mode }) => {
   // keeps it that way if a transitive bump ever nests a second copy. The CI
   // guard `npm run check:deps` (scripts/check-dep-singletons.mjs) is the
   // hard gate; this just biases Vite's resolver toward the hoisted copy.
-  resolve: { dedupe: ['three', 'proj4', 'laz-perf'] },
+  // The alias resolves the three las-laz-js modules the LAZ writer imports by
+  // path (scripts/lib/lasLazJsAlias.mjs says why).
+  resolve: { dedupe: ['three', 'proj4', 'laz-perf'], alias: lasLazJsAlias },
   // The worker build is left un-transformed: it is a separate Vite pass, and
   // transforming the worker-loading path breaks worker startup. The worker
   // carries the file-format parsers (open standards — E57/ASTM, LAS/ASPRS).

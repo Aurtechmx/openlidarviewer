@@ -9,7 +9,7 @@ The full feature list of OpenLiDARViewer, by area. The [README](../README.md) gi
 - Local-first scan inspection, nothing is uploaded
 - WebGPU rendering with an automatic WebGL 2 fallback
 - Import: LAS (also gzipped as `.las.gz`), LAZ, E57, PLY, OBJ, GLB, GLTF, XYZ, CSV, ASC, TXT, PCD, PTX, PTS, and 3D Tiles
-- Export: LAS (1.2 / 1.4, optionally gzipped to `.las.gz`), XYZ, ASC, PLY, OBJ, CSV, and PNG snapshots
+- Export: LAS (1.2 / 1.4), LAZ, gzipped LAS (`.las.gz`), XYZ, ASC, PLY, OBJ, CSV, and PNG snapshots
 - Fast loading of large LAS/LAZ surveys within the point budget, with staged progress and Cancel
 - Chunked, bounded-memory reading of large text point clouds (XYZ, CSV, PTS); a large survey reduces in density instead of crashing on weak devices
 - A summary card for every file that opens, and load-error messages grouped by cause
@@ -158,7 +158,7 @@ See [`docs/terrain-intelligence.md`](terrain-intelligence.md), [`docs/validation
 ## Formats & requirements
 
 Import: `LAS`, `LAZ`, `.las.gz`, `E57`, `PLY`, `OBJ`, `GLB`, `GLTF`, `XYZ`, `CSV`, `ASC`, `TXT`, `PCD`, `PTX`, `PTS`, and 3D Tiles (`.pnts` or a tileset).
-Export: `LAS` (1.2 / 1.4, optionally `.las.gz`), `XYZ`, `ASC`, `PLY`, `OBJ`, `CSV`, and `PNG` snapshots.
+Export: `LAS` (1.2 / 1.4), `LAZ`, `.las.gz`, `XYZ`, `ASC`, `PLY`, `OBJ`, `CSV`, and `PNG` snapshots.
 
 For large datasets, stream COPC (`.copc.laz`) or EPT (`ept.json`), which load progressively with bounded memory. For lightweight sharing, use PLY or GLB.
 

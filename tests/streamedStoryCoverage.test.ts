@@ -56,9 +56,9 @@ describe('storyCoverageFor', () => {
     expect(storyCoverageFor('resident-only', null, whole, undefined)).toBe('full');
   });
 
-  it('is what the scan story in main.ts uses for its coverage, with the run coverage', () => {
-    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-    expect(main).toMatch(/\.\.\.storyCoverageFields\(di\?\.coverage\.bucket,\s*cloud,\s*streaming,\s*facts\?\.runCoverage\)/);
+  it('is what the scan story uses for its coverage, with the run coverage', () => {
+    const gather = readFileSync(new URL('../src/app/scanSummaryFacts.ts', import.meta.url), 'utf8');
+    expect(gather).toMatch(/\.\.\.storyCoverageFields\(di\?\.coverage\.bucket,\s*cloud,\s*streaming,\s*facts\?\.runCoverage\)/);
   });
 
   it('gets the run coverage from the Analyse panel story facts', () => {

@@ -15,9 +15,10 @@ import { alignEpochClouds, type EpochAlignment } from './alignEpochs';
 import { buildSharedEpochDtms, type EpochCloud, type EpochDtms } from './compareEpochs';
 import { compareDtms, type CompareDtmsOptions, type EpochComparison } from './compareDtms';
 import { propagatedLevelOfDetection } from './propagatedLod';
-import { stableGroundCheck, type StableArea, type StableGroundCheck } from './stableGround';
+import { applyStableGroundOffset, stableGroundCheck, type StableArea, type StableGroundCheck } from './stableGround';
 
 export { stableAreaFromClip, stableGroundLines } from './stableGround';
+export { verticalCorrectionLines } from './propagatedLod';
 export { acquisitionOrder, acquisitionOrderLines } from './acquisitionOrder';
 
 /**
@@ -56,6 +57,12 @@ export type EpochComparisonRun =
       readonly cmp: EpochComparison;
       /** The stable-ground check, present only when a stable area was given. */
       readonly stableGround?: StableGroundCheck;
+      /**
+       * The comparison with the stable-ground median removed, present only
+       * when the check gave figures. The user chooses whether it is shown;
+       * `cmp` stays the comparison as computed.
+       */
+      readonly corrected?: EpochComparison;
     };
 
 /**
@@ -94,5 +101,6 @@ export function runEpochComparison(input: EpochComparisonInput): EpochComparison
   });
   // Read after the comparison is complete: the check never feeds back into it.
   const stableGround = input.stableArea ? stableGroundCheck(cmp, dtms.before, input.stableArea) : undefined;
-  return { ok: true, alignment, alignedAfter, dtms, cmp, ...(stableGround ? { stableGround } : {}) };
+  const corrected = stableGround ? applyStableGroundOffset(cmp, stableGround, { horizontalUnitToMetres: frames.horizontalUnitToMetres }) : null;
+  return { ok: true, alignment, alignedAfter, dtms, cmp, ...(stableGround ? { stableGround } : {}), ...(corrected ? { corrected } : {}) };
 }

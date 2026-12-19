@@ -50,7 +50,7 @@ import {
 import { WorkflowController, WORKFLOW_RECORDER_ENABLED, createWorkflowRecording } from './ui/WorkflowController';
 import type { WorkflowConfigPanel } from './ui/WorkflowConfigPanel';
 import { RecommendedViewChip } from './ui/RecommendedViewChip';
-import { recommendCameraPreset, flatnessFromBounds, describeProjectSize } from './render/camera/recommendView';
+import { gatherScanStoryInputs, projectCardFacts } from './app/scanSummaryFacts';
 import type { WorkflowEvent } from './render/workflow/workflowRecorder';
 import { matchesShortcut } from './render/workflow/workflowConfig';
 import { LassoVolumeTool, armLasso, disarmLasso, type LassoArmingDeps, disarmReclassifyOffPage, toolModeChanged, lassoPendingSave, showLassoResult, toggleLasso, rearmLasso, simplifyLasso, lassoEmptyReasonText, lassoShapeProblemText, lassoPillLabel, type LassoPendingSave } from './ui/LassoVolumeTool';
@@ -76,12 +76,11 @@ import { AnnotationPanel } from './ui/AnnotationPanel';
 import type { AnalysePanel } from './ui/AnalysePanel';
 import { ClassLegendPanel } from './ui/ClassLegendPanel';
 import type { ReclassifyUi } from './ui/reclassifyUi';
-import { countClasses } from './render/class/classHistogram';
 import { activeClassesHandEdited, activeScanHasClassEdits, afterClassEdit, seedClassLegend, editedStaticLayerNames, layerRemovalClassEditsLine, legendProvenance, classEditEndsLabRuns, noteClassificationEdited, noteClassEditOnPanel, noteFrameChangeOnPanel, staticClassEditWork, wireFrameChange } from './app/classLegendRefresh';
 import type { ClassifyActionsDeps } from './app/classifyActions';
-import { basisStreamOf, buildExportHealth, densityStoryFields, footprintAreaM2, storyClassification, storyCoverageFields, streamIsReducedView, type ScanStoryInputs } from './intelligence/scanStory';
-import { fullScope, scopeFrom, scopeStamp, type ClassScope } from './render/class/classScope';
-import { classificationLabel } from './render/pointInfo';
+import { buildExportHealth, streamIsReducedView, type ScanStoryInputs } from './intelligence/scanStory';
+import type { ClassScope } from './render/class/classScope';
+import { cloudClassScope, legendClassScopeStamp } from './app/legendClassScope';
 // ObjectPanel is lazy-mounted on first scan load (v0.6 P1, step 2): only the
 // TYPE is imported here (erased at compile time — pulls nothing into the shell),
 // and the class itself arrives through `loadObjectPanel()` (see lazyChunks import
@@ -96,7 +95,7 @@ import { ExportPanel, exportClassFacts, exportLayerHooks, pointExportRefusalOf, 
 import { lonLatMapContext, declaredLocalFrameName } from './export/lonLatMapper';
 import { runFindingsExport, measurementGeoJsonButton, writeScanScopedExport, spaceContextStillCurrent, SPACE_CONTEXT_MOVED, SESSION_EXPORT_SCAN_CHANGED_REFUSAL, sessionSavedNotice, sessionSavedWorkFromText } from './export/exportScanIdentity';
 import {
-  crsIsKnown, georefKnown,
+  crsIsKnown,
   exportScanFootprintKml,
   exportSiteKml,
   scanFootprintStatus,
@@ -120,6 +119,7 @@ import {
   workflowChordConflict,
 } from './ui/keyBindings';
 import { LoadCancelledError, LoadError, warmParseWorker } from './io/loadFile';
+import { createChunkPrewarm } from './app/chunkPrewarm';
 import { LocalFileSource } from './io/LocalFileSource';
 import { deviceCaps } from './render/deviceProfile';
 // `startEmbedBridge` is only wired in `?embed=1` mode.
@@ -135,7 +135,7 @@ import type { StreamingBenchmark } from './render/streaming/streamingBenchmark';
 import type { DebugOverlay, StreamingDebugStats } from './ui/DebugOverlay';
 // Type-only: the overlay itself rides a lazy chunk (loadColorbarOverlay).
 import type { ColorbarOverlay } from './ui/ColorbarOverlay';
-import { estimateDecodedBytes, estimateGpuBytes } from './render/streaming/streamingBudget';
+import { hasResidentAtDepth, recordBenchmarkTick, streamingDebugSampleOf } from './app/streamingTelemetry';
 import { streamedSpectral, streamingHasGpsTime } from './render/streaming/StreamingSource';
 import { activeSpatialUpAxis, layerUpFrameOf, reexpressElevationFilter } from './app/layerUpFrames';
 // The PLY/OBJ/XYZ/CSV encoders load on first export (`loadExporters`).
@@ -169,7 +169,7 @@ import { createStreamingUiCoordinator } from './app/streamingUiCoordinator';
 // module excluded from the live-build source-transform so Vite can still see the
 // dynamic-import specifiers and emit the chunks (see lazyChunks.ts).
 import {
-  loadStreamingPointCloud, loadStoreJanitor,
+  loadStreamingPointCloud,
   loadCopcWorkerClient,
   loadEptLaszipWorkerClient,
   loadTestSeamMount,
@@ -178,7 +178,6 @@ import {
   loadHttpRangeSource,
   loadEpt,
   loadExporters,
-  loadExportStudio,
   loadReportEngine,
   loadDebugOverlay,
   loadTour,
@@ -191,7 +190,6 @@ import {
   loadPlanetaryComputerCatalog,
   loadRgbAutoNormalize,
   loadEmbedBridge,
-  loadLasLoader,
   loadReclassifyUi, loadClassifyActions,
   loadContextMenu,
   loadWorkflowConfigPanel,
@@ -234,9 +232,9 @@ import { CatalogPanel, buildCuratedDemoSample } from './ui/CatalogPanel';
 // CRS detection + override — feeds the Inspector's Coordinate System
 // section. Static clouds carry `metadata.crs` (CrsInfo from src/io/crs);
 // streaming clouds expose `.crs()` returning the same shape.
-import type { StreamingReportCloud } from './app/streamingScanReport'; import { runStreamingModules, preloadStreamingReport } from './app/streamingReportSeam';
+import type { StreamingReportCloud } from './app/streamingScanReport'; import { runStreamingModules } from './app/streamingReportSeam';
 import { CrsService, datasetIdentity } from './geo/CrsService';
-import { groundMetresPermitted, resolvedHorizontalUnitToMetres, verticalMetresPerUnit, volumeClaimRefusal, volumeUnitCaveat, type SpatialContext } from './geo/SpatialContext';
+import { resolvedHorizontalUnitToMetres, verticalMetresPerUnit, volumeClaimRefusal, volumeUnitCaveat } from './geo/SpatialContext';
 // Shared vertical-unit labeller (already eager via terrainAnalysisRunner) —
 // feeds the colorbar legend's elevation unit from the resolved CRS.
 import { verticalUnitLabel } from './units/units';
@@ -855,6 +853,10 @@ function refreshColorbarOverlay(): void {
 
 /** The COPC decode worker client — created lazily on the first COPC open. */
 let copcDecoder: CopcWorkerClient | null = null;
+const { exportStudio: prewarmExportStudio, forUrl: prewarmForUrl, loaders: prewarmLoaders, schedule: schedulePrewarm } = createChunkPrewarm({
+  ensureViewer, warmParseWorker,
+  getCopcDecoder: () => copcDecoder, setCopcDecoder: (d) => { copcDecoder = d; },
+});
 /** The EPT laszip decode worker client — created lazily on the first EPT laszip open. */
 let eptLaszipDecoder: EptLaszipWorkerClient | null = null;
 /** Active streaming benchmark collector — non-null only under `?benchmark=1`. */
@@ -1233,75 +1235,18 @@ const classifyDeps = (): ClassifyActionsDeps => ({
 const runDeriveClassification = async (): Promise<void> => { workspaceShell?.openClassesPage(); await (await loadClassifyActions()).runDeriveClassification(classifyDeps()); };
 const runFillUnclassified = async (): Promise<void> => { workspaceShell?.openClassesPage(); await (await loadClassifyActions()).runFillUnclassified(classifyDeps()); };
 
-/**
- * Gather the facts the fitness-for-use synthesis ({@link buildScanStory} /
- * {@link buildExportHealth}) reduces, from whatever the active scan already
- * exposes. Defensive throughout: any missing piece simply yields a thinner —
- * but never wrong — story, so the card/health surfaces work pre-analysis too.
- */
+/** The facts the Scan Story and Export Health reduce, read from the active scan (`app/scanSummaryFacts.ts`). */
 function buildCurrentStoryInputs(): ScanStoryInputs {
-  const cloud = scans.activeCloud();
-  const streaming = viewer.streamingCloud;
-  let facts: ReturnType<typeof analysePanel.storyFacts> = null;
-  // Null-safe: the panel is lazy-mounted, so a story built before the first scan
-  // (or before its chunk resolves) simply has no analysis facts yet.
-  try { facts = analysePanel?.storyFacts() ?? null; } catch { /* not analysed */ }
-  let di: ReturnType<() => typeof inspector.datasetIntelligence> | null = null;
-  try { di = inspector.datasetIntelligence; } catch { /* no intelligence yet */ }
-
-  let pointCount: number | undefined;
-  let areaM2: number | undefined;
-  // Footprint area in m², but only when the CRS's linear unit is known.
-  // `footprintAreaM2` fails closed on an unknown unit — which would report a raw
-  // span² as metres — so the Story / Health omit the area rather than claim a
-  // wrong one; a foot-CRS scan otherwise reads ~10.76x too large.
-  const areaCrs = crsService.current();
-  // The resolved CRS is the FALLBACK for georef; when this scan was analysed, the
-  // authoritative quality.crsKnown / quality.datumKnown from storyFacts wins, so
-  // the Story / Health never disagree with the panel's own CRS / Datum chips.
-  let metaCrsKnown: boolean | undefined;
-  let metaDatumKnown: boolean | undefined;
-  let classification: ScanStoryInputs['classification'];
-  try {
-    if (cloud) {
-      const b = cloud.bounds();
-      areaM2 = footprintAreaM2(b.max[0] - b.min[0], b.max[1] - b.min[1], areaCrs);
-      pointCount = cloud.pointCount;
-      // The RESOLVED CRS, not the file's declaration: a CRS the user assigns
-      // in the Coordinate system section (or a declared one they reject) has
-      // to show here without reopening the file. A scan with an empty WKT
-      // record otherwise stayed "Unknown" after the user assigned EPSG:5514,
-      // and a declaration overridden to local coordinates stayed "Known".
-      ({ crsKnown: metaCrsKnown, datumKnown: metaDatumKnown } = georefKnown(areaCrs));
-      classification = storyClassification(cloud);
-    } else if (streaming) {
-      // Tight data AABB, not the octree cube — the cube overstates footprint
-      // area (and understates density) for a partial-footprint scan.
-      const lb = streaming.dataBounds();
-      areaM2 = footprintAreaM2(lb[3] - lb[0], lb[4] - lb[1], areaCrs);
-      pointCount = streaming.sourcePointCount ?? undefined;
-      // The resolved CRS carries the streamed source's own declaration (COPC
-      // VLRs / EPT srs), its vertical datum included, or the user's override.
-      ({ crsKnown: metaCrsKnown, datumKnown: metaDatumKnown } = georefKnown(areaCrs));
-      // Don't claim producer classification a streaming scan may not carry —
-      // read the actual availability instead of hardcoding 'source'.
-      classification = streaming.availableColorModes().includes('classification') ? 'source' : 'none';
-    }
-  } catch { /* a partial story is fine */ }
-
-  return {
-    pointCount,
-    areaM2,
-    surfaceTier: facts?.surfaceTier,
-    products: facts?.products, dataAreaM2: facts?.dataAreaM2, dataAreaScanCount: facts?.dataAreaScanCount, terrainExportReadiness: facts?.exportReadiness, terrainBasisNote: facts?.basisNote, terrainBasisHold: facts?.basisHold, terrainBasisTruncatedScans: facts?.basisTruncatedScans, terrainBasisStream: basisStreamOf(cloud, streaming, !!viewer.streamingDecoder && viewer.clouds().length === 0), terrainStaleNote: facts?.staleNote, terrainVerdictNote: facts?.verdictNote, noContourReason: facts?.noContourReason,
-    ...densityStoryFields(di?.density),
-    groundVisibility: di?.groundVisibility.bucket,
-    ...storyCoverageFields(di?.coverage.bucket, cloud, streaming, facts?.runCoverage),
-    crsKnown: facts?.crsKnown ?? metaCrsKnown, localFrameName: declaredLocalFrameName(areaCrs),
-    datumKnown: facts?.datumKnown ?? metaDatumKnown,
-    classification,
-    classConfidence: cloud?.classMark.support ?? null, // the active scan's own derive figure
-  };
+  return gatherScanStoryInputs({
+    cloud: scans.activeCloud(),
+    streaming: viewer.streamingCloud,
+    // Null-safe: the panel is lazy-mounted, so a story built before the first scan
+    // (or before its chunk resolves) simply has no analysis facts yet.
+    facts: () => analysePanel?.storyFacts() ?? null,
+    datasetIntelligence: () => inspector.datasetIntelligence,
+    crs: () => crsService.current(),
+    streamDecoderOnly: () => !!viewer.streamingDecoder && viewer.clouds().length === 0,
+  });
 }
 
 // The navigation bar's handlers, and the Plan-view state they share.
@@ -2869,7 +2814,7 @@ if (debug || benchmark) {
   });
 }
 
-/** Sample live COPC streaming counters for the debug overlay, or null. */
+/** Sample live COPC streaming counters for the debug overlay, or null (`app/streamingTelemetry.ts`). */
 function streamingDebugSample(): StreamingDebugStats | null {
   // Returns null before the lazy Viewer chunk has resolved — the debug
   // overlay polls on a timer from the moment it starts, which can fire
@@ -2878,50 +2823,7 @@ function streamingDebugSample(): StreamingDebugStats | null {
   const cloud = viewer.streamingCloud;
   const scheduler = viewer.streamingScheduler;
   if (!cloud || !scheduler) return null;
-  const counts = cloud.counts();
-  const stats = scheduler.stats();
-  const cs = scheduler.cacheStats();
-  const sample: StreamingDebugStats = {
-    knownNodes: counts.known,
-    visibleNodes: stats.visible,
-    queuedNodes: stats.queued,
-    loadingNodes: stats.loading,
-    residentNodes: counts.resident,
-    displayedPoints: cloud.residentPointCount,
-    sourcePoints: cloud.sourcePointCount,
-    cacheBytes: cs.byteSize,
-    decodedBytes: estimateDecodedBytes(cloud.residentPointCount),
-    gpuBytes: estimateGpuBytes(cloud.residentPointCount, viewer.streamingUploadedAttributes), gpuAttributes: viewer.streamingUploadedAttributes,
-    schedulerMs: stats.lastTickMs,
-    cacheHits: cs.hits,
-    cacheMisses: cs.misses,
-    cacheEvictions: cs.evictions,
-  };
-  if (streamingBenchmark) {
-    sample.thrashEvents = streamingBenchmark.thrashEvents;
-    const tier = streamingBenchmark.tierCounters();
-    sample.nodesReady = tier.nodesReady;
-    sample.nodesEvicted = tier.nodesEvicted;
-    const recent = streamingBenchmark.recentSchedulerTickStats(60);
-    if (recent.count > 0) {
-      sample.schedulerRecent = {
-        count: recent.count,
-        p50: recent.p50,
-        p95: recent.p95,
-        max: recent.max,
-      };
-    }
-    // Metered-commit backlog. Left absent in the default immediate mode, where
-    // no upload queue runs and the driver never records a pass — so the overlay
-    // shows this line only once metering is actually committing.
-    const up = streamingBenchmark.uploadCounters();
-    if (up.committedPerFrame.count > 0 || up.pendingNodes > 0) {
-      sample.commitPending = up.pendingNodes;
-      sample.commitPendingBytes = up.pendingBytes;
-      sample.nodesCommitted = up.nodesCommitted;
-    }
-  }
-  return sample;
+  return streamingDebugSampleOf(cloud, scheduler, viewer.streamingUploadedAttributes, streamingBenchmark);
 }
 
 /**
@@ -2935,46 +2837,14 @@ function runModules(cloud: PointCloud, scope?: ClassScope, isCurrent?: () => boo
   return loadAnalysisModules().then((m) => m.runAnalysisModules(cloud, { ...options, drawPrecision: m.drawPrecisionViewFor(viewer, scans.activeId, cloud) }, isCurrent, undefined, (rows) => { if (scans.activeCloud() === cloud) inspector.setReport(rows); }));
 }
 
-/**
- * Derive the class scope for the active static cloud from the legend's
- * visibility and the classes actually present in the cloud. Returns `fullScope`
- * when there's no classification channel or nothing is filtered — so the
- * report renders exactly as it did before class scoping existed.
- */
+/** The class scope the legend puts on a static cloud's Scan Report (`app/legendClassScope.ts`). */
 function currentClassScope(cloud: PointCloud): ClassScope {
-  const cls = cloud.classification;
-  if (!cls || cls.length === 0 || !classLegendPanel.hasClasses()) return fullScope();
-  const visibility = classLegendPanel.getVisibility();
-  if (!visibility.isFiltered()) return fullScope();
-  const present = [...countClasses(cls).keys()];
-  return scopeFrom(visibility.visibleCodes(), present, classificationLabel, cloud.metadata?.pointFormat);
+  return cloudClassScope(cloud, classLegendPanel);
 }
 
-/**
- * Derive the active class scope from the legend alone — works for both static
- * and streaming scans because it reads the legend's present-class roster
- * rather than a resident classification array (a streaming scan has none).
- * Returns `fullScope` when no classification channel exists or nothing is
- * filtered, so every export / copy path that consumes this stays
- * byte-identical to the pre-feature output when no class is hidden.
- */
-function currentClassScopeFromLegend(): ClassScope {
-  if (!classLegendPanel.hasClasses()) return fullScope();
-  const visibility = classLegendPanel.getVisibility();
-  if (!visibility.isFiltered()) return fullScope();
-  const present = classLegendPanel.presentCodes();
-  if (present.length === 0) return fullScope();
-  return scopeFrom(visibility.visibleCodes(), present, classificationLabel);
-}
-
-/**
- * The current class-scope stamp string — `''` when the view is full /
- * unfiltered. Fed to the point-inspector (copy + JSON) and the export
- * surfaces so a copied / exported artifact made while filtering is
- * self-describing.
- */
+/** The class-scope stamp the inspector and the exports carry; `''` when nothing is filtered. */
 function currentClassScopeStamp(): string {
-  return scopeStamp(currentClassScopeFromLegend(), classLegendPanel.nameOf);
+  return legendClassScopeStamp(classLegendPanel);
 }
 
 /**
@@ -2993,121 +2863,7 @@ function baseName(name: string): string {
   return dot > 0 ? name.slice(0, dot) : name;
 }
 
-/**
- * pre-warm the Studio chunk after a cloud finishes loading. The
- * fetch + parse happens in the background while the user is exploring the
- * scene, so the first Image-export click immediately runs the export
- * instead of waiting on the chunk. Idempotent — the dynamic import is
- * cached after the first call, so re-firing is free.
- */
-let _studioPrewarmed = false;
-async function prewarmExportStudio(): Promise<void> {
-  if (_studioPrewarmed) return;
-  _studioPrewarmed = true;
-  try {
-    await loadExportStudio();
-  } catch {
-    // Pre-warm is best-effort; an actual export click will retry the import
-    // and surface the error there if it persists.
-    _studioPrewarmed = false;
-  }
-}
-
-/**
- * pre-warm the heaviest LOAD chunks on app idle so the first
- * file-drop runs the parser without waiting ~200-500 ms for the lazy
- * `loadLas` + `loadStreamingPointCloud` + `loadCopcWorkerClient` chunks
- * to download and parse. The chunks ARE the COPC streaming pipeline plus
- * the static LAS/LAZ reader — together they cover ~85% of the formats
- * users open. Other format loaders (PCD, PTX, PTS, GLTF) stay strictly
- * lazy because their on-disk frequency is low.
- *
- * Scheduling: `requestIdleCallback` so the warm doesn't compete with the
- * renderer's first frames; falls back to a 1.5 s `setTimeout` on browsers
- * that don't support rIC (Safari < 17). Idempotent — each load chunk's
- * dynamic import is cached, so re-firing is free.
- */
-/**
- * Immediate pre-warm for a known-imminent open. Triggered when the
- * curated-dataset dropdown changes — the user has signalled intent,
- * we have think-time before the explicit Open click, so fire every
- * chunk that the streaming path will need behind the user's
- * decision-making instead of waiting for the click. URL-pattern
- * dispatch keeps the EPT-only and COPC-only chunks separated;
- * the chunks are idempotent, so re-firing on click is free.
- */
-function prewarmForUrl(url: string): void {
-  // Force the idle-time pre-warm to fire immediately rather than
-  // waiting on requestIdleCallback. Cold-start tabs may not yet
-  // have produced an idle window when the picker is opened.
-  if (!_loadersPrewarmed) {
-    _loadersPrewarmed = true;
-    void loadStreamingPointCloud().catch(() => { _loadersPrewarmed = false; }); void preloadStreamingReport().catch(() => { /* swallow — the report call retries */ });
-    void loadCopcWorkerClient()
-      .then(({ CopcWorkerClient }) => {
-        if (!copcDecoder) copcDecoder = new CopcWorkerClient();
-      })
-      .catch(() => { /* swallow — actual COPC open retries */ });
-  }
-  // EPT path lazy-imports a separate chunk; pull it in too if the
-  // URL looks like an `ept.json` manifest.
-  const isEpt = /(?:^|\/)ept\.json(?:\?|#|$)/i.test(url);
-  if (isEpt) {
-    void loadEpt().catch(() => { /* swallow — open() retries */ });
-  }
-}
-
-/**
- * Best-effort "is the user on a metered / data-saving connection?" check.
- * Returns false when the Network Information API is unavailable (Safari /
- * Firefox) so capable connections still benefit. Used to gate the heavy
- * Viewer (three.js) idle pre-warm off cellular budgets.
- */
-function _isDataSaver(): boolean {
-  try {
-    const conn = (navigator as Navigator & {
-      connection?: { saveData?: boolean; effectiveType?: string };
-    }).connection;
-    if (!conn) return false;
-    if (conn.saveData) return true;
-    const et = conn.effectiveType;
-    return et === 'slow-2g' || et === '2g' || et === '3g';
-  } catch {
-    return false;
-  }
-}
-
-let _loadersPrewarmed = false;
-/** Warm the lazy chunks the first scan-open needs; idempotent, safe from both the idle scheduler and drag-intent. */
-function prewarmLoaders(): void {
-  if (_loadersPrewarmed) return;
-  _loadersPrewarmed = true;
-  void loadStreamingPointCloud().catch(() => { _loadersPrewarmed = false; });
-  // COPC decode worker + its laz-perf WASM (~150-400 ms worker boot), off the first open's critical path.
-  void loadCopcWorkerClient()
-    .then(({ CopcWorkerClient }) => {
-      if (!copcDecoder) copcDecoder = new CopcWorkerClient();
-    })
-    .catch(() => { /* swallow — actual COPC open retries */ });
-  // Static LAS/LAZ loader (the "drop a non-COPC LAZ" path).
-  void loadLasLoader().catch(() => { /* swallow */ }); void preloadStreamingReport().catch(() => { /* swallow: the report call retries */ }); void loadStoreJanitor().then((m) => m.runStartupOocJanitor()).catch(() => { /* swallow — the next start retries */ });
-  // The Viewer chunk pulls in three.js / WebGPU (~800 KB) — warm it too, skipping under Save-Data / 2G-3G.
-  if (!_isDataSaver()) {
-    void ensureViewer().catch(() => { /* swallow — open() retries */ }); warmParseWorker(); // and the shared parse worker's script
-  }
-}
-
-/** Schedule {@link prewarmLoaders} for the next idle window; drag-intent calls it directly for immediacy. */
-function schedulePrewarm(): void {
-  if (_loadersPrewarmed) return;
-  type RIC = (cb: () => void, opts?: { timeout?: number }) => number;
-  const rIC = (window as unknown as { requestIdleCallback?: RIC }).requestIdleCallback;
-  if (typeof rIC === 'function') {
-    rIC(prewarmLoaders, { timeout: 2000 });
-  } else {
-    setTimeout(prewarmLoaders, 1500);
-  }
-}
+// Idle and intent warms of the lazy load and export chunks (`app/chunkPrewarm.ts`).
 schedulePrewarm();
 
 /**
@@ -3678,33 +3434,6 @@ function closeStreaming(): void {
   inspector.element.classList.remove('olv-hidden');
 }
 
-/**
- * True when at least one resident node sits at or below `minDepth` in
- * the streaming octree. Used by the benchmark to gate the
- * coarse-stable marker so a "first scheduler idle" event at depth 0
- * doesn't masquerade as "first usable view".
- *
- * Iterates the octree's node list; the inner loop short-circuits on
- * the first hit, so worst case is `nodes.length` per poll (~250 ms
- * cadence) for the brief window between idle and refinement.
- *
- * The cloud's structural type is inlined here so this helper stays
- * decoupled from the concrete `StreamingSource` import — the actual
- * runtime shape is the COPC + EPT octree's shared `nodes()` surface.
- */
-function hasResidentAtDepth(
-  cloud: {
-    readonly octree: {
-      nodes: () => readonly { state: string; record: { key: { depth: number } } }[];
-    };
-  },
-  minDepth: number,
-): boolean {
-  for (const node of cloud.octree.nodes()) {
-    if (node.state === 'resident' && node.record.key.depth >= minDepth) return true;
-  }
-  return false;
-}
 
 // The readers of each streaming poll tick: they all see the one snapshot the
 // panel was drawn from, so residency, the settle one-shot and the benchmark
@@ -3722,75 +3451,16 @@ streamingUi.onTick(({ cloud, scheduler, counts, diagnostics: diag }) => {
       residentAtDepth: (depth) => hasResidentAtDepth(cloud, depth),
     });
   }
-  // Benchmark sampling — only when collecting. The 250 ms cadence catches
-  // scheduler-tick samples through the onTick hook, not here; this loop is
-  // for state-snapshot metrics (resident counts, cache outcomes, peaks).
+  // Benchmark sampling — only when collecting (`app/streamingTelemetry.ts`).
   if (streamingBenchmark) {
-    const cacheStats = scheduler.cacheStats();
-    streamingBenchmark.recordCacheSnapshot({
-      hits: cacheStats.hits,
-      misses: cacheStats.misses,
-      evictions: cacheStats.evictions,
-    });
-    streamingBenchmark.recordResident(
-      cloud.residentPointCount,
-      scheduler.pointBudget,
-    );
-    streamingBenchmark.recordResidentBytes(estimateGpuBytes(cloud.residentPointCount, viewer.streamingUploadedAttributes));
-    // Coarse stable: the first poll at which the scheduler has settled
-    // AND the resident set has meaningful coverage — i.e. spans at
-    // least one refinement level beyond the root. On a slow link the
-    // scheduler often reaches steady state at depth 0 (root only)
-    // before the user moves; firing then would report "coarse stable
-    // = first scheduler idle" instead of "first usable view", and
-    // every benchmark across machines would look identical because
-    // the depth-0 root takes roughly the same time everywhere.
-    //
-    // The guard caps at the deepest depth the hierarchy actually
-    // exposes: large datasets must reach depth 2 before the marker
-    // fires; tiny datasets whose entire hierarchy is depth 0–1 still
-    // fire the marker once they reach their own max depth. Otherwise
-    // small COPCs (test fixtures, small drone surveys) would never
-    // mark coarse-stable, leaving the benchmark output with a
-    // permanent em-dash placeholder.
-    const targetDepth = Math.min(2, cloud.octree.nodes().length > 0 ? cloud.maxDepth() : 0);
-    if (
-      !coarseStableFired &&
-      counts.resident > 0 &&
-      counts.loading === 0 &&
-      counts.queued === 0 &&
-      hasResidentAtDepth(cloud, targetDepth)
-    ) {
-      streamingBenchmark.recordCoarseStable();
-      coarseStableFired = true;
-    }
+    coarseStableFired = recordBenchmarkTick(streamingBenchmark, { cloud, scheduler, counts, uploadedAttributes: viewer.streamingUploadedAttributes, coarseStableFired });
   }
 });
 
 /** Reveal the "Project ready" summary card for a freshly opened scan. */
 function showProjectCard(cloud: PointCloud, totalCount: number): void {
-  const b = cloud.bounds(); const sizeIn = (f: SpatialContext) => describeProjectSize(b.min, b.max, { upAxis: f.upAxis, linearUnitKnown: groundMetresPermitted(f), linearUnitToMetres: f.linearUnitToMetres, verticalUnitToMetres: verticalMetresPerUnit(f, 'horizontal') ?? undefined, verticalUnitInvalid: f.verticalScaleState === 'invalid' });
-  const c = crsService.context();
-  // Suggest the camera preset best suited to the scan: a dismissible chip,
-  // accepted in one click or ignored (it auto-hides). It shares the top-centre
-  // lane with the card, so it waits for the card's own dismissal rather than
-  // covering it. One lane, one owner.
-  const rec = recommendCameraPreset({
-    hasRgb: cloud.colors !== undefined,
-    hasClassification: cloud.classification !== undefined,
-    flatness: flatnessFromBounds(b.min, b.max, c.upAxis),
-  });
-  projectCard.show({
-    name: cloud.name,
-    format: cloud.sourceFormat, interpretationLevel: cloud.metadata?.interpretationLevel, truncation: cloud.metadata?.truncation,
-    shownCount: cloud.pointCount,
-    totalCount,
-    ...sizeIn(c), source: cloud, remeasure: () => sizeIn(crsService.context()), // the Size row follows a CRS change while the card is up
-    hasRgb: cloud.colors !== undefined,
-    hasIntensity: cloud.intensity !== undefined,
-    hasClassification: cloud.classification !== undefined,
-    onDismiss: () => recommendedViewChip.show(rec, () => viewer.setCameraPreset(rec.preset)),
-  });
+  const { card, rec } = projectCardFacts(cloud, totalCount, () => crsService.context());
+  projectCard.show({ ...card, onDismiss: () => recommendedViewChip.show(rec, () => viewer.setCameraPreset(rec.preset)) });
 }
 
 /** Fetch a built-in sample (a local static file — no upload) and load it. */

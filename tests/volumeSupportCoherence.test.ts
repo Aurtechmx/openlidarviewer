@@ -28,7 +28,7 @@ const REVERSED: Vec3[] = [...RING].reverse();
 
 const rec = (extra: Partial<VolumeRecord> = {}): VolumeRecord => ({
   fill: 40, cut: 10, net: 30, referenceZ: 0, footprintArea: 36, pointsInPolygon: 500, densityNative: 14,
-  confidence: 'medium', method: 'olv.volume.stockpile-area-grid@4', gridAuthority: 'measured', ...extra,
+  confidence: 'medium', method: 'olv.volume.stockpile-area-grid@5', gridAuthority: 'measured', ...extra,
 });
 
 describe('support rows of the saved-session table', () => {
@@ -122,7 +122,7 @@ describe('controls that stand unchanged', () => {
   });
 
   it('a legacy point-sample record with no shares and no grid authority', () => {
-    const { gridAuthority: _g, ...legacy } = rec({ method: 'olv.volume.stockpile@3' });
+    const { gridAuthority: _g, ...legacy } = rec({ method: 'olv.volume.stockpile@4' });
     expect(checkedVolumeRecord(legacy, RING, UP)).toBe(legacy);
   });
 
@@ -151,7 +151,7 @@ describe('exactly 50% against just above 50% interpolated', () => {
   });
 
   it('a polygon-tool record (no grid authority) at 50% keeps its figures at low confidence', () => {
-    const { gridAuthority: _g, ...poly } = rec({ method: 'olv.volume.stockpile@3', coverageFraction: 0.5, interpolatedFraction: 0.5, excludedFraction: 0 });
+    const { gridAuthority: _g, ...poly } = rec({ method: 'olv.volume.stockpile@4', coverageFraction: 0.5, interpolatedFraction: 0.5, excludedFraction: 0 });
     const c = checkedVolumeRecord(poly, RING, UP);
     expect(c.net).toBe(30);
     expect(c.gridAuthority).toBeUndefined();
@@ -190,7 +190,7 @@ describe('the live calculation passes its own check', () => {
     const result = volumeCutFill({ polygon: RING, referenceZ: 0, up: UP, positions: cloud(seed) });
     const sum = result.coverageFraction! + result.interpolatedFraction! + result.excludedFraction!;
     expect(Math.abs(sum - 1)).toBeLessThan(VOLUME_SHARE_SUM_TOLERANCE / 10);
-    const record = deriveVolumeRecord(result, 0, 'olv.volume.stockpile@3');
+    const record = deriveVolumeRecord(result, 0, 'olv.volume.stockpile@4');
     expect(checkedVolumeRecord(record, RING, UP, { checkArea: true })).toBe(record);
     expect(checkedVolumeRecord(record, REVERSED, UP, { checkArea: true })).toBe(record);
   });
@@ -198,7 +198,7 @@ describe('the live calculation passes its own check', () => {
 
 describe('a saved observed share near the 10% limit is never printed at the limit', () => {
   const problemAt = (coverageFraction: number): string | undefined =>
-    volumeFiguresProblem({ fill: 1, cut: 0, net: 1, method: 'olv.volume.stockpile-area-grid@4', gridAuthority: 'preview', coverageFraction });
+    volumeFiguresProblem({ fill: 1, cut: 0, net: 1, method: 'olv.volume.stockpile-area-grid@5', gridAuthority: 'preview', coverageFraction });
 
   it('just under 10% observed: under 10% observed, over 90% unaccounted for', () => {
     for (const c of [0.0999, 0.0996]) {

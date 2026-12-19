@@ -1,0 +1,54 @@
+{
+  "id": "holdout-interval-coverage",
+  "version": 1,
+  "subject": "Coverage of the measured-cell reliability interval (olv.validation.reliability-wilson) reported beside the random-point hold-out RMSE",
+  "nominalLevel": 0.95,
+  "estimand": {
+    "statement": "For a scenario theta, F_theta(t) is the probability, over terrain realizations, point positions, measurement noise and the hold-out split, that a held-out ground return landing on a measured cell of the training surface has an absolute residual at most t. The reported interval targets F_theta(tau_hat), where tau_hat is the tolerance the trial reports (the trial's own hold-out RMSE).",
+    "truthEstimate": "Leave-one-out pooled empirical CDF: for trial i of a scenario, truth_i = sum over the other trials j of the scenario of #{measured-cell residuals of trial j with |e| <= tau_hat_i} divided by sum over the other trials j of their measured-cell residual counts.",
+    "covered": "truth_i lies inside the closed interval [ciLow_i, ciHigh_i] the trial reports."
+  },
+  "pipeline": {
+    "points": "All generated points are ground (mask all 1).",
+    "call": "holdoutValidateDtm(points, mask, { cellSizeM, seed: trialSeed, holdoutFraction: 0.2, aggregation: 'median', despike: true, collectSamples: true }); no grid, no reclassifier.",
+    "tolerance": "tau_hat = report.rmse (all zones), as analyseContours sets it.",
+    "intervalInput": "The report's samples with zone 'measured' (absError, h1, h2), passed to the interval method under test."
+  },
+  "heldOutGenerator": {
+    "family": "exponential-covariance random Fourier fields",
+    "prng": "mulberry32(trialSeed), one stream, drawn in this order: point positions (x then y per point), terrain field features, noise-amplitude field features, then one Box-Muller standard normal pair per two points for the noise.",
+    "randomField": "Unit-variance field g(x) = sqrt(2/M) * sum_{m=1..M} cos(w_m . x + phi_m), M = 256, phi_m ~ U(0, 2 pi). Exponential covariance exp(-|h|/L): w_m = z_m / (L * |u_m|) with z_m ~ N(0, I_2) and u_m ~ N(0, 1) (bivariate Student t, 1 degree of freedom).",
+    "positions": "n = round(density * width * height) points, x ~ U(0, width), y ~ U(0, height).",
+    "height": "z = slope * x + 2 * sin(2 pi y / 150) + terrainSd * gTerrain(x; terrainRange) + noiseSd * exp(noiseLogAmp * gNoise(x; noiseRange)) * N(0, 1).",
+    "units": "metres",
+    "scenarios": [
+      { "key": "H1", "width": 200, "height": 200, "density": 2, "cellSizeM": 1, "slope": 0.08, "terrainSd": 0.15, "terrainRange": 4, "noiseSd": 0.05, "noiseLogAmp": 0.4, "noiseRange": 6 },
+      { "key": "H2", "width": 240, "height": 240, "density": 1, "cellSizeM": 2, "slope": 0.12, "terrainSd": 0.3, "terrainRange": 8, "noiseSd": 0.08, "noiseLogAmp": 0.5, "noiseRange": 10 },
+      { "key": "H3", "width": 180, "height": 220, "density": 3, "cellSizeM": 1, "slope": 0.05, "terrainSd": 0.1, "terrainRange": 3, "noiseSd": 0.03, "noiseLogAmp": 0.6, "noiseRange": 5 },
+      { "key": "H4", "width": 200, "height": 200, "density": 1.5, "cellSizeM": 1.5, "slope": 0.15, "terrainSd": 0.25, "terrainRange": 10, "noiseSd": 0.06, "noiseLogAmp": 0.3, "noiseRange": 12 },
+      { "key": "H5", "width": 200, "height": 200, "density": 2, "cellSizeM": 1, "slope": 0.1, "terrainSd": 0.2, "terrainRange": 5, "noiseSd": 0.05, "noiseLogAmp": 0, "noiseRange": 8 },
+      { "key": "H6", "width": 220, "height": 220, "density": 3, "cellSizeM": 1, "slope": 0.02, "terrainSd": 0.05, "terrainRange": 6, "noiseSd": 0.1, "noiseLogAmp": 0.45, "noiseRange": 8 }
+    ],
+    "trialsPerScenario": 100,
+    "trialSeed": "900000 + 1000 * scenarioIndex + trialIndex, scenarioIndex 0..5 in the order above, trialIndex 0..99"
+  },
+  "developmentGenerator": {
+    "rule": "Diagnosis and method development use only this generator. It differs from the held-out one in covariance family, parameter values and seeds.",
+    "family": "Gaussian-covariance random Fourier fields: covariance exp(-(|h|/L)^2), w_m ~ N(0, (2 / L^2) I_2). Everything else as the held-out generator.",
+    "seeds": "100000 + 1000 * scenarioIndex + trialIndex",
+    "scenarios": "Chosen during development and recorded in the development result file; none may repeat a held-out scenario's parameter set."
+  },
+  "trialCount": 600,
+  "evaluation": {
+    "runs": "The held-out set is run once, with the method as committed before the run. The result file is written whatever the outcome. No change to the method, its constants or this protocol follows on the held-out result.",
+    "refusals": "A trial where the method reports no interval is counted as a refusal and listed. Coverage is over trials with an interval.",
+    "passRule": "PASS when at least 500 trials report an interval and the covered count X lies inside the central exact binomial 95% acceptance region for Bin(N_interval, 0.95): a = smallest k with P(X <= k) > 0.025, b = largest k with P(X >= k) > 0.025, pass when a <= X <= b.",
+    "passRangeAt600": { "coveredMin": 559, "coveredMax": 580, "coverageMin": 0.9317, "coverageMax": 0.9667 },
+    "alsoReported": [
+      "coverage of the unchanged Wilson interval (n = measured-cell count) on the same 600 trials",
+      "coverage per scenario",
+      "median interval width"
+    ]
+  },
+  "docsRule": "The interval is called a 95% interval only if the held-out result passes; otherwise the documentation states the measured held-out coverage."
+}

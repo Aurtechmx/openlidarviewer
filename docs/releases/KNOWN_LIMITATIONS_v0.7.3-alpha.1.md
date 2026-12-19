@@ -31,27 +31,43 @@ a height and roughness heuristic. Its result is not survey-grade.
 
 The hold-out RMSE describes a surface rebuilt from the training returns on the
 delivered grid, not the delivered cells themselves. The measured-cell
-reliability interval is narrower than its nominal 95%, because its tolerance
-comes from the same spatially correlated residuals.
+reliability interval is a diagnostic: a Wilson interval set at a nominal 95%,
+computed at the effective sample size of the spatially correlated hold-out
+residuals. On synthetic scenes it held the true share in 350 of 600
+held-out trials (58%)
+and 476 of 500 development trials (95%). Variation in residual scale across a
+whole scan does not show within one scan, so the interval is narrower than
+nominal. The protocol and results are in
+[holdout-interval-coverage-protocol.json](../validation/holdout-interval-coverage-protocol.json)
+and `docs/validation/evidence/holdout-interval-coverage-*.json`.
 
 ### Volumes
 
 A step inside one cell can read high by up to one cell width times the step,
 and points clustered on one side of a sloping cell shift the median. The ± band
-is a diagnostic, not a confidence interval; it covered the true volume in about
-60% of synthetic trials against a nominal 68%. See
-[volume-known-answer-baseline.json](../validation/volume-known-answer-baseline.json).
+is a diagnostic, not a confidence interval. With a known base it covered the
+true volume in 798 of 1,200 held-out synthetic trials (66.5%) against a nominal
+68.3%, and in 181 of 300 (60%) on a smooth mound, where the median of a curved
+cell reads high and the band carries no term for it. It leaves out spatially
+correlated noise, and its base-height term is a heuristic. See
+[volume-band-coverage-results.json](../validation/volume-band-coverage-results.json).
 
 ### Change detection
 
 The app has no general registration tool. Epochs in the same horizontal CRS are
 compared as supplied, so misregistration shows as change. No vertical offset
-between epochs is removed, so a datum difference or sensor bias shows as change
-everywhere. A comparison run with a Keep-inside clip box on states the median,
-NMAD and mean difference over the cells in the box, ground the user marks
-stable. The check is diagnostic: it subtracts nothing and does not change the
-totals, classes, level of detection or registration uncertainty, and it gives
-no figures below 30 cells measured in both epochs.
+between epochs is removed unless the user asks, so by default a datum
+difference or sensor bias shows as change everywhere. A comparison run with a
+Keep-inside clip box on states the median, NMAD and mean difference over the
+cells in the box, ground the user marks stable, and gives no figures below 30
+cells measured in both epochs. With 30 or more cells, Remove the stable-ground
+offset (off by default) subtracts that median from every compared cell and
+recomputes the classes and totals from the corrected grid; the result, the
+difference metadata and a review package state the offset and the number of
+stable cells. The correction rests on the user's claim that the ground in the
+box did not change, which the app does not test. The level of detection keeps
+its own terms: the NMAD over the box is not an independent estimate of
+registration uncertainty and is not used as one.
 
 The level of detection follows Wheaton et al. (2010) and is a lower bound,
 because registration uncertainty is not measured. Each epoch term is a hold-out
@@ -101,13 +117,14 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
   against WGS 84 or NAD83(2011), GDA94 against WGS 84 or any datum other than
   GDA2020). Between GDA94 and GDA2020 the conformal
   transformation EPSG:8048 is applied and the distortion model is not.
-- LAZ is not written. Point exports are LAS 1.4 or LAS 1.2 (either can be
-  gzipped to `.las.gz`), XYZ and ASC.
 - Only one streamed source is open at a time, and it cannot share the view
   with static layers.
-- An area or volume whose boundary encircles a pole and reaches the equator,
-  has a vertex at a pole, or winds round a pole more than once, is written
-  with no geometry in the GeoJSON and KML exports.
+- An area or volume is written with no geometry in the GeoJSON and KML
+  exports when its boundary winds round a pole more than once, which makes it
+  cross itself, passes through a pole more than once or through both poles, or
+  passes through one pole while it encircles the other. So is a boundary round
+  a pole, or through one, when the conversion to longitude and latitude does
+  not keep one orientation along it.
 - Flow Pulse and Terrain Access have not been benchmarked on a phone or
   tablet.
 - Observatory is a preview. No-return evidence comes only from structured
@@ -119,5 +136,5 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 
 ## Source code
 
-`src/main.ts` is 4,027 lines and `src/render/Viewer.ts` is 5,870, as recorded
+`src/main.ts` is 3,697 lines and `src/render/Viewer.ts` is 5,440, as recorded
 in `docs/validation/monolith-size-baseline.json`.

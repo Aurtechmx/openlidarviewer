@@ -123,7 +123,7 @@ const SUPPORTING_TESTS: Readonly<Record<string, readonly string[]>> = {
   'olv.terrain.evidence.attention': ['tests/demAttention.test.ts'],
   'olv.validation.holdout-rmse': ['tests/holdoutRmse.test.ts', 'tests/stratifiedRmse.test.ts'],
   'olv.validation.spatial-block': ['tests/spatialBlockHoldout.test.ts'],
-  'olv.validation.reliability-wilson': ['tests/reliabilitySplit.test.ts'],
+  'olv.validation.reliability-wilson': ['tests/reliabilitySplit.test.ts', 'tests/reliabilitySpatialInterval.test.ts'],
   'olv.registration.icp-planar': ['tests/registrationModel.test.ts', 'tests/planarIcpReexport.test.ts'],
   'olv.registration.epoch-horizontal-icp': [
     'tests/alignEpochs.test.ts',
@@ -158,6 +158,7 @@ const SUPPORTING_TESTS: Readonly<Record<string, readonly string[]>> = {
     'tests/changeVolumeAnalyticalOracle.test.ts',
   ],
   'olv.change.stable-ground-offset': ['tests/stableGroundCheck.test.ts', 'tests/stableGroundCompareWiring.test.ts'],
+  'olv.change.stable-ground-correction': ['tests/stableGroundCorrection.test.ts', 'tests/stableGroundCorrectionWiring.test.ts'],
   'olv.feature.building-footprint': ['tests/buildingFootprints.test.ts', 'tests/footprintTrace.test.ts'],
   'olv.feature.conductor-fit': ['tests/conductors.test.ts'],
   'olv.contour.analytical': [

@@ -80,6 +80,14 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - A session saves the path's name and the positions it drew and draws it again, over whichever scan is open, when the session is opened.
 - A review package carries the path in its saved session and draws it again when its findings are restored.
 
+### LAZ export
+
+- Under Compression on the Export tab, a LAS 1.4 or LAS 1.2 export can be written as `.laz`.
+- The LAZ holds the same point records, header fields, CRS records and extra bytes as the LAS file, compressed with LASzip for point formats 0 to 3 and 6 to 8.
+- The compression runs in a background worker and loads only when a LAZ export starts.
+- The batch converter writes each LAS output as LAZ when Write LAZ (.laz) is ticked.
+- A unit test decodes every written LAZ with laz-perf and compares each point record with the LAS file's.
+
 ## Changes you may notice
 
 - On a projected CRS with a projection definition in OLV, the Measurements distance bearing gives the bearing from true north and where true north lies at the segment, as in "042° grid · 043° true · true N 1.29° W of grid", in the panel, the labels and the scan report.
@@ -167,7 +175,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Observatory counts no-return cells from structured E57 and PTX grids as fired directions with no return. E57 records with invalid state 1 (direction only) are read as no return. The panel states how many came from the file, or that the file has none.
 - The health check's Duplicate Points and Stray Outliers rows and the Process Studio spacing probe leave Withheld points out and state how many they left out. The spacing probe scales its density correction to the kept count; when only a sample is loaded, it estimates that count from the share of loaded points kept.
 - Measurement GeoJSON and KML write a distance, polyline or profile line that crosses the 180° meridian as a MultiLineString (in KML, a MultiGeometry) split at ±180°, by the same rule as the contour GeoJSON, and an area or volume that crosses it as a MultiPolygon (in KML, a MultiGeometry of Polygons). The vertices at 180° are interpolated; the measured values are unchanged.
-- Measurement GeoJSON and KML write an area or volume whose boundary encircles a pole as a polygon that covers the pole: cut at the 180° meridian and closed along ±180° and latitude 90° (or -90°). Its `geometry_note` says those edges are added and are not a measured boundary; the measured values are unchanged. A boundary round a pole that reaches the equator, or winds round a pole more than once, is written with no geometry and a reason.
+- Measurement GeoJSON and KML write an area or volume whose boundary encircles a pole as a polygon that covers the pole: cut at the 180° meridian and closed along ±180° and latitude 90° (or -90°). The pole is the one on the side that holds the measured area, the side bounded in the source frame, so a boundary that reaches or crosses the equator is written as well. A vertex at a pole, where the source frame holds the pole as one point, is written as two vertices at the pole on the meridians of the edges that meet there. The `geometry_note` says which edges are added and are not a measured boundary; the measured values are unchanged. A boundary that winds round a pole more than once, which makes it cross itself, passes through a pole more than once or through both poles, or passes through one pole while it encircles the other, is written with no geometry and a reason.
 - Use scan minimum, for the reference plane, takes the lowest loaded point after leaving out noise (class 7 or 18) and Withheld points, and says how many it left out. When every loaded point is noise or Withheld, or the scan is streamed, it sets no elevation and says why.
 
 ## Known limits
@@ -176,6 +184,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - GeoTIFFs with old-style JPEG, LERC or ZSTD compression, JPEG in RGB colour, or with samples other than 8-bit or 16-bit integers or 32-bit floating point, are refused with the reason.
 - A review package is limited to 4 GiB; leave the scans out and send them separately for larger work.
 - Attachment bytes are not stored in a session file; a reopened session lists them as not held.
+- A LAZ export holds the LAS file and its compressed copy in memory at the same time. A LAZ of point format 6, 7 or 8 needs a reader with LASzip 1.4 support.
 - Ground points need a local LAS or LAZ file with class 2 ground returns and a projected CRS in a known linear unit.
 - Checkpoint figures need at least 20 independent checkpoints with a height. They describe this terrain at these checkpoints and are not a survey accuracy class.
 

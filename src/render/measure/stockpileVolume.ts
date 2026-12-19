@@ -11,15 +11,13 @@
  * The band is a MODEL band, not a calibrated interval. It combines two terms
  * and shows the math behind each:
  *
- *   1. SURFACE SPREAD term — the volume integrates each grid cell's median
- *      height (stockpileAreaGrid.ts), and the term is
- *      sqrt(Σ (A_c · NMAD_c / √n_c)²) over the covered cells. NMAD/√n is the
- *      form of a MEAN's standard error; a median's is about 1.25× larger for
- *      normal noise, and the reproducibility pack measures the combined band
- *      covering the true volume in 60.5% of trials, 95% interval 55.6–65.2%,
- *      against a nominal 68% (benchmarks/out/metrics.md, M3). Read it as an
- *      uncalibrated surface-spread diagnostic. Sparse footprints have a
- *      larger band.
+ *   1. SURFACE term: the volume integrates each grid cell's median height
+ *      (stockpileAreaGrid.ts), and the term is sqrt(Σ a_c² · Var(median_c)),
+ *      Var(median_c) = v_n · NMAD_c² / (d_n · n_c) for normal heights, a
+ *      single-return cell taking the pooled per-point variance, and a_c the
+ *      cell's area plus the interpolated area its median carries. Measured
+ *      coverage: docs/validation/volume-band-coverage-results.json. Sparse
+ *      footprints have a larger band.
  *      INDEPENDENCE ASSUMPTION: the √N reduction treats per-point thickness
  *      residuals as spatially INDEPENDENT. Real scan noise is correlated
  *      (scan lines, registration drift, surface texture), so the true
@@ -140,10 +138,10 @@ export interface StockpileBreakdown {
   /** Sample std (n−1) of the per-point thickness, m. */
   readonly thicknessStdDev: number;
   /**
-   * Surface spread term from the cell surfaces, m³: sqrt(Σ (A_c · NMAD_c / √n_c)²)
-   * over the covered grid cells, the same cells the volume is integrated on.
-   * An uncalibrated diagnostic: NMAD/√n is a mean's standard-error form applied
-   * to a cell median.
+   * Surface term from the cell surfaces, m³: sqrt(Σ a_c² · Var(median_c)) over
+   * the covered grid cells, the same cells the volume is integrated on, with
+   * a_c the cell area plus the interpolated area it carries
+   * (stockpileAreaGrid.ts).
    */
   readonly samplingError: number;
   /** 1σ volume error from base-plane uncertainty over the covered area, m³. */
@@ -174,9 +172,9 @@ export interface StockpileVolumeResult {
   /** Material below the base inside the footprint (cut), native units³. ≥ 0. */
   readonly cut: number;
   /**
-   * Combined model band on `volume` (surface spread and base terms in
-   * quadrature), native units³. Not a confidence interval: its measured ±1σ
-   * coverage is below the nominal 68% (repro M3).
+   * Combined model band on `volume` (surface and base terms in quadrature),
+   * native units³. Its measured ±1σ coverage is in
+   * docs/validation/volume-band-coverage-results.json.
    */
   readonly sigma: number;
   /** Volume − 1σ, native units³ (clamped at 0). */

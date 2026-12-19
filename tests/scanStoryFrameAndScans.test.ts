@@ -30,7 +30,7 @@ describe('Dataset Story with two scans analysed together', () => {
   });
 
   it('the app passes the scan count that comes with the data area (also for a stale run)', () => {
-    expect(readFileSync('src/main.ts', 'utf8')).toContain('dataAreaScanCount: facts?.dataAreaScanCount');
+    expect(readFileSync('src/app/scanSummaryFacts.ts', 'utf8')).toContain('dataAreaScanCount: facts?.dataAreaScanCount');
   });
 });
 
@@ -67,6 +67,6 @@ describe('Dataset Story on a declared local frame', () => {
   });
 
   it('the app passes the declared local frame to the Story', () => {
-    expect(readFileSync('src/main.ts', 'utf8')).toContain('localFrameName: declaredLocalFrameName(areaCrs)');
+    expect(readFileSync('src/app/scanSummaryFacts.ts', 'utf8')).toContain('localFrameName: declaredLocalFrameName(areaCrs)');
   });
 });

@@ -53,9 +53,8 @@ export const MIN_BYTES_PER_POINT_FLOOR = 0.01;
  *
  * A judgement, not a measurement, and worth saying so. The one figure available
  * here is a committed 120,000-point PDRF 7 fixture at 14.8x, which is a single
- * synthetic file. `laz-perf` ships a decoder only, so nothing in this tree can
- * compress content and report what ratio LAZ actually reaches; settling the
- * number would take a corpus of real files measured with an encoder.
+ * synthetic file. Settling the number would take a corpus of real files
+ * compressed and measured, which this tree does not hold.
  *
  * What the choice IS grounded in is the bound it leaves behind. This guard is a
  * sanity check against a header lying by orders of magnitude, not a memory

@@ -82,6 +82,12 @@ export type DecodeFn = (
   signal?: AbortSignal,
 ) => Promise<PointCloud>;
 
+/**
+ * A step applied to each written file before it is named, such as the LAZ
+ * compression (`lazWriteWorkerClient.ts`). It may take over `file.bytes`.
+ */
+export type PostWriteFn = (file: ConvertedFile) => Promise<ConvertedFile>;
+
 /** Result for one input. */
 export interface BatchItemResult {
   readonly source: string;
@@ -136,6 +142,9 @@ async function bufferSha256(buffer: ArrayBuffer): Promise<string> {
  * `signal` cancels the batch: it's forwarded to each decode (a worker-routed
  * decode aborts mid-flight) and checked before every file, so an aborted batch
  * stops before starting the next one rather than only between files.
+ *
+ * `postWrite`, when given, runs on each written file (the LAZ compression); a
+ * file it fails on is reported as not written.
  */
 export async function runBatch(
   inputs: ReadonlyArray<BatchInput>,
@@ -143,6 +152,7 @@ export async function runBatch(
   decode: DecodeFn,
   onProgress?: (p: BatchProgress) => void,
   signal?: AbortSignal,
+  postWrite?: PostWriteFn,
 ): Promise<BatchItemResult[]> {
   const results: BatchItemResult[] = [];
   const seen = new Set<string>();
@@ -176,7 +186,22 @@ export async function runBatch(
         continue;
       }
       emit('converting');
-      const { file, report } = convertCloudForDownload(cloud, { ...options, createdAt: options.createdAt ?? new Date(), digests: exportDigests({ sha256, note: null }, declaredCrsOrigin(cloud.metadata?.crs)) });
+      const { file: written, report } = convertCloudForDownload(cloud, { ...options, createdAt: options.createdAt ?? new Date(), digests: exportDigests({ sha256, note: null }, declaredCrsOrigin(cloud.metadata?.crs)) });
+      let file = written;
+      if (written && postWrite) {
+        try {
+          file = await postWrite(written);
+        } catch (err) {
+          if (signal?.aborted) break;
+          const detail = err instanceof Error ? err.message : String(err);
+          results.push({
+            source: input.name, file: null,
+            report: { ...report, ok: false, pointCount: 0, log: [...report.log, { level: 'error', message: `${written.filename} was not written: ${detail}` }] },
+          });
+          emit('error');
+          continue;
+        }
+      }
       const finalFile = file
         ? { ...file, filename: dedupeName(file.filename, seen) }
         : null;

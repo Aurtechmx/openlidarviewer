@@ -91,7 +91,7 @@ describe('Auto-classify run path', () => {
     expect(cloud.classMark.support).toBeCloseTo(0.4, 9);
     const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
     expect(main).not.toMatch(/lastDerivedConfidence/);
-    expect(main).toMatch(/classConfidence: cloud\?\.classMark\.support \?\? null/);
+    expect(readFileSync(new URL('../src/app/scanSummaryFacts.ts', import.meta.url), 'utf8')).toMatch(/classConfidence: cloud\?\.classMark\.support \?\? null/);
   });
 
   it('does not apply a result the classifier could not compute', async () => {

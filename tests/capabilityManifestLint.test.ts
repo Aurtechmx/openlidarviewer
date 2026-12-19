@@ -7,7 +7,7 @@
 
 import { describe, it, expect, afterAll } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -225,6 +225,20 @@ describe('lint:capability-manifest', () => {
     expect(find(m, 'observation-overlay').modules).toEqual(['src/render/observation/ObservationPointOverlay.ts']);
     expect(find(m, 'station-suggestion').modules).toContain('src/observation/stationSuggestion.ts');
     expect(find(m, 'station-suggestion').status).toBe('preview');
+  });
+
+  it('lists checkpoint comparison, review packages and the image layer at preview, with docs and tests that exist', () => {
+    const m = JSON.parse(readFileSync(MANIFEST, 'utf8'));
+    for (const id of ['checkpoint-comparison', 'review-packages', 'image-layer']) {
+      const cap = find(m, id);
+      expect(cap, `${id} is not in the manifest`).toBeDefined();
+      expect(cap.status).toBe('preview');
+      expect(cap.uiLabel).toBeDefined();
+      const paths = [...String(cap.note).matchAll(/\b((?:docs|tests)\/[\w./-]+\.(?:md|ts))\b/g)].map((x) => x[1]);
+      expect(paths.some((p) => p.startsWith('docs/')), `${id} names no document`).toBe(true);
+      expect(paths.some((p) => p.startsWith('tests/')), `${id} names no test`).toBe(true);
+      for (const p of paths) expect(existsSync(resolve(ROOT, p)), `${id}: ${p} does not exist`).toBe(true);
+    }
   });
 
   it('M7 accepts a document that names no hidden capability', () => {

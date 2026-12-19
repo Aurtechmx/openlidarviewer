@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "label": "volume-band-coverage-results",
+  "protocol": "docs/validation/volume-band-coverage-protocol.json",
+  "test": "tests/benchmark/volumeBandCoverageHeldOut.test.ts",
+  "runCommand": "npx vitest run tests/benchmark/volumeBandCoverageHeldOut.test.ts",
+  "methods": [
+    "olv.volume.stockpile@4",
+    "olv.volume.stockpile-area-grid@5"
+  ],
+  "nominalCoverage": 0.6826894921370859,
+  "diagnosisSet": {
+    "trials": 400,
+    "coveredBefore": 242,
+    "coveredAfter": 278,
+    "source": "tests/reproPack.test.ts (M3)"
+  },
+  "heldOut": {
+    "trials": 1200,
+    "covered": 798,
+    "coverage": 0.665,
+    "primaryRange": [
+      787,
+      851
+    ],
+    "primaryPass": true,
+    "perScenarioRange": [
+      184,
+      225
+    ],
+    "scenarios": [
+      {
+        "id": "ho-tilted-plane",
+        "trials": 300,
+        "covered": 201,
+        "coverage": 0.67,
+        "withheld": 0,
+        "meanErrorM3": 0.0012,
+        "sdErrorM3": 0.2753,
+        "rmsSigmaM3": 0.2369,
+        "inRange99": true
+      },
+      {
+        "id": "ho-pentagon-laplace",
+        "trials": 300,
+        "covered": 216,
+        "coverage": 0.72,
+        "withheld": 0,
+        "meanErrorM3": 0.0075,
+        "sdErrorM3": 0.1165,
+        "rmsSigmaM3": 0.121,
+        "inRange99": true
+      },
+      {
+        "id": "ho-paraboloid-mound",
+        "trials": 300,
+        "covered": 181,
+        "coverage": 0.6033,
+        "withheld": 0,
+        "meanErrorM3": 0.2839,
+        "sdErrorM3": 0.6231,
+        "rmsSigmaM3": 0.6087,
+        "inRange99": false
+      },
+      {
+        "id": "ho-density-step",
+        "trials": 300,
+        "covered": 200,
+        "coverage": 0.6667,
+        "withheld": 0,
+        "meanErrorM3": -0.0743,
+        "sdErrorM3": 0.8925,
+        "rmsSigmaM3": 0.8615,
+        "inRange99": true
+      }
+    ]
+  },
+  "pass": false,
+  "runAt": "2026-12-18"
+}

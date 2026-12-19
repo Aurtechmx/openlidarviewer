@@ -149,7 +149,7 @@ function shareRules(r: Readonly<Record<string, unknown>>): ShareRules {
 /**
  * Whether a record's method partitions the footprint into observed,
  * interpolated and excluded shares (a cut-fill record from
- * `olv.volume.stockpile@3` on, or a lasso grid record of a version with a
+ * v3 of `olv.volume.stockpile` on, or a lasso grid record of a version with a
  * partition).
  */
 export function volumeMethodHasShares(method: unknown): boolean {
