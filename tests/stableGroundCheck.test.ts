@@ -199,7 +199,7 @@ describe('the check travels with the exports', () => {
     const before = { sourceId: 's1', name: 'a.laz', acquired: null };
     const after = { sourceId: 's2', name: 'b.laz', acquired: null };
     const sec = await buildComparisonSection({ before, after, comparison: r.cmp, horizontalUnitToMetres: 1, resultLines: ['x'], stableGround: sg });
-    expect(sec.summary.stableGround).toMatchObject({ method: 'olv.change.stable-ground-offset@1', status: 'figures', minCells: 30, beyondLevelOfDetection: true });
+    expect(sec.summary.stableGround).toMatchObject({ method: 'olv.change.stable-ground-offset@2', status: 'figures', minCells: 30, beyondLevelOfDetection: true });
     expect(sec.summary.stableGround!.medianM).toBeCloseTo(0.15, 3);
     const reopened = parseComparisonSummary(JSON.parse(JSON.stringify(sec.summary)));
     expect(reopened?.stableGround?.lines).toEqual(stableGroundLines(sg));

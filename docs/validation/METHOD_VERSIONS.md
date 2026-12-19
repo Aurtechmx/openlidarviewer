@@ -29,6 +29,10 @@ A terrain record names the ground path that ran: `olv.ground.asprs-class2@1` whe
 
 `olv.volume.stockpile-area-grid@6` takes each covered cell's height as the median of its heights with the local quadratic surface taken out, plus that quadratic's mean over the cell, and corrects a gap thinner than the point spacing by the same local model; `@5` used the plain median, which reads high on a cap and low in a bowl. `olv.volume.stockpile@5` integrates that grid; `@4` integrated the `@5` grid. The coverage of the band is in `docs/validation/volume-band-curvature-results.json`.
 
+## Stable-ground cell selection (unreleased)
+
+`olv.change.stable-ground-offset@2` selects the cells whose centre, origin plus (index + 0.5) cells, lies inside or on the edge of the stable box, comparing those centres with the box edges directly. `@1` computed the index range by dividing the box edges by the cell size, and at a projected origin such as an easting of 500,000 m the rounding could leave out a whole edge row or column. The statistics over the selected cells are unchanged.
+
 ## Stability rule
 
 An id is stable; a behavioural change bumps the `@version`. A number produced by `id@N` must not silently change meaning under the same id and version. When a method changes, its entry in `docs/science/METHOD_REGISTRY.md` and the version stamp move together.

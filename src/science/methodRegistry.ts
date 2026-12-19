@@ -584,12 +584,12 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
   },
   'olv.change.stable-ground-offset': {
     id: 'olv.change.stable-ground-offset',
-    version: 1,
+    version: 2,
     name: 'Vertical offset over ground marked stable (diagnostic)',
     summary:
       'Median, NMAD (1.4826 x median absolute deviation) and mean of the two-epoch difference ' +
-      '(after minus before) over the cells inside a plan area the user marks as stable (a ' +
-      'Keep-inside clip box), counting only cells measured in both epochs. Fewer than 30 cells ' +
+      '(after minus before) over the cells whose centre lies inside or on the edge of a plan area ' +
+      'the user marks as stable (a Keep-inside clip box), counting only cells measured in both epochs. Fewer than 30 cells ' +
       'give no figures. A median beyond the applied level of detection is reported as an offset ' +
       'that suggests a datum difference or sensor bias. Diagnostic only: nothing is subtracted, ' +
       'and the change totals, classes, threshold and registration term are unchanged.',
