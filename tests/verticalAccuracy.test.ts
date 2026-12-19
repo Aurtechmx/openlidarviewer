@@ -78,6 +78,11 @@ describe('formatVerticalAccuracy', () => {
     expect(lines.join(' ')).toMatch(/not vegetated-class checkpoints/i);
   });
 
+  it('names the interpolated quantile convention of the P95 line', () => {
+    const p95 = formatVerticalAccuracy(report(0.5, 1.1)).find((l) => l.startsWith('P95 absolute residual'));
+    expect(p95).toContain('linear interpolation between ranks (R type 7)');
+  });
+
   it('returns a single honest line when there is no measurement', () => {
     const lines = formatVerticalAccuracy(report(Number.NaN, Number.NaN, 0));
     expect(lines).toHaveLength(1);

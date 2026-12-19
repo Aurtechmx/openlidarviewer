@@ -37,6 +37,25 @@ describe('checkpoint result lines', () => {
     ]);
   });
 
+  it('names the nearest-rank convention and flags a zero NMAD when the residuals vary', () => {
+    const pooled = (zs: number[]): string => {
+      const rows = zs.map((z, k) => row(`q${k}`, 5, 5, z));
+      const samples = sampleCheckpoints(grid, { x: 0, y: 0, z: 0 }, rows, null);
+      return checkpointSummaryLines(summariseCheckpoints(samples, null, 'unknown'), samples, null, 'm')[2];
+    };
+    // Terrain minus survey is -z on the zero cell: ten residuals of 1 and ten of 3, then the same negated.
+    const split = [...Array(10).fill(-1), ...Array(10).fill(-3)];
+    const a = pooled(split);
+    expect(a).toContain('median (nearest rank) 1.000 m');
+    expect(a).toContain('95th percentile of |difference| 3.000 m (nearest rank).');
+    expect(a).toContain('NMAD 0.000 m');
+    expect(a).toMatch(/NMAD is zero even though the residuals vary\.$/);
+    expect(pooled(split.map((z) => -z))).toMatch(/median \(nearest rank\) -3\.000 m.*NMAD is zero even though the residuals vary\.$/);
+    const constant = pooled(Array(20).fill(-0.25));
+    expect(constant).toContain('median (nearest rank) 0.250 m');
+    expect(constant).not.toContain('NMAD is zero');
+  });
+
   it('names the unit only for metres and the two feet', () => {
     expect([unitSymbol(1), unitSymbol(0.3048), unitSymbol(1200 / 3937), unitSymbol(null), unitSymbol(0.5)]).toEqual(['m', 'ft', 'US ft', null, null]);
   });

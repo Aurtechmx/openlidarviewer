@@ -88,7 +88,7 @@ export function formatVerticalAccuracy(report: ValidationReport, units = 'm'): s
     `2014-formula NVA analog: ${a.nva95.toFixed(2)}${u} (` +
       `hold-out residuals, not an ASPRS checkpoint assessment; assumes normal error)`,
     `P95 absolute residual (2014-formula VVA analog): ${a.vva95.toFixed(2)}${u} (` +
-      `hold-out, not vegetated-class checkpoints)`,
+      `linear interpolation between ranks (R type 7), hold-out, not vegetated-class checkpoints)`,
   ];
   // Bias + NMAD expose what RMSE hides: a systematic offset and a robust spread.
   if (Number.isFinite(a.bias)) {
