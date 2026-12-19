@@ -229,12 +229,15 @@ test.describe('golden journey', () => {
  * for GC and lazy-chunk noise on other machines, not a multiple of it.
  */
 const SOAK_CYCLES = Number(process.env.OLV_SOAK_CYCLES ?? 10);
+if (!Number.isSafeInteger(SOAK_CYCLES) || SOAK_CYCLES < 2) {
+  throw new Error('OLV_SOAK_CYCLES must allow a baseline and at least one comparison');
+}
 const SOAK_HEAP_BOUND = 2 * 1024 * 1024;
 
 async function shownPoints(page: Page): Promise<number> {
   const text = (await page.locator('.olv-debug').textContent()) ?? '';
   const m = /points\s+([\d,  ]+)\s+shown/.exec(text);
-  return m ? Number(m[1].replace(/[^\d]/g, '')) : 0;
+  return m ? Number(m[1].replace(/[^\d]/g, '')) : Number.NaN;
 }
 
 test.describe('golden journey soak @soak', () => {
@@ -276,8 +279,11 @@ test.describe('golden journey soak @soak', () => {
     test.info().annotations.push({ type: 'soak', description: report });
 
     expect(points.every((p) => p === 0)).toBe(true);
-    const worst = Math.max(...growth.map((g) => g ?? 0));
-    expect(worst, report).toBeLessThanOrEqual(SOAK_HEAP_BOUND);
+    if (cdp) {
+      expect(heaps.every((h) => h !== null && Number.isFinite(h) && h > 0), report).toBe(true);
+      const worst = Math.max(...growth.map((g) => g ?? Number.NaN));
+      expect(worst, report).toBeLessThanOrEqual(SOAK_HEAP_BOUND);
+    }
     expect(log.errors, log.errors.join('\n')).toEqual([]);
   });
 });

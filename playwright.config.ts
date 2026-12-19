@@ -131,6 +131,7 @@ export default defineConfig({
     // port nothing was listening on.
     baseURL: SERVER_URL,
     trace: 'on-first-retry',
+    screenshot: 'only-on-failure',
     // Pre-seed localStorage so the onboarding tour overlay (which
     // auto-launches on first session per browser and intercepts
     // pointer events) is treated as already-completed for every
