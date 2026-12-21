@@ -153,6 +153,15 @@ export class SurfaceTiles {
     this.host = host;
   }
 
+  /** Forget the last result and the maps, exports and selection built from it. */
+  clear(): void {
+    this._cancelRepaint = null;
+    this._exports = [];
+    this._views = [];
+    this._selected = null;
+    this._selectedOn = null;
+  }
+
   /** The tiles for a result: stats, histogram, canopy, coverage and relief, in order. */
   render(r: AnalyseContoursResult): MountedSurfaceTiles {
     this._cancelRepaint = null;

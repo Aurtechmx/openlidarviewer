@@ -217,7 +217,7 @@ test.describe('golden journey', () => {
 /**
  * Soak: repeat open → analyse → close N times (OLV_SOAK_CYCLES, default 10).
  *
- * Heap is read after a forced GC (Chromium CDP) — performance.memory is
+ * Heap is read after a forced GC through CDP (Runtime.getHeapUsage), which is
  * Chromium-only, so other engines skip the heap check and keep the point-count
  * check. SOAK_HEAP_BOUND is the allowed growth of the post-close heap over the
  * post-close heap of cycle 1 (the first cycle pays one-off lazy-chunk and cache
@@ -253,7 +253,8 @@ test.describe('golden journey soak @soak', () => {
       if (!cdp) return null;
       await cdp.send('HeapProfiler.collectGarbage');
       await cdp.send('HeapProfiler.collectGarbage');
-      return page.evaluate(() => (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null);
+      const { usedSize } = await cdp.send('Runtime.getHeapUsage');
+      return usedSize;
     };
 
     const heaps: (number | null)[] = [];

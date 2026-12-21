@@ -417,6 +417,7 @@ export async function dropTerrainAccessUtmLas(page: Page): Promise<void> {
   }, [...bytes]);
   await waitForLoadIdle(page);
   await page.dispatchEvent('body', 'drop', { dataTransfer });
+  await dataTransfer.dispose();
 }
 
 /** Where the raised box of {@link dropTerrainAccessBoxLas} sits, in the scan CRS. */

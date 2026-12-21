@@ -1621,6 +1621,8 @@ export class AnalysePanel {
       clearBusyScan(this._readinessRow);
       this._runBtn.disabled = false;
       this._busy = false;
+      // Drop the map tiles too: they hold the cleared result.
+      this._renderSurface();
       this._notifyResult();
       return;
     }
@@ -2132,7 +2134,10 @@ export class AnalysePanel {
     this._reliefRepaintCancel = null;
     this._surfaceRow.replaceChildren();
     const r = this._result;
-    if (!r?.surface) return;
+    if (!r?.surface) {
+      this._surfaceTiles.clear();
+      return;
+    }
     const mounted = this._surfaceTiles.render(r);
     this._surfaceRow.append(...mounted.elements);
     this._reliefRepaintCancel = mounted.cancelRepaint;
