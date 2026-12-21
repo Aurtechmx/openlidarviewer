@@ -44,6 +44,7 @@ import { SurfaceTiles } from './analyseSurfaceTiles';
 // importing it as a type never pulls three.js into this panel's own chunk —
 // the same discipline `contourLayerService.ts` uses for `ContourOverlay`.
 import type { SceneOverlayHost } from '../render/sceneLineOverlay';
+import type { FlowScanPickTarget } from '../app/fieldSimulation/flowScanPick';
 
 export type { ContourLayerControls } from './contourLayerCard';
 import type { ContourLayerCard, ContourLayerControls } from './contourLayerCard';
@@ -288,6 +289,11 @@ export interface AnalysePanelCallbacks {
    * Lab's own 2D result grid still carries every interaction.
    */
   getDerivedLayerHost?: () => SceneOverlayHost | null;
+  /**
+   * The viewer and canvas, for the Flow Pulse Lab's Pick on the scan control.
+   * Omitted: cells are picked on the Lab's own map only.
+   */
+  getScanPickTarget?: () => FlowScanPickTarget | null;
   /** Context for the printable map sheet (world origin, title block fields). */
   getMapContext?: () => {
     /**
@@ -1458,6 +1464,7 @@ export class AnalysePanel {
     readonly filename: string | null;
     readonly sceneUpAxis: 'z' | 'y' | null;
     readonly overlayHost: SceneOverlayHost | null;
+    readonly scanPick: FlowScanPickTarget | null;
     /** Probe interpretation level and data basis of the analysed scan, for export provenance. */
     readonly sourceInterpretation: SourceInterpretationRecord;
     readonly exportDigests: TerrainExportDigests;
@@ -1488,6 +1495,7 @@ export class AnalysePanel {
       filename: this._resultName,
       sceneUpAxis: ctx.sceneUpAxis ?? null,
       overlayHost: this._cb.getDerivedLayerHost?.() ?? null,
+      scanPick: this._cb.getScanPickTarget?.() ?? null,
       sourceInterpretation: labSourceInterpretation(this._contourFrame?.analysedBasis, result.dtm.coverageMode),
       exportDigests: () => terrainExportDigests(this._cb, result),
       isStale: () => this._freshnessBreach() !== null || this._resultScanId !== scanId,

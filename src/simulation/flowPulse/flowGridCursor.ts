@@ -1,15 +1,13 @@
 /**
  * flowGridCursor.ts — pure cell/cursor math for the Flow Pulse result grid.
  *
- * `Viewer.ts` exposes no picking seam a lazy feature can reach without adding
- * lines to the monolith — `derivedLayerHost()` is scene membership only, and a
- * real click-to-pick would need the live camera and canvas, neither of which
- * is public. So click-to-pulse and the catchment outlet are chosen on a 2D
- * raster of the routed DTM instead: a rendering of the result grid the Lab
- * draws in its own panel, clickable with a pointer and walkable with arrow
- * keys. Every mapping a pointer or a key press needs — canvas pixel to cell,
- * cursor step, a cell's readable status — lives here, three-free and DOM-free,
- * so the address a click resolves to is unit-tested without a browser.
+ * Click-to-pulse and the catchment outlet are chosen on a 2D raster of the
+ * routed DTM that the Lab draws in its own panel, clickable with a pointer and
+ * walkable with arrow keys, or by clicking the live scan (the scene point maps
+ * back to a cell through `sceneToFlowCell` in `render/flowOverlayGeometry.ts`).
+ * Every mapping a pointer or a key press on the raster needs (canvas pixel to
+ * cell, cursor step, a cell's readable status) lives here, three-free and
+ * DOM-free, so the address a click resolves to is unit-tested without a browser.
  *
  * Pure: no DOM, no three.js.
  */

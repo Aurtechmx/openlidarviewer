@@ -33,6 +33,7 @@
  */
 
 import { CELL_NODATA } from '../simulation/flowPulse/flowTypes';
+import { clampCell, type GridCell } from '../simulation/flowPulse/flowGridCursor';
 import type { AccumulationResult } from '../simulation/flowPulse/flowAccumulation';
 import type { D8Result } from '../simulation/flowPulse/d8Flow';
 import type { FlowGrid } from '../simulation/flowPulse/flowTypes';
@@ -159,6 +160,45 @@ function place(
   } else {
     out[o] = x; out[o + 1] = n; out[o + 2] = elevation;
   }
+}
+
+/** A point in the scene frame, as `Viewer.pickPoint` returns it. */
+export interface FlowScenePoint {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+}
+
+/**
+ * The cell under a scene point: the exact inverse of `place()`. It undoes the
+ * Y-up axis swap and the negated northing, then divides out the origin and the
+ * cell size. The DTM origin is already in the scene's project frame (the
+ * terrain gather folds every layer placement in), so a placed layer needs no
+ * second offset here, as the overlay is drawn with none.
+ *
+ * A drawn cell covers half a cell either side of its centre. A point inside
+ * that footprint resolves to the nearest cell, clamped so a point on the far
+ * edge stays on the grid. A point outside it keeps its out-of-range address
+ * and is never snapped to the edge, so the click guard refuses it as off the
+ * grid. Null for a non-finite point or a frame with no usable cell size.
+ */
+export function sceneToFlowCell(
+  frame: FlowOverlayFrame,
+  point: FlowScenePoint,
+  cols: number,
+  rows: number,
+): GridCell | null {
+  if (!(frame.cellSizeM > 0) || !Number.isFinite(frame.cellSizeM)) return null;
+  const n = frame.verticalAxis === 'y' ? point.z : point.y;
+  const north = frame.negateNorthing ? -n : n;
+  const colF = (point.x - frame.originH1) / frame.cellSizeM;
+  const rowF = (north - frame.originH2) / frame.cellSizeM;
+  if (!Number.isFinite(colF) || !Number.isFinite(rowF)) return null;
+  const onGrid = cols > 0 && rows > 0
+    && colF >= -0.5 && colF <= cols - 0.5
+    && rowF >= -0.5 && rowF <= rows - 0.5;
+  if (onGrid) return clampCell(cols, rows, colF, rowF);
+  return { col: Math.round(colF), row: Math.round(rowF) };
 }
 
 /** log1p-normalised t ∈ [0, 1] for a skewed positive value against its max. */
