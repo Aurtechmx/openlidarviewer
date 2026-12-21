@@ -288,6 +288,112 @@ describe('meshopt glTF: filters', () => {
   });
 });
 
+describe('meshopt glTF: the stored step counts only what places a point', () => {
+  const triangle = [0, 0, 0, 1, 0, 0, 0, 1, 0];
+
+  /** Integer positions, `weights` for two joints per vertex, and a scale for each joint. */
+  async function skinned(units: number[], weights: number[][], scales: number[], more: Record<string, unknown> = {}): Promise<PointCloud> {
+    const n = units.length / 3;
+    const file = await MeshoptFile.create();
+    const stored = new Int16Array(n * 4);
+    units.forEach((v, i) => { stored[Math.floor(i / 3) * 4 + (i % 3)] = v; });
+    const POSITION = file.accessor(file.view({ stored, count: n, stride: 8 }), 5122, 'VEC3', n);
+    const joints = Uint8Array.from({ length: n * 4 }, (_, i) => (i % 4 === 1 ? 1 : 0));
+    const JOINTS_0 = file.accessor(file.view({ stored: joints, count: n, stride: 4 }), 5121, 'VEC4', n);
+    const quads = Float32Array.from(weights.flatMap(([a, b]) => [a, b, 0, 0]));
+    const WEIGHTS_0 = file.accessor(file.view({ stored: quads, count: n, stride: 16 }), 5126, 'VEC4', n);
+    const index = more.indices ? { indices: file.accessor(file.view({ stored: more.indices as Uint16Array, count: 3, stride: 2, mode: 'INDICES' }), 5123, 'SCALAR', 3), mode: 4 } : {};
+    return loadGltf(file.build({
+      ...POINTS({ POSITION, JOINTS_0, WEIGHTS_0 }, index),
+      scenes: [{ nodes: [0, 1, 2] }],
+      nodes: [{ mesh: 0, skin: 0 }, ...scales.map((s) => ({ scale: [s, s, s] }))],
+      skins: [{ joints: [1, 2] }],
+    }), 'glb');
+  }
+
+  test.each([0.001, 1, 100])('a joint of scale %d with no weight does not change the step', async (idle) => {
+    const cloud = await skinned(triangle.map((v) => v * 1000), [[1, 0], [1, 0], [1, 0]], [0.001, idle]);
+    expect(worst(cloud, triangle)).toBeLessThan(FLOAT32);
+    expect(cloud.metadata?.storedPositionStep).toEqual({ step: 0.001, largest: false });
+  });
+
+  test('a joint that moves only a vertex no index names does not change the step', async () => {
+    const units = [...triangle.map((v) => v * 1000), 5, 5, 5];
+    const cloud = await skinned(units, [[1, 0], [1, 0], [1, 0], [0, 1]], [0.001, 100], { indices: Uint16Array.of(0, 1, 2) });
+    expect(worst(cloud, triangle)).toBeLessThan(FLOAT32);
+    expect(cloud.metadata?.storedPositionStep).toEqual({ step: 0.001, largest: false });
+  });
+
+  test('a vertex shared by two joints has the step of their blend', async () => {
+    const cloud = await skinned([4, 0, 0, 0, 4, 0], [[0.25, 0.75], [0.25, 0.75]], [1, 3]);
+    expect(worst(cloud, [10, 0, 0, 0, 10, 0])).toBeLessThan(FLOAT32);
+    expect(cloud.metadata?.storedPositionStep).toEqual({ step: 2.5, largest: false });
+  });
+
+  test('float32 weights that sum to 1 only within rounding do not mark the step as the largest of several', async () => {
+    const cloud = await skinned([4, 0, 0, 0, 4, 0], [[0.1, 0.9], [0.7, 0.3]], [2, 2]);
+    expect(cloud.metadata?.storedPositionStep?.step).toBeCloseTo(2, 6);
+    expect(cloud.metadata?.storedPositionStep?.largest).toBe(false);
+  });
+
+  /** EXPONENTIAL positions, each component under its own exponent, in a triangle of the first three. */
+  async function exponential(xyz: number[]): Promise<{ file: MeshoptFile; POSITION: number; indices: number }> {
+    const n = xyz.length / 3;
+    const file = await MeshoptFile.create();
+    const stored = MeshoptEncoder.encodeFilterExp(Float32Array.from(xyz), n, 12, 15, 'Separate');
+    const POSITION = file.accessor(file.view({ stored, count: n, stride: 12, filter: 'EXPONENTIAL' }), 5126, 'VEC3', n);
+    const indices = file.accessor(file.view({ stored: Uint16Array.of(0, 1, 2), count: 3, stride: 2, mode: 'INDICES' }), 5123, 'SCALAR', 3);
+    return { file, POSITION, indices };
+  }
+  // 1 is stored as 2^13 x 2^-13 at 15 signed bits.
+  const ONE = 2 ** -13;
+
+  test('an EXPONENTIAL vertex no index names does not change the step', async () => {
+    const { file, POSITION, indices } = await exponential([...triangle, 9e8, 9e8, 9e8]);
+    const indexed = await loadGltf(file.build(POINTS({ POSITION }, { mode: 4, indices })), 'glb');
+    expect(worst(indexed, triangle)).toBeLessThan(FLOAT32);
+    expect(indexed.metadata?.storedPositionStep).toEqual({ step: ONE, largest: false });
+    // Drawn as points the vertex is part of the cloud, and its step is the largest.
+    const all = await loadGltf(file.build(POINTS({ POSITION })), 'glb');
+    expect(all.pointCount).toBe(4);
+    expect(all.metadata?.storedPositionStep).toEqual({ step: 65536, largest: true });
+  });
+
+  test('an EXPONENTIAL vertex takes the step of the joint that moves it', async () => {
+    const { file, POSITION } = await exponential([1, 0, 0, 1024, 0, 0]);
+    const JOINTS_0 = file.accessor(file.view({ stored: Uint8Array.of(0, 0, 0, 0, 1, 0, 0, 0), count: 2, stride: 4 }), 5121, 'VEC4', 2);
+    const WEIGHTS_0 = file.accessor(file.view({ stored: Uint8Array.of(255, 0, 0, 0, 255, 0, 0, 0), count: 2, stride: 4 }), 5121, 'VEC4', 2, { normalized: true });
+    const cloud = await loadGltf(file.build({
+      ...POINTS({ POSITION, JOINTS_0, WEIGHTS_0 }),
+      scenes: [{ nodes: [0, 1, 2] }],
+      nodes: [{ mesh: 0, skin: 0 }, { scale: [1024, 1024, 1024] }, {}],
+      skins: [{ joints: [1, 2] }],
+    }), 'glb');
+    expect(worst(cloud, [1024, 0, 0, 1024, 0, 0])).toBeLessThan(FLOAT32);
+    expect(cloud.metadata?.storedPositionStep).toEqual({ step: ONE * 1024, largest: false });
+  });
+
+  test('a sparse accessor takes the step of its replacements for the vertices it replaces', async () => {
+    const { file, POSITION } = await exponential([...triangle, 9e8, 9e8, 9e8]);
+    const indices = file.plainView(Uint16Array.of(3));
+    const replace = (values: number): void => {
+      file.accessors[POSITION].sparse = { count: 1, indices: { bufferView: indices, componentType: 5123 }, values: { bufferView: values } };
+    };
+    replace(file.plainView(Float32Array.of(1, 1, 1)));
+    const plain = await loadGltf(file.build(POINTS({ POSITION })), 'glb');
+    expect(worst(plain, [...triangle, 1, 1, 1])).toBeLessThan(FLOAT32);
+    expect(plain.metadata?.storedPositionStep).toEqual({ step: ONE, largest: false });
+
+    const stored = MeshoptEncoder.encodeFilterExp(Float32Array.of(4, 4, 4), 1, 12, 15, 'Separate');
+    const values = file.view({ stored, count: 1, stride: 12, filter: 'EXPONENTIAL' });
+    delete file.views[values].byteStride;
+    replace(values);
+    const rounded = await loadGltf(file.build(POINTS({ POSITION })), 'glb');
+    expect(worst(rounded, [...triangle, 4, 4, 4])).toBeLessThan(FLOAT32);
+    expect(rounded.metadata?.storedPositionStep).toEqual({ step: ONE * 4, largest: true });
+  });
+});
+
 describe('meshopt glTF: with other features', () => {
   const base = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
 
@@ -480,6 +586,71 @@ describe('meshopt glTF: refusals', () => {
         );
       }
     }
+  });
+
+  test('a changed byte refuses the file or opens every point, never some of them', async () => {
+    const { file, view, rest } = await floatPoints(scan(700));
+    const bytes = file.stream(view);
+    const random = sequence(17);
+    const outcomes = { refused: 0, opened: 0 };
+    for (let i = 0; i < 250; i++) {
+      const at = Math.floor(random() * bytes.length);
+      const kept = bytes[at];
+      bytes[at] ^= 1 + Math.floor(random() * 255);
+      const result = await loadGltf(file.build(rest), 'glb').catch((e: unknown) => e);
+      bytes[at] = kept;
+      if (result instanceof LoadError) {
+        expect(result.category).toBe('malformed-file');
+        outcomes.refused++;
+      } else {
+        expect((result as PointCloud).pointCount).toBe(700);
+        outcomes.opened++;
+      }
+    }
+    expect(outcomes.refused).toBeGreaterThan(0);
+    expect(outcomes.opened).toBeGreaterThan(0);
+  });
+
+  test.each([NaN, Infinity, -Infinity])('a position that decodes to %d refuses the file', async (value) => {
+    const positions = scan(48);
+    positions[100] = value;
+    const { file, rest } = await floatPoints(positions);
+    const err = await refusal(file.build(rest));
+    expect(err.category).toBe('malformed-file');
+    expect(describeLoadError(err)).toMatch(/meshopt data that cannot be decoded/);
+  });
+
+  test('a sparse replacement that decodes to NaN, or to an index past the accessor, refuses the file', async () => {
+    const build = async (index: number, x: number): Promise<ArrayBuffer> => {
+      const { file, rest } = await floatPoints(source);
+      const indices = file.view({ stored: Uint16Array.of(0, 1, index), count: 3, stride: 2, mode: 'INDICES' });
+      const values = file.view({ stored: new Float32Array(9).fill(x), count: 3, stride: 12 });
+      delete file.views[values].byteStride;
+      file.accessors[0].sparse = { count: 3, indices: { bufferView: indices, componentType: 5123 }, values: { bufferView: values } };
+      return file.build(rest);
+    };
+    expect((await loadGltf(await build(47, 1), 'glb')).pointCount).toBe(48);
+    expect((await refusal(await build(48, 1))).category).toBe('malformed-file');
+    expect((await refusal(await build(47, NaN))).category).toBe('malformed-file');
+  });
+
+  describe('a compressed view with no byte stride of its own', () => {
+    /** Positions padded to four floats, or packed to three, with the stride given only to the codec. */
+    const build = async (floats: 3 | 4, stride: number): Promise<ArrayBuffer> => {
+      const stored = Float32Array.from({ length: 4 * floats }, (_, i) => (i % floats === 3 ? 99 : i));
+      const file = await MeshoptFile.create();
+      const view = file.view({ stored, count: stored.byteLength / stride, stride });
+      delete file.views[view].byteStride;
+      return file.build(POINTS({ POSITION: file.accessor(view, 5126, 'VEC3', 4) }));
+    };
+    test('is refused when its vertex data is not packed at the codec stride', async () => {
+      const err = await refusal(await build(4, 16));
+      expect(err.category).toBe('malformed-file');
+      expect(describeLoadError(err)).toMatch(/byte stride of 16 and has no byte stride of its own, but its vertex data takes 12 bytes/);
+    });
+    test.each([12, 4])('opens packed vertex data under a codec stride of %d', async (stride) => {
+      expect(worst(await loadGltf(await build(3, stride), 'glb'), Array.from({ length: 12 }, (_, i) => i))).toBe(0);
+    });
   });
 
   test('a stream far longer than its elements can need is refused before it is decoded', async () => {

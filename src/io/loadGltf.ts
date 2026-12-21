@@ -19,7 +19,8 @@
 import { parse } from '@loaders.gl/core';
 import { loadGltfDracoDecode } from './draco/lazyChunks';
 import { loadGltfMeshoptDecode } from './meshopt/lazyChunks';
-import { planGltfMeshopt, type MeshoptPlan } from './meshopt/gltfMeshoptPlan';
+import { NO_EXPONENT, planGltfMeshopt, type MeshoptPlan } from './meshopt/gltfMeshoptPlan';
+import { GLTF_COMPONENT_BYTES, GLTF_TYPE_COMPONENTS } from './gltfComponents';
 import { GLTFLoader, postProcessGLTF } from '@loaders.gl/gltf';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
 import { Matrix4, Quaternion, Vector3 } from 'three';
@@ -299,46 +300,59 @@ function integerStep(accessor: GltfAccessor): number | undefined {
 }
 
 /**
- * The largest step the placed positions are stored at, in the scan's units:
- * one integer unit for KHR_mesh_quantization positions, the rounding step of
- * the meshopt EXPONENTIAL filter (`exponential`, by accessor index) for float
- * ones, each times the length its transform gives a unit step along a local
- * axis. A skinned vertex moves by a weighted mean of its joints' matrices,
- * which lengthens a step by no more than the largest of them does. Undefined
- * when no placed primitive's positions are stored at a step the file states.
+ * Steps this close to each other, relative to the larger, count as one step.
+ * Skin weights sum to 1 only within a few float32 roundings (up to 1e-6, see
+ * `gltfSkin.ts`), and the step is stated to three digits.
+ */
+const SAME_STEP = 1e-5;
+
+/**
+ * The largest step the emitted points' positions are stored at, in the scan's
+ * units: one integer unit for KHR_mesh_quantization positions, 2^exponent for
+ * float ones the meshopt EXPONENTIAL filter rounded (`exponents`, by accessor
+ * index), each times the length the vertex's transform gives a unit step along
+ * a local axis. For a skinned vertex the transform is the blend of its joints'
+ * matrices. A vertex no index names and a joint with no weight place no point,
+ * so neither counts. Undefined when no point's position is stored at a step
+ * the file states.
  */
 function placedStoredStep(
   placed: readonly PlacedPrimitive[],
-  exponential: ReadonlyMap<number, { step: number; varies: boolean }> | undefined,
+  exponents: ReadonlyMap<number, Int8Array> | undefined,
   accessors: readonly GltfAccessor[] | undefined,
 ): StoredPositionStep | undefined {
-  const byAccessor = new Map<GltfAccessor, { step: number; varies: boolean }>();
-  for (const [index, step] of exponential ?? []) {
+  const byAccessor = new Map<GltfAccessor, Int8Array>();
+  for (const [index, values] of exponents ?? []) {
     const accessor = accessors?.[index];
-    if (accessor) byAccessor.set(accessor, step);
+    if (accessor) byAccessor.set(accessor, values);
   }
   let largest = 0;
   let smallest = Infinity;
-  let varies = false;
+  const scratch = new Array<number>(16);
   for (const p of placed) {
     const accessor = p.primitive.attributes.POSITION as GltfAccessor;
     const draco = p.primitive.extensions?.[DRACO_EXTENSION] !== undefined;
     const unit = draco ? undefined : integerStep(accessor);
-    const stored = unit === undefined ? byAccessor.get(accessor) : { step: unit, varies: false };
-    if (!stored || p.vertexCount === 0) continue;
-    varies ||= stored.varies;
-    const matrices = p.skin ? p.skin.jointMatrices : p.world.elements;
-    for (let m = 0; m < matrices.length; m += 16) {
-      for (let axis = m; axis < m + 12; axis += 4) {
-        const s = stored.step * Math.hypot(matrices[axis], matrices[axis + 1], matrices[axis + 2]);
+    const stored = unit === undefined ? byAccessor.get(accessor) : undefined;
+    if (unit === undefined && !stored) continue;
+    // Integer positions under one matrix have the same step at every vertex.
+    const vertices = unit !== undefined && !p.skin ? Math.min(1, p.vertexCount) : p.vertexCount;
+    for (let i = 0; i < vertices; i++) {
+      const vertex = p.used ? p.used[i] : i;
+      const e = p.skin ? skinMatrix(p.skin, vertex, scratch) : p.world.elements;
+      for (let axis = 0; axis < 3; axis++) {
+        const exponent = stored ? stored[vertex * 3 + axis] : 0;
+        if (exponent === NO_EXPONENT) continue;
+        const o = axis * 4;
+        const s = (unit ?? 2 ** exponent) * Math.sqrt(e[o] * e[o] + e[o + 1] * e[o + 1] + e[o + 2] * e[o + 2]);
         if (!Number.isFinite(s)) return undefined;
-        largest = Math.max(largest, s);
-        smallest = Math.min(smallest, s);
+        if (s > largest) largest = s;
+        if (s < smallest) smallest = s;
       }
     }
   }
   if (!(largest > 0)) return undefined;
-  return { step: largest, largest: varies || largest - smallest > largest * 1e-9 };
+  return { step: largest, largest: largest - smallest > largest * SAME_STEP };
 }
 
 /**
@@ -718,7 +732,7 @@ interface RawGltf {
  */
 async function readMeshoptGltf(
   document: unknown, plan: MeshoptPlan, bin: Uint8Array | undefined, signal: AbortSignal | undefined,
-): Promise<{ raw: RawGltf; steps: ReadonlyMap<number, { step: number; varies: boolean }> }> {
+): Promise<{ raw: RawGltf; exponents: ReadonlyMap<number, Int8Array> }> {
   const declared = (document as { buffers: { byteLength: number; uri?: string | null }[] }).buffers;
   const held = new Map<number, Uint8Array>();
   for (const i of plan.needed) {
@@ -740,7 +754,7 @@ async function readMeshoptGltf(
     const bytes = decoded.buffers.get(i) ?? held.get(i) ?? new Uint8Array(0);
     return { arrayBuffer: bytes.buffer as ArrayBuffer, byteOffset: bytes.byteOffset, byteLength: bytes.byteLength };
   });
-  return { raw: { json, buffers }, steps: decoded.positionSteps };
+  return { raw: { json, buffers }, exponents: decoded.positionExponents };
 }
 
 /** True when the bytes start with the GLB magic `glTF`. */
@@ -785,11 +799,6 @@ function usesGpuInstancing(doc: { extensionsRequired?: unknown; nodes?: unknown 
     return !!ext && typeof ext === 'object' && INSTANCING_EXTENSION in ext;
   });
 }
-
-const GLTF_COMPONENT_BYTES:Readonly<Record<number, number>> = { 5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4 };
-const GLTF_TYPE_COMPONENTS: Readonly<Record<string, number>> = {
-  SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT2: 4, MAT3: 9, MAT4: 16,
-};
 
 interface StorageView {
   buffer: number;
@@ -1122,7 +1131,7 @@ export async function loadGltf(
   if (walk.vertexCount === 0) {
     throw new Error('glTF asset contains no mesh POSITION data');
   }
-  const storedPositionStep = placedStoredStep(walk.placed, meshopt?.steps, gltf.accessors);
+  const storedPositionStep = placedStoredStep(walk.placed, meshopt?.exponents, gltf.accessors);
   const dracoPositionStep = dracoSteps?.size ? placedDracoStep(walk.placed, dracoSteps, gltf.accessors) : undefined;
 
   // Stage into arrays sized from the walk's total. Colours are kept when any

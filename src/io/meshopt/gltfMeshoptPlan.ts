@@ -10,6 +10,7 @@
  * step (`gltfMeshoptDecode.ts`) fills. Nothing is allocated or decoded here,
  * so a file that asks for too much is refused before the decoder is loaded.
  */
+import { GLTF_COMPONENT_BYTES, GLTF_TYPE_COMPONENTS } from '../gltfComponents';
 import { LoadError } from '../loadErrors';
 
 const KHR_MESHOPT = 'KHR_meshopt_compression';
@@ -30,6 +31,9 @@ export const DECODED_BYTES_PER_VERTEX = 40;
 /** Vertices per block of an attribute stream are at most this many. */
 const MAX_BLOCK_VERTICES = 256;
 const MAX_BLOCK_BYTES = 8192;
+
+/** Marks a position component whose stored form states no step. Outside the filter's exponent range. */
+export const NO_EXPONENT = 127;
 
 /** One compressed stream and how to decode it. */
 export interface MeshoptStream {
@@ -129,6 +133,57 @@ function leastStreamBytes(mode: MeshoptMode, count: number, stride: number): num
  */
 const mostStreamBytes = (size: number): number => 20 * size + 1024;
 
+/** The fields of an accessor read here and in the decode step. */
+export interface Accessor {
+  bufferView?: number; byteOffset?: number; count: number; componentType: number; type: string;
+  sparse?: {
+    count: number;
+    indices: { bufferView: number; byteOffset?: number; componentType: number };
+    values: { bufferView: number; byteOffset?: number };
+  };
+}
+
+export interface Primitive { attributes?: Record<string, unknown>; indices?: unknown; targets?: unknown }
+
+/** Every mesh primitive of the document. */
+export function primitivesOf(document: Record<string, unknown>): Primitive[] {
+  const meshes = (Array.isArray(document.meshes) ? document.meshes : []) as ({ primitives?: unknown } | null)[];
+  return meshes.flatMap((mesh) => (Array.isArray(mesh?.primitives) ? (mesh.primitives as Primitive[]) : [])).filter(Boolean);
+}
+
+/** The document's accessor table. */
+export function accessorsOf(document: Record<string, unknown>): Accessor[] {
+  return (Array.isArray(document.accessors) ? document.accessors : []) as Accessor[];
+}
+
+/**
+ * A view with no stride of its own is read tightly packed. Vertex data whose
+ * compressed stride does not divide its element size would then be read from
+ * the wrong places, so the file is refused. `strides` holds the compressed
+ * stride of each such view.
+ */
+function assertPackedVertexData(document: Record<string, unknown>, strides: ReadonlyMap<number, number>): void {
+  if (strides.size === 0) return;
+  const accessors = accessorsOf(document);
+  for (const primitive of primitivesOf(document)) {
+    const targets = (Array.isArray(primitive.targets) ? primitive.targets : []) as (Record<string, unknown> | null)[];
+    for (const attributes of [primitive.attributes, ...targets]) {
+      for (const index of Object.values(attributes ?? {})) {
+        const accessor = accessors[index as number] as Accessor | null | undefined;
+        if (!accessor) continue;
+        const size = GLTF_COMPONENT_BYTES[accessor.componentType] * GLTF_TYPE_COMPONENTS[accessor.type];
+        for (const view of [accessor.bufferView, accessor.sparse?.values?.bufferView]) {
+          const stride = strides.get(view as number);
+          // An unknown component type gives NaN, which the storage check refuses.
+          if (stride !== undefined && size % stride > 0) {
+            badMeshopt(`Buffer view ${view} is compressed with a byte stride of ${stride} and has no byte stride of its own, but its vertex data takes ${size} bytes per element.`);
+          }
+        }
+      }
+    }
+  }
+}
+
 /**
  * Plan the decode of a glTF document's meshopt buffer views, or return null
  * when it has none. `binLength` is the length of the GLB's binary chunk.
@@ -212,6 +267,10 @@ export function planGltfMeshopt(document: unknown, maxVertices: number, binLengt
     const { extensions: _extensions, ...rest } = view;
     return { ...rest, buffer: target, byteOffset: 0, byteLength: size };
   });
+
+  assertPackedVertexData(doc as Record<string, unknown>, new Map(
+    streams.filter((s) => s.mode === 'ATTRIBUTES' && views[s.view]!.byteStride === undefined).map((s) => [s.view, s.byteStride]),
+  ));
 
   // A buffer no view reads after the rewrite (the compressed bytes, an empty
   // fallback) is kept at length 0, so buffer indices stay as they were.
