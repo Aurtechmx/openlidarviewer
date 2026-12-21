@@ -14,7 +14,7 @@ OpenLiDARViewer is a viewer for inspecting and documenting point clouds. It does
 
 ## Measurement and terrain
 
-- Measurement is for visual inspection and is not survey-grade. Measurements are kept for the browser session; export the session JSON to keep them.
+- Measurement is for visual inspection and is not survey-grade. Measurements are kept in this browser's recovery journal, while recovery is on, for up to seven days, and offered again when the same scan reopens (see [Work held for a scan that is not open](#work-held-for-a-scan-that-is-not-open)). Save session writes the only copy that moves to another browser or device.
 - Terrain products (DTM, DSM, canopy height, slope, hillshade, contours, DEM export) carry a Good, Preview, Limited or Blocked verdict. Confidence is a data-quality estimate, not a survey certification. Treat results as deliverable-ready only when the verdict is Good, and validate Preview and Limited results independently. See [terrain-intelligence.md](terrain-intelligence.md) and [validation/terrain-validation-matrix.md](validation/terrain-validation-matrix.md).
 - Volumes are area-weighted per cell. The uncertainty band is a diagnostic of height noise, not a confidence interval.
 - Noise and Withheld points. Epoch change and the volume tools leave out ASPRS noise classes 7 and 18 and Withheld points, and state the counts. A voxel-reduced cloud keeps them in centroids of their own, and the counts are of those centroids. A volume saved by an earlier version on a voxel-reduced cloud was measured without either exclusion and says so when restored.
