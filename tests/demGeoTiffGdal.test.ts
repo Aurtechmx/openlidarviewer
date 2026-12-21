@@ -183,7 +183,7 @@ function tifffileNoDataHits(file: string): number {
     't=tifffile.TiffFile(sys.argv[1]); p=t.pages[0]\n' +
     'a=p.asarray().astype(np.float32); nd=np.float32(float(p.tags[42113].value))\n' +
     'print(int((a==nd).sum()))';
-  return Number(execFileSync('python3', ['-I', '-c', py, file], { encoding: 'utf8' }).trim());
+  return Number(execFileSync('python3', ['-I', '-c', py, file], { encoding: 'utf8', timeout: 60_000 }).trim());
 }
 
 describe('GDAL and tifffile read no measured height as NoData', () => {

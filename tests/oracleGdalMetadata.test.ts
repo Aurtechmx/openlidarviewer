@@ -20,7 +20,7 @@ function parse(text: string): string {
     'except ValueError as e:',
     '    print("refused " + str(e))',
   ].join('\n');
-  return execFileSync('python3', ['-I', '-c', code], { input: text, encoding: 'utf8' }).trim();
+  return execFileSync('python3', ['-I', '-c', code], { input: text, encoding: 'utf8', timeout: 60_000 }).trim();
 }
 
 describe('oracle GDAL metadata parser', () => {
