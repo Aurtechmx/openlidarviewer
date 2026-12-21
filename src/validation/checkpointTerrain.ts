@@ -22,6 +22,12 @@
  * An independent checkpoint whose ID appears on any other line of the file
  * gives no accuracy figure: listed with another usage it is not independent,
  * and listed twice it may be counted twice.
+ *
+ * When the pooled figure is reported and some of its checkpoints sit on
+ * interpolated cells, the same figures are also computed over the checkpoints
+ * on measured cells, with the same minimum count. Cells are interpolated where
+ * the scan has no ground returns, so the two sets cover different ground and
+ * the gap between the figures is not an interpolation error.
  */
 
 import { checkpointAccuracy, referenceUncertaintyFromValue, type CheckpointResult, type CheckpointUsage, type ReferenceUncertaintyMeaning } from './checkpointAccuracy';
@@ -141,10 +147,25 @@ export interface CheckpointSummary {
   readonly eligible: number;
   readonly returned: number;
   readonly nodata: number;
-  /** Eligible checkpoints within the tolerance, or null with no tolerance. */
+  /** Eligible checkpoints within the tolerance, out of `eligible`, or null with no tolerance. */
   readonly withinTolerance: number | null;
   /** Pooled and per-stratum figures over the returned eligible checkpoints. */
   readonly accuracy: CheckpointResult;
+  /** Returned eligible checkpoints on measured cells. */
+  readonly measured: number;
+  /** Returned eligible checkpoints on interpolated cells. */
+  readonly interpolated: number;
+  /**
+   * The same figures over the returned eligible checkpoints on measured cells.
+   * Null when the pooled figure is refused or no returned eligible checkpoint
+   * is on an interpolated cell.
+   */
+  readonly measuredOnly: CheckpointResult | null;
+  /**
+   * Checkpoints on measured cells within the tolerance, out of `measured`.
+   * Null with no tolerance or when `measuredOnly` is null.
+   */
+  readonly withinToleranceMeasured: number | null;
 }
 
 /** Counts and accuracy figures for a set of samples. */
@@ -163,16 +184,18 @@ export function summariseCheckpoints(
   const returnedIds = new Set(returned.map((s) => s.row.id));
   const inFigure = new Set<CheckpointSample>(returned);
   const sameId = samples.filter((s) => !inFigure.has(s) && returnedIds.has(s.row.id));
+  const asInput = (s: CheckpointSample) => ({
+    id: s.row.id,
+    measured: s.terrainZ!,
+    reference: s.row.z,
+    usage: 'independent' as const,
+    ...(s.row.stratum ? { stratum: s.row.stratum } : {}),
+    referenceUncertainty: s.row.sigma === null ? null : referenceUncertaintyFromValue(s.row.sigma, sigmaMeaning, 'checkpoint file'),
+  });
+  const minimums = { minSample: CHECKPOINT_MIN_SAMPLE, minStratumSample: CHECKPOINT_MIN_SAMPLE };
   const accuracy = checkpointAccuracy(
     [
-      ...returned.map((s) => ({
-        id: s.row.id,
-        measured: s.terrainZ!,
-        reference: s.row.z,
-        usage: 'independent' as const,
-        ...(s.row.stratum ? { stratum: s.row.stratum } : {}),
-        referenceUncertainty: s.row.sigma === null ? null : referenceUncertaintyFromValue(s.row.sigma, sigmaMeaning, 'checkpoint file'),
-      })),
+      ...returned.map(asInput),
       ...sameId.map((s) => ({
         id: s.row.id,
         measured: NaN,
@@ -182,8 +205,16 @@ export function summariseCheckpoints(
         referenceUncertainty: null,
       })),
     ],
-    { minSample: CHECKPOINT_MIN_SAMPLE, minStratumSample: CHECKPOINT_MIN_SAMPLE },
+    minimums,
   );
+  const onMeasured = returned.filter((s) => s.provenance === 'measured');
+  const interpolated = returned.length - onMeasured.length;
+  // Computed only after the pooled figure passed every rule. A subset of its
+  // checkpoints repeats no ID and states no other usage, so the measured-only
+  // figure can be refused only for its count.
+  const measuredOnly = accuracy.status === 'reported' && interpolated > 0
+    ? checkpointAccuracy(onMeasured.map(asInput), minimums)
+    : null;
   return {
     total: samples.length,
     rejected: samples.filter((s) => s.status === 'rejected').length,
@@ -194,6 +225,10 @@ export function summariseCheckpoints(
     nodata: eligible.length - returned.length,
     withinTolerance: tolerance === null ? null : returned.filter((s) => s.withinTolerance).length,
     accuracy,
+    measured: onMeasured.length,
+    interpolated,
+    measuredOnly,
+    withinToleranceMeasured: tolerance === null || measuredOnly === null ? null : onMeasured.filter((s) => s.withinTolerance).length,
   };
 }
 

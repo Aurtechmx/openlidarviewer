@@ -401,3 +401,60 @@ describe('results CSV accuracy columns', () => {
     expect(new Set(out)).toEqual(new Set(['yes,no,duplicate-id']));
   });
 });
+
+describe('figures over checkpoints on measured cells', () => {
+  /** `measured` checkpoints on measured cells at ±0.1 m and `interpolated` on cell (3,2) at +2 m. */
+  function split(measured: number, interpolated: number): CheckpointRow[] {
+    const rows: CheckpointRow[] = [];
+    for (let k = 0; k < measured; k++) rows.push(row(`m${k}`, 500010.5, 4100020.5, 100 + (k % 2 ? 0.1 : -0.1)));
+    for (let k = 0; k < interpolated; k++) rows.push(row(`i${k}`, 500013.5, 4100022.5, 121));
+    return rows;
+  }
+  const summarise = (rows: CheckpointRow[], tolerance: number | null = null) =>
+    summariseCheckpoints(sampleCheckpoints(grid(), ORIGIN, rows, tolerance), tolerance, 'standard-deviation');
+
+  it('counts checkpoints by cell and gives no second figure when every cell is measured', () => {
+    const sum = summarise(split(24, 0), 0.15);
+    expect(sum).toMatchObject({ measured: 24, interpolated: 0, measuredOnly: null, withinToleranceMeasured: null });
+    expect(sum.accuracy.status).toBe('reported');
+  });
+
+  it('reports the measured-cell figure beside a pooled figure that includes the interpolated cells', () => {
+    const sum = summarise(split(24, 4), 0.15);
+    expect(sum).toMatchObject({ returned: 28, measured: 24, interpolated: 4, withinTolerance: 24, withinToleranceMeasured: 24 });
+    if (sum.accuracy.status !== 'reported' || sum.measuredOnly?.status !== 'reported') throw new Error('expected both figures');
+    expect(sum.accuracy.pooled.n).toBe(28);
+    expect(sum.accuracy.pooled.rmse).toBeCloseTo(Math.sqrt((24 * 0.01 + 4 * 4) / 28), 6);
+    expect(sum.measuredOnly.pooled.n).toBe(24);
+    expect(sum.measuredOnly.pooled.rmse).toBeCloseTo(0.1, 6);
+    expect(sum.measuredOnly.residuals.map((r) => r.id).some((id) => id.startsWith('i'))).toBe(false);
+    expect(sum.measuredOnly.pooled.quantileConvention).toBe('nearest-rank');
+  });
+
+  it('refuses the measured-cell figure under the minimum count while the pooled figure stands', () => {
+    const sum = summarise(split(18, 4));
+    expect(sum.accuracy.status).toBe('reported');
+    expect(sum.measuredOnly).toMatchObject({ status: 'refused', reason: 'insufficient' });
+  });
+
+  it.each([
+    ['repeats on interpolated cells only', [row('x', 500013.5, 4100022.5, 121), row('x', 500013.5, 4100022.5, 121)], 'duplicate-id'],
+    ['is also listed as control, on interpolated cells only', [row('x', 500013.5, 4100022.5, 121), row('x', 500013.5, 4100022.5, 121, 'control')], 'leakage'],
+    ['also has a usage that cannot be read, on interpolated cells only', [row('x', 500013.5, 4100022.5, 121), row('x', 500013.5, 4100022.5, 121, null, { usageText: 'mystery' })], 'unknown-usage'],
+  ] as Array<[string, CheckpointRow[], string]>)('gives no figure of either kind when an independent ID %s', (_case, extra, reason) => {
+    const sum = summarise([...split(24, 0), ...extra]);
+    expect(sum.accuracy).toMatchObject({ status: 'refused', reason, offendingIds: ['x'] });
+    expect(sum.measuredOnly).toBeNull();
+    expect(sum.withinToleranceMeasured).toBeNull();
+  });
+
+  it('keeps the 15 results CSV columns and writes the cell of each row', () => {
+    const samples = sampleCheckpoints(grid(), ORIGIN, split(1, 1), 0.15);
+    expect(csvOf(samples, 0.15, 3).split('\n')).toEqual([
+      CSV_HEAD,
+      '2,m0,500010.5,4100020.5,99.9,independent,,returned,100.000,0.100,measured,yes,no,insufficient,yes',
+      '2,i0,500013.5,4100022.5,121,independent,,returned,123.000,2.000,interpolated,yes,no,insufficient,no',
+      '',
+    ]);
+  });
+});

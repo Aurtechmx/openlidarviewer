@@ -118,6 +118,7 @@ function open(over: Partial<CheckpointDialogInput> = {}) {
     save: button('Save results CSV'),
     close: button('Close'),
     results: () => all().filter((n) => n.tag === 'li').map((n) => n.textContent),
+    table: () => all().filter((n) => n.tag === 'tr').map((tr) => tr.children.map((c) => c.textContent)),
     text: () => all().map((n) => n.textContent).join('\n'),
   };
 }
@@ -284,5 +285,28 @@ describe('checkpoint dialog: one column for two roles', () => {
     z.fire('change');
     expect(ui.compare.disabled).toBe(false);
     expect(ui.text()).not.toContain('the same column');
+  });
+});
+
+describe('checkpoint dialog: results table', () => {
+  it('names the cell of each checkpoint as measured or interpolated', async () => {
+    const mixed: CheckpointGrid = { ...GRID, coverage: new Uint8Array([2, 1, 0, 2]), z: new Float32Array([0, 1, NaN, 3]) };
+    const ui = open({
+      compare: (rows, tolerance, meaning) => {
+        const samples = sampleCheckpoints(mixed, { x: 0, y: 0, z: 0 }, rows, tolerance);
+        return { samples, summary: summariseCheckpoints(samples, tolerance, meaning), tolerance };
+      },
+    });
+    const a = deferred();
+    ui.choose('A.csv', a);
+    a.resolve(CSV_A + CSV_B.split('\n')[1] + '\n');
+    await flush();
+    ui.compare.fire('click');
+    expect(ui.table()).toEqual([
+      ['Line', 'ID', 'Usage', 'Status', 'Cell', 'Terrain − survey (m)'],
+      ['2', 'A1', 'independent', 'height', 'measured', '0.000'],
+      ['3', 'A2', 'independent', 'height', 'interpolated', '0.000'],
+      ['4', 'B1', 'independent', 'no height', '', ''],
+    ]);
   });
 });

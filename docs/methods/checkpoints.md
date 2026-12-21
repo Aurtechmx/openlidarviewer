@@ -48,6 +48,7 @@ Only checkpoints whose usage is `independent` enter the accuracy figures. A usag
 - **Eligible:** independent checkpoints inside the grid. A checkpoint over a cell with no height stays in this count and never enters a figure as zero.
 - **Within tolerance:** eligible checkpoints with |difference| at or under the tolerance, out of all eligible. The comparison allows |difference| the rounding of the sums that produced it, 4 · ε times the sum of the tolerance and the magnitudes of the terrain height, surveyed height, cell height and world origin height. 100.00 − 99.85 is within a 0.15 tolerance; 0.1501 is not.
 - **Accuracy:** RMSE, mean (with a 95 % interval), median, NMAD and the 95th percentile of |difference| over the eligible checkpoints with a height, computed by `src/validation/checkpointAccuracy.ts`. Figures need at least 20 checkpoints, pooled and per stratum. Repeated IDs, or a reference uncertainty that cannot be read, give no figure.
+- **Measured cells only:** when the pooled figure is reported and at least one of its checkpoints is on an interpolated cell, the dialog also shows the same figures over the checkpoints on measured cells, with the same minimum of 20, and the count of those checkpoints within the tolerance out of the checkpoints with a height on measured cells. With fewer than 20 it gives the count and no figure. It is not computed when the pooled figure is refused. Cells are interpolated where the scan has no ground returns, so checkpoints on measured cells are not a random share of the checkpoints, and the gap between the two figures is not a measure of interpolation error. This figure is not written to the results CSV; the `cell_height` and `eligible` columns give the rows it covers.
 - **Results CSV:** one row per checkpoint in file order; the columns are listed below. Save results CSV refuses once the terrain on screen has changed since the dialog opened, the same check Compare makes.
 
 ## Results CSV
@@ -70,4 +71,4 @@ Heights and differences are written to three decimals, or to one more decimal th
 ## Limitations
 
 - The figures describe this terrain at these checkpoints. They are not a survey accuracy class.
-- An interpolated cell's height comes from nearby measured cells, so its difference describes the interpolation as well as the ground.
+- An interpolated cell's height comes from nearby measured cells, so its difference describes the interpolation as well as the ground. The pooled figures include these checkpoints. Each row says which kind of cell it is, and the dialog also shows a figure over measured cells only when it has at least 20 checkpoints; that figure covers only those checkpoints.

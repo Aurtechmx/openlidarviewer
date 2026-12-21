@@ -5,7 +5,7 @@
 import { el } from './dom';
 import { openModal } from './Modal';
 import { CHECKPOINT_ROLES, guessCheckpointColumns, mapCheckpointRows, readCheckpointTable, type CheckpointMapping, type CheckpointRole, type CheckpointRow, type CheckpointTable } from '../validation/checkpointCsv';
-import type { CheckpointUsage, ReferenceUncertaintyMeaning, AccuracyStats } from '../validation/checkpointAccuracy';
+import type { CheckpointUsage, ReferenceUncertaintyMeaning, AccuracyStats, CheckpointRefusal } from '../validation/checkpointAccuracy';
 import { CHECKPOINT_MIN_SAMPLE, resultsCsvDecimals, type CheckpointSample, type CheckpointSummary } from '../validation/checkpointTerrain';
 
 /** One comparison as shown, with the tolerance it used. */
@@ -63,34 +63,66 @@ function statsLine(s: AccuracyStats, u: string): string {
   return `RMSE ${f(s.rmse)} ${u}, mean ${f(s.bias)} ${u}${ci}, median (nearest rank) ${f(s.medianResidual)} ${u}, NMAD ${f(s.nmad)} ${u}, 95th percentile of |difference| ${f(s.p95AbsResidual)} ${u} (nearest rank).${note}`;
 }
 
+/**
+ * The line for a refused figure. `lead` opens the line, `count` is the number
+ * of checkpoints the figure was computed over and `over` names them.
+ */
+function refusalLine(r: CheckpointRefusal, lead: string, count: number, over: string): string {
+  const ids = (r.offendingIds ?? []).slice(0, 5).join(', ');
+  switch (r.reason) {
+    case 'insufficient':
+      return `${lead}: ${n(count)} ${over}, fewer than ${CHECKPOINT_MIN_SAMPLE}.`;
+    case 'no-valid-residuals':
+      return `${lead}: there are no ${over}.`;
+    case 'duplicate-id':
+      return `${lead}: checkpoint IDs repeat (${ids}).`;
+    case 'leakage':
+      return `${lead}: an independent checkpoint ID is also listed as control, registration, parameter tuning or manual correction (${ids}).`;
+    case 'unknown-usage':
+      return `${lead}: a line with an independent checkpoint ID states a usage that cannot be read (${ids}).`;
+    case 'invalid-reference-sigma':
+      return `${lead}: a reference uncertainty cannot be read (${ids}).`;
+    case 'invalid-min-sample':
+      return `${lead}: the minimum number of checkpoints is not a whole number of 1 or more.`;
+    case 'invalid-ci-z':
+      return `${lead}: the width of the interval on the mean is not a number above zero.`;
+    case 'invalid-uncertainty-combination':
+      return `${lead}: the reference uncertainty and the differences give a combined uncertainty that cannot be used.`;
+  }
+}
+
 /** The result lines shown after a comparison. */
-export function checkpointSummaryLines(sum: CheckpointSummary, samples: readonly CheckpointSample[], tolerance: number | null, u: string): string[] {
+export function checkpointSummaryLines(sum: CheckpointSummary, tolerance: number | null, u: string): string[] {
   const lines = [
     `Checkpoints in the file: ${n(sum.total)}. Not read: ${n(sum.rejected)}. Outside the terrain: ${n(sum.outside)}. Not independent: ${n(sum.notIndependent)}.`,
     `Independent checkpoints on the terrain: ${n(sum.eligible)}. With a height: ${n(sum.returned)}. Over a cell with no height: ${n(sum.nodata)}.`,
   ];
-  const interpolated = samples.filter((s) => s.eligible && s.provenance === 'interpolated').length;
-  if (interpolated > 0) lines.push(`Of those with a height, ${n(interpolated)} ${interpolated === 1 ? 'is' : 'are'} on interpolated cells.`);
-  if (tolerance !== null && sum.withinTolerance !== null) lines.push(`Within ±${tolerance} ${u}: ${n(sum.withinTolerance)} of ${n(sum.eligible)}.`);
-  const a = sum.accuracy;
-  if (a.status === 'reported') {
-    lines.push(`Terrain minus survey over ${n(a.pooled.n)} checkpoints: ${statsLine(a.pooled, u)}`);
-    if (a.strata.length > 1 || (a.strata.length === 1 && a.strata[0]!.stratum !== 'unstratified')) {
-      for (const st of a.strata) {
-        lines.push(st.status === 'reported'
-          ? `${st.stratum} (${n(st.stats.n)}): ${statsLine(st.stats, u)}`
-          : `${st.stratum} (${n(st.stats.n)}): fewer than ${CHECKPOINT_MIN_SAMPLE} checkpoints, no figure.`);
-      }
-    }
-  } else if (a.reason === 'insufficient' || a.reason === 'no-valid-residuals') {
-    lines.push(`No accuracy figure: ${n(sum.returned)} independent checkpoints with a height, fewer than ${CHECKPOINT_MIN_SAMPLE}.`);
-  } else if (a.reason === 'duplicate-id') {
-    lines.push(`No accuracy figure: checkpoint IDs repeat (${(a.offendingIds ?? []).slice(0, 5).join(', ')}).`);
-  } else if (a.reason === 'invalid-reference-sigma') {
-    lines.push(`No accuracy figure: a reference uncertainty cannot be read (${(a.offendingIds ?? []).slice(0, 5).join(', ')}).`);
-  } else {
-    lines.push(`No accuracy figure: ${a.detail}`);
+  if (sum.interpolated > 0) lines.push(`Of those with a height, ${n(sum.interpolated)} ${sum.interpolated === 1 ? 'is' : 'are'} on interpolated cells.`);
+  if (tolerance !== null && sum.withinTolerance !== null) {
+    lines.push(`Within ±${tolerance} ${u}: ${n(sum.withinTolerance)} of the ${n(sum.eligible)} independent checkpoints on the terrain.`);
   }
+  const a = sum.accuracy;
+  if (a.status !== 'reported') {
+    lines.push(refusalLine(a, 'No accuracy figure', sum.returned, 'independent checkpoints with a height'));
+    return lines;
+  }
+  lines.push(`Terrain minus survey over ${n(a.pooled.n)} checkpoints: ${statsLine(a.pooled, u)}`);
+  if (a.strata.length > 1 || (a.strata.length === 1 && a.strata[0]!.stratum !== 'unstratified')) {
+    for (const st of a.strata) {
+      lines.push(st.status === 'reported'
+        ? `${st.stratum} (${n(st.stats.n)}): ${statsLine(st.stats, u)}`
+        : `${st.stratum} (${n(st.stats.n)}): fewer than ${CHECKPOINT_MIN_SAMPLE} checkpoints, no figure.`);
+    }
+  }
+  const m = sum.measuredOnly;
+  if (m === null) return lines;
+  lines.push(m.status === 'reported'
+    ? `Terrain minus survey over the ${n(m.pooled.n)} checkpoints on measured cells only: ${statsLine(m.pooled, u)}`
+    : refusalLine(m, 'No figure over measured cells only', sum.measured, 'independent checkpoints with a height on measured cells'));
+  if (tolerance !== null && sum.withinToleranceMeasured !== null) {
+    lines.push(`Within ±${tolerance} ${u} on measured cells: ${n(sum.withinToleranceMeasured)} of the ${n(sum.measured)} independent checkpoints with a height on measured cells.`);
+  }
+  lines.push('Cells are interpolated where the scan has no ground returns, so checkpoints on measured cells and on interpolated cells sit on different ground. The gap between the two figures is not a measure of interpolation error.');
   return lines;
 }
 
@@ -222,12 +254,13 @@ export function openCheckpointDialog(d: CheckpointDialogInput): void {
     try {
       const out = d.compare(rows, tol, meaning.value as ReferenceUncertaintyMeaning);
       const decimals = resultsCsvDecimals(tol);
-      results.replaceChildren(...checkpointSummaryLines(out.summary, out.samples, tol, d.unitLabel).map((t) => el('li', { text: t })));
+      results.replaceChildren(...checkpointSummaryLines(out.summary, tol, d.unitLabel).map((t) => el('li', { text: t })));
       const first = out.samples.slice(0, 500);
-      const head = el('tr', {}, ['Line', 'ID', 'Usage', 'Status', `Terrain − survey (${d.unitLabel})`].map((h) => el('th', { text: h })));
+      const head = el('tr', {}, ['Line', 'ID', 'Usage', 'Status', 'Cell', `Terrain − survey (${d.unitLabel})`].map((h) => el('th', { text: h })));
       const body = first.map((s) => el('tr', {}, [
         String(s.row.line), s.row.id, s.row.usage ?? `not read: ${s.row.usageText}`,
         s.status === 'rejected' ? `not read: ${s.row.problem ?? ''}` : statusText[s.status],
+        s.provenance ?? '',
         s.difference === null ? '' : s.difference.toFixed(decimals),
       ].map((v) => el('td', { text: v }))));
       tableBox.replaceChildren(el('table', {}, [el('thead', {}, [head]), el('tbody', {}, body)]),
