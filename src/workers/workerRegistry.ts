@@ -151,6 +151,12 @@ export const WORKER_REGISTRY: readonly WorkerDeclaration[] = [
     workerChunk: 'sunNormalsWorker',
     clientModule: 'src/render/sunShading/sunNormalsWorkerClient.ts',
   },
+  {
+    id: 'scanUnpack',
+    workerModule: 'src/io/scanUnpackWorker.ts',
+    workerChunk: 'scanUnpackWorker',
+    clientModule: 'src/io/scanUnpackWorkerClient.ts',
+  },
 ] as const;
 
 /** Escape a string for safe embedding inside a `RegExp`. */

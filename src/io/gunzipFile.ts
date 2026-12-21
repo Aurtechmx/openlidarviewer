@@ -5,15 +5,20 @@
  *
  * The gzip magic bytes (1f 8b) decide, not the name, and the first 512
  * decompressed bytes decide what is inside. The file is decompressed with the
- * browser's DecompressionStream. A LAS is held whole, so it is refused past
- * the whole-file limit. A tar is read in order as it decompresses and only
- * the scan it holds is kept (untarScan.ts); a tar that decompresses past the
- * whole-file limit is refused. A ZIP or any other file inside a gzip is
- * refused.
+ * browser's DecompressionStream. A LAS is held whole up to the whole-file
+ * limit. A tar is read in order as it decompresses and only the scan it holds
+ * is kept (untarScan.ts), with the whole tar under the same limit. Past the
+ * limit the scan is unpacked into browser storage when the caller passes
+ * `store` (scanStore.ts), and refused where that is not available. A ZIP or
+ * any other file inside a gzip is refused.
  */
 import { LoadError } from './loadErrors';
 import { MAX_WHOLE_FILE_BYTES } from './loadPlan';
 import { isGzipHead, isTarHead } from './gzipMagic';
+import { gzipSizeFloor, readGzipIsize } from './gzipSize';
+import { parseLasHeaderFields } from './lasHeader';
+import type { StoreScan } from './storedScans';
+import type { TarPart } from './tarRead';
 
 export { isGzipHead };
 
@@ -59,12 +64,46 @@ function headOf(parts: readonly Uint8Array[]): Uint8Array {
   return head;
 }
 
-function abortReason(signal: AbortSignal): unknown {
+/** What an aborted read rejects with. */
+export function abortReason(signal: AbortSignal): unknown {
   return signal.reason ?? new DOMException('Aborted', 'AbortError');
 }
 
-function damaged(cause: unknown): LoadError {
+/** The refusal for a gzip stream that does not decompress, is cut, or fails its own checks. */
+export function damagedGzip(cause: unknown): LoadError {
   return new LoadError('malformed-file', 'This gzip file is damaged and cannot be decompressed.', undefined, { cause, userFacing: true });
+}
+
+/** True for the refusal of a scan past the in-memory limit, which storage can take. */
+function isPastMemoryLimit(err: unknown): boolean {
+  return err instanceof LoadError && err.category === 'memory-constraint';
+}
+
+/**
+ * Read a scan in memory, or have `toStorage` unpack it when it is past the
+ * in-memory limit. The refusal stands when storage is not available.
+ */
+export async function inMemoryOrStored<T>(inMemory: () => Promise<T>, toStorage: (() => Promise<File | null>) | undefined): Promise<T | File> {
+  try {
+    return await inMemory();
+  } catch (err) {
+    if (!toStorage || !isPastMemoryLimit(err)) throw err;
+    const stored = await toStorage();
+    if (stored) return stored;
+    throw err;
+  }
+}
+
+/** The size the LAS header in `head` describes, or 0: a LAZ, or a header that does not parse. */
+function lasSizeFromHeader(head: Uint8Array): number {
+  // The compression bit of the point format marks a LAZ, whose size its header does not give.
+  if (head.byteLength < 105 || (head[104]! & 0xc0) !== 0) return 0;
+  try {
+    const h = parseLasHeaderFields(head.slice().buffer);
+    return h.offsetToPointData + h.pointCount * h.pointDataRecordLength;
+  } catch {
+    return 0;
+  }
 }
 
 /** The decompressed bytes of `file`, refused when the browser has no DecompressionStream. */
@@ -94,7 +133,7 @@ export async function gzipInner(file: File, opts: { signal?: AbortSignal } = {})
     }
   } catch (err) {
     if (opts.signal?.aborted ?? false) throw err;
-    throw damaged(err);
+    throw damagedGzip(err);
   } finally {
     reader.cancel().catch(() => {});
   }
@@ -125,21 +164,33 @@ export async function gunzipIfGzip(
  * The LAS or LAZ the gzip `file` holds, or 'tar' when it holds a tar, judged
  * from the first decompressed bytes in the same read: a LAS is decompressed
  * once, and the read stops at the first tar header for a tar. Refuses a gzip
- * that holds anything else, that is damaged, or whose LAS decompresses past
- * `maxBytes`.
+ * that holds anything else or that is damaged. A LAS that decompresses past
+ * `maxBytes` is unpacked by `store`, or refused without it.
  */
 export async function gunzipLasOrTar(
   file: File,
-  opts: { maxBytes?: number; signal?: AbortSignal } = {},
+  opts: { maxBytes?: number; signal?: AbortSignal; store?: StoreScan } = {},
 ): Promise<File | 'tar'> {
-  const maxBytes = opts.maxBytes ?? MAX_WHOLE_FILE_BYTES;
+  const { store } = opts;
+  return inMemoryOrStored(
+    () => readLasOrTar(file, opts.maxBytes ?? MAX_WHOLE_FILE_BYTES, opts.signal, store !== undefined),
+    store && (() => store({ kind: 'gzip-las', file, name: innerName(file.name) }, file.lastModified)),
+  );
+}
+
+/**
+ * The in-memory half of gunzipLasOrTar. `stopEarly` refuses a LAS as soon as
+ * its header and the gzip trailer put it past `maxBytes`, before its bytes are
+ * gathered.
+ */
+async function readLasOrTar(file: File, maxBytes: number, signal: AbortSignal | undefined, stopEarly: boolean): Promise<File | 'tar'> {
   const reader = decompressedReader(file);
   const parts: Uint8Array[] = [];
   let total = 0;
   let inner: 'las' | 'tar' | null = null;
   try {
     for (;;) {
-      if (opts.signal?.aborted) throw abortReason(opts.signal);
+      if (signal?.aborted) throw abortReason(signal);
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
@@ -148,6 +199,9 @@ export async function gunzipLasOrTar(
         inner = classify(headOf(parts));
         if (inner === null) throw new LoadError('unsupported-format', GZIP_NOT_LAS, undefined, { userFacing: true });
         if (inner === 'tar') break;
+        if (stopEarly && gzipSizeFloor(file.size, await readGzipIsize(file), lasSizeFromHeader(headOf(parts))) > maxBytes) {
+          throw new LoadError('memory-constraint', gzipTooLargeMessage(maxBytes, 'las'), undefined, { userFacing: true });
+        }
       }
       if (total > maxBytes) {
         const known = inner ?? classify(headOf(parts)) ?? 'las';
@@ -161,8 +215,8 @@ export async function gunzipLasOrTar(
     }
   } catch (err) {
     reader.cancel().catch(() => {});
-    if (err instanceof LoadError || (opts.signal?.aborted ?? false)) throw err;
-    throw damaged(err);
+    if (err instanceof LoadError || (signal?.aborted ?? false)) throw err;
+    throw damagedGzip(err);
   }
   if (inner === 'tar') {
     reader.cancel().catch(() => {});
@@ -180,7 +234,8 @@ export async function gunzipLasOrTar(
  * tarRead.ts reads). Only the bytes the caller takes are kept; read and
  * stepped-over bytes are dropped. Refuses a damaged gzip, and a tar that
  * decompresses past `maxBytes`. `signal` is checked before each decompressed
- * chunk; an aborted read rejects with the signal's reason.
+ * chunk; an aborted read rejects with the signal's reason. `reader` replaces
+ * the decompressed stream, for a caller with checks of its own.
  */
 export class GzipTarStream {
   private readonly reader: ReadableStreamDefaultReader<Uint8Array>;
@@ -191,10 +246,10 @@ export class GzipTarStream {
   private readonly maxBytes: number;
   private readonly signal: AbortSignal | undefined;
 
-  constructor(file: File, maxBytes: number = MAX_WHOLE_FILE_BYTES, signal?: AbortSignal) {
+  constructor(file: File, maxBytes: number = MAX_WHOLE_FILE_BYTES, signal?: AbortSignal, reader?: ReadableStreamDefaultReader<Uint8Array>) {
     this.maxBytes = maxBytes;
     this.signal = signal;
-    this.reader = decompressedReader(file);
+    this.reader = reader ?? decompressedReader(file);
   }
 
   /** True when there are unread bytes, false at the end of the stream. */
@@ -206,8 +261,8 @@ export class GzipTarStream {
       try {
         next = await this.reader.read();
       } catch (err) {
-        if (this.signal?.aborted ?? false) throw err;
-        throw damaged(err);
+        if (err instanceof LoadError || (this.signal?.aborted ?? false)) throw err;
+        throw damagedGzip(err);
       }
       if (next.done) {
         this.ended = true;
@@ -223,12 +278,13 @@ export class GzipTarStream {
   }
 
   /** Consume up to `n` bytes, handing each piece to `use` when given. Returns the count consumed. */
-  private async consume(n: number, use?: (part: Uint8Array) => void): Promise<number> {
+  private async consume(n: number, use?: TarPart): Promise<number> {
     let got = 0;
     while (got < n && await this.fill()) {
       const k = Math.min(n - got, this.chunk.byteLength);
-      use?.(this.chunk.subarray(0, k));
+      const part = this.chunk.subarray(0, k);
       this.chunk = this.chunk.subarray(k);
+      await use?.(part);
       got += k;
     }
     return got;
@@ -236,7 +292,7 @@ export class GzipTarStream {
 
   async read(n: number): Promise<Uint8Array> {
     const parts: Uint8Array[] = [];
-    const got = await this.consume(n, (p) => parts.push(p));
+    const got = await this.consume(n, (p) => void parts.push(p));
     const out = new Uint8Array(got);
     let at = 0;
     for (const p of parts) {
@@ -250,10 +306,8 @@ export class GzipTarStream {
     return this.consume(n);
   }
 
-  async take(n: number): Promise<Uint8Array[]> {
-    const parts: Uint8Array[] = [];
-    await this.consume(n, (p) => parts.push(p));
-    return parts;
+  pour(n: number, use: TarPart): Promise<number> {
+    return this.consume(n, use);
   }
 
   /** Read to the end of the gzip stream, so a damaged end or a tar past the limit is refused. */

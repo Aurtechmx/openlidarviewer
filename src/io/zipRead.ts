@@ -355,6 +355,12 @@ export async function zipEntryBlob(blob: Blob, entry: ZipDirEntry): Promise<Blob
   return blob.slice(start, start + entry.size);
 }
 
+/** A deflated entry's packed bytes as a slice of the archive, for a caller that inflates and checks them itself. */
+export async function zipPackedBlob(blob: Blob, entry: ZipDirEntry): Promise<Blob> {
+  const start = await dataStart(blob, entry);
+  return blob.slice(start, start + entry.compressedSize);
+}
+
 /** An entry's unpacked bytes, checked against its declared size and CRC-32. */
 export async function readZipEntry(
   blob: Blob,

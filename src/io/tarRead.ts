@@ -69,6 +69,9 @@ export interface TarEntry {
   readonly dataOffset: number;
 }
 
+/** Receives an entry's bytes, one part at a time and in order. */
+export type TarPart = (part: Uint8Array) => void | Promise<void>;
+
 /**
  * Archive bytes read in order from the start. Each call returns fewer bytes
  * than asked only at the end of the archive.
@@ -78,8 +81,8 @@ export interface TarByteSource {
   read(n: number): Promise<Uint8Array>;
   /** Steps over the next `n` bytes and returns how many there were. */
   skip(n: number): Promise<number>;
-  /** The next `n` bytes as parts, for an entry the caller keeps. */
-  take(n: number): Promise<Uint8Array[]>;
+  /** Hands the next `n` bytes to `use` in parts, for an entry the caller keeps, and returns how many there were. */
+  pour(n: number, use: TarPart): Promise<number>;
 }
 
 /** A Blob read as a TarByteSource; `skip` reads nothing. */
@@ -100,7 +103,11 @@ function blobSource(blob: Blob): TarByteSource {
       const [start, end] = step(n);
       return end - start;
     },
-    take: async (n) => [await read(n)],
+    pour: async (n, use) => {
+      const part = await read(n);
+      await use(part);
+      return part.byteLength;
+    },
   };
 }
 
@@ -345,12 +352,13 @@ export interface TarStreamRead {
 /**
  * Read and check every header in an archive read in order from `source`, with
  * the checks readTarEntries makes. `keep` is asked once for each file entry
- * after its header is checked; the bytes of an entry it accepts are returned
- * in `kept`, and the bytes of every other entry are stepped over.
+ * after its header is checked. The bytes of an entry it accepts with `true` are
+ * returned in `kept`; a function it returns receives them as they are read, and
+ * nothing is held. The bytes of every other entry are stepped over.
  */
 export async function readTarStream(
   source: TarByteSource,
-  opts: { limits?: TarReadLimits; signal?: AbortSignal; keep?: (entry: TarEntry) => boolean } = {},
+  opts: { limits?: TarReadLimits; signal?: AbortSignal; keep?: (entry: TarEntry) => boolean | TarPart } = {},
 ): Promise<TarStreamRead> {
   return walkTar(source, opts.limits ?? DEFAULT_TAR_READ_LIMITS, opts.signal, opts.keep);
 }
@@ -359,7 +367,7 @@ async function walkTar(
   source: TarByteSource,
   limits: TarReadLimits,
   signal?: AbortSignal,
-  keep?: (entry: TarEntry) => boolean,
+  keep?: (entry: TarEntry) => boolean | TarPart,
 ): Promise<TarStreamRead> {
   const entries: TarEntry[] = [];
   const kept = new Map<TarEntry, Uint8Array[]>();
@@ -478,9 +486,12 @@ async function walkTar(
       if (entries.length >= limits.maxEntries) throw new TarReadError('limit', `The tar archive holds more than ${limits.maxEntries} entries.`);
       const entry: TarEntry = { name, kind, size, dataOffset };
       let got: number;
-      if (kind === 'file' && keep?.(entry)) {
-        const parts = await source.take(size);
-        got = parts.reduce((n, p) => n + p.byteLength, 0);
+      const wanted = kind === 'file' && (keep?.(entry) ?? false);
+      if (typeof wanted === 'function') {
+        got = await source.pour(size, wanted);
+      } else if (wanted) {
+        const parts: Uint8Array[] = [];
+        got = await source.pour(size, (part) => void parts.push(part));
         kept.set(entry, parts);
       } else {
         got = await source.skip(size);

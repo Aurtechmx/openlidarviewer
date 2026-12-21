@@ -53,7 +53,8 @@ import {
   type OpfsDirHandle,
 } from './opfsSpillStore';
 import { CACHE_MAP_FILE } from './oocCacheMap';
-import { removeStoreIfIdle, type LockManagerLike } from './oocStoreLiveness';
+import { removeStoreIfIdle, resolveLockManager, type LockManagerLike } from './oocStoreLiveness';
+import { STORED_SCAN_PREFIX } from '../storedScans';
 
 /** The prefix every out-of-core temp store name carries. */
 export const OOC_STORE_PREFIX = 'ooc-';
@@ -254,7 +255,8 @@ export async function sweepPromotedOrphans(
 }
 
 /**
- * Resolve the OPFS root and sweep, for a one-line startup call site.
+ * Resolve the OPFS root and sweep abandoned index builds and unpacked scans,
+ * for a one-line startup call site.
  *
  * A platform without OPFS has nothing to sweep and resolves to an empty list.
  * The caller passes the same live-owned set the application tracks so an in-use
@@ -263,16 +265,34 @@ export async function sweepPromotedOrphans(
  * stays pure and testable without a navigator.
  */
 export async function runStartupOocJanitor(
-  options: OocJanitorOptions & { getOpfsRoot?: () => Promise<OpfsDirHandle | null> } = {},
+  options: OocJanitorOptions & { getOpfsRoot?: () => Promise<OpfsDirHandle | null>; locks?: LockManagerLike | null } = {},
 ): Promise<string[]> {
-  const getOpfsRoot = options.getOpfsRoot ?? defaultGetOpfsRoot;
+  const getOpfsRoot = options.getOpfsRoot ?? opfsRoot;
   const root = await getOpfsRoot();
   if (root === null) return [];
-  return sweepAbandonedOocStores(root, options);
+  const removed = await sweepAbandonedOocStores(root, options);
+  return [...removed, ...(await sweepStoredScans(root, options.locks !== undefined ? options.locks : resolveLockManager()))];
+}
+
+/**
+ * Delete the unpacked scans (scanStore.ts) no tab has open, and return their
+ * names. A tab holds a lock on its own from before the directory exists until
+ * after it is deleted, and a crash releases the lock, so an unlocked directory
+ * belongs to nobody. Without a lock manager nothing is deleted.
+ */
+export async function sweepStoredScans(root: OpfsDirHandle, locks: LockManagerLike | null): Promise<string[]> {
+  if (!locks) return [];
+  const names: string[] = [];
+  for await (const name of root.keys()) if (name.startsWith(STORED_SCAN_PREFIX)) names.push(name);
+  const removed: string[] = [];
+  for (const name of names) {
+    if (await removeStoreIfIdle(locks, name, (n) => removeOpfsStore(root, n))) removed.push(name);
+  }
+  return removed;
 }
 
 /** The live OPFS root, or null where the platform has no OPFS. */
-async function defaultGetOpfsRoot(): Promise<OpfsDirHandle | null> {
+export async function opfsRoot(): Promise<OpfsDirHandle | null> {
   if (typeof navigator === 'undefined' || typeof navigator.storage?.getDirectory !== 'function') {
     return null;
   }

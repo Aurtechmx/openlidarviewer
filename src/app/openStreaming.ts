@@ -676,6 +676,8 @@ export async function openStreamingCopc(
   // live thrash / scheduler-histogram readout in the overlay) is set. Off by
   // default — no overhead in normal sessions. The diagnostics chunk loads
   // lazily on first need; cached afterwards.
+  // Read before the wrapper below, which does not carry the file.
+  const localFile = (range as { readonly file?: File }).file;
   if (deps.benchmark || deps.debug) {
     const d = await deps.loadDiagnostics();
     deps.setStreamingBenchmark(new d.StreamingBenchmark());
@@ -699,7 +701,6 @@ export async function openStreamingCopc(
     bindRemoteSource(cloud, range.id());
     rememberStrongEtag(cloud, (range as { strongEtag?(): string | null }).strongEtag?.() ?? null);
   }
-  const localFile = (range as { readonly file?: File }).file;
   // A local file (never a remote URL) gets its whole-file SHA-256, so a CRS
   // correction saved for it is stored under, and restored from, those bytes.
   if (localFile) { rememberCloudFile(cloud, localFile); prefetchDigestWhenIdle(cloud); }

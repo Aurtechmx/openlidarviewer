@@ -37,6 +37,10 @@ import type { ChunkDecoder, DecodedChunk } from '../../io/copc/copcChunkDecode';
 import { renderLocalPositions } from '../../model/pointFrames';
 import { loadStreamingRenderer, loadStreamingScheduler } from '../../lazyChunks';
 import { readDevFlags } from '../../perf/devFlags';
+import { holdCloudStorage, releaseCloudStorage } from '../../io/storedScans';
+
+/** The Viewer lets go of a removed static layer's storage through here too. */
+export { releaseCloudStorage };
 
 /**
  * `navigator.deviceMemory` in GiB, or undefined when the browser does not
@@ -263,6 +267,8 @@ export async function buildStreamingSession(
       firstAdmissionMaxPoints: firstAdmissionMaxPoints(isMobile, deviceMemoryGiB()),
     },
   );
+  // A scan unpacked into browser storage stays there while the session reads it.
+  holdCloudStorage(cloud);
   return { cloud, scheduler, renderer, decoder, benchmark, commit };
 }
 
@@ -275,11 +281,13 @@ export async function buildStreamingSession(
  *
  * A tileset layer's decoder holds the layer's Draco worker, which is closed
  * here. The COPC and EPT decode workers serve every scan of the page session
- * and are left running.
+ * and are left running. The storage of an unpacked scan is let go once the
+ * source has closed.
  */
 export function disposeStreamingSession(session: StreamingSession): void {
   session.scheduler.stop();
   session.renderer.dispose();
   if (session.decoder instanceof PntsChunkDecoder) session.decoder.dispose();
-  void session.cloud.close?.().catch(() => {});
+  const { cloud } = session;
+  void Promise.resolve(cloud.close?.().catch(() => {})).then(() => releaseCloudStorage(cloud));
 }

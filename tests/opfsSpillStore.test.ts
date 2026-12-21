@@ -79,6 +79,13 @@ describe('OPFS spill store', () => {
     expect(await readOpfsText(dir, 'manifest.json')).toBe('{"ok":true}');
   });
 
+  it('writes and replaces a text file where there are only sync access handles', async () => {
+    const dir = fakeOpfsDir({ syncAccess: true, noWritable: true });
+    await writeOpfsText(dir, 'manifest.json', '{"ok":true,"long":1}');
+    await writeOpfsText(dir, 'manifest.json', '{"ok":true}');
+    expect(await readOpfsText(dir, 'manifest.json')).toBe('{"ok":true}');
+  });
+
   it.each([
     ['with sync access handles', { syncAccess: true }],
     ['with only a writable stream', {}],

@@ -30,6 +30,7 @@ export { clearPendingSessionRestore, heldSessionClassChanges, heldSessionWork, s
 // The shell binds held work to the recovery journal and to a streamed open through this.
 export { heldWorkRecovery } from './heldWorkRecoveryDeps';
 import { rememberCloudFile } from '../io/sourceFiles';
+import { holdCloudStorage, holdStoredScan, releaseStoredScan, type StoreScan } from '../io/storedScans';
 export { sourceDigestReady } from '../io/sourceFiles';
 import { detectCopc } from '../io/copc/copcDetect';
 import { formatProgress, loadStageLabel, LOAD_STAGES } from '../io/loadProgress';
@@ -69,7 +70,7 @@ import type { LayerIdentityService } from './layerIdentityService';
 import type { InspectorCardRefreshers } from './inspectorCardRefreshers';
 import type { CrsCoordinator } from './crsCoordinator';
 import type { ViewBookmarksService } from './viewBookmarks';
-import { loadPreviewCloud, loadLoadDiagnostics, loadGunzipFile, loadUnzipScan, loadUntarScan } from '../lazyChunks';
+import { loadPreviewCloud, loadLoadDiagnostics, loadGunzipFile, loadScanStore, loadUnzipScan, loadUntarScan } from '../lazyChunks';
 import { prefetchDigestWhenIdle } from './sourceDigestPrefetch';
 import type { PreviewCloudHandle, PreviewCloudViewer } from './previewCloud';
 import type { PreviewChunk } from '../io/loadLas';
@@ -317,6 +318,8 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
     return;
   }
   const controller = new AbortController();
+  // A reload can open a stored file again while its old layer is closed.
+  holdStoredScan(file, controller);
   // A reload at higher density hands this open a raised budget; any other open uses the device's.
   const reloadBudget = takeReloadBudget(file);
   const renderBudget = reloadBudget ?? deps.renderBudget;
@@ -360,13 +363,27 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
     const droppedName = file.name;
     // Set once a scan is taken out of an archive, so an archive inside it is not opened.
     let fromArchive = false;
+    // An archive past the in-memory limit unpacks into browser storage and opens
+    // from there (scanStore.ts). This open holds the stored file until it ends;
+    // the layer or stream it became holds it from then on.
+    const store: StoreScan = async (request, lastModified) => {
+      const text = `Unpacking ${request.kind === 'gzip-tar' ? droppedName : request.name} into browser storage…`;
+      const { signal } = controller;
+      const show = (fraction?: number): void => {
+        if (signal.aborted) return;
+        if (deps.dropZone.setStageProgress) deps.dropZone.setStageProgress(text, fraction, { op, stage: 'unpacking' });
+        else deps.dropZone.setProgress(text, fraction);
+      };
+      show();
+      return (await loadScanStore()).storeArchivedScan(request, { signal, onProgress: show, holder: controller, lastModified });
+    };
     // A .las.gz opens as the LAS it holds (gunzipFile.ts), read from its own head.
     // A .tar.gz opens as the one scan its tar holds (untarScan.ts), read as it
     // decompresses so only the scan is kept, with the .tar.gz name as its source.
     if (isGzipHead(headSlice)) {
-      const inner = await (await loadGunzipFile()).gunzipLasOrTar(file, { signal: controller.signal });
+      const inner = await (await loadGunzipFile()).gunzipLasOrTar(file, { signal: controller.signal, store });
       if (inner === 'tar') {
-        file = await (await loadUntarScan()).scanFromTarGz(file, { archiveName: droppedName, signal: controller.signal });
+        file = await (await loadUntarScan()).scanFromTarGz(file, { archiveName: droppedName, signal: controller.signal, store });
         fromArchive = true;
       } else {
         file = inner;
@@ -374,7 +391,7 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
     } else if (isZipScanCandidate(file.name, headSlice)) {
       // A .zip opens as the one scan it holds (unzipScan.ts), under the inner name.
-      file = await (await loadUnzipScan()).scanFromZip(file);
+      file = await (await loadUnzipScan()).scanFromZip(file, { store });
       headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
       fromArchive = true;
     }
@@ -543,6 +560,7 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
       else if (!deps.getViewer().hasStreamingCloud) deps.abandonStreamingOpen?.();
     }
   } finally {
+    releaseStoredScan(file, controller);
     deps.setLoading(false);
   }
 }
@@ -754,7 +772,7 @@ export async function attachStaticCloud(
   deps.inspector.setCoverageAvailable(false);
   // Retain the source file + whether the display cloud was reduced, so the
   // Export panel can offer a full-resolution re-decode.
-  if (source.file) { deps.rememberSourceFile(id, source.file); rememberCloudFile(result.cloud, source.file, sourcePositions(result.cloud)); prefetchDigestWhenIdle(result.cloud); }
+  if (source.file) { deps.rememberSourceFile(id, source.file); rememberCloudFile(result.cloud, source.file, sourcePositions(result.cloud)); holdCloudStorage(result.cloud); prefetchDigestWhenIdle(result.cloud); }
   deps.rememberReduced(id, result.downsampled);
   // Local-first counter — categorical source format only; never the file name.
   try { recordUsage('scan-open', result.cloud.sourceFormat); }

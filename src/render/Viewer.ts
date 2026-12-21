@@ -227,7 +227,7 @@ import type { StreamingBenchmark } from './streaming/streamingBenchmark';
 // view-bound camera/nav/EDL setup. See `docs/architecture/architecture-map.md`.
 import {
   buildStreamingSession,
-  disposeStreamingSession,
+  disposeStreamingSession, releaseCloudStorage,
   type StreamingSession,
   type StreamingHost,
 } from './streaming/streamingAttach';
@@ -1719,7 +1719,7 @@ export class Viewer {
     this._scene.remove(entry.mesh);
     entry.mesh.geometry.dispose();
     entry.material.dispose();
-    this._clouds.delete(id);
+    this._clouds.delete(id); releaseCloudStorage(entry.cloud);
     this._organized.forget(id);
     // Drop the per-cloud undo / highlight snapshots too — without this the
     // maps retain full-size buffers for every cloud ever removed (leak).
