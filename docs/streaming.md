@@ -84,6 +84,20 @@ pick; COPC, EPT and 3D Tiles alike) checks the URL before any request:
   *Remote-host requirements* below.
 - An EPT URL must end in `/ept.json` and a 3D Tiles URL in `/tileset.json`.
 
+## What a saved file keeps of a remote URL
+
+The stream reads the URL as it was entered, query string included. A saved
+session, its data credits and a review package keep the address without the
+user name, password, fragment and query string, so a key or token in the
+query (`?key=`, `?token=`, `?sig=`) is not written to the file. An address
+the built-in catalog lists keeps its query, without the parameters that carry
+a key, token, signature or password.
+
+A session restores over a remote scan without asking when the address
+without its query, the fingerprint of the header and root hierarchy page, and
+the server's strong ETag match the session. For a scan whose URL needs a key,
+open the URL with its key again, then import the session.
+
 ## Remote-host requirements
 
 - A remote host must be range- and CORS-capable. Streaming a COPC file

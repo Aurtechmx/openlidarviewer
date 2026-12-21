@@ -14,7 +14,7 @@
  * imports, `Measurement` / `Annotation` and friends, are themselves pure.)
  */
 
-import { canonicalSource } from '../model/sourceCredit';
+import { storedSourceAddress } from './catalog/curatedLocations';
 import { parseSessionCredits, type SessionSourceCredit } from './sessionCredits';
 import type {
   Measurement,
@@ -224,7 +224,10 @@ export interface SessionScanSummary {
   sha256?: string;
   /** Versioned fingerprint of sampled source bytes, distinct from a whole-file SHA-256. */
   contentFingerprint?: string;
-  /** A remote stream's address without its signature. */
+  /**
+   * A remote stream's address as `storedSourceAddress` keeps it: without
+   * credentials, and without the query unless a catalogue lists the address.
+   */
   sourceAddress?: string;
   /** The strong ETag the remote stream was served with. */
   strongEtag?: string;
@@ -2489,7 +2492,7 @@ function parseScanSummary(v: unknown): SessionScanSummary | null {
   const contentFingerprint = sessionContentFingerprint(v.contentFingerprint);
   if (contentFingerprint) out.contentFingerprint = contentFingerprint;
   if (typeof v.sourceAddress === 'string' && /^https?:\/\//i.test(v.sourceAddress) && v.sourceAddress.length <= 2048) {
-    out.sourceAddress = canonicalSource(v.sourceAddress);
+    out.sourceAddress = storedSourceAddress(v.sourceAddress);
   }
   if (typeof v.strongEtag === 'string' && v.strongEtag.length > 0 && v.strongEtag.length <= 256 && !/^W\//i.test(v.strongEtag)) {
     out.strongEtag = v.strongEtag;

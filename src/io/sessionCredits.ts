@@ -2,19 +2,20 @@
  * sessionCredits.ts: the source credits a saved project holds, and putting them
  * back on the layers they belong to.
  *
- * A credit returns to a layer only by source: the same address without its
- * signature, or the same content fingerprint. A name is never enough, so a
- * local file that shares a tile's name gets none. A project with no credit list
- * leaves each layer the credit its own address gives. An imported project's
+ * A credit returns to a layer only by source: the same stored address (see
+ * `storedSourceAddress`), or the same content fingerprint. A name is never
+ * enough, so a local file that shares a tile's name gets none. A project with
+ * no credit list leaves each layer the credit its own address gives. An imported project's
  * credits are kept for the rest of the app session, so a matching scan opened
  * after the import gets them too.
  */
-import { bindSource, canonicalSource, creditLine, parseSourceCredit, sourceAddressOf, sourceCreditsOf, type SourceCredit } from '../model/sourceCredit';
+import { bindSource, creditLine, parseSourceCredit, sourceAddressOf, sourceCreditsOf, type SourceCredit } from '../model/sourceCredit';
+import { isCuratedSource, storedSourceAddress } from './catalog/curatedLocations';
 
 export interface SessionSourceCredit {
   /** For a reader of the file. Never used to match. */
   readonly layerName: string;
-  /** The layer's address without its signature, when it was opened from one. */
+  /** The layer's stored address, when it was opened from one. */
   readonly address?: string;
   readonly contentFingerprint?: string;
   readonly credits: readonly SourceCredit[];
@@ -57,12 +58,12 @@ export function parseSessionCredits(raw: unknown): SessionSourceCredit[] {
     if (typeof r !== 'object' || r === null) return [];
     const e = r as Record<string, unknown>;
     const credits = Array.isArray(e.credits)
-      ? e.credits.slice(0, MAX_CREDITS).map(parseSourceCredit).filter((c): c is SourceCredit => c !== null)
+      ? e.credits.slice(0, MAX_CREDITS).map((c: unknown) => parseSourceCredit(c, isCuratedSource)).filter((c): c is SourceCredit => c !== null)
       : [];
     if (credits.length === 0) return [];
     const str = (v: unknown): string | null => (typeof v === 'string' && v !== '' ? v.slice(0, 2048) : null);
     const address = str(e.address), print = str(e.contentFingerprint);
-    return [{ layerName: str(e.layerName) ?? '', ...(address ? { address: canonicalSource(address) } : {}), ...(print ? { contentFingerprint: print } : {}), credits }];
+    return [{ layerName: str(e.layerName) ?? '', ...(address ? { address: storedSourceAddress(address) } : {}), ...(print ? { contentFingerprint: print } : {}), credits }];
   });
 }
 
@@ -83,7 +84,7 @@ export function restoreSessionCredits(saved: readonly SessionSourceCredit[] | un
         const m = match.credits.find((x) => x.source === c.source);
         return m && c.period === null ? { ...c, period: m.period } : c;
       });
-    if (credits.map(creditLine).join() !== own.map(creditLine).join()) bindSource(layer, address, credits);
+    if (credits.map(creditLine).join() !== own.map(creditLine).join()) bindSource(layer, address, credits, true);
   }
 }
 

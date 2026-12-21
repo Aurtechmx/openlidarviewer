@@ -3,16 +3,17 @@
  * whole file cannot be hashed, and whether a saved record and an open stream
  * name the same object.
  *
- * Sameness needs all three: the same address without its signature, the same
- * fingerprint of the header, VLRs and root hierarchy page (which also covers
- * the file size), and the same strong ETag from the server. A weak or missing
+ * Sameness needs all three: the same stored address (no credentials, and no
+ * query unless a catalogue lists the address), the same fingerprint of the
+ * header, VLRs and root hierarchy page (which also covers the file size), and
+ * the same strong ETag from the server. A weak or missing
  * ETag is not enough, since the point data are never read whole.
  *
  * Pure apart from a WeakMap keyed on the open stream.
  */
 
 export interface RemoteIdentity {
-  /** Address without credentials or signature. */
+  /** Stored address, as `storedSourceAddress` keeps it. */
   readonly address: string;
   /** Fingerprint of the head and root hierarchy page, as `sourceDigest`. */
   readonly headFingerprint: string;

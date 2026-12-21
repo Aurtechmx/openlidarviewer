@@ -16,7 +16,7 @@ export interface SourceCredit {
   readonly tile: string | null;
   /** Acquisition date, year or period; null when not stated. */
   readonly period: string | null;
-  /** Address without credentials or signature, see {@link canonicalSource}. */
+  /** Address without credentials, see {@link canonicalSource}. */
   readonly source: string;
   readonly terms: string;
   readonly termsUrl: string | null;
@@ -31,9 +31,12 @@ interface LayerSource {
 const bound = new WeakMap<object, LayerSource>();
 const NONE: readonly SourceCredit[] = [];
 
-/** Record the address a layer was opened from and the credit it carries. */
-export function bindSource(layer: object, address: string | null, credits: readonly SourceCredit[]): void {
-  bound.set(layer, { address: address === null ? null : canonicalSource(address), credits });
+/**
+ * Record the address a layer was opened from and the credit it carries. The
+ * address keeps its query only with `keepQuery`, see {@link canonicalSource}.
+ */
+export function bindSource(layer: object, address: string | null, credits: readonly SourceCredit[], keepQuery = false): void {
+  bound.set(layer, { address: address === null ? null : canonicalSource(address, keepQuery), credits });
 }
 
 /** Give a layer made from another its source. */
@@ -51,20 +54,30 @@ export function sourceAddressOf(layer: object): string | null {
   return bound.get(layer)?.address ?? null;
 }
 
-/** Query parameters that grant access and change between requests. The rest identify what is addressed. */
-const TRANSIENT = /^(x-amz-.*|x-goog-.*|awsaccesskeyid|googleaccessid|signature|expires|policy|key-pair-id|token|access_token|sas|sig|se|sp|sv|sr|st|spr|sip|skoid|sktid|skt|ske|sks|skv|sdd|ss|srt|api_?key|subscription-key)$/i;
+/** Parameters that grant access or sign a request. The rest identify what is addressed. */
+const CREDENTIAL = /^(x-amz-.*|x-goog-.*|awsaccesskeyid|googleaccessid|signature|expires|policy|key-pair-id|token|access[-_]?token|id[-_]?token|refresh[-_]?token|sas|sig|skoid|sktid|api[-_]?key|subscription-key|key|auth|authorization|jwt|session|session[-_]?id|code|client[-_]?secret|secret|password|passwd|pwd)$/i;
+/** Azure SAS fields that are part of a signature only beside `sig`. */
+const SAS_FIELD = /^(se|sp|sv|sr|st|spr|sip|skt|ske|sks|skv|sdd|ss|srt)$/i;
 
-/** An address with its credentials, signature and fragment removed, for comparing and keeping. */
-export function canonicalSource(address: string): string {
+/**
+ * An address without credentials and fragment, for comparing and keeping.
+ * The query is dropped whole: a user-entered address can carry a credential
+ * under any name. With `keepQuery`, for an address a catalogue lists, the
+ * query stays without the parameters that grant access or sign the request.
+ */
+export function canonicalSource(address: string, keepQuery = false): string {
   let u: URL;
   try { u = new URL(address); } catch { return address; }
   u.username = '';
   u.password = '';
   u.hash = '';
-  // Azure's two-letter names are only a signature together with `sig`.
+  if (!keepQuery) {
+    u.search = '';
+    return u.toString();
+  }
   const azure = u.searchParams.has('sig');
   for (const k of [...u.searchParams.keys()]) {
-    if (TRANSIENT.test(k) && (k.length > 3 || azure || /^(sig|sas)$/i.test(k))) u.searchParams.delete(k);
+    if (CREDENTIAL.test(k) || (azure && SAS_FIELD.test(k))) u.searchParams.delete(k);
   }
   return u.toString();
 }
@@ -159,14 +172,14 @@ function webUrl(v: unknown): string | null {
   try { return t && /^https?:$/.test(new URL(t).protocol) ? t : null; } catch { return null; }
 }
 
-/** A credit read back from a file, or null when it is not one. */
-export function parseSourceCredit(raw: unknown): SourceCredit | null {
+/** A credit read back from a file, or null when it is not one. `keepQuery` says which source addresses keep their query. */
+export function parseSourceCredit(raw: unknown, keepQuery: (address: string) => boolean = () => false): SourceCredit | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
   const requiredCredit = text(r.requiredCredit), survey = text(r.survey), source = webUrl(r.source), terms = text(r.terms);
   if (!requiredCredit || !survey || !source || !terms) return null;
   return {
-    requiredCredit, survey, terms, source: canonicalSource(source),
+    requiredCredit, survey, terms, source: canonicalSource(source, keepQuery(source)),
     provider: text(r.provider) ?? requiredCredit, tile: text(r.tile), period: text(r.period), termsUrl: webUrl(r.termsUrl),
   };
 }
