@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page, type Worker } from '@playwright/test';
 import { dropBytes } from './geomFixtures';
 import { closeScanFromDock } from './helpers';
 
@@ -62,10 +62,11 @@ test('a PNTS tile whose Draco header disagrees with POINTS_LENGTH is refused', a
 });
 
 /**
- * Serve a one-tile tileset whose tile is the Draco fixture. The host is a
- * public name, as in tilesetOpen.spec.ts, and nothing leaves the route handler.
+ * Serve a tileset whose tile is the Draco fixture. The host is a public name,
+ * as in tilesetOpen.spec.ts, and nothing leaves the route handler. With `child`
+ * the root has one child tile, served once `child` resolves.
  */
-async function serveDracoTileset(page: Page): Promise<string> {
+async function serveDracoTileset(page: Page, child?: Promise<void>): Promise<string> {
   const base = 'https://tiles.example.com/draco';
   const files = new Map<string, { contentType: string; body: Uint8Array }>([
     [`${base}/tileset.json`, {
@@ -79,12 +80,23 @@ async function serveDracoTileset(page: Page): Promise<string> {
           geometricError: 1,
           refine: 'ADD',
           content: { uri: 'root.pnts' },
+          ...(child
+            ? {
+                children: [{
+                  boundingVolume: { box: [1.75, 1.75, 0.16, 2, 0, 0, 0, 2, 0, 0, 0, 0.5] },
+                  geometricError: 0,
+                  content: { uri: 'child.pnts' },
+                }],
+              }
+            : {}),
         },
       })),
     }],
     [`${base}/root.pnts`, { contentType: 'application/octet-stream', body: fixture() }],
+    [`${base}/child.pnts`, { contentType: 'application/octet-stream', body: fixture() }],
   ]);
-  await page.route('**://tiles.example.com/**', (route) => {
+  await page.route('**://tiles.example.com/**', async (route) => {
+    if (route.request().url().endsWith('/child.pnts')) await child;
     const file = files.get(route.request().url());
     if (!file) return route.fulfill({ status: 404, body: 'not found' });
     return route.fulfill({
@@ -134,4 +146,36 @@ test('a streamed Draco tile decodes in a worker, and the worker closes with the 
   // Closing the scan closes the layer's worker.
   await closeScanFromDock(page);
   await expect.poll(() => closed.filter(dracoWorker).length, { timeout: 15_000 }).toBe(1);
+});
+
+test('a Draco worker that dies is replaced, and the next tile decodes in the new one', async ({ page }) => {
+  test.setTimeout(90_000);
+  let serveChild = (): void => {};
+  const entry = await serveDracoTileset(page, new Promise((resolve) => (serveChild = resolve)));
+  const workers: Worker[] = [];
+  page.on('worker', (w) => { if (/pntsDracoWorker(?!Client)/.test(w.url())) workers.push(w); });
+  await page.addInitScript(() => performance.setResourceTimingBufferSize(10_000));
+  await page.goto('/');
+  await page.locator('.olv-url-input').fill(entry);
+  await page.locator('.olv-url-btn').click();
+  await expect(page.locator('.olv-report')).toContainText('largest of the tiles decoded so far', { timeout: 40_000 });
+  expect(workers).toHaveLength(1);
+
+  // An error nothing catches ends the worker while it holds no tile.
+  const closed = workers[0].waitForEvent('close');
+  await workers[0].evaluate(() => { setTimeout(() => { throw new Error('stopped by the test'); }, 0); });
+  await closed;
+  serveChild();
+  await expect.poll(() => workers.length, { timeout: 30_000 }).toBe(2);
+
+  // The child tile reaches the scan, and the page never loaded the decoder.
+  const points = page
+    .locator('.olv-streaming-panel .olv-streaming-row')
+    .filter({ has: page.locator('.olv-streaming-key', { hasText: /^Points$/ }) });
+  await expect(points).toContainText('128 / Unknown', { timeout: 30_000 });
+  const pageScripts = await page.evaluate(() =>
+    performance.getEntriesByType('resource').map((e) => new URL(e.name).pathname),
+  );
+  expect(pageScripts.filter((p) => /pntsDracoDecode|dracoDecoder|dracoQuantization/.test(p))).toEqual([]);
+  await expect(page.locator('.olv-toast-error')).toHaveCount(0);
 });

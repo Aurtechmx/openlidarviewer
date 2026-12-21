@@ -12,7 +12,9 @@
  * `{ type: 'decode', requestId, job }` in, and exactly one of `decoded`,
  * `error` or `cancelled` back per request. A `cancel` that arrives before the
  * decode starts skips it, and the reply is then `cancelled`. A decode already
- * running in WebAssembly completes, and the pool drops its reply.
+ * running in WebAssembly completes, and the pool drops its reply. The worker
+ * posts one `{ type: 'ready' }` when its module has run, which tells a worker
+ * that could not be loaded from one that stopped later.
  *
  * Pure: no `Worker`, no WebAssembly. The worker module passes the decoder in,
  * so this file runs in Node against a fake worker and the page that imports
@@ -37,6 +39,19 @@ export interface PntsDracoJob {
   readonly pointsLength: number;
   /** An aborted signal rejects with its reason. */
   readonly signal?: AbortSignal;
+  /** Names the tile in {@link PntsDracoWorkerCrash}; the decode does not read it. */
+  readonly tileId?: string;
+}
+
+/** How a Draco worker died. */
+export interface PntsDracoWorkerCrash {
+  /** False when the worker died before its module ran, so no tile can be the cause. */
+  readonly started: boolean;
+  /**
+   * The tile the worker held when it died, whether or not its decode had been
+   * aborted, or null when it held none or the tile has no id.
+   */
+  readonly tileId: string | null;
 }
 
 /** What a decode hands back: the decoded arrays and the tile body. */
@@ -64,6 +79,11 @@ export interface PntsDracoCancelMessage {
 }
 
 export type PntsDracoInMessage = PntsDracoDecodeMessage | PntsDracoCancelMessage;
+
+/** Posted once by the worker, when its module has run. */
+export interface PntsDracoReadyMessage {
+  readonly type: 'ready';
+}
 
 export type PntsDracoReply =
   | { readonly type: 'decoded'; readonly requestId: number; readonly decoded: PntsDracoResult }

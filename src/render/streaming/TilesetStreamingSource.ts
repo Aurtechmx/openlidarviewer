@@ -386,6 +386,7 @@ export class TilesetStreamingSource implements StreamingSource {
       format: 'pnts',
       tileTransform: transform,
       renderOrigin: this.renderOrigin,
+      tileId: record.id,
     };
     return meta;
   }

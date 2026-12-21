@@ -8,7 +8,7 @@
  * per worker and reused for every tile of the layer.
  */
 import { decodePntsDraco } from './pntsDracoDecode';
-import { createPntsDracoMessageHandler, type PntsDracoInMessage } from './pntsDracoProtocol';
+import { createPntsDracoMessageHandler, type PntsDracoInMessage, type PntsDracoReadyMessage } from './pntsDracoProtocol';
 
 const ctx = self as unknown as DedicatedWorkerGlobalScope;
 
@@ -20,3 +20,6 @@ ctx.onmessage = (event: MessageEvent<PntsDracoInMessage>): void => {
   if (event.origin !== '' && event.origin !== ctx.location.origin) return;
   void handle(event.data);
 };
+
+const ready: PntsDracoReadyMessage = { type: 'ready' };
+ctx.postMessage(ready);

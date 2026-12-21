@@ -9,13 +9,14 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodePnts } from '../src/io/tiles3d/pnts';
-import { PntsChunkDecoder, type PntsDecodeMetadata, type PntsDracoWorker } from '../src/io/tiles3d/pntsDecode';
+import { DRACO_WORKER_RESTARTS, PntsChunkDecoder, type PntsDecodeMetadata, type PntsDracoWorker } from '../src/io/tiles3d/pntsDecode';
 import { decodePntsDraco } from '../src/io/draco/pntsDracoDecode';
 import {
   createPntsDracoMessageHandler,
   pntsDracoTransferables,
   type PntsDracoInMessage,
   type PntsDracoReply,
+  type PntsDracoWireJob,
 } from '../src/io/draco/pntsDracoProtocol';
 import { PntsDracoWorkerClient } from '../src/io/draco/pntsDracoWorkerClient';
 import type { WorkerLike } from '../src/io/workerPool/DecodeWorkerPool';
@@ -30,6 +31,8 @@ const meta: PntsDecodeMetadata = {
   tileTransform: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1],
   renderOrigin: [0, 0, 0],
 };
+/** The metadata of a named tile. */
+const tileMeta = (tileId: string): PntsDecodeMetadata => ({ ...meta, tileId });
 
 /** A worker that runs the real handler; every message crosses as a real post would. */
 class FakeDracoWorker implements WorkerLike {
@@ -46,6 +49,16 @@ class FakeDracoWorker implements WorkerLike {
     const data = structuredClone(reply, { transfer });
     queueMicrotask(() => this.onmessage?.({ data } as MessageEvent));
   });
+
+  /** With `loads` false the worker's module never runs, so it never posts `ready`. */
+  constructor(loads = true) {
+    if (loads) queueMicrotask(() => this.onmessage?.({ data: { type: 'ready' } } as MessageEvent));
+  }
+
+  /** Die as a real worker does: an error event and no reply. */
+  die(): void {
+    this.onerror?.(new Event('error'));
+  }
 
   postMessage(message: unknown, transfer: Transferable[] = []): void {
     const data = structuredClone(message, { transfer }) as PntsDracoInMessage;
@@ -232,7 +245,7 @@ describe('the tileset decoder with a Draco worker', () => {
     let release: ((w: PntsDracoWorker) => void) | undefined;
     const decode = vi.fn();
     const dispose = vi.fn();
-    const worker: PntsDracoWorker = { decode, broken: false, dispose };
+    const worker: PntsDracoWorker = { decode, crash: null, dispose };
     const decoder = new PntsChunkDecoder({ dracoWorker: () => new Promise((resolve) => (release = resolve)) });
     const pending = decoder.decode(dracoPntsTile(encoded, POINTS), meta);
     await vi.waitFor(() => expect(release).toBeDefined());
@@ -243,22 +256,16 @@ describe('the tileset decoder with a Draco worker', () => {
     expect(decode).not.toHaveBeenCalled();
   });
 
-  it('decodes in the calling thread when no worker starts, and after the worker fails', async () => {
+  it('decodes in the calling thread when no worker starts', async () => {
     const encoded = await encodePntsDraco({ positions });
-    const none = new PntsChunkDecoder({ dracoWorker: () => { throw new Error('no worker here'); } });
-    expect((await none.decode(dracoPntsTile(encoded, POINTS), meta)).pointCount).toBe(POINTS);
-
-    const { decoder, workers } = withFakeWorker();
-    await decoder.decode(dracoPntsTile(encoded, POINTS), meta);
-    workers[0].hold = true;
-    const failing = decoder.decode(dracoPntsTile(encoded, POINTS), meta);
-    await vi.waitFor(() => expect(workers[0].received).toHaveLength(2));
-    workers[0].onerror?.(new Event('error'));
-    await expect(failing).rejects.toThrow('The PNTS Draco decode worker failed.');
-    const chunk = dracoPntsTile(encoded, POINTS);
-    expect((await decoder.decode(chunk, meta)).pointCount).toBe(POINTS);
-    // Decoded in the calling thread: the tile was never transferred.
-    expect(chunk.byteLength).toBeGreaterThan(0);
+    const start = vi.fn(() => { throw new Error('no worker here'); });
+    const decoder = new PntsChunkDecoder({ dracoWorker: start });
+    for (const id of ['a', 'b']) {
+      const chunk = dracoPntsTile(encoded, POINTS);
+      expect((await decoder.decode(chunk, tileMeta(id))).pointCount).toBe(POINTS);
+      expect(chunk.byteLength).toBeGreaterThan(0);
+    }
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it('leaves decodePnts in the calling thread when no Draco decode is passed', async () => {
@@ -267,5 +274,159 @@ describe('the tileset decoder with a Draco worker', () => {
     const tile = await decodePnts(chunk);
     expect(tile.pointsLength).toBe(POINTS);
     expect(chunk.byteLength).toBeGreaterThan(0);
+  });
+});
+
+describe('the tileset decoder when its Draco worker dies', () => {
+  /** Tiles whose decode kills the worker that takes them. */
+  type Kills = (tileName: string) => boolean;
+
+  /** The name `setup` writes into a tile's body, behind the Draco stream. */
+  const nameOf = ({ job }: { readonly job: PntsDracoWireJob }): string =>
+    new TextDecoder().decode(new Uint8Array(job.buffer, job.byteOffset + job.byteLength)).replace(/\0+$/, '');
+
+  /** A decoder over fake workers that die on the tiles `kills` names. */
+  async function setup(kills: Kills = () => false, loads: (index: number) => boolean = () => true) {
+    const encoded = await encodePntsDraco({ positions });
+    const workers: KillableWorker[] = [];
+    let mostAlive = 0;
+    class KillableWorker extends FakeDracoWorker {
+      /** The tiles posted to this worker, in order. */
+      readonly tiles: string[] = [];
+      override postMessage(message: unknown, transfer: Transferable[] = []): void {
+        const m = message as PntsDracoInMessage;
+        const fatal = m.type === 'decode' && kills(nameOf(m));
+        if (fatal) this.hold = true;
+        if (m.type === 'decode') this.tiles.push(nameOf(m));
+        super.postMessage(message, transfer);
+        if (fatal) setTimeout(() => this.die(), 0);
+      }
+    }
+    const decoder = new PntsChunkDecoder({
+      dracoWorker: () =>
+        new PntsDracoWorkerClient({
+          workerFactory: () => {
+            const w = new KillableWorker(loads(workers.length));
+            workers.push(w);
+            mostAlive = Math.max(mostAlive, workers.filter((x) => !x.terminated).length);
+            return w;
+          },
+        }),
+    });
+    /** Decode one tile; `inWorker` states whether its body was transferred. */
+    const decode = async (tileId: string, signal?: AbortSignal) => {
+      const chunk = dracoPntsTile(encoded, POINTS, { extraBinary: new TextEncoder().encode(tileId) });
+      const out = await decoder.decode(chunk, tileMeta(tileId), signal);
+      return { points: out.pointCount, inWorker: chunk.byteLength === 0 };
+    };
+    return { decoder, workers, decode, mostAlive: () => mostAlive };
+  }
+
+  it('decodes the next tile in a new worker', async () => {
+    const { workers, decode } = await setup((id) => id === 'bad');
+    await decode('a');
+    await expect(decode('bad')).rejects.toThrow('The PNTS Draco decode worker failed.');
+    expect(await decode('b')).toEqual({ points: POINTS, inWorker: true });
+    expect(workers.map((w) => w.terminated)).toEqual([true, false]);
+  });
+
+  it('refuses the tile that stopped a worker, in every thread, on each retry', async () => {
+    const { workers, decode } = await setup((id) => id === 'bad');
+    await expect(decode('bad')).rejects.toThrow('The PNTS Draco decode worker failed.');
+    // The scheduler decodes a failed node up to four times in all.
+    for (let retry = 0; retry < 3; retry++) {
+      await expect(decode('bad')).rejects.toThrow(/stopped on this tile, so it is not decoded again/);
+    }
+    // Refused without a worker being started for it.
+    expect(workers).toHaveLength(1);
+    expect((await decode('b')).inWorker).toBe(true);
+    expect(workers.map((w) => w.tiles)).toEqual([['bad'], ['b']]);
+  });
+
+  it('sends the tiles that were waiting to one new worker', async () => {
+    const { workers, decode, mostAlive } = await setup((id) => id === 'bad');
+    await decode('a');
+    const results = await Promise.allSettled(['bad', 'b', 'c', 'd'].map((id) => decode(id)));
+    expect(results.map((r) => r.status)).toEqual(['rejected', 'fulfilled', 'fulfilled', 'fulfilled']);
+    expect(results.slice(1).map((r) => r.status === 'fulfilled' && r.value.inWorker)).toEqual([true, true, true]);
+    expect(workers).toHaveLength(2);
+    expect([...workers[1].tiles].sort()).toEqual(['b', 'c', 'd']);
+    expect(mostAlive()).toBe(1);
+  });
+
+  it('decodes in the calling thread once the restarts are spent, and still refuses the tiles that stopped a worker', async () => {
+    const { workers, decode, mostAlive } = await setup((id) => id.startsWith('bad'));
+    for (let i = 0; i <= DRACO_WORKER_RESTARTS; i++) {
+      await expect(decode(`bad${i}`)).rejects.toThrow('The PNTS Draco decode worker failed.');
+    }
+    expect(await decode('b')).toEqual({ points: POINTS, inWorker: false });
+    await expect(decode('bad0')).rejects.toThrow(/stopped on this tile/);
+    await expect(decode(`bad${DRACO_WORKER_RESTARTS}`)).rejects.toThrow(/stopped on this tile/);
+    expect(workers).toHaveLength(DRACO_WORKER_RESTARTS + 1);
+    expect(workers.every((w) => w.terminated)).toBe(true);
+    expect(mostAlive()).toBe(1);
+  });
+
+  it('refuses a tile that stopped the worker after its decode was aborted', async () => {
+    const { workers, decode } = await setup();
+    await decode('a');
+    workers[0].hold = true;
+    const controller = new AbortController();
+    const pending = decode('aborted', controller.signal);
+    await vi.waitFor(() => expect(workers[0].received).toHaveLength(2));
+    controller.abort();
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+    workers[0].die();
+    await expect(decode('aborted')).rejects.toThrow(/stopped on this tile/);
+    expect((await decode('b')).inWorker).toBe(true);
+    expect(workers).toHaveLength(2);
+  });
+
+  it('refuses no tile when the worker dies holding none', async () => {
+    const { workers, decode } = await setup();
+    await decode('a');
+    workers[0].die();
+    expect((await decode('a')).inWorker).toBe(true);
+    expect(workers).toHaveLength(2);
+  });
+
+  it('decodes in the calling thread when the worker module cannot be loaded, and refuses no tile', async () => {
+    const { workers, decode } = await setup(() => true, () => false);
+    await expect(decode('a')).rejects.toThrow('The PNTS Draco decode worker failed.');
+    expect(await decode('a')).toEqual({ points: POINTS, inWorker: false });
+    expect(await decode('b')).toEqual({ points: POINTS, inWorker: false });
+    expect(workers).toHaveLength(1);
+  });
+
+  it('closes the new worker when the layer is disposed during a restart', async () => {
+    const encoded = await encodePntsDraco({ positions });
+    const crash = { started: true, tileId: 'bad' };
+    const dead: PntsDracoWorker = { decode: vi.fn(), crash, dispose: vi.fn() };
+    const next: PntsDracoWorker = { decode: vi.fn(), crash: null, dispose: vi.fn() };
+    let release: ((w: PntsDracoWorker) => void) | undefined;
+    const start = vi
+      .fn<() => PntsDracoWorker | Promise<PntsDracoWorker>>()
+      .mockReturnValueOnce(dead)
+      .mockImplementationOnce(() => new Promise((resolve) => (release = resolve)));
+    const decoder = new PntsChunkDecoder({ dracoWorker: start });
+    const pending = decoder.decode(dracoPntsTile(encoded, POINTS), tileMeta('b'));
+    await vi.waitFor(() => expect(release).toBeDefined());
+    decoder.dispose();
+    release!(next);
+    await expect(pending).rejects.toThrow(/has been closed/);
+    expect(dead.dispose).toHaveBeenCalledTimes(1);
+    expect(next.dispose).toHaveBeenCalledTimes(1);
+    expect(next.decode).not.toHaveBeenCalled();
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it('terminates the running worker when the layer is disposed after a restart', async () => {
+    const { decoder, workers, decode } = await setup((id) => id === 'bad');
+    await expect(decode('bad')).rejects.toThrow();
+    await decode('b');
+    decoder.dispose();
+    expect(workers.map((w) => w.terminated)).toEqual([true, true]);
+    await expect(decode('c')).rejects.toThrow(/has been closed/);
+    expect(workers).toHaveLength(2);
   });
 });
