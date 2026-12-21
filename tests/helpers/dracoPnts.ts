@@ -55,6 +55,11 @@ export interface DracoPntsSource {
   positionBits?: number;
   /** Keep point order (sequential); false uses the kd-tree encoding, which reorders points. */
   sequential?: boolean;
+  /**
+   * One-component uint8 GENERIC attributes added after the others, one array
+   * per attribute. They are not in the returned ids, so no semantic names them.
+   */
+  extra?: Uint8Array[];
 }
 
 export interface DracoPntsEncoded {
@@ -75,6 +80,7 @@ export async function encodePntsDraco(src: DracoPntsSource): Promise<DracoPntsEn
   if (src.rgba) ids.RGBA = builder.AddUInt8Attribute(cloud, enc.COLOR, count, 4, src.rgba);
   if (src.normals) ids.NORMAL = builder.AddFloatAttribute(cloud, enc.NORMAL, count, 3, src.normals);
   if (src.batchIds) ids.BATCH_ID = builder.AddUInt16Attribute(cloud, enc.GENERIC, count, 1, src.batchIds);
+  for (const values of src.extra ?? []) builder.AddUInt8Attribute(cloud, enc.GENERIC, count, 1, values);
   const e = new enc.Encoder();
   const bits = src.positionBits ?? 14;
   if (bits > 0) e.SetAttributeQuantization(enc.POSITION, bits);

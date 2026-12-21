@@ -138,8 +138,10 @@ describe('decodePnts: Draco refusals', () => {
 
   it('refuses a truncated stream rather than reading it as positions', async () => {
     const encoded = await encodePntsDraco({ positions });
-    // Past the 15 header bytes, so the decoder itself meets the cut.
-    const truncated = { ...encoded, bytes: encoded.bytes.slice(0, 20) };
+    // Past the 15 header bytes and the 8 bytes of attribute descriptors, so
+    // the decoder itself meets the cut.
+    expect(encoded.bytes.length).toBeGreaterThan(26);
+    const truncated = { ...encoded, bytes: encoded.bytes.slice(0, 26) };
     await expect(decodePnts(dracoPntsTile(truncated, POINTS))).rejects.toThrow(/does not decode as a point cloud/);
   });
 
@@ -164,9 +166,10 @@ describe('decodePnts: Draco refusals', () => {
     const encoded = await encodePntsDraco({ positions, rgb });
     const tile = dracoPntsTile(encoded, POINTS);
     await expect(decodePnts(tile, { maxPoints: POINTS - 1 })).rejects.toThrow(/exceeds the 5 point ceiling/);
-    // Body, plus the stream copied into the decoder, plus four live copies of
-    // the decoded 15 bytes a point.
-    const peak = tile.byteLength + encoded.bytes.length + POINTS * 15 * 4;
+    // Body, plus the stream copied into the decoder, plus the decoder's copy of
+    // the 15 attribute bytes a point, plus three live copies of the decoded 15
+    // bytes a point.
+    const peak = tile.byteLength + encoded.bytes.length + POINTS * 15 + POINTS * 15 * 3;
     await expect(decodePnts(tile, { maxDecodedBytes: peak - 1 })).rejects.toThrow(/decoded byte ceiling/);
     await expect(decodePnts(tile, { maxDecodedBytes: peak })).resolves.toBeTruthy();
   });
@@ -412,5 +415,124 @@ describe('decodePnts: a cancelled Draco decode', () => {
     const encoded = await encodePntsDraco({ positions, rgb });
     const tile = await decodePnts(dracoPntsTile(encoded, POINTS), { signal: new AbortController().signal });
     expect(tile.pointsLength).toBe(POINTS);
+  });
+});
+
+describe('decodePnts: the Draco attribute descriptors are read before the decoder runs', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** A decode function that records its calls and hands the job to the in-thread decode. */
+  async function spiedDecode() {
+    const { decodePntsDracoInThread } = await import('../src/io/tiles3d/pnts');
+    return vi.fn(decodePntsDracoInThread);
+  }
+
+  it.each([true, false])(
+    'refuses a stream with an attribute the extension does not name, before the decode starts (sequential %s)',
+    async (sequential) => {
+      const draco = await getDracoDecoder();
+      const encoded = await encodePntsDraco({ positions, rgb, sequential, extra: [new Uint8Array(POINTS).fill(3)] });
+      const decodeSpy = vi.spyOn(draco.Decoder.prototype, 'DecodeArrayToPointCloud');
+      const dracoDecode = await spiedDecode();
+      const heapBefore = draco.HEAPU8.length;
+      await expect(decodePnts(dracoPntsTile(encoded, POINTS), { dracoDecode })).rejects.toThrow(
+        'PNTS: the Draco stream holds attribute 2, which 3DTILES_draco_point_compression does not name.',
+      );
+      expect(dracoDecode).not.toHaveBeenCalled();
+      expect(decodeSpy).not.toHaveBeenCalled();
+      expect(draco.HEAPU8.length).toBe(heapBefore);
+    },
+  );
+
+  it('charges every attribute in the stream, including the ones the decode does not read', async () => {
+    const rgba = new Uint8Array(POINTS * 4).fill(9);
+    const batchIds = new Uint16Array([0, 1, 2, 1, 0, 2]);
+    const encoded = await encodePntsDraco({ positions, rgb, rgba, batchIds });
+    const tile = dracoPntsTile(encoded, POINTS, { featureTable: { BATCH_LENGTH: 3 } });
+    // RGB is named but not read (RGBA outranks it) and BATCH_ID is not read
+    // when batch metadata is dropped; the decoder still decodes both. Stored
+    // sizes: POSITION 12, RGB 3, RGBA 4, BATCH_ID 2 bytes a point.
+    const attributeBytes = POINTS * (12 + 3 + 4 + 2);
+    // Decoded: position 12, colour 3 and batch id 4 bytes a point.
+    const decoded = POINTS * (12 + 3 + 4);
+    const peak = tile.byteLength + encoded.bytes.length + attributeBytes + decoded * 3;
+    const opts = { keepBatchMetadata: false };
+    await expect(decodePnts(tile, { ...opts, maxDecodedBytes: peak - 1 })).rejects.toThrow(
+      `+ ${attributeBytes} bytes of Draco attributes`,
+    );
+    const out = await decodePnts(tile, { ...opts, maxDecodedBytes: peak });
+    expect([...(out.colors as Uint8Array)]).toEqual(new Array(POINTS * 3).fill(9));
+    expect(out.batchIds).toBeNull();
+  });
+
+  /** A copy of the stream with the bytes at `offset` replaced. */
+  function patchedAt(bytes: Uint8Array, offset: number, ...values: number[]): Uint8Array {
+    const copy = bytes.slice();
+    copy.set(values, offset);
+    return copy;
+  }
+
+  // Sequential, POSITION then RGB: byte 15 is the attribute decoder count, 16
+  // the attribute count, 17 to 21 the POSITION descriptor (type, data type,
+  // components, normalized, id) and 22 to 26 the RGB one.
+  it.each([
+    ['two attribute decoders', 15, [2], /has 2 attribute decoders; a point cloud with one is read/],
+    ['no attributes', 16, [0], /declares no attributes/],
+    ['more attributes than the stream has bytes for', 16, [0x7f], /ends inside its attribute descriptors/],
+    ['an undefined data type', 18, [12], /names data type 12, which Draco does not define/],
+    ['an attribute with no components', 19, [0], /declares no components/],
+    ['a POSITION with 255 components', 19, [255], /the Draco attribute 0 does not hold POSITION data/],
+    ['a POSITION stored as float64', 18, [10], /the Draco attribute 0 does not hold POSITION data/],
+    ['a colour stored as float32', 23, [9], /the Draco attribute 1 does not hold RGB data/],
+    ['an id held twice', 26, [0], /holds attribute 0 twice/],
+  ])('refuses %s before calling the decoder', async (_name, offset, values, message) => {
+    const draco = await getDracoDecoder();
+    const encoded = await encodePntsDraco({ positions, rgb });
+    expect([...encoded.bytes.subarray(15, 27)]).toEqual([1, 2, 0, 9, 3, 0, 0, 2, 2, 3, 0, 1]);
+    const spy = vi.spyOn(draco.Decoder.prototype, 'DecodeArrayToPointCloud');
+    const bytes = patchedAt(encoded.bytes, offset, ...values);
+    await expect(decodePnts(dracoPntsTile({ bytes, ids: encoded.ids }, POINTS))).rejects.toThrow(message);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('refuses a named id the stream does not hold before calling the decoder', async () => {
+    const draco = await getDracoDecoder();
+    const encoded = await encodePntsDraco({ positions });
+    const spy = vi.spyOn(draco.Decoder.prototype, 'DecodeArrayToPointCloud');
+    await expect(
+      decodePnts(dracoPntsTile(encoded, POINTS, { properties: { POSITION: 0, NORMAL: 7 } })),
+    ).rejects.toThrow(/no attribute 7 for NORMAL/);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['sequential', true],
+    ['kd-tree', false],
+  ])('decodes a %s stream with POSITION, RGB, RGBA, NORMAL and BATCH_ID', async (_name, sequential) => {
+    const s = Math.SQRT1_2;
+    const normals = new Float32Array([0, 0, 1, 1, 0, 0, 0, 1, 0, s, s, 0, 0, -s, s, -1, 0, 0]);
+    const rgba = new Uint8Array(POINTS * 4);
+    for (let i = 0; i < POINTS; i++) rgba.set([i * 40, 255 - i * 40, i * 7, 99], i * 4);
+    const batchIds = new Uint16Array([0, 1, 2, 3, 4, 5]);
+    const encoded = await encodePntsDraco({ positions, rgb, rgba, normals, batchIds, sequential });
+    expect(Object.keys(encoded.ids).sort()).toEqual(['BATCH_ID', 'NORMAL', 'POSITION', 'RGB', 'RGBA']);
+    const tile = await decodePnts(dracoPntsTile(encoded, POINTS, { featureTable: { BATCH_LENGTH: POINTS } }));
+    expect(tile.pointsLength).toBe(POINTS);
+    const ids = tile.batchIds as Uint32Array;
+    const colors = tile.colors as Uint8Array;
+    const decodedNormals = tile.normals as Float32Array;
+    // The kd-tree method reorders points; the batch id says which source point each one is.
+    expect([...ids].sort()).toEqual([0, 1, 2, 3, 4, 5]);
+    for (let i = 0; i < POINTS; i++) {
+      const j = ids[i];
+      for (let a = 0; a < 3; a++) {
+        expect(Math.abs(tile.positions[i * 3 + a] - positions[j * 3 + a])).toBeLessThanOrEqual(step14);
+        expect(Math.abs(decodedNormals[i * 3 + a] - normals[j * 3 + a])).toBeLessThan(0.01);
+      }
+      // RGBA outranks RGB.
+      expect([...colors.subarray(i * 3, i * 3 + 3)]).toEqual([...rgba.subarray(j * 4, j * 4 + 3)]);
+    }
   });
 });

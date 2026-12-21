@@ -45,7 +45,15 @@
  */
 import { LoadError } from '../loadErrors';
 import { loadPntsDracoDecode } from '../draco/lazyChunks';
-import { readDracoPointCloudHeader } from '../draco/dracoPointCloudHeader';
+import {
+  DRACO_ATTRIBUTE_POSITION,
+  DRACO_DT_FLOAT32,
+  DRACO_DT_INT32,
+  DRACO_DT_UINT16,
+  DRACO_DT_UINT32,
+  DRACO_DT_UINT8,
+  readDracoPointCloudHeader,
+} from '../draco/dracoPointCloudHeader';
 import type { PntsDracoAttributes, PntsDracoSemantic } from '../draco/pntsDracoDecode';
 import type { PntsDracoDecodeFn } from '../draco/pntsDracoProtocol';
 
@@ -681,8 +689,11 @@ const POSITION_DECODED_BYTES = 12;
 const COLOR_DECODED_BYTES = 3;
 const NORMAL_DECODED_BYTES = 12;
 const BATCH_ID_DECODED_BYTES = 4;
-/** Live copies of a Draco tile's decoded bytes at the decode's peak; see readPntsLayout. */
-const DRACO_DECODE_COPIES = 4;
+/**
+ * Live copies of a Draco tile's decoded bytes at the decode's peak, beside the
+ * decoder's own copy of every attribute; see readPntsLayout.
+ */
+const DRACO_DECODE_COPIES = 3;
 
 /**
  * The point and decoded-byte ceilings one PNTS tile is allowed on this device.
@@ -763,6 +774,66 @@ export interface ParsePntsOptions {
 }
 
 /**
+ * The component count and stored data types the Draco decode accepts for each
+ * semantic. POSITION may be stored as integers; a quantised one is stored as
+ * float32.
+ */
+const DRACO_SEMANTIC_LAYOUT: Readonly<Record<PntsDracoSemantic, { components: number; dataTypes: readonly number[] }>> = {
+  POSITION: { components: 3, dataTypes: [DRACO_DT_FLOAT32, DRACO_DT_INT32, DRACO_DT_UINT32] },
+  RGBA: { components: 4, dataTypes: [DRACO_DT_UINT8] },
+  RGB: { components: 3, dataTypes: [DRACO_DT_UINT8] },
+  NORMAL: { components: 3, dataTypes: [DRACO_DT_FLOAT32] },
+  BATCH_ID: { components: 1, dataTypes: [DRACO_DT_UINT8, DRACO_DT_UINT16, DRACO_DT_UINT32] },
+};
+
+/**
+ * Read the Draco stream's header and attribute descriptors, before the
+ * decoder is loaded, and return the bytes one point of every attribute in the
+ * stream takes at its stored type.
+ *
+ * The decoder decodes every attribute in the stream, so an attribute the
+ * extension does not name is refused. Each semantic the decode reads must be
+ * in the stream with the component count and data type the decode accepts
+ * for it, the same checks the decode applies to the decoded attribute.
+ */
+function readDracoStreamAttributes(buffer: ArrayBuffer, plan: DracoPlan, pointsLength: number, keepBatchMetadata: boolean): number {
+  const header = readDracoPointCloudHeader(new Uint8Array(buffer, plan.start, plan.byteLength), pointsLength);
+  const { ids } = plan;
+  const read: PntsDracoSemantic[] = [];
+  if (ids.POSITION !== undefined) read.push('POSITION');
+  if (ids.RGBA !== undefined) read.push('RGBA');
+  else if (ids.RGB !== undefined) read.push('RGB');
+  if (ids.NORMAL !== undefined) read.push('NORMAL');
+  if (keepBatchMetadata && ids.BATCH_ID !== undefined) read.push('BATCH_ID');
+  for (const semantic of read) {
+    const id = ids[semantic] as number;
+    const found = header.attributes.find((a) => a.uniqueId === id);
+    if (found === undefined) {
+      throw new LoadError('malformed-file', `PNTS: the Draco stream has no attribute ${id} for ${semantic}.`);
+    }
+    const layout = DRACO_SEMANTIC_LAYOUT[semantic];
+    if (found.components !== layout.components || !layout.dataTypes.includes(found.dataType)) {
+      throw new LoadError('malformed-file', `PNTS: the Draco attribute ${id} does not hold ${semantic} data.`);
+    }
+    if (semantic === 'POSITION' && found.attributeType !== DRACO_ATTRIBUTE_POSITION) {
+      throw new LoadError('malformed-file', `PNTS: the Draco attribute ${id} is not a POSITION attribute.`);
+    }
+  }
+  const named = new Set<number>(Object.values(ids));
+  let bytesPerPoint = 0;
+  for (const attribute of header.attributes) {
+    if (!named.has(attribute.uniqueId)) {
+      throw new LoadError(
+        'malformed-file',
+        `PNTS: the Draco stream holds attribute ${attribute.uniqueId}, which ${DRACO_EXTENSION} does not name.`,
+      );
+    }
+    bytesPerPoint += attribute.bytesPerPoint;
+  }
+  return bytesPerPoint;
+}
+
+/**
  * The decoded bytes one point costs given the channels the feature table and
  * its Draco stream carry. Mirrors {@link decodeColors}, {@link decodeNormals}
  * and {@link decodeBatchIds}: a position is always allocated, and colour,
@@ -807,8 +878,12 @@ interface PntsLayout {
   readonly draco: DracoPlan | null;
 }
 
-/** Read and check a tile's header, JSON sections, point count and ceilings. */
-function readPntsLayout(buffer: ArrayBuffer, options: ParsePntsOptions): PntsLayout {
+/**
+ * Read and check a tile's header, JSON sections, point count and ceilings. A
+ * Draco tile is refused when `decodesDraco` is false, before its stream is
+ * read.
+ */
+function readPntsLayout(buffer: ArrayBuffer, options: ParsePntsOptions, decodesDraco: boolean): PntsLayout {
   if (buffer.byteLength < HEADER_BYTES) {
     throw new LoadError('malformed-file', 'PNTS: buffer shorter than the 28-byte header.');
   }
@@ -893,6 +968,9 @@ function readPntsLayout(buffer: ArrayBuffer, options: ParsePntsOptions): PntsLay
   // bytes they appear to.
   const draco = readDracoPlan(ft, ftBinStart, ftBinLength);
   if (batchTable !== null) refuseBatchTableDraco(batchTable.json);
+  if (draco !== null && !decodesDraco) {
+    throw new LoadError('unsupported-format', 'PNTS: a Draco-compressed tile decodes through decodePnts, not parsePnts.');
+  }
 
   const pointsLength = ft.POINTS_LENGTH;
   if (
@@ -938,21 +1016,29 @@ function readPntsLayout(buffer: ArrayBuffer, options: ParsePntsOptions): PntsLay
   // half alone (91.5 MiB) sits under the mobile ceiling and would slip through a
   // decoded-only check. Bound body + decoded against the budget.
   //
-  // A Draco tile is charged its stream again and its decoded bytes
-  // DRACO_DECODE_COPIES times. The stream is copied into the decoder's heap.
-  // While one attribute is copied out, the decoder still holds every
-  // attribute, the copy-out buffer in its heap and the JavaScript copy of that
-  // buffer are both live, and the attributes already copied out sit alongside.
-  // The decoder's heap keeps its largest size while the thread that runs it
-  // lives (a tileset's Draco worker closes with the tileset), so this bounds
-  // one tile's decode, not what is held after it.
+  // A Draco tile is charged its stream again, every attribute in the stream at
+  // its stored size, and its decoded bytes DRACO_DECODE_COPIES times. The
+  // stream is copied into the decoder's heap. The decoder decodes every
+  // attribute the stream declares, not only the ones the extension names, so
+  // the attributes are read from the stream's descriptors here, before the
+  // decoder is loaded. While one attribute is copied out, the decoder still
+  // holds every attribute, the copy-out buffer in its heap and the JavaScript
+  // copy of that buffer are both live, and the attributes already copied out
+  // sit alongside. The decoder's heap keeps its largest size while the thread
+  // that runs it lives (a tileset's Draco worker closes with the tileset), so
+  // this bounds one tile's decode, not what is held after it.
   const maxDecodedBytes = options.maxDecodedBytes ?? MAX_PNTS_DECODED_BYTES;
+  const dracoAttributeBytes =
+    draco === null ? 0 : pointsLength * readDracoStreamAttributes(buffer, draco, pointsLength, keepBatchMetadata);
   const decodedBytes = pointsLength * decodedBytesPerPoint(ft, draco) * (draco === null ? 1 : DRACO_DECODE_COPIES);
-  const peakBytes = byteLength + (draco === null ? 0 : draco.byteLength) + decodedBytes;
+  const peakBytes = byteLength + (draco === null ? 0 : draco.byteLength + dracoAttributeBytes) + decodedBytes;
   if (peakBytes > maxDecodedBytes) {
+    const dracoParts = draco === null
+      ? ''
+      : ` + ${draco.byteLength}-byte Draco stream copy + ${dracoAttributeBytes} bytes of Draco attributes`;
     throw new LoadError('malformed-file', 
       `PNTS: POINTS_LENGTH ${pointsLength} peaks at ${peakBytes} bytes ` +
-        `(${byteLength}-byte tile body${draco === null ? '' : ` + ${draco.byteLength}-byte Draco stream copy`} + ${decodedBytes} decoded bytes), past the ` +
+        `(${byteLength}-byte tile body${dracoParts} + ${decodedBytes} decoded bytes), past the ` +
         `${maxDecodedBytes} decoded byte ceiling this viewer holds in one tile.`,
     );
   }
@@ -1110,11 +1196,7 @@ function finishPnts(layout: PntsLayout, fromDraco: PntsDracoAttributes | null): 
  * {@link decodePnts}.
  */
 export function parsePnts(buffer: ArrayBuffer, options: ParsePntsOptions = {}): PntsTile {
-  const layout = readPntsLayout(buffer, options);
-  if (layout.draco !== null) {
-    throw new LoadError('unsupported-format', 'PNTS: a Draco-compressed tile decodes through decodePnts, not parsePnts.');
-  }
-  return finishPnts(layout, null);
+  return finishPnts(readPntsLayout(buffer, options, false), null);
 }
 
 /** {@link decodePnts} options: the parse options, a cancel signal and the Draco decode to use. */
@@ -1149,17 +1231,17 @@ export const decodePntsDracoInThread: PntsDracoDecodeFn = async (job) => {
 /**
  * Decode a PNTS tile, uncompressed or Draco-compressed. The Draco decoder is
  * loaded only for a tile that carries the extension, and only after the
- * header, JSON, point count, decoded-size ceilings and the Draco stream's own
- * header have been checked in the calling thread.
+ * header, JSON, point count, the Draco stream's own header and attribute
+ * descriptors, and the decoded-size ceilings have been checked in the calling
+ * thread.
  */
 export async function decodePnts(buffer: ArrayBuffer, options: DecodePntsOptions = {}): Promise<PntsTile> {
-  const layout = readPntsLayout(buffer, options);
+  const layout = readPntsLayout(buffer, options, true);
   const plan = layout.draco;
   if (plan === null) return finishPnts(layout, null);
   const ids: Partial<Record<PntsDracoSemantic, number>> = { ...plan.ids };
   // Batch ids nothing will index are not decoded.
   if (!layout.keepBatchMetadata) delete ids.BATCH_ID;
-  readDracoPointCloudHeader(new Uint8Array(layout.buffer, plan.start, plan.byteLength), layout.pointsLength);
   const { signal } = options;
   signal?.throwIfAborted();
   const decode = options.dracoDecode ?? decodePntsDracoInThread;
