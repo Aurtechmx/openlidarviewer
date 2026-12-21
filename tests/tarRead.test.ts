@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { LoadError } from '../src/io/loadErrors';
 import { loadLas } from '../src/io/loadLas';
-import { readTarEntries, readTarStream, TarReadError } from '../src/io/tarRead';
+import { mergeGlobalPax, parsePax, readTarEntries, readTarStream, TarReadError, type GlobalPax } from '../src/io/tarRead';
 import { scanFromTar, scanFromTarGz } from '../src/io/untarScan';
 import { isTarHead } from '../src/io/gzipMagic';
 import { gunzipIfGzip, gunzipLasOrTar, gzipInner, GZIP_NOT_LAS, GzipTarStream, gzipTooLargeMessage } from '../src/io/gunzipFile';
@@ -246,6 +246,17 @@ describe('reading a tar archive', () => {
 });
 
 describe('reading global pax headers', () => {
+  it('keeps a copy of each record, not a view that holds the whole header payload', () => {
+    const payload = paxRecords({ comment: 'abc', filler: 'x'.repeat(5000) });
+    const records = parsePax(payload);
+    records.delete('filler');
+    const global: GlobalPax = { records: new Map(), bytes: 0, sparseKeys: new Set() };
+    mergeGlobalPax(global, records, 1024);
+    const kept = global.records.get('comment')!;
+    expect(new TextDecoder().decode(kept)).toBe('abc');
+    expect(kept.buffer.byteLength).toBe(3);
+  });
+
   const globalHeader = (records: Record<string, string | Uint8Array>): TarTestEntry =>
     ({ name: 'pax_global_header', type: 'g', data: paxRecords(records) });
 

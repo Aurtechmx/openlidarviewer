@@ -194,9 +194,9 @@ function decodeName(bytes: Uint8Array): string {
  * Parse pax records (`<length> <key>=<value>\n`), each length counting the
  * whole record. Values stay as bytes: extended attribute records
  * (`SCHILY.xattr.*`, `LIBARCHIVE.xattr.*`) hold binary data, so only the
- * values this reader uses are decoded.
+ * values this reader uses are decoded. Each value is a view of `data`.
  */
-function parsePax(data: Uint8Array): Map<string, Uint8Array> {
+export function parsePax(data: Uint8Array): Map<string, Uint8Array> {
   const out = new Map<string, Uint8Array>();
   let pos = 0;
   while (pos < data.length) {
@@ -237,7 +237,7 @@ const SPARSE_PREFIX = 'GNU.sparse.';
  * (the `GNU.sparse.*` keys) are kept up to date on each merge, so the work per
  * entry depends only on the size of that entry's own extended header.
  */
-interface GlobalPax {
+export interface GlobalPax {
   readonly records: Map<string, Uint8Array>;
   bytes: number;
   readonly sparseKeys: Set<string>;
@@ -246,9 +246,9 @@ interface GlobalPax {
 /**
  * Merge a global pax header into the records in force: an empty value removes
  * the key. Refuses a header that sets a layout key, and records in force
- * larger than `maxBytes`.
+ * larger than `maxBytes`. Kept values are copies of their own size.
  */
-function mergeGlobalPax(global: GlobalPax, records: Map<string, Uint8Array>, maxBytes: number): void {
+export function mergeGlobalPax(global: GlobalPax, records: Map<string, Uint8Array>, maxBytes: number): void {
   for (const key of GLOBAL_LAYOUT_KEYS) {
     const v = records.get(key);
     if (v !== undefined && v.length > 0) {
