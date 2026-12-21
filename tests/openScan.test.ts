@@ -622,6 +622,45 @@ describe('openScan: a scan inside a tar archive', () => {
     expect(archiveNameOf(opened)).toBe('job.tar.gz');
   });
 
+  it('keeps only the scan from a .tar.gz: no Blob or File holding the decompressed tar is made', async () => {
+    const { deps, calls } = makeDeps();
+    const las = lasBytes();
+    // A second member larger than the scan; it must be read past, never held.
+    const imagery = new Uint8Array(256 * 1024);
+    for (let i = 0; i < imagery.length; i++) imagery[i] = (i * 2654435761) >>> 24;
+    const tar = tarOf([{ name: 'ortho.tif', data: imagery }, { name: 'scan.las', data: las }, { name: 'notes.txt', data: new Uint8Array(1000) }]);
+    const gz = new File([await gzip(tar) as BlobPart], 'job.tar.gz');
+    // Every Blob and File the open path builds is recorded by size. A File built
+    // from a slice of a held tar keeps the whole tar alive, so the decompressed
+    // tar must never be built as one.
+    const built: number[] = [];
+    const NativeBlob = globalThis.Blob;
+    const NativeFile = globalThis.File;
+    vi.stubGlobal('Blob', class extends NativeBlob {
+      constructor(parts?: BlobPart[], opts?: BlobPropertyBag) {
+        super(parts, opts);
+        built.push(this.size);
+      }
+    });
+    vi.stubGlobal('File', class extends NativeFile {
+      constructor(parts: BlobPart[], name: string, opts?: FilePropertyBag) {
+        super(parts, name, opts);
+        built.push(this.size);
+      }
+    });
+    try {
+      await openScan(gz, deps);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(calls.loadLocalSource).toHaveBeenCalledTimes(1);
+    const opened = (calls.loadLocalSource.mock.calls[0] as unknown as [File])[0];
+    expect(opened.size).toBe(las.length);
+    expect(new Uint8Array(await opened.arrayBuffer())).toEqual(las);
+    expect(built).toContain(las.length);
+    expect(Math.max(...built)).toBeLessThan(imagery.length);
+  });
+
   it('stops the tar header walk on Cancel and ends the open quietly', async () => {
     const { deps, calls } = makeDeps();
     let cancel: (() => void) | null = null;

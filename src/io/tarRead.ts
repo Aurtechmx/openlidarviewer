@@ -1,9 +1,12 @@
 /**
  * tarRead.ts: a bounded tar reader for scans shipped as .tar or .tar.gz.
  *
- * Reads ustar, pax and GNU archives from a Blob. Entries are stored
- * uncompressed, so a scan is handed on as a slice of the archive and never
- * copied into memory.
+ * Reads ustar, pax and GNU archives in one pass from the start, either from a
+ * Blob or from a stream of bytes (a .tar.gz as it decompresses). Entries are
+ * stored uncompressed, so a scan in a Blob is handed on as a slice of the
+ * archive and never copied into memory. From a stream, the caller names the
+ * entries whose bytes are kept; every other entry's bytes are read past and
+ * dropped.
  *
  * Every header is checked before it is trusted: the ustar magic, the header
  * checksum, and octal (or GNU base-256) number fields. A pax `path` or `size`
@@ -54,6 +57,41 @@ export interface TarEntry {
   readonly size: number;
   /** Offset of the entry's first data byte in the archive. */
   readonly dataOffset: number;
+}
+
+/**
+ * Archive bytes read in order from the start. Each call returns fewer bytes
+ * than asked only at the end of the archive.
+ */
+export interface TarByteSource {
+  /** The next `n` bytes, copied. */
+  read(n: number): Promise<Uint8Array>;
+  /** Steps over the next `n` bytes and returns how many there were. */
+  skip(n: number): Promise<number>;
+  /** The next `n` bytes as parts, for an entry the caller keeps. */
+  take(n: number): Promise<Uint8Array[]>;
+}
+
+/** A Blob read as a TarByteSource; `skip` reads nothing. */
+function blobSource(blob: Blob): TarByteSource {
+  let pos = 0;
+  const step = (n: number): [number, number] => {
+    const start = pos;
+    pos = Math.min(blob.size, pos + n);
+    return [start, pos];
+  };
+  const read = async (n: number): Promise<Uint8Array> => {
+    const [start, end] = step(n);
+    return end > start ? new Uint8Array(await blob.slice(start, end).arrayBuffer()) : new Uint8Array(0);
+  };
+  return {
+    read,
+    skip: async (n) => {
+      const [start, end] = step(n);
+      return end - start;
+    },
+    take: async (n) => [await read(n)],
+  };
 }
 
 const BLOCK = 512;
@@ -213,7 +251,37 @@ export async function readTarEntries(
   signal?: AbortSignal,
 ): Promise<TarEntry[]> {
   if (blob.size < BLOCK) throw new TarReadError('not-tar', 'The file is not a tar archive.');
+  return (await walkTar(blobSource(blob), limits, signal)).entries;
+}
+
+/** The entries of an archive read from a TarByteSource, with the bytes of the entries the caller kept. */
+export interface TarStreamRead {
+  readonly entries: TarEntry[];
+  /** The bytes of each kept entry, as parts in order. */
+  readonly kept: Map<TarEntry, Uint8Array[]>;
+}
+
+/**
+ * Read and check every header in an archive read in order from `source`, with
+ * the checks readTarEntries makes. `keep` is asked once for each file entry
+ * after its header is checked; the bytes of an entry it accepts are returned
+ * in `kept`, and the bytes of every other entry are stepped over.
+ */
+export async function readTarStream(
+  source: TarByteSource,
+  opts: { limits?: TarReadLimits; signal?: AbortSignal; keep?: (entry: TarEntry) => boolean } = {},
+): Promise<TarStreamRead> {
+  return walkTar(source, opts.limits ?? DEFAULT_TAR_READ_LIMITS, opts.signal, opts.keep);
+}
+
+async function walkTar(
+  source: TarByteSource,
+  limits: TarReadLimits,
+  signal?: AbortSignal,
+  keep?: (entry: TarEntry) => boolean,
+): Promise<TarStreamRead> {
   const entries: TarEntry[] = [];
+  const kept = new Map<TarEntry, Uint8Array[]>();
   const seen = new Set<string>();
   let pax: Map<string, Uint8Array> | null = null;
   let longName: string | null = null;
@@ -223,15 +291,21 @@ export async function readTarEntries(
   // Each entry can carry a pax, a long-name and a long-link header, so the header count is capped at four per entry.
   const maxHeaders = limits.maxEntries * 4;
   let headers = 0;
+  /** Step over the block padding after `size` data bytes; an archive may end inside it. */
+  const skipPadding = async (size: number): Promise<void> => {
+    const pad = Math.ceil(size / BLOCK) * BLOCK - size;
+    if (pad > 0) pos += await source.skip(pad);
+  };
   for (;;) {
     if (signal?.aborted) throw signal.reason ?? new DOMException('Aborted', 'AbortError');
     const pending = pax !== null || longName !== null || longLink;
-    if (pos + BLOCK > blob.size) {
+    const h = await source.read(BLOCK);
+    if (h.byteLength < BLOCK) {
       // An archive that stops after a whole entry, with or without its block padding or end blocks, is read as ended; a cut header is not.
-      if (pos >= blob.size && !pending && sawEntry) break;
+      if (h.byteLength === 0 && !pending && sawEntry) break;
+      if (pos === 0) throw new TarReadError('not-tar', 'The file is not a tar archive.');
       throw new TarReadError('truncated', 'The tar archive ends inside a header.');
     }
-    const h = new Uint8Array(await blob.slice(pos, pos + BLOCK).arrayBuffer());
     if (isZeroBlock(h)) {
       if (pending) throw new TarReadError('corrupt', 'The tar archive ends after a pax or long-name header with no file.');
       break;
@@ -243,23 +317,28 @@ export async function readTarEntries(
     if (!checksumOk(h)) throw new TarReadError('checksum', 'A tar header checksum does not match.');
     const type = h[156] === 0 ? '0' : String.fromCharCode(h[156]!);
     let size = readNumber(h, 124, 12, 'size');
-    const dataOffset = pos + BLOCK;
+    pos += BLOCK;
+    const dataOffset = pos;
 
     if (type === 'x' || type === 'L' || type === 'K') {
       if (size > limits.maxMetaBytes) throw new TarReadError('limit', `A ${type === 'x' ? 'pax header' : type === 'L' ? 'long name' : 'long link target'} is larger than ${limits.maxMetaBytes} bytes.`);
       if ((type === 'x' && pax !== null) || (type === 'L' && longName !== null) || (type === 'K' && longLink)) {
         throw new TarReadError('corrupt', 'Two pax or long-name headers in a row describe the same file.');
       }
-      if (dataOffset + size > blob.size) throw new TarReadError('truncated', 'The tar archive ends inside a header.');
       if (type === 'K') {
         // A GNU long link target: the target is never followed, so it is not read.
+        const got = await source.skip(size);
+        pos += got;
+        if (got < size) throw new TarReadError('truncated', 'The tar archive ends inside a header.');
         longLink = true;
       } else {
-        const data = new Uint8Array(await blob.slice(dataOffset, dataOffset + size).arrayBuffer());
+        const data = await source.read(size);
+        pos += data.byteLength;
+        if (data.byteLength < size) throw new TarReadError('truncated', 'The tar archive ends inside a header.');
         if (type === 'x') pax = parsePax(data);
         else longName = decodeName(cString(data, 0, data.length));
       }
-      pos = dataOffset + Math.ceil(size / BLOCK) * BLOCK;
+      await skipPadding(size);
       continue;
     }
 
@@ -290,12 +369,12 @@ export async function readTarEntries(
     if (kind === null) throw typeRefusal(type, raw);
     // A symbolic link, device or FIFO has no data. A hard link can carry data in a pax archive, which is stepped over.
     if (type === '2' || kind === 'special') size = 0;
+    if (isDir) size = 0;
 
     let name = stripDotSlash(raw);
     if (isDir) name = name.replace(/\/+$/, '');
-    if (isDir && (name === '' || name === '.')) {
-      // The archive root (`./`) names nothing to read.
-    } else {
+    if (!(isDir && (name === '' || name === '.'))) {
+      // The archive root (`./`) names nothing to read, so it is not listed.
       const unsafe = unsafeEntryName(name);
       if (unsafe) throw new TarReadError('name', `"${raw}" cannot be read: ${unsafe}.`, raw);
       if (!isDir) {
@@ -303,13 +382,22 @@ export async function readTarEntries(
         seen.add(name);
       }
       if (entries.length >= limits.maxEntries) throw new TarReadError('limit', `The tar archive holds more than ${limits.maxEntries} entries.`);
-      if (isDir) size = 0;
-      if (dataOffset + size > blob.size) throw new TarReadError('truncated', `"${name}" runs past the end of the tar archive.`, name);
-      entries.push({ name, kind, size, dataOffset });
+      const entry: TarEntry = { name, kind, size, dataOffset };
+      let got: number;
+      if (kind === 'file' && keep?.(entry)) {
+        const parts = await source.take(size);
+        got = parts.reduce((n, p) => n + p.byteLength, 0);
+        kept.set(entry, parts);
+      } else {
+        got = await source.skip(size);
+      }
+      pos += got;
+      if (got < size) throw new TarReadError('truncated', `"${name}" runs past the end of the tar archive.`, name);
+      entries.push(entry);
     }
-    pos = dataOffset + Math.ceil((isDir ? 0 : size) / BLOCK) * BLOCK;
+    await skipPadding(size);
   }
-  return entries;
+  return { entries, kept };
 }
 
 /** The entry's bytes as a slice of the archive; nothing is copied. */

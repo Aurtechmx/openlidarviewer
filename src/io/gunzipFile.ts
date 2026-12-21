@@ -1,13 +1,15 @@
 /**
  * gunzipFile.ts: open a gzip-compressed LAS (`.las.gz`, as the Compress export
- * writes) as the LAS or LAZ file it holds, and a gzip-compressed tar
- * (`.tar.gz`, `.tgz`) as the tar archive it holds.
+ * writes) as the LAS or LAZ file it holds, and read a gzip-compressed tar
+ * (`.tar.gz`, `.tgz`) as a stream for untarScan.ts.
  *
- * The gzip magic bytes (1f 8b) decide, not the name. The file is decompressed
- * with the browser's DecompressionStream and held whole, so it is refused past
- * the whole-file limit. Only a LAS, LAZ or tar inside is opened; the tar goes
- * on to untarScan.ts, which opens the one scan it holds. A ZIP or any other
- * file inside a gzip is refused.
+ * The gzip magic bytes (1f 8b) decide, not the name, and the first 512
+ * decompressed bytes decide what is inside. The file is decompressed with the
+ * browser's DecompressionStream. A LAS is held whole, so it is refused past
+ * the whole-file limit. A tar is read in order as it decompresses and only
+ * the scan it holds is kept (untarScan.ts); a tar that decompresses past the
+ * whole-file limit is refused. A ZIP or any other file inside a gzip is
+ * refused.
  */
 import { LoadError } from './loadErrors';
 import { MAX_WHOLE_FILE_BYTES } from './loadPlan';
@@ -32,16 +34,8 @@ function formatMiB(bytes: number): string {
 /** The bytes read before the inner file is judged: one tar header. */
 const HEAD_BYTES = 512;
 
-/**
- * `site.las.gz` becomes `site.las`; a `.gz` with no inner extension becomes LAS.
- * A tar is named `site.tar` from `site.tar.gz`, `site.tgz`, `site.gz` or a
- * misnamed `site.las.gz`.
- */
-function innerName(name: string, inner: 'las' | 'tar'): string {
-  if (inner === 'tar') {
-    const bare = name.replace(/\.tgz$/i, '').replace(/\.(gz|gzip)$/i, '').replace(/\.(las|laz)$/i, '');
-    return /\.tar$/i.test(bare) ? bare : `${bare}.tar`;
-  }
+/** `site.las.gz` becomes `site.las`; a `.gz` with no inner extension becomes LAS. */
+function innerName(name: string): string {
   const bare = name.replace(/\.(gz|gzip)$/i, '');
   return /\.(las|laz)$/i.test(bare) ? bare : `${bare}.las`;
 }
@@ -52,14 +46,69 @@ function classify(head: Uint8Array): 'las' | 'tar' | null {
   return null;
 }
 
-async function headOf(parts: readonly Uint8Array[]): Promise<Uint8Array> {
-  return new Uint8Array(await new Blob([...parts] as BlobPart[]).slice(0, HEAD_BYTES).arrayBuffer());
+/** The first HEAD_BYTES of `parts`, copied. */
+function headOf(parts: readonly Uint8Array[]): Uint8Array {
+  const head = new Uint8Array(Math.min(HEAD_BYTES, parts.reduce((n, p) => n + p.byteLength, 0)));
+  let at = 0;
+  for (const p of parts) {
+    if (at >= head.byteLength) break;
+    const k = Math.min(p.byteLength, head.byteLength - at);
+    head.set(p.subarray(0, k), at);
+    at += k;
+  }
+  return head;
+}
+
+function abortReason(signal: AbortSignal): unknown {
+  return signal.reason ?? new DOMException('Aborted', 'AbortError');
+}
+
+function damaged(cause: unknown): LoadError {
+  return new LoadError('malformed-file', 'This gzip file is damaged and cannot be decompressed.', undefined, { cause, userFacing: true });
+}
+
+/** The decompressed bytes of `file`, refused when the browser has no DecompressionStream. */
+function decompressedReader(file: File): ReadableStreamDefaultReader<Uint8Array> {
+  if (typeof DecompressionStream === 'undefined') {
+    throw new LoadError('unsupported-format', 'This browser cannot decompress a gzip file. Extract the scan and open it.', undefined, { userFacing: true });
+  }
+  return file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
 }
 
 /**
- * The file a gzip holds when `file` is gzip, otherwise `file` itself. Refuses
- * a gzip that does not hold LAS, LAZ or tar, that is damaged, or that
- * decompresses past `maxBytes`.
+ * What the gzip `file` holds, judged from its first decompressed bytes: a LAS
+ * (or LAZ) or a tar. Refuses a gzip that holds anything else or whose first
+ * bytes cannot be decompressed. Reads no further than one tar header.
+ */
+export async function gzipInner(file: File, opts: { signal?: AbortSignal } = {}): Promise<'las' | 'tar'> {
+  const reader = decompressedReader(file);
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (total < HEAD_BYTES) {
+      if (opts.signal?.aborted) throw abortReason(opts.signal);
+      const { done, value } = await reader.read();
+      if (done) break;
+      parts.push(value);
+      total += value.byteLength;
+    }
+  } catch (err) {
+    if (opts.signal?.aborted ?? false) throw err;
+    throw damaged(err);
+  } finally {
+    reader.cancel().catch(() => {});
+  }
+  // A file shorter than one tar header can still be a LAS.
+  const inner = parts.length > 0 ? classify(headOf(parts)) : null;
+  if (inner === null) throw new LoadError('unsupported-format', GZIP_NOT_LAS, undefined, { userFacing: true });
+  return inner;
+}
+
+/**
+ * The LAS or LAZ a gzip holds when `file` is gzip, otherwise `file` itself.
+ * Refuses a gzip that does not hold LAS or LAZ, that is damaged, or that
+ * decompresses past `maxBytes`. A tar inside opens through scanFromTarGz
+ * (untarScan.ts), which keeps only the scan; gzipInner tells the two apart.
  */
 export async function gunzipIfGzip(
   file: File,
@@ -67,38 +116,129 @@ export async function gunzipIfGzip(
 ): Promise<File> {
   if (!isGzipHead(await file.slice(0, 2).arrayBuffer())) return file;
   const maxBytes = opts.maxBytes ?? MAX_WHOLE_FILE_BYTES;
-  if (typeof DecompressionStream === 'undefined') {
-    throw new LoadError('unsupported-format', 'This browser cannot decompress a gzip file. Extract the scan and open it.', undefined, { userFacing: true });
-  }
-  const reader = file.stream().pipeThrough(new DecompressionStream('gzip')).getReader();
+  const reader = decompressedReader(file);
   const parts: Uint8Array[] = [];
   let total = 0;
   let inner: 'las' | 'tar' | null = null;
   try {
     for (;;) {
-      if (opts.signal?.aborted) throw opts.signal.reason ?? new DOMException('Aborted', 'AbortError');
+      if (opts.signal?.aborted) throw abortReason(opts.signal);
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
       parts.push(value);
       if (inner === null && total >= HEAD_BYTES) {
-        inner = classify(await headOf(parts));
+        inner = classify(headOf(parts));
         if (inner === null) throw new LoadError('unsupported-format', GZIP_NOT_LAS, undefined, { userFacing: true });
+        if (inner === 'tar') throw new LoadError('unsupported-format', 'A tar inside a gzip opens through scanFromTarGz.');
       }
       if (total > maxBytes) {
-        const known = inner ?? classify(await headOf(parts)) ?? 'las';
+        const known = inner ?? classify(headOf(parts)) ?? 'las';
         throw new LoadError('memory-constraint', gzipTooLargeMessage(maxBytes, known), undefined, { userFacing: true });
       }
     }
   } catch (err) {
     reader.cancel().catch(() => {});
     if (err instanceof LoadError || (opts.signal?.aborted ?? false)) throw err;
-    throw new LoadError('malformed-file', 'This gzip file is damaged and cannot be decompressed.', undefined, { cause: err, userFacing: true });
+    throw damaged(err);
   }
   // A file shorter than one tar header can still be a LAS.
-  if (inner === null && parts.length > 0) inner = classify(await headOf(parts));
+  if (inner === null && parts.length > 0) inner = classify(headOf(parts));
   if (inner === null) throw new LoadError('unsupported-format', GZIP_NOT_LAS, undefined, { userFacing: true });
-  return new File(parts as BlobPart[], innerName(file.name, inner), { lastModified: file.lastModified });
+  if (inner === 'tar') throw new LoadError('unsupported-format', 'A tar inside a gzip opens through scanFromTarGz.');
+  return new File(parts as BlobPart[], innerName(file.name), { lastModified: file.lastModified });
+}
+
+/**
+ * The tar a gzip holds, read in order as it decompresses (the TarByteSource
+ * tarRead.ts reads). Only the bytes the caller takes are kept; read and
+ * stepped-over bytes are dropped. Refuses a damaged gzip, and a tar that
+ * decompresses past `maxBytes`. `signal` is checked before each decompressed
+ * chunk; an aborted read rejects with the signal's reason.
+ */
+export class GzipTarStream {
+  private readonly reader: ReadableStreamDefaultReader<Uint8Array>;
+  /** The unread rest of the current decompressed chunk. */
+  private chunk: Uint8Array = new Uint8Array(0);
+  private total = 0;
+  private ended = false;
+  private readonly maxBytes: number;
+  private readonly signal: AbortSignal | undefined;
+
+  constructor(file: File, maxBytes: number = MAX_WHOLE_FILE_BYTES, signal?: AbortSignal) {
+    this.maxBytes = maxBytes;
+    this.signal = signal;
+    this.reader = decompressedReader(file);
+  }
+
+  /** True when there are unread bytes, false at the end of the stream. */
+  private async fill(): Promise<boolean> {
+    while (this.chunk.byteLength === 0) {
+      if (this.ended) return false;
+      if (this.signal?.aborted) throw abortReason(this.signal);
+      let next: ReadableStreamReadResult<Uint8Array>;
+      try {
+        next = await this.reader.read();
+      } catch (err) {
+        if (this.signal?.aborted ?? false) throw err;
+        throw damaged(err);
+      }
+      if (next.done) {
+        this.ended = true;
+        return false;
+      }
+      this.total += next.value.byteLength;
+      if (this.total > this.maxBytes) {
+        throw new LoadError('memory-constraint', gzipTooLargeMessage(this.maxBytes, 'tar'), undefined, { userFacing: true });
+      }
+      this.chunk = next.value;
+    }
+    return true;
+  }
+
+  /** Consume up to `n` bytes, handing each piece to `use` when given. Returns the count consumed. */
+  private async consume(n: number, use?: (part: Uint8Array) => void): Promise<number> {
+    let got = 0;
+    while (got < n && await this.fill()) {
+      const k = Math.min(n - got, this.chunk.byteLength);
+      use?.(this.chunk.subarray(0, k));
+      this.chunk = this.chunk.subarray(k);
+      got += k;
+    }
+    return got;
+  }
+
+  async read(n: number): Promise<Uint8Array> {
+    const parts: Uint8Array[] = [];
+    const got = await this.consume(n, (p) => parts.push(p));
+    const out = new Uint8Array(got);
+    let at = 0;
+    for (const p of parts) {
+      out.set(p, at);
+      at += p.byteLength;
+    }
+    return out;
+  }
+
+  skip(n: number): Promise<number> {
+    return this.consume(n);
+  }
+
+  async take(n: number): Promise<Uint8Array[]> {
+    const parts: Uint8Array[] = [];
+    await this.consume(n, (p) => parts.push(p));
+    return parts;
+  }
+
+  /** Read to the end of the gzip stream, so a damaged end or a tar past the limit is refused. */
+  async drain(): Promise<void> {
+    while (await this.fill()) this.chunk = new Uint8Array(0);
+  }
+
+  /** Stop decompressing. */
+  cancel(): void {
+    this.reader.cancel().catch(() => {});
+  }
 }
 
 function isLasMagic(b: Uint8Array): boolean {

@@ -360,9 +360,13 @@ export async function openScan(file: File, deps: OpenScanDeps): Promise<void> {
     const droppedName = file.name;
     let fromZip = false;
     // A .las.gz opens as the LAS it holds (gunzipFile.ts), read from its own head.
-    // A .tar.gz unpacks to the tar it holds, which the tar branch below opens.
+    // A .tar.gz opens as the one scan its tar holds (untarScan.ts), read as it
+    // decompresses so only the scan is kept, with the .tar.gz name as its source.
     if (isGzipHead(headSlice)) {
-      file = await (await loadGunzipFile()).gunzipIfGzip(file, { signal: controller.signal });
+      const gunzip = await loadGunzipFile();
+      file = await gunzip.gzipInner(file, { signal: controller.signal }) === 'tar'
+        ? await (await loadUntarScan()).scanFromTarGz(file, { archiveName: droppedName, signal: controller.signal })
+        : await gunzip.gunzipIfGzip(file, { signal: controller.signal });
       headSlice = await file.slice(0, HEADER_PEEK_BYTES).arrayBuffer();
     } else if (isZipScanCandidate(file.name, headSlice)) {
       // A .zip opens as the one scan it holds (unzipScan.ts), under the inner name.

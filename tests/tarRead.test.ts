@@ -1,18 +1,19 @@
 /**
  * A tar archive (ustar, pax or GNU) that holds exactly one LAS, LAZ or COPC
- * file opens as that file, named by the inner file name. A .tar.gz unpacks
- * through the gzip reader first. Headers are checked before they are trusted,
- * and archives OLV does not read are refused with the reason.
+ * file opens as that file, named by the inner file name. A .tar.gz is read as
+ * it decompresses, with the same checks, and only the scan is kept. Headers
+ * are checked before they are trusted, and archives OLV does not read are
+ * refused with the reason.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LoadError } from '../src/io/loadErrors';
 import { loadLas } from '../src/io/loadLas';
 import { readTarEntries, TarReadError } from '../src/io/tarRead';
-import { scanFromTar } from '../src/io/untarScan';
+import { scanFromTar, scanFromTarGz } from '../src/io/untarScan';
 import { isTarHead } from '../src/io/gzipMagic';
-import { gunzipIfGzip, GZIP_NOT_LAS, gzipTooLargeMessage } from '../src/io/gunzipFile';
+import { gunzipIfGzip, gzipInner, GZIP_NOT_LAS, gzipTooLargeMessage } from '../src/io/gunzipFile';
 import { archiveNameOf } from '../src/io/archiveSource';
 import { tarHeader, tarOf, tarPadded, type TarTestEntry } from './helpers/tarBuild';
 
@@ -178,10 +179,10 @@ describe('reading a tar archive', () => {
     expect(out.name).toBe('tiny.laz');
     expect(new Uint8Array(await out.arrayBuffer())).toEqual(laz);
 
-    const tar = await gunzipIfGzip(new File([fixture('tar/bsdtar-default.tar.gz') as BlobPart], 'pier.tar.gz'));
-    expect(tar.name).toBe('pier.tar');
-    out = await scanFromTar(tar, { archiveName: 'pier.tar.gz' });
+    out = await scanFromTarGz(new File([fixture('tar/bsdtar-default.tar.gz') as BlobPart], 'pier.tar.gz'));
+    expect(out.name).toBe('tiny.laz');
     expect(new Uint8Array(await out.arrayBuffer())).toEqual(laz);
+    expect(archiveNameOf(out)).toBe('pier.tar.gz');
 
     // The same folder beside a symbolic link `latest -> pier/tiny.laz`.
     out = await scanFromTar(new File([fixture('tar/bsdtar-symlink.tar') as BlobPart], 'pier.tar'));
@@ -246,45 +247,189 @@ describe('reading a tar archive', () => {
 });
 
 describe('opening a .tar.gz', () => {
-  it('unpacks to the tar under a .tar name, which opens as its one scan', async () => {
+  const gzFile = async (tar: Uint8Array, name = 'job.tar.gz'): Promise<File> => new File([await gzip(tar) as BlobPart], name);
+
+  it('opens the one scan its tar holds, holding only the scan\'s bytes, with the .tar.gz as its source', async () => {
     const laz = fixture('tiny.laz');
-    const gz = new File([await gzip(tarOf([{ name: 'tiny.laz', data: laz }])) as BlobPart], 'job.tar.gz');
-    const tar = await gunzipIfGzip(gz);
-    expect(tar.name).toBe('job.tar');
-    expect(isTarHead(await tar.slice(0, 1024).arrayBuffer())).toBe(true);
-    const out = await scanFromTar(tar, { archiveName: gz.name });
+    const gz = await gzFile(tarOf([{ name: 'readme.txt', data: enc('survey notes') }, { name: 'job/tiny.laz', data: laz }]));
+    expect(await gzipInner(gz)).toBe('tar');
+    const out = await scanFromTarGz(gz);
     expect(out.name).toBe('tiny.laz');
+    expect(out.size).toBe(laz.length);
     expect(new Uint8Array(await out.arrayBuffer())).toEqual(laz);
     expect(archiveNameOf(out)).toBe('job.tar.gz');
+    expect(archiveNameOf(await scanFromTarGz(gz, { archiveName: 'dropped.tgz' }))).toBe('dropped.tgz');
   });
 
-  it('names the tar inside a .tgz, and inside a misnamed .las.gz', async () => {
+  it('reads a tar inside a .tgz and inside a misnamed .las.gz, and a LAS inside a .las.gz', async () => {
     const tar = await gzip(tarOf([{ name: 'a.las', data: fixture('tiny.las') }]));
-    expect((await gunzipIfGzip(new File([tar as BlobPart], 'job.tgz'))).name).toBe('job.tar');
-    expect((await gunzipIfGzip(new File([tar as BlobPart], 'site.las.gz'))).name).toBe('site.tar');
+    expect(await gzipInner(new File([tar as BlobPart], 'job.tgz'))).toBe('tar');
+    expect(await gzipInner(new File([tar as BlobPart], 'site.las.gz'))).toBe('tar');
+    expect((await scanFromTarGz(new File([tar as BlobPart], 'site.las.gz'))).name).toBe('a.las');
+    expect(await gzipInner(await gzFile(fixture('tiny.las'), 'tiny.las.gz'))).toBe('las');
+  });
+
+  it('builds no Blob or File larger than the scan', async () => {
+    const las = fixture('tiny.las');
+    const other = new Uint8Array(64 * 1024);
+    for (let i = 0; i < other.length; i++) other[i] = (i * 2654435761) >>> 24;
+    const gz = await gzFile(tarOf([{ name: 'ortho.tif', data: other }, { name: 'tiny.las', data: las }]));
+    const built: number[] = [];
+    const NativeBlob = globalThis.Blob;
+    const NativeFile = globalThis.File;
+    vi.stubGlobal('Blob', class extends NativeBlob {
+      constructor(parts?: BlobPart[], opts?: BlobPropertyBag) {
+        super(parts, opts);
+        built.push(this.size);
+      }
+    });
+    vi.stubGlobal('File', class extends NativeFile {
+      constructor(parts: BlobPart[], name: string, opts?: FilePropertyBag) {
+        super(parts, name, opts);
+        built.push(this.size);
+      }
+    });
+    let out: File;
+    try {
+      out = await scanFromTarGz(gz);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(built).toEqual([las.length]);
+    expect(new Uint8Array(await out.arrayBuffer())).toEqual(las);
+  });
+
+  it('makes the checks and refusals of a .tar on the same archive compressed', async () => {
+    const las = fixture('tiny.las');
+    const laz = fixture('tiny.laz');
+    const long = `${'folder/'.repeat(25)}tiny.las`;
+    const field = new Uint8Array(12);
+    field[0] = 0x80;
+    field[11] = las.length;
+    const badPax = enc('99 path=a.las\n');
+    const archives: Uint8Array[] = [
+      tarOf([{ name: './', type: '5' }, { name: './._tiny.laz', data: enc('apple double') }, { name: './tiny.laz', data: laz }]),
+      tarOf([{ name: 'tile.las', prefix: 'jobs/2026/pier', data: las }]),
+      tarOf([{ name: long.slice(0, 99), gnu: true, longName: long, data: las }]),
+      tarOf([{ name: 'short', headerSize: 0, pax: { path: long, size: String(las.length), mtime: '1.5' }, data: las }]),
+      tarOf([{ name: 'a.las', sizeField: field, data: las, gnu: true }]),
+      tarOf([{ name: 'a.las', data: las }], { end: false }),
+      tarOf([{ name: 'a.las', data: enc('LASF') }], { end: false }).slice(0, 512 + 4),
+      tarOf([{ name: 'survey/tiny.laz', data: laz }, { name: 'latest', type: '2' }, { name: 'copy', type: '1' }, { name: 'pipe', type: '6' }, { name: 'deep', type: '2', gnu: true, longLink: 'x'.repeat(200) }]),
+      tarOf([{ name: 'tiny.las', pax: { 'SCHILY.xattr.com.apple.provenance': new Uint8Array([1, 2, 0, 0xd4, 0xff]) }, data: las }]),
+      tarOf([{ name: 'a.las', data: las, badChecksum: true }]),
+      tarOf([{ name: 'a.las', sizeField: enc('00000x00000\0') }]),
+      tarOf([{ name: 'a.las', data: enc('LASF'), headerSize: 1_000_000 }], { end: false }),
+      tarOf([{ name: '../evil.las', data: enc('LASF') }]),
+      tarOf([{ name: '/etc/scan.las', data: enc('LASF') }]),
+      tarOf([{ name: 'x', pax: { path: new Uint8Array([0x61, 0xff, 0x2e, 0x6c, 0x61, 0x73]) }, data: enc('LASF') }]),
+      tarOf([{ name: 'a.las', data: las }, { name: './a.las', data: las }]),
+      tarOf([{ name: 'a.las', type: '2' }, { name: 'b.laz', data: laz }]),
+      tarOf([{ name: 'dev.las', type: '3' }, { name: 'b.laz', data: laz }]),
+      tarOf([{ name: 'a.las', type: 'S', gnu: true }, { name: 'b.laz', data: laz }]),
+      tarOf([{ name: 'a.las', pax: { 'GNU.sparse.major': '1' } }, { name: 'b.laz', data: laz }]),
+      tarOf([{ name: 'pax_global_header', type: 'g' }, { name: 'b.laz', data: laz }]),
+      tarOf([{ name: 'a.las', pax: { comment: 'x'.repeat(70 * 1024) } }]),
+      new Uint8Array([...tarHeader({ name: 'PaxHeader', type: 'x' }, badPax.length), ...tarPadded(badPax), ...tarHeader({ name: 'a.las' }, 0), ...new Uint8Array(1024)]),
+      tarOf([{ name: 'PaxHeader', type: 'x', data: enc('11 path=a\n') }]).slice(0, 1024),
+      tarOf([{ name: 'a.las', data: las }, { name: 'b.laz', data: laz }]),
+      tarOf([{ name: 'readme.txt', data: enc('hello') }]),
+      tarOf([{ name: 'docs', type: '5' }]),
+      tarOf([{ name: 'a.las', data: las }]).slice(0, 700),
+      new Uint8Array(1024),
+    ];
+    const outcome = async (p: Promise<File>): Promise<unknown> => p.then(
+      async (f) => ({ name: f.name, bytes: Array.from(new Uint8Array(await f.arrayBuffer())) }),
+      (e: unknown) => (e instanceof LoadError ? { category: e.category, message: e.message } : { thrown: String(e) }),
+    );
+    for (const tar of archives) {
+      const plain = await outcome(scanFromTar(new File([tar as BlobPart], 'job.tar')));
+      const compressed = await outcome(scanFromTarGz(await gzFile(tar)));
+      expect(compressed).toEqual(plain);
+    }
+    const entries = Array.from({ length: 4 }, (_, i) => ({ name: `f${i}.txt`, data: enc('x') }));
+    const limits = { maxEntries: 3, maxMetaBytes: 1024 };
+    expect(await outcome(scanFromTarGz(await gzFile(tarOf(entries)), { limits })))
+      .toEqual(await outcome(scanFromTar(new File([tarOf(entries) as BlobPart], 'job.tar'), { limits })));
   });
 
   it('names the tar when the cap is reached before one whole tar header', async () => {
     const head = tarHeader({ name: 'a.las' }, 0).slice(0, 300);
-    const gz = new File([await gzip(head) as BlobPart], 'job.tar.gz');
-    const err = await refusal(gunzipIfGzip(gz, { maxBytes: 299 }));
+    const err = await refusal(scanFromTarGz(await gzFile(head), { maxBytes: 299 }));
     expect(err.message).toBe(gzipTooLargeMessage(299, 'tar'));
   });
 
-  it('refuses a .tar.gz past the gzip cap, naming the tar', async () => {
+  it('refuses a .tar.gz past the gzip cap, naming the tar, whether the scan or another member crosses it', async () => {
     const big = new Uint8Array(300_000);
     big.set(fixture('tiny.las'));
-    const gz = new File([await gzip(tarOf([{ name: 'big.las', data: big }])) as BlobPart], 'big.tar.gz');
-    const err = await refusal(gunzipIfGzip(gz, { maxBytes: 100_000 }));
+    let err = await refusal(scanFromTarGz(await gzFile(tarOf([{ name: 'big.las', data: big }]), 'big.tar.gz'), { maxBytes: 100_000 }));
     expect(err.message).toBe(gzipTooLargeMessage(100_000, 'tar'));
     expect(err.category).toBe('memory-constraint');
+    err = await refusal(scanFromTarGz(await gzFile(tarOf([{ name: 'a.las', data: fixture('tiny.las') }, { name: 'ortho.tif', data: big }])), { maxBytes: 100_000 }));
+    expect(err.message).toBe(gzipTooLargeMessage(100_000, 'tar'));
+  });
+
+  it('refuses a .tar.gz whose gzip stream is cut, even after the end of the tar', async () => {
+    const gz = await gzip(tarOf([{ name: 'a.las', data: fixture('tiny.las') }]));
+    const err = await refusal(scanFromTarGz(new File([gz.slice(0, gz.length - 4) as BlobPart], 'cut.tar.gz')));
+    expect(err.message).toBe('This gzip file is damaged and cannot be decompressed.');
+    expect(err.category).toBe('malformed-file');
+  });
+
+  it('opens no tar through the whole-file gzip reader', async () => {
+    const gz = await gzFile(tarOf([{ name: 'a.las', data: fixture('tiny.las') }]));
+    const err = await refusal(gunzipIfGzip(gz));
+    expect(err.userFacing).toBe(false);
   });
 
   it('still refuses a gzip that holds neither a scan nor a tar', async () => {
     const zipHead = new Uint8Array(1024);
     zipHead.set([0x50, 0x4b, 3, 4]);
-    const err = await refusal(gunzipIfGzip(new File([await gzip(zipHead) as BlobPart], 'bundle.zip.gz')));
+    let err = await refusal(gzipInner(new File([await gzip(zipHead) as BlobPart], 'bundle.zip.gz')));
     expect(err.message).toBe(GZIP_NOT_LAS);
+    err = await refusal(gzipInner(new File([await gzip(new Uint8Array(0)) as BlobPart], 'empty.gz')));
+    expect(err.message).toBe(GZIP_NOT_LAS);
+  });
+
+  it('rejects with the signal\'s reason on Cancel, before or during the read, not with a tar refusal', async () => {
+    const before = new AbortController();
+    before.abort();
+    const gz = await gzFile(tarOf([{ name: 'a.las', data: fixture('tiny.las') }]));
+    let err = await scanFromTarGz(gz, { signal: before.signal }).then(() => null, (e: unknown) => e);
+    expect(err).not.toBeInstanceOf(LoadError);
+    expect((err as Error).name).toBe('AbortError');
+
+    // The user cancels once the first compressed chunk has been read.
+    const noise = new Uint8Array(128 * 1024);
+    let x = 0x9e3779b9;
+    for (let i = 0; i < noise.length; i++) {
+      x ^= x << 13;
+      x ^= x >>> 17;
+      x ^= x << 5;
+      noise[i] = x & 0xff;
+    }
+    const bytes = await gzip(tarOf([{ name: 'ortho.tif', data: noise }, { name: 'a.las', data: fixture('tiny.las') }]));
+    const controller = new AbortController();
+    const reason = new DOMException('The user cancelled.', 'AbortError');
+    const chunk = 1024;
+    let pulls = 0;
+    class CancelOnRead extends File {
+      override stream(): ReadableStream<Uint8Array<ArrayBuffer>> {
+        return new ReadableStream<Uint8Array<ArrayBuffer>>({
+          pull: (c) => {
+            if (pulls === 1) controller.abort(reason);
+            const start = pulls++ * chunk;
+            if (start >= bytes.length) c.close();
+            else c.enqueue(bytes.slice(start, start + chunk));
+          },
+        });
+      }
+    }
+    err = await scanFromTarGz(new CancelOnRead([bytes as BlobPart], 'job.tar.gz'), { signal: controller.signal }).then(() => null, (e: unknown) => e);
+    expect(pulls).toBeGreaterThan(1);
+    expect(err).toBe(reason);
+    // Uncancelled, the same archive opens.
+    expect((await scanFromTarGz(new File([bytes as BlobPart], 'job.tar.gz'))).name).toBe('a.las');
   });
 });
 
