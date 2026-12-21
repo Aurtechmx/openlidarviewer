@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "label": "volume-known-answer-baseline",
-  "generatedAt": "2026-12-18",
+  "generatedAt": "2026-12-21",
   "revision": "fix/volume-band-curvature",
   "test": "tests/benchmark/volumeKnownAnswerBaseline.test.ts",
   "runCommand": "npx vitest run tests/benchmark/volumeKnownAnswerBaseline.test.ts",
@@ -16,7 +16,7 @@
       "recordedM3": 56.299,
       "toleranceRel": 0.2,
       "interpolationVerdict": "ok",
-      "recordedSurfaceSigmaM3": 0.084
+      "recordedSurfaceSigmaM3": 0.05
     },
     {
       "id": "l-shaped-lasso",

@@ -1055,7 +1055,8 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
   // Hyy Myy) with M the part's second moments per unit area. For a quadratic
   // surface the result is the area mean of a whole cell whatever the point
   // layout and noise level; on a plane it is the plain median. The spread is
-  // taken from the same detrended heights. The linear part stays in the
+  // taken from the same detrended heights, or from the raw heights where the
+  // range of the cell's heights holds the result. The linear part stays in the
   // heights: removing it with a gradient from neighbouring medians added
   // more sampling error than it took out.
   const quad = cellQuadratics(supported, nx, ny, cell);
@@ -1077,7 +1078,6 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
       d[i - from] = binned[i] - 0.5 * (hxx * dx * dx + 2 * hxy * dx * dy + hyy * dy * dy);
     }
     const med = median(d);
-    const spread = nmad(d, med);
     // The area mean of a cell lies between the lowest and highest surface in
     // it, and the cell's points sample that surface, so the result is held to
     // the range of the cell's own heights. Where the surface is smooth the
@@ -1089,7 +1089,12 @@ export function stockpileAreaGrid(input: StockpileAreaGridInput): StockpileAreaG
       if (binned[i] < lo) lo = binned[i];
       if (binned[i] > hi) hi = binned[i];
     }
-    const z = Math.min(hi, Math.max(lo, med + 0.5 * (hxx * c.mxx + 2 * hxy * c.mxy + hyy * c.myy)));
+    const modelled = med + 0.5 * (hxx * c.mxx + 2 * hxy * c.mxy + hyy * c.myy);
+    const z = Math.min(hi, Math.max(lo, modelled));
+    // Where the range holds the cell, the quadratic model does not describe
+    // it, so its heights minus that model are not scatter about the surface:
+    // the spread comes from the cell's own heights.
+    const spread = z === modelled && lo < hi ? nmad(d, med) : nmad(binned.subarray(from, to), c.rawZ);
     cellLo[t] = lo;
     cellHi[t] = hi;
     const dz = z - baseZ(input.base, c.cx, c.cy);

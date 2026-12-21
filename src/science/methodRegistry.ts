@@ -526,7 +526,8 @@ export const METHOD_REGISTRY: Readonly<Record<string, MethodEntry>> = {
       'and each covered cell it is interpolated from, with the same weights, ' +
       'held to the range of those cells\' point heights, so the height of a ' +
       'thin gap on the rim of a mound follows the slope down to the gap. The ' +
-      'spread of each cell is the NMAD of the detrended heights.',
+      'spread of each cell is the NMAD of the detrended heights, or of its raw ' +
+      'heights where the range holds the height.',
     citation:
       'Internal composition (area-weighted DEM-of-difference integration; ' +
       'Sutherland & Hodgman (1974) polygon clipping); standard earthworks method.',
