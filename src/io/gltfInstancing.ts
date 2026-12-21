@@ -137,13 +137,14 @@ function planNode(node: Json, accessors: readonly unknown[], notKept: Set<string
 }
 
 /**
- * The fewest vertices one placing of a primitive emits, from the JSON. It is
+ * The vertices one placing of a primitive is counted as, from the JSON. It is
  * exact for a primitive with no indices and for a Draco one, whose decoded
  * vertices all open. An indexed primitive emits the vertices its indices name,
  * which only the index data tells: it counts as one here, and the scene walk
- * counts it exactly before any point is stored.
+ * counts it exactly before any point is stored. Indices that all lie past the
+ * vertex data, which the format does not allow, name none and still count as one.
  */
-function leastVertices(primitive: unknown, accessors: readonly unknown[]): number {
+function countedVertices(primitive: unknown, accessors: readonly unknown[]): number {
   if (!isObject(primitive) || !isObject(primitive.attributes)) return 0;
   const countOf = (index: unknown): number => {
     const accessor = whole(index) ? accessors[index] : undefined;
@@ -206,7 +207,7 @@ export function planGltfInstancing(document: unknown, maxVertices: number): Gltf
     if (each === undefined) {
       const mesh = whole(node.mesh) ? meshes[node.mesh] : undefined;
       each = 0;
-      for (const primitive of listOf(isObject(mesh) ? mesh.primitives : undefined)) each += leastVertices(primitive, accessors);
+      for (const primitive of listOf(isObject(mesh) ? mesh.primitives : undefined)) each += countedVertices(primitive, accessors);
       perMesh.set(node.mesh, each);
     }
     vertices += each * (plan?.count ?? 1);

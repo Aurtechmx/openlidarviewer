@@ -48,17 +48,23 @@ import { authoredNormals } from './authoredNormals';
 
 /** The load warning naming the batch data the cloud does not keep, or undefined when the tile has none. */
 function batchNotKeptWarning({ batchTable, batchIds }: PntsTile): string | undefined {
-  const names = new Set<string>(batchTable?.dracoProperties);
-  for (const name of Object.keys(batchTable?.json ?? {})) if (name !== 'extensions' && name !== 'extras') names.add(name);
-  // Another extension on the batch table holds properties of its own, such as a hierarchy.
-  const extensions = batchTable?.json.extensions;
-  if (typeof extensions === 'object' && extensions !== null) {
+  const { extensions, extras, ...properties } = batchTable?.json ?? {};
+  const names = new Set<string>([...(batchTable?.dracoProperties ?? []), ...Object.keys(properties)]);
+  if (typeof extensions === 'object' && extensions !== null && !Array.isArray(extensions)) {
+    // Another extension on the batch table holds properties of its own, such as a hierarchy.
     for (const name of Object.keys(extensions)) if (name !== DRACO_EXTENSION) names.add(name);
+  } else if (extensions !== undefined && extensions !== null) {
+    names.add('extensions');
   }
+  const others: string[] = [];
+  const empty = extras === undefined || extras === null || (typeof extras === 'object' && Object.keys(extras).length === 0);
+  if (!empty) others.push('batch-table extras');
+  if (batchIds) others.push('batch ids');
   const list = [...names];
-  if (list.length === 0) return batchIds ? 'The PNTS batch ids are not kept.' : undefined;
+  if (list.length === 0) return others.length > 0 ? `The PNTS ${others.join(' and ')} are not kept.` : undefined;
   const one = list.length === 1;
-  return `The PNTS batch-table propert${one ? 'y' : 'ies'} ${listNotKeptNames(list)} ${one ? 'is' : 'are'} not kept${batchIds ? ', and neither are the batch ids' : ''}.`;
+  return `The PNTS batch-table propert${one ? 'y' : 'ies'} ${listNotKeptNames(list)} ${one ? 'is' : 'are'} not kept` +
+    `${others.length > 0 ? `, and neither are the ${others.join(' or the ')}` : ''}.`;
 }
 
 /**

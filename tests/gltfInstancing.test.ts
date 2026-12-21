@@ -202,6 +202,43 @@ describe('glTF GPU instancing: attributes that are not kept', () => {
   });
 });
 
+describe('glTF GPU instancing: normals under a scale', () => {
+  const FLATTENED = "The glTF's normals are not kept: a node, instance or joint transform, such as a scale of 0, leaves some of them no direction.";
+  const scaled = async (SCALE: number[], normal: number[]): Promise<PointCloud> => {
+    const b = new GltfBuilder();
+    const attributes = { POSITION: b.add(vec3([1, 2, 3])), NORMAL: b.add(vec3(normal)) };
+    return loadGltf(b.build({ meshes: [{ primitives: [{ attributes }] }], nodes: [withInstances({ SCALE: b.add(vec3(SCALE)) })] }), 'gltf');
+  };
+
+  it.each([
+    ['1e-7 on every axis', [1, 1, 1, 1e-7, 1e-7, 1e-7]],
+    ['1e-7 on the axes the normal is across', [1, 1, 1, 1, 1e-7, 1e-7]],
+    ['1e-15 on every axis', [1, 1, 1, 1e-15, 1e-15, 1e-15]],
+    ['1e8 on every axis', [1, 1, 1, 1e8, 1e8, 1e8]],
+    ['1e8 on the axis of the normal', [1, 1, 1, 1e8, 1, 1]],
+  ])('keeps them at a scale of %s (by hand)', async (_, scale) => {
+    // A normal along an axis keeps its direction under any scale along the axes.
+    const cloud = await scaled(scale, [1, 0, 0]);
+    expect([...cloud.normals!]).toEqual([1, 0, 0, 1, 0, 0]);
+    expect(cloud.metadata?.loadWarnings).toBeUndefined();
+  });
+
+  it('says so when a scale of 0 leaves a normal no direction', async () => {
+    const cloud = await scaled([1, 1, 1, 0, 0, 0], [1, 0, 0]);
+    expectPoints(cloud, [[1, 2, 3], [0, 0, 0]]);
+    expect(cloud.normals).toBeUndefined();
+    expect(cloud.metadata?.loadWarnings).toEqual([FLATTENED]);
+  });
+
+  it('says so for an ordinary node', async () => {
+    const b = new GltfBuilder();
+    const attributes = { POSITION: b.add(vec3([1, 2, 3])), NORMAL: b.add(vec3([1, 0, 0])) };
+    const cloud = await loadGltf(b.build({ meshes: [{ primitives: [{ attributes }] }], nodes: [{ mesh: 0, scale: [1, 0, 1] }] }), 'gltf');
+    expect(cloud.normals).toBeUndefined();
+    expect(cloud.metadata?.loadWarnings).toEqual([FLATTENED]);
+  });
+});
+
 describe('glTF GPU instancing: stored position step', () => {
   /** KHR_mesh_quantization positions: a step of one unit before the transforms. */
   const integers = (attributes: Record<string, AccessorSpec>, node: object): ArrayBuffer => {
@@ -335,6 +372,7 @@ describe('glTF GPU instancing: refusals', () => {
     ['a node with no mesh', () => build({ attributes: { TRANSLATION: 1 } }, {}), /node with no mesh/],
     ['a skinned mesh', () => build({ attributes: { TRANSLATION: 1 } }, { mesh: 0, skin: 0 }, { skins: [{ joints: [0] }] }), /skinned mesh with GPU instancing/],
     ['an attribute the format does not define', () => instanced({ TRANSLATION: T, SHEAR: T }), /attribute SHEAR, which the format does not define/],
+    ['an attribute with an empty name', () => instanced({ TRANSLATION: T, '': T }), /attribute "", which the format does not define/],
     ['a translation of four values', () => instanced({ TRANSLATION: vec4([1, 0, 0, 0]) }), /TRANSLATION is in a number type/],
     ['an integer scale', () => instanced({ SCALE: { values: [1, 1, 1], componentType: 5120, type: 'VEC3', normalized: true } }), /SCALE is in a number type/],
     ['an integer rotation that is not normalized', () => instanced({ ROTATION: { values: [0, 0, 0, 1], componentType: 5122, type: 'VEC4' } }), /ROTATION is in a number type/],

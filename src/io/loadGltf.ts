@@ -25,7 +25,7 @@ import { GLTF_COMPONENT_BYTES, GLTF_TYPE_COMPONENTS } from './gltfComponents';
 import { GLTFLoader, postProcessGLTF } from '@loaders.gl/gltf';
 import { LOCAL_ONLY_LOADER_OPTIONS } from './loaderConfig';
 import { Matrix4, Quaternion, Vector3 } from 'three';
-import { PointCloud, type DracoPositionStep, type StoredPositionStep } from '../model/PointCloud';
+import { PointCloud, type CloudMetadata, type DracoPositionStep, type StoredPositionStep } from '../model/PointCloud';
 import { formatSpecificationCrs } from '../geo/CoordinateTypes';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
 import { authoredNormals } from './authoredNormals';
@@ -219,6 +219,8 @@ interface Staging {
   rgb: Uint8Array | null;
   /** Unit normals, xyz per vertex. */
   nrm: Float32Array | null;
+  /** The normal channel was dropped because a transform leaves a normal no direction. */
+  normalsFlattened: boolean;
   /** Vertices written so far. */
   at: number;
   /** Vertices drawn see-through: effective alpha below 1 under a BLEND material. */
@@ -232,6 +234,9 @@ interface Staging {
   /** A counted vertex had a material base colour factor alpha below 1. */
   materialOpacity: boolean;
 }
+
+const NORMALS_FLATTENED =
+  "The glTF's normals are not kept: a node, instance or joint transform, such as a scale of 0, leaves some of them no direction.";
 
 /** The load warning for vertices whose transparency the cloud does not keep. */
 function gltfAlphaWarning(out: Staging, total: number): string {
@@ -437,7 +442,9 @@ function collectNode(node: GltfNode, parentWorld: Matrix4, walk: NodeWalk, depth
 
 /**
  * The cofactors of a column-major 4x4 matrix's upper 3x3, row by row, then
- * the sign of its determinant: what turns a normal under that matrix.
+ * the sign of its determinant: what turns a normal under that matrix. The last
+ * three are the longest each row of cofactors can be, the product of the
+ * lengths of the two matrix columns it is worked out from.
  */
 function normalMatrix(m: readonly number[]): number[] {
   const [a, b, c, , d, e, f, , g, h, k] = m;
@@ -445,7 +452,8 @@ function normalMatrix(m: readonly number[]): number[] {
   const c10 = c * h - b * k, c11 = a * k - c * g, c12 = b * g - a * h;
   const c20 = b * f - c * e, c21 = c * d - a * f, c22 = a * e - b * d;
   const det = a * c00 + b * c01 + c * c02;
-  return [c00, c01, c02, c10, c11, c12, c20, c21, c22, det < 0 ? -1 : 1];
+  const la = Math.hypot(a, b, c), ld = Math.hypot(d, e, f), lg = Math.hypot(g, h, k);
+  return [c00, c01, c02, c10, c11, c12, c20, c21, c22, det < 0 ? -1 : 1, ld * lg, lg * la, la * ld];
 }
 
 /**
@@ -456,7 +464,9 @@ function normalMatrix(m: readonly number[]): number[] {
  */
 function stagePrimitive(placed: PlacedPrimitive, out: Staging): void {
   const { primitive, src, vertexCount, sourceCount, used, morph, skin } = placed;
-  const copies = copiesOf(placed);
+  // A primitive that emits no vertices is outside the vertex limit, so its
+  // instances are not walked. Its normals still decide whether the channel stays.
+  const copies = vertexCount > 0 ? copiesOf(placed) : 0;
   // The matrix that places source vertex `s`: the node's, the instance's, or the skin's blend for that vertex.
   const scratch: number[] = new Array<number>(16);
   const instance: number[] = new Array<number>(16);
@@ -510,7 +520,7 @@ function stagePrimitive(placed: PlacedPrimitive, out: Staging): void {
       const base = out.at + copy * vertexCount;
       for (let i = 0; i < vertexCount; i++) {
         const s = used ? used[i] : i;
-        const [c00, c01, c02, c10, c11, c12, c20, c21, c22, sign] = skin ? normalMatrix(matrixOf(s)) : rigid;
+        const [c00, c01, c02, c10, c11, c12, c20, c21, c22, sign, l0, l1, l2] = skin ? normalMatrix(matrixOf(s)) : rigid;
         const x = primNormals[s * 3];
         const y = primNormals[s * 3 + 1];
         const z = primNormals[s * 3 + 2];
@@ -518,10 +528,13 @@ function stagePrimitive(placed: PlacedPrimitive, out: Staging): void {
         const ny = c01 * x + c11 * y + c21 * z;
         const nz = c02 * x + c12 * y + c22 * z;
         const len = Math.hypot(nx, ny, nz);
-        // A singular node can flatten a normal to zero; it has no direction
-        // left, so the channel is dropped rather than carried as non-unit.
-        if (!(len > 1e-12)) {
+        // A singular matrix can flatten a normal to zero; it has no direction
+        // left, so the channel is dropped rather than carried as non-unit. The
+        // length is held against the terms it is summed from, so a small scale
+        // keeps its normals and a remainder of rounding is not a direction.
+        if (!(len > 1e-12 * (Math.abs(x) * l0 + Math.abs(y) * l1 + Math.abs(z) * l2))) {
           out.nrm = null;
+          out.normalsFlattened = true;
           break;
         }
         const o = (base + i) * 3;
@@ -1172,6 +1185,7 @@ export async function loadGltf(
     xyz: new Float64Array(total * 3),
     rgb: walk.placed.some((p) => p.vertexCount > 0 && p.primitive.attributes.COLOR_0) ? new Uint8Array(total * 3) : null,
     nrm: walk.placed.every((p) => p.primitive.attributes.NORMAL) ? new Float32Array(total * 3) : null,
+    normalsFlattened: false,
     at: 0,
     translucent: 0,
     masked: 0,
@@ -1214,7 +1228,13 @@ export async function loadGltf(
     // Transparency no export writes: an export then needs the reduced-copy choice and names the loss.
     ...(alphaLost ? { spectral: { alpha: true as const, alphaFacts } } : {}),
   };
-  const alphaWarning = alphaLost ? gltfAlphaWarning(out, total) : undefined;
+  // One line each, in this order.
+  const warnings = [
+    alphaLost ? gltfAlphaWarning(out, total) : undefined,
+    out.normalsFlattened ? NORMALS_FLATTENED : undefined,
+    instancingWarning(instancing),
+    clean.warning,
+  ];
 
   return new PointCloud({
     positions: clean.positions,
@@ -1223,6 +1243,6 @@ export async function loadGltf(
     origin: clean.origin,
     sourceFormat: sourceFormat as SourceFormat,
     name,
-    metadata: withLoadWarning(withLoadWarning(withLoadWarning(declared, alphaWarning), instancingWarning(instancing)), clean.warning),
+    metadata: warnings.reduce<CloudMetadata | undefined>(withLoadWarning, declared),
   });
 }

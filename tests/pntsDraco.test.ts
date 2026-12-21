@@ -196,6 +196,12 @@ describe('decodePnts: Draco refusals', () => {
     expect(parsePnts(tile, { keepBatchMetadata: false }).pointsLength).toBe(POINTS);
   });
 
+  it('opens a tile with no Draco stream whose batch table names no property in one', () => {
+    const tile = parsePnts(plainPntsTile(positions, undefined, { extensions: { [DRACO_PNTS]: { properties: {} } } }));
+    expect(tile.pointsLength).toBe(POINTS);
+    expect(tile.batchTable?.dracoProperties).toEqual([]);
+  });
+
   it('refuses a POSITION id that names an attribute of another type', async () => {
     // Normals come out dequantised as three float32s, so only the attribute
     // type tells them from unquantised positions.
@@ -349,12 +355,24 @@ describe('loadPnts and the streaming decoder: Draco tiles', () => {
     expect(await named({})).toBeUndefined();
   });
 
+  it('loadPnts names batch-table extras, an empty property name and extensions that are not an object', async () => {
+    const named = async (table: Record<string, unknown>) => (await loadPnts(plainPntsTile(positions, rgb, table))).metadata?.loadWarnings;
+    expect(await named({ extras: { site: 'A' } })).toEqual(['The PNTS batch-table extras are not kept.']);
+    expect(await named({ Height: [1], extras: 0 })).toEqual(['The PNTS batch-table property Height is not kept, and neither are the batch-table extras.']);
+    expect(await named({ '': [1], ' ': [2] })).toEqual(['The PNTS batch-table properties "", " " are not kept.']);
+    expect(await named({ extensions: ['a'] })).toEqual(['The PNTS batch-table property extensions is not kept.']);
+    expect(await named({ extras: null, extensions: null })).toBeUndefined();
+  });
+
   it('loadPnts says that batch ids are not kept', async () => {
     const encoded = await encodePntsDraco({ positions, batchIds: new Uint16Array([0, 1, 0, 1, 0, 1]) });
     const load = async (batchTable?: Record<string, unknown>) =>
       (await loadPnts(dracoPntsTile(encoded, POINTS, { featureTable: { BATCH_LENGTH: 2 }, batchTable }))).metadata?.loadWarnings;
     expect(await load()).toEqual(['The PNTS batch ids are not kept.']);
     expect(await load({ Name: ['a', 'b'] })).toEqual(['The PNTS batch-table property Name is not kept, and neither are the batch ids.']);
+    expect(await load({ extras: { site: 'A' } })).toEqual(['The PNTS batch-table extras and batch ids are not kept.']);
+    expect(await load({ Name: ['a', 'b'], extras: { site: 'A' } }))
+      .toEqual(['The PNTS batch-table property Name is not kept, and neither are the batch-table extras or the batch ids.']);
   });
 
   it('PntsChunkDecoder decodes a Draco tile and keeps the largest placed step', async () => {

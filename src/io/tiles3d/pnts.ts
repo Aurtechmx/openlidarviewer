@@ -521,11 +521,13 @@ function readBatchTableDraco(batchTable: JsonObject, draco: DracoPlan | null): M
   const ext = dracoExtensionOf(batchTable);
   if (ext === undefined) return out;
   const properties = dracoPropertiesOf(ext);
+  const declaredProperties = Object.entries(properties);
+  if (declaredProperties.length === 0) return out;
   if (draco === null) {
     throw new LoadError('malformed-file', `PNTS: the batch table's ${DRACO_EXTENSION} names properties, but the tile has no Draco stream.`);
   }
   const seen = new Set<number>(Object.values(draco.ids));
-  for (const [name, declared] of Object.entries(properties)) {
+  for (const [name, declared] of declaredProperties) {
     const id = dracoIdOf(declared, name);
     if (seen.has(id)) throw new LoadError('malformed-file', `PNTS: ${DRACO_EXTENSION} names attribute ${id} twice.`);
     seen.add(id);
