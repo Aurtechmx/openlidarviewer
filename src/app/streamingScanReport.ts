@@ -36,6 +36,8 @@ import type { SpatialContext } from '../geo/SpatialContext';
 import type { CrsLinearUnit } from '../io/crs';
 import { notScopedSentinel } from '../render/class/classScope';
 import { streamingSourceLabel, type StreamingSourceKind } from '../render/streaming/StreamingSource';
+import { dracoPositionStepText } from '../io/draco/dracoPositionStepText';
+import type { DracoPositionStep } from '../model/PointCloud';
 
 // Re-exported so the shell reaches every streaming report row builder through
 // one seam. The extent block's unit gate is the same `SpatialContext` gate the
@@ -181,6 +183,24 @@ export interface StreamingReportCloud {
   readonly crs?: () => { readonly linearUnit?: CrsLinearUnit; readonly linearUnitToMetres?: number; readonly verticalUnitToMetres?: number } | null;
   readonly maxDepth?: () => number;
   readonly octree?: { nodes: () => readonly unknown[] };
+  /** The largest Draco position step of the tiles decoded so far; undefined while none was quantised. */
+  readonly dracoPositionStep?: () => DracoPositionStep | undefined;
+}
+
+/**
+ * The Draco position step row of a streamed scan. Tiles are decoded as the
+ * camera needs them, so the figure is the largest step of the tiles decoded
+ * so far and can grow as more tiles arrive. A decoding fact, read by no
+ * accuracy figure.
+ */
+export function streamingDracoStepRows(cloud: Pick<StreamingReportCloud, 'dracoPositionStep'>): AnalysisRow[] {
+  const step = cloud.dracoPositionStep?.();
+  if (step === undefined) return [];
+  return [{
+    label: 'Draco position step',
+    value: `${dracoPositionStepText(step)}, largest of the tiles decoded so far`,
+    status: 'info',
+  }];
 }
 
 /**
@@ -262,6 +282,7 @@ export function runStreamingModules(cloud: StreamingReportCloud, ctx: SpatialCon
   // precision measurement are decided against the same resolved frame the
   // extent block reads, and both fail closed on an unconfirmed unit.
   rows.push(...streamingStructureRows(cloud, ctx));
+  rows.push(...streamingDracoStepRows(cloud));
 
   // The storage-grid test reads a resident file's stored integers; a streamed
   // source holds nodes decoded against a render origin, so the row says the

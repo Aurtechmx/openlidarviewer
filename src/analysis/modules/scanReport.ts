@@ -473,7 +473,7 @@ export const scanReport: AnalysisModule = {
     if (meta?.captureSensor) rows.push(rowInfo('System identifier', meta.captureSensor));
     if (meta?.sourceSoftware) rows.push(rowInfo('Source Software', meta.sourceSoftware));
     if (meta?.captureDate) rows.push(rowInfo('File created', meta.captureDate));
-    // How finely a Draco-compressed glTF stored its positions: a decoding fact, read by no accuracy figure.
+    // How finely a Draco-compressed glTF or PNTS stored its positions: a decoding fact, read by no accuracy figure.
     if (meta?.dracoPositionStep) rows.push(rowInfo('Draco position step', dracoPositionStepText(meta.dracoPositionStep)));
     if (meta?.scannerOrigin) {
       const [sx, sy, sz] = meta.scannerOrigin;

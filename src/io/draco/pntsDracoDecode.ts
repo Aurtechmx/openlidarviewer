@@ -112,6 +112,9 @@ export async function decodePntsDraco(request: PntsDracoRequest): Promise<PntsDr
       // With its transform skipped, a quantised POSITION reports the integer
       // type it was stored as; an unquantised one stays float32.
       const att = attribute('POSITION', 3, [draco.DT_FLOAT32, draco.DT_INT32]);
+      // Only a POSITION-typed attribute keeps its quantised integers, so any
+      // other type would come out dequantised and its step would go unstated.
+      if (att.attribute_type() !== draco.POSITION) bad(`the Draco attribute ${ids.POSITION} is not a POSITION attribute.`);
       const quant = quantizationOf(draco, att, 3, () => bad('the Draco POSITION quantisation is out of range.'));
       if (!quant && att.data_type() !== draco.DT_FLOAT32) bad(`the Draco attribute ${ids.POSITION} does not hold POSITION data.`);
       const byteLength = points * 3 * 4;
@@ -124,7 +127,8 @@ export async function decodePntsDraco(request: PntsDracoRequest): Promise<PntsDr
       }
     }
 
-    // RGBA outranks RGB, as it does in an uncompressed feature table.
+    // RGBA outranks RGB, as it does in an uncompressed feature table. A Draco
+    // RGB beside an uncompressed RGBA is refused before the decode.
     let colors: Uint8Array | null = null;
     const colourSemantic = ids.RGBA !== undefined ? 'RGBA' : ids.RGB !== undefined ? 'RGB' : null;
     if (colourSemantic !== null) {

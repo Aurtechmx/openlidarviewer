@@ -60,6 +60,7 @@ import type { InspectorCardRefreshers } from './inspectorCardRefreshers';
 import type { CrsCoordinator } from './crsCoordinator';
 import type { ViewBookmarksService } from './viewBookmarks';
 import type { StreamingSourceKind } from '../render/streaming/StreamingSource';
+import type { DracoPositionStep } from '../model/PointCloud';
 import type {
   loadStreamingPointCloud,
   loadCopcWorkerClient,
@@ -504,6 +505,8 @@ export type StreamingReportInput = {
   readonly crs?: () => { readonly linearUnit?: CrsLinearUnit; readonly linearUnitToMetres?: number; readonly verticalUnitToMetres?: number } | null;
   readonly maxDepth?: () => number;
   readonly octree?: { nodes: () => readonly unknown[] };
+  /** The largest Draco position step of the tiles decoded so far, on a Draco tileset. */
+  readonly dracoPositionStep?: () => DracoPositionStep | undefined;
 };
 
 /**

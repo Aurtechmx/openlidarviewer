@@ -161,8 +161,9 @@ describe('decodePnts: Draco refusals', () => {
     const encoded = await encodePntsDraco({ positions, rgb });
     const tile = dracoPntsTile(encoded, POINTS);
     await expect(decodePnts(tile, { maxPoints: POINTS - 1 })).rejects.toThrow(/exceeds the 5 point ceiling/);
-    // Body plus twice the decoded 15 bytes a point: the decoder holds its own copy.
-    const peak = tile.byteLength + POINTS * 15 * 2;
+    // Body, plus the stream copied into the decoder, plus four live copies of
+    // the decoded 15 bytes a point.
+    const peak = tile.byteLength + encoded.bytes.length + POINTS * 15 * 4;
     await expect(decodePnts(tile, { maxDecodedBytes: peak - 1 })).rejects.toThrow(/decoded byte ceiling/);
     await expect(decodePnts(tile, { maxDecodedBytes: peak })).resolves.toBeTruthy();
   });
@@ -177,6 +178,43 @@ describe('decodePnts: Draco refusals', () => {
     );
     const streamed = await decodePnts(tile, { keepBatchMetadata: false });
     expect(streamed.pointsLength).toBe(POINTS);
+  });
+
+  it('refuses a POSITION id that names an attribute of another type', async () => {
+    // Normals come out dequantised as three float32s, so only the attribute
+    // type tells them from unquantised positions.
+    const s = Math.SQRT1_2;
+    const normals = new Float32Array([0, 0, 1, 1, 0, 0, 0, 1, 0, s, s, 0, 0, -s, s, -1, 0, 0]);
+    const encoded = await encodePntsDraco({ positions, normals });
+    await expect(
+      decodePnts(dracoPntsTile(encoded, POINTS, { properties: { POSITION: encoded.ids.NORMAL } })),
+    ).rejects.toThrow(`the Draco attribute ${encoded.ids.NORMAL} is not a POSITION attribute`);
+  });
+
+  it('refuses a Draco RGB beside an uncompressed RGBA', async () => {
+    const encoded = await encodePntsDraco({ positions, rgb });
+    const rgba = new Uint8Array(POINTS * 4).fill(200);
+    await expect(
+      decodePnts(
+        dracoPntsTile(encoded, POINTS, {
+          featureTable: { RGBA: { byteOffset: encoded.bytes.length } },
+          extraBinary: rgba,
+        }),
+      ),
+    ).rejects.toThrow(
+      'PNTS: colour is declared as RGB in the 3DTILES_draco_point_compression stream and as uncompressed RGBA.',
+    );
+    // A Draco RGBA beside an uncompressed RGB keeps the rank: RGBA is read.
+    const rgbaSource = new Uint8Array(POINTS * 4);
+    for (let i = 0; i < POINTS; i++) rgbaSource.set([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], 255], i * 4);
+    const withRgba = await encodePntsDraco({ positions, rgba: rgbaSource });
+    const tile = await decodePnts(
+      dracoPntsTile(withRgba, POINTS, {
+        featureTable: { RGB: { byteOffset: withRgba.bytes.length } },
+        extraBinary: new Uint8Array(POINTS * 3).fill(9),
+      }),
+    );
+    expect([...(tile.colors as Uint8Array)]).toEqual([...rgb]);
   });
 
   it('refuses an uncompressed accessor whose bytes fall inside the stream', async () => {

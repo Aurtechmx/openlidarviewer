@@ -469,6 +469,12 @@ function readDracoPlan(ft: JsonObject, binStart: number, binLength: number): Dra
   if (typeof byteLength !== 'number' || !Number.isSafeInteger(byteLength) || byteLength <= 0) {
     throw new LoadError('malformed-file', `PNTS: ${DRACO_EXTENSION}.byteLength is not a positive whole number.`);
   }
+  // An uncompressed RGBA outranks RGB, so a Draco RGB beside it has no rank
+  // that holds across both sources. The tile is refused rather than one
+  // colour picked.
+  if (ids.RGB !== undefined && ids.RGBA === undefined && ft.RGBA !== undefined) {
+    throw new LoadError('malformed-file', `PNTS: colour is declared as RGB in the ${DRACO_EXTENSION} stream and as uncompressed RGBA.`);
+  }
   const start = arrayStart(DRACO_EXTENSION, byteOffset, byteLength, 1, binStart, binLength);
   return { start, byteLength, ids };
 }
@@ -672,6 +678,8 @@ const POSITION_DECODED_BYTES = 12;
 const COLOR_DECODED_BYTES = 3;
 const NORMAL_DECODED_BYTES = 12;
 const BATCH_ID_DECODED_BYTES = 4;
+/** Live copies of a Draco tile's decoded bytes at the decode's peak; see readPntsLayout. */
+const DRACO_DECODE_COPIES = 4;
 
 /**
  * The point and decoded-byte ceilings one PNTS tile is allowed on this device.
@@ -927,15 +935,20 @@ function readPntsLayout(buffer: ArrayBuffer, options: ParsePntsOptions): PntsLay
   // half alone (91.5 MiB) sits under the mobile ceiling and would slip through a
   // decoded-only check. Bound body + decoded against the budget.
   //
-  // A Draco tile is charged its decoded bytes twice: the decoder holds its own
-  // copy of every attribute until the last one is copied out.
+  // A Draco tile is charged its stream again and its decoded bytes
+  // DRACO_DECODE_COPIES times. The stream is copied into the decoder's heap.
+  // While one attribute is copied out, the decoder still holds every
+  // attribute, the copy-out buffer in its heap and the JavaScript copy of that
+  // buffer are both live, and the attributes already copied out sit alongside.
+  // The decoder's heap keeps its largest size for the session, so this bounds
+  // one tile's decode, not what the page holds after it.
   const maxDecodedBytes = options.maxDecodedBytes ?? MAX_PNTS_DECODED_BYTES;
-  const decodedBytes = pointsLength * decodedBytesPerPoint(ft, draco) * (draco === null ? 1 : 2);
-  const peakBytes = byteLength + decodedBytes;
+  const decodedBytes = pointsLength * decodedBytesPerPoint(ft, draco) * (draco === null ? 1 : DRACO_DECODE_COPIES);
+  const peakBytes = byteLength + (draco === null ? 0 : draco.byteLength) + decodedBytes;
   if (peakBytes > maxDecodedBytes) {
     throw new LoadError('malformed-file', 
       `PNTS: POINTS_LENGTH ${pointsLength} peaks at ${peakBytes} bytes ` +
-        `(${byteLength}-byte tile body + ${decodedBytes} decoded bytes), past the ` +
+        `(${byteLength}-byte tile body${draco === null ? '' : ` + ${draco.byteLength}-byte Draco stream copy`} + ${decodedBytes} decoded bytes), past the ` +
         `${maxDecodedBytes} decoded byte ceiling this viewer holds in one tile.`,
     );
   }

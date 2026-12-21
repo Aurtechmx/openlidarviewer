@@ -297,6 +297,14 @@ export interface PntsChunkDecoderOptions {
    * measured against a device-sized bound.
    */
   readonly decodeLimits?: { readonly maxPoints: number; readonly maxDecodedBytes: number };
+  /**
+   * Called with {@link PntsChunkDecoder.dracoPositionStep} each time a decoded
+   * tile changes it: the first Draco tile with quantised positions, and every
+   * later tile whose placed step is larger or differs by axis. The shell
+   * states the step in the Scan Report, so a streamed Draco tileset never
+   * shows quantised coordinates without saying so.
+   */
+  readonly onDracoPositionStep?: (step: DracoPositionStep) => void;
 }
 
 /**
@@ -321,9 +329,11 @@ export class PntsChunkDecoder implements ChunkDecoder {
   private _normalsNoticed = false;
   private _dracoStepLargest = 0;
   private _dracoStepSmallest = Infinity;
+  private readonly _onDracoPositionStep: ((step: DracoPositionStep) => void) | undefined;
 
   constructor(options: PntsChunkDecoderOptions = {}) {
     this._onColourNotice = options.onColourNotice;
+    this._onDracoPositionStep = options.onDracoPositionStep;
     this._onNormalsNotice = options.onNormalsNotice;
     this._decodeLimits = options.decodeLimits;
   }
@@ -492,11 +502,16 @@ export class PntsChunkDecoder implements ChunkDecoder {
    * length the tile transform gives a unit step along each local axis.
    */
   private _noteDracoStep(step: number, m: readonly number[]): void {
+    const before = this.dracoPositionStep;
     for (let axis = 0; axis < 3; axis++) {
       const s = step * Math.hypot(m[axis * 4], m[axis * 4 + 1], m[axis * 4 + 2]);
       if (!Number.isFinite(s) || s <= 0) continue;
       this._dracoStepLargest = Math.max(this._dracoStepLargest, s);
       this._dracoStepSmallest = Math.min(this._dracoStepSmallest, s);
+    }
+    const after = this.dracoPositionStep;
+    if (after !== undefined && (before === undefined || after.step !== before.step || after.largestAxis !== before.largestAxis)) {
+      this._onDracoPositionStep?.(after);
     }
   }
 
