@@ -322,6 +322,37 @@ describe('reading global pax headers', () => {
     expect(err.code).toBe('truncated');
   });
 
+  it('reads many entries under many global records, each x header clearing the global sparse keys', async () => {
+    const records: Record<string, string> = { 'GNU.sparse.major': '1', 'GNU.sparse.minor': '0' };
+    for (let i = 0; i < 300; i++) records[`k${i}`] = 'v';
+    const cleared = { 'GNU.sparse.major': '', 'GNU.sparse.minor': '' };
+    const files: TarTestEntry[] = Array.from({ length: 300 }, (_, i) => ({ name: `f${i}.txt`, pax: cleared }));
+    const entries = await readTarEntries(tarFile([globalHeader(records), ...files]), { maxEntries: 400, maxMetaBytes: 4096 });
+    expect(entries.length).toBe(300);
+    expect(entries[299]!.name).toBe('f299.txt');
+    // Clearing one of the two global sparse keys leaves the entry sparse.
+    const err = await tarError(readTarEntries(tarFile([globalHeader(records), { name: 'a.txt', pax: { 'GNU.sparse.major': '' } }])));
+    expect(err.message).toBe('"a.txt" is a sparse file, which OLV does not read.');
+  });
+
+  it('reads an x header whose GNU.sparse records are all empty, and an empty x size as the header size', async () => {
+    const entries = await readTarEntries(tarFile([
+      { name: 'a.txt', pax: { 'GNU.sparse.major': '', 'GNU.sparse.minor': '' }, data: enc('a') },
+      { name: 'b.txt', pax: { size: '' }, data: enc('abc') },
+    ]));
+    expect(entries.map((e) => [e.name, e.size])).toEqual([['a.txt', 1], ['b.txt', 3]]);
+  });
+
+  it('keeps a pending x header for its entry across a global header between them', async () => {
+    const recs = paxRecords({ path: 'survey/long-name.txt' });
+    const tar = new Uint8Array([
+      ...tarHeader({ name: 'PaxHeader', type: 'x' }, recs.length), ...tarPadded(recs),
+      ...tarOf([globalHeader({ comment: 'abc' }), { name: 'short', data: enc('a') }]),
+    ]);
+    const entries = await readTarEntries(new File([tar as BlobPart], 'site.tar'));
+    expect(entries.map((e) => [e.name, e.size])).toEqual([['survey/long-name.txt', 1]]);
+  });
+
   it('counts global headers toward the header cap', async () => {
     const globals = Array.from({ length: 5 }, () => globalHeader({ comment: 'abc' }));
     const err = await tarError(readTarEntries(tarFile([...globals, { name: 'a.txt', data: enc('a') }]), { maxEntries: 1, maxMetaBytes: 1024 }));

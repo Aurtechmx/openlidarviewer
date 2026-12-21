@@ -22,7 +22,7 @@
  * later entry until a later global header replaces them, an extended (`x`)
  * header overrides them for its own entry, and an empty value removes the
  * key. A global header that sets `size`, `path` or `linkpath` is refused,
- * since it would give every entry the same size or name.
+ * since it would give every entry the same size, name or link target.
  */
 import { unsafeEntryName } from '../export/safeText';
 
@@ -230,12 +230,25 @@ function stripDotSlash(name: string): string {
 /** Records a global pax header may not set: each would apply to every later entry. */
 const GLOBAL_LAYOUT_KEYS = ['size', 'path', 'linkpath'] as const;
 
+const SPARSE_PREFIX = 'GNU.sparse.';
+
+/**
+ * Global pax records in force. `bytes` (key and value bytes) and `sparseKeys`
+ * (the `GNU.sparse.*` keys) are kept up to date on each merge, so the work per
+ * entry depends only on the size of that entry's own extended header.
+ */
+interface GlobalPax {
+  readonly records: Map<string, Uint8Array>;
+  bytes: number;
+  readonly sparseKeys: Set<string>;
+}
+
 /**
  * Merge a global pax header into the records in force: an empty value removes
  * the key. Refuses a header that sets a layout key, and records in force
  * larger than `maxBytes`.
  */
-function mergeGlobalPax(global: Map<string, Uint8Array>, records: Map<string, Uint8Array>, maxBytes: number): void {
+function mergeGlobalPax(global: GlobalPax, records: Map<string, Uint8Array>, maxBytes: number): void {
   for (const key of GLOBAL_LAYOUT_KEYS) {
     const v = records.get(key);
     if (v !== undefined && v.length > 0) {
@@ -243,12 +256,18 @@ function mergeGlobalPax(global: Map<string, Uint8Array>, records: Map<string, Ui
     }
   }
   for (const [k, v] of records) {
-    if (v.length === 0) global.delete(k);
-    else global.set(k, v);
+    const old = global.records.get(k);
+    if (old !== undefined) global.bytes -= k.length + old.length;
+    if (v.length === 0) {
+      global.records.delete(k);
+      global.sparseKeys.delete(k);
+    } else {
+      global.records.set(k, v);
+      global.bytes += k.length + v.length;
+      if (k.startsWith(SPARSE_PREFIX)) global.sparseKeys.add(k);
+    }
   }
-  let bytes = 0;
-  for (const [k, v] of global) bytes += k.length + v.length;
-  if (bytes > maxBytes) throw new TarReadError('limit', `The global pax records in this tar archive are larger than ${maxBytes} bytes.`);
+  if (global.bytes > maxBytes) throw new TarReadError('limit', `The global pax records in this tar archive are larger than ${maxBytes} bytes.`);
 }
 
 /**
@@ -256,10 +275,27 @@ function mergeGlobalPax(global: Map<string, Uint8Array>, records: Map<string, Ui
  * global records. An empty value in the extended header removes the key, so
  * the header field is used.
  */
-function paxValue(pax: Map<string, Uint8Array> | null, global: Map<string, Uint8Array>, key: string): Uint8Array | undefined {
+function paxValue(pax: Map<string, Uint8Array> | null, global: GlobalPax, key: string): Uint8Array | undefined {
   const local = pax?.get(key);
   if (local !== undefined) return local.length > 0 ? local : undefined;
-  return global.get(key);
+  return global.records.get(key);
+}
+
+/**
+ * Whether an entry is a GNU sparse file: its extended header sets a
+ * `GNU.sparse.*` record, or a global one stays in force because the extended
+ * header does not clear it with an empty value.
+ */
+function isSparse(pax: Map<string, Uint8Array> | null, global: GlobalPax): boolean {
+  let cleared = 0;
+  if (pax !== null) {
+    for (const [k, v] of pax) {
+      if (!k.startsWith(SPARSE_PREFIX)) continue;
+      if (v.length > 0) return true;
+      if (global.sparseKeys.has(k)) cleared++;
+    }
+  }
+  return cleared < global.sparseKeys.size;
 }
 
 const LINK_TYPES = new Set(['1', '2']);
@@ -329,7 +365,7 @@ async function walkTar(
   const seen = new Set<string>();
   let pax: Map<string, Uint8Array> | null = null;
   // Records from global pax headers, in force for every later entry.
-  const globalPax = new Map<string, Uint8Array>();
+  const globalPax: GlobalPax = { records: new Map(), bytes: 0, sparseKeys: new Set() };
   let longName: string | null = null;
   let longLink = false;
   let sawEntry = false;
@@ -413,8 +449,7 @@ async function walkTar(
       if (!/^\d{1,16}$/.test(v) || Number(v) > Number.MAX_SAFE_INTEGER) throw new TarReadError('number', `The pax size of "${raw}" is not a whole number.`, raw);
       size = Number(v);
     }
-    const sparse = (pax !== null || globalPax.size > 0)
-      && [...new Set([...(pax?.keys() ?? []), ...globalPax.keys()])].some((k) => k.startsWith('GNU.sparse.') && paxValue(pax, globalPax, k) !== undefined);
+    const sparse = isSparse(pax, globalPax);
     pax = null;
     longName = null;
     longLink = false;
