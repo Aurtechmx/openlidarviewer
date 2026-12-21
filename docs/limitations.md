@@ -202,10 +202,20 @@ defines is reprojected onto the scan's CRS with nearest-neighbour resampling,
 which moves each pixel by up to half a pixel, up to 16,777,216 output pixels
 and 8192 pixels a side. Between GDA94 and GDA2020 it applies EPSG:8048, the
 conformal 7-parameter Helmert with a stated accuracy of 0.01 m, without the
-distortion model. It is refused with the reason when it needs a datum
-transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011),
-GDA94 against WGS 84 or any datum other than GDA2020)
-or when the transform fails. Up to four image layers are
+distortion model. Between WGS 84 and a datum in the table under
+[Longitude and latitude exports](#longitude-and-latitude-exports) it applies,
+at each point, the EPSG transformation PROJ 9.8.1 selects there or its
+inverse, and the layer info names each one with its published accuracy. The
+null transformations leave longitude and latitude unchanged, so the datum
+difference stays in the image. The geocentric translations for NAD83 in Hawaii
+(EPSG:1252, 4 m) and the Aleutian Islands (EPSG:1251, 8 m) move positions by
+about 0.7 m and 0.9 m. A NAD83 image that lies partly or wholly outside the
+area of use of every NAD83 to WGS 84 transformation, as in Puerto Rico, is
+refused; for the other datums the layer info says where no transformation
+applies. It is refused with the reason when it needs a datum transformation OLV
+does not carry (NAD27 or CGCS2000 against another datum; NAD83 against NAD83(2011); NAD83, NAD83(2011) or GDA94
+against any datum other than WGS 84 and, for GDA94, GDA2020) or when the
+transform fails. Up to four image layers are
 shown at once, each from an image of at most 33,554,432 pixels and 8192 pixels
 a side, and together they hold at most 67,108,864 decoded pixels, reprojected
 copies counted. A layer whose copy reprojected for a new scan CRS would pass
@@ -338,13 +348,20 @@ closed along ±180° and latitude 90° (or -90°), so it covers the pole on the
 side that holds the measured area, the side bounded in the source frame. That
 holds when the boundary reaches or crosses the equator. A vertex at a pole,
 where the source frame holds the pole as one point, is written as two
-vertices at the pole on the meridians of the edges that meet there. Those
-added edges are not measured. An area is written with no geometry when its
-boundary winds round a pole more than once, which makes it cross itself;
-passes through a pole more than once, through both poles, or through one pole
-while it encircles the other; encircles or passes through a pole where the
-conversion to longitude and latitude does not keep one orientation along it;
-or spans 360° of longitude without encircling a pole. A measurement that
+vertices at the pole on the meridians of the edges that meet there. An edge
+through a pole in such a frame gets a vertex at the pole, written the same
+way on the meridians of the edge ends, with its height interpolated along the
+edge. Those added edges are not measured. An edge counts as through a pole
+when its ends are 180° of longitude apart and it runs along their meridians
+to and from the pole, within a billionth of its length. An edge that passes
+farther from a pole is written straight in longitude and latitude, so near
+the pole it does not follow the edge as drawn. An area is written with no
+geometry when its boundary winds round a pole more than once, which makes it
+cross itself; passes through a pole more than once, at vertices or along
+edges, through both poles, or through one pole while it encircles the other;
+encircles or passes through a pole where the conversion to longitude and
+latitude does not keep one orientation along it; or spans 360° of longitude
+without encircling a pole. A measurement that
 collapses to one position when rounded is also written with no geometry.
 
 OLV has no geoid model. The measurement GeoJSON writes 3D positions only for
@@ -612,9 +629,14 @@ the cell that contains it, with no interpolation and no datum or unit
 conversion. Only
 independent checkpoints enter the figures, which need at least 20 with a
 height, pooled and per stratum. A checkpoint over a cell with no height lowers
-the share within tolerance. An interpolated cell's difference describes the
-interpolation as well as the ground. The figures describe this terrain at these
-checkpoints and are not a survey accuracy class. See
+the share within tolerance. The pooled figures include checkpoints on
+interpolated cells, whose differences describe the interpolation as well as the
+ground. Each row says which kind of cell it is, and the dialog also shows a
+figure over measured cells only when it has at least 20 checkpoints; that
+figure covers only those checkpoints and is not written to the results CSV.
+Cells are interpolated where the scan has no ground returns, so the gap between
+the two figures is not a measure of interpolation error. The figures describe
+this terrain at these checkpoints and are not a survey accuracy class. See
 [checkpoints.md](methods/checkpoints.md).
 
 ### Exports and sheets

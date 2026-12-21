@@ -79,8 +79,10 @@ RMSE, including the epoch's own bias, not checkpoint accuracy.
 ### Checkpoints
 
 The checkpoint figures describe this terrain at these checkpoints and are not a
-survey accuracy class. An interpolated cell's difference describes the
-interpolation as well as the ground. See
+survey accuracy class. The pooled figures include checkpoints on interpolated
+cells, whose differences describe the interpolation as well as the ground; the
+dialog adds the figures over measured cells when 20 or more checkpoints lie on
+them. See
 [checkpoints.md](../methods/checkpoints.md).
 
 ### Coordinates
@@ -121,18 +123,21 @@ or passable. See [terrain-flow-pulse.md](../terrain-flow-pulse.md) and
 ## What this release does not do
 
 - An image is not reprojected when either CRS has no definition in OLV, or
-  when it needs a datum transformation OLV does not carry (NAD27, NAD83
-  against WGS 84 or NAD83(2011), GDA94 against WGS 84 or any datum other than
-  GDA2020). Between GDA94 and GDA2020 the conformal
-  transformation EPSG:8048 is applied and the distortion model is not.
+  when OLV carries no transformation for the datum pair: NAD27 or CGCS2000
+  against another datum, NAD83 against NAD83(2011), and NAD83, NAD83(2011) or
+  GDA94 against a datum other than WGS 84 (or GDA2020 for GDA94). Against
+  WGS 84 most of the transformations are null, so the datum difference, about
+  1 to 2 m, stays in the image. Between GDA94 and GDA2020 the distortion model
+  is not applied.
 - Only one streamed source is open at a time, and it cannot share the view
   with static layers.
 - An area or volume is written with no geometry in the GeoJSON and KML
-  exports when its boundary winds round a pole more than once, which makes it
-  cross itself, passes through a pole more than once or through both poles, or
-  passes through one pole while it encircles the other. So is a boundary round
-  a pole, or through one, when the conversion to longitude and latitude does
-  not keep one orientation along it.
+  exports when its boundary winds round a pole more than once, passes through
+  a pole more than once or through both poles, or passes through one pole
+  while it encircles the other, or when the conversion to longitude and
+  latitude does not keep one orientation along it at a pole. An edge through a
+  pole is found only in polar azimuthal frames; in other frames it is written
+  straight in longitude and latitude.
 - Flow Pulse and Terrain Access have not been benchmarked on a phone or
   tablet.
 - Observatory is a preview. No-return evidence comes only from structured

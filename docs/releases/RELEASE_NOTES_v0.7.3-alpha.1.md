@@ -69,6 +69,7 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Each checkpoint reads the height of the terrain cell that contains it, as terrain minus survey, with no interpolation between cells.
 - Only independent checkpoints enter the figures: RMSE, mean with a 95 % interval, median, NMAD and the 95th percentile of |difference|.
 - Save results CSV writes one row per checkpoint with its status, terrain height, difference, cell type and whether it entered the figures.
+- When some checkpoints lie on interpolated cells, the dialog adds the same figures over the checkpoints on measured cells, if there are 20 or more.
 - The method is in [checkpoints.md](../methods/checkpoints.md).
 
 ### Flight path
@@ -116,6 +117,10 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Every GeoTIFF in the DEM (ZIP) and Complete (ZIP) packages carries the source SHA-256, the input SHA-256 and the CRS origin as dataset-level GDAL metadata items (`SOURCE_SHA256`, `INPUT_SHA256`, `CRS_ORIGIN`), with the values the package states. Where the package states no source digest, as for a streamed scan or a run over several sources, the item gives the same reason.
 - The first download of a page load inside an in-app browser (Facebook, Messenger, Instagram, LinkedIn, Line, WeChat, TikTok, Snapchat or an Android WebView, read from the user agent) shows a notice that downloads may not save there and to open the page in Safari or Chrome. The download still runs.
 - A tab left open across a new deploy notices the new version when shown again, or within 35 minutes while it stays in front (checked at most once every 30 minutes), and offers a reload that first says what it would discard. The page is not reloaded on its own.
+
+- KML and GeoJSON exports from a scan on NAD83, NAD83(2011), ETRS89, GDA94, GDA2020, NZGD2000 or RGF93 v1 apply the EPSG transformation to WGS 84 that PROJ 9.8.1 selects at each point, and state its code and published accuracy.
+- An image layer is reprojected between WGS 84 and NAD83, NAD83(2011), ETRS89, Slovenia 1996, GDA94, GDA2020, NZGD2000 or RGF93 by the same transformations, and the layer info names each one with its published accuracy.
+- Volumes take out the curvature of the surface inside each grid cell, where a plain median reads a cap high and a bowl low. With a known base the ± band is a 68% interval for independent height noise and curvature inside a cell.
 
 ## Fixes
 
@@ -178,9 +183,16 @@ This release adds review packages: one `.olvreview` file that carries a saved se
 - Measurement GeoJSON and KML write an area or volume whose boundary encircles a pole as a polygon that covers the pole: cut at the 180° meridian and closed along ±180° and latitude 90° (or -90°). The pole is the one on the side that holds the measured area, the side bounded in the source frame, so a boundary that reaches or crosses the equator is written as well. A vertex at a pole, where the source frame holds the pole as one point, is written as two vertices at the pole on the meridians of the edges that meet there. The `geometry_note` says which edges are added and are not a measured boundary; the measured values are unchanged. A boundary that winds round a pole more than once, which makes it cross itself, passes through a pole more than once or through both poles, or passes through one pole while it encircles the other, is written with no geometry and a reason.
 - Use scan minimum, for the reference plane, takes the lowest loaded point after leaving out noise (class 7 or 18) and Withheld points, and says how many it left out. When every loaded point is noise or Withheld, or the scan is streamed, it sets no elevation and says why.
 
+- The stable-ground check under Compare elevation counts every cell whose centre lies on the box edge, at any projected origin.
+- A reopened review package refuses a comparison summary whose correction does not match its stable-ground check or its coverage.
+- The checkpoint results name the median and the 95th percentile as nearest rank and say when NMAD is zero although the residuals vary.
+- The fixed-tolerance Douglas-Peucker contour simplification keeps a bend that lies beyond either end of its chord when it is farther than the tolerance.
+- Measurement GeoJSON and KML write an area or volume with an edge through a pole, in a polar azimuthal frame, with a vertex at the pole.
+- An image layer on NAD83 is refused on a NAD83(2011) Conus Albers scan (EPSG:6350), and an image layer on CGCS2000 is refused against another datum.
+
 ## Known limits
 
-- A GeoTIFF is not reprojected when either CRS has no definition in OLV, or when it needs a datum transformation OLV does not carry (NAD27, NAD83 against WGS 84 or NAD83(2011), GDA94 against WGS 84 or any datum other than GDA2020).
+- A GeoTIFF is not reprojected when either CRS has no definition in OLV, or when OLV carries no transformation for the datum pair: NAD27 or CGCS2000 against another datum, NAD83 against NAD83(2011), and NAD83, NAD83(2011) or GDA94 against a datum other than WGS 84 (or GDA2020 for GDA94).
 - GeoTIFFs with old-style JPEG, LERC or ZSTD compression, JPEG in RGB colour, or with samples other than 8-bit or 16-bit integers or 32-bit floating point, are refused with the reason.
 - A review package is limited to 4 GiB; leave the scans out and send them separately for larger work.
 - Attachment bytes are not stored in a session file; a reopened session lists them as not held.
