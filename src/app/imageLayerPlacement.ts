@@ -122,6 +122,9 @@ export function planImageReprojection(imageCrs: CrsInfo, scanCrs: ResolvedCrs | 
   if (a === 'NAD27' || b === 'NAD27') return refuse(needs);
   if ((a === 'WGS84' && baseB !== null) || (b === 'WGS84' && baseA !== null)) return planned;
   if (a === 'NAD83' || b === 'NAD83' || a === 'GDA94' || b === 'GDA94') return refuse(needs);
+  // EPSG gives CGCS2000 no transformation to another datum, only a ballpark
+  // offset, and the KML and GeoJSON exports refuse it for the same reason.
+  if (a === 'CGCS2000' || b === 'CGCS2000') return refuse(needs);
   return planned;
 }
 

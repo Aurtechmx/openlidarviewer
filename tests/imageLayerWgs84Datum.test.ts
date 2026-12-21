@@ -125,13 +125,18 @@ describe('planImageReprojection with a transformation to WGS 84', () => {
     expect(reason(planImageReprojection(info(25832), resolved(26915)))).toBe('This needs a datum transformation between ETRS89 and NAD83 that OLV does not carry, so the image is not reprojected.');
   });
 
+  it('refuses CGCS2000 against another datum, as the KML and GeoJSON exports do', () => {
+    // EPSG gives CGCS2000 only a ballpark offset to WGS 84.
+    expect(reason(planImageReprojection(info(4490, true), resolved(32650)))).toBe('This needs a datum transformation between CGCS2000 and WGS84 that OLV does not carry, so the image is not reprojected.');
+    expect(reason(planImageReprojection(info(32650), resolved(4490)))).toMatch(/geographic coordinates/);
+  });
+
   it('leaves the other pairs as they were', () => {
     // CH1903+ and S-JTSK have no datum family in OLV.
     expect(reason(planImageReprojection(info(2056), resolved(32632)))).toMatch(/datum of EPSG:2056 is not known/);
     expect(reason(planImageReprojection(info(5514), resolved(32633)))).toMatch(/datum of EPSG:5514 is not known/);
     expect(reason(planImageReprojection(info(26712), resolved(32612)))).toMatch(/between NAD27 and WGS84/);
     expect(planImageReprojection(info(25833), resolved(3794))).toEqual({ ok: true, from: 25833, to: 3794 });
-    expect(planImageReprojection(info(4490, true), resolved(32650))).toEqual({ ok: true, from: 4490, to: 32650 });
     expect(planImageReprojection(info(27700), resolved(32630))).toEqual({ ok: true, from: 27700, to: 32630 });
   });
 });
