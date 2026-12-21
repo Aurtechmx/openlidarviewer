@@ -59,8 +59,10 @@ function place(
   out: Float32Array,
   o: number,
 ): void {
-  const x = frame.originH1 + col * frame.cellSizeM;
-  const north = frame.originH2 + row * frame.cellSizeM;
+  // A cell is centred where the DTM keeps its value, the middle of the span
+  // [col, col + 1) its ground points were binned into.
+  const x = frame.originH1 + (col + 0.5) * frame.cellSizeM;
+  const north = frame.originH2 + (row + 0.5) * frame.cellSizeM;
   const n = frame.negateNorthing ? -north : north;
   const height = elevation / frame.verticalUnitToMetres;
   if (frame.verticalAxis === 'y') {
