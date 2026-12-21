@@ -122,14 +122,20 @@ CRS and no datum. See
 
 #### Archives and large files
 
-A `.las.gz`, or a deflated scan inside a `.zip`, larger than 1 GiB is refused;
-extract it and open the LAS, which streams from disk. This holds for ZIP64
-archives too: archive tools compress a LAS when they zip it, so a ZIP of a large
-LAS made with default settings holds a deflated entry and is refused above
-1 GiB. A scan stored without compression is read in place at any size. A
-`.tar.gz` is read as it decompresses and only the scan's bytes are held in
-memory; one whose tar decompresses to more than 1 GiB is refused. A ZIP or tar archive opens only when it holds exactly one LAS, LAZ or
-COPC file. Split ZIP archives are not opened. A tar archive is refused when
+A `.las.gz`, a deflated scan inside a `.zip` (ZIP64 included) and a `.tar.gz`
+are decompressed in memory up to 1 GiB. Past that size the scan is decompressed
+into browser storage and opened from there, as a large LAS dropped from disk is.
+The free browser storage must hold the scan and its streaming index together,
+also for a scan that opens without an index, and leave a fifth of itself or
+256 MiB unused, whichever is larger. When it cannot, the archive is refused, and
+the extracted file can be opened. Past 1 GiB, an archive that decompresses to
+more than 64 GiB, or to more than 200 times its compressed size, is refused.
+Where the browser gives a page no such storage, as in some private windows, the
+1 GiB limit stands. The stored copy is deleted when the scan closes; one left by
+a closed tab or a crash is deleted the next time the app starts. A scan stored
+without compression is read in place at any size. A ZIP or tar archive opens
+only when it holds exactly one LAS, LAZ or COPC file. Split ZIP archives are not
+opened. A tar archive is refused when
 that file is a link, device or FIFO, when the archive holds a sparse file, or
 when a global pax header sets the size, name or link target of every entry.
 
@@ -141,8 +147,14 @@ spherical coordinates is skipped with a warning.
 
 #### Meshes, Draco and PTX registrations
 
-A glTF or GLB with GPU instancing is refused; export it again with the instances
-expanded. A skinned mesh opens in its file pose, without animation.
+A glTF or GLB with GPU instancing opens every instance of a mesh as points, and
+each instance counts against the vertex limit. A skinned mesh with instances is
+refused; export it again with the instances expanded. Per-instance colours,
+texture coordinates and attributes that start with an underscore are named and
+not kept; any other attribute the format does not define refuses the file. A
+skinned mesh opens in its file pose, without animation. When a transform leaves
+a normal no direction, such as a scale of 0, the normals of the whole cloud are
+not kept, and a load warning says so.
 
 Measurements on a Draco-compressed glTF, GLB or PNTS tile inherit the exporter's
 position quantisation step. On a streamed tileset the stated step is the largest
@@ -158,8 +170,9 @@ tile's decode can take more than the ceiling. That memory is limited to 48 MiB
 plus twice the stream, its attributes and their copy, and a tile that needs more
 is refused. A stream with a named attribute
 whose component count or data type the decode does not accept is refused before
-decoding, and so is a single `.pnts` file whose stream holds an attribute the
-extension does not name. A streamed tileset counts such an attribute against
+decoding, and so is a single `.pnts` file whose stream holds an attribute that
+neither its feature table nor its batch table names. A streamed tileset counts
+such an attribute against
 the ceiling and does not read it. For
 a single `.pnts` file the decoder's memory keeps its largest size for the
 session; a streamed tileset decodes its Draco tiles in a worker of its own,
@@ -171,9 +184,10 @@ thread, where a tile that stops a worker can also stop the page. The point count
 the Draco header must equal POINTS_LENGTH before the decoder runs, and a stream
 that carries Draco metadata or is not a bitstream version 2.0 to 2.3 point cloud
 is refused.
-Draco compression of PNTS batch-table properties is refused for a single `.pnts`
-file. A streamed tileset does not read the batch table or batch ids, so such
-tiles open there with their points.
+A single `.pnts` file opens with its points and not its batch table: a load
+warning names the batch-table properties, extras and batch ids that are not kept,
+whether they are Draco-compressed or not. A streamed tileset does not read the
+batch table or batch ids, and gives no such warning.
 
 Meshopt data in a glTF has no checksum. A stream the decoder rejects, or one that
 decodes to a value or index glTF does not allow, refuses the file, but a damaged
@@ -717,9 +731,15 @@ clearing site data deletes it.
 
 #### LAS export
 
-LAS 1.4 writes the CRS as WKT only for a scan's own valid WKT and the CRS OLV
-stores; other EPSG codes, State Plane included, are refused, so write them as
-LAS 1.2 with GeoTIFF keys. LAS 1.4 also refuses a vertical code outside the
+LAS 1.4 writes the CRS as WKT from the scan's own valid WKT or from its EPSG
+code. OLV holds the WKT of 5,230 projected codes, State Plane and national grids
+included, and of a short list of geographic codes. It refuses other codes:
+deprecated ones except EPSG:25838, those in units other than metres, feet or US
+survey feet, and 84 whose projection or axes WKT1 cannot hold unchanged, such as
+the Colombian urban grids, NAD27 / Michigan, S-JTSK / Krovak (EPSG:5513) and the
+Gusterberg grid (EPSG:8044). A code whose unit the file contradicts is refused
+too. Write these as LAS 1.2 with GeoTIFF keys. LAS 1.4 also refuses a vertical
+code outside the
 supported table, and heights with a unit but no datum unless the unit is the
 one a WKT reader assumes, because no datum is invented.
 

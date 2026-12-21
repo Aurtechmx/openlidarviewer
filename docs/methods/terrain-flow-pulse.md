@@ -555,7 +555,9 @@ The Lab's Export package (ZIP) button (`buildFlowPulseExport` in
 name and WKT, the DTM's raster frame, the vertical origin and the terrain
 verdict. The CRS is written as a `.prj` only when the export is placed (a
 world origin and the raster frame are also supplied); otherwise the rasters
-are in local metres and the README marks the CRS as not applied. When the
+are in local metres and the README marks the CRS as not applied. With no WKT the
+`.prj` comes from the EPSG code, and none is written when the unit in the scan
+contradicts that code; the README says why. When the
 vertical origin is known and the vertical unit resolved, the depression table's
 `outletElevation` is the source elevation the Lab's readout shows. Otherwise
 the readout shows no elevation, and the column is `outletElevationLocal`, in

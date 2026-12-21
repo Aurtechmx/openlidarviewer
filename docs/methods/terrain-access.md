@@ -311,7 +311,9 @@ Rasters and the route GeoJSON are placed as in the DEM package and the Flow
 Pulse export:
 
 - with a world origin and a CRS or WKT from the caller, they carry the real
-  world corner in the dataset CRS, with a `.prj` sidecar when the CRS resolves;
+  world corner in the dataset CRS, with a `.prj` sidecar when the CRS resolves.
+  With no WKT, the `.prj` comes from the EPSG code, and none is written when the
+  unit in the scan contradicts that code; the README says why;
 - with a CRS but no world origin, the package writes no `.prj` and the README
   marks the CRS as not applied;
 - otherwise the raster is written at a local (0, 0) origin and the README says

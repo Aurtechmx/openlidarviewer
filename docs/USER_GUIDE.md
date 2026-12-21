@@ -369,7 +369,7 @@ While recovery is on, your work is kept across a page reload. The recovery notic
 
 ## Privacy
 
-Files you open from your device are read and rendered in your browser and are not uploaded. There is no account and no telemetry. The app requests its own files (and the full offline copy if you ask for one), the datasets and samples you open, and, only when you run a location search in the public catalogue, Microsoft Planetary Computer and its signing service. None of these sends your scan or your measurements anywhere. A large file streamed from disk is indexed into browser storage on your own device, capped in size and cleared with your browser's site data. See [PRIVACY.md](governance/PRIVACY.md).
+Files you open from your device are read and rendered in your browser and are not uploaded. There is no account and no telemetry. The app requests its own files (and the full offline copy if you ask for one), the datasets and samples you open, and, only when you run a location search in the public catalogue, Microsoft Planetary Computer and its signing service. None of these sends your scan or your measurements anywhere. A large file streamed from disk is indexed into browser storage on your own device, capped in size and cleared with your browser's site data. A compressed archive that holds more than 1 GiB is decompressed into the same storage, and that copy is deleted when the scan closes, or at the next start after a crash or a closed tab. See [PRIVACY.md](governance/PRIVACY.md).
 
 ---
 
