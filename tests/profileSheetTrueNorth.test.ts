@@ -10,6 +10,7 @@ import { trueNorthFromGridDeg } from '../src/export/sheetKit/trueNorth';
 import type { ProfileChartSample } from '../src/render/measure/types';
 import { profileInput as input } from './helpers/profileOrientationInput';
 import { drawnBoxes } from './helpers/pdfDrawnBoxes';
+import { TRUE_NORTH_2227_DEG, WKT1_2227 } from './helpers/wkt2227';
 
 async function texts(trueNorthDeg: number | null, lang: 'en' | 'es' = 'en'): Promise<string[]> {
   const base = input();
@@ -53,6 +54,15 @@ describe('the plan strip angle comes from the placed midpoint', () => {
     const want = trueNorthFromGridDeg(32613, 400005, 4500000)!;
     expect(Math.abs(want)).toBeGreaterThan(0.5);
     expect(p.trueNorthDeg).toBeCloseTo(want, 9);
+  });
+
+  it('reads the scan WKT on a CRS OLV holds no projection definition for', async () => {
+    // The line's midpoint (5, 0) plus this origin is E 6013000, N 2113000 on EPSG:2227.
+    const at = { sceneUpAxis: 'z', worldOrigin: { x: 6012995, y: 2113000 }, result: { dtm: { horizontalEpsg: 2227 }, model: { features: [] } } };
+    expect(trueNorthFromGridDeg(2227, 6013000, 2113000)).toBeNull();
+    const p = await plan({ ...at, horizontalWkt: WKT1_2227 });
+    expect(Math.abs(p.trueNorthDeg! - TRUE_NORTH_2227_DEG)).toBeLessThan(1e-6);
+    expect((await plan(at)).trueNorthDeg).toBeNull();
   });
 
   it('states none for an unplaced or Y-up scan', async () => {
