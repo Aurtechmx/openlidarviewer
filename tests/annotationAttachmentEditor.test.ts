@@ -5,7 +5,7 @@
  * the annotation. Removing one, or all, is saved. A refused file is named with
  * the reason. Resetting the document drops the bytes.
  */
-import { describe, it, expect, beforeAll } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { FakeEl } from './support/measurePanelDom';
 
 beforeAll(() => {
@@ -25,7 +25,8 @@ beforeAll(() => {
 });
 
 const png = (n: number) => new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, n, n, n, n, 0, 0, 0, 0])], `photo-${n}.png`);
-const settle = () => new Promise((r) => setTimeout(r, 20));
+/** Wait until the chosen files are read: Save is disabled until then. */
+const settle = (save: FakeEl) => vi.waitFor(() => expect((save as unknown as { disabled: boolean }).disabled).toBe(false), 5000);
 
 async function rig() {
   const { AnnotationController } = await import('../src/render/annotate/AnnotationController');
@@ -37,7 +38,7 @@ async function rig() {
     const input = all('input').find((i) => i.getAttribute('aria-label') === 'Choose files to attach')! as unknown as FakeEl & { files: File[] };
     input.files = files;
     input.dispatchEvent({ type: 'change' });
-    await settle();
+    await settle(all('.olv-anno-editor-save')[0]!);
   };
   return { c, all, pick, save: () => all('.olv-anno-editor-save')[0]!.click() };
 }
@@ -64,8 +65,7 @@ describe('annotation attachments', () => {
     expect(saveBtn.disabled).toBe(true);
     r.save();
     expect(r.c.getAnnotations()).toHaveLength(0);
-    await settle();
-    expect(saveBtn.disabled).toBe(false);
+    await settle(r.all('.olv-anno-editor-save')[0]!);
     r.save();
     expect(r.c.getAnnotations()[0]!.attachments?.map((x) => x.name)).toEqual(['photo-7.png']);
   });
