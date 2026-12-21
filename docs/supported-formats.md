@@ -18,12 +18,13 @@ This page lists the formats the viewer reads and writes, and the limits of each.
 | `PCD` | Point Cloud Library | ASCII, binary, and binary-compressed; position, RGB, intensity, normals, labels; acquisition grid preserved when the header declares one |
 | `PTX` | Terrestrial laser scanners | Multi-scan text; per-scan pose applied; scanner origin recorded; acquisition grid preserved per block |
 | `PTS` | Terrestrial laser scanners | Whitespace-delimited text; optional header count; 3/4/6/7-column layouts; chunked reading |
-| `PNTS` | 3D Tiles point tile | A single tile; magic-byte detected; `RTC_CENTER` applied; Draco refused |
+| `PNTS` | 3D Tiles point tile | A single tile; magic-byte detected; `RTC_CENTER` applied; Draco-compressed tiles open with the decoded (quantised) positions and state the position quantisation step |
 | `tileset.json` | 3D Tiles 1.0 / 1.1 | Opened by URL; streamed against the camera like COPC and EPT; PNTS content only; explicit or implicit (quadtree / octree subtree) hierarchy; other `asset.version` values refused |
 | `COPC` | Cloud-optimised LiDAR | `.copc.laz`; opened by progressive octree streaming: see [streaming.md](streaming.md) |
 | `EPT` | Entwine Point Tile | `ept.json` manifest + hierarchy + tiles; binary and laszip tile decode; local and remote: see [streaming.md](streaming.md) |
 | `.las.gz` | Gzipped LAS | Opens as the LAS or LAZ it holds; decompressed in memory, up to 1 GiB |
-| `.zip` | Zipped scan | Opens when it holds exactly one LAS, LAZ or COPC file, under that file's name; a stored file is read in place, a deflated one is decompressed in memory up to 1 GiB; a ZIP with no scan or several, ZIP64, encrypted entries or other compression methods is refused with what it holds |
+| `.zip` | Zipped scan | Opens when it holds exactly one LAS, LAZ or COPC file, under that file's name; classic and ZIP64 archives are read; a stored file is read in place, including one over 4 GiB; a deflated one is decompressed in memory up to 1 GiB, in either format; a ZIP with no scan or several, split archives, encrypted entries or other compression methods is refused with what it holds |
+| `.tar`, `.tar.gz`, `.tgz` | Tar archive | Opens when it holds exactly one LAS, LAZ or COPC file, under that file's name; ustar, pax and GNU headers are read, extended attributes included; the scan is read in place from a `.tar`, and a `.tar.gz` is decompressed in memory up to 1 GiB; directories, macOS metadata and links, devices or FIFOs not named as a scan are ignored; an archive with no scan or several, a scan that is a link, a sparse file or a global pax header is refused with the reason |
 
 ## Plain-text point files
 
@@ -171,7 +172,7 @@ Georeferenced drone LiDAR surveys in `LAS` and `LAZ` work today, including large
 
 `EPT` (Entwine Point Tile) is a streaming source alongside COPC: a `ept.json` URL opens an EPT dataset progressively. A hierarchy of more than 2,000,000 nodes is read only up to that point, and the open reports it. Both `binary` and `laszip` tile dataTypes are supported. Remote EPT URLs get the same checks as remote COPC. See [streaming.md](streaming.md).
 
-`3D Tiles` / `PNTS`: a single `.pnts` tile opens today. It is detected by its `pnts` magic bytes (so a tile saved under another name still opens, and a file that only borrows the extension is refused rather than read as a tile) and placed by its `RTC_CENTER`. Draco-compressed tiles are refused.
+`3D Tiles` / `PNTS`: a single `.pnts` tile opens today. It is detected by its `pnts` magic bytes (so a tile saved under another name still opens, and a file that only borrows the extension is refused rather than read as a tile) and placed by its `RTC_CENTER`. A Draco-compressed tile (`3DTILES_draco_point_compression`) opens with the decoded (quantised) positions, colour, normals and batch ids, and states its position quantisation step. Draco compression of batch-table properties is refused when the batch table is read.
 
 A whole `tileset.json` opens by URL when it falls within a narrow subset of the specification: a streamed 3D Tiles 1.0 or 1.1 tileset whose content is PNTS. It then streams as COPC and EPT do: only the tiles the view needs, within the point budget. A document declaring any other `asset.version` is refused by name.
 
@@ -183,7 +184,7 @@ Implicit tiling (a hierarchy described by a subdivision scheme and subtree files
 
 A tile whose content is a nested external `tileset.json` is followed, so a set split across several documents opens as one scene. The count of external documents, the nesting depth and the bytes of one document each have a ceiling that refuses by name, and a document that references itself, directly or around a cycle, is refused.
 
-Other 3D Tiles content does not open. B3DM, I3DM, CMPT and glTF content are refused by name, because mesh tiles need a renderer this viewer does not have. Draco-compressed tiles are refused.
+Other 3D Tiles content does not open. B3DM, I3DM, CMPT and glTF content are refused by name, because mesh tiles need a renderer this viewer does not have. Draco-compressed point tiles stream, and the scan report states the largest position quantisation step of the tiles decoded so far.
 
 Both the single `content` and the 3D Tiles 1.1 `contents[]` array are read, and a tile whose entries are all point clouds streams all of them.
 
@@ -235,7 +236,7 @@ glTF and GLB:
 
 - Refused: a node graph that repeats a node or is deeper than 256 levels, zero-filled accessors past 96 MB, a file past the vertex cap, an empty selected scene, and GPU instancing (EXT_mesh_gpu_instancing). Export it again with the instances expanded to separate mesh nodes.
 - A skinned mesh opens in its file pose, and animations are not played. It is refused when a vertex uses more than four joints, its weights or inverse bind matrices are invalid, its joint hierarchy is not a tree, or the skinned mesh is Draco-compressed.
-- Draco: only positions, normals and vertex colours are decoded, so every decoded vertex opens, used by a triangle or not. A compressed primitive is always decoded, even when the file also carries an uncompressed copy. Cancel stops a Draco decode like any other load. The decoder's working memory is not bounded by the app. Draco 3D Tiles point tiles (PNTS) and meshopt-compressed glTF are refused.
+- Draco: only positions, normals and vertex colours are decoded, so every decoded vertex opens, used by a triangle or not. A compressed primitive is always decoded, even when the file also carries an uncompressed copy. Cancel stops a Draco decode like any other load. The decoder's working memory is not bounded by the app. Meshopt-compressed glTF is refused. Draco PNTS tiles are described under 3D Tiles above.
 
 PCD:
 
@@ -250,8 +251,9 @@ EPT, COPC and remote URLs:
 
 Archives:
 
-- A `.las.gz`, and a deflated scan inside a `.zip`, is decompressed in memory, so one whose scan is larger than 1 GiB is refused. Extract it and open the LAS, which streams from disk.
-- A gzip file holding anything other than LAS or LAZ, and files inside tar archives, are not opened.
+- A `.las.gz`, and a deflated scan inside a `.zip`, is decompressed in memory, so one whose scan is larger than 1 GiB is refused. Extract it and open the LAS, which streams from disk. A `.tar.gz` whose tar is larger than 1 GiB is refused the same way.
+- A gzip file holding anything other than LAS, LAZ or a tar archive is not opened.
+- A tar archive whose scan is a link, device or FIFO, or that holds a sparse file or a global pax header, is refused.
 
 ## Notes
 

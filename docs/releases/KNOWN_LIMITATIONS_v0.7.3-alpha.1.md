@@ -104,8 +104,8 @@ has no geoid model. Compass, hillshade, sun shading and aspect azimuths are meas
 grid north. The view cube, Sun shading and the Relief (hillshade) tile state the
 angle to true north at the scan centre, and a distance bearing gives its bearing
 from true north beside the grid one. A geographic, local or unknown CRS, a Y-up
-scan or a CRS with no projection definition in OLV gets no figure, with the
-reason.
+scan, or a projected CRS with neither a projection definition in OLV nor a WKT
+whose projection OLV reads gets no figure, with the reason.
 
 ### Storage history
 

@@ -123,8 +123,15 @@ CRS and no datum. See
 #### Archives and large files
 
 A `.las.gz`, or a deflated scan inside a `.zip`, larger than 1 GiB is refused;
-extract it and open the LAS, which streams from disk. A ZIP opens only when it
-holds exactly one LAS, LAZ or COPC file. Tar archives are not opened.
+extract it and open the LAS, which streams from disk. This holds for ZIP64
+archives too: archive tools compress a LAS when they zip it, so a ZIP of a large
+LAS made with default settings holds a deflated entry and is refused above
+1 GiB. A scan stored without compression is read in place at any size. A
+`.tar.gz` is decompressed whole in memory, so one whose tar is larger than 1 GiB is
+refused. A ZIP or tar archive opens only when it holds exactly one LAS, LAZ or
+COPC file. Split ZIP archives are not opened. A tar archive is refused when
+that file is a link, device or FIFO, or when the archive holds a sparse file or
+a global pax header.
 
 An E57 is decoded whole in memory under a 2,000,000,000-byte ceiling, so a file
 of about 900 MB or more is refused on every device. A smaller file that does not
@@ -137,12 +144,17 @@ spherical coordinates is skipped with a warning.
 A glTF or GLB with GPU instancing is refused; export it again with the instances
 expanded. A skinned mesh opens in its file pose, without animation.
 
-Measurements on a Draco-compressed glTF or GLB inherit the exporter's position
-quantisation step. Only positions, normals and vertex colours are decoded, and
-every decoded vertex opens, used by a triangle or not.
+Measurements on a Draco-compressed glTF, GLB or PNTS tile inherit the exporter's
+position quantisation step. On a streamed tileset the stated step is the largest
+of the tiles decoded so far, and it can grow as more tiles load. For glTF, only
+positions, normals and vertex colours are decoded, and every decoded vertex
+opens, used by a triangle or not.
 Cancel stops a decode like any other load. The decoder's working memory is not
-bounded by the app.
-Draco PNTS tiles and meshopt-compressed glTF are refused.
+bounded by the app. A Draco PNTS tile is checked before decoding against the
+per-tile byte ceiling, charged its stream plus four times its decoded size, and
+the decoder's memory keeps its largest size for the session.
+Draco compression of PNTS batch-table properties and meshopt-compressed glTF are
+refused.
 
 A PTX whose registration transform is not affine, or whose rotation is singular
 or nearly so, is refused; correct it in the scanner software. A transform that
@@ -299,12 +311,21 @@ north is 1.29° west of grid north at the scan centre." The contour SVG and PNG
 and the profile sheet plan strip print the true-north angle, and the
 Measurements bearing gives the bearing from true north beside the grid bearing,
 as in "042° grid · 043° true · true N 1.29° W of grid". All of these need a
-projected CRS with a projection definition in OLV and a Z-up scan; otherwise
+projected CRS with a projection definition in OLV, or a WKT whose projection
+OLV reads, and a Z-up scan (the Measurements bearing reads a WKT only when the
+CRS also has an EPSG code); otherwise
 the panels say why no figure is given, a local frame's bearing reads "(local
 axes)" and a geographic CRS shows no bearing. The angle is worked out from the
 projection at that point and agrees with PROJ to 0.001° at UTM zone centres and
 edges, the widened zones 32V and 33X, British National Grid, Lambert-93, NZTM
-and Conus Albers (EPSG:5070 and 6350).
+and Conus Albers (EPSG:5070 and 6350). For a CRS with no definition in OLV the
+projection is read from its WKT for transverse Mercator, Lambert conformal
+conic, oblique stereographic, Hotine oblique Mercator, Lambert azimuthal equal
+area, Albers equal area, Cassini-Soldner and Mercator. It agrees with PROJ
+9.8.1 to 0.000001° for EPSG:2227 in US survey feet (WKT1 and WKT2) and for
+WKT2 of NZTM, Stereo70, CH1903+ / LV95, LAEA Europe and Australian Albers.
+Polar stereographic, Krovak and south- or west-orientated grids are not read
+from WKT, because OLV's WKT reader gives a wrong angle or point for them.
 
 #### Longitude and latitude exports
 
@@ -525,9 +546,8 @@ flood model. Accumulation counts cells, not water. Its peak flow is a
 rational-method estimate that assumes uniform, constant rain and one runoff
 coefficient, with no timing or channel hydraulics. Above 0.8 km² it is
 indicative only, and a catchment reaching the survey edge gives a lower bound.
-Paths may cross interpolated ground, flat cells are reported unresolved, and
-there is no click-to-pulse on the live scan. Without a horizontal scale, areas
-and peak flow are withheld. Grids above 4,000,000 cells are refused. See
+Paths may cross interpolated ground and flat cells are reported unresolved.
+Without a horizontal scale, areas and peak flow are withheld. Grids above 4,000,000 cells are refused. See
 [terrain-flow-pulse.md](terrain-flow-pulse.md).
 
 #### Terrain Access
