@@ -1,0 +1,246 @@
+/**
+ * Draco-compressed PNTS tiles (3DTILES_draco_point_compression).
+ *
+ * Every fixture is encoded in the test with the reference encoder build in
+ * node_modules/draco3d, and compared with the same points written
+ * uncompressed. Decoded positions are the decoder's reconstruction, so they
+ * are held to the quantisation step the encoder was given, never to equality.
+ */
+import { describe, expect, it } from 'vitest';
+import { decodePnts, parsePnts } from '../src/io/tiles3d/pnts';
+import { loadPnts } from '../src/io/loadPnts';
+import { PntsChunkDecoder, type PntsDecodeMetadata } from '../src/io/tiles3d/pntsDecode';
+import { DRACO_PNTS, dracoPntsTile, encodePntsDraco, plainPntsTile } from './helpers/dracoPnts';
+
+/** Six points spanning 3 x 1.5 x 0.75: Draco quantises over the largest extent, 3. */
+const positions = new Float32Array([
+  0, 0, 0,
+  3, 0.25, 0.5,
+  1.25, 1.5, 0.75,
+  2.5, 0.75, 0.125,
+  0.5, 1.125, 0.375,
+  1.75, 0.5, 0.625,
+]);
+const POINTS = positions.length / 3;
+const rgb = new Uint8Array([255, 0, 0, 0, 255, 0, 0, 0, 255, 10, 20, 30, 200, 100, 50, 1, 2, 3]);
+const step14 = 3 / (2 ** 14 - 1);
+
+function worstAxisError(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  let worst = 0;
+  for (let i = 0; i < a.length; i++) worst = Math.max(worst, Math.abs(a[i] - b[i]));
+  return worst;
+}
+
+const IDENTITY = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+const meta = (tileTransform: number[] = IDENTITY): PntsDecodeMetadata => ({
+  format: 'pnts',
+  tileTransform,
+  renderOrigin: [0, 0, 0],
+});
+
+describe('decodePnts: Draco point compression', () => {
+  it('decodes POSITION and RGB to the uncompressed tile within the 14-bit step', async () => {
+    const plain = parsePnts(plainPntsTile(positions, rgb));
+    const encoded = await encodePntsDraco({ positions, rgb });
+    const tile = await decodePnts(dracoPntsTile(encoded, POINTS));
+    expect(tile.pointsLength).toBe(POINTS);
+    expect(tile.positions.length).toBe(plain.positions.length);
+    expect(worstAxisError(tile.positions, plain.positions)).toBeLessThanOrEqual(step14);
+    expect([...(tile.colors as Uint8Array)]).toEqual([...(plain.colors as Uint8Array)]);
+    expect(tile.quantizedVolumeOffset).toBeNull();
+    expect(tile.dracoPositionStep).toBeCloseTo(step14, 12);
+  });
+
+  it('decodes NORMAL by its attribute id', async () => {
+    const s = Math.SQRT1_2;
+    const normals = new Float32Array([0, 0, 1, 1, 0, 0, 0, 1, 0, s, s, 0, 0, -s, s, -1, 0, 0]);
+    const encoded = await encodePntsDraco({ positions, normals });
+    const tile = await decodePnts(dracoPntsTile(encoded, POINTS));
+    expect(tile.colors).toBeNull();
+    // 10-bit octahedral normals land within about 0.003 of the source per component.
+    expect(worstAxisError(tile.normals as Float32Array, normals)).toBeLessThan(0.01);
+  });
+
+  it('decodes RGBA as rgb and drops the alpha byte', async () => {
+    const rgba = new Uint8Array(POINTS * 4);
+    for (let i = 0; i < POINTS; i++) rgba.set([rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2], 7], i * 4);
+    const encoded = await encodePntsDraco({ positions, rgba });
+    const tile = await decodePnts(dracoPntsTile(encoded, POINTS));
+    expect([...(tile.colors as Uint8Array)]).toEqual([...rgb]);
+  });
+
+  it('decodes BATCH_ID and checks it against BATCH_LENGTH', async () => {
+    const batchIds = new Uint16Array([0, 1, 2, 1, 0, 2]);
+    const encoded = await encodePntsDraco({ positions, batchIds });
+    const tile = await decodePnts(dracoPntsTile(encoded, POINTS, { featureTable: { BATCH_LENGTH: 3 } }));
+    expect([...(tile.batchIds as Uint32Array)]).toEqual([...batchIds]);
+    // Not decoded at all when the caller keeps no batch metadata.
+    const streamed = await decodePnts(dracoPntsTile(encoded, POINTS, { featureTable: { BATCH_LENGTH: 3 } }), {
+      keepBatchMetadata: false,
+    });
+    expect(streamed.batchIds).toBeNull();
+    await expect(
+      decodePnts(dracoPntsTile(encoded, POINTS, { featureTable: { BATCH_LENGTH: 2 } })),
+    ).rejects.toThrow(/BATCH_ID 2 at point 2 is not below BATCH_LENGTH 2/);
+  });
+
+  it('keeps each point paired with its colour when the encoder reorders points', async () => {
+    const encoded = await encodePntsDraco({ positions, rgb, sequential: false });
+    const tile = await decodePnts(dracoPntsTile(encoded, POINTS));
+    const colors = tile.colors as Uint8Array;
+    const matched = new Set<number>();
+    for (let i = 0; i < POINTS; i++) {
+      // The source point nearest the decoded one, and its colour.
+      let best = -1;
+      let bestD = Infinity;
+      for (let j = 0; j < POINTS; j++) {
+        const d = Math.max(...[0, 1, 2].map((a) => Math.abs(tile.positions[i * 3 + a] - positions[j * 3 + a])));
+        if (d < bestD) [best, bestD] = [j, d];
+      }
+      expect(bestD).toBeLessThanOrEqual(step14);
+      expect([...colors.subarray(i * 3, i * 3 + 3)]).toEqual([...rgb.subarray(best * 3, best * 3 + 3)]);
+      matched.add(best);
+    }
+    expect(matched.size).toBe(POINTS);
+  });
+
+  it('reads unquantised Draco positions exactly and states no step', async () => {
+    const encoded = await encodePntsDraco({ positions, positionBits: 0 });
+    const tile = await decodePnts(dracoPntsTile(encoded, POINTS));
+    expect([...tile.positions]).toEqual([...positions]);
+    expect(tile.dracoPositionStep).toBeUndefined();
+  });
+});
+
+describe('decodePnts: Draco refusals', () => {
+  it('refuses a stream whose point count differs from POINTS_LENGTH', async () => {
+    const encoded = await encodePntsDraco({ positions });
+    await expect(decodePnts(dracoPntsTile(encoded, POINTS, { pointsLength: POINTS + 1 }))).rejects.toThrow(
+      /holds 6 points where POINTS_LENGTH is 7/,
+    );
+  });
+
+  it('refuses a property id the stream does not have', async () => {
+    const encoded = await encodePntsDraco({ positions });
+    await expect(
+      decodePnts(dracoPntsTile(encoded, POINTS, { properties: { POSITION: 0, NORMAL: 7 } })),
+    ).rejects.toThrow(/no attribute 7 for NORMAL/);
+  });
+
+  it('refuses an id that names an attribute of another kind', async () => {
+    const encoded = await encodePntsDraco({ positions, rgb });
+    await expect(
+      decodePnts(dracoPntsTile(encoded, POINTS, { properties: { POSITION: 0, NORMAL: encoded.ids.RGB } })),
+    ).rejects.toThrow(/does not hold NORMAL data/);
+  });
+
+  it('refuses a truncated stream rather than reading it as positions', async () => {
+    const encoded = await encodePntsDraco({ positions });
+    const truncated = { ...encoded, bytes: encoded.bytes.slice(0, 12) };
+    await expect(decodePnts(dracoPntsTile(truncated, POINTS))).rejects.toThrow(/does not decode as a point cloud/);
+  });
+
+  it('refuses a stream range past the feature-table binary', async () => {
+    const encoded = await encodePntsDraco({ positions });
+    await expect(decodePnts(dracoPntsTile(encoded, POINTS, { byteLength: 4096 }))).rejects.toThrow(
+      /3DTILES_draco_point_compression extends past the feature-table binary section/,
+    );
+  });
+
+  it('refuses a semantic the extension cannot compress, and an id named twice', async () => {
+    const encoded = await encodePntsDraco({ positions, rgb });
+    await expect(
+      decodePnts(dracoPntsTile(encoded, POINTS, { properties: { POSITION: 0, POSITION_QUANTIZED: 1 } })),
+    ).rejects.toThrow(/names POSITION_QUANTIZED, which it cannot compress/);
+    await expect(
+      decodePnts(dracoPntsTile(encoded, POINTS, { properties: { POSITION: 0, RGB: 0 } })),
+    ).rejects.toThrow(/names attribute 0 twice/);
+  });
+
+  it('applies the point and decoded-byte ceilings before decoding', async () => {
+    const encoded = await encodePntsDraco({ positions, rgb });
+    const tile = dracoPntsTile(encoded, POINTS);
+    await expect(decodePnts(tile, { maxPoints: POINTS - 1 })).rejects.toThrow(/exceeds the 5 point ceiling/);
+    // Body plus twice the decoded 15 bytes a point: the decoder holds its own copy.
+    const peak = tile.byteLength + POINTS * 15 * 2;
+    await expect(decodePnts(tile, { maxDecodedBytes: peak - 1 })).rejects.toThrow(/decoded byte ceiling/);
+    await expect(decodePnts(tile, { maxDecodedBytes: peak })).resolves.toBeTruthy();
+  });
+
+  it('refuses a Draco batch table when the batch table is kept, and ignores it when it is not', async () => {
+    const encoded = await encodePntsDraco({ positions });
+    const tile = dracoPntsTile(encoded, POINTS, {
+      batchTable: { extensions: { [DRACO_PNTS]: { properties: { height: 5 } } } },
+    });
+    await expect(decodePnts(tile)).rejects.toThrow(
+      'PNTS Draco compression of batch-table properties is not supported in this build',
+    );
+    const streamed = await decodePnts(tile, { keepBatchMetadata: false });
+    expect(streamed.pointsLength).toBe(POINTS);
+  });
+
+  it('refuses an uncompressed accessor whose bytes fall inside the stream', async () => {
+    const encoded = await encodePntsDraco({ positions });
+    await expect(
+      decodePnts(dracoPntsTile(encoded, POINTS, { featureTable: { RGB: { byteOffset: 0 } } })),
+    ).rejects.toThrow(/RGB overlaps the 3DTILES_draco_point_compression stream/);
+  });
+
+  it('reads an uncompressed channel placed after the stream', async () => {
+    const encoded = await encodePntsDraco({ positions });
+    const offset = encoded.bytes.length;
+    const tile = await decodePnts(
+      dracoPntsTile(encoded, POINTS, { featureTable: { RGB: { byteOffset: offset } }, extraBinary: rgb }),
+    );
+    expect([...(tile.colors as Uint8Array)]).toEqual([...rgb]);
+  });
+
+  it('is refused by the synchronous parsePnts, which never reads the stream as float32', async () => {
+    const encoded = await encodePntsDraco({ positions });
+    expect(() => parsePnts(dracoPntsTile(encoded, POINTS, { featureTable: { POSITION: { byteOffset: 0 } } }))).toThrow(
+      /decodes through decodePnts/,
+    );
+  });
+});
+
+describe('loadPnts and the streaming decoder: Draco tiles', () => {
+  it('loadPnts adds RTC_CENTER and states the position step', async () => {
+    const rtc: [number, number, number] = [4194304, -1048576, 2097152];
+    const encoded = await encodePntsDraco({ positions, rgb });
+    const cloud = await loadPnts(dracoPntsTile(encoded, POINTS, { featureTable: { RTC_CENTER: rtc } }), 'd.pnts');
+    expect(cloud.pointCount).toBe(POINTS);
+    for (let i = 0; i < POINTS; i++) {
+      for (let a = 0; a < 3; a++) {
+        const real = cloud.positions[i * 3 + a] + cloud.origin[a];
+        expect(Math.abs(real - (rtc[a] + positions[i * 3 + a]))).toBeLessThanOrEqual(step14 + 1e-6);
+      }
+    }
+    expect(cloud.metadata?.dracoPositionStep?.step).toBeCloseTo(step14, 12);
+    expect(cloud.metadata?.dracoPositionStep?.largestAxis).toBe(false);
+  });
+
+  it('loadPnts states no step for an uncompressed tile', async () => {
+    const cloud = await loadPnts(plainPntsTile(positions, rgb));
+    expect(cloud.metadata?.dracoPositionStep).toBeUndefined();
+  });
+
+  it('PntsChunkDecoder decodes a Draco tile and keeps the largest placed step', async () => {
+    const encoded = await encodePntsDraco({ positions, rgb });
+    const decoder = new PntsChunkDecoder();
+    expect(decoder.dracoPositionStep).toBeUndefined();
+    const scale2 = [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1];
+    const out = await decoder.decode(dracoPntsTile(encoded, POINTS), meta(scale2));
+    expect(out.pointCount).toBe(POINTS);
+    const doubled = positions.map((v) => v * 2);
+    expect(worstAxisError(out.positions, doubled)).toBeLessThanOrEqual(2 * step14 + 1e-6);
+    expect([...(out.rgb as Uint8Array)]).toEqual([...rgb]);
+    expect(decoder.dracoPositionStep?.step).toBeCloseTo(2 * step14, 12);
+    expect(decoder.dracoPositionStep?.largestAxis).toBe(false);
+    // A second tile placed at a different scale on one axis: the step is the
+    // largest, flagged as such.
+    const stretched = [1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+    await decoder.decode(dracoPntsTile(encoded, POINTS), meta(stretched));
+    expect(decoder.dracoPositionStep?.step).toBeCloseTo(3 * step14, 12);
+    expect(decoder.dracoPositionStep?.largestAxis).toBe(true);
+  });
+});

@@ -477,11 +477,13 @@ function chunkEmissionGuard(devFlags: boolean, testSeam: boolean) {
     '/laz-perf/',
     'src/io/lazPerfWasm.ts',
     'src/io/lazDecode.ts',
-    // The Draco decoder must only arrive when a Draco glTF is opened.
+    // The Draco decoder must only arrive when a Draco glTF or PNTS tile is opened.
     '/draco3d/',
     'src/io/draco/dracoDecoderWasm.ts',
     'src/io/draco/dracoDecoderModule.ts',
+    'src/io/draco/dracoQuantization.ts',
     'src/io/draco/gltfDracoDecode.ts',
+    'src/io/draco/pntsDracoDecode.ts',
     // Visual Export Studio orchestration must only arrive via export chunk.
     'src/export/index.ts',
     'src/export/ExportRegistry.ts',

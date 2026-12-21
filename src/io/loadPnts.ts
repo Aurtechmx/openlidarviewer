@@ -31,10 +31,15 @@
  * kept. Batch ids are not carried: `PointCloud` has no channel for them, and
  * manufacturing one from a batch table would be inventing a semantic the tile
  * never declared.
+ *
+ * A Draco-compressed tile decodes through the lazily loaded Draco chunk. When
+ * its positions were quantised, the step is stated in the cloud metadata as
+ * the Draco position step, the way a Draco glTF states it. A standalone tile
+ * has no transform, so the step is in the tile's own units on every axis.
  */
 
 import { PointCloud } from '../model/PointCloud';
-import { parsePnts } from './tiles3d/pnts';
+import { decodePnts, type PntsTile } from './tiles3d/pnts';
 import { sanitizeAndRecenter, withLoadWarning } from './sanitizeCloud';
 import { authoredNormals } from './authoredNormals';
 
@@ -44,13 +49,11 @@ import { authoredNormals } from './authoredNormals';
  * @param buffer Raw tile bytes.
  * @param name   Display name (defaults to `"cloud.pnts"`).
  */
-export function loadPnts(buffer: ArrayBuffer, name = 'cloud.pnts'): Promise<PointCloud> {
-  return new Promise((resolve) => resolve(loadPntsSync(buffer, name)));
+export async function loadPnts(buffer: ArrayBuffer, name = 'cloud.pnts'): Promise<PointCloud> {
+  return loadPntsSync(await decodePnts(buffer), name);
 }
 
-function loadPntsSync(buffer: ArrayBuffer, name: string): PointCloud {
-  const tile = parsePnts(buffer);
-
+function loadPntsSync(tile: PntsTile, name: string): PointCloud {
   // Stage in float64 and apply RTC_CENTER here, so the recentring below sees
   // the tile's real coordinates rather than its local ones. An absent centre is
   // the zero offset; the decoder has already refused a malformed one.
@@ -90,6 +93,11 @@ function loadPntsSync(buffer: ArrayBuffer, name: string): PointCloud {
     origin,
     sourceFormat: 'pnts',
     name,
-    metadata: withLoadWarning(undefined, warning),
+    metadata: withLoadWarning(
+      tile.dracoPositionStep !== undefined
+        ? { dracoPositionStep: { step: tile.dracoPositionStep, largestAxis: false } }
+        : undefined,
+      warning,
+    ),
   });
 }

@@ -274,6 +274,13 @@
       "why": "Read to transfer the buffer to the page, not to interpret it; the chunk leaves the worker in the frame the parser produced."
     },
     {
+      "file": "src/io/tiles3d/pnts.ts",
+      "symbol": "finishPnts",
+      "frame": "source-local",
+      "reads": 1,
+      "why": "The positions a Draco-compressed .pnts tile decodes to, in the tile's own local space before RTC_CENTER. The decoder hands them on unchanged in the tile it returns. No accessor applies: this buffer belongs to a decoded tile, not to a PointCloud."
+    },
+    {
       "file": "src/io/tiles3d/pntsDecode.ts",
       "symbol": "PntsChunkDecoder._decodeSync",
       "frame": "source-local",

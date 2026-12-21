@@ -24,6 +24,11 @@
  * the point inspector and the resident-snapshot export reach a streamed tileset
  * the same way they reach a static cloud.
  *
+ * A Draco-compressed tile (3DTILES_draco_point_compression) decodes through
+ * the lazily loaded Draco chunk before the steps below. Each tile carries its
+ * own position quantisation step; the decoder keeps the largest one seen so
+ * far, scaled by the tile's placement, as {@link PntsChunkDecoder.dracoPositionStep}.
+ *
  * Positions arrive tile-local. The tile's own `RTC_CENTER`, then its cumulative
  * placement down the tileset tree, then the render origin are applied in
  * float64 before the float32 store, which is the same order the LAS path uses
@@ -50,7 +55,8 @@
  * Pure: no fetch, no DOM.
  */
 
-import { parsePnts } from './pnts';
+import { decodePnts, type PntsTile } from './pnts';
+import type { DracoPositionStep } from '../../model/PointCloud';
 import { transformNormal } from './tileTransform';
 import type { ChunkDecoder, DecodedChunk } from '../copc/copcChunkDecode';
 
@@ -313,6 +319,8 @@ export class PntsChunkDecoder implements ChunkDecoder {
   private _normals: TilesetNormalsConsensus = NO_TILE_DECODED_NORMALS;
   private _noticed = false;
   private _normalsNoticed = false;
+  private _dracoStepLargest = 0;
+  private _dracoStepSmallest = Infinity;
 
   constructor(options: PntsChunkDecoderOptions = {}) {
     this._onColourNotice = options.onColourNotice;
@@ -340,11 +348,20 @@ export class PntsChunkDecoder implements ChunkDecoder {
     return tilesetNormalsNotice(this._normals);
   }
 
-  decode(chunk: ArrayBuffer, meta: unknown): Promise<DecodedChunk> {
-    return new Promise((resolve) => resolve(this._decodeSync(chunk, meta)));
+  /**
+   * The largest Draco position quantisation step of the tiles decoded so far,
+   * in the tileset root frame's units, or undefined while no decoded tile had
+   * quantised Draco positions. `largestAxis` is set when tiles or axes differ.
+   */
+  get dracoPositionStep(): DracoPositionStep | undefined {
+    if (this._dracoStepLargest === 0) return undefined;
+    return {
+      step: this._dracoStepLargest,
+      largestAxis: this._dracoStepLargest - this._dracoStepSmallest > this._dracoStepLargest * 1e-9,
+    };
   }
 
-  private _decodeSync(chunk: ArrayBuffer, meta: unknown): DecodedChunk {
+  async decode(chunk: ArrayBuffer, meta: unknown): Promise<DecodedChunk> {
     if (!isPntsMetadata(meta)) {
       throw new Error('PntsChunkDecoder was handed metadata for another format.');
     }
@@ -352,12 +369,12 @@ export class PntsChunkDecoder implements ChunkDecoder {
     // asks the parser not to copy the batch-table binary or materialise
     // BATCH_ID. That halves nothing here but spares a copy of the whole
     // batch-table binary section per tile on the path that never reads it.
-    const tile = parsePnts(chunk, {
+    const tile = await decodePnts(chunk, {
       keepBatchMetadata: false,
       // Device-sized ceilings when the shell supplied them: on mobile a single
       // legal-but-large tile is refused here on its true decoded size, before
       // the first position array is allocated, rather than admitted at the
-      // desktop default. Omitted, `parsePnts` keeps its desktop defaults.
+      // desktop default. Omitted, `decodePnts` keeps its desktop defaults.
       ...(this._decodeLimits
         ? {
             maxPoints: this._decodeLimits.maxPoints,
@@ -365,6 +382,11 @@ export class PntsChunkDecoder implements ChunkDecoder {
           }
         : {}),
     });
+    return this._decodeSync(tile, meta);
+  }
+
+  private _decodeSync(tile: PntsTile, meta: PntsDecodeMetadata): DecodedChunk {
+    if (tile.dracoPositionStep !== undefined) this._noteDracoStep(tile.dracoPositionStep, meta.tileTransform);
     const n = tile.pointsLength;
     const [ox, oy, oz] = meta.renderOrigin;
     // RTC_CENTER and, for a POSITION_QUANTIZED tile, QUANTIZED_VOLUME_OFFSET
@@ -375,7 +397,7 @@ export class PntsChunkDecoder implements ChunkDecoder {
     const volume = tile.quantizedVolumeOffset ?? [0, 0, 0];
     const rtc = [rtcBase[0] + volume[0], rtcBase[1] + volume[1], rtcBase[2] + volume[2]] as const;
     // Transformed IN PLACE into the tile's own position array rather than a
-    // second Float32Array of the same size. `parsePnts` allocated `positions`
+    // second Float32Array of the same size. `decodePnts` allocated `positions`
     // fresh for this tile and nothing else aliases it, so the tile buffer is
     // this decoder's to overwrite; it is discarded with `tile` after decode.
     // Each point reads its three components before any is written, so the
@@ -463,6 +485,19 @@ export class PntsChunkDecoder implements ChunkDecoder {
     // only tells the renderer to draw this node flat.
     const unstated: ColourUnstatedChunk = { ...decoded, colourUnstated: true };
     return unstated;
+  }
+
+  /**
+   * Fold one tile's Draco step into the layer's: the tile-local step times the
+   * length the tile transform gives a unit step along each local axis.
+   */
+  private _noteDracoStep(step: number, m: readonly number[]): void {
+    for (let axis = 0; axis < 3; axis++) {
+      const s = step * Math.hypot(m[axis * 4], m[axis * 4 + 1], m[axis * 4 + 2]);
+      if (!Number.isFinite(s) || s <= 0) continue;
+      this._dracoStepLargest = Math.max(this._dracoStepLargest, s);
+      this._dracoStepSmallest = Math.min(this._dracoStepSmallest, s);
+    }
   }
 
   /** Report the mixture the first time one appears, and only then. */

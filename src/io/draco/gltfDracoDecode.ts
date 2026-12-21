@@ -9,8 +9,9 @@
  * had before it was compressed.
  */
 import { LoadError } from '../loadErrors';
-import { getDracoDecoder, type DracoAttribute, type DracoGeometry, type DracoModule } from './dracoDecoderModule';
+import { getDracoDecoder, type DracoGeometry, type DracoModule } from './dracoDecoderModule';
 import { badDraco, type DracoPlan } from './gltfDracoPlan';
+import { dequantize, quantizationOf, quantizationStep } from './dracoQuantization';
 
 /** The parts of a loaders.gl glTF parse result this step reads and rewrites. */
 export interface ParsedGltf {
@@ -44,45 +45,6 @@ function componentOf(draco: DracoModule, componentType: number): Component | und
     case 5126: return { dataType: draco.DT_FLOAT32, Array: Float32Array, bytes: 4 };
     default: return undefined;
   }
-}
-
-/** How a quantised attribute's integers map back to values. */
-interface Quantization {
-  bits: number;
-  range: number;
-  min: number[];
-}
-
-/**
- * The quantisation of an attribute decoded with its transform skipped, or
- * undefined when it is not quantised.
- */
-function quantizationOf(draco: DracoModule, attribute: DracoAttribute, components: number): Quantization | undefined {
-  const transform = new draco.AttributeQuantizationTransform();
-  try {
-    if (!transform.InitFromAttribute(attribute)) return undefined;
-    const bits = transform.quantization_bits();
-    const range = transform.range();
-    const min = Array.from({ length: components }, (_, axis) => transform.min_value(axis));
-    if (!(bits >= 1 && bits <= 30) || !Number.isFinite(range) || !min.every(Number.isFinite)) unreadable();
-    return { bits, range, min };
-  } finally {
-    draco.destroy(transform);
-  }
-}
-
-/**
- * Quantised integers back to values, in the decoder's float32 arithmetic:
- * value = q * (range / (2^bits - 1)) + min, each step rounded to float32 as
- * the decoder rounds it, so the result is the decoder's own.
- */
-function dequantize(q: Int32Array, quant: Quantization, components: number): Float32Array {
-  const delta = Math.fround(quant.range / Math.fround(2 ** quant.bits - 1));
-  const out = new Float32Array(q.length);
-  for (let i = 0; i < q.length; i++) {
-    out[i] = Math.fround(Math.fround(Math.fround(q[i]) * delta) + quant.min[i % components]);
-  }
-  return out;
 }
 
 const TYPE_COMPONENTS: Readonly<Record<string, number>> = { VEC2: 2, VEC3: 3, VEC4: 4 };
@@ -159,7 +121,7 @@ export async function decodeGltfDraco(gltf: ParsedGltf, plan: DracoPlan, maxVert
         if (!component || !components || attribute.num_components() !== components || accessor.count !== points) {
           badDraco(`The ${semantic} data of a compressed primitive does not match what the file declares.`);
         }
-        const quant = semantic === 'POSITION' ? quantizationOf(draco, attribute, components) : undefined;
+        const quant = semantic === 'POSITION' ? quantizationOf(draco, attribute, components, unreadable) : undefined;
         // Quantised positions are turned back into float values, so their accessor must be float.
         if (quant && accessor.componentType !== 5126) {
           badDraco(`The ${semantic} data of a compressed primitive does not match what the file declares.`);
@@ -177,7 +139,7 @@ export async function decodeGltfDraco(gltf: ParsedGltf, plan: DracoPlan, maxVert
         }
         if (quant) {
           copy = dequantize(new Int32Array(copy), quant, components).buffer as ArrayBuffer;
-          positionSteps.set(index, quant.range / (2 ** quant.bits - 1));
+          positionSteps.set(index, quantizationStep(quant));
         }
         gltf.buffers.push({ arrayBuffer: copy, byteOffset: 0, byteLength });
         declaredBuffers.push({ byteLength });
