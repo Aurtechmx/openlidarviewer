@@ -87,6 +87,7 @@ describe('catalogue CRS assertion', () => {
 
   it('asserts the same CRS for the swisstopo tile with any query', () => {
     expect(catalogueCrsFor(`${SWISS.streamUrl}?foo=1`)?.epsg).toBe(SWISS.nativeEpsg);
+    expect(catalogueCrsFor(`${SWISS.streamUrl}?versionId=3`)?.epsg).toBe(SWISS.nativeEpsg);
     expect(catalogueCrsFor(`${SWISS.streamUrl}?foo=1&sig=s#x`)?.epsg).toBe(SWISS.nativeEpsg);
   });
 

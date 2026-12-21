@@ -70,12 +70,13 @@ const VERSION_ID = /^[A-Za-z0-9._-]{1,1024}$/;
  * and keeping. The query is dropped whole, catalogue addresses included,
  * since an address can carry a credential under any parameter name; only an
  * S3 `versionId` of plain characters stays. An address that does not parse is
- * cut at its first `?` or `#`, and loses what precedes an `@` in its authority.
+ * cut at its first `?` or `#`, and loses everything between its scheme and its
+ * last `@`.
  */
 export function canonicalSource(address: string): string {
   let u: URL;
   try { u = new URL(address); } catch {
-    return address.replace(/[?#][\s\S]*$/, '').replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, '$1');
+    return address.replace(/[?#][\s\S]*$/, '').replace(/^([a-z][a-z0-9+.-]*:[\\/]*)[\s\S]*@/i, '$1');
   }
   const version = u.searchParams.get('versionId');
   u.username = '';

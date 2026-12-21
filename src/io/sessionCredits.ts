@@ -72,8 +72,11 @@ export function restoreSessionCredits(saved: readonly SessionSourceCredit[] | un
   for (const layer of layers) {
     if (!layer) continue;
     const address = sourceAddressOf(layer);
-    const match = saved.find((s) => (address !== null && s.address === address)
-      || (!!s.contentFingerprint && s.contentFingerprint === layer.sourceDigest));
+    // Addresses are kept without their query, so two files behind one address
+    // can share it. Content fingerprints that differ mean different files.
+    const match = saved.find((s) => (s.contentFingerprint && layer.sourceDigest
+      ? s.contentFingerprint === layer.sourceDigest
+      : address !== null && s.address === address));
     if (!match) continue;
     const own = sourceCreditsOf(layer);
     // What the catalog says now stands; the project fills in what it does not know.

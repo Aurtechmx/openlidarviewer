@@ -112,6 +112,20 @@ describe('expandExternalTilesets', () => {
     ]);
   });
 
+  it.each([
+    ['references itself', { boundingVolume: BOX, geometricError: 10, refine: 'ADD', content: { uri: 'a.json?key=SECRET9' } }],
+    ['declares no root tile', undefined],
+  ])('names a document that %s without the query of its URL', async (reason, root) => {
+    const { run } = expanderOver({
+      'https://tiles.example.com/city/a.json?key=SECRET9': { asset: { version: '1.1' }, geometricError: 50, ...(root ? { root } : {}) },
+    });
+    const err = (await run({ boundingVolume: BOX, geometricError: 50, refine: 'ADD', content: { uri: 'a.json?key=SECRET9' } })
+      .then(() => null, (e: unknown) => e)) as Error;
+    expect(err.message).toContain(reason);
+    expect(err.message).toContain('https://tiles.example.com/city/a.json');
+    expect(err.message).not.toContain('SECRET9');
+  });
+
   it('refuses a reference cycle rather than following it forever', async () => {
     const { run } = expanderOver({
       'https://tiles.example.com/city/a.json': {

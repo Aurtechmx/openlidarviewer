@@ -234,6 +234,20 @@ describe('a project', () => {
     restoreSessionCredits(reopen([saved]).sourceCredits, [fresh]);
     expect(sourceCreditsOf(fresh)[0]!.period).toBe('2013-10-25 to 2014-05-31');
   });
+  it('gives it to no file whose content differs, though the two share an address once the query is dropped', () => {
+    const at = (file: string, sourceDigest?: string) => {
+      const layer = { name: file, ...(sourceDigest ? { sourceDigest } : {}) };
+      bindSource(layer, `https://mirror.test/dl?file=${file}`, []);
+      return layer;
+    };
+    const saved = at('A', 'copc:A');
+    bindSource(saved, 'https://mirror.test/dl?file=A', [AGENCY]);
+    const other = at('B', 'copc:B'), same = at('A', 'copc:A'), unread = at('A');
+    restoreSessionCredits(reopen([saved]).sourceCredits, [other, same, unread]);
+    expect(sourceCreditsOf(other)).toEqual([]);
+    expect(sourceCreditsOf(same)).toHaveLength(1);
+    expect(sourceCreditsOf(unread)).toHaveLength(1);
+  });
   it('gives it back to a file with the same content, and to no other file of that name', () => {
     const saved = { name: '2485_1109', sourceDigest: 'abc' };
     bindRemoteSource(saved, SWISS.streamUrl);
@@ -325,6 +339,13 @@ describe('a map image', () => {
 });
 
 describe('an address kept without part of the URL', () => {
+  it.each(['https://u:SEC/SECRET9@[bad/a', 'https:\\\\u:SECRET9@[bad\\a', 'https:u:SECRET9@[bad/a', 'https:///u:SECRET9@[bad'])(
+    'drops the user part of an address that does not parse: %s', (address) => {
+      expect(() => new URL(address)).toThrow();
+      expect(canonicalSource(address)).not.toContain('SECRET9');
+      expect(canonicalSource(address)).toMatch(/^https:/);
+    });
+
   it.each([
     ['https://h.test/download?file=siteA.copc.laz', true],
     ['https://h.test/a.copc.laz?versionId=3&key=S', true],
