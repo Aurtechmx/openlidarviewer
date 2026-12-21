@@ -90,7 +90,7 @@ function sameProductTile(key: string): CatalogueCrsAssertion | undefined {
  * assertion. Projected, metres on both axes.
  */
 export function catalogueCrsFor(url: string): CrsInfo | null {
-  // A signed address is the same tile.
+  // The same tile with any query, a signature included.
   const key = canonicalSource(url);
   const a = Object.hasOwn(CATALOGUE_CRS_ASSERTIONS, key) ? CATALOGUE_CRS_ASSERTIONS[key] : sameProductTile(key);
   if (!a) return null;

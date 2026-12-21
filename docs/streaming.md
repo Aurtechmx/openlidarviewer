@@ -89,14 +89,18 @@ pick; COPC, EPT and 3D Tiles alike) checks the URL before any request:
 The stream reads the URL as it was entered, query string included. A saved
 session, its data credits and a review package keep the address without the
 user name, password, fragment and query string, so a key or token in the
-query (`?key=`, `?token=`, `?sig=`) is not written to the file. An address
-the built-in catalog lists keeps its query, without the parameters that carry
-a key, token, signature or password.
+query (`?key=`, `?token=`, `?sig=`) is not written to the file. This holds
+for built-in catalog addresses too. The one parameter kept is an S3
+`versionId` made of letters, digits, `.`, `_` and `-`, which names an object
+version and grants no access. Reading a session or review package drops the
+query from each address in it as well.
 
 A session restores over a remote scan without asking when the address
 without its query, the fingerprint of the header and root hierarchy page, and
-the server's strong ETag match the session. For a scan whose URL needs a key,
-open the URL with its key again, then import the session.
+the server's strong ETag match the session. Two URLs that differ only in
+their query share one saved address, so the fingerprint and the ETag tell
+them apart. For a scan whose URL needs a key, open the URL with its key
+again, then import the session.
 
 ## Remote-host requirements
 

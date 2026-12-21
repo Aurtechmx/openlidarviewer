@@ -16,7 +16,7 @@ export interface SourceCredit {
   readonly tile: string | null;
   /** Acquisition date, year or period; null when not stated. */
   readonly period: string | null;
-  /** Address without credentials, see {@link canonicalSource}. */
+  /** Address without credentials and query, see {@link canonicalSource}. */
   readonly source: string;
   readonly terms: string;
   readonly termsUrl: string | null;
@@ -31,12 +31,9 @@ interface LayerSource {
 const bound = new WeakMap<object, LayerSource>();
 const NONE: readonly SourceCredit[] = [];
 
-/**
- * Record the address a layer was opened from and the credit it carries. The
- * address keeps its query only with `keepQuery`, see {@link canonicalSource}.
- */
-export function bindSource(layer: object, address: string | null, credits: readonly SourceCredit[], keepQuery = false): void {
-  bound.set(layer, { address: address === null ? null : canonicalSource(address, keepQuery), credits });
+/** Record the address a layer was opened from, as {@link canonicalSource} keeps it, and the credit it carries. */
+export function bindSource(layer: object, address: string | null, credits: readonly SourceCredit[]): void {
+  bound.set(layer, { address: address === null ? null : canonicalSource(address), credits });
 }
 
 /** Give a layer made from another its source. */
@@ -54,31 +51,27 @@ export function sourceAddressOf(layer: object): string | null {
   return bound.get(layer)?.address ?? null;
 }
 
-/** Parameters that grant access or sign a request. The rest identify what is addressed. */
-const CREDENTIAL = /^(x-amz-.*|x-goog-.*|awsaccesskeyid|googleaccessid|signature|expires|policy|key-pair-id|token|access[-_]?token|id[-_]?token|refresh[-_]?token|sas|sig|skoid|sktid|api[-_]?key|subscription-key|key|auth|authorization|jwt|session|session[-_]?id|code|client[-_]?secret|secret|password|passwd|pwd)$/i;
-/** Azure SAS fields that are part of a signature only beside `sig`. */
-const SAS_FIELD = /^(se|sp|sv|sr|st|spr|sip|skt|ske|sks|skv|sdd|ss|srt)$/i;
+/** An S3 object version: names the data and grants no access. Other values are dropped. */
+const VERSION_ID = /^[A-Za-z0-9._-]{1,1024}$/;
 
 /**
- * An address without credentials and fragment, for comparing and keeping.
- * The query is dropped whole: a user-entered address can carry a credential
- * under any name. With `keepQuery`, for an address a catalogue lists, the
- * query stays without the parameters that grant access or sign the request.
+ * An address without user name, password, query and fragment, for comparing
+ * and keeping. The query is dropped whole, catalogue addresses included,
+ * since an address can carry a credential under any parameter name; only an
+ * S3 `versionId` of plain characters stays. An address that does not parse is
+ * cut at its first `?` or `#`, and loses what precedes an `@` in its authority.
  */
-export function canonicalSource(address: string, keepQuery = false): string {
+export function canonicalSource(address: string): string {
   let u: URL;
-  try { u = new URL(address); } catch { return address; }
+  try { u = new URL(address); } catch {
+    return address.replace(/[?#][\s\S]*$/, '').replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/]*@/i, '$1');
+  }
+  const version = u.searchParams.get('versionId');
   u.username = '';
   u.password = '';
   u.hash = '';
-  if (!keepQuery) {
-    u.search = '';
-    return u.toString();
-  }
-  const azure = u.searchParams.has('sig');
-  for (const k of [...u.searchParams.keys()]) {
-    if (CREDENTIAL.test(k) || (azure && SAS_FIELD.test(k))) u.searchParams.delete(k);
-  }
+  u.search = '';
+  if (version !== null && VERSION_ID.test(version)) u.searchParams.set('versionId', version);
   return u.toString();
 }
 
@@ -172,14 +165,14 @@ function webUrl(v: unknown): string | null {
   try { return t && /^https?:$/.test(new URL(t).protocol) ? t : null; } catch { return null; }
 }
 
-/** A credit read back from a file, or null when it is not one. `keepQuery` says which source addresses keep their query. */
-export function parseSourceCredit(raw: unknown, keepQuery: (address: string) => boolean = () => false): SourceCredit | null {
+/** A credit read back from a file, or null when it is not one. */
+export function parseSourceCredit(raw: unknown): SourceCredit | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
   const requiredCredit = text(r.requiredCredit), survey = text(r.survey), source = webUrl(r.source), terms = text(r.terms);
   if (!requiredCredit || !survey || !source || !terms) return null;
   return {
-    requiredCredit, survey, terms, source: canonicalSource(source, keepQuery(source)),
+    requiredCredit, survey, terms, source: canonicalSource(source),
     provider: text(r.provider) ?? requiredCredit, tile: text(r.tile), period: text(r.period), termsUrl: webUrl(r.termsUrl),
   };
 }

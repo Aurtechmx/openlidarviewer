@@ -339,7 +339,7 @@ const PC_3DEP_HOST = /^usgslidar[a-z]*\.blob\.core\.windows\.net$/i;
 /** The credit of the public dataset at `url`, or null when no catalog knows the address. */
 export function creditForUrl(url: string): SourceCredit | null {
   const found = curatedSurveyFor(url);
-  const source = canonicalSource(url, found !== undefined);
+  const source = canonicalSource(url);
   if (found) return curatedExportCredit(found.loc, source, found.tile);
   let u: URL;
   try { u = new URL(url); } catch { return null; }
@@ -366,24 +366,10 @@ export function curatedCreditText(url: string): string | undefined {
   return credit ? shortCredit(creditLine(credit)).replace(/\.$/, '') : undefined;
 }
 
-/** Whether an address belongs to a curated survey, whose stored address keeps its query. */
-export function isCuratedSource(url: string): boolean {
-  return curatedSurveyFor(url) !== undefined;
-}
-
-/**
- * The address kept in files and shown for a source: a curated survey's
- * address without credentials, any other address without its query and
- * fragment. The stream itself reads the address as it was given.
- */
-export function storedSourceAddress(url: string): string {
-  return canonicalSource(url, isCuratedSource(url));
-}
-
-/** Bind a layer opened from an address to its stored address and its dataset's credit. */
+/** Bind a layer opened from an address to that address, without its query, and its dataset's credit. */
 export function bindRemoteSource(layer: object, url: string): void {
   const credit = creditForUrl(url);
-  bindSource(layer, url, credit ? [credit] : [], isCuratedSource(url));
+  bindSource(layer, url, credit ? [credit] : []);
 }
 
 /**

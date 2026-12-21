@@ -45,6 +45,9 @@ whoever hosts it. Send privacy questions to info@aurtech.mx.
   Classic) chosen for exports in local storage. When you ask it to, it also
   keeps the company, logo and people details for export sheets there. Neither
   is written to a session file.
+- A saved session file and a review package keep a remote scan's URL without
+  its user name, password, query string and fragment, so a key or token in
+  the URL is not written to them. An S3 `versionId` in the query stays.
 - A service worker caches viewer files. Choosing "Make available offline"
   saves a more complete copy for offline use, and "Remove offline copy"
   removes it.

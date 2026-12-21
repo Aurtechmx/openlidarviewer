@@ -57,6 +57,17 @@ describe('a session saved over a stream opened from a user-entered address', () 
     expect(c.verdict).toBe('same');
   });
 
+  it('drops the query of a curated-folder tile address read from an older file', () => {
+    const tile = CURATED_LOCATIONS.find((l) => l.format === 'copc')!.streamUrl.replace(/[^/]+$/, 'OTHER_TILE.copc.laz');
+    const old = parseSession(serializeSession({ ...base, scanSummary: { ...summary, sourceAddress: `${tile}?auth_token=SECRET9` } }));
+    expect(old.scanSummary?.sourceAddress).toBe(tile);
+  });
+
+  it('cuts an address that does not parse at its query', () => {
+    const old = parseSession(serializeSession({ ...base, scanSummary: { ...summary, sourceAddress: 'https://[bad?key=SECRET9' } }));
+    expect(old.scanSummary?.sourceAddress).toBe('https://[bad');
+  });
+
   it('asks, naming what differs, when another file sits behind the same address without its query', () => {
     const saved = { address: BARE, headFingerprint: PRINT, etag: '"e1"' };
     const live = streamed('https://tile.googleapis.com/v1/3dtiles/root.json?key=XYZ&session=2');

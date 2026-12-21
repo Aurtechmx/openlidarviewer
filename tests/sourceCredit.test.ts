@@ -6,7 +6,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { acquisitionPeriod, bindSource, compactCredit, canonicalSource, creditLine, creditLines, creditText, creditsOfLayers, inheritSource, parseSourceCredit, shortCredit, sourceAddressOf, sourceCreditsOf, type SourceCredit } from '../src/model/sourceCredit';
 import { CURATED_LOCATIONS, bindRemoteSource, creditForUrl, curatedCreditFor, curatedCreditText, noteAcquisition } from '../src/io/catalog/curatedLocations';
-import { applyImportedCredits, forgetImportedCredits, rememberSessionCredits, restoreSessionCredits, sessionCreditsOf } from '../src/io/sessionCredits';
+import { applyImportedCredits, forgetImportedCredits, parseSessionCredits, rememberSessionCredits, restoreSessionCredits, sessionCreditsOf } from '../src/io/sessionCredits';
 import { parseSession, serializeSession } from '../src/io/session';
 import { recordAnalysisCredits, recordAnalysisInputs } from '../src/io/streamedClouds';
 import { resolveExportDigests } from '../src/export/exportDigests';
@@ -103,21 +103,24 @@ describe('the credit of an address', () => {
 });
 
 describe('an address kept in a file', () => {
-  it('loses its signature, credentials and fragment, and keeps the parameters that name the data when the query is kept', () => {
-    expect(canonicalSource(`${US}?sv=2024&st=a&se=b&sr=c&sp=r&sig=s`, true)).toBe(US);
-    expect(canonicalSource('https://u:p@h.example/a.laz?tile=12&token=t#x', true)).toBe('https://h.example/a.laz?tile=12');
-    expect(canonicalSource('https://h.test/a?X-Goog-Signature=s&dataset=d', true)).toBe('https://h.test/a?dataset=d');
-  });
-  it('keeps a short parameter that is not part of a signature when the query is kept', () => {
-    expect(canonicalSource('https://h.test/a.laz?st=ohio', true)).toBe('https://h.test/a.laz?st=ohio');
-  });
-  it('loses its whole query and fragment by default', () => {
+  it('loses its signature, credentials, query and fragment', () => {
+    expect(canonicalSource(`${US}?sv=2024&st=a&se=b&sr=c&sp=r&sig=s`)).toBe(US);
     expect(canonicalSource('https://u:p@h.example/a.laz?tile=12&token=t#x')).toBe('https://h.example/a.laz');
+    expect(canonicalSource('https://h.test/a?X-Goog-Signature=s&dataset=d')).toBe('https://h.test/a');
     expect(canonicalSource('https://h.test/a.laz?st=ohio')).toBe('https://h.test/a.laz');
   });
-  it.each(['key', 'auth', 'jwt', 'access-token', 'session', 'code', 'client_secret', 'password'])('drops %s= even when the query is kept', (k) => {
-    expect(canonicalSource(`https://h.test/a.laz?tile=12&${k}=SECRET9`, true)).toBe('https://h.test/a.laz?tile=12');
-    expect(canonicalSource(`https://h.test/a.laz?${k}=SECRET9`)).toBe('https://h.test/a.laz');
+  it.each(['key', 'auth_token', 'api_token', 'x-api-key', 'oauth_signature', 'st', 'a=1;key'])('drops %s=', (k) => {
+    expect(canonicalSource(`https://h.test/a.laz?tile=12&${k}=SECRET9`)).toBe('https://h.test/a.laz');
+  });
+  it('keeps an S3 versionId of plain characters and nothing else', () => {
+    expect(canonicalSource('https://h.test/a.laz?key=SECRET9&versionId=v1.A_b-2')).toBe('https://h.test/a.laz?versionId=v1.A_b-2');
+    expect(canonicalSource('https://h.test/a.laz?versionId=v1;key=SECRET9')).toBe('https://h.test/a.laz');
+    expect(canonicalSource('https://h.test/a.laz?versionId=v1%26key%3DSECRET9')).toBe('https://h.test/a.laz');
+  });
+  it('cuts an address that does not parse at its query or fragment, and drops its user part', () => {
+    expect(canonicalSource('https://[bad?key=SECRET9')).toBe('https://[bad');
+    expect(canonicalSource('https://u:SECRET9@[bad/a#x')).toBe('https://[bad/a');
+    expect(canonicalSource('not a url?token=SECRET9')).toBe('not a url');
   });
   it('keeps a user-entered 3D Tiles address without its key', () => {
     const google = 'https://tile.googleapis.com/v1/3dtiles/root.json?key=XYZ';
@@ -134,7 +137,25 @@ describe('an address kept in a file', () => {
     bindRemoteSource(layer, SWISS.streamUrl);
     expect(sourceAddressOf(layer)).toBe(SWISS.streamUrl);
     expect(creditForUrl(SWISS.streamUrl)!.source).toBe(SWISS.streamUrl);
-    expect(creditForUrl(`${SWISS.streamUrl}?part=1&key=XYZ`)!.source).toBe(`${SWISS.streamUrl}?part=1`);
+    expect(creditForUrl(`${SWISS.streamUrl}?part=1&key=XYZ`)!.source).toBe(SWISS.streamUrl);
+  });
+  it('keeps another tile of a curated folder without its query, whatever the parameter names', () => {
+    const curated = CURATED_LOCATIONS.filter((l) => l.format === 'copc');
+    expect(curated.length).toBeGreaterThan(0);
+    for (const loc of curated) {
+      const tile = loc.streamUrl.replace(/[^/]+$/, 'OTHER_TILE.copc.laz');
+      for (const q of ['auth_token=SECRET9', 'api_token=SECRET9', 'x-api-key=SECRET9', 'sid=SECRET9&versionId=v1;key=SECRET9']) {
+        const layer = {};
+        bindRemoteSource(layer, `${tile}?${q}`);
+        expect(sourceAddressOf(layer)).toBe(tile);
+        expect(sourceCreditsOf(layer)[0]?.source).toBe(tile);
+        expect(sourceCreditsOf(layer)[0]?.tile).toBe('OTHER_TILE');
+      }
+      const [saved] = parseSessionCredits([{ layerName: 't', address: `${tile}?api_token=SECRET9`, credits: [{ ...creditForUrl(tile)!, source: `${tile}?api_token=SECRET9` }] }]);
+      expect(JSON.stringify(saved)).not.toContain('SECRET9');
+      expect(saved!.address).toBe(tile);
+      expect(saved!.credits[0]!.source).toBe(tile);
+    }
   });
   it('is the same before and after a signature is renewed', () => {
     const a = {}, b = {};
