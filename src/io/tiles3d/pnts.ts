@@ -801,15 +801,19 @@ const DRACO_PORTABLE_BYTES_PER_COMPONENT = 4;
  * every attribute in the stream: each component at its stored type plus
  * {@link DRACO_PORTABLE_BYTES_PER_COMPONENT}.
  *
- * The decoder decodes every attribute in the stream, so an attribute the
- * extension does not name is refused. Each semantic the extension names must
+ * The decoder decodes every attribute in the stream, so all of them are
+ * counted. One that the feature table's extension does not name is refused
+ * when `refuseUnnamed` is set. Otherwise it is counted and not read: Draco
+ * batch-table properties sit in the same stream and are named only by the
+ * batch table, which a caller that drops batch metadata does not parse. Each
+ * semantic the extension names must
  * be in the stream with the component count and data type the decode accepts
  * for it, the same checks the decode applies to a decoded attribute. This
  * holds for a semantic the decode does not read (RGB beside RGBA, or BATCH_ID
  * when batch metadata is dropped), because the decoder decodes it all the
  * same.
  */
-function readDracoStreamAttributes(buffer: ArrayBuffer, plan: DracoPlan, pointsLength: number): number {
+function readDracoStreamAttributes(buffer: ArrayBuffer, plan: DracoPlan, pointsLength: number, refuseUnnamed: boolean): number {
   const header = readDracoPointCloudHeader(new Uint8Array(buffer, plan.start, plan.byteLength), pointsLength);
   const { ids } = plan;
   for (const semantic of Object.keys(DRACO_SEMANTIC_LAYOUT) as PntsDracoSemantic[]) {
@@ -830,7 +834,7 @@ function readDracoStreamAttributes(buffer: ArrayBuffer, plan: DracoPlan, pointsL
   const named = new Set<number>(Object.values(ids));
   let bytesPerPoint = 0;
   for (const attribute of header.attributes) {
-    if (!named.has(attribute.uniqueId)) {
+    if (refuseUnnamed && !named.has(attribute.uniqueId)) {
       throw new LoadError(
         'malformed-file',
         `PNTS: the Draco stream holds attribute ${attribute.uniqueId}, which ${DRACO_EXTENSION} does not name.`,
@@ -1041,7 +1045,7 @@ function readPntsLayout(buffer: ArrayBuffer, options: ParsePntsOptions, decodesD
   // held after it.
   const maxDecodedBytes = options.maxDecodedBytes ?? MAX_PNTS_DECODED_BYTES;
   const dracoAttributeBytes =
-    draco === null ? 0 : pointsLength * readDracoStreamAttributes(buffer, draco, pointsLength);
+    draco === null ? 0 : pointsLength * readDracoStreamAttributes(buffer, draco, pointsLength, keepBatchMetadata);
   const decodedBytes = pointsLength * decodedBytesPerPoint(ft, draco) * (draco === null ? 1 : DRACO_DECODE_COPIES);
   const peakBytes = byteLength + (draco === null ? 0 : draco.byteLength + dracoAttributeBytes) + decodedBytes;
   if (peakBytes > maxDecodedBytes) {

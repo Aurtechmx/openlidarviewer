@@ -447,6 +447,24 @@ describe('decodePnts: the Draco attribute descriptors are read before the decode
     },
   );
 
+  it.each([true, false])(
+    'opens a streamed tile whose stream also holds Draco batch-table properties, and charges them (sequential %s)',
+    async (sequential) => {
+      const encoded = await encodePntsDraco({ positions, rgb, sequential, extra: [new Uint8Array(POINTS).fill(3)] });
+      const tile = dracoPntsTile(encoded, POINTS, {
+        batchTable: { Intensity: { byteOffset: 0, componentType: 'UNSIGNED_BYTE', type: 'SCALAR' }, extensions: { [DRACO_PNTS]: { properties: { Intensity: 2 } } } },
+      });
+      const opts = { keepBatchMetadata: false };
+      // Stored POSITION 12, RGB 3, Intensity 1 bytes a point, an int32 for each
+      // of the 7 components, and three copies of the decoded 15 bytes a point.
+      const peak = tile.byteLength + encoded.bytes.length + POINTS * (16 + 28) + POINTS * 15 * 3;
+      await expect(decodePnts(tile, { ...opts, maxDecodedBytes: peak - 1 })).rejects.toThrow(/decoded byte ceiling/);
+      const out = await decodePnts(tile, { ...opts, maxDecodedBytes: peak });
+      expect(out.pointsLength).toBe(POINTS);
+      expect([...(out.colors as Uint8Array)].sort()).toEqual([...rgb].sort());
+    },
+  );
+
   it('charges every attribute in the stream, including the ones the decode does not read', async () => {
     const rgba = new Uint8Array(POINTS * 4).fill(9);
     const batchIds = new Uint16Array([0, 1, 2, 1, 0, 2]);

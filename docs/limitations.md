@@ -154,9 +154,11 @@ bounded by the app. A Draco PNTS tile is checked before decoding against the
 per-tile byte ceiling, charged its stream, every attribute its stream declares
 at its stored size plus four bytes a component, and three times its decoded
 size. The charge leaves out the rest of the decoder's working memory, so a
-tile's decode can take more than the ceiling. A stream that holds an attribute
-the extension does not name, or a named attribute whose component count or
-data type the decode does not accept, is refused before decoding. For
+tile's decode can take more than the ceiling. A stream with a named attribute
+whose component count or data type the decode does not accept is refused before
+decoding, and so is a single `.pnts` file whose stream holds an attribute the
+extension does not name. A streamed tileset counts such an attribute against
+the ceiling and does not read it. For
 a single `.pnts` file the decoder's memory keeps its largest size for the
 session; a streamed tileset decodes its Draco tiles in a worker of its own,
 whose memory is released when the tileset is closed. The point count in
